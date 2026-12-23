@@ -120,7 +120,8 @@ pub(super) fn composite_kernel(
             Ok(KernelSource {
                 label: "bae.effects.particle_composite",
                 entry: "composite",
-                wgsl: bae_gpu::wgsl!("composite.wgsl")
+                wgsl: [crate::common::STORED, bae_gpu::wgsl!("composite.wgsl")]
+                    .concat()
                     .replace("WORKING_FORMAT", crate::blur::format_name(format)?),
                 bindings: vec![
                     (0, Binding::Uniform(128)),
@@ -175,7 +176,7 @@ pub(super) fn composite(
     u.u32(16, kind as u32)
         .u32(20, mode as u32)
         .f32(24, original)
-        .u32(28, u32::from(!p.p.float));
+        .u32(28, p.p.store() as u32);
     if kind == Kind::Mercury {
         let mut light = p
             .value(18)

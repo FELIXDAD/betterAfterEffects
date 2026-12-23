@@ -11,6 +11,7 @@ pub(crate) mod lumetri;
 mod shadow;
 mod temporal_stats;
 
+use crate::common::STORED;
 use crate::gpu::{self, Binding, KernelKey, KernelSource, Resource, UniformWriter};
 use crate::target::EffectTarget;
 use bae_gpu::wgpu;
@@ -64,6 +65,7 @@ fn kernel(
             "auto_histogram" | "auto_mapping" | "auto_midtones" | "auto_snap" | "auto_apply" => (
                 vec![
                     super::image_grid::CHANNEL_MATH,
+                    crate::common::STORED,
                     bae_gpu::wgsl!("../../shaders/image_grid.wgsl"),
                     bae_gpu::wgsl!("auto.wgsl"),
                 ],
@@ -77,6 +79,7 @@ fn kernel(
             "colorama" => (
                 vec![
                     super::image_grid::CHANNEL_MATH,
+                    crate::common::STORED,
                     bae_gpu::wgsl!("../../shaders/image_grid.wgsl"),
                     bae_gpu::wgsl!("colorama.wgsl"),
                 ],
@@ -84,32 +87,32 @@ fn kernel(
                 3,
             ),
             "apply_curves" => (
-                vec![bae_gpu::wgsl!("curves.wgsl")],
+                vec![STORED, bae_gpu::wgsl!("curves.wgsl")],
                 curves::UNIFORM_BYTES,
                 1,
             ),
             "levels" => (
-                vec![bae_gpu::wgsl!("levels.wgsl")],
+                vec![STORED, bae_gpu::wgsl!("levels.wgsl")],
                 levels::UNIFORM_BYTES,
                 1,
             ),
             "hue_saturation" => (
-                vec![bae_gpu::wgsl!("hue_saturation.wgsl")],
+                vec![STORED, bae_gpu::wgsl!("hue_saturation.wgsl")],
                 hue_saturation::UNIFORM_BYTES,
                 1,
             ),
             "histogram" | "percentiles" | "around_terms" => (
-                vec![bae_gpu::wgsl!("shadow.wgsl")],
+                vec![STORED, bae_gpu::wgsl!("shadow.wgsl")],
                 shadow::UNIFORM_BYTES,
                 1,
             ),
             "around_sum" | "smoothed" => (
-                vec![bae_gpu::wgsl!("shadow.wgsl")],
+                vec![STORED, bae_gpu::wgsl!("shadow.wgsl")],
                 shadow::UNIFORM_BYTES,
                 2,
             ),
             "shadow_highlight" => (
-                vec![bae_gpu::wgsl!("shadow.wgsl")],
+                vec![STORED, bae_gpu::wgsl!("shadow.wgsl")],
                 shadow::UNIFORM_BYTES,
                 4,
             ),

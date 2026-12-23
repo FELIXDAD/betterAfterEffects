@@ -745,6 +745,12 @@ pub struct EffectFrame {
     pub layer_out: Time,
     /// The layer is an adjustment layer.
     pub layer_adjustment: bool,
+    /// See [`crate::EffectParams::layer_draft`].
+    pub layer_draft: bool,
+    /// See [`crate::EffectParams::layer_pixel_aspect`].
+    pub layer_pixel_aspect: f64,
+    /// See [`crate::EffectParams::layer_duration`].
+    pub layer_duration: Time,
     /// The layer is 3D.
     pub layer_3d: bool,
     /// What the layer holds.
@@ -767,8 +773,10 @@ pub struct EffectFrame {
     pub purpose: crate::request::RenderPurpose,
     /// 32-bpc float semantics (no clamping between effects).
     pub float: bool,
-    /// The input can hold values outside `[0, 1]` though `float` is off.
-    pub open_input: bool,
+    /// How the effect before wrote the input.
+    pub input: crate::Store,
+    /// The result is whole numbers ([`crate::EffectParams::whole`]).
+    pub whole: bool,
     /// A 16-bpc integer render.
     pub sixteen_bpc: bool,
     /// Shutter angle and phase (degrees).
@@ -993,6 +1001,9 @@ impl EffectFrame {
         (self.layer_start_time, self.layer_in, self.layer_out).hash(h);
         (
             self.layer_adjustment,
+            self.layer_draft,
+            self.layer_pixel_aspect.to_bits(),
+            self.layer_duration,
             self.layer_3d,
             self.layer_kind,
             self.comp_background.map(f32::to_bits),
@@ -1006,7 +1017,7 @@ impl EffectFrame {
             self.time_step,
             self.linear,
             self.purpose,
-            (self.float, self.open_input),
+            (self.float, self.input, self.whole),
             self.sixteen_bpc,
             self.shutter.map(f64::to_bits),
             self.motion_blur,
@@ -1014,17 +1025,34 @@ impl EffectFrame {
             .hash(h);
     }
 
-    /// This frame for each of a layer's `effects`: whether values outside
-    /// `[0, 1]` reach the next one in 8 and 16 bpc ([`Effect::keeps_range`]).
-    fn along(self, effects: &[(Arc<dyn Effect>, RenderEffect)]) -> Vec<Self> {
-        let open = |i: usize| {
-            effects[i].0.keeps_range() && effects.get(i + 1).is_some_and(|e| e.0.keeps_range())
-        };
+    /// This frame for each of a layer's `effects`: what reaches the next one
+    /// in 8 and 16 bpc ([`Effect::range`]). `software`: the project does
+    /// without GPU acceleration. `limited`: whether an effect is mixed with
+    /// its input, which After Effects does in whole numbers.
+    fn along(
+        self,
+        effects: &[(Arc<dyn Effect>, RenderEffect)],
+        software: bool,
+        limited: impl Fn(&PrimPath) -> bool,
+    ) -> Vec<Self> {
+        // A layer's own picture is of whole numbers in After Effects.
+        let mut input = crate::Store::of(self.float, true, self.sixteen_bpc);
         (0..effects.len())
-            .map(|i| Self {
-                float: self.float || open(i),
-                open_input: !self.float && i > 0 && open(i - 1),
-                ..self
+            .map(|i| {
+                let range = |i: usize| match effects.get(i) {
+                    Some((effect, at)) if !software && !limited(&at.path) => effect.range(),
+                    _ => Default::default(),
+                };
+                let (this, next) = (range(i), range(i + 1));
+                let float = self.float || (this.gives && next.takes);
+                let whole = !self.float && !(this.gpu && next.gpu);
+                let output = crate::Store::of(float, whole, self.sixteen_bpc);
+                Self {
+                    float,
+                    input: std::mem::replace(&mut input, output),
+                    whole,
+                    ..self
+                }
             })
             .collect()
     }
@@ -1043,6 +1071,9 @@ impl EffectFrame {
             layer_in: self.layer_in,
             layer_out: self.layer_out,
             layer_adjustment: self.layer_adjustment,
+            layer_draft: self.layer_draft,
+            layer_pixel_aspect: self.layer_pixel_aspect,
+            layer_duration: self.layer_duration,
             layer_3d: self.layer_3d,
             layer_kind: self.layer_kind,
             comp_background: self.comp_background,
@@ -1054,7 +1085,8 @@ impl EffectFrame {
             linear: self.linear,
             purpose: self.purpose,
             float: self.float,
-            open_input: self.open_input,
+            input: self.input,
+            whole: self.whole,
             sixteen_bpc: self.sixteen_bpc,
             shutter_angle: self.shutter[0],
             shutter_phase: self.shutter[1],
@@ -1197,6 +1229,18 @@ pub trait CompFrames {
 
     /// `comp` evaluated at comp time `time` (`None`: not available).
     fn comp_at(&mut self, comp: &PrimPath, time: Time) -> Result<Option<RenderComp>, RenderError>;
+
+    /// [`Self::comp_at`] for an effect of `layer` that reads its own layer: it goes on
+    /// before its in point and after its out point, as its source does (AE 26.2.1).
+    fn comp_beyond(
+        &mut self,
+        comp: &PrimPath,
+        time: Time,
+        layer: &PrimPath,
+    ) -> Result<Option<RenderComp>, RenderError> {
+        let _ = layer;
+        self.comp_at(comp, time)
+    }
 
     /// Times of the rendered comp that come next, in order (export, RAM
     /// preview): effects of its layers may start on them now
@@ -1759,6 +1803,8 @@ struct Builder<'a, 'f> {
     purpose: crate::request::RenderPurpose,
     clamp: bool,
     sixteen_bpc: bool,
+    /// [`RenderComp::software`].
+    software: bool,
     float_output: bool,
     nodes: Vec<Node>,
     dedup: FxHashMap<u64, NodeId>,
@@ -1859,6 +1905,7 @@ impl<'a, 'f> Builder<'a, 'f> {
             purpose: request.purpose,
             clamp: request.depth.clamps(),
             sixteen_bpc: request.depth == crate::BitDepth::Bpc16,
+            software: comp.software,
             float_output: request.depth == crate::BitDepth::Float32
                 || request.format == crate::WorkFormat::Rgba32Float,
             nodes: Vec::new(),
@@ -3449,6 +3496,9 @@ impl Builder<'_, '_> {
             layer_in: layer.in_point,
             layer_out: layer.out_point,
             layer_adjustment: layer.adjustment,
+            layer_draft: layer.draft(),
+            layer_pixel_aspect: layer.pixel_aspect,
+            layer_duration: layer.duration,
             layer_3d: layer.matrix_3d.is_some(),
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
@@ -3466,7 +3516,8 @@ impl Builder<'_, '_> {
             linear: self.linear,
             purpose: self.purpose,
             float: !self.clamp,
-            open_input: false,
+            input: crate::Store::Cut,
+            whole: false,
             sixteen_bpc: self.sixteen_bpc,
             shutter: comp.shutter,
             motion_blur: !layer.motion_samples.is_empty(),
@@ -3762,7 +3813,9 @@ impl Builder<'_, '_> {
             op_mask = None;
         }
         self.resolving.push(layer.path.clone());
-        let frames = frame.along(&effects);
+        let frames = frame.along(&effects, self.software, |e| {
+            layer.effect_masks.iter().any(|(on, _)| on == e)
+        });
         for (i, (effect, instance)) in effects.into_iter().enumerate() {
             let OpInput::Image(input_id) = input else {
                 unreachable!("solids with effects are planned as fills")
@@ -4322,6 +4375,9 @@ impl Builder<'_, '_> {
             layer_in: layer.in_point,
             layer_out: layer.out_point,
             layer_adjustment: layer.adjustment,
+            layer_draft: layer.draft(),
+            layer_pixel_aspect: layer.pixel_aspect,
+            layer_duration: layer.duration,
             layer_3d: layer.matrix_3d.is_some(),
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
@@ -4332,7 +4388,8 @@ impl Builder<'_, '_> {
             linear: self.linear,
             purpose: self.purpose,
             float: !self.clamp,
-            open_input: false,
+            input: crate::Store::Cut,
+            whole: false,
             sixteen_bpc: self.sixteen_bpc,
             shutter: comp.shutter,
             motion_blur: !layer.motion_samples.is_empty(),
@@ -4430,7 +4487,9 @@ impl Builder<'_, '_> {
         });
         let mut over = base;
         let mut kept = KeptColors::new(&effects, &frame);
-        let frames = frame.along(&effects);
+        let frames = frame.along(&effects, self.software, |e| {
+            layer.effect_masks.iter().any(|(on, _)| on == e)
+        });
         for (i, (effect, instance)) in effects.into_iter().enumerate() {
             over = self.next_effect(
                 &mut kept,
@@ -4629,10 +4688,15 @@ impl Builder<'_, '_> {
     ) -> Result<NodeId, RenderError> {
         let mut h = FxHasher::default();
         "effect".hash(&mut h);
+        let (parameter_keys, document) = self.effect_keys(&*effect, &instance);
         // Effects may vary with time on their own (noise evolution, wiggle);
         // the others render the same picture at every time their parameters
         // and input stay the same (one cached image for all those frames).
-        frame.hash_into(effect.varies_with_time(&frame.params(&instance)), &mut h);
+        let varies = effect.varies_with_time(&EffectParams {
+            parameter_keys: &parameter_keys,
+            ..frame.params(&instance)
+        });
+        frame.hash_into(varies, &mut h);
         instance.path.hash(&mut h);
         crate::input::hash_value(&bae_model::Value::String(instance.effect.clone()), &mut h);
         for (id, value) in &instance.params {
@@ -4647,7 +4711,6 @@ impl Builder<'_, '_> {
             Some((path, time, next)) if *path == comp.path && *time == comp.time => next.clone(),
             _ => Vec::new(),
         };
-        let (parameter_keys, document) = self.effect_keys(&*effect, &instance);
         for keys in parameter_keys.iter() {
             keys.hash_into(&mut h);
         }
@@ -4983,7 +5046,7 @@ impl Builder<'_, '_> {
             comp
         } else {
             let found = match self.frames.as_mut() {
-                Some(frames) => frames.comp_at(&comp.path, dep.time)?,
+                Some(frames) => dep.comp_from(&mut **frames, &comp.path)?,
                 None => None,
             };
             let Some(found) = found else {
@@ -5027,7 +5090,11 @@ impl Builder<'_, '_> {
             let id = self.composite(nested, roi, scale, depth + 1, true)?;
             return Ok(Some((id, true)));
         }
-        if matches!(dep.stage, LayerStage::BeforeEffect { .. }) && !layer.active {
+        // (An adjustment layer is what is below it, while it is there.)
+        let there = layer.in_point <= at.time && at.time < layer.out_point;
+        if matches!(dep.stage, LayerStage::BeforeEffect { .. })
+            && (!layer.active || layer.adjustment && !there)
+        {
             return Ok(None);
         }
         let mut stage = dep.stage.clone();
@@ -5167,6 +5234,9 @@ impl Builder<'_, '_> {
                 layer_in: layer.in_point,
                 layer_out: layer.out_point,
                 layer_adjustment: layer.adjustment,
+                layer_draft: layer.draft(),
+                layer_pixel_aspect: layer.pixel_aspect,
+                layer_duration: layer.duration,
                 layer_3d: layer.matrix_3d.is_some(),
                 layer_kind: crate::effect::LayerKind::of(&layer.content),
                 comp_background: comp.background,
@@ -5177,7 +5247,8 @@ impl Builder<'_, '_> {
                 linear: self.linear,
                 purpose: self.purpose,
                 float: !self.clamp,
-                open_input: false,
+                input: crate::Store::Cut,
+                whole: false,
                 sixteen_bpc: self.sixteen_bpc,
                 shutter: comp.shutter,
                 motion_blur: !layer.motion_samples.is_empty(),
@@ -5185,7 +5256,9 @@ impl Builder<'_, '_> {
             let mut rect = roi;
             self.resolving.push(layer.path.clone());
             let mut kept = KeptColors::new(&effects, &frame);
-            let frames = frame.along(&effects);
+            let frames = frame.along(&effects, self.software, |e| {
+                layer.effect_masks.iter().any(|(on, _)| on == e)
+            });
             for ((effect, instance), frame) in effects.into_iter().zip(frames) {
                 let table = effect
                     .uses_comp_layers()

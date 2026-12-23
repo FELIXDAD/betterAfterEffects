@@ -10,7 +10,7 @@ struct Smoothie {
     // In steps of the table.
     phase: f32,
     color_loop: u32,
-    float_depth: u32,
+    store: u32,
 }
 @group(0) @binding(0) var<uniform> u: Smoothie;
 @group(0) @binding(1) var image: texture_2d<f32>;
@@ -52,7 +52,5 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let i = min(i32(at), 255);
     let c = mix(textureLoad(colors, vec2i(i, 0), 0), textureLoad(colors, vec2i(i + 1, 0), 0),
         at - f32(i));
-    if u.float_depth != 0u { textureStore(dst, id.xy, c); return; }
-    let alpha = saturate(c.a);
-    textureStore(dst, id.xy, vec4f(clamp(c.rgb, vec3f(0.0), vec3f(alpha)), alpha));
+    textureStore(dst, id.xy, fx_stored(c, u.store));
 }

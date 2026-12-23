@@ -129,7 +129,7 @@ impl TargetEffect for TimeBlend {
         if roi.is_empty() || (self.paired && v.popup(1) == 1) {
             return Ok(input.clone());
         }
-        BLEND.dispatch(
+        BLEND.dispatch_last(
             t,
             v,
             roi,

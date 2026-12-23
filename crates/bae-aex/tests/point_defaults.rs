@@ -160,8 +160,8 @@ fn points_start_at_their_fraction_of_the_layer() {
     let (effect, [center, other, three_d]) = fx.add(&solid);
     assert_eq!(center, Value::Vec2([500.0, 250.0]));
     assert_eq!(other, Value::Vec2([250.0, 375.0]));
-    // A 3D point's z is in pixels, not a fraction.
-    assert_eq!(three_d, Value::Vec3([500.0, 250.0, 10.0]));
+    // A 3D point's z is a fraction of the height (AE 26.2.1).
+    assert_eq!(three_d, Value::Vec3([500.0, 250.0, 50.0]));
     // Reset Effect puts them back there.
     fx.run(
         "attr.set",

@@ -146,7 +146,8 @@ impl TargetEffect for Colorama {
             | u32::from(v.b(18)) << 1
             | u32::from(v.b(34)) << 2
             | u32::from(v.b(32)) << 3
-            | u32::from(!p.float && !p.sixteen_bpc) << 4;
+            | u32::from(!p.float && !p.sixteen_bpc) << 4
+            | (p.store() as u32) << 5;
         u.u32(160, v.popup(26) as u32)
             .u32(164, u32::from(phase.is_some()))
             .u32(

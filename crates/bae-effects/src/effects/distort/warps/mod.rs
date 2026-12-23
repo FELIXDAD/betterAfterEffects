@@ -233,7 +233,7 @@ impl TargetEffect for Warp {
                 ],
             )
             .u32(96, self.kind as u32)
-            .u32(100, u32::from(params.float))
+            .u32(100, params.store() as u32)
             .f32(104, params.scale as f32)
             .f32(108, params.time.as_seconds() as f32);
         for param in &self.def.params {

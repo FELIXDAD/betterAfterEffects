@@ -48,6 +48,14 @@ pub(super) fn sent(layer: ae::AEGP_LayerH) -> Option<(u32, LayerFacts)> {
     Some((id, facts?))
 }
 
+/// Whether `layer`, whose facts BAE sent, is a camera: it has no picture, so AE
+/// (26.2.1) has its own answers about it.
+fn is_camera(layer: ae::AEGP_LayerH) -> bool {
+    // SAFETY: layer handles are `When`s first.
+    let when = unsafe { layer.cast::<When>().as_ref() };
+    when.is_some_and(|w| w.layer.kind == bae_aex_host::ipc::LayerKind::Camera)
+}
+
 /// AE's layer flags of a frame's layer from what BAE sent (`when`: its
 /// kind, adjustment and 3D switches).
 pub(super) fn flags_of(f: &LayerFacts, when: &When) -> ae::AEGP_LayerFlags {
@@ -55,9 +63,10 @@ pub(super) fn flags_of(f: &LayerFacts, when: &When) -> ae::AEGP_LayerFlags {
     let points = matches!(when.layer.kind, LayerKind::Camera | LayerKind::Light);
     let all = [
         (f.enabled, ae::AEGP_LayerFlag_VIDEO_ACTIVE),
-        // (Also for a layer without audio: AE 26.2.1 has it on for a solid.)
-        (f.audio, ae::AEGP_LayerFlag_AUDIO_ACTIVE),
-        (f.effects, ae::AEGP_LayerFlag_EFFECTS_ACTIVE),
+        // (Also for a layer without audio: AE 26.2.1 has it on for a solid, but
+        // for no camera.)
+        (f.audio && !points, ae::AEGP_LayerFlag_AUDIO_ACTIVE),
+        (f.effects && !points, ae::AEGP_LayerFlag_EFFECTS_ACTIVE),
         (f.motion_blur, ae::AEGP_LayerFlag_MOTION_BLUR),
         (f.frame_blending != "off", ae::AEGP_LayerFlag_FRAME_BLENDING),
         (
@@ -85,7 +94,7 @@ pub(super) fn flags_of(f: &LayerFacts, when: &When) -> ae::AEGP_LayerFlags {
         ),
         (when.layer.adjustment, ae::AEGP_LayerFlag_ADJUSTMENT_LAYER),
         (f.time_remap, ae::AEGP_LayerFlag_TIME_REMAPPING),
-        (when.layer.three_d, ae::AEGP_LayerFlag_LAYER_IS_3D),
+        (when.layer.three_d || points, ae::AEGP_LayerFlag_LAYER_IS_3D),
         (f.solo, ae::AEGP_LayerFlag_SOLO),
         (f.markers_locked, ae::AEGP_LayerFlag_MARKERS_LOCKED),
         (f.null, ae::AEGP_LayerFlag_NULL_LAYER),
@@ -345,7 +354,7 @@ fn comp_seconds(when: &When, mode: ae::AEGP_LTimeMode, t: &ae::A_Time) -> Option
     let s = (t.scale != 0).then(|| f64::from(t.value) / f64::from(t.scale))?;
     Some(
         if mode == ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode {
-            when.layer.start + s * when.layer.stretch
+            when.layer.to_comp(s)
         } else {
             s
         },
@@ -433,7 +442,7 @@ unsafe extern "C" fn comp_to_layer_time(
     } {
         (Some(when), Some(t), Some(out)) if t.scale > 0 => {
             let seconds = f64::from(t.value) / f64::from(t.scale);
-            let local = (seconds - when.layer.start) / when.layer.stretch;
+            let local = when.layer.to_layer(seconds);
             *out = ae::A_Time {
                 value: (local * f64::from(t.scale)).round() as ae::A_long,
                 scale: t.scale,
@@ -657,6 +666,9 @@ unsafe extern "C" fn has_matte(layer: ae::AEGP_LayerH, has: *mut ae::A_Boolean) 
 /// AEGP_GetTrackMatteLayer: null without one.
 unsafe extern "C" fn matte_layer(layer: ae::AEGP_LayerH, out: *mut ae::AEGP_LayerH) -> ae::A_Err {
     if let Some((_, f)) = sent(layer) {
+        if is_camera(layer) {
+            return crate::gaps::refused(ae::A_Err_PARAMETER as ae::A_Err);
+        }
         let to = f
             .matte
             .and_then(|(id, _)| frame_layer(id))
@@ -785,6 +797,8 @@ unsafe extern "C" fn transfer_mode(
     out: *mut ae::AEGP_LayerTransferMode,
 ) -> ae::A_Err {
     let mode = match sent(layer) {
+        // SAFETY: all-zero is a mode: AE's of a camera.
+        Some(_) if is_camera(layer) => Some(unsafe { std::mem::zeroed() }),
         Some((_, f)) => transfer(
             &f.blend,
             f.preserve_transparency,
@@ -829,6 +843,7 @@ unsafe extern "C" fn quality(layer: ae::AEGP_LayerH, out: *mut ae::AEGP_LayerQua
         return not_while_rendering("a layer's quality in idle time");
     };
     let q = match f.quality.as_str() {
+        _ if is_camera(layer) => ae::AEGP_LayerQual_WIREFRAME,
         "wireframe" => ae::AEGP_LayerQual_WIREFRAME,
         "draft" => ae::AEGP_LayerQual_DRAFT,
         _ => ae::AEGP_LayerQual_BEST,
@@ -845,6 +860,9 @@ unsafe extern "C" fn sampling_quality(
     let Some((_, f)) = sent(layer) else {
         return not_while_rendering("a layer's sampling quality in idle time");
     };
+    if is_camera(layer) {
+        return crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err);
+    }
     let q = if f.bicubic {
         ae::AEGP_LayerSamplingQual_BICUBIC
     } else {
@@ -1322,6 +1340,9 @@ mod tests {
                 in_point: 0.0,
                 out_point: 10.0,
                 stretch: 1.0,
+                draft: false,
+                pixel_aspect: 1.0,
+                duration: 10.0,
                 adjustment: false,
                 three_d: false,
                 bounds: [0.0, 0.0, 4.0, 4.0],
@@ -1433,6 +1454,7 @@ mod tests {
             draft_3d: false,
             hide_shy_layers: false,
             preserve_resolution: false,
+            preserve_frame_rate: false,
             downsample: 1,
         }
     }

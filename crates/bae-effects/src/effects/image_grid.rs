@@ -130,12 +130,16 @@ pub(crate) fn kernel_of(
         let format_name = crate::blur::format_name(format)?;
         Ok(KernelSource {
             label,
-            wgsl: [CHANNEL_MATH, bae_gpu::wgsl!("../shaders/image_grid.wgsl")]
-                .iter()
-                .chain(source)
-                .copied()
-                .collect::<String>()
-                .replace("WORKING_FORMAT", format_name),
+            wgsl: [
+                CHANNEL_MATH,
+                crate::common::STORED,
+                bae_gpu::wgsl!("../shaders/image_grid.wgsl"),
+            ]
+            .iter()
+            .chain(source)
+            .copied()
+            .collect::<String>()
+            .replace("WORKING_FORMAT", format_name),
             entry,
             bindings: std::iter::once((0, Binding::Uniform(uniform_size)))
                 .chain((1..=input_count).map(|slot| (slot, Binding::Texture)))

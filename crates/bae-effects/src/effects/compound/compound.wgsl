@@ -108,16 +108,16 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             let step = u.data.xy;
             let a = sample_map(map_tex, u.map_image, u.layer, u.flags.y, px - step, vec4f(0)).rgb;
             let b = sample_map(map_tex, u.map_image, u.layer, u.flags.y, px + step, vec4f(0)).rgb;
-            out = fx_output(c.rgb + (b - a) * u.data.z, c.a, u.flags.z != 0u);
+            out = fx_output(c.rgb + (b - a) * u.data.z, c.a, u.flags.z);
         }
         default: {
             let coverage = fx_sample(map_tex, u.map_image, px, false).a;
             let a = select(coverage, 1.0 - coverage, u.flags.y != 0u) * u.data.w;
-            out = fx_output(u.data.rgb, a, u.flags.z != 0u);
+            out = fx_output(u.data.rgb, a, u.flags.z);
             if u.flags.w != 0u {
                 out += fx_sample(input_tex, u.input_image, px, false) * (1.0 - out.a);
             }
         }
     }
-    textureStore(output_tex, id.xy, out);
+    textureStore(output_tex, id.xy, fx_stored(out, u32(u.secondary.w)));
 }

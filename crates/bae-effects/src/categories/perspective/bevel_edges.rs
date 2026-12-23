@@ -69,7 +69,7 @@ impl TargetEffect for BevelEdges {
         };
         let tiles = pass("tiles", None, IRect::from_size(128, 128))?;
         let rectangle = pass("rectangle", Some(&tiles), IRect::from_size(8, 8))?;
-        pass("main", Some(&rectangle), roi)
+        SHADER.dispatch_last(target, v, roi, input, [Some(&rectangle)], [0, 0])
     }
 }
 

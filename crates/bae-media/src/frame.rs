@@ -157,7 +157,7 @@ impl CpuFrame {
 pub struct GpuFrame {
     /// Original auxiliary footage channels, before color or alpha conversion.
     pub channels: Option<std::sync::Arc<bae_gpu::channels::FootageChannels>>,
-    /// `Rgba16Float`, usage `TEXTURE_BINDING | STORAGE_BINDING | COPY_SRC | COPY_DST`.
+    /// `Rgba16Float`, usage `TEXTURE_BINDING | COPY_SRC | COPY_DST`.
     pub texture: wgpu::Texture,
     /// Alpha of the texture: [`AlphaMode::Premultiplied`] (default),
     /// [`AlphaMode::Straight`] (if requested) or [`AlphaMode::Opaque`].

@@ -4,7 +4,8 @@ use std::sync::Arc;
 use bae_gpu::wgpu;
 use bae_model::{EffectDef, ParamKind, Time};
 use bae_render::{
-    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::LayerDependency,
+    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, Store,
+    effect::LayerDependency,
 };
 
 use crate::{
@@ -682,18 +683,18 @@ fn stationary_shutter(v: Params<'_>) -> bool {
 fn accumulate(
     target: &mut dyn EffectTarget,
     pass: &Pass,
-    p: &EffectParams<'_>,
     input: &GpuImage,
     out: Option<GpuImage>,
     sample: &GpuImage,
     weight: f32,
+    how: Store,
 ) -> Result<GpuImage, RenderError> {
     let first = out.is_none();
     let previous = out.unwrap_or_else(|| input.clone());
     pass.dispatch(
         target,
         [sample, input, &previous],
-        [0, 7, u32::from(first), u32::from(!p.float)],
+        [0, 7, u32::from(first), how as u32],
         [weight, 0., 0., 0.],
     )
 }
@@ -931,22 +932,27 @@ impl TargetEffect for Temporal {
                 pass.dispatch(
                     target,
                     [input, &other, input],
-                    [4, v.popup(5) as u32, u32::from(v.b(4)), u32::from(!p.float)],
+                    [4, v.popup(5) as u32, u32::from(v.b(4)), p.store() as u32],
                     [(v.f(3) / 50.) as f32, 0., 0., 0.],
                 )
             }
             Kind::Timewarp => timewarp::render(target, p, v, input, &pass),
             Kind::WideTime | Kind::ForceBlur => {
+                let frames: Vec<_> = mixed_frames(self.kind, p, v)
+                    .into_iter()
+                    .filter_map(|(time, weight)| {
+                        let sample = match mixed_dependency(self.kind, v, time) {
+                            Some(dep) => target.effect_layer(&dep)?,
+                            None => input,
+                        };
+                        Some((sample.clone(), weight))
+                    })
+                    .collect();
                 let mut out = None;
-                for (time, weight) in mixed_frames(self.kind, p, v) {
-                    let sample = match mixed_dependency(self.kind, v, time) {
-                        Some(dep) => target.effect_layer(&dep),
-                        None => Some(input),
-                    }
-                    .cloned();
-                    if let Some(sample) = sample {
-                        out = Some(accumulate(target, &pass, p, input, out, &sample, weight)?);
-                    }
+                let count = frames.len();
+                for (i, (sample, weight)) in frames.into_iter().enumerate() {
+                    let how = if i + 1 == count { p.store() } else { p.step() };
+                    out = Some(accumulate(target, &pass, input, out, &sample, weight, how)?);
                 }
                 Ok(out.unwrap_or_else(|| input.clone()))
             }
@@ -1071,18 +1077,22 @@ fn echo(
     let operation = v.popup(5) as u32;
     let mut out = input.clone();
     let base = v.f(3);
-    for index in 0..=last {
-        let time = echo_time(p, v, index);
-        let sampled = if time == p.comp_time {
-            input
-        } else {
-            let Some(frame) = before_effect(p, time).and_then(|d| target.effect_layer(&d)) else {
-                continue;
+    // Those there are: the layer may have no picture at some of the times.
+    let frames: Vec<_> = (0..=last)
+        .filter_map(|index| {
+            let time = echo_time(p, v, index);
+            let frame = if time == p.comp_time {
+                input
+            } else {
+                target.effect_layer(&before_effect(p, time)?)?
             };
-            frame
-        }
-        .clone();
+            Some((index, frame.clone()))
+        })
+        .collect();
+    let count = frames.len();
+    for (i, (index, sampled)) in frames.into_iter().enumerate() {
         let gain = base * v.f(4).powi(index);
+        let how = if i + 1 == count { p.store() } else { p.step() };
         let levels = if p.float {
             0.
         } else if p.sixteen_bpc {
@@ -1093,7 +1103,7 @@ fn echo(
         out = pass.dispatch(
             target,
             [&sampled, input, &out],
-            [0, operation, u32::from(index == 0), u32::from(!p.float)],
+            [0, operation, u32::from(index == 0), how as u32],
             [gain as f32, levels, 0., 0.],
         )?;
     }

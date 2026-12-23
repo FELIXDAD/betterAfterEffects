@@ -131,7 +131,7 @@ impl TargetEffect for ChannelEffect {
         u.i32s(64, &image_grid::rect4(roi))
             .u32(96, self.method as u32)
             .f32(100, grid as f32)
-            .u32(104, u32::from(p.float))
+            .u32(104, p.store() as u32)
             .u32(108, u32::from(ramp.is_some()));
         for id in 1..=8 {
             let at = 112 + id as usize * 16;

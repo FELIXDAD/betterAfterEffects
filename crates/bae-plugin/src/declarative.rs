@@ -549,6 +549,11 @@ impl DeclarativeEffect {
             };
             let target_rect = render_rect(target.rect, frame.pixel_scale);
             let frame_at = index as u64 * pool.frame_stride;
+            // Only the result is rounded, not a step on the way.
+            let mut frame = *frame;
+            if pass.target != PassTarget::Output {
+                frame.flags &= !wgsl::FRAME_WHOLE;
+            }
             let mut entries = vec![
                 wgpu::BindGroupEntry {
                     binding: wgsl::BINDING_FRAME,
@@ -894,6 +899,7 @@ fn reads_time(source: &str) -> bool {
 }
 
 /// Per-frame values of `BaeFrame` that do not depend on the pass.
+#[derive(Clone, Copy)]
 struct FrameInfo {
     output_rect: IRect,
     layer_bounds: IRect,
@@ -990,6 +996,9 @@ fn frame_flags(params: &EffectParams<'_>) -> u32 {
         flags |= wgsl::FRAME_FLOAT;
     } else if params.sixteen_bpc {
         flags |= wgsl::FRAME_16_BPC;
+    }
+    if params.whole && !params.float {
+        flags |= wgsl::FRAME_WHOLE;
     }
     flags
 }

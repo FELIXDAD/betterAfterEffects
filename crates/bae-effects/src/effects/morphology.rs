@@ -441,7 +441,7 @@ impl Setup {
                         | (u32::from(repeat) << 3)
                         | (u32::from(choker) << 4)
                         | (u32::from(view_matte) << 5)
-                        | (u32::from(params.float) << 6),
+                        | ((params.store() as u32) << 6),
                 )
                 .f32(144, gain)
                 .f32(148, bias);

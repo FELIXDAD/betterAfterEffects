@@ -160,7 +160,7 @@ impl Curves {
         // the portable 16 KiB uniform limit. No image pixels leave the GPU.
         let mut u = UniformWriter::with_size(UNIFORM_BYTES);
         u.i32s(0, &[roi.x0 - input.rect.x0, roi.y0 - input.rect.y0])
-            .u32(8, u32::from(p.float));
+            .u32(8, p.store() as u32);
         let mut active = 0;
         for ch in changed {
             active |= 1 << ch;

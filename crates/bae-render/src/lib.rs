@@ -83,7 +83,7 @@ pub use bars::{
 pub use blend::{BlendMode, MaskMode, TrackMatteMode};
 pub use cache::{CacheStats, FrameCache, FrameKey};
 pub use camera::Camera;
-pub use effect::{Effect, EffectLibrary, EffectParams};
+pub use effect::{Effect, EffectLibrary, EffectParams, Store};
 pub use error::RenderError;
 pub use eval::{CompEvaluator, MockEvaluator};
 pub use export::{

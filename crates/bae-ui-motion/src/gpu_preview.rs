@@ -460,6 +460,15 @@ impl bae_render::graph::CompFrames for SampledFrames<'_> {
         self.sampled |= !self.ahead.contains(&t);
         self.inner.comp_at(path, t)
     }
+    fn comp_beyond(
+        &mut self,
+        path: &bae_model::PrimPath,
+        t: Time,
+        layer: &bae_model::PrimPath,
+    ) -> Result<Option<bae_render::RenderComp>, bae_render::RenderError> {
+        self.sampled |= !self.ahead.contains(&t);
+        self.inner.comp_beyond(path, t, layer)
+    }
     fn next_times(&self) -> &[Time] {
         self.ahead
     }
