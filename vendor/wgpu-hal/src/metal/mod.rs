@@ -27,6 +27,7 @@ mod device;
 mod library_from_metallib;
 mod surface;
 mod time;
+pub mod passtimer;
 
 use alloc::{
     string::{String, ToString as _},
@@ -1414,6 +1415,7 @@ pub struct CommandEncoder {
     raw_cmd_buf: Option<Retained<ProtocolObject<dyn MTLCommandBuffer>>>,
     state: CommandState,
     temp: Temp,
+    timer: passtimer::Timer,
     counters: Arc<wgt::HalCounters>,
 }
 

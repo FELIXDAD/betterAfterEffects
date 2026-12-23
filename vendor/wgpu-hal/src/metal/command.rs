@@ -566,6 +566,9 @@ impl crate::CommandEncoder for super::CommandEncoder {
         debug_assert!(self.state.compute.is_none());
         debug_assert!(self.state.pending_timer_queries.is_empty());
 
+        if let Some(raw) = &self.raw_cmd_buf {
+            self.timer.finish(raw);
+        }
         Ok(super::CommandBuffer {
             raw: self.raw_cmd_buf.take().unwrap(),
             queue_shared: Arc::clone(&self.queue_shared),
@@ -1038,6 +1041,17 @@ impl crate::CommandEncoder for super::CommandEncoder {
                 };
             }
 
+            if let Some((buf, at)) = self.timer.begin(&self.shared.device, desc.label.unwrap_or("?"), true, [desc.extent.width as usize, desc.extent.height as usize]) {
+                let sba = next_sba_descriptor();
+                sba.setSampleBuffer(Some(&buf));
+                unsafe {
+                    sba.setStartOfVertexSampleIndex(at);
+                    sba.setEndOfVertexSampleIndex(at + 1);
+                    sba.setStartOfFragmentSampleIndex(at + 2);
+                    sba.setEndOfFragmentSampleIndex(at + 3);
+                }
+            }
+
             if let Some(occlusion_query_set) = desc.occlusion_query_set {
                 descriptor.setVisibilityResultBuffer(Some(occlusion_query_set.raw_buffer.as_ref()))
             }
@@ -1253,6 +1267,7 @@ impl crate::CommandEncoder for super::CommandEncoder {
     }
 
     unsafe fn insert_debug_marker(&mut self, label: &str) {
+        self.timer.rename(label);
         if let Some(encoder) = self.active_encoder() {
             encoder.insertDebugSignpost(&NSString::from_str(label));
         }
@@ -1744,6 +1759,12 @@ impl crate::CommandEncoder for super::CommandEncoder {
                     };
                 }
 
+                if let Some((buf, at)) = self.timer.begin(&self.shared.device, desc.label.unwrap_or("?"), false, [0, 0]) {
+                    let sba = next_sba_descriptor();
+                    sba.setSampleBuffer(Some(&buf));
+                    unsafe { sba.setStartOfEncoderSampleIndex(at) };
+                    unsafe { sba.setEndOfEncoderSampleIndex(at + 1) };
+                }
                 raw.computeCommandEncoderWithDescriptor(&descriptor)
                     .unwrap()
             };

@@ -233,6 +233,7 @@ impl EncodeContext<'_> {
     /// submission) ends it first ([`Self::encoder`], [`Self::replace_encoder`]);
     /// dropping the context ends it too.
     pub fn compute_pass(&mut self) -> &mut wgpu::ComputePass<'static> {
+        if std::env::var_os("BAE_PASS_LOG").is_some() { self.compute = None; }
         let encoder = &mut *self.encoder;
         self.compute.get_or_insert_with(|| {
             encoder

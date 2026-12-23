@@ -782,6 +782,7 @@ impl crate::Device for super::Device {
             raw_cmd_buf: None,
             state: super::CommandState::default(),
             temp: super::Temp::default(),
+            timer: Default::default(),
             counters: Arc::clone(&self.counters),
         })
     }

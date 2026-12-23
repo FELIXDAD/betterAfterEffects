@@ -1235,10 +1235,14 @@ impl Plan {
             return Ok(output);
         }
         drop(profiler);
-        let pass = target.compute_pass();
-        for (k, group, offset, groups) in &prepared {
+        for ((k, group, offset, groups), s) in prepared.iter().zip(&self.steps) {
             if groups.contains(&0) {
                 continue;
+            }
+            let pass = target.compute_pass();
+            if gpu::pass_log() {
+                let [w, h] = s.dst_rect.size();
+                pass.insert_debug_marker(&format!("blur {}{}{} r{} {}x{}", s.entry, if s.src == 0 { " first" } else { "" }, if s.dst.is_none() { " last" } else { "" }, s.radius, w, h));
             }
             pass.set_pipeline(&k.pipeline);
             pass.set_bind_group(0, group, &[*offset]);

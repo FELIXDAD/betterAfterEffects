@@ -572,8 +572,10 @@ pub(crate) fn dispatch(
     let [x, y, z] = kernel.groups(size);
     pass.set_pipeline(&kernel.pipeline);
     pass.set_bind_group(0, group, offsets);
+    if pass_log() { pass.insert_debug_marker(&format!("{} {}x{}", kernel.label, size[0], size[1])); }
     pass.dispatch_workgroups(x, y, z);
 }
+pub(crate) fn pass_log() -> bool { static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *ON.get_or_init(|| std::env::var_os("BAE_PASS_LOG").is_some()) }
 
 #[cfg(test)]
 mod tests {
