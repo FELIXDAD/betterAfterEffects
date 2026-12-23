@@ -65,6 +65,11 @@ unsafe extern "C" fn count(h: Stream, out: *mut ae::A_long) -> ae::A_Err {
             *out = ae::AEGP_NumKF_NO_DATA as ae::A_long;
             ok()
         }
+        // SAFETY: as above.
+        _ if unsafe { streams::layer_is_still(h) } => {
+            *out = 0;
+            ok()
+        }
         // SAFETY: called in a command.
         _ => unsafe { running() }.map_or_else(bad, |c| unsupported(c, "a layer's keyframes")),
     }

@@ -2714,6 +2714,7 @@ fn layer_stream(p: &bae_render::effect::LayerProperty) -> Option<bae_aex_host::i
         "transform:scale" => 2,
         "transform:rotation" => 3,
         "transform:opacity" => 4,
+        "audio:levels" => 5,
         "time_remap" => 7,
         "transform:rotation_x" => 8,
         "transform:rotation_y" => 9,
@@ -2746,6 +2747,7 @@ fn layer_stream(p: &bae_render::effect::LayerProperty) -> Option<bae_aex_host::i
         "camera:highlight_gain" => 37,
         "camera:highlight_threshold" => 38,
         "camera:highlight_saturation" => 39,
+        "light:falloff" => 40,
         "light:radius" => 41,
         "light:falloff_distance" => 42,
         "material:reflection_intensity" => 43,
@@ -2769,6 +2771,12 @@ fn layer_stream(p: &bae_render::effect::LayerProperty) -> Option<bae_aex_host::i
         // AEGP_ColorVal: alpha first.
         Value::Color([r, g, b, a]) => [*a, *r, *g, *b],
         Value::Time(t) => [t.as_seconds(), 0.0, 0.0, 0.0],
+        // The falloff's place in AE's menu.
+        Value::Enum(v) => {
+            let menu = ["none", "smooth", "inverse_square_clamped"];
+            let place = menu.iter().position(|m| m == v)?;
+            [place as f64 + 1.0, 0.0, 0.0, 0.0]
+        }
         _ => return None,
     };
     Some(bae_aex_host::ipc::LayerStream {
