@@ -1,7 +1,12 @@
 //! Typed parameter access with the definition's defaults as fallback.
 
-use bae_model::{EffectDef, EffectParamDef, Value, effect::PointDefaultSpace};
+use bae_model::{EffectDef, EffectParamDef, ParamKind, Value, effect::PointDefaultSpace};
 use bae_render::EffectParams;
+
+/// Up to here a number goes as it is. A larger one is looked at.
+const USUAL: f64 = 1e4;
+/// Past every number an effect makes sense of; angles have no range of their own.
+const MOST: f64 = 1e8;
 
 /// Parameter values of one evaluation, falling back to the defaults of `def`
 /// (an instance may omit parameters that were never changed).
@@ -75,14 +80,41 @@ impl<'a> Params<'a> {
         Some([origin[0] + x, origin[1] + y])
     }
 
-    /// Slider / angle value.
+    /// Slider / angle value: always a number, and no larger than the parameter
+    /// allows or [`MOST`], whatever a project holds. Loops in shaders whose
+    /// length comes from a parameter end because of this.
     pub fn f(&self, id: u32) -> f64 {
-        match self.value(id) {
+        let v = match self.value(id) {
             Some(Value::Float(v)) => *v,
             Some(Value::Int(v)) => *v as f64,
             Some(Value::Bool(b)) => f64::from(u8::from(*b)),
             _ => 0.0,
+        };
+        // (Not so for NaN either.)
+        if v.abs() <= USUAL {
+            v
+        } else {
+            self.within_reason(id, v)
         }
+    }
+
+    #[cold]
+    fn within_reason(&self, id: u32, v: f64) -> f64 {
+        let param = self.def.param(id);
+        let v = match param.and_then(|p| p.default.as_ref()).map(Value::as_f64) {
+            _ if v.is_finite() => v,
+            Some(Some(default)) if default.is_finite() => default,
+            _ => 0.0,
+        };
+        let v = match param.map(|p| &p.kind) {
+            Some(ParamKind::Slider {
+                valid_min,
+                valid_max,
+                ..
+            }) if valid_min <= valid_max => v.clamp(*valid_min, *valid_max),
+            _ => v,
+        };
+        v.clamp(-MOST, MOST)
     }
 
     /// Checkbox value.
