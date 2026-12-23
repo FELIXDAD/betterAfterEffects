@@ -208,14 +208,15 @@ impl TargetEffect for Auto {
             .f32(64, (v.f(3) / 100.) as f32)
             .f32(68, (v.f(4) / 100.) as f32)
             .u32(72, u32::from(endpoints));
-        let own = mapping(target, &u, input, snap, temporal)?;
+        let color = self.mode == Mode::Color;
+        let own = mapping(target, &u, input, snap, temporal, color)?;
         let map = if temporal {
             // AE's Scene Detect changes nothing: another scene has hardly
             // anything in common with this one.
             let smoothing = Smoothing::new(p, v.f(1), false);
             let map = smoothing.follow(target, own, |target, frame| {
                 image_grid::image_coords(&mut u, 0, frame, grid);
-                mapping(target, &u, frame, snap, temporal)
+                mapping(target, &u, frame, snap, temporal, color)
             })?;
             image_grid::image_coords(&mut u, 0, input, grid);
             map
@@ -233,8 +234,11 @@ fn mapping(
     input: &GpuImage,
     snap: bool,
     temporal: bool,
+    color: bool,
 ) -> Result<Levels, RenderError> {
-    let bins = target.allocate(IRect::from_size(256, 256), 1.)?;
+    // Auto Color has two more tables, of the dark and the light end.
+    let rows = if color { 768 } else { 256 };
+    let bins = target.allocate(IRect::from_size(256, rows), 1.)?;
     // Black and white alone, a table with both behind it, or a table; then
     // the histogram, where frames are compared.
     let own = match (snap, temporal) {

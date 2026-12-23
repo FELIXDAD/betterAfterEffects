@@ -11,22 +11,20 @@ fn lightness_bin(rgb: vec3u) -> u32 {
     return (max(rgb.r, max(rgb.g, rgb.b)) + min(rgb.r, min(rgb.g, rgb.b))) / 2u;
 }
 
-var<workgroup> counts: array<atomic<u32>, 1024>;
-// Auto Color's fourth histogram: the pixels of the 32 dark groups, 4 levels of
-// the strongest channel to each, then of the 32 light ones, by the weakest; for
-// each group 255 times how many there are and the sums of their channels.
-fn add_end(group: u32, rgb: vec3u) {
-    let slot = 768u + 4u * group;
-    atomicAdd(&counts[slot], 255u);
-    atomicAdd(&counts[slot + 1u], rgb.r);
-    atomicAdd(&counts[slot + 2u], rgb.g);
-    atomicAdd(&counts[slot + 3u], rgb.b);
+// Four histograms; for Auto Color then, by the greatest channel and by how far the
+// least is below white, how many pixels and the sums of their colors.
+var<workgroup> counts: array<atomic<u32>, 3072>;
+fn add_reference(at: u32, rgb: vec3u) {
+    atomicAdd(&counts[at], 1u);
+    atomicAdd(&counts[at + 1u], rgb.r);
+    atomicAdd(&counts[at + 2u], rgb.g);
+    atomicAdd(&counts[at + 3u], rgb.b);
 }
-
 @compute @workgroup_size(8, 8)
 fn auto_histogram(@builtin(global_invocation_id) id: vec3u, @builtin(workgroup_id) group: vec3u,
                   @builtin(local_invocation_index) lane: u32) {
-    for (var k = lane; k < 1024u; k += 64u) { atomicStore(&counts[k], 0u); }
+    let used = select(1024u, 3072u, u.mode == 2u);
+    for (var k = lane; k < used; k += 64u) { atomicStore(&counts[k], 0u); }
     workgroupBarrier();
     // Each workgroup accumulates its part of the full layer in a private histogram.
     for (var y = id.y; y < u.image.size.y; y += 128u) {
@@ -53,13 +51,10 @@ fn auto_histogram(@builtin(global_invocation_id) id: vec3u, @builtin(workgroup_i
                 atomicAdd(&counts[256u + rgb.g], 1u);
                 atomicAdd(&counts[512u + rgb.b], 1u);
             }
-            // The weights AE 26.2.1's Auto Contrast finds its levels with.
-            let y8 = u32(round(dot(vec3f(rgb), vec3f(0.30, 0.59, 0.11))));
+            let y8 = u32(floor(dot(vec3f(rgb), vec3f(0.3, 0.59, 0.11)) + 0.5));
             if u.mode == 2u {
-                let low = min(rgb.r, min(rgb.g, rgb.b));
-                let high = max(rgb.r, max(rgb.g, rgb.b));
-                if high < 128u { add_end(high / 4u, rgb); }
-                if low >= 128u { add_end(low / 4u, rgb); }
+                add_reference(1024u + 4u * max(rgb.r, max(rgb.g, rgb.b)), rgb);
+                add_reference(2048u + 4u * (255u - min(rgb.r, min(rgb.g, rgb.b))), rgb);
             } else {
                 let bin = select(select(y8, lightness_bin(rgb), u.mode == 3u),u32(round(saturate(c.a)*255.0)),u.mode==4u);
                 atomicAdd(&counts[768u + bin], 1u);
@@ -72,14 +67,23 @@ fn auto_histogram(@builtin(global_invocation_id) id: vec3u, @builtin(workgroup_i
                       atomicLoad(&counts[512u + k]), atomicLoad(&counts[768u + k]));
         var partial = vec4f(v) / 1024.0;
         if u.mode==5u { partial=vec4f(partial.rgb/255.0,partial.a); }
-        if u.mode == 2u {
-            partial.w /= 128.;
+        let row = group.y * 16u + group.x;
+        textureStore(dst, vec2u(k, row), partial);
+        if u.mode != 2u { continue; }
+        for (var end = 1u; end <= 2u; end++) {
+            let at = 1024u * end + 4u * k;
+            let sums = vec3f(vec3u(atomicLoad(&counts[at + 1u]), atomicLoad(&counts[at + 2u]),
+                                   atomicLoad(&counts[at + 3u])));
+            let ends = vec4f(sums / 255.0, f32(atomicLoad(&counts[at])));
+            textureStore(dst, vec2u(k, 256u * end + row), ends / 1024.0);
         }
-        textureStore(dst, vec2u(k, group.y*16u + group.x), partial);
     }
 }
 
 var<workgroup> density: array<vec4f, 256>;
+// Of Auto Color: the dark end's 256 levels, then the light end's.
+var<workgroup> references: array<vec4f, 512>;
+
 // What Temporal Smoothing compares frames by: the share of the pixels at each
 // level, of the brightness alone for Auto Contrast.
 fn store_histogram(lane: u32, at: u32, total: vec4f) {
@@ -88,31 +92,85 @@ fn store_histogram(lane: u32, at: u32, total: vec4f) {
         textureStore(dst, vec2u(at + k, 0u), vec4f(select(part.rgb, part.www, u.mode == 1u), 1.0));
     }
 }
-// The colour of the darkest pixels (`start` 0) or of the lightest (63), 0-255,
-// much as AE 26.2.1 finds them (its black points to within 3 levels): the 6 %
-// of all pixels nearest to that end. `neutral` where those are not all dark, or
-// light.
-fn end_color(start: u32, pixels: f32, neutral: f32) -> vec3f {
-    // (255 to a pixel, on a 128th of the other histograms' scale.)
-    let wanted = 0.06 * pixels * 255.0 / 128.0;
-    var sum = vec4f(0.0);
-    for (var k = 0u; k < 32u; k++) {
-        let at = 4u * select(start + k, start - k, start > 0u);
-        let group = vec4f(density[at + 1u].w, density[at + 2u].w, density[at + 3u].w, density[at].w);
-        if sum.w + group.w >= wanted {
-            sum += group * (wanted - sum.w) / max(group.w, 1e-12);
-            return 255.0 * sum.rgb / max(sum.w, 1e-12);
-        }
-        sum += group;
+
+struct Clip { level: vec4f, share: vec4f }
+
+// For each channel the level below (above) which the share of the pixels is nearest to
+// `clip`, and that share; of several the one furthest in, or with `first` the outermost.
+fn nearest(clip: vec4f, total: vec4f, white: bool, first: bool) -> Clip {
+    var found = Clip(vec4f(0.0), vec4f(0.0));
+    var best = vec4f(2.0);
+    var past = vec4f(0.0);
+    for (var i = 0u; i < 256u; i++) {
+        let k = select(i, 255u - i, white);
+        let share = past / max(total, vec4f(1e-9));
+        let far = abs(share - clip);
+        let closer = far <= best + select(1e-6, -1e-6, first);
+        found.level = select(found.level, vec4f(f32(k)), closer);
+        found.share = select(found.share, share, closer);
+        best = min(best, far);
+        past += density[k];
     }
-    return vec3f(neutral);
+    return found;
 }
+
+// The level the clip takes to black (white), as AE 26.2.1: the channel that has to
+// give up most of its pixels sets the share for the others.
+fn clip_level(clip: f32, total: vec4f, white: bool) -> vec4f {
+    let own = nearest(vec4f(clip), total, white, false);
+    let share = vec4f(vec3f(max(own.share.r, max(own.share.g, own.share.b))), own.share.w);
+    let sets = select(vec3f(-1.0), own.level.rgb, own.share.rgb >= share.rgb - 1e-6);
+    let from_level = vec4f(vec3f(max(sets.r, max(sets.g, sets.b))), -1.0);
+    // Black: a channel that comes from under the one that sets the share stops at the
+    // first of the levels that are as near, any other at the last.
+    let outer = nearest(share, total, white, true).level;
+    let moved = nearest(share, total, white, false);
+    let stays = abs(own.share - share) <= abs(moved.share - share) + 1e-6;
+    let level = select(moved.level, outer, (own.level < from_level) & vec4<bool>(!white));
+    return select(level, own.level, stays);
+}
+
+// The mean of the darkest (lightest) pixels and the level where they begin. Up to the
+// first 0.5 % they count fully, then less and less up to 5 %, or to the middle
+// unless they are all past it.
+fn reference(at: u32) -> vec4f {
+    var total = 0.0;
+    for (var k = 0u; k < 256u; k++) { total += references[at + k].w; }
+    var first = 255.0;
+    var last = 255.0;
+    var past = 0.0;
+    for (var k = 0u; k < 256u; k++) {
+        past += references[at + k].w;
+        if past > 0.005 * total { first = min(first, f32(k)); }
+        if past > 0.05 * total { last = min(last, f32(k)); }
+    }
+    let middle = select(255.0, 128.0, first <= 128.0);
+    last = min(last, middle);
+    var sum = vec4f(0.0);
+    for (var k = 0u; k < 256u; k++) {
+        if f32(k) > middle { break; }
+        sum += references[at + k] * max(last + 5.0 - max(f32(k), first), 0.0);
+    }
+    return vec4f(255.0 * sum.rgb / max(sum.w, 1e-9), first);
+}
+
+fn least(v: vec3f) -> f32 { return min(v.r, min(v.g, v.b)); }
+fn most(v: vec3f) -> f32 { return max(v.r, max(v.g, v.b)); }
+
 @compute @workgroup_size(8, 8)
 fn auto_mapping(@builtin(local_invocation_index) lane: u32) {
     for (var k = lane; k < 256u; k += 64u) {
         var sum = vec4f(0);
         for (var row = 0u; row < 256u; row++) { sum += textureLoad(src, vec2u(k, row), 0); }
         density[k] = sum;
+        if u.mode != 2u { continue; }
+        for (var end = 0u; end < 2u; end++) {
+            sum = vec4f(0);
+            for (var row = 0u; row < 256u; row++) {
+                sum += textureLoad(src, vec2u(k, 256u * (end + 1u) + row), 0);
+            }
+            references[256u * end + k] = sum;
+        }
     }
     workgroupBarrier();
     var total = vec4f(0);
@@ -150,30 +208,37 @@ fn auto_mapping(@builtin(local_invocation_index) lane: u32) {
         textureStore(dst,vec2u(0),vec4f(linked.rgb,1));
         return;
     }
-    var lo = vec4f(255);
-    var hi = vec4f(0);
-    var cumulative = vec4f(0);
-    for (var k = 0u; k < 256u; k++) {
-        // AE 26.2.1 clips a level once that takes less than half of its pixels
-        // too many, and only levels that have some count.
-        let middle = cumulative + 0.5 * density[k];
-        let used = density[k] > vec4f(0.0);
-        lo = select(lo, min(lo, vec4f(f32(k))), (middle > total*u.black) & used);
-        hi = select(hi, max(hi, vec4f(f32(k))), (middle < total*(1.0-u.white)) & used);
-        cumulative += density[k];
-    }
+    var lo = clip_level(u.black, total, false);
+    var hi = clip_level(u.white, total, true);
     if u.mode == 1u {
         lo = lo.wwww;
         hi = hi.wwww;
     } else if u.mode == 2u {
-        // Black moves from the dark colour, and white from the light one, along
-        // gray to where the first channel reaches its own end.
-        let dark = end_color(0u, total.r, 0.0);
-        let light = end_color(63u, total.r, 255.0);
-        let down = lo.rgb - dark;
-        let up = hi.rgb - light;
-        lo = vec4f(dark + min(down.r, min(down.g, down.b)), 0.);
-        hi = vec4f(light + max(up.r, max(up.g, up.b)), 255.);
+        // Along the line through a dark and a light color, up to where the first channel
+        // is at its level. An end without grey enough pixels is grey itself.
+        var dark = reference(0u);
+        var light = reference(256u);
+        let beyond = most((hi.rgb - light.rgb) / max(light.rgb - dark.rgb, vec3f(1.0)));
+        if most(light.rgb) - least(light.rgb) > 45.0 || least(light.rgb - dark.rgb) < 1.0
+            || (light.w > 128.0 && beyond > 1.0) {
+            light = vec4f(most(hi.rgb));
+        }
+        let before = most((dark.rgb - lo.rgb) / max(light.rgb - dark.rgb, vec3f(1.0)));
+        if most(dark.rgb) - least(dark.rgb) > 70.0 || (dark.w > 128.0 && before > 1.0) {
+            dark = vec4f(least(lo.rgb));
+        }
+        let width = max(light.rgb - dark.rgb, vec3f(1.0));
+        let from_black = dark.rgb + width * least((lo.rgb - dark.rgb) / width);
+        let to_white = dark.rgb + width * most((hi.rgb - dark.rgb) / width);
+        // Whole levels. An end beyond black or white moves the output's end instead.
+        let span = max(to_white - from_black, vec3f(1.0));
+        let first = floor(max(from_black, vec3f(0.0)) + 0.5);
+        let last = floor(min(to_white, vec3f(255.0)) + 0.5);
+        let floor_out = floor(255.0 * max(-from_black, vec3f(0.0)) / span + 0.5);
+        let ceil_out = floor(255.0 * min(255.0 - from_black, span) / span + 0.5);
+        let per_level = max(last - first, vec3f(1.0)) / max(ceil_out - floor_out, vec3f(1.0));
+        lo = vec4f(first - floor_out * per_level, 0.0);
+        hi = vec4f(first + (255.0 - floor_out) * per_level, 255.0);
     }
     if u.endpoints != 0u {
         if lane == 0u {
