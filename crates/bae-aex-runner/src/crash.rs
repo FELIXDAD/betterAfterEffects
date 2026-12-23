@@ -41,13 +41,13 @@ pub fn report_crashes() {
 }
 
 /// Everything asked of the plug-ins is answered, they are only set down: one that
-/// crashes in that (BorisFX's wipes do in GLOBAL_SETDOWN) loses nothing. It is
-/// reported, and the runner ends as if it had finished, at once: no window and no
-/// report of the system's.
+/// crashes in that loses nothing. It is reported, and the runner ends as if it had
+/// finished, at once: no window and no report of the system's.
 pub fn ending() {
     ENDING.store(true, Ordering::SeqCst);
     // (Plug-ins put their own handlers in its place.)
     platform::install();
+    platform::keep_libraries();
 }
 
 /// The first crash while [`ending`]: said, then the end.
@@ -215,6 +215,12 @@ mod platform {
         fn GetModuleHandleExW(flags: u32, address: *const c_void, module: *mut *mut c_void) -> i32;
         fn GetModuleFileNameW(module: *mut c_void, name: *mut u16, size: u32) -> u32;
         fn GetStdHandle(which: u32) -> *mut c_void;
+        fn K32EnumProcessModules(
+            process: *mut c_void,
+            modules: *mut *mut c_void,
+            bytes: u32,
+            needed: *mut u32,
+        ) -> i32;
         fn SetErrorMode(mode: u32) -> u32;
         fn GetCurrentProcess() -> *mut c_void;
         fn TerminateProcess(process: *mut c_void, code: u32) -> i32;
@@ -228,6 +234,7 @@ mod platform {
     }
 
     const STD_ERROR_HANDLE: u32 = -12i32 as u32;
+    const GET_MODULE_HANDLE_EX_FLAG_PIN: u32 = 0x1;
     const SEM_FAILCRITICALERRORS: u32 = 0x1;
     const SEM_NOGPFAULTERRORBOX: u32 = 0x2;
     const GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT: u32 = 0x2;
@@ -245,6 +252,33 @@ mod platform {
         unsafe {
             SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
             SetUnhandledExceptionFilter(Some(filter));
+        }
+    }
+
+    /// No library is unloaded from now on. A plug-in that lets go of one in its
+    /// GLOBAL_SETDOWN takes the libraries that one uses with it, while their threads
+    /// still run (BorisFX's wipes: OpenMP's `VCOMP140.DLL`).
+    pub(super) fn keep_libraries() {
+        let mut modules = vec![std::ptr::null_mut(); 4096];
+        let (mut needed, size) = (0, size_of::<*mut c_void>());
+        // SAFETY: this process, and a buffer of that many bytes; then each module it
+        // found, by an address in it.
+        unsafe {
+            let bytes = (modules.len() * size) as u32;
+            if K32EnumProcessModules(
+                GetCurrentProcess(),
+                modules.as_mut_ptr(),
+                bytes,
+                &mut needed,
+            ) == 0
+            {
+                return;
+            }
+            for module in modules.iter().take(needed as usize / size) {
+                let mut kept = std::ptr::null_mut();
+                let how = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN;
+                GetModuleHandleExW(how, *module, &mut kept);
+            }
         }
     }
 
@@ -522,6 +556,9 @@ mod platform {
         let _ = BEFORE.set(before);
     }
 
+    /// (`dlclose` keeps what is in use.)
+    pub(super) fn keep_libraries() {}
+
     pub(super) fn write_error(bytes: &[u8]) {
         // SAFETY: a buffer of `bytes.len()`.
         unsafe { write(2, bytes.as_ptr().cast(), bytes.len()) };
@@ -672,6 +709,8 @@ mod platform {
 mod platform {
     pub(super) fn install() {}
 
+    pub(super) fn keep_libraries() {}
+
     pub(super) fn write_error(bytes: &[u8]) {
         use std::io::Write;
         let _ = std::io::stderr().write_all(bytes);
@@ -778,6 +817,26 @@ mod tests {
             assert!(out.status.success(), "{:?} {err}", out.status);
             assert!(err.contains("crashed during GLOBAL_SETDOWN: "), "{err}");
             assert!(err.contains("nothing is lost"), "{err}");
+        }
+    }
+
+    /// A library that is let go of at the end stays: threads may still be in it.
+    #[cfg(windows)]
+    #[test]
+    fn libraries_stay_at_the_end() {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn LoadLibraryA(name: *const u8) -> *mut std::ffi::c_void;
+            fn FreeLibrary(module: *mut std::ffi::c_void) -> i32;
+            fn GetModuleHandleA(name: *const u8) -> *mut std::ffi::c_void;
+        }
+        let name = b"cabinet.dll\0".as_ptr();
+        // SAFETY: a library of Windows', loaded, let go of and looked for by name.
+        unsafe {
+            assert!(!LoadLibraryA(name).is_null());
+            platform::keep_libraries();
+            FreeLibrary(GetModuleHandleA(name));
+            assert!(!GetModuleHandleA(name).is_null());
         }
     }
 
