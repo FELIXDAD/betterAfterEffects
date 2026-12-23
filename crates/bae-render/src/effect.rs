@@ -1109,6 +1109,13 @@ pub trait Effect: Send + Sync {
             .then(|| self.output_bounds(params, ink))
     }
 
+    /// On a shape or text the effect gets where that has pixels and nothing around it,
+    /// whatever its picture is then: an AE plug-in, as in AE. ([`Self::ink_output`] is
+    /// for those whose picture is the same either way.)
+    fn gets_only_ink(&self) -> bool {
+        false
+    }
+
     /// Whether drawing this effect needs the whole output surface at once.
     fn full_surface(&self) -> bool {
         false
