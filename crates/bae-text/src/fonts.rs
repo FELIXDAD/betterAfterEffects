@@ -383,7 +383,7 @@ impl FontSystem {
 
     /// The family that draws `ch` in place of a missing font: the system's
     /// sans serif or its fallback for the character's script and the locale,
-    /// else any font that has the glyph (AE draws missing fonts with a
+    /// its emoji, else any font that has the glyph (AE draws missing fonts with a
     /// substitute and keeps the font's name).
     pub(crate) fn substitute(&mut self, ch: char) -> Option<&str> {
         if !self.substitutes.contains_key(&ch) {
@@ -414,7 +414,13 @@ impl FontSystem {
             query.set_fallbacks(key);
             let native = has_glyph(&mut query);
             drop(query);
-            let family = native.or_else(|| {
+            // The system's emoji before any font that has some of them.
+            let emoji = native.or_else(|| {
+                let mut query = fcx.collection.query(&mut fcx.source_cache);
+                query.set_families([GenericFamily::Emoji]);
+                has_glyph(&mut query)
+            });
+            let family = emoji.or_else(|| {
                 let all: Vec<_> = fcx.collection.family_ids().collect();
                 let mut query = fcx.collection.query(&mut fcx.source_cache);
                 query.set_families(all);

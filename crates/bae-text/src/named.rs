@@ -54,20 +54,14 @@ pub fn name_fonts(fonts: &mut FontSystem, doc: &mut TextDocument, mut missing: i
         let Some(name) = postscript_name(run.font.data.as_ref(), run.font.index) else {
             continue;
         };
-        // (macOS falls back to hidden copies of some of its fonts.)
-        let name = name.trim_start_matches('.');
-        if fonts.postscript_name(name).as_deref() != Some(name) {
+        let Some(name) = for_after_effects(fonts, &name) else {
             continue;
-        }
-        let name = match name {
-            "AppleColorEmoji" | "SegoeUIEmoji" => EMOJI,
-            name => name,
         };
         for glyph in run.glyphs.iter().filter(|g| g.id != 0) {
             let drawn = layout.chars.get(glyph.char_index);
             for i in drawn.into_iter().flat_map(|c| c.source.clone()) {
                 if lacking.get(i) == Some(&true) {
-                    names[i] = Some(name.to_owned());
+                    names[i] = Some(name.clone());
                 }
             }
         }
@@ -87,6 +81,25 @@ pub fn name_fonts(fonts: &mut FontSystem, doc: &mut TextDocument, mut missing: i
         }
         start = end;
     }
+}
+
+/// The name of the font to write for what the system draws with `name`; `None`
+/// when After Effects would not find any.
+fn for_after_effects(fonts: &mut FontSystem, name: &str) -> Option<String> {
+    // macOS falls back to hidden copies of some of its fonts, Windows to the
+    // interface's of its Chinese ones: the same glyphs in lines less high.
+    let known = name
+        .trim_start_matches('.')
+        .replace("MicrosoftYaHeiUI", "MicrosoftYaHei")
+        .replace("MicrosoftJhengHeiUI", "MicrosoftJhengHei");
+    let mut installed = |name: &str| fonts.postscript_name(name).as_deref() == Some(name);
+    let found = [known.as_str(), name]
+        .into_iter()
+        .find(|n| !n.starts_with('.') && installed(n))?;
+    Some(match found {
+        "AppleColorEmoji" | "SegoeUIEmoji" => EMOJI.to_owned(),
+        name => name.to_owned(),
+    })
 }
 
 /// Whether nothing is drawn for `ch` itself, whatever the font.
@@ -153,6 +166,29 @@ mod tests {
         if fonts.postscript_name(chinese).is_some() {
             assert_eq!(doc.style.font, chinese);
         }
+        // It is drawn as it was, where the font After Effects has is not here too.
+        let drawn = |fonts: &mut FontSystem, doc: &TextDocument| {
+            let mut doc = doc.clone();
+            doc.box_size = Some([600.0, 500.0]);
+            let layout = layout_text(fonts, &doc);
+            let mut glyphs = Vec::new();
+            for run in &layout.runs {
+                let font = postscript_name(run.font.data.as_ref(), run.font.index);
+                let font = font.and_then(|name| for_after_effects(fonts, &name));
+                for g in &run.glyphs {
+                    let at = [g.x, g.y].map(|v| (v * 100.0).round() as i64);
+                    glyphs.push((g.char_index, g.id, at, font.clone()));
+                }
+            }
+            glyphs.sort();
+            glyphs
+        };
+        let (was, is) = (drawn(&mut fonts, &before), drawn(&mut fonts, &doc));
+        assert!(was.len() > 15);
+        for (was, is) in was.iter().zip(&is) {
+            assert_eq!(was, is);
+        }
+        assert_eq!(was.len(), is.len());
         // The same again: nothing is left to do.
         let named = doc.clone();
         name_fonts(&mut fonts, &mut doc, |font| panic!("{font}"));
