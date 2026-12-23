@@ -495,6 +495,8 @@ enum Member {
     PixelAspect,
     /// A layer's `text` group, its `sourceText`.
     Text,
+    /// `content` itself, not called.
+    Content,
     SourceText,
     /// A string's or array's `length`.
     Length,
@@ -925,6 +927,7 @@ pub(crate) struct LayerFacts {
     pub out_point: f64,
     pub start_time: f64,
     pub size: Option<[f64; 2]>,
+    pub kind: bae_model::LayerKind,
 }
 
 /// A value while evaluating.
@@ -3468,6 +3471,7 @@ fn member(name: &str) -> Option<Member> {
         "time" => Member::Time,
         "pixelAspect" => Member::PixelAspect,
         "text" => Member::Text,
+        "content" => Member::Content,
         "sourceText" => Member::SourceText,
         "length" => Member::Length,
         "property" => Member::Property,
@@ -5069,7 +5073,15 @@ impl Run<'_> {
                 V::ShapeTransform(c, l, item.path.clone())
             }
             (V::Shape(_, _, item), Member::Name) => V::S(item.name.clone()),
-            (V::Layer(c, l), Member::Text) => V::TextGroup(c, l),
+            // Undefined on the layers that have none, as in AE.
+            (V::Layer(c, l), Member::Text) => match env.layer_facts(c, l)?.kind {
+                bae_model::LayerKind::Text => V::TextGroup(c, l),
+                _ => V::Undef,
+            },
+            (V::Layer(c, l), Member::Content) => match env.layer_facts(c, l)?.kind {
+                bae_model::LayerKind::Shape => return None,
+                _ => V::Undef,
+            },
             (V::Animator(c, l, a), Member::Property) => V::AnimatorProps(c, l, a),
             (V::Animator(_, _, a) | V::Selector(_, _, a), Member::Name) => V::S(a.name.clone()),
             (V::Animator(_, _, a) | V::Selector(_, _, a), Member::PropertyIndex) => {

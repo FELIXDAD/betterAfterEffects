@@ -942,6 +942,7 @@ impl fast::Env for FastEnv<'_, '_, '_> {
             out_point: l.timing.out_point.as_seconds(),
             start_time: l.timing.start_time.as_seconds(),
             size,
+            kind: l.kind,
         })
     }
 
@@ -1399,7 +1400,10 @@ const LOCALS: &[(&str, &str)] = &[
         "sourceRectAtTime",
         "thisLayer.sourceRectAtTime.bind(thisLayer)",
     ),
-    ("content", "thisLayer.content.bind(thisLayer)"),
+    (
+        "content",
+        "thisLayer.content && thisLayer.content.bind(thisLayer)",
+    ),
     ("points", "thisProperty.points.bind(thisProperty)"),
     ("inTangents", "thisProperty.inTangents.bind(thisProperty)"),
     ("outTangents", "thisProperty.outTangents.bind(thisProperty)"),
