@@ -14,6 +14,9 @@ use bae_aex_host::ipc::{CompInfo, LayerFacts, LayerInfo, LayerKind, LayerStream}
 use super::{STUB_SLOTS, Stub, bad, by_name, call, ok};
 use crate::host::{CompSlot, FrameCall, When, unsupported};
 
+/// The aperture of AE's default camera, in pixels whatever the comp's size.
+const DEFAULT_APERTURE: f64 = 25.309_336_332_958_4;
+
 /// The zoom of AE's default comp camera (a 50 mm lens on 36 mm film).
 fn default_zoom(c: &CompInfo) -> f64 {
     f64::from(c.width) * c.pixel_aspect * 50.0 / 36.0
@@ -70,12 +73,32 @@ fn default_camera(frame: &FrameCall) -> CompSlot {
     let zoom = default_zoom(&comp);
     let ids = frame.comp.iter().map(|s| s.when.layer.id);
     let id = ids.chain([frame.when.layer.id]).max().unwrap_or(0) + 1;
-    let stream = |which: i64, value| LayerStream {
-        which: which as i32,
-        value,
-        animated: false,
-    };
     let [x, y] = [comp.width, comp.height].map(|n| f64::from(n) / 2.0);
+    let one = |v: f64| [v, 0.0, 0.0, 0.0];
+    let streams = [
+        // What it looks at.
+        (ae::AEGP_LayerStream_ANCHORPOINT, [x, y, 0.0, 0.0]),
+        (ae::AEGP_LayerStream_POSITION, [x, y, -zoom, 0.0]),
+        (ae::AEGP_LayerStream_SCALE, [100.0, 100.0, 100.0, 0.0]),
+        (ae::AEGP_LayerStream_ROTATION, one(0.0)),
+        (ae::AEGP_LayerStream_OPACITY, one(100.0)),
+        (ae::AEGP_LayerStream_ROTATE_X, one(0.0)),
+        (ae::AEGP_LayerStream_ROTATE_Y, one(0.0)),
+        (ae::AEGP_LayerStream_ORIENTATION, one(0.0)),
+        (ae::AEGP_LayerStream_ZOOM, one(zoom)),
+        (ae::AEGP_LayerStream_DEPTH_OF_FIELD, one(0.0)),
+        (ae::AEGP_LayerStream_FOCUS_DISTANCE, one(zoom)),
+        (ae::AEGP_LayerStream_APERTURE, one(DEFAULT_APERTURE)),
+        (ae::AEGP_LayerStream_BLUR_LEVEL, one(100.0)),
+        (ae::AEGP_LayerStream_IRIS_SHAPE, one(1.0)),
+        (ae::AEGP_LayerStream_IRIS_ROTATION, one(0.0)),
+        (ae::AEGP_LayerStream_IRIS_ROUNDNESS, one(0.0)),
+        (ae::AEGP_LayerStream_IRIS_ASPECT_RATIO, one(1.0)),
+        (ae::AEGP_LayerStream_IRIS_DIFFRACTION_FRINGE, one(0.0)),
+        (ae::AEGP_LayerStream_IRIS_HIGHLIGHT_GAIN, one(0.0)),
+        (ae::AEGP_LayerStream_IRIS_HIGHLIGHT_THRESHOLD, one(1.0)),
+        (ae::AEGP_LayerStream_IRIS_HIGHLIGHT_SATURATION, one(0.0)),
+    ];
     CompSlot {
         when: When {
             layer: LayerInfo {
@@ -95,12 +118,13 @@ fn default_camera(frame: &FrameCall) -> CompSlot {
             ..frame.when
         },
         effects: Vec::new(),
-        // (Its anchor point is what it looks at.)
-        streams: vec![
-            stream(ae::AEGP_LayerStream_ANCHORPOINT as i64, [x, y, 0.0, 0.0]),
-            stream(ae::AEGP_LayerStream_POSITION as i64, [x, y, -zoom, 0.0]),
-            stream(ae::AEGP_LayerStream_ZOOM as i64, [zoom, 0.0, 0.0, 0.0]),
-        ],
+        streams: (streams.into_iter())
+            .map(|(which, value)| LayerStream {
+                which: which as i32,
+                value,
+                animated: false,
+            })
+            .collect(),
         facts: Some(LayerFacts {
             enabled: true,
             active: true,
@@ -356,6 +380,22 @@ mod tests {
         assert_eq!(when.layer.to_world.unwrap()[3][2], -320.0 * 50.0 / 36.0);
     }
 
+    /// Everything of it that AE 26.2.1 gives a value of, a comp 320 wide.
+    fn its_streams(frame: &FrameCall) {
+        assert!(frame.is_default_camera(6));
+        let streams = &frame.slot(6).unwrap().streams;
+        let which: Vec<i32> = streams.iter().map(|s| s.which).collect();
+        let camera = (8..=15).chain(32..=39);
+        assert_eq!(which, (0..=4).chain(camera).collect::<Vec<_>>());
+        let of = |n: i32| streams.iter().find(|s| s.which == n).unwrap().value;
+        assert_eq!(of(0), [160.0, 90.0, 0.0, 0.0]);
+        assert_eq!(of(2), [100.0, 100.0, 100.0, 0.0]);
+        for (n, v) in [(4, 100.0), (11, 444.4444), (13, 444.4444), (14, 25.3093)] {
+            assert!((of(n)[0] - v).abs() < 1e-4, "stream {n}");
+        }
+        assert_eq!([15, 32, 35, 38].map(|n| of(n)[0]), [100.0, 1.0, 1.0, 1.0]);
+    }
+
     /// A 2D layer of a comp without a camera has none.
     #[test]
     fn a_2d_layer_has_no_default_camera() {
@@ -412,6 +452,7 @@ mod tests {
                         let mut again = std::ptr::null_mut();
                         assert_eq!(effect_camera(effect_ref, &t, &mut again), ok());
                         assert_eq!(again, camera);
+                        its_streams(call.frame.as_ref().unwrap());
                     }
                     let mut m: ae::A_Matrix4 = std::mem::zeroed();
                     let (mut d, mut w, mut h) = (0.0, 0, 0);

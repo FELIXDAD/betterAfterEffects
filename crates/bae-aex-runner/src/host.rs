@@ -1537,11 +1537,16 @@ impl FrameCall {
         self.slot(id).map(|s| (&raw const s.when).cast_mut().cast())
     }
 
+    /// Whether `id` is AE's hidden default camera, which the comp does not have.
+    pub(crate) fn is_default_camera(&self, id: u32) -> bool {
+        let hidden = self.default_camera.as_deref();
+        hidden.is_some_and(|c| c.when.layer.id == id)
+    }
+
     /// Layer `id` of the comp, or of one it shows.
     pub(crate) fn slot(&self, id: u32) -> Option<&CompSlot> {
-        let hidden = self.default_camera.as_deref();
-        if let Some(camera) = hidden.filter(|c| c.when.layer.id == id) {
-            return Some(camera);
+        if self.is_default_camera(id) {
+            return self.default_camera.as_deref();
         }
         let (_, slot) = find_slot(&self.comp, id, None)?;
         // SAFETY: a slot of `self`'s.
@@ -1681,8 +1686,9 @@ impl FrameCall {
             }
             Checkout::Missing | Checkout::Input => {
                 self.late |= self.rendering;
+                let whole = if own { self.whole_input() } else { None };
                 // SAFETY: a layer definition's member is `ld`.
-                unsafe { self.defs[index].u.ld }
+                whole.unwrap_or_else(|| unsafe { self.defs[index].u.ld })
             }
         }
     }
@@ -1711,24 +1717,28 @@ type LayerCheckout = (ae::A_long, Checkout, ae::PF_LRect);
 struct Part(Box<ae::PF_EffectWorld>);
 
 impl Part {
-    /// `world`'s pixels (none when it has none yet) at their place in `whole`, which
-    /// is empty around them.
+    /// What of `world`'s pixels (none when it has none yet) is in `whole`, at its place;
+    /// empty around it.
     fn inside(whole: ae::PF_LRect, world: &ae::PF_EffectWorld) -> Self {
         let mut all = Part::empty(whole, world_format(world));
-        let (x, y) = (world.origin_x - whole.left, world.origin_y - whole.top);
+        let seen = intersect(world_rect(world), whole);
         let px = pixel_bytes(world_format(world));
         let rows = if world.data.is_null() {
-            0
+            seen.top..seen.top
         } else {
-            world.height
+            seen.top..seen.bottom
         };
-        for row in 0..rows {
-            // SAFETY: a row of the world, which is inside the whole.
+        for y in rows {
+            // SAFETY: a row's pixels that are in both worlds.
             unsafe {
-                let from = world.data.cast::<u8>().add((row * world.rowbytes) as usize);
-                let to = all.0.data.cast::<u8>();
-                let to = to.add(((row + y) * all.0.rowbytes) as usize + x as usize * px);
-                std::ptr::copy_nonoverlapping(from, to, world.width as usize * px);
+                let at = |w: &ae::PF_EffectWorld| {
+                    let row = (y - w.origin_y) as usize * w.rowbytes as usize;
+                    w.data
+                        .cast::<u8>()
+                        .add(row + (seen.left - w.origin_x) as usize * px)
+                };
+                let wide = (seen.right - seen.left) as usize * px;
+                std::ptr::copy_nonoverlapping(at(world), at(&all.0), wide);
             }
         }
         all.0.pix_aspect_ratio = world.pix_aspect_ratio;
@@ -1803,7 +1813,7 @@ fn same_rect(a: &ae::PF_LRect, b: &ae::PF_LRect) -> bool {
 impl FrameCall {
     /// The picture `checkout` is of.
     /// The layer, of which the input is what masks leave (or more, after effects that
-    /// made it larger).
+    /// made it larger). A shape or text is as large as its comp, whatever reaches out.
     fn whole_rect(&self) -> ae::PF_LRect {
         self.whole_of(&self.input)
     }
@@ -1818,7 +1828,8 @@ impl FrameCall {
             && input.top >= 0
             && input.right <= layer.right
             && input.bottom <= layer.bottom;
-        if inside { layer } else { input }
+        let as_comp = matches!(self.when.layer.kind, LayerKind::Text | LayerKind::Shape);
+        if inside || as_comp { layer } else { input }
     }
 
     /// The input with nothing where masks took it away, as large as the layer; nothing
