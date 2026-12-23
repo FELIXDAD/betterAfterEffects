@@ -38,13 +38,31 @@ fn tile_pixel(tiling:i32,tile:vec2i,at:vec2f,size:vec2f)->vec2f {
         default: {return at;}
     }
 }
+// Every other row stands half a tile further, the first half of each tile in it a pixel
+// less; of an uneven width between two pixels.
+fn laid(at:vec2f,whole:vec2f)->f32 {
+    if (i32(floor(at.y/whole.y))&1)==0 {return at.x;}
+    let t=at.x-floor(at.x/whole.x)*whole.x;
+    return at.x+0.5*whole.x-select(0.,1.,t<0.5*whole.x+1.);
+}
+fn brick(at:vec2f,whole:vec2f)->vec4f {
+    let x=laid(at,whole);
+    let y=at.y-floor(at.y/whole.y)*whole.y;
+    let a=vec2i(vec2f(floor(x),ceil(x)));
+    let w=i32(whole.x);
+    let b=vec2f(((a%w)+w)%w);
+    let origin=vec2f(u.layer.xy)+0.5;
+    let left=fx_sample(input_tex,u.images[0],origin+vec2f(b.x,y),false);
+    if b.x==b.y {return left;}
+    return 0.5*(left+fx_sample(input_tex,u.images[0],origin+vec2f(b.y,y),false));
+}
 fn tiled(x:vec2f)->vec4f {
     let tiling=i32(value(5));
     let whole=vec2f(u.layer.zw-u.layer.xy);
     let size=select(whole,vec2f(min(whole.x,whole.y)),turned(tiling));
     var at=x-vec2f(u.layer.xy);
     if tiling==16 {at=clamp(at,vec2f(0),whole-1.);}
-    if tiling==17 {at.x+=0.5*whole.x*f32(i32(floor(at.y/size.y))&1);}
+    if tiling==17 {return brick(at,whole);}
     let tile=floor(at/size);
     let pixel=tile_pixel(tiling,vec2i(tile),at-tile*size,size);
     return fx_sample(input_tex,u.images[0],vec2f(u.layer.xy)+pixel+0.5,false);
@@ -64,7 +82,7 @@ fn shade(p:vec2f)->vec4f {
     // of each on the border itself.
     let size=select(whole,vec2f(min(whole.x,whole.y)),turned(tiling));
     var shifted=place;
-    if tiling==17 {shifted.x+=0.5*whole.x*f32(i32(floor(place.y/size.y))&1);}
+    if tiling==17 {shifted.x=laid(place,whole);}
     let inside=shifted-floor(shifted/size)*size;
     let low=inside<0.5*size;
     let near=select(size-inside,inside,low);

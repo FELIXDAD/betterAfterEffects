@@ -44,46 +44,45 @@ fn griddler(p:vec2f)->vec4f {
     if c.a>=1. {return c;}
     return c+(1.-c.a)*tile_at(q,corner+select(near,vec2f(1),far));
 }
-// As AE's plug-in (AE 26.2.1, scales of 95 to 2 %, five centers): the picture is
-// scaled about Center and cut to whole pixels, one less than it would round to, and
-// that tile repeats. A pixel is the average of what lies around it.
-fn tiled(x:vec2f)->vec4f {
-    let size=u.layer.zw;let origin=u.layer.xy;
-    let fixed=round(v(1)*65536.)/65536.;
-    let whole=max(floor(size*fixed+0.5)-1.,vec2f(4));
-    let scale=select(vec2f(fixed),4./size,size*fixed<vec2f(4));
-    let center=pt(2)-origin;
-    let first=ceil(center*(1.-scale)-0.0001);
-    let at=x-origin-first;
-    let inside=at-floor(at/whole)*whole;
-    // The picture sits lower in a tile that lost half a pixel or more, and below half
-    // its size.
-    let lost=fract(size*fixed)<vec2f(0.5);
-    let small=fixed<0.5;
-    let lower=select(vec2f(select(0.,0.25,small)),vec2f(select(0.3,0.5,small)),lost)/scale;
-    let middle=center+(first+inside-center)/scale+lower+0.5;
-    // Every pixel less the farther it is, up to as far as the next one looks; of more
-    // than 12 across every other, third ...
-    let reach=1./scale;
-    let lo=max(ceil(middle-0.5-reach),vec2f(0));
-    let hi=min(floor(middle-0.5+reach),size-1.);
-    let stride=max(ceil((hi-lo+1.)/12.),vec2f(1));
-    var sum=vec4f(0);
-    var weights=0.;
-    for(var y=lo.y;y<=hi.y;y+=stride.y){
-        let tall=max(1.-abs(y+0.5-middle.y)*scale.y,0.);
-        for(var c=lo.x;c<=hi.x;c+=stride.x){
-            let weight=tall*max(1.-abs(c+0.5-middle.x)*scale.x,0.);
-            sum+=weight*fx_sample(src,u.images[0],origin+vec2f(c,y)+0.5,false);
-            weights+=weight;
+// As AE's plug-in (AE 26.2.1, scales of 95 to 0 %, five centers), in two steps. The
+// layer is shrunk to a whole number of pixels, `grid_size`, each the average of what
+// it covers, those at the edge by how much of them ...
+fn shrunk(p:vec2f)->vec4f {
+    let covers=u.layer.zw/u.grid_size.xy;
+    let lo=floor(p)*covers;let hi=lo+covers;
+    let begin=floor(lo+0.0005);let end=ceil(hi-0.0005);
+    // Of more than 64 across every other, third ...
+    let stride=ceil((end-begin)/64.);
+    var sum=vec4f(0);var all=0.;
+    for(var y=begin.y;y<end.y;y+=stride.y){
+        let tall=min(y+1.,hi.y)-max(y,lo.y);
+        for(var x=begin.x;x<end.x;x+=stride.x){
+            let weight=tall*(min(x+1.,hi.x)-max(x,lo.x));
+            sum+=weight*fx_sample(src,u.images[0],u.layer.xy+vec2f(x,y)+0.5,false);
+            all+=weight;
         }
     }
-    return sum/max(weights,1e-6);
+    return sum/max(all,1e-6);
 }
+// ... and that stands where scaling about Center puts it, between pixels too, less its
+// last row and column, and repeats.
+fn tiled(x:vec2f)->vec4f {
+    let whole=vec2i(u.grid_size.xy)-1;
+    let corner=(pt(2)-u.layer.xy)*(1.-round(v(1)*65536.)/65536.);
+    let first=ceil(corner-0.01);
+    let f=max(first-corner,vec2f(0));
+    let at=vec2i(round(x-u.layer.xy-first));
+    let tile=vec2f(((at%whole)+whole)%whole)+0.5;
+    return mix(
+        mix(small(tile),small(tile+vec2f(1,0)),f.x),
+        mix(small(tile+vec2f(0,1)),small(tile+1.),f.x),f.y);
+}
+fn small(p:vec2f)->vec4f {return fx_sample(aux,u.images[1],p,false);}
 fn warp(p:vec2f)->vec4f {
     switch u.kind {
         case 6u:{return bending(p);}
         case 7u:{return griddler(p);}
+        case 10u:{return shrunk(p);}
         default:{
             let base=sample_at(p);
             if v(1)>=1. {return base;}

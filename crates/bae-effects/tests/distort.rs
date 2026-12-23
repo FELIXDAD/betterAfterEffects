@@ -469,7 +469,7 @@ fn blobbylize_requests_scene_data_only_for_comp_lights() {
     }
 }
 
-/// CC Ripple Pulse asks for the Pulse Level at 64 delays over Time Span and
+/// CC Ripple Pulse asks for the Pulse Level at 256 delays over Time Span and
 /// ripples from that history; a static level has none and leaves the image.
 #[test]
 fn ripple_pulse_reads_the_level_history_it_asks_for() {
@@ -492,9 +492,9 @@ fn ripple_pulse_reads_the_level_history_it_asks_for() {
         ..EffectParams::new(&inst)
     };
     let times = fx.effect().parameter_times(&base);
-    assert_eq!(times.len(), 64);
+    assert_eq!(times.len(), 256);
     assert_eq!(
-        (times[0], times[63]),
+        (times[0], times[255]),
         (Time::from_seconds(2.), Time::from_seconds(1.))
     );
     assert_eq!(fx.effect().parameter_ids(), &[2]);
@@ -515,7 +515,7 @@ fn ripple_pulse_reads_the_level_history_it_asks_for() {
         .enumerate()
         .map(|(i, &time)| ParameterSample {
             time,
-            values: vec![(2, Value::Float(100. * (63 - i) as f64 / 63.))],
+            values: vec![(2, Value::Float(100. * (255 - i) as f64 / 255.))],
         })
         .collect();
     assert_ne!(render(&history).data, input.data, "the history ripples");

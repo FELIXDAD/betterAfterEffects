@@ -96,22 +96,32 @@ fn flow(p:vec2f) -> vec4f {
         +warped(flow_position(p+vec2f(d.x,-d.y)))+warped(flow_position(p+vec2f(-d.x,d.y))));
 }
 
+// As AE's plug-in: the Pulse Level goes out from the center and takes the Time Span to
+// the farthest corner of the layer. The picture moves by the wave's slope over 8 pixels.
 fn ripple(p:vec2f) -> vec4f {
-    let v=p-point(1u);
-    let range=max(1.0,length(vec2f(u.layer.zw-u.layer.xy))*0.5);
-    let age=clamp(length(v)/range,0.0,1.0)*63.0;
-    // The last 64 uniform slots hold the pulse level at successive delays.
-    let i=min(u32(age),62u);
-    let slope=(value(170u+i)-value(169u+i))*0.01;
-    let height=mix(value(169u+i),value(170u+i),fract(age));
-    // (As AE's plug-in: how high the wave is, in all four channels.)
+    let center=point(1u);
+    let v=p-0.5-center;
+    let corner=max(abs(vec2f(u.layer.xy)-center),abs(vec2f(u.layer.zw)-center));
+    let far=max(1.0,length(corner));
+    let r=length(v);
+    let amplitude=value(4u)*0.000025;
     if enabled(5u) {
-        let bump=saturate(0.5+height*value(4u)*0.000025);
+        // How high the wave is, in all four channels.
+        let bump=saturate(0.5+pulse(r/far)*amplitude);
         return output(vec3f(bump),bump);
     }
-    let shift=slope*value(4u)*u.scale*(1.0-age/63.0);
-    return warped(p-v/max(length(v),1.0)*shift);
+    let slope=(pulse(max(r-4.0,0.0)/far)-pulse((r+4.0)/far))*far*0.125;
+    return warped(p+v/max(r,0.001)*slope*amplitude*u.scale);
 }
+
+// The level when what is now `age` of the way to the corner set out: the last 64 slots
+// hold four each, the newest first.
+fn pulse(age:f32) -> f32 {
+    let at=saturate(age)*255.0;
+    let i=min(u32(at),254u);
+    return mix(pulse_at(i),pulse_at(i+1u),at-f32(i));
+}
+fn pulse_at(i:u32) -> f32 { return u.values[169u+i/4u][i%4u]; }
 
 fn slant(p:vec2f) -> vec4f {
     let amount=value(1u)*0.01;
