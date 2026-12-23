@@ -58,8 +58,6 @@ struct Params {
     // axis, in texels, and the round from which on they are what is repeated.
     ends: vec2<f32>,
     ends_from: u32,
-    // Linear light: the output holds nothing above white (8 and 16 bpc).
-    limited: u32,
     args: array<vec4<f32>, 5>,
 }
 
@@ -124,15 +122,16 @@ fn inside_weight(p: vec2<i32>, r: i32) -> f32 {
 }
 
 fn store_dst(p: vec2<i32>, c: vec4<f32>) {
-    // In linear light AE stops the kernel's negative lobe at black (ringing
-    // next to hard edges stays 0 in 32 bpc, AE 26.2).
+    // In linear light the kernel's negative lobe stops at black in 8 and 16
+    // bpc; in 32 bpc (`store_gamma` below 0) AE writes the negative numbers.
+    // Next to hard edges the lobe overshoots too: nor above white there.
     var v = c;
-    if (u.store_gamma != 1.0) {
+    let limited = u.store_gamma > 0.0 && u.store_gamma != 1.0;
+    if (limited) {
         v = vec4<f32>(max(c.rgb, vec3<f32>(0.0)), c.a);
     }
-    v = regamma(v, u.store_gamma);
-    if (u.limited != 0u) {
-        // (The negative lobe overshoots next to hard edges.)
+    v = regamma(v, abs(u.store_gamma));
+    if (limited) {
         v = min(v, vec4<f32>(vec3<f32>(saturate(v.a)), 1.0));
     }
     textureStore(dst, p - u.dst_origin, last(p, v));

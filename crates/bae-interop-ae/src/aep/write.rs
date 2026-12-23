@@ -2104,7 +2104,13 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
     let mut colors = Chunks::default();
     colors.leaf(b"epid", &[255; 16]);
     colors.leaf(b"apid", &[255; 16]);
-    colors.leaf(b"linl", &[2, 0, 0, 0]);
+    // Interpret As Linear Light: off, on, on for 32 bpc.
+    let linear = match string(t, "linear_light") {
+        Some("off") => 0,
+        Some("on") => 1,
+        _ => 2,
+    };
+    colors.leaf(b"linl", &[linear, 0, 0, 0]);
     for tag in [b"embp", b"ipws", b"dcui", b"prgb", b"Mcsp"] {
         colors.leaf(tag, &[1]);
     }

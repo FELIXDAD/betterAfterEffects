@@ -43,6 +43,11 @@ pub(super) fn read(
     let parallel = rgba.len() >= 512 * 512 && chunks.len() >= 4;
     let bands: Vec<_> = rgba.chunks_mut(width * lines).map(Some).collect();
     let input = Mutex::new((chunks, bands));
+    // A row of alpha for files without one: four planes pack three times as
+    // fast as three and a constant.
+    let opaque = f16::ONE
+        .to_le_bytes()
+        .map(|b| vec![b; if alpha { 0 } else { width }]);
     let work = || -> UnitResult {
         let mut z = Decompress::new(true);
         let mut scratch = Vec::new();
@@ -110,8 +115,11 @@ pub(super) fn read(
                 .zip(high.chunks_exact(row))
                 .zip(dst.chunks_exact_mut(width))
             {
-                pack(l, h, out, alpha);
-                finite::halves(out);
+                pack(l, h, out, &opaque);
+                // Read where the high bytes lie together, not in the pixels.
+                if finite::broken(h) {
+                    finite::halves(out);
+                }
             }
         }
     };
@@ -152,7 +160,29 @@ fn undo_predictor(bytes: &mut [u8]) {
             (_mm_cvtsi128_si32(carry) as u8, tail)
         }
     };
-    #[cfg(not(target_arch = "x86_64"))]
+    #[cfg(target_arch = "aarch64")]
+    let (mut previous, tail) = {
+        use std::arch::aarch64::*;
+        let (body, tail) = bytes.as_chunks_mut::<16>();
+        // SAFETY: NEON is part of AArch64. Each load and store accesses
+        // exactly one 16-byte chunk.
+        unsafe {
+            let (zero, bias) = (vdupq_n_u8(0), vdupq_n_u8(128));
+            let mut carry = bias;
+            for row in body {
+                let mut v = veorq_u8(vld1q_u8(row.as_ptr()), bias);
+                v = vaddq_u8(v, vextq_u8::<15>(zero, v));
+                v = vaddq_u8(v, vextq_u8::<14>(zero, v));
+                v = vaddq_u8(v, vextq_u8::<12>(zero, v));
+                v = vaddq_u8(v, vextq_u8::<8>(zero, v));
+                v = vaddq_u8(v, carry);
+                vst1q_u8(row.as_mut_ptr(), v);
+                carry = vdupq_laneq_u8::<15>(v);
+            }
+            (vgetq_lane_u8::<0>(carry), tail)
+        }
+    };
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     let (mut previous, tail) = (128u8, bytes);
     for byte in tail {
         previous = previous.wrapping_add(*byte ^ 128);
@@ -162,15 +192,23 @@ fn undo_predictor(bytes: &mut [u8]) {
 
 /// ZIP separates even and odd bytes of the entire block. For half samples
 /// these are the low and high bytes. Interleave them directly into RGBA.
-fn pack(low: &[u8], high: &[u8], out: &mut [[u8; 8]], alpha: bool) {
+/// By hand, as the predictor: the compiler vectorizes no loop in the released
+/// program, which is linked for size.
+/// `opaque` is the alpha of a file without one.
+fn pack(low: &[u8], high: &[u8], out: &mut [[u8; 8]], opaque: &[Vec<u8>; 2]) {
     let width = out.len();
-    let split = if alpha { width } else { 0 };
+    let split = low.len() - 3 * width;
     let (al, bgr) = low.split_at(split);
     let (bl, gr) = bgr.split_at(width);
     let (gl, rl) = gr.split_at(width);
     let (ah, bgr) = high.split_at(split);
     let (bh, gr) = bgr.split_at(width);
     let (gh, rh) = gr.split_at(width);
+    let (al, ah) = if split == 0 {
+        (&opaque[0][..width], &opaque[1][..width])
+    } else {
+        (al, ah)
+    };
     #[cfg(target_arch = "x86_64")]
     let start = {
         use std::arch::x86_64::*;
@@ -187,11 +225,7 @@ fn pack(low: &[u8], high: &[u8], out: &mut [[u8; 8]], alpha: bool) {
                 let r = join(rl, rh);
                 let g = join(gl, gh);
                 let b = join(bl, bh);
-                let a = if alpha {
-                    join(al, ah)
-                } else {
-                    [_mm_set1_epi16(f16::ONE.to_bits() as i16); 2]
-                };
+                let a = join(al, ah);
                 for j in 0..2 {
                     let dst = out.as_mut_ptr().add(i + 8 * j).cast::<__m128i>();
                     let rg0 = _mm_unpacklo_epi16(r[j], g[j]);
@@ -208,14 +242,32 @@ fn pack(low: &[u8], high: &[u8], out: &mut [[u8; 8]], alpha: bool) {
         }
         i
     };
-    #[cfg(not(target_arch = "x86_64"))]
+    #[cfg(target_arch = "aarch64")]
+    let start = {
+        use std::arch::aarch64::*;
+        let mut i = 0;
+        while i + 16 <= width {
+            // SAFETY: NEON is part of AArch64. Each input is sliced to one
+            // full vector and the output holds 16 RGBA half pixels.
+            unsafe {
+                let join = |l: &[u8], h: &[u8]| {
+                    let l = vld1q_u8(l[i..i + 16].as_ptr());
+                    let h = vld1q_u8(h[i..i + 16].as_ptr());
+                    [vzip1q_u8(l, h), vzip2q_u8(l, h)].map(|v| vreinterpretq_u16_u8(v))
+                };
+                let (r, g, b, a) = (join(rl, rh), join(gl, gh), join(bl, bh), join(al, ah));
+                for j in 0..2 {
+                    let dst = out.as_mut_ptr().add(i + 8 * j).cast();
+                    vst4q_u16(dst, uint16x8x4_t(r[j], g[j], b[j], a[j]));
+                }
+            }
+            i += 16;
+        }
+        i
+    };
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     let start = 0;
     for i in start..width {
-        let [a0, a1] = if alpha {
-            [al[i], ah[i]]
-        } else {
-            f16::ONE.to_le_bytes()
-        };
-        out[i] = [rl[i], rh[i], gl[i], gh[i], bl[i], bh[i], a0, a1];
+        out[i] = [rl[i], rh[i], gl[i], gh[i], bl[i], bh[i], al[i], ah[i]];
     }
 }

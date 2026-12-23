@@ -15,8 +15,8 @@
 use std::borrow::Cow;
 
 use bae_model::{
-    AutoKern, BaselineDirection, BaselineOption, LineOrientation, ParagraphStyle, StyleRun,
-    TextDocument, TextJoin, TextStyle,
+    AutoKern, BaselineDirection, BaselineOption, BoxAlign, DigitSet, FirstBaseline,
+    LineOrientation, ParagraphStyle, StyleRun, TextBox, TextDocument, TextJoin, TextStyle,
 };
 
 /// One engine data value. Keys and names borrow from the data.
@@ -377,6 +377,7 @@ fn current_documents(btdk: &[u8]) -> Result<(Vec<TextDocument>, Vec<&'static str
         d.paragraph = first_para.style.clone();
         d.runs = changes(&char_runs);
         d.paragraphs = changes(&para_runs);
+        kerning(doc, &mut d);
         let frame = doc
             .at(&["1", "0", "[0]", "0"])
             .and_then(Cos::number)
@@ -385,7 +386,18 @@ fn current_documents(btdk: &[u8]) -> Result<(Vec<TextDocument>, Vec<&'static str
             match f.at(&["0", "2", "1"]).and_then(Cos::number) {
                 None | Some(0.0) => {}
                 Some(2.0) => d.line_orientation = LineOrientation::Vertical,
+                Some(1.0) => {
+                    d.line_orientation = LineOrientation::Vertical;
+                    d.columns_left_to_right = true;
+                }
                 Some(_) => notes.push("line orientation"),
+            }
+            d.text_box = text_box(f);
+            // A height that follows the text stays with a text that is not
+            // changed: AE 26.2.1 quits where it has to fit the box to a text
+            // as it reads it.
+            if f.at(&["0", "2", "14"]).and_then(Cos::number).unwrap_or(0.0) != 0.0 {
+                notes.push("text box height that fits the text");
             }
             if f.at(&["0", "2", "0"]).and_then(Cos::number) == Some(1.0) {
                 let points: Vec<f64> = f
@@ -403,6 +415,97 @@ fn current_documents(btdk: &[u8]) -> Result<(Vec<TextDocument>, Vec<&'static str
         return Err("no text document");
     }
     Ok((out, notes))
+}
+
+/// The settings of a frame's box, by the engine's numbers.
+const BOX_ALIGNS: [BoxAlign; 4] = [
+    BoxAlign::Top,
+    BoxAlign::Center,
+    BoxAlign::Bottom,
+    BoxAlign::Justify,
+];
+const FIRST_BASELINES: [FirstBaseline; 9] = [
+    FirstBaseline::Minimum,
+    FirstBaseline::Ascent,
+    FirstBaseline::CapHeight,
+    FirstBaseline::Leading,
+    FirstBaseline::XHeight,
+    FirstBaseline::EmBox,
+    FirstBaseline::Legacy,
+    FirstBaseline::MinimumAsian,
+    FirstBaseline::TypoAscent,
+];
+/// The digits by the engine's numbers; 2 are the Hindi ones.
+const DIGIT_SETS: [DigitSet; 5] = [
+    DigitSet::Default,
+    DigitSet::Arabic,
+    DigitSet::Default,
+    DigitSet::Farsi,
+    DigitSet::ArabicRtl,
+];
+
+fn numbered<T: Copy + Default>(all: &[T], number: Option<f64>) -> T {
+    let at = number.map(|n| n as usize);
+    at.and_then(|i| all.get(i)).copied().unwrap_or_default()
+}
+
+/// The number of `v` in `all`.
+fn number_of<T: PartialEq>(all: &[T], v: &T) -> usize {
+    all.iter().position(|x| x == v).unwrap_or(0)
+}
+
+/// The engine's numbers of a box's vertical alignment and first baseline.
+pub(crate) fn box_numbers(b: &TextBox) -> [usize; 2] {
+    [
+        number_of(&BOX_ALIGNS, &b.align),
+        number_of(&FIRST_BASELINES, &b.first_baseline),
+    ]
+}
+
+/// The engine's number of a character's digits.
+pub(crate) fn digits_number(s: &TextStyle) -> usize {
+    match s.hindi_digits {
+        true => 2,
+        false => number_of(&DIGIT_SETS, &s.digit_set),
+    }
+}
+
+fn text_box(frame: &Cos<'_>) -> TextBox {
+    let number = |path: &[&str]| {
+        frame
+            .at(&[&["0", "2"], path].concat())
+            .and_then(Cos::number)
+    };
+    TextBox {
+        inset: number(&["9"]).unwrap_or(0.0),
+        align: numbered(&BOX_ALIGNS, number(&["13"])),
+        // None: the ascender, AE's own.
+        first_baseline: match number(&["10", "0"]) {
+            None => FirstBaseline::default(),
+            n => numbered(&FIRST_BASELINES, n),
+        },
+        first_baseline_min: number(&["10", "1"]).unwrap_or(0.0),
+    }
+}
+
+/// Kerning set by hand: before the first character (`7`) and, by runs of
+/// characters, after each (`8`).
+fn kerning(doc: &Cos<'_>, d: &mut TextDocument) {
+    d.first_kerning = doc.at(&["0", "7"]).and_then(Cos::number).unwrap_or(0.0);
+    let array = doc.at(&["0", "8", "0"]).map_or(&[][..], Cos::array);
+    let runs = array.iter().map(|run| {
+        let by = run.at(&["0", "0"]).and_then(Cos::number).unwrap_or(0.0);
+        let length = run.at(&["1"]).and_then(Cos::number).unwrap_or(0.0);
+        (length as usize, by)
+    });
+    let runs = placed(runs, &d.text);
+    let count = d.text.chars().count();
+    for (i, run) in runs.iter().enumerate() {
+        let end = runs.get(i + 1).map_or(count, |next| next.start);
+        if run.style != 0.0 && run.start < end {
+            d.edit_styles(run.start..end, |s| s.kerning = run.style);
+        }
+    }
 }
 
 /// Paragraph text in the box around `points` (x, y, x, y …).
@@ -536,12 +639,16 @@ fn char_style(l: &Lookup<'_>, fonts: &[&str]) -> TextStyle {
     s.ligatures = flag("18");
     s.no_break = flag("52");
     s.hindi_digits = num("70") == Some(2.0);
+    s.digit_set = numbered(&DIGIT_SETS, num("70"));
     s.tsume = num("36").map_or(0.0, |v| v * 100.0);
     match num("12") {
         Some(1.0) => s.small_caps = true,
         // All Small Caps (3) look like All Caps: AE makes only lower case
         // letters smaller.
-        Some(2.0 | 3.0) => s.all_caps = true,
+        Some(2.0 | 3.0) => {
+            s.all_caps = true;
+            s.all_small_caps = num("12") == Some(3.0);
+        }
         _ => {}
     }
     s.baseline_option = match num("13") {
@@ -598,6 +705,8 @@ fn paragraph_style(l: &Lookup<'_>) -> ParagraphStyle {
         top_leading: num("8") == 1.0,
         hanging_punctuation: l.flag("21") == Some(true),
         every_line: l.flag("29") == Some(true),
+        no_hyphens: l.flag("9") == Some(false),
+        right_to_left: num("33") == 1.0,
     }
 }
 

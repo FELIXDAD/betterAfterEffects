@@ -2969,21 +2969,6 @@ impl Builder<'_, '_> {
         let width = source_width.next_power_of_two().clamp(16, cap);
         // About two layer texels per map texel (level 0 takes four taps).
         let scale = (f64::from(source_width) / f64::from(width * 2)).max(1.0);
-        // A picture lights with all it has above white in every colour depth
-        // (AE 26.2.1).
-        let mut whole = None;
-        if let LayerContent::Footage(footage) = &layer.content
-            && footage.color.limited
-        {
-            let mut footage = footage.clone();
-            Arc::make_mut(&mut footage.color).limited = false;
-            let content = LayerContent::Footage(footage);
-            whole = Some(RenderLayer {
-                content,
-                ..layer.clone()
-            });
-        }
-        let layer = whole.as_ref().unwrap_or(layer);
         let Some(input) =
             self.layer_image(comp, layer, LayerStage::EffectsAndMasks, scale, depth)?
         else {

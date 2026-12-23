@@ -575,3 +575,42 @@ fn transform_uses_the_comp_shutter_only_on_a_blurred_layer() {
     assert!((times[0].as_seconds() + frame / 4. - frame / 32.).abs() < 1e-9);
     assert!((times[15].as_seconds() - frame / 4.).abs() < 1e-9);
 }
+
+/// A map brighter than white, as an EXR has in a project of 32 bits, moves
+/// pixels as far as white does, and one below black as far as black (AE 26.2.1).
+#[test]
+fn a_displacement_map_of_floats_moves_no_further_than_set() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(64, 8);
+    let input = Pixels::new(rect, |x, _| [x as f32 / 64.0, 0.0, 0.0, 1.0]);
+    let fx = builtin("ADBE Displacement Map");
+    let map_layer = bae_model::PrimPath::new("/Comp/Map").unwrap();
+    let inst = instance(
+        &fx.info.match_name,
+        vec![
+            (1, Value::PrimRef(map_layer)),
+            (3, Value::Float(10.0)),
+            (5, Value::Float(0.0)),
+        ],
+    );
+    let p = EffectParams {
+        float: true,
+        ..EffectParams::new(&inst)
+    };
+    let dep = fx.effect().layer_dependencies(&p).remove(0);
+    let mut target = bae_effects::Standalone::new(gpu.clone(), F32);
+    let mut moved = |level: f32| {
+        let map = Pixels::new(rect, |_, _| [level, level, level, 1.0]);
+        target.set_effect_inputs(vec![(dep.clone(), map.upload(&gpu, F32))], vec![]);
+        let image = input.upload(&gpu, F32);
+        let out = fx.render(&mut target, &p, &image, rect).unwrap();
+        target.submit();
+        Pixels::download(&gpu, &out).get(32, 4)[0]
+    };
+    let (black, white) = (moved(0.0), moved(1.0));
+    assert!(
+        (white - black - 20.0 / 64.0).abs() < 1e-3,
+        "{black} {white}"
+    );
+    assert_eq!((moved(-0.1), moved(60.0)), (black, white));
+}

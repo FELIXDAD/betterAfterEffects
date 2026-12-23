@@ -25,13 +25,14 @@ fn regamma(c: [f32; 4], g: f64) -> [f32; 4] {
 }
 
 /// Exact separable AE Gaussian Blur kernel (taps to 7σ, weights normalised),
-/// filtering the straight colour raised to `gamma` (1 = as is).
+/// filtering the straight colour raised to `gamma` (1 = as is). `float`: 32 bpc.
 fn gauss_reference(
     input: &Pixels,
     sigma: [f64; 2],
     repeat: bool,
     out: IRect,
     gamma: f64,
+    float: bool,
 ) -> Pixels {
     let kernel = |s: f64| -> Vec<f64> {
         let shape = bae_effects::BlurShape::AeGaussianBlur;
@@ -78,9 +79,9 @@ fn gauss_reference(
                 acc[k] += w * f64::from(c[k]);
             }
         }
-        // In linear light the sum stops at black (AE 26.2, 32 bpc).
+        // In linear light the sum stops at black, but in 32 bpc (AE 26.2.1).
         let mut c = acc.map(|v| v as f32);
-        if gamma != 1.0 {
+        if gamma != 1.0 && !float {
             for v in &mut c[..3] {
                 *v = v.max(0.0);
             }
@@ -144,10 +145,12 @@ fn gauss_case(blurriness: f64, dims: i64, repeat: bool, scale: f64, tol: f32) {
         )
     };
     assert_eq!(bounds, expected_bounds);
-    let want = gauss_reference(&input, sigma, repeat, bounds, LINEAR_LIGHT_GAMMA);
     let soft = tolerance_scale(&gpu);
     for (format, tol) in [(F32, tol * soft), (F16, tol.max(4e-3) * soft)] {
-        let got = run(&gpu, format, fx, params.clone(), &input, bounds, scale);
+        let float = format == F32;
+        let want = gauss_reference(&input, sigma, repeat, bounds, LINEAR_LIGHT_GAMMA, float);
+        let params = params.clone();
+        let got = run_depth(&gpu, format, fx, params, &input, bounds, scale, float);
         assert_eq!(got.rect, bounds);
         let (d, (x, y), k) = max_diff(&got, &want, bounds);
         eprintln!(

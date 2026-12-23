@@ -33,6 +33,7 @@ mod timecode;
 mod trim;
 
 pub use encode::{AvWriterEncoder, AvWriterFormat, EncoderWarmUp, default_movie_path};
+pub use objc2::rc::autoreleasepool;
 pub use trim::AvTrimmer;
 
 use std::path::Path;

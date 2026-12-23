@@ -77,6 +77,41 @@ fn paragraphs(d: &TextDocument) -> Result<Vec<(&bae_model::ParagraphStyle, usize
     Ok(out)
 }
 
+/// Kerning set by hand, a run for each character that has some, as AE has
+/// them; nothing without any.
+fn kerning(out: &mut Vec<u8>, d: &TextDocument) {
+    // Whole numbers in AE.
+    let whole = |by: f64| by.round() as i32;
+    let mut runs: Vec<(i32, usize)> = Vec::new();
+    for (i, c) in d.text.chars().enumerate() {
+        let by = whole(d.style_at(i).kerning);
+        match runs.last_mut().filter(|r| r.0 == 0 && by == 0) {
+            Some(last) => last.1 += c.len_utf16(),
+            None => runs.push((by, c.len_utf16())),
+        }
+    }
+    // The carriage return at the end.
+    match runs.last_mut().filter(|r| r.0 == 0) {
+        Some(last) => last.1 += 1,
+        None => runs.push((0, 1)),
+    }
+    if whole(d.first_kerning) != 0 {
+        write!(out, "/7 {} ", whole(d.first_kerning)).expect("buffer");
+    }
+    if runs.len() < 2 {
+        return;
+    }
+    out.extend(b"/8 << /0 [ ");
+    for (by, n) in runs {
+        match by {
+            0 => write!(out, "<< /0 << >> /1 {n} >> "),
+            _ => write!(out, "<< /0 << /0 {by} >> /1 {n} >> "),
+        }
+        .expect("buffer");
+    }
+    out.extend(b"] >> ");
+}
+
 fn frame(out: &mut Vec<u8>, d: &TextDocument) {
     out.extend(b"<< /0 << ");
     if let Some([w, h]) = d.box_size {
@@ -89,11 +124,27 @@ fn frame(out: &mut Vec<u8>, d: &TextDocument) {
             }
         }
         out.extend(b"] >> /2 << /0 1 /6 [ -2.0 -2.0 ] ");
+        // As AE: only what is not at its default.
+        let b = &d.text_box;
+        let [align, first] = crate::aep_text::box_numbers(b);
+        if b.inset != 0. {
+            write!(out, "/9 {:.6} ", b.inset).expect("buffer");
+        }
+        if b.first_baseline != Default::default() || b.first_baseline_min != 0. {
+            let min = b.first_baseline_min;
+            write!(out, "/10 << /0 {first} /1 {min:.6} >> ").expect("buffer");
+        }
+        if align != 0 {
+            write!(out, "/13 {align} ").expect("buffer");
+        }
     } else {
         out.extend(b"/2 << /6 [ -1.0 -1.0 ] ");
     }
     if d.line_orientation == bae_model::LineOrientation::Vertical {
-        out.extend(b"/1 2 ");
+        out.extend(match d.columns_left_to_right {
+            true => b"/1 1 ",
+            false => b"/1 2 ",
+        });
     }
     out.extend(b">> >> >> ");
 }
@@ -161,15 +212,17 @@ fn engine(docs: &[&TextDocument]) -> Result<Vec<u8>> {
             write!(
                 out,
                 " /5 << /0 {align} /1 {:.6} /2 {:.6} /3 {:.6} /4 {:.6} /5 {:.6} /6 1 /7 1.2 \
-                 /8 {} /21 {} /29 {} >> /6 0 >> >> /1 {n} >> ",
+                 /8 {} /9 {} /21 {} /29 {} /33 {} >> /6 0 >> >> /1 {n} >> ",
                 p.first_line_indent,
                 p.left_indent,
                 p.right_indent,
                 p.space_before,
                 p.space_after,
                 u8::from(p.top_leading),
+                !p.no_hyphens,
                 p.hanging_punctuation,
                 p.every_line,
+                u8::from(p.right_to_left),
             )
             .expect("buffer");
         }
@@ -197,7 +250,7 @@ fn engine(docs: &[&TextDocument]) -> Result<Vec<u8>> {
             )
             .expect("buffer");
             let caps = if s.all_caps {
-                2
+                2 + u8::from(s.all_small_caps)
             } else {
                 u8::from(s.small_caps)
             };
@@ -222,7 +275,7 @@ fn engine(docs: &[&TextDocument]) -> Result<Vec<u8>> {
                 bae_model::AutoKern::Optical => 2,
             };
             let tsume = s.tsume / 100.;
-            let digits = if s.hindi_digits { 2 } else { 0 };
+            let digits = crate::aep_text::digits_number(s);
             // Without them AE has its ligatures and Every-line Composer on.
             write!(
                 out,
@@ -256,7 +309,9 @@ fn engine(docs: &[&TextDocument]) -> Result<Vec<u8>> {
             )
             .expect("buffer");
         }
-        write!(out, "] >> >> /1 << /5 0 /0 [ << /0 {frame_id} >> ] >> >> ").expect("buffer");
+        out.extend(b"] >> ");
+        kerning(&mut out, d);
+        write!(out, ">> /1 << /5 0 /0 [ << /0 {frame_id} >> ] >> >> ").expect("buffer");
     }
     out.extend(b"] >>");
     if !out.len().is_multiple_of(2) {

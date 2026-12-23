@@ -38,32 +38,29 @@ use crate::space::{ColorSpace, builtin};
 use crate::transfer::TransferFunction;
 use crate::transform::{ColorOp, ColorTransform};
 
-/// AE `Project.workingGamma`: the display gamma assumed when colour management
-/// is off (Working Color Space = None).
+/// AE `Project.workingGamma` with colour management off (Working Color Space =
+/// None): the gamma footage of linear light is encoded with, and 32-bit files
+/// are decoded with ([`crate::interpret::input_transform`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UnmanagedGamma {
-    /// 2.2 (also the gamma of "Blend Colors Using 1.0 Gamma" when unmanaged).
-    #[default]
+    /// 2.2.
     G22,
-    /// 2.4.
+    /// 2.4, a new project's.
+    #[default]
     G24,
+    /// OCIO color management: files' numbers are the working space's.
+    Ocio,
 }
 
 impl UnmanagedGamma {
-    /// The exponent.
-    pub fn exponent(self) -> f64 {
+    /// The curve AE takes it for (measured in AE 26.2.1): "2.2" is the sRGB
+    /// curve, 2.4 a pure power.
+    pub fn curve(self) -> TransferFunction {
         match self {
-            UnmanagedGamma::G22 => 2.2,
-            UnmanagedGamma::G24 => 2.4,
-        }
-    }
-
-    /// The pure-gamma Rec.709 space it implies.
-    pub fn space(self) -> ColorSpace {
-        match self {
-            UnmanagedGamma::G22 => builtin::GAMMA22,
-            UnmanagedGamma::G24 => builtin::REC709_GAMMA24,
+            UnmanagedGamma::G22 => TransferFunction::Srgb,
+            UnmanagedGamma::G24 => TransferFunction::Gamma(2.4),
+            UnmanagedGamma::Ocio => TransferFunction::Linear,
         }
     }
 }
@@ -74,6 +71,8 @@ pub fn ae_working_space(name: &str) -> Option<ColorSpace> {
     Some(match name {
         "sRGB IEC61966-2.1" => builtin::SRGB,
         "HDTV (Rec. 709)" => builtin::REC709,
+        "Rec.709 Gamma 2.4" => builtin::REC709_GAMMA24,
+        "Rec.2020 Gamma 2.4" => builtin::REC2020_GAMMA24,
         "Adobe RGB (1998)" => builtin::ADOBE_RGB,
         "image P3" => builtin::DISPLAY_P3,
         "ProPhoto RGB" => ColorSpace::custom_rgb(
@@ -114,7 +113,8 @@ pub enum BlendSpace {
 pub struct WorkingSpace {
     /// The working space; `None` = AE "None" (colour management off).
     pub space: Option<ColorSpace>,
-    /// "Linearize Working Space" (ignored when unmanaged).
+    /// "Linearize Working Space" (unmanaged: only files of linear light, which
+    /// then keep their numbers).
     pub linearize: bool,
     /// "Blend Colors Using 1.0 Gamma" (ignored when linearized).
     pub blend_gamma_1: bool,
@@ -225,7 +225,8 @@ impl WorkingSpace {
         Some(match self.buffer_space().and_then(|s| s.transfer()) {
             Some(TransferFunction::Gamma(g)) => g,
             Some(_) => 2.2,
-            None => self.unmanaged_gamma.exponent(),
+            // Whatever the working gamma is.
+            None => 2.2,
         })
     }
 }
@@ -418,6 +419,19 @@ impl ColorContext {
     /// in AE 26.2). `None` when unmanaged.
     pub fn default_output_space(&self) -> Option<ColorSpace> {
         self.working.space.clone()
+    }
+
+    /// Buffer values → linear light, what files of float pixels hold (AE's
+    /// output modules: Convert To Linear Light "On for 32 bpc"). An unmanaged
+    /// project's numbers are encoded with its working gamma.
+    pub fn linear_output_transform(&self) -> Result<ColorTransform, ColorError> {
+        match self.default_output_space() {
+            Some(space) => self.output_transform(&space.linearized().unwrap_or(space)),
+            None if self.working.linearize => Ok(ColorTransform::identity()),
+            None => Ok(ColorTransform::from_ops([ColorOp::Decode(
+                self.working.unmanaged_gamma.curve(),
+            )])),
+        }
     }
 
     /// Buffer values → an output file's colour space (render queue). Unmanaged
