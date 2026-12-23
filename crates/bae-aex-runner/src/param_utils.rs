@@ -493,7 +493,8 @@ pub(crate) static PARAM_UTILS_SUITE3: ae::PF_ParamUtilsSuite3 = ae::PF_ParamUtil
 };
 
 /// PF_GetFloatingPointColorFromColorDef: a colour parameter's value at
-/// full precision (BAE's colour, above white too).
+/// full precision (BAE's colour, above white too). Of another kind of parameter
+/// AE says A_Err_PARAMETER and writes nothing.
 unsafe extern "C" fn floating_point_color(
     _: ae::PF_ProgPtr,
     def: *const ae::PF_ParamDef,
@@ -505,6 +506,7 @@ unsafe extern "C" fn floating_point_color(
             *out = float_color(def);
             ae::PF_Err_NONE as ae::PF_Err
         }
+        (Some(_), Some(_)) => crate::gaps::refused(ae::A_Err_PARAMETER as ae::PF_Err),
         _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
     }
 }
@@ -829,10 +831,8 @@ mod tests {
         let (_, [r, g, b, a]) = read(&d);
         assert_eq!([r, g, b, a], [1.0, 10.0 / 255.0, 0.0, 1.0]);
         let slider = def(ae::PF_Param_FLOAT_SLIDER as _);
-        assert_eq!(
-            read(&slider).0,
-            crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err)
-        );
+        // AE 26.2.1's answer: 3, and nothing written.
+        assert_eq!(read(&slider), (3, [-1.0; 4]));
     }
 
     #[test]

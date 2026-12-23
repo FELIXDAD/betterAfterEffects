@@ -33,9 +33,18 @@ suite	AEGP Layer Suite	AEGP_GetLayerID	20-aex-compat: ae_id
 suite	AEGP Layer Suite	AEGP_GetLayerName	20-aex-compat: layers rendered for plug-ins
 suite	AEGP Render Suite	AEGP_RenderAndCheckoutLayerFrame	20-aex-compat: layers rendered for plug-ins
 suite	AEGP Text Layer Suite	AEGP_GetNewTextOutlines	20-aex-compat: layers rendered for plug-ins
+suite	DRAWBOT Supplier Suite	GetDefaultFontSize	aex-runner drawbot.rs: AE's answers
+suite	DRAWBOT Supplier Suite	NewDefaultFont	aex-runner drawbot.rs: AE's answers
+suite	DRAWBOT Surface Suite	GetClipBounds	aex-runner drawbot.rs: AE's answers
+suite	DRAWBOT Surface Suite	GetTransformToScreenScale	aex-runner drawbot.rs: AE's answers
+suite	PF AE App Suite	PF_AppGetBgColor	aex-runner drawbot.rs: AE's answers
+suite	PF AE App Suite	PF_AppGetColor	aex-runner drawbot.rs: AE's answers
+suite	PF Color Settings Suite	AEGP_GetColorProfileApproximateGamma	aex-runner aegp.rs, param_utils.rs: AE's answers
 suite	PF Color Suite	*	aex-runner color.rs: AE's answers
 suite	PF Color16 Suite	*	aex-runner color.rs: AE's answers
 suite	PF ColorFloat Suite	*	aex-runner color.rs: AE's answers
+suite	PF ColorParamSuite	PF_GetFloatingPointColorFromColorDef	aex-runner aegp.rs, param_utils.rs: AE's answers
+suite	PF Effect Custom UI Overlay Theme Suite	*	aex-runner drawbot.rs: AE's answers
 suite	PF Fill Matte Suite	fill	aex-runner host/copy_test.rs: AE's answers
 suite	PF Fill Matte Suite	fill16	aex-runner host/copy_test.rs: AE's answers
 suite	PF Fill Matte Suite	fill_float	aex-runner host/copy_test.rs: AE's answers
