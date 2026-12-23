@@ -284,69 +284,76 @@ fn try_cli(path: &Path) -> u8 {
         for depth in depths {
             let rendering = std::time::Instant::now();
             let input_rect = Rect::sized(64, 64);
-            let rendered = module
-                .bounds(
-                    &mut instance,
-                    &when,
-                    &values,
-                    input_rect,
-                    None,
-                    depth,
-                    &[],
-                    &FrameContext::default(),
-                )
-                .and_then(|pre| {
-                    let bounds = pre.bounds;
-                    // The layer at the other times it asks for (BAE renders
-                    // them first): here the same grey frame.
-                    let mut other_pixels: Vec<Vec<u8>> =
-                        pre.times.iter().map(|_| grey(depth)).collect();
-                    let mut others: Vec<_> = pre
-                        .times
-                        .iter()
-                        .zip(other_pixels.iter_mut())
-                        .map(|((param, t), p)| {
-                            (
-                                *param,
-                                *t,
-                                World {
+            let mut frame = || {
+                module
+                    .bounds(
+                        &mut instance,
+                        &when,
+                        &values,
+                        input_rect,
+                        None,
+                        depth,
+                        &[],
+                        &FrameContext::default(),
+                    )
+                    .and_then(|pre| {
+                        let bounds = pre.bounds;
+                        // The layer at the other times it asks for (BAE renders
+                        // them first): here the same grey frame.
+                        let mut other_pixels: Vec<Vec<u8>> =
+                            pre.times.iter().map(|_| grey(depth)).collect();
+                        let mut others: Vec<_> = pre
+                            .times
+                            .iter()
+                            .zip(other_pixels.iter_mut())
+                            .map(|((param, t), p)| {
+                                (
+                                    *param,
+                                    *t,
+                                    World {
+                                        width: 64,
+                                        height: 64,
+                                        depth,
+                                        origin: [0, 0],
+                                        pixels: p,
+                                    },
+                                )
+                            })
+                            .collect();
+                        let mut pixels = grey(depth);
+                        let mut out = vec![0; depth.world_bytes(bounds.width(), bounds.height())];
+                        module
+                            .render(
+                                &mut instance,
+                                &when,
+                                &values,
+                                &mut World {
                                     width: 64,
                                     height: 64,
                                     depth,
                                     origin: [0, 0],
-                                    pixels: p,
+                                    pixels: &mut pixels,
+                                },
+                                &mut others,
+                                &mut [],
+                                &[],
+                                &FrameContext::default(),
+                                &mut World {
+                                    width: bounds.width(),
+                                    height: bounds.height(),
+                                    depth,
+                                    origin: [bounds.left, bounds.top],
+                                    pixels: &mut out,
                                 },
                             )
-                        })
-                        .collect();
-                    let mut pixels = grey(depth);
-                    let mut out = vec![0; depth.world_bytes(bounds.width(), bounds.height())];
-                    module
-                        .render(
-                            &mut instance,
-                            &when,
-                            &values,
-                            &mut World {
-                                width: 64,
-                                height: 64,
-                                depth,
-                                origin: [0, 0],
-                                pixels: &mut pixels,
-                            },
-                            &mut others,
-                            &mut [],
-                            &[],
-                            &FrameContext::default(),
-                            &mut World {
-                                width: bounds.width(),
-                                height: bounds.height(),
-                                depth,
-                                origin: [bounds.left, bounds.top],
-                                pixels: &mut out,
-                            },
-                        )
-                        .map(|()| (bounds, pre.times.len()))
-                });
+                            .map(|()| (bounds, pre.times.len()))
+                    })
+            };
+            let rendered = match frame() {
+                // Known from now on, as BAE draws it again.
+                Err(bae_aex_runner::host::Error::NeedsTimes) => frame(),
+                once => once,
+            };
             match rendered {
                 Ok((b, times)) => println!(
                     "  {depth:?}: rendered {}×{} at ({}, {}){} in {}",
