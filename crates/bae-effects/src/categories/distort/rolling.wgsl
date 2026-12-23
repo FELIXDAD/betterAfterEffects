@@ -1,7 +1,7 @@
 fn velocity(p:vec2f)->vec2f{
     let field=u.values[10];
     let at=(p-field.xy)/field.z;
-    return flow_at(map_a,at,vec2i(textureDimensions(map_a)));
+    return flow_at(map_a,at,vec2i(u.images[1].size));
 }
 fn evaluate(p:vec2f)->vec4f{
     let lo=vec2f(u.layer.xy);let size=max(vec2f(1),vec2f(u.layer.zw-u.layer.xy));

@@ -43,6 +43,8 @@ pub struct DeclarativeEffect {
     /// Index into `slots` for every scalar key, in [`Expr::parse`] key order.
     scalar_slots: Vec<usize>,
     identity: Option<Expr>,
+    /// Nanoseconds a pixel, for effects that can take long.
+    cost: Option<Expr>,
     /// Read margins `[left, top, right, bottom]`.
     margins: [Option<Expr>; 4],
     canvas_size: Option<[Expr; 2]>,
@@ -136,6 +138,7 @@ impl DeclarativeEffect {
             .collect();
         let parse = |src: &str| Expr::parse(src, &scalar_keys).expect("validated at load");
         let identity = decl.identity_when.as_deref().map(parse);
+        let cost = decl.cost.as_deref().map(parse);
         let (margins, grows) = match &decl.roi {
             Some(roi) => (roi.margin_sources().map(|m| m.map(parse)), roi.grows),
             None => ([None, None, None, None], false),
@@ -159,6 +162,7 @@ impl DeclarativeEffect {
             canvas_size,
             whole_input,
             identity,
+            cost,
             margins,
             grows,
             programs: Mutex::new(Vec::new()),
@@ -439,14 +443,14 @@ impl DeclarativeEffect {
     fn encode(
         &self,
         gpu: &GpuContext,
-        encoder: &mut wgpu::CommandEncoder,
+        work: &mut dyn Work,
         program: &GpuProgram,
         values: &Values,
         frame: &FrameInfo,
         input: &GpuImage,
         output: &GpuImage,
         textures: &[GpuImage],
-    ) {
+    ) -> Result<(), RenderError> {
         let device = gpu.device();
         // Frames, parameters and source descriptors occupy aligned slices of one lease.
         let pool = &program.uniforms;
@@ -506,19 +510,17 @@ impl DeclarativeEffect {
         }
         gpu.queue()
             .write_buffer(&buffer, pool.sources_at, &src_bytes);
-        let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some(self.def.match_name.as_str()),
-            timestamp_writes: None,
-        });
+        let cost = self.cost.as_ref().filter(|_| work.has_parts());
+        let cost = cost.map(|e| e.eval(&self.env(values)));
+        let pace = bae_gpu::Pace::default();
+        let mut cpass = None;
         for (index, pass) in program.passes.iter().enumerate() {
             let target = match pass.target {
                 PassTarget::Output => output,
                 PassTarget::Texture(k) => &textures[k],
             };
             let target_rect = render_rect(target.rect, frame.pixel_scale);
-            let frame_bytes = frame.pack(&program.frame, target_rect, values.scale, index as u32);
             let frame_at = index as u64 * pool.frame_stride;
-            gpu.queue().write_buffer(&buffer, frame_at, &frame_bytes);
             let mut entries = vec![
                 wgpu::BindGroupEntry {
                     binding: wgsl::BINDING_FRAME,
@@ -566,21 +568,50 @@ impl DeclarativeEffect {
                 layout: &pass.layout,
                 entries: &entries,
             });
-            let [w, h] = target_rect.size();
-            if w == 0 || h == 0 {
+            if target_rect.is_empty() {
                 continue;
             }
-            cpass.set_pipeline(&pass.pipeline);
-            cpass.set_bind_group(0, &bind_group, &[]);
-            cpass.dispatch_workgroups(
-                w.div_ceil(pass.workgroup[0]),
-                h.div_ceil(pass.workgroup[1]),
-                1,
-            );
+            let rows = cost.map_or(i32::MAX, |ns| {
+                let row = ns * f64::from(target_rect.width());
+                let rows = (PART_NANOSECONDS / row.max(1.0)) as u32;
+                rows.max(1).next_multiple_of(pass.workgroup[1]) as i32
+            });
+            let mut y = target_rect.y0;
+            while y < target_rect.y1 {
+                let mut band = target_rect;
+                band.y0 = y;
+                band.y1 = y.saturating_add(rows).min(target_rect.y1);
+                y = band.y1;
+                let first_row = band.y0 - target_rect.y0;
+                let bytes = frame.pack(&program.frame, band, first_row, values.scale, index as u32);
+                gpu.queue().write_buffer(&buffer, frame_at, &bytes);
+                let open = cpass.get_or_insert_with(|| {
+                    work.encoder()
+                        .begin_compute_pass(&wgpu::ComputePassDescriptor {
+                            label: Some(self.def.match_name.as_str()),
+                            timestamp_writes: None,
+                        })
+                        .forget_lifetime()
+                });
+                open.set_pipeline(&pass.pipeline);
+                open.set_bind_group(0, &bind_group, &[]);
+                let [w, h] = band.size();
+                open.dispatch_workgroups(
+                    w.div_ceil(pass.workgroup[0]),
+                    h.div_ceil(pass.workgroup[1]),
+                    1,
+                );
+                if band != target_rect {
+                    cpass = None;
+                    work.flush_part(&pace)?;
+                }
+            }
         }
         drop(cpass);
         let idle = pool.idle.clone();
-        encoder.on_submitted_work_done(move || idle.lock().push(buffer));
+        work.encoder()
+            .on_submitted_work_done(move || idle.lock().push(buffer));
+        Ok(())
     }
 
     /// Renders with explicit GPU objects instead of an `EncodeContext`
@@ -622,7 +653,7 @@ impl DeclarativeEffect {
         }
         self.encode(
             gpu, encoder, &program, &values, &frame, input, &output, &textures,
-        );
+        )?;
         Ok(output)
     }
 }
@@ -720,16 +751,43 @@ impl Effect for DeclarativeEffect {
             frame.output_rect = canvas;
         }
         self.encode(
-            &gpu,
-            ctx.encoder(),
-            &program,
-            &values,
-            &frame,
-            input,
-            &output,
-            &textures,
-        );
+            &gpu, ctx, &program, &values, &frame, input, &output, &textures,
+        )?;
         Ok(output)
+    }
+}
+
+/// What a submission of an effect with a `cost` takes an Apple M4; slower GPUs
+/// take several times as long, and Windows resets one after two seconds.
+const PART_NANOSECONDS: f64 = 40e6;
+
+/// Where the passes go: a frame of the renderer, or a plain encoder.
+trait Work {
+    fn encoder(&mut self) -> &mut wgpu::CommandEncoder;
+    /// Whether it can submit work in parts; a plain encoder keeps it whole.
+    fn has_parts(&self) -> bool {
+        false
+    }
+    fn flush_part(&mut self, _pace: &bae_gpu::Pace) -> Result<(), RenderError> {
+        Ok(())
+    }
+}
+
+impl Work for EncodeContext<'_> {
+    fn encoder(&mut self) -> &mut wgpu::CommandEncoder {
+        EncodeContext::encoder(self)
+    }
+    fn has_parts(&self) -> bool {
+        true
+    }
+    fn flush_part(&mut self, pace: &bae_gpu::Pace) -> Result<(), RenderError> {
+        EncodeContext::flush_part(self, pace)
+    }
+}
+
+impl Work for wgpu::CommandEncoder {
+    fn encoder(&mut self) -> &mut wgpu::CommandEncoder {
+        self
     }
 }
 
@@ -835,7 +893,14 @@ impl FrameInfo {
         }
     }
 
-    fn pack(&self, layout: &UniformLayout, target: IRect, scale: f64, pass: u32) -> Vec<u8> {
+    fn pack(
+        &self,
+        layout: &UniformLayout,
+        target: IRect,
+        first_row: i32,
+        scale: f64,
+        pass: u32,
+    ) -> Vec<u8> {
         let mut b = vec![0u8; layout.buffer_size() as usize];
         let output = if self.output_rect == IRect::EMPTY {
             target
@@ -872,6 +937,7 @@ impl FrameInfo {
         u32s("seed", self.seed);
         u32s("pass_index", pass);
         u32s("frame_index", self.frame_index as u32);
+        u32s("first_row", first_row as u32);
         b
     }
 }

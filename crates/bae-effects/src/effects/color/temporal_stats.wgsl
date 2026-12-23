@@ -2,7 +2,12 @@ struct Settings {
     width: u32,
     has_gate: u32,
     weight: f32,
-    padding: u32,
+    // Whether `previous` has its count after the statistics.
+    counted: u32,
+    // Texels of the images compared: their textures can be larger, and what is
+    // in the rest of them is of no image.
+    previous_size: vec2f,
+    next_size: vec2f,
 }
 @group(0) @binding(0) var<uniform> u: Settings;
 @group(0) @binding(1) var dst: texture_storage_2d<WORKING_FORMAT, write>;
@@ -14,14 +19,12 @@ var<workgroup> differences: array<f32, 64>;
 
 @compute @workgroup_size(8, 8)
 fn scene_compare(@builtin(local_invocation_index) lane: u32) {
-    let a_size = vec2f(textureDimensions(previous));
-    let b_size = vec2f(textureDimensions(next));
     var diff = 0.0;
     // Compare a regular 16 × 16 grid, in normalized layer coordinates.
     for (var i = lane; i < 256u; i += 64u) {
         let uv = (vec2f(f32(i % 16u), f32(i / 16u)) + 0.5) / 16.0;
-        let a = textureLoad(previous, vec2i(uv * a_size), 0);
-        let b = textureLoad(next, vec2i(uv * b_size), 0);
+        let a = textureLoad(previous, vec2i(uv * u.previous_size), 0);
+        let b = textureLoad(next, vec2i(uv * u.next_size), 0);
         let d = abs(a - b);
         diff += max(max(d.r, d.g), max(d.b, d.a));
     }
@@ -42,7 +45,7 @@ fn mix_temporal_stats(@builtin(global_invocation_id) id: vec3u) {
     let allowed = u.has_gate == 0u || textureLoad(gate, vec2i(0), 0).r > 0.0;
     let weight = select(0.0, u.weight, allowed);
     var count = 1.0;
-    if textureDimensions(previous).x > u.width {
+    if u.counted != 0u {
         count = textureLoad(previous, vec2i(i32(u.width), 0), 0).r;
     }
     if id.x == u.width {

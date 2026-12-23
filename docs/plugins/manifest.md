@@ -64,6 +64,7 @@ features = []                       # WGSL 扩展：["f16"]
 style = "pixel"                     # pixel | compute；不写时：有 [[effect.pass]] 就是 compute
 entry = "vignette"                  # 像素式：像素函数名，默认 = id 把 - 换成 _
 identity_when = "params.amount == 0"  # 成立时跳过效果
+cost = "2 * params.samples"           # 只有很重的效果要写：每个 pass 每像素在 Apple M4 上约多少纳秒，宿主据此分条提交
 ```
 
 效果的完整 ID（工程里的 `match_name`）是 `<插件 ID>/<效果 ID>`。
