@@ -18,8 +18,8 @@ fn overlap(b:vec3f,s:vec3f,a:f32,mode:u32)->vec3f {
     let none=vec3f(1e-6);
     var v: vec3f;
     switch mode {
-        case 33u: {return select(b,s,dot(s,LUMA)<dot(b,LUMA));}
-        case 34u: {return select(b,s,dot(s,LUMA)>dot(b,LUMA));}
+        case 33u: {v=select(b,s,dot(s,LUMA)<dot(b,LUMA));}
+        case 34u: {v=select(b,s,dot(s,LUMA)>dot(b,LUMA));}
         case 35u: {v=b-s;}
         case 36u: {v=select(vec3f(0),b/max(s,none),b>vec3f(0));}
         // Colour Burn, Linear Burn, Colour Dodge, Linear Dodge.
@@ -34,7 +34,7 @@ fn overlap(b:vec3f,s:vec3f,a:f32,mode:u32)->vec3f {
             v=select(dodged,burnt,s<=vec3f(.5));
         }
         case 106u: {v=b+a*(2.*s-one);}
-        case 107u: {v=select((b+a*s-a)/max(1.-a,1e-6),step(one,b+s),a>=1.);return saturate(v);}
+        case 107u: {v=saturate(select((b+a*s-a)/max(1.-a,1e-6),step(one,b+s),a>=1.));}
         case 108u: {v=abs(b-a*s);}
         default: {v=generated_blend(vec4f(b,1),s,1.,mode).rgb;}
     }

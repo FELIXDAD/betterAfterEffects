@@ -259,37 +259,41 @@ fn stack(p: vec2f, near: vec3f) -> vec4f {
     var below=c;
     var within=false;
     for(var i=0u;i<u.count;i++) {
-        let kind=u.ops[i].kind;
-        if kind==9u || kind==10u {
-            if shape<=0. {continue;}
-            let color=fx_unpremult(source).rgb;
-            below=c;
-            within=true;
-            // Its interior styles blend with the layer alone, then as one.
-            if kind==10u {c=vec4f(color,1.);continue;}
-            c=settle(style_blend(c,color,u.ops[i].options.x,u.ops[i].mode,p));
-            continue;
-        }
-        if kind==11u {
-            if within {c=settle(style_blend(below,c.rgb,u.ops[i].options.x,u.ops[i].mode,p));}
-            continue;
-        }
-        let inside=interior(u.ops[i]);
-        // Off the layer; away from the outline.
-        if (inside && !within) || (kind==8u && near.z<=0.5) {continue;}
-        if within && !inside {
-            c=mix(below,c,shape);
-            within=false;
-        }
         let op=u.ops[i];
-        var ink: Ink;
-        switch op.kind {
-            case 5u, 6u, 7u: {ink=coat_ink(op,p);}
-            case 8u: {ink=stroke_ink(op,shape,near);}
-            default: {ink=outline_ink(op,p,shape,near);}
+        var base=c;
+        var ink=Ink(vec3f(0),0.,op.mode);
+        if op.kind==9u || op.kind==10u {
+            if shape>0. {
+                below=c;
+                within=true;
+                let color=fx_unpremult(source).rgb;
+                // Its interior styles blend with the layer alone, then as one.
+                if op.kind==10u {c=vec4f(color,1.);}
+                else {ink=Ink(color,op.options.x,op.mode);}
+            }
+        } else if op.kind==11u {
+            if within {
+                base=below;
+                ink=Ink(c.rgb,op.options.x,op.mode);
+                c=below;
+            }
+        } else {
+            let inside=interior(op);
+            if within && !inside {
+                c=mix(below,c,shape);
+                base=c;
+                within=false;
+            }
+            // Not off the layer, nor away from the outline.
+            if select(op.kind!=8u || near.z>0.5,within,inside) {
+                switch op.kind {
+                    case 5u, 6u, 7u: {ink=coat_ink(op,p);}
+                    case 8u: {ink=stroke_ink(op,shape,near);}
+                    default: {ink=outline_ink(op,p,shape,near);}
+                }
+            }
         }
-        if ink.alpha<=0. {continue;}
-        c=settle(style_blend(c,ink.color,ink.alpha,ink.mode,p));
+        if ink.alpha>0. {c=settle(style_blend(base,ink.color,ink.alpha,ink.mode,p));}
     }
     if within {c=mix(below,c,shape);}
     if has(MIX) {return finish(c,back,source,p);}
