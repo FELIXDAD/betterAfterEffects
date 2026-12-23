@@ -164,6 +164,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         crate::script_services::PERMISSION_DENIED,
         "权限被拒绝（是否启用了“首选项”>“脚本和表达式”>“允许脚本写入文件和访问网络”？）",
     ),
+    (
+        bae_script::TOO_MANY_TASKS,
+        "这个脚本用 app.scheduleTask 安排的任务不会运行：已经有 32 个脚本在等各自的任务。",
+    ),
     ("Select a folder", "选择文件夹"),
     ("The script could not be read:", "无法读取脚本："),
     ("The script could not be installed:", "无法安装脚本："),
@@ -172,6 +176,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
 /// How AE words an error that stopped a script: "Unable to execute script at
 /// line 3. <message>" (the engine reports `TypeError at line 3: <message>`).
 fn error_text(error: &str) -> String {
+    let error = &error.replace(bae_script::TOO_MANY_TASKS, tr(bae_script::TOO_MANY_TASKS));
     let at_line = error.split_once(": ").and_then(|(head, message)| {
         let (_, line) = head.rsplit_once(" at line ")?;
         line.parse::<u32>().ok().map(|line| (line, message))

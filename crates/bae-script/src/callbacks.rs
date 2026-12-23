@@ -318,6 +318,73 @@ fn tasks_wait_for_a_dialog_and_outlive_a_panel() {
     assert!(desk.windows.windows().is_empty());
 }
 
+/// An error ends a script, but not its tasks and its window (as measured in
+/// AE 26.2): it is told once.
+#[test]
+fn a_script_with_an_error_keeps_its_tasks_and_window() {
+    let tasks = "function tick() { alert('ticked'); } app.scheduleTask('tick()', 1, false);";
+    let window = "var w = new Window('palette', 'T'); w.add('button', undefined, 'Go').onClick = function () { alert('went'); }; w.show();";
+    let error = "nothing.at.all();";
+    for (source, windows, ticks) in [
+        (format!("{tasks} {error}"), 0, 1),
+        (format!("{window} {error}"), 1, 0),
+        (format!("{tasks} {window} {error}"), 1, 1),
+        (error.to_owned(), 0, 0),
+    ] {
+        let mut desk = Desk::new(false);
+        let begun = desk.run(json!({"source": source, "interactive": true}));
+        let told = begun.error.unwrap();
+        assert!(
+            told.contains("nothing") && told.contains("line 1"),
+            "{told}"
+        );
+        assert_eq!(desk.windows.windows().len(), windows, "{source}");
+        std::thread::sleep(Duration::from_millis(5));
+        let (due, _) = desk.sessions.due_tasks(Instant::now());
+        assert_eq!(due.len(), ticks, "{source}");
+        for task in due {
+            let report = desk.run(task);
+            assert_eq!(
+                (report.error, report.alerts),
+                (None, vec!["ticked".to_owned()])
+            );
+        }
+        if windows == 1 {
+            let button = desk.control("button")["id"].clone();
+            desk.event(&button, "onClick", Json::Null);
+        }
+    }
+}
+
+/// A script that is run again and again, with a task that repeats each time.
+#[test]
+fn scripts_that_wait_for_tasks_are_limited() {
+    let mut desk = Desk::new(false);
+    let source = "function tick() { alert('ticked'); } app.scheduleTask('tick()', 1, true);";
+    let run = json!({"source": source, "interactive": true});
+    for _ in 0..32 {
+        assert_eq!(desk.run(run.clone()).error, None);
+    }
+    let error = desk.run(run.clone()).error.unwrap();
+    assert!(error.contains("app.scheduleTask"), "{error}");
+    std::thread::sleep(Duration::from_millis(5));
+    // The tasks of the others go on, in as many engines.
+    for _ in 0..2 {
+        let later = Instant::now() + Duration::from_secs(1);
+        let (due, _) = desk.sessions.due_tasks(later);
+        assert_eq!(due.len(), 32);
+        assert!(
+            due.into_iter()
+                .all(|task| desk.run(task).alerts == ["ticked"])
+        );
+        std::thread::sleep(Duration::from_millis(1100));
+    }
+    // And a script with a window still opens.
+    let window = "var w = new Window('palette', 'T'); w.show();";
+    let opened = desk.run(json!({"source": window, "interactive": true}));
+    assert_eq!((opened.error, desk.windows.windows().len()), (None, 1));
+}
+
 /// Tasks, what another program asks of a session (`AEGP_ExecuteScript`, a
 /// CEP page's `evalScript`), and scripts run one after the other in the main
 /// engine: functions made in an earlier run are called.

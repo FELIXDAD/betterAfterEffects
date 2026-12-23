@@ -343,8 +343,7 @@ fn finish(
     let v = match r {
         Ok(v) => v,
         Err(err) => {
-            let stopped = e.vm.deadline.is_some_and(|d| Instant::now() >= d)
-                && err.message.contains("Execution halted");
+            let stopped = is_stopped(e, &err);
             return Err(describe(&err, stopped.then_some(limit)));
         }
     };
@@ -414,15 +413,28 @@ pub(crate) fn interactive(
             (e.run(&source, file.as_deref().unwrap_or("script")), false)
         }
     };
-    let r = r.and_then(|v| {
-        let finish_ui = if dock {
-            "__finishUI(__dock)"
-        } else {
-            "__finishUI(null)"
-        };
-        e.run_host(finish_ui, "bae-host.js").map(|_| v)
-    });
+    let dock = if dock { "__dock" } else { "null" };
+    let r = match r {
+        Ok(v) => e
+            .run_host(&format!("__finishUI({dock}, null)"), "bae-host.js")
+            .map(|_| v),
+        // Stopped, or out of memory: the engine ends.
+        Err(err) if is_stopped(&e, &err) || err.message.contains("Out of memory") => Err(err),
+        // As in AE: an error ends the script, but its windows and tasks stay.
+        Err(err) => {
+            let told = Json::from(describe(&err, None));
+            match e.run_host(&format!("__finishUI({dock}, {told})"), "bae-host.js") {
+                Ok(Value::Bool(false)) => Err(err),
+                went_on => went_on,
+            }
+        }
+    };
     finish(&mut e, r, limit, false)
+}
+
+/// The run took too long.
+fn is_stopped(e: &Engine, err: &ScriptError) -> bool {
+    e.vm.deadline.is_some_and(|d| Instant::now() >= d) && err.message.contains("Execution halted")
 }
 
 /// A persistent session ([`crate::ScriptSessions`]): each source runs in

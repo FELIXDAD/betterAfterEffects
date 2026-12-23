@@ -35,7 +35,7 @@ pub mod jsxbin;
 mod native;
 mod panel_program;
 mod sessions;
-pub use interactive::{ScriptWindow, ScriptWindows};
+pub use interactive::{ScriptWindow, ScriptWindows, TOO_MANY_TASKS};
 #[doc(hidden)]
 pub use native::COLLECT_ALWAYS;
 pub use panel_program::PanelProgram;
