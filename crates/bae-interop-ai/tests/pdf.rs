@@ -585,6 +585,7 @@ fn real_illustrator_files() {
         assert_eq!(p.len(), 8);
         // Topmost first: CMYK, grey, spot, rotated linear, elliptical radial,
         // gradient stroke, screen, overlay.
+        // (The file was saved without its profile: CMYK by the plain formula.)
         assert_eq!(
             p[0].paints[0].brush,
             Brush::Solid([1.0, 0.4, 0.0, 1.0]),
@@ -600,15 +601,26 @@ fn real_illustrator_files() {
             Brush::Solid([1.0, 0.8, 0.6, 1.0]),
             "40 % spot"
         );
-        assert!(
-            matches!(&p[3].paints[0].brush, Brush::Gradient(g) if g.kind == GradientKind::Linear)
-        );
-        assert!(
-            matches!(&p[4].paints[0].brush, Brush::Gradient(g) if matches!(g.kind, GradientKind::Radial { .. }))
-        );
-        assert!(
-            matches!(&p[5].paints[0], bae_vector::Paint { kind: PaintKind::Stroke(s), brush: Brush::Gradient(_), .. } if s.width == 12.0)
-        );
+        let gradient = |i: usize| match &p[i].paints[0].brush {
+            Brush::Gradient(g) => g,
+            b => panic!("{b:?}"),
+        };
+        let opacity =
+            |g: &bae_vector::Gradient| [g.stops[0], g.stops[g.stops.len() - 1]].map(|s| s.color[3]);
+        assert_eq!(gradient(3).kind, GradientKind::Linear);
+        assert_eq!(opacity(gradient(3)), [0.5, 1.0]);
+        let ellipse = gradient(4);
+        assert!(matches!(ellipse.kind, GradientKind::Radial { .. }));
+        assert_eq!(opacity(ellipse), [1.0, 1.0]);
+        // 40 % as high as wide, about the middle of the rectangle.
+        let on = |x, y| ellipse.transform * Point::new(x, y);
+        let radius = ellipse.end.x - ellipse.start.x;
+        let (middle, top) = (ellipse.start, on(ellipse.start.x, ellipse.start.y - radius));
+        let middle = on(middle.x, middle.y);
+        assert!((radius - 90.55).abs() < 0.01, "{radius}");
+        assert!((middle.y - top.y - 36.22).abs() < 0.01, "{ellipse:?}");
+        assert_eq!(opacity(gradient(5)), [1.0, 1.0]);
+        assert!(matches!(&p[5].paints[0].kind, PaintKind::Stroke(s) if s.width == 12.0));
         assert_eq!((p[6].blend, p[6].opacity), (BlendMode::Screen, 0.7));
         assert_eq!(p[7].blend, BlendMode::Overlay);
     }
