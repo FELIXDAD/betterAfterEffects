@@ -18,7 +18,7 @@
 </p>
 
 <!-- Point "See how it works" at the film once it is out. -->
-<h3 align="center"><a href="https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.0"><ins>Download BAE</ins></a> &nbsp;·&nbsp; <a href="#what-it-does"><ins>See how it works →</ins></a></h3>
+<h3 align="center"><a href="https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.1"><ins>Download BAE</ins></a> &nbsp;·&nbsp; <a href="#what-it-does"><ins>See how it works →</ins></a></h3>
 
 <p align="center">
   <img src="docs/images/bae-hero.jpg" alt="BAE with the blue motion project: composition, timeline and Properties panel; bottom right, the real record of Claude's MCP calls that built this project" width="960">
@@ -184,7 +184,7 @@ Export: MP4 and MOV (H.264, HEVC, plus ProRes on the Mac), PNG / JPEG / TIFF / E
 
 ## Install
 
-Download the file for your system from the [0.2.0 release page](https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.0).
+Download the file for your system from the [0.2.1 release page](https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.1).
 
 - **Mac**: `aarch64-macos.dmg`, Apple silicon, macOS 12 or later. Drag BAE into Applications.
 - **Windows**: `x86_64-windows.zip`, Windows 10 / 11, 64-bit. Unzip everything and run `bae.exe`.
