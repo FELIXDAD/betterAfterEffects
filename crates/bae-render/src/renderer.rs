@@ -1198,6 +1198,7 @@ impl Renderer {
         shown: Option<u64>,
     ) -> Result<(RenderedFrame, Option<OutputTarget>), RenderError> {
         self.unfinished = false;
+        self.pipelines.waits = request.purpose == crate::RenderPurpose::Final;
         self.forget_stopped();
         self.follow_gpu_memory();
         let lookup =

@@ -851,6 +851,10 @@ pub struct PassDecl {
     /// shader compiler takes a minute to clear some thousand words.
     #[serde(default = "yes")]
     pub zero_workgroup_memory: bool,
+    /// The host may run it as a fragment shader, where that is faster and it
+    /// writes each invocation's own pixel. The last bits can differ.
+    #[serde(default = "yes")]
+    pub drawable: bool,
 }
 
 /// `[[effect.migration]]` (spec §6.5).

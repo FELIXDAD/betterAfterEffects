@@ -357,7 +357,7 @@ impl HueSaturation {
             return Ok(input.clone());
         }
         let input = crate::common::premultiplied(target, input)?;
-        let out = target.allocate(roi, input.pixel_scale)?;
+        let out = super::output(target, "hue_saturation", roi, input.pixel_scale)?;
         let f = |id| p.f(id) as f32;
         let mut u = UniformWriter::with_size(UNIFORM_BYTES);
         let [h, s, l] = c.values[0];

@@ -12,10 +12,11 @@ mod shadow;
 mod temporal_stats;
 
 use crate::common::STORED;
+use crate::drawn;
 use crate::gpu::{self, Binding, KernelKey, KernelSource, Resource, UniformWriter};
 use crate::target::EffectTarget;
 use bae_gpu::wgpu;
-use bae_render::{GpuImage, RenderError};
+use bae_render::{GpuImage, IRect, RenderError};
 
 pub(crate) use curves::Curves;
 pub(crate) use hue_saturation::HueSaturation;
@@ -138,6 +139,17 @@ fn kernel(
     })
 }
 
+/// What `entry` writes over `rect` ([`dispatch`]).
+fn output(
+    target: &mut dyn EffectTarget,
+    entry: &'static str,
+    rect: IRect,
+    pixel_scale: f64,
+) -> Result<GpuImage, RenderError> {
+    let kernel = kernel(&gpu::runtime(target.gpu()), target.format(), entry)?;
+    drawn::output(target, &kernel, rect, pixel_scale)
+}
+
 fn dispatch(
     target: &mut dyn EffectTarget,
     entry: &'static str,
@@ -150,9 +162,7 @@ fn dispatch(
     let kernel = kernel(&rt, target.format(), entry)?;
     let mut bindings = vec![Resource::Uniform, Resource::View(&out.view)];
     bindings.extend(inputs.iter().map(|image| Resource::View(&image.view)));
-    let group = rt.bind_group(&kernel, &bindings);
     let offset = gpu::push_uniform(&rt, u);
-    let pass = target.compute_pass();
-    gpu::dispatch(pass, &kernel, &group, &[offset], size);
+    drawn::run(target, &kernel, &bindings, offset, out, size);
     Ok(())
 }

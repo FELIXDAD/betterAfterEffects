@@ -239,6 +239,9 @@ impl LayerFacts {
                 s.has_audio,
             )
                 .hash(h);
+            if let Some(sound) = &s.sound {
+                sound.hash_into(h);
+            }
         }
     }
 }
@@ -259,10 +262,14 @@ pub struct SourceFacts {
     pub pixel_aspect: f64,
     pub has_video: bool,
     pub has_audio: bool,
+    /// What it sounds like, footage with sound.
+    pub sound: Option<SourceSound>,
     /// Label colour, 0 none.
     pub label: i64,
     pub comment: String,
 }
+
+pub use crate::source_sound::SourceSound;
 
 /// A layer property at the frame's time, before expressions (what AE's
 /// layer streams read).
@@ -1018,6 +1025,32 @@ pub trait Effect: Send + Sync {
         None
     }
 
+    /// [`Self::resolve_alias`] for an effect that also has to know what its controls
+    /// do at other times (so that one part of a layer is not drawn by another effect
+    /// than the rest): `keys` gives the keyframes and expressions of those of the
+    /// controls it names that have any. Default: it does not.
+    fn resolve_alias_by_keys(
+        &self,
+        instance: &RenderEffect,
+        _keys: &mut dyn FnMut(&[u32]) -> Vec<ParameterKeys>,
+    ) -> Option<(Arc<dyn Effect>, RenderEffect)> {
+        self.resolve_alias(instance)
+    }
+
+    /// This effect with the controls of `plugin`, an installed plug-in's effect, to draw
+    /// it in the plug-in's place as far as [`Self::resolve_alias_by_keys`] of what is
+    /// returned says. Default: it draws no plug-in's.
+    fn stand_in(&self, _plugin: &EffectDef) -> Option<Arc<dyn Effect>> {
+        None
+    }
+
+    /// Another number where the same settings make another picture than they did (an
+    /// effect drawn another way): frames kept of that, also on disk, are not this
+    /// one's. Default: 0.
+    fn variant(&self) -> u64 {
+        0
+    }
+
     /// Output bounds for input bounds (layer pixels at the request scale).
     /// Default: unchanged. A blur grows them by its radius.
     fn output_bounds(&self, _params: &EffectParams<'_>, input: IRect) -> IRect {
@@ -1116,6 +1149,12 @@ pub trait Effect: Send + Sync {
     /// whatever its picture is then: an AE plug-in, as in AE. ([`Self::ink_output`] is
     /// for those whose picture is the same either way.)
     fn gets_only_ink(&self) -> bool {
+        false
+    }
+
+    /// Asked for a part of its picture, it draws the same to the last bit as that part of
+    /// the whole: only what shows of it is drawn then (behind a track matte).
+    fn same_in_parts(&self) -> bool {
         false
     }
 
@@ -1459,6 +1498,10 @@ pub fn registry_id(match_name: &str) -> std::borrow::Cow<'_, str> {
 
 /// Implementation-only registry entry for the two-frame Pixel Motion interpolator.
 pub const FRAME_INTERPOLATOR_ID: &str = "bae.render/frame-interpolator";
+
+/// Registry id of what BAE draws for Plugin Everything's Deep Glow and Deep Glow 2
+/// where one is installed ([`Effect::stand_in`]); not an effect of its own.
+pub const DEEP_GLOW_ID: &str = "bae.effects/deep-glow";
 
 /// Effect implementations by effect ID (match name).
 #[derive(Default)]

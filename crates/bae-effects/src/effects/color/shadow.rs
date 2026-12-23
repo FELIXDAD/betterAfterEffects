@@ -221,7 +221,7 @@ impl ShadowHighlight {
             return Ok(input.clone());
         }
         let input = crate::common::premultiplied(target, input)?;
-        let out = target.allocate(roi, input.pixel_scale)?;
+        let out = super::output(target, "shadow_highlight", roi, input.pixel_scale)?;
         let size = input.texel_size();
         let stride = (STRIDE * p.scale).round().max(1.);
         let small = size.map(|n| n.div_ceil(stride as u32));

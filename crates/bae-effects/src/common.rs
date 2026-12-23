@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use bae_render::{GpuImage, IRect, ImageAlpha, RenderError, Store};
 
+use crate::drawn;
 use crate::gpu::{self, Binding, KernelKey, KernelSource, Resource, UniformWriter};
 use crate::target::EffectTarget;
 
@@ -63,7 +64,7 @@ fn convert(
             workgroup: [8, 8, 1],
         })
     })?;
-    let out = target.allocate(input.rect, input.pixel_scale)?;
+    let out = drawn::output(target, &kernel, input.rect, input.pixel_scale)?;
     let mut w = UniformWriter::with_size(32);
     let [width, height] = input.texel_size();
     let r = IRect::from_size(width, height);
@@ -73,16 +74,12 @@ fn convert(
         .u32(24, input.origin[0])
         .u32(28, input.origin[1]);
     let offset = gpu::push_uniform(&rt, &w);
-    let group = rt.bind_group(
-        &kernel,
-        &[
-            Resource::Uniform,
-            Resource::View(&input.view),
-            Resource::View(&out.view),
-        ],
-    );
-    let pass = target.compute_pass();
-    gpu::dispatch(pass, &kernel, &group, &[offset], r.size());
+    let resources = [
+        Resource::Uniform,
+        Resource::View(&input.view),
+        Resource::View(&out.view),
+    ];
+    drawn::run(target, &kernel, &resources, offset, &out, r.size());
     Ok(out)
 }
 

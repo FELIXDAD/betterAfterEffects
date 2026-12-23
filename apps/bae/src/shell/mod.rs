@@ -214,12 +214,17 @@ enum UserEvent {
     Render(bae_ui_motion::render_queue::RenderEvent),
     /// An agent's tool calls wait in the MCP mailbox (`agent_host`).
     Agent,
+    /// Illustrator's transfer panel wants something of the document.
+    Illustrator(crate::illustrator_link::Ask),
     /// The shared folder's link wants a pump (`collab`).
     Sync,
     /// The default app for After Effects projects was read (Preferences ▸
     /// File Association).
     AepDefault(crate::file_association::AepDefault),
     AexDialog(Box<Result<bae_aex::effect::dialog::Changes, String>>),
+    /// An AE plug-in waits for a script to be run ([`bae_aex::effect::scripts`]): that is
+    /// done with the idle time after every event.
+    AexScript,
     /// An AE plug-in's answer to a change of the user's, and the undo step of it.
     AexAnswer(
         Box<Result<bae_aex::effect::dialog::Changes, String>>,
@@ -621,6 +626,11 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         after_save: None,
         emergency: None,
         agents: None,
+        illustrator: None,
+        pasting: Default::default(),
+        turned: None,
+        covered: false,
+        drawing: Duration::ZERO,
         reading: None,
         join_read: false,
         merging: None,
@@ -648,6 +658,13 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         discovery.log();
     }
     if global.smoke_test.is_none() {
+        #[cfg(any(target_os = "macos", windows))]
+        {
+            let proxy = std::sync::Mutex::new(shell.proxy.clone());
+            bae_aex::effect::scripts::run_here(move || {
+                let _ = proxy.lock().unwrap().send_event(UserEvent::AexScript);
+            });
+        }
         let proxy = std::sync::Mutex::new(shell.proxy.clone());
         shell.autosave = crate::autosave::AutoSave::new(crate::autosave::untitled_folder(
             &shell.app,
@@ -657,6 +674,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         }));
         crate::file_association::register_open_with();
         shell.start_agent_endpoint();
+        shell.start_illustrator_link();
         shell.emergency = Some(crate::emergency::Emergency::install(
             crate::headless::recovery_dir(&shell.app),
         ));
@@ -851,6 +869,16 @@ struct Shell {
     restart_safe: bool,
     /// The MCP endpoint agents connect to (not for smoke tests).
     agents: Option<Arc<crate::agent_host::AgentService>>,
+    /// Where Illustrator's transfer panel connects (not for smoke tests).
+    illustrator: Option<crate::illustrator_link::Link>,
+    /// Artwork being put into comps, and which project ([`Document::generation`]) they are in.
+    pasting: std::collections::VecDeque<(u64, Box<bae_ui_motion::artwork::Placement>)>,
+    /// When that was last worked on, since it began.
+    turned: Option<Instant>,
+    /// No frame followed: the window is covered, and none is waited for.
+    covered: bool,
+    /// How long the last frame took, without waiting for the screen.
+    drawing: Duration,
     /// The project Open Project is reading.
     reading: Option<project_read::ProjectRead>,
     /// The WebViews of open CEP panels (`crate::cep`).
@@ -1079,6 +1107,20 @@ impl Shell {
             let picker = bae_ui::files::SharedFilePicker::new(dialogs::NativePicker::new(Some(
                 window.clone(),
             )));
+            let proxy = std::sync::Mutex::new(self.proxy.clone());
+            let actions = bae_ui::Actions::new(move |inv| {
+                let _ = proxy.lock().unwrap().send_event(UserEvent::Invoke(inv));
+            });
+            self.app.insert_resource(actions.clone());
+            let proxy = std::sync::Mutex::new(self.proxy.clone());
+            let paster = bae_ui_motion::artwork::Paster::new(move |placement| {
+                let ask = crate::illustrator_link::Ask::Paste(Box::new(placement));
+                let _ = proxy
+                    .lock()
+                    .unwrap()
+                    .send_event(UserEvent::Illustrator(ask));
+            });
+            self.app.insert_resource(paster);
             // Scripts' system dialogs in a session (a CEP page's `evalScript`).
             if let Some(desktop) = self
                 .app
@@ -1087,10 +1129,7 @@ impl Shell {
                 desktop.use_file_picker(&picker);
                 // Scripts' `app.quit()`, `project.close()` and a session's menu
                 // commands: run after the script, as from the menu.
-                let proxy = std::sync::Mutex::new(self.proxy.clone());
-                desktop.use_actions(move |inv| {
-                    let _ = proxy.lock().unwrap().send_event(UserEvent::Invoke(inv));
-                });
+                desktop.use_actions(move |inv| actions.send(inv));
             }
             self.app.insert_resource(picker);
         }
@@ -2161,6 +2200,86 @@ impl Shell {
         });
         self.agents = Some(service);
         self.apply_agent_endpoint();
+    }
+
+    /// Illustrator's transfer panel reaches this BAE from now on.
+    fn start_illustrator_link(&mut self) {
+        let Some(dirs) = self.app.resource::<AppDirs>() else {
+            return;
+        };
+        let proxy = std::sync::Mutex::new(self.proxy.clone());
+        let desktop = self
+            .app
+            .resource::<bae_ui_motion::script_services::Desktop>()
+            .cloned();
+        let draw: crate::illustrator_link::Draw = Box::new(move |stage, comp| {
+            let desktop = desktop.as_ref().ok_or("nothing to draw with")?;
+            desktop.draw(stage, comp)
+        });
+        let link = crate::illustrator_link::Link::start(&dirs.state, draw, move |ask| {
+            let _ = proxy
+                .lock()
+                .unwrap()
+                .send_event(UserEvent::Illustrator(ask));
+        });
+        match link {
+            Ok(link) => self.illustrator = Some(link),
+            Err(error) => tracing::warn!("Illustrator's panel cannot connect: {error}"),
+        }
+    }
+
+    /// At once, not with the next frame: the window may be behind Illustrator's.
+    fn answer_illustrator(&mut self, ask: crate::illustrator_link::Ask) {
+        let session = self.app.resource::<bae_ui_motion::SharedSession>();
+        let Some(session) = session.cloned() else {
+            return;
+        };
+        let paste = ask.answer(&mut self.document, &session);
+        let project = self.document.generation();
+        self.pasting.extend(paste.map(|p| (project, p)));
+        self.request_redraw();
+    }
+
+    /// With no frame for this long the window is taken for covered.
+    const UNDRAWN: Duration = Duration::from_millis(50);
+
+    /// Goes on putting artwork into its comp, a few milliseconds before each frame.
+    fn work_on_pastes(&mut self) {
+        let project = self.document.generation();
+        self.pasting.retain(|(of, placement)| {
+            if *of != project {
+                placement.give_up();
+            }
+            *of == project
+        });
+        if self.pasting.is_empty() {
+            (self.turned, self.covered) = (None, false);
+            return;
+        }
+        let session = self.app.resource::<bae_ui_motion::SharedSession>();
+        let (Some(session), Some((_, placement))) = (session.cloned(), self.pasting.front_mut())
+        else {
+            return;
+        };
+        // One turn for each frame. A window that is covered draws none: then without them.
+        let drawn = session.lock().artwork.frame_since_turn();
+        if let Some(turned) = self.turned {
+            self.covered = !drawn && (self.covered || turned.elapsed() >= Self::UNDRAWN);
+            if !drawn && !self.covered {
+                return;
+            }
+        }
+        self.turned = Some(Instant::now());
+        let frame = self.drawing;
+        if !crate::illustrator_link::work(placement, &mut self.document, &session, frame) {
+            self.pasting.pop_front();
+            self.turned = None;
+            self.covered = false;
+            if let Some(menu) = &mut self.menu {
+                menu.set_undo_state(self.document.undo_state());
+            }
+        }
+        self.request_redraw();
     }
 
     /// Preferences > Allow Agents to Connect (MCP): start or stop the endpoint.
@@ -3796,6 +3915,7 @@ impl Shell {
         if presented {
             self.last_present = Some(Instant::now());
             let took = frame_start.elapsed();
+            self.drawing = took.saturating_sub(waited);
             if let Some((_, busy)) = self.to_show {
                 self.document.took_to_show(
                     busy + took.saturating_sub(waited),
@@ -4512,8 +4632,9 @@ impl ApplicationHandler<UserEvent> for Shell {
         match event {
             UserEvent::Repaint { delay } => self.schedule_repaint(delay),
             UserEvent::Agent => self.run_agent_calls(),
+            UserEvent::Illustrator(ask) => self.answer_illustrator(ask),
             // `about_to_wait` is next: once, also after several of these.
-            UserEvent::Sync => {}
+            UserEvent::Sync | UserEvent::AexScript => {}
             UserEvent::AepDefault(state) => {
                 self.workspace.set_aep_default(&state);
                 self.request_redraw();
@@ -4718,6 +4839,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             self.run_aex_idle();
         }
         self.run_pending(event_loop);
+        self.work_on_pastes();
         self.finish_read();
         self.sync_prefs();
         self.sync_menus();
@@ -4775,6 +4897,11 @@ impl ApplicationHandler<UserEvent> for Shell {
         if let Some(at) = self.gate_deadline {
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
+        if !self.pasting.is_empty() {
+            let turned = self.turned.filter(|_| !self.covered);
+            let at = turned.map_or(now, |t| t + Self::UNDRAWN);
+            deadline = Some(deadline.map_or(at, |d| d.min(at)));
+        }
         for at in autosave_at.into_iter().chain(save_at) {
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
@@ -4826,6 +4953,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         if let Some(service) = &self.agents {
             service.shutdown();
         }
+        self.illustrator = None;
         // What is still to send to the shared folder or hub goes out first
         // (Quit closed the link and asked already; this is every other way
         // out). Links quitting waited for are not waited for again.

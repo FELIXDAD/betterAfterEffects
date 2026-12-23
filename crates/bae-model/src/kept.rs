@@ -66,6 +66,13 @@ impl Stage {
         Ids::find(self).shown
     }
 
+    /// [`Stage::ae_ids`] as they were before the step under way, where they are kept.
+    pub(crate) fn settled_ae_ids(&self) -> Option<AeIds> {
+        let kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        let ids = kept.ids.as_ref().filter(|_| kept.at == self.settled);
+        ids.map(|ids| ids.shown.clone())
+    }
+
     /// The step that changed `changes` is done: what is kept now is of the
     /// stage as it is.
     pub(crate) fn keep_up(&mut self, changes: &[Change]) {
@@ -491,7 +498,25 @@ mod tests {
                 a.set_edit_target([&root, &root, &over][dice.below(3)])
                     .unwrap();
                 match dice.below(5) {
-                    0 | 1 => step(&mut a, &me, &mut dice, &mut made),
+                    0 | 1 => {
+                        // The same step where nothing is known from before gives the same ids.
+                        let target = a.edit_target().clone();
+                        let mut fresh =
+                            Stage::from_sublayers(vec![copy(&over, &a), copy(&root, &a)]).unwrap();
+                        fresh.set_edit_target(&target).unwrap();
+                        let (mut again, mut made_again) = (Dice(dice.0), made);
+                        let undoes = Dice(dice.0).below(16) >= 14;
+                        step(&mut a, &me, &mut dice, &mut made);
+                        if !undoes {
+                            step(&mut fresh, &me, &mut again, &mut made_again);
+                            let ids = |s: &Stage| -> Vec<_> {
+                                let id = |p: &PrimPath| s.prim(p)?.value(AE_ID).cloned();
+                                let all = s.traverse().into_iter();
+                                all.map(|p| (id(&p), p)).collect()
+                            };
+                            assert_eq!(ids(&a), ids(&fresh));
+                        }
+                    }
                     2 | 3 => step(&mut b, &other, &mut dice, &mut made),
                     _ => {
                         let id = [&root, &over][dice.below(2)];

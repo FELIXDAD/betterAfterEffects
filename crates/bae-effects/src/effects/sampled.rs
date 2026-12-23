@@ -3,7 +3,7 @@
 pub(crate) mod lights;
 use super::{cc_map, image_grid, layer_input};
 use crate::{
-    EffectTarget, TargetEffect,
+    EffectTarget, TargetEffect, drawn,
     gpu::{self, Resource, UniformWriter},
     params::Params,
 };
@@ -96,7 +96,7 @@ impl Shader {
         } else {
             image_grid::layer_rect(v.p)
         };
-        let out = target.allocate(image_grid::pixel_rect(roi, grid), grid)?;
+        let out = drawn::output(target, &kernel, image_grid::pixel_rect(roi, grid), grid)?;
         let mut u = UniformWriter::with_size(BYTES as usize);
         let mut presence = 0;
         image_grid::image_coords(&mut u, 0, input, grid);
@@ -146,20 +146,16 @@ impl Shader {
         lights::write(v.p.scene, &mut u, HEADER);
         extra(&mut u, HEADER);
         let offset = gpu::push_uniform(&rt, &u);
-        let group = rt.bind_group(
-            &kernel,
-            &[
-                Resource::Uniform,
-                Resource::View(&input.view),
-                Resource::View(&maps[0].view),
-                Resource::View(&maps[1].view),
-                Resource::View(&maps[2].view),
-                Resource::View(&maps[3].view),
-                Resource::View(&out.view),
-            ],
-        );
-        let pass = target.compute_pass();
-        gpu::dispatch(pass, &kernel, &group, &[offset], roi.size());
+        let resources = [
+            Resource::Uniform,
+            Resource::View(&input.view),
+            Resource::View(&maps[0].view),
+            Resource::View(&maps[1].view),
+            Resource::View(&maps[2].view),
+            Resource::View(&maps[3].view),
+            Resource::View(&out.view),
+        ];
+        drawn::run(target, &kernel, &resources, offset, &out, roi.size());
         Ok(out)
     }
 }

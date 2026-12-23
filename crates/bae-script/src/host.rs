@@ -1790,6 +1790,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                     "linearize": args["linearizeWorkingSpace"].as_bool(),
                     "time_display": args["timeDisplay"].as_str(),
                     "expression_engine": args["expressionEngine"].as_str(),
+                    "gpu_acceleration": args["gpu"].as_bool(),
                 }),
             )
         }
@@ -1829,6 +1830,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                 "linearizeWorkingSpace": flag("linearize"),
                 "timeDisplay": word("time_display"),
                 "expressionEngine": word("expression_engine"),
+                "gpu": !bae_motion::project_settings::software_only(s.stage()),
             }))
         }
         // AE's words for what is wrong with the expression; empty: nothing.

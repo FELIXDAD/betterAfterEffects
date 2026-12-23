@@ -40,6 +40,7 @@ pub mod catalog;
 mod categories;
 pub use bae_model::effect::exr as exr_controls;
 mod common;
+mod drawn;
 pub mod effects;
 pub use categories::matte::fill::content_aware_fill;
 mod gpu;

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use bae_gpu::wgpu;
 use bae_render::{EffectParams, GpuImage, IRect, ImageAlpha, RenderError};
 
+use crate::drawn;
 use crate::gpu::{self, Binding, Kernel, KernelKey, KernelSource, Runtime, UniformWriter};
 
 pub(crate) const CHANNEL_MATH: &str = bae_gpu::wgsl!("../shaders/channel_math.wgsl");
@@ -231,21 +232,17 @@ pub(crate) fn sample_grid(
         48,
         1,
     )?;
-    let out = target.allocate(rect, 1.)?;
+    let out = drawn::output(target, &k, rect, 1.)?;
     let mut params = UniformWriter::with_size(48);
     image_coords(&mut params, 0, input, grid);
     params.i32s(32, &rect4(rect));
     let offset = gpu::push_uniform(&rt, &params);
-    let group = rt.bind_group(
-        &k,
-        &[
-            gpu::Resource::Uniform,
-            gpu::Resource::View(&input.view),
-            gpu::Resource::View(&out.view),
-        ],
-    );
-    let pass = target.compute_pass();
-    gpu::dispatch(pass, &k, &group, &[offset], rect.size());
+    let resources = [
+        gpu::Resource::Uniform,
+        gpu::Resource::View(&input.view),
+        gpu::Resource::View(&out.view),
+    ];
+    drawn::run(target, &k, &resources, offset, &out, rect.size());
     Ok(out)
 }
 
