@@ -223,6 +223,14 @@ impl EffectTarget for Roomy {
         image.rect = rect;
         Ok(image)
     }
+    fn allocate_drawn(
+        &mut self,
+        rect: IRect,
+        pixel_scale: f64,
+        format: wgpu::TextureFormat,
+    ) -> Result<GpuImage, RenderError> {
+        self.allocate_format(rect, pixel_scale, format)
+    }
 }
 
 /// Narrow one way, some levels are much finer that way than the other.
