@@ -87,6 +87,7 @@ pub fn records_without_room() -> Vec<&'static str> {
 
 thread_local! {
     static FRAME_BUDGET: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+    static MUST_SAVE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static LAST_PLAN: std::cell::Cell<FramePlan> = const { std::cell::Cell::new(FramePlan::NONE) };
 }
 
@@ -101,6 +102,23 @@ pub fn with_frame_budget<R>(bytes: u64, f: impl FnOnce() -> R) -> R {
     }
     let _restore = Restore(FRAME_BUDGET.with(|b| b.replace(Some(bytes))));
     f()
+}
+
+/// [`with_frame_budget`], but in parts only where that takes less memory, as
+/// outside of tests.
+pub fn with_frame_budget_that_saves<R>(bytes: u64, f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            MUST_SAVE.with(|b| b.set(self.0));
+        }
+    }
+    let _restore = Restore(MUST_SAVE.with(|b| b.replace(true)));
+    with_frame_budget(bytes, f)
+}
+
+pub(crate) fn parts_must_save() -> bool {
+    MUST_SAVE.with(std::cell::Cell::get)
 }
 
 pub(crate) fn frame_budget() -> Option<u64> {
