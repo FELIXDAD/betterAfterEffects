@@ -20,8 +20,9 @@
 //! reader (`pdf/`, no external PDF library). The bridge JSON written by
 //! `bridges/ai/bae-ai-export.jsx` in Illustrator (layer, group and artboard
 //! names, locks, symbols: what the PDF does not carry) is read by
-//! [`read_bridge`] (`bridge.rs`). Exports (PDF, SVG, the Illustrator rebuild
-//! script) and clipboard paste come after the importers.
+//! [`read_bridge`] (`bridge.rs`). What Illustrator copied is read by
+//! [`read_clipboard`] and pasted as layers ([`artwork_layers`]). Exports (PDF, SVG,
+//! the Illustrator rebuild script) come later.
 //!
 //! No GPU, window or platform dependencies.
 
@@ -31,6 +32,7 @@ mod command;
 mod doc;
 mod error;
 mod import;
+mod paste;
 mod pdf;
 #[cfg(feature = "render")]
 pub mod render;
@@ -46,6 +48,8 @@ pub use import::{
     ARTBOARDS_FOLDER, ATTR_ARTBOARD, COMPS_FOLDER, ImportOptions, ImportPlan, ImportReport,
     TextMode, ae_gradient_colors, blend_token, plan_import, write_vector_contents,
 };
+
+pub use paste::{Artwork, artwork_layers, read_clipboard};
 
 /// What a file looks like, from its first bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -456,8 +456,10 @@ impl EssentialGraphicsPanel {
                             .is_some_and(|e| e.enabled);
                         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(control));
                         let id = child.id().with(("essential-value", entry.as_str()));
-                        let edit =
-                            common::value_editor(&mut child, id, attr, &v, dims, &name, expression);
+                        let range = common::value_range(stage, target, attr);
+                        let edit = common::value_editor(
+                            &mut child, id, attr, &v, dims, &name, expression, range,
+                        );
                         common::apply_edit(cx, session, target, attr, now, edit);
                     }
                     Some(_) => {}

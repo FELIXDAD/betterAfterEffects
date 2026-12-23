@@ -155,6 +155,66 @@ fn slot_names(suite: &[u8], slot: usize) -> String {
     }
 }
 
+/// The suites `suite_table.rs` does not have, with their newest version.
+pub(crate) const OTHER_SUITES: [(&[u8], u32); 18] = [
+    (ae::kPFChannelSuite1, ae::kPFChannelSuiteVersion1),
+    (ae::kPFANSISuite, ae::kPFANSISuiteVersion1),
+    (
+        ae::kPFColorCallbacks16Suite,
+        ae::kPFColorCallbacks16SuiteVersion1,
+    ),
+    (ae::kPFSampling8Suite, ae::kPFSampling8SuiteVersion1),
+    (ae::kPFSampling16Suite, ae::kPFSampling16SuiteVersion1),
+    (ae::kPFIterate8Suite, ae::kPFIterate8SuiteVersion2),
+    (ae::kPFIterate16Suite, ae::kPFIterate16SuiteVersion2),
+    (ae::kPFIterateFloatSuite, ae::kPFIterateFloatSuiteVersion2),
+    (ae::kPFHelperSuite2, ae::kPFHelperSuite2Version),
+    (ae::kPF_MaskSuite, 1),
+    (ae::kAEGPSoundDataSuite, 1),
+    (
+        ae::kDRAWBOT_DrawSuite,
+        ae::kDRAWBOT_DrawSuite_VersionCurrent,
+    ),
+    (
+        ae::kDRAWBOT_SupplierSuite,
+        ae::kDRAWBOT_SupplierSuite_VersionCurrent,
+    ),
+    (
+        ae::kDRAWBOT_SurfaceSuite,
+        ae::kDRAWBOT_SurfaceSuite_VersionCurrent,
+    ),
+    (
+        ae::kDRAWBOT_PathSuite,
+        ae::kDRAWBOT_PathSuite_VersionCurrent,
+    ),
+    (ae::kDRAWBOT_PenSuite, ae::kDRAWBOT_PenSuite_VersionCurrent),
+    (
+        ae::kDRAWBOT_ImageSuite,
+        ae::kDRAWBOT_ImageSuite_VersionCurrent,
+    ),
+    (
+        ae::kPFEffectCustomUIOverlayThemeSuite,
+        ae::kPFEffectCustomUIOverlayThemeSuiteVersion1,
+    ),
+];
+
+/// Whether there can be a suite `name` at `version`. AE (26.2.1) refuses a
+/// version it does not have though it has the suite; a plug-in that tries them
+/// from the newest down would get another version's functions.
+pub(crate) fn there_is(name: &[u8], version: i32) -> bool {
+    let newest = (crate::suite_table::SUITES.iter())
+        .filter(|s| s.name == name)
+        .map(|s| s.version)
+        .chain(
+            OTHER_SUITES
+                .iter()
+                .filter(|s| s.0 == name)
+                .map(|s| s.1 as i32),
+        )
+        .max();
+    newest.is_none_or(|newest| (1..=newest).contains(&version))
+}
+
 /// What BAE knows of suite `name` at `version` (the SDK structs in
 /// after-effects-sys), for a suite the runner does not give: nothing when
 /// it knows that version, else the versions it knows (` (BAE knows versions
@@ -179,6 +239,13 @@ pub(crate) fn sdk_versions(name: &[u8], version: i32) -> String {
 /// Whether `name` is a suite of [`STUB_SLOTS`] functions here.
 pub(crate) fn is_stubbed(name: &[u8]) -> bool {
     STUBBED_SUITES.contains(&name)
+}
+
+/// Where the functions are that say they are missing.
+#[cfg(test)]
+pub(crate) fn stubs() -> std::collections::HashSet<usize> {
+    let all = STUB_TABLES.iter().flatten();
+    all.map(|f| *f as *const () as usize).collect()
 }
 
 /// A suite's name without its NUL.
@@ -946,8 +1013,6 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
         }
         n if n == ae::kAEGPCameraSuite => camera::suite(version)?,
         n if n == ae::kAEGPDynamicStreamSuite => dynamic::suite(version)?,
-        // (AE 26.2.1 has the first version of this one only.)
-        b"AEGP Mask Suite\0" if version != 1 => return None,
         n => match STUBBED_SUITES.iter().position(|s| *s == n) {
             Some(i) => (&raw const STUB_TABLES[i]).cast(),
             None if discovering()

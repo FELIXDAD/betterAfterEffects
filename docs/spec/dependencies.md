@@ -123,6 +123,7 @@ wgpu v30.0.2
 | kurbo | 0.13.1 | 默认 | dep-probe；03、05、13、16 | 最新；= peniko 0.6.1 的要求 |
 | parley | 0.13.0 | `std`、`system` | dep-probe；05 | 最新。经 parley_engine 要求 skrifa `^0.49.0`、harfrust `^0.15.0` |
 | fontique | 0.13.0 | `std`、`system` | dep-probe；05 | = parley 0.13.0 的要求。要求 read-fonts `^0.46.0` |
+| harfrust | 0.15.0 | `std` | 05（竖排文字的字偶间距，parley 不排竖排） | = parley_engine 0.13.0 的要求，本来就已链接，不增加体积 |
 | skrifa | 0.49.0 | 默认 | dep-probe；05、16 | 0.50.0 已发布，但 vello 0.12.0 和 parley_engine 0.13.0 都要求 `^0.49.0`（0.50 用 read-fonts 0.47，会多出一份）。egui 的 epaint 通过 `vendor/epaint` 补丁也用这一份（见第 7 节） |
 
 ### 界面与窗口
