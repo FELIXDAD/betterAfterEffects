@@ -219,7 +219,9 @@ def ask_group(group):
     for end in ("txt", "at"):
         (work / f"ae.{end}").unlink(missing_ok=True)
     (work / "only.txt").write_text(group)
-    jobs = [("ae.jsx", 500)]
+    salt = 0 if group == "frames" else ORDER.index(group) + 1
+    (work / "group.jsx").write_text(f"SALT = {salt};\n" + (work / "ae.jsx").read_text())
+    jobs = [("group.jsx", 500)]
     if group == "events":
         jobs += [("ae-open.jsx", 120), (None, 6), ("ae-close.jsx", 60)]
     stopped = None

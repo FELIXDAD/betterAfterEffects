@@ -8,6 +8,8 @@ function solid(c, name, w, h, color) { return c.layers.addSolid(color || [1, 0.6
 function probe(layer, n, name) {
   var fx = layer.property("ADBE Effect Parade").addProperty(name || PROBE);
   fx.property("Case").setValue(n);
+  // Other groups in the same AE: not the pictures it kept of the last one.
+  if (typeof SALT !== "undefined" && SALT) fx.property("Hidden").setValue(SALT);
   return fx;
 }
 // A scene: its comp, with something below, and the times it is drawn at.
