@@ -213,6 +213,9 @@ pub struct AiText {
     pub stroke: Option<([f64; 4], f64)>,
     /// `left`, `center` or `right` (bae-model `TextDocument::justification`).
     pub justification: String,
+    /// `[0, 1]`.
+    pub opacity: f64,
+    pub blend: BlendMode,
     pub hidden: bool,
 }
 
@@ -230,6 +233,8 @@ impl AiText {
             fill: Some([0.0, 0.0, 0.0, 1.0]),
             stroke: None,
             justification: "left".to_owned(),
+            opacity: 1.0,
+            blend: BlendMode::Normal,
             hidden: false,
         }
     }

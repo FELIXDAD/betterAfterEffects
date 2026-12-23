@@ -872,7 +872,24 @@ impl<'s, 'o> Planner<'s, 'o> {
     }
 
     fn gradient(&mut self, path: &PrimPath, g: &Gradient, center: [f64; 2]) {
-        let off = |p: kurbo::Point| [p.x - center[0], p.y - center[1]];
+        // The gradient's Scale and Rotation are about the group's origin, `center` here.
+        let [a, b, c, d, ..] = g.transform.as_coeffs();
+        let wide = a.hypot(b);
+        let off = |p: kurbo::Point| {
+            let at = g.transform * p - kurbo::Vec2::new(center[0], center[1]);
+            let p = kurbo::Affine::new([a, b, c, d, 0.0, 0.0]).inverse() * at;
+            [p.x, p.y]
+        };
+        if g.transform != kurbo::Affine::IDENTITY && wide > 0.0 {
+            let high = (a * d - b * c) / wide;
+            self.set(
+                path,
+                "gradient_scale",
+                Value::Vec2([wide * 100.0, high * 100.0]),
+            );
+            let turned = b.atan2(a).to_degrees();
+            self.set(path, "gradient_rotation", Value::Float(turned));
+        }
         if let GradientKind::Radial {
             highlight_length,
             highlight_angle,
@@ -958,6 +975,13 @@ impl<'s, 'o> Planner<'s, 'o> {
                 "transform:scale",
                 Value::Vec3([t.scale[0], t.scale[1], 100.0]),
             );
+        }
+        if t.opacity < 1.0 {
+            self.set(&path, "transform:opacity", Value::Float(pct(t.opacity)));
+        }
+        if t.blend != BlendMode::Normal {
+            let mode = Value::Enum(blend_token(t.blend).to_owned());
+            self.set(&path, "blend_mode", mode);
         }
         self.report.text_layers += 1;
         Ok(())
