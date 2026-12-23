@@ -376,12 +376,11 @@ impl Effect for BoxBlur {
     }
 
     fn input_roi(&self, params: &EffectParams<'_>, output_roi: IRect) -> IRect {
-        let (r, n, edge) = self.setup(params);
+        let (r, n, _) = self.setup(params);
         if r == [0.0, 0.0] || output_roi.is_empty() {
             return output_roi;
         }
-        let [x, y] = Self::reach(r, n);
-        let _ = edge;
+        let [x, y] = blur::box_reach(r, n);
         IRect::new(
             output_roi.x0 - x,
             output_roi.y0 - y,
