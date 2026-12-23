@@ -304,6 +304,7 @@ fn new_state<'a, 'e, 't>(
         access,
         sessions: None,
         engine_name: None,
+        window: None,
         application: None,
         scope: Arc::default(),
         selected: env.selected_layers.clone(),
