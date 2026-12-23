@@ -5095,8 +5095,8 @@ impl Module {
     }
 
     /// A command of a non-SmartFX render, with the frame's definitions and output.
-    /// Its worlds begin at (0, 0); at FRAME_SETUP and FRAME_SETDOWN they have no pixels.
-    /// (AE 26.2.1.)
+    /// Its worlds begin at (0, 0), the input is all of the layer with what masks leave as
+    /// its extent; at FRAME_SETUP and FRAME_SETDOWN they have no pixels. (AE 26.2.1.)
     fn frame_command(
         &self,
         cmd: u32,
@@ -5110,7 +5110,14 @@ impl Module {
         let (mut out, nothing): (ae::PF_OutData, ae::PF_EffectWorld) =
             unsafe { (std::mem::zeroed(), std::mem::zeroed()) };
         let (input, output) = (frame.input, frame.output);
-        let mut shown = input;
+        let whole = frame.whole_rect();
+        let mut shown = frame.whole_input().unwrap_or(input);
+        shown.extent_hint = ae::PF_UnionableRect {
+            left: input.origin_x - whole.left,
+            top: input.origin_y - whole.top,
+            right: input.origin_x - whole.left + input.width,
+            bottom: input.origin_y - whole.top + input.height,
+        };
         let mut drawn = output;
         if cmd != ae::PF_Cmd_RENDER as u32 {
             (shown.data, shown.rowbytes) = (std::ptr::null_mut(), 0);
@@ -5118,8 +5125,8 @@ impl Module {
         }
         if cmd == ae::PF_Cmd_FRAME_SETUP as u32 {
             // A picture as large as its input, unless it says otherwise.
-            (out.width, out.height) = (input.width, input.height);
-            drawn.extent_hint = input.extent_hint;
+            (out.width, out.height) = (shown.width, shown.height);
+            drawn.extent_hint = lrect(shown.width, shown.height);
         }
         for world in [&mut shown, &mut drawn] {
             (world.origin_x, world.origin_y) = (0, 0);
@@ -5156,7 +5163,7 @@ impl Module {
             self.frame_command(ae::PF_Cmd_FRAME_SETUP as u32, "FRAME_SETUP", in_data, frame)?;
         in_data.frame_data = setup.frame_data;
         // SAFETY: `frame` is the live call's frame.
-        let input = world_rect(unsafe { &(*frame).input });
+        let input = unsafe { (*frame).whole_rect() };
         if !self.sizes() || setup.width <= 0 || setup.height <= 0 {
             return Ok(input);
         }
@@ -6854,6 +6861,31 @@ pub(crate) mod tests {
             bottom: 3,
         };
         assert_eq!(render(part), [1, 9, 9, 0, 0, 9, 9, 9, 0, 0]);
+        // Masks leave a part of the layer; the plug-in gets all of it.
+        let mut left = [1u8; 2 * 4];
+        let mut out = [5u8; 7 * 3 * 4];
+        let world = |pixels, origin: [i32; 2], width, height| World {
+            width,
+            height,
+            depth: Depth::Eight,
+            origin,
+            pixels,
+        };
+        let drawn = module.render(
+            &mut instance,
+            &when,
+            &[],
+            &mut world(&mut left[..], [1, 1], 2, 1),
+            &mut [],
+            &mut [],
+            &[],
+            &context,
+            &mut world(&mut out[..], [all.left, all.top], 7, 3),
+        );
+        drawn.unwrap();
+        let red: Vec<_> = out.chunks(4).map(|p| p[1]).collect();
+        let rows = [[9, 0, 0, 0, 0, 9, 9], [9, 0, 1, 1, 0, 9, 9], [9; 7]];
+        assert_eq!(red, rows.concat());
         module.forget(instance);
     }
 
