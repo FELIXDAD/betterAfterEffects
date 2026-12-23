@@ -9,7 +9,7 @@ use crate::artwork::{Job, Paster, Source, Target};
 
 /// What another program copied: its number and, for artwork, the PDF or Illustrator's own data.
 #[derive(Default)]
-struct Fake(Mutex<(u64, Option<Vec<u8>>)>);
+struct Fake(Mutex<(u64, Option<Vec<u8>>)>, std::sync::atomic::AtomicBool);
 
 const OWN: &[u8] = b"%!PS-Adobe";
 
@@ -37,6 +37,9 @@ impl Source for Fake {
     }
     fn text(&self) -> Option<String> {
         None
+    }
+    fn interrupted(&self) -> bool {
+        self.1.load(std::sync::atomic::Ordering::Relaxed)
     }
 }
 
@@ -179,4 +182,9 @@ fn paste_takes_what_was_copied_last() {
     }
     assert_eq!(*said.lock().unwrap(), 1);
     assert_eq!(query::comp_layers(&h.stage, &comp).len(), 6);
+    // So is a copy of Illustrator's that did not get through; what BAE has is not pasted for it.
+    clip.copy(None);
+    clip.1.store(true, std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(run(&mut h, &mut tl, ids::PASTE).len(), 6);
+    assert_eq!(*said.lock().unwrap(), 2);
 }

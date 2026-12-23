@@ -33,6 +33,10 @@ pub trait Source: Send + Sync {
     fn pdf(&self) -> Option<Vec<u8>>;
     /// The text in the artwork.
     fn text(&self) -> Option<String>;
+    /// Illustrator emptied it to copy, and another program kept it from more.
+    fn interrupted(&self) -> bool {
+        false
+    }
 }
 
 /// The one of this computer.
@@ -55,6 +59,9 @@ impl Source for System {
         // (Not through `arboard`: this is another thread than the interface's.)
         let text = bae_platform::clipboard::text()?;
         Some(text.replace("\r\n", "\n").replace('\r', "\n"))
+    }
+    fn interrupted(&self) -> bool {
+        bae_platform::clipboard::interrupted()
     }
 }
 
@@ -125,6 +132,13 @@ impl Clipboard {
             let (now, artwork) = s.glance();
             now.is_some() && now != self.own && artwork
         })
+    }
+
+    /// Whether the last copy was one of Illustrator's that did not get through.
+    fn is_lost(&self) -> bool {
+        self.source
+            .as_ref()
+            .is_some_and(|s| s.glance().0 != self.own && s.interrupted())
     }
 }
 
@@ -274,6 +288,14 @@ pub const STACK: usize = 16 << 20;
 /// Edit ▸ Paste. False: another program's artwork is not what was copied last, or there is
 /// nothing in it.
 pub(crate) fn paste(cx: &PanelContext<'_>, session: &SharedSession) -> bool {
+    if session.lock().artwork.is_lost()
+        && let Some(actions) = cx.resources.get::<Actions>()
+    {
+        let text = "Another program interrupted Illustrator's copy. Copy once more in Illustrator.";
+        let text = bae_ui::i18n::tr(text);
+        actions.send(Invocation::with_params(NOTICE, json!({ "text": text })));
+        return true;
+    }
     let source = {
         let s = session.lock();
         let source = s.artwork.source.clone();
