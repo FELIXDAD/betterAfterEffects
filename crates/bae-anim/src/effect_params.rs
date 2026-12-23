@@ -5,7 +5,7 @@
 
 use std::sync::{Arc, RwLock};
 
-use bae_model::{AttrSpec, PrimView, Value};
+use bae_model::{AttrSpec, PrimView, Time, Value, layer_styles};
 
 use crate::curve::Curve;
 
@@ -117,17 +117,31 @@ fn parameter<'a>(view: &PrimView<'a>, attr: &str) -> Option<(&'a str, u32)> {
     Some((name, id.parse().ok()?))
 }
 
-/// [`EffectParams::range`] of parameter `attr` of the effect `view`.
-pub(crate) fn range(view: &PrimView<'_>, attr: &str) -> Option<(f64, f64)> {
-    let (name, id) = parameter(view, attr)?;
-    let [min, max] = effect_params()?.range(name, id)?;
-    (min <= max).then_some((min, max))
-}
-
 /// The range AE keeps the values of `attr` of `view` in, wherever they come
 /// from between keyframes or from an expression (`None`: any number).
 pub fn value_range(view: &PrimView<'_>, attr: &str) -> Option<(f64, f64)> {
-    range(view, attr).or_else(|| crate::schema::clamp_range(view.prim_type(), attr))
+    use crate::schema::layer;
+    if let Some((name, id)) = parameter(view, attr) {
+        let [min, max] = match name {
+            layer_styles::RENDER_ID => layer_styles::range(id),
+            _ => effect_params()?.range(name, id),
+        }?;
+        return (min <= max).then_some((min, max));
+    }
+    let range = crate::schema::range(view.prim_type(), attr)?;
+    Some(match attr {
+        // A range in characters, words or lines instead of percent.
+        "start" | "end" | "offset"
+            if view.value("units").and_then(Value::as_str) == Some("index") =>
+        {
+            (-99_999.0, 99_999.0)
+        }
+        layer::TIME_REMAP => (
+            range.0,
+            crate::eval::source_end(view).map_or(range.1, Time::as_seconds),
+        ),
+        _ => range,
+    })
 }
 
 /// How expressions see parameter `attr` of the effect `view`, if as a share.

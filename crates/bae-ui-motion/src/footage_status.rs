@@ -5,6 +5,7 @@
 //! on network drives) when the project changes and every few seconds.
 
 use bae_app::Resources;
+use bae_model::asset::FolderLook;
 use bae_model::{AssetFile, PrimPath, PrimType, Stage};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -99,6 +100,10 @@ impl Snapshot {
 
 const RECHECK: Duration = Duration::from_secs(4);
 
+/// How often the folder of a project on a network drive is asked whether
+/// something changed in it, for footage that is not where the project says.
+const RECHECK_SHARE: Duration = Duration::from_secs(30);
+
 #[derive(Default, PartialEq, Eq)]
 struct Inputs {
     project: Option<PathBuf>,
@@ -116,6 +121,9 @@ struct State {
     checked: Option<Instant>,
     running: bool,
     snapshot: Arc<Snapshot>,
+    /// What the folder of the project has of the footage that is not where
+    /// the project says. The worker's.
+    look: Arc<Mutex<FolderLook>>,
 }
 
 #[derive(Clone, Default)]
@@ -196,12 +204,13 @@ impl FootageStatus {
             let inputs = state.inputs.clone();
             let previous = state.snapshot.clone();
             let library = crate::media_library::shared(resources);
+            let look = state.look.clone();
             let shared = self.state.clone();
             let repaint = ctx.clone();
             let spawned = std::thread::Builder::new()
                 .name("bae-footage-status".into())
                 .spawn(move || {
-                    let mut next = check(&inputs, library.as_deref());
+                    let mut next = check(&inputs, library.as_deref(), &mut look.lock().unwrap());
                     let changed = previous.files != next.files || previous.stamps != next.stamps;
                     next.generation = previous.generation + u64::from(changed);
                     if changed && let Some(library) = library {
@@ -278,7 +287,13 @@ impl Inputs {
 
 /// Resolve different links concurrently, without queuing a thread per layer.
 /// All filesystem access, including opening a package, stays on the workers.
-fn check(inputs: &Inputs, library: Option<&bae_media::MediaLibrary>) -> Snapshot {
+/// What is not where the project says is looked for in its folder, once for
+/// all of it.
+fn check(
+    inputs: &Inputs,
+    library: Option<&bae_media::MediaLibrary>,
+    look: &mut FolderLook,
+) -> Snapshot {
     let assets = match &inputs.project {
         Some(path) => match bae_render::AssetFiles::for_location(path, vec![]) {
             Ok(assets) => assets,
@@ -290,35 +305,45 @@ fn check(inputs: &Inputs, library: Option<&bae_media::MediaLibrary>) -> Snapshot
         None => bae_render::AssetFiles::new(None),
     };
     let pending = Mutex::new(inputs.files.iter());
+    let elsewhere = Mutex::new(Vec::new());
     let scanned = Mutex::new(std::collections::HashSet::new());
+    let note = |scan: &mut Scan, item: &PrimPath, path: PathBuf| {
+        let Ok(info) = std::fs::metadata(&path) else {
+            scan.items.insert(item.clone(), Unavailable::Missing);
+            return;
+        };
+        if let Some(why) = library.and_then(|l| l.open_error(&path)) {
+            let unreadable = Unavailable::Unreadable(why);
+            scan.items.insert(item.clone(), unreadable);
+        }
+        if let Some(&alphabetical) = inputs.sequences.get(item)
+            && scanned.lock().unwrap().insert((path.clone(), alphabetical))
+        {
+            sequence_stamps(&path, alphabetical, &mut scan.stamps);
+        }
+        let stamp = (info.len(), info.modified().ok());
+        scan.stamps.insert(path.clone(), stamp);
+        scan.files.insert(item.clone(), path);
+    };
     let scan = || {
-        let mut stamps = HashMap::new();
-        let mut files = HashMap::new();
-        let mut items = HashMap::new();
+        let mut scan = Scan::default();
         loop {
             let Some((item, file)) = pending.lock().unwrap().next() else {
                 break;
             };
-            let resolved = file
-                .as_ref()
-                .and_then(|file| assets.resolve_file(file).ok().flatten())
-                .and_then(|path| Some((std::fs::metadata(&path).ok()?, path)));
-            let Some((info, path)) = resolved else {
-                items.insert(item.clone(), Unavailable::Missing);
+            let Some(file) = file else {
+                scan.items.insert(item.clone(), Unavailable::Missing);
                 continue;
             };
-            if let Some(why) = library.and_then(|l| l.open_error(&path)) {
-                items.insert(item.clone(), Unavailable::Unreadable(why));
+            match assets.resolve_recorded(file) {
+                Ok(Some(path)) => note(&mut scan, item, path),
+                Ok(None) => elsewhere.lock().unwrap().push((item.clone(), file.clone())),
+                Err(_) => {
+                    scan.items.insert(item.clone(), Unavailable::Missing);
+                }
             }
-            if let Some(&alphabetical) = inputs.sequences.get(item)
-                && scanned.lock().unwrap().insert((path.clone(), alphabetical))
-            {
-                sequence_stamps(&path, alphabetical, &mut stamps);
-            }
-            stamps.insert(path.clone(), (info.len(), info.modified().ok()));
-            files.insert(item.clone(), path);
         }
-        (files, items, stamps)
+        scan
     };
     // Package extraction can write the same entry for two references.
     let workers = if assets.locator().package().is_some() {
@@ -326,7 +351,7 @@ fn check(inputs: &Inputs, library: Option<&bae_media::MediaLibrary>) -> Snapshot
     } else {
         inputs.files.len().min(4)
     };
-    std::thread::scope(|scope| {
+    let mut all = std::thread::scope(|scope| {
         let handles: Vec<_> = (1..workers)
             .filter_map(|_| {
                 std::thread::Builder::new()
@@ -335,20 +360,44 @@ fn check(inputs: &Inputs, library: Option<&bae_media::MediaLibrary>) -> Snapshot
                     .ok()
             })
             .collect();
-        let (mut files, mut items, mut stamps) = scan();
+        let mut all = scan();
         for h in handles {
-            let (f, i, s) = h.join().unwrap();
-            files.extend(f);
-            items.extend(i);
-            stamps.extend(s);
+            let other = h.join().unwrap();
+            all.files.extend(other.files);
+            all.items.extend(other.items);
+            all.stamps.extend(other.stamps);
         }
-        Snapshot {
-            files: Arc::new(files),
-            items: Arc::new(items),
-            stamps,
-            generation: 0,
+        all
+    });
+    let mut elsewhere = elsewhere.into_inner().unwrap();
+    elsewhere.sort_by(|(a, _), (b, _)| a.cmp(b));
+    let resolver = &assets.locator().resolver;
+    let share = (resolver.base_dir.as_deref())
+        .is_some_and(|dir| !elsewhere.is_empty() && bae_platform::disk::on_network_volume(dir));
+    let pause = if share { RECHECK_SHARE } else { Duration::ZERO };
+    let mut found = look.find(resolver, elsewhere.clone(), pause);
+    for (item, _) in elsewhere {
+        match found.remove(&item) {
+            Some(path) => note(&mut all, &item, path),
+            None => {
+                all.items.insert(item, Unavailable::Missing);
+            }
         }
-    })
+    }
+    Snapshot {
+        files: Arc::new(all.files),
+        items: Arc::new(all.items),
+        stamps: all.stamps,
+        generation: 0,
+    }
+}
+
+/// What [`check`] found so far.
+#[derive(Default)]
+struct Scan {
+    files: HashMap<PrimPath, PathBuf>,
+    items: HashMap<PrimPath, Unavailable>,
+    stamps: HashMap<PathBuf, Stamp>,
 }
 
 /// Only members of this sequence affect its preview. On Windows the
@@ -519,7 +568,7 @@ mod tests {
                 files: vec![(item.clone(), Some(file))],
                 ..Inputs::default()
             };
-            let found = check(&inputs, None);
+            let found = check(&inputs, None, &mut FolderLook::default());
             assert_eq!(found.items.get(&item), None, "{name}");
             assert_eq!(
                 found.files.get(&item).and_then(|p| p.file_name()),
@@ -578,6 +627,7 @@ mod tests {
                 ..Inputs::default()
             },
             Some(&library),
+            &mut FolderLook::default(),
         )
         .items;
         assert_eq!(found.get(&p("/assets/gone")), Some(&Unavailable::Missing));
@@ -593,6 +643,45 @@ mod tests {
         // Relinked or reloaded: tried again.
         library.invalidate(&bad);
         assert_eq!(library.open_error(&bad), None);
+    }
+
+    /// Footage a package names only is found beside it, in one look for all of
+    /// it, also when it comes there later.
+    #[test]
+    fn footage_beside_a_package_is_found_when_it_comes() {
+        let dir = tempfile::tempdir().unwrap();
+        let package = dir.path().join("Film.baez");
+        bae_model::Project::new().write_baez(&package, &[]).unwrap();
+        let p = |s: &str| PrimPath::new(s).unwrap();
+        let files = ["a.png", "b.png"].map(|name| {
+            let file = AssetFile {
+                relative: None,
+                original: format!("local:1/{name}"),
+                size: 3,
+                mtime_ms: None,
+                hash: None,
+                trim_start: None,
+            };
+            (p(&format!("/{}", &name[..1])), Some(file))
+        });
+        let inputs = Inputs {
+            project: Some(package),
+            files: files.to_vec(),
+            ..Inputs::default()
+        };
+        let mut look = FolderLook::default();
+        let missing = Some(&Unavailable::Missing);
+        let first = check(&inputs, None, &mut look);
+        assert_eq!(first.items.get(&p("/a")), missing);
+        let folder = dir.path().join("footage");
+        std::fs::create_dir(&folder).unwrap();
+        let b = folder.join("b.png");
+        std::fs::write(&b, b"png").unwrap();
+        let next = check(&inputs, None, &mut look);
+        assert_eq!(next.items.get(&p("/a")), missing);
+        assert_eq!(next.items.get(&p("/b")), None);
+        assert_eq!(next.files.get(&p("/b")), Some(&b));
+        assert!(next.stamps.contains_key(&b));
     }
 
     /// The window gives the panels no media library of its own: footage the

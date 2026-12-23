@@ -144,10 +144,21 @@ pub(super) fn compose(layout: &mut TextLayout, doc: &TextDocument) {
                 group[..=k].iter().map(|c| c.advance).sum::<f64>() - group[k].trailing
             });
             let alignment = Justification::from_token(&paragraph.justification);
+            let width = if end == cells.len() && alignment.simple() != Justification::Left {
+                width + ink_end.map_or(0., |k| column_kern(layout, doc, &metrics, group, k))
+            } else {
+                width
+            };
             let justify = available.is_some()
                 && alignment.is_justify()
                 && (end < cells.len() || alignment == Justification::JustifyAll);
-            let slack = available.unwrap_or(0.) - width;
+            // Kerning before the first character of all: more room there.
+            let before = if first_column && start == 0 {
+                size(&doc.style) * doc.first_kerning / 1000.
+            } else {
+                0.
+            };
+            let slack = available.unwrap_or(0.) - width - before;
             let extra = if justify {
                 slack.max(0.) / ink_end.unwrap_or(0).max(1) as f64
             } else {
@@ -155,6 +166,7 @@ pub(super) fn compose(layout: &mut TextLayout, doc: &TextDocument) {
             };
             let mut y = layout.box_rect.map_or(0., |r| r.y0)
                 + indent
+                + before
                 + if justify {
                     0.
                 } else {
@@ -210,6 +222,35 @@ pub(super) fn compose(layout: &mut TextLayout, doc: &TextDocument) {
     }
     layout.chars.truncate(visible);
     place_glyphs(layout, &placements);
+}
+
+/// What the font kerns the sideways letter `last` of `group` with the end of its
+/// paragraph, as along a line ([`line_end`]).
+fn column_kern(
+    layout: &TextLayout,
+    doc: &TextDocument,
+    metrics: &[Metrics],
+    group: &[Cell],
+    last: usize,
+) -> f64 {
+    let ends = |c: &Cell| layout.chars[c.chars.start].kind == CharKind::LineBreak;
+    let i = group[last].chars.start;
+    let source = layout.chars[i].source.start;
+    let style = doc.style_at(source);
+    if !group[last + 1..].iter().all(ends)
+        || !metrics[i].rotate
+        || !proportional::automatic(style, true)
+    {
+        return 0.;
+    }
+    let mut runs = layout.runs.iter();
+    let run = runs.find(|r| r.glyphs.iter().any(|g| g.char_index == i));
+    let kerned = run.zip(doc.text.chars().nth(source)).map(|(run, c)| {
+        let coords = run.normalized_coords.iter();
+        let coords: Vec<_> = coords.map(|&v| NormalizedCoord::from_bits(v)).collect();
+        proportional::before_space(&run.font, &coords, c)
+    });
+    kerned.unwrap_or(0.) * metrics[i].em * metrics[i].scale[1]
 }
 
 /// Vertical forms of the characters `upright` holds for, in fonts that have them
@@ -289,6 +330,7 @@ fn cluster_metrics(
             }
         })
         .collect();
+    let mut fonts: Vec<(&GlyphRun, Option<proportional::Proportional>)> = Vec::new();
     for run in &layout.runs {
         let Ok(font) = skrifa::FontRef::from_index(run.font.data.as_ref(), run.font.index) else {
             continue;
@@ -349,6 +391,38 @@ fn cluster_metrics(
                 m.advance -= m.tsume * (above + below);
                 m.origin_y -= m.tsume * above;
             }
+        }
+        // The upright characters one after another that are kerned automatically.
+        let source = |i: usize| layout.chars[i].source.start;
+        let automatic = |i: usize| proportional::automatic(doc.style_at(source(i)), true);
+        let upright = |i: usize| !metrics[i].rotate && !metrics[i].combine && automatic(i);
+        let mut chars: Vec<_> = run.glyphs.iter().map(|g| g.char_index).collect();
+        chars.dedup();
+        let same =
+            |of: &GlyphRun| of.font == run.font && of.normalized_coords == run.normalized_coords;
+        if !fonts.iter().any(|(of, _)| same(of)) {
+            let font = proportional::Proportional::of(&run.font, &coords, true);
+            fonts.push((run, font));
+        }
+        let font = fonts
+            .iter()
+            .find(|(of, _)| same(of))
+            .and_then(|f| f.1.as_ref());
+        let mut changes = Vec::new();
+        for group in chars.chunk_by(|a, b| upright(*a) == upright(*b)) {
+            if let Some(font) = font.filter(|_| upright(group[0])) {
+                let text: Vec<_> = group
+                    .iter()
+                    .map(|i| (first(&layout.chars[*i]), *i))
+                    .collect();
+                changes
+                    .extend(font.changes(&text, |i| !proportional::is_whole(doc, source(i), true)));
+            }
+        }
+        for (i, change) in changes {
+            let m = &mut metrics[i];
+            m.advance -= change.less * m.em;
+            m.origin_y -= change.back * m.em;
         }
     }
     metrics

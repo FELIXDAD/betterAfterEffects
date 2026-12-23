@@ -189,6 +189,9 @@ pub struct FontSystem {
     /// their text and font; dropped with the font resolutions.
     shaped: FxHashMap<u64, Vec<(bae_model::TextDocument, bool, crate::TextLayout)>>,
     shaped_len: usize,
+    /// How a font kerns a character with a space, by a hash of both
+    /// (`before_space` of the layout).
+    pub(crate) ends: FxHashMap<u64, f64>,
 }
 
 /// Documents [`FontSystem::shaped`] keeps before it starts over.
@@ -391,6 +394,7 @@ impl FontSystem {
             system_scan: None,
             shaped: FxHashMap::default(),
             shaped_len: 0,
+            ends: FxHashMap::default(),
         }
     }
 

@@ -116,6 +116,16 @@ impl AssetFiles {
         }
     }
 
+    /// [`AssetFiles::resolve_file`] of a file that is where the project says:
+    /// one that is not is not searched for.
+    pub fn resolve_recorded(&self, reference: &AssetFile) -> Result<Option<PathBuf>, String> {
+        match self.locator.locate_recorded(reference) {
+            AssetLocation::File { path, .. } => Ok(Some(path)),
+            AssetLocation::Missing => Ok(None),
+            AssetLocation::Packaged { entry } => self.materialize(&entry).map(Some),
+        }
+    }
+
     fn materialize(&self, entry: &str) -> Result<PathBuf, String> {
         let package = self
             .locator

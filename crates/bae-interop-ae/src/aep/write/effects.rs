@@ -45,6 +45,11 @@ pub trait EffectDefs {
     fn default_names(&self, _match_name: &str) -> Vec<String> {
         Vec::new()
     }
+    /// What the plug-in of an effect keeps of a new one besides its
+    /// parameters.
+    fn new_state(&self, _match_name: &str) -> Option<Vec<u8>> {
+        None
+    }
 }
 
 impl<F: Fn(&str) -> Option<EffectDef>> EffectDefs for F {
@@ -780,7 +785,7 @@ impl Chunks {
         match value(effect, bae_model::effect::STATE_ATTR) {
             Some(Value::Bytes(state)) => stream.leaf(b"sdat", state),
             _ => {
-                if let Some(state) = new_state(mn) {
+                if let Some(state) = defs.new_state(mn) {
                     stream.leaf(b"sdat", &state);
                 }
             }

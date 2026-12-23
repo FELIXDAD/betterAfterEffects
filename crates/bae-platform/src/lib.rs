@@ -12,10 +12,12 @@
 //! * [`single_instance`] — one GUI instance per user.
 //! * [`settings`] — versioned JSON settings files with migration and atomic writes.
 //! * [`cli`] — the `bae` command line with an extensible subcommand registry.
+//! * [`clipboard`] — vector artwork other programs copied.
 //! * [`console`] — Windows console attachment for the GUI-subsystem binary.
 
 mod awake;
 pub mod cli;
+pub mod clipboard;
 #[cfg(windows)]
 pub mod code_page;
 pub mod console;

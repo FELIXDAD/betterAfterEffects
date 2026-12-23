@@ -52,6 +52,14 @@ const SOURCES: [(Sources, &str); 4] = [
     (Sources::QueuedComps, "For Queued Comps"),
 ];
 
+const NOT_FOUND: &str = "Footage not found and not included:";
+const OTHER_PROJECTS: &str = "Other projects it refers to, not included:";
+const NOT_TRIMMED: &str = "Movies that cannot be trimmed, included whole:";
+const TRIM_FAILED: &str = "Movies whose trimming failed, included whole:";
+const NOT_SMALLER: &str = "Movies that trimming does not make smaller, included whole:";
+/// Missing files the warnings name before the rest is only counted.
+const NAMED: usize = 10;
+
 const FORMATS: [&str; 2] = ["Single Package (.baez)", "Folder with Project and Footage"];
 
 /// The trimming options in Premiere's Project Manager words
@@ -96,6 +104,12 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "完成时在资源管理器中显示",
     ),
     ("Packaged with warnings:", "已打包，但有警告:"),
+    (NOT_FOUND, "找不到、没有放进去的素材:"),
+    (" and {n} more", " 等，另有 {n} 个"),
+    (OTHER_PROJECTS, "引用的其他项目，没有放进去:"),
+    (NOT_TRIMMED, "这些影片不能修剪，放进去的是整个文件:"),
+    (TRIM_FAILED, "这些影片修剪失败，放进去的是整个文件:"),
+    (NOT_SMALLER, "这些影片修剪后不会变小，放进去的是整个文件:"),
     (FAILED, "打包项目失败。"),
     ("Collect Fonts", "收集字体"),
     (
@@ -621,8 +635,9 @@ fn summary(report: &PackageReport) -> Summary {
     }
 }
 
-/// The report's warnings; the fonts' in the UI's language, naming them.
-fn warnings(report: &PackageReport) -> Vec<String> {
+/// What a package or a collected folder (`collect_files`) went without, in the
+/// UI's language and by name.
+pub(super) fn warnings(report: &PackageReport) -> Vec<String> {
     let fonts = |keep: &dyn Fn(FontStatus) -> bool| -> String {
         report
             .fonts
@@ -632,10 +647,40 @@ fn warnings(report: &PackageReport) -> Vec<String> {
             .collect::<Vec<_>>()
             .join(", ")
     };
+    let missing = || {
+        let name = |a: &bae_package::AssetReport| {
+            let name = a.name.clone();
+            name.unwrap_or_else(|| a.path.name().to_owned())
+        };
+        let names: Vec<String> = report.missing().map(name).collect();
+        let named = &names[..names.len().min(NAMED)];
+        let more = names.len() - named.len();
+        let more = match more {
+            0 => String::new(),
+            _ => tr(" and {n} more").replace("{n}", &more.to_string()),
+        };
+        format!("{} {}{more}", tr(NOT_FOUND), named.join(", "))
+    };
     report
         .warnings
         .iter()
         .map(|w| match w.code {
+            WarningCode::MissingAssets => missing(),
+            WarningCode::ExternalProjects => {
+                let projects = report.external_projects.join(", ");
+                format!("{} {projects}", tr(OTHER_PROJECTS))
+            }
+            WarningCode::TrimNotAvailable
+            | WarningCode::TrimFailed
+            | WarningCode::TrimNotSmaller => {
+                let which = w.message.split_once(": ").map_or("", |(_, which)| which);
+                let why = match w.code {
+                    WarningCode::TrimNotAvailable => NOT_TRIMMED,
+                    WarningCode::TrimFailed => TRIM_FAILED,
+                    _ => NOT_SMALLER,
+                };
+                format!("{} {which}", tr(why))
+            }
             WarningCode::MissingFonts => format!(
                 "{} {}",
                 tr("Project has missing fonts."),
@@ -656,7 +701,6 @@ fn warnings(report: &PackageReport) -> Vec<String> {
                     )
                 }
             }
-            _ => w.message.clone(),
         })
         .collect()
 }
@@ -713,22 +757,23 @@ mod tests {
         .unwrap();
         let worker = spawn(&stage, None, egui::Context::default());
         let out = dir.path().join("Shot.baez");
-        worker
-            .requests
-            .send(Request::Package(PackOptions::default(), out.clone(), false))
-            .unwrap();
-        let replies = worker.replies.lock().unwrap();
-        let done = loop {
-            match replies
-                .recv_timeout(std::time::Duration::from_secs(30))
-                .unwrap()
-            {
-                Reply::Done(result) => break result,
-                _ => continue,
+        let package = || {
+            let request = Request::Package(PackOptions::default(), out.clone(), false);
+            worker.requests.send(request).unwrap();
+            let replies = worker.replies.lock().unwrap();
+            let limit = std::time::Duration::from_secs(30);
+            loop {
+                if let Reply::Done(result) = replies.recv_timeout(limit).unwrap() {
+                    break result.unwrap();
+                }
             }
         };
-        assert_eq!(done.unwrap().0, out);
+        assert_eq!(package(), (out.clone(), Vec::new()));
         let pkg = bae_package::PackageReader::open(&out).unwrap();
         assert!(pkg.contains("assets/clip.png"));
+        // Without the file it says which one is not in it.
+        std::fs::remove_file(&clip).unwrap();
+        let missing = format!("{} clip.png", tr(NOT_FOUND));
+        assert_eq!(package(), (out.clone(), vec![missing]));
     }
 }

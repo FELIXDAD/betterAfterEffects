@@ -352,7 +352,8 @@ pub fn from_js(template: Option<&Value>, js: &Json) -> Result<Value, String> {
         Some(Value::Int(_)) => Value::Int(num()?.round() as i64),
         Some(Value::Bool(_)) => Value::Bool(match js {
             Json::Bool(b) => *b,
-            _ => num()? != 0.0,
+            // (AE rounds.)
+            _ => num()? >= 0.5,
         }),
         Some(Value::String(_)) => Value::String(text()?),
         Some(Value::Enum(_)) => Value::Enum(text()?),
