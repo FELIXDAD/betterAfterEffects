@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use super::*;
 use bae_media::{Waveform, conform::ConformedAudio, source_id_for};
+use bae_model::asset::Passes;
 use std::sync::Arc;
 
 const CHECK_INTERVAL: Duration = Duration::from_secs(2);
@@ -79,6 +80,22 @@ impl Cached {
     }
 }
 
+/// The times of the file between `a` and `b` of the item: in footage that loops,
+/// on both sides of a seam.
+fn heard(passes: Option<Passes>, a: Time, b: Time) -> [(Time, Time); 2] {
+    let none = (Time::ZERO, Time::ZERO);
+    let Some(passes) = passes else {
+        return [(a, b), none];
+    };
+    let ((first, from), (last, to)) = (passes.at(a), passes.at(b));
+    let whole = passes.start(1);
+    match last - first {
+        0 => [(from, to), none],
+        1 => [(from, whole), (Time::ZERO, to)],
+        _ => [(Time::ZERO, whole), none],
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Waveforms {
     pub(super) cache: Option<Arc<ConformedAudio>>,
@@ -125,13 +142,14 @@ impl Waveforms {
         rectified: bool,
     ) {
         let files = crate::footage_status::FootageStatus::shared(ui.ctx()).latest();
-        let file = bae_media::audio::layer_footage(stage, layer).and_then(|asset| {
-            let file = files.file(&asset);
-            file.or_else(|| bae_media::audio::imported_from(&asset))
-        });
-        let Some(file) = file else {
+        let Some(asset) = bae_media::audio::layer_footage(stage, layer) else {
             return;
         };
+        let file = files.file(&asset);
+        let Some(file) = file.or_else(|| bae_media::audio::imported_from(&asset)) else {
+            return;
+        };
+        let passes = Passes::of(&asset);
         let levels = self.levels(ui.ctx(), file, Instant::now());
         let Some(fine) = levels.first() else { return };
         let timing = query::layer_timing(stage, layer);
@@ -162,10 +180,10 @@ impl Waveforms {
         for x in start..end {
             let a = at(x as f32);
             let b = at(x as f32 + 1.0);
-            let range = wave.bucket_range(a.min(b), a.max(b));
+            let ranges = heard(passes, a.min(b), a.max(b)).map(|(a, b)| wave.bucket_range(a, b));
             for ch in 0..channels {
                 let (mut lo, mut hi) = (0.0_f32, 0.0_f32);
-                for i in range.clone() {
+                for i in ranges.iter().flat_map(Clone::clone) {
                     let peak = wave.peaks[i * channels + ch];
                     lo = lo.min(peak[0]);
                     hi = hi.max(peak[1]);

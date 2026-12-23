@@ -354,6 +354,7 @@ fn asset(v: &PrimView<'_>) -> Json {
                     "hasAlpha": v.value("alpha_mode").is_some(),
                     "hasVideo": bool_attr(v, "has_video", true),
                     "hasAudio": bool_attr(v, "has_audio", false),
+                    "loop": v.value(bae_model::asset::LOOP).and_then(Value::as_f64).unwrap_or(1.0),
                     // The file's own rate, once another is assumed.
                     "fileRate": match v.value(bae_motion::interpret::FILE_FRAME_RATE) {
                         Some(Value::FrameRate(r)) => json!(r.as_f64()),

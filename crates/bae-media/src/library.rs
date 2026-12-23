@@ -129,9 +129,61 @@ struct OpenFile {
     unopened: Mutex<Option<Box<dyn MediaSource>>>,
     /// Deliveries recently requested by different layers of this movie.
     variants: Mutex<Vec<FrameRequest>>,
+    /// After its last frame the first one is shown ([`MediaLibrary::looped`]).
+    looped: AtomicBool,
 }
 
 impl OpenFile {
+    /// How many frames it has, where the first one follows the last.
+    fn cycle(&self) -> Option<i64> {
+        if !self.looped.load(Ordering::Relaxed) {
+            return None;
+        }
+        let count = self.info.video.as_ref()?.frame_count? as i64;
+        (count > 1).then_some(count)
+    }
+
+    /// Frames from `from` on to `to`: past the end if that is nearer.
+    fn step(&self, from: i64, to: i64) -> i64 {
+        let step = to - from;
+        let Some(count) = self.cycle() else {
+            return step;
+        };
+        let forward = step.rem_euclid(count);
+        if forward * 2 > count {
+            forward - count
+        } else {
+            forward
+        }
+    }
+
+    /// The source time `time`, a pass earlier or later if that is nearer to `to`.
+    fn near(&self, time: Time, to: Time, rate: crate::FrameRate) -> Time {
+        let Some(count) = self.cycle() else {
+            return time;
+        };
+        let pass = rate.frame_to_time(count);
+        match (to - time).0 {
+            ahead if ahead * 2 > pass.0 => time + pass,
+            ahead if ahead * 2 < -pass.0 => time - pass,
+            _ => time,
+        }
+    }
+
+    /// Whether frame `index` is shown after the one a decoder read last.
+    fn follows(&self, read: i64, index: i64) -> bool {
+        read != NOT_ASKED && (index == read + 1 || index == 0 && self.cycle() == Some(read + 1))
+    }
+
+    /// The frame `index` counts to, which may be past an end; `None` past the
+    /// ends of a file that does not start over.
+    fn wrapped(&self, index: i64) -> Option<i64> {
+        match self.cycle() {
+            Some(count) => Some(index.rem_euclid(count)),
+            None => (clamp_index(&self.info, index) == index).then_some(index),
+        }
+    }
+
     fn observe(&self, request: FrameRequest) {
         if self.info.kind != MediaKind::Movie {
             return;
@@ -156,7 +208,7 @@ impl OpenFile {
         self.variants
             .lock()
             .iter()
-            .filter(|r| r.index.abs_diff(index) <= READ_AHEAD_FRAMES)
+            .filter(|r| self.step(r.index, index).unsigned_abs() <= READ_AHEAD_FRAMES)
             .all(|r| cache.contains(&FrameKey::new(self.id, &FrameRequest { index, ..*r })))
     }
 }
@@ -488,11 +540,12 @@ struct QueueState {
     spare_pixels: Vec<Vec<u8>>,
 }
 
-fn play_step(previous: &[FrameKey], key: FrameKey) -> Option<i64> {
+/// `step`: how many frames it is from one to another.
+fn play_step(previous: &[FrameKey], key: FrameKey, step: impl Fn(i64, i64) -> i64) -> Option<i64> {
     previous
         .iter()
         .filter(|p| p.source == key.source && p.variant == key.variant)
-        .map(|p| key.index - p.index)
+        .map(|p| step(p.index, key.index))
         .min_by_key(|s| s.abs())
         .filter(|s| (1..=READ_AHEAD_SKIP).contains(&s.abs()))
 }
@@ -570,7 +623,8 @@ impl QueueState {
                         .iter()
                         .filter(|k| k.source == key.source && k.variant == key.variant)
                         .min_by_key(|k| k.index.abs_diff(key.index))
-                        .and_then(|p| times.get(p).copied());
+                        .and_then(|p| times.get(p).copied())
+                        .map(|(at, then)| (at, job.file.near(then, job.source_time, rate)));
                     self.times.insert(key, (clock.at, job.source_time));
                     // After a rest the first move says nothing about the speed.
                     if let Some((_, then)) = prior.filter(|_| since < RESTED) {
@@ -587,7 +641,8 @@ impl QueueState {
                     pace::planned(clock, prior, job.source_time, rate)
                 } else {
                     // Non-interactive renders have no preview clock.
-                    play_step(&previous, key).map_or_else(Default::default, |step| pace::Plan {
+                    let step = play_step(&previous, key, |from, to| job.file.step(from, to));
+                    step.map_or_else(Default::default, |step| pace::Plan {
                         fps: rate.as_f64().min(240.),
                         members: (1..=SequencePlayback::AHEAD as i64)
                             .map(|n| key.index.saturating_add(n * step))
@@ -631,9 +686,9 @@ impl QueueState {
                 let Some(&index) = indices.get(distance) else {
                     continue;
                 };
-                if clamp_index(&job.file.info, index) != index {
+                let Some(index) = job.file.wrapped(index) else {
                     continue;
-                }
+                };
                 let mut next = job.clone();
                 next.request.index = index;
                 let key = next.key();
@@ -1319,6 +1374,7 @@ impl MediaLibrary {
             sessions: Mutex::new(sessions),
             unopened: Mutex::new(unopened),
             variants: Mutex::default(),
+            looped: AtomicBool::new(false),
         });
         if movie {
             self.start_janitor();
@@ -1400,9 +1456,10 @@ impl MediaLibrary {
                 .iter()
                 .filter_map(|s| match s.asked.load(Ordering::Relaxed) {
                     NOT_ASKED => Some((window + 1, s)),
-                    asked => (0..=window)
-                        .contains(&(index - asked))
-                        .then_some((index - asked, s)),
+                    asked => {
+                        let step = file.step(asked, index);
+                        (0..=window).contains(&step).then_some((step, s))
+                    }
                 })
                 .min_by_key(|(rank, _)| *rank);
             let oldest = sessions
@@ -1763,7 +1820,8 @@ impl MediaLibrary {
         };
         // Forward playback, also when it skips frames to keep up with the
         // clock (the decoder reads on through those).
-        let forward = asked != NOT_ASKED && (1..=READ_AHEAD_SKIP).contains(&(index - asked));
+        let forward =
+            asked != NOT_ASKED && (1..=READ_AHEAD_SKIP).contains(&file.step(asked, index));
         if forward
             && file.info.kind == MediaKind::Movie
             && !session.reading_ahead.swap(true, Ordering::Relaxed)
@@ -1784,18 +1842,29 @@ impl MediaLibrary {
                 session.reading_ahead.store(false, Ordering::Relaxed);
                 return Ok(frame);
             }
-            let last = video
-                .and_then(|v| v.frame_count)
-                .map_or(i64::MAX, |n| n as i64 - 1);
             let (job, cache, gpu) = (session.clone(), self.cache.clone(), gpu.clone());
             let spawned = std::thread::Builder::new()
                 .name("bae-media-read-ahead".into())
-                .spawn(move || read_ahead(&job, &cache, &gpu, &file, request, index, count, last));
+                .spawn(move || read_ahead(&job, &cache, &gpu, &file, request, index, count));
             if spawned.is_err() {
                 session.reading_ahead.store(false, Ordering::Relaxed);
             }
         }
         Ok(frame)
+    }
+
+    /// `path` is footage that loops: from here on, reading ahead goes on with
+    /// its first frames after the last one, on the same decoder. (It only makes
+    /// a frame ready sooner: another layer may show the file once.) Nothing
+    /// happens for a file that is not open.
+    pub fn looped(&self, path: &Path, options: &OpenOptions) {
+        let key = SourceKey {
+            path: path.to_owned(),
+            options: *options,
+        };
+        if let Some(slot) = self.sources.lock().slots.get(&key) {
+            slot.file.looped.store(true, Ordering::Relaxed);
+        }
     }
 
     /// Starts decoding the frame [`Self::frame_at_ahead`] will be asked for
@@ -1831,7 +1900,7 @@ impl MediaLibrary {
         // runs. Only overlap the next physical read of an existing decoder.
         // Opening, evicting and seeking require an actual render request.
         let session = file.sessions.lock().iter().find_map(|s| {
-            (s.decoded.load(Ordering::Relaxed).checked_add(1) == Some(index)
+            (file.follows(s.decoded.load(Ordering::Relaxed), index)
                 && !s.prefetching.swap(true, Ordering::Relaxed))
             .then(|| s.clone())
         });
@@ -2324,7 +2393,7 @@ fn try_next(
         return false;
     };
     let cursor = session.decoded.load(Ordering::Relaxed);
-    if cursor.checked_add(1) != Some(request.index) || !file.can_read_past(cursor, cache) {
+    if !file.follows(cursor, request.index) || !file.can_read_past(cursor, cache) {
         return false;
     }
     if cache.contains(&key) {
@@ -2351,9 +2420,9 @@ fn decode_locked(
     Ok(frame)
 }
 
-/// Decodes the `count` frames after `from` (not past `last`) into `cache`,
-/// one at a time under the decoder's lock, while its playhead stays near them.
-#[allow(clippy::too_many_arguments)]
+/// Decodes the `count` frames after `from` (not past the last one, unless the
+/// first follows it) into `cache`, one at a time under the decoder's lock, while
+/// its playhead stays near them.
 fn read_ahead(
     session: &Session,
     cache: &FrameCache,
@@ -2362,12 +2431,14 @@ fn read_ahead(
     request: FrameRequest,
     from: i64,
     count: i64,
-    last: i64,
 ) {
-    for index in (from + 1)..=(from + count).min(last) {
+    for index in (from + 1)..=(from + count) {
+        let Some(index) = file.wrapped(index) else {
+            break;
+        };
         // Playback moved away (a seek, a loop): stop.
         let asked = session.asked.load(Ordering::Relaxed);
-        if asked == NOT_ASKED || index <= asked || index > asked + count + 1 {
+        if asked == NOT_ASKED || !(1..=count + 1).contains(&file.step(asked, index)) {
             break;
         }
         let request = FrameRequest { index, ..request };
@@ -2881,12 +2952,13 @@ mod tests {
             variant,
         };
         let previous = [key(1, 8, 0), key(2, 6, 0), key(1, 5, 1), key(1, 35, 0)];
-        assert_eq!(play_step(&previous, key(1, 6, 0)), Some(-2));
-        assert_eq!(play_step(&previous, key(1, 6, 1)), Some(1));
-        assert_eq!(play_step(&previous, key(1, 36, 0)), Some(1));
-        assert_eq!(play_step(&previous, key(1, 8, 0)), None);
-        assert_eq!(play_step(&previous, key(1, 22, 0)), None);
-        assert_eq!(play_step(&previous, key(3, 8, 0)), None);
+        let ahead = |from, to| to - from;
+        assert_eq!(play_step(&previous, key(1, 6, 0), ahead), Some(-2));
+        assert_eq!(play_step(&previous, key(1, 6, 1), ahead), Some(1));
+        assert_eq!(play_step(&previous, key(1, 36, 0), ahead), Some(1));
+        assert_eq!(play_step(&previous, key(1, 8, 0), ahead), None);
+        assert_eq!(play_step(&previous, key(1, 22, 0), ahead), None);
+        assert_eq!(play_step(&previous, key(3, 8, 0), ahead), None);
     }
 
     #[test]

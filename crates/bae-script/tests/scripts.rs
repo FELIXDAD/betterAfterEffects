@@ -2180,6 +2180,8 @@ fn footage_is_interpreted_from_scripts() {
         r.push(rates()); s.conformFrameRate = 12; r.push(rates()); s.conformFrameRate = 0; r.push(rates());
         s.alphaMode = AlphaMode.PREMULTIPLIED; s.premulColor = [1, 0, 0]; s.invertAlpha = true; item.pixelAspect = 2;
         r.push([s.alphaMode === AlphaMode.PREMULTIPLIED, s.premulColor, s.invertAlpha, item.pixelAspect]);
+        r.push([s.loop, item.duration]); s.loop = 3; r.push([s.loop, item.duration]);
+        try { s.loop = 0; } catch (e) { r.push(/out of range 1 to 9999/.test(e.message)); }
         r
     "#,
     );
@@ -2189,7 +2191,10 @@ fn footage_is_interpreted_from_scripts() {
             [0.0, 24.0, 24.0, 24.0],
             [12.0, 24.0, 12.0, 12.0],
             [0.0, 24.0, 24.0, 24.0],
-            [true, [1.0, 0.0, 0.0], true, 2.0]
+            [true, [1.0, 0.0, 0.0], true, 2.0],
+            [1.0, 4.0],
+            [3.0, 12.0],
+            true
         ])
     );
 }

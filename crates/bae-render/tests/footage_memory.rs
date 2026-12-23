@@ -79,6 +79,7 @@ fn comp_at(movies: &[PathBuf], frame: i64) -> RenderComp {
                     source_time: RATE.frame_to_time((frame - offset).max(0)),
                     sequence: None,
                     blend: None,
+                    pass: None,
                     proxy_of: None,
                     color: Default::default(),
                 }),

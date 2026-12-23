@@ -897,8 +897,9 @@ pub fn read_aep(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
         });
     }
     let folders = reader.folders();
-    let assets = reader.assets();
+    let mut assets = reader.assets();
     let comps = reader.comps();
+    say_what_was_longer(&mut assets, &comps);
     for (name, list) in [("folders", folders), ("assets", assets), ("comps", comps)] {
         if !list.is_empty() {
             doc.prims.push(container(name, list));
@@ -906,6 +907,38 @@ pub fn read_aep(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
     }
     doc.report.unsupported = reader.report;
     Ok(doc)
+}
+
+/// Footage that plays once and has layers going on past its end was longer (it
+/// looped, or was another file), and AE shows nothing there. Its loop count
+/// says so ([`bae_model::asset::interpreted_end`]).
+fn say_what_was_longer(assets: &mut [PrimTree], comps: &[PrimTree]) {
+    let value = |t: &PrimTree, name: &str| t.spec.attrs.get(name).and_then(|a| a.value.clone());
+    let time = |t: &PrimTree, name: &str| value(t, name).and_then(|v| v.as_time());
+    let mut ends = HashMap::<String, f64>::new();
+    let layers = comps.iter().flat_map(|comp| &comp.children);
+    for layer in layers.flat_map(|folder| &folder.children) {
+        let remapped = value(layer, "time_remap_enabled") == Some(Value::Bool(true));
+        if let Some(Value::PrimRef(source)) = value(layer, "source")
+            && let Some((start, out)) = time(layer, "start_time").zip(time(layer, "out_point"))
+            && let Some(Value::Float(stretch)) = value(layer, "stretch")
+            && !remapped
+            && stretch > 0.0
+        {
+            let end = (out - start).as_seconds() * 100.0 / stretch;
+            let last = ends.entry(source.name().to_owned()).or_default();
+            *last = last.max(end);
+        }
+    }
+    for asset in assets {
+        // (Out points are on frames of the comp.)
+        let is_past = ends.get(&asset.name).is_some_and(|end| {
+            time(asset, "duration").is_some_and(|length| *end > length.as_seconds() + 0.05)
+        });
+        if is_past && value(asset, bae_model::asset::LOOP).is_none() {
+            set(&mut asset.spec, bae_model::asset::LOOP, Value::Int(1));
+        }
+    }
 }
 
 impl<'a> Reader<'a> {
