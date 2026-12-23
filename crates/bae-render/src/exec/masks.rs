@@ -115,6 +115,39 @@ struct Draw {
     source: usize,
 }
 
+/// Draws of an accumulator page that follow one another in a pass. A mask's
+/// difference from what is merged before it reads that: a copy of its layer's
+/// region is made first.
+#[derive(Default)]
+struct Round {
+    copied: Vec<Place>,
+    draws: Vec<Draw>,
+}
+
+/// The texels of `node`'s accumulator at `place` that the raster `r` reaches:
+/// its window and the texel around it that a bilinear sample blends into.
+fn part_of(node: &MaskNode, r: &MaskRaster, place: &Place) -> Option<Place> {
+    let corner = [node.rect.x0, node.rect.y0].map(f64::from);
+    let own = [r.rect.x0, r.rect.y0].map(f64::from);
+    let mut part = *place;
+    for i in 0..2 {
+        // Raster texels → layer pixels → accumulator texels → its window's.
+        let at = |texel: f64| {
+            (own[i] + texel * r.pixel_scale[i] - corner[i]) / node.pixel_scale
+                - f64::from(node.window[i])
+        };
+        let size = f64::from(place.size[i]);
+        let lo = at(f64::from(r.window[i]) - 1.0).floor().clamp(0.0, size) as u32;
+        let hi = at(f64::from(r.window[i + 2]) + 1.0).ceil().clamp(0.0, size) as u32;
+        if hi <= lo {
+            return None;
+        }
+        part.origin[i] += lo;
+        part.size[i] = hi - lo;
+    }
+    Some(part)
+}
+
 /// Encodes every mask node of `graph`; returns their outputs by node index.
 pub(super) fn encode(
     ctx: &mut ExecCtx<'_>,
@@ -327,9 +360,8 @@ pub(super) fn encode(
             origin,
             window,
             blur: [1.0, 0.0, sx, kernel_radius(sx) as f32],
-            clip: r.clip.unwrap_or_default(),
             value: [0.0, 1.0, kernel_norm(sx), 0.0],
-            mode: [0, rule, expansion, u32::from(r.clip.is_some())],
+            mode: [0, rule, expansion, 0],
             src_rect: rect_of(place),
         });
         v_draws[place.page].push(Draw {
@@ -347,7 +379,6 @@ pub(super) fn encode(
             value: [0.0, 1.0, kernel_norm(sy), 0.0],
             mode: [1, 0, 0, 0],
             src_rect: rect_of(place),
-            ..MaskPassData::default()
         });
     }
 
@@ -374,7 +405,8 @@ pub(super) fn encode(
     for size in &acc_pages {
         acc_images.push(page_image(pool, MASK_FORMAT, *size)?);
     }
-    let mut acc_draws: Vec<Vec<Draw>> = (0..acc_pages.len()).map(|_| Vec::new()).collect();
+    let mut acc_rounds: Vec<Vec<Round>> =
+        (acc_pages.iter()).map(|_| vec![Round::default()]).collect();
     for ((n, m), place) in multi.iter().zip(&acc_places) {
         let ps = m.pixel_scale;
         let [ax, ay] = place.origin.map(f64::from);
@@ -384,7 +416,7 @@ pub(super) fn encode(
             .expect("rasters of a mask node");
         if m.init > 0.0 {
             // Start from 1: a constant draw (value 1 + 0 · sample).
-            acc_draws[place.page].push(Draw {
+            acc_rounds[place.page][0].draws.push(Draw {
                 scissor: *place,
                 first: records.len() as u32,
                 count: 1,
@@ -401,17 +433,38 @@ pub(super) fn encode(
                 ..MaskPassData::default()
             });
         }
+        let mut round = 0;
         for (k, r) in m.rasters.iter().enumerate() {
             let rp = &places[first_raster + k];
             let [sx, sy] = r.pixel_scale;
-            acc_draws[place.page].push(Draw {
-                scissor: *place,
+            // Where it is 0 most modes leave what is there: only its own part
+            // is drawn, a small one of the layer as a rule.
+            let own = match r.mode {
+                MaskMode::Intersect | MaskMode::Darken => *place,
+                _ if r.value[0] != 0.0 => *place,
+                _ => match part_of(m, r, place) {
+                    Some(part) => part,
+                    None => continue,
+                },
+            };
+            // (From nothing, the first is what it is.)
+            let differs = r.mode == MaskMode::Difference && k > 0;
+            let rounds = &mut acc_rounds[place.page];
+            if differs {
+                round += 1;
+                if rounds.len() == round {
+                    rounds.push(Round::default());
+                }
+                rounds[round].copied.push(own);
+            }
+            rounds[round].draws.push(Draw {
+                scissor: own,
                 first: records.len() as u32,
                 count: 1,
-                blend: if r.mode == MaskMode::None {
-                    MaskBlend::Mode(MaskMode::Add)
-                } else {
-                    MaskBlend::Mode(r.mode)
+                blend: match r.mode {
+                    _ if differs => MaskBlend::Replace,
+                    MaskMode::None | MaskMode::Difference => MaskBlend::Mode(MaskMode::Add),
+                    mode => MaskBlend::Mode(mode),
                 },
                 source: rp.page,
             });
@@ -432,7 +485,7 @@ pub(super) fn encode(
                     r.window[1] as f32,
                 ],
                 value: [r.value[0], r.value[1], 1.0, 0.0],
-                mode: [2, 0, 0, 0],
+                mode: [if differs { 3 } else { 2 }, 0, 0, 0],
                 src_rect: rect_of(rp),
                 ..MaskPassData::default()
             });
@@ -492,11 +545,13 @@ pub(super) fn encode(
     // accumulators.
     let dummy = ctx.pipelines.dummy.clone();
     let masks = ctx.pipelines.masks();
-    // `load`: keep the target's texels outside the draws (else cleared).
+    // `under`: what a difference is from. `load`: keep the target's texels
+    // outside the draws (else cleared).
     let run = |ctx: &mut ExecCtx<'_>,
                encoder: &mut wgpu::CommandEncoder,
                target: &GpuImage,
                sources: &[&wgpu::TextureView],
+               under: &wgpu::TextureView,
                draws: &[Draw],
                edges_pass: bool,
                load: bool| {
@@ -524,6 +579,10 @@ pub(super) fn encode(
                         wgpu::BindGroupEntry {
                             binding: 3,
                             resource: wgpu::BindingResource::Sampler(&pipelines.sampler),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 4,
+                            resource: wgpu::BindingResource::TextureView(under),
                         },
                     ],
                 })
@@ -588,6 +647,7 @@ pub(super) fn encode(
                     encoder,
                     accum,
                     &[&dummy],
+                    &dummy,
                     &edge_draws[page],
                     true,
                     false,
@@ -596,7 +656,16 @@ pub(super) fn encode(
                     .iter()
                     .map(|d| Draw { source: 0, ..*d })
                     .collect();
-                run(ctx, encoder, resolved, &[&accum.view], &h, false, false);
+                run(
+                    ctx,
+                    encoder,
+                    resolved,
+                    &[&accum.view],
+                    &dummy,
+                    &h,
+                    false,
+                    false,
+                );
                 let v: Vec<Draw> = v_draws[page]
                     .iter()
                     .map(|d| Draw { source: 0, ..*d })
@@ -606,13 +675,23 @@ pub(super) fn encode(
                     encoder,
                     &feathered[page],
                     &[&resolved.view],
+                    &dummy,
                     &v,
                     false,
                     keeps[page],
                 );
             }
             // Nothing drawn on a new page: its gutters still start at zero.
-            _ if !in_place => run(ctx, encoder, &feathered[page], &[&dummy], &[], false, false),
+            _ if !in_place => run(
+                ctx,
+                encoder,
+                &feathered[page],
+                &[&dummy],
+                &dummy,
+                &[],
+                false,
+                false,
+            ),
             _ => {}
         }
         if in_place {
@@ -655,16 +734,46 @@ pub(super) fn encode(
     // The pages copied from go back to the pool (the copies are recorded).
     drop(reuse);
     let sources: Vec<&wgpu::TextureView> = feathered.iter().map(|f| &f.view).collect();
-    for (page, draws) in acc_draws.iter().enumerate() {
-        run(
-            ctx,
-            encoder,
-            &acc_images[page],
-            &sources,
-            draws,
-            false,
-            false,
-        );
+    for (page, rounds) in acc_rounds.iter().enumerate() {
+        let merged = &acc_images[page];
+        let under = match rounds.len() {
+            1 => None,
+            _ => Some(page_image(pool, MASK_FORMAT, acc_pages[page])?),
+        };
+        for (i, round) in rounds.iter().enumerate() {
+            for place in &round.copied {
+                let at = |texture| wgpu::TexelCopyTextureInfo {
+                    texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d {
+                        x: place.origin[0],
+                        y: place.origin[1],
+                        z: 0,
+                    },
+                    aspect: wgpu::TextureAspect::All,
+                };
+                let under = under.as_ref().expect("made for the second round");
+                encoder.copy_texture_to_texture(
+                    at(&merged.texture),
+                    at(&under.texture),
+                    wgpu::Extent3d {
+                        width: place.size[0],
+                        height: place.size[1],
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
+            run(
+                ctx,
+                encoder,
+                merged,
+                &sources,
+                under.as_ref().map_or(&dummy, |u| &u.view),
+                &round.draws,
+                false,
+                i > 0,
+            );
+        }
     }
 
     // Keep this frame's inputs, and its pages while rasters are reused.
@@ -791,7 +900,6 @@ struct RasterInputs {
     /// The window's first texel (the texels are the whole raster's there).
     window: [u32; 2],
     sigma: [u32; 2],
-    clip: Option<[u32; 4]>,
     expansion: Expansion,
     hash: u64,
 }
@@ -815,20 +923,9 @@ impl RasterInputs {
         );
         let xmax = r.xmax.to_bits();
         let sigma = r.sigma.map(f32::to_bits);
-        let clip = r.clip.map(|c| c.map(f32::to_bits));
         let window = [r.window[0], r.window[1]];
         let mut h = rustc_hash::FxHasher::default();
-        (
-            &edges,
-            &outline,
-            xmax,
-            texels,
-            window,
-            sigma,
-            clip,
-            r.expansion,
-        )
-            .hash(&mut h);
+        (&edges, &outline, xmax, texels, window, sigma, r.expansion).hash(&mut h);
         Self {
             edges,
             outline,
@@ -836,7 +933,6 @@ impl RasterInputs {
             texels,
             window,
             sigma,
-            clip,
             expansion: r.expansion,
             hash: h.finish(),
         }
@@ -851,7 +947,6 @@ impl PartialEq for RasterInputs {
             && self.expansion == other.expansion
             && self.xmax == other.xmax
             && self.sigma == other.sigma
-            && self.clip == other.clip
             && self.edges == other.edges
             && self.outline == other.outline
     }

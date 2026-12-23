@@ -286,6 +286,10 @@ pub fn build(assets: &Path) -> (SceneBuilder, Vec<(String, u8)>) {
             if l["three_d"].as_bool() == Some(true) {
                 b.set(&layer, "three_d", Value::Bool(true)).expect("3d");
             }
+            if l["collapse"].as_bool() == Some(true) {
+                b.set(&layer, "collapse_transformation", Value::Bool(true))
+                    .expect("collapse");
+            }
             if l["mb"].as_bool() == Some(true) {
                 b.set(&layer, "motion_blur", Value::Bool(true)).expect("mb");
             }
@@ -478,6 +482,16 @@ fn add_mask(b: &mut SceneBuilder, layer: &PrimPath, i: usize, m: &Json) {
         b.set(&mask, "expansion", Value::Float(e))
             .expect("expansion");
     }
+}
+
+/// What a case's `mean` allows as the average difference, if it says so.
+pub fn mean_tolerance(name: &str) -> Option<f64> {
+    let spec = cases();
+    let case = spec["cases"]
+        .as_array()?
+        .iter()
+        .find(|c| c["name"] == name)?;
+    case["mean"].as_f64()
 }
 
 /// Cases whose AE golden has not been rendered yet (`pending_golden`).
