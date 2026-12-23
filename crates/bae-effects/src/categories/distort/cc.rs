@@ -196,6 +196,7 @@ static SHADER: Shader = Shader {
     source: &[
         bae_gpu::wgsl!("../../effects/sampled.wgsl"),
         bae_gpu::wgsl!("../../effects/surface_lights.wgsl"),
+        bae_gpu::wgsl!("../../effects/smeared.wgsl"),
         bae_gpu::wgsl!("cc.wgsl"),
     ],
 };
@@ -413,15 +414,18 @@ fn cc_blobbylize() -> Builtin {
     let (def, labels) = b.reference_points().build();
     rust_builtin(
         (
-            Arc::new(Bumped(Sampled {
-                lights: Some(22),
-                def,
-                shader: &SHADER,
-                mode: 1,
-                inputs: &[(2, true)],
-                read: layer,
-                bounds: unchanged,
-            })),
+            Arc::new(Bumped(
+                Sampled {
+                    lights: Some(22),
+                    def,
+                    shader: &SHADER,
+                    mode: 1,
+                    inputs: &[(2, true)],
+                    read: layer,
+                    bounds: unchanged,
+                },
+                false,
+            )),
             labels,
         ),
         "cc-blobbylize",

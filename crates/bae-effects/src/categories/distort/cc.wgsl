@@ -25,33 +25,21 @@ fn bend(p: vec2f) -> vec2f {
     return p - perpendicular(dir) * value(1u) * unit * shape;
 }
 
-// CC Blobbylize as AE 26.2.1. What is over Cut Away stays, its edge smooth. The surface
-// is the logarithm of how much it is over; it shows what lies downhill, by up to a
-// tenth of the layer's diagonal (a quarter more to the right and down, a quarter less
-// to the left and up), and is lit like CC Glass.
-fn blob_relief(p: vec2f) -> f32 { return log(max(cc_height(p) - value(5u) * 0.01, 1e-4)); }
+// CC Blobbylize as AE 26.2.1. What is over Cut Away stays. The surface
+// is the logarithm of how much it is over, its slope from the pixel before; it shows what lies downhill, by up to a
+// tenth of the layer's diagonal, and smears and is lit like CC Glass.
+fn blob_relief(p: vec2f) -> f32 { return log(max(cc_height(p) * 0.99609375 - value(5u) * 0.01, 0.00390625)); }
 fn blob(p: vec2f) -> vec4f {
     if !has(0u) { return warped(p); }
     let right = vec2f(1.0, 0.0);
     let down = right.yx;
-    let here = cc_height(p);
-    let grade = 0.5 * vec2f(cc_height(p + right) - cc_height(p - right), cc_height(p + down) - cc_height(p - down));
-    let corner = 0.25 * (here + cc_height(p - right) + cc_height(p - down) + cc_height(p - right - down));
-    let over = corner - value(5u) * 0.01;
-    // (Flat at Cut Away is not over it.)
-    let coverage = select(saturate(0.5 + over / max(length(grade), 1e-4)), 0.0, max(over, length(grade)) < 1e-5);
+    let coverage = cc_over(cc_heights(p), value(5u) * 0.01);
     if coverage <= 0.0 { return vec4f(0.0); }
-    let slope = 2.0 * u.scale * vec2f(blob_relief(p + right) - blob_relief(p - right), blob_relief(p + down) - blob_relief(p - down));
+    let slope = 4.0 * u.scale * (blob_relief(p) - vec2f(blob_relief(p - right), blob_relief(p - down)));
     let normal = normalize(vec3f(-slope, 1.0));
     let size = vec2f(u.layer.zw - u.layer.xy);
     let moved = normal.xy * 0.1 * length(size);
-    let own = p - 0.5 - vec2f(u.layer.xy);
-    let last = size - 1.0;
-    var seen = own + moved * select(vec2f(0.75), vec2f(1.25), moved > vec2f(0.0));
-    // Past an edge it turns back.
-    seen = select(seen, -own - 1.2 * moved, seen < vec2f(0.0));
-    seen = select(seen, 2.0 * last - own - 1.75 * moved, seen > last);
-    let c = warped(clamp(seen, vec2f(0.0), last) + 0.5 + vec2f(u.layer.xy)) * coverage;
+    let c = smeared(p, moved) * coverage;
     if lit_by_scene(22u) {
         return output(surface_lights(p, normal, fx_unpremult(c).rgb, value(16u) * 0.01, value(17u) * 0.01, value(18u) * 0.01, value(19u), value(20u) * 0.01), c.a);
     }

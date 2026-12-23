@@ -1064,3 +1064,63 @@ fn a_pulse_goes_out_as_in_ae() {
         );
     }
 }
+
+/// CC Glass over [`swatches`] with its own blue as the bumps and no Softness: what its
+/// plug-in draws. A pixel is the mean of what lies as far uphill as the surface moves
+/// it and half of that further on; past an edge that folds back.
+#[test]
+fn glass_smears_what_it_moves_as_in_ae() {
+    let Some(gpu) = context() else { return };
+    let input = swatches();
+    let points = [(5, 4), (17, 9), (29, 21), (44, 13), (8, 26)];
+    let plain = vec![f(17, 100.), f(18, 0.), f(19, 0.)];
+    #[rustfmt::skip]
+    let cases = [
+        (25., 100., &plain[..], [[67, 87, 78, 255], [127, 121, 129, 255], [187, 204, 200, 255], [191, 150, 179, 255], [81, 169, 121, 255]]),
+        (60., 60., &plain[..], [[137, 185, 162, 255], [197, 151, 183, 255], [168, 67, 129, 255], [93, 123, 108, 255], [152, 32, 105, 255]]),
+        (25., -100., &plain[..], [[17, 31, 24, 255], [60, 27, 48, 255], [120, 111, 120, 255], [195, 55, 141, 255], [15, 146, 72, 255]]),
+        (25., 40., &[], [[45, 56, 50, 255], [110, 93, 105, 255], [175, 184, 183, 255], [244, 124, 199, 255], [61, 222, 131, 255]]),
+    ];
+    for (height, displacement, more, want) in cases {
+        let mut params = vec![i(3, 3), f(4, 0.), f(5, height), f(6, displacement)];
+        params.extend_from_slice(more);
+        let got = run(
+            &gpu,
+            F32,
+            builtin("CC Glass"),
+            params,
+            &input,
+            input.rect,
+            1.,
+        );
+        let what = format!("Height {height}, Displacement {displacement}");
+        check_colors(&got, points, want, &what);
+    }
+}
+
+/// CC Blobbylize and CC Plastic over [`swatches`] with one of its channels as the
+/// surface: what their plug-ins draw, premultiplied. Where a surface is cut, a pixel is
+/// there as far as the highest of it, the one before and the one above is over the cut.
+#[test]
+fn surfaces_end_where_ae_cuts_them() {
+    let Some(gpu) = context() else { return };
+    let input = swatches();
+    let blob = |property, softness, cut| {
+        let plain = [f(16, 100.), f(17, 0.), f(18, 0.)];
+        [vec![i(3, property), f(4, softness), f(5, cut)], plain.to_vec()].concat()
+    };
+    #[rustfmt::skip]
+    let cases = [
+        ("CC Blobbylize", blob(1, 0., 30.), [(16, 6), (16, 18), (17, 8), (17, 24), (9, 9)],
+            [[41, 29, 36, 177], [41, 87, 62, 177], [65, 56, 63, 255], [65, 168, 111, 255], [0; 4]]),
+        ("CC Blobbylize", blob(2, 3., 45.), [(9, 17), (36, 17), (0, 22), (0, 29), (20, 5)],
+            [[26, 53, 39, 153], [107, 53, 88, 153], [0, 136, 58, 255], [0, 194, 83, 255], [0; 4]]),
+        ("CC Plastic", vec![i(3, 3), f(4, 0.), f(6, 20.), f(7, 70.)], [(20, 0), (40, 8), (44, 15), (7, 23), (3, 3)],
+            [[103, 17, 69, 255], [198, 57, 143, 255], [219, 105, 176, 255], [40, 158, 92, 255], [0; 4]]),
+    ];
+    for (name, params, points, want) in cases {
+        let what = format!("{name} {params:?}");
+        let got = run(&gpu, F32, builtin(name), params, &input, input.rect, 1.);
+        check_colors(&got, points, want, &what);
+    }
+}
