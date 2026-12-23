@@ -1252,7 +1252,7 @@ impl AexEffect {
         FrameContext {
             animation: self.animation(params),
             comp: params.comp.map(|c| comp_info(c, params.scale)),
-            masks: params.mask_paths.iter().map(mask_path).collect(),
+            masks: (1..).zip(params.mask_paths).map(mask_path).collect(),
             same: Vec::new(),
             kept: Self::kept(params),
             shutter: (params.motion_blur).then_some([params.shutter_angle, params.shutter_phase]),
@@ -1357,8 +1357,8 @@ impl AexEffect {
             // Set to None: no layer (0), not the parameter's default.
             (ParamKind::Layer { .. }, Some(Value::String(_))) => ParamValue::Layer(0),
             (ParamKind::Path { .. }, Some(Value::PrimRef(mask))) => {
-                let there = params.mask_paths.iter().any(|m| m.path == *mask);
-                ParamValue::Mask(if there { layer_id(mask) } else { 0 })
+                let at = params.mask_paths.iter().position(|m| m.path == *mask);
+                ParamValue::Mask(at.map_or(0, |at| at as u32 + 1))
             }
             (ParamKind::Path { .. }, _) => ParamValue::Mask(0),
             (kind, Some(v)) => ParamValue::of(kind, v, s).unwrap_or(ParamValue::None),
@@ -2475,12 +2475,13 @@ fn layer_stream(p: &bae_render::effect::LayerProperty) -> Option<bae_aex_host::i
 }
 
 /// A mask as the PF Path suites see it: AE's mode numbers, vertices with
-/// their tangents (relative, as BAE keeps them), named as its prim.
-fn mask_path(m: &bae_render::RenderMask) -> MaskPath {
+/// their tangents (relative, as BAE keeps them), named as its prim. Its number: AE's
+/// are 1, 2, … on every layer, and plug-ins keep them in 16 bits (Sapphire).
+fn mask_path((id, m): (u32, &bae_render::RenderMask)) -> MaskPath {
     let shape = &m.shape;
     let at = |v: &[[f64; 2]], i: usize| v.get(i).copied().unwrap_or([0.0; 2]);
     MaskPath {
-        id: layer_id(&m.path),
+        id,
         name: m.path.name().to_owned(),
         closed: shape.closed,
         inverted: m.inverted,
@@ -2545,6 +2546,8 @@ pub fn comp_info(c: &bae_render::effect::CompFacts, scale: f64) -> CompInfo {
         hide_shy_layers: c.hide_shy_layers,
         preserve_resolution: c.preserve_resolution,
         preserve_frame_rate: c.preserve_frame_rate,
+        label: c.label as i32,
+        comment: c.comment.clone(),
         downsample: (1.0 / scale).round().max(1.0) as u32,
     }
 }
@@ -2653,6 +2656,8 @@ fn layer_facts(
             pixel_aspect: s.pixel_aspect,
             has_video: s.has_video,
             has_audio: s.has_audio,
+            label: s.label as i32,
+            comment: s.comment.clone(),
         }),
     }
 }
@@ -3582,9 +3587,10 @@ mod tests {
             custom_ui_size: None,
         };
         let told = |value: Option<Value>| AexEffect::value(&params, &param, value.as_ref(), 1.0);
-        let known = |name: &str| ParamValue::Mask(mask_path(&mask(name)).id);
-        assert_eq!(told(Some(Value::PrimRef(path("b")))), known("b"));
-        assert_ne!(known("a"), known("b"));
+        let sent: Vec<_> = (1..).zip(params.mask_paths).map(mask_path).collect();
+        let sent: Vec<_> = sent.iter().map(|m| (m.name.as_str(), m.id)).collect();
+        assert_eq!(sent, [("a", 1), ("b", 2)], "as in AE");
+        assert_eq!(told(Some(Value::PrimRef(path("b")))), ParamValue::Mask(2));
         for none in [
             None,
             Some(Value::String(String::new())),

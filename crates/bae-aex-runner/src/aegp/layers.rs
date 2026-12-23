@@ -594,6 +594,28 @@ unsafe extern "C" fn add_layer(
     }
 }
 
+/// AEGP_IsLayerAudioReallyOn: its switch is on, and there is something to hear.
+unsafe extern "C" fn audio_really_on(layer: ae::AEGP_LayerH, on: *mut ae::A_Boolean) -> ae::A_Err {
+    let Some((_, f)) = sent(layer) else {
+        return not_while_rendering("whether a layer is heard in idle time");
+    };
+    let heard = f.audio && f.active && f.source.is_some_and(|s| s.has_audio);
+    // SAFETY: the plug-in's out value.
+    unsafe { put(on, ae::A_Boolean::from(heard)) }
+}
+
+/// AEGP_GetLayerToWorldXformFromView: as AEGP_GetLayerToWorldXform (AE 26.2.1
+/// gives the same for every layer, cameras too).
+unsafe extern "C" fn to_world_from_view(
+    layer: ae::AEGP_LayerH,
+    _view_time: *const ae::A_Time,
+    comp_time: *const ae::A_Time,
+    transform: *mut ae::A_Matrix4,
+) -> ae::A_Err {
+    // SAFETY: as the plug-in's call of the other.
+    unsafe { super::layer_to_world(layer, comp_time, transform) }
+}
+
 /// AEGP_IsLayerVideoReallyOn: on, and not hidden by another layer's solo.
 unsafe extern "C" fn video_really_on(layer: ae::AEGP_LayerH, on: *mut ae::A_Boolean) -> ae::A_Err {
     if let Some((_, f)) = sent(layer) {
@@ -1080,6 +1102,16 @@ fn implemented(version: i32) -> Vec<(&'static str, Stub)> {
             unsafe extern "C" fn(L, *const T, *mut ae::A_Matrix4) -> E
         ),
         f!(
+            "AEGP_GetLayerToWorldXformFromView",
+            to_world_from_view,
+            unsafe extern "C" fn(L, *const T, *const T, *mut ae::A_Matrix4) -> E
+        ),
+        f!(
+            "AEGP_IsLayerAudioReallyOn",
+            audio_really_on,
+            unsafe extern "C" fn(L, *mut B) -> E
+        ),
+        f!(
             "AEGP_GetLayerParent",
             parent,
             unsafe extern "C" fn(L, *mut L) -> E
@@ -1223,6 +1255,7 @@ mod tests {
                         pixel_aspect: 1.0,
                         has_video: true,
                         has_audio: false,
+                        ..SourceItem::default()
                     }),
                     ..base.clone()
                 },
@@ -1457,6 +1490,8 @@ mod tests {
             preserve_resolution: false,
             preserve_frame_rate: false,
             downsample: 1,
+            label: 15,
+            comment: String::new(),
         }
     }
 

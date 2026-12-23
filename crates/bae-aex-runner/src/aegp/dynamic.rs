@@ -143,16 +143,21 @@ unsafe extern "C" fn count(h: ae::AEGP_StreamRefH, out: *mut ae::A_long) -> ae::
     }
 }
 
-/// AEGP_GetDynamicStreamFlags. Effect parameters have mutable UI flags.
+/// The flag a hidden parameter has besides HIDDEN in AE 26.2.1; its interface
+/// has no name for it.
+const HIDDEN_TOO: u32 = 0x1000;
+
+/// AEGP_GetDynamicStreamFlags: every stream has its eye. Effect parameters have
+/// mutable UI flags; while a frame renders they are as they were set up.
 unsafe extern "C" fn flags(h: ae::AEGP_StreamRefH, out: *mut ae::AEGP_DynStreamFlags) -> ae::A_Err {
     // SAFETY: this stream belongs to the running command.
-    if let Some(u) = unsafe { parameter(h) } {
-        let mut flags = 0;
-        if u.hidden {
-            flags |= ae::AEGP_DynStreamFlag_HIDDEN;
+    if let Some((hidden, disabled)) = unsafe { shown(h) } {
+        let mut flags = ae::AEGP_DynStreamFlag_ACTIVE_EYEBALL as u32;
+        if hidden {
+            flags |= ae::AEGP_DynStreamFlag_HIDDEN as u32 | HIDDEN_TOO;
         }
-        if u.disabled {
-            flags |= ae::AEGP_DynStreamFlag_DISABLED;
+        if disabled {
+            flags |= ae::AEGP_DynStreamFlag_DISABLED as u32;
         }
         // SAFETY: the plug-in's out value.
         return unsafe { put(out, flags as _) };
@@ -160,7 +165,7 @@ unsafe extern "C" fn flags(h: ae::AEGP_StreamRefH, out: *mut ae::AEGP_DynStreamF
     // SAFETY: called in a command; the plug-in's handle and out value.
     match unsafe { node(h) } {
         // SAFETY: the plug-in's out value.
-        Some(_) => unsafe { put(out, 0) },
+        Some(_) => unsafe { put(out, ae::AEGP_DynStreamFlag_ACTIVE_EYEBALL as _) },
         None => bad(),
     }
 }
@@ -314,6 +319,37 @@ unsafe fn parameter<'a>(h: ae::AEGP_StreamRefH) -> Option<&'a mut bae_aex_host::
     };
     // SAFETY: runs on the command thread.
     crate::host::dialog::control(unsafe { running() }?, i)
+}
+
+/// Whether the layer property whose stream `h` is is a group or has no value, and
+/// whether it varies.
+///
+/// # Safety
+/// As [`parameter`].
+pub(super) unsafe fn leaf(h: ae::AEGP_StreamRefH) -> Option<(bool, bool)> {
+    // SAFETY: as the caller accepts.
+    let (node, ..) = unsafe { node(h) }?;
+    let empty = node.node.kind == bae_aex_host::ipc::StreamKind::NoData;
+    Some((empty, node.node.animated))
+}
+
+/// Whether the effect parameter whose stream `h` is is hidden, and disabled.
+///
+/// # Safety
+/// As [`parameter`].
+unsafe fn shown(h: ae::AEGP_StreamRefH) -> Option<(bool, bool)> {
+    // SAFETY: as the caller accepts.
+    if let Some(u) = unsafe { parameter(h) } {
+        return Some((u.hidden, u.disabled));
+    }
+    // SAFETY: the caller supplies the plug-in's live stream, in a command.
+    let (StreamRef::Param(i), call) = (unsafe { stream(h) }?, unsafe { running() }?) else {
+        return None;
+    };
+    let def = call.frame.as_ref()?.defs.get(i)?;
+    let is = |flag: i64| i64::from(def.ui_flags) & flag != 0;
+    let (hidden, disabled) = (ae::PF_PUI_INVISIBLE as i64, ae::PF_PUI_DISABLED as i64);
+    Some((is(hidden), is(disabled)))
 }
 
 unsafe extern "C" fn set_flag(

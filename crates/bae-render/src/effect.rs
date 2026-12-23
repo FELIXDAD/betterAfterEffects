@@ -259,6 +259,9 @@ pub struct SourceFacts {
     pub pixel_aspect: f64,
     pub has_video: bool,
     pub has_audio: bool,
+    /// Label colour, 0 none.
+    pub label: i64,
+    pub comment: String,
 }
 
 /// A layer property at the frame's time, before expressions (what AE's
@@ -511,6 +514,9 @@ pub struct CompFacts {
     pub preserve_resolution: bool,
     /// Preserve frame rate when nested or in the render queue.
     pub preserve_frame_rate: bool,
+    /// Label colour, 0 none.
+    pub label: i64,
+    pub comment: String,
 }
 
 impl NestedScene {

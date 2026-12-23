@@ -33,6 +33,7 @@ use bae_aex_host::scan::ARCH;
 use crate::sample::{Pixel, Source};
 use crate::trace::{self, trace};
 
+mod blur;
 #[cfg(test)]
 mod copy_test;
 pub(crate) mod dialog;
@@ -1488,6 +1489,14 @@ impl FrameCall {
         self.slot(id).map(|s| s.effects.as_slice())
     }
 
+    /// The match name, name and category of the effect.
+    pub(crate) fn names(&self) -> Option<[String; 3]> {
+        // SAFETY: the module outlives its frames (null in tests).
+        let d = &unsafe { self.module.as_ref() }?.descriptor;
+        let match_name = d.match_name.as_str().to_owned();
+        Some([match_name, d.name.clone(), d.category.clone()])
+    }
+
     /// The pixels BAE sent for layer render `r`.
     pub(crate) fn rendered(&self, r: &LayerRender) -> Option<&ae::PF_EffectWorld> {
         self.renders
@@ -2831,7 +2840,7 @@ fn over_alpha([a, r, g, b]: [f64; 4]) -> [f64; 4] {
     }
 }
 
-unsafe extern "C" fn copy(
+pub(crate) unsafe extern "C" fn copy(
     _: ae::PF_ProgPtr,
     src: *mut ae::PF_EffectWorld,
     dst: *mut ae::PF_EffectWorld,
@@ -2849,7 +2858,7 @@ unsafe extern "C" fn copy(
     unsafe { copy_world(src, dst, src_r, dst_r, false) }
 }
 
-unsafe extern "C" fn copy_hq(
+pub(crate) unsafe extern "C" fn copy_hq(
     _: ae::PF_ProgPtr,
     src: *mut ae::PF_EffectWorld,
     dst: *mut ae::PF_EffectWorld,
@@ -3705,7 +3714,7 @@ unsafe extern "C" fn convolve(
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe extern "C" fn transfer_rect(
+pub(crate) unsafe extern "C" fn transfer_rect(
     effect_ref: ae::PF_ProgPtr,
     _quality: ae::PF_Quality,
     m_flags: ae::PF_ModeFlags,
@@ -3960,7 +3969,7 @@ unsafe extern "C" fn iterate_lut(
     unsafe { iterate_world(src, area, [0, 0], Outside::Skip, refcon, through, dst) }
 }
 
-type GenericFn =
+pub(crate) type GenericFn =
     unsafe extern "C" fn(*mut c_void, ae::A_long, ae::A_long, ae::A_long) -> ae::PF_Err;
 
 /// How many threads the work of a plug-in is shared out over.
@@ -4679,6 +4688,9 @@ fn util_callbacks() -> ae::_PF_UtilCallbacks {
     u
 }
 
+/// The number of [`blur::blur`] in `get_callback_addr`.
+const AE_BLUR: i32 = -2;
+
 /// get_callback_addr: the utility callback `which`, the same function as
 /// in the plug-in's callback table at every quality (the table's samplers
 /// do not change with it either).
@@ -4723,6 +4735,7 @@ unsafe extern "C" fn get_callback_addr(
     };
     let c = &u.colorCB;
     let table = [
+        (AE_BLUR as _, at!(Some(blur::blur as blur::Blur))),
         (ae::PF_Callback_BEGIN_SAMPLING, at!(u.begin_sampling)),
         (ae::PF_Callback_SUBPIXEL_SAMPLE, subpixel),
         (ae::PF_Callback_AREA_SAMPLE, area),
@@ -4800,7 +4813,12 @@ unsafe extern "C" fn get_callback_addr(
             *out = f;
             ae::PF_Err_NONE as ae::PF_Err
         }
-        _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
+        _ => {
+            crate::gaps::once(crate::gaps::Key::Text(format!("callback {which}")), || {
+                format!("no utility callback {which}")
+            });
+            crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err)
+        }
     }
 }
 
@@ -5253,6 +5271,7 @@ impl Module {
             trace::world(output)
         );
         let outer = now_running(in_data.effect_ref.cast());
+        crate::opengl::before(cmd);
         let doing = crate::crash::doing(name);
         let began = trace::timing_on().then(std::time::Instant::now);
         // SAFETY: the protocol call; every pointer is valid for its duration.
@@ -5771,6 +5790,14 @@ impl Module {
             bottom: input.origin_y - whole.top + input.height,
         };
         let mut drawn = output;
+        // In the input's pixels, as the hint of what there is to draw.
+        let (x, y) = (-in_data.output_origin_x, -in_data.output_origin_y);
+        drawn.extent_hint = ae::PF_UnionableRect {
+            left: x,
+            top: y,
+            right: x + drawn.width,
+            bottom: y + drawn.height,
+        };
         if cmd != ae::PF_Cmd_RENDER as u32 {
             (shown.data, shown.rowbytes) = (std::ptr::null_mut(), 0);
             drawn = nothing;
@@ -5872,11 +5899,14 @@ impl Module {
             let (input, output, whole) =
                 unsafe { (&(*frame).input, &(*frame).output, (*frame).whole_rect()) };
             let (left, top) = (input.origin_x - whole.left, input.origin_y - whole.top);
+            // In the input's pixels: its corner may lie outside of the output.
+            let (x, y) = (-in_data.output_origin_x, -in_data.output_origin_y);
+            let (across, down) = (x + output.width, y + output.height);
             in_data.extent_hint = ae::PF_Rect {
-                left: left.min(output.width),
-                top: top.min(output.height),
-                right: (left + input.width).min(output.width),
-                bottom: (top + input.height).min(output.height),
+                left: left.max(x).min(across),
+                top: top.max(y).min(down),
+                right: (left + input.width).max(x).min(across),
+                bottom: (top + input.height).max(y).min(down),
             };
             self.frame_command(ae::PF_Cmd_RENDER as u32, "RENDER", in_data, frame)
                 .map(drop)
@@ -8228,6 +8258,79 @@ pub(crate) mod tests {
         let red: Vec<_> = out.chunks(4).map(|p| p[1]).collect();
         let rows = [[9, 0, 0, 0, 0, 9, 9], [9, 0, 1, 1, 0, 9, 9], [9; 7]];
         assert_eq!(red, rows.concat());
+        module.forget(instance);
+    }
+
+    /// Without SmartFX: a picture without its input's first column, drawn where the
+    /// host says there is something to draw, as the input's pixels are counted.
+    unsafe extern "C" fn inner(
+        cmd: ae::PF_Cmd,
+        i: *mut ae::PF_InData,
+        o: *mut ae::PF_OutData,
+        params: ae::PF_ParamList,
+        output: *mut ae::PF_LayerDef,
+        _: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: the structs of the runner's calls, 8 bits a channel.
+        unsafe {
+            if cmd == ae::PF_Cmd_GLOBAL_SETUP as ae::PF_Cmd {
+                (*o).out_flags = ae::PF_OutFlag_I_EXPAND_BUFFER as _;
+            } else if cmd == ae::PF_Cmd_FRAME_SETUP as ae::PF_Cmd {
+                (*o).width = (**params).u.ld.width - 1;
+                (*o).origin.h = -1;
+            } else if cmd == ae::PF_Cmd_RENDER as ae::PF_Cmd {
+                let (area, to) = ((*i).extent_hint, *output);
+                let all = to.extent_hint;
+                assert_eq!([all.left, all.top, all.right, all.bottom], [1, 0, 4, 2]);
+                for y in area.top..area.bottom {
+                    for x in area.left..area.right {
+                        let at = y * to.rowbytes + 4 * (x + (*i).output_origin_x);
+                        to.data.cast::<u8>().add(at as usize + 1).write(7);
+                    }
+                }
+            }
+        }
+        0
+    }
+
+    #[test]
+    fn what_there_is_to_draw_is_told_in_the_inputs_pixels() {
+        let dir = std::env::temp_dir().join(format!("bae-aex-inner-{}", std::process::id()));
+        let path = dir.join("Inner.plugin");
+        bae_aex_host::testing::effect_bundle(&path, "Inner", "Inner", 1);
+        let descriptor = read_plugin(&path).unwrap().effects[0].clone();
+        std::fs::remove_dir_all(dir).unwrap();
+        #[cfg(unix)]
+        let this = libloading::os::unix::Library::this();
+        #[cfg(windows)]
+        let this = libloading::os::windows::Library::this().unwrap();
+        let module = Module::set_up(inner, descriptor, this.into()).unwrap();
+        let when = still_frame();
+        let mut instance = module
+            .instance(1, &when, [4, 2], &Default::default())
+            .unwrap();
+        let (mut input, mut out) = ([1u8; 4 * 2 * 4], [0u8; 3 * 2 * 4]);
+        let world = |pixels, origin: [i32; 2], width| World {
+            width,
+            height: 2,
+            depth: Depth::Eight,
+            origin,
+            pixels,
+        };
+        let drawn = module.render(
+            &mut instance,
+            &when,
+            &[],
+            &mut world(&mut input[..], [0, 0], 4),
+            &mut [],
+            &mut [],
+            &[],
+            &FrameContext::default(),
+            &mut world(&mut out[..], [1, 0], 3),
+        );
+        drawn.unwrap();
+        // The last column too.
+        assert_eq!(out.chunks(4).map(|p| p[1]).collect::<Vec<_>>(), [7; 6]);
         module.forget(instance);
     }
 

@@ -238,7 +238,7 @@ fn layer_hold_only(which: i32) -> bool {
     [22, 23, 28, 32, 56].contains(&which)
 }
 
-fn param_stream_type(def: &ae::PF_ParamDef) -> ae::AEGP_StreamType {
+pub(super) fn param_stream_type(def: &ae::PF_ParamDef) -> ae::AEGP_StreamType {
     let t = def.param_type;
     let one_d = [
         ae::PF_Param_SLIDER,
@@ -349,7 +349,11 @@ pub(super) fn param_value(
 }
 
 /// Parameter `index`'s value at layer seconds `t` (`None`: not known).
-fn param_value_at(frame: &FrameCall, index: usize, t: f64) -> Option<ae::AEGP_StreamVal2> {
+pub(super) fn param_value_at(
+    frame: &FrameCall,
+    index: usize,
+    t: f64,
+) -> Option<ae::AEGP_StreamVal2> {
     let eps = 0.5 * f64::from(frame.when.at.step.abs()) / f64::from(frame.when.at.scale.max(1));
     let def = frame.def_at(index, t, eps)?;
     param_value(&def, &frame.when, frame.layer_id(index))
@@ -1518,7 +1522,7 @@ pub(super) fn suite(version: i32) -> Option<*const std::ffi::c_void> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::host::{Call, World};
     use bae_aex_host::ipc::{
@@ -1558,7 +1562,7 @@ mod tests {
 
     /// A frame of an effect on layer 1 (whose position is (10, 20), keyed)
     /// with a slider keyed at 0 s (hold) and 1 s, and one closed mask.
-    fn with_frame<T>(f: impl FnOnce(&mut FrameCall) -> T) -> T {
+    pub(in crate::aegp) fn with_frame<T>(f: impl FnOnce(&mut FrameCall) -> T) -> T {
         let comp = [CompLayer {
             id: 1,
             start: 0.0,

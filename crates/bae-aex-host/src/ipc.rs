@@ -477,6 +477,12 @@ pub struct CompInfo {
     pub preserve_frame_rate: bool,
     /// The render's resolution as AE's downsample factor (1 full, 2 half).
     pub downsample: u32,
+    /// Its label colour, 0 none.
+    #[serde(default)]
+    pub label: i32,
+    /// Its comment in the Project panel.
+    #[serde(default)]
+    pub comment: String,
 }
 
 /// What the effect's parameters do over time, for AE's Param Utils suite:
@@ -727,6 +733,12 @@ pub struct SourceItem {
     pub has_video: bool,
     /// It has audio.
     pub has_audio: bool,
+    /// Its label colour, 0 none.
+    #[serde(default)]
+    pub label: i32,
+    /// Its comment in the Project panel.
+    #[serde(default)]
+    pub comment: String,
 }
 
 /// A layer stream's value (AEGP_LayerStream `which`), its components in
