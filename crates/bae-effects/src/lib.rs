@@ -44,6 +44,7 @@ pub mod effects;
 pub use categories::matte::fill::content_aware_fill;
 mod gpu;
 mod ink;
+mod kept_colors;
 mod module;
 mod obsolete;
 mod params;
@@ -198,8 +199,8 @@ impl Builtin {
             Implementation::Declarative(fx) => fx.clone(),
             Implementation::Rust(fx) => fx.clone(),
         };
-        if ink::draws_from_ink(&self.info.match_name) {
-            Arc::new(ink::FromInk(effect))
+        if ink::wraps(&self.info.match_name) {
+            Arc::new(ink::Told(effect))
         } else {
             effect
         }

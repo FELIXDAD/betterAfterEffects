@@ -7,7 +7,7 @@ use std::sync::Arc;
 use glam::DVec2;
 
 use bae_model::{EffectDef, PrimPath, Time};
-use bae_render::effect::{LayerDependency, MaskSelect};
+use bae_render::effect::{Colors, LayerDependency, MaskSelect, Transparency};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError};
 
 use crate::categories::distort;
@@ -216,10 +216,6 @@ impl Area {
     }
 }
 
-pub(crate) fn draws_from_ink(match_name: &str) -> bool {
-    FROM_INK.contains(&match_name)
-}
-
 /// Whether transparent pixels stay so with the controls at `params`.
 fn keeps_transparency(def: &EffectDef, params: &EffectParams<'_>) -> bool {
     let p = Params::new(def, params);
@@ -235,15 +231,102 @@ fn keeps_transparency(def: &EffectDef, params: &EffectParams<'_>) -> bool {
     }
 }
 
-/// An effect of [`FROM_INK`].
-pub(crate) struct FromInk(pub(crate) Arc<dyn Effect>);
+/// Effects that change a pixel's colour whatever its alpha.
+const PER_PIXEL: &[&str] = &[
+    "ADBE Black&White",
+    "ADBE CHANNEL MIXER",
+    "ADBE Color Balance (HLS)",
+    "ADBE Color Balance 2",
+    "ADBE Exposure2",
+    "ADBE Fill",
+    "ADBE Gamma/Pedestal/Gain2",
+    "ADBE HUE SATURATION",
+    "ADBE PhotoFilterPS",
+    "ADBE Tint",
+    "ADBE Tritone",
+    "ADBE Vibrance",
+];
 
-impl Effect for FromInk {
+/// Transitions, keys and mattes that take away alpha only.
+const ALPHA_ONLY: &[&str] = &[
+    "ADBE Block Dissolve",
+    "ADBE Color Key",
+    "ADBE Extract",
+    "ADBE Gradient Wipe",
+    "ADBE IRIS_WIPE",
+    "ADBE Linear Color Key2",
+    "ADBE Linear Wipe",
+    "ADBE Luma Key",
+    "ADBE Radial Wipe",
+    "ADBE Set Matte3",
+    "ADBE Venetian Blinds",
+    "CC Grid Wipe",
+    "CC Jaws",
+    "CS LineSweep",
+];
+
+/// The effects that say more than their own code does.
+pub(crate) fn wraps(match_name: &str) -> bool {
+    [FROM_INK, PER_PIXEL, ALPHA_ONLY]
+        .iter()
+        .any(|names| names.contains(&match_name))
+}
+
+/// What After Effects does to the colours under transparent pixels (26.2.1).
+fn transparency(def: &EffectDef, params: &EffectParams<'_>) -> Transparency {
+    let name = def.match_name.as_str();
+    let p = Params::new(def, params);
+    // Whether the colours, and whether the alpha, are left alone.
+    let (same_colors, same_alpha) = match name {
+        "ADBE Invert" => (p.popup(1) == 16, p.popup(1) != 16),
+        "ADBE Easy Levels2" => {
+            let c = levels::at(&p);
+            (
+                c[..4].iter().all(|c| *c == levels::DEFAULT),
+                c[4] == levels::DEFAULT,
+            )
+        }
+        // Spreading shows what is there; the matte view, nothing of it.
+        "ADBE Simple Choker" if p.popup(1) == 1 => (true, p.f(2) >= 0.0),
+        // The operations that end with more alpha than they began with.
+        "ADBE Minimax" if matches!(p.popup(3), 2 | 6) => {
+            (p.popup(3) == 6, !matches!(p.popup(1), 2 | 4))
+        }
+        // Red, Green, Blue and Alpha From.
+        "ADBE Shift Channels" => {
+            let from = [2, 3, 4, 1].map(|id| p.popup(id));
+            (from[..3] == [2, 3, 4], from[3] == 1)
+        }
+        _ if ALPHA_ONLY.contains(&name) => return Colors::Kept.into(),
+        _ if PER_PIXEL.contains(&name) => return Colors::PerPixel.into(),
+        _ => return Transparency::default(),
+    };
+    Transparency {
+        colors: match (same_colors, same_alpha) {
+            (true, _) => Colors::Kept,
+            (false, true) => Colors::PerPixel,
+            _ => Colors::Lost,
+        },
+        reveals: (!same_alpha).then(crate::kept_colors::put_back),
+    }
+}
+
+/// An effect of [`wraps`].
+pub(crate) struct Told(pub(crate) Arc<dyn Effect>);
+
+impl Effect for Told {
     fn ink_output(&self, params: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
+        if !FROM_INK.contains(&self.0.def().match_name.as_str()) {
+            return self.0.ink_output(params, ink);
+        }
         keeps_transparency(self.0.def(), params).then(|| {
             distort::cc::reach(Params::new(self.0.def(), params), ink)
                 .unwrap_or_else(|| self.0.output_bounds(params, ink))
         })
+    }
+
+    fn transparency(&self, params: &EffectParams<'_>) -> Transparency {
+        transparency(self.0.def(), params)
     }
 
     fn filters_transformed_vectors(&self, instance: &RenderEffect) -> bool {
@@ -349,6 +432,14 @@ impl Effect for FromInk {
 
     fn may_wait(&self) -> bool {
         self.0.may_wait()
+    }
+
+    fn traces_inputs(&self) -> bool {
+        self.0.traces_inputs()
+    }
+
+    fn starts_ahead(&self, params: &EffectParams<'_>) -> Vec<(Time, LayerDependency)> {
+        self.0.starts_ahead(params)
     }
 
     fn render(

@@ -766,6 +766,41 @@ impl LayerDependency {
     }
 }
 
+/// What an effect does to the colours under transparent pixels. After Effects
+/// keeps them (Linear Wipe takes a picture's alpha to nothing, Invert's Alpha
+/// brings the picture back); images here are premultiplied, so the graph brings
+/// them along where a later effect of the layer reveals them.
+#[derive(Clone, Default)]
+pub struct Transparency {
+    /// What becomes of them.
+    pub colors: Colors,
+    /// It can make transparent pixels visible: what puts their colours under
+    /// its input first, an effect that takes them from the image of its layer
+    /// ([`EncodeContext::effect_input`] at its own path, which is the layer's).
+    pub reveals: Option<std::sync::Arc<dyn Effect>>,
+}
+
+impl From<Colors> for Transparency {
+    fn from(colors: Colors) -> Self {
+        Self {
+            colors,
+            reveals: None,
+        }
+    }
+}
+
+/// [`Transparency::colors`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Colors {
+    /// Gone, or no longer where they were (a blur, a warp).
+    #[default]
+    Lost,
+    /// As they were: only the alpha changes.
+    Kept,
+    /// Each changed as if it were visible (a colour correction).
+    PerPixel,
+}
+
 /// How much of a referenced layer an effect reads (AE's layer popup).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub enum LayerStage {
@@ -983,6 +1018,12 @@ pub trait Effect: Send + Sync {
     /// ([`GpuImage::part`]) instead of copying it out first. Default: no.
     fn premultiplies_input(&self, _params: &EffectParams<'_>, _input: &GpuImage) -> bool {
         false
+    }
+
+    /// What it does to the colours under transparent pixels. Default: they are
+    /// lost, and it reveals none.
+    fn transparency(&self, _params: &EffectParams<'_>) -> Transparency {
+        Transparency::default()
     }
 
     /// The effect is in the comp a viewer shows: get ready to render it in
