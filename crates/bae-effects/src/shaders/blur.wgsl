@@ -357,7 +357,7 @@ fn upsample(@builtin(global_invocation_id) id: vec3<u32>) {
     store_dst(p, mix(mix(a, b, w.x), mix(c, d, w.x), w.y));
 }
 
-// ---- Nothing to blur, only `first` and `last` ----------------------------------
+// ---- Nothing to blur: a copy, with `first` and `last` --------------------------
 
 @compute @workgroup_size(8, 8, 1)
 fn still(@builtin(global_invocation_id) id: vec3<u32>) {

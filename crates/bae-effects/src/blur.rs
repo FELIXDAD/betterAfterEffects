@@ -1256,7 +1256,20 @@ impl Plan {
         input: &GpuImage,
     ) -> Result<GpuImage, RenderError> {
         let format = target.format();
+        if self.steps.is_empty() {
+            let copy = self.clone().or_copy(input);
+            return copy.encode_steps(target, input, None, None, format);
+        }
         self.encode_steps(target, input, None, None, format)
+    }
+
+    /// What a plan with nothing to blur (σ below a third of a texel) writes: its input.
+    fn or_copy(mut self, input: &GpuImage) -> Self {
+        if self.steps.is_empty() {
+            let still = Step::new("still", 0, None, input.rect, self.output);
+            self.steps.push(still);
+        }
+        self
     }
 
     /// [`Self::encode`] of `input`'s alpha alone: the same values, in the red
@@ -1298,19 +1311,16 @@ impl Plan {
     /// [`Self::encode_between`] of the colours `givers` gives the pixels of
     /// `input` (`last` reads their own).
     pub(crate) fn encode_given(
-        mut self,
+        self,
         target: &mut dyn EffectTarget,
         input: &GpuImage,
         givers: Option<&Givers>,
         pixels: &Pixels,
         args: &[[f32; 4]],
     ) -> Result<GpuImage, RenderError> {
-        if self.steps.is_empty() {
-            let still = Step::new("still", 0, None, input.rect, self.output);
-            self.steps.push(still);
-        }
         let format = target.format();
-        self.encode_steps(target, input, givers, Some((pixels, args)), format)
+        let plan = self.or_copy(input);
+        plan.encode_steps(target, input, givers, Some((pixels, args)), format)
     }
 
     fn encode_steps(
@@ -1323,6 +1333,9 @@ impl Plan {
     ) -> Result<GpuImage, RenderError> {
         let rt = gpu::runtime(target.gpu());
         let scale = input.pixel_scale;
+        // At half resolution an image has half as many texels as pixels: a plan over its
+        // pixels reads beyond its end ([`crate::common::whole`]).
+        debug_assert!(scale == 1.0, "a blur is planned in texels, not in pixels");
         let args = ends.map_or(&[][..], |(_, args)| args);
         let ends = |s: &Step| {
             ends.map(|(pixels, _)| Ends {

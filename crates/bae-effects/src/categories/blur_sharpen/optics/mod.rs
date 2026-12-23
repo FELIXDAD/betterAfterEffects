@@ -1,9 +1,9 @@
 pub(crate) mod definitions;
+use crate::{blur, common};
 use crate::effects::{
     blur::BLURRINESS_TO_SIGMA, image_grid, layer_input, sampled::Shader, spatial::dispatch,
 };
 use crate::{Builtin, EffectTarget, TargetEffect, params::Params, rust_builtin};
-use crate::{blur, common};
 use bae_model::EffectDef;
 use bae_render::{
     Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::LayerDependency,
@@ -275,10 +275,7 @@ impl Optics {
                     return Ok(input);
                 }
                 let map = map.as_ref().unwrap_or(&input);
-                let sigma = v.f(7) * p.scale * 0.4;
-                let smooth =
-                    blur::plan_gaussian(map.rect, [sigma; 2], blur::Edge::Repeat, map.rect)
-                        .encode(target, map)?;
+                let smooth = common::blurred(target, map, v.f(7) * p.scale * 0.8)?;
                 shader!("vector").dispatch_last(
                     target,
                     v,
