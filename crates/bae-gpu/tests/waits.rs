@@ -122,13 +122,10 @@ fn a_texture_deleted_while_another_thread_waits_stays_for_the_gpu() {
     let results = || {
         read.map_async(wgpu::MapMode::Read, .., |mapped| mapped.unwrap());
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let count = |at| {
-            let bytes = read.get_mapped_range(at..at + 4).unwrap();
-            u32::from_le_bytes(bytes[..].try_into().unwrap())
-        };
-        let counts = [count(0), count(4)];
+        let bytes = read.get_mapped_range(..).unwrap().to_vec();
         read.unmap();
-        counts
+        let counts = bytes.as_chunks::<4>().0.iter();
+        counts.map(|n| u32::from_le_bytes(*n)).collect::<Vec<_>>()
     };
     // As much as takes this GPU a quarter of a second.
     let numbers = texture(&gpu, |n| n);
