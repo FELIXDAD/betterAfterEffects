@@ -190,6 +190,7 @@ impl Builder<'_, '_> {
                 layers,
                 masks: Vec::new(),
                 samples: None,
+                pictures: usize::MAX,
             })),
             rect: output_rect,
             pixel_scale: scale,
