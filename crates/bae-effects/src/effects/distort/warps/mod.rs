@@ -5,7 +5,7 @@ pub(crate) use definitions::entries;
 
 use super::{layer, point};
 use crate::{
-    Builtin, EffectTarget, TargetEffect,
+    Builtin, EffectTarget, TargetEffect, drawn,
     effects::{image_grid, layer_input},
     gpu::{self, Resource, UniformWriter},
     ink::Area,
@@ -216,7 +216,7 @@ impl TargetEffect for Warp {
         let bytes = HEADER + if mesh || style { GRID_BYTES } else { 0 };
         let rt = gpu::runtime(target.gpu());
         let kernel = pipeline(&rt, target.format(), group)?;
-        let out = target.allocate(image_grid::pixel_rect(roi, grid), grid)?;
+        let out = drawn::output(target, &kernel, image_grid::pixel_rect(roi, grid), grid)?;
         let mut w = UniformWriter::with_size(bytes);
         image_grid::image_coords(&mut w, 0, input, grid);
         if let Some(img) = &back {
@@ -295,16 +295,12 @@ impl TargetEffect for Warp {
             }
         }
         let offset = gpu::push_uniform(&rt, &w);
-        let group = rt.bind_group(
-            &kernel,
-            &[
-                Resource::Uniform,
-                Resource::View(&input.view),
-                Resource::View(back.as_ref().map(|img| &img.view).unwrap_or(&input.view)),
-                Resource::View(&out.view),
-            ],
-        );
-        let pass = target.compute_pass();
+        let resources = [
+            Resource::Uniform,
+            Resource::View(&input.view),
+            Resource::View(back.as_ref().map(|img| &img.view).unwrap_or(&input.view)),
+            Resource::View(&out.view),
+        ];
         let [w, h] = roi.size();
         let size = if style {
             // Its groups of pixels start at multiples of 16.
@@ -313,7 +309,7 @@ impl TargetEffect for Warp {
             [0; 2]
         };
         let size = [w + size[0], h + size[1]];
-        gpu::dispatch(pass, &kernel, &group, &[offset], size);
+        drawn::run(target, &kernel, &resources, offset, &out, size);
         Ok(out)
     }
 }

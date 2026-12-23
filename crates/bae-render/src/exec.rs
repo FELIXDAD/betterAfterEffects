@@ -296,6 +296,16 @@ impl ImageAllocator for PoolAllocator<'_> {
         self.pool
             .acquire_written(self.device, format, rect, pixel_scale)
     }
+
+    fn allocate_drawn(
+        &mut self,
+        rect: IRect,
+        pixel_scale: f64,
+        format: wgpu::TextureFormat,
+    ) -> Result<GpuImage, RenderError> {
+        self.pool
+            .acquire_target(self.device, format, rect, pixel_scale)
+    }
 }
 
 /// Share whole-surface effect outputs between ROI requests in the renderer's
@@ -651,7 +661,7 @@ pub(crate) fn execute(
                     };
                     let scratch_needed = ops.iter().any(|op| ctx.needs_backdrop(c, op));
                     let scratch = if scratch_needed {
-                        Some(pool.acquire(device, format, px, node.pixel_scale)?)
+                        Some(pool.acquire_target(device, format, px, node.pixel_scale)?)
                     } else {
                         None
                     };
@@ -661,7 +671,8 @@ pub(crate) fn execute(
                         None
                     } else {
                         let (slots, size) = shadow::layout(&casters, &outputs);
-                        let atlas = pool.acquire(device, format, shadow::atlas_rect(size), 1.0)?;
+                        let atlas =
+                            pool.acquire_target(device, format, shadow::atlas_rect(size), 1.0)?;
                         ctx.blit_atlas(&mut encoder, &atlas, &slots, &outputs);
                         Some((atlas, slots))
                     };
@@ -849,7 +860,8 @@ pub(crate) fn execute(
                     MixCoverage::Weight(w) => (mix.base, Some(w)),
                 };
                 let images = [input(mix.base)?, input(mix.over)?, input(cover)?];
-                let target = pool.acquire(device, format, node_pixels(node), node.pixel_scale)?;
+                let target =
+                    pool.acquire_target(device, format, node_pixels(node), node.pixel_scale)?;
                 let mix = ctx.pipelines.mix();
                 adjust::encode(
                     &mut mix.lock(),
@@ -865,7 +877,7 @@ pub(crate) fn execute(
             }
             (NodeKind::Mesh(mesh), None) => {
                 let px = node_pixels(node);
-                let target = pool.acquire(device, format, px, node.pixel_scale)?;
+                let target = pool.acquire_target(device, format, px, node.pixel_scale)?;
                 // Only planes that pass behind a model read its depth.
                 let read = |op: &LayerOp| op.occlusion.is_some_and(|o| o.mesh.index() == index);
                 let depth_out = (mesh::samples(mesh, format) == 1
@@ -927,7 +939,8 @@ pub(crate) fn execute(
             (NodeKind::Sky(sky), None) => {
                 let e = &sky.environment;
                 let input = outputs[e.input.index()].clone();
-                let target = pool.acquire(device, format, node_pixels(node), node.pixel_scale)?;
+                let target =
+                    pool.acquire_target(device, format, node_pixels(node), node.pixel_scale)?;
                 let pipelines = ctx.pipelines.mesh();
                 mesh::encode_sky(
                     &mut pipelines.lock(),
@@ -977,7 +990,8 @@ pub(crate) fn execute(
                         None
                     } else {
                         let (slots, size) = shadow::layout(&casters, &outputs);
-                        let atlas = pool.acquire(device, format, shadow::atlas_rect(size), 1.0)?;
+                        let atlas =
+                            pool.acquire_target(device, format, shadow::atlas_rect(size), 1.0)?;
                         ctx.blit_atlas(&mut encoder, &atlas, &slots, &outputs);
                         Some((atlas, slots))
                     };

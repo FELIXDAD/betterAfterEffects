@@ -195,7 +195,12 @@ impl TargetEffect for Auto {
         let snap = self.mode == Mode::Color && v.b(5);
         let temporal = self.mode != Mode::Equalize && v.f(1) > 0.;
         let endpoints = temporal && !snap;
-        let out = target.allocate(image_grid::pixel_rect(roi, grid), grid)?;
+        let out = super::output(
+            target,
+            "auto_apply",
+            image_grid::pixel_rect(roi, grid),
+            grid,
+        )?;
         let mut u = UniformWriter::with_size(80);
         image_grid::image_coords(&mut u, 0, input, grid);
         u.i32s(32, &[roi.x0, roi.y0])

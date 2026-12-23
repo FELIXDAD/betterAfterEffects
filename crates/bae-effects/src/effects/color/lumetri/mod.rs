@@ -8,6 +8,7 @@ pub use secondary_curve::LumetriCurve;
 pub use key::lumetri_key_edits;
 
 use crate::blur::{self, Edge, Shape};
+use crate::drawn;
 use crate::effects::{
     image_grid,
     lut::{LutCache, LutSource},
@@ -495,17 +496,14 @@ fn render_pass(
     u.i32s(32, &[roi.x0, roi.y0]);
     let rt = gpu::runtime(target.gpu());
     let kernel = kernel(&rt, target.format(), basic)?;
-    let out = target.allocate(image_grid::pixel_rect(roi, grid), grid)?;
+    let out = drawn::output(target, &kernel, image_grid::pixel_rect(roi, grid), grid)?;
     let mut resources = vec![Resource::Uniform, Resource::View(&source.view)];
     if !basic {
         resources.push(Resource::View(&mask.unwrap_or(source).view));
     }
     resources.push(Resource::View(&out.view));
-    let bg = rt.bind_group(&kernel, &resources);
     let offset = gpu::push_uniform(&rt, &u);
-    let mut pass = target.encoder().begin_compute_pass(&Default::default());
-    gpu::dispatch(&mut pass, &kernel, &bg, &[offset], roi.size());
-    drop(pass);
+    drawn::run(target, &kernel, &resources, offset, &out, roi.size());
     Ok(out)
 }
 

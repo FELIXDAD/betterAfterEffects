@@ -12,6 +12,7 @@ use bae_render::{
 use crate::{
     EffectTarget, TargetEffect,
     blur::{self, Edge},
+    drawn,
     gpu::{self, Resource, UniformWriter},
     params::Params,
 };
@@ -270,7 +271,8 @@ impl Pass {
         let rt = gpu::runtime(target.gpu());
         let kernel =
             image_grid::kernel_with_inputs(&rt, target.format(), LABEL, SOURCE, UNIFORM_SIZE, 2)?;
-        let out = target.allocate(image_grid::pixel_rect(self.roi, self.grid), self.grid)?;
+        let rect = image_grid::pixel_rect(self.roi, self.grid);
+        let out = drawn::output(target, &kernel, rect, self.grid)?;
         let mut u = UniformWriter::with_size(UNIFORM_SIZE as usize);
         for (i, image) in images.into_iter().enumerate() {
             image_grid::image_coords(&mut u, i * 32, image, self.grid);
@@ -283,17 +285,13 @@ impl Pass {
             u.u32(96 + 4 * i, flag);
         }
         let offset = gpu::push_uniform(&rt, &u);
-        let group = rt.bind_group(
-            &kernel,
-            &[
-                Resource::Uniform,
-                Resource::View(&images[0].view),
-                Resource::View(&images[1].view),
-                Resource::View(&out.view),
-            ],
-        );
-        let pass = target.compute_pass();
-        gpu::dispatch(pass, &kernel, &group, &[offset], self.roi.size());
+        let resources = [
+            Resource::Uniform,
+            Resource::View(&images[0].view),
+            Resource::View(&images[1].view),
+            Resource::View(&out.view),
+        ];
+        drawn::run(target, &kernel, &resources, offset, &out, self.roi.size());
         Ok(out)
     }
 }

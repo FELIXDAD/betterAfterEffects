@@ -1,5 +1,6 @@
 //! Apply an embedded LUT with the reader, WGSL and texture data from bae-color.
 use super::image_grid;
+use crate::drawn;
 use crate::gpu::{self, Binding, Kernel, KernelKey, KernelSource, Resource, UniformWriter};
 use crate::{Builtin, EffectTarget, TargetEffect, catalog::DefBuilder, rust_builtin};
 use bae_color::LutDimension;
@@ -325,7 +326,12 @@ impl LutCache {
         };
         let values = &pass.values;
         let grid = image_grid::grid_scale(p, input);
-        let out = target.allocate(image_grid::pixel_rect(roi, grid), grid)?;
+        let out = drawn::output(
+            target,
+            &pass.kernel,
+            image_grid::pixel_rect(roi, grid),
+            grid,
+        )?;
         let rt = gpu::runtime(target.gpu());
         let mut w = UniformWriter::with_size(64 + values.len());
         image_grid::image_coords(&mut w, 0, input, grid);
@@ -341,11 +347,8 @@ impl LutCache {
             Resource::View(&out.view),
         ];
         resources.extend(pass.views.iter().map(Resource::View));
-        let group = rt.bind_group(&pass.kernel, &resources);
         let offset = gpu::push_uniform(&rt, &w);
-        let mut compute = target.encoder().begin_compute_pass(&Default::default());
-        gpu::dispatch(&mut compute, &pass.kernel, &group, &[offset], roi.size());
-        drop(compute);
+        drawn::run(target, &pass.kernel, &resources, offset, &out, roi.size());
         Ok(out)
     }
 }
