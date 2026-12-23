@@ -1,5 +1,6 @@
 mod block_dissolve;
 mod cc;
+mod iris_wipe;
 mod layer_wipes;
 use crate::Registry;
 
@@ -10,6 +11,7 @@ pub(crate) fn register(registry: &mut Registry) {
     cc::register(registry);
     registry.native(prewarm, [card_wipe(), cc_image_wipe()]);
     registry.native(block_dissolve::prewarm, [block_dissolve::builtin()]);
+    registry.native(iris_wipe::prewarm, [iris_wipe::builtin()]);
     registry.native(
         crate::effects::spatial::prewarm,
         crate::effects::spatial::definitions::transition(),
@@ -23,7 +25,6 @@ pub(crate) fn register(registry: &mut Registry) {
         &[embedded!(
             "transition",
             [
-                "shaders/iris_wipe.wgsl",
                 "shaders/cc_grid_wipe.wgsl",
                 "shaders/cc_light_wipe.wgsl",
                 "shaders/cc_radial_scalewipe.wgsl",
