@@ -7,7 +7,7 @@ use bae_model::effect::exr as settings;
 use crate::{
     Builtin, EffectTarget, Registry, TargetEffect,
     catalog::DefBuilder,
-    effects::{image_grid, layer_input},
+    effects::{image_grid, layer_input, sampled::Shader},
     gpu,
     params::Params,
     rust_builtin,
@@ -45,6 +45,7 @@ pub(crate) fn register(r: &mut Registry) {
 
 fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
     kernel::pipeline(rt, format)?;
+    NOTHING.kernel(rt, format)?;
     Ok(())
 }
 
@@ -57,6 +58,16 @@ fn entry(builder: DefBuilder, method: Method, slug: &str, zh: &str) -> Builtin {
         &["EXR", "3D 通道"],
     )
 }
+
+static NOTHING: Shader = Shader {
+    label: "bae.effects.channel_3d.nothing",
+    source: &[
+        bae_gpu::wgsl!("../effects/sampled.wgsl"),
+        "fn evaluate(p: vec2f) -> vec4f {
+    return vec4f(vec3f(0.0), fx_bilinear(input_tex, u.images[0], p, false).a);
+}",
+    ],
+};
 
 fn source(p: &EffectParams<'_>) -> Option<LayerDependency> {
     Some(LayerDependency {
@@ -104,12 +115,15 @@ impl TargetEffect for ChannelEffect {
         input: &GpuImage,
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
-        let channels = input.channels.clone().or_else(|| {
-            target
-                .effect_layer(&source(p)?)
-                .and_then(|im| im.channels.clone())
-        });
+        let footage = source(p).and_then(|dep| target.effect_layer(&dep)).cloned();
+        let channels = (input.channels.clone())
+            .or_else(|| footage.as_ref().and_then(|image| image.channels.clone()));
         let Some(channels) = channels.as_ref() else {
+            // EXtractoR draws black where the footage has no channels to choose from.
+            if self.method == Method::Routing && footage.is_some() && !roi.is_empty() {
+                let v = Params::new(&self.def, p);
+                return NOTHING.dispatch_last(target, v, roi, input, [None], [0, 0]);
+            }
             return Ok(input.clone());
         };
         if roi.is_empty() {

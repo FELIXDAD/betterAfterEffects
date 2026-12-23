@@ -577,20 +577,27 @@ fn mixed_frames(kind: Kind, p: &EffectParams<'_>, v: Params<'_>) -> Vec<(Time, f
     match kind {
         Kind::WideTime => {
             let (forward, backward) = (v.f(1).max(0.) as i64, v.f(2).max(0.) as i64);
-            let w = 1. / (forward + backward + 1) as f64;
+            // The frames count less the further away they are, evenly down to
+            // none one step past the last on their side (AE 26.2.1).
+            let side = |k: i64| (if k < 0 { backward } else { forward } + 1) as f64;
+            let weight = |k: i64| 1. - k.abs() as f64 / side(k);
+            let sum: f64 = (-backward..=forward).map(weight).sum();
             for k in -backward..=forward {
-                add(p.comp_time + Time::from_seconds(k as f64 * step), w);
+                let time = p.comp_time + Time::from_seconds(k as f64 * step);
+                add(time, weight(k) / sum);
             }
         }
         Kind::ForceBlur => {
             let n = v.f(1).max(1.) as i64;
-            let (angle, phase) = if v.b(2) {
-                (v.f(3), v.f(5))
-            } else {
-                (p.shutter_angle, p.shutter_phase)
+            // The comp's shutter is open only for layers with motion blur on. The
+            // first sample is where the shutter opens (AE 26.2.1).
+            let (angle, phase) = match (v.b(2), p.motion_blur) {
+                (true, _) => (v.f(3), v.f(5)),
+                (false, true) => (p.shutter_angle, p.shutter_phase),
+                (false, false) => (0., 0.),
             };
             for i in 0..n {
-                let at = phase / 360. + angle / 360. * (i as f64 + 0.5) / n as f64;
+                let at = phase / 360. + angle / 360. * i as f64 / n as f64;
                 add(p.comp_time + Time::from_seconds(at * step), 1. / n as f64);
             }
         }
