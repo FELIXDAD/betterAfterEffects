@@ -14,6 +14,7 @@ pub const COLOR: usize = 5;
 pub const CHECKBOX: usize = 6;
 pub const POPUP: usize = 7;
 pub const FLOAT: usize = 8;
+pub const PATH: usize = 14;
 pub const DATA: usize = 18;
 
 /// How many there are, the input layer too: `in_data` does not say it (0 in AE).

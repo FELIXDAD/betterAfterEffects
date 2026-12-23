@@ -9,6 +9,7 @@ mod aegp;
 mod callbacks;
 pub mod events;
 mod frames;
+mod masks;
 mod older;
 mod pixels;
 mod suites;
@@ -23,6 +24,7 @@ const GROUPS: &[Group] = &[
     ("pixels", pixels::ask),
     ("aegp", aegp::ask),
     ("older", older::ask),
+    ("masks", masks::ask),
 ];
 
 /// Does what an effect must at this command, then asks every group.

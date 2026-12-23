@@ -482,7 +482,7 @@ unsafe fn item(m: &Moment<'_>, s: &Suites, item: ae::AEGP_ItemH, at: &str) {
             ae::AEGP_ItemFlags,
             |v: &ae::AEGP_ItemFlags| format!("{v:#x}")
         );
-        get!(
+        let folder = get!(
             m,
             "AEGP Item Suite",
             at,
@@ -491,6 +491,72 @@ unsafe fn item(m: &Moment<'_>, s: &Suites, item: ae::AEGP_ItemH, at: &str) {
             ae::AEGP_ItemH,
             |v: &ae::AEGP_ItemH| null(*v)
         );
+        // What the root folder is.
+        if at == "comp" && !folder.is_null() {
+            let at = "root folder";
+            get!(
+                m,
+                "AEGP Item Suite",
+                at,
+                s.item,
+                AEGP_GetItemType(folder),
+                ae::AEGP_ItemType,
+                |v: &ae::AEGP_ItemType| *v as i32
+            );
+            get!(
+                m,
+                "AEGP Item Suite",
+                at,
+                s.item,
+                AEGP_GetItemID(folder),
+                ae::A_long,
+                |v: &ae::A_long| *v
+            );
+            get!(
+                m,
+                "AEGP Item Suite",
+                at,
+                s.item,
+                AEGP_GetItemLabel(folder),
+                ae::AEGP_LabelID,
+                |v: &ae::AEGP_LabelID| *v as i32
+            );
+            get!(
+                m,
+                "AEGP Item Suite",
+                at,
+                s.item,
+                AEGP_GetItemFlags(folder),
+                ae::AEGP_ItemFlags,
+                |v: &ae::AEGP_ItemFlags| format!("{:#x}", *v as u32)
+            );
+            get!(
+                m,
+                "AEGP Item Suite",
+                at,
+                s.item,
+                AEGP_GetItemParentFolder(folder),
+                ae::AEGP_ItemH,
+                |v: &ae::AEGP_ItemH| null(*v)
+            );
+            get!(
+                m,
+                "AEGP Item Suite",
+                at,
+                s.item,
+                AEGP_GetItemName(s.id, folder),
+                ae::AEGP_MemHandle,
+                |v: &ae::AEGP_MemHandle| s.text(*v)
+            );
+            let (mut w, mut h) = (7, 7);
+            let err = s.item.AEGP_GetItemDimensions.unwrap()(folder, &mut w, &mut h);
+            m.note(
+                "AEGP Item Suite.AEGP_GetItemDimensions",
+                at,
+                err,
+                format!("{w}x{h}"),
+            );
+        }
         get!(
             m,
             "AEGP Item Suite",
@@ -1019,6 +1085,20 @@ unsafe fn effects(m: &Moment<'_>, s: &Suites, l: ae::AEGP_LayerH, at: &str) {
             let err = s.effect.AEGP_GetEffectMatchName.unwrap()(key, name.as_mut_ptr());
             m.note(
                 "AEGP Effect Suite.AEGP_GetEffectMatchName",
+                &at,
+                err,
+                shown(&name),
+            );
+            let err = s.effect.AEGP_GetEffectName.unwrap()(key, name.as_mut_ptr());
+            m.note(
+                "AEGP Effect Suite.AEGP_GetEffectName",
+                &at,
+                err,
+                shown(&name),
+            );
+            let err = s.effect.AEGP_GetEffectCategory.unwrap()(key, name.as_mut_ptr());
+            m.note(
+                "AEGP Effect Suite.AEGP_GetEffectCategory",
                 &at,
                 err,
                 shown(&name),

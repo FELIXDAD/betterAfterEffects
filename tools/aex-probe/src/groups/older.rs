@@ -650,6 +650,31 @@ unsafe fn sequence(m: &mut Moment<'_>) {
                 show(h as ae::PF_Handle),
             );
         }
+        // A plug-in may ask for the state of its parameters as soon as it has an instance.
+        if (m.is(ae::PF_Cmd_SEQUENCE_SETUP as u32)
+            || m.is(ae::PF_Cmd_SEQUENCE_RESETUP as u32)
+            || drawn)
+            && let Ok(s) = m.suite::<ae::PF_ParamUtilsSuite3>(ae::kPFParamUtilsSuite, 3)
+        {
+            for index in [1, 2, 99] {
+                let mut state: ae::PF_State = zeroed();
+                crate::log::at(&format!("current state {index} {}", m.condition()));
+                let err = s.PF_GetCurrentState.unwrap()(
+                    m.i.effect_ref,
+                    index,
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    &mut state,
+                );
+                let zero = state.reservedAL.iter().all(|v| *v == 0);
+                m.note(
+                    "PF Param Utils Suite.PF_GetCurrentState",
+                    &format!("no times {index}"),
+                    err,
+                    if zero { "zeros" } else { "a state" },
+                );
+            }
+        }
         let Some(utils) = m.i.utils.as_ref() else {
             return;
         };
