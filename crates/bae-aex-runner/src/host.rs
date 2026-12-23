@@ -2000,6 +2000,40 @@ pub(crate) unsafe extern "C" fn checkout_param(
     effect_ref: ae::PF_ProgPtr,
     index: ae::PF_ParamIndex,
     what_time: ae::A_long,
+    time_step: ae::A_long,
+    time_scale: ae::A_u_long,
+    param: *mut ae::PF_ParamDef,
+) -> ae::PF_Err {
+    // SAFETY: as the plug-in's call.
+    let err = unsafe { checkout(effect_ref, index, what_time, time_step, time_scale, param) };
+    if err != ae::PF_Err_NONE as ae::PF_Err {
+        if trace::on() {
+            // SAFETY: called while the plug-in runs a command.
+            let defs = unsafe { running() }
+                .and_then(|c| c.frame.as_ref())
+                .map(|f| f.defs.len());
+            trace!(
+                "checkout_param {index} at {what_time}/{time_scale} refused ({err}), definitions {defs:?}"
+            );
+        }
+        // A definition the host did not fill is empty: plug-ins keep and free
+        // what they find there (Red Giant Universe).
+        // SAFETY: the plug-in's definition, or null; all-zero is a valid one.
+        if let Some(param) = unsafe { param.as_mut() } {
+            *param = unsafe { std::mem::zeroed() };
+        }
+    }
+    err
+}
+
+/// PF_CHECKOUT_PARAM's answer; what it fails leaves `param` to the caller.
+///
+/// # Safety
+/// As `checkout_param`.
+unsafe fn checkout(
+    effect_ref: ae::PF_ProgPtr,
+    index: ae::PF_ParamIndex,
+    what_time: ae::A_long,
     _time_step: ae::A_long,
     time_scale: ae::A_u_long,
     param: *mut ae::PF_ParamDef,
