@@ -583,7 +583,17 @@ fn what_old_versions_left_out_is_mended() {
     for entry in std::fs::read_dir(fixtures).unwrap() {
         let name = entry.unwrap().file_name().into_string().unwrap();
         if let Some(name) = name.strip_suffix(".aep.gz") {
-            assert!(mended(&fixture(name)).is_none(), "{name}");
+            let file = fixture(name);
+            let mut saved = mended(&file);
+            if name == "essential_groups" {
+                // BAE made its texts, and AE keeps their numbers: only they are new.
+                let mut same = saved.take().unwrap();
+                for at in text_numbers(&same) {
+                    same[at..at + 8].fill(0);
+                }
+                assert!(same == file);
+            }
+            assert!(saved.is_none(), "{name}");
             aes += 1;
         }
     }
@@ -781,6 +791,37 @@ fn shapes_and_paragraphs_are_mended_in_one_go() {
         merge_paragraphs(&mut new.clone()),
         merge_paragraphs(&mut written.clone())
     );
+}
+
+/// Where the first number of each text layer's texts is in `file`.
+fn text_numbers(file: &[u8]) -> Vec<usize> {
+    const START: &[u8] = b"btgupgui\0\0\0\x10";
+    let lists = file.windows(START.len()).enumerate();
+    let lists = lists.filter(|(_, w)| *w == START);
+    lists.map(|(at, _)| at + START.len()).collect()
+}
+
+/// The texts of 0.2.0 get numbers that are of what is in them, when saved again:
+/// AE shows the picture it has of a number, whatever the file says now.
+#[test]
+fn texts_known_by_their_place_get_new_numbers() {
+    use bae_interop_ae::aep::mended;
+    let written = written_by_bae("t6", &fixture("t6"));
+    assert!(mended(&written).is_none());
+    let at = text_numbers(&written);
+    assert!(at.len() > 5);
+    let mut old = written.clone();
+    for &at in &at {
+        assert!(written[at..at + 8] != [0; 8]);
+        old[at..at + 8].fill(0);
+    }
+    let new = mended(&old).unwrap();
+    assert_eq!(text_numbers(&new), at);
+    for &at in &at {
+        assert!(new[at..at + 8] != [0; 8]);
+        assert_eq!(new[at + 8..at + 16], written[at + 8..at + 16]);
+    }
+    assert!(mended(&new).is_none());
 }
 
 /// The script and the kind of outlines of BAE's fonts are put into its texts,

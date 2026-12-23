@@ -99,7 +99,7 @@ fn frame(out: &mut Vec<u8>, d: &TextDocument) {
 }
 
 /// A number of `data` that other data is most unlikely to have (FNV-1a).
-fn fingerprint(data: &[u8]) -> u64 {
+pub(in crate::aep) fn fingerprint(data: &[u8]) -> u64 {
     data.iter().fold(0xcbf2_9ce4_8422_2325, |n, b| {
         (n ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
     })
