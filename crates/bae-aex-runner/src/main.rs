@@ -548,7 +548,11 @@ const SETDOWN: std::time::Duration = std::time::Duration::from_secs(5);
 /// The effects BAE finds in AE's plug-in folders.
 fn scan_cli() -> u8 {
     let folders = bae_aex_host::scan::ae_folders();
-    let (found, skipped) = bae_aex_host::scan::scan(&folders);
+    let bae_aex_host::scan::Found {
+        effects: found,
+        skipped,
+        unread,
+    } = bae_aex_host::scan::scan(&folders);
     for f in &folders {
         println!("folder {}", f.display());
     }
@@ -572,6 +576,9 @@ fn scan_cli() -> u8 {
             e.path.display(),
             e.effect
         );
+    }
+    for (f, _) in &unread {
+        println!("says itself {}", f.display());
     }
     for s in &skipped {
         println!("skipped {s}");
