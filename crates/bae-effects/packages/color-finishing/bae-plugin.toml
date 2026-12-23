@@ -15,6 +15,7 @@ name = "CC Color Offset"
 category = "Color Correction"
 implementation = "wgsl"
 ae_match_names = ["CC Color Offset"]
+flags = ["keeps-alpha"]
 shader = "shaders/cc_color_offset.wgsl"
 
 [[effect.param]]

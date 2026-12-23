@@ -63,6 +63,11 @@ pub(crate) enum Variant {
     /// Those drawn whole, no smaller than their image: most of them.
     #[cfg(target_os = "macos")]
     WholeImage,
+    /// The two for one layer in a draw, its [`OneImage`] set before.
+    #[cfg(target_os = "macos")]
+    OneAffineImage,
+    #[cfg(target_os = "macos")]
+    OneWholeImage,
     /// Affine image shutter samples that all use bilinear filtering.
     #[cfg(target_os = "macos")]
     MotionImage,
@@ -112,6 +117,40 @@ pub(crate) struct DrawData {
     /// The first texel of the mask's window (x, y): `mask_uv` gives texels
     /// of the whole mask, its region holds the window.
     pub mask_window: [f32; 4],
+}
+
+/// What the fragments of a layer in a draw of its own read of its
+/// [`DrawData`], laid out like `struct OneImage` in `metal_image.wgsl`.
+#[cfg(target_os = "macos")]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub(crate) struct OneImage {
+    rect: [f32; 4],
+    sampling: [f32; 4],
+    mode: [u32; 4],
+    opacity: f32,
+    straight: u32,
+    levels: f32,
+    gamma: f32,
+    origin: [f32; 2],
+    pad: [u32; 2],
+}
+
+#[cfg(target_os = "macos")]
+impl OneImage {
+    pub fn of(draw: &DrawData) -> Self {
+        Self {
+            rect: draw.rect,
+            sampling: draw.src,
+            mode: draw.mode,
+            opacity: draw.target[2],
+            straight: u32::from(draw.mode[1] & flags::STRAIGHT != 0),
+            levels: draw.target[3],
+            gamma: draw.mask_val[2],
+            origin: [draw.fwd_x[3], draw.fwd_y[3]],
+            pad: [0; 2],
+        }
+    }
 }
 
 /// One motion-blur sample of a draw: target texel → input texel homography,
@@ -374,6 +413,16 @@ impl BlendKind {
     }
 }
 
+/// The layouts of the composite pipelines.
+#[derive(Clone)]
+struct CompositeLayouts {
+    /// The draw records and the textures of a draw.
+    draws: wgpu::PipelineLayout,
+    /// The same and a [`OneImage`].
+    #[cfg(target_os = "macos")]
+    one_image: wgpu::PipelineLayout,
+}
+
 /// Compiled pipelines and shared objects.
 pub(crate) struct Pipelines {
     module: wgpu::ShaderModule,
@@ -381,7 +430,7 @@ pub(crate) struct Pipelines {
     in_place: Option<wgpu::ShaderModule>,
     /// [`bae_gpu::GpuContext::loads_edge_texels`].
     load_edge_texels: bool,
-    layout: wgpu::PipelineLayout,
+    layouts: CompositeLayouts,
     pub draws_layout: wgpu::BindGroupLayout,
     pub textures_layout: wgpu::BindGroupLayout,
     area: Option<wgpu::ComputePipeline>,
@@ -537,7 +586,7 @@ impl Shared {
             module: b.module.clone(),
             in_place: b.in_place.clone(),
             load_edge_texels: b.load_edge_texels,
-            layout: b.layout.clone(),
+            layouts: b.layouts.clone(),
             draws_layout: b.draws_layout.clone(),
             textures_layout: b.textures_layout.clone(),
             area: None,
@@ -593,7 +642,7 @@ impl Shared {
         composite_pipeline(
             &self.device,
             module,
-            &base.layout,
+            &base.layouts,
             key,
             base.load_edge_texels,
         )
@@ -732,7 +781,7 @@ impl Shared {
             };
             #[cfg(target_os = "macos")]
             if blendable {
-                for variant in [Variant::WholeImage, Variant::AffineImage] {
+                for variant in Variant::IMAGES {
                     self.warm_one((format, BlendKind::Normal, variant));
                     self.warm_one((format, BlendKind::Screen, variant));
                     if shaded == BlendKind::InPlace {
@@ -814,7 +863,7 @@ impl bae_gpu::WarmUp for CompositorWarmUp {
                 Variant::Plain,
             ));
             #[cfg(target_os = "macos")]
-            for variant in [Variant::WholeImage, Variant::AffineImage] {
+            for variant in Variant::IMAGES {
                 shared.warm_one((wgpu::TextureFormat::Rgba16Float, BlendKind::Normal, variant));
             }
             return Ok(());
@@ -842,11 +891,32 @@ impl bae_gpu::WarmUp for CompositorWarmUp {
 /// The views of a texture bind group (src, matte, dst, mask, shadow).
 type TextureKey = [Option<wgpu::TextureView>; 5];
 
+#[cfg(target_os = "macos")]
 impl Variant {
+    /// The images' variants, in the order they are compiled.
+    const IMAGES: [Self; 4] = [
+        Self::OneWholeImage,
+        Self::WholeImage,
+        Self::OneAffineImage,
+        Self::AffineImage,
+    ];
+
     /// Whether draws of the same texture go in one call.
-    #[cfg(target_os = "macos")]
     pub(crate) fn batches_images(self) -> bool {
         matches!(self, Self::AffineImage | Self::WholeImage)
+    }
+
+    /// What draws one layer of these.
+    pub(crate) fn of_one(self) -> Self {
+        match self {
+            Self::AffineImage => Self::OneAffineImage,
+            Self::WholeImage => Self::OneWholeImage,
+            other => other,
+        }
+    }
+
+    fn is_one_image(self) -> bool {
+        matches!(self, Self::OneAffineImage | Self::OneWholeImage)
     }
 }
 
@@ -921,11 +991,18 @@ impl Pipelines {
                 },
             ],
         });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("bae-render.composite"),
-            bind_group_layouts: &[Some(&draws_layout), Some(&textures_layout)],
-            immediate_size: 0,
-        });
+        let layout = |immediate_size| {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("bae-render.composite"),
+                bind_group_layouts: &[Some(&draws_layout), Some(&textures_layout)],
+                immediate_size,
+            })
+        };
+        let layouts = CompositeLayouts {
+            draws: layout(0),
+            #[cfg(target_os = "macos")]
+            one_image: layout(std::mem::size_of::<OneImage>() as u32),
+        };
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("bae-render.linear"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -1035,7 +1112,7 @@ impl Pipelines {
             module,
             in_place,
             load_edge_texels: gpu.loads_edge_texels(),
-            layout,
+            layouts,
             draws_layout,
             textures_layout,
             area: None,
@@ -1169,7 +1246,7 @@ impl Pipelines {
                 None => composite_pipeline(
                     device,
                     &self.module,
-                    &self.layout,
+                    &self.layouts,
                     key,
                     self.load_edge_texels,
                 ),
@@ -1620,7 +1697,7 @@ fn in_place(composite: &str) -> String {
 fn composite_pipeline(
     device: &wgpu::Device,
     module: &wgpu::ShaderModule,
-    layout: &wgpu::PipelineLayout,
+    layouts: &CompositeLayouts,
     (format, kind, variant): CompositeKey,
     load_edge_texels: bool,
 ) -> wgpu::RenderPipeline {
@@ -1635,14 +1712,34 @@ fn composite_pipeline(
         #[cfg(target_os = "macos")]
         Variant::AffineImage | Variant::WholeImage => ("vs_image", "fs_image"),
         #[cfg(target_os = "macos")]
+        Variant::OneAffineImage | Variant::OneWholeImage if kind == BlendKind::InPlace => {
+            ("vs_image", "fs_one_image_mode")
+        }
+        #[cfg(target_os = "macos")]
+        Variant::OneAffineImage | Variant::OneWholeImage => ("vs_image", "fs_one_image"),
+        #[cfg(target_os = "macos")]
         Variant::MotionImage => ("vs_main", "fs_motion_image"),
     };
+    #[cfg(target_os = "macos")]
+    let layout = if variant.is_one_image() {
+        &layouts.one_image
+    } else {
+        &layouts.draws
+    };
+    #[cfg(not(target_os = "macos"))]
+    let layout = &layouts.draws;
     let constants = [
         ("LOAD_EDGE_TEXELS", f64::from(load_edge_texels)),
         #[cfg(target_os = "macos")]
-        ("CLIPPED", f64::from(variant != Variant::WholeImage)),
+        ("CLIPPED", f64::from(variant == Variant::AffineImage)),
         #[cfg(target_os = "macos")]
-        ("SHRUNK", f64::from(variant != Variant::WholeImage)),
+        (
+            "SHRUNK",
+            f64::from(!matches!(
+                variant,
+                Variant::WholeImage | Variant::OneWholeImage
+            )),
+        ),
     ];
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("bae-render.composite"),
@@ -1688,6 +1785,9 @@ mod tests {
         // 23 vec4s: the WGSL struct stride.
         assert_eq!(std::mem::size_of::<DrawData>(), 368);
         assert_eq!(std::mem::size_of::<SampleData>(), 48);
+        // 3 vec4s, 4 scalars and a vec2: `struct OneImage` in metal_image.wgsl.
+        #[cfg(target_os = "macos")]
+        assert_eq!(std::mem::size_of::<OneImage>(), 80);
         // 4 vec2s and 4 scalars: `struct Edge` in mask.wgsl.
         assert_eq!(std::mem::size_of::<EdgeData>(), 48);
         assert_eq!(std::mem::size_of::<MaskPassData>(), 112);

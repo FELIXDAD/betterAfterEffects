@@ -18,7 +18,7 @@ ae_match_names = ["ADBE Noise2"]
 keywords = ["noise"]
 shader = "shaders/noise.wgsl"
 identity_when = "params.amount_of_noise == 0"
-flags = ["non-param-vary"]
+flags = ["non-param-vary", "keeps-alpha"]
 
 [[effect.param]]
 id = 1
