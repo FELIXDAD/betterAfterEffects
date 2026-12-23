@@ -830,7 +830,7 @@ mod tests {
             fn FreeLibrary(module: *mut std::ffi::c_void) -> i32;
             fn GetModuleHandleA(name: *const u8) -> *mut std::ffi::c_void;
         }
-        let name = b"cabinet.dll\0".as_ptr();
+        let name = c"cabinet.dll".as_ptr().cast();
         // SAFETY: a library of Windows', loaded, let go of and looked for by name.
         unsafe {
             assert!(!LoadLibraryA(name).is_null());
