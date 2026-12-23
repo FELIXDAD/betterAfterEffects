@@ -1,5 +1,6 @@
 //! Obsolete AE identities keep their disk parameter schemas and render through the modern effect.
 mod color;
+mod keys;
 mod lightning;
 mod matte;
 mod noise_utility;
@@ -183,7 +184,6 @@ impl Definition {
 
 pub(super) fn register(r: &mut Registry) {
     r.prewarm.push(lightning::prewarm);
-    r.prewarm.push(matte::prewarm);
     let mut aliases = Vec::new();
     for target in &r.effects {
         noise_utility::register(target, &mut aliases);
@@ -195,6 +195,7 @@ pub(super) fn register(r: &mut Registry) {
         universe::register(target, &mut aliases);
     }
     r.effects.extend(aliases);
+    r.native(keys::prewarm, keys::builtins());
 }
 
 #[cfg(test)]

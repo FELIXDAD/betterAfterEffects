@@ -940,6 +940,20 @@ Common rule (applies to AE-FX-617…621): every Transition effect except Iris Wi
   | Spill Suppressor (溢出抑制器) | `ADBE Spill Suppressor` | 32 | — | Obsolete category in AE 2026: Color To Suppress, Suppression. |
   | Color Key (颜色键) | `ADBE Color Key` | 16 | — | Obsolete category: Key Color, Color Tolerance, Edge Thin, Edge Feather. |
   | Luma Key (亮度键) | `ADBE Luma Key` | 16 | — | Obsolete category: Key Type {Key Out Brighter, Key Out Darker, Key Out Similar, Key Out Dissimilar}, Threshold, Tolerance, Edge Thin, Edge Feather (matchNames `ADBE Luma Key-0001…0005` obs.). |
+
+  Color Key and Luma Key (AE 26.2.1; colours from 0 to 255). Colours, the key colour too, are rounded to whole steps, 255 at 8 bpc and 32768 at 16 and 32 bpc; the limits are not, so that at 16 bpc a colour can be just beside a limit that it is on at 8:
+
+  ```
+  Color Key: gone where |rgb - KeyColor| <= ColorTolerance        // length of the difference of the three
+  Luma Key:  Y = 0.3 R + 0.59 G + 0.11 B; gone where
+             Brighter Y > Threshold; Darker Y < Threshold;        // Tolerance does not count
+             Similar |Y - Threshold| < Tolerance; Dissimilar |Y - Threshold| > Tolerance
+  s = gone ? 0 : 1
+  EdgeThin n > 0: the least s, n < 0: the most, in the square of ±|n| pixels; beside the layer its edge goes on
+  EdgeFeather f > 0: along rows, then columns, a pixel at distance d counts exp(-2.4 t²) - exp(-2.4),
+             t = d / (f + 1), up to t = 1; divided by the sum over what is on the layer
+  out = src * s
+  ```
 - **Priority:** P2
 - **Owner:** bae-effects
 - **Notes:** Spill Suppressor, Color Key and Luma Key live in the Obsolete category in current AE (docsforadobe table) but older templates use them often; BAE should implement Color Key and Luma Key early since they are trivial threshold keys.
