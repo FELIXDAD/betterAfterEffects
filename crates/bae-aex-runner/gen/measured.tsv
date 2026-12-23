@@ -71,3 +71,35 @@ suite	PF World Suite	PF_DisposeWorld	20-aex-compat: a frame's clock, resolution 
 suite	PF World Suite	PF_GetPixelFormat	20-aex-compat: a frame's clock, resolution and rows
 suite	PF World Suite	new_world	20-aex-compat: a frame's clock, resolution and rows
 suite	PF World Suite	dispose_world	20-aex-compat: a frame's clock, resolution and rows
+suite	PF Sampling8 Suite	nn_sample	20-aex-compat: samples and iterate origins
+suite	PF Sampling8 Suite	subpixel_sample	20-aex-compat: samples and iterate origins
+suite	PF Sampling8 Suite	area_sample	20-aex-compat: samples and iterate origins
+suite	PF Sampling16 Suite	nn_sample16	20-aex-compat: samples and iterate origins
+suite	PF Sampling16 Suite	subpixel_sample16	20-aex-compat: samples and iterate origins
+suite	PF Sampling16 Suite	area_sample16	20-aex-compat: samples and iterate origins
+suite	PF SamplingFloat Suite	nn_sample_float	20-aex-compat: samples and iterate origins
+suite	PF SamplingFloat Suite	subpixel_sample_float	20-aex-compat: samples and iterate origins
+suite	PF SamplingFloat Suite	area_sample_float	20-aex-compat: samples and iterate origins
+suite	PF Iterate8 Suite	iterate	20-aex-compat: samples and iterate origins
+suite	PF Iterate8 Suite	iterate_origin	20-aex-compat: samples and iterate origins
+suite	PF Iterate8 Suite	iterate_origin_non_clip_src	20-aex-compat: samples and iterate origins
+suite	PF iterate16 Suite	iterate	20-aex-compat: samples and iterate origins
+suite	PF iterate16 Suite	iterate_origin	20-aex-compat: samples and iterate origins
+suite	PF iterate16 Suite	iterate_origin_non_clip_src	20-aex-compat: samples and iterate origins
+suite	PF iterateFloat Suite	iterate	20-aex-compat: samples and iterate origins
+suite	PF iterateFloat Suite	iterate_origin	20-aex-compat: samples and iterate origins
+suite	PF iterateFloat Suite	iterate_origin_non_clip_src	20-aex-compat: samples and iterate origins
+suite	PF Iterate8 Suite	iterate_lut	20-aex-compat: samples and iterate origins
+suite	PF Iterate8 Suite	iterate_generic	20-aex-compat: samples and iterate origins
+callback	in_data->utils	subpixel_sample	20-aex-compat: samples and iterate origins
+callback	in_data->utils	subpixel_sample16	20-aex-compat: samples and iterate origins
+callback	in_data->utils	area_sample	20-aex-compat: samples and iterate origins
+callback	in_data->utils	area_sample16	20-aex-compat: samples and iterate origins
+callback	in_data->utils	iterate	20-aex-compat: samples and iterate origins
+callback	in_data->utils	iterate16	20-aex-compat: samples and iterate origins
+callback	in_data->utils	iterate_origin	20-aex-compat: samples and iterate origins
+callback	in_data->utils	iterate_origin16	20-aex-compat: samples and iterate origins
+callback	in_data->utils	iterate_origin_non_clip_src	20-aex-compat: samples and iterate origins
+callback	in_data->utils	iterate_origin_non_clip_src16	20-aex-compat: samples and iterate origins
+callback	in_data->utils	iterate_lut	20-aex-compat: samples and iterate origins
+callback	in_data->utils	iterate_generic	20-aex-compat: samples and iterate origins

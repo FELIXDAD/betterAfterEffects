@@ -3697,13 +3697,14 @@ static FILL_MATTE_SUITE: std::sync::LazyLock<ae::PF_FillMatteSuite2> =
         premultiply_color_float: Some(premultiply_color_float),
     });
 
-/// The point's offset, `[0, 0]` when null.
+/// What of the source goes to the destination's (0, 0): `origin` is where the
+/// source's corner is in the destination (AE 26.2.1); null: at (0, 0).
 ///
 /// # Safety
 /// `origin` is null or a point.
 unsafe fn offset(origin: *const ae::PF_Point) -> [i32; 2] {
     // SAFETY: the caller guarantees the pointer.
-    unsafe { origin.as_ref() }.map_or([0, 0], |o| [o.h, o.v])
+    unsafe { origin.as_ref() }.map_or([0, 0], |o| [-o.h, -o.v])
 }
 
 macro_rules! iterate_origin {
@@ -3883,26 +3884,48 @@ fn sample_world(world: &ae::PF_EffectWorld, x: f64, y: f64, smooth: bool) -> [f3
     })
 }
 
-/// The pixels of `world` (straight colour) within `rx`, `ry` of (`x`, `y`)
-/// averaged by their alpha (the nearest one when that box holds none);
-/// outside counts as transparent. Premultiplied colour.
-fn area_world(world: &ae::PF_EffectWorld, x: f64, y: f64, rx: f64, ry: f64) -> [f32; 4] {
-    let (x0, x1) = ((x - rx).ceil() as i32, (x + rx).floor() as i32);
-    let (y0, y1) = ((y - ry).ceil() as i32, (y + ry).floor() as i32);
-    if x1 < x0 || y1 < y0 {
-        return sample_world(world, x, y, false);
+/// The nearest pixel of `world` as it is, a transparent one's colour too, half
+/// ways the later one; outside nothing (AE 26.2.1).
+fn nearest_pixel(world: &ae::PF_EffectWorld, x: ae::PF_Fixed, y: ae::PF_Fixed) -> [f32; 4] {
+    let [x, y] = [x, y].map(|v| ((i64::from(v) + 0x8000) >> 16) as i32);
+    if x < 0 || y < 0 || x >= world.width || y >= world.height {
+        return [0.0; 4];
     }
-    let mut sum = [0.0f32; 4];
-    for py in y0..=y1 {
-        for px in x0..=x1 {
-            let p = sample_world(world, f64::from(px), f64::from(py), false);
+    // SAFETY: (x, y) is inside the world.
+    unsafe { load_pixel(world, x, y) }
+}
+
+/// The box of `world` (straight colour) from `rx`, `ry` before (`x`, `y`) to as
+/// much after it, each pixel by how much of it is inside and by its alpha; at least
+/// a pixel large, and nothing with a radius of 0 (AE 26.2.1). Outside counts as
+/// transparent. Premultiplied colour.
+fn area_world(world: &ae::PF_EffectWorld, x: f64, y: f64, rx: f64, ry: f64) -> [f32; 4] {
+    if rx <= 0.0 || ry <= 0.0 {
+        return [0.0; 4];
+    }
+    let (rx, ry) = (rx.max(0.5), ry.max(0.5));
+    // The pixels an interval touches, inside `size`, and how much of pixel `i` it has.
+    let touched = |at: f64, r: f64, size: i32| {
+        let (from, to) = ((at - r + 0.5).floor(), (at + r + 0.5).ceil());
+        (from.max(0.0) as i32)..(to.min(f64::from(size)) as i32)
+    };
+    let part = |at: f64, r: f64, i: i32| {
+        let i = f64::from(i);
+        ((at + r).min(i + 0.5) - (at - r).max(i - 0.5)).max(0.0)
+    };
+    let mut sum = [0.0f64; 4];
+    for py in touched(y, ry, world.height) {
+        let row = part(y, ry, py);
+        for px in touched(x, rx, world.width) {
+            // SAFETY: (px, py) is inside the world.
+            let p = premultiplied(unsafe { load_pixel(world, px, py) });
+            let share = row * part(x, rx, px);
             for k in 0..4 {
-                sum[k] += p[k];
+                sum[k] += share * f64::from(p[k]);
             }
         }
     }
-    let n = ((x1 - x0 + 1) * (y1 - y0 + 1)) as f32;
-    sum.map(|v| v / n)
+    sum.map(|v| (v / (4.0 * rx * ry)) as f32)
 }
 
 #[derive(Clone, Copy)]
@@ -3933,13 +3956,15 @@ unsafe fn sample_into<P>(
     let Some(world) = (unsafe { p.src.as_ref() }) else {
         return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
-    let (x, y) = (unfixed(x), unfixed(y));
-    let v = match how {
-        Sampling::Nearest => sample_world(world, x, y, false),
-        Sampling::Bilinear => sample_world(world, x, y, true),
-        Sampling::Area => area_world(world, x, y, unfixed(p.x_radius), unfixed(p.y_radius)),
-    };
-    *out = pixel(straight(v));
+    let (fx, fy) = (unfixed(x), unfixed(y));
+    *out = pixel(match how {
+        Sampling::Nearest => nearest_pixel(world, x, y),
+        Sampling::Bilinear => straight(sample_world(world, fx, fy, true)),
+        Sampling::Area => {
+            let (rx, ry) = (unfixed(p.x_radius), unfixed(p.y_radius));
+            straight(area_world(world, fx, fy, rx, ry))
+        }
+    });
     ae::PF_Err_NONE as ae::PF_Err
 }
 
@@ -8340,13 +8365,141 @@ pub(crate) mod tests {
         w
     }
 
+    /// The picture of the questions AE 26.2.1 was asked.
+    fn asked_picture(width: i32, height: i32, format: u32) -> ae::PF_EffectWorld {
+        // SAFETY: all-zero is a valid PF_EffectWorld.
+        let mut w: ae::PF_EffectWorld = unsafe { std::mem::zeroed() };
+        make_world(width, height, format, &mut w);
+        for (y, x) in (0..height).flat_map(|y| (0..width).map(move |x| (y, x))) {
+            let part = |v: i32| v.rem_euclid(256) as f32 / 255.0;
+            let alpha = [1.0, 0.4, 1.0, 0.0, 0.8][((x + 2 * y) % 5) as usize];
+            let (green, blue) = (y * 53 + x * 7 + 90, 200 - x * 31 - y * 17);
+            let pixel = [alpha, part(x * 61 + 20), part(green), part(blue)];
+            // SAFETY: (x, y) is inside the world.
+            unsafe { store_pixel(&w, x, y, pixel) };
+        }
+        w
+    }
+
+    #[test]
+    fn samples_are_as_ae_takes_them() {
+        let mut w = asked_picture(5, 4, ARGB64);
+        // SAFETY: all-zero is valid sampling parameters; the source is set.
+        let mut params: ae::PF_SampPB = unsafe { std::mem::zeroed() };
+        params.src = &raw mut w;
+        let took = |out: ae::PF_Pixel16| [out.alpha, out.red, out.green, out.blue];
+        // SAFETY: all-zero is a pixel; the parameters have a valid world.
+        unsafe {
+            for (x, y, ae) in [
+                // (Half a pixel before the first one is still that one.)
+                (-0.5, -0.5, [32768, 2570, 11565, 25700]),
+                (0.0, 0.0, [32768, 2570, 11565, 25700]),
+                (0.5, 0.5, [0, 10409, 19275, 19532]),
+                (1.25, 2.75, [32768, 10409, 0, 15163]),
+                (4.5, 3.5, [0; 4]),
+            ] {
+                let mut out = std::mem::zeroed();
+                nn_sample16(std::ptr::null_mut(), fixed(x), fixed(y), &params, &mut out);
+                assert_eq!(took(out), ae, "nearest {x},{y}");
+            }
+            for ([rx, ry, x, y], ae) in [
+                ([1.0, 1.0, 2.0, 2.0], [20480, 18874, 20591, 13220]),
+                ([1.0, 1.0, 0.0, 0.0], [13926, 3492, 13674, 24589]),
+                ([1.5, 1.0, 2.25, 1.0], [20343, 19374, 21101, 13888]),
+                ([2.0, 1.25, 1.5, 1.5], [23429, 14465, 21195, 16340]),
+                ([0.5, 0.5, -0.5, 1.0], [16384, 2570, 18376, 23516]),
+                ([0.25, 0.25, 2.25, 1.0], [27853, 20553, 20439, 14377]),
+                ([1.0, 3.0, 4.5, 3.5], [3823, 1028, 8206, 4461]),
+                ([0.0, 0.0, 2.0, 2.0], [0; 4]),
+            ] {
+                (params.x_radius, params.y_radius) = (fixed(rx), fixed(ry));
+                let mut out = std::mem::zeroed();
+                area_sample16(std::ptr::null_mut(), fixed(x), fixed(y), &params, &mut out);
+                assert_eq!(took(out), ae, "{rx},{ry} around {x},{y}");
+            }
+            free_world(&mut w);
+        }
+    }
+
+    /// The source's corner goes to the origin, in the destination's pixels (AE
+    /// 26.2.1, with a source of 3 x 2 and a destination of 5 x 4).
+    #[test]
+    fn iterate_origin_is_where_the_source_goes() {
+        type Seen = std::sync::Mutex<Vec<(i32, i32, u8)>>;
+        unsafe extern "C" fn look(
+            refcon: *mut c_void,
+            x: ae::A_long,
+            y: ae::A_long,
+            from: *mut ae::PF_Pixel,
+            _: *mut ae::PF_Pixel,
+        ) -> ae::PF_Err {
+            // SAFETY: the refcon is the list; `from` is a pixel.
+            unsafe {
+                (*refcon.cast::<Seen>())
+                    .lock()
+                    .unwrap()
+                    .push((x, y, (*from).blue))
+            };
+            0
+        }
+        let (mut src, mut dst) = (asked_picture(3, 2, ARGB32), asked_picture(5, 4, ARGB32));
+        let mut seen = |h: i32, v: i32, all: bool| {
+            let list = Seen::default();
+            let f = if all {
+                iterate_origin_non_clip8
+            } else {
+                iterate_origin8
+            };
+            let origin = ae::PF_Point { h, v };
+            let refcon = std::ptr::from_ref(&list).cast_mut().cast();
+            // SAFETY: valid worlds, a point and the list.
+            unsafe {
+                let (null, area) = (std::ptr::null_mut(), std::ptr::null());
+                f(
+                    null,
+                    0,
+                    4,
+                    &mut src,
+                    area,
+                    &origin,
+                    refcon,
+                    Some(look),
+                    &mut dst,
+                );
+            }
+            let mut list = list.into_inner().unwrap();
+            list.sort_by_key(|(x, y, _)| (*y, *x));
+            list
+        };
+        let ae = [
+            (1, 1, 200),
+            (2, 1, 169),
+            (3, 1, 138),
+            (1, 2, 183),
+            (2, 2, 152),
+            (3, 2, 121),
+        ];
+        assert_eq!(seen(1, 1, false), ae);
+        let ae = [(0, 0, 169), (1, 0, 138), (0, 1, 152), (1, 1, 121)];
+        assert_eq!(seen(-1, 0, false), ae);
+        // Every pixel, nothing where the source is not.
+        let every = seen(1, 1, true);
+        assert_eq!(every.len(), 20);
+        assert_eq!((every[0], every[6]), ((0, 0, 0), (1, 1, 200)));
+        // SAFETY: made by `make_world`.
+        unsafe {
+            free_world(&mut src);
+            free_world(&mut dst);
+        }
+    }
+
     #[test]
     fn samples_blend_between_pixel_centres_and_fade_outside() {
         let mut w = black_white();
         // SAFETY: all-zero is valid sampling parameters; the source is set.
         let mut params: ae::PF_SampPB = unsafe { std::mem::zeroed() };
         params.src = &raw mut w;
-        params.x_radius = fixed(1.0);
+        (params.x_radius, params.y_radius) = (fixed(1.0), fixed(0.5));
         let sample = |f: unsafe extern "C" fn(
             ae::PF_ProgPtr,
             ae::PF_Fixed,
@@ -8370,7 +8523,7 @@ pub(crate) mod tests {
         // Fading out, white stays white (straight colour, weighed by alpha).
         assert_eq!(sample(subpixel_sample8, 1.5), (128, 255));
         assert_eq!(sample(nn_sample8, 0.4), (255, 0));
-        // Pixels 0 and 1 are within 1 of 0.5.
+        // Half of what is within 1 of 0.5 is pixel 0, half pixel 1.
         assert_eq!(sample(area_sample8, 0.5), (255, 128));
         // SAFETY: `w` was made by `make_world`.
         unsafe { free_world(&mut w) };

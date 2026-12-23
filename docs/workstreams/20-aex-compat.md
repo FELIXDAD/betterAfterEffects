@@ -345,6 +345,10 @@
     - `GLOBAL_SETUP`、`PARAMS_SETUP` 时还没有图层，`SEQUENCE_SETDOWN` 时已经没有了：时间、步长、分辨率、宽高比、画质都是 0。
     - 像素的行：每行补到 64 字节的整数倍。checkout 图层的一部分时，给的是整张图里的那一块，行宽是整张图的，不另外拷贝。还回去（checkin）以后 AE 就把这张图放掉了，再读会崩。
     - 新建的像素世界：宽高要在 1 到 30000 之间，否则报 516；16 位的标志是 `0x1000001`，32 位是 `0x2000000`；宽高比是 0/0；dispose 后整个结构清零。
+  - **取样和 iterate_origin（samples and iterate origins）**：自己写的探针插件在 AE 26.2.1 里问来的，三种位深一样。
+    - `area_sample`：以 (x, y) 为中心、左右各 `x_radius`、上下各 `y_radius` 的方框，每个像素按它落在框里的面积和透明度算；图外当透明。半径不到半个像素按半个算，是 0 就什么都没有。`area` 不影响结果。
+    - `nn_sample`：四舍五入到最近的像素，正好一半取后一个（-0.5 是第 0 个）；像素照原样给，透明像素的颜色也留着。`subpixel_sample` 以前就一样。
+    - `iterate_origin`、`iterate_origin_non_clip_src`：`origin` 是源图左上角在目标图里的位置，目标的 (x, y) 对着源的 (x - h, y - v)。
   - **查插件为什么崩**：`BAE_AEX_TRACE=calls`（Windows x64、苹果芯片）记下插件对宿主的每一次调用：套件和函数名、参数、返回值、写出去的值；崩溃那行写明最后调的是哪个函数，Windows 上再记一行寄存器。很慢，只用来查问题。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
