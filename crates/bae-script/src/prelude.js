@@ -557,7 +557,55 @@
     frameRate: { get: function () { return this._i().frameRate; } },
     frameDuration: { get: function () { var r = this._i().frameRate; return r > 0 ? 1 / r : 0; } },
     hasVideo: { get: function () { return true; } },
+    // The comps with a layer of it, in the project's order.
+    usedIn: {
+      get: function () {
+        var item = this._p;
+        return projectItems().filter(function (row) {
+          return row.type === "comp" && itemInfo(row.path).layers.some(function (l) { return layerInfo(l.path).source === item; });
+        }).map(itemFromRow);
+      },
+    },
+    // Viewer guides: horizontal (0) or vertical (1), at a pixel.
+    guides: {
+      get: function () {
+        return guidesOf(this).map(function (g) { return { orientationType: g[0], positionType: 0, position: g[1] }; });
+      },
+    },
+    addGuide: {
+      value: function (orientation, position) {
+        if (typeof position !== "number") throw new Error("After Effects error: Unable to call \u201caddGuide\u201d because of parameter 2. The argument is not a number.");
+        return setGuides(this, guidesOf(this).concat([[orientation === 1 ? 1 : 0, position]])) - 1;
+      },
+    },
+    removeGuide: {
+      value: function (index) {
+        var guides = guidesOf(this);
+        if (!guides[index]) throw new Error("After Effects error: There is no guide " + index + " to remove.");
+        guides.splice(index, 1);
+        setGuides(this, guides);
+      },
+    },
+    setGuide: {
+      value: function (position, index) {
+        var guides = guidesOf(this);
+        if (!guides[index]) throw new Error("After Effects error: There is no guide " + index + ".");
+        guides[index][1] = Number(position);
+        setGuides(this, guides);
+      },
+    },
   });
+  function guidesOf(item) {
+    var flat = item._i().guides || [], out = [];
+    for (var i = 0; i + 1 < flat.length; i += 2) out.push([flat[i], flat[i + 1]]);
+    return out;
+  }
+  function setGuides(item, guides) {
+    var flat = [];
+    guides.forEach(function (g) { flat.push(g[0], g[1]); });
+    H("invoke", { id: "attr.set", params: { path: item._p, attr: "guides", value: { type: "float_list", value: flat } } });
+    return guides.length;
+  }
 
   function FootageItem(path) { return once(this, path, AVItem); }
   FootageItem.prototype = derive(AVItem.prototype, {
@@ -835,6 +883,23 @@
       },
     },
     markerProperty: { get: function () { return markerProperty(this); } },
+    hasAudio: { get: function () { return itemHasAudio(this); } },
+    // The top camera there is at the comp's time.
+    activeCamera: {
+      get: function () {
+        var rows = this._i().layers;
+        for (var i = 0; i < rows.length; i++) {
+          if (rows[i].kind !== "camera") continue;
+          var camera = layerFromRow(rows[i]);
+          if (camera.active) return camera;
+        }
+        return null;
+      },
+    },
+    frameTime: {
+      get: function () { return Math.round(this.time * this.frameRate); },
+      set: function (v) { this.time = Math.round(Number(v)) / this.frameRate; },
+    },
   });
 
   // ---- properties -----------------------------------------------------------
@@ -1775,15 +1840,30 @@
     get selected() { return selection().has(this._p); },
     set selected(v) { layerSetter("selected").call(this, !!v); },
     get nullLayer() { return this._i().kind === "null"; },
-    get hasVideo() { var k = this._i().kind; return k !== "null" && k !== "camera" && k !== "light" && k !== "audio"; },
-    get isNameSet() { return true; },
+    get hasVideo() { var k = this._i().kind; return k !== "camera" && k !== "light" && k !== "audio"; },
+    get isNameSet() { return this.isNameFromSource !== true; },
+    // The comp's time.
+    get time() { return this.containingComp.time; },
+    get active() { return this.activeAtTime(this.time); },
     get comment() { return this._i().comment || ""; },
     set comment(v) { H("setLayer", { path: this._p, field: "comment", value: String(v) }); },
     get containingComp() { return new CompItem(this._i().comp); },
     get parent() { return mkLayer(this._i().parent); },
     set parent(l) { layerSetter("parent").call(this, l ? l : null); },
     setParentWithJump: function (l) { layerSetter("parentJump").call(this, l ? l : null); },
-    activeAtTime: function (t) { var i = this._i(); return i.enabled && t >= i.inPoint && t < i.outPoint; },
+    activeAtTime: function (t) { return this._i().enabled && shownAt(this, t); },
+    // The part from `time` on is a new layer above this one, and selected.
+    splitLayer: function (time) {
+      var i = this._i();
+      if (!(time > i.inPoint && time < i.outPoint))
+        throw new Error("After Effects error: Unable to call \u201csplitLayer\u201d because of parameter 1. The layer is not active at " + time +
+          ". The value should be between " + i.inPoint + " and " + i.outPoint + ".");
+      var made = H("invoke", { id: "layer.split", params: { layers: [this._p], time: Math.round(time * 705600000) } });
+      var later = mkLayer((made.paths || made.layers)[0]);
+      this.selected = false;
+      later.selected = true;
+      return later;
+    },
     remove: function () { H("deleteLayer", { path: this._p }); },
     duplicate: function () { return mkLayer(H("duplicateLayer", { path: this._p })); },
     moveToBeginning: function () { H("moveLayer", { path: this._p, index: 0 }); },
@@ -1851,6 +1931,19 @@
     });
   });
 
+  // Within the layer's time, and not left out by the solo switches of others.
+  function shownAt(layer, t) {
+    var i = layer._i();
+    if (!(t >= i.inPoint && t < i.outPoint)) return false;
+    return i.solo || !itemInfo(i.comp).layers.some(function (l) { return layerInfo(l.path).solo; });
+  }
+  function itemHasAudio(item) {
+    if (item instanceof FootageItem) return item._i().hasAudio;
+    return item._i().layers.some(function (l) {
+      var i = layerInfo(l.path);
+      return i.audioEnabled && !!i.source && itemHasAudio(mkItem(i.source));
+    });
+  }
   function timeRemap(layer) { return new Property(layer._p, "time_remap", "Time Remap", "ADBE Time Remapping", layer); }
   function AVLayer(path) { return once(this, path, Layer); }
   var MATTES = { none: 5012, alpha: 5013, alpha_inverted: 5014, luma: 5015, luma_inverted: 5016 };
@@ -1889,6 +1982,14 @@
     motionBlur: { get: function () { return this._i().motionBlur; }, set: function (v) { layerSetter("motionBlur").call(this, !!v); } },
     collapseTransformation: { get: function () { return this._i().collapseTransformation; }, set: function (v) { layerSetter("collapseTransformation").call(this, !!v); } },
     audioEnabled: { get: function () { return this._i().audioEnabled; }, set: function (v) { layerSetter("audioEnabled").call(this, !!v); } },
+    hasAudio: { get: function () { var s = this.source; return !!s && itemHasAudio(s); } },
+    audioActive: { get: function () { return this.audioActiveAtTime(this.time); } },
+    audioActiveAtTime: { value: function (t) { return this.audioEnabled && this.hasAudio && shownAt(this, t); } },
+    // BAE gives a new layer its source's name.
+    isNameFromSource: { get: function () { var s = this.source; return this.nullLayer || !!s && s.name === this.name; } },
+    canSetCollapseTransformation: { get: function () {
+      return ["solid", "null", "footage", "pre_comp", "adjustment"].indexOf(this._i().kind) >= 0;
+    } },
     environmentLayer: { get: function () { return this._i().environmentLayer; }, set: function (v) { layerSetter("environmentLayer").call(this, !!v); } },
     quality: enumMember("quality", 4612, ["wireframe", "draft", "best"],
       function (l) { return l._i().quality; }, function (l, v) { layerSetter("quality").call(l, v); }),
