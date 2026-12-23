@@ -20,8 +20,11 @@ BAE 读 AE 用的插件文件夹，装给 AE 的插件不用再装一次。它�
 | 插件 | 情况 |
 | --- | --- |
 | 蓝宝石（S_Glow、S_WarpChroma 等） | 能用，画面上的手柄也能拖。和 AE 26.2.1 的画面对过（Mac，默认参数）：197 个效果里 190 个逐像素一样，7 个最多差 1 级。图层面板里还没有手柄；经过摄像机的 3D 图层，手柄的位置不带透视 |
-| Deep Glow 2、FMT Glyph Flow | 能用，自绘的控件和预设菜单也能用 |
-| 24 个 CC 效果（CC Particle World、CC Bubbles、CC Star Burst、CC Rain 等） | 装了 AE 的电脑上用 AE 自己的插件，和 AE 一致。插件自己算得慢，1080p 一帧从几毫秒到 200 多毫秒，第一遍播放会慢。没装 AE 的，用 BAE 自带的，和 AE 差别较大。每个效果差多少、多快，见[对照表](../effects/ae-accuracy.md) |
+| Deep Glow、Deep Glow 2 | 能用，自绘的控件和预设菜单也能用。装了它时，辉光由 BAE 自己的显卡算法画：4K 一帧几毫秒，插件自己要 160 多毫秒，和插件画的平均差 0.2 级左右。用到 Lens Iris、Lens Dirt、Clamp Chroma 或遮罩图层时，仍由插件画。想全部交给插件，在 **首选项 ▸ 预览 ▸ 插件** 里关掉“Deep Glow 用 BAE 的算法（更快）”，预览和导出都跟着变。工程里存的还是插件的名字和参数，存回 `.aep` 在 AE 里照样能用 |
+| FMT Glyph Flow | 能用，自绘的控件和预设菜单也能用 |
+| Red Giant Universe | 能用。0.2.2 和更早的版本播放到第 2 帧起会让插件进程崩溃；存成 `.aep` 后，内部名很长的三十多个效果会让 AE 打不开工程。这一版都修好了 |
+| 23 个 CC 效果（CC Particle World、CC Bubbles、CC Star Burst、CC Rain、CC Mr. Mercury 等） | 装了 AE 的电脑上用 AE 自己的插件，和 AE 一致。插件自己算得慢，1080p 一帧从几毫秒到 200 多毫秒，第一遍播放会慢。没装 AE 的，用 BAE 自带的，和 AE 差别较大。每个效果差多少、多快，见[对照表](../effects/ae-accuracy.md) |
+| CC Sphere、CC Power Pin、CC Radial Fast Blur、CC Wide Time、CC Force Motion Blur、CC Glass Wipe、CC Threshold、CC Color Offset、CC Tiler、CC RepeTile、CC Ripple Pulse、CC Time Blend、CC Time Blend FX | BAE 自己画，装不装 AE 都和 AE 一样（平均差 1 级左右，CC RepeTile 的随机拼贴除外），比 AE 的插件快得多 |
 | Element 3D 等把数据存在参数以外的插件 | 插件能读到工程里的数据，改过的也会存下来，能撤消。Element 3D 本身还没有试过 |
 | L3tt3rM4pp3r2、Pixel Sorter 4 | 0.2.1 和更早的版本，在 Windows 上新加到图层上会崩溃，画面上没有效果 |
 | Swarm Builder | 要加在和合成一样大的 2D 调整图层上，下面有别的图层。0.2.1 和更早的版本动画那一段没有画面 |
@@ -37,7 +40,7 @@ BAE 读 AE 用的插件文件夹，装给 AE 的插件不用再装一次。它�
 
 - **左下角写着“1 个插件没能载入”**：点“查看原因”，里面写着是哪一个、为什么。
 - **Mac 提示插件被拦住**：从网上下载的插件没有放行。到“系统设置 → 隐私与安全性”里允许它，再重新启动 BAE。
-- **效果里没有运动模糊**：有的插件自己算运动模糊，要看镜头和图层在前后时刻的位置。BAE 现在只给这一帧的，画面照常出来，但没有这部分模糊。
+- **效果里没有运动模糊**：自己算运动模糊的插件（S_WarpTransform、S_Grid、CC Bubbles 等），要图层的运动模糊开关和合成的“启用运动模糊”都开着才有模糊，和 AE 一样。
 - **画面上没有效果**：插件这一帧没渲染成时，显示的是没加效果的画面。导出时，警告里会写明是哪个效果、哪些帧。
 - **怀疑插件让 BAE 不稳定**：用安全模式启动，它不加载任何插件，见[崩溃修复与安全模式](crash-recovery.md#安全模式)。
 
