@@ -32,6 +32,8 @@ pub struct Target {
     pub(super) duration: Time,
     /// Where the artwork's pictures go.
     pub(super) pictures: PathBuf,
+    /// Where in the comp its layers begin, if not at the start.
+    pub(super) start: Option<Time>,
     /// Pasting is one undo step with what made the comp.
     pub undo_group: Option<UndoGroup>,
 }
@@ -52,8 +54,17 @@ impl Target {
             frame_rate: info.frame_rate,
             duration: info.duration,
             pictures: super::pictures::folder(None),
+            start: None,
             undo_group: None,
         })
+    }
+
+    /// Its layers begin at the playhead and end with the comp.
+    #[must_use]
+    pub fn at_playhead(self, session: &SharedSession) -> Self {
+        let at = session.lock().time(&self.comp);
+        let start = Some(at).filter(|at| (Time::ZERO..self.duration).contains(at));
+        Target { start, ..self }
     }
 
     /// Its pictures go beside `project`, where that is saved.
@@ -119,11 +130,23 @@ impl Placement {
     pub(super) fn new(job: &Arc<Job>, copied: &Copied, mut target: Target) -> Result<Self, String> {
         target.undo_group.get_or_insert_with(UndoGroup::new);
         let artwork = artwork_layers(copied, target.size, &job.placing);
-        let artwork = artwork.map_err(|e| e.to_string())?;
+        let mut artwork = artwork.map_err(|e| e.to_string())?;
         if artwork.layers.is_empty() {
             return Err("there is nothing to see in it".into());
         }
         job.step("layers");
+        if let Some(start) = target.start {
+            for layer in &mut artwork.layers {
+                let times = [
+                    ("start_time", start),
+                    ("in_point", start),
+                    ("out_point", target.duration),
+                ];
+                let times =
+                    times.map(|(k, t)| (k.to_owned(), AttrSpec::with_value(Value::Time(t))));
+                layer.spec.attrs.extend(times);
+            }
+        }
         let mut sheets = Vec::new();
         let last = sheet(job, artwork, &target, &mut sheets)?;
         let main = &mut sheets[last];

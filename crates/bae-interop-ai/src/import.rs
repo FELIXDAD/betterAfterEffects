@@ -482,7 +482,7 @@ pub(crate) struct Place {
     pub size: [f64; 2],
     /// The artboards; what is on one is where it is on that, in the middle of the comp.
     pub boards: Vec<kurbo::Rect>,
-    /// Scales each artboard to the size of the comp.
+    /// Scales each artboard to the size of the comp. Else its corner is the comp's.
     pub fit: bool,
 }
 
@@ -498,12 +498,11 @@ impl Place {
         let area = |b: &&kurbo::Rect| (on(b) * 1e3) as u64;
         match self.boards.iter().max_by_key(area).filter(|b| on(b) > 0.0) {
             Some(b) => {
+                if !self.fit {
+                    return ([at[0] - b.x0, at[1] - b.y0], 1.0);
+                }
                 let [w, h] = self.size;
-                let scale = if self.fit {
-                    (w / b.width()).min(h / b.height())
-                } else {
-                    1.0
-                };
+                let scale = (w / b.width()).min(h / b.height());
                 let from = b.center();
                 let x = (at[0] - from.x) * scale + w / 2.0;
                 let y = (at[1] - from.y) * scale + h / 2.0;
@@ -661,6 +660,17 @@ impl<'s, 'o> Planner<'s, 'o> {
                     run.push(item);
                 }
                 AiItem::Path(_) => run.push(item),
+            }
+            // What blends does so with all that is below, as a layer of its own.
+            if self.nest
+                && let AiItem::Path(AiPath { blend, .. }) | AiItem::Group(AiGroup { blend, .. }) =
+                    item
+                && *blend != BlendMode::Normal
+                && let Some(alone) = run.pop()
+            {
+                flush(&mut run, &mut Vec::new(), &mut units);
+                run.push(alone);
+                flush(&mut run, &mut lifted, &mut units);
             }
         }
         flush(&mut run, &mut lifted, &mut units);

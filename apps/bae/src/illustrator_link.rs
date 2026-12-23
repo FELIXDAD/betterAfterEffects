@@ -10,7 +10,7 @@
 //! - `hello`: is BAE there, which project and comp are open, and whether macOS would ask before
 //!   BAE reads the clipboard (`clipboard`: `free`, `asks`, `denied`);
 //! - `prepare`: before the copy; keeps what is on the clipboard;
-//! - `paste` (`flat`, `fit`, `centered`): with the copy, not after it: BAE sees that there is
+//! - `paste` (`flat`, `fit`, `centered`, `comp`): with the copy, not after it: BAE sees that there is
 //!   something new and asks for it at once. Other programs that watch the clipboard ask
 //!   Illustrator for a picture of it, which takes half a second, and who comes later waits.
 //!   Answers when the layers are there;
@@ -85,6 +85,9 @@ struct Request {
     fit: bool,
     #[serde(default)]
     centered: bool,
+    /// The artboard goes into a comp of its own.
+    #[serde(default)]
+    comp: bool,
     /// `one`, `objects` or `board`: pictures instead of layers to edit.
     #[serde(default)]
     pictures: Option<String>,
@@ -443,9 +446,10 @@ impl Arrival {
 
 fn paste(shared: &Arc<Shared>, asked: &Request) -> Progress {
     let placing = Placing {
-        fit: if asked.fit { Fit::Whole } else { Fit::Middle },
+        fit: if asked.fit { Fit::Whole } else { Fit::Corner },
         flat: asked.flat,
         centered: asked.centered,
+        board: asked.comp,
     };
     let job = Job::new(placing);
     *lock(&shared.copy) = Word::Copying(Instant::now());
@@ -550,7 +554,9 @@ impl Ask {
                 }));
             }
             Ask::Target { size, reply } => {
-                let mut target = Target::of(document.stage(), session);
+                // At the playhead, as the panel does it in After Effects.
+                let mut target =
+                    Target::of(document.stage(), session).map(|t| t.at_playhead(session));
                 if target.is_none() {
                     let group = UndoGroup::new();
                     let [width, height] = size.map(|v| v.round().clamp(4.0, 30_000.0) as u32);

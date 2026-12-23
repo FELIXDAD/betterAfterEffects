@@ -47,6 +47,7 @@ pub use doc::{
     AiDocument, AiGroup, AiImage, AiItem, AiLayer, AiPath, AiText, Artboard, SourceFormat,
 };
 pub use error::Error;
+pub use native::Board;
 pub use import::{
     ARTBOARDS_FOLDER, ATTR_ARTBOARD, COMPS_FOLDER, ImportOptions, ImportPlan, ImportReport,
     TextMode, ae_gradient_colors, blend_token, plan_import, write_vector_contents,

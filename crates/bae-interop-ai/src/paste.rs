@@ -7,12 +7,13 @@
 //! (each object by its own artboard); else, and where another program copied, the whole keeps
 //! its arrangement around the middle of the comp, 1 pt = 1 px.
 
-use bae_model::{PrimPath, PrimTree, Stage};
+use bae_model::{AttrSpec, PrimPath, PrimSpec, PrimTree, PrimType, Stage, Value};
 use bae_vector::BlendMode;
 
 use crate::doc::{AiDocument, AiGroup, AiImage, AiItem, AiLayer, Artboard, SourceFormat};
 use crate::error::Error;
-use crate::import::{ImportOptions, Place, Planner, grown};
+use crate::import::{ImportOptions, Place, Planner, grown, sanitize_name};
+use crate::native::Board;
 
 /// With more objects than this an Illustrator layer becomes one shape layer: a comp of
 /// thousands of layers helps nobody.
@@ -46,25 +47,25 @@ pub struct Copied {
     /// One page around the selection.
     pub doc: AiDocument,
     /// Illustrator's artboards, where the page is among them.
-    pub boards: Vec<kurbo::Rect>,
+    pub boards: Vec<Board>,
 }
 
 impl Copied {
     /// The artboard most of the artwork is on.
-    fn board(&self) -> Option<kurbo::Rect> {
+    fn board(&self) -> Option<&Board> {
         let [w, h] = self.doc.artboards.first()?.size;
         let page = kurbo::Rect::new(0.0, 0.0, w, h);
-        let on = |b: &&kurbo::Rect| {
-            let common = b.intersect(page);
+        let on = |b: &&Board| {
+            let common = b.rect.intersect(page);
             common.width().max(0.0) * common.height().max(0.0)
         };
         let boards = self.boards.iter();
-        boards.max_by(|a, b| on(a).total_cmp(&on(b))).copied()
+        boards.max_by(|a, b| on(a).total_cmp(&on(b)))
     }
 
     /// The size of that artboard.
     pub fn board_size(&self) -> Option<[f64; 2]> {
-        self.board().map(|b| [b.width(), b.height()])
+        self.board().map(|b| [b.rect.width(), b.rect.height()])
     }
 }
 
@@ -75,10 +76,7 @@ pub fn read_native(native: &[u8]) -> Result<Copied, String> {
     let lacks = || native.lacks().unwrap_or("nothing to see").to_owned();
     let (mut doc, boards) = native.document().ok_or_else(lacks)?;
     doc.source = SourceFormat::Clipboard;
-    Ok(Copied {
-        doc,
-        boards: boards.into_iter().map(|b| b.rect).collect(),
-    })
+    Ok(Copied { doc, boards })
 }
 
 /// Reads the PDF Illustrator (or another vector program) copied. `native`: Illustrator's own
@@ -98,10 +96,7 @@ pub fn read_clipboard(
         .and_then(crate::native::read)
         .and_then(|n| crate::native::arrange(&n, &mut doc))
         .unwrap_or_default();
-    Ok(Copied {
-        doc,
-        boards: boards.into_iter().map(|b| b.rect).collect(),
-    })
+    Ok(Copied { doc, boards })
 }
 
 /// How artwork goes into a comp.
@@ -112,6 +107,9 @@ pub struct Placing {
     pub flat: bool,
     /// A layer's anchor point is in its middle, not at the artboard's corner.
     pub centered: bool,
+    /// All of it is one layer, a comp as large as the artboard and named after it: of several
+    /// artboards each is one.
+    pub board: bool,
 }
 
 /// What of the artboard there is in the comp.
@@ -121,8 +119,8 @@ pub enum Fit {
     SameShape,
     /// All of it, as large as goes into the comp.
     Whole,
-    /// Its middle, 1 pt = 1 px.
-    Middle,
+    /// As much as there is room for from its corner on, 1 pt = 1 px.
+    Corner,
 }
 
 impl Default for Placing {
@@ -131,6 +129,7 @@ impl Default for Placing {
             fit: Fit::SameShape,
             flat: false,
             centered: true,
+            board: false,
         }
     }
 }
@@ -161,7 +160,7 @@ impl Copied {
                 vec![(None, area, page.layers.clone())]
             }
             Pictures::Board => {
-                let area = self.board().unwrap_or(whole);
+                let area = self.board().map_or(whole, |b| b.rect);
                 vec![(None, area, page.layers.clone())]
             }
             Pictures::Objects => {
@@ -190,7 +189,7 @@ impl Copied {
                         artboards: vec![board],
                         ..self.doc.clone()
                     },
-                    boards: vec![area + by],
+                    boards: vec![Board::unnamed(area + by)],
                 },
             }
         };
@@ -225,7 +224,63 @@ pub fn artwork_layers(
     size: [f64; 2],
     placing: &Placing,
 ) -> Result<Artwork, Error> {
-    layers_within(copied, size, placing, 0)
+    match copied.board().filter(|_| placing.board) {
+        Some(board) => board_layer(copied, board, size, placing),
+        None => layers_within(copied, size, placing, 0),
+    }
+}
+
+/// The layer that shows `board` in a comp of its own.
+fn board_layer(
+    copied: &Copied,
+    board: &Board,
+    size: [f64; 2],
+    placing: &Placing,
+) -> Result<Artwork, Error> {
+    let own = [board.rect.width(), board.rect.height()].map(|v| v.round().clamp(4.0, 30_000.0));
+    let inside = Placing {
+        fit: Fit::Corner,
+        board: false,
+        ..*placing
+    };
+    let artwork = layers_within(copied, own, &inside, 0)?;
+    let (middle, scale) = match placing.fit {
+        Fit::Corner => (own, 1.0),
+        Fit::SameShape | Fit::Whole => (size, (size[0] / own[0]).min(size[1] / own[1])),
+    };
+    let name = match board.name.trim() {
+        "" => "Artboard",
+        name => name,
+    };
+    let half = |v: [f64; 2]| Value::Vec3([v[0] / 2.0, v[1] / 2.0, 0.0]);
+    let attrs = [
+        ("kind", Value::Enum("pre_comp".into())),
+        ("name", Value::String(name.to_owned())),
+        ("transform:anchor_point", half(own)),
+        ("transform:position", half(middle)),
+        (
+            "transform:scale",
+            Value::Vec3([scale * 100.0, scale * 100.0, 100.0]),
+        ),
+    ];
+    let mut spec = PrimSpec::def(PrimType::LAYER);
+    let attrs = attrs.map(|(k, v)| (k.to_owned(), AttrSpec::with_value(v)));
+    spec.attrs.extend(attrs);
+    let layer = PrimTree {
+        name: sanitize_name(name),
+        spec,
+        children: Vec::new(),
+    };
+    let comp = NestedComp {
+        name: name.to_owned(),
+        size: own.map(|v| v as u32),
+        artwork,
+    };
+    Ok(Artwork {
+        comps: vec![(layer.name.clone(), comp)],
+        layers: vec![layer],
+        ..Artwork::default()
+    })
 }
 
 /// Comps in comps deeper than this are taken apart.
@@ -247,7 +302,8 @@ fn layers_within(
     let stage = Stage::default();
     let mut plan = Planner::new(&stage, &options);
     let objects: usize = board.layers.iter().map(|l| l.items.len()).sum();
-    plan.own_layers = placing.flat || objects <= OWN_LAYERS;
+    // In a group's comp shapes next to each other are one layer.
+    plan.own_layers = placing.flat || depth == 0 && objects <= OWN_LAYERS;
     plan.recentre = placing.centered;
     let nest = !placing.flat && depth < MAX_COMPS;
     plan.nest = nest;
@@ -258,16 +314,16 @@ fn layers_within(
         x.is_finite()
             && match placing.fit {
                 Fit::SameShape => (x - y).abs() <= 0.005 * x.min(y),
-                Fit::Whole | Fit::Middle => true,
+                Fit::Whole | Fit::Corner => true,
             }
     };
     plan.place = Place {
         around,
         size,
-        fit: placing.fit != Fit::Middle,
+        fit: placing.fit != Fit::Corner,
         boards: (copied.boards.iter())
+            .map(|b| b.rect)
             .filter(|b| fits(b))
-            .copied()
             .collect(),
     };
     for layer in board.layers.iter().filter(|l| l.visible) {
@@ -292,7 +348,7 @@ fn layers_within(
         let mut board = Artboard::new("", [group.area.width(), group.area.height()]);
         board.layers = vec![inside];
         let alone = Copied {
-            boards: vec![group.area + by],
+            boards: vec![Board::unnamed(group.area + by)],
             doc: AiDocument {
                 artboards: vec![board],
                 ..AiDocument::default()

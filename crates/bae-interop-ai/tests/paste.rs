@@ -545,7 +545,29 @@ fn artwork_is_placed_as_the_panel_says() {
     };
     assert_eq!(place(Fit::Whole, false), [[400.0, 400.0]]);
     assert_eq!(place(Fit::Whole, true), [[760.0, 560.0], [40.0, 240.0]]);
-    assert_eq!(place(Fit::Middle, true), [[490.0, 440.0], [310.0, 360.0]]);
+    assert_eq!(place(Fit::Corner, true), [[190.0, 90.0], [10.0, 10.0]]);
+    // The artboard as a comp of its own: its name and size, as large as goes into the comp.
+    let board = |fit| {
+        let placing = Placing {
+            fit,
+            board: true,
+            ..Placing::default()
+        };
+        let art = artwork_layers(&copied, [800.0, 600.0], &placing).unwrap();
+        let ([layer], [(shows, comp)]) = (&art.layers[..], &art.comps[..]) else {
+            panic!("{art:?}")
+        };
+        assert_eq!(
+            (&layer.name, &*comp.name, comp.size),
+            (shows, "A", [200, 100])
+        );
+        assert_eq!(comp.artwork.layers.len(), 1);
+        assert_eq!(position(&comp.artwork.layers[0]), [100.0, 50.0]);
+        (position(layer), value(layer, "transform:scale").clone())
+    };
+    let scaled = |by| Value::Vec3([by, by, 100.0]);
+    assert_eq!(board(Fit::Whole), ([400.0, 300.0], scaled(400.0)));
+    assert_eq!(board(Fit::Corner), ([100.0, 50.0], scaled(100.0)));
 }
 
 /// Bytes in the lines of a comment, as Illustrator packs its texts.
@@ -859,6 +881,29 @@ fn artwork_is_cut_into_pictures() {
         paths(&objects[1].copied)[0].subpaths[0].vertices[0],
         [0.0, 20.0]
     );
+}
+
+/// In a group's comp shapes next to each other are one layer; what blends has its own, and so
+/// has what comes after something else.
+#[test]
+fn shapes_side_by_side_in_a_group_are_one_layer() {
+    let clipped = format!("q|{SQUARE}|f|10 10 m|10 30 L|30 30 L|h|W|n|Q|9 () XW");
+    let art = format!(
+        "0 0 0 0 1 0 0 Xa|u|{SQUARE}|f|{SQUARE}|f|{clipped}|0 1 0 0 0 Xy|{SQUARE}|f|\
+         1 0.5 0 0 0 Xy|{SQUARE}|f|0 1 0 0 0 Xy|{SQUARE}|f|{SQUARE}|f|U|9 () XW"
+    );
+    let copied = read_native(native("", &art).as_bytes()).unwrap();
+    let art = layers_in(&copied, [200.0, 200.0]).unwrap();
+    let layers = &art.comps[0].1.artwork.layers;
+    let shapes = |l: &PrimTree| {
+        let contents = l.children.iter().find(|c| c.name == "contents").unwrap();
+        (
+            contents.children.len(),
+            l.spec.attrs.contains_key("blend_mode"),
+        )
+    };
+    let expected = [(2, false), (1, true), (1, false), (1, false), (2, false)];
+    assert_eq!(layers.iter().map(shapes).collect::<Vec<_>>(), expected);
 }
 
 /// Taken apart, every path is a layer with the clips of the groups it was in.

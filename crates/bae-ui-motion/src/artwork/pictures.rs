@@ -7,7 +7,7 @@ use std::io::{self, BufWriter};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use bae_interop_ai::{AiImage, Copied, Fit, Pictures, Placing};
+use bae_interop_ai::{AiImage, Board, Copied, Fit, Pictures, Placing};
 use bae_model::{AuthorId, Command, CommandError, FrameRate, PrimPath, Stage, Time, Value};
 use bae_motion::ImportFile;
 use bae_ui::Invocation;
@@ -153,7 +153,10 @@ impl Job {
             let mut alone = piece.copied;
             // The comp is a whole number of pixels: the artboard as much larger.
             let board = kurbo::Rect::new(0.0, 0.0, size[0] / scale, size[1] / scale);
-            alone.boards = vec![board];
+            alone.boards = vec![Board {
+                name: String::new(),
+                rect: board,
+            }];
             let (stage, comp) = self.scratch(&alone, size, target)?;
             let drawn = draw(&stage, &comp)?;
             // The area leaves room for letters that may be wide.
@@ -207,10 +210,12 @@ impl Job {
             frame_rate: FrameRate::from_fps(30.0),
             duration: Time::from_seconds(1.0),
             pictures: target.pictures.clone(),
+            start: None,
             undo_group: None,
         };
         let job = Job::new(Placing {
             fit: Fit::Whole,
+            board: false,
             ..self.placing
         });
         let placement = Placement::new(&job, copied, inside)?;
