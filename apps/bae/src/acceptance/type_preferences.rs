@@ -48,14 +48,20 @@ fn character_menu_uses_preview_size_and_recent_font_count() {
             _ => false,
         })
     };
-    while !preview(&h, 20.0) {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "font samples did not appear"
-        );
-        settle(&mut h);
-        std::thread::sleep(std::time::Duration::from_millis(15));
-    }
+    // They are drawn in the background, and once more after another test opened
+    // a project with fonts of its own: all of them share one list of fonts.
+    let wait_for_preview = |h: &mut Ui, height: f32| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
+        while !preview(h, height) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "font samples did not appear"
+            );
+            settle(h);
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+    };
+    wait_for_preview(&mut h, 20.0);
     let small = gap(&h);
     h.get_by_role_and_label(egui::accesskit::Role::Button, second)
         .click();
@@ -77,7 +83,7 @@ fn character_menu_uses_preview_size_and_recent_font_count() {
     open(&mut h);
     assert!(find_text(&h, "Recent Fonts").is_none());
     assert!(gap(&h) > small + 10.0);
-    assert!(preview(&h, 42.0));
+    wait_for_preview(&mut h, 42.0);
 }
 
 #[test]
