@@ -1832,6 +1832,10 @@ impl ExecCtx<'_> {
     ) -> Result<bool, RenderError> {
         let device = self.gpu.device();
         let tsize = target.texture_size();
+        // The part of the texture that is the node's image.
+        #[cfg(target_os = "macos")]
+        let canvas = IRect::from_size(node.rect.width(), node.rect.height())
+            .intersect(&IRect::from_size(tsize[0], tsize[1]));
         let mut planned: Vec<Planned> = Vec::with_capacity(ops.len());
         let mut samples: Vec<SampleData> = Vec::new();
         let mut lighting: Vec<[f32; 4]> = Vec::new();
@@ -2007,8 +2011,7 @@ impl ExecCtx<'_> {
             } else {
                 Variant::Plain
             };
-            // Metal can supply the affine image parameters from the vertex
-            // stage rather than fetching the full draw record for each fragment.
+            // Metal has shorter shaders for affine images.
             #[cfg(target_os = "macos")]
             let variant = if self.gpu.adapter_info().backend == wgpu::Backend::Metal
                 && variant == Variant::Plain
@@ -2025,7 +2028,11 @@ impl ExecCtx<'_> {
                 // Batching uses one hardware scissor. Keep each instance's
                 // original region in the unused matte slot.
                 data.matte = [bounds.x0, bounds.y0, bounds.x1, bounds.y1].map(|v| v as f32);
-                Variant::AffineImage
+                if data.src[2] >= 1.0 && data.src[3] >= 1.0 && data.stays_within(&bounds, &canvas) {
+                    Variant::WholeImage
+                } else {
+                    Variant::AffineImage
+                }
             } else if self.gpu.adapter_info().backend == wgpu::Backend::Metal
                 && variant == Variant::Motion
                 && kind == BlendKind::Normal
@@ -2185,10 +2192,10 @@ impl ExecCtx<'_> {
                 // in painter's order, just as solids share the dummy texture.
                 let batchable = p.textures.is_none() && p.kind != BlendKind::InPlace;
                 #[cfg(target_os = "macos")]
-                let batchable = batchable || p.variant == Variant::AffineImage;
+                let batchable = batchable || p.variant.batches_images();
                 let same_textures = |next: &Planned| {
                     #[cfg(target_os = "macos")]
-                    if p.variant == Variant::AffineImage {
+                    if p.variant.batches_images() {
                         return next.textures == p.textures;
                     }
                     next.textures.is_none()
@@ -2212,6 +2219,13 @@ impl ExecCtx<'_> {
                     p.bounds
                 } else {
                     IRect::from_size(tsize[0], tsize[1])
+                };
+                // These do not clip themselves.
+                #[cfg(target_os = "macos")]
+                let scissor = if p.variant == Variant::WholeImage {
+                    canvas.intersect(&scissor)
+                } else {
+                    scissor
                 };
                 pass.set_scissor_rect(
                     scissor.x0 as u32,

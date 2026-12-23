@@ -60,6 +60,9 @@ pub(crate) enum Variant {
     /// Ordinary textured 2D draws on Metal.
     #[cfg(target_os = "macos")]
     AffineImage,
+    /// Those drawn whole, no smaller than their image: most of them.
+    #[cfg(target_os = "macos")]
+    WholeImage,
     /// Affine image shutter samples that all use bilinear filtering.
     #[cfg(target_os = "macos")]
     MotionImage,
@@ -200,6 +203,31 @@ impl DrawData {
             inv_w: [0.0, 0.0, 1.0, 0.0],
             ..DrawData::default()
         })
+    }
+
+    /// Whether an affine draw no smaller than its image shows nothing outside
+    /// `bounds` (target texels) on the sides where they are not `canvas`'s
+    /// own: its edge ramp reaches half an input texel out of the content.
+    #[cfg(target_os = "macos")]
+    pub fn stays_within(&self, bounds: &crate::geom::IRect, canvas: &crate::geom::IRect) -> bool {
+        let reach = |row: &[f32; 4]| {
+            let [a, b, c] = [row[0], row[1], row[2]].map(f64::from);
+            let [x0, y0, x1, y1] = self.rect.map(f64::from);
+            // (A little more than half a texel: `u` is interpolated.)
+            let half = 0.51;
+            let mid = a * (x0 + x1) / 2.0 + b * (y0 + y1) / 2.0 + c;
+            let r = a.abs() * ((x1 - x0) / 2.0 + half) + b.abs() * ((y1 - y0) / 2.0 + half);
+            (mid - r, mid + r)
+        };
+        // The centre of the first texel outside a side: half a texel out.
+        let side = |low: f64, high: f64, b: [i32; 2], c: [i32; 2]| {
+            (b[0] == c[0] || low >= f64::from(b[0]) - 0.5)
+                && (b[1] == c[1] || high <= f64::from(b[1]) + 0.5)
+        };
+        let (x, y) = (reach(&self.fwd_x), reach(&self.fwd_y));
+        bounds.intersect(canvas) == *bounds
+            && side(x.0, x.1, [bounds.x0, bounds.x1], [canvas.x0, canvas.x1])
+            && side(y.0, y.1, [bounds.y0, bounds.y1], [canvas.y0, canvas.y1])
     }
 
     /// Geometry of a projective draw: `h` maps input texels to homogeneous
@@ -704,10 +732,12 @@ impl Shared {
             };
             #[cfg(target_os = "macos")]
             if blendable {
-                self.warm_one((format, BlendKind::Normal, Variant::AffineImage));
-                self.warm_one((format, BlendKind::Screen, Variant::AffineImage));
-                if shaded == BlendKind::InPlace {
-                    self.warm_one((format, shaded, Variant::AffineImage));
+                for variant in [Variant::WholeImage, Variant::AffineImage] {
+                    self.warm_one((format, BlendKind::Normal, variant));
+                    self.warm_one((format, BlendKind::Screen, variant));
+                    if shaded == BlendKind::InPlace {
+                        self.warm_one((format, shaded, variant));
+                    }
                 }
                 self.warm_one((format, BlendKind::Normal, Variant::MotionImage));
             }
@@ -784,11 +814,9 @@ impl bae_gpu::WarmUp for CompositorWarmUp {
                 Variant::Plain,
             ));
             #[cfg(target_os = "macos")]
-            shared.warm_one((
-                wgpu::TextureFormat::Rgba16Float,
-                BlendKind::Normal,
-                Variant::AffineImage,
-            ));
+            for variant in [Variant::WholeImage, Variant::AffineImage] {
+                shared.warm_one((wgpu::TextureFormat::Rgba16Float, BlendKind::Normal, variant));
+            }
             return Ok(());
         }
         let float32 = wgpu::Features::FLOAT32_FILTERABLE | wgpu::Features::FLOAT32_BLENDABLE;
@@ -813,6 +841,14 @@ impl bae_gpu::WarmUp for CompositorWarmUp {
 
 /// The views of a texture bind group (src, matte, dst, mask, shadow).
 type TextureKey = [Option<wgpu::TextureView>; 5];
+
+impl Variant {
+    /// Whether draws of the same texture go in one call.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn batches_images(self) -> bool {
+        matches!(self, Self::AffineImage | Self::WholeImage)
+    }
+}
 
 impl Pipelines {
     /// The renderer's pipelines: a view of the device's shared state.
@@ -1593,12 +1629,21 @@ fn composite_pipeline(
         Variant::Lit => ("vs_main", "fs_lit"),
         Variant::Motion => ("vs_main", "fs_motion"),
         #[cfg(target_os = "macos")]
-        Variant::AffineImage if kind == BlendKind::InPlace => ("vs_image", "fs_image_mode"),
+        Variant::AffineImage | Variant::WholeImage if kind == BlendKind::InPlace => {
+            ("vs_image", "fs_image_mode")
+        }
         #[cfg(target_os = "macos")]
-        Variant::AffineImage => ("vs_image", "fs_image"),
+        Variant::AffineImage | Variant::WholeImage => ("vs_image", "fs_image"),
         #[cfg(target_os = "macos")]
         Variant::MotionImage => ("vs_main", "fs_motion_image"),
     };
+    let constants = [
+        ("LOAD_EDGE_TEXELS", f64::from(load_edge_texels)),
+        #[cfg(target_os = "macos")]
+        ("CLIPPED", f64::from(variant != Variant::WholeImage)),
+        #[cfg(target_os = "macos")]
+        ("SHRUNK", f64::from(variant != Variant::WholeImage)),
+    ];
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("bae-render.composite"),
         layout: Some(layout),
@@ -1615,7 +1660,7 @@ fn composite_pipeline(
             module,
             entry_point: Some(fragment),
             compilation_options: wgpu::PipelineCompilationOptions {
-                constants: &[("LOAD_EDGE_TEXELS", f64::from(load_edge_texels))],
+                constants: &constants,
                 ..Default::default()
             },
             targets: &[Some(wgpu::ColorTargetState {
@@ -1653,6 +1698,33 @@ mod tests {
         let composite: &str = wgsl!("composite.wgsl");
         assert!(!composite.contains("//") && composite.contains("fn fs_main"));
         assert!(composite.len() < include_str!("composite.wgsl").len() * 3 / 4);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_layer_is_whole_with_its_soft_edge() {
+        use crate::geom::IRect;
+        let canvas = IRect::from_size(100, 100);
+        let whole = |scale: f64, at: f64, [from, to]: [i32; 2]| {
+            let place = DAffine2::from_scale_angle_translation(
+                DVec2::splat(scale),
+                0.0,
+                DVec2::new(at, 50.0),
+            );
+            // (The texture is larger than the picture.)
+            let draw = DrawData::geometry(&place, [0.0, 0.0, 10.0, 10.0], [128, 128]).unwrap();
+            draw.stays_within(&IRect::new(from, 40, to, 100), &canvas)
+        };
+        assert!(whole(1.0, 20.5, [19, 32]));
+        assert!(!whole(1.0, 20.5, [22, 32]));
+        assert!(!whole(1.0, 20.5, [19, 30]));
+        // Two texels of soft edge at 400 %.
+        assert!(whole(4.0, 20.0, [18, 62]));
+        assert!(!whole(4.0, 20.0, [19, 62]));
+        // Out of the picture on the left; on the right, where the texture goes on.
+        assert!(whole(1.0, -5.0, [0, 7]));
+        assert!(whole(1.0, 95.0, [94, 100]));
+        assert!(!whole(1.0, 95.0, [94, 107]));
     }
 
     #[test]
