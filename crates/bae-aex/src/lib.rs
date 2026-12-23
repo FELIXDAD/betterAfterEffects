@@ -25,6 +25,10 @@ pub const PLUGIN_PATH_ENV: &str = "BAE_AEX_PLUGIN_PATH";
 /// The folders AE plug-ins are found in: AE's, then [`PLUGIN_PATH_ENV`].
 pub fn plugin_folders() -> Vec<PathBuf> {
     let mut folders = bae_aex_host::scan::ae_folders();
+    // The probe (tools/aex-probe) alone: AE's hundreds take seconds each start.
+    if std::env::var_os("BAE_AEX_ONLY").is_some() {
+        folders.clear();
+    }
     if let Some(extra) = std::env::var_os(PLUGIN_PATH_ENV) {
         folders.extend(std::env::split_paths(&extra).filter(|p| !p.as_os_str().is_empty()));
     }

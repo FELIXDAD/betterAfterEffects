@@ -643,15 +643,18 @@ unsafe fn layer(
                 u8,
                 flag
             );
-            get!(
-                m,
-                "AEGP Layer Suite",
-                &at,
-                s.layer,
-                AEGP_GetLayerMaskedBounds(l, mode, now),
-                ae::A_FloatRect,
-                |r: &ae::A_FloatRect| numbers(&[r.left, r.top, r.right, r.bottom])
-            );
+            // (AE does not come back from it while it asks what a 3D layer needs.)
+            if m.renders() {
+                get!(
+                    m,
+                    "AEGP Layer Suite",
+                    &at,
+                    s.layer,
+                    AEGP_GetLayerMaskedBounds(l, mode, now),
+                    ae::A_FloatRect,
+                    |r: &ae::A_FloatRect| numbers(&[r.left, r.top, r.right, r.bottom])
+                );
+            }
         }
         get!(
             m,
