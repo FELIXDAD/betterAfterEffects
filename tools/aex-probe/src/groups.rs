@@ -7,6 +7,7 @@ use crate::{Kind, Moment, log, params};
 
 mod callbacks;
 pub mod events;
+mod aegp;
 mod frames;
 mod pixels;
 mod suites;
@@ -19,6 +20,7 @@ const GROUPS: &[Group] = &[
     ("callbacks", callbacks::ask),
     ("events", events::ask),
     ("pixels", pixels::ask),
+    ("aegp", aegp::ask),
 ];
 
 /// Does what an effect must at this command, then asks every group.

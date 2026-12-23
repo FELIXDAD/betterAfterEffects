@@ -177,14 +177,26 @@ for (i = 0; i < scenes.length; i += 1) for (t = 0; t < scenes[i].times.length; t
     jsx.write_text(body)
     aectl = str(root / "tools/ae/aectl")
     there = MEDIACORE / "BAE Probe"
+    # Folders that are only made for this go again.
+    made = [p for p in (MEDIACORE, *MEDIACORE.parents) if not p.exists()]
+    away = "".join(f"rmdir '{p}'; " for p in made)
     steps = f"""
 set -u
 '{aectl}' free || exit 6
 '{aectl}' stop
-trap 'rm -rf "{there}"; "{aectl}" stop; "{aectl}" start' EXIT
-cp -R '{bundle}' '{there}'
-'{aectl}' start || {{ rm -rf '{there}'; echo "AE did not start with the probe"; exit 7; }}
-'{aectl}' run '{jsx}' --timeout 400
+leave() {{ rm -rf '{there}'; {away}'{aectl}' stop; '{aectl}' start; }}
+trap leave EXIT
+mkdir -p '{MEDIACORE}' && cp -R '{bundle}' '{there}' || exit 8
+'{aectl}' start || {{ echo "AE did not start with the probe"; exit 7; }}
+'{aectl}' run '{jsx}' --timeout 400 &
+R=$!
+# A question AE does not come back from (its own thread waits for the render's).
+while kill -0 $R 2>/dev/null; do
+  sleep 2
+  if [ -f '{work}/ae.at' ] && [ $(( $(date +%s) - $(stat -f %m '{work}/ae.at') )) -gt 45 ]; then
+    echo "AE does not come back from: $(cat '{work}/ae.at')"; kill $R; exit 9
+  fi
+done
 """
     q = subprocess.run([aectl, "lock", "--lock-timeout", "1500", "--", "/bin/bash", "-c", steps], cwd=root, capture_output=True, text=True)
     print(q.stdout[-1500:], q.stderr[-1500:])
