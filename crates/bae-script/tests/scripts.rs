@@ -2548,6 +2548,53 @@ fn scripts_read_and_replace_fonts() {
     );
 }
 
+/// A variable font's named styles, its axes, and a font with them set by hand
+/// (AE 26.2.1). Only where the system has Skia (macOS).
+#[test]
+fn scripts_read_variable_fonts() {
+    let out = Fx::new().ok(
+        r#"
+        function by(name) { return app.fonts.getFontsByPostScriptName(name)[0]; }
+        var f = by("Skia-Black"), r = null;
+        if (f) {
+            var set = by("Skia_2.500wght_1.100wdth"), v = set.designVector;
+            r = [f.familyName, f.styleName, f.fullName, f.hasDesignAxes, f.designVectorIsDefault, by("Skia-Regular").designVectorIsDefault,
+                f.designAxesData.length, f.designAxesData[1].name, f.designAxesData[1].tag, f.designVector[1], Math.round(f.designVector[0] * 100),
+                f.postScriptNameForDesignVector([2.5, 1.1]), f.postScriptNameForDesignVector([1, 1]), set.styleName, Math.round(v[0] * 100), Math.round(v[1] * 100),
+                app.fonts.getFontsByFamilyNameAndStyleName("Skia", "Black Condensed")[0].postScriptName, f.hasSameDict(set), f.otherFontsWithSameDict.length];
+        }
+        r
+    "#,
+    );
+    if out.is_null() {
+        return;
+    }
+    assert_eq!(
+        out,
+        json!([
+            "Skia",
+            "Black",
+            "Skia",
+            true,
+            false,
+            true,
+            2.0,
+            "Width",
+            "wdth",
+            1.0,
+            320.0,
+            "Skia_2.500wght_1.100wdth",
+            "Skia-Regular",
+            "2.500wght_1.100wdth",
+            250.0,
+            110.0,
+            "Skia-BlackCondensed",
+            true,
+            9.0
+        ])
+    );
+}
+
 /// Essential Graphics from a script (AE 26.2.1): what can be published, the
 /// list, and another value and other media in one layer.
 #[test]

@@ -31,7 +31,7 @@ use rustc_hash::FxHasher;
 use skrifa::instance::{LocationRef, NormalizedCoord, Size};
 use skrifa::{GlyphId, MetadataProvider};
 
-use crate::fonts::{FontMatch, FontSystem, OwnGlyphs};
+use crate::fonts::{FontFace, FontMatch, FontSystem, OwnGlyphs};
 
 /// Auto leading: 120 % of the font size (AE-TXT-020).
 pub const AUTO_LEADING: f64 = 1.2;
@@ -753,6 +753,21 @@ pub(crate) fn axis_targets(
     out
 }
 
+/// The axis values of `face`, those of `moved` instead where it has them.
+fn place_of(face: &FontFace, moved: &[parley::FontVariation]) -> Vec<parley::FontVariation> {
+    let own = face.instance.iter().flat_map(|i| &i.variation);
+    let mut out: Vec<_> = own
+        .map(|(tag, value)| parley::FontVariation::new(parley::setting::Tag::new(tag), *value))
+        .collect();
+    for m in moved {
+        match out.iter_mut().find(|v| v.tag == m.tag) {
+            Some(v) => v.value = m.value,
+            None => out.push(*m),
+        }
+    }
+    out
+}
+
 fn hash_paint(p: &TextPaint, h: &mut FxHasher) {
     p.fill.map(|c| c.map(f32::to_bits)).hash(h);
     if let Some(s) = p.stroke {
@@ -1448,6 +1463,13 @@ fn shape_paragraph(
                     StyleProperty::FontFamily(FontFamily::List(families.into())),
                     range.clone(),
                 );
+                let place = place_of(face, &[]);
+                if !place.is_empty() {
+                    builder.push(
+                        StyleProperty::FontVariations(parley::FontVariations::List(place.into())),
+                        range.clone(),
+                    );
+                }
             } else {
                 let families: Vec<_> =
                     std::iter::once(FontFamilyName::Generic(GenericFamily::SansSerif))
@@ -1549,13 +1571,19 @@ fn shape_paragraph(
         };
         let mut i = source.start;
         while i < source.end && !variations.is_empty() {
+            let k = faces.partition_point(|f| f.0 <= i);
+            let end = faces.get(k).map_or(source.end, |f| f.0.min(source.end));
             let mut j = i + 1;
-            while j < source.end && variations.get(j) == variations.get(i) {
+            while j < end && variations.get(j) == variations.get(i) {
                 j += 1;
             }
             if let Some(v) = variations.get(i).filter(|v| !v.is_empty()) {
+                let v = match faces.get(k.wrapping_sub(1)).map(|f| &f.2) {
+                    Some(FontMatch::Found(face)) => place_of(face, v),
+                    _ => v.clone(),
+                };
                 builder.push(
-                    StyleProperty::FontVariations(parley::FontVariations::List(v.clone().into())),
+                    StyleProperty::FontVariations(parley::FontVariations::List(v.into())),
                     byte(i)..byte(j),
                 );
             }
