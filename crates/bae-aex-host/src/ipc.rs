@@ -1108,6 +1108,9 @@ pub struct DialogResult {
 /// (PF_AppColorPickerDialog): `None` if they cancel.
 pub type PickColor<'a> = &'a mut dyn FnMut(&str, Rgba) -> Option<Rgba>;
 
+/// Runs a script a plug-in asks for while the user uses it ([`Reply::Script`]).
+pub type RunScript<'a> = &'a mut dyn FnMut(&str) -> ScriptOutcome;
+
 /// A request to the runner.
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
@@ -1702,6 +1705,7 @@ impl Runner {
         mut dialog: Dialog,
         mut input: impl FnMut(LayerTime, u32) -> Option<([u32; 2], Vec<u8>)>,
         pick: PickColor<'_>,
+        script: RunScript<'_>,
     ) -> Result<DialogResult, RunnerError> {
         let within = (!dialog.action.may_take_long()).then_some(self.answer_within);
         let _turn = within.map(|_| self.turn());
@@ -1736,6 +1740,10 @@ impl Runner {
                 Reply::PickColor { title, color } => {
                     let picked = pick(&title, color);
                     self.send(&Request::Picked(picked))?;
+                }
+                Reply::Script { source } => {
+                    let (result, stamp) = script(&source);
+                    self.send(&Request::ScriptDone { result, stamp })?;
                 }
                 Reply::DialogFrame(at, scale) => {
                     let (size, shm) = if let Some((size, pixels)) = input(at, scale) {
@@ -2381,7 +2389,14 @@ mod tests {
             };
             let mut slow = script("quiet-hang", "sleep 1; exit 3");
             slow.answer_within = Duration::from_millis(200);
-            let done = slow.dialog("x.plugin".into(), 0, dialog, |_, _| None, &mut |_, _| None);
+            let done = slow.dialog(
+                "x.plugin".into(),
+                0,
+                dialog,
+                |_, _| None,
+                &mut |_, _| None,
+                &mut |_| (Err("no scripts".into()), 0),
+            );
             assert!(!slow.alive());
             done.unwrap_err()
         };

@@ -33,6 +33,7 @@ use crate::gpu_frame::{FrameBuffers, FramePasses};
 
 pub mod dialog;
 pub mod drawn;
+pub mod scripts;
 
 /// Crashes within [`CRASH_WINDOW`] that disable the effect.
 const MAX_CRASHES: usize = 3;
@@ -102,12 +103,14 @@ static PLUGINS: Mutex<Vec<std::sync::Weak<AexEffect>>> = Mutex::new(Vec::new());
 /// they last had it. A plug-in busy rendering gets it on a later call, so
 /// this never waits for a render. `script` runs the scripts their hooks ask
 /// for (AEGP_ExecuteScript): the plug-in's name and the source, giving the
-/// result as text or the error, and the project's stamp after it.
+/// result as text or the error, and the project's stamp after it. The scripts plug-ins
+/// run while they are used ([`scripts`]) run here too.
 pub fn idle(
     active_comp: Option<&bae_render::effect::CompFacts>,
     stamp: u64,
     script: &mut dyn FnMut(&str, &str) -> bae_aex_host::ipc::ScriptOutcome,
 ) {
+    scripts::serve(script);
     let info = active_comp.map(|c| comp_info(c, 1.0));
     let comp = info.as_ref().map(|c| c.id);
     let plugins: Vec<Arc<Plugin>> = PLUGINS

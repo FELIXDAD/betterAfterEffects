@@ -1036,17 +1036,19 @@ fn serve() -> u8 {
                     }
                 }
                 let (_, module) = quiet.last().expect("loaded above");
-                let answer = match dialog.action {
+                let (Ok(pipe), Ok(answers)) = (output.try_clone(), input.try_clone()) else {
+                    return 1;
+                };
+                let line = Arc::new(Mutex::new((pipe, answers)));
+                let mut script = scripts_through(line.clone());
+                let answer = bae_aex_runner::with_scripts(&mut script, || match dialog.action {
                     DialogAction::Event(event) => {
-                        let (Ok(pipe), Ok(input)) = (output.try_clone(), input.try_clone()) else {
-                            return 1;
-                        };
-                        let pick = pick_through(Arc::new(Mutex::new((pipe, input))));
+                        let pick = pick_through(line);
                         let frames = Asks::none().frames;
                         module.event(&mut editors, *dialog, event, Asks { frames, pick })
                     }
                     _ => module.answer(*dialog, Asks::none()),
-                };
+                });
                 match answer {
                     Ok(r) => {
                         if let Some(KeptData(data)) = r.kept.clone() {
@@ -1069,6 +1071,7 @@ fn serve() -> u8 {
                 };
                 let line = Arc::new(Mutex::new((pipe, input)));
                 let pick = pick_through(line.clone());
+                let mut script = scripts_through(line.clone());
                 let mut mapping: Option<Mapping> = None;
                 let frames = move |at, scale| {
                     let mut line = line.lock().ok()?;
@@ -1097,7 +1100,9 @@ fn serve() -> u8 {
                     Ok(module) => module,
                     Err(e) => return u8::from(write_message(&mut output, &failure(e)).is_err()),
                 };
-                let reply = match module.answer(*dialog, asks) {
+                let answer =
+                    bae_aex_runner::with_scripts(&mut script, || module.answer(*dialog, asks));
+                let reply = match answer {
                     Ok(r) => Reply::Dialog(r),
                     Err(e) => failure(e),
                 };
@@ -1109,21 +1114,7 @@ fn serve() -> u8 {
             }
             // Scripts the idle hooks run go to BAE and back meanwhile.
             Request::Idle { active_comp, stamp } => {
-                let mut script = |source: &str| -> Result<String, String> {
-                    let ask = Reply::Script {
-                        source: source.to_owned(),
-                    };
-                    write_message(&mut output, &ask).map_err(|e| e.to_string())?;
-                    let bytes = read_message(&mut input).map_err(|e| e.to_string())?;
-                    match serde_json::from_slice::<Request>(&bytes) {
-                        Ok(Request::ScriptDone { result, stamp }) => {
-                            bae_aex_runner::set_idle_stamp(stamp);
-                            result
-                        }
-                        Ok(_) => Err("BAE answered a script with another request".into()),
-                        Err(e) => Err(e.to_string()),
-                    }
-                };
+                let mut script = |source: &str| run_in_bae(&mut output, &mut input, source);
                 bae_aex_runner::idle(active_comp, stamp, &mut script);
                 Reply::Done
             }
@@ -1132,6 +1123,38 @@ fn serve() -> u8 {
         if write_message(&mut output, &reply).is_err() {
             return 0;
         }
+    }
+}
+
+/// Has BAE run `source`: its result as text, or its error.
+fn run_in_bae(
+    output: &mut impl io::Write,
+    input: &mut impl io::Read,
+    source: &str,
+) -> Result<String, String> {
+    let ask = Reply::Script {
+        source: source.to_owned(),
+    };
+    write_message(output, &ask).map_err(|e| e.to_string())?;
+    let bytes = read_message(input).map_err(|e| e.to_string())?;
+    match serde_json::from_slice::<Request>(&bytes) {
+        Ok(Request::ScriptDone { result, stamp }) => {
+            bae_aex_runner::set_idle_stamp(stamp);
+            result
+        }
+        Ok(_) => Err("BAE answered a script with another request".into()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// [`run_in_bae`] over the pipes requests come through.
+fn scripts_through(
+    line: Arc<Mutex<(impl io::Write, impl io::Read)>>,
+) -> impl FnMut(&str) -> Result<String, String> {
+    move |source| {
+        let mut line = line.lock().map_err(|e| e.to_string())?;
+        let (output, input) = &mut *line;
+        run_in_bae(output, input, source)
     }
 }
 
