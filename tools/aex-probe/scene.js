@@ -298,3 +298,5 @@ scene(165, null, function (c, n) { matted(c, solid(c, "half outside"), n, spot(c
 scene(166, null, function (c, n) { var l = solid(c, "turned", 200, 120); l.property("ADBE Transform Group").property("ADBE Rotate Z").setValue(30); matted(c, l, n, spot(c, 60, 40, 160, 90)); });
 scene(167, null, function (c, n) { matted(c, solid(c, "through a shape"), n, rect(c, 80, 50, 100, 60)); });
 scene(168, null, function (c, n) { var m = spot(c, 60, 40, 100, 80); m.property("ADBE Effect Parade").addProperty("ADBE Gaussian Blur 2").property(1).setValue(10); matted(c, solid(c, "soft matte"), n, m); });
+// 139: one checkout id for two areas (groups/frames.rs).
+scene(139, null, function (c, n) { probe(solid(c, "an id twice"), n); });
