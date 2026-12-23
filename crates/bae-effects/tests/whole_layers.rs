@@ -686,7 +686,7 @@ fn what_it_saves() {
         let mut ms = [Vec::new(), Vec::new()];
         for frame in 0..frames {
             // By turns, so that whatever else the computer does meets both.
-            for whole_layers in [true, false] {
+            for whole_layers in [frame % 2 == 0, frame % 2 == 1] {
                 if whole_layers && layers > 6 && effects {
                     continue;
                 }

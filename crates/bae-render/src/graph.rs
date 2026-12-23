@@ -5987,7 +5987,7 @@ fn covers(op: &LayerOp, canvas: IRect, scale: f64) -> bool {
 fn whole_texels(transform: &DAffine2, scale: f64) -> Option<[i32; 2]> {
     let by = (transform.translation / scale).round();
     (transform.matrix2 == glam::DMat2::IDENTITY && transform.translation == by * scale)
-        .then(|| [by.x as i32, by.y as i32])
+        .then_some([by.x as i32, by.y as i32])
 }
 
 /// Texels per layer pixel a source should deliver: the layer's magnification on
