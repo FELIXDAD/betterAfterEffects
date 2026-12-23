@@ -204,7 +204,7 @@ On Windows, if you see "Windows protected your PC", click More info, then Run an
 
 ## Not there yet
 
-- Saving `.aep` has only been checked with AE 2026: 159 real projects written again by BAE all open in it. Mesh warp data, 3D model layers, gradients in layer styles and a few more cannot be written yet, and BAE lists them before saving as an AE project.
+- Saving `.aep` has only been checked with AE 2026: 159 real projects written again by BAE all open in it. Mesh warp data, imported 3D models, gradients in layer styles and a few more cannot be written yet, and BAE lists them before it saves.
 - Cineware and mocha shape are not supported; other third-party plug-ins are being checked one by one.
 - Some CC effects match AE only when AE is installed, because BAE then renders them with AE's own plug-ins. Without AE, BAE's own versions look noticeably different.
 - `wiggle()` and `random()` move by the same amount and at the same pace as in AE, but the exact value on a given frame differs.
