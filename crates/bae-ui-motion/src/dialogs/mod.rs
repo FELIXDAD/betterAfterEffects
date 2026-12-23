@@ -21,6 +21,7 @@ mod light_settings;
 mod live;
 mod mask_value;
 pub mod memory;
+pub(crate) mod missing_footage;
 pub(crate) mod package_project;
 pub(crate) mod photoshop;
 pub(crate) mod photoshop_layers;
@@ -150,6 +151,8 @@ pub enum Dialog {
 pub struct Dialogs {
     pub open: Option<Dialog>,
     pending_fonts: Vec<String>,
+    /// The footage of the project just opened is being looked for.
+    pending_footage: bool,
     recent_fonts: Vec<String>,
     pub(crate) decoder_queue: std::collections::VecDeque<crate::import::DecoderDialog>,
     pub(crate) photoshop_queue: std::collections::VecDeque<photoshop::PhotoshopDialog>,
@@ -763,6 +766,7 @@ impl bae_ui::DialogHost for MotionDialogs {
                 .take()
                 .or_else(|| d.frame_checks.next_notice())
                 .or_else(|| project_fonts::warning(&mut d.pending_fonts))
+                .or_else(|| missing_footage::warning(&mut d.pending_footage, ctx, cx))
                 .or_else(|| ae_import::ready(&mut d.ae_report))
                 .or_else(|| {
                     d.decoder_queue
@@ -842,6 +846,7 @@ pub(crate) fn register(_app: &mut bae_app::AppBuilder) {
     bae_ui::i18n::register(ZH);
     bae_ui::i18n::register(photoshop::ZH);
     bae_ui::i18n::register(ae_import::ZH);
+    bae_ui::i18n::register(missing_footage::ZH);
     bae_ui::i18n::register(scene_edit::ZH);
     bae_ui::i18n::register(collect_files::ZH);
     bae_ui::i18n::register(package_project::ZH);

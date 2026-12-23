@@ -7,7 +7,8 @@
 //! [`plan_relink`]: after the user finds one missing asset, the directory change
 //! it implies ([`bae_model::asset::infer_mapping`]) and the folder it was found in
 //! are used to find the other missing assets too (AE, Premiere and Blender
-//! behave this way).
+//! behave this way). [`plan_others`]: the same when the file found has another
+//! name by now.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -23,7 +24,7 @@ use crate::error::PackageError;
 use crate::sequence;
 
 mod nearby;
-pub use nearby::{plan_relink, plan_relink_nearby, same_series};
+pub use nearby::{plan_others, plan_relink, plan_relink_nearby, same_series};
 
 /// How an asset file was found on disk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -338,6 +339,11 @@ pub struct RelinkPlan {
     /// worth adding to the project's path mappings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mapping: Option<PathMapping>,
+    /// The file is not the one the asset had (its size or contents are others,
+    /// or nothing is known about them): what was read from the old one may not
+    /// hold for it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub replaced: bool,
     /// Assets that are still missing afterwards.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub still_missing: Vec<PrimPath>,

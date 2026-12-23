@@ -5,7 +5,7 @@
 
 use bae_model::{AutoKern, BaselineDirection, BaselineOption, BoxAlign, FirstBaseline};
 use bae_model::{BezierPath, FeatherPoint, PrimPath, TextDocument, Time, Value, ValueType};
-use bae_model::{LineOrientation, TextJoin};
+use bae_model::{LineOrientation, ParagraphStyle, TextJoin};
 use bae_motion::text::TextStyleChange;
 use serde_json::{Value as Json, json};
 
@@ -86,18 +86,6 @@ pub fn text_to_js(d: &TextDocument) -> Json {
         "baselineDirection": ae_number(&BASELINE_DIRECTIONS, s.baseline_direction),
     });
     let more = json!({
-        "justification": JUSTIFICATIONS.iter().find(|(v, _)| *v == p.justification).map(|(_, n)| *n),
-        "startIndent": p.left_indent,
-        "endIndent": p.right_indent,
-        "firstLineIndent": p.first_line_indent,
-        "spaceBefore": p.space_before,
-        "spaceAfter": p.space_after,
-        "leadingType": if p.top_leading { TOP_LEADING } else { 10812 },
-        "everyLineComposer": p.every_line,
-        "hangingRoman": p.hanging_punctuation,
-        "direction": 10212,
-        "composerEngine": 10413,
-        "autoHyphenate": false,
         "lineOrientation": if d.line_orientation == LineOrientation::Vertical { VERTICAL } else { 13212 },
         "paragraphCount": d.paragraph_starts().len(),
         "boxText": d.box_size.is_some(),
@@ -114,7 +102,17 @@ pub fn text_to_js(d: &TextDocument) -> Json {
         "boxFirstBaselineAlignmentMinimum": b.first_baseline_min,
         "boxAutoFitPolicy": 13412,
     });
-    for more in [Some(more), d.box_size.map(|_| of_box)]
+    let mut paragraph = paragraph_to_js(p);
+    // Of what its paragraphs are not alike in it says nothing (AE).
+    for other in &d.paragraphs {
+        let other = paragraph_to_js(&other.style);
+        paragraph.retain(|name, v| other[name] == *v || name == "justification");
+        if paragraph["justification"] != other["justification"] {
+            paragraph["justification"] = json!(MULTIPLE_JUSTIFICATIONS);
+        }
+    }
+    let of_box = d.box_size.map(|_| of_box);
+    for more in [Some(Json::Object(paragraph)), Some(more), of_box]
         .into_iter()
         .flatten()
     {
@@ -125,9 +123,32 @@ pub fn text_to_js(d: &TextDocument) -> Json {
     o
 }
 
+fn paragraph_to_js(p: &ParagraphStyle) -> serde_json::Map<String, Json> {
+    let justification = JUSTIFICATIONS.iter().find(|(v, _)| *v == p.justification);
+    let fields = json!({
+        "justification": justification.map(|(_, n)| *n),
+        "startIndent": p.left_indent,
+        "endIndent": p.right_indent,
+        "firstLineIndent": p.first_line_indent,
+        "spaceBefore": p.space_before,
+        "spaceAfter": p.space_after,
+        "leadingType": if p.top_leading { TOP_LEADING } else { 10812 },
+        "everyLineComposer": p.every_line,
+        "hangingRoman": p.hanging_punctuation,
+        "direction": 10212,
+        "composerEngine": 10413,
+        "autoHyphenate": false,
+    });
+    match fields {
+        Json::Object(fields) => fields,
+        _ => unreachable!("an object"),
+    }
+}
+
 /// `doc`, the text now, as a script's TextDocument leaves it: the text the
-/// script read, when it read one, with the fields it wrote over all of it.
-fn text_from_js(doc: &TextDocument, o: &serde_json::Map<String, Json>) -> TextDocument {
+/// script read, when it read one, with the fields it wrote over all of it, or
+/// over the characters it names.
+pub(crate) fn text_from_js(doc: &TextDocument, o: &serde_json::Map<String, Json>) -> TextDocument {
     let mut doc = o
         .get("_doc")
         .and_then(Json::as_str)
@@ -136,7 +157,11 @@ fn text_from_js(doc: &TextDocument, o: &serde_json::Map<String, Json>) -> TextDo
     let number = |key: &str| o.get(key).and_then(Json::as_f64);
     let flag = |key: &str| o.get(key).and_then(Json::as_bool);
     let is = |key: &str, v: u32| number(key).map(|n| n == f64::from(v));
-    if let Some(t) = o.get("text").and_then(Json::as_str)
+    let part = crate::text_ranges::range_of(o, &doc);
+    let range = part.clone().unwrap_or(0..usize::MAX);
+    if let (Some(t), Some(part)) = (o.get("text").and_then(Json::as_str), &part) {
+        doc.replace_range(part.clone(), t);
+    } else if let Some(t) = o.get("text").and_then(Json::as_str)
         && t != doc.text
     {
         // New text is all in the first character's style (AE).
@@ -160,6 +185,13 @@ fn text_from_js(doc: &TextDocument, o: &serde_json::Map<String, Json>) -> TextDo
         doc.box_position = pair("boxTextPos").or(doc.box_position);
     }
     let caps = number("fontCapsOption");
+    // Kerning is between two characters and kept with the first: that of a
+    // part begins with the one before it (AE).
+    let kerning = TextStyleChange {
+        auto_kern: number("autoKernType").and_then(|n| of_ae_number(&AUTO_KERNS, n)),
+        kerning: number("kerning"),
+        ..TextStyleChange::default()
+    };
     TextStyleChange {
         reset_character: flag("resetCharStyle") == Some(true),
         reset_paragraph: flag("resetParagraphStyle") == Some(true),
@@ -199,8 +231,6 @@ fn text_from_js(doc: &TextDocument, o: &serde_json::Map<String, Json>) -> TextDo
         justification: number("justification")
             .and_then(|n| of_ae_number(&JUSTIFICATIONS, n))
             .map(str::to_owned),
-        auto_kern: number("autoKernType").and_then(|n| of_ae_number(&AUTO_KERNS, n)),
-        kerning: number("kerning"),
         box_inset: number("boxInsetSpacing"),
         box_align: number("boxVerticalAlignment").and_then(|n| of_ae_number(&BOX_ALIGNS, n)),
         first_baseline: number("boxFirstBaselineAlignment")
@@ -208,13 +238,14 @@ fn text_from_js(doc: &TextDocument, o: &serde_json::Map<String, Json>) -> TextDo
         first_baseline_min: number("boxFirstBaselineAlignmentMinimum"),
         ..TextStyleChange::default()
     }
-    .apply(&mut doc, 0..usize::MAX);
+    .apply(&mut doc, range.clone());
+    kerning.apply(&mut doc, range.start.saturating_sub(1)..range.end);
     let color = |key: &str| match o.get(key).and_then(numbers).as_deref() {
         Some([r, g, b, ..]) => Some([*r, *g, *b]),
         _ => None,
     };
     let (fill, stroke) = (color("fillColor"), color("strokeColor"));
-    doc.edit_styles(0..usize::MAX, |style| {
+    doc.edit_styles(range, |style| {
         if let Some([r, g, b]) = fill {
             style.fill_color = [r, g, b, style.fill_color[3]];
         }
@@ -263,6 +294,7 @@ const BASELINE_DIRECTIONS: [(BaselineDirection, u32); 3] = [
     (BaselineDirection::TateChuYoko, 11614),
 ];
 /// `ParagraphJustification` (AE 26.2), as `ParagraphStyle::justification`.
+const MULTIPLE_JUSTIFICATIONS: u32 = 7412;
 const JUSTIFICATIONS: [(&str, u32); 7] = [
     ("left", 7413),
     ("right", 7414),

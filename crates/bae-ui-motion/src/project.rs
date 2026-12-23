@@ -206,11 +206,11 @@ fn comps_missing_effects(
         .collect()
 }
 
-/// Comps with a text layer using a font that is not installed (once the
-/// installed fonts are indexed; before that nothing counts as missing).
+/// Comps with a text layer using a font that is neither installed nor came with
+/// a project (once the fonts are indexed; before that nothing counts as
+/// missing).
 fn comps_missing_fonts(stage: &Stage) -> HashSet<PrimPath> {
-    let Some(catalog) = crate::ae_panels::character::font_menu::catalog().filter(|c| c.indexed())
-    else {
+    let Some(catalog) = crate::ae_panels::character::whole_catalog() else {
         return HashSet::new();
     };
     let missing = |doc: &bae_model::TextDocument| {
