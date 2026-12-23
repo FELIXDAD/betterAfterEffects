@@ -3,6 +3,7 @@
 pub(crate) mod choker;
 pub(crate) mod definitions;
 mod pass;
+mod spread;
 pub(crate) mod stylize;
 
 pub(crate) use pass::{dispatch, prewarm};
@@ -65,6 +66,37 @@ fn shadow_radius(p: Params<'_>) -> f64 {
     0.185 * p.f(5).clamp(0., 30000.) * p.p.scale
 }
 
+/// Unsharp Mask's blur (AE 26.2.1, read off lines at radii from 0.11 to 500):
+/// three boxes over each other, below a box radius of one pixel a bell.
+fn unsharp_plan(p: Params<'_>, input: IRect, edge: Edge, out: IRect) -> blur::Plan {
+    let radius = p.f(2).clamp(0.1, 500.) * p.p.scale;
+    let boxes = 0.7385 * radius;
+    if boxes >= 1. {
+        let sigma = blur::boxes_sigma(3, boxes);
+        return blur::plan_shape(blur::Shape::Boxes, input, [sigma; 2], edge, out);
+    }
+    let end = 1. + 2. * radius;
+    let bell = |d: f64| ((-2.3781 * (d / end).powi(2)).exp() - 0.09255).max(0.);
+    blur::plan_gaussian(input, [end / 3.; 2], edge, out).with_taps(bell)
+}
+
+/// The least difference Unsharp Mask sharpens. Colour Mode spreads the lower
+/// 0.7 of the slider over 0.075, twice that above radius 5 and four times
+/// above 10.
+fn unsharp_threshold(p: Params<'_>) -> f64 {
+    let threshold = p.f(3).clamp(0., 1.);
+    if !p.b(4) {
+        return threshold;
+    }
+    let steps = (p.f(2).max(0.1) / 5.).log2().ceil().clamp(0., 2.);
+    let knee = 0.075 * steps.exp2();
+    if threshold <= 0.7 {
+        threshold / 0.7 * knee
+    } else {
+        knee + (threshold - 0.7) / 0.3 * (1. - knee)
+    }
+}
+
 fn offset(p: Params<'_>) -> [f64; 2] {
     let angle = p.f(3).to_radians();
     let d = p.f(4).clamp(0., 4000.) * p.p.scale;
@@ -108,7 +140,6 @@ impl Spatial {
                 let (axis, sigma) = directional(p);
                 axis.map(|v| sigma * v.abs())
             }
-            Kind::Unsharp => [(0.8 * p.f(2).clamp(0.100006, 500.) + 0.4) * scale; 2],
             Kind::Glow => super::blur::dimensions(p.popup(14))
                 .map(|d| d * 0.4 * p.f(3).clamp(0., 1000.) * scale),
             _ => [0.; 2],
@@ -188,7 +219,11 @@ impl Effect for Spatial {
                 let plan = blur::plan_box(IRect::EMPTY, [r; 2], 3, Edge::Transparent, sample);
                 roi.union(&plan.read)
             }
-            _ => {
+            Kind::Unsharp => {
+                let plan = unsharp_plan(p, IRect::EMPTY, Edge::Transparent, roi);
+                roi.union(&plan.read).inflate(spread::REACH)
+            }
+            Kind::Glow => {
                 let plan = blur::plan_gaussian(IRect::EMPTY, self.sigma(p), Edge::Transparent, roi);
                 roi.union(&plan.read)
             }
@@ -237,7 +272,9 @@ impl Spatial {
                 | Kind::LinearWipe
                 | Kind::VenetianBlinds
                 | Kind::RadialWipe
-        ) && p.f(1) == 0.;
+        ) && p.f(1) == 0.
+            // AE only sharpens.
+            || self.kind == Kind::Unsharp && p.f(1) < 0.;
         if out.is_empty() || identity {
             return Ok(input.clone());
         }
@@ -265,20 +302,29 @@ impl Spatial {
                 )
             }
             Kind::Radial => {
-                let center = match params.value(2) {
-                    Some(Value::Vec2(v)) => v.map(|x| (x * params.scale) as f32),
-                    _ => {
-                        let layer = params.layer_bounds;
-                        if layer.is_empty() {
-                            [
-                                (input.rect.x0 + input.rect.x1) as f32 * 0.5,
-                                (input.rect.y0 + input.rect.y1) as f32 * 0.5,
-                            ]
-                        } else {
-                            [(layer.x0 + layer.x1) as f32, (layer.y0 + layer.y1) as f32]
-                                .map(|c| c * 0.5 * params.scale as f32)
-                        }
-                    }
+                let layer = match params.layer_bounds.is_empty() {
+                    true => input.rect,
+                    false => super::image_grid::layer_rect(params),
+                };
+                let [w, h] = layer.size().map(f64::from);
+                let point = match params.value(2) {
+                    Some(Value::Vec2(v)) => v.map(|x| x * params.scale),
+                    _ => [f64::from(layer.x0) + 0.5 * w, f64::from(layer.y0) + 0.5 * h],
+                };
+                // AE 26.2.1 keeps the point in 1/65536 of the layer and turns
+                // around a whole pixel, up to two before it.
+                let center =
+                    [(point[0], layer.x0, w), (point[1], layer.y0, h)].map(|(at, x0, n)| {
+                        let share = ((at - f64::from(x0)) / n * 65536.).floor();
+                        (f64::from(x0) + (share * (n - 2.).max(0.) / 65536.).floor() + 0.5) as f32
+                    });
+                let amount = p.f(1).clamp(0., 1000.);
+                let spin = p.popup(3) == 1;
+                let high = p.popup(4) == 2;
+                let (way, density) = match (spin, high) {
+                    (true, _) => (amount.to_radians(), 0.9),
+                    (false, true) => (amount / 200., 1.),
+                    (false, false) => (amount / 200., 0.5),
                 };
                 dispatch(
                     target,
@@ -287,13 +333,13 @@ impl Spatial {
                     &input,
                     out,
                     &[
+                        [center[0], center[1], way as f32, f32::from(u8::from(spin))],
                         [
-                            center[0],
-                            center[1],
-                            p.f(1).clamp(0., 1000.) as f32,
-                            p.popup(3) as f32,
+                            (density * way) as f32,
+                            if high { 255. } else { 16. },
+                            p.f(6) as f32,
+                            0.,
                         ],
-                        [p.popup(4) as f32, p.f(6) as f32, 0., 0.],
                     ],
                     float,
                 )
@@ -325,17 +371,20 @@ impl Spatial {
                 )?;
                 dispatch(target, "mosaic_output", &input, &cells, out, &grid, float)
             }
-            Kind::Unsharp => blur::plan_gaussian(input.rect, sigma, Edge::Repeat, out)
-                .encode_between(
+            Kind::Unsharp => {
+                let givers = spread::encode(target, params, &input)?;
+                unsharp_plan(p, input.rect, Edge::Repeat, out).encode_given(
                     target,
                     &input,
+                    givers.as_ref(),
                     &pass::UNSHARP,
                     &[
-                        [p.f(1) as f32 / 100., p.f(3) as f32, p.b(4) as u8 as f32, 0.],
+                        [p.f(1) as f32 / 100., unsharp_threshold(p) as f32, 0., 0.],
                         [0.; 4],
                         [f32::from(u8::from(float)), 0., 0., 0.],
                     ],
-                ),
+                )
+            }
             Kind::LinearWipe | Kind::VenetianBlinds | Kind::RadialWipe => {
                 let blinds = self.kind == Kind::VenetianBlinds;
                 let radial = self.kind == Kind::RadialWipe;

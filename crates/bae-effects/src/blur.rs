@@ -249,6 +249,45 @@ pub(crate) struct Pixels {
     pub wgsl: &'static [&'static str],
 }
 
+/// Which pixel of a source each of its pixels has its colour from, and what is
+/// lost of its alpha on the way (spread.wgsl).
+pub(crate) struct Givers {
+    /// For each pixel, row by row: the giver's column << 15 | its row.
+    pub buffer: wgpu::Buffer,
+    /// Alpha lost for every pixel of the way.
+    pub step: f32,
+}
+
+/// `source` in blur.wgsl: a texel's own colour, or its giver's.
+const OWN: &str = "
+fn source(q: vec2<i32>) -> vec4<f32> {
+    return premultiplied(textureLoad(src, q, 0), u.source_alpha);
+}
+";
+const GIVEN: &str = "
+@group(0) @binding(4) var<storage, read> givers: array<u32>;
+fn source(q: vec2<i32>) -> vec4<f32> {
+    let start = u.src_rect.xy - u.src_origin;
+    let p = q - start;
+    let giver = givers[p.y * (u.src_rect.z - u.src_rect.x) + p.x];
+    let at = vec2<i32>(i32(giver >> 15u), i32(giver & 32767u));
+    let c = premultiplied(textureLoad(src, start + at, 0), u.source_alpha);
+    let way = abs(at - p);
+    return vec4<f32>(c.rgb, c.a - f32(way.x + way.y) * u.giver_step);
+}
+";
+
+/// The effect around a step of a blur.
+#[derive(Clone, Copy)]
+struct Ends<'a> {
+    pixels: &'a Pixels,
+    /// Whether the step is the plan's first, reading the source, and its last.
+    first: bool,
+    last: bool,
+    /// Whether a first step reads through [`Givers`].
+    given: bool,
+}
+
 /// `Cached` in blur.wgsl: a texel of an RGBA16F image as it is there, in half
 /// the memory (the tap loop is as fast as that is read); any other in full.
 const HALF_CACHE: &str = "
@@ -289,26 +328,28 @@ fn in_range(c: vec4<f32>, float: bool) -> vec4<f32> {
 }
 ";
 
-/// `ends`: the effect around the blur, and whether the step is the plan's
-/// first and last one.
 fn kernel(
     rt: &Runtime,
     format: wgpu::TextureFormat,
     entry: &'static str,
-    ends: Option<(&Pixels, bool, bool)>,
+    ends: Option<Ends<'_>>,
 ) -> Result<Arc<Kernel>, RenderError> {
     let ends = ends
-        .map(|(pixels, first, last)| (pixels, first && pixels.first, last))
-        .filter(|(_, first, last)| *first || *last);
+        .map(|ends| Ends {
+            first: ends.first && ends.pixels.first,
+            given: ends.first && ends.given,
+            ..ends
+        })
+        .filter(|ends| ends.first || ends.last);
     let fmt = format_name(format)?;
     let key = KernelKey {
         owner: Arc::from(match ends {
-            Some((pixels, ..)) => pixels.name,
+            Some(ends) => ends.pixels.name,
             None => "bae.effects/blur",
         }),
         entry: Arc::from(entry),
         variant: match ends {
-            Some((_, first, last)) => gpu::hash_key(&(format, first, last)),
+            Some(ends) => gpu::hash_key(&(format, ends.first, ends.last, ends.given)),
             None => gpu::format_key(format),
         },
     };
@@ -334,12 +375,22 @@ fn kernel(
             (1, Binding::Texture),
             (2, Binding::Storage(format)),
         ];
+        let given = ends.is_some_and(|ends| ends.given);
+        wgsl += if given { GIVEN } else { OWN };
         match ends {
-            Some((pixels, first, last)) => {
+            Some(Ends {
+                pixels,
+                first,
+                last,
+                ..
+            }) => {
                 wgsl += &format!("const FIRST: bool = {first};\nconst LAST: bool = {last};\n");
                 wgsl += ORIGINAL;
                 pixels.wgsl.iter().for_each(|part| wgsl += part);
                 bindings.push((3, Binding::Texture));
+                if given {
+                    bindings.push((4, Binding::ReadBuffer));
+                }
             }
             None => wgsl += PLAIN,
         }
@@ -511,6 +562,15 @@ pub(crate) fn boxes(sigma: f64) -> (u32, f64) {
         }
         n += 1.0;
     }
+}
+
+/// The deviation of `passes` boxes of radius `r` over each other ([`boxes`]
+/// gives them back, three from radius 1).
+pub(crate) fn boxes_sigma(passes: u32, r: f64) -> f64 {
+    let (n, f) = (r.floor(), r.fract());
+    let width = 2.0 * n + 1.0;
+    let sum = n * (n + 1.0) * width / 3.0 + 2.0 * f * (n + 1.0) * (n + 1.0);
+    (f64::from(passes) * sum / (width + 2.0 * f)).sqrt()
 }
 
 /// Normalised box weights for radius `r` (fractional outer taps).
@@ -1078,6 +1138,19 @@ fn plan_box_passes(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, outpu
 }
 
 impl Plan {
+    /// Uses `weight(distance)` in place of the Gaussian weights on the
+    /// already-planned direct passes. The Gaussian footprint must contain it.
+    pub(crate) fn with_taps(mut self, weight: impl Fn(f64) -> f64) -> Self {
+        for step in &mut self.steps {
+            if step.entry == "conv_line" {
+                let taps: Vec<f64> = (0..step.weights.len()).map(|d| weight(d as f64)).collect();
+                let sum = taps[0] + 2. * taps[1..].iter().sum::<f64>();
+                step.weights = taps.into_iter().map(|w| (w / sum) as f32).collect();
+            }
+        }
+        self
+    }
+
     /// Filters in linear light: what the plan reads from the input is raised
     /// to `gamma` (straight colour), its output to `1 / gamma`. No extra passes.
     /// `float`: the kernel's negative lobe stays below black (32 bpc, measured
@@ -1103,15 +1176,28 @@ impl Plan {
         target: &mut dyn EffectTarget,
         input: &GpuImage,
     ) -> Result<GpuImage, RenderError> {
-        self.encode_steps(target, input, None)
+        self.encode_steps(target, input, None, None)
     }
 
     /// [`Self::encode`] with `pixels` run on what it reads and on what it
     /// writes (also when there is nothing to blur).
     pub(crate) fn encode_between(
+        self,
+        target: &mut dyn EffectTarget,
+        input: &GpuImage,
+        pixels: &Pixels,
+        args: &[[f32; 4]],
+    ) -> Result<GpuImage, RenderError> {
+        self.encode_given(target, input, None, pixels, args)
+    }
+
+    /// [`Self::encode_between`] of the colours `givers` gives the pixels of
+    /// `input` (`last` reads their own).
+    pub(crate) fn encode_given(
         mut self,
         target: &mut dyn EffectTarget,
         input: &GpuImage,
+        givers: Option<&Givers>,
         pixels: &Pixels,
         args: &[[f32; 4]],
     ) -> Result<GpuImage, RenderError> {
@@ -1119,13 +1205,14 @@ impl Plan {
             let still = Step::new("still", 0, None, input.rect, self.output);
             self.steps.push(still);
         }
-        self.encode_steps(target, input, Some((pixels, args)))
+        self.encode_steps(target, input, givers, Some((pixels, args)))
     }
 
     fn encode_steps(
         &self,
         target: &mut dyn EffectTarget,
         input: &GpuImage,
+        givers: Option<&Givers>,
         ends: Option<(&Pixels, &[[f32; 4]])>,
     ) -> Result<GpuImage, RenderError> {
         let rt = gpu::runtime(target.gpu());
@@ -1142,7 +1229,12 @@ impl Plan {
         let args = ends.map_or(&[][..], |(_, args)| args);
         let mut prepared = Vec::with_capacity(self.steps.len());
         for s in &self.steps {
-            let ends = ends.map(|(pixels, _)| (pixels, s.src == 0, s.dst.is_none()));
+            let ends = ends.map(|(pixels, _)| Ends {
+                pixels,
+                first: s.src == 0,
+                last: s.dst.is_none(),
+                given: givers.is_some(),
+            });
             let k = kernel(&rt, format, s.entry, ends)?;
             let src = if s.src == 0 {
                 input
@@ -1179,19 +1271,21 @@ impl Plan {
                 .i32s(544, &rect4(input.rect))
                 .f32(560, s.ends[0])
                 .f32(564, s.ends[1])
-                .u32(568, s.ends_from);
+                .u32(568, s.ends_from)
+                .f32(572, givers.map_or(0.0, |givers| givers.step));
             for (i, row) in args.iter().enumerate() {
                 for (j, v) in row.iter().enumerate() {
                     w.f32(576 + i * 16 + j * 4, *v);
                 }
             }
             let offset = gpu::push_uniform(&rt, &w);
-            let resources = [
+            let mut resources = vec![
                 Resource::Uniform,
                 Resource::View(&src.view),
                 Resource::View(&dst.view),
                 Resource::View(&input.view),
             ];
+            resources.extend(givers.map(|givers| Resource::Buffer(&givers.buffer)));
             let group = rt.bind_group(&k, &resources[..k.bindings.len()]);
             let [w, h] = s.dst_rect.size();
             let groups = match s.entry {
@@ -1273,32 +1367,22 @@ pub(crate) fn prewarm(rt: &Runtime, format: wgpu::TextureFormat) -> Result<(), R
     Ok(())
 }
 
-/// Prewarms the kernels with `pixels` around the blur.
+/// Prewarms the kernels with `pixels` around the blur: each step that is its
+/// first, its last or both, and whether that first reads through [`Givers`].
 pub(crate) fn prewarm_between(
     rt: &Runtime,
     format: wgpu::TextureFormat,
     pixels: &Pixels,
-    boxes: bool,
+    steps: &[(&'static str, (bool, bool), bool)],
 ) -> Result<(), RenderError> {
-    let entries: &[_] = if boxes {
-        &[
-            ("still", true, true),
-            ("box_rounds", false, true),
-            ("box_line", false, true),
-            ("upsample", false, true),
-        ]
-    } else {
-        &[
-            ("conv_line", true, false),
-            ("conv_line", false, true),
-            ("conv_line", true, true),
-            ("still", true, true),
-            ("downsample", true, false),
-            ("upsample", false, true),
-        ]
-    };
-    for &(entry, first, last) in entries {
-        kernel(rt, format, entry, Some((pixels, first, last)))?;
+    for &(entry, (first, last), given) in steps {
+        let ends = Ends {
+            pixels,
+            first,
+            last,
+            given,
+        };
+        kernel(rt, format, entry, Some(ends))?;
     }
     Ok(())
 }

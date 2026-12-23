@@ -12,16 +12,17 @@ fn lightness_bin(rgb: vec3u) -> u32 {
 }
 
 var<workgroup> counts: array<atomic<u32>, 1024>;
-// Sum a reference color in the unused fourth histogram channel. The component
-// sums have the same range as the weight sum, including on a 32K layer.
-fn add_reference(bin: u32, rgb: vec3u, weight: u32) {
-    if weight == 0u { return; }
-    let v = (rgb * weight + 127u) / 255u;
-    atomicAdd(&counts[bin], weight);
-    atomicAdd(&counts[bin + 1u], v.r);
-    atomicAdd(&counts[bin + 2u], v.g);
-    atomicAdd(&counts[bin + 3u], v.b);
+// Auto Color's fourth histogram: the pixels of the 32 dark groups, 4 levels of
+// the strongest channel to each, then of the 32 light ones, by the weakest; for
+// each group 255 times how many there are and the sums of their channels.
+fn add_end(group: u32, rgb: vec3u) {
+    let slot = 768u + 4u * group;
+    atomicAdd(&counts[slot], 255u);
+    atomicAdd(&counts[slot + 1u], rgb.r);
+    atomicAdd(&counts[slot + 2u], rgb.g);
+    atomicAdd(&counts[slot + 3u], rgb.b);
 }
+
 @compute @workgroup_size(8, 8)
 fn auto_histogram(@builtin(global_invocation_id) id: vec3u, @builtin(workgroup_id) group: vec3u,
                   @builtin(local_invocation_index) lane: u32) {
@@ -52,16 +53,13 @@ fn auto_histogram(@builtin(global_invocation_id) id: vec3u, @builtin(workgroup_i
                 atomicAdd(&counts[256u + rgb.g], 1u);
                 atomicAdd(&counts[512u + rgb.b], 1u);
             }
-            let y8 = u32(round(dot(vec3f(rgb), vec3f(0.299, 0.587, 0.114))));
+            // The weights AE 26.2.1's Auto Contrast finds its levels with.
+            let y8 = u32(round(dot(vec3f(rgb), vec3f(0.30, 0.59, 0.11))));
             if u.mode == 2u {
                 let low = min(rgb.r, min(rgb.g, rgb.b));
                 let high = max(rgb.r, max(rgb.g, rgb.b));
-                add_reference(772u, rgb, 92u - min(high, 92u));
-                add_reference(776u, rgb, max(low, 127u) - 127u);
-                let spread = high - low;
-                if spread <= 10u && y8 >= 64u && y8 <= 192u {
-                    atomicAdd(&counts[768], 1u);
-                }
+                if high < 128u { add_end(high / 4u, rgb); }
+                if low >= 128u { add_end(low / 4u, rgb); }
             } else {
                 let bin = select(select(y8, lightness_bin(rgb), u.mode == 3u),u32(round(saturate(c.a)*255.0)),u.mode==4u);
                 atomicAdd(&counts[768u + bin], 1u);
@@ -74,7 +72,7 @@ fn auto_histogram(@builtin(global_invocation_id) id: vec3u, @builtin(workgroup_i
                       atomicLoad(&counts[512u + k]), atomicLoad(&counts[768u + k]));
         var partial = vec4f(v) / 1024.0;
         if u.mode==5u { partial=vec4f(partial.rgb/255.0,partial.a); }
-        if u.mode == 2u && k >= 4u && k < 12u {
+        if u.mode == 2u {
             partial.w /= 128.;
         }
         textureStore(dst, vec2u(k, group.y*16u + group.x), partial);
@@ -82,6 +80,33 @@ fn auto_histogram(@builtin(global_invocation_id) id: vec3u, @builtin(workgroup_i
 }
 
 var<workgroup> density: array<vec4f, 256>;
+// What Temporal Smoothing compares frames by: the share of the pixels at each
+// level, of the brightness alone for Auto Contrast.
+fn store_histogram(lane: u32, at: u32, total: vec4f) {
+    for (var k = lane * 4u; k < lane * 4u + 4u; k++) {
+        let part = density[k] / max(total, vec4f(1e-8));
+        textureStore(dst, vec2u(at + k, 0u), vec4f(select(part.rgb, part.www, u.mode == 1u), 1.0));
+    }
+}
+// The colour of the darkest pixels (`start` 0) or of the lightest (63), 0-255,
+// much as AE 26.2.1 finds them (its black points to within 3 levels): the 6 %
+// of all pixels nearest to that end. `neutral` where those are not all dark, or
+// light.
+fn end_color(start: u32, pixels: f32, neutral: f32) -> vec3f {
+    // (255 to a pixel, on a 128th of the other histograms' scale.)
+    let wanted = 0.06 * pixels * 255.0 / 128.0;
+    var sum = vec4f(0.0);
+    for (var k = 0u; k < 32u; k++) {
+        let at = 4u * select(start + k, start - k, start > 0u);
+        let group = vec4f(density[at + 1u].w, density[at + 2u].w, density[at + 3u].w, density[at].w);
+        if sum.w + group.w >= wanted {
+            sum += group * (wanted - sum.w) / max(group.w, 1e-12);
+            return 255.0 * sum.rgb / max(sum.w, 1e-12);
+        }
+        sum += group;
+    }
+    return vec3f(neutral);
+}
 @compute @workgroup_size(8, 8)
 fn auto_mapping(@builtin(local_invocation_index) lane: u32) {
     for (var k = lane; k < 256u; k += 64u) {
@@ -129,30 +154,26 @@ fn auto_mapping(@builtin(local_invocation_index) lane: u32) {
     var hi = vec4f(0);
     var cumulative = vec4f(0);
     for (var k = 0u; k < 256u; k++) {
-        let next = cumulative + density[k];
-        lo = select(lo, min(lo, vec4f(f32(k))), next > total*u.black);
-        hi = select(hi, max(hi, vec4f(f32(k))), cumulative < total*(1.0-u.white));
-        cumulative = next;
+        // AE 26.2.1 clips a level once that takes less than half of its pixels
+        // too many, and only levels that have some count.
+        let middle = cumulative + 0.5 * density[k];
+        let used = density[k] > vec4f(0.0);
+        lo = select(lo, min(lo, vec4f(f32(k))), (middle > total*u.black) & used);
+        hi = select(hi, max(hi, vec4f(f32(k))), (middle < total*(1.0-u.white)) & used);
+        cumulative += density[k];
     }
     if u.mode == 1u {
         lo = lo.wwww;
         hi = hi.wwww;
     } else if u.mode == 2u {
-        let white = max(hi.r, max(hi.g, hi.b));
-        var light = vec3f(white);
-        var dark = lo.rgb - (white - hi.rgb) * lo.rgb / max(hi.rgb, vec3f(1));
-        if density[0].w > 0. && density[4].w > 0. {
-            dark = 255. * vec3f(density[5].w, density[6].w, density[7].w) / density[4].w;
-            if density[8].w > 0. {
-                light = 255. * vec3f(density[9].w, density[10].w, density[11].w) / density[8].w;
-            }
-        }
-        // Extend the neutral axis until the first channel hits each clipped endpoint.
-        let width = max(light - dark, vec3f(1));
-        let start = (lo.rgb - dark) / width;
-        let end = (hi.rgb - dark) / width;
-        lo = vec4f(dark + width * min(start.r, min(start.g, start.b)), 0.);
-        hi = vec4f(dark + width * max(end.r, max(end.g, end.b)), 255.);
+        // Black moves from the dark colour, and white from the light one, along
+        // gray to where the first channel reaches its own end.
+        let dark = end_color(0u, total.r, 0.0);
+        let light = end_color(63u, total.r, 255.0);
+        let down = lo.rgb - dark;
+        let up = hi.rgb - light;
+        lo = vec4f(dark + min(down.r, min(down.g, down.b)), 0.);
+        hi = vec4f(light + max(up.r, max(up.g, up.b)), 255.);
     }
     if u.endpoints != 0u {
         if lane == 0u {
@@ -160,8 +181,10 @@ fn auto_mapping(@builtin(local_invocation_index) lane: u32) {
             textureStore(dst, vec2u(0, 0), select(vec4f(0.0), lo / 255.0, valid));
             textureStore(dst, vec2u(1, 0), select(vec4f(1.0), hi / 255.0, valid));
         }
+        store_histogram(lane, 2u, total);
         return;
     }
+    if (u.neutral & 2u) != 0u { store_histogram(lane, 258u, total); }
     if u.neutral != 0u && lane == 0u {
         textureStore(dst, vec2u(256, 0), lo / 255.);
         textureStore(dst, vec2u(257, 0), hi / 255.);
