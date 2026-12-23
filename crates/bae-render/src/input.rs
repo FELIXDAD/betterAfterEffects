@@ -341,6 +341,12 @@ pub struct RenderLayer {
     pub blend_mode: BlendMode,
     /// Layer sampling quality after any nested quality limit.
     pub quality: bae_anim::LayerQuality,
+    /// How wide its source's pixels are to their height; the comp's without a
+    /// source.
+    pub pixel_aspect: f64,
+    /// How long its source is; its comp for one that has no end (a still, a
+    /// solid, text) or a time remap.
+    pub duration: Time,
     /// Layer > Quality > Sampling > Bicubic (`false`: Bilinear, AE's default).
     pub bicubic: bool,
     /// Advanced 3D Extrusion Depth of a 3D text or shape layer, in layer
@@ -406,6 +412,11 @@ pub struct RenderLayer {
 }
 
 impl RenderLayer {
+    /// Its Quality switch is at Draft (or Wireframe).
+    pub fn draft(&self) -> bool {
+        self.quality != bae_anim::LayerQuality::Best
+    }
+
     pub(crate) fn resolve_photoshop_group(
         &mut self,
         stage: &bae_model::Stage,
@@ -544,6 +555,8 @@ impl RenderLayer {
             opacity: 1.0,
             blend_mode: BlendMode::Normal,
             quality: bae_anim::LayerQuality::Best,
+            pixel_aspect: 1.0,
+            duration: Time::ZERO,
             bicubic: false,
             extrusion: 0.0,
             bevel: None,
@@ -617,6 +630,8 @@ impl RenderLayer {
         self.opacity.to_bits().hash(h);
         self.blend_mode.hash(h);
         self.quality.hash(h);
+        self.pixel_aspect.to_bits().hash(h);
+        self.duration.hash(h);
         self.bicubic.hash(h);
         // Collapse Transformations / Continuously Rasterize changes how it draws.
         self.continuous.hash(h);
