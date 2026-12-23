@@ -437,7 +437,7 @@ mod imp {
 #[cfg(windows)]
 mod imp {
     use super::Kind;
-    use std::ptr::{null_mut, slice_from_raw_parts};
+    use std::ptr::{null, null_mut, slice_from_raw_parts};
 
     use windows_sys::Win32::Foundation::{CloseHandle, GlobalFree, HWND};
     use windows_sys::Win32::System::DataExchange::{
@@ -452,7 +452,9 @@ mod imp {
     use windows_sys::Win32::System::Threading::{
         OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
     };
-    use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, GetWindowThreadProcessId, HWND_MESSAGE,
+    };
 
     pub fn sequence() -> Option<u64> {
         // SAFETY: takes nothing and only reads a number.
@@ -525,21 +527,46 @@ mod imp {
         unsafe { IsClipboardFormatAvailable(pdf()) != 0 }
     }
 
-    /// The clipboard while nobody else can change it.
-    struct Open;
+    /// The clipboard while nobody else can change it: opened for a window. Windows lets two
+    /// programs that open it without one have it at once, and closes it for both when the first
+    /// is done; remote desktops do that whenever something is copied.
+    struct Open(HWND);
 
     impl Open {
         /// Another program can have it open for a moment, and several one after the other:
         /// `tries` times, 5 ms apart.
         fn new(tries: u32) -> Option<Open> {
+            let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+            // SAFETY: a class of Windows itself; its name ends in a NUL and lives through the
+            // call. The window is for messages only: nobody sees it.
+            let window = unsafe {
+                CreateWindowExW(
+                    0,
+                    class.as_ptr(),
+                    null(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    HWND_MESSAGE,
+                    null_mut(),
+                    null_mut(),
+                    null(),
+                )
+            };
             let open = (0..tries).any(|i| {
                 if i > 0 {
                     std::thread::sleep(std::time::Duration::from_millis(5));
                 }
-                // SAFETY: no window owns it; closed on drop.
-                unsafe { OpenClipboard(null_mut()) != 0 }
+                // SAFETY: the window is this thread's; closed on drop.
+                unsafe { OpenClipboard(window) != 0 }
             });
-            open.then_some(Open)
+            if !open {
+                // SAFETY: made above.
+                unsafe { DestroyWindow(window) };
+            }
+            open.then_some(Open(window))
         }
 
         fn read(&self, format: u32) -> Option<Vec<u8>> {
@@ -563,8 +590,11 @@ mod imp {
 
     impl Drop for Open {
         fn drop(&mut self) {
-            // SAFETY: opened in `new`.
-            unsafe { CloseClipboard() };
+            // SAFETY: opened and made in `new`, on this thread.
+            unsafe {
+                CloseClipboard();
+                DestroyWindow(self.0);
+            }
         }
     }
 
@@ -574,88 +604,106 @@ mod imp {
         matches!(format, 2 | 3 | 9 | 14 | 0x80..=0x8F | 0x200..=0x3FF)
     }
 
-    pub fn all() -> Vec<Vec<(String, Vec<u8>)>> {
-        let Some(open) = Open::new(400) else {
-            return Vec::new();
-        };
-        // A kind of Windows itself has a number, a program's a name.
-        let named = |(format, name): (u32, String)| match name.is_empty() {
-            true => (format, format!("#{format}")),
-            false => (format, name),
-        };
-        let kinds: Vec<_> = kinds()
-            .filter(|(format, _)| !is_drawing(*format))
-            .map(named)
-            .collect();
-        let names: Vec<String> = kinds.iter().map(|(_, name)| name.clone()).collect();
-        let worth = kinds.into_iter().filter(|(_, n)| super::worth(n, &names));
-        let data = worth.filter_map(|(format, name)| Some((name, open.read(format)?)));
-        vec![data.collect()]
-    }
-
-    pub fn replace(items: &[Vec<(String, Vec<u8>)>]) -> bool {
-        let Some(_open) = Open::new(20) else {
-            return false;
-        };
-        // SAFETY: opened above.
-        if unsafe { EmptyClipboard() } == 0 {
-            return false;
-        }
-        for (name, data) in items.iter().flatten() {
-            let format = match name.strip_prefix('#').and_then(|n| n.parse().ok()) {
-                Some(number) => number,
-                None => {
-                    let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
-                    // SAFETY: `name` ends in a NUL and lives through the call.
-                    unsafe { RegisterClipboardFormatW(name.as_ptr()) }
-                }
-            };
-            // SAFETY: the memory is as long as `data`, filled while locked, then the
-            // clipboard's, or freed where that does not take it.
-            unsafe {
-                let memory = GlobalAlloc(GMEM_MOVEABLE, data.len().max(1));
-                let bytes = GlobalLock(memory).cast::<u8>();
-                if bytes.is_null() {
-                    continue;
-                }
-                bytes.copy_from_nonoverlapping(data.as_ptr(), data.len());
-                GlobalUnlock(memory);
-                if SetClipboardData(format, memory).is_null() {
-                    GlobalFree(memory);
-                }
-            }
-        }
-        true
-    }
-
-    pub fn read(kind: Kind) -> Option<Vec<u8>> {
-        // Illustrator makes a kind when it is asked for it, and refuses for a moment after it
-        // has copied (one time in twelve, where it is asked at once).
+    /// `work` on the open clipboard, again where it says `None`: Illustrator can refuse what it
+    /// has only just copied.
+    fn with<T>(tries: u32, mut work: impl FnMut(&Open) -> Option<T>) -> Option<T> {
         for _ in 0..100 {
-            // (Seconds where a program has Illustrator make every kind for it.)
-            let open = Open::new(2000)?;
-            let format = match kind {
-                Kind::Pdf => pdf(),
-                // `CF_UNICODETEXT`.
-                Kind::Text => 13,
-                // (`Adobe Illustrator PGF 14.0`.)
-                Kind::Illustrator => {
-                    kinds()
-                        .find(|(_, name)| name.starts_with("Adobe Illustrator PGF"))?
-                        .0
-                }
-            };
-            if let Some(data) = open.read(format) {
-                return Some(data);
-            }
-            // SAFETY: takes a format number only.
-            if unsafe { IsClipboardFormatAvailable(format) } == 0 {
-                return None;
+            let open = Open::new(tries)?;
+            if let Some(done) = work(&open) {
+                return Some(done);
             }
             drop(open);
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         None
+    }
+
+    pub fn all() -> Vec<Vec<(String, Vec<u8>)>> {
+        // A kind of Windows itself has a number, a program's a name.
+        let named = |(format, name): (u32, String)| match name.is_empty() {
+            true => (format, format!("#{format}")),
+            false => (format, name),
+        };
+        let saved = with(400, |open| {
+            let there: Vec<_> = kinds().collect();
+            // SAFETY: only reads a number.
+            if there.is_empty() && unsafe { CountClipboardFormats() } > 0 {
+                return None;
+            }
+            let kinds = there.into_iter().filter(|(f, _)| !is_drawing(*f));
+            let kinds: Vec<_> = kinds.map(named).collect();
+            let names: Vec<String> = kinds.iter().map(|(_, name)| name.clone()).collect();
+            let worth: Vec<_> = (kinds.into_iter())
+                .filter(|(_, n)| super::worth(n, &names))
+                .collect();
+            let wanted = worth.len();
+            let data = worth
+                .into_iter()
+                .filter_map(|(format, name)| Some((name, open.read(format)?)));
+            let data: Vec<_> = data.collect();
+            (wanted == 0 || !data.is_empty()).then_some(data)
+        });
+        saved.into_iter().collect()
+    }
+
+    pub fn replace(items: &[Vec<(String, Vec<u8>)>]) -> bool {
+        let put = with(20, |_| {
+            // SAFETY: the clipboard is open.
+            if unsafe { EmptyClipboard() } == 0 {
+                return None;
+            }
+            let put = items.iter().flatten().filter(|(name, data)| {
+                let format = match name.strip_prefix('#').and_then(|n| n.parse().ok()) {
+                    Some(number) => number,
+                    None => {
+                        let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
+                        // SAFETY: `name` ends in a NUL and lives through the call.
+                        unsafe { RegisterClipboardFormatW(name.as_ptr()) }
+                    }
+                };
+                // SAFETY: the memory is as long as `data`, filled while locked, then the
+                // clipboard's, or freed where that does not take it.
+                unsafe {
+                    let memory = GlobalAlloc(GMEM_MOVEABLE, data.len().max(1));
+                    let bytes = GlobalLock(memory).cast::<u8>();
+                    if bytes.is_null() {
+                        return false;
+                    }
+                    bytes.copy_from_nonoverlapping(data.as_ptr(), data.len());
+                    GlobalUnlock(memory);
+                    let taken = !SetClipboardData(format, memory).is_null();
+                    if !taken {
+                        GlobalFree(memory);
+                    }
+                    taken
+                }
+            });
+            (put.count() > 0 || items.iter().all(Vec::is_empty)).then_some(())
+        });
+        put.is_some()
+    }
+
+    pub fn read(kind: Kind) -> Option<Vec<u8>> {
+        // (Seconds where a program has Illustrator make every kind for it.)
+        let read = with(2000, |open| {
+            let there: Vec<_> = kinds().collect();
+            // SAFETY: only reads a number.
+            if there.is_empty() && unsafe { CountClipboardFormats() } > 0 {
+                return None;
+            }
+            let is_it = |(format, name): &(u32, String)| match kind {
+                Kind::Pdf => *format == pdf(),
+                // `CF_UNICODETEXT`.
+                Kind::Text => *format == 13,
+                // (`Adobe Illustrator PGF 14.0`.)
+                Kind::Illustrator => name.starts_with("Adobe Illustrator PGF"),
+            };
+            match there.iter().find(|k| is_it(k)) {
+                Some((format, _)) => open.read(*format).map(Some),
+                None => Some(None),
+            }
+        });
+        read.flatten()
     }
 }
 
