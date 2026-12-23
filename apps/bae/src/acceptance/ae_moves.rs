@@ -32,8 +32,17 @@ fn everything(stage: &Stage) -> BTreeMap<String, Vec<String>> {
         .collect()
 }
 
+/// AE's ids of what is in the AE project `file`, as [`everything`] has them.
+fn ids_in(file: &Path) -> Vec<String> {
+    let stage = everything(open(file).state().stage());
+    let attrs = stage.into_values().flatten();
+    attrs.filter(|a| a.starts_with("ae_id: ")).collect()
+}
+
 /// Saves `h`'s project as `file` and opens that: what is not as it was.
-fn lost(h: &mut Ui, file: &Path) -> Vec<String> {
+/// `theirs`: AE's own ids ([`ids_in`]), which stay; what was made since has
+/// another one in the file when AE has that for one of a comp's views.
+fn lost(h: &mut Ui, theirs: &[String], file: &Path) -> Vec<String> {
     let doc = &mut h.state_mut().doc;
     if let Err(e) = doc.save_a_copy(file) {
         // Said, and nothing is lost.
@@ -48,7 +57,12 @@ fn lost(h: &mut Ui, file: &Path) -> Vec<String> {
         std::fs::copy(file, Path::new(&keep).join(format!("{kind}-{name}"))).unwrap();
     }
     let back = open(file);
-    differs(h.state().stage(), back.state().stage())
+    let mut lost = differs(h.state().stage(), back.state().stage());
+    lost.retain(|l| {
+        let id = l.find(" ae_id: ").map(|at| &l[at + 1..]);
+        id.is_none_or(|id| theirs.iter().any(|t| t == id))
+    });
+    lost
 }
 
 /// What `sent` says and `back` does not, and what is new there.
@@ -87,6 +101,24 @@ fn projects(dir: &Path) -> Vec<PathBuf> {
     all
 }
 
+/// Opened and saved, nothing changed: the same file, byte for byte.
+#[test]
+fn a_project_nothing_was_changed_in_is_the_same_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut count = 0;
+    for file in projects(dir.path()) {
+        let mut h = open(&file);
+        let to = file.with_extension("again.aep");
+        h.state_mut().doc.save_a_copy(&to).unwrap();
+        assert!(
+            std::fs::read(&to).unwrap() == std::fs::read(&file).unwrap(),
+            "{file:?}"
+        );
+        count += 1;
+    }
+    assert!(count > 60);
+}
+
 #[test]
 fn items_dragged_into_a_folder_keep_what_ae_wrote() {
     let dir = tempfile::tempdir().unwrap();
@@ -113,7 +145,8 @@ fn items_dragged_into_a_folder_keep_what_ae_wrote() {
             "item.move",
             serde_json::json!({"items": items, "folder": "/Here"}),
         );
-        let lost = lost(&mut h, &dir.path().join(format!("{name}-moved.aep")));
+        let to = dir.path().join(format!("{name}-moved.aep"));
+        let lost = lost(&mut h, &ids_in(&file), &to);
         if !lost.is_empty() {
             bad.push(format!("{name}:\n  {}", lost.join("\n  ")));
         }
@@ -141,7 +174,8 @@ fn pre_composed_layers_keep_what_ae_wrote() {
             }
         }
         settle(&mut h);
-        let mut lost = lost(&mut h, &dir.path().join(format!("{name}-moved.aep")));
+        let to = dir.path().join(format!("{name}-moved.aep"));
+        let mut lost = lost(&mut h, &ids_in(&file), &to);
         // What a comp publishes, or tracks to, of a layer that is in another
         // comp now has no place in an AE project.
         lost.retain(|l| !l.contains("essential") && !l.contains("target_property"));
@@ -183,7 +217,7 @@ fn a_deleted_comp_leaves_nothing_behind() {
             assert!(matches!(done, Outcome::Changed), "{name}: {comp} {done:?}");
             settle(&mut h);
             let to = dir.path().join(format!("{name}-without-{at}.aep"));
-            lost(&mut h, &to);
+            lost(&mut h, &[], &to);
             let Ok(bytes) = std::fs::read(&to) else {
                 continue;
             };

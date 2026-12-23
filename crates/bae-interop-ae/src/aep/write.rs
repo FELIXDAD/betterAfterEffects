@@ -376,8 +376,9 @@ fn assign(
     (ids, next)
 }
 
-/// The id a thing has in the project (0: none), in an [`Interchange`] from
-/// [`with_ids`]; there `ae:id` is the one of the file.
+/// The id a thing has in the project (0: none) where the one of the file
+/// (`ae:id`) is another, in an [`Interchange`] from [`with_ids`]. A project
+/// nothing was changed in is the same with its ids as without.
 const OWN_ID: &str = "ae:own_id";
 
 fn id_in(t: &PrimTree, attr: &str) -> Option<u32> {
@@ -452,8 +453,10 @@ pub fn with_ids(mut doc: Interchange, before: Option<(&Interchange, &[u8])>) -> 
             let value = |id: u32| AttrSpec::with_value(Value::Int(i64::from(id)));
             t.spec.attrs.remove(bae_model::AE_ID);
             t.spec.attrs.insert("ae:id".to_owned(), value(*id));
-            let own = own.unwrap_or(0);
-            t.spec.attrs.insert(OWN_ID.to_owned(), value(own));
+            if *own != Some(*id) {
+                let own = own.unwrap_or(0);
+                t.spec.attrs.insert(OWN_ID.to_owned(), value(own));
+            }
         }
     };
     for group in &mut doc.prims {
