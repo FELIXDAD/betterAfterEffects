@@ -625,7 +625,7 @@ fn predict(data: Vec<u8>, parm: Option<&Dict>) -> Result<Vec<u8>, Error> {
     Ok(out)
 }
 
-fn ascii85(data: &[u8]) -> Result<Vec<u8>, Error> {
+pub(crate) fn ascii85(data: &[u8]) -> Result<Vec<u8>, Error> {
     let mut out = Vec::with_capacity(data.len() * 4 / 5);
     let mut group = [0u32; 5];
     let mut n = 0;

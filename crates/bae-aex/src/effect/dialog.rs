@@ -106,6 +106,21 @@ pub fn registered(def: &EffectDef) -> Option<Arc<AexEffect>> {
     find(&def.match_name)
 }
 
+/// The plug-ins' effects as they are registered now.
+pub(crate) fn all() -> Vec<Arc<AexEffect>> {
+    let plugins = PLUGINS.lock();
+    let mut all: Vec<Arc<AexEffect>> = Vec::new();
+    for effect in plugins.iter().rev().filter_map(std::sync::Weak::upgrade) {
+        if all
+            .iter()
+            .all(|e| e.def.match_name != effect.def.match_name)
+        {
+            all.push(effect);
+        }
+    }
+    all
+}
+
 pub(super) fn find(name: &str) -> Option<Arc<AexEffect>> {
     let name = bae_model::effect::registered_name(name);
     PLUGINS
@@ -289,7 +304,8 @@ fn ask_quietly(
         foreground(runner.pid());
     }
     let (path, pick) = (plugin.path.clone(), &mut super::drawn::pick);
-    runner.dialog(path, plugin.effect, dialog, |_, _| None, pick)
+    let script = &mut |source: &str| super::scripts::run(&plugin.name, source);
+    runner.dialog(path, plugin.effect, dialog, |_, _| None, pick, script)
 }
 
 pub fn controls(stage: &Stage, effect: &PrimPath) -> ParamControls {
@@ -409,10 +425,12 @@ pub fn new_state(name: &str) -> Option<Vec<u8>> {
     };
     // Asked once: no runner stays for it.
     let (path, pick) = (fx.plugin.path.clone(), &mut super::drawn::pick);
+    let script = &mut |source: &str| super::scripts::run(&fx.plugin.name, source);
+    let effect = fx.plugin.effect;
     let asked = fx
         .plugin
         .start_runner()
-        .and_then(|mut runner| runner.dialog(path, fx.plugin.effect, dialog, |_, _| None, pick));
+        .and_then(|mut runner| runner.dialog(path, effect, dialog, |_, _| None, pick, script));
     match asked {
         Ok(result) => {
             let state = result.kept.map(|KeptData(data)| data);
@@ -633,6 +651,7 @@ pub fn run(
                 Some(([width, height], pixels))
             },
             &mut super::drawn::pick,
+            &mut |source| super::scripts::run(&fx.plugin.name, source),
         )
         .map_err(|e| e.to_string())?;
     let result = check_preview(result, preview_error)?;

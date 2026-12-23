@@ -1115,6 +1115,9 @@ impl Stage {
             || view.is_a(&PrimType::ASSET);
         let container =
             path.parent().is_some_and(|p| p.is_root()) && matches!(path.name(), "comps" | "assets");
+        if !item || container {
+            return false;
+        }
         let mut up = path.parent();
         while let Some(p) = up {
             if self
@@ -1125,7 +1128,30 @@ impl Stage {
             }
             up = p.parent();
         }
-        item && !container
+        true
+    }
+
+    /// What gets a number of prim `top` and what is in it, in [`Stage::traverse`]'s order.
+    fn numbered_in(&self, top: &PrimPath) -> Vec<PrimPath> {
+        let mut out = Vec::new();
+        // The layer or comp looked at last. In one of them only layers have a number; most of
+        // what there is is the contents of layers.
+        let mut holder: Option<PrimPath> = None;
+        for path in self.subtree(top) {
+            let layer = match self.type_of(&path) {
+                Some(t) if *t == PrimType::LAYER => true,
+                Some(t) if [PrimType::COMP, PrimType::FOLDER, PrimType::ASSET].contains(t) => false,
+                _ => continue,
+            };
+            let held = holder.as_ref().is_some_and(|h| h.is_ancestor_of(&path));
+            if layer || !held && self.prim(&path).is_some_and(|v| self.numbered(&path, &v)) {
+                out.push(path.clone());
+            }
+            if !held && (layer || self.type_of(&path) == Some(&PrimType::COMP)) {
+                holder = Some(path);
+            }
+        }
+        out
     }
 }
 
@@ -1149,10 +1175,19 @@ impl Transaction<'_> {
                 _ => None,
             })
             .collect();
-        if created.is_empty() {
+        let stage = &*self.stage;
+        let made: rustc_hash::FxHashSet<&str> = created.iter().map(PrimPath::as_str).collect();
+        // (`made` without what is in another of them.)
+        let tops = created.iter().filter(|p| {
+            let mut above = p.self_and_ancestors().skip(1);
+            !above.any(|a| made.contains(a))
+        });
+        let tops: Vec<&PrimPath> = tops.collect();
+        // Most of what steps make has no number, like the contents of a layer: nothing to look
+        // for in the rest of the project then.
+        if !tops.iter().any(|p| !stage.numbered_in(p).is_empty()) {
             return Ok(());
         }
-        let stage = &*self.stage;
         let id_of = |p: &PrimPath| {
             stage
                 .prim(p)
@@ -1162,6 +1197,36 @@ impl Transaction<'_> {
                 })
                 .filter(|id| *id > 0)
         };
+        // Only prims made where this step writes (not ones it composes in
+        // from another sublayer or a reference).
+        let here = |p: &PrimPath| {
+            stage
+                .sublayers
+                .get(&self.target)
+                .is_some_and(|s| s.node_id(p).is_some())
+        };
+        // Layers that come into one comp without a number get those after the largest, which is
+        // known from before the step: a large paste in many of them does not look at all the
+        // others each time.
+        let only_adds = (self.changes.iter().filter(|c| changes_numbers(c)))
+            .all(|c| c.path().self_and_ancestors().any(|a| made.contains(a)));
+        let parent = tops[0].parent();
+        if only_adds
+            && !stage.may_refer()
+            && tops.iter().all(|p| p.parent() == parent)
+            && let Some(ids) = stage.settled_ae_ids()
+        {
+            let siblings = parent.map_or(Vec::new(), |p| stage.children(&p));
+            let new: Vec<PrimPath> = (siblings.iter())
+                .filter(|p| made.contains(p.as_str()))
+                .flat_map(|p| stage.numbered_in(p))
+                .collect();
+            if new.iter().all(|p| id_of(p).is_none()) {
+                let last = ids.values().copied().max().unwrap_or(0);
+                let assign: Vec<_> = new.into_iter().filter(here).zip(last + 1..).collect();
+                return self.number(assign);
+            }
+        }
         let numbered: Vec<PrimPath> = stage
             .traverse()
             .into_iter()
@@ -1180,14 +1245,6 @@ impl Transaction<'_> {
             .filter_map(|p| resolved.get(p).copied())
             .collect();
         let mut next = used.iter().copied().max().unwrap_or(0);
-        // Only prims made where this step writes (not ones it composes in
-        // from another sublayer or a reference).
-        let here = |p: &PrimPath| {
-            stage
-                .sublayers
-                .get(&self.target)
-                .is_some_and(|s| s.node_id(p).is_some())
-        };
         let mut assign = Vec::new();
         for path in new {
             match id_of(&path) {
@@ -1196,13 +1253,23 @@ impl Transaction<'_> {
                 _ => {}
             }
         }
-        for path in assign {
-            next += 1;
-            used.insert(next);
+        self.number(assign.into_iter().zip(next + 1..).collect())
+    }
+
+    /// Has the ids others have known from now on ([`Stage::ae_ids`]), at the start of one of many
+    /// steps that add layers: each costs what it adds then.
+    pub fn keep_ae_ids(&self) {
+        if self.changes.is_empty() {
+            self.stage.ae_ids();
+        }
+    }
+
+    fn number(&mut self, assign: Vec<(PrimPath, i64)>) -> Result<()> {
+        for (path, id) in assign {
             self.apply(Op::SetValue {
                 path,
                 attr: AE_ID.into(),
-                value: Some(Value::Int(next)),
+                value: Some(Value::Int(id)),
             })?;
         }
         Ok(())

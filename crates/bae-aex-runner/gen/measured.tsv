@@ -3,6 +3,9 @@
 arbitrary data function	PF_Arbitrary	PF_Arbitrary_INTERP_FUNC	bae-anim curve.rs: AE's answers
 callback	PF_PreRenderExtra->cb	checkout_layer	20-aex-compat: the part asked for; a layer parameter at none
 callback	PF_SmartRenderExtra->cb	checkout_layer_pixels	20-aex-compat: the part asked for; a layer parameter at none
+callback	in_data->inter	checkin_layer_audio	20-aex-compat: what a layer sounds like
+callback	in_data->inter	checkout_layer_audio	20-aex-compat: what a layer sounds like
+callback	in_data->inter	get_audio_data	20-aex-compat: what a layer sounds like
 callback	in_data->utils	area_sample	20-aex-compat: samples and iterate origins
 callback	in_data->utils	area_sample16	20-aex-compat: samples and iterate origins
 callback	in_data->utils	blend	aex-runner host/copy_test.rs: AE's answers

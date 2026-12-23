@@ -1,0 +1,170 @@
+//! Pasting large drawings: several commands of one undo group, a few milliseconds each. First
+//! `layer.paste` with the layers, hidden and without most of what is in them, then the rest a
+//! part at a time, then they are shown.
+
+use bae_model::{Command, CommandError, Place, PrimPath, PrimTree, Transaction};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::util::{fail, insert};
+
+/// Adds to the contents of layers that were pasted without all of them.
+pub struct AddArtwork;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct AddArtworkParams {
+    #[serde(default)]
+    pub parts: Vec<ArtworkPart>,
+    /// Layers that are whole now: they are shown.
+    #[serde(default)]
+    pub show: Vec<PrimPath>,
+}
+
+/// Prims that go to the end of what is in a folder.
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+pub struct ArtworkPart {
+    pub into: PrimPath,
+    pub prims: Vec<PrimTree>,
+}
+
+impl Command for AddArtwork {
+    type Params = AddArtworkParams;
+    type Output = ();
+    const ID: &'static str = "layer.add_artwork";
+    const TITLE: &'static str = "Paste";
+    const DESCRIPTION: &'static str = "Add shape contents to layers just pasted (layer.paste), and show those that are whole: how a large drawing is pasted without stopping playback. Used with its undo_group.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        for part in p.parts {
+            for tree in part.prims {
+                let path = part
+                    .into
+                    .child(&tree.name)
+                    .map_err(|e| fail(e.to_string()))?;
+                insert(tx, &path, tree, None, Place::Last)?;
+            }
+        }
+        for layer in p.show {
+            tx.stage().require_prim(&layer)?;
+            tx.clear_attr(&layer, "enabled")?;
+        }
+        Ok(())
+    }
+}
+
+/// What goes to the end of a folder in a tree: its path from the root, and the prims.
+pub type Part = (Vec<String>, Vec<PrimTree>);
+
+/// Leaves about `most` prims in `tree`. The rest is to be added to it in this order, in parts
+/// of about as many.
+pub fn split_tree(tree: &mut PrimTree, most: usize) -> Vec<Part> {
+    fn size(tree: &PrimTree) -> usize {
+        1 + tree.children.iter().map(size).sum::<usize>()
+    }
+    // One after the other: what is small enough whole, else a prim and then what is in it.
+    fn list(
+        children: Vec<PrimTree>,
+        at: &mut Vec<String>,
+        most: usize,
+        out: &mut Vec<(Vec<String>, PrimTree)>,
+    ) {
+        for mut child in children {
+            if size(&child) <= most {
+                out.push((at.clone(), child));
+                continue;
+            }
+            let inside = std::mem::take(&mut child.children);
+            let name = child.name.clone();
+            out.push((at.clone(), child));
+            at.push(name);
+            list(inside, at, most, out);
+            at.pop();
+        }
+    }
+    if size(tree) <= most {
+        return Vec::new();
+    }
+    let mut all = Vec::new();
+    list(
+        std::mem::take(&mut tree.children),
+        &mut Vec::new(),
+        most,
+        &mut all,
+    );
+    let mut all = all.into_iter().peekable();
+    let mut room = most.saturating_sub(1);
+    while let Some((at, prim)) = all.next_if(|(_, prim)| size(prim) <= room) {
+        room -= size(&prim);
+        let mut folder = &mut *tree;
+        for name in &at {
+            let inside = folder.children.iter_mut().find(|c| c.name == *name);
+            folder = inside.expect("a folder comes before what is in it");
+        }
+        folder.children.push(prim);
+    }
+    let mut parts: Vec<Part> = Vec::new();
+    let mut room = 0;
+    for (at, prim) in all {
+        let more = size(&prim);
+        match parts.last_mut() {
+            Some((to, prims)) if *to == at && more <= room => prims.push(prim),
+            _ => {
+                room = most;
+                parts.push((at, vec![prim]));
+            }
+        }
+        room = room.saturating_sub(more);
+    }
+    parts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tree(name: &str, children: Vec<PrimTree>) -> PrimTree {
+        PrimTree {
+            name: name.into(),
+            spec: bae_model::PrimSpec::default(),
+            children,
+        }
+    }
+
+    /// Adding the parts in their order gives the tree it was.
+    #[test]
+    fn a_tree_is_put_together_again() {
+        let small = |n: usize, of: &str| {
+            let one = |i| tree(&format!("{of}{i}"), vec![tree("path", vec![])]);
+            (0..n).map(one).collect::<Vec<_>>()
+        };
+        let whole = tree(
+            "layer",
+            vec![
+                tree("masks", small(2, "m")),
+                tree(
+                    "contents",
+                    [
+                        small(7, "a"),
+                        vec![tree("big", small(20, "b"))],
+                        small(3, "c"),
+                    ]
+                    .concat(),
+                ),
+                tree("effects", vec![]),
+            ],
+        );
+        for most in [1, 2, 3, 5, 10, 30, 100] {
+            let mut again = whole.clone();
+            let parts = split_tree(&mut again, most);
+            assert_eq!(parts.is_empty(), most == 100, "{most}");
+            for (at, prims) in parts {
+                let mut folder = &mut again;
+                for name in &at {
+                    folder = (folder.children.iter_mut().find(|c| c.name == *name)).unwrap();
+                }
+                folder.children.extend(prims);
+            }
+            assert_eq!(again, whole, "{most}");
+        }
+    }
+}

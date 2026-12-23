@@ -15,7 +15,7 @@ use bae_vector::{
     Paint, PaintKind, StrokeStyle,
 };
 
-use super::color::{ColorSpace, Function};
+use super::color::{ColorSpace, Function, bend};
 use super::file::PdfFile;
 use super::font::Font;
 use super::lexer::{Dict, Lexer, Obj, Token};
@@ -1001,41 +1001,7 @@ impl<'a, 'f> Interp<'a, 'f> {
                 );
             }
         }
-        // An ellipse is a circle with the gradient's Scale and Rotation.
-        let (turned, long, short) = ellipse(m);
-        let transform = if (short / long - 1.0).abs() > 0.01 && short > 1e-6 {
-            Affine::rotate(turned) * Affine::scale_non_uniform(1.0, short / long)
-        } else {
-            Affine::IDENTITY
-        };
-        let back = transform.inverse();
-        let start = back * (m * Point::new(cx, cy));
-        let focal = back * (m * Point::new(fx, fy));
-        let end = if transform == Affine::IDENTITY {
-            m * Point::new(cx + cr, cy)
-        } else {
-            start + bae_vector::kurbo::Vec2::new(cr * long, 0.0)
-        };
-        let radius = (end - start).hypot();
-        let off = focal - start;
-        let (highlight_length, highlight_angle) = if radius > 0.0 && off.hypot() > 1e-6 {
-            let len = (off.hypot() / radius * 100.0).min(99.0);
-            let dir = (end - start).atan2().to_degrees();
-            let ang = off.atan2().to_degrees() - dir;
-            (round3(len), round3(normalize_deg(ang)))
-        } else {
-            (0.0, 0.0)
-        };
-        Some(Brush::Gradient(Gradient {
-            kind: GradientKind::Radial {
-                highlight_length,
-                highlight_angle,
-            },
-            start,
-            end,
-            stops,
-            transform,
-        }))
+        radial(m, [cx, cy, cr], Point::new(fx, fy), stops).map(Brush::Gradient)
     }
 
     fn do_xobject(
@@ -1234,6 +1200,50 @@ impl<'a, 'f> Interp<'a, 'f> {
     }
 }
 
+/// The radial gradient that `m` makes of a circle (`x y radius`) with its first colour at
+/// `focal`. An ellipse is a circle with the gradient's Scale and Rotation.
+pub(crate) fn radial(
+    m: Affine,
+    [cx, cy, cr]: [f64; 3],
+    focal: Point,
+    stops: Vec<GradientStop>,
+) -> Option<Gradient> {
+    let (turned, long, short) = ellipse(m);
+    let transform = if (short / long - 1.0).abs() > 0.01 && short > 1e-6 {
+        Affine::rotate(turned) * Affine::scale_non_uniform(1.0, short / long)
+    } else {
+        Affine::IDENTITY
+    };
+    let back = transform.inverse();
+    let start = back * (m * Point::new(cx, cy));
+    let focal = back * (m * focal);
+    let end = if transform == Affine::IDENTITY {
+        m * Point::new(cx + cr, cy)
+    } else {
+        start + bae_vector::kurbo::Vec2::new(cr * long, 0.0)
+    };
+    let radius = (end - start).hypot();
+    let off = focal - start;
+    let (highlight_length, highlight_angle) = if radius > 0.0 && off.hypot() > 1e-6 {
+        let len = (off.hypot() / radius * 100.0).min(99.0);
+        let dir = (end - start).atan2().to_degrees();
+        let ang = off.atan2().to_degrees() - dir;
+        (round3(len), round3(normalize_deg(ang)))
+    } else {
+        (0.0, 0.0)
+    };
+    radius.is_finite().then_some(Gradient {
+        kind: GradientKind::Radial {
+            highlight_length,
+            highlight_angle,
+        },
+        start,
+        end,
+        stops,
+        transform,
+    })
+}
+
 /// The ellipse `m` makes of a circle of radius 1: how far it is turned (radians), its longer
 /// and its shorter half axis.
 fn ellipse(m: Affine) -> (f64, f64, f64) {
@@ -1242,19 +1252,6 @@ fn ellipse(m: Affine) -> (f64, f64, f64) {
     let (q, r) = (e.hypot(h), f.hypot(g));
     let turned = (h.atan2(e) + g.atan2(f)) / 2.0;
     (turned, (q + r).max(1e-12), (q - r).abs())
-}
-
-/// Adds to `out` the places between `ends` where `color` is not on the line between theirs.
-fn bend(color: &dyn Fn(f64) -> [f32; 4], ends: [f64; 2], depth: usize, out: &mut Vec<f64>) {
-    let middle = (ends[0] + ends[1]) / 2.0;
-    let (a, b, c) = (color(ends[0]), color(ends[1]), color(middle));
-    let off = (0..3).map(|i| ((a[i] + b[i]) / 2.0 - c[i]).abs());
-    if depth == 0 || off.fold(0.0, f32::max) < 0.012 {
-        return;
-    }
-    out.push(middle);
-    bend(color, [ends[0], middle], depth - 1, out);
-    bend(color, [middle, ends[1]], depth - 1, out);
 }
 
 /// Whether two gradients run over the same place.

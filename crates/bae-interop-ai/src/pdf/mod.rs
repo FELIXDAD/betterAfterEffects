@@ -16,12 +16,12 @@
 //! Plain groups are not visible in a PDF (their items are written one by one)
 //! and neither are artboard names; the Illustrator bridge export has both.
 
-mod color;
-mod content;
+pub(crate) mod color;
+pub(crate) mod content;
 mod crypt;
-mod file;
+pub(crate) mod file;
 mod font;
-mod icc;
+pub(crate) mod icc;
 mod lexer;
 
 use std::collections::{HashMap, HashSet};

@@ -320,5 +320,19 @@ mod tests {
             mix.render(4800, 48_000, &mut out).unwrap();
             assert!(out.iter().any(|s| s[0].abs() > 0.1), "{comp} is silent");
         }
+        // Effects that listen to the layer hear it too, silence around it.
+        let mut evaluator = evaluator;
+        let frames = crate::eval::EvaluatorFrames {
+            stage: &project.stage,
+            evaluator: &mut evaluator,
+        };
+        let layer = path("/comp/layers/tone");
+        let facts = crate::graph::CompFrames::layer_facts(&frames, &layer).unwrap();
+        let sound = facts.source.unwrap().sound.unwrap();
+        let heard = |from: f64| sound.read(from, 4, 48_000).unwrap();
+        let loud = 8000.0 / 32768.0;
+        assert_eq!(heard(0.0), [loud; 8]);
+        assert_eq!(heard(-1.0), [0.0; 8]);
+        assert_eq!(heard(5.0), [0.0; 8]);
     }
 }

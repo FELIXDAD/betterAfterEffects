@@ -57,7 +57,8 @@ pub(super) struct Item {
 static ITEMS: Mutex<Vec<Box<Item>>> = Mutex::new(Vec::new());
 
 thread_local! {
-    /// How the running idle hooks' scripts reach BAE.
+    /// How the scripts of the running idle hooks, or of a command that is not of a
+    /// frame, reach BAE.
     static SCRIPT: RefCell<Option<*mut Script<'static>>> = const { RefCell::new(None) };
 }
 
@@ -111,6 +112,17 @@ pub(super) fn with_idle<R>(
     let r = f();
     SCRIPT.with(|s| *s.borrow_mut() = None);
     *IDLE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    r
+}
+
+/// Runs `f`, a command that is not of a frame: AE runs scripts plug-ins ask for in it.
+pub fn with_scripts<R>(script: &mut Script<'_>, f: impl FnOnce() -> R) -> R {
+    // SAFETY: only the lifetime is erased; the pointer is taken away below, before
+    // `script` goes.
+    let erased: *mut Script<'static> = unsafe { std::mem::transmute(script as *mut Script<'_>) };
+    let outer = SCRIPT.replace(Some(erased));
+    let r = f();
+    SCRIPT.set(outer);
     r
 }
 
@@ -321,8 +333,8 @@ fn text_handle(text: &str, platform: bool) -> ae::AEGP_MemHandle {
     new_block(bytes)
 }
 
-/// AEGP_ExecuteScript: BAE runs it (in idle time, AE's main thread); the
-/// result and the error come back as text handles.
+/// AEGP_ExecuteScript: BAE runs it (in idle time and in commands that are not of a
+/// frame: AE's main thread); the result and the error come back as text handles.
 pub(super) unsafe extern "C" fn execute_script(
     _: ae::AEGP_PluginID,
     source: *const c_char,
@@ -343,11 +355,11 @@ pub(super) unsafe extern "C" fn execute_script(
     let Some(script) = SCRIPT.with(|s| *s.borrow()) else {
         // SAFETY: called while the plug-in runs a command, if any.
         return match unsafe { running() } {
-            Some(call) => unsupported(call, "a script outside idle time"),
+            Some(call) => unsupported(call, "a script while a frame is rendered"),
             None => bad(),
         };
     };
-    // SAFETY: set by `idle` for the hooks' duration, on this thread.
+    // SAFETY: set for the duration of what runs, on this thread.
     let outcome = unsafe { (*script)(&source) };
     let (text, failed) = match &outcome {
         Ok(text) => (text.as_str(), ""),
@@ -441,7 +453,7 @@ pub(super) fn item_id(item: ae::AEGP_ItemH) -> Option<u32> {
 /// idle time).
 pub(super) fn run_script(source: &str) -> Option<Result<String, String>> {
     let script = SCRIPT.with(|s| *s.borrow())?;
-    // SAFETY: set by `idle` for the hooks' duration, on this thread.
+    // SAFETY: set for the duration of what runs, on this thread.
     Some(unsafe { (*script)(source) })
 }
 
@@ -502,5 +514,38 @@ mod tests {
             Ok(format!("ran {source}"))
         });
         assert_eq!(seen, ["0 ran 1+1 [9, 0, 0, 0]"]);
+    }
+    /// In a click, for a changed parameter, in a dialog: BAE runs it too, and what it
+    /// gives and what went wrong are told apart. None is run once the command is over.
+    #[test]
+    fn scripts_run_in_commands_that_are_not_of_a_frame() {
+        let run = |source: &CStr| {
+            let (mut result, mut error) = (std::ptr::null_mut(), std::ptr::null_mut());
+            // SAFETY: a script that ends with 0, and places for both answers.
+            unsafe {
+                let err = execute_script(1, source.as_ptr(), 0, &mut result, &mut error);
+                let said = [result, error].map(|handle| {
+                    let mut text = std::ptr::null_mut();
+                    if handle.is_null() {
+                        return "none".to_owned();
+                    }
+                    lock_mem(handle, &mut text);
+                    let text = CStr::from_ptr(text.cast()).to_string_lossy().into_owned();
+                    free_mem(handle);
+                    text
+                });
+                (err == ok(), said)
+            }
+        };
+        let mut bae = |source: &str| match source {
+            "app.version" => Ok("26.2".to_owned()),
+            _ => Err("Error: no such thing".to_owned()),
+        };
+        with_scripts(&mut bae, || {
+            assert_eq!(run(c"app.version"), (true, ["26.2".into(), String::new()]));
+            let failed = [String::new(), "Error: no such thing".into()];
+            assert_eq!(run(c"nothing()"), (false, failed));
+        });
+        assert_eq!(run(c"app.version").1, ["none", "none"]);
     }
 }

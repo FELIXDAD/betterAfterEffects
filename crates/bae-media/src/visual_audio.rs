@@ -39,6 +39,57 @@ impl AudioWindows {
         Self::read_source(source, sound, timing, start, count, channel)
     }
 
+    /// What footage `sound` of `path` sounds like from its second `from` on: `count`
+    /// pairs (left, right), `rate` a second, whatever layers make of it. Between the
+    /// file's samples it is a straight line, as AE gives it to plug-ins.
+    pub fn stereo(
+        &mut self,
+        path: &Path,
+        sound: ItemSound,
+        from: f64,
+        count: usize,
+        rate: u32,
+    ) -> Result<Vec<f32>, MediaError> {
+        // Few files are open at a time.
+        if self.0.len() >= 8 && !self.0.contains_key(path) {
+            self.0.clear();
+        }
+        let source = match self.0.entry(path.to_owned()) {
+            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::hash_map::Entry::Vacant(e) => e.insert(FileAudio::open(path)?),
+        };
+        let mut out = vec![0.0; count * 2];
+        let (own, ch) = (
+            source.info().sample_rate,
+            usize::from(source.info().channels),
+        );
+        let (start, step) = (from * f64::from(own), f64::from(own) / f64::from(rate));
+        // The first sample that is not before the file.
+        let skip = (-start / step).ceil().max(0.0) as usize;
+        if skip >= count || rate == 0 || ch == 0 {
+            return Ok(out);
+        }
+        let at = |i: usize| start + i as f64 * step;
+        let first = at(skip).max(0.0).floor() as u64;
+        let needed = at(count - 1).floor() as u64 - first + 2;
+        let mut joined = Vec::new();
+        let pcm = sound.read(source, &mut joined, first, needed)?;
+        let frames = pcm.len() / ch;
+        for (i, pair) in out.as_chunks_mut::<2>().0.iter_mut().enumerate().skip(skip) {
+            let p = (at(i) - first as f64).max(0.0);
+            let row = p as usize;
+            if row >= frames {
+                break;
+            }
+            for (side, v) in pair.iter_mut().enumerate() {
+                let read = |row: usize| pcm[row.min(frames - 1) * ch + side.min(ch - 1)];
+                let here = read(row);
+                *v = here + (read(row + 1) - here) * p.fract() as f32;
+            }
+        }
+        Ok(out)
+    }
+
     /// Sample an already prepared source, including its decoder's PCM read-ahead.
     /// `sound`: what its footage item makes of it.
     pub fn read_source(
@@ -255,6 +306,47 @@ mod tests {
             let height = bands[band] * 480.0;
             assert!((height - ae).abs() < 0.4, "band {band}: {height} (AE {ae})");
         }
+    }
+
+    /// What AE 26.2.1 gave a plug-in of three seconds whose left channel counts its
+    /// samples and the right one their hundreds: two frames before the start on, and
+    /// at a higher rate.
+    #[test]
+    fn a_layer_sounds_to_plug_ins_as_in_ae() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ramp.wav");
+        let (create, int) = (crate::wav::WavWriter::create_with, crate::pcm::Pcm::Int16);
+        let mut wav = create(&path, RATE, 2, int).unwrap();
+        let v = |n: i32| n as f32 / 32768.0;
+        let frames: Vec<_> = (0..3 * 44_100)
+            .map(|i| [v(i % 30_000 - 15_000), v(i / 100)])
+            .collect();
+        wav.write(&frames).unwrap();
+        wav.finish().unwrap();
+        let mut open = AudioWindows::default();
+        let mut hear = |from, count, rate| -> Vec<f32> {
+            let heard = open.stereo(&path, ItemSound::default(), from, count, rate);
+            heard.unwrap().iter().map(|v| v * 32768.0).collect()
+        };
+        let early = hear(-0.08, 8820, RATE);
+        assert_eq!(early[..2 * 3528], vec![0.0; 2 * 3528]);
+        assert_eq!(
+            early[2 * 3528..2 * 3528 + 4],
+            [-15000.0, 0.0, -14999.0, 0.0]
+        );
+        assert_eq!(
+            early[2 * 8817..],
+            [-9711.0, 52.0, -9710.0, 52.0, -9709.0, 52.0]
+        );
+        let faster = hear(0.0, 4800, 48_000);
+        for (i, ae) in [(1, -14999.08), (2, -14998.16), (4797, -10592.76)] {
+            assert!((faster[i * 2] - ae).abs() < 0.01, "sample {i}");
+        }
+        // The end, and long after it.
+        let last = hear(2.9, 22_050, RATE);
+        assert_eq!(last[..2], [-7110.0, 1278.0]);
+        assert_eq!(last[2 * 4410..], vec![0.0; 2 * (22_050 - 4410)]);
+        assert_eq!(hear(1000.0, 100, RATE), vec![0.0; 200]);
     }
 
     /// Waveform blocks split the sample intervals; neighbours share their

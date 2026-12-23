@@ -118,6 +118,11 @@ pub struct LinkNotes {
     /// `not_written`, as [`NotWritten::TooLarge`]. Found to be of a newer
     /// format, it is only in `not_written`, as [`NotWritten::NewerFormat`].
     pub not_compacted: Vec<DocKey>,
+    /// Documents whose log of ours another program keeps open, so that it
+    /// cannot be read (Windows; a virus scanner, a backup): what is in it did
+    /// not come yet, and neither does the folder's `Hello`. Read as soon as
+    /// it can be (spec 4.3).
+    pub unread: Vec<DocKey>,
     /// About the file of a project that is one.
     pub file: FileNotes,
 }
@@ -140,7 +145,10 @@ pub struct FileNotes {
 
 impl LinkNotes {
     pub fn is_empty(&self) -> bool {
-        self.last_error.is_none() && self.not_written.is_empty() && self.not_compacted.is_empty()
+        self.last_error.is_none()
+            && self.not_written.is_empty()
+            && self.not_compacted.is_empty()
+            && self.unread.is_empty()
     }
 }
 
