@@ -2249,6 +2249,7 @@ pub static SETTINGS: &[SettingMap] = &[
         "motion_blur_adaptive_limit",
     ),
     s("Layer", "ae:comment", "comment"),
+    s("Asset", "ae:invertAlpha", "invert_alpha"),
     s("Layer", "ae:preserveTransparency", "preserve_transparency"),
     s("Layer", "ae:effectsActive", "effects_enabled"),
     SettingMap {

@@ -6078,3 +6078,126 @@ fn working_spaces_go_out() {
     let less = aep::without_unwritable(&unknown, &defs);
     assert!(aep::encode(&less, &defs).is_ok());
 }
+
+/// Comments of items and layers, Interpret Footage's alpha and loops, and
+/// the time display (build_notes.jsx): read, written, and changed in the
+/// file they are from.
+#[test]
+fn comments_and_footage_settings_go_both_ways() {
+    use bae_interop_ae::{aep, export};
+    let bytes = fixture_bytes("notes");
+    let open = |bytes: &[u8]| {
+        let doc = aep::read_aep(bytes, "p.aep").unwrap();
+        let mut stage = Stage::new();
+        bae_interop_ae::open_document_into(&doc, Path::new("p.aep"), &mut stage, &effects).unwrap();
+        stage
+    };
+    // What each item and layer has of these, by its name.
+    let of = |stage: &Stage| {
+        let mut out = std::collections::BTreeMap::new();
+        for path in stage.traverse() {
+            let prim = stage.prim(&path).unwrap();
+            let mut has = Vec::new();
+            for attr in [
+                "alpha_mode",
+                "premultiply_color",
+                "invert_alpha",
+                "loop",
+                "comment",
+                "ae:comment",
+                "time_display",
+            ] {
+                has.extend(prim.value(attr).map(|v| match v {
+                    Value::Color(c) => format!("{attr} {:.2?}", &c[..3]),
+                    Value::Bool(b) => format!("{attr} {b}"),
+                    Value::Int(i) => format!("{attr} {i}"),
+                    v => format!("{attr} {}", v.as_str().unwrap()),
+                }));
+            }
+            if !has.is_empty() {
+                out.insert(path.name().to_owned(), has.join(", "));
+            }
+        }
+        out
+    };
+    let rows = |rows: &[(&str, &str)]| {
+        let rows = rows.iter().map(|(a, b)| (a.to_string(), b.to_string()));
+        rows.collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let theirs = rows(&[
+        ("Ignore", "alpha_mode ignore"),
+        (
+            "Premultiplied",
+            "alpha_mode premultiplied, premultiply_color [1.00, 0.50, 0.25]",
+        ),
+        (
+            "Black",
+            "alpha_mode premultiplied, premultiply_color [0.00, 0.00, 0.00]",
+        ),
+        ("Inverted", "invert_alpha true"),
+        ("Loop_3", "loop 3, ae:comment 三遍"),
+        ("Loop_300", "loop 300"),
+        ("Folder", "ae:comment a folder"),
+        ("Comp", "ae:comment a comp\nin two lines"),
+        ("text", "comment 说明 £ \"x\""),
+        ("Camera", "comment camera"),
+        ("project", "time_display frames"),
+    ]);
+    let mut stage = open(&bytes);
+    assert_eq!(of(&stage), theirs);
+    let defs = ae_defs(&bytes);
+    let before = export::export(&stage, &Default::default());
+    assert!(before.report.unsupported.is_empty());
+    let same = aep::encode(&before, &defs).unwrap();
+    assert_eq!(of(&open(&same)), theirs);
+
+    // A layer's own, not its source's of the same name.
+    let find = |name: &str| {
+        let mut all = stage.traverse().into_iter();
+        all.rfind(|p| p.name() == name).unwrap()
+    };
+    let changes: Vec<_> = [
+        ("As_it_is", "alpha_mode", Some(Value::Enum("ignore".into()))),
+        ("Premultiplied", "alpha_mode", None),
+        ("Premultiplied", "premultiply_color", None),
+        ("Inverted", "invert_alpha", Some(Value::Bool(false))),
+        ("Loop_300", "loop", Some(Value::Int(257))),
+        ("Camera", "comment", None),
+        ("Plain", "comment", Some(Value::String("新的".into()))),
+        ("project", "time_display", None),
+    ]
+    .into_iter()
+    .map(|(name, attr, value)| bae_model::Op::SetValue {
+        path: find(name),
+        attr: attr.into(),
+        value,
+    })
+    .collect();
+    stage
+        .transact(&AuthorId::system(), "Change", |tx| {
+            changes.into_iter().try_for_each(|op| tx.apply(op))
+        })
+        .unwrap();
+    let mut expected = theirs;
+    for name in ["Premultiplied", "Inverted", "Camera", "project"] {
+        expected.remove(name);
+    }
+    expected.extend(rows(&[
+        ("As_it_is", "alpha_mode ignore"),
+        ("Loop_300", "loop 257"),
+        ("Plain", "comment 新的"),
+    ]));
+    let after = export::export(&stage, &Default::default());
+    let new = aep::encode(&after, &defs).unwrap();
+    let edited = aep::encode_edits(&bytes, &before, &after, &defs).unwrap();
+    for (kind, bytes) in [("same", &same), ("new", &new), ("edited", &edited)] {
+        if kind != "same" {
+            assert_eq!(of(&open(bytes)), expected);
+        }
+        // For After Effects to open.
+        if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+            let name = format!("notes_changed_{kind}.aep");
+            std::fs::write(Path::new(&out).join(name), bytes).unwrap();
+        }
+    }
+}
