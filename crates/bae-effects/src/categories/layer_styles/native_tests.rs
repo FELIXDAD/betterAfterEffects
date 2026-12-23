@@ -2,8 +2,8 @@ use std::cell::Cell;
 
 use bae_model::{PrimPath, Value, layer_styles::RENDER_ID};
 use bae_render::{
-    BlendMode, LayerCache, LayerContent, RenderComp, RenderEffect, RenderLayer, RenderRequest,
-    Renderer, RendererConfig,
+    BitDepth, BlendMode, LayerCache, LayerContent, RenderComp, RenderEffect, RenderLayer,
+    RenderRequest, Renderer, RendererConfig, WorkFormat,
 };
 use glam::{DAffine2, DVec2};
 
@@ -21,6 +21,18 @@ pub(super) fn light(chosen: Option<u32>) -> Option<u32> {
     let count = LIGHT.get()?;
     LIGHT.set(Some(count + u32::from(chosen.is_some())));
     chosen
+}
+
+thread_local! {
+    /// The same of the kernels for what most styles need.
+    static FEW: Cell<Option<u32>> = const { Cell::new(Some(0)) };
+}
+
+pub(super) fn few(chosen: bool) -> bool {
+    FEW.get()
+        .inspect(|count| FEW.set(Some(count + u32::from(chosen))))
+        .is_some()
+        && chosen
 }
 
 /// Styled layers (drop shadow and stroke) over turned layers in blending
@@ -351,9 +363,9 @@ fn skipped_even_tiles_have_the_same_bits() {
     assert!(alone == whole);
 }
 
-/// A soft shadow, a colour over the layer, both or neither: the kernel for
-/// just these draws the same bits as the one for all styles, in every blend
-/// mode of the shadow and at any opacity.
+/// A soft shadow, a colour over the layer, a stroke, some of them or none: the
+/// kernels for just these draw the same bits as the one for all styles, in
+/// every blend mode of the shadow and the stroke and at any opacity.
 #[test]
 fn the_light_kernel_draws_the_same() {
     let Some(gpu) = bae_gpu::testing::shared_context() else {
@@ -380,6 +392,24 @@ fn the_light_kernel_draws_the_same() {
         cases.push(shadow(mode, mode % 2 == 0));
     }
     cases.push([shadow(5, true), color.to_vec()].concat());
+    // Strokes: in every place and mode, also so wide that the outline is found
+    // in an image.
+    let stroke = |mode: i64, size: f64| {
+        vec![
+            (900, Value::Bool(true)),
+            (901, Value::Int(mode)),
+            (902, Value::Color([0.2, 0.8, 0.4, 1.])),
+            (903, Value::Float(size)),
+            (904, Value::Float(80.)),
+            (905, Value::Int(mode % 3 + 1)),
+        ]
+    };
+    for mode in (1..=33).filter(|mode| *mode != 7) {
+        cases.push(stroke(mode, if mode % 2 == 0 { 3. } else { 12. }));
+    }
+    cases.push([shadow(5, true), stroke(2, 4.)].concat());
+    cases.push([color.to_vec(), stroke(1, 5.)].concat());
+    cases.push([shadow(5, false), color.to_vec(), stroke(1, 2.)].concat());
     for (i, params) in cases.into_iter().enumerate() {
         for opacity in [1., 0.6] {
             let mut comp = comp(5., false);
@@ -392,17 +422,113 @@ fn the_light_kernel_draws_the_same() {
             assert_eq!(LIGHT.replace(None), Some(expected), "case {i}");
             let all = draw(&mut renderer(&gpu, false), &comp);
             LIGHT.set(Some(0));
-            let values = light.iter().flatten().zip(all.iter().flatten());
-            let most = values
-                .map(|(a, b)| (f32::from_bits(*a) - f32::from_bits(*b)).abs())
-                .fold(0., f32::max);
-            // Other GPUs' compilers may round the last bit another way.
-            let allowed = if cfg!(target_os = "macos") {
-                0.
-            } else {
-                1. / 4096.
-            };
+            let (most, allowed) = apart(&light, &all);
             assert!(most <= allowed, "case {i}, opacity {opacity}: {most}");
+        }
+    }
+}
+
+/// How far apart two pictures are at most, and how far they may be.
+fn apart(a: &[[u32; 4]], b: &[[u32; 4]]) -> (f32, f32) {
+    let values = a.iter().flatten().zip(b.iter().flatten());
+    let most = values
+        .map(|(a, b)| (f32::from_bits(*a) - f32::from_bits(*b)).abs())
+        .fold(0., f32::max);
+    // Other GPUs' compilers may round the last bit another way.
+    let allowed = if cfg!(target_os = "macos") {
+        0.
+    } else {
+        1. / 4096.
+    };
+    (most, allowed)
+}
+
+/// Every style as AE sets it up, alone and all together: the kernels for what
+/// most styles need draw the same bits as those for all of it.
+#[test]
+fn the_few_kernels_draw_the_same() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let on = |ids: &[u32]| {
+        ids.iter()
+            .map(|id| (*id, Value::Bool(true)))
+            .collect::<Vec<_>>()
+    };
+    // Gradient Overlay (800) is not among them.
+    let mut cases = [200, 300, 400, 500, 600, 700, 900]
+        .map(|id| on(&[id]))
+        .to_vec();
+    cases.push(on(&[100, 200, 300, 400, 500, 600, 700, 900]));
+    cases.push([on(&[900]), vec![(903, Value::Float(20.))]].concat());
+    for (i, params) in cases.into_iter().enumerate() {
+        for opacity in [1., 0.6] {
+            let mut comp = comp(5., false);
+            comp.layers[0].opacity = opacity;
+            comp.layers[0].layer_styles.as_mut().unwrap().params = params.clone();
+            LIGHT.set(None);
+            FEW.set(Some(0));
+            let few = draw(&mut renderer(&gpu, false), &comp);
+            assert_eq!(FEW.replace(None), Some(1), "case {i}");
+            let all = draw(&mut renderer(&gpu, false), &comp);
+            FEW.set(Some(0));
+            LIGHT.set(Some(0));
+            let (most, allowed) = apart(&few, &all);
+            assert!(most <= allowed, "case {i}, opacity {opacity}: {most}");
+        }
+    }
+}
+
+/// Windows' compiler takes half a minute for some of these kernels, so a package
+/// brings them compiled: those of [`super::super::prewarm`]. Styles use no other.
+#[test]
+fn styles_use_only_kernels_that_are_shipped() {
+    let descriptor = bae_gpu::GpuContextDescriptor::default().with_env();
+    let Ok(gpu) = bae_gpu::GpuContext::new_headless(descriptor) else {
+        return;
+    };
+    let rt = crate::gpu::runtime(&gpu);
+    // Projects of 32 bits a channel need storage of that kind.
+    let float = gpu.capabilities().rgba32f_storage && gpu.capabilities().float32_filterable;
+    let formats = [WorkFormat::Rgba16Float]
+        .into_iter()
+        .chain(float.then_some(WorkFormat::Rgba32Float));
+    let on = |ids: &[u32]| -> Vec<_> { ids.iter().map(|id| (*id, Value::Bool(true))).collect() };
+    let mut cases = [100, 200, 300, 400, 500, 600, 700, 800, 900]
+        .map(|id| on(&[id]))
+        .to_vec();
+    cases.push(on(&[100, 200, 300, 400, 500, 600, 700, 800, 900]));
+    cases.push([(100, Value::Bool(true)), (108, Value::Float(40.))].to_vec());
+    cases.push([(900, Value::Bool(true)), (903, Value::Float(30.))].to_vec());
+    for format in formats {
+        super::super::prewarm(&rt, format.texture_format()).unwrap();
+        let shipped = rt.compiled();
+        // Small, and so large that the blur skips even tiles.
+        for size in [40, 900] {
+            for params in &cases {
+                let mut comp = comp(5., false);
+                (comp.width, comp.height) = (size + 100, size + 60);
+                comp.layers[0].content = LayerContent::Solid {
+                    color: [0.9, 0.4, 0.2, 1.],
+                    width: size,
+                    height: size,
+                };
+                comp.layers[0].layer_styles.as_mut().unwrap().params = params.clone();
+                let request = RenderRequest {
+                    format,
+                    depth: if format == WorkFormat::Rgba32Float {
+                        BitDepth::Float32
+                    } else {
+                        BitDepth::Bpc16
+                    },
+                    ..RenderRequest::full()
+                };
+                renderer(&gpu, false).render_frame(&comp, &request).unwrap();
+                let more: Vec<_> = (rt.compiled().into_iter())
+                    .filter(|k| !shipped.contains(k))
+                    .collect();
+                assert!(more.is_empty(), "{format:?} {params:?} at {size}: {more:?}");
+            }
         }
     }
 }
