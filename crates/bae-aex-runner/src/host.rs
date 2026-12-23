@@ -239,14 +239,43 @@ pub(crate) fn world_format(w: &ae::PF_EffectWorld) -> u32 {
     }
 }
 
+/// A world's pixels, zeroed, as aligned as AE's: from a page for a world of a
+/// page or more, else from 128 bytes (AE 26.2.1 on macOS). Plug-ins load
+/// them with vector instructions that need it, and the system's allocator
+/// gives 16 bytes on Windows.
+struct Pixels {
+    data: std::ptr::NonNull<u8>,
+    layout: std::alloc::Layout,
+}
+
+impl Pixels {
+    fn new(len: usize) -> Pixels {
+        let align = if len >= 4096 { 4096 } else { 128 };
+        let layout = std::alloc::Layout::from_size_align(len.max(1), align)
+            .unwrap_or_else(|_| std::alloc::Layout::new::<u8>());
+        // SAFETY: the layout is not empty.
+        let data = unsafe { std::alloc::alloc_zeroed(layout) };
+        let data =
+            std::ptr::NonNull::new(data).unwrap_or_else(|| std::alloc::handle_alloc_error(layout));
+        Pixels { data, layout }
+    }
+}
+
+impl Drop for Pixels {
+    fn drop(&mut self) {
+        // SAFETY: allocated in `new` with this layout.
+        unsafe { std::alloc::dealloc(self.data.as_ptr(), self.layout) };
+    }
+}
+
 /// Fills `world` with new (zeroed) pixels; its memory hangs off `reserved0`.
 pub(crate) fn make_world(width: i32, height: i32, format: u32, world: &mut ae::PF_EffectWorld) {
     let (w, h) = (width.max(0) as usize, height.max(0) as usize);
     let rowbytes = w * pixel_bytes(format);
-    let mut pixels = vec![0u8; rowbytes * h].into_boxed_slice();
+    let pixels = Pixels::new(rowbytes * h);
     // SAFETY: all-zero is a valid PF_EffectWorld.
     *world = unsafe { std::mem::zeroed() };
-    world.data = pixels.as_mut_ptr().cast();
+    world.data = pixels.data.as_ptr().cast();
     world.reserved0 = Box::into_raw(Box::new(pixels)).cast();
     world.reserved_long1 = format as _;
     world.world_flags = if format == ARGB64 {
@@ -275,7 +304,7 @@ pub(crate) unsafe fn free_world(world: *mut ae::PF_EffectWorld) -> ae::PF_Err {
     };
     if !w.reserved0.is_null() {
         // SAFETY: `reserved0` holds the world's boxed pixels.
-        drop(unsafe { Box::from_raw(w.reserved0.cast::<Box<[u8]>>()) });
+        drop(unsafe { Box::from_raw(w.reserved0.cast::<Pixels>()) });
         w.reserved0 = std::ptr::null_mut();
         w.data = std::ptr::null_mut();
     }
@@ -7305,6 +7334,33 @@ pub(crate) mod tests {
             for world in [&mut a, &mut b, &mut d] {
                 free_world(world);
             }
+        }
+    }
+
+    /// Worlds' pixels are as aligned as AE's (vector loads need it, and
+    /// Windows' allocator gives 16 bytes): a page for a page or more, else
+    /// 128 bytes; zeroed, and freed with the world.
+    #[test]
+    fn world_pixels_are_aligned_as_in_after_effects() {
+        for (w, h, format, align) in [
+            (1, 1, ARGB32, 128),
+            (17, 9, ARGB64, 128),
+            (16, 64, ARGB32, 4096),
+            (194, 120, ARGB128, 4096),
+            (0, 0, ARGB32, 128),
+        ] {
+            // SAFETY: all-zero is a valid world; `make_world` fills it.
+            let mut world: ae::PF_EffectWorld = unsafe { std::mem::zeroed() };
+            make_world(w, h, format, &mut world);
+            let at = world.data as usize;
+            assert_eq!(at % align, 0, "{w}x{h}: {at:#x}");
+            let len = world.rowbytes as usize * h as usize;
+            // SAFETY: the world's pixels hold `len` bytes.
+            let bytes = unsafe { std::slice::from_raw_parts(world.data.cast::<u8>(), len) };
+            assert!(bytes.iter().all(|b| *b == 0));
+            // SAFETY: a world `make_world` filled.
+            assert_eq!(unsafe { free_world(&mut world) }, 0);
+            assert!(world.data.is_null());
         }
     }
 
