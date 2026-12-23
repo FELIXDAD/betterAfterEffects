@@ -38,6 +38,11 @@ fn editing_one_of_several_selected_layers_edits_them_all_in_one_undo_step() {
     assert_eq!(opacity(&h), [80.0, 80.0, 30.0]);
     h.undo();
     assert_eq!(opacity(&h), [100.0, 100.0, 50.0]);
+    // As far as the property goes: Opacity ends at 0.
+    h.edit(&a, OP, Edit::Live(Value::Float(20.0)));
+    h.apply(&h.edit(&a, OP, Edit::Commit(Value::Float(20.0))));
+    assert_eq!(opacity(&h), [20.0, 20.0, 0.0]);
+    h.undo();
 
     // A typed value sets them all; a locked layer keeps its value.
     h.run(

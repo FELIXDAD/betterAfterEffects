@@ -23,7 +23,9 @@ use crate::path::PrimPath;
 use crate::time::{FrameRate, Time};
 use crate::value::Value;
 
+mod look;
 mod places;
+pub use look::FolderLook;
 pub use places::{Place, keep_in, known, named, project_is_at, shown};
 
 /// Attribute names on `Asset` prims.
@@ -374,6 +376,17 @@ const MOST_PASSES: i64 = 9999;
 /// cannot.
 pub fn can_loop(item: &PrimView<'_>) -> bool {
     Passes::times(item, 2).is_some()
+}
+
+/// Whether the footage item `item` is the same picture for as long as it is
+/// shown. (A length it has is only that of new layers of it, a preference.)
+pub fn is_still(item: &PrimView<'_>) -> bool {
+    let is = |attr, what| item.value(attr).and_then(Value::as_bool) == Some(what);
+    match item.value("kind").and_then(Value::as_str) {
+        Some("vector" | "model" | "solid") => true,
+        Some("footage") => item.value("frame_rate").is_none() && is("has_audio", false),
+        _ => false,
+    }
 }
 
 /// The time in the file of the footage item `item` that is seen at item time

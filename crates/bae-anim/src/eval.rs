@@ -166,36 +166,35 @@ impl Prop {
         fallback: Value,
     ) -> Prop {
         match spec_of(view, attr) {
-            Some(spec) => Prop::from_spec(&spec, prim_type, view.path(), attr)
+            Some(spec) => Prop::from_spec(&spec, view, attr)
                 .unwrap_or_else(|| Prop::Static(default_of(prim_type, attr).unwrap_or(fallback))),
             None => Prop::Static(default_of(prim_type, attr).unwrap_or(fallback)),
         }
     }
 
-    fn from_spec(
-        spec: &AttrSpec,
-        prim_type: Option<&PrimType>,
-        prim: &PrimPath,
-        attr: &str,
-    ) -> Option<Prop> {
-        let base = Self::from_spec_no_expr(spec, prim_type, attr)
-            .or_else(|| default_of(prim_type, attr).map(Prop::Static));
-        match &spec.expression {
-            Some(e) if e.enabled && !e.source.trim().is_empty() => {
-                Some(Prop::Expr(Box::new(ExprProp {
-                    base: base.unwrap_or(Prop::Static(Value::Float(0.0))),
-                    source: e.source.as_str().into(),
-                    prim: prim.clone(),
-                    attr: attr.into(),
-                    range: schema::clamp_range(prim_type, attr),
-                    share: None,
-                    fast: crate::expr::fast::Fast::compile(&e.source),
-                    seed: crate::expr::seed_prefix(prim.as_str(), attr),
-                    settled: Settled::default(),
-                })))
-            }
-            _ => base,
+    /// `spec` as `attr` of `view`: its keyframes and expression within the
+    /// attribute's range ([`crate::value_range`]).
+    fn from_spec(spec: &AttrSpec, view: &PrimView<'_>, attr: &str) -> Option<Prop> {
+        let base = match Curve::new(&spec.keyframes, schema::curve_kind(attr, spec)) {
+            Some(curve) => Some(Prop::Curve(Box::new(curve))),
+            None => spec.value.clone().map(Prop::Static),
         }
+        .or_else(|| default_of(view.prim_type(), attr).map(Prop::Static));
+        let prop = match &spec.expression {
+            Some(e) if e.enabled && !e.source.trim().is_empty() => Prop::Expr(Box::new(ExprProp {
+                base: base.unwrap_or(Prop::Static(Value::Float(0.0))),
+                source: e.source.as_str().into(),
+                prim: view.path().clone(),
+                attr: attr.into(),
+                range: None,
+                share: None,
+                fast: crate::expr::fast::Fast::compile(&e.source),
+                seed: crate::expr::seed_prefix(view.path().as_str(), attr),
+                settled: Settled::default(),
+            })),
+            _ => base?,
+        };
+        Some(prop.counting(view, attr).within(view, attr))
     }
 
     /// With the keyframes of an effect's whole-number slider passing through the
@@ -230,13 +229,13 @@ impl Prop {
         }
     }
 
-    /// With what an effect's keyframes and expression give brought into the
-    /// parameter's range (AE 26.2.1).
+    /// With what the keyframes and the expression give brought into the
+    /// attribute's range (AE 26.2.1).
     fn within(self, view: &PrimView<'_>, attr: &str) -> Prop {
         if matches!(self, Prop::Static(_)) {
             return self;
         }
-        match crate::effect_params::range(view, attr) {
+        match crate::effect_params::value_range(view, attr) {
             Some(range) => self.clamped(range),
             None => self,
         }
@@ -252,21 +251,6 @@ impl Prop {
             }
             prop => prop,
         }
-    }
-
-    fn from_spec_no_expr(
-        spec: &AttrSpec,
-        prim_type: Option<&PrimType>,
-        attr: &str,
-    ) -> Option<Prop> {
-        if let Some(curve) = Curve::new(&spec.keyframes, schema::curve_kind(attr, spec)) {
-            let curve = match schema::clamp_range(prim_type, attr) {
-                Some((lo, hi)) => curve.with_clamp(lo, hi),
-                None => curve,
-            };
-            return Some(Prop::Curve(Box::new(curve)));
-        }
-        spec.value.clone().map(Prop::Static)
     }
 
     /// Value at `cx` (expressions applied when `cx.js` is set).
@@ -904,6 +888,18 @@ pub fn assumed_end(layer: &PrimView<'_>) -> Option<Time> {
     bae_model::asset::interpreted_end(&item)
 }
 
+/// Where the source of `layer` ends: how long its comp or footage is.
+pub(crate) fn source_end(layer: &PrimView<'_>) -> Option<Time> {
+    let source = layer.value(l::SOURCE)?.as_prim_ref()?;
+    let item = layer.stage().prim(source)?;
+    let end = if item.is_a(&PrimType::COMP) {
+        comp_duration(&item)
+    } else {
+        bae_model::asset::item_duration(&item)?
+    };
+    (end > Time::ZERO).then_some(end)
+}
+
 fn comp_duration(view: &PrimView<'_>) -> Time {
     setting_time(view, &PrimType::COMP, c::DURATION).unwrap_or(Time::from_seconds(10.0))
 }
@@ -1227,9 +1223,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
         CompiledSource::None => None,
     };
     let time_remap = setting_bool(v, lt, l::TIME_REMAP_ENABLED)
-        .then(|| {
-            spec_of(v, l::TIME_REMAP).and_then(|s| Prop::from_spec(&s, ty, v.path(), l::TIME_REMAP))
-        })
+        .then(|| spec_of(v, l::TIME_REMAP).and_then(|s| Prop::from_spec(&s, v, l::TIME_REMAP)))
         .flatten();
     let audio_levels = matches!(
         kind,
@@ -1459,8 +1453,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
             .filter_map(|name| {
                 let id = name.strip_prefix(fx::PARAM_PREFIX)?;
                 let spec = spec_of(&ev, name)?;
-                let prop = Prop::from_spec(&spec, Some(et), &ep, name)?;
-                let prop = prop.counting(&ev, name).within(&ev, name);
+                let prop = Prop::from_spec(&spec, &ev, name)?;
                 Some((id.to_owned(), prop.shared(share(name))))
             })
             .collect();
@@ -1528,10 +1521,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
         .filter_map(|cp| compile_generic(stage, &cp, 0))
         .collect();
     let text = (kind == LayerKind::Text)
-        .then(|| {
-            spec_of(v, l::TEXT_SOURCE)
-                .and_then(|s| Prop::from_spec(&s, ty, v.path(), l::TEXT_SOURCE))
-        })
+        .then(|| spec_of(v, l::TEXT_SOURCE).and_then(|s| Prop::from_spec(&s, v, l::TEXT_SOURCE)))
         .flatten();
     let mut text_animators: Vec<CompiledPrim> = child_prims(l::ANIMATORS)
         .into_iter()
@@ -1607,7 +1597,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
         ),
         text_alignment: spec_of(v, l::TEXT_GROUPING_ALIGNMENT)
             .filter(|_| kind == LayerKind::Text)
-            .and_then(|s| Prop::from_spec(&s, ty, v.path(), l::TEXT_GROUPING_ALIGNMENT)),
+            .and_then(|s| Prop::from_spec(&s, v, l::TEXT_GROUPING_ALIGNMENT)),
         text_fill_and_stroke: bae_model::FillAndStroke::from_token(
             setting_str(v, lt, l::TEXT_FILL_AND_STROKE)
                 .as_deref()
@@ -1624,7 +1614,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
             .filter(|n| n.starts_with(bae_model::essential::OVERRIDE_PREFIX))
             .filter_map(|n| {
                 let spec = spec_of(v, n)?;
-                Some((n.to_owned(), Prop::from_spec(&spec, Some(lt), &lpath, n)?))
+                Some((n.to_owned(), Prop::from_spec(&spec, v, n)?))
             })
             .collect(),
         published,
@@ -1767,7 +1757,7 @@ fn compile_generic(stage: &Stage, path: &PrimPath, depth: usize) -> Option<Compi
         .into_iter()
         .filter_map(|name| {
             let prop = match spec_of(&v, name) {
-                Some(spec) => Prop::from_spec(&spec, prim_type.as_ref(), path, name)?,
+                Some(spec) => Prop::from_spec(&spec, &v, name)?,
                 None => Prop::Static(default_of(prim_type.as_ref(), name)?),
             };
             let prop = match prop {
@@ -3489,11 +3479,8 @@ impl Evaluator {
         };
         let prim_type = view.prim_type();
         let prop = match with_overrides(&self.overrides, || spec_of(&view, attr)) {
-            Some(spec) => Prop::from_spec(&spec, prim_type, prim, attr).map(|prop| {
-                prop.counting(&view, attr)
-                    .within(&view, attr)
-                    .shared(crate::effect_params::share(&view, attr))
-            }),
+            Some(spec) => Prop::from_spec(&spec, &view, attr)
+                .map(|prop| prop.shared(crate::effect_params::share(&view, attr))),
             None => None,
         }
         .or_else(|| default_of(prim_type, attr).map(Prop::Static))
@@ -3539,10 +3526,8 @@ impl Evaluator {
         let spec = spec_of(&view, attr)?;
         spec.expression.as_ref().filter(|e| e.enabled)?;
         let (layer, comp) = enclosing_layer(stage, prim)?;
-        let prop = Prop::from_spec(&spec, view.prim_type(), prim, attr)?
-            .counting(&view, attr)
-            .within(&view, attr)
-            .shared(crate::effect_params::share(&view, attr));
+        let prop =
+            Prop::from_spec(&spec, &view, attr)?.shared(crate::effect_params::share(&view, attr));
         let (_, result) =
             self.run_expression_attribute(stage, &comp, &layer, prim, attr, time, &prop, false);
         result?

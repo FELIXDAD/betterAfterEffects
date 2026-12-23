@@ -574,6 +574,14 @@ impl Plan {
                     let file = finder?.find(&name)?;
                     let system = fonts::is_system_font(&file.path);
                     Some((FileSource::Disk(file.path), file.index, system))
+                })
+                .or_else(|| {
+                    // On a computer that only has it from this package.
+                    let (src, index) = packaged.values().find_map(|(src, _)| {
+                        let own = finder?.face_in(self.font_data(src)?, &name)?;
+                        packaged.get(&own.to_lowercase())
+                    })?;
+                    Some((src.clone(), *index, false))
                 });
             match found {
                 None if finder.is_some() => planned.status = FontStatus::Missing,
@@ -626,6 +634,13 @@ impl Plan {
             }
         }
         out
+    }
+
+    fn font_data(&self, src: &FileSource) -> Option<Vec<u8>> {
+        match src {
+            FileSource::Disk(path) => fs::read(path).ok(),
+            FileSource::Packaged(entry) => self.locator.package()?.read_entry(entry).ok(),
+        }
     }
 
     fn font_embedding(&self, src: &FileSource, index: u32) -> Option<Embedding> {

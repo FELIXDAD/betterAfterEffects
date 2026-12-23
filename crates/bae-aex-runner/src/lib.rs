@@ -57,6 +57,8 @@ mod gaps;
 pub mod gdiplus;
 mod gpu;
 pub mod host;
+#[cfg(test)]
+mod interface;
 mod param_utils;
 mod paths;
 mod spy;

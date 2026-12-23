@@ -22,6 +22,7 @@ bridges/ai 导出的 JSON ─┼─► AiDocument ──plan_import──► Com
 | `import_ai(path, &stage, &options)` | 读文件并规划（任务书里的 `import_ai(path) -> 命令批次`） |
 | `read_document(path)` / `read_bytes(name, bytes)` / `sniff(bytes)` | 读取与格式识别。PDF 兼容的 .ai 和 PDF 由内置的 PDF 读取器读（`src/pdf/`，不引入 lopdf 等外部库）；桥接 JSON 由 Illustrator 一侧的 `bridge.rs` 读；不带 PDF 兼容的旧 .ai 会提示重新保存 |
 | `ai.import`（`ImportAi`，`register_commands`） | 同一件事做成命令，菜单「文件 > 导入」和 Agent（MCP）直接调用，参数是 `file` 加 `ImportOptions` 的各项，返回 `ImportReport` |
+| `read_clipboard(pdf, text)` / `artwork_layers(&doc, 合成尺寸)` | 复制的内容 → 一组图层（`PrimTree`），交给 `layer.paste` 命令，撤销、协作、插入位置和粘贴 BAE 自己的图层一样 |
 | `ImportOptions` | 合成放在哪个文件夹（默认 `/comps`）、导入哪些画板、帧率、时长、是否同时建 `Artboard` Prim、文字怎么导、隐藏内容是否跳过 |
 | `ImportReport` | 新建的合成和画板 Prim、形状图层 / 文字图层 / 路径数量、警告（哪些东西做了近似或没导入） |
 | `read_bridge(name, bytes)` / `read_bridge_with(…, &BridgeOptions)` | 读 Illustrator 里 `bridges/ai/bae-ai-export.jsx` 导出的桥接 JSON（格式见 [`bridges/ai/FORMAT.md`](../../bridges/ai/FORMAT.md)）：图层名、编组、画板名、锁定、符号（展开后的图稿）这些 PDF 里看不到的信息都有。`BridgeOptions::text_outlines` 改用导出时做的文字轮廓 |
@@ -43,7 +44,8 @@ bridges/ai 导出的 JSON ─┼─► AiDocument ──plan_import──► Com
 - [x] 公共接口：中间表示、命令批次、规划器、`ai.import` 命令
 - [x] .ai / PDF 读取
 - [x] Illustrator 导出脚本 `bridges/ai/` 与 JSON 读取（Illustrator 30.4 实测）
-- [ ] 剪贴板粘贴、导出 PDF / SVG / .jsx
+- [x] 剪贴板粘贴（`paste.rs`；界面在 `bae-ui-motion` 的 `artwork.rs`，读系统剪贴板在 `bae-platform`）
+- [ ] 导出 PDF / SVG / .jsx
 
 ## .ai / PDF 读取（`src/pdf/`）
 
