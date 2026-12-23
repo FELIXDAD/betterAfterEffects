@@ -340,6 +340,127 @@ fn imported_material_chart() {
 
 /// Shading once per pixel stays close to the average of 8 × 8 pixels each
 /// shaded: outlines, minified textures and highlights finer than a pixel.
+/// A smooth ball of 0.3 units (153.6 px) of one material.
+fn ball(dir: &Path, base: f32, metal: f32, rough: f32) -> std::path::PathBuf {
+    let (w, h) = (128u32, 64u32);
+    let (mut data, mut normals) = (Vec::<f32>::new(), Vec::new());
+    let mut indices = Vec::<u32>::new();
+    for j in 0..=h {
+        for i in 0..=w {
+            let (s, c) = (std::f32::consts::TAU * i as f32 / w as f32).sin_cos();
+            let (sy, cy) = (std::f32::consts::PI * (j as f32 / h as f32 - 0.5)).sin_cos();
+            let n = [s * cy, sy, c * cy];
+            data.extend(n.map(|v| v * 0.3));
+            normals.extend(n);
+            if i < w && j < h {
+                let (a, b) = (j * (w + 1) + i, (j + 1) * (w + 1) + i);
+                indices.extend([a, a + 1, b, b, a + 1, b + 1]);
+            }
+        }
+    }
+    let count = normals.len() / 3;
+    data.extend(normals);
+    let mut bytes = bytemuck::cast_slice::<f32, u8>(&data).to_vec();
+    bytes.extend_from_slice(bytemuck::cast_slice(&indices));
+    let part = count * 12;
+    let doc = json!({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1},"indices":2,"material":0}]}],
+        "materials":[{"pbrMetallicRoughness":{"baseColorFactor":[base,base,base,1],"metallicFactor":metal,"roughnessFactor":rough}}],
+        "buffers":[{"uri":"ball.bin","byteLength":bytes.len()}],
+        "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":part},{"buffer":0,"byteOffset":part,"byteLength":part},
+            {"buffer":0,"byteOffset":2*part,"byteLength":4*indices.len()}],
+        "accessors":[{"bufferView":0,"componentType":5126,"type":"VEC3","count":count,"min":[-0.3,-0.3,-0.3],"max":[0.3,0.3,0.3]},
+            {"bufferView":1,"componentType":5126,"type":"VEC3","count":count},
+            {"bufferView":2,"componentType":5125,"type":"SCALAR","count":indices.len()}]});
+    std::fs::write(dir.join("ball.bin"), bytes).unwrap();
+    let file = dir.join(format!("ball-{base}-{metal}-{rough}.gltf"));
+    std::fs::write(&file, doc.to_string()).unwrap();
+    file
+}
+
+/// A comp without lights: After Effects 26.2.1 lights a model with a hidden
+/// environment light. Its levels on a ball seen by the default camera.
+#[test]
+fn a_model_without_lights_is_lit_as_in_after_effects() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut r = Renderer::new(gpu);
+    let at = [
+        (300, 300),
+        (240, 240),
+        (350, 230),
+        (250, 380),
+        (385, 330),
+        (300, 190),
+    ];
+    for ((base, metal, rough), want, most) in [
+        (
+            (0.2, 0., 1.),
+            [
+                [137, 134, 131],
+                [136, 133, 131],
+                [158, 155, 152],
+                [81, 79, 77],
+                [137, 134, 131],
+                [156, 153, 150],
+            ],
+            5,
+        ),
+        (
+            (0.5, 1., 1.),
+            [
+                [203, 199, 195],
+                [202, 198, 195],
+                [234, 229, 225],
+                [122, 120, 118],
+                [203, 199, 195],
+                [231, 226, 222],
+            ],
+            10,
+        ),
+        (
+            (0.5, 1., 0.6),
+            [
+                [183, 180, 176],
+                [158, 155, 153],
+                [255, 255, 255],
+                [81, 79, 78],
+                [155, 152, 149],
+                [199, 196, 194],
+            ],
+            10,
+        ),
+        (
+            (0., 0., 0.4),
+            [
+                [37, 36, 36],
+                [29, 29, 29],
+                [125, 123, 121],
+                [11, 10, 10],
+                [27, 26, 26],
+                [39, 39, 38],
+            ],
+            14,
+        ),
+    ] {
+        let file = ball(dir.path(), base, metal, rough);
+        let mut comp = scene(&file, 600, 600);
+        comp.layers[0].matrix_3d = Some(DMat4::from_translation(DVec3::new(300., 300., 0.)));
+        let image = pixels(&mut r, &comp, &RenderRequest::full());
+        let got = at.map(|(x, y)| <[u8; 3]>::try_from(&image.get_pixel(x, y).0[..3]).unwrap());
+        let off = (got.iter().flatten().zip(want.iter().flatten()))
+            .map(|(a, b): (&u8, &u8)| a.abs_diff(*b))
+            .max();
+        println!("{base} {metal} {rough}: {got:?}, off {off:?}");
+        assert!(
+            off <= Some(most),
+            "{base} {metal} {rough}: {got:?}, not {want:?}"
+        );
+    }
+}
+
 #[test]
 fn small_models_are_close_to_supersampled_ones() {
     let Some(gpu) = bae_gpu::testing::shared_context() else {
