@@ -179,7 +179,23 @@ pub fn mended(file: &[u8]) -> Option<Vec<u8>> {
     }
     finish(&mut out, 4).ok()?;
     out.extend_from_slice(&file[12 + chunks.len()..]);
+    // Never a file that cannot be read in the place of one that can.
+    parse_chunks(body(&out).ok()?, 0).ok()?;
     Some(out)
+}
+
+/// Whether `chunks` end where the last one does: another can follow. (Not in a
+/// damaged file, where a length may be off by some bytes.)
+fn ends_whole(chunks: &[u8]) -> bool {
+    let mut at = 0;
+    while let Some(len) = Fields(chunks).u32(at + 4) {
+        let end = (at + 8).checked_add(len as usize);
+        let Some(end) = end.and_then(|end| end.checked_next_multiple_of(2)) else {
+            return false;
+        };
+        at = end;
+    }
+    at == chunks.len()
 }
 
 /// The chunks `raw` written to `out`, mended; whether any was. `sliders`:
@@ -210,6 +226,7 @@ fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize, defines:
             }
             if kind == b"tdbs"
                 && sliders.contains(&name)
+                && ends_whole(inside)
                 && let Some((min, max)) = range_without(inside)
             {
                 for (id, v) in [(b"tdum", min), (b"tduM", max)] {
