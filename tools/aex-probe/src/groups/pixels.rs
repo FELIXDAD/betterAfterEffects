@@ -41,7 +41,6 @@ pub fn ask(m: &mut Moment<'_>) {
             s => format!("{s} | {condition}"),
         };
         log::note(name, &under, "", &value);
-        log::at(&format!("pixels, after {name} {situation}: {condition}"));
     };
     // SAFETY: the host's structs of this command.
     unsafe {
@@ -87,9 +86,9 @@ pub fn ask(m: &mut Moment<'_>) {
         frame(i, &seen, &mut say);
         // The functions do the same in every frame, but for the quality.
         let once =
-            m.is(ae::PF_Cmd_SMART_RENDER as u32) && m.depth == Some(8) && m.i.current_time == 0;
+            m.is(ae::PF_Cmd_SMART_RENDER as u32) && m.depth == Some(32) && m.i.current_time == 0;
         match m.case {
-            Some(1) if once => functions(i, &mut say),
+            Some(86) if once => functions(i, &mut say),
             Some(40) if m.is(ae::PF_Cmd_SMART_RENDER as u32) && m.depth == Some(8) => {
                 sample(i, &mut say)
             }
@@ -514,21 +513,37 @@ fn fixed(v: f64) -> ae::PF_Fixed {
 unsafe fn functions(in_data: *mut ae::PF_InData, say: Say<'_>) {
     // SAFETY: as the caller says; every part keeps to its own worlds.
     unsafe {
+        log::at("pixels: worlds");
         worlds(in_data, say);
+        log::at("pixels: pixel_data");
         pixel_data(in_data, say);
+        log::at("pixels: iterate");
         iterate(in_data, say);
+        log::at("pixels: generic");
         generic(in_data, say);
+        log::at("pixels: sample");
         sample(in_data, say);
+        log::at("pixels: fill");
         fill(in_data, say);
+        log::at("pixels: copy");
         copy(in_data, say);
+        log::at("pixels: blend");
         blend(in_data, say);
-        transfer(in_data, say);
-        transform(in_data, say);
-        convolve(in_data, say);
+        log::at("pixels: color");
         color(in_data, say);
+        log::at("pixels: handles");
         handles(in_data, say);
-        callbacks(in_data, say);
+        log::at("pixels: gpu");
         gpu(in_data, say);
+        // Last: what a host may not live through.
+        log::at("pixels: transfer");
+        transfer(in_data, say);
+        log::at("pixels: callbacks");
+        callbacks(in_data, say);
+        log::at("pixels: transform");
+        transform(in_data, say);
+        log::at("pixels: convolve");
+        convolve(in_data, say);
     }
 }
 
@@ -1136,6 +1151,7 @@ unsafe fn sample(i: *mut ae::PF_InData, say: Say<'_>) {
                         "{e}"
                     );
                 }
+                log::at(&format!("utils.get_callback_addr|{id} quality {quality}"));
                 let mut f: ae::PF_CallbackFunc = zero();
                 let err = (utils.get_callback_addr.unwrap())(
                     (*i).effect_ref,
@@ -1416,7 +1432,9 @@ unsafe fn transfer(i: *mut ae::PF_InData, say: Say<'_>) {
             return;
         };
         let r = (*i).effect_ref;
-        let null = std::ptr::null();
+        // (All of it: a host need not take a null rect.)
+        let whole = rect(0, 0, 5, 2);
+        let null = &raw const whole;
         for (format, (name, ..)) in FORMATS.iter().enumerate() {
             let (Some(mut from), Some(mut to), Some(matte)) = (
                 Made::new(i, 5, 2, format),
@@ -1435,7 +1453,7 @@ unsafe fn transfer(i: *mut ae::PF_InData, say: Say<'_>) {
                 rgb_only: rgb_only as _,
                 opacitySu: (opacity * 32768.0).round() as u16,
             };
-            for xfer in -1..41 {
+            for xfer in 0..=ae::PF_Xfer_DIVIDE as i32 {
                 for (what, opacity, rgb_only, flags) in [
                     ("full", 1.0, 0, 0),
                     ("half", 0.5, 0, 0),
@@ -1444,6 +1462,9 @@ unsafe fn transfer(i: *mut ae::PF_InData, say: Say<'_>) {
                 ] {
                     to.fill(below);
                     let m = mode(xfer, opacity, rgb_only);
+                    log::at(&format!(
+                        "PF World Transform Suite.transfer_rect|{name} mode{xfer}.{what}"
+                    ));
                     let err = (s.transfer_rect.unwrap())(
                         r,
                         ae::PF_Quality_HI as _,
@@ -1452,7 +1473,7 @@ unsafe fn transfer(i: *mut ae::PF_InData, say: Say<'_>) {
                         null,
                         from.ptr(),
                         &m,
-                        null.cast(),
+                        std::ptr::null(),
                         0,
                         0,
                         to.ptr(),
@@ -1474,6 +1495,9 @@ unsafe fn transfer(i: *mut ae::PF_InData, say: Say<'_>) {
             ] {
                 (m.opacity, m.opacitySu) = (o8, o16);
                 to.fill(below);
+                log::at(&format!(
+                    "PF World Transform Suite.transfer_rect|{name} opacity_{what}"
+                ));
                 let err = (s.transfer_rect.unwrap())(
                     r,
                     ae::PF_Quality_HI as _,
@@ -1482,7 +1506,7 @@ unsafe fn transfer(i: *mut ae::PF_InData, say: Say<'_>) {
                     null,
                     from.ptr(),
                     &m,
-                    null.cast(),
+                    std::ptr::null(),
                     0,
                     0,
                     to.ptr(),
@@ -1504,6 +1528,9 @@ unsafe fn transfer(i: *mut ae::PF_InData, say: Say<'_>) {
                     };
                     to.fill(below);
                     let m = mode(ae::PF_Xfer_IN_FRONT as i32, 1.0, 0);
+                    log::at(&format!(
+                        "PF World Transform Suite.transfer_rect|{name} matte{flags}.at{h},{v}"
+                    ));
                     let err = (s.transfer_rect.unwrap())(
                         r,
                         ae::PF_Quality_HI as _,
@@ -1581,6 +1608,9 @@ unsafe fn transfer(i: *mut ae::PF_InData, say: Say<'_>) {
             ] {
                 to.fill(below);
                 let m = mode(ae::PF_Xfer_IN_FRONT as i32, 1.0, 0);
+                log::at(&format!(
+                    "PF World Transform Suite.transfer_rect|{name} {what}"
+                ));
                 let err = (s.transfer_rect.unwrap())(
                     r,
                     quality as _,
@@ -1589,7 +1619,7 @@ unsafe fn transfer(i: *mut ae::PF_InData, say: Say<'_>) {
                     area,
                     from.ptr(),
                     &m,
-                    null.cast(),
+                    std::ptr::null(),
                     x,
                     y,
                     to.ptr(),
@@ -1604,6 +1634,9 @@ unsafe fn transfer(i: *mut ae::PF_InData, say: Say<'_>) {
             for xfer in 0..3 {
                 for opacity in [255, 128, 0, 300, -5] {
                     to.fill(below);
+                    log::at(&format!(
+                        "PF World Transform Suite.composite_rect|{name} mode{xfer}.{opacity}"
+                    ));
                     let err = (s.composite_rect.unwrap())(
                         r,
                         std::ptr::null_mut(),
@@ -1682,6 +1715,9 @@ unsafe fn transform(i: *mut ae::PF_InData, say: Say<'_>) {
                     opacitySu: (opacity * 32768.0).round() as u16,
                 };
                 let area = area.as_ref().map_or(std::ptr::null(), |a| a as *const _);
+                log::at(&format!(
+                    "PF World Transform Suite.transform_world|{name} {key}"
+                ));
                 let err = (s.transform_world.unwrap())(
                     (*i).effect_ref,
                     quality as _,
@@ -1893,6 +1929,9 @@ unsafe fn convolve(i: *mut ae::PF_InData, say: Say<'_>) {
                 from.fill(colours);
                 for (what, k, size, flags) in &cases {
                     to.fill(|_, _| [0.2; 4]);
+                    log::at(&format!(
+                        "PF World Transform Suite.convolve|{name} {kind}.{what}"
+                    ));
                     let err = (s.convolve.unwrap())(
                         r,
                         from.ptr(),
@@ -1915,6 +1954,9 @@ unsafe fn convolve(i: *mut ae::PF_InData, say: Say<'_>) {
                 let part = rect(1, 1, 3, 3);
                 to.fill(|_, _| [0.2; 4]);
                 let k = boxed.as_mut_ptr().cast();
+                log::at(&format!(
+                    "PF World Transform Suite.convolve|{name} {kind}.part"
+                ));
                 let err =
                     (s.convolve.unwrap())(r, from.ptr(), &part, fn_ as _, 3, k, k, k, k, to.ptr());
                 say!(
@@ -2120,7 +2162,7 @@ unsafe fn callbacks(i: *mut ae::PF_InData, say: Say<'_>) {
     // SAFETY: the host's callbacks.
     unsafe {
         let utils = &*(*i).utils;
-        for id in 0..60 {
+        for id in 1..=44 {
             for quality in [ae::PF_Quality_LO as i32, ae::PF_Quality_HI as i32] {
                 let mut f: ae::PF_CallbackFunc = zero();
                 let err = (utils.get_callback_addr.unwrap())(
@@ -2193,6 +2235,7 @@ unsafe fn gpu(i: *mut ae::PF_InData, say: Say<'_>) {
         say!(say, "PF GPU Device Suite.GetDeviceCount", "{err} {n}");
         for k in 0..n + 1 {
             let mut d: ae::PF_GPUDeviceInfo = zero();
+            log::at(&format!("PF GPU Device Suite.GetDeviceInfo|{k}"));
             let err = (s.GetDeviceInfo.unwrap())(r, k, &mut d);
             let set = |p: *mut c_void| if p.is_null() { "null" } else { "set" };
             say!(

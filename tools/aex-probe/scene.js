@@ -140,3 +140,5 @@ scene(67, null, function (c, n) { probe(solid(c, "nothing", 100, 60), n, LEGACY)
 scene(83, [0.5], function (c, n) { c.duration = 7300; probe(solid(c, "long", 64, 40), n); });
 scene(84, [0.5], function (c, n) { var l = solid(c, "a bit slower", 64, 40); l.stretch = 120; l.startTime = 0; probe(l, n); });
 scene(85, [0.5], function (c, n) { var l = solid(c, "backwards slower", 64, 40); l.stretch = -200; l.startTime = 3; probe(l, n); });
+// The pixel functions, once and last (in the 32-bit project).
+scene(86, [0], function (c, n) { probe(solid(c, "functions", 64, 40), n); });
