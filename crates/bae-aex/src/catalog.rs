@@ -562,30 +562,46 @@ impl Scan {
 /// Effects BAE has of its own that do not look like AE's, and that AE's plug-ins
 /// draw in BAE as they do in AE: where AE is installed, those render them
 /// (`docs/effects/ae-accuracy.md` has the numbers and the times). Not here: CC
-/// Light Burst 2.5 and CC Mr. Mercury, whose plug-ins take seconds a frame.
+/// Light Burst 2.5, CC Plastic, CC Blobbylize, CC Glass and Keylight, whose
+/// plug-ins take 60 to 300 ms for a frame of 1080p.
 const PLUGIN_FIRST: &[&str] = &[
     "CC Ball Action",
     "CC Bubbles",
     "CC Burn Film",
+    "CC Color Offset",
     "CC Drizzle",
     "CC Environment",
+    "CC Force Motion Blur",
+    "CC Glass Wipe",
     "CC Glue Gun",
     "CC Hair",
+    "CC Mr. Mercury",
     "CC PS Classic",
     "CC PS LE Classic",
     "CC Particle Systems II",
     "CC Particle World",
     "CC Pixel Polly",
+    "CC Power Pin",
+    "CC Radial Fast Blur",
     "CC Rain",
+    "CC RepeTile",
+    "CC Ripple Pulse",
     "CC Scatterize",
     "CC Snow",
+    "CC Sphere",
     "CC Star Burst",
+    "CC Threshold",
+    "CC Tiler",
+    "CC Time Blend",
+    "CC Time Blend FX",
     "CC Vector Blur",
+    "CC Wide Time",
     "CS BlockLoad",
     "CS Color Neutralizer",
     "CS Threads",
     "CSRainfall",
     "CSSnowfall",
+    "EXtractoR",
 ];
 
 /// Registers one effect; `false` when BAE has its own.
