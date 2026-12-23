@@ -1333,6 +1333,10 @@ fn lex(src: &str) -> Option<Vec<Token>> {
                     i += 1;
                 }
             }
+            // `010` is eight, `09` nine: JavaScript's rules for old scripts.
+            if c == b'0' && b.get(start + 1).is_some_and(u8::is_ascii_digit) {
+                return None;
+            }
             // `0x10`, `5px` …
             if i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_' || b[i] == b'$') {
                 return None;
@@ -5897,7 +5901,12 @@ fn num(v: &V) -> Option<f64> {
 /// JavaScript's Math.round (halves round up).
 fn js_round(x: f64) -> f64 {
     let r = x.floor();
-    if x - r >= 0.5 { r + 1.0 } else { r }
+    // (-0.4 is -0.)
+    if x - r >= 0.5 {
+        (r + 1.0).copysign(x)
+    } else {
+        r
+    }
 }
 
 fn math(f: MathFn, args: &[f64]) -> Option<f64> {

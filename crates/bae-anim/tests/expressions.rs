@@ -2462,10 +2462,32 @@ fn let_and_const_match_javascript() {
     }
 }
 
+/// AE's JavaScript reads a number that starts with 0 in eights, unless it has
+/// an 8 or a 9.
+#[test]
+fn numbers_that_start_with_zero() {
+    for (source, value) in [
+        ("2 * 010 * 010", 128.0),
+        ("010 + 1", 9.0),
+        ("09 + 00 + 0.5 + 0", 9.5),
+        ("0 + 10", 10.0),
+    ] {
+        let s = stage(|b| {
+            let layer = b.layer(MAIN, "a", "null");
+            b.expr(&layer, "transform:rotation", 7.0, source);
+        });
+        let comp = eval(&s, 0.0);
+        assert!(comp.errors.is_empty(), "{source}: {:?}", comp.errors);
+        assert_eq!(comp.layers[0].transform.rotation.z, value, "{source}");
+    }
+}
+
 #[test]
 fn compiled_expressions_match_javascript() {
     let exprs: &[&str] = &[
         "var a = 3, b; b = a * 2; if (b > 5) { b += 1 } else b = 0; b",
+        "1 / Math.round(-0.4) < 0 ? 1 : 2",
+        "1 / Math.round(-0.5) < 0 ? 1 : 2",
         "var d = Math.floor(time * 2) % 3; switch (d) { case 0: 10; break; case 1: 20; default: 30 }",
         "switch ('x') { case 'y': 1; break; default: 2; case 'z': 3 }",
         "time > 1 && time < 3 ? value * 2 : -value",
