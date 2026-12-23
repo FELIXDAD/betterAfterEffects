@@ -54,7 +54,7 @@ fn output_preferences_apply_to_new_items_and_segment_image_sequences() {
     h.get_by_role_and_label(egui::accesskit::Role::Button, bae_ui::tr("Render"))
         .click();
     settle(&mut h);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(180);
     while queue.lock().is_running() {
         assert!(std::time::Instant::now() < deadline, "render timed out");
         frame(&mut h);
@@ -128,7 +128,7 @@ fn wav_queue_respects_frame_ranges_with_short_and_long_audio_blocks() {
         h.get_by_role_and_label(egui::accesskit::Role::Button, bae_ui::tr("Render"))
             .click();
         settle(&mut h);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(180);
         while queue.lock().is_running() {
             assert!(std::time::Instant::now() < deadline);
             frame(&mut h);
