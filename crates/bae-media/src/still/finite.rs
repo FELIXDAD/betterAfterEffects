@@ -27,6 +27,30 @@ pub(super) fn halves(row: &mut [[u8; 8]]) {
     }
 }
 
+/// A pixel of a 32-bit float TIFF, by the rule of EXR files.
+pub(super) fn floats(px: [f32; 4]) -> [f32; 4] {
+    if px.iter().all(|v| v.is_finite()) {
+        return px;
+    }
+    let shown = repaired(px.map(half)).map(f16::to_f32);
+    // An alpha the file has keeps all its bits.
+    [
+        shown[0],
+        shown[1],
+        shown[2],
+        if px[3].is_finite() { px[3] } else { shown[3] },
+    ]
+}
+
+/// A value of a half-float TIFF: there AE goes by the single value.
+pub(super) fn tiff_half(v: f16) -> f16 {
+    if v.is_nan() {
+        f16::ZERO
+    } else {
+        v.clamp(f16::MIN, f16::MAX)
+    }
+}
+
 /// The nearest half float, or `v` where it is no finite number: only what the
 /// file calls infinite is.
 pub(super) fn half(v: f32) -> f16 {
@@ -93,6 +117,16 @@ mod tests {
         halves(&mut row);
         for ((px, shown), (file, _)) in row.iter().zip(shown).zip(cases) {
             assert_eq!(*px, shown, "{file:?}");
+            let shown = bytemuck::cast::<_, [[u8; 2]; 4]>(shown).map(f16::from_ne_bytes);
+            // (Floats keep what is finite but too bright for a half float.)
+            if !file.contains(&1e10) {
+                assert_eq!(floats(file), shown.map(f16::to_f32), "{file:?}");
+            }
         }
+        assert_eq!(floats([1e10, 0.1, 0.1, 0.7]), [1e10, 0.1, 0.1, 0.7]);
+        assert_eq!(
+            [f16::NAN, f16::INFINITY, f16::NEG_INFINITY, f16::ONE].map(tiff_half),
+            [f16::ZERO, f16::MAX, f16::MIN, f16::ONE]
+        );
     }
 }
