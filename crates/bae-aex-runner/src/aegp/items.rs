@@ -32,7 +32,7 @@ struct Facts {
 }
 
 /// The item id of the project's root folder: no other item's.
-const ROOT: u32 = u32::MAX;
+pub(super) const ROOT: u32 = u32::MAX;
 
 impl Facts {
     fn of_comp(c: &CompInfo) -> Self {
@@ -320,6 +320,17 @@ fn implemented(version: i32) -> Vec<(&'static str, Stub)> {
             unsafe extern "C" fn(I, *mut ae::A_Time) -> E
         ),
     ];
+    // The project's items (AEGP_ProjectH from the Proj suite).
+    fns.push(f!(
+        "AEGP_GetFirstProjItem",
+        super::project::first_item,
+        unsafe extern "C" fn(ae::AEGP_ProjectH, *mut I) -> E
+    ));
+    fns.push(f!(
+        "AEGP_GetNextProjItem",
+        super::project::next_item,
+        unsafe extern "C" fn(ae::AEGP_ProjectH, I, *mut I) -> E
+    ));
     fns.push(f!(
         "AEGP_GetItemParentFolder",
         item_folder,
