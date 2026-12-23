@@ -20,6 +20,7 @@
 - 14 个 CC 效果（CC Lens、CC Smear、CC HexTile、CC Kaleida、CC Bender、CC Bend It、CC Griddler、CC Split、CC Split 2、CC Page Turn、CC Radial Blur、CC Scale Wipe、CC Spotlight、CC Vignette），BAE 自带的画面和 AE 一样了：没装 AE 的电脑上也一致；装了 AE 的也不再走 AE 的插件，不再慢。以前用这些效果做的工程，画面会跟着变（#1658）。
 - CC Light Rays、CC Sphere、CC Cylinder、CC Glass、CC Plastic 也一样：自带的画面和 AE 一致，不再走 AE 的插件（#1666）。
 - 脚本按序号取效果参数（`effect.property(3)`）时，带图层参数的效果（置换图、CC Glass 等）不再错一位、改到别的参数；和 AE、和表达式里的数法一样（#1675）。
+- 效果里的整数滑块（CC Star Burst 的 Grid Spacing、一些第三方插件的滑块）打了关键帧，两个关键帧之间会逐渐变化，和 AE 一样；以前一直停在前一个值，到下一个关键帧才跳（#1679）。
 - CC Threshold 的亮度算法和 AE 一样了；AE 插件用“相加”叠图时，亮的地方不再偏暗（#1620）。
 - 两个人的 Agent 同时第一次提建议时，其中一方的提案不再跑到看不见的地方；撤回自己 Agent 的提案不会带走别人那边的（#1633）。
 - 两个人同时给同一个图层加第一个蒙版、标记，其中一人没等到对方的内容就关掉了工程：另一份不再一直看不见，下一个打开工程的人几秒后就能看到两份（#1634）。
