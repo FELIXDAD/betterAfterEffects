@@ -79,6 +79,12 @@ fn matches_after_effects() {
                 d.max, d.worst.0, d.worst.1, d.worst.2, d.worst.3
             ));
         }
+        // Where single pixels may be far off: how far they are on average.
+        if let Some(mean) = cases::mean_tolerance(name)
+            && d.mean > mean + f64::from(slack) / 10.0
+        {
+            failures.push(format!("{name}: mean Δ {:.3} > {mean}", d.mean));
+        }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
