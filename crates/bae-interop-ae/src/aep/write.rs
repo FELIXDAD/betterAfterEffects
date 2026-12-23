@@ -325,29 +325,17 @@ fn numbered_prims(doc: &Interchange) -> Vec<(String, &PrimTree)> {
     paths
 }
 
-/// The kinds of the items and layers a file has, by their ids. `None`: AE's
-/// own, of a comp's views, which the project knows nothing of.
-type Kinds<'a> = HashMap<u32, Option<&'a PrimType>>;
-
 /// AE's id of each: its own (of two with the same, a copy, the one `known`
 /// to have it), the one its path is `known` by, or a new one from `free` on.
 /// Then the next free one.
-///
-/// Folders BAE keeps comps and footage in have none of their own, and the
-/// project does not count the ones they got in the file: something made since
-/// may have the same. The folder keeps it; what the file has by an id is never
-/// taken for something of another kind (`were`).
 fn assign(
     paths: &[(String, &PrimTree)],
     known: &HashMap<String, u32>,
-    were: &Kinds<'_>,
     free: u32,
 ) -> (HashMap<String, u32>, u32) {
     let own = |t: &PrimTree| {
         let id = number(t, bae_model::AE_ID, number(t, "ae:id", 0.)) as u32;
-        let kind = t.spec.prim_type.as_ref();
-        ((1..i32::MAX as u32).contains(&id) && were.get(&id).is_none_or(|k| *k == kind))
-            .then_some(id)
+        (1..i32::MAX as u32).contains(&id).then_some(id)
     };
     let mut ids: HashMap<String, u32> = HashMap::new();
     let mut used = std::collections::HashSet::new();
@@ -363,13 +351,10 @@ fn assign(
         take(path, own(t).filter(|id| known.get(path) == Some(id)));
     }
     for (path, t) in paths {
-        take(path, known.get(path).copied().filter(|_| own(t).is_none()));
-    }
-    for (path, t) in paths {
         take(path, own(t));
     }
-    for (path, _) in paths {
-        take(path, known.get(path).copied());
+    for (path, t) in paths {
+        take(path, known.get(path).copied().filter(|_| own(t).is_none()));
     }
     let mut next = used.iter().max().map_or(1, |id| id + 1).max(free);
     for (path, _) in paths {
@@ -381,32 +366,84 @@ fn assign(
     (ids, next)
 }
 
+/// The id a thing has in the project (0: none), in an [`Interchange`] from
+/// [`with_ids`]; there `ae:id` is the one of the file.
+const OWN_ID: &str = "ae:own_id";
+
+fn id_in(t: &PrimTree, attr: &str) -> Option<u32> {
+    let id = number(t, attr, 0.) as u32;
+    (1..i32::MAX as u32).contains(&id).then_some(id)
+}
+
 /// `doc` with an id of AE's for everything that has one in an `.aep`: what is
 /// written with them can be found in the file again ([`encode_edits`]).
 /// `before`: the project as it was written or read last, and that file.
+///
+/// What is in the file keeps its id there, found by the one it has in the
+/// project (folders BAE keeps comps in have none there: by their paths). What
+/// is new has its own, unless the file has that for something else: the
+/// project counts neither those folders nor each comp's views, which take
+/// ids in the file. AE does not open one with an id twice.
 pub fn with_ids(mut doc: Interchange, before: Option<(&Interchange, &[u8])>) -> Interchange {
-    let (known, were, free) = before.map_or_else(
-        || (HashMap::new(), Kinds::new(), 1),
-        |(before, file)| {
-            let prims = numbered_prims(before);
-            let (known, _) = assign(&prims, &HashMap::new(), &Kinds::new(), 1);
-            let in_file = super::update::ids(file);
-            let free = in_file.iter().max().map_or(1, |id| id.saturating_add(1));
-            let mut kinds: Kinds<'_> = in_file.into_iter().map(|id| (id, None)).collect();
-            let ours = prims
-                .iter()
-                .filter_map(|(path, t)| Some((*known.get(path)?, t.spec.prim_type.as_ref())));
-            kinds.extend(ours);
-            (known, kinds, free)
-        },
-    );
     show_missing(&mut doc);
-    let (ids, _) = assign(&numbered_prims(&doc), &known, &were, free);
+    let own = |t: &PrimTree| id_in(t, bae_model::AE_ID).or(id_in(t, "ae:id"));
+    // The project gives the id of what was deleted again: not to be taken for
+    // the same thing when it is of another kind.
+    fn kind(t: &PrimTree) -> (Option<&PrimType>, Option<&str>) {
+        (t.spec.prim_type.as_ref(), string(t, "kind"))
+    }
+    let (mut by_path, mut by_own) = (HashMap::new(), HashMap::new());
+    let mut in_file = std::collections::HashSet::new();
+    if let Some((before, file)) = before {
+        let prims = numbered_prims(before);
+        (by_path, _) = assign(&prims, &HashMap::new(), 1);
+        for (path, t) in &prims {
+            let from_us = t.spec.attrs.contains_key(OWN_ID);
+            if let Some(own) = if from_us { id_in(t, OWN_ID) } else { own(t) } {
+                by_own.entry(own).or_insert((by_path[path], *t));
+            }
+        }
+        in_file = super::update::ids(file);
+    }
+    let prims = numbered_prims(&doc);
+    let mut ids: HashMap<String, (u32, Option<u32>)> = HashMap::new();
+    let mut used = std::collections::HashSet::new();
+    let mut take = |path: &String, t: &PrimTree, id: Option<u32>| {
+        if let Some(id) = id
+            && !ids.contains_key(path)
+            && used.insert(id)
+        {
+            ids.insert(path.clone(), (id, own(t)));
+        }
+    };
+    for (path, t) in &prims {
+        let known = match own(t) {
+            Some(own) => {
+                let known = by_own.get(&own).filter(|(_, was)| kind(was) == kind(t));
+                known.map(|(id, _)| *id)
+            }
+            None => by_path.get(path).copied(),
+        };
+        take(path, t, known);
+    }
+    for (path, t) in &prims {
+        take(path, t, own(t).filter(|id| !in_file.contains(id)));
+    }
+    let mut next = used.iter().chain(&in_file).max().map_or(1, |id| id + 1);
+    for (path, t) in &prims {
+        ids.entry(path.clone()).or_insert_with(|| {
+            next += 1;
+            (next - 1, own(t))
+        });
+    }
+
     let set = |t: &mut PrimTree, path: &str| {
-        if let Some(id) = ids.get(path) {
-            let id = AttrSpec::with_value(Value::Int(i64::from(*id)));
+        if let Some((id, own)) = ids.get(path) {
+            let value = |id: u32| AttrSpec::with_value(Value::Int(i64::from(id)));
             t.spec.attrs.remove(bae_model::AE_ID);
-            t.spec.attrs.insert("ae:id".to_owned(), id);
+            t.spec.attrs.insert("ae:id".to_owned(), value(*id));
+            let own = own.unwrap_or(0);
+            t.spec.attrs.insert(OWN_ID.to_owned(), value(own));
         }
     };
     for group in &mut doc.prims {
@@ -509,7 +546,7 @@ impl<'a> Index<'a> {
             top.push(missing_path.clone());
             paths.push((missing_path.clone(), missing));
         }
-        (index.ids, index.next) = assign(&paths, known, &Kinds::new(), free);
+        (index.ids, index.next) = assign(&paths, known, free);
         index.trees = paths.into_iter().collect();
         index.missing = index.ids.get(&missing_path).copied();
         index
@@ -582,11 +619,12 @@ impl<'a> Index<'a> {
     }
     /// What a tracker's motion goes to: a layer (its id), or an effect of it
     /// (its number in the layer's effects).
-    fn tracker_target(&self, path: &str) -> Option<trackers::Target> {
-        if let Some(id) = self.ids.get(path) {
-            return Some((*id, None));
+    fn tracker_target(&self, comp: &str, path: &str) -> Option<trackers::Target> {
+        if let Some(id) = self.layer_in(comp, path) {
+            return Some((id, None));
         }
         let (layer, effect) = path.rsplit_once("/effects/")?;
+        let id = self.layer_in(comp, layer)?;
         let (comp, name) = layer.rsplit_once("/layers/")?;
         let comp = self.trees.get(comp)?;
         let tree = children(&comp.children, "layers")
@@ -595,7 +633,7 @@ impl<'a> Index<'a> {
         let n = children(&tree.children, "effects")
             .iter()
             .position(|e| e.name == effect)?;
-        Some((*self.ids.get(layer)?, Some(n as u32)))
+        Some((id, Some(n as u32)))
     }
     fn folder(&mut self, path: &str, out: &mut Chunks, depth: u32) -> Result<()> {
         if depth > 48 {
@@ -746,7 +784,8 @@ impl<'a> Index<'a> {
         for l in children(&t.children, "layers") {
             let id = self.ids[&format!("{path}/layers/{}", l.name)];
             let zoom = super::default_zoom(w.into(), number(t, "pixel_aspect", 1.));
-            out.layer(b"Layr", self.layer(l, id, clock, duration, zoom, (w, h))?);
+            let comp = (path, (w, h));
+            out.layer(b"Layr", self.layer(l, id, clock, duration, zoom, comp)?);
         }
         // Even a 2D comp must have exactly 1 default, 6 side and 3 custom
         // cameras, and a separate marker layer. None are user layers.
@@ -824,8 +863,19 @@ impl<'a> Index<'a> {
         Ok(())
     }
 
-    /// One layer; `zoom`: the comp's default camera zoom; `comp_size`: the
-    /// comp's.
+    /// The id of the layer at `path` when it is one of `comp`'s (its path). One
+    /// of another comp (the parent or the matte of a layer that was moved out
+    /// alone, a copied comp's effects) is none: AE does not open a file that
+    /// says so ("cannot find layer ID … in comp").
+    fn layer_in(&self, comp: &str, path: &str) -> Option<u32> {
+        let inside = path.strip_prefix(comp)?.strip_prefix("/layers/")?;
+        self.ids
+            .get(path)
+            .copied()
+            .filter(|_| !inside.contains('/'))
+    }
+    /// One layer; `zoom`: the comp's default camera zoom; `comp`, `comp_size`:
+    /// the comp's path and size.
     fn layer(
         &self,
         t: &PrimTree,
@@ -833,7 +883,7 @@ impl<'a> Index<'a> {
         clock: Timing,
         duration: f64,
         zoom: f64,
-        comp_size: (u16, u16),
+        (comp, comp_size): (&str, (u16, u16)),
     ) -> Result<Chunks> {
         let mut out = Chunks::default();
         let mut ld = [0; 164];
@@ -1004,8 +1054,10 @@ impl<'a> Index<'a> {
             ld[151] = 1;
             double(&mut ld, 152, CAMERA_152);
         }
-        word(&mut ld, 132, self.link(t, "parent"));
-        word(&mut ld, 160, self.link(t, "track_matte_layer"));
+        for (at, link) in [(132, "parent"), (160, "track_matte_layer")] {
+            let layer = reference(t, link).and_then(|p| self.layer_in(comp, p));
+            word(&mut ld, at, layer.unwrap_or(0));
+        }
         out.leaf(b"ldta", &ld);
         out.text(own_name);
         let mut root = Chunks::group("");
@@ -1038,7 +1090,7 @@ impl<'a> Index<'a> {
             &mut root,
             "ADBE MTrackers",
             &children(&t.children, trackers::FOLDER),
-            |root| root.trackers(t, timing, id, &|p| self.tracker_target(p)),
+            |root| root.trackers(t, timing, id, &|p| self.tracker_target(comp, p)),
         )?;
         // Effects' points are a fraction of the source's size (the comp's
         // for text, shapes and collapsed layers).
@@ -1053,7 +1105,7 @@ impl<'a> Index<'a> {
             t.spec.attrs.iter().filter(of).collect()
         };
         // Layers by their id.
-        let layer_id = |p: &str| self.ids.get(p).copied();
+        let layer_id = |p: &str| self.layer_in(comp, p);
         root.effects(
             t,
             timing,
