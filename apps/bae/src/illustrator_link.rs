@@ -193,7 +193,8 @@ impl Link {
 impl Drop for Link {
     fn drop(&mut self) {
         self.0.stop.store(true, Ordering::Relaxed);
-        put_back(&self.0);
+        // (What is in the file is put back when BAE starts again.)
+        put_back(&self.0, Duration::from_secs(1));
         let _ = std::fs::remove_file(self.0.dir.join(FILE));
         // Wakes the accepting thread.
         let to = SocketAddr::from((Ipv4Addr::LOCALHOST, self.0.port));
@@ -327,15 +328,24 @@ fn write_own(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 /// Gives the user back what they had copied. (Not where they copied something since.)
-fn put_back(shared: &Shared) {
+fn put_back(shared: &Shared, patience: Duration) {
     let before = lock(&shared.before).take();
     if let Some((at, saved)) = before
-        && clipboard::sequence() != at
-        && (clipboard::has_artwork() || clipboard::interrupted())
         && !saved.is_empty()
-        && !saved.put_back()
     {
-        tracing::warn!("what was on the clipboard before the transfer could not be put back");
+        let is_there = || {
+            clipboard::sequence() != at && (clipboard::has_artwork() || clipboard::interrupted())
+        };
+        // A program that watches the clipboard has it open while Illustrator makes every kind
+        // for it, one after the other: that can take seconds.
+        let end = Instant::now() + patience;
+        while is_there() && !saved.put_back() {
+            if Instant::now() > end {
+                tracing::warn!("what was on the clipboard before could not be put back");
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
     let _ = std::fs::remove_file(shared.dir.join(BEFORE));
 }
@@ -355,15 +365,16 @@ fn restore_after_crash(dir: &Path) {
     let _ = std::fs::remove_file(&file);
 }
 
-/// Waits for the copy of a paste that did not wait for it, and puts the clipboard back.
-fn put_back_late(shared: &Arc<Shared>) {
+/// Puts the clipboard back on a thread of its own; `comes`: once there is the copy of a paste
+/// that did not wait for it.
+fn put_back_late(shared: &Arc<Shared>, comes: bool) {
     shared.late.store(true, Ordering::Release);
     let waiting = shared.clone();
     let wait = move || {
         let old = lock(&waiting.before).as_ref().and_then(|(at, _)| *at);
         // (Again as long where that was too long already.)
         let end = Instant::now() + SILENCE;
-        while clipboard::sequence() == old || !clipboard::has_artwork() {
+        while comes && (clipboard::sequence() == old || !clipboard::has_artwork()) {
             let word = *lock(&waiting.copy);
             let slow = matches!(word, Word::Copying(_)) && Instant::now() < end;
             if !word.may_come() && !slow {
@@ -371,7 +382,7 @@ fn put_back_late(shared: &Arc<Shared>) {
             }
             std::thread::sleep(Duration::from_millis(5));
         }
-        put_back(&waiting);
+        put_back(&waiting, SILENCE);
         waiting.late.store(false, Ordering::Release);
     };
     let thread = std::thread::Builder::new().name("late copy".into());
@@ -448,7 +459,7 @@ fn paste(shared: &Arc<Shared>, asked: &Request) -> Progress {
             };
             let is_last = |last: &Arc<Job>| Arc::ptr_eq(last, &job);
             if lock(&shared.job).as_ref().is_some_and(is_last) {
-                put_back_late(shared);
+                put_back_late(shared, true);
             }
             job.finish(Err(why));
             return job.progress();
@@ -465,28 +476,26 @@ fn paste(shared: &Arc<Shared>, asked: &Request) -> Progress {
     job.step("wait");
     let source: &dyn Source = &System;
     let copied = job.read(source);
-    // While the layers are made.
-    std::thread::scope(|scope| {
-        scope.spawn(|| put_back(shared));
-        let size = copied.as_ref().ok().and_then(|c| c.board_size());
-        let (reply, target) = channel();
-        (shared.ask)(Ask::Target {
-            size: size.unwrap_or([1920.0, 1080.0]),
-            reply,
-        });
-        let target = target.recv_timeout(Duration::from_secs(30)).ok().flatten();
-        match target {
-            Some(target) => job.place(copied, &target, |command| {
-                (shared.ask)(Ask::Paste {
-                    command,
-                    target: target.clone(),
-                    job: job.clone(),
-                });
-            }),
-            None => job.finish(Err("there is no comp to paste into".into())),
-        }
-        job.wait(Duration::from_secs(60))
-    })
+    // While the layers are made; the panel does not wait for it.
+    put_back_late(shared, false);
+    let size = copied.as_ref().ok().and_then(|c| c.board_size());
+    let (reply, target) = channel();
+    (shared.ask)(Ask::Target {
+        size: size.unwrap_or([1920.0, 1080.0]),
+        reply,
+    });
+    let target = target.recv_timeout(Duration::from_secs(30)).ok().flatten();
+    match target {
+        Some(target) => job.place(copied, &target, |command| {
+            (shared.ask)(Ask::Paste {
+                command,
+                target: target.clone(),
+                job: job.clone(),
+            });
+        }),
+        None => job.finish(Err("there is no comp to paste into".into())),
+    }
+    job.wait(Duration::from_secs(60))
 }
 
 impl Ask {
