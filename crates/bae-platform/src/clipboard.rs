@@ -96,8 +96,19 @@ pub struct Saved {
 
 const SAVED: &[u8; 8] = b"BAECLIP1";
 
+/// Whether a kind is worth saving beside the others.
+fn worth(kind: &str, all: &[String]) -> bool {
+    let own = |k: &str| {
+        k.starts_with("com.adobe.illustrator.pgf") || k.starts_with("Adobe Illustrator PGF")
+    };
+    let text = matches!(kind, "public.utf8-plain-text" | "#13");
+    own(kind) || text || !all.iter().any(|k| own(k))
+}
+
 impl Saved {
-    /// What is on the clipboard now. Asks the program that copied it for every kind.
+    /// What is on the clipboard now. Asks the program that copied it for every kind, but
+    /// Illustrator only for its own data and the text: it can paste from these, and makes the
+    /// others when asked for them, which takes up to minutes.
     pub fn take() -> Self {
         let _alone = alone();
         Self { items: imp::all() }
@@ -301,9 +312,13 @@ mod imp {
             board.look();
             let mut out = Vec::new();
             for item in board.items() {
+                let kinds = board.kinds(item);
+                let names: Vec<String> = kinds.iter().map(|k| k.to_string()).collect();
                 let mut data = Vec::new();
-                for kind in board.kinds(item) {
-                    data.extend(board.data(item, &kind).map(|d| (kind.to_string(), d)));
+                for (kind, name) in kinds.iter().zip(&names) {
+                    if super::worth(name, &names) {
+                        data.extend(board.data(item, kind).map(|d| (name.clone(), d)));
+                    }
                 }
                 out.push(data);
             }
@@ -482,16 +497,18 @@ mod imp {
         let Some(open) = Open::new() else {
             return Vec::new();
         };
-        let data = kinds().filter(|(format, _)| !is_drawing(*format));
-        let data = data.filter_map(|(format, name)| {
-            // A kind of Windows itself has a number, a program's a name.
-            let name = if name.is_empty() {
-                format!("#{format}")
-            } else {
-                name
-            };
-            Some((name, open.read(format)?))
-        });
+        // A kind of Windows itself has a number, a program's a name.
+        let named = |(format, name): (u32, String)| match name.is_empty() {
+            true => (format, format!("#{format}")),
+            false => (format, name),
+        };
+        let kinds: Vec<_> = kinds()
+            .filter(|(format, _)| !is_drawing(*format))
+            .map(named)
+            .collect();
+        let names: Vec<String> = kinds.iter().map(|(_, name)| name.clone()).collect();
+        let worth = kinds.into_iter().filter(|(_, n)| super::worth(n, &names));
+        let data = worth.filter_map(|(format, name)| Some((name, open.read(format)?)));
         vec![data.collect()]
     }
 
@@ -626,6 +643,22 @@ mod saved_tests {
             [looks, reads].map(|t| t.join().unwrap())
         });
         assert!(looks > 0 && reads > 0, "{looks} looks, {reads} reads");
+    }
+
+    #[test]
+    fn illustrator_is_not_asked_for_what_takes_long() {
+        let all = |kinds: &[&str]| kinds.iter().map(|k| (*k).to_owned()).collect::<Vec<_>>();
+        let saved = |kinds: &[&str]| {
+            let all = all(kinds);
+            let kinds = all.iter().filter(|k| worth(k, &all));
+            kinds.cloned().collect::<Vec<_>>()
+        };
+        let mac = ["com.adobe.pdf", "public.png", "public.utf8-plain-text"];
+        assert_eq!(saved(&mac), mac);
+        let own = "com.adobe.illustrator.pgf.14.0";
+        assert_eq!(saved(&[&mac[..], &[own]].concat()), [mac[2], own]);
+        let windows = ["#13", "#14", "Adobe Illustrator PGF 14.0", "PNG"];
+        assert_eq!(saved(&windows), ["#13", "Adobe Illustrator PGF 14.0"]);
     }
 
     /// Only where nobody is at work: it uses the clipboard.

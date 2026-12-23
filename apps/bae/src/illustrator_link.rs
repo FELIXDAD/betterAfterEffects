@@ -44,6 +44,8 @@ const BEFORE: &str = "clipboard-before-transfer";
 const IDLE: Duration = Duration::from_secs(600);
 /// Illustrator's copy is on the clipboard by then, or not coming.
 const COPY: Duration = Duration::from_secs(20);
+/// And after a paste was cancelled.
+const LATE: Duration = Duration::from_secs(5);
 
 /// What only the document's thread can do.
 #[derive(Debug)]
@@ -74,6 +76,9 @@ struct Request {
     fit: bool,
     #[serde(default)]
     centered: bool,
+    /// With `cancel`: `false` where Illustrator did not copy anything and is not going to.
+    #[serde(default)]
+    copied: Option<bool>,
 }
 
 struct Shared {
@@ -85,6 +90,11 @@ struct Shared {
     /// What the user had copied, and the clipboard's number then.
     before: Mutex<Option<(Option<u64>, Saved)>>,
     job: Mutex<Option<Arc<Job>>>,
+    /// A paste was cancelled before Illustrator's copy arrived: it is waited for, to put the
+    /// user's clipboard back then.
+    late: AtomicBool,
+    /// It is not going to arrive.
+    no_copy: AtomicBool,
 }
 
 /// The running link; ends when dropped.
@@ -107,6 +117,8 @@ impl Link {
             dir: dir.to_owned(),
             before: Mutex::default(),
             job: Mutex::default(),
+            late: AtomicBool::new(false),
+            no_copy: AtomicBool::new(false),
         });
         let info = EndpointFile {
             url: format!("http://127.0.0.1:{}/link", shared.port),
@@ -150,7 +162,7 @@ impl Drop for Link {
     }
 }
 
-fn serve(shared: &Shared, stream: TcpStream) -> io::Result<()> {
+fn serve(shared: &Arc<Shared>, stream: TcpStream) -> io::Result<()> {
     stream.set_nodelay(true)?;
     stream.set_read_timeout(Some(http::FIRST_REQUEST))?;
     let mut reader = BufReader::new(stream.try_clone()?);
@@ -169,7 +181,7 @@ fn serve(shared: &Shared, stream: TcpStream) -> io::Result<()> {
     Ok(())
 }
 
-fn answer(shared: &Shared, request: &http::Request) -> Response {
+fn answer(shared: &Arc<Shared>, request: &http::Request) -> Response {
     let local = (request.header("host")).is_some_and(|h| http::loopback(h, shared.port));
     // A CEP page is a file; a page of the web is not to ask.
     let origin = request.header("origin").unwrap_or("null");
@@ -190,7 +202,7 @@ fn answer(shared: &Shared, request: &http::Request) -> Response {
     answer
 }
 
-fn act(shared: &Shared, asked: &Request) -> Json {
+fn act(shared: &Arc<Shared>, asked: &Request) -> Json {
     match asked.what.as_str() {
         "hello" => {
             let (reply, here) = channel();
@@ -208,6 +220,9 @@ fn act(shared: &Shared, asked: &Request) -> Json {
             None => json!({"error": "nothing is being pasted"}),
         },
         "cancel" => {
+            if asked.copied == Some(false) {
+                shared.no_copy.store(true, Ordering::Relaxed);
+            }
             if let Some(job) = &*lock(&shared.job) {
                 job.cancel();
             }
@@ -227,6 +242,10 @@ fn said(progress: &Progress) -> Json {
 
 /// Takes down what is on the clipboard, unless it is known.
 fn keep(shared: &Shared) {
+    // What a cancelled paste leaves there for a moment is not the user's.
+    while shared.late.load(Ordering::Acquire) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
     let mut before = lock(&shared.before);
     let now = clipboard::sequence();
     if before.as_ref().is_some_and(|(at, _)| *at == now) {
@@ -276,18 +295,42 @@ fn restore_after_crash(dir: &Path) {
     let _ = std::fs::remove_file(&file);
 }
 
-fn paste(shared: &Shared, asked: &Request) -> Progress {
+/// Waits for the copy of a paste that was cancelled before it, and puts the clipboard back.
+fn put_back_late(shared: &Arc<Shared>) {
+    shared.late.store(true, Ordering::Release);
+    let waiting = shared.clone();
+    let wait = move || {
+        let old = lock(&waiting.before).as_ref().and_then(|(at, _)| *at);
+        let end = Instant::now() + LATE;
+        while (clipboard::sequence() == old || !clipboard::has_artwork())
+            && !waiting.no_copy.load(Ordering::Relaxed)
+            && Instant::now() < end
+        {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        put_back(&waiting);
+        waiting.late.store(false, Ordering::Release);
+    };
+    let thread = std::thread::Builder::new().name("late copy".into());
+    if thread.spawn(wait).is_err() {
+        shared.late.store(false, Ordering::Release);
+    }
+}
+
+fn paste(shared: &Arc<Shared>, asked: &Request) -> Progress {
     let placing = Placing {
         fit: if asked.fit { Fit::Whole } else { Fit::Middle },
         flat: asked.flat,
         centered: asked.centered,
     };
     let job = Job::new(placing);
+    shared.no_copy.store(false, Ordering::Relaxed);
     *lock(&shared.job) = Some(job.clone());
     let old = lock(&shared.before).as_ref().and_then(|(at, _)| *at);
     let end = Instant::now() + COPY;
     while clipboard::sequence() == old || !clipboard::has_artwork() {
         if job.cancelled() || Instant::now() > end {
+            put_back_late(shared);
             job.finish(Err(CANCELLED.into()));
             return job.progress();
         }
