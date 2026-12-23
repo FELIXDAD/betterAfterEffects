@@ -19,7 +19,8 @@ const MOST: usize = 20_000;
 pub struct FolderLook {
     files: Vec<(PrimPath, AssetFile)>,
     roots: Vec<PathBuf>,
-    /// The folders read, and when each had changed last.
+    /// The folders read, and when each had changed last. Also those that could
+    /// not be read: a disk that is away has no time, and one when it is back.
     folders: Vec<(PathBuf, Option<SystemTime>)>,
     /// The files with the names sought (in lower case), in the order they
     /// were come across.
@@ -96,10 +97,11 @@ impl FolderLook {
     ) {
         // Before it is read: what comes in meanwhile is a change.
         let time = changed_at(&folder);
-        let Ok(entries) = fs::read_dir(&folder) else {
+        let entries = fs::read_dir(&folder);
+        self.folders.push((folder, time));
+        let Ok(entries) = entries else {
             return;
         };
-        self.folders.push((folder, time));
         let mut inside = Vec::new();
         for entry in entries.flatten() {
             if *budget == 0 {
@@ -199,15 +201,23 @@ mod tests {
         assert_eq!(find(vec![], now).0, Vec::<PathBuf>::new());
     }
 
+    /// Looks for a file `a.png` in `root`, again and again.
+    fn finder(root: &Path) -> impl FnMut() -> Option<PathBuf> {
+        let resolver = AssetResolver::new(Some(root.to_owned()), Vec::new());
+        let mut look = FolderLook::default();
+        move || {
+            let found = look.find(&resolver, vec![file("a.png")], Duration::ZERO);
+            found.into_values().next()
+        }
+    }
+
     /// What came in just after a folder was read may leave its time as it was.
     #[test]
     fn a_file_that_came_in_without_a_new_time_is_found() {
         let dir = tempfile::tempdir().unwrap();
-        let resolver = AssetResolver::new(Some(dir.path().to_owned()), Vec::new());
-        let mut look = FolderLook::default();
-        let mut find = || look.find(&resolver, vec![file("a.png")], Duration::ZERO);
+        let mut find = finder(dir.path());
         let time = changed_at(dir.path()).unwrap();
-        assert!(find().is_empty());
+        assert_eq!(find(), None);
         let path = dir.path().join("a.png");
         fs::write(&path, b"1234").unwrap();
         // (Windows does not open a folder like this, but its clock is slow.)
@@ -215,7 +225,34 @@ mod tests {
             let folder = fs::File::open(dir.path()).unwrap();
             folder.set_modified(time).unwrap();
         }
-        assert_eq!(find().into_values().collect::<Vec<_>>(), [path]);
+        assert_eq!(find(), Some(path));
+    }
+
+    #[test]
+    fn a_disk_that_was_not_there_at_first_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let disk = dir.path().join("disk");
+        let mut find = finder(&disk);
+        assert_eq!([find(), find(), find()], [None, None, None]);
+        fs::create_dir(&disk).unwrap();
+        let path = disk.join("a.png");
+        fs::write(&path, b"1234").unwrap();
+        assert_eq!(find(), Some(path));
+    }
+
+    #[test]
+    fn a_disk_that_was_away_is_read_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let (disk, away) = (dir.path().join("disk"), dir.path().join("away"));
+        let path = disk.join("deep/a.png");
+        fs::create_dir_all(disk.join("deep")).unwrap();
+        fs::write(&path, b"1234").unwrap();
+        let mut find = finder(&disk);
+        assert_eq!(find().as_ref(), Some(&path));
+        fs::rename(&disk, &away).unwrap();
+        assert_eq!([find(), find(), find()], [None, None, None]);
+        fs::rename(&away, &disk).unwrap();
+        assert_eq!(find(), Some(path));
     }
 
     /// The same file as [`AssetResolver::resolve`] finds.
