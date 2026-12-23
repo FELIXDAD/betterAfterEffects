@@ -4,6 +4,7 @@ use crate::host::{self, RunState, UndoRun};
 use bae_model::UndoGroup;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -15,20 +16,62 @@ pub(crate) enum Request {
     Done(Reply),
 }
 
-pub(crate) struct Endpoint {
-    pub requests: mpsc::SyncSender<Request>,
-    pub events: mpsc::Receiver<Value>,
+/// What a waiting script goes on with.
+pub(crate) struct Event {
+    pub value: Value,
+    /// How long it may take. `None`: until the user stops it.
+    pub limit: Option<Duration>,
 }
 
+pub(crate) struct Endpoint {
+    pub requests: mpsc::SyncSender<Request>,
+    pub events: mpsc::Receiver<Event>,
+    /// Set to stop the script.
+    pub stop: Arc<AtomicBool>,
+}
+
+/// The error of a script the user stopped: nothing to tell.
+pub(crate) const STOPPED: &str = "the script was stopped by the user";
+
 struct Worker {
-    events: mpsc::SyncSender<Value>,
+    events: mpsc::SyncSender<Event>,
     requests: mpsc::Receiver<Request>,
     scope: Arc<crate::RunScope>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Drop for Worker {
+    /// Nobody serves the script any more. It ends also in a loop that asks for
+    /// nothing.
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
 }
 
 /// The type of the tree of a script that has no window (any more), whose engine
 /// stays for its tasks (`app.scheduleTask`).
 const BACKGROUND: &str = "background";
+
+/// The type of the tree of a script that is still at work: it lets the window
+/// draw now and then ([`ScriptWindow::is_running`]).
+const RUNNING: &str = "running";
+
+/// The event a script at work ([`ScriptWindow::is_running`]) goes on with after
+/// the window drew.
+pub fn go_on() -> Value {
+    json!({RUNNING: true})
+}
+
+/// So long the script the user started has the window for itself, before that
+/// says which script runs.
+const ALONE: Duration = Duration::from_secs(1);
+/// Then it goes on in parts of at least and at most so long, with four times as
+/// long for the script as for the window in between: that may be a while in a
+/// big project.
+const PARTS: [Duration; 2] = [Duration::from_millis(200), Duration::from_millis(500)];
+/// A part ends when the script asked for nothing so long: it goes on with its
+/// sums while the window draws.
+const QUIET: Duration = Duration::from_millis(50);
 
 #[derive(Clone, Debug)]
 pub struct ScriptWindow {
@@ -41,6 +84,38 @@ pub struct ScriptWindow {
     /// The images of the window's controls by number (`{"data": PNG bytes
     /// as a string}` or `{"path": …}`); trees send each one once.
     pub images: Arc<BTreeMap<u64, Value>>,
+    /// The script's name.
+    pub script: Arc<str>,
+    /// When it began to wait, or to run ([`Self::is_running`]).
+    pub since: Instant,
+}
+
+impl ScriptWindow {
+    /// The script is at work: it goes on with the event [`go_on`], and ends with
+    /// [`ScriptWindows::stop`].
+    pub fn is_running(&self) -> bool {
+        self.tree["type"] == RUNNING
+    }
+}
+
+/// A script between two parts of it.
+struct Waiting {
+    worker: Worker,
+    window: ScriptWindow,
+    undo: RunUndo,
+    /// What its event may take.
+    limit: Option<Duration>,
+    unfinished: Option<Unfinished>,
+    /// What the user did with the window while its script was at work.
+    later: Vec<Value>,
+}
+
+/// What a script that let the window draw goes on with.
+struct Unfinished {
+    report: crate::ScriptReport,
+    output_bytes: usize,
+    generation: u32,
+    at: Instant,
 }
 
 /// The undo step a run's parts join ([`UndoGroup`]) and its undo groups.
@@ -69,7 +144,7 @@ pub const TOO_MANY_TASKS: &str = "The tasks this script scheduled (app.scheduleT
 impl Sessions {
     fn waiting_for_tasks(&self) -> usize {
         let all = self.pending.values();
-        all.filter(|(_, w, _)| w.tree["type"] == BACKGROUND).count()
+        all.filter(|w| w.window.tree["type"] == BACKGROUND).count()
     }
 }
 
@@ -77,7 +152,7 @@ impl Sessions {
 struct Sessions {
     next: u64,
     programs: BTreeMap<String, Arc<crate::PanelProgram>>,
-    pending: BTreeMap<u64, (Worker, ScriptWindow, RunUndo)>,
+    pending: BTreeMap<u64, Waiting>,
 }
 
 #[derive(Default, Clone)]
@@ -99,7 +174,7 @@ impl ScriptWindows {
     /// The windows there are, and what scripts wait for from the application.
     pub fn windows(&self) -> Vec<ScriptWindow> {
         let sessions = self.0.lock().unwrap();
-        let all = sessions.pending.values().map(|(_, window, _)| window);
+        let all = sessions.pending.values().map(|w| &w.window);
         all.filter(|w| w.tree["type"] != BACKGROUND)
             .cloned()
             .collect()
@@ -115,13 +190,14 @@ impl ScriptWindows {
         let mut told = Vec::new();
         let ended: Vec<_> = sessions
             .pending
-            .extract_if(.., |id, (_, window, _)| {
+            .extract_if(.., |id, Waiting { window, .. }| {
                 if !is_its(window) {
                     return false;
                 }
                 let stays = window.tree["type"] == "panel" && tasks.has_tasks(*id);
                 if stays {
-                    told.push(json!({"window": id, "event": {"close": true}}));
+                    let event = json!({"close": true});
+                    told.push(json!({"window": id, "event": event, "by_user": true}));
                 }
                 !stays
             })
@@ -132,14 +208,38 @@ impl ScriptWindows {
         told
     }
 
-    /// Whether the run waits for an answer: in a modal dialog, or for the
-    /// application (a save, a render). No task runs then, as in AE. `None`: it
-    /// has ended.
+    /// Whether the run is at work or waits for an answer: in a modal dialog, or
+    /// for the application (a save, a render). No task runs then, as in AE.
+    /// `None`: it has ended.
     fn is_busy(&self, id: u64) -> Option<bool> {
         let sessions = self.0.lock().unwrap();
-        let (_, window, _) = sessions.pending.get(&id)?;
-        let kind = window.tree["type"].as_str();
-        Some(matches!(kind, Some("application" | "dialog")))
+        let kind = sessions.pending.get(&id)?.window.tree["type"].as_str();
+        Some(matches!(kind, Some("application" | "dialog" | RUNNING)))
+    }
+
+    /// Stops what the script does: at its next step. A window it has stays.
+    pub fn stop(&self, id: u64) {
+        if let Some(w) = self.0.lock().unwrap().pending.get(&id) {
+            w.worker.stop.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// The `script.run`s of what the user did with windows whose scripts were
+    /// at work, now that these are not.
+    pub fn postponed(&self) -> Vec<Value> {
+        let mut told = Vec::new();
+        for (id, w) in &mut self.0.lock().unwrap().pending {
+            if !matches!(
+                w.window.tree["type"].as_str(),
+                Some("application" | RUNNING)
+            ) {
+                let name = &w.window.script;
+                told.extend(w.later.drain(..).map(
+                    |event| json!({"window": id, "event": event, "name": name, "by_user": true}),
+                ));
+            }
+        }
+        told
     }
 
     pub fn dismiss(&self, id: u64) {
@@ -168,7 +268,9 @@ impl ScriptWindows {
         };
         let (requests, receive) = mpsc::sync_channel(0);
         let (send, events) = mpsc::sync_channel(1);
-        let limit = state.env.time_limit.unwrap_or(crate::TIME_LIMIT);
+        let limit = state.limit();
+        let stop = Arc::<AtomicBool>::default();
+        let stopped = stop.clone();
         std::thread::Builder::new()
             .name("bae-jsx".into())
             .spawn(move || {
@@ -177,27 +279,43 @@ impl ScriptWindows {
                     Endpoint {
                         requests: requests.clone(),
                         events,
+                        stop: stopped,
                     },
                     limit,
                 );
                 let _ = requests.send(Request::Done(result));
             })
             .map_err(|e| e.to_string())?;
+        let window = ScriptWindow {
+            id,
+            panel,
+            tree: Arc::default(),
+            behind: None,
+            images: Arc::default(),
+            script: state.report.name.as_str().into(),
+            since: Instant::now(),
+        };
+        let worker = Worker {
+            events: send,
+            requests: receive,
+            scope: state.scope.clone(),
+            stop,
+        };
         self.segment(
             state,
-            Worker {
-                events: send,
-                requests: receive,
-                scope: state.scope.clone(),
+            Waiting {
+                worker,
+                window,
+                undo: RunUndo::new(),
+                limit,
+                unfinished: None,
+                later: Vec::new(),
             },
-            (id, panel, None),
-            limit,
-            RunUndo::new(),
-            Arc::default(),
         )
     }
 
     pub(crate) fn resume(&self, state: &mut RunState<'_, '_, '_>, id: u64, event: Value) -> Reply {
+        let goes_on = event.get(RUNNING).is_some();
         if event.get("task").is_some() {
             match self.is_busy(id) {
                 // (Closed just now: its tasks went with it.)
@@ -211,54 +329,104 @@ impl ScriptWindows {
                 Some(false) => {}
             }
         }
-        let Some((worker, window, undo)) = self.0.lock().unwrap().pending.remove(&id) else {
-            return Err("script window is closed".into());
+        let mut script = {
+            let mut sessions = self.0.lock().unwrap();
+            let Some(w) = sessions.pending.get_mut(&id) else {
+                return match goes_on {
+                    // (It has ended, or its panel was closed.)
+                    true => Ok(Value::Null),
+                    false => Err("script window is closed".into()),
+                };
+            };
+            let running = w.window.is_running();
+            if goes_on && !running {
+                return Ok(Value::Null);
+            }
+            // A second event of the same moment (a field that loses the focus
+            // to the button clicked).
+            let control = event.get("kind").is_some() || event.get("close").is_some();
+            if control && (running || w.window.tree["type"] == "application") {
+                w.later.push(event);
+                return Ok(Value::Null);
+            }
+            sessions.pending.remove(&id).expect("found")
         };
+        if goes_on {
+            return self.segment(state, script);
+        }
         // A script waiting in a modal dialog (`confirm`, `prompt` too) or for
         // the application (save, render, a file picker) goes on with the same
         // run: the same undo step. An event of a palette or a panel is a new
         // action, unless an undo group the script began is still open.
-        let waiting = matches!(window.tree["type"].as_str(), Some("dialog" | "application"));
-        let undo = if waiting || undo.state.depth > 0 {
-            undo
-        } else {
-            RunUndo::new()
+        let kind = script.window.tree["type"].as_str();
+        if !matches!(kind, Some("dialog" | "application")) && script.undo.state.depth == 0 {
+            script.undo = RunUndo::new();
+        }
+        if kind != Some("application") {
+            script.window.behind = Some(script.window.tree.clone());
+            script.limit = state.limit();
+        }
+        let event = Event {
+            value: event,
+            limit: script.limit,
         };
-        let behind = match window.tree["type"] == "application" {
-            true => window.behind,
-            false => Some(window.tree),
-        };
-        worker.events.send(event).map_err(|_| "script has ended")?;
-        self.segment(
-            state,
-            worker,
-            (id, window.panel, behind),
-            state.env.time_limit.unwrap_or(crate::TIME_LIMIT),
-            undo,
-            window.images,
-        )
+        let sent = script.worker.events.send(event);
+        sent.map_err(|_| "script has ended")?;
+        self.segment(state, script)
     }
 
-    fn segment(
-        &self,
-        state: &mut RunState<'_, '_, '_>,
-        worker: Worker,
-        (id, panel, behind): (u64, Option<String>, Option<Arc<Value>>),
-        limit: Duration,
-        undo: RunUndo,
-        images: Arc<BTreeMap<u64, Value>>,
-    ) -> Reply {
-        state.scope = worker.scope.clone();
-        state.window = Some(id);
-        state.tx.join_undo_group(undo.group);
-        state.undo = undo.state;
+    /// Serves the script until it waits or ends. One without a time limit lets
+    /// the window draw now and then.
+    fn segment(&self, state: &mut RunState<'_, '_, '_>, mut script: Waiting) -> Reply {
+        state.scope = script.worker.scope.clone();
+        state.window = Some(script.window.id);
+        state.tx.join_undo_group(script.undo.group);
+        state.undo = script.undo.state;
         let start = Instant::now();
+        let (mut part, mut quiet) = (ALONE, ALONE);
+        match script.unfinished.take() {
+            Some(before) => {
+                part = (4 * before.at.elapsed()).clamp(PARTS[0], PARTS[1]);
+                quiet = QUIET;
+                state.report = before.report;
+                state.output_bytes = before.output_bytes;
+                // The host code's caches start over.
+                state.generation = before.generation.wrapping_add(1);
+            }
+            None => script.window.since = start,
+        }
         loop {
-            let request = worker
-                .requests
-                .recv_timeout((limit + Duration::from_secs(1)).saturating_sub(start.elapsed()))
-                .map_err(|_| "script stopped before completing the event")?;
+            let told = match script.limit {
+                Some(limit) => {
+                    let left = (limit + Duration::from_secs(1)).saturating_sub(start.elapsed());
+                    let told = script.worker.requests.recv_timeout(left);
+                    Some(told.map_err(|_| "script stopped before completing the event")?)
+                }
+                None if start.elapsed() >= part => None,
+                None => {
+                    let left = part.saturating_sub(start.elapsed()).min(quiet);
+                    match script.worker.requests.recv_timeout(left) {
+                        Err(mpsc::RecvTimeoutError::Timeout) => None,
+                        told => Some(told.map_err(|_| "script has ended")?),
+                    }
+                }
+            };
+            let Some(request) = told else {
+                let name = state.report.name.clone();
+                script.unfinished = Some(Unfinished {
+                    report: std::mem::take(&mut state.report),
+                    output_bytes: state.output_bytes,
+                    generation: state.generation,
+                    at: Instant::now(),
+                });
+                state.report.name = name;
+                script.window.tree = Arc::new(json!({"type": RUNNING}));
+                script.undo.state = state.undo;
+                self.wait(script);
+                return Ok(Value::Null);
+            };
             match request {
+                Request::Done(Err(error)) if error == STOPPED => return Ok(Value::Null),
                 Request::Done(result) => return result,
                 Request::Host(method, args, reply) => {
                     let result = host::call(state, &method, &args);
@@ -277,39 +445,33 @@ impl ScriptWindows {
                         let told = error.map_or_else(String::new, |e| format!("{e}\n"));
                         return Err(format!("{told}{TOO_MANY_TASKS}"));
                     }
-                    let images = match tree.as_object_mut().and_then(|t| t.remove("images")) {
-                        Some(Value::Object(new)) if !new.is_empty() => {
-                            let mut all = (*images).clone();
-                            for (n, source) in new {
-                                if let Ok(n) = n.parse() {
-                                    all.insert(n, source);
-                                }
+                    let window = &mut script.window;
+                    if let Some(Value::Object(new)) =
+                        tree.as_object_mut().and_then(|t| t.remove("images"))
+                        && !new.is_empty()
+                    {
+                        let all = Arc::make_mut(&mut window.images);
+                        for (n, source) in new {
+                            if let Ok(n) = n.parse() {
+                                all.insert(n, source);
                             }
-                            Arc::new(all)
                         }
-                        _ => images,
-                    };
-                    let window = ScriptWindow {
-                        id,
-                        panel,
-                        behind: behind.filter(|_| tree["type"] == "application"),
-                        tree: Arc::new(tree),
-                        images,
-                    };
-                    self.0.lock().unwrap().pending.insert(
-                        id,
-                        (
-                            worker,
-                            window,
-                            RunUndo {
-                                group: undo.group,
-                                state: state.undo,
-                            },
-                        ),
-                    );
+                    }
+                    if tree["type"] != "application" {
+                        window.behind = None;
+                    }
+                    window.tree = Arc::new(tree);
+                    window.since = Instant::now();
+                    script.undo.state = state.undo;
+                    self.wait(script);
                     return error.map_or(Ok(json!(null)), Err);
                 }
             }
         }
+    }
+
+    fn wait(&self, script: Waiting) {
+        let id = script.window.id;
+        self.0.lock().unwrap().pending.insert(id, script);
     }
 }
