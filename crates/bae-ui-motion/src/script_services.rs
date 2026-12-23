@@ -957,6 +957,8 @@ impl bae_script::ScriptApplication for Desktop {
             }
             "setting" | "saveSetting" => self.setting(op, args),
             "projectFile" => Ok(json!(self.0.project.get())),
+            "projectDirty" => Ok(json!(self.0.project.dirty())),
+            "memoryInUse" => Ok(json!(bae_platform::memory::resident_bytes().unwrap_or(0))),
             "saveFrameToPng" => self.save_frame(stage, args),
             "quit" => self.post(bae_ui::Invocation::new(bae_ui::action::ids::QUIT)),
             // `project.close(options)`: AE's CloseOptions as Close Project's
@@ -988,6 +990,10 @@ impl bae_script::ScriptApplication for Desktop {
                     Err("a script session saves the project where it is (project.save() without a file)".into())
                 }
                 Some("save") => self.post(bae_ui::Invocation::new(bae_ui::action::ids::SAVE)),
+                Some("purge") => self.post(bae_ui::Invocation::with_params(
+                    "motion.edit.purge",
+                    json!({"what": "all_memory"}),
+                )),
                 Some("render") => self.post(bae_ui::Invocation::new(crate::render_queue::keys::START)),
                 _ => Err("unknown command".into()),
             },
@@ -1042,7 +1048,15 @@ impl bae_script::ScriptApplication for Desktop {
                     _ => Value::Null,
                 })
             }
+            "photoshop" => {
+                let kind = serde_json::from_value(args["kind"].clone()).map_err(|e| e.to_string())?;
+                crate::dialogs::photoshop::script_photoshop(&self.path(args)?, kind)
+            }
             "import" => {
+                let layer = bae_model::psd::LayerImage::KEY;
+                if args["keep"] == true && asset_attr(stage, args, layer).is_some() {
+                    return Err("reloading one layer of a Photoshop file is not supported by BAE scripting yet".into());
+                }
                 let path = self.path(args)?;
                 let (sequence, alphabetical) = (&args["sequence"], &args["alphabetical"]);
                 let file =

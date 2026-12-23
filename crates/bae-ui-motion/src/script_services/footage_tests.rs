@@ -39,6 +39,35 @@ fn app(dir: &Path) -> (App, String) {
     (app, names)
 }
 
+/// A Photoshop file comes in as a composition of its layers, in a folder of
+/// their own: the layers as large as the file, or cropped (AE 26.2.1).
+#[test]
+fn photoshop_files_come_in_as_compositions() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, names) = app(dir.path());
+    let art = include_bytes!("../../../bae-interop-psd/tests/fixtures/art.psd");
+    std::fs::write(dir.path().join("art.psd"), art).unwrap();
+    let got = app.run(&format!(
+        r#"{names} var o = new ImportOptions(f("art.psd")), plain = new ImportOptions(f("plain.png"));
+           var can = [o.importAs, o.canImportAs(ImportAsType.COMP), o.canImportAs(ImportAsType.COMP_CROPPED_LAYERS), o.canImportAs(ImportAsType.PROJECT), plain.canImportAs(ImportAsType.COMP)];
+           function as(type) {{ o.importAs = type; var i = app.project.importFile(o); return [i.typeName === c.typeName, i.name, i.numLayers, i.width, i.layer(1).name, i.layer(1).source.width]; }}
+           var flat = app.project.importFile(new ImportOptions(f("art.psd"))), other = imp("plain.png");
+           other.replace(f("art.psd"));
+           [can, as(ImportAsType.COMP), as(ImportAsType.COMP_CROPPED_LAYERS), [flat.name, flat.width, other.name, other.width], no(function () {{ o.importAs = ImportAsType.PROJECT; }}).replace(o.file.fsName, "FILE"), no(function () {{ o.importAs = 5; }})]"#
+    ));
+    check(
+        &got,
+        &json!([
+            [3813, true, true, false, false],
+            [true, "art", 2, 8, "Title", 8],
+            [true, "art 2", 2, 8, "Title", 2],
+            ["art.psd", 8, "art.psd", 8],
+            "ImportAs type “PROJECT” is not available for “FILE”.",
+            "Unable to set “importAs”. The enum is of the incorrect type."
+        ]),
+    );
+}
+
 #[test]
 fn footage_has_its_file_and_source() {
     let dir = tempfile::tempdir().unwrap();

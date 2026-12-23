@@ -29,6 +29,8 @@
 
 mod convert;
 mod engine;
+mod essential;
+mod fonts;
 mod host;
 mod interactive;
 pub mod jsxbin;

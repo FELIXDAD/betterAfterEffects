@@ -74,7 +74,7 @@ pub(crate) struct UndoRun {
 
 type R = Result<Json, String>;
 
-const MARKER_FIELDS: [(&str, &str); 8] = [
+const MARKER_FIELDS: [(&str, &str); 9] = [
     ("comment", "comment"),
     ("chapter", "chapter"),
     ("url", "url"),
@@ -83,7 +83,19 @@ const MARKER_FIELDS: [(&str, &str); 8] = [
     ("duration", "duration"),
     ("label", "label"),
     ("protectedRegion", "protected_region"),
+    ("eventCuePoint", bae_motion::markers::EVENT_CUE_POINT),
 ];
+
+/// A marker's cue point parameters by name.
+fn marker_parameters(marker: &PrimView<'_>) -> Json {
+    let named = marker.attr_names().into_iter().filter_map(|attr| {
+        let name = attr.strip_prefix(bae_motion::markers::PARAMETER)?;
+        let name = bae_interop_ae::names::decode_segment(name)?.match_name;
+        let value = marker.value(attr)?.as_str()?;
+        Some((name, json!(value)))
+    });
+    Json::Object(named.collect())
+}
 
 fn arg<'j>(args: &'j Json, key: &str) -> Result<&'j Json, String> {
     args.get(key)
@@ -504,7 +516,7 @@ fn children_of_type(stage: &Stage, parent: &PrimPath, folder: &str, ty: &PrimTyp
 }
 
 impl RunState<'_, '_, '_> {
-    fn stage(&self) -> &Stage {
+    pub(crate) fn stage(&self) -> &Stage {
         self.tx.stage()
     }
 
@@ -1545,6 +1557,13 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             let desktop = s.application.ok_or("application services are unavailable for this script")?;
             let op = string(args, "op")?;
             let given = &args["args"];
+            if op == "photoshop" {
+                let params = desktop.call(&s.scope, s.stage(), &op, given)?;
+                let id = "item.import_photoshop";
+                let cmd = (s.env.commands)(id).ok_or_else(|| format!("{id} unavailable"))?;
+                s.generation += 1;
+                return cmd.run_json(s.tx, params).map_err(|e| e.to_string());
+            }
             if !matches!(op.as_str(), "import" | "replaceFile" | "setProxy") {
                 return desktop.call(&s.scope, s.stage(), &op, given);
             }
@@ -1586,6 +1605,8 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             "selectedItems": s.selected_items.iter().filter(|i| s.stage().has_prim(i)).map(PrimPath::as_str).collect::<Vec<_>>(),
             "version": env!("CARGO_PKG_VERSION"),
             "file": s.file,
+            "changed": !s.tx.changes().is_empty(),
+            "revision": s.stage().revision() + s.tx.changes().len() as u64,
         })),
         // `$.evalFile` / `#include`: a script file's text as JavaScript
         // (JSXBIN decoded in memory).
@@ -1718,6 +1739,23 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                 "expressionEngine": word("expression_engine"),
             }))
         }
+        "essentials" => Ok(crate::essential::list(s.stage(), &path(args, "comp")?)),
+        "canPublish" => {
+            let (comp, prim) = (path(args, "comp")?, path(args, "path")?);
+            let attr = string(args, "attr")?;
+            Ok(json!(crate::essential::can_publish(s.stage(), &comp, &prim, &attr)))
+        }
+        "alternateSource" => {
+            let layer = path(args, "layer")?;
+            Ok(crate::essential::alternate(s.stage(), &layer, &string(args, "attr")?))
+        }
+        "workingSpaces" => {
+            let offered = bae_motion::project_settings::WORKING_SPACES;
+            Ok(offered.iter().filter(|n| !n.is_empty()).copied().collect())
+        }
+        "fonts" => crate::fonts::installed(args),
+        "usedFonts" => Ok(crate::fonts::used(s.stage())),
+        "replaceFont" => crate::fonts::replace(s, &string(args, "from")?, &string(args, "to")?),
         // What TextDocument.resetCharStyle and resetParagraphStyle bring.
         "textDefaults" => Ok(crate::convert::text_to_js(&bae_model::TextDocument::new(
             "",
@@ -1965,6 +2003,9 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                         value[js] = to_js(&field);
                     }
                 }
+                let event = v.value(bae_motion::markers::EVENT_CUE_POINT);
+                value["eventCuePoint"] = json!(event.and_then(Value::as_bool) == Some(true));
+                value["parameters"] = marker_parameters(&v);
                 Ok(json!({"path": p, "time": secs(query::to_comp_time(s.stage(), &owner, t)), "value": value}))
             }).collect::<Result<Vec<_>, String>>()?;
             Ok(json!(rows))
@@ -1980,6 +2021,13 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                         json!(flicks(field.as_f64().ok_or("expected marker duration")?))
                     } else { field.clone() };
                 }
+            }
+            if let Some(event) = params.as_object_mut().and_then(|p| p.remove(bae_motion::markers::EVENT_CUE_POINT)) {
+                params["event_cue_point"] = event;
+            }
+            if let Some(named) = value["parameters"].as_object() {
+                let encoded = named.iter().map(|(name, v)| (bae_interop_ae::names::encode_segment(name), v.clone()));
+                params["parameters"] = Json::Object(encoded.collect());
             }
             if let Some((p, _)) = bae_motion::markers::markers_of(s.stage(), &owner).into_iter().find(|(_, time)| *time == t) {
                 params["path"] = json!(p);
@@ -2087,13 +2135,18 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         // or onto a new solid (shape layer for a preset with shapes) when none
         // is selected.
         "applyPreset" => {
-            let layer = path(args, "layer")?;
             let file = string(args, "path")?;
             let bytes = std::fs::read(&file).map_err(|e| format!("{file}: {e}"))?;
             let preset = bae_motion::preset::read_preset(&bytes, s.env.effects)
                 .map_err(|e| format!("{file}: {e}"))?;
-            let comp = query::owning_comp(s.stage(), &layer)
-                .ok_or_else(|| format!("{layer} is not in a composition"))?;
+            let comp = match args.get("layer") {
+                None => path(args, "comp")?,
+                Some(_) => {
+                    let layer = path(args, "layer")?;
+                    query::owning_comp(s.stage(), &layer)
+                        .ok_or_else(|| format!("{layer} is not in a composition"))?
+                }
+            };
             let mut layers: Vec<PrimPath> = s
                 .selected
                 .iter()
