@@ -14,8 +14,13 @@ use std::sync::{Arc, Mutex};
 
 use bae_aex_host::ipc::{
     CompInfo, CompLayer, Depth, DialogAction, EffectInfo, FrameContext, FrameLayout, FrameTime,
+<<<<<<< HEAD
     IDENTITY, Kept, KeptData, LayerFacts, LayerInfo, LayerKind, Rect, Reply, Request, SourceItem,
     WORLD_SLACK,
+=======
+    IDENTITY, Kept, KeptData, LayerFacts, LayerInfo, LayerKind, LayerStream, Rect, Reply, Request,
+    SourceItem,
+>>>>>>> origin/dev
 };
 use bae_aex_host::params::ParamValue;
 use bae_aex_host::pipl::PluginKind;
@@ -60,6 +65,14 @@ fn main() {
                 }
             }
         }
+        // On a 3D layer (of a comp without a camera).
+        [command, flag, plugin] if command == "try" && flag == "--3d" => {
+            let deep = Trial {
+                deep: true,
+                ..Trial::default()
+            };
+            try_cli(Path::new(plugin), &deep)
+        }
         [command, flag, plugin] if command == "try" && flag == "--discover" => {
             bae_aex_runner::discover();
             let code = try_cli(Path::new(plugin), &Trial::default());
@@ -73,7 +86,7 @@ fn main() {
         _ => {
             eprintln!(
                 "usage: bae-aex-runner [describe <plugin> | \
-                 try [--discover | --frames <width>x<height>x<n>] <plugin> | scan]"
+                 try [--discover | --3d | --frames <width>x<height>x<n>] <plugin> | scan]"
             );
             1
         }
@@ -199,6 +212,8 @@ fn describe_cli(path: &Path) -> u8 {
 struct Trial {
     size: [u32; 2],
     frames: i32,
+    /// The layer is a 3D one.
+    deep: bool,
 }
 
 impl Default for Trial {
@@ -206,6 +221,7 @@ impl Default for Trial {
         Trial {
             size: [64, 64],
             frames: 1,
+            deep: false,
         }
     }
 }
@@ -216,6 +232,7 @@ impl Trial {
         let trial = Trial {
             size: [n.next()??, n.next()??],
             frames: n.next()??.try_into().ok()?,
+            deep: false,
         };
         n.next().is_none().then_some(trial)
     }
@@ -277,7 +294,8 @@ fn try_cli(path: &Path, trial: &Trial) -> u8 {
             pixel_aspect: 1.0,
             duration: 10.0,
             adjustment: false,
-            three_d: false,
+            three_d: trial.deep,
+            solid: false,
             bounds: [0.0, 0.0, f64::from(w), f64::from(h)],
             comp_background: [0.0, 0.0, 0.0],
             to_world: Some(IDENTITY),
@@ -473,6 +491,32 @@ fn try_cli(path: &Path, trial: &Trial) -> u8 {
     if failed { 1 } else { 0 }
 }
 
+/// What BAE says of an untouched solid of that size (its AEGP layer streams).
+fn solid_streams(size: [u32; 2]) -> Vec<LayerStream> {
+    let [x, y] = size.map(|n| f64::from(n) / 2.0);
+    let one = |v: f64| [v, 0.0, 0.0, 0.0];
+    let transform = [
+        (0, [x, y, 0.0, 0.0]),
+        (1, [x, y, 0.0, 0.0]),
+        (2, [100.0, 100.0, 100.0, 0.0]),
+        (3, one(0.0)),
+        (4, one(100.0)),
+        (8, one(0.0)),
+        (9, one(0.0)),
+        (10, one(0.0)),
+    ];
+    // Accepts shadows, accepts lights, ambient … metal.
+    let material = [1.0, 1.0, 100.0, 50.0, 50.0, 5.0, 0.0, 0.0, 100.0];
+    let material = (22..).zip(material.map(one));
+    (transform.into_iter().chain(material))
+        .map(|(which, value)| LayerStream {
+            which,
+            value,
+            animated: false,
+        })
+        .collect()
+}
+
 /// The comp of `try`: one solid of the size of the picture with the effect, as
 /// BAE says it, so that a plug-in that asks about its comp gets as far as in BAE.
 fn one_layer(
@@ -488,11 +532,11 @@ fn one_layer(
         out_point: l.out_point,
         stretch: l.stretch,
         adjustment: false,
-        three_d: false,
+        three_d: l.three_d,
         kind: l.kind,
         to_world: l.to_world,
         effects: vec![effect.to_owned()],
-        streams: Vec::new(),
+        streams: solid_streams([width, height]),
         facts: Some(LayerFacts {
             name: "solid".into(),
             blend: "normal".into(),
@@ -1142,6 +1186,7 @@ mod tests {
             duration: 10.0,
             adjustment: false,
             three_d: false,
+            solid: false,
             // A 512 × 385 text layer around its anchor.
             bounds: [-256.0, -384.0, 256.0, 1.0],
             comp_background: [0.0; 3],

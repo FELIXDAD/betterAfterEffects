@@ -34,31 +34,5 @@ fn main(@builtin(global_invocation_id) id:vec3u) {
     if any(p>=u.roi.zw){return;}
     let pos=vec2f(p)+0.5;
     let base=fx_sample(src,u.src,pos,false);
-    if u.ray.z<=2 {
-        textureStore(out,vec2i(id.xy),fx_stored(rays(pos,base),u32(u.flags.w)));
-        return;
-    }
-    let offset=pos-u.light.xy;
-    var sum=vec4f(0);
-    var weights=0.0;
-    for(var i=0;i<32;i++){
-        let t=f32(i)/31.0;
-        let weight=select(1.0,1.0-t,u.ray.z==4);
-        let scale=exp2(-u.ray.x*select(t,t-0.5,u.ray.z==5));
-        sum+=weight*fx_bilinear(src,u.src,u.light.xy+offset*scale,false);
-        weights+=weight;
-    }
-    var light=sum/weights*u.light.z;
-    if u.flags.x!=0 {light=vec4f(u.tint.rgb*dot(light.rgb,vec3f(0.2126,0.7152,0.0722)),light.a);}
-    if u.flags.z==0 {light=saturate(light);}
-    var rgb=light.rgb;
-    switch u32(u.ray.w) {
-        case 2u:{rgb+=base.rgb;}
-        case 3u:{rgb=max(rgb,base.rgb);}
-        case 4u:{rgb=rgb+base.rgb-rgb*base.rgb;}
-        default:{}
-    }
-    var alpha=select(base.a,max(base.a,saturate(light.a)),u.flags.y!=0);
-    if u.ray.w==1 {alpha=saturate(light.a);}
-    textureStore(out,vec2i(id.xy),fx_stored(vec4f(rgb,alpha),u32(u.flags.w)));
+    textureStore(out,vec2i(id.xy),fx_stored(rays(pos,base),u32(u.flags.w)));
 }

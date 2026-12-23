@@ -270,6 +270,7 @@ fn default_warm_up(params: usize) -> WarmUp {
                 duration: 1.0,
                 adjustment: false,
                 three_d: false,
+                solid: false,
                 bounds: [0.0, 0.0, f64::from(side), f64::from(side)],
                 comp_background: [0.0; 3],
                 to_world: Some(IDENTITY),
@@ -1400,6 +1401,7 @@ impl AexEffect {
             },
             adjustment: params.layer_adjustment,
             three_d: params.layer_3d,
+            solid: params.layer_solid,
             bounds: [
                 f64::from(params.layer_bounds.x0),
                 f64::from(params.layer_bounds.y0),
@@ -3890,6 +3892,7 @@ mod tests {
                 duration: 1.0,
                 adjustment: false,
                 three_d: false,
+                solid: false,
                 bounds: [0.0, 0.0, 3.0, 2.0],
                 comp_background: [0.0; 3],
                 to_world: None,

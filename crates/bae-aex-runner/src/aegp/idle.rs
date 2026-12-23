@@ -251,6 +251,7 @@ fn read(f: &[Json]) -> Option<IdleLayer> {
                 duration: (num(5)? - num(4)?) / stretch.abs(),
                 adjustment: on(7),
                 three_d: on(8),
+                solid: false,
                 bounds: [0.0, 0.0, num(9)?, num(10)?],
                 comp_background: [0, 1, 2].map(channel),
                 to_world: None,

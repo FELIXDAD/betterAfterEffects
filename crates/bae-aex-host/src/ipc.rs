@@ -205,6 +205,9 @@ pub struct LayerInfo {
     pub adjustment: bool,
     /// A 3D layer.
     pub three_d: bool,
+    /// The effect gets one colour all over: a solid's, without masks or other effects
+    /// before it.
+    pub solid: bool,
     /// Its content's bounds in its pixels at full resolution (left, top,
     /// right, bottom), before effects.
     pub bounds: [f64; 4],
@@ -835,8 +838,8 @@ pub const REGION_ALIGN: usize = 16384;
 /// Bytes after every world's pixels that are still its memory. AE 26.2.1
 /// leaves at least this many after the last row of every world it gives or
 /// makes (4 KiB more than the pixels, then rounded up by the allocator: measured
-/// on macOS), and plug-ins write a little past the end (a vector's width):
-/// Red Giant Universe damaged the runner's heap without it.
+/// on macOS): a plug-in that writes a little past the end (a vector's width) does
+/// no harm there.
 pub const WORLD_SLACK: usize = 4096;
 
 /// Bytes of frame memory that stay when later frames need less.
@@ -2326,6 +2329,7 @@ done"#;
             duration: 1.0,
             adjustment: false,
             three_d: false,
+            solid: false,
             bounds: [0.0, 0.0, 8.0, 8.0],
             comp_background: [0.0; 3],
             to_world: None,

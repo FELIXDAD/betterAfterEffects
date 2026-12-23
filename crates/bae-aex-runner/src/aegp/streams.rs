@@ -10,6 +10,7 @@
 // SDK constants are u32 on macOS and i32 on Windows: casts are uniform.
 #![allow(clippy::unnecessary_cast)]
 
+use std::borrow::Cow;
 use std::sync::Mutex;
 
 use after_effects_sys as ae;
@@ -384,13 +385,19 @@ fn layer_value(which: i32, v: &[f64; 4]) -> ae::AEGP_StreamVal2 {
     }
 }
 
+/// What BAE did not say of layer `id`, for people.
+fn missing(id: u32, which: i32) -> Cow<'static, str> {
+    let name = layer_stream_name(which);
+    format!("stream {which} ({name}) of layer {id}").into()
+}
+
 /// A stream's value at `t` (in `mode`), or why not.
 fn value_at(
     frame: &FrameCall,
     s: StreamRef,
     mode: ae::AEGP_LTimeMode,
     t: &ae::A_Time,
-) -> Result<ae::AEGP_StreamVal2, &'static str> {
+) -> Result<ae::AEGP_StreamVal2, Cow<'static, str>> {
     let now = is_now(&frame.when, mode, t);
     match s {
         StreamRef::Param(i) => {
@@ -412,7 +419,7 @@ fn value_at(
             } else {
                 param_value_at(frame, i, layer_t)
             };
-            value.ok_or("a parameter's value at another time")
+            Ok(value.ok_or("a parameter's value at another time")?)
         }
         StreamRef::Layer { layer, which } => {
             let streams =
@@ -420,7 +427,7 @@ fn value_at(
             let st = streams
                 .iter()
                 .find(|x| x.which == which)
-                .ok_or("that layer stream")?;
+                .ok_or_else(|| missing(layer, which))?;
             if !now && st.animated {
                 crate::gaps::as_now("an animated layer stream");
             }
@@ -431,7 +438,7 @@ fn value_at(
             if !now && e.node.animated {
                 crate::gaps::as_now("an animated property");
             }
-            tree_value(&e.node)
+            Ok(tree_value(&e.node)?)
         }
         StreamRef::Mask { index, which } => {
             if !now {
@@ -589,7 +596,7 @@ unsafe extern "C" fn new_layer_stream(
         None => super::idle::layer(layer).is_some() && idle_property(which).is_some(),
     };
     if !has {
-        return not_given("that layer stream");
+        return not_given(&missing(id, which));
     }
     *out = new_stream(StreamRef::Layer { layer: id, which });
     ok()
@@ -1007,7 +1014,7 @@ unsafe extern "C" fn new_value(
             *out = ae::AEGP_StreamValue2 { streamH: h, val };
             ok()
         }
-        Err(what) => not_given(what),
+        Err(what) => not_given(&what),
     }
 }
 
@@ -1083,7 +1090,7 @@ unsafe extern "C" fn layer_stream_value(
         which: which as i32,
     };
     let value = match frame {
-        Some(frame) => value_at(frame, s, mode, t).map_err(not_given),
+        Some(frame) => value_at(frame, s, mode, t).map_err(|what| not_given(&what)),
         None if super::idle::layer(layer).is_some() => {
             idle_value(id, which as i32, mode, t, pre_expression)
         }
@@ -1516,6 +1523,7 @@ pub(super) mod tests {
                 duration: 10.0,
                 adjustment: false,
                 three_d: false,
+                solid: false,
                 bounds: [0.0, 0.0, 4.0, 4.0],
                 comp_background: [0.0; 3],
                 to_world: Some(IDENTITY),
