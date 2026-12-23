@@ -470,7 +470,7 @@ const FULL_CARD_WAIT: Duration = Duration::from_secs(30);
 
 /// The memory the graphics card has left for all programs, where that is known.
 fn card_left() -> Option<u64> {
-    let total = bae_render::effect::graphics_card_memory()?;
+    let total = bae_render::effect::graphics_card_total()?;
     let used = bae_platform::memory::graphics_card_used()?;
     Some(total.saturating_sub(used))
 }
@@ -893,6 +893,9 @@ impl Plugin {
         let started = Instant::now();
         if state.not_before.is_some_and(|t| started < t) {
             return Err(FULL_CARD.into());
+        }
+        if card_is_full() {
+            make_room(self);
         }
         let mut runner = self.start_runner().map_err(|e| e.to_string())?;
         let mut loaded = runner.load(&self.path, self.effect);

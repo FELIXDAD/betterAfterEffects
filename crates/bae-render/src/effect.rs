@@ -1417,7 +1417,12 @@ fn pictures_room() -> u64 {
     const UNKNOWN: u64 = 1 << 30;
     #[cfg(feature = "media")]
     {
-        graphics_card_memory().map_or(UNKNOWN, |total| {
+        static TOTAL: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+        let total = TOTAL.get().copied().or_else(|| {
+            let memory = bae_media::memory::gpu_memory()?;
+            Some(*TOTAL.get_or_init(|| memory.total))
+        });
+        total.map_or(UNKNOWN, |total| {
             total / 400 * u64::from(bae_media::memory::max_percent())
         })
     }
@@ -1425,15 +1430,12 @@ fn pictures_room() -> u64 {
     UNKNOWN
 }
 
-/// The memory of the graphics card BAE renders on, where that is known.
-pub fn graphics_card_memory() -> Option<u64> {
+/// The memory of the machine's largest graphics card, where the system tells.
+pub fn graphics_card_total() -> Option<u64> {
     #[cfg(feature = "media")]
     {
-        static TOTAL: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-        TOTAL.get().copied().or_else(|| {
-            let memory = bae_media::memory::gpu_memory()?;
-            Some(*TOTAL.get_or_init(|| memory.total))
-        })
+        static TOTAL: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+        *TOTAL.get_or_init(bae_media::memory::graphics_card_total)
     }
     #[cfg(not(feature = "media"))]
     None
