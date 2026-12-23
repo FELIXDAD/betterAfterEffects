@@ -70,5 +70,5 @@ mod suite_table;
 mod trace;
 
 pub use aegp::{Script, discover, discovered, has_idle_hooks, idle, set_idle_stamp};
-pub use crash::report_crashes;
+pub use crash::{ending, report_crashes};
 pub use trace::timing_on;
