@@ -225,7 +225,7 @@ fn start(
                 };
                 // Without the points it was found with it is measured again.
                 if let Ok(prior) = camera_track::attach::solution(&stage, &effect_path)
-                    && prior.frames.iter().any(|f| !f.samples.is_empty())
+                    && (prior.kept.is_some() || prior.frames.iter().any(|f| !f.samples.is_empty()))
                     && prior.settings.detailed == settings.detailed
                     && (prior.settings != settings
                         || stage

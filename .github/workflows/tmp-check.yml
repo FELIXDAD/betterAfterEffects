@@ -11,4 +11,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install || rustup show
-      - run: cargo test --locked --no-fail-fast -p bae-anim -p bae-motion 2>&1 | tail -400
+      - run: sudo apt-get update -q && sudo apt-get install -y -q libfontconfig1-dev libasound2-dev
+      - shell: bash
+        run: cargo test --locked --no-fail-fast -p bae-anim -p bae-motion 2>&1 | tail -400

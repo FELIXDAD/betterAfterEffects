@@ -624,7 +624,9 @@ pub fn recorded(effect: &PrimView<'_>) -> Option<Arc<Recorded>> {
     let reads = recorded.clone();
     let started = std::thread::Builder::new()
         .name("track-points".into())
-        .spawn(move || drop(reads.points().is_some()));
+        .spawn(move || {
+            reads.points();
+        });
     // Without a thread whoever needs them first reads them.
     drop(started);
     Some(recorded)
