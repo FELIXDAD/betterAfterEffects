@@ -431,6 +431,14 @@ impl bae_render::graph::CompFrames for SampledFrames<'_> {
     fn layer_curves(&self, layer: &bae_model::PrimPath) -> Option<bae_render::effect::LayerCurves> {
         self.inner.layer_curves(layer)
     }
+    fn expressed(
+        &mut self,
+        layer: &bae_model::PrimPath,
+        attr: &str,
+        time: Time,
+    ) -> Option<bae_model::Value> {
+        self.inner.expressed(layer, attr, time)
+    }
     fn layer_tree(
         &self,
         layer: &bae_model::PrimPath,

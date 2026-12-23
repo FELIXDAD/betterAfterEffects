@@ -998,6 +998,12 @@ fn hash_scene_layers(layers: &[crate::effect::SceneLayer], h: &mut FxHasher) {
         for p in &l.properties {
             (p.attr, p.animated).hash(h);
             crate::input::hash_value(&p.value, h);
+            if let Some(e) = &p.expression {
+                e.source.hash(h);
+                if let Some(v) = &e.value {
+                    crate::input::hash_value(v, h);
+                }
+            }
         }
         l.ae_id.hash(h);
         (l.blend_mode, l.preserve_transparency, l.visible, l.active).hash(h);
@@ -1228,6 +1234,16 @@ pub trait CompFrames {
     /// The keyframes of `layer`'s own properties and its markers, for effects that ask
     /// for them ([`LayerDetail::Keys`]).
     fn layer_curves(&self, _layer: &PrimPath) -> Option<crate::effect::LayerCurves> {
+        None
+    }
+
+    /// What property `attr` of `layer` is at comp time `time`, after its expression.
+    fn expressed(
+        &mut self,
+        _layer: &PrimPath,
+        _attr: &str,
+        _time: Time,
+    ) -> Option<bae_model::Value> {
         None
     }
 
@@ -5878,6 +5894,17 @@ impl Builder<'_, '_> {
             return table.clone();
         }
         let mut layers = scene_layers(comp, self.frames.as_deref(), detail);
+        if detail >= LayerDetail::Keys
+            && let Some(frames) = self.frames.as_deref_mut()
+        {
+            for l in &mut layers {
+                for p in &mut l.properties {
+                    if let Some(e) = &mut p.expression {
+                        e.value = frames.expressed(&l.path, p.attr, comp.time);
+                    }
+                }
+            }
+        }
         if detail == LayerDetail::Trees {
             for (l, layer) in layers.iter_mut().zip(&comp.layers) {
                 if let crate::input::LayerContent::Custom(c) = &layer.content

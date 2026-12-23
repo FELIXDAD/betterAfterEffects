@@ -58,23 +58,40 @@ mod shared {
 /// A set nobody named in this many messages is let go.
 const KEPT_FOR: u64 = 64;
 
+/// And sooner, when there are more keyframes than these: dragging a layer that has
+/// thousands makes a set at every step.
+const MOST_KEYS: usize = 200_000;
+
 /// Which sets a runner has. BAE and the runner each have one of these and go through the
 /// same messages with it, so that they agree.
 #[derive(Debug, Default)]
 pub struct KeysHeld {
     message: u64,
-    named: HashMap<u64, u64>,
+    named: HashMap<u64, Named>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Named {
+    /// The last message that did.
+    last: u64,
+    keys: usize,
 }
 
 impl KeysHeld {
     /// A message about `layers`: BAE leaves out what the runner has.
     pub fn leave_out(&mut self, layers: &mut [CompLayer]) {
+        let mut has = Vec::new();
         each(layers, &mut |set| {
             if self.named.contains_key(&set.id) {
-                set.streams = None;
+                has.push(set.id);
             }
         });
         self.name(layers);
+        each(layers, &mut |set| {
+            if has.contains(&set.id) {
+                set.streams = None;
+            }
+        });
     }
 
     /// A message about `layers`; the sets the runner lets go after it.
@@ -82,15 +99,32 @@ impl KeysHeld {
         self.message += 1;
         let now = self.message;
         each(layers, &mut |set| {
-            self.named.insert(set.id, now);
+            let count = || {
+                let streams = set.streams.as_deref().unwrap_or_default();
+                streams.iter().map(|s| s.keys.len()).sum()
+            };
+            let named = self.named.entry(set.id);
+            let named = named.or_insert_with(|| Named {
+                last: now,
+                keys: count(),
+            });
+            named.last = now;
         });
-        let old = |last: &u64| now - last > KEPT_FOR;
-        let gone: Vec<u64> = (self.named.iter())
-            .filter(|(_, last)| old(last))
-            .map(|(id, _)| *id)
+        // The longest unnamed first; both sides in the same order.
+        let mut old: Vec<_> = (self.named.iter())
+            .filter(|(_, n)| n.last < now)
+            .map(|(id, n)| (n.last, *id, n.keys))
             .collect();
-        for id in &gone {
-            self.named.remove(id);
+        old.sort_unstable();
+        let mut all: usize = self.named.values().map(|n| n.keys).sum();
+        let mut gone = Vec::new();
+        for (last, id, keys) in old {
+            if now - last <= KEPT_FOR && all <= MOST_KEYS {
+                break;
+            }
+            all -= keys;
+            self.named.remove(&id);
+            gone.push(id);
         }
         gone
     }
@@ -112,16 +146,44 @@ pub fn each(layers: &mut [CompLayer], f: &mut impl FnMut(&mut KeySet)) {
 mod tests {
     use super::*;
 
-    fn layers(ids: &[u64]) -> Vec<CompLayer> {
+    /// Layers with `keys` keyframes each.
+    fn layers(ids: &[u64], keys: usize) -> Vec<CompLayer> {
+        let key = (Time::ZERO, Keyframe::linear(bae_model::Value::Float(0.0)));
+        let stream = StreamKeys {
+            which: 1,
+            keys: vec![key; keys],
+            spatial: false,
+        };
+        let streams: Arc<[StreamKeys]> = Arc::from([stream]);
         let one = |id: &u64| {
             let mut layer = crate::ipc::layer_of(*id as u32);
             layer.keys = Some(KeySet {
                 id: *id,
-                streams: Some(Arc::default()),
+                streams: Some(streams.clone()),
             });
             layer
         };
         ids.iter().map(one).collect()
+    }
+
+    /// Dragging a layer with 20,000 keyframes: a set at every step, few of them kept, on
+    /// both sides the same.
+    #[test]
+    fn dragging_does_not_pile_them_up() {
+        let (mut bae, mut runner) = (KeysHeld::default(), KeysHeld::default());
+        for step in 0..60 {
+            let mut message = layers(&[step + 100], 20_000);
+            bae.leave_out(&mut message);
+            assert!(message[0].keys.as_ref().unwrap().streams.is_some());
+            runner.name(&mut message);
+            assert!(runner.named.len() <= 10, "{}", runner.named.len());
+            let ids = |k: &KeysHeld| {
+                let mut ids: Vec<u64> = k.named.keys().copied().collect();
+                ids.sort_unstable();
+                ids
+            };
+            assert_eq!(ids(&bae), ids(&runner));
+        }
     }
 
     /// Keyframes go to a runner once, until nobody named them for long: then it lets them
@@ -131,7 +193,7 @@ mod tests {
         let (mut bae, mut runner) = (KeysHeld::default(), KeysHeld::default());
         let mut has = std::collections::HashSet::new();
         let mut sent = |ids: &[u64]| {
-            let mut message = layers(ids);
+            let mut message = layers(ids, 3);
             bae.leave_out(&mut message);
             let bytes = serde_json::to_vec(&message).unwrap();
             let mut read: Vec<CompLayer> = serde_json::from_slice(&bytes).unwrap();

@@ -833,6 +833,18 @@ pub struct LayerStream {
     pub value: [f64; 4],
     /// Keyframed or driven by an expression.
     pub animated: bool,
+    /// It has an expression that is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expression: Option<StreamExpression>,
+}
+
+/// A layer stream's expression.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StreamExpression {
+    /// As it was written.
+    pub source: String,
+    /// What it gives now, for a plug-in that asks ([`LayerDetail::Keys`]).
+    pub value: Option<[f64; 4]>,
 }
 
 /// A layer property's value as its layer stream has it, in AE's units; `None` for what
@@ -1292,8 +1304,8 @@ pub enum Reply {
 pub enum LayerDetail {
     /// Their names, switches and sources ([`CompLayer::facts`]).
     Facts,
-    /// The keyframes of their own properties, and their markers
-    /// ([`CompLayer::keys`]).
+    /// The keyframes of their own properties, and their markers ([`CompLayer::keys`]), and
+    /// what their expressions give ([`StreamExpression::value`]).
     Keys,
     /// Their properties too ([`CompLayer::tree`]), and nested comps.
     Trees,
