@@ -750,6 +750,8 @@ pub struct Session {
     /// drag (#593).
     pub key_preview: Option<KeyPreview>,
     pub clipboard: Option<KeyClipboard>,
+    /// Vector artwork other programs copied; whoever copied last wins.
+    pub artwork: crate::artwork::Clipboard,
     /// Layers on the clipboard (Edit > Copy with layers selected); the last
     /// copy wins over [`Session::clipboard`].
     pub layer_clipboard: Vec<bae_motion::CopiedLayer>,
@@ -1040,6 +1042,7 @@ impl Session {
     /// Puts expressions on the clipboard; the other clipboards empty, so Paste
     /// pastes them (the last copy wins).
     pub(crate) fn set_expression_clipboard(&mut self, clip: Vec<crate::expr::CopiedExpression>) {
+        self.artwork.copied_here();
         self.expression_clipboard = clip;
         self.clipboard = None;
         self.layer_clipboard.clear();

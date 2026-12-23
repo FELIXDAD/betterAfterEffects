@@ -10,7 +10,7 @@ use sinc::Sinc;
 
 use crate::conform::ConformedAudio;
 use crate::item_sound::ItemSound;
-use bae_anim::{Curve, CurveKind, LayerTiming};
+use bae_anim::{Curve, LayerTiming};
 use bae_model::{PrimPath, PrimView, Stage, Time, Value, essential};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -233,7 +233,7 @@ impl AudioMix {
                 };
                 let automation = view
                     .attr("audio:levels")
-                    .and_then(|s| Curve::new(&s.keyframes, CurveKind::PerDimension));
+                    .and_then(|s| bae_anim::curve_of(&view, "audio:levels", s));
                 Some((
                     flag(l, "solo", false),
                     Track {

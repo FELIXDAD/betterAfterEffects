@@ -23,7 +23,9 @@ use crate::path::PrimPath;
 use crate::time::{FrameRate, Time};
 use crate::value::Value;
 
+mod look;
 mod places;
+pub use look::FolderLook;
 pub use places::{Place, keep_in, known, named, project_is_at, shown};
 
 /// Attribute names on `Asset` prims.
