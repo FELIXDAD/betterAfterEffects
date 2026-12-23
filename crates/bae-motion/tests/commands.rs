@@ -3755,6 +3755,58 @@ fn a_preset_with_text_properties_and_no_layer_goes_on_a_new_text_layer() {
     assert_eq!(kinds, ["solid", "text"]);
 }
 
+/// A preset's shapes go into a shape layer that has none yet, and with no
+/// layer into a new shape layer; a solid takes none of them (AE 26.2.1,
+/// "Bullseye": contents 1 on an empty shape layer, a new shape layer with
+/// contents 1 for no selection, nothing on a solid).
+#[test]
+fn a_presets_shapes_go_into_an_empty_shape_layer_or_a_new_one() {
+    use bae_model::{PrimSpec, PrimTree, PrimType};
+    let mut fx = Fx::new();
+    let defs = std::sync::Arc::new(bae_app::Registry::<bae_model::EffectDef>::new());
+    bae_motion::effect::register_effect_commands(&mut fx.reg, defs);
+    let comp = fx.comp();
+    let group = PrimTree {
+        name: "Group_1".into(),
+        spec: PrimSpec::def(PrimType::SHAPE_GROUP),
+        children: Vec::new(),
+    };
+    let shape = fx.layer(&comp, "shape", json!({}));
+    let solid = fx.layer(&comp, "solid", json!({}));
+    let contents = json!([{"container": "contents", "tree": &group}]);
+    fx.run(
+        "effect.apply_preset",
+        json!({"layers": [shape, solid], "contents": contents}),
+    );
+    fx.run(
+        "effect.apply_preset",
+        json!({
+            "layers": [],
+            "contents": contents,
+            "new_layer": {"comp": comp, "name": "Bullseye"},
+        }),
+    );
+    let new = query::comp_layers(&fx.stage, &comp)[0].clone();
+    assert_eq!(query::layer_kind(&fx.stage, &new).as_deref(), Some("shape"));
+    let held = [&shape, &solid, &new].map(|l| {
+        let folder = l.child("contents").unwrap();
+        fx.stage.children(&folder).len()
+    });
+    assert_eq!(held, [1, 0, 1]);
+
+    // So does a group copied from another shape layer.
+    let copied = fx.stage.children(&new.child("contents").unwrap())[0].clone();
+    let [empty, solid] = ["shape", "solid"].map(|kind| fx.layer(&comp, kind, json!({})));
+    let into = |l: &PrimPath| bae_motion::content::content_container(&fx.stage, l, &copied);
+    assert_eq!(into(&solid), None);
+    let parent = into(&empty).unwrap();
+    fx.run(
+        "content.paste",
+        json!({"parent": parent, "items": [{"path": copied, "tree": group}]}),
+    );
+    assert_eq!(fx.stage.children(&parent).len(), 1);
+}
+
 /// Moving a layer in time moves its out point with it, also a layer without
 /// an out point of its own (one that ends with its comp), past the comp's end
 /// if need be. AE 26.2.1 (`layer.startTime`, 4 s comp): a solid +1 s spans
