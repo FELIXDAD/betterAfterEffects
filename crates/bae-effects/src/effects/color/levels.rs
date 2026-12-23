@@ -16,7 +16,7 @@ use crate::gpu::UniformWriter;
 use crate::params::Params;
 use crate::target::{EffectTarget, TargetEffect};
 use bae_model::{EffectDef, ParamKind, Value};
-use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
+use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError};
 
 pub(super) const UNIFORM_BYTES: usize = 16 + 10 * 16 + 16;
 
@@ -138,6 +138,11 @@ impl Effect for Levels {
     }
     fn parameter_ids(&self) -> &'static [u32] {
         &[2]
+    }
+    /// Unless Alpha is set, or shown: its settings may be the controls'.
+    fn keeps_opaque(&self, instance: &RenderEffect) -> bool {
+        channels_in(instance.param(2))[4] == DEFAULT
+            && matches!(instance.param(1), None | Some(Value::Int(1..=4)))
     }
     fn render(
         &self,

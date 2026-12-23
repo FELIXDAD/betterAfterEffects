@@ -703,7 +703,7 @@ Common rule (applies to AE-FX-617…621): every Transition effect except Iris Wi
 
   | Effect (中文) | matchName | bpc | GPU | Summary |
   |---|---|---|---|---|
-  | Card Wipe (卡片擦除) | `APC CardWipeCam` | 8 | — | Splits the layer into a grid of cards that flip to reveal a Back Layer; Rows & Columns, Card Scale, Flip Axis/Direction/Order, Gradient Layer, Timing Randomness, Camera System (Camera Position / Corner Pins / Comp Camera), Lighting, Material, Position/Rotation Jitter. |
+  | Card Wipe (卡片擦除) | `APC CardWipeCam` | 8 | — | Splits the layer into a grid of cards that flip to reveal a Back Layer; Rows & Columns, Card Scale, Flip Axis/Direction/Order, Gradient Layer, Timing Randomness, Camera System (Camera Position / Corner Pins / Comp Camera), Lighting, Material, Position/Rotation Jitter. Jitter (measured in AE 26.2.1): each card moves by `amount * A * sin(2π(φ + F * speed * t))` with its own random φ, F in 0…1 and A; A is up to half a card for X and Y, up to `(W + H) / 8 * (1/columns + 1/rows)` layer pixels for Z, and up to 1 (degrees: the amount) for the rotations. |
   | CC Glass Wipe (CC Glass Wipe) | `CC Glass Wipe` | 16 | — | Wipe driven by a gradient layer with glass-like refraction at the edge. |
   | CC Grid Wipe (CC Grid Wipe) | `CC Grid Wipe` | 32 | — | Grid of diamond/square cells wiping in. |
   | CC Image Wipe (CC Image Wipe) | `CC Image Wipe` | 16 | — | Gradient-wipe using another layer's channel with border softness. |

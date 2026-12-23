@@ -69,7 +69,7 @@ use bae_gpu::{
     SurfaceColorPreference, SurfaceOptions, WindowSurface, wgpu,
 };
 use bae_platform::single_instance::SingleInstanceError;
-use bae_platform::{AppDirs, GlobalOptions, SettingsFile, SingleInstance, crash};
+use bae_platform::{AppDirs, GlobalOptions, SettingsFile, SingleInstance, clipboard, crash};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopClosed, EventLoopProxy};
@@ -874,6 +874,7 @@ struct WindowView {
     control_click: bool,
     gpu: Arc<GpuContext>,
     surface: WindowSurface,
+    /// [`Self::refresh_rate`], and when it was asked for.
     refresh: Option<(Instant, Option<u32>)>,
     egui_ctx: egui::Context,
     egui_state: egui_winit::State,
@@ -892,6 +893,28 @@ struct WindowView {
     /// Floating windows on: the window was covered as of the last event about
     /// it; the floating windows still ask for frames.
     hidden: bool,
+}
+
+impl WindowView {
+    /// The refresh rate of the window's screen in millihertz. It is asked again
+    /// after a while: the window may have been moved to another one.
+    fn refresh_rate(&mut self) -> Option<u32> {
+        if let Some((at, rate)) = self.refresh
+            && at.elapsed() < Duration::from_secs(2)
+        {
+            return rate;
+        }
+        let monitor = self.window.current_monitor();
+        let rate = monitor.and_then(|m| m.refresh_rate_millihertz());
+        self.refresh = Some((Instant::now(), rate));
+        rate
+    }
+}
+
+/// The time between two pictures of a screen with this refresh rate; of a usual
+/// one if it does not say.
+fn refresh_interval(millihertz: Option<u32>) -> Duration {
+    Duration::from_secs_f64(1000.0 / f64::from(millihertz.unwrap_or(60_000).max(1)))
 }
 
 impl Drop for WindowView {
@@ -1424,6 +1447,14 @@ impl Shell {
             } else {
                 self.after_save.take()
             };
+            // Not saved: a script that waits for another project keeps this one.
+            let script = after.as_ref().and_then(|inv| {
+                let window = inv.params.get("script_window")?.as_u64()?;
+                Some(bae_ui_motion::script_services::keep_project(window))
+            });
+            if done.result.is_err() {
+                self.pending.extend(script);
+            }
             match done.result {
                 Ok(()) => {
                     tracing::info!("saved {}", done.target.display());
@@ -2578,10 +2609,8 @@ impl Shell {
         let millihertz = view
             .window
             .current_monitor()
-            .and_then(|m| m.refresh_rate_millihertz())
-            .unwrap_or(60_000)
-            .max(1);
-        let interval = Duration::from_secs_f64(1000.0 / f64::from(millihertz));
+            .and_then(|m| m.refresh_rate_millihertz());
+        let interval = refresh_interval(millihertz);
         (last + interval).saturating_duration_since(Instant::now())
     }
 
@@ -3174,11 +3203,14 @@ impl Shell {
                 }
             }
             Err(error) => {
-                self.workspace
-                    .alert(crate::ui::PendingAlert::new(bae_ui::dialog::Alert::ok(
-                        bae_ui::dialog::AlertKind::Error,
-                        files::open_error(&job.path, &error),
-                    )));
+                let error = files::open_error(&job.path, &error);
+                if !crate::view_state::script_opens_nothing(&self.app, &error) {
+                    self.workspace
+                        .alert(crate::ui::PendingAlert::new(bae_ui::dialog::Alert::ok(
+                            bae_ui::dialog::AlertKind::Error,
+                            error,
+                        )));
+                }
                 self.offer_left_copy(Some(&job.path));
             }
         }
@@ -3462,18 +3494,7 @@ impl Shell {
             let refresh = if ordered {
                 view.surface
                     .set_present_mode(PresentModePreference::Ordered);
-                if view
-                    .refresh
-                    .is_none_or(|(at, _)| at.elapsed() >= Duration::from_secs(2))
-                {
-                    view.refresh = Some((
-                        frame_start,
-                        view.window
-                            .current_monitor()
-                            .and_then(|m| m.refresh_rate_millihertz()),
-                    ));
-                }
-                view.refresh.and_then(|(_, refresh)| refresh)
+                view.refresh_rate()
             } else {
                 view.surface
                     .set_present_mode(PresentModePreference::LowLatency);
@@ -3547,11 +3568,13 @@ impl Shell {
             #[cfg(windows)]
             menu.sync_preview_visibility(&view.window, resources);
         }
+        let alone = copies(&output.platform_output).then(clipboard::alone);
         view.egui_state.handle_platform_output_with_event_loop(
             &view.window,
             event_loop,
             output.platform_output,
         );
+        drop(alone);
 
         // Root-viewport commands from the UI (custom title bar: drag, minimize,
         // maximize, close …).
@@ -3612,6 +3635,7 @@ impl Shell {
             for pass in float_passes {
                 if let Some(f) = floats.get_mut(pass.id) {
                     f.typing = pass.platform.ime.is_some();
+                    let _alone = copies(&pass.platform).then(clipboard::alone);
                     f.state.handle_platform_output_with_event_loop(
                         &f.window,
                         event_loop,
@@ -3773,8 +3797,10 @@ impl Shell {
             self.last_present = Some(Instant::now());
             let took = frame_start.elapsed();
             if let Some((_, busy)) = self.to_show {
-                self.document
-                    .took_to_show(busy + took.saturating_sub(waited));
+                self.document.took_to_show(
+                    busy + took.saturating_sub(waited),
+                    refresh_interval(view.refresh_rate()),
+                );
             }
             let ms = took.as_secs_f32() * 1000.0;
             // `BAE_LOG=bae_frame=debug`: every frame's time, for measuring
@@ -3994,6 +4020,28 @@ fn key_window(view: &WindowView, floats: &floating::Shared) -> Option<Arc<Window
     floats.borrow_mut().focused().map(|f| f.window.clone())
 }
 
+/// Whether egui may read the clipboard for `event`: a key of its paste shortcuts (Ctrl+V,
+/// Shift+Insert, Paste) was pressed.
+fn may_paste(event: &WindowEvent) -> bool {
+    use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
+    let WindowEvent::KeyboardInput { event: key, .. } = event else {
+        return false;
+    };
+    let pastes = match &key.logical_key {
+        Key::Named(NamedKey::Paste | NamedKey::Insert) => true,
+        Key::Character(c) if c.eq_ignore_ascii_case("v") => true,
+        _ => key.physical_key == PhysicalKey::Code(KeyCode::KeyV),
+    };
+    key.state.is_pressed() && pastes
+}
+
+/// Whether egui writes to the clipboard when it is given `output`.
+fn copies(output: &egui::PlatformOutput) -> bool {
+    use egui::OutputCommand::{CopyImage, CopyText};
+    let mut commands = output.commands.iter();
+    commands.any(|c| matches!(c, CopyText(_) | CopyImage(_)))
+}
+
 /// Gives `event` to a window's egui state, with the shell's key fixes
 /// (Shift+numpad keys, numpad keys of their own); returns egui-winit's
 /// response and where the event's egui events start in the state's input.
@@ -4013,7 +4061,10 @@ fn feed_event(
         shift.0 = held;
     }
     let before = state.egui_input().events.len();
+    // egui reads the clipboard itself when a paste shortcut is pressed.
+    let alone = may_paste(event).then(clipboard::alone);
     let response = state.on_window_event(window, event);
+    drop(alone);
     #[cfg(windows)]
     if typing
         && let WindowEvent::KeyboardInput {
@@ -4547,6 +4598,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                     && (view.egui_ctx.text_edit_focused() || typing_float.is_some())
                 {
                     let event = menu::text_edit_event(&inv.id, || {
+                        let _alone = clipboard::alone();
                         view.egui_state.clipboard_text().unwrap_or_default()
                     });
                     // The text field's window: a floating one with the

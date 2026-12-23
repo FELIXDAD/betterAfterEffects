@@ -311,7 +311,8 @@ fn bae_depth_clamp(c: vec4<f32>) -> vec4<f32> {{
     }}
     let steps = select(255.0, 32768.0, (frame.flags & BAE_FRAME_16_BPC) != 0u);
     let level = vec4<f32>(rgb / a, a) * steps;
-    let whole = floor(level + min(level / 1024.0, vec4<f32>(0.09375)) + 0.5) / steps;
+    let n = floor(level + min(level / 1024.0, vec4<f32>(0.09375)) + 0.5);
+    let whole = select(n / steps, vec4<f32>(1.0), n >= vec4<f32>(steps));
     return vec4<f32>(whole.rgb * whole.a, whole.a);
 }}"
     );

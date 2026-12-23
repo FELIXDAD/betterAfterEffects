@@ -30,9 +30,10 @@ struct Arrived {
 const MIN_STEP: usize = 128;
 
 /// How many operations a second are imported, until it was measured, and at
-/// most: about what making and deleting layers comes to. Dragging one is several
-/// times as fast, and says little about what comes next.
-const MAX_RATE: f64 = 1.6e5;
+/// most when something new begins to arrive: about what making and deleting
+/// layers comes to. Dragging one is several times as fast, and says little about
+/// what comes next.
+const START_RATE: f64 = 1.6e5;
 
 /// How much to import at once to fill most of `time`, at `rate`: that many
 /// operations, and how long they should take.
@@ -47,8 +48,7 @@ fn import_step(time: Duration, rate: f64) -> (usize, f64) {
 fn next_rate(rate: f64, (step, aim): (usize, f64), taken: usize, took: f64) -> f64 {
     if took > aim || taken * 2 >= step {
         let now = taken as f64 / took.max(1e-6);
-        now.min(rate * 2.0)
-            .clamp(MIN_STEP as f64 / aim.max(1e-3), MAX_RATE)
+        now.min(rate * 2.0).max(MIN_STEP as f64 / aim.max(1e-3))
     } else {
         rate
     }
@@ -396,7 +396,8 @@ pub struct SyncSession {
     /// ([`SessionConfig::import_budget`]). Kept over a [`reset`](Self::reset):
     /// what arrived is imported whatever became of its link.
     arrived: VecDeque<Arrived>,
-    /// How many bytes are imported in a second, by how long the last ones took.
+    /// How many operations are imported in a second, by how long the last ones
+    /// of what is arriving took.
     import_rate: f64,
     remote_client: Option<ClientId>,
     remote_protocol: Option<u32>,
@@ -472,7 +473,7 @@ impl SyncSession {
             remote_hello_seq: 0,
             imported_hello_seq: 0,
             arrived: VecDeque::new(),
-            import_rate: MAX_RATE,
+            import_rate: START_RATE,
             remote_client: None,
             remote_protocol: None,
             last_hello: None,
@@ -1346,6 +1347,7 @@ impl SyncSession {
             };
             let Some(doc) = next.cloned() else {
                 self.imported_hello_seq = self.remote_hello_seq;
+                self.import_rate = self.import_rate.min(START_RATE);
                 return;
             };
             // A deleted branch's: neither imported nor unknown (spec 5.7).
@@ -1687,19 +1689,18 @@ mod tests {
     fn the_import_step_follows_the_speed_and_the_budget() {
         let ms = |ms: u64| Duration::from_millis(ms);
         // Most of the time, but at least a block.
-        assert_eq!(import_step(ms(2), MAX_RATE).0, 256);
-        assert_eq!(import_step(ms(8), MAX_RATE).0, 1024);
-        assert_eq!(import_step(Duration::ZERO, MAX_RATE).0, MIN_STEP);
-        let step = import_step(ms(2), MAX_RATE);
-        // Half as fast as thought: half. Four times as fast: twice, at first,
-        // and no faster than layers can be made.
-        assert_eq!(next_rate(MAX_RATE, step, 256, 0.0032), 8e4);
+        assert_eq!(import_step(ms(2), START_RATE).0, 256);
+        assert_eq!(import_step(ms(8), START_RATE).0, 1024);
+        assert_eq!(import_step(Duration::ZERO, START_RATE).0, MIN_STEP);
+        let step = import_step(ms(2), START_RATE);
+        // Half as fast as thought: half. Four times as fast: twice, at first.
+        assert_eq!(next_rate(START_RATE, step, 256, 0.0032), 8e4);
         assert_eq!(next_rate(8e4, step, 256, 0.0008), 1.6e5);
-        assert_eq!(next_rate(MAX_RATE, step, 256, 0.0004), MAX_RATE);
+        assert_eq!(next_rate(START_RATE, step, 256, 0.0004), 3.2e5);
         // One small edit is no measure, unless it took long. Even then the
         // step is not below the least.
-        assert_eq!(next_rate(MAX_RATE, step, 3, 0.0003), MAX_RATE);
-        let slow = next_rate(MAX_RATE, step, 3, 0.03);
+        assert_eq!(next_rate(START_RATE, step, 3, 0.0003), START_RATE);
+        let slow = next_rate(START_RATE, step, 3, 0.03);
         assert_eq!(import_step(ms(2), slow).0, MIN_STEP);
     }
 
@@ -1780,6 +1781,8 @@ mod tests {
             assert!(acks(&mut t).iter().all(|ack| *ack == Some(0)));
         }
         assert!(pumps > 10, "{pumps}");
+        // However fast these were: what comes next may be slower to take in.
+        assert!(s.import_rate <= START_RATE, "{}", s.import_rate);
         assert_eq!(s.stats().imports, 1);
         let snapshots = t.sent.iter().filter_map(|m| match m {
             Message::Snapshot { version, .. } => Some(version),

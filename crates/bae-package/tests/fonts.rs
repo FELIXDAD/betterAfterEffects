@@ -276,3 +276,42 @@ fn a_saved_baez_holds_the_fonts_that_may_go() {
     assert_eq!(names, ["fonts/Brand.ttf"]);
     assert_eq!(prepare(&fx.project).bytes(), 0);
 }
+
+/// A computer that has a font only from the package opened: its file goes
+/// along again also where a text names an instance of a variable font, which
+/// the file itself does not list.
+#[test]
+fn a_font_only_the_package_has_goes_along_again() {
+    #[derive(Debug)]
+    struct Elsewhere;
+    impl FontFinder for Elsewhere {
+        fn find(&self, _: &str) -> Option<FontFile> {
+            None
+        }
+        fn face_in(&self, font: Vec<u8>, name: &str) -> Option<String> {
+            assert!(!font.is_empty());
+            (name == "Brand-Heavy").then(|| "Brand-Bold".into())
+        }
+    }
+    let fx = fixture();
+    let first = fx.root.join("Film.baez");
+    let source = PackSource::project(&fx.project).with_font_finder(&fx.finder);
+    pack(&source, &first, &embed(), WriteOptions::default()).unwrap();
+    let mut project = open_project(&first).unwrap().project;
+    let author = AuthorId::new("user:test").unwrap();
+    CommandRegistry::with_builtins()
+        .execute(
+            &mut project.stage,
+            &author,
+            "attr.set",
+            json!({"path": "/comps/main/layers/t0", "attr": "text:source", "value": {"type": "text_document", "value": {"text": "Hi", "font": "Brand-Heavy", "font_size": 72.0}}}),
+        )
+        .unwrap();
+    let source = PackSource::project(&project).with_font_finder(&Elsewhere);
+    let again = fx.root.join("Again.baez");
+    let report = pack(&source, &again, &embed(), WriteOptions::default()).unwrap();
+    assert_eq!(status(&report, "Brand-Heavy"), FontStatus::Embedded);
+    assert_eq!(status(&report, "Gone-Regular"), FontStatus::Missing);
+    let package = PackageReader::open(&again).unwrap();
+    assert!(package.contains("fonts/Brand.ttf"));
+}

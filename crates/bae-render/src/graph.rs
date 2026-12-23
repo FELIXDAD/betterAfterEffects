@@ -52,6 +52,8 @@
 //! that affects its pixels, rect, scale) – the `(Prim, time, parameter hash)` key
 //! of ARCHITECTURE §5. Identical subgraphs within a frame are shared.
 
+mod cover;
+pub use cover::{Layers, ShownSoon, Upcoming};
 pub mod layer_styles;
 mod model_samples;
 
@@ -122,6 +124,10 @@ pub struct RenderGraph {
     /// The top-level layer each node was planned for, by node index (`None`:
     /// the comp itself). Per-layer render times add up their nodes.
     pub owners: Vec<Option<PrimPath>>,
+    /// Sources of layers that are hidden, but not for long
+    /// ([`CompFrames::shown_soon`]): decoded, and not drawn unless another
+    /// node reads them.
+    pub ready: Vec<NodeId>,
 }
 
 impl RenderGraph {
@@ -739,6 +745,12 @@ pub struct EffectFrame {
     pub layer_out: Time,
     /// The layer is an adjustment layer.
     pub layer_adjustment: bool,
+    /// See [`crate::EffectParams::layer_draft`].
+    pub layer_draft: bool,
+    /// See [`crate::EffectParams::layer_pixel_aspect`].
+    pub layer_pixel_aspect: f64,
+    /// See [`crate::EffectParams::layer_duration`].
+    pub layer_duration: Time,
     /// The layer is 3D.
     pub layer_3d: bool,
     /// What the layer holds.
@@ -989,6 +1001,9 @@ impl EffectFrame {
         (self.layer_start_time, self.layer_in, self.layer_out).hash(h);
         (
             self.layer_adjustment,
+            self.layer_draft,
+            self.layer_pixel_aspect.to_bits(),
+            self.layer_duration,
             self.layer_3d,
             self.layer_kind,
             self.comp_background.map(f32::to_bits),
@@ -1056,6 +1071,9 @@ impl EffectFrame {
             layer_in: self.layer_in,
             layer_out: self.layer_out,
             layer_adjustment: self.layer_adjustment,
+            layer_draft: self.layer_draft,
+            layer_pixel_aspect: self.layer_pixel_aspect,
+            layer_duration: self.layer_duration,
             layer_3d: self.layer_3d,
             layer_kind: self.layer_kind,
             comp_background: self.comp_background,
@@ -1217,6 +1235,14 @@ pub trait CompFrames {
     /// ([`EffectParams::ahead`]).
     fn next_times(&self) -> &[Time] {
         &[]
+    }
+
+    /// The layers that playback shows within the next second, as `look` finds
+    /// them in the rendered comp at other times: their videos go on being
+    /// decoded while another layer hides them. `None`: nothing plays.
+    fn shown_soon(&mut self, look: &mut dyn FnMut(&RenderComp) -> Layers) -> Option<ShownSoon> {
+        let _ = look;
+        None
     }
 
     /// Evaluated parameters of one effect at a comp time.
@@ -1798,6 +1824,10 @@ struct Builder<'a, 'f> {
     /// The rendered comp at its time, and its times rendered next
     /// ([`CompFrames::next_times`]).
     ahead: Option<(PrimPath, Time, Vec<Time>)>,
+    /// [`CompFrames::shown_soon`], asked for with the first hidden layer.
+    soon: Option<Option<ShownSoon>>,
+    /// [`RenderGraph::ready`].
+    ready: Vec<NodeId>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -1883,6 +1913,8 @@ impl<'a, 'f> Builder<'a, 'f> {
             owner: None,
             owners: Vec::new(),
             ahead: None,
+            soon: None,
+            ready: Vec::new(),
         }
     }
 
@@ -1897,6 +1929,7 @@ impl<'a, 'f> Builder<'a, 'f> {
             traced: self.traced,
             incomplete: self.incomplete,
             owners: self.owners,
+            ready: self.ready,
         }
     }
 }
@@ -2066,7 +2099,12 @@ impl Builder<'_, '_> {
         };
         let mut ops = Vec::new();
         let region = self.adjusted_region(comp, first_layer, rect, scale);
-        if let Some(sky) = self.sky_op(comp, region, scale, depth)? {
+        // Nothing under this layer shows.
+        let lowest = self.covering(comp, first_layer, region, scale);
+        let hidden = |index: usize| lowest.is_some_and(|lowest| index > lowest);
+        if lowest.is_none()
+            && let Some(sky) = self.sky_op(comp, region, scale, depth)?
+        {
             ops.push(sky);
         }
         if !region.is_empty() {
@@ -2078,7 +2116,15 @@ impl Builder<'_, '_> {
                         for index in &mut indices {
                             *index += first_layer;
                         }
+                        if indices.iter().any(|&index| hidden(index)) {
+                            self.keep_ready(comp, &indices, region, scale, depth);
+                            continue;
+                        }
                         self.expose_group(comp, &indices, region, scale, depth, &mut ops)?;
+                        continue;
+                    }
+                    Segment::Layer(index) if hidden(first_layer + index) => {
+                        self.keep_ready(comp, &[first_layer + index], region, scale, depth);
                         continue;
                     }
                     Segment::Layer(index) => first_layer + index,
@@ -3438,6 +3484,9 @@ impl Builder<'_, '_> {
             layer_in: layer.in_point,
             layer_out: layer.out_point,
             layer_adjustment: layer.adjustment,
+            layer_draft: layer.draft(),
+            layer_pixel_aspect: layer.pixel_aspect,
+            layer_duration: layer.duration,
             layer_3d: layer.matrix_3d.is_some(),
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
@@ -4314,6 +4363,9 @@ impl Builder<'_, '_> {
             layer_in: layer.in_point,
             layer_out: layer.out_point,
             layer_adjustment: layer.adjustment,
+            layer_draft: layer.draft(),
+            layer_pixel_aspect: layer.pixel_aspect,
+            layer_duration: layer.duration,
             layer_3d: layer.matrix_3d.is_some(),
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
@@ -4624,10 +4676,15 @@ impl Builder<'_, '_> {
     ) -> Result<NodeId, RenderError> {
         let mut h = FxHasher::default();
         "effect".hash(&mut h);
+        let (parameter_keys, document) = self.effect_keys(&*effect, &instance);
         // Effects may vary with time on their own (noise evolution, wiggle);
         // the others render the same picture at every time their parameters
         // and input stay the same (one cached image for all those frames).
-        frame.hash_into(effect.varies_with_time(&frame.params(&instance)), &mut h);
+        let varies = effect.varies_with_time(&EffectParams {
+            parameter_keys: &parameter_keys,
+            ..frame.params(&instance)
+        });
+        frame.hash_into(varies, &mut h);
         instance.path.hash(&mut h);
         crate::input::hash_value(&bae_model::Value::String(instance.effect.clone()), &mut h);
         for (id, value) in &instance.params {
@@ -4642,7 +4699,6 @@ impl Builder<'_, '_> {
             Some((path, time, next)) if *path == comp.path && *time == comp.time => next.clone(),
             _ => Vec::new(),
         };
-        let (parameter_keys, document) = self.effect_keys(&*effect, &instance);
         for keys in parameter_keys.iter() {
             keys.hash_into(&mut h);
         }
@@ -5162,6 +5218,9 @@ impl Builder<'_, '_> {
                 layer_in: layer.in_point,
                 layer_out: layer.out_point,
                 layer_adjustment: layer.adjustment,
+                layer_draft: layer.draft(),
+                layer_pixel_aspect: layer.pixel_aspect,
+                layer_duration: layer.duration,
                 layer_3d: layer.matrix_3d.is_some(),
                 layer_kind: crate::effect::LayerKind::of(&layer.content),
                 comp_background: comp.background,

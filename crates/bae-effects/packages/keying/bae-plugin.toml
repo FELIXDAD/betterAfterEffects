@@ -415,6 +415,7 @@ name = "Spill Suppressor"
 category = "Obsolete"
 implementation = "wgsl"
 ae_match_names = ["ADBE Spill Suppressor"]
+flags = ["keeps-alpha"]
 shader = "shaders/spill_suppressor.wgsl"
 
 [[effect.param]]

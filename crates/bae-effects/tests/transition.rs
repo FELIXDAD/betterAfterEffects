@@ -213,6 +213,70 @@ fn cards_turn_by_their_place_in_the_order() {
     assert_eq!(gaps.count(), 8);
 }
 
+/// How far Card Wipe's cards jitter in AE 26.2.1: each its own way, by up to half a card, and
+/// in depth by up to a quarter of the layer's two sides' mean times a card's part of both.
+#[test]
+fn cards_jitter_as_far_as_in_after_effects() {
+    let Some(gpu) = context() else { return };
+    let (w, h) = (640_i32, 360_i32);
+    let r = IRect::new(0, 0, w, h);
+    let map = Pixels::new(r, |x, y| [x as f32 / 1024., y as f32 / 1024., 0., 1.]);
+    for (rows, columns, id, amount, most) in [
+        (12, 16, 74, 0.5, 0.25 * 40.),
+        (12, 16, 78, 0.5, 0.25 * 30.),
+        (6, 8, 82, 3., 1.5 * 250. * (1. / 6. + 1. / 8.)),
+        (12, 2, 82, 3., 1.5 * 250. * (1. / 12. + 1. / 2.)),
+    ] {
+        let f = Value::Float;
+        let params = vec![
+            (2, f(0.)),
+            (8, Value::Int(1)),
+            (10, f(rows as f64)),
+            (12, f(columns as f64)),
+            (56, f(0.)),
+            (66, f(1.)),
+            (68, f(0.)),
+            (70, f(0.)),
+            (id, f(amount)),
+        ];
+        let out = run(&gpu, F32, builtin("APC CardWipeCam"), params, &map, r, 1.);
+        // Of each card: where its pixels are along one side, and where they come from.
+        let mut cards = vec![Vec::new(); (rows * columns) as usize];
+        for (x, y) in (0..h).flat_map(|y| (0..w).map(move |x| (x, y))) {
+            let [u, v, _, a] = out.get(x, y);
+            let (u, v) = (f64::from(u) * 1024., f64::from(v) * 1024.);
+            if a > 0.999 {
+                let card = (v as i32 * rows / h) * columns + u as i32 * columns / w;
+                let pair = if id == 78 { (y, v) } else { (x, u) };
+                cards[card as usize].push((f64::from(pair.0), pair.1));
+            }
+        }
+        let shifts: Vec<f64> = (cards.iter().filter(|c| c.len() > 60))
+            .map(|c| {
+                let n = c.len() as f64;
+                let mean = c
+                    .iter()
+                    .fold((0., 0.), |m, p| (m.0 + p.0 / n, m.1 + p.1 / n));
+                if id != 82 {
+                    return mean.0 - mean.1;
+                }
+                let sum = |g: fn(f64, f64) -> f64| -> f64 {
+                    c.iter().map(|p| g(p.0 - mean.0, p.1 - mean.1)).sum()
+                };
+                // (The camera is two widths of the layer away.)
+                (1. - sum(|x, u| x * u) / sum(|x, _| x * x)) * 2. * f64::from(w)
+            })
+            .collect();
+        let far = shifts.iter().fold(0., |m: f64, s| m.max(s.abs()));
+        let usual = (shifts.iter().map(|s| s * s).sum::<f64>() / shifts.len() as f64).sqrt();
+        let what = format!("{id} of {rows} x {columns}: usually {usual}, at most {far}, {most}");
+        assert!(shifts.len() as i32 > rows * columns * 3 / 4, "{what}");
+        assert!(far <= most * 1.02 + 0.5 && far > most * 0.6, "{what}");
+        // Of a sine at any point times any size: 1 / sqrt(6) (AE: 0.37 to 0.42 of 192).
+        assert!((0.28..0.55).contains(&(usual / most)), "{what}");
+    }
+}
+
 #[test]
 fn cc_wipes_have_exact_source_and_reveal_endpoints() {
     let Some(gpu) = context() else { return };

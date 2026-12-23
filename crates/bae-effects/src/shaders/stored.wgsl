@@ -10,6 +10,9 @@ fn fx_stored(c: vec4f, how: u32) -> vec4f {
     if how == 0u || a == 0.0 { return vec4f(rgb, a); }
     let steps = select(255.0, 32768.0, how == 3u);
     let level = vec4f(rgb / a, a) * steps;
-    let whole = floor(level + min(level / 1024.0, vec4f(0.09375)) + 0.5) / steps;
+    let n = floor(level + min(level / 1024.0, vec4f(0.09375)) + 0.5);
+    // Exactly 1 at the top, which a GPU's division can miss: what is opaque
+    // hides the layers below.
+    let whole = select(n / steps, vec4f(1.0), n >= vec4f(steps));
     return vec4f(whole.rgb * whole.a, whole.a);
 }

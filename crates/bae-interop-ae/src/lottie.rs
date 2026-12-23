@@ -1250,7 +1250,8 @@ fn handles(a: &Keyframe, b: &Keyframe, seconds: f64, kind: Kind) -> (Json, Json)
     for d in 0..n {
         let dv = change(d);
         let slope = |speed: f64, influence: f64| {
-            if matches!(kind, Kind::Turn) {
+            // (Of the segment, as a path's.)
+            if matches!(kind, Kind::Turn) || matches!(a.value, Value::Bezier(_)) {
                 speed * influence
             } else if dv.abs() > 1e-9 {
                 speed * influence * seconds / dv

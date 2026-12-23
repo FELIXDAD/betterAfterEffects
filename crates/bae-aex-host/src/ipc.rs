@@ -120,7 +120,21 @@ impl Depth {
             Depth::Float => 16,
         }
     }
+
+    /// Bytes from one row of a world `width` pixels wide to the next.
+    pub fn row_bytes(self, width: u32) -> usize {
+        (width as usize * self.pixel_bytes()).next_multiple_of(ROW_ALIGN)
+    }
+
+    /// Bytes of a world of `width` × `height` pixels.
+    pub fn world_bytes(self, width: u32, height: u32) -> usize {
+        self.row_bytes(width) * height as usize
+    }
 }
+
+/// AE's worlds have rows of whole multiples of this many bytes, and begin at
+/// one.
+pub const ROW_ALIGN: usize = 64;
 
 /// When a frame is: `time / scale` seconds, frames `step` apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -180,6 +194,13 @@ pub struct LayerInfo {
     pub out_point: f64,
     /// Comp seconds per layer second (time stretch).
     pub stretch: f64,
+    /// Its Quality switch is at Draft (or Wireframe).
+    pub draft: bool,
+    /// How wide its pixels are to their height.
+    pub pixel_aspect: f64,
+    /// How long its source is, in layer seconds (its comp for one without an
+    /// end of its own).
+    pub duration: f64,
     /// An adjustment layer.
     pub adjustment: bool,
     /// A 3D layer.
@@ -198,6 +219,40 @@ pub struct LayerInfo {
     /// AE's layer id: the same for the layer in every frame, different for
     /// other layers.
     pub id: u32,
+}
+
+/// A layer played backwards is asked for this much before (AE 26.2.1), in
+/// layer seconds: at an edge, the frame that ends there.
+pub const BACKWARDS: f64 = 1.0 / 3000.0;
+
+impl LayerInfo {
+    fn back(&self) -> f64 {
+        if self.stretch < 0.0 { BACKWARDS } else { 0.0 }
+    }
+
+    /// The comp time of layer time `t`, seconds.
+    pub fn to_comp(&self, t: f64) -> f64 {
+        self.start + (t + self.back()) * self.stretch
+    }
+
+    /// The layer time at comp time `t`, seconds.
+    pub fn to_layer(&self, t: f64) -> f64 {
+        (t - self.start) / self.stretch - self.back()
+    }
+
+    /// The layer time it begins at and how long it lasts, layer seconds: one
+    /// played backwards begins at its comp out point.
+    pub fn span(&self) -> [f64; 2] {
+        let first = if self.stretch < 0.0 {
+            self.out_point
+        } else {
+            self.in_point
+        };
+        [
+            (first - self.start) / self.stretch,
+            (self.out_point - self.in_point) / self.stretch.abs(),
+        ]
+    }
 }
 
 /// What a layer holds (AE's layer object types).
@@ -286,7 +341,7 @@ impl OtherFrame {
 
     /// Bytes of its pixels at `depth`.
     pub fn len(&self, depth: Depth) -> usize {
-        self.width as usize * self.height as usize * depth.pixel_bytes()
+        depth.world_bytes(self.width, self.height)
     }
 }
 
@@ -418,6 +473,8 @@ pub struct CompInfo {
     pub hide_shy_layers: bool,
     /// Preserve resolution when nested.
     pub preserve_resolution: bool,
+    /// Preserve frame rate when nested or in the render queue.
+    pub preserve_frame_rate: bool,
     /// The render's resolution as AE's downsample factor (1 full, 2 half).
     pub downsample: u32,
 }
@@ -744,12 +801,13 @@ pub struct Frame {
 impl Frame {
     /// Bytes of input pixels.
     pub fn input_len(&self) -> usize {
-        self.width as usize * self.height as usize * self.depth.pixel_bytes()
+        self.depth.world_bytes(self.width, self.height)
     }
 
     /// Bytes of output pixels.
     pub fn output_len(&self) -> usize {
-        self.output.width() as usize * self.output.height() as usize * self.depth.pixel_bytes()
+        self.depth
+            .world_bytes(self.output.width(), self.output.height())
     }
 }
 
@@ -849,6 +907,9 @@ pub enum DialogAction {
     /// Only PF_Cmd_UPDATE_PARAMS_UI: which controls it shows with the values
     /// there are.
     Update,
+    /// Nothing but its sequence setup: what the plug-in keeps of a new one is in
+    /// [`DialogResult::kept`].
+    New,
     /// PF_Cmd_EVENT on a control the plug-in draws itself.
     Event(UiEvent),
     /// PF_Cmd_DO_DIALOG.
@@ -863,7 +924,10 @@ impl DialogAction {
     pub fn is_quiet(self) -> bool {
         matches!(
             self,
-            DialogAction::Changed(_) | DialogAction::Update | DialogAction::Event(_)
+            DialogAction::Changed(_)
+                | DialogAction::Update
+                | DialogAction::New
+                | DialogAction::Event(_)
         )
     }
 }
@@ -872,7 +936,7 @@ impl DialogAction {
     /// The user may do something in a window of the plug-in's until it answers.
     fn may_take_long(self) -> bool {
         match self {
-            DialogAction::Update => false,
+            DialogAction::Update | DialogAction::New => false,
             DialogAction::Event(event) => event.kind == UiEventKind::Click,
             // (It may say something about the value.)
             DialogAction::Changed(_) => true,
@@ -1072,6 +1136,9 @@ pub enum Reply {
     /// The plug-in asked more about the comp's layers than BAE sent (no
     /// [`CompLayer::facts`] or [`CompLayer::tree`]): render again with it.
     NeedsLayers(LayerDetail),
+    /// The plug-in asked for a layer at another time only when it rendered: from now
+    /// on [`Request::Bounds`] says so before. Render again.
+    NeedsTimes,
     /// The plug-in cancelled the frame (`PF_Interrupt_CANCEL`) and gave no
     /// reason.
     Cancelled,
@@ -1106,6 +1173,9 @@ pub enum RunnerError {
     /// The plug-in asked more about layers than BAE sent
     /// ([`Reply::NeedsLayers`]).
     NeedsLayers(LayerDetail),
+    /// The plug-in asked for layers at other times than BAE knew of
+    /// ([`Reply::NeedsTimes`]).
+    NeedsTimes,
     /// The plug-in cancelled the frame ([`Reply::Cancelled`]).
     Cancelled,
     /// The frame was no longer wanted past [`Patience::min`]
@@ -1124,6 +1194,9 @@ impl std::fmt::Display for RunnerError {
             }
             RunnerError::NeedsLayers(LayerDetail::Trees) => {
                 write!(f, "the plug-in walks layers' properties BAE did not send")
+            }
+            RunnerError::NeedsTimes => {
+                write!(f, "the plug-in asks for a layer at a time BAE did not send")
             }
             RunnerError::Cancelled => write!(f, "the plug-in cancelled the frame"),
             RunnerError::Abandoned => write!(
@@ -1813,6 +1886,10 @@ impl Runner {
                 self.mapped = true;
                 Err(RunnerError::NeedsLayers(what))
             }
+            Reply::NeedsTimes => {
+                self.mapped = true;
+                Err(RunnerError::NeedsTimes)
+            }
             other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
         }
     }
@@ -2192,6 +2269,9 @@ done"#;
             in_point: 0.0,
             out_point: 1.0,
             stretch: 1.0,
+            draft: false,
+            pixel_aspect: 1.0,
+            duration: 1.0,
             adjustment: false,
             three_d: false,
             bounds: [0.0, 0.0, 8.0, 8.0],

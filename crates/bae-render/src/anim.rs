@@ -129,6 +129,13 @@ fn assumed_rate(stage: &Stage, item: &PrimPath) -> Option<bae_model::asset::Assu
     bae_model::asset::AssumedRate::of(&stage.prim(item)?)
 }
 
+/// How long `comp` is in whole frames, as AE's comps are.
+fn whole_frames(comp: &EvaluatedComp) -> Time {
+    let rate = comp.frame_rate;
+    let half = Time(rate.frame_duration().0 / 2);
+    rate.snap(comp.duration.saturating_add(half))
+}
+
 fn font_revision() -> u64 {
     FONT_REVISION.load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -665,6 +672,30 @@ impl AnimEvaluator {
         out.quality = match self.purpose {
             RenderPurpose::Final => bae_anim::LayerQuality::Best,
             _ => inherited.quality.min(l.switches.quality),
+        };
+        out.pixel_aspect = match &l.source {
+            bae_anim::LayerSource::Asset { info, .. } => info.pixel_aspect,
+            bae_anim::LayerSource::Comp {
+                nested: Some(nested),
+                ..
+            } => nested.pixel_aspect,
+            _ => ec.pixel_aspect,
+        };
+        let remapped = || stage.prim(&l.path)?.value("time_remap_enabled")?.as_bool();
+        out.duration = match &l.source {
+            bae_anim::LayerSource::Asset {
+                info:
+                    bae_anim::AssetInfo {
+                        duration: Some(duration),
+                        ..
+                    },
+                ..
+            } if remapped() != Some(true) => *duration,
+            bae_anim::LayerSource::Comp {
+                nested: Some(nested),
+                ..
+            } if remapped() != Some(true) => whole_frames(nested),
+            _ => whole_frames(ec),
         };
         out.bicubic = l.switches.bicubic;
         out.continuous = l.switches.collapse_transformation;

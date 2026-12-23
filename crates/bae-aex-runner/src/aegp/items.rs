@@ -186,19 +186,15 @@ unsafe extern "C" fn item_dimensions(
     }
 }
 
-/// AEGP_GetItemPixelAspectRatio, in thousandths unless whole.
+/// AEGP_GetItemPixelAspectRatio.
 unsafe extern "C" fn item_pixel_aspect(item: ae::AEGP_ItemH, ratio: *mut ae::A_Ratio) -> ae::A_Err {
     // SAFETY: the plug-in's out value.
     unsafe {
         answer(item, ratio, |f| {
-            let den: u32 = if f.pixel_aspect.fract() == 0.0 {
-                1
-            } else {
-                1000
-            };
+            let aspect = crate::host::aspect_ratio(f.pixel_aspect);
             ae::A_Ratio {
-                num: (f.pixel_aspect * f64::from(den)).round() as ae::A_long,
-                den: den as ae::A_u_long,
+                num: aspect.num as ae::A_long,
+                den: aspect.den as ae::A_u_long,
             }
         })
     }

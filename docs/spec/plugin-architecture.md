@@ -426,6 +426,7 @@ Effect `flags` (manifest spelling → C flag):
 | Manifest | C | Meaning |
 |---|---|---|
 | `pixel-independent` | `PIXEL_INDEPENDENT` | output pixel depends only on the same input pixel |
+| `keeps-alpha` | — | alpha is stored as it was read, whatever the parameters; nothing under an opaque layer that fills the frame is drawn then |
 | `expands-buffer` | `EXPANDS_BUFFER` | result may exceed input extent (implied by `grows = true`) |
 | `shrinks-buffer` | `SHRINKS_BUFFER` | result may be smaller than input |
 | `non-param-vary` | `NON_PARAM_VARY` | output changes over time at constant params (noise seeded by time) |

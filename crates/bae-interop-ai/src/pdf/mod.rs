@@ -18,8 +18,10 @@
 
 mod color;
 mod content;
+mod crypt;
 mod file;
 mod font;
+mod icc;
 mod lexer;
 
 use std::collections::{HashMap, HashSet};

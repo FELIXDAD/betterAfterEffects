@@ -15,12 +15,14 @@ use std::sync::{Arc, OnceLock};
 use bae_gpu::GpuContext;
 use bae_gpu::wgpu;
 use bae_model::{EffectDef, Value, effect::PointDefaultSpace};
-use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, ImageAlpha, RenderError};
+use bae_render::{
+    Effect, EffectParams, EncodeContext, GpuImage, IRect, ImageAlpha, RenderEffect, RenderError,
+};
 use parking_lot::Mutex;
 
 use crate::diag::Diagnostic;
 use crate::expr::{Expr, ExprEnv};
-use crate::manifest::{EffectDecl, ParamType, ShaderStyle, TextureFormat, TextureRect};
+use crate::manifest::{EffectDecl, EffectFlag, ParamType, ShaderStyle, TextureFormat, TextureRect};
 use crate::package::{EffectPackage, Package, PackageSource};
 use crate::wgsl::{self, Source, SourceFile, UniformLayout, WorkingFormat};
 
@@ -699,6 +701,10 @@ impl Effect for DeclarativeEffect {
 
     fn varies_with_time(&self, _params: &EffectParams<'_>) -> bool {
         self.timed
+    }
+
+    fn keeps_opaque(&self, _instance: &RenderEffect) -> bool {
+        self.shader.decl.has_flag(EffectFlag::KeepsAlpha)
     }
 
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
