@@ -779,6 +779,11 @@ impl Document {
         self.give_up = yes;
     }
 
+    /// See [`Document::give_up_changes`].
+    pub fn gives_up_changes(&self) -> bool {
+        self.give_up
+    }
+
     /// Named versions or branches were made, changed or deleted since the last
     /// save. The history also keeps what BAE notes by itself (names of people,
     /// automatic snapshots): not worth asking about.
@@ -3408,8 +3413,14 @@ fn is_undo(id: &str) -> bool {
 pub struct CopyJob(bae_model::ProjectContents);
 
 impl CopyJob {
+    /// The same copy, for a place that has nothing to do with the project's:
+    /// writing it does not wait for that one.
+    pub fn in_memory(&self) -> CopyJob {
+        CopyJob(self.0.clone().in_memory())
+    }
+
     /// Writes the copy to `target`, replacing a copy already there.
-    pub fn write(self, target: &Path) -> anyhow::Result<()> {
+    pub fn write(&self, target: &Path) -> anyhow::Result<()> {
         saving::write_whole(&self.0, target, bae_model::WriteJob::default())
             .map(drop)
             .with_context(|| target.display().to_string())
@@ -3424,12 +3435,18 @@ pub struct CrashSnapshot {
 }
 
 impl CrashSnapshot {
-    /// Writes the project to `target`; the copy already there is replaced
-    /// once the new one is complete.
-    pub fn save(self, target: &Path) -> anyhow::Result<()> {
+    /// Reads the project, to be written to any place.
+    pub fn job(self) -> anyhow::Result<CopyJob> {
         let mut project = Project::from_stage((self.read)()?);
         project.manifest = self.manifest;
-        CopyJob(project.contents()).write(target)
+        Ok(CopyJob(project.contents()))
+    }
+
+    /// Writes the project to `target`; the copy already there is replaced
+    /// once the new one is complete.
+    #[cfg(test)]
+    pub fn save(self, target: &Path) -> anyhow::Result<()> {
+        self.job()?.write(target)
     }
 }
 
