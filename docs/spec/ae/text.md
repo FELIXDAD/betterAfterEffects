@@ -184,7 +184,7 @@ Conventions used in this file:
 
 - **What it does:** Defines what one "character" is for selectors, animator indices, `textIndex`/`textTotal`, scripting ranges and Based On counting.
 - **Exact semantics:**
-  - Scripting range APIs (`characterRange(start, end)`, `paragraphCharacterIndexesAt`) index the string by UTF-16 code units (JavaScript string indices). UNVERIFIED.
+  - Scripting range APIs (`characterRange(start, end)`, `paragraphCharacterIndexesAt`) index the string by UTF-16 code units (JavaScript string indices); a write to half of a surrogate pair applies to the whole character (measured, AE 26.2.1).
   - Text animators operate on "characters" = displayed text elements: UNVERIFIED but required for correct emoji/CJK behaviour: AE (Universal Text Engine, AE 22.x+) groups a base character with combining marks and surrogate pairs into one animated element; lottie-web reproduces this by merging combining marks (U+0300..U+036F etc.), variation selectors, ZWJ sequences, emoji modifiers, regional-indicator flag pairs into the preceding element.
   - Line-break characters (CR, ETX) are present in the per-character arrays but have no glyph. Whether they count as units for "Characters" based selectors is UNVERIFIED in AE; lottie-web does not count them (newline letters have an empty value and do not increment the unit index), and BAE follows that (AE-TXT-071).
 - **Priority:** P0
@@ -586,6 +586,7 @@ Conventions used in this file:
     - `textDocument.characterRange(start, [end])` → `CharacterRange` (end default `start+1`; `-1` = dynamic text length; cannot span the final CR). Exposes the character attributes (fillColor, strokeColor, strokeOverFill, kerning, font, size, etc.), `text`, `characterStart`, `characterEnd` (exclusive), `isRangeValid`, `pasteFrom(range)`, `toString()`.
     - `paragraphRange(start, [end])` → `ParagraphRange` (paragraph attributes); `paragraphCharacterIndexesAt(i)` → `{start, end}`.
     - `composedLineRange(start, [end])` → `ComposedLineRange` (read-only view of laid-out lines); `composedLineCharacterIndexesAt(i)`; `composedLineCount` (static snapshot taken when the TextDocument was read).
+    - Measured in AE 26.2.1: the end is not optional in practice (without it AE reports an undefined parameter 2); `paragraphRange` has only its place and `characterRange()`, the paragraph attributes are on `CharacterRange`; both `…CharacterIndexesAt` take a character index; ranges are fixed positions, also when the text changes; kerning written to a range starts with the pair before it; pasted characters bring their styles, not their paragraph's.
     - Mixed values in a range read as `undefined`; writes apply to the whole range. Range objects store their constructor parameters and throw on access when the document length makes them invalid.
   - Expressions (AE 25.0+): `text.sourceText.style` and `getStyleAt(charIndex, t)`, `setStyle` methods; spec in transform-keyframes-expressions.md (Text style API).
 - **Priority:** P0 (per-character styling in the UI); P1 (range scripting API)
