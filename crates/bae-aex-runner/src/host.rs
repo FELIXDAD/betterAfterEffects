@@ -1335,6 +1335,37 @@ impl FrameCall {
     }
 }
 
+impl FrameCall {
+    /// The pixels of layer parameter `index` (0: the effect's own layer) at `t`, not
+    /// the frame's time, as PF_CHECKOUT_PARAM gives them: none before its layer
+    /// starts and when it is set to none, as in AE. Of a time BAE did not send it is
+    /// what the frame has; a rehearsal ([`Module::rehearse_frame`]) is there to know
+    /// them all.
+    fn layer_then(&mut self, index: usize, t: LayerTime) -> ae::PF_LayerDef {
+        let own = self.own_layer(index);
+        let got = match own || self.layer_id(index).is_some() {
+            true => self.at_another_time(if own { 0 } else { index as u32 }, t),
+            false => Checkout::Nothing,
+        };
+        match got {
+            Checkout::Other(i) => {
+                let mut world = self.others[i].2;
+                (world.origin_x, world.origin_y) = (0, 0);
+                world
+            }
+            // SAFETY: all-zero is a layer without pixels.
+            Checkout::Nothing => unsafe { std::mem::zeroed() },
+            Checkout::Missing | Checkout::Input => {
+                if !self.rehearsing && self.rendering {
+                    crate::gaps::as_now("a layer");
+                }
+                // SAFETY: a layer definition's member is `ld`.
+                unsafe { self.defs[index].u.ld }
+            }
+        }
+    }
+}
+
 /// What a SmartFX layer checkout gets.
 #[derive(Clone, Copy, PartialEq)]
 enum Checkout {
@@ -1586,7 +1617,7 @@ pub(crate) unsafe extern "C" fn checkout_param(
     }
     // SAFETY: ordinary callbacks run on the command thread.
     let call = unsafe { call(effect_ref) };
-    let Some(frame) = call.frame.as_ref() else {
+    let Some(frame) = call.frame.as_mut() else {
         return unsupported(call, "parameters outside a render");
     };
     let index = index as usize;
@@ -1596,9 +1627,20 @@ pub(crate) unsafe extern "C" fn checkout_param(
         let Some(&now) = frame.defs.get(index) else {
             return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
         };
-        // A layer parameter's definition holds its pixels now.
         if now.param_type == ae::PF_Param_LAYER {
-            return unsupported(call, "a layer parameter at another time");
+            // SAFETY: `param` is the plug-in's out definition.
+            let Some(out) = (unsafe { param.as_mut() }) else {
+                return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
+            };
+            *out = now;
+            out.u.ld = frame.layer_then(
+                index,
+                LayerTime {
+                    time: what_time,
+                    scale: time_scale.max(1),
+                },
+            );
+            return ae::PF_Err_NONE as ae::PF_Err;
         }
         let scale = f64::from(time_scale.max(1));
         if now.param_type == ae::PF_Param_ARBITRARY_DATA {
@@ -5103,7 +5145,9 @@ impl Module {
         comp: &[CompLayer],
         context: &FrameContext,
     ) -> Result<PreRendered, Error> {
-        if !self.smart() && !self.sizes() {
+        let asks =
+            !self.smart() && self.other_times() && instance.reads_none.as_deref() != Some(values);
+        if !self.smart() && !self.sizes() && !asks {
             return Ok(PreRendered {
                 bounds: input,
                 times: Vec::new(),
@@ -5150,9 +5194,18 @@ impl Module {
             // SAFETY: the frame was set above; `call` outlives the commands.
             let frame = unsafe { (*call).frame.as_mut().unwrap() as *mut FrameCall };
             let made = self.frame_setup(&mut in_data, frame).and_then(|made| {
+                if asks {
+                    // SAFETY: `call` and its frame are live, no command runs.
+                    unsafe { self.rehearse_frame(&mut in_data, call, made) };
+                }
                 self.frame_setdown(&mut in_data, frame)?;
                 Ok(made)
             });
+            // SAFETY: `frame` is the live call's frame.
+            let times = unsafe { std::mem::take(&mut (*frame).wanted) };
+            if asks {
+                instance.reads_none = times.is_empty().then(|| values.to_vec());
+            }
             let made = self.end_frame(call, made)?;
             let rendered = PreRendered {
                 bounds: Rect {
@@ -5161,7 +5214,7 @@ impl Module {
                     right: made.right,
                     bottom: made.bottom,
                 },
-                times: Vec::new(),
+                times,
                 input: Some(input),
                 renders: Vec::new(),
                 values_at: Vec::new(),
@@ -5328,6 +5381,59 @@ impl Module {
     fn sizes(&self) -> bool {
         let flags = ae::PF_OutFlag_I_EXPAND_BUFFER | ae::PF_OutFlag_I_SHRINK_BUFFER;
         self.out_flags & flags as u32 != 0
+    }
+
+    /// Whether a plug-in without SmartFX may read its layers at other times than the
+    /// frame's (an echo, a motion analysis).
+    fn other_times(&self) -> bool {
+        self.out_flags & ae::PF_OutFlag_WIDE_TIME_INPUT as u32 != 0
+    }
+
+    /// Has a plug-in without SmartFX draw `made` from empty pixels: only then it says
+    /// which layers it reads at other times, and AE has them at hand, where BAE has to
+    /// draw them before the frame. Nobody sees the picture. What fails here fails again
+    /// with the pixels, and is told then.
+    ///
+    /// # Safety
+    /// `call` is live with its frame, between FRAME_SETUP and FRAME_SETDOWN.
+    unsafe fn rehearse_frame(
+        &self,
+        in_data: &mut ae::PF_InData,
+        call: *mut Call,
+        made: ae::PF_LRect,
+    ) {
+        // SAFETY: as the caller accepts; `frame_command` reaches the frame through
+        // `call` only while the plug-in runs. The worlds are freed after it.
+        unsafe {
+            let frame: *mut FrameCall = (*call).frame.as_mut().unwrap();
+            let (input, output) = ((*frame).input, (*frame).output);
+            let format = world_format(&input);
+            let (mut blank, mut drawn): (ae::PF_EffectWorld, ae::PF_EffectWorld) =
+                (std::mem::zeroed(), std::mem::zeroed());
+            make_world(input.width, input.height, format, &mut blank);
+            (blank.origin_x, blank.origin_y) = (input.origin_x, input.origin_y);
+            make_world(
+                made.right - made.left,
+                made.bottom - made.top,
+                format,
+                &mut drawn,
+            );
+            for def in &mut (*frame).defs {
+                // The input, and parameters set to the effect's own layer.
+                if def.param_type == ae::PF_Param_LAYER && def.u.ld.width > 0 {
+                    def.u.ld = blank;
+                }
+            }
+            ((*frame).input, (*frame).output) = (blank, drawn);
+            let missed = (*call).unsupported.take();
+            (*frame).rehearsing = true;
+            let _ = self.frame_command(ae::PF_Cmd_RENDER as u32, "RENDER", in_data, frame);
+            (*frame).rehearsing = false;
+            (*call).unsupported = missed;
+            ((*frame).input, (*frame).output) = (input, output);
+            free_world(&mut blank);
+            free_world(&mut drawn);
+        }
     }
 
     /// A command of a non-SmartFX render, with the frame's definitions and output.
@@ -6060,6 +6166,10 @@ pub struct Instance {
     pre_renders: Vec<LastPreRender>,
     /// [`Self::take_asked_values`].
     asked_values: Vec<f64>,
+    /// The parameters with which it last read no layer at another time
+    /// ([`Module::rehearse_frame`]): with the same it is not asked again, so that a
+    /// plug-in that only might read some does not draw every frame twice.
+    reads_none: Option<Vec<ParamValue>>,
 }
 
 /// Pre-renders an instance keeps.
@@ -6788,6 +6898,142 @@ pub(crate) mod tests {
             }
         }
         0
+    }
+
+    /// How often [`echoes`] drew.
+    static DREW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    /// An 8-bit echo without SmartFX: of the red of its layer now, of its layer one
+    /// step before and of its layer parameter's then, two bits each (3: no pixels).
+    /// With its slider at 0 it reads only its layer now.
+    unsafe extern "C" fn echoes(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        out_data: *mut ae::PF_OutData,
+        params: ae::PF_ParamList,
+        output: *mut ae::PF_LayerDef,
+        _: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: the host's structs of each command.
+        unsafe {
+            let (i, o) = (&mut *in_data, &mut *out_data);
+            match cmd as u32 {
+                c if c == ae::PF_Cmd_GLOBAL_SETUP as u32 => {
+                    o.out_flags = ae::PF_OutFlag_WIDE_TIME_INPUT as _;
+                }
+                c if c == ae::PF_Cmd_PARAMS_SETUP as u32 => {
+                    for kind in [ae::PF_Param_LAYER, ae::PF_Param_SLIDER] {
+                        let mut def: ae::PF_ParamDef = std::mem::zeroed();
+                        def.param_type = kind;
+                        i.inter.add_param.unwrap()(i.effect_ref, -1, &mut def);
+                    }
+                    o.num_params = 3;
+                }
+                c if c == ae::PF_Cmd_RENDER as u32 => {
+                    DREW.fetch_add(1, Ordering::Relaxed);
+                    let red = |w: &ae::PF_LayerDef| match w.data.is_null() {
+                        true => 3,
+                        false => (*w.data).red,
+                    };
+                    let mut sum = red(&(**params).u.ld);
+                    for index in 0..2 {
+                        if (**params.add(2)).u.sd.value == 0 {
+                            continue;
+                        }
+                        let mut def: ae::PF_ParamDef = std::mem::zeroed();
+                        let time = i.current_time - i.time_step;
+                        let checkout = i.inter.checkout_param.unwrap();
+                        let (step, scale) = (i.time_step, i.time_scale);
+                        let e = checkout(i.effect_ref, index, time, step, scale, &mut def);
+                        if e != 0 {
+                            return e;
+                        }
+                        sum += red(&def.u.ld) << (2 * (index + 1));
+                        i.inter.checkin_param.unwrap()(i.effect_ref, &mut def);
+                    }
+                    (*(*output).data).red = sum;
+                }
+                _ => {}
+            }
+        }
+        0
+    }
+
+    /// A plug-in without SmartFX gets its layers at other times (PF_CHECKOUT_PARAM), as
+    /// in AE: BAE hears of them from a drawing nobody sees. One that reads none is not
+    /// asked again with the same parameters.
+    #[test]
+    fn layers_at_other_times_without_smartfx() {
+        let module = super::dialog::tests::set_up("Echoes", echoes);
+        let when = When {
+            at: FrameTime {
+                time: 9,
+                step: 1,
+                scale: 30,
+            },
+            ..still_frame()
+        };
+        let mut instance = module
+            .instance(1, &when, [4, 2], &Default::default())
+            .unwrap();
+        let before = LayerTime { time: 8, scale: 30 };
+        let context = FrameContext::default();
+        let mut bounds = |instance: &mut Instance, slider: i32, time: i32| {
+            let mut when = when;
+            when.at.time = time;
+            let values = [ParamValue::Layer(9), ParamValue::Int(slider)];
+            let input = Rect::sized(4, 2);
+            let depth = Depth::Eight;
+            let drew = DREW.load(Ordering::Relaxed);
+            let pre = module
+                .bounds(instance, &when, &values, input, None, depth, &[], &context)
+                .unwrap();
+            assert_eq!(pre.bounds, input);
+            (pre.times, DREW.load(Ordering::Relaxed) - drew)
+        };
+        let both = vec![(0, before), (1, before)];
+        assert_eq!(bounds(&mut instance, 1, 9), (both.clone(), 1));
+        assert_eq!(bounds(&mut instance, 1, 9), (both, 0), "it has said");
+        assert_eq!(bounds(&mut instance, 0, 9), (vec![], 1));
+        assert_eq!(bounds(&mut instance, 0, 10), (vec![], 0), "it reads none");
+        assert_eq!(bounds(&mut instance, 1, 10).0.len(), 2, "with other values");
+
+        let layer = |red: u8| [255, red, 0, 0].repeat(8);
+        let (mut now, mut own, mut other) = (layer(1), layer(2), layer(1));
+        let mut none = [];
+        let mut out = layer(0);
+        fn world(size: u32, pixels: &mut [u8]) -> World<'_> {
+            World {
+                width: 4 * size,
+                height: 2 * size,
+                depth: Depth::Eight,
+                origin: [0, 0],
+                pixels,
+            }
+        }
+        let mut render = |starts_later: bool| {
+            let then = match starts_later {
+                true => world(0, &mut none),
+                false => world(1, &mut own),
+            };
+            module
+                .render(
+                    &mut instance,
+                    &when,
+                    &[ParamValue::Layer(9), ParamValue::Int(1)],
+                    &mut world(1, &mut now),
+                    &mut [(0, before, then), (1, before, world(1, &mut other))],
+                    &mut [],
+                    &[],
+                    &context,
+                    &mut world(1, &mut out),
+                )
+                .unwrap();
+            out[1]
+        };
+        assert_eq!(render(false), 1 + (2 << 2) + (1 << 4));
+        assert_eq!(render(true), 1 + (3 << 2) + (1 << 4), "before it starts");
+        module.forget(instance);
     }
 
     /// The `T` a plug-in gets for suite `name` at `version`.

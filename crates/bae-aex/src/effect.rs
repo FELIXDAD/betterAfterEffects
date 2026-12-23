@@ -1434,6 +1434,12 @@ impl AexEffect {
             .collect()
     }
 
+    /// Whether the plug-in says before it draws which layers it reads at other times:
+    /// with SmartFX, or without it when it declared that it reads some.
+    fn says_times(&self) -> bool {
+        self.caps.smart_render || self.caps.wide_time_input
+    }
+
     /// Whether the plug-in says how large its picture is: with SmartFX, or without it
     /// when it declared that it makes a larger or a smaller one.
     fn says_size(&self) -> bool {
@@ -2107,7 +2113,7 @@ impl AexEffect {
             };
             others.push(other(at, param, None, image));
         }
-        if self.caps.smart_render {
+        if self.says_times() {
             let pre = self.pre_render(params, input_rect, None)?;
             for r in pre.renders {
                 let image =
@@ -2713,7 +2719,7 @@ impl Effect for AexEffect {
         Some(MaskSelect::All)
     }
 
-    /// The effect's layer at the other times a SmartFX plug-in checks it
+    /// The effect's layer at the other times a plug-in checks it
     /// out at (an echo, a motion analysis), and before it at the times
     /// rendered ahead: BAE renders them first.
     fn layer_dependencies(&self, params: &EffectParams<'_>) -> Vec<LayerDependency> {
@@ -2722,7 +2728,7 @@ impl Effect for AexEffect {
         let own = own.flat_map(|own| own.effect.item().layer_dependencies(params));
         let param_layers = self.param_layers(params).into_iter().map(|(_, d)| d);
         let param_layers = param_layers.chain(own);
-        if !self.caps.smart_render {
+        if !self.says_times() {
             return param_layers.collect();
         }
         let input = Self::whole_input(params);
