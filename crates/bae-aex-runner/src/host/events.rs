@@ -955,7 +955,7 @@ pub(super) mod tests {
         else {
             panic!("{:?}", &ui.drawing[3..]);
         };
-        assert!(matches!(shadow, DrawCmd::Fill { color, .. } if color[0] == 0.0));
+        assert!(matches!(shadow, DrawCmd::Fill { color, .. } if *color == [0.3, 0.3, 0.3, 0.75]));
         assert!(matches!(handle, DrawCmd::Fill { color, path, .. }
             if color[0] > 0.5 && path[0] == PathEl::Move([6.5, 6.5])));
         // It is drawn with what the click changed.
