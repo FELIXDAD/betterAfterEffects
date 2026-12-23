@@ -361,6 +361,11 @@ fn paths_are_painted_as_illustrator_says() {
     assert_eq!((red.opacity, red.blend), (0.5, BlendMode::Multiply));
     assert_eq!(red.paints[0].brush, Brush::Solid([1., 0., 0., 1.]));
     assert_eq!(both.opacity, 1.0);
+    // Its layer has them, to blend with the layers below.
+    let layers = layers_in(&copied, [100.0, 100.0]).unwrap().layers;
+    let lowest = layers.last().unwrap();
+    assert_eq!(value(lowest, "blend_mode"), &Value::Enum("multiply".into()));
+    assert_eq!(value(lowest, "transform:opacity"), &Value::Float(50.0));
     let PaintKind::Stroke(line) = &both.paints[0].kind else {
         panic!("{both:?}")
     };
@@ -397,8 +402,11 @@ fn gradients_are_laid_as_illustrator_says() {
         %_0 0 0 0 1 0 0 2 1 6 25 0 Bs|0 0 0 0 0 0 1 2 0 6 50 100 %_BS|BD|%AI5_EndGradient|\
         %AI5_BeginGradient: (Ball)|(Ball) 1 2 Bd|[|1 0 1 6 50 0 %_BS|0 0 1 6 50 100 %_BS|BD|\
         %AI5_EndGradient";
+    // (Each piece between two colours has a place too.)
     let art = format!(
-        "{SQUARE}|Bb|1 (Fade) 0 0 0 1 1 0 0 1 0 0 1 Bg|100 0 0 -100 0 50 Bm|f|0 BB|\
+        "{SQUARE}|Bb|1 (Fade) 0 0 0 1 1 0 0 1 0 0 1 Bg|100 0 0 -100 0 50 Xm|\
+         9000 0 0 -100 -9000 50 Bc|40 0 0 -100 0 50 Bm|60 0 0 -100 40 50 Bm|\
+         9000 0 0 -100 100 50 Bc|f|0 BB|\
          8 w|{SQUARE}|1 Bb|1 (Ball) 0 0 0 1 1 0 0 1 0 0 1 Bg|0 0 0 0 Bh|60 0 0 -30 50 50 Bm|s|2 BB|\
          0 0 0 0 0 1 0 Xa|{SQUARE}|f"
     );

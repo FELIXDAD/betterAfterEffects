@@ -625,9 +625,17 @@ impl<'s, 'o> Planner<'s, 'o> {
                         let all = items.iter().filter_map(|i| item_bounds(i));
                         let bounds = all.reduce(|a, b| a.union(b));
                         let center = self.middle(bounds, center);
-                        let (_, contents) =
+                        let (lpath, contents) =
                             self.shape_layer(layers, &name, layer, center, bounds)?;
                         let mut counters = Counters::default();
+                        // What a layer has alone blends with the layers below: the layer does.
+                        if let [item] = items
+                            && let Some((opacity, blend, item)) = blends(item)
+                        {
+                            self.layer_look(&lpath, opacity, blend);
+                            self.item(&contents, &item, center, &mut counters)?;
+                            continue;
+                        }
                         for item in items {
                             self.item(&contents, item, center, &mut counters)?;
                         }
@@ -644,16 +652,7 @@ impl<'s, 'o> Planner<'s, 'o> {
                     let (lpath, contents) =
                         self.shape_layer(layers, &display, layer, center, bounds)?;
                     self.masks(&lpath, g.clip.as_deref().unwrap_or(&[]), &g.clips, center)?;
-                    if g.opacity < 1.0 {
-                        self.set(&lpath, "transform:opacity", Value::Float(pct(g.opacity)));
-                    }
-                    if g.blend != BlendMode::Normal {
-                        self.set(
-                            &lpath,
-                            "blend_mode",
-                            Value::Enum(blend_token(g.blend).to_owned()),
-                        );
-                    }
+                    self.layer_look(&lpath, g.opacity, g.blend);
                     if g.hidden {
                         self.set(&lpath, "enabled", Value::Bool(false));
                     }
@@ -673,6 +672,16 @@ impl<'s, 'o> Planner<'s, 'o> {
             let c = r.center();
             [c.x, c.y]
         })
+    }
+
+    fn layer_look(&mut self, layer: &PrimPath, opacity: f64, blend: BlendMode) {
+        if opacity < 1.0 {
+            self.set(layer, "transform:opacity", Value::Float(pct(opacity)));
+        }
+        if blend != BlendMode::Normal {
+            let mode = Value::Enum(blend_token(blend).to_owned());
+            self.set(layer, "blend_mode", mode);
+        }
     }
 
     /// A shape layer with `center` of the artboard at its anchor point; returns the
@@ -1098,6 +1107,26 @@ pub fn ae_gradient_colors(g: &Gradient) -> (Vec<f64>, usize) {
 
 fn round6(v: f64) -> f64 {
     (v * 1e6).round() / 1e6
+}
+
+/// The opacity and blending mode of a shape or group that blends, and it without them.
+fn blends(item: &AiItem) -> Option<(f64, BlendMode, AiItem)> {
+    let mut item = match item {
+        AiItem::Path(AiPath { blend, .. }) | AiItem::Group(AiGroup { blend, .. })
+            if *blend != BlendMode::Normal =>
+        {
+            item.clone()
+        }
+        _ => return None,
+    };
+    let (opacity, blend) = match &mut item {
+        AiItem::Path(p) => (&mut p.opacity, &mut p.blend),
+        AiItem::Group(g) => (&mut g.opacity, &mut g.blend),
+        _ => return None,
+    };
+    let opacity = std::mem::replace(opacity, 1.0);
+    let blend = std::mem::replace(blend, BlendMode::Normal);
+    Some((opacity, blend, item))
 }
 
 /// Project token of a shape blend mode (`bae_model::schema::BLEND_MODES`).

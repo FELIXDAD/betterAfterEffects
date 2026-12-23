@@ -71,6 +71,8 @@ struct Placed {
     name: String,
     /// From the unit vector (or circle) to the page, y down.
     to_page: Option<Affine>,
+    /// That is for all of it, not for what is between two of its colours.
+    whole: bool,
     highlight: bool,
 }
 
@@ -196,7 +198,7 @@ impl Look {
                 self.gradients[usize::from(self.on_stroke)] = Some(Placed::default());
             }
             "BB" => self.gradients = [None, None],
-            "Bg" | "Bm" | "Bh" => {
+            "Bg" | "Bm" | "Xm" | "Bh" => {
                 let Some(placed) = &mut self.gradients[usize::from(self.on_stroke)] else {
                     return true;
                 };
@@ -206,16 +208,19 @@ impl Look {
                         placed.name = name.map_or("", |(n, _)| n).to_owned();
                     }
                     "Bh" => placed.highlight = numbers(args).any(|v| v != 0.0),
+                    // A straight one has its place in `Xm`, then each piece of it in `Bm`.
+                    "Bm" if placed.whole => {}
                     _ => {
+                        placed.whole = op == "Xm";
                         let flip = Affine::scale_non_uniform(1.0, -1.0);
                         placed.to_page = list(args).map(|m| flip * Affine::new(m));
                     }
                 }
             }
-            // The kind of points, locks, overprinting, winding, the style's name, a gradient's
-            // place in other words, a brush's name.
-            "As" | "A" | "AE" | "Ae" | "Ap" | "O" | "R" | "D" | "Xd" | "XW" | "Xm" | "Bc"
-            | "Lb" | "Ln" | "LB" | "XP" | "X=" | "X+" | "h" | "" => {}
+            // The kind of points, locks, overprinting, winding, the style's name, what is before
+            // and after a gradient, a brush's name.
+            "As" | "A" | "AE" | "Ae" | "Ap" | "O" | "R" | "D" | "Xd" | "XW" | "Bc" | "Lb"
+            | "Ln" | "LB" | "XP" | "X=" | "X+" | "h" | "" => {}
             _ => return false,
         }
         true
