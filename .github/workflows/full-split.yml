@@ -1,0 +1,50 @@
+name: Full tests, split
+on:
+  push:
+    branches: ['release/*-split*']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: fx lib and styles, args: '-p bae-effects --lib --test layer_styles --test blur --test blur_sharpen --test spatial --test stack' }
+          - { name: fx pool reuse, args: '-p bae-effects --test pool_reuse' }
+          - { name: fx registry and parts, args: '-p bae-effects --test registry --test frame_parts --test edge_texels' }
+          - { name: fx straight inputs, args: '-p bae-effects --test straight_inputs' }
+          - { name: fx golden, args: '-p bae-effects --test ae_golden' }
+          - { name: fx c to g, args: '-p bae-effects --test channel --test channel_3d --test color --test color_3 --test color_correction --test controls_channel --test distort --test generate' }
+          - { name: fx i to p, args: '-p bae-effects --test immersive --test ink --test integer_range --test cc --test cc_exact --test deep_glow --test keying_matte --test liquify --test matte --test noise_grain --test obsolete --test paint --test perspective --test puppet' }
+          - { name: fx r to z, args: '-p bae-effects --test simulation --test stylize --test text --test time --test time_reads --test transition --test utility' }
+          - { name: fx reduced resolution, args: '-p bae-effects --test reduced_resolution' }
+          - { name: fx whole layers, args: '-p bae-effects --test whole_layers' }
+          - { name: ui-motion, args: '-p bae-ui-motion' }
+          - { name: app, args: '-p bae' }
+          - { name: render, args: '-p bae-render' }
+          - { name: media and plug-ins, args: '-p bae-media -p bae-gpu -p bae-vector -p bae-text -p bae-vision -p bae-plugin -p bae-aex -p bae-aex-host -p bae-aex-runner' }
+          - { name: the rest, args: '--workspace --exclude bae-ui-motion --exclude bae --exclude bae-render --exclude bae-effects --exclude bae-media --exclude bae-gpu --exclude bae-vector --exclude bae-text --exclude bae-vision --exclude bae-plugin --exclude bae-aex --exclude bae-aex-host --exclude bae-aex-runner' }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: x86_64-pc-windows-msvc-build
+          save-if: false
+      - name: Test
+        env:
+          BAE_GPU_VALIDATION: '0'
+        run: cargo test ${{ matrix.args }} --locked --no-fail-fast
