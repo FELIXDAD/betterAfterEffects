@@ -3012,7 +3012,7 @@ fn destructuring_and_spread_match_javascript() {
         "var [a, b = 9] = [1]; b",
         "var r = [1, 2]; var [p] = r; p + r.length",
         "var d = 0; for (var k of [3, 4]) d = k; d + k",
-        "var [a, b] = value; a",
+        "var [a, b] = value; [b, a]",
         "var [p, q] = [1, 2], [m] = [time]; p + q + m",
     ];
     let texts: &[&str] = &[
@@ -3055,12 +3055,12 @@ fn destructuring_and_spread_match_javascript() {
         for (i, src) in numbers.iter().enumerate() {
             let l = b.layer(MAIN, &format!("n{i}"), "null");
             // `value` is a vector here (the position).
-            let attr = if src.contains("= value") {
-                "transform:position"
+            let (attr, own) = if src.contains("= value") {
+                ("transform:position", Value::Vec3([7.0, 8.0, 0.0]))
             } else {
-                "transform:rotation"
+                ("transform:rotation", Value::Float(7.0))
             };
-            b.expr(&l, attr, Value::Vec3([7.0, 8.0, 0.0]), src);
+            b.expr(&l, attr, own, src);
         }
     });
     for t in [0.0, 0.5, 1.25] {
@@ -4094,4 +4094,76 @@ fn layers_have_only_the_members_of_their_type() {
     {
         assert_eq!(point(i), Some(Value::Vec2(at)), "layer {i}");
     }
+}
+
+/// How many numbers an expression may give a property (AE 26.2.1): one where
+/// there is one, two or three for a point, four for a color. With others the
+/// expression is off and the property has its own value. Compiled and in
+/// JavaScript.
+#[test]
+fn a_result_of_another_dimension_turns_the_expression_off() {
+    let (own2, own3) = (Value::Vec2([10.0, 20.0]), Value::Vec3([10.0, 20.0, 30.0]));
+    let color = Value::Color([0.1, 0.2, 0.3, 1.0]);
+    let two = |a, b| Some(Value::Vec2([a, b]));
+    let three = |a, b, c| Some(Value::Vec3([a, b, c]));
+    let one = |v: f64| Some(Value::Float(v));
+    #[rustfmt::skip]
+    let cases: Vec<(&str, &str, Value, Vec<(&str, Option<Value>)>)> = vec![
+        ("null", "transform:rotation", Value::Float(70.0), vec![
+            ("0.5", one(0.5)), ("[0.5]", one(0.5)), ("[1,2]", None), ("[1,2,3]", None), ("[]", None),
+            ("'0.5'", one(0.5)), ("'x'", None), ("true", one(1.0)), ("null", None), ("undefined", None), ("value", one(70.0)), ("[value]", one(70.0)),
+        ]),
+        ("null", "transform:position", own3.clone(), vec![
+            ("5", None), ("[5]", None), ("[1,2]", three(1.0, 2.0, 0.0)), ("[1,2,3]", three(1.0, 2.0, 3.0)), ("[1,2,3,4]", None), ("[]", None),
+            ("'5'", None), ("['1','2']", three(1.0, 2.0, 0.0)), ("[1,undefined]", None), ("value", three(10.0, 20.0, 30.0)),
+            ("value+[1,1]", three(11.0, 21.0, 30.0)), ("[value[0],value[1]]", three(10.0, 20.0, 0.0)),
+        ]),
+        ("null", "transform:scale", own3.clone(), vec![
+            ("50", None), ("[1,2]", three(1.0, 2.0, 100.0)), ("[1,2,3]", three(1.0, 2.0, 3.0)), ("[1,2,3,4]", None),
+        ]),
+        ("shape", "transform:position", own2.clone(), vec![
+            ("5", None), ("[1,2]", two(1.0, 2.0)), ("[1,2,3]", two(1.0, 2.0)), ("[1,2,3,4]", None),
+        ]),
+        ("fill", "color", color.clone(), vec![
+            ("1", None), ("[1,0]", None), ("[1,0,0]", None), ("[1,0,0,1]", Some(Value::Color([1.0, 0.0, 0.0, 1.0]))), ("[1,0,0,1,0]", None),
+            ("hexToRgb('ff0000')", Some(Value::Color([1.0, 0.0, 0.0, 1.0]))),
+        ]),
+    ];
+    for compiled in [true, false] {
+        bae_anim::set_compiled_expressions(compiled);
+        for (kind, attr, own, tried) in &cases {
+            for (source, want) in tried {
+                let mut path = String::new();
+                let s = stage(|b| {
+                    let layer = b.layer(MAIN, "L", if *kind == "null" { "null" } else { "shape" });
+                    path = layer.clone();
+                    if *kind != "null" {
+                        path = format!("{layer}/contents/X");
+                        let ty = if *kind == "fill" {
+                            PrimType::FILL
+                        } else {
+                            PrimType::SHAPE_GROUP
+                        };
+                        b.prim(&format!("{layer}/contents"), PrimType::FOLDER)
+                            .prim(&path, ty);
+                    }
+                    b.set(&layer, "three_d", true);
+                    b.expr(&path, attr, own.clone(), source);
+                });
+                let got = evaluate_attribute(&s, &p(&path), attr, secs(0.0)).unwrap();
+                assert_eq!(
+                    got,
+                    want.clone().unwrap_or_else(|| own.clone()),
+                    "{attr}: {source}"
+                );
+                let error = Evaluator::new().expression_error(&s, &p(&path), attr, secs(0.0));
+                assert_eq!(
+                    error.is_none(),
+                    want.is_some(),
+                    "{attr}: {source}: {error:?}"
+                );
+            }
+        }
+    }
+    bae_anim::set_compiled_expressions(true);
 }
