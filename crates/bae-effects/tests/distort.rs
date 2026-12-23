@@ -332,8 +332,11 @@ fn split_can_open_each_side_independently() {
     }
 }
 
+/// A square with the default settings as in AE 26.2.1: it shows what lies downhill, so
+/// its edges come in, further on the right and below than on the left and above; the
+/// middle is flat and lit from the front.
 #[test]
-fn blobbylize_keeps_the_layer_alpha_inside_its_edges() {
+fn blobbylize_draws_a_square_in_from_its_edges() {
     let Some(gpu) = context() else { return };
     let rect = IRect::from_size(48, 48);
     let square = |x: i32, y: i32| (12..36).contains(&x) && (12..36).contains(&y);
@@ -344,7 +347,6 @@ fn blobbylize_keeps_the_layer_alpha_inside_its_edges() {
             [0.; 4]
         }
     });
-    // Default Softness 20 sampled alpha 5 px outside every edge.
     let out = run(
         &gpu,
         F32,
@@ -354,10 +356,18 @@ fn blobbylize_keeps_the_layer_alpha_inside_its_edges() {
         rect,
         1.,
     );
-    for (x, y) in [(14, 24), (33, 24), (24, 14), (24, 33)] {
-        assert!(out.get(x, y)[3] > 0.99, "({x}, {y}): {:?}", out.get(x, y));
+    for at in [4, 14, 32, 40] {
+        assert_eq!(out.get(at, 24)[3], 0., "{at}");
+        assert_eq!(out.get(24, at)[3], 0., "{at}");
     }
-    assert_eq!(out.get(4, 4)[3], 0.);
+    for at in 17..30 {
+        assert!(out.get(at, 24)[3] > 0.99, "{at}: {:?}", out.get(at, 24));
+        assert!(out.get(24, at)[3] > 0.99, "{at}: {:?}", out.get(24, at));
+    }
+    let middle = out.get(24, 24).map(|c| 255. * c);
+    for (c, want) in middle.into_iter().zip([199.1, 149.4, 49.8, 255.]) {
+        assert!((c - want).abs() < 3., "{middle:?}");
+    }
 }
 
 #[test]

@@ -564,14 +564,12 @@ impl Scan {
 /// Light Burst 2.5 and CC Mr. Mercury, whose plug-ins take seconds a frame.
 const PLUGIN_FIRST: &[&str] = &[
     "CC Ball Action",
-    "CC Blobbylize",
     "CC Bubbles",
     "CC Burn Film",
     "CC Drizzle",
     "CC Environment",
     "CC Glue Gun",
     "CC Hair",
-    "CC Mr. Smoothie",
     "CC PS Classic",
     "CC PS LE Classic",
     "CC Particle Systems II",

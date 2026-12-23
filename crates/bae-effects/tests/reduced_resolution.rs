@@ -69,3 +69,60 @@ fn every_effect_covers_the_layer_at_half_resolution() {
     let wrong = wrong.into_inner().unwrap();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// Softness counts pixels of the layer: at half resolution the CC effects that go by a
+/// softened picture look as they do at full (theirs was half as soft).
+#[test]
+fn cc_softness_is_the_same_at_half_resolution() {
+    use bae_model::Value;
+    let Some(gpu) = context() else { return };
+    let layer = IRect::from_size(200, 148);
+    let half = IRect::from_size(100, 74);
+    let picture = |x: f32, y: f32| {
+        let v = if (x - 100.).hypot(y - 74.) < 42. {
+            0.9
+        } else {
+            0.2
+        };
+        [v, 0.8 * v, 0.6 * v, 1.]
+    };
+    let full = Pixels::new(layer, |x, y| picture(x as f32 + 0.5, y as f32 + 0.5));
+    let small = Pixels::new(half, |x, y| picture(2. * x as f32 + 1., 2. * y as f32 + 1.));
+    let f = Value::Float;
+    for (name, params) in [
+        ("CC WarpoMatic", vec![(1, f(50.)), (4, f(60.)), (5, f(60.))]),
+        ("CC Image Wipe", vec![(1, f(0.5)), (2, f(0.6)), (4, f(24.))]),
+        ("CC Mr. Smoothie", vec![(3, f(24.))]),
+        ("CC Plastic", vec![(4, f(30.))]),
+        ("CC Glass", vec![(4, f(30.)), (5, f(40.))]),
+    ] {
+        let fx = common::builtin(name);
+        let inst = instance(name, params);
+        let render = |image: &Pixels, scale: f64| {
+            let mut input = image.upload(&gpu, F32);
+            input.rect = layer;
+            input.pixel_scale = 1. / scale;
+            let p = EffectParams {
+                layer_bounds: layer,
+                scale,
+                ..EffectParams::new(&inst)
+            };
+            let mut target = Standalone::new(gpu.clone(), F32);
+            let mut out = fx.render(&mut target, &p, &input, image.rect).unwrap();
+            target.finish().unwrap();
+            out.rect = image.rect;
+            out.pixel_scale = 1.;
+            Pixels::download(&gpu, &out)
+        };
+        let (whole, reduced) = (render(&full, 1.), render(&small, 0.5));
+        let mut off = 0.;
+        for y in 0..74 {
+            for x in 0..100 {
+                let four = [(0, 0), (1, 0), (0, 1), (1, 1)];
+                let four = four.map(|(i, j)| whole.get(2 * x + i, 2 * y + j)[0]);
+                off += (four.iter().sum::<f32>() / 4. - reduced.get(x, y)[0]).abs() / 7400.;
+            }
+        }
+        assert!(off < 0.012, "{name}: {off}");
+    }
+}
