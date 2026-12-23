@@ -212,10 +212,10 @@ fn expressions_number_effect_parameters_as_ae() {
 }
 
 /// AE 26's parameter lists (`docs/reference/ae/effects/*.json`): each
-/// effect's matchName and its properties' matchNames in AE order, without the
-/// trailing Compositing Options group. Effects the dump lists without
+/// effect's matchName and what AE says of its properties in AE order, without
+/// the trailing Compositing Options group. Effects the dump lists without
 /// properties are left out.
-fn ae_reference() -> std::collections::BTreeMap<String, Vec<String>> {
+fn ae_reference() -> std::collections::BTreeMap<String, Vec<serde_json::Value>> {
     let root = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../docs/reference/ae/effects"
@@ -231,17 +231,237 @@ fn ae_reference() -> std::collections::BTreeMap<String, Vec<String>> {
             let Some(props) = e["properties"].as_array() else {
                 continue;
             };
-            let names = props
+            let props = props
                 .iter()
-                .filter_map(|p| p["matchName"].as_str())
-                .filter(|m| *m != "ADBE Effect Built In Params")
-                .map(str::to_owned)
+                .filter(|p| p["matchName"].is_string())
+                .filter(|p| p["matchName"] != "ADBE Effect Built In Params")
+                .cloned()
                 .collect();
             ae.entry(e["matchName"].as_str().unwrap().to_owned())
-                .or_insert(names);
+                .or_insert(props);
         }
     }
     ae
+}
+
+/// An expression's result is brought into the range of the parameter it is on:
+/// it is the one AE has, whatever the parameter.
+#[test]
+fn parameters_have_the_ranges_of_after_effects() {
+    let fx = Fx::new();
+    let defs = fx.resources.get::<EffectRegistries>().unwrap().defs.clone();
+    let ae = ae_reference();
+    let (mut compared, mut differ) = (0, Vec::new());
+    for entry in defs.snapshot().iter() {
+        let def = entry.item();
+        let Some(theirs) = ae.get(&def.match_name).filter(|_| def.plugin.is_none()) else {
+            continue;
+        };
+        for (param, name) in ae_params(def).zip(listed_match_names(def)) {
+            let Some(p) = theirs.iter().find(|p| p["matchName"] == *name) else {
+                continue;
+            };
+            if p["canSetExpression"] != true {
+                continue;
+            }
+            compared += 1;
+            let want = [p["minValue"].as_f64(), p["maxValue"].as_f64()];
+            let got = param.kind.range().map_or([None; 2], |r| r.map(Some));
+            let same = |a: Option<f64>, b: Option<f64>| match (a, b) {
+                (Some(a), Some(b)) => (a - b).abs() <= 1e-4 * b.abs().max(1.0),
+                (a, b) => a == b,
+            };
+            if !(same(got[0], want[0]) && same(got[1], want[1])) {
+                let zh = &p["name"];
+                differ.push(format!("{name} {zh}: AE {want:?}, BAE {got:?}"));
+            }
+        }
+    }
+    assert!(compared > 1500, "{compared}");
+    assert!(
+        differ.is_empty(),
+        "{}:\n{}",
+        differ.len(),
+        differ.join("\n")
+    );
+}
+
+/// AE 26.2.1: sliders, menus, checkboxes and colours take no more from an
+/// expression than their range, and that is what other expressions read;
+/// angles and points take anything.
+#[test]
+fn what_an_expression_gives_stays_within_the_parameters_range() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let mut effects = std::collections::HashMap::new();
+    for name in [
+        "ADBE Gaussian Blur 2",
+        "ADBE Color Control",
+        "ADBE Angle Control",
+        "ADBE Point Control",
+        "ADBE Slider Control",
+    ] {
+        effects.insert(name, fx.apply(&layer, name));
+    }
+    let reader = effects["ADBE Slider Control"].clone();
+    // An effect's parameter, its expression, the value, and what an expression
+    // reading its first number gets.
+    let color = 3_921_568.627_450_98;
+    let cases = [
+        (
+            "ADBE Gaussian Blur 2",
+            1,
+            "1e30",
+            Value::Float(30000.0),
+            30000.0,
+        ),
+        ("ADBE Gaussian Blur 2", 1, "-50", Value::Float(0.0), 0.0),
+        ("ADBE Gaussian Blur 2", 1, "12.5", Value::Float(12.5), 12.5),
+        (
+            "ADBE Gaussian Blur 2",
+            1,
+            "'1e30'",
+            Value::Float(30000.0),
+            30000.0,
+        ),
+        ("ADBE Gaussian Blur 2", 2, "9", Value::Int(3), 3.0),
+        ("ADBE Gaussian Blur 2", 2, "-4", Value::Int(1), 1.0),
+        ("ADBE Gaussian Blur 2", 2, "2.6", Value::Int(3), 3.0),
+        ("ADBE Gaussian Blur 2", 3, "7", Value::Bool(true), 1.0),
+        ("ADBE Gaussian Blur 2", 3, "-1", Value::Bool(false), 0.0),
+        ("ADBE Gaussian Blur 2", 3, "0.4", Value::Bool(false), 0.0),
+        ("ADBE Gaussian Blur 2", 3, "0.5", Value::Bool(true), 1.0),
+        (
+            "ADBE Color Control",
+            1,
+            "[1e30, -3, 0.5, 9]",
+            Value::Color([color, -3.0, 0.5, 1.0]),
+            color,
+        ),
+        ("ADBE Angle Control", 1, "1e30", Value::Float(1e30), 1e30),
+        (
+            "ADBE Point Control",
+            1,
+            "[1e30, -5]",
+            Value::Vec2([1e30, -5.0]),
+            1e30,
+        ),
+    ];
+    for compiled in [true, false] {
+        bae_anim::set_compiled_expressions(compiled);
+        for (name, id, source, want, read) in &cases {
+            let attr = bae_model::effect::param_attr(*id);
+            let path = &effects[name];
+            let set = |fx: &mut Fx, path: &PrimPath, attr: &str, source: &str| {
+                let params = json!({"path": path, "attr": attr, "source": source});
+                fx.run("attr.set_expression", params);
+            };
+            set(&mut fx, path, &attr, source);
+            let shown = fx.stage.prim(path).unwrap();
+            let shown = shown.value("name").and_then(Value::as_str).unwrap();
+            let first = if matches!(want, Value::Color(_) | Value::Vec2(_)) {
+                "[0]"
+            } else {
+                "+0"
+            };
+            let reading =
+                format!("var v = effect(\"{shown}\")({id}){first}; v == {read:?} ? 1 : 2");
+            set(&mut fx, &reader, "param:0001", &reading);
+            let value = |path: &PrimPath, attr: &str| {
+                bae_anim::evaluate_attribute(&fx.stage, path, attr, bae_model::Time::ZERO).unwrap()
+            };
+            assert_eq!(
+                value(path, &attr),
+                *want,
+                "{name} {id} {source}, {compiled}"
+            );
+            let got = value(&reader, "param:0001");
+            assert_eq!(
+                got,
+                Value::Float(1.0),
+                "reading {name} {id} {source}, {compiled}"
+            );
+        }
+    }
+    bae_anim::set_compiled_expressions(true);
+}
+
+/// AE 26.2.1: where an ease carries the value past a parameter's range it
+/// stays at the end of it, for the effect, `value` and other expressions;
+/// an angle goes as far as the ease does.
+#[test]
+fn keyframes_stay_within_the_parameters_range() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let blur = fx.apply(&layer, "ADBE Gaussian Blur 2");
+    let fill = fx.apply(&layer, "ADBE Fill");
+    let angle = fx.apply(&layer, "ADBE Angle Control");
+    let reader = fx.apply(&layer, "ADBE Slider Control");
+    let attr = bae_model::effect::param_attr;
+    let keys = |fx: &mut Fx, path: &PrimPath, id: u32, to: f64, speed: f64| {
+        let ease = json!([{"speed": speed, "influence": 33.0}]);
+        for (time, value) in [(0.0, 0.0), (1.0, to)] {
+            let time = bae_model::Time::from_seconds(time).flicks();
+            let key = json!({
+                "value": Value::Float(value),
+                "interp_in": "bezier", "interp_out": "bezier",
+                "ease_in": ease, "ease_out": ease,
+            });
+            let params = json!({"path": path, "attr": attr(id), "time": time, "keyframe": key});
+            fx.run("key.set", params);
+        }
+    };
+    keys(&mut fx, &blur, 1, 10.0, -300.0);
+    keys(&mut fx, &angle, 1, 10.0, -300.0);
+    // Fill's Opacity: 0 to 1, percent in expressions.
+    keys(&mut fx, &fill, 5, 0.1, -3.0);
+    let sampled = |fx: &Fx, path: &PrimPath, id: u32| -> Vec<f64> {
+        let value = |i: i32| {
+            let time = bae_model::Time::from_seconds(f64::from(i) / 10.0);
+            let value = bae_anim::evaluate_attribute(&fx.stage, path, &attr(id), time);
+            let value = value.unwrap().as_f64().unwrap();
+            // What the panel shows before an expression.
+            let shown = bae_motion::query::sample_attr(&fx.stage, path, &attr(id), time);
+            let spec = fx.stage.prim(path).unwrap().attr(&attr(id)).unwrap();
+            if spec.expression.is_none() {
+                assert_eq!(shown, Some(Value::Float(value)));
+            }
+            value
+        };
+        (0..=10).map(value).collect()
+    };
+    let close = |got: Vec<f64>, want: [f64; 11]| {
+        assert!(
+            got.iter().zip(want).all(|(a, b)| (a - b).abs() < 0.006),
+            "{got:?}, AE {want:?}"
+        );
+    };
+    let ae = [
+        0.0, 0.0, 0.0, 0.0, 0.0, 5.0, 20.67, 32.71, 37.47, 31.2, 10.0,
+    ];
+    close(sampled(&fx, &blur, 1), ae);
+    close(sampled(&fx, &fill, 5), ae.map(|v| v / 100.0));
+    assert!(sampled(&fx, &angle, 1)[2] < -20.0);
+    let expression = |fx: &mut Fx, path: &PrimPath, id: u32, source: &str| {
+        let params = json!({"path": path, "attr": attr(id), "source": source});
+        fx.run("attr.set_expression", params);
+    };
+    for compiled in [true, false] {
+        bae_anim::set_compiled_expressions(compiled);
+        for (path, param) in [(&blur, "Blurriness"), (&fill, "Opacity")] {
+            let name = fx.stage.prim(path).unwrap();
+            let name = name.value("name").and_then(Value::as_str).unwrap();
+            let source = format!("effect(\"{name}\")(\"{param}\").value");
+            expression(&mut fx, &reader, 1, &source);
+            close(sampled(&fx, &reader, 1), ae);
+        }
+    }
+    bae_anim::set_compiled_expressions(true);
+    // `value` is in the range before the expression counts on.
+    expression(&mut fx, &blur, 1, "value + 1");
+    close(sampled(&fx, &blur, 1), ae.map(|v| v + 1.0));
+    expression(&mut fx, &fill, 5, "value + 1");
+    close(sampled(&fx, &fill, 5), ae.map(|v| (v + 1.0) / 100.0));
 }
 
 /// The matchName AE gives each parameter BAE lists for `def`, in order.
@@ -282,8 +502,11 @@ fn built_in_parameters_sit_at_ae_positions() {
         }
         compared += 1;
         let ours = listed_match_names(def);
-        if &ours != theirs {
-            let at = ours.iter().zip(theirs).position(|(a, b)| a != b);
+        let theirs: Vec<&str> = (theirs.iter())
+            .filter_map(|p| p["matchName"].as_str())
+            .collect();
+        if ours != theirs {
+            let at = ours.iter().zip(&theirs).position(|(a, b)| a != b);
             let at = at.unwrap_or(ours.len().min(theirs.len())) + 1;
             differ.push((def.match_name.clone(), at));
             details.push(format!(

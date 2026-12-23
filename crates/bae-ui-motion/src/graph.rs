@@ -440,7 +440,6 @@ fn make_prop(
     } else {
         n
     };
-    let ty = stage.prim(path).and_then(|v| v.prim_type().cloned());
     let speed = match settings.graph_type {
         GraphType::Auto => spatial,
         GraphType::Value => false,
@@ -455,7 +454,7 @@ fn make_prop(
         shared,
         turn: kind == CurveKind::Turn && n == 3,
         speed,
-        clamp: bae_anim::schema::clamp_range(ty.as_ref(), attr),
+        clamp: bae_anim::value_range(&stage.prim(path)?, attr),
         timing: query::key_timing(stage, path),
         index,
         spec,

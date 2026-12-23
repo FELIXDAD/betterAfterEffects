@@ -1287,6 +1287,10 @@ impl RunState<'_, '_, '_> {
                         "matchName": p.match_name,
                         "attr": bae_model::effect::param_attr(p.id),
                         "range": param_range(&p.kind),
+                        "menu": match &p.kind {
+                            bae_model::ParamKind::Popup { options } => json!(options),
+                            _ => Json::Null,
+                        },
                     })
                 })
                 .collect(),
@@ -1317,27 +1321,24 @@ impl RunState<'_, '_, '_> {
 /// (`property_data.js` has the other properties').
 fn param_range(kind: &bae_model::ParamKind) -> Json {
     use bae_model::ParamKind;
-    const COLOR: f64 = 3_921_568.627_450_98;
-    let range = |min: f64, max: f64, unit: &str| json!({"min": min, "max": max, "unit": unit, "varies": true, "expression": true});
     let plain = |unit: &str, expression: bool| json!({"unit": unit, "varies": expression, "expression": expression});
+    let range = |unit: &str| match kind.range() {
+        Some([min, max]) => {
+            json!({"min": min, "max": max, "unit": unit, "varies": true, "expression": true})
+        }
+        None => plain(unit, true),
+    };
     match kind {
-        ParamKind::Slider {
-            valid_min,
-            valid_max,
-            display,
-            ..
-        } => {
+        ParamKind::Slider { display, .. } => {
             let unit = match display.as_str() {
                 "percent" | "fraction" => "%",
                 "pixels" => "px",
                 "degrees" => "deg",
                 _ => "",
             };
-            range(*valid_min, *valid_max, unit)
+            range(unit)
         }
-        ParamKind::Checkbox => range(0.0, 1.0, ""),
-        ParamKind::Popup { options } => range(1.0, options.len() as f64, ""),
-        ParamKind::Color => range(-COLOR, COLOR, ""),
+        ParamKind::Checkbox | ParamKind::Popup { .. } | ParamKind::Color => range(""),
         ParamKind::Angle => plain("deg", true),
         ParamKind::Point | ParamKind::Point3d => plain("px", true),
         ParamKind::Layer | ParamKind::Path => plain("", false),
@@ -1738,6 +1739,27 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                 "timeDisplay": word("time_display"),
                 "expressionEngine": word("expression_engine"),
             }))
+        }
+        // AE's words for what is wrong with the expression; empty: nothing.
+        "expressionError" => {
+            let (prim, attr) = (path(args, "path")?, string(args, "attr")?);
+            s.catch_up();
+            let at = flicks(s.now(&prim));
+            let error = s.evaluator.expression_error(s.tx.stage(), &prim, &attr, at);
+            Ok(json!(error.unwrap_or_default()))
+        }
+        "fixExpressions" => {
+            if s.access != crate::ProjectAccess::Write {
+                return Err("this plugin requires project write permission".into());
+            }
+            let (old, new) = (string(args, "old")?, string(args, "new")?);
+            let fixed = if s.tx.by_user() {
+                s.tx.lift_locks(|tx| bae_anim::fix_expressions(tx, &old, &new))
+            } else {
+                bae_anim::fix_expressions(s.tx, &old, &new)
+            };
+            s.generation += 1;
+            Ok(json!(fixed.len()))
         }
         "essentials" => Ok(crate::essential::list(s.stage(), &path(args, "comp")?)),
         "canPublish" => {

@@ -515,7 +515,6 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
         }
         if let Some((value, steady)) = value {
             count(&e.source, Run::Compiled);
-            let value = clamped(e, value);
             #[cfg(test)]
             FAST_HITS.with(|h| h.set(h.get() + 1));
             if steady && let Some(c) = &comp {
@@ -555,8 +554,8 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
         // A dependency was too deep to finish here; a later warm-up pass retries.
         return pre;
     }
-    let value = match result.and_then(|js| to_value(js, &pre)) {
-        Ok(v) => clamped(e, v),
+    let value = match result.and_then(|js| to_value(js, &pre, e.range)) {
+        Ok(v) => v,
         Err(msg) => {
             count(&e.source, Run::Error);
             record_error(cx, e, over_or(&running, msg));
@@ -670,7 +669,7 @@ pub(crate) fn evaluate_selector(
     for name in names {
         let _ = globals.remove(name);
     }
-    match result.and_then(|js| to_value(js, &Value::FloatList(Vec::new()))) {
+    match result.and_then(|js| to_value(js, &Value::FloatList(Vec::new()), None)) {
         Ok(Value::FloatList(c)) if !c.is_empty() => {
             let at = |i: usize| c.get(i).copied().unwrap_or(c[c.len() - 1]);
             Some([at(0), at(1), at(2)])
@@ -717,12 +716,30 @@ fn eval_fast_selector(
     Some([at(0), at(1), at(2)])
 }
 
-/// `v` clamped to the property's range (Opacity), as after interpolation.
-fn clamped(e: &ExprProp, v: Value) -> Value {
-    match (v, e.clamp) {
-        (Value::Float(v), Some((lo, hi))) => Value::Float(v.clamp(lo, hi)),
-        (v, _) => v,
-    }
+/// The value of a property (`template`: the one before the expression) for the
+/// numbers its expression gives, each brought into its `range`. `None`: the
+/// property has no numbers.
+fn typed(template: &Value, numbers: &[f64], range: Option<(f64, f64)>) -> Option<Value> {
+    let pick = |i: usize, fallback: f64| match (numbers.get(i), range) {
+        (Some(v), Some((lo, hi))) => v.clamp(lo, hi),
+        (Some(v), None) => *v,
+        (None, _) => fallback,
+    };
+    Some(match template {
+        Value::Float(_) => Value::Float(pick(0, 0.0)),
+        Value::Int(_) => Value::Int(pick(0, 0.0).round() as i64),
+        // AE 26.2.1: a checkbox is on from a half on.
+        Value::Bool(_) => Value::Bool(pick(0, 0.0) >= 0.5),
+        Value::Time(_) => Value::Time(Time::from_seconds(pick(0, 0.0))),
+        Value::Vec2(t) => Value::Vec2([pick(0, t[0]), pick(1, t[1])]),
+        Value::Vec3(t) => Value::Vec3([pick(0, t[0]), pick(1, t[1]), pick(2, t[2])]),
+        Value::Color(t) => {
+            let alpha = pick(3, t[3]).clamp(0.0, 1.0);
+            Value::Color([pick(0, t[0]), pick(1, t[1]), pick(2, t[2]), alpha])
+        }
+        Value::FloatList(_) => Value::FloatList(numbers.to_vec()),
+        _ => return None,
+    })
 }
 
 thread_local! {
@@ -1178,8 +1195,7 @@ fn eval_fast(f: &fast::Fast, cx: &Cx<'_, '_>, e: &ExprProp, pre: &Value) -> Opti
             return Some((Value::String(s.to_string()), steady));
         }
         (fast::Out::Str(s), Value::Float(_)) => {
-            let x = s.trim().parse::<f64>().ok()?;
-            return Some((Value::Float(x), steady));
+            smallvec::smallvec![s.trim().parse::<f64>().ok()?]
         }
         (fast::Out::Str(_), _) => return None,
         (out, Value::TextDocument(doc)) => {
@@ -1203,23 +1219,7 @@ fn eval_fast(f: &fast::Fast, cx: &Cx<'_, '_>, e: &ExprProp, pre: &Value) -> Opti
     if comps.iter().any(|v| !v.is_finite()) {
         return None;
     }
-    let pick = |i: usize, fallback: f64| comps.get(i).copied().unwrap_or(fallback);
-    Some((
-        match pre {
-            Value::Float(_) => Value::Float(pick(0, 0.0)),
-            Value::Int(_) => Value::Int(pick(0, 0.0).round() as i64),
-            Value::Bool(_) => Value::Bool(pick(0, 0.0) != 0.0),
-            Value::Time(_) => Value::Time(Time::from_seconds(pick(0, 0.0))),
-            Value::Vec2(t) => Value::Vec2([pick(0, t[0]), pick(1, t[1])]),
-            Value::Vec3(t) => Value::Vec3([pick(0, t[0]), pick(1, t[1]), pick(2, t[2])]),
-            Value::Color(t) => {
-                Value::Color([pick(0, t[0]), pick(1, t[1]), pick(2, t[2]), pick(3, t[3])])
-            }
-            Value::FloatList(_) => Value::FloatList(comps.to_vec()),
-            _ => return None,
-        },
-        steady,
-    ))
+    Some((typed(pre, &comps, e.range)?, steady))
 }
 
 fn is_deferred() -> bool {
@@ -1673,8 +1673,12 @@ fn describe(e: CaughtError<'_>) -> String {
 }
 
 /// Convert a JavaScript result to the property's value type (`template` is the
-/// pre-expression value).
-fn to_value(js: rquickjs::Value<'_>, template: &Value) -> Result<Value, String> {
+/// pre-expression value) within its `range`.
+fn to_value(
+    js: rquickjs::Value<'_>,
+    template: &Value,
+    range: Option<(f64, f64)>,
+) -> Result<Value, String> {
     if let Some(s) = js.as_string() {
         let s = s.to_string().map_err(|e| e.to_string())?;
         return match template {
@@ -1686,8 +1690,11 @@ fn to_value(js: rquickjs::Value<'_>, template: &Value) -> Result<Value, String> 
             Value::String(_) => Ok(Value::String(s)),
             // A number written as text ("10.00", what toFixed gives) on a
             // one-dimensional property, as AE reads it.
-            Value::Float(_) if s.trim().parse::<f64>().is_ok() => {
-                Ok(Value::Float(s.trim().parse().unwrap_or(0.0)))
+            Value::Float(_)
+                if let Ok(v) = s.trim().parse::<f64>()
+                    && v.is_finite() =>
+            {
+                Ok(typed(template, &[v], range).unwrap_or_else(|| template.clone()))
             }
             _ => Err(format!(
                 "Expression result must be a number, not the string {s:?}"
@@ -1778,20 +1785,7 @@ fn to_value(js: rquickjs::Value<'_>, template: &Value) -> Result<Value, String> 
     if comps.iter().any(|v| !v.is_finite()) {
         return Err("Expression result is not a finite number".into());
     }
-    let pick = |i: usize, fallback: f64| comps.get(i).copied().unwrap_or(fallback);
-    Ok(match template {
-        Value::Float(_) => Value::Float(pick(0, 0.0)),
-        Value::Int(_) => Value::Int(pick(0, 0.0).round() as i64),
-        Value::Bool(_) => Value::Bool(pick(0, 0.0) != 0.0),
-        Value::Time(_) => Value::Time(Time::from_seconds(pick(0, 0.0))),
-        Value::Vec2(t) => Value::Vec2([pick(0, t[0]), pick(1, t[1])]),
-        Value::Vec3(t) => Value::Vec3([pick(0, t[0]), pick(1, t[1]), pick(2, t[2])]),
-        Value::Color(t) => {
-            Value::Color([pick(0, t[0]), pick(1, t[1]), pick(2, t[2]), pick(3, t[3])])
-        }
-        Value::FloatList(_) => Value::FloatList(comps),
-        other => other.clone(),
-    })
+    Ok(typed(template, &comps, range).unwrap_or_else(|| template.clone()))
 }
 
 /// One property group above a property (AE's `propertyGroup(n)`).

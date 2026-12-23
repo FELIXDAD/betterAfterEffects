@@ -329,6 +329,41 @@
     more.path = file.fsName;
     return more;
   }
+  // An Adobe Swatch Exchange file's colors; undefined for another file.
+  g.app.parseSwatchFile = function (file) {
+    var f = new File(fileArgument("parseSwatchFile", file, {}).path), at = 12, out = [];
+    f.encoding = "BINARY";
+    if (!f.open("r")) return undefined;
+    var bytes = f.read();
+    f.close();
+    if (bytes.slice(0, 4) !== "ASEF") return undefined;
+    function word() { at += 2; return bytes.charCodeAt(at - 2) * 256 + bytes.charCodeAt(at - 1); }
+    function long() { return word() * 65536 + word(); }
+    function float() {
+      var bits = long(), power = Math.floor(bits / 8388608) % 256, part = bits % 8388608;
+      if (!power && !part) return 0;
+      return (bits >= 2147483648 ? -1 : 1) * (1 + part / 8388608) * Math.pow(2, power - 127);
+    }
+    var KINDS = {"RGB ":["RGB","r","g","b"], "CMYK":["CMYK","c","m","y","k"], "LAB ":["LAB","L","a","b"], "Gray":["Gray","gray"]};
+    at = 4;
+    var version = [word(), word()], count = long();
+    while (count-- > 0 && at + 6 <= bytes.length) {
+      var kind = word(), size = long(), next = at + size, name = "";
+      if (kind === 1) {
+        for (var n = word(); n > 1; n--) name += String.fromCharCode(word());
+        word();
+        var model = KINDS[bytes.slice(at, at + 4)], color = {name:name};
+        at += 4;
+        if (model) {
+          color.type = model[0];
+          for (var i = 1; i < model.length; i++) color[model[i]] = float();
+          out.push(color);
+        }
+      }
+      at = next;
+    }
+    return {majorVersion:version[0], minorVersion:version[1], values:out};
+  };
   // On the selected layers, else on a new solid (AE).
   g.CompItem.prototype.applyPreset = function (file) {
     if (!(file instanceof File))
@@ -380,6 +415,19 @@
   Object.defineProperty(project,"file",{get:function () {
     var path = host("projectFile");return path ? new File(path) : null;
   }});
+  // Names in expressions that give an error (as when a layer is renamed).
+  project.autoFixExpressions = function (old, now) {__lib.host("fixExpressions", {old:String(old), "new":String(now)});};
+  // Once the script is done, in the app's Layer and Footage panels.
+  g.AVLayer.prototype.openInViewer = function () {
+    if (this instanceof g.TextLayer || this instanceof g.ShapeLayer) return null;
+    this.containingComp.openInViewer();
+    host("post", {op:"openLayer", args:{layer:this._p}});
+    return new g.Viewer(g.ViewerType.VIEWER_LAYER);
+  };
+  g.FootageItem.prototype.openInViewer = function () {
+    host("post", {op:"openFootage", args:{item:this._p}});
+    return new g.Viewer(g.ViewerType.VIEWER_FOOTAGE);
+  };
   // File > Dependencies: how many items went.
   function cleanUp(id, params) { return g.bae.commands.invoke(id, params).removed; }
   project.consolidateFootage = function () { return cleanUp("item.consolidate"); };
@@ -688,6 +736,10 @@
         get length() {return item.numOutputModules;}}, function (i) {return item.outputModule(i);});
     },
     duplicate:function () {return queueItem(host("queueDuplicate",{id:this._id}));},
+    saveAsTemplate:function (name) {host("queueSaveTemplate",{id:this._id,name:String(name)});},
+    // Called when a render the script waits for leaves the item otherwise.
+    get onStatusChanged() {return watchers[this._id];},
+    set onStatusChanged(f) {watchers[this._id] = f;},
     remove:function () {host("queueRemove",{id:this._id});}
   };
   shared(RenderQueueItem.prototype, RENDER_SETTINGS, "render");
@@ -708,16 +760,34 @@
     },
     get postRenderAction() {return 3612 + this._row().settings["Post-Render Action"];},
     set postRenderAction(v) {this._set({"Post-Render Action":enumValue("postRenderAction",3612,4,v)});},
+    saveAsTemplate:function (name) {host("queueSaveTemplate",{id:this._id,module:this._index,name:String(name)});},
     remove:function () {this._set({remove:true});}
   };
   shared(OutputModule.prototype, OUTPUT_SETTINGS, "output");
   g.RenderQueue = RenderQueue;
   g.RenderQueueItem = RenderQueueItem;
   g.OutputModule = OutputModule;
+  // By item: what a script has called when its status changes.
+  var watchers = {};
   function queueItem(id) { return new RenderQueueItem(id); }
   var queue = {
     get rendering() {return host("queueRunning");},
-    render:function () {desktop("render");},
+    render:function () {
+      var before = {};
+      host("queueItems").forEach(function (r) {before[r.id] = r.status;});
+      desktop("render");
+      host("queueItems").forEach(function (r) {
+        if (typeof watchers[r.id] === "function" && r.status !== before[r.id]) watchers[r.id].call(queueItem(r.id));
+      });
+    },
+    showWindow:function (show) {
+      if (show === undefined) fail("Unable to call \u201cshowWindow\u201d because the call requires 1 parameter.");
+      host("post", {op:"queueWindow", args:{show:!!show}});
+    },
+    stopRendering:function () {host("queueStop");},
+    pauseRendering:function (pause) {
+      if (pause && this.rendering) throw new Error("RenderQueue.pauseRendering is not supported by BAE scripting yet");
+    },
     get numItems() {return host("queueItems").length;},
     item:function (i) {var r=host("queueItems")[i-1];return r ? queueItem(r.id) : null;},
     get items() {

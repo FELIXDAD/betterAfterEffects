@@ -264,6 +264,16 @@ mod tests {
         assert_eq!(event["end"], true, "{event}");
         net.call("reset", &Value::Null);
         assert!(net.sockets.lock().unwrap().is_empty());
-        assert!(net.call("listen", &json!({"port":server["local"]["port"]}))["id"].is_number());
+        // Its port is free again. (The system may take a moment to say so, or lend
+        // it to a test that runs next to this one.)
+        let again = || net.call("listen", &json!({"port":server["local"]["port"]}));
+        let free = (0..50).any(|_| {
+            let listens = again()["id"].is_number();
+            if !listens {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            listens
+        });
+        assert!(free, "{}", again());
     }
 }

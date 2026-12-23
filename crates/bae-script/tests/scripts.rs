@@ -578,6 +578,12 @@ fn dropdown_menu_items_are_set_per_effect() {
         var e = c.layers.addNull().property("ADBE Effect Parade").addProperty("ADBE Dropdown Control");
         e.property(1).setPropertyParameters(["Fast", "Slow", "(-", "Off"]);
     "#);
+    // Its items and the one chosen, in words.
+    let words = fx.ok(
+        r#"var d = app.project.item(1).layer(1).property("ADBE Effect Parade").property(1).property(1), was = d.valueText;
+           d.setValue(4); [was, d.valueText, d.propertyParameters]"#,
+    );
+    assert_eq!(words, json!(["Fast", "Off", ["Fast", "Slow", "(-", "Off"]]));
     let comp = fx.comps().pop().unwrap();
     let layer = query::comp_layers(&fx.stage, &comp).remove(0);
     let effect = fx.stage.children(&layer.child("effects").unwrap())[0].clone();
@@ -2060,7 +2066,7 @@ fn settings_take_effect_or_say_so() {
         var no = [refused(c, "label", 17), refused(solid, "quality", 1), refused(solid, "timeRemapEnabled", true),
             refused(solid, "index", 2), refused(c, "id", 2), refused(solid.opacity, "value", 5), refused(solid.transform, "matchName", "x"),
             refused(solid.transform, "name", "x"), refused(solid.transform, "name", "Transform"), refused(solid.transform, "enabled", false),
-            refused(solid.source, "duration", 7), refused(solid.source, "duration", 0), refused(solid.source.mainSource, "loop", 2),
+            refused(solid.source, "duration", 7), refused(c, "duration", c.duration), refused(solid.source.mainSource, "loop", 2),
             refused(solid.source.mainSource, "removePulldown", 5), refused(c, "useProxy", true), refused(p, "displayStartFrame", 2),
             refused(app, "version", "1"), refused(p, "workingGamma", 2.2)];
         [worked, no]
@@ -2082,7 +2088,7 @@ fn settings_take_effect_or_say_so() {
             "Can not “set name” with this property, because the parent is not an INDEXED_GROUP (e.g. parentProperty.propertyType != PropertyType.INDEXED_GROUP).",
             "taken",
             "Can not set enabled on this property, because canSetEnabled is false.",
-            yet("FootageItem.duration"),
+            "Unable to change the duration of item “S”, because it is not a CompItem.",
             "taken",
             yet("SolidSource.loop"),
             yet("SolidSource.removePulldown"),
@@ -2548,6 +2554,53 @@ fn scripts_read_and_replace_fonts() {
     );
 }
 
+/// A variable font's named styles, its axes, and a font with them set by hand
+/// (AE 26.2.1). Only where the system has Skia (macOS).
+#[test]
+fn scripts_read_variable_fonts() {
+    let out = Fx::new().ok(
+        r#"
+        function by(name) { return app.fonts.getFontsByPostScriptName(name)[0]; }
+        var f = by("Skia-Black"), r = null;
+        if (f) {
+            var set = by("Skia_2.500wght_1.100wdth"), v = set.designVector;
+            r = [f.familyName, f.styleName, f.fullName, f.hasDesignAxes, f.designVectorIsDefault, by("Skia-Regular").designVectorIsDefault,
+                f.designAxesData.length, f.designAxesData[1].name, f.designAxesData[1].tag, f.designVector[1], Math.round(f.designVector[0] * 100),
+                f.postScriptNameForDesignVector([2.5, 1.1]), f.postScriptNameForDesignVector([1, 1]), set.styleName, Math.round(v[0] * 100), Math.round(v[1] * 100),
+                app.fonts.getFontsByFamilyNameAndStyleName("Skia", "Black Condensed")[0].postScriptName, f.hasSameDict(set), f.otherFontsWithSameDict.length];
+        }
+        r
+    "#,
+    );
+    if out.is_null() {
+        return;
+    }
+    assert_eq!(
+        out,
+        json!([
+            "Skia",
+            "Black",
+            "Skia",
+            true,
+            false,
+            true,
+            2.0,
+            "Width",
+            "wdth",
+            1.0,
+            320.0,
+            "Skia_2.500wght_1.100wdth",
+            "Skia-Regular",
+            "2.500wght_1.100wdth",
+            250.0,
+            110.0,
+            "Skia-BlackCondensed",
+            true,
+            9.0
+        ])
+    );
+}
+
 /// Essential Graphics from a script (AE 26.2.1): what can be published, the
 /// list, and another value and other media in one layer.
 #[test]
@@ -2642,6 +2695,53 @@ fn scripts_add_columns_and_cue_points_and_clean_up() {
             true,
             2.0,
             "5"
+        ])
+    );
+}
+
+/// What is wrong with an expression, names put right in all that are broken,
+/// and what a layer and footage refuse (AE 26.2.1).
+#[test]
+fn scripts_find_and_fix_broken_expressions() {
+    let out = Fx::new().ok(
+        r#"
+        var p = app.project, c = p.items.addComp("C", 100, 100, 1, 4, 24), s = c.layers.addSolid([1, 0, 0], "S", 10, 10, 1), t = c.layers.addText("Hi");
+        function no(f) { try { f(); return "taken"; } catch (e) { return e.message.replace("After Effects error: ", ""); } }
+        var start = [s.opacity.expressionError, (s.opacity.expression = "50", s.opacity.expressionError)];
+        s.opacity.expression = 'thisComp.layer("Nope").opacity'; s.rotation.expression = "foo + 1"; t.opacity.expression = "thisComp.layer('Nope').opacity * 1";
+        var broken = [s.opacity.expressionError.indexOf("Nope") >= 0, s.rotation.expressionError.indexOf("foo") >= 0, t.opacity.expressionError.length > 0];
+        p.autoFixExpressions("Nope", "Hi"); p.autoFixExpressions("50", "60");
+        t.opacity.expression = "";
+        var fixed = [s.opacity.expression, s.opacity.expressionError, s.rotation.expressionError.length > 0, t.opacity.expressionError];
+        var menu = [no(function () { s.opacity.valueText; }), no(function () { s.opacity.propertyParameters; }), no(function () { s.opacity.valueText = "One"; })];
+        var hold = p.importPlaceholder("P", 64, 48, 25, 3);
+        var refuse = [s.canAddProperty("ADBE Mask Atom"), no(function () { s.addProperty("ADBE Mask Atom"); }).indexOf("Can not add a property") === 0,
+            no(function () { hold.duration = 5; }), no(function () { hold.duration = 20000; }), no(function () { hold.width = 10; }), no(function () { hold.frameRate = 30; }).indexOf("conformFrameRate") > 0];
+        s.source.width = 20;
+        [start, broken, fixed, menu, refuse, s.source.width]
+    "#,
+    );
+    let menu = "This property has no menu options.";
+    assert_eq!(
+        out,
+        json!([
+            ["", ""],
+            [true, true, true],
+            ["thisComp.layer(\"Hi\").opacity", "", true, ""],
+            [
+                menu,
+                menu,
+                "Unable to set “valueText”. It is a readOnly attribute."
+            ],
+            [
+                false,
+                true,
+                "Unable to change the duration of item “P”, because it is not a CompItem.",
+                "Unable to set “duration”. Value 20000 out of range 0 to 10800.",
+                "Unable to change “width” of item “P”, because the item is neither a composition nor a solid.",
+                true
+            ],
+            20.0
         ])
     );
 }

@@ -162,9 +162,9 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 
 | 效果 | matchName | BAE 实现 | 状态 |
 |---|---|---|---|
-| Auto Color | `ADBE AutoColor` | Rust | 有对照 33 组，最大差 59 / 平均差 31.68（有偏差） |
-| Auto Contrast | `ADBE AutoContrast` | Rust | 有对照 9 组，最大差 27 / 平均差 18.63（有偏差） |
-| Auto Levels | `ADBE AutoLevels` | Rust | 有对照 10 组，最大差 41 / 平均差 26.21（有偏差） |
+| Auto Color | `ADBE AutoColor` | Rust | 有对照（12-23）：参考图不开瞬时平滑的最大差 1（对齐中性中间调 3）；另扫参数 106 组，只有 3 组差超过 2，都是没有深色或没有浅色、颜色又很艳的画面，用灰色代替的界限只夹逼到一个范围 |
+| Auto Contrast | `ADBE AutoContrast` | Rust | 有对照（12-23）：参考图最大差 1，另扫参数 20 组最大差 2 |
+| Auto Levels | `ADBE AutoLevels` | Rust | 有对照（12-23）：参考图最大差 1，另扫参数 186 组，185 组最大差 1，一组 2 |
 | Black & White | `ADBE Black&White` | 声明式（逐像素） | 有对照 2 组，最大差 2 / 平均差 0.50（一致） |
 | Brightness & Contrast | `ADBE Brightness & Contrast 2` | 声明式（逐像素） | 有对照 5 组，最大差 1 / 平均差 0.03 |
 | Broadcast Colors | `ADBE Broadcast Colors` | 声明式（逐像素） | 有对照 16 组，最大差 255 / 平均差 0.19（有偏差） |
@@ -173,13 +173,13 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC Kernel | `CS Kernel` | 声明式（计算） | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
 | CC Toner | `CC Toner` | 声明式（逐像素） | 两组参数各比一帧：平均差 0.79，0.0% 的像素差超过 16 级 |
 | Change Color | `ADBE Change Color` | 声明式（逐像素） | 有对照 12 组，最大差 255 / 平均差 0.97（有偏差） |
-| Change to Color | `ADBE Change To Color` | 声明式（逐像素） | 有对照 15 组，最大差 255 / 平均差 1.01（有偏差） |
+| Change to Color | `ADBE Change To Color` | 声明式（逐像素） | 有对照 17 组，最大差 1；8 位工程里结果舍去小数，和 AE 一样 |
 | Channel Mixer | `ADBE CHANNEL MIXER` | 声明式（逐像素） | 有对照 6 组，最大差 2 / 平均差 0.12（一致） |
 | Color Balance | `ADBE Color Balance 2` | 声明式（逐像素） | 有对照 2 组，最大差 2 / 平均差 0.50（一致） |
 | Color Balance (HLS) | `ADBE Color Balance (HLS)` | 声明式（逐像素） | 有对照 7 组，最大差 2 / 平均差 0.21（一致） |
 | Color Link | `ADBE Color Link` | Rust | 有实现，没对照 |
 | Color Stabilizer | `ADBE Deflicker` | Rust | 有实现，没对照 |
-| Colorama | `APC Colorama` | Rust | 有对照 21 组，最大差 7 / 平均差 2.08（有偏差） |
+| Colorama | `APC Colorama` | Rust | 有对照：33 个预设调板的色标是 AE 存进工程的原数，16 位最大差 3；8 位随机颜色 17 组（各种取相位、只改色相等其中几项）最大差 2、平均差 0.32 以内；颜色选择的柔化边缘最大差 6 |
 | Curves | `ADBE CurvesCustom` | Rust | 有对照 10 组（含 7 组改写曲线的工程），最大差 2 / 平均差 0.08（一致） |
 | Equalize | `ADBE Equalize` | Rust | 有对照 27 组，平均差 ≤ 1.0；只有两种灰度的图用 Photoshop 样式时不同 |
 | Exposure | `ADBE Exposure2` | 声明式（逐像素） | 有对照 3 组，最大差 2 / 平均差 0.50（一致） |
@@ -211,7 +211,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Bulge | `ADBE Bulge` | Rust | 有对照 17 组，最大差 2 / 平均差 0.15（一致） |
 | CC Bend It | `CC Bend It` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.13，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.14，0.0%。1080p 每帧约 1 毫秒，插件约 16 毫秒 |
 | CC Bender | `CC Bender` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.91，0.2% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.96，0.2%。1080p 每帧约 1 毫秒，插件约 4 毫秒 |
-| CC Blobbylize | `CC Blobbylize` | Rust | 照 AE 26.2.1 重写（12-23），不再走 AE 的插件：平滑的凹凸图层 9 组，平均差 0.1–2.3，默认 0.3；凹凸图层有硬边时 7 组平均差 0.6–5.1，差在一像素宽的边上。1080p 每帧：Rust 约 21 毫秒，插件约 144 毫秒 |
+| CC Blobbylize | `CC Blobbylize` | Rust | 照 AE 26.2.1 重写（12-23），不再走 AE 的插件：平滑的凹凸图层 9 组，平均差 0.1–2.3，默认 0.3；凹凸图层有硬边时 7 组平均差 0.6–5.1，差在一像素宽的边上。1080p 每帧 Rust 约 0.6 毫秒（M6），插件约 144 毫秒 |
 | CC Flo Motion | `CC Flo Motion` | Rust | 7 组参数，平均差 0.3–3，差在边缘的像素上；不再走 AE 的插件 |
 | CC Griddler | `CC Griddler` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 1.59，1.8% 的像素差超过 16 级；AE 的插件在 BAE 里画是 1.75，1.7%。1080p 每帧约 1 毫秒，插件约 4 毫秒 |
 | CC Lens | `CC Lens` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.73，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.76，0.0%。1080p 每帧约 1 毫秒，插件约 28 毫秒 |

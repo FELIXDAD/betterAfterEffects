@@ -1085,7 +1085,18 @@ impl FrameCall {
                     } else {
                         bae_anim::CurveKind::PerDimension
                     };
-                    Some((k.param, bae_anim::Curve::new(&keys, kind)?))
+                    let mut curve = bae_anim::Curve::new(&keys, kind)?;
+                    // As BAE evaluates the parameter at the frame's own time.
+                    let index = k.param + 1;
+                    let def = descriptor(index, self.defs.get(index as usize)?);
+                    let kind = bae_aex_host::model::param_def(&def).def.kind;
+                    if matches!(kind, bae_model::ParamKind::Slider { integer: true, .. }) {
+                        curve = curve.counting();
+                    }
+                    if let Some([min, max]) = kind.range().filter(|[min, max]| min <= max) {
+                        curve = curve.with_clamp(min, max);
+                    }
+                    Some((k.param, curve))
                 })
                 .collect()
         })

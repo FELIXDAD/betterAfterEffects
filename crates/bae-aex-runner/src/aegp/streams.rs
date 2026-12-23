@@ -1483,6 +1483,7 @@ mod tests {
             // SAFETY: all-zero is a valid PF_ParamDef.
             let mut slider: ae::PF_ParamDef = unsafe { std::mem::zeroed() };
             slider.param_type = ae::PF_Param_FLOAT_SLIDER;
+            slider.u.fs_d.valid_max = 10.0;
             // SAFETY: as above.
             let layer = unsafe { std::mem::zeroed() };
             frame.defs = vec![layer, slider];

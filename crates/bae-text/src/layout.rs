@@ -31,13 +31,15 @@ use rustc_hash::FxHasher;
 use skrifa::instance::{LocationRef, NormalizedCoord, Size};
 use skrifa::{GlyphId, MetadataProvider};
 
-use crate::fonts::{FontMatch, FontSystem, OwnGlyphs};
+use crate::fonts::{FontFace, FontMatch, FontSystem, OwnGlyphs};
 
 /// Auto leading: 120 % of the font size (AE-TXT-020).
 pub const AUTO_LEADING: f64 = 1.2;
-/// Faux bold: outline offset per side and what it adds to a character's advance,
-/// in em (AE 26.2.1, AE-TXT-023).
-pub const FAUX_BOLD_OFFSET_EM: f64 = 0.027;
+/// Faux bold, in em: what it adds to a character's advance and to its box on
+/// every side (AE 26.2.1, AE-TXT-023). AE strokes the outline that wide: half
+/// of it lies outside, and the box is larger by all of it as with any stroke
+/// ([`TextLayout::source_rect`]).
+pub const FAUX_BOLD_EM: f64 = 0.027;
 /// Faux italic shear angle in degrees (AE 26.2.1).
 pub const FAUX_ITALIC_DEGREES: f64 = 10.0;
 /// Superscript and subscript: their size and how far they stand above or below
@@ -187,7 +189,8 @@ pub struct GlyphRun {
     pub em: f32,
     /// Variable font instance: normalized design coordinates as F2Dot14 bits.
     pub normalized_coords: Vec<i16>,
-    /// Outline expansion per side in pixels (faux bold or synthesized bold).
+    /// Outline expansion per side in pixels as drawn (faux bold or synthesized
+    /// bold); the box grows by twice that ([`FAUX_BOLD_EM`]).
     pub embolden: f32,
     /// Shear angle in degrees (faux italic or synthesized oblique); positive leans right.
     pub skew_degrees: f32,
@@ -549,7 +552,7 @@ impl TextLayout {
                 continue;
             };
             let lean = (f64::from(run.skew_degrees).to_radians().tan()).abs();
-            let grow = f64::from(run.embolden);
+            let grow = 2.0 * f64::from(run.embolden);
             for (g, b) in run.glyphs.iter().zip(boxes.iter()) {
                 let Some([x_min, y_min, x_max, y_max]) = *b else {
                     continue;
@@ -748,6 +751,21 @@ pub(crate) fn axis_targets(
                     ));
                 }
             }
+        }
+    }
+    out
+}
+
+/// The axis values of `face`, those of `moved` instead where it has them.
+fn place_of(face: &FontFace, moved: &[parley::FontVariation]) -> Vec<parley::FontVariation> {
+    let own = face.instance.iter().flat_map(|i| &i.variation);
+    let mut out: Vec<_> = own
+        .map(|(tag, value)| parley::FontVariation::new(parley::setting::Tag::new(tag), *value))
+        .collect();
+    for m in moved {
+        match out.iter_mut().find(|v| v.tag == m.tag) {
+            Some(v) => v.value = m.value,
+            None => out.push(*m),
         }
     }
     out
@@ -1162,7 +1180,7 @@ fn kerning(style: &TextStyle) -> f64 {
 
 /// [`tracking`], [`kerning`] and what faux bold adds to the character itself.
 fn spacing(style: &TextStyle) -> f64 {
-    let bold = f64::from(style.faux_bold) * FAUX_BOLD_OFFSET_EM;
+    let bold = f64::from(style.faux_bold) * FAUX_BOLD_EM;
     tracking(style) + kerning(style) + size(style) * h_scale(style) * bold
 }
 
@@ -1448,6 +1466,13 @@ fn shape_paragraph(
                     StyleProperty::FontFamily(FontFamily::List(families.into())),
                     range.clone(),
                 );
+                let place = place_of(face, &[]);
+                if !place.is_empty() {
+                    builder.push(
+                        StyleProperty::FontVariations(parley::FontVariations::List(place.into())),
+                        range.clone(),
+                    );
+                }
             } else {
                 let families: Vec<_> =
                     std::iter::once(FontFamilyName::Generic(GenericFamily::SansSerif))
@@ -1549,13 +1574,19 @@ fn shape_paragraph(
         };
         let mut i = source.start;
         while i < source.end && !variations.is_empty() {
+            let k = faces.partition_point(|f| f.0 <= i);
+            let end = faces.get(k).map_or(source.end, |f| f.0.min(source.end));
             let mut j = i + 1;
-            while j < source.end && variations.get(j) == variations.get(i) {
+            while j < end && variations.get(j) == variations.get(i) {
                 j += 1;
             }
             if let Some(v) = variations.get(i).filter(|v| !v.is_empty()) {
+                let v = match faces.get(k.wrapping_sub(1)).map(|f| &f.2) {
+                    Some(FontMatch::Found(face)) => place_of(face, v),
+                    _ => v.clone(),
+                };
                 builder.push(
-                    StyleProperty::FontVariations(parley::FontVariations::List(v.clone().into())),
+                    StyleProperty::FontVariations(parley::FontVariations::List(v.into())),
                     byte(i)..byte(j),
                 );
             }
@@ -1664,7 +1695,7 @@ fn shape_paragraph(
                         let nominal_size = styles().map(|s| s.font_size).reduce(f64::max)?;
                         // Faux bold letters stand half of what they grow lower (AE).
                         let bold = styles().filter(|s| s.faux_bold).map(|s| s.font_size);
-                        let grown = bold.fold(0., f64::max) * FAUX_BOLD_OFFSET_EM / 2.;
+                        let grown = bold.fold(0., f64::max) * FAUX_BOLD_EM / 2.;
                         Some(first_baseline(first, &run, nominal_size, leading)? + grown)
                     })
                     // The largest letters': the lowest, or of what is above the
@@ -1800,7 +1831,8 @@ fn shape_paragraph(
                         .map(|c| c.to_bits())
                         .collect(),
                     embolden: ((f64::from(style.faux_bold) + f64::from(synthesis.embolden()))
-                        * FAUX_BOLD_OFFSET_EM
+                        * FAUX_BOLD_EM
+                        / 2.0
                         * h_scale(style)
                         * part
                         * size(style)) as f32,
@@ -2064,7 +2096,7 @@ mod tests {
                 .collect();
             let metrics = font.glyph_metrics(Size::new(run.font_size), LocationRef::new(&coords));
             let lean = (f64::from(run.skew_degrees).to_radians().tan()).abs();
-            let grow = f64::from(run.embolden);
+            let grow = 2.0 * f64::from(run.embolden);
             for g in &run.glyphs {
                 let Some(b) = metrics.bounds(GlyphId::new(g.id)) else {
                     continue;
