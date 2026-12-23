@@ -14,10 +14,11 @@
 //!
 //! Every movie decoder holds a pool of decoded pictures, on the GPU when it
 //! decodes in hardware (about half a gigabyte for 4K 10-bit HEVC). So the
-//! extra and off-screen decoders share a budget ([`DecoderLimits`]), unused ones
-//! close (a movie's last one too, after a while), and while GPU memory is
-//! over BAE's limit ([`crate::memory`]) idle decoders close, no extra ones
-//! open and the frame cache keeps a smaller share of its budget.
+//! extra and off-screen decoders share a budget ([`DecoderLimits`]), an extra
+//! one opens only where the machine has memory to spare
+//! ([`crate::memory::room_for_decoder`]), unused ones close (a movie's last one
+//! too, after a while), and while GPU memory is over BAE's limit or the system
+//! is short of memory idle decoders close and no extra ones open.
 //!
 //! The compositor's footage `LayerSource` (in `bae-render`, which depends on
 //! this crate) is a thin wrapper:
@@ -44,6 +45,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
+use bae_platform::memory::Pressure;
 use parking_lot::Mutex;
 
 mod pace;
@@ -224,6 +226,8 @@ struct Session {
     prefetching: AtomicBool,
     /// Last use, milliseconds after the library was created.
     used: AtomicU64,
+    /// When it opened, in the same time.
+    opened: u64,
     /// A read-ahead job runs on it.
     reading_ahead: AtomicBool,
     interrupt: Option<Arc<AtomicBool>>,
@@ -249,6 +253,7 @@ impl Session {
             decoded: AtomicI64::new(NOT_ASKED),
             prefetching: AtomicBool::new(false),
             used: AtomicU64::new(now),
+            opened: now,
             reading_ahead: AtomicBool::new(false),
             interrupt: decoder.interrupt_handle(),
             speculative: AtomicI64::new(NOT_ASKED),
@@ -300,26 +305,44 @@ pub struct DecoderLimits {
 }
 
 impl Default for DecoderLimits {
-    /// Allow the other playheads of one 4K 10-bit movie to stay open.
+    /// A quarter of the machine's memory; at least what five decoders of a
+    /// 4K 10-bit movie take, at most 32 of them.
     fn default() -> Self {
+        const UHD10: u64 = 3840 * 2160 * 2;
+        let total = bae_platform::memory::total_bytes().unwrap_or(0);
         Self {
-            budget: (MAX_SESSIONS as u64 - 1) * 3840 * 2160 * 2,
+            budget: (total / 4 / BYTES_PER_SAMPLE).clamp(5 * UHD10, 32 * UHD10),
             extra_idle: Duration::from_secs(30),
             idle: Duration::from_secs(60),
         }
     }
 }
 
-/// Decoders kept per movie: playheads beyond this share the least recently
-/// used one (seeking it).
-const MAX_SESSIONS: usize = 6;
+/// Memory a decoder takes for each sample of its picture ([`decoder_cost`]):
+/// the pictures it refers to, the ones decoded ahead and what the system keeps
+/// beside them.
+const BYTES_PER_SAMPLE: u64 = if cfg!(target_vendor = "apple") {
+    24
+} else {
+    32
+};
+/// What it takes beside that.
+const BYTES_PER_DECODER: u64 = 16 << 20;
+/// A decoder takes its memory over so long after it opened: until then the
+/// system still counts it as free.
+const FILLING_MS: u64 = 1000;
+/// Decoders kept per movie, however small it is (memory is the limit for
+/// others): playheads beyond this share the least recently used one (seeking
+/// it).
+const MAX_SESSIONS: usize = 64;
 /// Decoders unused for this long may close to make room for a new playhead
 /// within [`DecoderLimits::budget`] (playing layers ask for frames every few
 /// tens of milliseconds and keep theirs).
 const EVICT_IDLE_MS: u64 = 1000;
 /// While GPU memory is over BAE's limit, decoders unused this long close
 /// (not sooner: one that a looping playback comes back to is worth keeping,
-/// reopening a 4K decoder costs more than its memory).
+/// reopening a 4K decoder costs more than its memory). While the system is
+/// short of memory, those unused for [`EVICT_IDLE_MS`].
 const PRESSURE_IDLE_MS: u64 = 5000;
 /// A playhead that no decoder continues to takes over (seeks) a decoder of
 /// its movie unused for this long instead of opening another: no playhead
@@ -1264,7 +1287,7 @@ impl MediaLibrary {
     /// picture can disappear before its next use, so the complete graph
     /// (not just the cache misses) determines which files are visible.
     fn admit(&self, file: &OpenFile, required: bool) -> bool {
-        if !required && crate::memory::under_pressure() {
+        if !required && !self.has_room(decoder_cost(&file.info)) {
             return false;
         }
         let visible = self.queue.state.lock().visible_movies.clone();
@@ -1299,6 +1322,25 @@ impl MediaLibrary {
                 return false;
             }
         }
+    }
+
+    /// Whether the machine has memory for another extra decoder of `cost`.
+    fn has_room(&self, cost: u64) -> bool {
+        let bytes = |count: u64, cost: u64| count * BYTES_PER_DECODER + cost * BYTES_PER_SAMPLE;
+        let now = self.now();
+        let (mut extra, mut filling) = (bytes(1, cost), bytes(1, cost));
+        for file in self.files() {
+            let sessions = file.sessions.lock();
+            for (i, s) in sessions.iter().enumerate().filter(|(_, s)| s.cost > 0) {
+                if i > 0 {
+                    extra += bytes(1, s.cost);
+                }
+                if now.saturating_sub(s.opened) < FILLING_MS {
+                    filling += bytes(1, s.cost);
+                }
+            }
+        }
+        crate::memory::room_for_decoder(extra, filling)
     }
 
     /// The frame cache.
@@ -2200,7 +2242,7 @@ fn sweep(
 }
 
 /// The least recently used movie decoder of `files` that is not at work and
-/// was unused for at least `idle_ms`.
+/// was unused for at least `idle_ms`, those of movies not on screen first.
 fn least_recently_used(
     files: &[Arc<OpenFile>],
     now: u64,
@@ -2223,9 +2265,12 @@ fn least_recently_used(
                         && now.saturating_sub(s.used.load(Ordering::Relaxed)) >= idle_ms
                 })
                 .min_by_key(|s| s.used.load(Ordering::Relaxed))
-                .map(|s| (s.used.load(Ordering::Relaxed), f.clone(), s.clone()))
+                .map(|s| {
+                    let order = (visible.contains(&f.id), s.used.load(Ordering::Relaxed));
+                    (order, f.clone(), s.clone())
+                })
         })
-        .min_by_key(|(used, ..)| *used)
+        .min_by_key(|(order, ..)| *order)
         .map(|(_, f, s)| (f, s))
 }
 
@@ -2265,8 +2310,9 @@ struct Janitor {
 
 impl Janitor {
     /// Every [`SWEEP_MS`] until the library is gone: closes idle decoders;
-    /// while GPU memory is over the limit, also decoders unused for a second,
-    /// and the cache keeps its budget times [`crate::memory::cache_scale`].
+    /// while GPU memory is over the limit or the system is short of memory,
+    /// also decoders unused for a moment, and the cache keeps its budget times
+    /// [`crate::memory::cache_scale`].
     /// Logs when the number of open movie decoders changes.
     fn run(self) {
         let mut reported = (0, false);
@@ -2284,10 +2330,13 @@ impl Janitor {
             let mut closed = sweep(&files, &visible, now, &self.limits);
             self.scale.apply(&self.cache);
             let low = crate::memory::under_pressure();
-            if low {
-                while let Some((file, session)) =
-                    least_recently_used(&files, now, PRESSURE_IDLE_MS, &visible)
-                {
+            let idle = match crate::memory::system_pressure() {
+                Pressure::Critical => Some(0),
+                Pressure::Warning => Some(EVICT_IDLE_MS),
+                Pressure::Normal => low.then_some(PRESSURE_IDLE_MS),
+            };
+            if let Some(idle) = idle {
+                while let Some((file, session)) = least_recently_used(&files, now, idle, &visible) {
                     file.sessions.lock().retain(|s| !Arc::ptr_eq(s, &session));
                     closed.push(session);
                 }
