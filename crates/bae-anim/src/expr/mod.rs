@@ -10,6 +10,7 @@
 //!   Host functions called from JavaScript read it; they never hold a borrow while
 //!   calling back into JavaScript.
 
+mod depth;
 pub(crate) mod fast;
 mod limit;
 pub(crate) mod noise;

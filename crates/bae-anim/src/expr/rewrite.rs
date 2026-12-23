@@ -52,6 +52,15 @@ pub struct Rewritten {
 
 /// Rewrite an expression into the body of a function returning its completion value.
 pub fn rewrite(source: &str) -> Result<Rewritten, SyntaxError> {
+    super::depth::with_room(source, || rewrite_here(source)).unwrap_or_else(|| {
+        Err(SyntaxError {
+            line: 1,
+            message: "nested too deeply".into(),
+        })
+    })
+}
+
+fn rewrite_here(source: &str) -> Result<Rewritten, SyntaxError> {
     let tokens = lex(source)?;
     let mut p = Parser {
         t: tokens,

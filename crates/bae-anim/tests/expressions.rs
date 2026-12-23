@@ -3948,3 +3948,70 @@ fn settled_calls_replay_transitive_reads_after_an_untraced_warmup() {
         );
     }
 }
+
+/// Nested deeper than the stack has room for, and long chains as scripts
+/// write them: a value or an error, on a thread with as little stack as
+/// Windows gives the first one.
+#[test]
+fn deep_expressions_are_a_value_or_an_error() {
+    let deep = |open: &str, close: &str, n: usize| {
+        let value = if open.ends_with("{ ") { "" } else { "1" };
+        format!("{}{value}{}", open.repeat(n), close.repeat(n))
+    };
+    let chain = |n: usize| {
+        let cases: String = (1..n)
+            .map(|i| format!("if (time < {i}) {i};\nelse "))
+            .collect();
+        format!("{cases}5")
+    };
+    let sum = |n: usize| format!("1{}", " + 1".repeat(n - 1));
+    let run = |source: &str| {
+        let s = stage(|b| {
+            let layer = b.layer(MAIN, "a", "null");
+            b.expr(&layer, "transform:rotation", 7.0, source);
+        });
+        std::thread::scope(|scope| {
+            let thread = std::thread::Builder::new().stack_size(1 << 20);
+            let run = || {
+                bae_anim::expression_syntax_error(source);
+                let comp = eval(&s, 0.0);
+                (comp.layers[0].transform.rotation.z, comp.errors.len())
+            };
+            thread.spawn_scoped(scope, run).unwrap().join().unwrap()
+        })
+    };
+    for n in [40, 400, 1500] {
+        assert_eq!(run(&chain(n)), (1.0, 0));
+        assert_eq!(run(&sum(n)), (n as f64, 0));
+        let cases = "time > 9 ? 1 : ".repeat(n) + "5";
+        assert_eq!(run(&cases), (5.0, 0));
+        // In a chain the operators still count from the left.
+        assert_eq!(run(&format!("{n}{}", " - 1".repeat(n))), (0.0, 0));
+        let all = format!("(1{}) ? 3 : 4", " && 1".repeat(n));
+        assert_eq!(run(&all), (3.0, 0));
+        let any = format!("(1 && 0{} || 6 && 2) + 1", " || 0".repeat(n));
+        assert_eq!(run(&any), (3.0, 0));
+    }
+    for source in [
+        chain(500),
+        chain(20_000),
+        sum(500),
+        sum(100_000),
+        deep("(", ")", 100),
+        deep("(", ")", 100_000),
+        deep("[", "]", 5000),
+        deep("-(", ")", 5000),
+        deep("!", "", 50_000),
+        deep("1 ? 1 : ", "", 500),
+        deep("1 ? 1 : ", "", 50_000),
+        deep("{ ", "}", 5000),
+        deep("a => ", "", 5000),
+        deep("(function () { ", "})", 3000),
+        deep("new ", "", 5000),
+        deep("`${", "}`", 1000),
+        format!("x{}", ".x".repeat(50_000)),
+    ] {
+        let (value, errors) = run(&source);
+        assert!(value == 7.0 || errors == 0, "{}", &source[..30]);
+    }
+}

@@ -44,17 +44,41 @@ use smallvec::{SmallVec, smallvec};
 pub(crate) type Nums = SmallVec<[f64; 4]>;
 
 /// A compiled expression.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub(crate) struct Fast {
-    stmts: Vec<Stmt>,
+    code: Arc<Code>,
     slots: usize,
     /// Slots captured by functions (cells from the start; `true`: a `let`).
     cells: Vec<(usize, bool)>,
-    /// Function declarations: their slots and code.
-    hoisted: Vec<(usize, Arc<FuncDef>)>,
     /// Reads anything but its own property (other layers, effects, the
     /// layer's transform): evaluated on the expression stack, like JS.
     reads_others: bool,
+}
+
+/// What an expression does. It may be nested deeply, or a long chain: it is
+/// neither copied nor compared, and freed where there is room for that.
+#[derive(Debug)]
+struct Code {
+    source: Box<str>,
+    stmts: Vec<Stmt>,
+    /// Function declarations: their slots and code.
+    hoisted: Vec<(usize, Arc<FuncDef>)>,
+}
+
+impl PartialEq for Fast {
+    fn eq(&self, other: &Self) -> bool {
+        self.code.source == other.code.source
+    }
+}
+
+impl Drop for Code {
+    fn drop(&mut self) {
+        let code = (
+            std::mem::take(&mut self.stmts),
+            std::mem::take(&mut self.hoisted),
+        );
+        super::depth::with_room(&self.source, move || drop(code));
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -274,6 +298,9 @@ impl std::fmt::Debug for Shared {
 /// own limit (`JS_STACK`): about 80 calls deep (unoptimized builds take ten
 /// times the stack per call). Expressions may run on a 1 MiB stack.
 const STACK_BUDGET: usize = 256 << 10;
+
+/// The same for what is nested in one statement, or is a long chain.
+const DEEP_BUDGET: usize = 512 << 10;
 
 thread_local! {
     /// The stack address of the thread's outermost compiled evaluation (0:
@@ -1047,6 +1074,11 @@ impl Fast {
     /// and for the parser the kind of token it stopped at (never the
     /// source's own names or text).
     pub(crate) fn build(source: &str) -> Result<Fast, String> {
+        super::depth::with_room(source, || Fast::build_here(source))
+            .unwrap_or_else(|| Err("too deep".into()))
+    }
+
+    fn build_here(source: &str) -> Result<Fast, String> {
         let tokens = lex(source).ok_or("lexer")?;
         let mut p = Parser {
             t: &tokens,
@@ -1078,11 +1110,14 @@ impl Fast {
             return Err(reserved_name.into());
         }
         Ok(Fast {
-            stmts,
             slots: r.names.len(),
             cells: r.cells(),
-            hoisted: r.hoisted,
             reads_others: r.reads_others,
+            code: Arc::new(Code {
+                source: source.into(),
+                stmts,
+                hoisted: r.hoisted,
+            }),
         })
     }
 
@@ -1115,8 +1150,8 @@ impl Fast {
             turns: std::cell::Cell::new(0),
             room: std::cell::Cell::new(ROOM),
         };
-        run.enter(&self.cells, &self.hoisted)?;
-        run.block(&self.stmts)?;
+        run.enter(&self.cells, &self.code.hoisted)?;
+        run.block(&self.code.stmts)?;
         // `__val(r)` of the wrapper, then the JS result's numbers.
         let result = std::mem::replace(&mut run.completion, V::Undef);
         let out = match run.val(result)? {
@@ -3580,6 +3615,16 @@ impl Run<'_> {
             .then_some(())
     }
 
+    /// `None`: nested so deeply that the stack would be full.
+    #[inline(always)]
+    fn has_room(&self) -> Option<()> {
+        let here = 0u8;
+        let used = self
+            .stack_top
+            .saturating_sub(std::ptr::addr_of!(here) as usize);
+        (used <= DEEP_BUDGET).then_some(())
+    }
+
     /// Takes `bytes` of the memory there is for it.
     fn take(&self, bytes: usize) -> Option<()> {
         self.room.set(self.room.get().checked_sub(bytes)?);
@@ -3593,6 +3638,7 @@ impl Run<'_> {
 
     /// Runs `stmts`: how they ended (a `break` or `continue` leaves them).
     fn block(&mut self, stmts: &[Stmt]) -> Option<Flow> {
+        self.has_room()?;
         for s in stmts {
             match s {
                 Stmt::Var(decls) => {
@@ -3608,8 +3654,15 @@ impl Run<'_> {
                     self.eval(e)?;
                 }
                 Stmt::If(c, a, b) => {
-                    let yes = truthy(&self.eval(c)?);
-                    let flow = self.block(if yes { a } else { b })?;
+                    let mut then = a;
+                    let mut otherwise = b;
+                    let mut yes = truthy(&self.eval(c)?);
+                    // (`else if`: a long chain of them is as deep.)
+                    while !yes && let [Stmt::If(c, a, b)] = &otherwise[..] {
+                        (then, otherwise) = (a, b);
+                        yes = truthy(&self.eval(c)?);
+                    }
+                    let flow = self.block(if yes { then } else { otherwise })?;
                     if flow != Flow::Normal {
                         return Some(flow);
                     }
@@ -4442,6 +4495,13 @@ impl Run<'_> {
     }
 
     fn eval(&mut self, e: &Expr) -> Option<V> {
+        self.has_room()?;
+        // Chains are as deep as they are long: they are gone through in
+        // loops, here to the right (`a ? 1 : b ? 2 : …`).
+        let mut e = e;
+        while let Expr::Cond(c, a, b) = e {
+            e = if truthy(&self.eval(c)?) { a } else { b };
+        }
         let env = self.env;
         Some(match e {
             Expr::Num(n) => V::N(*n),
@@ -4656,6 +4716,20 @@ impl Run<'_> {
                 }
             }
             Expr::Not(a) => V::B(!truthy(&self.eval(a)?)),
+            Expr::Bin(_, a, _) if matches!(**a, Expr::Bin(..)) => {
+                let mut rest: SmallVec<[(Op, &Expr); 8]> = SmallVec::new();
+                let mut first = e;
+                while let Expr::Bin(op, a, b) = first {
+                    rest.push((*op, &**b));
+                    first = a;
+                }
+                let mut v = self.eval(first)?;
+                for (op, b) in rest.into_iter().rev() {
+                    let b = self.eval(b)?;
+                    v = self.binary(op, v, b)?;
+                }
+                v
+            }
             Expr::Bin(op, a, b) => {
                 let (a, b) = (self.eval(a)?, self.eval(b)?);
                 self.binary(*op, a, b)?
@@ -4682,17 +4756,27 @@ impl Run<'_> {
                     }
                 }
             }
+            Expr::Logic(_, a, _) if matches!(**a, Expr::Logic(..)) => {
+                let mut rest: SmallVec<[(bool, &Expr); 8]> = SmallVec::new();
+                let mut first = e;
+                while let Expr::Logic(and, a, b) = first {
+                    rest.push((*and, &**b));
+                    first = a;
+                }
+                let mut v = self.eval(first)?;
+                for (and, b) in rest.into_iter().rev() {
+                    if truthy(&v) == and {
+                        v = self.eval(b)?;
+                    }
+                }
+                v
+            }
             Expr::Logic(and, a, b) => {
                 let a = self.eval(a)?;
                 if truthy(&a) == *and { self.eval(b)? } else { a }
             }
-            Expr::Cond(c, a, b) => {
-                if truthy(&self.eval(c)?) {
-                    self.eval(a)?
-                } else {
-                    self.eval(b)?
-                }
-            }
+            // (Above.)
+            Expr::Cond(..) => return None,
             Expr::Index(a, i) => {
                 let a = self.eval(a)?;
                 let i = self.eval(i)?;
