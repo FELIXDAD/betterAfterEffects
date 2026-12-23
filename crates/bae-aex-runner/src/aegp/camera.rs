@@ -233,6 +233,7 @@ mod tests {
                 duration: 10.0,
                 adjustment: true,
                 three_d: true,
+                solid: false,
                 bounds: [0.0, 0.0, 320.0, 180.0],
                 comp_background: [0.0; 3],
                 to_world: Some(IDENTITY),
