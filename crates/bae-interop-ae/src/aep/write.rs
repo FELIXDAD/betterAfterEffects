@@ -68,6 +68,13 @@ const OPTION_GROUPS: [&str; 6] = [
     "ADBE Extrsn Options Group",
     "ADBE Plane Options Group",
 ];
+/// Whether a layer of the record `ldta` is one AE always rasterises
+/// continuously (byte 39, bit 7): of text, shapes or a parametric mesh. No one
+/// can turn it off in AE, which draws no shape layer without it.
+pub(super) fn always_continuous(ldta: &[u8]) -> bool {
+    matches!(ldta.get(131), Some(3 | 4 | 7))
+}
+
 /// The double at `ldta` byte 152 of every camera AE 26.2.1 writes, whatever
 /// the comp's size.
 const CAMERA_152: f64 = f64::from_bits(0x4059_8306_0c18_3062);
@@ -1079,6 +1086,9 @@ impl<'a> Index<'a> {
             "mesh" => 7,
             _ => 0,
         };
+        if always_continuous(&ld) {
+            ld[39] |= 0x80;
+        }
         if let Some(shape) = shape {
             ld[139] = shape as u8;
         }

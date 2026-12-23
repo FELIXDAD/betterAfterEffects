@@ -170,6 +170,7 @@ fn controllers_as_theirs(out: &mut [u8], files: Files<'_>) {
 /// without a range: AE takes the file for damaged or incomplete. It leaves some of
 /// AE's effects without data of their own ([`super::write::new_state`]): AE stops
 /// answering. A comp made between two saves can be without its view records.
+/// Shapes drawn in BAE 0.2.0 are without a switch AE draws none without.
 /// `None` when there is nothing to mend, as in every file of AE's.
 pub fn mended(file: &[u8]) -> Option<Vec<u8>> {
     let chunks = body(file).ok()?;
@@ -242,6 +243,10 @@ fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize, defines:
             out.extend_from_slice(data);
             if id == b"tdmn" {
                 name = data;
+            }
+            if id == b"ldta" && super::write::always_continuous(data) && data[39] & 0x80 == 0 {
+                out[from + 8 + 39] |= 0x80;
+                mended = true;
             }
             let head = Fields(data);
             if id == b"lhd3"
