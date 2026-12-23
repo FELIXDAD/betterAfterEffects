@@ -160,7 +160,7 @@ unsafe extern "C" fn new_from_effect<const DOWN: bool>(
     };
     if !DOWN
         && call.dialog.is_some()
-        && std::ptr::eq(call, effect.cast())
+        && std::ptr::eq(call, crate::host::resolve(effect.cast()))
         && let Some(f) = call.frame.as_ref()
     {
         let mut upstream = options(&f.when, &f.input, f.when.layer.id, 0);
@@ -972,6 +972,17 @@ mod tests {
                 );
                 assert_eq!(*layer.u.ld.data.cast::<u8>().add(1), 60);
                 assert_eq!(crate::host::checkin_param(effect.cast(), &mut layer), 0);
+                // The effect as the plug-in knows it: by what it was handed.
+                let handed = crate::host::handed_for(effect);
+                let mine: ae::AEGP_EffectRefH = (&raw const *handed).cast_mut().cast();
+                let mut upstream = std::ptr::null_mut();
+                assert_eq!(new_from_effect::<false>(0, mine, &mut upstream), ok());
+                assert_eq!(
+                    render_layer_v4(upstream, 0, None, std::ptr::null_mut(), &mut receipt),
+                    ok()
+                );
+                assert_eq!(checkin(receipt), ok());
+                dispose(upstream);
             }
         });
     }
