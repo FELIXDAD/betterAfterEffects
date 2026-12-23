@@ -340,7 +340,7 @@ impl Runtime {
     ) -> Result<Arc<Kernel>, RenderError> {
         let mut pending = self.pending.lock();
         match pending.get(key) {
-            Some(Some(failed)) => return Err(RenderError::Other(failed.clone())),
+            Some(Some(failed)) => return Err(RenderError::Pipeline(failed.clone())),
             Some(None) => return Err(bae_render::warming_up("an effect pipeline")),
             None => {}
         }
@@ -454,7 +454,7 @@ impl Runtime {
         });
         let failed = pollster::block_on(failed.pop());
         if let Some(err) = pollster::block_on(invalid.pop()).or(failed) {
-            return Err(RenderError::Other(format!(
+            return Err(RenderError::Pipeline(format!(
                 "{} ({}): pipeline creation failed: {err}",
                 src.label, src.entry
             )));

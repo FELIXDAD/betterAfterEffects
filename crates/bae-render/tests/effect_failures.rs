@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use bae_model::{EffectDef, PrimPath, Value};
-use bae_render::effect::{effect_failed, effect_short, pictures_used};
+use bae_render::effect::{effect_failed, effect_short, pictures_used, without_pipeline};
 use bae_render::export::{ExportFormat, ExportJob, ExportSettings, export_frames};
 use bae_render::fixture::SceneBuilder;
 use bae_render::{
@@ -39,6 +39,9 @@ impl Effect for Flaky {
         // A picture of a few pixels: there is room for many.
         assert!((1000..usize::MAX).contains(&params.pictures));
         let fail = self.fail.load(Ordering::Relaxed);
+        if fail && self.def.match_name == "test.no-pipeline" {
+            return Err(RenderError::Pipeline("out of memory".into()));
+        }
         if fail {
             effect_failed("Flaky", "SMART_RENDER failed (515)");
         }
@@ -122,6 +125,43 @@ fn a_frame_lists_the_effects_left_out_of_it() {
     assert!(frame.effect_failures.is_empty());
     assert!(frame.effect_shortages.is_empty());
     assert_eq!(pictures_used(&path), None);
+}
+
+/// A driver that makes no pipeline of an effect's shader takes the effect away, not
+/// the picture.
+#[test]
+fn an_effect_without_a_pipeline_leaves_the_layer() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut r = Renderer::new(gpu.clone());
+    let mut effect = flaky(Arc::new(AtomicBool::new(true)));
+    Arc::get_mut(&mut effect).unwrap().def.match_name = "test.no-pipeline".into();
+    r.effects_mut().register(effect);
+    let mut layer = RenderLayer::new(
+        PrimPath::new("/comps/no-pipeline/layers/l").unwrap(),
+        LayerContent::Solid {
+            color: [1.0, 0.0, 0.0, 1.0],
+            width: 16,
+            height: 16,
+        },
+    );
+    layer.effects = vec![RenderEffect {
+        path: PrimPath::new("/comps/no-pipeline/layers/l/effects/x").unwrap(),
+        effect: "test.no-pipeline".into(),
+        enabled: true,
+        params: Vec::new(),
+    }];
+    let mut comp = RenderComp::new(PrimPath::new("/comps/no-pipeline").unwrap(), 16, 16);
+    comp.layers = vec![layer];
+    let frame = r.render_frame(&comp, &RenderRequest::default()).unwrap();
+    assert_eq!(frame.effect_failures.len(), 1);
+    assert_eq!(frame.effect_failures[0].effect, "Flaky");
+    assert_eq!(frame.effect_failures[0].message, "out of memory");
+    assert!(without_pipeline(&comp.layers[0].effects[0].path));
+    let raw = bae_gpu::transfer::read_texture(&gpu, &frame.image.texture).unwrap();
+    let red = half::f16::from_le_bytes(raw.pixel(8, 8)[..2].try_into().unwrap());
+    assert_eq!(red.to_f32(), 1.0);
 }
 
 /// An export lists an effect that made do with fewer pictures once, with the

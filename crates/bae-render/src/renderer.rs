@@ -490,6 +490,8 @@ enum Plan<'a> {
 
 struct Resolver<'a> {
     footage: &'a mut FootageCache,
+    /// The frame's project has 8 or 16 bits per channel: footage is clipped.
+    clips: bool,
     placeholders: &'a mut Placeholders,
     providers: &'a SourceProviders,
     warnings: Vec<String>,
@@ -549,7 +551,8 @@ impl SourceResolver for Resolver<'_> {
             crate::footage::footage_missing(&footage.name, "the file is missing");
             return self.placeholder(footage).map(Some);
         };
-        match self.footage.get(file, footage) {
+        let clips = self.clips && !footage.color.whole;
+        match self.footage.get(file, footage, clips) {
             Ok(Some(source)) => Ok(Some(source)),
             Ok(None) => Err(crate::warming_up("a footage decoder")),
             // Not silently transparent (a codec the system lacks): AE's bars.
@@ -781,7 +784,8 @@ impl Renderer {
         self.footage.library()
     }
 
-    /// Original channel names and picker data for a frame already decoded by this renderer.
+    /// Original channel names and picker data (the file's own numbers) for a
+    /// frame already decoded by this renderer.
     pub fn footage_channels(
         &self,
         footage: &FootageRef,
@@ -928,6 +932,7 @@ impl Renderer {
     ) -> Result<Option<u64>, RenderError> {
         let mut resolver = Resolver {
             footage: &mut self.footage,
+            clips: request.depth.clamps(),
             placeholders: &mut self.placeholders,
             providers: &self.providers,
             warnings: Vec::new(),
@@ -1014,6 +1019,7 @@ impl Renderer {
         let _ = crate::footage::take_footage_failures();
         let mut resolver = Resolver {
             footage: &mut self.footage,
+            clips: request.depth.clamps(),
             placeholders: &mut self.placeholders,
             providers: &self.providers,
             warnings: Vec::new(),
@@ -1047,6 +1053,7 @@ impl Renderer {
         let _ = crate::footage::take_footage_failures();
         let mut resolver = Resolver {
             footage: &mut self.footage,
+            clips: request.depth.clamps(),
             placeholders: &mut self.placeholders,
             providers: &self.providers,
             warnings: Vec::new(),
@@ -1587,6 +1594,7 @@ impl Renderer {
                 Some(at) => {
                     let mut resolver = Resolver {
                         footage: &mut self.footage,
+                        clips: request.depth.clamps(),
                         placeholders: &mut self.placeholders,
                         providers: &self.providers,
                         warnings: Vec::new(),

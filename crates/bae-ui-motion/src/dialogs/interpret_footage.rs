@@ -2,9 +2,9 @@
 //! the Project panel's Interpret Footage button) for the selected footage.
 //! Main Options: Alpha, Frame Rate, Start Timecode, Fields and Pulldown, Other
 //! Options; Color. Alpha (Invert Alpha, Guess), frame rate, pixel aspect
-//! ratio and loop are editable
-//! and go to `footage.interpret` (one undo step); AE's other settings are
-//! shown at their defaults, greyed.
+//! ratio, loop and Interpret As Linear Light are editable and go to
+//! `footage.interpret` (one undo step); AE's other settings are shown at
+//! their defaults, greyed.
 
 use bae_model::{PrimPath, Stage, Value};
 use bae_ui::dialog::{self, Outcome};
@@ -21,6 +21,10 @@ const ALPHA: [(&str, &str); 3] = [
     ("premultiplied", "Premultiplied - Matted With Color:"),
 ];
 
+/// Interpret As Linear Light, in AE's order.
+const LINEAR_LIGHT: [(&str, &str); 3] =
+    [("off", "Off"), ("on", "On"), ("on_32bpc", "On for 32 bpc")];
+
 /// The open Interpret Footage dialog.
 #[derive(Clone, Debug)]
 pub struct InterpretFootage {
@@ -30,6 +34,8 @@ pub struct InterpretFootage {
     alpha: String,
     matte: [f64; 4],
     invert: bool,
+    /// Interpret As Linear Light ([`LINEAR_LIGHT`]).
+    linear: String,
     /// The file's rate, and whether an assumed one is in use.
     file_fps: f64,
     assume: bool,
@@ -81,6 +87,10 @@ impl InterpretFootage {
                 _ => [0.0, 0.0, 0.0, 1.0],
             },
             invert: get("invert_alpha").and_then(|v| v.as_bool()) == Some(true),
+            linear: match get("linear_light") {
+                Some(Value::Enum(l) | Value::String(l)) => l,
+                _ => "on_32bpc".into(),
+            },
             assume: file_fps.is_some_and(|f| (f - fps).abs() > 1e-6),
             file_fps: file_fps.unwrap_or(fps),
             fps,
@@ -97,6 +107,7 @@ impl InterpretFootage {
             "alpha_mode": self.alpha,
             "premultiply_color": self.matte,
             "invert_alpha": self.invert && self.alpha != "ignore",
+            "linear_light": self.linear,
             "pixel_aspect": self.pixel_aspect,
             "loop_count": self.loops.round().max(1.0) as i64,
         });
@@ -214,7 +225,13 @@ impl InterpretFootage {
             let label = tr("Interpret As Linear Light:");
             let column = dialog::widest(ui, &[label]);
             dialog::row(ui, column, label, |ui| {
-                dialog::fixed_dropdown(ui, "linear", tr("On for 32 bpc"), 160.0);
+                let items = LINEAR_LIGHT.map(|(_, name)| Some(tr(name)));
+                let current = LINEAR_LIGHT.iter().position(|(l, _)| *l == self.linear);
+                let shown = tr(LINEAR_LIGHT[current.unwrap_or(2)].1);
+                let menu = menu_dropdown(ui, id.with("linear"), shown, &items, 160.0, label);
+                if let Some(i) = menu {
+                    self.linear = LINEAR_LIGHT[i].0.to_owned();
+                }
             });
         }
         fields::buttons(ui, true)
@@ -363,6 +380,8 @@ pub(crate) const STRINGS: &[&str] = &[
     "Preserve RGB (Disable Color Management Conversions for This Item)",
     "Interpret As Linear Light:",
     "On for 32 bpc",
+    "On",
+    "Off",
 ];
 
 #[cfg(test)]
@@ -422,6 +441,27 @@ mod tests {
         assert_eq!(dialog.settings()["invert_alpha"], json!(true));
         dialog.alpha = "ignore".into();
         assert_eq!(dialog.settings()["invert_alpha"], json!(false));
+    }
+
+    /// Interpret As Linear Light: "On for 32 bpc" unless the item says so.
+    #[test]
+    fn linear_light_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut stage, reg, author, item) = imported(dir.path());
+        let mut dialog = InterpretFootage::new(&stage, std::slice::from_ref(&item)).unwrap();
+        assert_eq!(dialog.linear, "on_32bpc");
+        dialog.linear = "off".into();
+        let mut params = dialog.settings();
+        params["items"] = json!([item]);
+        reg.execute(&mut stage, &author, "footage.interpret", params)
+            .unwrap();
+        let dialog = InterpretFootage::new(&stage, std::slice::from_ref(&item)).unwrap();
+        assert_eq!(dialog.linear, "off");
+        let color = bae_render::input::FootageColor::of(&stage, &item);
+        assert_eq!(
+            color.interpretation.linear_light,
+            bae_color::LinearLight::Off
+        );
     }
 
     /// AE: Guess reads the footage's pixels. A colour brighter than its alpha
