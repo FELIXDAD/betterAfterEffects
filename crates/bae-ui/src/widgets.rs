@@ -915,7 +915,8 @@ pub fn field_frame(p: &egui::Painter, rect: Rect, hovered: bool, enabled: bool) 
     }
 }
 
-/// Dark rounded field with a chevron, opening a list of choices.
+/// Dark rounded field with a chevron, opening a list of choices. An item "(-"
+/// is a divider, counted like the others (AE's popups).
 pub fn dropdown(
     ui: &mut Ui,
     id_salt: impl std::hash::Hash + std::fmt::Debug,
@@ -964,7 +965,10 @@ pub(crate) fn dropdown_with_source(
             .width(width.max(DROPDOWN_MENU_WIDTH))
             .show(|ui| {
                 let lines = || {
-                    let lines: Vec<Option<&str>> = items.iter().map(|i| Some(*i)).collect();
+                    let lines: Vec<Option<&str>> = items
+                        .iter()
+                        .map(|i| (!i.starts_with("(-")).then_some(*i))
+                        .collect();
                     crate::native_menu::list(&lines, Some(*selected))
                 };
                 match crate::native_menu::instead_of_popup(ui, id, below, lines) {
@@ -975,6 +979,10 @@ pub(crate) fn dropdown_with_source(
                     }
                 }
                 for (i, item) in items.iter().enumerate() {
+                    if item.starts_with("(-") {
+                        ui.separator();
+                        continue;
+                    }
                     let response = ui.selectable_label(i == *selected, *item);
                     if let Some(class) = source(i) {
                         crate::a11y::value_source(&response, class);
@@ -1601,6 +1609,27 @@ pub fn clipped_text(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// AE counts the dividers of its popups: the choice after one keeps its
+    /// number, and the divider itself is no choice.
+    #[test]
+    fn a_dropdowns_divider_counts_but_is_no_choice() {
+        use egui_kittest::kittest::Queryable as _;
+        let mut h = egui_kittest::Harness::new_ui_state(
+            |ui, selected: &mut usize| {
+                let items = ["Normal", "(-", "Multiply"];
+                dropdown(ui, "mode", selected, &items, 140.);
+            },
+            0,
+        );
+        h.run();
+        h.get_by_value("Normal").click();
+        h.run();
+        assert!(h.query_by_label("(-").is_none());
+        h.get_by_label("Multiply").click();
+        h.run();
+        assert_eq!(*h.state(), 2);
+    }
 
     #[test]
     fn dragged_values_lose_float_noise_but_keep_typed_digits() {
