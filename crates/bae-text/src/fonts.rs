@@ -228,6 +228,26 @@ fn face_of(family: &str, info: &fontique::FontInfo, postscript_name: String) -> 
     }
 }
 
+/// Whether every face of the font file `data` has the sizes it is laid out
+/// with: the units of its em, its horizontal metrics.
+fn usable(data: &[u8]) -> bool {
+    use skrifa::raw::{FileRef, TableProvider};
+    let fonts: Vec<_> = match FileRef::new(data) {
+        Ok(FileRef::Font(font)) => vec![Ok(font)],
+        Ok(FileRef::Collection(fonts)) => fonts.iter().collect(),
+        Err(_) => return false,
+    };
+    !fonts.is_empty()
+        && fonts.into_iter().all(|font| {
+            font.is_ok_and(|font| {
+                let em = font.head().map(|head| head.units_per_em());
+                em.is_ok_and(|em| (16..=16384).contains(&em))
+                    && font.hhea().is_ok()
+                    && font.hmtx().is_ok()
+            })
+        })
+}
+
 /// The faces of `info`, whose file is `data`: the named instances of a
 /// variable font, else the one it is.
 fn faces_of(family: &str, info: &fontique::FontInfo, data: &[u8]) -> Vec<FontFace> {
@@ -543,6 +563,11 @@ impl FontSystem {
 
     /// Adds font files (TTF/OTF/TTC data); returns the faces they contain.
     pub fn register_font_data(&mut self, data: Vec<u8>) -> Vec<FontFace> {
+        // A damaged file is not a font: without its sizes every advance would
+        // be infinite.
+        if !usable(&data) {
+            return Vec::new();
+        }
         let blob = Blob::new(Arc::new(data));
         let registered = self.fcx.collection.register_fonts(blob, None);
         self.resolved.clear();
