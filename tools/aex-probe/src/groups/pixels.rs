@@ -70,20 +70,19 @@ pub fn ask(m: &mut Moment<'_>) {
                 say!(say, "PF_SmartRenderExtra.checkout_output", "{err}");
                 seen.push(("output".into(), w));
             }
-            for id in [401] {
-                let err = (*x.cb).checkin_layer_pixels.unwrap()((*i).effect_ref, id);
-                say!(
-                    say,
-                    format!("PF_SmartRenderExtra.checkin_layer_pixels|{id}"),
-                    "{err}"
-                );
-            }
         } else if m.is(ae::PF_Cmd_RENDER as u32) || m.is(ae::PF_Cmd_FRAME_SETUP as u32) {
             seen.push(("input".into(), &raw const (**m.params).u.ld));
             seen.push(("output".into(), m.output));
         }
         let seen: Vec<_> = seen.iter().map(|(n, w)| (n.as_str(), *w)).collect();
         frame(i, &seen, &mut say);
+        if m.is(ae::PF_Cmd_SMART_RENDER as u32) {
+            // After its world was looked at: it is gone with this.
+            let x = &*m.extra.cast::<ae::PF_SmartRenderExtra>();
+            let err = (*x.cb).checkin_layer_pixels.unwrap()((*i).effect_ref, 401);
+            let key = "PF_SmartRenderExtra.checkin_layer_pixels|401";
+            say!(say, key, "{err}");
+        }
         // The functions do the same in every frame, but for the quality.
         let once =
             m.is(ae::PF_Cmd_SMART_RENDER as u32) && m.depth == Some(32) && m.i.current_time == 0;
