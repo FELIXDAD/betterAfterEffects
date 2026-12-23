@@ -1,7 +1,12 @@
-//! Mask execution (see [`crate::mask`]): every mask of a frame is rasterised and
-//! feathered in shared atlas pages, so the whole frame's masks cost three render
+//! Mask execution (see [`crate::mask`]): the masks of a frame are rasterised and
+//! feathered in shared atlas pages, so all masks of a page cost three render
 //! passes (coverage, resolve + horizontal feather, vertical feather) plus one
 //! accumulator pass for layers with several masks – instead of three per mask.
+//!
+//! Every mask of the frame is drawn before its first node. Those of many large
+//! layers would take more memory than the layers themselves: a frame with more
+//! than is kept for the next ([`stay`]) draws each part's masks with that part
+//! ([`super::steps`]), and their pages are free again after it.
 //!
 //! Each raster (and each accumulator) is a region of a page with a one-texel
 //! zero gutter around it; draws are scissored to their region and reads stay in
@@ -52,9 +57,22 @@ struct Place {
     size: [u32; 2],
 }
 
+/// Most texels of a page, unless one region has more. What a page is drawn
+/// through (coverage, resolve) takes three times its memory, and is made once
+/// for all pages.
+const MAX_PAGE_TEXELS: u64 = 4096 * 4096;
+
+/// [`MAX_PAGE_TEXELS`]; fewer in tests that draw small frames in parts.
+pub(super) fn page_texels() -> u64 {
+    crate::testing::frame_budget().map_or(MAX_PAGE_TEXELS, |bytes| {
+        (bytes / 24).clamp(256 * 256, MAX_PAGE_TEXELS)
+    })
+}
+
 /// Shelf packing (tallest first) with a one-texel gutter around every region.
-/// Returns the places (in input order) and the page sizes.
-fn pack(sizes: &[[u32; 2]], limit: u32) -> (Vec<Place>, Vec<[u32; 2]>) {
+/// Returns the places (in input order) and the page sizes (all as wide), of
+/// `most` texels each unless one region has more.
+fn pack(sizes: &[[u32; 2]], limit: u32, most: u64) -> (Vec<Place>, Vec<[u32; 2]>) {
     let mut order: Vec<usize> = (0..sizes.len()).collect();
     order.sort_by_key(|&i| std::cmp::Reverse(sizes[i][1]));
     let max_w = sizes.iter().map(|s| s[0]).max().unwrap_or(1);
@@ -62,10 +80,13 @@ fn pack(sizes: &[[u32; 2]], limit: u32) -> (Vec<Place>, Vec<[u32; 2]>) {
         .iter()
         .map(|s| f64::from(s[0] + 1) * f64::from(s[1] + 1))
         .sum();
-    let width = (area.sqrt().ceil() as u32)
+    let width = (area.min(most as f64).sqrt().ceil() as u32)
         .max(max_w + 2)
         .max(256)
         .min(limit);
+    let max_h = sizes.iter().map(|s| s[1]).max().unwrap_or(1);
+    let height = (most / u64::from(width)) as u32;
+    let height = height.max(max_h + 2).min(limit);
     let mut places = vec![Place::default(); sizes.len()];
     let mut pages = vec![[width, 1u32]];
     let (mut x, mut y, mut shelf) = (1u32, 1u32, 0u32);
@@ -76,7 +97,7 @@ fn pack(sizes: &[[u32; 2]], limit: u32) -> (Vec<Place>, Vec<[u32; 2]>) {
             x = 1;
             shelf = 0;
         }
-        if y + h + 1 > limit {
+        if y + h + 1 > height {
             pages.push([width, 1]);
             x = 1;
             y = 1;
@@ -148,30 +169,65 @@ fn part_of(node: &MaskNode, r: &MaskRaster, place: &Place) -> Option<Place> {
     Some(part)
 }
 
-/// Encodes every mask node of `graph`; returns their outputs by node index.
+/// The texels a mask node takes: those of its rasters and, with several, of what
+/// they are merged into (a part's rasters are all drawn before that).
+pub(super) fn texels_of(node: &MaskNode) -> u64 {
+    let area = |[w, h]: [u32; 2]| u64::from(w) * u64::from(h);
+    let rasters = node.rasters.iter().map(|r| area(r.texels())).sum();
+    let [x0, y0, x1, y1] = node.window;
+    match node.is_single() {
+        true => rasters,
+        false => rasters + area([x1 - x0, y1 - y0]),
+    }
+}
+
+/// The texels of a mask node's largest raster.
+pub(super) fn largest_texels(node: &MaskNode) -> u64 {
+    let area = |r: &MaskRaster| r.texels().map(u64::from).iter().product();
+    node.rasters.iter().map(area).max().unwrap_or(0)
+}
+
+/// Whether the frame's masks are few enough to be drawn all at once and kept
+/// for the next frame ([`Kept`]).
+pub(super) fn stay(graph: &RenderGraph, needed: &[bool]) -> bool {
+    let texel = u64::from(MASK_FORMAT.block_copy_size(None).unwrap_or(2));
+    let bytes: u64 = (graph.nodes.iter().zip(needed))
+        .filter(|(_, needed)| **needed)
+        .map(|(node, _)| match &node.kind {
+            NodeKind::Mask(m) => texels_of(m) * texel,
+            _ => 0,
+        })
+        .sum();
+    // Tests draw small frames in parts.
+    let most = crate::testing::frame_budget().unwrap_or(MAX_KEPT_BYTES);
+    bytes <= most.min(MAX_KEPT_BYTES)
+}
+
+/// Encodes the mask nodes `nodes` of `graph`: their images are then in
+/// [`ExecCtx::mask_outs`]. `stay`: they are all of the frame's, and kept for
+/// the next.
 pub(super) fn encode(
     ctx: &mut ExecCtx<'_>,
     encoder: &mut wgpu::CommandEncoder,
     pool: &mut TexturePool,
     buffers: &mut MaskBuffers,
     graph: &RenderGraph,
-    needed: &[bool],
-) -> Result<Vec<Option<MaskOut>>, RenderError> {
-    let mut outs: Vec<Option<MaskOut>> = vec![None; graph.nodes.len()];
-    let nodes: Vec<(usize, &MaskNode)> = graph
-        .nodes
-        .iter()
-        .enumerate()
-        .filter_map(|(i, n)| match &n.kind {
-            NodeKind::Mask(m) if !m.rasters.is_empty() && needed[i] => Some((i, m)),
+    nodes: impl Iterator<Item = usize>,
+    stay: bool,
+) -> Result<(), RenderError> {
+    let nodes: Vec<(usize, &MaskNode)> = nodes
+        .filter_map(|i| match &graph.nodes[i].kind {
+            NodeKind::Mask(m) if !m.rasters.is_empty() => Some((i, m)),
             _ => None,
         })
         .collect();
-    buffers.drawn = 0;
-    buffers.reused = 0;
     if nodes.is_empty() {
-        buffers.kept = None;
-        return Ok(outs);
+        return Ok(());
+    }
+    let batch = buffers.batches;
+    buffers.batches += 1;
+    if buffers.records.len() == batch {
+        buffers.records.push(Default::default());
     }
     let gpu = ctx.gpu.clone();
     let device = gpu.device();
@@ -186,7 +242,7 @@ pub(super) fn encode(
         .iter()
         .map(|(_, r)| r.texels().map(|v| v.clamp(1, limit - 2)))
         .collect();
-    let (places, pages) = pack(&sizes, limit);
+    let (places, pages) = pack(&sizes, limit, page_texels());
     let page_image = |pool: &mut TexturePool, format, size: [u32; 2]| {
         pool.acquire_texels(
             device,
@@ -243,12 +299,16 @@ pub(super) fn encode(
         None => vec![None; rasters.len()],
     };
     let fresh: Vec<bool> = reuse.iter().map(Option::is_none).collect();
-    // Pages with a raster to draw, and those keeping some of their texels.
+    // Pages with a raster to draw, those with one feathered from top to bottom
+    // (on the others that pass would change nothing), and those keeping some
+    // of their texels.
     let mut dirty = vec![false; pages.len()];
+    let mut soft = vec![false; pages.len()];
     let mut keeps = vec![false; pages.len()];
-    for (place, fresh) in places.iter().zip(&fresh) {
+    for ((place, fresh), (_, r)) in places.iter().zip(&fresh).zip(&rasters) {
         if *fresh {
             dirty[place.page] = true;
+            soft[place.page] |= kernel_radius(r.sigma[1]) > 0;
         } else if in_place {
             keeps[place.page] = true;
         }
@@ -263,17 +323,23 @@ pub(super) fn encode(
             (feathered, None)
         }
     };
-    let mut accum = Vec::with_capacity(pages.len());
-    let mut resolved = Vec::with_capacity(pages.len());
-    for (size, dirty) in pages.iter().zip(&dirty) {
-        if *dirty {
-            accum.push(Some(page_image(pool, MASK_ACCUM_FORMAT, *size)?));
-            resolved.push(Some(page_image(pool, MASK_FORMAT, *size)?));
-        } else {
-            accum.push(None);
-            resolved.push(None);
+    // What the pages are drawn through, one after the other.
+    let height = (pages.iter().zip(&dirty))
+        .filter(|(_, dirty)| **dirty)
+        .map(|(size, _)| size[1])
+        .max();
+    let through = match height {
+        Some(height) => {
+            let size = [pages[0][0], height];
+            let accum = page_image(pool, MASK_ACCUM_FORMAT, size)?;
+            let resolved = match soft.contains(&true) {
+                true => Some(page_image(pool, MASK_FORMAT, size)?),
+                false => None,
+            };
+            Some((accum, resolved))
         }
-    }
+        None => None,
+    };
 
     // Edges (atlas texels) and pass records. Outline tiles draw with the
     // edges; the segments they test follow all draws in the buffer.
@@ -290,7 +356,7 @@ pub(super) fn encode(
         .zip(&fresh)
         .filter(|(_, fresh)| **fresh)
     {
-        let accum = accum[place.page].as_ref().expect("a dirty page");
+        let (accum, _) = through.as_ref().expect("a dirty page");
         let [ox, oy] = place.origin.map(|v| v as f32);
         let lo = [r.window[0] as f32, r.window[1] as f32];
         let size = {
@@ -395,7 +461,7 @@ pub(super) fn encode(
             [x1 - x0, y1 - y0].map(|v| v.clamp(1, limit - 2))
         })
         .collect();
-    let (acc_places, acc_pages) = pack(&acc_sizes, limit);
+    let (acc_places, acc_pages) = pack(&acc_sizes, limit, page_texels());
     let acc_pages = if multi.is_empty() {
         Vec::new()
     } else {
@@ -490,7 +556,7 @@ pub(super) fn encode(
                 ..MaskPassData::default()
             });
         }
-        outs[*n] = Some(MaskOut {
+        ctx.mask_outs[*n] = Some(MaskOut {
             image: acc_images[place.page].clone(),
             origin: [ax, ay],
             texels: place.size.map(f64::from),
@@ -500,8 +566,8 @@ pub(super) fn encode(
         });
     }
     for ((n, r), place) in rasters.iter().zip(&places) {
-        if outs[*n].is_none() {
-            outs[*n] = Some(MaskOut {
+        if ctx.mask_outs[*n].is_none() {
+            ctx.mask_outs[*n] = Some(MaskOut {
                 image: feathered[place.page].clone(),
                 origin: place.origin.map(f64::from),
                 texels: place.size.map(f64::from),
@@ -520,16 +586,17 @@ pub(super) fn encode(
 
     // Upload.
     let queue = gpu.queue();
-    let edge_buffer = buffers
-        .edges
+    // (Of its own for every batch: what is written goes before the next
+    // submission, whichever batch it is for.)
+    let [edge_buffer, pass_buffer] = &mut buffers.records[batch];
+    let edge_buffer = edge_buffer
         .ensure(
             device,
             "bae-render.mask-edges",
             (edges.len() * std::mem::size_of::<EdgeData>()) as u64,
         )
         .clone();
-    let pass_buffer = buffers
-        .passes
+    let pass_buffer = pass_buffer
         .ensure(
             device,
             "bae-render.mask-passes",
@@ -640,8 +707,8 @@ pub(super) fn encode(
         }
     };
     for page in 0..pages.len() {
-        match (&accum[page], &resolved[page]) {
-            (Some(accum), Some(resolved)) => {
+        match &through {
+            Some((accum, resolved)) if dirty[page] => {
                 run(
                     ctx,
                     encoder,
@@ -656,27 +723,30 @@ pub(super) fn encode(
                     .iter()
                     .map(|d| Draw { source: 0, ..*d })
                     .collect();
-                run(
-                    ctx,
-                    encoder,
-                    resolved,
-                    &[&accum.view],
-                    &dummy,
-                    &h,
-                    false,
-                    false,
-                );
-                let v: Vec<Draw> = v_draws[page]
-                    .iter()
-                    .map(|d| Draw { source: 0, ..*d })
-                    .collect();
+                let mut last = (&accum.view, h);
+                if soft[page]
+                    && let Some(resolved) = resolved
+                {
+                    run(
+                        ctx,
+                        encoder,
+                        resolved,
+                        &[&accum.view],
+                        &dummy,
+                        &last.1,
+                        false,
+                        false,
+                    );
+                    let v = v_draws[page].iter().map(|d| Draw { source: 0, ..*d });
+                    last = (&resolved.view, v.collect());
+                }
                 run(
                     ctx,
                     encoder,
                     &feathered[page],
-                    &[&resolved.view],
+                    &[last.0],
                     &dummy,
-                    &v,
+                    &last.1,
                     false,
                     keeps[page],
                 );
@@ -778,12 +848,14 @@ pub(super) fn encode(
 
     // Keep this frame's inputs, and its pages while rasters are reused.
     let drawn = fresh.iter().filter(|f| **f).count();
-    buffers.drawn = drawn;
-    buffers.reused = rasters.len() - drawn;
-    let (kept, short) = Kept::new(inputs, places, pages, feathered, charge, idle);
-    buffers.kept = Some(kept);
-    buffers.short = short;
-    Ok(outs)
+    buffers.drawn += drawn;
+    buffers.reused += rasters.len() - drawn;
+    if stay {
+        let (kept, short) = Kept::new(inputs, places, pages, feathered, charge, idle);
+        buffers.kept = Some(kept);
+        buffers.short = short;
+    }
+    Ok(())
 }
 
 /// Bytes of a feathered mask page.
@@ -959,7 +1031,7 @@ mod tests {
     #[test]
     fn packing_keeps_gutters_and_spills_into_pages() {
         let sizes = [[100, 50], [30, 80], [100, 50], [10, 10]];
-        let (places, pages) = pack(&sizes, 8192);
+        let (places, pages) = pack(&sizes, 8192, MAX_PAGE_TEXELS);
         assert_eq!(pages.len(), 1);
         for (i, a) in places.iter().enumerate() {
             assert!(a.origin[0] >= 1 && a.origin[1] >= 1);
@@ -974,8 +1046,14 @@ mod tests {
                 assert!(apart, "{a:?} {b:?}");
             }
         }
-        let (places, pages) = pack(&[[200, 150]; 3], 320);
+        let (places, pages) = pack(&[[200, 150]; 3], 320, MAX_PAGE_TEXELS);
         assert!(pages.len() >= 2, "{pages:?}");
         assert!(places.iter().all(|p| p.origin[1] + p.size[1] < 320));
+        // Many: pages of as many texels, or as large as one that has more.
+        let (_, pages) = pack(&[[900, 500]; 40], 16384, 2 << 20);
+        assert!(pages.len() > 8);
+        assert!(pages.iter().all(|[w, h]| w * h <= 2 << 20), "{pages:?}");
+        let (_, pages) = pack(&[[3000, 2000]; 2], 16384, 2 << 20);
+        assert_eq!(pages, [[3002, 2002]; 2]);
     }
 }
