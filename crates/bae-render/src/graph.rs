@@ -1755,6 +1755,9 @@ fn asked_for_in_3d(layer: &Rect, scale: f64) -> IRect {
     IRect::new(x0, y0, x1, y1)
 }
 
+/// What AE asks for around a comp is at least this wide (64 × 40: 6 and 5 pixels).
+const LEAST_BEYOND: f64 = 5.0;
+
 /// What AE 26.2.1 asks a plug-in for: the comp and `beyond` of its size around it, in
 /// the pixels of a layer drawn at `transform`; a pixel more unless the layer lies as the
 /// comp. The same whatever of it the layer covers. (`canvas`: what of the comp is drawn.)
@@ -1770,7 +1773,8 @@ fn asked_for(
         return None;
     }
     let [w, h] = [comp.width, comp.height].map(|n| f64::from(n) / scale);
-    let (x, y, c) = (beyond * w, beyond * h, canvas.to_rect());
+    let [x, y] = [w, h].map(|n| (beyond * n).max(LEAST_BEYOND));
+    let c = canvas.to_rect();
     let asked = Rect::new(
         c.x0 - x,
         c.y0 - y,

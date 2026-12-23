@@ -603,7 +603,12 @@ fn a_plug_in_is_told_where_the_comp_is_on_its_layer() {
         Arc::default(),
         Arc::clone(&told),
     )));
-    let mut ask = |[w, h]: [u32; 2], scale: [f64; 2], turned: f64, at: [f64; 2], every: u32| {
+    let mut ask_in = |size: [u32; 2],
+                      [w, h]: [u32; 2],
+                      scale: [f64; 2],
+                      turned: f64,
+                      at: [f64; 2],
+                      every: u32| {
         let mut layer = solid("a", RED);
         layer.content = LayerContent::Solid {
             color: RED,
@@ -625,7 +630,7 @@ fn a_plug_in_is_told_where_the_comp_is_on_its_layer() {
             enabled: true,
             params: Vec::new(),
         }];
-        let mut comp = RenderComp::new(p("/comps/main"), 320, 180);
+        let mut comp = RenderComp::new(p("/comps/main"), size[0], size[1]);
         comp.layers = vec![layer];
         let request = RenderRequest {
             resolution: bae_render::Resolution::Custom(every),
@@ -636,6 +641,10 @@ fn a_plug_in_is_told_where_the_comp_is_on_its_layer() {
         [r.x0, r.y0, r.x1, r.y1]
     };
     let (one, middle) = ([1.0; 2], [160.0, 90.0]);
+    let small = ask_in([64, 40], [64, 40], one, 0.0, [32.0, 20.0], 1);
+    assert_eq!(small, [-6, -5, 70, 45], "5 pixels at least");
+    let mut ask =
+        |size, scale, turned, at, every| ask_in([320, 180], size, scale, turned, at, every);
     assert_eq!(ask([320, 180], one, 0.0, middle, 1), [-32, -18, 352, 198]);
     assert_eq!(ask([320, 180], one, 0.0, middle, 2), [-16, -9, 176, 99]);
     assert_eq!(ask([320, 180], one, 0.0, middle, 3), [-10, -6, 117, 66]);
