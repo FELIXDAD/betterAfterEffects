@@ -112,3 +112,4 @@ callback	in_data->utils	iterate_origin_non_clip_src	20-aex-compat: samples and i
 callback	in_data->utils	iterate_origin_non_clip_src16	20-aex-compat: samples and iterate origins
 callback	in_data->utils	iterate_lut	20-aex-compat: samples and iterate origins
 callback	in_data->utils	iterate_generic	20-aex-compat: samples and iterate origins
+callback	in_data->utils	get_callback_addr	20-aex-compat: samples and iterate origins
