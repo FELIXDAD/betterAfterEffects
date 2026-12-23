@@ -15,9 +15,10 @@ pub(crate) const EMOJI: &str = "EmojiOneColor";
 
 /// Gives each character of `doc` the font it is drawn with, by its PostScript
 /// name ([`FontSystem::postscript_name`]): one its own font has no glyph for
-/// (Chinese in Arial) the font BAE shows it with. After Effects does that as
-/// one types, and draws nothing for such a character in a file. Names of
-/// fonts that are not installed stay as they are and go to `missing`.
+/// (Chinese in Arial) the font BAE shows it with, and the faux styles it shows
+/// it in where that font is not as bold or slanted (Arial Bold). After Effects
+/// finds a font as one types, and draws nothing for such a character in a file.
+/// Names of fonts that are not installed stay as they are and go to `missing`.
 pub fn name_fonts(fonts: &mut FontSystem, doc: &mut TextDocument, mut missing: impl FnMut(&str)) {
     let runs = doc.runs.iter_mut().map(|r| &mut r.style);
     for style in std::iter::once(&mut doc.style).chain(runs) {
@@ -49,7 +50,11 @@ pub fn name_fonts(fonts: &mut FontSystem, doc: &mut TextDocument, mut missing: i
     let mut whole = doc.clone();
     whole.box_size = None;
     let layout = layout_text(fonts, &whole);
-    let mut names: Vec<Option<String>> = vec![None; chars.len()];
+    let mut names: Vec<Option<(String, [bool; 2])>> = vec![None; chars.len()];
+    let mut faux = vec![[false; 2]; chars.len()];
+    for f in &layout.faux {
+        faux[f.source.clone()].fill([f.bold, f.italic]);
+    }
     for run in &layout.runs {
         let Some(name) = postscript_name(run.font.data.as_ref(), run.font.index) else {
             continue;
@@ -61,7 +66,7 @@ pub fn name_fonts(fonts: &mut FontSystem, doc: &mut TextDocument, mut missing: i
             let drawn = layout.chars.get(glyph.char_index);
             for i in drawn.into_iter().flat_map(|c| c.source.clone()) {
                 if lacking.get(i) == Some(&true) {
-                    names[i] = Some(name.clone());
+                    names[i] = Some((name.clone(), faux[i]));
                 }
             }
         }
@@ -76,8 +81,12 @@ pub fn name_fonts(fonts: &mut FontSystem, doc: &mut TextDocument, mut missing: i
     while start < names.len() {
         let same = names[start..].iter().take_while(|n| **n == names[start]);
         let end = start + same.count();
-        if let Some(name) = names[start].take() {
-            doc.edit_styles(start..end, |style| style.font.clone_from(&name));
+        if let Some((name, [bold, italic])) = names[start].take() {
+            doc.edit_styles(start..end, |style| {
+                style.font.clone_from(&name);
+                style.faux_bold |= bold;
+                style.faux_italic |= italic;
+            });
         }
         start = end;
     }
@@ -122,16 +131,33 @@ mod tests {
     use super::*;
 
     /// Every character is under a font that has it, with all else of its style
-    /// as it was; what the text's own font has stays there.
+    /// as it was; what the text's own font has stays there. A font that is not
+    /// as bold or slanted has faux styles for it, and all is drawn as it was.
     #[test]
     fn characters_are_under_fonts_that_have_them() {
         let mut fonts = FontSystem::new();
-        if fonts.postscript_name("Arial").is_none() {
-            return;
+        for (font, own) in [
+            ("Arial", "ArialMT"),
+            ("Arial-BoldMT", "Arial-BoldMT"),
+            ("Arial-ItalicMT", "Arial-ItalicMT"),
+            ("Arial-BoldItalicMT", "Arial-BoldItalicMT"),
+        ] {
+            if fonts.postscript_name(font).as_deref() == Some(own) {
+                named_as_drawn(&mut fonts, font, own);
+            }
         }
+
+        let mut doc = TextDocument::new("Ab", "No Such Font 26", 40.0);
+        let mut missing = Vec::new();
+        name_fonts(&mut fonts, &mut doc, |font| missing.push(font.to_owned()));
+        assert_eq!(missing, ["No Such Font 26"]);
+        assert_eq!(doc, TextDocument::new("Ab", "No Such Font 26", 40.0));
+    }
+
+    fn named_as_drawn(fonts: &mut FontSystem, font: &str, own: &str) {
         let text = "中文 Ab👍🏽，é\n한국어 かなไทย مرحبا";
         let chars: Vec<char> = text.chars().collect();
-        let mut doc = TextDocument::new(text, "Arial", 40.0);
+        let mut doc = TextDocument::new(text, font, 40.0);
         doc.box_size = Some([60.0, 50.0]);
         // Styles that change within a word and within what one font has.
         for (range, size) in [(1..4, 20.0), (11..13, 31.0), (14..17, 55.0)] {
@@ -144,17 +170,20 @@ mod tests {
             });
         }
         let before = doc.clone();
-        name_fonts(&mut fonts, &mut doc, |font| panic!("{font}"));
+        name_fonts(fonts, &mut doc, |font| panic!("{font}"));
         for (i, ch) in chars.iter().enumerate() {
             let font = doc.style_at(i).font.as_str();
-            let missing = fonts.without_glyph("ArialMT", &[*ch]);
-            assert_eq!(font == "ArialMT", missing.is_empty(), "{ch}: {font}");
+            let missing = fonts.without_glyph(own, &[*ch]);
+            assert_eq!(font == own, missing.is_empty(), "{ch}: {font}");
             assert!(!font.starts_with('.'), "{font}");
             let without = fonts.without_glyph(font, &[*ch]);
             assert!(without.is_empty(), "{ch} in {font}");
             assert_eq!(font == EMOJI, "👍🏽".contains(*ch), "{ch}: {font}");
             let mut style = doc.style_at(i).clone();
             style.font.clone_from(&before.style_at(i).font);
+            if font != own {
+                (style.faux_bold, style.faux_italic) = (false, false);
+            }
             assert_eq!(&style, before.style_at(i), "{ch}");
         }
         // The fonts Chinese falls back to: not the interface's.
@@ -163,7 +192,7 @@ mod tests {
         } else {
             "PingFangSC-Regular"
         };
-        if fonts.postscript_name(chinese).is_some() {
+        if own == "ArialMT" && fonts.postscript_name(chinese).is_some() {
             assert_eq!(doc.style.font, chinese);
         }
         // It is drawn as it was, where the font After Effects has is not here too.
@@ -175,15 +204,16 @@ mod tests {
             for run in &layout.runs {
                 let font = postscript_name(run.font.data.as_ref(), run.font.index);
                 let font = font.and_then(|name| for_after_effects(fonts, &name));
+                let faux = [run.embolden, run.skew_degrees].map(|v| (v * 100.0) as i64);
                 for g in &run.glyphs {
                     let at = [g.x, g.y].map(|v| (v * 100.0).round() as i64);
-                    glyphs.push((g.char_index, g.id, at, font.clone()));
+                    glyphs.push((g.char_index, g.id, at, faux, font.clone()));
                 }
             }
             glyphs.sort();
             glyphs
         };
-        let (was, is) = (drawn(&mut fonts, &before), drawn(&mut fonts, &doc));
+        let (was, is) = (drawn(fonts, &before), drawn(fonts, &doc));
         assert!(was.len() > 15);
         for (was, is) in was.iter().zip(&is) {
             assert_eq!(was, is);
@@ -191,13 +221,7 @@ mod tests {
         assert_eq!(was.len(), is.len());
         // The same again: nothing is left to do.
         let named = doc.clone();
-        name_fonts(&mut fonts, &mut doc, |font| panic!("{font}"));
+        name_fonts(fonts, &mut doc, |font| panic!("{font}"));
         assert_eq!(doc, named);
-
-        let mut doc = TextDocument::new("Ab", "No Such Font 26", 40.0);
-        let mut missing = Vec::new();
-        name_fonts(&mut fonts, &mut doc, |font| missing.push(font.to_owned()));
-        assert_eq!(missing, ["No Such Font 26"]);
-        assert_eq!(doc, TextDocument::new("Ab", "No Such Font 26", 40.0));
     }
 }
