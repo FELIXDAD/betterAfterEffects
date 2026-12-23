@@ -47,6 +47,7 @@ mod pass_through_tests;
 mod shadow;
 pub(crate) mod shadowmap;
 mod steps;
+mod studio;
 pub(crate) mod submitter;
 use submitter::Submitter;
 
@@ -814,7 +815,14 @@ pub(crate) fn execute(
             (NodeKind::Mesh(mesh), None) => {
                 let px = node_pixels(node);
                 let target = pool.acquire(device, format, px, node.pixel_scale)?;
-                let depth_out = pool.acquire_beside(device, mesh::DEPTH_OUT, &target)?;
+                // Only planes that pass behind a model read its depth.
+                let read = |op: &LayerOp| op.occlusion.is_some_and(|o| o.mesh.index() == index);
+                let depth_out = (mesh::samples(mesh, format) == 1
+                    || graph.nodes.iter().any(
+                        |n| matches!(&n.kind, NodeKind::Composite(c) if c.ops.iter().any(read)),
+                    ))
+                .then(|| pool.acquire_beside(device, mesh::DEPTH_OUT, &target))
+                .transpose()?;
                 let environments: Vec<_> = mesh
                     .models
                     .iter()
@@ -846,9 +854,9 @@ pub(crate) fn execute(
                     &environments,
                     &planes,
                     &target,
-                    &depth_out,
+                    depth_out.as_ref(),
                 );
-                ctx.mesh_depths.insert(index, depth_out);
+                ctx.mesh_depths.extend(depth_out.map(|d| (index, d)));
                 ctx.passes += 1;
                 target
             }
