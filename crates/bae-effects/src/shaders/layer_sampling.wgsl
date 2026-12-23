@@ -24,8 +24,5 @@ fn sample_source(p: vec2f) -> vec4f {
     return fx_bilinear(input_tex, u.images[0], p, false);
 }
 fn evaluate(p: vec2f) -> vec4f {
-    let c = shade(p);
-    if u.float_depth != 0u { return c; }
-    let alpha = clamp(c.a, 0.0, 1.0);
-    return vec4f(clamp(c.rgb, vec3f(0.0), vec3f(alpha)), alpha);
+    return fx_stored(shade(p), u32(u.store == 1u));
 }

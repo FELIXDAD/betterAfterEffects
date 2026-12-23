@@ -223,7 +223,7 @@ impl TargetEffect for LayerWipe {
                 &[
                     p.scale as f32,
                     p.time.as_seconds() as f32,
-                    f32::from(p.float),
+                    p.store() as u32 as f32,
                     f32::from(self.mode == Mode::CardWipe),
                 ],
             );

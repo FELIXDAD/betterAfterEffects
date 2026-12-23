@@ -1,5 +1,7 @@
 use crate::{
-    Builtin, EffectTarget, Registry, TargetEffect, catalog::DefBuilder, effects::sampled::Shader,
+    Builtin, EffectTarget, Registry, TargetEffect,
+    catalog::DefBuilder,
+    effects::sampled::{STORE, Shader},
     gpu, rust_builtin,
 };
 use crate::{effects::image_grid, params::Params};
@@ -341,6 +343,7 @@ impl TargetEffect for GlueGun {
                     }
                 }
                 uniform.f32(header + (SAMPLE_BASE - 1) * 16, count as f32);
+                uniform.u32(STORE, p.store() as u32);
             },
         )
     }

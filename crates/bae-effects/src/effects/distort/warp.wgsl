@@ -4,7 +4,7 @@
 struct Blur { inverse: mat3x3<f32>, look: vec4<f32> }
 struct Uniforms {
     src: vec4<i32>, dst: vec4<i32>, layer: vec4<f32>,
-    bulge_aspect_error: f32, scale: f32, time: f32, hdr: u32,
+    bulge_aspect_error: f32, scale: f32, time: f32, store: u32,
     params: array<vec4<f32>, 15>, inverse: mat3x3<f32>,
     blur_count: u32, blur: array<Blur, 16>,
     // Wave Warp's noise over a cycle.
@@ -455,7 +455,7 @@ fn projected(p: vec2<f32>, corner: bool, inverse: mat3x3<f32>, look: vec4<f32>) 
 // What a pixel can hold: Bicubic goes past it on both sides of an edge.
 fn within_range(c: vec4<f32>) -> vec4<f32> {
     let alpha = saturate(c.a);
-    if u.hdr != 0u { return vec4(c.rgb * select(1., alpha / c.a, c.a > 1.), alpha); }
+    if u.store == 1u { return vec4(c.rgb * select(1., alpha / c.a, c.a > 1.), alpha); }
     return vec4(clamp(c.rgb, vec3(0.), vec3(alpha)), alpha);
 }
 
@@ -649,10 +649,5 @@ fn warp(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let p = vec2<f32>(t + u.dst.xy) + 0.5;
-    var c = SAMPLE_COLOR(p);
-    if u.hdr == 0u {
-        let alpha = clamp(c.a, 0., 1.);
-        c = vec4(clamp(c.rgb, vec3(0.), vec3(alpha)), alpha);
-    }
-    textureStore(dst, t, c);
+    textureStore(dst, t, fx_stored(SAMPLE_COLOR(p), u.store));
 }

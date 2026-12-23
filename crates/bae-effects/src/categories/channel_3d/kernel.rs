@@ -19,6 +19,7 @@ pub(super) fn pipeline(
             workgroup: [8, 8, 1],
             wgsl: [
                 image_grid::CHANNEL_MATH,
+                crate::common::STORED,
                 bae_gpu::wgsl!("../../shaders/image_grid.wgsl"),
                 bae_gpu::wgsl!("channels.wgsl"),
             ]

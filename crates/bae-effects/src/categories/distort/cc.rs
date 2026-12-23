@@ -1,7 +1,7 @@
 use crate::{
     Builtin, Registry,
     catalog::DefBuilder,
-    effects::sampled::{Bumped, Sampled, Shader, unchanged},
+    effects::sampled::{Bumped, STORE, Sampled, Shader, unchanged},
     gpu,
     ink::Area,
     rust_builtin,
@@ -90,6 +90,7 @@ impl TargetEffect for RipplePulse {
             [],
             [s.mode, 0],
             |u, header| {
+                u.u32(STORE, p.store() as u32);
                 // A static level has no history: no ripple (zeros).
                 if p.parameter_samples.is_empty() {
                     return;

@@ -54,6 +54,7 @@ fn kernel(
             label: LABEL,
             wgsl: [
                 image_grid::CHANNEL_MATH,
+                crate::common::STORED,
                 bae_gpu::wgsl!("../../shaders/image_grid.wgsl"),
                 SHADER[0],
                 SHADER[1],

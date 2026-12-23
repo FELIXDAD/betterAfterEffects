@@ -57,8 +57,16 @@ pub(super) fn render(
         (prepared.clone(), v, roi)
     };
     let smart = u32::from(mode == Mode::Smart);
+    // The result, unless it is still at half the size.
+    let last = |target: &mut dyn EffectTarget, maps: [Option<&GpuImage>; 2], step: [u32; 2]| {
+        if wide {
+            shader.dispatch(target, stage, out, &working, maps, step)
+        } else {
+            shader.dispatch_last(target, stage, out, &working, maps, step)
+        }
+    };
     let filtered = if !lens {
-        shader.dispatch(target, stage, out, &working, [], [smart, 0])?
+        last(target, [None, None], [smart, 0])?
     } else if wide
         && map.is_none()
         && v.popup(3) == 4
@@ -72,22 +80,16 @@ pub(super) fn render(
         let needed = out.inflate(margin);
         let a = shader.dispatch(target, stage, needed, &working, [], [3, 0])?;
         let b = shader.dispatch(target, stage, needed, &working, [], [3, 1])?;
-        shader.dispatch(target, stage, out, &working, [Some(&a), Some(&b)], [4, 0])?
+        last(target, [Some(&a), Some(&b)], [4, 0])?
     } else {
-        shader.dispatch(
-            target,
-            stage,
-            out,
-            &working,
-            [Some(input)],
-            [if map.is_some() { 1 } else { 2 }, u32::from(wide)],
-        )?
+        let step = if map.is_some() { 1 } else { 2 };
+        last(target, [Some(input), None], [step, u32::from(wide)])?
     };
     if !wide {
         return Ok(filtered);
     }
     if lens {
-        return shader.dispatch(
+        return shader.dispatch_last(
             target,
             v,
             roi,
@@ -96,7 +98,7 @@ pub(super) fn render(
             [5, 0],
         );
     }
-    shader.dispatch(
+    shader.dispatch_last(
         target,
         v,
         roi,

@@ -454,7 +454,9 @@ fn fill_uses_one_mask_or_both_through_the_render_graph() {
         assert_eq!(alpha(8), 0.);
         assert_eq!(alpha(14), 1.);
         let green = half::f16::from_le_bytes(raw.pixel(14, 4)[2..4].try_into().unwrap()).to_f32();
-        assert_eq!(green, if all { 0. } else { 0.75 });
+        // The colour is a whole 8-bit level after the effect.
+        let kept = if all { 0. } else { 191. / 255. };
+        assert!((green - kept).abs() < 1e-3, "{green}");
     }
 }
 
@@ -663,7 +665,10 @@ fn pixel_effects_cover_the_render_roi_at_half_resolution() {
             let px: [f32; 4] = std::array::from_fn(|c| {
                 half::f16::from_le_bytes(b[c * 2..c * 2 + 2].try_into().unwrap()).to_f32()
             });
-            assert_eq!(px, [0.125, 0.25, 0.375, 0.5]);
+            let a = 128. / 255.;
+            let want = [64., 128., 191.].map(|level| level / 255. * a);
+            let off = |c: usize| (px[c] - [want[0], want[1], want[2], a][c]).abs();
+            assert!((0..4).all(|c| off(c) < 0.0005), "{px:?}");
         }
     }
 }

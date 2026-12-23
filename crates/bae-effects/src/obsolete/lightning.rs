@@ -19,10 +19,7 @@ fn bae_unpremultiply(c: vec4f) -> vec4f { return fx_unpremult(c); }
 fn evaluate(p: vec2f) -> vec4f {
     let background = fx_sample(input_tex, u.images[0], p, false);
     let bolt = aux_a(p);
-    let c = generated_blend(background, bolt.rgb, bolt.a, u.stage);
-    if u.float_depth != 0u { return c; }
-    let a = saturate(c.a);
-    return vec4f(clamp(c.rgb, vec3f(0.0), vec3f(a)), a);
+    return fx_stored(generated_blend(background, bolt.rgb, bolt.a, u.stage), u.store);
 }",
     ],
 };
@@ -376,6 +373,6 @@ impl TargetEffect for Bolt {
             3 => 6,
             _ => 2,
         };
-        COMPOSE.dispatch(t, v, roi, input, [Some(&bolt)], [mode, 0])
+        COMPOSE.dispatch_last(t, v, roi, input, [Some(&bolt)], [mode, 0])
     }
 }
