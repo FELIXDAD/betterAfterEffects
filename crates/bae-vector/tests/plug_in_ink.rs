@@ -45,12 +45,14 @@ impl Effect for PlugIn {
     }
 }
 
-/// What the plug-in gets of a rectangle of `size` at `at` in a 320 × 180 comp.
+/// What the plug-in gets of a rectangle of `size` at `at` in a 320 × 180 comp (`turned`: a
+/// 3D layer turned by 30° about y).
 fn given(
     renderer: &mut Renderer,
     had: &Mutex<Option<IRect>>,
     size: [f64; 2],
     at: [f64; 2],
+    turned: bool,
 ) -> [i32; 4] {
     let mut b = SceneBuilder::new();
     let comp = b
@@ -101,9 +103,14 @@ fn given(
     let evaluated = Evaluator::new()
         .evaluate_comp(&stage, &comp, Time::ZERO)
         .unwrap();
-    let comp = AnimEvaluator::new(None)
+    let mut comp = AnimEvaluator::new(None)
         .convert(&stage, &evaluated, 0)
         .unwrap();
+    if turned {
+        let at = glam::DVec3::new(at[0], at[1], 0.0);
+        let turn = glam::DMat4::from_rotation_y(30f64.to_radians());
+        comp.layers[0].matrix_3d = Some(glam::DMat4::from_translation(at) * turn);
+    }
     renderer
         .render_frame(&comp, &RenderRequest::full())
         .unwrap();
@@ -137,7 +144,11 @@ fn a_plug_in_gets_where_a_shape_has_pixels() {
     renderer
         .effects_mut()
         .register(Arc::new(PlugIn(def, Arc::clone(&had))));
-    let mut given = |size, at| given(&mut renderer, &had, size, at);
+    let mut ask = |size, at, turned| given(&mut renderer, &had, size, at, turned);
+    // All the comp shows of a 3D one.
+    let turned = ask([120.0, 70.0], [160.0, 90.0], true);
+    assert_eq!(turned, [0, 0, 320, 180]);
+    let mut given = |size, at| ask(size, at, false);
     assert_eq!(given([120.0, 70.0], [160.0, 90.0]), [100, 55, 220, 125]);
     // What reaches out of the comp, too.
     assert_eq!(given([120.0, 70.0], [290.0, 150.5]), [230, 115, 350, 186]);

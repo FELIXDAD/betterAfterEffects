@@ -76,6 +76,7 @@ const LAYER: LayerInfo = LayerInfo {
     duration: 10.0,
     adjustment: false,
     three_d: false,
+    solid: false,
     bounds: [0.0, 0.0, 64.0, 64.0],
     comp_background: [0.0, 0.0, 0.0],
     to_world: Some(IDENTITY),

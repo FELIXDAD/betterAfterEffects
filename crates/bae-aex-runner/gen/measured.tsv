@@ -3,6 +3,9 @@
 arbitrary data function	PF_Arbitrary	PF_Arbitrary_INTERP_FUNC	bae-anim curve.rs: AE's answers
 callback	PF_PreRenderExtra->cb	checkout_layer	20-aex-compat: the part asked for; a layer parameter at none
 callback	PF_SmartRenderExtra->cb	checkout_layer_pixels	20-aex-compat: the part asked for; a layer parameter at none
+callback	in_data->inter	checkin_layer_audio	20-aex-compat: what a layer sounds like
+callback	in_data->inter	checkout_layer_audio	20-aex-compat: what a layer sounds like
+callback	in_data->inter	get_audio_data	20-aex-compat: what a layer sounds like
 callback	in_data->utils	area_sample	20-aex-compat: samples and iterate origins
 callback	in_data->utils	area_sample16	20-aex-compat: samples and iterate origins
 callback	in_data->utils	blend	aex-runner host/copy_test.rs: AE's answers
@@ -110,6 +113,7 @@ suite	AEGP Layer Mask Suite	AEGP_GetMaskMotionBlurState	20-aex-compat: what the 
 suite	AEGP Layer Suite	AEGP_ConvertCompToLayerTime	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Layer Suite	AEGP_ConvertLayerToCompTime	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Layer Suite	AEGP_DoesLayerHaveTrackMatte	20-aex-compat: what the comp, its layers and saved values answer
+suite	AEGP Layer Suite	AEGP_GetActiveLayer	20-aex-compat: AE's default camera, and the layer the user is at
 suite	AEGP Layer Suite	AEGP_GetCompLayerByIndex	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Layer Suite	AEGP_GetCompNumLayers	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Layer Suite	AEGP_GetLayerFlags	20-aex-compat: layers rendered for plug-ins
@@ -139,6 +143,8 @@ suite	AEGP Layer Suite	AEGP_IsLayerVideoReallyOn	20-aex-compat: what the comp, i
 suite	AEGP Layer Suite	AEGP_IsVideoActive	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Mask Suite	PF_MaskWorldWithPath	aex-runner masking.rs: AE's answers
 suite	AEGP PF Interface Suite	AEGP_ConvertEffectToCompTime	20-aex-compat: what the comp, its layers and saved values answer
+suite	AEGP PF Interface Suite	AEGP_GetEffectCamera	20-aex-compat: AE's default camera, and the layer the user is at
+suite	AEGP PF Interface Suite	AEGP_GetEffectCameraMatrix	20-aex-compat: AE's default camera, and the layer the user is at
 suite	AEGP PF Interface Suite	AEGP_GetEffectLayer	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP PF Interface Suite	AEGP_GetNewEffectForEffect	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Persistent Data Suite	AEGP_DeleteEntry	20-aex-compat: what the comp, its layers and saved values answer

@@ -65,7 +65,9 @@ impl<'a> Definitions<'a> {
         if effects::ae_params(mn).is_some() {
             return of(self.app.def(mn).map(Cow::Owned));
         }
-        if let Some(kept) = self.kept.get(mn)
+        // One with a longer name than AE opens is written anew where that can be.
+        let anew = mn != bae_model::effect::ae_name(mn) && self.app.def(mn).is_some();
+        if let Some(kept) = self.kept.get(mn).filter(|_| !anew)
             && effects::misfit(effect, mn, &kept.def).is_none()
         {
             return Definition {

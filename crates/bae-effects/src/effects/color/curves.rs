@@ -155,7 +155,7 @@ impl Curves {
             return Ok(input.clone());
         }
         let input = crate::common::premultiplied(target, input)?;
-        let out = target.allocate(roi, input.pixel_scale)?;
+        let out = super::output(target, "apply_curves", roi, input.pixel_scale)?;
         // Two 16-bit samples per word keep all five 1024-entry curves inside
         // the portable 16 KiB uniform limit. No image pixels leave the GPU.
         let mut u = UniformWriter::with_size(UNIFORM_BYTES);

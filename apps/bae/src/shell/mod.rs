@@ -220,6 +220,9 @@ enum UserEvent {
     /// File Association).
     AepDefault(crate::file_association::AepDefault),
     AexDialog(Box<Result<bae_aex::effect::dialog::Changes, String>>),
+    /// An AE plug-in waits for a script to be run ([`bae_aex::effect::scripts`]): that is
+    /// done with the idle time after every event.
+    AexScript,
     /// An AE plug-in's answer to a change of the user's, and the undo step of it.
     AexAnswer(
         Box<Result<bae_aex::effect::dialog::Changes, String>>,
@@ -648,6 +651,13 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         discovery.log();
     }
     if global.smoke_test.is_none() {
+        #[cfg(any(target_os = "macos", windows))]
+        {
+            let proxy = std::sync::Mutex::new(shell.proxy.clone());
+            bae_aex::effect::scripts::run_here(move || {
+                let _ = proxy.lock().unwrap().send_event(UserEvent::AexScript);
+            });
+        }
         let proxy = std::sync::Mutex::new(shell.proxy.clone());
         shell.autosave = crate::autosave::AutoSave::new(crate::autosave::untitled_folder(
             &shell.app,
@@ -4513,7 +4523,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             UserEvent::Repaint { delay } => self.schedule_repaint(delay),
             UserEvent::Agent => self.run_agent_calls(),
             // `about_to_wait` is next: once, also after several of these.
-            UserEvent::Sync => {}
+            UserEvent::Sync | UserEvent::AexScript => {}
             UserEvent::AepDefault(state) => {
                 self.workspace.set_aep_default(&state);
                 self.request_redraw();

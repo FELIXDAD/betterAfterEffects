@@ -1,5 +1,6 @@
 //! Texture-to-texture compute passes. Both sampled images keep their render-space origins.
 use super::*;
+use crate::drawn;
 use crate::gpu::{
     self, Binding, Kernel, KernelKey, KernelSource, Resource, Runtime, UniformWriter,
 };
@@ -71,7 +72,7 @@ fn src_inside(pos: vec2<f32>) -> vec4<f32> { return bilinear(src, f.src, pos); }
 
 /// Every texture of the app's: it works in 32-bit floats only on devices that
 /// filter them.
-fn filterable(rt: &Runtime, format: wgpu::TextureFormat) -> bool {
+pub(crate) fn filterable(rt: &Runtime, format: wgpu::TextureFormat) -> bool {
     let kind = format.sample_type(None, Some(rt.device.features()));
     matches!(
         kind,
@@ -178,7 +179,10 @@ pub(crate) fn dispatch(
     coefficients: &[[f32; 4]],
     how: Store,
 ) -> Result<GpuImage, RenderError> {
-    let image = target.allocate(out, input.pixel_scale)?;
+    let rt = gpu::runtime(target.gpu());
+    let filtered = filterable(&rt, input.texture.format());
+    let kernel = pipeline(&rt, target.format(), entry, filtered)?;
+    let image = drawn::output(target, &kernel, out, input.pixel_scale)?;
     dispatch_to(target, entry, input, aux, &image, coefficients, how)?;
     Ok(image)
 }
@@ -221,8 +225,7 @@ pub(super) fn dispatch_to(
         Resource::View(&image.view),
         Resource::LinearSampler,
     ];
-    let group = rt.bind_group(&kernel, &resources[..kernel.bindings.len()]);
-    let pass = target.compute_pass();
-    gpu::dispatch(pass, &kernel, &group, &[offset], out.size());
+    let resources = &resources[..kernel.bindings.len()];
+    drawn::run(target, &kernel, resources, offset, image, out.size());
     Ok(())
 }

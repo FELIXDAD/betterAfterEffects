@@ -16,7 +16,7 @@ use bae_aex_host::ipc::{
     Animation, CompInfo, CompLayer, Depth, Frame, FrameContext, FrameLayout, FrameMemory,
     FrameTime, IDENTITY, Kept, LayerDetail, LayerInfo, LayerKind, LayerRender, LayerTime, MaskPath,
     NestedComp, OtherFrame, ParamCurve, ParamKey, ParamKeys, PreRendered, Rect, Runner,
-    RunnerError,
+    RunnerError, Sound, SoundAsk,
 };
 use bae_aex_host::params::{ParamDescriptor, ParamKind, ParamValue};
 use bae_aex_host::turns::Turns;
@@ -33,6 +33,7 @@ use crate::gpu_frame::{FrameBuffers, FramePasses};
 
 pub mod dialog;
 pub mod drawn;
+pub mod scripts;
 
 /// Crashes within [`CRASH_WINDOW`] that disable the effect.
 const MAX_CRASHES: usize = 3;
@@ -102,12 +103,14 @@ static PLUGINS: Mutex<Vec<std::sync::Weak<AexEffect>>> = Mutex::new(Vec::new());
 /// they last had it. A plug-in busy rendering gets it on a later call, so
 /// this never waits for a render. `script` runs the scripts their hooks ask
 /// for (AEGP_ExecuteScript): the plug-in's name and the source, giving the
-/// result as text or the error, and the project's stamp after it.
+/// result as text or the error, and the project's stamp after it. The scripts plug-ins
+/// run while they are used ([`scripts`]) run here too.
 pub fn idle(
     active_comp: Option<&bae_render::effect::CompFacts>,
     stamp: u64,
     script: &mut dyn FnMut(&str, &str) -> bae_aex_host::ipc::ScriptOutcome,
 ) {
+    scripts::serve(script);
     let info = active_comp.map(|c| comp_info(c, 1.0));
     let comp = info.as_ref().map(|c| c.id);
     let plugins: Vec<Arc<Plugin>> = PLUGINS
@@ -270,6 +273,7 @@ fn default_warm_up(params: usize) -> WarmUp {
                 duration: 1.0,
                 adjustment: false,
                 three_d: false,
+                solid: false,
                 bounds: [0.0, 0.0, f64::from(side), f64::from(side)],
                 comp_background: [0.0; 3],
                 to_world: Some(IDENTITY),
@@ -660,7 +664,7 @@ impl Plugin {
         // fourth takes 2 s more (on Windows 30 s were seen); with 100 ms
         // between them none does.
         static SAPPHIRE: Turns = Turns::new(Duration::from_millis(100));
-        let mut runner = Runner::start(&self.runner_exe)?;
+        let mut runner = Runner::start_for(&self.runner_exe, &self.path)?;
         if self.match_name.starts_with("S_") {
             runner.starts_alone(&SAPPHIRE);
         }
@@ -713,11 +717,11 @@ impl Plugin {
         match result {
             Ok(v) => Ok(v),
             // Not the plug-in's fault: no crash counted, nobody told.
-            Err(RunnerError::Abandoned) => {
-                tracing::debug!("{}: {}", self.name, RunnerError::Abandoned);
+            Err(e @ (RunnerError::Abandoned | RunnerError::CudaCrashed)) => {
+                tracing::debug!("{}: {e}", self.name);
                 state.runner = None;
                 state.memory = None;
-                Err(RunnerError::Abandoned.to_string())
+                Err(e.to_string())
             }
             Err(RunnerError::Crashed(why)) => {
                 state.runner = None;
@@ -766,8 +770,13 @@ impl Plugin {
         }
         let started = Instant::now();
         let mut runner = self.start_runner().map_err(|e| e.to_string())?;
+        let mut loaded = runner.load(&self.path, self.effect);
+        if matches!(loaded, Err(RunnerError::CudaCrashed)) {
+            runner = self.start_runner().map_err(|e| e.to_string())?;
+            loaded = runner.load(&self.path, self.effect);
+        }
         runner.watch_cpu(bae_platform::process::cpu_time);
-        match runner.load(&self.path, self.effect) {
+        match loaded {
             Ok(info) => {
                 (state.idle, state.idled) = (info.idle, None);
                 timing!(
@@ -1120,6 +1129,8 @@ pub struct AexEffect {
     /// It read a layer at another time while it drew, without SmartFX and without having
     /// declared that it does.
     read_times: std::sync::atomic::AtomicBool,
+    /// The sounds it asked for.
+    listening: Mutex<crate::sound::Listening>,
     /// It was tried for them once ([`Self::try_values`]).
     values_tried: std::sync::atomic::AtomicBool,
 }
@@ -1219,6 +1230,7 @@ impl AexEffect {
             new_state: Default::default(),
             values_off: Mutex::default(),
             read_times: Default::default(),
+            listening: Default::default(),
             values_tried: Default::default(),
         }
     }
@@ -1317,6 +1329,7 @@ impl AexEffect {
             same: Vec::new(),
             kept: Self::kept(params),
             shutter: (params.motion_blur).then_some([params.shutter_angle, params.shutter_phase]),
+            sounds: Vec::new(),
         }
     }
 
@@ -1461,6 +1474,7 @@ impl AexEffect {
             },
             adjustment: params.layer_adjustment,
             three_d: params.layer_3d,
+            solid: params.layer_solid,
             bounds: [
                 f64::from(params.layer_bounds.x0),
                 f64::from(params.layer_bounds.y0),
@@ -1501,6 +1515,18 @@ impl AexEffect {
                 }
                 _ => None,
             })
+    }
+
+    /// What the layers sound like that the plug-in asks for.
+    fn listen(
+        &self,
+        params: &EffectParams<'_>,
+        asks: &[SoundAsk],
+    ) -> Result<Vec<Sound>, RunnerError> {
+        crate::sound::listen(params, asks, |index| {
+            let p = self.params.iter().find(|p| p.index == index)?;
+            params.value(p.disk_id.0)?.as_prim_ref().cloned()
+        })
     }
 
     fn param_layers(&self, params: &EffectParams<'_>) -> Vec<(u32, LayerDependency)> {
@@ -1776,6 +1802,7 @@ impl AexEffect {
             && bae_aex_host::gpu_enabled();
         self.caps.threaded_rendering
             && !on_gpu
+            && !self.listening.lock().any(&params.effect.path)
             && !params.ahead.is_empty()
             && params.translated_values.is_none()
             && self.layer_inputs(params.effect).next().is_none()
@@ -2273,6 +2300,10 @@ impl AexEffect {
         }
         let mut context = self.context(params);
         context.same = same;
+        let expected = self.listening.lock().at(&params.effect.path, now);
+        if !expected.is_empty() {
+            context.sounds = self.listen(params, &expected).map_err(|e| e.to_string())?;
+        }
         let comp = Self::comp(params, true);
         let passes = FramePasses::get(ctx.gpu);
         let mut steps = [take_done; 4];
@@ -2312,8 +2343,27 @@ impl AexEffect {
                 .deliver(ctx.gpu, frame_memory, 0..layout.output.start)
                 .map_err(RunnerError::Failed)?;
             steps[1] = Instant::now();
-            runner.render_in_place(params.seed, now, &values, frame, &meta, &comp, &context)?;
+            let mut rounds = 0;
+            while let Err(e) =
+                runner.render_in_place(params.seed, now, &values, frame, &meta, &comp, &context)
+            {
+                // It drew with silence: again, with what it listens to.
+                let RunnerError::NeedsSounds(asks) = &e else {
+                    return Err(e);
+                };
+                rounds += 1;
+                if rounds > crate::sound::MOST_ROUNDS {
+                    return Err(e);
+                }
+                self.listening.lock().note(&params.effect.path, asks, now);
+                context.sounds.extend(self.listen(params, asks)?);
+            }
             self.learn_values(params.time.as_seconds(), &runner.take_asked());
+            let unheard = runner.take_unheard();
+            if !unheard.is_empty() {
+                let mut listening = self.listening.lock();
+                listening.unheard(&params.effect.path, &unheard, now);
+            }
             self.plugin.weigh(runner, layout.len);
             steps[2] = Instant::now();
             Ok((frames, frame_memory))
@@ -2659,9 +2709,10 @@ fn ae_layer_id(layers: &[bae_render::effect::SceneLayer], layer: &PrimPath) -> u
 }
 
 /// Whether the frame failed (`e`) only for what BAE did not say of its
-/// `layers`, and can: planned again, it comes with that.
+/// `layers`, and can, or because CUDA crashed: planned again, it comes.
 fn asked_more(e: &str, layers: &[bae_render::effect::SceneLayer]) -> bool {
-    if e == RunnerError::NeedsTimes.to_string() {
+    let again = [RunnerError::NeedsTimes, RunnerError::CudaCrashed];
+    if again.iter().any(|a| e == a.to_string()) {
         return true;
     }
     let asked = |what| e == RunnerError::NeedsLayers(what).to_string();
@@ -2826,6 +2877,7 @@ impl Effect for AexEffect {
             || self.caps.wide_time_input
             || self.caps.automatic_wide_time_input
             || self.data_moves(params)
+            || self.listening.lock().any(&params.effect.path)
     }
 
     /// Effects say what they cover (SMART_PRE_RENDER, or FRAME_SETUP), in the same
@@ -4086,6 +4138,7 @@ mod tests {
                 duration: 1.0,
                 adjustment: false,
                 three_d: false,
+                solid: false,
                 bounds: [0.0, 0.0, 3.0, 2.0],
                 comp_background: [0.0; 3],
                 to_world: None,

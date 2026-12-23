@@ -21,7 +21,7 @@ use bae_aex_host::geometry::Fixed;
 use bae_aex_host::ipc::{
     Animation, CompInfo, CompLayer, Depth, FrameContext, FrameTime, LayerDetail, LayerInfo,
     LayerKind, LayerRender, LayerTime, MaskPath, NOT_PROVIDED, ParamKey, ParamKeys, PreRendered,
-    ROW_ALIGN, Rect,
+    ROW_ALIGN, Rect, Sound, SoundAsk, WORLD_SLACK,
 };
 use bae_aex_host::params::{
     DiskId, ParamDescriptor, ParamFlags, ParamKind, ParamName, ParamUiFlags, ParamValue,
@@ -41,6 +41,7 @@ mod copy_test;
 pub(crate) mod dialog;
 pub(crate) mod events;
 mod kept;
+mod sound;
 mod times;
 #[cfg(test)]
 mod transfer_test;
@@ -65,6 +66,8 @@ pub enum Error {
     NeedsLayers(LayerDetail),
     /// The plug-in asked for a layer at another time only when it rendered.
     NeedsTimes,
+    /// The plug-in asked for sounds BAE did not send.
+    NeedsSounds(Vec<SoundAsk>),
 }
 
 impl fmt::Display for Error {
@@ -85,6 +88,7 @@ impl fmt::Display for Error {
             Error::Lacks { why, suites } => write!(f, "{why}; {NOT_PROVIDED}{suites}"),
             Error::NeedsLayers(_) => write!(f, "the plug-in asks about the comp's layers"),
             Error::NeedsTimes => write!(f, "the plug-in asks for a layer at another time"),
+            Error::NeedsSounds(_) => write!(f, "the plug-in asks what a layer sounds like"),
         }
     }
 }
@@ -388,7 +392,7 @@ pub(crate) fn world_format(w: &ae::PF_EffectWorld) -> u32 {
 /// A world's pixels, zeroed, as aligned as AE's: from a page for a world of a
 /// page or more, else from 128 bytes (AE 26.2.1 on macOS). Plug-ins load
 /// them with vector instructions that need it, and the system's allocator
-/// gives 16 bytes on Windows.
+/// gives 16 bytes on Windows. As in AE, [`WORLD_SLACK`] more bytes follow them.
 struct Pixels {
     data: std::ptr::NonNull<u8>,
     layout: std::alloc::Layout,
@@ -397,9 +401,9 @@ struct Pixels {
 impl Pixels {
     fn new(len: usize) -> Pixels {
         let align = if len >= 4096 { 4096 } else { 128 };
-        let layout = std::alloc::Layout::from_size_align(len.max(1), align)
+        let layout = std::alloc::Layout::from_size_align(len + WORLD_SLACK, align)
             .unwrap_or_else(|_| std::alloc::Layout::new::<u8>());
-        // SAFETY: the layout is not empty.
+        // SAFETY: the layout is not empty (the slack).
         let data = unsafe { std::alloc::alloc_zeroed(layout) };
         let data =
             std::ptr::NonNull::new(data).unwrap_or_else(|| std::alloc::handle_alloc_error(layout));
@@ -909,9 +913,13 @@ impl Call {
                 asked_values: std::sync::Mutex::default(),
                 arbitrary: Vec::new(),
                 comp: comp.iter().map(|l| comp_slot(&when, l)).collect(),
+                default_camera: None,
                 other_effects: Vec::new(),
                 renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
                 renders_wanted: Vec::new(),
+                sounds: Vec::new(),
+                heard: Vec::new(),
+                sounds_wanted: Vec::new(),
                 layers_wanted: None,
                 rendering,
                 rehearsing: false,
@@ -1175,6 +1183,9 @@ pub(crate) struct FrameCall {
     /// The comp's layers, top first (none for an effect rendered on its
     /// own). The effect's own layer's handle is `when`, not its slot's.
     pub(crate) comp: Vec<CompSlot>,
+    /// The camera of a comp without one, once a plug-in asked for it (boxed: its
+    /// handle stays).
+    pub(crate) default_camera: Option<Box<CompSlot>>,
     /// Handles to other layers' effects handed out (boxed: the handles
     /// stay valid while more are added).
     #[allow(clippy::vec_box)]
@@ -1183,6 +1194,11 @@ pub(crate) struct FrameCall {
     pub(crate) renders: Vec<(LayerRender, ae::PF_EffectWorld)>,
     /// Layer renders asked for that BAE did not send.
     pub(crate) renders_wanted: Vec<LayerRender>,
+    /// The sounds BAE sent, and what the plug-in asked for besides.
+    pub(crate) sounds: Vec<Sound>,
+    /// Which of them it asked for.
+    pub(crate) heard: Vec<bool>,
+    pub(crate) sounds_wanted: Vec<SoundAsk>,
     /// What the plug-in asked about the comp's layers and BAE did not send.
     pub(crate) layers_wanted: Option<LayerDetail>,
     /// The frame is rendered, not only asked about (SMART_PRE_RENDER for
@@ -1312,6 +1328,7 @@ fn comp_slot_at(frame: &When, comp_seconds: f64, layer: &CompLayer) -> CompSlot 
         duration: (layer.out_point - layer.in_point) / layer.stretch.abs(),
         adjustment: layer.adjustment,
         three_d: layer.three_d,
+        solid: false,
         bounds: [f64::NAN; 4],
         comp_background: frame.layer.comp_background,
         to_world: layer.to_world,
@@ -1524,8 +1541,17 @@ impl FrameCall {
         self.slot(id).map(|s| (&raw const s.when).cast_mut().cast())
     }
 
+    /// Whether `id` is AE's hidden default camera, which the comp does not have.
+    pub(crate) fn is_default_camera(&self, id: u32) -> bool {
+        let hidden = self.default_camera.as_deref();
+        hidden.is_some_and(|c| c.when.layer.id == id)
+    }
+
     /// Layer `id` of the comp, or of one it shows.
     pub(crate) fn slot(&self, id: u32) -> Option<&CompSlot> {
+        if self.is_default_camera(id) {
+            return self.default_camera.as_deref();
+        }
         let (_, slot) = find_slot(&self.comp, id, None)?;
         // SAFETY: a slot of `self`'s.
         Some(unsafe { &*slot })
@@ -1789,11 +1815,16 @@ fn same_rect(a: &ae::PF_LRect, b: &ae::PF_LRect) -> bool {
 }
 
 impl FrameCall {
-    /// The picture `checkout` is of.
     /// The layer, of which the input is what masks leave (or more, after effects that
     /// made it larger). A shape or text is as large as its comp, whatever reaches out.
     fn whole_rect(&self) -> ae::PF_LRect {
         self.whole_of(&self.input)
+    }
+
+    /// How large the layer is, at full resolution.
+    fn layer_size(&self) -> [i32; 2] {
+        let [x0, y0, x1, y1] = self.when.layer.bounds;
+        [x1 - x0, y1 - y0].map(|v| v.max(0.0).ceil() as i32)
     }
 
     /// The same for its layer at another time, `world`.
@@ -1824,6 +1855,7 @@ impl FrameCall {
         Some(*part.0)
     }
 
+    /// The picture `checkout` is of.
     fn checked_out(&self, checkout: Checkout) -> Option<&ae::PF_EffectWorld> {
         match checkout {
             Checkout::Input => Some(&self.input),
@@ -2009,7 +2041,7 @@ pub(crate) unsafe extern "C" fn checkout_param(
             let Some(out) = (unsafe { param.as_mut() }) else {
                 return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
             };
-            *out = now;
+            *out = as_checked_out(&now);
             out.u.ld = frame.layer_then(
                 index,
                 LayerTime {
@@ -2370,13 +2402,21 @@ unsafe extern "C" fn checkout_layer(
         Checkout::Other(i) => frame.others[i].2.pix_aspect_ratio,
         Checkout::Nothing => ae::PF_RationalScale { num: 0, den: 0 },
     };
-    // Masks leave less of the layer, and it is as large as before.
-    let whole = match checkout {
-        Checkout::Input => frame.whole_rect(),
-        _ => bounds,
+    // The layer, whatever masks leave of it, and at full resolution at any.
+    [result.ref_width, result.ref_height] = match checkout {
+        Checkout::Other(i) if frame.others[i].0 != 0 => {
+            let full = |side: i32| (f64::from(side) / frame.when.scale).round() as i32;
+            [full(bounds.right), full(bounds.bottom)]
+        }
+        Checkout::Nothing => [0, 0],
+        _ => frame.layer_size(),
     };
-    result.ref_width = whole.right - whole.left;
-    result.ref_height = whole.bottom - whole.top;
+    let own = match checkout {
+        Checkout::Input | Checkout::Missing => true,
+        Checkout::Other(i) => frame.others[i].0 == 0,
+        Checkout::Nothing => false,
+    };
+    result.solid = (own && frame.when.layer.solid).into();
     frame.checkouts.push((checkout_id, checkout, asked));
     ae::PF_Err_NONE as ae::PF_Err
 }
@@ -5248,9 +5288,9 @@ impl Module {
         d.inter.checkout_param = Some(checkout_param);
         d.inter.checkin_param = Some(checkin_param);
         d.inter.register_ui = Some(register_ui);
-        d.inter.checkout_layer_audio = missing!(inter.checkout_layer_audio);
-        d.inter.checkin_layer_audio = missing!(inter.checkin_layer_audio);
-        d.inter.get_audio_data = missing!(inter.get_audio_data);
+        d.inter.checkout_layer_audio = Some(sound::checkout);
+        d.inter.checkin_layer_audio = Some(sound::checkin);
+        d.inter.get_audio_data = Some(sound::data);
         d.utils = (&raw const *self.utils).cast_mut();
         if crate::spy::on() {
             // SAFETY: both are pointers only (and a reserved zero).
@@ -5521,9 +5561,13 @@ impl Module {
                 asked_values: std::sync::Mutex::default(),
                 arbitrary,
                 comp: comp.iter().map(|l| comp_slot(&when, l)).collect(),
+                default_camera: None,
                 other_effects: Vec::new(),
                 renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
                 renders_wanted: Vec::new(),
+                sounds: context.sounds.clone(),
+                heard: vec![false; context.sounds.len()],
+                sounds_wanted: Vec::new(),
                 layers_wanted: None,
                 rendering: false,
                 rehearsing: false,
@@ -5693,6 +5737,8 @@ impl Module {
             _ => false,
         };
         // SAFETY: the pre-render is over; `call` is live.
+        let deaf = unsafe { (*call).frame.as_ref() }.is_some_and(|f| !f.sounds_wanted.is_empty());
+        // SAFETY: as above.
         let (times, asked, renders, checkouts, values_at) = unsafe { (*call).frame.as_mut() }
             .map(|f| {
                 (
@@ -5747,6 +5793,10 @@ impl Module {
             output: pre,
             checkouts: own.then_some(checkouts),
         });
+        if deaf {
+            // The frame's pre-render hears what BAE sends then.
+            instance.forget_pre_renders(when.at, values);
+        }
         Ok(rendered)
     }
 
@@ -5778,7 +5828,7 @@ impl Module {
         let kept = instance.take_pre_render(&PreRenderKey {
             when: *when,
             values: values.to_vec(),
-            context: context.clone(),
+            context: context.silent(),
             input: world_rect(input),
             request: when.request(Some(world_rect(output))).unwrap(),
             depth: input.depth,
@@ -5827,15 +5877,23 @@ impl Module {
             );
         }
         // SAFETY: `frame` is the live call's frame.
-        let (read, late) = unsafe {
+        let (read, late, sounds) = unsafe {
             instance.asked_values = (*frame).take_asked_values();
-            (std::mem::take(&mut (*frame).read), (*frame).late)
+            let sounds = std::mem::take(&mut (*frame).sounds_wanted);
+            let sent = (*frame).sounds.iter().zip(&(*frame).heard);
+            instance.unheard = sent.filter(|s| !s.1).map(|s| s.0.ask).collect();
+            (std::mem::take(&mut (*frame).read), (*frame).late, sounds)
         };
         let ended = self.end_frame(call, rendered);
         if instance.times.drawn(when.at, read, late) {
             // What was said of this frame before is without them.
             instance.forget_pre_renders(when.at, values);
             return Err(Error::NeedsTimes);
+        }
+        if !sounds.is_empty() && !matches!(ended, Err(Error::NeedsLayers(_))) {
+            // It drew with silence.
+            instance.forget_pre_renders(when.at, values);
+            return Err(Error::NeedsSounds(sounds));
         }
         if late {
             crate::gaps::as_now("a layer");
@@ -6638,6 +6696,8 @@ pub struct Instance {
     pre_renders: Vec<LastPreRender>,
     /// [`Self::take_asked_values`].
     asked_values: Vec<f64>,
+    /// [`Self::take_unheard`].
+    unheard: Vec<SoundAsk>,
     /// The layers at other times it reads when it draws.
     times: times::TimesRead,
 }
@@ -6650,6 +6710,11 @@ impl Instance {
     /// [`PreRendered::values_at`] of the last frame rendered.
     pub fn take_asked_values(&mut self) -> Vec<f64> {
         std::mem::take(&mut self.asked_values)
+    }
+
+    /// The sounds of the last frame rendered that it did not ask for.
+    pub fn take_unheard(&mut self) -> Vec<SoundAsk> {
+        std::mem::take(&mut self.unheard)
     }
 
     fn keep_pre_render(&mut self, last: LastPreRender) {
@@ -7161,6 +7226,7 @@ pub(crate) mod tests {
                 duration: 5.0,
                 adjustment: false,
                 three_d: false,
+                solid: false,
                 bounds: [0.0, 0.0, 4.0, 2.0],
                 comp_background: [0.0; 3],
                 to_world: Some(bae_aex_host::ipc::IDENTITY),
@@ -8211,6 +8277,27 @@ pub(crate) mod tests {
         }
     }
 
+    /// A world's memory goes on after its last row, as AE's does: what a
+    /// plug-in writes a little past it is nobody else's.
+    #[test]
+    fn worlds_have_room_after_them() {
+        for (w, h, format) in [(64, 64, ARGB32), (3, 2, ARGB64), (0, 5, ARGB128)] {
+            // SAFETY: all-zero is a valid PF_EffectWorld.
+            let mut world: ae::PF_EffectWorld = unsafe { std::mem::zeroed() };
+            make_world(w, h, format, &mut world);
+            // SAFETY: `make_world` hangs the pixels off `reserved0`.
+            let pixels = unsafe { &*world.reserved0.cast::<Pixels>() };
+            let used = world.rowbytes as usize * world.height as usize;
+            assert!(pixels.layout.size() >= used + WORLD_SLACK);
+            // SAFETY: inside the memory just measured.
+            unsafe {
+                let end = world.data.cast::<u8>().add(used);
+                std::ptr::write_bytes(end, 0xAB, WORLD_SLACK);
+                free_world(&mut world);
+            }
+        }
+    }
+
     /// Without SmartFX: a picture 1 wider on the left and 2 on the right, 1 higher at
     /// the bottom, all of it 9 but for the input's pixels, where the host says they are.
     unsafe extern "C" fn larger(
@@ -8701,6 +8788,16 @@ pub(crate) mod tests {
                 let r = result.result_rect;
                 assert_eq!([r.left, r.top, r.right, r.bottom], [1, 1, 3, 2]);
                 assert_eq!([result.ref_width, result.ref_height], [4, 2]);
+                assert_eq!(result.solid, 0);
+                // At half resolution the layer is as large as ever.
+                let frame = call.frame.as_mut().unwrap();
+                (frame.when.scale, frame.when.layer.solid) = (0.5, true);
+                let effect: ae::PF_ProgPtr = (&raw mut *call).cast();
+                let err = checkout_layer(effect, 0, 2, &whole, 0, 1, 30, &mut result);
+                let size = [result.ref_width, result.ref_height];
+                assert_eq!((err, size, result.solid), (0, [4, 2], 1));
+                call.frame.as_mut().unwrap().when.scale = 1.0;
+                let effect: ae::PF_ProgPtr = (&raw mut *call).cast();
                 let mut def: ae::PF_ParamDef = std::mem::zeroed();
                 assert_eq!(checkout_param(effect, 0, 0, 1, 30, &mut def), 0);
                 let world = def.u.ld;
@@ -8784,7 +8881,8 @@ pub(crate) mod tests {
             origin: [0, 0],
             pixels: &mut pixels[..],
         };
-        let when = still_frame();
+        let mut when = still_frame();
+        when.layer.bounds = [0.0, 0.0, 4.0, 3.0];
         Call::running_frame(when, &mut input, &mut [], &[], false, |call| {
             let effect: ae::PF_ProgPtr = (&raw mut *call).cast();
             let checkout = |id: i32, [left, top, right, bottom]: [i32; 4]| {

@@ -247,6 +247,16 @@ impl crate::source::ImageAllocator for Allocator {
         self.pool
             .acquire_written(self.gpu.device(), format, rect, pixel_scale)
     }
+
+    fn allocate_drawn(
+        &mut self,
+        rect: IRect,
+        pixel_scale: f64,
+        format: wgpu::TextureFormat,
+    ) -> Result<GpuImage, RenderError> {
+        self.pool
+            .acquire_target(self.gpu.device(), format, rect, pixel_scale)
+    }
 }
 
 /// Runs `f` with an [`EncodeContext`] over a fresh texture pool and command

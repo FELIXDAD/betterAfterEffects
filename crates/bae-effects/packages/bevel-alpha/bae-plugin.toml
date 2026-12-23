@@ -26,6 +26,8 @@ read = "params.thickness"
 entry = "bevel_alpha"
 reads = ["input"]
 writes = "output"
+# (Drawn, its last bits differ.)
+drawable = false
 
 [[effect.param]]
 id = 1

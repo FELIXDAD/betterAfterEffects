@@ -20,6 +20,7 @@
 
 use std::fmt::Write as _;
 
+use bae_gpu::draws;
 use naga::valid::{Capabilities, GlobalUse, ModuleInfo, ValidationFlags, Validator};
 
 use crate::diag::Diagnostic;
@@ -501,6 +502,20 @@ fn {PIXEL_KERNEL_ENTRY}(@builtin(global_invocation_id) id: vec3<u32>) {{
         wx = PIXEL_WORKGROUP[0],
         wy = PIXEL_WORKGROUP[1],
     )
+}
+
+/// The pass `entry` of an effect's `source` (made of its author's `files`) as
+/// the fragment shader of a draw ([`bae_gpu::draws`]), if it writes each
+/// pixel's own colour and nothing else.
+pub fn fragment_shader(source: &str, files: &[SourceFile], entry: &str) -> Option<String> {
+    let shared = ["bae_out", "var<workgroup>"];
+    if (files.iter()).any(|f| shared.iter().any(|shared| f.text.contains(shared))) {
+        return None;
+    }
+    draws::fragment_shader(source, BINDING_OUT, entry, |_, id, body| {
+        let own = [format!("bae_target_pixel({id})")];
+        draws::stores_only(source, "bae_store(", &own, body)
+    })
 }
 
 /// An author WGSL file (package-relative path and contents).

@@ -741,7 +741,8 @@ unsafe extern "C" fn comp_layer_by_index(
     }
 }
 
-/// AEGP_GetLayerIndex: 0 is the top layer.
+/// AEGP_GetLayerIndex: 0 is the top layer. AE's hidden default camera is at no place
+/// among the layers, and AE says so with this number.
 unsafe extern "C" fn layer_index(layer: ae::AEGP_LayerH, index: *mut ae::A_long) -> ae::A_Err {
     if let Some(l) = idle::layer(layer) {
         // SAFETY: the plug-in's out value.
@@ -761,6 +762,10 @@ unsafe extern "C" fn layer_index(layer: ae::AEGP_LayerH, index: *mut ae::A_long)
         (Some(frame), Some(when), Some(out)) => match frame.layer_index(when.layer.id) {
             Some(i) => {
                 *out = i as ae::A_long;
+                ok()
+            }
+            None if frame.is_default_camera(when.layer.id) => {
+                *out = ae::A_long::MIN;
                 ok()
             }
             None => bad(),
@@ -868,7 +873,7 @@ mod script;
 mod streams;
 mod text;
 
-pub use script::{Script, has_idle_hooks, idle, set_idle_stamp};
+pub use script::{Script, has_idle_hooks, idle, set_idle_stamp, with_scripts};
 
 /// Function `name` of `suite` at `version`, as a plug-in gets it.
 #[cfg(test)]
@@ -2954,6 +2959,7 @@ mod tests {
                 duration: 5.0,
                 adjustment: false,
                 three_d: false,
+                solid: false,
                 bounds: [0.0, 0.0, 64.0, 64.0],
                 comp_background: [0.0, 0.0, 0.0],
                 to_world: Some(IDENTITY),
@@ -3255,6 +3261,7 @@ mod tests {
                 duration: 5.0,
                 adjustment: false,
                 three_d: true,
+                solid: false,
                 bounds: [0.0, 0.0, 64.0, 64.0],
                 comp_background: [0.0, 0.0, 0.0],
                 to_world: Some(IDENTITY),
@@ -3319,6 +3326,7 @@ mod tests {
                 duration: 5.0,
                 adjustment: false,
                 three_d: false,
+                solid: false,
                 bounds: [0.0, 0.0, 64.0, 64.0],
                 comp_background: [0.0, 0.0, 0.0],
                 to_world: Some(to_world),
@@ -3362,6 +3370,7 @@ mod tests {
                 duration: 5.0,
                 adjustment: false,
                 three_d: false,
+                solid: false,
                 bounds: [0.0, 0.0, 64.0, 64.0],
                 comp_background: [0.0, 0.0, 0.0],
                 to_world: Some(IDENTITY),

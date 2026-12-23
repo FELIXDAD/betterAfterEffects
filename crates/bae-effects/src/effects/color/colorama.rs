@@ -172,7 +172,7 @@ impl TargetEffect for Colorama {
             u.f32s(192 + 32 * i, &stop[1..]).f32(208 + 32 * i, stop[0]);
         }
         u.u32(180, stops.len() as u32);
-        let out = target.allocate(image_grid::pixel_rect(roi, grid), grid)?;
+        let out = super::output(target, "colorama", image_grid::pixel_rect(roi, grid), grid)?;
         super::dispatch(
             target,
             "colorama",

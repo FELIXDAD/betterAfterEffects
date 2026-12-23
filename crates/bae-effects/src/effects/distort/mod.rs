@@ -5,7 +5,9 @@ mod reach;
 pub(crate) mod warps;
 mod wave_noise;
 
-use crate::{Builtin, EffectTarget, TargetEffect, common, gpu, params::Params, rust_builtin};
+use crate::{
+    Builtin, EffectTarget, TargetEffect, common, drawn, gpu, params::Params, rust_builtin,
+};
 use bae_gpu::wgpu;
 use bae_model::{EffectDef, Time, Value};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
@@ -440,10 +442,10 @@ impl Distortion {
         let p = Params::new(&self.def, params);
         let (origin, size) = layer(p, input.rect);
         // A collapsed transform has zero coverage, including in standalone renders.
-        let out = target.allocate(roi, input.pixel_scale)?;
-        let input = common::premultiplied(target, input)?;
         let rt = gpu::runtime(target.gpu());
         let kernel = pipeline(&rt, target.format(), COLORS[self.kind as usize])?;
+        let out = drawn::output(target, &kernel, roi, input.pixel_scale)?;
+        let input = common::premultiplied(target, input)?;
         let mut w = UniformWriter::with_size(UNIFORM_SIZE);
         w.i32s(
             0,
@@ -545,17 +547,13 @@ impl Distortion {
             }
         }
         let offset = gpu::push_uniform(&rt, &w);
-        let group = rt.bind_group(
-            &kernel,
-            &[
-                Resource::Uniform,
-                Resource::View(&input.view),
-                Resource::View(&out.view),
-                Resource::View(&coarse.view),
-            ],
-        );
-        let pass = target.compute_pass();
-        gpu::dispatch(pass, &kernel, &group, &[offset], roi.size());
+        let resources = [
+            Resource::Uniform,
+            Resource::View(&input.view),
+            Resource::View(&out.view),
+            Resource::View(&coarse.view),
+        ];
+        drawn::run(target, &kernel, &resources, offset, &out, roi.size());
         Ok(out)
     }
 }
