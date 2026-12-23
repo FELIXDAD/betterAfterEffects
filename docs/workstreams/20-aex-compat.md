@@ -363,6 +363,9 @@
     - 草图画质的图层，`in_data->utils` 里的 `subpixel_sample`、`area_sample` 都取最近的像素，`copy` 也是（套件里的不看画质）。
     - `get_callback_addr` 给的取样函数看两样：画质是草图时取最近像素；最佳时，alpha 模式是直通（`PF_MF_Alpha_STRAIGHT`）给和套件一样的，是预乘（0）给不管透明度、各通道直接平均的，这时 `area_sample` 除以插件写的 `area`，写 0 就什么都没有。
     - `iterate_origin`、`iterate_origin_non_clip_src`：`origin` 是源图左上角在目标图里的位置，目标的 (x, y) 对着源的 (x - h, y - v)。
+  - **图层自己在别的时间的画面**：效果读自己的图层时，入点以前、出点以后的帧照样有，直到素材的头尾以外（AE 26.2.1：一千秒以后也给得到，大小不变）。合成里不显示它们。图层参数选的别的图层不受影响。装着的 375 个插件和 AE 逐个对图时发现的：读别的时间的 35 个，改后 206 张全部在 1 级以内。
+  - **AEGP Iterate Suite**（1、2 版）：`AEGP_IterateGeneric` 和 PF 的 `iterate_generic` 一样，`AEGP_GetNumThreads` 是它用几个线程。Deep Glow 2 没有它就画不出 Lens Iris。
+  - **默认是自己图层的图层参数**（`PF_LayerDefault_MYSELF`）：没设过时，checkout 得到效果自己的图层；设成“无”才是没有。
   - **查插件为什么崩**：`BAE_AEX_TRACE=calls`（Windows x64、苹果芯片）记下插件对宿主的每一次调用：套件和函数名、参数、返回值、写出去的值；崩溃那行写明最后调的是哪个函数，Windows 上再记一行寄存器。很慢，只用来查问题。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 

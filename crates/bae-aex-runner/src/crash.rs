@@ -27,6 +27,10 @@ static DOING_LEN: AtomicUsize = AtomicUsize::new(0);
 /// the report) does not report again.
 static REPORTED: AtomicBool = AtomicBool::new(false);
 
+/// Set once the runner's work is done and its plug-ins are only set down
+/// ([`ending`]).
+static ENDING: AtomicBool = AtomicBool::new(false);
+
 /// How many frames of the stack are reported.
 const FRAMES: usize = 16;
 
@@ -34,6 +38,25 @@ const FRAMES: usize = 16;
 pub fn report_crashes() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(platform::install);
+}
+
+/// Everything asked of the plug-ins is answered, they are only set down: one that
+/// crashes in that loses nothing. It is reported, and the runner ends as if it had
+/// finished, at once: no window and no report of the system's.
+pub fn ending() {
+    ENDING.store(true, Ordering::SeqCst);
+    // (Plug-ins put their own handlers in its place.)
+    platform::install();
+    platform::keep_libraries();
+}
+
+/// The first crash while [`ending`]: said, then the end.
+fn over() -> bool {
+    let ending = ENDING.load(Ordering::SeqCst);
+    if ending {
+        platform::write_error(b"bae-aex-runner: it was only being set down: nothing is lost\n");
+    }
+    ending
 }
 
 /// Notes that the plug-in is doing `what` (a command's name, `loading`)
@@ -192,6 +215,15 @@ mod platform {
         fn GetModuleHandleExW(flags: u32, address: *const c_void, module: *mut *mut c_void) -> i32;
         fn GetModuleFileNameW(module: *mut c_void, name: *mut u16, size: u32) -> u32;
         fn GetStdHandle(which: u32) -> *mut c_void;
+        fn K32EnumProcessModules(
+            process: *mut c_void,
+            modules: *mut *mut c_void,
+            bytes: u32,
+            needed: *mut u32,
+        ) -> i32;
+        fn SetErrorMode(mode: u32) -> u32;
+        fn GetCurrentProcess() -> *mut c_void;
+        fn TerminateProcess(process: *mut c_void, code: u32) -> i32;
         fn WriteFile(
             file: *mut c_void,
             data: *const u8,
@@ -202,6 +234,9 @@ mod platform {
     }
 
     const STD_ERROR_HANDLE: u32 = -12i32 as u32;
+    const GET_MODULE_HANDLE_EX_FLAG_PIN: u32 = 0x1;
+    const SEM_FAILCRITICALERRORS: u32 = 0x1;
+    const SEM_NOGPFAULTERRORBOX: u32 = 0x2;
     const GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT: u32 = 0x2;
     const GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS: u32 = 0x4;
     /// Windows goes on as without the filter: it ends the process with the
@@ -211,8 +246,40 @@ mod platform {
     const IN_PAGE_ERROR: u32 = 0xC000_0006;
 
     pub(super) fn install() {
-        // SAFETY: sets the process's last-chance exception filter.
-        unsafe { SetUnhandledExceptionFilter(Some(filter)) };
+        // No window over the user's work, and no wait for Windows' own report: BAE
+        // says what happened, and this one is in its log.
+        // SAFETY: set the process's error mode and its last-chance exception filter.
+        unsafe {
+            SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+            SetUnhandledExceptionFilter(Some(filter));
+        }
+    }
+
+    /// No library is unloaded from now on. A plug-in that lets go of one in its
+    /// GLOBAL_SETDOWN takes the libraries that one uses with it, while their threads
+    /// still run (BorisFX's wipes: OpenMP's `VCOMP140.DLL`).
+    pub(super) fn keep_libraries() {
+        let mut modules = vec![std::ptr::null_mut(); 4096];
+        let (mut needed, size) = (0, size_of::<*mut c_void>());
+        // SAFETY: this process, and a buffer of that many bytes; then each module it
+        // found, by an address in it.
+        unsafe {
+            let bytes = (modules.len() * size) as u32;
+            if K32EnumProcessModules(
+                GetCurrentProcess(),
+                modules.as_mut_ptr(),
+                bytes,
+                &mut needed,
+            ) == 0
+            {
+                return;
+            }
+            for module in modules.iter().take(needed as usize / size) {
+                let mut kept = std::ptr::null_mut();
+                let how = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN;
+                GetModuleHandleExW(how, *module, &mut kept);
+            }
+        }
     }
 
     pub(super) fn write_error(bytes: &[u8]) {
@@ -280,6 +347,10 @@ mod platform {
         stack(&mut line, context);
         #[cfg(not(target_arch = "x86_64"))]
         let _ = context;
+        if super::over() {
+            // SAFETY: ends this process.
+            unsafe { TerminateProcess(GetCurrentProcess(), 0) };
+        }
         EXCEPTION_CONTINUE_SEARCH
     }
 
@@ -449,6 +520,7 @@ mod platform {
         fn write(fd: c_int, data: *const c_void, len: usize) -> isize;
         fn raise(signal: c_int) -> c_int;
         fn alarm(seconds: u32) -> u32;
+        fn _exit(status: c_int) -> !;
         fn pthread_self() -> *mut c_void;
         fn pthread_get_stackaddr_np(thread: *mut c_void) -> *mut c_void;
         fn pthread_get_stacksize_np(thread: *mut c_void) -> usize;
@@ -484,6 +556,9 @@ mod platform {
         let _ = BEFORE.set(before);
     }
 
+    /// (Not seen to be needed on macOS.)
+    pub(super) fn keep_libraries() {}
+
     pub(super) fn write_error(bytes: &[u8]) {
         // SAFETY: a buffer of `bytes.len()`.
         unsafe { write(2, bytes.as_ptr().cast(), bytes.len()) };
@@ -495,6 +570,10 @@ mod platform {
         unsafe { alarm(5) };
         if first() {
             report(signal, info, context);
+            if super::over() {
+                // SAFETY: async-signal-safe.
+                unsafe { _exit(0) };
+            }
         }
         // Back to the action before (Rust's check for a stack overflow, or
         // the default, which ends the runner).
@@ -630,6 +709,8 @@ mod platform {
 mod platform {
     pub(super) fn install() {}
 
+    pub(super) fn keep_libraries() {}
+
     pub(super) fn write_error(bytes: &[u8]) {
         use std::io::Write;
         let _ = std::io::stderr().write_all(bytes);
@@ -654,16 +735,6 @@ mod tests {
     #[test]
     fn a_crash_says_where_it_happened() {
         if std::env::var_os(CRASH).is_some() {
-            #[cfg(windows)]
-            {
-                #[link(name = "kernel32")]
-                unsafe extern "system" {
-                    fn SetErrorMode(mode: u32) -> u32;
-                }
-                // No "stopped working" window on a desktop.
-                // SAFETY: SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX.
-                unsafe { SetErrorMode(0x1 | 0x2) };
-            }
             report_crashes();
             let _doing = doing("SMART_RENDER");
             fault();
@@ -717,6 +788,55 @@ mod tests {
                 },
                 "{err}"
             );
+        }
+    }
+
+    /// While its plug-ins are only set down a crash is reported too, but the process
+    /// ends well.
+    #[test]
+    fn a_crash_at_the_end_is_none() {
+        if std::env::var_os(CRASH).is_some() {
+            report_crashes();
+            ending();
+            let _doing = doing("GLOBAL_SETDOWN");
+            fault();
+            return;
+        }
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "crash::tests::a_crash_at_the_end_is_none",
+                "--exact",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(CRASH, "1")
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        if cfg!(any(windows, target_os = "macos")) {
+            assert!(out.status.success(), "{:?} {err}", out.status);
+            assert!(err.contains("crashed during GLOBAL_SETDOWN: "), "{err}");
+            assert!(err.contains("nothing is lost"), "{err}");
+        }
+    }
+
+    /// A library that is let go of at the end stays: threads may still be in it.
+    #[cfg(windows)]
+    #[test]
+    fn libraries_stay_at_the_end() {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn LoadLibraryA(name: *const u8) -> *mut std::ffi::c_void;
+            fn FreeLibrary(module: *mut std::ffi::c_void) -> i32;
+            fn GetModuleHandleA(name: *const u8) -> *mut std::ffi::c_void;
+        }
+        let name = c"cabinet.dll".as_ptr().cast();
+        // SAFETY: a library of Windows', loaded, let go of and looked for by name.
+        unsafe {
+            assert!(!LoadLibraryA(name).is_null());
+            platform::keep_libraries();
+            FreeLibrary(GetModuleHandleA(name));
+            assert!(!GetModuleHandleA(name).is_null());
         }
     }
 
