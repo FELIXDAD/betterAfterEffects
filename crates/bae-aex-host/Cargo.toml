@@ -30,9 +30,8 @@ testing = []
 [dependencies]
 bae-ipc.workspace = true
 bae-model.workspace = true
+# Where After Effects is installed (the registry).
+bae-platform.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
-
-[dev-dependencies]
-bae-platform.workspace = true

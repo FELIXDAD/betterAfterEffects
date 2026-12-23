@@ -1,6 +1,7 @@
 //! What of AE's interface for plug-ins the runner has: every suite of the SDK
-//! at every version, function by function (`docs/spec/aex-interface.tsv`, made
-//! with `gen/interface.py`).
+//! at every version, function by function. `docs/spec/aex-interface.tsv` is what
+//! AE has, `gen/measured.tsv` what was compared with it; what the runner has is
+//! only here, so that no file has to follow the code.
 
 use std::collections::BTreeSet;
 
@@ -83,19 +84,54 @@ fn list() {
     lines().for_each(|line| println!("{line}"));
 }
 
-/// `docs/spec/aex-interface.tsv` says of each suite function what the runner
-/// has now. Make it anew when this fails (see there how).
+/// `docs/spec/aex-interface.tsv`, the names of what AE has: group, owner, version,
+/// name.
+fn list_of_ae() -> impl Iterator<Item = [&'static str; 4]> {
+    let lines = include_str!("../../../docs/spec/aex-interface.tsv").lines();
+    lines.map(|line| {
+        let mut parts = line.split('\t');
+        std::array::from_fn(|_| parts.next().expect("four columns"))
+    })
+}
+
+/// Every suite function the runner knows the place of is in the list.
 #[test]
-fn the_list_is_of_this_runner() {
-    let there = include_str!("../../../docs/spec/aex-interface.tsv");
-    let there: BTreeSet<&str> = there
-        .lines()
-        .map(|l| &l[..l.rfind('\t').unwrap()])
+fn the_list_has_what_the_runner_knows() {
+    let there: BTreeSet<[&str; 4]> = list_of_ae().collect();
+    let absent: Vec<_> = rows()
+        .into_iter()
+        .filter_map(|(suite, version, function, _)| Some((suite, version.to_string(), function?)))
+        .filter(|(suite, version, function)| {
+            !there.contains(&["suite", suite.as_str(), version.as_str(), *function])
+        })
         .collect();
-    let stale: Vec<String> = lines()
-        .filter(|line| !line.contains("\t*\t") && !there.contains(line.as_str()))
-        .collect();
-    assert!(stale.is_empty(), "{stale:#?}");
+    assert!(absent.is_empty(), "{absent:#?}");
+}
+
+/// What `gen/measured.tsv` says was compared is something AE has, and of the suites
+/// something the runner has too.
+#[test]
+fn what_was_compared_is_there() {
+    let (list, rows): (Vec<_>, _) = (list_of_ae().collect(), rows());
+    for line in include_str!("../gen/measured.tsv").lines() {
+        if line.starts_with('#') {
+            continue;
+        }
+        let parts: Vec<&str> = line.split('\t').collect();
+        let [group, owner, name, _] = parts[..] else {
+            panic!("group, owner, name, where: {line}");
+        };
+        let one = |n: &str| name == "*" || n == "*" || n == name;
+        let in_ae = |[g, o, _, n]: &[&str; 4]| *g == group && *o == owner && one(n);
+        assert!(list.iter().any(in_ae), "AE has no {line}");
+        let here = |(suite, _, function, has): &(String, i32, Option<&str>, Has)| {
+            suite == owner && *has == Has::Yes && function.is_none_or(one)
+        };
+        assert!(
+            group != "suite" || rows.iter().any(here),
+            "BAE has no {line}"
+        );
+    }
 }
 
 /// AE 26.2.1 has "AEGP Mask Suite" 1 and not 2, "AEGP Layer Mask Suite" 2 to 7

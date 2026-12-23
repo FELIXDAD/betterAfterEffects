@@ -192,8 +192,8 @@ pub fn param_def(p: &ParamDescriptor) -> ModelParam {
                 Some(Value::Color([c[0], c[1], c[2], 1.0])),
             )
         }
-        // AE gives point defaults in percent of the layer size (z in
-        // pixels): stored as fractions with `relative_default`, which
+        // AE gives point defaults in percent of the layer size (z of its
+        // height): stored as fractions with `relative_default`, which
         // `effect.apply` turns into layer pixels for the target layer.
         ParamKind::Point {
             default_percent: (x, y),
@@ -201,7 +201,7 @@ pub fn param_def(p: &ParamDescriptor) -> ModelParam {
         } => (ModelKind::Point, Some(Value::Vec2([x / 100.0, y / 100.0]))),
         ParamKind::Point3D { default: [x, y, z] } => (
             ModelKind::Point3d,
-            Some(Value::Vec3([x / 100.0, y / 100.0, *z])),
+            Some(Value::Vec3([x / 100.0, y / 100.0, z / 100.0])),
         ),
         ParamKind::Popup { choices, default } => (
             ModelKind::Popup {

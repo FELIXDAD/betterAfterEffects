@@ -5,6 +5,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use bae_motion::query;
+use bae_platform::clipboard::Artwork;
 use bae_ui::PanelContext;
 use serde_json::json;
 
@@ -16,8 +17,8 @@ pub trait Source: Send + Sync {
     /// Changes whenever any program copies something.
     fn sequence(&self) -> Option<u64>;
     fn has_artwork(&self) -> bool;
-    /// The artwork, a PDF, and the text copied with it.
-    fn read(&self) -> Option<(Vec<u8>, Option<String>)>;
+    /// The artwork and the text copied with it.
+    fn read(&self) -> Option<(Artwork, Option<String>)>;
 }
 
 /// The one of this computer.
@@ -30,9 +31,9 @@ impl Source for System {
     fn has_artwork(&self) -> bool {
         bae_platform::clipboard::has_artwork()
     }
-    fn read(&self) -> Option<(Vec<u8>, Option<String>)> {
-        let pdf = bae_platform::clipboard::artwork()?;
-        Some((pdf, crate::text_outlines::clipboard_text()))
+    fn read(&self) -> Option<(Artwork, Option<String>)> {
+        let artwork = bae_platform::clipboard::artwork()?;
+        Some((artwork, crate::text_outlines::clipboard_text()))
     }
 }
 
@@ -87,12 +88,13 @@ pub(crate) fn paste(cx: &mut PanelContext<'_>, session: &SharedSession) -> bool 
     let Some(info) = common::active_comp(cx.stage, session) else {
         return false;
     };
-    let Some((pdf, text)) = source.read() else {
+    let Some((copied, text)) = source.read() else {
         return false;
     };
     let size = [f64::from(info.width), f64::from(info.height)];
-    let artwork = bae_interop_ai::read_clipboard(&pdf, text.as_deref())
-        .and_then(|doc| bae_interop_ai::artwork_layers(&doc, size));
+    let native = copied.native.as_deref();
+    let artwork = bae_interop_ai::read_clipboard(&copied.pdf, native, text.as_deref())
+        .and_then(|c| bae_interop_ai::artwork_layers(&c, size));
     let artwork = match artwork {
         Ok(a) => a,
         Err(error) => {
