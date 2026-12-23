@@ -11,7 +11,7 @@ use crate::layout_text;
 
 /// After Effects' own colour font, where it puts emoji (26.2.1): it draws
 /// nothing of the systems'.
-const EMOJI: &str = "EmojiOneColor";
+pub(crate) const EMOJI: &str = "EmojiOneColor";
 
 /// Gives each character of `doc` the font it is drawn with, by its PostScript
 /// name ([`FontSystem::postscript_name`]): one its own font has no glyph for
