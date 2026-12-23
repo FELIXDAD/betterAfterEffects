@@ -619,6 +619,9 @@ pub(crate) fn given(name: &[u8], version: i32) -> Option<*const c_void> {
         n if n == ae::kPFPathDataSuite && version == ae::kPFPathDataSuiteVersion1 as i32 => {
             Some((&raw const crate::paths::PATH_DATA_SUITE).cast())
         }
+        n if n == ae::kPF_MaskSuite && version == ae::kPF_MaskSuiteVersion1 as i32 => {
+            Some((&raw const crate::masking::MASK_SUITE).cast())
+        }
         n if n == ae::kPFBatchSamplingSuite
             && version == ae::kPFBatchSamplingSuiteVersion1 as i32 =>
         {
@@ -7688,7 +7691,7 @@ pub(crate) mod tests {
     }
 
     /// Its first pixel's red says how many points the mask has that its path parameter is
-    /// set to; 99: none is chosen.
+    /// set to; 99: none is chosen. Its alpha is the mask, drawn by the host.
     unsafe extern "C" fn along(
         cmd: ae::PF_Cmd,
         in_data: *mut ae::PF_InData,
@@ -7718,6 +7721,12 @@ pub(crate) mod tests {
                     let out = query.PF_CheckoutPath.unwrap();
                     assert_eq!(out(me, id, now, step, scale, &mut path), 0);
                     data.PF_PathNumSegments.unwrap()(me, path, &mut points);
+                    let mask: &ae::PF_MaskSuite1 = taken(i, ae::kPF_MaskSuite, 1);
+                    let draw = mask.PF_MaskWorldWithPath.unwrap();
+                    (*output).data.write_bytes(255, 4);
+                    let (best, none) = (ae::PF_Quality_HI as _, std::ptr::null_mut());
+                    let err = draw(me, &mut path, 0.0, 0.0, 0, 0.5, best, output, none);
+                    assert_eq!(err, 0);
                     query.PF_CheckinPath.unwrap()(me, id, 0, path);
                 }
                 (*(*output).data).red = points as u8;
@@ -7738,7 +7747,10 @@ pub(crate) mod tests {
             closed: true,
             inverted: false,
             mode: 1,
-            vertices: vec![[0.0; 6]; points],
+            vertices: [[0, 0], [2, 0], [2, 9], [0, 9], [0, 1]][..points]
+                .iter()
+                .map(|[x, y]| [f64::from(*x), f64::from(*y), 0.0, 0.0, 0.0, 0.0])
+                .collect(),
             opacity: 100.0,
             feather: [0.0; 2],
             expansion: 0.0,
@@ -7775,6 +7787,10 @@ pub(crate) mod tests {
                 )
                 .unwrap();
             assert_eq!(out[1], points, "mask {chosen}");
+            if chosen == 31 {
+                let alpha = [0, 4, 12].map(|at| out[at]);
+                assert_eq!(alpha, [128, 128, 0], "half as opaque inside it");
+            }
         }
         module.forget(instance);
     }
