@@ -859,6 +859,124 @@ fn a_changed_text_has_a_new_number_and_only_that() {
     }
 }
 
+/// A list's inside, by its kind and what it was.
+type Change<'a> = dyn FnMut(&[u8], Vec<u8>) -> Vec<u8> + 'a;
+
+/// `chunks` with the footage (not the solids) as `change` has it: a list's kind and
+/// inside, for the lists of a source and the source itself. The lengths around it fit.
+fn with_footage(chunks: &[u8], file: bool, change: &mut Change<'_>) -> Vec<u8> {
+    let (mut out, mut at) = (vec![], 0);
+    while at < chunks.len() {
+        let len = u32::from_be_bytes(chunks[at + 4..at + 8].try_into().unwrap()) as usize;
+        let end = (at + 8 + len).next_multiple_of(2).min(chunks.len());
+        let (head, data) = (&chunks[at..at + 8], &chunks[at + 8..at + 8 + len]);
+        let kind = data
+            .get(..4)
+            .filter(|k| &head[..4] == b"LIST" && k != b"btdk");
+        if let Some(kind) = kind {
+            let file = file || kind == b"Pin " && !data.windows(4).any(|w| w == b"Soli");
+            let mut inside = with_footage(&data[4..], file, change);
+            if file {
+                inside = change(kind, inside);
+            }
+            out.extend(b"LIST");
+            out.extend((inside.len() as u32 + 4).to_be_bytes());
+            out.extend(kind);
+            out.extend(inside);
+        } else {
+            out.extend(&chunks[at..end]);
+        }
+        at = end;
+    }
+    out
+}
+
+/// BAE gave each footage item a solid's colors until 0.2.1, Preserve RGB among them:
+/// saved again it has what it is written with now, also when AE saved it in between.
+/// What was chosen in AE stays.
+#[test]
+fn footage_with_the_colors_of_a_solid_is_mended() {
+    use bae_interop_ae::aep::mended;
+    let leaf = |id: &[u8; 4], data: &[u8]| {
+        let mut out = [&id[..], &(data.len() as u32).to_be_bytes(), data].concat();
+        out.resize(out.len().next_multiple_of(2), 0);
+        out
+    };
+    let at = |b: &[u8], id: &[u8; 4], len: u8| {
+        let head = [&id[..], &[0, 0, 0, len]].concat();
+        b.windows(8).position(|w| w == head).unwrap() + 8
+    };
+    let changed = |file: &[u8], change: &mut Change<'_>| {
+        let len = u32::from_be_bytes(file[4..8].try_into().unwrap()) as usize + 8;
+        let inside = with_footage(&file[12..len], false, change);
+        let size = (inside.len() as u32 + 4).to_be_bytes();
+        [&file[..4], &size, &file[8..12], &inside, &file[len..]].concat()
+    };
+    // The numbers BAE gave its sources then, or those the file has.
+    let numbered = |mut inside: Vec<u8>, old: bool| {
+        let at = at(&inside, b"pgui", 16);
+        if old {
+            inside[at..at + 12].fill(0);
+        }
+        inside
+    };
+    for (name, footage) in [("t23", 18), ("formats", 71)] {
+        let ae = fixture(name);
+        let written = written_by_bae(name, &ae);
+        assert!(mended(&written).is_none(), "{name}");
+        let mut count = 0;
+        // As BAE wrote it.
+        let mut solids = |file: &[u8], old: bool| {
+            changed(file, &mut |kind, inside| match kind {
+                b"Pin " => numbered(inside, old),
+                b"CLRS" => {
+                    count += 1;
+                    let linear = inside[at(&inside, b"linl", 4)];
+                    let ones = [b"embp", b"ipws", b"dcui", b"prgb", b"Mcsp"];
+                    [
+                        leaf(b"epid", &[255; 16]),
+                        leaf(b"apid", &[255; 16]),
+                        leaf(b"linl", &[linear, 0, 0, 0]),
+                        ones.map(|id| leaf(id, &[1])).concat(),
+                        leaf(b"Utf8", b""),
+                        leaf(b"ocsp", &[1]),
+                        leaf(b"Utf8", b""),
+                        leaf(b"hdrm", &[1]),
+                        leaf(b"Utf8", b"{}"),
+                    ]
+                    .concat()
+                }
+                _ => inside,
+            })
+        };
+        let new = |file: &[u8]| {
+            changed(file, &mut |kind, inside| match kind {
+                b"Pin " => numbered(inside, true),
+                _ => inside,
+            })
+        };
+        let before = solids(&written, true);
+        assert!(mended(&before).unwrap() == new(&written), "{name}");
+        // The same from After Effects, or from BAE since, is someone's choice.
+        assert!(mended(&solids(&ae, false)).is_none(), "{name}");
+        assert!(mended(&solids(&written, false)).is_none(), "{name}");
+        assert_eq!(count, 3 * footage, "{name}");
+        // Saved by After Effects in between: its own of the file stay.
+        let marked = |file: &[u8]| {
+            changed(file, &mut |kind, mut inside| match kind {
+                b"Pin " => numbered(inside, true),
+                b"CLRS" if inside[at(&inside, b"ipws", 1)] == 0 => {
+                    let after = at(&inside, b"ipws", 1) + 2;
+                    inside.splice(after..after, leaf(b"prgb", &[1]));
+                    inside
+                }
+                _ => inside,
+            })
+        };
+        assert!(mended(&marked(&ae)).unwrap() == new(&ae), "{name}");
+    }
+}
+
 /// The script and the kind of outlines of BAE's fonts are put into its texts,
 /// where After Effects needs them to find a font; its own records stay.
 #[test]
@@ -1115,6 +1233,15 @@ fn footage_items(nodes: &[Node<'_>], out: &mut BTreeMap<String, Vec<String>>) {
                     .chain([199, 201])
                     .map(byte),
             );
+            // Preserve RGB and the other of a solid's own, whether its colors are the
+            // project's, and whether AE is told the file's space.
+            let colors = list(n, b"CLRS").unwrap();
+            let has = |id: &[u8; 4]| child(colors, id).map(|c| c.data);
+            fields.push(format!("colors {:?} {:?}", has(b"prgb"), has(b"dcui")));
+            fields.push(format!("project's colors {:?}", has(b"ipws")));
+            let assigned = colors.children.iter().skip_while(|c| &c.id != b"ocsp");
+            let assigned = assigned.skip(1).map(|c| c.data).next().unwrap();
+            fields.push(format!("space {}", !assigned.is_empty()));
             out.insert(key, fields);
         }
         footage_items(&n.children, out);
@@ -1171,7 +1298,11 @@ fn footage_as_ae(name: &str, count: usize) {
         for (a, b) in fields.iter().zip(o) {
             // How an EXR's alpha is taken goes by whether it has one.
             let alpha = file.ends_with("xr") && ["69:", "73:"].iter().any(|at| a.starts_with(at));
-            if a != b && !alpha {
+            // The space of a movie AE looks for again when it opens the project,
+            // sound has no colors, and an EPS is written as a PDF.
+            let kind = Path::new(file).file_stem().unwrap() == "still";
+            let space = a.starts_with("space") && (!kind || file.ends_with(".eps"));
+            if a != b && !alpha && !space {
                 errors.push(format!("{file}: AE {a}, BAE {b}"));
             }
         }

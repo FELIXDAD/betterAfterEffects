@@ -2067,6 +2067,8 @@
 - **What it does:** Per-footage escape hatches: skip profile conversion, or treat the data as linear.
 - **Exact semantics:**
   - Preserve RGB: pixel numbers are passed into the working space unchanged (no conversion), appearance not preserved; intended for data images (displacement maps, normal maps, mattes).
+    It turns Interpret As Linear Light off too, with CM off as well: an EXR's 0.5 stays 0.5 (AE 26.2.1, 2026-12-23).
+    `.aep`: `Pin ` / `CLRS` / `prgb` 1; a source without it does not have the setting. AE writes it, with `dcui` 1 and `ipws` 1 (the project's colors), for solids only. A picture's space is there too, as JSON with an ICC profile: after `mcsp` and `Mcsp` the file's own (TIFF, PSD, PDF: sRGB when the file has none), after `ocsp` the one AE assigns (sRGB, to a PNG, EXR, TGA … without a profile). AE does not look for it in the file again when it opens the project, but it does for JPEG and movies. BAE until 0.2.1 wrote a solid's settings for every item; `aep/footage_colors.rs` has what it writes now, and mends such files.
   - Interpret As Linear Light: treats the assigned input profile as gamma 1.0. With CM on: footage converted from linear(profile) to working (or linear working). With CM off: footage values are encoded with the working gamma (AE-CMP-450) before compositing, `v_out = v^(1/2.4)` by default, of the straight colour, with the sign kept in 32 bpc. Option "On for 32 bpc" goes by the depth of the footage, not the project's: EXR and float TIFF (half and full floats) are converted in 8-bpc projects too. Measured in AE 26.2.1 (2026-12-22, files of 14 patches made by a script; red of each patch in a 16-bpc project):
 
     | Working space | Setting | File | 0.01 | 0.1 | 0.5 | 2 | 0.8, 0.1, 0.1 |
