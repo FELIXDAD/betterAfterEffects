@@ -36,9 +36,18 @@ pub(crate) struct Native {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Board {
+pub struct Board {
     pub name: String,
     pub rect: Rect,
+}
+
+impl Board {
+    pub(crate) fn unnamed(rect: Rect) -> Self {
+        Board {
+            name: String::new(),
+            rect,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
