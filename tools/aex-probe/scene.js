@@ -73,6 +73,11 @@ scene(15, null, function (c, n) {
 });
 scene(16, [0, 0.4], function (c, n) { probe(solid(c, "legacy"), n, LEGACY); });
 scene(17, null, function (c, n, below) { var fx = probe(solid(c, "layer param", 200, 120), n); fx.property("Layer").setValue(below.index); });
+// Arbitrary data with two keyframes: who makes what is between them.
+scene(18, [0, 0.4, 1, 1.6], function (c, n) {
+  var fx = probe(solid(c, "data keys"), n), d = fx.property("Data");
+  try { d.addKey(0); d.addKey(1); } catch (e) { fx.property("Float").setValue(-1); }
+});
 // 40 on: what a frame says of quality, pixel shape, resolution, time and place.
 scene(40, null, function (c, n) { var l = solid(c, "draft"); l.quality = LayerQuality.DRAFT; probe(l, n); });
 (function () {

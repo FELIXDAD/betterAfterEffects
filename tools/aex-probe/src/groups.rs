@@ -5,6 +5,8 @@ use after_effects_sys as ae;
 
 use crate::{Kind, Moment, log, params};
 
+mod callbacks;
+pub mod events;
 mod frames;
 mod pixels;
 mod suites;
@@ -14,6 +16,8 @@ type Group = (&'static str, fn(&mut Moment<'_>));
 const GROUPS: &[Group] = &[
     ("frames", frames::ask),
     ("suites", suites::ask),
+    ("callbacks", callbacks::ask),
+    ("events", events::ask),
     ("pixels", pixels::ask),
 ];
 
