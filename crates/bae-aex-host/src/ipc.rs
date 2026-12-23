@@ -1205,6 +1205,11 @@ pub enum RunnerError {
     NeedsTimes,
     /// The plug-in cancelled the frame ([`Reply::Cancelled`]).
     Cancelled,
+    /// NVIDIA's CUDA driver crashed under the plug-in, as it does when the
+    /// graphics card has no memory left: the plug-in's runners start without CUDA
+    /// from now on ([`Runner::start_for`]), and it renders on the processor. Try
+    /// again.
+    CudaCrashed,
     /// The frame was no longer wanted past [`Patience::min`]
     /// ([`Runner::set_wanted`]): the runner was stopped. Not the plug-in's
     /// fault.
@@ -1226,6 +1231,12 @@ impl std::fmt::Display for RunnerError {
                 write!(f, "the plug-in asks for a layer at a time BAE did not send")
             }
             RunnerError::Cancelled => write!(f, "the plug-in cancelled the frame"),
+            RunnerError::CudaCrashed => {
+                write!(
+                    f,
+                    "CUDA crashed under the plug-in, which starts again without it"
+                )
+            }
             RunnerError::Abandoned => write!(
                 f,
                 "the frame was no longer wanted; the plug-in working on it was stopped"
@@ -1336,14 +1347,16 @@ pub fn signal_name(signal: i32) -> Option<&'static str> {
 /// the rest (the plug-in's own messages, `BAE_AEX_TRACE` and
 /// `BAE_AEX_TIMING` lines) as info. Without this it went to BAE's own error
 /// output, which is no log file (none at all for the Windows app).
-fn log_runner_output(output: impl io::Read, pid: u32) {
+/// Whether the runner said it crashed in CUDA's driver.
+fn log_runner_output(output: impl io::Read, pid: u32) -> bool {
     use std::io::BufRead;
     let mut output = io::BufReader::new(output);
     let mut line = Vec::new();
+    let mut cuda = false;
     loop {
         line.clear();
         match output.read_until(b'\n', &mut line) {
-            Ok(0) | Err(_) => break,
+            Ok(0) | Err(_) => break cuda,
             Ok(_) => {}
         }
         let text = String::from_utf8_lossy(&line);
@@ -1352,6 +1365,7 @@ fn log_runner_output(output: impl io::Read, pid: u32) {
             continue;
         }
         let said = text.strip_prefix("bae-aex-runner: ").unwrap_or(text);
+        cuda |= said.starts_with("crashed") && said.contains(" at nvcuda");
         match runner_line_level(text) {
             tracing::Level::WARN => tracing::warn!(target: "bae_aex_runner", pid, "{said}"),
             tracing::Level::DEBUG => tracing::debug!(target: "bae_aex_runner", pid, "{said}"),
@@ -1385,6 +1399,10 @@ fn runner_line_level(line: &str) -> tracing::Level {
 /// the [`Kept::id`]. Data from another system or another version, say. The next
 /// runner starts without it, or every frame would stop one.
 static LEFT_OUT: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
+
+/// The plug-in files CUDA's driver crashed under ([`RunnerError::CudaCrashed`]).
+/// Others keep it: the driver's Direct3D side needs it itself.
+static WITHOUT_CUDA: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 /// How long a runner whose output ended is given to finish exiting, so the
 /// crash message can say how it ended.
@@ -1427,6 +1445,9 @@ pub struct Runner {
     serves: String,
     /// The [`Kept::id`] sent with the request it works on.
     restores: Option<u64>,
+    /// The plug-in file, and what [`log_runner_output`] found once its error output
+    /// ended; none for a runner without CUDA.
+    cuda_crashed: Option<(PathBuf, Receiver<bool>)>,
 }
 
 /// [`Runner::serves`].
@@ -1437,8 +1458,24 @@ fn serves(plugin: &Path, effect: u32) -> String {
 impl Runner {
     /// Starts `program` (the runner executable).
     pub fn start(program: &Path) -> Result<Runner, RunnerError> {
+        Self::started(program, None)
+    }
+
+    /// [`Runner::start`] for the plug-in file `plugin`: without CUDA when that
+    /// crashed under it before.
+    pub fn start_for(program: &Path, plugin: &Path) -> Result<Runner, RunnerError> {
+        Self::started(program, Some(plugin))
+    }
+
+    fn started(program: &Path, plugin: Option<&Path>) -> Result<Runner, RunnerError> {
         let mut cmd = Command::new(program);
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+        let without = WITHOUT_CUDA.lock().unwrap_or_else(PoisonError::into_inner);
+        let cuda = plugin.filter(|p| !without.iter().any(|w| w == p));
+        drop(without);
+        if plugin.is_some() && cuda.is_none() {
+            cmd.env("CUDA_VISIBLE_DEVICES", "-1");
+        }
         #[cfg(unix)]
         let stdin = {
             use std::os::fd::OwnedFd;
@@ -1463,9 +1500,10 @@ impl Runner {
         let pid = child.id();
         // Read until the runner ends, or it would block once the pipe is
         // full.
+        let (said, cuda_crashed) = channel();
         if let Err(e) = std::thread::Builder::new()
             .name("bae-aex-runner-log".into())
-            .spawn(move || log_runner_output(stderr, pid))
+            .spawn(move || said.send(log_runner_output(stderr, pid)))
         {
             let _ = child.kill();
             let _ = child.wait();
@@ -1502,6 +1540,7 @@ impl Runner {
             kept: Default::default(),
             serves: String::new(),
             restores: None,
+            cuda_crashed: cuda.map(|plugin| (plugin.to_owned(), cuda_crashed)),
         })
     }
 
@@ -1661,6 +1700,19 @@ impl Runner {
             Some(status) => format!("the plug-in crashed ({})", ending(status)),
             None => "the plug-in crashed".into(),
         };
+        if let Some((plugin, said)) = self.cuda_crashed.take()
+            && said.recv_timeout(CRASH_WAIT) == Ok(true)
+        {
+            tracing::warn!(
+                "{}: {why} in CUDA's driver; it runs without CUDA from now on",
+                plugin.display()
+            );
+            let mut all = WITHOUT_CUDA.lock().unwrap_or_else(PoisonError::into_inner);
+            all.push(plugin);
+            drop(all);
+            self.stop(why);
+            return RunnerError::CudaCrashed;
+        }
         self.stop(why)
     }
 
@@ -2145,6 +2197,30 @@ mod tests {
         assert!(layout.len >= layout.output.end + WORLD_SLACK);
     }
 
+    /// A crash in CUDA's driver is not the plug-in's: its next runners have no CUDA,
+    /// those of others keep it.
+    #[test]
+    fn after_a_crash_in_cuda_a_plug_in_does_without() {
+        let (glow, blur) = (Path::new("Glow.aex"), Path::new("Blur.aex"));
+        let end = |name: &str, at: &str, plugin: &Path| {
+            let body = format!(
+                "head -c 1 >/dev/null; echo \"cuda '$CUDA_VISIBLE_DEVICES'\" >&2; echo \
+                 'bae-aex-runner: crashed during PARAMS_SETUP: access violation (0xC0000005) \
+                 writing 0x293c at {at}+0x46' >&2; [ \"$CUDA_VISIBLE_DEVICES\" = -1 ] && exit 7; exit 5"
+            );
+            let program = script_at(name, &body);
+            let mut runner = Runner::start_for(&program, plugin).unwrap();
+            runner.describe(plugin).unwrap_err().to_string()
+        };
+        let own = |code: i32| format!("the plug-in crashed (exit code {code})");
+        assert_eq!(end("other", "Glow.aex", glow), own(5));
+        let cuda = RunnerError::CudaCrashed.to_string();
+        assert_eq!(end("cuda", "nvcuda64.dll", glow), cuda);
+        // Without it now, and what crashes then is the plug-in's.
+        assert_eq!(end("again", "nvcuda64.dll", glow), own(7));
+        assert_eq!(end("blur", "Blur.aex", blur), own(5));
+    }
+
     /// A runner that writes much more than a pipe holds to its error output
     /// is not held up by it: the output is read as it comes.
     #[test]
@@ -2340,13 +2416,17 @@ done"#;
 
     /// A runner that is a Bash script with `body`.
     fn script(name: &str, body: &str) -> Runner {
+        Runner::start(&script_at(name, body)).unwrap()
+    }
+
+    fn script_at(name: &str, body: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("bae-aex-host-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(name);
         std::fs::write(&path, format!("#!/bin/bash\n{body}\n")).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        Runner::start(&path).unwrap()
+        path
     }
 
     /// [`Patience::FRAME`] in tenths of seconds.
