@@ -41,6 +41,7 @@ mod copy_test;
 pub(crate) mod dialog;
 pub(crate) mod events;
 mod kept;
+mod sound;
 mod times;
 #[cfg(test)]
 mod transfer_test;
@@ -65,6 +66,8 @@ pub enum Error {
     NeedsLayers(LayerDetail),
     /// The plug-in asked for a layer at another time only when it rendered.
     NeedsTimes,
+    /// The plug-in asked for sounds BAE did not send.
+    NeedsSounds(Vec<SoundAsk>),
 }
 
 impl fmt::Display for Error {
@@ -85,6 +88,7 @@ impl fmt::Display for Error {
             Error::Lacks { why, suites } => write!(f, "{why}; {NOT_PROVIDED}{suites}"),
             Error::NeedsLayers(_) => write!(f, "the plug-in asks about the comp's layers"),
             Error::NeedsTimes => write!(f, "the plug-in asks for a layer at another time"),
+            Error::NeedsSounds(_) => write!(f, "the plug-in asks what a layer sounds like"),
         }
     }
 }
@@ -913,6 +917,8 @@ impl Call {
                 other_effects: Vec::new(),
                 renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
                 renders_wanted: Vec::new(),
+                sounds: Vec::new(),
+                sounds_wanted: Vec::new(),
                 layers_wanted: None,
                 rendering,
                 rehearsing: false,
@@ -1187,6 +1193,9 @@ pub(crate) struct FrameCall {
     pub(crate) renders: Vec<(LayerRender, ae::PF_EffectWorld)>,
     /// Layer renders asked for that BAE did not send.
     pub(crate) renders_wanted: Vec<LayerRender>,
+    /// The sounds BAE sent, and what the plug-in asked for besides.
+    pub(crate) sounds: Vec<Sound>,
+    pub(crate) sounds_wanted: Vec<SoundAsk>,
     /// What the plug-in asked about the comp's layers and BAE did not send.
     pub(crate) layers_wanted: Option<LayerDetail>,
     /// The frame is rendered, not only asked about (SMART_PRE_RENDER for
@@ -5250,9 +5259,9 @@ impl Module {
         d.inter.checkout_param = Some(checkout_param);
         d.inter.checkin_param = Some(checkin_param);
         d.inter.register_ui = Some(register_ui);
-        d.inter.checkout_layer_audio = missing!(inter.checkout_layer_audio);
-        d.inter.checkin_layer_audio = missing!(inter.checkin_layer_audio);
-        d.inter.get_audio_data = missing!(inter.get_audio_data);
+        d.inter.checkout_layer_audio = Some(sound::checkout);
+        d.inter.checkin_layer_audio = Some(sound::checkin);
+        d.inter.get_audio_data = Some(sound::data);
         d.utils = (&raw const *self.utils).cast_mut();
         if crate::spy::on() {
             // SAFETY: both are pointers only (and a reserved zero).
@@ -5527,6 +5536,8 @@ impl Module {
                 other_effects: Vec::new(),
                 renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
                 renders_wanted: Vec::new(),
+                sounds: context.sounds.clone(),
+                sounds_wanted: Vec::new(),
                 layers_wanted: None,
                 rendering: false,
                 rehearsing: false,

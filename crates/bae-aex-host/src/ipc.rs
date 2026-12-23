@@ -367,6 +367,65 @@ pub struct FrameContext {
     /// blurred: a plug-in that blurs its own motion goes by them.
     #[serde(default)]
     pub shutter: Option<[f64; 2]>,
+    /// What its layers sound like, as far as the plug-in asked before.
+    #[serde(default)]
+    pub sounds: Vec<Sound>,
+}
+
+/// A stretch of a layer's sound that a plug-in asks for (PF_CHECKOUT_LAYER_AUDIO).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SoundAsk {
+    /// The layer parameter (0: the effect's own layer).
+    pub param: u32,
+    /// From when, in the effect's layer's time: `start` / `scale` seconds.
+    pub start: i64,
+    /// How long, over the same `scale`.
+    pub duration: i64,
+    /// Parts of a second.
+    pub scale: u32,
+    /// Samples a second.
+    pub rate: u32,
+}
+
+impl SoundAsk {
+    /// How many samples that is (AE cuts a part of one).
+    pub fn samples(&self) -> u64 {
+        let all = self.duration.max(0) as u128 * u128::from(self.rate);
+        (all / u128::from(self.scale.max(1))) as u64
+    }
+}
+
+/// [`SoundAsk`]'s sound: stereo samples at its rate, -1 to 1; silence follows when
+/// they are fewer than asked for.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Sound {
+    /// What was asked for.
+    pub ask: SoundAsk,
+    /// Left, right, left, right …
+    pub pcm: Pcm,
+}
+
+/// The samples of [`Sound`], sent as bytes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pcm(pub Vec<f32>);
+
+#[derive(Serialize, Deserialize)]
+struct PcmBytes(#[serde(with = "bae_model::base64_bytes")] Vec<u8>);
+
+impl Serialize for Pcm {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        PcmBytes(self.0.iter().flat_map(|v| v.to_le_bytes()).collect()).serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for Pcm {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let bytes = PcmBytes::deserialize(d)?.0;
+        let each = bytes.chunks_exact(4);
+        Ok(Pcm(each
+            .map(|b| f32::from_le_bytes(b.try_into().expect("four bytes")))
+            .collect()))
+    }
 }
 
 /// What a plug-in keeps of one use of its effect besides the parameters (AE's
@@ -1155,6 +1214,9 @@ pub enum Reply {
     /// The plug-in asked for a layer at another time only when it rendered: from now
     /// on [`Request::Bounds`] says so before. Render again.
     NeedsTimes,
+    /// The plug-in asked for sounds BAE did not send ([`FrameContext::sounds`]).
+    /// Render again with them.
+    NeedsSounds(Vec<SoundAsk>),
     /// The plug-in cancelled the frame (`PF_Interrupt_CANCEL`) and gave no
     /// reason.
     Cancelled,
@@ -1192,6 +1254,8 @@ pub enum RunnerError {
     /// The plug-in asked for layers at other times than BAE knew of
     /// ([`Reply::NeedsTimes`]).
     NeedsTimes,
+    /// The plug-in asked for these sounds ([`Reply::NeedsSounds`]).
+    NeedsSounds(Vec<SoundAsk>),
     /// The plug-in cancelled the frame ([`Reply::Cancelled`]).
     Cancelled,
     /// The frame was no longer wanted past [`Patience::min`]
@@ -1211,6 +1275,7 @@ impl std::fmt::Display for RunnerError {
             RunnerError::NeedsLayers(LayerDetail::Trees) => {
                 write!(f, "the plug-in walks layers' properties BAE did not send")
             }
+            RunnerError::NeedsSounds(_) => write!(f, "the plug-in asks what a layer sounds like"),
             RunnerError::NeedsTimes => {
                 write!(f, "the plug-in asks for a layer at a time BAE did not send")
             }
@@ -1905,6 +1970,10 @@ impl Runner {
             Reply::NeedsTimes => {
                 self.mapped = true;
                 Err(RunnerError::NeedsTimes)
+            }
+            Reply::NeedsSounds(asks) => {
+                self.mapped = true;
+                Err(RunnerError::NeedsSounds(asks))
             }
             other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
         }

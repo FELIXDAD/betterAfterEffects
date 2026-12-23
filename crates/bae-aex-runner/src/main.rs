@@ -33,6 +33,7 @@ fn failure(e: bae_aex_runner::host::Error) -> Reply {
     match e {
         bae_aex_runner::host::Error::NeedsLayers(what) => Reply::NeedsLayers(what),
         bae_aex_runner::host::Error::NeedsTimes => Reply::NeedsTimes,
+        bae_aex_runner::host::Error::NeedsSounds(asks) => Reply::NeedsSounds(asks),
         e if e.cancelled() => Reply::Cancelled,
         e => Reply::Failed(e.to_string()),
     }
