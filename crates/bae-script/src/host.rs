@@ -959,7 +959,7 @@ impl RunState<'_, '_, '_> {
             query::attr_spec(self.stage(), &path, &attr).is_some_and(|s| s.is_animated());
         if !key && animated {
             return Err(
-                "setValue cannot be used on a property that has keyframes; use setValueAtTime"
+                "After Effects error: Can not call setValue() on a property with keyframes. Use setValueAtTime() or setValueAtKey() instead."
                     .into(),
             );
         }
@@ -1130,10 +1130,25 @@ impl RunState<'_, '_, '_> {
                 "layer.set_attr",
                 json!({ "layers": [&path], "attr": "blend_mode", "value": {"type": "enum", "value": value.as_str().unwrap_or("normal")} }),
             ),
-            "inPoint" | "outPoint" => {
+            // AE moves the out point with it, so the layer lasts as long as it
+            // did. It counts the new in point as layer time (26.2.1): that is
+            // off where the layer does not start at 0 or is stretched, and
+            // scripts are written for it.
+            "inPoint" => {
+                let to = Time(flicks(value.as_f64().ok_or("expected seconds")?).0);
+                let was = query::layer_timing(self.stage(), &path);
+                let long = was.out_point - was.in_point;
+                let moved = was.start_time + Time((to.0 as f64 * was.stretch / 100.0) as i64) + long;
+                // (A layer that ends before it starts, BAE has not.)
+                let out = if was.stretch > 0.0 && moved > to { moved } else { to + long };
+                self.invoke(
+                    "layer.trim",
+                    json!({ "layers": [&path], "in_point": to, "out_point": out }),
+                )
+            }
+            "outPoint" => {
                 let t = flicks(value.as_f64().ok_or("expected seconds")?);
-                let key = if field == "inPoint" { "in_point" } else { "out_point" };
-                self.invoke("layer.trim", json!({ "layers": [&path], key: t }))
+                self.invoke("layer.trim", json!({ "layers": [&path], "out_point": t }))
             }
             "startTime" => {
                 let old = query::layer_timing(self.stage(), &path).start_time;
@@ -2063,6 +2078,21 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                 })
                 .collect()
         }))),
+        // The least and greatest number a property's values can be, `null`
+        // where there is no limit ([`bae_anim::value_range`]).
+        "range" => {
+            let (p, attr) = (path(args, "path")?, string(args, "attr")?);
+            let range = match s.stage().prim(&p) {
+                Some(view) => bae_anim::value_range(&view, &attr),
+                // A layer's styles before it has any.
+                None if p.name() == bae_model::layer_styles::PRIM => attr
+                    .strip_prefix("param:")
+                    .and_then(|id| bae_model::layer_styles::range(id.parse().ok()?))
+                    .map(|[min, max]| (min, max)),
+                None => None,
+            };
+            Ok(range.map_or(Json::Null, |(min, max)| json!([min, max])))
+        }
         // The AE properties of a prim type: matchName paths and attributes.
         "aeProps" => {
             let ty = string(args, "type")?;

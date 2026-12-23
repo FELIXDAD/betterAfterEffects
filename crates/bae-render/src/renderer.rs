@@ -538,6 +538,9 @@ impl Resolver<'_> {
     }
 }
 
+/// Why footage without a file is colour bars ([`crate::FailedFootage`]).
+pub const FILE_IS_MISSING: &str = "the file is missing";
+
 impl SourceResolver for Resolver<'_> {
     fn footage(
         &mut self,
@@ -548,7 +551,7 @@ impl SourceResolver for Resolver<'_> {
                 "{}: the file of {} is missing; colour bars are drawn",
                 footage.asset, footage.name
             ));
-            crate::footage::footage_missing(&footage.name, "the file is missing");
+            crate::footage::footage_missing(&footage.name, FILE_IS_MISSING);
             return self.placeholder(footage).map(Some);
         };
         let clips = self.clips && !footage.color.whole;

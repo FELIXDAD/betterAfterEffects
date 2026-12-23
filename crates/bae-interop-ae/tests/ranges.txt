@@ -1,0 +1,300 @@
+ADBE Accepts Lights||
+ADBE Accepts Shadows||
+ADBE Ambient Coefficient|0|100
+ADBE Anchor Point||
+ADBE Appears in Reflections||
+ADBE Audio Levels|-192|24
+ADBE Bevel Depth|0|100
+ADBE Bevel Direction|1|2
+ADBE Bevel Styles|1|4
+ADBE Camera Aperture|0|
+ADBE Camera Blur Level|0|
+ADBE Camera Depth of Field||
+ADBE Camera Focus Distance|0|
+ADBE Camera Zoom|1|
+ADBE Casts Shadows||
+ADBE ConeBevelBottomRadiusStrm|0|
+ADBE ConeBevelBottomSidesStrm|1|100
+ADBE ConeBevelTopRadiusStrm|0|
+ADBE ConeBevelTopSidesStrm|1|100
+ADBE ConeBottomCapStrm||
+ADBE ConeBottomRadiusStrm|0|
+ADBE ConeEndAngleStrm||
+ADBE ConeHeightStrm|0|
+ADBE ConeInvertSliceStrm|0|1
+ADBE ConeSidesStrm|3|100
+ADBE ConeSliceCapsStrm||
+ADBE ConeSmoothingAngleStrm|0|180
+ADBE ConeStartAngleStrm||
+ADBE ConeTopCapStrm||
+ADBE ConeTopRadiusStrm|0|
+ADBE CubeBevelRadiusStrm|0|
+ADBE CubeBevelSidesStrm|1|100
+ADBE CubeDepthStrm|0|
+ADBE CubeHeightStrm|0|
+ADBE CubeSmoothingAngleStrm|0|180
+ADBE CubeWidthStrm|0|
+ADBE CylinderBevelRadiusStrm|0|
+ADBE CylinderBevelSidesStrm|1|100
+ADBE CylinderBottomCapStrm||
+ADBE CylinderEndAngleStrm||
+ADBE CylinderHeightStrm|0|
+ADBE CylinderInvertSliceStrm|0|1
+ADBE CylinderRadiusStrm|0|
+ADBE CylinderSidesStrm|3|100
+ADBE CylinderSliceCapsStrm||
+ADBE CylinderSmoothingAngleStrm|0|180
+ADBE CylinderStartAngleStrm||
+ADBE CylinderTopCapStrm||
+ADBE Diffuse Coefficient|0|100
+ADBE Extrsn Depth|0|10000
+ADBE Fresnel Coefficient|0|100
+ADBE Glossiness Coefficient|0|100
+ADBE Hole Bevel Depth|0|100
+ADBE Index of Refraction|1|5
+ADBE Iris Aspect Ratio|0.01|100
+ADBE Iris Diffraction Fringe|0|500
+ADBE Iris Highlight Gain|0|100
+ADBE Iris Highlight Threshold|0|1
+ADBE Iris Hightlight Saturation|0|100
+ADBE Iris Rotation||
+ADBE Iris Roundness|0|100
+ADBE Iris Shape|1|10
+ADBE Light Backgd Blur|0|100
+ADBE Light Backgd Opacity|0|100
+ADBE Light Backgd Visible||
+ADBE Light Cone Angle|0|180
+ADBE Light Cone Feather 2|0|100
+ADBE Light Falloff Distance|0|
+ADBE Light Falloff Start|0|
+ADBE Light Falloff Type|1|3
+ADBE Light Intensity||
+ADBE Light Shadow Darkness|0|
+ADBE Light Shadow Diffusion|0|
+ADBE Light Transmission|0|100
+ADBE MTracker Pt Attach Pt||
+ADBE MTracker Pt Attach Pt Ofst||
+ADBE MTracker Pt Confidence|0|100
+ADBE MTracker Pt Feature Center||
+ADBE MTracker Pt Feature Size||
+ADBE MTracker Pt Search Ofst||
+ADBE MTracker Pt Search Size||
+ADBE Mask Feather|0|32000
+ADBE Mask Offset|-32000|32000
+ADBE Mask Opacity|0|100
+ADBE Metal Coefficient|0|100
+ADBE Opacity|0|100
+ADBE Orientation||
+ADBE Paint Anchor Point||
+ADBE Paint Angle||
+ADBE Paint Begin|0|100
+ADBE Paint Clone Position||
+ADBE Paint Clone Time|-10800|10800
+ADBE Paint Clone Time Shift|-10800|10800
+ADBE Paint Diameter|1|2500
+ADBE Paint End|0|100
+ADBE Paint Flow|0|100
+ADBE Paint Hardness|0|100
+ADBE Paint Opacity|0|100
+ADBE Paint Position||
+ADBE Paint Rotation||
+ADBE Paint Roundness|0|100
+ADBE Paint Scale||
+ADBE Paint Target Channels|1|3
+ADBE Paint Tip Spacing|1|1000
+ADBE Paint Transfer Mode|1|31
+ADBE PlaneCornerRadiusStrm|0|
+ADBE PlaneCornerSidesStrm|1|100
+ADBE PlaneLengthStrm|0|
+ADBE PlaneWidthStrm|0|
+ADBE Position||
+ADBE Position_0||
+ADBE Position_1||
+ADBE Position_2||
+ADBE Reflection Coefficient|0|100
+ADBE Rotate X||
+ADBE Rotate Y||
+ADBE Rotate Z||
+ADBE Scale||
+ADBE Shininess Coefficient|0|100
+ADBE Specular Coefficient|0|100
+ADBE SphereEndAngleStrm||
+ADBE SphereInvertSliceStrm|0|1
+ADBE SphereRadiusStrm|0|
+ADBE SphereSidesStrm|3|100
+ADBE SphereSliceCapsStrm||
+ADBE SphereSmoothingAngleStrm|0|180
+ADBE SphereStartAngleStrm||
+ADBE Text Anchor Point 3D||
+ADBE Text Anchor Point Align||
+ADBE Text Anchor Point Option|1|4
+ADBE Text Blur|0|10000
+ADBE Text Character Blend Mode|1|29
+ADBE Text Character Change Type|1|4
+ADBE Text Character Correlation|0|100
+ADBE Text Character Offset|-65535|65535
+ADBE Text Character Range|1|2
+ADBE Text Character Replace|0|65535
+ADBE Text Expressible Amount|-100|100
+ADBE Text Fill Brightness|-100|100
+ADBE Text Fill Hue||
+ADBE Text Fill Opacity|0|100
+ADBE Text Fill Saturation|-100|100
+ADBE Text First Margin||
+ADBE Text Force Align Path||
+ADBE Text Index End|-99999|99999
+ADBE Text Index Offset|-99999|99999
+ADBE Text Index Start|-99999|99999
+ADBE Text Last Margin||
+ADBE Text Levels Max Ease|-100|100
+ADBE Text Levels Min Ease|-100|100
+ADBE Text Line Anchor|0|100
+ADBE Text Line Spacing||
+ADBE Text Opacity|0|100
+ADBE Text Percent End|-100|100
+ADBE Text Percent Offset|-100|100
+ADBE Text Percent Start|-100|100
+ADBE Text Perpendicular To Path||
+ADBE Text Position 3D||
+ADBE Text Random Seed|0|10000
+ADBE Text Randomize Order||
+ADBE Text Range Shape|1|6
+ADBE Text Range Type2|1|4
+ADBE Text Range Units|1|2
+ADBE Text Render Order|1|3
+ADBE Text Reverse Path||
+ADBE Text Rotation||
+ADBE Text Rotation X||
+ADBE Text Rotation Y||
+ADBE Text Scale 3D||
+ADBE Text Selector Max Amount|-100|100
+ADBE Text Selector Mode|1|6
+ADBE Text Selector Smoothness|0|100
+ADBE Text Skew|-70|70
+ADBE Text Skew Axis||
+ADBE Text Spatial Phase||
+ADBE Text Stroke Brightness|-100|100
+ADBE Text Stroke Hue||
+ADBE Text Stroke Opacity|0|100
+ADBE Text Stroke Saturation|-100|100
+ADBE Text Stroke Width|-1000|1000
+ADBE Text Temporal Freq||
+ADBE Text Temporal Phase||
+ADBE Text Track Type|1|3
+ADBE Text Tracking Amount||
+ADBE Text Wiggly Lock Dim||
+ADBE Text Wiggly Max Amount|-100|100
+ADBE Text Wiggly Min Amount|-100|100
+ADBE Text Wiggly Random Seed|0|10000
+ADBE Time Remapping|0|
+ADBE TorusCapsStrm||
+ADBE TorusEndAngleStrm||
+ADBE TorusInvertSliceStrm|0|1
+ADBE TorusPipeRadiusStrm|0|
+ADBE TorusPipeSidesStrm|3|100
+ADBE TorusRingRadiusStrm|0|
+ADBE TorusRingSidesStrm|3|100
+ADBE TorusSmoothingAngleStrm|0|180
+ADBE TorusStartAngleStrm||
+ADBE Transp Rolloff|0|100
+ADBE Transparency Coefficient|0|100
+ADBE Vector Anchor||
+ADBE Vector Blend Mode|1|29
+ADBE Vector Composite Order|1|2
+ADBE Vector Correlation|0|100
+ADBE Vector Ellipse Position||
+ADBE Vector Ellipse Size|0|
+ADBE Vector Fill Opacity|0|100
+ADBE Vector Fill Rule|1|2
+ADBE Vector Grad End Pt||
+ADBE Vector Grad HiLite Angle||
+ADBE Vector Grad HiLite Length|-100|100
+ADBE Vector Grad Rotation||
+ADBE Vector Grad Scale||
+ADBE Vector Grad Start Pt||
+ADBE Vector Grad Type|1|2
+ADBE Vector Group Opacity|0|100
+ADBE Vector Merge Type|1|5
+ADBE Vector Offset Amount||
+ADBE Vector Offset Copies|0|
+ADBE Vector Offset Copy Offset||
+ADBE Vector Offset Line Join|1|3
+ADBE Vector Offset Miter Limit|1|
+ADBE Vector Position||
+ADBE Vector PuckerBloat Amount||
+ADBE Vector Random Seed|0|10000
+ADBE Vector Rect Position||
+ADBE Vector Rect Roundness|0|
+ADBE Vector Rect Size|0|
+ADBE Vector Repeater Anchor||
+ADBE Vector Repeater Copies|0|
+ADBE Vector Repeater Offset||
+ADBE Vector Repeater Opacity 1|0|100
+ADBE Vector Repeater Opacity 2|0|100
+ADBE Vector Repeater Order|1|2
+ADBE Vector Repeater Position||
+ADBE Vector Repeater Rotation||
+ADBE Vector Repeater Scale||
+ADBE Vector Rotation||
+ADBE Vector Roughen Detail|0|100
+ADBE Vector Roughen Points|1|2
+ADBE Vector Roughen Size|0|
+ADBE Vector RoundCorner Radius|0|
+ADBE Vector Scale||
+ADBE Vector Shape Direction|1|3
+ADBE Vector Skew|-85|85
+ADBE Vector Skew Axis||
+ADBE Vector Spatial Phase||
+ADBE Vector Star Inner Radius|0|
+ADBE Vector Star Inner Roundess||
+ADBE Vector Star Outer Radius|0|
+ADBE Vector Star Outer Roundess||
+ADBE Vector Star Points|3|
+ADBE Vector Star Position||
+ADBE Vector Star Rotation||
+ADBE Vector Star Type|1|2
+ADBE Vector Stroke Dash 1|0|
+ADBE Vector Stroke Dash 2|0|
+ADBE Vector Stroke Dash 3|0|
+ADBE Vector Stroke Gap 1|0|
+ADBE Vector Stroke Gap 2|0|
+ADBE Vector Stroke Gap 3|0|
+ADBE Vector Stroke Line Cap|1|3
+ADBE Vector Stroke Line Join|1|3
+ADBE Vector Stroke Miter Limit|1|
+ADBE Vector Stroke Offset||
+ADBE Vector Stroke Opacity|0|100
+ADBE Vector Stroke Width|0|
+ADBE Vector Taper End Ease|-100|100
+ADBE Vector Taper End Length|0|100
+ADBE Vector Taper End Width|0|100
+ADBE Vector Taper EndWidthPx|0|
+ADBE Vector Taper Length Units|1|2
+ADBE Vector Taper Start Ease|-100|100
+ADBE Vector Taper Start Length|0|100
+ADBE Vector Taper Start Width|0|100
+ADBE Vector Taper StartWidthPx|0|
+ADBE Vector Taper Wave Amount|0|100
+ADBE Vector Taper Wave Cycles|0|
+ADBE Vector Taper Wave Phase||
+ADBE Vector Taper Wave Units|1|2
+ADBE Vector Taper Wavelength|0|
+ADBE Vector Temporal Freq||
+ADBE Vector Temporal Phase||
+ADBE Vector Trim End|0|100
+ADBE Vector Trim Offset||
+ADBE Vector Trim Start|0|100
+ADBE Vector Trim Type|1|2
+ADBE Vector Twist Angle||
+ADBE Vector Twist Center||
+ADBE Vector Wiggler Anchor||
+ADBE Vector Wiggler Position||
+ADBE Vector Wiggler Rotation||
+ADBE Vector Wiggler Scale||
+ADBE Vector Xform Temporal Freq||
+ADBE Vector Zigzag Detail|0|100
+ADBE Vector Zigzag Points|1|2
+ADBE Vector Zigzag Size|0|
+ADBE3D Emission Intensity|0|100
+ADBE3D Metallic|0|100
+ADBE3D Roughness|0|100

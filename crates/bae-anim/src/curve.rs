@@ -311,8 +311,8 @@ impl Curve {
                 }
             }
             (Comps::Path(pa), Comps::Path(pb)) if same_topology(pa, pb) => {
-                let ho = handle(&a.ease_out, 0, a.interp_out, 0.0, 1.0, dt);
-                let hi = handle(&b.ease_in, 0, b.interp_in, 0.0, 1.0, dt);
+                let ho = path_handle(&a.ease_out, a.interp_out, dt);
+                let hi = path_handle(&b.ease_in, b.interp_in, dt);
                 let p = ease_1d(dt, x, 0.0, 1.0, ho, hi);
                 Value::Bezier(lerp_path(pa, pb, p))
             }
@@ -390,6 +390,9 @@ impl Curve {
         match (self.clamp, v) {
             (Some((lo, hi)), Value::Float(x)) => Value::Float(x.clamp(lo, hi)),
             (Some((lo, hi)), Value::Int(n)) => Value::Int((n as f64).clamp(lo, hi) as i64),
+            (Some((lo, hi)), Value::Time(t)) if !(lo..=hi).contains(&t.as_seconds()) => {
+                Value::Time(Time::from_seconds(t.as_seconds().clamp(lo, hi)))
+            }
             (Some((lo, hi)), Value::Vec2(x)) => Value::Vec2(x.map(|c| c.clamp(lo, hi))),
             (Some((lo, hi)), Value::Vec3(x)) => Value::Vec3(x.map(|c| c.clamp(lo, hi))),
             (_, v) => v,
@@ -441,6 +444,16 @@ fn spatial_handle(eases: &[Ease], interp: Interpolation, length: f64, dt: f64) -
         speed,
         influence,
     }
+}
+
+/// Temporal ease handle of a path, as progress per second. AE's speed of a path is of
+/// the segment, however long: 1 is linear (AE 26.2.1, segments of 0.5, 1 and 4 s).
+fn path_handle(eases: &[Ease], interp: Interpolation, dt: f64) -> Handle {
+    let mut h = handle(eases, 0, interp, 0.0, 1.0, dt);
+    if interp == Interpolation::Bezier {
+        h.speed /= dt;
+    }
+    h
 }
 
 /// Temporal ease handle of a turn from `v0` to `v1`, as progress per second.
@@ -667,6 +680,72 @@ mod tests {
         for (t, x) in [(0.5, 200.0), (1.0, 200.0), (1.9, 200.0), (2.0, 1720.0)] {
             let at = curve.sample(Time::from_seconds(t));
             assert_eq!(at, Value::Vec3([x, 540.0, 0.0]), "{t}");
+        }
+    }
+
+    /// A path between two keys in AE 26.2.1, at each eighth of the way: the same for
+    /// segments of 0.5, 1 and 4 seconds.
+    #[test]
+    fn a_paths_speed_is_of_the_segment() {
+        let path = |y: f64| {
+            Value::Bezier(bae_model::BezierPath {
+                vertices: vec![[10., y], [60., y], [60., y + 50.]],
+                in_tangents: vec![[0.; 2]; 3],
+                out_tangents: vec![[0.; 2]; 3],
+                closed: true,
+                ..Default::default()
+            })
+        };
+        for (out, inn, want) in [
+            (
+                (1., 16.67),
+                (1., 16.67),
+                [12.5, 25., 37.5, 50., 62.5, 75., 87.5],
+            ),
+            (
+                (0.25, 16.67),
+                (0.25, 16.67),
+                [9., 21.8, 35.7, 50., 64.3, 78.2, 91.],
+            ),
+            (
+                (0., 33.33),
+                (0., 33.33),
+                [4.3, 15.6, 31.6, 50., 68.4, 84.4, 95.7],
+            ),
+            (
+                (2., 50.),
+                (1., 20.),
+                [23.3, 43.1, 59.3, 71.8, 80.8, 86.9, 91.9],
+            ),
+            (
+                (3., 33.33),
+                (0., 50.),
+                [34.7, 62.3, 81.2, 92., 97.3, 99.3, 99.9],
+            ),
+        ] {
+            for long in [0.5, 1., 4.] {
+                let key = |y, (speed, influence)| {
+                    let mut k = Keyframe::linear(path(y));
+                    let ease = vec![Ease { speed, influence }];
+                    (k.interp_in, k.ease_in) = (Interpolation::Bezier, ease.clone());
+                    (k.interp_out, k.ease_out) = (Interpolation::Bezier, ease);
+                    k
+                };
+                let keys = [(0., key(0., out)), (long, key(100., inn))];
+                let keys = keys.map(|(t, k)| (Time::from_seconds(t), k)).into();
+                let curve = Curve::new(&keys, CurveKind::PerDimension).unwrap();
+                for (i, want) in want.into_iter().enumerate() {
+                    let at = Time::from_seconds(long * (i + 1) as f64 / 8.);
+                    let Value::Bezier(p) = curve.sample(at) else {
+                        panic!();
+                    };
+                    let got = p.vertices[0][1];
+                    assert!(
+                        (got - want).abs() < 0.06,
+                        "{out:?} {long} s: {got}, AE {want}"
+                    );
+                }
+            }
         }
     }
 
