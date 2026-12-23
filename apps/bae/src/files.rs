@@ -963,6 +963,62 @@ mod tests {
         assert!(d.open.is_empty(), "the .aep is picked once");
     }
 
+    /// An After Effects project shows before its specs are in its documents
+    /// (`Stage::transact_writing_specs_after`): clean while they are written
+    /// and after, and edited and undone, saved or closed right away, nothing
+    /// is lost.
+    #[test]
+    fn a_read_aep_is_used_right_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let aep = dir.path().join("Film.aep");
+        aep_fixture("t1", &aep);
+        let mut d = Script::default();
+        let open = |doc: &mut Document, d: &mut Script| {
+            d.open.push_back(Some(aep.clone()));
+            assert_eq!(cmd(doc, d, ids::OPEN_PROJECT), FileOutcome::Replaced);
+        };
+        let mut doc = Document::new(None);
+        open(&mut doc, &mut d);
+        assert!(!doc.is_dirty());
+        while doc.writes_pending() {
+            std::thread::yield_now();
+        }
+        assert!(!doc.is_dirty(), "clean once written");
+
+        open(&mut doc, &mut d);
+        edit(&mut doc, "/Edited");
+        assert!(has(&doc, "/Edited") && doc.is_dirty());
+        assert!(matches!(
+            doc.run(&Invocation::new(ids::UNDO)),
+            Outcome::Changed
+        ));
+        assert!(!has(&doc, "/Edited") && has(&doc, "/Top_Folder/Main_Comp"));
+
+        open(&mut doc, &mut d);
+        let bae = dir.path().join("Film.bae");
+        d.save.push_back(Some(bae.clone()));
+        assert_eq!(cmd(&mut doc, &mut d, ids::SAVE), FileOutcome::Saved);
+        let mut saved = Document::new(None);
+        saved.open(&bae).unwrap();
+        let tree = |doc: &Document| {
+            let stage = doc.stage();
+            stage
+                .sublayer(stage.edit_target())
+                .unwrap()
+                .subtree(&"/Top_Folder".parse().unwrap())
+        };
+        assert!(tree(&saved).is_some());
+        assert_eq!(tree(&saved), tree(&doc), "saved as shown");
+
+        open(&mut doc, &mut d);
+        let asked = d.asked.len();
+        assert_eq!(
+            cmd(&mut doc, &mut d, ids::CLOSE_PROJECT),
+            FileOutcome::Replaced
+        );
+        assert_eq!(d.asked.len(), asked, "closed without a question");
+    }
+
     /// Save in the unsaved-changes question on a project read from an `.aep`
     /// (closing it, the app's alert, quitting) is Save As `<name>.bae`: the
     /// `.aep` is never written, even when its own name is picked.

@@ -155,6 +155,7 @@ const ZH: &[(&str, &str)] = &[
         "清除所有版本的 3D 缓存。",
     ),
     ("Could not open the project.", "无法打开项目。"),
+    ("Opening the project…", "正在打开项目…"),
     ("RAM Available for BAE:", "BAE 可用内存："),
     ("Memory Usage Details", "内存使用情况详细信息"),
     ("Resident Memory:", "驻留内存："),

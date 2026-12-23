@@ -261,7 +261,9 @@ pub fn open_project_into(
     } = plan_import(&doc, file, stage, effects, &options)?;
     let root = PrimPath::root();
     let project = root.child(PROJECT_PRIM)?;
-    stage.transact(
+    // A new project nobody else has: it is there (and shown) once its prims
+    // are; their specs go into the document on another thread.
+    stage.transact_writing_specs_after(
         &bae_model::AuthorId::system(),
         "Open Project",
         |tx| -> Result<(), crate::Error> {
