@@ -179,6 +179,11 @@ impl Placement {
         Ok(!(self.layers.is_empty() && self.parts.is_empty() && self.hidden.is_empty()))
     }
 
+    /// Nothing of it is in the comp yet.
+    pub fn is_untouched(&self) -> bool {
+        self.turns.0 == 0
+    }
+
     /// Another project was opened before it was whole.
     pub fn give_up(&self) {
         self.job.finish(Err("another project was opened".into()));

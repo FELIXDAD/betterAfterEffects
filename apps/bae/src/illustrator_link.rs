@@ -449,13 +449,13 @@ impl Ask {
 }
 
 /// How long putting artwork into a comp may take before a frame that takes `frame` to draw: the two
-/// fit into 16 ms, and while playing there is room for the next picture beside them. Where a frame
-/// is slow by itself there are fewer of them.
+/// fit into 16 ms with room for what else a busy computer does, and while playing for the next
+/// picture. Where a frame is slow by itself there are fewer of them.
 fn turn(frame: Duration, playing: bool) -> Duration {
     let ms = Duration::from_millis;
     match playing {
         true => ms(10).saturating_sub(frame).clamp(ms(2), ms(4)),
-        false => (ms(14).saturating_sub(frame).max(frame / 2)).clamp(ms(3), ms(11)),
+        false => (ms(11).saturating_sub(frame).max(frame / 2)).clamp(ms(3), ms(8)),
     }
 }
 
@@ -467,7 +467,11 @@ pub fn work(
     session: &SharedSession,
     frame: Duration,
 ) -> bool {
-    let longest = turn(frame, session.lock().is_playing());
+    let mut longest = turn(frame, session.lock().is_playing());
+    if placement.is_untouched() {
+        // The frame after it is not like the last one: it has new layers to look at.
+        longest = longest.min(Duration::from_millis(6));
+    }
     placement.work(longest, session, &mut |command| {
         let (outcome, output) = document.run_with_output(command);
         match outcome {
@@ -616,8 +620,8 @@ mod tests {
     #[test]
     fn a_turn_and_its_frame_fit_into_one() {
         let turn = |frame, playing| turn(Duration::from_millis(frame), playing).as_millis();
-        assert_eq!([0, 4, 8, 11].map(|f| turn(f, false)), [11, 10, 6, 5]);
-        assert_eq!(turn(20, false), 10);
+        assert_eq!([0, 4, 8, 11].map(|f| turn(f, false)), [8, 7, 4, 5]);
+        assert_eq!(turn(20, false), 8);
         assert_eq!([0, 7, 20].map(|f| turn(f, true)), [4, 3, 2]);
     }
 
