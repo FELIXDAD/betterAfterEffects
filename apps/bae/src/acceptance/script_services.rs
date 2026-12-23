@@ -513,6 +513,15 @@ fn a_script_of_the_user_renders_and_escape_stops_both() {
         let queue = h.state().app.resource::<bae_ui_motion::SharedRenderQueue>();
         queue.unwrap().clone()
     };
+    let pictures = || {
+        let files = std::fs::read_dir(dir.path()).unwrap();
+        let name = |file: std::io::Result<std::fs::DirEntry>| file.unwrap().file_name();
+        let frames = files.map(name).filter(|name| {
+            let name = name.to_string_lossy();
+            name.starts_with("frames_") && name.ends_with(".png")
+        });
+        frames.count()
+    };
     for (seconds, after) in [(0.2, vec!["Render", "After"]), (400.0, vec!["Render"])] {
         let begin = format!(
             "var comp = app.project.items.addComp('Render', 320, 180, 1, {seconds}, 25); \
@@ -551,8 +560,11 @@ fn a_script_of_the_user_renders_and_escape_stops_both() {
         until_script(&mut h, "the script goes on", |all| all.is_empty());
         settle(&mut h);
         assert!(!queue(&h).lock().is_running());
+        // Escape stopped it, it did not come to its end before.
+        let (drawn, all) = (pictures(), (seconds * 25.0) as usize);
+        assert_eq!(drawn == all, seconds < 1.0, "{drawn} of {all} pictures");
+        assert!(drawn > 0);
         assert_eq!(comp_names(&h), after);
-        assert!(dir.path().join("frames_0000.png").exists());
         let report = h.state().app.resource::<bae_script::ScriptConsole>();
         assert_eq!(report.unwrap().take().and_then(|r| r.error), None);
         for _ in 0..2 {
