@@ -280,6 +280,7 @@ impl Command for Precompose {
                 CreateCompParams {
                     name: Some(name.clone()),
                     parent: folder.clone(),
+                    folder: None,
                     width,
                     height,
                     fps: info.frame_rate.as_f64(),

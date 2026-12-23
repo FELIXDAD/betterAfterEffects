@@ -21,7 +21,7 @@ use parking_lot::{Condvar, Mutex};
 use serde_json::json;
 
 pub use pictures::{Draw, Drawn};
-pub use placement::{Paster, Placement, Run, Target};
+pub use placement::{COMPS, Paster, Placement, Run, Target};
 
 use crate::session::{Pending, Session, SharedSession};
 

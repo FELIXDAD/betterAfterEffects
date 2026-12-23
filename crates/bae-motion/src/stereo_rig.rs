@@ -245,6 +245,7 @@ impl Command for CreateStereoRig {
                         CreateCompParams {
                             name: Some(name.to_owned()),
                             parent: main.parent(),
+                            folder: None,
                             width: info.width,
                             height: info.height,
                             fps: info.frame_rate.as_f64(),

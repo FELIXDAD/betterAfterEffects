@@ -116,6 +116,8 @@ pub struct Placing {
     /// All of it is one layer, a comp as large as the artboard and named after it: of several
     /// artboards each is one.
     pub board: bool,
+    /// Texts are to become shapes: by whoever puts the layers into a comp, who has the fonts.
+    pub outlines: bool,
 }
 
 /// What of the artboard there is in the comp.
@@ -136,6 +138,7 @@ impl Default for Placing {
             flat: false,
             centered: true,
             board: false,
+            outlines: false,
         }
     }
 }
