@@ -15,6 +15,8 @@ use bae_model::{
 struct Controls;
 
 const SLIDER: &str = "ADBE Slider Control";
+/// Its opacity is 0 to 255, shown as a percentage.
+const SHADOW: &str = "ADBE Drop Shadow";
 /// A plug-in's.
 const SCENE: &str = "Vendor/Scene";
 
@@ -29,7 +31,11 @@ impl bae_anim::EffectParams for Controls {
         (match_name == SLIDER).then_some(1)
     }
     fn id_at(&self, match_name: &str, index: usize) -> Option<u32> {
-        (match_name == SLIDER && index == 1).then_some(1)
+        match (match_name, index) {
+            (SLIDER, 1) => Some(1),
+            (SHADOW, n @ 1..=2) => Some(n as u32),
+            _ => None,
+        }
     }
     fn position(&self, match_name: &str, id: u32) -> Option<usize> {
         (match_name == SLIDER && id == 1).then_some(1)
@@ -43,6 +49,13 @@ impl bae_anim::EffectParams for Controls {
     }
     fn counts(&self, match_name: &str, id: u32) -> bool {
         match_name == SCENE && id == 1
+    }
+    fn shares(&self, match_name: &str) -> Vec<(u32, [f64; 2])> {
+        if match_name == SHADOW {
+            vec![(2, [0.0, 255.0])]
+        } else {
+            Vec::new()
+        }
     }
     fn is_plugin(&self, match_name: &str) -> bool {
         match_name == SCENE
@@ -261,5 +274,89 @@ fn whole_numbers_count_between_keys_and_menus_wait() {
     }
     for (t, v) in [(0.9, 10), (1.0, 12), (1.9, 12), (2.0, 9)] {
         assert_eq!(at(t, 2), Value::Int(v), "the menu at {t}");
+    }
+}
+
+/// Expressions read and give the percentage AE shows, not the number behind it
+/// (AE 26.2.1, Drop Shadow's Opacity: 50 is 127.5). Every form below was
+/// measured there, in both of BAE's engines here.
+#[test]
+fn expressions_on_a_slider_of_percentages_work_in_percent() {
+    bae_anim::set_effect_params(Arc::new(Controls));
+    let at = |own: &str, reads: &str, seconds: f64, compiled: bool| {
+        let mut stage = Stage::new();
+        let fx = "/comps/main/layers/L/effects/shadow";
+        stage
+            .transact(&AuthorId::new("user:test").unwrap(), "build", |tx| {
+                prim(tx, "/comps", PrimType::FOLDER);
+                prim(tx, "/comps/main", PrimType::COMP);
+                let duration = Value::Time(Time::from_seconds(4.0));
+                let duration = AttrSpec::with_value(duration);
+                apply(tx, "/comps/main", "duration", duration);
+                prim(tx, "/comps/main/layers", PrimType::FOLDER);
+                layer(tx, "L", None);
+                prim(tx, fx, PrimType::EFFECT);
+                let name = |n: &str| AttrSpec::with_value(Value::String(n.into()));
+                apply(tx, fx, "match_name", name(SHADOW));
+                apply(tx, fx, "name", name("Shadow"));
+                let keys = [(0.0, 51.0), (2.0, 204.0)];
+                let keys = keys.map(|(t, v)| (Time::from_seconds(t), Keyframe::linear(v)));
+                let opacity = AttrSpec {
+                    keyframes: keys.into(),
+                    expression: (!own.is_empty()).then(|| Expression::new(own)),
+                    ..Default::default()
+                };
+                apply(tx, fx, "param:0002", opacity);
+                let reads = AttrSpec {
+                    value: Some(Value::Float(0.0)),
+                    expression: Some(Expression::new(reads)),
+                    ..Default::default()
+                };
+                apply(tx, "/comps/main/layers/L", "transform:rotation", reads);
+                Ok::<_, bae_model::ModelError>(())
+            })
+            .unwrap();
+        bae_anim::set_compiled_expressions(compiled);
+        let ec = evaluate_comp(&stage, &p("/comps/main"), Time::from_seconds(seconds)).unwrap();
+        bae_anim::set_compiled_expressions(true);
+        assert!(ec.errors.is_empty(), "{own} {reads}: {:?}", ec.errors);
+        let l = &ec.layers[0];
+        let mut effects = l.effects.iter();
+        let shadow = effects.find(|e| e.match_name == SHADOW).unwrap();
+        let opacity = shadow.param(2).and_then(Value::as_f64).unwrap();
+        (opacity, l.transform.rotation.z)
+    };
+    let close = |a: f64, b: f64| (a - b).abs() < 1e-6;
+    for compiled in [true, false] {
+        for (own, want) in [
+            ("", 127.5),
+            ("value", 127.5),
+            ("value + 10", 153.0),
+            ("50", 127.5),
+            ("250", 255.0),
+            ("-20", 0.0),
+            ("linear(time, 0, 2, 0, 100)", 127.5),
+            ("valueAtTime(0)", 51.0),
+            ("key(1).value", 51.0),
+            ("transform.opacity", 255.0),
+        ] {
+            let (got, _) = at(own, "0", 1.0, compiled);
+            assert!(close(got, want), "{own}: {got}, AE {want}");
+        }
+        for (reads, want) in [
+            (r#"effect("Shadow")(2)"#, 50.0),
+            (r#"effect("Shadow")(2).value"#, 50.0),
+            (r#"effect("Shadow")(2).valueAtTime(0)"#, 20.0),
+            (r#"effect("Shadow")(2).key(2).value"#, 80.0),
+            (r#"effect("Shadow")(2).velocityAtTime(1)"#, 30.0),
+        ] {
+            for own in ["", "value"] {
+                let (_, got) = at(own, reads, 1.0, compiled);
+                assert!(
+                    (got - want).abs() < 1e-4,
+                    "{reads}, {own}: {got}, AE {want}"
+                );
+            }
+        }
     }
 }
