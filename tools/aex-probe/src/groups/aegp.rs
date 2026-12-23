@@ -105,7 +105,7 @@ pub fn numbers(v: &[f64]) -> String {
 /// Whether this is a scene with a 3D layer: AE does not always come back from
 /// `AEGP_GetLayerMaskedBounds` there.
 pub fn deep(m: &Moment<'_>) -> bool {
-    matches!(m.case, Some(7 | 100..=103 | 116))
+    matches!(m.case, Some(7 | 100..=103 | 116 | 121))
 }
 
 /// Calls `$suite.$f(args…, &mut value)`, notes it, gives the value.

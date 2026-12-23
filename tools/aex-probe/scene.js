@@ -205,6 +205,18 @@ scene(119, null, function (c, n) {
   var l = solid(c, "turned", 200, 100), t = l.property("ADBE Transform Group"), p = solid(c, "parent", 40, 40);
   p.property("ADBE Transform Group").property("ADBE Rotate Z").setValue(30); l.parent = p; t.property("ADBE Scale").setValue([50, 80]); t.property("ADBE Anchor Point").setValue([20, 30]); probe(l, n);
 });
+scene(120, null, function (c, n) {
+  var l = solid(c, "masks of other kinds", 200, 100), i, m, s, modes = [MaskMode.NONE, MaskMode.ADD, MaskMode.ADD];
+  for (i = 0; i < 3; i += 1) {
+    m = l.property("ADBE Mask Parade").addProperty("ADBE Mask Atom"); s = new Shape();
+    s.vertices = [[60 + 20 * i, 30], [100 + 20 * i, 50], [60 + 20 * i, 70]]; s.closed = i < 2; s.outTangents = [[40, -30], [0, 0], [0, 0]];
+    m.property("ADBE Mask Shape").setValue(s); m.maskMode = modes[i]; if (i === 1) m.inverted = true;
+  }
+  probe(l, n);
+});
+scene(121, null, function (c, n) {
+  var l = solid(c, "lit", 64, 40), t; l.threeDLayer = true; t = c.layers.addLight("light", [60, 20]); if (t) probe(l, n);
+});
 // The pixel functions, once and last (in the 32-bit project).
 scene(86, [0], function (c, n) { probe(solid(c, "functions", 64, 40), n); });
 // 130 on: the first frame of layers that are trimmed, or start late: what there is of them a frame before it.
