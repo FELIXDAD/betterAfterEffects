@@ -878,10 +878,21 @@
     get propertyDepth() { return propertyDepth(this); },
     get propertyIndex() { return propertyIndex(this); },
     get propertyType() { return g.PropertyType.PROPERTY; },
-    get isModified() { return true; },
+    // Not at the value it started with, or animated (AE).
+    get isModified() { return H("isModified", { path: this._p, attr: this._a }) === true; },
+    // An animator's properties and a stroke's dashes come and go; the others
+    // stay where they are.
+    remove: function () {
+      var group = this._parent && this._parent._m;
+      if (group === "ADBE Text Animator Properties")
+        H("invoke", { id: "attr.clear", params: { path: this._p, attr: this._a } });
+      else if (group === "ADBE Vector Stroke Dashes" && this._a !== "dash_offset")
+        H("invoke", { id: "attr.clear", params: { path: this._p, attr: this._a } });
+      else g.__notIndexed("remove");
+    },
+    duplicate: function () { g.__notIndexed("duplicate"); },
+    moveTo: function () { g.__notIndexed("moveTo"); },
     get isDropdownEffect() { return this._a === "param:0001" && !!this._parent && this._parent._m === "ADBE Dropdown Control"; },
-    get canVaryOverTime() { return true; },
-    get canSetExpression() { return true; },
     get enabled() { return true; },
     get value() { return fromHost(H("sample", { path: this._p, attr: this._a })); },
     valueAtTime: function (t, preExpression) { return fromHost(H("sample", { path: this._p, attr: this._a, time: t, preExpression: !!preExpression })); },
@@ -1134,11 +1145,17 @@
   // `moveTo(newIndex)` of a member of an indexed group (a shape item, mask,
   // effect, text animator or selector at prim `path`).
   function mover(id, key, path) {
-    return function (newIndex) {
+    var move = function (newIndex) {
+      var count = this._parent.numProperties;
+      if (!(newIndex >= 1 && newIndex <= count) || newIndex % 1 !== 0)
+        throw new Error("After Effects error: Can not move this property to index " + newIndex +
+          ", because the parent property has only " + count + " child properties.");
       var params = { index: newIndex - 1 };
       params[key] = [path];
       H("invoke", { id: id, params: params });
     };
+    move._moves = true;
+    return move;
   }
 
   // A property group that can be called like a function, as in AE
@@ -1198,7 +1215,25 @@
     },
     canAddProperty: function () { return false; },
     addProperty: function () { unsupported("addProperty on " + this._n); },
+    // A member of a list after it, a shape group before it (AE); the new one.
+    duplicate: function () {
+      if (this._path === undefined || !this.moveTo._moves) g.__notIndexed("duplicate");
+      var index = this.propertyIndex, parent = this._parent;
+      var made = H("invoke", { id: "content.duplicate", params: { prims: [this._path] } }).prims[0];
+      var at = function () { return parent._children().filter(function (c) { return c._path === made; })[0]; };
+      var copy = at(), to = this._m === "ADBE Vector Group" ? index : index + 1;
+      if (copy.propertyIndex === to) return copy;
+      copy.moveTo(to);
+      return at();
+    },
+    moveTo: function () { g.__notIndexed("moveTo"); },
+    remove: function () { g.__notIndexed("remove"); },
   };
+  // AE keeps a name when it is given an empty one.
+  function rename(path, v) {
+    if (String(v) === "") return;
+    H("invoke", { id: "attr.set", params: { path: path, attr: "name", value: { type: "string", value: String(v) } } });
+  }
 
   // name, matchName, attr, attribute shortcut, aliases
   var TRANSFORM = [
@@ -1239,17 +1274,20 @@
   var effectGroup = function (layer, e, parent) {
     var eg = group(e.name, e.matchName, parent, function () {
       return effectInfo(e.path).params.map(function (p) {
-        return new Property(e.path, p.attr, p.name, p.matchName, eg);
+        var made = new Property(e.path, p.attr, p.name, p.matchName, eg);
+        hide(made, "_range", p.range);
+        return made;
       });
     }, {
       // BAE extension: point values are full-resolution pixels in this space.
       get pointSpace() { return effectInfo(e.path).pointSpace; },
       get enabled() { return effectInfo(e.path).enabled; },
       set enabled(v) { H("setEffectEnabled", { path: e.path, value: !!v }); },
+      _canSetEnabled: true,
       get active() { return this.enabled; },
       get propertyType() { return g.PropertyType.NAMED_GROUP; },
       get name() { return effectInfo(e.path).name; },
-      set name(v) { H("invoke", { id: "attr.set", params: { path: e.path, attr: "name", value: { type: "string", value: String(v) } } }); },
+      set name(v) { rename(e.path, v); },
       remove: function () { H("removeEffect", { path: e.path }); },
       moveTo: mover("effect.reorder", "effects", e.path),
     });
@@ -1325,11 +1363,7 @@
     },
     name: {
       get: function () { return H("nameOf", { path: this._path }); },
-      // AE keeps the name when it is given an empty one.
-      set: function (v) {
-        if (String(v) === "") return;
-        H("invoke", { id: "attr.set", params: { path: this._path, attr: "name", value: { type: "string", value: String(v) } } });
-      },
+      set: function (v) { rename(this._path, v); },
     },
     remove: { value: function () { H("invoke", { id: "content.delete", params: { prims: [this._path] } }); } },
   });
@@ -1469,7 +1503,7 @@
     }, {
       get propertyType() { return g.PropertyType.NAMED_GROUP; },
       get name() { return aeItem(folder, it.path).name; },
-      set name(v) { H("invoke", { id: "attr.set", params: { path: it.path, attr: "name", value: { type: "string", value: String(v) } } }); },
+      set name(v) { rename(it.path, v); },
       remove: function () { H("invoke", { id: "content.delete", params: { prims: [it.path] } }); },
       moveTo: mover("content.reorder", "prims", it.path),
     });
@@ -1528,7 +1562,7 @@
     }, {
       get propertyType() { return g.PropertyType.NAMED_GROUP; },
       get name() { return aeItem(folder, it.path).name; },
-      set name(v) { H("invoke", { id: "attr.set", params: { path: it.path, attr: "name", value: { type: "string", value: String(v) } } }); },
+      set name(v) { rename(it.path, v); },
       remove: function () { H("invoke", { id: "prim.delete", params: { path: it.path } }); },
       moveTo: mover("content.reorder", "prims", it.path),
     });
@@ -1660,6 +1694,7 @@
           get propertyType() { return g.PropertyType.NAMED_GROUP; },
           get enabled() { var now = state(); return now.enabled && now.on[st.token]; },
           set enabled(v) { H("setLayerStyles", { layer: layer._p, style: st.token, on: !!v }); },
+          _canSetEnabled: true,
         });
         return sg;
       }));
