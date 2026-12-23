@@ -656,7 +656,7 @@ unsafe fn sequence(m: &mut Moment<'_>) {
             || drawn)
             && let Ok(s) = m.suite::<ae::PF_ParamUtilsSuite3>(ae::kPFParamUtilsSuite, 3)
         {
-            for index in [1, 2, 99] {
+            for index in [1, 2] {
                 let mut state: ae::PF_State = zeroed();
                 crate::log::at(&format!("current state {index} {}", m.condition()));
                 let err = s.PF_GetCurrentState.unwrap()(
