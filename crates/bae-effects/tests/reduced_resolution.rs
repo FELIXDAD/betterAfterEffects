@@ -6,6 +6,10 @@ mod common;
 use bae_effects::Standalone;
 use bae_render::{EffectParams, IRect};
 use common::{F32, Pixels, Rng, context, instance, values};
+use std::sync::{
+    Mutex,
+    atomic::{AtomicUsize, Ordering},
+};
 
 /// An effect written for full resolution gave a quarter of the layer (Turbulent
 /// Displace, later Levels and Hue/Saturation), and the rest of it was missing.
@@ -21,36 +25,46 @@ fn every_effect_covers_the_layer_at_half_resolution() {
     let mut image = source.upload(&gpu, F32);
     image.rect = layer;
     image.pixel_scale = 2.;
-    let mut wrong = Vec::new();
-    for fx in bae_effects::builtins() {
-        let effect = fx.effect();
-        if !effect.renders_pixels() {
-            continue;
+    let effects: Vec<_> = (bae_effects::builtins().iter())
+        .filter(|fx| fx.effect().renders_pixels())
+        .collect();
+    let next = AtomicUsize::new(0);
+    let wrong = Mutex::new(Vec::new());
+    // Most of the time goes into compiling shaders, one per thread.
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                while let Some(fx) = effects.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let effect = fx.effect();
+                    let mut rng = Rng::of(&fx.info.match_name);
+                    for _ in 0..3 {
+                        let inst =
+                            instance(&fx.info.match_name, values(fx, &mut rng, [200., 148.]));
+                        let p = EffectParams {
+                            layer_bounds: layer,
+                            scale: 0.5,
+                            ..EffectParams::new(&inst)
+                        };
+                        let roi = effect.output_bounds(&p, half).intersect(&half);
+                        let mut target = Standalone::new(gpu.clone(), F32);
+                        // (Some colour profiles are not supported.)
+                        let Ok(out) = fx.render(&mut target, &p, &image, roi) else {
+                            continue;
+                        };
+                        target.finish().unwrap();
+                        let asked = IRect::new(2 * roi.x0, 2 * roi.y0, 2 * roi.x1, 2 * roi.y1);
+                        if !out.rect.contains(&asked) {
+                            wrong.lock().unwrap().push(format!(
+                                "{}: {:?} of {asked:?}, {:?}",
+                                fx.info.match_name, out.rect, inst.params
+                            ));
+                            break;
+                        }
+                    }
+                }
+            });
         }
-        let mut rng = Rng::of(&fx.info.match_name);
-        for _ in 0..3 {
-            let inst = instance(&fx.info.match_name, values(fx, &mut rng, [200., 148.]));
-            let p = EffectParams {
-                layer_bounds: layer,
-                scale: 0.5,
-                ..EffectParams::new(&inst)
-            };
-            let roi = effect.output_bounds(&p, half).intersect(&half);
-            let mut target = Standalone::new(gpu.clone(), F32);
-            // (Some colour profiles are not supported.)
-            let Ok(out) = fx.render(&mut target, &p, &image, roi) else {
-                continue;
-            };
-            target.finish().unwrap();
-            let asked = IRect::new(2 * roi.x0, 2 * roi.y0, 2 * roi.x1, 2 * roi.y1);
-            if !out.rect.contains(&asked) {
-                wrong.push(format!(
-                    "{}: {:?} of {asked:?}, {:?}",
-                    fx.info.match_name, out.rect, inst.params
-                ));
-                break;
-            }
-        }
-    }
+    });
+    let wrong = wrong.into_inner().unwrap();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
