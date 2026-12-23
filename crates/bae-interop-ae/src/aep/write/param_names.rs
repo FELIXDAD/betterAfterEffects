@@ -39,6 +39,24 @@ struct Names<'d, 'a> {
     places: HashMap<String, Places>,
 }
 
+/// AE's effects whose parameters keep their names: Puppet's and Paint's are in
+/// groups BAE does not list, and the others open a dialog when a script adds
+/// them, so that nobody has compared their numbers. All others' are AE's:
+/// `property(n).matchName` in AE 26.2.1, 293 effects with 3707 parameters of the
+/// table and 74 more, group ends and hidden parameters counted, Compositing
+/// Options after them.
+const NOT_NUMBERED: &[&str] = &[
+    "ADBE Apply Color LUT",
+    "ADBE Apply Color LUT2",
+    "ADBE Basic Text2",
+    "ADBE FreePin3",
+    "ADBE Numbers2",
+    "ADBE Paint",
+    "ADBE Path Text",
+    "ADBE RefineMatte",
+    "ADBE Samurai",
+];
+
 /// An effect's parameters by their English names: the number AE gives each, or
 /// `None` where that would not be the same one everywhere.
 type Places = HashMap<String, Option<usize>>;
@@ -181,8 +199,9 @@ fn places(mn: &str, defs: &dyn EffectDefs) -> Places {
     let table = effects::ae_params(mn);
     let order: Option<Vec<u32>> = match table {
         Some(table) => Some(table.iter().map(|(id, _)| *id).collect()),
-        // The controls AE's presets come with (Drift Over Time).
-        None if mn.starts_with("ADBE ") => {
+        // Those the table does not have: the controls AE's presets come with
+        // (Drift Over Time), effects it no longer offers.
+        None if mn.starts_with("ADBE ") && !NOT_NUMBERED.contains(&mn) => {
             let listed = |p: &&EffectParamDef| p.match_name.is_some() || !p.flags.hidden;
             Some(def.params.iter().filter(listed).map(|p| p.id).collect())
         }
@@ -228,6 +247,7 @@ mod tests {
                 "ADBE Slider Control" => &[(1, "Slider")],
                 "ADBE Easy Levels2" => &[(1, "Channel:"), (3, "Input Black"), (4, "Input White")],
                 "ADBE CM Throw" => &[(1, "Direction"), (2, "Speed")],
+                "ADBE FreePin3" => &[(1, "Puppet Engine")],
                 "Vendor Glow" => &[(1, "Slider"), (2, "Amount")],
                 _ => return None,
             };
@@ -261,6 +281,7 @@ mod tests {
                 effect("Speed", "ADBE Slider Control"),
                 effect("Levels", "ADBE Easy Levels2"),
                 effect("Drift", "ADBE CM Throw"),
+                effect("Puppet", "ADBE FreePin3"),
                 effect("Both", "ADBE Slider Control"),
             ];
             let mut doc = Interchange::new(crate::format::Generator {
@@ -308,6 +329,7 @@ mod tests {
             // Of either maker: which one it is depends on the layer.
             r#"thisComp.layer(index + 1).effect("Both")("Slider")"#,
             r#"effect("Else")("Slider")"#,
+            r#"effect("Puppet")("Puppet Engine")"#,
             r#"effect("Nobody")("Slider")"#,
             r#"myeffect("Speed")("Slider") + text.sourceText"#,
         ] {
