@@ -465,6 +465,9 @@ impl Resolution {
     }
 }
 
+/// Folder entries a search looks at before it gives up.
+const SEARCHED: usize = 20_000;
+
 /// Finds asset files (ARCHITECTURE §16 lookup order).
 #[derive(Clone, Debug, Default)]
 pub struct AssetResolver {
@@ -568,12 +571,45 @@ impl AssetResolver {
         found
     }
 
+    /// The files under `dir` with the name and the fingerprint of each of
+    /// `files`, as far as [`AssetResolver::search_many`] looks.
+    pub fn search_under<'a>(
+        &self,
+        dir: &Path,
+        files: impl Iterator<Item = (&'a PrimPath, &'a AssetFile)>,
+        cancelled: impl Fn() -> bool,
+    ) -> HashMap<PrimPath, Vec<PathBuf>> {
+        let mut names = HashMap::<String, Vec<_>>::new();
+        for (item, file) in files {
+            names
+                .entry(file.file_name().to_ascii_lowercase())
+                .or_default()
+                .push((item, file));
+        }
+        let mut found = HashMap::<PrimPath, Vec<PathBuf>>::new();
+        if names.is_empty() {
+            return found;
+        }
+        let (mut budget, depth) = (SEARCHED, self.search_depth);
+        search(dir, depth, &mut budget, &cancelled, &mut |entry| {
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            for (item, file) in names.get(&name).into_iter().flatten() {
+                if matches(&entry.path(), file, &cancelled) {
+                    let paths = found.entry((*item).clone()).or_default();
+                    paths.push(entry.path());
+                }
+            }
+            false
+        });
+        found
+    }
+
     fn search(
         &self,
         cancelled: &impl Fn() -> bool,
         mut visit: impl FnMut(&fs::DirEntry) -> bool,
     ) -> Option<PathBuf> {
-        let mut budget = 20_000;
+        let mut budget = SEARCHED;
         self.base_dir
             .iter()
             .chain(&self.search_dirs)

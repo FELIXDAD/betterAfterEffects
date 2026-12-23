@@ -68,6 +68,11 @@ impl Snapshot {
         self.files.get(asset.path()).cloned()
     }
 
+    /// Whether the file of `item` was not found.
+    pub fn is_missing(&self, item: &PrimPath) -> bool {
+        self.items.get(item) == Some(&Unavailable::Missing)
+    }
+
     /// The graph can be gone by the time a change is spotted. Its shared
     /// decoder survives, including a failed open or a cached sequence member.
     fn invalidate_changes(&self, next: &Self, library: &bae_media::MediaLibrary) {
