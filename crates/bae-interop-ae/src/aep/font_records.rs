@@ -14,7 +14,7 @@ const PLAIN: &[u8] = b") /2 1 >> >> >> ";
 /// Whether BAE wrote the text data `btdk`: it ends as the writer ends it.
 /// After Effects has more after the texts (its composition settings), and
 /// fonts' records like [`PLAIN`] too, now and then.
-fn by_bae(btdk: &[u8]) -> bool {
+pub(super) fn by_bae(btdk: &[u8]) -> bool {
     let tail = btdk.trim_ascii_end().strip_suffix(b" >> ] >> >> ] >>");
     tail.is_some_and(|t| {
         let digits = t.iter().rev().take_while(|b| b.is_ascii_digit()).count();

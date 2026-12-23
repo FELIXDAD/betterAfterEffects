@@ -693,6 +693,7 @@ mod tests {
             std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(file), &mut bytes)
                 .unwrap();
             assert!(aep::plainly_named_texts(&bytes).is_empty(), "{name}");
+            assert!(aep::mended(&bytes).is_none(), "{name}");
             let file = Path::new("/nonexistent").join(name).with_extension("aep");
             let input = bae_interop_ae::read_project_bytes(&file, &bytes).unwrap();
             let mut project = Project::new();

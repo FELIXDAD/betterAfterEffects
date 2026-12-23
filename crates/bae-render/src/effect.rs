@@ -1147,6 +1147,27 @@ pub fn effect_failed(effect: &str, message: &str) {
     });
 }
 
+/// Effects shown without, [`no_pipeline`].
+static WITHOUT: std::sync::Mutex<std::collections::BTreeSet<PrimPath>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+
+/// The graphics driver took no shader of `effect`, `name`: the frame this thread
+/// renders shows the layer without it ([`effect_failed`]), and so will every other.
+pub(crate) fn no_pipeline(effect: &PrimPath, name: &str, why: &str) {
+    let mut without = WITHOUT.lock().unwrap_or_else(|e| e.into_inner());
+    if without.insert(effect.clone()) {
+        tracing::error!("{effect} is left out, its shader failed: {why}");
+    }
+    drop(without);
+    effect_failed(name, why);
+}
+
+/// Whether the graphics driver took no shader of `effect` when it last rendered.
+pub fn without_pipeline(effect: &PrimPath) -> bool {
+    let without = WITHOUT.lock().unwrap_or_else(|e| e.into_inner());
+    without.contains(effect)
+}
+
 /// The failures [`effect_failed`] noted on this thread since the last call.
 pub fn take_effect_failures() -> Vec<EffectFailure> {
     FAILURES.with(|f| std::mem::take(&mut *f.borrow_mut()))

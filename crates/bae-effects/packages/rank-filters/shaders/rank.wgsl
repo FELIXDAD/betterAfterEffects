@@ -87,6 +87,9 @@ fn rank_pixel(p: vec2<i32>, threshold: f32, clip: bool) {
 // pictures give the exact median, 16-bit ones one within half a level. In 32 bpc
 // the tile is walked again with all the bins between the least and the most of
 // its medians.
+//
+// One loop counts what comes in and what leaves in one place: NVIDIA's driver for
+// D3D12 makes no pipeline of a second copy that takes samples out ("out of memory").
 const TILE: i32 = 16;
 const LANES: u32 = 256u;
 const BINS: u32 = 480u;
@@ -99,10 +102,10 @@ var<workgroup> rests: array<atomic<u32>, 1920>;
 var<workgroup> middle_bin: array<u32, 4>;
 var<workgroup> before: array<atomic<u32>, 4>;
 var<workgroup> found: array<f32, 4>;
-// Where the first bin starts, how wide a bin is, and between which places the
-// medians of the tile are.
-var<workgroup> bins_from: vec4<f32>;
-var<workgroup> bin_width: vec4<f32>;
+// Where the first bin starts, how many bins are as wide as one of the first walk, and
+// between which places the medians of the tile are.
+var<workgroup> bins_from: array<f32, 4>;
+var<workgroup> per_place: array<f32, 4>;
 var<workgroup> least: array<f32, 4>;
 var<workgroup> most: array<f32, 4>;
 
@@ -124,66 +127,43 @@ fn from_place(place: f32) -> f32 {
 
 fn channels() -> u32 { return select(3u, 4u, params.operate_on_alpha_channel != 0u); }
 
-// The sample at `p` comes into the window, or leaves it. The first bin starts
-// at `bins_at` and `per_place` of them are as wide as one of the first walk.
-fn tally(p: vec2<i32>, bins_at: vec4<f32>, per_place: vec4<f32>, clip: bool, leaves: bool) {
-    if clip && !bae_rect_contains(bae_rect_input(), p) { return; }
+// The sample at `p` comes into the window (`one` is 1), or leaves it (-1).
+fn tally(p: vec2<i32>, one: u32) {
     var place = to_place(rank_load(p));
-    if (frame.flags & BAE_FRAME_FLOAT) != 0u { place = (place - bins_at) * per_place; }
-    let bins = vec4<u32>(max(place, vec4<f32>(0.0)));
-    let parts = vec4<u32>(fract(place) * PARTS);
     for (var c = 0u; c < channels(); c++) {
-        let bin = bins[c];
-        let under = place[c] < 0.0;
-        let lower = under || bin < middle_bin[c];
-        let inside = !under && bin < BINS;
-        let at = c * BINS + min(bin, BINS - 1u);
-        if leaves {
-            if inside {
-                atomicSub(&counts[at], 1u);
-                atomicSub(&rests[at], parts[c]);
-            }
-            if lower { atomicSub(&before[c], 1u); }
-        } else {
-            if inside {
-                atomicAdd(&counts[at], 1u);
-                atomicAdd(&rests[at], parts[c]);
-            }
-            if lower { atomicAdd(&before[c], 1u); }
+        let at = (place.x - bins_from[c]) * per_place[c];
+        let bin = min(u32(max(at, 0.0)), BINS);
+        if at >= 0.0 && bin < BINS {
+            atomicAdd(&counts[c * BINS + bin], one);
+            atomicAdd(&rests[c * BINS + bin], one * u32(fract(at) * PARTS));
         }
+        if at < 0.0 || bin < middle_bin[c] { atomicAdd(&before[c], one); }
+        place = place.yzwx;
     }
 }
 
 // Moves channel `c`'s middle to the sample of `rank`.
-fn settle(c: u32, rank: u32, bins_at: vec4<f32>, per_place: vec4<f32>) {
+fn settle(c: u32, rank: u32) {
     var bin = middle_bin[c];
     var under = atomicLoad(&before[c]);
     var here = atomicLoad(&counts[c * BINS + bin]);
     for (var i = 0u; i < BINS; i++) {
-        if under > rank && bin > 0u {
-            bin -= 1u;
-            here = atomicLoad(&counts[c * BINS + bin]);
-            under -= here;
-        } else if under + here <= rank && bin + 1u < BINS {
-            under += here;
-            bin += 1u;
-            here = atomicLoad(&counts[c * BINS + bin]);
-        } else {
-            break;
-        }
+        let down = under > rank && bin > 0u;
+        let up = under <= rank && under + here <= rank && bin + 1u < BINS;
+        if !down && !up { break; }
+        if up { under += here; }
+        bin = select(bin + 1u, bin - 1u, down);
+        here = atomicLoad(&counts[c * BINS + bin]);
+        if down { under -= here; }
     }
     middle_bin[c] = bin;
     atomicStore(&before[c], under);
-    let parts = f32(atomicLoad(&rests[c * BINS + bin])) / f32(max(here, 1u));
-    if (frame.flags & BAE_FRAME_FLOAT) == 0u {
-        found[c] = from_place(f32(bin) + parts / PARTS);
-        return;
-    }
+    let part = f32(atomicLoad(&rests[c * BINS + bin])) / f32(max(here, 1u)) / PARTS;
     let width = 1.0 / per_place[c];
-    let start = bins_at[c] + f32(bin) * width;
+    let start = bins_from[c] + f32(bin) * width;
     least[c] = min(least[c], start);
     most[c] = max(most[c], start + width);
-    found[c] = from_place(start + parts / PARTS * width);
+    found[c] = from_place(start + part * width);
 }
 
 fn walk(step: i32) -> vec2<i32> {
@@ -192,44 +172,12 @@ fn walk(step: i32) -> vec2<i32> {
     return vec2<i32>(select(along, TILE - 1 - along, (row & 1) == 1), row);
 }
 
-// Walks the tile that starts at `first`; the `last` time it stores the medians.
-fn walk_tile(first: vec2<i32>, r: i32, lane: u32, threshold: f32, clip: bool, bins_at: vec4<f32>, per_place: vec4<f32>, last: bool) {
-    let side = u32(2 * r + 1);
-    let rect = bae_rect_input();
-    for (var i = lane; i < side * side; i += LANES) {
-        tally(first - r + vec2<i32>(vec2<u32>(i % side, i / side)), bins_at, per_place, clip, false);
-    }
-    // A number Windows' shader compiler cannot know: it runs a loop of a known
-    // length ahead, for minutes here.
-    let steps = select(0, TILE * TILE, frame.target_rect.max.x > frame.target_rect.min.x);
-    for (var step = 0; step < steps; step++) {
-        let p = first + walk(step);
-        if step > 0 {
-            let to = walk(step) - walk(step - 1);
-            let line = abs(to.yx);
-            for (var i = lane; i < side; i += LANES) {
-                let q = p + line * (i32(i) - r);
-                tally(q + to * r, bins_at, per_place, clip, false);
-                tally(q - to * (r + 1), bins_at, per_place, clip, true);
-            }
-        }
-        workgroupBarrier();
-        if lane < channels() {
-            let start = select(p - r, max(rect.min, p - r), clip);
-            let end = select(p + r + 1, min(rect.max, p + r + 1), clip);
-            let size = max(end - start, vec2<i32>(0));
-            settle(lane, u32(size.x * size.y) / 2u, bins_at, per_place);
-        }
-        workgroupBarrier();
-        if lane == 0u && last && bae_in_target(p) {
-            store_rank(p, vec4<f32>(found[0], found[1], found[2], found[3]), threshold);
-        }
-    }
-}
-
-// Empties the histograms (the manifest says they are not cleared for us).
-fn clear(lane: u32) {
+// Empties the histograms (the manifest says they are not cleared for us). The second
+// time their bins are those between the least and the most of the medians.
+fn clear(lane: u32, again: bool) {
     if lane < 4u {
+        bins_from[lane] = select(0.0, least[lane], again);
+        per_place[lane] = select(1.0, f32(BINS) / max(most[lane] - least[lane], 1e-6), again);
         least[lane] = f32(BINS);
         most[lane] = 0.0;
         found[lane] = 0.0;
@@ -240,33 +188,50 @@ fn clear(lane: u32) {
         atomicStore(&counts[i], 0u);
         atomicStore(&rests[i], 0u);
     }
-    workgroupBarrier();
-}
-
-// The bins of the next walk: between the least and the most of the medians.
-fn narrow(lane: u32) {
-    workgroupBarrier();
-    if lane == 0u {
-        let low = vec4<f32>(least[0], least[1], least[2], least[3]);
-        let high = vec4<f32>(most[0], most[1], most[2], most[3]);
-        bins_from = low;
-        bin_width = max(high - low, vec4<f32>(1e-6)) / f32(BINS);
-    }
-    workgroupBarrier();
-    clear(lane);
 }
 
 fn rank_tile(id: vec3<u32>, tile: vec3<u32>, lane: u32, threshold: f32, clip: bool) {
     let r = i32(round(bae_scale(f32(params.radius))));
-    let hdr = (frame.flags & BAE_FRAME_FLOAT) != 0u;
-    if r <= select(5, 10, hdr) {
+    if (frame.flags & BAE_FRAME_FLOAT) != 0u && r <= 10 {
         rank_pixel(frame.target_rect.min + vec2<i32>(id.xy), threshold, clip);
         return;
     }
+    let side = u32(2 * r + 1);
+    let rect = bae_rect_input();
     let first = frame.target_rect.min + vec2<i32>(tile.xy) * TILE;
-    clear(lane);
-    walk_tile(first, r, lane, threshold, clip, vec4<f32>(0.0), vec4<f32>(1.0), !hdr);
-    if !hdr { return; }
-    narrow(lane);
-    walk_tile(first, r, lane, threshold, clip, bins_from, 1.0 / bin_width, true);
+    // (A number Windows' shader compiler cannot know: it runs a loop of a known
+    // length ahead, for minutes here.)
+    let steps = select(0, TILE * TILE, frame.target_rect.max.x > frame.target_rect.min.x);
+    let walks = select(1, 2, (frame.flags & BAE_FRAME_FLOAT) != 0u);
+    for (var at = 0; at < walks * steps; at++) {
+        let step = at % steps;
+        if step == 0 {
+            workgroupBarrier();
+            clear(lane, at > 0);
+            workgroupBarrier();
+        }
+        // The window of the first pixel, or the line that comes in and the one that leaves.
+        let p = first + walk(step);
+        let to = walk(step) - walk(max(step - 1, 0));
+        let samples = select(2u * side, side * side, step == 0);
+        for (var i = lane; i < samples; i += LANES) {
+            let along = i32(i % side) - r;
+            let over = i32(i / side);
+            var q = p + abs(to.yx) * along + to * select(-r - 1, r, over == 0);
+            if step == 0 { q = p + vec2<i32>(along, over - r); }
+            if clip && !bae_rect_contains(rect, q) { continue; }
+            tally(q, select(1u, 0xffffffffu, step > 0 && over > 0));
+        }
+        workgroupBarrier();
+        if lane < channels() {
+            let start = select(p - r, max(rect.min, p - r), clip);
+            let end = select(p + r + 1, min(rect.max, p + r + 1), clip);
+            let size = max(end - start, vec2<i32>(0));
+            settle(lane, u32(size.x * size.y) / 2u);
+        }
+        workgroupBarrier();
+        if lane == 0u && at >= (walks - 1) * steps && bae_in_target(p) {
+            store_rank(p, vec4<f32>(found[0], found[1], found[2], found[3]), threshold);
+        }
+    }
 }

@@ -882,6 +882,9 @@ pub struct FootageColor {
     /// Interpret Footage ▸ Premultiplied – Matted With Color: the matte
     /// (16-bit straight RGB) when it is not black.
     pub matte: Option<[u16; 3]>,
+    /// Nothing is clipped in projects of 8 and 16 bits either: the picture of
+    /// an environment light (AE 26.2.1).
+    pub whole: bool,
 }
 
 /// Interpret Footage ▸ Alpha (AE): ignore it, straight (unmatted), or
@@ -931,6 +934,7 @@ impl FootageColor {
             alpha,
             invert_alpha,
             matte,
+            whole: false,
         })
     }
 }

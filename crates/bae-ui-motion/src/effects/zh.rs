@@ -76,6 +76,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "此效果仅支持每通道 8 位",
     ),
     (
+        "This graphics driver cannot draw this effect: the layer is shown without it",
+        "这台电脑的显卡驱动画不了这个效果，画面里没有它",
+    ),
+    (
         "GPU memory has no room for the pictures these settings ask for: only {used} are used",
         "这些设置需要的画面太多，显存放不下：只用了 {used} 幅",
     ),
