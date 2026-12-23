@@ -551,7 +551,8 @@ impl SourceResolver for Resolver<'_> {
             crate::footage::footage_missing(&footage.name, "the file is missing");
             return self.placeholder(footage).map(Some);
         };
-        match self.footage.get(file, footage, self.clips) {
+        let clips = self.clips && !footage.color.whole;
+        match self.footage.get(file, footage, clips) {
             Ok(Some(source)) => Ok(Some(source)),
             Ok(None) => Err(crate::warming_up("a footage decoder")),
             // Not silently transparent (a codec the system lacks): AE's bars.
