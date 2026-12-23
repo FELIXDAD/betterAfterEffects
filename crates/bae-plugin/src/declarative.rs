@@ -1179,7 +1179,13 @@ impl Drawn {
             label: Some("bae-plugin drawn pass"),
             entries: &self.layout,
         });
-        draws::pipeline(device, &self.label, &self.wgsl, &layout, &[], self.format)
+        let module = || {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(&self.label),
+                source: wgpu::ShaderSource::Wgsl(self.wgsl.as_str().into()),
+            })
+        };
+        draws::pipeline(device, &self.label, module, &layout, &[], self.format)
             .inspect_err(|e| tracing::error!("{}, drawn: {e}", self.label))
             .ok()
             .map(|pipeline| DrawnPipeline { pipeline, layout })
