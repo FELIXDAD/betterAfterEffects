@@ -162,6 +162,7 @@ fn run(
             output_roi,
         )
         .unwrap();
+    gpu.flush_writes();
     gpu.queue().submit([encoder.finish()]);
     out
 }
@@ -261,6 +262,45 @@ fn interactive_cold_program_defers_then_renders_the_same_pixels() {
         bae_render::set_interactive_thread(false);
         assert_close(&Pixels::download(&gpu, &preview), &expected, 1e-6);
         assert_eq!(fx.compiled_formats(), i + 1);
+    }
+}
+
+/// Every write to the queue makes a staging buffer: a frame of 200 layers with
+/// three such effects each spent two thirds of its time on that.
+#[test]
+fn effects_recorded_together_are_written_together() {
+    let Some(gpu) = context() else { return };
+    let fx = memory_effect(TINT_MANIFEST, TINT_SHADER);
+    let rect = IRect::from_size(8, 8);
+    let input = Pixels::new(rect, |_, _| [0.5, 0.5, 0.5, 1.0]).upload(&gpu, F32);
+    let mut encoder = gpu.device().create_command_encoder(&Default::default());
+    let amounts: Vec<f64> = (0..100).map(|i| f64::from(i) / 100.0).collect();
+    let outs: Vec<_> = amounts
+        .iter()
+        .map(|amount| {
+            let inst = instance("com.example.tint/tint", vec![(1, Value::Float(*amount))]);
+            fx.render_with(
+                &gpu,
+                &mut encoder,
+                F32,
+                &mut |rect, scale, f| create_image(&gpu, rect, scale, f),
+                &EffectParams::new(&inst),
+                &input,
+                rect,
+            )
+            .unwrap()
+        })
+        .collect();
+    let writes = gpu.later_writes().take();
+    // Two where they reach the ring's end.
+    assert!(writes.count() <= 2, "{}", writes.count());
+    writes.put(gpu.queue());
+    gpu.queue().submit([encoder.finish()]);
+    // Each with its own parameters.
+    for (amount, out) in amounts.iter().zip(&outs) {
+        let mixed = |to: f64| (0.5 + (to - 0.5) * amount) as f32;
+        let expected = Pixels::new(rect, |_, _| [mixed(0.5), mixed(0.25), mixed(0.125), 1.0]);
+        assert_close(&Pixels::download(&gpu, out), &expected, 1e-6);
     }
 }
 
