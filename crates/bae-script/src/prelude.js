@@ -179,11 +179,12 @@
   var hide = function (obj, key, value) {
     Object.defineProperty(obj, key, { value: value, enumerable: false, writable: true });
   };
-  // A class on `base`, its members open to members.js.
-  function derive(base, members) {
+  // A class's members, open to members.js; a class on `base` with such.
+  function open(members) {
     for (var k in members) members[k].configurable = true;
-    return Object.create(base, members);
+    return members;
   }
+  function derive(base, members) { return Object.create(base, open(members)); }
   var unsupported = function (what) {
     throw new Error(what + " is not supported by BAE scripting yet");
   };
@@ -971,13 +972,16 @@
     return type === KeyframeInterpolationType.HOLD || propInfo(this).interpolates;
   };
   Object.defineProperty(Property.prototype, "propertyValueType", {
+    configurable: true,
     get: function () { return g.PropertyValueType[propInfo(this).valueType]; },
   });
   Object.defineProperty(Property.prototype, "isSpatial", {
+    configurable: true,
     get: function () { return propInfo(this).spatial; },
   });
   // `position.dimensionsSeparated` (AE: on the Position property).
   Object.defineProperty(Property.prototype, "dimensionsSeparated", {
+    configurable: true,
     get: function () {
       return this._a === "transform:position" &&
         fromHost(H("sample", { path: this._p, attr: "transform:separate_dimensions" })) === true;
@@ -990,7 +994,7 @@
   // Separate Dimensions (AE 26.2.1): Position is the leader of X, Y and Z
   // Position, its followers, whether or not they are separated now.
   var FOLLOWERS = ["transform:position_x", "transform:position_y", "transform:position_z"];
-  Object.defineProperties(Property.prototype, {
+  Object.defineProperties(Property.prototype, open({
     isSeparationLeader: { get: function () { return this._a === "transform:position"; } },
     isSeparationFollower: { get: function () { return FOLLOWERS.indexOf(this._a) >= 0; } },
     separationDimension: {
@@ -1006,7 +1010,7 @@
         return this._parent.property("ADBE Position");
       },
     },
-  });
+  }));
   Property.prototype.getSeparationFollower = function (dimension) {
     if (!this.isSeparationLeader) throw new Error("After Effects error: Unable to call \u201cgetSeparationFollower\u201d: the property is not a separation leader.");
     if (!FOLLOWERS[dimension]) throw new Error("After Effects error: Unable to call \u201cgetSeparationFollower\u201d because of parameter 1. Value " + dimension + " out of range 0 to 2.");
