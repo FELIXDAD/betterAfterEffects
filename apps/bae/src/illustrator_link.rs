@@ -46,6 +46,8 @@ const IDLE: Duration = Duration::from_secs(600);
 const COPY: Duration = Duration::from_secs(20);
 /// And after a paste was cancelled.
 const LATE: Duration = Duration::from_secs(5);
+/// Unchanged for this long, what is on the clipboard is whole.
+const SETTLED: Duration = Duration::from_millis(100);
 
 /// What only the document's thread can do.
 #[derive(Debug)]
@@ -251,14 +253,18 @@ fn keep(shared: &Shared) {
     if before.as_ref().is_some_and(|(at, _)| *at == now) {
         return;
     }
-    let saved = Saved::take();
+    remember(shared, &mut before, (now, Saved::take()));
+}
+
+fn remember(shared: &Shared, before: &mut Option<(Option<u64>, Saved)>, now: (Option<u64>, Saved)) {
+    let saved = &now.1;
     // A password manager's copy is not for a file.
     let file = shared.dir.join(BEFORE);
     let _ = match saved.is_secret() {
         true => std::fs::remove_file(&file),
         false => write_own(&file, &saved.to_bytes()),
     };
-    *before = Some((now, saved));
+    *before = Some(now);
 }
 
 fn write_own(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -326,13 +332,33 @@ fn paste(shared: &Arc<Shared>, asked: &Request) -> Progress {
     let job = Job::new(placing);
     shared.no_copy.store(false, Ordering::Relaxed);
     *lock(&shared.job) = Some(job.clone());
-    let old = lock(&shared.before).as_ref().and_then(|(at, _)| *at);
+    let mut old = lock(&shared.before).as_ref().and_then(|(at, _)| *at);
     let end = Instant::now() + COPY;
-    while clipboard::sequence() == old || !clipboard::has_artwork() {
+    let mut other: Option<(Option<u64>, Instant)> = None;
+    loop {
+        let now = clipboard::sequence();
+        if now != old && clipboard::has_artwork() {
+            break;
+        }
         if job.cancelled() || Instant::now() > end {
             put_back_late(shared);
             job.finish(Err(CANCELLED.into()));
             return job.progress();
+        }
+        // The user has copied something else since `prepare`: that is what they get back. (Not
+        // at once: Illustrator empties the clipboard before it says what it has.)
+        match other {
+            Some((at, since)) if at == now && now != old => {
+                if since.elapsed() > SETTLED {
+                    let saved = Saved::take();
+                    if !saved.is_empty() && clipboard::sequence() == now {
+                        remember(shared, &mut lock(&shared.before), (now, saved));
+                        old = now;
+                    }
+                    other = None;
+                }
+            }
+            _ => other = Some((now, Instant::now())),
         }
         std::thread::sleep(Duration::from_millis(1));
     }
@@ -466,6 +492,68 @@ mod tests {
         assert_eq!(status("", "{}"), "400");
         drop(link);
         assert!(!file.exists());
+    }
+
+    /// Copies as a program does.
+    fn copy(kind: &str, data: &[u8]) {
+        let number = |n: usize| (n as u64).to_le_bytes().to_vec();
+        let (one, name) = (number(1), kind.as_bytes());
+        let sized = |bytes: &[u8]| [&number(bytes.len())[..], bytes].concat();
+        let bytes = [b"BAECLIP1", &one[..], &one, &sized(name), &sized(data)].concat();
+        assert!(Saved::from_bytes(&bytes).unwrap().put_back());
+    }
+
+    /// Whatever the user copied last comes back, also when it came between the pointer over the
+    /// panel and the click, and when the paste was cancelled before Illustrator had copied. Only
+    /// where nobody is at work: it uses the clipboard.
+    #[test]
+    fn the_user_gets_back_what_they_copied_last() {
+        if std::env::var_os("CI").is_none() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let link = Link::start(dir.path(), |ask| {
+            if let Ask::Target { reply, .. } = ask {
+                reply.send(None).unwrap();
+            }
+        });
+        let link = link.unwrap();
+        let ask = |what: &str| {
+            let body = json!({"token": link.0.token, "do": what}).to_string();
+            post(link.0.port, "", &body)
+        };
+        let user_copies = |text: &str| match cfg!(windows) {
+            true => {
+                let wide = text.encode_utf16().chain([0]);
+                copy("#13", &wide.flat_map(u16::to_le_bytes).collect::<Vec<_>>());
+            }
+            false => copy("public.utf8-plain-text", text.as_bytes()),
+        };
+        let illustrator_copies = || match cfg!(windows) {
+            true => copy("Portable Document Format", b"%PDF-1.6"),
+            false => copy("com.adobe.pdf", b"%PDF-1.6"),
+        };
+        let a_moment = || std::thread::sleep(SETTLED * 3);
+        for (since, cancelled) in [(false, false), (true, false), (false, true)] {
+            user_copies("first");
+            ask("prepare");
+            if since {
+                user_copies("second");
+            }
+            std::thread::scope(|scope| {
+                let pasted = scope.spawn(|| ask("paste"));
+                a_moment();
+                if cancelled {
+                    ask("cancel");
+                }
+                illustrator_copies();
+                pasted.join().unwrap();
+            });
+            a_moment();
+            let expected = if since { "second" } else { "first" };
+            let text = clipboard::text();
+            assert_eq!(text.as_deref(), Some(expected), "cancelled: {cancelled}");
+        }
     }
 
     /// Without an open comp one of the artboard's size is made, in one undo step with the
