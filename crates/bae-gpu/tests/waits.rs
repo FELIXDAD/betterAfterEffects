@@ -30,7 +30,7 @@ const READ: &str = "read by the GPU";
 
 /// Says whether wgpu still keeps the memory of `texture`, whoever deleted it.
 #[cfg(target_os = "macos")]
-fn still_there(_: &GpuContext, texture: &wgpu::Texture) -> impl Fn() -> bool {
+fn still_there(_: &GpuContext, texture: &wgpu::Texture) -> impl Fn() -> bool + use<> {
     // SAFETY: only looked at, and let go before anything else.
     let hal = unsafe { texture.as_hal::<wgpu::hal::api::Metal>() }.unwrap();
     let texture = objc2::rc::Weak::new(hal.raw_handle());
@@ -38,8 +38,8 @@ fn still_there(_: &GpuContext, texture: &wgpu::Texture) -> impl Fn() -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn still_there(gpu: &GpuContext, _: &wgpu::Texture) -> impl Fn() -> bool {
-    || {
+fn still_there<'a>(gpu: &'a GpuContext, _: &wgpu::Texture) -> impl Fn() -> bool + use<'a> {
+    move || {
         let report = gpu.device().generate_allocator_report().unwrap();
         report.allocations.iter().any(|a| a.name == READ)
     }
