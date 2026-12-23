@@ -924,6 +924,8 @@ pub fn comp_facts(stage: &Stage, path: &PrimPath) -> Option<crate::effect::CompF
         hide_shy_layers: boolean(&view, "hide_shy_layers", t).unwrap_or(false),
         preserve_resolution: boolean(&view, "preserve_resolution", t).unwrap_or(false),
         preserve_frame_rate: boolean(&view, "preserve_frame_rate", t).unwrap_or(false),
+        label: int(&view, "label", t).unwrap_or(15),
+        comment: string(&view, "comment", t).unwrap_or_default(),
     })
 }
 
@@ -1020,6 +1022,8 @@ pub fn layer_facts(stage: &Stage, layer: &PrimPath) -> Option<crate::effect::Lay
             pixel_aspect: float(&item, "pixel_aspect", t).unwrap_or(1.0),
             has_video: boolean(&item, "has_video", t).unwrap_or(true),
             has_audio: boolean(&item, "has_audio", t).unwrap_or(false),
+            label: int(&item, "label", t).unwrap_or(1),
+            comment: string(&item, "comment", t).unwrap_or_default(),
             path,
         })
     });

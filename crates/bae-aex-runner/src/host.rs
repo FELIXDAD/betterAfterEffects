@@ -33,6 +33,7 @@ use bae_aex_host::scan::ARCH;
 use crate::sample::{Pixel, Source};
 use crate::trace::{self, trace};
 
+mod blur;
 #[cfg(test)]
 mod copy_test;
 pub(crate) mod dialog;
@@ -1488,6 +1489,14 @@ impl FrameCall {
         self.slot(id).map(|s| s.effects.as_slice())
     }
 
+    /// The match name, name and category of the effect.
+    pub(crate) fn names(&self) -> Option<[String; 3]> {
+        // SAFETY: the module outlives its frames (null in tests).
+        let d = &unsafe { self.module.as_ref() }?.descriptor;
+        let match_name = d.match_name.as_str().to_owned();
+        Some([match_name, d.name.clone(), d.category.clone()])
+    }
+
     /// The pixels BAE sent for layer render `r`.
     pub(crate) fn rendered(&self, r: &LayerRender) -> Option<&ae::PF_EffectWorld> {
         self.renders
@@ -2831,7 +2840,7 @@ fn over_alpha([a, r, g, b]: [f64; 4]) -> [f64; 4] {
     }
 }
 
-unsafe extern "C" fn copy(
+pub(crate) unsafe extern "C" fn copy(
     _: ae::PF_ProgPtr,
     src: *mut ae::PF_EffectWorld,
     dst: *mut ae::PF_EffectWorld,
@@ -2849,7 +2858,7 @@ unsafe extern "C" fn copy(
     unsafe { copy_world(src, dst, src_r, dst_r, false) }
 }
 
-unsafe extern "C" fn copy_hq(
+pub(crate) unsafe extern "C" fn copy_hq(
     _: ae::PF_ProgPtr,
     src: *mut ae::PF_EffectWorld,
     dst: *mut ae::PF_EffectWorld,
@@ -3705,7 +3714,7 @@ unsafe extern "C" fn convolve(
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe extern "C" fn transfer_rect(
+pub(crate) unsafe extern "C" fn transfer_rect(
     effect_ref: ae::PF_ProgPtr,
     _quality: ae::PF_Quality,
     m_flags: ae::PF_ModeFlags,
@@ -3960,7 +3969,7 @@ unsafe extern "C" fn iterate_lut(
     unsafe { iterate_world(src, area, [0, 0], Outside::Skip, refcon, through, dst) }
 }
 
-type GenericFn =
+pub(crate) type GenericFn =
     unsafe extern "C" fn(*mut c_void, ae::A_long, ae::A_long, ae::A_long) -> ae::PF_Err;
 
 /// How many threads the work of a plug-in is shared out over.
@@ -4679,6 +4688,9 @@ fn util_callbacks() -> ae::_PF_UtilCallbacks {
     u
 }
 
+/// The number of [`blur::blur`] in `get_callback_addr`.
+const AE_BLUR: i32 = -2;
+
 /// get_callback_addr: the utility callback `which`, the same function as
 /// in the plug-in's callback table at every quality (the table's samplers
 /// do not change with it either).
@@ -4723,6 +4735,7 @@ unsafe extern "C" fn get_callback_addr(
     };
     let c = &u.colorCB;
     let table = [
+        (AE_BLUR as _, at!(Some(blur::blur as blur::Blur))),
         (ae::PF_Callback_BEGIN_SAMPLING, at!(u.begin_sampling)),
         (ae::PF_Callback_SUBPIXEL_SAMPLE, subpixel),
         (ae::PF_Callback_AREA_SAMPLE, area),

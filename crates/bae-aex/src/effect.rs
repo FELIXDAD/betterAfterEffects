@@ -2546,6 +2546,8 @@ pub fn comp_info(c: &bae_render::effect::CompFacts, scale: f64) -> CompInfo {
         hide_shy_layers: c.hide_shy_layers,
         preserve_resolution: c.preserve_resolution,
         preserve_frame_rate: c.preserve_frame_rate,
+        label: c.label as i32,
+        comment: c.comment.clone(),
         downsample: (1.0 / scale).round().max(1.0) as u32,
     }
 }
@@ -2654,6 +2656,8 @@ fn layer_facts(
             pixel_aspect: s.pixel_aspect,
             has_video: s.has_video,
             has_audio: s.has_audio,
+            label: s.label as i32,
+            comment: s.comment.clone(),
         }),
     }
 }
