@@ -12,7 +12,7 @@ struct Params {
     horizontal: u32,
     vertical: u32,
     repeat_edge: u32,
-    floating: u32,
+    store: u32,
     native_scale: f32,
     same_level: u32,
     halo: i32,
@@ -95,8 +95,8 @@ fn compose(color: vec4f, coverage: vec3f) -> vec4f {
     let valid = coverage != vec3f(0.);
     var rgb = select(vec3f(0.), color.rgb / select(vec3f(1.), coverage, valid), valid);
     var alpha = color.a;
-    if u.floating == 0u { rgb = saturate(rgb); alpha = saturate(alpha); }
-    return vec4f(rgb * alpha, alpha);
+    if u.store != 1u { rgb = saturate(rgb); alpha = saturate(alpha); }
+    return fx_stored(vec4f(rgb * alpha, alpha), u.store);
 }
 
 @compute @workgroup_size(8,8)

@@ -15,6 +15,8 @@ pub(crate) enum ColorSpace {
     Gray,
     Rgb,
     Cmyk,
+    /// With the profile it is printed by.
+    Print(super::icc::Cmyk),
     Lab,
     Indexed {
         base: Box<ColorSpace>,
@@ -37,7 +39,7 @@ impl ColorSpace {
         match self {
             ColorSpace::Gray | ColorSpace::Indexed { .. } => 1,
             ColorSpace::Rgb | ColorSpace::Lab => 3,
-            ColorSpace::Cmyk => 4,
+            ColorSpace::Cmyk | ColorSpace::Print(_) => 4,
             ColorSpace::Tint { n, .. } => *n,
             ColorSpace::Pattern => 0,
         }
@@ -46,7 +48,7 @@ impl ColorSpace {
     /// The initial colour (black, tint 1, index 0).
     pub fn initial(&self) -> Vec<f64> {
         match self {
-            ColorSpace::Cmyk => vec![0.0, 0.0, 0.0, 1.0],
+            ColorSpace::Cmyk | ColorSpace::Print(_) => vec![0.0, 0.0, 0.0, 1.0],
             ColorSpace::Tint { n, .. } => vec![1.0; *n],
             ColorSpace::Lab => vec![0.0, 0.0, 0.0],
             other => vec![0.0; other.components()],
@@ -63,6 +65,7 @@ impl ColorSpace {
                 let k = 1.0 - at(3);
                 [(1.0 - at(0)) * k, (1.0 - at(1)) * k, (1.0 - at(2)) * k]
             }
+            ColorSpace::Print(profile) => profile.to_rgb([at(0), at(1), at(2), at(3)]),
             ColorSpace::Lab => lab_to_rgb(
                 c.first().copied().unwrap_or(0.0),
                 c.get(1).copied().unwrap_or(0.0),
@@ -114,10 +117,16 @@ fn parse_cs(pdf: &PdfFile<'_>, obj: &Obj, warnings: &mut Vec<String>, depth: usi
         b"ICCBased" => {
             let stream = args.first().map(|o| pdf.resolve(o));
             let dict = stream.as_ref().and_then(Obj::as_dict);
+            let n = dict.and_then(|d| d.get(b"N")).and_then(Obj::as_i64);
+            if n == Some(4)
+                && let Some(profile) = args.first().and_then(|o| pdf.cmyk_profile(o))
+            {
+                return ColorSpace::Print(profile);
+            }
             if let Some(alt) = dict.and_then(|d| d.get(b"Alternate")) {
                 return parse_cs(pdf, alt, warnings, depth + 1);
             }
-            match dict.and_then(|d| d.get(b"N")).and_then(Obj::as_i64) {
+            match n {
                 Some(1) => ColorSpace::Gray,
                 Some(4) => ColorSpace::Cmyk,
                 _ => ColorSpace::Rgb,

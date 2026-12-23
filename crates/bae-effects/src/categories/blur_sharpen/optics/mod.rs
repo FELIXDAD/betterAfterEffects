@@ -6,7 +6,8 @@ use crate::{Builtin, EffectTarget, TargetEffect, params::Params, rust_builtin};
 use crate::{blur, common};
 use bae_model::EffectDef;
 use bae_render::{
-    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::LayerDependency,
+    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, Store,
+    effect::LayerDependency,
 };
 use std::sync::Arc;
 
@@ -294,7 +295,7 @@ impl Optics {
                 let smooth =
                     blur::plan_gaussian(map.rect, [sigma; 2], blur::Edge::Repeat, map.rect)
                         .encode(target, map)?;
-                shader!("vector").dispatch(
+                shader!("vector").dispatch_last(
                     target,
                     v,
                     roi,
@@ -319,12 +320,12 @@ impl Optics {
                             &input,
                             roi,
                             &[[axis[0], axis[1], sigma, edge]],
-                            p.float,
+                            p.step(),
                         )?
                     };
                     axes.push(image);
                 }
-                shader!("cross").dispatch(
+                shader!("cross").dispatch_last(
                     target,
                     v,
                     roi,
@@ -396,7 +397,7 @@ impl Optics {
                             &sums,
                             region,
                             &args(s, i, 1.),
-                            true,
+                            Store::All,
                         )?;
                     }
                     sums = dispatch(
@@ -406,7 +407,7 @@ impl Optics {
                         &input,
                         rect,
                         &args(s, i, 0.),
-                        p.float || !last,
+                        if last { p.store() } else { Store::All },
                     )?;
                 }
                 let image = if zoom == 1 {
@@ -420,7 +421,7 @@ impl Optics {
                         &sums,
                         roi,
                         &args(steps[i], i, 2.),
-                        p.float,
+                        p.store(),
                     )?
                 };
                 Ok(image)
@@ -453,7 +454,7 @@ impl Optics {
                         [center[0], center[1], amount, zoom as f32],
                         [1., 0., v.f(3) as f32 * 0.01, kind as f32],
                     ],
-                    p.float,
+                    p.store(),
                 )
             }
         }

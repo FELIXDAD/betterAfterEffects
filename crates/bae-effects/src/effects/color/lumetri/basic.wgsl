@@ -1,5 +1,5 @@
 struct Basic {
-    image:FxImage, origin:vec2i, floating:u32, flags:u32, bounds:vec4i,
+    image:FxImage, origin:vec2i, store:u32, flags:u32, bounds:vec4i,
     balance:vec3f, sat:f32, light:vec4f,
     specular_gain:f32,
     reserved:array<vec4f,9>,
@@ -42,5 +42,5 @@ fn main(@builtin(global_invocation_id) id:vec3u) {
         mapped*=(1.+(peak-1.)*u.specular_gain)/peak;
     }
     mapped*=u.light.w*linear(u.balance);
-    textureStore(dst,id.xy,fx_output(encoded(saturation(mapped,u.sat)),c.a,u.floating!=0u));
+    textureStore(dst,id.xy,fx_output(encoded(saturation(mapped,u.sat)),c.a,u.store));
 }

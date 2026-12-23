@@ -1099,6 +1099,8 @@ pub struct AexEffect {
     pub(crate) own: Option<Own>,
     /// It is what renders the effect now: the plug-in failed.
     gave_up: std::sync::atomic::AtomicBool,
+    /// What the plug-in keeps of a new one, once asked ([`dialog::new_state`]).
+    new_state: std::sync::OnceLock<Option<Vec<u8>>>,
     /// How far from the frame's (layer seconds) the plug-in asked for the
     /// value of a parameter with an expression while it rendered
     /// ([`Self::learn_values`]).
@@ -1167,6 +1169,7 @@ impl AexEffect {
             options_button: None,
             own: None,
             gave_up: Default::default(),
+            new_state: Default::default(),
             values_off: Mutex::default(),
             values_tried: Default::default(),
         }
@@ -1416,6 +1419,12 @@ impl AexEffect {
                 )
             })
             .collect()
+    }
+
+    /// Whether the plug-in says how large its picture is: with SmartFX, or without it
+    /// when it declared that it makes a larger or a smaller one.
+    fn says_size(&self) -> bool {
+        self.caps.smart_render || self.caps.expands_buffer || self.caps.shrinks_buffer
     }
 
     fn at(params: &EffectParams<'_>) -> FrameTime {
@@ -1734,7 +1743,7 @@ impl AexEffect {
                 origin[0] + w as i32,
                 origin[1] + h as i32,
             );
-            let out = if self.caps.smart_render {
+            let out = if self.says_size() {
                 match self.pre_render(&p, input, None) {
                     Ok(pre)
                         if pre.times.is_empty()
@@ -2016,6 +2025,13 @@ impl AexEffect {
         );
         let out = if self.caps.smart_render {
             roi_at_input_scale(output_roi, params.scale, s)
+        } else if self.says_size() {
+            let at_input = EffectParams {
+                scale: 1.0 / s,
+                ..*params
+            };
+            let b = self.pre_render(&at_input, input_rect, None)?.bounds;
+            IRect::new(b.left, b.top, b.right, b.bottom)
         } else {
             input_rect
         };
@@ -2615,10 +2631,10 @@ impl Effect for AexEffect {
         self.caps.non_param_vary || self.caps.wide_time_input || self.caps.automatic_wide_time_input
     }
 
-    /// SmartFX effects say what they cover (SMART_PRE_RENDER), in the same
+    /// Effects say what they cover (SMART_PRE_RENDER, or FRAME_SETUP), in the same
     /// layer pixels at the render scale as BAE's bounds.
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
-        if !self.caps.smart_render || input.is_empty() {
+        if !self.says_size() || input.is_empty() {
             return input;
         }
         match self.pre_render(params, input, None) {

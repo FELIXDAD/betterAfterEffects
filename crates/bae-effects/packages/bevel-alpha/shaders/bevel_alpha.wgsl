@@ -8,5 +8,6 @@ fn bevel_alpha(@builtin(global_invocation_id) id: vec3<u32>) {
     let height = bae_sample_input(pos - d).a - bae_sample_input(pos + d).a;
     let src = bae_load_input(p);
     let rgb = src.rgb + params.light.rgb * (height * src.a * params.intensity * 0.92);
-    bae_store(p, vec4<f32>(clamp(rgb,vec3<f32>(0),vec3<f32>(saturate(src.a))), saturate(src.a)));
+    let out = vec4<f32>(clamp(rgb,vec3<f32>(0),vec3<f32>(saturate(src.a))), saturate(src.a));
+    bae_store(p, bae_depth_clamp(out));
 }

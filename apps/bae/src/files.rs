@@ -141,6 +141,10 @@ pub trait FileDialogs {
     fn confirm_without(&mut self, _what: &str) -> bool {
         false
     }
+    /// Whether a question waits for its answer: the command runs again with it.
+    fn waits(&self) -> bool {
+        false
+    }
     /// Whether [`confirm_without`](Self::confirm_without) asks somebody.
     fn asks_without(&self) -> bool {
         false
@@ -363,7 +367,13 @@ impl<'a> Asking<'a> {
             .into_iter()
             .map(|answer| {
                 let mut answered = self.answered.clone();
-                answered.push(answer?);
+                let Some(answer) = answer else {
+                    // The script that asked for the other project goes on.
+                    let script = inv.params.get("script_window")?.as_u64()?;
+                    let saves = inv.id == ids::SAVE;
+                    return (!saves).then(|| bae_ui_motion::script_services::keep_project(script));
+                };
+                answered.push(answer);
                 let mut again = inv.clone();
                 if !again.params.is_object() {
                     again.params = serde_json::json!({});
@@ -381,6 +391,9 @@ impl<'a> Asking<'a> {
 }
 
 impl FileDialogs for Asking<'_> {
+    fn waits(&self) -> bool {
+        self.asked.is_some()
+    }
     fn pick_project(&mut self) -> Option<PathBuf> {
         self.pick(|d| d.pick_project())
     }

@@ -50,8 +50,11 @@ fn card_phase(cell:vec2i,tiles:vec2f,seed:u32)->f32{
     let cycle=max(0.00001,val(4)*0.01);
     return saturate((val(2)*0.01-order*(1.0-cycle))/cycle);
 }
+// A card's jitter in AE 26.2.1: a sine of its own size (up to 1), pace (up to Jitter Speed
+// times a second) and start.
 fn oscillation(cell:vec2i,seed:u32,speed:f32)->f32{
-    return sin(6.2831853*(random_value(cell,seed)+u.frame.y*speed));
+    let pace=random_value(cell,seed+200u)*speed;
+    return random_value(cell,seed+100u)*sin(6.2831853*(random_value(cell,seed)+u.frame.y*pace));
 }
 fn card_wipe(pos:vec2f,size:vec2f)->vec4f{
     let homogeneous=u.inverse*vec3f(pos,1);
@@ -63,10 +66,14 @@ fn card_wipe(pos:vec2f,size:vec2f)->vec4f{
     let tiles=vec2f(cols,rows);let pitch=size/tiles;
     let seed=u32(val(26));
     let home=vec2i(floor(uv*tiles));
-    let jitter=vec3f(val(74),val(78),val(82));
+    // At most half a card at an amount of 1, and half of the layer's middling side times a
+    // card's middling part of it in depth.
+    let deep=0.25*(size.x+size.y)*(1.0/cols+1.0/rows);
+    let jitter=0.5*vec3f(val(74),val(78),val(82)*deep);
     let rotation=vec3f(val(86),val(90),val(94));
     // (A turning card comes nearer on one side, and is seen a little over the next.)
-    let reach=1+vec2i(ceil(jitter.xy+max(0.0,(val(14)-1.0)*0.5)+min(1.0,jitter.z)));
+    let nearer=jitter.z/max(abs(u.camera.z)-jitter.z,0.01*abs(u.camera.z));
+    let reach=1+vec2i(ceil(jitter.xy+max(0.0,(val(14)-1.0)*0.5)+nearer*(0.5*tiles+1.0)));
     let lo=max(vec2i(0),home-reach);let hi=min(vec2i(tiles)-1,home+reach);
     // The nearest card here and the one behind it, for the pixels at their edges.
     var depths=vec2f(-1e20);var covers=vec2f(0.0);var front=vec4f(0.0);var behind=vec4f(0.0);
@@ -86,7 +93,7 @@ fn card_wipe(pos:vec2f,size:vec2f)->vec4f{
         let normal=cross(axis_x,axis_y);
         // Where the line from the camera through this pixel meets the card's plane.
         let slope=(uv*size-u.camera.xy)/u.camera.z;
-        let near=shift.z*pitch.y;
+        let near=shift.z;
         let q=uv*size-org-slope*near;
         let projection=mat2x2f(axis_x.xy+slope*axis_x.z,axis_y.xy+slope*axis_y.z);
         let det=determinant(projection);if abs(det)<0.001{continue;}
@@ -144,6 +151,5 @@ fn main(@builtin(global_invocation_id) id:vec3u){
     let size=max(vec2f(1),vec2f(u.rect.zw-u.rect.xy));let pos=vec2f(p)+0.5;
     var c=vec4f(0);
     if u.frame.w>0.5{c=card_wipe(pos,size);}else{c=image_wipe(pos);}
-    if u.frame.z==0.0{c=vec4f(clamp(c.rgb,vec3f(0),vec3f(saturate(c.a))),saturate(c.a));}
-    textureStore(out,vec2i(id.xy),c);
+    textureStore(out,vec2i(id.xy),fx_stored(c,u32(u.frame.z)));
 }

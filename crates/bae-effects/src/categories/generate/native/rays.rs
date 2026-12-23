@@ -87,7 +87,7 @@ impl TargetEffect for LightRays {
                     f32::from(tint),
                     f32::from(halo),
                     f32::from(brighten),
-                    f32::from(p.float),
+                    p.store() as u32 as f32,
                 ],
             );
         PASS.encode(target, p, [input, input], roi, u)

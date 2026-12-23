@@ -1,6 +1,6 @@
 struct WarpUniforms {
     images: array<FxImage,2>, rect: vec4i, layer: vec4f,
-    kind: u32, hdr: u32, scale: f32, time: f32,
+    kind: u32, store: u32, scale: f32, time: f32,
     values: array<vec4f,15>, grid_size: vec4f,
     GRID_FIELD
 }

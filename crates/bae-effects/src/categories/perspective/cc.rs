@@ -1,7 +1,10 @@
 use crate::{
     Builtin, EffectTarget, Registry, TargetEffect,
     catalog::DefBuilder,
-    effects::{layer_input, sampled::Shader},
+    effects::{
+        layer_input,
+        sampled::{STORE, Shader},
+    },
     gpu,
     params::Params,
     rust_builtin,
@@ -136,6 +139,7 @@ impl TargetEffect for Environment {
             [map.as_ref()],
             [0, 0],
             |u, header| {
+                u.u32(STORE, p.store() as u32);
                 for (i, row) in rows.iter().enumerate() {
                     u.f32s(header + (61 + i) * 16, row);
                 }

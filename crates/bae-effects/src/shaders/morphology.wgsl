@@ -19,7 +19,7 @@ const LAST = 4u;
 const REPEAT_EDGE = 8u;
 const CHOKER = 16u;
 const VIEW_MATTE = 32u;
-const FLOAT = 64u;
+// Above them how the result is stored (`fx_stored`).
 
 @group(0) @binding(0) var<uniform> u: Morphology;
 @group(0) @binding(1) var src: texture_2d<f32>;
@@ -80,16 +80,16 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         if flag(CHOKER) {
             let a = clamp(v.a * u.remap.x + u.remap.y, 0.0, 1.0);
             if flag(VIEW_MATTE) {
-                v = vec4f(vec3f(a), 1.0);
+                v = fx_stored(vec4f(vec3f(a), 1.0), u.flags >> 6u);
             } else {
                 // What it spreads over keeps its own colour: black where the
                 // layer has none (AE 26.2.1, text, shapes, past the edges).
-                v = fx_output(base.rgb, a, flag(FLOAT));
+                v = fx_output(base.rgb, a, u.flags >> 6u);
             }
         } else {
             let selected = (vec4u(u.channels) & vec4u(1u, 2u, 4u, 8u)) != vec4u(0u);
             let out = select(base, v, selected);
-            v = fx_output(out.rgb, out.a, flag(FLOAT));
+            v = fx_output(out.rgb, out.a, u.flags >> 6u);
         }
     }
     textureStore(dst, p - u.target_origin, v);

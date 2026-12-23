@@ -209,7 +209,7 @@ pub(super) fn encode(
         .u32(100, levels.len() as u32 - 1)
         .u32(104, if params.b(3) { 3 } else { 2 })
         .u32(108, u32::from(params.b(4)))
-        .u32(112, u32::from(params.p.float));
+        .u32(112, params.p.store() as u32);
     for (i, level) in levels.iter().enumerate() {
         let scale = [0, 1]
             .map(|axis| (f64::from(level.cells[axis]) / f64::from(levels[0].cells[axis])) as f32);

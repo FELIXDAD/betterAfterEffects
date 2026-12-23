@@ -175,7 +175,7 @@ impl Definition {
             prepare: target.prepare,
             alias: Some(Arc::new(Alias {
                 def: self.def,
-                target: target.effect(),
+                target: crate::ink::told(target.plain(), true),
                 map,
             })),
         }
