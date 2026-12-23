@@ -335,7 +335,9 @@ const JUSTIFICATIONS: &[&str] = &[
 pub(crate) fn documents(
     btdk: &[u8],
 ) -> Result<(Vec<TextDocument>, Vec<&'static str>), &'static str> {
-    current_documents(btdk).or_else(|e| {
+    let root = parse(btdk).ok_or("text engine data");
+    let read = root.and_then(|root| current_documents(&root, &plain_cmyk));
+    read.or_else(|e| {
         legacy_documents(btdk)
             .map(|docs| (docs, Vec::new()))
             .ok_or(e)
@@ -343,8 +345,10 @@ pub(crate) fn documents(
 }
 
 /// AE's text engine data with numbered keys (AE CS6 on).
-fn current_documents(btdk: &[u8]) -> Result<(Vec<TextDocument>, Vec<&'static str>), &'static str> {
-    let root = parse(btdk).ok_or("text engine data")?;
+fn current_documents(
+    root: &Cos<'_>,
+    cmyk: &dyn Fn([f64; 4]) -> [f64; 3],
+) -> Result<(Vec<TextDocument>, Vec<&'static str>), &'static str> {
     let fonts: Vec<&str> = root
         .at(&["0", "1", "0"])
         .map_or(&[][..], Cos::array)
@@ -367,7 +371,9 @@ fn current_documents(btdk: &[u8]) -> Result<(Vec<TextDocument>, Vec<&'static str
         let raw = doc.at(&["0", "0"]).and_then(Cos::text).ok_or("text")?;
         let text = raw.strip_suffix('\r').unwrap_or(raw);
         // Character runs: the style, else its style sheet's value.
-        let char_runs = runs(doc, "6", "6", &char_sheets, text, |s| char_style(s, &fonts));
+        let char_runs = runs(doc, "6", "6", &char_sheets, text, |s| {
+            char_style(s, &fonts, cmyk)
+        });
         let para_runs = runs(doc, "5", "5", &para_sheets, text, paragraph_style);
         let (Some(first), Some(first_para)) = (char_runs.first(), para_runs.first()) else {
             return Err("style runs");
@@ -415,6 +421,144 @@ fn current_documents(btdk: &[u8]) -> Result<(Vec<TextDocument>, Vec<&'static str
         return Err("no text document");
     }
     Ok((out, notes))
+}
+
+/// Inks without a profile.
+fn plain_cmyk([c, m, y, k]: [f64; 4]) -> [f64; 3] {
+    [c, m, y].map(|v| (1.0 - v) * (1.0 - k))
+}
+
+/// A text of an Illustrator document: Illustrator keeps all its texts in the same engine data
+/// AE keeps one layer's in.
+#[derive(Clone, Debug)]
+pub struct IllustratorText {
+    /// Its box, if any, around the box's middle.
+    pub document: TextDocument,
+    /// Where the start of its first line (the middle of its box) is, y down, in the engine's
+    /// coordinates: the document's from its ruler's origin.
+    pub position: [f64; 2],
+    /// The axes of the text's own space.
+    pub axes: [[f64; 2]; 2],
+    /// Text on a path; its start is then no matter.
+    pub on_path: Option<TextOnPath>,
+}
+
+/// The path a text of Illustrator runs along, in the engine's coordinates.
+#[derive(Clone, Debug)]
+pub struct TextOnPath {
+    /// Its cubic curves: start, both handles, end.
+    pub curves: Vec<[f64; 8]>,
+    /// Where the text begins and ends: the number of the curve, and how far along it.
+    pub range: [f64; 2],
+    /// It runs the other way, on the other side.
+    pub flipped: bool,
+}
+
+/// The texts in `data`, by the number an object of the document has for its text; `cmyk`
+/// converts a colour. `Err` for one: what about it is not read.
+pub fn illustrator_texts(
+    data: &[u8],
+    cmyk: &dyn Fn([f64; 4]) -> [f64; 3],
+) -> Option<Vec<Result<IllustratorText, &'static str>>> {
+    let mut root = parse(data)?;
+    let stories = match &mut root {
+        Cos::Dict(entries) => match &mut entries.iter_mut().find(|(k, _)| k == "1")?.1 {
+            Cos::Dict(d) => match &mut d.iter_mut().find(|(k, _)| k == "1")?.1 {
+                Cos::Array(stories) => std::mem::take(stories),
+                _ => return None,
+            },
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let frames: Vec<Cos<'_>> = (root.at(&["0", "8", "0"]).map_or(&[][..], Cos::array)).to_vec();
+    let read = |s| read_story(&mut root, &frames, s, cmyk);
+    Some(stories.into_iter().map(read).collect())
+}
+
+fn read_story<'a>(
+    root: &mut Cos<'a>,
+    frames: &[Cos<'a>],
+    story: Cos<'a>,
+    cmyk: &dyn Fn([f64; 4]) -> [f64; 3],
+) -> Result<IllustratorText, &'static str> {
+    let known_paint = |story: &Cos<'_>| {
+        let runs = story.at(&["0", "6", "0"]).map_or(&[][..], Cos::array);
+        let paints = runs.iter().flat_map(|r| {
+            let style = r.at(&["0", "0", "6"]);
+            ["53", "54"].map(|k| style.and_then(|s| s.at(&[k])))
+        });
+        paints.flatten().all(|p| {
+            let color = p.at(&["0", "1"]).map_or(&[][..], Cos::array);
+            matches!(color.len(), 2 | 4 | 5)
+        })
+    };
+    if story.at(&["1", "0"]).map_or(&[][..], Cos::array).len() != 1 {
+        return Err("text that goes on in another frame");
+    }
+    let at = story.at(&["1", "0", "[0]", "0"]).and_then(Cos::number);
+    let frame = at.and_then(|i| frames.get(i as usize)).ok_or("a text")?;
+    let numbers = |path: &[&str]| -> Vec<f64> {
+        let all = frame.at(path).map_or(&[][..], Cos::array);
+        all.iter().filter_map(Cos::number).collect()
+    };
+    let on_path = match frame.at(&["0", "2", "0"]).and_then(Cos::number) {
+        Some(2.0) => {
+            let points = numbers(&["0", "1", "0"]);
+            let curves = points.as_chunks::<8>().0.to_vec();
+            let end = curves.len() as f64;
+            Some(TextOnPath {
+                curves,
+                range: numbers(&["0", "2", "6"])[..]
+                    .try_into()
+                    .unwrap_or([0.0, end]),
+                flipped: matches!(frame.at(&["0", "2", "11", "6"]), Some(Cos::Bool(true))),
+            })
+        }
+        _ => None,
+    };
+    if on_path.as_ref().is_some_and(|p| p.curves.is_empty()) {
+        return Err("text on a path");
+    }
+    if !known_paint(&story) {
+        return Err("text with a pattern or a gradient");
+    }
+    // The documents are read one by one: one that is not read leaves the others.
+    put_story(root, story);
+    let (mut documents, _) = current_documents(root, cmyk).map_err(|_| "a text")?;
+    let mut document = documents.pop().ok_or("a text")?;
+    let start = match (document.box_position, document.box_size) {
+        (Some([x, y]), Some([w, h])) => {
+            document.box_position = Some([-w / 2.0, -h / 2.0]);
+            [x + w / 2.0, y + h / 2.0]
+        }
+        _ if let Some(path) = &on_path => [path.curves[0][0], path.curves[0][1]],
+        _ => match numbers(&["0", "0"])[..] {
+            [x, y] => [x, y],
+            _ => return Err("a text"),
+        },
+    };
+    let m = numbers(&["0", "2", "2"]);
+    let [a, b, c, d, x, y] = m[..].try_into().unwrap_or([1., 0., 0., 1., 0., 0.]);
+    Ok(IllustratorText {
+        document,
+        position: [
+            a * start[0] + c * start[1] + x,
+            b * start[0] + d * start[1] + y,
+        ],
+        axes: [[a, b], [c, d]],
+        on_path,
+    })
+}
+
+/// Makes `story` the only one of `root`.
+fn put_story<'a>(root: &mut Cos<'a>, story: Cos<'a>) {
+    if let Cos::Dict(entries) = root
+        && let Some((_, Cos::Dict(d))) = entries.iter_mut().find(|(k, _)| k == "1")
+        && let Some((_, stories)) = d.iter_mut().find(|(k, _)| k == "1")
+    {
+        *stories = Cos::Array(vec![story]);
+    }
 }
 
 /// The settings of a frame's box, by the engine's numbers.
@@ -555,6 +699,12 @@ fn runs<'a, T>(
     style: impl Fn(&Lookup<'a>) -> T,
 ) -> Vec<StyleRun<T>> {
     let array = doc.at(&["0", list, "0"]).map_or(&[][..], Cos::array);
+    // Illustrator leaves out what is all the default style.
+    if array.is_empty() {
+        let sheet = sheets.first().copied();
+        let all = sheet.map(|_| (text.len() + 1, style(&Lookup { own: None, sheet })));
+        return placed(all.into_iter(), text);
+    }
     let runs = array.iter().map(|run| {
         let lookup = Lookup {
             own: run.at(&["0", "0", style_key]),
@@ -604,10 +754,11 @@ fn changes<T: Clone + PartialEq>(runs: &[StyleRun<T>]) -> Vec<StyleRun<T>> {
     out
 }
 
-fn char_style(l: &Lookup<'_>, fonts: &[&str]) -> TextStyle {
+fn char_style(l: &Lookup<'_>, fonts: &[&str], cmyk: &dyn Fn([f64; 4]) -> [f64; 3]) -> TextStyle {
     let num = |k: &str| l.number(k);
     let flag = |k: &str| l.flag(k).unwrap_or(false);
-    // Colors: `<< /99 /SimplePaint /0 << /1 [ a r g b ] >> >>`.
+    // Colors: `<< /99 /SimplePaint /0 << /1 [ a r g b ] >> >>`; Illustrator's are grey or
+    // CMYK as well.
     let paint = |k: &str| -> Option<[f64; 4]> {
         let c: Vec<f64> = l
             .get(k)?
@@ -616,7 +767,13 @@ fn char_style(l: &Lookup<'_>, fonts: &[&str]) -> TextStyle {
             .iter()
             .filter_map(Cos::number)
             .collect();
-        (c.len() == 4).then(|| [c[1], c[2], c[3], c[0]])
+        let ([r, g, b], a) = match c[..] {
+            [a, r, g, b] => ([r, g, b], a),
+            [a, grey] => ([grey; 3], a),
+            [a, c, m, y, k] => (cmyk([c, m, y, k]), a),
+            _ => return None,
+        };
+        Some([r, g, b, a])
     };
     let mut s = TextDocument::new("", "", 0.0).style;
     s.font = num("0")

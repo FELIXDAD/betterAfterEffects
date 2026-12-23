@@ -1,15 +1,17 @@
 //! Edit ▸ Paste of what other programs copied.
 
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use super::*;
 use crate::actions::ids;
-use crate::artwork::Source;
-use bae_platform::clipboard::Artwork;
+use crate::artwork::{Job, Paster, Source, Target};
 
-/// What another program copied: its number and, for artwork, the PDF.
+/// What another program copied: its number and, for artwork, the PDF or Illustrator's own data.
 #[derive(Default)]
-struct Fake(Mutex<(u64, Option<Vec<u8>>)>);
+struct Fake(Mutex<(u64, Option<Vec<u8>>)>, std::sync::atomic::AtomicBool);
+
+const OWN: &[u8] = b"%!PS-Adobe";
 
 impl Fake {
     fn copy(&self, pdf: Option<Vec<u8>>) {
@@ -22,12 +24,22 @@ impl Source for Fake {
     fn sequence(&self) -> Option<u64> {
         Some(self.0.lock().unwrap().0)
     }
-    fn has_artwork(&self) -> bool {
-        self.0.lock().unwrap().1.is_some()
+    fn glance(&self) -> (Option<u64>, bool) {
+        let copied = self.0.lock().unwrap();
+        (Some(copied.0), copied.1.is_some())
     }
-    fn read(&self) -> Option<(Artwork, Option<String>)> {
-        let pdf = self.0.lock().unwrap().1.clone()?;
-        Some((Artwork { pdf, native: None }, None))
+    fn native(&self) -> Option<Vec<u8>> {
+        let data = self.0.lock().unwrap().1.clone();
+        data.filter(|d| d.starts_with(OWN))
+    }
+    fn pdf(&self) -> Option<Vec<u8>> {
+        self.0.lock().unwrap().1.clone()
+    }
+    fn text(&self) -> Option<String> {
+        None
+    }
+    fn interrupted(&self) -> bool {
+        self.1.load(std::sync::atomic::Ordering::Relaxed)
     }
 }
 
@@ -44,6 +56,126 @@ fn two_squares() -> Vec<u8> {
     .into_bytes()
 }
 
+/// Puts `placement` into the project, as slowly as can be.
+fn place(h: &mut Harness, mut placement: crate::artwork::Placement) {
+    let session = h.session();
+    let mut run = |i: &Invocation| Ok(h.run(&i.id, i.params.clone()));
+    while placement.work(Duration::ZERO, &session, &mut run) {}
+}
+
+/// A drawing of many objects comes in many commands. It is what it would be in one, shown only
+/// when it is whole, and one undo step.
+#[test]
+fn a_large_drawing_arrives_whole() {
+    use std::fmt::Write as _;
+    let mut art = String::from("%!PS-Adobe-3.0\r%AI5_BeginLayer\r(L) Ln\r0 0 0 0 1 0 0 Xa\ru\r");
+    for i in 0..400 {
+        let end = i + 1;
+        write!(art, "{i} 0 m\r{i} 9 L\r{end} 9 L\rf\r").unwrap();
+        write!(art, "%_/XMLUID : (N{i}) ; (AI10_ArtUID) ,\r").unwrap();
+    }
+    art += "U\r9 () XW\r-9 0 m\r-9 9 L\r-5 9 L\rf\rLB\r%AI5_EndLayer--\r";
+    let copied = bae_interop_ai::read_native(art.as_bytes());
+    let mut h = Harness::new();
+    let (comp, solid, _) = h.comp_with_layers();
+    h.session().lock().selected_layers = vec![solid.clone()];
+    let target = Target::of(&h.stage, &h.session()).unwrap();
+    let job = Job::new(Default::default());
+    let mut placement = None;
+    job.place(copied, target, |p| placement = Some(p));
+    let mut placement = placement.unwrap();
+    let session = h.session();
+    let mut turns = 0;
+    loop {
+        let mut run = |i: &Invocation| Ok(h.run(&i.id, i.params.clone()));
+        let more = placement.work(Duration::ZERO, &session, &mut run);
+        turns += 1;
+        // Never seen in pieces.
+        let layers = query::comp_layers(&h.stage, &comp);
+        if let Some(group) = layers.get(2).filter(|_| layers.len() == 4) {
+            let on = query::attr_spec(&h.stage, group, "enabled").is_none();
+            assert_eq!(on, !more, "after {turns} turns");
+        }
+        if !more {
+            break;
+        }
+    }
+    assert!(turns > 10, "{turns}");
+    let layers = query::comp_layers(&h.stage, &comp);
+    assert_eq!((layers.len(), &layers[3]), (4, &solid));
+    // Wherever in the layer they are.
+    let inside = format!("{}/", layers[2]);
+    let names: Vec<_> = (h.stage.traverse().iter())
+        .filter(|p| p.to_string().starts_with(&inside) && p.name().starts_with('N'))
+        .map(|p| p.name().to_owned())
+        .collect();
+    let expected: Vec<_> = (0..400).rev().map(|i| format!("N{i}")).collect();
+    assert_eq!(names, expected);
+    h.stage.undo(&h.author).unwrap();
+    assert_eq!(query::comp_layers(&h.stage, &comp).len(), 2, "one step");
+}
+
+/// A text on a path still runs along it when it is in the comp: along the mask of its own layer.
+#[test]
+fn a_text_keeps_its_path() {
+    use bae_interop_ai::{AiDocument, AiItem, AiLayer, AiText, AiTextPath, Artboard, Copied};
+    let mut text = AiText::new("Along", "ArialMT", 24.0);
+    let path = kurbo::BezPath::from_svg("M0 0C10 40 60 40 90 0").unwrap();
+    text.path = Some(Box::new(AiTextPath {
+        path: bae_vector::path::from_bez_path(&path).remove(0),
+        margins: [5.0, 0.0],
+        reversed: false,
+    }));
+    let mut layer = AiLayer::new("Layer");
+    layer.items.push(AiItem::Text(text));
+    let mut board = Artboard::new("", [100.0, 100.0]);
+    board.layers.push(layer);
+    let copied = Copied {
+        doc: AiDocument {
+            artboards: vec![board],
+            ..AiDocument::default()
+        },
+        boards: Vec::new(),
+    };
+    let mut h = Harness::new();
+    let (comp, ..) = h.comp_with_layers();
+    let target = Target::of(&h.stage, &h.session()).unwrap();
+    let mut placement = None;
+    Job::new(Default::default()).place(Ok(copied), target, |p| placement = Some(p));
+    place(&mut h, placement.unwrap());
+    let layer = &query::comp_layers(&h.stage, &comp)[0];
+    let on = query::attr_spec(&h.stage, layer, "text:path").and_then(|s| s.value.clone());
+    let mask = on.as_ref().and_then(|v| v.as_prim_ref()).unwrap();
+    assert!(
+        h.stage.prim(mask).is_some() && layer.is_ancestor_of(mask),
+        "{mask}"
+    );
+}
+
+/// A group with a clip among other things is a comp of its own, and a layer shows it.
+#[test]
+fn a_group_that_is_a_comp_is_shown() {
+    let square = "0 0 m\r0 9 L\r9 9 L\r9 0 L\r0 0 L\rf\r";
+    let art = format!(
+        "%!PS-Adobe-3.0\r%AI5_BeginLayer\r(L) Ln\r0 0 0 0 1 0 0 Xa\ru\r{square}q\r{square}\
+         1 1 m\r1 5 L\r5 5 L\rh\rW\rn\rQ\r9 () XW\rU\r%_/XMLUID : (Card) ; (AI10_ArtUID) ,\r\
+         9 () XW\rLB\r%AI5_EndLayer--\r"
+    );
+    let copied = bae_interop_ai::read_native(art.as_bytes());
+    let mut h = Harness::new();
+    let (comp, ..) = h.comp_with_layers();
+    let target = Target::of(&h.stage, &h.session()).unwrap();
+    let mut placement = None;
+    Job::new(Default::default()).place(copied, target, |p| placement = Some(p));
+    place(&mut h, placement.unwrap());
+    let layers = query::comp_layers(&h.stage, &comp);
+    let source = query::attr_spec(&h.stage, &layers[0], "source").and_then(|s| s.value.clone());
+    let shown = source.as_ref().and_then(|v| v.as_prim_ref()).unwrap();
+    assert_eq!(query::comp_layers(&h.stage, shown).len(), 2);
+    h.stage.undo(&h.author).unwrap();
+    assert_eq!(query::comp_layers(&h.stage, &comp).len(), 2, "one step");
+}
+
 /// Edit ▸ Paste pastes whatever was copied last: artwork of another program (a layer for
 /// each object, above the selected layer, selected, one undo step) or BAE's own layers.
 #[test]
@@ -53,9 +185,22 @@ fn paste_takes_what_was_copied_last() {
     let mut tl = TimelinePanel::default();
     let clip = Arc::new(Fake::default());
     h.session().lock().artwork.source = Some(clip.clone());
+    // What the app does with its window: the paste comes back from its thread in parts.
+    let (send, placements) = std::sync::mpsc::channel();
+    let send = Mutex::new(send);
+    let paster = Paster::new(move |p| send.lock().unwrap().send(p).unwrap());
+    h.resources.insert(paster);
+    let said = Arc::new(Mutex::new(0));
+    let notices = said.clone();
+    let actions = bae_ui::Actions::new(move |_| *notices.lock().unwrap() += 1);
+    h.resources.insert(actions);
     let run = |h: &mut Harness, tl: &mut TimelinePanel, id: &str| {
+        let artwork = id == ids::PASTE && h.session().lock().artwork.is_last();
         let r = h.action(tl, Invocation::new(id));
         h.apply(r);
+        if artwork && let Ok(p) = placements.recv_timeout(Duration::from_secs(5)) {
+            place(h, p);
+        }
         h.frame("timeline", tl, Vec::new());
         query::comp_layers(&h.stage, &comp)
     };
@@ -89,7 +234,18 @@ fn paste_takes_what_was_copied_last() {
     assert_eq!(run(&mut h, &mut tl, ids::PASTE).len(), 4);
     clip.copy(Some(two_squares()));
     assert_eq!(run(&mut h, &mut tl, ids::PASTE).len(), 6);
-    // What cannot be read leaves BAE's own copy to paste.
+    // What cannot be read is said, not taken for something copied before.
     clip.copy(Some(b"no PDF".to_vec()));
-    assert_eq!(run(&mut h, &mut tl, ids::PASTE).len(), 7);
+    h.action(&mut tl, Invocation::new(ids::PASTE));
+    let end = Instant::now() + Duration::from_secs(5);
+    while *said.lock().unwrap() == 0 && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(*said.lock().unwrap(), 1);
+    assert_eq!(query::comp_layers(&h.stage, &comp).len(), 6);
+    // So is a copy of Illustrator's that did not get through; what BAE has is not pasted for it.
+    clip.copy(None);
+    clip.1.store(true, std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(run(&mut h, &mut tl, ids::PASTE).len(), 6);
+    assert_eq!(*said.lock().unwrap(), 2);
 }

@@ -23,7 +23,7 @@ mod trim;
 
 pub use encode::{MfWriterFormat, cached_encoder_availability, encoder_available};
 use platform::{Platform, frame_index, timestamp};
-pub(crate) use platform::{use_adapter, video_memory};
+pub(crate) use platform::{largest_card, use_adapter, video_memory};
 pub use trim::MfTrimmer;
 
 use std::path::Path;

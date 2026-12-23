@@ -93,7 +93,41 @@ struct State {
     /// When the runner last rendered or answered (it is stopped after
     /// [`OWN_IDLE`] without).
     used: Option<Instant>,
+    /// How long after the ones before them the last frames came.
+    gaps: [Duration; 8],
+    /// When a frame that failed was last asked for again ([`ONCE_MORE`]).
+    once_more: Option<Instant>,
+    /// It did not start for want of the graphics card's memory: not before then.
+    not_before: Option<Instant>,
 }
+
+impl State {
+    fn note_use(&mut self, now: Instant) {
+        let gap = self.used.map(|t| now.saturating_duration_since(t));
+        // (Less is another call for the same frame; after more, a start is no matter.)
+        let frame = Duration::from_millis(50)..Duration::from_secs(60);
+        if let Some(gap) = gap.filter(|gap| frame.contains(gap)) {
+            self.gaps.rotate_right(1);
+            self.gaps[0] = gap;
+        }
+        self.used = Some(now);
+    }
+
+    /// Whether it is called over and over (a frame has several calls, playback a frame
+    /// after another) and not later than usual: it would only have to start again.
+    fn in_use(&self, now: Instant) -> bool {
+        let usual = self.gaps.iter().max().copied().unwrap_or_default();
+        self.used
+            .is_some_and(|t| now.saturating_duration_since(t) < 2 * usual)
+    }
+}
+
+/// Why a plug-in did not start that starts when there is room again.
+const FULL_CARD: &str = "the graphics card has no memory left for the plug-in";
+
+/// Why a frame failed that is to be planned again: its plug-in stopped or failed,
+/// and there is more room for it now ([`make_room`]).
+const ONCE_MORE: &str = "the plug-in renders the frame once more, with more memory";
 
 /// The plug-ins of the registered effects (for idle time).
 static PLUGINS: Mutex<Vec<std::sync::Weak<AexEffect>>> = Mutex::new(Vec::new());
@@ -421,6 +455,35 @@ const OWN_IDLE: Duration = Duration::from_secs(30 * 60);
 /// memory is needed then.
 const OWN_IDLE_SHORT: Duration = Duration::from_secs(5 * 60);
 
+/// What the graphics card has to have left for runners nothing uses to stay. Each holds
+/// some of it, 90 MB on average: with 42 of 60 plug-ins of all makers open a card of
+/// 16 GB, of which another program held 12.5, was full, and Sapphire, Deep Glow 2,
+/// Tracery, Boa and Thicc Stroke did not start.
+const CARD_ROOM: u64 = 3 << 29;
+
+/// Effects' own runners that stay on Windows where the card's memory is not known.
+const FEW_OWN: usize = 16;
+
+/// [`OWN_IDLE`] while the card is short of memory, and beyond the [`FEW_OWN`].
+const OWN_IDLE_CROWDED: Duration = Duration::from_secs(10);
+
+/// [`OWN_IDLE`] when a plug-in needs the room at once ([`make_room`]).
+const OWN_IDLE_NEEDED: Duration = Duration::from_secs(2);
+
+/// How long a plug-in the card had no memory for is not started again.
+const FULL_CARD_WAIT: Duration = Duration::from_secs(30);
+
+/// The memory the graphics card has left for all programs, where that is known.
+fn card_left() -> Option<u64> {
+    let total = bae_render::effect::graphics_card_total()?;
+    let used = bae_platform::memory::graphics_card_used()?;
+    Some(total.saturating_sub(used))
+}
+
+fn card_is_full() -> bool {
+    card_left().is_some_and(|left| left < CARD_ROOM)
+}
+
 /// How often [`reclaim_idle`] looks for idle runners.
 const RECLAIM_EVERY: Duration = Duration::from_secs(5);
 
@@ -535,17 +598,87 @@ fn start_reclaimer() {
 /// Stops the registered plug-ins' runners idle too long
 /// ([`Plugin::reclaim`]).
 fn reclaim_idle(now: Instant) {
-    let plugins: Vec<Arc<Plugin>> = PLUGINS
+    let room = room_for_runner();
+    // Dropped here, off the plug-ins' locks.
+    drop(idle_runners(
+        &plugins_open(),
+        now,
+        &AHEAD_SLOTS,
+        room,
+        card_left(),
+        cfg!(windows),
+    ));
+}
+
+fn plugins_open() -> Vec<Arc<Plugin>> {
+    PLUGINS
         .lock()
         .iter()
         .filter_map(std::sync::Weak::upgrade)
         .map(|effect| effect.plugin.clone())
-        .collect();
-    let room = room_for_runner();
-    for plugin in plugins {
-        // Dropped here, off the plug-in's locks.
-        drop(plugin.reclaim(now, &AHEAD_SLOTS, room));
+        .collect()
+}
+
+/// The runners of `plugins` that are to stop, with `left` of the graphics card's memory;
+/// where that is not known, those beyond the [`FEW_OWN`] if they `count`.
+fn idle_runners(
+    plugins: &[Arc<Plugin>],
+    now: Instant,
+    slots: &Slots,
+    room: bool,
+    left: Option<u64>,
+    count: bool,
+) -> Vec<Runner> {
+    let crowded = match left {
+        Some(left) => (left < CARD_ROOM).then_some(now),
+        None if count => used_before(plugins.iter().filter_map(|p| p.last_used()).collect()),
+        None => None,
+    };
+    plugins
+        .iter()
+        .flat_map(|p| p.reclaim(now, slots, room, crowded))
+        .collect()
+}
+
+/// Of effects' own runners last used at `used`: the time before which they are more
+/// than [`FEW_OWN`].
+fn used_before(mut used: Vec<Instant>) -> Option<Instant> {
+    used.sort_unstable();
+    let more = used.len().checked_sub(FEW_OWN)?;
+    used.get(more).copied()
+}
+
+/// Stops the runners nothing uses, not those of effects that come up again and again
+/// ([`State::in_use`]): `but` did not start, or stopped, maybe for want of memory (the
+/// graphics card's, which no plug-in says). Returns once they ended; whether there were
+/// any. They start again when their effects are next asked for.
+fn make_room(but: &Plugin) -> bool {
+    let idle = in_the_way(&plugins_open(), but, Instant::now(), &AHEAD_SLOTS);
+    let any = !idle.is_empty();
+    if any {
+        tracing::info!(
+            "{}: {} idle plug-in runner(s) stopped for it",
+            but.name,
+            idle.len()
+        );
     }
+    // Setting plug-ins down takes them up to 2 s each: all at once.
+    std::thread::scope(|scope| {
+        for runner in idle {
+            scope.spawn(|| drop(runner));
+        }
+    });
+    any
+}
+
+/// The runners of `plugins` but one that nothing uses at the moment.
+fn in_the_way(plugins: &[Arc<Plugin>], but: &Plugin, now: Instant, slots: &Slots) -> Vec<Runner> {
+    let idle = OWN_IDLE_NEEDED;
+    plugins
+        .iter()
+        .filter(|plugin| !std::ptr::eq(Arc::as_ptr(plugin), but))
+        .flat_map(|p| p.stop_idle(now, slots, idle, idle))
+        .collect()
 }
 
 /// Environment variable setting how many runners an MFR-safe plug-in
@@ -699,7 +832,7 @@ impl Plugin {
         }
         self.start_own(&mut state)?;
         start_reclaimer();
-        state.used = Some(Instant::now());
+        state.note_use(Instant::now());
         let state = &mut *state;
         // A preview's frame nobody wants any more is given up after the
         // first seconds; an export's is not.
@@ -731,6 +864,10 @@ impl Plugin {
                     .crashes
                     .retain(|t| now.duration_since(*t) < CRASH_WINDOW);
                 state.crashes.push(now);
+                if state.crashes.len() == 1 && make_room(self) {
+                    tracing::info!("{}: {why}; the frame once more", self.name);
+                    return Err(ONCE_MORE.into());
+                }
                 if state.crashes.len() >= MAX_CRASHES {
                     state.disabled = true;
                     self.notice(NoticeKind::Disabled, why.clone());
@@ -756,6 +893,15 @@ impl Plugin {
             // the layer it needs. The frame is without the effect all the same.
             Err(e @ RunnerError::Cancelled) => Err(e.to_string()),
             Err(e) => {
+                let now = Instant::now();
+                let lately = |t: Instant| now.duration_since(t) < CRASH_WINDOW;
+                if !state.once_more.is_some_and(lately) && make_room(self) {
+                    tracing::info!("{}: {e}; the frame once more", self.name);
+                    state.once_more = Some(now);
+                    state.runner = None;
+                    state.memory = None;
+                    return Err(ONCE_MORE.into());
+                }
                 self.notice(NoticeKind::RenderFailed, e.to_string());
                 Err(e.to_string())
             }
@@ -769,9 +915,20 @@ impl Plugin {
             return Ok(());
         }
         let started = Instant::now();
+        if state.not_before.is_some_and(|t| started < t) {
+            return Err(FULL_CARD.into());
+        }
+        if card_is_full() {
+            make_room(self);
+        }
         let mut runner = self.start_runner().map_err(|e| e.to_string())?;
         let mut loaded = runner.load(&self.path, self.effect);
-        if matches!(loaded, Err(RunnerError::CudaCrashed)) {
+        // What it says or does for want of the graphics card's memory differs with
+        // every plug-in: any of it once more, with room and without CUDA.
+        if let Err(e) = &loaded
+            && (make_room(self) || matches!(e, RunnerError::CudaCrashed))
+        {
+            tracing::info!("{}: {e}; it starts once more", self.name);
             runner = self.start_runner().map_err(|e| e.to_string())?;
             loaded = runner.load(&self.path, self.effect);
         }
@@ -784,6 +941,12 @@ impl Plugin {
                     self.name,
                     ms(started)
                 );
+            }
+            Err(e) if card_is_full() => {
+                tracing::warn!("{}: {FULL_CARD} ({e})", self.name);
+                state.not_before = Some(Instant::now() + FULL_CARD_WAIT);
+                self.notice(NoticeKind::RenderFailed, FULL_CARD.into());
+                return Err(FULL_CARD.into());
             }
             Err(e) => {
                 state.disabled = true;
@@ -864,7 +1027,7 @@ impl Plugin {
         if let Some(runner) = state.runner.as_mut() {
             warm.run(runner);
         }
-        state.used = Some(Instant::now());
+        state.note_use(Instant::now());
         start_reclaimer();
         timing!(
             "{}: own runner started and loaded in {}, warmed up in {}",
@@ -913,9 +1076,39 @@ impl Plugin {
     /// A plug-in rendering at the time is left alone. The runners come
     /// back to be dropped off the locks (setting a plug-in down takes up
     /// to 2 s); the next frame that needs one starts it again.
-    fn reclaim(&self, now: Instant, slots: &Slots, room: bool) -> Vec<Runner> {
-        let own_idle = if room { OWN_IDLE } else { OWN_IDLE_SHORT };
+    /// One used before `crowded` goes after [`OWN_IDLE_CROWDED`].
+    fn reclaim(
+        &self,
+        now: Instant,
+        slots: &Slots,
+        room: bool,
+        crowded: Option<Instant>,
+    ) -> Vec<Runner> {
+        let in_the_way = |t| crowded.is_some_and(|c| t < c);
+        let own_idle = match (self.last_used().is_some_and(in_the_way), room) {
+            (true, _) => OWN_IDLE_CROWDED,
+            (_, true) => OWN_IDLE,
+            _ => OWN_IDLE_SHORT,
+        };
         let ahead_idle = if room { AHEAD_IDLE } else { AHEAD_IDLE_SHORT };
+        self.stop_idle(now, slots, own_idle, ahead_idle)
+    }
+
+    /// When its own runner last rendered or answered; none without one, and while it
+    /// works.
+    fn last_used(&self) -> Option<Instant> {
+        let state = self.state.try_lock()?;
+        state.runner.as_ref().and(state.used)
+    }
+
+    /// Stops the runners idle for `own_idle` and `ahead_idle`.
+    fn stop_idle(
+        &self,
+        now: Instant,
+        slots: &Slots,
+        own_idle: Duration,
+        ahead_idle: Duration,
+    ) -> Vec<Runner> {
         let mut stopped = Vec::new();
         if let Some(mut ahead) = self.ahead.try_lock() {
             // Frames rendered ahead that nothing asked for (the preview
@@ -958,10 +1151,10 @@ impl Plugin {
             && state
                 .used
                 .is_some_and(|t| now.saturating_duration_since(t) >= own_idle)
+            && !state.in_use(now)
             && let Some(runner) = state.runner.take()
         {
             state.memory = None;
-            state.used = None;
             self.holds.store(0, std::sync::atomic::Ordering::Relaxed);
             stopped.push(runner);
             bae_render::effect::readiness_lost();
@@ -1107,13 +1300,17 @@ impl Plugin {
 
 /// An AE effect in BAE's render graph.
 pub struct AexEffect {
-    def: EffectDef,
+    pub(crate) def: EffectDef,
     plugin: std::sync::Arc<Plugin>,
     params: Vec<ParamDescriptor>,
     caps: EffectCaps,
     pub(crate) options_button: Option<String>,
     /// BAE's own of it.
     pub(crate) own: Option<Own>,
+    /// What BAE draws in its place.
+    pub(crate) ours: Option<Ours>,
+    /// Where it is registered.
+    pub(crate) registries: Option<bae_plugin::AppEffectRegistries>,
     /// It is what renders the effect now: the plug-in failed.
     gave_up: std::sync::atomic::AtomicBool,
     /// What the plug-in keeps of a new one, once asked ([`dialog::new_state`]).
@@ -1129,6 +1326,36 @@ pub struct AexEffect {
     listening: Mutex<crate::sound::Listening>,
     /// It was tried for them once ([`Self::try_values`]).
     values_tried: std::sync::atomic::AtomicBool,
+}
+
+/// What BAE draws in the place of a plug-in's effect, for the effects that use
+/// nothing only the plug-in has (it says which: [`Effect::resolve_alias_by_keys`]).
+#[derive(Clone)]
+pub(crate) struct Ours {
+    pub effect: Arc<dyn Effect>,
+    /// An effect of the project has used something of that.
+    pub plugin_too: bool,
+}
+
+/// The plug-in draws after all, but not on the UI thread, which would wait for it: a
+/// frame without the effect, and then the next one elsewhere ([`Effect::may_wait`]).
+struct Elsewhere(EffectDef);
+
+impl Effect for Elsewhere {
+    fn def(&self) -> &EffectDef {
+        &self.0
+    }
+
+    fn render(
+        &self,
+        _ctx: &mut EncodeContext<'_>,
+        _params: &EffectParams<'_>,
+        _input: &GpuImage,
+        _output_roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        bae_gpu::warm_up::request_redraw();
+        Err(bae_render::warming_up(&self.0.name))
+    }
 }
 
 /// An effect of BAE's that a plug-in takes the place of, for when that fails.
@@ -1190,12 +1417,39 @@ impl AexEffect {
             caps,
             options_button: None,
             own: None,
+            ours: None,
+            registries: None,
             gave_up: Default::default(),
             new_state: Default::default(),
             values_off: Mutex::default(),
             read_times: Default::default(),
             listening: Default::default(),
             values_tried: Default::default(),
+        }
+    }
+
+    /// It again in the registry, with `ours` in its place (`None`: the plug-in draws
+    /// everything): viewers take it for another effect and draw their frames anew.
+    pub(crate) fn again(&self, ours: Option<Ours>) {
+        let Some(registries) = &self.registries else {
+            return;
+        };
+        let mut effect = Self::new(
+            self.def.clone(),
+            self.plugin.clone(),
+            self.params.clone(),
+            self.caps,
+        );
+        effect.options_button = self.options_button.clone();
+        effect.own = self.own.clone();
+        effect.ours = ours;
+        effect.registries = Some(registries.clone());
+        let effect = Arc::new(effect);
+        Self::track(&effect);
+        let id = bae_render::effect::registry_id(&self.def.match_name);
+        let owner = bae_app::Owner::plugin(crate::catalog::OWNER);
+        if let Err(e) = registries.effects.replace(owner, id.as_ref(), effect) {
+            tracing::warn!("{id}: {e}");
         }
     }
 
@@ -2651,7 +2905,7 @@ fn ae_layer_id(layers: &[bae_render::effect::SceneLayer], layer: &PrimPath) -> u
 /// `layers`, and can, or because CUDA crashed: planned again, it comes.
 fn asked_more(e: &str, layers: &[bae_render::effect::SceneLayer]) -> bool {
     let again = [RunnerError::NeedsTimes, RunnerError::CudaCrashed];
-    if again.iter().any(|a| e == a.to_string()) {
+    if e == ONCE_MORE || again.iter().any(|a| e == a.to_string()) {
         return true;
     }
     let asked = |what| e == RunnerError::NeedsLayers(what).to_string();
@@ -2768,14 +3022,43 @@ impl Effect for AexEffect {
         gave_up.then(|| (own.effect.item().clone(), instance.clone()))
     }
 
+    /// What BAE draws in its place, where it does.
+    fn resolve_alias_by_keys(
+        &self,
+        instance: &bae_render::RenderEffect,
+        keys: &mut dyn FnMut(&[u32]) -> Vec<bae_render::effect::ParameterKeys>,
+    ) -> Option<(Arc<dyn Effect>, bae_render::RenderEffect)> {
+        if let Some(ours) = &self.ours {
+            let drawn = ours.effect.resolve_alias_by_keys(instance, keys);
+            if drawn.is_some() {
+                return drawn;
+            }
+            if !ours.plugin_too {
+                crate::catalog::plugin_draws_too(self, ours);
+                if bae_render::is_interactive_thread() {
+                    return Some((Arc::new(Elsewhere(self.def.clone())), instance.clone()));
+                }
+            }
+        }
+        self.resolve_alias(instance)
+    }
+
+    /// The frames BAE draws are other ones.
+    fn variant(&self) -> u64 {
+        u64::from(self.ours.is_some())
+    }
+
     /// Starts and warms up the plug-in's own runner in the background.
     fn prepare(&self) {
+        if self.ours.as_ref().is_some_and(|ours| !ours.plugin_too) {
+            return;
+        }
         self.plugin.prepare(|| default_warm_up(self.params.len()));
     }
 
     /// Its frames wait on its runner for as long as the plug-in works.
     fn may_wait(&self) -> bool {
-        true
+        self.ours.as_ref().is_none_or(|ours| ours.plugin_too)
     }
 
     /// AE's rule: a picture is reused across times unless the plug-in says
@@ -3156,6 +3439,124 @@ mod tests {
         assert_eq!((slots.taken(), ahead.charged), (0, 0));
     }
 
+    /// Beyond the few effects used last the others are in the way; one that comes up
+    /// again and again stays, however long a frame takes.
+    #[test]
+    fn runners_nothing_uses_go_first() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let few = FEW_OWN as u64;
+        assert_eq!(used_before((0..few).map(at).collect()), Some(at(0)));
+        assert_eq!(used_before((0..5).map(at).collect()), None);
+        assert_eq!(
+            used_before((0..few + 4).rev().map(at).collect()),
+            Some(at(4))
+        );
+
+        let mut once = State::default();
+        once.note_use(at(0));
+        assert!(!once.in_use(at(3)));
+        // Three calls a frame, a frame every 8 s.
+        let mut playing = State::default();
+        for frame in 0..3 {
+            for call in 0..3 {
+                playing.note_use(at(8 * frame) + Duration::from_millis(100 * call));
+            }
+        }
+        assert!(playing.in_use(at(24)));
+        assert!(!playing.in_use(at(40)));
+    }
+
+    /// `n` plug-ins with a runner each, the first used last at `t0`, the others a second
+    /// after each other.
+    fn opened(n: u64, t0: Instant) -> Vec<Arc<Plugin>> {
+        let one = |i| {
+            let plugin = unstartable(&format!("Open {i}"));
+            let mut state = plugin.state.lock();
+            state.runner = Some(stand_in());
+            state.note_use(t0 + Duration::from_secs(i));
+            drop(state);
+            plugin
+        };
+        (0..n).map(one).collect()
+    }
+
+    fn running(plugins: &[Arc<Plugin>]) -> Vec<bool> {
+        let runs = |p: &Arc<Plugin>| p.state.lock().runner.is_some();
+        plugins.iter().map(runs).collect()
+    }
+
+    /// Of a card nearly full the runners unused for 10 s go, those used since and one
+    /// that renders a frame every 15 s stay; with room on it none goes.
+    #[test]
+    fn a_card_nearly_full_gets_room() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let slots = Slots::default();
+        let plugins = opened(6, t0);
+        plugins[0].state.lock().note_use(at(15));
+        let stop = |now, left| idle_runners(&plugins, now, &slots, true, Some(left), true).len();
+        assert_eq!(stop(at(30), CARD_ROOM), 0);
+        assert_eq!(stop(at(13), CARD_ROOM - 1), 3);
+        assert_eq!(running(&plugins), [true, false, false, false, true, true]);
+        assert_eq!(stop(at(29), CARD_ROOM - 1), 2);
+        assert_eq!(running(&plugins), [true, false, false, false, false, false]);
+        // One that needs room at once does not stop itself.
+        assert!(in_the_way(&plugins, &plugins[0], at(90), &slots).is_empty());
+        assert_eq!(in_the_way(&plugins, &plugins[1], at(90), &slots).len(), 1);
+    }
+
+    /// Where the card's memory is not known the [`FEW_OWN`] used last stay.
+    #[test]
+    fn of_many_runners_a_few_stay() {
+        let t0 = Instant::now();
+        let slots = Slots::default();
+        let few = FEW_OWN as u64;
+        let plugins = opened(few + 4, t0);
+        let now = t0 + Duration::from_secs(few + 60);
+        let stop = |count| idle_runners(&plugins, now, &slots, true, None, count).len();
+        assert_eq!(stop(false), 0);
+        assert_eq!(stop(true), 4);
+        assert_eq!(stop(true), 0);
+        let stay = running(&plugins);
+        assert!(!stay[..4].contains(&true) && !stay[4..].contains(&false));
+    }
+
+    /// A frame that needs more plug-ins than there is room for: every one starts at
+    /// most once more, none in the frames after, whichever rule applies and however
+    /// long a frame takes.
+    #[test]
+    fn plugins_of_every_frame_stay_whatever_the_room() {
+        let slots = Slots::default();
+        for (left, frame) in [(Some(CARD_ROOM / 3), 30), (None, 30), (Some(0), 4)] {
+            let plugins: Vec<_> = (0..FEW_OWN + 6)
+                .map(|i| unstartable(&format!("Frame {i}")))
+                .collect();
+            let t0 = Instant::now();
+            let mut starts = [0; 5];
+            for (n, started) in starts.iter_mut().enumerate() {
+                for (i, plugin) in plugins.iter().enumerate() {
+                    let part = Duration::from_secs(frame) * i as u32 / plugins.len() as u32;
+                    let now = t0 + Duration::from_secs(frame) * n as u32 + part;
+                    if plugin.state.lock().runner.is_none() {
+                        drop(in_the_way(&plugins, plugin, now, &slots));
+                        plugin.state.lock().runner = Some(stand_in());
+                        *started += 1;
+                    }
+                    // Some call a plug-in ten times for a frame.
+                    for call in 0..10 {
+                        let call = now + Duration::from_millis(call);
+                        plugin.state.lock().note_use(call);
+                    }
+                    drop(idle_runners(&plugins, now, &slots, true, left, true));
+                }
+            }
+            assert_eq!(starts[0], plugins.len());
+            assert!(starts[1] <= plugins.len(), "{starts:?}");
+            assert_eq!(starts[2..], [0; 3], "{left:?}, a frame in {frame} s");
+        }
+    }
+
     /// Runners rendering ahead idle for 30 s (also those holding a frame
     /// nothing took) and the effect's own runner unused for 30 minutes, 5
     /// when memory is short, are stopped and what they held is given back;
@@ -3210,12 +3611,12 @@ mod tests {
         // 10 s later: nothing is idle long enough.
         assert!(
             plugin
-                .reclaim(t0 + Duration::from_secs(10), &slots, true)
+                .reclaim(t0 + Duration::from_secs(10), &slots, true, None)
                 .is_empty()
         );
         // 31 s: the first runner rendering ahead and the one whose frame
         // nothing took.
-        let stopped = plugin.reclaim(t0 + Duration::from_secs(31), &slots, true);
+        let stopped = plugin.reclaim(t0 + Duration::from_secs(31), &slots, true, None);
         assert_eq!(stopped.len(), 2);
         {
             let ahead = plugin.ahead.lock();
@@ -3229,12 +3630,12 @@ mod tests {
         // 6 minutes: the other one; the own runner stays while memory
         // allows, and goes when it is short.
         let lost = bae_render::effect::readiness_generation();
-        let stopped = plugin.reclaim(t0 + Duration::from_secs(360), &slots, true);
+        let stopped = plugin.reclaim(t0 + Duration::from_secs(360), &slots, true, None);
         assert_eq!(stopped.len(), 1);
         assert_eq!(slots.taken(), 0);
         assert!(plugin.state.lock().runner.is_some());
         assert_eq!(bae_render::effect::readiness_generation(), lost);
-        let stopped = plugin.reclaim(t0 + Duration::from_secs(360), &slots, false);
+        let stopped = plugin.reclaim(t0 + Duration::from_secs(360), &slots, false, None);
         assert_eq!(stopped.len(), 1);
         assert!(plugin.state.lock().runner.is_none());
         assert!(bae_render::effect::readiness_generation() > lost);
@@ -3244,12 +3645,12 @@ mod tests {
         roomy.state.lock().used = Some(t0);
         assert!(
             roomy
-                .reclaim(t0 + Duration::from_secs(29 * 60), &slots, true)
+                .reclaim(t0 + Duration::from_secs(29 * 60), &slots, true, None)
                 .is_empty()
         );
         assert_eq!(
             roomy
-                .reclaim(t0 + Duration::from_secs(30 * 60), &slots, true)
+                .reclaim(t0 + Duration::from_secs(30 * 60), &slots, true, None)
                 .len(),
             1
         );
@@ -3271,7 +3672,7 @@ mod tests {
         }
         assert!(
             hooked
-                .reclaim(t0 + Duration::from_secs(3600), &slots, true)
+                .reclaim(t0 + Duration::from_secs(3600), &slots, true, None)
                 .is_empty()
         );
         let busy = unstartable("Busy");
@@ -3279,12 +3680,12 @@ mod tests {
         busy.state.lock().used = Some(t0);
         let rendering = busy.state.lock();
         assert!(
-            busy.reclaim(t0 + Duration::from_secs(3600), &slots, true)
+            busy.reclaim(t0 + Duration::from_secs(3600), &slots, true, None)
                 .is_empty()
         );
         drop(rendering);
         assert_eq!(
-            busy.reclaim(t0 + Duration::from_secs(3600), &slots, true)
+            busy.reclaim(t0 + Duration::from_secs(3600), &slots, true, None)
                 .len(),
             1
         );
@@ -3442,6 +3843,115 @@ mod tests {
         // Whoever has the plug-in's still, gets it too.
         let (now, same) = effect.resolve_alias(&instance).unwrap();
         assert!(now.def().plugin.is_none() && same == instance);
+    }
+
+    /// Where Deep Glow is installed BAE draws it, but not an effect with something
+    /// only the plug-in has, and not once the user turned that off. Each time it is
+    /// another effect in the registry: viewers draw their frames anew.
+    #[test]
+    fn baes_glow_stands_in_for_the_installed_one() {
+        use bae_render::effect::{DEEP_GLOW_ID, ParameterKeys};
+        struct Glow(EffectDef);
+        impl Effect for Glow {
+            fn def(&self) -> &EffectDef {
+                &self.0
+            }
+            fn stand_in(&self, plugin: &EffectDef) -> Option<Arc<dyn Effect>> {
+                Some(Arc::new(Glow(plugin.clone())))
+            }
+            /// It draws what has no parameter 9.
+            fn resolve_alias_by_keys(
+                &self,
+                instance: &bae_render::RenderEffect,
+                keys: &mut dyn FnMut(&[u32]) -> Vec<ParameterKeys>,
+            ) -> Option<(Arc<dyn Effect>, bae_render::RenderEffect)> {
+                let draws = instance.param(9).is_none() && keys(&[9]).is_empty();
+                let glow: Arc<dyn Effect> = Arc::new(Glow(self.0.clone()));
+                draws.then(|| (glow, instance.clone()))
+            }
+            fn render(
+                &self,
+                _: &mut EncodeContext<'_>,
+                _: &EffectParams<'_>,
+                input: &GpuImage,
+                _: IRect,
+            ) -> Result<GpuImage, RenderError> {
+                Ok(input.clone())
+            }
+        }
+        let def = |name: &str| EffectDef {
+            match_name: format!("TEST {name}"),
+            name: name.into(),
+            category: "Plugin Everything".into(),
+            plugin: Some(bae_model::effect::PluginRef {
+                id: crate::catalog::OWNER.into(),
+                version: "1".into(),
+            }),
+            params: Vec::new(),
+            thread_safe: false,
+            gpu: false,
+        };
+        let registries = bae_plugin::AppEffectRegistries {
+            definitions: Arc::new(bae_app::Registry::default()),
+            effects: Arc::new(bae_app::Registry::default()),
+        };
+        let effects = &registries.effects;
+        effects
+            .register_arc(bae_app::Owner::Core, DEEP_GLOW_ID, Arc::new(Glow(def(""))))
+            .unwrap();
+        let theirs = def("Deep Glow");
+        let plugin = unstartable("Deep Glow");
+        let mut first = AexEffect::new(theirs.clone(), plugin, Vec::new(), EffectCaps::default());
+        first.registries = Some(registries.clone());
+        let ours = crate::catalog::drawn_by_bae(&registries, &theirs, true);
+        assert!(ours.is_some());
+        assert!(crate::catalog::drawn_by_bae(&registries, &def("Other"), true).is_none());
+        first.again(ours);
+
+        let id = bae_render::effect::registry_id("TEST Deep Glow").into_owned();
+        let now = || effects.get(&id).unwrap();
+        let instance = |params| bae_render::RenderEffect {
+            path: PrimPath::new("/comp/layers/solid/effects/glow").unwrap(),
+            effect: "TEST Deep Glow".into(),
+            enabled: true,
+            params,
+        };
+        let plain = instance(Vec::new());
+        let other = instance(vec![(9, Value::Int(2))]);
+        let draws = |e: &bae_render::RenderEffect| {
+            now()
+                .resolve_alias_by_keys(e, &mut |_| Vec::new())
+                .is_some()
+        };
+        assert!(draws(&plain));
+        assert!(!now().may_wait() && now().variant() == 1);
+
+        // The plug-in is needed too now, and viewers have to wait for it elsewhere.
+        let export = now();
+        assert!(!draws(&other));
+        assert!(!Arc::ptr_eq(&export, &now()) && now().may_wait());
+        assert!(draws(&plain) && !draws(&other));
+        let before = now();
+        assert!(!draws(&other) && Arc::ptr_eq(&before, &now()), "once");
+        // An export that began before goes on with what it has.
+        let exported = export.resolve_alias_by_keys(&other, &mut |_| Vec::new());
+        assert!(exported.is_none() && Arc::ptr_eq(&before, &now()));
+        // Its value at another time counts.
+        let keyed = now().resolve_alias_by_keys(&plain, &mut |ids| {
+            let keys = |id: &u32| ParameterKeys {
+                id: *id,
+                keys: Vec::new(),
+                spatial: false,
+                expression: None,
+            };
+            ids.iter().map(keys).collect()
+        });
+        assert!(keyed.is_none());
+
+        crate::catalog::draw_glows(false);
+        assert!(!draws(&plain) && now().may_wait() && now().variant() == 0);
+        crate::catalog::draw_glows(true);
+        assert!(draws(&plain) && now().variant() == 1);
     }
 
     /// The time units of AE's projects (`cdta` of comps at these rates).

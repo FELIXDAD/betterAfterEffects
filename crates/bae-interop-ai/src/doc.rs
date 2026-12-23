@@ -15,7 +15,12 @@
 //! **Order** is the Layers panel order: index 0 is the topmost item, the same
 //! convention as AE's timeline and bae-vector's shape tree.
 
-use bae_model::BezierPath;
+use std::fmt;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use bae_model::{BezierPath, TextDocument};
+use bae_vector::kurbo::Affine;
 use bae_vector::{
     BlendMode, Composite, GroupTransform, Paint, PathItem, PathSource, ShapeGroup, ShapeItem,
 };
@@ -122,6 +127,18 @@ pub enum AiItem {
     Group(AiGroup),
     Path(AiPath),
     Text(AiText),
+    Image(AiImage),
+}
+
+impl AiItem {
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            AiItem::Group(g) => g.name.as_deref(),
+            AiItem::Path(p) => p.name.as_deref(),
+            AiItem::Text(t) => t.name.as_deref(),
+            AiItem::Image(i) => i.name.as_deref(),
+        }
+    }
 }
 
 /// A group (or clip group).
@@ -193,6 +210,52 @@ impl AiPath {
     }
 }
 
+/// An image: embedded ones with their pixels, linked ones with their file.
+#[derive(Clone, PartialEq)]
+pub struct AiImage {
+    pub name: Option<String>,
+    pub size: [u32; 2],
+    /// Straight RGBA, 8 bits a channel, from the top left.
+    pub pixels: Option<Arc<Vec<u8>>>,
+    pub file: Option<PathBuf>,
+    /// From the image's pixels to the artboard.
+    pub to_board: Affine,
+    /// `[0, 1]`.
+    pub opacity: f64,
+    pub blend: BlendMode,
+    pub hidden: bool,
+    /// Clipping paths that cut it, on the artboard.
+    pub clips: Vec<Vec<BezierPath>>,
+    /// Its pixels are still to be drawn: this again and again.
+    pub tile: Option<Arc<AiTile>>,
+}
+
+/// The piece a pattern repeats.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AiTile {
+    /// Its pixels, 1 pt each.
+    pub size: [u32; 2],
+    /// Topmost first.
+    pub items: Vec<AiItem>,
+    /// From its pixels to those of the image.
+    pub to_image: Affine,
+    /// Only where these are drawn, in the image's pixels; empty: everywhere.
+    pub within: Vec<AiItem>,
+}
+
+impl fmt::Debug for AiImage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AiImage")
+            .field("name", &self.name)
+            .field("size", &self.size)
+            .field("embedded", &self.pixels.is_some())
+            .field("to_board", &self.to_board)
+            .field("opacity", &self.opacity)
+            .field("clips", &self.clips.len())
+            .finish_non_exhaustive()
+    }
+}
+
 /// Point text. Until text import lands (bae-text, workstream 05) it becomes a
 /// text layer with a single-style text document.
 #[derive(Clone, Debug, PartialEq)]
@@ -220,6 +283,23 @@ pub struct AiText {
     pub opacity: f64,
     pub blend: BlendMode,
     pub hidden: bool,
+    /// All its settings, where they are known: every run of characters and paragraph, the box.
+    pub document: Option<Box<TextDocument>>,
+    /// Clipping paths that cut it, on the artboard.
+    pub clips: Vec<Vec<BezierPath>>,
+    /// Degrees that its letters lean to the right, before it is scaled and turned.
+    pub slant: f64,
+    pub path: Option<Box<AiTextPath>>,
+}
+
+/// What a text runs along.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AiTextPath {
+    /// From the text's position.
+    pub path: BezierPath,
+    /// Along it before the text begins, and, less than none, back from where it ends.
+    pub margins: [f64; 2],
+    pub reversed: bool,
 }
 
 impl AiText {
@@ -236,6 +316,10 @@ impl AiText {
             fill: Some([0.0, 0.0, 0.0, 1.0]),
             stroke: None,
             justification: "left".to_owned(),
+            document: None,
+            slant: 0.0,
+            path: None,
+            clips: Vec::new(),
             opacity: 1.0,
             blend: BlendMode::Normal,
             hidden: false,

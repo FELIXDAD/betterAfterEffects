@@ -7,14 +7,19 @@
 //! (each object by its own artboard); else, and where another program copied, the whole keeps
 //! its arrangement around the middle of the comp, 1 pt = 1 px.
 
-use std::collections::HashMap;
+use std::sync::Arc;
 
-use bae_model::{AttrSpec, PrimPath, PrimSpec, PrimTree, Stage};
+use bae_model::{AttrSpec, PrimPath, PrimSpec, PrimTree, PrimType, Stage, Value};
 use bae_vector::BlendMode;
 
-use crate::doc::{AiDocument, AiGroup, AiItem, SourceFormat};
+use crate::doc::{AiDocument, AiGroup, AiImage, AiItem, AiLayer, AiTile, Artboard, SourceFormat};
 use crate::error::Error;
-use crate::import::{ImportOptions, Place, Planner, Write};
+use crate::import::{ImportOptions, Place, Planner, grown, sanitize_name};
+use crate::native::Board;
+
+/// Where the layers of an [`Artwork`] are, for what is in them that points to another part of
+/// them (a text to its path).
+pub const LAYERS_OF_ARTWORK: &str = "/artwork";
 
 /// With more objects than this an Illustrator layer becomes one shape layer: a comp of
 /// thousands of layers helps nobody.
@@ -25,8 +30,21 @@ const OWN_LAYERS: usize = 100;
 pub struct Artwork {
     /// Topmost first.
     pub layers: Vec<PrimTree>,
+    /// The images some of the layers show, by the layer's name in its tree; the layer's
+    /// `source` is still to be set.
+    pub images: Vec<(String, AiImage)>,
+    /// The comps some of the layers show, likewise.
+    pub comps: Vec<(String, NestedComp)>,
     /// What could not be read as it is.
     pub warnings: Vec<String>,
+}
+
+/// A group that is a comp: it has more than shapes in it.
+#[derive(Clone, Debug)]
+pub struct NestedComp {
+    pub name: String,
+    pub size: [u32; 2],
+    pub artwork: Artwork,
 }
 
 /// What was copied.
@@ -35,7 +53,36 @@ pub struct Copied {
     /// One page around the selection.
     pub doc: AiDocument,
     /// Illustrator's artboards, where the page is among them.
-    pub boards: Vec<kurbo::Rect>,
+    pub boards: Vec<Board>,
+}
+
+impl Copied {
+    /// The artboard most of the artwork is on.
+    fn board(&self) -> Option<&Board> {
+        let [w, h] = self.doc.artboards.first()?.size;
+        let page = kurbo::Rect::new(0.0, 0.0, w, h);
+        let on = |b: &&Board| {
+            let common = b.rect.intersect(page);
+            common.width().max(0.0) * common.height().max(0.0)
+        };
+        let boards = self.boards.iter();
+        boards.max_by(|a, b| on(a).total_cmp(&on(b)))
+    }
+
+    /// The size of that artboard.
+    pub fn board_size(&self) -> Option<[f64; 2]> {
+        self.board().map(|b| [b.rect.width(), b.rect.height()])
+    }
+}
+
+/// Reads the artwork out of Illustrator's own data alone, which it gives many times faster
+/// than the PDF. `Err`: what is in it that only the PDF has, for [`read_clipboard`].
+pub fn read_native(native: &[u8]) -> Result<Copied, String> {
+    let native = crate::native::read(native).ok_or("another format")?;
+    let lacks = || native.lacks().unwrap_or("nothing to see").to_owned();
+    let (mut doc, boards) = native.document().ok_or_else(lacks)?;
+    doc.source = SourceFormat::Clipboard;
+    Ok(Copied { doc, boards })
 }
 
 /// Reads the PDF Illustrator (or another vector program) copied. `native`: Illustrator's own
@@ -55,14 +102,281 @@ pub fn read_clipboard(
         .and_then(crate::native::read)
         .and_then(|n| crate::native::arrange(&n, &mut doc))
         .unwrap_or_default();
-    Ok(Copied {
-        doc,
-        boards: boards.into_iter().map(|b| b.rect).collect(),
-    })
+    Ok(Copied { doc, boards })
+}
+
+/// How artwork goes into a comp.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placing {
+    pub fit: Fit,
+    /// Groups are taken apart: every path is a layer.
+    pub flat: bool,
+    /// A layer's anchor point is in its middle, not at the artboard's corner.
+    pub centered: bool,
+    /// All of it is one layer, a comp as large as the artboard and named after it: of several
+    /// artboards each is one.
+    pub board: bool,
+}
+
+/// What of the artboard there is in the comp.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Fit {
+    /// All of it, where both have the same shape; else the artwork alone goes to the middle.
+    SameShape,
+    /// All of it, as large as goes into the comp.
+    Whole,
+    /// As much as there is room for from its corner on, 1 pt = 1 px.
+    Corner,
+}
+
+impl Default for Placing {
+    fn default() -> Self {
+        Placing {
+            fit: Fit::SameShape,
+            flat: false,
+            centered: true,
+            board: false,
+        }
+    }
+}
+
+/// What becomes a picture of its own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pictures {
+    /// All of it together.
+    One,
+    /// Each object, a group whole.
+    Objects,
+    /// The artboard most of it is on, all of its area.
+    Board,
+}
+
+impl Copied {
+    /// The artwork in pieces, to be drawn as pictures: each with its place, `from`, on the page.
+    pub fn pictures(&self, what: Pictures) -> Vec<Piece> {
+        let Some(page) = self.doc.artboards.first() else {
+            return Vec::new();
+        };
+        let whole = kurbo::Rect::new(0.0, 0.0, page.size[0], page.size[1]);
+        let pieces: Vec<(Option<String>, kurbo::Rect, Vec<AiLayer>)> = match what {
+            Pictures::One => {
+                let items = page.layers.iter().flat_map(|l| &l.items);
+                let all = items.filter_map(|i| crate::native::extent(i, true));
+                let area = all.reduce(|a, b| a.union(b)).unwrap_or(whole);
+                vec![(None, area, page.layers.clone())]
+            }
+            Pictures::Board => {
+                let area = self.board().map_or(whole, |b| b.rect);
+                vec![(None, area, page.layers.clone())]
+            }
+            Pictures::Objects => {
+                let layers = page.layers.iter().filter(|l| l.visible);
+                let objects = layers.flat_map(|l| l.items.iter().map(move |i| (l, i)));
+                let one = |(layer, item): (&AiLayer, &AiItem)| {
+                    let area = crate::native::extent(item, true)?;
+                    let mut alone = AiLayer::new(layer.name.clone());
+                    alone.items.push(item.clone());
+                    Some((item.name().map(str::to_owned), area, vec![alone]))
+                };
+                objects.filter_map(one).collect()
+            }
+        };
+        let piece = |(name, area, mut layers): (_, kurbo::Rect, Vec<AiLayer>)| {
+            let by = -area.origin().to_vec2();
+            let items = layers.iter_mut().flat_map(|l| &mut l.items);
+            items.for_each(|i| crate::native::shifted(i, by));
+            let mut board = Artboard::new("", [area.width(), area.height()]);
+            board.layers = layers;
+            Piece {
+                name,
+                area,
+                copied: Copied {
+                    doc: AiDocument {
+                        artboards: vec![board],
+                        ..self.doc.clone()
+                    },
+                    boards: vec![Board::unnamed(area + by)],
+                },
+            }
+        };
+        pieces.into_iter().map(piece).collect()
+    }
+
+    /// The same page with only `images` on it, the topmost first.
+    pub fn with_images(&self, images: Vec<AiImage>) -> Copied {
+        let mut out = self.clone();
+        if let Some(page) = out.doc.artboards.first_mut() {
+            let mut layer = AiLayer::new("Pictures");
+            layer.items = images.into_iter().map(AiItem::Image).collect();
+            page.layers = vec![layer];
+        }
+        out
+    }
+}
+
+/// Draws a page of this many pixels, 1 pt each: straight RGBA, 8 bits a channel.
+pub type DrawTile<'d> = &'d mut dyn FnMut(&Copied, [u32; 2]) -> Option<Vec<u8>>;
+
+impl Copied {
+    /// Whether something in it is filled with a pattern that is still to be drawn.
+    pub fn has_patterns(&self) -> bool {
+        let mut layers = self.doc.artboards.iter().flat_map(|a| &a.layers);
+        let one = |i: &AiItem| matches!(i, AiItem::Image(i) if i.tile.is_some());
+        layers.any(|l| contains(&l.items, &one))
+    }
+
+    /// Has the images of its patterns made, each from the piece that `draw` draws; plain grey
+    /// where it cannot.
+    pub fn fill_patterns(&mut self, draw: DrawTile<'_>) {
+        let source = self.doc.source;
+        let mut draw = |items: &[AiItem], size: [u32; 2]| {
+            let points = size.map(f64::from);
+            let mut layer = AiLayer::new("Pattern");
+            layer.items = items.to_vec();
+            let mut board = Artboard::new("", points);
+            board.layers.push(layer);
+            let alone = Copied {
+                doc: AiDocument {
+                    source,
+                    artboards: vec![board],
+                    ..AiDocument::default()
+                },
+                boards: vec![Board::unnamed(kurbo::Rect::new(
+                    0.0, 0.0, points[0], points[1],
+                ))],
+            };
+            let whole = size[0] as usize * size[1] as usize * 4;
+            draw(&alone, size).filter(|d| d.len() == whole)
+        };
+        let mut known: Vec<(Arc<AiTile>, Option<Vec<u8>>)> = Vec::new();
+        let mut fill = |image: &mut AiImage| {
+            let Some(tile) = image.tile.take() else {
+                return;
+            };
+            let same = |(t, _): &(Arc<AiTile>, _)| t.size == tile.size && t.items == tile.items;
+            let at = known.iter().position(same).unwrap_or_else(|| {
+                known.push((tile.clone(), draw(&tile.items, tile.size)));
+                known.len() - 1
+            });
+            let mut pixels = match &known[at].1 {
+                Some(drawn) => crate::native::pattern::repeated(&tile, drawn, image.size),
+                None => {
+                    let whole = image.size[0] as usize * image.size[1] as usize;
+                    [128, 128, 128, 255].repeat(whole)
+                }
+            };
+            if !tile.within.is_empty() {
+                let shape = draw(&tile.within, image.size).unwrap_or_default();
+                let shape = shape.iter().skip(3).step_by(4).chain(std::iter::repeat(&0));
+                for (pixel, seen) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(shape) {
+                    pixel[3] = (u16::from(pixel[3]) * u16::from(*seen) / 255) as u8;
+                }
+            }
+            image.pixels = Some(Arc::new(pixels));
+        };
+        let layers = self.doc.artboards.iter_mut().flat_map(|a| &mut a.layers);
+        each_image(layers.flat_map(|l| &mut l.items), &mut fill);
+    }
+}
+
+fn each_image<'i>(
+    items: impl IntoIterator<Item = &'i mut AiItem>,
+    run: &mut dyn FnMut(&mut AiImage),
+) {
+    for item in items {
+        match item {
+            AiItem::Group(g) => each_image(&mut g.items, run),
+            AiItem::Image(i) => run(i),
+            _ => {}
+        }
+    }
+}
+
+/// A piece of artwork that becomes a picture.
+#[derive(Clone, Debug)]
+pub struct Piece {
+    pub name: Option<String>,
+    /// What it covers on the page it is from.
+    pub area: kurbo::Rect,
+    /// The piece alone: its area is the page and the artboard.
+    pub copied: Copied,
 }
 
 /// The layers `copied` is in a comp of `size`.
-pub fn artwork_layers(copied: &Copied, size: [f64; 2]) -> Result<Artwork, Error> {
+pub fn artwork_layers(
+    copied: &Copied,
+    size: [f64; 2],
+    placing: &Placing,
+) -> Result<Artwork, Error> {
+    match copied.board().filter(|_| placing.board) {
+        Some(board) => board_layer(copied, board, size, placing),
+        None => layers_within(copied, size, placing, 0),
+    }
+}
+
+/// The layer that shows `board` in a comp of its own.
+fn board_layer(
+    copied: &Copied,
+    board: &Board,
+    size: [f64; 2],
+    placing: &Placing,
+) -> Result<Artwork, Error> {
+    let own = [board.rect.width(), board.rect.height()].map(|v| v.round().clamp(4.0, 30_000.0));
+    let inside = Placing {
+        fit: Fit::Corner,
+        board: false,
+        ..*placing
+    };
+    let artwork = layers_within(copied, own, &inside, 0)?;
+    let (middle, scale) = match placing.fit {
+        Fit::Corner => (own, 1.0),
+        Fit::SameShape | Fit::Whole => (size, (size[0] / own[0]).min(size[1] / own[1])),
+    };
+    let name = match board.name.trim() {
+        "" => "Artboard",
+        name => name,
+    };
+    let half = |v: [f64; 2]| Value::Vec3([v[0] / 2.0, v[1] / 2.0, 0.0]);
+    let attrs = [
+        ("kind", Value::Enum("pre_comp".into())),
+        ("name", Value::String(name.to_owned())),
+        ("transform:anchor_point", half(own)),
+        ("transform:position", half(middle)),
+        (
+            "transform:scale",
+            Value::Vec3([scale * 100.0, scale * 100.0, 100.0]),
+        ),
+    ];
+    let mut spec = PrimSpec::def(PrimType::LAYER);
+    let attrs = attrs.map(|(k, v)| (k.to_owned(), AttrSpec::with_value(v)));
+    spec.attrs.extend(attrs);
+    let layer = PrimTree {
+        name: sanitize_name(name),
+        spec,
+        children: Vec::new(),
+    };
+    let comp = NestedComp {
+        name: name.to_owned(),
+        size: own.map(|v| v as u32),
+        artwork,
+    };
+    Ok(Artwork {
+        comps: vec![(layer.name.clone(), comp)],
+        layers: vec![layer],
+        ..Artwork::default()
+    })
+}
+
+/// Comps in comps deeper than this are taken apart.
+const MAX_COMPS: usize = 8;
+
+/// [`artwork_layers`] of what is `depth` comps deep.
+fn layers_within(
+    copied: &Copied,
+    size: [f64; 2],
+    placing: &Placing,
+    depth: usize,
+) -> Result<Artwork, Error> {
     let doc = &copied.doc;
     let board = doc.artboards.first().ok_or(Error::NoArtboards)?;
     let options = ImportOptions {
@@ -72,44 +386,120 @@ pub fn artwork_layers(copied: &Copied, size: [f64; 2]) -> Result<Artwork, Error>
     let stage = Stage::default();
     let mut plan = Planner::new(&stage, &options);
     let objects: usize = board.layers.iter().map(|l| l.items.len()).sum();
-    plan.own_layers = objects <= OWN_LAYERS;
-    plan.recentre = true;
-    let folder = PrimPath::new("/artwork").expect("valid path");
+    // In a group's comp shapes next to each other are one layer.
+    plan.own_layers = placing.flat || depth == 0 && objects <= OWN_LAYERS;
+    plan.recentre = placing.centered;
+    let nest = !placing.flat && depth < MAX_COMPS;
+    plan.nest = nest;
+    let folder = PrimPath::new(LAYERS_OF_ARTWORK).expect("valid path");
     let around = [0, 1].map(|i| ((size[i] - board.size[i]) / 2.0).round());
     let fits = |b: &kurbo::Rect| {
         let (x, y) = (size[0] / b.width(), size[1] / b.height());
-        x.is_finite() && (x - y).abs() <= 0.005 * x.min(y)
+        x.is_finite()
+            && match placing.fit {
+                Fit::SameShape => (x - y).abs() <= 0.005 * x.min(y),
+                Fit::Whole | Fit::Corner => true,
+            }
     };
     plan.place = Place {
         around,
         size,
+        fit: placing.fit != Fit::Corner,
         boards: (copied.boards.iter())
+            .map(|b| b.rect)
             .filter(|b| fits(b))
-            .copied()
             .collect(),
     };
     for layer in board.layers.iter().filter(|l| l.visible) {
         let mut layer = layer.clone();
-        layer.items = layer.items.into_iter().flat_map(apart).collect();
+        let items = layer.items.into_iter();
+        let own_comp = |i: &AiItem| nest && needs_comp(i);
+        let taken = |i: AiItem| match own_comp(&i) {
+            true => vec![i],
+            false => apart(i, placing.flat),
+        };
+        layer.items = items.flat_map(taken).collect();
         plan.ai_layer(&folder, &layer, [0.0; 2])?;
     }
     let warnings = [&doc.warnings[..], &plan.report.warnings].concat();
+    let images = plan.images.into_iter();
+    let nested = plan.nested.into_iter().map(|(layer, group)| {
+        let by = -group.area.origin().to_vec2();
+        let mut inside = AiLayer::new(&*group.name);
+        inside.items = group.items;
+        let items = inside.items.iter_mut();
+        items.for_each(|i| crate::native::shifted(i, by));
+        let mut board = Artboard::new("", [group.area.width(), group.area.height()]);
+        board.layers = vec![inside];
+        let alone = Copied {
+            boards: vec![Board::unnamed(group.area + by)],
+            doc: AiDocument {
+                artboards: vec![board],
+                ..AiDocument::default()
+            },
+        };
+        let placing = Placing {
+            fit: Fit::Whole,
+            ..*placing
+        };
+        let comp = NestedComp {
+            artwork: layers_within(&alone, group.size.map(f64::from), &placing, depth + 1)?,
+            name: group.name,
+            size: group.size,
+        };
+        Ok::<_, Error>((layer.name().to_owned(), comp))
+    });
     Ok(Artwork {
-        layers: trees(plan.writes),
+        comps: nested.collect::<Result<_, _>>()?,
+        images: images.map(|(l, i)| (l.name().to_owned(), i)).collect(),
+        layers: grown(plan.writes).0.into_iter().map(|(_, t)| t).collect(),
         warnings,
     })
 }
 
+/// Whether an item is a group that one layer cannot show: with texts, images or clips among
+/// other things.
+pub(crate) fn needs_comp(item: &AiItem) -> bool {
+    /// How many layers it takes, up to two.
+    fn layers(items: &[AiItem]) -> usize {
+        let visible = items.iter().filter(|i| match i {
+            AiItem::Group(g) => !g.hidden,
+            AiItem::Path(p) => !p.hidden,
+            AiItem::Text(t) => !t.hidden,
+            AiItem::Image(i) => !i.hidden,
+        });
+        let mut count = 0;
+        let mut shapes = false;
+        for item in visible {
+            match item {
+                AiItem::Group(g) if contains(&g.items, &special) || g.clip.is_some() => {
+                    count += layers(&g.items);
+                }
+                AiItem::Text(_) | AiItem::Image(_) => count += 1,
+                AiItem::Group(_) | AiItem::Path(_) => shapes = true,
+            }
+        }
+        count + usize::from(shapes)
+    }
+    matches!(item, AiItem::Group(g) if contains(&g.items, &special) && layers(&g.items) > 1)
+}
+
+/// What a shape layer cannot have in it.
+fn special(item: &AiItem) -> bool {
+    match item {
+        AiItem::Group(g) => g.clip.is_some(),
+        AiItem::Text(_) | AiItem::Image(_) => true,
+        AiItem::Path(_) => false,
+    }
+}
+
 /// The objects of a group that cannot be one shape layer, for a clip in it or a text: each is
 /// a layer then, in the same order, and has the group's opacity, blending mode and clip.
-fn apart(item: AiItem) -> Vec<AiItem> {
-    let special = |i: &AiItem| match i {
-        AiItem::Group(g) => g.clip.is_some(),
-        AiItem::Text(_) => true,
-        AiItem::Path(_) => false,
-    };
+///
+/// `all`: and those of every other group.
+fn apart(item: AiItem, all: bool) -> Vec<AiItem> {
     let group = match item {
-        AiItem::Group(g) if contains(&g.items, &special) => g,
+        AiItem::Group(g) if (all && !is_clipped_path(&g)) || contains(&g.items, &special) => g,
         item => return vec![item],
     };
     let clips: Vec<_> = group.clip.iter().chain(&group.clips).cloned().collect();
@@ -118,17 +508,25 @@ fn apart(item: AiItem) -> Vec<AiItem> {
             AiItem::Group(g) => (&mut g.opacity, &mut g.blend),
             AiItem::Path(p) => (&mut p.opacity, &mut p.blend),
             AiItem::Text(t) => (&mut t.opacity, &mut t.blend),
+            AiItem::Image(i) => (&mut i.opacity, &mut i.blend),
         };
         *opacity *= group.opacity;
         if *blend == BlendMode::Normal {
             *blend = group.blend;
         }
-        // (A text is not clipped: its layer would need the clip in its own space.)
-        if clips.is_empty() || matches!(item, AiItem::Text(_)) {
+        if clips.is_empty() {
             return item;
         }
         let mut g = match item {
             AiItem::Group(g) => g,
+            AiItem::Text(mut t) => {
+                t.clips.extend_from_slice(&clips);
+                return AiItem::Text(t);
+            }
+            AiItem::Image(mut i) => {
+                i.clips.extend_from_slice(&clips);
+                return AiItem::Image(i);
+            }
             item => {
                 let mut g = AiGroup::new(None);
                 g.items.push(item);
@@ -144,50 +542,18 @@ fn apart(item: AiItem) -> Vec<AiItem> {
         AiItem::Group(g)
     };
     let items = group.items.into_iter().map(through);
-    items.flat_map(apart).collect()
+    items.flat_map(|i| apart(i, all)).collect()
+}
+
+/// A path with its clips, which are on a group around it: nothing to take apart.
+fn is_clipped_path(group: &AiGroup) -> bool {
+    group.clip.is_some() && matches!(group.items.as_slice(), [AiItem::Path(_)])
 }
 
 fn contains(items: &[AiItem], what: &dyn Fn(&AiItem) -> bool) -> bool {
     items
         .iter()
         .any(|i| what(i) || matches!(i, AiItem::Group(g) if contains(&g.items, what)))
-}
-
-/// The prims `writes` make, each with all that is made in it.
-fn trees(writes: Vec<Write>) -> Vec<PrimTree> {
-    let mut at = HashMap::new();
-    let mut prims: Vec<(PrimTree, Option<usize>)> = Vec::new();
-    for w in writes {
-        match w {
-            Write::Create(path, ty) => {
-                let parent = path.parent().and_then(|p| at.get(&p).copied());
-                at.insert(path.clone(), prims.len());
-                let tree = PrimTree {
-                    name: path.name().to_owned(),
-                    spec: PrimSpec::def(ty),
-                    children: Vec::new(),
-                };
-                prims.push((tree, parent));
-            }
-            Write::Set(path, attr, value) => {
-                if let Some(&i) = at.get(&path) {
-                    let attrs = &mut prims[i].0.spec.attrs;
-                    attrs.insert(attr.to_owned(), AttrSpec::with_value(value));
-                }
-            }
-        }
-    }
-    // Each is made after its parent, and in order.
-    let mut roots = Vec::new();
-    while let Some((mut tree, parent)) = prims.pop() {
-        tree.children.reverse();
-        match parent {
-            Some(p) => prims[p].0.children.push(tree),
-            None => roots.push(tree),
-        }
-    }
-    roots.reverse();
-    roots
 }
 
 /// Puts the characters of `plain` where the PDF's text has none. `plain` is every text
@@ -257,6 +623,7 @@ fn collect<'d>(items: &'d mut [AiItem], out: &mut Vec<&'d mut String>) {
     for item in items {
         match item {
             AiItem::Text(t) => out.push(&mut t.text),
+            AiItem::Image(_) => {}
             AiItem::Group(g) => collect(&mut g.items, out),
             AiItem::Path(_) => {}
         }

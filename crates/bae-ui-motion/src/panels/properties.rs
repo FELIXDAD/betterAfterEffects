@@ -9,6 +9,8 @@
 //!
 //! Effects stay in Effect Controls (AE).
 
+use std::sync::Arc;
+
 use bae_model::gradient::GradientColors;
 use bae_model::{PrimPath, PrimType, Stage, Time, Value};
 use bae_motion::query;
@@ -1185,6 +1187,31 @@ struct TreeRow {
     enabled: bool,
 }
 
+/// The rows of `layers`, kept until the project changes: looking through a layer of a thousand
+/// groups takes longer than a frame has.
+fn shown_rows(ui: &Ui, stage: &Stage, layers: &[PrimPath]) -> Arc<[TreeRow]> {
+    type Kept = ((u64, usize, Vec<PrimPath>), Arc<[TreeRow]>);
+    // (An older version that is looked at is another stage.)
+    let key = (
+        stage.revision(),
+        std::ptr::from_ref(stage).addr(),
+        layers.to_vec(),
+    );
+    let id = egui::Id::new("properties-contents-rows");
+    if let Some((of, rows)) = ui.data(|d| d.get_temp::<Kept>(id))
+        && of == key
+    {
+        return rows;
+    }
+    let mut rows = Vec::new();
+    for layer in layers {
+        tree_rows(stage, layer, &mut rows);
+    }
+    let rows: Arc<[TreeRow]> = rows.into();
+    ui.data_mut(|d| d.insert_temp::<Kept>(id, (key, rows.clone())));
+    rows
+}
+
 fn tree_rows(stage: &Stage, layer: &PrimPath, out: &mut Vec<TreeRow>) {
     fn walk(
         stage: &Stage,
@@ -1244,11 +1271,7 @@ fn contents_tree(
     session: &SharedSession,
     layers: &[PrimPath],
 ) {
-    let stage = cx.stage;
-    let mut rows = Vec::new();
-    for layer in layers {
-        tree_rows(stage, layer, &mut rows);
-    }
+    let rows = shown_rows(ui, cx.stage, layers);
     let left = ui.max_rect().left();
     let (well, _) = ui.allocate_exact_size(vec2(ui.available_width(), TREE_H), Sense::hover());
     let well = Rect::from_min_max(
@@ -1262,12 +1285,12 @@ fn contents_tree(
             .max_rect(well.shrink2(vec2(0.0, 1.0)))
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
+    child.spacing_mut().item_spacing.y = 0.0;
     egui::ScrollArea::vertical()
         .id_salt("properties-contents")
         .auto_shrink([false, false])
-        .show(&mut child, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            for i in 0..rows.len() {
+        .show_rows(&mut child, TREE_ROW, rows.len(), |ui, shown| {
+            for i in shown {
                 let (r, _) =
                     ui.allocate_exact_size(vec2(ui.available_width(), TREE_ROW), Sense::hover());
                 let r = Rect::from_min_size(r.min, vec2(r.width(), TREE_ROW - 1.0));

@@ -55,6 +55,7 @@ fn named<'d>(items: &'d [AiItem], name: &str) -> &'d AiItem {
                 AiItem::Group(g) => g.name.as_deref(),
                 AiItem::Path(p) => p.name.as_deref(),
                 AiItem::Text(t) => t.name.as_deref(),
+                AiItem::Image(i) => i.name.as_deref(),
             };
             if n == Some(name) {
                 return Some(item);
@@ -512,6 +513,7 @@ fn check_structure(dir: &Path) {
             AiItem::Group(g) => format!("group {}", g.name.as_deref().unwrap_or("")),
             AiItem::Path(p) => p.name.clone().unwrap_or_default(),
             AiItem::Text(_) => "text".into(),
+            AiItem::Image(_) => "image".into(),
         })
         .collect();
     assert_eq!(top, ["ItemB", "group Sub1", "ItemA"]);

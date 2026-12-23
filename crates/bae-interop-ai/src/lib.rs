@@ -28,6 +28,7 @@
 
 mod batch;
 mod bridge;
+mod clip;
 mod command;
 mod doc;
 mod error;
@@ -43,14 +44,21 @@ use std::path::Path;
 pub use batch::{BatchStep, CommandBatch};
 pub use bridge::{BRIDGE_FORMAT, BridgeOptions, read_bridge, read_bridge_with};
 pub use command::{ImportAi, ImportAiParams, register_commands};
-pub use doc::{AiDocument, AiGroup, AiItem, AiLayer, AiPath, AiText, Artboard, SourceFormat};
+pub use doc::{
+    AiDocument, AiGroup, AiImage, AiItem, AiLayer, AiPath, AiText, AiTextPath, AiTile, Artboard,
+    SourceFormat,
+};
 pub use error::Error;
 pub use import::{
     ARTBOARDS_FOLDER, ATTR_ARTBOARD, COMPS_FOLDER, ImportOptions, ImportPlan, ImportReport,
     TextMode, ae_gradient_colors, blend_token, plan_import, write_vector_contents,
 };
+pub use native::Board;
 
-pub use paste::{Artwork, Copied, artwork_layers, read_clipboard};
+pub use paste::{
+    Artwork, Copied, Fit, LAYERS_OF_ARTWORK, NestedComp, Pictures, Piece, Placing, artwork_layers,
+    read_clipboard, read_native,
+};
 
 /// What a file looks like, from its first bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
