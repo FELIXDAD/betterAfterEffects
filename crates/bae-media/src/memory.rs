@@ -298,6 +298,33 @@ pub fn room_for_decoder(extra: u64, filling: u64) -> bool {
     }
 }
 
+/// Memory for decoded pictures kept for the layers that show them later, which
+/// hold `held` now: what the frame cache gives up for them (`given`), and up
+/// to an eighth of what is installed where decoders could have it
+/// ([`room_for_decoder`]). The first thing to go when memory gets short, but
+/// for a few small ones.
+pub fn room_for_trails(held: u64, given: u64) -> u64 {
+    const FEW: u64 = 64 << 20;
+    let pressure = system_pressure();
+    if pressure == Pressure::Critical {
+        return 0;
+    }
+    if under_pressure() || pressure == Pressure::Warning {
+        return (held / 2).max(FEW);
+    }
+    let installed = system::total_bytes();
+    let own = held.saturating_sub(given);
+    let most = (installed.unwrap_or_default() / 8).min(6 << 30);
+    let gpu = gpu_memory().map_or(u64::MAX, |m| m.limit().saturating_sub(m.used));
+    let reserve = decoder_reserve(installed);
+    let free = system::available_bytes().map_or(u64::MAX, |free| {
+        let some = SOME_DECODERS.saturating_sub(own);
+        let more = (free + preview_ram().bytes()).saturating_sub(reserve);
+        free.saturating_sub(reserve / 2).min(some.max(more))
+    });
+    given + own.saturating_add(free.min(gpu)).min(most)
+}
+
 /// Extra decoders of so many bytes open while the system is short, too: a
 /// second playhead of one 4K movie, four of HD ones.
 const FEW_DECODERS: u64 = 288 << 20;

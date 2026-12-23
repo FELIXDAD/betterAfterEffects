@@ -50,6 +50,8 @@ use parking_lot::Mutex;
 
 mod pace;
 use pace::{MAX_DECODES, MAX_READERS, Pace};
+mod trail;
+use trail::Trail;
 
 use crate::cache::{FrameCache, FrameKey, source_id_for};
 use crate::compact::Compact;
@@ -57,7 +59,7 @@ use crate::frame::{CpuFrame, FrameRequest, GpuFrame};
 use crate::gpu::MediaGpu;
 use crate::meta::{MediaInfo, MediaKind};
 use crate::sequence::{SequencePlayback, SequenceRead};
-use crate::source::{MediaError, MediaFormats, MediaSource, OpenOptions, frame_at};
+use crate::source::{MediaError, MediaFormats, MediaSource, OpenOptions, Picture, frame_at};
 use crate::time::Time;
 
 /// Default number of files kept open.
@@ -134,6 +136,8 @@ struct OpenFile {
     variants: Mutex<Vec<Asked>>,
     /// After its last frame the first one is shown ([`MediaLibrary::looped`]).
     looped: AtomicBool,
+    /// The pictures between the playheads of a movie.
+    trail: Mutex<Trail>,
 }
 
 /// A size (and alpha reading) a movie was asked for ([`OpenFile::observe`]).
@@ -205,6 +209,26 @@ impl OpenFile {
         })
     }
 
+    /// Whether frame `index` is there, or what it is made from.
+    fn has(&self, key: &FrameKey, cache: &FrameCache) -> bool {
+        cache.contains(key) || self.trail.lock().has(key.index)
+    }
+
+    /// Whether another playhead comes to picture `index` ([`Trail::wants`]).
+    fn keeps(&self, index: i64) -> bool {
+        self.trail.lock().wants(index, |a, b| self.step(a, b))
+    }
+
+    /// Whether pictures are kept: the decoder gives some.
+    fn keeps_any(&self) -> bool {
+        self.trail.lock().bytes() > 0
+    }
+
+    /// Bytes a kept picture takes: until there is one, those of 4:2:2.
+    fn picture_bytes(&self) -> u64 {
+        2 * decoder_cost(&self.info).max(1)
+    }
+
     fn observe(&self, request: FrameRequest) {
         if self.info.kind != MediaKind::Movie {
             return;
@@ -236,6 +260,9 @@ impl OpenFile {
     /// not for a size nobody asks for any more: a viewer at rest near the first
     /// frames held up another one that starts to play there.
     fn can_read_past(&self, index: i64, cache: &FrameCache) -> bool {
+        if self.trail.lock().has(index) {
+            return true;
+        }
         let variants = self.variants.lock();
         // Another size went on to its next frame without it. (Time alone does
         // not tell: a comp can take longer than that for each frame.)
@@ -1186,6 +1213,10 @@ pub struct MediaLibrary {
     limits: DecoderLimits,
     /// Budget used by the open movie decoders ([`Session::cost`]).
     load: Arc<AtomicU64>,
+    /// Memory for the pictures between playheads ([`Trail`]), and what they
+    /// take.
+    pictures: Mutex<PictureRoom>,
+    kept: Arc<AtomicU64>,
     /// The thread closing idle decoders runs ([`Self::start_janitor`]).
     janitor: AtomicBool,
     /// Held while a file opens (a file asked for by several threads at once
@@ -1224,16 +1255,19 @@ impl MediaLibrary {
     /// A library opening files with `formats` and caching frames in `cache`.
     pub fn new(formats: MediaFormats, cache: Arc<FrameCache>) -> Self {
         crate::memory::watch();
+        let kept = Arc::new(AtomicU64::new(0));
         MediaLibrary {
             queue: Default::default(),
             ahead: Default::default(),
-            scale: CacheScale::new(&cache),
+            scale: CacheScale::new(&cache, &kept),
             formats,
             cache,
             open_limit: DEFAULT_OPEN_LIMIT,
             sources: Arc::new(Mutex::new(Sources::default())),
             limits: DecoderLimits::default(),
             load: Arc::new(AtomicU64::new(0)),
+            pictures: Mutex::default(),
+            kept,
             janitor: AtomicBool::new(false),
             opening: Default::default(),
             admission: Mutex::new(()),
@@ -1489,6 +1523,7 @@ impl MediaLibrary {
             unopened: Mutex::new(unopened),
             variants: Mutex::default(),
             looped: AtomicBool::new(false),
+            trail: Mutex::new(Trail::new(&self.kept)),
         });
         self.start_janitor();
         let mut sources = self.sources.lock();
@@ -1813,7 +1848,26 @@ impl MediaLibrary {
         let (session, _) = self
             .session(&file, path, options, index, Pick::Open)?
             .expect("opens a decoder");
-        decode(&session, &self.cache, key, &request, gpu).inspect_err(|e| self.failed(path, e))
+        decode(&session, &file, &self.cache, key, &request, gpu)
+            .inspect_err(|e| self.failed(path, e))
+    }
+
+    /// A layer shows frame `index` of `file`: its picture, if it is kept, and
+    /// whether this playhead needs no decoder where there are any.
+    fn show(&self, file: &OpenFile, index: i64) -> (bool, Option<Arc<dyn Picture>>) {
+        let now = self.now();
+        let kept = self.kept.load(Ordering::Relaxed);
+        let given = self.scale.most_given();
+        let allowed = self.pictures.lock().allowed(now, kept, given);
+        let mut trail = file.trail.lock();
+        let others = kept.saturating_sub(trail.bytes());
+        let size = trail.size().unwrap_or_else(|| file.picture_bytes());
+        let room = allowed.saturating_sub(others) / size;
+        let (served, dropped) = trail.show(index, now, room as i64, |a, b| file.step(a, b));
+        let picture = trail.get(index);
+        drop(trail);
+        drop(dropped);
+        (served, picture)
     }
 
     /// Submit all visible sources of the same render before drawing the
@@ -1940,7 +1994,7 @@ impl MediaLibrary {
                     continue;
                 }
                 if let Ok(Some((session, _))) = self.session(file, path, options, 0, Pick::Any) {
-                    let _ = decode(&session, &self.cache, *key, request, gpu);
+                    let _ = decode(&session, file, &self.cache, *key, request, gpu);
                 }
             }
         };
@@ -2027,7 +2081,20 @@ impl MediaLibrary {
     ) -> Result<GpuFrame, MediaError> {
         let index = request.index;
         let key = FrameKey::new(file.id, &request);
-        let cached = self.cache.get(&key);
+        let mut cached = self.cache.get(&key);
+        if file.info.kind == MediaKind::Movie {
+            let (served, picture) = self.show(&file, index);
+            if let Some(picture) = picture {
+                if cached.is_none() {
+                    let frame = picture.frame(&request, gpu)?;
+                    self.cache.insert(key, frame.clone(), true);
+                    cached = Some(frame);
+                }
+                if served {
+                    return Ok(cached.expect("just made"));
+                }
+            }
+        }
         #[cfg(windows)]
         if cached.is_none()
             && let Some(frame) = self.preroll_frame(&file, key, &request, gpu)
@@ -2048,7 +2115,7 @@ impl MediaLibrary {
             Some(frame) => frame,
             None => {
                 let started = Instant::now();
-                let frame = decode(&session, &self.cache, key, &request, gpu)
+                let frame = decode(&session, &file, &self.cache, key, &request, gpu)
                     .inspect_err(|e| self.failed(path, e))?;
                 crate::timing::waited(started.elapsed());
                 frame
@@ -2089,12 +2156,16 @@ impl MediaLibrary {
                 (stats.budget / READ_AHEAD_SHARE).min(stats.budget.saturating_sub(stats.needed));
             let allowance = share.saturating_mul(session.cost)
                 / self.load.load(Ordering::Relaxed).max(session.cost).max(1);
-            let count = (allowance / bytes).min(READ_AHEAD_FRAMES) as i64;
+            let index = request.index;
+            let count = if file.keeps_any() && file.keeps(index + 1) {
+                READ_AHEAD_FRAMES as i64
+            } else {
+                (allowance / bytes).min(READ_AHEAD_FRAMES) as i64
+            };
             if count == 0 {
                 session.reading_ahead.store(false, Ordering::Relaxed);
                 return;
             }
-            let index = request.index;
             let (job, cache, gpu) = (session.clone(), self.cache.clone(), gpu.clone());
             let spawned = std::thread::Builder::new()
                 .name("bae-media-read-ahead".into())
@@ -2145,7 +2216,7 @@ impl MediaLibrary {
         let request = FrameRequest { index, ..*request };
         file.observe(request);
         let key = FrameKey::new(file.id, &request);
-        if self.cache.contains(&key) {
+        if file.has(&key, &self.cache) {
             return;
         }
         // A speculative graph visit may already be obsolete by the time it
@@ -2504,7 +2575,12 @@ fn sweep(
         .flat_map(|f| {
             let movie = f.info.kind == MediaKind::Movie;
             let visible = visible.contains(&f.id);
-            close_idle(&mut f.sessions.lock(), movie, visible, now, limits)
+            let mut limits = *limits;
+            // Its playheads need them no more: the pictures get the memory.
+            if f.keeps_any() {
+                limits.extra_idle = limits.extra_idle.min(Duration::from_millis(EVICT_IDLE_MS));
+            }
+            close_idle(&mut f.sessions.lock(), movie, visible, now, &limits)
         })
         .collect()
 }
@@ -2544,25 +2620,67 @@ fn least_recently_used(
         .map(|(_, f, s)| (f, s))
 }
 
+/// How much memory the pictures between playheads may take ([`Trail`]). It
+/// follows the memory that is free ([`crate::memory::room_for_trails`]), but
+/// grows only by a lot and a while after it shrank: a playhead that is given
+/// its pictures and loses them again has to seek.
+#[derive(Default)]
+struct PictureRoom {
+    allowed: u64,
+    checked: Option<u64>,
+    shrunk: Option<u64>,
+}
+
+impl PictureRoom {
+    fn allowed(&mut self, now: u64, held: u64, given: u64) -> u64 {
+        const EVERY_MS: u64 = 500;
+        const GROWS_AFTER_MS: u64 = 5000;
+        if self.checked.is_none_or(|at| now - at >= EVERY_MS) {
+            self.checked = Some(now);
+            let room = crate::memory::room_for_trails(held, given);
+            if room < self.allowed {
+                self.allowed = room;
+                self.shrunk = Some(now);
+            } else if room / 5 * 4 >= self.allowed
+                && self.shrunk.is_none_or(|at| now - at >= GROWS_AFTER_MS)
+            {
+                self.allowed = room;
+            }
+        }
+        self.allowed
+    }
+}
+
 /// A frame cache's own budget, applied times [`crate::memory::cache_scale`]
-/// whenever that changes.
+/// less what it gives up for pictures between playheads ([`Trail`]).
 struct CacheScale {
     base: u64,
-    seen: AtomicU64,
+    applied: AtomicU64,
+    /// [`MediaLibrary::kept`].
+    kept: Arc<AtomicU64>,
 }
 
 impl CacheScale {
-    fn new(cache: &FrameCache) -> Arc<Self> {
+    fn new(cache: &FrameCache, kept: &Arc<AtomicU64>) -> Arc<Self> {
+        let base = cache.stats().budget;
         Arc::new(CacheScale {
-            base: cache.stats().budget,
-            seen: AtomicU64::new(crate::memory::epoch()),
+            base,
+            applied: AtomicU64::new(base),
+            kept: kept.clone(),
         })
     }
 
+    /// Most the cache gives up for pictures: half, they are a fifth of its
+    /// frames.
+    fn most_given(&self) -> u64 {
+        crate::memory::scaled(self.base) / 2
+    }
+
     fn apply(&self, cache: &FrameCache) {
-        let epoch = crate::memory::epoch();
-        if self.seen.swap(epoch, Ordering::Relaxed) != epoch {
-            cache.set_budget(crate::memory::scaled(self.base));
+        let given = self.kept.load(Ordering::Relaxed).min(self.most_given());
+        let budget = crate::memory::scaled(self.base) - given;
+        if self.applied.swap(budget, Ordering::Relaxed) != budget {
+            cache.set_budget(budget);
         }
         if crate::memory::under_pressure() {
             cache.release(IDLE_UNDER_PRESSURE);
@@ -2612,6 +2730,19 @@ impl Janitor {
                 Pressure::Warning => Some(EVICT_IDLE_MS),
                 Pressure::Normal => low.then_some(PRESSURE_IDLE_MS),
             };
+            // The pictures a movie at rest keeps go like its extra decoders.
+            let rest = match idle {
+                Some(_) => EVICT_IDLE_MS,
+                None => self.limits.extra_idle.as_millis() as u64,
+            };
+            for file in &files {
+                let mut trail = file.trail.lock();
+                if trail.bytes() > 0 && now.saturating_sub(trail.last()) >= rest {
+                    let dropped = trail.clear();
+                    drop(trail);
+                    drop(dropped);
+                }
+            }
             if let Some(idle) = idle {
                 while let Some((file, session)) = least_recently_used(&files, now, idle, &visible) {
                     file.sessions.lock().retain(|s| !Arc::ptr_eq(s, &session));
@@ -2680,6 +2811,7 @@ impl Janitor {
 /// Frame `request` of `key` from the cache, else decoded by `session`.
 fn decode(
     session: &Session,
+    file: &OpenFile,
     cache: &FrameCache,
     key: FrameKey,
     request: &FrameRequest,
@@ -2702,7 +2834,37 @@ fn decode(
     {
         return Ok(frame);
     }
-    decode_locked(session, decoder.as_mut(), cache, key, request, gpu)
+    let decoder = decoder.as_mut();
+    let kept = keep(session, file, decoder, request.index, gpu)?;
+    let picture = kept.or_else(|| file.trail.lock().get(request.index));
+    if let Some(picture) = picture {
+        let frame = picture.frame(request, gpu)?;
+        cache.insert(key, frame.clone(), true);
+        return Ok(frame);
+    }
+    decode_locked(session, decoder, cache, key, request, gpu)
+}
+
+/// Decodes picture `index` for the other playheads that come to it. `None`:
+/// they do not, or it is there, or the decoder has none to keep.
+fn keep(
+    session: &Session,
+    file: &OpenFile,
+    decoder: &mut dyn MediaSource,
+    index: i64,
+    gpu: &MediaGpu,
+) -> Result<Option<Arc<dyn Picture>>, MediaError> {
+    if !file.keeps(index) || file.trail.lock().has(index) {
+        return Ok(None);
+    }
+    let read = session.decoded.swap(NOT_ASKED, Ordering::Relaxed);
+    let picture = decoder.picture(index, gpu)?;
+    let read = if picture.is_some() { index } else { read };
+    session.decoded.store(read, Ordering::Relaxed);
+    if let Some(picture) = &picture {
+        file.trail.lock().keep(index, picture.clone());
+    }
+    Ok(picture)
 }
 
 /// Background reads never queue on a busy decoder or reposition it. Recheck
@@ -2722,11 +2884,15 @@ fn try_next(
     if !file.follows(cursor, request.index) || !file.can_read_past(cursor, cache) {
         return false;
     }
-    if cache.contains(&key) {
+    if file.has(&key, cache) {
         return true;
     }
     session.speculative.store(request.index, Ordering::Release);
-    let ok = decode_locked(session, decoder.as_mut(), cache, key, request, gpu).is_ok();
+    let decoder = decoder.as_mut();
+    let ok = match keep(session, file, decoder, request.index, gpu) {
+        Ok(None) => decode_locked(session, decoder, cache, key, request, gpu).is_ok(),
+        kept => kept.is_ok(),
+    };
     session.speculative.store(NOT_ASKED, Ordering::Release);
     ok
 }
@@ -2791,7 +2957,7 @@ fn read_ahead(
         }
         let request = FrameRequest { index, ..request };
         let key = FrameKey::new(file.id, &request);
-        if cache.contains(&key) {
+        if file.has(&key, cache) {
             continue;
         }
         if !try_next(session, file, cache, key, &request, gpu) {
@@ -3204,6 +3370,131 @@ mod tests {
         }
     }
 
+    /// Layers a third of a second apart show the pictures the first of them
+    /// decoded: a frame each, whatever the frame cache has room for.
+    #[test]
+    fn layers_after_the_first_need_no_decoder() {
+        struct Clip(Arc<AtomicU64>);
+        struct Source(MediaInfo, Arc<AtomicU64>);
+        struct Grey(i64);
+        fn grey(index: i64) -> CpuFrame {
+            CpuFrame {
+                width: 1,
+                height: 1,
+                format: crate::PixelFormat::Rgba8,
+                data: vec![index as u8, 0, 0, 255],
+                pixel_aspect: crate::PixelAspect::SQUARE,
+                alpha: crate::AlphaMode::Opaque,
+                color: crate::ColorInfo::srgb(),
+            }
+        }
+        impl Picture for Grey {
+            fn bytes(&self) -> u64 {
+                1
+            }
+            fn frame(&self, r: &FrameRequest, gpu: &MediaGpu) -> Result<GpuFrame, MediaError> {
+                gpu.upload(&grey(self.0), r)
+            }
+        }
+        impl MediaSource for Source {
+            fn info(&self) -> &MediaInfo {
+                &self.0
+            }
+            fn decode_cpu(&mut self, request: &FrameRequest) -> Result<CpuFrame, MediaError> {
+                self.1.fetch_add(1, Ordering::Relaxed);
+                Ok(grey(request.index))
+            }
+            fn picture(
+                &mut self,
+                index: i64,
+                _: &MediaGpu,
+            ) -> Result<Option<Arc<dyn Picture>>, MediaError> {
+                self.1.fetch_add(1, Ordering::Relaxed);
+                Ok(Some(Arc::new(Grey(index))))
+            }
+        }
+        impl crate::source::MediaFormat for Clip {
+            fn id(&self) -> &str {
+                "clip"
+            }
+            fn extensions(&self) -> &[&str] {
+                &["clip"]
+            }
+            fn sniff(&self, _: &[u8]) -> bool {
+                true
+            }
+            fn is_image(&self) -> bool {
+                false
+            }
+            fn open(&self, path: &Path) -> Result<Box<dyn MediaSource>, MediaError> {
+                Ok(Box::new(Source(clip_info(path, 200), self.0.clone())))
+            }
+        }
+        let Some(ctx) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let gpu = Arc::new(MediaGpu::new(ctx));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.clip");
+        std::fs::write(&path, b"clip").unwrap();
+        let calls = Arc::new(AtomicU64::new(0));
+        let formats = MediaFormats::from_formats([
+            Arc::new(Clip(calls.clone())) as Arc<dyn crate::source::MediaFormat>
+        ]);
+        // Three frames.
+        let library = Arc::new(MediaLibrary::new(formats, Arc::new(FrameCache::new(24))));
+        let show = |frames: std::ops::Range<i64>, layers: std::ops::Range<i64>| {
+            let before = calls.load(Ordering::Relaxed);
+            for frame in frames {
+                for layer in layers.clone() {
+                    let index = frame - layer * 10;
+                    let time = crate::FrameRate::FPS_30.frame_to_time(index);
+                    let (open, request) = (OpenOptions::default(), FrameRequest::new(0));
+                    let got = library
+                        .frame_at_ahead(&path, &open, &request, time, &gpu)
+                        .unwrap();
+                    let red = gpu.read_back(&got).unwrap().pixel_f32(0, 0)[0] * 255.;
+                    assert_eq!(red.round() as i64, index, "layer {layer} at {frame}");
+                }
+            }
+            calls.load(Ordering::Relaxed) - before
+        };
+        show(50..80, 0..4);
+        // One each, and what is read ahead.
+        let decoded = show(80..120, 0..4);
+        assert!((32..=48).contains(&decoded), "{decoded}");
+        // The first layer ends: the next one goes on with its decoder.
+        let decoded = show(120..160, 1..4);
+        assert!((22..=48).contains(&decoded), "{decoded}");
+        library.invalidate(&path);
+        assert_eq!(library.kept.load(Ordering::Relaxed), 0);
+    }
+
+    fn clip_info(path: &Path, frames: u64) -> MediaInfo {
+        MediaInfo {
+            path: path.into(),
+            kind: MediaKind::Movie,
+            format: "clip".into(),
+            video: Some(crate::VideoInfo {
+                width: 1,
+                height: 1,
+                pixel_aspect: crate::PixelAspect::SQUARE,
+                frame_rate: Some(crate::FrameRate::FPS_30),
+                frame_count: Some(frames),
+                bit_depth: 8,
+                sample_type: crate::SampleType::UInt,
+                color: crate::ColorInfo::srgb(),
+                alpha: crate::AlphaMode::Opaque,
+                alpha_unlabeled: false,
+                matte: [0; 3],
+                codec: "none".into(),
+            }),
+            audio: Vec::new(),
+            timecode: None,
+            sequence: None,
+        }
+    }
+
     /// A decoder that is interrupted, whoever by, is asked again; one that
     /// cannot read the file is not.
     #[test]
@@ -3252,30 +3543,8 @@ mod tests {
                 false
             }
             fn open(&self, path: &Path) -> Result<Box<dyn MediaSource>, MediaError> {
-                let info = MediaInfo {
-                    path: path.into(),
-                    kind: MediaKind::Movie,
-                    format: "interrupted".into(),
-                    video: Some(crate::VideoInfo {
-                        width: 1,
-                        height: 1,
-                        pixel_aspect: crate::PixelAspect::SQUARE,
-                        frame_rate: Some(crate::FrameRate::FPS_30),
-                        frame_count: Some(1),
-                        bit_depth: 8,
-                        sample_type: crate::SampleType::UInt,
-                        color: crate::ColorInfo::srgb(),
-                        alpha: crate::AlphaMode::Opaque,
-                        alpha_unlabeled: false,
-                        matte: [0; 3],
-                        codec: "none".into(),
-                    }),
-                    audio: Vec::new(),
-                    timecode: None,
-                    sequence: None,
-                };
                 Ok(Box::new(Source(
-                    info,
+                    clip_info(path, 1),
                     self.0.clone(),
                     self.1.clone(),
                     self.2,
