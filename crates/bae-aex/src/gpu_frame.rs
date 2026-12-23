@@ -27,7 +27,8 @@ struct Params {
     depth: u32,
     alpha: u32,
     first_row: u32,
-    _pad: u32,
+    // Words from one row of the plug-in's to the next.
+    row: u32,
 };
 @group(0) @binding(2) var<uniform> p: Params;
 "#;
@@ -53,19 +54,21 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         rgb = select(vec3<f32>(0.0), rgb / c.a, c.a > 0.0);
     }
     let argb = vec4<f32>(a, rgb);
-    let i = id.y * p.size.x + id.x;
+    let row = id.y * p.row;
     if (p.depth == 8u) {
         let q = vec4<u32>(round(clamp(argb, vec4<f32>(0.0), vec4<f32>(1.0)) * 255.0));
-        dst[i] = q.x | (q.y << 8u) | (q.z << 16u) | (q.w << 24u);
+        dst[row + id.x] = q.x | (q.y << 8u) | (q.z << 16u) | (q.w << 24u);
     } else if (p.depth == 16u) {
         let q = vec4<u32>(round(clamp(argb, vec4<f32>(0.0), vec4<f32>(1.0)) * 32768.0));
-        dst[2u * i] = q.x | (q.y << 16u);
-        dst[2u * i + 1u] = q.z | (q.w << 16u);
+        let i = row + 2u * id.x;
+        dst[i] = q.x | (q.y << 16u);
+        dst[i + 1u] = q.z | (q.w << 16u);
     } else {
-        dst[4u * i] = bitcast<u32>(argb.x);
-        dst[4u * i + 1u] = bitcast<u32>(argb.y);
-        dst[4u * i + 2u] = bitcast<u32>(argb.z);
-        dst[4u * i + 3u] = bitcast<u32>(argb.w);
+        let i = row + 4u * id.x;
+        dst[i] = bitcast<u32>(argb.x);
+        dst[i + 1u] = bitcast<u32>(argb.y);
+        dst[i + 2u] = bitcast<u32>(argb.z);
+        dst[i + 3u] = bitcast<u32>(argb.w);
     }
 }
 "#;
@@ -79,22 +82,23 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     if (id.x >= p.size.x || id.y >= p.size.y) {
         return;
     }
-    let i = id.y * p.size.x + id.x;
+    let row = id.y * p.row;
     var argb: vec4<f32>;
     if (p.depth == 8u) {
-        let v = src[i];
+        let v = src[row + id.x];
         argb = vec4<f32>(
             f32(v & 0xffu), f32((v >> 8u) & 0xffu), f32((v >> 16u) & 0xffu), f32(v >> 24u)
         ) / 255.0;
     } else if (p.depth == 16u) {
-        let v0 = src[2u * i];
-        let v1 = src[2u * i + 1u];
+        let v0 = src[row + 2u * id.x];
+        let v1 = src[row + 2u * id.x + 1u];
         let q = vec4<u32>(v0 & 0xffffu, v0 >> 16u, v1 & 0xffffu, v1 >> 16u);
         argb = vec4<f32>(min(q, vec4<u32>(32768u))) / 32768.0;
     } else {
+        let i = row + 4u * id.x;
         argb = vec4<f32>(
-            bitcast<f32>(src[4u * i]), bitcast<f32>(src[4u * i + 1u]),
-            bitcast<f32>(src[4u * i + 2u]), bitcast<f32>(src[4u * i + 3u])
+            bitcast<f32>(src[i]), bitcast<f32>(src[i + 1u]),
+            bitcast<f32>(src[i + 2u]), bitcast<f32>(src[i + 3u])
         );
     }
     // The plug-in's straight colour, premultiplied.
@@ -115,11 +119,6 @@ pub struct FramePasses {
     max_binding: u64,
     /// Alignment of a bound range's start.
     binding_alignment: u64,
-}
-
-/// Bytes of one AE pixel at `depth`.
-fn pixel_bytes(depth: Depth) -> u64 {
-    depth.pixel_bytes() as u64
 }
 
 fn depth_code(depth: Depth) -> u32 {
@@ -310,7 +309,8 @@ impl FramePasses {
     }
 
     /// Records: `size` texels of `src` from texel `origin` as AE pixels at
-    /// `depth` into `dst` from byte `offset` (rows packed, straight colour).
+    /// `depth` into `dst` from byte `offset` (rows as in AE's worlds,
+    /// [`Depth::row_bytes`]; straight colour).
     #[allow(clippy::too_many_arguments)]
     pub fn to_ae(
         &self,
@@ -330,7 +330,7 @@ impl FramePasses {
             ImageAlpha::Straight => 1,
             ImageAlpha::Opaque => 2,
         };
-        let row_bytes = u64::from(size[0]) * pixel_bytes(depth);
+        let row_bytes = depth.row_bytes(size[0]) as u64;
         for (y0, n, at, len) in self.bands(offset, row_bytes, size[1]) {
             let params = [
                 size[0],
@@ -340,7 +340,7 @@ impl FramePasses {
                 depth_code(depth),
                 alpha,
                 y0,
-                0,
+                (row_bytes / 4) as u32,
             ];
             let range = buffer_range(dst, at, len);
             let bindings = [wgpu::BindingResource::TextureView(&view), range];
@@ -349,7 +349,7 @@ impl FramePasses {
     }
 
     /// Records: `size` AE pixels at `depth` from `src` (byte `offset`, rows
-    /// packed, straight colour) into `dst` (Rgba16Float or Rgba32Float,
+    /// as in AE's worlds, straight colour) into `dst` (Rgba16Float or Rgba32Float,
     /// premultiplied) from texel `origin`.
     #[allow(clippy::too_many_arguments)]
     pub fn from_ae(
@@ -365,7 +365,7 @@ impl FramePasses {
     ) {
         let pipeline = &self.from_ae[usize::from(dst.format() == wgpu::TextureFormat::Rgba32Float)];
         let view = dst.create_view(&wgpu::TextureViewDescriptor::default());
-        let row_bytes = u64::from(size[0]) * pixel_bytes(depth);
+        let row_bytes = depth.row_bytes(size[0]) as u64;
         for (y0, n, at, len) in self.bands(offset, row_bytes, size[1]) {
             let params = [
                 size[0],
@@ -375,7 +375,7 @@ impl FramePasses {
                 depth_code(depth),
                 0,
                 y0,
-                0,
+                (row_bytes / 4) as u32,
             ];
             let range = buffer_range(src, at, len);
             let bindings = [range, wgpu::BindingResource::TextureView(&view)];
@@ -688,4 +688,106 @@ fn probe(gpu: &Arc<GpuContext>) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A frame of an odd width there and back: AE's rows are multiples of 64
+    /// bytes, with nothing written between the pixels and the next row.
+    #[test]
+    fn frames_have_ae_s_rows() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let size = [5u32, 3u32];
+        let rect = bae_render::IRect::from_size(size[0], size[1]);
+        let pixel = |x: u32, y: u32| {
+            let v = |n: u32| f32::from((n * 32) as u16) / 256.0;
+            [v(x), v(y + 1), v(x + y), 1.0]
+        };
+        let pixels: Vec<[f32; 4]> = (0..size[1])
+            .flat_map(|y| (0..size[0]).map(move |x| pixel(x, y)))
+            .collect();
+        let image = bae_render::testing::upload(&gpu, rect, 1.0, &pixels).unwrap();
+        let device = gpu.device();
+        for depth in [Depth::Eight, Depth::Sixteen, Depth::Float] {
+            let row = depth.row_bytes(size[0]);
+            assert_eq!(row, if depth == Depth::Float { 128 } else { 64 });
+            let len = depth.world_bytes(size[0], size[1]) as u64;
+            let buffer = |usage| {
+                device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("bae.aex-frame-test"),
+                    size: len,
+                    usage,
+                    mapped_at_creation: false,
+                })
+            };
+            let world = buffer(wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
+            let read = buffer(wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST);
+            let back = bae_render::testing::upload(&gpu, rect, 1.0, &[[0.0; 4]; 15]).unwrap();
+            let passes = FramePasses::get(&gpu);
+            let mut encoder = device.create_command_encoder(&Default::default());
+            passes.to_ae(
+                &gpu,
+                &mut encoder,
+                &image.texture,
+                [0, 0],
+                size,
+                ImageAlpha::Premultiplied,
+                depth,
+                &world,
+                0,
+            );
+            encoder.copy_buffer_to_buffer(&world, 0, &read, 0, len);
+            passes.from_ae(
+                &gpu,
+                &mut encoder,
+                &world,
+                0,
+                size,
+                depth,
+                &back.texture,
+                [0, 0],
+            );
+            gpu.queue().submit([encoder.finish()]);
+            let slice = read.slice(..);
+            map(&gpu, &slice, wgpu::MapMode::Read).unwrap();
+            let bytes = slice.get_mapped_range().unwrap();
+            for y in 0..size[1] {
+                let at = |x: u32| &bytes[y as usize * row + x as usize * depth.pixel_bytes()..];
+                for x in 0..size[0] {
+                    let [r, g, b, a] = pixel(x, y);
+                    let is = |k: usize| match depth {
+                        Depth::Eight => f32::from(at(x)[k]) / 255.0,
+                        Depth::Sixteen => {
+                            f32::from(u16::from_ne_bytes([at(x)[2 * k], at(x)[2 * k + 1]]))
+                                / 32768.0
+                        }
+                        Depth::Float => {
+                            f32::from_ne_bytes(at(x)[4 * k..4 * k + 4].try_into().unwrap())
+                        }
+                    };
+                    for (k, v) in [a, r, g, b].into_iter().enumerate() {
+                        assert!(
+                            (is(k) - v).abs() < 0.003,
+                            "{depth:?} {x},{y} {k}: {}",
+                            is(k)
+                        );
+                    }
+                }
+                let end = (y as usize + 1) * row;
+                let padding = &bytes[y as usize * row + 5 * depth.pixel_bytes()..end];
+                assert!(!padding.is_empty() && padding.iter().all(|b| *b == 0));
+            }
+            let there = bae_render::testing::read_pixels(&gpu, &back).unwrap();
+            for (is, was) in there.iter().zip(&pixels) {
+                assert!(
+                    (0..4).all(|k| (is[k] - was[k]).abs() < 0.003),
+                    "{is:?} {was:?}"
+                );
+            }
+        }
+    }
 }
