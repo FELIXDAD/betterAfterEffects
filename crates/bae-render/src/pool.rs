@@ -70,6 +70,8 @@ pub struct PoolStats {
     pub bytes_in_use: u64,
     /// Textures created since the pool was made.
     pub created: u64,
+    /// The most bytes allocated at one time since the pool was made.
+    pub most: u64,
 }
 
 /// The pool.
@@ -85,6 +87,12 @@ pub struct TexturePool {
     continuous: bool,
     /// Larger free textures are handed out too ([`Self::set_reuse_larger`]).
     reuse_larger: bool,
+    /// See [`Self::set_most`].
+    most: Option<u64>,
+    /// Bytes dropped to stay below it ([`Self::take_dropped`]).
+    dropped: u64,
+    /// See [`PoolStats::most`].
+    peak: u64,
 }
 
 impl std::fmt::Debug for TexturePool {
@@ -95,7 +103,7 @@ impl std::fmt::Debug for TexturePool {
     }
 }
 
-fn bucket(v: u32) -> u32 {
+pub(crate) fn bucket(v: u32) -> u32 {
     v.max(1).div_ceil(BUCKET) * BUCKET
 }
 
@@ -114,6 +122,9 @@ impl TexturePool {
             created: 0,
             continuous: false,
             reuse_larger: false,
+            most: None,
+            dropped: 0,
+            peak: 0,
         }
     }
 
@@ -129,6 +140,7 @@ impl TexturePool {
                 .map(|s| s.bytes)
                 .sum(),
             created: self.created,
+            most: self.peak,
         }
     }
 
@@ -228,6 +240,8 @@ impl TexturePool {
         let slot = match reusable {
             Some(i) => &mut self.slots[i],
             None => {
+                let bytes = u64::from(size[0]) * u64::from(size[1]) * bytes_per_texel(format);
+                self.make_room(bytes);
                 let texture = device.create_texture(&wgpu::TextureDescriptor {
                     label: Some("bae-render.pool"),
                     size: wgpu::Extent3d {
@@ -253,8 +267,10 @@ impl TexturePool {
                     token: Arc::new(()),
                     last_used: frame,
                     idle_charge: None,
-                    bytes: u64::from(size[0]) * u64::from(size[1]) * bytes_per_texel(format),
+                    bytes,
                 });
+                let all = self.slots.iter().map(|s| s.bytes).sum();
+                self.peak = self.peak.max(all);
                 self.slots.last_mut().expect("just pushed")
             }
         };
@@ -387,6 +403,60 @@ impl TexturePool {
     /// Changes how many idle bytes are kept (from the next frame's end).
     pub fn set_idle_budget(&mut self, bytes: u64) {
         self.idle_budget = bytes;
+    }
+
+    /// While a frame is drawn in parts: a new texture takes the place of free
+    /// ones once there are more than `bytes` of all.
+    pub(crate) fn set_most(&mut self, bytes: Option<u64>) {
+        self.most = bytes;
+    }
+
+    /// What a frame drawn in parts may keep besides what a part takes, for the
+    /// frame after it. Where every layer has a size of its own nothing is used
+    /// twice in one frame, and making textures anew takes longer than drawing
+    /// into them: final output, which reuses only the same size, keeps up to
+    /// half of the GPU memory for that (`limit`: what BAE may use). So does a
+    /// frame that cannot wait until what it gave up is free.
+    pub(crate) fn spare(&self, limit: u64, may_wait: bool) -> u64 {
+        match (self.continuous, self.reuse_larger) {
+            _ if !may_wait => limit / 2,
+            (false, _) => 0,
+            (true, true) => self.working_budget,
+            (true, false) if self.working_budget == 0 => 0,
+            (true, false) => limit / 2,
+        }
+    }
+
+    /// Frames of final output are coming one after another.
+    pub(crate) fn is_output(&self) -> bool {
+        self.continuous && !self.reuse_larger
+    }
+
+    /// Bytes of the textures dropped for new ones since the last call. The
+    /// GPU has them until it is done with what it was given.
+    pub(crate) fn take_dropped(&mut self) -> u64 {
+        std::mem::take(&mut self.dropped)
+    }
+
+    /// Drops free textures so that `new` bytes more stay within
+    /// [`Self::set_most`]: first what no frame used lately, then the newest.
+    /// Frames ask for the same sizes in the same order, and what the first
+    /// layers used is needed again first.
+    fn make_room(&mut self, new: u64) {
+        let Some(most) = self.most else { return };
+        let mut bytes: u64 = self.slots.iter().map(|s| s.bytes).sum();
+        while bytes + new > most {
+            let old = |s: &Slot| self.frame - s.last_used > 1;
+            let Some(i) = (0..self.slots.len())
+                .filter(|&i| self.slots[i].is_free())
+                .max_by_key(|&i| (old(&self.slots[i]), i))
+            else {
+                return;
+            };
+            let gone = self.slots.remove(i);
+            bytes -= gone.bytes;
+            self.dropped += gone.bytes;
+        }
     }
 
     /// Drops every free texture.

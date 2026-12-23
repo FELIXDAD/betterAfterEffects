@@ -71,6 +71,10 @@ impl LayerSource for MotionFrame {
         self.key
     }
 
+    fn takes_texture(&self) -> bool {
+        true
+    }
+
     fn prefetch(&self, request: &SourceRequest) {
         let at = |time| SourceRequest { time, ..*request };
         self.source.prefetch(&at(self.first));
