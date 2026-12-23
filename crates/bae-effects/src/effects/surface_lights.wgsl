@@ -1,3 +1,6 @@
+// Whether "Using" (`popup`) says AE Lights and the comp has some: without any AE's
+// plug-ins use the effect's own light.
+fn lit_by_scene(popup:u32)->bool { return value(popup)==2.0 && value(64u)>0.0; }
 // Scene light records are supplied in layer coordinates. The surface normal
 // points towards the viewer, opposite to AE's positive camera-space Z.
 fn surface_lights(p:vec2f,n:vec3f,color:vec3f,ambient:f32,diffuse:f32,specular:f32,roughness:f32,metal:f32)->vec3f {

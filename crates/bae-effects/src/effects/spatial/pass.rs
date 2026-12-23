@@ -72,7 +72,7 @@ fn src_inside(pos: vec2<f32>) -> vec4<f32> { return bilinear(src, f.src, pos); }
 
 /// Every texture of the app's: it works in 32-bit floats only on devices that
 /// filter them.
-fn filterable(rt: &Runtime, format: wgpu::TextureFormat) -> bool {
+pub(crate) fn filterable(rt: &Runtime, format: wgpu::TextureFormat) -> bool {
     let kind = format.sample_type(None, Some(rt.device.features()));
     matches!(
         kind,
