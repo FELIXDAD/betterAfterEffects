@@ -48,14 +48,20 @@ struct Seed { ends: vec4f, radius: f32, mode: u32, spare: vec2f }
 @group(0) @binding(18) var<storage, read> matte: array<u32>;
 @group(0) @binding(19) var<storage, read_write> matte_out: array<u32>;
 @group(0) @binding(20) var output: texture_storage_2d<WORKING_FORMAT, write>;
-@group(0) @binding(21) var backward: texture_2d<f32>;
 // Costs of both motions (2 x 16 float); subject cover by either motion and
 // predicted distance (3 x 8 unorm), refine coverage (3 bits), brush (2).
 @group(0) @binding(22) var<storage, read> forecast: array<vec2u>;
 @group(0) @binding(23) var<storage, read_write> forecast_out: array<vec2u>;
 @group(0) @binding(24) var<storage, read> other_state: array<vec2u>;
+@group(0) @binding(29) var<storage, read_write> other_out: array<vec2u>;
 @group(0) @binding(25) var<storage, read_write> links: array<atomic<u32>>;
 @group(0) @binding(26) var<storage, read> other_picture: array<u32>;
+@group(0) @binding(28) var<storage, read> flags: array<u32>;
+// The cells' brightness, for the motion; also of the frame before.
+@group(0) @binding(27) var<storage, read_write> luma_out: array<f32>;
+@group(0) @binding(30) var<storage, read> luma: array<f32>;
+@group(0) @binding(32) var<storage, read> other_luma: array<f32>;
+@group(0) @binding(31) var smooth_sampler: sampler;
 
 const BINS: u32 = 12u;
 const BIN_COUNT: u32 = 1728u;
@@ -93,9 +99,48 @@ fn load(@builtin(global_invocation_id) id: vec3u) {
             sum += fx_sample(source, u.image, corner + vec2f(vec2i(i, j)), false);
         }
     }
+    loaded(id.xy, sum);
+}
+// The same where cells are an even number of texels, four of which a sample
+// between them takes at once.
+@compute @workgroup_size(8, 8)
+fn load_even(@builtin(global_invocation_id) id: vec3u) {
+    if any(id.xy >= u.size) { return; }
+    let n = i32(u.step);
+    let first = vec2i(round(u.origin - u.image.origin)) + n * vec2i(id.xy);
+    var sum = vec4f(0.0);
+    if any(first < vec2i(0)) || any(first + n > vec2i(u.image.size)) {
+        for (var k = 0; k < n * n; k++) {
+            sum += fx_load(source, u.image, first + vec2i(k % n, k / n), false);
+        }
+    } else {
+        let texel = 1.0 / vec2f(textureDimensions(source));
+        for (var j = 1; j < n; j += 2) {
+            for (var i = 1; i < n; i += 2) {
+                let at = vec2f(first + vec2i(i, j)) * texel;
+                sum += 4.0 * textureSampleLevel(source, smooth_sampler, at, 0.0);
+            }
+        }
+        if u.image.alpha_mode == 2u { sum.a = f32(n * n); }
+    }
+    loaded(id.xy, sum);
+}
+fn loaded(id: vec2u, sum: vec4f) {
+    let n = u.step;
+    luma_out[at(vec2i(id))] = dot(sum.rgb, vec3f(0.299, 0.587, 0.114)) / (n * n);
     var rgb = clamp(sum.rgb / max(sum.a, 1e-4), vec3f(0.0), vec3f(1.0));
     if u.flags.x != 0u { rgb = pow(rgb, vec3f(1.0 / 2.2)); }
-    picture_out[at(vec2i(id.xy))] = pack4x8unorm(vec4f(rgb, sum.a / f32(n * n)));
+    picture_out[at(vec2i(id))] = pack4x8unorm(vec4f(rgb, sum.a / (n * n)));
+}
+
+// Both frames' brightness as the flow takes it, with `tile` cells of nothing
+// around the layer.
+@compute @workgroup_size(8, 8)
+fn pair(@builtin(global_invocation_id) id: vec3u) {
+    let p = vec2i(id.xy) - i32(u.tile);
+    var v = vec2f(0.0);
+    if inside(p) { v = vec2f(other_luma[at(p)], luma[at(p)]); }
+    textureStore(output, id.xy, vec4f(v, 0.0, 1.0));
 }
 
 @compute @workgroup_size(8, 8)
@@ -266,6 +311,24 @@ fn smooth_votes(@builtin(global_invocation_id) id: vec3u) {
     votes_out[id.x] = bitcast<u32>(v);
 }
 
+// LAB: keeps the histograms (`votes_in`) in `votes_out`: y share of the old.
+@compute @workgroup_size(64)
+fn remember(@builtin(global_invocation_id) id: vec3u) {
+    if id.x >= 2u * u.tiles.x * u.tiles.y * BIN_COUNT { return; }
+    votes_out[id.x] = bitcast<u32>(u.votes.y * bitcast<f32>(votes_out[id.x]) + u.votes.z * bitcast<f32>(votes_in[id.x]));
+}
+// LAB: every tile gets the mean of all.
+@compute @workgroup_size(64)
+fn pool(@builtin(global_invocation_id) id: vec3u) {
+    if id.x >= 2u * BIN_COUNT { return; }
+    let all = u.tiles.x * u.tiles.y;
+    let start = (id.x / BIN_COUNT) * all * BIN_COUNT + id.x % BIN_COUNT;
+    var sum = 0.0;
+    for (var t = 0u; t < all; t++) { sum += bitcast<f32>(votes_in[start + t * BIN_COUNT]); }
+    sum /= f32(all);
+    for (var t = 0u; t < all; t++) { votes_out[start + t * BIN_COUNT] = bitcast<u32>(sum); }
+}
+
 fn ballots_at(tile: vec2u, bin: u32) -> vec2f {
     let t = min(tile, u.tiles - 1u);
     let i = (t.y * u.tiles.x + t.x) * BIN_COUNT + bin;
@@ -345,9 +408,29 @@ fn dual(p: vec2i) -> vec2f {
     if p.y + 1 < i32(u.size.y) { d.y += 0.35 * (wide(state[i + u.size.x]).x - s.x); }
     return d / max(1.0, length(d) / max(cells[i].y, 1e-6));
 }
+// Squares of 8 x 8 cells with anything still to settle: all others are sure
+// of their side, have the label for it and so have the cells around them.
+@compute @workgroup_size(8, 8)
+fn rouse(@builtin(global_invocation_id) id: vec3u) {
+    if any(8u * id.xy >= u.size) { return; }
+    let corner = 8 * vec2i(id.xy);
+    let side = cells[at(corner)].x;
+    var busy = abs(side) < 2.99;
+    for (var j = -1; j <= 8 && !busy; j++) {
+        for (var i = -1; i <= 8; i++) {
+            let k = held(corner + vec2i(i, j));
+            let settled = vec4f(select(0.0, 1.0, side < 0.0), 0.0, 0.0, select(0.0, 1.0, side < 0.0));
+            busy |= cells[k].x * sign(side) < 2.99 || any(wide(state[k]) != settled)
+                || any(state[k] != other_state[k]);
+        }
+    }
+    spans_out[square(8u * id.xy)] = u32(busy);
+}
+// `flags.y`: only the squares of `rouse`.
 @compute @workgroup_size(8, 8)
 fn iterate(@builtin(global_invocation_id) id: vec3u) {
     if any(id.xy >= u.size) { return; }
+    if u.flags.y != 0u && flags[square(id.xy)] == 0u { return; }
     let p = vec2i(id.xy);
     let i = at(p);
     let d = dual(p);
@@ -418,7 +501,7 @@ fn claim(@builtin(global_invocation_id) id: vec3u) {
     let i = at(vec2i(id.xy));
     if atomicLoad(&links[i]) == NONE { return; }
     let kind = marks[i] & KIND;
-    var sure = kind == FOREGROUND || kind == PAINTED;
+    var sure = kind == FOREGROUND || kind == PAINTED || (u.flags.z != 0u && kind != 0u);
     if u.flags.y != 0u {
         let f = forecast[i].y;
         sure |= ((f >> 30u) & 1u) != 0u || arrived(f) > LARGE;
@@ -434,6 +517,41 @@ fn prune(@builtin(global_invocation_id) id: vec3u) {
     }
 }
 
+// A correction changes what its strokes touch: the labels before it, the
+// strokes and the parts that differ from the labels, thin ones left out
+// (`link`, `join` and `claim` with `flags.z` go on from there), then the old
+// labels back where nothing touched is near.
+@compute @workgroup_size(8, 8)
+fn hold(@builtin(global_invocation_id) id: vec3u) {
+    if any(id.xy >= u.size) { return; }
+    let i = at(vec2i(id.xy));
+    picture_out[i] = u32(wide(state[i]).w > 0.5);
+}
+fn changed(i: u32) -> bool { return (wide(state[i]).w > 0.5) != (other_picture[i] != 0u); }
+@compute @workgroup_size(8, 8)
+fn differ(@builtin(global_invocation_id) id: vec3u) {
+    if any(id.xy >= u.size) { return; }
+    let p = vec2i(id.xy);
+    var whole = true;
+    for (var k = 0; k < 9; k++) { whole &= changed(held(p + vec2i(k % 3, k / 3) - 1)); }
+    let i = at(p);
+    let on = whole || (marks[i] & KIND) != 0u;
+    state_out[i] = tight(vec4f(0.0, 0.0, 0.0, select(0.0, 1.0, on)));
+}
+@compute @workgroup_size(8, 8)
+fn mend(@builtin(global_invocation_id) id: vec3u) {
+    if any(id.xy >= u.size) { return; }
+    let p = vec2i(id.xy);
+    let i = at(p);
+    let old = f32(other_picture[i]);
+    if (wide(state_out[i]).w > 0.5) == (old > 0.5) { return; }
+    for (var k = 0; k < 25; k++) {
+        let j = held(p + vec2i(k % 5, k / 5) - 2);
+        if atomicLoad(&links[j]) != NONE && atomicLoad(&ballots[root(j)]) != 0u { return; }
+    }
+    state_out[i] = tight(vec4f(old, 0.0, 0.0, old));
+}
+
 // Signed distance to the outline, cells, positive inside: first along the
 // rows (to the nearest cell of the other side), then the columns.
 @compute @workgroup_size(8, 8)
@@ -443,7 +561,8 @@ fn row_distance(@builtin(global_invocation_id) id: vec3u) {
     let i = at(p);
     let own = labelled(p);
     var d = FAR + 1;
-    for (var k = 1; k <= FAR; k++) {
+    let last = select(FAR, 0, lone(p));
+    for (var k = 1; k <= last; k++) {
         if (p.x + k < i32(u.size.x) && labelled(p + vec2i(k, 0)) != own)
             || (p.x - k >= 0 && labelled(p - vec2i(k, 0)) != own) {
             d = k;
@@ -452,6 +571,36 @@ fn row_distance(@builtin(global_invocation_id) id: vec3u) {
     }
     spans_out[i] = u32(d) | select(0u, 256u, own);
 }
+// Whether a square of 8 x 8 cells is all subject (1), all background (0) or
+// has an outline in it (2).
+@compute @workgroup_size(8, 8)
+fn part(@builtin(global_invocation_id) id: vec3u) {
+    let corner = 8 * vec2i(id.xy);
+    if any(corner >= vec2i(u.size)) { return; }
+    let own = labelled(corner);
+    var both = false;
+    for (var k = 1; k < 64; k++) {
+        both |= labelled(min(corner + vec2i(k & 7, k >> 3u), vec2i(u.size) - 1)) != own;
+    }
+    spans_out[square(8u * id.xy)] = select(u32(own), 2u, both);
+}
+// Whether there is an outline within FAR of a square: in it or in the two
+// next to it each way.
+@compute @workgroup_size(8, 8)
+fn alone(@builtin(global_invocation_id) id: vec3u) {
+    let corner = 8 * vec2i(id.xy);
+    if any(corner >= vec2i(u.size)) { return; }
+    let own = flags[square(vec2u(corner))];
+    var near = own == 2u;
+    for (var j = -FAR; j <= FAR; j += 8) {
+        for (var i = -FAR; i <= FAR; i += 8) {
+            let q = clamp(corner + vec2i(i, j), vec2i(0), vec2i(u.size) - 1);
+            near |= flags[square(vec2u(q))] != own;
+        }
+    }
+    spans_out[square(vec2u(corner))] = u32(near);
+}
+fn lone(p: vec2i) -> bool { return flags[square(vec2u(p))] == 0u; }
 // The strokes are part of the matte.
 fn labelled(p: vec2i) -> bool {
     let i = at(p);
@@ -462,7 +611,8 @@ fn labelled(p: vec2i) -> bool {
 fn signed_distance(p: vec2i) -> f32 {
     let own = spans[at(p)] & 256u;
     var best = f32(FAR * FAR);
-    for (var k = -FAR; k <= FAR; k++) {
+    let last = select(FAR, -FAR - 1, lone(p));
+    for (var k = -FAR; k <= last; k++) {
         let q = p + vec2i(0, k);
         if !inside(q) || f32(k * k) >= best { continue; }
         let s = spans[at(q)];
@@ -512,6 +662,25 @@ fn kept(i: u32) -> vec3f {
         (f32((v >> 7u) & 15u) / 14.0 - 0.5) * 8.0);
 }
 
+// The square of 8 x 8 cells one is in.
+fn square(p: vec2u) -> u32 { return (p.y / 8u) * ((u.size.x + 7u) / 8u) + p.x / 8u; }
+
+// Whether a square's cells and those around it differ: elsewhere the matte
+// needs no look at the image.
+@compute @workgroup_size(8, 8)
+fn vary(@builtin(global_invocation_id) id: vec3u) {
+    let corner = 8 * vec2i(id.xy);
+    if any(corner >= vec2i(u.size)) { return; }
+    let own = kept_bits(at(corner)) & 0xffffu;
+    var differ = 0u;
+    for (var j = -2; j < 10; j++) {
+        for (var i = -2; i < 10; i++) {
+            differ |= (kept_bits(held(corner + vec2i(i, j))) & 0xffffu) ^ own;
+        }
+    }
+    spans_out[square(8u * id.xy)] = differ;
+}
+
 // The matte on the render grid: the cells' distance to the outline, averaged
 // over those with this pixel's colour, so that the outline follows the image
 // between cells. Red is the signed distance over RANGE layer pixels around
@@ -522,21 +691,24 @@ fn enlarge(@builtin(global_invocation_id) id: vec3u) {
     let p = vec2f(bitcast<vec2i>(pixel)) + 0.5;
     let q = (p - u.origin) / u.step - 0.5;
     let c = vec2i(round(q));
-    var rgb = clamp(fx_sample(source, u.image, p, true).rgb, vec3f(0.0), vec3f(1.0));
-    if u.flags.x != 0u { rgb = pow(rgb, vec3f(1.0 / 2.2)); }
-    var sum = vec3f(0.0);
-    var weight = 0.0;
-    for (var j = -2; j <= 2; j++) {
-        for (var i = -2; i <= 2; i++) {
-            let cell = held(c + vec2i(i, j));
-            let away = vec2f(c + vec2i(i, j)) - q;
-            let delta = unpack4x8unorm(picture[cell]).rgb - rgb;
-            let w = exp(-0.5 * dot(away, away) * u.votes.w - dot(delta, delta) * u.gain.x) + 1e-6;
-            sum += w * kept(cell);
-            weight += w;
+    var v = kept(held(c));
+    if flags[square(vec2u(clamp(c, vec2i(0), vec2i(u.size) - 1)))] != 0u {
+        var rgb = clamp(fx_sample(source, u.image, p, true).rgb, vec3f(0.0), vec3f(1.0));
+        if u.flags.x != 0u { rgb = pow(rgb, vec3f(1.0 / 2.2)); }
+        var sum = vec3f(0.0);
+        var weight = 0.0;
+        for (var j = -2; j <= 2; j++) {
+            for (var i = -2; i <= 2; i++) {
+                let cell = held(c + vec2i(i, j));
+                let away = vec2f(c + vec2i(i, j)) - q;
+                let delta = unpack4x8unorm(picture[cell]).rgb - rgb;
+                let w = exp(-0.5 * dot(away, away) * u.votes.w - dot(delta, delta) * u.gain.x) + 1e-6;
+                sum += w * kept(cell);
+                weight += w;
+            }
         }
+        v = sum / weight;
     }
-    let v = sum / weight;
     // Cells to layer pixels.
     let scale = u.gain.y / RANGE;
     var red = v.x * scale;
@@ -564,6 +736,21 @@ fn enlarge(@builtin(global_invocation_id) id: vec3u) {
 fn arrived(f: u32) -> f32 { return (f32((f >> 16u) & 255u) / 254.0 - 0.5) * f32(2 * FAR); }
 fn recalled(i: u32) -> f32 { return clamp(kept_distance(i) + 0.5, 0.0, 1.0); }
 
+// Where the outline may go, in squares of 8 x 8 cells: the motion has to be
+// exact there. (Every other cell of the square and of what is around it: the
+// distance changes by one a cell.)
+@compute @workgroup_size(8, 8)
+fn fringe(@builtin(global_invocation_id) id: vec3u) {
+    let corner = 8 * vec2i(id.xy) - 4;
+    var near = false;
+    for (var j = 0; j < 8; j++) {
+        for (var i = 0; i < 8; i++) {
+            near |= abs(kept_distance(held(corner + 2 * vec2i(i, j)))) < u.votes.z;
+        }
+    }
+    textureStore(output, id.xy, vec4f(select(0.0, 1.0, near)));
+}
+
 // The labels of the frame before, for its colours.
 @compute @workgroup_size(8, 8)
 fn recall(@builtin(global_invocation_id) id: vec3u) {
@@ -573,25 +760,28 @@ fn recall(@builtin(global_invocation_id) id: vec3u) {
     state_out[i] = tight(vec4f(v, 0.0, 0.0, v));
 }
 
-// A flow field at `q` (cells), in cells.
-fn motion(t: texture_2d<f32>, q: vec2f) -> vec2f {
+// The flow at `q` (cells), in cells; `way` 1: the way back, right of the other.
+fn motion(q: vec2f, way: i32) -> vec2f {
     let p = u.origin + (q + 0.5) * u.step;
-    return flow_at(t, (p - u.image.origin) * u.image.scale, vec2i(u.image.size)) / u.step;
+    let size = vec2i(u.image.size);
+    return flow_at_in(source, (p - u.image.origin) * u.image.scale, vec2i(way * size.x, 0), size) / u.step;
 }
 
-// One side's motion where it is sure: both flows agree and the cell is well
-// inside. `axis`: 0 the subject, 1 the background.
+// Either side's motion where it is sure: both flows agree and the cell is well
+// inside. In `state` the subject's, in `other_state` the background's.
 @compute @workgroup_size(8, 8)
 fn separate(@builtin(global_invocation_id) id: vec3u) {
     if any(id.xy >= u.size) { return; }
     let i = at(vec2i(id.xy));
     let q = vec2f(id.xy);
-    let there = motion(source, q);
-    let back = motion(backward, q + there);
+    let there = motion(q, 0);
+    let back = motion(q + there, 1);
     let off = abs(there + back);
-    let d = kept_distance(i) * select(1.0, -1.0, u.axis == 1u);
-    let w = exp(-(off.x + off.y) / 1.5) * clamp(d * 0.5, 0.0, 1.0);
-    state_out[i] = tight(vec4f(there * w, w, 0.0));
+    let d = kept_distance(i) * 0.5;
+    let sure = exp(-(off.x + off.y) / 1.5);
+    let w = sure * clamp(vec2f(d, -d), vec2f(0.0), vec2f(1.0));
+    state_out[i] = tight(vec4f(there * w.x, w.x, 0.0));
+    other_out[i] = tight(vec4f(there * w.y, w.y, 0.0));
 }
 
 // Push: weighted motion on half the grid; plain on the last (`flags.y`).
@@ -600,27 +790,38 @@ fn gather(@builtin(global_invocation_id) id: vec3u) {
     if any(id.xy >= u.size) { return; }
     var tap = array<f32, 4>(0.125, 0.375, 0.375, 0.125);
     var sum = vec3f(0.0);
+    var other = vec3f(0.0);
     for (var j = 0; j < 4; j++) {
         for (var i = 0; i < 4; i++) {
             let q = 2 * vec2i(id.xy) + vec2i(i, j) - 1;
             if any(q < vec2i(0)) || any(q >= vec2i(u.other)) { continue; }
-            sum += tap[i] * tap[j] * wide(state[u32(q.y) * u.other.x + u32(q.x)]).xyz;
+            let k = u32(q.y) * u.other.x + u32(q.x);
+            sum += tap[i] * tap[j] * wide(state[k]).xyz;
+            other += tap[i] * tap[j] * wide(other_state[k]).xyz;
         }
     }
-    if u.flags.y != 0u { sum = vec3f(sum.xy / max(sum.z, 1e-6), sum.z); }
-    state_out[at(vec2i(id.xy))] = tight(vec4f(sum, 0.0));
+    if u.flags.y != 0u {
+        sum = vec3f(sum.xy / max(sum.z, 1e-6), sum.z);
+        other = vec3f(other.xy / max(other.z, 1e-6), other.z);
+    }
+    let i = at(vec2i(id.xy));
+    state_out[i] = tight(vec4f(sum, 0.0));
+    other_out[i] = tight(vec4f(other, 0.0));
 }
 
-fn coarse_motion(p: vec2i) -> vec2f {
+// Both motions.
+fn coarse_motion(p: vec2i) -> vec4f {
     let q = clamp(p, vec2i(0), vec2i(u.other) - 1);
-    return wide(state[u32(q.y) * u.other.x + u32(q.x)]).xy;
+    let i = u32(q.y) * u.other.x + u32(q.x);
+    return vec4f(unpack2x16float(state[i].x), unpack2x16float(other_state[i].x));
 }
 // Pull: the coarser motion where this grid has none.
 @compute @workgroup_size(8, 8)
 fn spread(@builtin(global_invocation_id) id: vec3u) {
     if any(id.xy >= u.size) { return; }
     let i = at(vec2i(id.xy));
-    let own = wide(state_out[i]);
+    let own = wide(state_out[i]).xyz;
+    let other = wide(other_out[i]).xyz;
     let q = (vec2f(id.xy) + 0.5) * 0.5 - 0.5;
     let c = vec2i(floor(q));
     let f = fract(q);
@@ -628,7 +829,8 @@ fn spread(@builtin(global_invocation_id) id: vec3u) {
         mix(coarse_motion(c), coarse_motion(c + vec2i(1, 0)), f.x),
         mix(coarse_motion(c + vec2i(0, 1)), coarse_motion(c + vec2i(1, 1)), f.x),
         f.y);
-    state_out[i] = tight(vec4f((own.xy + up * 0.02) / (own.z + 0.02), own.z, 0.0));
+    state_out[i] = tight(vec4f((own.xy + up.xy * 0.02) / (own.z + 0.02), own.z, 0.0));
+    other_out[i] = tight(vec4f((other.xy + up.zw * 0.02) / (other.z + 0.02), other.z, 0.0));
 }
 
 struct Mix { at: array<u32, 4>, weight: array<f32, 4> }

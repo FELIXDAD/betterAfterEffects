@@ -20,6 +20,9 @@ use super::cut::{self, Grid, Mark, Seed, Space};
 
 /// GPU memory for kept mattes: 260 frames of a 16:9 layer.
 const BUDGET: u64 = 256 << 20;
+/// Of a long span the mattes of every so many frames stay when others have to
+/// go: any frame is at most that many steps from a known one.
+const MILESTONE: usize = 16;
 /// Edits a layer's mattes are kept through side by side (a render of an
 /// older state while the project goes on changing).
 const CHAINS: usize = 3;
@@ -173,6 +176,8 @@ pub(super) struct Kept {
     pub shown: Time,
     /// The strokes behind it.
     strokes: u64,
+    /// Frames from the base.
+    place: usize,
     /// The picture it was made from, as the frame's own and as one asked for
     /// (the renderer identifies the two differently).
     pictures: [Option<u64>; 2],
@@ -210,6 +215,16 @@ struct Store {
     /// more than one it goes through ([`Mattes::pace`]).
     turn: Option<Instant>,
     more: u64,
+}
+
+/// Whether a picture is still the one a matte was made from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Known {
+    /// Another one, or none any more.
+    Not,
+    /// Taken for it.
+    Likely,
+    Surely,
 }
 
 /// The mattes of every Object Matte.
@@ -274,20 +289,27 @@ impl Store {
         id
     }
 
-    /// Makes room: the mattes not used for longest go first.
-    fn trim(&mut self) {
-        while self.bytes > BUDGET {
-            let oldest = self
-                .tracks
-                .iter()
-                .enumerate()
-                .flat_map(|(t, track)| {
-                    track.chains.iter().enumerate().flat_map(move |(c, chain)| {
-                        chain.frames.iter().map(move |(k, f)| (f.used, t, c, *k))
+    /// Makes room: the mattes not used for longest go first, those of
+    /// milestones ([`MILESTONE`]) last while they take up less than half.
+    fn trim(&mut self, budget: u64) {
+        while self.bytes > budget {
+            let frames = || {
+                self.tracks.iter().enumerate().flat_map(|(t, track)| {
+                    let chains = track.chains.iter().enumerate();
+                    chains.flat_map(move |(c, chain)| {
+                        // (What was right before an edit is not worth it.)
+                        let latest = c + 1 == track.chains.len();
+                        chain.frames.iter().map(move |(k, f)| {
+                            let milestone = latest && f.place.is_multiple_of(MILESTONE);
+                            (milestone, f, (t, c, *k))
+                        })
                     })
                 })
-                .min();
-            let Some((_, t, c, k)) = oldest else { return };
+            };
+            let milestones: u64 = frames().filter(|f| f.0).map(|f| size(f.1)).sum();
+            let hold = milestones <= budget / 2;
+            let oldest = frames().map(|(m, f, at)| (m && hold, f.used, at)).min();
+            let Some((.., (t, c, k))) = oldest else { return };
             if let Some(f) = self.tracks[t].chains[c].frames.remove(&k) {
                 self.bytes -= size(&f);
             }
@@ -437,21 +459,28 @@ impl Mattes {
         key: u64,
         (kept, chain): &(Kept, u64),
         picture: Option<&GpuImage>,
-    ) -> bool {
+    ) -> Known {
         let role = usize::from(kept.shown != p.time);
         let now = picture.and_then(GpuImage::content_key);
         let mut same = match (kept.pictures[role], now) {
-            (Some(a), Some(b)) => a == b,
-            _ => picture.is_some(),
+            (Some(a), Some(b)) if a == b => Known::Surely,
+            (Some(_), Some(_)) => Known::Not,
+            _ if picture.is_some() => Known::Likely,
+            _ => Known::Not,
         };
         let mut store = self.0.lock();
         // A picture that is another one every time does not start it all over
         // for ever.
         if let Some(track) = store.track(p, key) {
-            track.doubts = if same { 0 } else { track.doubts + 1 };
-            same |= track.doubts > DOUBTS;
+            track.doubts = match same {
+                Known::Not => track.doubts + 1,
+                _ => 0,
+            };
+            if track.doubts > DOUBTS {
+                same = Known::Likely;
+            }
         }
-        if !same {
+        if same == Known::Not {
             store.start(p, key);
         } else if let Some(chain) = store.chain(*chain) {
             if let Some(kept) = chain.frames.get_mut(&kept.shown.0) {
@@ -462,6 +491,9 @@ impl Mattes {
                     chain.documents.remove(0);
                 }
                 chain.documents.push(p.document);
+            } else if kept.pictures[role].is_none() {
+                // Only the other way to identify it was known.
+                same = Known::Surely;
             }
         }
         same
@@ -476,7 +508,7 @@ impl Mattes {
         (route, key): (&Route<'_>, u64),
         chain: Option<u64>,
         frames: Vec<(Time, Kept)>,
-        space: Space,
+        (mut space, looked): (Space, Option<Time>),
     ) {
         let mut store = self.0.lock();
         if !store.device.as_ref().is_some_and(|d| Arc::ptr_eq(d, gpu)) {
@@ -487,14 +519,6 @@ impl Mattes {
                 clock,
                 ..Store::default()
             };
-        }
-        // One for the viewer, one for a render beside it.
-        if store.spare.len() >= 2 {
-            store.spare.remove(0);
-        }
-        store.spare.push(space);
-        if frames.is_empty() {
-            return;
         }
         let known = |store: &mut Store| {
             store.track(p, key).and_then(|t| {
@@ -507,29 +531,49 @@ impl Mattes {
         let id = chain
             .filter(|id| store.chain(*id).is_some())
             .or_else(|| known(&mut store));
+        if frames.is_empty() && id.is_none() {
+            return;
+        }
         let id = id.unwrap_or_else(|| store.start(p, key));
+        space.looked = looked.map(|t| (id, t));
+        // One for the viewer, one for a render beside it.
+        if store.spare.len() >= 2 {
+            store.spare.remove(0);
+        }
+        store.spare.push(space);
         store.clock += 1;
         let clock = store.clock;
         let (mut more, mut less) = (0, 0);
         if let Some(chain) = store.chain(id) {
             for (time, mut kept) in frames {
                 kept.strokes = route.hash(time);
+                kept.place = route.frames.iter().position(|t| *t == time).unwrap_or(0);
                 kept.used = clock;
                 more += size(&kept);
                 less += chain.frames.insert(time.0, kept).as_ref().map_or(0, size);
             }
         }
         store.bytes = store.bytes + more - less;
-        store.trim();
+        store.trim(std::env::var("LAB_BUDGET").map_or(BUDGET, |v| v.parse::<u64>().unwrap() << 20));
     }
 
-    /// A workspace an earlier render left.
-    pub fn spare(&self, gpu: &Arc<GpuContext>, grid: &Grid) -> Option<Space> {
+    /// A workspace an earlier render left, best the one that has looked at the
+    /// frame gone on from.
+    pub fn spare(
+        &self,
+        gpu: &Arc<GpuContext>,
+        grid: &Grid,
+        from: Option<(u64, Time)>,
+    ) -> Option<Space> {
         let mut store = self.0.lock();
         if !store.device.as_ref().is_some_and(|d| Arc::ptr_eq(d, gpu)) {
             return None;
         }
-        let at = store.spare.iter().position(|s| s.fits(grid))?;
+        let fits = |s: &Space| s.fits(grid);
+        let mut spare = store.spare.iter();
+        let at = spare
+            .position(|s| fits(s) && from.is_some() && s.looked == from)
+            .or_else(|| store.spare.iter().position(fits))?;
         Some(store.spare.swap_remove(at))
     }
 }
@@ -544,7 +588,59 @@ impl Kept {
             shown,
             pictures,
             strokes: 0,
+            place: 0,
             used: 0,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A span longer than there is room for: the frames gone through last
+    /// stay, and before them every 16th.
+    #[test]
+    fn milestones_of_a_long_span_stay() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let matte = gpu.device().create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 16,
+            usage: wgpu::BufferUsages::STORAGE,
+            mapped_at_creation: false,
+        });
+        let mut store = Store {
+            tracks: vec![Track {
+                effect: PrimPath::new("/comps/main/layers/clip/effects/roto").unwrap(),
+                key: 0,
+                chains: vec![Chain {
+                    id: 1,
+                    documents: vec![0],
+                    frames: BTreeMap::new(),
+                }],
+                doubts: 0,
+            }],
+            ..Store::default()
+        };
+        let mut left = |last: usize| {
+            for place in store.tracks[0].chains[0].frames.len()..=last {
+                let kept = Kept {
+                    place,
+                    used: place as u64,
+                    ..Kept::new(Some(matte.clone()), Time::ZERO, None, true)
+                };
+                store.bytes += size(&kept);
+                store.tracks[0].chains[0].frames.insert(place as i64, kept);
+                store.trim(20 * 16);
+            }
+            let chain = &store.tracks[0].chains[0];
+            chain.frames.keys().copied().collect::<Vec<_>>()
+        };
+        assert_eq!(left(19), (0..20).collect::<Vec<_>>(), "all fit");
+        let long = left(99);
+        assert_eq!(long[..6], [0, 16, 32, 48, 64, 80]);
+        assert_eq!(long[6..], (86..100).collect::<Vec<_>>());
     }
 }

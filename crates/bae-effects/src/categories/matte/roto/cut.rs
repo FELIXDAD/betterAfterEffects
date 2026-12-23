@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use bae_gpu::wgpu::{self, util::DeviceExt};
-use bae_render::{GpuImage, IRect, RenderError};
+use bae_render::{ImageAlpha, GpuImage, IRect, RenderError};
 
 use crate::{
     EffectTarget,
@@ -35,8 +35,12 @@ const REACH: u32 = 256;
 const TILE: [u32; 3] = [8, 8, 1];
 /// Every pass: entry point, slots besides the uniform (even: read, odd:
 /// written), workgroup.
-const PASSES: [(&str, &[u32], [u32; 3]); 27] = [
-    ("load", &[1, 3], TILE),
+const PASSES: [(&str, &[u32], [u32; 3]); 39] = [
+    ("remember", &[10, 11], [64, 1, 1]),
+    ("pool", &[10, 11], [64, 1, 1]),
+    ("load", &[1, 3, 27], TILE),
+    ("load_even", &[1, 3, 27, 31], TILE),
+    ("pair", &[20, 30, 32], TILE),
     ("halve_picture", &[2, 3], TILE),
     ("classify", &[4, 7], TILE),
     ("depart", &[6, 15], TILE),
@@ -48,18 +52,26 @@ const PASSES: [(&str, &[u32], [u32; 3]); 27] = [
     ("weigh", &[2, 6, 8, 10, 13], TILE),
     ("coarsen", &[12, 13, 14, 15], TILE),
     ("refine", &[14, 15], TILE),
-    ("iterate", &[12, 14, 15], TILE),
+    ("rouse", &[12, 14, 17, 24], TILE),
+    ("iterate", &[12, 14, 15, 28], TILE),
     ("link", &[5, 14, 25], TILE),
     ("join", &[25], TILE),
     ("claim", &[5, 6, 22, 25], TILE),
     ("prune", &[5, 15, 25], TILE),
-    ("row_distance", &[6, 14, 17], TILE),
-    ("column_distance", &[6, 16, 19, 22], [64, 1, 1]),
-    ("enlarge", &[1, 2, 4, 18, 20], TILE),
+    ("hold", &[3, 14], TILE),
+    ("differ", &[6, 14, 15, 26], TILE),
+    ("mend", &[5, 15, 25, 26], TILE),
+    ("part", &[6, 14, 17], TILE),
+    ("alone", &[17, 28], TILE),
+    ("row_distance", &[6, 14, 17, 28], TILE),
+    ("column_distance", &[6, 16, 19, 22, 28], [64, 1, 1]),
+    ("vary", &[17, 18], TILE),
+    ("enlarge", &[1, 2, 4, 18, 20, 28], TILE),
+    ("fringe", &[18, 20], TILE),
     ("recall", &[15, 18], TILE),
-    ("separate", &[1, 15, 18, 21], TILE),
-    ("gather", &[14, 15], TILE),
-    ("spread", &[14, 15], TILE),
+    ("separate", &[1, 15, 18, 29], TILE),
+    ("gather", &[14, 15, 24, 29], TILE),
+    ("spread", &[14, 15, 24, 29], TILE),
     ("predict", &[2, 14, 18, 23, 24, 26], TILE),
     ("soften", &[17, 22], TILE),
     ("prefer", &[2, 6, 8, 10, 13, 15, 16, 22], TILE),
@@ -193,13 +205,19 @@ struct Look {
 /// Work buffers for one grid.
 pub(super) struct Space {
     size: [u32; 2],
+    /// The chain and the time of the frame looked at last.
+    pub looked: Option<(u64, bae_model::Time)>,
     levels: Vec<Level>,
     looks: Vec<Look>,
     votes: [wgpu::Buffer; 2],
+    memory: wgpu::Buffer,
+    fresh: bool,
     spans: wgpu::Buffer,
     /// The picture of the frame before, and what its motion says about this.
     before: wgpu::Buffer,
     forecast: wgpu::Buffer,
+    /// The brightness of this frame and of the one before.
+    lumas: [wgpu::Buffer; 2],
 }
 
 fn tiles(size: [u32; 2]) -> ([u32; 2], u32) {
@@ -271,14 +289,19 @@ impl Space {
         let spans = buffer(rt, "bae.vision.cut.spans", 4 * n);
         let before = buffer(rt, "bae.vision.cut.before", 4 * n);
         let forecast = buffer(rt, "bae.vision.cut.forecast", 8 * n);
+        let lumas = [(); 2].map(|()| buffer(rt, "bae.vision.cut.luma", 4 * n));
         Self {
             size,
+            looked: None,
             levels,
             looks,
+            memory: buffer(rt, "lab.memory", votes[0].size()),
+            fresh: true,
             votes,
             spans,
             before,
             forecast,
+            lumas,
         }
     }
 }
@@ -320,12 +343,15 @@ fn kernel(
                 bae_gpu::wgsl!("cut.wgsl"),
             ]
             .concat()
+            .replace(bae_gpu::wgsl!("cut.wgsl"), &std::env::var("BAE_CUT_WGSL").map_or(bae_gpu::wgsl!("cut.wgsl").to_owned(), |f| std::fs::read_to_string(f).unwrap()))
             .replace("WORKING_FORMAT", format_name),
             entry,
             bindings: std::iter::once((0, Binding::Uniform(BYTES)))
                 .chain(slots.iter().map(|&slot| {
                     let kind = match slot {
-                        1 | 21 => Binding::Texture,
+                        1 if entry == "load_even" => Binding::FilterableTexture,
+                        1 => Binding::Texture,
+                        31 => Binding::LinearSampler,
                         20 => Binding::Storage(format),
                         n if n % 2 == 0 => Binding::ReadBuffer,
                         _ => Binding::ReadWriteBuffer,
@@ -413,6 +439,7 @@ impl<'a> Cutter<'a> {
         for i in 0..times as usize {
             gpu::dispatch(pass, &kernel, &groups[i % N], &[offset], size);
         }
+        flow::trace(self.target, entry, size);
         Ok(())
     }
 
@@ -474,7 +501,61 @@ impl<'a> Cutter<'a> {
     /// The picture looked at before is kept.
     pub fn look(&mut self, image: &GpuImage, levels: usize) -> Result<(), RenderError> {
         std::mem::swap(&mut self.space.looks[0].picture, &mut self.space.before);
+        self.space.lumas.swap(0, 1);
+        self.space.looked = None;
         self.look_again(image, 0..levels)
+    }
+
+    /// The flow from the frame looked at before to the last one, and back:
+    /// in full detail where the outline of `matte`, that before, may go.
+    pub fn motion(&mut self, matte: &wgpu::Buffer) -> Result<flow::Field, RenderError> {
+        let step = self.grid.step;
+        // Motion comes in from outside of the layer.
+        let margin = 32_u32.div_ceil(step);
+        let size = self.grid.size.map(|n| n + 2 * margin);
+        let pair = self
+            .target
+            .allocate(IRect::from_size(size[0], size[1]), 1.)?;
+        let mut u = self.uniform(0, 0);
+        u.u32(56, margin);
+        let [now, before] = self.space.lumas.clone();
+        self.run(
+            "pair",
+            &u,
+            [&[
+                Resource::View(&pair.view),
+                Resource::Buffer(&now),
+                Resource::Buffer(&before),
+            ]],
+            size,
+            1,
+        )?;
+        let near = self.fringe(matte)?;
+        let [x, y] = self.grid.origin.map(|v| v - (margin * step) as i32);
+        flow::between(
+            self.target,
+            pair,
+            IRect::new(x, y, x + (size[0] * step) as i32, y + (size[1] * step) as i32),
+            step as f32,
+            flow::Wanted {
+                image: &near,
+                origin: self.grid.origin,
+                texel: Self::FRINGE * step,
+            },
+        )
+    }
+
+    /// Whether a sample between the texels of `image` is the mean of four of
+    /// one cell.
+    fn reads_even(&self, image: &GpuImage) -> bool {
+        let whole = |v: i32| f64::from(v) % image.pixel_scale == 0.;
+        let kind = image.texture.format().sample_type(None, None);
+        self.grid.step.is_multiple_of(2)
+            && image.pixel_scale == self.grid.scale
+            && whole(image.rect.x0)
+            && whole(image.rect.y0)
+            && image.alpha != ImageAlpha::Straight
+            && kind == Some(wgpu::TextureSampleType::Float { filterable: true })
     }
 
     fn look_again(
@@ -488,13 +569,19 @@ impl<'a> Cutter<'a> {
             let size = self.space.levels[level].size;
             if level == 0 {
                 image_grid::image_coords(&mut u, 0, image, self.grid.scale);
-                self.run(
-                    "load",
-                    &u,
-                    [&[Resource::View(&image.view), Resource::Buffer(&picture)]],
-                    size,
-                    1,
-                )?;
+                let luma = self.space.lumas[0].clone();
+                let mut resources = vec![
+                    Resource::View(&image.view),
+                    Resource::Buffer(&picture),
+                    Resource::Buffer(&luma),
+                ];
+                let entry = if self.reads_even(image) {
+                    resources.push(Resource::LinearSampler);
+                    "load_even"
+                } else {
+                    "load"
+                };
+                self.run(entry, &u, [&resources], size, 1)?;
             } else {
                 let finer = self.space.looks[0].picture.clone();
                 self.run(
@@ -614,22 +701,32 @@ impl<'a> Cutter<'a> {
             if level < last {
                 self.refine(level)?;
             }
-            let u = self.uniform(level, level);
+            let mut u = self.uniform(level, level);
             let l = &self.space.levels[level];
             let (size, cells) = (l.size, l.cells.clone());
             let a = l.states[l.current].clone();
             let b = l.states[1 - l.current].clone();
-            self.run(
-                "iterate",
-                &u,
-                [
-                    &[&cells, &a, &b].map(Resource::Buffer),
-                    &[&cells, &b, &a].map(Resource::Buffer),
-                ],
-                size,
-                // Back in the state it started from.
-                steps.next_multiple_of(2),
-            )?;
+            let busy = self.space.spans.clone();
+            let ways = [
+                [&cells, &a, &b, &busy].map(Resource::Buffer),
+                [&cells, &b, &a, &busy].map(Resource::Buffer),
+            ];
+            // Back in the state it started from. Most of a grid is settled at
+            // once: after two steps both states have it.
+            let steps = steps.next_multiple_of(2);
+            let first: u32 = if std::env::var("LAB_ROUSE").is_ok() { steps } else { 2 };
+            self.run("iterate", &u, [&ways[0], &ways[1]], size, first.min(steps))?;
+            if steps > first {
+                self.run(
+                    "rouse",
+                    &u,
+                    [&[&cells, &a, &busy, &b].map(Resource::Buffer)],
+                    size.map(|n| n.div_ceil(8)),
+                    1,
+                )?;
+                u.u32(116, 1);
+                self.run("iterate", &u, [&ways[0], &ways[1]], size, steps - first)?;
+            }
         }
         Ok(())
     }
@@ -648,6 +745,7 @@ impl<'a> Cutter<'a> {
     pub fn select(&mut self, strokes: &[Seed], seeds: &wgpu::Buffer) -> Result<(), RenderError> {
         self.carried = false;
         let count = strokes.len() as u32;
+        self.space.fresh = true;
         let mut low = [f32::MAX; 2];
         let mut high = [f32::MIN; 2];
         for s in strokes.iter().filter(|s| s.mark == Mark::Foreground) {
@@ -659,7 +757,9 @@ impl<'a> Cutter<'a> {
         let across = f64::from((high[0] - low[0]).hypot(high[1] - low[1]).max(0.));
         let longer = self.grid.longer() * f64::from(self.grid.step);
         let quick = strokes.iter().any(|s| s.quick);
-        self.reach = if quick {
+        self.reach = if quick && std::env::var("LAB_QUICK").is_ok() {
+            std::env::var("LAB_QUICK").unwrap().parse().unwrap()
+        } else if quick {
             2.
         } else {
             (8. - 14. * across / longer).max(2.)
@@ -709,13 +809,13 @@ impl<'a> Cutter<'a> {
         let first = if self.reach > 5. { 2 } else { 1 };
         for round in 0..ROUNDS {
             self.weigh(top, !on_top && round < first)?;
-            self.solve(top, STEPS[0])?;
+            self.solve(top, std::env::var("LAB_S0").map_or(STEPS[0], |v| v.parse().unwrap()))?;
         }
         if top > 0 {
             self.refine(0)?;
         }
         self.weigh(0, false)?;
-        self.solve(0, STEPS[1])?;
+        self.solve(0, std::env::var("LAB_S1").map_or(STEPS[1], |v| v.parse().unwrap()))?;
         self.prune(on_top)
     }
 
@@ -742,13 +842,40 @@ impl<'a> Cutter<'a> {
         Ok(())
     }
 
+    /// The squares of cells ([`Self::FRINGE`] along a side) whose motion the
+    /// matte one frame on depends on.
+    fn fringe(&mut self, matte: &wgpu::Buffer) -> Result<GpuImage, RenderError> {
+        let size = self.space.levels[0].size.map(|n| n.div_ceil(Self::FRINGE));
+        let out = self
+            .target
+            .allocate(IRect::from_size(size[0], size[1]), 1.)?;
+        let mut u = self.uniform(0, 0);
+        let band = std::env::var("LAB_BAND").map_or(0., |v| v.parse().unwrap());
+        u.f32(104, (self.search() + band).min(15.2));
+        self.run(
+            "fringe",
+            &u,
+            [&[Resource::Buffer(matte), Resource::View(&out.view)]],
+            size,
+            1,
+        )?;
+        Ok(out)
+    }
+    const FRINGE: u32 = 8;
+
+    /// How far the outline may be from where it is expected, in cells.
+    fn search(&self) -> f32 {
+        let per_cell = f64::from(self.grid.step) * self.grid.scale;
+        (self.follow.search / per_cell).max(2.) as f32
+    }
+
     /// The matte one frame on. `before` is the matte of the picture looked at
-    /// before this one, `fields` the flow from that picture to this and back,
+    /// before this one, `field` the flow from that picture to this and back,
     /// `seeds` the strokes on this one.
     pub fn advance(
         &mut self,
         before: &wgpu::Buffer,
-        fields: &[flow::Field; 2],
+        field: &flow::Field,
         seeds: &wgpu::Buffer,
         count: u32,
     ) -> Result<(), RenderError> {
@@ -767,47 +894,69 @@ impl<'a> Cutter<'a> {
         )?;
         let old = self.space.before.clone();
         self.count(0, &old, true, false)?;
-        // The motion of either side, everywhere.
-        for (side, state) in states.iter().enumerate() {
-            let [there, back] = fields;
+        {
+            let env = |k: &str| std::env::var(k).ok().map(|v| v.parse::<f32>().unwrap());
+            let now = self.space.votes[1].clone();
+            let kept = self.space.memory.clone();
+            let ([x, y], _) = tiles(size);
+            let all = [2 * x * y * BIN_COUNT, 1];
+            let fresh = std::mem::take(&mut self.space.fresh);
             let mut u = self.uniform(0, 0);
-            let texels = there.image.texel_size();
-            u.f32s(
-                0,
-                &[
-                    there.region.x0 as f32,
-                    there.region.y0 as f32,
-                    1. / there.scale,
-                ],
-            )
-            .u32(16, texels[0])
-            .u32(20, texels[1])
-            .u32(76, side as u32);
-            self.run(
-                "separate",
-                &u,
-                [&[
-                    Resource::View(&there.image.view),
-                    Resource::Buffer(state),
-                    Resource::Buffer(before),
-                    Resource::View(&back.image.view),
-                ]],
-                size,
-                1,
-            )?;
-            let levels = self.space.levels.len();
-            for pass in (1..levels)
-                .map(|to| ("gather", to - 1, to))
-                .chain((1..levels).rev().map(|from| ("spread", from, from - 1)))
-            {
-                let (entry, from, to) = pass;
-                let mut u = self.uniform(to, from);
-                // The coarsest grid's motion is final.
-                u.u32(116, u32::from(entry == "gather" && to + 1 == levels));
-                let [from, to] = [from, to].map(|l| &self.space.levels[l]);
-                let (size, a, b) = (to.size, from.states[side].clone(), to.states[side].clone());
-                self.run(entry, &u, [&[&a, &b].map(Resource::Buffer)], size, 1)?;
+            let mut keep = |s: &mut Self, from: &wgpu::Buffer, to: &wgpu::Buffer, old: f32, new: f32| {
+                u.f32s(100, &[old, new]);
+                s.run("remember", &u, [&[from, to].map(Resource::Buffer)], all, 1)
+            };
+            if let Some(rho) = env("LAB_MEM") {
+                keep(self, &now, &kept, if fresh { 0. } else { rho }, 1.)?;
+                keep(self, &kept, &now, 0., 1. - rho)?;
+            } else if let Some(share) = env("LAB_BASET") {
+                if fresh { keep(self, &now, &kept, 0., 1.)?; }
+                keep(self, &kept, &now, 1. - share, share)?;
+            } else if let Some(share) = env("LAB_BASE") {
+                if fresh {
+                    let u = self.uniform(0, 0);
+                    self.run("pool", &u, [&[&now, &kept].map(Resource::Buffer)], [2 * BIN_COUNT, 1], 1)?;
+                }
+                keep(self, &kept, &now, 1. - share, share)?;
             }
+        }
+        // The motion of either side, everywhere.
+        let mut u = self.uniform(0, 0);
+        u.f32s(
+            0,
+            &[
+                field.region.x0 as f32,
+                field.region.y0 as f32,
+                1. / field.scale,
+            ],
+        )
+        .u32(16, field.size[0])
+        .u32(20, field.size[1]);
+        let [subject, behind] = &states;
+        self.run(
+            "separate",
+            &u,
+            [&[
+                Resource::View(&field.image.view),
+                Resource::Buffer(subject),
+                Resource::Buffer(before),
+                Resource::Buffer(behind),
+            ]],
+            size,
+            1,
+        )?;
+        let levels = self.space.levels.len();
+        for (entry, from, to) in (1..levels)
+            .map(|to| ("gather", to - 1, to))
+            .chain((1..levels).rev().map(|from| ("spread", from, from - 1)))
+        {
+            let mut u = self.uniform(to, from);
+            // The coarsest grid's motion is final.
+            u.u32(116, u32::from(entry == "gather" && to + 1 == levels));
+            let [from, to] = [from, to].map(|l| &self.space.levels[l]);
+            let size = to.size;
+            let [[a, b], [c, d]] = [&from.states, &to.states].map(Clone::clone);
+            self.run(entry, &u, [&[&a, &c, &b, &d].map(Resource::Buffer)], size, 1)?;
         }
         let look = &self.space.looks[0];
         let (picture, marks) = (look.picture.clone(), look.marks.clone());
@@ -815,7 +964,7 @@ impl<'a> Cutter<'a> {
         let (spans, forecast) = (self.space.spans.clone(), self.space.forecast.clone());
         let votes = self.space.votes[1].clone();
         let cells = self.space.levels[0].cells.clone();
-        let [subject, behind] = &states;
+        let u = self.uniform(0, 0);
         self.run(
             "predict",
             &u,
@@ -831,14 +980,7 @@ impl<'a> Cutter<'a> {
             1,
         )?;
         let mut u = self.uniform(0, 0);
-        let per_cell = f64::from(self.grid.step) * self.grid.scale;
-        u.f32s(
-            100,
-            &[
-                (0.18 * self.follow.pull) as f32,
-                (self.follow.search / per_cell).max(2.) as f32,
-            ],
-        );
+        u.f32s(100, &[(0.18 * self.follow.pull) as f32, self.search()]);
         self.run(
             "prefer",
             &u,
@@ -849,12 +991,22 @@ impl<'a> Cutter<'a> {
             size,
             1,
         )?;
-        self.solve(0, STEPS[2])?;
+        self.solve(0, std::env::var("LAB_S2").map_or(STEPS[2], |v| v.parse().unwrap()))?;
         self.prune(true)
     }
 
+    pub fn hold(&mut self) -> Result<(), RenderError> {
+        let u = self.uniform(0, 0);
+        let l = &self.space.levels[0];
+        let (size, state) = (l.size, l.states[l.current].clone());
+        let held = self.space.lumas[1].clone();
+        let buffers = [&held, &state].map(Resource::Buffer);
+        self.run("hold", &u, [&buffers], size, 1)
+    }
+
     /// Learns `image` anew with the strokes of [`Self::advance`] on the
-    /// matte it left: a correction on a frame further on.
+    /// matte it left: a correction on a frame further on. Only the parts
+    /// change that a stroke touches.
     pub fn correct(&mut self, image: &GpuImage) -> Result<(), RenderError> {
         self.look_again(image, 1..2)?;
         if self.space.looks.len() > 1 {
@@ -880,6 +1032,27 @@ impl<'a> Cutter<'a> {
         self.carried = false;
         self.learn(true)?;
         self.carried = true;
+        if std::env::var("LAB_MEND").is_ok() { return Ok(()); }
+        let mut u = self.uniform(0, 0);
+        u.u32(120, 1);
+        let l = &self.space.levels[0];
+        let size = l.size;
+        let held = self.space.lumas[1].clone();
+        let [state, parts] = [l.current, 1 - l.current].map(|i| l.states[i].clone());
+        let marks = self.space.looks[0].marks.clone();
+        let (links, used) = (self.space.spans.clone(), self.space.votes[0].clone());
+        let forecast = self.space.forecast.clone();
+        let passes: [(&'static str, &[&wgpu::Buffer]); 5] = [
+            ("differ", &[&marks, &state, &parts, &held]),
+            ("link", &[&used, &parts, &links]),
+            ("join", &[&links]),
+            ("claim", &[&used, &marks, &forecast, &links]),
+            ("mend", &[&used, &state, &links, &held]),
+        ];
+        for (entry, buffers) in passes {
+            let buffers: Vec<_> = buffers.iter().map(|b| Resource::Buffer(b)).collect();
+            self.run(entry, &u, [&buffers], size, 1)?;
+        }
         Ok(())
     }
 
@@ -893,17 +1066,33 @@ impl<'a> Cutter<'a> {
         let marks = self.space.looks[0].marks.clone();
         let (spans, forecast) = (self.space.spans.clone(), self.space.forecast.clone());
         let matte = buffer(&self.rt, "bae.vision.cut.matte", self.grid.kept());
+        let [parts, whole] = self.space.votes.clone();
+        let squares = size.map(|n| n.div_ceil(8));
+        self.run(
+            "part",
+            &u,
+            [&[&marks, &state, &whole].map(Resource::Buffer)],
+            squares,
+            1,
+        )?;
+        self.run(
+            "alone",
+            &u,
+            [&[&parts, &whole].map(Resource::Buffer)],
+            squares,
+            1,
+        )?;
         self.run(
             "row_distance",
             &u,
-            [&[&marks, &state, &spans].map(Resource::Buffer)],
+            [&[&marks, &state, &spans, &parts].map(Resource::Buffer)],
             size,
             1,
         )?;
         self.run(
             "column_distance",
             &u,
-            [&[&marks, &spans, &matte, &forecast].map(Resource::Buffer)],
+            [&[&marks, &spans, &matte, &forecast, &parts].map(Resource::Buffer)],
             [(self.grid.cells().div_ceil(2)) as u32, 1],
             1,
         )?;
@@ -933,6 +1122,14 @@ impl<'a> Cutter<'a> {
             .f32(108, 1.)
             .i32s(120, &[roi.x0, roi.y0]);
         let picture = self.space.looks[0].picture.clone();
+        let vary = self.space.spans.clone();
+        self.run(
+            "vary",
+            &u,
+            [&[&vary, matte].map(Resource::Buffer)],
+            self.grid.size.map(|n| n.div_ceil(8)),
+            1,
+        )?;
         self.run(
             "enlarge",
             &u,
@@ -942,6 +1139,7 @@ impl<'a> Cutter<'a> {
                 Resource::Buffer(seeds),
                 Resource::Buffer(matte),
                 Resource::View(&out.view),
+                Resource::Buffer(&vary),
             ]],
             roi.size(),
             1,

@@ -547,3 +547,14 @@ mod stored_tests {
         assert_eq!(stored_shown(hue, Some(&data), 0), Some(vec![0.0; 3]));
     }
 }
+
+#[doc(hidden)]
+pub fn lab_report(print: bool) {
+    let mut m = effects::temporal::flow::TRACE.lock().unwrap();
+    if print {
+        let mut all: Vec<_> = m.iter().collect();
+        all.sort_by(|a, b| b.1.1.total_cmp(&a.1.1));
+        for (k, (n, ms)) in all { println!("T {k:32} {n:5} {ms:9.2} ms {:.3}", ms / f64::from(*n)); }
+    }
+    m.clear();
+}

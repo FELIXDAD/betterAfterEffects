@@ -6,16 +6,19 @@
 struct Flow {
     img_a: FxImage,
     img_b: FxImage,
-    // The flow region (render grid) and the output ROI.
+    // The flow region (render grid) and the output ROI (`wanted` while
+    // searching).
     region: vec4i,
     roi: vec4i,
     // Level size, patch grid size.
     size: vec4u,
     // x: 2^level, y: phase / shutter start, z: shutter span, w: unused.
     data: vec4f,
-    // x: reverse (search B → A), y: samples, z: iterations, w: has coarser flow.
+    // x: 1 reverse (search B → A), 2 both ways side by side, y: samples,
+    // z: iterations, w: has coarser flow.
     flags: vec4u,
-    // xy: the coarser level's size (its flow is in `tex2` while searching).
+    // xy: the coarser level's size (its flow is in `tex2` while searching),
+    // zw: see `hits`.
     coarse: vec4u,
     guide_a: FxImage,
     guide_b: FxImage,
@@ -34,8 +37,15 @@ struct Flow {
 const PATCH: i32 = 8;
 fn block_extent() -> i32 { return i32(u.data.w); }
 fn stride() -> i32 { return block_extent() / 2; }
-fn sample_offset(x: i32, y: i32) -> vec2i {
-    return (vec2i(x,y) * (block_extent()-1) + (PATCH-1)/2) / (PATCH-1);
+// A patch has PATCH x PATCH samples; in a small block several fall on one
+// texel. `u.coarse.z`: texels hit along a side, `w`: how often each (4 bits).
+fn hits() -> i32 { return i32(u.coarse.z); }
+fn hit(x: i32, y: i32) -> vec2i {
+    let p = vec2i(x, y);
+    return select(p, (p * (block_extent() - 1) + (PATCH - 1) / 2) / (PATCH - 1), hits() == PATCH);
+}
+fn weight(x: i32, y: i32) -> f32 {
+    return f32(((u.coarse.w >> u32(4 * x)) & 15u) * ((u.coarse.w >> u32(4 * y)) & 15u));
 }
 
 fn pack(v: vec2f) -> vec4f {
@@ -43,10 +53,23 @@ fn pack(v: vec2f) -> vec4f {
     return vec4f(vec4u(q.x >> 8u, q.x & 255u, q.y >> 8u, q.y & 255u)) / 255.0;
 }
 
+// Whether this is the way back.
+var<private> back: bool;
+// Sets it from an invocation's column, `n` a way; what the way's columns
+// start with.
+fn turn(x: u32, n: u32) -> u32 {
+    let second = u.flags.x == 2u && x >= n;
+    back = second || u.flags.x == 1u;
+    return select(0u, 1u, second);
+}
+fn outside(id: vec2u, n: vec2u) -> bool {
+    return id.y >= n.y || id.x >= n.x * select(1u, 2u, u.flags.x == 2u);
+}
+
 // Template and search luma at level texel `p` (B → A searches swap them).
 fn lum(p: vec2i, size: vec2i, search: bool) -> f32 {
     let c = textureLoad(tex1, clamp(p, vec2i(0), size - 1), 0);
-    return select(c.x, c.y, search != (u.flags.x != 0u));
+    return select(c.x, c.y, search != back);
 }
 
 fn lum_bilinear(q: vec2f, size: vec2i, search: bool) -> f32 {
@@ -88,61 +111,81 @@ fn luma_down(@builtin(global_invocation_id) id: vec3u) {
     textureStore(out_tex, id.xy, c * 0.25);
 }
 
+fn gradient(p: vec2i, size: vec2i) -> vec2f {
+    return 0.5 * vec2f(
+        lum(p + vec2i(1, 0), size, false) - lum(p - vec2i(1, 0), size, false),
+        lum(p + vec2i(0, 1), size, false) - lum(p - vec2i(0, 1), size, false));
+}
+
 fn patch_origin(i: vec2i, size: vec2i) -> vec2i {
     return clamp(i * stride(), vec2i(0), max(size - block_extent(), vec2i(0)));
 }
 
-// Mean-normalised SSD of the patch at `o` displaced by `d` (level px).
-fn patch_cost(o: vec2i, d: vec2f, size: vec2i) -> f32 {
-    var ma = 0.0;
-    var mb = 0.0;
-    if u.flags.y != 0u {
-        for (var y = 0; y < PATCH; y++) {
-            for (var x = 0; x < PATCH; x++) {
-                let p = o + sample_offset(x,y);
-                ma += lum(p, size, false);
-                mb += lum_bilinear(vec2f(p) + d, size, true);
-            }
+// How much brighter the patch is where it is found (`flags.y`).
+fn shift_at(o: vec2i, d: vec2f, mean: f32, size: vec2i) -> f32 {
+    if u.flags.y == 0u { return 0.0; }
+    var sum = 0.0;
+    for (var y = 0; y < hits(); y++) {
+        for (var x = 0; x < hits(); x++) {
+            sum += weight(x, y) * lum_bilinear(vec2f(o + hit(x, y)) + d, size, true);
         }
     }
-    let shift = select(0.0, (mb-ma) / f32(PATCH*PATCH), u.flags.y != 0u);
+    return sum / f32(PATCH * PATCH) - mean;
+}
+
+// Mean-normalised SSD of the patch at `o` moved by `d` (level px).
+fn patch_cost(o: vec2i, d: vec2f, mean: f32, size: vec2i) -> f32 {
+    let shift = shift_at(o, d, mean, size);
     var e = 0.0;
-    for (var y = 0; y < PATCH; y++) {
-        for (var x = 0; x < PATCH; x++) {
-            let p = o + sample_offset(x,y);
+    for (var y = 0; y < hits(); y++) {
+        for (var x = 0; x < hits(); x++) {
+            let p = o + hit(x, y);
             let r = lum_bilinear(vec2f(p) + d, size, true) - lum(p, size, false) - shift;
-            e += r * r;
+            e += weight(x, y) * r * r;
         }
     }
     return e;
 }
 
+// Whether the motion matters at `p` (level px of the first frame): `tex3`
+// marks where, in squares of `roi.z` render pixels.
+fn wanted(p: vec2f) -> bool {
+    if u.roi.z == 0 { return true; }
+    let q = vec2i(floor((p * u.data.x + vec2f(u.roi.xy)) / f32(u.roi.z)));
+    let last = vec2i(u.roi.w & 0xffff, u.roi.w >> 16u) - 1;
+    return textureLoad(tex3, clamp(q, vec2i(0), last), 0).x > 0.5;
+}
+
 // One patch: inverse-compositional Gauss-Newton from the coarser flow.
 @compute @workgroup_size(8, 8)
 fn search(@builtin(global_invocation_id) id: vec3u) {
-    if any(id.xy >= u.size.zw) { return; }
+    if outside(id.xy, u.size.zw) { return; }
+    let way = turn(id.x, u.size.z);
     let size = vec2i(u.size.xy);
-    let o = patch_origin(vec2i(id.xy), size);
+    let o = patch_origin(vec2i(id.xy - vec2u(way * u.size.z, 0u)), size);
     let scale = u.data.x;
+    let centre = vec2f(o) + f32(block_extent()) * 0.5;
     var d = vec2f(0.0);
     if u.flags.w != 0u {
-        let centre = vec2f(o) + f32(block_extent()) * 0.5;
-        d = flow_at(tex2, centre * 0.5, vec2i(u.coarse.xy)) / scale;
+        d = flow_at_in(tex2, centre * 0.5, vec2i(i32(way * u.coarse.x), 0), vec2i(u.coarse.xy)) / scale;
+    }
+    if !wanted(centre + select(vec2f(0.0), d, back)) {
+        textureStore(out_tex, id.xy, pack(d * scale));
+        return;
     }
     // Template gradients and Hessian.
     var h = vec3f(1e-4, 0.0, 1e-4);
-    var ma = 0.0;
-    for (var y = 0; y < PATCH; y++) {
-        for (var x = 0; x < PATCH; x++) {
-            let p = o + sample_offset(x,y);
-            let g = 0.5 * vec2f(
-                lum(p + vec2i(1, 0), size, false) - lum(p - vec2i(1, 0), size, false),
-                lum(p + vec2i(0, 1), size, false) - lum(p - vec2i(0, 1), size, false));
-            h += vec3f(g.x * g.x, g.x * g.y, g.y * g.y);
-            ma += lum(p, size, false);
+    var mean = 0.0;
+    for (var y = 0; y < hits(); y++) {
+        for (var x = 0; x < hits(); x++) {
+            let p = o + hit(x, y);
+            let g = gradient(p, size);
+            let w = weight(x, y);
+            h += w * vec3f(g.x * g.x, g.x * g.y, g.y * g.y);
+            mean += w * lum(p, size, false);
         }
     }
-    ma /= f32(PATCH * PATCH);
+    mean /= f32(PATCH * PATCH);
     // Penalise movement away from the coarse estimate in low-texture patches.
     let stiffness = exp2(clamp(u.data.y, -5.0, 5.0)*2.0) * 0.0001;
     h.x += stiffness;
@@ -150,24 +193,13 @@ fn search(@builtin(global_invocation_id) id: vec3u) {
     let det = h.x * h.z - h.y * h.y;
     let start = d;
     for (var it = 0u; it < u.flags.z; it++) {
-        var mb = 0.0;
-        if u.flags.y != 0u {
-            for (var y = 0; y < PATCH; y++) {
-                for (var x = 0; x < PATCH; x++) {
-                    mb += lum_bilinear(vec2f(o + sample_offset(x,y)) + d, size, true);
-                }
-            }
-        }
-        mb /= f32(PATCH * PATCH);
+        let shift = shift_at(o, d, mean, size);
         var b = vec2f(0.0);
-        for (var y = 0; y < PATCH; y++) {
-            for (var x = 0; x < PATCH; x++) {
-                let p = o + sample_offset(x,y);
-                let g = 0.5 * vec2f(
-                    lum(p + vec2i(1, 0), size, false) - lum(p - vec2i(1, 0), size, false),
-                    lum(p + vec2i(0, 1), size, false) - lum(p - vec2i(0, 1), size, false));
-                let e = lum_bilinear(vec2f(p) + d, size, true) - lum(p, size, false) - select(0.0, mb-ma, u.flags.y != 0u);
-                b += g * e;
+        for (var y = 0; y < hits(); y++) {
+            for (var x = 0; x < hits(); x++) {
+                let p = o + hit(x, y);
+                let e = lum_bilinear(vec2f(p) + d, size, true) - lum(p, size, false) - shift;
+                b += weight(x, y) * e * gradient(p, size);
             }
         }
         b += stiffness * (d - start);
@@ -176,7 +208,7 @@ fn search(@builtin(global_invocation_id) id: vec3u) {
         if dot(step, step) < 1e-4 { break; }
     }
     // Keep the coarser estimate when the search made the match worse.
-    if patch_cost(o, d, size) > patch_cost(o, start, size) {
+    if patch_cost(o, d, mean, size) > patch_cost(o, start, mean, size) {
         d = start;
     }
     textureStore(out_tex, id.xy, pack(d * scale));
@@ -186,11 +218,19 @@ fn search(@builtin(global_invocation_id) id: vec3u) {
 // matches at this pixel.
 @compute @workgroup_size(8, 8)
 fn densify(@builtin(global_invocation_id) id: vec3u) {
-    if any(id.xy >= u.size.xy) { return; }
+    if outside(id.xy, u.size.xy) { return; }
+    let way = turn(id.x, u.size.x);
     let size = vec2i(u.size.xy);
     let grid = vec2i(u.size.zw);
-    let p = vec2i(id.xy);
+    let first = vec2i(i32(way * u.size.z), 0);
+    let p = vec2i(id.xy - vec2u(way * u.size.x, 0u));
     let scale = u.data.x;
+    // Near a patch's middle its motion is as good as the mean.
+    let nearest = load_flow_in(tex2, (p - block_extent() / 2 + stride() / 2) / stride(), first, grid);
+    if !wanted(vec2f(p) + select(vec2f(0.0), nearest / scale, back)) {
+        textureStore(out_tex, id.xy, pack(nearest));
+        return;
+    }
     let a = lum(p, size, false);
     var sum = vec2f(0.0);
     var total = 0.0;
@@ -200,7 +240,7 @@ fn densify(@builtin(global_invocation_id) id: vec3u) {
         for (var i = lo.x; i <= hi.x; i++) {
             let o = patch_origin(vec2i(i, j), size);
             if any(p < o) || any(p >= o + block_extent()) { continue; }
-            let f = load_flow(tex2, vec2i(i, j), grid);
+            let f = load_flow_in(tex2, vec2i(i, j), first, grid);
             let r = lum_bilinear(vec2f(p) + f / scale, size, true) - a;
             let w = 1.0 / max(abs(r), max(0.0001, u.data.z * 0.4));
             let confidence = 1.0 / (1.0 + 8.0 * u.data.z * abs(r));
@@ -215,6 +255,7 @@ fn densify(@builtin(global_invocation_id) id: vec3u) {
 @compute @workgroup_size(8, 8)
 fn smooth_vectors(@builtin(global_invocation_id) id: vec3u) {
     if any(id.xy >= u.size.xy) { return; }
+    back = u.flags.x != 0u;
     let p = vec2i(id.xy);
     let size = vec2i(u.size.xy);
     let v = load_flow(tex2, p, size);
