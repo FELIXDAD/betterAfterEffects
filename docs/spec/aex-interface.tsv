@@ -224,10 +224,10 @@ callback	in_data->utils		area_sample	yes
 callback	in_data->utils		get_batch_func_is_deprecated	no	
 callback	in_data->utils		end_sampling	yes	
 callback	in_data->utils		composite_rect	yes	
-callback	in_data->utils		blend	yes	
+callback	in_data->utils		blend	yes	aex-runner host/copy_test.rs: AE's answers
 callback	in_data->utils		convolve	yes	
-callback	in_data->utils		copy	yes	
-callback	in_data->utils		fill	yes	
+callback	in_data->utils		copy	yes	aex-runner host/copy_test.rs: AE's answers
+callback	in_data->utils		fill	yes	aex-runner host/copy_test.rs: AE's answers
 callback	in_data->utils		gaussian_kernel	no	
 callback	in_data->utils		iterate	yes	
 callback	in_data->utils		premultiply	yes	
@@ -236,7 +236,7 @@ callback	in_data->utils		new_world	yes
 callback	in_data->utils		dispose_world	yes	
 callback	in_data->utils		iterate_origin	yes	
 callback	in_data->utils		iterate_lut	yes	
-callback	in_data->utils		transfer_rect	yes	
+callback	in_data->utils		transfer_rect	yes	aex-runner host/transfer_test.rs: AE's answers
 callback	in_data->utils		transform_world	yes	
 callback	in_data->utils		host_new_handle	yes	
 callback	in_data->utils		host_lock_handle	yes	
@@ -253,7 +253,7 @@ callback	in_data->utils		iterate_generic	yes
 callback	in_data->utils		host_resize_handle	yes	
 callback	in_data->utils		subpixel_sample16	yes	
 callback	in_data->utils		area_sample16	yes	
-callback	in_data->utils		fill16	yes	
+callback	in_data->utils		fill16	yes	aex-runner host/copy_test.rs: AE's answers
 callback	in_data->utils		premultiply_color16	yes	
 callback	in_data->utils		iterate16	yes	
 callback	in_data->utils		iterate_origin16	yes	
@@ -3586,9 +3586,9 @@ suite	PF Effect Custom UI Suite	2	PF_GetContextAsyncManager	yes
 suite	PF Effect Sequence Data Suite	1	PF_GetConstSequenceData	yes	
 suite	PF Effect UI Suite	1	PF_SetOptionsButtonName	yes	
 suite	PF Fill Matte Suite	1	*	yes	
-suite	PF Fill Matte Suite	2	fill	yes	
-suite	PF Fill Matte Suite	2	fill16	yes	
-suite	PF Fill Matte Suite	2	fill_float	yes	
+suite	PF Fill Matte Suite	2	fill	yes	aex-runner host/copy_test.rs: AE's answers
+suite	PF Fill Matte Suite	2	fill16	yes	aex-runner host/copy_test.rs: AE's answers
+suite	PF Fill Matte Suite	2	fill_float	yes	aex-runner host/copy_test.rs: AE's answers
 suite	PF Fill Matte Suite	2	premultiply	yes	
 suite	PF Fill Matte Suite	2	premultiply_color	yes	
 suite	PF Fill Matte Suite	2	premultiply_color16	yes	
@@ -3740,11 +3740,11 @@ suite	PF World Suite	2	PF_NewWorld	yes
 suite	PF World Suite	2	PF_DisposeWorld	yes	
 suite	PF World Suite	2	PF_GetPixelFormat	yes	
 suite	PF World Transform Suite	1	composite_rect	yes	
-suite	PF World Transform Suite	1	blend	yes	
+suite	PF World Transform Suite	1	blend	yes	aex-runner host/copy_test.rs: AE's answers
 suite	PF World Transform Suite	1	convolve	yes	
-suite	PF World Transform Suite	1	copy	yes	
-suite	PF World Transform Suite	1	copy_hq	yes	
-suite	PF World Transform Suite	1	transfer_rect	yes	
+suite	PF World Transform Suite	1	copy	yes	aex-runner host/copy_test.rs: AE's answers
+suite	PF World Transform Suite	1	copy_hq	yes	aex-runner host/copy_test.rs: AE's answers
+suite	PF World Transform Suite	1	transfer_rect	yes	aex-runner host/transfer_test.rs: AE's answers
 suite	PF World Transform Suite	1	transform_world	yes	
 suite	SP Basic Suite	4	AcquireSuite	no suite	
 suite	SP Basic Suite	4	ReleaseSuite	no suite	
