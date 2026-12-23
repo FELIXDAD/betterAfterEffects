@@ -184,6 +184,83 @@ fn exr_half_premultiplied_linear() {
     assert_close(frame.pixel_f32(2, 1), [1.0, 2.0, 4.0, 0.5], 1e-3);
 }
 
+/// NaN and infinity in every kind of file (bae-media/src/still/finite.rs has
+/// the pixels measured in AE).
+#[test]
+fn exr_pixels_are_finite_like_ae() {
+    use exr::prelude::{
+        Blocks, Compression, Encoding, Image, Layer, LayerAttributes, LineOrder, SpecificChannels,
+        Vec2, WritableImage as _, f16,
+    };
+
+    const BROKEN: f32 = f32::INFINITY;
+    let dir = tempfile::tempdir().unwrap();
+    // Wide and high enough for the blocks to be read by several threads.
+    let size = (600, 500);
+    let sample = |p: Vec2<usize>| match (p.0 * 7 + p.1) % 5 {
+        0 => (f32::NAN, 0.5, 0.5, 0.75),
+        1 => (0.5, BROKEN, 0.5, 1.0),
+        2 => (BROKEN, BROKEN, BROKEN, 1.0),
+        3 => (0.5, 0.5, 0.5, f32::NAN),
+        _ => (1e10, -1e10, 2.0, 1.0),
+    };
+    let shown = |p: Vec2<usize>| match (p.0 * 7 + p.1) % 5 {
+        0 => [0.0, 0.0, 0.0, 0.75],
+        1 => [0.0, 65504.0, 0.0, 1.0],
+        2 => [0.0, 0.0, 0.0, 1.0],
+        3 => [0.0; 4],
+        _ => [65504.0, -65504.0, 2.0, 1.0],
+    };
+    // Half files hold no 1e10, only infinity.
+    let half = |v: f32| {
+        f16::from_f32(if v.is_finite() {
+            v.clamp(-65504.0, 65504.0)
+        } else {
+            v
+        })
+    };
+    let tiles = Blocks::Tiles(Vec2(64, 48));
+    for (compression, blocks) in [
+        (Compression::ZIP16, Blocks::ScanLines),
+        (Compression::ZIP1, Blocks::ScanLines),
+        (Compression::Uncompressed, Blocks::ScanLines),
+        (Compression::ZIP16, tiles),
+    ] {
+        for halves in [true, false] {
+            let path = dir.path().join("broken.exr");
+            let encoding = Encoding {
+                compression,
+                blocks,
+                line_order: LineOrder::Increasing,
+            };
+            let attributes = LayerAttributes::default();
+            let written = if halves {
+                let pixels = SpecificChannels::rgba(|p| {
+                    let (r, g, b, a) = sample(p);
+                    (half(r), half(g), half(b), half(a))
+                });
+                Image::from_layer(Layer::new(size, attributes, encoding, pixels))
+                    .write()
+                    .to_file(&path)
+            } else {
+                let pixels = SpecificChannels::rgba(sample);
+                Image::from_layer(Layer::new(size, attributes, encoding, pixels))
+                    .write()
+                    .to_file(&path)
+            };
+            written.unwrap();
+            let frame = open(&path).decode_cpu(&FrameRequest::new(0)).unwrap();
+            for y in 0..size.1 {
+                for x in 0..size.0 {
+                    let got = frame.pixel_f32(x as u32, y as u32);
+                    let want = shown(Vec2(x, y));
+                    assert_eq!(got, want, "{compression:?} {halves} at {x}, {y}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn exr_image_is_the_root_rgba_like_ae() {
     use exr::prelude::{

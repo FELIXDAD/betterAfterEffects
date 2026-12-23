@@ -1,0 +1,98 @@
+//! NaN and infinity in float images, which renderers do write: a texture that
+//! held one passes it to whatever filters or blends that texel later. AE 26.2
+//! shows such a pixel black in 8 and 16 bits a channel, whichever of its
+//! colours it is in, or as that one colour alone where nothing but one plus
+//! infinity is in it. (In 32 bits it keeps NaN, which then shows as black and
+//! blackens all that a blur reaches: not followed.)
+
+use half::f16;
+
+/// Half floats of a row, RGBA in the machine's byte order, with every value
+/// finite afterwards. Nearly free where all of them are.
+pub(super) fn halves(row: &mut [[u8; 8]]) {
+    // A lane's exponent of all ones carries into its sign bit.
+    const EXPONENT: u64 = 0x7C00_7C00_7C00_7C00;
+    const ONE: u64 = 0x0400_0400_0400_0400;
+    const CARRY: u64 = 0x8000_8000_8000_8000;
+    let exponents = |px: &[u8; 8]| (u64::from_ne_bytes(*px) & EXPONENT) + ONE;
+    if row.iter().fold(0, |all, px| all | exponents(px)) & CARRY == 0 {
+        return;
+    }
+    for px in row.iter_mut().filter(|px| exponents(px) & CARRY != 0) {
+        let lane = |i: usize| f16::from_ne_bytes([px[2 * i], px[2 * i + 1]]);
+        let rgba = repaired([0, 1, 2, 3].map(lane));
+        for (to, v) in px.as_chunks_mut::<2>().0.iter_mut().zip(rgba) {
+            *to = v.to_ne_bytes();
+        }
+    }
+}
+
+/// The nearest half float, or `v` where it is no finite number: only what the
+/// file calls infinite is.
+pub(super) fn half(v: f32) -> f16 {
+    let most = f16::MAX.to_f32();
+    f16::from_f32(if v.is_finite() {
+        v.clamp(-most, most)
+    } else {
+        v
+    })
+}
+
+fn repaired([r, g, b, a]: [f16; 4]) -> [f16; 4] {
+    let alpha = match a {
+        a if a.is_finite() => a,
+        a if a == f16::INFINITY => f16::ONE,
+        _ => f16::ZERO,
+    };
+    let colors = [r, g, b];
+    let broken = colors.iter().filter(|c| !c.is_finite()).count();
+    let colors = colors.map(|c| {
+        let alone = broken == 1 && c == f16::INFINITY && a.is_finite() && a > f16::ZERO;
+        if alone { f16::MAX } else { f16::ZERO }
+    });
+    [colors[0], colors[1], colors[2], alpha]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn broken_pixels_come_out_as_in_ae() {
+        const I: f32 = f32::INFINITY;
+        const N: f32 = f32::NAN;
+        const M: f32 = 65504.0;
+        // The file's pixel, AE 26.2.1's in an 8-bit project (255 is `M`).
+        let cases = [
+            ([0.5, M, -M, 1.0], [0.5, M, -M, 1.0]),
+            ([I, 0.5, 0.5, 1.0], [M, 0.0, 0.0, 1.0]),
+            ([0.5, I, 0.5, 1.0], [0.0, M, 0.0, 1.0]),
+            ([0.5, 0.5, I, 1.0], [0.0, 0.0, M, 1.0]),
+            ([I, I, 0.5, 1.0], [0.0, 0.0, 0.0, 1.0]),
+            ([I, I, I, 1.0], [0.0, 0.0, 0.0, 1.0]),
+            ([I, 0.5, N, 1.0], [0.0, 0.0, 0.0, 1.0]),
+            ([I, -I, 0.5, 1.0], [0.0, 0.0, 0.0, 1.0]),
+            ([-I, 0.5, 0.5, 1.0], [0.0, 0.0, 0.0, 1.0]),
+            ([N, 0.2, 0.2, 0.5], [0.0, 0.0, 0.0, 0.5]),
+            ([N, N, N, 0.0], [0.0, 0.0, 0.0, 0.0]),
+            ([I, I, I, 0.0], [0.0, 0.0, 0.0, 0.0]),
+            ([0.5, 0.5, 0.5, I], [0.0, 0.0, 0.0, 1.0]),
+            ([0.5, 0.5, 0.5, -I], [0.0, 0.0, 0.0, 0.0]),
+            ([0.5, 0.5, 0.5, N], [0.0, 0.0, 0.0, 0.0]),
+            // Bright, not infinite: AE keeps these, a half float's most here.
+            ([70000.0, 1e10, -1e10, 1.0], [M, M, -M, 1.0]),
+        ];
+        let bytes = |px: [f32; 4]| -> [u8; 8] {
+            let lanes = px.map(|v| half(v).to_ne_bytes());
+            bytemuck::cast(lanes)
+        };
+        let (mut row, shown): (Vec<_>, Vec<_>) = cases
+            .map(|(file, shown)| (bytes(file), bytes(shown)))
+            .into_iter()
+            .unzip();
+        halves(&mut row);
+        for ((px, shown), (file, _)) in row.iter().zip(shown).zip(cases) {
+            assert_eq!(*px, shown, "{file:?}");
+        }
+    }
+}
