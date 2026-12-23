@@ -5,8 +5,8 @@ mod common;
 use bae_effects::get;
 use bae_model::{PrimPath, Value};
 use bae_render::{
-    IRect, LayerContent, MaskMode, OutputAlpha, RenderComp, RenderLayer, RenderMask, RenderRequest,
-    Renderer, Resolution, fixture::rect_path,
+    EffectParams, IRect, LayerContent, MaskMode, OutputAlpha, RenderComp, RenderLayer, RenderMask,
+    RenderRequest, Renderer, Resolution, fixture::rect_path,
 };
 
 use common::{F16, F32, Pixels, assert_close, context, instance, run, run_depth};
@@ -133,8 +133,8 @@ fn minimax_matches_a_direct_extremum_and_is_roi_invariant() {
         (4, false, 5),
         (1, true, 100),
     ] {
-        let extrema = |src: &Pixels, minimum: bool| {
-            Pixels::new(r, |x, y| {
+        let extrema = |src: &Pixels, minimum: bool, over: IRect| {
+            Pixels::new(over, |x, y| {
                 let mut a = if minimum { 1.0f32 } else { 0.0f32 };
                 for iy in y - radius..=y + radius {
                     for ix in x - radius..=x + radius {
@@ -149,9 +149,12 @@ fn minimax_matches_a_direct_extremum_and_is_roi_invariant() {
                 [0.5 * a, 0.25 * a, a, a]
             })
         };
-        let first = extrema(&input, matches!(op, 1 | 3));
+        // A maximum grows past the layer before the minimum after it (AE
+        // 26.2.1): the layer's edges stay where they are.
+        let over = if op == 4 { r.inflate(radius) } else { r };
+        let first = extrema(&input, matches!(op, 1 | 3), over);
         let want = if op >= 3 {
-            extrema(&first, op == 4)
+            extrema(&first, op == 4, r)
         } else {
             first
         };
@@ -175,6 +178,54 @@ fn minimax_matches_a_direct_extremum_and_is_roi_invariant() {
             );
         }
     }
+}
+
+/// Maximum grows a layer's alpha past its edges, by the radius in each
+/// direction it works in, black where only the alpha is asked for (AE 26.2.1,
+/// a 400 × 220 picture at radius 20: AE's preset Chip Foil starts so).
+#[test]
+fn minimax_and_the_choker_grow_past_the_layer() {
+    let Some(gpu) = context() else { return };
+    let r = IRect::from_size(40, 24);
+    let input = Pixels::new(r, |_, _| [0.25, 0.5, 0.75, 1.0]);
+    let around = r.inflate(12);
+    let grown = |name: &str, params: Vec<(u32, Value)>| {
+        let out = run(&gpu, F32, get(name).unwrap(), params, &input, around, 1.0);
+        (out.get(-5, -5), out.get(-5, 10), out.get(-9, 10))
+    };
+    let minimax = |channel, direction| {
+        let params = vec![
+            (1, Value::Int(2)),
+            (2, Value::Float(8.0)),
+            (3, Value::Int(channel)),
+            (4, Value::Int(direction)),
+        ];
+        grown("ADBE Minimax", params)
+    };
+    let (none, black) = ([0.0; 4], [0.0, 0.0, 0.0, 1.0]);
+    let full = [0.25, 0.5, 0.75, 1.0];
+    assert_eq!(minimax(6, 1), (black, black, none));
+    assert_eq!(minimax(6, 2), (none, black, none));
+    assert_eq!(minimax(2, 1), (full, full, none));
+    assert_eq!(minimax(1, 1), (none, none, none));
+    let (_, near, far) = grown("ADBE Simple Choker", vec![(2, Value::Float(-20.0))]);
+    assert!(near[3] > 0.9 && far[3] < 0.5, "{near:?} {far:?}");
+
+    let bounds = |channel| {
+        let effect = get("ADBE Minimax").unwrap().effect();
+        let params = vec![
+            (1, Value::Int(2)),
+            (2, Value::Float(8.0)),
+            (3, Value::Int(channel)),
+        ];
+        let fx = instance("ADBE Minimax", params);
+        let params = EffectParams {
+            layer_bounds: r,
+            ..EffectParams::new(&fx)
+        };
+        effect.output_bounds(&params, r)
+    };
+    assert_eq!((bounds(6), bounds(1)), (r.inflate(8), r));
 }
 
 #[test]
