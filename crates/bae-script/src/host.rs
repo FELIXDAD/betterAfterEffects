@@ -1287,6 +1287,10 @@ impl RunState<'_, '_, '_> {
                         "matchName": p.match_name,
                         "attr": bae_model::effect::param_attr(p.id),
                         "range": param_range(&p.kind),
+                        "menu": match &p.kind {
+                            bae_model::ParamKind::Popup { options } => json!(options),
+                            _ => Json::Null,
+                        },
                     })
                 })
                 .collect(),

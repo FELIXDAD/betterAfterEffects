@@ -600,6 +600,10 @@ impl Desktop {
         let mut queue = self.0.queue.lock();
         match op {
             "queueRunning" => return Ok(json!(queue.is_running())),
+            "queueStop" => {
+                queue.stop();
+                return Ok(Value::Null);
+            }
             "queueItems" => return Ok(scripting::items(&mut queue, stage, library)),
             "queueTemplates" => return Ok(scripting::template_names(library)),
             _ if queue.is_running() => return Err("render queue is running".into()),
@@ -619,6 +623,13 @@ impl Desktop {
                 .remove(id)
                 .then_some(Value::Null)
                 .ok_or_else(|| "invalid queue item".into()),
+            "queueSaveTemplate" => {
+                let store = self.0.templates.lock().unwrap().clone();
+                let store = store.ok_or("render templates are unavailable")?;
+                let name = args["name"].as_str().ok_or("expected a name")?;
+                let module = args["module"].as_u64().map(|n| n as usize);
+                scripting::save_template(&queue, &store, id, module, name)
+            }
             "queueDuplicate" => scripting::duplicate(&mut queue, id).map(|id| json!(id)),
             "queueAddOutput" => scripting::add_output(&mut queue, id).map(|n| json!(n)),
             "queueSet" => {
@@ -990,6 +1001,19 @@ impl bae_script::ScriptApplication for Desktop {
                     Err("a script session saves the project where it is (project.save() without a file)".into())
                 }
                 Some("save") => self.post(bae_ui::Invocation::new(bae_ui::action::ids::SAVE)),
+                Some("openLayer") => self.post(bae_ui::Invocation::with_params(
+                    crate::actions::ids::OPEN_LAYER,
+                    json!({"layer": args["args"]["layer"]}),
+                )),
+                Some("openFootage") => self.post(bae_ui::Invocation::with_params(
+                    crate::actions::ids::OPEN_LAYER_SOURCE,
+                    json!({"item": args["args"]["item"]}),
+                )),
+                Some("queueWindow") if args["args"]["show"] == false => Ok(Value::Null),
+                Some("queueWindow") => self.post(bae_ui::Invocation::with_params(
+                    bae_ui::action::ids::OPEN_PANEL,
+                    json!({"id": "render_queue"}),
+                )),
                 Some("purge") => self.post(bae_ui::Invocation::with_params(
                     "motion.edit.purge",
                     json!({"what": "all_memory"}),

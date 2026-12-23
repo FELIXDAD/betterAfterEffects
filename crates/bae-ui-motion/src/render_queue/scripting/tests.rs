@@ -183,6 +183,39 @@ fn render_settings_by_name() {
     );
 }
 
+/// An item's settings and an output module's kept as templates, and used on
+/// another; what is called when a status changes is the item's.
+#[test]
+fn settings_are_saved_as_templates() {
+    let mut app = queued();
+    let got = run(
+        &mut app,
+        r#"q.setSettings({"Resolution": "Half", "Skip Existing Files": true});
+           q.saveAsTemplate("Mine"); om.saveAsTemplate("Its"); q.saveAsTemplate("Mine");
+           function count(list, name) { var n = 0; for (var i = 0; i < list.length; i++) if (list[i] === name) n++; return n; }
+           var two = RQ.items.add(c), before = two.getSetting("Resolution");
+           two.applyTemplate("Mine"); two.outputModule(1).applyTemplate("Its");
+           function heard() { return 1; }
+           q.onStatusChanged = heard;
+           [count(q.templates, "Mine"), count(om.templates, "Its"), before === two.getSetting("Resolution"), two.getSetting("Resolution"), two.outputModule(1).name,
+            RQ.item(1).onStatusChanged === heard, two.onStatusChanged === undefined, RQ.stopRendering() === undefined || RQ.stopRendering() === null, RQ.pauseRendering(true) === undefined]"#,
+    );
+    check(
+        &got,
+        &json!([
+            1,
+            1,
+            false,
+            r#"({"x":2,"y":2})"#,
+            "Its",
+            true,
+            true,
+            true,
+            true
+        ]),
+    );
+}
+
 #[test]
 fn output_modules_have_their_ae_members() {
     let mut app = queued();

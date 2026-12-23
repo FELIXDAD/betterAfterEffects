@@ -39,6 +39,50 @@ fn app(dir: &Path) -> (App, String) {
     (app, names)
 }
 
+/// The colors of a Swatch Exchange file, as AE 26.2.1 gives them.
+#[test]
+fn swatch_files_are_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, names) = app(dir.path());
+    let mut file = b"ASEF".to_vec();
+    for n in [1u16, 0, 0, 4] {
+        file.extend(n.to_be_bytes());
+    }
+    let mut block = |kind: u16, name: &str, model: &[u8], values: &[f32]| {
+        let units: Vec<u16> = name.encode_utf16().chain([0]).collect();
+        let mut body = (units.len() as u16).to_be_bytes().to_vec();
+        body.extend(units.iter().flat_map(|u| u.to_be_bytes()));
+        body.extend(model);
+        body.extend(values.iter().flat_map(|v| v.to_be_bytes()));
+        file.extend(kind.to_be_bytes());
+        file.extend((body.len() as u32).to_be_bytes());
+        file.extend(body);
+    };
+    block(0xc001, "Set", b"", &[]);
+    block(1, "红", b"RGB ", &[1.0, 0.25, 0.0]);
+    block(1, "Ink", b"CMYK", &[0.5, 0.125, 0.0, 1.0]);
+    block(1, "Lab", b"LAB ", &[0.5, 20.0, -30.0]);
+    std::fs::write(dir.path().join("t.ase"), file).unwrap();
+    let got = app.run(&format!(
+        r#"{names} var s = app.parseSwatchFile(f("t.ase"));
+           [s.majorVersion, s.minorVersion, s.values, app.parseSwatchFile(f("plain.png")) === undefined, no(function () {{ app.parseSwatchFile("x"); }})]"#
+    ));
+    check(
+        &got,
+        &json!([
+            1,
+            0,
+            [
+                {"name": "红", "type": "RGB", "r": 1, "g": 0.25, "b": 0},
+                {"name": "Ink", "type": "CMYK", "c": 0.5, "m": 0.125, "y": 0, "k": 1},
+                {"name": "Lab", "type": "LAB", "L": 0.5, "a": 20, "b": -30}
+            ],
+            true,
+            "Unable to call “parseSwatchFile” because of parameter 1. x is not a file or folder object."
+        ]),
+    );
+}
+
 /// A Photoshop file comes in as a composition of its layers, in a folder of
 /// their own: the layers as large as the file, or cropped (AE 26.2.1).
 #[test]

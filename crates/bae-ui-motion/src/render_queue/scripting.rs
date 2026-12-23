@@ -512,6 +512,28 @@ fn write_to(output: &mut QueueOutput, path: &str) {
 
 /// `RenderQueueItem.duplicate()`: the copy's id. It has no output file yet,
 /// but its other settings.
+/// The item's render settings, or the settings of output module `module`, as
+/// the template `name`.
+pub(crate) fn save_template(
+    queue: &RenderQueue,
+    store: &templates::Store,
+    id: u64,
+    module: Option<usize>,
+    name: &str,
+) -> Result<Value> {
+    let item = queue.items().iter().find(|i| i.id == id);
+    let item = item.ok_or("invalid queue item")?;
+    let template = match module {
+        None => templates::Template::Render(templates::Render::capture(item)),
+        Some(index) => {
+            let module = item.outputs.get(index).ok_or("invalid output module")?;
+            templates::Template::Output(templates::Output::capture(module))
+        }
+    };
+    store.save(name, &template)?;
+    Ok(Value::Null)
+}
+
 pub(crate) fn duplicate(queue: &mut RenderQueue, id: u64) -> Result<u64> {
     let copy = queue.next_id;
     queue.duplicate(id, true);
