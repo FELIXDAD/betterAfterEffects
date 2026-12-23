@@ -326,13 +326,16 @@ fn scene() -> Stage {
                 .set(
                     &mask,
                     "path",
-                    Value::Bezier(BezierPath {
-                        vertices: vec![[0.0, 0.0], [100.0, 0.0], [100.0, 50.0], [0.0, 50.0]],
-                        in_tangents: vec![[0.0; 2]; 4],
-                        out_tangents: vec![[0.0; 2]; 4],
-                        closed: true,
-                        feather: Vec::new(),
-                    }.into()),
+                    Value::Bezier(
+                        BezierPath {
+                            vertices: vec![[0.0, 0.0], [100.0, 0.0], [100.0, 50.0], [0.0, 50.0]],
+                            in_tangents: vec![[0.0; 2]; 4],
+                            out_tangents: vec![[0.0; 2]; 4],
+                            closed: true,
+                            feather: Vec::new(),
+                        }
+                        .into(),
+                    ),
                 )
                 .prim(&format!("{anim}/markers"), PrimType::FOLDER);
             b.marker(&anim, "m1", 0.5, "m1", 0.0);

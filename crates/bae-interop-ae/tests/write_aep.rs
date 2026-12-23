@@ -222,13 +222,16 @@ fn expression_marker_mask_effect_and_text_survive_binary_encoding() {
         PrimType::MASK,
         vec![(
             "ae:ADBE_Mask_Shape",
-            Value::Bezier(BezierPath {
-                vertices: vec![[2., 2.], [70., 8.], [40., 52.]],
-                in_tangents: vec![[0., 0.]; 3],
-                out_tangents: vec![[0., 0.]; 3],
-                closed: true,
-                feather: vec![],
-            }.into()),
+            Value::Bezier(
+                BezierPath {
+                    vertices: vec![[2., 2.], [70., 8.], [40., 52.]],
+                    in_tangents: vec![[0., 0.]; 3],
+                    out_tangents: vec![[0., 0.]; 3],
+                    closed: true,
+                    feather: vec![],
+                }
+                .into(),
+            ),
         )],
     );
     l.children.push(group("masks", mask));
