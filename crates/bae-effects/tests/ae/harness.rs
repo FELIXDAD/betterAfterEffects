@@ -10,7 +10,9 @@ use bae_gpu::GpuContext;
 use bae_gpu::wgpu;
 use bae_model::{BezierPath, PrimPath, Time, Value};
 use bae_render::{
-    EffectParams, GpuImage, IRect, ImageAlpha, RenderEffect, blend::MaskMode, effect::MaskSelect,
+    EffectParams, GpuImage, IRect, ImageAlpha, RenderEffect,
+    blend::MaskMode,
+    effect::{MaskSelect, ParameterSample},
     input::RenderMask,
 };
 
@@ -449,6 +451,15 @@ pub fn render_with_maps(
         .into_iter()
         .map(|time| (time, sample(time)))
         .collect();
+    let samples: Vec<_> = fx
+        .effect()
+        .parameter_times(&p)
+        .into_iter()
+        .map(|time| ParameterSample {
+            time,
+            values: sample(time).params,
+        })
+        .collect();
     let selected: Vec<_> = match fx.effect().path_dependencies(&p) {
         Some(MaskSelect::One(path)) => mask_paths
             .into_iter()
@@ -459,6 +470,7 @@ pub fn render_with_maps(
     };
     let p = EffectParams {
         history: &history,
+        parameter_samples: &samples,
         mask_paths: &selected,
         ..p
     };
