@@ -67,6 +67,11 @@ pub(crate) fn count_drawn_onto() {
 }
 
 thread_local! {
+    /// Temporary: the textures made with [`with_leftovers`].
+    pub static MADE: std::cell::RefCell<Vec<wgpu::Texture>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+thread_local! {
     static LEFTOVERS: std::cell::RefCell<Option<Leftovers>> =
         const { std::cell::RefCell::new(None) };
 }
@@ -103,6 +108,7 @@ pub(crate) fn leftovers() -> Option<Leftovers> {
 impl Leftovers {
     /// Fills `texture`, before anything recorded so far runs: it has to be new.
     pub fn fill(&self, texture: &wgpu::Texture) {
+        MADE.with(|m| m.borrow_mut().push(texture.clone()));
         let format = texture.format();
         let texel = format.block_copy_size(None).unwrap_or(8) as usize;
         let channels = usize::from(format.components());
