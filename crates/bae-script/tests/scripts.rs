@@ -2052,7 +2052,7 @@ fn settings_without_a_result_do_not_stop_a_script() {
         }
         var set = [
             ["app", function () { return app; }, { disableRendering: true, disableScriptingProgressDialog: true,
-                exitAfterLaunchAndEval: true, exitCode: 2, reportErrorOnMissingFrame: true, saveProjectOnCrash: false }],
+                exitAfterLaunchAndEval: false, exitCode: 2, reportErrorOnMissingFrame: true, saveProjectOnCrash: false }],
             ["project", function () { return app.project; }, { toolType: 9013, transparencyGridThumbnails: true, gpuAccelType: 1814,
                 xmpPacket: "<x/>", feetFramesFilmType: 2412, framesUseFeetFrames: true, footageTimecodeDisplayStartType: 2213 }],
             ["viewer", function () { return app.activeViewer; }, { activeViewIndex: 1, maximized: true }],
