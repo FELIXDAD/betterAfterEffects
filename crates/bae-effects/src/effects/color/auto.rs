@@ -160,7 +160,7 @@ impl Effect for Auto {
         if self.mode == Mode::Equalize {
             return Vec::new();
         }
-        Smoothing::new(p, v.f(1), v.b(2)).dependencies()
+        Smoothing::new(p, v.f(1)).dependencies()
     }
 
     fn render(
@@ -213,7 +213,7 @@ impl TargetEffect for Auto {
         let map = if temporal {
             // AE's Scene Detect changes nothing: another scene has hardly
             // anything in common with this one.
-            let smoothing = Smoothing::new(p, v.f(1), false);
+            let smoothing = Smoothing::new(p, v.f(1));
             let map = smoothing.follow(target, own, |target, frame| {
                 image_grid::image_coords(&mut u, 0, frame, grid);
                 mapping(target, &u, frame, snap, temporal, color)
@@ -277,6 +277,7 @@ fn mapping(
         width: if snap { 256 } else { own },
         histogram,
         histogram_at: own,
+        apart: 1.,
     })
 }
 

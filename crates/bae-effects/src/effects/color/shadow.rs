@@ -1,4 +1,4 @@
-use super::temporal_stats::Smoothing;
+use super::temporal_stats::{Levels, Smoothing};
 use crate::blur::{self, Edge};
 use crate::catalog::DefBuilder;
 use crate::gpu::UniformWriter;
@@ -178,7 +178,7 @@ impl Effect for ShadowHighlight {
         if !v.b(1) || v.f(16) >= 100. {
             return Vec::new();
         }
-        Smoothing::new(p, v.f(4), v.b(5)).dependencies()
+        Smoothing::new(p, v.f(4)).dependencies()
     }
 
     fn render(
@@ -269,20 +269,30 @@ impl ShadowHighlight {
             around(target, 10)?
         };
         let counted = v.b(1) || v.f(13) > 0. || v.f(14) > 0.;
-        u.u32(88, u32::from(counted));
+        let smooths = v.b(1) && v.f(4) > 0.;
+        u.u32(88, u32::from(counted) + u32::from(smooths));
         u.u32(92, u32::from(v.f(8) == v.f(10)));
-        let stats = if counted {
-            statistics(target, &u, &input)?
+        let stats = if smooths {
+            let own = statistics(target, &u, &input, 258)?;
+            let levels = |of: &GpuImage| Levels {
+                map: of.clone(),
+                width: 1,
+                histogram: of.clone(),
+                histogram_at: 2,
+                apart: 0.5,
+            };
+            let smoothing = Smoothing::new(p, v.f(4));
+            let amounts = smoothing.follow(target, levels(&own), |target, frame| {
+                let frame = crate::common::premultiplied(target, frame)?;
+                Ok(levels(&statistics(target, &u, &frame, 258)?))
+            })?;
+            let stats = target.allocate(IRect::from_size(1, 1), 1.)?;
+            super::dispatch(target, "smoothed", &u, &[&own, &amounts], &stats, [8, 8])?;
+            stats
+        } else if counted {
+            statistics(target, &u, &input, 1)?
         } else {
             input.clone()
-        };
-        let stats = if v.b(1) && v.f(4) > 0. {
-            Smoothing::new(p, v.f(4), v.b(5)).blend(target, &input, stats, |target, frame| {
-                let frame = crate::common::premultiplied(target, frame)?;
-                statistics(target, &u, &frame)
-            })?
-        } else {
-            stats
         };
         super::dispatch(
             target,
@@ -296,15 +306,17 @@ impl ShadowHighlight {
     }
 }
 
-/// The levels the clips cut at and the automatic amounts (`percentiles`).
+/// The levels the clips cut at and the automatic amounts, in `texels` texels
+/// (`percentiles`).
 fn statistics(
     target: &mut dyn EffectTarget,
     u: &UniformWriter,
     input: &GpuImage,
+    texels: u32,
 ) -> Result<GpuImage, RenderError> {
     // Four histograms side by side (`shadow.wgsl`).
     let bins = target.allocate(IRect::from_size(256, 256), 1.)?;
-    let stats = target.allocate(IRect::from_size(1, 1), 1.)?;
+    let stats = target.allocate(IRect::from_size(texels, 1), 1.)?;
     let [width, height] = input.texel_size();
     let mut u = u.clone();
     u.u32(8, width).u32(12, height);

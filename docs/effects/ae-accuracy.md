@@ -197,7 +197,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | PS Arbitrary Map | `ADBE PS Arbitrary Map` | — | 没有 |
 | Photo Filter | `ADBE PhotoFilterPS` | 声明式（逐像素） | 有对照 3 组，最大差 8 / 平均差 0.85（有偏差） |
 | Selective Color | `ADBE SelectiveColor` | 声明式（逐像素） | 有对照 22 组，最大差 2 / 平均差 0.45（一致） |
-| Shadow/Highlight | `ADBE ShadowHighlight` | Rust | 有对照 32 组：算法照 AE 量出来的，平均差多在 1–2，最大差 4–28；修剪开到 12% / 20% 时溢出的颜色差得多；瞬时平滑的规则和 AE 不同 |
+| Shadow/Highlight | `ADBE ShadowHighlight` | Rust | 有对照 32 组：算法照 AE 量出来的，平均差多在 1–2，最大差 4–28；修剪开到 12% / 20% 时溢出的颜色差得多；瞬时平滑的走法和 AE 一样，但每一帧用自己的自动数量：AE 把别的帧都当成最大的 65，静止的画面一开平滑就变得最亮，这一点没有照做 |
 | Tint | `ADBE Tint` | 声明式（逐像素） | 有对照 5 组（含 16/32 bpc、软 alpha），最大差 1（一致） |
 | Tritone | `ADBE Tritone` | 声明式（逐像素） | 有对照 1 组，最大差 2 / 平均差 0.50（一致） |
 | Vibrance | `ADBE Vibrance` | 声明式（逐像素） | 有对照 2 组，最大差 8 / 平均差 1.07（有偏差） |
