@@ -3656,10 +3656,21 @@ impl Builder<'_, '_> {
                 ..params
             };
             let input = bounds_chain.last_mut().expect("starts with the content");
-            let from_ink = (*input != uncropped && !effect.uses_comp_layers())
-                .then(|| effect.ink_output(&params, *input))
-                .flatten();
-            let output = effect.output_bounds(&params, uncropped);
+            let from_ink = if *input == uncropped {
+                None
+            } else if effect.gets_only_ink() {
+                // (Without any pixels: a plug-in that makes its own picture still does.)
+                (!input.is_empty()).then(|| effect.output_bounds(&params, *input))
+            } else if effect.uses_comp_layers() {
+                None
+            } else {
+                effect.ink_output(&params, *input)
+            };
+            let output = match from_ink {
+                // Not asked twice what it covers.
+                Some(bounds) if effect.gets_only_ink() => uncropped.union(&bounds),
+                _ => effect.output_bounds(&params, uncropped),
+            };
             let drawn = match from_ink {
                 Some(_) if input.is_empty() => IRect::EMPTY,
                 Some(bounds) => bounds.intersect(&output),
