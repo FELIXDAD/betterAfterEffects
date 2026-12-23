@@ -125,6 +125,13 @@ pub fn system_fonts() -> SharedFonts {
     FONTS.clone()
 }
 
+/// Glyphs a font may have of its own: small capitals, Arabic-Indic digits.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct OwnGlyphs {
+    pub(crate) small_caps: bool,
+    pub(crate) hindi_digits: bool,
+}
+
 /// Font database plus the reusable layout scratch space.
 ///
 /// Not thread-safe; keep one per thread or behind a lock. Creating one scans the
@@ -135,9 +142,8 @@ pub struct FontSystem {
     locale: String,
     /// Stored name (lowercase) → resolution.
     resolved: FxHashMap<String, FontMatch>,
-    /// Stored name → whether the font has small capitals of its own
-    /// ([`Self::has_small_caps`]).
-    small_caps: FxHashMap<String, bool>,
+    /// Stored name → what the font has of its own ([`Self::has`]).
+    own: FxHashMap<String, OwnGlyphs>,
     /// Lowercase PostScript name → face, built on the first miss of the
     /// family-name heuristic.
     postscript_index: Option<FxHashMap<String, FontFace>>,
@@ -267,7 +273,7 @@ impl FontSystem {
             lcx: LayoutContext::new(),
             locale: DEFAULT_LOCALE.to_owned(),
             resolved: FxHashMap::default(),
-            small_caps: FxHashMap::default(),
+            own: FxHashMap::default(),
             postscript_index: None,
             project_fonts: 0,
             substitutes: FxHashMap::default(),
@@ -288,7 +294,7 @@ impl FontSystem {
             self.system_scan = Some(scans);
             self.project_fonts = 0;
             self.resolved.clear();
-            self.small_caps.clear();
+            self.own.clear();
             self.postscript_index = None;
             self.substitutes.clear();
             self.forget_shaped();
@@ -302,7 +308,7 @@ impl FontSystem {
             self.fcx.collection.register_fonts(data, None);
         }
         self.resolved.clear();
-        self.small_caps.clear();
+        self.own.clear();
         self.postscript_index = None;
         self.substitutes.clear();
         self.forget_shaped();
@@ -411,7 +417,7 @@ impl FontSystem {
         let blob = Blob::new(Arc::new(data));
         let registered = self.fcx.collection.register_fonts(blob, None);
         self.resolved.clear();
-        self.small_caps.clear();
+        self.own.clear();
         self.postscript_index = None;
         self.substitutes.clear();
         self.forget_shaped();
@@ -567,22 +573,22 @@ impl FontSystem {
         None
     }
 
-    /// Whether the face `name` resolves to has small capitals of its own.
-    /// Asked for every small letter: the answer is kept.
-    pub(crate) fn has_small_caps(&mut self, name: &str) -> bool {
+    /// What the face `name` resolves to has of its own. Asked for every small
+    /// letter: the answer is kept.
+    pub(crate) fn own_glyphs(&mut self, name: &str) -> OwnGlyphs {
         self.sync_fonts();
-        if let Some(known) = self.small_caps.get(name) {
+        if let Some(known) = self.own.get(name) {
             return *known;
         }
-        let known = self.reads_small_caps(name);
-        self.small_caps.insert(name.to_owned(), known);
+        let known = self.reads_own_glyphs(name);
+        self.own.insert(name.to_owned(), known);
         known
     }
 
-    fn reads_small_caps(&mut self, name: &str) -> bool {
-        use skrifa::raw::TableProvider;
+    fn reads_own_glyphs(&mut self, name: &str) -> OwnGlyphs {
+        use skrifa::{MetadataProvider, raw::TableProvider};
         let FontMatch::Found(face) = self.resolve(name) else {
-            return false;
+            return OwnGlyphs::default();
         };
         let info = self.fcx.collection.family_by_name(&face.family);
         let fonts = info.iter().flat_map(|info| info.fonts());
@@ -598,12 +604,15 @@ impl FontSystem {
             let font = skrifa::FontRef::from_index(data, font.index()).ok();
             let gsub = font.as_ref().and_then(|f| f.gsub().ok());
             let features = gsub.as_ref().and_then(|g| g.feature_list().ok());
-            return features.is_some_and(|f| {
-                let mut tags = f.feature_records().iter().map(|r| r.feature_tag());
-                tags.any(|tag| tag == skrifa::Tag::new(b"smcp"))
-            });
+            return OwnGlyphs {
+                small_caps: features.is_some_and(|f| {
+                    let mut tags = f.feature_records().iter().map(|r| r.feature_tag());
+                    tags.any(|tag| tag == skrifa::Tag::new(b"smcp"))
+                }),
+                hindi_digits: font.is_some_and(|f| f.charmap().map('\u{660}').is_some()),
+            };
         }
-        false
+        OwnGlyphs::default()
     }
 
     /// The variation axes of the face `name` resolves to (Animate Text >

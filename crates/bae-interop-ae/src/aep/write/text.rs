@@ -46,6 +46,37 @@ fn runs<'a, T>(
     Ok(result)
 }
 
+/// [`runs`] of the paragraphs, one for each: AE takes a longer one for a
+/// single paragraph and lays its text out in one line.
+fn paragraphs(d: &TextDocument) -> Result<Vec<(&bae_model::ParagraphStyle, usize)>> {
+    let mut left = d
+        .text
+        .split_inclusive(['\r', '\n'])
+        .map(|p| p.encode_utf16().count())
+        .collect::<std::collections::VecDeque<_>>();
+    // The carriage return at the end belongs to the last one.
+    match left.back_mut().filter(|_| !d.text.ends_with(['\r', '\n'])) {
+        Some(last) => *last += 1,
+        None => left.push_back(1),
+    }
+    let mut out = Vec::new();
+    for (style, mut n) in runs(&d.text, &d.paragraph, &d.paragraphs)? {
+        while n > 0 {
+            let Some(paragraph) = left.front_mut() else {
+                break;
+            };
+            let part = n.min(*paragraph);
+            out.push((style, part));
+            n -= part;
+            *paragraph -= part;
+            if *paragraph == 0 {
+                left.pop_front();
+            }
+        }
+    }
+    Ok(out)
+}
+
 fn frame(out: &mut Vec<u8>, d: &TextDocument) {
     out.extend(b"<< /0 << ");
     if let Some([w, h]) = d.box_size {
@@ -109,7 +140,7 @@ fn engine(docs: &[&TextDocument]) -> Result<Vec<u8>> {
         let text = d.text.replace('\n', "\r") + "\r";
         literal(&mut out, &text);
         out.extend(b" /5 << /0 [ ");
-        for (p, n) in runs(&d.text, &d.paragraph, &d.paragraphs)? {
+        for (p, n) in paragraphs(d)? {
             let align = match p.justification.as_str() {
                 "right" => 1,
                 "center" => 2,
@@ -120,7 +151,20 @@ fn engine(docs: &[&TextDocument]) -> Result<Vec<u8>> {
                 _ => 0,
             };
             out.extend(b"<< /0 << /0 << /0 (\xfe\xff)");
-            write!(out," /5 << /0 {align} /1 {:.6} /2 {:.6} /3 {:.6} /4 {:.6} /5 {:.6} /6 1 /7 1.2 >> /6 0 >> >> /1 {n} >> ",p.first_line_indent,p.left_indent,p.right_indent,p.space_before,p.space_after).expect("buffer");
+            write!(
+                out,
+                " /5 << /0 {align} /1 {:.6} /2 {:.6} /3 {:.6} /4 {:.6} /5 {:.6} /6 1 /7 1.2 \
+                 /8 {} /21 {} /29 {} >> /6 0 >> >> /1 {n} >> ",
+                p.first_line_indent,
+                p.left_indent,
+                p.right_indent,
+                p.space_before,
+                p.space_after,
+                u8::from(p.top_leading),
+                p.hanging_punctuation,
+                p.every_line,
+            )
+            .expect("buffer");
         }
         out.extend(b"] >> /6 << /0 [ ");
         for (s, n) in runs(&d.text, &d.style, &d.runs)? {
@@ -165,10 +209,19 @@ fn engine(docs: &[&TextDocument]) -> Result<Vec<u8>> {
                 bae_model::BaselineDirection::Default => 2,
                 bae_model::BaselineDirection::TateChuYoko => 3,
             };
+            let kern = match s.auto_kern {
+                bae_model::AutoKern::None => 0,
+                bae_model::AutoKern::Metrics => 1,
+                bae_model::AutoKern::Optical => 2,
+            };
             let tsume = s.tsume / 100.;
+            let digits = if s.hindi_digits { 2 } else { 0 };
+            // Without them AE has its ligatures and Every-line Composer on.
             write!(
                 out,
-                " /12 {caps} /13 {baseline} /35 {direction} /36 {tsume:.6}"
+                " /11 {kern} /12 {caps} /13 {baseline} /18 {} /35 {direction} /36 {tsume:.6} \
+                 /52 {} /70 {digits}",
+                s.ligatures, s.no_break
             )
             .expect("buffer");
             for (id, [r, g, b, a]) in [
@@ -313,5 +366,37 @@ impl Chunks {
         text.subgroup("ADBE Text Animators", animators);
         self.subgroup("ADBE Text Properties", text);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// AE makes one line of the paragraphs that have a run in common.
+    #[test]
+    fn each_paragraph_has_a_run_of_its_own() {
+        let lengths = |d: &TextDocument| -> Vec<usize> {
+            paragraphs(d).unwrap().iter().map(|(_, n)| *n).collect()
+        };
+        let mut d = TextDocument::new("", "Arial", 10.);
+        for (text, runs) in [
+            ("", vec![1]),
+            ("one", vec![4]),
+            ("one\ntwo", vec![4, 4]),
+            ("one\r\rtwo\r", vec![4, 1, 4, 1]),
+            // In UTF-16; a soft return ends no paragraph.
+            ("\u{1f600}\n\u{3}b", vec![3, 3]),
+        ] {
+            d.text = text.into();
+            assert_eq!(lengths(&d), runs, "{text:?}");
+        }
+        // Styles that change with a paragraph.
+        d.text = "one\ntwo\nthree".into();
+        d.edit_paragraphs(4..5, |p| p.justification = "right".into());
+        assert_eq!(lengths(&d), [4, 4, 6]);
+        let styles = paragraphs(&d).unwrap();
+        let styles: Vec<_> = styles.iter().map(|(p, _)| &*p.justification).collect();
+        assert_eq!(styles, ["left", "right", "left"]);
     }
 }
