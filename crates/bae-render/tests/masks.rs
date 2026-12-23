@@ -101,10 +101,11 @@ fn assert_alpha(img: &Image, x: u32, y: u32, expected: f64, tol: i32, what: &str
     );
 }
 
-/// AE-CMP-038 accumulation for per-mask values `m` (top first).
+/// AE-CMP-038 accumulation for per-mask values `m` (top first). (A first mask
+/// that subtracts is an inverted one that adds.)
 fn combine(modes: &[MaskMode], m: &[f64]) -> f64 {
     let mut acc = match modes[0] {
-        MaskMode::Subtract | MaskMode::Intersect | MaskMode::Darken => 1.0,
+        MaskMode::Intersect | MaskMode::Darken => 1.0,
         _ => 0.0,
     };
     for (mode, m) in modes.iter().zip(m) {
@@ -164,7 +165,9 @@ fn rect_mask_is_pixel_exact_and_half_pixel_edges_are_half_covered() {
     );
     let img = render(&mut r, &comp, &req);
     assert_alpha(&img, 20, 20, 0.5, 1, "left edge");
-    assert_alpha(&img, 59, 20, 0.5, 1, "right edge");
+    // Of 16 cells across, the one the line is on counts to the right and below
+    // of the mask, not to the left and above (AE 26.2.1).
+    assert_alpha(&img, 59, 20, 9.0 / 16.0, 1, "right edge");
     assert_alpha(&img, 40, 10, 0.5, 1, "top edge");
     assert_alpha(&img, 20, 10, 0.25, 1, "corner");
     assert_alpha(&img, 21, 11, 1.0, 0, "inside");
@@ -215,7 +218,13 @@ fn every_mode_alone_and_after_a_partial_add_mask() {
         mb.opacity = 0.5;
         let img = render(&mut r, &masked_comp(80, 80, vec![mb.clone()]), &req);
         for (x, y) in probes {
-            let want = combine(&[mode], &[0.5 * inside(x, y, rb)]);
+            let b = inside(x, y, rb);
+            // Taken away first of all: half of the rest stays, nothing inside
+            // (AE 26.2.1).
+            let want = match mode {
+                MaskMode::Subtract => 0.5 * (1.0 - b),
+                mode => combine(&[mode], &[0.5 * b]),
+            };
             assert_alpha(&img, x, y, want, 1, &format!("{mode:?} alone"));
         }
         // Below a 60 % Add mask A (exercises the accumulator and blend states).
@@ -536,11 +545,12 @@ fn feather_is_a_bell_centred_on_the_edge_per_axis() {
 }
 
 #[test]
-fn feather_stops_at_the_layer_frame() {
+fn a_feather_leaves_the_layers_own_edge_alone() {
     let Some(gpu) = gpu() else { return };
     let mut r = Renderer::new(gpu);
-    // A mask covering the whole solid and more: the feather reads transparent
-    // pixels outside the layer, so the layer's own edge softens (AE-CMP-041).
+    // A mask covering the whole solid and more: only the mask's edges are
+    // feathered, where they are, and the layer ends as it does without one
+    // (AE 26.2.1; AE-CMP-041).
     let mut m = mask(MaskMode::Add, rect_path(-50.0, -50.0, 150.0, 150.0));
     m.feather = [20.0, 20.0];
     let mut comp = RenderComp::new(p("/comps/main"), 200, 200);
@@ -548,12 +558,9 @@ fn feather_stops_at_the_layer_frame() {
     l.masks = vec![m];
     comp.layers.push(l);
     let img = render(&mut r, &comp, &RenderRequest::default());
-    let sigma = feather_sigma(20.0);
-    // Layer x = 0 (comp x = 50): the bell of the frame edge, ≈ half.
-    let edge = 1.0 - feathered_step(0, 0.0, sigma);
-    assert_alpha(&img, 50, 100, edge, 2, "layer edge");
+    assert_alpha(&img, 50, 100, 1.0, 0, "layer edge");
     assert_alpha(&img, 100, 100, 1.0, 1, "layer centre");
-    assert_alpha(&img, 40, 100, 0.0, 0, "outside the layer");
+    assert_alpha(&img, 49, 100, 0.0, 0, "outside the layer");
 }
 
 #[test]
@@ -1205,9 +1212,9 @@ fn a_layer_crossing_the_view_edge_redraws_its_mask_only_at_grid_lines() {
         comp
     };
     let mut drawn = Vec::new();
-    // The view cuts the layer at layer x 130 to 161 (and 330 to 361).
+    // The view cuts the layer at layer x 133 to 164 (and 333 to 364).
     for i in 0..32 {
-        let x = -130.0 - f64::from(i);
+        let x = -133.0 - f64::from(i);
         let comp = comp_at(x);
         let (frame, stats) = texels(&mut r, &comp);
         drawn.push(stats.masks_drawn);

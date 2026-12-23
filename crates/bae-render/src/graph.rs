@@ -3807,13 +3807,18 @@ impl Builder<'_, '_> {
         } else if vector {
             (on_grid(density), on_grid(density))
         } else if collapses(layer) {
-            // Not on the comp's pixels: a finer raster, averaged over them.
-            (on_grid(2.0 * density), 1.0 / density)
+            (on_grid(density), 1.0 / density)
         } else {
-            // (Of the resolution shown.) A layer scaled down shows the average
-            // of its pixels; of one much smaller, that of a few squares of them.
-            let shown = (3.0 * density * scale).min(1.0);
-            (scale * on_grid(shown), scale)
+            // Of the resolution shown. A layer scaled down shows the average of
+            // its pixels: so many of them to a texel that it averages one to
+            // two texels.
+            let shown = density * scale;
+            let texel = if shown < 1.0 {
+                (1.0 / shown + 1e-6).log2().floor().exp2()
+            } else {
+                1.0
+            };
+            (scale * texel, scale)
         };
         // The masks of a layer the view cuts off are planned for the whole
         // layer and drawn only where it shows ([`MaskStack::plan`]): the
@@ -3823,9 +3828,6 @@ impl Builder<'_, '_> {
         let region = roi_px.inflate(margin);
         let full = roi_px.union(&content.round_out()).inflate(margin);
         let full = crate::mask::on_texels(full, ps);
-        // Raster layers feather inside their frame only (AE-CMP-041); vector
-        // content (shapes, text) is continuously rasterised and has no frame.
-        let frame = (!vector).then_some(content);
         let mut h = FxHasher::default();
         "mask".hash(&mut h);
         unit.to_bits().hash(&mut h);
@@ -3833,13 +3835,12 @@ impl Builder<'_, '_> {
         stack.hash_into(&mut h);
         (region, full).hash(&mut h);
         ps.to_bits().hash(&mut h);
-        frame.map(|f| rect_bits(&f)).hash(&mut h);
         let key = h.finish();
         let value = stack.output_value();
         if let Some(&node) = self.dedup.get(&key) {
             return MaskRef { node, value };
         }
-        let node = stack.plan(&layer.path, full, region, ps, unit, frame);
+        let node = stack.plan(&layer.path, full, region, ps, unit, None);
         let pixel_scale = node.pixel_scale;
         let rect = units(&node.rect.to_rect(), pixel_scale);
         let node = self.push(Node {

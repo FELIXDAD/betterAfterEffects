@@ -695,10 +695,13 @@
   if active is empty: M = 1
   else:
     first = active[0]
-    acc = (first.mode in {Subtract, Intersect, Darken}) ? 1 : 0      # Darken: UNVERIFIED
+    # A first mask that subtracts is an inverted one that adds: with an opacity of
+    # 50 % half of what is outside stays, and nothing inside (AE 26.2.1, #1148).
+    if first.mode == Subtract: first = Add, inverted the other way
+    acc = (first.mode in {Intersect, Darken}) ? 1 : 0                # AE 26.2.1
     for mask in active:
       m = mask_value(mask)
-      Add:        acc = acc + m - acc*m            # union (source-over); UNVERIFIED vs min(1, acc+m)
+      Add:        acc = acc + m - acc*m            # union (source-over), AE 26.2.1
       Subtract:   acc = acc * (1 - m)
       Intersect:  acc = acc * m
       Lighten:    acc = max(acc, m)
@@ -746,8 +749,8 @@
 - **What it does:** Softens the mask edge with a Gaussian-like falloff, separately in x and y, straddling the path half inside and half outside.
 - **Exact semantics:**
   - Value `[fx, fy]` in layer pixels; both ≥ 0. Feather width `f` is centred on the (expanded) edge: e.g. f = 25 → ~12.5 px inside and ~12.5 px outside (Adobe help).
-  - Profile: opacity varies "according to a Gaussian distribution", so the influence extends slightly beyond the nominal width (Adobe help). Best implementation: blur the hard (anti-aliased) coverage with a separable Gaussian, `sigma_x = k * fx`, `sigma_y = k * fy`. UNVERIFIED `k` for AE: Skottie uses `k = 0.38` (`kFeatherToSigma` in `modules/skottie/src/Layer.cpp`, its empirical match to AE); a pure "99 % within f/2" Gaussian would be `k ≈ 0.19`. BAE default: `k = 0.38` until golden-tested.
-  - Feathering is computed only within the layer's dimensions: coverage outside the layer frame is not available, so a feather that reaches the layer edge is cut abruptly (Adobe help). The blur uses transparent (decal) borders, not edge clamping.
+  - Profile (measured in AE 26.2.1, a straight edge at 17 feathers from 1 to 120 px, #1148): three boxes in a row, i.e. a quadratic B-spline, not a true Gaussian. Its standard deviation is `0.3694 * f + 0.533` px of the raster the mask is drawn on; below 3 px the boxes are whole pixels (0.764 at 1, 1.149 at 2, 1.641 at 3). BAE's edge is AE's to 2 levels of 255 on average, 4 at most. X and Y are independent.
+  - The layer's own edge stays as it is (AE 26.2.1, #1148): a mask reaching beyond the layer is feathered along the mask's edges, also outside the layer, and the layer cuts the result off. Only the mask's edges soften, never the layer's.
   - Feather is in layer space, so it scales with the layer's Scale when the layer is transformed afterwards (raster pipeline); downsampled previews scale it by the resolution factor (AE-CMP-062 Resolution downsampling).
   - 0 feather → hard anti-aliased edge (Best quality) or aliased (Draft, UNVERIFIED).
 - **Priority:** P0
@@ -758,6 +761,7 @@
 
 - **What it does:** Chooses the shape of the feather ramp: Smooth (default) or Linear.
 - **Exact semantics:**
+  - Without variable-width feather points Linear gives the same picture as Smooth (AE 26.2.1, 12 and 40 px).
   - Values in menu order (Layer > Mask > Feather Falloff / 图层 > 蒙版 > 羽化衰减; scripting `MaskPropertyGroup.maskFeatherFalloff`, `MaskFeatherFalloff.`): Smooth (平滑, `FFO_SMOOTH`, default), Linear (线性, `FFO_LINEAR`).
   - Smooth: Gaussian / smoothstep-like ramp (AE-CMP-041). Linear: alpha changes linearly with distance across the feather band from the inner to the outer feather boundary. UNVERIFIED exact Smooth curve when variable-width feather points exist (likely smoothstep over the band rather than a true Gaussian blur).
   - Per-mask attribute, not animatable.
@@ -794,10 +798,10 @@
 
 - **What it does:** Converts each closed mask path into a per-pixel coverage value.
 - **Exact semantics:**
-  - Coverage is the area fraction of the pixel inside the path (anti-aliased) in Best quality; in Draft quality UNVERIFIED (AE still anti-aliases masks in Draft but with lower precision).
-  - Fill rule for self-intersecting mask paths: UNVERIFIED (nonzero winding assumed — Skottie and lottie-web use nonzero for masks).
-  - Coverage is computed in layer space at the layer's render resolution (source pixels × preview resolution factor); for continuously rasterized and collapsed layers it is computed in comp space with the layer transform applied (AE-CMP-008), so mask edges stay sharp when scaled up.
-  - Paths are flattened adaptively so that the error is below ~0.1 px at render resolution (implementation requirement, not AE-documented).
+  - Coverage (measured in AE 26.2.1, #1148): each raster pixel is 16 x 16 cells, and a cell counts when the shape touches it. So it is the area of the outline grown by a square of half-width 1/32 px; edges along the pixels snap outward to 1/16 px, and one that lies on such a line inside a pixel counts the next cell too on the right and at the bottom (an edge in the middle of a pixel: 8/16 left and top, 9/16 right and bottom). In Draft quality UNVERIFIED (AE still anti-aliases masks in Draft but with lower precision).
+  - Fill rule for self-intersecting mask paths: even-odd (AE 26.2.1, a pentagram: its middle is outside; Skottie and lottie-web use nonzero for masks).
+  - The raster (measured at 25, 50, 75, 100, 150 and 200 %, turned by 17 degrees, at Full and Half resolution): solids, footage and pre-comps have their masks drawn on the layer's own pixels (source pixels x preview resolution factor), and the masked picture is then scaled: bilinear when enlarged, the average over the pixel when reduced. So a mask on a layer at 200 % has a 2 px soft edge. Shapes, text and collapsed pre-comps have them drawn on the comp's pixels with the layer transform applied (AE-CMP-008), so mask edges stay sharp when scaled up.
+  - Curves are halved until both control points lie within 0.07 px of the thirds of the chord (longer axis + half the shorter one), then drawn as lines.
 - **Priority:** P0
 - **Owner:** bae-render (+ bae-vector)
 - **Notes:** Implementation hint: use Vello's path coverage (or kurbo flattening + analytic coverage compute shader) into an R16F mask atlas; share the code path with shape-layer fills.

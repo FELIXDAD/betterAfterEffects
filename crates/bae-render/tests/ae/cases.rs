@@ -480,6 +480,16 @@ fn add_mask(b: &mut SceneBuilder, layer: &PrimPath, i: usize, m: &Json) {
     }
 }
 
+/// What a case's `mean` allows as the average difference, if it says so.
+pub fn mean_tolerance(name: &str) -> Option<f64> {
+    let spec = cases();
+    let case = spec["cases"]
+        .as_array()?
+        .iter()
+        .find(|c| c["name"] == name)?;
+    case["mean"].as_f64()
+}
+
 /// Cases whose AE golden has not been rendered yet (`pending_golden`).
 pub fn pending(name: &str) -> bool {
     cases()["cases"]

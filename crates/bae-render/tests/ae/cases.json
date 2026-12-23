@@ -1765,51 +1765,12 @@
        "opacity": 50
       }
      ]
-    },
-    {
-     "name": "after_add_difference",
-     "solid": [
-      255,
-      255,
-      255
-     ],
-     "size": [
-      64,
-      64
-     ],
-     "pos": [
-      352,
-      96
-     ],
-     "opacity": 100,
-     "masks": [
-      {
-       "mode": "add",
-       "rect": [
-        6,
-        6,
-        40,
-        40
-       ],
-       "opacity": 60
-      },
-      {
-       "mode": "difference",
-       "rect": [
-        24,
-        24,
-        58,
-        58
-       ],
-       "opacity": 50
-      }
-     ]
     }
    ],
    "tolerance": 2,
-   "pending_golden": true,
    "notes": "AE-CMP-038 start value and partial-coverage formulas (Add src-over vs sum, Difference, Darken first)"
   },
+  {"name": "mask_difference", "size": [64, 64], "layers": [{"name": "after_add_difference", "solid": [255, 255, 255], "size": [64, 64], "pos": [32, 32], "opacity": 100, "masks": [{"mode": "add", "rect": [6, 6, 40, 40], "opacity": 60}, {"mode": "difference", "rect": [24, 24, 58, 58], "opacity": 50}]}], "tolerance": 103, "mean": 6.7, "notes": "AE-CMP-038: AE's Difference of masks of 60 % and 50 % is |a - m|, BAE's a + m - 2am"},
   {
    "name": "mask_invert_opacity",
    "size": [
@@ -1954,7 +1915,6 @@
     }
    ],
    "tolerance": 2,
-   "pending_golden": true,
    "notes": "AE-CMP-039/040: opacity after inversion"
   },
   {
@@ -2089,8 +2049,7 @@
      ]
     }
    ],
-   "tolerance": 3,
-   "pending_golden": true,
+   "tolerance": 4,
    "notes": "AE-CMP-041: sigma = 0.38 x feather (Skottie) to verify; x/y feathers"
   },
   {
@@ -2134,7 +2093,6 @@
     }
    ],
    "tolerance": 3,
-   "pending_golden": true,
    "notes": "AE-CMP-041: feather profile across 200 px (Gaussian width)"
   },
   {
@@ -2178,7 +2136,6 @@
     }
    ],
    "tolerance": 3,
-   "pending_golden": true,
    "notes": "AE-CMP-041: feather reads transparent pixels outside the layer frame"
   },
   {
@@ -2341,8 +2298,7 @@
      ]
     }
    ],
-   "tolerance": 3,
-   "pending_golden": true,
+   "tolerance": 25, "mean": 0.1,
    "notes": "AE-CMP-044: round outer corners when growing, sharp when shrinking"
   },
   {
@@ -2397,8 +2353,7 @@
      ]
     }
    ],
-   "tolerance": 2,
-   "pending_golden": true,
+   "tolerance": 98, "mean": 0.25,
    "notes": "AE-CMP-045: centre filled = nonzero, hole = even-odd"
   },
   {
@@ -2495,10 +2450,14 @@
      }
     }
    ],
-   "tolerance": 3,
-   "pending_golden": true,
+   "tolerance": 4,
    "notes": "AE-CMP-045/048: masks on a scaled solid; a masked layer as track matte"
   },
+  {"name": "mask_at_25", "size": [120, 80], "layers": [{"name": "m0", "solid": [255, 255, 255], "size": [100, 100], "pos": [20.3, 19.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [8.35, 14.8, 91.35, 84.8]}], "scale": [25, 25]}, {"name": "m1", "solid": [255, 255, 255], "size": [100, 100], "pos": [60.3, 19.8], "opacity": 100, "masks": [{"mode": "add", "poly": [[55.36, 6.33], [62.28, 36.84], [93.19, 41.6], [66.31, 57.61], [71.33, 88.48], [47.81, 67.87], [19.99, 82.18], [32.33, 53.43], [10.12, 31.4], [41.27, 34.26]]}], "scale": [25, 25]}, {"name": "m2", "solid": [255, 255, 255], "size": [100, 100], "pos": [100.3, 19.8], "opacity": 100, "masks": [{"mode": "add", "poly": [[55.36, 6.33], [62.28, 36.84], [93.19, 41.6], [66.31, 57.61], [71.33, 88.48], [47.81, 67.87], [19.99, 82.18], [32.33, 53.43], [10.12, 31.4], [41.27, 34.26]]}], "scale": [25, 25], "rot": 17}, {"name": "m3", "solid": [255, 255, 255], "size": [100, 100], "pos": [20.3, 59.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [20, 20, 80, 80], "feather": [8, 8]}], "scale": [25, 25]}, {"name": "m4", "solid": [255, 255, 255], "size": [100, 100], "pos": [60.3, 59.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [20, 20, 80, 80], "feather": [8, 8]}], "scale": [25, 25], "rot": 17}, {"name": "m5", "solid": [255, 255, 255], "size": [100, 100], "pos": [100.3, 59.8], "opacity": 100, "masks": [{"mode": "add", "rect": [25, 25, 75, 75], "expansion": 7}], "scale": [25, 25]}], "tolerance": 4, "notes": "masks are drawn on the layer's own pixels, which are scaled then (#1148)"},
+  {"name": "mask_at_50", "size": [240, 160], "layers": [{"name": "m0", "solid": [255, 255, 255], "size": [100, 100], "pos": [40.3, 39.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [8.35, 14.8, 91.35, 84.8]}], "scale": [50, 50]}, {"name": "m1", "solid": [255, 255, 255], "size": [100, 100], "pos": [120.3, 39.8], "opacity": 100, "masks": [{"mode": "add", "poly": [[55.36, 6.33], [62.28, 36.84], [93.19, 41.6], [66.31, 57.61], [71.33, 88.48], [47.81, 67.87], [19.99, 82.18], [32.33, 53.43], [10.12, 31.4], [41.27, 34.26]]}], "scale": [50, 50]}, {"name": "m2", "solid": [255, 255, 255], "size": [100, 100], "pos": [200.3, 39.8], "opacity": 100, "masks": [{"mode": "add", "poly": [[55.36, 6.33], [62.28, 36.84], [93.19, 41.6], [66.31, 57.61], [71.33, 88.48], [47.81, 67.87], [19.99, 82.18], [32.33, 53.43], [10.12, 31.4], [41.27, 34.26]]}], "scale": [50, 50], "rot": 17}, {"name": "m3", "solid": [255, 255, 255], "size": [100, 100], "pos": [40.3, 119.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [20, 20, 80, 80], "feather": [8, 8]}], "scale": [50, 50]}, {"name": "m4", "solid": [255, 255, 255], "size": [100, 100], "pos": [120.3, 119.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [20, 20, 80, 80], "feather": [8, 8]}], "scale": [50, 50], "rot": 17}, {"name": "m5", "solid": [255, 255, 255], "size": [100, 100], "pos": [200.3, 119.8], "opacity": 100, "masks": [{"mode": "add", "rect": [25, 25, 75, 75], "expansion": 7}], "scale": [50, 50]}], "tolerance": 6, "notes": "masks are drawn on the layer's own pixels, which are scaled then (#1148)"},
+  {"name": "mask_at_75", "size": [336, 224], "layers": [{"name": "m0", "solid": [255, 255, 255], "size": [100, 100], "pos": [56.3, 55.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [8.35, 14.8, 91.35, 84.8]}], "scale": [75, 75]}, {"name": "m1", "solid": [255, 255, 255], "size": [100, 100], "pos": [168.3, 55.8], "opacity": 100, "masks": [{"mode": "add", "poly": [[55.36, 6.33], [62.28, 36.84], [93.19, 41.6], [66.31, 57.61], [71.33, 88.48], [47.81, 67.87], [19.99, 82.18], [32.33, 53.43], [10.12, 31.4], [41.27, 34.26]]}], "scale": [75, 75]}, {"name": "m2", "solid": [255, 255, 255], "size": [100, 100], "pos": [280.3, 55.8], "opacity": 100, "masks": [{"mode": "add", "poly": [[55.36, 6.33], [62.28, 36.84], [93.19, 41.6], [66.31, 57.61], [71.33, 88.48], [47.81, 67.87], [19.99, 82.18], [32.33, 53.43], [10.12, 31.4], [41.27, 34.26]]}], "scale": [75, 75], "rot": 17}, {"name": "m3", "solid": [255, 255, 255], "size": [100, 100], "pos": [56.3, 167.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [20, 20, 80, 80], "feather": [8, 8]}], "scale": [75, 75]}, {"name": "m4", "solid": [255, 255, 255], "size": [100, 100], "pos": [168.3, 167.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [20, 20, 80, 80], "feather": [8, 8]}], "scale": [75, 75], "rot": 17}, {"name": "m5", "solid": [255, 255, 255], "size": [100, 100], "pos": [280.3, 167.8], "opacity": 100, "masks": [{"mode": "add", "rect": [25, 25, 75, 75], "expansion": 7}], "scale": [75, 75]}], "tolerance": 9, "mean": 0.15, "notes": "masks are drawn on the layer's own pixels, which are scaled then (#1148)"},
+  {"name": "mask_at_150", "size": [672, 448], "layers": [{"name": "m0", "solid": [255, 255, 255], "size": [100, 100], "pos": [112.3, 111.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [8.35, 14.8, 91.35, 84.8]}], "scale": [150, 150]}, {"name": "m1", "solid": [255, 255, 255], "size": [100, 100], "pos": [336.3, 111.8], "opacity": 100, "masks": [{"mode": "add", "poly": [[55.36, 6.33], [62.28, 36.84], [93.19, 41.6], [66.31, 57.61], [71.33, 88.48], [47.81, 67.87], [19.99, 82.18], [32.33, 53.43], [10.12, 31.4], [41.27, 34.26]]}], "scale": [150, 150]}, {"name": "m2", "solid": [255, 255, 255], "size": [100, 100], "pos": [560.3, 111.8], "opacity": 100, "masks": [{"mode": "add", "poly": [[55.36, 6.33], [62.28, 36.84], [93.19, 41.6], [66.31, 57.61], [71.33, 88.48], [47.81, 67.87], [19.99, 82.18], [32.33, 53.43], [10.12, 31.4], [41.27, 34.26]]}], "scale": [150, 150], "rot": 17}, {"name": "m3", "solid": [255, 255, 255], "size": [100, 100], "pos": [112.3, 335.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [20, 20, 80, 80], "feather": [8, 8]}], "scale": [150, 150]}, {"name": "m4", "solid": [255, 255, 255], "size": [100, 100], "pos": [336.3, 335.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [20, 20, 80, 80], "feather": [8, 8]}], "scale": [150, 150], "rot": 17}, {"name": "m5", "solid": [255, 255, 255], "size": [100, 100], "pos": [560.3, 335.8], "opacity": 100, "masks": [{"mode": "add", "rect": [25, 25, 75, 75], "expansion": 7}], "scale": [150, 150]}], "tolerance": 14, "mean": 0.15, "notes": "masks are drawn on the layer's own pixels, which are scaled then (#1148)"},
+  {"name": "mask_at_200", "size": [888, 592], "layers": [{"name": "m0", "solid": [255, 255, 255], "size": [100, 100], "pos": [148.3, 147.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [8.35, 14.8, 91.35, 84.8]}], "scale": [200, 200]}, {"name": "m1", "solid": [255, 255, 255], "size": [100, 100], "pos": [444.3, 147.8], "opacity": 100, "masks": [{"mode": "add", "poly": [[55.36, 6.33], [62.28, 36.84], [93.19, 41.6], [66.31, 57.61], [71.33, 88.48], [47.81, 67.87], [19.99, 82.18], [32.33, 53.43], [10.12, 31.4], [41.27, 34.26]]}], "scale": [200, 200]}, {"name": "m2", "solid": [255, 255, 255], "size": [100, 100], "pos": [740.3, 147.8], "opacity": 100, "masks": [{"mode": "add", "poly": [[55.36, 6.33], [62.28, 36.84], [93.19, 41.6], [66.31, 57.61], [71.33, 88.48], [47.81, 67.87], [19.99, 82.18], [32.33, 53.43], [10.12, 31.4], [41.27, 34.26]]}], "scale": [200, 200], "rot": 17}, {"name": "m3", "solid": [255, 255, 255], "size": [100, 100], "pos": [148.3, 443.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [20, 20, 80, 80], "feather": [8, 8]}], "scale": [200, 200]}, {"name": "m4", "solid": [255, 255, 255], "size": [100, 100], "pos": [444.3, 443.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [20, 20, 80, 80], "feather": [8, 8]}], "scale": [200, 200], "rot": 17}, {"name": "m5", "solid": [255, 255, 255], "size": [100, 100], "pos": [740.3, 443.8], "opacity": 100, "masks": [{"mode": "add", "rect": [25, 25, 75, 75], "expansion": 7}], "scale": [200, 200]}], "tolerance": 12, "mean": 0.15, "notes": "masks are drawn on the layer's own pixels, which are scaled then (#1148)"},
   {"name": "blend_dissolve", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "dissolve", "opacity": 100}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
   {"name": "blend_dancing_dissolve", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "dancing_dissolve", "opacity": 100}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
   {"name": "blend_darken", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "darken", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},

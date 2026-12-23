@@ -15,8 +15,8 @@
 //!    layer once the distance reaches everywhere) and shrinking removes it
 //!    from the inside (an erosion: sharp inner corners, nothing left once the
 //!    distance passes the shape's inner radius). The resolve applies the fill
-//!    rule and clips to the layer frame (feather sees transparent pixels
-//!    outside the layer, AE-CMP-041).
+//!    rule, on the mask's whole area: also what lies outside the layer, so that
+//!    a feather softens the mask's edges only (AE-CMP-041).
 //! 2. **Feather.** A separable bell ([`feather_sigma`]),
 //!    separately in x and y. Large feathers are rasterised and blurred at a
 //!    reduced resolution (the result is smooth, so a bilinear upsample is
@@ -25,14 +25,15 @@
 //!    top to bottom into an accumulator with fixed-function blending: Add
 //!    `acc + m − acc·m`, Subtract `acc·(1 − m)`, Intersect `acc·m`, Lighten
 //!    `max`, Darken `min`, Difference `acc + m − 2·acc·m` (AE-CMP-038). The
-//!    accumulator starts at 1 when the first mask subtracts, intersects or
-//!    darkens, else 0. A single mask skips the accumulator: the layer draw
+//!    accumulator starts at 1 when the first mask intersects or darkens, else
+//!    0; a first one that subtracts adds what is outside it. A single mask skips the accumulator: the layer draw
 //!    applies `a + b·cov` itself.
 //!
 //! The layer draw then multiplies its alpha by the result (`composite.wgsl`); for
 //! layers with effects, a layer-space composite applies the mask before the first
 //! effect.
 
+use std::borrow::Cow;
 use std::hash::{Hash, Hasher};
 
 use bae_model::{BezierPath, PrimPath};
@@ -68,9 +69,9 @@ fn bell(t: f32) -> f32 {
     }
 }
 
-/// Fill rule for self-intersecting mask paths. AE-CMP-045 assumes nonzero
-/// (Skottie and lottie-web use it); to be confirmed against AE.
-pub const MASK_EVEN_ODD: bool = false;
+/// Fill rule for self-intersecting mask paths: what the path goes around twice
+/// is outside (AE 26.2.1, a pentagram; AE-CMP-045).
+pub const MASK_EVEN_ODD: bool = true;
 
 /// Largest raster side in texels (the coverage buffers are scaled down beyond
 /// it); leaves room for the atlas gutters within an 8192-texel page.
@@ -554,7 +555,7 @@ impl MaskNode {
 /// The masks of a layer that affect its alpha (closed, mode not None), and how
 /// they start.
 pub(crate) struct MaskStack<'a> {
-    masks: Vec<&'a RenderMask>,
+    masks: Vec<Cow<'a, RenderMask>>,
     init: f32,
 }
 
@@ -562,13 +563,21 @@ impl<'a> MaskStack<'a> {
     /// `None` when no mask affects alpha (AE-CMP-036: open paths and None masks
     /// never do).
     pub fn new(masks: &'a [RenderMask]) -> Option<Self> {
-        let masks: Vec<&RenderMask> = masks
+        let mut masks: Vec<Cow<'_, RenderMask>> = masks
             .iter()
             .filter(|m| m.mode != MaskMode::None && m.shape.closed)
+            .map(Cow::Borrowed)
             .collect();
-        let first = masks.first()?;
+        let first = masks.first_mut()?;
+        // The first of all taken away from the layer is what is left added: its
+        // opacity is that of the rest, and inside nothing stays (AE 26.2.1).
+        if first.mode == MaskMode::Subtract {
+            let first = first.to_mut();
+            first.mode = MaskMode::Add;
+            first.inverted = !first.inverted;
+        }
         let init = match first.mode {
-            MaskMode::Subtract | MaskMode::Intersect | MaskMode::Darken => 1.0,
+            MaskMode::Intersect | MaskMode::Darken => 1.0,
             _ => 0.0,
         };
         Some(Self { masks, init })
@@ -577,23 +586,15 @@ impl<'a> MaskStack<'a> {
     /// What the layer draw applies to the node's output: `M = a + b · v`.
     pub fn output_value(&self) -> [f32; 2] {
         match self.masks.as_slice() {
-            [only] => {
-                let [a, b] = mask_value(only);
-                // With one mask the accumulator is `init` merged with `m`:
-                // Subtract starts at 1 → 1 − m; every other mode yields m.
-                if only.mode == MaskMode::Subtract {
-                    [1.0 - a, -b]
-                } else {
-                    [a, b]
-                }
-            }
+            // With one mask the accumulator is `init` merged with `m`: `m`.
+            [only] => mask_value(only),
             _ => [0.0, 1.0],
         }
     }
 
     /// Layer-space bounds (`unit` layer pixels at most to a pixel of AE's
     /// raster) outside which the combined mask is 0, `None` when it
-    /// can be non-zero anywhere (inverted masks, a subtracting first mask).
+    /// can be non-zero anywhere (inverted masks, a first one that subtracts).
     pub fn support(&self, unit: f64) -> Option<Rect> {
         let mut acc: Option<Rect> = if self.init > 0.0 {
             None
@@ -917,8 +918,18 @@ fn touched(points: &[Point], unit: f64, mut edge: impl FnMut(Point, Point)) {
         .sum();
     let side = if area < 0.0 { -1.0 } else { 1.0 };
     let cell = unit / 16.0;
-    // `v` moved out (`way`: -1, 1) to a line between cells.
-    let snap = |v: f64, way: f64| (way * v / cell - 1e-6).ceil() * way * cell;
+    // `v` moved out (`way`: -1, 1) to a line between cells. On one, the cells
+    // to the right and below are touched too, but for a whole pixel's.
+    let snap = |v: f64, way: f64| {
+        let line = (v / cell).round();
+        if (v / cell - line).abs() > 1e-6 {
+            (way * v / cell).ceil() * way * cell
+        } else if way > 0.0 && line.rem_euclid(16.0) != 0.0 {
+            (line + 1.0) * cell
+        } else {
+            line * cell
+        }
+    };
     let moved = |i: usize| {
         let (a, b) = (points[i], next(i));
         // The outward normal.
@@ -1304,7 +1315,8 @@ mod tests {
         let r = rect_path(0.0, 0.0, 10.0, 10.0);
         for (mode, init, value) in [
             (MaskMode::Add, 0.0, [0.0, 1.0]),
-            (MaskMode::Subtract, 1.0, [1.0, -1.0]),
+            // As an inverted mask that adds.
+            (MaskMode::Subtract, 0.0, [1.0, -1.0]),
             (MaskMode::Intersect, 1.0, [0.0, 1.0]),
             (MaskMode::Lighten, 0.0, [0.0, 1.0]),
             (MaskMode::Darken, 1.0, [0.0, 1.0]),
@@ -1320,6 +1332,10 @@ mod tests {
         inv.opacity = 0.5;
         let masks = [inv];
         assert_eq!(MaskStack::new(&masks).unwrap().output_value(), [0.5, -0.5]);
+        let mut first = masks[0].clone();
+        first.mode = MaskMode::Subtract;
+        let masks = [first];
+        assert_eq!(MaskStack::new(&masks).unwrap().output_value(), [0.0, 0.5]);
     }
 
     #[test]
