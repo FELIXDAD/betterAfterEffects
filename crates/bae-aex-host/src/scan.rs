@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::binary::read_plugin;
+use crate::binary::{read_plugin, registers_itself};
 use crate::pipl::{CodeArch, PluginDescriptor, PluginKind};
 
 /// The architecture BAE runs on.
@@ -224,9 +224,30 @@ fn is_cineware(path: &Path) -> bool {
         .is_some_and(|n| n.to_ascii_lowercase().starts_with("cineware_ae_"))
 }
 
-/// Every effect in `folders` that BAE can offer, and why others are not
-/// (for the log).
-pub fn scan(folders: &[PathBuf]) -> (Vec<Installed>, Vec<String>) {
+/// What [`scan`] finds in AE's plug-in folders.
+#[derive(Debug, Default)]
+pub struct Found {
+    /// Every effect that BAE can offer, by its PiPL.
+    pub effects: Vec<Installed>,
+    /// Why others are not offered, for the log.
+    pub skipped: Vec<String>,
+    /// Files without a PiPL that can be read, which say themselves what they are
+    /// when they are asked ([`crate::binary::registers_itself`]); and whether each
+    /// is in an After Effects application folder.
+    pub unread: Vec<(PathBuf, bool)>,
+}
+
+impl From<Vec<Installed>> for Found {
+    fn from(effects: Vec<Installed>) -> Self {
+        Found {
+            effects,
+            ..Found::default()
+        }
+    }
+}
+
+/// The effects in `folders`, without running any.
+pub fn scan(folders: &[PathBuf]) -> Found {
     let mut files = Vec::new();
     for folder in folders {
         walk(folder, 0, &mut files);
@@ -240,7 +261,7 @@ pub fn scan(folders: &[PathBuf]) -> (Vec<Installed>, Vec<String>) {
                     .starts_with("Adobe After Effects 20")
             })
     };
-    let mut skipped = Vec::new();
+    let (mut skipped, mut unread) = (Vec::new(), Vec::new());
     let mut by_name: BTreeMap<String, Installed> = BTreeMap::new();
     for path in files {
         if is_cineware(&path) {
@@ -249,10 +270,18 @@ pub fn scan(folders: &[PathBuf]) -> (Vec<Installed>, Vec<String>) {
         }
         let file = match read_plugin(&path) {
             Ok(f) if f.effects.is_empty() && !adobe(&path) => {
-                skipped.push(format!("{}: no PiPL", path.display()));
+                match registers_itself(&path) {
+                    Some(_) => unread.push((path, false)),
+                    None => skipped.push(format!("{}: no PiPL", path.display())),
+                }
                 continue;
             }
             Ok(f) => f,
+            Err(_) if registers_itself(&path).is_some() => {
+                let in_ae = adobe(&path);
+                unread.push((path, in_ae));
+                continue;
+            }
             Err(e) => {
                 skipped.push(e);
                 continue;
@@ -284,7 +313,11 @@ pub fn scan(folders: &[PathBuf]) -> (Vec<Installed>, Vec<String>) {
             }
         }
     }
-    (by_name.into_values().collect(), skipped)
+    Found {
+        effects: by_name.into_values().collect(),
+        skipped,
+        unread,
+    }
 }
 
 #[cfg(test)]
@@ -401,7 +434,11 @@ mod tests {
             &root.join("Vendor/Cineware Look.plugin"),
             &effect("Vendor Look", 1),
         );
-        let (found, skipped) = scan(std::slice::from_ref(&root));
+        let Found {
+            effects: found,
+            skipped,
+            ..
+        } = scan(std::slice::from_ref(&root));
         let names: Vec<_> = found
             .iter()
             .map(|f| {

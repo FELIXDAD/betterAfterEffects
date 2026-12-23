@@ -27,7 +27,9 @@ use bae_aex_host::params::{
     DiskId, ParamDescriptor, ParamFlags, ParamKind, ParamName, ParamUiFlags, ParamValue,
     ValueDisplay, parse_popup_choices,
 };
-use bae_aex_host::pipl::PluginDescriptor;
+use bae_aex_host::pipl::{
+    EntryPoint as Entry, MatchName, PluginDescriptor, PluginKind, SpecVersion,
+};
 use bae_aex_host::scan::ARCH;
 
 use crate::sample::{Pixel, Source};
@@ -127,9 +129,118 @@ unsafe fn open_library(path: &Path) -> Result<libloading::Library, Error> {
     })
 }
 
-/// Reads a `.plugin` bundle or an `.aex` without running it.
+/// Reads a `.plugin` bundle or an `.aex` without running it; one whose PiPL cannot
+/// be read, or that has none, is asked itself.
 pub fn read_plugin(path: &Path) -> Result<PluginFile, Error> {
-    binary::read_plugin(path).map_err(Error::Load)
+    match binary::read_plugin(path) {
+        Ok(file) if !file.effects.is_empty() => Ok(file),
+        read => match binary::registers_itself(path) {
+            Some(library) => registered(library),
+            None => read.map_err(Error::Load),
+        },
+    }
+}
+
+/// The effects that plug-in library `library` says it has
+/// ([`binary::REGISTRATIONS`]).
+fn registered(library: PathBuf) -> Result<PluginFile, Error> {
+    type Register<T> = unsafe extern "C" fn(
+        ae::PF_PluginDataPtr,
+        T,
+        *mut ae::SPBasicSuite,
+        *const c_char,
+        *const c_char,
+    ) -> ae::PF_Err;
+    // SAFETY: loading a plug-in runs its initialisers; that is what this process is
+    // for. It stays loaded: the effect is loaded from it next.
+    let code = std::mem::ManuallyDrop::new(unsafe { open_library(&library) }?);
+    let mut effects: Vec<PluginDescriptor> = Vec::new();
+    let to = (&raw mut effects).cast();
+    let suites = (&raw const BASIC_SUITE).cast_mut();
+    let (host, version) = (c"After Effects".as_ptr(), c"26.2".as_ptr());
+    let [second, first] = binary::REGISTRATIONS;
+    // SAFETY: the SDK's signatures of the two functions; `effects` outlives the call.
+    let err = unsafe {
+        if let Ok(ask) = code.get::<Register<ae::PF_PluginDataCB2>>(second.as_bytes()) {
+            ask(to, Some(has_effect), suites, host, version)
+        } else {
+            let ask = code
+                .get::<Register<ae::PF_PluginDataCB>>(first.as_bytes())
+                .map_err(load_error)?;
+            ask(to, Some(has_effect_first), suites, host, version)
+        }
+    };
+    match err {
+        0 => Ok(PluginFile { library, effects }),
+        e => Err(load_error(format!(
+            "{}: {second} failed ({e})",
+            library.display()
+        ))),
+    }
+}
+
+/// What a plug-in calls for each effect it has (PF_PluginDataCB2).
+#[allow(clippy::too_many_arguments)]
+unsafe extern "C" fn has_effect(
+    to: ae::PF_PluginDataPtr,
+    name: *const ae::A_u_char,
+    match_name: *const ae::A_u_char,
+    category: *const ae::A_u_char,
+    entry: *const ae::A_u_char,
+    kind: ae::A_long,
+    major: ae::A_long,
+    minor: ae::A_long,
+    _reserved: ae::A_long,
+    support_url: *const ae::A_u_char,
+) -> ae::A_Err {
+    let text = |p: *const ae::A_u_char| {
+        // SAFETY: the plug-in's text, or null.
+        (!p.is_null()).then(|| from_platform_text(unsafe { CStr::from_ptr(p.cast()) }.to_bytes()))
+    };
+    // SAFETY: the list `registered` gave the plug-in.
+    let to = unsafe { &mut *to.cast::<Vec<PluginDescriptor>>() };
+    let named = text(match_name).or_else(|| text(name)).unwrap_or_default();
+    let (Ok(match_name), Some(symbol)) = (MatchName::new(named), text(entry)) else {
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err);
+    };
+    to.push(PluginDescriptor {
+        kind: match &kind.to_be_bytes() {
+            b"eFKT" => PluginKind::Effect,
+            other => PluginKind::Other(String::from_utf8_lossy(other).into_owned()),
+        },
+        name: text(name).unwrap_or_default(),
+        category: text(category).unwrap_or_default(),
+        spec_version: SpecVersion {
+            major: major as u16,
+            minor: minor as u16,
+        },
+        entry_points: vec![Entry { arch: ARCH, symbol }],
+        support_url: text(support_url).filter(|t| !t.is_empty()),
+        ..PluginDescriptor::registered(match_name)
+    });
+    ae::A_Err_NONE as ae::A_Err
+}
+
+/// PF_PluginDataCB: the same without a support address.
+#[allow(clippy::too_many_arguments)]
+unsafe extern "C" fn has_effect_first(
+    to: ae::PF_PluginDataPtr,
+    name: *const ae::A_u_char,
+    match_name: *const ae::A_u_char,
+    category: *const ae::A_u_char,
+    entry: *const ae::A_u_char,
+    kind: ae::A_long,
+    major: ae::A_long,
+    minor: ae::A_long,
+    reserved: ae::A_long,
+) -> ae::A_Err {
+    let none = std::ptr::null();
+    // SAFETY: passed on as the plug-in gave them.
+    unsafe {
+        has_effect(
+            to, name, match_name, category, entry, kind, major, minor, reserved, none,
+        )
+    }
 }
 
 // ---------------------------------------------------------------- handles
@@ -178,38 +289,6 @@ pub(crate) fn handle_with(bytes: &[u8]) -> ae::PF_Handle {
         unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), b.data.cast::<u8>(), bytes.len()) };
     }
     h
-}
-
-/// What handle `h` holds (tests).
-///
-/// # Safety
-/// `h` came from [`new_handle`].
-#[cfg(test)]
-pub(crate) unsafe fn handle_bytes(h: ae::PF_Handle) -> Vec<u8> {
-    // SAFETY: as the caller accepts.
-    unsafe { block(h) }.map_or(Vec::new(), |b| unsafe {
-        std::slice::from_raw_parts(b.data.cast::<u8>(), b.size).to_vec()
-    })
-}
-
-/// A new handle with what `h` holds; null for null.
-///
-/// # Safety
-/// `h` is null or came from [`new_handle`].
-pub(crate) unsafe fn copy_handle(h: ae::PF_Handle) -> ae::PF_Handle {
-    // SAFETY: as the caller accepts.
-    let Some(from) = (unsafe { block(h) }) else {
-        return std::ptr::null_mut();
-    };
-    let to = new_handle(from.size);
-    // SAFETY: a new handle of the same size; `from` holds `size` bytes.
-    if let Some(b) = unsafe { block(to) } {
-        // SAFETY: both hold `from.size` bytes, apart.
-        unsafe {
-            std::ptr::copy_nonoverlapping(from.data.cast::<u8>(), b.data.cast::<u8>(), from.size)
-        };
-    }
-    to
 }
 
 /// # Safety
