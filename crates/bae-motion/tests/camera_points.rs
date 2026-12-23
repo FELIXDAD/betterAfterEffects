@@ -622,3 +622,53 @@ fn packed_samples_come_back_bit_for_bit() {
     assert!(measured_attr("1-2").starts_with(MEASURED));
     assert!(AttrSpec::default().is_empty() && camera_tracks::bytes(1) == 48);
 }
+
+#[test]
+fn zz_diagnose() {
+    use bae_anim::camera_points::{Link, recorded};
+    let first = solution(0.);
+    for old in [true, false] {
+        let mut s = Shown::filmed();
+        if old {
+            s.record_as_before(&first);
+        } else {
+            s.record(&first);
+        }
+        let prim = s.stage.prim(&s.effect).unwrap();
+        let link = Link::read(prim.value(LINK));
+        println!("old {old} names {:?}", s.attributes());
+        println!("link {link:?}");
+        for n in s.attributes() {
+            if let Some(Value::Bytes(b)) = prim.value(&n) {
+                println!("  {n}: {} bytes {}", b.len(), check(b));
+                println!("  unpacks {:?}", Samples::unpack(b).map(|s| s.frames()));
+            }
+        }
+        let r = recorded(&prim);
+        println!(
+            "recorded {r:?} points {:?}",
+            r.as_ref().map(|r| r.points().is_some())
+        );
+        let comp = bae_anim::evaluate_comp(&s.stage, &s.comp, at(0)).unwrap();
+        let effect = &comp.layer(&s.layer).unwrap().effects[0];
+        println!(
+            "{} {} {:?}",
+            effect.match_name,
+            effect.enabled,
+            effect.params.keys()
+        );
+        let shown = effect
+            .param(DISPLAY_POINTS)
+            .map(|v| format!("{v:?}")[..60].to_owned());
+        println!("param {shown:?}");
+        let (a, b) = (s.marks(at(0)), rows(&first).remove(0).1);
+        let a = a.unwrap_or_default();
+        println!(
+            "rows {} {} differ first at {:?}",
+            a.len(),
+            b.len(),
+            a.iter().zip(&b).position(|(a, b)| a != b)
+        );
+    }
+    panic!("look");
+}

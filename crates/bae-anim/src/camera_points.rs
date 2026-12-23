@@ -426,7 +426,7 @@ struct Solved {
 #[derive(Debug)]
 pub struct Points {
     frames: Vec<(DAffine2, Pose)>,
-    places: BTreeMap<u32, Landmark>,
+    places: FxHashMap<u32, DVec3>,
     samples: Arc<Samples>,
     everywhere: FxHashSet<u32>,
     once: FxHashSet<(u32, u32)>,
@@ -462,7 +462,11 @@ impl Points {
             frames: frames
                 .map(|f| (DAffine2::from_cols_array(&f.layer_from_comp), f.camera))
                 .collect(),
-            places: solved.points,
+            places: solved
+                .points
+                .iter()
+                .map(|(id, p)| (*id, p.place()))
+                .collect(),
             samples,
             everywhere,
             once,
@@ -490,7 +494,7 @@ impl Points {
     }
     /// In composition pixels; None for a measurement without a solved point.
     fn depth(&self, frame: usize, s: Sample) -> Option<f64> {
-        let z = self.frames[frame].1.depth(self.places.get(&s.id)?.place());
+        let z = self.frames[frame].1.depth(*self.places.get(&s.id)?);
         (z > 1e-6).then_some(z * self.unit)
     }
     /// The marks of a frame.
@@ -500,7 +504,7 @@ impl Points {
             let xy = s.xy() + self.half;
             let (projected, depth) = self
                 .depth(frame, s)
-                .and_then(|z| Some((camera.pixel(self.places[&s.id].place())? + self.half, z)))
+                .and_then(|z| Some((camera.pixel(self.places[&s.id])? + self.half, z)))
                 .unwrap_or((xy, -1.));
             TrackPoint {
                 id: s.id,

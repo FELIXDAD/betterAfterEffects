@@ -13,4 +13,4 @@ jobs:
       - run: rustup toolchain install || rustup show
       - run: sudo apt-get update -q && sudo apt-get install -y -q libfontconfig1-dev libasound2-dev
       - shell: bash
-        run: cargo test --locked --no-fail-fast -p bae-anim -p bae-motion 2>&1 | tail -400
+        run: cargo test --locked --no-fail-fast -p bae-motion --test camera_points -- --test-threads 4
