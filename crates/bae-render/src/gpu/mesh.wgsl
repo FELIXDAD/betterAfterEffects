@@ -5,7 +5,7 @@
 // environment light with a picture (exec/env.rs) adds image-based light:
 // diffuse from its irradiance map, reflections from its mip chain (rougher
 // surfaces read smaller levels). Without lights the model stands in a studio
-// (`studio_matte`, `studio_mirrored`), as in After Effects.
+// (`studio`), as in After Effects.
 
 struct Light {
     // Position (comp space) and kind (0 ambient, 1 parallel, 2 point, 3 spot).
@@ -151,54 +151,43 @@ fn env_brdf(f0: vec3<f32>, rough: f32, nv: f32) -> vec3<f32> {
 
 // What After Effects 26.2.1 lights models with in a comp without lights: a
 // hidden environment light, fixed in the comp. Fitted to its pictures of
-// spheres of 12 materials from seven sides: soft lights by direction (comp
-// space: right, down, away) and sharpness, their strengths, and light from
-// everywhere. The mean difference is one 8-bit level on matt surfaces, two to
-// four on glossy ones; mirrors show soft lights instead of its picture.
-const STUDIO: array<vec4<f32>, 6> = array<vec4<f32>, 6>(
-    vec4<f32>(0.419, -0.62, -0.664, 80.0), vec4<f32>(0.366, -0.609, -0.704, 8.15),
-    vec4<f32>(-0.312, -0.179, 0.933, 41.9), vec4<f32>(-0.773, -0.575, -0.268, 80.0),
-    vec4<f32>(0.509, -0.15, 0.847, 10.14), vec4<f32>(0.469, 0.595, -0.653, 10.48));
-const STUDIO_STRENGTH: array<f32, 6> = array<f32, 6>(55.27, 1.165, 1.447, 1.242, 0.544, 0.142);
+// spheres of 12 materials from seven sides: six soft lights (spherical
+// Gaussians) and light from everywhere. The mean difference is one 8-bit level
+// on matt surfaces, two to four on glossy ones; mirrors show soft lights
+// instead of its picture. In threes, a light to a column: `dir` is where they
+// are (comp space: right, down, away), `sharp` how narrow, `strength` how
+// strong; the rest is what a Lambertian surface makes of them (Hill's fit).
+struct Studio {
+    dir: mat3x3<f32>,
+    sharp: vec3<f32>,
+    strength: vec3<f32>,
+    round: vec3<f32>,
+    round_scale: vec3<f32>,
+    matte: vec3<f32>,
+}
+const STUDIO_FRONT = Studio(
+    mat3x3<f32>(0.41882, -0.61973, -0.66372, 0.36592, -0.60886, -0.70384, -0.31202, -0.17901, 0.93306),
+    vec3<f32>(80.0, 8.15, 41.9), vec3<f32>(55.27, 1.165, 1.447), vec3<f32>(0.077641, 0.24325, 0.10728),
+    vec3<f32>(8.9443, 2.8548, 6.473), vec3<f32>(1.3645, 0.25081, 0.067421));
+const STUDIO_BACK = Studio(
+    mat3x3<f32>(-0.77301, -0.57501, -0.268, 0.50926, -0.15008, 0.84743, 0.46891, 0.59488, -0.65287),
+    vec3<f32>(80.0, 10.14, 10.48), vec3<f32>(1.242, 0.544, 0.142), vec3<f32>(0.077641, 0.21808, 0.21451),
+    vec3<f32>(8.9443, 3.1843, 3.2373), vec3<f32>(0.030662, 0.096716, 0.024513));
 const STUDIO_EVERYWHERE: f32 = 0.0252;
 const STUDIO_COLOR: vec3<f32> = vec3<f32>(1.048, 1.0, 0.956);
 
-// Its light on a matt surface facing `n` (Hill's fit of the light of a
-// spherical Gaussian on a Lambertian surface).
-fn studio_matte(n: vec3<f32>) -> vec3<f32> {
-    var lobes = STUDIO;
-    var strengths = STUDIO_STRENGTH;
-    var sum = 0.0;
-    for (var i = 0; i < 6; i++) {
-        let sharp = lobes[i].w;
-        let e = exp(-sharp);
-        let scale = 1.0 + 2.0 * e * e - 1.0 / sharp;
-        let bias = (e - e * e) / sharp - e * e;
-        let x = sqrt(1.0 - scale);
-        let facing = dot(n, normalize(lobes[i].xyz));
-        let a = 0.36 * facing;
-        let b = x / 1.44;
-        let y = select(saturate(facing), (a + b) * (a + b) / x, abs(a) <= b);
-        sum += max(scale * y + bias, 0.0) * strengths[i] * 2.0 * (1.0 - e * e) / sharp;
-    }
-    return sum * STUDIO_COLOR + STUDIO_EVERYWHERE;
-}
-
-// Its light around the direction `r`, seen through a lobe as sharp as `sharp`.
-fn studio_mirrored(r: vec3<f32>, sharp: f32) -> vec3<f32> {
-    var lobes = STUDIO;
-    var strengths = STUDIO_STRENGTH;
-    var sum = 0.0;
-    for (var i = 0; i < 6; i++) {
-        let to = normalize(lobes[i].xyz);
-        let both = lobes[i].w + sharp;
-        let along = max(length(lobes[i].w * to + sharp * r), 1e-3);
-        // `along - both`, without the difference of two large numbers.
-        let away = to - r;
-        let less = -lobes[i].w * sharp * dot(away, away) / (both + along);
-        sum += strengths[i] * (exp(less) - exp(-along - both)) / along;
-    }
-    return sum * sharp / (1.0 - exp(-2.0 * sharp)) * STUDIO_COLOR + STUDIO_EVERYWHERE;
+// Three of them on a matt surface facing `n`, and around the mirrored
+// direction `r` seen through a lobe as sharp as `sharp`.
+fn studio(l: Studio, n: vec3<f32>, r: vec3<f32>, sharp: f32) -> vec2<f32> {
+    let facing = n * l.dir;
+    let near = 0.36 * facing + l.round;
+    let shade = select(saturate(facing), near * near * l.round_scale, abs(0.36 * facing) <= l.round);
+    // `along`, how long both lobes' sum is, against their lengths' sum.
+    let both = l.sharp + sharp;
+    let away = 2.0 * sharp * l.sharp * (1.0 - r * l.dir);
+    let along = sqrt(max(both * both - away, vec3<f32>(1e-6)));
+    let seen = l.strength / along * exp(-away / (both + along));
+    return vec2<f32>(dot(shade, l.matte), dot(seen, vec3<f32>(sharp)));
 }
 
 // The squared GGX width of a light's highlight, widened by how much the surface
@@ -265,12 +254,19 @@ fn fs_mesh(i: VsOut, @builtin(front_facing) front: bool) -> FsOut {
     } else if count == 0u && levels == 0.0 {
         // Rough surfaces mirror less, metals hardly so, and what they mirror
         // comes from where they face as much as from the mirrored direction.
-        let lost = 0.851 * pow(rough, 1.338) * pow(1.0 - f0, vec3<f32>(4.0));
-        let straight = f0 * (1.0 - lost);
-        let edge = pow(1.0 - rough, 2.367) * pow(1.0 - min(nv, 1.0), 5.0);
+        let glossy = 1.0 - rough;
+        let powers = pow(vec2<f32>(rough), vec2<f32>(1.338, 1.854));
+        let bright = (1.0 - f0) * (1.0 - f0);
+        let straight = f0 * (1.0 - 0.851 * powers.x * bright * bright);
+        let grazing = 1.0 - min(nv, 1.0);
+        let grazing2 = grazing * grazing;
+        let edge = pow(glossy, 2.367) * grazing2 * grazing2 * grazing;
         let fs = straight + (1.0 - straight) * edge;
-        let matte = studio_matte(n);
-        let mirrored = mix(studio_mirrored(reflect(-v, n), 0.367 / a2 + 2.54), matte, pow(rough, 1.854));
+        let sharp = 0.367 / a2 + 2.54;
+        let r = reflect(-v, n);
+        let light = studio(STUDIO_FRONT, n, r, sharp) + studio(STUDIO_BACK, n, r, sharp);
+        let matte = light.x * STUDIO_COLOR + STUDIO_EVERYWHERE;
+        let mirrored = mix(light.y * STUDIO_COLOR + STUDIO_EVERYWHERE, matte, powers.y);
         color += ((1.0 - fs) * (1.0 - metallic) * base.rgb * matte * f.layer.y + fs * mirrored * f.layer.z) * ao * f.layer.x;
     }
     if levels > 0.0 && f.layer.x >= 0.0 {
