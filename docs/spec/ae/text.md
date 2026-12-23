@@ -374,7 +374,7 @@ Conventions used in this file:
 
 - **What it does:** Simulates bold or italic for fonts without such styles.
 - **Exact semantics:**
-  - `fauxBold` (bool, default false): embolden the glyph outline (fill grows outward); advance widths grow so text reflows. The outline grows by 0.027 em on every side and the advance by 0.027 em (it counts for alignment, unlike tracking at the end of a line); Horizontal and Vertical Scale scale both. In a box the first baseline moves down by 0.0135 em.
+  - `fauxBold` (bool, default false): embolden the glyph outline (fill grows outward); advance widths grow so text reflows. AE strokes the outline 0.027 em wide, so what is drawn grows by 0.0135 em on every side, while the box (`sourceRectAtTime`) grows by the whole 0.027 em, as with any stroke; the advance grows by 0.027 em (it counts for alignment, unlike tracking at the end of a line); Horizontal and Vertical Scale scale both. In a box the first baseline moves down by 0.0135 em.
   - `fauxItalic` (bool, default false): shear glyph outline around its baseline origin: `x' = x + tan(θ)·(-y_up)` with θ = 10°; advances unchanged.
   - Both are character attributes; write support in scripting from AE 24.0 (read since 13.2).
 - **Priority:** P1

@@ -148,6 +148,33 @@ fn stroke_and_faux_bold_add_ink() {
     assert!(px.iter().any(|p| is(*p, [1.0, 0.0, 0.0, 1.0])));
 }
 
+/// How much larger faux bold makes the letters as AE 26.2.1 draws them, in
+/// pixels (`saveFrameToPng`, 300 px, white): half of what it says of their box.
+#[test]
+fn faux_bold_is_as_thick_as_in_after_effects() {
+    let Some(gpu) = gpu() else { return };
+    let mut fonts = FontSystem::new();
+    for (font, text, ae) in [
+        ("ArialMT", "Rg", 10_188.0),
+        ("STHeitiSC-Medium", "体国", 22_238.0),
+        ("HiraginoSansGB-W3", "体国", 23_282.0),
+    ] {
+        if !matches!(fonts.resolve(font), FontMatch::Found(_)) {
+            continue; // not on this machine
+        }
+        let mut ink = |bold: bool| {
+            let mut doc = TextDocument::new(text, font, 300.0);
+            doc.style.fill_color = [1.0; 4];
+            doc.style.faux_bold = bold;
+            let source = TextSource::new(Arc::new(layout_text(&mut fonts, &doc)));
+            let (px, _) = render(&gpu, &source, source.bounds());
+            px.iter().map(|p| f64::from(p[3])).sum::<f64>()
+        };
+        let grown = ink(true) - ink(false);
+        assert!((grown / ae - 1.0).abs() < 0.03, "{font}: {grown}, AE {ae}");
+    }
+}
+
 #[test]
 fn provider_lays_out_documents_and_caches_by_hash() {
     use bae_model::PrimPath;
