@@ -728,12 +728,14 @@ fn typed(template: &Value, numbers: &[f64], range: Option<(f64, f64)>) -> Option
     Some(match template {
         Value::Float(_) => Value::Float(pick(0, 0.0)),
         Value::Int(_) => Value::Int(pick(0, 0.0).round() as i64),
-        Value::Bool(_) => Value::Bool(pick(0, 0.0) != 0.0),
+        // AE 26.2.1: a checkbox is on from a half on.
+        Value::Bool(_) => Value::Bool(pick(0, 0.0) >= 0.5),
         Value::Time(_) => Value::Time(Time::from_seconds(pick(0, 0.0))),
         Value::Vec2(t) => Value::Vec2([pick(0, t[0]), pick(1, t[1])]),
         Value::Vec3(t) => Value::Vec3([pick(0, t[0]), pick(1, t[1]), pick(2, t[2])]),
         Value::Color(t) => {
-            Value::Color([pick(0, t[0]), pick(1, t[1]), pick(2, t[2]), pick(3, t[3])])
+            let alpha = pick(3, t[3]).clamp(0.0, 1.0);
+            Value::Color([pick(0, t[0]), pick(1, t[1]), pick(2, t[2]), alpha])
         }
         Value::FloatList(_) => Value::FloatList(numbers.to_vec()),
         _ => return None,

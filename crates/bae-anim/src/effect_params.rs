@@ -50,8 +50,8 @@ pub trait EffectParams: Send + Sync {
         Vec::new()
     }
     /// The least and the greatest value of a parameter that has them
-    /// ([`bae_model::ParamKind::range`]): an expression's result is brought
-    /// into this range.
+    /// ([`bae_model::ParamKind::range`]): what lies between its keyframes and
+    /// what an expression gives are brought into this range.
     fn range(&self, match_name: &str, id: u32) -> Option<[f64; 2]> {
         let _ = (match_name, id);
         None
@@ -118,9 +118,16 @@ fn parameter<'a>(view: &PrimView<'a>, attr: &str) -> Option<(&'a str, u32)> {
 }
 
 /// [`EffectParams::range`] of parameter `attr` of the effect `view`.
-pub(crate) fn range(view: &PrimView<'_>, attr: &str) -> Option<[f64; 2]> {
+pub(crate) fn range(view: &PrimView<'_>, attr: &str) -> Option<(f64, f64)> {
     let (name, id) = parameter(view, attr)?;
-    effect_params()?.range(name, id)
+    let [min, max] = effect_params()?.range(name, id)?;
+    (min <= max).then_some((min, max))
+}
+
+/// The range AE keeps the values of `attr` of `view` in, wherever they come
+/// from between keyframes or from an expression (`None`: any number).
+pub fn value_range(view: &PrimView<'_>, attr: &str) -> Option<(f64, f64)> {
+    range(view, attr).or_else(|| crate::schema::clamp_range(view.prim_type(), attr))
 }
 
 /// How expressions see parameter `attr` of the effect `view`, if as a share.
@@ -131,14 +138,17 @@ pub(crate) fn share(view: &PrimView<'_>, attr: &str) -> Option<Share> {
     Some(Share::new(range))
 }
 
-/// The keyframes of `attr` of `view` as a curve (`None`: there are none), with
-/// what only the effect's definition tells ([`EffectParams::counts`]).
+/// The keyframes of `attr` of `view` as a curve (`None`: there are none), in
+/// its [`value_range`] and with what only the effect's definition tells
+/// ([`EffectParams::counts`]).
 pub fn curve_of(view: &PrimView<'_>, attr: &str, spec: &AttrSpec) -> Option<Curve> {
-    let curve = Curve::new(&spec.keyframes, crate::schema::curve_kind(attr, spec))?;
-    Some(if counts(view, attr) {
-        curve.counting()
-    } else {
-        curve
+    let mut curve = Curve::new(&spec.keyframes, crate::schema::curve_kind(attr, spec))?;
+    if counts(view, attr) {
+        curve = curve.counting();
+    }
+    Some(match value_range(view, attr) {
+        Some((min, max)) => curve.with_clamp(min, max),
+        None => curve,
     })
 }
 

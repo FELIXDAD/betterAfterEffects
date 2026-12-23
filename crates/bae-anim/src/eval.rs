@@ -230,12 +230,24 @@ impl Prop {
         }
     }
 
-    /// With an expression's result brought into `range`, the effect
-    /// parameter's (AE 26.2.1), if it has none yet.
-    fn within(self, range: impl FnOnce() -> Option<[f64; 2]>) -> Prop {
+    /// With what an effect's keyframes and expression give brought into the
+    /// parameter's range (AE 26.2.1).
+    fn within(self, view: &PrimView<'_>, attr: &str) -> Prop {
+        if matches!(self, Prop::Static(_)) {
+            return self;
+        }
+        match crate::effect_params::range(view, attr) {
+            Some(range) => self.clamped(range),
+            None => self,
+        }
+    }
+
+    fn clamped(self, (min, max): (f64, f64)) -> Prop {
         match self {
-            Prop::Expr(mut e) if e.range.is_none() => {
-                e.range = range().filter(|[lo, hi]| lo <= hi).map(|r| r.into());
+            Prop::Curve(curve) => Prop::Curve(Box::new(curve.with_clamp(min, max))),
+            Prop::Expr(mut e) => {
+                e.base = e.base.clamped((min, max));
+                e.range = Some((min, max));
                 Prop::Expr(e)
             }
             prop => prop,
@@ -1448,9 +1460,8 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
                 let id = name.strip_prefix(fx::PARAM_PREFIX)?;
                 let spec = spec_of(&ev, name)?;
                 let prop = Prop::from_spec(&spec, Some(et), &ep, name)?;
-                let prop = prop.counting(&ev, name).shared(share(name));
-                let range = || crate::effect_params::range(&ev, name);
-                Some((id.to_owned(), prop.within(range)))
+                let prop = prop.counting(&ev, name).within(&ev, name);
+                Some((id.to_owned(), prop.shared(share(name))))
             })
             .collect();
         // A parameter left at its default is not stored: it reads as the
@@ -3480,8 +3491,8 @@ impl Evaluator {
         let prop = match with_overrides(&self.overrides, || spec_of(&view, attr)) {
             Some(spec) => Prop::from_spec(&spec, prim_type, prim, attr).map(|prop| {
                 prop.counting(&view, attr)
+                    .within(&view, attr)
                     .shared(crate::effect_params::share(&view, attr))
-                    .within(|| crate::effect_params::range(&view, attr))
             }),
             None => None,
         }
@@ -3530,8 +3541,8 @@ impl Evaluator {
         let (layer, comp) = enclosing_layer(stage, prim)?;
         let prop = Prop::from_spec(&spec, view.prim_type(), prim, attr)?
             .counting(&view, attr)
-            .shared(crate::effect_params::share(&view, attr))
-            .within(|| crate::effect_params::range(&view, attr));
+            .within(&view, attr)
+            .shared(crate::effect_params::share(&view, attr));
         let (_, result) =
             self.run_expression_attribute(stage, &comp, &layer, prim, attr, time, &prop, false);
         result?

@@ -235,7 +235,8 @@ pub trait CompEvaluator {
         frame: &crate::graph::EffectFrame,
         attr: &AttrSpec,
     ) -> Option<Arc<crate::effect::ScalarTrack>> {
-        crate::parameter_track::prepare(&mut Default::default(), attr, frame, |t| {
+        let curve = || bae_anim::curve_of(&stage.prim(path)?, name, attr);
+        crate::parameter_track::prepare(&mut Default::default(), attr, curve, frame, |t| {
             Some((self.attribute(stage, path, name, t)?.as_f64()?, Vec::new()))
         })
     }
