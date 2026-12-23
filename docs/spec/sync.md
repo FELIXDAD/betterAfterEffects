@@ -917,7 +917,7 @@ closing.wait(超时); // 退出时等关闭完成
 - 共享目录的 I/O 线程卡在一次读写里（NAS 不响应）超过 `io_stall`（默认 5 秒），而有交出去的消息在等（`ThreadedTransport::stuck`，2.6）：`unsynced` 为真，状态仍是 `Online`。到 `io_stall` 的时刻从消息开始等算起，不从这次 `pump` 算：`pump` 问过 `stuck` 之后、定闹钟之前才到 `io_stall` 的卡住，闹钟立即响，下一次 `pump` 就显示卡住（以前这时要等下一次心跳）。卡住结束时 I/O 线程叫醒应用，`unsynced` 在那次 `pump` 恢复，卡住期间不为此定时唤醒。不断开：大工程第一次扫描在慢 NAS 上本来就可能很久，断开重连只会从头再扫。
 - 重试间隔（`Backoff`）：从 0.5 秒起，每失败一次翻倍，最长 30 秒（应用连共享目录时最长 3 秒：看一眼目录在不在只要一次往返，在链路的线程上做，盘一回来就连上）；每次随机减去最多 25%（`jitter`），免得同一个 Hub 的客户端同时涌回来。连接保持 10 秒（`stable_after`）以上再断开时，从 0.5 秒重新算。
 - 重连：新的传输 + `SyncSession::reset()`，双方交换 `Hello` 后各自补发对方缺的，离线时的修改就这样上传。自己的在线状态重连后立即重新发布（6.2）。冲突提示和离线合并汇总（`ConflictTracker::connection_lost` / `caught_up`）怎么接在 `Connection` 上见 6.4。
-- **共享目录重连要求 `updates/` 已经存在**：`Connection` 连上过一个有 `updates/` 的共享目录（可写的总有；只读的看打开时有没有）之后，后面每次连接都带 `DirConfig::rejoin`：`DirTransport::open` 不再建 `updates/`（`presence/` 只建这一级），没有就是 `NotFound`，按 `Offline` 退避重试；只读回退（`open_read_only`，7.5）也一样要求它。Linux 上 NAS 共享被强制卸载或懒卸载后留下的空挂载点、文件夹消失期间别的东西留下的空目录，因此不会被当成一个新的工程目录连上（以前下一次重试就在空目录上在线、`peers = 0`、已同步，所有日志写在本地；root 所有、建不了 `updates/` 的挂载点则退回只读，在空目录上只读在线）。第一次加入不变：共享目录还不存在时按退避重试，出现后加入，在里面建 `updates/` 和 `presence/`；还没有 `updates/` 的只读目录照样加入。代价：在同一个 `Connection` 里，有人把工程目录删掉、在原处新建一个空的，不会再连上，要重新分享（新的 `Connection`）（`an_empty_mount_point_is_not_joined_again`、`a_rejoin_does_not_take_an_empty_directory_for_the_folder`）。
+- **共享目录重连要求 `updates/` 已经存在**：`Connection` 连上过一个有 `updates/` 的共享目录（可写的总有；只读的看打开时有没有）之后，后面每次连接都带 `DirConfig::rejoin`：`DirTransport::open` 不再建 `updates/`（`presence/` 只建这一级），没有就是 `NotFound`，按 `Offline` 退避重试；只读回退（`open_read_only`，7.5）也一样要求它。Linux 上 NAS 共享被强制卸载或懒卸载后留下的空挂载点、文件夹消失期间别的东西留下的空目录，因此不会被当成一个新的工程目录连上（以前下一次重试就在空目录上在线、`peers = 0`、已同步，所有日志写在本地；root 所有、建不了 `updates/` 的挂载点则退回只读，在空目录上只读在线）。应用打开一个还没有 `updates/` 的工程文件夹时，第一次连接另带 `DirConfig::first`：文件夹里有 `project.json` 才建 `updates/`，没有（空挂载点）照样是 `NotFound`；这一步在连接线程上做，界面不等 NAS（以前界面线程最多等 200 毫秒）；这个用户写不了、也还没有人共享时是 `Failure::NotShared`，应用不再连接，工程照常自己编辑。连上过一次以后 `first` 不再起作用（`the_first_link_shares_a_project_folder_only`、`only_the_first_link_shares_a_project_folder`）。不带 `rejoin` 的第一次加入不变：共享目录还不存在时按退避重试，出现后加入，在里面建 `updates/` 和 `presence/`；还没有 `updates/` 的只读目录照样加入。代价：在同一个 `Connection` 里，有人把工程目录删掉、在原处新建一个空的，不会再连上，要重新分享（新的 `Connection`）（`an_empty_mount_point_is_not_joined_again`、`a_rejoin_does_not_take_an_empty_directory_for_the_folder`）。
 - 不按计划重试的失败（`Failed`）：
 
   | `Failure` | 原因 |
@@ -927,6 +927,7 @@ closing.wait(超时); // 退出时等关闭完成
   | `NoSuchProject` | Hub 404：工程不存在，令牌也不能新建（只读令牌） |
   | `Refused(状态码)` | 其他 4xx（408、429 除外），例如 400：工程 ID 不合法 |
   | `ClientIdInUse` | 共享目录里同一个 `ClientId` 已经有会话。本进程里正在放开的同一目录、同一 `ClientId` 的链路（7.2）不算：连接线程先等它放开（NAS 卡住时可能很久，超过 `unresponsive_after` 后状态是 `Unresponsive`）。其他情况（例如刚退出、还没放开的另一个进程）持续 2 秒以上才算，之前照常重试（每次 `open` 本身也等锁 2 秒，4.7，所以默认设置下大约 4.5 秒才报） |
+  | `NotShared` | 带 `DirConfig::first` 时：文件夹里还没有 `updates/`，这个用户也建不了（没有写权限、只读文件系统） |
   | `BadTarget` | URL 不能用（不是 `ws://`、没有主机）。启动时就判断，不尝试连接；`retry()` 也不尝试 |
 
   之后只在调用 `retry()` 时，或者每隔 `Backoff::failed_retry`（默认 60 秒；`None` 表示不自动重试）再试一次。`Offline` 时也可以用 `retry()` 跳过等待。其他状态码（5xx、408、429）、连不上、连接被重置都按 `Offline` 处理。

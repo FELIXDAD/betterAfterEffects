@@ -33,6 +33,14 @@ pub enum SyncError {
     ClientIdInUse(crate::ClientId),
     #[error("{0} is not a project directory")]
     NotADirectory(PathBuf),
+    /// [`crate::DirConfig::first`]: nobody shared the project folder yet and
+    /// this user may not write in it (no `updates/`, and it cannot be made).
+    #[error("nobody shares {path} yet and it cannot be written: {source}")]
+    NotShared {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
     #[error("hub connection: {0}")]
     Hub(String),
     /// A message is larger than the link takes in one piece
