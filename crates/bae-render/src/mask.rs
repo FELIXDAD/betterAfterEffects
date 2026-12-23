@@ -704,8 +704,14 @@ fn sigma_px(m: &RenderMask) -> [f64; 2] {
     // Variable-width feather: at least enough blur to smooth its contour steps.
     let (out, inn) = feather_reach(m);
     let steps = 0.5 * (out + inn) / FEATHER_STEPS as f64;
-    m.feather
-        .map(|f| (f64::from(f).max(0.0) * FEATHER_TO_SIGMA).max(steps))
+    // (Out of an expression or a damaged project it may be anything: what is
+    // added to it still has to be a pixel's coordinate.)
+    const FAR: f64 = 1e7;
+    m.feather.map(|f| {
+        (f64::from(f).max(0.0) * FEATHER_TO_SIGMA)
+            .max(steps)
+            .min(FAR)
+    })
 }
 
 /// Bounds where one mask's value can be non-zero (`None`: anywhere).
@@ -1228,6 +1234,25 @@ mod tests {
         let s = MaskStack::new(&masks).unwrap().support().unwrap();
         let grow = 5.0 + 1.0 + 3.0 * 10.0 * FEATHER_TO_SIGMA;
         assert!((s.x0 + grow).abs() < 1e-6 && (s.y0 + 6.0).abs() < 1e-6);
+    }
+
+    /// More feather than there are pixels: the mask still covers the layer.
+    #[test]
+    fn a_feather_of_any_size_has_a_raster() {
+        let region = IRect::new(-50, -50, 1970, 1130);
+        for feather in [1e6, 1e12, f32::MAX, f32::INFINITY, f32::NAN] {
+            let mut m = mask(MaskMode::Add, rect_path(0.0, 0.0, 1920.0, 1080.0));
+            m.feather = [feather, 20.0];
+            let (raster, _) = plan_raster(&m, region, 1.0, None);
+            let (r, scale) = (raster.rect, raster.pixel_scale);
+            let texels = [
+                f64::from(r.width()) / scale[0],
+                f64::from(r.height()) / scale[1],
+            ];
+            assert!(r.x0 <= 0 && r.x1 >= 1920, "{feather}: {r:?}");
+            let fits = |t: f64| (1.0..=MAX_TEXELS + 1.0).contains(&t);
+            assert!(texels.into_iter().all(fits), "{feather}: {texels:?}");
+        }
     }
 
     #[test]
