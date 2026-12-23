@@ -151,6 +151,18 @@ impl Curve {
         self
     }
 
+    /// Whole numbers pass through the ones between two keys, rounded, as AE's
+    /// integer sliders do. (Without it one waits for the next key: a menu's
+    /// choice is a number here as well.)
+    pub fn counting(mut self) -> Self {
+        for k in &mut self.keys {
+            if let Value::Int(n) = k.value {
+                k.comps = Comps::Num(vec![n as f64]);
+            }
+        }
+        self
+    }
+
     /// Each key's value until the next key.
     pub(crate) fn held(mut self) -> Self {
         for k in &mut self.keys {
@@ -505,6 +517,7 @@ fn recompose(template: &Value, c: &[f64]) -> Value {
         Value::Color(_) => Value::Color([c[0], c[1], c[2], c[3]]),
         Value::FloatList(_) => Value::FloatList(c.to_vec()),
         Value::Time(_) => Value::Time(Time::from_seconds(c[0])),
+        Value::Int(_) => Value::Int(c[0].round() as i64),
         other => other.clone(),
     }
 }
