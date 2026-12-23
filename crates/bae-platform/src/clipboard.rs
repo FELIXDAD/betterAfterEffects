@@ -437,7 +437,7 @@ mod imp {
 #[cfg(windows)]
 mod imp {
     use super::Kind;
-    use std::ptr::{null_mut, slice_from_raw_parts};
+    use std::ptr::{null, null_mut, slice_from_raw_parts};
 
     use windows_sys::Win32::Foundation::{CloseHandle, GlobalFree, HWND};
     use windows_sys::Win32::System::DataExchange::{
@@ -452,7 +452,9 @@ mod imp {
     use windows_sys::Win32::System::Threading::{
         OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
     };
-    use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, GetWindowThreadProcessId, HWND_MESSAGE,
+    };
 
     pub fn sequence() -> Option<u64> {
         // SAFETY: takes nothing and only reads a number.
@@ -525,21 +527,46 @@ mod imp {
         unsafe { IsClipboardFormatAvailable(pdf()) != 0 }
     }
 
-    /// The clipboard while nobody else can change it.
-    struct Open;
+    /// The clipboard while nobody else can change it: opened for a window. Windows lets two
+    /// programs that open it without one have it at once, and closes it for both when the first
+    /// is done; remote desktops do that whenever something is copied.
+    struct Open(HWND);
 
     impl Open {
         /// Another program can have it open for a moment, and several one after the other:
         /// `tries` times, 5 ms apart.
         fn new(tries: u32) -> Option<Open> {
+            let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+            // SAFETY: a class of Windows itself; its name ends in a NUL and lives through the
+            // call. The window is for messages only: nobody sees it.
+            let window = unsafe {
+                CreateWindowExW(
+                    0,
+                    class.as_ptr(),
+                    null(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    HWND_MESSAGE,
+                    null_mut(),
+                    null_mut(),
+                    null(),
+                )
+            };
             let open = (0..tries).any(|i| {
                 if i > 0 {
                     std::thread::sleep(std::time::Duration::from_millis(5));
                 }
-                // SAFETY: no window owns it; closed on drop.
-                unsafe { OpenClipboard(null_mut()) != 0 }
+                // SAFETY: the window is this thread's; closed on drop.
+                unsafe { OpenClipboard(window) != 0 }
             });
-            open.then_some(Open)
+            if !open {
+                // SAFETY: made above.
+                unsafe { DestroyWindow(window) };
+            }
+            open.then_some(Open(window))
         }
 
         fn read(&self, format: u32) -> Option<Vec<u8>> {
@@ -563,8 +590,11 @@ mod imp {
 
     impl Drop for Open {
         fn drop(&mut self) {
-            // SAFETY: opened in `new`.
-            unsafe { CloseClipboard() };
+            // SAFETY: opened and made in `new`, on this thread.
+            unsafe {
+                CloseClipboard();
+                DestroyWindow(self.0);
+            }
         }
     }
 
@@ -574,9 +604,8 @@ mod imp {
         matches!(format, 2 | 3 | 9 | 14 | 0x80..=0x8F | 0x200..=0x3FF)
     }
 
-    /// `work` on the open clipboard, again where it says `None`: for a moment after another
-    /// program had it open it can be that nothing is there although it is ours, and that every
-    /// kind is refused.
+    /// `work` on the open clipboard, again where it says `None`: Illustrator can refuse what it
+    /// has only just copied.
     fn with<T>(tries: u32, mut work: impl FnMut(&Open) -> Option<T>) -> Option<T> {
         for _ in 0..100 {
             let open = Open::new(tries)?;
@@ -655,8 +684,7 @@ mod imp {
     }
 
     pub fn read(kind: Kind) -> Option<Vec<u8>> {
-        // (Seconds where a program has Illustrator make every kind for it. And Illustrator
-        // refuses for a moment after it has copied.)
+        // (Seconds where a program has Illustrator make every kind for it.)
         let read = with(2000, |open| {
             let there: Vec<_> = kinds().collect();
             // SAFETY: only reads a number.
