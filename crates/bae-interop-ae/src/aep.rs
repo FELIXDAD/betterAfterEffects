@@ -382,6 +382,26 @@ struct Footage {
     psd_layer: Option<(u32, String, bool)>,
     /// AE's record of a source BAE has none for ([`KEPT_SOURCE`]).
     kept: Option<Value>,
+    /// Interpret Footage: the alpha where it is not what AE takes such a file
+    /// for ([`alpha_mode`]), whether it is inverted, and the times it loops.
+    alpha: Option<(&'static str, [f64; 3])>,
+    inverted: bool,
+    loops: u32,
+}
+
+/// `sspc` 73 (0 straight, 1 premultiplied, 2 ignored, 3 a file without
+/// alpha) and 70 (the color it was multiplied with), when they are not as AE
+/// has them for a file named `file` at first.
+fn alpha_mode(sspc: &Fields<'_>, file: &str) -> Option<(&'static str, [f64; 3])> {
+    let mode = sspc.u8(73)?;
+    let color = [70, 71, 72].map(|at| f64::from(sspc.u8(at).unwrap_or(0)) / 255.0);
+    let usual = write::premultiplied(file);
+    match mode {
+        0 if usual => Some(("straight", color)),
+        1 if !usual || color != [0.0; 3] => Some(("premultiplied", color)),
+        2 => Some(("ignore", color)),
+        _ => None,
+    }
 }
 
 /// The attribute that keeps AE's own record (`Pin `, deflated) of footage
@@ -512,6 +532,9 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
             audio: false,
             psd_layer: None,
             kept: None,
+            alpha: None,
+            inverted: false,
+            loops: 1,
         });
     }
     let file = footage_file(pin, &sspc);
@@ -538,7 +561,11 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
         .u32(58)
         .map(|f| f64::from(f) / 65536.0)
         .filter(|f| *f > 0.0 && duration.is_some());
+    let alpha = file.as_ref().and_then(|f| alpha_mode(&sspc, &f.path));
     Some(Footage {
+        alpha,
+        inverted: sspc.bit(69, 1),
+        loops: sspc.u32(126).unwrap_or(1),
         solid: None,
         placeholder,
         width,
@@ -597,6 +624,17 @@ fn footage_name(item: &Chunk<'_>, f: &Footage) -> String {
         Some((_, layer, _)) if !layer.is_empty() => format!("{layer}/{file}"),
         _ => file.to_owned(),
     }
+}
+
+/// The comment of an item or a layer, as AE's scripts name it.
+const COMMENT: &str = "ae:comment";
+
+/// The comment (`cmta`) of an item or a layer.
+fn comment(of: &Chunk<'_>) -> Option<String> {
+    let data = of.child(b"cmta")?.data;
+    let end = data.iter().position(|b| *b == 0).unwrap_or(data.len());
+    let text = String::from_utf8_lossy(&data[..end]).into_owned();
+    Some(text).filter(|t| !t.is_empty())
 }
 
 fn collect_items<'a>(chunks: &'a [Chunk<'a>], parent: Option<u32>, out: &mut Vec<Item<'a>>) {
@@ -698,6 +736,13 @@ fn project_settings(root: &[Chunk<'_>]) -> PrimSpec {
         .and_then(|&i| ["8", "16", "32"].get(usize::from(i)))
     {
         set(&mut spec, "bit_depth", Value::Enum((*depth).to_owned()));
+    }
+    // Frames, else timecode (`nnhd` byte 8).
+    if root
+        .iter()
+        .any(|c| c.is(b"nnhd") && c.data.get(8) == Some(&1))
+    {
+        set(&mut spec, "time_display", Value::Enum("frames".into()));
     }
     if let Some(name) = color::working_space(root) {
         set(&mut spec, "working_space", Value::String(name));
@@ -842,6 +887,9 @@ impl<'a> Reader<'a> {
         set(&mut spec, bae_model::AE_ID, Value::Int(i64::from(it.id)));
         set(&mut spec, "name", Value::String(it.name.clone()));
         set(&mut spec, "label", Value::Int(it.label));
+        if let Some(comment) = comment(it.chunk) {
+            set(&mut spec, COMMENT, Value::String(comment));
+        }
         if let Some(p) = it.parent.and_then(|p| self.item(p))
             && let Ok(path) = bae_model::PrimPath::new(&p.path)
         {
@@ -938,6 +986,19 @@ impl<'a> Reader<'a> {
                         }
                         if let Some(kept) = &f.kept {
                             set(&mut t.spec, KEPT_SOURCE, kept.clone());
+                        }
+                        if let Some((mode, [r, g, b])) = f.alpha {
+                            set(&mut t.spec, "alpha_mode", Value::Enum(mode.into()));
+                            if mode == "premultiplied" {
+                                let color = Value::Color([r, g, b, 1.0]);
+                                set(&mut t.spec, "premultiply_color", color);
+                            }
+                        }
+                        if f.inverted {
+                            set(&mut t.spec, "ae:invertAlpha", Value::Bool(true));
+                        }
+                        if f.loops > 1 {
+                            set(&mut t.spec, "loop", Value::Int(i64::from(f.loops)));
                         }
                         if let Some(d) = f.duration {
                             set(&mut t.spec, "duration", time(d));
@@ -1182,6 +1243,9 @@ impl<'a> Reader<'a> {
         set(s, "name", Value::String(info.name.clone()));
         set(s, "kind", Value::Enum(info.kind.into()));
         set(s, "label", Value::Int(i64::from(info.label)));
+        if let Some(comment) = comment(list) {
+            set(s, COMMENT, Value::String(comment));
+        }
         // AE's own id, so plug-ins' and scripts' references to it hold.
         set(s, bae_model::AE_ID, Value::Int(i64::from(info.id)));
         let source = info.source.and_then(|id| self.item(id));
