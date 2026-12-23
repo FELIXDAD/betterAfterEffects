@@ -585,6 +585,53 @@ fn what_old_versions_left_out_is_mended() {
     assert!(aes >= 40, "{aes}");
 }
 
+/// A comp made between two saves was written without the view records AE needs
+/// after each comp and footage item. Saved again it has them.
+#[test]
+fn items_without_their_views_are_mended() {
+    use bae_interop_ae::aep::mended;
+    /// `raw` without what follows each item, and how many had something.
+    fn without_views(raw: &[u8], items: &mut usize) -> Vec<u8> {
+        let (mut at, mut out, mut after) = (0, vec![], false);
+        while at + 8 <= raw.len() {
+            let len = u32::from_be_bytes(raw[at + 4..at + 8].try_into().unwrap()) as usize;
+            let data = &raw[at + 8..at + 8 + len];
+            let end = at + 8 + len.next_multiple_of(2);
+            let kind = raw[at..].starts_with(b"LIST").then(|| &data[..4]);
+            let views = raw[at] == b'f' || kind == Some(b"FEE ") || kind == Some(b"Ewst");
+            if after && views {
+                *items += usize::from(raw[at..].starts_with(b"fvdv"));
+            } else if matches!(kind, Some(b"Fold" | b"Sfdr" | b"Item")) {
+                let inside = without_views(&data[4..], items);
+                out.extend(b"LIST");
+                out.extend((inside.len() as u32 + 4).to_be_bytes());
+                out.extend(&data[..4]);
+                out.extend(inside);
+                after = kind == Some(b"Item");
+            } else {
+                out.extend(&raw[at..end]);
+                after = false;
+            }
+            at = end;
+        }
+        out
+    }
+    // Comps, footage and folders.
+    let mut all = 0;
+    for name in ["t1", "t23", "formats", "essential_groups"] {
+        let written = written_by_bae(name, &fixture(name));
+        let len = u32::from_be_bytes(written[4..8].try_into().unwrap()) as usize;
+        let mut items = 0;
+        let body = without_views(&written[12..8 + len], &mut items);
+        let size = (body.len() as u32 + 4).to_be_bytes();
+        let old = [&b"RIFX"[..], &size, b"Egg!", &body, &written[8 + len..]].concat();
+        assert!(old.len() < written.len(), "{name}");
+        assert!(mended(&old).unwrap() == written, "{name}");
+        all += items;
+    }
+    assert!(all > 20, "{all}");
+}
+
 /// BAE's files of before 0.2 have an Invert (and five more of AE's effects)
 /// without the data AE needs. Saved again they have it, where AE has it.
 #[test]
