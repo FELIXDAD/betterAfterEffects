@@ -166,10 +166,10 @@ fn wide_time_averages_frames_and_time_difference_compares_them() {
             comp
         }
     };
-    // One frame back (red), now and one frame on (blue), a third each.
+    // One frame back (red) counts half as much as now, and so does one on (blue).
     let wide = pixels(&mut r, scene("CC Wide Time", Vec::new()), 1.);
     let near = |a: &[u8], b: [u8; 4]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 2);
-    assert!(near(&wide[..4], [85, 0, 170, 255]), "{:?}", &wide[..4]);
+    assert!(near(&wide[..4], [64, 0, 191, 255]), "{:?}", &wide[..4]);
     // Blue now against red one frame earlier: 50 % grey ± the difference.
     let difference = pixels(
         &mut r,

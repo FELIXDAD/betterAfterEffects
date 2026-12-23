@@ -6,7 +6,7 @@ fn cylinder_face(hit:vec3f,rot:mat3x3f,r:f32,h:f32,inside:bool,px:f32)->vec4f{
     let shift=select(0.,2.,inside)*u.scale/layer_size().x;
     let st=vec2f(.5+atan2(hit.x,hit.z)/TAU+shift,hit.y/h+.5);
     let normal=rot*vec3f(hit.x/r,0,hit.z/r);
-    return illumination(surface_color(st),select(normal,-normal,inside),15u,21u)*cover;
+    return illumination(surface_color(st),select(normal,-normal,inside),vec3f(0,0,1),15u,21u)*cover;
 }
 fn shade(p:vec2f)->vec4f{
     // The camera sees the layer's width at 45 degrees; Position is where the
