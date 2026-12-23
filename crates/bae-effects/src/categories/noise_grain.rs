@@ -12,10 +12,6 @@ pub(crate) fn register(registry: &mut Registry) {
         registry,
         &[
             embedded!(
-                "add-grain",
-                ["shaders/add_grain.wgsl", "shaders/field.wgsl"]
-            ),
-            embedded!(
                 "noise-variants",
                 [
                     "shaders/noise_alpha.wgsl",
