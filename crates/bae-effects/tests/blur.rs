@@ -242,6 +242,36 @@ fn a_tile_is_the_same_as_in_the_whole() {
     }
 }
 
+#[test]
+fn wide_blurs_are_the_same_as_with_the_surroundings_drawn() {
+    // The levels of a wide blur hold the picture and no more: what is outside
+    // is its edge pixels again, or nothing, as if it were there.
+    let Some(gpu) = context() else { return };
+    let fx = builtin("ADBE Gaussian Blur 2");
+    let rect = IRect::new(-13, 21, 88, 76);
+    let input = sharp_image(rect);
+    for (blurriness, dims) in [(40.0, 1), (170.0, 1), (170.0, 2), (170.0, 3), (400.0, 1)] {
+        // As far as the kernel goes, and the blocks of the level at its end.
+        let reach = (9.0 * BLURRINESS_TO_SIGMA * blurriness) as i32;
+        for repeat in [true, false] {
+            let around = Pixels::new(rect.inflate(reach), |x, y| match repeat {
+                true => input.get_clamped(x, y),
+                false => input.get(x, y),
+            });
+            let params = vec![
+                (1, Value::Float(blurriness)),
+                (2, Value::Int(dims)),
+                (3, Value::Bool(repeat)),
+            ];
+            let inst = instance(&fx.info.match_name, params.clone());
+            let out = fx.effect().output_bounds(&EffectParams::new(&inst), rect);
+            let got = run(&gpu, F32, fx, params.clone(), &input, out, 1.0);
+            let want = run(&gpu, F32, fx, params.clone(), &around, out, 1.0);
+            assert_close(&got, &want, out, 2e-5, &format!("{params:?}"));
+        }
+    }
+}
+
 /// Fast Box Blur reference: per pass box of width 2r+1, fractional outer taps;
 /// transparent addressing on an unbounded plane, or clamp to the input rect
 /// for every pass.
