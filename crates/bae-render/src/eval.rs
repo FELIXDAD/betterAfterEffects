@@ -827,6 +827,7 @@ const LIGHT_PROPERTIES: &[&str] = &[
     "light:shadow_darkness",
     "light:shadow_diffusion",
     "light:casts_shadows",
+    "light:falloff",
     "light:falloff_distance",
     "light:radius",
     "light:background_visible",
@@ -834,6 +835,7 @@ const LIGHT_PROPERTIES: &[&str] = &[
     "light:background_blur",
 ];
 const MATERIAL_PROPERTIES: &[&str] = &[
+    "audio:levels",
     "material:accepts_shadows",
     "material:accepts_lights",
     "material:ambient",

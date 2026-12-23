@@ -249,6 +249,25 @@ unsafe extern "C" fn camera_type(
     }
 }
 
+/// AEGP_GetCameraFilmSize: across, 36 mm in points, whatever the camera (AE 26.2.1).
+unsafe extern "C" fn film_size(
+    layer: ae::AEGP_LayerH,
+    units: *mut ae::AEGP_FilmSizeUnits,
+    size: *mut ae::A_FpLong,
+) -> ae::A_Err {
+    // SAFETY: layer handles are `When`s first; the out values are the plug-in's.
+    let (when, units, size) =
+        unsafe { (layer.cast::<When>().as_ref(), units.as_mut(), size.as_mut()) };
+    match (when, units, size) {
+        (Some(when), Some(units), Some(size)) if when.layer.kind == LayerKind::Camera => {
+            *units = ae::AEGP_FilmSizeUnits_HORIZONTAL as ae::AEGP_FilmSizeUnits;
+            *size = 36.0 / 25.4 * 72.0;
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
 /// AEGP_GetDefaultCameraDistanceToImagePlane: the default camera's zoom.
 unsafe extern "C" fn default_distance(
     comp: ae::AEGP_CompH,
@@ -271,6 +290,17 @@ fn implemented() -> Vec<(&'static str, Stub)> {
             slot!(
                 camera_type,
                 unsafe extern "C" fn(ae::AEGP_LayerH, *mut ae::AEGP_CameraType) -> ae::A_Err
+            ),
+        ),
+        (
+            "AEGP_GetCameraFilmSize",
+            slot!(
+                film_size,
+                unsafe extern "C" fn(
+                    ae::AEGP_LayerH,
+                    *mut ae::AEGP_FilmSizeUnits,
+                    *mut ae::A_FpLong,
+                ) -> ae::A_Err
             ),
         ),
         (
@@ -379,6 +409,10 @@ mod tests {
         let flags = super::super::layers::flags_of(&facts, when);
         assert_eq!(flags as u32, 0x2801);
         assert_eq!(when.layer.to_world.unwrap()[3][2], -320.0 * 50.0 / 36.0);
+        let (mut units, mut size) = (0, 0.0);
+        // SAFETY: as above; out values.
+        assert_eq!(unsafe { film_size(camera, &mut units, &mut size) }, ok());
+        assert_eq!((units as i32, (size * 1e4).round()), (1, 1_020_472.0));
     }
 
     /// Everything of it that AE 26.2.1 gives a value of, a comp 320 wide.

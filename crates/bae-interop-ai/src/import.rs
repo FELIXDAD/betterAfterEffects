@@ -18,10 +18,11 @@
 //! - a top-level clip group becomes its own shape layer whose clipping path is
 //!   a layer mask. Nested clip groups are imported unclipped, with a warning.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use bae_model::{
-    BezierPath, PrimPath, PrimType, Stage, TextDocument, Time, Transaction, Value, schema,
+    AttrSpec, BezierPath, PrimPath, PrimSpec, PrimTree, PrimType, Stage, TextDocument, Time,
+    Transaction, Value, schema,
 };
 use bae_vector::{
     BlendMode, Brush, FillRule, Gradient, GradientKind, LineCap, LineJoin, Paint, PaintKind,
@@ -30,7 +31,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::batch::CommandBatch;
-use crate::doc::{AiDocument, AiGroup, AiItem, AiLayer, AiPath, AiText, Artboard};
+use crate::doc::{AiDocument, AiGroup, AiImage, AiItem, AiLayer, AiPath, AiText, Artboard};
 use crate::error::Error;
 
 /// Folder new comps go to by default (the motion workspace's comps folder).
@@ -187,6 +188,78 @@ impl Write {
         }
         Ok(())
     }
+}
+
+/// The prims `writes` make, each with all that is made in it, by the path of the first; and
+/// what is written to others.
+#[allow(clippy::type_complexity)]
+pub(crate) fn grown(writes: Vec<Write>) -> (Vec<(PrimPath, PrimTree)>, Vec<Write>) {
+    let mut at = HashMap::new();
+    let mut prims: Vec<(PrimPath, PrimTree, Option<usize>)> = Vec::new();
+    let mut others = Vec::new();
+    for w in writes {
+        match w {
+            Write::Create(path, ty) => {
+                let parent = path.parent().and_then(|p| at.get(&p).copied());
+                at.insert(path.clone(), prims.len());
+                let tree = PrimTree {
+                    name: path.name().to_owned(),
+                    spec: PrimSpec::def(ty),
+                    children: Vec::new(),
+                };
+                prims.push((path, tree, parent));
+            }
+            Write::Set(path, attr, value) => match at.get(&path) {
+                Some(&i) => {
+                    let attrs = &mut prims[i].1.spec.attrs;
+                    attrs.insert(attr.to_owned(), AttrSpec::with_value(value));
+                }
+                None => others.push(Write::Set(path, attr, value)),
+            },
+        }
+    }
+    // Each is made after its parent, and in order.
+    let mut roots = Vec::new();
+    while let Some((path, mut tree, parent)) = prims.pop() {
+        tree.children.reverse();
+        match parent {
+            Some(p) => prims[p].1.children.push(tree),
+            None => roots.push((path, tree)),
+        }
+    }
+    roots.reverse();
+    (roots, others)
+}
+
+fn check(path: &PrimPath, tree: &PrimTree) -> Result<(), Error> {
+    for (attr, spec) in &tree.spec.attrs {
+        if let Some(value) = &spec.value {
+            schema::check_value(path, tree.spec.prim_type.as_ref(), attr, value)?;
+        }
+    }
+    let mut children = tree.children.iter();
+    children.try_for_each(|c| check(&path.child(&c.name)?, c))
+}
+
+/// Applies `writes`: whole prims at once, which is many times faster than one value after the
+/// other.
+pub(crate) fn apply_all(writes: Vec<Write>, tx: &mut Transaction<'_>) -> Result<(), Error> {
+    let (prims, others) = grown(writes);
+    for (path, tree) in prims {
+        let parent = path
+            .parent()
+            .ok_or(bae_model::ModelError::RootNotEditable)?;
+        tx.stage().require_prim(&parent)?;
+        check(&path, &tree)?;
+        tx.ensure_spec(&parent)?;
+        tx.apply(bae_model::Op::RestorePrim {
+            path: path.clone(),
+            tree,
+            index: None,
+        })?;
+        tx.place_child(&path, bae_model::Place::Last);
+    }
+    others.into_iter().try_for_each(|w| w.apply(tx))
 }
 
 pub(crate) fn plan_writes(
@@ -368,6 +441,9 @@ enum Unit<'d> {
     Clipped(&'d AiGroup),
     /// Point text; `true` when it was lifted out of a group.
     Text(&'d AiText, bool),
+    Image(&'d AiImage),
+    /// A group that is a comp of its own.
+    Nested(&'d AiGroup),
 }
 
 pub(crate) struct Planner<'s, 'o> {
@@ -380,6 +456,21 @@ pub(crate) struct Planner<'s, 'o> {
     /// A shape layer's anchor point is the middle of its artwork.
     pub(crate) recentre: bool,
     pub(crate) place: Place,
+    /// The layers whose `source` is still to be set, with the image each shows.
+    pub(crate) images: Vec<(PrimPath, AiImage)>,
+    /// Groups with more than shapes in them become comps.
+    pub(crate) nest: bool,
+    /// The layers whose `source` is a comp still to be made.
+    pub(crate) nested: Vec<(PrimPath, Nested)>,
+}
+
+/// What goes into a comp of its own.
+pub(crate) struct Nested {
+    pub name: String,
+    pub items: Vec<AiItem>,
+    /// The part of the artboard that the comp shows, and its size in pixels.
+    pub area: kurbo::Rect,
+    pub size: [u32; 2],
 }
 
 /// Where in the comp a point of the artboard is.
@@ -391,7 +482,7 @@ pub(crate) struct Place {
     pub size: [f64; 2],
     /// The artboards; what is on one is where it is on that, in the middle of the comp.
     pub boards: Vec<kurbo::Rect>,
-    /// Scales each artboard to the size of the comp.
+    /// Scales each artboard to the size of the comp. Else its corner is the comp's.
     pub fit: bool,
 }
 
@@ -407,12 +498,11 @@ impl Place {
         let area = |b: &&kurbo::Rect| (on(b) * 1e3) as u64;
         match self.boards.iter().max_by_key(area).filter(|b| on(b) > 0.0) {
             Some(b) => {
+                if !self.fit {
+                    return ([at[0] - b.x0, at[1] - b.y0], 1.0);
+                }
                 let [w, h] = self.size;
-                let scale = if self.fit {
-                    (w / b.width()).min(h / b.height())
-                } else {
-                    1.0
-                };
+                let scale = (w / b.width()).min(h / b.height());
                 let from = b.center();
                 let x = (at[0] - from.x) * scale + w / 2.0;
                 let y = (at[1] - from.y) * scale + h / 2.0;
@@ -436,6 +526,9 @@ impl<'s, 'o> Planner<'s, 'o> {
             own_layers: false,
             recentre: false,
             place: Place::default(),
+            images: Vec::new(),
+            nest: false,
+            nested: Vec::new(),
         }
     }
 
@@ -547,6 +640,14 @@ impl<'s, 'o> Planner<'s, 'o> {
                     flush(&mut run, &mut lifted, &mut units);
                     units.push(Unit::Text(t, false));
                 }
+                AiItem::Image(i) => {
+                    flush(&mut run, &mut lifted, &mut units);
+                    units.push(Unit::Image(i));
+                }
+                AiItem::Group(g) if self.nest && crate::paste::needs_comp(item) => {
+                    flush(&mut run, &mut lifted, &mut units);
+                    units.push(Unit::Nested(g));
+                }
                 AiItem::Group(g) if g.clip.is_some() => {
                     flush(&mut run, &mut lifted, &mut units);
                     let mut nested = Vec::new();
@@ -559,6 +660,17 @@ impl<'s, 'o> Planner<'s, 'o> {
                     run.push(item);
                 }
                 AiItem::Path(_) => run.push(item),
+            }
+            // What blends does so with all that is below, as a layer of its own.
+            if self.nest
+                && let AiItem::Path(AiPath { blend, .. }) | AiItem::Group(AiGroup { blend, .. }) =
+                    item
+                && *blend != BlendMode::Normal
+                && let Some(alone) = run.pop()
+            {
+                flush(&mut run, &mut Vec::new(), &mut units);
+                run.push(alone);
+                flush(&mut run, &mut lifted, &mut units);
             }
         }
         flush(&mut run, &mut lifted, &mut units);
@@ -573,7 +685,7 @@ impl<'s, 'o> Planner<'s, 'o> {
             match item {
                 AiItem::Text(t) => out.push(t),
                 AiItem::Group(g) => self.collect_text(&g.items, out),
-                AiItem::Path(_) => {}
+                AiItem::Path(_) | AiItem::Image(_) => {}
             }
         }
     }
@@ -583,6 +695,7 @@ impl<'s, 'o> Planner<'s, 'o> {
             AiItem::Group(g) => g.hidden,
             AiItem::Path(p) => p.hidden,
             AiItem::Text(t) => t.hidden,
+            AiItem::Image(i) => i.hidden,
         };
         (hidden && self.options.skip_hidden)
             || (matches!(item, AiItem::Text(_)) && self.options.text == TextMode::Skip)
@@ -608,6 +721,8 @@ impl<'s, 'o> Planner<'s, 'o> {
                     }
                     self.text_layer(layers, t, layer)?;
                 }
+                Unit::Image(i) => self.image_layer(layers, i, layer)?,
+                Unit::Nested(g) => self.nested_layer(layers, g, layer)?,
                 Unit::Shapes(items) => {
                     let each = if self.own_layers { 1 } else { items.len() };
                     for items in items.chunks(each) {
@@ -651,7 +766,9 @@ impl<'s, 'o> Planner<'s, 'o> {
                     let center = self.middle(bounds, center);
                     let (lpath, contents) =
                         self.shape_layer(layers, &display, layer, center, bounds)?;
-                    self.masks(&lpath, g.clip.as_deref().unwrap_or(&[]), &g.clips, center)?;
+                    let clips = g.clip.iter().chain(&g.clips).map(Vec::as_slice);
+                    let to_layer = kurbo::Affine::translate((-center[0], -center[1]));
+                    self.masks(&lpath, clips, to_layer)?;
                     self.layer_look(&lpath, g.opacity, g.blend);
                     if g.hidden {
                         self.set(&lpath, "enabled", Value::Bool(false));
@@ -717,33 +834,51 @@ impl<'s, 'o> Planner<'s, 'o> {
         Ok((path, contents))
     }
 
-    fn masks(
+    fn masks<'c>(
         &mut self,
         layer: &PrimPath,
-        clip: &[BezierPath],
-        more: &[Vec<BezierPath>],
-        center: [f64; 2],
+        clips: impl IntoIterator<Item = &'c [BezierPath]>,
+        to_layer: kurbo::Affine,
     ) -> Result<(), Error> {
-        if clip.is_empty() {
-            return Ok(());
-        }
-        if clip.len() > 1 || more.iter().any(|c| c.len() > 1) {
+        let mut folder = None;
+        let mut count = 0;
+        // Masks count one after the other: only the first clip can have parts beside each other.
+        let clips = clips.into_iter().filter(|c| !c.is_empty());
+        let mut clips: Vec<_> = clips.map(crate::clip::steps).collect();
+        let parts = |steps: &[(_, bool)]| steps.iter().filter(|step| step.1).count() > 1;
+        clips.sort_by_key(|steps| !parts(steps));
+        if clips.iter().skip(1).any(|steps| parts(steps)) {
             self.warn(format!(
-                "{layer}: compound clipping path imported as {} added masks (holes are not cut)",
-                clip.len()
+                "{layer}: clipping paths of several parts inside one another show too much"
             ));
         }
-        let folder = self.names.fixed_child(layer, "masks")?;
-        self.create(&folder, PrimType::FOLDER);
-        let own = clip.iter().map(|sub| (sub, "add"));
-        let more = more.iter().flatten().map(|sub| (sub, "intersect"));
-        for (i, (sub, mode)) in own.chain(more).enumerate() {
-            let display = format!("Mask {}", i + 1);
-            let mask = self.names.unique_child(&folder, &display)?;
-            self.create(&mask, PrimType::MASK);
-            self.set(&mask, "name", Value::String(display));
-            self.set(&mask, "path", Value::Bezier(offset_path(sub, center)));
-            self.set(&mask, "mode", Value::Enum(mode.into()));
+        for (i, clip) in clips.into_iter().enumerate() {
+            let folder = match &folder {
+                Some(folder) => folder,
+                None => {
+                    let path = self.names.fixed_child(layer, "masks")?;
+                    self.create(&path, PrimType::FOLDER);
+                    folder.insert(path)
+                }
+            };
+            for (k, (sub, adds)) in clip.into_iter().enumerate() {
+                count += 1;
+                let display = format!("Mask {count}");
+                let mask = self.names.unique_child(folder, &display)?;
+                self.create(&mask, PrimType::MASK);
+                self.set(&mask, "name", Value::String(display));
+                let closed = BezierPath {
+                    closed: true,
+                    ..moved_path(sub, to_layer)
+                };
+                self.set(&mask, "path", Value::Bezier(closed));
+                let mode = match (adds, i > 0 && k == 0) {
+                    (true, false) => "add",
+                    (true, true) => "intersect",
+                    (false, _) => "subtract",
+                };
+                self.set(&mask, "mode", Value::Enum(mode.into()));
+            }
         }
         Ok(())
     }
@@ -759,7 +894,12 @@ impl<'s, 'o> Planner<'s, 'o> {
             return Ok(());
         }
         match item {
-            AiItem::Text(_) => Ok(()), // lifted to a text layer (see `units`)
+            // Lifted to a text layer (see `units`).
+            AiItem::Text(_) => Ok(()),
+            AiItem::Image(_) => {
+                self.warn(format!("{parent}: an image in a group is left out"));
+                Ok(())
+            }
             AiItem::Group(g) => {
                 if g.clip.is_some() {
                     self.warn(format!(
@@ -963,6 +1103,118 @@ impl<'s, 'o> Planner<'s, 'o> {
         self.set(path, "color_stops", Value::Int(count as i64));
     }
 
+    /// A layer that shows a group in a comp of its own, so that its opacity, blending mode and
+    /// clip are those of the whole.
+    fn nested_layer(
+        &mut self,
+        layers: &PrimPath,
+        group: &AiGroup,
+        layer: &AiLayer,
+    ) -> Result<(), Error> {
+        let Some(area) = crate::native::extent(&AiItem::Group(group.clone()), true) else {
+            return Ok(());
+        };
+        let display = group.name.clone().unwrap_or_else(|| "Group".to_owned());
+        let path = self.names.unique_child(layers, &display)?;
+        self.create(&path, PrimType::LAYER);
+        self.set(&path, "kind", Value::Enum("pre_comp".into()));
+        self.set(&path, "name", Value::String(display.clone()));
+        if !layer.visible {
+            self.set(&path, "enabled", Value::Bool(false));
+        }
+        if layer.locked {
+            self.set(&path, "locked", Value::Bool(true));
+        }
+        // As large as it is shown, in whole pixels.
+        let middle = area.center();
+        let (_, scale) = self.place.of([middle.x, middle.y], Some(area));
+        let pixels = |v: f64| (v * scale - 1e-6).ceil().clamp(1.0, 30_000.0);
+        let size = [pixels(area.width()), pixels(area.height())];
+        let area = kurbo::Rect::from_origin_size(area.origin(), (size[0] / scale, size[1] / scale));
+        let middle = area.center();
+        let ([x, y], _) = self.place.of([middle.x, middle.y], Some(area));
+        self.set(&path, "transform:anchor_point", {
+            Value::Vec3([size[0] / 2.0, size[1] / 2.0, 0.0])
+        });
+        self.set(&path, "transform:position", Value::Vec3([x, y, 0.0]));
+        if group.opacity < 1.0 {
+            self.set(&path, "transform:opacity", Value::Float(pct(group.opacity)));
+        }
+        if group.blend != BlendMode::Normal {
+            let mode = Value::Enum(blend_token(group.blend).to_owned());
+            self.set(&path, "blend_mode", mode);
+        }
+        let to_layer =
+            kurbo::Affine::scale(scale) * kurbo::Affine::translate(-area.origin().to_vec2());
+        let clips = group.clip.iter().chain(&group.clips).map(Vec::as_slice);
+        self.masks(&path, clips, to_layer)?;
+        self.nested.push((
+            path,
+            Nested {
+                name: display,
+                items: group.items.clone(),
+                area,
+                size: size.map(|v| v as u32),
+            },
+        ));
+        Ok(())
+    }
+
+    fn image_layer(
+        &mut self,
+        layers: &PrimPath,
+        image: &AiImage,
+        layer: &AiLayer,
+    ) -> Result<(), Error> {
+        let display = image.name.clone().unwrap_or_else(|| "Image".to_owned());
+        let path = self.names.unique_child(layers, &display)?;
+        self.create(&path, PrimType::LAYER);
+        self.set(&path, "kind", Value::Enum("footage".into()));
+        self.set(&path, "name", Value::String(display));
+        if !layer.visible || image.hidden {
+            self.set(&path, "enabled", Value::Bool(false));
+        }
+        if layer.locked {
+            self.set(&path, "locked", Value::Bool(true));
+        }
+        let size = image.size.map(f64::from);
+        let whole = kurbo::Rect::new(0.0, 0.0, size[0], size[1]);
+        let middle = image.to_board * whole.center();
+        let bounds = image.to_board.transform_rect_bbox(whole);
+        let ([x, y], scale) = self.place.of([middle.x, middle.y], Some(bounds));
+        let [a, b, c, d, ..] = image.to_board.as_coeffs();
+        let high = c.hypot(d).copysign(a * d - b * c);
+        if (a * c + b * d).abs() > 1e-3 * (a.hypot(b) * high).abs() {
+            self.warn(format!(
+                "{path}: a slanted image is shown without its slant"
+            ));
+        }
+        let round = |v: f64| (v * 1e4).round() / 1e4;
+        let scale = [a.hypot(b), high].map(|v| round(v * scale * 100.0));
+        self.set(&path, "transform:anchor_point", {
+            Value::Vec3([size[0] / 2.0, size[1] / 2.0, 0.0])
+        });
+        self.set(&path, "transform:position", Value::Vec3([x, y, 0.0]));
+        self.set(&path, "transform:scale", {
+            Value::Vec3([scale[0], scale[1], 100.0])
+        });
+        let turned = round(b.atan2(a).to_degrees());
+        if turned != 0.0 {
+            self.set(&path, "transform:rotation", Value::Float(turned));
+        }
+        if image.opacity < 1.0 {
+            self.set(&path, "transform:opacity", Value::Float(pct(image.opacity)));
+        }
+        if image.blend != BlendMode::Normal {
+            let mode = Value::Enum(blend_token(image.blend).to_owned());
+            self.set(&path, "blend_mode", mode);
+        }
+        let clips = image.clips.iter().map(Vec::as_slice);
+        self.masks(&path, clips, image.to_board.inverse())?;
+        self.images.push((path, image.clone()));
+        Ok(())
+    }
+
     fn text_layer(&mut self, layers: &PrimPath, t: &AiText, layer: &AiLayer) -> Result<(), Error> {
         let first_line: String = t
             .text
@@ -994,24 +1246,28 @@ impl<'s, 'o> Planner<'s, 'o> {
         if layer.locked {
             self.set(&path, "locked", Value::Bool(true));
         }
-        let mut doc = TextDocument::new(
-            t.text.replace("\r\n", "\r").replace('\n', "\r"),
-            t.font.clone(),
-            t.size,
-        );
-        match t.fill {
-            Some(c) => doc.style.fill_color = c,
-            None => doc.style.fill_color = [0.0, 0.0, 0.0, 0.0],
-        }
-        if let Some((c, w)) = t.stroke {
-            doc.style.stroke_color = Some(c);
-            doc.style.stroke_width = w;
-        }
-        doc.paragraph.justification = match t.justification.as_str() {
-            "center" | "right" => t.justification.clone(),
-            _ => "left".to_owned(),
+        let own = |t: &AiText| {
+            let mut doc = TextDocument::new(
+                t.text.replace("\r\n", "\r").replace('\n', "\r"),
+                t.font.clone(),
+                t.size,
+            );
+            match t.fill {
+                Some(c) => doc.style.fill_color = c,
+                None => doc.style.fill_color = [0.0, 0.0, 0.0, 0.0],
+            }
+            if let Some((c, w)) = t.stroke {
+                doc.style.stroke_color = Some(c);
+                doc.style.stroke_width = w;
+            }
+            doc.paragraph.justification = match t.justification.as_str() {
+                "center" | "right" => t.justification.clone(),
+                _ => "left".to_owned(),
+            };
+            Box::new(doc)
         };
-        self.set(&path, "text:source", Value::TextDocument(Box::new(doc)));
+        let doc = t.document.clone().unwrap_or_else(|| own(t));
+        self.set(&path, "text:source", Value::TextDocument(doc));
         let ([x, y], scale) = self.place.of(t.position, None);
         self.set(&path, "transform:position", Value::Vec3([x, y, 0.0]));
         if t.rotation != 0.0 {
@@ -1031,6 +1287,42 @@ impl<'s, 'o> Planner<'s, 'o> {
         if t.blend != BlendMode::Normal {
             let mode = Value::Enum(blend_token(t.blend).to_owned());
             self.set(&path, "blend_mode", mode);
+        }
+        if !t.clips.is_empty() {
+            let to_board = kurbo::Affine::translate((t.position[0], t.position[1]))
+                * kurbo::Affine::rotate(t.rotation.to_radians())
+                * kurbo::Affine::scale_non_uniform(t.scale[0] / 100.0, t.scale[1] / 100.0);
+            let clips = t.clips.iter().map(Vec::as_slice);
+            self.masks(&path, clips, to_board.inverse())?;
+        }
+        if let Some(on) = &t.path {
+            let folder = self.names.fixed_child(&path, "masks")?;
+            if t.clips.is_empty() {
+                self.create(&folder, PrimType::FOLDER);
+            }
+            let mask = self.names.unique_child(&folder, "Path")?;
+            self.create(&mask, PrimType::MASK);
+            self.set(&mask, "name", Value::String("Path".into()));
+            self.set(&mask, "path", Value::Bezier(on.path.clone()));
+            self.set(&mask, "mode", Value::Enum("none".into()));
+            self.set(&path, "text:path", Value::PrimRef(mask));
+            let margins = ["text:first_margin", "text:last_margin"];
+            for (margin, v) in margins.into_iter().zip(on.margins) {
+                if v != 0.0 {
+                    self.set(&path, margin, Value::Float(v));
+                }
+            }
+            if on.reversed {
+                self.set(&path, "text:reverse_path", Value::Bool(true));
+            }
+        }
+        if t.slant != 0.0 {
+            let folder = self.names.fixed_child(&path, "animators")?;
+            self.create(&folder, PrimType::FOLDER);
+            let animator = self.names.unique_child(&folder, "Slant")?;
+            self.create(&animator, PrimType::TEXT_ANIMATOR);
+            self.set(&animator, "name", Value::String("Slant".into()));
+            self.set(&animator, "animator:skew", Value::Float(t.slant));
         }
         self.report.text_layers += 1;
         Ok(())
@@ -1054,7 +1346,7 @@ fn item_bounds(item: &AiItem) -> Option<kurbo::Rect> {
                 (a, _) => a,
             }
         }
-        AiItem::Text(_) => None,
+        AiItem::Text(_) | AiItem::Image(_) => None,
     }
 }
 
@@ -1075,6 +1367,18 @@ fn pct(v: f64) -> f64 {
 /// f32 paint colour → project colour, without f32 noise (0.2f32 → 0.2).
 fn color64(c: [f32; 4]) -> [f64; 4] {
     c.map(|v| (f64::from(v) * 1e6).round() / 1e6)
+}
+
+fn moved_path(p: &BezierPath, by: kurbo::Affine) -> BezierPath {
+    let [a, b, c, d, x, y] = by.as_coeffs();
+    let point = |v: &[f64; 2]| [a * v[0] + c * v[1] + x, b * v[0] + d * v[1] + y];
+    let vector = |v: &[f64; 2]| [a * v[0] + c * v[1], b * v[0] + d * v[1]];
+    BezierPath {
+        vertices: p.vertices.iter().map(point).collect(),
+        in_tangents: p.in_tangents.iter().map(vector).collect(),
+        out_tangents: p.out_tangents.iter().map(vector).collect(),
+        ..p.clone()
+    }
 }
 
 fn offset_path(p: &BezierPath, center: [f64; 2]) -> BezierPath {

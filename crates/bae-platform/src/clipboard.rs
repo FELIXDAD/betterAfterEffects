@@ -54,6 +54,21 @@ pub fn glance() -> (Option<u64>, bool) {
     *last
 }
 
+/// What the system does when BAE reads the clipboard and the user did not just paste.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Access {
+    /// Nothing.
+    Free,
+    /// It asks the user (macOS, as a user or a version of it has it).
+    Asks,
+    Denied,
+}
+
+/// On the main thread: `NSPasteboard` tells it, which is not for others.
+pub fn access() -> Access {
+    imp::access()
+}
+
 /// Whether artwork is on the clipboard; asks for its kinds only, not for the data.
 pub fn has_artwork() -> bool {
     let _alone = alone();
@@ -221,7 +236,7 @@ mod imp {
     use objc2::rc::{Retained, autoreleasepool};
     use objc2_foundation::{NSArray, NSData, NSString, ns_string};
 
-    use super::Kind;
+    use super::{Access, Kind};
 
     type Status = i32;
     /// `PasteboardSynchronize`: somebody changed it since the last time.
@@ -393,6 +408,24 @@ mod imp {
         })
     }
 
+    pub fn access() -> Access {
+        use objc2::runtime::NSObjectProtocol as _;
+        use objc2_app_kit::{NSPasteboard, NSPasteboardAccessBehavior as Behavior};
+        if objc2::MainThreadMarker::new().is_none() {
+            return Access::Free;
+        }
+        let clipboard = NSPasteboard::generalPasteboard();
+        // (Since macOS 15.4.)
+        if !clipboard.respondsToSelector(objc2::sel!(accessBehavior)) {
+            return Access::Free;
+        }
+        match clipboard.accessBehavior() {
+            Behavior::AlwaysAllow => Access::Free,
+            Behavior::AlwaysDeny => Access::Denied,
+            _ => Access::Asks,
+        }
+    }
+
     pub fn interrupted() -> bool {
         false
     }
@@ -436,7 +469,7 @@ mod imp {
 
 #[cfg(windows)]
 mod imp {
-    use super::Kind;
+    use super::{Access, Kind};
     use std::ptr::{null, null_mut, slice_from_raw_parts};
 
     use windows_sys::Win32::Foundation::{CloseHandle, GlobalFree, HWND};
@@ -455,6 +488,10 @@ mod imp {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, GetWindowThreadProcessId, HWND_MESSAGE,
     };
+
+    pub fn access() -> Access {
+        Access::Free
+    }
 
     pub fn sequence() -> Option<u64> {
         // SAFETY: takes nothing and only reads a number.
@@ -709,6 +746,10 @@ mod imp {
 
 #[cfg(not(any(target_os = "macos", windows)))]
 mod imp {
+    pub fn access() -> super::Access {
+        super::Access::Free
+    }
+
     pub fn interrupted() -> bool {
         false
     }

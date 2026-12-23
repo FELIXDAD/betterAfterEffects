@@ -59,6 +59,7 @@ fn item(i: &AiItem, depth: usize) {
                 paints.join(" ")
             );
         }
+        AiItem::Image(i) => println!("{pad}{i:?}"),
         AiItem::Text(t) => println!(
             "{pad}text {:?} {:?} font {} size {} at {:?} rot {} fill {:?}",
             t.name.as_deref().unwrap_or(""),

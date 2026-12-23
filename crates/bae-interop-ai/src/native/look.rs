@@ -11,6 +11,7 @@ use bae_vector::{
     Paint, PaintKind, StrokeStyle,
 };
 
+use super::pattern::Named;
 use crate::doc::AiPath;
 use crate::pdf::color::{bend, midway};
 use crate::pdf::icc::Cmyk;
@@ -52,11 +53,13 @@ pub(super) struct Setup {
 /// How the next path is painted.
 #[derive(Clone, Debug)]
 pub(super) struct Look {
-    /// `None`: nothing this module reads (a pattern).
+    /// `None`: a pattern.
     fill: Option<Ink>,
+    /// The stroke's and the fill's.
+    patterns: [Option<Named>; 2],
     stroke: Option<Ink>,
     style: StrokeStyle,
-    even_odd: bool,
+    pub(super) even_odd: bool,
     pub opacity: f64,
     pub blend: BlendMode,
     pub hidden: bool,
@@ -81,6 +84,7 @@ impl Default for Look {
         let black = Some(Ink::Rgb([0.0; 3]));
         Look {
             fill: black,
+            patterns: [None, None],
             stroke: black,
             style: StrokeStyle {
                 width: 1.0,
@@ -120,7 +124,7 @@ pub(super) fn numbers(args: &str) -> impl Iterator<Item = f64> {
     args.split(' ').filter_map(|a| a.parse().ok())
 }
 
-fn list<const N: usize>(args: &str) -> Option<[f64; N]> {
+pub(super) fn list<const N: usize>(args: &str) -> Option<[f64; N]> {
     let mut n = numbers(args);
     let mut out = [0.0; N];
     for v in &mut out {
@@ -171,7 +175,10 @@ impl Look {
     pub fn line(&mut self, args: &str, op: &str, setup: &Setup) -> bool {
         let args = args.trim();
         match op {
-            "g" | "k" | "Xa" | "x" | "Xk" => self.fill = ink(args, op, setup.cmyk),
+            "g" | "k" | "Xa" | "x" | "Xk" => {
+                self.fill = ink(args, op, setup.cmyk);
+                return self.fill.is_some();
+            }
             "G" | "K" | "XA" | "X" | "XK" => {
                 let fill = match op {
                     "XA" => "Xa",
@@ -181,9 +188,10 @@ impl Look {
                     _ => "x",
                 };
                 self.stroke = ink(args, fill, setup.cmyk);
+                return self.stroke.is_some();
             }
-            "p" => self.fill = None,
-            "P" => self.stroke = None,
+            "p" => (self.fill, self.patterns[1]) = (None, Named::read(args)),
+            "P" => (self.stroke, self.patterns[0]) = (None, Named::read(args)),
             "XR" => self.even_odd = args == "1",
             "Xw" => self.hidden = args == "1",
             "Xy" => {
@@ -270,6 +278,19 @@ impl Look {
         }
     }
 
+    /// Whether the stroke and the fill that `op` paints are patterns, and which.
+    pub fn patterns(&self, op: &str) -> [Option<Option<&Named>>; 2] {
+        let [fill, stroke] = &self.gradients;
+        let plain =
+            |ink: &Option<Ink>, gradient: &Option<Placed>| ink.is_none() && gradient.is_none();
+        let filled = matches!(op, "f" | "F" | "b" | "B") && plain(&self.fill, fill);
+        let stroked = matches!(op, "s" | "S" | "b" | "B") && plain(&self.stroke, stroke);
+        [
+            stroked.then_some(self.patterns[0].as_ref()),
+            filled.then_some(self.patterns[1].as_ref()),
+        ]
+    }
+
     /// `subpaths` with this look, for the painting operator `op`. `None`: something in it is
     /// not known.
     pub fn paint(&self, subpaths: Vec<BezierPath>, op: &str, setup: &Setup) -> Option<AiPath> {
@@ -287,7 +308,7 @@ impl Look {
         let brush = |ink: Option<Ink>, gradient: &Option<Placed>| match gradient {
             Some(placed) => setup.gradient(placed).map(Brush::Gradient),
             None => {
-                let [r, g, b] = setup.rgb(ink?);
+                let [r, g, b] = ink.map_or([0.5; 3], |ink| setup.rgb(ink));
                 Some(Brush::Solid([r as f32, g as f32, b as f32, 1.0]))
             }
         };
@@ -304,6 +325,30 @@ impl Look {
             out.paints.push(paint(kind, brush(self.fill, fill)?));
         }
         Some(out)
+    }
+}
+
+/// Puts a gradient where `by` puts what it fills.
+pub(super) fn place_gradient(g: &mut Gradient, by: Affine) {
+    let whole = by * g.transform;
+    match g.kind {
+        GradientKind::Linear => {
+            (g.start, g.end) = Gradient {
+                transform: whole,
+                ..g.clone()
+            }
+            .linear_ends();
+            g.transform = Affine::IDENTITY;
+        }
+        GradientKind::Radial { .. } => {
+            let radius = (g.end - g.start).hypot();
+            let circle = [g.start.x, g.start.y, radius];
+            // (Without its highlight, which none has here.)
+            let stops = std::mem::take(&mut g.stops);
+            if let Some(new) = crate::pdf::content::radial(whole, circle, g.start, stops) {
+                *g = new;
+            }
+        }
     }
 }
 
@@ -373,9 +418,25 @@ impl Setup {
     fn rgb(&self, ink: Ink) -> [f64; 3] {
         match (ink, &self.profile) {
             (Ink::Rgb(c), _) => c,
+            // Illustrator shows full black ink as black, whatever the profile says, and what
+            // comes near it on a straight line from 7/8 (its setting for black, unless changed).
+            (Ink::Cmyk([c, m, y, k]), Some(profile)) if k > 0.875 => {
+                let left = (1.0 - k).max(0.0) / 0.125;
+                profile.to_rgb([c, m, y, 0.875]).map(|v| v * left)
+            }
             (Ink::Cmyk(c), Some(profile)) => profile.to_rgb(c),
             (Ink::Cmyk([c, m, y, k]), None) => [c, m, y].map(|v| (1.0 - v) * (1.0 - k)),
         }
+    }
+
+    /// The document's CMYK as RGB.
+    pub fn cmyk(&self, inks: [f64; 4]) -> [f64; 3] {
+        self.rgb(Ink::Cmyk(inks))
+    }
+
+    pub fn cmyk8(&self, inks: [u8; 4]) -> [u8; 3] {
+        let inks = inks.map(|v| f64::from(v) / 255.0);
+        self.cmyk(inks).map(|v| (v * 255.0).round() as u8)
     }
 
     fn gradient(&self, placed: &Placed) -> Option<Gradient> {

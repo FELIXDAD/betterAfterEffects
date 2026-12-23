@@ -71,6 +71,26 @@ unsafe fn frame<'a>() -> Option<&'a mut FrameCall> {
     unsafe { running() }?.frame.as_mut()
 }
 
+/// Whether `h` is a layer stream without keyframes.
+///
+/// # Safety
+/// `h` is a stream the plug-in has, in a command.
+pub(super) unsafe fn layer_is_still(h: ae::AEGP_StreamRefH) -> bool {
+    // SAFETY: as the caller accepts.
+    let (Some(StreamRef::Layer { layer, which }), Some(frame)) =
+        (unsafe { stream(h) }, unsafe { frame() })
+    else {
+        return false;
+    };
+    let animated = |s: &[LayerStream]| s.iter().any(|x| x.which == which && x.animated);
+    layer_has(frame, layer, which) && !layer_streams(frame, layer).is_some_and(animated)
+}
+
+/// [`has_stream`] of layer `id`.
+fn layer_has(frame: &FrameCall, id: u32, which: i32) -> bool {
+    (frame.slot(id)).is_some_and(|s| has_stream(s.when.layer.kind, which))
+}
+
 /// The streams of layer `id` (the effect's own among the comp's).
 fn layer_streams(frame: &FrameCall, id: u32) -> Option<&[LayerStream]> {
     frame.slot(id).map(|s| s.streams.as_slice())
@@ -108,10 +128,40 @@ const MASK_OPACITY: i32 = ae::AEGP_MaskStream_OPACITY as i32;
 const MASK_FEATHER: i32 = ae::AEGP_MaskStream_FEATHER as i32;
 const MASK_EXPANSION: i32 = ae::AEGP_MaskStream_EXPANSION as i32;
 
+const AUDIO: i32 = ae::AEGP_LayerStream_AUDIO as i32;
+const MARKER: i32 = ae::AEGP_LayerStream_MARKER as i32;
+const TIME_REMAP: i32 = ae::AEGP_LayerStream_TIME_REMAP as i32;
+const SOURCE_TEXT: i32 = ae::AEGP_LayerStream_SOURCE_TEXT as i32;
+
+/// Whether a layer of `kind` has layer stream `which`: AE (26.2.1) says so of all that
+/// such a layer may have, used or not. (Asked for another one, AE does not come back.)
+fn has_stream(kind: LayerKind, which: i32) -> bool {
+    let drawn = matches!(which, AUDIO | 22..=30 | 43..=48 | 59);
+    matches!(which, 0..=4 | MARKER | 8..=10)
+        || without_value(which)
+        || match kind {
+            LayerKind::Camera => matches!(which, 11..=15 | 32..=39),
+            LayerKind::Light => matches!(which, 16..=21 | 28 | 40..=42 | 56..=58),
+            LayerKind::Text => drawn || which == SOURCE_TEXT,
+            LayerKind::Shape => drawn,
+            LayerKind::Av | LayerKind::Model => drawn || which == TIME_REMAP,
+        }
+}
+
+/// Those AE has no value of but in its ray tracer (bevels, extrusion, curvature), and
+/// markers, whose value is not a number: it answers with error 3.
+fn without_value(which: i32) -> bool {
+    matches!(which, MARKER | 49..=55)
+}
+
 fn layer_stream_type(which: i32) -> ae::AEGP_StreamType {
     (match which {
-        0 | 1 => ae::AEGP_StreamType_ThreeD_SPATIAL,
-        2 | 10 => ae::AEGP_StreamType_ThreeD,
+        0 | 1 | 10 => ae::AEGP_StreamType_ThreeD_SPATIAL,
+        2 => ae::AEGP_StreamType_ThreeD,
+        AUDIO => ae::AEGP_StreamType_TwoD,
+        MARKER => ae::AEGP_StreamType_MARKER,
+        SOURCE_TEXT => ae::AEGP_StreamType_TEXT_DOCUMENT,
+        49..=55 => ae::AEGP_StreamType_NO_DATA,
         17 | 59 => ae::AEGP_StreamType_COLOR,
         _ => ae::AEGP_StreamType_OneD,
     }) as ae::AEGP_StreamType
@@ -373,6 +423,9 @@ fn layer_value(which: i32, v: &[f64; 4]) -> ae::AEGP_StreamVal2 {
                 },
             }
         }
+        t if t == ae::AEGP_StreamType_TwoD as u32 => ae::AEGP_StreamVal2 {
+            two_d: ae::AEGP_TwoDVal { x: v[0], y: v[1] },
+        },
         t if t == ae::AEGP_StreamType_COLOR as u32 => ae::AEGP_StreamVal2 {
             color: ae::AEGP_ColorVal {
                 alphaF: v[0],
@@ -424,10 +477,13 @@ fn value_at(
         StreamRef::Layer { layer, which } => {
             let streams =
                 layer_streams(frame, layer).ok_or("streams of a layer BAE did not send")?;
-            let st = streams
-                .iter()
-                .find(|x| x.which == which)
-                .ok_or_else(|| missing(layer, which))?;
+            let Some(st) = streams.iter().find(|x| x.which == which) else {
+                // A layer whose time is not remapped has a value all the same.
+                if which == TIME_REMAP && !streams.is_empty() {
+                    return Ok(ae::AEGP_StreamVal2 { one_d: 0.0 });
+                }
+                return Err(missing(layer, which));
+            };
             if !now && st.animated {
                 crate::gaps::as_now("an animated layer stream");
             }
@@ -501,7 +557,7 @@ unsafe extern "C" fn is_legal(
     };
     let which = which as i32;
     let has = match frame {
-        Some(frame) => layer_streams(frame, id).is_some_and(|s| s.iter().any(|x| x.which == which)),
+        Some(frame) => layer_has(frame, id, which),
         None => super::idle::layer(layer).is_some() && idle_property(which).is_some(),
     };
     *out = ae::A_Boolean::from(has);
@@ -523,6 +579,7 @@ unsafe extern "C" fn can_vary(h: ae::AEGP_StreamRefH, out: *mut ae::A_Boolean) -
             .get(i)
             .is_some_and(|d| ![ae::PF_Param_LAYER, ae::PF_Param_NO_DATA].contains(&d.param_type)),
         (StreamRef::Param(_), None) => return bad(),
+        (StreamRef::Layer { which, .. }, _) => !matches!(which, 22 | 23 | 28 | 49..=56),
         _ => true,
     };
     *out = ae::A_Boolean::from(vary);
@@ -582,17 +639,15 @@ unsafe extern "C" fn new_layer_stream(
     };
     let which = which as i32;
     let has = match frame {
-        Some(frame) if which == ae::AEGP_LayerStream_SOURCE_TEXT as i32 => {
-            match source_text(frame, id) {
-                Ok(Some(text)) => {
-                    *out = new_stream(text);
-                    return ok();
-                }
-                Ok(None) => false,
-                Err(e) => return e,
+        Some(frame) if which == SOURCE_TEXT => match source_text(frame, id) {
+            Ok(Some(text)) => {
+                *out = new_stream(text);
+                return ok();
             }
-        }
-        Some(frame) => layer_streams(frame, id).is_some_and(|s| s.iter().any(|x| x.which == which)),
+            Ok(None) => false,
+            Err(e) => return e,
+        },
+        Some(frame) => layer_has(frame, id, which),
         None => super::idle::layer(layer).is_some() && idle_property(which).is_some(),
     };
     if !has {
@@ -687,6 +742,8 @@ fn layer_stream_name(which: i32) -> &'static str {
         2 => "Scale",
         3 => "Z Rotation",
         4 => "Opacity",
+        AUDIO => "Audio Levels",
+        MARKER => "Marker",
         7 => "Time Remap",
         8 => "X Rotation",
         9 => "Y Rotation",
@@ -719,6 +776,7 @@ fn layer_stream_name(which: i32) -> &'static str {
         37 => "Highlight Gain",
         38 => "Highlight Threshold",
         39 => "Highlight Saturation",
+        40 => "Falloff",
         41 => "Radius",
         42 => "Falloff Distance",
         43 => "Reflection Intensity",
@@ -1085,10 +1143,30 @@ unsafe extern "C" fn layer_stream_value(
     ) else {
         return bad();
     };
-    let s = StreamRef::Layer {
+    let mut s = StreamRef::Layer {
         layer: id,
         which: which as i32,
     };
+    if let Some(frame) = &frame
+        && without_value(which as i32)
+        && layer_has(frame, id, which as i32)
+    {
+        // SAFETY: the plug-in's optional out value.
+        if let Some(ty) = unsafe { ty.as_mut() } {
+            *ty = layer_stream_type(which as i32);
+        }
+        return crate::gaps::refused(ae::A_Err_PARAMETER as ae::A_Err);
+    }
+    let mut frame = frame;
+    if let Some(frame) = &mut frame
+        && which as i32 == SOURCE_TEXT
+    {
+        match source_text(frame, id) {
+            Ok(Some(text)) => s = text,
+            Ok(None) => {}
+            Err(e) => return e,
+        }
+    }
     let value = match frame {
         Some(frame) => value_at(frame, s, mode, t).map_err(|what| not_given(&what)),
         None if super::idle::layer(layer).is_some() => {
@@ -1730,6 +1808,56 @@ pub(super) mod tests {
                 assert!(!name.is_null());
                 dispose_stream(h);
             }
+        });
+    }
+
+    /// The lists AE 26.2.1 gave (AEGP_IsStreamLegal of all 60).
+    #[test]
+    fn layers_have_the_streams_of_ae() {
+        let list = |kind| -> Vec<i32> { (0..60).filter(|w| has_stream(kind, *w)).collect() };
+        let of = |ranges: &[std::ops::RangeInclusive<i32>]| -> Vec<i32> {
+            ranges.iter().cloned().flatten().collect()
+        };
+        let drawn = [22..=30, 43..=55, 59..=59];
+        let with = |first: &[std::ops::RangeInclusive<i32>]| of(&[first, &drawn[..]].concat());
+        assert_eq!(list(LayerKind::Av), with(&[0..=6, 7..=10]));
+        assert_eq!(list(LayerKind::Shape), with(&[0..=6, 8..=10]));
+        let mut text = with(&[0..=6, 8..=10, 31..=31]);
+        text.sort_unstable();
+        assert_eq!(list(LayerKind::Text), text);
+        assert_eq!(
+            list(LayerKind::Camera),
+            of(&[0..=4, 6..=6, 8..=15, 32..=39, 49..=55])
+        );
+        let light = [0..=4, 6..=6, 8..=10, 16..=21, 28..=28, 40..=42, 49..=58];
+        assert_eq!(list(LayerKind::Light), of(&light));
+    }
+
+    /// A layer has more than BAE sends: AE's error for markers and what only its ray
+    /// tracer has, 0 for time that is not remapped; the frame goes on.
+    #[test]
+    fn streams_bae_does_not_send_are_answered() {
+        with_frame(|frame| {
+            let layer: ae::AEGP_LayerH = (&raw mut frame.when).cast();
+            let now = ae::A_Time {
+                value: 15,
+                scale: 30,
+            };
+            let ask = |which| {
+                let mode = ae::AEGP_LTimeMode_CompTime as ae::AEGP_LTimeMode;
+                // SAFETY: all-zero is a valid AEGP_StreamVal2.
+                let mut val: ae::AEGP_StreamVal2 = unsafe { std::mem::zeroed() };
+                let mut ty = 99;
+                // SAFETY: the running frame's layer and out values.
+                let err =
+                    unsafe { layer_stream_value(layer, which, mode, &now, 0, &mut val, &mut ty) };
+                (err, ty as i32)
+            };
+            assert_eq!(ask(6), (3, ae::AEGP_StreamType_MARKER as i32));
+            assert_eq!(ask(49), (3, ae::AEGP_StreamType_NO_DATA as i32));
+            assert_eq!(ask(7), (0, ae::AEGP_StreamType_OneD as i32));
+            // SAFETY: the running call.
+            assert_eq!(unsafe { running() }.unwrap().unsupported(), None);
         });
     }
 

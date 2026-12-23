@@ -121,7 +121,7 @@ pub(crate) fn all() -> Vec<Arc<AexEffect>> {
     all
 }
 
-pub(super) fn find(name: &str) -> Option<Arc<AexEffect>> {
+pub(crate) fn find(name: &str) -> Option<Arc<AexEffect>> {
     let name = bae_model::effect::registered_name(name);
     PLUGINS
         .lock()

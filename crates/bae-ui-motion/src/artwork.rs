@@ -4,20 +4,25 @@
 //! It is read and turned into layers on a thread of its own: Illustrator makes what it copied
 //! only when asked for it, and takes half a second for that when it is busy.
 
+mod pictures;
 mod placement;
 
 use std::fmt;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use bae_interop_ai::{Copied, Placing, read_clipboard, read_native};
+use bae_model::{PrimPath, Stage};
+use bae_text::{FontMatch, FontSystem};
 use bae_ui::action::ids::NOTICE;
 use bae_ui::{Actions, Invocation, PanelContext};
 use parking_lot::{Condvar, Mutex};
 use serde_json::json;
 
-pub use placement::{Paster, Placement, Run, Target};
+pub use pictures::{Draw, Drawn};
+pub use placement::{COMPS, Paster, Placement, Run, Target};
 
 use crate::session::{Pending, Session, SharedSession};
 
@@ -150,6 +155,10 @@ pub struct Job {
     progress: Mutex<Progress>,
     changed: Condvar,
     started: Instant,
+    /// The pictures it wrote; deleted if it comes to nothing.
+    written: Mutex<Vec<PathBuf>>,
+    /// Files only its own pictures were made of; deleted in any case.
+    scraps: Mutex<Vec<PathBuf>>,
 }
 
 /// What has become of a [`Job`].
@@ -161,6 +170,8 @@ pub struct Progress {
     pub layers: Option<usize>,
     /// Why there are none.
     pub failed: Option<String>,
+    /// Fonts of its texts that this computer does not have: others are drawn in their place.
+    pub missing_fonts: Vec<String>,
     /// The longest time from one frame of the window to the next while the layers were made, up
     /// to the frame that shows them, in milliseconds.
     pub longest_frame: Option<f64>,
@@ -183,6 +194,8 @@ impl Job {
             progress: Mutex::default(),
             changed: Condvar::new(),
             started: Instant::now(),
+            written: Mutex::default(),
+            scraps: Mutex::default(),
         })
     }
 
@@ -216,10 +229,18 @@ impl Job {
     }
 
     pub fn finish(&self, result: Result<usize, String>) {
+        for file in self.scraps.lock().drain(..) {
+            let _ = std::fs::remove_file(file);
+        }
         let mut progress = self.progress.lock();
         match result {
             Ok(count) => progress.layers = Some(count),
-            Err(why) => progress.failed = Some(why),
+            Err(why) => {
+                progress.failed = Some(why);
+                for file in self.written.lock().drain(..) {
+                    let _ = std::fs::remove_file(file);
+                }
+            }
         }
         self.changed.notify_all();
         let steps: Vec<_> = (progress.steps.iter())
@@ -263,8 +284,19 @@ impl Job {
         target: Target,
         paste: impl FnOnce(Placement),
     ) {
+        let fonts = copied.as_ref().map(Copied::fonts).unwrap_or_default();
         match copied.and_then(|c| Placement::new(self, &c, target)) {
-            Ok(placement) => paste(placement),
+            Ok(placement) => {
+                let mut missing: Vec<String> = fonts.into_iter().collect();
+                if !missing.is_empty() {
+                    let system = bae_text::system_fonts();
+                    let mut system = system.lock();
+                    let system = system.get_or_insert_with(FontSystem::new);
+                    missing.retain(|f| system.resolve(f) == FontMatch::Missing);
+                }
+                self.progress.lock().missing_fonts = missing;
+                paste(placement);
+            }
             Err(why) => self.finish(Err(why)),
         }
     }
@@ -309,18 +341,33 @@ pub(crate) fn paste(cx: &PanelContext<'_>, session: &SharedSession) -> bool {
         return false;
     };
     let job = Job::new(Placing::default());
-    // (Without a window there is nobody to press it.)
     let resources = cx.resources;
+    let project = resources.get::<bae_ui::files::ProjectFile>();
+    let target = target.beside(project.and_then(|p| p.get()).as_deref());
+    // (Without a window there is nobody to press it.)
     let window = resources.get::<Paster>().zip(resources.get::<Actions>());
     let Some((paster, actions)) = window.map(|(p, a)| (p.clone(), a.clone())) else {
         return false;
     };
+    let desktop = resources.get::<crate::script_services::Desktop>().cloned();
     let work = move || {
-        job.place(job.read(&*source), target, |p| paster.paste(p));
-        if job.progress().failed.is_some() {
-            let text = bae_ui::i18n::tr("What was copied could not be read as artwork");
-            actions.send(Invocation::with_params(NOTICE, json!({ "text": text })));
-        }
+        let draw = |stage: &Stage, comp: &PrimPath| {
+            let desktop = desktop.as_ref().ok_or("nothing to draw with")?;
+            desktop.draw(stage, comp)
+        };
+        let copied = job.read(&*source);
+        let copied = copied.map(|c| job.with_patterns(c, &target, &draw));
+        job.place(copied, target, |p| paster.paste(p));
+        let progress = job.progress();
+        let text = match progress.missing_fonts.as_slice() {
+            _ if progress.failed.is_some() => {
+                bae_ui::tr("What was copied could not be read as artwork").to_owned()
+            }
+            [] => return,
+            missing => bae_ui::tr("Fonts not installed: {fonts}. Others are shown in their place.")
+                .replace("{fonts}", &missing.join(", ")),
+        };
+        actions.send(Invocation::with_params(NOTICE, json!({ "text": text })));
     };
     let thread = std::thread::Builder::new()
         .name("paste artwork".into())

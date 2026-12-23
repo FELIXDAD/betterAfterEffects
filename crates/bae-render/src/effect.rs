@@ -1469,6 +1469,17 @@ fn pictures_room() -> u64 {
     UNKNOWN
 }
 
+/// The memory of the machine's largest graphics card, where the system tells.
+pub fn graphics_card_total() -> Option<u64> {
+    #[cfg(feature = "media")]
+    {
+        static TOTAL: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+        *TOTAL.get_or_init(bae_media::memory::graphics_card_total)
+    }
+    #[cfg(not(feature = "media"))]
+    None
+}
+
 /// The id of effect `match_name` in the app registries
 /// (`Registry<bae_model::EffectDef>`, `Registry<dyn Effect>`): registry ids
 /// have no whitespace, AE matchNames do (`ADBE Gaussian Blur 2`), so
