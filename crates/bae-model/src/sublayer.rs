@@ -48,6 +48,7 @@ use crate::ids::SublayerId;
 use crate::op::Op;
 use crate::path::{PrimPath, validate_name};
 use crate::prim::{PrimSpec, PrimTree, PrimType, Reference, Specifier};
+use crate::shared_map::SharedMap;
 use crate::time::{Time, TimeRange};
 use crate::value::Value;
 
@@ -69,9 +70,9 @@ const META: &str = "meta";
 pub struct SublayerMirror {
     orders: Orders,
     id: SublayerId,
-    nodes: FxHashMap<TreeID, Arc<Node>>,
-    by_path: FxHashMap<PrimPath, TreeID>,
-    kids: FxHashMap<TreeParentId, Vec<TreeID>>,
+    nodes: Nodes,
+    by_path: SharedMap<PrimPath, TreeID>,
+    kids: Kids,
     may_refer: bool,
 }
 
@@ -90,6 +91,9 @@ impl std::fmt::Debug for SublayerMirror {
             .finish_non_exhaustive()
     }
 }
+
+type Nodes = SharedMap<TreeID, Arc<Node>>;
+type Kids = SharedMap<TreeParentId, Arc<Vec<TreeID>>>;
 
 #[derive(Clone, Debug)]
 struct Node {
@@ -128,15 +132,15 @@ pub struct Sublayer {
     id: SublayerId,
     doc: LoroDoc,
     tree: LoroTree,
-    by_path: FxHashMap<PrimPath, TreeID>,
+    by_path: SharedMap<PrimPath, TreeID>,
     /// Shared with [`SublayerMirror`]s taken from it: an edit copies only the
     /// node it changes.
-    nodes: FxHashMap<TreeID, Arc<Node>>,
+    nodes: Nodes,
     /// Each node's children in Loro's order (no entry: none), so reading the
     /// prim hierarchy never takes the document's lock: a background export
     /// holds it for as long as it runs, and the UI thread reads children
     /// every frame.
-    kids: FxHashMap<TreeParentId, Vec<TreeID>>,
+    kids: Kids,
     /// The `meta` map, mirrored for the same reason.
     meta: BTreeMap<String, String>,
     pub(crate) orders: Orders,
@@ -293,9 +297,9 @@ impl Sublayer {
             id,
             doc,
             tree,
-            by_path: FxHashMap::default(),
-            nodes: FxHashMap::default(),
-            kids: FxHashMap::default(),
+            by_path: Default::default(),
+            nodes: Default::default(),
+            kids: Default::default(),
             meta: BTreeMap::new(),
             orders: Orders::default(),
             may_refer: false,
@@ -332,9 +336,9 @@ impl Sublayer {
                 tree: doc.get_tree(TREE),
                 doc,
                 id,
-                by_path: FxHashMap::default(),
-                nodes: FxHashMap::default(),
-                kids: FxHashMap::default(),
+                by_path: Default::default(),
+                nodes: Default::default(),
+                kids: Default::default(),
                 meta: BTreeMap::new(),
                 orders: Orders::default(),
                 may_refer: false,
@@ -423,11 +427,13 @@ impl Sublayer {
     pub fn set_mirror(&mut self, mirror: SublayerMirror) -> Vec<Change> {
         let mut changes = diff(&self.nodes, &mirror.nodes);
         // Reordered children (a move to the same path).
-        for (parent, ids) in &mirror.kids {
-            let old = self.kids.get(parent).map_or(&[][..], Vec::as_slice);
-            if old == ids.as_slice() {
+        let changed = mirror.kids.differs_from(&self.kids);
+        for (parent, ids) in those(&mirror.kids, changed) {
+            let before = self.kids.get(parent);
+            if before.is_some_and(|old| Arc::ptr_eq(old, ids) || old == ids) {
                 continue;
             }
+            let old = before.map_or(&[][..], |old| old.as_slice());
             for (i, id) in ids.iter().enumerate() {
                 if old.get(i) != Some(id)
                     && old.contains(id)
@@ -1076,17 +1082,14 @@ impl Sublayer {
             if stayed.ne(self.child_ids(parent).iter().filter(|id| was.contains(id))) {
                 shuffled.insert(parent);
             }
-            left.extend(before.into_iter().filter(|id| !is.contains(id)));
+            left.extend(before.iter().filter(|id| !is.contains(*id)));
         }
         while let Some(id) = left.pop() {
             if came.contains(&id) {
                 continue;
             }
-            left.extend(
-                self.kids
-                    .remove(&TreeParentId::Node(id))
-                    .unwrap_or_default(),
-            );
+            let below = self.kids.remove(&TreeParentId::Node(id));
+            left.extend(below.iter().flat_map(|ids| ids.iter()));
             if let Some(node) = self.nodes.remove(&id) {
                 old.insert(id, node);
             }
@@ -1195,13 +1198,13 @@ impl Sublayer {
             }
         }
         let concerned = old.keys().chain(&new);
-        let now: FxHashMap<TreeID, Arc<Node>> = concerned
+        let now: Nodes = concerned
             .filter_map(|id| Some((*id, self.nodes.get(id)?.clone())))
             .collect();
-        for (id, node) in &now {
+        for (id, node) in now.iter() {
             self.by_path.insert(node.path.clone(), *id);
         }
-        changes.extend(diff(&old, &now));
+        changes.extend(diff(&old.into_iter().collect(), &now));
         for (id, parent) in touched.reordered {
             if let Some(node) = self.nodes.get(&id)
                 && shuffled.contains(&parent)
@@ -1695,7 +1698,7 @@ impl Sublayer {
             } else {
                 self.forget_child(old_parent_id, id);
                 let at = index.map_or(len, |i| i.min(len));
-                self.kids.entry(new_parent).or_default().insert(at, id);
+                Arc::make_mut(self.kids.or_default(new_parent)).insert(at, id);
             }
         }
         if live && from.name() != to.name() {
@@ -1768,7 +1771,7 @@ impl Sublayer {
             (None, None) => self.tree.create(parent)?,
         };
         // A new node goes exactly there (`create` appends).
-        self.kids.entry(parent).or_default().insert(at, id);
+        Arc::make_mut(self.kids.or_default(parent)).insert(at, id);
         if self.preview.is_none() {
             let meta = self.tree.get_meta(id)?;
             write_spec(&meta, path.name(), spec)?;
@@ -1814,7 +1817,7 @@ impl Sublayer {
 
     /// Children of `parent` in order, from the mirror.
     fn child_ids(&self, parent: TreeParentId) -> &[TreeID] {
-        self.kids.get(&parent).map_or(&[], Vec::as_slice)
+        self.kids.get(&parent).map_or(&[], |ids| ids.as_slice())
     }
 
     /// The children of `parent` (at `path`) that `may` have another path than
@@ -1890,7 +1893,7 @@ impl Sublayer {
     fn read_children(&mut self, parent: TreeParentId) {
         match self.tree.children(parent) {
             Some(ids) if !ids.is_empty() => {
-                self.kids.insert(parent, ids);
+                self.kids.insert(parent, Arc::new(ids));
             }
             _ => {
                 self.kids.remove(&parent);
@@ -1900,7 +1903,7 @@ impl Sublayer {
 
     fn forget_child(&mut self, parent: TreeParentId, id: TreeID) {
         if let Some(ids) = self.kids.get_mut(&parent) {
-            ids.retain(|c| *c != id);
+            Arc::make_mut(ids).retain(|c| *c != id);
             if ids.is_empty() {
                 self.kids.remove(&parent);
             }
@@ -2391,11 +2394,23 @@ fn diff_attr(
     }
 }
 
+/// The entries of `map` with `keys` (`None`: all).
+fn those<'a, K: Clone + Eq + std::hash::Hash, V: Clone>(
+    map: &'a SharedMap<K, V>,
+    keys: Option<Vec<&'a K>>,
+) -> Box<dyn Iterator<Item = (&'a K, &'a V)> + 'a> {
+    match keys {
+        Some(keys) => Box::new(keys.into_iter().filter_map(|k| Some((k, map.get(k)?)))),
+        None => Box::new(map.iter()),
+    }
+}
+
 /// Changes between two mirror states (remote import).
-fn diff(old: &FxHashMap<TreeID, Arc<Node>>, new: &FxHashMap<TreeID, Arc<Node>>) -> Vec<Change> {
+fn diff(old: &Nodes, new: &Nodes) -> Vec<Change> {
+    let differs = new.differs_from(old);
     let mut changes = Vec::new();
     let mut moves: Vec<(PrimPath, PrimPath)> = Vec::new();
-    for (id, o) in old {
+    for (id, o) in those(old, differs.clone()) {
         let Some(n) = new.get(id) else {
             changes.push(Change::PrimRemoved {
                 path: o.path.clone(),
@@ -2429,7 +2444,7 @@ fn diff(old: &FxHashMap<TreeID, Arc<Node>>, new: &FxHashMap<TreeID, Arc<Node>>) 
             }
         }
     }
-    for (id, n) in new {
+    for (id, n) in those(new, differs) {
         if !old.contains_key(id) {
             changes.push(Change::PrimCreated {
                 path: n.path.clone(),
@@ -2515,7 +2530,7 @@ mod tests {
         /// The mirror's child order is the Loro tree's, for every node.
         fn assert_order_is_loros(&self) {
             let refers = |n: &Arc<Node>| !n.spec.references.is_empty();
-            assert!(self.may_refer || !self.nodes.values().any(refers));
+            assert!(self.may_refer || !self.nodes.iter().any(|(_, n)| refers(n)));
             let parents = std::iter::once(TreeParentId::Root)
                 .chain(self.nodes.keys().map(|id| TreeParentId::Node(*id)));
             for parent in parents {
