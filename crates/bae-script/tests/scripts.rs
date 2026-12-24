@@ -254,7 +254,7 @@ fn cameras_lights_and_materials_like_ae() {
     let out = fx.ok(r#"
         var c = app.project.items.addComp("Stage", 320, 180, 1, 2, 25);
         var cam = c.layers.addCamera("Cam", [160, 90]), light = c.layers.addLight("Key", [60, 20]);
-        function round(v) { return v.map(function (n) { return Math.round(n * 1e4) / 1e4; }); }
+        function round(v) { var r = [], i; for (i = 0; i < v.length; i += 1) r.push(Math.round(v[i] * 1e4) / 1e4); return r; }
         var t = cam.property("ADBE Transform Group"), o = cam.property("ADBE Camera Options Group"), names = [], i;
         for (i = 1; i <= o.numProperties; i += 1) names.push(o.property(i).matchName);
         var stand = [round(t.property("ADBE Position").value), round(t.property("ADBE Anchor Point").value),
@@ -1800,7 +1800,7 @@ fn light_options_use_ae_names_and_animate() {
         var src = l.lightSource.name;
         l.lightSource = null;
         [start,point,l.lightType === LightType.ENVIRONMENT,src,l.lightSource === null,
-         l.position.value.slice(0,2), l.property("Light Options").property("Intensity").valueAtTime(1,true),
+         l.pointOfInterest.value.slice(0,2), l.property("Light Options").property("Intensity").valueAtTime(1,true),
          l.color.value,opts("Cone Angle").value,opts("ADBE Light Cone Feather 2").value,
          l.falloff.value,l.radius.value,l.falloffDistance.value,l.castsShadows.value,
          l.shadowDarkness.value,l.shadowDiffusion.value,l.backgroundVisible.value,

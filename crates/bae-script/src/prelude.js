@@ -1470,7 +1470,7 @@
   ].concat(TRANSFORM.slice(1, -1));
 
   function transformGroup(layer) {
-    var kind = layer._i().kind, aimed = kind === "camera" || kind === "light";
+    var aimed = layer instanceof CameraLayer || layer instanceof LightLayer;
     return namedProperties(layer, "Transform", "ADBE Transform Group", aimed ? AIMED_TRANSFORM : TRANSFORM);
   }
 
