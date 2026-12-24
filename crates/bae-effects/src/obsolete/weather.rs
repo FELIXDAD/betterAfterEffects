@@ -200,18 +200,19 @@ fn flicker(target: &Builtin) -> Builtin {
 }
 
 fn map_rain(p: Params<'_>) -> Translation<'_> {
-    // Resolve speed along the fall direction into the vertical speed and wind
-    // components (pixels/second) used by Rainfall.
+    // Speed along the fall as Rainfall's own and its wind, in pixels a second. Angle is
+    // how many pixels it goes aside in a hundred.
     let speed = 4000. * p.f(2);
-    let angle = p.f(3).to_radians();
-    let spread = speed * p.f(4).to_radians().sin();
+    let (sin, cos) = (p.f(3) * 0.01).atan().sin_cos();
     Translation::replace([
-        (1, Value::Float(p.f(1))),
-        (2, Value::Float(p.f(5))),
+        (1, Value::Float(4.5 * p.f(1))),
+        (2, Value::Float(1.2 * p.f(5))),
         (144, Value::Float(p.f(7))),
-        (4, Value::Float(speed * angle.cos())),
-        (5, Value::Float(speed * angle.sin())),
-        (7, Value::Float(spread)),
+        (143, Value::Bool(true)),
+        (4, Value::Float(speed * cos)),
+        (5, Value::Float(speed * sin)),
+        (7, Value::Float(0.57 * p.f(4))),
+        (8, Value::Color([0.78, 0.86, 1., 1.])),
         (9, Value::Float(p.f(6) * 100.)),
         (11, Value::Float(0.)),
         (15, Value::Int(1)),
@@ -220,16 +221,18 @@ fn map_rain(p: Params<'_>) -> Translation<'_> {
 }
 fn map_snow(p: Params<'_>) -> Translation<'_> {
     Translation::replace([
-        (1, Value::Float(p.f(1))),
-        (2, Value::Float(p.f(5))),
-        // Source Depth (0-1) scales the Scene Depth, it is not an on/off.
-        (4, Value::Float(5000. * p.f(6))),
+        (1, Value::Float(1.8 * p.f(1))),
+        (2, Value::Float(4.6 * p.f(5))),
+        (3, Value::Float(0.)),
         (5, Value::Float(250. * p.f(2))),
+        (9, Value::Float(0.)),
         (11, Value::Float(p.f(3) * 10.)),
         (13, Value::Float(p.f(4))),
         (15, Value::Bool(false)),
+        (16, Value::Float(0.)),
         (19, Value::Float(p.f(7) * 100.)),
         (21, Value::Float(0.)),
+        (143, Value::Bool(true)),
         (144, Value::Float(p.f(6))),
         (25, Value::Int(1)),
     ])

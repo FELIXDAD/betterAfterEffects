@@ -50,6 +50,7 @@ mod startup;
 mod ui;
 #[cfg(test)]
 mod ui_text;
+mod unlike_illustrator;
 mod view_state;
 
 use std::process::ExitCode;

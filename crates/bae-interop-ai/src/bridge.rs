@@ -512,6 +512,7 @@ impl<'o> Reader<'o> {
             source: SourceFormat::Bridge,
             artboards,
             warnings,
+            unlike: Vec::new(),
         }
     }
 

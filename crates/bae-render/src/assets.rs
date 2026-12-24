@@ -334,5 +334,161 @@ mod tests {
         assert_eq!(heard(0.0), [loud; 8]);
         assert_eq!(heard(-1.0), [0.0; 8]);
         assert_eq!(heard(5.0), [0.0; 8]);
+        // A comp sounds as its layers do, and is read again after an edit that is heard.
+        let shows = path("/outer/layers/comp");
+        let comp = crate::graph::CompFrames::comp_sound(&frames, &shows, None).unwrap();
+        assert_eq!(comp.read(0.0, 4, 48_000).unwrap(), [loud; 8]);
+        assert_eq!(comp.read(2.0, 4, 48_000).unwrap(), [0.0; 8]);
+        let again = crate::graph::CompFrames::comp_sound(&frames, &shows, Some(&comp));
+        assert!(Arc::ptr_eq(&comp, &again.unwrap()));
+        let mut stage = project.stage;
+        let mute = Op::SetValue {
+            path: path("/comp/layers/tone"),
+            attr: "audio_enabled".into(),
+            value: Some(Value::Bool(false)),
+        };
+        stage
+            .transact(&AuthorId::system(), "mute", |tx| tx.apply(mute))
+            .unwrap();
+        let frames = crate::eval::EvaluatorFrames {
+            stage: &stage,
+            evaluator: &mut evaluator,
+        };
+        let muted = crate::graph::CompFrames::comp_sound(&frames, &shows, Some(&comp)).unwrap();
+        assert_eq!(muted.read(0.0, 4, 48_000).unwrap(), [0.0; 8]);
+
+        // Two threads read it, an edit between them: effect caches key alike unless the
+        // edit is heard.
+        let assets = AssetFiles::open(Some(&package));
+        let key = |stage: &Stage| {
+            let read = || {
+                let mut evaluator = crate::AnimEvaluator::new(None).with_assets(assets.clone());
+                let frames = crate::eval::EvaluatorFrames {
+                    stage,
+                    evaluator: &mut evaluator,
+                };
+                crate::graph::comp_sound(&frames, &shows).unwrap().content
+            };
+            std::thread::scope(|s| s.spawn(read).join().unwrap())
+        };
+        let mut edit = |attr: &str, value| {
+            let op = Op::SetValue {
+                path: path("/comp/layers/tone"),
+                attr: attr.into(),
+                value: Some(value),
+            };
+            stage
+                .transact(&AuthorId::system(), "edit", |tx| tx.apply(op))
+                .unwrap();
+            key(&stage)
+        };
+        let heard = edit("audio_enabled", Value::Bool(true));
+        assert_eq!(
+            edit("transform:position", Value::Vec3([5.0, 6.0, 0.0])),
+            heard
+        );
+        assert_ne!(edit("audio:levels", Value::Vec2([-6.0, -6.0])), heard);
+    }
+
+    /// What a comp with a long soundtrack costs an effect that listens. The file is
+    /// `BAE_SOUND`. `cargo test -p bae-render --lib comp_sound_cost -- --ignored
+    /// --nocapture`, optimized (CARGO_PROFILE_TEST_OPT_LEVEL=3).
+    #[cfg(feature = "media")]
+    #[test]
+    #[ignore = "a measurement"]
+    fn comp_sound_cost() {
+        use crate::graph::CompFrames as _;
+        use bae_model::{AuthorId, Op, PrimType, Specifier, Time, Value};
+        let file = std::env::var("BAE_SOUND").expect("a file with sound");
+        let path = |p: &str| PrimPath::new(p).unwrap();
+        let mut stage = Stage::new();
+        let long = Value::Time(Time::from_seconds(180.0));
+        let layers = "/comp/layers/tone";
+        stage
+            .transact(&AuthorId::system(), "sound", |tx| {
+                for (at, prim_type) in [
+                    ("/assets", PrimType::FOLDER),
+                    ("/assets/tone", PrimType::ASSET),
+                    ("/comp", PrimType::COMP),
+                    ("/comp/layers", PrimType::FOLDER),
+                    (layers, PrimType::LAYER),
+                    ("/outer", PrimType::COMP),
+                    ("/outer/layers", PrimType::FOLDER),
+                    ("/outer/layers/comp", PrimType::LAYER),
+                ] {
+                    tx.apply(Op::CreatePrim {
+                        path: path(at),
+                        prim_type: Some(prim_type),
+                        specifier: Specifier::Def,
+                        index: None,
+                    })?;
+                }
+                for (at, attr, value) in [
+                    ("/assets/tone", "has_audio", Value::Bool(true)),
+                    ("/assets/tone", "file:original", Value::String(file.clone())),
+                    ("/comp", "duration", long.clone()),
+                    (layers, "source", Value::PrimRef(path("/assets/tone"))),
+                    (layers, "out_point", long.clone()),
+                    ("/outer", "duration", long.clone()),
+                    ("/outer/layers/comp", "kind", Value::Enum("pre_comp".into())),
+                    (
+                        "/outer/layers/comp",
+                        "source",
+                        Value::PrimRef(path("/comp")),
+                    ),
+                    ("/outer/layers/comp", "out_point", long),
+                ] {
+                    tx.apply(Op::SetValue {
+                        path: path(at),
+                        attr: attr.into(),
+                        value: Some(value),
+                    })?;
+                }
+                Ok::<_, bae_model::ModelError>(())
+            })
+            .unwrap();
+        let mut evaluator = crate::AnimEvaluator::new(None);
+        let shows = path("/outer/layers/comp");
+        let ms = |began: std::time::Instant| began.elapsed().as_secs_f64() * 1000.0;
+        let mut known = None;
+        let mut all = Vec::new();
+        for step in 0..101 {
+            let op = Op::SetValue {
+                path: path(layers),
+                attr: "transform:position".into(),
+                value: Some(Value::Vec3([f64::from(step), 0.0, 0.0])),
+            };
+            stage
+                .transact(&AuthorId::system(), "drag", |tx| tx.apply(op))
+                .unwrap();
+            let frames = crate::eval::EvaluatorFrames {
+                stage: &stage,
+                evaluator: &mut evaluator,
+            };
+            let began = std::time::Instant::now();
+            known = frames.comp_sound(&shows, known.as_ref());
+            all.push(ms(began));
+        }
+        let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+        println!(
+            "snapshot {:.3} ms, a drag step {:.3} ms",
+            all[0],
+            mean(&all[1..])
+        );
+        let sound = known.unwrap();
+        let mut all = Vec::new();
+        for frame in 0..101 {
+            let from = 90.0 + f64::from(frame) / 25.0;
+            let began = std::time::Instant::now();
+            let heard = sound.read(from, 8820, 44_100).unwrap();
+            all.push(ms(began));
+            assert!(heard.iter().any(|v| v.abs() > 0.001));
+        }
+        let slowest = all[1..].iter().copied().fold(0.0, f64::max);
+        println!(
+            "read 0.2 s: the first, in the middle {:.2} ms, then {:.3} ms a frame, at most {slowest:.2}",
+            all[0],
+            mean(&all[1..])
+        );
     }
 }

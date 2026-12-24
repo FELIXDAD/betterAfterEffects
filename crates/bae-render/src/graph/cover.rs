@@ -1,5 +1,5 @@
-//! Layers nobody sees: under one that covers the picture with opaque pixels
-//! nothing shows, so nothing is decoded or drawn there.
+//! Layers nobody sees: under opaque pixels nothing shows, so nothing is decoded
+//! or drawn there.
 
 use rustc_hash::FxHashSet;
 
@@ -7,6 +7,56 @@ use super::*;
 
 /// How deep pre-comps are looked into.
 const DEEPEST: usize = 8;
+
+/// Opaque parts at most that are looked at for every layer, and how much of the
+/// region one has to fill (a part of 64): a thousand small layers hide little.
+const PARTS: usize = 8;
+const LEAST_PART: u64 = 64;
+
+/// What nobody sees of a comp's layers ([`Builder::cover`]).
+pub(super) struct Cover {
+    /// Whether each layer is known to be hidden before it is planned.
+    pub hidden: Vec<bool>,
+    /// The layer under which nothing shows at all.
+    pub all: Option<usize>,
+    parts: Vec<Part>,
+    /// The area of the smallest of [`PARTS`] parts, 0 while there are fewer.
+    least: u64,
+}
+
+/// Texels that a layer fills with alpha 1.
+struct Part {
+    rect: IRect,
+    /// The layer, and the first adjustment layer below it: it hides those
+    /// between them.
+    above: usize,
+    until: usize,
+}
+
+impl Cover {
+    fn add(&mut self, part: Part) {
+        if self.parts.len() < PARTS {
+            self.parts.push(part);
+        } else if part.rect.area() > self.least
+            && let Some(least) = self.parts.iter_mut().min_by_key(|p| p.rect.area())
+        {
+            *least = part;
+        } else {
+            return;
+        }
+        if self.parts.len() == PARTS {
+            let least = self.parts.iter().map(|p| p.rect.area()).min();
+            self.least = least.unwrap_or_default();
+        }
+    }
+
+    /// Whether nothing shows of what layer `index` draws within `bounds`.
+    pub fn hides(&self, index: usize, bounds: &IRect) -> bool {
+        !bounds.is_empty()
+            && (self.parts.iter())
+                .any(|p| p.above < index && index < p.until && p.rect.contains(bounds))
+    }
+}
 
 /// Layers of a comp and of the comps in it.
 pub type Layers = FxHashSet<PrimPath>;
@@ -67,33 +117,74 @@ impl Upcoming {
 }
 
 impl Builder<'_, '_> {
-    /// The first layer of `comp`, from `first` down the stack, under which no
-    /// layer shows in `region` (composite texels at `scale`). A layer it is not
-    /// sure of covers nothing.
-    pub(super) fn covering(
+    /// What hides layers of `comp` in `region` (composite texels at `scale`),
+    /// from layer `first` down the stack. A layer it is not sure of hides nothing.
+    pub(super) fn cover(
         &mut self,
         comp: &RenderComp,
         first: usize,
         region: IRect,
         scale: f64,
-    ) -> Option<usize> {
+    ) -> Cover {
+        let mut cover = Cover {
+            hidden: vec![false; comp.layers.len()],
+            all: None,
+            parts: Vec::new(),
+            least: 0,
+        };
         // In other light than the buffers' every blend reads what is below.
         if self.blend_gamma.is_some() || region.is_empty() {
-            return None;
+            return cover;
         }
-        // The last layer has none below it.
-        let last = comp.layers.len().checked_sub(1)?;
-        (first..last).find(|&i| self.covers_all(&comp.layers[i], region, scale, 0))
+        for (index, layer) in comp.layers.iter().enumerate().skip(first) {
+            if !shows(layer) {
+                continue;
+            }
+            if layer.adjustment {
+                // It may move pixels out from under those above it.
+                let open = cover.parts.iter_mut().filter(|p| p.until == usize::MAX);
+                open.for_each(|p| p.until = index);
+                continue;
+            }
+            // The last layer has none below it.
+            let fills = index + 1 < comp.layers.len() && fills(layer);
+            if !fills && cover.parts.is_empty() {
+                continue;
+            }
+            let Some(placed) = self.placed(layer, scale) else {
+                continue;
+            };
+            cover.hidden[index] = !cover.parts.is_empty()
+                && (placed.extent(layer))
+                    .is_some_and(|extent| cover.hides(index, &extent.intersect(&region)));
+            if !fills || cover.hidden[index] {
+                continue;
+            }
+            let Some(rect) = self.opaque_part(layer, &placed, region, scale, 0) else {
+                continue;
+            };
+            if rect == region {
+                cover.hidden[index + 1..].fill(true);
+                cover.all = Some(index);
+                break;
+            }
+            #[cfg(test)]
+            if tests::WHOLE_ONLY.get() {
+                continue;
+            }
+            cover.add(Part {
+                rect,
+                above: index,
+                until: usize::MAX,
+            });
+        }
+        cover
     }
 
     /// The layers `comp` shows, and the comps in it.
     fn showing(&mut self, comp: &RenderComp, scale: f64, depth: usize, layers: &mut Layers) {
-        let region = units(&comp.rect(), scale);
-        let lowest = self.covering(comp, 0, region, scale);
-        for (index, layer) in comp.layers.iter().enumerate() {
-            if lowest.is_some_and(|lowest| index > lowest) {
-                break;
-            }
+        let cover = self.cover(comp, 0, units(&comp.rect(), scale), scale);
+        for (layer, _) in (comp.layers.iter().zip(&cover.hidden)).filter(|(_, hidden)| !**hidden) {
             if shows(layer) {
                 layers.insert(layer.path.clone());
                 if let LayerContent::Comp(inner) = &layer.content
@@ -143,73 +234,182 @@ impl Builder<'_, '_> {
                 let _ = self.layer_op(comp, index, region, scale, depth, &mut vec![index]);
             }
         }
-        let sources = (first..self.nodes.len())
-            .filter(|&i| matches!(self.nodes[i].kind, NodeKind::Source(_)));
-        self.ready.extend(sources.map(|i| NodeId(i as u32)));
+        self.ready_from(first);
         self.warnings.truncate(warnings);
         (self.time_dependent, self.traced, self.incomplete) = flags;
     }
 
-    /// Whether `layer` alone fills `region` with pixels of alpha 1.
-    fn covers_all(&mut self, layer: &RenderLayer, region: IRect, scale: f64, depth: usize) -> bool {
-        if !shows(layer)
-            || layer.adjustment
-            || layer.opacity < 1.0
-            || layer.blend_mode != BlendMode::Normal
-            || layer.quality != bae_anim::LayerQuality::Best
+    /// The sources planned since there were `first` nodes are kept ready.
+    pub(super) fn ready_from(&mut self, first: usize) {
+        let sources = (first..self.nodes.len())
+            .filter(|&i| matches!(self.nodes[i].kind, NodeKind::Source(_)));
+        self.ready.extend(sources.map(|i| NodeId(i as u32)));
+    }
+
+    /// Whether all of `region` has an alpha of 1 in `ops`, layers of `comp` drawn
+    /// into it. `lowest`: [`Cover::all`].
+    pub(super) fn drawn_opaque(
+        &mut self,
+        comp: &RenderComp,
+        lowest: Option<usize>,
+        ops: &[LayerOp],
+        region: IRect,
+        scale: f64,
+    ) -> bool {
+        // In 16 and 32 bpc it can end a bit below 1 where more is drawn over it.
+        let exact = ops.len() == 1 || self.clamp && !self.sixteen_bpc;
+        let Some(layer) = lowest.map_or(comp.layers.last(), |i| comp.layers.get(i)) else {
+            return false;
+        };
+        exact
+            && ops.first().is_some_and(|op| op.layer == layer.path)
+            && ops.iter().all(|op| op.blend.source_over_empty())
+            && self.blend_gamma.is_none()
+            && (lowest.is_some()
+                || fills(layer)
+                    && (self.placed(layer, scale))
+                        .and_then(|at| self.opaque_part(layer, &at, region, scale, 0))
+                        == Some(region))
+    }
+
+    /// Where `layer` lies, if it is a plain picture that is not turned and its
+    /// effects leave each pixel in its place; `None` when that is only known once
+    /// it is planned.
+    fn placed(&mut self, layer: &RenderLayer, scale: f64) -> Option<Placed> {
+        let m = layer.transform.matrix2;
+        if layer.quality != bae_anim::LayerQuality::Best
             || layer.bicubic
-            || layer.preserve_transparency
-            || layer.track_matte.is_some()
             || layer.matrix_3d.is_some()
             || !layer.motion_samples.is_empty()
             || layer.layer_styles.as_ref().is_some_and(|s| s.enabled)
-            || MaskStack::new(&layer.masks).is_some()
-            || !layer.effect_masks.is_empty()
-            || !(layer.effects.iter().filter(|e| e.enabled)).all(|e| {
-                (self.effects.get(&e.effect))
-                    .is_some_and(|fx| !fx.renders_pixels() || fx.keeps_opaque(e))
-            })
+            || m.x_axis.y != 0.0
+            || m.y_axis.x != 0.0
         {
-            return false;
+            return None;
         }
-        // Effects and pre-comps draw into images of the composite's texels: one
-        // that starts or ends inside a texel leaves it partly transparent.
-        let drawn = (layer.effects.iter().filter(|e| e.enabled))
-            .any(|e| (self.effects.get(&e.effect)).is_some_and(|fx| fx.renders_pixels()));
-        let whole = |size: [u32; 2]| size.map(f64::from).iter().all(|s| s % scale == 0.0);
-        let covers = |size: [u32; 2], drawn: bool| {
-            let texel = if drawn { scale } else { 1.0 };
-            (!drawn || whole(size)) && fills(layer, size, texel, region, scale)
-        };
-        match &layer.content {
+        let mut drawn = false;
+        for e in layer.effects.iter().filter(|e| e.enabled) {
+            let fx = self.effects.get(&e.effect)?;
+            if fx.renders_pixels() {
+                fx.keeps_opaque(e).then_some(())?;
+                drawn = true;
+            }
+        }
+        let (size, opaque) = match &layer.content {
             LayerContent::Solid {
                 color,
                 width,
                 height,
-            } => color[3] >= 1.0 && covers([*width, *height], drawn),
+            } => ([*width, *height], color[3] >= 1.0),
             // (A proxy's texels are larger than the layer's pixels, and so is
             // its soft edge. Mixed frames may add up to a little less than 1.)
-            LayerContent::Footage(f) if f.proxy_of.is_none() && f.blend.is_none() => {
-                f.size.is_none_or(|size| covers(size, drawn))
-                    && self
-                        .sources
-                        .footage(f)
-                        .ok()
-                        .flatten()
-                        .is_some_and(|s| s.opaque() && covers(s.size(), drawn))
+            LayerContent::Footage(f) if f.proxy_of.is_none() => {
+                let source = self.sources.footage(f).ok().flatten()?;
+                let size = source.size();
+                (source.bounds() == IRect::from_size(size[0], size[1]))
+                    .then(|| (size, f.blend.is_none() && source.opaque()))?
             }
             LayerContent::Comp(inner) => {
-                covers([inner.width, inner.height], true)
-                    && depth < DEEPEST
-                    && (inner.layers.iter())
-                        .find(|l| shows(l) && !matches!(l.content, LayerContent::None))
-                        .is_some_and(|top| {
-                            self.covers_all(top, units(&inner.rect(), scale), scale, depth + 1)
-                        })
+                drawn = true;
+                ([inner.width, inner.height], true)
             }
-            _ => false,
+            _ => return None,
+        };
+        // Effects and pre-comps draw into images of the composite's texels: one
+        // that starts or ends inside a texel leaves it partly transparent.
+        if drawn && !whole(size, scale) {
+            return None;
         }
+        // The edge is soft: one texel wide, or one of the picture's own where it
+        // is enlarged, which are the composite's texels where it was drawn.
+        let texel = if drawn { scale } else { 1.0 };
+        let soft = |axis: f64| (axis.abs() * texel / scale).max(1.0) * 0.5;
+        let content = Rect::from_size(f64::from(size[0]), f64::from(size[1]));
+        let at = content.transformed_bounds(&layer.transform);
+        // From the centre of the composite's first texel.
+        Some(Placed {
+            from: [at.x0, at.y0].map(|v| v / scale - 0.5),
+            to: [at.x1, at.y1].map(|v| v / scale - 0.5),
+            soft: [soft(m.x_axis.x), soft(m.y_axis.y)],
+            opaque,
+        })
     }
+
+    /// The texels of `region` that `layer`, which [`fills`], has alpha 1 in; `None`
+    /// when that is little or not known.
+    fn opaque_part(
+        &mut self,
+        layer: &RenderLayer,
+        placed: &Placed,
+        region: IRect,
+        scale: f64,
+        depth: usize,
+    ) -> Option<IRect> {
+        if !placed.opaque {
+            return None;
+        }
+        let part = placed.filled().intersect(&region);
+        if part.area() * LEAST_PART < region.area() {
+            return None;
+        }
+        if let LayerContent::Comp(inner) = &layer.content {
+            let top = (inner.layers.iter())
+                .find(|l| shows(l) && !matches!(l.content, LayerContent::None))
+                .filter(|top| !top.adjustment && fills(top) && depth < DEEPEST)?;
+            let all = units(&inner.rect(), scale);
+            let at = self.placed(top, scale)?;
+            if self.opaque_part(top, &at, all, scale, depth + 1)? != all {
+                return None;
+            }
+        }
+        Some(part)
+    }
+}
+
+/// A plain picture in the texels of the composite ([`Builder::placed`]).
+struct Placed {
+    /// Its corners, from the centre of the first texel.
+    from: [f64; 2],
+    to: [f64; 2],
+    /// Half the width of its soft edge.
+    soft: [f64; 2],
+    /// Whether all of the picture has alpha 1, a pre-comp's as far as is known.
+    opaque: bool,
+}
+
+impl Placed {
+    /// The texels it fills: their centres are inside by half the soft edge.
+    fn filled(&self) -> IRect {
+        let [x0, y0] = [0, 1].map(|i| (self.from[i] + self.soft[i]).ceil() as i32);
+        let [x1, y1] = [0, 1].map(|i| (self.to[i] - self.soft[i]).floor() as i32 + 1);
+        IRect::new(x0, y0, x1, y1)
+    }
+
+    /// The texels `layer` draws into at most; `None` when that is only known once
+    /// it is planned.
+    fn extent(&self, layer: &RenderLayer) -> Option<IRect> {
+        let collapsed = matches!(layer.content, LayerContent::Comp(_)) && collapses(layer);
+        if layer.blend_mode.is_stencil() || collapsed {
+            return None;
+        }
+        let [x0, y0] = [0, 1].map(|i| (self.from[i] - self.soft[i]).floor() as i32 + 1);
+        let [x1, y1] = [0, 1].map(|i| (self.to[i] + self.soft[i]).ceil() as i32);
+        Some(IRect::new(x0, y0, x1, y1))
+    }
+}
+
+/// Whether `layer` replaces what is below it wherever it is opaque.
+fn fills(layer: &RenderLayer) -> bool {
+    layer.opacity >= 1.0
+        && layer.blend_mode == BlendMode::Normal
+        && !layer.preserve_transparency
+        && layer.track_matte.is_none()
+        && layer.effect_masks.is_empty()
+        && MaskStack::new(&layer.masks).is_none()
+}
+
+fn whole(size: [u32; 2], scale: f64) -> bool {
+    size.map(f64::from).iter().all(|s| s % scale == 0.0)
 }
 
 /// Whether the layer is drawn in the frame at all.
@@ -217,33 +417,19 @@ fn shows(layer: &RenderLayer) -> bool {
     layer.visible && layer.active
 }
 
-/// Whether a layer `size` pixels large, placed by its 2D transform, covers each
-/// texel of `region` whole. Its edge is soft: one texel wide, or one of its own
-/// (`texel` of its pixels large) where it is enlarged.
-fn fills(layer: &RenderLayer, size: [u32; 2], texel: f64, region: IRect, scale: f64) -> bool {
-    let m = layer.transform.matrix2;
-    if m.x_axis.y != 0.0 || m.y_axis.x != 0.0 {
-        return false;
-    }
-    let content = Rect::from_size(f64::from(size[0]), f64::from(size[1]));
-    let placed = content.transformed_bounds(&layer.transform);
-    // The centre of a texel has to be half that width inside.
-    let soft = |axis: f64| ((axis.abs() * texel / scale).max(1.0) - 1.0) * 0.5;
-    let (x, y) = (soft(m.x_axis.x), soft(m.y_axis.y));
-    let need = region.to_rect();
-    placed.x0 <= (need.x0 - x) * scale
-        && placed.y0 <= (need.y0 - y) * scale
-        && placed.x1 >= (need.x1 + x) * scale
-        && placed.y1 >= (need.y1 + y) * scale
-}
-
 #[cfg(test)]
 mod tests {
     use glam::DVec2;
 
     use super::*;
+    use crate::fixture::Lcg;
     use crate::input::{RenderEffect, TrackMatte};
     use crate::request::Resolution;
+
+    thread_local! {
+        /// Layers hide those below them only in all of the frame.
+        pub static WHOLE_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
 
     fn p(s: &str) -> PrimPath {
         PrimPath::new(s).unwrap()
@@ -288,7 +474,7 @@ mod tests {
         let full = RenderRequest::full();
         let above = solid("above", [20, 20]);
         let mut stack = vec![above, placed([200, 100], 1.0, (0.0, 0.0))];
-        stack.extend(["a", "b"].map(|name| solid(name, [50, 50])));
+        stack.extend([solid("a", [150, 50]), solid("b", [150, 60])]);
         assert_eq!(drawn(&comp(stack.clone()), &full), ["cover", "above"]);
         let half = RenderRequest {
             resolution: Resolution::Half,
@@ -305,6 +491,126 @@ mod tests {
         assert_eq!(drawn(&comp(stack), &roi), ["cover", "above"]);
     }
 
+    /// Clips of a film in letterbox over each other: only the top one shows.
+    #[test]
+    fn nothing_is_drawn_under_opaque_pixels_that_hide_it_all() {
+        let wide = |name: &str| {
+            let mut layer = solid(name, [200, 80]);
+            layer.transform = DAffine2::from_translation(DVec2::new(0.0, 10.0));
+            layer
+        };
+        let effect = |name: &str| RenderEffect {
+            path: p("/comps/main/layers/wide/effects/e"),
+            effect: name.into(),
+            enabled: true,
+            params: Vec::new(),
+        };
+        let mut adjustment = solid("adjustment", [200, 100]);
+        adjustment.adjustment = true;
+        let small = |at: (f64, f64)| {
+            let mut layer = placed([50, 50], 1.0, at);
+            layer.path = p("/comps/main/layers/small");
+            layer
+        };
+        let mut stencil = small((60.0, 20.0));
+        stencil.blend_mode = BlendMode::StencilAlpha;
+        let mut multiplied = small((60.0, 20.0));
+        multiplied.blend_mode = BlendMode::Multiply;
+        let mut unknown = small((60.0, 20.0));
+        unknown.effects = vec![effect("Unknown")];
+        let mut text = small((60.0, 20.0));
+        text.bicubic = true;
+        for (between, more) in [
+            (None, 0),
+            // (Where these draw is known once they are planned.)
+            (Some(unknown), 0),
+            (Some(text), 0),
+            (Some(multiplied), 0),
+            (Some(small((60.0, 40.0))), 0),
+            (Some(small((60.0, 41.0))), 1),
+            (Some(small((60.0, 9.5))), 1),
+            (Some(small((0.0, 10.0))), 0),
+            (Some(small((-20.0, 10.0))), 0),
+            // It also draws outside its picture.
+            (Some(stencil), 1),
+            // It may move what is below out from under the one above it.
+            (Some(adjustment), 1),
+        ] {
+            let name = between.as_ref().map(|l| l.path.to_string());
+            let mut layers = vec![solid("above", [20, 20]), wide("wide")];
+            layers.extend(between);
+            layers.push(wide("below"));
+            let ops = drawn(&comp(layers), &RenderRequest::full());
+            assert_eq!(ops.len(), 2 + more, "{name:?}: {ops:?}");
+        }
+    }
+
+    /// Random stacks, some of them in a pre-comp, have the same bits drawn whole.
+    #[test]
+    fn what_is_left_out_changes_no_pixel() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let mut random = Lcg::new(23);
+        let mut pick = |of: &[f64]| of[(random.next_f64() * of.len() as f64) as usize];
+        let mut stack = |name: &str| {
+            let mut layers = Vec::new();
+            for i in 0..7 {
+                let size = [pick(&[40.0, 80.0, 120.0]), pick(&[24.0, 60.0, 90.0])];
+                let mut layer = solid(&format!("{name}{i}"), size.map(|s| s as u32));
+                if let LayerContent::Solid { color, .. } = &mut layer.content {
+                    *color = [0, 1, 2, 3].map(|_| pick(&[0.1, 0.35, 0.8]) as f32);
+                    color[3] = pick(&[1.0, 1.0, 1.0, 1.0, 1.0, 0.5]) as f32;
+                }
+                let scale = pick(&[0.5, 1.0, 1.0, 1.0, 1.25, 2.0]);
+                layer.transform = DAffine2::from_scale_angle_translation(
+                    DVec2::splat(scale),
+                    pick(&[0.0, 0.0, 0.0, 0.0, 0.0, 0.3]),
+                    DVec2::new(pick(&[0.0, 8.0, 20.5, 40.0]), pick(&[0.0, 6.0, 10.25])),
+                );
+                layer.opacity = pick(&[1.0, 1.0, 1.0, 1.0, 1.0, 0.6]) as f32;
+                let modes = [BlendMode::Normal, BlendMode::Screen, BlendMode::Dissolve];
+                layer.blend_mode = modes[pick(&[0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2.0]) as usize];
+                layers.push(layer);
+            }
+            comp(layers)
+        };
+        let mut left_out = 0;
+        for round in 0..60 {
+            let mut comp = stack("a");
+            if round % 3 == 0 {
+                let mut inner = stack("b");
+                inner.path = p("/comps/inner");
+                comp.layers[2].content = LayerContent::Comp(Arc::new(inner));
+            }
+            let request = RenderRequest {
+                resolution: [Resolution::Full, Resolution::Half][round % 2],
+                ..RenderRequest::full()
+            };
+            let render = |whole: bool| {
+                WHOLE_ONLY.set(whole);
+                let mut renderer = crate::Renderer::with_config(
+                    gpu.clone(),
+                    crate::RendererConfig {
+                        frame_cache_bytes: 0,
+                        layer_cache: false,
+                        ..Default::default()
+                    },
+                );
+                let frame = renderer.render_frame(&comp, &request).unwrap();
+                let ops = drawn(&comp, &request).len();
+                WHOLE_ONLY.set(false);
+                let pixels = crate::testing::read_pixels(&gpu, &frame.image).unwrap();
+                let bits: Vec<_> = pixels.iter().map(|p| p.map(f32::to_bits)).collect();
+                (bits, ops)
+            };
+            let (whole, seen) = (render(true), render(false));
+            assert!(whole.0 == seen.0, "round {round}: {comp:?}");
+            left_out += usize::from(seen.1 < whole.1);
+        }
+        assert!(left_out > 15, "{left_out} of 60 had something hidden");
+    }
+
     /// An enlarged layer is soft for half of its own pixel at the edge.
     #[test]
     fn a_layer_covers_only_what_it_fills_to_the_edge() {
@@ -319,7 +625,7 @@ mod tests {
         ] {
             let at = cover.transform;
             let layers = drawn(
-                &comp(vec![cover, solid("below", [50, 50])]),
+                &comp(vec![cover, solid("below", [200, 100])]),
                 &RenderRequest::full(),
             );
             assert_eq!(layers.len() == 1, covers, "{at:?}");
@@ -513,6 +819,8 @@ mod tests {
     struct Playing {
         until: f64,
         inside: bool,
+        /// Of the frame's height, both of them.
+        height: f64,
         upcoming: Upcoming,
         looked: usize,
         /// The time of the frame that is built, in seconds.
@@ -523,7 +831,11 @@ mod tests {
         fn at(&self, time: Time) -> RenderComp {
             let mut cover = placed([200, 100], 1.0, (0.0, 0.0));
             cover.active = time < Time::from_seconds(self.until);
-            let mut comp = comp(vec![cover, film("film", time)]);
+            let mut film = film("film", time);
+            for layer in [&mut cover, &mut film] {
+                layer.transform = DAffine2::from_scale(DVec2::new(1.0, self.height));
+            }
+            let mut comp = comp(vec![cover, film]);
             comp.time = time;
             if self.inside {
                 comp.path = p("/comps/inner");
@@ -575,10 +887,11 @@ mod tests {
     /// A video goes on being decoded from half a second before it shows.
     #[test]
     fn a_hidden_film_is_kept_ready_before_it_shows() {
-        for inside in [false, true] {
+        for (inside, height) in [(false, 1.0), (true, 1.0), (false, 0.8), (true, 0.8)] {
             let mut playing = Playing {
                 until: 3.2,
                 inside,
+                height,
                 upcoming: Upcoming::default(),
                 looked: 0,
                 now: 0.0,
@@ -617,6 +930,7 @@ mod tests {
             let mut frames = Playing {
                 until: 9.0,
                 inside: false,
+                height: 1.0,
                 upcoming: Upcoming::default(),
                 looked: 0,
                 now: 0.0,
@@ -677,5 +991,124 @@ mod tests {
         );
         let graph = graph.unwrap().expect("has pixels");
         assert!((graph.nodes.iter()).any(|n| matches!(n.kind, NodeKind::Source(_))));
+    }
+
+    /// An effect that says whether it keeps pictures opaque.
+    struct Keeps(bae_model::EffectDef, bool);
+
+    impl crate::effect::Effect for Keeps {
+        fn def(&self) -> &bae_model::EffectDef {
+            &self.0
+        }
+
+        fn keeps_opaque(&self, _: &crate::input::RenderEffect) -> bool {
+            self.1
+        }
+
+        fn render(
+            &self,
+            _: &mut crate::source::EncodeContext<'_>,
+            _: &EffectParams<'_>,
+            _: &crate::source::GpuImage,
+            _: IRect,
+        ) -> Result<crate::source::GpuImage, RenderError> {
+            unreachable!("only planned")
+        }
+    }
+
+    /// Effects know that they get a picture without transparent pixels.
+    #[test]
+    fn effects_of_a_film_without_alpha_are_told_so() {
+        let mut library = EffectLibrary::new();
+        for (name, keeps) in [("keeps", true), ("loses", false)] {
+            let def = effects().get("test.reads film").unwrap().def().clone();
+            let match_name = name.into();
+            let def = bae_model::EffectDef { match_name, ..def };
+            library.register(Arc::new(Keeps(def, keeps)));
+        }
+        let stack = || {
+            (["keeps", "loses", "keeps"].iter().enumerate())
+                .map(|(i, name)| RenderEffect {
+                    path: p(&format!("/comps/main/layers/film/effects/e{i}")),
+                    effect: (*name).into(),
+                    enabled: true,
+                    params: Vec::new(),
+                })
+                .collect::<Vec<_>>()
+        };
+        let render = |layers: Vec<RenderLayer>, request: &RenderRequest| -> Vec<bool> {
+            let graph = build(&comp(layers), request, &mut Films, &library).unwrap();
+            let told = graph.nodes.iter().filter_map(|n| match &n.kind {
+                NodeKind::Effect(e) => Some(e.frame.params(&e.instance).input_opaque),
+                _ => None,
+            });
+            told.collect()
+        };
+        let told = |change: &dyn Fn(&mut RenderLayer), resolution: Resolution| {
+            let mut film = film("film", Time::ZERO);
+            film.effects = stack();
+            change(&mut film);
+            let request = RenderRequest {
+                resolution,
+                ..RenderRequest::full()
+            };
+            render(vec![film], &request)
+        };
+        assert_eq!(told(&|_| (), Resolution::Full), [true, true, false]);
+        assert_eq!(told(&|_| (), Resolution::Half), [true, true, false]);
+        // A third of 200 pixels ends inside a texel.
+        assert_eq!(told(&|_| (), Resolution::Third), [false; 3]);
+        let masked = |film: &mut RenderLayer| {
+            film.masks = vec![crate::input::RenderMask {
+                path: p("/comps/main/layers/film/masks/m"),
+                shape: crate::fixture::rect_path(20.0, 20.0, 80.0, 60.0),
+                mode: crate::blend::MaskMode::Add,
+                inverted: false,
+                opacity: 1.0,
+                feather: [0.0, 0.0],
+                expansion: 0.0,
+                linear_falloff: false,
+                motion: Vec::new(),
+            }];
+        };
+        assert_eq!(told(&masked, Resolution::Full), [false; 3]);
+        let solid = |film: &mut RenderLayer| film.content = solid("film", [200, 100]).content;
+        assert_eq!(told(&solid, Resolution::Full), [false; 3]);
+
+        // Those of an adjustment layer over it too.
+        let mut adjustment = self::solid("adjustment", [200, 100]);
+        adjustment.adjustment = true;
+        adjustment.effects = stack();
+        let eight = RenderRequest::full();
+        let sixteen = RenderRequest {
+            depth: crate::BitDepth::Bpc16,
+            ..eight
+        };
+        let below = |layer: Option<RenderLayer>| {
+            let mut layers = vec![adjustment.clone()];
+            layers.extend(layer);
+            layers.push(film("film", Time::ZERO));
+            layers
+        };
+        let known = [true, true, false];
+        assert_eq!(render(below(None), &eight), known);
+        assert_eq!(render(below(None), &sixteen), known);
+        let mut hides = below(None);
+        hides.push(self::solid("hidden", [20, 20]));
+        assert_eq!(render(hides, &sixteen), known);
+        let mut small = below(None);
+        small[1].transform = DAffine2::from_translation(DVec2::new(0.0, 1.0));
+        assert_eq!(render(small, &eight), [false; 3]);
+        let over = |blend_mode| {
+            let mut layer = self::solid("over", [50, 50]);
+            layer.opacity = 0.3;
+            layer.blend_mode = blend_mode;
+            Some(layer)
+        };
+        assert_eq!(render(below(over(BlendMode::Normal)), &eight), known);
+        assert_eq!(render(below(over(BlendMode::Normal)), &sixteen), [false; 3]);
+        for mode in [BlendMode::StencilAlpha, BlendMode::SilhouetteLuma] {
+            assert_eq!(render(below(over(mode)), &eight), [false; 3]);
+        }
     }
 }

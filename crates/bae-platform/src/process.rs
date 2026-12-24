@@ -13,27 +13,70 @@ pub fn cpu_time(child: &Child) -> Option<Duration> {
 /// The most memory `child` ever held that the system could not give to others: on
 /// macOS its footprint (what it has on the GPU too), on Windows its private bytes.
 pub fn most_memory(child: &Child) -> Option<u64> {
-    memory_of(child)
+    memory_of(child).map(|(_, most)| most)
 }
 
+/// What `child` holds of that now ([`most_memory`]).
+pub fn memory(child: &Child) -> Option<u64> {
+    memory_of(child).map(|(now, _)| now)
+}
+
+/// [`memory`] of the process `pid`, one of this user's; none once it ended.
+pub fn memory_of_pid(pid: u32) -> Option<u64> {
+    held_by(pid).map(|(now, _)| now)
+}
+
+#[cfg(not(windows))]
+fn memory_of(child: &Child) -> Option<(u64, u64)> {
+    held_by(child.id())
+}
+
+/// What process `pid` holds now, and the most it ever held.
 #[cfg(target_os = "macos")]
-fn memory_of(child: &Child) -> Option<u64> {
+fn held_by(pid: u32) -> Option<(u64, u64)> {
     let mut info = std::mem::MaybeUninit::<libc::rusage_info_v4>::zeroed();
     // SAFETY: the flavor and the buffer agree.
     let result = unsafe {
         libc::proc_pid_rusage(
-            child.id() as libc::c_int,
+            pid as libc::c_int,
             libc::RUSAGE_INFO_V4,
             info.as_mut_ptr().cast(),
         )
     };
     // SAFETY: filled in.
-    (result == 0).then(|| unsafe { info.assume_init() }.ri_lifetime_max_phys_footprint)
+    let info = (result == 0).then(|| unsafe { info.assume_init() })?;
+    Some((info.ri_phys_footprint, info.ri_lifetime_max_phys_footprint))
 }
 
 #[cfg(windows)]
-fn memory_of(child: &Child) -> Option<u64> {
+fn memory_of(child: &Child) -> Option<(u64, u64)> {
     use std::os::windows::io::AsRawHandle;
+    // SAFETY: the handle is the child's, open while `child` lives.
+    unsafe { held_through(child.as_raw_handle()) }
+}
+
+#[cfg(windows)]
+fn held_by(pid: u32) -> Option<(u64, u64)> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
+    };
+    // SAFETY: the handle, if there is one, is closed once, after its last use.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, 0, pid);
+        if process.is_null() {
+            return None;
+        }
+        let held = held_through(process);
+        CloseHandle(process);
+        held
+    }
+}
+
+/// # Safety
+/// `process` is an open handle that may ask for this.
+#[cfg(windows)]
+unsafe fn held_through(process: windows_sys::Win32::Foundation::HANDLE) -> Option<(u64, u64)> {
     use windows_sys::Win32::System::ProcessStatus::{
         K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
     };
@@ -42,19 +85,21 @@ fn memory_of(child: &Child) -> Option<u64> {
         cb: size,
         ..Default::default()
     };
-    // SAFETY: the handle is the child's, open while `child` lives; the larger
-    // structure begins as the smaller one and says how large it is.
-    let done =
-        unsafe { K32GetProcessMemoryInfo(child.as_raw_handle(), (&raw mut usage).cast(), size) };
-    (done != 0).then_some(usage.PeakPagefileUsage as u64)
+    // SAFETY: the caller's handle; the larger structure begins as the smaller one and
+    // says how large it is.
+    let done = unsafe { K32GetProcessMemoryInfo(process, (&raw mut usage).cast(), size) };
+    (done != 0).then_some((usage.PagefileUsage as u64, usage.PeakPagefileUsage as u64))
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
-fn memory_of(child: &Child) -> Option<u64> {
-    let status = std::fs::read_to_string(format!("/proc/{}/status", child.id())).ok()?;
-    let most = status.lines().find_map(|l| l.strip_prefix("VmHWM:"))?;
-    let kilobytes: u64 = most.split_whitespace().next()?.parse().ok()?;
-    Some(kilobytes << 10)
+fn held_by(pid: u32) -> Option<(u64, u64)> {
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    let bytes = |name: &str| {
+        let line = status.lines().find_map(|l| l.strip_prefix(name))?;
+        let kilobytes: u64 = line.split_whitespace().next()?.parse().ok()?;
+        Some(kilobytes << 10)
+    };
+    Some((bytes("VmRSS:")?, bytes("VmHWM:")?))
 }
 
 /// Lowers the priority of `child`: it gets the processor time others leave.
