@@ -101,6 +101,8 @@ impl NodeId {
 /// A built render graph.
 #[derive(Debug)]
 pub struct RenderGraph {
+    /// The time of the rendered comp.
+    pub time: Time,
     /// Project depth for blend functions with depth-specific arithmetic.
     pub depth: crate::request::BitDepth,
     /// Blend Colors Using 1.0 Gamma on encoded buffers: layers blend in linear
@@ -2096,6 +2098,8 @@ struct Builder<'a, 'f> {
     tables: FxHashMap<(PrimPath, Time, LayerDetail), Arc<[crate::effect::SceneLayer]>>,
     /// The same with what comps sound like.
     heard: FxHashMap<(PrimPath, Time, LayerDetail), Arc<[crate::effect::SceneLayer]>>,
+    /// Of the rendered comp.
+    time: Time,
     /// The rendered comp at its time, and its times rendered next
     /// ([`CompFrames::next_times`]).
     ahead: Option<(PrimPath, Time, Vec<Time>)>,
@@ -2197,6 +2201,7 @@ impl<'a, 'f> Builder<'a, 'f> {
             incomplete: false,
             owner: None,
             owners: Vec::new(),
+            time: comp.time,
             ahead: None,
             soon: None,
             cut: None,
@@ -2207,6 +2212,7 @@ impl<'a, 'f> Builder<'a, 'f> {
 
     fn finish(self, request: &RenderRequest, output: NodeId) -> RenderGraph {
         RenderGraph {
+            time: self.time,
             depth: request.depth,
             blend_gamma: self.blend_gamma,
             nodes: self.nodes,

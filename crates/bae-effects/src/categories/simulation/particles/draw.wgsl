@@ -3,7 +3,9 @@ fn advance_emitter(@builtin(global_invocation_id) tid: vec3u) {
     if tid.x >= frame.count {
         return;
     }
-    let particle_birth = birth_at(tid.x);
+    // The oldest last, over the others.
+    let slot = select(tid.x, frame.count - 1u - tid.x, cfg.kind == SYSTEMS);
+    let particle_birth = birth_at(slot);
     let id = particle_birth.id;
     let birth = particle_birth.time;
     let life = particle_birth.life;
@@ -16,6 +18,10 @@ fn advance_emitter(@builtin(global_invocation_id) tid: vec3u) {
         sprites[tid.x] = classic_particle(particle_birth, age);
         return;
     }
+    if cfg.kind == SYSTEMS {
+        sprites[tid.x] = system_particle(particle_birth, age);
+        return;
+    }
     let hold = select(0., f(91) * .01 * life, cfg.kind == WORLD);
     sprites[tid.x] = particle(id,frame.timing.x,at_age(id,birth,max(0.,age-hold),life),life);
 }
@@ -26,6 +32,10 @@ fn advance_weather(@builtin(global_invocation_id) tid: vec3u) {
         return;
     }
     let id = frame.first_interval.first_id + tid.x;
+    if cfg.kind != BUBBLES {
+        sprites[tid.x] = falling(id, frame.timing.x);
+        return;
+    }
     sprites[tid.x] = weather(id, frame.timing.x, integrate(spawn(id,0.),frame.timing.x));
 }
 
@@ -72,6 +82,9 @@ fn fragment(v: Vary) -> @location(0) vec4f {
     var c = v.color;
     var alpha = c.a;
     let kind = u32(v.brush.x);
+    if kind == u32(SHAPE_LINE) || kind == u32(SHAPE_WEDGE) { return streak(v, kind); }
+    if kind >= u32(SHAPE_DROP) { return drop_(v, kind); }
+    if kind > u32(SHAPE_LINE) { return shape(v, kind); }
     let r = length(v.local);
     if alpha <= 0. {
         discard;

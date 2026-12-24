@@ -1,3 +1,4 @@
-fn noise_hls(c:vec4f, px:BaePixel)->vec4f {
-    return hls_noise(c,px, params.phase / 360.0);
+// The noise takes a step on every quarter turn of its phase.
+fn hls_phase()->f32 {
+    return params.phase/90.;
 }
