@@ -664,12 +664,16 @@ fn a_plug_in_is_told_where_the_comp_is_on_its_layer() {
 
 /// Starts on the frames that come next, as an AE plug-in in several processes;
 /// counts the frames it renders and the ones it started, and notes what those will be
-/// asked for.
+/// asked for and get.
 struct Starts(
     EffectDef,
     Arc<std::sync::Mutex<(u32, Vec<Time>)>>,
-    std::sync::Mutex<Vec<(Time, Option<IRect>)>>,
+    std::sync::Mutex<Vec<ToCome>>,
 );
+
+/// A frame to come: its time, what it will be asked for, what it will get and in which
+/// scale.
+type ToCome = (Time, Option<IRect>, IRect, f64);
 
 impl Effect for Starts {
     fn def(&self) -> &EffectDef {
@@ -705,16 +709,18 @@ impl Effect for Starts {
         seen.0 += 1;
         // At half seconds only an effect after it reads it.
         assert_eq!(params.aside, params.comp_time.as_seconds().fract() != 0.0);
-        let mut asked = self.2.lock().unwrap();
-        for (_, then) in asked.iter().filter(|(t, _)| *t == params.comp_time) {
-            assert!(then.is_some(), "nobody knows");
-            assert_eq!(*then, params.asked);
+        let mut coming = self.2.lock().unwrap();
+        for (_, asked, rect, scale) in coming.iter().filter(|c| c.0 == params.comp_time) {
+            assert!(asked.is_some(), "nobody knows");
+            assert_eq!(*asked, params.asked);
+            assert_eq!((*rect, *scale), (input.rect, input.pixel_scale));
         }
         for (time, before) in self.starts_ahead(params) {
             let i = params.history.iter().position(|(t, _)| *t == time);
-            asked.push((time, params.history_asked[i.unwrap()]));
-            if ctx.effect_layer(&before).is_some() {
+            let asked = params.history_asked[i.unwrap()];
+            if let Some(image) = ctx.effect_layer(&before) {
                 seen.1.push(time);
+                coming.push((time, asked, image.rect, image.pixel_scale));
             }
         }
         Ok(input.clone())

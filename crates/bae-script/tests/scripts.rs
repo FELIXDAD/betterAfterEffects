@@ -1814,7 +1814,7 @@ fn light_options_use_ae_names_and_animate() {
             true,
             "Sky",
             true,
-            [64, 50],
+            [0, 0],
             90,
             [0.25, 0.5, 1, 1],
             27,
@@ -1828,6 +1828,38 @@ fn light_options_use_ae_names_and_animate() {
             1,
             75,
             15
+        ]))
+    );
+}
+
+/// AE 26.2.1's of a comp 320 wide: the point given is where a new camera or light
+/// looks, from the comp's upper left corner; every one says so but a one-node camera.
+#[test]
+fn new_cameras_and_lights_look_at_the_point_given() {
+    let got = Fx::new().ok(r#"
+        var c = app.project.items.addComp("Aim", 320, 180, 1, 4, 24), out = [];
+        function say(l) {
+            var z = l.position.value[2];
+            out.push([l.position.value.slice(0, 2), Math.round(z * 1000) / 1000, l.pointOfInterest.value,
+                l.autoOrient === AutoOrientType.CAMERA_OR_POINT_OF_INTEREST]);
+        }
+        say(c.layers.addCamera("Cam", [160, 90]));
+        say(c.layers.addLight("Key", [64, 50]));
+        c.layer("Key").lightType = LightType.AMBIENT;
+        out.push(c.layer("Key").autoOrient === AutoOrientType.CAMERA_OR_POINT_OF_INTEREST);
+        c.layer("Cam").autoOrient = AutoOrientType.NO_AUTO_ORIENT;
+        out.push(c.layer("Cam").autoOrient === AutoOrientType.NO_AUTO_ORIENT);
+        out.push(c.layers.addSolid([1, 0, 0], "S", 9, 9, 1).autoOrient === AutoOrientType.NO_AUTO_ORIENT);
+        out
+    "#);
+    assert_eq!(
+        got,
+        norm(json!([
+            [[0, 0], -444.444, [160, 90, 0], true],
+            [[0, 0], -222.222, [64, 50, 0], true],
+            true,
+            true,
+            true
         ]))
     );
 }

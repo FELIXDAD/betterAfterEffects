@@ -66,6 +66,9 @@ pub(super) struct Look {
     pub isolated: bool,
     pub knockout: bool,
     pub hidden: bool,
+    /// Where gradients are placed on the canvas of the document, and paths are not: the origin of
+    /// the paths there.
+    on_canvas: Option<Vec2>,
     /// Between `Bb` and `BB`: the fill's and (`1 Bb`) the stroke's.
     gradients: [Option<Placed>; 2],
     on_stroke: bool,
@@ -100,6 +103,7 @@ impl Default for Look {
             isolated: false,
             knockout: false,
             hidden: false,
+            on_canvas: None,
             gradients: [None, None],
             on_stroke: false,
         }
@@ -175,7 +179,26 @@ fn ink(args: &str, op: &str, cmyk: bool) -> Option<Ink> {
     }
 }
 
+/// Where the ruler of the document begins on its canvas; `text` is up to its layers.
+pub(super) fn ruler(text: &str) -> Option<Vec2> {
+    let before = &text[..text.rfind(" /RulerOrigin ,")?];
+    let line = before
+        .rfind(['\r', '\n'])
+        .map_or(before, |at| &before[at + 1..]);
+    let [x, y] = list(line.trim_start_matches("%_"))?;
+    Some(Vec2::new(x, y))
+}
+
 impl Look {
+    /// For the drawing of a symbol or a pattern: its paths go down from an origin of their own,
+    /// but its gradients are on the canvas, which goes up. `ruler` is where the origin is there.
+    pub fn on_canvas(ruler: Option<Vec2>) -> Self {
+        Look {
+            on_canvas: ruler,
+            ..Look::default()
+        }
+    }
+
     /// Applies a line of the data. `false`: it says something this module does not know.
     pub fn line(&mut self, args: &str, op: &str, setup: &Setup) -> bool {
         let args = args.trim();
@@ -226,15 +249,18 @@ impl Look {
                     "Bm" if placed.whole => {}
                     _ => {
                         placed.whole = op == "Xm";
-                        let flip = Affine::scale_non_uniform(1.0, -1.0);
-                        placed.to_page = list(args).map(|m| flip * Affine::new(m));
+                        let to_page = match self.on_canvas {
+                            Some(origin) => Affine::translate((origin.x, -origin.y)),
+                            None => Affine::scale_non_uniform(1.0, -1.0),
+                        };
+                        placed.to_page = list(args).map(|m| to_page * Affine::new(m));
                     }
                 }
             }
-            // The kind of points, locks, overprinting, winding, the style's name, what is before
-            // and after a gradient, a brush's name.
-            "As" | "A" | "AE" | "Ae" | "Ap" | "O" | "R" | "D" | "Xd" | "XW" | "Bc" | "Lb"
-            | "Ln" | "LB" | "XP" | "X=" | "X+" | "h" | "" => {}
+            // The kind of points, the resolution for printing, locks, overprinting, winding, the
+            // style's name, what is before and after a gradient, a brush's name.
+            "As" | "Ar" | "A" | "AE" | "Ae" | "Ap" | "O" | "R" | "D" | "Xd" | "XW" | "Bc"
+            | "Lb" | "Ln" | "LB" | "XP" | "X=" | "X+" | "h" | "" => {}
             _ => return false,
         }
         true

@@ -284,6 +284,22 @@ pub(crate) struct Executed {
 struct PoolAllocator<'a> {
     pool: &'a mut TexturePool,
     device: &'a wgpu::Device,
+    /// For an effect: only what there is room for ([`TexturePool::room`]).
+    effect: bool,
+}
+
+impl PoolAllocator<'_> {
+    fn room(
+        &self,
+        rect: IRect,
+        pixel_scale: f64,
+        format: wgpu::TextureFormat,
+    ) -> Result<(), RenderError> {
+        match self.effect {
+            true => self.pool.room(format, rect, pixel_scale),
+            false => Ok(()),
+        }
+    }
 }
 
 impl ImageAllocator for PoolAllocator<'_> {
@@ -293,6 +309,7 @@ impl ImageAllocator for PoolAllocator<'_> {
         pixel_scale: f64,
         format: wgpu::TextureFormat,
     ) -> Result<GpuImage, RenderError> {
+        self.room(rect, pixel_scale, format)?;
         self.pool
             .acquire_written(self.device, format, rect, pixel_scale)
     }
@@ -303,6 +320,7 @@ impl ImageAllocator for PoolAllocator<'_> {
         pixel_scale: f64,
         format: wgpu::TextureFormat,
     ) -> Result<GpuImage, RenderError> {
+        self.room(rect, pixel_scale, format)?;
         self.pool
             .acquire_target(self.device, format, rect, pixel_scale)
     }
@@ -701,7 +719,11 @@ pub(crate) fn execute(
                 target
             }
             (NodeKind::Source(src), None) => {
-                let mut alloc = PoolAllocator { pool, device };
+                let mut alloc = PoolAllocator {
+                    pool,
+                    device,
+                    effect: false,
+                };
                 let mut ectx = EncodeContext {
                     gpu,
                     encoder: &mut encoder,
@@ -790,7 +812,11 @@ pub(crate) fn execute(
                     last: part.last,
                     before: before.as_ref(),
                 });
-                let mut alloc = PoolAllocator { pool, device };
+                let mut alloc = PoolAllocator {
+                    pool,
+                    device,
+                    effect: true,
+                };
                 let image_cache = tiles
                     .as_mut()
                     .filter(|c| {
@@ -839,6 +865,11 @@ pub(crate) fn execute(
                     // is no reason for an export to end.
                     Err(RenderError::Other(why)) => {
                         crate::effect::effect_failed(&fx.effect.def().name, &why);
+                        input
+                    }
+                    // Nor is a picture larger than there is room for.
+                    Err(e @ (RenderError::TooLarge { .. } | RenderError::TooMuch { .. })) => {
+                        crate::effect::effect_failed(&fx.effect.def().name, &e.to_string());
                         input
                     }
                     Err(e) => return Err(e),
@@ -1240,6 +1271,7 @@ pub(crate) fn execute(
         recorded += 1;
         let left = steps.len() - position - 1;
         let bytes = gpu.later_writes().waiting();
+        let passes = gpu.later_writes().pushed();
         // Textures given up for others are there until nothing refers to them
         // and the GPU has drawn with them.
         let gone = pool.take_dropped();
@@ -1251,7 +1283,7 @@ pub(crate) fn execute(
         // them read would be there at the same time all the same.
         let part = matches!(&node.kind, NodeKind::Effect(fx) if fx.part.is_some_and(|p| !p.last));
         let wait = may_wait && (part || plan.parts && dropped > plan.budget && left > 0);
-        if wait || part || submitter.enough(recorded, left, bytes, paced) {
+        if wait || part || submitter.enough(recorded, left, bytes, passes, paced) {
             let done = std::mem::replace(
                 &mut encoder,
                 device.create_command_encoder(&wgpu::CommandEncoderDescriptor {

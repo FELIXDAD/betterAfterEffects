@@ -687,6 +687,60 @@ fn what_old_versions_left_out_is_mended() {
     assert!(aes >= 40, "{aes}");
 }
 
+/// `raw` without the streams of the parameters `names`.
+fn without(raw: &[u8], names: &[&str]) -> Vec<u8> {
+    let (mut out, mut at, mut dropped) = (Vec::new(), 0, false);
+    while at + 8 <= raw.len() {
+        let len = words(&raw[at + 4..at + 8])[0] as usize;
+        let end = (at + 8 + len.next_multiple_of(2)).min(raw.len());
+        let (id, data) = (&raw[at..at + 4], &raw[at + 8..at + 8 + len]);
+        let is_stream = raw.get(end..end + 4) == Some(b"LIST");
+        let name = data.split(|b| *b == 0).next().unwrap_or_default();
+        if id == b"tdmn" && is_stream && names.iter().any(|n| n.as_bytes() == name) {
+            dropped = true;
+        } else if !std::mem::take(&mut dropped) {
+            if id == b"LIST" && !data.starts_with(b"btdk") {
+                let inside = [&data[..4], &without(&data[4..], names)].concat();
+                out.extend_from_slice(id);
+                out.extend_from_slice(&(inside.len() as u32).to_be_bytes());
+                out.extend(inside);
+            } else {
+                out.extend_from_slice(&raw[at..end]);
+            }
+        }
+        at = end;
+    }
+    out
+}
+
+/// Until 0.2.2 a layer parameter nobody had touched was left out, and AE has none then
+/// where the effect starts on its own layer: Displacement Map, Audio Waveform. Such a file
+/// is known by that, for AE writes them all.
+#[test]
+fn layer_parameters_old_versions_left_out_are_mended() {
+    use bae_interop_ae::aep::mended;
+    let names = [
+        "ADBE Displacement Map-0001",
+        "ADBE AudWave-0001",
+        "ADBE Layer Control-0001",
+    ];
+    let written = written_by_bae("t36", &fixture("t36"));
+    let size = 12 + words(&written[4..8])[0] as usize - 4;
+    let inside = without(&written[12..size], &names);
+    let head = (inside.len() as u32 + 4).to_be_bytes();
+    let old = [
+        &written[..4],
+        &head,
+        &written[8..12],
+        &inside,
+        &written[size..],
+    ]
+    .concat();
+    assert!(old.len() + 3 * 250 <= written.len(), "nothing left out");
+    assert!(mended(&old).unwrap() == written, "not as it is written now");
+    assert!(mended(&written).is_none());
+}
+
 /// Of each layer in `file`: whether it is one of those (its type at byte
 /// 131), and where its switches are.
 fn switches(file: &[u8], nodes: &[Node<'_>], out: &mut Vec<(bool, usize)>) {

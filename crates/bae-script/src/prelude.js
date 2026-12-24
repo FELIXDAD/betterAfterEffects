@@ -920,7 +920,6 @@
           },
           addNull: function (d) { return add({ kind: "null", duration: d }); },
           addShape: function () { return add({ kind: "shape" }); },
-          // `center`: what it aims at (AE).
           addCamera: function (name, center) { return add({ kind: "camera", name: name, center: center }); },
           addLight: function (name, center) { return add({ kind: "light", name: name, center: center }); },
           add: function (item, d) {

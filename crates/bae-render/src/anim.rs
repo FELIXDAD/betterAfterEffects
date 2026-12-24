@@ -565,13 +565,10 @@ impl AnimEvaluator {
         let mut lights = Vec::with_capacity(times.len());
         for &t in &times {
             // Each child samples its own shutter when converted.
-            let at = match &mut self.frame_reads {
-                Some(reads) => self
-                    .inner
-                    .evaluate_local_traced(stage, &ec.path, t, instance, reads),
-                None => self.inner.evaluate_local(stage, &ec.path, t, instance),
-            }
-            .map_err(|e| RenderError::Other(format!("{}: {e}", ec.path)))?;
+            let reads = self.frame_reads.as_mut();
+            let at = (self.inner)
+                .evaluate_shutter(stage, &ec.path, (t, ec.time), instance, reads)
+                .map_err(|e| RenderError::Other(format!("{}: {e}", ec.path)))?;
             if at.layers.len() != ec.layers.len() {
                 self.warn(format!(
                     "{}: layers changed between motion-blur samples",
