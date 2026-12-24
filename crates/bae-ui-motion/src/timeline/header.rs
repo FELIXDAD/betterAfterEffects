@@ -316,10 +316,7 @@ impl TimelinePanel {
             };
             icons::paint(ui.painter(), r.shrink(2.0), icon, c);
             if enabled && resp.clicked() {
-                cx.invoke_with(
-                    "attr.set",
-                    json!({"path": info.path, "attr": attr, "value": {"type": "bool", "value": !on}}),
-                );
+                crate::actions::set_comp_switch(cx, &info.path, attr, !on);
             }
             resp.on_hover_text(tr(tip));
         }

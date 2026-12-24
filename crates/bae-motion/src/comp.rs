@@ -1,8 +1,9 @@
-//! Comp and project-panel commands: `comp.create`, `comp.set_settings`,
+//! Comp and project-panel commands: `comp.create`, `comp.set_settings`, `comp.set_switch`,
 //! `comp.set_work_area`, `comp.trim_to_work_area`, `folder.create`.
 
 use bae_model::{
-    AttrSpec, Command, CommandError, FrameRate, Place, PrimPath, PrimType, Time, Transaction, Value,
+    AttrSpec, Command, CommandError, FrameRate, Place, PrimPath, PrimType, Stage, Time,
+    Transaction, Value,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -559,6 +560,85 @@ impl Command for SetCompSettings {
         }
         if let Some(r) = p.renderer {
             set(tx, &p.comp, "renderer", Value::Enum(r))?;
+        }
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------
+
+/// The switches of a composition in the Timeline panel.
+pub struct SetCompSwitch;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CompSwitch {
+    /// Enable Motion Blur.
+    MotionBlur,
+    /// Enable Frame Blending.
+    FrameBlending,
+    HideShyLayers,
+    #[serde(rename = "draft_3d")]
+    Draft3d,
+}
+
+impl CompSwitch {
+    fn attr(self) -> &'static str {
+        match self {
+            Self::MotionBlur => "motion_blur",
+            Self::FrameBlending => "frame_blending",
+            Self::HideShyLayers => "hide_shy_layers",
+            Self::Draft3d => "draft_3d",
+        }
+    }
+
+    /// Whether AE gives it to the comps in the comp, too.
+    fn nests(self) -> bool {
+        matches!(self, Self::MotionBlur | Self::FrameBlending)
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct SetCompSwitchParams {
+    pub comp: PrimPath,
+    pub switch: CompSwitch,
+    pub on: bool,
+    /// AE's preference Switches Affect Nested Comps: Enable Motion Blur and Enable Frame
+    /// Blending are set in every comp nested in this one, too.
+    #[serde(default)]
+    pub nested: bool,
+}
+
+impl Command for SetCompSwitch {
+    type Params = SetCompSwitchParams;
+    type Output = ();
+    const ID: &'static str = "comp.set_switch";
+    const TITLE: &'static str = "Composition Switch";
+    const DESCRIPTION: &'static str = "Turn a comp's Enable Motion Blur, Enable Frame Blending, Hide Shy Layers or Draft 3D on or off. With `nested`, motion blur and frame blending are set in all comps nested in it as well, at any depth (AE with the preference Switches Affect Nested Comps on). A nested comp's layers blur by that comp's own switch.";
+
+    /// Measured in AE 26.2.1: the value is written to the comps of all pre-comp layers, the
+    /// hidden, locked and guide layers' too, and on through those that have it already. A
+    /// switch that is as asked for is not set again, and nothing below it changes.
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        let attr = p.switch.attr();
+        let has = |stage: &Stage, comp: &PrimPath| {
+            let view = stage.prim(comp).filter(|v| v.is_a(&PrimType::COMP))?;
+            Some(view.value(attr).and_then(|v| v.as_bool()).unwrap_or(false))
+        };
+        match has(tx.stage(), &p.comp) {
+            None => return Err(fail(format!("{} is not a comp", p.comp))),
+            Some(on) if on == p.on => return Ok(()),
+            Some(_) => {}
+        }
+        let comps = if p.nested && p.switch.nests() {
+            query::with_nested_comps(tx.stage(), &p.comp)
+        } else {
+            vec![p.comp]
+        };
+        for comp in comps {
+            if has(tx.stage(), &comp) != Some(p.on) {
+                set(tx, &comp, attr, Value::Bool(p.on))?;
+            }
         }
         Ok(())
     }
