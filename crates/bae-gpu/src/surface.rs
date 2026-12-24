@@ -478,6 +478,13 @@ impl WindowSurface {
                     .lock()
                     .setPresentsWithTransaction(resizing);
             }
+            // Back to normal at once, not when the run loop comes round: a picture
+            // presented normally before the layer knows is stuck with the last one
+            // of the transaction, no drawable is left, and the next acquire returns
+            // after a second.
+            if !resizing {
+                objc2_quartz_core::CATransaction::flush();
+            }
         }
     }
 

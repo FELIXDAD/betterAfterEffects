@@ -27,6 +27,8 @@ wgpu.workspace = true
 wgpu-types = { workspace = true, features = ["serde"] }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
+# The end of a window resize (`surface`); wgpu-hal links it already.
+objc2-quartz-core = { workspace = true, features = ["CATransaction"] }
 wgpu-hal = { workspace = true, features = ["metal"] }
 # Buffers over memory another process maps (`external`); wgpu-hal links them already.
 objc2-metal = { workspace = true, features = ["MTLAllocation", "MTLBuffer", "MTLDevice", "MTLResource", "block2"] }
