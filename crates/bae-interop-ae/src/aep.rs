@@ -43,6 +43,7 @@ mod ffx;
 mod font_records;
 mod footage_colors;
 mod legacy;
+pub(crate) mod lumetri;
 mod paint;
 mod pard;
 mod path_names;
@@ -3461,6 +3462,11 @@ impl Effects<'_> {
         }
         self.fill_unset(match_name, &written, &mut spec);
         shown::show(match_name, &mut spec);
+        if match_name == lumetri::EFFECT {
+            lumetri::read(&mut spec, &mut |param| {
+                unsupported(report, &path, Some(param), NOT_READ_YET);
+            });
+        }
         let mut children = Vec::new();
         let own = |effect: &str, mn: &str| {
             group
@@ -3620,7 +3626,10 @@ impl Effects<'_> {
                 }
             }
             "ADBE MESH WARP-0004" => match mesh_warp::grid(data) {
-                Some(grid) => set(spec, "param:0004", Value::Bytes(grid)),
+                Some(grid) => {
+                    set(spec, "param:0004", Value::Bytes(grid));
+                    set(spec, mesh_warp::AS_READ, Value::Bytes(data.to_vec()));
+                }
                 None => unsupported(report, path, Some(mn), NOT_READ_YET),
             },
             "ADBE CurvesCustom-0001" => match curve_points(data) {

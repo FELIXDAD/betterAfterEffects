@@ -385,22 +385,13 @@ impl WindowSurface {
         }
     }
 
-    /// wgpu waits for the GPU to go idle before configuring and refuses when
-    /// another thread submitted meanwhile (the warm-ups at startup, playback
-    /// workers), leaving the surface unconfigured: that is tried again here,
-    /// and at the next acquire.
+    /// Errors are captured, to be tried again at the next acquire. Other
+    /// threads submitting meanwhile is not one (vendor/wgpu-core/BAE-PATCH.md).
     fn reconfigure(&mut self) {
-        const TRIES: u32 = 3;
         let device = self.ctx.device();
-        let mut error = None;
-        for _ in 0..TRIES {
-            let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-            self.surface.configure(device, &self.config);
-            error = pollster::block_on(scope.pop());
-            if error.is_none() {
-                break;
-            }
-        }
+        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        self.surface.configure(device, &self.config);
+        let error = pollster::block_on(scope.pop());
         if let Some(error) = &error {
             tracing::warn!("surface not configured, again at the next frame: {error}");
         }
