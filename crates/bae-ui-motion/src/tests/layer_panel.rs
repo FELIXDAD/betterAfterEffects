@@ -90,6 +90,64 @@ fn dragging_an_end_of_the_layer_ruler_trims_the_layer() {
     );
 }
 
+/// A picture that is made in the background, as every one of a comp with an AE
+/// plug-in, is made again when the View menu names another effect, though nothing
+/// in the project changed.
+#[test]
+fn another_view_is_another_picture_in_the_background_too() {
+    use std::sync::Arc;
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut h = Harness::new();
+    let registry = Arc::new(bae_gpu::ViewportTextureRegistry::new());
+    h.resources.insert(gpu);
+    h.resources.insert(registry.clone());
+    let mut app = bae_app::AppBuilder::new();
+    app.add_module(bae_effects::EffectsModule);
+    let definitions = app.build().registry::<bae_model::EffectDef>();
+    bae_motion::effect::register_effect_commands(&mut h.reg, definitions);
+    let (comp, solid, _shape) = h.comp_with_layers();
+    h.run(
+        "effect.apply",
+        serde_json::json!({"layers": [solid], "match_name": "ADBE Invert"}),
+    );
+    {
+        let s = h.session();
+        let mut s = s.lock();
+        s.open_comp(&comp);
+        s.layer_panel = Some(solid.clone());
+    }
+    let mut panel = LayerPanel::new(None);
+    let mut draw = |panel: &mut LayerPanel| {
+        for slot in registry.snapshot() {
+            if slot.texture.is_some() && slot.display_handle.is_none() {
+                registry.set_display_handle(slot.id, Some(slot.id.raw()));
+            }
+        }
+        if let Some(gpu) = &mut panel.gpu {
+            // (So long that it does not wait for it.)
+            gpu.slower = std::time::Duration::from_millis(400);
+        }
+        h.frame("layer", panel, Vec::new());
+        std::thread::sleep(std::time::Duration::from_millis(4));
+        panel.gpu.as_ref().unwrap().live_frames()
+    };
+    let deadline = crate::tests::hang_deadline();
+    let mut until = |panel: &mut LayerPanel, more_than: u64| {
+        loop {
+            let made = draw(panel);
+            if made > more_than {
+                return made;
+            }
+            assert!(std::time::Instant::now() < deadline, "it never came");
+        }
+    };
+    let made = until(&mut panel, 0);
+    panel.show = crate::layer_panel::Show::Effect(0);
+    until(&mut panel, made);
+}
+
 /// A mouse-wheel notch over the picture zooms in by AE's step (×9/8).
 #[test]
 fn the_wheel_zooms_the_layer_picture() {
