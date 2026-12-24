@@ -422,12 +422,15 @@ fn halve_filtered(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let block = u.base + t * u.factor;
-    if (any(block <= u.src_rect.xy) || any(block + vec2<i32>(3) > u.src_rect.zw)) {
+    let two = u.factor > vec2<i32>(1);
+    // (Along an axis that is not halved it reads the block's own row alone, and the
+    // first of a part of a picture is no edge: `halved` rounds in another order.)
+    let around = vec2<i32>(two);
+    if (any(block - around < u.src_rect.xy) || any(block + 1 + 2 * around > u.src_rect.zw)) {
         store_dst(t, halved(t));
         return;
     }
     // Between the first two texels and the last two, at 1 : 3 and 3 : 1.
-    let two = u.factor > vec2<i32>(1);
     let near = vec2<f32>(block - u.src_origin) + select(vec2<f32>(0.5), vec2<f32>(0.25), two);
     let far = near + select(vec2<f32>(0.0), vec2<f32>(1.5), two);
     let size = vec2<f32>(textureDimensions(src));
