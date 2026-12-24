@@ -573,6 +573,11 @@ impl InnerStore {
         self.kv.share()
     }
 
+    /// BAE patch: whether `kv` has every container as it is.
+    pub(crate) fn all_stored(&self) -> bool {
+        self.kv_written && self.store.iter().flatten().all(|c| c.is_flushed())
+    }
+
     pub(crate) fn get_kv_clone(&self) -> KvWrapper {
         self.kv.clone()
     }

@@ -14,9 +14,11 @@
 //! - Input LUT (95) and Look (96) by name, or a file by its path (4, 24); the
 //!   menus' own numbers are not kept. The Look's colour space (129) by an id.
 
+use crate::format::Interchange;
 use bae_model::effect::{ParamKind, param_attr};
 use bae_model::{AttrSpec, EffectDef, PrimSpec, PrimTree, Value};
 use std::borrow::Cow;
+use std::path::{Path, PathBuf};
 
 pub(crate) const EFFECT: &str = "ADBE Lumetri";
 /// What AE has where there is no text.
@@ -76,6 +78,8 @@ const ACTIVE: u32 = 1017;
 
 /// The menus: BAE's (AE has it twice), AE's name and path.
 const MENUS: [([u32; 2], u32, u32); 2] = [([5, 127], 95, 4), ([25, 128], 96, 24)];
+/// The file of one's own that BAE keeps with the project, of each menu.
+const FILES: [u32; 2] = [125, 126];
 /// "[Custom]" there: a file of one's own.
 const CUSTOM: usize = 2;
 const SPACE: u32 = 130;
@@ -619,13 +623,19 @@ pub(super) fn as_ae_keeps<'a>(effect: &'a PrimTree, def: Option<&EffectDef>) -> 
                     _ => None,
                 });
                 if let Some(option) = option {
-                    let text = option.encode_utf16().chain([0]).flat_map(u16::to_le_bytes);
-                    let value = AttrSpec::with_value(Value::Bytes(text.collect()));
+                    let value = AttrSpec::with_value(as_text(option));
                     replace(&ids, name, Some(value));
                     replace(&[path], name, None);
                 }
             }
             Some(_) => {}
+        }
+    }
+    // BAE's own ([`place_luts`]).
+    for file in FILES {
+        let own = bytes(&spec.attrs, file).and_then(bae_color::lutfile::embedded_name);
+        if own.is_some_and(|name| !name.is_empty()) {
+            replace(&[file], file, None);
         }
     }
     if let Some(id) = choice(&[SPACE]).and_then(|i| SPACES.get(i.checked_sub(1)?)) {
@@ -635,38 +645,54 @@ pub(super) fn as_ae_keeps<'a>(effect: &'a PrimTree, def: Option<&EffectDef>) -> 
     Cow::Owned(out)
 }
 
+/// AE's text `b` (UTF-16 with a 0 after it); `None` for none.
+fn text(b: &[u8]) -> Option<String> {
+    let units: Vec<u16> = (b.as_chunks().0.iter())
+        .map(|u| u16::from_le_bytes(*u))
+        .collect();
+    let text = String::from_utf16(&units).ok()?;
+    let text = text.trim_end_matches('\0');
+    (*b != NONE && !text.is_empty()).then(|| text.to_owned())
+}
+
+fn as_text(s: &str) -> Value {
+    let text = s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes);
+    Value::Bytes(text.collect())
+}
+
+fn bytes(attrs: &Attrs, id: u32) -> Option<&[u8]> {
+    match attrs.get(&param_attr(id))?.value.as_ref()? {
+        Value::Bytes(b) => Some(b),
+        _ => None,
+    }
+}
+
+type Attrs = bae_model::AttrMap;
+
+/// The folder a project's own LUTs are put into, next to its file.
+fn folder(project: &Path) -> PathBuf {
+    let name = project.file_stem().unwrap_or_default().to_string_lossy();
+    project.with_file_name(format!("{name} LUT"))
+}
+
 /// The LUT menus' choices by AE's names, once the effect's definition is at
-/// hand (`def`). Returns the LUTs the effect has, all files BAE does not come
-/// with; the name of one that is in no menu stays as it is.
-pub(crate) fn choose_luts(attrs: &mut bae_model::AttrMap, def: &EffectDef) -> Vec<String> {
+/// hand (`def`), and the files they name, where this computer has them (or the
+/// folder of `project`). Returns the LUTs it has not, all files BAE does not
+/// come with; the name of one that is in no menu stays as it is.
+pub(crate) fn choose_luts(attrs: &mut Attrs, def: &EffectDef, project: &Path) -> Vec<String> {
     let mut luts = Vec::new();
-    for (ids, name, path) in MENUS {
-        let text = |id: u32| {
-            let value = attrs.get(&param_attr(id))?.value.as_ref()?;
-            let Value::Bytes(b) = value else { return None };
-            let units: Vec<u16> = b
-                .as_chunks()
-                .0
-                .iter()
-                .map(|u| u16::from_le_bytes(*u))
-                .collect();
-            let text = String::from_utf16(&units).ok()?;
-            (*b != NONE).then(|| text.trim_end_matches('\0').to_owned())
-        };
+    for ((ids, name, path), file) in MENUS.into_iter().zip(FILES) {
         let options = match def.param(ids[0]).map(|p| &p.kind) {
             Some(ParamKind::Popup { options }) => options.as_slice(),
             _ => return luts,
         };
-        let Some(lut) = [text(name), text(path)]
-            .into_iter()
-            .flatten()
-            .find(|t| !t.is_empty())
-        else {
+        let named = bytes(attrs, name).and_then(text);
+        let at = bytes(attrs, path).and_then(text);
+        let Some(lut) = named.clone().or(at.clone()) else {
             continue;
         };
         let known = options.iter().position(|o| *o == lut);
         let chosen = known.map_or(CUSTOM, |i| i + 1);
-        luts.push(lut);
         attrs.insert(
             param_attr(ids[0]).into(),
             AttrSpec::with_value(Value::Int(chosen as i64)),
@@ -674,6 +700,116 @@ pub(crate) fn choose_luts(attrs: &mut bae_model::AttrMap, def: &EffectDef) -> Ve
         if chosen != CUSTOM {
             attrs.remove(&param_attr(name));
         }
+        let own = at.filter(|_| named.is_none()).and_then(|at| {
+            // (A path of another system's too.)
+            let name = at.rsplit(['/', '\\']).next()?;
+            [
+                PathBuf::from(&at),
+                folder(project).join(name),
+                project.with_file_name(name),
+            ]
+            .iter()
+            .find_map(|p| bae_color::lutfile::embed(p).ok())
+        });
+        match own {
+            Some(own) => {
+                let own = AttrSpec::with_value(Value::Bytes(own));
+                attrs.insert(param_attr(file).into(), own);
+            }
+            None => luts.push(lut),
+        }
     }
     luts
+}
+
+/// AE goes by the path of a LUT of one's own, where BAE keeps the file itself:
+/// gives every Lumetri in `model` the path it has in an AE project saved as
+/// `project`. Returns the files to write for that, next to the project; where
+/// the one AE went by is still the same, that one stays.
+pub fn place_luts(model: &mut Interchange, project: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut place = Place {
+        folder: folder(project),
+        files: Vec::new(),
+    };
+    model.prims.iter_mut().for_each(|t| place.tree(t));
+    place.files
+}
+
+struct Place {
+    folder: PathBuf,
+    files: Vec<(PathBuf, Vec<u8>)>,
+}
+
+impl Place {
+    fn tree(&mut self, t: &mut PrimTree) {
+        let name = t.spec.attrs.get("match_name");
+        if name.and_then(|a| a.value.as_ref()?.as_str()) == Some(EFFECT) {
+            self.effect(&mut t.spec.attrs);
+        }
+        t.children.iter_mut().for_each(|c| self.tree(c));
+    }
+
+    fn effect(&mut self, attrs: &mut Attrs) {
+        for ((ids, name, path), file) in MENUS.into_iter().zip(FILES) {
+            let Some(own) = bytes(attrs, file) else {
+                continue;
+            };
+            let chosen = |id: &u32| {
+                let a = attrs.get(&param_attr(*id))?;
+                a.value.as_ref()?.as_f64().map(|v| v.round() as usize)
+            };
+            let chosen = ids.iter().rev().filter_map(chosen).find(|v| *v != 1);
+            // (The file without the menu shows too.)
+            let shown = chosen == Some(CUSTOM)
+                || ids.iter().all(|id| !attrs.contains_key(&param_attr(*id)));
+            if shown {
+                let at = bytes(attrs, path).and_then(text).map(PathBuf::from);
+                let same = |p: &PathBuf| bae_color::lutfile::embed(p).is_ok_and(|f| f == own);
+                let Some(at) = at.filter(same).or_else(|| self.file(own)) else {
+                    continue;
+                };
+                let at = AttrSpec::with_value(as_text(&at.to_string_lossy()));
+                attrs.insert(param_attr(path).into(), at);
+                attrs.remove(&param_attr(name));
+                attrs.remove(&param_attr(ids[1]));
+                let custom = AttrSpec::with_value(Value::Float(CUSTOM as f64));
+                attrs.insert(param_attr(ids[0]).into(), custom);
+            }
+            attrs.remove(&param_attr(file));
+        }
+    }
+
+    /// Where the file kept as `own` goes: under its name, or with a number where
+    /// another has it. `None` for one AE does not read.
+    fn file(&mut self, own: &[u8]) -> Option<PathBuf> {
+        let name = bae_color::lutfile::embedded_name(own)?;
+        let data = &own[name.len() + 1..];
+        // (A name, not a path.)
+        let name = name.rsplit(['/', '\\']).next()?;
+        let (stem, kind) = name.rsplit_once('.')?;
+        if !kind.eq_ignore_ascii_case("cube") {
+            return None;
+        }
+        for n in 1.. {
+            let name = match n {
+                1 => name.to_owned(),
+                n => format!("{stem} {n}.{kind}"),
+            };
+            let at = self.folder.join(name);
+            match self.files.iter().find(|(p, _)| *p == at) {
+                Some((_, there)) if there == data => return Some(at),
+                Some(_) => continue,
+                None => {}
+            }
+            match std::fs::read(&at) {
+                Ok(there) if there == data => return Some(at),
+                Ok(_) => continue,
+                Err(_) => {
+                    self.files.push((at.clone(), data.to_vec()));
+                    return Some(at);
+                }
+            }
+        }
+        None
+    }
 }

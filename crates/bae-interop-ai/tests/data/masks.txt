@@ -1,0 +1,177 @@
+%!PS-Adobe-3.0
+%%BeginSetup
+%AI5_BeginGradient: (Gradient 1)
+(Gradient 1) 0 2 Bd
+[
+0.929411768913269 0.879240095615387 0.890196084976196 0.799984753131867 0 0 0 2 1 6 50 100 %_BS
+%_0.929411768913269 0.879240095615387 0.890196084976196 0.799984753131867 0 0 0 2 1 6 50 100 Bs
+0 0 0 0 1 1 1 2 1 6 50 0 %_BS
+%_0 0 0 0 1 1 1 2 1 6 50 0 Bs
+BD
+%AI5_EndGradient
+/KnownStyle :
+([Default]) /Name ,
+/SimpleStyle :
+0 O
+0 0 0 0 1 1 1 Xa
+0 R
+0 1 0 0 0 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+1 1 Xd
+/Paint ;
+ /Def ;
+%%EndSetup
+%AI5_BeginLayer
+1 1 1 1 0 0 1 0 79 128 255 0 50 0 Lb
+(Art) Ln
+0 A
+0 Xw
+4 As
+0 O
+0.250949859619141 0.922789335250855 0.82861065864563 0 0.8 0.2 0.2 Xa
+0 1 0 0 0 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+20 180 m
+120 180 L
+120 80 L
+20 80 L
+20 180 L
+f
+%_/ArtDictionary :
+%_/XMLUID : (shown) ; (AI10_ArtUID) ,
+%_/Mask :
+%_1 /Bool (Clipping) ,
+%_0 /Bool (Inverted) ,
+%_0 /Bool (Disabled) ,
+%_X=
+%_0 Ae
+%_u
+%_0 Ae
+%_u
+%_4 As
+%_20 180 m
+%_120 180 L
+%_120 80 L
+%_20 80 L
+%_20 180 L
+%_Bb
+%_1 (Gradient 1) 0 0 0 1 1 0 0 -1 0 16384 1 Bg
+%_100 0 0 104 20 78 Xm
+%_8014 0 0 104 -7994 78 Bc
+%_100 0 0 104 20 78 Bm
+%_8014 0 0 104 120 78 Bc
+%_f
+%_0 BB
+%_/ArtDictionary :
+%_/Dictionary : /NotRecorded ,
+%_1 0 0 -1 0 16384 /RealMatrix
+%_ (CAIGradientTformMatrix) ,
+%_; (Adobe_AI9_ArtStyle_Dictionary) ,
+%_0 /Int (SVG_ShapeType) ,
+%_;
+%_
+%_0 1 Xd
+%_Bb
+%_2 (Gradient 1) 0 0 0 1 1 0 0 1 0 0 1 Bg
+%_0 BB
+%_6 () XW
+%_U
+%_/ArtDictionary :
+%_/XMLUID : (m) ; (AI10_ArtUID) ,
+%_1 /Bool (SVG_CreatedByImporter) ,
+%_;
+%_
+%_9 () XW
+%_U
+%_9 () XW
+%_X+
+%_ (Art) ,
+%_1 /Bool (Linked) ,
+%_; (AI9_Mask) ,
+%_0 /Int (SVG_ShapeType) ,
+%_;
+%_
+0 O
+0.250949859619141 0.922789335250855 0.82861065864563 0 0.8 0.2 0.2 Xa
+0 1 0 0 0 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+0 1 Xd
+6 () XW
+0 Ae
+u
+4 As
+0.823910892009735 0.600640892982483 0 0 0.2 0.4 0.8 Xa
+180 180 m
+240 180 L
+240 80 L
+180 80 L
+180 180 L
+f
+%_/ArtDictionary :
+%_/XMLUID : (one) ; (AI10_ArtUID) ,
+%_0 /Int (SVG_ShapeType) ,
+%_;
+%_
+4 As
+0.743099093437195 0.113893337547779 0.841153562068939 0 0.2 0.666666666666667 0.333333333333333 Xa
+230 160 m
+290 160 L
+290 100 L
+230 100 L
+230 160 L
+f
+%_/ArtDictionary :
+%_/XMLUID : (two) ; (AI10_ArtUID) ,
+%_0 /Int (SVG_ShapeType) ,
+%_;
+%_
+U
+%_/ArtDictionary :
+%_/XMLUID : (pair) ; (AI10_ArtUID) ,
+%_/Mask :
+%_1 /Bool (Clipping) ,
+%_0 /Bool (Inverted) ,
+%_0 /Bool (Disabled) ,
+%_X=
+%_0 Ae
+%_u
+%_0 Ae
+%_u
+%_4 As
+%_0 0 0 0 1 1 1 Xa
+%_230 170 m
+%_252.091384887695 170 270 152.09139251709 270 130 c
+%_270 107.90860748291 252.091384887695 90 230 90 c
+%_207.908615112305 90 190 107.90860748291 190 130 c
+%_190 152.09139251709 207.908615112305 170 230 170 c
+%_f
+%_/ArtDictionary :
+%_1 /Int (SVG_ShapeType) ,
+%_;
+%_
+%_U
+%_/ArtDictionary :
+%_/XMLUID : (n) ; (AI10_ArtUID) ,
+%_1 /Bool (SVG_CreatedByImporter) ,
+%_;
+%_
+%_9 () XW
+%_U
+%_9 () XW
+%_X+
+%_ (Art) ,
+%_1 /Bool (Linked) ,
+%_; (AI9_Mask) ,
+%_;
+%_
+0 1 0 0 0 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+0 0 Xd
+6 () XW
+LB
+%AI5_EndLayer--
+%%Trailer

@@ -20,6 +20,9 @@ pub const MORE: &str = "{objects} and {n} more";
 pub const UNNAMED: &str = "An object without a name";
 pub const FONTS: &str = "Fonts not installed; others are shown in their place.";
 
+/// For what is so with all of it.
+pub const ALL: &str = "The whole document";
+
 /// The line names this many objects, the box this many with the same difference.
 const IN_LINE: usize = 3;
 const LISTED: usize = 8;
@@ -76,7 +79,11 @@ impl UnlikeIllustrator {
 fn names<'u>(unlike: impl Iterator<Item = &'u Unlike>, most: usize) -> String {
     let mut all: Vec<&str> = Vec::new();
     for u in unlike {
-        let name = u.object.as_deref().unwrap_or(tr(UNNAMED));
+        let none = match u.what {
+            Difference::LargeCanvas => ALL,
+            _ => UNNAMED,
+        };
+        let name = u.object.as_deref().unwrap_or(tr(none));
         if !all.contains(&name) {
             all.push(name);
         }

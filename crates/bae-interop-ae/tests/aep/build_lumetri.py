@@ -33,30 +33,30 @@ def written(chunk):
     return chunk.tag + struct.pack(">I", len(data)) + data + b"\0" * (len(data) & 1)
 
 
-def effects(kids):
-    """The Lumetri effects, in the file's order."""
+def effects(kids, match_name=b"ADBE Lumetri"):
+    """The effects of that kind, in the file's order."""
     name, out = None, []
     for kid in kids:
         if kid.tag == b"tdmn":
             name = kid.data.split(b"\0")[0]
         elif kid.kids is not None:
-            if kid.kind == b"sspc" and name == b"ADBE Lumetri":
+            if kid.kind == b"sspc" and name == match_name:
                 out.append(kid)
-            out += effects(kid.kids)
+            out += effects(kid.kids, match_name)
     return out
 
 
-def data_of(effect, number):
-    """The chunk with the data of a custom parameter."""
+def data_of(effect, number, match_name=b"ADBE Lumetri"):
+    """The chunk with the data of a custom parameter (its last key's)."""
     on = False
     for kid in next(k for k in effect.kids if k.kind == b"tdgp").kids:
         if kid.tag == b"tdmn":
-            on = kid.data.split(b"\0")[0] == b"ADBE Lumetri-%04d" % number
+            on = kid.data.split(b"\0")[0] == b"%s-%04d" % (match_name, number)
         elif on:
             lists = [kid] + [k for k in kid.kids if k.kids is not None]
             found = [d for l in lists if l.kind == b"aRbs" for d in l.kids if d.tag == b"aRbp"]
             if found:
-                return found[0]
+                return found[-1]
     raise SystemExit(f"no data of {number}")
 
 
@@ -71,11 +71,20 @@ def numbers(effect, number, at, values):
     chunk.data = chunk.data[:at] + new + chunk.data[at + len(new) :]
 
 
+def opened(path):
+    data = open(path, "rb").read()
+    return data, parse(data, 12, 8 + struct.unpack(">I", data[4:8])[0])
+
+
+def save(path, data, top):
+    size, body = struct.unpack(">I", data[4:8])[0], data[8:12] + b"".join(map(written, top))
+    after = data[8 + size + (size & 1) :]
+    open(path, "wb").write(data[:4] + struct.pack(">I", len(body)) + body + after)
+
+
 def main():
     source, cube, out = sys.argv[1:]
-    data = open(source, "rb").read()
-    size = struct.unpack(">I", data[4:8])[0]
-    top = parse(data, 12, 8 + size)
+    data, top = opened(source)
     fx = effects(top)[-LAYERS:]
     curve(fx[1], 39, 0, [(0, 0.05), (0.4, 0.6), (1, 0.95)])
     curve(fx[1], 39, 1, [(0, 0), (0.5, 0.72), (1, 1)])
@@ -91,8 +100,8 @@ def main():
     path = (cube + "\0").encode("utf-16-le")
     data_of(fx[11], 4).data = path
     data_of(fx[12], 24).data = path
-    body = data[8:12] + b"".join(map(written, top))
-    open(out, "wb").write(data[:4] + struct.pack(">I", len(body)) + body + data[8 + size + (size & 1) :])
+    save(out, data, top)
 
 
-main()
+if __name__ == "__main__":
+    main()

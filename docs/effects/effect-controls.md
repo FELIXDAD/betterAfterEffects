@@ -4,7 +4,7 @@
 
 ## 现状
 
-AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Numbers 等没有导出），BAE 没有的 7 个，有差异的 10 个。
+AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Numbers 等没有导出），BAE 没有的 3 个，有差异的 10 个。
 
 | 项 | 参数个数 | 效果个数 |
 |---|---:|---:|
@@ -106,7 +106,7 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 | Color Correction | OCIO Display Transform | `ADBE OCIO Display Transform` |  |  |  |  | 1 |  |  |  |  |  |
 | Color Correction | OCIO File Transform | `ADBE OCIO FILE Transform` |  |  |  |  |  |  |  |  |  |  |
 | Color Correction | OCIO Look Transform | `ADBE OCIO Look Transform` |  |  |  |  | 2 |  |  |  |  |  |
-| Color Correction | PS Arbitrary Map | `ADBE PS Arbitrary Map` | BAE 没有 | | | | | | | | | |
+| Color Correction | PS Arbitrary Map | `ADBE PS Arbitrary Map` |  |  |  |  |  |  |  |  |  |  |
 | Color Correction | Photo Filter | `ADBE PhotoFilterPS` |  |  |  |  |  |  |  |  |  |  |
 | Color Correction | Selective Color | `ADBE SelectiveColor` |  |  |  |  |  |  |  |  |  |  |
 | Color Correction | Shadow/Highlight | `ADBE ShadowHighlight` |  |  |  |  |  |  |  |  |  |  |
@@ -140,10 +140,10 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 | Distort | Offset | `ADBE Offset` |  |  |  |  |  |  |  |  |  |  |
 | Distort | Optics Compensation | `ADBE Optics Compensation` |  |  |  |  |  |  |  |  |  |  |
 | Distort | Polar Coordinates | `ADBE Polar Coordinates` |  |  |  |  |  |  |  |  |  |  |
-| Distort | Reshape | `ADBE RESHAPE` | BAE 没有 | | | | | | | | | |
+| Distort | Reshape | `ADBE RESHAPE` |  |  |  |  |  |  |  |  |  |  |
 | Distort | Ripple | `ADBE Ripple` |  |  |  |  |  |  |  |  |  |  |
 | Distort | Rolling Shutter Repair | `ADBE Rolling Shutter` |  |  |  |  |  |  |  |  |  |  |
-| Distort | Smear | `ADBE SCHMEAR` | BAE 没有 | | | | | | | | | |
+| Distort | Smear | `ADBE SCHMEAR` |  |  |  |  |  |  |  |  |  |  |
 | Distort | Spherize | `ADBE Spherize` |  |  |  |  |  |  |  |  |  |  |
 | Distort | Transform | `ADBE Geometry2` |  |  |  |  |  |  |  |  |  |  |
 | Distort | Turbulent Displace | `ADBE Turbulent Displace` |  |  |  |  |  |  |  |  |  |  |
@@ -203,7 +203,7 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 | Keying | Color Range | `ADBE Color Range` |  |  |  |  |  |  |  |  |  |  |
 | Keying | Difference Matte | `ADBE Difference Matte2` |  |  |  |  |  |  |  |  |  |  |
 | Keying | Extract | `ADBE Extract` |  |  |  |  |  |  |  |  |  |  |
-| Keying | Inner/Outer Key | `ADBE ATG Extract` | BAE 没有 | | | | | | | | | |
+| Keying | Inner/Outer Key | `ADBE ATG Extract` |  |  |  |  |  |  |  |  |  |  |
 | Keying | Key Cleaner | `ADBE KeyCleaner` |  |  |  |  |  |  |  |  |  |  |
 | Keying | Keylight (1.2) | `Keylight 906` |  |  |  |  |  |  |  |  |  |  |
 | Keying | Linear Color Key | `ADBE Linear Color Key2` |  |  |  |  |  |  |  |  |  |  |
@@ -358,6 +358,7 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 | OCIO File Transform | `ADBE OCIO FILE Transform` | 5 |   | arbitrary_data |
 | Liquify | `ADBE LIQUIFY` | 14 | Distortion Mesh | curve_points |
 | Mesh Warp | `ADBE MESH WARP` | 4 | Distortion Mesh | arbitrary_data |
+| Reshape | `ADBE RESHAPE` | 6 | Correspondence Points | arbitrary_data |
 | Warp Stabilizer | `ADBE SubspaceStabilizer` | 305 | AnalysisDeletedTrackPoints | arbitrary_data |
 | 3D Camera Tracker | `ADBE 3D Tracker` | 305 | AnalysisDeletedTrackPoints | arbitrary_data |
 

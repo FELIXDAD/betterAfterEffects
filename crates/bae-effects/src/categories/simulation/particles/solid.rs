@@ -11,7 +11,7 @@ const LABEL: &str = "bae.effects.solid";
 /// Of the uniform struct each shader has.
 pub(super) const BYTES: u64 = 176;
 pub(super) const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+pub(super) const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// In how many parts a hair bends (`PARTS` there).
 const HAIR_PARTS: u32 = 12;
 
@@ -167,7 +167,7 @@ impl Solids {
     }
 }
 
-fn new_depth(device: &wgpu::Device, like: &wgpu::Texture) -> wgpu::Texture {
+pub(super) fn new_depth(device: &wgpu::Device, like: &wgpu::Texture) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some(LABEL),
         size: like.size(),

@@ -159,7 +159,13 @@ impl AudioMix {
     /// thread. `place`: where a footage item's file is (one in the project
     /// itself, taken out); `None`: where it was imported from.
     pub fn with_files(stage: &Stage, comp: &PrimPath, place: Place<'_>) -> Self {
-        Self::nested(stage, comp, &[], place, &mut Vec::new())
+        Self::with_solo(stage, comp, place, true)
+    }
+
+    /// [`AudioMix::with_files`]; without `solo` as if no layer were soloed, in the
+    /// nested comps either (Render Settings ▸ Solo Switches: All Off).
+    pub fn with_solo(stage: &Stage, comp: &PrimPath, place: Place<'_>, solo: bool) -> Self {
+        Self::nested(stage, comp, &[], (place, solo), &mut Vec::new())
     }
 
     /// [`AudioMix::with_files`] of a comp inside those of `outer`; `media`:
@@ -168,7 +174,7 @@ impl AudioMix {
         stage: &Stage,
         comp: &PrimPath,
         media: &[(PrimPath, PrimPath)],
-        place: Place<'_>,
+        (place, solo): (Place<'_>, bool),
         outer: &mut Vec<PrimPath>,
     ) -> Self {
         // A comp in itself (a broken project) is silent there.
@@ -176,7 +182,7 @@ impl AudioMix {
             return Self::default();
         }
         outer.push(comp.clone());
-        let mix = Self::layers_of(stage, comp, media, place, outer);
+        let mix = Self::layers_of(stage, comp, media, (place, solo), outer);
         outer.pop();
         mix
     }
@@ -185,7 +191,7 @@ impl AudioMix {
         stage: &Stage,
         comp: &PrimPath,
         media: &[(PrimPath, PrimPath)],
-        place: Place<'_>,
+        (place, solo): (Place<'_>, bool),
         outer: &mut Vec<PrimPath>,
     ) -> Self {
         let layers = stage.children(&comp.child("layers").expect("valid name"));
@@ -220,7 +226,7 @@ impl AudioMix {
                         None => precomp(stage, l)?,
                     };
                     let inner = essential::media_shown(stage, l);
-                    let mix = Self::nested(stage, &source, &inner, place, outer);
+                    let mix = Self::nested(stage, &source, &inner, (place, solo), outer);
                     if mix.is_empty() {
                         return None;
                     }
@@ -235,7 +241,7 @@ impl AudioMix {
                     .attr("audio:levels")
                     .and_then(|s| bae_anim::curve_of(&view, "audio:levels", s));
                 Some((
-                    flag(l, "solo", false),
+                    solo && flag(l, "solo", false),
                     Track {
                         input,
                         kernel: None,
@@ -624,4 +630,68 @@ fn replaced_media_brings_its_own_sound() {
         |comp: &str| AudioMix::from_stage(&stage, &PrimPath::new(comp).unwrap()).is_empty();
     assert!(!silent("/main"));
     assert!(silent("/plain"));
+}
+
+/// Only the soloed layers are heard, in a nested comp its own; without solo all of
+/// them, nested ones too (AE 26.2.1's export with Solo Switches at All Off).
+#[test]
+fn solos_count_unless_told_not_to() {
+    use bae_model::{AuthorId, CommandRegistry};
+    use serde_json::json;
+    let mut stage = Stage::new();
+    let reg = CommandRegistry::with_builtins();
+    let user = AuthorId::new("user:test").unwrap();
+    let mut run = |id: &str, params| {
+        reg.execute(&mut stage, &user, id, params).unwrap();
+    };
+    for comp in ["/in", "/out"] {
+        run("prim.create", json!({"path": comp, "prim_type": "Comp"}));
+        let layers = format!("{comp}/layers");
+        run(
+            "prim.create",
+            json!({"path": layers, "prim_type": "Folder"}),
+        );
+        for name in ["a", "b"] {
+            let layer = format!("{comp}/layers/{name}");
+            for (path, ty) in [
+                (layer.clone(), "Layer"),
+                (format!("{layer}/effects"), "Folder"),
+                (format!("{layer}/effects/tone"), "Effect"),
+            ] {
+                run("prim.create", json!({"path": path, "prim_type": ty}));
+            }
+            let tone = Value::String("ADBE Aud Tone".into());
+            for (path, attr, value) in [
+                (format!("{layer}/effects/tone"), "match_name", tone),
+                (layer.clone(), "solo", Value::Bool(name == "a")),
+            ] {
+                run(
+                    "attr.set",
+                    json!({"path": path, "attr": attr, "value": value}),
+                );
+            }
+        }
+    }
+    let pre = "/out/layers/pre";
+    run("prim.create", json!({"path": pre, "prim_type": "Layer"}));
+    for (attr, value) in [
+        ("kind", Value::Enum("pre_comp".into())),
+        ("source", Value::PrimRef(PrimPath::new("/in").unwrap())),
+        ("solo", Value::Bool(true)),
+    ] {
+        run(
+            "attr.set",
+            json!({"path": pre, "attr": attr, "value": value}),
+        );
+    }
+    fn heard(mix: &AudioMix) -> usize {
+        let of = |t: &Track| match &t.input {
+            Input::Comp(nested) => heard(&nested.mix),
+            _ => 1,
+        };
+        mix.tracks.iter().map(of).sum()
+    }
+    let out = PrimPath::new("/out").unwrap();
+    let mix = |solo| heard(&AudioMix::with_solo(&stage, &out, &|_| None, solo));
+    assert_eq!([mix(true), mix(false)], [2, 4]);
 }

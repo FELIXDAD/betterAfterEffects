@@ -35,5 +35,6 @@ fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderE
         crate::blur::prewarm_smooth(rt, format)?;
     }
     native::SHADER.kernel_at(rt, format, "raw_values")?;
+    native::SHADER.kernel_at(rt, format, "corners")?;
     Ok(())
 }

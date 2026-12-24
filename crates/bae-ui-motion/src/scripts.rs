@@ -82,6 +82,7 @@ impl bae_script::ScriptView for crate::SharedSession {
         session.expression_clipboard.clear();
         session.content_clipboard.clear();
         session.layer_clipboard.clear();
+        session.item_clipboard.clear();
         match clipboard {
             bae_script::ScriptClipboard::Empty => {}
             bae_script::ScriptClipboard::Content(items) => session.content_clipboard = items,
@@ -287,7 +288,7 @@ impl RecentScripts {
         let mut paths: Vec<PathBuf> = file
             .as_ref()
             .and_then(|f| std::fs::read(f).ok())
-            .and_then(|data| serde_json::from_slice(&data).ok())
+            .and_then(|data| bae_model::read_json(&data).ok())
             .unwrap_or_default();
         paths.retain(|p| is_script(p));
         paths.truncate(RECENT_LIMIT);

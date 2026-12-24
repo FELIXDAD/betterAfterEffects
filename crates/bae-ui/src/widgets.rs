@@ -250,7 +250,10 @@ impl Widget for HotNumber<'_> {
                         let mut keep = i.pointer.any_pressed();
                         for e in &i.events {
                             match e {
-                                egui::Event::Text(_) | egui::Event::Paste(_) => replace = true,
+                                // (Pasting what has no text leaves the value.)
+                                egui::Event::Text(s) | egui::Event::Paste(s) => {
+                                    replace |= !s.is_empty();
+                                }
                                 egui::Event::Key {
                                     key, pressed: true, ..
                                 } => match key {
@@ -649,16 +652,29 @@ pub fn menu_button<'a, R>(
     title: impl egui::IntoAtoms<'a>,
     add_contents: impl FnOnce(&mut Ui) -> R,
 ) -> egui::InnerResponse<Option<R>> {
+    let (mut add_contents, mut inner) = (Some(add_contents), None);
+    let response = open_menu_button(ui, title.into_atoms(), &mut |ui| {
+        inner = add_contents.take().map(|add| add(ui));
+    });
+    egui::InnerResponse::new(inner, response)
+}
+
+/// [`menu_button`], compiled once and not for every menu there is.
+fn open_menu_button(
+    ui: &mut Ui,
+    title: egui::Atoms<'_>,
+    add_contents: &mut dyn FnMut(&mut Ui),
+) -> Response {
     use egui::containers::menu;
     // In a small floating panel window it scrolls there (`native_menu`).
     let add_contents = |ui: &mut Ui| crate::native_menu::scroll_within_window(ui, add_contents);
-    let (response, inner) = if menu::is_in_menu(ui) {
+    if menu::is_in_menu(ui) {
         menu::SubMenuButton::from_button(egui::Button::new(title).right_text(SUBMENU_ARROW))
             .ui(ui, add_contents)
+            .0
     } else {
-        menu::MenuButton::new(title).ui(ui, add_contents)
-    };
-    egui::InnerResponse::new(inner.map(|i| i.inner), response)
+        menu::MenuButton::new(title).ui(ui, add_contents).0
+    }
 }
 
 /// A check mark drawn in `rect` (the same shape as [`checkbox`]'s). Used instead of
@@ -1629,6 +1645,27 @@ mod tests {
         h.get_by_label("Multiply").click();
         h.run();
         assert_eq!(*h.state(), 2);
+    }
+
+    /// Typing and pasting replace an opened value; a paste of something without text (artwork)
+    /// leaves it.
+    #[test]
+    fn a_paste_without_text_leaves_the_value() {
+        for (pasted, value) in [("", 25.), ("40", 40.)] {
+            let mut h = egui_kittest::Harness::new_ui_state(
+                |ui, (value, edit): &mut (f64, bool)| {
+                    let edit = std::mem::take(edit);
+                    ui.add(HotNumber::new(value).edit_now(edit));
+                },
+                (25., true),
+            );
+            h.run();
+            h.event(egui::Event::Paste(pasted.into()));
+            h.run();
+            h.key_press(Key::Enter);
+            h.run();
+            assert_eq!(h.state().0, value, "{pasted:?}");
+        }
     }
 
     #[test]

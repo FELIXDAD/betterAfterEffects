@@ -4113,13 +4113,13 @@ fn newer_version(payload: &[u8]) -> Option<u64> {
         format: String,
         version: u64,
     }
-    let probe = serde_json::from_slice::<Probe>(payload).ok()?;
+    let probe = bae_model::read_json::<Probe>(payload).ok()?;
     (probe.format == LOG_FORMAT && probe.version > u64::from(LOG_VERSION)).then_some(probe.version)
 }
 
 /// A header record's payload, if it is one this build can read.
 fn parse_header(payload: &[u8]) -> Option<LogHeader> {
-    let header = serde_json::from_slice::<LogHeader>(payload).ok()?;
+    let header = bae_model::read_json::<LogHeader>(payload).ok()?;
     (header.format == LOG_FORMAT && header.version <= LOG_VERSION).then_some(header)
 }
 

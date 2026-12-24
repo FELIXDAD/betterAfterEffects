@@ -250,6 +250,7 @@ impl Analysis<'_> {
                     .iter()
                     .map(|p| Region {
                         reference: previous.texture(),
+                        picture: None,
                         field: previous.field,
                         center: grid(*p - previous.origin),
                         search_center: grid(*p + *v - image.origin),

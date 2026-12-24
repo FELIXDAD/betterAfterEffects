@@ -18,7 +18,7 @@ use egui::epaint::{Mesh, PathShape, PathStroke};
 use egui::{Color32, Pos2, Rect, Shape, Stroke, pos2};
 
 /// Comp space → screen.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct View {
     /// Screen position of comp pixel (0, 0).
     pub origin: Pos2,
@@ -421,14 +421,25 @@ fn shape_bounds(contents: &Arc<[EvaluatedPrim]>) -> Bounds {
     })
 }
 
-/// Set when a text layer's bounds were estimated because the fonts were
-/// busy or not scanned yet ([`take_estimated_text`]).
-static ESTIMATED_TEXT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+thread_local! {
+    /// Set when a text layer's bounds were estimated because the fonts were
+    /// busy or not scanned yet ([`take_estimated_text`]).
+    static ESTIMATED_TEXT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 /// Whether a text layer's bounds were estimated since the last call: the
 /// viewer then draws again shortly, with the laid out text.
 pub(crate) fn take_estimated_text() -> bool {
-    ESTIMATED_TEXT.swap(false, std::sync::atomic::Ordering::Relaxed)
+    ESTIMATED_TEXT.take()
+}
+
+/// What `f` returns and whether it had a text layer's bounds estimated.
+pub(crate) fn estimates_text<R>(f: impl FnOnce() -> R) -> (R, bool) {
+    let before = ESTIMATED_TEXT.take();
+    let out = f();
+    let estimated = ESTIMATED_TEXT.get();
+    ESTIMATED_TEXT.set(before || estimated);
+    (out, estimated)
 }
 
 /// A text layer's bounds in layer space: its paragraph box, else its
@@ -453,7 +464,7 @@ fn text_bounds(t: &bae_model::TextDocument) -> Bounds {
     }
     let vertical = t.line_orientation == bae_model::LineOrientation::Vertical;
     let Some(layout) = crate::ae_panels::character::hit_layout(t) else {
-        ESTIMATED_TEXT.store(true, std::sync::atomic::Ordering::Relaxed);
+        ESTIMATED_TEXT.set(true);
         return (!vertical).then(|| estimated_text_bounds(t));
     };
     let lines = layout
@@ -636,9 +647,8 @@ pub(crate) fn paint_comp(
     view_scale: f64,
     shapes: &mut Vec<Shape>,
 ) {
-    let solo = comp.has_solo();
     for layer in comp.layers.iter().rev() {
-        if !layer.visible || (solo && !layer.switches.solo) || layer.switches.adjustment {
+        if !layer.visible || layer.switches.adjustment {
             continue;
         }
         let xf = outer.then(&layer.world_matrix);
@@ -746,9 +756,18 @@ pub(crate) fn projected_bounds(
     outer: &Affine,
     three_d: bool,
 ) -> Option<[Pos2; 4]> {
-    let (min, max) = layer_bounds(layer)?;
-    let c = [min, DVec2::new(max.x, min.y), max, DVec2::new(min.x, max.y)];
     let xf = outer.then(&layer.world_matrix);
+    quad(layer_bounds(layer)?, &xf, view, three_d)
+}
+
+/// `bounds` in a space that `xf` takes to the comp's, on screen.
+pub(crate) fn quad(
+    (min, max): (DVec2, DVec2),
+    xf: &Affine,
+    view: &View,
+    three_d: bool,
+) -> Option<[Pos2; 4]> {
+    let c = [min, DVec2::new(max.x, min.y), max, DVec2::new(min.x, max.y)];
     let [a, b, c, d] = c.map(|p| view.project(xf.m.transform_point3(p.extend(0.0)), three_d));
     Some([a?, b?, c?, d?])
 }

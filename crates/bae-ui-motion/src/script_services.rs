@@ -45,7 +45,7 @@ fn load_settings(file: Option<&Path>) -> Settings {
         return Settings::default();
     };
     let error = match std::fs::read(file) {
-        Ok(bytes) => match serde_json::from_slice(&bytes) {
+        Ok(bytes) => match bae_model::read_json(&bytes) {
             Ok(settings) => return settings,
             Err(e) => e.to_string(),
         },
@@ -1025,6 +1025,11 @@ fn script_commands_open_the_named_preference_page() {
 impl bae_script::ScriptApplication for Desktop {
     fn locale(&self) -> &'static str {
         bae_ui::i18n::lang().locale()
+    }
+
+    fn switches_affect_nested_comps(&self) -> bool {
+        let prefs = self.0.prefs.lock().unwrap().upgrade();
+        prefs.is_none_or(|p| p.current().bool("composition.switches_affect_nested_comps"))
     }
 
     fn render_samples(

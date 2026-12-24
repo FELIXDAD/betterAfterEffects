@@ -29,6 +29,8 @@ fn store_rank(p: vec2<i32>, filtered: vec4<f32>, threshold: f32) {
     let rgb = max(delta.r,max(delta.g,delta.b));
     var c = select(src,filtered,max(rgb,select(0.0,delta.a,params.operate_on_alpha_channel!=0u))>threshold);
     if params.operate_on_alpha_channel == 0u { c.a = src.a; }
+    // (That little is a transparent pixel that has a colour all the same: kept_colors.wgsl.)
+    if c.a <= 1.0/8192.0 { c = vec4<f32>(0.0); }
     bae_store(p,bae_depth_clamp(bae_premultiply(c)));
 }
 

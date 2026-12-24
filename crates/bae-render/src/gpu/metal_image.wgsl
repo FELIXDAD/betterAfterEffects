@@ -34,14 +34,14 @@ struct ImagePixel {
 
 // `rect`: the content in source texels, at least one each way. `sampling`:
 // inverse image size, edge scale.
-fn image_px(u: vec2<f32>, rect: vec4<f32>, sampling: vec4<f32>, straight: bool) -> ImagePixel {
+fn image_px(u: vec2<f32>, rect: vec4<f32>, sampling: vec4<f32>, kept: Kept) -> ImagePixel {
     var out: ImagePixel;
     var src: vec4<f32>;
     // Source texels per target pixel.
     let widths = 1.0 / sampling.zw;
     if SHRUNK && any(widths > vec2<f32>(1.0)) {
         // The box already weighs the layer's edge.
-        src = area_sample(u, widths, rect, sampling.xy, straight, false);
+        src = area_sample(u, widths, rect, sampling.xy, kept, false);
         out.k = 1.0;
     } else {
         // (One side of the two is always half a texel and more away.)
@@ -49,13 +49,13 @@ fn image_px(u: vec2<f32>, rect: vec4<f32>, sampling: vec4<f32>, straight: bool) 
         out.k = whole(coverage.x * coverage.y);
         let lo = rect.xy + 0.5;
         let hi = max(rect.zw - 0.5, lo);
-        src = src_linear(clamp(u, lo, hi), rect.zw, sampling.xy);
+        src = src_linear(clamp(u, lo, hi), rect.zw, sampling.xy, kept);
     }
     src.a = whole(src.a);
     out.light = src.rgb;
     // (As `select(1.0, src.a, straight)` the last bit of some 32-bit pixels is
     // rounded unlike before.)
-    if straight {
+    if kept.straight && !KEPT {
         src = vec4<f32>(src.rgb * src.a, src.a);
     }
     out.src = src;
@@ -74,7 +74,10 @@ fn batch_px(in: ImageVertex) -> ImagePixel {
     }
     let rect = draws[in.draw].rect;
     let sampling = draws[in.draw].src;
-    var px = image_px(in.uv, rect, sampling, (draws[in.draw].mode.y & FLAG_STRAIGHT) != 0u);
+    var kept: Kept;
+    kept.straight = (draws[in.draw].mode.y & FLAG_STRAIGHT) != 0u;
+    if KEPT { kept.at = vec2<i32>(draws[in.draw].color.xy); }
+    var px = image_px(in.uv, rect, sampling, kept);
     px.k *= draws[in.draw].tgt.z;
     return px;
 }
@@ -106,12 +109,17 @@ struct OneImage {
     levels: f32,
     gamma: f32,
     origin: vec2<f32>,
+    // `Kept::at`.
+    at: vec2<f32>,
 }
 
 var<immediate> one: OneImage;
 
 fn one_px(in: ImageVertex) -> ImagePixel {
-    var px = image_px(in.uv, one.rect, one.sampling, one.straight != 0u);
+    var kept: Kept;
+    kept.straight = one.straight != 0u;
+    if KEPT { kept.at = vec2<i32>(one.at); }
+    var px = image_px(in.uv, one.rect, one.sampling, kept);
     // (`>> 1u` is 0: the compiler must not know that this is the constant.)
     px.k *= bitcast<f32>(bitcast<u32>(one.opacity) ^ (one.straight >> 1u));
     return px;
@@ -143,6 +151,8 @@ fn fs_motion_image(in: VsOut) -> @location(0) vec4<f32> {
     let p = vec3<f32>(in.pos.xy, 1.0);
     let lo = d.rect.xy + 0.5;
     let hi = max(d.rect.zw - 0.5, lo);
+    // (Straight: only of a picture as it is kept.)
+    let kept = Kept(vec2<i32>(d.color.xy), (d.mode.y & FLAG_STRAIGHT) != 0u);
     var acc = vec4<f32>(0.0);
     for (var i = 0u; i < d.extra.z; i++) {
         let s = samples[d.extra.y + i];
@@ -153,7 +163,7 @@ fn fs_motion_image(in: VsOut) -> @location(0) vec4<f32> {
         let cov = clamp(min(dl, vec2<f32>(0.5)) + min(dr, vec2<f32>(0.5)), vec2<f32>(0.0), vec2<f32>(1.0));
         let k = cov.x * cov.y;
         if k > 0.0 {
-            acc += src_linear(clamp(u, lo, hi), d.rect.zw, d.src.xy) * k;
+            acc += src_linear(clamp(u, lo, hi), d.rect.zw, d.src.xy, kept) * k;
         }
     }
     return (acc / f32(d.extra.z)) * d.tgt.z;

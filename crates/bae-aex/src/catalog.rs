@@ -178,7 +178,7 @@ fn crash_message(path: &Path, why: Option<&str>, times: u32) -> String {
 }
 
 /// Size and modification time (ns) of a plug-in file or bundle.
-fn stamp(path: &Path) -> (u64, u64) {
+pub(crate) fn stamp(path: &Path) -> (u64, u64) {
     let meta = std::fs::metadata(path).ok();
     let modified = meta
         .as_ref()
@@ -325,7 +325,7 @@ fn register_with(
     let runner = stamp(runner_exe);
     let mut cache = match std::fs::read(&cache_file.path)
         .ok()
-        .and_then(|b| serde_json::from_slice::<Cache>(&b).ok())
+        .and_then(|b| bae_model::read_json::<Cache>(&b).ok())
     {
         Some(c) if c.runner == runner && c.format == DESCRIPTION_FORMAT => c,
         // Another BAE build: only what the last one could not read.
@@ -619,11 +619,10 @@ impl Scan {
     }
 }
 
-/// Effects BAE has of its own that AE's plug-in draws where AE is installed
-/// (`docs/effects/ae-accuracy.md` has the numbers and the times). CC Particle World's puts
-/// the particles near the camera over those farther away, which BAE's own does not yet do;
-/// once it does it can stand in for the plug-in ([`Effect::stand_in`]), whose Opacity Map
-/// it reads, and which is still needed for its controls.
+/// Effects BAE has of its own whose plug-in is used all the same where AE is installed.
+/// Of AE's own none is left that the plug-in draws (`docs/effects/ae-accuracy.md` has the
+/// numbers and the times): CC Particle World's is there for its controls, which have the
+/// Opacity Map to draw, and BAE draws it ([`Effect::stand_in`]).
 const PLUGIN_FIRST: &[&str] = &["CC Particle World"];
 
 /// Whether `effect` is one of the glows BAE draws itself, much faster: Plugin
@@ -717,13 +716,20 @@ fn register(
         name.to_owned(),
         learned.clone(),
     ));
+    let in_its_place = own.as_ref().and_then(|own| {
+        let effect = own.effect.item().stand_in(&def)?;
+        Some(Ours {
+            effect,
+            plugin_too: false,
+        })
+    });
     let mut effect = AexEffect::new(def.clone(), plugin, info.params.clone(), info.caps);
     effect.options_button = info.options_button.clone();
     effect.own = own;
     effect.registries = Some(registries.clone());
     // (Not changed until it is registered.)
     let draws = DRAWS_GLOWS.lock();
-    effect.ours = drawn_by_bae(registries, &def, *draws);
+    effect.ours = in_its_place.or_else(|| drawn_by_bae(registries, &def, *draws));
     let effect = Arc::new(effect);
     AexEffect::track(&effect);
     let owner = Owner::plugin(OWNER);

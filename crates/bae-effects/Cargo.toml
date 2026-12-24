@@ -25,6 +25,7 @@ bae-plugin.workspace = true
 bae-render.workspace = true
 bae-text = { workspace = true, features = ["render"] }
 bae-anim.workspace = true
+flate2.workspace = true
 half.workspace = true
 parking_lot.workspace = true
 pollster.workspace = true
@@ -36,6 +37,8 @@ toml.workspace = true
 tracing.workspace = true
 
 [build-dependencies]
+# build.rs deflates the effect packages (inflated once at run time).
+flate2.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

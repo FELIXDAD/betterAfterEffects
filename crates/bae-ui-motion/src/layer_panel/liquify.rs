@@ -1,4 +1,5 @@
 use super::*;
+use crate::why;
 use bae_anim::{EvaluatedEffect, EvaluatedLayer};
 use bae_effects::effects::liquify::{self as lq, Brush, BrushStroke, Mesh};
 
@@ -42,8 +43,13 @@ impl Editor {
                     }
                     g.gpu = Some(gpu);
                 }
-                _ => {
-                    tracing::warn!("Liquify brush preparation failed");
+                failed => {
+                    let error = match failed {
+                        Ok(Err(error)) => error.to_string(),
+                        _ => "the brush could not be prepared".to_owned(),
+                    };
+                    let actions = cx.resources.get();
+                    why::tell(actions, "Liquify", why::STROKE_LOST, &error);
                     self.stroke = None;
                     return;
                 }
@@ -125,7 +131,8 @@ impl Editor {
             }
             Err(err) => {
                 clear();
-                tracing::error!(%err, "Liquify commit failed");
+                let error = err.to_string();
+                why::tell(cx.resources.get(), "Liquify", why::STROKE_LOST, &error);
                 self.stroke = None;
             }
         }

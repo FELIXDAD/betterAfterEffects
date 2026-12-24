@@ -481,6 +481,7 @@ pub struct TimelinePanel {
     pan_rows: Option<f32>,
     drag: Option<Drag>,
     switch_drag: Option<switches::SwitchDrag>,
+    around: switches::Around,
     rename: Option<(PrimPath, String)>,
     /// The outline group being renamed (an effect, mask, shape item or text
     /// animator: its row id and the text).
@@ -1591,6 +1592,11 @@ impl Panel for TimelinePanel {
             .resources
             .get::<std::sync::Arc<bae_media::conform::ConformedAudio>>()
             .cloned();
+        let front = std::mem::take(&mut common::session(cx.resources).lock().timeline_front);
+        let before = cx.focused_panel.map(|p| p.kind());
+        if front && before.is_some_and(|p| crate::item_keys::WITHOUT_LAYERS.contains(&p)) {
+            cx.open_panel("timeline");
+        }
         // F4 / Shift+F4 pressed with another panel in front.
         let toggles = std::mem::take(&mut common::session(cx.resources).lock().timeline_toggles);
         for id in toggles {
@@ -1875,6 +1881,7 @@ impl TimelinePanel {
         // The other rows (properties, groups …) and their layers.
         let mut content_rows: Vec<(Rect, PrimPath)> = Vec::new();
         let mut prop_rows: Vec<(Rect, PrimPath, String)> = Vec::new();
+        self.around.update(cx.stage, &info.path);
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
         // show_rows measures the stride on its parent before allocating the visible rows.
         child.spacing_mut().item_spacing.y = 0.0;

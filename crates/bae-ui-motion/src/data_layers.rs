@@ -11,6 +11,7 @@ use serde_json::json;
 
 use crate::common;
 use crate::menus::WORKSPACE;
+use crate::why;
 
 pub(crate) const CREATE_KEYFRAMES: &str = "motion.anim.create_keyframes_from_data";
 
@@ -60,6 +61,8 @@ impl ActionHandler for Actions {
         let layers = data_layers(cx.stage, &layers);
         if !layers.is_empty() {
             cx.invoke_with("data.create_keyframes", json!({ "layers": layers }));
+        } else {
+            why::say(cx, CREATE_KEYFRAMES, why::NO_DATA);
         }
         true
     }

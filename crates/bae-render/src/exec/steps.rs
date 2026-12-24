@@ -45,6 +45,8 @@ pub(super) struct Plan {
     pub budget: u64,
     /// A composite is drawn in parts.
     pub parts: bool,
+    /// [`loose`].
+    pub loose: Vec<u64>,
 }
 
 /// The nodes `step` reads.
@@ -62,6 +64,16 @@ pub(super) fn for_each_read(graph: &RenderGraph, step: &Step, mut f: impl FnMut(
 /// The size of a texture of `texels`, whatever its shape.
 fn in_rows(texels: u64) -> [u32; 2] {
     [1024, texels.div_ceil(1024) as u32]
+}
+
+/// By node, the bytes of a source's image that nothing keeps after it was drawn with.
+fn loose(graph: &RenderGraph, drawn: &[bool]) -> Vec<u64> {
+    (graph.nodes.iter().zip(drawn))
+        .map(|(node, drawn)| match &node.kind {
+            NodeKind::Source(s) if *drawn => s.source.loose_bytes(&s.request),
+            _ => 0,
+        })
+        .collect()
 }
 
 /// How often each node is read by the nodes that are drawn.
@@ -139,6 +151,9 @@ enum Use {
     Mask,
     /// What a mask is drawn through: its coverage and that resolved.
     Through,
+    /// A source's own image that nothing keeps ([`crate::LayerSource::loose_bytes`]), not
+    /// one of the pool. Its size is its bytes.
+    Loose,
 }
 
 /// A texture of the pool: its use and size.
@@ -223,7 +238,10 @@ pub(super) fn plan(
             images: vec![0; nodes],
             ..Memory::default()
         },
-        plan: Plan::default(),
+        plan: Plan {
+            loose: loose(graph, drawn),
+            ..Plan::default()
+        },
     };
     let all: Vec<usize> = order.into_iter().filter(|&n| needed[n]).collect();
     let largest = all.iter().map(|&n| planner.bytes(planner.kind(n))).max();
@@ -234,6 +252,7 @@ pub(super) fn plan(
         return Plan {
             steps,
             most: in_one_go,
+            loose: planner.plan.loose,
             ..Plan::default()
         };
     }
@@ -263,6 +282,7 @@ pub(super) fn plan(
         return Plan {
             steps,
             most: in_one_go,
+            loose: planner.plan.loose,
             ..Plan::default()
         };
     }
@@ -278,7 +298,10 @@ impl Planner<'_> {
         let n = &self.graph.nodes[node];
         let of = match &n.kind {
             NodeKind::Composite(_) | NodeKind::Fill(_) => Use::Target,
-            NodeKind::Source(s) if !s.source.takes_texture() => return None,
+            NodeKind::Source(s) if !s.source.takes_texture() => {
+                let bytes = self.plan.loose[node];
+                return (bytes > 0).then(|| (Use::Loose, in_rows(bytes)));
+            }
             NodeKind::Mask(m) if self.masks.is_some() && !m.rasters.is_empty() => {
                 return Some((Use::Mask, in_rows(texels_of(m))));
             }
@@ -294,6 +317,7 @@ impl Planner<'_> {
                 Use::Target | Use::Written => self.texel,
                 Use::Mask => 2,
                 Use::Through => 6,
+                Use::Loose => 1,
             };
             u64::from(w) * u64::from(h) * texel
         })
@@ -360,6 +384,11 @@ impl Planner<'_> {
                 .any(|op| (self.backdrop)(c, op))
                 .then_some((Use::Written, size)),
             (NodeKind::Effect(_), Some(kind)) => Some(kind),
+            // Converted: the image as it was decoded.
+            (NodeKind::Source(_), Some((Use::Target | Use::Written, _))) => {
+                let bytes = self.plan.loose[node];
+                (bytes > 0).then(|| (Use::Loose, in_rows(bytes)))
+            }
             // Its page is drawn with others in it.
             (NodeKind::Mask(m), Some(_)) => {
                 let page = self.masks.unwrap_or(PAGE_TEXELS);
@@ -367,10 +396,20 @@ impl Planner<'_> {
             }
             _ => None,
         };
-        if let Some(kind) = besides {
-            self.take(memory, kind);
-            self.give(memory, kind);
-        }
+        // A picture as it is kept, all of which its effect gets.
+        let input = match &self.graph.nodes[node].kind {
+            NodeKind::Effect(fx) => match &self.graph.nodes[fx.input.index()].kind {
+                NodeKind::Source(s) if s.source.hands_out_kept() => {
+                    let [w, h] = s.source.bounds().size();
+                    Some((Use::Target, [bucket(w), bucket(h)]))
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        let besides: Vec<Kind> = besides.into_iter().chain(input).collect();
+        besides.iter().for_each(|kind| self.take(memory, *kind));
+        besides.iter().for_each(|kind| self.give(memory, *kind));
         for_each_read(self.graph, step, |id| {
             let uses = &mut memory.uses[id.index()];
             *uses = uses.saturating_sub(1);

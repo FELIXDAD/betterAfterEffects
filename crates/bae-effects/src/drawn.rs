@@ -12,7 +12,17 @@ use crate::target::EffectTarget;
 /// Kernels that store through a function, by label and entry point: the
 /// invocation's own pixel all the same.
 const OWN_PIXEL: &[(&str, &[&str])] = &[
-    ("bae.effects.blur", &["downsample", "upsample", "still"]),
+    (
+        "bae.effects.blur",
+        &[
+            "downsample",
+            "halve",
+            "halve_filtered",
+            "upsample",
+            "enlarge",
+            "still",
+        ],
+    ),
     (
         "bae.effects.spatial",
         &[

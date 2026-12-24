@@ -189,3 +189,108 @@ fn the_layer_hovered_in_the_timeline_shows_its_corners() {
     );
     assert_eq!(shown(&mut h, Modifiers::NONE), 0, "hidden");
 }
+
+/// Only layers that changed are looked at again (that the others are as they would be from the
+/// start, `Outlines::paint` compares in every test).
+#[test]
+fn only_layers_that_changed_are_outlined_again() {
+    let mut h = H::new();
+    let layers: Vec<PrimPath> = (0..12)
+        .map(|i| h.solid([100.0, 100.0], [60.0 * f64::from(i), 0.0]))
+        .collect();
+    // The layers of a frame after `what`, and the dotted lines there are then.
+    fn frame(h: &mut H, what: &str, params: serde_json::Value) -> (usize, usize) {
+        if !what.is_empty() {
+            h.run(what, params);
+        }
+        h.viewer.outlines.worked_out = 0;
+        h.frame(Vec::new(), Modifiers::NONE);
+        (h.viewer.outlines.worked_out, dotted(h))
+    }
+    let set = |i: usize, attr: &str, v: serde_json::Value| json!({"path": layers[i], "attr": attr, "value": v});
+    // Each sticks out at the top; the first and the last at a side, too.
+    let all = frame(&mut h, "", json!({}));
+    assert!(all.0 <= 12 && all.1 >= 36, "{all:?}");
+    assert_eq!(frame(&mut h, "", json!({})), (0, all.1), "nothing changed");
+    let at = |x: f64, y: f64| json!({"type": "vec3", "value": [x, y, 0.0]});
+    let into = set(5, "transform:position", at(300.0, 180.0));
+    assert_eq!(
+        frame(&mut h, "attr.set", into),
+        (1, all.1 - 3),
+        "moved into the comp"
+    );
+    let label = set(6, "label", json!({"type": "int", "value": 3}));
+    assert_eq!(
+        frame(&mut h, "attr.set", label),
+        (1, all.1 - 3),
+        "another color"
+    );
+    let off = set(7, "enabled", json!({"type": "bool", "value": false}));
+    assert_eq!(frame(&mut h, "attr.set", off), (1, all.1 - 6), "hidden");
+    let gone = json!({"layers": [layers[3]]});
+    assert_eq!(
+        frame(&mut h, "layer.delete", gone),
+        (0, all.1 - 9),
+        "deleted"
+    );
+    let null = json!({"comp": h.comp, "kind": "null"});
+    assert_eq!(
+        frame(&mut h, "layer.create", null),
+        (1, all.1 - 5),
+        "a null"
+    );
+    h.viewer.zoom = Some(0.4);
+    assert_eq!(
+        frame(&mut h, "", json!({})),
+        (12, all.1 - 5),
+        "seen from further"
+    );
+}
+
+/// Edits of many kinds one after the other, each compared with outlines made from the start.
+#[test]
+fn outlines_that_follow_edits_are_those_from_the_start() {
+    let mut h = H::new();
+    let mut seed = 7u64;
+    let mut below = move |n: usize| {
+        seed = seed.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(1);
+        (seed >> 33) as usize % n
+    };
+    let mut drawn = 0;
+    for step in 0..150 {
+        let layers = query::comp_layers(&h.stage, &h.comp);
+        let one = (!layers.is_empty()).then(|| layers[below(layers.len().max(1))].clone());
+        let place = [below(900) as f64 - 130.0, below(620) as f64 - 130.0];
+        match (below(13), one) {
+            (0..=2, _) | (_, None) => {
+                h.solid([20.0 + below(200) as f64, 60.0], place);
+            }
+            (3, _) => drop(h.layer(["null", "text", "camera"][below(3)])),
+            (4, Some(l)) => drop(h.run("layer.delete", json!({"layers": [l]}))),
+            (5, Some(l)) => drop(h.run("layer.duplicate", json!({"layers": [l]}))),
+            (6, Some(l)) => {
+                let label = json!({"type": "int", "value": below(17)});
+                h.run(
+                    "attr.set",
+                    json!({"path": l, "attr": "label", "value": label}),
+                );
+            }
+            (7, Some(l)) => {
+                let on = json!({"type": "bool", "value": below(2) == 0});
+                let attr = ["enabled", "three_d"][below(2)];
+                h.run("attr.set", json!({"path": l, "attr": attr, "value": on}));
+            }
+            (8, _) => drop(h.stage.undo(&h.author.clone())),
+            (9, _) => h.viewer.zoom = Some(0.3 + below(4) as f32 * 0.3),
+            (10, Some(l)) => h.select(&[&l]),
+            (_, Some(l)) => {
+                let to = json!({"type": "vec3", "value": [place[0], place[1], 0.0]});
+                let attr = "transform:position";
+                h.run("attr.set", json!({"path": l, "attr": attr, "value": to}));
+            }
+        }
+        h.frame(Vec::new(), Modifiers::NONE);
+        drawn += usize::from(dotted(&h) > 0);
+        assert!(step < 100 || drawn > 50, "nearly nothing to compare");
+    }
+}

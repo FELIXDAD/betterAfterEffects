@@ -34,6 +34,7 @@ mod fonts;
 mod host;
 mod interactive;
 pub mod jsxbin;
+mod lists;
 mod native;
 mod panel_program;
 mod sessions;
@@ -184,6 +185,11 @@ pub trait ScriptApplication: Send + Sync {
     /// The current UI language, including changes between script runs.
     fn locale(&self) -> &'static str;
 
+    /// The preference Switches Affect Nested Comps (AE's default: on).
+    fn switches_affect_nested_comps(&self) -> bool {
+        true
+    }
+
     /// `scope`: the run, to let go of what the script opens when it ends.
     fn call(
         &self,
@@ -322,6 +328,7 @@ fn new_state<'a, 'e, 't>(
         effect_defs: None,
         opened: None,
         generation: 0,
+        lists: Default::default(),
         playheads: Default::default(),
         evaluator: bae_anim::Evaluator::new(),
         seen: Default::default(),

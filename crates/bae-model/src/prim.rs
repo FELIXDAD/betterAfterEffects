@@ -183,6 +183,28 @@ impl LayerKind {
             LayerKind::Mesh => "mesh",
         }
     }
+
+    /// Whose other layers go when a layer of this kind is soloed.
+    pub fn solo_group(self) -> SoloGroup {
+        match self {
+            LayerKind::Camera => SoloGroup::Camera,
+            LayerKind::Light => SoloGroup::Light,
+            LayerKind::Audio => SoloGroup::Sound,
+            _ => SoloGroup::Picture,
+        }
+    }
+}
+
+/// The layers a solo switch counts among: a soloed layer hides the others of its
+/// group and none else (AE 26.2.1: with a picture soloed every light and camera
+/// still works, a soloed light puts out the other lights only). Sound counts for
+/// itself, that of layers with a picture too: among the layers heard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SoloGroup {
+    Picture,
+    Light,
+    Camera,
+    Sound,
 }
 
 /// Whether a spec defines a prim or only overrides one defined in a weaker sublayer

@@ -95,6 +95,52 @@ pub(super) fn decode_btree_map(bytes: &[u8]) -> LoroResult<(BTreeMap<String, Lor
     Ok((map, decoder.finalize().map_err(decode_error)?))
 }
 
+/// BAE patch: [`Header`] with texts and bytes where they are.
+#[derive(Deserialize)]
+enum HeaderRef<'a> {
+    Null,
+    Bool(#[allow(dead_code)] bool),
+    Double(#[allow(dead_code)] f64),
+    I32(#[allow(dead_code)] i64),
+    #[serde(borrow)]
+    String(&'a str),
+    List(#[allow(dead_code)] usize),
+    Map(#[allow(dead_code)] usize),
+    Container(#[allow(dead_code)] ContainerID),
+    #[serde(borrow)]
+    Binary(&'a [u8]),
+}
+
+/// BAE patch: a value [`visit_map`] found.
+pub(crate) enum PlainValue<'a> {
+    Text(&'a str),
+    Bytes(&'a [u8]),
+    /// Null, a boolean or a number.
+    Other,
+}
+
+/// BAE patch: calls `f` with what [`decode_btree_map`] reads, without a copy. `false`: something
+/// in it is a list, a map or a container, and it did not read on.
+pub(crate) fn visit_map<'a>(
+    bytes: &'a [u8],
+    mut f: impl FnMut(&'a str, PlainValue<'a>),
+) -> LoroResult<bool> {
+    let mut decoder = Decoder::from_bytes(bytes);
+    let len: usize = read(&mut decoder)?;
+    for _ in 0..len {
+        let key: &str = read(&mut decoder)?;
+        match read::<HeaderRef>(&mut decoder)? {
+            HeaderRef::String(text) => f(key, PlainValue::Text(text)),
+            HeaderRef::Binary(bytes) => f(key, PlainValue::Bytes(bytes)),
+            HeaderRef::Null | HeaderRef::Bool(_) | HeaderRef::Double(_) | HeaderRef::I32(_) => {
+                f(key, PlainValue::Other)
+            }
+            HeaderRef::List(_) | HeaderRef::Map(_) | HeaderRef::Container(_) => return Ok(false),
+        }
+    }
+    Ok(true)
+}
+
 /// Read one enum-tagged value embedded in an internal binary field.
 pub(super) fn decode_value(bytes: &[u8]) -> LoroResult<(LoroValue, &[u8])> {
     let mut decoder = Decoder::from_bytes(bytes);

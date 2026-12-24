@@ -230,7 +230,9 @@ fn channel_blur_matches_independent_gaussians_with_partial_coverage() {
             roi,
             1.,
         );
-        assert_close(&out, &want, roi, 0.0001, "per-channel Gaussian");
+        // (Wide ones are made at smaller levels of averages here, not there.)
+        let near = if radii.contains(&80.) { 0.006 } else { 0.0001 };
+        assert_close(&out, &want, roi, near, "per-channel Gaussian");
         let tile = IRect::new(-1, 13, 22, 30);
         let part = run(
             &gpu,
