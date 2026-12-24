@@ -44,6 +44,7 @@ tools/ae/aectl stop                       # 不保存关闭工程并结束 AE
 ## 已知问题
 
 - **aerender 又能用了，但要当心**（2026-12-24，AE 26.2.1，macOS 27；2026-11-20 时它卡在 Adobe 授权库里，所以那时改在运行着的 AE 里用渲染队列渲染，见 `docs/test-reports/m4/scripts/ae_time.jsx`）：
+  - 又卡在授权库里时，**不要去改任何授权相关的文件或设置**，用上面渲染队列的办法。
   - 一打开 **H.264** 素材就卡住：CPU 一直满，停在 MainConcept 的 AVC 解码器里，几分钟也不出帧。文件是谁编的都一样（ffmpeg 的 x264 也是）。用 ProRes。
   - 卡住时要自己结束：`aerender` 先结束，它带起来的 `aerendercore` 可能还在，两个都要 `kill -9`。只结束自己起的。
   - 中文版的模板名是中文的，带 Alpha 的 TIFF 那个末尾有一个空格：`-RStemplate "最佳设置" -OMtemplate "带有 Alpha 的 TIFF 序列 "`。
