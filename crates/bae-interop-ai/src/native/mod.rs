@@ -165,6 +165,12 @@ impl Pen {
             path.out_tangents.pop();
             path.in_tangents[0] = path.in_tangents.pop().unwrap_or_default();
         }
+        // A closed point can be a dot: a line without a length, which has a place.
+        if closed && path.vertices.len() == 1 {
+            path.vertices.push(path.vertices[0]);
+            path.in_tangents.push([0.0; 2]);
+            path.out_tangents.push([0.0; 2]);
+        }
         path
     }
 }
