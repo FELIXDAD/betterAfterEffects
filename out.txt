@@ -1,0 +1,40 @@
+   Compiling time v0.3.55
+   Compiling accesskit_windows v0.32.1
+   Compiling url v2.5.8
+   Compiling bae-sync v0.2.3 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-sync)
+   Compiling arboard v3.7.0
+   Compiling bae-ui-motion v0.2.3 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-ui-motion)
+   Compiling bae-cep v0.2.3 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-cep)
+   Compiling webview2-com-macros v0.8.1
+   Compiling web-time v1.1.0
+   Compiling muda v0.21.2
+   Compiling rfd v0.18.0
+   Compiling wry v0.57.3
+   Compiling webview2-com v0.39.1
+   Compiling accesskit_winit v0.32.2
+   Compiling webbrowser v1.2.7
+   Compiling bae-aex v0.2.3 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-aex)
+   Compiling crossbeam-channel v0.5.17
+   Compiling type-map v0.5.1
+   Compiling bae v0.2.3 (D:\a\betterAfterEffects\betterAfterEffects\apps\bae)
+   Compiling keyboard-types v0.8.3
+   Compiling windows-version v0.1.7
+   Compiling dunce v1.0.5
+   Compiling egui-wgpu v0.36.2
+   Compiling bae-aex-runner v0.2.3 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-aex-runner)
+   Compiling egui-winit v0.36.2
+   Compiling bae-agent v0.2.3 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-agent)
+   Compiling bae-ui-collab v0.2.3 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-ui-collab)
+    Finished `release` profile [optimized + debuginfo] target(s) in 21m 14s
+
+### BAE release size: x86_64-pc-windows-msvc
+
+| Artifact | Size | Budget | Headroom | Result |
+|---|---:|---:|---:|---|
+| `bae.exe` (app) | 50.62 MiB (53,075,968 B) | 50.00 MiB | -0.62 MiB (-1.2%) | FAIL (over budget) |
+
+`bae` 0.2.3, profile `release`. Budget `[app]` (bae executable (release, stripped), enforced) from `tools/size-budget/budget.toml`.
+
+size report written to size.json
+Per-crate breakdown skipped: cargo-bloat is not installed (cargo install cargo-bloat).
+xtask error: `bae.exe` is 632.00 KiB over its 50.00 MiB budget (tools/size-budget/budget.toml)
