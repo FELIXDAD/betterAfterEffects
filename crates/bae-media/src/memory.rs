@@ -461,9 +461,13 @@ struct Watcher {
 }
 
 impl Watcher {
-    /// `short`: the system has no more to give, where the GPU's memory is its own.
+    /// `short`: the system has little left to give. BAE makes room where the GPU's memory
+    /// is the system's, if it has half of what it may have or more: on a Mac with a
+    /// browser and After Effects open that is so all day, whatever BAE does.
     fn look(&mut self, memory: GpuMemory, short: bool, now: Instant) {
         let limit = memory.limit();
+        let all = memory.beside.map(|beside| memory.used + beside);
+        let short = short && all.is_some_and(|all| all >= ram_for_bae() / 2);
         let since = |t: Option<Instant>| t.map_or(Duration::MAX, |t| now - t);
         if memory.used > limit || short {
             self.calm = None;
@@ -657,10 +661,15 @@ mod tests {
         assert_eq!(shared(2 * gib).limit(), own);
         assert_eq!(shared(6 * gib).limit(), 7 * gib);
         assert_eq!(shared(20 * gib).limit(), gib);
-        // The system has none left, whoever took it.
+        // The system has none left: BAE gives way if it has much itself.
         let mut w = Watcher::default();
         w.look(shared(gib), false, at(40.0));
-        assert!(!under_pressure());
+        let little = GpuMemory {
+            used: gib,
+            ..shared(gib)
+        };
+        w.look(little, true, at(40.2));
+        assert!(!under_pressure(), "others took it");
         w.look(shared(gib), true, at(40.5));
         assert!(under_pressure());
         w.look(shared(gib), false, at(41.0));
