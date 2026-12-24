@@ -420,10 +420,6 @@ fn make(gpu: &Arc<GpuContext>, asked: &Asked<'_>, layer: IRect, scale: f64) -> O
         });
         (at, view)
     };
-    let mut places = Vec::with_capacity(field.places.len() * 8);
-    for place in field.places.iter().flatten() {
-        places.extend_from_slice(&place.to_le_bytes());
-    }
     let sums = strokes.map(|s| {
         let mut bytes = Vec::with_capacity(s.sums.len() * 8);
         for sum in s.sums.iter().flatten() {
@@ -433,11 +429,11 @@ fn make(gpu: &Arc<GpuContext>, asked: &Asked<'_>, layer: IRect, scale: f64) -> O
     });
     Some(Made {
         gpu: Arc::downgrade(gpu),
-        bytes: places.len() + sums.as_ref().map_or(0, |(_, sums)| sums.len()),
+        bytes: field.places.len() + sums.as_ref().map_or(0, |(_, sums)| sums.len()),
         places: upload(
             field.area,
             wgpu::TextureFormat::Rgba16Uint,
-            &places,
+            &field.places,
             wgpu::TextureViewDimension::D2Array,
         ),
         strokes: sums.map(|(area, sums)| {

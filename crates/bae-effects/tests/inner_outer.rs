@@ -227,13 +227,15 @@ fn it_keys_as_ae_does() {
 /// Without paths, or where they leave nothing open, it is the picture itself.
 #[test]
 fn without_an_edge_to_find_nothing_changes() {
-    let (small, large) = (oval(80., 60., 52., 52.), oval(80., 60., 100., 100.));
-    let all = rect(80., 60., 400., 400.);
-    let cases: [(&[Path], &[(u32, usize)]); 4] = [
+    const SMALL: Path = oval(80., 60., 52., 52.);
+    const LARGE: Path = oval(80., 60., 100., 100.);
+    const ALL: Path = rect(80., 60., 400., 400.);
+    type Case = (&'static [Path], &'static [(u32, usize)]);
+    let cases: [Case; 4] = [
         (&[], &[]),
-        (&[small, large], &[(1, 1), (13, 0)]),
-        (&[small, all], &[(1, 0), (13, 1)]),
-        (&[all], &[(1, 0)]),
+        (&[SMALL, LARGE], &[(1, 1), (13, 0)]),
+        (&[SMALL, ALL], &[(1, 0), (13, 1)]),
+        (&[ALL], &[(1, 0)]),
     ];
     for (paths, sides) in cases {
         let Some(out) = draw("soft", paths, sides, &[(110, 3.), (111, 3.)]) else {

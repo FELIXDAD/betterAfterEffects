@@ -18,13 +18,11 @@ pub(super) const BLUR: i32 = 3;
 /// The sweeps leave out the outermost pixels of the layer: those keep their own colour.
 const MARGIN: usize = 2;
 /// A step to the side and one across a corner: 1 and 1.4 pixels.
-const SIDE: u32 = 5;
-const CORNER: u32 = 7;
-const FAR: u32 = u32::MAX / 2;
+const SIDE: u64 = 5;
+const CORNER: u64 = 7;
 /// Set beside a place, whose 15 bits hold any layer: in the foreground's x that the pixel is
-/// certainly inside, in its y that it or one within [`BLUR`] rows is uncertain, in the
-/// background's x that it is certainly outside.
-const MARK: u16 = 1 << 15;
+/// certainly inside, in the background's x that it is certainly outside.
+const MARK: u32 = 1 << 15;
 
 /// A part of the layer's pixels: from `min`, so many.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -119,13 +117,15 @@ fn away(p: DVec2, size: [usize; 2]) -> f64 {
     p.distance(p.clamp(DVec2::ZERO, far))
 }
 
-/// Which pixels `paths` hold: a second one within the first takes its own out again.
-fn held(paths: &[Outline], [w, h]: [usize; 2]) -> Vec<bool> {
-    let mut out = vec![false; w * h];
-    let mut row = vec![0.0_f32; w + 2];
+/// Which pixels `paths` hold, by row: where that changes, in order. A second path within the
+/// first takes its own out again.
+fn held(paths: &[Outline], [w, h]: [usize; 2]) -> Vec<Vec<usize>> {
+    let mut out = vec![Vec::new(); h];
+    let mut crossings: Vec<(u32, f32)> = Vec::new();
+    let mut cover: Vec<(usize, f32)> = Vec::new();
     for path in paths {
         // Where the lines cross it, by line.
-        let mut crossings: Vec<(u32, f32)> = Vec::new();
+        crossings.clear();
         let mut cross = |a: DVec2, b: DVec2| {
             let line = |y: f64| {
                 (y * LINES as f64 - 0.5)
@@ -143,35 +143,53 @@ fn held(paths: &[Outline], [w, h]: [usize; 2]) -> Vec<bool> {
         }
         crossings.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
         for lines in crossings.chunk_by(|a, b| a.0 as usize / LINES == b.0 as usize / LINES) {
-            row.fill(0.0);
+            // How much more of a pixel is covered than of the one before it.
+            cover.clear();
             for pair in lines
                 .chunk_by(|a, b| a.0 == b.0)
-                .flat_map(|line| line.chunks_exact(2))
+                .flat_map(|line| line.as_chunks::<2>().0)
             {
                 for (x, sign) in [(pair[0].1, 1.0), (pair[1].1, -1.0)] {
                     let part = x.fract();
-                    row[x as usize] += sign * (1.0 - part);
-                    row[x as usize + 1] += sign * part;
+                    cover.push((x as usize, sign * (1.0 - part)));
+                    cover.push((x as usize + 1, sign * part));
                 }
             }
-            let at = lines[0].0 as usize / LINES * w;
-            let mut covered = 0.0;
-            for (out, change) in out[at..at + w].iter_mut().zip(&row) {
-                covered += change;
-                *out ^= covered >= HELD * LINES as f32;
+            cover.sort_unstable_by_key(|c| c.0);
+            let changes = &mut out[lines[0].0 as usize / LINES];
+            let (mut covered, mut inside) = (0.0, false);
+            for same in cover.chunk_by(|a, b| a.0 == b.0) {
+                covered += same.iter().map(|c| c.1).sum::<f32>();
+                if (covered >= HELD * LINES as f32) != inside && same[0].0 < w {
+                    inside = !inside;
+                    changes.push(same[0].0);
+                }
+            }
+            if inside {
+                changes.push(w);
             }
         }
     }
+    for changes in &mut out {
+        changes.sort_unstable();
+    }
     out
+}
+
+/// Adds `kind` to the pixels between the 1st and the 2nd of `changes`, the 3rd and the 4th, ….
+fn mark(row: &mut [u8], changes: &[usize], kind: u8) {
+    for pair in changes.as_chunks::<2>().0 {
+        row[pair[0]..pair[1]].iter_mut().for_each(|k| *k |= kind);
+    }
 }
 
 /// Where the edge may be, and where its pixels take their colours.
 pub(super) struct Field {
     /// The pixels `places` has; the nearest of them says what one beside them is.
     pub area: Area,
-    /// Of each, where on the layer its foreground's colour is and its background's, with
-    /// [`MARK`]s.
-    pub places: Vec<[u16; 4]>,
+    /// Of each, four numbers of 16 bits: where on the layer its foreground's colour is, x and
+    /// y, and its background's, with [`MARK`]s.
+    pub places: Vec<u8>,
 }
 
 impl Field {
@@ -184,25 +202,37 @@ impl Field {
         radius: Option<f64>,
     ) -> Option<Self> {
         let [w, h] = size;
-        if size.contains(&0) || size.iter().any(|&v| v >= usize::from(MARK)) {
+        if size.contains(&0) || size.iter().any(|&v| v >= MARK as usize) {
             return None;
         }
-        let mut kinds: Vec<u8> = Vec::with_capacity(w * h);
+        let mut kinds = vec![0_u8; w * h];
+        let rows = |kinds: &mut [u8], paths: &[Outline], inside: bool| {
+            for (row, changes) in kinds.chunks_exact_mut(w).zip(held(paths, size)) {
+                if inside {
+                    mark(row, &changes, INSIDE);
+                } else {
+                    let ends = std::iter::once(0).chain(changes).chain([w]);
+                    mark(row, &ends.collect::<Vec<_>>(), OUTSIDE);
+                }
+            }
+        };
         if let Some(radius) = radius {
             let paths = if inside.is_empty() { outside } else { inside };
-            let held = held(paths, size);
-            kinds.extend(held.iter().map(|&held| if held { INSIDE } else { OUTSIDE }));
+            rows(&mut kinds, paths, true);
+            rows(&mut kinds, paths, false);
             for path in paths {
                 open(&mut kinds, size, path, radius);
             }
         } else {
-            let (inside, outside) = both(|| held(inside, size), || held(outside, size));
-            kinds.extend((inside.iter().zip(&outside)).map(|(&inside, &outside)| {
-                (if inside { INSIDE } else { 0 }) | (if outside { 0 } else { OUTSIDE })
-            }));
+            rows(&mut kinds, inside, true);
+            rows(&mut kinds, outside, false);
         }
-        let all = kinds.iter().fold(0, |all, kind| all | kind);
-        if all != INSIDE | OUTSIDE || !kinds.contains(&0) {
+        let has = |kind: u8| {
+            kinds
+                .chunks_exact(w)
+                .any(|row| row.iter().any(|k| k & kind != 0))
+        };
+        if !has(INSIDE) || !has(OUTSIDE) || !kinds.contains(&0) {
             return None;
         }
         let area = changing(&kinds, size);
@@ -211,35 +241,30 @@ impl Field {
             || nearest(&kinds, size, area, OUTSIDE),
         );
         let [aw, ah] = area.size;
-        let row = |y: usize| &kinds[(area.min[1] + y) * w + area.min[0]..][..aw];
-        // How many uncertain pixels each column has from three rows above to three below.
-        let blur = BLUR as usize;
-        let mut near = vec![0_u8; aw];
-        for y in 0..blur.min(ah) {
-            (near.iter_mut().zip(row(y))).for_each(|(near, kind)| *near += u8::from(*kind == 0));
-        }
-        let mut places = Vec::with_capacity(aw * ah);
-        let mark = |on: bool| if on { MARK } else { 0 };
-        for y in 0..ah {
-            if y + blur < ah {
-                let below = near.iter_mut().zip(row(y + blur));
-                below.for_each(|(near, kind)| *near += u8::from(*kind == 0));
+        let mut places = vec![0_u8; aw * ah * 8];
+        // (Rows by themselves: in as many parts as pay.)
+        let part = ah.div_ceil(4);
+        std::thread::scope(|scope| {
+            for (n, places) in places.chunks_mut(part * aw * 8).enumerate() {
+                let (kinds, fore, back) = (&kinds, &fore, &back);
+                scope.spawn(move || {
+                    for (y, places) in (n * part..).zip(places.chunks_exact_mut(aw * 8)) {
+                        let kinds = &kinds[(area.min[1] + y) * w + area.min[0]..][..aw];
+                        let (fore, back) = (&fore[y * aw..][..aw], &back[y * aw..][..aw]);
+                        let both = kinds.iter().zip(fore.iter().zip(back));
+                        for (place, (kind, (fore, back))) in
+                            places.as_chunks_mut::<8>().0.iter_mut().zip(both)
+                        {
+                            let inside = u32::from(kind & INSIDE) * MARK;
+                            let outside = u32::from(kind & OUTSIDE) / 2 * MARK;
+                            let place_of =
+                                u64::from(fore | inside) | u64::from(back | outside) << 32;
+                            *place = place_of.to_le_bytes();
+                        }
+                    }
+                });
             }
-            if y > blur {
-                let above = near.iter_mut().zip(row(y - blur - 1));
-                above.for_each(|(near, kind)| *near -= u8::from(*kind == 0));
-            }
-            for x in 0..aw {
-                let (kind, at) = (row(y)[x], y * aw + x);
-                let [fore, back] = [fore[at], back[at]].map(|p| [p as u16, (p >> 16) as u16]);
-                places.push([
-                    fore[0] | mark(kind & INSIDE != 0),
-                    fore[1] | mark(near[x] > 0),
-                    back[0] | mark(kind & OUTSIDE != 0),
-                    back[1],
-                ]);
-            }
-        }
+        });
         Some(Self { area, places })
     }
 }
@@ -284,16 +309,21 @@ fn changing(kinds: &[u8], [w, h]: [usize; 2]) -> Area {
     let (mut min, mut max) = ([w, h], [0; 2]);
     let mut above = &kinds[..w];
     for (y, row) in kinds.chunks_exact(w).enumerate() {
-        let one = row.iter().all(|kind| *kind == row[0] && *kind != 0);
-        if !one || row != above {
-            let mut left = row[0];
-            for (x, (&kind, &up)) in row.iter().zip(above).enumerate() {
-                if kind == 0 || kind != left || kind != up {
-                    min = [min[0].min(x.max(1) - 1), min[1].min(y.max(1) - 1)];
-                    max = [max[0].max(x + 1), max[1].max(y + 1)];
-                }
-                left = kind;
+        // (All one and as above, as two comparisons of memory.)
+        if row[0] == 0 || row[1..] != row[..w - 1] || row != above {
+            let edge = |x: &usize| {
+                let kind = row[*x];
+                kind == 0 || kind != above[*x] || *x > 0 && kind != row[*x - 1]
+            };
+            // Only what makes the area larger.
+            if let Some(x) = (0..min[0].min(w - 1) + 1).find(edge) {
+                min[0] = min[0].min(x.max(1) - 1);
             }
+            if let Some(x) = (max[0].max(1) - 1..w).rfind(edge) {
+                max[0] = max[0].max(x + 1);
+            }
+            min[1] = min[1].min(y.max(1) - 1);
+            max[1] = y + 1;
         }
         above = row;
     }
@@ -308,82 +338,77 @@ fn changing(kinds: &[u8], [w, h]: [usize; 2]) -> Area {
     }
 }
 
-/// For each pixel of `area` the pixel of `kind` that two sweeps bring there, x and y: each
-/// takes over its neighbour's if that makes its way shorter, first from above, then from
-/// below.
+/// For each pixel of `area` the pixel of `kind` that two sweeps bring there (x, and y above
+/// 16 bits): each takes over its neighbour's if that makes its way shorter, first from above,
+/// then from below.
+///
+/// A way is one number with its place: the length above, then which neighbour it came by, so
+/// that the least is the shortest and of equal ones the first asked.
 fn nearest(kinds: &[u8], [w, h]: [usize; 2], area: Area, kind: u8) -> Vec<u32> {
+    const LENGTH: u32 = 35;
+    const BY: u64 = 1 << 32;
+    const WITHOUT_BY: u64 = !(7 * BY);
+    const FAR: u64 = 1 << 60;
+    let step = |length: u64, by: u64| (length << LENGTH) + by * BY;
     let [aw, ah] = area.size;
     // With a border that is never near.
     let wide = aw + 2;
-    let mut far = vec![FAR; wide * (ah + 2)];
-    let mut from = vec![0_u32; far.len()];
-    for y in 0..ah {
-        for x in 0..aw {
-            let [lx, ly] = [area.min[0] + x, area.min[1] + y];
-            let at = (y + 1) * wide + x + 1;
-            from[at] = lx as u32 | (ly as u32) << 16;
-            if kinds[ly * w + lx] & kind != 0 {
-                far[at] = 0;
-            }
-        }
-    }
+    let mut ways = vec![FAR; wide * (ah + 2)];
     let swept = |min: usize, size: usize, long: usize| {
-        let to = (min + size).min(long.saturating_sub(MARGIN));
-        min.max(MARGIN)..to.max(min.max(MARGIN))
+        let from = min.max(MARGIN);
+        from - min..(min + size).min(long.saturating_sub(MARGIN)).max(from) - min
     };
     let rows = swept(area.min[1], ah, h);
     let columns = swept(area.min[0], aw, w);
-    let index = |x: usize, y: usize| (y - area.min[1] + 1) * wide + x - area.min[0] + 1;
-    let mut visit = |at: usize, beside: [(usize, u32); 4]| {
-        let mut best = far[at];
-        if best == 0 {
-            return;
+    for y in 0..ah {
+        let (above, row) = ways.split_at_mut((y + 1) * wide);
+        let above = &above[y * wide..];
+        let row = &mut row[..wide];
+        let place = ((area.min[1] + y) as u64) << 16 | area.min[0] as u64;
+        let kinds = &kinds[(area.min[1] + y) * w + area.min[0]..][..aw];
+        for ((way, k), x) in row[1..].iter_mut().zip(kinds).zip(0_u64..) {
+            *way = (place + x) | if k & kind != 0 { 0 } else { FAR };
         }
-        let mut place = from[at];
-        for (other, step) in beside {
-            let way = far[other] + step;
-            if way < best {
-                best = way;
-                place = from[other];
+        if !rows.contains(&y) || columns.is_empty() {
+            continue;
+        }
+        let (from, to) = (columns.start + 1, columns.end + 1);
+        let mut left = row[from - 1];
+        let (mut before, mut over) = (above[from - 1], above[from]);
+        for (way, after) in row[from..to].iter_mut().zip(&above[from + 1..to + 1]) {
+            let best = (*way)
+                .min(before + step(CORNER, 1))
+                .min(over + step(SIDE, 2))
+                .min(after + step(CORNER, 3))
+                .min(left + step(SIDE, 4));
+            left = best & WITHOUT_BY;
+            *way = left;
+            (before, over) = (over, *after);
+        }
+    }
+    let mut out = vec![0_u32; aw * ah];
+    for y in (0..ah).rev() {
+        let (row, below) = ways.split_at_mut((y + 2) * wide);
+        let row = &mut row[(y + 1) * wide..];
+        let below = &below[..wide];
+        if rows.contains(&y) && !columns.is_empty() {
+            let (from, to) = (columns.start + 1, columns.end + 1);
+            let mut right = row[to];
+            let (mut over, mut after) = (below[to - 1], below[to]);
+            for (way, before) in row[from..to].iter_mut().zip(&below[from - 1..to - 1]).rev() {
+                let best = (*way)
+                    .min(right + step(SIDE, 1))
+                    .min(before + step(CORNER, 2))
+                    .min(over + step(SIDE, 3))
+                    .min(after + step(CORNER, 4));
+                right = best & WITHOUT_BY;
+                *way = right;
+                (after, over) = (over, *before);
             }
         }
-        far[at] = best;
-        from[at] = place;
-    };
-    for y in rows.clone() {
-        for x in columns.clone() {
-            let at = index(x, y);
-            let up = at - wide;
-            visit(
-                at,
-                [
-                    (up - 1, CORNER),
-                    (up, SIDE),
-                    (up + 1, CORNER),
-                    (at - 1, SIDE),
-                ],
-            );
+        for (out, way) in out[y * aw..][..aw].iter_mut().zip(&row[1..]) {
+            *out = *way as u32;
         }
-    }
-    for y in rows.rev() {
-        for x in columns.clone().rev() {
-            let at = index(x, y);
-            let down = at + wide;
-            visit(
-                at,
-                [
-                    (at + 1, SIDE),
-                    (down - 1, CORNER),
-                    (down, SIDE),
-                    (down + 1, CORNER),
-                ],
-            );
-        }
-    }
-    let mut out = Vec::with_capacity(aw * ah);
-    for y in 0..ah {
-        let at = (y + 1) * wide + 1;
-        out.extend_from_slice(&from[at..at + aw]);
     }
     out
 }
@@ -474,14 +499,17 @@ mod tests {
     /// Pixels nearly half covered, as After Effects 26.2.1 counts them.
     #[test]
     fn a_path_holds_the_pixels_it_does_in_ae() {
-        let held_by = |r: f64| held(&[circle(50., 60., r)], [160, 120]);
+        let held_by = |r: f64| {
+            let rows = held(&[circle(50., 60., r)], [160, 120]);
+            move |x: usize, y: usize| rows[y].iter().filter(|at| **at <= x).count() % 2 == 1
+        };
         let small = held_by(12.);
         for (x, y) in [(41, 51), (58, 51), (41, 68), (58, 68), (46, 48), (38, 56)] {
-            assert!(small[y * 160 + x], "{x}, {y}");
+            assert!(small(x, y), "{x}, {y}");
         }
-        assert!(!small[47 * 160 + 46]);
+        assert!(!small(46, 47));
         for (x, y) in [(21, 50), (40, 31)] {
-            assert!(!held_by(30.)[y * 160 + x], "{x}, {y}");
+            assert!(!held_by(30.)(x, y), "{x}, {y}");
         }
     }
 }

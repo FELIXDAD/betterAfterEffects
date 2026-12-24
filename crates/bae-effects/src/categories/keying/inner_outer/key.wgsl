@@ -54,8 +54,15 @@ fn from_place(p: vec2i, d: i32) -> vec4f {
     let at = select(s.xy, s.zw, is(BACKGROUND)) & vec2u(MARK - 1u);
     return vec4f(colour(u.layer.xy + vec2i(at)).rgb, 1.0) * bell(f32(d) * 0.25);
 }
+fn uncertain(x: i32, y: i32) -> bool {
+    let s = place(vec2i(x, y));
+    return ((s.x | s.z) & MARK) == 0u;
+}
+// (Only for the rows that `settle` reads.)
 fn gathered(p: vec2i) -> vec4f {
-    if (place(p).y & MARK) == 0u { return vec4f(0.0); }
+    if !(uncertain(p.x, p.y) || uncertain(p.x, p.y - 1) || uncertain(p.x, p.y + 1)
+        || uncertain(p.x, p.y - 2) || uncertain(p.x, p.y + 2)
+        || uncertain(p.x, p.y - 3) || uncertain(p.x, p.y + 3)) { return vec4f(0.0); }
     let s = from_place(p, 0) + from_place(p, -1) + from_place(p, 1) + from_place(p, -2)
         + from_place(p, 2) + from_place(p, -3) + from_place(p, 3);
     return vec4f(s.rgb / s.a, 1.0);
