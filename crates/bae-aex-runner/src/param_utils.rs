@@ -141,7 +141,9 @@ unsafe extern "C" fn update_param_ui(
     ok()
 }
 
-/// PF_GetCurrentState.
+/// PF_GetCurrentState. An effect may ask as soon as it has its own data, before
+/// there is a frame (AE 26.2.1 answers): a state that no frame has. A parameter
+/// there is not is error 3.
 unsafe extern "C" fn current_state(
     effect_ref: ae::PF_ProgPtr,
     index: ae::PF_ParamIndex,
@@ -157,10 +159,20 @@ unsafe extern "C" fn current_state(
             out.as_mut(),
         )
     };
-    match (frame.and_then(|f| state(f, index, span)), out) {
+    let state = match frame {
+        Some(f) => state(f, index, span),
+        None if effect_ref.is_null() => None,
+        None => Some(ae::PF_State {
+            reservedAL: [1, 0, 0, 0],
+        }),
+    };
+    match (state, out) {
         (Some(state), Some(out)) => {
             *out = state;
             ok()
+        }
+        (None, Some(_)) if !effect_ref.is_null() => {
+            crate::gaps::refused(ae::A_Err_PARAMETER as ae::PF_Err)
         }
         _ => bad(),
     }
@@ -493,7 +505,8 @@ pub(crate) static PARAM_UTILS_SUITE3: ae::PF_ParamUtilsSuite3 = ae::PF_ParamUtil
 };
 
 /// PF_GetFloatingPointColorFromColorDef: a colour parameter's value at
-/// full precision (BAE's colour, above white too).
+/// full precision (BAE's colour, above white too). Of another kind of parameter
+/// AE says A_Err_PARAMETER and writes nothing.
 unsafe extern "C" fn floating_point_color(
     _: ae::PF_ProgPtr,
     def: *const ae::PF_ParamDef,
@@ -505,6 +518,7 @@ unsafe extern "C" fn floating_point_color(
             *out = float_color(def);
             ae::PF_Err_NONE as ae::PF_Err
         }
+        (Some(_), Some(_)) => crate::gaps::refused(ae::A_Err_PARAMETER as ae::PF_Err),
         _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
     }
 }
@@ -627,8 +641,12 @@ mod tests {
                 in_point: 0.0,
                 out_point: 10.0,
                 stretch: 1.0,
+                draft: false,
+                pixel_aspect: 1.0,
+                duration: 10.0,
                 adjustment: false,
                 three_d: false,
+                solid: false,
                 bounds: [0.0, 0.0, 4.0, 4.0],
                 comp_background: [0.0; 3],
                 to_world: Some(IDENTITY),
@@ -636,6 +654,7 @@ mod tests {
                 id: 1,
             },
             linear: false,
+            asked: None,
         };
         let mut pixels = [0u8; 64];
         let mut input = World {
@@ -702,8 +721,8 @@ mod tests {
     /// change with what each set covers: a static value, the document for
     /// layers, and the instance.
     /// A parameter checked out at another time: a static one as it is now,
-    /// an animated one as its keyframes give it; a layer parameter's pixels
-    /// are reported. One with an expression as BAE evaluated it there, or at
+    /// an animated one as its keyframes give it; a layer parameter's is a layer, as in
+    /// AE. One with an expression as BAE evaluated it there, or at
     /// the nearest time it did, and the time is noted for the next frame.
     #[test]
     fn parameters_checked_out_at_other_times() {
@@ -723,7 +742,6 @@ mod tests {
                     unsafe { crate::host::checkout_param(effect, index, time, 1, 30, &mut out) };
                 (err, out)
             };
-            let bad = crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
             let (err, popup) = at(3, 3);
             assert_eq!(err, 0);
             // SAFETY: a popup's member.
@@ -734,7 +752,8 @@ mod tests {
             // SAFETY: a float slider's member.
             let value = unsafe { slider.u.fs_d.value };
             assert_eq!(value, 1.0);
-            assert_eq!(at(2, 3).0, bad);
+            let (err, layer) = at(2, 3);
+            assert_eq!((err, layer.param_type), (0, ae::PF_Param_LAYER));
             {
                 // SAFETY: as above.
                 let frame = unsafe { call(effect) }.frame.as_mut().unwrap();
@@ -826,10 +845,8 @@ mod tests {
         let (_, [r, g, b, a]) = read(&d);
         assert_eq!([r, g, b, a], [1.0, 10.0 / 255.0, 0.0, 1.0]);
         let slider = def(ae::PF_Param_FLOAT_SLIDER as _);
-        assert_eq!(
-            read(&slider).0,
-            crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err)
-        );
+        // AE 26.2.1's answer: 3, and nothing written.
+        assert_eq!(read(&slider), (3, [-1.0; 4]));
     }
 
     #[test]

@@ -23,6 +23,8 @@ pub(crate) struct RunState<'a, 'e, 't> {
     pub engine_name: Option<&'a str>,
     /// The interactive run ([`crate::ScriptWindows`]) this is a part of.
     pub window: Option<u64>,
+    /// The user started it ([`crate::RunScriptParams::by_user`]).
+    pub by_user: bool,
     pub application: Option<&'a dyn crate::ScriptApplication>,
     /// The engine's; that of the window or session the run goes on in.
     pub scope: std::sync::Arc<crate::RunScope>,
@@ -61,6 +63,14 @@ pub(crate) struct RunState<'a, 'e, 't> {
     pub undo: UndoRun,
     /// The script file (`$.fileName`), when it runs from one.
     pub file: Option<String>,
+}
+
+impl RunState<'_, '_, '_> {
+    /// How long the run may take; `None`: until the user stops it.
+    pub fn limit(&self) -> Option<std::time::Duration> {
+        let told = self.env.time_limit;
+        told.or_else(|| (!self.by_user).then_some(crate::TIME_LIMIT))
+    }
 }
 
 /// A run's undo groups.
@@ -959,7 +969,7 @@ impl RunState<'_, '_, '_> {
             query::attr_spec(self.stage(), &path, &attr).is_some_and(|s| s.is_animated());
         if !key && animated {
             return Err(
-                "setValue cannot be used on a property that has keyframes; use setValueAtTime"
+                "After Effects error: Can not call setValue() on a property with keyframes. Use setValueAtTime() or setValueAtKey() instead."
                     .into(),
             );
         }
@@ -1130,10 +1140,25 @@ impl RunState<'_, '_, '_> {
                 "layer.set_attr",
                 json!({ "layers": [&path], "attr": "blend_mode", "value": {"type": "enum", "value": value.as_str().unwrap_or("normal")} }),
             ),
-            "inPoint" | "outPoint" => {
+            // AE moves the out point with it, so the layer lasts as long as it
+            // did. It counts the new in point as layer time (26.2.1): that is
+            // off where the layer does not start at 0 or is stretched, and
+            // scripts are written for it.
+            "inPoint" => {
+                let to = Time(flicks(value.as_f64().ok_or("expected seconds")?).0);
+                let was = query::layer_timing(self.stage(), &path);
+                let long = was.out_point - was.in_point;
+                let moved = was.start_time + Time((to.0 as f64 * was.stretch / 100.0) as i64) + long;
+                // (A layer that ends before it starts, BAE has not.)
+                let out = if was.stretch > 0.0 && moved > to { moved } else { to + long };
+                self.invoke(
+                    "layer.trim",
+                    json!({ "layers": [&path], "in_point": to, "out_point": out }),
+                )
+            }
+            "outPoint" => {
                 let t = flicks(value.as_f64().ok_or("expected seconds")?);
-                let key = if field == "inPoint" { "in_point" } else { "out_point" };
-                self.invoke("layer.trim", json!({ "layers": [&path], key: t }))
+                self.invoke("layer.trim", json!({ "layers": [&path], "out_point": t }))
             }
             "startTime" => {
                 let old = query::layer_timing(self.stage(), &path).start_time;
@@ -1170,12 +1195,26 @@ impl RunState<'_, '_, '_> {
             ("name", "name"),
             ("text", "text"),
             ("pixelAspect", "pixel_aspect"),
-            ("position", "position"),
             ("source", "source"),
         ] {
             if let Some(v) = args.get(from).filter(|v| !v.is_null()) {
                 params[to] = v.clone();
             }
+        }
+        // AE 26.2.1 has a camera or light of a script's look at `center` from the
+        // comp's upper left corner, a light from half as far.
+        if let Some(center) = args.get("center").and_then(Json::as_array) {
+            let at = |i: usize| center.get(i).and_then(Json::as_f64).unwrap_or(0.0);
+            let (width, aspect) = query::comp_info(self.stage(), &comp)
+                .map_or((1920, 1.0), |info| (info.width, info.pixel_aspect));
+            let zoom = bae_anim::default_camera_zoom(width, aspect);
+            let far = if params["kind"] == "light" {
+                zoom / 2.0
+            } else {
+                zoom
+            };
+            params["point_of_interest"] = json!([at(0), at(1), 0.0]);
+            params["position_3d"] = json!([0.0, 0.0, -far]);
         }
         if let Some(c) = args.get("color").and_then(Json::as_array) {
             let n: Vec<f64> = c.iter().filter_map(Json::as_f64).collect();
@@ -1611,6 +1650,11 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                     "post",
                     &json!({"op": op, "args": args["args"].clone()}),
                 ),
+                // After the run too; the others would leave the script with
+                // the project that goes.
+                "replaceProject" if args["args"]["how"] == "close" => {
+                    desktop.call(&s.scope, s.stage(), "closeProject", &args["args"])
+                }
                 _ => Err(format!("{op} is not available in a script session")),
             }
         }
@@ -1770,6 +1814,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                     "linearize": args["linearizeWorkingSpace"].as_bool(),
                     "time_display": args["timeDisplay"].as_str(),
                     "expression_engine": args["expressionEngine"].as_str(),
+                    "gpu_acceleration": args["gpu"].as_bool(),
                 }),
             )
         }
@@ -1809,6 +1854,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                 "linearizeWorkingSpace": flag("linearize"),
                 "timeDisplay": word("time_display"),
                 "expressionEngine": word("expression_engine"),
+                "gpu": !bae_motion::project_settings::software_only(s.stage()),
             }))
         }
         // AE's words for what is wrong with the expression; empty: nothing.
@@ -1855,6 +1901,11 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             bae_motion::text::DEFAULT_FONT,
             bae_motion::text::DEFAULT_SIZE,
         ))),
+        // A TextDocument's characterRange, paragraphRange and composedLineRange.
+        "textRead" => crate::text_ranges::read(args),
+        "textWrite" => crate::text_ranges::write(args),
+        "textPaste" => crate::text_ranges::paste(args),
+        "textLines" => crate::text_ranges::lines(args),
         // `Property.isModified`: animated, or not at the value it starts
         // with. One whose start is not known counts as changed.
         "isModified" => {
@@ -2058,6 +2109,21 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                 })
                 .collect()
         }))),
+        // The least and greatest number a property's values can be, `null`
+        // where there is no limit ([`bae_anim::value_range`]).
+        "range" => {
+            let (p, attr) = (path(args, "path")?, string(args, "attr")?);
+            let range = match s.stage().prim(&p) {
+                Some(view) => bae_anim::value_range(&view, &attr),
+                // A layer's styles before it has any.
+                None if p.name() == bae_model::layer_styles::PRIM => attr
+                    .strip_prefix("param:")
+                    .and_then(|id| bae_model::layer_styles::range(id.parse().ok()?))
+                    .map(|[min, max]| (min, max)),
+                None => None,
+            };
+            Ok(range.map_or(Json::Null, |(min, max)| json!([min, max])))
+        }
         // The AE properties of a prim type: matchName paths and attributes.
         "aeProps" => {
             let ty = string(args, "type")?;
@@ -2176,7 +2242,8 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         ),
         "addLayer" => s.add_layer(args),
         "addComp" => {
-            let mut params = json!({});
+            // (AE 26.2.1; its Composition Settings start with -90.)
+            let mut params = json!({ "shutter_phase": 0.0 });
             for (from, to) in [("name", "name"), ("pixelAspect", "pixel_aspect"), ("frameRate", "fps"), ("parent", "parent")] {
                 if let Some(v) = args.get(from).filter(|v| !v.is_null()) {
                     params[to] = v.clone();

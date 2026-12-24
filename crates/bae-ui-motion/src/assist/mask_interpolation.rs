@@ -101,7 +101,7 @@ pub(crate) fn interpolation_edits(
                 continue;
             };
             let (a, b, resampled) = match_vertices(&a, &b, s);
-            let edit = |t: Time, v: BezierPath| json!({"path": mask, "attr": "path", "time": t, "value": Value::Bezier(v)});
+            let edit = |t: Time, v: BezierPath| json!({"path": mask, "attr": "path", "time": t, "value": Value::Bezier(v.into())});
             if resampled {
                 edits.push(edit(pair[0], a.clone()));
                 edits.push(edit(pair[1], b.clone()));
@@ -324,7 +324,7 @@ mod tests {
             json!({"path": mask, "attr": "path", "animated": true, "time": 0}),
         );
         let one = Time::from_seconds(1.0);
-        let wide = Value::Bezier(rect(0.0, 0.0, 300.0, 100.0));
+        let wide = Value::Bezier(rect(0.0, 0.0, 300.0, 100.0).into());
         run(
             &mut stage,
             "attr.set_at",

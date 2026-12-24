@@ -93,6 +93,21 @@ struct Handle {
 }
 
 impl Curve {
+    /// What [`Self::new`] makes of `keyframes`, as far as it is needed at `t`: of the
+    /// keyframe before it, the one after it and those that rove between them. (A tracked
+    /// camera has hundreds.)
+    pub fn around(keyframes: &BTreeMap<Time, Keyframe>, kind: CurveKind, t: Time) -> Option<Curve> {
+        use std::ops::Bound::{Excluded, Unbounded};
+        let stays = |(at, k): (&Time, &Keyframe)| (!k.flags.roving).then_some(*at);
+        let first = keyframes.range(..=t).rev().find_map(stays);
+        let last = keyframes.range((Excluded(t), Unbounded)).find_map(stays);
+        let first = first.or(keyframes.keys().next().copied())?;
+        let last = last.or(keyframes.keys().next_back().copied())?;
+        let near = keyframes.range(first..=last);
+        let near = near.map(|(at, k)| (*at, k.clone())).collect();
+        Self::new(&near, kind)
+    }
+
     /// Compile keyframes. Returns `None` when there are none.
     ///
     /// `kind` only matters for `vec2`/`vec3` values; spatial curves need it to be
@@ -311,10 +326,10 @@ impl Curve {
                 }
             }
             (Comps::Path(pa), Comps::Path(pb)) if same_topology(pa, pb) => {
-                let ho = handle(&a.ease_out, 0, a.interp_out, 0.0, 1.0, dt);
-                let hi = handle(&b.ease_in, 0, b.interp_in, 0.0, 1.0, dt);
+                let ho = path_handle(&a.ease_out, a.interp_out, dt);
+                let hi = path_handle(&b.ease_in, b.interp_in, dt);
                 let p = ease_1d(dt, x, 0.0, 1.0, ho, hi);
-                Value::Bezier(lerp_path(pa, pb, p))
+                Value::Bezier(lerp_path(pa, pb, p).into())
             }
             // Mismatched dimensions or discrete values hold.
             _ => a.value.clone(),
@@ -390,6 +405,9 @@ impl Curve {
         match (self.clamp, v) {
             (Some((lo, hi)), Value::Float(x)) => Value::Float(x.clamp(lo, hi)),
             (Some((lo, hi)), Value::Int(n)) => Value::Int((n as f64).clamp(lo, hi) as i64),
+            (Some((lo, hi)), Value::Time(t)) if !(lo..=hi).contains(&t.as_seconds()) => {
+                Value::Time(Time::from_seconds(t.as_seconds().clamp(lo, hi)))
+            }
             (Some((lo, hi)), Value::Vec2(x)) => Value::Vec2(x.map(|c| c.clamp(lo, hi))),
             (Some((lo, hi)), Value::Vec3(x)) => Value::Vec3(x.map(|c| c.clamp(lo, hi))),
             (_, v) => v,
@@ -441,6 +459,31 @@ fn spatial_handle(eases: &[Ease], interp: Interpolation, length: f64, dt: f64) -
         speed,
         influence,
     }
+}
+
+/// How far it is from keyframe `a` to `b`, 0 to 1, `x` of the `dt` seconds between
+/// them: for values that only have a way from one to the other, as a path does and
+/// what a plug-in keeps in bytes of its own.
+pub fn progress(a: &Keyframe, b: &Keyframe, dt: f64, x: f64) -> f64 {
+    if a.interp_out == Interpolation::Hold {
+        return 0.0;
+    }
+    if b.interp_in == Interpolation::Hold {
+        return 1.0;
+    }
+    let ho = path_handle(&a.ease_out, a.interp_out, dt);
+    let hi = path_handle(&b.ease_in, b.interp_in, dt);
+    ease_1d(dt, x, 0.0, 1.0, ho, hi)
+}
+
+/// Temporal ease handle of a path, as progress per second. AE's speed of a path is of
+/// the segment, however long: 1 is linear (AE 26.2.1, segments of 0.5, 1 and 4 s).
+fn path_handle(eases: &[Ease], interp: Interpolation, dt: f64) -> Handle {
+    let mut h = handle(eases, 0, interp, 0.0, 1.0, dt);
+    if interp == Interpolation::Bezier {
+        h.speed /= dt;
+    }
+    h
 }
 
 /// Temporal ease handle of a turn from `v0` to `v1`, as progress per second.
@@ -519,7 +562,7 @@ fn decompose(v: &Value) -> Comps {
         Value::FloatList(x) => Comps::Num(x.clone()),
         // Times (time remap) interpolate in seconds, so speeds are seconds per second.
         Value::Time(t) => Comps::Num(vec![t.as_seconds()]),
-        Value::Bezier(p) => Comps::Path(p.clone()),
+        Value::Bezier(p) => Comps::Path(BezierPath::clone(p)),
         _ => Comps::Discrete,
     }
 }
@@ -670,6 +713,113 @@ mod tests {
         }
     }
 
+    /// How far AE 26.2.1 tells a plug-in its data is from one keyframe to the next
+    /// (`PF_Arbitrary_INTERP_FUNC`): linear, eased, and with speeds over half a
+    /// second and over two.
+    #[test]
+    fn a_plugins_data_goes_as_ae_says() {
+        let key = |(speed_in, influence_in): (f64, f64), (speed, influence): (f64, f64)| {
+            let mut k = Keyframe::linear(Value::Bytes(Vec::new()));
+            let ease = |speed, influence| vec![Ease { speed, influence }];
+            (k.interp_in, k.ease_in) = (Interpolation::Bezier, ease(speed_in, influence_in));
+            (k.interp_out, k.ease_out) = (Interpolation::Bezier, ease(speed, influence));
+            k
+        };
+        let linear = Keyframe::linear(Value::Bytes(Vec::new()));
+        let easy = key((0.0, 33.3333), (0.0, 33.3333));
+        let fast = key((1.0, 50.0), (2.0, 25.0));
+        for (k, long, at, want) in [
+            (&linear, 1.0, 0.4, 0.4),
+            (&easy, 1.0, 0.25, 0.1563),
+            (&easy, 1.0, 0.5, 0.5),
+            (&easy, 1.0, 0.75, 0.8437),
+            (&fast, 0.5, 0.1, 0.3069),
+            (&fast, 0.5, 0.25, 0.5729),
+            (&fast, 2.0, 0.5, 0.3610),
+            (&fast, 2.0, 1.5, 0.7704),
+        ] {
+            let way = progress(k, k, long, at);
+            assert!(
+                (way - want).abs() < 1e-4,
+                "{way}, not {want}, at {at} of {long}"
+            );
+        }
+    }
+
+    /// A path between two keys in AE 26.2.1, at each eighth of the way: the same for
+    /// segments of 0.5, 1 and 4 seconds.
+    #[test]
+    fn a_paths_speed_is_of_the_segment() {
+        let path = |y: f64| {
+            Value::Bezier(
+                bae_model::BezierPath {
+                    vertices: vec![[10., y], [60., y], [60., y + 50.]],
+                    in_tangents: vec![[0.; 2]; 3],
+                    out_tangents: vec![[0.; 2]; 3],
+                    closed: true,
+                    ..Default::default()
+                }
+                .into(),
+            )
+        };
+        for (out, inn, want) in [
+            (
+                (1., 16.67),
+                (1., 16.67),
+                [12.5, 25., 37.5, 50., 62.5, 75., 87.5],
+            ),
+            (
+                (0.25, 16.67),
+                (0.25, 16.67),
+                [9., 21.8, 35.7, 50., 64.3, 78.2, 91.],
+            ),
+            (
+                (0., 33.33),
+                (0., 33.33),
+                [4.3, 15.6, 31.6, 50., 68.4, 84.4, 95.7],
+            ),
+            (
+                (2., 50.),
+                (1., 20.),
+                [23.3, 43.1, 59.3, 71.8, 80.8, 86.9, 91.9],
+            ),
+            (
+                (3., 33.33),
+                (0., 50.),
+                [34.7, 62.3, 81.2, 92., 97.3, 99.3, 99.9],
+            ),
+        ] {
+            for long in [0.5, 1., 4.] {
+                let key = |y, (speed, influence)| {
+                    let mut k = Keyframe::linear(path(y));
+                    let ease = vec![Ease { speed, influence }];
+                    (k.interp_in, k.ease_in) = (Interpolation::Bezier, ease.clone());
+                    (k.interp_out, k.ease_out) = (Interpolation::Bezier, ease);
+                    k
+                };
+                let keys = [(0., key(0., out)), (long, key(100., inn))];
+                let keys = keys.map(|(t, k)| (Time::from_seconds(t), k)).into();
+                let curve = Curve::new(&keys, CurveKind::PerDimension).unwrap();
+                let pair: Vec<&Keyframe> = keys.values().collect();
+                for (i, want) in want.into_iter().enumerate() {
+                    // What a plug-in is told of its own data's way is the same.
+                    let x = long * (i + 1) as f64 / 8.;
+                    let way = 100. * progress(pair[0], pair[1], long, x);
+                    assert!((way - want).abs() < 0.06, "{way}, not {want}");
+                    let at = Time::from_seconds(long * (i + 1) as f64 / 8.);
+                    let Value::Bezier(p) = curve.sample(at) else {
+                        panic!();
+                    };
+                    let got = p.vertices[0][1];
+                    assert!(
+                        (got - want).abs() < 0.06,
+                        "{out:?} {long} s: {got}, AE {want}"
+                    );
+                }
+            }
+        }
+    }
+
     /// Orientation keys as AE 26.2.1 shows them in between: the shortest turn,
     /// one ease whose speed 1 is linear.
     #[test]
@@ -811,6 +961,66 @@ mod tests {
         .unwrap();
         assert_eq!(a.sample(secs(0.5)), Value::Vec3([50.0, 0.0, 0.0]));
         assert_eq!(a.sample(secs(0.1)), Value::Vec3([10.0, 0.0, 0.0]));
+    }
+
+    /// The keyframes around a time make what all of them make there.
+    #[test]
+    fn a_curve_around_a_time() {
+        let mut seed = 7u64;
+        let mut random = move |most: f64| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) as f64 / f64::from(1u32 << 31) * most
+        };
+        for kind in [CurveKind::PerDimension, CurveKind::Spatial, CurveKind::Turn] {
+            for round in 0..40 {
+                let count = 1 + round % 9;
+                let all = keys(
+                    (0..count)
+                        .map(|i| {
+                            let mut three = || std::array::from_fn(|_| random(200.0) - 100.0);
+                            let mut k = Keyframe::linear(Value::Vec3(three()));
+                            if kind == CurveKind::Spatial {
+                                (k.spatial_in, k.spatial_out) = (Some(three()), Some(three()));
+                            }
+                            let side = |random: &mut dyn FnMut(f64) -> f64| {
+                                let one = random(3.0);
+                                let eases = if kind == CurveKind::PerDimension {
+                                    3
+                                } else {
+                                    1
+                                };
+                                let ease = (0..eases).map(|_| Ease {
+                                    speed: random(300.0),
+                                    influence: 1.0 + random(80.0),
+                                });
+                                let interp = match one as u32 {
+                                    0 => Interpolation::Linear,
+                                    1 => Interpolation::Bezier,
+                                    _ => Interpolation::Hold,
+                                };
+                                (interp, ease.collect::<Vec<_>>())
+                            };
+                            (k.interp_in, k.ease_in) = side(&mut random);
+                            (k.interp_out, k.ease_out) = side(&mut random);
+                            k.flags.roving = kind == CurveKind::Spatial && random(3.0) > 2.0;
+                            (f64::from(i) * 0.4, k)
+                        })
+                        .collect(),
+                );
+                let whole = Curve::new(&all, kind).unwrap();
+                for step in -5..80 {
+                    let t = secs(f64::from(step) * 0.05);
+                    let near = Curve::around(&all, kind, t).unwrap();
+                    assert_eq!(
+                        near.sample(t),
+                        whole.sample(t),
+                        "{kind:?} {step} of {all:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

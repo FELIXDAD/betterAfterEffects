@@ -42,6 +42,18 @@ fn draw(
     input: IRect,
     output: IRect,
 ) -> Pixels {
+    try_draw(gpu, fx, params, picture, input, output).unwrap()
+}
+
+/// [`draw`], or why it cannot be (a colour profile BAE does not read).
+fn try_draw(
+    gpu: &std::sync::Arc<bae_gpu::GpuContext>,
+    fx: &Builtin,
+    params: &EffectParams<'_>,
+    picture: &dyn Fn(IRect) -> Pixels,
+    input: IRect,
+    output: IRect,
+) -> Result<Pixels, bae_render::RenderError> {
     let effect = fx.effect();
     let out = if effect.full_surface() {
         output
@@ -50,11 +62,11 @@ fn draw(
     };
     let nothing = || Pixels::new(IRect::EMPTY, |_, _| [0.0; 4]);
     if out.is_empty() {
-        return nothing();
+        return Ok(nothing());
     }
     let needed = effect.required_input(params, out, input);
     if needed.is_empty() {
-        return nothing();
+        return Ok(nothing());
     }
     // Images are placed in full-resolution pixels.
     let size = (1.0 / params.scale) as i32;
@@ -70,12 +82,12 @@ fn draw(
     map.pixel_scale = f64::from(size);
     let layers = effect.layer_dependencies(params).into_iter();
     target.set_effect_inputs(layers.map(|dep| (dep, map.clone())).collect(), Vec::new());
-    let mut image = fx.render(&mut target, params, &image, out).unwrap();
+    let mut image = fx.render(&mut target, params, &image, out)?;
     target.finish().unwrap();
     image.rect = texels(image.rect);
     let got = Pixels::download(gpu, &image);
     // Only the requested region is defined.
-    Pixels::new(got.rect.intersect(&out), |x, y| got.get(x, y))
+    Ok(Pixels::new(got.rect.intersect(&out), |x, y| got.get(x, y)))
 }
 
 /// The largest difference over the composition (infinities can be equal).
@@ -111,6 +123,165 @@ fn an_input_cropped_to_the_ink_draws_the_same_2() {
 #[test]
 fn an_input_cropped_to_the_ink_draws_the_same_3() {
     check(2);
+}
+
+#[test]
+fn a_part_is_that_part_of_the_whole() {
+    check_parts(0);
+}
+
+#[test]
+fn a_part_is_that_part_of_the_whole_2() {
+    check_parts(1);
+}
+
+#[test]
+fn a_part_is_that_part_of_the_whole_3() {
+    check_parts(2);
+}
+
+/// The tilings of CC RepeTile that turn tiles, and its blended borders, read other pixels
+/// of the layer within the layer too. (By chance alone [`check_parts`] may miss them.)
+#[test]
+fn a_part_of_turned_tiles_and_blended_borders_is_that_of_the_whole() {
+    let Some(gpu) = context() else { return };
+    let photo = common::test_image(COMP);
+    let photo = |r: IRect| Pixels::new(r, |x, y| photo.get(x, y));
+    let name = "CC RepeTile";
+    // Tiles that turn are 140 pixels large: this lies in the second one.
+    let second = IRect::new(150, 10, 190, 50);
+    let mut cases: Vec<_> = [6, 7, 8, 9, 10, 13, 14, 15]
+        .map(|tiling| (tiling, 0.0, second))
+        .into();
+    // At the layer's left edge, and before that of the second tile.
+    cases.push((1, 0.6, IRect::new(0, 50, 28, 80)));
+    cases.push((7, 0.6, IRect::new(121, 60, 139, 80)));
+    let mut wrong = Vec::new();
+    for (tiling, blend, asked) in cases {
+        let values = vec![(5, Value::Int(tiling)), (6, Value::Float(blend))];
+        let instance = instance(name, values);
+        let params = EffectParams {
+            layer_bounds: COMP,
+            ..EffectParams::new(&instance)
+        };
+        let fx = common::builtin(name);
+        let draw = |output| draw(&gpu, fx, &params, &photo, COMP, output);
+        let (whole, part) = (draw(COMP), draw(asked));
+        assert_eq!(part.rect, asked);
+        let whole = Pixels::new(asked, |x, y| whole.get(x, y));
+        let bits = |p: &Pixels| -> Vec<_> { p.data.iter().map(|p| p.map(f32::to_bits)).collect() };
+        if bits(&whole) != bits(&part) {
+            wrong.push((tiling, blend));
+        }
+    }
+    assert!(wrong.is_empty(), "tiling, Blend Borders: {wrong:?}");
+}
+
+/// CC Glass moves the picture far, past the layer's right and lower edge, where it folds
+/// back: a part at the edge is that of the whole. (By chance alone [`check_parts`] misses
+/// it.)
+#[test]
+fn a_part_of_folded_glass_is_that_of_the_whole() {
+    let Some(gpu) = context() else { return };
+    let photo = common::test_image(COMP);
+    let photo = |r: IRect| Pixels::new(r, |x, y| photo.get(x, y));
+    let name = "CC Glass";
+    for asked in [
+        IRect::new(COMP.x1 - 12, 40, COMP.x1, 52),
+        IRect::new(40, COMP.y1 - 12, 52, COMP.y1),
+    ] {
+        let values = vec![
+            // Blue is noise: as steep as it gets, 30 pixels all the way.
+            (3, Value::Int(3)),
+            (4, Value::Float(0.0)),
+            (5, Value::Float(60.0)),
+            (6, Value::Float(50.0)),
+        ];
+        let instance = instance(name, values);
+        let params = EffectParams {
+            layer_bounds: COMP,
+            ..EffectParams::new(&instance)
+        };
+        let fx = common::builtin(name);
+        let draw = |output| draw(&gpu, fx, &params, &photo, COMP, output);
+        let (whole, part) = (draw(COMP), draw(asked));
+        assert_eq!(part.rect, asked);
+        let whole = Pixels::new(asked, |x, y| whole.get(x, y));
+        let bits = |p: &Pixels| -> Vec<_> { p.data.iter().map(|p| p.map(f32::to_bits)).collect() };
+        assert!(bits(&whole) == bits(&part), "{asked:?}");
+    }
+}
+
+/// What says so ([`bae_render::Effect::same_in_parts`]) draws a part of its picture the
+/// same to the last bit as it draws that part of the whole: every third from the one at
+/// `first`.
+fn check_parts(first: usize) {
+    let Some(gpu) = context() else { return };
+    let photo = common::test_image(COMP);
+    let photo = |r: IRect| Pixels::new(r, |x, y| photo.get(x, y));
+    let (mut wrong, mut checked) = (Vec::new(), 0);
+    for fx in bae_effects::builtins().iter().skip(first).step_by(3) {
+        let effect = fx.effect();
+        if !effect.renders_pixels() || !effect.same_in_parts() {
+            continue;
+        }
+        let name = &fx.info.match_name;
+        let mut rng = Rng::of(name);
+        let rounds = match std::env::var("BAE_ROUNDS") {
+            Ok(rounds) => rounds.parse().unwrap(),
+            Err(_) if common::software(&gpu) => 2,
+            Err(_) => 6,
+        };
+        let mut drawn = 0;
+        for round in 0..rounds {
+            let scale = if round % 3 == 2 { 0.5 } else { 1.0 };
+            let layer = IRect::from_size(
+                (f64::from(COMP.x1) / scale) as u32,
+                (f64::from(COMP.y1) / scale) as u32,
+            );
+            let size = [layer.x1.into(), layer.y1.into()];
+            let instance = instance(name, values(fx, &mut rng, size));
+            let time = Time::from_seconds(rng.within(0.0, 3.0));
+            let params = EffectParams {
+                scale,
+                layer_bounds: layer,
+                time,
+                comp_time: time,
+                ..EffectParams::new(&instance)
+            };
+            if !effect.parameter_times(&params).is_empty() {
+                wrong.push(format!("{name} reads other times"));
+                break;
+            }
+            let mut side = |of: i32| {
+                let from = rng.within(0.0, f64::from(of) * 0.7) as i32;
+                (from, from + rng.within(1.0, f64::from(of - from)) as i32)
+            };
+            let ((x0, x1), (y0, y1)) = (side(COMP.x1), side(COMP.y1));
+            let asked = IRect::new(x0, y0, x1, y1);
+            let draw = |output| try_draw(&gpu, fx, &params, &photo, COMP, output);
+            let (Ok(whole), Ok(part)) = (draw(COMP), draw(asked)) else {
+                continue;
+            };
+            drawn += 1;
+            let mut at = (y0..y1).flat_map(|y| (x0..x1).map(move |x| (x, y)));
+            let bits = |p: &Pixels, x, y| p.get(x, y).map(f32::to_bits);
+            if let Some((x, y)) = at.find(|(x, y)| bits(&whole, *x, *y) != bits(&part, *x, *y)) {
+                wrong.push(format!(
+                    "{name} at ({x}, {y}): {:?} in the whole, {:?} in {asked:?}; {:?} at {scale}",
+                    whole.get(x, y),
+                    part.get(x, y),
+                    instance.params
+                ));
+            }
+        }
+        if drawn == 0 && wrong.last().is_none_or(|w: &String| !w.starts_with(name)) {
+            wrong.push(format!("{name} was never drawn"));
+        }
+        checked += 1;
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(checked > 60, "{checked}");
 }
 
 /// Every third built-in effect from the one at `first`.

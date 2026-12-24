@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::rc::Rc;
 
+use super::crypt::Key;
 use super::lexer::{Dict, Lexer, Obj, Stream, Token, is_white};
 use crate::error::Error;
 
@@ -21,9 +22,13 @@ pub(crate) struct PdfFile<'a> {
     data: &'a [u8],
     xref: HashMap<u32, Entry>,
     pub trailer: Dict,
+    /// What the file is encrypted with.
+    key: Option<Key>,
     cache: RefCell<HashMap<u32, Obj>>,
     /// Decoded object streams: (object number, offset in the decoded data).
     obj_streams: RefCell<HashMap<u32, Rc<ObjStream>>>,
+    /// CMYK profiles by object number, read once (every colour operator names one).
+    profiles: RefCell<HashMap<u32, Option<super::icc::Cmyk>>>,
 }
 
 const MAX_RESOLVE: usize = 32;
@@ -32,25 +37,60 @@ const MAX_RESOLVE: usize = 32;
 type ObjStream = (Vec<u8>, Vec<(u32, usize)>);
 
 impl<'a> PdfFile<'a> {
+    /// The CMYK profile `obj` refers to.
+    pub fn cmyk_profile(&self, obj: &Obj) -> Option<super::icc::Cmyk> {
+        let read = || super::icc::Cmyk::read(&self.stream_data(obj).ok()?);
+        let Obj::Ref(n, _) = obj else { return read() };
+        if let Some(known) = self.profiles.borrow().get(n) {
+            return known.clone();
+        }
+        let profile = read();
+        self.profiles.borrow_mut().insert(*n, profile.clone());
+        profile
+    }
+
     pub fn open(data: &'a [u8]) -> Result<Self, Error> {
         let mut file = PdfFile {
             data,
             xref: HashMap::new(),
             trailer: Dict::default(),
+            key: None,
             cache: RefCell::new(HashMap::new()),
             obj_streams: RefCell::new(HashMap::new()),
+            profiles: RefCell::default(),
         };
         let parsed = file.read_xref_chain();
+        file.find_key()?;
         if !parsed || file.root().is_none() {
             file.reconstruct();
-        }
-        if file.trailer.get(b"Encrypt").is_some() {
-            return Err(Error::Unsupported("encrypted PDF files".into()));
+            file.find_key()?;
         }
         if file.root().is_none() {
             return Err(Error::Malformed("no document catalog".into()));
         }
         Ok(file)
+    }
+
+    /// Before anything else is read of a file that is encrypted.
+    fn find_key(&mut self) -> Result<(), Error> {
+        let Some(encrypt) = self.trailer.get(b"Encrypt").filter(|_| self.key.is_none()) else {
+            return Ok(());
+        };
+        let Obj::Dict(mut encrypt) = self.resolve(encrypt) else {
+            return Err(Error::Malformed("no encryption dictionary".into()));
+        };
+        for (_, value) in &mut encrypt.0 {
+            *value = self.resolve(value);
+        }
+        let id = self.dict_get(&self.trailer, b"ID");
+        let id = match id.as_array().and_then(|a| a.first()) {
+            Some(Obj::Str(id)) => id.as_slice(),
+            _ => &[],
+        };
+        self.key = Some(Key::new(&encrypt, id)?);
+        self.cache.borrow_mut().clear();
+        self.obj_streams.borrow_mut().clear();
+        Ok(())
     }
 
     /// The document catalog.
@@ -279,8 +319,13 @@ impl<'a> PdfFile<'a> {
     /// Parses `n g obj <object> [stream … endstream]` at `offset`.
     fn parse_indirect_at(&self, offset: usize) -> Option<Obj> {
         let mut lx = Lexer::new(self.data, offset);
-        let (Some(Token::Int(_)), Some(Token::Int(_))) = (lx.token(), lx.token()) else {
+        let (Some(Token::Int(number)), Some(Token::Int(generation))) = (lx.token(), lx.token())
+        else {
             return None;
+        };
+        let in_clear = |obj| match &self.key {
+            Some(key) => key.open(obj, number as u32, generation as u16),
+            None => obj,
         };
         if lx.token() != Some(Token::Keyword(b"obj".to_vec())) {
             return None;
@@ -323,12 +368,12 @@ impl<'a> PdfFile<'a> {
                     e
                 }
             };
-            return Some(Obj::Stream(Rc::new(Stream {
+            return Some(in_clear(Obj::Stream(Rc::new(Stream {
                 dict,
                 data: self.data[start..end].to_vec(),
-            })));
+            }))));
         }
-        Some(obj)
+        Some(in_clear(obj))
     }
 
     /// Object `num` (null when missing).
@@ -580,7 +625,7 @@ fn predict(data: Vec<u8>, parm: Option<&Dict>) -> Result<Vec<u8>, Error> {
     Ok(out)
 }
 
-fn ascii85(data: &[u8]) -> Result<Vec<u8>, Error> {
+pub(crate) fn ascii85(data: &[u8]) -> Result<Vec<u8>, Error> {
     let mut out = Vec::with_capacity(data.len() * 4 / 5);
     let mut group = [0u32; 5];
     let mut n = 0;

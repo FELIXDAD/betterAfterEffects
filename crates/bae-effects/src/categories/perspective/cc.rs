@@ -1,7 +1,10 @@
 use crate::{
     Builtin, EffectTarget, Registry, TargetEffect,
     catalog::DefBuilder,
-    effects::{layer_input, sampled::Shader},
+    effects::{
+        comp_view, layer_input,
+        sampled::{STORE, Shader},
+    },
     gpu,
     params::Params,
     rust_builtin,
@@ -105,37 +108,39 @@ impl TargetEffect for Environment {
         }
         let map =
             layer_input::dependency(p, 1, true).and_then(|d| target.effect_layer(&d).cloned());
-        // The comp camera's axes and zoom; without one, AE's default 50 mm view.
-        let width = if p.layer_bounds.is_empty() {
-            input.rect.width()
-        } else {
-            p.layer_bounds.width()
-        };
-        let mut rows = [
-            [1., 0., 0., (f64::from(width) * 50. / 36.) as f32],
-            [0., 1., 0., 0.],
-            [0., 0., 1., 0.],
-        ];
-        if let Some(camera) = p.scene.and_then(|s| s.camera) {
-            let axes = [
-                camera.world.x_axis,
-                camera.world.y_axis,
-                camera.world.z_axis,
-            ];
-            for (row, axis) in rows.iter_mut().zip(axes) {
-                let [x, y, z] = axis.truncate().normalize_or_zero().to_array();
-                *row = [x as f32, y as f32, z as f32, camera.zoom as f32];
+        // The camera's axes, each with its zoom. Without one AE draws nothing.
+        let rows = comp_view::rows(p).map_or([[0.; 4]; 3], |[x, y, z, zoom]| {
+            [x, y, z].map(|axis| [axis[0], axis[1], axis[2], zoom[0]])
+        });
+        let v = Params::new(&self.0, p);
+        // Filter Environment, which only a spherical one takes.
+        let short = match &map {
+            Some(map) if v.b(3) && v.popup(4) == 1 && rows[0][3] > 0. => {
+                let [w, h] = map.texel_size();
+                let all = IRect::from_size(w, h);
+                Some(SHADER.dispatch_at(
+                    "shorten",
+                    target,
+                    v,
+                    all,
+                    input,
+                    [Some(map)],
+                    [0, 0],
+                    |_, _| {},
+                )?)
             }
-        }
+            _ => None,
+        };
         SHADER.dispatch_at(
             "main",
             target,
-            Params::new(&self.0, p),
+            v,
             roi,
             input,
-            [map.as_ref()],
+            [map.as_ref(), short.as_ref()],
             [0, 0],
             |u, header| {
+                u.u32(STORE, p.store() as u32);
                 for (i, row) in rows.iter().enumerate() {
                     u.f32s(header + (61 + i) * 16, row);
                 }

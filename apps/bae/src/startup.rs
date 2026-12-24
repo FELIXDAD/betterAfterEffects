@@ -106,6 +106,10 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
     };
     bae_media::memory::set_max_percent(gpu_percent(&prefs.current()));
     prefs.subscribe(move |p| bae_media::memory::set_max_percent(gpu_percent(p)));
+    // Preferences ▸ Previews ▸ Plug-ins ▸ Draw Deep Glow with BAE's Algorithm.
+    let own_glow = |p: &bae_prefs::Preferences| p.bool(bae_prefs::keys::DEEP_GLOW_BY_BAE);
+    bae_aex::catalog::draw_glows(own_glow(&prefs.current()));
+    prefs.subscribe(move |p| bae_aex::catalog::draw_glows(own_glow(p)));
     #[cfg(windows)]
     bae_media::media_foundation::set_hardware_decoding(
         prefs

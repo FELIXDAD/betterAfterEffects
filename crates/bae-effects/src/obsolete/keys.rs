@@ -14,7 +14,7 @@ use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderErr
 
 use crate::blur;
 use crate::catalog::DefBuilder;
-use crate::common::premultiplied;
+use crate::common::{STORED, premultiplied};
 use crate::effects::image_grid;
 use crate::effects::morphology::{self, Extremum};
 use crate::gpu::{self, Binding, Kernel, KernelKey, KernelSource, Resource, UniformWriter};
@@ -23,7 +23,7 @@ use crate::target::{EffectTarget, TargetEffect, in_texel_space};
 use crate::{Builtin, rust_builtin};
 
 const LABEL: &str = "bae.effects.old_keys";
-const UNIFORM_SIZE: usize = 80;
+const UNIFORM_SIZE: usize = 96;
 
 pub(super) fn builtins() -> [Builtin; 2] {
     [color(), luma()]
@@ -240,7 +240,8 @@ impl Key {
                 .u32(64, limits.above)
                 .u32(68, limits.below)
                 .u32(72, u32::from(limits.both))
-                .u32(76, u32::from(self.luma));
+                .u32(76, u32::from(self.luma))
+                .u32(80, params.store() as u32);
             let kernel = kernel(&rt, target.format(), entry)?;
             let offset = gpu::push_uniform(&rt, &u);
             let group = rt.bind_group(
@@ -303,7 +304,9 @@ fn kernel(
     rt.kernel(&key, || {
         Ok(KernelSource {
             label: LABEL,
-            wgsl: bae_gpu::wgsl!("keys.wgsl").replace("WORKING_FORMAT", blur::format_name(format)?),
+            wgsl: [STORED, bae_gpu::wgsl!("keys.wgsl")]
+                .concat()
+                .replace("WORKING_FORMAT", blur::format_name(format)?),
             entry,
             bindings: vec![
                 (0, Binding::Uniform(UNIFORM_SIZE as u32)),

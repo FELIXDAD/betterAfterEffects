@@ -407,7 +407,7 @@ fn stroke(p: &EvaluatedPrim, t: Time) -> Option<Stroke> {
                 _ => CloneTime::Now,
             },
         },
-        path: path.clone(),
+        path: BezierPath::clone(path),
     })
 }
 

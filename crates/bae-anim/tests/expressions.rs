@@ -1471,18 +1471,21 @@ fn markers_in_expressions() {
 }
 
 fn rect_path() -> Value {
-    Value::Bezier(bae_model::BezierPath {
-        vertices: vec![
-            [100.0, 100.0],
-            [300.0, 100.0],
-            [300.0, 200.0],
-            [100.0, 200.0],
-        ],
-        in_tangents: vec![[0.0; 2]; 4],
-        out_tangents: vec![[0.0; 2]; 4],
-        closed: true,
-        feather: Vec::new(),
-    })
+    Value::Bezier(
+        bae_model::BezierPath {
+            vertices: vec![
+                [100.0, 100.0],
+                [300.0, 100.0],
+                [300.0, 200.0],
+                [100.0, 200.0],
+            ],
+            in_tangents: vec![[0.0; 2]; 4],
+            out_tangents: vec![[0.0; 2]; 4],
+            closed: true,
+            feather: Vec::new(),
+        }
+        .into(),
+    )
 }
 
 /// Path properties: points / tangents / isClosed, pointOnPath at an arc-length
@@ -1836,13 +1839,16 @@ fn camera_light_material_and_property_names() {
             .set(
                 &format!("{solid}/masks/m"),
                 "path",
-                Value::Bezier(bae_model::BezierPath {
-                    vertices: vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]],
-                    in_tangents: vec![[0.0; 2]; 3],
-                    out_tangents: vec![[0.0; 2]; 3],
-                    closed: true,
-                    feather: Vec::new(),
-                }),
+                Value::Bezier(
+                    bae_model::BezierPath {
+                        vertices: vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]],
+                        in_tangents: vec![[0.0; 2]; 3],
+                        out_tangents: vec![[0.0; 2]; 3],
+                        closed: true,
+                        feather: Vec::new(),
+                    }
+                    .into(),
+                ),
             );
         let t = b.layer(MAIN, "Names", "text");
         b.expr(
@@ -4169,4 +4175,156 @@ fn a_result_of_another_dimension_turns_the_expression_off() {
         }
     }
     bae_anim::set_compiled_expressions(true);
+}
+
+/// AE keeps every number within the least and the greatest it has for the
+/// property: what an expression gives, what keyframes ease to between them, and
+/// what other expressions read of it (AE 26.2.1, `range` of the schema).
+#[test]
+fn numbers_stay_within_the_range_of_their_property() {
+    use bae_model::schema::{attr_defs, prim_schema};
+    use bae_model::{Ease, Interpolation, ValueType};
+
+    // A prim of every type that animates, below a layer.
+    let types: Vec<&PrimType> = PrimType::BUILTIN
+        .iter()
+        .filter(|t| prim_schema(t).is_some())
+        .filter(|t| {
+            attr_defs(t)
+                .iter()
+                .any(|a| a.animatable && a.range.is_some())
+        })
+        .collect();
+    assert!(types.len() > 10, "{types:?}");
+    let place = |t: &PrimType| match t.as_str() {
+        "Layer" => format!("{MAIN}/layers/l"),
+        name => format!("{MAIN}/layers/l/{name}"),
+    };
+    let numbers = |ty: ValueType, n: f64| match ty {
+        ValueType::Float => Value::Float(n),
+        ValueType::Int => Value::Int(n as i64),
+        ValueType::Vec2 => Value::Vec2([n; 2]),
+        ValueType::Vec3 => Value::Vec3([n; 3]),
+        ValueType::Time => Value::Time(secs(n)),
+        other => panic!("a range of {other:?}"),
+    };
+    let components = |v: &Value| match v {
+        Value::Float(n) => vec![*n],
+        Value::Int(n) => vec![*n as f64],
+        Value::Vec2(v) => v.to_vec(),
+        Value::Vec3(v) => v.to_vec(),
+        Value::Time(t) => vec![t.as_seconds()],
+        other => panic!("{other:?}"),
+    };
+    let mut checked = 0;
+    for t in types {
+        let path = place(t);
+        for def in attr_defs(t).into_iter().filter(|a| a.animatable) {
+            let Some([min, max]) = def.range else {
+                continue;
+            };
+            // AE's numbers are single precision; so far is far enough.
+            let far = 1e6;
+            let start = numbers(def.value_type, if min.is_finite() { min } else { max });
+            let dims = components(&start).len();
+            let bent = |v: f64| Keyframe {
+                interp_in: Interpolation::Bezier,
+                interp_out: Interpolation::Bezier,
+                ease_in: vec![
+                    Ease {
+                        speed: far,
+                        influence: 33.0
+                    };
+                    dims
+                ],
+                ease_out: vec![
+                    Ease {
+                        speed: far,
+                        influence: 33.0
+                    };
+                    dims
+                ],
+                ..Keyframe::linear(numbers(def.value_type, v))
+            };
+            let middle = if max.is_finite() {
+                (min + max) / 2.0
+            } else {
+                min + 1.0
+            };
+            for (source, ends_at) in [("1e6", max), ("-1e6", min)] {
+                let source = match dims {
+                    1 => source.to_owned(),
+                    n => format!("[{}]", vec![source; n].join(",")),
+                };
+                let s = stage(|b| {
+                    b.layer(MAIN, "l", "null");
+                    if path != format!("{MAIN}/layers/l") {
+                        b.prim(&path, t.clone());
+                    }
+                    b.expr(&path, def.name, start.clone(), &source);
+                });
+                let got = evaluate_attribute(&s, &p(&path), def.name, secs(1.0)).unwrap();
+                let want = ends_at.clamp(-far, far);
+                for n in components(&got) {
+                    assert!((n - want).abs() < 1e-6, "{t} {}: {source} is {n}", def.name);
+                }
+                checked += 1;
+            }
+            let s = stage(|b| {
+                b.layer(MAIN, "l", "null");
+                if path != format!("{MAIN}/layers/l") {
+                    b.prim(&path, t.clone());
+                }
+                let keyframes = [(0.0, bent(middle)), (4.0, bent(middle))];
+                b.spec(
+                    &path,
+                    def.name,
+                    AttrSpec {
+                        keyframes: keyframes.map(|(t, k)| (secs(t), k)).into(),
+                        ..Default::default()
+                    },
+                );
+            });
+            for at in 0..=16 {
+                let at = secs(f64::from(at) * 0.25);
+                let got = evaluate_attribute(&s, &p(&path), def.name, at).unwrap();
+                for n in components(&got) {
+                    assert!((min..=max).contains(&n), "{t} {} at {at:?}: {n}", def.name);
+                }
+            }
+        }
+    }
+    assert!(checked > 100, "{checked}");
+}
+
+/// The ranges that depend on something else: a text selector's in characters,
+/// and Time Remap, which ends with the source.
+#[test]
+fn ranges_follow_the_units_and_the_source() {
+    let s = stage(|b| {
+        let l = b.layer(MAIN, "text", "text");
+        for (name, units) in [("percent", "percentage"), ("index", "index")] {
+            let selector = format!("{l}/{name}");
+            b.prim(&selector, PrimType::TEXT_SELECTOR)
+                .set(&selector, "units", Value::Enum(units.into()))
+                .expr(&selector, "offset", 0.0, "time * 1000");
+        }
+        b.prim("/comps/inner", PrimType::COMP).set(
+            "/comps/inner",
+            "duration",
+            Value::Time(secs(3.0)),
+        );
+        let l = b.layer(MAIN, "pre", "pre_comp");
+        b.set(&l, "source", Value::PrimRef(p("/comps/inner")))
+            .set(&l, "time_remap_enabled", true)
+            .expr(&l, "time_remap", Value::Time(Time::ZERO), "time * 2 - 1");
+    });
+    let at = |path: &str, attr: &str, t: f64| {
+        evaluate_attribute(&s, &p(&format!("{MAIN}/layers/{path}")), attr, secs(t)).unwrap()
+    };
+    assert_eq!(at("text/percent", "offset", 1.0), Value::Float(100.0));
+    assert_eq!(at("text/index", "offset", 1.0), Value::Float(1000.0));
+    for (t, source) in [(0.0, 0.0), (1.0, 1.0), (4.0, 3.0)] {
+        assert_eq!(at("pre", "time_remap", t), Value::Time(secs(source)), "{t}");
+    }
 }

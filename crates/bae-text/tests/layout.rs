@@ -370,7 +370,7 @@ fn provider_measures_text_and_shapes_for_expressions() {
     let prim = |path: &str, ty: PrimType, attrs: Vec<(&str, Value)>| EvaluatedPrim {
         path: PrimPath::new(path).unwrap(),
         prim_type: Some(ty),
-        attrs: std::sync::Arc::new(attrs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()),
+        attrs: attrs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect(),
         children: Vec::new().into(),
     };
     // Text animators count (AE): every character 30 right and 40 up.

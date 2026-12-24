@@ -116,8 +116,10 @@ pub(crate) fn typing(cx: &PanelContext<'_>) -> bool {
 }
 
 /// The system clipboard's text, line breaks as `\n`.
-fn clipboard_text() -> Option<String> {
+pub(crate) fn clipboard_text() -> Option<String> {
+    let alone = bae_platform::clipboard::alone();
     let text = arboard::Clipboard::new().ok()?.get_text().ok()?;
+    drop(alone);
     Some(text.replace("\r\n", "\n").replace('\r', "\n")).filter(|t| !t.is_empty())
 }
 

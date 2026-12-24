@@ -20,7 +20,9 @@ mod platform {
     use std::os::fd::AsFd;
     use std::os::unix::net::UnixStream;
     use std::sync::atomic::{AtomicU32, Ordering};
+    use std::time::{Duration, Instant};
 
+    use rustix::io::Errno;
     use rustix::net::{
         RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendAncillaryBuffer,
         SendAncillaryMessage, SendFlags, recvmsg, sendmsg,
@@ -29,6 +31,10 @@ mod platform {
 
     use super::ShmSpec;
     pub type Mapping = memmap2::MmapMut;
+
+    /// How long a message may lie unread: a runner loads its plug-in before it reads
+    /// the first one. (One that ended is an error at once.)
+    const UNREAD: Duration = Duration::from_secs(60);
 
     pub struct Shm {
         file: File,
@@ -63,7 +69,22 @@ mod platform {
         }
 
         /// Send the descriptor just after the Render message on the stdin socket.
+        ///
+        /// While the other side has not read enough of that message there is no room
+        /// for the descriptor. macOS does not wait then, it refuses (`EMSGSIZE`).
         pub fn send_fd(&self, socket: &UnixStream) -> io::Result<()> {
+            let until = Instant::now() + UNREAD;
+            loop {
+                match self.try_send_fd(socket) {
+                    Err(Errno::MSGSIZE) if Instant::now() < until => {
+                        std::thread::sleep(Duration::from_micros(200));
+                    }
+                    sent => return Ok(sent?),
+                }
+            }
+        }
+
+        fn try_send_fd(&self, socket: &UnixStream) -> Result<(), Errno> {
             let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
             let fds = [self.file.as_fd()];
             let mut control = SendAncillaryBuffer::new(&mut space);
@@ -99,6 +120,57 @@ mod platform {
             // SAFETY: the host sized this object once. It waits for our reply before reuse.
             unsafe { Mapping::map_mut(&file) }
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::io::{IoSliceMut, Read as _, Write as _};
+    use std::mem::MaybeUninit;
+    use std::os::unix::net::UnixStream;
+    use std::time::Duration;
+
+    use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, recvmsg};
+
+    use super::Shm;
+
+    /// The runner has not read the frame's message yet, and it fills the socket: the
+    /// frame memory waits for it. (An effect was left out of an export.)
+    #[test]
+    fn frame_memory_waits_for_a_reader_that_is_behind() {
+        let (mut host, mut runner) = UnixStream::pair().unwrap();
+        // As full as it gets.
+        host.set_nonblocking(true).unwrap();
+        let mut unread = 0;
+        while let Ok(n) = host.write(&[7; 1000]) {
+            unread += n;
+        }
+        while let Ok(n) = host.write(&[7]) {
+            unread += n;
+        }
+        host.set_nonblocking(false).unwrap();
+        let shm = Shm::create(16).unwrap();
+        let reader = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            runner.read_exact(&mut vec![0; unread]).unwrap();
+            let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+            let mut control = RecvAncillaryBuffer::new(&mut space);
+            let mut byte = [9];
+            let into = &mut [IoSliceMut::new(&mut byte)];
+            recvmsg(&runner, into, &mut control, RecvFlags::empty()).unwrap();
+            let files = control.drain().map(|m| match m {
+                RecvAncillaryMessage::ScmRights(files) => files.count(),
+                _ => 0,
+            });
+            files.sum::<usize>()
+        });
+        shm.send_fd(&host).unwrap();
+        assert_eq!(reader.join().unwrap(), 1);
+
+        // Nobody will read it: said at once.
+        let (host, runner) = UnixStream::pair().unwrap();
+        drop(runner);
+        assert!(shm.send_fd(&host).is_err());
     }
 }
 

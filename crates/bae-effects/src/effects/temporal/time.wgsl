@@ -113,8 +113,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     }
     if u.flags.x == 0u {
         let prev = fx_sample(prev_tex, u.previous, px, false);
-        let v = echo(out, prev);
-        out = select(v, saturate(v), u.flags.w != 0u);
+        out = echo(out, prev);
     }
+    if u.flags.x == 0u || u.flags.x == 4u { out = fx_stored(out, u.flags.w); }
     textureStore(output_tex, id.xy, out);
 }

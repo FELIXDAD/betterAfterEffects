@@ -78,6 +78,7 @@ impl Engine {
     /// Runs a script (`.jsx` source or JSXBIN); its completion is the value
     /// of its last `return` (or undefined).
     pub fn run(&mut self, source: &str, file: &str) -> Result<Value, ScriptError> {
+        self.vm.begin(self.vm.deadline);
         let jsxbin = jsxbin::is_jsxbin(source);
         let error = |message: String, line: u32| ScriptError {
             message,
@@ -172,6 +173,7 @@ impl Engine {
         file: &str,
         this: Value,
     ) -> Result<Value, ScriptError> {
+        self.vm.begin(self.vm.deadline);
         let jsxbin = jsxbin::is_jsxbin(source);
         let error = |message: String, line: u32| ScriptError {
             message,

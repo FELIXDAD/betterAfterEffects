@@ -12,14 +12,15 @@ use std::time::UNIX_EPOCH;
 pub use bae_aex_host::ipc::NOT_PROVIDED;
 use bae_aex_host::ipc::{EffectInfo, Runner, RunnerError};
 use bae_aex_host::model::effect_def;
-use bae_aex_host::scan::{Installed, scan};
+use bae_aex_host::pipl::{MatchName, PluginDescriptor};
+use bae_aex_host::scan::{Found, Installed, scan};
 use bae_app::Owner;
 use bae_plugin::{AppEffectRegistries, Notice, NoticeKind, Notices};
 use bae_render::effect::registry_id;
 use parking_lot::{Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
 
-use crate::effect::{AexEffect, Plugin};
+use crate::effect::{AexEffect, Ours, Plugin};
 
 /// Owner and plug-in id of every AE effect in the registries.
 pub const OWNER: &str = bae_aex_host::model::COMPAT_PLUGIN_ID;
@@ -280,7 +281,7 @@ pub fn register_installed(
         registering,
         Box::new(move |path, wanted| {
             let start = std::time::Instant::now();
-            let result = Runner::start(&runner).and_then(|mut r| {
+            let result = Runner::start_for(&runner, path).and_then(|mut r| {
                 if background && !wanted {
                     r.stay_in_background(bae_platform::process::lower_priority);
                 }
@@ -308,16 +309,21 @@ fn register_with(
     notices: &Notices,
     runner_exe: &Path,
     cache_file: &CacheFile,
-    (found, skipped): (Vec<Installed>, Vec<String>),
+    found: Found,
     registering: bae_app::Registering,
     describe: Describe,
 ) -> Registered {
-    let done = Registered {
+    let Found {
+        effects: mut found,
+        skipped,
+        unread,
+    } = found;
+    let mut done = Registered {
         problems: skipped,
         ..Registered::default()
     };
     let runner = stamp(runner_exe);
-    let cache = match std::fs::read(&cache_file.path)
+    let mut cache = match std::fs::read(&cache_file.path)
         .ok()
         .and_then(|b| serde_json::from_slice::<Cache>(&b).ok())
     {
@@ -345,6 +351,16 @@ fn register_with(
             }
         }
     };
+    for (path, in_ae) in unread {
+        match says_itself(&path, in_ae, &mut cache, &describe) {
+            // (BAE has Adobe's own effects itself.)
+            Ok(effects) => found.extend(
+                (effects.into_iter())
+                    .filter(|e| !(in_ae && e.descriptor.match_name.as_str().starts_with("ADBE "))),
+            ),
+            Err(e) => done.problems.push(e),
+        }
+    }
     let mut files: BTreeMap<PathBuf, Vec<Installed>> = BTreeMap::new();
     for f in found {
         files.entry(f.path.clone()).or_default().push(f);
@@ -397,6 +413,49 @@ fn register_with(
     });
     cache_file.save();
     std::mem::take(&mut *scan.done.lock())
+}
+
+/// The effects of a file without a PiPL that can be read: it is asked, in a
+/// runner, unless the cache has what it said. (Few plug-ins are like this; AE
+/// takes them.)
+fn says_itself(
+    path: &Path,
+    in_ae: bool,
+    cache: &mut Cache,
+    describe: &Describe,
+) -> Result<Vec<Installed>, String> {
+    let stamp = stamp(path);
+    let known = cache.files.get(path).filter(|f| f.stamp == stamp);
+    let effects = match known {
+        Some(file) => file.effects.clone(),
+        None => {
+            // (One that cannot be asked is left alone until it or BAE changes.)
+            let effects = describe(path, false)
+                .unwrap_or_else(|e| vec![Err(format!("{}: {e}", path.display()))]);
+            cache.changed = true;
+            let file = CachedFile {
+                stamp,
+                effects: effects.clone(),
+            };
+            cache.files.insert(path.to_owned(), file);
+            effects
+        }
+    };
+    let effect = |(i, info): (usize, Result<EffectInfo, String>)| {
+        let info = info?;
+        let match_name = MatchName::new(info.match_name).map_err(|e| e.to_string())?;
+        Ok(Installed {
+            path: path.to_owned(),
+            effect: i as u32,
+            descriptor: PluginDescriptor {
+                name: info.name,
+                category: info.category,
+                ..PluginDescriptor::registered(match_name)
+            },
+            in_ae,
+        })
+    };
+    effects.into_iter().enumerate().map(effect).collect()
 }
 
 struct Scan {
@@ -454,6 +513,7 @@ impl Scan {
                             );
                             (self.describe)(&path, wanted)
                         }
+                        (Err(RunnerError::CudaCrashed), _) => (self.describe)(&path, wanted),
                         _ => first,
                     }
                 });
@@ -559,34 +619,71 @@ impl Scan {
     }
 }
 
-/// Effects BAE has of its own that do not look like AE's, and that AE's plug-ins
-/// draw in BAE as they do in AE: where AE is installed, those render them
-/// (`docs/effects/ae-accuracy.md` has the numbers and the times). Not here: CC
-/// Light Burst 2.5 and CC Mr. Mercury, whose plug-ins take seconds a frame.
-const PLUGIN_FIRST: &[&str] = &[
-    "CC Ball Action",
-    "CC Bubbles",
-    "CC Burn Film",
-    "CC Drizzle",
-    "CC Environment",
-    "CC Glue Gun",
-    "CC Hair",
-    "CC PS Classic",
-    "CC PS LE Classic",
-    "CC Particle Systems II",
-    "CC Particle World",
-    "CC Pixel Polly",
-    "CC Rain",
-    "CC Scatterize",
-    "CC Snow",
-    "CC Star Burst",
-    "CC Vector Blur",
-    "CS BlockLoad",
-    "CS Color Neutralizer",
-    "CS Threads",
-    "CSRainfall",
-    "CSSnowfall",
-];
+/// Effects BAE has of its own that AE's plug-in draws where AE is installed
+/// (`docs/effects/ae-accuracy.md` has the numbers and the times). CC Particle World's puts
+/// the particles near the camera over those farther away, which BAE's own does not yet do;
+/// once it does it can stand in for the plug-in ([`Effect::stand_in`]), whose Opacity Map
+/// it reads, and which is still needed for its controls.
+const PLUGIN_FIRST: &[&str] = &["CC Particle World"];
+
+/// Whether `effect` is one of the glows BAE draws itself, much faster: Plugin
+/// Everything's Deep Glow 2 and Deep Glow, in any version.
+fn is_deep_glow(effect: &bae_model::EffectDef) -> bool {
+    // (The first one's match name is not known here for sure; its name is.)
+    effect.match_name == "PEDG2"
+        || (effect.category == "Plugin Everything" && effect.name.starts_with("Deep Glow"))
+}
+
+/// Whether it does so ([`draw_glows`]).
+static DRAWS_GLOWS: Mutex<bool> = Mutex::new(true);
+
+/// Whether BAE draws the glow of Deep Glow itself where that is installed (Preferences
+/// > Previews), or the plug-in does. Also while they are being used.
+pub fn draw_glows(on: bool) {
+    let mut now = DRAWS_GLOWS.lock();
+    if std::mem::replace(&mut *now, on) == on {
+        return;
+    }
+    for effect in crate::effect::dialog::all() {
+        if is_deep_glow(&effect.def)
+            && let Some(registries) = &effect.registries
+        {
+            effect.again(drawn_by_bae(registries, &effect.def, on));
+        }
+    }
+}
+
+/// An effect of the project uses what only its plug-in has: it is called where `effect`
+/// is, and has to be waited for ([`Ours::plugin_too`]).
+pub(crate) fn plugin_draws_too(effect: &AexEffect, ours: &Ours) {
+    // (Not when Preferences just changed that, nor once more for each frame of an export,
+    // which goes on with the effects it began with.)
+    let draws = DRAWS_GLOWS.lock();
+    let now = crate::effect::dialog::find(&effect.def.match_name);
+    let known = now.is_some_and(|e| e.ours.as_ref().is_some_and(|ours| ours.plugin_too));
+    if (*draws || !is_deep_glow(&effect.def)) && !known {
+        effect.again(Some(Ours {
+            plugin_too: true,
+            ..ours.clone()
+        }));
+    }
+}
+
+/// What BAE draws in the place of `effect`, if it does.
+pub(crate) fn drawn_by_bae(
+    registries: &AppEffectRegistries,
+    effect: &bae_model::EffectDef,
+    on: bool,
+) -> Option<Ours> {
+    if !on || !is_deep_glow(effect) {
+        return None;
+    }
+    let glow = registries.effects.get(bae_render::effect::DEEP_GLOW_ID)?;
+    Some(Ours {
+        effect: glow.stand_in(effect)?,
+        plugin_too: false,
+    })
+}
 
 /// Registers one effect; `false` when BAE has its own.
 fn register(
@@ -623,6 +720,10 @@ fn register(
     let mut effect = AexEffect::new(def.clone(), plugin, info.params.clone(), info.caps);
     effect.options_button = info.options_button.clone();
     effect.own = own;
+    effect.registries = Some(registries.clone());
+    // (Not changed until it is registered.)
+    let draws = DRAWS_GLOWS.lock();
+    effect.ours = drawn_by_bae(registries, &def, *draws);
     let effect = Arc::new(effect);
     AexEffect::track(&effect);
     let owner = Owner::plugin(OWNER);
@@ -691,7 +792,7 @@ mod tests {
                     &Notices::default(),
                     &runner,
                     &cache,
-                    (files, Vec::new()),
+                    files.into(),
                     registering,
                     Box::new(move |file, _| {
                         if file.ends_with("Blocked.plugin") {
@@ -721,7 +822,7 @@ mod tests {
                 &Notices::default(),
                 &runner,
                 &CacheFile::new(path),
-                (found, Vec::new()),
+                found.into(),
                 bae_app::PendingRegistrations::start().1,
                 Box::new(move |file, _| {
                     assert!(file.ends_with("Blocked.plugin"));
@@ -879,7 +980,7 @@ mod tests {
                 &notices,
                 &runner,
                 &CacheFile::new(root.join("cache.json")),
-                (found.clone(), Vec::new()),
+                found.clone().into(),
                 bae_app::PendingRegistrations::start().1,
                 Box::new(move |_, _| {
                     counted.fetch_add(1, Ordering::SeqCst);
@@ -901,6 +1002,70 @@ mod tests {
         std::fs::write(&runner, "another build").unwrap();
         assert_eq!(start().len(), 1);
         assert_eq!(reads.load(Ordering::SeqCst), 2);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A file without a PiPL that can be read says itself which effects it has: it
+    /// is asked once, its effects are there under the names it says, and at the
+    /// next start too without asking.
+    #[test]
+    fn a_file_that_says_itself_what_it_is_is_asked_once() {
+        use bae_aex_host::caps::EffectCaps;
+        let root = std::env::temp_dir().join(format!("bae-aex-says-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let folder = root.join("Plug-ins");
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("Told.aex");
+        std::fs::write(&file, b"code \0PluginDataEntryFunction2\0 more").unwrap();
+        std::fs::write(folder.join("Other.aex"), b"code of something else").unwrap();
+        let found = || Found {
+            unread: vec![(file.clone(), false)],
+            ..Found::default()
+        };
+        assert_eq!(
+            bae_aex_host::binary::registers_itself(&file).as_deref(),
+            Some(&*file)
+        );
+        assert_eq!(
+            bae_aex_host::binary::registers_itself(&folder.join("Other.aex")),
+            None
+        );
+        let runner = root.join("runner");
+        std::fs::write(&runner, "1").unwrap();
+        let reads = Arc::new(AtomicUsize::new(0));
+        let start = || {
+            let registries = AppEffectRegistries {
+                definitions: Arc::new(bae_app::Registry::default()),
+                effects: Arc::new(bae_app::Registry::default()),
+            };
+            let counted = reads.clone();
+            let done = register_with(
+                &registries,
+                &Notices::default(),
+                &runner,
+                &CacheFile::new(root.join("cache.json")),
+                found(),
+                bae_app::PendingRegistrations::start().1,
+                Box::new(move |_, _| {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    Ok(vec![Ok(EffectInfo {
+                        name: "Told".into(),
+                        category: "Test".into(),
+                        match_name: "Vendor Told".into(),
+                        caps: EffectCaps::default(),
+                        params: Vec::new(),
+                        options_button: None,
+                        idle: false,
+                    })])
+                }),
+            );
+            assert_eq!(done.effects, 1, "{:?}", done.problems);
+            let there = registries.effects.get(&registry_id("Vendor Told"));
+            assert!(there.is_some());
+        };
+        start();
+        start();
+        assert_eq!(reads.load(Ordering::SeqCst), 1);
         std::fs::remove_dir_all(&root).unwrap();
     }
 

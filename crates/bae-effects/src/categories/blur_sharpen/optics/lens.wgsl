@@ -41,7 +41,7 @@ fn gather(p: vec2f, mapped: bool) -> vec4f {
     let center = packed(p);
     var sum = vec4f(center.rgb, select(center.a, coverage(p), mapped));
     var norm = 1.;
-    let count = i32(clamp(ceil(radius*2.), 16., 80.));
+    let count = clamp(i32(ceil(radius*2.)), 16, 80);
     for (var i=0; i<count; i++) {
         let angle = f32(i) * 2.399963;
         let radial = sqrt((f32(i)+0.5)/f32(count));
@@ -69,7 +69,7 @@ fn rhombi(p: vec2f, first: bool) -> vec4f {
     let b = axis(1u);
     let c = axis(2u);
     // One sample per pixel of line length (the planner keeps it within 256).
-    let count = i32(clamp(ceil(value(1)*u.scale*max(value(5),1.)), 2., 256.));
+    let count = clamp(i32(ceil(value(1)*u.scale*max(value(5),1.))), 2, 256);
     var sum = vec4f(0.);
     var norm = 0.;
     for (var i=0; i<count; i++) {

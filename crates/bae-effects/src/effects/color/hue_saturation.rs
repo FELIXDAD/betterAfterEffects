@@ -24,7 +24,7 @@ use crate::gpu::UniformWriter;
 use crate::params::Params;
 use crate::target::{EffectTarget, TargetEffect};
 use bae_model::{EffectDef, ParamKind, Value};
-use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
+use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError};
 
 pub(super) const UNIFORM_BYTES: usize = 64 + 6 * 32;
 
@@ -311,6 +311,9 @@ impl Effect for HueSaturation {
     fn parameter_ids(&self) -> &'static [u32] {
         &[3]
     }
+    fn keeps_opaque(&self, _: &RenderEffect) -> bool {
+        true
+    }
     fn render(
         &self,
         ctx: &mut EncodeContext<'_>,
@@ -346,7 +349,7 @@ impl HueSaturation {
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
         let roi = roi.intersect(&input.rect);
-        let float = p.float;
+        let how = p.store();
         let p = Params::new(&self.0, p);
         let colorize = p.b(7);
         let c = Self::channels(&p);
@@ -354,12 +357,12 @@ impl HueSaturation {
             return Ok(input.clone());
         }
         let input = crate::common::premultiplied(target, input)?;
-        let out = target.allocate(roi, input.pixel_scale)?;
+        let out = super::output(target, "hue_saturation", roi, input.pixel_scale)?;
         let f = |id| p.f(id) as f32;
         let mut u = UniformWriter::with_size(UNIFORM_BYTES);
         let [h, s, l] = c.values[0];
         u.i32s(0, &[roi.x0 - input.rect.x0, roi.y0 - input.rect.y0])
-            .u32(8, u32::from(float))
+            .u32(8, how as u32)
             .u32(12, u32::from(colorize))
             .f32s(
                 16,

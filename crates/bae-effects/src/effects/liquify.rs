@@ -36,7 +36,7 @@ pub const MESH_OFFSET: u32 = 15;
 pub const PERCENT: u32 = 16;
 
 const LABEL: &str = "bae.effects.liquify";
-const UNIFORM_SIZE: u32 = 80;
+const UNIFORM_SIZE: u32 = 96;
 /// Mesh cell size in layer pixels.
 pub const CELL: f64 = 8.0;
 
@@ -404,7 +404,8 @@ impl TargetEffect for Liquify {
             .u32(64, size[0])
             .u32(68, size[1])
             .u32(72, display / 8)
-            .u32(76, display % 8);
+            .u32(76, display % 8)
+            .u32(80, p.store() as u32);
         let at = gpu::push_uniform(&rt, &u);
         let group = rt.bind_group(
             &pipeline,
@@ -464,6 +465,7 @@ fn kernel(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<Arc<Kernel>,
                 label: LABEL,
                 wgsl: [
                     image_grid::CHANNEL_MATH,
+                    crate::common::STORED,
                     bae_gpu::wgsl!("../shaders/image_grid.wgsl"),
                     bae_gpu::wgsl!("liquify.wgsl"),
                 ]

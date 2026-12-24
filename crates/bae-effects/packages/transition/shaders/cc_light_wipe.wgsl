@@ -8,7 +8,7 @@ fn cc_light_wipe(@builtin(global_invocation_id) id: vec3u) {
     let src = bae_premultiply(bae_input_straight(bae_load_input(p)));
     let t = clamp(params.completion * 0.01, 0.0, 1.0);
     let reverse = params.reverse_transition != 0u;
-    if t <= 0.0 { bae_store(p, src); return; }
+    if t <= 0.0 { bae_store(p, bae_depth_clamp(src)); return; }
     if t >= 1.0 { bae_store(p, vec4f(0.0)); return; }
     let extent = max(abs(params.center - vec2f(frame.layer_bounds.min)),
         abs(vec2f(frame.layer_bounds.max) - params.center));

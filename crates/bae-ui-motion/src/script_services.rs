@@ -5,7 +5,7 @@ mod footage_tests;
 mod sockets;
 #[cfg(test)]
 pub(crate) mod test_app;
-pub use actions::Requests;
+pub use actions::{Requests, keep_project};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -422,6 +422,15 @@ impl Desktop {
         f(engine).map_err(|e| e.to_string())
     }
 
+    /// Draws the first frame of a comp of `stage`, any stage; on any thread.
+    pub fn draw(&self, stage: &Stage, comp: &PrimPath) -> Result<crate::artwork::Drawn> {
+        let image = self.frame(stage, comp, bae_model::Time::ZERO)?;
+        Ok(crate::artwork::Drawn {
+            size: [image.width, image.height],
+            pixels: image.data,
+        })
+    }
+
     /// `comp.saveFrameToPng(time, file)`: the frame's working values as an
     /// 8-bit PNG, without the output module's colour conversion (AE).
     fn save_frame(&self, stage: &Stage, args: &Value) -> Result<Value> {
@@ -429,20 +438,33 @@ impl Desktop {
             .map_err(|e| e.to_string())?;
         let time = bae_model::Time::from_seconds(args["time"].as_f64().ok_or("expected a time")?);
         let path = self.output(Path::new(args["path"].as_str().ok_or("expected a file")?));
+        let image = self.frame(stage, &comp, time)?;
+        bae_render::png_out::write_rgba8(&path, &image).map_err(|e| e.to_string())?;
+        Ok(Value::Null)
+    }
+
+    /// A frame's working values, straight RGBA with 8 bits a channel.
+    fn frame(
+        &self,
+        stage: &Stage,
+        comp: &PrimPath,
+        time: bae_model::Time,
+    ) -> Result<bae_gpu::transfer::ImageData> {
         let samples = Arc::new(bae_anim::ImageSamples::new());
+        let mut drawn = None;
         self.with_engine(stage, None, |engine| {
             use bae_render::CompEvaluator;
             engine.anim.set_image_samples(Some(samples.clone()));
             let image = bae_gpu::drawn_whole(|| {
                 samples.clear();
-                let mut rc = engine.anim.evaluate(stage, &comp, time)?;
+                let mut rc = engine.anim.evaluate(stage, comp, time)?;
                 for _ in 0..bae_anim::SAMPLE_ROUNDS {
                     if !samples.has_requests() {
                         break;
                     }
                     engine.read_samples(stage, &rc, &samples)?;
                     engine.renderer.wait_samples(&samples)?;
-                    rc = engine.anim.evaluate(stage, &comp, time)?;
+                    rc = engine.anim.evaluate(stage, comp, time)?;
                 }
                 let request = bae_render::RenderRequest {
                     purpose: bae_render::RenderPurpose::Final,
@@ -460,9 +482,10 @@ impl Desktop {
                     .renderer
                     .read_rgba8(&frame, bae_render::OutputAlpha::Straight)
             })?;
-            bae_render::png_out::write_rgba8(&path, &image)
+            drawn = Some(image);
+            Ok(())
         })?;
-        Ok(Value::Null)
+        drawn.ok_or_else(|| "nothing was drawn".to_owned())
     }
 
     /// How scripts run the app's actions after their run (`app.quit()`,

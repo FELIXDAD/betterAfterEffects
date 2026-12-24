@@ -96,11 +96,31 @@ unsafe extern "C" fn num_masks(layer: ae::AEGP_LayerH, count: *mut ae::A_long) -
     };
     // SAFETY: the plug-in's layer handle.
     if !unsafe { own(frame, layer) } {
-        // SAFETY: called in a command.
-        return unsafe { running() }.map_or(bad(), |c| unsupported(c, "masks of another layer"));
+        // SAFETY: layer handles are `When`s first.
+        let id = unsafe { layer.cast::<When>().as_ref() }.map(|w| w.layer.id);
+        return match id.and_then(|id| of(frame, id)) {
+            Some(n) => {
+                *out = n as ae::A_long;
+                ok()
+            }
+            None => crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err),
+        };
     }
     *out = frame.masks.len() as ae::A_long;
     ok()
+}
+
+/// How many masks the frame's layer `layer`, not the effect's own, has: from its
+/// property tree (`None` until BAE has sent it: it comes with the frame drawn
+/// again).
+pub(super) fn of(frame: &mut crate::host::FrameCall, layer: u32) -> Option<usize> {
+    let slot = frame.slot(layer)?;
+    if !slot.tree.is_sent() {
+        frame.want_layers(bae_aex_host::ipc::LayerDetail::Trees);
+        return None;
+    }
+    let group = (slot.entries().iter()).find(|e| e.match_name == "ADBE Mask Parade");
+    Some(group.map_or(0, |g| g.children.len()))
 }
 
 /// AEGP_GetLayerMaskByIndex.

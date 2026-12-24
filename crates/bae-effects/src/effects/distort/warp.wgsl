@@ -4,7 +4,7 @@
 struct Blur { inverse: mat3x3<f32>, look: vec4<f32> }
 struct Uniforms {
     src: vec4<i32>, dst: vec4<i32>, layer: vec4<f32>,
-    bulge_aspect_error: f32, scale: f32, time: f32, hdr: u32,
+    bulge_aspect_error: f32, scale: f32, time: f32, store: u32,
     params: array<vec4<f32>, 15>, inverse: mat3x3<f32>,
     blur_count: u32, blur: array<Blur, 16>,
     // Wave Warp's noise over a cycle.
@@ -56,10 +56,13 @@ fn box_sample(p: vec2<f32>, footprint: vec2<f32>) -> vec4<f32> {
     let lo = max(p - 0.5 * w, vec2<f32>(u.src.xy));
     let hi = min(p + 0.5 * w, vec2<f32>(u.src.zw));
     if any(hi <= lo) { return vec4(0.); }
+    // (Whole numbers within the picture: these loops end whatever `p` is.)
+    let first = max(vec2<i32>(floor(lo)), u.src.xy);
+    let end = min(vec2<i32>(ceil(hi)), u.src.zw);
     var c = vec4(0.);
-    for (var y = i32(floor(lo.y)); y < i32(ceil(hi.y)); y++) {
+    for (var y = first.y; y < end.y; y++) {
         let wy = min(hi.y, f32(y) + 1.) - max(lo.y, f32(y));
-        for (var x = i32(floor(lo.x)); x < i32(ceil(hi.x)); x++) {
+        for (var x = first.x; x < end.x; x++) {
             let wx = min(hi.x, f32(x) + 1.) - max(lo.x, f32(x));
             c += textureLoad(src, vec2(x, y) - u.src.xy, 0) * wx * wy;
         }
@@ -74,10 +77,13 @@ const AVERAGED = 16.;
 fn coarse_sample(p: vec2<f32>, w: vec2<f32>) -> vec4<f32> {
     let lo = max(p - 0.5 * w, vec2<f32>(u.coarse_rect.xy));
     let hi = min(p + 0.5 * w, vec2<f32>(u.coarse_rect.zw));
+    // (Whole numbers within the picture: these loops end whatever `p` is.)
+    let first = max(vec2<i32>(floor(lo)), u.coarse_rect.xy);
+    let end = min(vec2<i32>(ceil(hi)), u.coarse_rect.zw);
     var c = vec4(0.);
-    for (var y = i32(floor(lo.y)); y < i32(ceil(hi.y)); y++) {
+    for (var y = first.y; y < end.y; y++) {
         let wy = min(hi.y, f32(y) + 1.) - max(lo.y, f32(y));
-        for (var x = i32(floor(lo.x)); x < i32(ceil(hi.x)); x++) {
+        for (var x = first.x; x < end.x; x++) {
             let wx = min(hi.x, f32(x) + 1.) - max(lo.x, f32(x));
             c += textureLoad(coarse, vec2(x, y) - u.coarse_rect.xy, 0) * wx * wy;
         }
@@ -434,6 +440,7 @@ fn projected(p: vec2<f32>, corner: bool, inverse: mat3x3<f32>, look: vec4<f32>) 
         q = r.xy + bias;
         dx *= r.zw;
         dy *= r.zw;
+        return pinned(r.xy, dx, dy);
     }
     let footprint = abs(dx) + abs(dy);
     if !corner {
@@ -455,7 +462,7 @@ fn projected(p: vec2<f32>, corner: bool, inverse: mat3x3<f32>, look: vec4<f32>) 
 // What a pixel can hold: Bicubic goes past it on both sides of an edge.
 fn within_range(c: vec4<f32>) -> vec4<f32> {
     let alpha = saturate(c.a);
-    if u.hdr != 0u { return vec4(c.rgb * select(1., alpha / c.a, c.a > 1.), alpha); }
+    if u.store == 1u { return vec4(c.rgb * select(1., alpha / c.a, c.a > 1.), alpha); }
     return vec4(clamp(c.rgb, vec3(0.), vec3(alpha)), alpha);
 }
 
@@ -471,38 +478,45 @@ fn transform_color(p: vec2<f32>) -> vec4<f32> {
     return c / f32(u.blur_count);
 }
 
+// CC Power Pin (AE 26.2.1): the mean of an area of the picture as wide and as high
+// as the longer of a pixel's two steps, fading out over a pixel and a half of the
+// screen outside each of the picture's edges. `s`: a pixel index.
+fn pinned(s: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
+    let step = max(vec2(length(vec2(dx.x, dy.x)), length(vec2(dx.y, dy.y))), vec2(1e-6));
+    let outside = max(u.layer.xy - s, s - u.layer.xy - u.layer.zw) / step;
+    let seen = saturate(1. - outside / 1.5);
+    if seen.x * seen.y <= 0. { return vec4(0.); }
+    return area(s + 0.5, max(abs(dx), abs(dy))) * seen.x * seen.y;
+}
+
 // CC Power Pin, pixel indices (centres on integers): `s` from the perspective
-// map in the unit square's terms e (0 to 1 between the pins, Expansion
-// beyond), remapped per axis by e -> e / (k - (k - 1) e). Returns the
-// remapped point and the remap's slope.
+// map in the unit square's terms e (0 to 1 between the picture's corners),
+// remapped per axis by e -> e / (k - (k - 1) e). Returns the remapped point and
+// the remap's slope.
 fn pin_remap(s: vec2<f32>) -> vec4<f32> {
-    let low = vec2(val(10), val(9)) * 0.01;
-    let span = 1. + low + vec2(val(11), val(12)) * 0.01;
     let k = u.params[6].yz;
-    let e = (s - u.layer.xy) / u.layer.zw * span - low;
+    let e = (s - u.layer.xy) / u.layer.zw;
     let d = k - (k - 1.) * e;
-    return vec4(u.layer.xy + u.layer.zw * (e / d + low) / span, k / (d * d));
+    return vec4(u.layer.xy + u.layer.zw * e / d, k / (d * d));
 }
 
 fn corner_color(p: vec2<f32>) -> vec4<f32> {
     if val(0) != 0. && val(7) != 0. {
         // Unstretch: (1 - t) x bilinear + t x perspective of the layer's
-        // point, both between the pins.
+        // point, both between the picture's corners.
         let t = clamp(val(6), 0., 1.);
         let a = pt(2);
         let dx = pt(3) - a;
         let dy = pt(4) - a;
         let twist = pt(5) - pt(3) - pt(4) + a;
-        let low = vec2(val(10), val(9)) * 0.01;
-        let span = 1. + low + vec2(val(11), val(12)) * 0.01;
         var s: array<vec2<f32>, 3>;
         for (var i = 0; i < 3; i++) {
             let o = p - 0.5 + vec2(f32(i == 1), f32(i == 2));
-            let q = (o - u.layer.xy) / u.layer.zw * span - low;
+            let q = (o - u.layer.xy) / u.layer.zw;
             let v = u.inverse * vec3(o, 1.);
             s[i] = mix(a + dx*q.x + dy*q.y + twist*q.x*q.y, v.xy / v.z, t);
         }
-        return area(s[0] + 0.5, abs(s[1] - s[0]) + abs(s[2] - s[0]));
+        return pinned(s[0], s[1] - s[0], s[2] - s[0]);
     }
     return projective(p, true);
 }
@@ -649,10 +663,5 @@ fn warp(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let p = vec2<f32>(t + u.dst.xy) + 0.5;
-    var c = SAMPLE_COLOR(p);
-    if u.hdr == 0u {
-        let alpha = clamp(c.a, 0., 1.);
-        c = vec4(clamp(c.rgb, vec3(0.), vec3(alpha)), alpha);
-    }
-    textureStore(dst, t, c);
+    textureStore(dst, t, fx_stored(SAMPLE_COLOR(p), u.store));
 }

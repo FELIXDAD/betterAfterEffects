@@ -87,7 +87,7 @@ fn place_original(result:vec4<f32>,orig:vec4<f32>,placement:u32) -> vec4<f32> {
     var color = result;
     if placement == 1u { color = orig + result * (1.0-orig.a); }
     if placement == 2u { color = result + orig * (1.0-result.a); }
-    return in_range(color,u.args[2].z != 0.0);
+    return color;
 }
 
 // AE 26.2: the glow is the backdrop and the original the source of the Glow

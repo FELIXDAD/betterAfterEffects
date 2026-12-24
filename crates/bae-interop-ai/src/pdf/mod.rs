@@ -16,21 +16,24 @@
 //! Plain groups are not visible in a PDF (their items are written one by one)
 //! and neither are artboard names; the Illustrator bridge export has both.
 
-mod color;
-mod content;
-mod file;
+pub(crate) mod color;
+pub(crate) mod content;
+mod crypt;
+pub(crate) mod file;
 mod font;
+pub(crate) mod icc;
 mod lexer;
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use bae_model::BezierPath;
-use bae_vector::PaintKind;
 use bae_vector::kurbo::{Affine, Rect};
+use bae_vector::{FillRule, PaintKind};
 
 use crate::doc::{AiDocument, AiGroup, AiItem, AiLayer, Artboard, SourceFormat};
 use crate::error::Error;
+use crate::unlike::{Difference, Unlike};
 use content::{Clip, Drawn, DrawnKind, Interp, Warnings};
 use file::PdfFile;
 use lexer::{Dict, Obj, text_string};
@@ -102,7 +105,8 @@ pub(crate) fn read_pdf(name: &str, bytes: &[u8]) -> Result<AiDocument, Error> {
         artboards.push(board);
     }
     if images > 0 {
-        warnings.push(format!("{images} placed image(s) are not imported yet"));
+        let said = format!("{images} placed image(s) are not imported yet");
+        warnings.unlike(Difference::Image, said);
     }
     Ok(AiDocument {
         name: name.to_owned(),
@@ -112,6 +116,9 @@ pub(crate) fn read_pdf(name: &str, bytes: &[u8]) -> Result<AiDocument, Error> {
             SourceFormat::Pdf
         },
         artboards,
+        unlike: (warnings.1.into_iter())
+            .map(|what| Unlike::new(what, None))
+            .collect(),
         warnings: warnings.0,
     })
 }
@@ -402,20 +409,35 @@ fn merge_fill_stroke(drawn: Vec<Drawn>) -> Vec<Drawn> {
     out
 }
 
+/// Whether both draw the same outline; a closed one can start at another vertex and go the
+/// other way round (a rectangle's stroke does).
 fn same_geometry(a: &[BezierPath], b: &[BezierPath]) -> bool {
-    let close = |x: &[[f64; 2]], y: &[[f64; 2]]| {
-        x.len() == y.len()
-            && x.iter()
-                .zip(y)
-                .all(|(p, q)| (p[0] - q[0]).abs() < 1e-6 && (p[1] - q[1]).abs() < 1e-6)
+    let near = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).abs() < 1e-3 && (p[1] - q[1]).abs() < 1e-3;
+    let same = |p: &BezierPath, q: &BezierPath| {
+        let n = p.vertices.len();
+        let matches = |at: usize, back: bool| {
+            (0..n).all(|i| {
+                let j = if back { at + n - i } else { at + i } % n;
+                let (into, out) = if back {
+                    (q.out_tangents[j], q.in_tangents[j])
+                } else {
+                    (q.in_tangents[j], q.out_tangents[j])
+                };
+                near(p.vertices[i], q.vertices[j])
+                    && near(p.in_tangents[i], into)
+                    && near(p.out_tangents[i], out)
+            })
+        };
+        let mut starts = (0..n).filter(|&j| near(p.vertices[0], q.vertices[j]));
+        n == q.vertices.len()
+            && (matches(0, false)
+                || (q.closed && starts.any(|j| matches(j, false) || matches(j, true))))
     };
     a.len() == b.len()
         && a.iter().zip(b).all(|(p, q)| {
             let mut q = q.clone();
             content::close_if_coincident(&mut q);
-            close(&p.vertices, &q.vertices)
-                && close(&p.in_tangents, &q.in_tangents)
-                && close(&p.out_tangents, &q.out_tangents)
+            same(p, &q)
         })
 }
 
@@ -433,7 +455,11 @@ fn clip_groups(items: Vec<Drawn>, level: usize) -> Vec<AiItem> {
         match clip {
             Some(c) => {
                 let mut g = AiGroup::new(None);
-                g.clip = Some(c.paths.clone());
+                let mut paths = c.paths.clone();
+                if c.rule == FillRule::EvenOdd {
+                    crate::clip::nonzero(&mut paths);
+                }
+                g.clip = Some(paths);
                 let mut inner = clip_groups(drained, level + 1);
                 inner.reverse();
                 g.items = inner;
@@ -464,7 +490,7 @@ fn clip_groups(items: Vec<Drawn>, level: usize) -> Vec<AiItem> {
 fn convert(d: Drawn) -> AiItem {
     match d.kind {
         DrawnKind::Path(p) => AiItem::Path(p),
-        DrawnKind::Text(t) => AiItem::Text(t),
+        DrawnKind::Text(t) => AiItem::Text(*t),
         DrawnKind::Group {
             opacity,
             blend,

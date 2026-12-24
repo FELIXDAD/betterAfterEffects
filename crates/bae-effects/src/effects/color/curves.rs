@@ -3,7 +3,7 @@ use crate::catalog::DefBuilder;
 use crate::gpu::UniformWriter;
 use crate::target::{EffectTarget, TargetEffect};
 use bae_model::{EffectDef, ParamKind, Value};
-use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
+use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError};
 
 pub(super) const UNIFORM_BYTES: usize = SAMPLES + 5 * 2048;
 /// Where the curves' samples start.
@@ -109,6 +109,9 @@ impl Effect for Curves {
     fn def(&self) -> &EffectDef {
         &self.0
     }
+    fn keeps_opaque(&self, instance: &RenderEffect) -> bool {
+        CurveSettings::from_value(instance.param(1)).is_identity(4)
+    }
     fn render(
         &self,
         ctx: &mut EncodeContext<'_>,
@@ -152,12 +155,12 @@ impl Curves {
             return Ok(input.clone());
         }
         let input = crate::common::premultiplied(target, input)?;
-        let out = target.allocate(roi, input.pixel_scale)?;
+        let out = super::output(target, "apply_curves", roi, input.pixel_scale)?;
         // Two 16-bit samples per word keep all five 1024-entry curves inside
         // the portable 16 KiB uniform limit. No image pixels leave the GPU.
         let mut u = UniformWriter::with_size(UNIFORM_BYTES);
         u.i32s(0, &[roi.x0 - input.rect.x0, roi.y0 - input.rect.y0])
-            .u32(8, u32::from(p.float));
+            .u32(8, p.store() as u32);
         let mut active = 0;
         for ch in changed {
             active |= 1 << ch;

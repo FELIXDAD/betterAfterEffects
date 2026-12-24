@@ -11,7 +11,7 @@ fn kernel(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<Arc<gpu::Ker
         format,
         "bae.effects.scatterize",
         bae_gpu::wgsl!("scatter.wgsl"),
-        80,
+        96,
         1,
     )
 }
@@ -39,7 +39,7 @@ pub(super) fn render(
     let out = target.allocate(image_grid::pixel_rect(roi, grid), grid)?;
     let rt = gpu::runtime(target.gpu());
     let pipeline = kernel(&rt, target.format())?;
-    let mut u = UniformWriter::with_size(80);
+    let mut u = UniformWriter::with_size(96);
     image_grid::image_coords(&mut u, 0, input, grid);
     u.i32s(32, &image_grid::rect4(roi))
         .i32s(48, &image_grid::rect4(layer));
@@ -51,7 +51,8 @@ pub(super) fn render(
             p.f(3).to_radians() as f32,
         ],
     )
-    .u32(76, p.popup(4) as u32);
+    .u32(76, p.popup(4) as u32)
+    .u32(80, p.p.store() as u32);
     let group = rt.bind_group(
         &pipeline,
         &[

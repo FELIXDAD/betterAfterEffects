@@ -17,7 +17,7 @@ category = "Color Correction"
 implementation = "wgsl"
 ae_match_names = ["ADBE Tritone"]
 keywords = ["tritone", "tint", "shadows", "midtones", "highlights"]
-flags = ["pixel-independent"]
+flags = ["pixel-independent", "keeps-alpha"]
 shader = "shaders/tritone.wgsl"
 includes = ["shaders/tone_ramp.wgsl"]
 identity_when = "params.blend >= 100"
@@ -59,6 +59,7 @@ name = "CC Toner"
 category = "Color Correction"
 implementation = "wgsl"
 ae_match_names = ["CC Toner"]
+flags = ["keeps-alpha"]
 shader = "shaders/cc_toner.wgsl"
 includes = ["shaders/tone_ramp.wgsl"]
 

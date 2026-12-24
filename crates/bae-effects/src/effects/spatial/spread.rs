@@ -102,7 +102,7 @@ pub(super) fn encode(
     params: &EffectParams<'_>,
     input: &GpuImage,
 ) -> Result<Option<Givers>, RenderError> {
-    if input.alpha == ImageAlpha::Opaque || input.rect.is_empty() {
+    if params.input_opaque || input.alpha == ImageAlpha::Opaque || input.rect.is_empty() {
         return Ok(None);
     }
     let steps = if params.float || params.sixteen_bpc {

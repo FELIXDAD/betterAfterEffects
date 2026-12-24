@@ -10,7 +10,7 @@ use bae_model::{
     AttrSpec, BezierPath, FrameRate, LayerKind, PrimPath, PrimType, PrimView, Stage, StageEvent,
     Time, Value,
 };
-use glam::{DMat4, DVec3};
+use glam::{DMat4, DVec3, DVec4};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use rquickjs::Ctx;
@@ -19,9 +19,9 @@ use crate::curve::Curve;
 use crate::effect_params::Share;
 use crate::error::EvalError;
 use crate::evaluated::{
-    AssetInfo, CameraState, EvaluatedComp, EvaluatedEffect, EvaluatedLayer, EvaluatedMask,
+    AssetInfo, Attrs, CameraState, EvaluatedComp, EvaluatedEffect, EvaluatedLayer, EvaluatedMask,
     EvaluatedPrim, FrameBlending, LayerSource, LayerSwitches, LightFalloff, LightState, LightType,
-    ReadPrecomp, TrackMatte,
+    ReadPrecomp, TrackMatte, shared_name,
 };
 use crate::expr;
 use crate::schema::{
@@ -166,36 +166,35 @@ impl Prop {
         fallback: Value,
     ) -> Prop {
         match spec_of(view, attr) {
-            Some(spec) => Prop::from_spec(&spec, prim_type, view.path(), attr)
+            Some(spec) => Prop::from_spec(&spec, view, attr)
                 .unwrap_or_else(|| Prop::Static(default_of(prim_type, attr).unwrap_or(fallback))),
             None => Prop::Static(default_of(prim_type, attr).unwrap_or(fallback)),
         }
     }
 
-    fn from_spec(
-        spec: &AttrSpec,
-        prim_type: Option<&PrimType>,
-        prim: &PrimPath,
-        attr: &str,
-    ) -> Option<Prop> {
-        let base = Self::from_spec_no_expr(spec, prim_type, attr)
-            .or_else(|| default_of(prim_type, attr).map(Prop::Static));
-        match &spec.expression {
-            Some(e) if e.enabled && !e.source.trim().is_empty() => {
-                Some(Prop::Expr(Box::new(ExprProp {
-                    base: base.unwrap_or(Prop::Static(Value::Float(0.0))),
-                    source: e.source.as_str().into(),
-                    prim: prim.clone(),
-                    attr: attr.into(),
-                    range: schema::clamp_range(prim_type, attr),
-                    share: None,
-                    fast: crate::expr::fast::Fast::compile(&e.source),
-                    seed: crate::expr::seed_prefix(prim.as_str(), attr),
-                    settled: Settled::default(),
-                })))
-            }
-            _ => base,
+    /// `spec` as `attr` of `view`: its keyframes and expression within the
+    /// attribute's range ([`crate::value_range`]).
+    fn from_spec(spec: &AttrSpec, view: &PrimView<'_>, attr: &str) -> Option<Prop> {
+        let base = match Curve::new(&spec.keyframes, schema::curve_kind(attr, spec)) {
+            Some(curve) => Some(Prop::Curve(Box::new(curve))),
+            None => spec.value.clone().map(Prop::Static),
         }
+        .or_else(|| default_of(view.prim_type(), attr).map(Prop::Static));
+        let prop = match &spec.expression {
+            Some(e) if e.enabled && !e.source.trim().is_empty() => Prop::Expr(Box::new(ExprProp {
+                base: base.unwrap_or(Prop::Static(Value::Float(0.0))),
+                source: e.source.as_str().into(),
+                prim: view.path().clone(),
+                attr: attr.into(),
+                range: None,
+                share: None,
+                fast: crate::expr::fast::Fast::compile(&e.source),
+                seed: crate::expr::seed_prefix(view.path().as_str(), attr),
+                settled: Settled::default(),
+            })),
+            _ => base?,
+        };
+        Some(prop.counting(view, attr).within(view, attr))
     }
 
     /// With the keyframes of an effect's whole-number slider passing through the
@@ -230,13 +229,13 @@ impl Prop {
         }
     }
 
-    /// With what an effect's keyframes and expression give brought into the
-    /// parameter's range (AE 26.2.1).
+    /// With what the keyframes and the expression give brought into the
+    /// attribute's range (AE 26.2.1).
     fn within(self, view: &PrimView<'_>, attr: &str) -> Prop {
         if matches!(self, Prop::Static(_)) {
             return self;
         }
-        match crate::effect_params::range(view, attr) {
+        match crate::effect_params::value_range(view, attr) {
             Some(range) => self.clamped(range),
             None => self,
         }
@@ -252,21 +251,6 @@ impl Prop {
             }
             prop => prop,
         }
-    }
-
-    fn from_spec_no_expr(
-        spec: &AttrSpec,
-        prim_type: Option<&PrimType>,
-        attr: &str,
-    ) -> Option<Prop> {
-        if let Some(curve) = Curve::new(&spec.keyframes, schema::curve_kind(attr, spec)) {
-            let curve = match schema::clamp_range(prim_type, attr) {
-                Some((lo, hi)) => curve.with_clamp(lo, hi),
-                None => curve,
-            };
-            return Some(Prop::Curve(Box::new(curve)));
-        }
-        spec.value.clone().map(Prop::Static)
     }
 
     /// Value at `cx` (expressions applied when `cx.js` is set).
@@ -475,7 +459,10 @@ pub(crate) struct CompiledComp {
     pub(crate) motion_blur: MotionBlur,
     pub(crate) frame_blending: bool,
     pub(crate) advanced_3d: bool,
-    /// (Boxed: when some come, the others only move along.)
+    #[expect(
+        clippy::vec_box,
+        reason = "each is thousands of bytes: when some come, the others only move along"
+    )]
     pub(crate) layers: Vec<Box<CompiledLayer>>,
     /// Where each layer is in `layers`.
     places: Places,
@@ -641,7 +628,7 @@ pub(crate) struct CompiledEffect {
 pub(crate) struct CompiledPrim {
     pub(crate) path: PrimPath,
     pub(crate) prim_type: Option<PrimType>,
-    pub(crate) attrs: Vec<(String, Prop)>,
+    pub(crate) attrs: Vec<(Arc<str>, Prop)>,
     pub(crate) children: Vec<CompiledPrim>,
     /// Its evaluated form when nothing in it animates: every frame shares it
     /// (1000 shape layers used to rebuild every fill and path each frame).
@@ -904,6 +891,18 @@ pub fn assumed_end(layer: &PrimView<'_>) -> Option<Time> {
     bae_model::asset::interpreted_end(&item)
 }
 
+/// Where the source of `layer` ends: how long its comp or footage is.
+pub(crate) fn source_end(layer: &PrimView<'_>) -> Option<Time> {
+    let source = layer.value(l::SOURCE)?.as_prim_ref()?;
+    let item = layer.stage().prim(source)?;
+    let end = if item.is_a(&PrimType::COMP) {
+        comp_duration(&item)
+    } else {
+        bae_model::asset::item_duration(&item)?
+    };
+    (end > Time::ZERO).then_some(end)
+}
+
 fn comp_duration(view: &PrimView<'_>) -> Time {
     setting_time(view, &PrimType::COMP, c::DURATION).unwrap_or(Time::from_seconds(10.0))
 }
@@ -941,7 +940,7 @@ fn compile_comp(stage: &Stage, path: &PrimPath) -> Result<CompiledComp, EvalErro
     let places = places(&paths);
     let mut layers = Vec::with_capacity(paths.len());
     for path in &paths {
-        layers.push(compile_layer_at(stage, path, &places, duration)?);
+        layers.push(compile_layer_at(stage, path, &places, duration, None)?);
     }
     let deps = comp_deps(path, &layers);
     let (has_expressions, has_js_expressions) = expression_flags(&layers);
@@ -981,12 +980,13 @@ fn compile_comp(stage: &Stage, path: &PrimPath) -> Result<CompiledComp, EvalErro
 }
 
 /// Layer `path` of a comp whose layers are at `places` (top first), with its
-/// parent, light source and track matte resolved to layer indices.
+/// parent, light source and track matte resolved to layer indices. `before`: what is known of it.
 fn compile_layer_at(
     stage: &Stage,
     path: &PrimPath,
     places: &Places,
     duration: Time,
+    before: Option<Before<'_>>,
 ) -> Result<Box<CompiledLayer>, EvalError> {
     let mut unresolved = false;
     let mut index_of = |p: &PrimPath| {
@@ -997,7 +997,7 @@ fn compile_layer_at(
     let lv = stage
         .prim(path)
         .ok_or_else(|| EvalError::NoSuchPrim(path.clone()))?;
-    let mut layer = compile_layer(stage, &lv, duration);
+    let mut layer = compile_layer(stage, &lv, duration, before);
     // AE's Cinema 4D renderer shows an environment layer only in
     // reflections, which BAE does not draw: it is not seen.
     if setting_bool(&lv, &PrimType::LAYER, l::ENVIRONMENT_LAYER)
@@ -1051,21 +1051,66 @@ fn expression_flags(layers: &[Box<CompiledLayer>]) -> (bool, bool) {
     (flags().any(|f| f.0), flags().any(|f| f.1))
 }
 
-/// `comp` with the layers `dirty` compiled again from `stage`, the others
-/// kept, wherever they are in the comp now: layers that come (somebody else's
+/// A prim of a layer that changed: what it says, or (`true`) it came, went, moved or is another
+/// one now, with all that is in it.
+type Dirty = (PrimPath, bool);
+
+/// The contents a layer was compiled to, and what changed in it since. All else of them is used
+/// again: a drawing of a thousand groups is one layer, and a point moved in one of them, or one
+/// more, is not to cost what the drawing does.
+struct Before<'d> {
+    contents: Vec<CompiledPrim>,
+    changed: Changed<'d>,
+}
+
+#[derive(Default)]
+struct Changed<'d> {
+    /// The prims that changed, and all they are in.
+    holds: FxHashSet<&'d str>,
+    /// Those of which nothing is as it was.
+    whole: FxHashSet<&'d str>,
+}
+
+impl<'d> Before<'d> {
+    fn new(layer: &mut CompiledLayer, dirty: &[&'d Dirty]) -> Self {
+        let mut changed = Changed::default();
+        for (path, whole) in dirty {
+            changed.holds.extend(path.self_and_ancestors());
+            if *whole {
+                changed.whole.insert(path.as_str());
+            }
+        }
+        Before {
+            contents: std::mem::take(&mut layer.contents),
+            changed,
+        }
+    }
+}
+
+/// `comp` with the layers compiled again from `stage` in which something of `dirty` is, the
+/// others kept, wherever they are in the comp now: layers that come (somebody else's
 /// paste, by the piece) cost what they are, not what the comp is. `None` when
 /// a layer fails to compile: the caller compiles the whole comp.
 fn recompile_layers(
     stage: &Stage,
     mut comp: CompiledComp,
-    dirty: &[PrimPath],
+    dirty: &[Dirty],
 ) -> Option<CompiledComp> {
-    let dirty: FxHashSet<&PrimPath> = dirty.iter().collect();
+    let folder = comp.path.child(c::LAYERS).ok()?;
+    let mut layers: FxHashMap<PrimPath, Vec<&Dirty>> = FxHashMap::default();
+    for prim in dirty {
+        let layer = prim.0.child_of_holding(&folder)?;
+        layers.entry(layer).or_default().push(prim);
+    }
+    let dirty = layers;
     let paths = comp_layers(stage, &comp.path);
     if paths.iter().eq(comp.layers.iter().map(|l| &l.path)) {
-        for path in dirty {
+        for (path, changed) in &dirty {
             if let Some(&i) = comp.places.get(path) {
-                comp.layers[i] = compile_layer_at(stage, path, &comp.places, comp.duration).ok()?;
+                let before = Before::new(&mut comp.layers[i], changed);
+                comp.layers[i] =
+                    compile_layer_at(stage, path, &comp.places, comp.duration, Some(before))
+                        .ok()?;
             }
         }
     } else {
@@ -1080,14 +1125,19 @@ fn recompile_layers(
         let old = std::mem::replace(&mut comp.layers, Vec::with_capacity(paths.len()));
         let mut old: Vec<Option<Box<CompiledLayer>>> = old.into_iter().map(Some).collect();
         for path in &paths {
-            let from = was.get(path).filter(|_| !dirty.contains(path));
-            let kept = from
-                .and_then(|&from| old[from].take())
-                .filter(|l| !(grown && l.unresolved))
+            let mut known = was.get(path).and_then(|&from| old[from].take());
+            let before = match (dirty.get(path), &mut known) {
+                (Some(changed), Some(layer)) => Some(Before::new(layer, changed)),
+                _ => None,
+            };
+            let kept = known
+                .filter(|l| {
+                    before.is_none() && !dirty.contains_key(path) && !(grown && l.unresolved)
+                })
                 .and_then(|l| moved(l, &now));
             comp.layers.push(match kept {
                 Some(layer) => layer,
-                None => compile_layer_at(stage, path, &comp.places, comp.duration).ok()?,
+                None => compile_layer_at(stage, path, &comp.places, comp.duration, before).ok()?,
             });
         }
     }
@@ -1114,12 +1164,26 @@ fn moved(mut layer: Box<CompiledLayer>, now: &[Option<usize>]) -> Option<Box<Com
     Some(layer)
 }
 
-/// The layers of `comp` that `changes` changed, came, went or moved, for
-/// [`recompile_layers`]; `None` when they changed something else of it.
+/// The layers of `comp` that `changes` changed, came, went or moved; `None` when they changed
+/// something else of it.
 fn layers_to_compile(comp: &CompiledComp, changes: &[bae_model::Change]) -> Option<Vec<PrimPath>> {
-    use bae_model::Change;
     let folder = comp.path.child(c::LAYERS).ok()?;
     let mut out: Vec<PrimPath> = Vec::new();
+    for (path, _) in prims_to_compile(comp, changes)? {
+        let layer = path.child_of_holding(&folder)?;
+        if out.last() != Some(&layer) {
+            out.push(layer);
+        }
+    }
+    Some(out)
+}
+
+/// What `changes` changed in the layers of `comp`, for [`recompile_layers`]; `None` when they
+/// changed something else of it.
+fn prims_to_compile(comp: &CompiledComp, changes: &[bae_model::Change]) -> Option<Vec<Dirty>> {
+    use bae_model::Change;
+    let folder = comp.path.child(c::LAYERS).ok()?;
+    let mut out: Vec<Dirty> = Vec::new();
     for change in changes {
         if !comp.deps.touched_by(change) {
             continue;
@@ -1128,17 +1192,26 @@ fn layers_to_compile(comp: &CompiledComp, changes: &[bae_model::Change]) -> Opti
             Change::PrimMoved { from, .. } => Some(from),
             _ => None,
         };
+        let whole = !matches!(change, Change::AttrChanged { .. });
         for path in from.into_iter().chain([change.path()]) {
-            let layer = path.child_of_holding(&folder)?;
-            if out.last() != Some(&layer) {
-                out.push(layer);
+            path.child_of_holding(&folder)?;
+            if out
+                .last()
+                .is_none_or(|(last, w)| last != path || *w != whole)
+            {
+                out.push((path.clone(), whole));
             }
         }
     }
     Some(out)
 }
 
-fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> CompiledLayer {
+fn compile_layer(
+    stage: &Stage,
+    v: &PrimView<'_>,
+    comp_duration: Time,
+    before: Option<Before<'_>>,
+) -> CompiledLayer {
     let lt = &PrimType::LAYER;
     let ty = Some(lt);
     let kind = layer_kind(setting_str(v, lt, l::KIND).as_deref().unwrap_or("solid"));
@@ -1227,9 +1300,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
         CompiledSource::None => None,
     };
     let time_remap = setting_bool(v, lt, l::TIME_REMAP_ENABLED)
-        .then(|| {
-            spec_of(v, l::TIME_REMAP).and_then(|s| Prop::from_spec(&s, ty, v.path(), l::TIME_REMAP))
-        })
+        .then(|| spec_of(v, l::TIME_REMAP).and_then(|s| Prop::from_spec(&s, v, l::TIME_REMAP)))
         .flatten();
     let audio_levels = matches!(
         kind,
@@ -1237,26 +1308,14 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
     )
     .then(|| Prop::read(v, ty, l::AUDIO_LEVELS, Value::Vec2([0.0; 2])));
 
-    // Only an authored opinion counts here: without one, AE's per-kind default applies.
-    let auto_orient = match v.value(l::AUTO_ORIENT).and_then(Value::as_str) {
-        Some("along_path") => AutoOrient::AlongPath,
-        Some("towards_point_of_interest") => AutoOrient::Towards,
-        Some(_) => AutoOrient::Off,
-        // No opinion: two-node cameras and spot/parallel lights aim at their POI.
-        None => match kind {
-            LayerKind::Camera if setting_str(v, lt, cam::TYPE).as_deref() != Some("one_node") => {
-                AutoOrient::Towards
-            }
-            LayerKind::Light
-                if matches!(
-                    setting_str(v, lt, li::TYPE).as_deref(),
-                    Some("spot") | Some("parallel") | None
-                ) =>
-            {
-                AutoOrient::Towards
-            }
-            _ => AutoOrient::Off,
-        },
+    let said = |attr: &str| v.value(attr).and_then(Value::as_str);
+    // A light that shines all round does not turn, nor what is parented to it.
+    let turns =
+        kind != LayerKind::Light || matches!(said(li::TYPE), None | Some("spot" | "parallel"));
+    let auto_orient = match bae_model::schema::auto_orient(said) {
+        "along_path" => AutoOrient::AlongPath,
+        "towards_point_of_interest" if turns => AutoOrient::Towards,
+        _ => AutoOrient::Off,
     };
 
     let p = |attr: &str, fallback: Value| Prop::read(v, ty, attr, fallback);
@@ -1420,7 +1479,12 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
                     .to_owned(),
                 mode: setting_str(&mv, mt, mk::MODE).unwrap_or_else(|| "add".into()),
                 inverted: setting_bool(&mv, mt, mk::INVERTED),
-                shape: Prop::read(&mv, mty, mk::PATH, Value::Bezier(BezierPath::default())),
+                shape: Prop::read(
+                    &mv,
+                    mty,
+                    mk::PATH,
+                    Value::Bezier(BezierPath::default().into()),
+                ),
                 feather: Prop::read(&mv, mty, mk::FEATHER, Value::Vec2([0.0; 2])),
                 opacity: Prop::read(&mv, mty, mk::OPACITY, Value::Float(100.0)),
                 expansion: Prop::read(&mv, mty, mk::EXPANSION, Value::Float(0.0)),
@@ -1459,8 +1523,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
             .filter_map(|name| {
                 let id = name.strip_prefix(fx::PARAM_PREFIX)?;
                 let spec = spec_of(&ev, name)?;
-                let prop = Prop::from_spec(&spec, Some(et), &ep, name)?;
-                let prop = prop.counting(&ev, name).within(&ev, name);
+                let prop = Prop::from_spec(&spec, &ev, name)?;
                 Some((id.to_owned(), prop.shared(share(name))))
             })
             .collect();
@@ -1508,7 +1571,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
             children: stage
                 .children(&ep)
                 .into_iter()
-                .filter_map(|cp| compile_generic(stage, &cp, 0))
+                .filter_map(|cp| compile_generic(stage, &cp, 0, None))
                 .collect(),
             path: ep,
         })
@@ -1521,21 +1584,26 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
         bae_model::layer_styles::effective_styles(stage, v.path()).and_then(compile_effect);
     let trackers = child_prims(l::TRACKERS)
         .into_iter()
-        .filter_map(|cp| compile_generic(stage, &cp, 0))
+        .filter_map(|cp| compile_generic(stage, &cp, 0, None))
         .collect();
-    let contents: Vec<CompiledPrim> = child_prims(l::CONTENTS)
-        .into_iter()
-        .filter_map(|cp| compile_generic(stage, &cp, 0))
-        .collect();
+    let folder = lpath.child(l::CONTENTS).ok();
+    let known = before.filter(|b| {
+        let mut above = folder.iter().flat_map(PrimPath::self_and_ancestors);
+        !above.any(|p| b.changed.whole.contains(p))
+    });
+    let (known, changed) = known.map(|b| (b.contents, b.changed)).unzip();
+    let contents = compile_prims(
+        stage,
+        child_prims(l::CONTENTS),
+        0,
+        known.zip(changed.as_ref()),
+    );
     let text = (kind == LayerKind::Text)
-        .then(|| {
-            spec_of(v, l::TEXT_SOURCE)
-                .and_then(|s| Prop::from_spec(&s, ty, v.path(), l::TEXT_SOURCE))
-        })
+        .then(|| spec_of(v, l::TEXT_SOURCE).and_then(|s| Prop::from_spec(&s, v, l::TEXT_SOURCE)))
         .flatten();
     let mut text_animators: Vec<CompiledPrim> = child_prims(l::ANIMATORS)
         .into_iter()
-        .filter_map(|cp| compile_generic(stage, &cp, 0))
+        .filter_map(|cp| compile_generic(stage, &cp, 0, None))
         .collect();
     let live_selectors = prepare_selectors(&mut text_animators);
     let text_path = (kind == LayerKind::Text)
@@ -1607,7 +1675,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
         ),
         text_alignment: spec_of(v, l::TEXT_GROUPING_ALIGNMENT)
             .filter(|_| kind == LayerKind::Text)
-            .and_then(|s| Prop::from_spec(&s, ty, v.path(), l::TEXT_GROUPING_ALIGNMENT)),
+            .and_then(|s| Prop::from_spec(&s, v, l::TEXT_GROUPING_ALIGNMENT)),
         text_fill_and_stroke: bae_model::FillAndStroke::from_token(
             setting_str(v, lt, l::TEXT_FILL_AND_STROKE)
                 .as_deref()
@@ -1624,7 +1692,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
             .filter(|n| n.starts_with(bae_model::essential::OVERRIDE_PREFIX))
             .filter_map(|n| {
                 let spec = spec_of(v, n)?;
-                Some((n.to_owned(), Prop::from_spec(&spec, Some(lt), &lpath, n)?))
+                Some((n.to_owned(), Prop::from_spec(&spec, v, n)?))
             })
             .collect(),
         published,
@@ -1743,10 +1811,20 @@ fn holds(attr: &str) -> bool {
 
 /// Shape contents (and any other prim tree under a layer): every attribute compiled,
 /// children recursively (prim folders such as a group's `contents` are flattened in).
-fn compile_generic(stage: &Stage, path: &PrimPath, depth: usize) -> Option<CompiledPrim> {
+/// `before`: what it was compiled to, and what changed since.
+fn compile_generic(
+    stage: &Stage,
+    path: &PrimPath,
+    depth: usize,
+    before: Option<(CompiledPrim, &Changed<'_>)>,
+) -> Option<CompiledPrim> {
     if depth > 64 {
         return None;
     }
+    let before = match before {
+        Some((prim, changed)) if !changed.holds.contains(path.as_str()) => return Some(prim),
+        other => other.filter(|(_, changed)| !changed.whole.contains(path.as_str())),
+    };
     let v = stage.prim(path)?;
     let prim_type = v.prim_type().cloned();
     let mut names: Vec<&str> = v.attr_names();
@@ -1767,21 +1845,18 @@ fn compile_generic(stage: &Stage, path: &PrimPath, depth: usize) -> Option<Compi
         .into_iter()
         .filter_map(|name| {
             let prop = match spec_of(&v, name) {
-                Some(spec) => Prop::from_spec(&spec, prim_type.as_ref(), path, name)?,
+                Some(spec) => Prop::from_spec(&spec, &v, name)?,
                 None => Prop::Static(default_of(prim_type.as_ref(), name)?),
             };
             let prop = match prop {
                 Prop::Curve(c) if holds(name) => Prop::Curve(Box::new(c.held())),
                 prop => prop,
             };
-            Some((name.to_owned(), prop))
+            Some((shared_name(name), prop))
         })
         .collect();
-    let children = stage
-        .children(path)
-        .into_iter()
-        .filter_map(|cp| compile_generic(stage, &cp, depth + 1))
-        .collect();
+    let known = before.map(|(prim, changed)| (prim.children, changed));
+    let children = compile_prims(stage, stage.children(path), depth + 1, known);
     let mut prim = CompiledPrim {
         path: path.clone(),
         prim_type,
@@ -1792,6 +1867,44 @@ fn compile_generic(stage: &Stage, path: &PrimPath, depth: usize) -> Option<Compi
     };
     prim.fixed = prim.fixed_form();
     Some(prim)
+}
+
+/// The prims at `paths` ([`compile_generic`]).
+fn compile_prims(
+    stage: &Stage,
+    paths: Vec<PrimPath>,
+    depth: usize,
+    before: Option<(Vec<CompiledPrim>, &Changed<'_>)>,
+) -> Vec<CompiledPrim> {
+    let (known, changed) = before.unzip();
+    let mut known = known.unwrap_or_default();
+    // The same ones, as while something in one of thousands is dragged: the others stay where
+    // they are.
+    if let Some(changed) = changed
+        && known.iter().map(|p| &p.path).eq(&paths)
+    {
+        known.retain_mut(|prim| {
+            if !changed.holds.contains(prim.path.as_str()) {
+                return true;
+            }
+            let path = prim.path.clone();
+            let before = std::mem::replace(prim, CompiledPrim::nothing(path.clone()));
+            match compile_generic(stage, &path, depth, Some((before, changed))) {
+                Some(new) => {
+                    *prim = new;
+                    true
+                }
+                None => false,
+            }
+        });
+        return known;
+    }
+    let known = known.into_iter();
+    let mut known: FxHashMap<PrimPath, CompiledPrim> = known.map(|p| (p.path.clone(), p)).collect();
+    let paths = paths.iter();
+    paths
+        .filter_map(|p| compile_generic(stage, p, depth, known.remove(p).zip(changed)))
+        .collect()
 }
 
 /// `prims` evaluated, shared as is when none of them animates.
@@ -1814,7 +1927,7 @@ fn prepare_selectors(animators: &mut [CompiledPrim]) -> bool {
     for animator in animators {
         let mut live = false;
         for s in &mut animator.children {
-            let kind = s.attrs.iter().find_map(|(n, p)| match (n.as_str(), p) {
+            let kind = s.attrs.iter().find_map(|(n, p)| match (&**n, p) {
                 ("selector_type", Prop::Static(Value::Enum(k))) => Some(k.clone()),
                 _ => None,
             });
@@ -1826,7 +1939,7 @@ fn prepare_selectors(animators: &mut [CompiledPrim]) -> bool {
                     let expression = |s: &CompiledPrim, attr: &str| {
                         s.attrs
                             .iter()
-                            .position(|(n, p)| n == attr && matches!(p, Prop::Expr(_)))
+                            .position(|(n, p)| **n == *attr && matches!(p, Prop::Expr(_)))
                     };
                     if let Some(i) =
                         expression(s, "expression_amount").or_else(|| expression(s, "amount"))
@@ -1870,9 +1983,8 @@ fn finish_selectors(
                 let mut s = s.clone();
                 match ts::selector_type(&s) {
                     "wiggly" => {
-                        let mut attrs = (*s.attrs).clone();
-                        attrs.insert("time".into(), Value::Float(cx.lt.as_seconds()));
-                        s.attrs = Arc::new(attrs);
+                        let now = Value::Float(cx.lt.as_seconds());
+                        s.attrs.insert("time", now);
                     }
                     "expression" => {
                         let count = ts::unit_count(text, ts::based_on(&s));
@@ -1912,9 +2024,7 @@ fn finish_selectors(
                             .unwrap_or([100.0; 3]);
                             values.extend(value.map(|x| (x / 100.0).clamp(-1.0, 1.0)));
                         }
-                        let mut attrs = (*s.attrs).clone();
-                        attrs.insert("values".into(), Value::FloatList(values));
-                        s.attrs = Arc::new(attrs);
+                        s.attrs.insert("values", Value::FloatList(values));
                     }
                     _ => {}
                 }
@@ -1966,13 +2076,15 @@ impl CompiledComp {
 pub(crate) type Reuse = Vec<Option<EvaluatedLayer>>;
 
 impl CompiledComp {
-    /// Evaluates the comp at `time`. With `reuse`, the layers it does not
+    /// Evaluates the comp at `time`; `frame`: the time that says which layers
+    /// are on, another one for a shutter sample. With `reuse`, the layers it does not
     /// sample again are taken as they are, except what depends on other
     /// layers (visibility under solo, matrices, camera and light state),
     /// which is worked out for every layer as without it.
     pub(crate) fn evaluate(
         &self,
         time: Time,
+        frame: Time,
         comp_id: usize,
         js: Option<&Ctx<'_>>,
         reuse: Option<Reuse>,
@@ -2051,7 +2163,7 @@ impl CompiledComp {
                     lt,
                     js,
                 };
-                let active = layer.timing.is_active(time);
+                let active = layer.timing.is_active(frame);
                 let visible =
                     layer.switches.enabled && active && (!video_solo || layer.switches.solo);
                 let tf = sample_transform(layer, &cx);
@@ -2450,12 +2562,30 @@ impl CompiledComp {
         };
         out[i].transform = tf;
         out[i].local_matrix = local;
-        out[i].world_matrix = m;
+        // (What is parented to it follows the sheared one.)
+        out[i].world_matrix = match self.advanced_3d && three_d && !camera {
+            true => unsheared(m),
+            false => m,
+        };
         out[i].flat_matrix = flat;
         world[i] = Some(m);
         visiting.pop();
         m
     }
+}
+
+/// `m` as the Advanced 3D renderer places a layer (AE 26.2.1): one turned under a
+/// parent of uneven Scale is not sheared. Its x axis stays, y keeps what is across
+/// x, and z what is across both.
+fn unsheared(m: DMat4) -> DMat4 {
+    let [x, y, z] = [m.x_axis, m.y_axis, m.z_axis].map(DVec4::truncate);
+    let across = |v: DVec3, axis: DVec3| match axis.try_normalize() {
+        Some(axis) => v - axis * v.dot(axis),
+        None => v,
+    };
+    let y = across(y, x);
+    let z = across(across(z, x), y);
+    DMat4::from_cols(m.x_axis, y.extend(0.0), z.extend(0.0), m.w_axis)
 }
 
 fn sample_transform(layer: &CompiledLayer, cx: &Cx<'_, '_>) -> Transform {
@@ -2632,7 +2762,7 @@ fn sample_mask(m: &CompiledMask, cx: &Cx<'_, '_>) -> EvaluatedMask {
         mode: m.mode.clone(),
         inverted: m.inverted,
         shape: match m.shape.sample(cx) {
-            Value::Bezier(b) => b,
+            Value::Bezier(b) => Arc::unwrap_or_clone(b),
             _ => BezierPath::default(),
         },
         feather: match m.feather.sample(cx) {
@@ -2674,11 +2804,11 @@ fn sample_generic(p: &CompiledPrim, cx: &Cx<'_, '_>) -> EvaluatedPrim {
     EvaluatedPrim {
         path: p.path.clone(),
         prim_type: p.prim_type.clone(),
-        attrs: Arc::new(
+        attrs: Attrs::new(
             p.attrs
                 .iter()
                 .map(|(n, v)| (n.clone(), v.sample(cx)))
-                .collect::<BTreeMap<_, _>>(),
+                .collect(),
         ),
         children: p.children.iter().map(|c| sample_generic(c, cx)).collect(),
     }
@@ -2715,9 +2845,9 @@ pub struct Evaluator {
     /// this pass actually visits every expression on the requested frame.
     frame_reads: Option<crate::FrameReads>,
     comps: HashMap<PrimPath, Arc<CompiledComp>>,
-    /// Compiled comps of which only some layers changed since (those
-    /// layers): on next use only they are compiled again.
-    stale: HashMap<PrimPath, (Arc<CompiledComp>, Vec<PrimPath>)>,
+    /// Compiled comps of which only some layers changed since (what
+    /// changed in them): on next use only that is compiled again.
+    stale: HashMap<PrimPath, (Arc<CompiledComp>, Vec<Dirty>)>,
     /// Project settings and items for expressions (`colorDepth`, `footage()`);
     /// rebuilt after an edit of one, and when there are others.
     project: Option<Project>,
@@ -2827,18 +2957,29 @@ impl Evaluator {
         let mut stale = Vec::with_capacity(touched.len());
         for path in touched {
             let c = self.comps.remove(&path).expect("listed");
-            if let Some(dirty) = layers_to_compile(&c, changes) {
+            if let Some(dirty) = prims_to_compile(&c, changes) {
                 stale.push((path, (c, dirty)));
             }
         }
         self.stale
-            .retain(|_, (c, dirty)| match layers_to_compile(c, changes) {
+            .retain(|_, (c, dirty)| match prims_to_compile(c, changes) {
                 Some(more) => {
                     dirty.extend(more);
-                    // Kept to what it says, however long nobody looks.
-                    if dirty.len() > 2 * c.layers.len().max(64) {
+                    // Kept to what it says, however long nobody looks: of very many prims
+                    // only which layers they are in.
+                    let many = c.layers.len().max(512);
+                    if dirty.len() > 2 * many {
                         dirty.sort_unstable();
                         dirty.dedup();
+                        if dirty.len() > many {
+                            let folder = c.path.child(c::LAYERS).ok();
+                            let layer = |p: &PrimPath| p.child_of_holding(folder.as_ref()?);
+                            *dirty = dirty
+                                .iter()
+                                .filter_map(|(p, _)| Some((layer(p)?, true)))
+                                .collect();
+                            dirty.dedup();
+                        }
                     }
                     true
                 }
@@ -2871,24 +3012,31 @@ impl Evaluator {
         result.map(|out| (out, reads))
     }
 
-    /// Append one shutter sample to a frame's expression trace. Its time
-    /// and overrides belong to this instance of the nested composition.
-    pub fn evaluate_local_traced(
+    /// [`Self::evaluate_local`] at `time`, a shutter sample of the frame at
+    /// `frame`: things are where they are at the sample, and the cameras, lights
+    /// and layers are on that are at the frame, also where one starts or ends
+    /// within the shutter (AE 26.2.1). Appended to the frame's expression trace
+    /// `reads`; its time and overrides belong to this instance of the nested
+    /// composition.
+    pub fn evaluate_shutter(
         &mut self,
         stage: &Stage,
         comp: &PrimPath,
-        time: Time,
+        (time, frame): (Time, Time),
         instance: &[(&PrimPath, Time)],
-        reads: &mut crate::FrameReads,
+        reads: Option<&mut crate::FrameReads>,
     ) -> Result<EvaluatedComp, EvalError> {
+        let Some(reads) = reads else {
+            return self.evaluate_layers(stage, comp, (time, frame), instance);
+        };
         self.frame_reads = Some(std::mem::take(reads));
-        let result = self.evaluate_local(stage, comp, time, instance);
+        let result = self.evaluate_layers(stage, comp, (time, frame), instance);
         *reads = self.frame_reads.take().expect("trace installed");
         result
     }
 
-    /// Evaluate this composition's layers, cameras, lights and masks at a
-    /// shutter sample. Expressions and instance overrides still apply. The
+    /// Evaluate this composition's layers, cameras, lights and masks at
+    /// `time`. Expressions and instance overrides still apply. The
     /// renderer samples the child layers' motion in their own compositions,
     /// so a pre-comp source here carries its mapped time and no nested frame.
     /// `instance`: the pre-comp layers showing `comp` with their layer times,
@@ -2902,13 +3050,23 @@ impl Evaluator {
         time: Time,
         instance: &[(&PrimPath, Time)],
     ) -> Result<EvaluatedComp, EvalError> {
+        self.evaluate_layers(stage, comp, (time, time), instance)
+    }
+
+    fn evaluate_layers(
+        &mut self,
+        stage: &Stage,
+        comp: &PrimPath,
+        (time, frame): (Time, Time),
+        instance: &[(&PrimPath, Time)],
+    ) -> Result<EvaluatedComp, EvalError> {
         let compiled = if instance.is_empty() {
             self.compiled(stage, comp)?
         } else {
             self.instance(stage, comp, instance)?
         };
         let begin = self.frame_reads.as_ref().map_or(0, |r| r.samples.len());
-        let out = self.evaluate_compiled(stage, &compiled, time, None);
+        let out = self.evaluate_compiled(stage, &compiled, (time, frame), None);
         if !instance.is_empty()
             && let Some(frame) = &mut self.frame_reads
         {
@@ -3026,7 +3184,7 @@ impl Evaluator {
                 }
                 reuse
             });
-        let mut out = self.evaluate_compiled(stage, &compiled, time, reuse);
+        let mut out = self.evaluate_compiled(stage, &compiled, (time, time), reuse);
         self.evaluate_precomps(stage, comp, &mut out, &mut Vec::new());
         let out = Arc::new(out);
         if self.last.len() == KEPT_EVALUATIONS {
@@ -3048,13 +3206,13 @@ impl Evaluator {
         &mut self,
         stage: &Stage,
         compiled: &Arc<CompiledComp>,
-        time: Time,
+        (time, frame): (Time, Time),
         reuse: Option<Reuse>,
     ) -> EvaluatedComp {
         if compiled.has_expressions {
-            self.evaluate_with_expressions(stage, compiled, time, reuse)
+            self.evaluate_with_expressions(stage, compiled, (time, frame), reuse)
         } else {
-            compiled.evaluate(time, 0, None, reuse)
+            compiled.evaluate(time, frame, 0, None, reuse)
         }
     }
 
@@ -3391,7 +3549,7 @@ impl Evaluator {
         &mut self,
         stage: &Stage,
         compiled: &Arc<CompiledComp>,
-        time: Time,
+        (time, frame): (Time, Time),
         reuse: Option<Reuse>,
     ) -> EvaluatedComp {
         let (scope, id) = self.expression_scope(stage, compiled);
@@ -3401,7 +3559,7 @@ impl Evaluator {
             scope
         };
         let (mut out, result) = expr::with_scope(scope, || {
-            expr::with_js(|ctx| compiled.evaluate(time, id, Some(ctx), reuse))
+            expr::with_js(|ctx| compiled.evaluate(time, frame, id, Some(ctx), reuse))
         });
         if let Some(r) = result {
             if let Some(frame) = &mut self.frame_reads {
@@ -3489,11 +3647,8 @@ impl Evaluator {
         };
         let prim_type = view.prim_type();
         let prop = match with_overrides(&self.overrides, || spec_of(&view, attr)) {
-            Some(spec) => Prop::from_spec(&spec, prim_type, prim, attr).map(|prop| {
-                prop.counting(&view, attr)
-                    .within(&view, attr)
-                    .shared(crate::effect_params::share(&view, attr))
-            }),
+            Some(spec) => Prop::from_spec(&spec, &view, attr)
+                .map(|prop| prop.shared(crate::effect_params::share(&view, attr))),
             None => None,
         }
         .or_else(|| default_of(prim_type, attr).map(Prop::Static))
@@ -3539,10 +3694,8 @@ impl Evaluator {
         let spec = spec_of(&view, attr)?;
         spec.expression.as_ref().filter(|e| e.enabled)?;
         let (layer, comp) = enclosing_layer(stage, prim)?;
-        let prop = Prop::from_spec(&spec, view.prim_type(), prim, attr)?
-            .counting(&view, attr)
-            .within(&view, attr)
-            .shared(crate::effect_params::share(&view, attr));
+        let prop =
+            Prop::from_spec(&spec, &view, attr)?.shared(crate::effect_params::share(&view, attr));
         let (_, result) =
             self.run_expression_attribute(stage, &comp, &layer, prim, attr, time, &prop, false);
         result?
@@ -3678,6 +3831,18 @@ impl crate::FrameReads {
 // ---------------------------------------------------------------------------
 
 impl CompiledPrim {
+    /// In place of one that is being compiled again.
+    fn nothing(path: PrimPath) -> Self {
+        CompiledPrim {
+            path,
+            prim_type: None,
+            attrs: Vec::new(),
+            children: Vec::new(),
+            fixed: None,
+            selector_expr: None,
+        }
+    }
+
     /// The prim at `path` (this one or one below it).
     pub(crate) fn find_prim(&self, path: &str) -> Option<&CompiledPrim> {
         if self.path.as_str() == path {
@@ -3690,7 +3855,7 @@ impl CompiledPrim {
     pub(crate) fn static_str(&self, attr: &str) -> Option<&str> {
         self.attrs
             .iter()
-            .find(|(n, _)| n == attr)
+            .find(|(n, _)| **n == *attr)
             .and_then(|(_, p)| match p {
                 Prop::Static(Value::String(s) | Value::Enum(s)) => Some(s.as_str()),
                 _ => None,
@@ -3699,7 +3864,8 @@ impl CompiledPrim {
 
     fn find(&self, prim: &str, attr: &str) -> Option<&Prop> {
         if self.path.as_str() == prim {
-            return self.attrs.iter().find(|(n, _)| n == attr).map(|(_, p)| p);
+            let mut attrs = self.attrs.iter();
+            return attrs.find(|(n, _)| **n == *attr).map(|(_, p)| p);
         }
         self.children.iter().find_map(|c| c.find(prim, attr))
     }
@@ -3723,11 +3889,11 @@ impl CompiledPrim {
                 Prop::Static(v) => Some((n.clone(), v.clone())),
                 _ => None,
             })
-            .collect::<Option<BTreeMap<_, _>>>()?;
+            .collect::<Option<Vec<_>>>()?;
         Some(EvaluatedPrim {
             path: self.path.clone(),
             prim_type: self.prim_type.clone(),
-            attrs: Arc::new(attrs),
+            attrs: Attrs::new(attrs),
             children: fixed_list(&self.children)?,
         })
     }
@@ -3811,7 +3977,7 @@ impl CompiledLayer {
                     .or_else(|| {
                         self.essential
                             .iter()
-                            .find(|(n, _)| n == attr)
+                            .find(|(n, _)| **n == *attr)
                             .map(|(_, p)| p)
                     }),
             };

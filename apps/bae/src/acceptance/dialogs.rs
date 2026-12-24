@@ -250,6 +250,33 @@ fn color_picker_from_the_background_swatch() {
     assert_eq!(info.bg_color, [1.0, 128.0 / 255.0, 0.0, 1.0]);
 }
 
+/// Project Settings, Video Rendering and Effects: Mercury Software Only is
+/// the project's, and shown when the dialog opens again.
+#[test]
+fn a_project_can_do_without_the_gpu() {
+    use egui::accesskit::Role;
+    const SOFTWARE: &str = "Mercury Software Only";
+    let gpu = if cfg!(target_os = "macos") {
+        "Mercury GPU Acceleration (Metal)"
+    } else {
+        "Mercury GPU Acceleration (DirectX)"
+    };
+    let mut h = gui();
+    for (now, next) in [(gpu, SOFTWARE), (SOFTWARE, gpu)] {
+        let keys = Modifiers::COMMAND | Modifiers::ALT | Modifiers::SHIFT;
+        key(&mut h, keys, Key::K);
+        assert!(find_text(&h, now).is_some(), "{now}");
+        h.get_by_role_and_label(Role::ComboBox, "Use:").click();
+        settle(&mut h);
+        h.get_by_role_and_label(Role::Button, next).click();
+        settle(&mut h);
+        click_label(&mut h, "OK");
+        assert!(!dialog_open(&h));
+        let software = bae_motion::project_settings::software_only(h.state().stage());
+        assert_eq!(software, next == SOFTWARE);
+    }
+}
+
 /// The open Solid Settings dialog's values (name, width, height).
 fn solid_dialog(h: &Ui) -> Option<(String, u32, u32)> {
     let dialogs = h.state().app.resource::<bae_ui_motion::SharedDialogs>()?;

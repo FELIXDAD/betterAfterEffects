@@ -6,6 +6,8 @@ struct Map {
     size: vec2u,
     property: u32,
     straight: u32,
+    // How many whole numbers to one, or 0.
+    steps: f32,
 }
 @group(0) @binding(0) var<uniform> u: Map;
 @group(0) @binding(1) var src: texture_2d<f32>;
@@ -26,6 +28,12 @@ fn share(k: i32, t: f32, r: f32) -> f32 {
     return max(1.0 - abs(at + 0.5 - (t + 0.5) * r), 0.0);
 }
 
+// A share of each channel, less what is past the last whole number.
+fn mixed(c: vec3f, shares: vec3f) -> f32 {
+    if u.steps == 0.0 { return dot(c, shares); }
+    return floor(dot(floor(c * u.steps + 0.5), shares) + 0.002) / u.steps;
+}
+
 // Luminance and Lightness count what is transparent as dark, the others do not; where
 // the picture is a surface (`straight`) none does.
 fn cc_property(c: vec4f) -> f32 {
@@ -37,11 +45,11 @@ fn cc_property(c: vec4f) -> f32 {
         case 2u: { return own.g; }
         case 3u: { return own.b; }
         case 4u: { return c.a; }
-        case 6u: { return dot(seen, vec3f(1.0 / 3.0)); }
+        case 6u: { return mixed(seen, vec3f(1.0 / 3.0)); }
         // (What is off by the last bits is still grey.)
         case 7u: { return select(0.0, fx_hsl(own).x, spread > 0.001); }
         case 8u: { return spread; }
-        default: { return dot(seen, vec3f(0.3039, 0.5298, 0.1663)); }
+        default: { return mixed(seen, vec3f(0.3039, 0.5298, 0.1663)); }
     }
 }
 

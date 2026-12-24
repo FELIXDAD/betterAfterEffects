@@ -6,5 +6,5 @@ fn vr_sphere_to_plane(@builtin(global_invocation_id) id: vec3u) {
     let size = rect_size(frame.output_rect);
     let ray = normalize(vec3f(uv.x,-uv.y*size.y/size.x,1));
     let angles = vec3f(params.projection_tilt_x_axis,params.projection_pan_y_axis,params.projection_roll_z_axis);
-    bae_store(p,read_projection(rotate_ray(ray,angles,params.invert_rotation != 0u),params.input_format,90.0));
+    bae_store(p,bae_depth_clamp(read_projection(rotate_ray(ray,angles,params.invert_rotation != 0u),params.input_format,90.0)));
 }

@@ -2,7 +2,8 @@
 //! (`bae_aex_host::ipc`). `bae-aex-runner describe <plugin>` prints what a
 //! plug-in's effects are and the parameters they set up; `bae-aex-runner
 //! try <plugin>` checks that BAE registers each effect and renders a test
-//! frame with it; `bae-aex-runner
+//! frame with it (`--frames 3840x2160x20`: how long each of 20 takes); `bae-aex-runner use`
+//! (development builds) uses plug-ins as a person does (`bae_aex_runner::using`); `bae-aex-runner
 //! scan`, the effects BAE finds in AE's plug-in folders.
 
 use std::collections::HashMap;
@@ -13,10 +14,12 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use bae_aex_host::ipc::{
-    Depth, DialogAction, EffectInfo, FrameContext, FrameLayout, FrameTime, IDENTITY, Kept,
-    KeptData, LayerInfo, LayerKind, Rect, Reply, Request,
+    CompInfo, CompLayer, Depth, DialogAction, EffectInfo, FrameContext, FrameLayout, FrameTime,
+    IDENTITY, Kept, KeptData, LayerFacts, LayerInfo, LayerKind, LayerStream, Pcm, Rect, Reply,
+    Request, Sound, SoundAsk, SourceItem, WORLD_SLACK,
 };
 use bae_aex_host::params::ParamValue;
+use bae_aex_host::pipl::PluginKind;
 use bae_aex_runner::eprintln;
 use bae_aex_runner::host::{
     Asks, Editors, Instance, Module, Pick, When, World, corner_to_world, layer_corner, moved_point,
@@ -31,6 +34,8 @@ use bae_ipc::{protocol_output, read_message, write_message};
 fn failure(e: bae_aex_runner::host::Error) -> Reply {
     match e {
         bae_aex_runner::host::Error::NeedsLayers(what) => Reply::NeedsLayers(what),
+        bae_aex_runner::host::Error::NeedsTimes => Reply::NeedsTimes,
+        bae_aex_runner::host::Error::NeedsSounds(asks) => Reply::NeedsSounds(asks),
         e if e.cancelled() => Reply::Cancelled,
         e => Reply::Failed(e.to_string()),
     }
@@ -47,10 +52,27 @@ fn main() {
     let code = match &args[..] {
         [] => serve(),
         [command, plugin] if command == "describe" => describe_cli(Path::new(plugin)),
-        [command, plugin] if command == "try" => try_cli(Path::new(plugin)),
+        [command, plugin] if command == "try" => try_cli(Path::new(plugin), &Trial::default()),
+        [command, flag, frames, plugin] if command == "try" && flag == "--frames" => {
+            match Trial::parse(frames) {
+                Some(trial) => try_cli(Path::new(plugin), &trial),
+                None => {
+                    eprintln!("--frames is <width>x<height>x<number of frames>");
+                    1
+                }
+            }
+        }
+        // On a 3D layer (of a comp without a camera).
+        [command, flag, plugin] if command == "try" && flag == "--3d" => {
+            let deep = Trial {
+                deep: true,
+                ..Trial::default()
+            };
+            try_cli(Path::new(plugin), &deep)
+        }
         [command, flag, plugin] if command == "try" && flag == "--discover" => {
             bae_aex_runner::discover();
-            let code = try_cli(Path::new(plugin));
+            let code = try_cli(Path::new(plugin), &Trial::default());
             println!("Functions BAE does not provide yet, as first called (calls):");
             for (call, n) in bae_aex_runner::discovered() {
                 println!("  {call} ({n})");
@@ -58,9 +80,20 @@ fn main() {
             code
         }
         [command] if command == "scan" => scan_cli(),
+        #[cfg(debug_assertions)]
+        [command, flag, plugin, effect, from, only @ ..] if command == "use" && flag == "--one" => {
+            use bae_aex_runner::using::{Only, one};
+            let number = |text: &str| text.parse().unwrap_or(0);
+            let only = only.first().and_then(|only| Only::read(only));
+            one(Path::new(plugin), number(effect), number(from), only, end)
+        }
+        #[cfg(debug_assertions)]
+        [command, args @ ..] if command == "use" => bae_aex_runner::using::every(args),
         _ => {
             eprintln!(
-                "usage: bae-aex-runner [describe <plugin> | try [--discover] <plugin> | scan]"
+                "usage: bae-aex-runner [describe <plugin> | \
+                 try [--discover | --3d | --frames <width>x<height>x<n>] <plugin> | \
+                 use [--jobs <n>] [--out <folder>] [--only <text>] [--narrow] [<plugin>...] | scan]"
             );
             1
         }
@@ -182,8 +215,46 @@ fn describe_cli(path: &Path) -> u8 {
     }
 }
 
-/// A 64 × 64 grey frame at `depth`, opaque.
-fn grey(depth: Depth) -> Vec<u8> {
+/// What `try` renders.
+struct Trial {
+    size: [u32; 2],
+    frames: i32,
+    /// The layer is a 3D one.
+    deep: bool,
+}
+
+impl Default for Trial {
+    fn default() -> Self {
+        Trial {
+            size: [64, 64],
+            frames: 1,
+            deep: false,
+        }
+    }
+}
+
+impl Trial {
+    fn parse(said: &str) -> Option<Self> {
+        let mut n = said.split('x').map(|n| n.parse().ok().filter(|n| *n > 0));
+        let trial = Trial {
+            size: [n.next()??, n.next()??],
+            frames: n.next()??.try_into().ok()?,
+            deep: false,
+        };
+        n.next().is_none().then_some(trial)
+    }
+}
+
+/// `len` zeroed bytes with [`WORLD_SLACK`] more after them in the same
+/// memory, as AE's worlds and BAE's frame memory have.
+fn with_slack(len: usize) -> Vec<u8> {
+    let mut v = Vec::with_capacity(len + WORLD_SLACK);
+    v.resize(len, 0);
+    v
+}
+
+/// A grey frame at `depth`, opaque.
+fn grey(depth: Depth, [w, h]: [u32; 2]) -> Vec<u8> {
     let pixel: Vec<u8> = match depth {
         Depth::Eight => vec![255, 128, 128, 128],
         Depth::Sixteen => [32768u16, 16384, 16384, 16384]
@@ -195,13 +266,18 @@ fn grey(depth: Depth) -> Vec<u8> {
             .flat_map(|v| v.to_ne_bytes())
             .collect(),
     };
-    pixel.repeat(64 * 64)
+    let mut v = with_slack(depth.world_bytes(w, h));
+    for p in v.chunks_exact_mut(pixel.len()) {
+        p.copy_from_slice(&pixel);
+    }
+    v
 }
 
-/// Loads each effect of `path` and renders a grey 64 × 64 frame with its
-/// defaults at every depth it supports; says what worked. What the plug-in
+/// Loads each effect of `path` and renders grey frames, one of 64 × 64 unless `trial`
+/// says otherwise, with its defaults at every depth it supports; says what worked. What the plug-in
 /// asked for that the runner does not give goes to stderr.
-fn try_cli(path: &Path) -> u8 {
+fn try_cli(path: &Path, trial: &Trial) -> u8 {
+    let [w, h] = trial.size;
     let file = match read_plugin(path) {
         Ok(f) => f,
         Err(e) => {
@@ -221,18 +297,28 @@ fn try_cli(path: &Path) -> u8 {
             in_point: 0.0,
             out_point: 10.0,
             stretch: 1.0,
+            draft: false,
+            pixel_aspect: 1.0,
+            duration: 10.0,
             adjustment: false,
-            three_d: false,
-            bounds: [0.0, 0.0, 64.0, 64.0],
+            three_d: trial.deep,
+            solid: false,
+            bounds: [0.0, 0.0, f64::from(w), f64::from(h)],
             comp_background: [0.0, 0.0, 0.0],
             to_world: Some(IDENTITY),
             kind: LayerKind::Av,
             id: 1,
         },
         linear: false,
+        asked: None,
     };
     let mut failed = false;
-    for i in 0..file.effects.len() {
+    for (i, found) in file.effects.iter().enumerate() {
+        if found.kind != PluginKind::Effect {
+            // Its entry point takes other arguments than an effect's.
+            println!("{}: not an effect; BAE does not load it", found.name);
+            continue;
+        }
         let loading = std::time::Instant::now();
         let module = match Module::load(path, i) {
             Ok(m) => m,
@@ -260,7 +346,12 @@ fn try_cli(path: &Path) -> u8 {
             println!("  BAE does not register it: {e}");
             failed = true;
         }
-        let mut instance = match module.render_instance(0, &when, [64, 64], &Kept::default()) {
+        let mut instance = match module.render_instance(
+            0,
+            &when,
+            trial.size.map(|n| n as i32),
+            &Kept::default(),
+        ) {
             Ok(i) => i,
             Err(e) => {
                 println!("  {e}");
@@ -269,6 +360,7 @@ fn try_cli(path: &Path) -> u8 {
             }
         };
         let values = vec![ParamValue::None; module.params().len()];
+        let (comp, context) = one_layer(&when, module.descriptor.match_name.as_str(), trial.size);
         let mut depths = vec![Depth::Eight];
         if caps.deep_color {
             depths.push(Depth::Sixteen);
@@ -277,93 +369,137 @@ fn try_cli(path: &Path) -> u8 {
             depths.push(Depth::Float);
         }
         for depth in depths {
-            let rendering = std::time::Instant::now();
-            let input_rect = Rect::sized(64, 64);
-            let rendered = module
-                .bounds(
+            let input_rect = Rect::sized(w, h);
+            let mut context = context.clone();
+            // The frame, and how long the plug-in took for it.
+            let mut frame = |time: i32, context: &FrameContext| {
+                let mut when = when;
+                when.at.time = time;
+                let asked = std::time::Instant::now();
+                let pre = module.bounds(
                     &mut instance,
                     &when,
                     &values,
                     input_rect,
                     None,
                     depth,
-                    &[],
-                    &FrameContext::default(),
-                )
-                .and_then(|pre| {
-                    let bounds = pre.bounds;
-                    // The layer at the other times it asks for (BAE renders
-                    // them first): here the same grey frame.
-                    let mut other_pixels: Vec<Vec<u8>> =
-                        pre.times.iter().map(|_| grey(depth)).collect();
-                    let mut others: Vec<_> = pre
-                        .times
-                        .iter()
-                        .zip(other_pixels.iter_mut())
-                        .map(|((param, t), p)| {
-                            (
-                                *param,
-                                *t,
-                                World {
-                                    width: 64,
-                                    height: 64,
-                                    depth,
-                                    origin: [0, 0],
-                                    pixels: p,
-                                },
-                            )
-                        })
-                        .collect();
-                    let mut pixels = grey(depth);
-                    let mut out = vec![
-                        0;
-                        bounds.width() as usize
-                            * bounds.height() as usize
-                            * depth.pixel_bytes()
-                    ];
-                    module
-                        .render(
-                            &mut instance,
-                            &when,
-                            &values,
-                            &mut World {
-                                width: 64,
-                                height: 64,
-                                depth,
-                                origin: [0, 0],
-                                pixels: &mut pixels,
-                            },
-                            &mut others,
-                            &mut [],
-                            &[],
-                            &FrameContext::default(),
-                            &mut World {
-                                width: bounds.width(),
-                                height: bounds.height(),
-                                depth,
-                                origin: [bounds.left, bounds.top],
-                                pixels: &mut out,
-                            },
-                        )
-                        .map(|()| (bounds, pre.times.len()))
-                });
-            match rendered {
-                Ok((b, times)) => println!(
-                    "  {depth:?}: rendered {}×{} at ({}, {}){} in {}",
-                    b.width(),
-                    b.height(),
-                    b.left,
-                    b.top,
-                    if times > 0 {
-                        format!(", with the layer at {times} other times")
-                    } else {
-                        String::new()
-                    },
-                    seconds(rendering)
-                ),
-                Err(e) => {
-                    println!("  {depth:?}: {e}");
-                    failed = true;
+                    &comp,
+                    context,
+                );
+                let took = asked.elapsed();
+                let pre = match pre {
+                    Ok(pre) => pre,
+                    Err(e) => return (Err(e), took),
+                };
+                // The layer at the other times it asks for (BAE renders them first):
+                // here the same grey frame.
+                let grey = || grey(depth, trial.size);
+                let mut other_pixels: Vec<Vec<u8>> = pre.times.iter().map(|_| grey()).collect();
+                let world = |pixels| World {
+                    width: w,
+                    height: h,
+                    depth,
+                    origin: [0, 0],
+                    pixels,
+                };
+                let mut others: Vec<_> = pre
+                    .times
+                    .iter()
+                    .zip(&mut other_pixels)
+                    .map(|((param, t), p)| (*param, *t, world(p)))
+                    .collect();
+                let (mut pixels, b) = (grey(), pre.bounds);
+                let mut out = with_slack(depth.world_bytes(b.width(), b.height()));
+                let mut output = World {
+                    width: b.width(),
+                    height: b.height(),
+                    depth,
+                    origin: [b.left, b.top],
+                    pixels: &mut out,
+                };
+                let drawing = std::time::Instant::now();
+                let drawn = module.render(
+                    &mut instance,
+                    &when,
+                    &values,
+                    &mut world(&mut pixels),
+                    &mut others,
+                    &mut [],
+                    &comp,
+                    context,
+                    &mut output,
+                );
+                let took = took + drawing.elapsed();
+                // Plug-ins read their input and do not write it (unless they
+                // say so): BAE may hand the same input again unconverted.
+                if drawn.is_ok() && pixels != grey() {
+                    let changed = pixels.iter().zip(grey()).filter(|(a, b)| **a != *b).count();
+                    println!("  {depth:?}: the plug-in wrote into its input ({changed} bytes)");
+                }
+                (drawn.map(|()| (b, pre.times.len())), took)
+            };
+            let (mut again, mut took) = (0, Vec::new());
+            let mut shown = String::new();
+            let (mut idled, started) = (0, std::time::Instant::now());
+            for time in 0..trial.frames {
+                let mut spent = std::time::Duration::ZERO;
+                let drawn = loop {
+                    match frame(time, &context) {
+                        // Known from now on: BAE draws it again, too.
+                        (Err(bae_aex_runner::host::Error::NeedsTimes), t) => {
+                            (spent, again) = (spent + t, again + 1);
+                        }
+                        (Err(bae_aex_runner::host::Error::NeedsSounds(asks)), t) => {
+                            context.sounds.extend(asks.into_iter().map(hum));
+                            (spent, again) = (spent + t, again + 1);
+                        }
+                        // It works on it in the time AE gives it between frames.
+                        (Err(e), t)
+                            if e.cancelled()
+                                && bae_aex_runner::has_idle_hooks()
+                                && started.elapsed() < WORKING =>
+                        {
+                            let mut none = |_: &str| Err("there is no project here".to_owned());
+                            bae_aex_runner::idle(context.comp.clone(), 1, &mut none);
+                            std::thread::sleep(std::time::Duration::from_millis(50));
+                            (spent, idled) = (spent + t, idled + 1);
+                        }
+                        (drawn, t) => {
+                            spent += t;
+                            break drawn;
+                        }
+                    }
+                };
+                match drawn {
+                    Ok((b, times)) => {
+                        took.push(spent.as_secs_f64() * 1000.0);
+                        shown = format!("rendered {}×{}", b.width(), b.height());
+                        shown += &format!(" at ({}, {})", b.left, b.top);
+                        if times > 0 {
+                            shown += &format!(", with the layer at {times} other times");
+                        }
+                    }
+                    Err(e) => {
+                        println!("  {depth:?}: {e}");
+                        failed = true;
+                        break;
+                    }
+                }
+            }
+            if idled > 0 {
+                println!(
+                    "    cancelled {idled} times in {:.1} s, with idle time in between",
+                    started.elapsed().as_secs_f64()
+                );
+            }
+            if let [first, rest @ ..] = &mut took[..] {
+                rest.sort_by(f64::total_cmp);
+                println!("  {depth:?}: {shown} in {:.2} s", *first / 1000.0);
+                if let Some(middle) = rest.get(rest.len() / 2) {
+                    println!(
+                        "    the next {}: {middle:.1} ms each; {again} drawn again",
+                        rest.len()
+                    );
                 }
             }
         }
@@ -379,6 +515,9 @@ fn try_cli(path: &Path) -> u8 {
             }
         });
         let setting_down = std::time::Instant::now();
+        if i + 1 == file.effects.len() {
+            bae_aex_runner::ending();
+        }
         module.forget(instance);
         drop(module);
         let _ = done.send(());
@@ -388,10 +527,131 @@ fn try_cli(path: &Path) -> u8 {
     if failed { 1 } else { 0 }
 }
 
+/// What BAE says of an untouched solid of that size (its AEGP layer streams).
+fn solid_streams(size: [u32; 2]) -> Vec<LayerStream> {
+    let [x, y] = size.map(|n| f64::from(n) / 2.0);
+    let one = |v: f64| [v, 0.0, 0.0, 0.0];
+    let transform = [
+        (0, [x, y, 0.0, 0.0]),
+        (1, [x, y, 0.0, 0.0]),
+        (2, [100.0, 100.0, 100.0, 0.0]),
+        (3, one(0.0)),
+        (4, one(100.0)),
+        (8, one(0.0)),
+        (9, one(0.0)),
+        (10, one(0.0)),
+    ];
+    // Accepts shadows, accepts lights, ambient … metal.
+    let material = [1.0, 1.0, 100.0, 50.0, 50.0, 5.0, 0.0, 0.0, 100.0];
+    let material = (22..).zip(material.map(one));
+    (transform.into_iter().chain(material))
+        .map(|(which, value)| LayerStream {
+            which,
+            value,
+            animated: false,
+            expression: None,
+        })
+        .collect()
+}
+
+/// The comp of `try`: one solid of the size of the picture with the effect, as
+/// BAE says it, so that a plug-in that asks about its comp gets as far as in BAE.
+fn one_layer(
+    when: &When,
+    effect: &str,
+    [width, height]: [u32; 2],
+) -> (Vec<CompLayer>, FrameContext) {
+    let l = when.layer;
+    let layer = CompLayer {
+        id: l.id,
+        start: l.start,
+        in_point: l.in_point,
+        out_point: l.out_point,
+        stretch: l.stretch,
+        adjustment: false,
+        three_d: l.three_d,
+        kind: l.kind,
+        to_world: l.to_world,
+        effects: vec![effect.to_owned()],
+        streams: solid_streams([width, height]),
+        facts: Some(LayerFacts {
+            name: "solid".into(),
+            blend: "normal".into(),
+            enabled: true,
+            active: true,
+            audio: true,
+            effects: true,
+            frame_blending: "off".into(),
+            auto_orient: "off".into(),
+            quality: "best".into(),
+            source: Some(SourceItem {
+                id: 2,
+                kind: "solid".into(),
+                name: "solid".into(),
+                size: [width, height],
+                frame_rate: [when.at.scale, when.at.step.max(1) as u32],
+                pixel_aspect: 1.0,
+                has_video: true,
+                ..SourceItem::default()
+            }),
+            ..LayerFacts::default()
+        }),
+        tree: None,
+        text_outlines: Vec::new(),
+        nested: None,
+        definitions: Vec::new(),
+        keys: None,
+    };
+    let comp = CompInfo {
+        id: 3,
+        name: "comp".into(),
+        width,
+        height,
+        pixel_aspect: 1.0,
+        frame_rate: [when.at.scale, when.at.step.max(1) as u32],
+        duration: l.out_point,
+        background: l.comp_background,
+        work_area: [0.0, l.out_point],
+        display_start: 0.0,
+        shutter: [180.0, -90.0],
+        motion_blur: false,
+        motion_blur_samples: 16,
+        motion_blur_adaptive_limit: 128,
+        frame_blending: false,
+        draft_3d: false,
+        hide_shy_layers: false,
+        preserve_resolution: false,
+        preserve_frame_rate: false,
+        downsample: 1,
+        label: 15,
+        comment: String::new(),
+    };
+    let context = FrameContext {
+        comp: Some(comp),
+        ..FrameContext::default()
+    };
+    (vec![layer], context)
+}
+
 /// Time since `start`, for people.
 fn seconds(start: std::time::Instant) -> String {
     format!("{:.2} s", start.elapsed().as_secs_f64())
 }
+
+/// A layer's sound for `try`: a hum of 220 Hz.
+fn hum(ask: SoundAsk) -> Sound {
+    let samples = ask.samples();
+    let step = 220.0 * std::f64::consts::TAU / f64::from(ask.rate.max(1));
+    let wave = (0..samples).map(|i| (i as f64 * step).sin() as f32 * 0.5);
+    Sound {
+        ask,
+        samples,
+        pcm: Pcm(wave.flat_map(|v| [v, v]).collect()),
+    }
+}
+
+/// How long `try` lets an effect work on a frame it cancels.
+const WORKING: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// How long `try` waits for an effect's setdowns.
 const SETDOWN: std::time::Duration = std::time::Duration::from_secs(5);
@@ -399,7 +659,11 @@ const SETDOWN: std::time::Duration = std::time::Duration::from_secs(5);
 /// The effects BAE finds in AE's plug-in folders.
 fn scan_cli() -> u8 {
     let folders = bae_aex_host::scan::ae_folders();
-    let (found, skipped) = bae_aex_host::scan::scan(&folders);
+    let bae_aex_host::scan::Found {
+        effects: found,
+        skipped,
+        unread,
+    } = bae_aex_host::scan::scan(&folders);
     for f in &folders {
         println!("folder {}", f.display());
     }
@@ -423,6 +687,9 @@ fn scan_cli() -> u8 {
             e.path.display(),
             e.effect
         );
+    }
+    for (f, _) in &unread {
+        println!("says itself {}", f.display());
     }
     for s in &skipped {
         println!("skipped {s}");
@@ -566,6 +833,7 @@ impl State {
                         scale: frame.scale,
                         layer: frame.layer,
                         linear: frame.linear,
+                        asked: frame.asked.map(|a| moved(a, [-c[0], -c[1]])),
                     };
                     let began = bae_aex_runner::timing_on().then(std::time::Instant::now);
                     let size = [frame.width as i32, frame.height as i32];
@@ -585,10 +853,12 @@ impl State {
                                 &context,
                                 &mut output,
                             )?;
-                            Ok(instance.take_asked_values())
+                            Ok((instance.take_asked_values(), instance.take_unheard()))
                         }) {
-                        Ok(asked) if asked.is_empty() => Reply::Rendered,
-                        Ok(asked) => Reply::RenderedAsking(asked),
+                        Ok((asked, unheard)) if asked.is_empty() && unheard.is_empty() => {
+                            Reply::Rendered
+                        }
+                        Ok((asked, unheard)) => Reply::RenderedAsking(asked, unheard),
                         Err(e) => failure(e),
                     };
                     if let Some(began) = began {
@@ -627,6 +897,7 @@ impl State {
                     scale: frame.scale,
                     layer: frame.layer,
                     linear: frame.linear,
+                    asked: frame.asked.map(|a| moved(a, [-c[0], -c[1]])),
                 };
                 let size = [frame.width as i32, frame.height as i32];
                 let kept = std::mem::take(&mut context.kept);
@@ -668,6 +939,15 @@ impl State {
                 Reply::Done
             }
         }
+    }
+}
+
+/// Dropped before the plug-ins are, whatever ends [`serve`].
+struct SetDown;
+
+impl Drop for SetDown {
+    fn drop(&mut self) {
+        bae_aex_runner::ending();
     }
 }
 
@@ -728,19 +1008,34 @@ fn serve() -> u8 {
         std::fs::File::from(handle)
     };
     let mut state = State::default();
-    let mut quiet: Option<((std::path::PathBuf, u32), Module, Editors)> = None;
+    // The effects that answered quiet questions, the last one last. They stay set up, as
+    // in AE: a crash in one's GLOBAL_SETDOWN would take the others with it.
+    let mut quiet: Vec<((std::path::PathBuf, u32), Module)> = Vec::new();
+    let mut editors = Editors::default();
     let mut kept = AllKept::default();
+    let _last = SetDown;
     loop {
         let Ok(bytes) = read_message(&mut input) else {
             return 0;
         };
-        let request: Request = match serde_json::from_slice(&bytes) {
+        let mut request: Request = match serde_json::from_slice(&bytes) {
             Ok(r) => r,
             Err(e) => {
                 eprintln!("bae-aex-runner: bad request: {e}");
                 return 1;
             }
         };
+        match &mut request {
+            Request::Render { comp, .. } | Request::Bounds { comp, .. } => {
+                bae_aex_runner::host::receive_keys(comp);
+                bae_aex_runner::host::receive_effects(comp);
+            }
+            Request::Dialog { dialog, .. } => {
+                bae_aex_runner::host::receive_keys(&mut dialog.comp);
+                bae_aex_runner::host::receive_effects(&mut dialog.comp);
+            }
+            _ => {}
+        }
         let reply = match request {
             // Nothing to look at: the plug-in stays loaded for the next change.
             Request::Dialog {
@@ -752,12 +1047,16 @@ fn serve() -> u8 {
                 let sent = std::mem::take(&mut dialog.context.kept);
                 dialog.context.kept = kept.of(instance, sent).clone();
                 let key = (plugin, effect);
-                if quiet.as_ref().is_none_or(|(k, ..)| *k != key) {
-                    if let Some((_, module, editors)) = quiet.take() {
-                        module.close_all(editors);
+                if quiet.last().is_none_or(|(k, _)| *k != key) {
+                    if let Some((_, module)) = quiet.last() {
+                        module.close_all(std::mem::take(&mut editors));
                     }
-                    match Module::load(&key.0, effect as usize) {
-                        Ok(module) => quiet = Some((key, module, Editors::default())),
+                    let loaded = match quiet.iter().position(|(k, _)| *k == key) {
+                        Some(i) => Ok(quiet.remove(i)),
+                        None => Module::load(&key.0, effect as usize).map(|m| (key, m)),
+                    };
+                    match loaded {
+                        Ok(module) => quiet.push(module),
                         Err(e) => {
                             let failed = write_message(&mut output, &failure(e)).is_err();
                             if failed {
@@ -767,18 +1066,20 @@ fn serve() -> u8 {
                         }
                     }
                 }
-                let (_, module, editors) = quiet.as_mut().expect("loaded above");
-                let answer = match dialog.action {
+                let (_, module) = quiet.last().expect("loaded above");
+                let (Ok(pipe), Ok(answers)) = (output.try_clone(), input.try_clone()) else {
+                    return 1;
+                };
+                let line = Arc::new(Mutex::new((pipe, answers)));
+                let mut script = scripts_through(line.clone());
+                let answer = bae_aex_runner::with_scripts(&mut script, || match dialog.action {
                     DialogAction::Event(event) => {
-                        let (Ok(pipe), Ok(input)) = (output.try_clone(), input.try_clone()) else {
-                            return 1;
-                        };
-                        let pick = pick_through(Arc::new(Mutex::new((pipe, input))));
+                        let pick = pick_through(line);
                         let frames = Asks::none().frames;
-                        module.event(editors, *dialog, event, Asks { frames, pick })
+                        module.event(&mut editors, *dialog, event, Asks { frames, pick })
                     }
                     _ => module.answer(*dialog, Asks::none()),
-                };
+                });
                 match answer {
                     Ok(r) => {
                         if let Some(KeptData(data)) = r.kept.clone() {
@@ -801,6 +1102,7 @@ fn serve() -> u8 {
                 };
                 let line = Arc::new(Mutex::new((pipe, input)));
                 let pick = pick_through(line.clone());
+                let mut script = scripts_through(line.clone());
                 let mut mapping: Option<Mapping> = None;
                 let frames = move |at, scale| {
                     let mut line = line.lock().ok()?;
@@ -825,29 +1127,25 @@ fn serve() -> u8 {
                     frames: Box::new(frames),
                     pick,
                 };
-                let reply = match Module::dialog(&plugin, effect as usize, *dialog, asks) {
+                let module = match Module::for_dialog(&plugin, effect as usize, dialog.owner) {
+                    Ok(module) => module,
+                    Err(e) => return u8::from(write_message(&mut output, &failure(e)).is_err()),
+                };
+                let answer =
+                    bae_aex_runner::with_scripts(&mut script, || module.answer(*dialog, asks));
+                let reply = match answer {
                     Ok(r) => Reply::Dialog(r),
                     Err(e) => failure(e),
                 };
-                return u8::from(write_message(&mut output, &reply).is_err());
+                // Before the plug-in is set down: when it crashes in that, what the user
+                // did in its window is not lost.
+                let written = write_message(&mut output, &reply);
+                bae_aex_runner::ending();
+                return u8::from(written.is_err());
             }
             // Scripts the idle hooks run go to BAE and back meanwhile.
             Request::Idle { active_comp, stamp } => {
-                let mut script = |source: &str| -> Result<String, String> {
-                    let ask = Reply::Script {
-                        source: source.to_owned(),
-                    };
-                    write_message(&mut output, &ask).map_err(|e| e.to_string())?;
-                    let bytes = read_message(&mut input).map_err(|e| e.to_string())?;
-                    match serde_json::from_slice::<Request>(&bytes) {
-                        Ok(Request::ScriptDone { result, stamp }) => {
-                            bae_aex_runner::set_idle_stamp(stamp);
-                            result
-                        }
-                        Ok(_) => Err("BAE answered a script with another request".into()),
-                        Err(e) => Err(e.to_string()),
-                    }
-                };
+                let mut script = |source: &str| run_in_bae(&mut output, &mut input, source);
                 bae_aex_runner::idle(active_comp, stamp, &mut script);
                 Reply::Done
             }
@@ -856,6 +1154,38 @@ fn serve() -> u8 {
         if write_message(&mut output, &reply).is_err() {
             return 0;
         }
+    }
+}
+
+/// Has BAE run `source`: its result as text, or its error.
+fn run_in_bae(
+    output: &mut impl io::Write,
+    input: &mut impl io::Read,
+    source: &str,
+) -> Result<String, String> {
+    let ask = Reply::Script {
+        source: source.to_owned(),
+    };
+    write_message(output, &ask).map_err(|e| e.to_string())?;
+    let bytes = read_message(input).map_err(|e| e.to_string())?;
+    match serde_json::from_slice::<Request>(&bytes) {
+        Ok(Request::ScriptDone { result, stamp }) => {
+            bae_aex_runner::set_idle_stamp(stamp);
+            result
+        }
+        Ok(_) => Err("BAE answered a script with another request".into()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// [`run_in_bae`] over the pipes requests come through.
+fn scripts_through(
+    line: Arc<Mutex<(impl io::Write, impl io::Read)>>,
+) -> impl FnMut(&str) -> Result<String, String> {
+    move |source| {
+        let mut line = line.lock().map_err(|e| e.to_string())?;
+        let (output, input) = &mut *line;
+        run_in_bae(output, input, source)
     }
 }
 
@@ -941,8 +1271,12 @@ mod tests {
             in_point: 0.0,
             out_point: 10.0,
             stretch: 1.0,
+            draft: false,
+            pixel_aspect: 1.0,
+            duration: 10.0,
             adjustment: false,
             three_d: false,
+            solid: false,
             // A 512 × 385 text layer around its anchor.
             bounds: [-256.0, -384.0, 256.0, 1.0],
             comp_background: [0.0; 3],

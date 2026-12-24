@@ -1,6 +1,6 @@
 struct Controls {
     image: FxImage, ramp: FxImage, roi: vec4i, planes: vec4i,
-    method: u32, grid: f32, hdr: u32, has_ramp: u32,
+    method: u32, grid: f32, store: u32, has_ramp: u32,
     values: array<vec4f,9>,
     selected:u32, rank_count:u32, pad:vec2u, ranks:array<vec4i,100>,
 }
@@ -120,14 +120,14 @@ fn evaluate(p:vec2f)->vec4f {
             // Unclamped with no separate pass: the beauty image itself.
             if v(1)==7.0 && u.planes.x == -1 {
                 var rgb=c.rgb;
-                if v(5)!=0.0 || u.hdr==0u {rgb=clamp(rgb,vec3f(0),vec3f(1));}
+                if v(5)!=0.0 || u.store!=1u {rgb=clamp(rgb,vec3f(0),vec3f(1));}
                 return vec4f(rgb,1);
             }
             var rgb=extracted(q);
             if v(4)!=0.0 {
                 rgb=rgb*0.5+0.125*(extracted(q+vec2i(1,0))+extracted(q-vec2i(1,0))+extracted(q+vec2i(0,1))+extracted(q-vec2i(0,1)));
             }
-            if v(5)!=0.0 || u.hdr==0u {rgb=clamp(rgb,vec3f(0),vec3f(1));}
+            if v(5)!=0.0 || u.store!=1u {rgb=clamp(rgb,vec3f(0),vec3f(1));}
             return vec4f(rgb,1);
         }
         case 1u: {
@@ -200,5 +200,9 @@ fn evaluate(p:vec2f)->vec4f {
 @compute @workgroup_size(8,8)
 fn main(@builtin(global_invocation_id) id:vec3u){
     let q=u.roi.xy+vec2i(id.xy);
-    if all(q<u.roi.zw){textureStore(dst,vec2i(id.xy),evaluate(vec2f(q)+0.5));}
+    if any(q>=u.roi.zw) {return;}
+    let c=evaluate(vec2f(q)+0.5);
+    // Cryptomatte's picking pass holds an object's id, not a colour.
+    let ids=u.method==5u && v(3)!=0.0;
+    textureStore(dst,vec2i(id.xy),fx_stored(c,select(u.store,1u,ids)));
 }

@@ -4,7 +4,7 @@ fn cc_scale_wipe(@builtin(global_invocation_id) id: vec3u) {
     if !bae_in_target(p) { return; }
     let pos = vec2f(p) + 0.5;
     let src = bae_load_input(p);
-    if params.stretch==0.0 {bae_store(p,src);return;}
+    if params.stretch==0.0 {bae_store(p,bae_depth_clamp(src));return;}
     // As AE's plug-in: Stretch is per half the layer's diagonal, and what is drawn
     // out nears a limit.
     let bounds=vec2f(frame.layer_bounds.max-frame.layer_bounds.min);

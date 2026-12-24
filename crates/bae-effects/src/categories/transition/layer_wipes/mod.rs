@@ -198,6 +198,7 @@ impl TargetEffect for LayerWipe {
             let property = cc_map::Property {
                 index: v.popup(6) as u32,
                 surface: false,
+                whole: false,
             };
             let gradient = map.as_ref().or(own);
             map = gradient
@@ -223,7 +224,7 @@ impl TargetEffect for LayerWipe {
                 &[
                     p.scale as f32,
                     p.time.as_seconds() as f32,
-                    f32::from(p.float),
+                    p.store() as u32 as f32,
                     f32::from(self.mode == Mode::CardWipe),
                 ],
             );

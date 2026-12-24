@@ -144,6 +144,43 @@ fn two_d_child_of_3d_parent_is_flattened() {
     );
 }
 
+/// A solid of 90 × 60 turned under a parent of uneven Scale, as AE 26.2.1 draws
+/// it: sheared in Classic 3D, a rectangle in Advanced 3D. What is parented to it
+/// is where it was.
+#[test]
+fn advanced_3d_draws_turned_children_unsheared() {
+    for (renderer, side) in [
+        ("classic_3d", [-100.0, 51.9615]),
+        ("advanced_3d", [-11.6418, 67.2645]),
+    ] {
+        let s = stage(|b| {
+            b.set("/comps/main", "renderer", Value::Enum(renderer.into()));
+            let parent = b.layer("/comps/main", "parent", "null");
+            let card = b.layer("/comps/main", "card", "solid");
+            let child = b.layer("/comps/main", "child", "solid");
+            for l in [&parent, &card, &child] {
+                b.set(l, "three_d", true);
+            }
+            b.set(&parent, "transform:scale", [200.0, 60.0, 100.0])
+                .set(&card, "transform:rotation", 30.0)
+                .set(&card, "transform:scale", [50.0, 500.0 / 3.0, 100.0])
+                .set(&card, "parent", Value::PrimRef(p(&parent)))
+                .set(&child, "transform:position", [0.0, 60.0, 0.0])
+                .set(&child, "parent", Value::PrimRef(p(&card)));
+        });
+        let ec = evaluate_comp(&s, &p("/comps/main"), Time::ZERO).unwrap();
+        let [card, child] = [1, 2].map(|i| ec.layers[i].world_matrix);
+        let edge = |x: f64, y: f64| card.transform_vector3(DVec3::new(x, y, 0.0));
+        let near = |a: DVec3, [x, y]: [f64; 2]| {
+            let off = a.distance(DVec3::new(x, y, 0.0));
+            assert!(off < 0.01, "{renderer}: {a}, not {x} {y}");
+        };
+        near(edge(90.0, 0.0), [77.9423, 13.5]);
+        near(edge(0.0, 60.0), side);
+        near(child.w_axis.truncate(), [-100.0, 51.9615]);
+    }
+}
+
 #[test]
 fn parent_cycles_do_not_hang() {
     let s = stage(|b| {
@@ -444,8 +481,8 @@ fn masks_effects_and_contents() {
                 &format!("{l}/masks/m1"),
                 "path",
                 vec![
-                    (0.0, Keyframe::linear(Value::Bezier(square))),
-                    (1.0, Keyframe::linear(Value::Bezier(big))),
+                    (0.0, Keyframe::linear(Value::Bezier(square.into()))),
+                    (1.0, Keyframe::linear(Value::Bezier(big.into()))),
                 ],
             )
             .folder(&format!("{l}/effects"))

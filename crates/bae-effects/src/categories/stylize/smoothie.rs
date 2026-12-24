@@ -81,6 +81,7 @@ impl TargetEffect for Smoothie {
         let property = cc_map::Property {
             index: v.popup(2) as u32,
             surface: false,
+            whole: false,
         };
         let flow = cc_map::cc_map(target, p, input, &flow, property, v.f(3))?;
         let grid = image_grid::grid_scale(p, input);
@@ -106,7 +107,7 @@ impl TargetEffect for Smoothie {
         u.i32s(64, &image_grid::rect4(roi))
             .f32(96, phase as f32)
             .u32(100, v.popup(7) as u32)
-            .u32(104, u32::from(p.float));
+            .u32(104, p.store() as u32);
 
         let colors = target.allocate(IRect::from_size(ENTRIES, 1), 1.)?;
         let out = target.allocate(image_grid::pixel_rect(roi, grid), grid)?;

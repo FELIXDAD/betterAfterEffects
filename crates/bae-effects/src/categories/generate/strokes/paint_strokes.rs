@@ -481,7 +481,7 @@ fn draw(
     image_grid::image_coords(&mut u, 64, source, grid);
     u.i32s(96, &image_grid::rect4(roi))
         .u32(112, pass.columns)
-        .u32(116, u32::from(p.float));
+        .u32(116, p.store() as u32);
     let offset = gpu::push_uniform(&rt, &u);
     let group = rt.bind_group(
         &pipeline,
@@ -521,6 +521,7 @@ pub(super) fn kernel(
                 label: LABEL,
                 wgsl: [
                     image_grid::CHANNEL_MATH,
+                    crate::common::STORED,
                     bae_gpu::wgsl!("../../../shaders/image_grid.wgsl"),
                     bae_gpu::wgsl!("../../../shaders/generated_blend.wgsl"),
                     bae_gpu::wgsl!("dabs.wgsl"),

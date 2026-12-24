@@ -1,7 +1,7 @@
 //! Time Remap on sound: the speed changes from moment to moment, and the
 //! pitch with it (AE). A held frame is silent.
 
-use bae_anim::{Curve, CurveKind};
+use bae_anim::Curve;
 use bae_model::{PrimView, Time, Value};
 
 use super::sinc::Sinc;
@@ -43,7 +43,7 @@ impl Remap {
         }
         let curve = layer
             .attr("time_remap")
-            .and_then(|a| Curve::new(&a.keyframes, CurveKind::PerDimension));
+            .and_then(|a| bae_anim::curve_of(layer, "time_remap", a));
         let fixed = layer.value("time_remap").and_then(seconds);
         if curve.is_none() && fixed.is_none() {
             return None;
@@ -54,6 +54,11 @@ impl Remap {
             end: bae_anim::assumed_end(layer).map_or(f64::INFINITY, Time::as_seconds),
             kernels: Vec::new(),
         })
+    }
+
+    /// What it is, for [`super::AudioMix::content`].
+    pub fn content(&self) -> String {
+        format!("{:?} {} {}", self.curve, self.fixed, self.end)
     }
 
     /// Seconds into the source at `layer_time`.

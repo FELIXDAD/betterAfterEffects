@@ -51,7 +51,19 @@ fn noise(target: &Builtin, old: &str, id: &str, limits: &[(u32, f64)]) -> Builti
         let clipping = if p.b(3) { 1 } else { 2 };
         Translation::patch(p, [(3, Some(Value::Int(clipping)))])
     };
-    a.finish(target, (old == "ADBE Noise").then_some(wraps))
+    // The amounts are shares of 1, the new ones per cent.
+    let amount: Map = |p| Translation::patch(p, [per_cent(p, 2)]);
+    let amounts: Map = |p| Translation::patch(p, [2, 3, 4].map(|id| per_cent(p, id)));
+    let map = match old {
+        "ADBE Noise" => wraps,
+        "ADBE Noise Alpha" => amount,
+        _ => amounts,
+    };
+    a.finish(target, Some(map))
+}
+
+fn per_cent(p: Params<'_>, id: u32) -> (u32, Option<Value>) {
+    (id, Some(Value::Float(p.f(id) * 100.)))
 }
 
 fn cineon(target: &Builtin) -> Builtin {

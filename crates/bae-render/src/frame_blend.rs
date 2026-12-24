@@ -82,6 +82,12 @@ impl LayerSource for MotionFrame {
         self.source.prefetch(&at(self.next.time));
     }
 
+    fn keep_ready(&self, batches: &mut crate::source::FrameBatches, request: &SourceRequest) {
+        for time in [self.first, self.next.time] {
+            (self.source).keep_ready(batches, &SourceRequest { time, ..*request });
+        }
+    }
+
     fn render(
         &self,
         ctx: &mut EncodeContext<'_>,

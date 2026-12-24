@@ -143,7 +143,13 @@ fn both_ways_of_reading_an_edge_draw_the_same() {
                     let most = (want.iter().flatten().zip(got.iter().flatten()))
                         .map(|(a, b)| (a - b).abs())
                         .fold(0.0, f32::max);
-                    assert!(most <= limit, "{what}: {most}");
+                    // The other side of where a level is rounded.
+                    let level = if depth == BitDepth::Bpc8 {
+                        1. / 255.
+                    } else {
+                        0.
+                    };
+                    assert!(most <= limit + level, "{what}: {most}");
                     largest = largest.max(most);
                 }
             }

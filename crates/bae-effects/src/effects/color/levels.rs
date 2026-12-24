@@ -16,9 +16,9 @@ use crate::gpu::UniformWriter;
 use crate::params::Params;
 use crate::target::{EffectTarget, TargetEffect};
 use bae_model::{EffectDef, ParamKind, Value};
-use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
+use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError};
 
-pub(super) const UNIFORM_BYTES: usize = 16 + 10 * 16;
+pub(super) const UNIFORM_BYTES: usize = 16 + 10 * 16 + 16;
 
 pub(crate) const DEFAULT: [f64; 5] = [0.0, 1.0, 1.0, 0.0, 1.0];
 /// Where the channels' settings start in the Histogram data.
@@ -139,6 +139,11 @@ impl Effect for Levels {
     fn parameter_ids(&self) -> &'static [u32] {
         &[2]
     }
+    /// Unless Alpha is set, or shown: its settings may be the controls'.
+    fn keeps_opaque(&self, instance: &RenderEffect) -> bool {
+        channels_in(instance.param(2))[4] == DEFAULT
+            && matches!(instance.param(1), None | Some(Value::Int(1..=4)))
+    }
     fn render(
         &self,
         ctx: &mut EncodeContext<'_>,
@@ -184,20 +189,21 @@ impl Levels {
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
         let roi = roi.intersect(&input.rect);
-        let float = p.float;
+        let (float, how) = (p.float, p.store());
         let p = Params::new(&self.0, p);
         let c = at(&p);
         if roi.is_empty() || c.iter().all(|v| *v == DEFAULT) {
             return Ok(input.clone());
         }
         let input = crate::common::premultiplied(target, input)?;
-        let out = target.allocate(roi, input.pixel_scale)?;
+        let out = super::output(target, "levels", roi, input.pixel_scale)?;
         // Clip popups: 1 On, 2 Off, 3 Off for 32 bpc Color.
         let clips = |id| u32::from(p.popup(id) == 1 || (p.popup(id) == 3 && !float));
         let mut u = UniformWriter::with_size(UNIFORM_BYTES);
         u.i32s(0, &[roi.x0 - input.rect.x0, roi.y0 - input.rect.y0])
             .u32(8, clips(8))
-            .u32(12, clips(9) | (u32::from(!float) << 1));
+            .u32(12, clips(9))
+            .u32(176, how as u32);
         for (ch, v) in c.iter().enumerate() {
             let v = v.map(|x| x as f32);
             u.f32s(16 + ch * 32, &v[..4]).f32(32 + ch * 32, v[4]);

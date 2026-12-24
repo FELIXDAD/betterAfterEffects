@@ -69,7 +69,7 @@ use bae_gpu::{
     SurfaceColorPreference, SurfaceOptions, WindowSurface, wgpu,
 };
 use bae_platform::single_instance::SingleInstanceError;
-use bae_platform::{AppDirs, GlobalOptions, SettingsFile, SingleInstance, crash};
+use bae_platform::{AppDirs, GlobalOptions, SettingsFile, SingleInstance, clipboard, crash};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopClosed, EventLoopProxy};
@@ -214,12 +214,17 @@ enum UserEvent {
     Render(bae_ui_motion::render_queue::RenderEvent),
     /// An agent's tool calls wait in the MCP mailbox (`agent_host`).
     Agent,
+    /// Illustrator's transfer panel wants something of the document.
+    Illustrator(crate::illustrator_link::Ask),
     /// The shared folder's link wants a pump (`collab`).
     Sync,
     /// The default app for After Effects projects was read (Preferences ▸
     /// File Association).
     AepDefault(crate::file_association::AepDefault),
     AexDialog(Box<Result<bae_aex::effect::dialog::Changes, String>>),
+    /// An AE plug-in waits for a script to be run ([`bae_aex::effect::scripts`]): that is
+    /// done with the idle time after every event.
+    AexScript,
     /// An AE plug-in's answer to a change of the user's, and the undo step of it.
     AexAnswer(
         Box<Result<bae_aex::effect::dialog::Changes, String>>,
@@ -229,6 +234,9 @@ enum UserEvent {
     Invoke(Invocation),
     /// The recent projects that exist, for File ▸ Open Recent.
     Recent(Vec<std::path::PathBuf>),
+    /// The project opened or saved now, for macOS's own list.
+    #[cfg(target_os = "macos")]
+    NoteRecent(open_documents::Recent),
 }
 
 impl From<egui_winit::accesskit_winit::Event> for UserEvent {
@@ -491,7 +499,9 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
                         crate::recent::note(dirs, path);
                     }
                     #[cfg(target_os = "macos")]
-                    open_documents::note_recent(path);
+                    if let Some(project) = open_documents::recent(path) {
+                        open_documents::note_recent(&project);
+                    }
                 }
                 tracing::info!("opened {}", path.display());
                 crate::view_state::restore(&mut app, &document);
@@ -557,6 +567,9 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     document.set_display_name(prefs.current().str(bae_prefs::keys::COLLABORATOR_NAME));
     apply_collab_prefs(&mut document, &prefs.current());
     let mut workspace = Workspace::new(&mut app, workbench_state);
+    if let Some(session) = app.resource::<bae_ui_motion::SharedSession>() {
+        session.lock().use_system_clipboard();
+    }
     workspace.restore_project_workspace(&document);
     #[cfg(target_os = "macos")]
     workspace.set_standard_system_shortcuts(
@@ -618,6 +631,11 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         after_save: None,
         emergency: None,
         agents: None,
+        illustrator: None,
+        pasting: Default::default(),
+        turned: None,
+        covered: false,
+        drawing: Duration::ZERO,
         reading: None,
         join_read: false,
         merging: None,
@@ -630,6 +648,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         editing_told: crate::collab::EditingTold::default(),
         editing_notice_at: None,
         plugin_failures: Default::default(),
+        unlike_illustrator: Default::default(),
         collab_client: None,
         #[cfg(any(target_os = "macos", windows))]
         cep: Default::default(),
@@ -645,6 +664,13 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         discovery.log();
     }
     if global.smoke_test.is_none() {
+        #[cfg(any(target_os = "macos", windows))]
+        {
+            let proxy = std::sync::Mutex::new(shell.proxy.clone());
+            bae_aex::effect::scripts::run_here(move || {
+                let _ = proxy.lock().unwrap().send_event(UserEvent::AexScript);
+            });
+        }
         let proxy = std::sync::Mutex::new(shell.proxy.clone());
         shell.autosave = crate::autosave::AutoSave::new(crate::autosave::untitled_folder(
             &shell.app,
@@ -654,6 +680,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         }));
         crate::file_association::register_open_with();
         shell.start_agent_endpoint();
+        shell.start_illustrator_link();
         shell.emergency = Some(crate::emergency::Emergency::install(
             crate::headless::recovery_dir(&shell.app),
         ));
@@ -776,6 +803,7 @@ struct Shell {
     editing_notice_at: Option<Instant>,
     /// Plug-ins that could not be loaded and the user has not looked at.
     plugin_failures: crate::plugin_failures::PluginFailures,
+    unlike_illustrator: crate::unlike_illustrator::UnlikeIllustrator,
     /// This installation's ID in shared folders (read when first sharing).
     collab_client: Option<bae_sync::ClientId>,
     /// Preferences and the generation last applied.
@@ -848,6 +876,16 @@ struct Shell {
     restart_safe: bool,
     /// The MCP endpoint agents connect to (not for smoke tests).
     agents: Option<Arc<crate::agent_host::AgentService>>,
+    /// Where Illustrator's transfer panel connects (not for smoke tests).
+    illustrator: Option<crate::illustrator_link::Link>,
+    /// Artwork being put into comps, and which project ([`Document::generation`]) they are in.
+    pasting: std::collections::VecDeque<(u64, Box<bae_ui_motion::artwork::Placement>)>,
+    /// When that was last worked on, since it began.
+    turned: Option<Instant>,
+    /// No frame followed: the window is covered, and none is waited for.
+    covered: bool,
+    /// How long the last frame took, without waiting for the screen.
+    drawing: Duration,
     /// The project Open Project is reading.
     reading: Option<project_read::ProjectRead>,
     /// The WebViews of open CEP panels (`crate::cep`).
@@ -871,6 +909,7 @@ struct WindowView {
     control_click: bool,
     gpu: Arc<GpuContext>,
     surface: WindowSurface,
+    /// [`Self::refresh_rate`], and when it was asked for.
     refresh: Option<(Instant, Option<u32>)>,
     egui_ctx: egui::Context,
     egui_state: egui_winit::State,
@@ -889,6 +928,28 @@ struct WindowView {
     /// Floating windows on: the window was covered as of the last event about
     /// it; the floating windows still ask for frames.
     hidden: bool,
+}
+
+impl WindowView {
+    /// The refresh rate of the window's screen in millihertz. It is asked again
+    /// after a while: the window may have been moved to another one.
+    fn refresh_rate(&mut self) -> Option<u32> {
+        if let Some((at, rate)) = self.refresh
+            && at.elapsed() < Duration::from_secs(2)
+        {
+            return rate;
+        }
+        let monitor = self.window.current_monitor();
+        let rate = monitor.and_then(|m| m.refresh_rate_millihertz());
+        self.refresh = Some((Instant::now(), rate));
+        rate
+    }
+}
+
+/// The time between two pictures of a screen with this refresh rate; of a usual
+/// one if it does not say.
+fn refresh_interval(millihertz: Option<u32>) -> Duration {
+    Duration::from_secs_f64(1000.0 / f64::from(millihertz.unwrap_or(60_000).max(1)))
 }
 
 impl Drop for WindowView {
@@ -1053,6 +1114,20 @@ impl Shell {
             let picker = bae_ui::files::SharedFilePicker::new(dialogs::NativePicker::new(Some(
                 window.clone(),
             )));
+            let proxy = std::sync::Mutex::new(self.proxy.clone());
+            let actions = bae_ui::Actions::new(move |inv| {
+                let _ = proxy.lock().unwrap().send_event(UserEvent::Invoke(inv));
+            });
+            self.app.insert_resource(actions.clone());
+            let proxy = std::sync::Mutex::new(self.proxy.clone());
+            let paster = bae_ui_motion::artwork::Paster::new(move |placement| {
+                let ask = crate::illustrator_link::Ask::Paste(Box::new(placement));
+                let _ = proxy
+                    .lock()
+                    .unwrap()
+                    .send_event(UserEvent::Illustrator(ask));
+            });
+            self.app.insert_resource(paster);
             // Scripts' system dialogs in a session (a CEP page's `evalScript`).
             if let Some(desktop) = self
                 .app
@@ -1061,10 +1136,7 @@ impl Shell {
                 desktop.use_file_picker(&picker);
                 // Scripts' `app.quit()`, `project.close()` and a session's menu
                 // commands: run after the script, as from the menu.
-                let proxy = std::sync::Mutex::new(self.proxy.clone());
-                desktop.use_actions(move |inv| {
-                    let _ = proxy.lock().unwrap().send_event(UserEvent::Invoke(inv));
-                });
+                desktop.use_actions(move |inv| actions.send(inv));
             }
             self.app.insert_resource(picker);
         }
@@ -1189,6 +1261,12 @@ impl Shell {
             crate::plugin_failures::SHOW => {
                 self.set_notice(String::new());
                 if let Some(alert) = self.plugin_failures.take_alert() {
+                    self.workspace.alert(PendingAlert::new(alert));
+                }
+            }
+            crate::unlike_illustrator::SHOW => {
+                self.set_notice(String::new());
+                if let Some(alert) = self.unlike_illustrator.take_alert() {
                     self.workspace.alert(PendingAlert::new(alert));
                 }
             }
@@ -1323,14 +1401,20 @@ impl Shell {
     }
 
     /// Has File ▸ Open Recent list the recent projects, `opened` on top
-    /// ([`UserEvent::Recent`]).
+    /// ([`UserEvent::Recent`]), and macOS its own ([`UserEvent::NoteRecent`]).
     fn list_recent(&self, opened: Option<&std::path::Path>) {
         let Some(dirs) = self.app.resource::<AppDirs>() else {
             return;
         };
         let proxy = self.proxy.clone();
+        #[cfg(target_os = "macos")]
+        let noted = opened.map(std::path::Path::to_owned);
         crate::recent::note_aside(dirs, opened, move |paths| {
             let _ = proxy.send_event(UserEvent::Recent(paths));
+            #[cfg(target_os = "macos")]
+            if let Some(project) = noted.as_deref().and_then(open_documents::recent) {
+                let _ = proxy.send_event(UserEvent::NoteRecent(project));
+            }
         });
     }
 
@@ -1342,8 +1426,6 @@ impl Shell {
                 && let Some(path) = self.document.location()
             {
                 self.list_recent(Some(path));
-                #[cfg(target_os = "macos")]
-                open_documents::note_recent(path);
             }
             // A save or another project restarts the auto-save interval (as
             // in After Effects 26).
@@ -1421,6 +1503,14 @@ impl Shell {
             } else {
                 self.after_save.take()
             };
+            // Not saved: a script that waits for another project keeps this one.
+            let script = after.as_ref().and_then(|inv| {
+                let window = inv.params.get("script_window")?.as_u64()?;
+                Some(bae_ui_motion::script_services::keep_project(window))
+            });
+            if done.result.is_err() {
+                self.pending.extend(script);
+            }
             match done.result {
                 Ok(()) => {
                     tracing::info!("saved {}", done.target.display());
@@ -2129,6 +2219,94 @@ impl Shell {
         self.apply_agent_endpoint();
     }
 
+    /// Illustrator's transfer panel reaches this BAE from now on.
+    fn start_illustrator_link(&mut self) {
+        let Some(dirs) = self.app.resource::<AppDirs>() else {
+            return;
+        };
+        let proxy = std::sync::Mutex::new(self.proxy.clone());
+        let desktop = self
+            .app
+            .resource::<bae_ui_motion::script_services::Desktop>()
+            .cloned();
+        let draw: crate::illustrator_link::Draw = Box::new(move |stage, comp| {
+            let desktop = desktop.as_ref().ok_or("nothing to draw with")?;
+            desktop.draw(stage, comp)
+        });
+        let link = crate::illustrator_link::Link::start(&dirs.state, draw, move |ask| {
+            let _ = proxy
+                .lock()
+                .unwrap()
+                .send_event(UserEvent::Illustrator(ask));
+        });
+        match link {
+            Ok(link) => self.illustrator = Some(link),
+            Err(error) => tracing::warn!("Illustrator's panel cannot connect: {error}"),
+        }
+    }
+
+    /// At once, not with the next frame: the window may be behind Illustrator's.
+    fn answer_illustrator(&mut self, ask: crate::illustrator_link::Ask) {
+        let session = self.app.resource::<bae_ui_motion::SharedSession>();
+        let Some(session) = session.cloned() else {
+            return;
+        };
+        let paste = ask.answer(&mut self.document, &session);
+        let project = self.document.generation();
+        self.pasting.extend(paste.map(|p| (project, p)));
+        self.request_redraw();
+    }
+
+    /// With no frame for this long the window is taken for covered.
+    const UNDRAWN: Duration = Duration::from_millis(50);
+
+    /// Goes on putting artwork into its comp, a few milliseconds before each frame.
+    fn work_on_pastes(&mut self) {
+        let project = self.document.generation();
+        self.pasting.retain(|(of, placement)| {
+            if *of != project {
+                placement.give_up();
+            }
+            *of == project
+        });
+        if self.pasting.is_empty() {
+            (self.turned, self.covered) = (None, false);
+            return;
+        }
+        let session = self.app.resource::<bae_ui_motion::SharedSession>();
+        let (Some(session), Some((_, placement))) = (session.cloned(), self.pasting.front_mut())
+        else {
+            return;
+        };
+        // One turn for each frame. A window that is covered draws none: then without them.
+        let drawn = session.lock().artwork.frame_since_turn();
+        if let Some(turned) = self.turned {
+            self.covered = !drawn && (self.covered || turned.elapsed() >= Self::UNDRAWN);
+            if !drawn && !self.covered {
+                return;
+            }
+        }
+        self.turned = Some(Instant::now());
+        let frame = self.drawing;
+        if !crate::illustrator_link::work(placement, &mut self.document, &session, frame) {
+            let done = self.pasting.pop_front();
+            let progress = done.map(|(_, placement)| placement.progress());
+            if progress.is_some_and(|p| self.unlike_illustrator.collect(&p)) {
+                let (text, action) = self.unlike_illustrator.notice();
+                self.set_notice(text);
+                if let Some(view) = &mut self.view {
+                    view.status.notice_action = Some(action);
+                }
+            }
+            self.turned = None;
+            self.covered = false;
+            if let Some(menu) = &mut self.menu {
+                menu.set_undo_state(self.document.undo_state());
+            }
+        }
+        self.request_redraw();
+    }
+
     /// Preferences > Allow Agents to Connect (MCP): start or stop the endpoint.
     fn apply_agent_endpoint(&self) {
         if let Some(service) = &self.agents {
@@ -2575,10 +2753,8 @@ impl Shell {
         let millihertz = view
             .window
             .current_monitor()
-            .and_then(|m| m.refresh_rate_millihertz())
-            .unwrap_or(60_000)
-            .max(1);
-        let interval = Duration::from_secs_f64(1000.0 / f64::from(millihertz));
+            .and_then(|m| m.refresh_rate_millihertz());
+        let interval = refresh_interval(millihertz);
         (last + interval).saturating_duration_since(Instant::now())
     }
 
@@ -3155,8 +3331,6 @@ impl Shell {
                     // A BAE project by its folder or package, an AE one by its file.
                     let recent = self.document.location().unwrap_or(&job.path).to_owned();
                     self.list_recent(Some(&recent));
-                    #[cfg(target_os = "macos")]
-                    open_documents::note_recent(&recent);
                 }
                 self.autosave.reset();
                 self.autosave.opened(&job.path);
@@ -3171,11 +3345,14 @@ impl Shell {
                 }
             }
             Err(error) => {
-                self.workspace
-                    .alert(crate::ui::PendingAlert::new(bae_ui::dialog::Alert::ok(
-                        bae_ui::dialog::AlertKind::Error,
-                        files::open_error(&job.path, &error),
-                    )));
+                let error = files::open_error(&job.path, &error);
+                if !crate::view_state::script_opens_nothing(&self.app, &error) {
+                    self.workspace
+                        .alert(crate::ui::PendingAlert::new(bae_ui::dialog::Alert::ok(
+                            bae_ui::dialog::AlertKind::Error,
+                            error,
+                        )));
+                }
                 self.offer_left_copy(Some(&job.path));
             }
         }
@@ -3459,18 +3636,7 @@ impl Shell {
             let refresh = if ordered {
                 view.surface
                     .set_present_mode(PresentModePreference::Ordered);
-                if view
-                    .refresh
-                    .is_none_or(|(at, _)| at.elapsed() >= Duration::from_secs(2))
-                {
-                    view.refresh = Some((
-                        frame_start,
-                        view.window
-                            .current_monitor()
-                            .and_then(|m| m.refresh_rate_millihertz()),
-                    ));
-                }
-                view.refresh.and_then(|(_, refresh)| refresh)
+                view.refresh_rate()
             } else {
                 view.surface
                     .set_present_mode(PresentModePreference::LowLatency);
@@ -3544,11 +3710,13 @@ impl Shell {
             #[cfg(windows)]
             menu.sync_preview_visibility(&view.window, resources);
         }
+        let alone = copies(&output.platform_output).then(clipboard::alone);
         view.egui_state.handle_platform_output_with_event_loop(
             &view.window,
             event_loop,
             output.platform_output,
         );
+        drop(alone);
 
         // Root-viewport commands from the UI (custom title bar: drag, minimize,
         // maximize, close …).
@@ -3609,6 +3777,7 @@ impl Shell {
             for pass in float_passes {
                 if let Some(f) = floats.get_mut(pass.id) {
                     f.typing = pass.platform.ime.is_some();
+                    let _alone = copies(&pass.platform).then(clipboard::alone);
                     f.state.handle_platform_output_with_event_loop(
                         &f.window,
                         event_loop,
@@ -3769,9 +3938,12 @@ impl Shell {
         if presented {
             self.last_present = Some(Instant::now());
             let took = frame_start.elapsed();
+            self.drawing = took.saturating_sub(waited);
             if let Some((_, busy)) = self.to_show {
-                self.document
-                    .took_to_show(busy + took.saturating_sub(waited));
+                self.document.took_to_show(
+                    busy + took.saturating_sub(waited),
+                    refresh_interval(view.refresh_rate()),
+                );
             }
             let ms = took.as_secs_f32() * 1000.0;
             // `BAE_LOG=bae_frame=debug`: every frame's time, for measuring
@@ -3991,6 +4163,28 @@ fn key_window(view: &WindowView, floats: &floating::Shared) -> Option<Arc<Window
     floats.borrow_mut().focused().map(|f| f.window.clone())
 }
 
+/// Whether egui may read the clipboard for `event`: a key of its paste shortcuts (Ctrl+V,
+/// Shift+Insert, Paste) was pressed.
+fn may_paste(event: &WindowEvent) -> bool {
+    use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
+    let WindowEvent::KeyboardInput { event: key, .. } = event else {
+        return false;
+    };
+    let pastes = match &key.logical_key {
+        Key::Named(NamedKey::Paste | NamedKey::Insert) => true,
+        Key::Character(c) if c.eq_ignore_ascii_case("v") => true,
+        _ => key.physical_key == PhysicalKey::Code(KeyCode::KeyV),
+    };
+    key.state.is_pressed() && pastes
+}
+
+/// Whether egui writes to the clipboard when it is given `output`.
+fn copies(output: &egui::PlatformOutput) -> bool {
+    use egui::OutputCommand::{CopyImage, CopyText};
+    let mut commands = output.commands.iter();
+    commands.any(|c| matches!(c, CopyText(_) | CopyImage(_)))
+}
+
 /// Gives `event` to a window's egui state, with the shell's key fixes
 /// (Shift+numpad keys, numpad keys of their own); returns egui-winit's
 /// response and where the event's egui events start in the state's input.
@@ -4010,7 +4204,10 @@ fn feed_event(
         shift.0 = held;
     }
     let before = state.egui_input().events.len();
+    // egui reads the clipboard itself when a paste shortcut is pressed.
+    let alone = may_paste(event).then(clipboard::alone);
     let response = state.on_window_event(window, event);
+    drop(alone);
     #[cfg(windows)]
     if typing
         && let WindowEvent::KeyboardInput {
@@ -4458,12 +4655,15 @@ impl ApplicationHandler<UserEvent> for Shell {
         match event {
             UserEvent::Repaint { delay } => self.schedule_repaint(delay),
             UserEvent::Agent => self.run_agent_calls(),
+            UserEvent::Illustrator(ask) => self.answer_illustrator(ask),
             // `about_to_wait` is next: once, also after several of these.
-            UserEvent::Sync => {}
+            UserEvent::Sync | UserEvent::AexScript => {}
             UserEvent::AepDefault(state) => {
                 self.workspace.set_aep_default(&state);
                 self.request_redraw();
             }
+            #[cfg(target_os = "macos")]
+            UserEvent::NoteRecent(project) => open_documents::note_recent(&project),
             UserEvent::Recent(paths) => {
                 if let Some(menu) = &mut self.menu {
                     menu.set_recent(paths);
@@ -4544,6 +4744,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                     && (view.egui_ctx.text_edit_focused() || typing_float.is_some())
                 {
                     let event = menu::text_edit_event(&inv.id, || {
+                        let _alone = clipboard::alone();
                         view.egui_state.clipboard_text().unwrap_or_default()
                     });
                     // The text field's window: a floating one with the
@@ -4663,6 +4864,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             self.run_aex_idle();
         }
         self.run_pending(event_loop);
+        self.work_on_pastes();
         self.finish_read();
         self.sync_prefs();
         self.sync_menus();
@@ -4720,6 +4922,11 @@ impl ApplicationHandler<UserEvent> for Shell {
         if let Some(at) = self.gate_deadline {
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
+        if !self.pasting.is_empty() {
+            let turned = self.turned.filter(|_| !self.covered);
+            let at = turned.map_or(now, |t| t + Self::UNDRAWN);
+            deadline = Some(deadline.map_or(at, |d| d.min(at)));
+        }
         for at in autosave_at.into_iter().chain(save_at) {
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
@@ -4771,6 +4978,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         if let Some(service) = &self.agents {
             service.shutdown();
         }
+        self.illustrator = None;
         // What is still to send to the shared folder or hub goes out first
         // (Quit closed the link and asked already; this is every other way
         // out). Links quitting waited for are not waited for again.

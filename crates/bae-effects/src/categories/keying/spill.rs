@@ -6,7 +6,11 @@ use bae_gpu::wgpu;
 use bae_model::{EffectDef, ParamKind, Value};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
 
-use crate::effects::{color::auto::linked_color, image_grid, sampled::Shader};
+use crate::effects::{
+    color::auto::linked_color,
+    image_grid,
+    sampled::{STORE, Shader},
+};
 use crate::params::Params;
 use crate::{Builtin, EffectTarget, TargetEffect, catalog::DefBuilder, gpu, rust_builtin};
 
@@ -103,7 +107,8 @@ impl TargetEffect for Spill {
         };
         let aux = [all.as_ref()];
         SHADER.dispatch_at("main", target, v, roi, input, aux, [0, 0], |u, header| {
-            u.f32(header + SLOT * 16, amount as f32);
+            u.f32(header + SLOT * 16, amount as f32)
+                .u32(STORE, p.store() as u32);
         })
     }
 }

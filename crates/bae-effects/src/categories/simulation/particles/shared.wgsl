@@ -2,8 +2,11 @@
 struct Config {
     // limited: 8 and 16 bpc, which hold nothing above white.
     kind: u32, limited: u32, seed: u32, padding1: u32,
-    size: vec2f, padding2: vec2u, control: array<vec4f, 145>,
+    // How long a frame is, in seconds.
+    size: vec2f, moment: f32, padding2: u32, control: array<vec4f, 145>,
     history: vec4u, trajectory: array<vec4f, 64>,
+    // CC Particle World's Opacity Map: 257 of them, from birth to death.
+    opacity: array<vec4f, 65>,
 }
 
 struct BirthInterval {
@@ -43,14 +46,10 @@ const SNOW = 3u;
 const BUBBLES = 4u;
 const FOAM=15u;
 const DRIZZLE = 5u;
-const STARS = 6u;
-const POLLY = 8u;
 const SHATTER = 9u;
 const CARDS = 10u;
 const PLAYGROUND=11u;
-const BALL=12u;
 const MERCURY=13u;
-const HAIR=14u;
 const MERCURY_FIELD=12.;
 const TAU = 6.28318530718;
 fn f(i: u32) -> f32 {

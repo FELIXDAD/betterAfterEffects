@@ -7,7 +7,8 @@
 //! `local:<key>/<name>`: what the key stands for is in a list on this computer.
 //! One that carries its footage says no folder at all. A plain `.bae` whose
 //! footage is on another disk, or far from it, says the whole path, which
-//! nobody could find otherwise.
+//! nobody could find otherwise; far away on the same disk, the way from the
+//! project too: a share is `/Volumes/NAS` on one computer and `Z:` on another.
 //!
 //! The app and the MCP server keep such a list ([`keep_in`]); without one
 //! (tests, tools that read a project) references are stored as they are given.
@@ -193,7 +194,7 @@ impl AssetFile {
             None => AssetFile {
                 relative: match self.is_embedded() {
                     true => self.relative.clone(),
-                    false => base.and_then(|b| b.relative(&self.original)),
+                    false => base.and_then(|b| Some(b.relative(&self.original)?.0)),
                 },
                 ..self.clone()
             },
@@ -203,11 +204,14 @@ impl AssetFile {
 
 impl Places {
     fn refer(&mut self, file: &AssetFile, base: Option<&Base>) -> AssetFile {
-        let relative = match base {
-            Some(base) if !file.is_embedded() => base.relative(&file.original),
-            _ => file.relative.clone(),
+        let (relative, near) = match base {
+            Some(base) if !file.is_embedded() => match base.relative(&file.original) {
+                Some((relative, near)) => (Some(relative), near),
+                None => (None, false),
+            },
+            _ => (file.relative.clone(), file.relative.is_some()),
         };
-        let findable = relative.is_some() || base.is_none_or(|base| base.carries);
+        let findable = near || base.is_none_or(|base| base.carries);
         AssetFile {
             original: match findable {
                 true => format!(
@@ -289,16 +293,18 @@ impl Places {
 }
 
 impl Base {
-    /// What `file:relative` says about the file at `path`.
-    fn relative(&self, path: &str) -> Option<String> {
+    /// What `file:relative` says about the file at `path`, and whether that is
+    /// all the project says ([`Base::way_to`]).
+    fn relative(&self, path: &str) -> Option<(String, bool)> {
         // The next save takes it in.
-        self.near(path).filter(|_| !self.carries)
+        self.way_to(path).filter(|_| !self.carries)
     }
 
-    /// `path` from the project, if it is on the same volume, not far away,
-    /// and does not lead through somebody's home folder: that would say no
-    /// less than the whole path.
-    fn near(&self, path: &str) -> Option<String> {
+    /// `path` from the project, if it is on the same volume and does not lead
+    /// through somebody's home folder, and whether it is near: from far away
+    /// it says no less than the whole path, and is lost sooner when the
+    /// project moves.
+    fn way_to(&self, path: &str) -> Option<(String, bool)> {
         let base: Vec<&str> = self.path.split('/').collect();
         let path: Vec<&str> = path.split('/').collect();
         let volume = volume(&path);
@@ -307,12 +313,13 @@ impl Base {
         }
         let common = base.iter().zip(&path).take_while(|(a, b)| a == b).count();
         let up = base.len() - common;
-        if up.saturating_sub(usize::from(self.itself)) > NEAR || common < home(&path) {
+        if common < home(&path) {
             return None;
         }
         let mut parts = vec![".."; up];
         parts.extend(&path[common..]);
-        Some(parts.join("/"))
+        let near = up.saturating_sub(usize::from(self.itself)) <= NEAR;
+        Some((parts.join("/"), near))
     }
 }
 
@@ -360,7 +367,8 @@ mod tests {
             itself,
             carries: false,
         }
-        .near(path)
+        .way_to(path)
+        .and_then(|(relative, near)| near.then_some(relative))
     }
 
     #[test]
