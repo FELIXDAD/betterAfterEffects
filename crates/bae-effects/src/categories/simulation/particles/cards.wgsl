@@ -22,14 +22,16 @@ struct Dance {
     size: vec2f,
     // Columns and rows.
     grid: vec2u,
-    // In which order it is turned, and moved, turned and sized; of each map how large a
-    // pixel is, 0: there is none.
+    // In which order it is turned, and moved, turned and sized.
     turning: u32,
     changing: u32,
-    maps: vec2f,
     // Where from, how much of it, and how much anyway: X, Y, Z Position, X, Y, Z Rotation,
     // X, Y Scale.
     parts: array<vec4f, 8>,
+    // How large each map is and a pixel of it, 0: there is none; how large the back's
+    // picture and the one drawn are. (Their textures may be larger.)
+    maps: array<vec4f, 2>,
+    pictures: vec4f,
 }
 @group(0) @binding(0) var<uniform> u: Dance;
 @group(0) @binding(1) var front_image: texture_2d<f32>;
@@ -53,12 +55,10 @@ fn half_card() -> vec2f {
 
 fn texel(which: u32, at: vec2f, step: vec2i) -> vec4f {
     // (A map is as large as the layer, whatever its own size.)
-    if which == 0u {
-        let size = vec2i(textureDimensions(map1));
-        return textureLoad(map1, clamp(vec2i(floor(at * vec2f(size))) + step, vec2i(0), size - 1), 0);
-    }
-    let size = vec2i(textureDimensions(map2));
-    return textureLoad(map2, clamp(vec2i(floor(at * vec2f(size))) + step, vec2i(0), size - 1), 0);
+    let size = u.maps[which].xy;
+    let q = clamp(vec2i(floor(at * size)) + step, vec2i(0), vec2i(size) - 1);
+    if which == 0u { return textureLoad(map1, q, 0); }
+    return textureLoad(map2, q, 0);
 }
 fn straight(c: vec4f) -> vec3f {
     return c.rgb / max(c.a, 0.00001);
@@ -70,7 +70,7 @@ fn grey(c: vec4f) -> f32 {
 fn source(menu: u32, at: vec2f) -> f32 {
     if menu < 2u { return 0.0; }
     let which = (menu - 2u) / 9u;
-    if which > 1u || u.maps[which] == 0.0 { return 0.0; }
+    if which > 1u || u.maps[which].z == 0.0 { return 0.0; }
     let here = texel(which, at, vec2i(0));
     switch (menu - 2u) % 9u {
         case 0u: { return 2.0 * grey(here) - 1.0; }
@@ -79,8 +79,8 @@ fn source(menu: u32, at: vec2f) -> f32 {
         case 3u: { return 2.0 * straight(here).b - 1.0; }
         case 4u: { return 2.0 * here.a - 1.0; }
         // To the pixel right of it, and to the one above it.
-        case 5u: { return 50.0 * u.maps[which] * (grey(texel(which, at, vec2i(1, 0))) - grey(here)); }
-        case 6u: { return 50.0 * u.maps[which] * (grey(texel(which, at, vec2i(0, -1))) - grey(here)); }
+        case 5u: { return 50.0 * u.maps[which].z * (grey(texel(which, at, vec2i(1, 0))) - grey(here)); }
+        case 6u: { return 50.0 * u.maps[which].z * (grey(texel(which, at, vec2i(0, -1))) - grey(here)); }
         // (The slopes of red are nothing in AE.)
         default: { return 0.0; }
     }
@@ -173,9 +173,7 @@ fn card(of_it: vec2u, i: u32) -> vec3f {
 
 struct Near {
     @builtin(position) at: vec4f,
-    // From its middle, in pixels of the layer.
-    @location(0) off: vec2f,
-    @location(1) @interpolate(flat) number: u32,
+    @location(0) @interpolate(flat) number: u32,
 }
 fn seen(p: vec3f) -> vec3f {
     let v = vec4f(p, 1.0);
@@ -207,17 +205,25 @@ fn vertex(@builtin(vertex_index) corner: u32, @builtin(instance_index) number: u
     }
     let ndc = (p.xy - u.view.xy * p.z) / u.view.zw * 2.0 - p.z;
     // What is nearest hides the rest.
-    return Near(vec4f(ndc.x, -ndc.y, 1.0, p.z), off, number);
+    return Near(vec4f(ndc.x, -ndc.y, 1.0, p.z), number);
 }
 struct Nearest {
     @location(0) number: vec4f,
     @builtin(frag_depth) depth: f32,
 }
+// The place on a card that is seen `at` pixels of the layer from its middle, and 1, times
+// what is the larger the nearer it is.
+fn place_on(of_it: vec2u, at: vec2f) -> vec3f {
+    return vec3f(at, 1.0) * mat3x3f(card(of_it, 0u), card(of_it, 1u), card(of_it, 2u));
+}
 // Whether there is something of the card here, and how near it is: the same for all in one
 // plane, whose order then counts.
 fn there(v: Near) -> Nearest {
     let of_it = cell(v.number);
-    let off = clamp(v.off, -half_card(), half_card());
+    let on = place_on(of_it, u.view.xy + v.at.xy / u.material.w);
+    let half = half_card();
+    let exact = on.xy / max(on.z, 1e-12);
+    let off = clamp(exact, -half, half);
     let at = (vec2f(of_it) + 0.5) / vec2f(u.grid) - 0.5 + off / u.size;
     var clear = false;
     if faces_away(of_it, off) {
@@ -226,7 +232,9 @@ fn there(v: Near) -> Nearest {
         clear = front_at(at).a <= 0.0;
     }
     if clear { discard; }
-    let depth = bitcast<f32>((bitcast<u32>(v.at.z) + 256u) & 0xfffffe00u);
+    var depth = bitcast<f32>((bitcast<u32>(v.at.z) + 256u) & 0xfffffe00u);
+    // The one that is in the middle of the pixel goes before those that only touch it.
+    if any(abs(exact) > half) { depth *= 0.999; }
     return Nearest(vec4f(f32(v.number + 1u), 0.0, 0.0, 0.0), depth);
 }
 @fragment
@@ -253,7 +261,7 @@ fn front_at(at: vec2f) -> vec4f {
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 fn back_at(at: vec2f) -> vec4f {
-    let size = vec2f(textureDimensions(back_image));
+    let size = u.pictures.xy;
     let p = (at + 0.5) * size - 0.5;
     let q = vec2i(floor(p));
     let f = p - floor(p);
@@ -304,24 +312,22 @@ const MOST = 6u;
 const WHOLE = 0.9985;
 @compute @workgroup_size(8, 8)
 fn paint(@builtin(global_invocation_id) id: vec3u) {
-    if any(id.xy >= textureDimensions(out)) { return; }
-    let last = vec2i(textureDimensions(first)) - 1;
+    let last = vec2i(u.pictures.zw) - 1;
+    if any(vec2i(id.xy) > last) { return; }
     let q = vec2i(id.xy);
     // The cards that may be in this pixel: those here and around it.
     var numbers: array<u32, MOST>;
     var count = 0u;
-    for (var i = 0u; i < 14u; i++) {
+    for (var i = 0u; i < 18u; i++) {
+        // (Its own first. Where four corners meet, the two that are the nearest around may
+        // be of the same two cards.)
+        let k = (i + 4u) % 9u;
+        let r = q + vec2i(i32(k % 3u), i32(k / 3u)) - 1;
+        if any(r < vec2i(0)) || any(r > last) { continue; }
         var number = 0.0;
         if i < 9u {
-            // (Its own first.)
-            let k = (i + 4u) % 9u;
-            let r = q + vec2i(i32(k % 3u), i32(k / 3u)) - 1;
-            if any(r < vec2i(0)) || any(r > last) { continue; }
             number = textureLoad(first, r, 0).r;
         } else {
-            let sides = array<vec2i, 5>(vec2i(0, 0), vec2i(1, 0), vec2i(-1, 0), vec2i(0, 1), vec2i(0, -1));
-            let r = q + sides[i - 9u];
-            if any(r < vec2i(0)) || any(r > last) { continue; }
             number = textureLoad(second, r, 0).r;
         }
         let n = u32(number);
@@ -333,7 +339,7 @@ fn paint(@builtin(global_invocation_id) id: vec3u) {
             count++;
         }
     }
-    let s = vec3f(u.view.xy + (vec2f(id.xy) + 0.5) / u.material.w, 1.0);
+    let s = u.view.xy + (vec2f(id.xy) + 0.5) / u.material.w;
     let half = half_card();
     // Of each one in it: where it is, how that changes to the right and down, its colour.
     // The nearest first.
@@ -347,8 +353,7 @@ fn paint(@builtin(global_invocation_id) id: vec3u) {
     for (var i = 0u; i < count; i++) {
         let of_it = cell(numbers[i] - 1u);
         let rows = mat3x3f(card(of_it, 0u), card(of_it, 1u), card(of_it, 2u));
-        // The place on it and 1, times what is the larger the nearer it is.
-        let v = s * rows;
+        let v = place_on(of_it, s);
         let dx = vec3f(rows[0].x, rows[1].x, rows[2].x) / u.material.w;
         let dy = vec3f(rows[0].y, rows[1].y, rows[2].y) / u.material.w;
         let reach = 0.5 * (abs(dx) + abs(dy));
@@ -362,7 +367,9 @@ fn paint(@builtin(global_invocation_id) id: vec3u) {
         while k > 0u {
             let other = here[k - 1u].z;
             let same = abs(v.z - other) <= 1e-4 * abs(other);
-            if select(v.z < other, numbers[i] > ids[k - 1u], same) { break; }
+            let later = numbers[i] > ids[k - 1u];
+            let further = v.z < other;
+            if select(further, later, same) { break; }
             here[k] = here[k - 1u];
             right[k] = right[k - 1u];
             below[k] = below[k - 1u];
@@ -389,13 +396,15 @@ fn paint(@builtin(global_invocation_id) id: vec3u) {
     if !edges {
         for (var k = 0u; k < found; k++) { sum += (1.0 - sum.a) * colors[k]; }
     } else {
-        // As many parts of the pixel as in AE.
+        // As many parts of the pixel as in AE. (What is right between two cards is on one of
+        // them, however it is rounded.)
+        let side = half + 0.001;
         for (var i = 0u; i < 64u; i++) {
             let at = (vec2f(f32(i & 7u), f32(i >> 3u)) + 0.5) / 8.0 - 0.5;
             var part = vec4f(0.0);
             for (var k = 0u; k < found; k++) {
                 let v = here[k] + right[k] * at.x + below[k] * at.y;
-                if v.z <= 0.0 || any(abs(v.xy) > half * v.z) { continue; }
+                if v.z <= 0.0 || any(abs(v.xy) > side * v.z) { continue; }
                 part += (1.0 - part.a) * colors[k];
                 if part.a >= WHOLE { break; }
             }

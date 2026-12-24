@@ -787,7 +787,8 @@ fn cards_dance_as_far_as_in_ae() {
             }
             assert_eq!(got.len(), want.len(), "{what}: {got:?}");
             for (a, b) in got.iter().zip(want) {
-                assert!((a - b).abs() < 0.14, "{what}: {got:?}, AE {want:?}");
+                // (AE's are read from a picture of colours, to a quarter of a pixel.)
+                assert!((a - b).abs() < 0.3, "{what}: {got:?}, AE {want:?}");
             }
         }
     }
@@ -896,7 +897,18 @@ fn cards_close_up_and_show_what_is_behind_them() {
     let white = Pixels::new(r, |_, _| [1.; 4]);
     // All of them together, nearer: 13 by 7, whose edges are in the middle of pixels.
     let out = draw(vec![(4, f(7.)), (6, f(13.)), (34, f(0.4))], &white);
-    assert!(out.data.iter().all(|c| c[3] > 0.999));
+    let open = |(x, y): &(i32, i32)| out.get(*x, *y)[3] <= 0.999;
+    let all = (0..180).flat_map(|y| (0..320).map(move |x| (x, y)));
+    let open: Vec<_> = all
+        .filter(open)
+        .map(|(x, y)| (x, y, out.get(x, y)[3]))
+        .collect();
+    assert!(
+        open.is_empty(),
+        "{}: {:?}",
+        open.len(),
+        &open[..open.len().min(12)]
+    );
     // Two cards twice as wide lie over each other, the left one on top; its right half is
     // clear.
     let two = Pixels::new(r, |x, _| match x {

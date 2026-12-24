@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 const LABEL: &str = "bae.effects.cards";
 /// `Dance` in `cards.wgsl`.
-const BYTES: usize = 304;
+const BYTES: usize = 352;
 const PLACES: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 const NUMBER: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 /// Texels of a card.
@@ -139,11 +139,16 @@ pub(super) fn render(
         .u32(152, columns)
         .u32(156, rows)
         .u32(160, p.popup(14) as u32)
-        .u32(164, p.popup(16) as u32)
-        .f32s(
-            168,
-            &[0, 1].map(|i| map(i).map_or(0., |m| (1. / m.pixel_scale) as f32)),
-        );
+        .u32(164, p.popup(16) as u32);
+    let area = |rect: IRect| [rect.width() as f32, rect.height() as f32];
+    for i in 0..2 {
+        if let Some(map) = map(i) {
+            u.f32s(304 + 16 * i, &area(map.rect))
+                .f32(312 + 16 * i, (1. / map.pixel_scale) as f32);
+        }
+    }
+    u.f32s(336, &area(map(2).unwrap_or(input).rect))
+        .f32s(344, &area(roi));
     for (i, first) in [18, 24, 30, 36, 42, 48, 54, 60].into_iter().enumerate() {
         let part = [
             p.popup(first) as f32,
@@ -178,12 +183,12 @@ pub(super) fn render(
     let count = columns * rows;
     let largest = [60, 54].map(|id| (p.f(id + 2).abs() + p.f(id + 4).abs()).max(1.));
     let pixels = size.x * size.y * scale * scale / f64::from(count) * largest[0] * largest[1];
-    let area = f64::from(roi.width()) * f64::from(roi.height());
-    let at_once = (1. / (1. / 1_048_576. + pixels.min(area) / 600e6)).ceil() as u32;
+    let most = f64::from(roi.width()) * f64::from(roi.height());
+    let at_once = (1. / (1. / 1_048_576. + pixels.min(most) / 600e6)).ceil() as u32;
     let pace = bae_gpu::Pace::default();
-    let depth = cards.depth(&rt.device, &first.texture, at_once >= count);
     let mut submitted = false;
     for (which, out) in [&first, &second].into_iter().enumerate() {
+        let depth = cards.depth(&rt.device, &out.texture, at_once >= count);
         let views = [&input.view, &back.view, &places.view, &first.view];
         // (The first pass writes that one and reads another in its place.)
         let views = match which {
@@ -243,6 +248,9 @@ pub(super) fn render(
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
+            // (The texture may be larger than the picture.)
+            let [width, height] = area(roi);
+            pass.set_viewport(0., 0., width, height, 0., 1.);
             pass.set_pipeline(&drawn.pipelines[which]);
             pass.set_bind_group(0, &group, &[offset]);
             pass.draw(0..4, from..from.saturating_add(at_once).min(count));
