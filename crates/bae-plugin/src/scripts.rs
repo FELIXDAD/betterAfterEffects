@@ -68,14 +68,15 @@ impl ScriptPackage {
                 .as_str()
                 .map(str::to_owned)
         };
-        let info =
-            |prefix: &str, id: &str, name: &str, description: &str, params_schema| CommandInfo {
+        let info = |prefix: &str, id: &str, name: &str, description: &str, params_schema: Value| {
+            CommandInfo {
                 id: format!("{prefix}.{}.{id}", m.plugin.id),
                 title: name.into(),
                 description: description.into(),
-                params_schema,
+                params_schema: params_schema.into(),
                 owner: Some(m.plugin.id.clone()),
-            };
+            }
+        };
         for c in m.commands.iter().filter(|c| c.implementation == "script") {
             let text = files
                 .read_text(&c.schema)
