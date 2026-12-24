@@ -1487,7 +1487,10 @@ mod tests {
             assert!(d.suggested.is_empty());
             let mut reopened = Document::new(None);
             reopened.open(&aep).unwrap();
-            assert!(has(&reopened, "/Top_Folder/Renamed"));
+            // (Renamed, it is still at its path.)
+            let comp = "/Top_Folder/Main_Comp".parse().unwrap();
+            let name = bae_motion::query::display_name_of(reopened.stage(), &comp);
+            assert_eq!(name, "Renamed");
             let backup = fs::read_dir(dir.path())
                 .unwrap()
                 .map(|e| e.unwrap().path())

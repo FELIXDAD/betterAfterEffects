@@ -32,11 +32,6 @@ pub use leave_out::without_unwritable;
 pub(super) use text::fingerprint;
 type Result<T> = std::result::Result<T, Error>;
 
-/// Whether parameter `id` of effect `mn` shows what the effect's data has.
-pub(super) fn shown(mn: &str, id: u32) -> bool {
-    effects::shown(mn, id)
-}
-
 /// Whether effect `mn` comes with After Effects.
 pub(super) fn is_aes_own(mn: &str) -> bool {
     effects::ae_params(mn).is_some()
