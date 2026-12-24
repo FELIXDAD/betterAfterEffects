@@ -1150,7 +1150,8 @@ impl Mailbox {
                 stale.then(|| d.rate.time_to_frame(Time(late)) / (i64::from(d.skip) + 1))
             }
         };
-        let cached = ram.times(&d.scene.key.frame(d.at), Time::MIN..=Time::MAX);
+        let like = d.scene.key.frame(d.at);
+        let cached = ram.times(&like, Time::MIN..=Time::MAX);
         let mut spare: Vec<i64> = cached.filter_map(far).collect();
         spare.sort_unstable_by_key(|n| std::cmp::Reverse(*n));
         spare
