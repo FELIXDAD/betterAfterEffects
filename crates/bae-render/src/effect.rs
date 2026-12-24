@@ -668,8 +668,6 @@ pub struct EffectParams<'a> {
     /// The auxiliary source uses the output grid and covers just the requested
     /// region. Its image rect is a crop, not the size of the source layer.
     pub aligned_layer_roi: bool,
-    /// Previous complete surface selected by a temporal feedback effect.
-    pub previous_frame: Option<&'a GpuImage>,
     /// The instance (prim, effect ID, values).
     pub effect: &'a RenderEffect,
     /// Values the implementation reads, after any effect alias translation.
@@ -824,7 +822,6 @@ impl<'a> EffectParams<'a> {
         Self {
             effect,
             aligned_layer_roi: false,
-            previous_frame: None,
             part: None,
             translated_values: None,
             parameter_samples: &[],
@@ -1110,15 +1107,6 @@ pub enum MaskSelect {
 
 /// GPU implementation of an effect.
 pub trait Effect: Send + Sync {
-    /// Output surface to read at the immediately preceding comp frame.
-    fn feedback_source(
-        &self,
-        _params: &EffectParams<'_>,
-        _stack: &[RenderEffect],
-    ) -> Option<PrimPath> {
-        None
-    }
-
     /// The parameter definition (same object as in `bae_model::EffectRegistry`).
     fn def(&self) -> &EffectDef;
 
