@@ -291,6 +291,13 @@ struct Buffers {
 }
 
 impl Buffers {
+    fn bytes(&self) -> u64 {
+        [&self.dabs, &self.strokes, &self.bins]
+            .map(wgpu::Buffer::size)
+            .iter()
+            .sum()
+    }
+
     /// `None`: nothing of the pass is in its rectangle.
     fn new(rt: &gpu::Runtime, batch: Geometry) -> Result<Option<Self>, RenderError> {
         if batch.strokes.is_empty() {
@@ -341,8 +348,10 @@ struct Key {
 }
 
 impl Laid {
-    /// Batches kept.
+    /// Batches kept, and bytes of them: the last one in any case. (A pass has up
+    /// to 48 MB.)
     const KEPT: usize = 8;
+    const MOST: u64 = 96 << 20;
 
     fn get(
         &self,
@@ -369,7 +378,12 @@ impl Laid {
             .filter_map(|pass| Buffers::new(rt, pass).transpose())
             .collect::<Result<_, _>>()?;
         let mut laid = self.0.lock();
-        if laid.len() >= Self::KEPT {
+        let bytes = |buffers: &[Buffers]| buffers.iter().map(Buffers::bytes).sum::<u64>();
+        while !laid.is_empty()
+            && (laid.len() >= Self::KEPT
+                || laid.iter().map(|(_, b)| bytes(&b[..])).sum::<u64>() + bytes(&buffers[..])
+                    > Self::MOST)
+        {
             laid.remove(0);
         }
         laid.push((key, buffers.clone()));

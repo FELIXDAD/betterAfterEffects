@@ -21,6 +21,7 @@ use std::sync::{Arc, Weak};
 use bae_anim::EvaluatedLayer;
 use bae_gpu::{GpuContext, wgpu};
 use bae_model::Time;
+use bae_model::cache_memory::{self, Kept};
 use bae_render::{
     CustomContent, EncodeContext, FrameBatches, GpuImage, IRect, ImageAlpha, LayerSource,
     RenderError, SourceProvider, SourceRequest,
@@ -785,11 +786,20 @@ impl LayerSource for PlacedShape {
 /// Layer sources by content hash. When it fills up it drops only the entries
 /// not used since the last sweep (second chance) and lets the limit follow the
 /// working set, so every layer still on screen keeps its source and the image
-/// it remembered, however many layers there are.
+/// it remembered, however many layers there are. What they take is counted with
+/// that of all caches ([`cache_memory`]): with more, the oldest go first.
 #[derive(Debug)]
 pub struct SourceCache<T> {
-    map: FxHashMap<u64, (Arc<T>, bool)>,
+    map: FxHashMap<u64, Entry<T>>,
     limit: usize,
+}
+
+#[derive(Debug)]
+struct Entry<T> {
+    source: Arc<T>,
+    /// Since the last sweep.
+    used: bool,
+    kept: Kept,
 }
 
 /// Entries a [`SourceCache`] holds before its first sweep.
@@ -807,18 +817,25 @@ impl<T> Default for SourceCache<T> {
 impl<T> SourceCache<T> {
     /// The source for `hash`, marked as used.
     pub fn get(&mut self, hash: u64) -> Option<Arc<T>> {
-        let (source, used) = self.map.get_mut(&hash)?;
-        *used = true;
-        Some(source.clone())
+        let entry = self.map.get_mut(&hash)?;
+        entry.used = true;
+        entry.kept.touch();
+        Some(entry.source.clone())
     }
 
-    /// Adds `source` for `hash`, sweeping first when full.
-    pub fn insert(&mut self, hash: u64, source: Arc<T>) {
+    /// Adds `source` of about `bytes` for `hash`, sweeping first when full.
+    pub fn insert(&mut self, hash: u64, source: Arc<T>, bytes: u64) {
         if self.map.len() >= self.limit {
-            self.map.retain(|_, (_, used)| std::mem::take(used));
+            self.map.retain(|_, entry| std::mem::take(&mut entry.used));
             self.limit = (2 * self.map.len()).max(CACHE_ENTRIES);
         }
-        self.map.insert(hash, (source, true));
+        cache_memory::make_room(&mut self.map, bytes, |entry| &entry.kept);
+        let entry = Entry {
+            source,
+            used: true,
+            kept: Kept::new(bytes),
+        };
+        self.map.insert(hash, entry);
     }
 }
 
@@ -1232,7 +1249,10 @@ impl SourceProvider for ShapeProvider {
         #[cfg(any(windows, target_os = "macos"))]
         let source = self.drawings.lock().share(source);
         let source = Arc::new(source);
-        self.cache.lock().insert(content.hash, source.clone());
+        let bytes = source.scene.bytes();
+        self.cache
+            .lock()
+            .insert(content.hash, source.clone(), bytes);
         Ok(source)
     }
 }

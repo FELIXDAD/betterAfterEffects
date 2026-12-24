@@ -13,6 +13,7 @@
 pub mod asset;
 mod attr;
 mod attr_map;
+pub mod cache_memory;
 mod child_order;
 mod command;
 pub mod commands;

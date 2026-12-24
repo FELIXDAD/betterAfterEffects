@@ -1484,6 +1484,7 @@ impl Renderer {
         let encode = encode_start.elapsed();
         self.pool.end_frame();
         self.shadow_maps.end_frame();
+        bae_model::cache_memory::next_frame();
 
         let output = executed.output;
         let image = executed.image;
