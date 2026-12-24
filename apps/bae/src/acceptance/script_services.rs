@@ -72,17 +72,14 @@ fn run(h: &mut Ui, source: &str) {
     run_with(h, json!({"source":source,"interactive":true}));
 }
 
-/// So many seconds a script here may take: Windows' software adapter prepares a
-/// large shader for half a minute the first time, whoever asked for it, and a
-/// script that draws waits as long.
-const PATIENCE: u64 = 180;
-
 fn run_with(h: &mut Ui, mut params: serde_json::Value) {
     let limits = params.as_object_mut().expect("script.run's parameters");
-    limits.entry("time_limit").or_insert(json!(PATIENCE));
+    limits
+        .entry("time_limit")
+        .or_insert(json!(PATIENCE.as_secs()));
     h.state_mut()
         .dispatch(Invocation::with_params(bae_script::RUN_SCRIPT, params));
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(PATIENCE);
+    let deadline = std::time::Instant::now() + PATIENCE;
     loop {
         frame(h);
         if h.state()
@@ -445,7 +442,7 @@ fn scripts(h: &Ui) -> Vec<bae_script::ScriptWindow> {
 fn until_script(h: &mut Ui, what: &str, there: impl Fn(&[bae_script::ScriptWindow]) -> bool) {
     let begun = std::time::Instant::now();
     while !there(&scripts(h)) {
-        assert!(begun.elapsed().as_secs() < 60, "{what}: {:?}", scripts(h));
+        assert!(begun.elapsed() < PATIENCE, "{what}: {:?}", scripts(h));
         frame(h);
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
@@ -503,12 +500,24 @@ fn a_script_of_the_user_says_that_it_runs_and_escape_stops_it() {
 /// render has ended. Esc ends both, also a script that would go on.
 #[test]
 fn a_script_of_the_user_renders_and_escape_stops_both() {
+    use bae_ui_motion::render_queue::{RenderEvent, RenderFeedback};
     let Some(gpu) = bae_gpu::testing::shared_context() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
     let mut h = desktop(dir.path());
     h.state_mut().app.insert_resource(gpu);
+    // The long render stands still after three pictures until Escape was
+    // pressed (or the test failed): it keeps the GPU from nobody.
+    let (escaped, hold) = std::sync::mpsc::channel::<()>();
+    let hold = std::sync::Mutex::new(hold);
+    let feedback = move |event| {
+        if matches!(event, RenderEvent::Progress(3)) {
+            let _ = hold.lock().unwrap().recv();
+        }
+    };
+    (h.state_mut().app).insert_resource(RenderFeedback(Arc::new(feedback)));
+    let mut escaped = Some(escaped);
     let queue = |h: &Ui| {
         let queue = h.state().app.resource::<bae_ui_motion::SharedRenderQueue>();
         queue.unwrap().clone()
@@ -522,10 +531,10 @@ fn a_script_of_the_user_renders_and_escape_stops_both() {
         });
         frames.count()
     };
-    for (seconds, after) in [(0.2, vec!["Render", "After"]), (400.0, vec!["Render"])] {
+    for (seconds, after) in [(0.2, vec!["Render", "After"]), (4.0, vec!["Render"])] {
         let begin = format!(
-            "var comp = app.project.items.addComp('Render', 320, 180, 1, {seconds}, 25); \
-             comp.layers.addSolid([1, 0, 0], 'S', 320, 180, 1); \
+            "var comp = app.project.items.addComp('Render', 32, 18, 1, {seconds}, 25); \
+             comp.layers.addSolid([1, 0, 0], 'S', 32, 18, 1); \
              app.project.renderQueue.items.add(comp);"
         );
         run(&mut h, &begin);
@@ -555,7 +564,12 @@ fn a_script_of_the_user_renders_and_escape_stops_both() {
             assert!(h.query_by_label("Render all.jsx").is_some());
             // The Render Queue can be used.
             assert!(!bae_ui::modal_open(&h.ctx));
+            let pressed = std::time::Instant::now();
             key(&mut h, Modifiers::NONE, Key::Escape);
+            drop(escaped.take());
+            until_script(&mut h, "the script goes on", |all| all.is_empty());
+            let took = pressed.elapsed();
+            println!("{} pictures, over {took:?} after Escape", pictures());
         }
         until_script(&mut h, "the script goes on", |all| all.is_empty());
         settle(&mut h);

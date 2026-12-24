@@ -268,7 +268,28 @@ pub(crate) struct Pixels {
     pub name: &'static str,
     /// Whether it has a `first` of its own.
     pub first: bool,
+    /// Whether it can blur the alpha alone (`ALONE`): what `first` makes and
+    /// `last` gets is that, in the red channel.
+    pub alone: bool,
     pub wgsl: &'static [&'static str],
+}
+
+/// Whether [`Pixels::alone`] is used: the steps in between read and write a
+/// quarter of the memory. Only on Metal, where it was timed.
+fn alone(rt: &Runtime) -> bool {
+    #[cfg(test)]
+    if WHOLE_COLOR.with(std::cell::Cell::get) {
+        return false;
+    }
+    rt.metal && rt.writes_r16f
+}
+
+/// An image of a number at the precision of `format`.
+fn number(format: wgpu::TextureFormat) -> wgpu::TextureFormat {
+    match format {
+        wgpu::TextureFormat::Rgba16Float => COVERAGE,
+        _ => wgpu::TextureFormat::R32Float,
+    }
 }
 
 /// Which pixel of a source each of its pixels has its colour from, and what is
@@ -308,11 +329,13 @@ struct Ends<'a> {
     last: bool,
     /// Whether a first step reads through [`Givers`].
     given: bool,
+    /// Whether the blur is of the alpha alone.
+    alone: bool,
 }
 
 #[cfg(test)]
 thread_local! {
-    /// [`Plan::encode_coverage`] is not used on this thread.
+    /// Neither [`Plan::encode_coverage`] nor [`Pixels::alone`] on this thread.
     pub(crate) static WHOLE_COLOR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -335,18 +358,23 @@ fn uncached(c: Cached) -> vec4<f32> { return c; }
 const EVEN: bool = false;
 fn even_bits(c: Cached) -> u32 { return 0u; }
 ";
-/// An image of coverage alone: a number each.
-const COVERAGE_CACHE: &str = "
+/// An image of a number alone.
+const NUMBER_CACHE: &str = "
 alias Cached = f32;
-fn cached(c: vec4<f32>) -> Cached { return c.x; }
 fn uncached(c: Cached) -> vec4<f32> { return vec4(c, 0.0, 0.0, 1.0); }
 fn even_bits(c: Cached) -> u32 { return bitcast<u32>(c); }
 ";
+/// What it keeps of a number: as it is, and between the rounds of boxes what an
+/// RGBA16F image's `Cached` does.
+const NUMBER: &str = "fn cached(c: vec4<f32>) -> Cached { return c.x; }\n";
+const HALF_NUMBER: &str = "
+fn cached(c: vec4<f32>) -> Cached { return unpack2x16float(pack2x16float(vec2(c.x, 0.0))).x; }
+";
 /// Lines across a `conv_line` tile: what fits WebGPU's 16 KiB of workgroup
 /// memory.
-fn lines(format: wgpu::TextureFormat) -> u32 {
+fn lines(format: wgpu::TextureFormat, alone: bool) -> u32 {
     match format {
-        COVERAGE => 16,
+        _ if alone => 16,
         wgpu::TextureFormat::Rgba16Float => 8,
         _ => 4,
     }
@@ -374,12 +402,15 @@ fn kernel(
 ) -> Result<Arc<Kernel>, RenderError> {
     let ends = ends
         .map(|ends| Ends {
-            first: ends.first && ends.pixels.first,
+            first: ends.first && (ends.pixels.first || ends.alone),
             given: ends.first && ends.given,
             ..ends
         })
         .filter(|ends| ends.first || ends.last);
     let fmt = format_name(format)?;
+    // Numbers in: from the step before, or from `first`.
+    let single = matches!(format, COVERAGE | wgpu::TextureFormat::R32Float);
+    let alone = single || ends.is_some_and(|ends| ends.alone);
     let key = KernelKey {
         owner: Arc::from(match ends {
             Some(ends) => ends.pixels.name,
@@ -387,29 +418,34 @@ fn kernel(
         }),
         entry: Arc::from(entry),
         variant: match ends {
-            Some(ends) => gpu::hash_key(&(format, ends.first, ends.last, ends.given)),
+            Some(ends) => gpu::hash_key(&(format, ends.first, ends.last, ends.given, ends.alone)),
             None => gpu::format_key(format),
         },
     };
+    let lines = lines(format, alone);
     let workgroup = match entry {
-        "conv_line" => [TILE_ALONG / 8, lines(format), 1],
-        "box_rounds" | "box_level" => [64, lines(format) / 4, 1],
+        "conv_line" => [TILE_ALONG / 8, lines, 1],
+        "box_rounds" | "box_level" => [64, lines / 4, 1],
         "box_line" => [64, 1, 1],
         _ => [8, 8, 1],
     };
     rt.kernel(&key, || {
         let mut wgsl = SOURCE.replace("WORKING_FORMAT", fmt) + crate::common::STORED;
-        let lines = lines(format);
         wgsl += &format!(
             "const LINES: i32 = {lines};\nconst BOX_LINES: i32 = {};\n",
             lines / 4
         );
-        wgsl += match format {
-            wgpu::TextureFormat::Rgba16Float => HALF_CACHE,
-            COVERAGE => COVERAGE_CACHE,
-            _ => FULL_CACHE,
+        let half = matches!(format, COVERAGE | wgpu::TextureFormat::Rgba16Float);
+        wgsl += match (alone, half) {
+            (true, _) => NUMBER_CACHE,
+            (false, true) => HALF_CACHE,
+            (false, false) => FULL_CACHE,
         };
-        if format == COVERAGE {
+        if alone {
+            wgsl += match half && entry.starts_with("box_") {
+                true => HALF_NUMBER,
+                false => NUMBER,
+            };
             let even = ends.is_some_and(|ends| ends.pixels.name == EVEN_COVERAGE.name);
             wgsl += &format!("const EVEN: bool = {even};\n");
         }
@@ -425,9 +461,12 @@ fn kernel(
                 pixels,
                 first,
                 last,
+                alone,
                 ..
             }) => {
-                wgsl += &format!("const FIRST: bool = {first};\nconst LAST: bool = {last};\n");
+                wgsl += &format!(
+                    "const FIRST: bool = {first};\nconst LAST: bool = {last};\nconst ALONE: bool = {alone};\n"
+                );
                 wgsl += ORIGINAL;
                 pixels.wgsl.iter().for_each(|part| wgsl += part);
                 bindings.push((3, Binding::Texture));
@@ -1324,21 +1363,28 @@ impl Plan {
         let rt = gpu::runtime(target.gpu());
         let scale = input.pixel_scale;
         let args = ends.map_or(&[][..], |(_, args)| args);
+        let alone = ends.is_some_and(|(pixels, _)| pixels.alone) && alone(&rt);
         let ends = |s: &Step| {
             ends.map(|(pixels, _)| Ends {
                 pixels,
                 first: s.src == 0,
                 last: s.dst.is_none(),
                 given: givers.is_some(),
+                alone,
             })
         };
+        let format_of = |dst: Option<usize>| match dst {
+            Some(_) if alone => number(format),
+            _ => format,
+        };
         let kernels: Vec<_> = (self.steps.iter())
-            .map(|s| kernel(&rt, format, s.entry, ends(s)))
+            .map(|s| kernel(&rt, format_of(s.dst), s.entry, ends(s)))
             .collect::<Result<_, _>>()?;
         let timed = crate::profile::PROFILER.lock().is_some();
         // Each image is written by one step.
         let mut allocate = |rect: IRect, scale: f64, dst: Option<usize>| {
             let writer = (self.steps.iter().zip(&kernels)).find(|(s, _)| s.dst == dst);
+            let format = format_of(dst);
             match writer {
                 Some((s, k)) if s.dst_rect == rect && !timed => {
                     drawn::output_format(target, k, rect, scale, format)
@@ -1411,15 +1457,12 @@ impl Plan {
             let groups = match s.entry {
                 "conv_line" => {
                     let (along, across) = if s.axis == 0 { (w, h) } else { (h, w) };
-                    [
-                        along.div_ceil(TILE_ALONG),
-                        across.div_ceil(lines(format)),
-                        1,
-                    ]
+                    let lines = k.workgroup[1];
+                    [along.div_ceil(TILE_ALONG), across.div_ceil(lines), 1]
                 }
                 "box_rounds" | "box_level" => {
                     let (along, across) = if s.axis == 0 { (w, h) } else { (h, w) };
-                    let lines = lines(format) / 4;
+                    let lines = k.workgroup[1];
                     [along.div_ceil(s.seg as u32), across.div_ceil(lines), 1]
                 }
                 "box_line" => {
@@ -1498,6 +1541,7 @@ pub(crate) fn prewarm_smooth(rt: &Runtime, format: wgpu::TextureFormat) -> Resul
 const COVERAGE_ALONE: Pixels = Pixels {
     name: "bae.effects/blur-coverage",
     first: true,
+    alone: false,
     wgsl: &["
 fn first(c: vec4<f32>) -> vec4<f32> {
     if FIRST { return vec4<f32>(c.a, 0.0, 0.0, 1.0); }
@@ -1532,6 +1576,7 @@ pub(crate) fn prewarm_coverage(rt: &Runtime) -> Result<(), RenderError> {
                 first,
                 last,
                 given: false,
+                alone: false,
             };
             kernel(rt, COVERAGE, entry, Some(ends))?;
         }
@@ -1541,20 +1586,33 @@ pub(crate) fn prewarm_coverage(rt: &Runtime) -> Result<(), RenderError> {
 
 /// Prewarms the kernels with `pixels` around the blur: each step that is its
 /// first, its last or both, and whether that first reads through [`Givers`].
+/// Where those between them hold the alpha alone, all of their kernels too.
 pub(crate) fn prewarm_between(
     rt: &Runtime,
     format: wgpu::TextureFormat,
     pixels: &Pixels,
     steps: &[(&'static str, (bool, bool), bool)],
 ) -> Result<(), RenderError> {
+    let alone = pixels.alone && alone(rt);
     for &(entry, (first, last), given) in steps {
         let ends = Ends {
             pixels,
             first,
             last,
             given,
+            alone,
+        };
+        let format = if alone && !last {
+            number(format)
+        } else {
+            format
         };
         kernel(rt, format, entry, Some(ends))?;
+    }
+    if alone {
+        for entry in ["downsample", "box_level"] {
+            kernel(rt, number(format), entry, None)?;
+        }
     }
     Ok(())
 }
@@ -1582,6 +1640,86 @@ mod tests {
                         }
                         _ => {}
                     }
+                }
+            }
+        }
+    }
+
+    /// The bits effect `name` makes of a picture with soft edges (an effect
+    /// before it blurred it) in and around it.
+    fn made(
+        gpu: &Arc<bae_gpu::GpuContext>,
+        format: wgpu::TextureFormat,
+        name: &str,
+        params: &[(u32, bae_model::Value)],
+    ) -> Vec<[u32; 4]> {
+        let rect = IRect::new(-9, 4, 151, 104);
+        let mut seed = 7u32;
+        let mut random = || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 16) as f32 / 65536.0
+        };
+        let pixels: Vec<[f32; 4]> = (0..160 * 100)
+            .map(|i| match (i % 160 / 40 + i / 160 / 30) % 3 {
+                0 => [0.0; 4],
+                1 => [random(), random(), random(), 1.0],
+                _ => [random(); 4],
+            })
+            .collect();
+        let input = bae_render::testing::upload(gpu, rect, 1.0, &pixels).unwrap();
+        let effect = bae_render::RenderEffect {
+            path: bae_model::PrimPath::new("/comps/main/layers/a/effects/fx").unwrap(),
+            effect: name.into(),
+            enabled: true,
+            params: params.to_vec(),
+        };
+        let params = bae_render::EffectParams {
+            float: format == wgpu::TextureFormat::Rgba32Float,
+            ..bae_render::EffectParams::new(&effect)
+        };
+        let mut target = crate::Standalone::new(gpu.clone(), format);
+        let soft = crate::common::blurred(&mut target, &input, 3.0).unwrap();
+        let effect = crate::get(name).unwrap();
+        let out = (effect.render(&mut target, &params, &soft, rect.inflate(50))).unwrap();
+        target.finish().unwrap();
+        let pixels = bae_render::testing::read_pixels(gpu, &out).unwrap();
+        pixels.iter().map(|p| p.map(f32::to_bits)).collect()
+    }
+
+    const FORMATS: [wgpu::TextureFormat; 2] = [
+        wgpu::TextureFormat::Rgba16Float,
+        wgpu::TextureFormat::Rgba32Float,
+    ];
+
+    /// Drop Shadow blurs its alpha alone ([`Pixels::alone`]): the same bits as
+    /// with the colour along, with each kind of plan.
+    #[test]
+    fn a_shadow_of_the_alpha_alone_is_the_same() {
+        use bae_model::Value;
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        if !alone(&gpu::runtime(&gpu)) {
+            return;
+        }
+        for format in FORMATS {
+            for softness in [0.0, 3.0, 20.0, 60.0, 129.0, 135.0, 2200.0] {
+                for only in [false, true] {
+                    let shadow = |whole: bool| {
+                        WHOLE_COLOR.set(whole);
+                        let params = [
+                            (4, Value::Float(12.0)),
+                            (5, Value::Float(softness)),
+                            (6, Value::Bool(only)),
+                        ];
+                        let bits = made(&gpu, format, "ADBE Drop Shadow", &params);
+                        WHOLE_COLOR.set(false);
+                        bits
+                    };
+                    assert!(
+                        shadow(false) == shadow(true),
+                        "{format:?}, softness {softness}, only {only}"
+                    );
                 }
             }
         }

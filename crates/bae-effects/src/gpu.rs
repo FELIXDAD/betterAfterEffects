@@ -118,6 +118,9 @@ pub(crate) struct Runtime {
     pub writes_r16f: bool,
     /// [`bae_gpu::draws::pays`].
     draws: bool,
+    /// Whether this is Metal, where loops that surely end go without a counter
+    /// ([`crate::finite_loops`]).
+    pub metal: bool,
     placeholder: wgpu::TextureView,
     linear: OnceLock<wgpu::Sampler>,
     kernels: Mutex<FxHashMap<KernelKey, Arc<Kernel>>>,
@@ -185,6 +188,7 @@ impl Runtime {
             load_edge_texels: gpu.loads_edge_texels(),
             writes_r16f: gpu.capabilities().r16f_storage,
             draws: bae_gpu::draws::pays(gpu),
+            metal: gpu.adapter_info().backend == wgpu::Backend::Metal,
             placeholder,
             linear: OnceLock::new(),
             kernels: Mutex::new(FxHashMap::default()),
@@ -312,10 +316,7 @@ impl Runtime {
         let invalid = dev.push_error_scope(wgpu::ErrorFilter::Validation);
         // What Windows' shader compiler does not take is an internal error.
         let failed = dev.push_error_scope(wgpu::ErrorFilter::Internal);
-        let module = dev.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(src.label),
-            source: wgpu::ShaderSource::Wgsl(src.wgsl.as_str().into()),
-        });
+        let module = self.module(&src);
         let layout = self.layout(src.label, &src.bindings, wgpu::ShaderStages::COMPUTE);
         let pipeline_layout = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some(src.label),
@@ -350,6 +351,26 @@ impl Runtime {
             workgroup: src.workgroup,
             twin: (self.draws).then(|| Twin::new(src)).flatten(),
         })
+    }
+
+    /// The shader of `src`, which is a kernel or its twin ([`crate::drawn`]).
+    pub fn module(&self, src: &KernelSource) -> wgpu::ShaderModule {
+        let shader = wgpu::ShaderModuleDescriptor {
+            label: Some(src.label),
+            source: wgpu::ShaderSource::Wgsl(src.wgsl.as_str().into()),
+        };
+        if self.metal && crate::finite_loops::has_only(src.label, src.entry) {
+            let checks = wgpu::ShaderRuntimeChecks {
+                force_loop_bounding: false,
+                ..wgpu::ShaderRuntimeChecks::checked()
+            };
+            // SAFETY: every loop this kernel can reach was read and ends for any
+            // parameters and pictures: `finite_loops` says why for each. All
+            // other checks stay.
+            unsafe { self.device.create_shader_module_trusted(shader, checks) }
+        } else {
+            self.device.create_shader_module(shader)
+        }
     }
 
     /// The constants `wgsl` leaves to the device.

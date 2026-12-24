@@ -60,10 +60,14 @@ fn wipe_radius(p: Params<'_>, feather: u32, radial: bool) -> f64 {
     r * p.p.scale
 }
 
+fn shadow_softness(p: Params<'_>) -> f64 {
+    p.f(5).clamp(0., 30000.) * p.p.scale
+}
+
 /// Drop Shadow's Softness, measured in AE 26.2.1: three box passes of radius
 /// 0.185 × Softness (fractional end taps), not a Gaussian.
 fn shadow_radius(p: Params<'_>) -> f64 {
-    0.185 * p.f(5).clamp(0., 30000.) * p.p.scale
+    0.185 * shadow_softness(p)
 }
 
 /// Unsharp Mask's blur (AE 26.2.1, read off lines at radii from 0.11 to 500):
@@ -97,10 +101,17 @@ fn unsharp_threshold(p: Params<'_>) -> f64 {
     }
 }
 
+/// Where Drop Shadow's Direction and Distance lead. AE (26.2.1) rounds twice to
+/// `f32`, which decides the pixel at 30 or 180 degrees.
+fn fall(p: Params<'_>) -> [f64; 2] {
+    let angle = f64::from((p.f(3) - 90.).to_radians() as f32);
+    let distance = p.f(4).clamp(0., 4000.) * p.p.scale;
+    [angle.cos(), angle.sin()].map(|v| f64::from((v * distance) as f32))
+}
+
+/// The whole pixels the shadow is moved by.
 fn offset(p: Params<'_>) -> [f64; 2] {
-    let angle = p.f(3).to_radians();
-    let d = p.f(4).clamp(0., 4000.) * p.p.scale;
-    [angle.sin() * d, -angle.cos() * d].map(|x| (x + x.signum() * 1e-8).trunc())
+    fall(p).map(f64::trunc)
 }
 
 fn color(p: Params<'_>, id: u32) -> [f32; 4] {
@@ -171,23 +182,21 @@ impl Effect for Spatial {
             return input;
         }
         let p = Params::new(&self.def, params);
-        let [x, y] = if self.kind == Kind::Shadow {
-            [3 * shadow_radius(p).ceil() as i32; 2]
-        } else {
-            self.sigma(p).map(|s| {
-                if self.kind == Kind::Directional {
-                    (s * 3.).ceil() as i32
-                } else {
-                    blur::radius(s)
-                }
-            })
-        };
+        if self.kind == Kind::Shadow {
+            let shadow = translated(input, fall(p));
+            let drawn = if p.b(6) { shadow } else { input.union(&shadow) };
+            // AE draws nothing farther out, though its blur goes on.
+            return drawn.inflate((0.5 * shadow_softness(p)).ceil() as i32);
+        }
+        let [x, y] = self.sigma(p).map(|s| {
+            if self.kind == Kind::Directional {
+                (s * 3.).ceil() as i32
+            } else {
+                blur::radius(s)
+            }
+        });
         let spread = IRect::new(input.x0 - x, input.y0 - y, input.x1 + x, input.y1 + y);
         match self.kind {
-            Kind::Shadow => {
-                let shadow = translated(spread, offset(p));
-                if p.b(6) { shadow } else { input.union(&shadow) }
-            }
             Kind::Glow | Kind::Directional => spread,
             _ => input,
         }

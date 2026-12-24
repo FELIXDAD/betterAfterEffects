@@ -119,6 +119,23 @@ impl crate::graph::CompFrames for EvaluatorFrames<'_> {
         layer_curves(self.stage, layer)
     }
 
+    #[cfg(feature = "media")]
+    fn comp_sound(
+        &self,
+        layer: &PrimPath,
+        known: Option<&std::sync::Arc<crate::effect::CompSound>>,
+    ) -> Option<std::sync::Arc<crate::effect::CompSound>> {
+        if let Some(known) = known
+            && !bae_media::mix::may_differ(self.stage, known.revision)
+        {
+            return Some(known.clone());
+        }
+        let source = self.stage.prim(layer)?.value("source")?.as_prim_ref()?;
+        let place = |item: &PrimView<'_>| self.evaluator.footage_file(item);
+        let sound = crate::effect::CompSound::of(self.stage, source, &place);
+        Some(std::sync::Arc::new(sound))
+    }
+
     fn expressed(&mut self, layer: &PrimPath, attr: &str, time: Time) -> Option<Value> {
         self.evaluator.attribute(self.stage, layer, attr, time)
     }

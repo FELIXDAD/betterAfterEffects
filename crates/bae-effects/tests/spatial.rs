@@ -139,6 +139,79 @@ fn shadow_bounds_and_shifted_alpha() {
     assert_close(&got, &expected, out, 1e-6, "shadow only");
 }
 
+/// The shadow of a white picture as AE 26.2.1 draws it (Metal): where it lies and
+/// how far it is drawn at angles whose sines are whole or halves, and its edge,
+/// pixel by pixel outwards.
+#[test]
+fn a_shadow_ends_where_ae_s_does() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(40, 30);
+    let input = Pixels::new(rect, |_, _| [1.; 4]);
+    let fx = builtin("ADBE Drop Shadow");
+    let draw = |angle: f64, distance: f64, softness: f64, only: bool| {
+        let inst = instance(
+            &fx.info.match_name,
+            vec![
+                (2, Value::Float(255.)),
+                (3, Value::Float(angle)),
+                (4, Value::Float(distance)),
+                (5, Value::Float(softness)),
+                (6, Value::Bool(only)),
+            ],
+        );
+        let p = EffectParams {
+            float: true,
+            ..EffectParams::new(&inst)
+        };
+        let out = fx.effect().output_bounds(&p, rect);
+        let mut target = bae_effects::Standalone::new(gpu.clone(), F32);
+        let image = input.upload(&gpu, F32);
+        let got = fx.render(&mut target, &p, &image, out).unwrap();
+        target.finish().unwrap();
+        (out, Pixels::download(&gpu, &got))
+    };
+    for (angle, distance, at, drawn) in [
+        (0., 10., [0, -10], [-1, -10, 0, -10]),
+        (30., 10., [4, -8], [4, -9, 5, -8]),
+        (90., 10., [10, 0], [10, 0, 10, 0]),
+        (135., 2., [1, 1], [1, 1, 2, 2]),
+        (150., 2., [0, 1], [0, 1, 1, 2]),
+        (270., 75., [-75, 0], [-75, -1, -75, 0]),
+        (300., 10., [-8, -5], [-9, -5, -8, -5]),
+        (300., 2., [-1, 0], [-2, -1, -1, 0]),
+        (360., 10., [0, -10], [0, -10, 1, -10]),
+    ] {
+        let what = format!("{distance} at {angle}");
+        let (out, got) = draw(angle, distance, 0., true);
+        let [x0, y0, x1, y1] = drawn;
+        assert_eq!(out, IRect::new(x0, y0, 40 + x1, 30 + y1), "{what}");
+        let want = Pixels::new(out, |x, y| {
+            let in_it = (0..40).contains(&(x - at[0])) && (0..30).contains(&(y - at[1]));
+            [0., 0., 0., f32::from(u8::from(in_it))]
+        });
+        assert_close(&got, &want, out, 1e-6, &what);
+    }
+    // Under the layer the softness goes around both.
+    assert_eq!(draw(135., 6., 8., false).0, IRect::new(-4, -4, 49, 39));
+    for (softness, edge) in [
+        (0.5, &[0.1839][..]),
+        (2., &[0.3270]),
+        (3., &[0.3483, 0.1164]),
+        (5., &[0.3675, 0.1450, 0.0341]),
+        (8., &[0.4091, 0.2436, 0.1204, 0.0469]),
+    ] {
+        let (_, got) = draw(135., 0., softness, true);
+        for d in 0..8 {
+            let want = edge.get(d).copied().unwrap_or(0.);
+            let there = got.get(40 + d as i32, 15)[3];
+            assert!(
+                (there - want).abs() < 0.001,
+                "{softness}, {d}: {there}, {want}"
+            );
+        }
+    }
+}
+
 #[test]
 fn mosaic_averages_premultiplied_rgba_and_posterize_preserves_alpha() {
     let Some(gpu) = context() else { return };
