@@ -366,6 +366,7 @@ const BY_CONTROLS: &[&str] = &[
     "ADBE Minimax",
     "ADBE Shift Channels",
     "ADBE Simple Choker",
+    "CC Threshold",
 ];
 
 /// What After Effects does to the colours under transparent pixels (26.2.1),
@@ -386,6 +387,8 @@ fn transparency(def: &EffectDef, params: &EffectParams<'_>) -> Transparency {
         // Spreading shows what is there; the matte view, nothing of it.
         "ADBE Matte Choker" => (true, false),
         "ADBE Simple Choker" if p.popup(1) == 1 => (true, p.f(2) >= 0.0),
+        // Of the alpha: opaque, with the colours that are there, where it passes.
+        "CC Threshold" if p.popup(2) == 4 => (true, false),
         // The operations that end with more alpha than they began with.
         "ADBE Minimax" if matches!(p.popup(3), 2 | 6) => {
             (p.popup(3) == 6, !matches!(p.popup(1), 2 | 4))
@@ -504,31 +507,45 @@ const GENTLE: &[&str] = &[
 /// Effects that draw beyond the box of a layer's masks
 /// ([`Effect::draws_beyond_masks`]): in AE 26.2.1 each made the same picture of a masked
 /// layer as of a comp with that layer in it. (Others need not: CC Kaleida, CC HexTile, CC
-/// Light Rays, CC Griddler, CC Star Burst and Fractal stay within it, as they do here.)
+/// Light Rays, CC Griddler, CC Star Burst and Fractal stay within it, as they do here.
+/// Scatter and Basic 3D do go beyond it, but not to the right places here yet.)
 const BEYOND_MASKS: &[&str] = &[
     "ADBE Brush Strokes",
+    "ADBE Bulge",
     "ADBE Camera Lens Blur",
     "ADBE Checkerboard",
     "ADBE Circle",
+    "ADBE Compound Blur",
     "ADBE Eyedropper Fill",
     "ADBE Grid",
     "ADBE KeyCleaner",
     "ADBE Lightning",
     "ADBE Lightning 2",
     "ADBE Magnify",
+    "ADBE Mirror",
     "ADBE Mosaic",
+    "ADBE Offset",
+    "ADBE Optics Compensation",
+    "ADBE Polar Coordinates",
     "ADBE Radial Blur",
     "ADBE Radial Shadow",
     "ADBE Solid Composite",
     "ADBE Turbulent Displace",
+    "ADBE Twirl",
+    "ADBE Wave Warp",
     "CC Bend It",
+    "CC Blobbylize",
     "CC Cylinder",
+    "CC Glass",
+    "CC Hair",
     "CC Light Burst 2.5",
     "CC PS Classic",
     "CC PS LE Classic",
     "CC Particle World",
+    "CC Plastic",
     "CC Power Pin",
     "CC Radial Fast Blur",
+    "CC Radial ScaleWipe",
     "CC Rain",
     "CC Scatterize",
     "CC Snow",

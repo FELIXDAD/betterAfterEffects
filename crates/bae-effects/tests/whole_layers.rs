@@ -1534,23 +1534,70 @@ fn an_effect_on_a_masked_layer_draws_beyond_the_mask() {
         }];
         layer
     };
-    // (Particles, and two that others draw for.)
-    for name in ["CC Rain", "CC Snow", "CC Particle World"] {
+    // (Particles, two that others draw for, and those that read the colours under what the
+    // masks took away, which a comp does not keep here.)
+    for name in [
+        "CC Rain",
+        "CC Snow",
+        "CC Particle World",
+        "CC Glass",
+        "CC Blobbylize",
+        "CC Hair",
+        "CC Plastic",
+        "ADBE Compound Blur",
+    ] {
         let effect = common::builtin(name).effect();
         let target = effect.resolve_alias(&common::instance(name, Vec::new()));
         let effect = target.map_or(effect, |(target, _)| target);
         assert!(effect.draws_beyond_masks(), "{name}");
     }
+    let float = Value::Float;
+    let of = |name: &'static str| (name, Vec::new());
     // (Whether it draws outside the mask.)
     for (effects, beyond) in [
-        (vec!["ADBE Turbulent Displace"], true),
-        (vec!["ADBE Radial Blur"], true),
-        (vec!["ADBE Grid"], true),
-        (vec!["ADBE Tint", "ADBE Checkerboard"], true),
-        (vec!["ADBE Mosaic"], true),
-        (vec!["ADBE Camera Lens Blur"], true),
-        (vec!["ADBE Gaussian Blur 2", "ADBE Drop Shadow"], true),
-        (vec!["ADBE Tint", "ADBE Easy Levels2"], false),
+        (vec![of("ADBE Turbulent Displace")], true),
+        (vec![of("ADBE Radial Blur")], true),
+        (vec![of("ADBE Grid")], true),
+        (vec![of("ADBE Tint"), of("ADBE Checkerboard")], true),
+        (vec![of("ADBE Mosaic")], true),
+        (vec![of("ADBE Camera Lens Blur")], true),
+        (
+            vec![of("ADBE Gaussian Blur 2"), of("ADBE Drop Shadow")],
+            true,
+        ),
+        (
+            vec![("ADBE Twirl", vec![(1, float(120.0)), (2, float(60.0))])],
+            true,
+        ),
+        (
+            vec![("ADBE Bulge", vec![(1, float(60.0)), (2, float(50.0))])],
+            true,
+        ),
+        (
+            vec![(
+                "ADBE Polar Coordinates",
+                vec![(1, float(0.6)), (2, Value::Int(2))],
+            )],
+            true,
+        ),
+        (
+            vec![("ADBE Mirror", vec![(1, Value::Vec2([100.0, 60.0]))])],
+            true,
+        ),
+        (
+            vec![("ADBE Offset", vec![(1, Value::Vec2([120.0, 80.0]))])],
+            true,
+        ),
+        (vec![("ADBE Wave Warp", vec![(2, float(20.0))])], true),
+        (
+            vec![(
+                "ADBE Optics Compensation",
+                vec![(1, float(90.0)), (2, Value::Bool(true))],
+            )],
+            true,
+        ),
+        (vec![("CC Radial ScaleWipe", vec![(1, float(0.4))])], true),
+        (vec![of("ADBE Tint"), of("ADBE Easy Levels2")], false),
     ] {
         for resolution in [Resolution::Full, Resolution::Half] {
             let mut draw = |nested: bool| {
@@ -1564,7 +1611,6 @@ fn an_effect_on_a_masked_layer_draws_beyond_the_mask() {
                         RenderLayer::new(path, LayerContent::Comp(Arc::new(comp)))
                     }
                 };
-                let effects: Vec<_> = effects.iter().map(|name| (*name, Vec::new())).collect();
                 let mut comp = RenderComp::new(main.clone(), SIZE[0], SIZE[1]);
                 comp.layers = vec![with_effects(layer, &effects)];
                 let request = RenderRequest {
