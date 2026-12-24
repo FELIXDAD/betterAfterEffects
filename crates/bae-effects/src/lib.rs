@@ -278,7 +278,7 @@ impl Builtin {
     pub fn effect(&self) -> Arc<dyn Effect> {
         match &self.alias {
             Some(alias) => alias.clone(),
-            None => ink::told(self.plain(), false),
+            None => ink::told(self.plain(), None),
         }
     }
 

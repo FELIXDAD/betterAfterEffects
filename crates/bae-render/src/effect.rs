@@ -1266,6 +1266,12 @@ pub trait Effect: Send + Sync {
             .then(|| self.output_bounds(params, ink))
     }
 
+    /// On a masked layer the effect draws where it does on a comp with that layer in it: all
+    /// over the layer. `false`: only in the box of what the masks can leave.
+    fn draws_beyond_masks(&self) -> bool {
+        false
+    }
+
     /// On a shape or text the effect gets where that has pixels and nothing around it,
     /// whatever its picture is then: an AE plug-in, as in AE. ([`Self::ink_output`] is
     /// for those whose picture is the same either way.)

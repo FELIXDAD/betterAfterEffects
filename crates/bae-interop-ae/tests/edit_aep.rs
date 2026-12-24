@@ -331,7 +331,8 @@ impl Project {
         // None of `layers`, `effects` …
         spec.prim_type = view.prim_type().cloned();
         for name in view.attr_names() {
-            spec.attrs.insert(name.to_owned(), view.attr(name)?.clone());
+            spec.attrs
+                .insert(name.to_owned().into(), view.attr(name)?.clone());
         }
         Some(PrimTree {
             name: path.name().to_owned(),

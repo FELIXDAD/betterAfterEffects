@@ -181,6 +181,7 @@ mod tests {
             let (send, updates) = std::sync::mpsc::channel();
             shared(&resources).lock().unwrap().job = Some(worker::Job {
                 updates,
+                end: None,
                 watch: Watch::new(&p.stage, &comp, &layer),
                 tracker: track.clone(),
                 button: None,
@@ -228,6 +229,26 @@ mod tests {
         p.set(&layer, "locked", Value::Bool(true));
         assert_eq!(frames(&p), None);
         p.set(&layer, "locked", Value::Bool(false));
+        assert_eq!(frames(&p), Some(vec![0, 1, 2]));
+        assert!(!running());
+
+        // The Layer panel takes them in before it draws; they are kept later.
+        let worker = analyze(&p);
+        worker.send(worker::Update::End(Ok(()))).unwrap();
+        {
+            let session = resources.get::<crate::session::SharedSession>().unwrap();
+            let info = bae_motion::query::comp_info(&p.stage, &comp).unwrap();
+            session
+                .lock()
+                .set_time(&info, info.frame_rate.frame_to_time(5));
+            let mut requests = PanelRequests::default();
+            let id = PanelId::new("layer");
+            let (stage, author) = (&p.stage, &p.author);
+            let cx = PanelContext::new(&id, "", stage, author, &resources, &mut requests);
+            super::super::follow(&cx);
+            assert_eq!(session.lock().time(&comp), info.playhead_time(Time(2)));
+        }
+        assert!(running());
         assert_eq!(frames(&p), Some(vec![0, 1, 2]));
         assert!(!running());
 
