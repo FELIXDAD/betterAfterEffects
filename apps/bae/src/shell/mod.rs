@@ -3545,6 +3545,7 @@ impl Shell {
                         f.surface.handle_suboptimal();
                     }
                 }
+                Ok(None) if cfg!(windows) && f.surface.behind() => f.window.request_redraw(),
                 Ok(None) => {}
                 Err(GpuError::SurfaceLost) => {
                     match view.gpu.create_surface(f.window.clone()) {
@@ -3873,6 +3874,11 @@ impl Shell {
                     }
                     Err(GpuError::DeviceLost(_)) => device_lost = true,
                     Err(error) => tracing::warn!("frame skipped: {error}"),
+                    // (macOS says the same of a window it does not show.)
+                    Ok(_) if cfg!(windows) && view.surface.behind() => {
+                        tracing::debug!("the GPU is behind: this frame is left out");
+                        view.window.request_redraw();
+                    }
                     Ok(_) => {}
                 }
                 // Keep egui's texture state in sync even without a frame; smoke
@@ -3927,7 +3933,7 @@ impl Shell {
         };
         view.gpu.poll();
         if let Some(shapes) = screenshot_shapes
-            && presented
+            && (presented || view.surface.behind())
             && !device_lost
         {
             let ppp = output.pixels_per_point;
