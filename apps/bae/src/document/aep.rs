@@ -681,7 +681,7 @@ mod tests {
         // A checkbox and a menu travel as AE's numbers.
         let number = |v: &Value| v.as_f64().or(v.as_bool().map(|b| f64::from(u8::from(b))));
         let defs = |m: &str| bae_effects::get(m).map(|b| b.registered_def());
-        let (mut lost, mut refused, mut values) = (Vec::new(), Vec::new(), 0);
+        let (mut lost, mut refused, mut values, mut on_layers) = (Vec::new(), Vec::new(), 0, 0);
         for def in bae_effects::builtins().iter().map(|b| b.registered_def()) {
             let mut set: Attrs = Vec::new();
             for p in &def.params {
@@ -753,6 +753,38 @@ mod tests {
                 assert_eq!(refused.last(), Some(&def.match_name));
                 continue;
             };
+            // A layer parameter nobody touched is said too: without it AE has none, and
+            // Displacement Map moves nothing.
+            let said = |name: &str| {
+                let find = |from: &[u8], id: &[u8]| from.windows(id.len()).position(|w| w == id);
+                let name = [name.as_bytes(), b"\0"].concat();
+                let mut rest = &bytes[..];
+                while let Some(at) = find(rest, &name) {
+                    // (Its name in 40 bytes, then its stream; in a definition a `pard`.)
+                    let stream = &rest[at + 40..];
+                    if stream.starts_with(b"LIST") {
+                        let id = find(stream, b"tdpi").map(|i| &stream[i + 8..i + 12]);
+                        return id.map(<[u8]>::to_vec);
+                    }
+                    rest = stream;
+                }
+                None
+            };
+            let ae = bae_model::effect::ae_name(&def.match_name);
+            let own = said(&format!("{ae}-0000"));
+            for p in def.params.iter().filter(|p| p.id < 1000) {
+                if p.kind == ParamKind::Layer {
+                    let starts_on = match p.flags.default_ref {
+                        bae_model::effect::OWN_LAYER => own.clone(),
+                        _ => Some(vec![0; 4]),
+                    };
+                    let name = (p.match_name.clone()).unwrap_or(format!("{ae}-{:04}", p.id));
+                    on_layers += 1;
+                    if said(&name) != starts_on || starts_on.is_none() {
+                        lost.push(format!("{name}: {:?}, not {starts_on:?}", said(&name)));
+                    }
+                }
+            }
             values += set.len();
             for (k, v) in &set {
                 let got = read.spec.attrs.get(k).and_then(|a| a.value.as_ref());
@@ -775,7 +807,7 @@ mod tests {
             }
         }
         assert!(lost.is_empty(), "{lost:#?}");
-        assert!(values > 2000, "{values}");
+        assert!(values > 2000 && on_layers > 60, "{values} {on_layers}");
         refused.sort();
         assert_eq!(
             refused,
