@@ -26,10 +26,17 @@ case $target in
   *apple*) "$bin/rust-lld" -flavor darwin -arch arm64 -platform_version macos 12.0 26.0 -dead_strip \
       -undefined dynamic_lookup -o "$work/$name" "$work/$name.o" ;;
   *) "$bin/rust-lld" -flavor link /nologo /force:unresolved /nodefaultlib /entry:main /subsystem:console \
-      /opt:ref,icf "/out:$work/$name" "$work/$name.o" 2> "$work/$name.log" || { tail -5 "$work/$name.log"; exit 1; } ;;
+      /opt:ref,icf "/out:$work/$name" "/map:$work/$name.map" "$work/$name.o" 2> "$work/$name.log" || { tail -5 "$work/$name.log"; exit 1; } ;;
 esac
 rm "$work/$name.o"
 echo "### $name: opt $((m - s)) s, llc $((e - m)) s"
 echo "\`$passes\` \`$optargs\` \`$llcargs\`"
 [ -f "$work/$name.hot" ] && cat "$work/$name.hot"
 python3 "$here/squeeze.py" "$work/$name"
+# What each function costs, for the map.
+if [ -n "${COST:-}" ] && [ -n "${MAPS:-}" ]; then
+  case $target in *apple*) "$SYMDUMP" "$work/$name" > "$work/$name.tsv" ;; *) "$SYMDUMP" --coff "$work/$name" "$work/$name.map" > "$work/$name.tsv" ;; esac
+  "$COST" "$work/$name" "$work/$name.tsv" "$MAPS/$name.cost.tsv" 2> "$work/$name.kinds" || true
+  echo; head -1 "$work/$name.kinds"
+  gzip -f "$MAPS/$name.cost.tsv"
+fi

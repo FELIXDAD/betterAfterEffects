@@ -5,7 +5,7 @@
 | 编号 | 分支上的提交 | 改了什么 | 省了多少 |
 |---|---|---|---|
 | O01 | 标题 `tiny: serde's derived code as tables` | `vendor/serde`、`vendor/serde_derive`：派生出来的读写改成一张表加一份公共循环。读的顺序、先报哪个错、报错文字都应当和原来一样 | 小测试程序里 serde 相关的代码压缩后少四分之一；整个程序的数等 GitHub |
-| O02 | 标题 `tiny: one sort, one map growth, one tree in the standard library` | `tools/tiny/std.patch`：自编标准库的补丁。稳定排序、哈希表扩容、BTreeMap 的增删各只编一份。不稳定排序没有动：相等的项排完的先后会变 | 基线里这三样压缩后约 420 KB，估计省 300 KB 以上；数等 GitHub |
+| O02 | 标题 `tiny: one sort, one map growth, one tree in the standard library` | `tools/tiny/std.patch`：自编标准库的补丁。稳定排序、哈希表扩容、BTreeMap 的增删、`mpsc` 通道各只编一份；分配内存失败的检查收进分配函数里。不稳定排序没有动：相等的项排完的先后会变 | 基线里这几样压缩后约 490 KB，估计省 350 KB 以上；数等 GitHub |
 
 两条都还没有编进完整的程序，先看代码、单独测就行；整个程序的比对等我给出编好的包。
 
@@ -16,7 +16,7 @@
 | A01 | 读代码；在 Mac 上拿两个已知不同的程序跑 | 没过：脚本接口在这个引擎里取不到，帮助文字带文件名，要 Python 3.11。A03 已改好 |
 | A02、A03 | 1. 同一个程序，一份去掉符号一份没去：命令行、MCP 208 项、脚本 3531 项、效果 382 项、两帧画面，全部 0 差异。2. 基线和另一个提交编出来的程序：正好报出那个提交缺的一个 MCP 工具和一个脚本方法，别的 0 差异 | 过了，除了下面两点 |
 
-- `test_compare.py` 在 Mac 上有一项失败（第 78 行，要 1 得 0）：临时文件夹在 Mac 上是个链接，`compare.py` 用的是解开以后的路径，测试里 `binary == right` 就永远不成立。把测试里的 `Path(directory)` 改成 `Path(directory).resolve()` 就好，工具本身没问题。
+- `test_compare.py` 在 Mac 上有一项失败，是测试里的临时文件夹路径没解开，工具本身没问题。`db33c2303` 已改，还没复查。
 - `registry.py`（注册表十组）要编译，这台 Mac 现在不能编，还没查。以后每一轮在 GitHub 上编的时候一起跑。
 
 ## 给压缩这一方的数

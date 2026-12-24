@@ -1,5 +1,6 @@
 //! `symdump <bae.dSYM/.../DWARF/bae>` or `symdump <bae.exe> <bae.pdb>`:
 //! one line per symbol, `address<TAB>size<TAB>section<TAB>demangled name`, in hex and decimal.
+//! `symdump --coff <program> <linker map>`: a Windows program linked by lld, from its map.
 //! `symdump --names`: symbol names on standard input, as readable names on standard output,
 //! without what changes from build to build.
 //! The size of a Mach-O symbol is the distance to the next one in its section; a PDB
@@ -114,6 +115,33 @@ fn pe(exe: &str, pdb: &str) {
     }
 }
 
+/// lld's `/map`: ` 0001:00000010       _RNv…    0000000140001010     file.o`.
+fn coff(exe: &str, map: &str) {
+    let data = std::fs::read(exe).unwrap();
+    let file = object::File::parse(&*data).unwrap();
+    let base = file.relative_address_base();
+    let mut symbols: BTreeMap<u64, String> = BTreeMap::new();
+    for line in std::fs::read_to_string(map).unwrap().lines() {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        if let [place, n, address, ..] = f[..]
+            && place.len() == 13
+            && address.len() == 16
+            && let Ok(a) = u64::from_str_radix(address, 16)
+            && a > base
+        {
+            symbols.entry(a - base).or_insert_with(|| n.to_owned());
+        }
+    }
+    for s in file.sections() {
+        let (start, end) = (s.address() - base, s.address() - base + s.size());
+        let inside: Vec<(&u64, &String)> = symbols.range(start..end).collect();
+        for (i, (a, n)) in inside.iter().enumerate() {
+            let next = inside.get(i + 1).map_or(end, |x| *x.0);
+            println!("{a:x}\t{}\t{}\t{}", next - **a, s.name().unwrap_or("?"), name(n));
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match &args[..] {
@@ -122,6 +150,7 @@ fn main() {
                 println!("{}", name(line.unwrap().trim_end()));
             }
         }
+        [flag, exe, map] if flag == "--coff" => coff(exe, map),
         [one] => macho(one),
         [exe, pdb] => pe(exe, pdb),
         _ => panic!("symdump <Mach-O with symbols> | <exe> <pdb>"),

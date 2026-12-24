@@ -29,6 +29,11 @@ under=${target//-/_}; upper=$(echo "$under" | tr a-z A-Z)
 export "CC_$under=$stubs/cc" "CXX_$under=$stubs/cc" "AR_$under=$stubs/cc" "CARGO_TARGET_${upper}_LINKER=$stubs/cc"
 export RUSTC_BOOTSTRAP=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_RELEASE_DEBUG=0 SDKROOT=/ MACOSX_DEPLOYMENT_TARGET=11.0
 source tools/tiny/variant.sh
+if [ -n "$patched" ]; then
+  # Into the toolchain itself: this machine is thrown away afterwards.
+  [ -n "${GITHUB_ACTIONS:-}" ] || { echo "only on a GitHub machine: std.patch changes the toolchain" >&2; exit 2; }
+  patch -p1 -d "$(rustc --print sysroot)/lib/rustlib/src/rust" < tools/tiny/std.patch
+fi
 export RUSTFLAGS="$flags"
 # The compiler is stopped once that file is whole: what it would do next is what try.sh does.
 cargo rustc --locked --release -p bae --bin bae --target "$target" "${args[@]}" -- -C save-temps -C strip=none &

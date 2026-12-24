@@ -80,10 +80,17 @@ jobs:
         run: |
           rustup toolchain install || rustup show
           rustup component add llvm-tools
+      - name: Tools
+        run: |
+          for t in symdump cost; do (cd tools/tiny/$t && cargo build --release --target-dir "$RUNNER_TEMP/tools"); done
       - name: Try
         env:
           GH_TOKEN: ${{ github.token }}
+          SYMDUMP: ${{ runner.temp }}/tools/release/symdump
+          COST: ${{ runner.temp }}/tools/release/cost
+          MAPS: maps
         run: |
+          mkdir -p maps
           python3 tools/tiny/shards.py tools/tiny/tries.txt 6 --shard ${{ matrix.shard }} > lines.txt
           mkdir -p results
           while IFS='|' read -r sys variant name passes opt llc; do
@@ -104,6 +111,13 @@ jobs:
         with:
           name: results-${{ matrix.shard }}
           path: results
+          retention-days: 5
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: maps-${{ matrix.shard }}
+          path: maps
+          if-no-files-found: ignore
           retention-days: 5
 
   collect:

@@ -1,5 +1,6 @@
 //! The patched standard library: stable sorts against a simple insertion sort, maps that grow.
 mod btree;
+mod channels;
 use std::cmp::Ordering;
 use std::collections::HashMap;
 struct Rng(u64);
@@ -49,6 +50,7 @@ fn main() {
     for (k, v) in &want { assert_eq!(m.get(k), Some(v)); }
     println!("map: ok");
     btree::all(&mut r);
+    channels::all();
     // Speed.
     let t = |name: &str, f: &mut dyn FnMut()| { let mut best = f64::MAX; for _ in 0..9 { let s = std::time::Instant::now(); f(); best = best.min(s.elapsed().as_secs_f64() * 1e3); } println!("{name:34} {best:8.3} ms"); };
     let u: Vec<u64> = (0..200_000).map(|_| r.below(1 << 40)).collect();
@@ -62,5 +64,7 @@ fn main() {
     let keys: Vec<u64> = (0..100_000).map(|_| r.below(1 << 40)).collect();
     t("BTreeMap: 100000 in, half out", &mut || { let mut m = std::collections::BTreeMap::new(); for &k in &keys { m.insert(k, k); } for k in keys.iter().step_by(2) { m.remove(k); } std::hint::black_box(&m); });
     t("BTreeMap: 100000 in order", &mut || { let mut m = std::collections::BTreeMap::new(); for k in 0..100_000u64 { m.insert(k, k); } std::hint::black_box(&m); });
+    t("channel, 200000 u64", &mut || { let (tx, rx) = std::sync::mpsc::channel(); let h = std::thread::spawn(move || for i in 0..200_000u64 { tx.send(i).unwrap(); }); std::hint::black_box(rx.iter().sum::<u64>()); h.join().unwrap(); });
+    t("200000 boxes and small lists", &mut || { let v: Vec<(Box<u64>, Vec<u8>)> = (0..200_000).map(|i| (Box::new(i), Vec::with_capacity(20))).collect(); std::hint::black_box(&v); });
     t("map of 300000", &mut || { let mut m = HashMap::new(); for i in 0..300_000u64 { m.insert(i, i); } std::hint::black_box(&m); });
 }

@@ -1,3 +1,17 @@
+diff --git a/library/alloc/src/boxed.rs b/library/alloc/src/boxed.rs
+index 5e2ca8f..a5a8aff 100644
+--- a/library/alloc/src/boxed.rs
++++ b/library/alloc/src/boxed.rs
+@@ -246,7 +246,8 @@ pub struct Box<
+ >(Unique<T>, A);
+ 
+ /// Monomorphic function for allocating an uninit `Box`.
+-#[inline]
++// BAE: never inlined, so that the check for no memory is here alone.
++#[inline(never)]
+ // The is a separate function to avoid doing it in every generic version, but it
+ // looks small to the mir inliner (particularly in panic=abort) so leave it to
+ // the backend to decide whether pulling it in everywhere is worth doing.
 diff --git a/library/alloc/src/collections/btree/fix.rs b/library/alloc/src/collections/btree/fix.rs
 index 0b36c20..df94c27 100644
 --- a/library/alloc/src/collections/btree/fix.rs
@@ -1092,6 +1106,30 @@ index e2835ef..6cd7d97 100644
          }
          (old_kv, pos)
      }
+diff --git a/library/alloc/src/raw_vec/mod.rs b/library/alloc/src/raw_vec/mod.rs
+index 2a1c305..11565e4 100644
+--- a/library/alloc/src/raw_vec/mod.rs
++++ b/library/alloc/src/raw_vec/mod.rs
+@@ -447,8 +447,9 @@ const unsafe impl<#[may_dangle] T, A: [const] Allocator + [const] Destruct> Drop
+ #[rustc_const_unstable(feature = "const_heap", issue = "79597")]
+ #[rustfmt::skip] // FIXME(fee1-dead): temporary measure before rustfmt is bumped
+ const impl<A: [const] Allocator + [const] Destruct> RawVecInner<A> {
++    // BAE: never inlined, so that the checks for too much and for no memory are here alone.
+     #[cfg(not(no_global_oom_handling))]
+-    #[inline]
++    #[inline(never)]
+     fn with_capacity_in(capacity: usize, alloc: A, elem_layout: Layout) -> Self {
+         match Self::try_allocate_in(capacity, AllocInit::Uninitialized, alloc, elem_layout) {
+             Ok(this) => {
+@@ -605,7 +606,7 @@ impl<A: Allocator> RawVecInner<A> {
+     }
+ 
+     #[cfg(not(no_global_oom_handling))]
+-    #[inline]
++    #[inline(never)]
+     fn with_capacity_zeroed_in(capacity: usize, alloc: A, elem_layout: Layout) -> Self {
+         match Self::try_allocate_in(capacity, AllocInit::Zeroed, alloc, elem_layout) {
+             Ok(res) => res,
 diff --git a/library/alloc/src/slice.rs b/library/alloc/src/slice.rs
 index 4385491..43a384b 100644
 --- a/library/alloc/src/slice.rs
@@ -1194,6 +1232,377 @@ index 4385491..43a384b 100644
  }
  
  #[cfg(not(no_global_oom_handling))]
+diff --git a/library/std/src/sync/mpmc/mod.rs b/library/std/src/sync/mpmc/mod.rs
+index a34eabb..799eaa2 100644
+--- a/library/std/src/sync/mpmc/mod.rs
++++ b/library/std/src/sync/mpmc/mod.rs
+@@ -152,6 +152,8 @@ mod zero;
+ pub use error::*;
+ 
+ use crate::fmt;
++use crate::marker::PhantomData;
++use crate::mem::ManuallyDrop;
+ use crate::panic::{RefUnwindSafe, UnwindSafe};
+ use crate::time::{Duration, Instant};
+ 
+@@ -199,8 +201,8 @@ use crate::time::{Duration, Instant};
+ #[unstable(feature = "mpmc_channel", issue = "126840")]
+ pub fn channel<T>() -> (Sender<T>, Receiver<T>) {
+     let (s, r) = counter::new(list::Channel::new());
+-    let s = Sender { flavor: SenderFlavor::List(s) };
+-    let r = Receiver { flavor: ReceiverFlavor::List(r) };
++    let s = Sender { flavor: SenderFlavor::List(s), message: PhantomData };
++    let r = Receiver { flavor: ReceiverFlavor::List(r), message: PhantomData };
+     (s, r)
+ }
+ 
+@@ -252,13 +254,13 @@ pub fn channel<T>() -> (Sender<T>, Receiver<T>) {
+ pub fn sync_channel<T>(cap: usize) -> (Sender<T>, Receiver<T>) {
+     if cap == 0 {
+         let (s, r) = counter::new(zero::Channel::new());
+-        let s = Sender { flavor: SenderFlavor::Zero(s) };
+-        let r = Receiver { flavor: ReceiverFlavor::Zero(r) };
++        let s = Sender { flavor: SenderFlavor::Zero(s), message: PhantomData };
++        let r = Receiver { flavor: ReceiverFlavor::Zero(r), message: PhantomData };
+         (s, r)
+     } else {
+         let (s, r) = counter::new(array::Channel::with_capacity(cap));
+-        let s = Sender { flavor: SenderFlavor::Array(s) };
+-        let r = Receiver { flavor: ReceiverFlavor::Array(r) };
++        let s = Sender { flavor: SenderFlavor::Array(s), message: PhantomData };
++        let r = Receiver { flavor: ReceiverFlavor::Array(r), message: PhantomData };
+         (s, r)
+     }
+ }
+@@ -301,19 +303,20 @@ pub fn sync_channel<T>(cap: usize) -> (Sender<T>, Receiver<T>) {
+ #[unstable(feature = "mpmc_channel", issue = "126840")]
+ #[cfg_attr(not(test), rustc_diagnostic_item = "MpmcSender")]
+ pub struct Sender<T> {
+-    flavor: SenderFlavor<T>,
++    flavor: SenderFlavor,
++    message: PhantomData<*mut T>,
+ }
+ 
+ /// Sender flavors.
+-enum SenderFlavor<T> {
++enum SenderFlavor {
+     /// Bounded channel based on a preallocated array.
+-    Array(counter::Sender<array::Channel<T>>),
++    Array(counter::Sender<array::Channel<Parcel>>),
+ 
+     /// Unbounded channel implemented as a linked list.
+-    List(counter::Sender<list::Channel<T>>),
++    List(counter::Sender<list::Channel<Parcel>>),
+ 
+     /// Zero-capacity channel.
+-    Zero(counter::Sender<zero::Channel<T>>),
++    Zero(counter::Sender<zero::Channel<Parcel>>),
+ }
+ 
+ #[unstable(feature = "mpmc_channel", issue = "126840")]
+@@ -348,11 +351,13 @@ impl<T> Sender<T> {
+     /// ```
+     #[unstable(feature = "mpmc_channel", issue = "126840")]
+     pub fn try_send(&self, msg: T) -> Result<(), TrySendError<T>> {
+-        match &self.flavor {
+-            SenderFlavor::Array(chan) => chan.try_send(msg),
+-            SenderFlavor::List(chan) => chan.try_send(msg),
+-            SenderFlavor::Zero(chan) => chan.try_send(msg),
+-        }
++        self.flavor.try_send(Parcel::pack(msg)).map_err(|err| match err {
++            // SAFETY (here and below): what comes back is what was packed.
++            TrySendError::Full(msg) => TrySendError::Full(unsafe { msg.unpack() }),
++            TrySendError::Disconnected(msg) => {
++                TrySendError::Disconnected(unsafe { msg.unpack() })
++            }
++        })
+     }
+ 
+     /// Attempts to send a value on this channel, returning it back if it could
+@@ -399,13 +404,8 @@ impl<T> Sender<T> {
+     /// ```
+     #[unstable(feature = "mpmc_channel", issue = "126840")]
+     pub fn send(&self, msg: T) -> Result<(), SendError<T>> {
+-        match &self.flavor {
+-            SenderFlavor::Array(chan) => chan.send(msg, None),
+-            SenderFlavor::List(chan) => chan.send(msg, None),
+-            SenderFlavor::Zero(chan) => chan.send(msg, None),
+-        }
+-        .map_err(|err| match err {
+-            SendTimeoutError::Disconnected(msg) => SendError(msg),
++        self.flavor.send(Parcel::pack(msg), None).map_err(|err| match err {
++            SendTimeoutError::Disconnected(msg) => SendError(unsafe { msg.unpack() }),
+             SendTimeoutError::Timeout(_) => unreachable!(),
+         })
+     }
+@@ -466,11 +466,12 @@ impl<T> Sender<T> {
+     /// ```
+     #[unstable(feature = "mpmc_channel", issue = "126840")]
+     pub fn send_deadline(&self, msg: T, deadline: Instant) -> Result<(), SendTimeoutError<T>> {
+-        match &self.flavor {
+-            SenderFlavor::Array(chan) => chan.send(msg, Some(deadline)),
+-            SenderFlavor::List(chan) => chan.send(msg, Some(deadline)),
+-            SenderFlavor::Zero(chan) => chan.send(msg, Some(deadline)),
+-        }
++        self.flavor.send(Parcel::pack(msg), Some(deadline)).map_err(|err| match err {
++            SendTimeoutError::Disconnected(msg) => {
++                SendTimeoutError::Disconnected(unsafe { msg.unpack() })
++            }
++            SendTimeoutError::Timeout(msg) => SendTimeoutError::Timeout(unsafe { msg.unpack() }),
++        })
+     }
+ 
+     /// Returns `true` if the channel is empty.
+@@ -663,26 +664,14 @@ impl<T> Sender<T> {
+ #[unstable(feature = "mpmc_channel", issue = "126840")]
+ impl<T> Drop for Sender<T> {
+     fn drop(&mut self) {
+-        unsafe {
+-            match &self.flavor {
+-                SenderFlavor::Array(chan) => chan.release(|c| c.disconnect_senders()),
+-                SenderFlavor::List(chan) => chan.release(|c| c.disconnect_senders()),
+-                SenderFlavor::Zero(chan) => chan.release(|c| c.disconnect()),
+-            }
+-        }
++        self.flavor.release();
+     }
+ }
+ 
+ #[unstable(feature = "mpmc_channel", issue = "126840")]
+ impl<T> Clone for Sender<T> {
+     fn clone(&self) -> Self {
+-        let flavor = match &self.flavor {
+-            SenderFlavor::Array(chan) => SenderFlavor::Array(chan.acquire()),
+-            SenderFlavor::List(chan) => SenderFlavor::List(chan.acquire()),
+-            SenderFlavor::Zero(chan) => SenderFlavor::Zero(chan.acquire()),
+-        };
+-
+-        Sender { flavor }
++        Sender { flavor: self.flavor.acquire(), message: PhantomData }
+     }
+ }
+ 
+@@ -732,7 +721,8 @@ impl<T> fmt::Debug for Sender<T> {
+ #[unstable(feature = "mpmc_channel", issue = "126840")]
+ #[cfg_attr(not(test), rustc_diagnostic_item = "MpmcReceiver")]
+ pub struct Receiver<T> {
+-    flavor: ReceiverFlavor<T>,
++    flavor: ReceiverFlavor,
++    message: PhantomData<*mut T>,
+ }
+ 
+ /// An iterator over messages on a [`Receiver`], created by [`iter`].
+@@ -900,15 +890,15 @@ impl<T> IntoIterator for Receiver<T> {
+ }
+ 
+ /// Receiver flavors.
+-enum ReceiverFlavor<T> {
++enum ReceiverFlavor {
+     /// Bounded channel based on a preallocated array.
+-    Array(counter::Receiver<array::Channel<T>>),
++    Array(counter::Receiver<array::Channel<Parcel>>),
+ 
+     /// Unbounded channel implemented as a linked list.
+-    List(counter::Receiver<list::Channel<T>>),
++    List(counter::Receiver<list::Channel<Parcel>>),
+ 
+     /// Zero-capacity channel.
+-    Zero(counter::Receiver<zero::Channel<T>>),
++    Zero(counter::Receiver<zero::Channel<Parcel>>),
+ }
+ 
+ #[unstable(feature = "mpmc_channel", issue = "126840")]
+@@ -954,11 +944,8 @@ impl<T> Receiver<T> {
+     /// ```
+     #[unstable(feature = "mpmc_channel", issue = "126840")]
+     pub fn try_recv(&self) -> Result<T, TryRecvError> {
+-        match &self.flavor {
+-            ReceiverFlavor::Array(chan) => chan.try_recv(),
+-            ReceiverFlavor::List(chan) => chan.try_recv(),
+-            ReceiverFlavor::Zero(chan) => chan.try_recv(),
+-        }
++        // SAFETY (here and below): only a `Sender<T>` puts parcels into this channel.
++        self.flavor.try_recv().map(|msg| unsafe { msg.unpack() })
+     }
+ 
+     /// Attempts to wait for a value on this receiver, returning an error if the
+@@ -1020,12 +1007,7 @@ impl<T> Receiver<T> {
+     /// ```
+     #[unstable(feature = "mpmc_channel", issue = "126840")]
+     pub fn recv(&self) -> Result<T, RecvError> {
+-        match &self.flavor {
+-            ReceiverFlavor::Array(chan) => chan.recv(None),
+-            ReceiverFlavor::List(chan) => chan.recv(None),
+-            ReceiverFlavor::Zero(chan) => chan.recv(None),
+-        }
+-        .map_err(|_| RecvError)
++        self.flavor.recv(None).map(|msg| unsafe { msg.unpack() }).map_err(|_| RecvError)
+     }
+ 
+     /// Attempts to wait for a value on this receiver, returning an error if the
+@@ -1155,11 +1137,7 @@ impl<T> Receiver<T> {
+     /// ```
+     #[unstable(feature = "mpmc_channel", issue = "126840")]
+     pub fn recv_deadline(&self, deadline: Instant) -> Result<T, RecvTimeoutError> {
+-        match &self.flavor {
+-            ReceiverFlavor::Array(chan) => chan.recv(Some(deadline)),
+-            ReceiverFlavor::List(chan) => chan.recv(Some(deadline)),
+-            ReceiverFlavor::Zero(chan) => chan.recv(Some(deadline)),
+-        }
++        self.flavor.recv(Some(deadline)).map(|msg| unsafe { msg.unpack() })
+     }
+ 
+     /// Returns an iterator that will attempt to yield all pending values.
+@@ -1421,26 +1399,14 @@ impl<T> Receiver<T> {
+ #[unstable(feature = "mpmc_channel", issue = "126840")]
+ impl<T> Drop for Receiver<T> {
+     fn drop(&mut self) {
+-        unsafe {
+-            match &self.flavor {
+-                ReceiverFlavor::Array(chan) => chan.release(|c| c.disconnect_receivers()),
+-                ReceiverFlavor::List(chan) => chan.release(|c| c.disconnect_receivers()),
+-                ReceiverFlavor::Zero(chan) => chan.release(|c| c.disconnect()),
+-            }
+-        }
++        self.flavor.release();
+     }
+ }
+ 
+ #[unstable(feature = "mpmc_channel", issue = "126840")]
+ impl<T> Clone for Receiver<T> {
+     fn clone(&self) -> Self {
+-        let flavor = match &self.flavor {
+-            ReceiverFlavor::Array(chan) => ReceiverFlavor::Array(chan.acquire()),
+-            ReceiverFlavor::List(chan) => ReceiverFlavor::List(chan.acquire()),
+-            ReceiverFlavor::Zero(chan) => ReceiverFlavor::Zero(chan.acquire()),
+-        };
+-
+-        Receiver { flavor }
++        Receiver { flavor: self.flavor.acquire(), message: PhantomData }
+     }
+ }
+ 
+@@ -1451,5 +1417,120 @@ impl<T> fmt::Debug for Receiver<T> {
+     }
+ }
+ 
++/// BAE: a message on its way, whatever its type: in a box, with how to drop it. The channels
++/// are of these alone, so that they are compiled once and not for each type of message.
++struct Parcel {
++    item: *mut (),
++    drop: unsafe fn(*mut ()),
++}
++
++// (`Sender` and `Receiver` say themselves for which messages they are `Send`.)
++unsafe impl Send for Parcel {}
++
++impl Parcel {
++    fn pack<T>(item: T) -> Self {
++        unsafe fn drop_item<T>(item: *mut ()) {
++            // SAFETY: made by `pack::<T>` and dropped once.
++            unsafe { drop(Box::from_raw(item.cast::<T>())) }
++        }
++        Parcel { item: Box::into_raw(Box::new(item)).cast(), drop: drop_item::<T> }
++    }
++
++    /// # Safety
++    /// It was packed as a `T`.
++    unsafe fn unpack<T>(self) -> T {
++        let item = ManuallyDrop::new(self).item;
++        // SAFETY: as said; `self` does not drop it any more.
++        unsafe { *Box::from_raw(item.cast::<T>()) }
++    }
++}
++
++impl Drop for Parcel {
++    fn drop(&mut self) {
++        // SAFETY: not unpacked, so the item is still there.
++        unsafe { (self.drop)(self.item) }
++    }
++}
++
++impl SenderFlavor {
++    #[inline(never)]
++    fn try_send(&self, msg: Parcel) -> Result<(), TrySendError<Parcel>> {
++        match self {
++            SenderFlavor::Array(chan) => chan.try_send(msg),
++            SenderFlavor::List(chan) => chan.try_send(msg),
++            SenderFlavor::Zero(chan) => chan.try_send(msg),
++        }
++    }
++
++    #[inline(never)]
++    fn send(&self, msg: Parcel, deadline: Option<Instant>) -> Result<(), SendTimeoutError<Parcel>> {
++        match self {
++            SenderFlavor::Array(chan) => chan.send(msg, deadline),
++            SenderFlavor::List(chan) => chan.send(msg, deadline),
++            SenderFlavor::Zero(chan) => chan.send(msg, deadline),
++        }
++    }
++
++    #[inline(never)]
++    fn release(&self) {
++        unsafe {
++            match self {
++                SenderFlavor::Array(chan) => chan.release(|c| c.disconnect_senders()),
++                SenderFlavor::List(chan) => chan.release(|c| c.disconnect_senders()),
++                SenderFlavor::Zero(chan) => chan.release(|c| c.disconnect()),
++            }
++        }
++    }
++
++    #[inline(never)]
++    fn acquire(&self) -> Self {
++        match self {
++            SenderFlavor::Array(chan) => SenderFlavor::Array(chan.acquire()),
++            SenderFlavor::List(chan) => SenderFlavor::List(chan.acquire()),
++            SenderFlavor::Zero(chan) => SenderFlavor::Zero(chan.acquire()),
++        }
++    }
++}
++
++impl ReceiverFlavor {
++    #[inline(never)]
++    fn try_recv(&self) -> Result<Parcel, TryRecvError> {
++        match self {
++            ReceiverFlavor::Array(chan) => chan.try_recv(),
++            ReceiverFlavor::List(chan) => chan.try_recv(),
++            ReceiverFlavor::Zero(chan) => chan.try_recv(),
++        }
++    }
++
++    #[inline(never)]
++    fn recv(&self, deadline: Option<Instant>) -> Result<Parcel, RecvTimeoutError> {
++        match self {
++            ReceiverFlavor::Array(chan) => chan.recv(deadline),
++            ReceiverFlavor::List(chan) => chan.recv(deadline),
++            ReceiverFlavor::Zero(chan) => chan.recv(deadline),
++        }
++    }
++
++    #[inline(never)]
++    fn release(&self) {
++        unsafe {
++            match self {
++                ReceiverFlavor::Array(chan) => chan.release(|c| c.disconnect_receivers()),
++                ReceiverFlavor::List(chan) => chan.release(|c| c.disconnect_receivers()),
++                ReceiverFlavor::Zero(chan) => chan.release(|c| c.disconnect()),
++            }
++        }
++    }
++
++    #[inline(never)]
++    fn acquire(&self) -> Self {
++        match self {
++            ReceiverFlavor::Array(chan) => ReceiverFlavor::Array(chan.acquire()),
++            ReceiverFlavor::List(chan) => ReceiverFlavor::List(chan.acquire()),
++            ReceiverFlavor::Zero(chan) => ReceiverFlavor::Zero(chan.acquire()),
++        }
++    }
++}
++
+ #[cfg(test)]
+ mod tests;
 diff --git a/library/vendor/hashbrown-0.17.1/.cargo-checksum.json b/library/vendor/hashbrown-0.17.1/.cargo-checksum.json
 index f0cd810..72bf5d7 100644
 --- a/library/vendor/hashbrown-0.17.1/.cargo-checksum.json

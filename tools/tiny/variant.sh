@@ -1,5 +1,6 @@
-# Sourced by build.sh and cross.sh. In: $variant, $target. Out: $flags (RUSTFLAGS), $args (cargo's).
-flags= args=() level=
+# Sourced by build.sh and cross.sh. In: $variant, $target. Out: $flags (RUSTFLAGS), $args
+# (cargo's), $patched (whether the standard library gets std.patch).
+flags= args=() level= patched=
 case $target in
   # What .cargo/config.toml sets there: RUSTFLAGS replaces it.
   *windows*) flags="-C strip=none -C target-feature=+sse4.2,+popcnt,+cmpxchg16b" ;;
@@ -14,6 +15,14 @@ case $variant in
   zl) level=z; flags="$flags -Zlocation-detail=none"; args+=("${std[@]}") ;;
   # And the standard library's own small variants.
   zls) level=z; flags="$flags -Zlocation-detail=none"; args+=("${std[@]}" -Zbuild-std-features=optimize_for_size) ;;
+  # And our own standard library: one sort, one map growth, one tree (std.patch).
+  zp) level=z; flags="$flags -Zlocation-detail=none"; args+=("${std[@]}"); patched=1 ;;
+  # And no texts for what fails inside: a trap (to see what it would save).
+  zpt) level=z; flags="$flags -Zlocation-detail=none"; args+=("${std[@]}" --config 'profile.release.panic="immediate-abort"' -Zpanic-immediate-abort); patched=1 ;;
+  # And more of the compiler's own passes before LLVM.
+  zpm) level=z; flags="$flags -Zlocation-detail=none -Zmir-opt-level=3"; args+=("${std[@]}"); patched=1 ;;
+  # As it is released, with the patched standard library compiled along.
+  p) flags="$flags -Zlocation-detail=none"; args+=("${std[@]}"); patched=1 ;;
   *) echo "unknown variant $variant" >&2; exit 2 ;;
 esac
 if [ -n "$level" ]; then
