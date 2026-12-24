@@ -7,8 +7,9 @@
 //! | 0–7 | 0 and 1 |
 //! | 8–15 | what the input and the output is: -1 the project's working space, else a profile |
 //! | 16–271, 272–527 | the names of the two, up to a zero |
-//! | 528–543 | zeros |
-//! | 544– | the profiles there are, input first; each starts with its length |
+//! | 528–535 | the lengths of the two profiles, 0 for the working space |
+//! | 536–543 | zeros |
+//! | 544– | the profiles there are, input first |
 
 use std::collections::BTreeMap;
 
@@ -36,6 +37,7 @@ struct Side {
     param: u32,
     code: usize,
     name: usize,
+    length: usize,
 }
 
 const SIDES: [Side; 2] = [
@@ -43,11 +45,13 @@ const SIDES: [Side; 2] = [
         param: 1,
         code: 8,
         name: 16,
+        length: 528,
     },
     Side {
         param: 3,
         code: 12,
         name: 16 + NAME,
+        length: 532,
     },
 ];
 
@@ -102,23 +106,28 @@ fn state(attrs: &Attrs) -> Option<&[u8]> {
 }
 
 /// Sets the menus of an effect read from AE to the profiles in its data, and says which ones
-/// BAE's menus do not have (a monitor's, say): those stay at the working space.
+/// BAE's menus do not have (a monitor's, say). Those are left at the default, the working
+/// space, without a value: one would be a choice of the user's ([`choice`]).
 pub(crate) fn show(match_name: &str, attrs: &mut Attrs, def: &EffectDef) -> Vec<String> {
     let Some(state) = state(attrs).filter(|_| match_name == EFFECT) else {
         return Vec::new();
     };
     let mut missing = Vec::new();
     let chosen = SIDES.map(|side| {
-        let p = def.param(side.param)?;
-        let choice = side.choice(state, options(p));
-        if choice.is_none() {
-            missing.extend(side.profile(state).map(str::to_owned));
-        }
-        Some((side.param, choice?))
+        let choice = def
+            .param(side.param)
+            .and_then(|p| side.choice(state, options(p)));
+        let lacks = side.profile(state).filter(|_| choice.is_none());
+        missing.extend(lacks.map(str::to_owned));
+        (side.param, choice, lacks.is_some())
     });
-    for (id, choice) in chosen.into_iter().flatten() {
-        let value = AttrSpec::with_value(Value::Int(choice));
-        attrs.insert(param_attr(id), value);
+    for (id, choice, lacks) in chosen {
+        if let Some(choice) = choice {
+            let value = AttrSpec::with_value(Value::Int(choice));
+            attrs.insert(param_attr(id), value);
+        } else if lacks {
+            attrs.remove(&param_attr(id));
+        }
     }
     missing
 }
@@ -162,17 +171,16 @@ pub(super) fn data(match_name: &str, attrs: &Attrs, def: &EffectDef) -> Option<V
     let mut profiles = old.get(PROFILES..)?;
     let mut new = old[..PROFILES].to_vec();
     for (side, gone) in SIDES.iter().zip(to_working_space) {
-        if side.code(old)? != WORKING_SPACE {
-            let len = u32::from_be_bytes(profiles.get(..4)?.try_into().ok()?);
-            let (profile, rest) = profiles.split_at_checked(len as usize)?;
-            if !gone {
-                new.extend(profile);
-            }
-            profiles = rest;
-        }
+        let length = old[side.length..side.length + 4].try_into().ok()?;
+        let length = u32::from_be_bytes(length) as usize;
+        let (profile, rest) = profiles.split_at_checked(length)?;
+        profiles = rest;
         if gone {
             new[side.code..side.code + 4].copy_from_slice(&WORKING_SPACE.to_be_bytes());
+            new[side.length..side.length + 4].fill(0);
             new[side.name] = 0;
+        } else {
+            new.extend(profile);
         }
     }
     Some(new)
@@ -224,9 +232,10 @@ mod tests {
             let name = name.unwrap_or_default().as_bytes();
             out[side.name..side.name + name.len()].copy_from_slice(name);
         }
-        for name in [input, output].into_iter().flatten() {
-            let profile = format!("a profile, {name}");
-            out.extend((profile.len() as u32 + 4).to_be_bytes());
+        for (side, name) in SIDES.iter().zip([input, output]) {
+            let profile = name.map(|n| format!("a profile, {n}")).unwrap_or_default();
+            let length = (profile.len() as u32).to_be_bytes();
+            out[side.length..side.length + 4].copy_from_slice(&length);
             out.extend(profile.as_bytes());
         }
         out
@@ -243,7 +252,7 @@ mod tests {
     }
 
     fn chosen(attrs: &Attrs) -> [Option<f64>; 2] {
-        [1, 3].map(|id| attrs[&param_attr(id)].value.as_ref()?.as_f64())
+        [1, 3].map(|id| attrs.get(&param_attr(id))?.value.as_ref()?.as_f64())
     }
 
     #[test]
@@ -261,10 +270,7 @@ mod tests {
         assert_eq!(read(None, Some("One RGB")), [Some(1.), Some(3.)]);
         assert_eq!(read(Some("Film"), None), [Some(4.), Some(1.)]);
         // A profile of that computer only: its menu stays, the other is set.
-        assert_eq!(
-            read(Some("My Display"), Some("Two RGB")),
-            [Some(0.), Some(5.)]
-        );
+        assert_eq!(read(Some("My Display"), Some("Two RGB")), [None, Some(5.)]);
         let new = super::tests::read(vec![0; 548]);
         assert_eq!(chosen(&new), [Some(0.); 2]);
     }
@@ -276,12 +282,16 @@ mod tests {
         let is = |attrs: &Attrs| [1, 3].map(|id| choice(attrs, EFFECT, &menu(id)));
         assert_eq!(is(&attrs), [Some(Choice::Kept); 2]);
         assert_eq!(data(EFFECT, &attrs, &def), None);
+        // One BAE does not have stays in the data.
+        let other = read(kept(Some("My Display"), Some("Two RGB")));
+        assert_eq!(data(EFFECT, &other, &def), None);
         // The input is the working space now: its profile goes.
         attrs.insert(param_attr(1), AttrSpec::with_value(Value::Int(1)));
         assert_eq!(is(&attrs), [Some(Choice::WorkingSpace), Some(Choice::Kept)]);
         let new = data(EFFECT, &attrs, &def).unwrap();
         assert_eq!(chosen(&read(new.clone())), [Some(1.), Some(5.)]);
-        assert_eq!(new[PROFILES..], kept(None, Some("Two RGB"))[PROFILES..]);
+        let as_ae = kept(None, Some("Two RGB"));
+        assert_eq!(new[NAME * 2 + 16..], as_ae[NAME * 2 + 16..]);
         // Another profile needs the profile itself.
         attrs.insert(param_attr(3), AttrSpec::with_value(Value::Int(3)));
         assert_eq!(is(&attrs)[1], None);
