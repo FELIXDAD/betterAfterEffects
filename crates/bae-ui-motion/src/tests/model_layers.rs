@@ -154,3 +154,26 @@ fn missing_pictures_of_a_model_are_found_in_a_folder() {
         .cloned();
     assert!(matches!(folder, Some(Value::String(_))));
 }
+
+/// An Alembic file plays as soon as it is in a comp; a file of the old kind
+/// says what to do.
+#[test]
+fn alembic_plays_at_once() {
+    let mut h = Harness::new();
+    let (comp, layer) = import(&mut h, &file("moves.abc"));
+    let clips = crate::model_layers::clips(&h.stage, &layer);
+    assert_eq!(clips, Some(vec![model::abc::CLIP.to_owned()]));
+    let mut evaluator = bae_render::AnimEvaluator::new(None);
+    let at = Time::from_seconds(0.5);
+    let drawn = evaluator.evaluate(&h.stage, &comp, at).unwrap();
+    let LayerContent::Model(m) = &drawn.layers[0].content else {
+        panic!("not a model");
+    };
+    assert_eq!(m.playing.as_ref().map(|p| p.seconds), Some(0.5));
+    let dir = tempfile::tempdir().unwrap();
+    let old = dir.path().join("old.abc");
+    std::fs::write(&old, b"\x89HDF\r\n\x1a\n and more of the old kind").unwrap();
+    let probed = crate::import::probe(&[old], &Default::default());
+    assert!(probed.files.is_empty());
+    assert!(probed.failed[0].contains("Ogawa"), "{:?}", probed.failed);
+}
