@@ -3952,13 +3952,14 @@ impl Builder<'_, '_> {
             motion_blur: !layer.motion_samples.is_empty(),
         };
         // Masks only remove pixels: where they can leave any bounds the layer,
-        // unless an effect looks at where its input ends, or brings back what
-        // they removed.
+        // unless an effect draws beyond that, looks at where its input ends, or
+        // brings back what they removed.
         let mut kept = KeptColors::new(&effects, &frame);
+        let masked = !layer.masks.is_empty();
         let whole = kept.last.is_some()
-            || effects
-                .iter()
-                .any(|(fx, instance)| fx.repeats_edges(instance));
+            || effects.iter().any(|(fx, instance)| {
+                fx.repeats_edges(instance) || masked && fx.draws_beyond_masks()
+            });
         let masks = if surface {
             None
         } else {

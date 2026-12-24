@@ -14,6 +14,7 @@ use crate::{CompositionViewer, ProjectPanel, TimelinePanel};
 
 mod artwork;
 mod effects_in_use;
+mod followed_frames;
 mod footage_loops;
 mod frame_rates;
 mod layer_cache;

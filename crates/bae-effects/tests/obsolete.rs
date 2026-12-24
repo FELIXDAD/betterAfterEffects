@@ -45,9 +45,10 @@ fn fast_blur_maps_direction_and_edges_to_box_blur() {
             (2, Value::Int(2)),
             (3, Value::Bool(repeat)),
         ];
+        // Two boxes this wide are AE's Blurriness 2.
         let modern = vec![
-            (1, Value::Float(2.)),
-            (2, Value::Int(3)),
+            (1, Value::Float(0.805)),
+            (2, Value::Int(2)),
             (3, Value::Int(2)),
             (4, Value::Bool(repeat)),
         ];
@@ -196,15 +197,72 @@ fn alpha_levels_converts_8bit_controls_and_brightness_selects_legacy_mode() {
             ],
         ),
         (
-            "ADBE Brightness & Contrast",
-            vec![(2, Value::Float(45.))],
-            "ADBE Brightness & Contrast 2",
-            vec![(2, Value::Float(45.)), (3, Value::Bool(true))],
+            "ADBE Exposure",
+            vec![(3, Value::Float(1.)), (5, Value::Float(0.5))],
+            "ADBE Exposure2",
+            vec![(3, Value::Float(1.)), (5, Value::Float(2.))],
         ),
     ] {
         let got = run(&gpu, F32, get(old).unwrap(), old_params, &input, rect, 1.);
         let expected = run(&gpu, F32, get(new).unwrap(), new_params, &input, rect, 1.);
         assert_close(&got, &expected, rect, 0.00001, old);
+    }
+}
+
+/// An effect, its values, and the levels AE gives nine greys.
+type Greys<'a> = (&'a str, &'a [(u32, f64)], [f32; 9]);
+
+/// Levels of AE 26.2.1 at 8 bpc, on the greys 0, 32, 64, 96, 128, 160, 192, 224
+/// and 255 (Mercury Metal).
+#[test]
+fn old_colour_effects_give_the_levels_of_ae() {
+    let Some(gpu) = context() else { return };
+    let greys = [0., 32., 64., 96., 128., 160., 192., 224., 255.];
+    let rect = IRect::from_size(greys.len() as u32, 1);
+    let input = Pixels::new(rect, |x, _| {
+        let v = greys[x as usize] / 255.;
+        [v, v, v, 1.]
+    });
+    let contrast = "ADBE Brightness & Contrast";
+    let (balance, exposure) = ("ADBE Color Balance", "ADBE Exposure");
+    #[rustfmt::skip]
+    let cases: [Greys<'_>; 13] = [
+        (contrast, &[(1, 30.)], [76., 108., 140., 172., 204., 236., 255., 255., 255.]),
+        (contrast, &[(1, -60.)], [0., 0., 0., 0., 0., 7., 39., 71., 102.]),
+        (contrast, &[(2, 50.)], [0., 0., 0., 64., 128., 192., 255., 255., 255.]),
+        (contrast, &[(2, -50.)], [63., 79., 95., 111., 127., 143., 159., 175., 191.]),
+        (contrast, &[(1, 30.), (2, 50.)], [0., 13., 77., 141., 205., 255., 255., 255., 255.]),
+        (contrast, &[(1, -50.), (2, -50.)], [0., 0., 0., 0., 0., 16., 32., 48., 63.]),
+        (balance, &[(1, 20.)], [51., 83., 115., 147., 179., 211., 243., 255., 255.]),
+        (balance, &[(1, -50.)], [0., 0., 0., 0., 0., 32., 64., 96., 127.]),
+        (exposure, &[(3, 1.)], [0., 43., 85., 128., 171., 214., 255., 255., 255.]),
+        (exposure, &[(4, 0.1)], [98., 100., 111., 129., 153., 179., 207., 236., 255.]),
+        (exposure, &[(5, 0.5)], [0., 90., 128., 156., 181., 202., 221., 239., 255.]),
+        (exposure, &[(5, 2.)], [0., 4., 16., 36., 64., 100., 145., 197., 255.]),
+        (exposure, &[(3, 1.), (4, 0.05), (5, 1.5), (22, 1.)], [3., 42., 105., 183., 255., 255., 255., 255., 255.]),
+    ];
+    for (name, params, ae) in cases {
+        let values = params.iter().map(|&(id, v)| {
+            let on = id == 22;
+            (
+                id,
+                if on {
+                    Value::Bool(true)
+                } else {
+                    Value::Float(v)
+                },
+            )
+        });
+        let fx = get(name).unwrap();
+        let out = run_depth(&gpu, F16, fx, values.collect(), &input, rect, 1., false);
+        for (x, ae) in ae.into_iter().enumerate() {
+            let got = out.get(x as i32, 0)[0] * 255.;
+            assert!(
+                (got - ae).abs() < 1.1,
+                "{name} {params:?} of {}: {got}, AE {ae}",
+                greys[x]
+            );
+        }
     }
 }
 
@@ -272,14 +330,14 @@ fn cineon_legacy_modes_use_the_modern_conversion_directions() {
 
 #[test]
 fn the_planner_resolves_an_alias_to_its_target_once() {
-    let fx = get("ADBE Brightness & Contrast").unwrap().effect();
-    let old = common::instance("ADBE Brightness & Contrast", vec![(2, Value::Float(45.))]);
+    let fx = get("ADBE Exposure").unwrap().effect();
+    let old = common::instance("ADBE Exposure", vec![(5, Value::Float(0.5))]);
     let (target, mapped) = fx.resolve_alias(&old).expect("alias");
-    assert_eq!(target.def().match_name, "ADBE Brightness & Contrast 2");
-    assert_eq!(mapped.effect, "ADBE Brightness & Contrast 2");
-    assert!(mapped.params.contains(&(3, Value::Bool(true))));
+    assert_eq!(target.def().match_name, "ADBE Exposure2");
+    assert_eq!(mapped.effect, "ADBE Exposure2");
+    assert!(mapped.params.contains(&(5, Value::Float(2.))));
     assert!(
-        get("ADBE Brightness & Contrast 2")
+        get("ADBE Exposure2")
             .unwrap()
             .effect()
             .resolve_alias(&old)

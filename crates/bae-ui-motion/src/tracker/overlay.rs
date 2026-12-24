@@ -157,6 +157,9 @@ pub(crate) struct Overlay {
     /// The points whose regions show their corners: the one last pressed, or
     /// all after an analysis (AE).
     selected: Vec<PrimPath>,
+    /// Where the first point was drawn, in layer pixels.
+    #[cfg(test)]
+    pub(crate) drawn: Option<DVec2>,
 }
 /// A track point as it shows now.
 struct Shown {
@@ -175,6 +178,8 @@ impl Overlay {
         view: &View,
         min: DVec2,
         layer: &PrimPath,
+        // The picture's.
+        time: Time,
         // A tool or Space has the pointer: the points only show.
         busy: bool,
         magnify: impl Fn(&egui::Painter, Rect, DVec2, f32),
@@ -192,7 +197,6 @@ impl Overlay {
             self.drag = None;
             return;
         };
-        let time = common::session(cx.resources).lock().active_time();
         let painter = ui.painter_at(area);
         let screen = |p: DVec2| view.to_screen(p - min);
         let pointer = ui.input(|i| i.pointer.interact_pos());
@@ -203,6 +207,13 @@ impl Overlay {
         if s.job.is_some() {
             self.selected.clone_from(&points);
         }
+        // Of the frames an analysis found so far, the one in the picture.
+        let comp = query::owning_comp(cx.stage, layer);
+        let info = comp.and_then(|comp| query::comp_info(cx.stage, &comp));
+        let found = info.and_then(|info| {
+            let shown = |f: &&Frame| info.playhead_time(f.time) == info.playhead_time(time);
+            s.live.iter().rev().find(shown)
+        });
         let mut shown = Vec::new();
         for (i, path) in points.into_iter().enumerate() {
             let at =
@@ -224,7 +235,7 @@ impl Overlay {
                 });
                 track_path(&painter, keys, label_color(cx.stage, layer), ppp);
             }
-            if let Some(v) = s.live.last().and_then(|f| f.points.get(i)) {
+            if let Some(v) = found.and_then(|f| f.points.get(i)) {
                 now.center = v.center.into();
                 now.attach = v.attach.map(DVec2::from).unwrap_or(now.center);
             }
@@ -243,6 +254,10 @@ impl Overlay {
                 dragged,
                 lens,
             });
+        }
+        #[cfg(test)]
+        {
+            self.drawn = shown.first().map(|p| p.now.center);
         }
         let attached: Vec<Pos2> = shown.iter().map(|p| screen(p.now.attach)).collect();
         let count = model::count(cx.stage, track).min(attached.len());
