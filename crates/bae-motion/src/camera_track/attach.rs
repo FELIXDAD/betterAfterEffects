@@ -32,7 +32,7 @@ pub fn solution(stage: &Stage, fx: &PrimPath) -> Result<Solution, CommandError> 
     else {
         return Err(fail("Camera has not been solved"));
     };
-    let mut solve: Solution = serde_json::from_slice(data).map_err(|e| fail(e.to_string()))?;
+    let mut solve: Solution = bae_model::read_json(data).map_err(|e| fail(e.to_string()))?;
     if let Some(Value::FloatList(timing)) = super::attr(stage, fx, super::TIMING)
         && let [start, stretch] = timing[..]
     {

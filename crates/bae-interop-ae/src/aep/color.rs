@@ -26,7 +26,7 @@ fn stated<'a>(root: &'a [Chunk<'_>]) -> Option<&'a [u8]> {
 }
 
 fn json(text: &[u8]) -> serde_json::Value {
-    serde_json::from_slice(text).unwrap_or_default()
+    bae_model::read_json(text).unwrap_or_default()
 }
 
 fn space_of(json: &serde_json::Value) -> Option<&str> {

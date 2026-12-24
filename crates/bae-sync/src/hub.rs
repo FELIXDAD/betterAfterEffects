@@ -360,7 +360,7 @@ fn status_reply(url: &str, token: Option<&str>, timeout: Duration) -> Option<ser
     }
     let body = &buf[head_len + 4..];
     let body = body_len.map_or(body, |n| &body[..n]);
-    serde_json::from_slice(body).ok()
+    bae_model::read_json(body).ok()
 }
 
 /// The `Content-Length` of an HTTP response head.
@@ -380,7 +380,7 @@ fn refused(resp: &tungstenite::http::Response<Option<Vec<u8>>>) -> SyncError {
     let message = resp
         .body()
         .as_deref()
-        .and_then(|b| serde_json::from_slice::<serde_json::Value>(b).ok())
+        .and_then(|b| bae_model::read_json::<serde_json::Value>(b).ok())
         .and_then(|v| v.get("error")?.as_str().map(str::to_owned))
         .unwrap_or_else(|| status.canonical_reason().unwrap_or_default().to_owned());
     SyncError::HubRefused {

@@ -649,16 +649,29 @@ pub fn menu_button<'a, R>(
     title: impl egui::IntoAtoms<'a>,
     add_contents: impl FnOnce(&mut Ui) -> R,
 ) -> egui::InnerResponse<Option<R>> {
+    let (mut add_contents, mut inner) = (Some(add_contents), None);
+    let response = open_menu_button(ui, title.into_atoms(), &mut |ui| {
+        inner = add_contents.take().map(|add| add(ui));
+    });
+    egui::InnerResponse::new(inner, response)
+}
+
+/// [`menu_button`], compiled once and not for every menu there is.
+fn open_menu_button(
+    ui: &mut Ui,
+    title: egui::Atoms<'_>,
+    add_contents: &mut dyn FnMut(&mut Ui),
+) -> Response {
     use egui::containers::menu;
     // In a small floating panel window it scrolls there (`native_menu`).
     let add_contents = |ui: &mut Ui| crate::native_menu::scroll_within_window(ui, add_contents);
-    let (response, inner) = if menu::is_in_menu(ui) {
+    if menu::is_in_menu(ui) {
         menu::SubMenuButton::from_button(egui::Button::new(title).right_text(SUBMENU_ARROW))
             .ui(ui, add_contents)
+            .0
     } else {
-        menu::MenuButton::new(title).ui(ui, add_contents)
-    };
-    egui::InnerResponse::new(inner.map(|i| i.inner), response)
+        menu::MenuButton::new(title).ui(ui, add_contents).0
+    }
 }
 
 /// A check mark drawn in `rect` (the same shape as [`checkbox`]'s). Used instead of

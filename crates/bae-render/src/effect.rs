@@ -1359,8 +1359,9 @@ pub trait Effect: Send + Sync {
         false
     }
 
-    /// Leaves the alpha of an opaque picture at 1, with the settings of
-    /// `instance`: nothing under such a layer shows. Default: not promised.
+    /// Leaves the alpha of an opaque picture at 1 where the picture is, with the
+    /// settings of `instance`: nothing under such a layer shows there. (It can
+    /// draw a shadow around it, and one before it can have.) Default: not promised.
     fn keeps_opaque(&self, _instance: &RenderEffect) -> bool {
         false
     }

@@ -470,7 +470,7 @@ fn beside_project(alias: &serde_json::Value, path: &str) -> Option<String> {
 fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
     let alias_index = pin.children.iter().position(|c| c.is_list(b"Als2"))?;
     let alias = pin.children[alias_index].child(b"alas")?;
-    let alias: serde_json::Value = serde_json::from_slice(alias.data).ok()?;
+    let alias: serde_json::Value = bae_model::read_json(alias.data).ok()?;
     let path = alias.get("fullpath")?.as_str()?;
     let relative = beside_project(&alias, path);
     if alias.get("target_is_folder").and_then(|v| v.as_bool()) != Some(true) {

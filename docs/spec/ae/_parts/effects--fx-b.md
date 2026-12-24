@@ -1324,7 +1324,7 @@ Effect-category name: Distort (扭曲). Conventions as stated at the start of th
 - **Exact semantics:** matchName `ADBE RESHAPE`; 16 bpc; GPU —. Params: Source Mask (源蒙版), Destination Mask (目标蒙版), Boundary Mask (边界蒙版), Percent (百分比), Elasticity (弹性) popup `-0005` (1 Stiff, 2 Less Stiff, 3 Below Normal, 4 Normal, 5 Absolutely Normal, 6 Above Average, 7 Loose, 8 Liquid, 9 Super Fluid), Correspondence Points (对应点对数), Interpolation Method (插值方法) popup `-0009` (1 Discrete (分离), 2 Linear (线性, default per help), 3 Smooth (平滑)). Correspondence points are added on masks in the Comp viewer (Alt/Option-click).
 - **Priority:** P2
 - **Owner:** bae-effects
-- **Notes:** Masks used should have mode None. Shares Elasticity/Interpolation enums with Smear.
+- **Notes:** Masks used should have mode None. Measured in AE 26.2.1 (`crates/bae-effects/src/categories/distort/elastic/solve.rs`): the outlines are paired by length from their first vertices. Correspondence Points are not used yet.
 
 ### AE-FX-374 · Ripple (波纹)
 
@@ -1368,7 +1368,7 @@ Effect-category name: Distort (扭曲). Conventions as stated at the start of th
 - **Exact semantics:** matchName `ADBE SCHMEAR`; 16 bpc; GPU —. Params: Source Mask (源蒙版), Boundary Mask (边界蒙版), Mask Offset (蒙版偏移), Mask Rotation (蒙版旋转), Mask Scale (蒙版缩放), Percent (百分比), Elasticity (弹性) popup `-0007` (same 9 values as Reshape), Interpolation Method (插值方法) popup `-0008` (Discrete, Linear, Smooth).
 - **Priority:** P2
 - **Owner:** bae-effects
-- **Notes:** —
+- **Notes:** Measured in AE 26.2.1 (`crates/bae-effects/src/categories/distort/elastic/solve.rs`): the mask turns about the mean of its vertices, which goes to Mask Offset; without a Boundary Mask nothing moves; Interpolation Method changes nothing without keyframes.
 
 ### AE-FX-377 · Warp (变形)
 
