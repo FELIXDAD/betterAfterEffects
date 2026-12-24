@@ -23,9 +23,11 @@ use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 pub(crate) mod idle;
+mod kept;
 mod lanes;
 mod ram;
 mod reads;
+use kept::Kept;
 use lanes::{Coming, Planned, sync_engine, worker};
 use ram::RamFrame;
 use reads::Reads;
@@ -98,13 +100,18 @@ impl SceneKey {
 
     fn same_view(&self, other: &Self) -> bool {
         self.path == other.path
-            && self.files == other.files
             && self.resolution == other.resolution
             && self.nested_switches == other.nested_switches
             && self.display == other.display
             && self.scope_source == other.scope_source
-            && self.sources == other.sources
-            && self.effects == other.effects
+            && self.float == other.float
+            && self.same_sources(other)
+    }
+
+    /// Drawn from the same files with the same effects: else no frame of the
+    /// one is good for the other.
+    fn same_sources(&self, other: &Self) -> bool {
+        self.files == other.files && self.sources == other.sources && self.effects == other.effects
     }
 }
 
@@ -426,76 +433,72 @@ struct DisplayCache {
     /// or one reserving all the memory for other programs (a disk cache
     /// test) left every other test's RAM cache no room while it ran.
     ram_budget: &'static bae_media::memory::SharedBudget,
+    /// The frames of what no viewer shows, against the same budget (tests:
+    /// this viewer's own).
+    kept: Arc<Kept>,
     /// Requested frames that could be displayed but could not be cached in RAM.
     uncached: Vec<Time>,
     scene: Option<SceneKey>,
     revision: u64,
     /// `bae_media::memory::epoch` the cache last followed.
     memory_epoch: u64,
-    /// Tests: `ram` has a budget of its own, outside the one every viewer
-    /// in the process shares ([`PlaybackPreview::set_ram_budget`]).
+    /// Tests: [`PlaybackPreview::own_gpu_budget`].
     #[cfg(test)]
-    private_ram: bool,
+    own_gpu: bool,
 }
 
 impl Default for DisplayCache {
     fn default() -> Self {
         #[cfg(not(test))]
-        let ram_budget = bae_media::memory::preview_ram();
+        let (ram_budget, kept) = {
+            // Gone with the last viewer.
+            static KEPT: Mutex<Weak<Kept>> = Mutex::new(Weak::new());
+            let budget = bae_media::memory::preview_ram();
+            let mut one = KEPT.lock().unwrap();
+            let kept = one.upgrade().unwrap_or_else(|| Arc::new(Kept::new(budget)));
+            *one = Arc::downgrade(&kept);
+            (budget, kept)
+        };
         #[cfg(test)]
-        let ram_budget: &'static bae_media::memory::SharedBudget =
-            Box::leak(Box::new(bae_media::memory::SharedBudget::new(0)));
+        let (ram_budget, kept) = {
+            let budget: &'static bae_media::memory::SharedBudget =
+                Box::leak(Box::new(bae_media::memory::SharedBudget::new(0)));
+            (budget, Arc::new(Kept::new(budget)))
+        };
         Self {
             // Counts against the budget every viewer's frames share.
             frames: FrameCache::shared(64 << 20),
             ram: FrameCache::shared_in(0, ram_budget),
             ram_budget,
+            kept,
             uncached: Vec::new(),
             scene: None,
             revision: 1,
             memory_epoch: 0,
             #[cfg(test)]
-            private_ram: false,
+            own_gpu: false,
         }
     }
 }
 
 impl DisplayCache {
-    fn sync(
-        &mut self,
-        stage: &Stage,
-        key: &SceneKey,
-        gpu_budget: u64,
-        ram_budget: u64,
-        order: Option<PlayOrder>,
-    ) {
+    /// Follows the project and what the viewer shows to `key`. On the UI
+    /// thread: what takes longer with more frames is left to
+    /// [`DisplayCache::tidy`]. Whether something is.
+    fn sync(&mut self, stage: &Stage, key: &SceneKey, gpu_budget: u64, ram_budget: u64) -> bool {
         // GPU Preview Cache is what all viewers' frames share together.
         bae_media::memory::rendered().set_budget(gpu_budget);
-        #[cfg(test)]
-        let shared_ram = !self.private_ram;
-        #[cfg(not(test))]
-        let shared_ram = true;
-        if shared_ram {
-            self.ram_budget.set_budget(ram_budget);
-        }
+        self.ram_budget.set_budget(ram_budget);
         let old_budget = self.ram.stats().budget;
         if old_budget != ram_budget {
-            let frames = self.ram.stats().entries;
-            // A smaller budget (the system has less free: an AE plug-in's
-            // runners rendering ahead) drops what playback needs last.
-            if let (Some(order), Some(scene)) = (order, &self.scene) {
-                make_room_in_play_order(&mut self.ram, scene, order, 0, ram_budget);
-            }
-            self.ram.set_budget(ram_budget);
-            let dropped = frames.saturating_sub(self.ram.stats().entries);
-            if dropped > 0 {
-                tracing::info!(
-                    "preview RAM budget {} → {} MiB: {dropped} cached frames dropped{}",
-                    old_budget >> 20,
-                    ram_budget >> 20,
-                    if order.is_some() { " (playing)" } else { "" }
-                );
-            }
+            // A smaller one (the system has less free: an AE plug-in's
+            // runners rendering ahead): the frames beyond it go in `tidy`.
+            self.ram.resize(ram_budget);
+            tracing::info!(
+                "preview RAM budget {} → {} MiB",
+                old_budget >> 20,
+                ram_budget >> 20
+            );
             self.uncached.clear();
             self.revision += 1;
         }
@@ -510,31 +513,110 @@ impl DisplayCache {
             self.frames.fit();
             self.revision += 1;
         }
+        let others = self.kept.follow(stage, key);
+        let left = |cache: &Self| {
+            others || cache.frames.has_edits() || cache.ram.has_edits() || !cache.ram_budget.fits(0)
+        };
         if self.scene.as_ref() == Some(key) {
-            return;
+            return left(self);
         }
         self.uncached.clear();
         let previous = self.scene.replace(key.clone());
+        let edits = previous.as_ref().and_then(|old| {
+            let drawn = old.same_sources(key);
+            drawn.then(|| kept::edits_since(stage, old.revision))?
+        });
         // Frames an edit may have changed stay, checked by their content key
         // before they are shown again: an edit that changes nothing drawn
         // (an empty layer, a hidden one) keeps them all.
-        if let Some(old) = previous
-            && old.same_view(key)
-            && let Some(changes) = stage.changes_since(old.revision)
-        {
-            for event in changes {
-                self.frames
-                    .suspect_with(event, |p| new_layer_span(stage, p));
-                self.ram.suspect_with(event, |p| new_layer_span(stage, p));
-            }
-        } else {
-            self.frames.clear();
-            self.ram.clear();
+        for edit in edits.iter().flatten() {
+            self.frames.edited(edit);
+            self.ram.edited(edit);
         }
+        if edits.is_none() {
+            ram::free_slots(self.frames.take_all());
+            ram::free(self.ram.take_all());
+        }
+        if let Some(old) = previous.filter(|old| !old.same_view(key)) {
+            // Another comp, or this one at another resolution: its frames are
+            // there again when it is shown again.
+            ram::free_slots(self.frames.take_all());
+            let empty = FrameCache::shared_in(ram_budget, self.ram_budget);
+            self.kept.put(old, std::mem::replace(&mut self.ram, empty));
+        }
+        if self.ram.stats().entries == 0
+            && let Some(frames) = self.kept.take(key)
+        {
+            self.ram = frames;
+            self.ram.resize(ram_budget);
+        }
+        // Of most comps, all of them.
+        self.frames.check(CHECK);
+        self.ram.check(CHECK);
         let _ = stage.changes_since(stage.revision());
         self.revision += 1;
+        left(self)
+    }
+
+    /// Bytes the frames on screen may take: those of the others make room.
+    fn room(&self) -> u64 {
+        let free = self.ram.capacity().saturating_add(self.kept.bytes());
+        free.min(self.ram.stats().budget)
+    }
+
+    /// Makes room for `bytes` more in RAM. The frames of what is not on
+    /// screen go first; then, while it plays, those playback needs last, else
+    /// the least recently used. `false`: not all of it yet, to be called
+    /// again.
+    fn make_room(&mut self, order: Option<PlayOrder>, bytes: u64) -> bool {
+        /// Dropped at once at most: the UI thread waits for this.
+        const AT_ONCE: usize = 128;
+        if bytes > self.ram.stats().budget {
+            return true;
+        }
+        if !self.kept.make_room(bytes, AT_ONCE) {
+            return false;
+        }
+        for _ in 0..AT_ONCE {
+            if !self.ram.is_over(bytes) {
+                return true;
+            }
+            let playing = order.zip(self.scene.as_ref());
+            let last = playing.and_then(|(order, scene)| order.last(&self.ram, scene));
+            match last {
+                Some(key) => self.ram.remove(&key),
+                None if self.ram.drop_oldest() => {}
+                None => return true,
+            }
+        }
+        false
+    }
+
+    /// The work [`DisplayCache::sync`] left, a part of it; whether there is
+    /// more.
+    fn tidy(&mut self, order: Option<PlayOrder>) -> bool {
+        let had_edits = self.ram.has_edits();
+        let checked = self.frames.check(CHECK) & self.ram.check(CHECK);
+        let frames = self.ram.stats().entries;
+        let fits = self.make_room(order, 0);
+        let dropped = frames - self.ram.stats().entries;
+        if dropped > 0 {
+            tracing::info!(
+                "preview RAM budget {} MiB: {dropped} cached frames dropped{}",
+                self.ram.stats().budget >> 20,
+                if order.is_some() { " (playing)" } else { "" }
+            );
+        }
+        if dropped > 0 || had_edits {
+            self.revision += 1;
+        }
+        !(checked && fits)
     }
 }
+
+/// How long frames are compared with an edit at once: the UI thread does it,
+/// or waits for it.
+const CHECK: Duration = Duration::from_micros(300);
 
 /// Where a layer the project just gained shows, in its comp's time (AE
 /// redraws only those frames); `None` for other prims and for a soloed
@@ -569,6 +651,26 @@ impl PlayOrder {
         Self::playing(d.at, d.range, d.looping, d.rate)
     }
 
+    /// The frame of `scene` playback needs last. (Those before the range, in
+    /// it before and after the playhead, and after it, are each in their order
+    /// already.)
+    fn last<T>(&self, cache: &FrameCache<T>, scene: &SceneKey) -> Option<FrameKey> {
+        let like = scene.frame(self.at);
+        let (start, end) = (self.range.start, self.range.end);
+        let before = |t: Time| Time(t.0.saturating_sub(1));
+        let first = |from, to| cache.times(&like, from..=to).next();
+        let last = |from, to| cache.times(&like, from..=to).next_back();
+        let ends = [
+            first(Time::MIN, before(start)),
+            last(end, Time::MAX),
+            first(start, before(self.at)),
+            last(start, before(self.at)),
+            last(self.at, before(end)),
+        ];
+        let farthest = ends.into_iter().flatten().max_by_key(|&t| self.rank(t));
+        farthest.map(|t| scene.frame(t))
+    }
+
     /// How late playback reaches `t` (higher: later). Frames it does not
     /// reach (behind the playhead without looping, outside the range) come
     /// after all others, the farthest from the playhead last.
@@ -584,35 +686,6 @@ impl PlayOrder {
         } else {
             (true, at - t)
         }
-    }
-}
-
-/// Makes room in `cache` for `incoming` more bytes within its capacity and
-/// `budget` (a smaller budget about to be set) by dropping the frames
-/// playback needs last. Its own eviction drops the least recently used:
-/// while playing, the frames right ahead of the playhead (those behind it
-/// were just shown). The frame drawn again to fill that gap then pushed out
-/// the next one ahead, and so on to the end of the range: a cached range
-/// was drawn again behind a gap running ahead of the playhead.
-fn make_room_in_play_order<T>(
-    cache: &mut FrameCache<T>,
-    scene: &SceneKey,
-    order: PlayOrder,
-    incoming: u64,
-    budget: u64,
-) {
-    let fits =
-        |c: &FrameCache<T>| c.stats().bytes.saturating_add(incoming) <= c.capacity().min(budget);
-    if fits(cache) {
-        return;
-    }
-    let mut times = cache.cached_times(&scene.path);
-    times.sort_by_key(|&t| std::cmp::Reverse(order.rank(t)));
-    for t in times {
-        if fits(cache) {
-            break;
-        }
-        cache.remove(&scene.frame(t));
     }
 }
 
@@ -850,7 +923,7 @@ impl Mailbox {
         let Some(bytes) = bytes.filter(|b| *b > 0) else {
             return Work::Wait;
         };
-        let capacity = self.cache.ram.capacity() / bytes;
+        let capacity = self.cache.room() / bytes;
         // Check long runs of already-cached frames in batches. The UI shares
         // this lock to post immediate requests, which always take precedence.
         let (mut index, mut allowance) = (d.idle_index, d.idle_allowance);
@@ -890,8 +963,7 @@ impl Mailbox {
         if d.stands_still() || d.display_times < d.times.len() {
             return Work::Wait;
         }
-        let ram = &self.cache.ram;
-        let stats = ram.stats();
+        let stats = self.cache.ram.stats();
         let average = stats.bytes.checked_div(stats.entries as u64);
         let bytes = average.or_else(|| self.ready.back().map(|s| s.bytes));
         let Some(bytes) = bytes.filter(|b| *b > 0) else {
@@ -900,7 +972,7 @@ impl Mailbox {
         let stride = i64::from(d.skip) + 1;
         let frames = d.rate.time_to_frame(d.range.end) - d.rate.time_to_frame(d.range.start);
         // Not quite all of it: copies on their way need room too.
-        let room = (ram.capacity() / bytes).saturating_sub(DEPTH as u64);
+        let room = (self.cache.room() / bytes).saturating_sub(DEPTH as u64);
         let count = (frames / stride).min(room.min(i64::MAX as u64) as i64);
         let mut index = d.fill_index;
         // Those being prepared are few and next: not a long way to look.
@@ -1026,15 +1098,17 @@ impl PlaybackPreview {
             return;
         };
         let mut spans: Vec<TimeRange> = Vec::new();
-        for time in state.cache.ram.cached_times(&scene.path) {
-            let end = rate.frame_to_time(rate.time_to_frame(time) + 1);
-            if let Some(last) = spans.last_mut()
-                && last.end == time
-            {
-                last.end = end;
-            } else {
-                spans.push(TimeRange::new(time, end));
+        let step = rate.frame_duration().flicks();
+        let all = Time::MIN..=Time::MAX;
+        for time in state.cache.ram.times(&scene.frame(Time::ZERO), all) {
+            // (To the last frame of each, for now.)
+            match spans.last_mut() {
+                Some(span) if (time - span.end).flicks().abs_diff(step) <= 1 => span.end = time,
+                _ => spans.push(TimeRange::new(time, time)),
             }
+        }
+        for span in &mut spans {
+            span.end = rate.frame_to_time(rate.time_to_frame(span.end) + 1);
         }
         session.lock().cached_preview = Some((scene.path.clone(), scene.revision, spans));
     }
@@ -1068,7 +1142,8 @@ impl PlaybackPreview {
         let mut state = self.shared.state.lock().unwrap();
         let scene = state.cache.scene.as_ref()?;
         let ram = &state.cache.ram;
-        let capacity = (ram.capacity() / frame_bytes.max(1)).min(i64::MAX as u64) as i64;
+        let room = state.cache.room();
+        let capacity = (room / frame_bytes.max(1)).min(i64::MAX as u64) as i64;
         let limit = pass
             .first
             .saturating_add(capacity.saturating_mul(pass.step).min(pass.frames));
@@ -1141,8 +1216,9 @@ impl PlaybackPreview {
     pub(super) fn purge(&mut self) {
         self.stop();
         let mut state = self.shared.state.lock().unwrap();
-        state.cache.frames.clear();
-        state.cache.ram.clear();
+        ram::free_slots(state.cache.frames.take_all());
+        ram::free(state.cache.ram.take_all());
+        state.cache.kept.clear();
         state.cache.uncached.clear();
         state.cache.revision += 1;
     }
@@ -1224,26 +1300,28 @@ impl PlaybackPreview {
 
     /// Tests: the RAM preview's budget instead of the one the system's
     /// memory gives (0: that one again).
-    /// The cache then has a budget of its own, so other tests' viewers
-    /// neither set it nor share it.
     #[cfg(test)]
     pub(crate) fn set_ram_budget(&self, bytes: u64) {
         self.shared
             .test_ram_budget
             .store(bytes, std::sync::atomic::Ordering::Relaxed);
+        self.own_gpu_budget();
+    }
+
+    /// Tests: its display textures do not count with other tests'.
+    #[cfg(test)]
+    fn own_gpu_budget(&self) {
         let mut state = self.shared.state.lock().unwrap();
-        if !state.cache.private_ram {
-            state.cache.ram = FrameCache::new(bytes);
+        if !state.cache.own_gpu {
             state.cache.frames = FrameCache::new(64 << 20);
-            state.cache.private_ram = true;
+            state.cache.own_gpu = true;
         }
     }
 
     /// Tests: the budget follows `installed` bytes of memory with
     /// `available` free (beyond the plug-in runners' share) and, with
     /// `pressure`, the system saying memory is short, `elapsed` after the
-    /// first call. The cache has a budget of its own, as with
-    /// [`Self::set_ram_budget`].
+    /// first call.
     #[cfg(test)]
     pub(crate) fn simulate_memory(
         &self,
@@ -1252,14 +1330,8 @@ impl PlaybackPreview {
         pressure: bool,
         elapsed: Duration,
     ) {
-        let mut state = self.shared.state.lock().unwrap();
-        if !state.cache.private_ram {
-            state.cache.ram = FrameCache::new(0);
-            state.cache.frames = FrameCache::new(64 << 20);
-            state.cache.private_ram = true;
-        }
-        let cached = state.cache.ram.stats().bytes;
-        drop(state);
+        self.own_gpu_budget();
+        let cached = self.shared.state.lock().unwrap().cache.ram_budget.bytes();
         let sample = MemorySample {
             cached,
             other_resident: Some(512 << 20),
@@ -1360,6 +1432,7 @@ impl PlaybackPreview {
         let mut state = self.shared.state.lock().unwrap();
         state.cache.frames.invalidate(event);
         state.cache.ram.invalidate(event);
+        state.cache.kept.clear();
         state.cache.revision += 1;
     }
 
@@ -1482,13 +1555,11 @@ impl PlaybackPreview {
             old.revision = key.revision;
             state.cache.revision += 1;
         }
-        state.cache.sync(
-            stage,
-            &key,
-            (budget_mib.max(0) as u64) << 20,
-            ram_budget_now(&self.shared, reserved_gb, explicit),
-            PlayOrder::playing(time, range, looping, rate),
-        );
+        let gpu_budget = (budget_mib.max(0) as u64) << 20;
+        let ram_budget = ram_budget_now(&self.shared, reserved_gb, explicit);
+        if state.cache.sync(stage, &key, gpu_budget, ram_budget) {
+            self.shared.changed.notify_all();
+        }
         let frame_key = key.frame(time);
         let replaced = !kept_scene && state.demand.as_ref().is_none_or(|d| d.scene.key != key);
         // While playing, an edit after an edit no frame has followed yet.
@@ -1496,6 +1567,8 @@ impl PlaybackPreview {
         // An edit outside the current frame's dependency intervals may
         // affect a later frame. Replace the snapshot for future work but
         // don't tear down the pipeline or drop the current picture.
+        state.cache.frames.check_frame(&frame_key);
+        state.cache.ram.check_frame(&frame_key);
         let retained =
             state.cache.frames.contains(&frame_key) || state.cache.ram.contains(&frame_key);
         let through = replaced
@@ -1842,8 +1915,12 @@ struct Job {
     reads: FrameReads,
 }
 
+/// Between two parts of a long job on the cache, for whoever waits for it.
+const BETWEEN: Duration = Duration::from_micros(100);
+
 /// Shows the frames that are in RAM: on a thread of its own, or they wait
-/// behind the ones being drawn ahead of them.
+/// behind the ones being drawn ahead of them. In between, it does the work on
+/// the cache that would hold the UI thread up ([`DisplayCache::tidy`]).
 fn upload_worker(
     gpu: &Arc<GpuContext>,
     registry: &Arc<ViewportTextureRegistry>,
@@ -1852,10 +1929,32 @@ fn upload_worker(
 ) {
     // The frame uploaded last: the next is often the same picture.
     let mut last: Option<(Weak<RamFrame>, Weak<Picture>)> = None;
+    let mut others = false;
     let mut state = shared.state.lock().unwrap();
     while !state.shutdown && !gpu.is_lost() {
         let Some((scene, time, frame)) = state.next_upload() else {
-            state = shared.changed.wait(state).unwrap();
+            let order = state.demand.as_ref().and_then(PlayOrder::of);
+            let revision = state.cache.revision;
+            let more = state.cache.tidy(order);
+            if revision != state.cache.revision
+                && let Some(d) = &state.demand
+            {
+                // The green bar.
+                d.repaint.request_repaint();
+            }
+            state = if more || !others {
+                // The next part, after whoever waits for the lock.
+                let kept = state.cache.kept.clone();
+                drop(state);
+                others = kept.check(CHECK);
+                if more || !others {
+                    std::thread::sleep(BETWEEN);
+                }
+                shared.state.lock().unwrap()
+            } else {
+                others = false;
+                shared.changed.wait(state).unwrap()
+            };
             continue;
         };
         let epoch = state.epoch;
@@ -2419,9 +2518,7 @@ fn render_worker(
                 }
                 let capture = {
                     let state = shared.state.lock().unwrap();
-                    state.epoch == epoch
-                        && !state.shutdown
-                        && slot.bytes <= state.cache.ram.capacity()
+                    state.epoch == epoch && !state.shutdown && slot.bytes <= state.cache.room()
                 };
                 let (copy, ram) = match same {
                     Some((_, ram)) => (Copy::Same, ram),
@@ -2589,11 +2686,27 @@ fn deliver(
     reads: Arc<FrameReads>,
     ram: Option<Arc<RamFrame>>,
 ) {
-    let mut state = shared.state.lock().unwrap();
-    if state.epoch != epoch || state.shutdown {
-        return;
-    }
     let time = slot.time;
+    // A frame that repeats a picture in RAM takes none.
+    let first = slot.same_as.map(|first| scene.key.frame(first));
+    let mut state = shared.state.lock().unwrap();
+    let bytes = loop {
+        if state.epoch != epoch || state.shutdown {
+            return;
+        }
+        let there = |first| state.cache.ram.contains(&first);
+        let bytes = match &ram {
+            Some(frame) if !first.clone().is_some_and(there) => frame.bytes(),
+            _ => 0,
+        };
+        let order = state.demand.as_ref().and_then(PlayOrder::of);
+        if ram.is_none() || !state.is_current(scene) || state.cache.make_room(order, bytes) {
+            break bytes;
+        }
+        drop(state);
+        std::thread::sleep(BETWEEN);
+        state = shared.state.lock().unwrap();
+    };
     if !state.is_current(scene) {
         // Drawn before an edit: shown in its turn, not kept.
         let wanted = |d: &Demand| d.times.contains(&time);
@@ -2611,17 +2724,8 @@ fn deliver(
         .demand
         .as_ref()
         .is_some_and(|d| d.times.contains(&time));
-    let order = state.demand.as_ref().and_then(PlayOrder::of);
     let cache = &mut state.cache;
     if let Some(frame) = ram {
-        let first = slot.same_as.map(|first| scene.key.frame(first));
-        let bytes = match first.is_some_and(|first| cache.ram.contains(&first)) {
-            true => 0,
-            false => frame.bytes(),
-        };
-        if let Some(order) = order {
-            make_room_in_play_order(&mut cache.ram, &scene.key, order, bytes, u64::MAX);
-        }
         cache
             .ram
             .insert(key.clone(), frame, bytes, deps.clone(), slot.content_key);

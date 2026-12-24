@@ -4,7 +4,9 @@
 use super::{Picture, Slot, Spares};
 use bae_gpu::transfer::{self, ImageData, TextureRegion};
 use bae_gpu::{GpuContext, GpuError, viewport::ViewportTextureRegistry, wgpu};
+use bae_render::cache::Taken;
 use bae_render::{GpuImage, IRect, ImageAlpha, OutputTarget};
+use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -17,8 +19,50 @@ pub(super) struct Pixels(Option<Arc<ImageData>>);
 /// Bytes dropped and not given back yet.
 static FREEING: AtomicU64 = AtomicU64::new(0);
 
+thread_local! {
+    /// This is that thread.
+    static FREES: Cell<bool> = const { Cell::new(false) };
+}
+
 pub(super) fn freeing() -> u64 {
     FREEING.load(Ordering::Relaxed)
+}
+
+fn give_back(what: Box<dyn Send>, bytes: u64) {
+    type Gone = (Box<dyn Send>, u64);
+    static FREE: OnceLock<Option<Sender<Gone>>> = OnceLock::new();
+    let free = FREE.get_or_init(|| {
+        let (send, receive) = channel::<Gone>();
+        let run = move || {
+            FREES.set(true);
+            for (what, bytes) in receive {
+                drop(what);
+                FREEING.fetch_sub(bytes, Ordering::Relaxed);
+            }
+        };
+        let thread = std::thread::Builder::new().name("bae-preview-free".into());
+        thread.spawn(run).is_ok().then_some(send)
+    });
+    FREEING.fetch_add(bytes, Ordering::Relaxed);
+    if free.as_ref().is_none_or(|f| f.send((what, bytes)).is_err()) {
+        FREEING.fetch_sub(bytes, Ordering::Relaxed);
+    }
+}
+
+/// Drops frames taken out of a cache on that thread, with the lists they were
+/// in: 100 000 of them take tens of milliseconds.
+pub(super) fn free(frames: Taken<Arc<RamFrame>>) {
+    let bytes = frames.bytes;
+    if !frames.is_empty() {
+        give_back(Box::new(frames), bytes);
+    }
+}
+
+/// [`free`] for display textures (their bytes are the GPU's).
+pub(super) fn free_slots(slots: Taken<Arc<Slot>>) {
+    if !slots.is_empty() {
+        give_back(Box::new(slots), 0);
+    }
 }
 
 impl Pixels {
@@ -40,25 +84,11 @@ impl std::ops::Deref for Pixels {
 
 impl Drop for Pixels {
     fn drop(&mut self) {
-        static FREE: OnceLock<Option<Sender<Arc<ImageData>>>> = OnceLock::new();
-        let free = FREE.get_or_init(|| {
-            let (send, receive) = channel::<Arc<ImageData>>();
-            let run = move || {
-                for image in receive {
-                    let bytes = image.data.len() as u64;
-                    drop(image);
-                    FREEING.fetch_sub(bytes, Ordering::Relaxed);
-                }
-            };
-            let thread = std::thread::Builder::new().name("bae-preview-free".into());
-            thread.spawn(run).is_ok().then_some(send)
-        });
-        if let (Some(image), Some(free)) = (self.0.take(), free) {
+        if let Some(image) = self.0.take()
+            && !FREES.get()
+        {
             let bytes = image.data.len() as u64;
-            FREEING.fetch_add(bytes, Ordering::Relaxed);
-            if free.send(image).is_err() {
-                FREEING.fetch_sub(bytes, Ordering::Relaxed);
-            }
+            give_back(Box::new(image), bytes);
         }
     }
 }
