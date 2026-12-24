@@ -1558,10 +1558,11 @@ mod tests {
             cache.check(Duration::ZERO);
             assert!(cache.edits.len() < 40, "{} after {i}", cache.edits.len());
         }
-        assert!(!cache.contains(&key(500)));
+        assert!(cache.has_edits());
         while !cache.check(Duration::ZERO) {}
+        // (The layer is 100 later than the comp.)
         let there = |t: &i64| cache.contains(&key(*t));
-        assert!((0..FRAMES).filter(there).eq(200..FRAMES));
+        assert!((0..FRAMES).filter(there).eq((0..100).chain(300..FRAMES)));
         assert_eq!(cache.edits.len(), 1);
     }
 
