@@ -71,26 +71,57 @@ fn hair(id:u32)->Sprite{
     let color=mix(rgb(14),c.rgb,f(15))*(f(23)+f(24)*(.45+diffuse))*.01+f(25)*spec*.01;
     return sprite((a+b)*.5,vec2f(length(v)*.5+.25,max(.15,f(2)*(1.-t*.75))),atan2(v.y,v.x),LINE,vec4f(color,c.a*f(16)));
 }
-fn mercury(b:Birth,t:f32)->Sprite{
-    let age=t-b.time;
-    let phase=clamp(age/max(.0001,b.life),0.,1.);
-    let randoms=noise3(hash(b.id))*2.-1.;
-    var v=randoms.xy;
+// CC Mr. Mercury (AE 26.2.1): how far a blob has come from where it was born, in
+// diagonals of the layer. Twirl and Twirly are as Explosive there; Jet stays where the
+// producer does.
+fn mercury_way(id:u32,age:f32)->vec2f{
+    let thrown=noise3(hash(id^0x5bd1e995u));
+    let more=noise3(hash(id^0x1b873593u))*2.-1.;
+    // Anywhere in a disc.
+    let any=dir(360.*thrown.x)*sqrt(thrown.y);
     let axis=dir(f(4));
-    let extra=f(10);
+    let extra=f(10);let velocity=.2*f(5);
+    let drag=max(0.,6.1*f(9));
+    let travel=select(age,(1.-exp(-drag*age))/max(.0001,drag),drag>.001);
+    let fall=.296*f(8)*select(.5*age*age,(age-travel)/max(.0001,drag),drag>.001);
+    var v=any;
     switch u32(f(11)){
-        case 2u:{v+=sin(randoms.yx*6.+age*2.)*extra*.35;}
-        case 3u,4u,5u:{v=rot(v,age*extra*(1.+.5*randoms.z)*TAU);}
-        case 6u:{v=vec2f(v.x*.3,-abs(v.y)-.3);}
-        case 8u,9u,10u,11u:{v=axis+v*extra*.15;if f(11)>=10. && randoms.z<0.{v=-v;}if f(11)==9. || f(11)==11.{v=normalize(v+.0001);}}
-        case 13u,14u:{v=axis*(1.+randoms.y*.4)+vec2f(-axis.y,axis.x)*randoms.x*(.1+extra*.05);if f(11)==14.{v=v.yx;}}
+        case 2u:{v+=more.xy*.2*extra;}
+        case 5u:{
+            // A cone that turns, seen from the side.
+            return vec2f(1.8*fall*sin(TAU*thrown.x),-.75*velocity*travel);
+        }
+        case 6u:{
+            return vec2f(more.x*(.12*extra+.15*velocity),(more.y*.2-.08)*velocity)*travel-vec2f(0.,fall);
+        }
+        case 8u:{v=(axis+any*extra)/sqrt(1.+extra*extra);}
+        case 9u:{v=1.2*normalize(axis+any*extra+.0001);}
+        case 10u:{v=(axis+any*extra)/sqrt(1.+extra*extra)*select(-1.,1.,more.z>0.);}
+        case 11u:{v=1.2*normalize(axis+any*extra+.0001)*select(-1.,1.,more.z>0.);}
+        case 13u,14u:{v=any*.32*extra;}
         default:{}
     }
-    let drag=max(0.,f(9));
-    let travel=select(age,(1.-exp(-drag*age))/max(.0001,drag),drag>.0001);
-    let center=emitter_at(b.time,pt(3))+randoms.xy*vec2f(f(1),f(2))+v*f(5)*cfg.size.x*.22*travel+vec2f(0.,.14*cfg.size.x*f(8)*age*travel);
-    var envelope=1.;
-    switch u32(f(13)){case 1u:{envelope=1.-phase;}case 2u:{envelope=phase;}case 3u:{envelope=sin(3.14159*phase);}case 4u:{envelope=pow(1.-phase,2.);}default:{}}
-    let r=mix(f(14),f(15),phase)*cfg.size.x*.06;
-    return sprite(center,vec2f(max(0.,r)),0.,MERCURY_FIELD,vec4f(1.,1.,1.,select(0.,max(.05,envelope)*f(12),age>=0. && age<b.life)));
+    return v*velocity*travel+vec2f(0.,fall);
+}
+// A blob's influence is (1 - (distance / reach)^2)^3, its reach a tenth of the layer's
+// diagonal at size 1, half of that for some, and stretched along its way by its speed.
+// Where they add up to more than a fifth there is mercury (composite.wgsl).
+fn mercury(b:Birth,t:f32)->Sprite{
+    let across=length(cfg.size);
+    let age=t-b.time;
+    let phase=clamp(age/max(.0001,b.life),0.,1.);
+    let spread=noise3(hash(b.id));
+    let way=mercury_way(b.id,age);
+    let speed=(way-mercury_way(b.id,age-.01))*100.*across;
+    let root=dir(360.*spread.x)*sqrt(spread.y)*vec2f(f(1),f(2))*.005*across;
+    let center=emitter_at(b.time,pt(3))+root+way*across;
+    var influence=1.;
+    switch u32(f(13)){
+        case 1u:{influence=1.-phase;}case 2u:{influence=phase;}
+        case 3u:{influence=1.-abs(2.*phase-1.);}case 4u:{influence=min(1.,(1.-phase)*3.);}
+        default:{}
+    }
+    let reach=max(0.,mix(f(14),f(15),phase)*.1*across*(.5+.5*spread.z));
+    let alive=age>=0. && age<b.life;
+    return sprite(center,vec2f(reach+.026*length(speed),reach),atan2(speed.y,speed.x+.00001),MERCURY_FIELD,vec4f(1.,1.,1.,select(0.,influence*f(12),alive)));
 }

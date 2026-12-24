@@ -1,12 +1,12 @@
-// As AE's plug-in: Height is how many pixels high white is, Displacement how much of
-// that the surface moves what is under it uphill (a quarter more to the right and
-// down, a quarter less to the left and up).
+// As AE's plug-in, read off ramps and single columns: Height is how many pixels high
+// white is, the slope from the pixel before to this one, Displacement how much of that
+// the surface moves what is under it uphill.
 fn shade(p:vec2f)->vec4f {
-    let step=vec2f(1,0);let rise=0.5*value(5)*u.scale;
-    let slope=rise*vec2f(cc_height(p+step)-cc_height(p-step),cc_height(p+step.yx)-cc_height(p-step.yx));
+    let here=cc_height(p);
+    let slope=value(5)*u.scale*0.99609375*(here-vec2f(cc_height(p-vec2f(1,0)),cc_height(p-vec2f(0,1))));
     let normal=normalize(vec3f(-slope,1.));
     let moved=-normal.xy*value(5)*value(6)*0.01*u.scale;
-    let c=sample_source(p+moved*select(vec2f(0.75),vec2f(1.25),moved>vec2f(0.)));
+    let c=smeared(p,moved);
     if value(23)==2. && value(64)>0. {
         return vec4f(surface_lights(p,normal,fx_unpremult(c).rgb,value(17)*0.01,value(18)*0.01,value(19)*0.01,value(20),value(21)*0.01)*c.a,c.a);
     }

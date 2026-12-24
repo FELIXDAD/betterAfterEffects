@@ -254,8 +254,8 @@ impl TargetEffect for Sampled {
 
 /// The CC effects whose surface is another layer's Property (control 3): the first
 /// input arrives as that, on all of the layer and under Softness (control 4), for its
-/// slopes to be found in one pass ([`super::cc_map`]).
-pub(crate) struct Bumped(pub Sampled);
+/// slopes to be found in one pass ([`super::cc_map`]); whether in whole numbers.
+pub(crate) struct Bumped(pub Sampled, pub bool);
 
 impl Effect for Bumped {
     fn def(&self) -> &EffectDef {
@@ -311,6 +311,7 @@ impl TargetEffect for Bumped {
                 let property = cc_map::Property {
                     index: v.popup(3) as u32,
                     surface: true,
+                    whole: self.1,
                 };
                 cc_map::cc_map(target, p, input, &b, property, v.f(4))
             })

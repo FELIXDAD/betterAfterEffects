@@ -502,7 +502,7 @@ impl Distortion {
         if self.kind == Kind::WaveWarp {
             // 2048 steps to a cycle of twice the width, rounded for each axis;
             // a degree of Phase is one.
-            let samples = p.popup(8) + 1;
+            let samples = p.popup(8).clamp(1, 3) + 1;
             let width = p.f(3).max(1.) * params.scale * samples as f64;
             let (sin, cos) = p.f(4).to_radians().sin_cos();
             let start = p.f(7) - (p.f(5) * params.time.as_seconds()).fract() * 2048.;
