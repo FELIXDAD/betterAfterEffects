@@ -1152,9 +1152,11 @@ impl<'s, 'o> Planner<'s, 'o> {
         if layer.locked {
             self.set(&path, "locked", Value::Bool(true));
         }
-        // As large as it is shown, in whole pixels.
-        let middle = area.center();
-        let (_, scale) = self.place.of([middle.x, middle.y], Some(area));
+        // As large as it is shown, in whole pixels that are whole pixels of what it is in: nothing
+        // in it gets softer.
+        let (corner, scale) = self.place.of([area.x0, area.y0], Some(area));
+        let [left, top] = corner.map(|v| (v - (v + 1e-6).floor()).max(0.0) / scale);
+        let area = kurbo::Rect::new(area.x0 - left, area.y0 - top, area.x1, area.y1);
         let pixels = |v: f64| (v * scale - 1e-6).ceil().clamp(1.0, 30_000.0);
         let size = [pixels(area.width()), pixels(area.height())];
         let area = kurbo::Rect::from_origin_size(area.origin(), (size[0] / scale, size[1] / scale));
