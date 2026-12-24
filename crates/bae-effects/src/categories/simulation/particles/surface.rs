@@ -71,7 +71,7 @@ pub(super) fn frame(
             Some(camera) => through(camera),
             None => projection::particle_world_projection(size, |id| scene.p.f(id)),
         })
-    } else if matches!(kind, Kind::Cards | Kind::Shatter) {
+    } else if kind == Kind::Shatter {
         comp_view::camera(scene.p.p).map(through)
     } else {
         view.and_then(|s| {

@@ -1,36 +1,3 @@
-// Each image fragment retains its source rectangle as it moves.
-fn gradient(which: u32, uv: vec2f, offset: vec2f) -> vec4f {
-    if which == 0u {
-        return map_at(map0, 0u, uv + offset);
-    }
-    return map_at(map1, 1u, uv + offset);
-}
-
-fn channel(option: u32, uv: vec2f) -> f32 {
-    if option<2u {
-        return 0.;
-    }
-    let which = (option-2u) / 9u;
-    let c = (option-2u)%9u;
-    if (which == 0u && f(10) == 0.) || (which == 1u && f(12) == 0.) {
-        return 0.;
-    }
-    let a = gradient(which, uv, vec2f(0.));
-    if c == 0u {
-        return lum(a.rgb)-.5;
-    }
-    if c <= 4u {
-        return a[c-1u]-.5;
-    }
-    let d = select(vec2f(0., 1.), vec2f(1., 0.), c == 5u || c == 7u) / cfg.size;
-    let b = gradient(which, uv, d)-gradient(which, uv, -d);
-    return select(lum(b.rgb), b.r, c >= 7u);
-}
-
-fn component(id: u32, uv: vec2f) -> f32 {
-    return f(id + 4u) + channel(u32(f(id)), uv) * f(id + 2u);
-}
-
 fn rotate3(v: vec3f, axis: u32, a: f32) -> vec3f {
     if axis == 0u {
         return vec3f(v.x, rot(v.yz, a));
@@ -83,27 +50,6 @@ fn camera(v: vec3f, base: u32) -> vec2f {
     return xy;
 }
 
-fn card_vertex(origin: vec2f, v: vec2f, scale: vec2f, a: vec3f, shift: vec3f) -> vec2f {
-    let order = u32(f(16));
-    var local = vec3f(v, 0.);
-    let seqs = array<vec3u, 6>(vec3u(0, 1, 2), vec3u(0, 2, 1), vec3u(1, 0, 2), vec3u(1, 2, 0), vec3u(2, 0, 1), vec3u(2, 1, 0));
-    let seq = seqs[clamp(order, 1u, 6u)-1u];
-    for (var i = 0u;i<3u;i++) {
-        switch seq[i] {
-            case 0u: {
-                local += shift;
-            }
-            case 1u: {
-                local = rotate_order(local, a, u32(f(14)));
-            }
-            default: {
-                local *= vec3f(scale, 1.);
-            }
-        }
-    }
-    return camera(vec3f(origin, 0.) + local, 66u);
-}
-
 // Seeded Voronoi cells give glass, stone and polygon patterns interlocking
 // edges. The source coordinates stay attached to each moving fragment.
 fn irregular(pattern:u32)->bool {
@@ -152,11 +98,6 @@ fn tiles(id: u32, t: f32) -> Sprite {
         }
     }
     var step = vec2f(spacing);
-    if cfg.kind == CARDS {
-        let rows = max(1., round(f(4)));
-        let cols = select(max(1., round(rows * cfg.size.x / cfg.size.y)), max(1., round(f(6))), f(2) == 1.);
-        step = cfg.size / vec2f(cols, rows);
-    }
     let split = cfg.kind == SHATTER && f(6) >= 19.;
     let cell = select(id, id / 2u, split);
     let mirror = select(1., -1., split && id%2u == 1u);
@@ -180,26 +121,6 @@ fn tiles(id: u32, t: f32) -> Sprite {
     var style = TILE;
     var tex = 1.;
     var color = vec4f(1.);
-    if cfg.kind == CARDS {
-        let shift = vec3f(component(18u, uv), component(24u, uv), component(30u, uv)) * cfg.size.x;
-        let a = radians(vec3f(component(36u, uv), component(42u, uv), component(48u, uv)));
-        let scale = vec2f(component(54u, uv), component(60u, uv));
-        pos = card_vertex(origin, vec2f(0.), scale, a, shift);
-        let ex = card_vertex(origin, vec2f(half.x, 0.), scale, a, shift)-pos;
-        let ey = card_vertex(origin, vec2f(0., half.y), scale, a, shift)-pos;
-        let back = ex.x * ey.y-ex.y * ey.x<0.;
-        let n = rotate_order(vec3f(0., 0., 1.), a, u32(f(14)));
-        let light = normalize(vec3f((pt(98)-origin) / cfg.size, f(100)) + .00001);
-        let l = select(vec3f(0., 0., 1.), light, f(102) == 1.);
-        let intensity = f(104) + f(94) * (f(106) * abs(dot(n, l)) + f(108) * pow(abs(dot(n, l)), max(1., f(110))));
-        color = vec4f(rgb(96) * intensity, 1.);
-        if f(102) == 3. && frame.timing.w > 0. {
-            let direction = normalize(frame.light.xyz - vec3f(origin, 0.) + .00001);
-            color = vec4f(frame.light_color.rgb * (f(104) + frame.light.w * f(106) * abs(dot(n,direction))), 1.);
-        }
-        tex = select(1., 4., back && f(8)>0.);
-        return Sprite(vec4f(pos, ex), vec4f(ey, uv), vec4f(half / cfg.size, style, tex), color);
-    }
     if cfg.kind == SHATTER {
         let pattern = u32(f(6));
         var v = vec3f(0.);

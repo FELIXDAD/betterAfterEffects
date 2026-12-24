@@ -1,5 +1,6 @@
 //! GPU particle simulation and layer-driven surface effects.
 mod balls;
+mod cards;
 mod catalog;
 mod emission;
 mod engine;
@@ -197,7 +198,7 @@ impl Simulation {
         }
         self.sources()
             .iter()
-            .map(|id| layer_input::dependency(p, *id, matches!((self.kind, *id), (Kind::Hair, 8))))
+            .map(|id| layer_input::dependency(p, *id, matches!((self.kind, *id), (Kind::Hair | Kind::Cards, 8))))
             .collect()
     }
 }
@@ -341,6 +342,29 @@ impl<'a> Scene<'a> {
             size: [bounds.width() as f32 / s, bounds.height() as f32 / s],
             origin: [bounds.x0 as f32 / s, bounds.y0 as f32 / s],
         }
+    }
+
+    /// The value of the point `id`, from the corner of the layer in its pixels.
+    fn point(&self, id: u32) -> glam::DVec2 {
+        let size = glam::DVec2::from_array(self.size.map(f64::from));
+        match (self.p.p.point(id), self.p.value(id)) {
+            (Some(at), _) => {
+                glam::DVec2::from_array(at) - glam::DVec2::from_array(self.origin.map(f64::from))
+            }
+            // (A default is for a layer of 640 by 360.)
+            (None, Some(Value::Vec2([x, y]))) => {
+                glam::DVec2::new(*x, *y) / glam::DVec2::new(640., 360.) * size
+            }
+            _ => size * 0.5,
+        }
+    }
+
+    /// Card Dance's columns and rows.
+    fn cards(&self) -> [u32; 2] {
+        let whole = |id| self.p.f(id).round().clamp(1., 1000.) as u32;
+        let rows = whole(4);
+        let columns = if self.p.popup(2) == 2 { rows } else { whole(6) };
+        [columns, rows]
     }
 
     fn controls(&self, kind: Kind, seed: u32) -> UniformWriter {
@@ -508,7 +532,7 @@ impl<'a> Scene<'a> {
             | Kind::Scatter => 0.,
 
             Kind::Mercury | Kind::Wave | Kind::Foam | Kind::Caustics => 0.,
-            Kind::Ball | Kind::Stars | Kind::Polly | Kind::Hair => 0.,
+            Kind::Ball | Kind::Stars | Kind::Polly | Kind::Hair | Kind::Cards => 0.,
             // The grid and the exploded layer; the cannon's births are intervals.
             Kind::Playground => {
                 let grid = f(134).round() * f(135).round();
@@ -525,16 +549,6 @@ impl<'a> Scene<'a> {
                 let spacing = self.size[0] as f64 / f(10).max(1.);
                 let columns = f(10).ceil() + if f(6) == 3. { 1. } else { 0. };
                 columns * (self.size[1] as f64 / spacing).ceil() * if f(6) >= 19. { 2. } else { 1. }
-            }
-            Kind::Cards => {
-                f(4).round()
-                    * if self.p.popup(2) == 1 {
-                        f(6).round()
-                    } else {
-                        (f(4) * self.size[0] as f64 / self.size[1] as f64)
-                            .round()
-                            .max(1.)
-                    }
             }
         };
         n.ceil() as u32
@@ -609,6 +623,19 @@ impl Simulation {
                     .and_then(|s| target.effect_mask(s))
                     .cloned(),
             );
+        }
+        if self.kind == Kind::Cards {
+            let rt = crate::gpu::runtime(target.gpu());
+            let cards = &engine::Engine::get(&rt)?.cards;
+            let maps: Vec<_> = maps
+                .into_iter()
+                .map(|map| map.map(|m| common::premultiplied(target, &m)).transpose())
+                .collect::<Result<_, _>>()?;
+            let drawn = cards::render(target, &scene, &input, &maps, out, cards)?;
+            return match params.store() {
+                Store::All => Ok(drawn),
+                how => common::stored(target, &drawn, how),
+            };
         }
         if let Kind::Ball | Kind::Stars | Kind::Polly | Kind::Hair = self.kind {
             let rt = crate::gpu::runtime(target.gpu());

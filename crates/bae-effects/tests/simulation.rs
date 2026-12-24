@@ -620,3 +620,261 @@ fn classic_emitters_render_births_with_the_selected_animation_and_opacity() {
         assert!(draw(1, 0.).iter().all(|p| p[3] == 0.), "{name} opacity");
     }
 }
+
+/// Card Wipe, Card Dance and Shatter with "Comp Camera": the layer is in the comp's middle
+/// for it, wherever it lies; a 2D layer of a comp without a camera shows nothing, a 3D one
+/// AE's usual one (AE 26.2.1).
+#[test]
+fn cards_and_pieces_are_seen_by_the_comps_camera() {
+    use bae_render::camera::Camera;
+    use glam::{DAffine2, DMat3, DMat4, DVec2, DVec3};
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(320, 180);
+    let format = TextureFormat::Rgba32Float;
+    let input = test_image(rect).upload(&gpu, format);
+    let turned = DMat4::from_rotation_y(0.3) * DMat4::from_rotation_x(-0.2);
+    let camera = Camera::new(
+        DMat4::from_translation(DVec3::new(200., 80., -700.)) * turned,
+        800.,
+    );
+    for (effect, menu, more) in [
+        ("APC CardWipeCam", 28, vec![(2, Value::Float(50.))]),
+        ("APC CardDanceCam", 66, vec![(46, Value::Float(30.))]),
+        ("APC Shatter", 72, vec![(2, Value::Int(1))]),
+    ] {
+        let draw = |camera: Option<Camera>, corner: [f64; 2], layer_3d: bool| {
+            let mut params = more.clone();
+            params.push((menu, Value::Int(3)));
+            let inst = instance(effect, params);
+            let corner = DVec2::from_array(corner);
+            let scene = bae_render::effect::EffectScene {
+                projection: DMat3::from_translation(corner),
+                light: None,
+                camera,
+                size: [640, 360],
+                placement: DAffine2::from_translation(corner),
+                layer_light: None,
+                world: DMat4::from_translation(corner.extend(0.)),
+                lights: Vec::new(),
+            };
+            let p = EffectParams {
+                time: Time::from_seconds(0.4),
+                scene: Some(&scene),
+                layer_3d,
+                ..EffectParams::new(&inst)
+            };
+            let mut target = Standalone::new(gpu.clone(), format);
+            let out = builtin(effect).render(&mut target, &p, &input, rect).unwrap();
+            target.finish().unwrap();
+            Pixels::download(&gpu, &out).data
+        };
+        let seen = draw(Some(camera), [160., 90.], false);
+        assert!(seen.iter().any(|v| *v > 0.1), "{effect}");
+        assert_eq!(draw(Some(camera), [10., 150.], false), seen, "{effect}: elsewhere");
+        let nothing = draw(None, [160., 90.], false);
+        assert!(nothing.iter().all(|v| *v == 0.), "{effect}: no camera");
+        let usual = Camera::default_for(640, 360, 1.);
+        let usual = draw(Some(usual), [160., 90.], true);
+        assert!(usual.iter().any(|v| *v > 0.1), "{effect}");
+        assert_eq!(draw(None, [160., 90.], true), usual, "{effect}: a 3D layer");
+    }
+}
+
+/// How far Card Dance's cards go, as measured in AE 26.2.1: 6 by 4 of them on a layer of 640
+/// by 360. A position of 1 is a fifth of the layer's width in each direction, a map gives -1
+/// to 1, and an edge is as sharp as eight parts of a pixel.
+#[test]
+fn cards_dance_as_far_as_in_ae() {
+    let Some(gpu) = context() else { return };
+    let r = IRect::from_size(640, 360);
+    let white = Pixels::new(r, |_, _| [1.; 4]).upload(&gpu, TextureFormat::Rgba32Float);
+    let f = Value::Float;
+    let map = bae_model::PrimPath::new("/comps/main/layers/map").unwrap();
+    // Red runs from left to right; grey rises by 2 of 255 from a card's middle to the pixel
+    // right of it, and by 2 to the one above it.
+    let ramp = Pixels::new(r, |x, _| [x as f32 / 639., 0.25, 0.25, 1.]);
+    let slope = Pixels::new(r, |x, y| {
+        let off = (x % 107 - 53) as f32 - (y % 90 - 45) as f32;
+        let v = 0.5 + 2. * off.clamp(-3., 3.) / 255.;
+        [v, v, v, 1.]
+    });
+    let draw = |params: Vec<(u32, Value)>, maps: &Pixels| {
+        let mut all = vec![(4, f(4.)), (6, f(6.)), (10, Value::PrimRef(map.clone()))];
+        all.extend(params);
+        let inst = instance("APC CardDanceCam", all);
+        let p = EffectParams::new(&inst);
+        let fx = builtin(&inst.effect);
+        let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba32Float);
+        let dep = fx.effect().layer_dependencies(&p);
+        let dep = dep.into_iter().find(|d| d.layer == map).unwrap();
+        let image = maps.upload(&gpu, TextureFormat::Rgba32Float);
+        target.set_effect_inputs(vec![(dep, image)], vec![]);
+        let out = fx.render(&mut target, &p, &white, r).unwrap();
+        target.finish().unwrap();
+        Pixels::download(&gpu, &out)
+    };
+    // Where something begins or ends along a line.
+    let edges = |line: Vec<f32>| {
+        let mut all = Vec::new();
+        let mut run = line[0] > 0.5;
+        for (i, a) in line.iter().enumerate().skip(1) {
+            let (a, before) = (f64::from(*a), f64::from(line[i - 1]));
+            let next = line.get(i + 1).map_or(a, |v| f64::from(*v));
+            if !run && a > 0. {
+                all.push(i as f64 + 1. - if next >= a { a } else { 1. });
+                run = true;
+            } else if run && a < 0.999 {
+                all.push(i as f64 + if before > 0.999 { a } else { 0. });
+                run = false;
+            }
+        }
+        all
+    };
+    let rows = |out: &Pixels| edges((0..640).map(|x| out.get(x, 200)[3]).collect());
+    let columns = |out: &Pixels| edges((0..360).map(|y| out.get(300, y)[3]).collect());
+    type Ae<'a> = (&'a str, Vec<(u32, Value)>, &'a [f64], &'a [f64]);
+    let cases: [Ae<'_>; 7] = [
+        ("X", vec![(22, f(0.1))], &[12.75], &[]),
+        ("Y", vec![(28, f(0.1))], &[], &[347.25]),
+        ("Z", vec![(34, f(-0.5))], &[15.25, 624.75], &[8.62, 351.37]),
+        (
+            "X Scale",
+            vec![(58, f(0.5))],
+            &[
+                26.63, 80., 133.38, 186.63, 240., 293.38, 346.63, 400., 453.38, 506.62, 560.01,
+                613.37,
+            ],
+            &[],
+        ),
+        (
+            "Red",
+            vec![(18, Value::Int(3)), (20, f(0.2))],
+            &[
+                85.25, 94., 200.63, 209.12, 315.76, 324.38, 431.13, 439.75, 546.37, 554.88,
+            ],
+            &[],
+        ),
+        // 50 times 2 of 255 to the right, a fifth of the layer's width each.
+        (
+            "slope to the right",
+            vec![(18, Value::Int(7)), (20, f(0.25))],
+            &[12.5],
+            &[],
+        ),
+        (
+            "slope up",
+            vec![(18, Value::Int(8)), (20, f(0.25))],
+            &[12.5],
+            &[],
+        ),
+    ];
+    for (what, params, across, down) in cases {
+        let maps = if what.starts_with("slope") { &slope } else { &ramp };
+        let out = draw(params, maps);
+        for (got, want) in [(rows(&out), across), (columns(&out), down)] {
+            if want.is_empty() {
+                continue;
+            }
+            assert_eq!(got.len(), want.len(), "{what}: {got:?}");
+            for (a, b) in got.iter().zip(want) {
+                assert!((a - b).abs() < 0.14, "{what}: {got:?}, AE {want:?}");
+            }
+        }
+    }
+    // The slopes of red are nothing in AE.
+    for menu in [9, 10] {
+        let out = draw(vec![(18, Value::Int(menu)), (20, f(4.))], &slope);
+        assert!(out.data.iter().all(|v| *v > 0.999), "{menu}");
+    }
+}
+
+/// The orders of Card Dance's turns and of its changes: a single card, whose points are where
+/// AE 26.2.1 has them. X and Y turn one way, Z the other.
+#[test]
+fn a_card_turns_in_the_order_of_the_menu() {
+    use glam::{DMat3, DVec2, DVec3};
+    let Some(gpu) = context() else { return };
+    let r = IRect::from_size(640, 360);
+    let input = Pixels::new(r, |x, y| [x as f32 / 640., y as f32 / 360., 0., 1.])
+        .upload(&gpu, TextureFormat::Rgba32Float);
+    let orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+    let angles = [30f64, 40., 50.];
+    let turns = [
+        DMat3::from_rotation_x(angles[0].to_radians()),
+        DMat3::from_rotation_y(angles[1].to_radians()),
+        DMat3::from_rotation_z(-angles[2].to_radians()),
+    ];
+    let size = DVec3::new(0.6, 0.8, 1.);
+    let shift = DVec3::new(0.3 * 128., -0.2 * 128., 0.);
+    for (turning, changing) in (0..6).map(|i| (i, 5)).chain((0..6).map(|i| (0, i))) {
+        let f = Value::Float;
+        let inst = instance(
+            "APC CardDanceCam",
+            vec![
+                (4, f(1.)),
+                (6, f(1.)),
+                (14, Value::Int(turning as i64 + 1)),
+                (16, Value::Int(changing as i64 + 1)),
+                (22, f(0.3)),
+                (28, f(0.2)),
+                (40, f(angles[0])),
+                (46, f(angles[1])),
+                (52, f(angles[2])),
+                (58, f(size.x)),
+                (64, f(size.y)),
+                (94, f(0.)),
+                (104, f(1.)),
+            ],
+        );
+        let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba32Float);
+        let p = EffectParams::new(&inst);
+        let out = builtin(&inst.effect).render(&mut target, &p, &input, r).unwrap();
+        target.finish().unwrap();
+        let out = Pixels::download(&gpu, &out);
+        let turn = orders[turning].iter().fold(DMat3::IDENTITY, |m, &i| turns[i] * m);
+        let mut seen = 0;
+        for at in [[0., 0.], [100., 60.], [-150., 80.], [180., -110.], [-90., -100.]] {
+            let mut q = DVec2::from_array(at).extend(0.);
+            for change in orders[changing] {
+                q = [q + shift, turn * q, q * size][change];
+            }
+            // Two widths of the layer away, through a lens as long.
+            let q = q.truncate() * 1280. / (1280. + q.z) + DVec2::new(320., 180.);
+            let got = out.get(q.x.floor() as i32, q.y.floor() as i32);
+            let want = [at[0] / 640. + 0.5, at[1] / 360. + 0.5];
+            let off = (0..2).map(|i| (f64::from(got[i]) - want[i]).abs()).fold(0., f64::max);
+            assert!(got[3] == 1. && off < 0.006, "{turning} {changing}: {got:?} {want:?}");
+            seen += 1;
+        }
+        assert_eq!(seen, 5);
+    }
+}
+
+/// Cards next to each other leave nothing dark between them, and what is clear in one shows
+/// those behind it.
+#[test]
+fn cards_close_up_and_show_what_is_behind_them() {
+    let Some(gpu) = context() else { return };
+    let r = IRect::from_size(320, 180);
+    let f = Value::Float;
+    let draw = |params: Vec<(u32, Value)>, input: &Pixels| {
+        let fx = builtin("APC CardDanceCam");
+        common::run(&gpu, TextureFormat::Rgba32Float, fx, params, input, r, 1.)
+    };
+    let white = Pixels::new(r, |_, _| [1.; 4]);
+    // All of them together, nearer: 13 by 7, whose edges are in the middle of pixels.
+    let out = draw(vec![(4, f(7.)), (6, f(13.)), (34, f(0.4))], &white);
+    assert!(out.data.iter().all(|v| *v > 0.999));
+    // Two cards twice as wide lie over each other, the left one on top; its right half is
+    // clear.
+    let two = Pixels::new(r, |x, _| match x {
+        0..80 => [1., 0., 0., 1.],
+        80..160 => [0.; 4],
+        _ => [0., 1., 0., 1.],
+    });
+    let params = vec![(4, f(1.)), (6, f(2.)), (58, f(2.)), (94, f(0.)), (104, f(1.))];
+    let out = draw(params, &two);
+    assert_eq!(out.get(40, 90), [1., 0., 0., 1.]);
+    assert_eq!(out.get(160, 90), [0., 1., 0., 1.]);
+    assert_eq!(out.get(300, 90), [0., 1., 0., 1.]);
+}

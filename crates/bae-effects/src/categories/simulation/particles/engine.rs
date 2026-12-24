@@ -12,6 +12,7 @@ pub(crate) struct Engine {
     scratch: wgpu::Buffer,
     unused_intervals: wgpu::Buffer,
     pub(super) solids: super::solid::Solids,
+    pub(super) cards: super::cards::Cards,
 }
 
 fn buffer_entry(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
@@ -249,6 +250,7 @@ impl Engine {
                 mapped_at_creation: false,
             }),
             solids: Default::default(),
+            cards: Default::default(),
             scratch: storage(
                 device,
                 (device.limits().max_storage_buffer_binding_size / SPRITE_BYTES)
@@ -280,7 +282,9 @@ fn dispatch(
 }
 
 pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
-    Engine::get(rt)?.solids.prewarm(&rt.device)?;
+    let engine = Engine::get(rt)?;
+    engine.solids.prewarm(&rt.device)?;
+    super::cards::prewarm(rt, &engine.cards)?;
     super::balls::cells(rt)?;
     surface::composite_kernel(rt, format)?;
     super::scatter::prewarm(rt, format)?;
