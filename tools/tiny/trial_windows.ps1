@@ -1,0 +1,67 @@
+# Isolated GitHub runner only. Files placed here are outside both distributions.
+param(
+    [Parameter(Mandatory)][ValidateSet('prepare', 'scan', 'crash', 'compare')][string]$Phase
+)
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Requires a GitHub runner' }
+$base = Join-Path $PWD 'trial/base'
+$trial = Join-Path $PWD 'trial/candidate'
+$inner = Join-Path $trial 'program'
+$exe = Join-Path $trial 'bae.exe'
+
+switch ($Phase) {
+    prepare {
+        $zip = Get-Item 'reference/dist/BAE-*-windows.zip'
+        Expand-Archive -LiteralPath $zip.FullName -DestinationPath $base
+        New-Item -ItemType Directory -Path $trial | Out-Null
+        Copy-Item -LiteralPath $base -Destination $inner -Recurse
+        Copy-Item -LiteralPath 'launcher.exe' -Destination $exe
+        $before = Get-FileHash -LiteralPath "$base/bae.exe"
+        & compact.exe /C /EXE:LZX /Q "$inner/bae.exe"
+        if ($LASTEXITCODE) { throw 'Compact failed' }
+        $after = Get-FileHash -LiteralPath "$inner/bae.exe"
+        if ($before.Hash -ne $after.Hash) { throw 'Body changed' }
+        Get-Item -LiteralPath $exe | Select-Object Name, Length
+    }
+    scan {
+        $status = Get-MpComputerStatus
+        if (!$status.AntivirusEnabled -or !$status.AMServiceEnabled) {
+            throw 'No active Defender on this runner'
+        }
+        $status | Select-Object AMEngineVersion, AntivirusSignatureVersion
+        $start = Get-Date
+        $scanner = Join-Path $env:ProgramFiles 'Windows Defender/MpCmdRun.exe'
+        & $scanner -Scan -ScanType 3 -File $trial
+        if ($LASTEXITCODE) { throw 'Defender scan did not complete cleanly' }
+        $hits = Get-MpThreatDetection | Where-Object {
+            $_.InitialDetectionTime -ge $start -and ($_.Resources -like "*$trial*")
+        }
+        if ($hits -or !(Test-Path $exe) -or !(Test-Path "$inner/bae.exe")) {
+            throw 'Defender detection or missing executable'
+        }
+        Write-Output 'Defender scan complete, no detections reported for this directory.'
+    }
+    crash {
+        $env:BAE_HOME = Join-Path $PWD 'trial/crash-home'
+        $env:BAE_DEBUG_PANIC = 'ui'
+        $env:RUST_BACKTRACE = '1'
+        $p = Start-Process -FilePath $exe -ArgumentList '--headless' -WindowStyle Hidden -Wait -PassThru
+        if (!$p.ExitCode) { throw 'Expected controlled crash' }
+        Remove-Item Env:BAE_DEBUG_PANIC
+        $report = Get-Item "$env:BAE_HOME/logs/crashes/crash-*.txt"
+        if (!$report -or !(Select-String -LiteralPath $report.FullName -SimpleMatch 'BAE_DEBUG_PANIC=ui')) {
+            throw 'Missing crash report'
+        }
+        Copy-Item -LiteralPath "$inner/bae.exe" -Destination 'reference/release/bae.exe'
+        $lines = python tools/crash/symbolize.py $report.FullName --symbols reference/release
+        if ($LASTEXITCODE -or !($lines -match 'debug_panic|emergency\.rs')) { throw 'Symbolization failed' }
+        Write-Output 'Panic site resolved from matching PDB.'
+    }
+    compare {
+        python tools/tiny/registry.py "$base/bae.exe"
+        if ($LASTEXITCODE) { throw 'Registry test failed' }
+        Copy-Item -LiteralPath "$base/bae.exe.tiny.json" -Destination "$inner/bae.exe.tiny.json"
+        python tools/tiny/compare.py "$base/bae.exe" $exe --launcher
+        if ($LASTEXITCODE) { throw 'Comparison did not pass' }
+    }
+}
