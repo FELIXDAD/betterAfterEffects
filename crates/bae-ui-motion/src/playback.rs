@@ -336,9 +336,11 @@ struct Demand {
     /// While playing, how far beyond the playhead the frames are known to be
     /// at hand ([`Mailbox::next_missing`]).
     fill_index: i64,
-    /// Every frame in RAM is one of `range`: none can go without being drawn
-    /// again.
-    all_play: bool,
+    /// The first missing one before `fill_index` there was no room for yet.
+    passed: Option<i64>,
+    /// Every frame in RAM is one of `range` as it is now: none can go without
+    /// being drawn again ([`Mailbox::spare`]).
+    settled: bool,
     /// Background range and ordering, used after visible frames are ready.
     idle: Option<idle::Plan>,
     idle_index: i64,
@@ -632,7 +634,8 @@ impl PlayOrder {
 /// was drawn again behind a gap running ahead of the playhead.
 ///
 /// None goes for a frame (at `time`) that plays later than itself: returns
-/// whether there is room.
+/// whether there is room. Before the others go those that are to be drawn again
+/// anyway, from before an edit.
 fn make_room_in_play_order<T>(
     cache: &mut FrameCache<T>,
     scene: &SceneKey,
@@ -646,13 +649,16 @@ fn make_room_in_play_order<T>(
     if fits(cache) {
         return true;
     }
-    let own = time.map(|t| order.rank(t));
     let mut times = cache.cached_times(&scene.path);
-    times.sort_by_key(|&t| std::cmp::Reverse(order.rank(t)));
+    if let Some(own) = time.map(|t| order.rank(t)) {
+        times.retain(|&t| order.rank(t) > own);
+    }
+    times.sort_by_cached_key(|&t| {
+        let (never, late) = order.rank(t);
+        let stale = time.is_some() && cache.suspect(&scene.frame(t)).is_some();
+        std::cmp::Reverse((never, stale, late))
+    });
     for t in times {
-        if own.is_some_and(|own| order.rank(t) <= own) {
-            break;
-        }
         cache.remove(&scene.frame(t));
         if fits(cache) {
             return true;
@@ -773,8 +779,10 @@ impl Mailbox {
         }
         let asked = d.times.iter().copied();
         // Not far beyond what is cached already: this runs for every frame.
-        let reach = self.reach(d).map_or(i64::MAX, |r| r.frames);
-        let beyond = (d.fill_index..reach).take(256).map_while(|n| d.beyond(n));
+        let reach = self.reach(d);
+        let reach = reach.map_or(i64::MAX, |r| r.frames.max(r.at_once.min(r.in_place)));
+        let from = d.passed.unwrap_or(d.fill_index);
+        let beyond = (from..reach).take(256).map_while(|n| d.beyond(n));
         for time in asked.chain(beyond) {
             if self.missing(d, time) && !add(time) {
                 break;
@@ -946,15 +954,18 @@ impl Mailbox {
 
 /// How far from the playhead on frames are drawn for RAM.
 struct Reach {
-    /// All that are missing among so many.
+    /// All that are missing among so many, as soon as there is `room` for one:
+    /// `false` until the playhead moved on.
     frames: i64,
+    room: bool,
+    /// All that are missing among so many, at once: frames that can go without
+    /// being drawn again make room for them ([`Mailbox::spare`]).
+    at_once: i64,
     /// Among so many, those RAM still has as they were before an edit: they
     /// take the place of those.
     in_place: i64,
-    /// There is room for one now: `false` until the playhead moved on.
-    now: bool,
-    /// The loop is longer than RAM holds, and RAM is full.
-    crowded: bool,
+    /// RAM is full, and none of its frames can go without being drawn again.
+    settled: bool,
 }
 
 impl Mailbox {
@@ -980,14 +991,14 @@ impl Mailbox {
         let room = room.min(i64::MAX as u64) as i64;
         let coming = self.queued.len() as u64 + 1;
         let free = capacity.saturating_sub(stats.bytes) / bytes;
-        let crowded = d.looping && frames > room && free < coming;
-        if !crowded || !d.all_play {
+        if !d.looping || frames <= room || free >= coming {
             let frames = frames.min(room);
             return Some(Reach {
                 frames,
+                room: true,
+                at_once: frames,
                 in_place: frames,
-                now: true,
-                crowded,
+                settled: false,
             });
         }
         let shows = Duration::from_secs_f64(stride as f64 / d.preview_fps.max(1.));
@@ -996,12 +1007,36 @@ impl Mailbox {
             time.is_some_and(|t| ram.contains(&d.scene.key.frame(t)))
         };
         let shown = (1..=JUST_SHOWN).filter(shown).count() as u64;
+        // One goes for each that is coming.
+        let spare = if d.settled { vec![] } else { self.spare(d) };
         Some(Reach {
             frames: lead(frames - room, room, self.pace, shows),
+            room: free + shown >= coming,
+            at_once: spare.get(self.queued.len()).copied().unwrap_or(0),
             in_place: room,
-            now: free + shown >= coming,
-            crowded,
+            settled: spare.is_empty(),
         })
+    }
+
+    /// The frames in RAM that can go without being drawn again for it: those that
+    /// do not play, and those from before an edit. How many frames beyond the
+    /// playhead each is, the last one first.
+    fn spare(&self, d: &Demand) -> Vec<i64> {
+        let ram = &self.cache.ram;
+        let Some(order) = PlayOrder::of(d) else {
+            return vec![];
+        };
+        let far = |t: Time| match order.rank(t) {
+            (true, _) => Some(i64::MAX),
+            (false, late) => {
+                let stale = ram.suspect(&d.scene.key.frame(t)).is_some();
+                stale.then(|| d.rate.time_to_frame(Time(late)) / (i64::from(d.skip) + 1))
+            }
+        };
+        let cached = ram.cached_times(&d.scene.key.path);
+        let mut spare: Vec<i64> = cached.into_iter().filter_map(far).collect();
+        spare.sort_unstable_by_key(|n| std::cmp::Reverse(*n));
+        spare
     }
 
     /// The next frame of the loop that is not in RAM, from the playhead on,
@@ -1018,26 +1053,22 @@ impl Mailbox {
         if d.stands_still() || d.display_times < d.times.len() {
             return Work::Wait;
         }
-        let Some(mut reach) = self.reach(d) else {
+        let Some(reach) = self.reach(d) else {
             return Work::Wait;
         };
-        if reach.crowded && !d.all_play {
-            // The frames that do not play go first, until none is left.
-            let cached = self.cache.ram.cached_times(&d.scene.key.path);
-            let all = cached.iter().all(|&t| d.range.contains(t));
-            self.demand.as_mut().expect("just looked at").all_play = all;
-            let d = self.demand.as_ref().expect("just looked at");
-            reach = self.reach(d).unwrap_or(reach);
-        }
-        let d = self.demand.as_ref().expect("just looked at");
         let stride = i64::from(d.skip) + 1;
         let ram = &self.cache.ram;
         // Those being prepared are not drawn yet: they need no room.
-        let now = reach.now || beyond;
-        let may = |n: i64, t: Time| {
-            now && n < reach.frames || ram.suspect(&d.scene.key.frame(t)).is_some()
+        let frames = if reach.room || beyond {
+            reach.frames
+        } else {
+            0
         };
-        let mut index = d.fill_index;
+        let frames = frames.max(reach.at_once);
+        let may = |n: i64, t: Time| n < frames || ram.suspect(&d.scene.key.frame(t)).is_some();
+        let mut passed = d.passed.filter(|n| beyond || *n >= frames);
+        let again = d.passed.filter(|_| passed.is_none() || beyond);
+        let mut index = again.unwrap_or(d.fill_index);
         // Those being prepared are few and next: not a long way to look.
         let mut work = if beyond { Work::Wait } else { Work::CheckMore };
         for _ in 0..if beyond { 512 } else { 64 } {
@@ -1045,8 +1076,10 @@ impl Mailbox {
                 work = Work::Wait;
                 break;
             };
-            if self.missing(d, time) && !(beyond && self.ahead.contains(&time)) && may(index, time)
-            {
+            let missing = self.missing(d, time) && !(beyond && self.ahead.contains(&time));
+            if missing && !may(index, time) {
+                passed.get_or_insert(index);
+            } else if missing {
                 let stride = if d.reverse { -stride } else { stride };
                 work = Work::Render(d.scene.clone(), time, stride);
                 if !beyond {
@@ -1058,7 +1091,8 @@ impl Mailbox {
         }
         // What is prepared is still to be drawn.
         if let Some(d) = self.demand.as_mut().filter(|_| !beyond) {
-            d.fill_index = index;
+            (d.fill_index, d.passed) = (index, passed);
+            d.settled |= reach.settled;
         }
         work
     }
@@ -1712,7 +1746,8 @@ impl PlaybackPreview {
                 times: Vec::with_capacity(DEPTH),
                 display_times: 0,
                 fill_index: 0,
-                all_play: false,
+                passed: None,
+                settled: false,
                 present_on_submit,
                 idle: None,
                 idle_index: 0,
@@ -1795,8 +1830,8 @@ impl PlaybackPreview {
                 d.times.push(t);
                 frame += if reverse { -shown_every } else { shown_every };
             }
-            d.fill_index = 0;
-            d.all_play &= !settings_changed;
+            (d.fill_index, d.passed) = (0, None);
+            d.settled &= !settings_changed;
             d.display_times = d.times.len();
             let times = d.times.clone();
             if discontinuity {
