@@ -1,11 +1,11 @@
-//! Whether several runners at once bring an effect's frames sooner than one.
-//! A plug-in that works on the graphics card often gains nothing by them
-//! (Sapphire's S_Glow at 4K: 67 ms a frame in six runners, 69 in one), and
-//! each holds the plug-in's memory once more. Only the clock says so: while
-//! it is not known of a plug-in, its frames are rendered in turns, one alone
-//! and then two at once, and what comes out is kept
-//! ([`crate::learned::Learned`]) until the plug-in or the graphics card is
-//! another one.
+//! In how many runners at once an effect's frames are soonest there. A plug-in
+//! that works on the graphics card gains little or nothing by several
+//! (Sapphire's S_Glow at 4K: two at once 91 ms, one after another 98;
+//! S_WarpChroma: 66 and 78, but three 125 for the 117 of one after another), and
+//! each holds the plug-in's memory once more. Only the clock says so: while it is
+//! not known of a plug-in, its frames are rendered in turns, one alone and then
+//! two at once, and what comes out is kept ([`crate::learned::Learned`]) until the
+//! plug-in or the graphics card is another one.
 //!
 //! The turns lose nothing against one runner (every frame rendered is used),
 //! and need one runner more.
@@ -15,14 +15,14 @@ use std::time::{Duration, Instant};
 use bae_model::{PrimPath, Time};
 use parking_lot::Mutex;
 
-use crate::learned::Found;
+use crate::learned::{AtOnce, Found};
 
 /// Frames of less are over before another process would help.
 pub(crate) const CHEAP: Duration = Duration::from_millis(5);
 
 /// Two at once are worth their memory from this many times the frames of one.
-const WORTH: f64 = 1.15;
-/// This many times the frames in one round says it at once.
+const WORTH: f64 = 1.1;
+/// From this many times the frames, seen in one round, more than two are.
 const PLAIN: f64 = 1.5;
 /// Rounds looked at, after a first one in which the second runner is new to
 /// frames of this size.
@@ -163,17 +163,20 @@ impl Trial {
             self.rounds.push(times);
         }
         let ms = (before + took).as_secs_f64() * 500.0;
-        let found = |pays| Some(Found { pays, ms });
+        let found = |at_once| Some(Found { at_once, ms });
         if self.rounds.last().is_some_and(|t| *t >= PLAIN) || self.tried >= MOST_ROUNDS {
             self.of = None;
-            return found(true);
+            return found(AtOnce::Many);
         }
         if self.rounds.len() < ROUNDS {
             return None;
         }
         self.of = None;
         self.rounds.sort_by(f64::total_cmp);
-        found(self.rounds[ROUNDS / 2] >= WORTH)
+        found(match self.rounds[ROUNDS / 2] >= WORTH {
+            true => AtOnce::Two,
+            false => AtOnce::One,
+        })
     }
 
     /// The frame of `of` was rendered while the one after it was.
@@ -285,20 +288,29 @@ mod tests {
     #[test]
     fn the_clock_says_whether_two_are_faster() {
         let (found, frames) = play(&mut Trial::new(), |_| 60.0, shared).unwrap();
-        assert!(!found.pays && frames == 12, "{found:?} {frames}");
+        assert!(
+            found.at_once == AtOnce::One && frames == 12,
+            "{found:?} {frames}"
+        );
         assert!((found.ms - 60.0).abs() < 0.1);
         let own_core = |a, b| [a, b];
         for growing in [0.0, 8.0] {
             let cost = |i: i64| 10.0 + growing * i as f64;
             let (found, frames) = play(&mut Trial::new(), cost, own_core).unwrap();
-            assert!(found.pays && frames == 6, "{found:?} {frames}");
+            assert!(
+                found.at_once == AtOnce::Many && frames == 6,
+                "{found:?} {frames}"
+            );
             let (found, _) = play(&mut Trial::new(), cost, shared).unwrap();
-            assert!(!found.pays, "{found:?}");
+            assert_eq!(found.at_once, AtOnce::One);
         }
-        // A third more frames are worth it.
+        // A third more frames are worth a second one, no third.
         let third = |a: f64, b: f64| [(a + b) / 1.33, (a + b) / 1.33];
         let (found, frames) = play(&mut Trial::new(), |_| 200.0, third).unwrap();
-        assert!(found.pays && frames == 12, "{found:?} {frames}");
+        assert!(
+            found.at_once == AtOnce::Two && frames == 12,
+            "{found:?} {frames}"
+        );
     }
 
     /// Frames ahead that fail, or are over before the other begins, say nothing.
@@ -307,7 +319,7 @@ mod tests {
         let mut trial = Trial::new();
         let short = |_: f64, _: f64| [5.0, 1.5];
         let (found, _) = play(&mut trial, |_| 5.0, short).unwrap();
-        assert!(found.pays && trial.rounds.is_empty());
+        assert!(found.at_once == AtOnce::Many && trial.rounds.is_empty());
         let (mut trial, of) = (Trial::new(), of("/a/b", 11));
         let now = Instant::now();
         let span = (now, now + Duration::from_millis(9));
@@ -367,7 +379,7 @@ mod tests {
     fn other_settings_are_tried_again() {
         let mut dearer = Dearer::default();
         let found = Found {
-            pays: false,
+            at_once: AtOnce::One,
             ms: 10.0,
         };
         let [a, b] = ["/a/b", "/a/c"].map(|p| PrimPath::new(p).unwrap());

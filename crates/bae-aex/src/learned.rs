@@ -23,7 +23,7 @@ struct Stored {
     several: BTreeMap<String, Several>,
 }
 
-/// Whether several processes at once bring a plug-in's frames sooner than one.
+/// In how many processes at once a plug-in's frames are soonest there.
 #[derive(Default, Serialize, Deserialize)]
 struct Several {
     /// The plug-in file and graphics card it was found with.
@@ -32,11 +32,21 @@ struct Several {
     sizes: BTreeMap<u32, Found>,
 }
 
+/// How many frames of a plug-in to render at once, each in a process of its own.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub enum AtOnce {
+    /// More take as long and hold their memory for nothing.
+    One,
+    /// Two are faster; they have to wait for each other too much for a third.
+    Two,
+    /// As many as there is room for.
+    Many,
+}
+
 /// What was found out about frames of a size.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Found {
-    /// Several at once are worth it.
-    pub pays: bool,
+    pub at_once: AtOnce,
     /// How long a frame took alone, in milliseconds.
     pub ms: f64,
 }
@@ -149,7 +159,7 @@ mod tests {
         assert!(next.layers("PEDG2", facts) && !next.layers("PEDG2", trees));
         // Several processes: until the plug-in or the card is another one.
         let found = Found {
-            pays: false,
+            at_once: AtOnce::One,
             ms: 69.5,
         };
         assert_eq!(next.several("S_Glow", "13.0, M6", 11), None);
