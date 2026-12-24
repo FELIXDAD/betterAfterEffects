@@ -24,6 +24,8 @@
 - 提交信息格式：`<领域>: <做了什么>`，例如 `render: add track matte pass`。
 - 经常 `git fetch origin && git rebase origin/dev`。
 - 不要 force push 到 `dev` 或 `main`。
+- 仓库是公开的：本机路径里的用户名、电脑名、私人邮箱、编译产物都不许提交。每个 clone 装一次推送前的检查，它会拦下来：
+  `cp tools/git/pre-push tools/git/prepush-check.sh "$(git rev-parse --git-common-dir)/hooks/"`。提交时写出文件名，不用 `git add -A`。
 
 ## 构建与测试
 
