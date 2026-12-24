@@ -216,9 +216,9 @@ fn validation_errors() {
     );
     assert_error(
         &effect_with(
-            "[[effect.texture]]\nname = \"tmp\"\n[[effect.pass]]\nentry = \"a\"\nwrites = \"tmp\"\nwhen = \"true\"\n",
+            "[[effect.texture]]\nname = \"tmp\"\n[[effect.pass]]\nentry = \"a\"\nwrites = \"tmp\"\nwhen = \"true\"\n[[effect.pass]]\nentry = \"b\"\nreads = [\"tmp\"]\nwrites = \"output\"\n",
         ),
-        "only a pass that writes `output` may have `when`",
+        "the passes that read `tmp` need the same `when`",
     );
     assert_error(
         &format!(

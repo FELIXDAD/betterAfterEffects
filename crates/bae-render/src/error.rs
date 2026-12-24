@@ -63,6 +63,16 @@ pub enum RenderError {
         /// `max_texture_dimension_2d`.
         limit: u32,
     },
+    /// The texture would take more of the GPU's memory than one may.
+    #[error("image of {width}×{height} would take {} MB of graphics memory", bytes >> 20)]
+    TooMuch {
+        /// Width.
+        width: u32,
+        /// Height.
+        height: u32,
+        /// What it would take.
+        bytes: u64,
+    },
     /// A GPU-layer error (device lost, readback …).
     #[error(transparent)]
     Gpu(#[from] bae_gpu::GpuError),

@@ -29,6 +29,18 @@ const PART: usize = 48;
 /// a place twice.
 const MOST_BYTES: usize = 1 << 20;
 
+/// A part has no more passes than this and one node's.
+const MOST_PASSES: usize = 256;
+
+/// The passes of parts that are finished, or being so, and not submitted, of all
+/// renderers. Metal has 4096 command buffers for them and each pass takes two; asking
+/// for one more loses the device. An effect that reads other times of an effect that
+/// does has thousands of passes in a frame, and a paced part waits for the GPU.
+static FINISHED: AtomicUsize = AtomicUsize::new(0);
+
+/// No part is finished before its turn while there are more of them.
+const MOST_FINISHED: usize = THREADS * MOST_PASSES;
+
 /// Parts finished at the same time.
 const THREADS: usize = 3;
 
@@ -102,9 +114,16 @@ impl Submitter {
     }
 
     /// Whether `nodes` recorded nodes are enough for a part with `left` more
-    /// to come, or the `bytes` they read are ([`MOST_BYTES`]).
-    pub fn enough(&self, nodes: usize, left: usize, bytes: usize, paced: bool) -> bool {
-        if left == 0 || bytes > MOST_BYTES {
+    /// to come, or the `bytes` they read ([`MOST_BYTES`]) or their `passes` are.
+    pub fn enough(
+        &self,
+        nodes: usize,
+        left: usize,
+        bytes: usize,
+        passes: usize,
+        paced: bool,
+    ) -> bool {
+        if left == 0 || bytes > MOST_BYTES || passes > MOST_PASSES {
             return left > 0;
         }
         if !paced && left < 8 {
@@ -174,6 +193,12 @@ fn run(gpu: &GpuContext, parts: &Mutex<mpsc::Receiver<Part>>, shared: &Shared) {
         };
         let (mut encoder, mut commands) = (Some(part.encoder), None);
         let mut writes = part.writes;
+        let passes = writes.pushed().max(part.nodes);
+        shared.turn.wait_while(&mut shared.state.lock(), |state| {
+            state.submitted < part.number
+                && FINISHED.load(Ordering::Relaxed) + passes > MOST_FINISHED
+        });
+        FINISHED.fetch_add(passes, Ordering::Relaxed);
         let finished = catch(&mut || {
             commands = encoder.take().map(wgpu::CommandEncoder::finish);
             Ok(())
@@ -208,6 +233,7 @@ fn run(gpu: &GpuContext, parts: &Mutex<mpsc::Receiver<Part>>, shared: &Shared) {
             Err(panic) => state.panic = Some(panic),
         }
         state.paced = paced;
+        FINISHED.fetch_sub(passes, Ordering::Relaxed);
         state.submitted += 1;
         shared.turn.notify_all();
     }

@@ -7,7 +7,8 @@
 //! keeps the projects and BAE's pictures there for `tools/ae/aep_pictures`,
 //! which lets AE draw each comp and compares. `z_changed.aep` is the new project
 //! with other content in the same layers: AE, which has just drawn them, must
-//! not show what they were.
+//! not show what they were. Each has a comp `frames` with every other for one
+//! frame, so that `aerender` can draw them all at once.
 
 use super::*;
 use bae_model::PrimPath;
@@ -127,6 +128,37 @@ impl Maker {
             "pre-comp" => self.layer(comp, "pre_comp", json!({"source": inside})),
             _ => unreachable!("{kind}"),
         }
+    }
+
+    /// Cameras, lights and what else 3D has.
+    fn make_3d(&mut self) {
+        let made = self.run(
+            "script.run",
+            json!({"source": include_str!("scenes_3d.js"), "time_limit": 120.0}),
+        );
+        for path in made["result"].as_str().unwrap().split('|') {
+            let path = PrimPath::new(path).unwrap();
+            let stage = self.h.state().stage();
+            let name = stage.prim(&path).unwrap().value("name").unwrap().clone();
+            self.comps.push((name.as_str().unwrap().to_owned(), path));
+        }
+    }
+
+    /// The comp `frames`: the first frame of each of ours, one after the other
+    /// as `list` names them.
+    fn line_up(&mut self, list: &Path) {
+        let names: Vec<_> = self.comps.iter().map(|(name, _)| name.as_str()).collect();
+        std::fs::write(list, names.join("\n")).unwrap();
+        let paths: Vec<_> = self.comps.iter().map(|(_, path)| path.as_str()).collect();
+        let source = format!(
+            "var of = {}, all = {{}}, n = of.length, i; \
+             for (i = 1; i <= app.project.numItems; i++) all[app.project.item(i)._p] = app.project.item(i); \
+             var c = app.project.items.addComp('frames', all[of[0]].width, all[of[0]].height, 1, n / 25, 25); \
+             for (i = 0; i < n; i++) {{ var l = c.layers.add(all[of[i]]); \
+             l.startTime = i / 25; l.outPoint = (i + 1) / 25; }}",
+            serde_json::to_string(&paths).unwrap()
+        );
+        self.run("script.run", json!({"source": source, "time_limit": 120.0}));
     }
 
     /// Footage in a project with a working space: its colours are converted.
@@ -608,6 +640,8 @@ fn open(h: &mut Ui, file: &Path) {
 
 /// The project with a working space.
 const MANAGED: &str = "managed";
+/// The one with cameras and lights.
+const IN_3D: &str = "in_3d";
 
 /// The largest difference of two pictures of the same comp, premultiplied: a
 /// pixel nobody sees may be of any colour.
@@ -659,7 +693,7 @@ fn every_new_layer_is_the_same_picture_from_its_aep() {
     std::fs::write(&exr, open_exr()).unwrap();
     std::fs::write(&vector, pdf()).unwrap();
 
-    let mut projects = vec![("into_ae", Some("paths")), (MANAGED, None)];
+    let mut projects = vec![("into_ae", Some("paths")), (MANAGED, None), (IN_3D, None)];
     // One of them is enough where no one but BAE draws it.
     if kept.is_some() {
         projects.push(("new", None));
@@ -694,13 +728,15 @@ fn every_new_layer_is_the_same_picture_from_its_aep() {
         let made = maker.run("item.import", json!({"files": probed.files}));
         let item = |i: usize| made["items"][i].as_str().unwrap().to_owned();
         (maker.footage, maker.exr, maker.vector) = (item(0), item(1), item(2));
-        if project == MANAGED {
-            maker.make_managed();
-        } else {
-            maker.make();
+        match project {
+            MANAGED => maker.make_managed(),
+            IN_3D => maker.make_3d(),
+            _ => maker.make(),
         }
         let file = root.join(format!("{project}.aep"));
         let ours = root.join(project).join("bae");
+        std::fs::create_dir_all(&ours).unwrap();
+        maker.line_up(&root.join(project).join("frames.txt"));
         maker.save(&file, &ours);
         let mut h = maker.h;
         open(&mut h, &file);
@@ -714,12 +750,19 @@ fn every_new_layer_is_the_same_picture_from_its_aep() {
             seen += 1;
         }
         // And what was precomposed.
-        let precomposed = usize::from(project != MANAGED);
+        let precomposed = usize::from(![MANAGED, IN_3D].contains(&project));
         assert_eq!(seen, maker.comps.len() + precomposed, "{project}");
         if project == "new" {
             maker.h = h;
             maker.change(&other);
             let ours = root.join("z_changed").join("bae");
+            std::fs::create_dir_all(&ours).unwrap();
+            let list = "frames.txt";
+            std::fs::copy(
+                root.join(project).join(list),
+                root.join("z_changed").join(list),
+            )
+            .unwrap();
             maker.save(&root.join("z_changed.aep"), &ours);
         }
     }

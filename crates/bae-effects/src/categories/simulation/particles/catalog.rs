@@ -43,6 +43,7 @@ pub(super) fn builtin(kind: Kind) -> Builtin {
             "CC PS Classic (obsolete)",
             "CC PS Classic (obsolete)"
         ),
+        Kind::Glue => unreachable!("generate/cc.rs has its controls"),
         Kind::ClassicLe => reference!(
             "CC PS LE Classic",
             "CC PS LE Classic (obsolete)",

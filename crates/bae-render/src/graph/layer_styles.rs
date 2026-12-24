@@ -47,6 +47,7 @@ impl Builder<'_, '_> {
             layer_out: layer.out_point,
             layer_adjustment: layer.adjustment,
             asked: None,
+            asked_then: None,
             layer_draft: layer.draft(),
             layer_pixel_aspect: layer.pixel_aspect,
             layer_duration: layer.duration,
@@ -70,16 +71,18 @@ impl Builder<'_, '_> {
         };
         let params = frame.params(styles);
         let needed = effect.input_roi(&params, canvas);
-        let Some(mut source) = self.plan_layer(
-            comp,
-            index,
-            needed,
-            scale,
-            depth,
-            visiting,
-            LayerPass::BeforeStyles,
-        )?
-        else {
+        let source = self.gently(false, |b| {
+            b.plan_layer(
+                comp,
+                index,
+                needed,
+                scale,
+                depth,
+                visiting,
+                LayerPass::BeforeStyles,
+            )
+        });
+        let Some(mut source) = source? else {
             return Ok(());
         };
         let bounds = effect
