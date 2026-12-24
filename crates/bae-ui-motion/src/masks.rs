@@ -153,6 +153,19 @@ fn selected_masks(stage: &Stage, session: &SharedSession) -> Vec<PrimPath> {
     out
 }
 
+/// Whether the command `id` has a selected mask to act on: a mask is selected without its layer,
+/// too. (Some are for all masks of the selected layers.)
+pub(crate) fn has_selected(stage: &Stage, session: &SharedSession, id: &str) -> bool {
+    let of_layers = [
+        ids::NEW_MASK,
+        ids::REMOVE_ALL_MASKS,
+        ids::HIDE_LOCKED_MASKS,
+        ids::UNLOCK_ALL_MASKS,
+        ids::LOCK_OTHER_MASKS,
+    ];
+    is_mask_action(id) && !of_layers.contains(&id) && !targets(stage, session, &[]).is_empty()
+}
+
 /// The masks a Layer ▸ Mask command acts on: the selected masks, else every
 /// mask of the selected layers; not those of locked layers.
 pub(crate) fn targets(

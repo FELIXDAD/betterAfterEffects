@@ -278,6 +278,9 @@ pub(crate) fn missing(
         return target.is_none().then_some(NO_COMP);
     }
     let comp = common::active_comp(stage, session);
+    if comp.is_some() && crate::masks::has_selected(stage, session, &inv.id) {
+        return None;
+    }
     let s = session.lock();
     if need == Need::Footage {
         let into_comp = inv.id == ids::ADD_FOOTAGE_TO_COMP && comp.is_none();
@@ -314,7 +317,9 @@ fn no_layer(stage: &Stage, s: &Session, locked: bool) -> Option<&'static str> {
     if layers.is_empty() {
         return Some(NO_LAYER);
     }
-    let all = !locked && layers.iter().all(|l| query::is_locked(stage, l));
+    // (What is selected in a locked layer: its command says so, with the layer's name.)
+    let may = locked || !s.selected_groups.is_empty();
+    let all = !may && layers.iter().all(|l| query::is_locked(stage, l));
     all.then_some(LOCKED)
 }
 
