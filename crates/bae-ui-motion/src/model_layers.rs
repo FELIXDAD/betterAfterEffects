@@ -12,6 +12,7 @@ pub(crate) const CLIP: &str = "model:clip";
 pub(crate) const FIND_PICTURES: &str = "Find Missing Pictures...";
 
 pub(crate) const ZH: &[(&str, &str)] = &[
+    ("Choose Model Animation", "选择模型动画"),
     (FIND_PICTURES, "查找缺失的贴图..."),
     ("Animation Options", "动画选项"),
     ("Animation Name", "名称"),

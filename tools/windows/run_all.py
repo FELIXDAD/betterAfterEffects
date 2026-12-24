@@ -24,6 +24,8 @@ TESTS = [
 
 
 def main():
+    # (A console of Windows has no word for a menu's arrow.)
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     exe, out = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
     wanted = sys.argv[3:]
     unknown = set(wanted) - {name for name, *_ in TESTS}
