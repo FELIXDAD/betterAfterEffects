@@ -1,0 +1,12 @@
+finished failure
+thread 'pictures_and_movies_are_decoded_before_their_first_frame' (30229) panicked at crates/bae-render/tests/coming_footage.rs:142:21:
+test pictures_and_movies_are_decoded_before_their_first_frame ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 24.60s
+error: test failed, to rerun pass `-p bae-render --test coming_footage`
+error: 1 target failed:
+-- end
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 24.60s
+
+error: test failed, to rerun pass `-p bae-render --test coming_footage`
+error: 1 target failed:
+    `-p bae-render --test coming_footage`
