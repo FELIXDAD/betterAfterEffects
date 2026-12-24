@@ -1904,19 +1904,22 @@ fn pictures_show_while_the_playhead_is_dragged_faster_than_they_are_drawn() {
         std::thread::sleep(Duration::from_millis(1));
     }
     p.worker.slow_down(Duration::from_millis(60));
-    let start = Instant::now();
-    let (mut shown, mut frame) = (Vec::new(), 0);
-    while start.elapsed() < Duration::from_secs(3) {
+    let (start, before) = (Instant::now(), p.worker.frames_rendered());
+    let (mut shown, mut frame, mut drawn) = (Vec::new(), 0, 0);
+    while drawn < 20 && frame < 590 {
         frame = 3 * (start.elapsed().as_secs_f64() * 30.0) as i64;
         p.shows_parked(frame);
         let time = p.worker.shown_time();
         if time.is_some() && shown.last() != Some(&time) {
             shown.push(time);
         }
+        drawn = p.worker.frames_rendered() - before;
         std::thread::sleep(Duration::from_millis(4));
     }
-    // 60 ms each: 50 at best.
-    assert!(shown.len() >= 12, "{} shown", shown.len());
+    // All but the last, unless this thread looked too late. How many there are is up
+    // to the machine.
+    let count = shown.len() as u64;
+    assert!(drawn > 1 && 2 * count >= drawn, "{count} of {drawn} shown");
     assert!(shown.is_sorted(), "{shown:?}");
     while !p.shows_parked(frame) {
         assert!(start.elapsed() < Duration::from_secs(30));

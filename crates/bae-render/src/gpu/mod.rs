@@ -1355,13 +1355,24 @@ impl Pipelines {
         }
     }
 
-    /// Ends a frame: forgets bind groups unused in the last two frames (they
-    /// hold their textures).
     /// Lets go of the textures it keeps for the next frames.
     pub fn forget_textures(&mut self) {
         self.bind_groups.clear();
     }
 
+    /// Lets go of the textures of `views`, which no other frame draws with.
+    // (A view is hashed and compared by what it is, not by what is in it.)
+    #[allow(clippy::mutable_key_type)]
+    pub fn forget_views(&mut self, views: &mut Vec<wgpu::TextureView>) {
+        if !views.is_empty() {
+            let gone: FxHashSet<_> = views.drain(..).collect();
+            let reads = |key: &TextureKey| key.iter().flatten().any(|view| gone.contains(view));
+            self.bind_groups.retain(|key, _| !reads(key));
+        }
+    }
+
+    /// Ends a frame: forgets bind groups unused in the last two frames (they
+    /// hold their textures).
     pub fn end_frame(&mut self) {
         self.frame += 1;
         let frame = self.frame;

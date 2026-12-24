@@ -886,19 +886,24 @@ fn idct(block: &Block, out: &mut [f32], width: usize) {
     }
 }
 
+/// One red frame from ffmpeg: color=red:s=16x16, prores_ks profile 4,
+/// -quant_mat default -pix_fmt yuva444p10le -f rawvideo.
+#[cfg(test)]
+pub(crate) fn red_frame() -> [u8; 60] {
+    [
+        0, 0, 0, 60, 105, 99, 112, 102, 0, 20, 0, 1, 76, 97, 118, 99, 0, 16, 0, 16, 192, 0, 2, 2,
+        2, 2, 0, 0, 64, 0, 0, 0, 32, 0, 1, 48, 0, 22, 64, 4, 0, 3, 0, 3, 0, 3, 12, 62, 48, 9, 254,
+        48, 7, 32, 140, 128, 0, 0, 127, 128,
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn untagged_sd_red_uses_bt601_but_an_explicit_matrix_wins() {
-        // One red frame from ffmpeg: color=red:s=16x16, prores_ks profile 4,
-        // -quant_mat default -pix_fmt yuva444p10le -f rawvideo.
-        let mut frame = [
-            0, 0, 0, 60, 105, 99, 112, 102, 0, 20, 0, 1, 76, 97, 118, 99, 0, 16, 0, 16, 192, 0, 2,
-            2, 2, 2, 0, 0, 64, 0, 0, 0, 32, 0, 1, 48, 0, 22, 64, 4, 0, 3, 0, 3, 0, 3, 12, 62, 48,
-            9, 254, 48, 7, 32, 140, 128, 0, 0, 127, 128,
-        ];
+        let mut frame = red_frame();
         for (matrix, expected) in [
             (2, [254, 0, 0, 255]),
             (0, [254, 0, 0, 255]),

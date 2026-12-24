@@ -66,6 +66,7 @@ mod movie_file;
 mod mp4;
 mod orientation;
 pub mod pcm;
+pub mod pictures;
 pub mod playback;
 mod prores;
 pub mod psd;

@@ -140,7 +140,7 @@ pub fn take_footage_failures() -> Vec<FootageFailure> {
     FAILURES.with(|f| std::mem::take(&mut *f.borrow_mut()))
 }
 #[cfg(feature = "media")]
-pub use imp::{FootageSource, shared_media_library};
+pub use imp::{FootageSource, share_library, shared_media_library};
 
 #[cfg(not(feature = "media"))]
 mod imp {
@@ -312,16 +312,7 @@ mod imp {
                 gpu,
                 path: path.to_path_buf(),
                 open,
-                request: FrameRequest {
-                    alpha_override: color.alpha.map(|a| match a {
-                        crate::input::FootageAlpha::Ignore => AlphaMode::Ignore,
-                        crate::input::FootageAlpha::Straight => AlphaMode::Straight,
-                        crate::input::FootageAlpha::Premultiplied => AlphaMode::Premultiplied,
-                    }),
-                    invert_alpha: color.invert_alpha,
-                    matte: color.matte,
-                    ..FrameRequest::new(0)
-                },
+                request: request_of(&color),
                 bars: std::sync::OnceLock::new(),
                 color_hash: rustc_hash::FxBuildHasher.hash_one((&color, clips)),
                 color,
@@ -450,6 +441,11 @@ mod imp {
             matches!(&*self.prepared.lock().unwrap(), Some((_, Some(_))))
         }
 
+        fn loose_bytes(&self, request: &SourceRequest) -> u64 {
+            let wanted = self.frame_request(request);
+            (self.library).loose_bytes(&self.path, &self.open, &wanted, request.time)
+        }
+
         fn batch(&self, batches: &mut crate::source::FrameBatches, request: &SourceRequest) {
             let groups = &mut batches.get::<FootageBatch>().0;
             let index = groups
@@ -544,6 +540,7 @@ mod imp {
                 )
             };
             image.channels = frame.channels;
+            let image = image.for_one_frame();
             self.converted(ctx, image, &frame.color)
         }
     }
@@ -573,6 +570,32 @@ mod imp {
             2
         } else {
             1
+        }
+    }
+
+    /// How a frame of footage of this interpretation is delivered.
+    fn request_of(color: &FootageColor) -> FrameRequest {
+        FrameRequest {
+            alpha_override: color.alpha.map(|a| match a {
+                crate::input::FootageAlpha::Ignore => AlphaMode::Ignore,
+                crate::input::FootageAlpha::Straight => AlphaMode::Straight,
+                crate::input::FootageAlpha::Premultiplied => AlphaMode::Premultiplied,
+            }),
+            invert_alpha: color.invert_alpha,
+            matte: color.matte,
+            ..FrameRequest::new(0)
+        }
+    }
+
+    /// The footage `comp` shows and the comps in it.
+    fn shown<'a>(comp: &'a crate::RenderComp, found: &mut Vec<&'a crate::input::FootageRef>) {
+        use crate::LayerContent::{Comp, Footage};
+        for layer in comp.layers.iter().filter(|l| l.visible && l.active) {
+            match &layer.content {
+                Footage(footage) => found.push(footage),
+                Comp(inner) => shown(inner, found),
+                _ => {}
+            }
         }
     }
 
@@ -662,6 +685,22 @@ mod imp {
         (library, media)
     }
 
+    /// Tests: renderers made on `gpu` from now on share `library`, for as long as it
+    /// and what this returns are there.
+    #[doc(hidden)]
+    pub fn share_library(gpu: &Arc<GpuContext>, library: &Arc<MediaLibrary>) -> Arc<MediaGpu> {
+        let media = Arc::new(MediaGpu::new(gpu.clone()));
+        SHARED.lock().unwrap().insert(
+            0,
+            (
+                Arc::downgrade(gpu),
+                Arc::downgrade(library),
+                Arc::downgrade(&media),
+            ),
+        );
+        media
+    }
+
     impl FootageCache {
         pub fn new(gpu: Arc<GpuContext>) -> Self {
             let (library, gpu) = shared_library(&gpu);
@@ -678,6 +717,23 @@ mod imp {
         pub fn set_library(&mut self, library: Arc<MediaLibrary>) {
             self.library = library;
             self.sources.clear();
+        }
+
+        /// `comp` shows within a second of playback.
+        pub fn ahead(&self, comp: &crate::RenderComp) {
+            let mut footage = Vec::new();
+            shown(comp, &mut footage);
+            let mut pictures = Vec::with_capacity(footage.len());
+            for footage in footage {
+                if let Some(file) = &footage.file {
+                    let request = request_of(&footage.color);
+                    let picture = (file.clone(), options_of(footage), request);
+                    if !pictures.contains(&picture) {
+                        pictures.push(picture);
+                    }
+                }
+            }
+            self.library.prepare_pictures(&self.gpu, pictures);
         }
 
         /// The status worker already closed the changed files in the shared library.
