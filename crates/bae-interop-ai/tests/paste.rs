@@ -590,11 +590,15 @@ fn what_only_the_pdf_has_is_said() {
     assert_eq!(both.doc.artboards[0].layers[0].items.len(), 2);
     assert!(both.doc.warnings.iter().any(|w| w.contains("opacity mask")));
     assert_eq!(read_native(b"%PDF-1.6").unwrap_err(), "another format");
-    // CMYK without the document's profile would be another colour.
+    // CMYK without the document's profile is as prints usually look, not the cyan of a screen.
     let cmyk = native("%AI9_ColorModel: 2", "1 0 0 0 k|0 0 m|5 5 L|f");
-    assert_eq!(
-        read_native(cmyk.as_bytes()).unwrap_err(),
-        "the colour profile"
+    let copied = read_native(cmyk.as_bytes()).unwrap();
+    let Brush::Solid([r, g, b, _]) = paths(&copied)[0].paints[0].brush else {
+        panic!("{:?}", copied.doc)
+    };
+    assert!(
+        r < 0.05 && (0.55..0.7).contains(&g) && b > 0.85,
+        "{r} {g} {b}"
     );
 }
 
