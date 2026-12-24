@@ -1674,6 +1674,78 @@ fn replace_a_shared_solid_with_one_precomp_preserves_both_layer_instances() {
     );
 }
 
+/// AE 26.2.1: a pre-comp has the switches, the shutter and the other settings of the comp it was
+/// made in, so that layers with motion blur look the same in it; its start timecode is 0.
+#[test]
+fn precompose_keeps_the_comps_settings() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let bool = |on: bool| json!({"type": "bool", "value": on});
+    let float = |v: f64| json!({"type": "float", "value": v});
+    let int = |v: i64| json!({"type": "int", "value": v});
+    let time = |s: i64| json!({"type": "time", "value": s * SEC});
+    let settings = [
+        ("motion_blur", bool(true)),
+        ("frame_blending", bool(true)),
+        ("shutter_angle", float(300.0)),
+        ("shutter_phase", float(-100.0)),
+        ("motion_blur_samples", int(20)),
+        ("motion_blur_adaptive_limit", int(200)),
+        ("hide_shy_layers", bool(true)),
+        ("preserve_frame_rate", bool(true)),
+        ("preserve_resolution", bool(true)),
+        ("resolution", json!({"type": "vec2", "value": [2.0, 2.0]})),
+        (
+            "bg_color",
+            json!({"type": "color", "value": [1.0, 0.0, 0.0, 1.0]}),
+        ),
+        ("label", int(3)),
+        ("renderer", json!({"type": "enum", "value": "advanced_3d"})),
+        ("work_area_start", time(1)),
+        ("work_area_duration", time(2)),
+        ("display_start_time", time(2)),
+    ];
+    for (attr, value) in &settings {
+        fx.run(
+            "attr.set",
+            json!({"path": comp, "attr": attr, "value": value}),
+        );
+    }
+    for (params, others) in [
+        (json!({"mode": "move"}), &["display_start_time"][..]),
+        (
+            json!({"mode": "move", "adjust_duration": true}),
+            &[
+                "display_start_time",
+                "work_area_start",
+                "work_area_duration",
+            ],
+        ),
+        (
+            json!({"mode": "leave"}),
+            &[
+                "display_start_time",
+                "work_area_start",
+                "work_area_duration",
+                "renderer",
+            ],
+        ),
+    ] {
+        let layer = fx.layer(&comp, "solid", json!({}));
+        let mut params = params;
+        params["layers"] = json!([layer]);
+        let out = fx.run("layer.precompose", params.clone());
+        let made = p(out["comp"].as_str().unwrap());
+        for (attr, _) in &settings {
+            let of = |c: &PrimPath| fx.stage.prim(c).unwrap().value(attr);
+            let same = of(&made) == of(&comp);
+            assert_eq!(same, !others.contains(attr), "{attr}, {params}");
+        }
+        let start = query::comp_info(&fx.stage, &made).unwrap().display_start;
+        assert_eq!(start, Time::ZERO);
+    }
+}
+
 #[test]
 fn precompose_leaving_the_attributes_on_the_layer() {
     let mut fx = Fx::new();
