@@ -504,10 +504,10 @@ fn stack(@builtin(global_invocation_id) id: vec3u) {
     let p = vec2i(id.xy);
     var c = textureLoad(tex2, p, 0);
     if u.how.z == 0u { c = vec4f(0.0); }
-    var a: f32;
+    var a = 0.0;
     if u.how.y == 0u { a = alpha_of(p); } else { a = other_alpha(vec2f(p + u.area.xy) + 0.5); }
-    c[u.how.z] = a;
-    textureStore(out, id.xy, c);
+    let own = vec4u(0u, 1u, 2u, 3u) == vec4u(u.how.z);
+    textureStore(out, id.xy, select(c, vec4f(a), own));
 }
 
 // ---- Contrast and Shift Edge ----

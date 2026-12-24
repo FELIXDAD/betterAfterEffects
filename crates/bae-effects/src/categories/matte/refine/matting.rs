@@ -147,7 +147,7 @@ pub(super) fn solve(
             .u32(16, most(grid))
             .f32(20, if last && !with_lines { 1e-7 } else { 1e-6 })
             .f32(24, 1.)
-            .f32(28, 1e-5)
+            .f32(28, 1e-11)
             .f32(40, 1e-5)
             .u32(80, grid.cell);
         if let Some((.., [w, h])) = &before {

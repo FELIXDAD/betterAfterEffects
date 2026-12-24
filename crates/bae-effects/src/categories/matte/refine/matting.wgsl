@@ -10,7 +10,8 @@ struct Matting {
     most: u32,
     epsilon: f32,
     hold: f32,
-    // Where the equations are put to rest: this share of what was wrong at first.
+    // Where the equations are put to rest: this share of what was wrong at first. (Very
+    // little: along the colours' lines they hardly say how wrong they are.)
     enough: f32,
     // Of a grid half as large, to start from: its size; 0: from the guess of the region.
     coarse: vec2i,

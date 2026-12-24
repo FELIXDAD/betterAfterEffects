@@ -338,12 +338,14 @@ fn the_edge_region_is_shown_over_the_layer() {
 
 #[test]
 fn smooth_rounds_corners_and_takes_what_is_thin() {
-    let input = Pixels::new(IRect::from_size(100, 100), |x, y| {
-        let a = (20..80).contains(&x) && (20..80).contains(&y) || y == 90 || (4..12).contains(&y);
+    // A square, and far from it a bar and a line.
+    let input = Pixels::new(IRect::from_size(160, 200), |x, y| {
+        let a =
+            (60..120).contains(&x) && (60..120).contains(&y) || y == 180 || (10..18).contains(&y);
         [0.5, 0.5, 0.5, f32::from(a)]
     });
     let first =
-        |out: &Pixels, y: i32| (0..100).find(|x| out.get(*x, y)[3] > 0.5).unwrap_or(100) - 20;
+        |out: &Pixels, y: i32| (0..160).find(|x| out.get(*x, y)[3] > 0.5).unwrap_or(160) - 60;
     for (smooth, corner, thick) in [
         (1., [0, 0, 0, 0], true),
         (24., [6, 3, 2, 1], true),
@@ -353,18 +355,18 @@ fn smooth_rounds_corners_and_takes_what_is_thin() {
             return;
         };
         for (y, want) in corner.into_iter().enumerate() {
-            let got = first(&out, 20 + y as i32);
+            let got = first(&out, 60 + y as i32);
             assert!(
                 (got - want).abs() <= 1,
                 "{smooth}, row {y}: {got}, not {want}"
             );
         }
         assert_eq!(
-            out.get(50, 90)[3],
+            out.get(50, 180)[3],
             f32::from(smooth < 4.),
             "a line, {smooth}"
         );
-        assert_eq!(out.get(50, 8)[3] > 0.5, thick, "a bar, {smooth}");
+        assert_eq!(out.get(50, 14)[3] > 0.5, thick, "a bar, {smooth}");
     }
 }
 

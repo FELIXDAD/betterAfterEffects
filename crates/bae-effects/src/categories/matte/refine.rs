@@ -843,7 +843,8 @@ impl<'a> Refiner<'a> {
         const CLEAN: f64 = 0.05;
         let radius = radius.floor().max(1.);
         let cell = (radius / MOST).max(1.).log2().ceil().exp2();
-        let near = self.near(radius + 2. * cell, CLEAN)?;
+        // (A window that is not even reaches as far again.)
+        let near = self.near(2. * (radius + cell), CLEAN)?;
         let mut call = Call {
             size: self.size.map(|n| n.div_ceil(cell as u32)),
             cell: cell as u32,
