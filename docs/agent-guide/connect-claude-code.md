@@ -72,7 +72,18 @@ Agent 修改工程时，BAE 窗口左下角会显示它刚做的步骤，例如"
 claude mcp add bae-file -- /Applications/BAE.app/Contents/MacOS/bae mcp /path/to/工程.bae
 ```
 
-这种方式下 Agent 的修改写进它自己的提案层（`agent/claude-code`），每次修改后自动保存；之后在 BAE 里打开工程，在 窗口 > 提案 面板逐条接受或拒绝。`--permission read-only` 只让它读，`--no-autosave` 不自动保存。第一次渲染时 BAE 会在后台初始化 GPU，稍慢一点。
+这种方式下 Agent 的修改写进它自己的提案层（`agent/claude-code`），每次修改后自动保存；之后在 BAE 里打开工程，在 窗口 > 提案 面板逐条接受或拒绝。`--permission read-only` 只让它读，`--no-autosave` 不自动保存，这时由脚本存（`app.project.save()`）；结束时还没存的，会在标准错误里说一句。第一次渲染时 BAE 会在后台初始化 GPU，稍慢一点。
+
+AE 工程也能直接打开，就是它本身：位深、工作灰度系数、工作空间、表达式引擎、时间显示都照它的，不是导进一个新工程。
+
+```sh
+bae mcp 片头.aep                             # 不会自动保存；脚本 app.project.save() 存回这个 .aep
+bae mcp 片头.bae --create --from 片头.aep    # 从这个 .aep 开始，存成新的 .bae，之后自动保存
+```
+
+脚本里 `app.open(new File(…))`、`app.newProject()`、`app.project.save(new File(…))`、`app.project.close(…)` 不开窗口也能用，`.aep`、`.bae`、`.baez` 都行；打开以后脚本接着在新打开的工程里跑。打开的工程有没存的改动时，要先存，或者用 `app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES)` 丢掉。这几样不能放进 `command_batch`。
+
+`bae render`、`bae export-json`、`bae pack` 也直接收 `.aep`。`bae render` 不写 `--depth` 时用工程自己的位深。
 
 ## 常见问题
 

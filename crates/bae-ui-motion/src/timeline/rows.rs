@@ -318,7 +318,7 @@ impl TimelinePanel {
                     if let Some(result) = done {
                         if let Some(new) = result.filter(|n| !n.trim().is_empty() && *n != name) {
                             self.columns.layer_names = true;
-                            cx.invoke_with("attr.set", json!({"path": layer, "attr": "name", "value": {"type": "string", "value": new}}));
+                            cx.invoke_with("layer.set_name", json!({"layer": layer, "name": new}));
                         }
                         self.rename = None;
                     }

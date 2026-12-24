@@ -52,6 +52,7 @@ mod ui;
 mod ui_text;
 mod unlike_illustrator;
 mod view_state;
+mod windowless;
 
 use std::process::ExitCode;
 
@@ -144,9 +145,13 @@ impl bae_gpu::WarmUp for FontNames {
             let began = std::time::Instant::now();
             let count = bae_text::read_font_names();
             tracing::info!("the names of {count} fonts read in {:.0?}", began.elapsed());
+            // Texts that were drawn with other fonts so far are drawn again.
+            bae_gpu::warm_up::request_redraw();
         };
         let thread = std::thread::Builder::new().name("font names".into());
-        thread.spawn(read).map(drop).map_err(|e| e.to_string())
+        thread.spawn(read).map_err(|e| e.to_string())?;
+        bae_text::fonts_may_come_later();
+        Ok(())
     }
 }
 

@@ -34,6 +34,9 @@ pub type ArgsFn = Arc<dyn Fn(Command) -> Command + Send + Sync>;
 /// Runs a subcommand.
 pub type RunFn = Arc<dyn Fn(&mut SubcommandContext<'_>) -> anyhow::Result<ExitCode> + Send + Sync>;
 
+/// Whether a subcommand with these arguments needs the installed plugins.
+pub type PluginsFn = Arc<dyn Fn(&ArgMatches) -> bool + Send + Sync>;
+
 /// Everything a subcommand implementation receives.
 pub struct SubcommandContext<'a> {
     /// The assembled application (resources and registries).
@@ -52,7 +55,7 @@ pub struct CliSubcommand {
     args: Option<ArgsFn>,
     run: Option<RunFn>,
     hidden: bool,
-    plugins: bool,
+    plugins: Option<PluginsFn>,
 }
 
 impl CliSubcommand {
@@ -64,21 +67,29 @@ impl CliSubcommand {
             args: None,
             run: None,
             hidden: false,
-            plugins: false,
+            plugins: None,
         }
     }
 
     /// The installed plugins (BAE's and After Effects') are loaded before
     /// it runs: for commands that open or render projects. Others start
     /// without scanning them.
-    pub fn uses_plugins(mut self) -> Self {
-        self.plugins = true;
+    pub fn uses_plugins(self) -> Self {
+        self.uses_plugins_for(|_| true)
+    }
+
+    /// [`Self::uses_plugins`] with arguments for which `uses` says so.
+    pub fn uses_plugins_for(
+        mut self,
+        uses: impl Fn(&ArgMatches) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        self.plugins = Some(Arc::new(uses));
         self
     }
 
     /// Whether the installed plugins are loaded for it ([`Self::uses_plugins`]).
-    pub fn needs_plugins(&self) -> bool {
-        self.plugins
+    pub fn needs_plugins(&self, arguments: &ArgMatches) -> bool {
+        self.plugins.as_ref().is_some_and(|uses| uses(arguments))
     }
 
     /// Sets the argument definitions.
@@ -397,8 +408,8 @@ const ENVIRONMENT: &str = if cfg!(windows) {
 /// so `bae gpu-info` never waits on a plugin.
 pub fn loads_plugins(invocation: &Invocation, registry: &Registry<CliSubcommand>) -> bool {
     match invocation {
-        Invocation::Subcommand { name, .. } => {
-            registry.get(name).is_some_and(|s| s.needs_plugins())
+        Invocation::Subcommand { name, matches, .. } => {
+            registry.get(name).is_some_and(|s| s.needs_plugins(matches))
         }
         _ => true,
     }

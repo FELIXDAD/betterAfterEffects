@@ -810,7 +810,7 @@ fn registry_metadata_and_param_validation() {
     for field in ["path", "attr", "time", "keyframe"] {
         assert!(
             schema["properties"].get(field).is_some(),
-            "{field} missing in {schema}"
+            "{field} missing in {schema:?}"
         );
     }
     assert!(serde_json::to_string(schema).unwrap().contains("flicks"));

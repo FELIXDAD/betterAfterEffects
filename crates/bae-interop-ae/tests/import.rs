@@ -1479,6 +1479,83 @@ fn aep_files_open_at_the_root() {
     assert_eq!(title.text, "Hello BAE");
 }
 
+/// A project with nothing in it takes the settings of the AE project imported into it,
+/// those AE has not written too; one with something keeps its own and is told what
+/// differs.
+#[test]
+fn an_empty_project_takes_the_settings() {
+    const ATTRS: [&str; 5] = [
+        "bit_depth",
+        "expression_engine",
+        "blend_colors_using_gamma_1",
+        "ae:workingGamma",
+        "ae:gpuAccelType",
+    ];
+    let has = |r: &Run| {
+        ATTRS.map(|attr| match r.value("/project", attr) {
+            Some(Value::Float(n)) => n.to_string(),
+            Some(Value::Bool(b)) => b.to_string(),
+            Some(v) => v.as_str().unwrap_or("?").to_owned(),
+            None => "-".to_owned(),
+        })
+    };
+    let of_settings = ["16", "extendscript", "true", "2.2", "software"];
+    // A project with one setting and nothing else.
+    let project = PrimPath::new("/project").unwrap();
+    let with = |attr: &str, value: Value| {
+        let mut r = Run::new();
+        let made = bae_model::Op::CreatePrim {
+            path: project.clone(),
+            specifier: bae_model::Specifier::Def,
+            prim_type: Some(bae_model::PrimType::PROJECT),
+            index: None,
+        };
+        let set = bae_model::Op::SetValue {
+            path: project.clone(),
+            attr: attr.to_owned(),
+            value: Some(value),
+        };
+        let both = |tx: &mut bae_model::Transaction<'_>| tx.apply(made).and_then(|_| tx.apply(set));
+        r.stage.transact(&r.author, "set", both).unwrap();
+        r
+    };
+    let mut r = with("bit_depth", Value::Enum("32".into()));
+    let report = import_aep(&mut r, "settings");
+    assert_eq!(has(&r), of_settings);
+    assert_eq!(report.of(EntryKind::Setting).count(), 0, "{report:#?}");
+
+    let report = import_aep(&mut r, "t1");
+    assert_eq!(has(&r), of_settings);
+    let differ: Vec<_> = report
+        .of(EntryKind::Setting)
+        .map(|e| (e.what.as_str(), e.detail.as_str()))
+        .collect();
+    for told in [
+        (
+            "expression_engine",
+            "the AE project uses javascript; this project keeps extendscript",
+        ),
+        (
+            "blend_colors_using_gamma_1",
+            "the AE project uses false; this project keeps true",
+        ),
+        (
+            "working_gamma",
+            "the AE project uses 2.4; this project keeps 2.2",
+        ),
+    ] {
+        assert!(differ.contains(&told), "{told:?}: {differ:?}");
+    }
+
+    // What AE does not write is as in a new project of AE's.
+    let mut r = with("ae:workingGamma", Value::Float(2.2));
+    import_aep(&mut r, "t1");
+    assert_eq!(
+        r.value("/project", "ae:workingGamma"),
+        Some(Value::Float(2.4))
+    );
+}
+
 /// 3D layers of an imported project land where AE's camera puts them: the
 /// corners and anchor points of each 3D layer in `t17.aep` (two-node and
 /// one-node cameras, zooms, square, portrait and non-square-pixel comps with

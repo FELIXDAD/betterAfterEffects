@@ -385,6 +385,7 @@ fn layer(stage: &Stage, path: &PrimPath) -> R {
         |a: &str| query::static_value(&v, a).and_then(|x| x.as_str().map(str::to_owned));
     Ok(json!({
         "name": query::display_name(&v),
+        "nameSet": bool_attr(&v, bae_motion::replace_source::NAMED, false),
         "kind": query::layer_kind(stage, path),
         "comp": comp.as_str(),
         "inPoint": secs(t.in_point),
@@ -1121,7 +1122,11 @@ impl RunState<'_, '_, '_> {
         let value = args.get("value").cloned().unwrap_or(Json::Null);
         let switch = |attr: &str| json!({ "layers": [&path], "attr": attr, "value": {"type": "bool", "value": value.as_bool().unwrap_or(false)} });
         match field.as_str() {
-            "name" | "comment" => self.invoke(
+            "name" => self.invoke(
+                "layer.set_name",
+                json!({ "layer": path, "name": string(args, "value")? }),
+            ),
+            "comment" => self.invoke(
                 "attr.set",
                 json!({ "path": path, "attr": field, "value": {"type": "string", "value": string(args, "value")?} }),
             ),
@@ -1875,6 +1880,7 @@ fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
                     "bit_depth": args["bitsPerChannel"].as_u64().map(|b| b.to_string()),
                     "blend_colors_using_gamma_1": args["linearBlending"].as_bool(),
                     "working_space": space,
+                    "working_gamma": args["workingGamma"].as_f64(),
                     "linearize": args["linearizeWorkingSpace"].as_bool(),
                     "time_display": args["timeDisplay"].as_str(),
                     "expression_engine": args["expressionEngine"].as_str(),
@@ -1938,6 +1944,7 @@ fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
                 "bitsPerChannel": bae_motion::project_settings::bit_depth(s.stage()),
                 "linearBlending": flag("blend_colors_using_gamma_1"),
                 "workingSpace": space.as_deref().unwrap_or("None"),
+                "workingGamma": bae_motion::project_settings::working_gamma(s.stage()),
                 "linearizeWorkingSpace": flag("linearize"),
                 "timeDisplay": word("time_display"),
                 "expressionEngine": word("expression_engine"),

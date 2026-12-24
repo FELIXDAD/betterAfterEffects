@@ -23,7 +23,7 @@ impl AppModule for ModelCliModule {
                         .value_name("PROJECT")
                         .required(true)
                         .value_parser(clap::value_parser!(PathBuf))
-                        .help("The project (.bae or .baez)"),
+                        .help("The project (.bae, .baez or .aep)"),
                 )
                 .arg(
                     Arg::new("sublayer")
@@ -52,17 +52,11 @@ impl AppModule for ModelCliModule {
                         .help("No indentation"),
                 )
             })
+            .uses_plugins_for(crate::windowless::is_of_ae)
             .with_run(|ctx| {
                 let m = ctx.matches;
                 let path = m.get_one::<PathBuf>("project").expect("required");
-                let mut project = Project::open(path).map_err(|error| {
-                    anyhow::anyhow!(crate::file_error::describe_open(path, &error.into()))
-                })?;
-                // A shared folder with everyone's edits since its last save
-                // (sync spec 4.9).
-                crate::collab::read_shared(path, &mut project.stage, None).map_err(|error| {
-                    anyhow::anyhow!(crate::file_error::describe_open(path, &error.into()))
-                })?;
+                let project = crate::windowless::open_named(path)?.project;
                 let json = match (m.get_one::<String>("sublayer"), m.get_one::<String>("prim")) {
                     (Some(id), _) => {
                         bae_model::export_sublayer_json(&project.stage, &SublayerId::new(id)?)?
@@ -96,8 +90,12 @@ impl AppModule for ModelCliModule {
         let effects = app.registry::<bae_model::EffectDef>();
         app.insert_resource(bae_render::ProjectOpener(std::sync::Arc::new(
             move |path| {
-                let mut project = open_with_fonts(path)?;
-                crate::collab::read_shared(path, &mut project.stage, None)?;
+                let crate::windowless::Opened {
+                    mut project, lacks, ..
+                } = crate::windowless::open(path)?;
+                if let Some(lacks) = lacks {
+                    tracing::warn!("{}: {lacks}", path.display());
+                }
                 bae_motion::renumber::renumber(&mut project.stage, &effects)?;
                 Ok(project)
             },

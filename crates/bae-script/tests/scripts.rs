@@ -2474,19 +2474,21 @@ fn settings_take_effect_or_say_so() {
             write(c, "displayStartFrame", 48), c.displayStartTime === 2, write(c, "frameDuration", 0.1), c.frameRate === 10,
             write(p, "timeDisplayType", TimeDisplayType.FRAMES), write(p, "expressionEngine", "extendscript"),
             p.gpuAccelType === app.availableGPUAccelTypes[0], write(p, "gpuAccelType", GpuAccelType.SOFTWARE),
-            write(p, "gpuAccelType", app.availableGPUAccelTypes[0]), write(c, "selected", true), p.selection.length === 1 && p.selection[0] === c];
+            write(p, "gpuAccelType", app.availableGPUAccelTypes[0]), write(c, "selected", true), p.selection.length === 1 && p.selection[0] === c,
+            p.workingGamma === 2.4, write(p, "workingGamma", 2.2), write(p, "workingGamma", 2.4)];
         var no = [refused(c, "label", 17), refused(solid, "quality", 1), refused(solid, "timeRemapEnabled", true),
             refused(solid, "index", 2), refused(c, "id", 2), refused(solid.opacity, "value", 5), refused(solid.transform, "matchName", "x"),
             refused(solid.transform, "name", "x"), refused(solid.transform, "name", "Transform"), refused(solid.transform, "enabled", false),
             refused(solid.source, "duration", 7), refused(c, "duration", c.duration), refused(solid.source.mainSource, "loop", 2),
             refused(solid.source.mainSource, "removePulldown", 5), refused(c, "useProxy", true), refused(p, "displayStartFrame", 2),
-            refused(app, "version", "1"), refused(p, "workingGamma", 2.2)];
+            refused(app, "version", "1"), refused(p, "workingGamma", 2.3),
+            refused(p, "workingGamma", "a")];
         [worked, no]
     "#,
     );
     let yet = |m: &str| format!("Setting {m} is not supported by BAE scripting yet");
     let fixed = |m: &str| format!("Unable to set “{m}”. It is a readOnly attribute.");
-    assert_eq!(out[0], json!(vec![true; 27]));
+    assert_eq!(out[0], json!(vec![true; 30]));
     assert_eq!(
         out[1],
         json!([
@@ -2507,7 +2509,41 @@ fn settings_take_effect_or_say_so() {
             "Unable to set the item to use a proxy, because it has no proxy.",
             "Unable to set “displayStartFrame”. Value 2 out of range 0 to 1.",
             fixed("version"),
-            yet("Project.workingGamma"),
+            "Unable to set “workingGamma”. Value is 2.30. It can only be 2.2 or 2.4.",
+            "Unable to set “workingGamma”. a is not a number.",
+        ])
+    );
+}
+
+/// AE 26.2.1 (docs/reference/ae/interaction/layer-names-1224.md): a layer goes by its
+/// source's name until it is given one, be it that very name.
+#[test]
+fn a_layer_keeps_the_name_it_was_given() {
+    let mut fx = Fx::new();
+    let out = fx.ok(
+        r#"
+        var p = app.project, a = p.items.addComp("Alpha", 9, 9, 1, 1, 24), b = p.items.addComp("Beta", 9, 9, 1, 1, 24);
+        var c = p.items.addComp("C", 9, 9, 1, 1, 24), l = c.layers.add(a), said = [];
+        function say() { said.push(l.name + (l.isNameSet ? " set" : "") + (l.isNameFromSource ? " source's" : "")); }
+        say(); l.replaceSource(b, false); say();
+        l.replaceSource(a, false); l.name = "Alpha"; say(); l.replaceSource(b, false); say();
+        l.name = "Own"; l.replaceSource(a, false); say(); l.name = ""; say(); l.replaceSource(b, false); say();
+        l.name = "Alpha"; l.replaceSource(a, false); say(); l.replaceSource(b, false); say();
+        said
+    "#,
+    );
+    assert_eq!(
+        out,
+        json!([
+            "Alpha source's",
+            "Beta source's",
+            "Alpha set",
+            "Alpha set",
+            "Own set",
+            "Alpha source's",
+            "Beta source's",
+            "Alpha set",
+            "Alpha set"
         ])
     );
 }

@@ -264,10 +264,7 @@ pub const CANCELLED: &str = "cancelled";
 /// `copied` with the variable fonts of its texts named by their places on their axes.
 fn on_axes(mut copied: Copied) -> Copied {
     copied.place_on_axes(&mut |font, values| {
-        let system = bae_text::system_fonts();
-        let mut system = system.lock();
-        let system = system.get_or_insert_with(FontSystem::new);
-        system.name_on_axes(font, values)
+        bae_text::ask_fonts(|fonts| fonts.name_on_axes(font, values))
     });
     copied
 }
@@ -397,12 +394,20 @@ impl Job {
             Ok(placement) => {
                 let mut missing: Vec<String> = fonts.into_iter().collect();
                 if !missing.is_empty() {
-                    let system = bae_text::system_fonts();
-                    let mut system = system.lock();
-                    self.step("wait for fonts");
-                    let system = system.get_or_insert_with(FontSystem::new);
-                    missing.retain(|f| system.resolve(f) == FontMatch::Missing);
-                    self.step("fonts");
+                    let still = |missing: &mut Vec<String>, step| {
+                        let system = bae_text::system_fonts();
+                        let mut system = system.lock();
+                        self.step(step);
+                        let system = system.get_or_insert_with(FontSystem::new);
+                        missing.retain(|f| system.resolve(f) == FontMatch::Missing);
+                        self.step("fonts");
+                    };
+                    still(&mut missing, "wait for fonts");
+                    // (Right after BAE was opened. This is not the window's thread.)
+                    if !missing.is_empty() && !bae_text::fonts_are_known() {
+                        bae_text::wait_for_fonts();
+                        still(&mut missing, "wait for all fonts");
+                    }
                 }
                 self.progress.lock().missing_fonts = missing;
                 paste(placement);

@@ -121,7 +121,7 @@
   // What a member says that BAE has no setting for; setting that is fine.
   var STANDS = {
     "FileSource.removePulldown": 5813, "FileSource.fieldSeparationType": 5613,
-    "Project.workingGamma": 2.4, "Project.compensateForSceneReferredProfiles": true,
+    "Project.compensateForSceneReferredProfiles": true,
     "Project.colorManagementSystem": 0, "Project.lutInterpolationMethod": 0,
     "Project.ocioConfigurationFile": "ACES 1.2",
   };
