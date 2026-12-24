@@ -214,6 +214,25 @@ impl Pending {
 }
 
 impl RamFrame {
+    /// Tests: a row of white pixels.
+    #[cfg(test)]
+    pub(super) fn of(pixels: u32) -> Self {
+        let image = ImageData {
+            width: pixels,
+            height: 1,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            bytes_per_row: pixels * 4,
+            data: vec![255; pixels as usize * 4],
+        };
+        Self {
+            pixels: Pixels::new(image),
+            rect: IRect::new(0, 0, 1, 1),
+            errors: Vec::new(),
+            channels: None,
+            working: None,
+        }
+    }
+
     /// A disk hit already has tightly packed display pixels in RAM.
     pub(super) fn from_disk(slot: &Slot, data: Vec<u8>) -> Self {
         let width = slot.texture.width();

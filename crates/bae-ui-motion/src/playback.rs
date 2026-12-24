@@ -537,16 +537,22 @@ impl DisplayCache {
             ram::free_slots(self.frames.take_all());
             ram::free(self.ram.take_all());
         }
-        if let Some(old) = previous.filter(|old| !old.same_view(key)) {
+        if let Some(mut old) = previous.filter(|old| !old.same_view(key)) {
             // Another comp, or this one at another resolution: its frames are
             // there again when it is shown again.
             ram::free_slots(self.frames.take_all());
-            let empty = FrameCache::shared_in(ram_budget, self.ram_budget);
-            self.kept.put(old, std::mem::replace(&mut self.ram, empty));
+            old.revision = key.revision;
+            self.put_aside(old);
         }
         if self.ram.stats().entries == 0
             && let Some(frames) = self.kept.take(key)
         {
+            tracing::debug!(
+                "preview: {} at {:?} is back, {} frames in RAM",
+                key.path,
+                key.resolution,
+                frames.stats().entries
+            );
             self.ram = frames;
             self.ram.resize(ram_budget);
         }
@@ -556,6 +562,13 @@ impl DisplayCache {
         let _ = stage.changes_since(stage.revision());
         self.revision += 1;
         left(self)
+    }
+
+    /// The frames of `view`, on screen until now, are kept for later.
+    fn put_aside(&mut self, view: SceneKey) {
+        let empty = FrameCache::shared_in(self.ram.stats().budget, self.ram_budget);
+        let frames = std::mem::replace(&mut self.ram, empty);
+        self.kept.put(view, frames);
     }
 
     /// Bytes the frames on screen may take: those of the others make room.
@@ -595,28 +608,33 @@ impl DisplayCache {
     /// The work [`DisplayCache::sync`] left, a part of it; whether there is
     /// more.
     fn tidy(&mut self, order: Option<PlayOrder>) -> bool {
-        let had_edits = self.ram.has_edits();
-        let checked = self.frames.check(CHECK) & self.ram.check(CHECK);
-        let frames = self.ram.stats().entries;
+        // Memory another program waits for comes before the edits.
+        let before = self.ram.stats().entries;
         let fits = self.make_room(order, 0);
-        let dropped = frames - self.ram.stats().entries;
+        let dropped = before - self.ram.stats().entries;
         if dropped > 0 {
+            self.revision += 1;
             tracing::info!(
                 "preview RAM budget {} MiB: {dropped} cached frames dropped{}",
                 self.ram.stats().budget >> 20,
                 if order.is_some() { " (playing)" } else { "" }
             );
         }
-        if dropped > 0 || had_edits {
+        if !fits {
+            return true;
+        }
+        let mut more = !self.frames.check(CHECK);
+        if !more && self.ram.has_edits() {
+            more = !self.ram.check(CHECK);
             self.revision += 1;
         }
-        !(checked && fits)
+        more
     }
 }
 
 /// How long frames are compared with an edit at once: the UI thread does it,
 /// or waits for it.
-const CHECK: Duration = Duration::from_micros(300);
+const CHECK: Duration = Duration::from_micros(200);
 
 /// Where a layer the project just gained shows, in its comp's time (AE
 /// redraws only those frames); `None` for other prims and for a soloed
@@ -1364,6 +1382,45 @@ impl PlaybackPreview {
         self.shared.state.lock().unwrap().cache.ram.stats().bytes
     }
 
+    /// Those of what is not on screen too.
+    #[cfg(test)]
+    pub(crate) fn ram_bytes_of_all(&self) -> u64 {
+        self.shared.state.lock().unwrap().cache.ram_budget.bytes()
+    }
+
+    /// Tests: bytes dropped that the system does not have back yet.
+    #[cfg(test)]
+    pub(crate) fn ram_freeing() -> u64 {
+        ram::freeing()
+    }
+
+    /// Puts a frame in RAM at each of `times` for what is on screen, of
+    /// `pixels` pixels that count as `bytes`, built from `deps`.
+    #[cfg(test)]
+    pub(crate) fn stuff(
+        &self,
+        times: impl Iterator<Item = Time>,
+        pixels: u32,
+        bytes: u64,
+        deps: impl Fn(Time) -> Vec<bae_render::Dependency>,
+    ) {
+        let mut state = self.shared.state.lock().unwrap();
+        let cache = &mut state.cache;
+        let scene = cache.scene.clone().expect("something is on screen");
+        for time in times {
+            let frame = Arc::new(RamFrame::of(pixels));
+            let deps = deps(time);
+            cache.ram.insert(scene.frame(time), frame, bytes, deps, 1);
+        }
+    }
+
+    /// The comps and resolutions whose frames are in RAM although not on
+    /// screen, the one shown last at the end, with how many each has.
+    #[cfg(test)]
+    pub(crate) fn kept_views(&self) -> Vec<(PrimPath, [u32; 2], usize)> {
+        self.shared.state.lock().unwrap().cache.kept.list()
+    }
+
     /// Frames in the RAM cache (the green bar), checked or waiting to be.
     #[cfg(test)]
     pub(crate) fn cached_in_ram(&self) -> usize {
@@ -1897,7 +1954,13 @@ impl PlaybackPreview {
 
 impl Drop for PlaybackPreview {
     fn drop(&mut self) {
-        self.shared.state.lock().unwrap().shutdown = true;
+        let mut state = self.shared.state.lock().unwrap();
+        state.shutdown = true;
+        // Another viewer may show the comp.
+        if let Some(view) = state.cache.scene.take() {
+            state.cache.put_aside(view);
+        }
+        drop(state);
         self.shared.changed.notify_all();
     }
 }
@@ -3129,6 +3192,51 @@ mod tests {
         // From outside, and in a loop shorter than a second.
         assert!(landmarks(-30, 0..100, 12, false, false).is_empty());
         assert_eq!(landmarks(3, 0..5, 12, false, true), [4, 0]);
+    }
+
+    /// Found by the ends of a few ranges, the frame to drop is the one that
+    /// ranks last of all: 300 caches with frames here and there.
+    #[test]
+    fn the_frame_playback_needs_last_is_found() {
+        let key = SceneKey {
+            revision: 0,
+            files: 0,
+            path: PrimPath::new("/comps/a").unwrap(),
+            resolution: [1; 2],
+            nested_switches: false,
+            display: 0,
+            scope_source: false,
+            sources: None,
+            effects: None,
+            float: false,
+        };
+        let mut random = 7u64;
+        let mut below = |n: i64| {
+            random = random.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (random >> 33) as i64 % n
+        };
+        for round in 0..300 {
+            let mut cache: FrameCache<()> = FrameCache::new(1 << 20);
+            for _ in 0..=below(12) {
+                cache.insert(key.frame(Time(below(40))), (), 1, vec![], 0);
+            }
+            let start = below(30);
+            let range = TimeRange::new(Time(start), Time(start + 1 + below(20)));
+            let order = PlayOrder {
+                at: Time(start + below(range.duration().0)),
+                range,
+                looping: below(2) == 0,
+            };
+            while cache.stats().entries > 0 {
+                let times = cache.cached_times(&key.path);
+                let rank = |t: &Time| order.rank(*t);
+                let last = order.last(&cache, &key).expect("there are frames");
+                let worst = times.iter().map(rank).max().unwrap();
+                assert_eq!(rank(&last.time), worst, "{round}: {order:?} {times:?}");
+                cache.remove(&last);
+            }
+            assert_eq!(order.last(&cache, &key), None);
+        }
     }
 
     #[test]

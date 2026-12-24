@@ -732,7 +732,7 @@ impl<T> FrameCache<T> {
     }
 
     /// The frames `edit` affects.
-    fn affected(&self, edit: &Edit) -> Vec<FrameKey> {
+    fn affected(&self, edit: &Edit<'_>) -> Vec<FrameKey> {
         if edit.changes.is_empty() {
             return Vec::new();
         }
@@ -876,7 +876,7 @@ impl<'a> Edit<'a> {
     }
 
     /// It changes the same frames as `other`.
-    fn same(&self, other: &Edit) -> bool {
+    fn same(&self, other: &Edit<'_>) -> bool {
         self.changes == other.changes && self.created == other.created
     }
 
@@ -1482,6 +1482,86 @@ mod tests {
             }])),
             5
         );
+    }
+
+    fn opacity(from: i64, to: i64) -> StageEvent {
+        event(vec![Change::AttrChanged {
+            path: p("/comps/main/layers/a"),
+            attr: "transform:opacity".into(),
+            range: TimeRange::new(Time::from_flicks(from), Time::from_flicks(to)),
+        }])
+    }
+
+    /// Edits told and compared with later change the same frames as at once,
+    /// however they come in between.
+    #[test]
+    fn frames_compared_with_edits_later_are_the_same_ones() {
+        let none = |_: &PrimPath| None;
+        for (first, second) in [((0, 150), (250, 350)), ((0, 10), (0, 10))] {
+            let edits = [first, second].map(|(from, to)| opacity(from, to));
+            let mut at_once = filled();
+            let mut later = filled();
+            for edit in &edits {
+                at_once.suspect_with(edit, none);
+                later.edited(&Edit::kept(edit, none));
+            }
+            // None is served before it was compared.
+            assert!((0..5).all(|i| !later.contains(&key(i * 100))));
+            later.check_frame(&key(300));
+            assert_eq!(later.contains(&key(300)), at_once.contains(&key(300)));
+            assert!(later.has_edits());
+            assert!(later.check(Duration::from_secs(9)) && !later.has_edits());
+            for t in (0..5).map(|i| i * 100) {
+                assert_eq!(later.contains(&key(t)), at_once.contains(&key(t)), "{t}");
+            }
+            assert_eq!(later.stats().bytes, at_once.stats().bytes);
+        }
+    }
+
+    /// The same edit again counts for the frames drawn after it was made
+    /// first.
+    #[test]
+    fn an_edit_made_twice_changes_the_frames_drawn_in_between() {
+        let mut cache = filled();
+        let edit = Edit::kept(&opacity(0, 150), |_| None);
+        cache.edited(&edit);
+        cache.insert(key(100), 1, 10, deps(100), 7);
+        assert!(cache.contains(&key(100)));
+        cache.edited(&edit);
+        assert!(!cache.contains(&key(100)));
+        cache.check(Duration::from_secs(9));
+        assert!(!cache.contains(&key(100)) && cache.contains(&key(0)));
+        // Found as it was: served, until the next edit.
+        assert_eq!(cache.suspect(&key(100)), Some(7));
+        cache.confirm(&key(100));
+        assert!(cache.contains(&key(100)));
+        cache.edited(&edit);
+        assert!(!cache.contains(&key(100)));
+    }
+
+    #[test]
+    fn frames_are_found_by_time_and_by_use() {
+        let mut cache = filled();
+        let other = FrameKey {
+            request: 1,
+            ..key(150)
+        };
+        cache.insert(other.clone(), 0, 10, deps(150), 0);
+        let times = |cache: &FrameCache<u32>, from: i64, to: i64| -> Vec<i64> {
+            let range = Time::from_flicks(from)..=Time::from_flicks(to);
+            cache.times(&key(0), range).map(|t| t.flicks()).collect()
+        };
+        assert_eq!(times(&cache, 50, 300), [100, 200, 300]);
+        assert!(times(&cache, 300, 50).is_empty());
+        assert_eq!(cache.cached_times(&p("/comps/main")).len(), 6);
+        cache.get(&key(0));
+        cache.remove(&key(200));
+        assert!(cache.drop_oldest() && !cache.contains(&key(100)));
+        assert_eq!(times(&cache, 0, 400), [0, 300, 400]);
+        let taken = cache.take_all();
+        assert_eq!((taken.bytes, taken.is_empty()), (40, false));
+        assert_eq!((cache.stats().bytes, cache.stats().entries), (0, 0));
+        assert!(!cache.drop_oldest() && !cache.contains(&other));
     }
 
     #[test]

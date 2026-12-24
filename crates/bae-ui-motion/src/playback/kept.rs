@@ -87,9 +87,13 @@ impl Kept {
     }
 
     /// Keeps the frames of a view that leaves the screen, told the edits up
-    /// to the version [`Kept::follow`] was called with last.
-    pub(super) fn put(&self, key: SceneKey, frames: RamFrames) {
+    /// to `key.revision`.
+    pub(super) fn put(&self, key: SceneKey, mut frames: RamFrames) {
         let mut views = self.views.lock().unwrap();
+        // (A viewer that closes may have been hidden while others went on.)
+        if key.revision != views.revision {
+            return ram::free(frames.take_all());
+        }
         // Two viewers showed the same: the one that has more.
         let same = views.list.iter().position(|v| v.key.same_view(&key));
         let other = same.and_then(|i| views.list.remove(i)).map(|v| v.frames);

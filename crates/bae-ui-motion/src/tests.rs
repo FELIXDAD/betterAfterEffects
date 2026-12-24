@@ -22,6 +22,7 @@ mod playback_4k;
 mod playback_expressions;
 mod playback_sequence;
 mod playback_survey;
+mod playback_views;
 mod playback_worker;
 mod track_survey;
 

@@ -145,6 +145,19 @@ fn clipboard_image(image: bae_gpu::transfer::ImageData) {
     }
 }
 
+/// The magnification of a comp that fits at `mag`: a little above a whole one
+/// (100 %, 50 %, 33.3 % …, 200 %), AE takes that. Measured in AE 26.2 by
+/// dragging the panel's edge: up to 1/32 above, from 100 % up 3/32 and from
+/// 200 % up twice that.
+fn fitted(mag: f32) -> f32 {
+    let (whole, above) = match mag {
+        ..1.0 => (1.0 / (1.0 / mag).ceil(), 1.0 / 32.0),
+        ..2.0 => (1.0, 3.0 / 32.0),
+        _ => (mag.floor(), 6.0 / 32.0),
+    };
+    if mag - whole < above { whole } else { mag }
+}
+
 /// The next zoom step above (`up`) or below `mag`.
 pub(crate) fn next_step(mag: f32, up: bool) -> Option<f32> {
     if up {
@@ -579,12 +592,11 @@ impl CompositionViewer {
             .min((area.height() - 8.0) / h)
             .max(0.01);
         // AE's Fit, or Fit up to 100% (the default).
-        let fit = if self.fit_all {
-            fit
-        } else {
-            fit.min(1.0 / ppp)
-        };
-        let scale = self.zoom.map_or(fit, |m| m / ppp);
+        let mag = self.zoom.unwrap_or_else(|| {
+            let most = if self.fit_all { f32::MAX } else { 1.0 };
+            fitted(fit * ppp).min(most)
+        });
+        let scale = mag / ppp;
         let origin = area.center() - vec2(w, h) * scale / 2.0 + self.pan;
         // At native size a fractional texture edge blends adjacent texels.
         let origin = if cfg!(target_os = "macos") && scale == 1.0 / ppp {
@@ -602,7 +614,7 @@ impl CompositionViewer {
                 point,
                 camera: None,
             },
-            scale * ppp,
+            mag,
         )
     }
 
@@ -3187,9 +3199,11 @@ pub(crate) fn comp_resolution(stage: &bae_model::Stage, comp: &PrimPath) -> u32 
 }
 
 /// The pixel step the viewer renders at: the comp's resolution, or on Auto the
-/// coarsest step the magnification hides (50 % → Half, 25 % → Quarter).
+/// coarsest step the magnification hides (50 % → Half, 25 % → Quarter). As in
+/// AE 26.2 to the last digit: 33.3 % from the menu is Third, a comp that fits
+/// at exactly a third is Half, one at a fifth Quarter.
 pub(crate) fn render_factor_auto(mag: f32) -> u32 {
-    (1.0 / mag.max(0.01) + 0.01).floor().max(1.0) as u32
+    (1.0 / f64::from(mag.max(0.01))).floor().max(1.0) as u32
 }
 
 /// The comp's resolution as pixel steps (horizontal, vertical).
