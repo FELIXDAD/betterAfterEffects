@@ -1,4 +1,4 @@
-cargo :    Compiling bae v0.1.0 (E:\05_Orca\betterAfterEffect\dev\apps\bae)
+cargo :    Compiling bae v0.1.0 (<repo>\apps\bae)
 所在位置 行:10 字符: 1
 + cargo build --release -p bae *> docs/test-reports/win5090/size-build. ...
 + ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
