@@ -1,0 +1,40 @@
+name: Full tests, split
+on:
+  push:
+    branches: ['release/*-split*']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: exact, args: '-p bae-effects --test cc_exact --test cc --test simulation --test ink' }
+          - { name: parts, args: '-p bae-effects --test frame_parts --test registry --test integer_range --test straight_inputs' }
+          - { name: half, args: '-p bae-effects --test reduced_resolution' }
+          - { name: pool, args: '-p bae-effects --test pool_reuse' }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: x86_64-pc-windows-msvc-build
+          save-if: false
+      - name: Test
+        env:
+          BAE_GPU_VALIDATION: '0'
+        run: cargo test --locked --no-fail-fast ${{ matrix.args }}
+
