@@ -2278,6 +2278,9 @@ impl Panel for CompositionViewer {
             .as_ref()
             .is_some_and(|g| g.preparing || g.playback.preparing());
         let awaited = self.gpu.as_ref().is_some_and(GpuPreview::awaits_picture);
+        if !(preparing || awaited) {
+            session.lock().artwork.picture_is_whole();
+        }
         if self.on_gpu || !(preparing || awaited) {
             let mut shapes = Vec::new();
             let to_screen = |p: DVec2| view.to_screen(p);

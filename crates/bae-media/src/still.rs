@@ -11,8 +11,10 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use half::f16;
+use parking_lot::Mutex;
 
 mod dpx;
 pub(crate) mod finite;
@@ -284,7 +286,65 @@ fn png_color(info: &png::Info<'_>) -> ColorInfo {
 }
 
 fn decode_png(path: &Path) -> Result<Decoded, MediaError> {
+    if let Some(written) = written(path) {
+        return Ok(written);
+    }
     decode_png_from(open_file(path)?, path)
+}
+
+/// A PNG that BAE wrote a moment ago, and its pixels.
+#[expect(
+    clippy::rc_buffer,
+    reason = "a frame has its pixels in a Vec, and this is one"
+)]
+struct Written {
+    source: u64,
+    size: [u32; 2],
+    pixels: Arc<Vec<u8>>,
+}
+
+static WRITTEN: Mutex<Vec<Written>> = Mutex::new(Vec::new());
+
+/// How long they are kept: the picture is on the screen long before.
+const KEPT: Duration = Duration::from_secs(10);
+
+/// BAE just wrote the PNG at `path`, and `pixels` (straight RGBA) are what is in it: for some
+/// seconds, whoever shows it gets them from here and does not decode the file.
+pub fn just_written(path: &Path, size: [u32; 2], pixels: Arc<Vec<u8>>) {
+    let source = crate::cache::source_id_for(path);
+    WRITTEN.lock().push(Written {
+        source,
+        size,
+        pixels,
+    });
+    let forget = move || {
+        std::thread::sleep(KEPT);
+        let old: Vec<_> = {
+            let mut all = WRITTEN.lock();
+            all.extract_if(.., |w| w.source == source).collect()
+        };
+        drop(old);
+    };
+    let thread = std::thread::Builder::new().name("forget pictures".into());
+    if thread.spawn(forget).is_err() {
+        WRITTEN.lock().clear();
+    }
+}
+
+/// The pixels of the PNG at `path`, if it is as [`just_written`].
+fn written(path: &Path) -> Option<Decoded> {
+    // (Nearly always there are none, and the file is not looked at.)
+    if WRITTEN.lock().is_empty() {
+        return None;
+    }
+    let source = crate::cache::source_id_for(path);
+    let (size, pixels) = {
+        let all = WRITTEN.lock();
+        let found = all.iter().find(|w| w.source == source)?;
+        (found.size, found.pixels.clone())
+    };
+    let pixels = Arc::unwrap_or_clone(pixels);
+    Some((size[0], size[1], PixelFormat::Rgba8, pixels))
 }
 
 /// Decodes one PNG (a file, or a QuickTime `png ` sample of `path`) to RGBA,

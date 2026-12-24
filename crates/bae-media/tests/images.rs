@@ -41,6 +41,30 @@ fn png_rgba8_straight_alpha() {
     assert_eq!(source.frame_at(Time::from_seconds(10.0)), 0);
 }
 
+/// A PNG that BAE just wrote is not decoded: its pixels are still there. Not once the file is another.
+#[test]
+fn a_png_that_was_just_written_is_not_decoded() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("written.png");
+    let decoded = || {
+        let frame = open(&path).decode_cpu(&FrameRequest::new(0)).unwrap();
+        assert_eq!(
+            (frame.format, frame.alpha),
+            (PixelFormat::Rgba8, AlphaMode::Straight)
+        );
+        ([frame.width, frame.height], frame.data)
+    };
+    write_png(&path, 1, 1, png::ColorType::Rgba, &[1, 2, 3, 4]);
+    // (Other pixels than the file's, to tell the two apart.)
+    let pixels = vec![5, 6, 7, 8];
+    bae_media::still::just_written(&path, [1, 1], pixels.clone().into());
+    assert_eq!(decoded(), ([1, 1], pixels.clone()));
+    assert_eq!(decoded(), ([1, 1], pixels), "whoever else shows it");
+    let other = [9; 16];
+    write_png(&path, 2, 2, png::ColorType::Rgba, &other);
+    assert_eq!(decoded(), ([2, 2], other.to_vec()));
+}
+
 #[test]
 fn png_gray16_palette_and_tags() {
     let dir = tempfile::tempdir().unwrap();

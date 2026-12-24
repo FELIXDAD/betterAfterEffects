@@ -152,7 +152,7 @@ def main():
             press(CTRL, ord("Z"))
             bae.settled(before + ["?"], 5)
 
-    case("pasted once it is there", 6.5, "yes")
+    case("pasted once it is there", 6.5, "yes, and read")
     case("pasted while it is fetched", 1.5, "under way")
     case("pasted at once", 0.0, "no|under way")
     case("only passed by", 0.0, "", comes=0)

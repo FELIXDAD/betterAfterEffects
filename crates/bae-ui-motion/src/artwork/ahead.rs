@@ -1,13 +1,15 @@
-//! What Illustrator copied, fetched before anybody pastes it. Illustrator makes its data only when a
-//! program asks for them, which takes a second for a large drawing; in front of BAE's window that
-//! time passes before the user presses the keys.
+//! What Illustrator copied, fetched and read before anybody pastes it. Illustrator makes its data only
+//! when a program asks for them, which takes a second for a large drawing, and reading images takes
+//! a tenth of one; in front of BAE's window that time passes before the user presses the keys.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use bae_interop_ai::{Copied, read_native};
 use parking_lot::{Condvar, Mutex};
 
 use super::Source;
+use super::pictures::{Packed, packed};
 
 /// The window is in front this long before anything is fetched: it may only be passed on the way to
 /// another one (Alt+Tab).
@@ -30,12 +32,45 @@ struct State {
     fetching: bool,
     /// The number of the copy that was fetched last, or found to be nothing to fetch.
     looked: Option<u64>,
-    fetched: Option<(u64, Vec<u8>)>,
+    fetched: Option<Fetched>,
+    reading: bool,
     /// Since when a window of BAE is in front.
     front: Option<Instant>,
     /// Rises whenever one comes to the front or leaves it, and with each paste: who waited to
     /// fetch something does not do it then.
     turn: u64,
+}
+
+/// Illustrator's data of the copy `of`.
+struct Fetched {
+    of: u64,
+    data: Vec<u8>,
+    read: Option<Read>,
+}
+
+/// What was made of them.
+pub(super) struct Read {
+    /// By [`read_native`].
+    pub copied: Result<Copied, String>,
+    pub packed: Packed,
+}
+
+/// Gives the memory of images back on a thread of its own: that takes Windows milliseconds.
+fn drop_aside<T: Send + 'static>(what: Option<T>) {
+    if let Some(what) = what {
+        let aside = std::thread::Builder::new().name("forget artwork".into());
+        let _ = aside.spawn(move || drop(what));
+    }
+}
+
+/// Ends the reading also where that panics: a paste waits for it.
+struct Reading<'a>(&'a Ahead);
+
+impl Drop for Reading<'_> {
+    fn drop(&mut self) {
+        self.0.state.lock().reading = false;
+        self.0.changed.notify_all();
+    }
 }
 
 impl Ahead {
@@ -72,6 +107,10 @@ impl Ahead {
             let mut state = self.state.lock();
             state.front = front.then(Instant::now);
             state.turn += 1;
+            // (The images in it take memory. They are read again when the window is back.)
+            let read = state.fetched.as_mut().filter(|_| !front);
+            let read = read.and_then(|f| f.read.take());
+            drop_aside(read);
             state.turn
         };
         if !front || !source.makes_what_is_asked_for() {
@@ -95,6 +134,9 @@ impl Ahead {
         }
         {
             let mut state = self.state.lock();
+            while state.reading {
+                self.changed.wait(&mut state);
+            }
             if state.turn != turn || state.fetching {
                 return;
             }
@@ -104,7 +146,7 @@ impl Ahead {
         let new = {
             let mut state = self.state.lock();
             // Another copy is there: this one is of no use to anybody.
-            state.fetched.take_if(|(of, _)| Some(*of) != now);
+            drop_aside(state.fetched.take_if(|f| Some(f.of) != now));
             artwork && now.is_some() && now != state.looked && now != state.own
         };
         let asked = Instant::now();
@@ -121,39 +163,80 @@ impl Ahead {
         let mut state = self.state.lock();
         if new {
             state.looked = fetched.as_ref().map(|(of, _)| *of).or(now);
-            state.fetched = fetched;
+            state.fetched = fetched.map(|(of, data)| Fetched {
+                of,
+                data,
+                read: None,
+            });
         }
         if std::mem::take(&mut state.copied_here) {
             state.own = number;
         }
         state.fetching = false;
+        let front = state.front.is_some();
+        let unread = state.fetched.take_if(|f| front && f.read.is_none());
+        state.reading = unread.is_some();
         self.changed.notify_all();
+        drop(state);
+        if let Some(unread) = unread {
+            self.read(unread);
+        }
     }
 
-    /// Illustrator's data for a paste, if they were fetched already or are being fetched: then it
-    /// waits for them. They are not kept after it, Windows has them now.
-    pub fn take(&self, source: &dyn Source) -> Option<Vec<u8>> {
+    /// Reads `fetched`, and gives it back; `state.reading` is on until then.
+    fn read(&self, mut fetched: Fetched) {
+        let reading = Reading(self);
+        let began = Instant::now();
+        let copied = read_native(&fetched.data);
+        let packed = copied.as_ref().map(packed).unwrap_or_default();
+        let ms = began.elapsed().as_millis();
+        tracing::info!("read what Illustrator copied before it is pasted: {ms} ms");
+        {
+            let mut state = self.state.lock();
+            // (Where the window left the front meanwhile, nobody keeps it.)
+            fetched.read = (state.front.is_some()).then_some(Read { copied, packed });
+            state.fetched = Some(fetched);
+        }
+        drop(reading);
+    }
+
+    /// Illustrator's data for a paste, and what was read of them, if they were fetched already or
+    /// are being fetched: then it waits for them. They are not kept after it, Windows has them now.
+    pub fn take(&self, source: &dyn Source) -> Option<(Vec<u8>, Option<Read>)> {
         let mut state = self.state.lock();
         // (Whoever still waits to fetch them comes too late.)
         state.turn += 1;
         let front = state.front.map(|since| since.elapsed().as_millis());
-        let (under_way, asked) = (state.fetching, Instant::now());
+        let (fetching, asked) = (state.fetching, Instant::now());
         while state.fetching {
+            self.changed.wait(&mut state);
+        }
+        let reading = state.reading;
+        while state.reading {
             self.changed.wait(&mut state);
         }
         let fetched = state.fetched.take();
         drop(state);
-        let data = fetched.filter(|(of, _)| source.sequence() == Some(*of));
-        let how = match (&data, under_way) {
-            (None, _) => "no".to_owned(),
-            (Some(_), false) => "yes".to_owned(),
-            (Some(_), true) => format!("under way, {} ms more", asked.elapsed().as_millis()),
+        let fetched = fetched.filter(|f| source.sequence() == Some(f.of));
+        let ms = asked.elapsed().as_millis();
+        let how = match &fetched {
+            None => "no".to_owned(),
+            Some(_) if fetching => format!("under way, {ms} ms more"),
+            Some(_) if reading => format!("yes, read {ms} ms later"),
+            Some(f) if f.read.is_some() => "yes, and read".to_owned(),
+            Some(_) => "yes".to_owned(),
         };
         let front = front.map_or("?".to_owned(), |ms| ms.to_string());
         tracing::info!(
             "Paste: {front} ms after the window came to the front, fetched before: {how}"
         );
-        data.map(|(_, data)| data)
+        fetched.map(|f| (f.data, f.read))
+    }
+
+    #[cfg(test)]
+    pub fn is_read(&self) -> bool {
+        let state = self.state.lock();
+        state.fetched.as_ref().is_some_and(|f| f.read.is_some())
     }
 
     /// The copy `of` was read for a paste: it is not fetched again.
