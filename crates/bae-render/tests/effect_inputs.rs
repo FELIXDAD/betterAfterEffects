@@ -13,6 +13,7 @@ use bae_render::graph::CompFrames;
 use bae_render::{
     Effect, EffectParams, EncodeContext, GpuImage, IRect, LayerContent, MaskMode, OutputAlpha,
     RenderComp, RenderEffect, RenderError, RenderLayer, RenderMask, RenderRequest, Renderer,
+    TrackMatte, TrackMatteMode,
 };
 
 fn gpu() -> Option<Arc<GpuContext>> {
@@ -668,6 +669,8 @@ struct Starts(
     EffectDef,
     Arc<std::sync::Mutex<(u32, Vec<Time>)>>,
     std::sync::Mutex<Vec<(Time, Option<IRect>)>>,
+    /// Its layer is a matte.
+    bool,
 );
 
 impl Effect for Starts {
@@ -704,7 +707,10 @@ impl Effect for Starts {
         seen.0 += 1;
         let mut asked = self.2.lock().unwrap();
         for (_, then) in asked.iter().filter(|(t, _)| *t == params.comp_time) {
-            assert!(then.is_some() && *then == params.asked, "{then:?}");
+            let (then, asked) = (then.unwrap(), params.asked.unwrap());
+            // Where the layer it cuts will be nobody says: there is some around it.
+            assert!(then.contains(&asked), "{then:?} {asked:?}");
+            assert!(self.3 || then == asked, "{then:?} {asked:?}");
         }
         for (time, before) in self.starts_ahead(params) {
             let i = params.history.iter().position(|(t, _)| *t == time);
@@ -720,6 +726,8 @@ impl Effect for Starts {
 /// A layer that stands still, or changes its colour and moves in every frame.
 struct Coming {
     changes: bool,
+    /// It is the matte of another one that moves.
+    matte: bool,
     next: Vec<Time>,
 }
 
@@ -740,6 +748,22 @@ impl Coming {
         if self.changes {
             let moves = glam::DVec2::new(3.0 * time.as_seconds(), 1.0);
             comp.layers[0].transform = glam::DAffine2::from_translation(moves);
+        }
+        if self.matte {
+            comp.layers[0].visible = false;
+            let user = &mut comp.layers[1];
+            (user.visible, user.masks) = (true, Vec::new());
+            user.content = LayerContent::Solid {
+                color: RED,
+                width: 24,
+                height: 16,
+            };
+            let moves = glam::DVec2::new(3.0 * time.as_seconds(), 1.0);
+            user.transform = glam::DAffine2::from_translation(moves);
+            user.track_matte = Some(TrackMatte {
+                layer: 0,
+                mode: TrackMatteMode::Alpha,
+            });
         }
         comp.time = time;
         comp
@@ -764,14 +788,16 @@ impl CompFrames for Coming {
 fn frames_started_ahead_are_not_part_of_the_picture() {
     let Some(gpu) = gpu() else { return };
     let second = |n: u32| Time::from_seconds(f64::from(n));
-    for (changes, rendered) in [(false, 1), (true, 3)] {
+    for (changes, matte, rendered) in [(false, false, 1), (true, false, 3), (true, true, 3)] {
         let mut r = renderer(Arc::clone(&gpu));
         let seen = Arc::default();
-        let starts = Starts(def("test.starts"), Arc::clone(&seen), Default::default());
+        let asked = Default::default();
+        let starts = Starts(def("test.starts"), Arc::clone(&seen), asked, matte);
         r.effects_mut().register(Arc::new(starts));
         for n in 1..=3 {
             let mut coming = Coming {
                 changes,
+                matte,
                 next: vec![second(n + 1), second(n + 2)],
             };
             let comp = coming.at(second(n));

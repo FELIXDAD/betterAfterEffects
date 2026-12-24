@@ -3788,15 +3788,13 @@ impl Builder<'_, '_> {
             None => asks.then(|| asked_for_in_3d(&content_rect, scale)),
         };
         // A matte is drawn where the layer it cuts is, which may move until then.
+        let is_matte = visiting.first().is_some_and(|first| *first != index);
         let asked_then = asked_then.map(|asked| {
             let Rect { x0, y0, x1, y1 } = comp.rect();
             let around = 0.1 * (x1 - x0).max(y1 - y0) / scale;
-            match visiting.is_empty() {
-                true => asked,
-                false => AskedThen {
-                    canvas: canvas.inflate(around as i32),
-                    ..asked
-                },
+            AskedThen {
+                canvas: canvas.inflate(if is_matte { around as i32 } else { 0 }),
+                ..asked
             }
         });
         // Effects: bounds forward in the filter input grid.
