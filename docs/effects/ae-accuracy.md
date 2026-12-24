@@ -14,10 +14,10 @@
 
 | 状态 | 个数 |
 |---|---:|
-| 有对照，一致（最大差 ≤ 2） | 57 |
+| 有对照，一致（最大差 ≤ 2） | 59 |
 | 有对照，有偏差 | 53 |
 | 有实现，没对照过 | 179 |
-| BAE 没有 | 10 |
+| BAE 没有 | 8 |
 
 ## 修复顺序
 
@@ -72,7 +72,7 @@ Checkbox Control（960）和 Slider Control（342）只有参数，已一致。
 
 之后：IDentifier（AE 的选择记录要在界面里选一次才能知道格式）→ CycoreFX 其余效果 → 其余有偏差和没对照过的效果。
 
-BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓；其余 7 个按常用程度依次补上：Camera-Shake Deblur、PS Arbitrary Map、Reshape、Smear、Inner/Outer Key、HDR Compander、HDR Highlight Compression。
+BAE 没有的 8 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓；其余 5 个按常用程度依次补上：Camera-Shake Deblur、PS Arbitrary Map、Reshape、Smear、Inner/Outer Key。
 
 ## 清单
 
@@ -486,8 +486,8 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Cineon Converter | `ADBE Cineon Converter2` | Rust | 有对照 43 组，平均差 ≤ 1.0，多数最大差 1（高光滤除较大时白场附近差 7–16） |
 | Color Profile Converter | `ADBE ProfileToProfile` | Rust | 有实现，没对照 |
 | Grow Bounds | `ADBE GROW BOUNDS` | Rust | 有实现，没对照 |
-| HDR Compander | `ADBE Compander` | — | 没有 |
-| HDR Highlight Compression | `ADBE HDR ToneMap` | — | 没有 |
+| HDR Compander | `ADBE Compander` | 声明式（逐像素） | 有对照 154 组（8、32 bpc），每组 38 种颜色，最大差 1.0 / 平均差 0.09（一致） |
+| HDR Highlight Compression | `ADBE HDR ToneMap` | 声明式（逐像素） | 有对照 186 组（8、32 bpc），每组 38 种颜色，最亮到白的 64 倍，最大差 1.3 / 平均差 0.11（一致）；线性工作空间没对照 |
 
 ## Cryptomatte 对照
 
