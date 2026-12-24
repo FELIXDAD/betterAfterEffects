@@ -60,6 +60,10 @@ pub(crate) struct Render {
     /// Frame Blending, the same.
     #[serde(default = "checked", with = "switch_use")]
     pub frame_blending: SwitchUse,
+    /// Quality, Effects, Solo Switches and Guide Layers; older templates: Best
+    /// Settings.
+    #[serde(default = "best", with = "layer_uses")]
+    pub layers: LayerSwitchUse,
     /// Use this frame rate; `None`: the comp's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame_rate: Option<FrameRate>,
@@ -69,6 +73,58 @@ pub(crate) struct Render {
 
 fn checked() -> SwitchUse {
     SwitchUse::Checked
+}
+
+fn best() -> LayerSwitchUse {
+    LayerSwitchUse::BEST
+}
+
+/// [`LayerSwitchUse`] in template files, in the words of [`SwitchUse`]'s.
+mod layer_uses {
+    use super::LayerSwitchUse;
+    use bae_anim::LayerQuality;
+    use bae_render::SwitchUse;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    struct Saved {
+        quality: String,
+        #[serde(with = "super::switch_use")]
+        effects: SwitchUse,
+        solo: bool,
+        guides: bool,
+    }
+
+    pub fn serialize<S: Serializer>(v: &LayerSwitchUse, s: S) -> Result<S::Ok, S::Error> {
+        let saved = Saved {
+            quality: v.quality.map_or("current", LayerQuality::as_str).into(),
+            effects: v.effects,
+            solo: v.solo,
+            guides: v.guides,
+        };
+        saved.serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<LayerSwitchUse, D::Error> {
+        let saved = Saved::deserialize(d)?;
+        let quality = saved.quality.as_str();
+        Ok(LayerSwitchUse {
+            quality: (quality != "current").then(|| LayerQuality::from_token(Some(quality))),
+            effects: saved.effects,
+            solo: saved.solo,
+            guides: saved.guides,
+        })
+    }
+}
+
+/// What a built-in template has where its motion blur and frame blending are
+/// `switches` (AE 26.2.1).
+fn layers_of(switches: SwitchUse) -> LayerSwitchUse {
+    match switches {
+        SwitchUse::Current => LayerSwitchUse::CURRENT,
+        SwitchUse::Checked => LayerSwitchUse::BEST,
+        SwitchUse::Off => LayerSwitchUse::DRAFT,
+    }
 }
 
 /// [`SwitchUse`] in template files: `current`, `checked`, `off`.
@@ -130,6 +186,7 @@ impl Render {
             proxy_use: item.proxy_use,
             motion_blur: item.motion_blur,
             frame_blending: item.frame_blending,
+            layers: item.layers,
             frame_rate: item.frame_rate,
             skip_existing: item.skip_existing,
         }
@@ -141,6 +198,7 @@ impl Render {
         item.proxy_use = self.proxy_use;
         item.motion_blur = self.motion_blur;
         item.frame_blending = self.frame_blending;
+        item.layers = self.layers;
         item.frame_rate = self.frame_rate;
         item.skip_existing = self.skip_existing;
     }
@@ -407,8 +465,9 @@ pub(super) fn render_name<'a>(
                     && !settings.skip_existing
                     && *resolution == Some(settings.resolution)
                     && *proxies == settings.proxy_use
-                    && [settings.motion_blur, settings.frame_blending] == [*switches; 2])
-                    .then(|| tr(name))
+                    && [settings.motion_blur, settings.frame_blending] == [*switches; 2]
+                    && settings.layers == layers_of(*switches))
+                .then(|| tr(name))
             })
     })
 }
@@ -451,6 +510,7 @@ pub(super) fn apply_render(
         proxy_use,
         motion_blur: switches,
         frame_blending: switches,
+        layers: layers_of(switches),
         frame_rate: None,
         skip_existing: false,
     }

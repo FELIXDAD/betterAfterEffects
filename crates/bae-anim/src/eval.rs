@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use bae_model::{
-    AttrSpec, BezierPath, FrameRate, LayerKind, PrimPath, PrimType, PrimView, Stage, StageEvent,
-    Time, Value,
+    AttrSpec, BezierPath, FrameRate, LayerKind, PrimPath, PrimType, PrimView, SoloGroup, Stage,
+    StageEvent, Time, Value,
 };
 use glam::{DMat4, DVec3, DVec4};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -2093,10 +2093,18 @@ impl CompiledComp {
         let mut kept = reuse.unwrap_or_default();
         kept.resize_with(n, || None);
         let sampled: Vec<bool> = kept.iter().map(Option::is_none).collect();
-        let video_solo = self
-            .layers
-            .iter()
-            .any(|l| l.switches.solo && l.switches.enabled && l.kind != LayerKind::Audio);
+        // The kinds of layers one is soloed among.
+        let mut soloed: Vec<SoloGroup> = Vec::new();
+        for l in &self.layers {
+            let group = l.kind.solo_group();
+            if l.switches.solo && l.switches.enabled && !soloed.contains(&group) {
+                soloed.push(group);
+            }
+        }
+        let shown = |l: &CompiledLayer, active: bool| {
+            let solo = l.switches.solo || !soloed.contains(&l.kind.solo_group());
+            l.switches.enabled && active && solo
+        };
 
         // Expressions: memoise them first so long chains stay shallow (see
         // warm_up). Fast-path ones read only their own property: no chains.
@@ -2142,8 +2150,7 @@ impl CompiledComp {
                     l.track_matte = layer.track_matte;
                     l.track_matte_layer = layer.track_matte_layer;
                     // As sampled: the later passes work the rest out again.
-                    l.visible =
-                        layer.switches.enabled && l.active && (!video_solo || layer.switches.solo);
+                    l.visible = shown(layer, l.active);
                     l.transform.auto_orient = AutoOrientRotation::None;
                     l.local_matrix = DMat4::IDENTITY;
                     l.world_matrix = DMat4::IDENTITY;
@@ -2164,8 +2171,7 @@ impl CompiledComp {
                     js,
                 };
                 let active = layer.timing.is_active(frame);
-                let visible =
-                    layer.switches.enabled && active && (!video_solo || layer.switches.solo);
+                let visible = shown(layer, active);
                 let tf = sample_transform(layer, &cx);
                 EvaluatedLayer {
                     path: layer.path.clone(),
@@ -2259,7 +2265,7 @@ impl CompiledComp {
         let mut world: Vec<Option<DMat4>> = vec![None; n];
         let camera = out
             .iter()
-            .position(|l| l.kind == LayerKind::Camera && l.switches.enabled && l.active);
+            .position(|l| l.kind == LayerKind::Camera && l.visible);
         let is_cam_or_light =
             |i: &usize| matches!(self.layers[*i].kind, LayerKind::Camera | LayerKind::Light);
         let order: Vec<usize> = (0..n)

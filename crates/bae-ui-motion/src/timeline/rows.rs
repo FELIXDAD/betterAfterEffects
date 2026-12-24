@@ -134,10 +134,11 @@ impl TimelinePanel {
                     if !cols.visible(Column::Av) {
                         break;
                     }
-                    if !switches::has_switch(stage, layer, attr) {
+                    if !self.around.has_switch(stage, layer, attr) {
                         continue;
                     }
                     let on = bool_attr(stage, layer, attr);
+                    let hidden = attr == "enabled" && self.around.hides(stage, layer);
                     self.switch_cell(
                         ui,
                         switch_input,
@@ -150,6 +151,7 @@ impl TimelinePanel {
                         icon,
                         on.into(),
                         locked,
+                        hidden,
                     );
                 }
                 let p = ui.painter();
@@ -421,6 +423,7 @@ impl TimelinePanel {
                             icon,
                             on,
                             locked,
+                            false,
                         )
                     };
                     let kind = query::layer_kind(stage, layer);
@@ -493,11 +496,8 @@ impl TimelinePanel {
                         cell(sw(3), "effects_enabled", Icon::Fx, on.into());
                     }
                     if switches::has_switch(stage, layer, "quality") {
-                        let draft = stage
-                            .prim(layer)
-                            .and_then(|v| query::static_value(&v, "quality"))
-                            .is_some_and(|v| v.as_str() == Some("draft"));
-                        cell(sw(2), "quality", Icon::Quality, (!draft).into());
+                        let quality = switches::quality_of(stage, layer);
+                        cell(sw(2), "quality", Icon::Quality, quality);
                     }
                 }
                 // Modes: Mode, T, Track Matte (empty for cameras and lights, as in AE).

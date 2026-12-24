@@ -4,10 +4,11 @@
 //! inside a [`Transaction`] so it is one undo step. `bae-agent` exposes the registry
 //! as MCP tools; menus and shortcuts bind to command IDs.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use indexmap::IndexMap;
-use schemars::JsonSchema;
+use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -117,6 +118,43 @@ impl<C: Command> DynCommand for Typed<C> {
     }
 }
 
+/// What [`CommandRegistry::register_owned`] does for every command alike, compiled once and
+/// not for each of them.
+#[inline(never)]
+fn command_info(
+    [id, title, description]: [&str; 3],
+    params_schema: Schema,
+    owner: Option<&str>,
+) -> CommandInfo {
+    CommandInfo {
+        id: id.to_owned(),
+        title: title.to_owned(),
+        description: description.to_owned(),
+        params_schema: serde_json::to_value(params_schema).expect("schema serializes"),
+        owner: owner.map(str::to_owned),
+    }
+}
+
+/// `schemars::schema_for!` a type that has these as its [`JsonSchema`].
+#[inline(never)]
+fn root_schema(name: fn() -> Cow<'static, str>, of: fn(&mut SchemaGenerator) -> Schema) -> Schema {
+    let mut generator = SchemaGenerator::default();
+    let mut schema = of(&mut generator);
+    let object = schema.ensure_object();
+    object.entry("title").or_insert_with(|| name().into());
+    if let Some(meta) = generator.settings().meta_schema.as_deref() {
+        object.insert("$schema".to_owned(), meta.into());
+    }
+    let definitions = generator.take_definitions(false);
+    if !definitions.is_empty() {
+        object.insert("$defs".to_owned(), definitions.into());
+    }
+    for transform in generator.transforms_mut() {
+        transform.transform(&mut schema);
+    }
+    schema
+}
+
 /// All registered commands, in registration order.
 #[derive(Default)]
 pub struct CommandRegistry {
@@ -151,14 +189,9 @@ impl CommandRegistry {
         cmd: C,
         owner: Option<&str>,
     ) -> Result<(), CommandError> {
-        let schema = schemars::schema_for!(C::Params);
-        let info = CommandInfo {
-            id: C::ID.to_owned(),
-            title: C::TITLE.to_owned(),
-            description: C::DESCRIPTION.to_owned(),
-            params_schema: serde_json::to_value(schema).expect("schema serializes"),
-            owner: owner.map(str::to_owned),
-        };
+        let text = [C::ID, C::TITLE, C::DESCRIPTION];
+        let schema = root_schema(C::Params::schema_name, C::Params::json_schema);
+        let info = command_info(text, schema, owner);
         self.register_dyn(Arc::new(Typed { cmd, info }))
     }
 

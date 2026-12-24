@@ -58,7 +58,6 @@ struct SceneKey {
     files: u64,
     path: PrimPath,
     resolution: [u32; 2],
-    nested_switches: bool,
     /// The display transform (cached frames are display-converted).
     display: u64,
     scope_source: bool,
@@ -77,7 +76,6 @@ impl SceneKey {
             comp: self.path.clone(),
             time,
             request: (u64::from(self.resolution[0]) | (u64::from(self.resolution[1]) << 32))
-                ^ (u64::from(self.nested_switches) << 63)
                 ^ (u64::from(self.float) << 62)
                 ^ self.display.rotate_left(40),
         }
@@ -98,9 +96,6 @@ impl SceneKey {
         if self.resolution != old.resolution {
             what.push("resolution");
         }
-        if self.nested_switches != old.nested_switches {
-            what.push("nested switches");
-        }
         if self.display != old.display {
             what.push("display transform");
         }
@@ -120,7 +115,6 @@ impl SceneKey {
         self.path == other.path
             && self.files == other.files
             && self.resolution == other.resolution
-            && self.nested_switches == other.nested_switches
             && self.display == other.display
             && self.scope_source == other.scope_source
             && self.sources == other.sources
@@ -1600,8 +1594,6 @@ impl PlaybackPreview {
             files: files.generation,
             path: path.clone(),
             resolution,
-            nested_switches: crate::prefs::current(resources)
-                .bool("composition.switches_affect_nested_comps"),
             display: match float {
                 true => crate::display_color::current_extended().map_or(0, |c| c.0),
                 false => crate::display_color::current().0,
@@ -3585,7 +3577,6 @@ mod tests {
             files: 0,
             path: PrimPath::new("/comps/c").unwrap(),
             resolution: [1, 1],
-            nested_switches: false,
             display: 7,
             scope_source: false,
             sources: None,

@@ -531,7 +531,7 @@ impl Sublayer {
 
     /// Takes the mirror from `bytes` if it shows this document's version.
     fn load_mirror(&mut self, bytes: &[u8]) -> bool {
-        let Ok(file) = serde_json::from_slice::<MirrorFile>(bytes) else {
+        let Ok(file) = crate::read_json::<MirrorFile>(bytes) else {
             return false;
         };
         // Compared as version vectors: their encoding lists peers in hash map

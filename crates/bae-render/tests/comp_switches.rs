@@ -68,11 +68,10 @@ impl Nest {
     }
 
     /// Frame `frame` of the outer comp, in 8-bit RGBA.
-    fn draw(&self, r: &mut Renderer, frame: i64, set: [SwitchUse; 2], nested: bool) -> Vec<u8> {
+    fn draw(&self, r: &mut Renderer, frame: i64, set: [SwitchUse; 2]) -> Vec<u8> {
         let mut eval = AnimEvaluator::new(None);
         eval.set_motion_blur(set[0]);
         eval.set_frame_blending(set[1]);
-        eval.set_nested_switches(nested);
         let time = FPS.frame_to_time(frame);
         let rc = eval.evaluate(self.b.stage(), &self.outer, time).unwrap();
         let frame = r.render_frame(&rc, &RenderRequest::default()).unwrap();
@@ -124,15 +123,13 @@ fn motion_blur_through_nested_comps_is_as_in_ae() {
                     SwitchUse::Current if collapsed => outer,
                     SwitchUse::Current => inner,
                 };
-                for nested in [true, false] {
-                    let got = wide(&n.draw(&mut r, 1, [set, SwitchUse::Current], nested), 200);
-                    let ae = if blurs { blurred } else { SHARP };
-                    assert!(
-                        got.abs_diff(ae) <= usize::from(blurs) * 3,
-                        "collapsed {collapsed}, comps {outer} {middle} {inner}, layers {layers}, \
-                         {set:?}, preference {nested}: {got}, AE {ae}"
-                    );
-                }
+                let got = wide(&n.draw(&mut r, 1, [set, SwitchUse::Current]), 200);
+                let ae = if blurs { blurred } else { SHARP };
+                assert!(
+                    got.abs_diff(ae) <= usize::from(blurs) * 3,
+                    "collapsed {collapsed}, comps {outer} {middle} {inner}, layers {layers}, \
+                     {set:?}: {got}, AE {ae}"
+                );
             }
         }
     }
@@ -145,7 +142,7 @@ fn motion_blur_through_nested_comps_is_as_in_ae() {
     );
     for collapsed in [false, true] {
         n.collapse(collapsed);
-        let got = USES.map(|set| wide(&n.draw(&mut r, 1, [set; 2], true), 200));
+        let got = USES.map(|set| wide(&n.draw(&mut r, 1, [set; 2]), 200));
         assert_eq!(got, [SHARP; 3], "collapsed {collapsed}");
     }
 }
@@ -186,7 +183,7 @@ fn masks_blur_by_the_same_comp_as_layers() {
                     [Value::Bool(false), Value::Bool(false)],
                 );
                 let on = blurs && if collapsed { outer } else { inner };
-                let got = wide(&n.draw(&mut r, 1, [SwitchUse::Current; 2], true), 200);
+                let got = wide(&n.draw(&mut r, 1, [SwitchUse::Current; 2]), 200);
                 let ae = if on { blurred } else { SHARP };
                 assert!(
                     got.abs_diff(ae) <= usize::from(on) * 3,
@@ -243,8 +240,7 @@ fn frame_blending_through_nested_comps_is_as_in_ae() {
                         SwitchUse::Current if collapsed => outer,
                         SwitchUse::Current => inner,
                     };
-                let got =
-                    n.draw(&mut r, 8, [SwitchUse::Current, set], case % 3 > 0)[(20 * 40 + 20) * 4];
+                let got = n.draw(&mut r, 8, [SwitchUse::Current, set])[(20 * 40 + 20) * 4];
                 // A third of the way from 40 to 60.
                 let ae = if blends { 46 } else { 40 };
                 assert!(

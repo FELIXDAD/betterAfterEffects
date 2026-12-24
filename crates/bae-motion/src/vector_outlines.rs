@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 use crate::query;
-use crate::text_outlines::{OutlinesOutput, hide, outlines_shape_layer};
+use crate::text_outlines::{OutlinesOutput, outlines_shape_layer};
 use crate::util::{child, create, ensure_unlocked, fail, set};
 
 /// The vector footage item `layer` shows, if any.
@@ -96,7 +96,7 @@ impl Command for CreateShapesFromVectorLayer {
             }
             bae_interop_ai::write_vector_contents(tx, artboard, &contents)
                 .map_err(|e| fail(e.to_string()))?;
-            hide(tx, layer)?;
+            crate::layer::hide(tx, layer)?;
             layers.push(shape);
         }
         if layers.is_empty() {

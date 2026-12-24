@@ -8,7 +8,9 @@ use std::collections::HashSet;
 
 use bae_anim::LayerTiming;
 use bae_model::schema::attr_def;
-use bae_model::{AttrSpec, FrameRate, PrimPath, PrimType, PrimView, Stage, Time, TimeRange, Value};
+use bae_model::{
+    AttrSpec, FrameRate, PrimPath, PrimType, PrimView, SoloGroup, Stage, Time, TimeRange, Value,
+};
 
 /// Folder new comps go into when no parent is given (the convention used by
 /// importers, fixtures and the agent guide: `/comps/<name>`).
@@ -212,6 +214,86 @@ pub fn with_nested_comps(stage: &Stage, comp: &PrimPath) -> Vec<PrimPath> {
         all.extend(new);
     }
     all
+}
+
+/// Whether `layer` has a sound to switch on: its footage has one, or a layer
+/// heard in the comp it shows.
+pub fn has_sound(stage: &Stage, layer: &PrimPath) -> bool {
+    // The comp it shows, else whether it has one.
+    let of = |layer: &PrimPath| match layer_kind(stage, layer).as_deref() {
+        Some("audio") => Err(true),
+        Some("footage") => {
+            let source = stage.prim(layer).and_then(|v| v.value("source"));
+            let item = source.and_then(Value::as_prim_ref);
+            let sound = item.and_then(|item| stage.prim(item)?.value("has_audio")?.as_bool());
+            Err(sound == Some(true))
+        }
+        Some("pre_comp") => precomp_source(stage, layer).ok_or(false),
+        Some("camera" | "light") => Err(false),
+        // Any other with a Tone on it.
+        _ => Err(crate::effect::effects_of(stage, layer).iter().any(|e| {
+            let name = stage
+                .prim(e)
+                .and_then(|e| e.value("match_name")?.as_str().map(str::to_owned));
+            name.as_deref() == Some("ADBE Aud Tone")
+        })),
+    };
+    // (A comp may be in another many times.)
+    let mut comps = match of(layer) {
+        Ok(comp) => vec![comp],
+        Err(sound) => return sound,
+    };
+    let mut seen: HashSet<PrimPath> = comps.iter().cloned().collect();
+    while let Some(comp) = comps.pop() {
+        for l in comp_layers(stage, &comp) {
+            if !layer_switch(stage, &l, "audio_enabled", true) {
+                continue;
+            }
+            match of(&l) {
+                Err(true) => return true,
+                Err(false) => {}
+                Ok(comp) => {
+                    if seen.insert(comp.clone()) {
+                        comps.push(comp);
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+/// The switch `attr` of `layer`, `default` where it was never set.
+fn layer_switch(stage: &Stage, layer: &PrimPath, attr: &str, default: bool) -> bool {
+    let value = stage.prim(layer).and_then(|v| static_value(&v, attr));
+    value.and_then(|v| v.as_bool()).unwrap_or(default)
+}
+
+/// Whether anything of `layer` is on: its picture (a light's or camera's work)
+/// or its sound. One that is all off cannot be soloed (AE 26.2.1).
+pub fn is_on(stage: &Stage, layer: &PrimPath) -> bool {
+    let picture = layer_kind(stage, layer).as_deref() != Some("audio");
+    (picture && layer_switch(stage, layer, "enabled", true))
+        || (layer_switch(stage, layer, "audio_enabled", true) && has_sound(stage, layer))
+}
+
+/// The groups of `comp`'s layers one is soloed in.
+pub fn soloed_groups(stage: &Stage, comp: &PrimPath) -> HashSet<SoloGroup> {
+    let layers = comp_layers(stage, comp).into_iter();
+    layers
+        .filter(|l| layer_switch(stage, l, "solo", false) && is_on(stage, l))
+        .map(|l| solo_group(stage, &l))
+        .collect()
+}
+
+/// The group the layer's solo switch counts in.
+pub fn solo_group(stage: &Stage, layer: &PrimPath) -> SoloGroup {
+    match layer_kind(stage, layer).as_deref() {
+        Some("camera") => SoloGroup::Camera,
+        Some("light") => SoloGroup::Light,
+        Some("audio") => SoloGroup::Sound,
+        _ => SoloGroup::Picture,
+    }
 }
 
 /// The composition opened by double-clicking this pre-comp layer.

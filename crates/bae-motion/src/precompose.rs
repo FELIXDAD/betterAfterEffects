@@ -16,7 +16,9 @@
 use std::collections::BTreeMap;
 
 use bae_model::commands::move_everywhere;
-use bae_model::{Command, CommandError, LayerKind, PrimPath, Stage, Time, Transaction, Value};
+use bae_model::{
+    Command, CommandError, LayerKind, PrimPath, SoloGroup, Stage, Time, Transaction, Value,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -417,6 +419,7 @@ impl Command for Precompose {
                 set(tx, l, "out_point", Value::Time(out))?;
             }
         }
+        let solo = query::soloed_groups(tx.stage(), &comp).contains(&SoloGroup::Picture);
         let created = new_comp(tx, info.width, info.height, duration)?;
         let top = layers[0].0;
         let mut moved = BTreeMap::new();
@@ -459,6 +462,10 @@ impl Command for Precompose {
         params.index = Some(top);
         params.name = Some(name);
         let out = CreateLayer.run(tx, params)?;
+        // (The soloed one may be among those inside, where it stays soloed.)
+        if solo {
+            set(tx, &out.path, "solo", Value::Bool(true))?;
+        }
         // It lies like the comp: they stay where they are.
         for l in &children {
             tx.allow_locked(|tx| set(tx, l, "parent", Value::PrimRef(out.path.clone())))?;

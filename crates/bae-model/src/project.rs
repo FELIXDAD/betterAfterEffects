@@ -43,7 +43,7 @@ use contents::Origin;
 pub use contents::{
     ProjectContents, Saved, SideDocs, SideFolder, Upgrade, WriteJob, files_not_in, write_side_docs,
 };
-pub use tail::{ProjectZip, SavingLock, write_at_end_from};
+pub use tail::{ProjectZip, SavingLock, open_zip, write_at_end_from};
 
 /// `format` value of `project.json`.
 pub const PROJECT_FORMAT: &str = "bae.project";
@@ -184,8 +184,7 @@ impl Default for ProjectManifest {
 
 /// Parse `project.json`, running migrations from older versions.
 pub fn parse_manifest(bytes: &[u8]) -> Result<ProjectManifest, ProjectError> {
-    let json: Json =
-        serde_json::from_slice(bytes).map_err(|e| ProjectError::Manifest(e.to_string()))?;
+    let json: Json = crate::read_json(bytes).map_err(|e| ProjectError::Manifest(e.to_string()))?;
     let json = migrate(json, MIGRATIONS)?;
     serde_json::from_value(json).map_err(|e| ProjectError::Manifest(e.to_string()))
 }

@@ -229,6 +229,7 @@ impl Builder<'_, '_> {
             preserve_transparency: false,
             matte: None,
             mask: None,
+            hard_mask: false,
             bounds,
             content: Rect::new(
                 f64::from(bounds.x0) * scale,

@@ -14,14 +14,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
+use bae_anim::LayerQuality;
 use bae_app::{Registry, Resources};
 use bae_gpu::GpuContext;
 use bae_model::{FrameRate, PrimPath, Stage, Time};
 use bae_motion::query::CompInfo;
 use bae_platform::disk::WriteProblem;
 use bae_render::{
-    AnimEvaluator, ExportAlpha, ExportFormat, ExportJob, ExportSettings, ProxyUse, RenderError,
-    RenderPurpose, RenderRequest, Renderer, RendererConfig, SourceProvider, SwitchUse,
+    AnimEvaluator, ExportAlpha, ExportFormat, ExportJob, ExportSettings, LayerSwitchUse, ProxyUse,
+    RenderError, RenderPurpose, RenderRequest, Renderer, RendererConfig, SourceProvider, SwitchUse,
     existing_files, export_frames,
 };
 use bae_ui::Accessible as _;
@@ -101,6 +102,29 @@ pub(crate) const SWITCH_USES: [(SwitchUse, &str); 3] = [
     (SwitchUse::Checked, "On for Checked Layers"),
     (SwitchUse::Off, "Off for All Layers"),
 ];
+
+/// The menu entry of `v`.
+fn label_of<T: PartialEq>(entries: &[(T, &'static str)], v: &T) -> &'static str {
+    entries.iter().find(|(e, _)| e == v).map_or("", |(_, l)| l)
+}
+
+/// Render Settings ▸ Quality, in AE's menu order.
+pub(crate) const QUALITIES: [(Option<LayerQuality>, &str); 4] = [
+    (None, "Current Settings"),
+    (Some(LayerQuality::Best), "Best"),
+    (Some(LayerQuality::Draft), "Draft"),
+    (Some(LayerQuality::Wireframe), "Wireframe"),
+];
+
+/// Render Settings ▸ Effects, the same.
+pub(crate) const EFFECT_USES: [(SwitchUse, &str); 3] = [
+    (SwitchUse::Current, "Current Settings"),
+    (SwitchUse::Checked, "All On"),
+    (SwitchUse::Off, "All Off"),
+];
+
+/// Render Settings ▸ Solo Switches and Guide Layers.
+pub(crate) const LAYER_USES: [(bool, &str); 2] = [(true, "Current Settings"), (false, "All Off")];
 
 /// Render Settings ▸ Proxy Use, in AE's menu order.
 pub(crate) const PROXY_USES: [(ProxyUse, &str); 4] = [
@@ -584,6 +608,8 @@ pub struct QueueItem {
     pub(crate) motion_blur: SwitchUse,
     /// Render Settings ▸ Frame Blending, the same.
     pub(crate) frame_blending: SwitchUse,
+    /// Render Settings ▸ Quality, Effects, Solo Switches, Guide Layers.
+    pub(crate) layers: LayerSwitchUse,
     /// Output Module ▸ Post-Render Action, run once the item is Done (File
     /// ▸ Create Proxy: Set Proxy; Composition ▸ Pre-render…: Import &
     /// Replace Usage).
@@ -1116,6 +1142,7 @@ impl RenderQueue {
             proxy_use: ProxyUse::None,
             motion_blur: SwitchUse::Checked,
             frame_blending: SwitchUse::Checked,
+            layers: LayerSwitchUse::BEST,
             post_render: PostRender::None,
             status: ItemStatus::Queued,
             render: true,
@@ -1180,11 +1207,12 @@ impl RenderQueue {
             if still.is_none() {
                 item.set_time_span(Span::Composition, comp);
             }
-            // Draft Settings: half resolution, Current Settings proxies, no
-            // motion blur or frame blending.
+            // Draft Settings: half resolution, Current Settings proxies, draft
+            // quality, no motion blur or frame blending.
             item.resolution = QueueResolution::Half;
             item.proxy_use = ProxyUse::Current;
             (item.motion_blur, item.frame_blending) = (SwitchUse::Off, SwitchUse::Off);
+            item.layers = LayerSwitchUse::DRAFT;
             item.post_render = PostRender::SetProxy(comp.path.clone());
             let module = &mut item.outputs[0];
             module.set_picked(&output);
@@ -1409,6 +1437,7 @@ impl RenderQueue {
             proxy_use: item.proxy_use,
             motion_blur: item.motion_blur,
             frame_blending: item.frame_blending,
+            layers: item.layers,
             cancel: item.cancel.clone(),
         })
     }
@@ -1601,6 +1630,7 @@ pub(crate) struct Job {
     proxy_use: ProxyUse,
     motion_blur: SwitchUse,
     frame_blending: SwitchUse,
+    layers: LayerSwitchUse,
     cancel: Arc<AtomicBool>,
 }
 
@@ -1821,6 +1851,7 @@ pub(crate) fn render_job(
     evaluator.set_proxy_use(job.proxy_use);
     evaluator.set_motion_blur(job.motion_blur);
     evaluator.set_frame_blending(job.frame_blending);
+    evaluator.set_layer_switches(job.layers);
     let info = bae_motion::query::comp_info(stage, &job.comp)
         .ok_or_else(|| RenderError::Other(tr("The composition no longer exists.").to_owned()))?;
     // AE limits the range to the comp.
@@ -2267,7 +2298,6 @@ pub fn start(
         .unwrap_or_default();
     let effects = resources.get::<PreviewEffects>().map(|e| e.0.clone());
     let prefs = crate::prefs::current(resources);
-    let nested_switches = prefs.bool("composition.switches_affect_nested_comps");
     {
         let mut queue = queue.lock();
         queue.follow(stage);
@@ -2300,9 +2330,8 @@ pub fn start(
     let worker = std::thread::Builder::new()
         .name("bae-render-queue".into())
         .spawn(move || {
-            let mut evaluator = AnimEvaluator::new(None)
+            let evaluator = AnimEvaluator::new(None)
                 .with_assets(bae_render::AssetFiles::open(project.as_deref()));
-            evaluator.set_nested_switches(nested_switches);
             run_worker(
                 &worker_queue,
                 &snapshot,
@@ -3405,11 +3434,16 @@ fn item_ui(
             indent,
             &format!("{} {} – {}", tr("Time Span:"), item.start, item.end),
         );
+        let layers = item.layers;
+        let of = |set: SwitchUse| label_of(&SWITCH_USES, &set);
         for (title, set) in [
-            ("Motion Blur:", item.motion_blur),
-            ("Frame Blending:", item.frame_blending),
+            ("Quality:", label_of(&QUALITIES, &layers.quality)),
+            ("Effects:", label_of(&EFFECT_USES, &layers.effects)),
+            ("Solo Switches:", label_of(&LAYER_USES, &layers.solo)),
+            ("Guide Layers:", label_of(&LAYER_USES, &layers.guides)),
+            ("Motion Blur:", of(item.motion_blur)),
+            ("Frame Blending:", of(item.frame_blending)),
         ] {
-            let set = SWITCH_USES.iter().find(|(u, _)| *u == set).unwrap().1;
             details(ui, indent, &format!("{} {}", tr(title), tr(set)));
         }
         if let Some(rate) = item.frame_rate {

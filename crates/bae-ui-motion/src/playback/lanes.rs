@@ -171,7 +171,6 @@ impl Evaluate {
         eval.set_image_samples(Some(samples.clone()));
         let mut anim = AnimEvaluator::new(None).with_purpose(RenderPurpose::Preview);
         anim.set_preview_files(scene.files.files.clone());
-        anim.set_nested_switches(scene.key.nested_switches);
         let mut engine = RenderEngine::new(gpu.clone(), 0);
         sync_engine(&mut engine, &scene);
         Self {
@@ -208,17 +207,12 @@ impl Evaluate {
             return;
         }
         let (old, new) = (&self.scene.key, &scene.key);
-        if old.files != new.files
-            || old.sources != new.sources
-            || old.effects != new.effects
-            || old.nested_switches != new.nested_switches
-        {
+        if old.files != new.files || old.sources != new.sources || old.effects != new.effects {
             self.engine = RenderEngine::new(self.gpu.clone(), 0);
             sync_engine(&mut self.engine, scene);
             self.forget_samples();
         }
         self.anim.set_preview_files(scene.files.files.clone());
-        self.anim.set_nested_switches(new.nested_switches);
         self.scene = scene.clone();
     }
 
@@ -320,7 +314,6 @@ impl Evaluate {
 /// Registers `scene`'s layer sources and effects with `engine`.
 pub(super) fn sync_engine(engine: &mut RenderEngine, scene: &Scene) {
     engine.sync_files(&scene.files);
-    engine.anim.set_nested_switches(scene.key.nested_switches);
     if let Some(sources) = &scene.sources {
         for entry in sources.0.snapshot().iter() {
             engine
