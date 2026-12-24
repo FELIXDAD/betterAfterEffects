@@ -218,6 +218,17 @@ impl AppDirs {
         Ok(())
     }
 
+    /// Deletes what BAE 0.2.3 and older kept of projects in the cache folder to open them faster,
+    /// on a thread of its own: reading the project is as fast now. An older version that runs
+    /// meanwhile reads the project, too, when its copy is gone.
+    pub fn delete_old_caches(&self) {
+        let mirrors = self.cache.join("mirrors");
+        // Without a thread they stay until the next start.
+        _ = std::thread::Builder::new()
+            .name("old caches".into())
+            .spawn(move || delete_mirrors(&mirrors));
+    }
+
     /// Plugin search directories in priority order (user → system → bundled).
     /// Project-local directories are prepended by the plugin host.
     pub fn plugin_dirs(&self) -> Vec<PluginDir> {
@@ -273,9 +284,103 @@ fn bundled_plugins_for(exe_dir: &Path) -> PathBuf {
     }
 }
 
+/// Deletes the files in `folder` with a name BAE gave them, and the folder if nothing is left.
+/// Does not follow links. What cannot be deleted stays.
+fn delete_mirrors(folder: &Path) {
+    if !folder.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        // (A link's type is that of the link.)
+        if name.to_str().is_some_and(is_mirror) && entry.file_type().is_ok_and(|t| t.is_file()) {
+            _ = std::fs::remove_file(entry.path());
+        }
+    }
+    // (It has to be empty.)
+    _ = std::fs::remove_dir(folder);
+}
+
+/// `<32 hex digits>.json`, and `<32 hex digits>.<process>.tmp` until it was written.
+fn is_mirror(name: &str) -> bool {
+    let Some((project, kind)) = name.split_once('.') else {
+        return false;
+    };
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    project.len() == 32
+        && project
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        && (kind == "json" || kind.strip_suffix(".tmp").is_some_and(digits))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_copies_of_projects_are_deleted_and_nothing_else() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("mirrors");
+        let hash = "0123456789abcdef0123456789abcdef";
+        // Not there: nothing happens.
+        delete_mirrors(&folder);
+
+        let ours = [format!("{hash}.json"), format!("{hash}.4711.tmp")];
+        let others = [
+            "notes.json".to_owned(),
+            format!("{hash}.json.bak"),
+            format!("{hash}.tmp"),
+            format!("{hash}.x.tmp"),
+            format!("{}.json", &hash[1..]),
+            format!("{}.json", hash.to_uppercase()),
+        ];
+        std::fs::create_dir(&folder).unwrap();
+        for name in ours.iter().chain(&others) {
+            std::fs::write(folder.join(name), "{}").unwrap();
+        }
+        // A folder with such a name, and one of ours in it.
+        let inner = folder.join(format!("f{}.json", &hash[1..]));
+        std::fs::create_dir(&inner).unwrap();
+        std::fs::write(inner.join(&ours[0]), "{}").unwrap();
+        delete_mirrors(&folder);
+        assert!(ours.iter().all(|name| !folder.join(name).exists()));
+        assert!(others.iter().all(|name| folder.join(name).exists()));
+        assert!(inner.join(&ours[0]).exists());
+
+        // The folder goes when nothing is left in it.
+        std::fs::remove_dir_all(&folder).unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join(&ours[0]), "{}").unwrap();
+        delete_mirrors(&folder);
+        assert!(!folder.exists());
+    }
+
+    /// Neither a file with our name that is a link, nor the folder when it is one.
+    #[cfg(unix)]
+    #[test]
+    fn deleting_old_copies_follows_no_links() {
+        use std::os::unix::fs::symlink;
+        let root = tempfile::tempdir().unwrap();
+        let name = "0123456789abcdef0123456789abcdef.json";
+        let elsewhere = root.path().join("elsewhere");
+        std::fs::create_dir(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join(name), "{}").unwrap();
+
+        let folder = root.path().join("mirrors");
+        symlink(&elsewhere, &folder).unwrap();
+        delete_mirrors(&folder);
+        assert!(folder.is_symlink() && elsewhere.join(name).exists());
+
+        std::fs::remove_file(&folder).unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        symlink(elsewhere.join(name), folder.join(name)).unwrap();
+        delete_mirrors(&folder);
+        assert!(folder.join(name).is_symlink() && elsewhere.join(name).exists());
+    }
 
     #[test]
     fn under_root_is_self_contained() {

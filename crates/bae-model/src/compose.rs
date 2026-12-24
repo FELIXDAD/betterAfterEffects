@@ -11,7 +11,7 @@
 //! attached with [`Stage::attach_project`]. When a prim carries reference opinions in
 //! several sublayers, the strongest non-empty list applies (no list merging yet).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use rustc_hash::FxHashSet;
 
@@ -451,7 +451,7 @@ impl Stage {
 
     fn flatten_prim(&self, path: &PrimPath) -> PrimTree {
         let opinions = self.opinions(path);
-        let mut attrs: BTreeMap<String, AttrSpec> = BTreeMap::new();
+        let mut attrs = crate::AttrMap::new();
         for o in &opinions {
             for (name, a) in &o.spec.attrs {
                 attrs.entry(name.clone()).or_insert_with(|| a.clone());

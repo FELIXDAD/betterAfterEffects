@@ -766,7 +766,7 @@ impl Chunks {
         for (id, value) in kept {
             let attr = bae_model::effect::param_attr(id);
             let value = AttrSpec::with_value(value);
-            own.to_mut().spec.attrs.insert(attr, value);
+            own.to_mut().spec.attrs.insert(attr.into(), value);
         }
         let effect = &*own;
         let definition = defs.of(effect);
@@ -1360,10 +1360,7 @@ mod tests {
         let tree = |name: &str, attrs: &[(&str, AttrSpec)], children| PrimTree {
             name: name.into(),
             spec: PrimSpec {
-                attrs: attrs
-                    .iter()
-                    .map(|(n, a)| ((*n).into(), a.clone()))
-                    .collect(),
+                attrs: attrs.iter().map(|(n, a)| (*n, a.clone())).collect(),
                 ..PrimSpec::default()
             },
             children,

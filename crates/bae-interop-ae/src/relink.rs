@@ -193,7 +193,7 @@ pub(crate) fn relink(
                 if let bae_model::Op::SetValue { attr, value, .. } = op {
                     match value {
                         Some(v) => {
-                            t.spec.attrs.insert(attr, AttrSpec::with_value(v));
+                            t.spec.attrs.insert(attr.into(), AttrSpec::with_value(v));
                         }
                         None => {
                             t.spec.attrs.remove(&attr);
@@ -261,7 +261,7 @@ pub(crate) fn mark_vector_footage(t: &mut PrimTree) {
         && string(t, ORIGINAL).is_some_and(|f| is_vector_file(&f));
     if vector {
         t.spec.attrs.insert(
-            "kind".to_owned(),
+            "kind".to_owned().into(),
             AttrSpec::with_value(Value::Enum("vector".into())),
         );
     }

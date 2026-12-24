@@ -12,6 +12,7 @@
 
 pub mod asset;
 mod attr;
+mod attr_map;
 mod child_order;
 mod command;
 pub mod commands;
@@ -43,6 +44,7 @@ mod value;
 
 pub use asset::{AssetFile, AssetResolver, PathMapping, Resolution};
 pub use attr::{AttrSpec, Ease, Expression, Interpolation, Keyframe, KeyframeFlags};
+pub use attr_map::{AttrMap, AttrName};
 pub use child_order::Place;
 pub use command::{
     BY_ITSELF, Command, CommandError, CommandInfo, CommandOutput, CommandRegistry, DynCommand,
@@ -62,7 +64,6 @@ pub use prim::{LayerKind, PrimSpec, PrimTree, PrimType, Reference, Specifier};
 pub use project::{
     BaezAsset, OpenOptions, Project, ProjectContents, ProjectError, ProjectManifest, SideDocs,
     WriteJob, export_flattened_json, export_prim_json, export_sublayer_json, extract_baez,
-    set_mirror_cache,
 };
 pub use stage::{
     AE_ID, DEFAULT_UNDO_LIMIT, Stage, SubscriptionId, Transaction, UndoGroup,

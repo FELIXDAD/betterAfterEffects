@@ -55,8 +55,8 @@ impl std::str::FromStr for InstructionsLang {
 
 /// The built-in `instructions` text: the guide's rules plus server notes.
 /// Appended in the desktop app, where agents act as the user (no proposal layer).
-const APP_NOTE_EN: &str = "\n\nIn the BAE app\n- You edit the project open in BAE as the user: your changes go to the user's current edit target and onto the user's undo stack, labelled \"<you>: <command>\" in History and Edit > Undo. There is no proposal sublayer here, so rule 2 does not apply and sublayer_diff does not show your work (check with render_frame and prim_get).\n- The user sees each change at once and may keep working meanwhile. history_undo undoes only your own last step; when the user's step is on top, ask them.\n- selection_get tells what the user has selected (comp, current frame, layers, properties, keyframes): start there when they say \"this layer\" or \"here\".\n- Nothing is saved for you: the user saves the project.\n- Branches: branch_list, branch_create, branch_switch and branch_merge work on the project's lines (a branch is a separate line of work, merged back later); the user's view switches with you, and history_list / history_checkpoint are about the line being edited.\n";
-const APP_NOTE_ZH: &str = "\n\n在 BAE 应用里\n- 你以用户身份修改 BAE 里打开的工程：修改写入用户当前的编辑目标和用户的撤销栈，历史面板和 编辑 > 撤消 里显示为 \"<你>: 命令名\"。这里没有提案子层，所以第 2 条不适用，sublayer_diff 也看不到你的修改（用 render_frame 和 prim_get 检查）。\n- 用户实时看到每个修改，也可能同时在操作。history_undo 只撤销你自己的最后一步；最上面是用户的步骤时，请让用户处理。\n- selection_get 告诉你用户选中了什么（合成、当前帧、图层、属性、关键帧）：用户说“这个图层”“这里”时先调用它。\n- 不会替你保存：工程由用户保存。\n- 分支：branch_list、branch_create、branch_switch、branch_merge 操作工程的各条线（分支是单独的一条工作线，之后合并回来）；用户的画面跟着你切换，history_list / history_checkpoint 针对正在编辑的那条线。\n";
+const APP_NOTE_EN: &str = "\n\nIn the BAE app\n- You edit the project open in BAE as the user: your changes go to the user's current edit target and onto the user's undo stack, labelled \"<you>: <command>\" in History and Edit > Undo. There is no proposal sublayer here, so rule 2 does not apply and sublayer_diff does not show your work (check with render_frame and prim_get).\n- The user sees each change at once and may keep working meanwhile. history_undo undoes only your own last step; when the user's step is on top, ask them.\n- selection_get tells what the user has selected (comp, current frame, layers, properties, keyframes): start there when they say \"this layer\" or \"here\".\n- Nothing is saved for you: the user saves the project. When they ask you to save, run app.project.save() or app.project.save(new File(path)) with script_run (.bae, .baez or .aep); \"saved\" in the reply is true, or tells what an .aep file has no place for, or why it was not saved: tell the user.\n- Branches: branch_list, branch_create, branch_switch and branch_merge work on the project's lines (a branch is a separate line of work, merged back later); the user's view switches with you, and history_list / history_checkpoint are about the line being edited.\n";
+const APP_NOTE_ZH: &str = "\n\n在 BAE 应用里\n- 你以用户身份修改 BAE 里打开的工程：修改写入用户当前的编辑目标和用户的撤销栈，历史面板和 编辑 > 撤消 里显示为 \"<你>: 命令名\"。这里没有提案子层，所以第 2 条不适用，sublayer_diff 也看不到你的修改（用 render_frame 和 prim_get 检查）。\n- 用户实时看到每个修改，也可能同时在操作。history_undo 只撤销你自己的最后一步；最上面是用户的步骤时，请让用户处理。\n- selection_get 告诉你用户选中了什么（合成、当前帧、图层、属性、关键帧）：用户说“这个图层”“这里”时先调用它。\n- 不会替你保存：工程由用户保存。用户要你保存时，用 script_run 运行 app.project.save() 或 app.project.save(new File(路径))（.bae、.baez 或 .aep）；返回里的 \"saved\" 是 true，或者写着 .aep 里放不下的内容，或者没存成的原因，请转告用户。\n- 分支：branch_list、branch_create、branch_switch、branch_merge 操作工程的各条线（分支是单独的一条工作线，之后合并回来）；用户的画面跟着你切换，history_list / history_checkpoint 针对正在编辑的那条线。\n";
 
 pub fn instructions(lang: InstructionsLang) -> String {
     match lang {
@@ -208,6 +208,34 @@ enum Reply {
 struct Done {
     reply: Reply,
     event: Option<StageEvent>,
+}
+
+/// Waits for the saves of a script and says how they went: `true`, or what is
+/// not in the file, or why there is none.
+fn saved(saves: &crate::SaveResults) -> Json {
+    use std::sync::mpsc::RecvTimeoutError;
+    let mut said = Vec::new();
+    let mut any = false;
+    loop {
+        match saves.recv_timeout(HOST_TIMEOUT) {
+            Ok(Ok(lacks)) => said.extend((!lacks.is_empty()).then_some(lacks)),
+            Ok(Err(why)) => said.push(format!("save failed: {why}")),
+            Err(RecvTimeoutError::Disconnected) if any => break,
+            Err(RecvTimeoutError::Disconnected) => {
+                said.push("not saved: BAE is closing".to_owned());
+                break;
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                said.push("not saved yet: BAE is busy".to_owned());
+                break;
+            }
+        }
+        any = true;
+    }
+    match said.is_empty() {
+        true => json!(true),
+        false => json!(said.join("\n")),
+    }
 }
 
 impl From<Reply> for Done {
@@ -910,8 +938,15 @@ impl BaeMcpServer {
         if let Some(saved) = self.autosave(ws) {
             reply["saved"] = saved;
         }
+        let saves = ws.user.as_ref().and_then(|u| u.saves.as_ref()?());
         Ok(Done {
-            reply: Reply::Json(reply),
+            reply: match saves {
+                None => Reply::Json(reply),
+                Some(saves) => Reply::Later(Box::new(move || {
+                    reply["saved"] = saved(&saves);
+                    Ok(Reply::Json(reply))
+                })),
+            },
             event: Some(outcome.event),
         })
     }

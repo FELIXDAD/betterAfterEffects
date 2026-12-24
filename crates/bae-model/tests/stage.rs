@@ -618,6 +618,100 @@ fn events_report_paths_and_keyframe_ranges() {
     assert_eq!(seen.lock().unwrap().len(), 4);
 }
 
+/// A thousand objects come on each side at once, and some of what was there changes on both: the
+/// two are the same afterwards, with all of it, also when saved and read again.
+#[test]
+fn two_large_pastes_at_once_converge() {
+    use bae_model::{AttrMap, AttrSpec, PrimSpec, PrimTree};
+    fn object(who: &str, i: usize) -> PrimTree {
+        let child = |name: &str, kind: &'static str, attrs: Vec<(&str, Value)>| PrimTree {
+            name: name.into(),
+            spec: PrimSpec {
+                attrs: attrs
+                    .into_iter()
+                    .map(|(n, v)| (n, AttrSpec::with_value(v)))
+                    .collect::<AttrMap>(),
+                ..PrimSpec::def(PrimType::new(kind))
+            },
+            children: Vec::new(),
+        };
+        let mut group = child(
+            &format!("{who}_{i}"),
+            "ShapeGroup",
+            vec![("name", Value::String(format!("{who} {i}")))],
+        );
+        group.children = vec![
+            child(
+                "Path_1",
+                "Path",
+                vec![
+                    ("size", Value::Vec2([i as f64, 2.0])),
+                    ("name", Value::String("Path 1".into())),
+                ],
+            ),
+            child(
+                "Fill_1",
+                "Fill",
+                vec![("color", Value::Color([0.1, 0.2, i as f64 / 1000.0, 1.0]))],
+            ),
+        ];
+        group
+    }
+    fn paste(stage: &mut Stage, who: &str) {
+        let author = author(&format!("user:{who}"));
+        for part in 0..10 {
+            let done: Result<_, ModelError> = stage.transact(&author, "Paste", |tx| {
+                for i in part * 100..(part + 1) * 100 {
+                    let tree = object(who, i);
+                    let path = p("/comps/main/layers/title").child(&tree.name).unwrap();
+                    let index = None;
+                    tx.apply(Op::RestorePrim { path, tree, index })?;
+                }
+                Ok(())
+            });
+            done.unwrap();
+        }
+    }
+    let reg = CommandRegistry::with_builtins();
+    let mut a = base_stage(&reg);
+    paste(&mut a, "first");
+    let root = SublayerId::root();
+    let read = |snapshot: &[u8]| {
+        let layer = bae_model::Sublayer::from_snapshot(root.clone(), snapshot).unwrap();
+        Stage::from_sublayers(vec![layer]).unwrap()
+    };
+    let mut b = read(&a.sublayer(&root).unwrap().export_snapshot().unwrap());
+    let versions = [&a, &b].map(|s| s.sublayer(&root).unwrap().version());
+    for (stage, who, x) in [(&mut a, "ann", 1.0), (&mut b, "bob", 2.0)] {
+        paste(stage, who);
+        for i in 0..50 {
+            // The same path on both sides, and one of its own.
+            let own = 100 + i + 100 * x as usize;
+            for (i, attr) in [(i, "size"), (own, "position")] {
+                let path = format!("/comps/main/layers/title/first_{i}/Path_1");
+                let value = json!({"type": "vec2", "value": [x, i]});
+                let params = json!({"path": path, "attr": attr, "value": value});
+                run(&reg, stage, &format!("user:{who}"), "attr.set", params);
+            }
+        }
+    }
+    let news = |s: &Stage, since| s.sublayer(&root).unwrap().export_updates(since).unwrap();
+    let (from_a, from_b) = (news(&a, &versions[0]), news(&b, &versions[1]));
+    a.import_updates(&root, &from_b).unwrap();
+    b.import_updates(&root, &from_a).unwrap();
+    let all = trees_json(&a, &root);
+    assert_eq!(all, trees_json(&b, &root));
+    let title = p("/comps/main/layers/title");
+    assert_eq!(a.children(&title).len(), 3000);
+    for (who, i) in [("ann", 7), ("bob", 999), ("first", 400)] {
+        let path = title.child(&format!("{who}_{i}")).unwrap();
+        let there = a.sublayer(&root).unwrap().subtree(&path);
+        assert_eq!(there, Some(object(who, i)), "{path}");
+    }
+    let again = read(&a.sublayer(&root).unwrap().export_snapshot().unwrap());
+    assert_eq!(all, trees_json(&again, &root));
+}
+
 #[test]
 fn two_stages_editing_one_sublayer_converge() {
     let reg = CommandRegistry::with_builtins();
@@ -972,10 +1066,9 @@ fn a_preview_is_shown_but_not_in_the_project() {
     let root = SublayerId::root();
     let saved = |stage: &Stage| {
         let layer = stage.sublayer(&root).unwrap();
-        let mirror: serde_json::Value = serde_json::from_slice(&layer.export_mirror()).unwrap();
-        let mut nodes = mirror["nodes"].as_array().unwrap().clone();
-        nodes.sort_by_key(|n| n["path"].to_string());
-        (layer.version(), nodes)
+        let file = layer.export_snapshot().unwrap();
+        let file = Sublayer::from_snapshot(root.clone(), &file).unwrap();
+        (layer.version(), file.to_trees())
     };
     let (before, undo) = (saved(&stage), stage.undo_label(&a).map(str::to_owned));
     let events = Arc::new(Mutex::new(Vec::new()));
