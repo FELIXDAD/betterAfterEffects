@@ -1293,17 +1293,35 @@ fn items(node: &Node) -> Vec<AiItem> {
     node.children.iter().rev().filter_map(item).collect()
 }
 
-/// `item`, or what is in it where it is but a group around something with effects or a mask.
+/// `item` without the groups in it that are around one thing only and do nothing to it: around
+/// something with effects or a mask, or around another group that becomes a comp, where each
+/// would be one more comp.
 fn unwrapped(item: AiItem) -> AiItem {
     let AiItem::Group(mut group) = item else {
         return item;
     };
-    let nothing = group.opacity == 1.0 && group.blend == BlendMode::Normal && group.clip.is_none();
+    let nothing = |g: &AiGroup| {
+        g.opacity == 1.0 && g.blend == BlendMode::Normal && g.clip.is_none() && !g.is_picture()
+    };
+    let plain = nothing(&group);
+    // (In an isolated group nothing is below that it could blend with.)
+    let isolated = group.isolated;
     match group.items.as_mut_slice() {
-        [AiItem::Group(inside)] if nothing && inside.is_picture() => {
+        [AiItem::Group(inside)]
+            if plain
+                && (inside.is_picture() || crate::paste::has_layers(&inside.items))
+                && !(isolated && inside.blend != BlendMode::Normal) =>
+        {
             inside.name = group.name.take().or(inside.name.take());
             inside.hidden |= group.hidden;
             group.items.remove(0)
+        }
+        [AiItem::Group(inside)]
+            if nothing(inside) && !inside.hidden && crate::paste::has_layers(&inside.items) =>
+        {
+            group.name = group.name.take().or(inside.name.take());
+            group.items = std::mem::take(&mut inside.items);
+            AiItem::Group(group)
         }
         _ => AiItem::Group(group),
     }

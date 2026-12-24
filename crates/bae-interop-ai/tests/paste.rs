@@ -1401,6 +1401,45 @@ fn mixed_groups_are_comps() {
     assert_eq!(art.layers.len(), 5);
 }
 
+/// A group around nothing but a group that is a comp is no comp of its own, whichever of them has
+/// a look; one that is isolated keeps what blends in it from what is below.
+#[test]
+fn groups_around_one_group_are_no_comps() {
+    let card = format!(
+        "u|{SQUARE}|f|q|{SQUARE}|f|10 10 m|10 30 L|30 30 L|h|W|n|Q|9 () XW|U|\
+         %_/XMLUID : (Card) ; (AI10_ArtUID) ,"
+    );
+    let around = |look: [&str; 3]| {
+        let [inner, middle, outer] = look.map(|l| match l {
+            "" => "9 () XW".to_owned(),
+            look => format!("{look} Xy|0 0 Xd|6 () XW"),
+        });
+        let art = format!("u|u|{card}|{inner}|U|{middle}|U|{outer}|{SQUARE}|f");
+        let copied = read_native(native("", &art).as_bytes()).unwrap();
+        let art = layers_in(&copied, [100.0, 100.0]).unwrap();
+        let [(name, comp)] = art.comps.as_slice() else {
+            panic!("{:?}", art.comps)
+        };
+        let layer = art.layers.iter().find(|l| l.name == *name).unwrap();
+        let of = |attr: &str| layer.spec.attrs.get(attr).and_then(|a| a.value.clone());
+        assert_eq!(name == "Card", comp.artwork.comps.is_empty());
+        (
+            comp.artwork.comps.len(),
+            of("transform:opacity"),
+            of("blend_mode"),
+        )
+    };
+    let half = Some(Value::Float(50.0));
+    assert_eq!(around(["", "", ""]), (0, None, None));
+    assert_eq!(around(["0 0.5 0 2 0", "", ""]), (0, half.clone(), None));
+    assert_eq!(around(["", "0 0.5 0 2 0", ""]), (0, half.clone(), None));
+    assert_eq!(around(["", "", "0 0.5 0 2 0"]), (0, half.clone(), None));
+    let multiply = Some(Value::Enum("multiply".into()));
+    assert_eq!(around(["1 1 0 2 0", "", ""]), (0, None, multiply));
+    assert_eq!(around(["1 1 0 2 0", "", "0 1 1 2 0"]), (1, None, None));
+    assert_eq!(around(["0 0.5 0 2 0", "0 0.5 0 2 0", ""]), (1, half, None));
+}
+
 /// A clipping path with a fill and a stroke, as a picture in a frame has it: the fill is below the
 /// picture, the stroke above it, and neither is cut. The picture is there: nothing asks the PDF.
 #[test]

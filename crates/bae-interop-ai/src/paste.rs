@@ -542,6 +542,11 @@ pub(crate) fn needs_comp(item: &AiItem) -> bool {
     matches!(item, AiItem::Group(g) if contains(&g.items, &special) && layers(&g.items) > 1)
 }
 
+/// Whether something in `items` is a layer of its own.
+pub(crate) fn has_layers(items: &[AiItem]) -> bool {
+    contains(items, &special)
+}
+
 /// What a shape layer cannot have in it.
 fn special(item: &AiItem) -> bool {
     match item {
