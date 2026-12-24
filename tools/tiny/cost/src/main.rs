@@ -34,7 +34,7 @@ struct Model {
 }
 
 impl Model {
-    fn new() -> Self {
+    fn new(bits: &[usize; N]) -> Self {
         let squash: Vec<i32> = (-2048..2048)
             .map(|x| (4096.0 / (1.0 + (-f64::from(x) / 256.0).exp())) as i32)
             .collect();
@@ -47,7 +47,7 @@ impl Model {
         Self {
             squash,
             stretch,
-            t: BITS.iter().map(|b| vec![[Slot::default(); 16]; 1 << b]).collect(),
+            t: bits.iter().map(|b| vec![[Slot::default(); 16]; 1 << b]).collect(),
             follow: vec![[32768; 256]; N],
             apm: (0..65537).map(|i| ((1.0 / (1.0 + (-(f64::from(i % 33) * 128.0 - 2048.0) / 256.0).exp())) * 65535.0) as u16).collect(),
             w: vec![[1 << 13; 2 * N + 2]; 1024 + 16 * 4 * 4],
@@ -99,7 +99,10 @@ impl Past {
 /// Bits of cost for every byte of `d`, given in the order to code them: ARM64 instructions
 /// from their highest byte, which says what they do.
 fn costs(d: &[u8], arm: bool) -> Vec<f32> {
-    let mut m = Model::new();
+    // `COST_BITS=18`: no table with more buckets than that, as a real packer would have.
+    let most = std::env::var("COST_BITS").map_or(64, |b| b.parse().unwrap());
+    let sizes = BITS.map(|b| b.min(most));
+    let mut m = Model::new(&sizes);
     let mut out = Vec::with_capacity(d.len());
     let mut mat = vec![0u32; 1 << 22];
     let (mut ptr, mut len) = (0usize, 0usize);
@@ -183,7 +186,7 @@ fn costs(d: &[u8], arm: bool) -> Vec<f32> {
                     let h = hash(ctx[k], c0 as u64);
                     let check = (h & 255) as u8 | 1;
                     // The place itself or its neighbour; the one seen less gives way.
-                    let i = (h >> (64 - BITS[k])) as usize;
+                    let i = (h >> (64 - sizes[k])) as usize;
                     let t = &mut m.t[k];
                     bucket[k] = if t[i][0].check == check {
                         i
