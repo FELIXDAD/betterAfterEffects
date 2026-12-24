@@ -5,7 +5,7 @@
 | 系统 | 下载这个文件 | 要求 |
 | --- | --- | --- |
 | Mac | `BAE-0.2.3-aarch64-macos.dmg` | Apple 芯片（Apple Silicon），macOS 12 或更新版本 |
-| Windows | `BAE-0.2.3-x86_64-windows.zip` | Windows 10 21H2 或更新版本、Windows 11，64 位（x64），支持 Direct3D 12 的显卡，支持 SSE4.2 的处理器（Intel 2009 年、AMD 2011 年以后的基本都有） |
+| Windows | `BAE-0.2.3-x86_64-windows.zip` | Windows 10 21H2 或更新版本、Windows 11，64 位（x64），支持 Direct3D 12 的显卡 |
 
 ## Mac
 

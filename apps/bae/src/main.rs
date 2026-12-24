@@ -57,33 +57,7 @@ use std::process::ExitCode;
 
 use bae_app::AppBuilder;
 
-/// Says so and is true if this processor lacks what the executable is built for
-/// (`.cargo/config.toml`).
-#[cfg(all(windows, target_arch = "x86_64"))]
-fn processor_too_old() -> bool {
-    // SSE 4.2, popcnt and cmpxchg16b. (`is_x86_feature_detected!` says yes to what the
-    // compiler may use.)
-    const NEEDED: u32 = 1 << 20 | 1 << 23 | 1 << 13;
-    if std::arch::x86_64::__cpuid(1).ecx & NEEDED == NEEDED {
-        return false;
-    }
-    use windows::{
-        Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW},
-        core::w,
-    };
-    let text = w!(
-        "BAE needs a processor with SSE4.2 (Intel since 2009, AMD since 2011).\n\nBAE 需要支持 SSE4.2 的处理器（Intel 2009 年、AMD 2011 年以后的基本都有）。"
-    );
-    // SAFETY: two static strings that end with a zero, and no window to belong to.
-    unsafe { MessageBoxW(None, text, w!("BAE"), MB_ICONERROR) };
-    true
-}
-
 fn main() -> ExitCode {
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    if processor_too_old() {
-        return ExitCode::FAILURE;
-    }
     #[cfg(windows)]
     if let [flag, directory] = std::env::args_os().skip(1).collect::<Vec<_>>().as_slice()
         && flag == "--bake-fxc"

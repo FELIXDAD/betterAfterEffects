@@ -631,8 +631,8 @@ fn a_jpeg_is_read_up_to_its_picture() {
     }
 }
 
-/// B44's tables of the exponential and the logarithm are computed (vendor/exr): what is written
-/// and read with them is what the library's own tables, 256 KB of numbers, gave.
+/// B44 with the exponential and the logarithm: what is written and read is what OpenEXR's tables
+/// give.
 #[test]
 fn b44_goes_through_the_tables_of_openexr() {
     use exr::prelude::*;
