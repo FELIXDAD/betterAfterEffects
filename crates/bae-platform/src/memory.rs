@@ -81,10 +81,11 @@ pub struct Swing {
 
 impl Swing {
     /// What the system has `available`, said the same whatever they do at the moment: with
-    /// a `reserve` to be left free that is left while none works, and half of it when all
-    /// of them take the most they ever did.
+    /// a `reserve` to be left free that is left while none works, and nothing is short when
+    /// all of them take the most they ever did. (They hardly do at the same time: two of
+    /// S_Glow's at 4K held 1.9 GB together that had held 1.1 each.)
     pub fn steady(self, available: u64, reserve: u64) -> u64 {
-        let working = (available.saturating_add(reserve / 2)).saturating_sub(self.up);
+        let working = (available.saturating_add(reserve)).saturating_sub(self.up);
         available.saturating_add(self.down).min(working)
     }
 }
@@ -473,8 +474,8 @@ mod tests {
         assert_eq!(more, reclaimable + 500_000);
     }
 
-    /// Two plug-ins' runners of 1.8 GB each on a machine with 16 GB: 3.7 GB are there for
-    /// others, whether they work at the moment (2.7 are free) or not (6.1).
+    /// Two plug-ins' runners of 1.8 GB each on a machine with 16 GB: 4.6 GB are there for
+    /// others, whether they work at the moment (2.6 are free) or not (5.9).
     #[test]
     fn what_is_available_does_not_swing_with_the_helpers() {
         let mb = |mb: u64| mb << 20;
@@ -483,9 +484,9 @@ mod tests {
             down: mb(down),
         };
         let reserve = super::reserve(Some(16 << 30), 0);
-        assert_eq!(swing(3400, 0).steady(mb(6076), reserve), mb(3700));
-        assert_eq!(swing(0, 3400).steady(mb(2676), reserve), mb(3700));
-        assert_eq!(swing(1700, 1700).steady(mb(4376), reserve), mb(3700));
+        assert_eq!(swing(3400, 0).steady(mb(6000), reserve), mb(4648));
+        assert_eq!(swing(0, 3400).steady(mb(2600), reserve), mb(4648));
+        assert_eq!(swing(1700, 1700).steady(mb(4300), reserve), mb(4648));
         // Small ones, and none: the whole reserve is left.
         assert_eq!(swing(300, 0).steady(mb(4000), reserve), mb(4000));
         assert_eq!(swing(0, 300).steady(mb(3700), reserve), mb(4000));

@@ -2953,7 +2953,8 @@ fn memory_sample(reserve: u64) -> (MemorySample, Option<u64>) {
         other_resident: said.other_resident,
         available: free
             .map(|free| now(said.swing.steady(free, reserve)))
-            .map(|free| less_helpers(free, helpers.unused())),
+            // (What they take again is off already.)
+            .map(|free| less_helpers(free, helpers.unused().saturating_sub(said.swing.up))),
     };
     // A line whenever the cache or the rest of the process moved by 512 MB,
     // so a log tells growth inside the cache from growth outside it.
@@ -3116,14 +3117,17 @@ fn ram_budget_now(shared: &Shared, reserved_gb: i64, explicit: bool) -> u64 {
     let (mut sample, free) = memory_sample(bae_platform::memory::reserve(installed, 0));
     let reserve = preview_reserve(reserved_gb, explicit, installed);
     let pressure = bae_platform::memory::pressure(free, reserve);
-    // The system says memory is short well before it is (it compresses what programs do
-    // not use): nothing more is cached, but what is stays.
-    if pressure == bae_platform::memory::Pressure::Warning
-        && free.is_some_and(|free| free >= reserve / 2)
-    {
-        sample.available = sample.available.map(|available| available.max(reserve));
+    let mut governor = GOVERNOR.lock().unwrap();
+    if let (Some(counted), Some(free)) = (sample.available, free) {
+        let mut available = governor.counted(counted, free, reserve, Instant::now());
+        // The system says memory is short well before it is (it compresses what programs
+        // do not use): what is cached stays then.
+        if pressure == bae_platform::memory::Pressure::Warning && free >= reserve / 2 {
+            available = available.max(reserve);
+        }
+        sample.available = Some(available);
     }
-    GOVERNOR.lock().unwrap().allowed(
+    governor.allowed(
         (reserved_gb, explicit),
         installed,
         sample,
@@ -3135,6 +3139,9 @@ fn ram_budget_now(shared: &Shared, reserved_gb: i64, explicit: bool) -> u64 {
 /// After it shrank, the RAM preview's budget grows again only this much
 /// later, so memory coming and going does not empty and refill the cache.
 const REGROW_AFTER: Duration = Duration::from_secs(3);
+
+/// How long what plug-ins at work left less than was counted on is remembered.
+const REMEMBERED: Duration = Duration::from_secs(300);
 
 /// The RAM preview's budget grows only when the memory allowed more for
 /// this long (a moment of free memory is not a reason).
@@ -3168,9 +3175,11 @@ struct RamGovernor {
     more_since: Option<Instant>,
     /// The cache stopped growing: the reserve is all that is free.
     full: bool,
-    /// The budget it had when it stopped, and since when more than the reserve is
-    /// free again.
+    /// The budget it had before it stopped or gave way, and since when the memory
+    /// allows more than now.
     stopped: Option<(u64, Option<Instant>)>,
+    /// Plug-ins at work left so much less than was counted on, and when they did.
+    too_much: Option<(u64, Instant)>,
 }
 
 impl RamGovernor {
@@ -3184,6 +3193,7 @@ impl RamGovernor {
             more_since: None,
             full: false,
             stopped: None,
+            too_much: None,
         }
     }
 
@@ -3202,34 +3212,65 @@ impl RamGovernor {
             target = target.min(RAM_FLOOR);
         }
         let short = pressure != Pressure::Normal;
+        let reserve = preview_reserve(gb, explicit, installed);
         let before = self.budget;
-        let mut kept = self.next(target, short, settings, now);
+        // Short, but with the reserve left: no more than before, and no less.
+        let left = sample.available.is_some_and(|free| free >= reserve);
+        let gives = pressure == Pressure::Critical || (short && !left);
+        let wanted = match short && !gives {
+            true => target.min(before.unwrap_or(target)),
+            false => target,
+        };
+        let mut kept = self.next(wanted, gives, settings, now);
         if before.is_none_or(|before| kept > before) {
             self.other = None;
         }
         kept = self.less_others(kept, target, sample.other_resident.unwrap_or(0), now);
-        let reserve = preview_reserve(gb, explicit, installed);
         let full = short || sample.available.is_some_and(|free| free < reserve);
         // Once, not every time: what is cached goes down with every edit.
         if full && !self.full {
             let less = kept.min(sample.cached.max(target));
             // (Not when it stops for the second time before that is over.)
-            let before = self.stopped.map_or(kept, |(before, _)| before);
+            let had = before.map_or(kept, |before| before.max(kept));
+            let before = self.stopped.map_or(had, |(before, _)| before);
             (self.stopped, self.budget) = (Some((before, None)), Some(less));
             kept = less;
         }
         self.full = full;
-        // Once there is more again it may grow as far as before, be it less than a tenth:
-        // a loop of which a few frames are missing draws many of them again.
+        // Once there is more again it grows as far as before, be it less than a tenth: a
+        // loop of which a few frames are missing draws them again and again.
         if let Some((before, free)) = self.stopped {
-            let free = (!full).then(|| free.unwrap_or(now));
-            self.stopped = (kept < before).then_some((before, free));
-            if free.is_some_and(|t| now.saturating_duration_since(t) >= GROW_AFTER) {
-                kept = kept.max(before.min(target));
-                (self.stopped, self.budget) = (None, Some(kept));
+            let passed = |t: Instant, d| now.saturating_duration_since(t) >= d;
+            let free = (!full && target > kept).then(|| free.unwrap_or(now));
+            let settled = self.shrunk.is_none_or(|t| passed(t, REGROW_AFTER));
+            if settled && free.is_some_and(|t| passed(t, GROW_AFTER)) {
+                kept = before.min(target).max(kept);
+                self.budget = Some(kept);
             }
+            self.stopped = (kept < before).then_some((before, free));
         }
         kept
+    }
+
+    /// What is `available`, as was counted with what plug-ins take ([`Swing::steady`]):
+    /// when no more than half the `reserve` was `free` while they worked, so much less that
+    /// this half is, for [`REMEMBERED`] (else it would come again with their next frames).
+    ///
+    /// [`Swing::steady`]: bae_platform::memory::Swing::steady
+    fn counted(&mut self, available: u64, free: u64, reserve: u64, now: Instant) -> u64 {
+        let recent = |t: Instant| now.saturating_duration_since(t) < REMEMBERED;
+        let known = self.too_much.filter(|(_, at)| recent(*at));
+        let known = known.map_or(0, |(bytes, _)| bytes);
+        let available = available.saturating_sub(known);
+        if free >= reserve / 2 {
+            return available;
+        }
+        let real = free + reserve / 2;
+        let more = available.saturating_sub(real);
+        if more > 0 {
+            self.too_much = Some((known + more, now));
+        }
+        available.min(real)
     }
 
     /// `budget` less what the rest of BAE, which holds `other`, has taken since the
@@ -3638,16 +3679,18 @@ mod tests {
                     down: held - 200 * mib,
                 };
                 least = least.min(free);
+                let now = start + Duration::from_millis(200 * step);
+                let reserve = reserve(Some(installed), 0);
+                let steady = swing.steady(free, reserve);
                 let sample = super::MemorySample {
                     cached,
                     other_resident: Some(gib),
-                    available: Some(swing.steady(free, reserve(Some(installed), 0))),
+                    available: Some(g.counted(steady, free, reserve, now)),
                 };
                 let pressure = match free < gib {
                     true => Pressure::Warning,
                     false => Pressure::Normal,
                 };
-                let now = start + Duration::from_millis(200 * step);
                 budget = g.allowed((3, false), Some(installed), sample, pressure, now);
                 budgets.push(budget);
                 cached = (cached + 32 * mib).min(budget);
@@ -3655,18 +3698,55 @@ mod tests {
             (budgets, cached, std::mem::replace(&mut least, u64::MAX))
         };
         let (budgets, cached, least) = play(11 * gib / 2, 200);
-        assert!(budgets.iter().all(|b| *b == 4 * gib), "{budgets:?}");
-        assert_eq!(cached, 4 * gib);
-        assert!(least > 3 * gib / 2, "{least}");
-        // Another program takes 1.5 GB more.
-        let (budgets, _, _) = play(7 * gib, 50);
-        let less = budgets[49];
-        assert!(less < 4 * gib && less >= 3 * gib, "{budgets:?}");
-        assert!(budgets[3..].iter().all(|b| *b == less), "{budgets:?}");
-        let (_, _, least) = play(7 * gib, 50);
+        let first = budgets[0];
+        assert!(first >= 4 * gib, "{first}");
+        assert!(budgets.iter().all(|b| *b == first), "{budgets:?}");
+        assert_eq!(cached, first);
         assert!(least >= gib, "{least}");
-        let (budgets, _, _) = play(11 * gib / 2, 25);
-        assert_eq!(budgets[24], 4 * gib, "{budgets:?}");
+        // Another program takes a gigabyte more.
+        let (budgets, _, _) = play(13 * gib / 2, 50);
+        let less = budgets[49];
+        assert!(less < first && less >= first - 5 * gib / 4, "{budgets:?}");
+        assert!(budgets[3..].iter().all(|b| *b == less), "{budgets:?}");
+        // From then on enough is left, also while they work.
+        let (budgets, _, least) = play(13 * gib / 2, 50);
+        assert!(budgets.iter().all(|b| *b == less), "{budgets:?}");
+        assert!(least >= gib, "{least}");
+        let (budgets, _, least) = play(11 * gib / 2, 25);
+        assert!(budgets[24] >= 4 * gib && least >= gib, "{budgets:?}");
+    }
+
+    /// macOS warns while there is memory left, for minutes with other programs at work:
+    /// the cache fills what it was given and loses nothing. (Fit to it each time in steps
+    /// of 256 MiB it lost a step after the other.)
+    #[test]
+    fn a_warning_alone_costs_no_cached_frames() {
+        use bae_platform::memory::Pressure::*;
+        let (gib, mib) = (1u64 << 30, 1u64 << 20);
+        let start = std::time::Instant::now();
+        let mut g = super::RamGovernor::new();
+        let mut budget = |ms: u64, cached: u64, available: u64, pressure| {
+            let sample = super::MemorySample {
+                cached: cached * mib,
+                other_resident: Some(700 * mib),
+                available: Some(available * mib),
+            };
+            let now = start + Duration::from_millis(ms);
+            g.allowed((3, false), Some(16 * gib), sample, pressure, now) / mib
+        };
+        // Warned from the start: what the memory allows.
+        assert_eq!(budget(0, 0, 5700, Warning), 3584);
+        let mut cached = 0;
+        for frame in 1..200 {
+            cached = budget(40 * frame, cached, 5700 - cached, Warning).min(cached + 32);
+        }
+        assert_eq!(cached, 3584);
+        for frame in 200..400 {
+            assert_eq!(budget(40 * frame, 3164, 2048, Warning), 3584);
+        }
+        assert_eq!(budget(17_000, 3164, 6000, Warning), 3584);
+        // Now it is short.
+        assert_eq!(budget(18_000, 3164, 1500, Warning), 2560);
     }
 
     /// The memory was short for a moment when 94 of a loop's 100 frames were cached: the
