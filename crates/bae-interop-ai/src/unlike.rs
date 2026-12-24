@@ -63,6 +63,7 @@ differences! {
     TextList: "Bullets and numbers are missing.",
     TextFeatures: "OpenType features (ligatures, swashes, fractions, proportional metrics) are missing.",
     TextAxes: "The variable font has its default weight and width.",
+    TextPattern: "The pattern on the text is black.",
 }
 
 /// The objects in groups of `layers` that blend with what is below the group: here only with

@@ -450,6 +450,12 @@ fn spot_colors_of_rgb_documents() {
     };
     assert_eq!(both.paints[0].brush, Brush::Solid([0.2, 0.6, 0.4, 1.0]));
     assert_eq!(both.paints[1].brush, Brush::Solid([0.6, 0.8, 0.7, 1.0]));
+    // The registration colour is black.
+    let art = format!("1 1 1 1 ([All]) 0 Xs|1 1 1 1 ([All]) 0.5 XS|{SQUARE}|b");
+    let copied = read_native(native("", &art).as_bytes()).unwrap();
+    let paints = &paths(&copied)[0].paints;
+    assert_eq!(paints[0].brush, Brush::Solid([0.5, 0.5, 0.5, 1.0]));
+    assert_eq!(paints[1].brush, Brush::Solid([0.0, 0.0, 0.0, 1.0]));
 }
 
 /// Gradients: of a list in the setup, laid on by a matrix, with opacity and midpoints; on
