@@ -32,10 +32,11 @@ pub struct CompMotionBlur {
     /// Sample times (comp time) in shutter order:
     /// `t_k = t_open + dur · k / N` (AE-ANI-103).
     pub times: Vec<Time>,
-    /// The active camera at each sample time (`None` = the default camera).
+    /// The frame's camera as it is at each sample time (`None` = the default
+    /// camera), whether it is on by then or not.
     pub cameras: Vec<Option<Camera>>,
-    /// The comp's lights at each sample time (empty: the frame's lights at
-    /// every sample).
+    /// The frame's lights as they are at each sample time (empty: as in the
+    /// frame at every sample).
     pub lights: Vec<std::sync::Arc<[crate::light::Light]>>,
     /// Adaptive Sample Limit: the most samples a 2D layer gets (AE default 128).
     pub adaptive_limit: u32,
