@@ -5,14 +5,21 @@
 #   aictl start                  launch in background, wait until the script runner answers
 #   aictl eval '<jsx>' [opts]    run ExtendScript source in Illustrator; result JSON on stdout
 #   aictl run file.jsx [opts]    run an ExtendScript file in Illustrator; result JSON on stdout
-#   aictl stop                   close all documents without saving and quit (SIGKILL)
+#   aictl stop [opts]            say which documents are open, and quit if none is unsaved
 #   aictl diagnose               main-thread stack, runner log, CEP log, recovery files
 #   aictl clean                  move stale crash-recovery files away (Illustrator not running)
 #   aictl install | uninstall    install / remove the runner extension (CEP)
 #
-# Options for eval/run: --timeout <s> (default 300), --force (also take over or recover an
-# Illustrator that aictl did not start; that may discard someone's unsaved work),
-# --lock-timeout <s> (default 1800: how long to wait while another caller uses Illustrator).
+# Options for eval/run: --timeout <s> (default 300), --force (also use an Illustrator that aictl
+# did not start), --lock-timeout <s> (default 1800: how long to wait while another caller uses
+# Illustrator), --kill (end an Illustrator that stops answering; see below).
+# Options for stop: --discard (close documents without saving them), --kill (end an Illustrator
+# that does not answer), --force (also one that aictl did not start).
+#
+# Illustrator is never ended by force unless --kill says so: somebody may have unsaved work in it.
+# An Illustrator that does not answer is reported (exit 3 or 4, "recovered": false) and left as
+# it is. eval/run --kill ends it only if it had no unsaved documents when the script began;
+# stop --kill says first what is known of its documents.
 #
 # How it works (see tools/ai/README.md):
 # - Scripts reach Illustrator through an invisible CEP extension (tools/ai/cep, installed
@@ -24,9 +31,9 @@
 #   results and errors go to a JSON file, never to alert().
 # - Hangs are detected by sampling Illustrator's main thread (no Accessibility permission
 #   needed): a blocking modal loop above the running script, or a main thread frozen
-#   outside the script. Recovery: save evidence, SIGKILL, move recovery files away.
-#   Dialogs that neither the script nor document recovery opened are left on screen for a
-#   person (exit 3, "recovered": false); aictl never clicks or restarts around them.
+#   outside the script. The evidence is saved; only with --kill follows SIGKILL, and the
+#   recovery files are moved away. Dialogs that neither the script nor document recovery
+#   opened are left on screen for a person in any case; aictl never clicks around them.
 set -uo pipefail
 
 STATE="${BAE_AI_STATE:-/tmp/bae-ai-automation}"
@@ -37,6 +44,9 @@ STATE="$(cd "$STATE" && pwd -P)"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 QUEUE="$STATE/queue"
 mkdir -p "$QUEUE"
+# The open documents, written by each script as it begins and ends: the job's id, then a line
+# for each, "saved|unsaved<TAB>name<TAB>path", and "end".
+DOCS="$STATE/documents.txt"
 
 die() { echo "aictl: $*" >&2; exit 1; }
 log() { echo "aictl: $*" >&2; }
@@ -114,10 +124,12 @@ is_modal() { [[ -n "$1" ]] && [[ "$(main_thread "$1" | classify)" == *modal ]]; 
 MODAL_CONFIRMATIONS=3
 # A pending script whose main thread sits on the same non-script stack this many checks
 # in a row (~3 s apart) is a hang that is not a dialog.
-FROZEN_CHECKS=10
+FROZEN_CHECKS="${BAE_AI_FROZEN_CHECKS:-10}"
 # Innermost frames of a script blocked in the file system (privacy prompt pending).
 FILE_RE='__open|open[$]NOCANCEL|__stat|getattrlist|__access|opendir|__getdirentries'
 BLOCKED_CHECKS=5
+# How long `stop` waits for an answer.
+STOP_ASKS="${BAE_AI_STOP_ASKS:-120}"
 
 stuck() {
   local n
@@ -128,7 +140,7 @@ stuck() {
   return 0
 }
 
-# aictl only ends Illustrator for dialogs it understands: ones the running script opened,
+# With --kill, aictl only ends Illustrator for dialogs it understands: ones the running script opened,
 # and Illustrator's own document-recovery prompt. Any other dialog is left on screen for a
 # person, with the evidence saved; aictl does not click, dismiss or restart around it.
 recoverable() {
@@ -236,18 +248,51 @@ kill_ai() {
   # SIGKILL: Adobe apps treat SIGTERM like a crash and may show dialogs on the way out.
   kill -9 "$pid" 2>/dev/null
   for _ in $(seq 1 20); do kill -0 "$pid" 2>/dev/null || break; nap 0.3; done
-  rm -f "$STATE/aictl.pid" "$STATE/ready.json" "$STATE/runner.json"
+  rm -f "$STATE/aictl.pid" "$STATE/ready.json" "$STATE/runner.json" "$DOCS"
   rm -f "$QUEUE"/*.req "$QUEUE"/*.taken
 }
 
-recover() {
-  local pid="$1" force="$2" why="$3" evidence
-  if ! owned "$pid" && [[ "$force" != 1 ]]; then
-    die "Illustrator (pid $pid, not started by aictl) is stuck: $why. Re-run with --force to kill it."
+# Whether Illustrator (pid $1) has said which documents are open.
+documents_known() {
+  [[ -f "$DOCS" && "$(tail -1 "$DOCS")" == end ]] && (( $(mtime "$DOCS") >= $(proc_start "$1") ))
+}
+documents() { sed '1d;$d' "$DOCS"; }
+any_unsaved() { documents | grep -q '^unsaved'; }
+say_documents() {
+  if ! documents_known "$1"; then
+    log "open documents: not known, no script has run in this Illustrator"
+  elif [[ -z "$(documents)" ]]; then
+    log "open documents at $(date -r "$DOCS" +%H:%M:%S): none"
+  else
+    log "open documents at $(date -r "$DOCS" +%H:%M:%S):"
+    documents | sed 's/^/  /' >&2
   fi
+}
+
+# Illustrator does not answer: 1 where it is left as it is, 0 where it was ended (only with
+# --kill). $4: the job it began, whose list of documents tells whether anything would be lost;
+# "new": this call started Illustrator, nothing is open.
+recover() {
+  local pid="$1" force="$2" why="$3" job="${4:-}" evidence keep=""
   evidence=$(save_evidence "$pid" "$why")
-  log "recovering from: $why (evidence: $evidence)"
   LAST_EVIDENCE="$evidence"
+  log "$why (evidence: $evidence)"
+  say_documents "$pid"
+  if [[ "$kill" != 1 ]]; then
+    keep="only --kill ends it"
+  elif ! owned "$pid" && [[ "$force" != 1 ]]; then
+    keep="aictl did not start it"
+  elif [[ "$job" != new ]]; then
+    if ! documents_known "$pid" || [[ -z "$job" || "$(head -1 "$DOCS")" != "$job" ]]; then
+      keep="it did not say which documents are open"
+    elif any_unsaved; then
+      keep="it has unsaved documents"
+    fi
+  fi
+  if [[ -n "$keep" ]]; then
+    log "Illustrator (pid $pid) is left as it is: $keep. 'aictl stop --kill' ends it, unsaved work is lost then"
+    return 1
+  fi
   kill_ai "$pid"
   clean_recovery
 }
@@ -257,7 +302,7 @@ leave_alone() {
   local pid="$1" why="$2" evidence
   evidence=$(save_evidence "$pid" "$why (left on screen)")
   LAST_EVIDENCE="$evidence"
-  log "$why; aictl leaves it for a person (evidence: $evidence; 'aictl stop --force' discards it)"
+  log "$why; aictl leaves it for a person (evidence: $evidence; 'aictl stop --kill' ends it, unsaved work is lost then)"
 }
 
 # 0 ready, 2 exited, 3 modal, 4 runner refused (CEP signature), 1 timeout.
@@ -344,31 +389,57 @@ await_job() {
       why="the runner extension stopped (no heartbeat for ~15s) before taking the script"
     fi
     if [[ -n "$why" ]]; then
-      recover "$pid" "$force" "$why"
+      # (Withdrawn if the runner has not taken it: it must not run once Illustrator wakes up.)
+      rm -f "$QUEUE/$id.req"
       JOB_ERROR="$why"
-      JOB_RECOVERED=1
+      recover "$pid" "$force" "$why" "$id" && JOB_RECOVERED=1 || JOB_RECOVERED=0
       return 3
     fi
   done
-  # Illustrator keeps executing an abandoned script, so the next caller would queue behind
-  # it and time out too. Restart before releasing the lock.
   LAST_EVIDENCE=""
-  recover "$pid" 1 "timeout after ${timeout}s; the script was still running"
-  JOB_ERROR="timeout after ${timeout}s (Illustrator restarted so the next caller is not blocked)"
-  JOB_RECOVERED=1
+  if [[ -f "$QUEUE/$id.req" ]]; then
+    rm -f "$QUEUE/$id.req"
+    JOB_ERROR="timeout after ${timeout}s; the script did not begin"
+  else
+    JOB_ERROR="timeout after ${timeout}s; the script is still running, and the next ones wait for it"
+  fi
+  if recover "$pid" "$force" "$JOB_ERROR" "$id"; then
+    JOB_RECOVERED=1
+    JOB_ERROR="timeout after ${timeout}s (Illustrator was ended so the next caller is not blocked)"
+  else
+    JOB_RECOVERED=0
+  fi
   return 4
 }
 
 write_wrapper() {
-  local wrapper="$1" body="$2" out="$3"
+  local wrapper="$1" body="$2" out="$3" job
+  job="$(basename "$out" .json)"; job="${job#result-}"
   cat > "$wrapper" <<EOF
 (function () {
+    function documents() {
+        try {
+            var f = new File("$DOCS"), i, d, where;
+            f.encoding = "UTF-8"; f.lineFeed = "Unix";
+            f.open("w");
+            f.write("$job\\n");
+            for (i = 0; i < app.documents.length; i++) {
+                d = app.documents[i]; where = "";
+                try { where = d.fullName.fsName; } catch (e0) {}
+                f.write((d.saved ? "saved" : "unsaved") + "\\t" + d.name + "\\t" + where + "\\n");
+            }
+            f.write("end\\n");
+            f.close();
+        } catch (e1) {}
+    }
+    documents();
     var __bae_value, __bae_error = null, __bae_t0 = new Date().getTime(), __bae_uil = null;
     try { __bae_uil = app.userInteractionLevel; app.userInteractionLevel = UserInteractionLevel.DONTDISPLAYALERTS; } catch (e0) {}
     try { $body } catch (e) {
         __bae_error = { message: String(e), line: e.line, file: String(e.fileName || "") };
     }
     try { if (__bae_uil !== null) { app.userInteractionLevel = __bae_uil; } } catch (e1) {}
+    documents();
     function esc(s) {
         return String(s).replace(/\\\\/g, "\\\\\\\\").replace(/"/g, '\\\\"').replace(/\\n/g, "\\\\n").replace(/\\r/g, "\\\\r").replace(/\\t/g, "\\\\t").replace(/[\\u0000-\\u001f]/g, " ");
     }
@@ -421,7 +492,7 @@ start() {
         leave_alone "$pid" "Illustrator shows a dialog ($dialog)"
         die "Illustrator shows a dialog that aictl does not handle ($dialog); evidence: $LAST_EVIDENCE"
       fi
-      recover "$pid" "$force" "$dialog"
+      recover "$pid" "$force" "$dialog" || die "Illustrator does not answer and was left as it is"
     else
       # Running without the runner (e.g. the extension was installed later): kick it.
       t0=$(date +%s)
@@ -429,7 +500,8 @@ start() {
       if wait_ready "$pid" "$t0" 40; then
         echo "$pid" > "$STATE/aictl.pid"; close_kick "$pid"; return 0
       fi
-      recover "$pid" "$force" "runner did not start in a running Illustrator"
+      recover "$pid" "$force" "runner did not start in a running Illustrator" ||
+        die "Illustrator does not answer and was left as it is"
     fi
   fi
   for attempt in 1 2 3; do
@@ -450,10 +522,11 @@ start() {
            leave_alone "$pid" "Illustrator shows a dialog at startup ($dialog)"
            die "Illustrator shows a dialog at startup that aictl does not handle ($dialog); evidence: $LAST_EVIDENCE"
          fi
-         recover "$pid" 1 "$dialog at startup (attempt $attempt)" ;;
-      4) recover "$pid" 1 "CEP refused the runner extension (signature check; is $CSXS_DOMAIN PlayerDebugMode = 1?)"
-         defaults write "$CSXS_DOMAIN" PlayerDebugMode 1 ;;
-      *) recover "$pid" 1 "runner not ready after 240s (attempt $attempt)" ;;
+         recover "$pid" 1 "$dialog at startup (attempt $attempt)" new || die "not ready; quit Illustrator, or use --kill" ;;
+      4) defaults write "$CSXS_DOMAIN" PlayerDebugMode 1
+         recover "$pid" 1 "CEP refused the runner extension (signature check; $CSXS_DOMAIN PlayerDebugMode is 1 now)" new ||
+           die "not ready; quit Illustrator and start it again, or use --kill" ;;
+      *) recover "$pid" 1 "runner not ready after 240s (attempt $attempt)" new || die "not ready; quit Illustrator, or use --kill" ;;
     esac
   done
   die "Illustrator did not become ready after 3 attempts; run 'aictl diagnose'"
@@ -496,24 +569,52 @@ run_script() {
   return "$rc"
 }
 
+# Runs a script of aictl's own; what Illustrator answers does not matter, only that it does.
+own_job() {
+  local name="$1" body="$2" timeout="$3" pid="$4" id out wrapper rc
+  local kill=0 FROZEN_CHECKS=1000
+  id="$name-$(date +%s)-$$"; out="$STATE/result-$id.json"; wrapper="$STATE/run-$id.jsx"
+  write_wrapper "$wrapper" "$body" "$out"
+  JOB_ERROR=""; LAST_JOB="$id"
+  await_job "$id" "$wrapper" "$out" "$timeout" 1 "$pid"
+  rc=$?
+  rm -f "$out" "$wrapper" "$QUEUE/$id".*
+  return "$rc"
+}
+
 stop() {
-  local force="${1:-0}" pid; pid=$(ai_pid)
+  local force="${1:-0}" pid answers=0; pid=$(ai_pid)
   [[ -n "$pid" ]] || { log "not running"; return 0; }
   if ! owned "$pid" && [[ "$force" != 1 ]]; then
-    die "Illustrator (pid $pid) was not started by aictl; use --force to quit it without saving"
+    say_documents "$pid"
+    die "Illustrator (pid $pid) was not started by aictl; use --force to quit it all the same"
   fi
-  if runner_alive && ! stuck "$pid"; then
-    local id out wrapper
-    id="stop-$(date +%s)-$$"; out="$STATE/result-$id.json"; wrapper="$STATE/run-$id.jsx"
-    write_wrapper "$wrapper" 'while (app.documents.length) { app.documents[0].close(SaveOptions.DONOTSAVECHANGES); }' "$out"
-    JOB_ERROR=""
-    await_job "$id" "$wrapper" "$out" 60 1 "$pid" >/dev/null 2>&1
-    rm -f "$out" "$wrapper" "$QUEUE/$id".*
+  # (It can take long to wake up when its memory was swapped out.)
+  if runner_alive && runner_ready "$pid" && own_job stop "" "$STOP_ASKS" "$pid" &&
+    documents_known "$pid" && [[ "$(head -1 "$DOCS")" == "$LAST_JOB" ]]; then
+    answers=1
   fi
-  pid=$(ai_pid)
-  [[ -n "$pid" ]] && kill_ai "$pid"
+  say_documents "$pid"
+  if (( answers )); then
+    if any_unsaved && [[ "$discard" != 1 ]]; then
+      die "Illustrator has unsaved documents and was left as it is; save them, or use --discard to lose them"
+    fi
+    own_job quit "for (var i = 0; i < app.documents.length; i++) {
+        if (!app.documents[i].saved && $discard != 1) { throw new Error('unsaved'); }
+      }
+      while (app.documents.length) { app.documents[0].close(SaveOptions.DONOTSAVECHANGES); }
+      app.quit();" "$STOP_ASKS" "$pid" 2>/dev/null
+    for _ in $(seq 1 120); do kill -0 "$pid" 2>/dev/null || break; nap 0.5; done
+    if ! kill -0 "$pid" 2>/dev/null; then
+      rm -f "$STATE/aictl.pid" "$STATE/ready.json" "$STATE/runner.json" "$DOCS"
+      log "Illustrator has quit"
+      return 0
+    fi
+  fi
+  [[ "$kill" == 1 ]] || die "Illustrator (pid $pid) does not answer and was left as it is; --kill ends it, unsaved work is lost then"
+  kill_ai "$pid"
   clean_recovery
-  log "stopped"
+  log "Illustrator was ended by force"
 }
 
 status() {
@@ -569,10 +670,12 @@ acquire_lock() {
 }
 
 cmd="${1:-status}"; shift || true
-force=0; timeout=300; lock_timeout=1800; args=()
+force=0; kill=0; discard=0; timeout=300; lock_timeout=1800; args=()
 while (( $# )); do
   case "$1" in
     --force) force=1 ;;
+    --kill) kill=1 ;;
+    --discard) discard=1 ;;
     --timeout) timeout="$2"; shift ;;
     --lock-timeout) lock_timeout="$2"; shift ;;
     *) args+=("$1") ;;
@@ -592,5 +695,5 @@ case "$cmd" in
   clean) clean_recovery ;;
   install) install; log "installed $EXT_DIR" ;;
   uninstall) uninstall ;;
-  *) sed -n '2,16p' "$0"; exit 2 ;;
+  *) sed -n '2,25p' "$0"; exit 2 ;;
 esac
