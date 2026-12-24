@@ -51,7 +51,9 @@ def compare(original, candidate):
     before = records(original)
     with ZipFile(original) as base, ZipFile(candidate) as trial:
         names = set(trial.namelist())
-        keep = {n for n in base.namelist() if not n.endswith(".dxbc") and not n.endswith("/")}
+        removed = {"shaders/", "shaders/fxc/", "shaders/fxc/v1/"}
+        removed.update(f"shaders/fxc/v1/{k.hex()}.dxbc" for k in before)
+        keep = set(base.namelist()) - removed
         if len(names) != len(trial.namelist()) or names != keep | {"shaders.fxc"}:
             raise ValueError("unexpected set of files")
         for name in keep - PROGRAMS:
