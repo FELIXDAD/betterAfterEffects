@@ -1087,7 +1087,8 @@ fn gradients_in_symbols_and_patterns_are_on_their_shapes() {
 fn what_is_passed_over_is_missed() {
     let pattern = |note: &str, end: &str| {
         format!(
-            "%AI3_BeginPattern: (Bars)|(Bars) 0 0 20 20|%_0 0 m|%_0 9 L|%_9 9 L|%_f|\
+            "%AI3_BeginPattern: (Bars)|(Bars) 0 0 20 20|%_4 As|%_300 Ar|%_0 0 m|%_0 9 L|\
+             %_9 9 L|%_f|\
              %_/ArtDictionary :|{note}%_;|%_|E|{end}"
         )
     };
