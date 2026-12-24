@@ -21,7 +21,7 @@ use rustc_hash::FxHasher;
 use crate::ColorError;
 use crate::lut::{Lut1d, Lut3d};
 use crate::math::Affine;
-use crate::ops::{CdlOp, LogOp, MoncurveOp, PowerOp, hash3};
+use crate::ops::{CdlOp, LogOp, LuminanceGammaOp, MoncurveOp, PowerOp, hash3};
 use crate::transfer::TransferFunction;
 
 /// Matrix coefficients closer than this to the identity are treated as identity.
@@ -60,6 +60,8 @@ pub enum ColorOp {
     Log(LogOp),
     /// ASC CDL.
     Cdl(CdlOp),
+    /// A gamma of the luminance (HLG's system gamma).
+    LuminanceGamma(LuminanceGammaOp),
 }
 
 impl ColorOp {
@@ -77,6 +79,7 @@ impl ColorOp {
             ColorOp::Moncurve(m) => m.apply(rgb),
             ColorOp::Log(l) => l.apply(rgb),
             ColorOp::Cdl(c) => c.apply(rgb),
+            ColorOp::LuminanceGamma(l) => l.apply(rgb),
         }
     }
 
@@ -100,6 +103,7 @@ impl ColorOp {
             ColorOp::Moncurve(m) => ColorOp::Moncurve(m.inverse()),
             ColorOp::Log(l) => ColorOp::Log(l.inverse()),
             ColorOp::Cdl(c) => ColorOp::Cdl(c.inverse()),
+            ColorOp::LuminanceGamma(l) => ColorOp::LuminanceGamma(l.inverse()),
         })
     }
 
@@ -117,6 +121,7 @@ impl ColorOp {
             ColorOp::Matrix(_)
             | ColorOp::Lut1d(_)
             | ColorOp::Lut1dInverse(_)
+            | ColorOp::LuminanceGamma(_)
             | ColorOp::Clamp { .. } => {}
         }
     }
@@ -161,6 +166,10 @@ impl ColorOp {
                 }
                 c.saturation.to_bits().hash(h);
             }
+            ColorOp::LuminanceGamma(l) => {
+                hash3(&l.weights, h);
+                l.gamma.to_bits().hash(h);
+            }
         }
     }
 
@@ -175,6 +184,7 @@ impl ColorOp {
             | ColorOp::Lut3d(_)
             | ColorOp::Moncurve(_)
             | ColorOp::Log(_)
+            | ColorOp::LuminanceGamma(_)
             | ColorOp::Cdl(_) => false,
         }
     }
