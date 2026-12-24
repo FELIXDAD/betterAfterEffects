@@ -625,7 +625,6 @@ impl Scan {
 /// Light Burst 2.5, CC Plastic, CC Blobbylize, CC Glass and Keylight, whose
 /// plug-ins take 60 to 300 ms for a frame of 1080p.
 const PLUGIN_FIRST: &[&str] = &[
-    "CC Ball Action",
     "CC Bubbles",
     "CC Burn Film",
     "CC Drizzle",
