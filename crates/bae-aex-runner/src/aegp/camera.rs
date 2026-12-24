@@ -9,7 +9,7 @@
 use std::sync::Mutex;
 
 use after_effects_sys as ae;
-use bae_aex_host::ipc::{CompInfo, LayerFacts, LayerInfo, LayerKind, LayerStream};
+use bae_aex_host::ipc::{CompInfo, LayerDetail, LayerFacts, LayerInfo, LayerKind, LayerStream};
 
 use super::{STUB_SLOTS, Stub, bad, by_name, call, ok};
 use crate::host::{CompSlot, FrameCall, When, unsupported};
@@ -22,16 +22,19 @@ fn default_zoom(c: &CompInfo) -> f64 {
     f64::from(c.width) * c.pixel_aspect * 50.0 / 36.0
 }
 
-/// The id of the comp's active camera layer.
-fn active_camera(frame: &FrameCall) -> Option<u32> {
-    frame
-        .comp
-        .iter()
-        .find(|s| {
-            s.when.layer.kind == LayerKind::Camera
-                && s.facts.as_ref().is_some_and(|f| f.enabled && f.active)
-        })
-        .map(|s| s.when.layer.id)
+/// The comp's active camera layer at comp second `t` (`None`: the frame's).
+fn active_camera(frame: &FrameCall, t: Option<f64>) -> Option<&CompSlot> {
+    let solo = |s: &CompSlot| s.facts.as_ref().is_some_and(|f| f.solo);
+    let solos = frame.comp.iter().any(solo);
+    frame.comp.iter().find(|s| {
+        let l = &s.when.layer;
+        let there = |active: bool| match t {
+            Some(t) => (l.in_point..l.out_point).contains(&t) && (!solos || solo(s)),
+            None => active,
+        };
+        let facts = s.facts.as_ref();
+        l.kind == LayerKind::Camera && facts.is_some_and(|f| f.enabled && there(f.active))
+    })
 }
 
 /// The comp the frame is of.
@@ -42,17 +45,10 @@ fn frame_comp(frame: &FrameCall) -> CompInfo {
         .unwrap_or_else(|| super::comp::alone(&frame.when))
 }
 
-/// Whether `t` is the frame's comp time (BAE sends the comp at that time
-/// only).
-fn at_frame(when: &When, t: &ae::A_Time) -> bool {
-    super::is_now(when, ae::AEGP_LTimeMode_CompTime as ae::AEGP_LTimeMode, t)
-}
-
-/// The camera at another time than the frame's is the frame's.
-fn note_other_time(frame: &FrameCall) {
-    if active_camera(frame).is_some_and(|id| super::may_move(frame, id)) {
-        crate::gaps::as_now("a moving camera");
-    }
+/// The comp second `t` is; `None`: the frame's.
+fn other_time(when: &When, t: &ae::A_Time) -> Option<f64> {
+    let comp = ae::AEGP_LTimeMode_CompTime as ae::AEGP_LTimeMode;
+    (!super::is_now(when, comp, t)).then(|| f64::from(t.value) / f64::from(t.scale.max(1)))
 }
 
 /// Where AE's default camera is: in front of the comp's middle, `zoom` away.
@@ -158,10 +154,8 @@ pub(super) unsafe extern "C" fn effect_camera(
     let Some(frame) = call.frame.as_mut() else {
         return unsupported(call, "the camera outside a frame");
     };
-    if !at_frame(&frame.when, t) {
-        note_other_time(frame);
-    }
-    let id = match active_camera(frame) {
+    let at = other_time(&frame.when, t);
+    let id = match active_camera(frame, at).map(|s| s.when.layer.id) {
         None if frame.when.layer.three_d => {
             if frame.default_camera.is_none() {
                 frame.default_camera = Some(Box::new(default_camera(frame)));
@@ -201,26 +195,31 @@ pub(super) unsafe extern "C" fn effect_camera_matrix(
     let (Some(t), (Some(m), Some(d), Some(w), Some(h))) = (t, outs) else {
         return bad();
     };
-    let Some(frame) = call.frame.as_ref() else {
+    let Some(frame) = call.frame.as_mut() else {
         return unsupported(call, "the camera outside a frame");
     };
-    if !at_frame(&frame.when, t) {
-        note_other_time(frame);
-    }
+    let at = other_time(&frame.when, t);
     let comp = frame_comp(frame);
-    let layer =
-        active_camera(frame).and_then(|id| frame.comp.iter().find(|s| s.when.layer.id == id));
-    match layer {
+    let id = active_camera(frame, at).map(|s| s.when.layer.id);
+    let then = at.zip(id);
+    let then = then.and_then(|(t, id)| super::places::matrix_at(frame, id, t));
+    let mut wants_keys = false;
+    match id.and_then(|id| frame.slot(id)) {
         Some(slot) => {
-            let zoom = slot
-                .streams
-                .iter()
-                .find(|s| s.which == ae::AEGP_LayerStream_ZOOM as i32)
-                .map(|s| s.value[0]);
+            let zoom = super::places::ZOOM;
+            let now = slot.streams.iter().find(|s| s.which == zoom);
+            let then_zoom = at.and_then(|t| super::places::stream_at(slot, zoom, t));
+            if at.is_some() && then_zoom.is_none() {
+                wants_keys = slot.keys.is_none();
+                if !wants_keys {
+                    crate::gaps::as_now("a camera's zoom with an expression");
+                }
+            }
+            let zoom = then_zoom.or(now.map(|s| s.value)).map(|v| v[0]);
             let (Some(world), Some(zoom)) = (slot.when.layer.to_world, zoom) else {
                 return unsupported(call, "the camera's placement ahead of time");
             };
-            m.mat = world;
+            m.mat = then.unwrap_or(world);
             *d = zoom;
         }
         None => {
@@ -228,6 +227,10 @@ pub(super) unsafe extern "C" fn effect_camera_matrix(
             m.mat = default_place(&comp, zoom);
             *d = zoom;
         }
+    }
+    if wants_keys {
+        // The frame is drawn again with the keyframes.
+        frame.want_layers(LayerDetail::Keys);
     }
     (*w, *h) = (comp.width as ae::A_short, comp.height as ae::A_short);
     ok()

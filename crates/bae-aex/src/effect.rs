@@ -2871,7 +2871,8 @@ fn layer_stream(p: &bae_render::effect::LayerProperty) -> Option<bae_aex_host::i
 /// The AEGP_LayerStream property `attr` is.
 fn layer_stream_of(attr: &str) -> Option<i32> {
     Some(match attr {
-        "transform:anchor_point" => 0,
+        // (A camera's or light's point of interest is where AE has others' anchor point.)
+        "transform:anchor_point" | "transform:point_of_interest" => 0,
         "transform:position" => 1,
         "transform:scale" => 2,
         "transform:rotation" => 3,
