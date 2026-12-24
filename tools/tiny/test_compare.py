@@ -12,13 +12,22 @@ import compare
 
 def png(color):
     def chunk(kind, payload):
-        return (len(payload).to_bytes(4) + kind + payload
-                + zlib.crc32(kind + payload).to_bytes(4))
+        return (len(payload).to_bytes(4, "big") + kind + payload
+                + zlib.crc32(kind + payload).to_bytes(4, "big"))
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", bytes.fromhex("00000001000000010800000000"))
             + chunk(b"IDAT", zlib.compress(bytes([0, color]))) + chunk(b"IEND", b""))
 
 
 class Compare(unittest.TestCase):
+    def test_name_independent_usage(self):
+        with patch("compare.subprocess.run") as execute:
+            execute.return_value.returncode = 0
+            for program in ("long-name", "short"):
+                compare.run(Path(program), Path("."), "--help")
+                self.assertEqual(execute.call_args.kwargs["executable"], program)
+            first, second = execute.call_args_list
+            self.assertEqual(first.args[0], second.args[0])
+
     def test_entries(self):
         self.assertEqual(compare.diff({"tool": {"a": 1, "b": 2}}, {"tool": {"b": 2, "a": 1}}), {})
         self.assertEqual(compare.diff({"x": [0], "y": 1}, {"x": [False], "z": 1}),
