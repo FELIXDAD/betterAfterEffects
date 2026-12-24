@@ -1,5 +1,5 @@
 //! Every WGSL file the app embeds parses to the same naga module without its
-//! comments, indentation and blank lines (`bae_gpu::wgsl!`); files that are
+//! comments, indentation, blank lines and blanks (`bae_gpu::wgsl!`); files that are
 //! only parts of a shader keep the same tokens in the same order.
 
 use bae_gpu::wgsl_text::minify_text;
@@ -16,17 +16,34 @@ fn wgsl_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Tokens of `src` with comments dropped character by character (not line by
-/// line like the minifier): what the WGSL lexer sees, up to whitespace.
+/// `src` in words, numbers and runs of operators, with comments dropped character by
+/// character (not line by line like the minifier): the WGSL lexer sees the same tokens in
+/// two texts that have the same ones.
 fn tokens(src: &str) -> Vec<&str> {
-    let mut out = Vec::new();
+    let mut code = Vec::new();
     let mut rest = src;
     while let Some(at) = rest.find("//") {
-        out.extend(rest[..at].split_whitespace());
+        code.extend(rest[..at].split_whitespace());
         rest = rest[at..].find('\n').map_or("", |end| &rest[at + end..]);
     }
-    out.extend(rest.split_whitespace());
-    out
+    code.extend(rest.split_whitespace());
+    let kind = |c: char| match c {
+        _ if c.is_alphanumeric() || c == '_' || c == '.' => 1,
+        _ if "<>!=+-*/%&|^~".contains(c) => 2,
+        _ => 0,
+    };
+    let runs = code.into_iter().flat_map(|part| {
+        let chars: Vec<_> = part.char_indices().collect();
+        let new =
+            |i: usize| i == 0 || kind(chars[i].1) == 0 || kind(chars[i].1) != kind(chars[i - 1].1);
+        let mut at: Vec<_> = (0..chars.len())
+            .filter(|&i| new(i))
+            .map(|i| chars[i].0)
+            .collect();
+        at.push(part.len());
+        at.windows(2).map(|w| &part[w[0]..w[1]]).collect::<Vec<_>>()
+    });
+    runs.collect()
 }
 
 /// `Debug` of a naga module without source positions (`Span { start, end }`),

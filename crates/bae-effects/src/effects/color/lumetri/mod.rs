@@ -273,7 +273,7 @@ fn secondary_response(u: &mut UniformWriter, value: f64) {
     let position = ((value + 150.) / 15.).clamp(0., 20.);
     let row = (position as usize).min(19);
     let mix = position - row as f64;
-    let data = include_bytes!("secondary.bin");
+    let data = crate::packed::file("secondary.bin");
     let a = &data[row * CHROMA_GRID..][..CHROMA_GRID];
     let b = &data[(row + 1) * CHROMA_GRID..][..CHROMA_GRID];
     let out = &mut u.bytes[CHROMA_OFFSET..];
@@ -653,8 +653,9 @@ impl TargetEffect for Lumetri {
             u.bytes[at..at + 512]
                 .copy_from_slice(&include_bytes!("film.bin")[row * 256..row * 256 + 512]);
             let row = ((v.f(30) + 100.) / 25.).clamp(0., 7.) as usize;
-            u.bytes[at + 512..at + 512 + 4224]
-                .copy_from_slice(&include_bytes!("vibrance.bin")[row * 2112..row * 2112 + 4224]);
+            u.bytes[at + 512..at + 512 + 4224].copy_from_slice(
+                &crate::packed::file("vibrance.bin")[row * 2112..row * 2112 + 4224],
+            );
         }
         let tint = creative && [1001, 1002].iter().any(|&id| color(v, id) != [0.5; 3]);
         if tint {

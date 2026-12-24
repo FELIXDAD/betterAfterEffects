@@ -257,7 +257,7 @@ fn answer(shared: &Arc<Shared>, request: &http::Request) -> Response {
     if request.method != "POST" || request.path != "/link" {
         return Response::text(404, "POST /link");
     }
-    let Ok(asked) = serde_json::from_slice::<Request>(&request.body) else {
+    let Ok(asked) = bae_model::read_json::<Request>(&request.body) else {
         return Response::text(400, "one JSON object");
     };
     if !http::same(&asked.token, &shared.token) {
