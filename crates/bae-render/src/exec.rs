@@ -352,7 +352,7 @@ pub(crate) fn execute(
     let timed = timing.cpu;
     let mut gpu_timer = timing.gpu;
     let paced = timing.paced;
-    let mut surfaces: Vec<(crate::cache::FrameKey, u64, GpuImage, bool)> = Vec::new();
+    let mut surfaces: Vec<(crate::cache::FrameKey, u64, GpuImage)> = Vec::new();
     let mut surface_bytes = 0;
     let mut intermediates =
         crate::FrameCache::new(tiles.as_ref().map_or(0, |c| c.frames.stats().budget));
@@ -450,7 +450,6 @@ pub(crate) fn execute(
         }
     }
     batches.flush(pool);
-    let tainted = feedback_taint(graph);
     // Composites an effect may overwrite (`writable_effect_layer`): drawn now
     // into a texture of their own, read by nothing but one effect (as a layer
     // it looks at), no cache keeping them. `overwritable` are their content
@@ -568,10 +567,7 @@ pub(crate) fn execute(
             }
         }
         let mut surface_key = tiles.as_ref().and_then(|cache| match &node.kind {
-            NodeKind::Effect(fx)
-                if fx.feedback.is_some()
-                    || (cache.whole_surfaces && !tainted[index] && fx.effect.full_surface()) =>
-            {
+            NodeKind::Effect(fx) if cache.whole_surfaces && fx.effect.full_surface() => {
                 Some(crate::cache::FrameKey {
                     comp: fx.instance.path.clone(),
                     time: fx.frame.comp_time,
@@ -582,18 +578,13 @@ pub(crate) fn execute(
         });
         let hit = hits.get_mut(index).and_then(Option::take);
         let from_layers = hit.is_some();
-        // A feedback pass depends on cache residency of the preceding frame.
-        // Re-encode one pass; never walk or regenerate the history.
         let cached = hit.or_else(|| {
-            surface_key
-                .as_ref()
-                .filter(|_| !tainted[index])
-                .and_then(|key| {
-                    let frames = &mut tiles.as_mut()?.frames;
-                    (frames.content_hash(key) == Some(node.key))
-                        .then(|| frames.get(key).cloned())
-                        .flatten()
-                })
+            surface_key.as_ref().and_then(|key| {
+                let frames = &mut tiles.as_mut()?.frames;
+                (frames.content_hash(key) == Some(node.key))
+                    .then(|| frames.get(key).cloned())
+                    .flatten()
+            })
         });
         // A part's masks, one after the other in its steps, are drawn together.
         if matches!(node.kind, NodeKind::Mask(_)) && ctx.mask_outs[index].is_none() {
@@ -768,22 +759,6 @@ pub(crate) fn execute(
                     .filter_map(|(m, id)| Some((m.clone(), outputs[id.index()].clone()?)))
                     .collect();
                 let mut params = effect_params(fx, graph);
-                let previous = fx.feedback.as_ref().and_then(|path| {
-                    let cache = tiles.as_mut()?;
-                    let time = fx.frame.comp_time - fx.frame.time_step;
-                    if time < fx.frame.layer_in {
-                        return None;
-                    }
-                    cache
-                        .frames
-                        .get(&crate::FrameKey {
-                            comp: path.clone(),
-                            time,
-                            request: cache.request,
-                        })
-                        .cloned()
-                });
-                params.previous_frame = previous.as_ref();
                 let before = fx.before().and_then(|id| outputs[id.index()].clone());
                 params.part = fx.part.map(|part| crate::effect::EffectPart {
                     index: part.index,
@@ -794,8 +769,7 @@ pub(crate) fn execute(
                 let image_cache = tiles
                     .as_mut()
                     .filter(|c| {
-                        !tainted[index]
-                            && c.frames.stats().budget > 0
+                        c.frames.stats().budget > 0
                             && !graph.incomplete
                             && !earlier
                             && !ctx.incomplete
@@ -1179,15 +1153,12 @@ pub(crate) fn execute(
                         })));
             let mut kept = surface_key.is_some();
             if let Some(key) = surface_key {
-                let history = matches!(&node.kind, NodeKind::Effect(fx) if fx.feedback.is_some());
-                surfaces.push((key, node.key, image.clone(), history));
+                surfaces.push((key, node.key, image.clone()));
                 surface_bytes += image.byte_size();
                 // The cache would drop the oldest first anyway.
                 let room = tiles.as_ref().map_or(0, |c| c.frames.stats().budget);
-                while surface_bytes > room
-                    && let Some(oldest) = surfaces.iter().position(|(.., history)| !history)
-                {
-                    surface_bytes -= surfaces.remove(oldest).2.byte_size();
+                while surface_bytes > room && !surfaces.is_empty() {
+                    surface_bytes -= surfaces.remove(0).2.byte_size();
                 }
             }
             if !from_layers
@@ -1217,10 +1188,8 @@ pub(crate) fn execute(
             }
             late[index] |= incomplete | ctx.incomplete;
             incomplete |= earlier;
-            // A tainted image has no identity: its key does not cover the history.
-            // Nor has one still to change.
+            // One still to change has no identity.
             if (graph.traced || graph.time_dependent && intermediates.stats().budget > 0)
-                && !tainted[index]
                 && !late[index]
             {
                 use std::hash::{Hash, Hasher};
@@ -1345,16 +1314,10 @@ pub(crate) fn execute(
         && !incomplete
         && let Some(cache) = tiles
     {
-        for (key, hash, image, history) in surfaces {
+        for (key, hash, image) in surfaces {
             let bytes = image.byte_size();
-            cache.frames.insert_surface(
-                key,
-                image,
-                bytes,
-                cache.comp.dependencies(),
-                hash,
-                history,
-            );
+            let deps = cache.comp.dependencies();
+            cache.frames.insert(key, image, bytes, deps, hash);
         }
         intermediates.publish(cache.frames, cache.comp);
     }
@@ -1424,24 +1387,10 @@ fn overwrite_candidates(graph: &RenderGraph) -> Vec<bool> {
         .collect()
 }
 
-/// Nodes whose image depends on a feedback effect's earlier output: a feedback
-/// effect and whatever reads it. Their content key does not cover that history,
-/// so only they skip shared surfaces; the rest of the comp is still reused.
-pub(crate) fn feedback_taint(graph: &RenderGraph) -> Vec<bool> {
-    let mut tainted = vec![false; graph.nodes.len()];
-    for (index, node) in graph.nodes.iter().enumerate() {
-        let mut taint = matches!(&node.kind, NodeKind::Effect(fx) if fx.feedback.is_some());
-        node.kind.for_each_input(|id| taint |= tainted[id.index()]);
-        tainted[index] = taint;
-    }
-    tainted
-}
-
 /// The nodes to execute: all but an environment light's picture whose maps
 /// are already built (and what only it reads). Only those are left out, so
 /// nodes read in other ways than [`NodeKind::for_each_input`] still run.
-/// The parameters of an effect node (without the previous frame of a
-/// feedback effect).
+/// The parameters of an effect node.
 fn effect_params<'a>(
     fx: &'a crate::graph::EffectNode,
     graph: &RenderGraph,
