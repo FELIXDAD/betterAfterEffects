@@ -200,6 +200,9 @@ fn simulation_presets_render_finite_pixels_in_both_working_formats() {
     let rect = IRect::from_size(80, 64);
     for format in [TextureFormat::Rgba16Float, TextureFormat::Rgba32Float] {
         let input = test_image(rect).upload(&gpu, format);
+        // Where the picture is not whole there is no ball, as in AE.
+        let whole = Pixels::new(rect, |x, y| [x as f32 / 80., y as f32 / 64., 0.5, 1.]);
+        let whole = whole.upload(&gpu, format);
         let mut target = Standalone::new(gpu.clone(), format);
         for info in bae_effects::builtins()
             .iter()
@@ -216,8 +219,13 @@ fn simulation_presets_render_finite_pixels_in_both_working_formats() {
                 time: Time::from_seconds(0.375),
                 ..EffectParams::new(&inst)
             };
+            let input = if info.match_name == "CC Ball Action" {
+                &whole
+            } else {
+                &input
+            };
             let out = builtin(&inst.effect)
-                .render(&mut target, &p, &input, rect)
+                .render(&mut target, &p, input, rect)
                 .unwrap();
             target.finish().unwrap();
             let image = Pixels::download(&gpu, &out);

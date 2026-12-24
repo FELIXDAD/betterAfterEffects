@@ -101,7 +101,6 @@ fn fragment(v: Vary) -> @location(0) vec4f {
         if kind == u32(SPHERE) || kind == u32(BUBBLE) {
             let n = vec3f(v.local, sqrt(max(0., 1.-r * r)));
             var light = normalize(vec3f(-.45, -.65, 1.));
-            if cfg.kind == BALL { light=normalize(vec3f(f(10)*.01,-.35,1.)); }
             if cfg.kind == WORLD {
                 light = normalize(vec3f(f(87), -f(88), f(89)) + .00001);
             }
@@ -164,11 +163,6 @@ fn fragment(v: Vary) -> @location(0) vec4f {
     var rgb = c.rgb * sample_color.rgb;
     if cfg.limited != 0u { rgb = saturate(rgb); }
     return vec4f(rgb * alpha, alpha);
-}
-
-@compute @workgroup_size(128)
-fn advance_ball(@builtin(global_invocation_id) tid:vec3u) {
-    if tid.x < frame.count { sprites[tid.x] = ball(frame.first_interval.first_id + tid.x); }
 }
 
 @compute @workgroup_size(128)
