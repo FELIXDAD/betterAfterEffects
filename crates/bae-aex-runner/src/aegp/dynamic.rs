@@ -16,7 +16,8 @@ use bae_aex_host::ipc::{LayerDetail, StreamGroup};
 
 use super::streams::{StreamRef, new_stream, stream};
 use super::{STUB_SLOTS, Stub, bad, by_name, ok};
-use crate::host::{FrameCall, TreeEntry, When, running};
+use crate::host::tree::TreeEntry;
+use crate::host::{FrameCall, When, running};
 
 /// # Safety
 /// Called while the plug-in runs a command.
@@ -27,7 +28,7 @@ unsafe fn frame<'a>() -> Option<&'a mut FrameCall> {
 
 /// The tree of layer `layer` in `frame`.
 pub(super) fn tree(frame: &FrameCall, layer: u32) -> Option<&[TreeEntry]> {
-    frame.slot(layer).map(|s| s.tree.as_slice())
+    frame.slot(layer).map(crate::host::CompSlot::entries)
 }
 
 /// Node `index` of layer `layer`'s tree.
@@ -117,7 +118,7 @@ unsafe extern "C" fn grouping(
 ) -> ae::A_Err {
     // SAFETY: called in a command; the plug-in's handle.
     let kind = match unsafe { node(h) } {
-        Some((e, ..)) => match e.node.group {
+        Some((e, ..)) => match e.group {
             StreamGroup::Leaf => ae::AEGP_StreamGroupingType_LEAF,
             StreamGroup::Named => ae::AEGP_StreamGroupingType_NAMED_GROUP,
             StreamGroup::Indexed => ae::AEGP_StreamGroupingType_INDEXED_GROUP,
@@ -136,7 +137,7 @@ unsafe extern "C" fn count(h: ae::AEGP_StreamRefH, out: *mut ae::A_long) -> ae::
     // SAFETY: called in a command; the plug-in's handle and out value.
     match unsafe { node(h) } {
         // SAFETY: the plug-in's out value.
-        Some((e, ..)) if e.node.group != StreamGroup::Leaf => unsafe {
+        Some((e, ..)) if e.group != StreamGroup::Leaf => unsafe {
             put(out, e.children.len() as ae::A_long)
         },
         _ => bad(),
@@ -165,7 +166,7 @@ unsafe extern "C" fn flags(h: ae::AEGP_StreamRefH, out: *mut ae::AEGP_DynStreamF
     // SAFETY: called in a command; the plug-in's handle and out value.
     match unsafe { node(h) } {
         // SAFETY: the plug-in's out value.
-        Some(_) => unsafe { put(out, ae::AEGP_DynStreamFlag_ACTIVE_EYEBALL as _) },
+        Some((e, ..)) => unsafe { put(out, e.flags as _) },
         None => bad(),
     }
 }
@@ -219,7 +220,7 @@ unsafe extern "C" fn by_match_name(
         .children
         .iter()
         .copied()
-        .find(|&c| tree[c as usize].node.match_name == name);
+        .find(|&c| tree[c as usize].match_name == name);
     match found {
         // SAFETY: the plug-in's out value.
         Some(child) => unsafe {
@@ -242,7 +243,7 @@ unsafe extern "C" fn match_name(h: ae::AEGP_StreamRefH, out: *mut c_char) -> ae:
     let (Some((e, ..)), false) = (unsafe { node(h) }, out.is_null()) else {
         return bad();
     };
-    let bytes = e.node.match_name.as_bytes();
+    let bytes = e.match_name.as_bytes();
     let n = bytes
         .len()
         .min(ae::AEGP_MAX_STREAM_MATCH_NAME_SIZE as usize - 1);
@@ -273,7 +274,8 @@ unsafe extern "C" fn parent(
     }
 }
 
-/// AEGP_GetStreamIndexInParent.
+/// AEGP_GetStreamIndexInParent: of a member of an indexed group; AE (26.2.1) says error 3
+/// for others.
 unsafe extern "C" fn index_in_parent(h: ae::AEGP_StreamRefH, out: *mut ae::A_long) -> ae::A_Err {
     // SAFETY: called in a command; the plug-in's handle.
     let Some((e, layer, index)) = (unsafe { node(h) }) else {
@@ -283,6 +285,9 @@ unsafe extern "C" fn index_in_parent(h: ae::AEGP_StreamRefH, out: *mut ae::A_lon
     let siblings = e
         .parent
         .and_then(|p| unsafe { frame() }.and_then(|f| entry(f, layer, p)));
+    if siblings.is_some_and(|p| p.group != StreamGroup::Indexed) {
+        return crate::gaps::refused(ae::A_Err_PARAMETER as ae::A_Err);
+    }
     match siblings.and_then(|p| p.children.iter().position(|&c| c == index)) {
         // SAFETY: the plug-in's out value.
         Some(i) => unsafe { put(out, i as ae::A_long) },
@@ -290,12 +295,12 @@ unsafe extern "C" fn index_in_parent(h: ae::AEGP_StreamRefH, out: *mut ae::A_lon
     }
 }
 
-/// AEGP_GetStreamIsModified: BAE sends what differs from the defaults.
+/// AEGP_GetStreamIsModified: not as in a new layer.
 unsafe extern "C" fn is_modified(h: ae::AEGP_StreamRefH, out: *mut ae::A_Boolean) -> ae::A_Err {
     // SAFETY: called in a command; the plug-in's handle and out value.
     match unsafe { node(h) } {
         // SAFETY: the plug-in's out value.
-        Some(_) => unsafe { put(out, 1) },
+        Some((e, ..)) => unsafe { put(out, e.modified.into()) },
         None => bad(),
     }
 }
@@ -329,8 +334,8 @@ unsafe fn parameter<'a>(h: ae::AEGP_StreamRefH) -> Option<&'a mut bae_aex_host::
 pub(super) unsafe fn leaf(h: ae::AEGP_StreamRefH) -> Option<(bool, bool)> {
     // SAFETY: as the caller accepts.
     let (node, ..) = unsafe { node(h) }?;
-    let empty = node.node.kind == bae_aex_host::ipc::StreamKind::NoData;
-    Some((empty, node.node.animated))
+    let empty = node.kind == bae_aex_host::ipc::StreamKind::NoData;
+    Some((empty, node.animated))
 }
 
 /// Whether the effect parameter whose stream `h` is is hidden, and disabled.
@@ -566,7 +571,7 @@ mod tests {
             effects: Vec::new(),
             streams: Vec::new(),
             facts: None,
-            tree,
+            tree: tree.map(std::sync::Arc::new),
             text_outlines: Vec::new(),
             nested: None,
             keys: None,
@@ -669,7 +674,8 @@ mod tests {
                 assert_eq!(for_layer(0, one, &mut root), ok());
                 let mut n = 0;
                 assert_eq!(count(root, &mut n), ok());
-                assert_eq!(n, 2);
+                // (All of AE's groups, with what BAE sent of them.)
+                assert_eq!(n, 15);
                 let mut g: ae::AEGP_StreamGroupingType = 0;
                 assert_eq!(grouping(root, &mut g), ok());
                 assert_eq!(
@@ -682,7 +688,7 @@ mod tests {
                     ok()
                 );
                 let mut leaf = std::ptr::null_mut();
-                assert_eq!(by_index(0, group, 0, &mut leaf), ok());
+                assert_eq!(by_index(0, group, 1, &mut leaf), ok());
                 let mut name = [0 as c_char; ae::AEGP_MAX_STREAM_MATCH_NAME_SIZE as usize + 1];
                 assert_eq!(match_name(leaf, name.as_mut_ptr()), ok());
                 assert_eq!(CStr::from_ptr(name.as_ptr()), c"ADBE Position");
@@ -697,7 +703,9 @@ mod tests {
                 let mut v: ae::AEGP_StreamValue2 = std::mem::zeroed();
                 let layer_time = ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode;
                 assert_eq!(value(0, leaf, layer_time, &t, 0, &mut v), ok());
-                assert_eq!((v.val.two_d.x, v.val.two_d.y), (64.0, 32.0));
+                assert_eq!((v.val.three_d.x, v.val.three_d.y), (64.0, 32.0));
+                // (Only members of indexed groups have a place in AE.)
+                assert_eq!(index_in_parent(leaf, &mut n), 3);
                 let mut on = 1;
                 assert_eq!(varying(leaf, &mut on), ok());
                 assert_eq!(on, 0);

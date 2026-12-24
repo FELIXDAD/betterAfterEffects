@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use bae_aex_host::ipc::{
     Animation, CompInfo, CompLayer, Depth, Dialog, DialogAction, FrameContext, FrameTime, IDENTITY,
     Kept, LayerFacts, LayerInfo, LayerKind, LayerTime, MaskPath, ParamControls, ParamCurve,
-    ParamKey, ParamKeys, Rect, SourceItem, StreamNode,
+    ParamKey, ParamKeys, Rect, SourceItem,
 };
 use bae_aex_host::params::{ParamDescriptor, ParamKind, ParamValue, PopupChoice};
 use bae_aex_host::ui::{HANDLES, Interface, Modifiers, Over, UiAnswer, UiEvent, UiEventKind};
@@ -272,7 +272,7 @@ fn comp_layers(match_name: &str) -> Vec<CompLayer> {
             }),
             ..LayerFacts::default()
         }),
-        tree: Some(StreamNode::default()),
+        tree: Some(Default::default()),
         text_outlines: Vec::new(),
         nested: None,
         keys: None,

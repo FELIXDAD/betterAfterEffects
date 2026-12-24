@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::ChildStdin as RunnerInput;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bae_ipc::shm::{Shm, ShmSpec};
@@ -649,8 +649,8 @@ pub struct CompLayer {
     pub facts: Option<LayerFacts>,
     /// Its property tree (AE's Dynamic Stream suite), for plug-ins that walk
     /// layers' properties.
-    #[serde(default)]
-    pub tree: Option<StreamNode>,
+    #[serde(default, with = "shared_tree")]
+    pub tree: Option<Arc<StreamNode>>,
     /// A text layer's character contours in its pixels (AE's text
     /// outlines; mode, opacity and feathers unused), sent with the tree.
     #[serde(default)]
@@ -662,6 +662,23 @@ pub struct CompLayer {
     /// them ([`LayerDetail::Keys`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keys: Option<KeySet>,
+}
+
+mod shared_tree {
+    use super::*;
+
+    pub fn serialize<S: serde::Serializer>(
+        v: &Option<Arc<StreamNode>>,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        v.as_deref().serialize(s)
+    }
+
+    pub fn deserialize<'de, D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> Result<Option<Arc<StreamNode>>, D::Error> {
+        Ok(Option::<StreamNode>::deserialize(d)?.map(Arc::new))
+    }
 }
 
 /// A comp in the effect's comp, for plug-ins that walk into it.
@@ -733,6 +750,10 @@ pub enum StreamKind {
     Path,
     /// A text document.
     Text,
+    /// Markers.
+    Marker,
+    /// A mask of the layer's, by its number.
+    Mask,
 }
 
 /// A layer's name, switches, compositing and source, as AE's Layer suite
