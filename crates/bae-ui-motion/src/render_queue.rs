@@ -1960,7 +1960,7 @@ pub(crate) fn render_job(
                 for w in report
                     .failed_effects
                     .iter()
-                    .map(bae_render::FailedEffect::warning)
+                    .map(failed_effect)
                     .chain(
                         report
                             .failed_footage
@@ -2007,6 +2007,17 @@ pub(crate) fn failed_footage(stage: &Stage, failed: &bae_render::FailedFootage) 
 const BARS_MISSING: &str =
     "The file of “{file}” is missing: colour bars were rendered (layer {layers}, frames {frames})";
 const BARS_UNREADABLE: &str = "“{file}” could not be read: colour bars were rendered (layer {layers}, frames {frames}): {why}";
+
+/// The warning for an effect left out of frames.
+fn failed_effect(failed: &bae_render::FailedEffect) -> String {
+    let Some(memory) = bae_aex::effect::memory_taken(&failed.message) else {
+        return failed.warning();
+    };
+    tr("Effect “{effect}” took {memory} of memory and was stopped before the computer ran out. Frames {frames} were rendered without it: try smaller settings")
+        .replace("{effect}", &failed.effect)
+        .replace("{memory}", memory)
+        .replace("{frames}", &bae_render::frame_spans(&failed.frames))
+}
 
 /// The warning for an effect that drew frames with fewer pictures than its
 /// settings ask for.
@@ -3725,6 +3736,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     (
         "Effect “{effect}” used {used} of the {asked} pictures its settings ask for (frames {frames}): GPU memory has no room for more",
         "效果“{effect}”需要 {asked} 幅画面，显存放不下，只用了 {used} 幅（第 {frames} 帧）",
+    ),
+    (
+        "Effect “{effect}” took {memory} of memory and was stopped before the computer ran out. Frames {frames} were rendered without it: try smaller settings",
+        "效果“{effect}”占了 {memory} 内存，为了不拖垮电脑已被结束。第 {frames} 帧没有这个效果，请把参数改小再试",
     ),
     ("Failed", "失败"),
     (

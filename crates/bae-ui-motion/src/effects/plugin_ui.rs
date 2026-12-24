@@ -28,8 +28,9 @@ pub(crate) struct Look {
     /// Every value of the effect, and what the plug-in keeps besides them: it
     /// may draw any of them.
     pub values: Vec<Option<Value>>,
-    /// Of the control or the panel, in points.
-    pub size: [i32; 2],
+    /// The control or the panel, in points: left, top, right, bottom. (The
+    /// picture in the panel begins at 0, 0.)
+    pub frame: [i32; 4],
     pub scale: f32,
     pub interface: Interface,
     /// For the handles over the picture.
@@ -174,7 +175,7 @@ pub(super) fn show(ui: &mut Ui, cx: &mut PanelContext<'_>, own: &mut Own, contro
         rect,
         look: Look {
             values: control.values,
-            size: [rect.width(), control.height].map(|v| v.round() as i32),
+            frame: [0.0, 0.0, rect.width(), control.height].map(|v| v.round() as i32),
             scale: ui.pixels_per_point(),
             interface: interface(),
             over: None,
@@ -231,7 +232,7 @@ impl Own {
             panel,
             over: look.over,
             kind,
-            frame: [0, 0, look.size[0], look.size[1]],
+            frame: look.frame,
             scale: look.scale,
             interface: look.interface,
             point: [at.x - asked.rect.left(), at.y - asked.rect.top()].map(|v| v.round() as i32),
@@ -356,7 +357,8 @@ impl Own {
             return;
         };
         let (scale, over) = (look.scale, look.over);
-        let whole = [0, 0, look.size[0], look.size[1]];
+        let [left, top, right, bottom] = look.frame;
+        let whole = [left, top, right - left, bottom - top];
         // The handles are small in a large panel.
         let region = match over.is_some() {
             true => bounds(&answer.drawing, whole),

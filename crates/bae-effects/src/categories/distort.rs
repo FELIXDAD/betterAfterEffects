@@ -1,4 +1,5 @@
 pub(crate) mod cc;
+mod elastic;
 mod rolling;
 mod warp;
 
@@ -8,6 +9,7 @@ pub(crate) fn register(registry: &mut Registry) {
     cc::register(registry);
     registry.native(warp::prewarm, [warp::builtin()]);
     registry.native(rolling::prewarm, [rolling::builtin()]);
+    registry.native(elastic::prewarm, [elastic::smear(), elastic::reshape()]);
     registry.native(effects::distort::prewarm, effects::distort::builtins());
     registry.native(
         effects::distort::warps::prewarm,

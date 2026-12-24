@@ -192,7 +192,7 @@ impl PresenceTable {
             return None;
         }
         let parsed = match state {
-            Some(bytes) => Some(serde_json::from_slice::<PresenceState>(bytes).ok()?),
+            Some(bytes) => Some(bae_model::read_json::<PresenceState>(bytes).ok()?),
             None => None,
         };
         let changed = self.entries.get(client).is_none_or(|e| e.state != parsed);

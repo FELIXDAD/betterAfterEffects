@@ -599,7 +599,7 @@ impl RecentPresets {
     pub(crate) fn load(file: PathBuf) -> Self {
         let list: Vec<PresetSource> = std::fs::read(&file)
             .ok()
-            .and_then(|data| serde_json::from_slice(&data).ok())
+            .and_then(|data| bae_model::read_json(&data).ok())
             .unwrap_or_default();
         let list = list
             .into_iter()

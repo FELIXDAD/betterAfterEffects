@@ -255,6 +255,11 @@ fn ask_quietly(
     dialog: Dialog,
     foreground: impl FnOnce(u32),
 ) -> Result<DialogResult, RunnerError> {
+    use std::sync::atomic::Ordering;
+    if plugin.excess.controls.load(Ordering::Relaxed) {
+        let why = "it took too much memory when it was asked about its controls";
+        return Err(RunnerError::Failed(why.into()));
+    }
     let runner = {
         let mut all = QUIET.lock();
         let first = all.is_empty();
@@ -305,7 +310,12 @@ fn ask_quietly(
     }
     let (path, pick) = (plugin.path.clone(), &mut super::drawn::pick);
     let script = &mut |source: &str| super::scripts::run(&plugin.name, source);
-    runner.dialog(path, plugin.effect, dialog, |_, _| None, pick, script)
+    let answer = runner.dialog(path, plugin.effect, dialog, |_, _| None, pick, script);
+    if let Err(RunnerError::TooMuchMemory(bytes)) = &answer {
+        plugin.excess.controls.store(true, Ordering::Relaxed);
+        plugin.say_excess(&bae_aex_host::memory::gigabytes(*bytes));
+    }
+    answer
 }
 
 pub fn controls(stage: &Stage, effect: &PrimPath) -> ParamControls {
