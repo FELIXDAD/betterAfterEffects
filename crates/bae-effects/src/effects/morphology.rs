@@ -152,9 +152,18 @@ impl Work {
         let mut steps = Vec::new();
         match self {
             Self::Extrema(all) => {
-                for e in all {
-                    axis(&mut steps, e.x.min(most[0]), true, e.minimum);
-                    axis(&mut steps, e.y.min(most[1]), false, e.minimum);
+                for (i, e) in all.iter().enumerate() {
+                    // Across and down, then down and across: the two in the middle write to
+                    // images of one place, a third less memory for a large radius. (The
+                    // order of one extreme's axes makes no difference to it.)
+                    for across in [i % 2 == 0, i % 2 != 0] {
+                        let reach = if across {
+                            e.x.min(most[0])
+                        } else {
+                            e.y.min(most[1])
+                        };
+                        axis(&mut steps, reach, across, e.minimum);
+                    }
                 }
             }
             Self::Blur(0) => {}
@@ -649,8 +658,9 @@ mod tests {
         }
     }
 
-    /// To the last bit what it was when every step reached as far as it was told and all
-    /// wrote to two images in one place, whatever the radius is to the size of the picture.
+    /// To the last bit what it was when every step reached as far as it was told, across and
+    /// then down, and all wrote to two images in one place, whatever the radius is to the
+    /// size of the picture.
     #[test]
     fn the_picture_is_the_same_however_far_it_is_worth_to_reach() {
         let Some(gpu) = bae_gpu::testing::shared_context() else {
@@ -727,7 +737,14 @@ mod tests {
                         let roi = rois[(radius + operation as i32 + direction as i32) as usize % 4];
                         let mut target = crate::Standalone::new(gpu.clone(), format);
                         let new = setup().encode(&mut target, &params, &input, roi, false);
-                        let steps = setup().work.steps([i32::MAX; 2]);
+                        let Work::Extrema(all) = setup().work else {
+                            unreachable!("Minimax takes extrema")
+                        };
+                        let mut steps = Vec::new();
+                        for e in all {
+                            axis(&mut steps, e.x, true, e.minimum);
+                            axis(&mut steps, e.y, false, e.minimum);
+                        }
                         let before = Plan::new(steps, roi, domain);
                         let all = before.rects[1..].iter().fold(roi, |all, r| all.union(r));
                         let before = Plan {

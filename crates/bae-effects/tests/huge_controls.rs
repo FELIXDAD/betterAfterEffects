@@ -154,8 +154,13 @@ fn a_radius_of_32000_takes_a_few_times_the_picture() {
                 let [largest, all] = drawn(fx, params).unwrap();
                 let most = LAYER.area() + ASKED.area();
                 let how = format!("operation {operation}, {repeat}, {radius}");
-                assert!(largest <= 4 * most, "{how}: {largest} of {most}");
-                assert!(all <= 12 * most, "{how}: {all} of {most}");
+                let times = [largest, all].map(|n| n as f64 / most as f64);
+                eprintln!(
+                    "{how}: largest {:.1} times, all {:.1} times",
+                    times[0], times[1]
+                );
+                // (A maximum and then a minimum is the one that takes 2.0 and 8.5.)
+                assert!(times[0] <= 3.0 && times[1] <= 10.0, "{how}: {times:?}");
             }
         }
     }
