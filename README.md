@@ -46,7 +46,7 @@
 
 <img src="docs/images/export-zh.webp" alt="两边同时导出同一个工程的录屏，60 倍速：BAE 0.2.4 用 1 分 13 秒，After Effects 26.2.1 用 20 分 30 秒" width="960">
 
-Adobe 的多帧渲染基准工程，放大到 4K 60 帧，1033 帧，在两边的窗口里点“渲染”，录屏加速 60 倍。右边是明天发布的 0.2.4。[怎么录的](docs/performance.md#导出-adobe-的基准工程)
+Adobe 的多帧渲染基准工程，放大到 4K 60 帧，1033 帧，在两边的窗口里点“渲染”，录屏加速 60 倍。右边是 0.2.4，马上发布。[怎么录的](docs/performance.md#导出-adobe-的基准工程)
 
 预览播放、Windows 上的数字、比上一版变慢的地方、哪些没比，都在[性能对比](docs/performance.md)；脚本和场景也公开，[可以自己量](tools/ae-compare/README.md)。
 

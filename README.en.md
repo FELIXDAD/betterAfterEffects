@@ -46,7 +46,7 @@ The same project on the same Mac mini M6, from starting the program to the last 
 
 <img src="docs/images/export-en.webp" alt="Screen recordings of both programs exporting the same project, 60 times as fast: BAE 0.2.4 takes 1:13, After Effects 26.2.1 takes 20:30" width="960">
 
-Adobe's multi-frame rendering benchmark project, enlarged to 4K at 60 fps, 1,033 frames, exported from both programs' own windows. BAE 0.2.4 comes out tomorrow. [How it was recorded](docs/performance.md#导出-adobe-的基准工程) (in Chinese)
+Adobe's multi-frame rendering benchmark project, enlarged to 4K at 60 fps, 1,033 frames, exported from both programs' own windows. BAE is version 0.2.4, which comes out soon. [How it was recorded](docs/performance.md#导出-adobe-的基准工程) (in Chinese)
 
 Preview playback, the numbers on Windows, what became slower since the last version and what was not compared: [performance](docs/performance.md) (in Chinese). The script and the scenes are public: [measure it yourself](tools/ae-compare/README.md).
 
