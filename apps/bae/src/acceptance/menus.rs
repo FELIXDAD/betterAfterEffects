@@ -648,10 +648,10 @@ fn home_blocks_panel_keys_and_reports_modal() {
     g.workspace.start_without_project();
     let mut h = gui_with(g);
     settle(&mut h);
-    // Home is modal for keyboard events (native menu commands close it).
+    // Home is modal for keyboard events (native menu commands close it, and the
+    // shortcuts that open or start something: `home_takes_clicks_and_shortcuts`).
     assert!(h.state().workspace.modal_open(h.state().app.resources()));
     for (m, k) in [
-        (Modifiers::COMMAND, Key::N),
         (Modifiers::COMMAND, Key::Y),
         (Modifiers::NONE, Key::Space),
         (Modifiers::NONE, Key::Enter),

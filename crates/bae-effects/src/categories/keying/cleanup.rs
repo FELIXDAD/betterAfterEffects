@@ -208,8 +208,18 @@ impl Effect for Cleanup {
             // Displace reads (2 * half width + 1) / |axis . normal| from a
             // pixel inside the wire.
             Method::Wire if v.popup(3) >= 3 => {
-                let line = match (v.value(1), v.value(2)) {
-                    (Some(Value::Vec2(a)), Some(Value::Vec2(b))) => [b[0] - a[0], b[1] - a[1]],
+                // (One that is not set is where its default is on the layer.)
+                let layer = crate::effects::image_grid::layer_rect(p);
+                let (origin, size) = match layer.is_empty() {
+                    true => ([0.; 2], [640., 360.].map(|n| n * p.scale)),
+                    false => (
+                        [layer.x0, layer.y0].map(f64::from),
+                        layer.size().map(f64::from),
+                    ),
+                };
+                let at = |id| (v.def.param(id)).and_then(|q| v.render_point(q, origin, size));
+                let line = match (at(1), at(2)) {
+                    (Some(a), Some(b)) => [b[0] - a[0], b[1] - a[1]],
                     _ => [1., 0.],
                 };
                 let length = line[0].hypot(line[1]).max(1e-9);

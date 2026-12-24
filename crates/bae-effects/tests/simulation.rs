@@ -1577,3 +1577,126 @@ fn the_wire_frame_is_as_in_ae() {
     }
     assert_eq!(wire.get(2, 2), [0.; 4]);
 }
+
+/// A layer of 240 by 160 in 8 bits.
+fn picture(of: impl Fn(f32, f32) -> [f32; 3]) -> Pixels {
+    Pixels::new(IRect::from_size(240, 160), |x, y| {
+        let [r, g, b] = of(x as f32, y as f32).map(|v| (v * 255. + 0.5).floor() / 255.);
+        [r, g, b, 1.]
+    })
+}
+
+/// Caustics on `floor`, with waves and a sky, as grey levels.
+fn caustics(floor: &Pixels, set: &[(u32, Value)], maps: [Option<&Pixels>; 2]) -> Option<Pixels> {
+    let gpu = context()?;
+    let format = TextureFormat::Rgba16Float;
+    let layers = [(10, "waves"), (70, "sky")].map(|(id, name)| {
+        let layer = bae_model::PrimPath::new(&format!("/comps/main/layers/{name}")).unwrap();
+        (id, layer)
+    });
+    let mut params = set.to_vec();
+    for ((id, layer), map) in layers.iter().zip(maps) {
+        if map.is_some() {
+            params.push((*id, Value::PrimRef(layer.clone())));
+        }
+    }
+    let inst = instance("APC Caustics", params);
+    let p = EffectParams::new(&inst);
+    let fx = builtin(&inst.effect);
+    let map = |dep: bae_render::effect::LayerDependency| {
+        let i = layers.iter().position(|(_, layer)| dep.layer == *layer)?;
+        Some((dep, maps[i]?.upload(&gpu, format)))
+    };
+    let inputs = fx.effect().layer_dependencies(&p).into_iter();
+    let mut target = Standalone::new(gpu.clone(), format);
+    target.set_effect_inputs(inputs.filter_map(map).collect(), vec![]);
+    let input = floor.upload(&gpu, format);
+    let out = fx.render(&mut target, &p, &input, floor.rect).unwrap();
+    target.finish().unwrap();
+    Some(Pixels::download(&gpu, &out))
+}
+
+/// Grey levels of AE 26.2.1 at 24, 72, 120, 168 and 216 from the left.
+#[track_caller]
+fn as_in_ae(ours: &Pixels, channel: usize, ae: [i32; 5]) {
+    let at = |i: usize| (ours.get(24 + 48 * i as i32, 80)[channel] * 255.).round() as i32;
+    let ours: [i32; 5] = std::array::from_fn(at);
+    let off = ours.iter().zip(ae).map(|(a, b)| (a - b).abs()).max();
+    assert!(off < Some(3), "AE {ae:?}, {ours:?}");
+}
+
+/// The floor through water, the light that its waves gather there, and the sky in them.
+#[test]
+fn caustics_are_as_in_ae() {
+    let f = Value::Float;
+    // Nothing but what is asked for.
+    let plain = |more: &[(u32, Value)]| {
+        let mut set = vec![(22, f(0.)), (40, f(1.)), (42, f(0.)), (44, f(0.))];
+        set.extend(more.iter().cloned());
+        set
+    };
+    let grey = picture(|_, _| [0.5; 3]);
+    let place = picture(|x, y| [(x + 0.5) / 240., (y + 0.5) / 160., 0.5]);
+    let ramp = picture(|x, _| [(x + 0.5) / 240.; 3]);
+    let Some(all) = caustics(&grey, &[], [None; 2]) else {
+        return;
+    };
+    for (channel, ae) in [119, 157, 165].into_iter().enumerate() {
+        as_in_ae(&all, channel, [ae; 5]);
+    }
+
+    let bent = plain(&[(12, f(0.5)), (14, f(1.)), (16, f(1.5)), (28, f(1.))]);
+    let seen = caustics(&place, &bent, [Some(&ramp), None]).unwrap();
+    as_in_ae(&seen, 0, [6, 56, 106, 156, 206]);
+
+    let dome = picture(|x, _| [1. - ((x - 119.5) / 120.).powi(2); 3]);
+    let bowl = picture(|x, _| [((x - 119.5) / 120.).powi(2); 3]);
+    let shapes = [
+        (&dome, 0.1, [138, 143, 143, 143, 139]),
+        (&dome, 0.2, [145, 161, 164, 160, 147]),
+        (&bowl, 0.3, [88, 91, 93, 90, 86]),
+    ];
+    for (waves, high, ae) in shapes {
+        let more = [(12, high), (14, 0.5), (16, 2.), (28, 10.), (82, 1.)];
+        let set = plain(&more.map(|(id, v)| (id, f(v))));
+        as_in_ae(&caustics(&grey, &set, [Some(waves), None]).unwrap(), 0, ae);
+    }
+
+    let sky = plain(&[(12, f(0.8)), (28, f(5.)), (78, f(1.)), (80, f(1.))]);
+    let black = picture(|_, _| [0.; 3]);
+    let mirrored = caustics(&black, &sky, [Some(&ramp), Some(&place)]).unwrap();
+    as_in_ae(&mirrored, 0, [46, 97, 149, 200, 250]);
+}
+
+/// The lights: at a point, as high as the highest wave, or far away; and a mirrored one,
+/// which covers what is below.
+#[test]
+fn lights_on_water_are_as_in_ae() {
+    let f = Value::Float;
+    let lit = |more: &[(u32, Value)]| {
+        let mut set = vec![(20, Value::Color([1.; 4])), (22, f(1.)), (30, f(0.5))];
+        set.extend([(40, f(0.)), (42, f(1.)), (44, f(0.))]);
+        set.extend(more.iter().cloned());
+        set
+    };
+    let grey = picture(|_, _| [0.5; 3]);
+    let ramp = picture(|x, _| [(x + 0.5) / 240.; 3]);
+    let point = lit(&[(38, Value::Int(1))]);
+    let Some(point) = caustics(&grey, &point, [None; 2]) else {
+        return;
+    };
+    as_in_ae(&point, 0, [30, 57, 127, 57, 30]);
+    let far = lit(&[(34, Value::Vec2([60., 40.])), (36, f(0.2))]);
+    as_in_ae(&caustics(&grey, &far, [None; 2]).unwrap(), 0, [70; 5]);
+    let aslant = lit(&[(12, f(1.)), (28, f(1.)), (34, Value::Vec2([360., 80.]))]);
+    let aslant = caustics(&grey, &aslant, [Some(&ramp), None]).unwrap();
+    as_in_ae(&aslant, 0, [43; 5]);
+    let white = picture(|_, _| [1.; 3]);
+    let shine = [(22, 0.), (40, 0.), (42, 0.), (44, 0.5), (46, 0.)];
+    let mut shine = shine.map(|(id, v)| (id, f(v))).to_vec();
+    shine.push((32, Value::Color([1., 0.5, 0.25, 1.])));
+    let shine = caustics(&white, &shine, [None; 2]).unwrap();
+    for (channel, ae) in [255, 191, 159].into_iter().enumerate() {
+        as_in_ae(&shine, channel, [ae; 5]);
+    }
+}
