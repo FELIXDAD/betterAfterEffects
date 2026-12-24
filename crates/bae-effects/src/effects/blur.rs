@@ -484,6 +484,7 @@ impl TargetEffect for BoxBlur {
             // and nothing gets to the edges ([`Effect::ink_in_room`]).
             let all = Self::source(params, params.input_all.unwrap_or(input.rect), edge);
             let reads = self.input_roi(params, roi).intersect(&all);
+            let whole = edge;
             let edge = match input.rect.contains(&reads) {
                 true => edge,
                 false => Edge::Transparent,
@@ -502,7 +503,7 @@ impl TargetEffect for BoxBlur {
             if out.is_empty() {
                 return Ok(input.clone());
             }
-            blur::plan_box(input.rect, r, n, edge, out)
+            blur::plan_box_as(input.rect, r, n, [edge, whole], out)
                 .stored(params.store())
                 .encode(target, input)
         })

@@ -151,9 +151,7 @@ fn what_repeats_the_edges_draws_the_same_from_a_part() {
                 hair / 4.0
             },
         ),
-        // (Half a level of 8 bits: a wide one runs on a smaller image, whose pixels are not the
-        // same ones when its input is cropped.)
-        ("ADBE Box Blur2", 4, hair.max(0.5 / 255.0)),
+        ("ADBE Box Blur2", 4, hair),
     ] {
         for (size, way) in [(1.5, 1), (4.0, 2), (9.0, 3), (13.7, 1), (60.0, 1)] {
             for scale in [1.0, 0.5] {
