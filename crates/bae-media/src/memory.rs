@@ -224,11 +224,20 @@ pub fn system_pressure() -> Pressure {
     system::pressure(system::available_bytes(), reserve)
 }
 
+/// What may be on its way to the card at a time: a sixteenth of BAE's limit, enough for a
+/// few 4K frames.
+pub fn room_for_uploads() -> u64 {
+    let limit = gpu_memory().map_or(0, |card| card.limit());
+    (limit / 16).clamp(256 << 20, 1 << 30)
+}
+
 /// What the decoded frames may take, of which there are `held` bytes, for all the
 /// pictures of one frame to stay: up to half of BAE's limit, and only what the rest of
-/// BAE and other programs leave. `None` where the platform does not tell.
-pub fn room_for_pictures(held: u64) -> Option<u64> {
-    let card = gpu_memory().filter(|m| m.budget > 0)?;
+/// BAE and other programs leave. `uploading` bytes come and go. `None` where the platform
+/// does not tell.
+pub fn room_for_pictures(held: u64, uploading: u64) -> Option<u64> {
+    let mut card = gpu_memory().filter(|m| m.budget > 0)?;
+    card.used = card.used.saturating_sub(uploading) + room_for_uploads();
     let room = share_for_pictures(card, held);
     // Memory the card shares with the system: that has to have it, too.
     let system = system::available_bytes().filter(|_| cfg!(target_vendor = "apple"));

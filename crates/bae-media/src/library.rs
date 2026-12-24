@@ -931,7 +931,8 @@ impl DecodeQueue {
         playback: Option<&SequencePlayback>,
     ) {
         let cache = &library.cache;
-        let room = crate::memory::room_for_pictures(cache.stats().bytes);
+        let uploading = jobs.first().map_or(0, |job| job.gpu.uploads().0);
+        let room = crate::memory::room_for_pictures(cache.stats().bytes, uploading);
         cache.needs(jobs.iter().map(|j| (j.key(), j.output_bytes())), room);
         let mut state = self.state.lock();
         state.replace(jobs, &library.cache, playback);
