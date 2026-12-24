@@ -102,6 +102,15 @@ impl Clipboard {
         }
     }
 
+    /// For another project in the window: the system clipboard stays, what was copied in BAE
+    /// is gone.
+    pub(crate) fn kept(&self) -> Self {
+        Self {
+            source: self.source.clone(),
+            ..Self::default()
+        }
+    }
+
     /// Something was copied in BAE: Paste pastes that until another program copies.
     pub(crate) fn copied_here(&mut self) {
         self.own = self.source.as_ref().and_then(|s| s.sequence());

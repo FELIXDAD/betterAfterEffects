@@ -865,6 +865,7 @@ impl SharedSession {
             retry_audio_after: s.retry_audio_after.take(),
             opening_audio: s.opening_audio,
             preview: s.preview.clone(),
+            artwork: s.artwork.kept(),
             ..Session::default()
         };
         *s = fresh;
