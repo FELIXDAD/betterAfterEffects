@@ -574,6 +574,18 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                 pen.end(false);
                 unnamed = false;
             }
+            // Its first number: whether the layer is shown.
+            "Lb" => {
+                if let Some(layer) = open.last_mut() {
+                    layer.hidden = args.starts_with("0 ");
+                }
+            }
+            // What the layer looks like as a whole comes last in it.
+            "XW" if args.starts_with('7') => {
+                if let Some(layer) = open.last_mut() {
+                    (layer.opacity, layer.blend) = (look.opacity, look.blend);
+                }
+            }
             "Ln" => {
                 if let (Some(layer), Some(name)) = (open.last_mut(), quoted(args)) {
                     layer.name = Some(name);
@@ -690,9 +702,9 @@ impl Native {
             return None;
         }
         let mut layers = Vec::new();
-        for node in self.layers.iter().rev() {
+        for node in self.layers.iter().rev().filter(|n| !n.hidden) {
             let mut layer = AiLayer::new(node.name.clone().unwrap_or_else(|| "Layer".into()));
-            layer.items = items(node);
+            layer.items = seen_through(node, items(node));
             if !layer.items.is_empty() {
                 layers.push(layer);
             }
@@ -725,6 +737,55 @@ impl Native {
         });
         Some((doc, boards.collect()))
     }
+}
+
+/// `items`, all that is in the layer `node`, with the opacity and the blending mode that has as
+/// a whole. Objects beside each other have it each, and stay layers of their own; others are a
+/// group that has it.
+fn seen_through(node: &Node, mut items: Vec<AiItem>) -> Vec<AiItem> {
+    /// With more objects than this they are one layer anyway.
+    const MANY: usize = 100;
+    if node.opacity == 1.0 && node.blend == BlendMode::Normal {
+        return items;
+    }
+    let blend = |item: &AiItem| match item {
+        AiItem::Group(g) => g.blend,
+        AiItem::Path(p) => p.blend,
+        AiItem::Text(t) => t.blend,
+        AiItem::Image(i) => i.blend,
+    };
+    let apart = || {
+        let areas: Vec<Rect> = items.iter().filter_map(|i| extent(i, true)).collect();
+        let over = |a: &Rect, b: &Rect| a.intersect(*b).area() > 0.0;
+        let mut rest = areas.as_slice();
+        while let Some((first, others)) = rest.split_first() {
+            if others.iter().any(|other| over(first, other)) {
+                return false;
+            }
+            rest = others;
+        }
+        true
+    };
+    let one_mode = |i: &AiItem| node.blend == BlendMode::Normal || blend(i) == BlendMode::Normal;
+    if items.len() > MANY || !items.iter().all(one_mode) || !apart() {
+        let mut group = AiGroup::new(node.name.clone());
+        (group.opacity, group.blend) = (node.opacity, node.blend);
+        group.items = items;
+        return vec![AiItem::Group(group)];
+    }
+    for item in &mut items {
+        let (opacity, blend) = match item {
+            AiItem::Group(g) => (&mut g.opacity, &mut g.blend),
+            AiItem::Path(p) => (&mut p.opacity, &mut p.blend),
+            AiItem::Text(t) => (&mut t.opacity, &mut t.blend),
+            AiItem::Image(i) => (&mut i.opacity, &mut i.blend),
+        };
+        *opacity *= node.opacity;
+        if *blend == BlendMode::Normal {
+            *blend = node.blend;
+        }
+    }
+    items
 }
 
 /// What is in `node`, topmost first.

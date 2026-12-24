@@ -1136,6 +1136,65 @@ fn mixed_groups_are_comps() {
     assert_eq!(art.layers.len(), 5);
 }
 
+/// The opacity and the blending mode of a layer: each object has them where they lie beside each
+/// other, else all of them together. A hidden layer is not there.
+#[test]
+fn layers_have_a_look_and_can_be_hidden() {
+    let layer = |art: &str, look: &str| {
+        let end = "\rLB\r%AI5_EndLayer--";
+        native("", art).replace(end, &format!("\r{look}\r0 0 Xd\r7 () XW{end}"))
+    };
+    let red = format!("0 0 0 0 1 0 0 Xa|0 1 0 0 0 Xy|{SQUARE}|f");
+    let beside = format!("{red}|200 0 m|200 50 L|250 50 L|f");
+    let over = format!("{red}|50 0 m|50 50 L|150 50 L|f");
+    let read = |data: &str| {
+        let copied = read_native(data.as_bytes()).unwrap();
+        layers_in(&copied, [300.0, 300.0]).unwrap().layers
+    };
+    let multiply = Value::Enum("multiply".into());
+    let each = read(&layer(&beside, "1 0.5 0 2 0 Xy"));
+    assert_eq!(each.len(), 2);
+    for l in &each {
+        assert_eq!(value(l, "blend_mode"), &multiply);
+        assert_eq!(value(l, "transform:opacity"), &Value::Float(50.0));
+    }
+    let [all] = &read(&layer(&over, "1 0.5 0 2 0 Xy"))[..] else {
+        panic!("they are one layer")
+    };
+    assert_eq!(value(all, "name"), &Value::String("Art".into()));
+    assert_eq!(value(all, "blend_mode"), &multiply);
+    assert_eq!(value(all, "transform:opacity"), &Value::Float(50.0));
+    // Nothing special: nothing changes.
+    let plain = read(&layer(&over, "0 1 0 2 0 Xy"));
+    assert_eq!(plain, read(&native("", &over)));
+    // A layer in a layer has its own.
+    let inner = format!(
+        "{red}|%AI5_BeginLayer|1 1 1 1 0 0 1 2 79 255 79 0 50 0 Lb|(In) Ln|0 A|0 Xw|{over}|\
+         0 0.4 0 2 0 Xy|0 0 Xd|7 () XW|LB|%AI5_EndLayer--"
+    );
+    let both = read(&native("", &inner));
+    let named = |l: &&PrimTree| value(l, "name") == &Value::String("In".into());
+    let inner = both.iter().find(named).unwrap();
+    let group = &inner.children[0].children[0];
+    assert_eq!(value(group, "transform:opacity"), &Value::Float(40.0));
+    let shown = "\r1 1 1 1 0 0 1 0 79 128";
+    let hidden = native("", &red).replace(shown, "\r0 1 1 1 0 0 0 0 79 128");
+    assert_eq!(
+        read_native(hidden.as_bytes()).unwrap_err(),
+        "nothing to see"
+    );
+    let sub = native("", &inner_hidden(&red));
+    assert_eq!(read(&sub).len(), 1);
+}
+
+/// `art` in a layer, and once more in a hidden layer in that.
+fn inner_hidden(art: &str) -> String {
+    format!(
+        "{art}|%AI5_BeginLayer|0 1 1 1 0 0 0 2 79 255 79 0 50 0 Lb|(In) Ln|0 A|1 Xw|0 Xw|{art}|\
+         LB|%AI5_EndLayer--"
+    )
+}
+
 /// Pieces to be drawn: all together, each object, or the whole artboard; each knows its place.
 #[test]
 fn artwork_is_cut_into_pictures() {
