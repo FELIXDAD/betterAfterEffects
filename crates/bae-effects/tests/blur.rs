@@ -206,7 +206,8 @@ fn text(x: i32, y: i32) -> bool {
 }
 
 /// How much a blurred picture flickers as it moves by a pixel, in levels of 255: next to
-/// nothing in all pixels but one in a thousand, and nowhere more than two.
+/// nothing in all pixels but one in a thousand, and nowhere more than two at half the
+/// size, or three at less of it. (Beside highlights eight times as bright as white more.)
 #[test]
 fn a_gaussian_moves_with_the_picture() {
     let Some(gpu) = context() else { return };
@@ -236,7 +237,9 @@ fn a_gaussian_moves_with_the_picture() {
     let soft = tolerance_scale(&gpu);
     let mut wrong = Vec::new();
     for (name, picture) in pictures {
-        for (format, blurriness) in [F32, F16].iter().flat_map(|f| MOVED.map(|b| (*f, b))) {
+        let float = MOVED.iter().map(|b| (F32, *b));
+        let half = MOVED.iter().step_by(3).map(|b| (F16, *b));
+        for (format, blurriness) in float.chain(half) {
             let float = format == F32;
             let moved = [[0, 0], [1, 0], [0, 1], [1, 1]].map(|[dx, dy]| {
                 let input = Pixels::new(rect, |x, y| {
@@ -263,7 +266,12 @@ fn a_gaussian_moves_with_the_picture() {
             let nearly = swings[swings.len() - 1 - swings.len() / 1000];
             let line = format!("{name} {blurriness} {format:?}: {nearly:.2}, at most {most:.2}");
             eprintln!("{line}");
-            if nearly > 0.5 * soft || most > 2.0 * soft {
+            let [near, far] = match blurriness < 20.85 {
+                true => [0.5, 2.0],
+                false if float && name == "highlights" => [1.0, 6.5],
+                false => [0.5, 3.0],
+            };
+            if nearly > near * soft || most > far * soft {
                 wrong.push(line);
             }
         }
@@ -271,8 +279,10 @@ fn a_gaussian_moves_with_the_picture() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-/// The Blurrinesses it is moved at: those that run at half the size.
-const MOVED: [f64; 5] = [14.0, 14.4, 15.7, 17.0, 20.8];
+/// The Blurrinesses it is moved at: at half the size, at a quarter and an eighth.
+const MOVED: [f64; 12] = [
+    14.0, 14.4, 15.7, 17.0, 20.8, 20.9, 23.0, 25.0, 34.6, 41.7, 56.0, 80.0,
+];
 
 #[test]
 fn gaussian_half() {

@@ -11,9 +11,9 @@
 //! with averages of 2 x 2 pixels and straight lines between the texels a line
 //! one pixel wide flickered by two levels when it moved by a pixel.
 //!
-//! For a σ of 4 to 6 pixels that is not enough: beside AE's kernel, whose middle has a
-//! dent a pixel wide, a half made so flickers by three levels. [`Filter::Eight`] is
-//! for those.
+//! For AE's Gaussian Blur that is not enough up to a σ of 10: its kernel has a dent in its
+//! middle, and in the linear light it blurs in a thin line leaves little. Halved so it
+//! flickers by up to six levels. [`Filter::Eight`] is for those.
 
 use std::sync::Arc;
 
@@ -22,47 +22,45 @@ use rustc_hash::FxHashMap;
 
 use super::Shape;
 
-/// What makes the first half of an image; those of a half are always [`Self::Four`].
+/// What makes a half of an image, and a half of that.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) enum Filter {
     /// [1 3 3 1] / 8 along each axis.
     Four,
-    /// Averages of 2 x 2 pixels.
-    Averages,
     /// [`EIGHT`] along each axis: next to nothing is left of what a half cannot hold,
-    /// that would come and go as the picture moves. Of a half alone, not of a quarter.
+    /// that would come and go as the picture moves.
     Eight,
 }
 
 const FOUR: [f64; 4] = [0.125, 0.375, 0.375, 0.125];
 /// (As `halve_wide` in blur.wgsl has it.)
-const EIGHT: [f64; 8] = [1.0, 7.0, 21.0, 35.0, 35.0, 21.0, 7.0, 1.0];
+const EIGHT: [f64; 8] = [
+    0.0078125, 0.0546875, 0.1640625, 0.2734375, 0.2734375, 0.1640625, 0.0546875, 0.0078125,
+];
 
 /// How far beyond a texel's block of `factor` pixels its weights ([`taps`]) go, at
 /// most.
-pub(super) fn around(factor: i32, first: Filter) -> i32 {
-    match first {
-        Filter::Eight if factor > 1 => 3,
-        _ => factor - 1,
+pub(super) fn around(factor: i32, filter: Filter) -> i32 {
+    match filter {
+        Filter::Four => factor - 1,
+        Filter::Eight => 3 * (factor - 1),
     }
 }
 
 /// The weights of an image `factor` (1, 2, 4, 8) times smaller: of the source pixels
-/// of a texel's block and as many before it as after it.
-fn taps(factor: i32, first: Filter) -> Vec<f64> {
-    match factor {
-        ..2 => return vec![1.0],
-        2 => match first {
-            Filter::Four => return FOUR.to_vec(),
-            Filter::Averages => return vec![0.5; 2],
-            Filter::Eight => return EIGHT.map(|w| w / 128.0).to_vec(),
-        },
-        _ => {}
+/// of a texel's block and [`around`] of them before it and after it.
+fn taps(factor: i32, filter: Filter) -> Vec<f64> {
+    if factor < 2 {
+        return vec![1.0];
     }
+    let of = match filter {
+        Filter::Four => &FOUR[..],
+        Filter::Eight => &EIGHT,
+    };
     // A texel's taps, each of which is `factor` / 2 pixels wide.
-    let (inner, half) = (taps(factor / 2, first), factor as usize / 2);
-    let mut all = vec![0.0; 3 * half + inner.len()];
-    for (i, w) in FOUR.iter().enumerate() {
+    let (inner, half) = (taps(factor / 2, filter), factor as usize / 2);
+    let mut all = vec![0.0; (of.len() - 1) * half + inner.len()];
+    for (i, w) in of.iter().enumerate() {
         for (j, v) in inner.iter().enumerate() {
             all[i * half + j] += w * v;
         }
@@ -96,18 +94,18 @@ const FINEST: i32 = 8;
 /// picture is blurred by `shape` at `sigma` of its pixels. Those of a shape
 /// without negative weights have none either: nothing gets darker than black
 /// beside a highlight.
-pub(super) fn weights(shape: Shape, sigma: f64, factor: i32, first: Filter) -> Arc<[f32]> {
+pub(super) fn weights(shape: Shape, sigma: f64, factor: i32, filter: Filter) -> Arc<[f32]> {
     type Made = FxHashMap<(Shape, u64, i32, Filter), Arc<[f32]>>;
     static MADE: Mutex<Option<Made>> = Mutex::new(None);
-    let key = (shape, sigma.to_bits(), factor, first);
+    let key = (shape, sigma.to_bits(), factor, filter);
     if let Some(made) = MADE.lock().as_ref().and_then(|made| made.get(&key)) {
         return made.clone();
     }
     let level = factor.min(FINEST);
     let sigma = sigma * f64::from(level) / f64::from(factor);
-    let weights: Arc<[f32]> = match first {
-        Filter::Eight => solve_steady(shape, sigma).into(),
-        _ => solve(shape, sigma, level, first).into(),
+    let weights: Arc<[f32]> = match filter {
+        Filter::Four => solve(shape, sigma, level).into(),
+        Filter::Eight => solve_steady(shape, sigma, level).into(),
     };
     let mut made = MADE.lock();
     let made = made.get_or_insert_default();
@@ -118,14 +116,15 @@ pub(super) fn weights(shape: Shape, sigma: f64, factor: i32, first: Filter) -> A
     weights
 }
 
-fn solve(shape: Shape, sigma: f64, factor: i32, first: Filter) -> Vec<f32> {
+/// The weights for a level made by [`Filter::Four`].
+fn solve(shape: Shape, sigma: f64, factor: i32) -> Vec<f32> {
     let f = factor as usize;
     let r = shape.radius(sigma);
     let target: Vec<f64> = shape.weights(sigma, r).into_iter().map(f64::from).collect();
     // What each of the `f` output pixels of texel 0's block gets from the source
     // pixels from -4 f on, were the level not blurred.
     let (before, span) = (4 * f, 9 * f);
-    let down = taps(factor, first);
+    let down = taps(factor, Filter::Four);
     let beyond = (down.len() as i32 - factor) / 2;
     let mut got = vec![0.0; f * span];
     for (p, got) in got.chunks_exact_mut(span).enumerate() {
@@ -193,31 +192,31 @@ fn solve(shape: Shape, sigma: f64, factor: i32, first: Filter) -> Vec<f32> {
     weights.into_iter().map(|w| w as f32).collect()
 }
 
-/// [`solve`] for a half made by [`Filter::Eight`]. What two pixels beside each other get
-/// from the pixels around them is to be alike, or the picture flickers as it moves by
-/// one; and more so where there is little of it, which shows the most in the light an
+/// [`solve`] for a level made by [`Filter::Eight`]. What the pixels of a texel's block
+/// get from the pixels around them is to be alike, or the picture flickers as it moves
+/// by one; and more so where there is little of it, which shows the most in the light an
 /// image is stored in. And it is to be the shape's: more weight on the first makes a
 /// picture flicker that moves by parts of a pixel, less one that moves by whole ones.
-fn solve_steady(shape: Shape, sigma: f64) -> Vec<f32> {
+fn solve_steady(shape: Shape, sigma: f64, factor: i32) -> Vec<f32> {
     /// From this share of the middle's weight down an error counts as much as there.
     const LEAST: [f64; 2] = [1e-1, 1e-4];
-    const ALIKE: f64 = 4.0;
+    let weight_of_alike = if factor == 2 { 32.0 } else { 1.0 };
     let r = shape.radius(sigma);
     let target: Vec<f64> = shape.weights(sigma, r).into_iter().map(f64::from).collect();
-    let n = (r as usize).div_ceil(2) + 2;
-    let down = taps(2, Filter::Eight);
-    // What an output pixel at each of the two places in a texel's block gets, by offset
-    // from it, of each weight.
-    let far = 2 * n as i32 + 12;
-    let mut got = [0, 1].map(|_| vec![vec![0.0; n]; 2 * far as usize + 1]);
-    for (p, got) in (0..).zip(&mut got) {
-        let at = (f64::from(p) + 0.5) / 2.0 - 0.5;
+    let n = (r as usize).div_ceil(factor as usize) + 2;
+    let down = taps(factor, Filter::Eight);
+    // What an output pixel at each of the places in a texel's block gets, by offset from
+    // it, of each weight.
+    let far = factor * (n as i32 + 2) + down.len() as i32;
+    let mut got = vec![vec![vec![0.0; n]; factor as usize]; 2 * far as usize + 1];
+    for p in 0..factor {
+        let at = (f64::from(p) + 0.5) / f64::from(factor) - 0.5;
         for texel in -2i32..4 {
             let share = share(at, texel);
             for k in 1 - n as i32..n as i32 {
-                for (d, w) in (0..).zip(&down) {
-                    let away = 2 * (texel + k) - 3 + d - p;
-                    got[(away + far) as usize][k.unsigned_abs() as usize] += share * w;
+                let from = factor * (texel + k) - around(factor, Filter::Eight) - p;
+                for (away, w) in (from..).zip(&down).filter(|_| share > 0.0) {
+                    got[(away + far) as usize][p as usize][k.unsigned_abs() as usize] += share * w;
                 }
             }
         }
@@ -232,14 +231,19 @@ fn solve_steady(shape: Shape, sigma: f64) -> Vec<f32> {
             }
         }
     };
-    for (away, (one, other)) in (-far..).zip(got[0].iter().zip(&got[1])) {
+    for (away, places) in (-far..).zip(&got) {
         let aim = target.get(away.unsigned_abs() as usize).copied();
         let aim = aim.unwrap_or(0.0);
-        let [fits, alike] = LEAST.map(|least| target[0] / aim.abs().max(least * target[0]));
-        add(one, aim, fits * fits);
-        add(other, aim, fits * fits);
-        let apart: Vec<f64> = one.iter().zip(other).map(|(a, b)| a - b).collect();
-        add(&apart, 0.0, (ALIKE * alike).powi(2));
+        let [fits, alike] =
+            LEAST.map(|least| (target[0] / aim.abs().max(least * target[0])).powi(2));
+        let mean: Vec<f64> = (0..n)
+            .map(|k| places.iter().map(|got| got[k]).sum::<f64>() / f64::from(factor))
+            .collect();
+        for got in places {
+            add(got, aim, fits);
+            let apart: Vec<f64> = got.iter().zip(&mean).map(|(a, b)| a - b).collect();
+            add(&apart, 0.0, weight_of_alike * alike);
+        }
     }
     // They add up to 1.
     let times = |i: usize| if i == 0 { 1.0 } else { 2.0 };
@@ -289,26 +293,24 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(whole(2, 8.0), [1.0, 3.0, 3.0, 1.0]);
-        for (f, first) in [2, 4, 8]
-            .into_iter()
-            .flat_map(|f| [(f, Filter::Four), (f, Filter::Averages)])
-            .chain([(2, Filter::Eight)])
-        {
-            let taps = taps(f, first);
-            assert!((taps.len() as i32) <= f + 2 * around(f, first));
-            assert_eq!(taps.iter().sum::<f64>(), 1.0);
+        for f in [2, 4, 8] {
+            for filter in [Filter::Four, Filter::Eight] {
+                let taps = taps(f, filter);
+                assert_eq!(taps.len() as i32, f + 2 * around(f, filter));
+                assert_eq!(taps.iter().sum::<f64>(), 1.0);
+            }
         }
     }
 
     /// What an output pixel gets from each source pixel, against the shape:
     /// (along an edge, of a line, of a line that moves by a pixel), in levels
     /// of 255.
-    fn error(shape: Shape, sigma: f64, factor: i32, first: Filter) -> [f64; 3] {
-        let made = weights(shape, sigma, factor, first);
+    fn error(shape: Shape, sigma: f64, factor: i32, filter: Filter) -> [f64; 3] {
+        let made = weights(shape, sigma, factor, filter);
         let r = shape.radius(sigma);
         let target = shape.weights(sigma, r);
         let (f, n) = (factor, made.len() as i32);
-        let down = taps(factor, first);
+        let down = taps(factor, filter);
         let beyond = (down.len() as i32 - factor) / 2;
         let far = r.max((n + 3) * f) + 3 * f;
         let mut rows = Vec::new();
@@ -355,7 +357,8 @@ mod tests {
         // (From one σ to another.)
         for (shape, from, to, most) in [
             (Shape::AeGaussianBlur, 4.0, 6.0, [0.6, 1.1, 0.07]),
-            (Shape::AeGaussianBlur, 6.0, 100.0, [0.45, 0.75, 0.3]),
+            (Shape::AeGaussianBlur, 6.0, 10.0, [0.65, 0.95, 0.15]),
+            (Shape::AeGaussianBlur, 10.0, 100.0, [0.45, 0.75, 0.3]),
             (Shape::Gaussian, 6.0, 100.0, [0.2, 0.12, 0.06]),
             (Shape::Boxes, 4.0, 70.0, [0.2, 0.2, 0.2]),
         ] {
@@ -364,8 +367,8 @@ mod tests {
                 let sigma = from * (to / from * 0.9999f64).powf(f64::from(i) / 23.0);
                 let factor = super::super::halved(shape, sigma);
                 assert!(factor > 1, "{shape:?} {sigma}");
-                let first = super::super::first_half(shape, [factor; 2]);
-                let made = weights(shape, sigma, factor, first);
+                let filter = super::super::filter(shape, [sigma; 2]);
+                let made = weights(shape, sigma, factor, filter);
                 let sum = made[0] + 2.0 * made[1..].iter().sum::<f32>();
                 assert!((sum - 1.0).abs() < 1e-5, "{shape:?} {sigma}: {sum}");
                 let positive = made.iter().all(|&w| w >= 0.0);
@@ -373,7 +376,7 @@ mod tests {
                     positive || shape == Shape::AeGaussianBlur,
                     "{shape:?} {sigma}"
                 );
-                for (worst, e) in worst.iter_mut().zip(error(shape, sigma, factor, first)) {
+                for (worst, e) in worst.iter_mut().zip(error(shape, sigma, factor, filter)) {
                     if e > worst.0 {
                         *worst = (e, sigma);
                     }

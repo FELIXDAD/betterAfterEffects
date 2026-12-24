@@ -830,7 +830,7 @@ fn fitted(shape: Shape) -> bool {
 /// blur is closer to the shape there than at the levels of [`level_factor`] with
 /// averages, and moves with the picture more smoothly. Below a σ of 4 what AE's
 /// Gaussian Blur has in its middle takes the image itself. From 6 on it goes to a
-/// quarter: what a half of four texels a side would take longer for.
+/// quarter: a half would take longer.
 pub(crate) fn halved(shape: Shape, sigma: f64) -> i32 {
     let (from, least) = match shape {
         Shape::AeGaussianBlur if sigma < DIRECT_MAX_SIGMA => (4.0, 1.0),
@@ -844,14 +844,11 @@ pub(crate) fn halved(shape: Shape, sigma: f64) -> i32 {
     1 << (sigma / 2.0).log2().floor().clamp(least, 12.0) as i32
 }
 
-/// The filter that makes the first half of an image for a blur by `shape` at levels of
-/// `factor`.
-fn first_half(shape: Shape, factor: [i32; 2]) -> Filter {
-    let all = |of: fn(i32) -> bool| factor.iter().all(|&f| f == 1 || of(f));
+/// The filter that halves an image for a blur by `shape` at `sigma`. That of four texels
+/// a side is quicker, and from a σ of 10 on as steady.
+fn filter(shape: Shape, sigma: [f64; 2]) -> Filter {
     match shape {
-        // One of linear light: pixels cost something to read.
-        Shape::AeGaussianBlur if all(|f| f == 2) => Filter::Eight,
-        Shape::AeGaussianBlur if all(|f| f >= 8) => Filter::Averages,
+        Shape::AeGaussianBlur if sigma.iter().any(|s| (4.0..10.0).contains(s)) => Filter::Eight,
         _ => Filter::Four,
     }
 }
@@ -868,15 +865,11 @@ pub fn plan_shape(shape: Shape, input: IRect, sigma: [f64; 2], edge: Edge, outpu
     if !fitted(shape) {
         return plan_averaged(shape, input, sigma, edge, output);
     }
-    let mut factor = sigma.map(|sigma| halved(shape, sigma));
-    if shape == Shape::AeGaussianBlur && factor[0].max(factor[1]) > 2 {
-        // (A half of it along one axis alone would be of four texels.)
-        factor = factor.map(|f| if f == 2 { 1 } else { f });
-    }
+    let factor = sigma.map(|sigma| halved(shape, sigma));
     if factor == [1, 1] {
         return plan_direct(shape, input, sigma, edge == Edge::Repeat, output);
     }
-    let reduce = Reduce::Halve(first_half(shape, factor));
+    let reduce = Reduce::Halve(filter(shape, sigma));
     plan_levels(shape, input, sigma, factor, reduce, edge, output)
 }
 
@@ -901,10 +894,7 @@ pub(crate) fn plan_averaged(
 enum Reduce {
     /// Averages of its blocks.
     Average,
-    /// Halves of halves as `fit` has them, each of four texels a side: the filter reads
-    /// those at a quarter of the cost. Not so an image that goes to linear light first:
-    /// its first half is of averages of 2 x 2 texels from an eighth of the image on,
-    /// which is smooth enough there and reads each once.
+    /// Halves of halves as `fit` has them.
     Halve(Filter),
 }
 
@@ -921,7 +911,7 @@ fn plan_levels(
     let clamp = edge == Edge::Repeat;
     let fitted = reduce != Reduce::Average;
     let weights = [0, 1].map(|a| match (factor[a], reduce) {
-        (f, Reduce::Halve(first)) if f > 1 => fit::weights(shape, sigma[a], f, first),
+        (f, Reduce::Halve(filter)) if f > 1 => fit::weights(shape, sigma[a], f, filter),
         (f, _) => {
             let sigma = level_sigma_of(shape, sigma[a], f);
             shape.weights(sigma, shape.radius(sigma)).into()
@@ -943,7 +933,7 @@ fn plan_levels(
         base[1] + all.y1 * fy,
     );
     let around = match reduce {
-        Reduce::Halve(first) => factor.map(|f| fit::around(f, first)),
+        Reduce::Halve(filter) => factor.map(|f| fit::around(f, filter)),
         Reduce::Average => [0, 0],
     };
     let read = inflate_xy(read, around[0], around[1]);
@@ -951,7 +941,7 @@ fn plan_levels(
     // itself: with nothing, or with the outermost texel. The upsample does not,
     // so what is not blurred along an axis covers all it reads.
     let held = match reduce {
-        Reduce::Halve(first) => held_around(input, base, factor, clamp, first),
+        Reduce::Halve(filter) => held_around(input, base, factor, clamp, filter),
         Reduce::Average => held_at_level(input, base, factor, clamp),
     };
     let source = |from: i32, to: i32, r: i32, held: [i32; 2]| match r {
@@ -1006,8 +996,8 @@ fn steps_down(
     reduce: Reduce,
 ) -> (Vec<IRect>, Vec<Step>) {
     let stages = match reduce {
-        Reduce::Halve(first) => halvings(factor, level, |factor| {
-            held_around(input, base, factor, clamp, first)
+        Reduce::Halve(filter) => halvings(factor, level, |factor| {
+            held_around(input, base, factor, clamp, filter)
         }),
         Reduce::Average => downsamples(factor, level),
     };
@@ -1018,8 +1008,8 @@ fn steps_down(
         let dst = images.len();
         let entry = match reduce {
             Reduce::Halve(Filter::Eight) => "halve_wide",
-            Reduce::Halve(first) if dst > 0 || first == Filter::Four => "halve",
-            _ => "downsample",
+            Reduce::Halve(Filter::Four) => "halve",
+            Reduce::Average => "downsample",
         };
         let mut s = Step::new(entry, dst, Some(dst), src_rect, region);
         if dst == 0 {
@@ -1088,9 +1078,9 @@ fn held_around(
     base: [i32; 2],
     factor: [i32; 2],
     repeat: bool,
-    first: Filter,
+    filter: Filter,
 ) -> IRect {
-    let more = factor.map(|f| (fit::around(f, first) + f - 1) / f);
+    let more = factor.map(|f| (fit::around(f, filter) + f - 1) / f);
     let held = held_at_level(input, base, factor, repeat);
     inflate_xy(held, more[0], more[1])
 }
