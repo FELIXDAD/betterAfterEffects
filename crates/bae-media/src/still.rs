@@ -179,9 +179,11 @@ impl Seek for Input {
     }
 }
 
-/// A JPEG, WebP or TIFF in memory: its size and pixels, 8 bits a channel. `None`: it is none of
-/// them.
-pub fn rgba8(bytes: &[u8]) -> Option<Result<(u32, u32, Vec<u8>), MediaError>> {
+/// Width, height and pixels, 8 bits a channel.
+pub type Rgba8 = (u32, u32, Vec<u8>);
+
+/// A JPEG, WebP or TIFF in memory. `None`: it is none of them.
+pub fn rgba8(bytes: &[u8]) -> Option<Result<Rgba8, MediaError>> {
     let path = Path::new("");
     let input = || Ok(Input::Memory(Cursor::new(bytes.to_vec())));
     let decoded = if JpegFormat.sniff(bytes) {
