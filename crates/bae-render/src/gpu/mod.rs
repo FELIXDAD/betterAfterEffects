@@ -1361,6 +1361,8 @@ impl Pipelines {
     }
 
     /// Lets go of the textures of `views`, which no other frame draws with.
+    // (A view is hashed and compared by what it is, not by what is in it.)
+    #[allow(clippy::mutable_key_type)]
     pub fn forget_views(&mut self, views: &mut Vec<wgpu::TextureView>) {
         if !views.is_empty() {
             let gone: FxHashSet<_> = views.drain(..).collect();

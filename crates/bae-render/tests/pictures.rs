@@ -38,7 +38,8 @@ fn write(path: &Path, i: usize) {
 fn comp(files: &[PathBuf], frame: i64) -> RenderComp {
     let mut comp = RenderComp::new(p("/comps/main"), SIZE[0], SIZE[1]);
     comp.time = FrameRate::FPS_30.frame_to_time(frame);
-    for (i, file) in files.iter().enumerate() {
+    // Two of them show twice.
+    for (i, file) in files.iter().chain([&files[5], &files[9]]).enumerate() {
         let mut layer = RenderLayer::new(
             p(&format!("/comps/main/layers/p{i}")),
             LayerContent::Footage(FootageRef {
