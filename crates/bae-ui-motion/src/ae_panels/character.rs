@@ -104,10 +104,14 @@ pub(crate) fn hit_layout(doc: &TextDocument) -> Option<bae_text::TextLayout> {
     // The viewer asks every frame (bounds, hit tests, the vertical preview):
     // layouts are kept, found by their text (a comp with hundreds of text
     // layers would lay each out again every frame with a short list).
-    static RECENT: std::sync::Mutex<Option<crate::render::TextCache<bae_text::TextLayout>>> =
-        std::sync::Mutex::new(None);
+    type Recent = (usize, crate::render::TextCache<bae_text::TextLayout>);
+    static RECENT: std::sync::Mutex<Option<Recent>> = std::sync::Mutex::new(None);
     let mut recent = RECENT.lock().unwrap();
-    let recent = recent.get_or_insert_with(|| crate::render::TextCache::new(1024));
+    let version = bae_text::fonts_version();
+    if recent.as_ref().is_some_and(|(of, _)| *of != version) {
+        *recent = None;
+    }
+    let (_, recent) = recent.get_or_insert_with(|| (version, crate::render::TextCache::new(1024)));
     if let Some(layout) = recent.get(doc) {
         return Some(layout.clone());
     }

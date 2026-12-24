@@ -476,6 +476,7 @@ impl Desktop {
     /// `comp.saveFrameToPng(time, file)`: the frame's working values as an
     /// 8-bit PNG, without the output module's colour conversion (AE).
     fn save_frame(&self, stage: &Stage, args: &Value) -> Result<Value> {
+        bae_text::read_font_names();
         let comp = PrimPath::new(args["comp"].as_str().ok_or("expected a composition")?)
             .map_err(|e| e.to_string())?;
         let time = bae_model::Time::from_seconds(args["time"].as_f64().ok_or("expected a time")?);

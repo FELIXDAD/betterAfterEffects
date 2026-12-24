@@ -252,6 +252,8 @@ impl GpuFrames {
 
 impl FrameRenderer for GpuFrames {
     fn render(&self, stage: &Stage, req: &FrameRequest) -> Result<RgbaImage, RenderError> {
+        // An agent gets no text in another font because the fonts are still looked for.
+        bae_text::read_font_names();
         self.draw(stage, req)
             .map_err(|e| RenderError::Failed(e.to_string()))
     }
