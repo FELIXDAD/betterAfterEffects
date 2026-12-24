@@ -1,4 +1,5 @@
 use super::*;
+use crate::why;
 use bae_ui::dialog::{self, Outcome};
 
 pub(super) struct DisplayOptions {
@@ -114,7 +115,15 @@ pub(crate) fn trackable_selection(
 /// motion source, then makes a track whose motion target is the property.
 pub(crate) fn track_this_property(cx: &mut PanelContext<'_>) {
     let session = common::session(cx.resources);
-    let Some(target) = trackable_selection(cx.stage, &session.lock()) else {
+    let target = trackable_selection(cx.stage, &session.lock());
+    let Some(target) = target else {
+        let none = session.lock().selected_props.is_empty();
+        let why = if none {
+            why::NO_PROPERTY
+        } else {
+            why::NOT_TRACKED
+        };
+        why::say(cx, crate::actions::ids::TRACK_THIS_PROPERTY, why);
         return;
     };
     let shared = shared(cx.resources);

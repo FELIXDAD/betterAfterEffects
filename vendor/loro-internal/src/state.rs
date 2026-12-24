@@ -52,6 +52,7 @@ pub(crate) use list_state::ListState;
 pub(crate) use map_state::MapState;
 pub(crate) use richtext_state::{redact_dead_style_values, RichtextState};
 pub(crate) use tree_state::FiIfNotConfigured;
+pub(crate) use value_decode::{visit_map, PlainValue};
 pub(crate) use tree_state::{FractionalIndexGenResult, NodePosition, TreeState};
 pub use tree_state::{TreeNode, TreeNodeWithChildren, TreeParentId};
 

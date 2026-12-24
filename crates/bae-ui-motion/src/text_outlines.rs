@@ -19,6 +19,7 @@ use serde_json::json;
 use crate::common;
 use crate::menus::WORKSPACE;
 use crate::session::Pending;
+use crate::why;
 
 pub(crate) const CREATE_SHAPES: &str = "motion.layer.create_shapes_from_text";
 pub(crate) const CREATE_MASKS: &str = "motion.layer.create_masks_from_text";
@@ -222,6 +223,8 @@ impl ActionHandler for Actions {
                     comp: info.path.clone(),
                     before: query::comp_layers(cx.stage, &info.path),
                 });
+            } else {
+                why::say(cx, id, why::NO_VECTOR);
             }
             return true;
         }
@@ -232,10 +235,13 @@ impl ActionHandler for Actions {
                     "layer.convert_to_editable_text",
                     json!({ "layers": layers }),
                 );
+            } else {
+                why::say(cx, id, why::NO_PS_TEXT);
             }
             return true;
         }
         let Some(info) = common::active_comp(cx.stage, &session) else {
+            why::say(cx, id, why::NO_COMP);
             return true;
         };
         let (now, layers) = {
@@ -244,6 +250,7 @@ impl ActionHandler for Actions {
         };
         let texts = selected_texts(cx.stage, &layers);
         if texts.is_empty() {
+            why::say(cx, id, why::NO_TEXT);
             return true;
         }
         if id == PER_CHAR_3D {

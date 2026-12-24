@@ -272,22 +272,31 @@ pub fn room_for_pictures(held: u64, uploading: u64) -> Option<u64> {
 
 /// What decoded frames may take that nobody needs just now, but might again (the time
 /// is dragged back, playback starts over), of which there are `held` bytes. A graphics
-/// card with its own memory has more of it than the `least` a cache starts with.
+/// card with its own memory has more of it than the `least` a cache starts with. Takes
+/// some milliseconds: once a second.
 pub(crate) fn room_for_old_frames(least: u64, held: u64) -> u64 {
-    match lately().filter(|m| m.budget > 0 && cfg!(not(target_vendor = "apple"))) {
-        Some(card) => share_for_old_frames(card, least, held),
-        None => least,
+    // (On a Mac it is the system's memory.)
+    #[cfg(windows)]
+    if let Some(card) = lately().filter(|m| m.budget > 0) {
+        let free = crate::media_foundation::free_on_the_card();
+        return share_for_old_frames(card, free, least, held);
     }
+    let _ = held;
+    least
 }
 
-/// A quarter of BAE's limit and 6 GiB at most, and an eighth of the limit stays free:
-/// what the rest of BAE needs is given back before the use gets to the limit.
-fn share_for_old_frames(card: GpuMemory, least: u64, held: u64) -> u64 {
+/// A quarter of BAE's limit and 6 GiB at most. An eighth of the limit stays free, so
+/// what the rest of BAE needs is given back before the use gets there, and a sixteenth
+/// of the card: `free` is what all programs leave of it, which Windows' budget does not
+/// tell.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn share_for_old_frames(card: GpuMemory, free: Option<u64>, least: u64, held: u64) -> u64 {
     let limit = card.limit();
     let most = (limit / 4).min(6 << 30);
-    let free = (limit - limit / 8 + held).saturating_sub(card.used);
+    let ours = (limit - limit / 8 + held).saturating_sub(card.used);
+    let everybodys = free.map_or(0, |free| (free + held).saturating_sub(card.total / 16));
     let least = least.min(most.max(768 << 20));
-    most.min(free).max(least)
+    most.min(ours).min(everybodys).max(least)
 }
 
 /// Over the limit, less than is `held`.
@@ -485,17 +494,24 @@ mod tests {
             total: 24 * gib,
         };
         let limit = card(0, 24 * gib).limit();
-        let share = |used, held| share_for_old_frames(card(used, 24 * gib), 2 * gib, held);
-        assert_eq!(share(8 * gib, gib), limit / 4);
+        let share = |used, held, free| {
+            share_for_old_frames(card(used, 24 * gib), Some(free), 2 * gib, held)
+        };
+        assert_eq!(share(8 * gib, gib, 12 * gib), limit / 4);
         // The rest of BAE takes more: an eighth of the limit stays free, but for what
         // the cache had to begin with.
-        let others = limit - limit / 8 - 3 * gib;
-        assert_eq!(share(others + 4 * gib, 4 * gib), 3 * gib);
-        assert_eq!(share(limit, 4 * gib), 2 * gib);
+        let rest = limit - limit / 8 - 3 * gib;
+        assert_eq!(share(rest + 4 * gib, 4 * gib, 6 * gib), 3 * gib);
+        assert_eq!(share(limit, 4 * gib, 4 * gib), 2 * gib);
+        // Another program does: 1.5 GiB of the card stays free, and nobody knows.
+        assert_eq!(share(8 * gib, 4 * gib, gib / 2), 3 * gib);
+        assert_eq!(share(8 * gib, 4 * gib, 0), 5 * gib / 2);
+        let unknown = share_for_old_frames(card(8 * gib, 24 * gib), None, 2 * gib, 4 * gib);
+        assert_eq!(unknown, 2 * gib);
         // A large card, and one of which BAE may use little.
-        assert_eq!(share_for_old_frames(card(0, 48 * gib), 3 * gib, 0), 6 * gib);
-        let little = card(0, 4 * gib);
-        assert_eq!(share_for_old_frames(little, 2 * gib, 0), little.limit() / 4);
+        let all = |budget, least| share_for_old_frames(card(0, budget), Some(budget), least, 0);
+        assert_eq!(all(48 * gib, 3 * gib), 6 * gib);
+        assert_eq!(all(4 * gib, 2 * gib), card(0, 4 * gib).limit() / 4);
     }
 
     #[test]

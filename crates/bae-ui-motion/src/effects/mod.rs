@@ -40,6 +40,7 @@ use serde_json::json;
 
 use crate::common;
 use crate::session::SharedSession;
+use crate::why;
 
 /// Action: apply the effect `{"match_name": …}` to the selected layers.
 pub const APPLY: &str = "motion.effect.apply";
@@ -718,10 +719,14 @@ pub(crate) fn refuse_lights_and_cameras(cx: &PanelContext<'_>) {
 /// Applies `match_name` to the `layers` that can take it (one undo step) and
 /// remembers it for Effect ▸ Last Effect.
 pub(crate) fn apply(cx: &mut PanelContext<'_>, layers: &[PrimPath], match_name: &str) {
+    let none = layers.is_empty();
     let (layers, refused) = applicable(cx, layers, is_audio(cx, match_name));
     if layers.is_empty() {
         if refused {
             refuse_lights_and_cameras(cx);
+        } else {
+            let why = if none { why::NO_LAYER } else { why::ONLY_SOUND };
+            why::say(cx, APPLY, why);
         }
         return;
     }
@@ -794,6 +799,9 @@ impl ActionHandler for EffectActions {
 
     fn handle(&self, inv: &Invocation, cx: &mut PanelContext<'_>) -> bool {
         let layers = selected_layers(cx);
+        if !why::can_begin(cx, &common::session(cx.resources), inv) {
+            return true;
+        }
         match inv.id.as_str() {
             lut::BROWSE => {
                 lut::browse(inv, cx);

@@ -69,6 +69,7 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
     });
     if !is_subcommand {
         crate::session::begin(&dirs);
+        dirs.delete_old_caches();
     }
     if !is_subcommand && let Some(report) = crash::take_previous_crash(&dirs.crash_reports) {
         tracing::warn!("the previous session crashed; report: {}", report.display());

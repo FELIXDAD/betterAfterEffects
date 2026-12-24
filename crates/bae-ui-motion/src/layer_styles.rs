@@ -15,6 +15,7 @@ use crate::{
     common::{self, Edit},
     menus::WORKSPACE,
     props::Node,
+    why,
 };
 
 const ACTION: &str = "motion.layer.styles";
@@ -158,6 +159,13 @@ impl ActionHandler for Actions {
             return true;
         };
         if !item.available(cx.stage, &layers) {
+            let none = layers.is_empty();
+            let why = if none {
+                why::NO_LAYER
+            } else {
+                why::NO_LAYER_STYLE
+            };
+            why::say(cx, ACTION, why);
             return true;
         }
         let mut params = item.params();

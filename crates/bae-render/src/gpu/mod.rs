@@ -983,12 +983,12 @@ impl Shared {
     /// blends in fixed function), the mask passes and the adjustment mixes.
     pub fn warm(&self, formats: &[(wgpu::TextureFormat, bool)]) {
         let shaded = self.base.shaded();
+        // Those the GPU blends, if it does in this format.
+        let kinds = |blendable: bool| {
+            let all = [BlendKind::Normal, BlendKind::Add, BlendKind::Screen, shaded];
+            all.into_iter().skip(if blendable { 0 } else { 3 })
+        };
         for &(format, blendable) in formats {
-            let kinds: &[BlendKind] = if blendable {
-                &[BlendKind::Normal, BlendKind::Add, BlendKind::Screen, shaded]
-            } else {
-                &[shaded]
-            };
             #[cfg(target_os = "macos")]
             if blendable {
                 for variant in Variant::IMAGES {
@@ -1003,7 +1003,7 @@ impl Shared {
                 let moving = Variant::MotionImage;
                 self.warm_one((format, BlendKind::Normal, moving, None, false));
             }
-            for &kind in kinds {
+            for kind in kinds(blendable) {
                 for variant in [
                     Variant::Plain,
                     Variant::Lit,
@@ -1030,6 +1030,16 @@ impl Shared {
                 self.make(part);
                 self.parts.lock().insert(part, true);
                 self.part_done.notify_all();
+            }
+        }
+        // Pictures as they are kept, blurred by their motion or lit. FXC takes 3 seconds
+        // for each: all of them have to be in a release package (`bae --bake-fxc`).
+        #[cfg(windows)]
+        for &(format, blendable) in formats {
+            for kind in kinds(blendable) {
+                for variant in [Variant::Motion, Variant::Tinted, Variant::Lit] {
+                    self.warm_one((format, kind, variant, None, true));
+                }
             }
         }
         // Viewer display colour management for the usual working spaces.

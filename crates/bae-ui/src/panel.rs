@@ -286,6 +286,17 @@ pub struct PanelContext<'a> {
     requests: &'a mut PanelRequests,
 }
 
+/// Why a setting is as it was after the next start.
+pub(crate) const SETTINGS_NOT_SAVED: &str = "The settings were not saved: {error}";
+
+/// The notice that settings hold for now only: `error` kept them from being saved.
+pub fn settings_not_saved(error: &dyn std::fmt::Display) -> Invocation {
+    tracing::warn!("settings not saved: {error}");
+    let text = crate::i18n::tr(SETTINGS_NOT_SAVED).replace("{error}", &error.to_string());
+    let params = serde_json::json!({ "text": text });
+    Invocation::with_params(crate::action::ids::NOTICE, params)
+}
+
 impl<'a> PanelContext<'a> {
     pub fn new(
         panel: &'a PanelId,
@@ -326,6 +337,14 @@ impl<'a> PanelContext<'a> {
             crate::action::ids::NOTICE,
             serde_json::json!({ "text": text.into() }),
         );
+    }
+
+    /// Say that a setting changed for now only: `error` kept it from being saved.
+    pub fn settings_not_saved(&self, error: &dyn std::fmt::Display) {
+        let notice = settings_not_saved(error);
+        if let Some(actions) = self.resources.get::<crate::Actions>() {
+            actions.send(notice);
+        }
     }
 
     /// Open (or focus) a panel after this frame.

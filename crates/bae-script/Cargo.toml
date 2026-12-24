@@ -27,6 +27,7 @@ bae-motion.workspace = true
 bae-text.workspace = true
 # The same QuickJS the expression engine (bae-anim) links: one JS engine in the binary.
 rquickjs.workspace = true
+rustc-hash.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

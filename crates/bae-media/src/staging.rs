@@ -4,6 +4,7 @@
 //! which took as long as decoding: 63 MB for a 4K frame. The textures it is copied to are
 //! used again, too.
 
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
@@ -27,14 +28,20 @@ pub(crate) struct Staging {
 }
 
 static ALL: Mutex<Vec<Weak<Staging>>> = Mutex::new(Vec::new());
+/// The system has no memory to spare: nothing is kept ([`sweep`]).
+static SHORT: AtomicBool = AtomicBool::new(false);
 
-/// Gives back what nobody uses any more. Once in a while.
+/// Gives back what nobody uses any more, everything where the system's memory is short.
+/// Once a second.
 pub(crate) fn sweep() {
+    let short = crate::memory::system_pressure() != bae_platform::memory::Pressure::Normal;
+    SHORT.store(short, Relaxed);
+    let rested = if short { Duration::ZERO } else { RESTED };
     ALL.lock().retain(|staging| {
         let Some(staging) = staging.upgrade() else {
             return false;
         };
-        staging.release(RESTED);
+        staging.release(rested);
         true
     });
 }
@@ -63,6 +70,9 @@ impl Staging {
     }
 
     fn keep(&self, buffer: wgpu::Buffer) {
+        if SHORT.load(Relaxed) {
+            return;
+        }
         let mut buffers = self.buffers.lock();
         buffers.push((buffer, Instant::now()));
         let mut bytes: u64 = buffers.iter().map(|(b, _)| b.size()).sum();

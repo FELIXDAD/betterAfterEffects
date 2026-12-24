@@ -16,6 +16,7 @@ mod watch;
 mod worker;
 
 use crate::common;
+use crate::why;
 use bae_app::{AppBuilder, Resources};
 use bae_model::{PrimPath, Stage, Value};
 use bae_motion::{
@@ -290,6 +291,7 @@ pub(crate) fn track_mask(cx: &mut PanelContext<'_>) {
     let session = common::session(cx.resources);
     let masks = selected_masks(cx.stage, &session.lock());
     let Some(layer) = masks.first().and_then(|m| query::owning_layer(cx.stage, m)) else {
+        why::say(cx, crate::actions::ids::TRACK_MASK, why::SELECT_MASK);
         return;
     };
     shared(cx.resources).lock().unwrap().source = Some(layer);
@@ -368,6 +370,7 @@ fn create_for(
         .ok()
         .and_then(|c| crate::render::layer_bounds(c.layer(layer)?))
     else {
+        why::say(cx, crate::actions::ids::TRACK_MOTION, why::NOTHING_SHOWN);
         return;
     };
     cx.invoke_with(
