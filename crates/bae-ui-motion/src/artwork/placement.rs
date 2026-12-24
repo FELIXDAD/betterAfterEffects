@@ -398,7 +398,7 @@ fn sheet(
     if job.placing.outlines {
         let kept = |l: &CopiedLayer| {
             let attrs = KEPT.iter().filter_map(|attr| {
-                let value = l.tree.spec.attrs.get(*attr)?.value.as_ref()?;
+                let value = l.tree.spec.attrs.get(attr)?.value.as_ref()?;
                 Some(((*attr).to_owned(), json!(value)))
             });
             attrs.collect()

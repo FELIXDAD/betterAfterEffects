@@ -130,7 +130,8 @@ struct Around {
 impl Around {
     fn of(p: Params<'_>, layer: IRect) -> Self {
         let [w, h] = layer.size().map(f64::from);
-        let point = match p.value(2) {
+        // (The default is a share of the layer, so only a point that is set counts.)
+        let point = match p.p.value(2) {
             Some(Value::Vec2(v)) => v.map(|x| x * p.p.scale),
             _ => [f64::from(layer.x0) + 0.5 * w, f64::from(layer.y0) + 0.5 * h],
         };
