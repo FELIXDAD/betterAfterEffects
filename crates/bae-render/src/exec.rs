@@ -507,9 +507,20 @@ pub(crate) fn execute(
     // or each part's with that part.
     let masks_stay = masks::stay(graph, &needed);
     mask_buffers.begin(masks_stay);
+    let pooled = pool.stats();
+    let page = steps::mask_page(gpu, pooled.bytes - pooled.bytes_in_use);
     if masks_stay {
         let all = (0..graph.nodes.len()).filter(|&i| needed[i]);
-        masks::encode(&mut ctx, &mut encoder, pool, mask_buffers, graph, all, true)?;
+        masks::encode(
+            &mut ctx,
+            &mut encoder,
+            pool,
+            mask_buffers,
+            graph,
+            all,
+            page,
+            true,
+        )?;
         if mask_buffers.batches == 0 {
             mask_buffers.kept = None;
         }
@@ -536,7 +547,7 @@ pub(crate) fn execute(
         &drawn,
         format,
         budget,
-        !masks_stay,
+        (!masks_stay).then_some(page),
         &|c, op| ctx.needs_backdrop(c, &c.ops[op]),
     );
     let steps = &plan.steps;
@@ -624,6 +635,7 @@ pub(crate) fn execute(
                 mask_buffers,
                 graph,
                 masks,
+                page,
                 false,
             )?;
         }
