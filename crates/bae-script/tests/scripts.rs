@@ -3040,6 +3040,31 @@ fn layers_and_comps_know_what_is_active() {
     );
 }
 
+/// A layer on solo leaves out the others of its kind only, with several kinds on solo as well
+/// (AE 26.2.1): pictures, lights and cameras each count for themselves.
+#[test]
+fn a_solo_leaves_out_its_own_kind_only() {
+    let out = Fx::new().ok(
+        r#"
+        var c = app.project.items.addComp("C", 100, 80, 1, 4, 24);
+        var a = c.layers.addSolid([1, 0, 0], "A", 10, 10, 1), b = c.layers.addSolid([1, 0, 0], "B", 10, 10, 1);
+        var l = c.layers.addLight("L", [1, 1]), m = c.layers.addLight("M", [1, 1]), k = c.layers.addCamera("K", [1, 1]);
+        function on() { return [a, b, l, m, k].map(function (x) { return x.active ? x.name : "-"; }).join(""); }
+        var out = [on()];
+        a.solo = true; out.push(on());
+        l.solo = true; out.push(on());
+        k.solo = true; out.push(on());
+        a.solo = false; out.push(on());
+        l.solo = false; out.push(on());
+        out
+    "#,
+    );
+    assert_eq!(
+        out,
+        json!(["ABLMK", "A-LMK", "A-L-K", "A-L-K", "ABL-K", "ABLMK"])
+    );
+}
+
 /// A script edits a locked layer as in AE 26.2.1: its properties, effects,
 /// masks, text, shapes, markers and some switches; its name, time, parent,
 /// place and the others are refused. An assistant's script finds it locked.

@@ -62,7 +62,7 @@ use std::sync::Arc;
 
 use bae_model::{PrimPath, Time};
 use glam::{DAffine2, DMat4, DVec2};
-use rustc_hash::{FxHashMap, FxHasher};
+use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 
 use crate::blend::{BlendMode, TrackMatteMode};
 use crate::camera::NEAR;
@@ -487,6 +487,9 @@ pub struct LayerOp {
     pub matte: Option<MatteRef>,
     /// Mask image (input's layer space).
     pub mask: Option<MaskRef>,
+    /// At Draft quality the mask's edges have no soft pixels either: none of
+    /// its masks is feathered or see-through.
+    pub hard_mask: bool,
     /// Destination region in composite texels (clipped to the composite rect).
     pub bounds: IRect,
     /// The layer's content bounds in input-space pixels (anti-aliased edges).
@@ -543,6 +546,7 @@ impl LayerOp {
             preserve_transparency: false,
             matte: None,
             mask: None,
+            hard_mask: false,
             bounds,
             content: Rect::new(
                 f64::from(bounds.x0) * scale,
@@ -595,6 +599,7 @@ impl LayerOp {
         if let Some(mask) = &self.mask {
             key(mask.node)?.hash(h);
             mask.value.map(f32::to_bits).hash(h);
+            self.hard_mask.hash(h);
         }
         self.bounds.hash(h);
         rect_bits(&self.content).hash(h);
@@ -675,8 +680,6 @@ impl std::fmt::Debug for SourceNode {
 
 /// An effect invocation.
 pub struct EffectNode {
-    /// Effect whose previous output supplies temporal feedback.
-    pub feedback: Option<PrimPath>,
     /// The layer.
     pub layer: PrimPath,
     /// The implementation.
@@ -1658,6 +1661,7 @@ fn layer_image(
                 preserve_transparency: false,
                 matte: None,
                 mask: None,
+                hard_mask: false,
                 bounds: region,
                 content: Rect::new(
                     content.x0 * scale,
@@ -2125,6 +2129,8 @@ struct Builder<'a, 'f> {
     ready: Vec<NodeId>,
     /// [`RenderGraph::uncut`].
     uncut: FxHashMap<NodeId, IRect>,
+    /// Pre-comps with an alpha of 1 all over ([`Self::drawn_opaque`]).
+    opaque_comps: FxHashSet<NodeId>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -2223,6 +2229,7 @@ impl<'a, 'f> Builder<'a, 'f> {
             until: None,
             ready: Vec::new(),
             uncut: FxHashMap::default(),
+            opaque_comps: FxHashSet::default(),
         }
     }
 
@@ -2495,6 +2502,7 @@ impl Builder<'_, '_> {
                 }
             }
         }
+        let opaque = depth > 0 && self.drawn_opaque(comp, cover.all, &ops, region, scale);
         // Nothing outside: each op's bounds include its soft edge.
         let drawn = ops.iter().fold(IRect::EMPTY, |r, op| r.union(&op.bounds));
         let drawn = drawn.intersect(&rect);
@@ -2530,6 +2538,9 @@ impl Builder<'_, '_> {
             cacheable,
         });
         self.drawn.insert(node, drawn);
+        if opaque {
+            self.opaque_comps.insert(node);
+        }
         Ok(node)
     }
 
@@ -3221,6 +3232,7 @@ impl Builder<'_, '_> {
             preserve_transparency: false,
             matte: None,
             mask: None,
+            hard_mask: false,
             bounds,
             content: Rect::new(
                 f64::from(rect.x0) * scale,
@@ -3431,6 +3443,7 @@ impl Builder<'_, '_> {
             preserve_transparency: layer.preserve_transparency,
             matte: None,
             mask: None,
+            hard_mask: false,
             bounds: rect,
             content: Rect::new(
                 f64::from(rect.x0) * scale,
@@ -3557,6 +3570,7 @@ impl Builder<'_, '_> {
             preserve_transparency: false,
             matte: None,
             mask: None,
+            hard_mask: false,
             bounds: canvas,
             content: Rect::new(
                 f64::from(canvas.x0) * scale,
@@ -4205,13 +4219,20 @@ impl Builder<'_, '_> {
 
         let nested = matches!(content, Content::Comp(_)) && collapsed.is_none();
         // (One that starts or ends inside a texel leaves it partly transparent.)
-        let mut opaque = has_effects
-            && mask.is_none()
-            && layer.effect_masks.is_empty()
-            && matches!((&content, &layer.content), (Content::Source(s, _), LayerContent::Footage(f))
-                if f.proxy_of.is_none()
-                    && s.size().iter().all(|&s| f64::from(s) % scale == 0.0)
-                    && s.opaque());
+        let whole = |size: f64| size % scale == 0.0;
+        let bare = has_effects && mask.is_none() && layer.effect_masks.is_empty();
+        let mut opaque = bare
+            && match (&content, &layer.content) {
+                (Content::Source(s, _), LayerContent::Footage(f)) => {
+                    f.proxy_of.is_none()
+                        && s.size().iter().all(|&s| whole(f64::from(s)))
+                        && s.opaque()
+                }
+                (Content::Fill { color, rect }, _) => {
+                    color[3] >= 1.0 && [rect.x0, rect.y0, rect.x1, rect.y1].into_iter().all(whole)
+                }
+                _ => false,
+            };
         let mut input = match content {
             Content::Solid { color, rect } => OpInput::Solid { color, rect },
             // The masked layer-space composite draws the solid itself.
@@ -4280,6 +4301,7 @@ impl Builder<'_, '_> {
                 }
             }),
         };
+        opaque |= bare && matches!(input, OpInput::Image(n) if self.opaque_comps.contains(&n));
         // Where a nested comp has nothing drawn, neither have most effects.
         let ink = match &input {
             OpInput::Image(node) if nested && !self.whole_layers && !self.entire => {
@@ -4389,7 +4411,7 @@ impl Builder<'_, '_> {
                 input_opaque: opaque,
                 ..frames[i]
             };
-            opaque = opaque && effect.keeps_opaque(&instance);
+            opaque = opaque && self.still_opaque(&*effect, &instance, &frame, input_id);
             let node = self.next_effect(
                 &mut kept,
                 comp,
@@ -4491,6 +4513,11 @@ impl Builder<'_, '_> {
             preserve_transparency: layer.preserve_transparency,
             matte,
             mask: op_mask,
+            hard_mask: layer.quality == bae_anim::LayerQuality::Draft
+                && layer.masks.iter().all(|m| {
+                    m.mode == crate::blend::MaskMode::None
+                        || (m.feather == [0.0; 2] && m.opacity >= 1.0)
+                }),
             bounds: shown,
             content: content_px,
             projection,
@@ -4699,6 +4726,7 @@ impl Builder<'_, '_> {
                 preserve_transparency: false,
                 matte: None,
                 mask: None,
+                hard_mask: false,
                 bounds: roi,
                 content,
                 projection: None,
@@ -4792,6 +4820,7 @@ impl Builder<'_, '_> {
             preserve_transparency: false,
             matte: None,
             mask,
+            hard_mask: false,
             bounds: roi,
             content,
             projection: None,
@@ -5229,7 +5258,7 @@ impl Builder<'_, '_> {
                 input_opaque: opaque,
                 ..frames[i]
             };
-            opaque = opaque && effect.keeps_opaque(&instance);
+            opaque = opaque && self.still_opaque(&*effect, &instance, &frame, over);
             over = self.next_effect(
                 &mut kept,
                 comp,
@@ -5312,6 +5341,59 @@ impl Builder<'_, '_> {
         })
     }
 
+    /// The frame of the effects of `layer`, whose content has `layer_bounds`.
+    fn effect_frame(
+        &self,
+        comp: &RenderComp,
+        layer: &RenderLayer,
+        layer_bounds: IRect,
+        scale: f64,
+    ) -> EffectFrame {
+        EffectFrame {
+            time: layer.time,
+            comp_time: comp.time,
+            layer_start_time: layer.start_time,
+            layer_time_scale: layer.time_scale,
+            layer_in: layer.in_point,
+            layer_out: layer.out_point,
+            layer_adjustment: layer.adjustment,
+            asked: None,
+            asked_then: None,
+            layer_draft: layer.draft(),
+            layer_pixel_aspect: layer.pixel_aspect,
+            layer_duration: layer.duration,
+            layer_3d: layer.matrix_3d.is_some(),
+            first_of_solid: None,
+            input_opaque: false,
+            layer_kind: crate::effect::LayerKind::of(&layer.content),
+            comp_background: comp.background,
+            scale: 1.0 / scale,
+            layer_bounds,
+            frame_rate: comp.frame_rate,
+            time_step: comp.frame_rate.frame_duration(),
+            linear: self.linear,
+            purpose: self.purpose,
+            float: !self.clamp,
+            input: crate::Store::Cut,
+            whole: false,
+            sixteen_bpc: self.sixteen_bpc,
+            shutter: comp.shutter,
+            motion_blur: !layer.motion_samples.is_empty(),
+        }
+    }
+
+    /// Whether all that `effect` makes of `input`, which is opaque all over, is too.
+    fn still_opaque(
+        &self,
+        effect: &dyn Effect,
+        instance: &RenderEffect,
+        frame: &EffectFrame,
+        input: NodeId,
+    ) -> bool {
+        let rect = self.nodes[input.index()].rect;
+        effect.keeps_opaque(instance) && effect.output_bounds(&frame.params(instance), rect) == rect
+    }
+
     /// [`Self::effect_node`] of the next effect of a layer, whose input has the
     /// colours an effect before it made transparent if it reveals them.
     #[allow(clippy::too_many_arguments)]
@@ -5388,7 +5470,6 @@ impl Builder<'_, '_> {
             kind: NodeKind::Effect(Box::new(EffectNode {
                 settings,
                 aligned_layer_roi: false,
-                feedback: None,
                 layer: layer.path.clone(),
                 effect: put_back,
                 instance,
@@ -5469,8 +5550,6 @@ impl Builder<'_, '_> {
             document,
             ..frame.params(&instance)
         };
-        let feedback = effect.feedback_source(&params, &layer.effects);
-        self.time_dependent |= feedback.is_some();
         self.traced |= effect.traces_inputs();
         let comp_layers = effect
             .uses_comp_layers()
@@ -5613,7 +5692,6 @@ impl Builder<'_, '_> {
                 part = Some(self.push(Node {
                     kind: NodeKind::Effect(Box::new(EffectNode {
                         settings,
-                        feedback: None,
                         scene: None,
                         comp_layers: None,
                         comp_facts: None,
@@ -5780,7 +5858,6 @@ impl Builder<'_, '_> {
         let node = self.push(Node {
             kind: NodeKind::Effect(Box::new(EffectNode {
                 settings,
-                feedback,
                 scene,
                 comp_layers,
                 comp_facts,
@@ -6120,37 +6197,7 @@ impl Builder<'_, '_> {
         };
         if effect_count != 0 {
             let effects = self.plan_effect_prefix(layer, effect_count);
-            let frame = EffectFrame {
-                time: layer.time,
-                comp_time: comp.time,
-                layer_start_time: layer.start_time,
-                layer_time_scale: layer.time_scale,
-                layer_in: layer.in_point,
-                layer_out: layer.out_point,
-                layer_adjustment: layer.adjustment,
-                asked: None,
-                asked_then: None,
-                layer_draft: layer.draft(),
-                layer_pixel_aspect: layer.pixel_aspect,
-                layer_duration: layer.duration,
-                layer_3d: layer.matrix_3d.is_some(),
-                first_of_solid: None,
-                input_opaque: false,
-                layer_kind: crate::effect::LayerKind::of(&layer.content),
-                comp_background: comp.background,
-                scale: 1.0 / scale,
-                layer_bounds: content_rect.round_out(),
-                frame_rate: comp.frame_rate,
-                time_step: comp.frame_rate.frame_duration(),
-                linear: self.linear,
-                purpose: self.purpose,
-                float: !self.clamp,
-                input: crate::Store::Cut,
-                whole: false,
-                sixteen_bpc: self.sixteen_bpc,
-                shutter: comp.shutter,
-                motion_blur: !layer.motion_samples.is_empty(),
-            };
+            let frame = self.effect_frame(comp, layer, content_rect.round_out(), scale);
             let mut rect = roi;
             self.resolving.push(layer.path.clone());
             let mut kept = KeptColors::new(&effects, &frame);

@@ -70,6 +70,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod answers;
 pub mod binary;
 pub mod caps;
 pub mod definitions;
@@ -78,6 +79,7 @@ pub mod geometry;
 pub mod gpu;
 pub mod ipc;
 pub mod keys;
+pub mod memory;
 pub mod model;
 pub mod params;
 pub mod pipl;

@@ -68,7 +68,7 @@ pub(crate) fn add_streams(
         .replace('\\', "\\\\")
         .replace('"', "\\\"");
     // AE: data layers draw nothing; their Video switch is off.
-    set(tx, layer, "enabled", Value::Bool(false))?;
+    crate::layer::hide(tx, layer)?;
     if let Some(rows) = data.rows() {
         set(tx, layer, ROWS, Value::Float(rows as f64))?;
     }

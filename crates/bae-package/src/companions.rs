@@ -14,7 +14,7 @@ pub(crate) fn companions(path: &Path) -> Vec<PathBuf> {
     let names = match extension.as_deref() {
         Some("gltf") => std::fs::read(path)
             .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
+            .and_then(|b| bae_model::read_json(&b).ok())
             .map(|doc| gltf_names(&doc))
             .unwrap_or_default(),
         Some("obj") => obj_names(path),

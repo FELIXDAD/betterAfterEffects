@@ -206,6 +206,42 @@ fn solo_and_video_switch() {
     assert_eq!(vis, vec![true, false, false]);
 }
 
+/// AE 26.2.1: a soloed picture layer leaves the lights and cameras alone, a soloed light puts out
+/// the other lights, a soloed camera makes it the one looked through, and a soloed sound changes
+/// nothing seen. One whose eye is off hides nothing.
+#[test]
+fn a_solo_counts_among_its_kind() {
+    let names = ["l1", "l2", "c1", "c2", "null", "a", "b", "tone"];
+    let kinds = [
+        "light", "light", "camera", "camera", "null", "solid", "solid", "audio",
+    ];
+    let shown = |soloed: &[&str], off: &[&str]| {
+        let s = stage(|b| {
+            for (name, kind) in names.iter().zip(kinds) {
+                let l = b.layer("/comps/main", name, kind);
+                b.set(&l, "solo", soloed.contains(name));
+                b.set(&l, "enabled", !off.contains(name));
+            }
+        });
+        let ec = evaluate_comp(&s, &p("/comps/main"), Time::ZERO).unwrap();
+        let visible = ec.layers.iter().zip(names).filter(|(l, _)| l.visible);
+        let camera = ec.camera.map_or("none", |i| names[i]);
+        let visible: Vec<&str> = visible.map(|(_, n)| n).collect();
+        format!("{} by {camera}", visible.join(" "))
+    };
+    assert_eq!(shown(&[], &[]), "l1 l2 c1 c2 null a b tone by c1");
+    assert_eq!(shown(&["b"], &[]), "l1 l2 c1 c2 b tone by c1");
+    assert_eq!(shown(&["null"], &[]), "l1 l2 c1 c2 null tone by c1");
+    assert_eq!(shown(&["l2"], &[]), "l2 c1 c2 null a b tone by c1");
+    assert_eq!(shown(&["l2", "a"], &[]), "l2 c1 c2 a tone by c1");
+    assert_eq!(shown(&["c2"], &[]), "l1 l2 c2 null a b tone by c2");
+    assert_eq!(shown(&["tone"], &[]), "l1 l2 c1 c2 null a b tone by c1");
+    assert_eq!(
+        shown(&["b", "c2"], &["b", "c2"]),
+        "l1 l2 c1 null a tone by c1"
+    );
+}
+
 /// AE 2023+ (#867): the matte is a layer reference; the type AE keeps after
 /// the matte was removed does nothing on its own (not the layer above).
 #[test]

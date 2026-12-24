@@ -50,8 +50,8 @@ fn verify(path: &Path) -> io::Result<()> {
 
 fn unpack(path: &Path, output: &Path) -> io::Result<()> {
     verify(path)?;
-    let mut archive = zip::ZipArchive::new(io::BufReader::new(fs::File::open(path)?))
-        .map_err(io::Error::other)?;
+    let archive = bae_model::project::open_zip(fs::File::open(path)?);
+    let mut archive = archive.map_err(io::Error::other)?;
     fs::create_dir_all(output.join("bin"))?;
     for &name in FILES {
         let entry = archive

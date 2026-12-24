@@ -117,6 +117,9 @@ struct Shared {
     late: AtomicBool,
     copy: Mutex<Word>,
     tries: Mutex<Tries>,
+    /// A paste has looked at the clipboard: what comes there now is new to it.
+    #[cfg(test)]
+    looked: AtomicBool,
 }
 
 /// What the panel last said about Illustrator's copy, and when.
@@ -179,6 +182,8 @@ impl Link {
             late: AtomicBool::new(false),
             copy: Mutex::new(Word::Failed),
             tries: Mutex::default(),
+            #[cfg(test)]
+            looked: AtomicBool::new(false),
         });
         let info = EndpointFile {
             url: format!("http://127.0.0.1:{}/link", shared.port),
@@ -252,7 +257,7 @@ fn answer(shared: &Arc<Shared>, request: &http::Request) -> Response {
     if request.method != "POST" || request.path != "/link" {
         return Response::text(404, "POST /link");
     }
-    let Ok(asked) = serde_json::from_slice::<Request>(&request.body) else {
+    let Ok(asked) = bae_model::read_json::<Request>(&request.body) else {
         return Response::text(400, "one JSON object");
     };
     if !http::same(&asked.token, &shared.token) {
@@ -479,6 +484,8 @@ fn paste(shared: &Arc<Shared>, asked: &Request) -> Progress {
         clipboard::sequence(),
         matches!(*lock(&shared.copy), Word::Copied(_)),
     ) {
+        #[cfg(test)]
+        shared.looked.store(true, Ordering::Release);
         let word = *lock(&shared.copy);
         if job.cancelled() || !word.may_come() {
             let why = match word {
@@ -764,7 +771,19 @@ mod tests {
             true => copy("Portable Document Format", b"%PDF-1.6"),
             false => copy("com.adobe.pdf", b"%PDF-1.6"),
         };
-        let a_moment = || std::thread::sleep(Duration::from_millis(100));
+        // However long a busy computer takes for it.
+        let until = |what: &str, is: &dyn Fn() -> bool| {
+            let end = Instant::now() + Duration::from_secs(60);
+            while !is() {
+                assert!(Instant::now() < end, "{what}");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        };
+        let (looked, late) = (&link.0.looked, &link.0.late);
+        // From then on what comes to the clipboard is new to the paste. It asks for that itself.
+        let waits_for_the_copy = || {
+            until("a paste does not begin", &|| looked.load(Ordering::Acquire));
+        };
         assert_eq!(ask("copied").lines().last(), Some("{}"));
         for (since, cancelled) in [(false, false), (true, false), (false, true)] {
             user_copies("first");
@@ -774,25 +793,33 @@ mod tests {
                 user_copies("second");
                 ask("prepare");
             }
+            looked.store(false, Ordering::Release);
             std::thread::scope(|scope| {
                 let pasted = scope.spawn(|| ask("paste"));
-                a_moment();
+                waits_for_the_copy();
                 if cancelled {
                     ask("cancel");
+                    pasted.join().unwrap();
+                    illustrator_copies();
+                } else {
+                    illustrator_copies();
+                    pasted.join().unwrap();
                 }
-                illustrator_copies();
-                pasted.join().unwrap();
             });
-            a_moment();
+            // The answer does not wait for this.
+            until("the clipboard is not put back", &|| {
+                !late.load(Ordering::Acquire)
+            });
             let expected = if since { "second" } else { "first" };
             let text = clipboard::text();
             assert_eq!(text.as_deref(), Some(expected), "cancelled: {cancelled}");
         }
         // Told that Illustrator is done, it does not wait for long.
         ask("prepare");
+        looked.store(false, Ordering::Release);
         let said = std::thread::scope(|scope| {
             let pasted = scope.spawn(|| ask("paste"));
-            a_moment();
+            waits_for_the_copy();
             ask("copying");
             ask("copied");
             pasted.join().unwrap()

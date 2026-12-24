@@ -14,10 +14,10 @@
 
 | 状态 | 个数 |
 |---|---:|
-| 有对照，一致（最大差 ≤ 2） | 57 |
-| 有对照，有偏差 | 53 |
-| 有实现，没对照过 | 179 |
-| BAE 没有 | 10 |
+| 有对照，一致（最大差 ≤ 2） | 59 |
+| 有对照，有偏差 | 54 |
+| 有实现，没对照过 | 178 |
+| BAE 没有 | 8 |
 
 ## 修复顺序
 
@@ -72,7 +72,7 @@ Checkbox Control（960）和 Slider Control（342）只有参数，已一致。
 
 之后：IDentifier（AE 的选择记录要在界面里选一次才能知道格式）→ CycoreFX 其余效果 → 其余有偏差和没对照过的效果。
 
-BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓；其余 7 个按常用程度依次补上：Camera-Shake Deblur、PS Arbitrary Map、Reshape、Smear、Inner/Outer Key、HDR Compander、HDR Highlight Compression。
+BAE 没有的 8 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓；其余 5 个按常用程度依次补上：Camera-Shake Deblur、PS Arbitrary Map、Reshape、Smear、Inner/Outer Key。
 
 ## 清单
 
@@ -233,10 +233,10 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Offset | `ADBE Offset` | Rust | 有对照 4 组，最大差 2 / 平均差 0.05（一致） |
 | Optics Compensation | `ADBE Optics Compensation` | Rust | 有对照 23 组，最大差 2 / 平均差 0.15（一致） |
 | Polar Coordinates | `ADBE Polar Coordinates` | Rust | 有对照 12 组，最大差 2 / 平均差 0.07（一致） |
-| Reshape | `ADBE RESHAPE` | — | 没有 |
+| Reshape | `ADBE RESHAPE` | Rust | 有对照 21 组，比每个像素从哪里来：19 组平均差 0.27 像素（图层 256×192，最差的一组 1.09）；不选边界蒙版的看着一样，边上差几个像素；两个蒙版画的方向相反时 AE 缩成一点，BAE 缩成一条线。没有对应点的界面 |
 | Ripple | `ADBE Ripple` | Rust | 有对照 17 组，最大差 2 / 平均差 0.15（一致）；画到图层外的范围和 AE 差不到 1 像素 |
 | Rolling Shutter Repair | `ADBE Rolling Shutter` | Rust | 有实现，没对照 |
-| Smear | `ADBE SCHMEAR` | — | 没有 |
+| Smear | `ADBE SCHMEAR` | Rust | 有对照 59 组，比每个像素从哪里来：35 组平均差 0.10 像素，边界蒙版伸到图层外的 22 组 0.31；推到边界蒙版外面的 2 组看着一样，贴着边界处有差别 |
 | Spherize | `ADBE Spherize` | Rust | 有对照 4 组，最大差 2 / 平均差 0.10（一致）；画到图层外的范围和 AE 差不到 1 像素 |
 | Transform | `ADBE Geometry2` | Rust | 有对照 237 组（8 / 16 / 32 位，含快门模糊、双立方）：平均差的平均 0.12，最大差 18，在双立方加快门模糊的硬边上（基本一致） |
 | Turbulent Displace | `ADBE Turbulent Displace` | Rust | 统计上一致（图案不同，见文末统计对照）；逐像素的 12 组只作回归记录 |
@@ -470,7 +470,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC Scale Wipe | `CC Scale Wipe` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.85，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.85，0.0%。1080p 每帧约 1 毫秒，插件约 4 毫秒 |
 | CC Twister | `CC Twister` | Rust | 有对照 30 组：平均差 ≤ 0.2，差得多的只有转到侧面的那一行 |
 | CC WarpoMatic | `CC WarpoMatic` | Rust | 149 组参数，平均差 ≤ 0.3；两个图层大小不同时按 AE 拉伸 |
-| Card Wipe | `APC CardWipeCam` | Rust | 照 AE 26.2.1 重写（12-23）：98 组平均差 1.4 以内，差在卡片边缘的一两像素上；随机时间、随机植入和抖动的随机数还是 BAE 自己的；抖动的幅度和快慢照 AE 实测改（每张卡片各自随机） |
+| Card Wipe | `APC CardWipeCam` | Rust | 照 AE 26.2.1 重写（12-23）：98 组平均差 1.4 以内，差在卡片边缘的一两像素上；随机时间、随机植入和抖动的随机数还是 BAE 自己的；抖动的幅度和快慢照 AE 实测改（每张卡片各自随机）。合成摄像机、合成灯光照 AE（12-24）：五种情况平均差 0.33 到 0.91 级；边角定位的视点由四个角反推，长焦配很斜的角时还有差 |
 | Gradient Wipe | `ADBE Gradient Wipe` | Rust | 有对照 6 组，最大差 5 / 平均差 0.50（有偏差） |
 | Iris Wipe | `ADBE IRIS_WIPE` | Rust | 有对照 86 组，羽化最大差 3；不羽化只有边缘像素的抗锯齿不同 |
 | Linear Wipe | `ADBE Linear Wipe` | Rust | 有对照 4 组，最大差 11 / 平均差 0.67（有偏差）；另有羽化 1–50 的 11 组，最大差 1–11 |
@@ -484,10 +484,10 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Apply Color LUT | `ADBE Apply Color LUT2` | Rust | 有对照 3 组，最大差 2 / 平均差 0.17（一致） |
 | CC Overbrights | `CC Overbrights` | 声明式（逐像素） | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
 | Cineon Converter | `ADBE Cineon Converter2` | Rust | 有对照 43 组，平均差 ≤ 1.0，多数最大差 1（高光滤除较大时白场附近差 7–16） |
-| Color Profile Converter | `ADBE ProfileToProfile` | Rust | 有实现，没对照 |
+| Color Profile Converter | `ADBE ProfileToProfile` | Rust | 有对照：76 个配置文件，进、出各一次，每次 24 种颜色。152 次里 114 次最大差 ≤ 0.6；其余差在比白还亮的颜色上，最大差多在 8 以内（写成 HLG W1000 42.6，写成 e-sRGB 15）。胶片和老摄影机的 26 个没有公开公式，BAE 没有 |
 | Grow Bounds | `ADBE GROW BOUNDS` | Rust | 有实现，没对照 |
-| HDR Compander | `ADBE Compander` | — | 没有 |
-| HDR Highlight Compression | `ADBE HDR ToneMap` | — | 没有 |
+| HDR Compander | `ADBE Compander` | 声明式（逐像素） | 有对照 154 组（8、32 bpc），每组 38 种颜色，最大差 1.0 / 平均差 0.09（一致） |
+| HDR Highlight Compression | `ADBE HDR ToneMap` | 声明式（逐像素） | 有对照 186 组（8、32 bpc），每组 38 种颜色，最亮到白的 64 倍，最大差 1.3 / 平均差 0.11（一致）；线性工作空间没对照 |
 
 ## Cryptomatte 对照
 
@@ -728,7 +728,7 @@ AE 26.2.1 量出来的（16 位 coords 输入，四边形一个梯形、一个�
   - 合成里没有摄像机时：三维图层用 AE 的默认摄像机；二维图层插件只在信息面板里写一句提示，画面全透明，连贴图都不去取。
 - **CC PS LE Classic、CC PS Classic**
   - CC Particle Systems II 的前身，两个是同一套动画；前者从 Producer 出生，后者铺满整个图层，落得也快。每秒 Birth Rate × 7600（7500）条线，或 × 103（187.5）个别的粒子（Rain Drops 5，Star Light 80）；老的盖在上面，不透明度从 Max Opacity 直线降到 0；取图层颜色的几种不看 Max Opacity。D 是图层对角线。
-  - 前 13 种动画画线（一帧里走过的那一段），后面的各有各的样子：球、圆盘、泡、星、水滴、透镜，半径随年龄正比变大，也乘 Turbulence。
+  - 前 13 种动画画线（一帧里走过的那一段），后面的各有各的样子：球、圆盘、泡、星、水滴、透镜，半径随年龄正比变大，也乘 Turbulence；Star Light 和 Rain Drops 乘的是 Velocity，和 Turbulence 无关，Velocity 是 0 时什么都没有。
   - Turbulence 在每种动画里意思不同：Fire 是左右摆多宽（0.027 × D），Twirl 是每秒转 3.1 弧度，Fountain 是往上冲多快（0.48 × D），Viscouse 是阻力，Fractal 是各个方向差多少，Jet 是速度。
   - 落下 0.12 × Gravity × D × 秒²，Fire、Bonfire、Bally、Smokish、Bubbly 往上。
 - **CC Glue Gun**

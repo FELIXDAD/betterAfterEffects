@@ -535,7 +535,6 @@ fn live_preview_prepares_ahead_of_the_first_drag() {
             scene: Arc::new(LiveScene {
                 files: Arc::default(),
                 key: (h.stage.revision(), None, None),
-                nested_switches: false,
                 snapshot: crate::preview_snapshot::PreviewSnapshot::take(&h.stage),
                 sources: None,
                 effects: None,

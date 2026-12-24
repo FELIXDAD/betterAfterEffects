@@ -194,7 +194,6 @@ impl Builder<'_, '_> {
             kind: NodeKind::Effect(Box::new(EffectNode {
                 settings,
                 aligned_layer_roi: false,
-                feedback: None,
                 layer: layer.path.clone(),
                 effect,
                 instance,
@@ -230,6 +229,7 @@ impl Builder<'_, '_> {
             preserve_transparency: false,
             matte: None,
             mask: None,
+            hard_mask: false,
             bounds,
             content: Rect::new(
                 f64::from(bounds.x0) * scale,

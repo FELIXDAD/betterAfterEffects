@@ -6,10 +6,9 @@
 //! made in Premiere Pro (`project.prgraphic`) hold no After Effects project.
 
 use std::fs::File;
-use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 
-use zip::ZipArchive;
+use bae_model::project::{ProjectZip, open_zip};
 
 use crate::Error;
 
@@ -121,8 +120,8 @@ fn collect(path: &Path, to: &Path) -> Result<PathBuf, Error> {
     aep.ok_or(Error::Template(UnpackError::NoProject))
 }
 
-fn archive<R: Read + Seek>(file: R) -> Result<ZipArchive<R>, Error> {
-    ZipArchive::new(file).map_err(damaged)
+fn archive(file: File) -> Result<ProjectZip, Error> {
+    open_zip(file).map_err(damaged)
 }
 
 fn damaged(error: zip::result::ZipError) -> Error {

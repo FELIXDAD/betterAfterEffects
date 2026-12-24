@@ -178,7 +178,7 @@ fn crash_message(path: &Path, why: Option<&str>, times: u32) -> String {
 }
 
 /// Size and modification time (ns) of a plug-in file or bundle.
-fn stamp(path: &Path) -> (u64, u64) {
+pub(crate) fn stamp(path: &Path) -> (u64, u64) {
     let meta = std::fs::metadata(path).ok();
     let modified = meta
         .as_ref()
@@ -325,7 +325,7 @@ fn register_with(
     let runner = stamp(runner_exe);
     let mut cache = match std::fs::read(&cache_file.path)
         .ok()
-        .and_then(|b| serde_json::from_slice::<Cache>(&b).ok())
+        .and_then(|b| bae_model::read_json::<Cache>(&b).ok())
     {
         Some(c) if c.runner == runner && c.format == DESCRIPTION_FORMAT => c,
         // Another BAE build: only what the last one could not read.

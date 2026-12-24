@@ -1674,6 +1674,78 @@ fn replace_a_shared_solid_with_one_precomp_preserves_both_layer_instances() {
     );
 }
 
+/// AE 26.2.1: a pre-comp has the switches, the shutter and the other settings of the comp it was
+/// made in, so that layers with motion blur look the same in it; its start timecode is 0.
+#[test]
+fn precompose_keeps_the_comps_settings() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let bool = |on: bool| json!({"type": "bool", "value": on});
+    let float = |v: f64| json!({"type": "float", "value": v});
+    let int = |v: i64| json!({"type": "int", "value": v});
+    let time = |s: i64| json!({"type": "time", "value": s * SEC});
+    let settings = [
+        ("motion_blur", bool(true)),
+        ("frame_blending", bool(true)),
+        ("shutter_angle", float(300.0)),
+        ("shutter_phase", float(-100.0)),
+        ("motion_blur_samples", int(20)),
+        ("motion_blur_adaptive_limit", int(200)),
+        ("hide_shy_layers", bool(true)),
+        ("preserve_frame_rate", bool(true)),
+        ("preserve_resolution", bool(true)),
+        ("resolution", json!({"type": "vec2", "value": [2.0, 2.0]})),
+        (
+            "bg_color",
+            json!({"type": "color", "value": [1.0, 0.0, 0.0, 1.0]}),
+        ),
+        ("label", int(3)),
+        ("renderer", json!({"type": "enum", "value": "advanced_3d"})),
+        ("work_area_start", time(1)),
+        ("work_area_duration", time(2)),
+        ("display_start_time", time(2)),
+    ];
+    for (attr, value) in &settings {
+        fx.run(
+            "attr.set",
+            json!({"path": comp, "attr": attr, "value": value}),
+        );
+    }
+    for (params, others) in [
+        (json!({"mode": "move"}), &["display_start_time"][..]),
+        (
+            json!({"mode": "move", "adjust_duration": true}),
+            &[
+                "display_start_time",
+                "work_area_start",
+                "work_area_duration",
+            ],
+        ),
+        (
+            json!({"mode": "leave"}),
+            &[
+                "display_start_time",
+                "work_area_start",
+                "work_area_duration",
+                "renderer",
+            ],
+        ),
+    ] {
+        let layer = fx.layer(&comp, "solid", json!({}));
+        let mut params = params;
+        params["layers"] = json!([layer]);
+        let out = fx.run("layer.precompose", params.clone());
+        let made = p(out["comp"].as_str().unwrap());
+        for (attr, _) in &settings {
+            let of = |c: &PrimPath| fx.stage.prim(c).unwrap().value(attr);
+            let same = of(&made) == of(&comp);
+            assert_eq!(same, !others.contains(attr), "{attr}, {params}");
+        }
+        let start = query::comp_info(&fx.stage, &made).unwrap().display_start;
+        assert_eq!(start, Time::ZERO);
+    }
+}
+
 #[test]
 fn precompose_leaving_the_attributes_on_the_layer() {
     let mut fx = Fx::new();
@@ -4886,4 +4958,67 @@ fn duplicating_in_a_project_opened_again_gives_the_copy_the_new_id() {
         project.save_as(&file).unwrap();
         f.stage = Stage::new();
     }
+}
+
+/// AE 26.2.1 with the preference Switches Affect Nested Comps on: Enable Motion Blur and Enable
+/// Frame Blending are written to every comp in the comp, at any depth, the hidden and locked
+/// layers' too, and on through one that has the value already; the comps' own shy switches stay.
+#[test]
+fn a_comps_switches_reach_the_comps_in_it() {
+    let mut f = Fx::new();
+    let comps: Vec<PrimPath> = (0..4).map(|_| f.comp()).collect();
+    let [outer, middle, inner, other] = [0, 1, 2, 3].map(|i| comps[i].clone());
+    let hidden = f.layer(&outer, "pre_comp", json!({"source": middle}));
+    f.layer(&middle, "pre_comp", json!({"source": inner}));
+    f.layer(&middle, "pre_comp", json!({"source": inner}));
+    for (attr, on) in [("enabled", false), ("locked", true)] {
+        let value = json!({"type": "bool", "value": on});
+        f.run(
+            "attr.set",
+            json!({"path": hidden, "attr": attr, "value": value}),
+        );
+    }
+    let set = |f: &mut Fx, comp: &PrimPath, switch: &str, on: bool, nested: bool| {
+        let params = json!({"comp": comp, "switch": switch, "on": on, "nested": nested});
+        f.run("comp.set_switch", params);
+    };
+    let on = |f: &Fx, attr: &str| -> String {
+        let has = |c: &PrimPath| {
+            let v = f.stage.prim(c).unwrap().value(attr);
+            v.and_then(|v| v.as_bool()).unwrap_or(false)
+        };
+        comps
+            .iter()
+            .map(|c| if has(c) { '1' } else { '0' })
+            .collect()
+    };
+    for attr in ["motion_blur", "frame_blending"] {
+        set(&mut f, &outer, attr, true, true);
+        assert_eq!(on(&f, attr), "1110", "{attr}");
+        // One step.
+        f.stage.undo(&f.author).unwrap();
+        assert_eq!(on(&f, attr), "0000", "{attr}");
+        // The middle one has it already.
+        set(&mut f, &middle, attr, true, false);
+        assert_eq!(on(&f, attr), "0100", "{attr}");
+        set(&mut f, &outer, attr, true, true);
+        assert_eq!(on(&f, attr), "1110", "{attr}");
+        // Nothing to set, nothing set.
+        set(&mut f, &inner, attr, false, true);
+        let before = f.stage.revision();
+        set(&mut f, &outer, attr, true, true);
+        assert_eq!(
+            (on(&f, attr).as_str(), f.stage.revision()),
+            ("1100", before)
+        );
+        set(&mut f, &outer, attr, false, false);
+        assert_eq!(on(&f, attr), "0100", "{attr}: the preference is off");
+    }
+    set(&mut f, &outer, "hide_shy_layers", true, true);
+    assert_eq!(on(&f, "hide_shy_layers"), "1000");
+    set(&mut f, &outer, "draft_3d", true, true);
+    assert_eq!(on(&f, "draft_3d"), "1000");
+    let layer = json!({"comp": hidden, "switch": "motion_blur", "on": true});
+    assert!(f.try_run("comp.set_switch", layer).is_err());
+    assert_eq!(on(&f, "motion_blur"), "0100", "{other}");
 }

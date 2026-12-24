@@ -74,7 +74,7 @@ impl Command for SetTrackMatte {
             }
         }
         for s in &sources {
-            set(tx, s, "enabled", Value::Bool(false))?;
+            crate::layer::hide(tx, s)?;
         }
         Ok(())
     }

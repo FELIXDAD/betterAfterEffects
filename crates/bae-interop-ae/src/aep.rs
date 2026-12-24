@@ -43,9 +43,11 @@ mod ffx;
 mod font_records;
 mod footage_colors;
 mod legacy;
+pub(crate) mod lumetri;
 mod paint;
 mod pard;
 mod path_names;
+pub(crate) mod profiles;
 mod puppet;
 mod settings;
 mod shown;
@@ -468,7 +470,7 @@ fn beside_project(alias: &serde_json::Value, path: &str) -> Option<String> {
 fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
     let alias_index = pin.children.iter().position(|c| c.is_list(b"Als2"))?;
     let alias = pin.children[alias_index].child(b"alas")?;
-    let alias: serde_json::Value = serde_json::from_slice(alias.data).ok()?;
+    let alias: serde_json::Value = bae_model::read_json(alias.data).ok()?;
     let path = alias.get("fullpath")?.as_str()?;
     let relative = beside_project(&alias, path);
     if alias.get("target_is_folder").and_then(|v| v.as_bool()) != Some(true) {
@@ -1428,8 +1430,12 @@ impl<'a> Reader<'a> {
             ("ae:effectsActive", info.flags.effects),
             ("ae:preserveTransparency", info.flags.preserve),
         ] {
-            // Cameras and lights have only the video, solo, shy and lock switches.
-            if av || matches!(attr, "enabled" | "solo" | "shy" | "locked") {
+            // Cameras and lights have only the video, solo, shy and lock switches,
+            // and a light may be one of the layers below it alone.
+            if av
+                || matches!(attr, "enabled" | "solo" | "shy" | "locked")
+                || (attr == "adjustment_layer" && on && info.kind == "light")
+            {
                 set(s, attr, Value::Bool(on));
             }
         }
@@ -3460,6 +3466,11 @@ impl Effects<'_> {
         }
         self.fill_unset(match_name, &written, &mut spec);
         shown::show(match_name, &mut spec);
+        if match_name == lumetri::EFFECT {
+            lumetri::read(&mut spec, &mut |param| {
+                unsupported(report, &path, Some(param), NOT_READ_YET);
+            });
+        }
         let mut children = Vec::new();
         let own = |effect: &str, mn: &str| {
             group
@@ -3619,7 +3630,10 @@ impl Effects<'_> {
                 }
             }
             "ADBE MESH WARP-0004" => match mesh_warp::grid(data) {
-                Some(grid) => set(spec, "param:0004", Value::Bytes(grid)),
+                Some(grid) => {
+                    set(spec, "param:0004", Value::Bytes(grid));
+                    set(spec, mesh_warp::AS_READ, Value::Bytes(data.to_vec()));
+                }
                 None => unsupported(report, path, Some(mn), NOT_READ_YET),
             },
             "ADBE CurvesCustom-0001" => match curve_points(data) {

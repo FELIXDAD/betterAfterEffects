@@ -49,6 +49,8 @@ pub(crate) mod flags {
     /// Magnified texture sampling with AE's bicubic (Keys, a = −0.75).
     pub const BICUBIC: u32 = 32768;
     pub const AREA: u32 = 65536;
+    /// Draft quality: nor has the mask soft edges.
+    pub const HARD_MASK: u32 = 131_072;
 }
 
 /// Which fragment entry point a composite pipeline uses: plain draws never pay
@@ -1936,6 +1938,8 @@ fn in_place(composite: &str) -> String {
     ];
     let mut wgsl = format!("var<private> under: vec4<f32>;\n{composite}");
     for (from, to) in changes {
+        let from = bae_gpu::wgsl_text::minify_text(from);
+        let from = from.trim_end();
         assert!(wgsl.contains(from), "composite.wgsl has no `{from}`");
         wgsl = wgsl.replace(from, to);
     }

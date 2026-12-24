@@ -22,7 +22,7 @@ pub(crate) fn all_anew(stage: &Stage) -> Json {
                     let v = stage.prim(p).unwrap();
                     let source = v.value("source").and_then(Value::as_prim_ref);
                     json!({ "path": p, "kind": query::layer_kind(stage, p), "name": query::display_name(&v),
-                        "solo": bool_attr(&v, "solo", false), "audio": bool_attr(&v, "audio_enabled", true),
+                        "solo": bool_attr(&v, "solo", false), "enabled": bool_attr(&v, "enabled", true), "audio": bool_attr(&v, "audio_enabled", true),
                         "source": source, "matte": matte_of(stage, &layers, p) })
                 })
                 .collect();
@@ -152,10 +152,20 @@ const SCRIPT: &str = r#"
                 case 4: for (i = comp.numLayers; i >= 1; i--) { sameLayer("layer back " + i, comp.layer(i), rows[i - 1]); same("index", comp.layer(i).index, i); } break;
                 case 6: same("hasAudio of " + of.path, told(function () { return comp.hasAudio; }), told(function () { return heard(all, of.path); })); break;
                 case 7:
-                    var solo = those(rows, function (row) { return row.solo; }).length > 0, t = dice(3), camera = null;
+                    // (One on solo leaves out the others of its kind.)
+                    var kindOf = function (row) { return row.kind === "camera" || row.kind === "light" ? row.kind : "picture"; };
+                    var sounds = function (row) { return row.audio && !!row.source && heard(all, row.source); };
+                    var solo = {}, t = dice(3), camera = null;
+                    those(rows, function (row) { return row.solo; }).forEach(function (row) {
+                        if (row.enabled) solo[kindOf(row)] = true;
+                        if (told(function () { return sounds(row); }) === true) solo.audio = true;
+                    });
                     for (i = 0; i < n; i++) {
-                        var layer = comp.layer(i + 1), shown = layer.enabled && t >= layer.inPoint && t < layer.outPoint && (rows[i].solo || !solo);
+                        var layer = comp.layer(i + 1), within = t >= layer.inPoint && t < layer.outPoint;
+                        var shown = rows[i].kind !== "audio" && layer.enabled && within && (rows[i].solo || !solo[kindOf(rows[i])]);
                         same("layer " + (i + 1) + " active", layer.activeAtTime(t), shown);
+                        if (layer instanceof AVLayer) same("layer " + (i + 1) + " heard", told(function () { return layer.audioActiveAtTime(t); }),
+                            told(function () { return sounds(rows[i]) && within && (rows[i].solo || !solo.audio); }));
                         if (!camera && rows[i].kind === "camera" && layer.active) camera = rows[i].path;
                     }
                     same("activeCamera", (comp.activeCamera || { primPath: null }).primPath, camera);

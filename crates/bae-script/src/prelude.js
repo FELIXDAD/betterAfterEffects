@@ -2177,7 +2177,7 @@
       throw new Error("After Effects error: Can not add a property with name \u201c" + name + "\u201d to this PropertyGroup, because this propertyGroup is neither an INDEXED_GROUP nor a text animator property group.");
     },
     setParentWithJump: function (l) { layerSetter("parentJump").call(this, l ? l : null); },
-    activeAtTime: function (t) { return this._i().enabled && shownAt(this, t); },
+    activeAtTime: function (t) { return shownAt(this, t); },
     // The part from `time` on is a new layer above this one, and selected.
     splitLayer: function (time) {
       var i = this._i();
@@ -2266,10 +2266,19 @@
   var NAMED_BY_USERS = ["ADBE Effect Parade", "ADBE Mask Parade", "ADBE Layer Overrides"];
 
   // Within the layer's time, and not left out by the solo switches of others.
+  // A solo counts among the layers of its kind: pictures, lights, cameras, sounds.
+  function soloKind(i) { return i.kind === "camera" || i.kind === "light" ? i.kind : "picture"; }
+  // Which kinds have one on solo, asked once until the next edit.
+  function soloed(comp) { return cachedRead("soloed", comp, "soloed", { path: comp }); }
   function shownAt(layer, t) {
     var i = layer._i();
-    if (!(t >= i.inPoint && t < i.outPoint)) return false;
-    return i.solo || !cachedRead("soloed", i.comp, "soloed", { path: i.comp });
+    if (i.kind === "audio" || !i.enabled || !(t >= i.inPoint && t < i.outPoint)) return false;
+    return i.solo || !soloed(i.comp)[soloKind(i)];
+  }
+  function heardAt(layer, t) {
+    var i = layer._i();
+    if (!(layer.audioEnabled && layer.hasAudio) || !(t >= i.inPoint && t < i.outPoint)) return false;
+    return i.solo || !soloed(i.comp).audio;
   }
   function itemHasAudio(item) {
     if (item instanceof FootageItem) return item._i().hasAudio;
@@ -2318,7 +2327,7 @@
     audioEnabled: { get: function () { return this._i().audioEnabled; }, set: function (v) { layerSetter("audioEnabled").call(this, !!v); } },
     hasAudio: { get: function () { var s = this.source; return !!s && itemHasAudio(s); } },
     audioActive: { get: function () { return this.audioActiveAtTime(this.time); } },
-    audioActiveAtTime: { value: function (t) { return this.audioEnabled && this.hasAudio && shownAt(this, t); } },
+    audioActiveAtTime: { value: function (t) { return heardAt(this, t); } },
     // BAE gives a new layer its source's name.
     isNameFromSource: { get: function () { var s = this.source; return this.nullLayer || !!s && s.name === this.name; } },
     canSetCollapseTransformation: { get: function () {

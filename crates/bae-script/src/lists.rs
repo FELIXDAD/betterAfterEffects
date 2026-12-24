@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 use std::hash::Hash;
 
-use bae_model::{Change, PrimPath, PrimType, Stage, Transaction, Value};
+use bae_model::{Change, LayerKind, PrimPath, PrimType, SoloGroup, Stage, Transaction, Value};
 use bae_motion::query;
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::{Value as Json, json};
@@ -240,11 +240,33 @@ impl Lists {
         some(&inside, asked, |item| row(item))
     }
 
-    /// Whether a layer of `comp` is on solo.
-    pub fn soloed(&mut self, stage: &Stage, comp: &PrimPath) -> Result<bool, String> {
+    /// Among which kinds of layers of `comp` one is on solo, and shows or is heard: it leaves
+    /// out the others of its kind ([`SoloGroup`]). `now`: as for [`Lists::has_audio`].
+    pub fn soloed(
+        &mut self,
+        stage: &Stage,
+        comp: &PrimPath,
+        now: &dyn Fn(&PrimPath) -> Option<PrimPath>,
+    ) -> Result<Json, String> {
         let list = self.layers_of(stage, comp)?;
-        let solo = index(&mut list.solo, stage, &list.all, is_solo);
-        Ok(!solo.of.is_empty())
+        let solo = index(&mut list.solo, stage, &list.all, solo_group);
+        let on = |layer: &PrimPath, switch| {
+            (stage.prim(layer)).is_some_and(|v| bool_attr(&v, switch, true))
+        };
+        let shows = |group| {
+            let mut layers = solo.with.get(&group).into_iter().flatten();
+            layers.any(|layer| on(layer, "enabled"))
+        };
+        let [picture, light, camera] =
+            [SoloGroup::Picture, SoloGroup::Light, SoloGroup::Camera].map(shows);
+        // (A layer with a picture may have sound, too.)
+        let audible = solo.of.keys().filter(|layer| on(layer, "audio_enabled"));
+        let sources: FxHashSet<PrimPath> = audible.filter_map(|l| source(stage, l)).collect();
+        let audio = sources.iter().any(|source| {
+            let heard = self.has_audio(stage, source, now, &mut Default::default());
+            heard.unwrap_or(false)
+        });
+        Ok(json!({ "picture": picture, "light": light, "camera": camera, "audio": audio }))
     }
 
     /// The cameras of `comp`, topmost first.
@@ -378,7 +400,7 @@ struct List {
     /// Something [`INDEXED`] of them is another since the indexes were right.
     touched: Vec<PrimPath>,
     names: Option<Index<String>>,
-    solo: Option<Index<()>>,
+    solo: Option<Index<SoloGroup>>,
     /// The cameras of a comp, the comps of the project.
     picked: Option<Index<()>>,
     /// What the layers are of.
@@ -523,8 +545,14 @@ fn items_in(stage: &Stage, mut paths: Vec<PrimPath>) -> Vec<PrimPath> {
     items
 }
 
-fn is_solo(stage: &Stage, layer: &PrimPath) -> Option<()> {
-    bool_attr(&stage.prim(layer)?, "solo", false).then_some(())
+/// The kind of layers `layer` is on solo among.
+fn solo_group(stage: &Stage, layer: &PrimPath) -> Option<SoloGroup> {
+    if !bool_attr(&stage.prim(layer)?, "solo", false) {
+        return None;
+    }
+    let kind = query::layer_kind(stage, layer);
+    let kind = kind.and_then(|k| serde_json::from_value::<LayerKind>(k.into()).ok());
+    Some(kind.map_or(SoloGroup::Picture, LayerKind::solo_group))
 }
 
 fn is_camera(stage: &Stage, layer: &PrimPath) -> Option<()> {

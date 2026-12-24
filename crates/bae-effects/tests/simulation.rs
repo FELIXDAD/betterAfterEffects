@@ -592,6 +592,70 @@ fn particle_texture_clocks_match_in_playback_and_after_a_seek() {
     }
 }
 
+/// What the particles of CC PS Classic and CC PS LE Classic grow with, in After Effects
+/// 26.2.1: Velocity in Rain Drops and Star Light, Turbulence in the others that are not lines.
+/// How much of a 640 x 360 layer they cover, by both.
+#[test]
+fn classic_particles_grow_with_velocity_or_turbulence() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(640, 360);
+    let input =
+        Pixels::new(rect, |_, _| [0.5, 0.5, 0.5, 1.]).upload(&gpu, TextureFormat::Rgba16Float);
+    let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba16Float);
+    let ids = |le| match le {
+        // Velocity, Birth Rate, Gravity, Turbulence, Animation.
+        true => [4, 5, 7, 8, 12],
+        false => [1, 2, 4, 5, 9],
+    };
+    let mut covered = |le: bool, animation: i64, velocity: f64, turbulence: f64| {
+        let [v, rate, gravity, t, a] = ids(le);
+        let mut params = vec![
+            (v, Value::Float(velocity)),
+            (rate, Value::Float(2.)),
+            (gravity, Value::Float(0.)),
+            (t, Value::Float(turbulence)),
+            (a, Value::Int(animation)),
+        ];
+        if le {
+            params.extend([(1, Value::Float(0.5)), (2, Value::Float(0.5))]);
+        }
+        let name = if le {
+            "CC PS LE Classic"
+        } else {
+            "CC PS Classic"
+        };
+        let inst = instance(name, params);
+        let p = EffectParams {
+            time: Time::from_seconds(2.),
+            ..EffectParams::new(&inst)
+        };
+        let out = builtin(&inst.effect)
+            .render(&mut target, &p, &input, rect)
+            .unwrap();
+        target.finish().unwrap();
+        let data = Pixels::download(&gpu, &out).data;
+        data.iter().filter(|c| c[3] > 0.1).count() as f32 / data.len() as f32
+    };
+    // (Velocity, Turbulence) of 1 and 1, 0.5 and 1, 1 and 2, 0 and 1, 1 and 0.
+    for (le, animation, in_ae) in [
+        (false, 12, [0.101, 0.026, 0.101, 0., 0.101]),
+        (false, 13, [0.111, 0.029, 0.111, 0., 0.111]),
+        (false, 14, [0.635, 0.702, 0.990, 0.747, 0.]),
+        (true, 21, [0.236, 0.119, 0.468, 0.053, 0.]),
+    ] {
+        let settings = [(1., 1.), (0.5, 1.), (1., 2.), (0., 1.), (1., 0.)];
+        for ((velocity, turbulence), want) in settings.into_iter().zip(in_ae) {
+            let got = covered(le, animation, velocity, turbulence);
+            assert!(
+                (got - want).abs() < 0.25 * want + 0.01,
+                "LE {le}, {animation}, velocity {velocity}, turbulence {turbulence}: {got}, in AE {want}"
+            );
+        }
+    }
+    // Drops that do not grow leave no streak either.
+    assert_eq!(covered(false, 17, 1., 0.), 0.);
+}
+
 #[test]
 fn classic_emitters_render_births_with_the_selected_animation_and_opacity() {
     let Some(gpu) = context() else { return };
@@ -620,5 +684,70 @@ fn classic_emitters_render_births_with_the_selected_animation_and_opacity() {
         assert!(burst.iter().any(|p| p[3] > 0.1));
         assert_ne!(burst, draw(5, 75.), "{name} twirl");
         assert!(draw(1, 0.).iter().all(|p| p[3] == 0.), "{name} opacity");
+    }
+}
+
+/// Card Wipe, Card Dance and Shatter with "Comp Camera": the layer is in the comp's middle
+/// for it, wherever it lies; a 2D layer of a comp without a camera shows nothing, a 3D one
+/// AE's usual one (AE 26.2.1).
+#[test]
+fn cards_and_pieces_are_seen_by_the_comps_camera() {
+    use bae_render::camera::Camera;
+    use glam::{DAffine2, DMat3, DMat4, DVec2, DVec3};
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(320, 180);
+    let format = TextureFormat::Rgba32Float;
+    let input = test_image(rect).upload(&gpu, format);
+    let turned = DMat4::from_rotation_y(0.3) * DMat4::from_rotation_x(-0.2);
+    let camera = Camera::new(
+        DMat4::from_translation(DVec3::new(200., 80., -700.)) * turned,
+        800.,
+    );
+    for (effect, menu, more) in [
+        ("APC CardWipeCam", 28, vec![(2, Value::Float(50.))]),
+        ("APC CardDanceCam", 66, vec![(46, Value::Float(30.))]),
+        ("APC Shatter", 72, vec![(2, Value::Int(1))]),
+    ] {
+        let draw = |camera: Option<Camera>, corner: [f64; 2], layer_3d: bool| {
+            let mut params = more.clone();
+            params.push((menu, Value::Int(3)));
+            let inst = instance(effect, params);
+            let corner = DVec2::from_array(corner);
+            let scene = bae_render::effect::EffectScene {
+                projection: DMat3::from_translation(corner),
+                light: None,
+                camera,
+                size: [640, 360],
+                placement: DAffine2::from_translation(corner),
+                layer_light: None,
+                world: DMat4::from_translation(corner.extend(0.)),
+                lights: Vec::new(),
+            };
+            let p = EffectParams {
+                time: Time::from_seconds(0.4),
+                scene: Some(&scene),
+                layer_3d,
+                ..EffectParams::new(&inst)
+            };
+            let mut target = Standalone::new(gpu.clone(), format);
+            let out = builtin(effect)
+                .render(&mut target, &p, &input, rect)
+                .unwrap();
+            target.finish().unwrap();
+            Pixels::download(&gpu, &out).data
+        };
+        let seen = draw(Some(camera), [160., 90.], false);
+        assert!(seen.iter().any(|c| c[3] > 0.1), "{effect}");
+        assert_eq!(
+            draw(Some(camera), [10., 150.], false),
+            seen,
+            "{effect}: elsewhere"
+        );
+        let nothing = draw(None, [160., 90.], false);
+        assert!(nothing.iter().all(|c| *c == [0.; 4]), "{effect}: no camera");
+        let usual = Camera::default_for(640, 360, 1.);
+        let usual = draw(Some(usual), [160., 90.], true);
+        assert!(usual.iter().any(|c| c[3] > 0.1), "{effect}");
+        assert_eq!(draw(None, [160., 90.], true), usual, "{effect}: a 3D layer");
     }
 }

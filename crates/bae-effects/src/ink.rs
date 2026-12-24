@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use glam::DVec2;
 
-use bae_model::{EffectDef, PrimPath, Time};
+use bae_model::{EffectDef, Time};
 use bae_render::effect::{Colors, LayerDependency, MaskSelect, Range, Transparency};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError};
 
@@ -112,6 +112,8 @@ const FROM_INK: &[&str] = &[
     // Utility
     "ADBE Apply Color LUT2",
     "ADBE Cineon Converter2",
+    "ADBE Compander",
+    "ADBE HDR ToneMap",
     "CC Overbrights",
 ];
 
@@ -429,10 +431,12 @@ const NOT_IN_PARTS: &[&str] = &[
     "ADBE Path Text",
     "ADBE Playgnd",
     "ADBE ProfileToProfile",
+    "ADBE RESHAPE",
     "ADBE Radial Wipe",
     "ADBE RefineMatte",
     "ADBE RefineMatte2",
     "ADBE RefineRBMatte",
+    "ADBE SCHMEAR",
     "ADBE Smart Blur",
     "ADBE Three-Way Color Corrector",
     "ADBE Tile",
@@ -692,10 +696,6 @@ impl Effect for Told {
     fn integrated_parameters(&self) -> &'static [u32] {
         self.0.integrated_parameters()
     }
-    fn feedback_source(&self, p: &EffectParams<'_>, stack: &[RenderEffect]) -> Option<PrimPath> {
-        self.0.feedback_source(p, stack)
-    }
-
     fn full_surface(&self) -> bool {
         self.0.full_surface()
     }

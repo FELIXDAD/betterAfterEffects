@@ -27,11 +27,11 @@ mod camera_tool;
 mod camera_tracks;
 pub(crate) use camera_tracks::ZH as TRACKER_ZH;
 pub(crate) mod display;
-mod effect_points;
+pub(crate) mod effect_points;
 pub(crate) mod errors;
 mod feather_tool;
 mod follow;
-mod plugin_handles;
+pub(crate) mod plugin_handles;
 pub(crate) use follow::merged;
 mod free_transform;
 mod gizmo3d;
@@ -2634,12 +2634,14 @@ impl Panel for CompositionViewer {
         let tracks = self.camera_tracks.frame(
             ui, &resp, cx, &session, &comp, &view, time, &painter, effective,
         );
+        let shown = effect_points::Shown::selected(&session);
         let points = effect_points::frame(
             &mut self.effect_points,
             ui,
             &resp,
             cx,
             &session,
+            &shown,
             &comp,
             &view,
             effective,
@@ -2655,6 +2657,7 @@ impl Panel for CompositionViewer {
             area,
             cx,
             &session,
+            (&shown, plugin_handles::Panel::Comp),
             &comp,
             &view,
             effective,

@@ -10,7 +10,8 @@ use crate::{
 use bae_gpu::wgpu;
 use bae_model::{EffectDef, Value};
 use bae_render::{
-    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::LayerDependency,
+    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError,
+    effect::LayerDependency,
 };
 
 const SLOTS: usize = 233;
@@ -208,6 +209,9 @@ impl Effect for Sampled {
     }
     fn accepts_aligned_layer_roi(&self) -> bool {
         self.def.match_name == "ADBE Set Matte3"
+    }
+    fn keeps_opaque(&self, _: &RenderEffect) -> bool {
+        self.def.match_name == "CS Vignette"
     }
     fn render(
         &self,

@@ -49,6 +49,7 @@ mod ink;
 mod kept_colors;
 mod module;
 mod obsolete;
+mod packed;
 mod params;
 #[cfg(windows)]
 mod project_warmup;
