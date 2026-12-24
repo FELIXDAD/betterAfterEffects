@@ -10,7 +10,7 @@ use bae_render::cache::{Edit, FrameCache};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub(super) type RamFrames = FrameCache<Arc<RamFrame>>;
 
@@ -120,14 +120,15 @@ impl Kept {
     }
 
     /// Drops frames until `bytes` more fit the budget, the views shown least
-    /// recently first. `false` when that is not done after `most` frames.
-    pub(super) fn make_room(&self, bytes: u64, most: usize) -> bool {
+    /// recently first. `false` when that is not done after `time`.
+    pub(super) fn make_room(&self, bytes: u64, time: Duration) -> bool {
         if self.budget.fits(bytes) || self.bytes() == 0 {
             return true;
         }
         let mut views = self.views.lock().unwrap();
         let mut done = false;
-        for _ in 0..most {
+        let started = Instant::now();
+        while started.elapsed() < time {
             let limit = self.budget.limit(self.budget.budget());
             let over = (self.budget.bytes().saturating_add(bytes)).saturating_sub(limit);
             let Some(view) = views.list.front_mut().filter(|_| over > 0) else {

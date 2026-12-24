@@ -251,7 +251,10 @@ fn an_edit_reaches_the_frames_that_are_not_on_screen() {
     let asset = v.h.stage.children(&assets)[0].clone();
 
     let (a, square) = v.comp("A", [0.8, 0.3, 0.2, 1.]);
-    let (b, _) = v.comp("B", [0.2, 0.8, 0.3, 1.]);
+    let (b, turning) = v.comp("B", [0.2, 0.8, 0.3, 1.]);
+    for path in [&b, &turning] {
+        v.set(path, "motion_blur", Value::Bool(true));
+    }
     let (outer, _) = v.comp("Outer", [0.1, 0.1, 0.9, 1.]);
     v.h.run(
         "layer.create",
@@ -287,7 +290,14 @@ fn an_edit_reaches_the_frames_that_are_not_on_screen() {
     let all = FRAMES as u64;
     let edits: Vec<(&str, Edit<'_>, [u64; 2])> = vec![
         ("a layer", opacity(40.), [all, 0]),
-        ("undo", run("edit.undo", json!({})), [all, 0]),
+        (
+            "undo",
+            Box::new(|v| {
+                let author = v.h.author.clone();
+                assert!(v.h.stage.undo(&author).is_some());
+            }),
+            [all, 0],
+        ),
         (
             "an effect",
             set(&effect, "param:0003", Value::Float(1.)),
@@ -335,7 +345,7 @@ fn an_edit_reaches_the_frames_that_are_not_on_screen() {
             "the shutter",
             run(
                 "comp.set_settings",
-                json!({"comp": b, "motion_blur": true, "shutter_angle": 300}),
+                json!({"comp": b, "shutter_angle": 300}),
             ),
             [0, all],
         ),
@@ -519,8 +529,8 @@ fn memory_is_given_back_fast() {
         v.worker.stuff(times, PIXELS, FRAME, |_| Vec::new());
     }
     std::thread::sleep(Duration::from_millis(200));
-    let resident = || bae_platform::memory::resident_bytes().unwrap_or(0) >> 20;
-    let before = resident();
+    let free = || bae_platform::memory::available_bytes().unwrap_or(0) >> 20;
+    let before = free();
     v.worker.set_ram_budget(60 * FRAME);
     let start = std::time::Instant::now();
     v.poll((&a, 2), 0);
@@ -531,8 +541,8 @@ fn memory_is_given_back_fast() {
         std::thread::sleep(Duration::from_micros(200));
     }
     eprintln!(
-        "{before} MiB resident, {} after {:?}; the interface waited {waited:?}",
-        resident(),
+        "the system has {before} MiB free, {} after {:?}; the interface waited {waited:?}",
+        free(),
         start.elapsed()
     );
     assert_eq!(v.worker.kept_views().len(), 0);

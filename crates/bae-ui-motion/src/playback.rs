@@ -557,8 +557,8 @@ impl DisplayCache {
             self.ram.resize(ram_budget);
         }
         // Of most comps, all of them.
-        self.frames.check(CHECK);
-        self.ram.check(CHECK);
+        self.frames.check(AT_ONCE);
+        self.ram.check(AT_ONCE);
         let _ = stage.changes_since(stage.revision());
         self.revision += 1;
         left(self)
@@ -582,15 +582,14 @@ impl DisplayCache {
     /// the least recently used. `false`: not all of it yet, to be called
     /// again.
     fn make_room(&mut self, order: Option<PlayOrder>, bytes: u64) -> bool {
-        /// Dropped at once at most: the UI thread waits for this.
-        const AT_ONCE: usize = 128;
         if bytes > self.ram.stats().budget {
             return true;
         }
+        let started = Instant::now();
         if !self.kept.make_room(bytes, AT_ONCE) {
             return false;
         }
-        for _ in 0..AT_ONCE {
+        while started.elapsed() < AT_ONCE {
             if !self.ram.is_over(bytes) {
                 return true;
             }
@@ -623,18 +622,18 @@ impl DisplayCache {
         if !fits {
             return true;
         }
-        let mut more = !self.frames.check(CHECK);
+        let mut more = !self.frames.check(AT_ONCE);
         if !more && self.ram.has_edits() {
-            more = !self.ram.check(CHECK);
+            more = !self.ram.check(AT_ONCE);
             self.revision += 1;
         }
         more
     }
 }
 
-/// How long frames are compared with an edit at once: the UI thread does it,
-/// or waits for it.
-const CHECK: Duration = Duration::from_micros(200);
+/// How long frames are dropped, or compared with an edit, at once: the UI
+/// thread waits for it.
+const AT_ONCE: Duration = Duration::from_micros(200);
 
 /// Where a layer the project just gained shows, in its comp's time (AE
 /// redraws only those frames); `None` for other prims and for a soloed
@@ -2009,7 +2008,7 @@ fn upload_worker(
                 // The next part, after whoever waits for the lock.
                 let kept = state.cache.kept.clone();
                 drop(state);
-                others = kept.check(CHECK);
+                others = kept.check(AT_ONCE);
                 if more || !others {
                     std::thread::sleep(BETWEEN);
                 }
