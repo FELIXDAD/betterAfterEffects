@@ -20,6 +20,7 @@ use crate::params::Params;
 use crate::{Builtin, EffectTarget, TargetEffect, catalog::DefBuilder, drawn, rust_builtin};
 
 mod field;
+mod nearest;
 
 use field::{Area, BLUR, Field, Outline, Stroke, Strokes};
 
@@ -229,7 +230,7 @@ pub(super) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<
     for (entry, own) in PASSES {
         kernel(rt, entry, own.unwrap_or(format))?;
     }
-    Ok(())
+    nearest::prewarm(rt)
 }
 
 /// What the paths alone give, on one GPU.
@@ -240,11 +241,17 @@ struct Made {
     strokes: Option<(IRect, wgpu::TextureView)>,
 }
 
+type Work = (Option<nearest::Work>, u32);
+
 struct InnerOuter {
     def: EffectDef,
     /// The last ones, the newest at the end. (`None`: the paths tell nothing.)
     kept: Mutex<Vec<(u64, Option<Arc<Made>>)>>,
+    /// What new ones are worked out in, and for how many frames none was.
+    work: Mutex<Work>,
 }
+/// So many frames after the paths have come to rest that is given back.
+const AT_REST: u32 = 100;
 
 /// The paths of the controls, and the brushes.
 struct Asked<'a> {
@@ -261,6 +268,7 @@ impl InnerOuter {
         Self {
             def,
             kept: Mutex::default(),
+            work: Mutex::default(),
         }
     }
 
@@ -308,9 +316,9 @@ impl InnerOuter {
         asked: &Asked<'_>,
         layer: IRect,
         scale: f64,
-    ) -> Option<Arc<Made>> {
+    ) -> Result<Option<Arc<Made>>, RenderError> {
         if asked.inside.is_empty() && asked.outside.is_empty() {
-            return None;
+            return Ok(None);
         }
         let key = asked.key(layer, scale);
         let same = |made: &Option<Arc<Made>>| {
@@ -321,10 +329,16 @@ impl InnerOuter {
         if let Some(at) = kept.iter().position(|(k, made)| *k == key && same(made)) {
             let found = kept.remove(at);
             kept.push(found.clone());
-            return found.1;
+            drop(kept);
+            let mut work = self.work.lock();
+            work.1 += 1;
+            if work.1 > AT_REST {
+                *work = Default::default();
+            }
+            return Ok(found.1);
         }
         drop(kept);
-        let made = make(gpu, asked, layer, scale).map(Arc::new);
+        let made = make(gpu, asked, layer, scale, &self.work)?.map(Arc::new);
         let mut kept = self.kept.lock();
         kept.push((key, made.clone()));
         let bytes = |made: &Option<Arc<Made>>| made.as_ref().map_or(0, |m| m.bytes);
@@ -333,7 +347,7 @@ impl InnerOuter {
         {
             kept.remove(0);
         }
-        made
+        Ok(made)
     }
 }
 
@@ -362,17 +376,30 @@ impl Asked<'_> {
     }
 }
 
-fn make(gpu: &Arc<GpuContext>, asked: &Asked<'_>, layer: IRect, scale: f64) -> Option<Made> {
+fn make(
+    gpu: &Arc<GpuContext>,
+    asked: &Asked<'_>,
+    layer: IRect,
+    scale: f64,
+    work: &Mutex<Work>,
+) -> Result<Option<Made>, RenderError> {
     let size = layer.size().map(|v| v as usize);
     let to = (scale, DVec2::new(layer.x0.into(), layer.y0.into()));
     let outline = |mask: &RenderMask| Outline::new(&mask.shape, to);
     let side = |masks: &[&RenderMask]| masks.iter().filter_map(|m| outline(m)).collect::<Vec<_>>();
-    let field = Field::new(
+    let Some(field) = Field::new(
         size,
         &side(&asked.inside),
         &side(&asked.outside),
         asked.radius,
-    )?;
+    ) else {
+        return Ok(None);
+    };
+    let places = {
+        let mut work = work.lock();
+        work.1 = 0;
+        nearest::places(gpu, &field, &mut work.0)?
+    };
     let strokes: Vec<_> = (asked.strokes.iter())
         .filter_map(|&(mask, radius, pressure, background)| {
             let path = outline(mask)?;
@@ -385,9 +412,9 @@ fn make(gpu: &Arc<GpuContext>, asked: &Asked<'_>, layer: IRect, scale: f64) -> O
         })
         .collect();
     let strokes = Strokes::new(size, &strokes);
-    let upload = |area: Area, format, bytes: &[u8], dimension| {
-        let rt = gpu::runtime(gpu);
-        let texture = rt.device.create_texture_with_data(
+    let rt = gpu::runtime(gpu);
+    let texture = |area: Area, format, bytes: &[u8]| {
+        rt.device.create_texture_with_data(
             &rt.queue,
             &wgpu::TextureDescriptor {
                 label: Some(LABEL),
@@ -405,7 +432,9 @@ fn make(gpu: &Arc<GpuContext>, asked: &Asked<'_>, layer: IRect, scale: f64) -> O
             },
             wgpu::util::TextureDataOrder::LayerMajor,
             bytes,
-        );
+        )
+    };
+    let seen = |area: Area, texture: &wgpu::Texture, dimension| {
         let [x, y] = [0, 1].map(|i| area.min[i] as i32);
         let [w, h] = [0, 1].map(|i| area.size[i] as i32);
         let at = IRect::new(
@@ -428,20 +457,20 @@ fn make(gpu: &Arc<GpuContext>, asked: &Asked<'_>, layer: IRect, scale: f64) -> O
         }
         (s.area, bytes)
     });
-    Some(Made {
+    let places = places.unwrap_or_else(|| {
+        let format = wgpu::TextureFormat::Rgba16Uint;
+        texture(field.area, format, &field.places())
+    });
+    let [w, h] = field.area.size;
+    Ok(Some(Made {
         gpu: Arc::downgrade(gpu),
-        bytes: field.places.len() + sums.as_ref().map_or(0, |(_, sums)| sums.len()),
-        places: upload(
-            field.area,
-            wgpu::TextureFormat::Rgba16Uint,
-            &field.places,
-            wgpu::TextureViewDimension::D2Array,
-        ),
+        bytes: w * h * 8 + sums.as_ref().map_or(0, |(_, sums)| sums.len()),
+        places: seen(field.area, &places, wgpu::TextureViewDimension::D2Array),
         strokes: sums.map(|(area, sums)| {
-            let format = wgpu::TextureFormat::Rg32Float;
-            upload(area, format, &sums, wgpu::TextureViewDimension::D2)
+            let sums = texture(area, wgpu::TextureFormat::Rg32Float, &sums);
+            seen(area, &sums, wgpu::TextureViewDimension::D2)
         }),
-    })
+    }))
 }
 
 impl Effect for InnerOuter {
@@ -594,6 +623,7 @@ impl TargetEffect for InnerOuter {
         let layer = image_grid::layer_rect(p);
         let made = (!roi.is_empty() && !layer.is_empty() && blend < 1.0)
             .then(|| self.made(target.gpu(), &self.asked(p), layer, p.scale))
+            .transpose()?
             .flatten();
         let Some(made) = made else {
             return Ok(input.clone());

@@ -11,7 +11,7 @@ use kurbo::Affine;
 /// somewhere there.
 const INSIDE: u8 = 1;
 const OUTSIDE: u8 = 2;
-const OPEN: u8 = 4;
+pub(super) const OPEN: u8 = 4;
 /// So much of a pixel is covered by a path that holds it, found with so many lines.
 const HELD: f32 = 0.4458;
 const LINES: usize = 16;
@@ -178,13 +178,16 @@ fn held(paths: &[Outline], [w, h]: [usize; 2]) -> Vec<Vec<usize>> {
     out
 }
 
-/// Where the edge may be, and where its pixels take their colours.
+/// Where the edge may be, and what tells where its pixels take their colours.
 pub(super) struct Field {
-    /// The pixels `places` has; the nearest of them says what one beside them is.
+    /// The layer's.
+    pub size: [usize; 2],
+    /// The pixels [`Self::places`] has; the nearest of them says what one beside them is.
     pub area: Area,
-    /// Of each, four numbers of 16 bits: where on the layer its foreground's colour is, x and
-    /// y, and its background's, with [`MARK`]s.
-    pub places: Vec<u8>,
+    /// What each pixel of the layer is.
+    pub kinds: Vec<u8>,
+    /// By square of `area`, for the foreground and for the background ([`needed`]).
+    pub needed: [Vec<bool>; 2],
 }
 
 impl Field {
@@ -243,33 +246,36 @@ impl Field {
             return None;
         }
         let area = changing(&kinds, size);
-        let (fore, back) = both(
-            || {
-                nearest(
-                    &kinds,
-                    size,
-                    area,
-                    INSIDE,
-                    &needed(&kinds, size, area, INSIDE),
-                )
-            },
-            || {
-                nearest(
-                    &kinds,
-                    size,
-                    area,
-                    OUTSIDE,
-                    &needed(&kinds, size, area, OUTSIDE),
-                )
-            },
-        );
+        let of = |kind| needed(&kinds, size, area, kind);
+        let (fore, back) = both(|| of(INSIDE), || of(OUTSIDE));
+        Some(Self {
+            size,
+            area,
+            kinds,
+            needed: [fore, back],
+        })
+    }
+
+    /// Of each pixel of `area` four numbers of 16 bits: where on the layer its foreground's
+    /// colour is, x and y, and its background's, with [`MARK`]s. (`nearest.rs` finds them on
+    /// the GPU; this is for a layer too large for that.)
+    pub fn places(&self) -> Vec<u8> {
+        let Self {
+            size,
+            area,
+            ref kinds,
+            ref needed,
+        } = *self;
+        let w = size[0];
+        let of = |kind, needed: &[bool]| nearest(kinds, size, area, kind, needed);
         let [aw, ah] = area.size;
+        let (fore, back) = both(|| of(INSIDE, &needed[0]), || of(OUTSIDE, &needed[1]));
         let mut places = vec![0_u8; aw * ah * 8];
         // (Rows by themselves: in as many parts as pay.)
         let part = ah.div_ceil(4);
         std::thread::scope(|scope| {
             for (n, places) in places.chunks_mut(part * aw * 8).enumerate() {
-                let (kinds, fore, back) = (&kinds, &fore, &back);
+                let (fore, back) = (&fore, &back);
                 scope.spawn(move || {
                     for (y, places) in (n * part..).zip(places.chunks_exact_mut(aw * 8)) {
                         let kinds = &kinds[(area.min[1] + y) * w + area.min[0]..][..aw];
@@ -289,7 +295,7 @@ impl Field {
                 });
             }
         });
-        Some(Self { area, places })
+        places
     }
 }
 
@@ -374,7 +380,7 @@ fn presence(row: &[u8]) -> u8 {
 }
 
 /// The side of the squares that are looked at as one ([`needed`]).
-const SQUARE: usize = 16;
+pub(super) const SQUARE: usize = 16;
 
 /// Which squares of `area` the sweeps for `kind` need. In those deep in the other side's
 /// certain pixels, no way passes that an uncertain pixel's colour comes by: it would be longer
