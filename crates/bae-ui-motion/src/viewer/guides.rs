@@ -76,6 +76,17 @@ impl Default for ViewOptions {
     }
 }
 
+impl ViewOptions {
+    /// The user's, whichever project is open, but for the output that is simulated: that
+    /// changes the picture, for what the project is made for.
+    pub(crate) fn for_another_project(self) -> Self {
+        Self {
+            simulate_output: Default::default(),
+            ..self
+        }
+    }
+}
+
 /// A Layer or Footage viewer's options and the item whose guides it shows
 /// (`None`: a layer without a source, no guides).
 #[derive(Clone, Debug, Default, PartialEq)]

@@ -102,6 +102,16 @@ impl Clipboard {
         }
     }
 
+    /// Another project is open: Paste goes on reading what other programs copy. The last
+    /// copy is one of BAE's only if there is still one (`copied_here`).
+    pub(crate) fn for_another_project(self, copied_here: bool) -> Self {
+        Self {
+            source: self.source,
+            own: self.own.filter(|_| copied_here),
+            ..Self::default()
+        }
+    }
+
     /// Something was copied in BAE: Paste pastes that until another program copies.
     pub(crate) fn copied_here(&mut self) {
         self.own = self.source.as_ref().and_then(|s| s.sequence());

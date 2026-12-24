@@ -24,6 +24,7 @@ mod a11y_focus;
 mod ae_import;
 mod ae_moves;
 mod ae_pictures;
+mod another_project;
 mod appearance_colors;
 mod appearance_preferences;
 mod audio_preferences;
