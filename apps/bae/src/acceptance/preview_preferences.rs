@@ -39,7 +39,7 @@ fn idle_cache_waits_and_fills_the_selected_range_in_the_viewer() {
             .iter()
             .map(|&(a, b)| TimeRange::new(at(a), at(b)))
             .collect();
-        let deadline = Instant::now() + Duration::from_secs(30);
+        let deadline = Instant::now() + PATIENCE;
         loop {
             frame(h);
             let session = h.state().session();
