@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use bae_app::Registry;
+use bae_app::{Owner, Registry};
 use bae_model::{AuthorId, CommandRegistry, EffectDef, Op, Stage, Sublayer, SublayerId};
 
 use super::*;
@@ -275,6 +275,17 @@ struct Script {
 impl Script {
     fn new() -> Self {
         let defs = Arc::new(Registry::<EffectDef>::new());
+        let blur = EffectDef {
+            match_name: "ADBE Gaussian Blur 2".into(),
+            name: "Gaussian Blur".into(),
+            category: String::new(),
+            plugin: None,
+            params: Vec::new(),
+            thread_safe: true,
+            gpu: true,
+        };
+        defs.register(Owner::Core, "ADBE%20Gaussian%20Blur%202", blur)
+            .unwrap();
         let windows = ScriptWindows::default();
         let mut commands = standard_commands(defs.clone());
         commands
@@ -413,4 +424,114 @@ fn comps_in_each_other_have_an_end() {
     assert_eq!(run(&mut stage, look), json!([false, 1, false, 1]));
     set(&mut stage, solid, "has_audio", Value::Bool(true));
     assert_eq!(run(&mut stage, look), json!([true, 1, true, 1]));
+}
+
+/// Random edits of one layer's effects, masks, shapes, animators, keyframes and markers, and after
+/// each some of them by number and of those the script holds, against all of them.
+const PARTS: &str = r#"
+    var host = typeof __hostValue === "function" ? __hostValue
+        : function (method, args) { return JSON.parse(__host(method, JSON.stringify(args))); };
+    var seed = SEED, did = "", refused = 0, held = [];
+    function dice(n) { seed = (seed * 16807) % 2147483647; return seed % n; }
+    function one(list) { return list[dice(list.length)]; }
+    function told(f) { try { return f(); } catch (e) { return e.message; } }
+    function same(what, got, want) {
+        if (got !== want) throw new Error("WRONG: " + what + " is " + got + ", not " + want + ", after steps" + did);
+    }
+    function whole(method, path) { return host(method, { path: path, count: 1e9 }).rows; }
+    var c = app.project.items.addComp("C", 64, 64, 1, 100, 25), shapes = c.layers.addShape(), text = c.layers.addText("T");
+    var contents = shapes.property("Contents"), animators = text.property("Text").property("Animators");
+    // The groups there are, and how the host lists what is in them.
+    function groups() {
+        var out = [[contents, "aeItems", shapes.primPath + "/contents"], [animators, "aeItems", text.primPath + "/animators"],
+            [shapes.property("Effects"), "effects", shapes.primPath], [shapes.property("Masks"), "masks", shapes.primPath]];
+        for (var i = 1; i <= contents.numProperties; i++) {
+            var item = contents.property(i);
+            if (item.matchName === "ADBE Vector Group") { out.push([item.property("Contents"), "aeItems", item._path + "/contents"]); break; }
+        }
+        return out;
+    }
+    function sameMember(what, member, row, place) {
+        if (!row) return same(what, member, null);
+        same(what, member && member._path, row.path);
+        same(what + "'s name", member.name, row.name);
+        same(what + "'s place", member.propertyIndex, place);
+        if (dice(6) === 0) held.push([member, what]);
+    }
+    function look() {
+        var all = groups(), i;
+        for (var k = 0; k < 2; k++) {
+            var of = one(all), rows = whole(of[1], of[2]), n = rows.length, what = of[0].name + " ";
+            switch (dice(5)) {
+                case 0: same(what + "count", of[0].numProperties, n); break;
+                case 1: case 2: i = dice(n + 3) - 1; sameMember(what + i, of[0].property(i), rows[i - 1], i); break;
+                case 3: for (i = 1; i <= of[0].numProperties; i++) sameMember(what + i, of[0].property(i), rows[i - 1], i); same(what + "count", i - 1, n); break;
+                case 4: for (i = of[0].numProperties; i >= 0; i--) sameMember(what + i, of[0].property(i), rows[i - 1], i); break;
+            }
+        }
+        if (held.length) {
+            var member = one(held)[0], place = 0, parent = member.parentProperty;
+            for (i = 1; i <= parent.numProperties; i++) if (parent.property(i)._path === member._path) place = i;
+            same("a held one's place", member.propertyIndex, place);
+        }
+        var keys = (host("keys", { path: shapes.primPath, attr: "transform:opacity", count: 1e9 }) || { rows: [] }).rows, p = shapes.opacity;
+        var marks = whole("markers", shapes.primPath), m = shapes.property("Marker");
+        for (k = 0; k < 2; k++) switch (dice(5)) {
+            case 0: same("numKeys", p.numKeys + " " + m.numKeys, keys.length + " " + marks.length); break;
+            case 1:
+                i = dice(keys.length + 3) - 1;
+                var key = keys[i - 1], none = "keyframe index " + i + " is out of range";
+                same("key " + i, told(function () { return p.keyTime(i); }), key ? key.time : none);
+                same("value " + i, told(function () { return p.keyValue(i); }), key ? key.value : none);
+                break;
+            case 2: for (i = p.numKeys; i > 0; i--) same("key back " + i, p.keyTime(i) + " " + p.keyValue(i), keys[i - 1].time + " " + keys[i - 1].value); break;
+            case 3:
+                i = dice(marks.length + 3) - 1;
+                same("marker " + i, told(function () { return m.keyTime(i) + m.keyValue(i).comment; }), marks[i - 1] ? marks[i - 1].time + marks[i - 1].value.comment : "invalid marker index");
+                break;
+            case 4: for (i = 1; i <= m.numKeys; i++) same("markers " + i, m.keyTime(i), marks[i - 1].time); break;
+        }
+    }
+    function step() {
+        var kind = dice(16), group = one(groups())[0], count = group.numProperties;
+        var member = count ? group.property(1 + dice(count)) : null, p = shapes.opacity, m = shapes.property("Marker");
+        did += " " + kind;
+        if (!member && kind > 4 && kind < 10) kind = 0;
+        switch (kind) {
+            case 0: case 1:
+                for (var i = 0; i < 4; i++) group.addProperty(group.matchName === "ADBE Mask Parade" ? "Mask" : group.matchName === "ADBE Effect Parade" ? "ADBE Gaussian Blur 2"
+                    : group.matchName === "ADBE Text Animators" ? "ADBE Text Animator" : one(["ADBE Vector Group", "ADBE Vector Shape - Rect", "ADBE Vector Graphic - Fill"]));
+                break;
+            case 2: contents.addProperty("ADBE Vector Group"); break;
+            case 5: member.remove(); break;
+            case 6: member.moveTo(1 + dice(count)); break;
+            case 7: held.push([member.duplicate()]); break;
+            case 8: member.name = one(["a", "b", "x y"]); break;
+            case 9: member.enabled = !member.enabled; break;
+            case 10: case 11: for (var i = 0; i < 5; i++) p.setValueAtTime(dice(400) / 25, dice(100)); break;
+            case 12: if (p.numKeys) p.removeKey(1 + dice(p.numKeys)); break;
+            case 13: if (p.numKeys) p.setValueAtKey(1 + dice(p.numKeys), dice(100)); break;
+            case 3: case 14: for (var i = 0; i < 3; i++) m.setValueAtTime(dice(400) / 25, new MarkerValue("m" + dice(100))); break;
+            case 4: case 15: if (m.numKeys) m.removeKey(1 + dice(m.numKeys)); break;
+        }
+    }
+    look();
+    for (var turn = 0; turn < 40; turn++) {
+        try { step(); } catch (e) { refused++; did += "!"; if (/^WRONG/.test(e.message)) throw e; }
+        look();
+    }
+    refused
+"#;
+
+#[test]
+fn parts_by_number_are_those_of_all() {
+    let _turn = COLLECTING.read().unwrap_or_else(|e| e.into_inner());
+    let script = Script::new();
+    let mut refused = 0;
+    for seed in 1..=12 {
+        let source = PARTS.replace("SEED", &(seed * 100).to_string());
+        let params = json!({ "source": source, "name": "parts", "time_limit": 300.0 });
+        refused += script.run(&mut project(seed), params).as_f64().unwrap() as u32;
+    }
+    assert!(refused < 12 * 40 / 4, "{refused} steps refused");
 }

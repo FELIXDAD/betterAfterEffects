@@ -221,9 +221,8 @@
     isMask: function () { return this._m === "ADBE Mask Atom"; },
     // A list with something in it, or any changed property.
     isModified: function () {
-      var list = this._children();
-      if (this.propertyType === g.PropertyType.INDEXED_GROUP) return list.length > 0;
-      return list.some(function (p) { return p.isModified; });
+      if (this.propertyType === g.PropertyType.INDEXED_GROUP) return this.numProperties > 0;
+      return this._children().some(function (p) { return p.isModified; });
     }
   });
   getters(g.Layer.prototype, {
