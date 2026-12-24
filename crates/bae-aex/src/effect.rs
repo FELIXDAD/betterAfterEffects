@@ -23,6 +23,7 @@ use bae_aex_host::params::{ParamDescriptor, ParamKind, ParamValue};
 use bae_aex_host::turns::Turns;
 use bae_gpu::wgpu;
 use bae_model::{EffectDef, PrimPath, Time, Value};
+use bae_platform::memory::Swing;
 use bae_plugin::{Notice, NoticeKind, Notices};
 use bae_render::effect::MaskSelect;
 use bae_render::effect::{EffectScene, LayerDependency, LayerStage};
@@ -73,7 +74,9 @@ pub struct Plugin {
     queued: std::sync::atomic::AtomicBool,
     /// The most memory its own runner held, and what it held after the last call.
     holds: std::sync::atomic::AtomicU64,
-    rests: std::sync::atomic::AtomicU64,
+    rests: Arc<std::sync::atomic::AtomicU64>,
+    /// That runner's process (0: none yet).
+    pid: std::sync::atomic::AtomicU32,
     /// The most any runner of its held.
     peak: Arc<std::sync::atomic::AtomicU64>,
     /// The most a runner of its held in a frame, with the frame's pixels, which
@@ -601,6 +604,7 @@ fn start_reclaimer() {
     // A plug-in's runner is in use: the runners' share of the memory is
     // set aside from what the RAM preview may grow into.
     bae_platform::memory::helpers().set_share(ahead_budget());
+    bae_platform::memory::helpers().swing_with(swing);
     let spawned = std::thread::Builder::new()
         .name("bae-aex-reclaim".into())
         .spawn(|| {
@@ -769,12 +773,13 @@ fn free_memory() -> Option<u64> {
 }
 
 /// The runners that render ahead, of all plug-ins, those being started too: the process
-/// (0: not there yet) and [`Plugin::peak`].
+/// (0: not there yet), [`Plugin::peak`] and [`Plugin::rests`].
 static AHEAD_RUNNERS: Mutex<Vec<AheadRunner>> = Mutex::new(Vec::new());
 
 struct AheadRunner {
     pid: Arc<std::sync::atomic::AtomicU32>,
     peak: Arc<std::sync::atomic::AtomicU64>,
+    rests: Arc<std::sync::atomic::AtomicU64>,
 }
 
 /// The process of a runner that did not start, or that takes no frame any more.
@@ -797,6 +802,43 @@ fn taken_again() -> u64 {
         holds.is_some()
     });
     takes
+}
+
+/// How what all runners hold will change from now ([`bae_platform::memory::HelperMemory`]).
+fn swing() -> Swing {
+    use std::sync::atomic::Ordering::Relaxed;
+    let holds = |pid| match pid {
+        0 | NO_PROCESS => None,
+        pid => bae_platform::process::memory_of_pid(pid),
+    };
+    let own = plugins_open().into_iter().filter_map(|p| {
+        let now = holds(p.pid.load(Relaxed))?;
+        Some([now, p.holds.load(Relaxed), p.rests.load(Relaxed)])
+    });
+    let own: Vec<_> = own.collect();
+    let ahead = AHEAD_RUNNERS.lock();
+    let ahead = ahead.iter().filter(|r| r.pid.load(Relaxed) != NO_PROCESS);
+    let ahead = ahead.map(|r| {
+        let now = holds(r.pid.load(Relaxed)).unwrap_or(0);
+        [now, r.peak.load(Relaxed), r.rests.load(Relaxed)]
+    });
+    swing_of(&own, ahead)
+}
+
+/// The same by what each holds now, held at most, and holds between two frames. Those
+/// that render ahead all work at once, effects' `own` ones one after another.
+fn swing_of(own: &[[u64; 3]], ahead: impl Iterator<Item = [u64; 3]>) -> Swing {
+    let up = |[now, most, _]: &[u64; 3]| most.saturating_sub(*now);
+    let down = |[now, _, rests]: &[u64; 3]| now.saturating_sub(*rests);
+    let mut swing = Swing {
+        up: own.iter().map(up).max().unwrap_or(0),
+        down: own.iter().map(down).sum(),
+    };
+    for runner in ahead {
+        swing.up += up(&runner);
+        swing.down += down(&runner);
+    }
+    swing
 }
 
 /// How many more runners that hold `each` there is memory for: of `free` in the
@@ -887,6 +929,7 @@ impl Plugin {
             queued: std::sync::atomic::AtomicBool::new(false),
             holds: Default::default(),
             rests: Default::default(),
+            pid: Default::default(),
             peak: Default::default(),
             weighs: Default::default(),
             writes_input: Default::default(),
@@ -1032,6 +1075,7 @@ impl Plugin {
         let holds = |what| runner.and_then(|r| r.measure(what)).unwrap_or(0);
         self.holds.store(holds(most_memory), Relaxed);
         self.rests.store(holds(memory), Relaxed);
+        self.pid.store(runner.map_or(0, Runner::pid), Relaxed);
     }
 
     /// Starts and loads the effect's own runner when it has none alive. A
@@ -1331,6 +1375,7 @@ impl Plugin {
             AHEAD_RUNNERS.lock().push(AheadRunner {
                 pid: pid.clone(),
                 peak: self.peak.clone(),
+                rests: self.rests.clone(),
             });
             let process = pid.clone();
             let spawned = std::thread::Builder::new()
@@ -3844,6 +3889,16 @@ mod tests {
         let work = |free, others: u64| room_at_work(3300 * mb, Some(free), others * (2700 * mb));
         assert_eq!([work(7 * gb, 1), work(6400 * mb, 2)], [1, 0]);
         assert_eq!(few_of(3300 * mb, 6500 * mb), 1);
+    }
+
+    /// Own runners work one after another, those that render ahead at once.
+    #[test]
+    fn what_runners_hold_goes_up_and_down() {
+        let own = [[100, 600, 100], [150, 1800, 100], [900, 900, 200]];
+        let ahead = [[0, 1800, 100], [1800, 1800, 100]];
+        let swing = swing_of(&own, ahead.into_iter());
+        assert_eq!((swing.up, swing.down), (1650 + 1800, 50 + 700 + 1700));
+        assert_eq!(swing_of(&[], std::iter::empty()), Swing::default());
     }
 
     /// A preview that filled the memory it may have leaves plug-ins their runners, until

@@ -2699,26 +2699,55 @@ struct MemorySample {
     available: Option<u64>,
 }
 
+/// What the system said is free, and what the process and its helpers held then. macOS
+/// says the same for up to a second: playback fills gigabytes meanwhile, and plug-ins
+/// take and give back as much.
+#[derive(Clone, Copy)]
+struct SystemSaid {
+    free: Option<u64>,
+    cached: u64,
+    other_resident: Option<u64>,
+    swing: bae_platform::memory::Swing,
+}
+
 /// Sampled on each budget decision. Even one second of high-rate 4K
 /// playback can consume several GiB. RAM already charged to the
 /// preview must not be subtracted again from the application's allowance.
 /// `available` leaves out the part of the AE plug-in runners' share they do
 /// not hold now ([`bae_platform::memory::helpers`]): a runner starting takes
-/// that part, not memory the preview counted on.
-fn memory_sample() -> MemorySample {
+/// that part, not memory the preview counted on. It is the same whether they
+/// render at the moment or not ([`bae_platform::memory::Swing`]). The second
+/// value is what the system has free now, with all that.
+fn memory_sample(reserve: u64) -> (MemorySample, Option<u64>) {
     static LOGGED: Mutex<MemorySample> = Mutex::new(MemorySample {
         cached: 0,
         other_resident: None,
         available: None,
     });
+    static SAID: Mutex<Option<SystemSaid>> = Mutex::new(None);
     // Those being given back too: they are not other programs' memory.
     let ram = bae_media::memory::preview_ram();
     let cached = ram.bytes() + ram::freeing();
+    let helpers = bae_platform::memory::helpers();
+    let free = bae_platform::memory::available_bytes();
+    let mut said = SAID.lock().unwrap();
+    let said = match *said {
+        Some(before) if before.free == free => before,
+        _ => *said.insert(SystemSaid {
+            free,
+            cached,
+            other_resident: held_by_bae().map(|held| held.saturating_sub(cached)),
+            swing: helpers.swing(),
+        }),
+    };
+    // The cache's frames since then.
+    let now = |free: u64| (free + said.cached).saturating_sub(cached);
     let s = MemorySample {
         cached,
-        other_resident: held_by_bae().map(|held| held.saturating_sub(cached)),
-        available: bae_platform::memory::available_bytes()
-            .map(|a| less_helpers(a, bae_platform::memory::helpers().unused())),
+        other_resident: said.other_resident,
+        available: free
+            .map(|free| now(said.swing.steady(free, reserve)))
+            .map(|free| less_helpers(free, helpers.unused())),
     };
     // A line whenever the cache or the rest of the process moved by 512 MB,
     // so a log tells growth inside the cache from growth outside it.
@@ -2740,7 +2769,7 @@ fn memory_sample() -> MemorySample {
         );
         *logged = s;
     }
-    s
+    (s, free.map(now))
 }
 
 /// What the process holds. On macOS its footprint: frames the system
@@ -2877,10 +2906,10 @@ fn ram_budget_now(shared: &Shared, reserved_gb: i64, explicit: bool) -> u64 {
     #[cfg(not(test))]
     let _ = shared;
     static GOVERNOR: Mutex<RamGovernor> = Mutex::new(RamGovernor::new());
-    let sample = memory_sample();
     let installed = bae_platform::memory::total_bytes();
+    let (sample, free) = memory_sample(bae_platform::memory::reserve(installed, 0));
     let reserve = preview_reserve(reserved_gb, explicit, installed);
-    let pressure = bae_platform::memory::pressure(sample.available, reserve);
+    let pressure = bae_platform::memory::pressure(free, reserve);
     GOVERNOR.lock().unwrap().allowed(
         (reserved_gb, explicit),
         installed,
@@ -2892,7 +2921,7 @@ fn ram_budget_now(shared: &Shared, reserved_gb: i64, explicit: bool) -> u64 {
 
 /// After it shrank, the RAM preview's budget grows again only this much
 /// later, so memory coming and going does not empty and refill the cache.
-const REGROW_AFTER: Duration = Duration::from_secs(10);
+const REGROW_AFTER: Duration = Duration::from_secs(3);
 
 /// The RAM preview's budget grows only when the memory allowed more for
 /// this long (a moment of free memory is not a reason).
@@ -2910,10 +2939,15 @@ const GROW_AFTER: Duration = Duration::from_secs(2);
 ///   [`RAM_FLOOR`].
 /// - It grows only by a tenth or more, once the memory allowed that for
 ///   [`GROW_AFTER`], and not within [`REGROW_AFTER`] of shrinking.
+/// - What the rest of BAE takes more goes off it, as far as the memory no longer
+///   allows it: unlike free memory that does not swing. (macOS said memory was short
+///   with 2.4 GB free: the budget had stayed while the rest grew by 1.1.)
 /// - A changed setting (Preferences' reserve) applies at once.
 #[derive(Debug)]
 struct RamGovernor {
     budget: Option<u64>,
+    /// The budget, and what the rest of BAE held when it was set.
+    other: Option<(u64, u64)>,
     settings: Option<(i64, bool)>,
     shrunk: Option<Instant>,
     /// Since when the memory allows a tenth more.
@@ -2926,6 +2960,7 @@ impl RamGovernor {
     const fn new() -> Self {
         Self {
             budget: None,
+            other: None,
             settings: None,
             shrunk: None,
             more_since: None,
@@ -2949,6 +2984,17 @@ impl RamGovernor {
         }
         let short = pressure != Pressure::Normal;
         let mut kept = self.next(target, short, settings, now);
+        let other = sample.other_resident.unwrap_or(0);
+        // (Since the budget was set.)
+        let set = self.other.filter(|(budget, _)| *budget == kept);
+        let before = set.map_or(other, |(_, before)| before);
+        let more = other.saturating_sub(before) / RAM_BLOCK * RAM_BLOCK;
+        self.other = Some((kept, before));
+        if more > 0 && target < kept {
+            kept = kept.saturating_sub(more).max(target);
+            self.budget = Some(kept);
+            self.other = Some((kept, before + more));
+        }
         let reserve = preview_reserve(gb, explicit, installed);
         let full = short || sample.available.is_some_and(|free| free < reserve);
         // Once, not every time: what is cached goes down with every edit.
@@ -3060,7 +3106,7 @@ mod tests {
         assert_eq!(g.next(5 * gib, false, settings, at(7)), 5 * gib);
     }
 
-    /// Short of memory, it shrinks at once; it grows again only ten seconds
+    /// Short of memory, it shrinks at once; it grows again only a few seconds
     /// later, and not while the system is still short.
     #[test]
     fn the_ram_budget_shrinks_under_pressure_and_grows_back_late() {
@@ -3272,6 +3318,91 @@ mod tests {
         assert!(seen[..8].iter().all(|b| *b == 32 << 10), "{seen:?}");
         assert!(seen.iter().all(|b| *b >= 4 << 10), "{seen:?}");
         assert!(*seen.last().unwrap() >= 16 << 10, "{seen:?}");
+    }
+
+    /// Two plug-ins' runners that take 1.8 GB each for a frame and give it back, on a
+    /// machine with 16 GB: the budget is the same whether they work or not, and a
+    /// gigabyte stays free when they do. It gives way when another program takes that,
+    /// as far as it takes, and is back a few seconds after the memory is.
+    #[test]
+    fn plug_ins_at_work_leave_the_ram_budget_alone() {
+        use bae_platform::memory::{Pressure, Swing, reserve};
+        let (gib, mib) = (1u64 << 30, 1u64 << 20);
+        let (installed, start) = (16 * gib, std::time::Instant::now());
+        let mut g = super::RamGovernor::new();
+        let (mut cached, mut budget, mut step) = (0, 0, 0);
+        let mut least = u64::MAX;
+        // Frames of 4K, five a second, with so much taken by others: the budgets.
+        let mut play = |others: u64, frames: u64| {
+            let mut budgets = Vec::new();
+            for _ in 0..frames {
+                step += 1;
+                let work = step % 3 != 0;
+                let held = if work { 3600 * mib } else { 200 * mib };
+                let free = installed - others - gib - held - cached;
+                let swing = Swing {
+                    up: 3600 * mib - held,
+                    down: held - 200 * mib,
+                };
+                least = least.min(free);
+                let sample = super::MemorySample {
+                    cached,
+                    other_resident: Some(gib),
+                    available: Some(swing.steady(free, reserve(Some(installed), 0))),
+                };
+                let pressure = match free < gib {
+                    true => Pressure::Warning,
+                    false => Pressure::Normal,
+                };
+                let now = start + Duration::from_millis(200 * step);
+                budget = g.allowed((3, false), Some(installed), sample, pressure, now);
+                budgets.push(budget);
+                cached = (cached + 32 * mib).min(budget);
+            }
+            (budgets, cached, std::mem::replace(&mut least, u64::MAX))
+        };
+        let (budgets, cached, least) = play(11 * gib / 2, 200);
+        assert!(budgets.iter().all(|b| *b == 4 * gib), "{budgets:?}");
+        assert_eq!(cached, 4 * gib);
+        assert!(least > 3 * gib / 2, "{least}");
+        // Another program takes 1.5 GB more.
+        let (budgets, _, _) = play(7 * gib, 50);
+        let less = budgets[49];
+        assert!(less < 4 * gib && less >= 3 * gib, "{budgets:?}");
+        assert!(budgets[3..].iter().all(|b| *b == less), "{budgets:?}");
+        let (_, _, least) = play(7 * gib, 50);
+        assert!(least >= gib, "{least}");
+        let (budgets, _, _) = play(11 * gib / 2, 25);
+        assert_eq!(budgets[24], 4 * gib, "{budgets:?}");
+    }
+
+    /// The rest of BAE grew by 1.1 GB while the cache filled (measured on a Mac with
+    /// 16 GB, which was short of memory with 2.4 GB free): the budget goes down with it,
+    /// but not for memory that comes and goes.
+    #[test]
+    fn what_the_rest_of_bae_takes_goes_off_the_ram_budget() {
+        use bae_platform::memory::Pressure::Normal;
+        let (gib, mib) = (1u64 << 30, 1u64 << 20);
+        let start = std::time::Instant::now();
+        let mut g = super::RamGovernor::new();
+        let mut budget = |cached: u64, other: u64, available: u64| {
+            let sample = super::MemorySample {
+                cached: cached * mib,
+                other_resident: Some(other * mib),
+                available: Some(available * mib),
+            };
+            g.allowed((3, false), Some(16 * gib), sample, Normal, start) / mib
+        };
+        let first = budget(0, 2100, 8960);
+        assert_eq!(first, 5888);
+        assert_eq!(budget(2000, 2300, 6700), first);
+        // Another program's: nothing changes until the reserve is reached.
+        assert_eq!(budget(2000, 2300, 5000), first);
+        assert_eq!(budget(3000, 2700, 5300), first - 512);
+        assert_eq!(budget(4200, 3200, 3500), first - 1024);
+        // It gives some back and takes it again.
+        assert_eq!(budget(4200, 2800, 3900), first - 1024);
+        assert_eq!(budget(4200, 3200, 3500), first - 1024);
     }
 
     #[test]

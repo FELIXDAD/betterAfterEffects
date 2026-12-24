@@ -69,6 +69,26 @@ fn classify(available: Option<u64>, reserve: u64, level: i32, windows: bool) -> 
     }
 }
 
+/// How the memory BAE's helper processes hold goes up and down while they work: an AE
+/// plug-in's runner takes up to 2 GB for a frame of 4K and gives most of it back after.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Swing {
+    /// Once all of them work they hold this much more than now.
+    pub up: u64,
+    /// While none does they hold this much less than now.
+    pub down: u64,
+}
+
+impl Swing {
+    /// What the system has `available`, said the same whatever they do at the moment: with
+    /// a `reserve` to be left free that is left while none works, and half of it when all
+    /// of them take the most they ever did.
+    pub fn steady(self, available: u64, reserve: u64) -> u64 {
+        let working = (available.saturating_add(reserve / 2)).saturating_sub(self.up);
+        available.saturating_add(self.down).min(working)
+    }
+}
+
 /// Memory set aside for BAE's helper processes, the AE plug-ins' runners
 /// rendering frames ahead (bae-aex): their share of the machine, and what
 /// they hold of it now. The RAM preview counts the part of the share they
@@ -79,6 +99,7 @@ fn classify(available: Option<u64>, reserve: u64, level: i32, windows: bool) -> 
 pub struct HelperMemory {
     share: AtomicU64,
     held: AtomicU64,
+    swing: std::sync::OnceLock<fn() -> Swing>,
 }
 
 impl HelperMemory {
@@ -90,6 +111,18 @@ impl HelperMemory {
     /// What the helpers hold now (what their charges count).
     pub fn set_held(&self, bytes: u64) {
         self.held.store(bytes, Ordering::Relaxed);
+    }
+
+    /// `swing` looks at them for [`Self::swing`].
+    pub fn swing_with(&self, swing: fn() -> Swing) {
+        let _ = self.swing.set(swing);
+    }
+
+    /// How what they hold will change from now.
+    pub fn swing(&self) -> Swing {
+        self.swing
+            .get()
+            .map_or_else(Swing::default, |swing| swing())
     }
 
     /// The part of the share the helpers do not hold now.
@@ -105,6 +138,7 @@ pub fn helpers() -> &'static HelperMemory {
     static HELPERS: HelperMemory = HelperMemory {
         share: AtomicU64::new(0),
         held: AtomicU64::new(0),
+        swing: std::sync::OnceLock::new(),
     };
     &HELPERS
 }
@@ -437,6 +471,26 @@ mod tests {
         // Which is there for who needs it for a moment.
         let more = super::platform::reclaimable_pages(&stats);
         assert_eq!(more, reclaimable + 500_000);
+    }
+
+    /// Two plug-ins' runners of 1.8 GB each on a machine with 16 GB: 3.7 GB are there for
+    /// others, whether they work at the moment (2.7 are free) or not (6.1).
+    #[test]
+    fn what_is_available_does_not_swing_with_the_helpers() {
+        let mb = |mb: u64| mb << 20;
+        let swing = |up, down| super::Swing {
+            up: mb(up),
+            down: mb(down),
+        };
+        let reserve = super::reserve(Some(16 << 30), 0);
+        assert_eq!(swing(3400, 0).steady(mb(6076), reserve), mb(3700));
+        assert_eq!(swing(0, 3400).steady(mb(2676), reserve), mb(3700));
+        assert_eq!(swing(1700, 1700).steady(mb(4376), reserve), mb(3700));
+        // Small ones, and none: the whole reserve is left.
+        assert_eq!(swing(300, 0).steady(mb(4000), reserve), mb(4000));
+        assert_eq!(swing(0, 300).steady(mb(3700), reserve), mb(4000));
+        assert_eq!(super::Swing::default().steady(mb(4000), reserve), mb(4000));
+        assert_eq!(swing(9000, 0).steady(mb(4000), reserve), 0);
     }
 
     #[test]
