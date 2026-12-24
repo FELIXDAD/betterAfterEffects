@@ -2694,7 +2694,17 @@ fn decode(
     {
         flag.store(true, Ordering::Relaxed);
     }
+    let started = Instant::now();
     let mut decoder = session.decoder.lock();
+    if started.elapsed() > Duration::from_micros(500) {
+        tracing::trace!(
+            target: "bae_media::frames",
+            "wanted: movie {} frame {} waited {:.1} ms for its decoder",
+            key.source,
+            request.index,
+            started.elapsed().as_secs_f64() * 1e3,
+        );
+    }
     // Its read-ahead job may have decoded the frame while this waited (not
     // a second miss in the statistics when it has not).
     if cache.contains(&key)
@@ -2759,11 +2769,30 @@ fn decode_locked(
 ) -> Result<GpuFrame, MediaError> {
     session.decoded.store(NOT_ASKED, Ordering::Relaxed);
     let still = decoder.info().kind == MediaKind::Still;
+    let _ = crate::timing::Steps::take();
+    let started = Instant::now();
     let frame = match still.then(|| picture(decoder, &key, request)).flatten() {
         Some(picture) => gpu.upload_compact(&*picture?, request)?,
         None => decoder.decode_gpu(request, gpu)?,
     };
     session.decoded.store(request.index, Ordering::Relaxed);
+    let steps = crate::timing::Steps::take();
+    let ms = |time: Duration| time.as_secs_f64() * 1e3;
+    tracing::trace!(
+        target: "bae_media::frames",
+        "made: movie {} frame {} at 1/{}, {}, read {:.1}, decode {:.1} on {} threads, upload {:.1}, convert {:.1}, in all {:.1} ms, {}",
+        key.source,
+        request.index,
+        request.downscale.max(1),
+        if session.speculative.load(Ordering::Relaxed) == request.index { "ahead" } else { "wanted" },
+        ms(steps.read),
+        ms(steps.stages[0]),
+        steps.threads,
+        ms(steps.stages[2]),
+        ms(steps.stages[3]),
+        ms(started.elapsed()),
+        decoder.info().path.file_name().unwrap_or_default().to_string_lossy(),
+    );
     cache.insert(key, frame.clone(), !still);
     Ok(frame)
 }

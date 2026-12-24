@@ -31,6 +31,7 @@ use crate::quicktime::{
 };
 use crate::source::{check_index, sniff_iso_bmff};
 use crate::time::timecode_base;
+use crate::timing::{self, Stage, Steps};
 use crate::{
     AlphaMode, AudioBuffer, ColorInfo, CpuFrame, FrameRate, FrameRequest, MediaError, MediaFormat,
     MediaInfo, MediaKind, MediaSource, PixelAspect, PixelFormat, SampleType, VideoInfo, mp4,
@@ -990,7 +991,9 @@ impl AnimationSource {
         if self.held.take() != Some(index) {
             let (at, size) = self.samples[index];
             let buf = std::mem::take(&mut self.sample);
+            let started = Instant::now();
             self.sample = read_sample(&mut self.file, &self.info.path, at, size, buf)?;
+            Steps::note(|steps| steps.read += started.elapsed());
         }
         self.held = Some(index);
         Ok(())
@@ -1020,7 +1023,10 @@ impl AnimationSource {
         let mut data = std::mem::take(&mut self.pixels);
         data.resize(planes.iter().map(|p| p.0).sum(), 0);
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-        crate::prores::decode_planes(&self.sample, &mut data, threads).map_err(bad)?;
+        timing::time(Stage::Decode, || {
+            crate::prores::decode_planes(&self.sample, &mut data, threads)
+        })
+        .map_err(bad)?;
         video.color.matrix = header.matrix;
         video.color.range = crate::ColorRange::Limited;
         let mut rest = data.as_slice();
@@ -1069,8 +1075,10 @@ impl MediaSource for AnimationSource {
             let mut data = std::mem::take(&mut self.pixels);
             data.resize(width * height * 8, 0);
             let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-            crate::prores::decode(&self.sample, &mut data, threads)
-                .map_err(|e| MediaError::decode(&self.info.path, e))?;
+            timing::time(Stage::Decode, || {
+                crate::prores::decode(&self.sample, &mut data, threads)
+            })
+            .map_err(|e| MediaError::decode(&self.info.path, e))?;
             return Ok(self.display.orientation.frame(CpuFrame {
                 width: width as u32,
                 height: height as u32,

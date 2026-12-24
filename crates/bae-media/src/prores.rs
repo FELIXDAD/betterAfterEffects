@@ -254,6 +254,7 @@ fn decode_picture(
         }
     };
     let helpers = Helpers::take(threads.min(height_mb).saturating_sub(1), threads);
+    crate::timing::Steps::note(|steps| steps.threads = helpers.0 + 1);
     std::thread::scope(|scope| {
         for _ in 0..helpers.0 {
             let thread = std::thread::Builder::new().name("bae-prores".into());
