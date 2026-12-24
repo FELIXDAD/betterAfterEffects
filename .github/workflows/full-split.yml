@@ -1,0 +1,32 @@
+name: Size of Alembic, split
+on:
+  push:
+    branches: ['release/*-split*']
+permissions:
+  contents: write
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+jobs:
+  size:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: before, ref: 173c88cc77b6788fc2de25d7294d99392319b1e6 }
+          - { name: after, ref: 1dbe065686445e30530cbbed2eb5034276df9133 }
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ matrix.ref }}' }
+      - run: rustup toolchain install || rustup show
+      - run: cargo xtask size --json size.json 2>&1 | tail -40 | tee t.txt
+      - if: always()
+        run: |
+          mkdir r; cp t.txt r/out.txt; cp size.json r/ || true; cd r; git init -q; git config user.name keys; git config user.email keys@localhost
+          git add .; git commit -qm "what came out"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" HEAD:refs/heads/tmp/keysout-asize-${{ matrix.name }}
