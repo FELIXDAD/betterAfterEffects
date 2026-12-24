@@ -5,6 +5,8 @@ struct Config {
     // How long a frame is, in seconds.
     size: vec2f, moment: f32, padding2: u32, control: array<vec4f, 145>,
     history: vec4u, trajectory: array<vec4f, 64>,
+    // CC Particle World's Opacity Map: 257 of them, from birth to death.
+    opacity: array<vec4f, 65>,
 }
 
 struct BirthInterval {

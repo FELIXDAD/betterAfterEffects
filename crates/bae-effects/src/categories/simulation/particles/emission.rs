@@ -79,10 +79,11 @@ impl Control<'_> {
 /// keep an absolute birth ID across edits in rate, changes of lifetime and seeks.
 pub(super) fn batches(kind: Kind, scene: &Scene<'_>) -> Vec<Batch> {
     let (rate_id, life_id, density) = match kind {
-        Kind::World => (4, 5, 1000.),
-        // (Lines are thin, and forty times as many.)
+        Kind::World if scene.p.popup(23) == 1 => (4, 5, 4000.),
+        Kind::World => (4, 5, 125.),
+        // (Lines are thin, and 32 times as many.)
         Kind::Systems if scene.p.popup(18) == 1 => (1, 2, 6000.),
-        Kind::Systems => (1, 2, 150.),
+        Kind::Systems => (1, 2, 187.5),
         Kind::Classic => (2, 3, 100.),
         Kind::ClassicLe => (5, 6, 100.),
         Kind::Drizzle => (1, 2, 25.),
