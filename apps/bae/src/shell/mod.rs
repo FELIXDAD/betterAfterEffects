@@ -4208,12 +4208,14 @@ fn feed_event(
     let alone = may_paste(event).then(clipboard::alone);
     let response = state.on_window_event(window, event);
     drop(alone);
+    // (Not into a field that is typed in: there is nothing to put there.)
     #[cfg(windows)]
-    if let WindowEvent::KeyboardInput {
-        event: key,
-        is_synthetic: false,
-        ..
-    } = event
+    if !typing
+        && let WindowEvent::KeyboardInput {
+            event: key,
+            is_synthetic: false,
+            ..
+        } = event
         && key.state.is_pressed()
     {
         let input = state.egui_input_mut();
