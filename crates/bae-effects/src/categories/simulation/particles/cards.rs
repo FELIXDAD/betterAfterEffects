@@ -6,7 +6,7 @@ use crate::EffectTarget;
 use crate::effects::apc_space;
 use crate::gpu::{self, Binding, Kernel, KernelKey, KernelSource, Resource, UniformWriter};
 use bae_gpu::wgpu;
-use bae_render::{GpuImage, IRect, RenderError};
+use bae_render::{GpuImage, IRect, RenderError, Store};
 use glam::DVec2;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -141,10 +141,12 @@ pub(super) fn render(
         .u32(160, p.popup(14) as u32)
         .u32(164, p.popup(16) as u32);
     let area = |rect: IRect| [rect.width() as f32, rect.height() as f32];
+    let whole = p.p.store() == Store::Whole8;
     for i in 0..2 {
         if let Some(map) = map(i) {
             u.f32s(304 + 16 * i, &area(map.rect))
-                .f32(312 + 16 * i, (1. / map.pixel_scale) as f32);
+                .f32(312 + 16 * i, (1. / map.pixel_scale) as f32)
+                .f32(316 + 16 * i, if whole { 255. } else { 0. });
         }
     }
     u.f32s(336, &area(map(2).unwrap_or(input).rect))

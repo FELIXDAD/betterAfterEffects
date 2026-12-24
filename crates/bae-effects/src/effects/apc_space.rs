@@ -34,6 +34,36 @@ fn corners(q: [DVec2; 4]) -> DMat3 {
     )
 }
 
+/// Where a layer is seen from, from its middle, whose corners are seen through `plane` by a
+/// lens of `focal` pixels: the axis away from the layer is square to its two others, and as
+/// long as the longer one. (AE 26.2.1, whose own axis was within 1.5 % of that for five of
+/// six sets of corners, 7 % for the sixth, a layer that is only scaled and out of shape.)
+/// `auto`: by the lens that shows the layer's sides square to each other.
+fn pinned_eye(plane: DMat3, size: DVec2, focal: f64, auto: bool) -> Option<DVec3> {
+    let m = from_middle(plane, size);
+    let square = -m.x_axis.truncate().dot(m.y_axis.truncate()) / (m.x_axis.z * m.y_axis.z);
+    let focal = match auto && square.is_finite() && square > 0. {
+        true => square.sqrt(),
+        false => focal,
+    };
+    let [x, y, o] = [m.x_axis, m.y_axis, m.z_axis].map(|v| DVec3::new(v.x, v.y, v.z * focal));
+    let away = x.cross(y).normalize_or_zero() * x.length().max(y.length());
+    let axes = DMat3::from_cols(x, y, away);
+    if axes.determinant().abs() < 1e-12 {
+        return None;
+    }
+    let eye = axes.inverse() * -o;
+    (eye.is_finite() && eye.z != 0.).then_some(eye)
+}
+
+/// `plane` for a point in pixels from the layer's middle, to where it is seen from there.
+fn from_middle(plane: DMat3, size: DVec2) -> DMat3 {
+    DMat3::from_translation(size * -0.5)
+        * plane
+        * DMat3::from_translation(DVec2::splat(0.5))
+        * DMat3::from_diagonal((1. / size).extend(1.))
+}
+
 /// `first`: the id of the Camera System menu; the parameters after it are the same in all
 /// three. `size` of the layer in pixels, `scale` of them to one of the layer's, `point` a
 /// point among them. `None`: a 2D layer looks through the camera of a comp that has none,
@@ -47,15 +77,13 @@ pub(crate) fn lens(
 ) -> Option<Lens> {
     let id = |after: u32| first + after;
     let middle = (size * 0.5).extend(0.);
-    let widths = |widths: f64| middle - DVec3::Z * size.x * widths;
     let (plane, eye) = match v.popup(id(0)) {
         2 => {
-            let auto = v.f(id(24)) > 0.5;
-            let away = widths(if auto { 1. } else { v.f(id(26)) / 35. });
-            (
-                corners([16, 18, 20, 22].map(|after| point(id(after)))),
-                away,
-            )
+            let plane = corners([16, 18, 20, 22].map(|after| point(id(after))));
+            let focal = size.x * v.f(id(26)) / 35.;
+            let eye = pinned_eye(plane, size, focal, v.f(id(24)) > 0.5);
+            let straight = DVec3::NEG_Z * focal;
+            (plane, middle + eye.unwrap_or(straight))
         }
         3 => {
             // The layer lies in the comp's middle for it.
@@ -109,13 +137,9 @@ impl Lens {
     /// From a point in space, from the layer's middle, to where it is seen from there, times
     /// how far away it is: the rows of a matrix for `[x, y, z, 1]`.
     pub fn space(&self, size: DVec2) -> [DVec4; 3] {
-        let middle = size * 0.5;
-        let from_middle = DMat3::from_translation(-middle)
-            * self.plane
-            * DMat3::from_translation(DVec2::splat(0.5))
-            * DMat3::from_diagonal((1. / size).extend(1.));
-        let [x, y, o] = [from_middle.x_axis, from_middle.y_axis, from_middle.z_axis];
-        let eye = self.eye - middle.extend(0.);
+        let m = from_middle(self.plane, size);
+        let [x, y, o] = [m.x_axis, m.y_axis, m.z_axis];
+        let eye = self.eye - (size * 0.5).extend(0.);
         // A point is seen where the line to it from the eye goes through the plane.
         let near = if eye.z.abs() < 1e-6 { 1e-6 } else { -eye.z };
         let z = (x * eye.x + y * eye.y + o) / near;

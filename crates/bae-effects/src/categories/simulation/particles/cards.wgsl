@@ -28,8 +28,9 @@ struct Dance {
     // Where from, how much of it, and how much anyway: X, Y, Z Position, X, Y, Z Rotation,
     // X, Y Scale.
     parts: array<vec4f, 8>,
-    // How large each map is and a pixel of it, 0: there is none; how large the back's
-    // picture and the one drawn are. (Their textures may be larger.)
+    // How large each map is and a pixel of it, 0: there is none, and the steps of a whole
+    // number in it, or 0; how large the back's picture and the one drawn are. (Their
+    // textures may be larger.)
     maps: array<vec4f, 2>,
     pictures: vec4f,
 }
@@ -57,14 +58,14 @@ fn texel(which: u32, at: vec2f, step: vec2i) -> vec4f {
     // (A map is as large as the layer, whatever its own size.)
     let size = u.maps[which].xy;
     let q = clamp(vec2i(floor(at * size)) + step, vec2i(0), vec2i(size) - 1);
-    if which == 0u { return textureLoad(map1, q, 0); }
-    return textureLoad(map2, q, 0);
-}
-fn straight(c: vec4f) -> vec3f {
-    return c.rgb / max(c.a, 0.00001);
+    var c: vec4f;
+    if which == 0u { c = textureLoad(map1, q, 0); } else { c = textureLoad(map2, q, 0); }
+    // (As whole numbers of 255 where AE has them: a slope is many times such a step.)
+    if u.maps[which].w > 0.0 { c = round(c * u.maps[which].w) / u.maps[which].w; }
+    return c;
 }
 fn grey(c: vec4f) -> f32 {
-    return dot(straight(c), vec3f(1.0 / 3.0));
+    return dot(c.rgb, vec3f(1.0 / 3.0));
 }
 // What a menu for the source says there is at the middle of a card, from -1 to 1.
 fn source(menu: u32, at: vec2f) -> f32 {
@@ -74,9 +75,9 @@ fn source(menu: u32, at: vec2f) -> f32 {
     let here = texel(which, at, vec2i(0));
     switch (menu - 2u) % 9u {
         case 0u: { return 2.0 * grey(here) - 1.0; }
-        case 1u: { return 2.0 * straight(here).r - 1.0; }
-        case 2u: { return 2.0 * straight(here).g - 1.0; }
-        case 3u: { return 2.0 * straight(here).b - 1.0; }
+        case 1u: { return 2.0 * here.r - 1.0; }
+        case 2u: { return 2.0 * here.g - 1.0; }
+        case 3u: { return 2.0 * here.b - 1.0; }
         case 4u: { return 2.0 * here.a - 1.0; }
         // To the pixel right of it, and to the one above it.
         case 5u: { return 50.0 * u.maps[which].z * (grey(texel(which, at, vec2i(1, 0))) - grey(here)); }
