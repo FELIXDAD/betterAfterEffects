@@ -59,7 +59,7 @@
 
 ### 修复
 
-- 粒子、毛发类效果的数量超过一次能画的 200 万个时，效果名字旁边会有黄色三角，说多出来的没有画。以前悄悄不画。会提示的有 CC Particle World、CC Particle Systems II、CC PS Classic、CC PS LE Classic、CC Mr. Mercury、CC Hair 和“粒子运动场”。
+- 粒子、毛发类效果的数量超过一次能画的 200 万个时，效果名字旁边会有黄色三角，说多出来的没有画。以前悄悄不画。会提示的有 CC Particle World、CC Particle Systems II、CC PS Classic、CC PS LE Classic、CC Mr. Mercury、CC Hair 和“粒子运动场”（#2213）。
 - 图层面板的“视图”选了哪个效果，它的位置点和 AE 插件自己画的手柄就在画面上，能直接拖，例如“梯度渐变”的起点终点、CC Particle World 的方块和网格（#2097）。
 - 三维图层转得再斜，蓝宝石这类插件的手柄也贴着画面，拖到哪里参数就是哪里；以前离图层中心越远偏得越多。图层有一部分在摄像机后面时，前面那部分的手柄也画出来（#2097）。
 - 已过时的 CC PS Classic 的 Star Light 和 Rain Drops、CC PS LE Classic 的 Star Light，大小跟着 Velocity 变，和 AE 一样；以前跟着 Turbulence 变，Velocity 是 0 时 AE 里什么都没有、BAE 里照画（#2151）。
