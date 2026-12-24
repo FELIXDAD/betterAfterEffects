@@ -11,8 +11,9 @@ pub(super) fn run() {
         "prepare" => {
             std::fs::create_dir_all(root.join("inputs")).unwrap();
             for (name, _) in harness::probes() {
-                harness::write_png(
+                harness::write_image(
                     &root.join("inputs").join(format!("{name}.png")),
+                    harness::input_size(name),
                     &harness::input(name),
                 );
             }

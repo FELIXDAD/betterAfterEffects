@@ -1432,9 +1432,10 @@ Shared notes for this section: enum lists and parameter-ID positions of popups c
   | 8 | Set Alpha To Source 4's | `-0008` | popup | 4 = Alpha | same | — | |
   | 9 | If Layer Sizes Differ: Stretch Layers to Fit (如果图层大小不同：伸缩图层以适合) | `-0009` | checkbox | on (UNVERIFIED) | — | — | Off = centred. |
   ```
-  S_k = sourceLayer_k is None ? input : layerParam(k) (centred or stretched)
+  // Measured in AE 26.2.1 (tests/ae/cases-channel.json)
+  S_k = sourceLayer_k is None ? input : layerParam(k) (centred: transparent black around it, or stretched, bilinear)
   R' = chan(S_1, setRed); G' = chan(S_2, setGreen); B' = chan(S_3, setBlue); A' = chan(S_4, setAlpha)
-  chan(): as Shift Channels src() with Full = 1, Off = 0 (enum order differs: Red first)
+  chan(): of the straight colour, as Shift Channels src() with Full = 1, Off = 0 (enum order differs: Red first)
   ```
 - **Priority:** P2
 - **Owner:** bae-effects
@@ -1475,9 +1476,9 @@ Shared notes for this section: enum lists and parameter-ID positions of popups c
   | 1 | Background Color (背景颜色) | `ADBE Remove Color Matting-0001` | color | black [0,0,0] (UNVERIFIED) | — | — | Colour the edges were matted against. |
   | 2 | Clip HDR Results (剪切 HDR 值) | `-0002` | checkbox | on | — | — | 32 bpc only matters; off allows values outside 0…1. The help calls it "Clip HDR Values" (zh 剪切 HDR 值); UNVERIFIED which English string the UI shows. |
   ```
-  if A > 0:  C' = (C - (1 - A) * bg) / A          // C straight-stored but actually matted with bg
-             if clipHDR: C' = clamp01(C')
-  else:      C' = C                                // alpha 0: colour irrelevant
+  // Measured in AE 26.2.1 (tests/ae/cases-channel.json)
+  C' = (C - (1 - A) * bg) / A          // C straight-stored but actually matted with bg
+  if clipHDR, or not 32 bpc: C' = clamp01(C')
   A' = A
   ```
 - **Priority:** P1 — standard fix after keying or for footage matted on a colour.
@@ -1498,15 +1499,18 @@ Shared notes for this section: enum lists and parameter-ID positions of popups c
   | 7 | Invert (反转) | `-0007` | checkbox | off | — | — | |
   | 8 | Solid Alpha (纯色 Alpha) | `-0008` | checkbox | off | — | — | A' = 1 everywhere. |
   ```
-  S = use2nd ? layerParam(2) : input
-  From 1..5: out = convert(S)   e.g. RGB to HLS writes (h,l,s) into (R,G,B); Straight to Premultiplied: rgb *= a
-  else v = Red|Green|Blue|Alpha of S | Hue|Lightness|Saturation (HLS) | Luminance (UNVERIFIED weights)
-         | Saturation Multiplied = s * (1 - |2l - 1|) (UNVERIFIED: "s times distance to black or white") | Min RGB | Max RGB
-       if invert: v = 1 - v
+  // Measured in AE 26.2.1 (tests/ae/cases-channel.json)
+  S = use2nd ? the source layer, always stretched to the input's size : input            // straight
+  From 1..5: out = convert(S), with the alpha of S
+      HLS: H, L, S in R, G, B          Straight to Premultiplied: rgb *= a
+      YUV (video): Y = 16 + 219 y,  U = 127.5 + 223 (B - y) / 1.772,  V = 127.5 + 223 (R - y) / 1.402, of 255; y = .299 R + .587 G + .114 B
+  else v = Red|Green|Blue|Alpha of S | Hue|Lightness|Saturation (HLS) | Luminance (y above)
+         | Saturation Multiplied = max RGB - min RGB | Min RGB | Max RGB
        To Red/Green/Blue/Alpha: replace that channel of the input, keep others
        To Hue/Lightness/Saturation: replace that HLS component of the input
        "X only": Red only -> (v,0,0); Alpha only -> rgb = 1, A = v; Hue only -> hls(v, 0.5, 1);
-                 Lightness only -> hls(any, v, 0); Saturation only -> hls(0, 0.5, v)
+                 Lightness only -> (v,v,v); Saturation only -> hls(0, 0.5, v); all but Alpha only keep the input's alpha
+  invert: v = 1 - v, or rgb = 1 - rgb of a conversion
   if solidAlpha: A' = 1
   ```
 - **Priority:** P2
@@ -1523,15 +1527,19 @@ Shared notes for this section: enum lists and parameter-ID positions of popups c
   | 2 | Operator (运算符) | `-0002` | popup | 1 = Copy (UNVERIFIED default) | 1 Copy / 2 Add / 3 Subtract / 4 Multiply / 5 Difference / 6 And / 7 Or / 8 Xor / 9 Lighter / 10 Darker / 11 Minimum / 12 Maximum / 13 Screen / 14 Overlay / 15 Hard Light | — | |
   | 3 | Operate On Channels (在通道上运算) | `-0003` | popup | 1 = RGB | 1 RGB / 2 ARGB / 3 Alpha | — | |
   | 4 | Overflow Behavior (溢出特性) | `-0004` | popup | 1 = Clip | 1 Clip / 2 Wrap / 3 Scale | — | |
-  | 5 | Stretch Second Source to Fit (伸缩第二个源以适合) | `-0005` | checkbox | on | — | — | Off: second layer at its own size, aligned top-left. |
+  | 5 | Stretch Second Source to Fit (伸缩第二个源以适合) | `-0005` | checkbox | on | — | — | Off: second layer at its own size, aligned top-left, transparent black around it. |
   | 6 | Blend With Original (与原始图像混合) | `-0006` | float slider | 0 | 0…100 | % | |
   ```
-  a = this pixel, b = second-layer pixel, both as integers 0..255 per channel
-  r = Copy: b | Add: a+b | Subtract: a-b | Multiply: a*b/255 | Difference: |a-b| | And/Or/Xor: bitwise
-      | Lighter: max? Darker: min? (UNVERIFIED difference to Minimum/Maximum) | Screen: 255-(255-a)(255-b)/255
-      | Overlay / Hard Light: standard formulas (compositing-3d-color.md, Blend modes)
-  Clip: clamp 0..255 | Wrap: r mod 256 (258 -> 2, -3 -> 253) | Scale: remap [min r, max r] over the frame to 0..255
-  out = lerp(r, a, blend/100)
+  // Measured in AE 26.2.1 (tests/ae/cases-channel.json)
+  a = this pixel, b = second-layer pixel, straight, both as integers 0..255 per channel at every depth
+  r = Copy: b | Add: a+b | Subtract: a-b | Multiply: floor(a*b/255) | Difference: |a-b| | And/Or/Xor: bitwise
+      | Lighter / Darker: the whole pixel (alpha too) of the higher / lower .3 R + .59 G + .11 B | Minimum / Maximum: per channel
+      | Screen: round(a + b - a*b/255)
+      | Overlay: b < 128 ? round(2ab/255) : screen(a, 2b - 256)    Hard Light: the same with a and b swapped   // (the names are the wrong way round)
+  Clip: clamp 0..255 | Wrap: r mod 256 (258 -> 2, -3 -> 253)
+  Scale: Add: floor(r/2) | Subtract: floor((r + 255)/2) | the others stay within 0..255 anyway
+  RGB: alpha stays | ARGB: alpha by the same operator | Alpha: colours stay
+  out = lerp(r, a, blend/100), of straight values
   ```
 - **Priority:** P2 — compatibility only (help recommends blend modes).
 - **Owner:** bae-effects
@@ -1555,14 +1563,23 @@ Shared notes for this section: enum lists and parameter-ID positions of popups c
   | 12 | Blending Mode (混合模式) | `-0012` | popup | 1 = Normal | Normal / Copy / (sep) / Darken / Multiply / Color Burn / Classic Color Burn / (sep) / Add / Lighten / Screen / Color Dodge / Classic Color Dodge / (sep) / Overlay / Soft Light / Hard Light / Linear Light / Vivid Light / Pin Light / (sep) / Difference / Classic Difference / Exclusion / (sep) / Hue / Saturation / Color / Luminosity / (sep) / Stencil Alpha / Stencil Luma / Silhouette Alpha / Silhouette Luma / (sep) / Alpha Add / Luminescent Add | — | Formulas: compositing-3d-color.md, Blend modes. |
   | 13 | Preserve Transparency (保持透明度) | `-0013` | checkbox | off | — | — | Keeps the original alpha. |
   ```
-  a = extract(invertInput ? 1 - in : in, inputChannel)      // Gray/Red/... broadcast into RGB (alpha kept? UNVERIFIED)
-  b = extract(invertSecond ? 1 - L2 : L2, secondChannel); b.alpha *= secondOpacity/100
-  out = blend(mode, src = b, dst = a)
-  if preserveTransparency: out.a = in.a
+  // Measured in AE 26.2.1 (tests/ae/cases-channel.json)
+  extract(p, channel, invert), straight: Gray = .299 R + .587 G + .114 B; Gray/Red/Green/Blue/Alpha go into R, G and B, the alpha stays;
+      invert before that: 1 - rgb, and 1 - alpha too when the channel is Alpha
+  a = extract(input), b = extract(second layer), s = alpha of b * opacity, times alpha of a if preserveTransparency (nothing else does)
+  A = s + alpha_a (1 - s); premultiplied: P = alpha_a * a, Q = s * b
+  Normal, Darken, Multiply, Color Burn, Lighten, Screen, Color Dodge, Overlay, Soft / Hard / Linear / Vivid / Pin Light, Difference, Exclusion:
+      out = (1 - s) P + s mix(b, f(a, b), alpha_a)       // f: compositing-3d-color.md, Blend modes; Vivid Light: b = 0 gives 0, b = 1 gives 1
+  Copy = Q, alpha s         Add = min(A, P + Q)
+  Classic Color Dodge = min(A, dodge(P, Q))    Classic Color Burn = max(0, burn(1 - alpha_a + P, 1 - s + Q) - (1 - A))    Classic Difference = |P - Q|
+  Hue, Saturation, Color, Luminosity: V = (P + (1 - alpha_a) Q) / A;  out = (1 - s) P + s mix(b, f(V, b), A)
+  Stencil Alpha / Luma: a * s, a * s lum(b)     Silhouette Alpha / Luma: a * (1 - s), a * (1 - s lum(b))
+  Alpha Add: A = min(1, alpha_a + s);  out = a (A - s) + Q
+  Luminescent Add: out = min(A, (1 - s) P + s / alpha_b * b)       // the colour of b without its alpha
   ```
 - **Priority:** P2
 - **Owner:** bae-effects (+ bae-render)
-- **Notes:** Group IDs inferred from the popup IDs 0002/0007/0012 in the AE 26 enum table. Implementation hint: reuse the compositor's blend-mode shader library.
+- **Notes:** Group IDs inferred from the popup IDs 0002/0007/0012 in the AE 26 enum table. CC Composite mixes with the same formulas (it goes past white in 32 bpc, Calculations does not): its Linear Light is a Linear Dodge, Hard Mix is black where a + b is just 255 and b is above 127, and RGB Only does nothing in the six modes about the alpha.
 
 ### AE-FX-079 · Arithmetic (算术)
 
@@ -1576,16 +1593,16 @@ Shared notes for this section: enum lists and parameter-ID positions of popups c
   | 4 | Blue Value (蓝色值（译名待核）) | `-0004` | slider | 0 | 0…255 | | |
   | 5 | Clip Result Values (剪切结果值) | `-0005` | checkbox | on | — | — | Off: results wrap (mod 256). |
   ```
-  per channel, p = pixel 0..255, v = value:
-  And/Or/Xor: bitwise | Add: p+v | Subtract: p-v | Difference: |p-v| | Min: min | Max: max
-  Block Above: p > v ? 0 : p | Block Below: p < v ? 0 : p
-  Slice: this channel = p > v ? 255 : 0, the other colour channels set to 255 (per help)  (UNVERIFIED interplay)
-  Multiply: p*v/255 | Screen: 255 - (255-p)(255-v)/255
+  // Measured in AE 26.2.1 (tests/ae/cases-channel.json)
+  per channel, p = straight pixel, v = value, both as integers 0..255 at every depth:
+  And/Or/Xor: bitwise | Add: p+v | Subtract: p-v | Difference: |p-v| | Min: the higher of the two | Max: the lower of the two
+  Block Above: p > v ? 0 : p | Block Below: p <= v ? 0 : p | Slice: p > v ? 255 : 0
+  Multiply: floor(p*v/255) | Screen: round(p + v - p*v/255)
   clip ? clamp(0,255) : wrap mod 256
   ```
 - **Priority:** P2
 - **Owner:** bae-effects
-- **Notes:** Defined on 8-bit integers; in 16/32-bpc projects BAE converts as in AE-FX-015.
+- **Notes:** Defined on 8-bit integers in 16/32-bpc projects too: BAE rounds to them.
 
 ### AE-FX-080 · Blend (混合)
 
@@ -1598,12 +1615,14 @@ Shared notes for this section: enum lists and parameter-ID positions of popups c
   | 3 | Blend With Original (与原始图像混合) | `-0003` | float slider | 0 | 0…100 | % | 100 = original only. |
   | 4 | If Layer Sizes Differ (如果图层大小不同) | `-0004` | popup | 1 = Center | 1 Center / 2 Stretch to Fit | — | Layer Quality affects scaling only for Stretch. |
   ```
-  b = layerParam(1) placed per (4)
-  Crossfade:    r = b (including alpha; a proper crossfade with transparency)
-  Color Only:   r = HLS(hue(b), sat(b), light(a))       // UNVERIFIED exact colour model
-  Tint Only:    as Color Only but only where sat(a) > 0 (UNVERIFIED weighting)
-  Darken Only:  r.rgb = min(a.rgb, b.rgb) ; Lighten Only: max
-  out = lerp(r, a, blendWithOriginal/100)
+  // Measured in AE 26.2.1 (tests/ae/cases-channel.json)
+  b = layerParam(1) placed per (4), transparent black around it and when there is none
+  Crossfade:    r = b
+  Color Only:   r = HLS(hue(b), sat(b), light(a))       // a grey b leaves a as it is, here and in the next
+  Tint Only:    r = HLS(hue(b), sat(a), light(a))
+  Darken Only:  r.rgb = min(a.rgb, b.rgb) ; Lighten Only: max       // straight colours
+  the alpha of r is that of b in every mode
+  out = lerp(r, a, blendWithOriginal/100)               // premultiplied
   ```
 - **Priority:** P2
 - **Owner:** bae-effects

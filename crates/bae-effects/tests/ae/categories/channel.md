@@ -44,3 +44,20 @@ cargo run -p bae-effects --example ae_compare -- golden
 `cases-input-layers.json` 包含设置遮罩、渐变擦除、置换图、复合模糊、纹理化和填充的 29 张 AE 26 对照图。主批次和追加探针均通过 `aectl lock --` 运行，退出码为 0。可在[公共流程](../README.md)的 `prepare` 命令中设置 `BAE_07_CASES=crates/bae-effects/tests/ae/cases-input-layers.json` 重跑。
 
 设置遮罩的 Alpha、明亮度和反转用例最大差为 1/255，最差平均差为 0.150/255。输入阶段菜单提供源、蒙版、效果和蒙版。此菜单使用宿主的辅助参数，原有 AE 参数 ID 和 matchName 保持一致。GPU 图测试覆盖隐藏图层的三个阶段、图层尺寸不等及半分辨率。
+
+## 两个图层混合的效果（2026-12-24）
+
+`cases-channel.json` 有 254 个用例，AE 26.2.1 一次画完：算术 20、混合 16、计算 60、通道合成器 39、复合运算 40、设置通道 19、移除颜色遮罩 8、CC Composite 52。每一个菜单项都有。两张输入图（`swatches`、`swatches-b`）各是 512 个 8×8 的色块，同一位置的两块组成一对：前 192 对都不透明，接着 96 对只有本图层半透明，96 对只有另一个图层半透明，最后 128 对都半透明；每第四对只用 0、64、128、255 四个值。`swatches-small` 是 96×48，用来看图层大小不同时怎么放。
+
+| 效果 | 最大差 / 平均差（8 位色阶） |
+|---|---:|
+| 算术 | 1 / 0.10 |
+| 混合 | 1 / 0.42 |
+| 计算 | 3 / 0.79，“饱和度”有 5 对颜色差 3–9 |
+| 通道合成器 | 1 / 0.24 |
+| 复合运算 | 2 / 0.54 |
+| 设置通道 | 1 / 0.25 |
+| 移除颜色遮罩 | 1 / 0.15 |
+| CC Composite | 3 / 0.78，“Saturation”有 5 对颜色差 3–9 |
+
+重跑：`BAE_07_ROOT=<目录> BAE_07_CASES=crates/bae-effects/tests/ae/cases-channel.json cargo run -p bae-effects --example ae_compare -- prepare`，后面和上面一样。
