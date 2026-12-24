@@ -869,10 +869,13 @@ impl Chunks {
         // How much of layer parameter `id` is read (`super::super::STAGES`).
         let stage = |id: u32| {
             let attr = bae_model::effect::param_attr(layer_stage_id(id));
-            match effect.spec.attrs.get(attr.as_str())?.value.as_ref()? {
-                Value::Int(n) => super::super::STAGES.iter().find(|(menu, _)| menu == n),
-                _ => None,
-            }
+            let said = effect.spec.attrs.get(attr.as_str());
+            let menu = match said.and_then(|a| a.value.as_ref()) {
+                Some(Value::Int(n)) => *n,
+                _ => super::super::first_stage(mn, id),
+            };
+            let mut known = super::super::STAGES.iter();
+            known.find(|(n, _)| *n == menu).map_or(0, |(_, ae)| *ae)
         };
         for p in &params {
             let param = param_name(mn, p.id);
@@ -921,8 +924,8 @@ impl Chunks {
                         (LAYER, _) => (b"tdpi", None),
                         _ => (b"tdli", None),
                     };
-                    let stage = stage(p.id).map_or(0, |(_, ae)| *ae);
-                    props.reference_at(&param, timing, tag, id.unwrap_or(0), stage);
+                    let id = id.unwrap_or(0);
+                    props.reference_at(&param, timing, tag, id, stage(p.id));
                 }
                 ARBITRARY => {
                     // A plug-in's always has a stream, at its default too:
