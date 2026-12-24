@@ -182,8 +182,14 @@ fn paint_effect(
         return;
     }
     let camera = view_camera.or_else(|| {
-        let c = comp.layers.get(comp.camera?)?.camera?;
-        Some(Camera::new(c.world_matrix, c.zoom))
+        let of_comp = comp.camera.and_then(|c| comp.layers.get(c)?.camera);
+        match of_comp {
+            Some(c) => Some(Camera::new(c.world_matrix, c.zoom)),
+            // What the effect sees a 3D layer through then.
+            None => {
+                (layer.switches.three_d).then(|| Camera::default_for(comp.width, comp.height, 1.0))
+            }
+        }
     });
     let placement = affine_2d(&layer.world_matrix);
     if placement.matrix2.determinant() == 0. {
@@ -191,7 +197,7 @@ fn paint_effect(
     }
     let projection = match camera {
         Some(camera) => {
-            bae_effects::particle_scene_projection(camera, comp_size, placement, origin)
+            bae_effects::particle_world_scene_projection(camera, comp_size, origin, size)
         }
         None => bae_effects::particle_world_projection(size, param),
     } * DMat4::from_translation((size * 0.5).extend(0.))

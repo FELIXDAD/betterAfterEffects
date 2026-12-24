@@ -224,12 +224,12 @@ fn track_point(
         let a = raw_prop(c).into_attr(&mn, [1.0; 3], cx.clock, cx.layer, report, &path);
         if let Some(a) = a {
             let a = reshape(a, PARAM_POINT);
-            spec.attrs.insert(names::encode_names(&[&mn]), a);
+            spec.attrs.insert(names::encode_names(&[&mn]).into(), a);
         }
     }
     for (mn, value) in POINT {
         spec.attrs
-            .entry(names::encode_names(&[mn]))
+            .entry(names::encode_names(&[mn]).into())
             .or_insert_with(|| AttrSpec::with_value(value));
     }
     PrimTree {
@@ -386,7 +386,7 @@ pub(super) fn points(t: &PrimTree) -> Vec<std::borrow::Cow<'_, PrimTree>> {
             fourth
                 .spec
                 .attrs
-                .insert(key, AttrSpec::with_value(corner.clone()));
+                .insert(key.into(), AttrSpec::with_value(corner.clone()));
         }
         fourth
             .spec
