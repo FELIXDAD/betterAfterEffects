@@ -383,12 +383,12 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | 效果 | matchName | BAE 实现 | 状态 |
 |---|---|---|---|
 | CC Ball Action | `CC Ball Action` | Rust | 90 组参数（5 种图层比例）和 AE 的插件比：32 位平均差 1.6 级以内，多数 0.5 级上下，8 位 2.6 级以内；差在球和球相切的那一条线上。Scatter 和按随机数扭转时，每个球的位置和 AE 不同，散开的范围一样。每帧 4K 7.4 毫秒（插件 114），1080p 2.4 毫秒（插件 67）（M6）。以前平均差 104.93 级 |
-| CC Bubbles | `CC Bubbles` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 166.27，99.6% 的像素差超过 16 级；插件平均差 0.27，0.0%。1080p 每帧：插件约 176 毫秒，Rust 9 毫秒 |
+| CC Bubbles | `CC Bubbles` | Rust | 随机数和 AE 不同，每个泡的位置不一样；多少、大小、远近、上升和摇摆的快慢、折射、五种明暗都按 AE 的插件量出来，12 种设置对过图。每帧 4K 1.7 毫秒（插件 4.8）（M6）。以前平均差 166.27 级 |
 | CC Drizzle | `CC Drizzle` | Rust | 水滴的位置是随机的，和 AE 不同；多少、大小、圈数、快慢、折射和光照都按 AE 的插件量出来，一滴的波形和 AE 相差约 3%，7 种设置对过图。每帧 4K 2.8 毫秒（插件 99）（M6）。灯选 AE Lights 时没有对过。以前平均差 46.03 级 |
 | CC Hair | `CC Hair` | Rust | 每根头发长在哪里是随机的，和 AE 不同；根数、长短、粗细、被贴图压倒的方向、下垂、颜色、高光都按 AE 的插件量出来，21 种设置对过图：盖住的面积相差 5 个百分点以内，平均颜色相差一般 2 级以内（高光多的最多 13 级）。每帧 4K 5 毫秒（插件 369 到 468），1080p 4 毫秒（插件 113）（M6）。以前没有长满头发，原图还露在下面，平均差 114.17 级 |
 | CC Mr. Mercury | `CC Mr. Mercury` | Rust | 随机数和 AE 不同，每滴的位置不一样；大小、数量、速度、重力、阻力、怎么连成一片、折射和光照都按 AE 的插件量出来，12 种动画逐个对过图。盖住的面积：默认参数 AE 21.9%，我们 20.6%；另外 6 组相差 0.1 到 3 个百分点。第 2 秒时每帧 4K 12 毫秒（插件 1400）（M6）。生产点移动时的 Jet 没有对过 |
 | CC Particle Systems II | `CC Particle Systems II` | Rust | 随机数和 AE 不同，每个粒子的位置不一样；9 种动画、17 种粒子、大小、不透明度和颜色的变化、重力、阻力都按 AE 的插件量出来，30 多种设置对过图。盖住的面积一般相差 3 个百分点以内。第 2 秒时每帧 4K 2.4 毫秒（插件 18 到 24）（M6）。以前平均差 131.81 级 |
-| CC Particle World | `CC Particle World` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 50.06，31.7% 的像素差超过 16 级；插件平均差 0.03，0.0%。1080p 每帧：插件约 103 毫秒，Rust 3 毫秒 |
+| CC Particle World | `CC Particle World` | Rust（装了 AE 时控件用 AE 的插件，画面由 BAE 画） | 随机数和 AE 不同，每个粒子的位置不一样；11 种动画、22 种粒子、贴图、重力、阻力、地面、镜头、雾、光、不透明度贴图都按 AE 的插件量出来，60 多种设置对过图。盖住的面积和亮度一般相差一成以内，立体粒子的大小和明暗相差 1% 以内。每帧 4K 2.4 毫秒（插件 8.4）（M6）。以前平均差 50.06 级 |
 | CC Pixel Polly | `CC Pixel Polly` | Rust | 碎片的格子、重力、爆开的速度、旋转快慢、明暗和取色都按 AE 的插件量出来，11 种设置对过图；随机数和 AE 不同，每一片飞的方向、转法不一样。没有随机的部分（只有重力）和插件平均差 0.05 到 0.4 级。爆开时每帧 4K 3.8 毫秒（插件 243），1080p 1.5 毫秒（插件 63）（M6）。以前碎片只有一半大，重力只有四分之一，平均差 48.16 级 |
 | CC Rainfall | `CSRainfall` | Rust | 随机数和 AE 不同，每一滴的位置不一样；多少、远近、长短、粗细、风、扩散、地面、颜色都按 AE 的插件量出来，15 种设置对过图。雨很淡时（默认设置）整体比 AE 亮 0.5 级。每帧 4K 2 毫秒（插件 13）（M6）。以前平均差 5.45 级 |
 | CC Scatterize | `CC Scatterize` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 115.61，92.8% 的像素差超过 16 级；插件平均差 0.85，0.0%。1080p 每帧：插件约 4 毫秒，Rust 2 毫秒 |
@@ -407,7 +407,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 |---|---|---|---|
 | Brush Strokes | `ADBE Brush Strokes` | 声明式（计算） | 有实现，没对照 |
 | CC Block Load | `CS BlockLoad` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 25.32，27.5% 的像素差超过 16 级；插件平均差 0.86，0.0%。1080p 每帧：插件约 8 毫秒，Rust 1 毫秒 |
-| CC Burn Film | `CC Burn Film` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 19.38，25.4% 的像素差超过 16 级；插件平均差 0.85，0.0%。1080p 每帧：插件约 4 毫秒，Rust 1 毫秒 |
+| CC Burn Film | `CC Burn Film` | Rust | 每个烧斑在哪里、多大是随机的，和 AE 不同；中心的洞、烧斑从中心向外依次出现、变黑再变透明的过程按 AE 的插件量出来，9 种设置对过图。整个图层的平均亮度：20% 到 60% 之间和 AE（8 个种子平均）相差 4 个百分点以内。每帧 4K 6 毫秒（插件 41）（M6）。以前平均差 19.38 级 |
 | CC Glass | `CC Glass` | Rust | 13 种设置和 AE 的插件比，平均差 1.1 级以内，没有像素差超过 16 级（以前默认 5.5）。每帧 1080p 4–8 毫秒（插件 28–61），4K 9–18 毫秒（插件 92–251）（M6） |
 | CC HexTile | `CS HexTile` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.87，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.87，0.0%。1080p 每帧约 1 毫秒，插件约 131 毫秒 |
 | CC Kaleida | `CC Kaleida` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.87，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.88，0.0%。1080p 每帧约 1 毫秒，插件约 74 毫秒 |
@@ -700,10 +700,24 @@ AE 26.2.1 量出来的（16 位 coords 输入，四边形一个梯形、一个�
   - 高度 = 8.28 × Ripple Height% × a(1 − a) × 5.38 x^1.5 (1 − x) × cos(2π(R − r)/31.1 × Rippling/360 + 1.75)，a 是年龄，x = r / R；各滴相加。
   - 法线 n =（斜率, 1）归一，取源上移开 Displacement × n 的地方。漫反射 n·L，高光（反射·视线）^(1/粗糙度)，按“金属”染色。
 - **CC Particle Systems II**
-  - 每秒 150 × Birth Rate 个，线是 6000 ×；老的画在上面。D 是图层对角线。发射点附近的椭圆里均匀出生，半径 0.005 × Radius × D；粒子半径 = 大小 × D / 30，大小从 Birth Size 直线变到 Death Size，再乘 1 ± Size Variation。
-  - 速度的单位是每秒 0.517 × Velocity × D：Explosive 在圆盘里均匀；Direction 是方向 ± 90° × Extra，Direction Normalized 都一样快；Twirl 转 (90° / Extra) × ln(1 + Extra × 秒 / 0.08)，Twirly 每个转得多少不同；Jet Sideways 是四分之一 × Extra。Fire 是一个小圆盘的速度往上飘，再左右摆：Extra × (0.075 到 0.125) × D × 秒 × sin(5.74 × 秒 + 随机)，和速度、重力都无关，重力向上。Vortex 匀速往上，左右是 0.98 × Gravity^0.9 × D × 秒² / (1 + 0.33 × 秒) × cos，转法同 Twirl。落下 0.45 × Gravity × D × 秒²。
-  - 线和 Motion Polygon 是一帧里走过的那一段。不透明度：Fade Out Sharp 是 3(1 − a) 到 1 为止，Fade In and Out 前四分之一升、后面直线降。
+  - 每秒 187.5 × Birth Rate 个，线是 6000 ×；老的画在上面。D 是图层对角线。发射点附近的椭圆里均匀出生，半径 0.005 × Radius × D；粒子半径 = 大小 × D / 30，大小从 Birth Size 直线变到 Death Size，再乘 1 ± Size Variation。
+  - 速度的单位是每秒 0.517 × Velocity × D：Explosive 在圆盘里均匀；Direction 是方向 ± 90° × Extra，Direction Normalized 都一样快；Twirl 转 11.6 × 秒 /（1 + 1.9 × Extra × 秒）弧度，Twirly 每个转得多少不同；Jet Sideways 是四分之一 × Extra。Fire 是一个小圆盘的速度往上飘，再左右摆：Extra × (0.075 到 0.125) × D × 秒 × sin(5.74 × 秒 + 随机)，和速度、重力都无关，重力向上。Vortex 匀速往上，左右是 0.98 × Gravity^0.9 × D × 秒² / (1 + 0.33 × 秒) × cos，转法同 Twirl。落下 0.45 × Gravity × D × 秒²。
+  - 线和 Motion Polygon 是一帧里走过的那一段，Motion Polygon 的宽是 0.4 × 大小 × 这一段的长度。不透明度：Fade Out Sharp 是 3(1 − a) 到 1 为止，Fade In and Out 前四分之一升、后面直线降。
   - 粒子的样子（t 是离中心的距离 / 半径）：Shaded 的颜色 × (1 − t²)；Faded 的透明度 (1 − t²)/(1 + 4.1t²)；Bubble 是 t²；透镜把周围的画面倒过来，凸的 1.1(1 − t²) 倍，凹的 1.09 + 0.8t^2.6 倍。
+- **CC Particle World**（和 CC Particle Systems II 不同的地方）
+  - 每秒 125 × Birth Rate 个，线是 4000 ×。W 是图层宽，D 是对角线：位置和半径的单位是 W，速度的单位是每秒 D；椭球里均匀出生。镜头离发射点 W / 2 / tan(FOV / 2) +（Distance − 1）× W；先绕 Y 转，再绕 X，最后绕 Z。
+  - 每秒走多远（× Velocity × D）：Explosive 0.53 × u^0.22；Cone Axis 0.52，张开 90° × Extra × u；Direction Axis 1.04，和轴垂直；Vortex 沿轴 1.565，横着一圈 0.505；Jet Sideways 是横着一圈 0.523，另加 0.15 × Extra 的乱跑，和速度无关；Fractal 两种的快慢由方向决定，是一个凹凸不平的球（Uni 是往上的半个，再加 0.53）。
+  - 绕轴转：Twirl 13.5 × 秒 /（1 + 3.7 × Extra × 秒）弧度，Vortex 23.6 ×；Twirly 匀速每秒 3.285 弧度，半径多 0.82 × Extra。CC Particle Systems II 的两种是 11.6 × 秒 /（1 + 1.9 × Extra × 秒）。Fire 整体往上移 0.0437 × Extra，再在 0.0725 × Extra 以内左右前后摆，每秒 11 弧度。
+  - 阻力 k = 0.98 × Resistance^0.82：抛出去的速度按 e^(−k × 秒) 减慢，落下 1.3 × Gravity × D × 秒 ×（1 − e^(−k × 秒)）/ k，没有阻力时是 1.3 × Gravity × D × 秒²。Viscous 另加 1.5 的阻力，只管抛出去的速度。
+  - 不透明度贴图是从生到死的 257 个数，默认 1 −（1 − 3a）³（两头对称）。它不是参数，在插件自己存的数据里从第 92 个字节开始，浮点数一个接一个。
+  - 光照 1 + 0.375 ×（法线·光来的方向），超过 1 的部分混到白；光来的方向是 −Light。Volume Shade 按抛出去的方向变暗。雾是离眼睛的距离在 0 到 Distance × W 之间的 smoothstep。
+  - 四面体的四个角是 (±1, 0, −1)、(0, ±1, 1)，不是正四面体。Motion Square 是一帧里走过的那一段，平放着，和粒子一样宽。贴图方块不转，保持贴图的比例；Scatter 越大，取的一块越小。
+- **CC Bubbles**
+  - Bubble Amount 个，均匀地在一个 3.08 倍宽高的箱子里，从上面出去的从下面回来。远近 z 均匀地在 0.75 到 2.13 之间，大小和快慢都除以它：半径 12.8 × Bubble Size 像素，每秒上升 197 × Bubble Speed 像素，左右摇摆 1.45 × Wobble Amplitude × cos(2π × Wobble Frequency × 秒)。都和图层大小无关。
+  - 折射和 CC Particle Systems II 的透镜一样，t =（离中心的距离 / 半径）²：Lighten 加 t，Darken 乘 1 − t，Fade Inwards 的透明度乘 t²，Fade Outwards 乘 1 − t。
+- **CC Burn Film**
+  - 中心的洞半径 0.0108 × Burn% × 对角线，最多挡掉一半；它扩到的地方，烧斑开始变黑。
+  - 透过的光 x = 洞 × 各个烧斑的 e^(−快慢 × 已经烧了多久)，看见的是 (x − 0.2) / 0.8；低于 0.075 时开始变透明，到 0 时完全透明。
 - **CC Rainfall、CC Snowfall**
   - 雨雪均匀地在图层后面的一个箱子里，深 Scene Depth，眼睛离图层一个图层宽 W；离得越远越小，倍数 W /（W + 深度）。箱子的宽高刚好盖住最远处；从下面掉出去的从上面回来。
   - 每一滴画的是一帧里走过的那一段，半径 Size × 倍数，透明度 1 −（距离/半径）²；半径不到一个像素时画一个像素、按比例变淡。

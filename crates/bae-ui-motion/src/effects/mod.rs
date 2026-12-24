@@ -204,8 +204,9 @@ impl bae_anim::EffectParams for ParamNames {
     }
 
     fn is_plugin(&self, match_name: &str) -> bool {
+        // (BAE's own CC Particle World reads the Opacity Map there.)
         let def = self.0.def(match_name);
-        def.is_some_and(|def| def.plugin.is_some())
+        def.is_some_and(|def| def.plugin.is_some() || match_name == "CC Particle World")
     }
 }
 
