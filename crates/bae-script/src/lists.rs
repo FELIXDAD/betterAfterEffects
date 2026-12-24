@@ -3,7 +3,6 @@
 //! follows the run's edits from then on; the script gets the members it asks for. (With 5000
 //! layers, `comp.layer(1)` after an edit took 25 ms when it was all made anew.)
 
-use std::borrow::Borrow;
 use std::cell::RefCell;
 use std::hash::Hash;
 
@@ -238,7 +237,7 @@ impl Lists {
         } else {
             Vec::new()
         };
-        some(&inside, asked, row)
+        some(&inside, asked, |item| row(item))
     }
 
     /// Whether a layer of `comp` is on solo.
@@ -333,14 +332,14 @@ impl Lists {
 }
 
 /// The members `asked` for of `all` (or all of them), and how many there are.
-fn some<P: Borrow<PrimPath>>(all: &[P], asked: &Asked, row: impl Fn(&PrimPath) -> Json) -> Json {
+pub(crate) fn some<T>(all: &[T], asked: &Asked, row: impl Fn(&T) -> Json) -> Json {
     let (at, end) = if all.len() <= SMALL {
         (0, all.len())
     } else {
         let at = asked.at.min(all.len());
         (at, at.saturating_add(asked.count).min(all.len()))
     };
-    let rows: Vec<Json> = all[at..end].iter().map(|p| row(p.borrow())).collect();
+    let rows: Vec<Json> = all[at..end].iter().map(row).collect();
     // (`json!` would copy the rows.)
     let mut out = json!({ "length": all.len(), "at": at });
     out["rows"] = rows.into();
