@@ -56,7 +56,7 @@ fn cameras(
     let Some(Value::Bytes(data)) = data else {
         return Err(fail("Camera has not been solved"));
     };
-    let mut solve: Solution = serde_json::from_slice(data).map_err(|e| fail(e.to_string()))?;
+    let mut solve: Solution = bae_model::read_json(data).map_err(|e| fail(e.to_string()))?;
     if let Some([start, stretch]) = timing(stage, fx) {
         let now = query::key_timing(stage, fx);
         let start_time = Time(start as i64);
