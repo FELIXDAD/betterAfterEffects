@@ -472,7 +472,7 @@ opt-level = "s"
 opt-level = "s"
 # FBX files, read once each.
 [profile.release.package.ufbx]
-opt-level = "s"
+opt-level = "z"
 # `png` stays at opt-level 3: it is the per-frame PNG encoder of `bae render` / the render
 # queue (adaptive filtering is ~3.5× slower at "s": 13.8 vs 4.3 ms per 1080p frame) and
 # decodes PNG-sequence footage per frame. No measurable size change (docs/perf.md).

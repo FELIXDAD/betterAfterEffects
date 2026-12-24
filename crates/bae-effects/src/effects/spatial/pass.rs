@@ -8,28 +8,28 @@ use bae_gpu::wgpu;
 use std::sync::Arc;
 
 const UNIFORM_SIZE: u32 = 160;
-const SOURCE: &str = bae_gpu::wgsl!("spatial.wgsl");
-const PIXEL: &str = bae_gpu::wgsl!("pixel.wgsl");
+const SOURCE: bae_gpu::Wgsl = crate::wgsl!("spatial.wgsl");
+const PIXEL: bae_gpu::Wgsl = crate::wgsl!("pixel.wgsl");
 /// Glow's two ends, run inside its blur.
 pub(super) const GLOW: blur::Pixels = blur::Pixels {
     name: "bae.effects/glow",
     first: true,
     alone: false,
-    wgsl: &[PIXEL, bae_gpu::wgsl!("glow.wgsl")],
+    wgsl: &[PIXEL, crate::wgsl!("glow.wgsl")],
 };
 /// Drop Shadow's: what goes over the original.
 pub(super) const SHADOW: blur::Pixels = blur::Pixels {
     name: "bae.effects/drop_shadow",
     first: false,
     alone: true,
-    wgsl: &[bae_gpu::wgsl!("shadow.wgsl")],
+    wgsl: &[crate::wgsl!("shadow.wgsl")],
 };
 /// Unsharp Mask's: straight colours in, the original sharpened out.
 pub(super) const UNSHARP: blur::Pixels = blur::Pixels {
     name: "bae.effects/unsharp",
     first: true,
     alone: false,
-    wgsl: &[PIXEL, bae_gpu::wgsl!("unsharp.wgsl")],
+    wgsl: &[PIXEL, crate::wgsl!("unsharp.wgsl")],
 };
 const ENTRIES: &[&str] = &[
     "matte_choke",
@@ -107,8 +107,8 @@ fn pipeline(
                 PIXEL,
                 common::STORED,
                 crate::categories::noise_grain::LATTICE,
-                bae_gpu::wgsl!("stylize/stylize.wgsl"),
-                if filtered { FILTERED } else { UNFILTERED },
+                crate::wgsl!("stylize/stylize.wgsl"),
+                bae_gpu::Wgsl::plain(if filtered { FILTERED } else { UNFILTERED }),
             ]
             .concat()
             .replace("WORKING_FORMAT", blur::format_name(format)?),

@@ -125,16 +125,16 @@ impl Engine {
         let invalid = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let failed = device.push_error_scope(wgpu::ErrorFilter::Internal);
         let source = [
-            bae_gpu::wgsl!("shared.wgsl"),
-            bae_gpu::wgsl!("motion.wgsl"),
-            bae_gpu::wgsl!("sprites.wgsl"),
-            bae_gpu::wgsl!("surfaces.wgsl"),
-            bae_gpu::wgsl!("classic.wgsl"),
-            bae_gpu::wgsl!("systems.wgsl"),
-            bae_gpu::wgsl!("weather.wgsl"),
-            bae_gpu::wgsl!("world.wgsl"),
-            bae_gpu::wgsl!("draw.wgsl"),
-            bae_gpu::wgsl!("shapes.wgsl"),
+            crate::wgsl!("shared.wgsl"),
+            crate::wgsl!("motion.wgsl"),
+            crate::wgsl!("sprites.wgsl"),
+            crate::wgsl!("surfaces.wgsl"),
+            crate::wgsl!("classic.wgsl"),
+            crate::wgsl!("systems.wgsl"),
+            crate::wgsl!("weather.wgsl"),
+            crate::wgsl!("world.wgsl"),
+            crate::wgsl!("draw.wgsl"),
+            crate::wgsl!("shapes.wgsl"),
         ]
         .concat();
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {

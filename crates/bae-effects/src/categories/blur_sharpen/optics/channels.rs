@@ -17,7 +17,7 @@ use bae_render::{GpuImage, IRect, RenderError};
 // The planner keeps level σ below six texels; AE's kernel reaches 7σ.
 const WEIGHTS: usize = 43;
 const BYTES: u32 = (272 + WEIGHTS * 16) as u32;
-const SOURCE: &str = bae_gpu::wgsl!("channels.wgsl");
+const SOURCE: bae_gpu::Wgsl = crate::wgsl!("channels.wgsl");
 
 fn pipeline(
     rt: &Runtime,

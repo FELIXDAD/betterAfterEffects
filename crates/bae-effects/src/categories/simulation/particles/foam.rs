@@ -14,7 +14,7 @@ use bae_render::{GpuImage, IRect, RenderError};
 /// How bubbles are drawn: `Foam` in the shader, and the numbers of a sprite.
 pub(super) static LOOK: Look = Look {
     label: "bae.effects.foam",
-    wgsl: || bae_gpu::wgsl!("foam.wgsl").into(),
+    wgsl: || crate::wgsl!("foam.wgsl").into(),
     bytes: 64,
     numbers: &[4, 3],
     through: true,

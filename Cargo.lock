@@ -791,6 +791,7 @@ version = "0.2.3"
 dependencies = [
  "bae-app",
  "bae-platform",
+ "flate2",
  "libc",
  "naga",
  "objc2 0.6.5",
@@ -1082,6 +1083,7 @@ dependencies = [
  "bae-platform",
  "bytemuck",
  "clap",
+ "flate2",
  "glam",
  "half",
  "image",

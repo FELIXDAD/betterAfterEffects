@@ -23,8 +23,8 @@ mod definition;
 static SHADER: Shader = Shader {
     label: "bae.effects/warp-stabilizer",
     source: &[
-        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("warp.wgsl"),
+        crate::wgsl!("../../effects/sampled.wgsl"),
+        crate::wgsl!("warp.wgsl"),
     ],
 };
 pub(super) fn prewarm(rt: &gpu::Runtime, fmt: wgpu::TextureFormat) -> Result<(), RenderError> {

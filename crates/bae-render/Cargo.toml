@@ -40,6 +40,10 @@ thiserror.workspace = true
 tracing.workspace = true
 ufbx.workspace = true
 
+[build-dependencies]
+# build.rs deflates the shaders (inflated once at run time).
+flate2.workspace = true
+
 [dev-dependencies]
 tempfile.workspace = true
 

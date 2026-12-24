@@ -63,6 +63,7 @@ pub mod menus;
 mod model_layers;
 pub mod origin;
 mod pace_log;
+mod packed;
 mod paint_panels;
 mod panel_columns;
 mod panels;

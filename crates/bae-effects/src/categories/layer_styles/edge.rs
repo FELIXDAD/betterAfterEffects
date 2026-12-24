@@ -12,11 +12,11 @@ use bae_render::{GpuImage, IRect, RenderError};
 pub(super) static SHADER: Shader = Shader {
     label: "bae.effects/layer-style-edge",
     source: &[
-        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("../../shaders/layer_sampling.wgsl"),
-        bae_gpu::wgsl!("ink.wgsl"),
-        bae_gpu::wgsl!("edge_ink.wgsl"),
-        bae_gpu::wgsl!("edge.wgsl"),
+        crate::wgsl!("../../effects/sampled.wgsl"),
+        crate::wgsl!("../../shaders/layer_sampling.wgsl"),
+        crate::wgsl!("ink.wgsl"),
+        crate::wgsl!("edge_ink.wgsl"),
+        crate::wgsl!("edge.wgsl"),
     ],
 };
 

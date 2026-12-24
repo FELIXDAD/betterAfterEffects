@@ -10,8 +10,8 @@ use std::sync::Arc;
 static BLEND: Shader = Shader {
     label: "bae.effects.cc_time_blend",
     source: &[
-        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("time_blend.wgsl"),
+        crate::wgsl!("../../effects/sampled.wgsl"),
+        crate::wgsl!("time_blend.wgsl"),
     ],
 };
 pub(super) fn register(r: &mut Registry) {

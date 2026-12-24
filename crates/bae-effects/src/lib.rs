@@ -50,6 +50,7 @@ mod kept_colors;
 mod module;
 mod obsolete;
 mod packed;
+pub(crate) use packed::wgsl;
 mod params;
 #[cfg(windows)]
 mod project_warmup;

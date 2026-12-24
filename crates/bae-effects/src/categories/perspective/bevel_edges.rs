@@ -15,8 +15,8 @@ use std::sync::Arc;
 static SHADER: Shader = Shader {
     label: "bae.effects.perspective.bevel_edges",
     source: &[
-        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("bevel_edges.wgsl"),
+        crate::wgsl!("../../effects/sampled.wgsl"),
+        crate::wgsl!("bevel_edges.wgsl"),
     ],
 };
 

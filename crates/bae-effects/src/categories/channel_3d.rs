@@ -62,10 +62,12 @@ fn entry(builder: DefBuilder, method: Method, slug: &str, zh: &str) -> Builtin {
 static NOTHING: Shader = Shader {
     label: "bae.effects.channel_3d.nothing",
     source: &[
-        bae_gpu::wgsl!("../effects/sampled.wgsl"),
-        "fn evaluate(p: vec2f) -> vec4f {
+        crate::wgsl!("../effects/sampled.wgsl"),
+        bae_gpu::Wgsl::plain(
+            "fn evaluate(p: vec2f) -> vec4f {
     return vec4f(vec3f(0.0), fx_bilinear(input_tex, u.images[0], p, false).a);
 }",
+        ),
     ],
 };
 
