@@ -10,6 +10,7 @@
 pub mod catalog;
 pub mod effect;
 pub mod gpu_frame;
+mod input_reuse;
 pub mod learned;
 mod sound;
 mod tree;

@@ -2261,6 +2261,7 @@ pub static SETTINGS: &[SettingMap] = &[
         ],
     },
     s("Mask", "ae:rotoBezier", "roto_bezier"),
+    s("Path", "ae:rotoBezier", "roto_bezier"),
     // Layer › Mask › Motion Blur and Feather Falloff (the same tokens).
     s("Mask", "ae:maskMotionBlur", "motion_blur"),
     s("Mask", "ae:maskFeatherFalloff", "feather_falloff"),

@@ -245,6 +245,8 @@ mod tests {
             tree: None,
             text_outlines: Vec::new(),
             nested: None,
+            definitions: Vec::new(),
+            keys: None,
         };
         let comp = [shows(1, 14), shows(2, 15), shows(3, 14)];
         let mut pixels = [0u8; 32];

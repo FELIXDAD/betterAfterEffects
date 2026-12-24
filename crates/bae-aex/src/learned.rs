@@ -16,12 +16,15 @@ struct Stored {
     asks_layers: BTreeSet<String>,
     #[serde(default)]
     walks_layers: BTreeSet<String>,
+    #[serde(default)]
+    asks_keys: BTreeSet<String>,
 }
 
 impl Stored {
     fn of(&mut self, what: LayerDetail) -> &mut BTreeSet<String> {
         match what {
             LayerDetail::Facts => &mut self.asks_layers,
+            LayerDetail::Keys => &mut self.asks_keys,
             LayerDetail::Trees => &mut self.walks_layers,
         }
     }

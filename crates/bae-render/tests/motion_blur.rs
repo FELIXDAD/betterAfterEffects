@@ -397,3 +397,146 @@ fn tiny_projected_image_integrates_odd_edges_at_each_shutter_position() {
     }
     assert_eq!(img.px(12, 10)[3], 0);
 }
+
+/// Frame `n` at 30 fps.
+fn at(n: i64) -> Time {
+    Time::from_flicks(n * FrameRate::FPS_30.frame_duration().flicks())
+}
+
+/// A comp of 120 × 80 with two 3D solids, and both motion blur switches `blur`.
+fn solids_3d(b: &mut SceneBuilder, name: &str, blur: bool) -> PrimPath {
+    let comp = b
+        .comp(name, 120, 80, FrameRate::FPS_30, Time::ONE_SECOND)
+        .unwrap();
+    b.set(&comp, "motion_blur", Value::Bool(blur)).unwrap();
+    for (name, color, place) in [
+        ("a", [1.0, 0.3, 0.2, 1.0], [35.0, 40.0, 0.0]),
+        ("b", [0.2, 0.4, 1.0, 1.0], [85.0, 45.0, 30.0]),
+    ] {
+        let l = b
+            .solid_layer(&comp, name, color, [36, 30], [18.0, 15.0])
+            .unwrap();
+        for attr in ["three_d", "motion_blur"] {
+            b.set(&l, attr, Value::Bool(true)).unwrap();
+        }
+        b.set(&l, "transform:position", Value::Vec3(place)).unwrap();
+    }
+    comp
+}
+
+/// A camera or light that is on from frame `on` to `off`.
+fn between(
+    b: &mut SceneBuilder,
+    comp: &PrimPath,
+    (name, kind): (&str, &str),
+    (on, off): (i64, i64),
+    place: [f64; 3],
+) -> PrimPath {
+    let l = b.layer(comp, name, kind, None).unwrap();
+    let look = Value::Vec3([60.0, 40.0, 0.0]);
+    for (attr, value) in [
+        ("in_point", Value::Time(at(on))),
+        ("out_point", Value::Time(at(off))),
+        ("transform:position", Value::Vec3(place)),
+        ("transform:point_of_interest", look),
+    ] {
+        b.set(&l, attr, value).unwrap();
+    }
+    if kind == "camera" {
+        b.set(&l, "camera:zoom", Value::Float(160.0)).unwrap();
+    }
+    l
+}
+
+const LEFT: [f64; 3] = [10.0, 70.0, -140.0];
+const RIGHT: [f64; 3] = [110.0, 10.0, -140.0];
+
+/// Nothing moves: a frame with motion blur is the frame without, also where the
+/// shutter opens before a camera starts, in the comp or in a pre-comp that starts
+/// there. (It showed two pictures at once.)
+#[test]
+fn one_camera_makes_the_whole_frame() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    let mut pictures = |make: &dyn Fn(&mut SceneBuilder, bool) -> PrimPath, frame: i64| {
+        [true, false].map(|blur| {
+            let mut b = SceneBuilder::new();
+            let comp = make(&mut b, blur);
+            let stage = b.into_stage();
+            let rc = AnimEvaluator::new(None).evaluate(&stage, &comp, at(frame));
+            render(&mut r, &rc.unwrap()).data
+        })
+    };
+    let cut = |b: &mut SceneBuilder, blur: bool| {
+        let comp = solids_3d(b, "main", blur);
+        between(b, &comp, ("one", "camera"), (0, 5), RIGHT);
+        between(b, &comp, ("two", "camera"), (5, 9), LEFT);
+        comp
+    };
+    let nested = |b: &mut SceneBuilder, blur: bool| {
+        let inner = cut(b, blur);
+        let comp = b
+            .comp("outer", 120, 80, FrameRate::FPS_30, Time::ONE_SECOND)
+            .unwrap();
+        b.set(&comp, "motion_blur", Value::Bool(blur)).unwrap();
+        let pre = b.layer(&comp, "pre", "pre_comp", Some(&inner)).unwrap();
+        for attr in ["start_time", "in_point"] {
+            b.set(&pre, attr, Value::Time(at(3))).unwrap();
+        }
+        comp
+    };
+    // The first frame, both sides of the cut, and where there is none any more.
+    let cases = [0, 4, 5, 9].map(|f| ("cut", &cut as &dyn Fn(&mut _, _) -> _, f));
+    let nested = [3, 7, 8].map(|f| ("pre-comp", &nested as &dyn Fn(&mut _, _) -> _, f));
+    for (name, make, frame) in cases.into_iter().chain(nested) {
+        let [blurred, sharp] = pictures(make, frame);
+        assert!(sharp.iter().any(|v| *v > 0), "{name}, frame {frame}");
+        let off = blurred
+            .iter()
+            .zip(&sharp)
+            .map(|(a, b)| a.abs_diff(*b))
+            .max();
+        assert!(off <= Some(2), "{name}, frame {frame}: {off:?}");
+    }
+}
+
+/// A camera, or light, that starts within the shutter is on for all of it, and
+/// is where its keyframes have it at each sample.
+#[test]
+fn what_starts_within_the_shutter_moves_all_through_it() {
+    let mut b = SceneBuilder::new();
+    let comp = solids_3d(&mut b, "main", true);
+    between(&mut b, &comp, ("one", "camera"), (0, 5), LEFT);
+    let camera = between(&mut b, &comp, ("two", "camera"), (5, 9), RIGHT);
+    between(&mut b, &comp, ("lamp", "light"), (0, 5), LEFT);
+    let light = between(&mut b, &comp, ("lamp_2", "light"), (5, 9), RIGHT);
+    for l in [&camera, &light] {
+        for (frame, x) in [(0, 0.0), (10, 100.0)] {
+            let place = Value::Vec3([x, 10.0, -140.0]);
+            b.key(l, "transform:position", at(frame), place).unwrap();
+        }
+    }
+    let stage = b.into_stage();
+    let mut eval = AnimEvaluator::new(None);
+    let mut places = |frame: i64| {
+        let blur = eval.evaluate(&stage, &comp, at(frame)).unwrap();
+        let blur = blur.motion_blur.clone().unwrap();
+        let cameras = blur.cameras.iter();
+        let cameras: Vec<f64> = cameras.map(|c| c.unwrap().world.w_axis.x).collect();
+        let lights = blur.lights.iter().map(|l| {
+            assert_eq!(l.len(), 1);
+            l[0].position().x
+        });
+        (cameras, lights.collect::<Vec<f64>>())
+    };
+    let (cameras, lights) = places(5);
+    // 10 px a frame, half of it from a quarter before the frame on.
+    for places in [&cameras, &lights] {
+        assert!((places[0] - 47.5).abs() < 0.01, "{places:?}");
+        assert!(places.windows(2).all(|p| p[0] < p[1]), "{places:?}");
+        assert!(*places.last().unwrap() < 52.5, "{places:?}");
+    }
+    // The frame before is all the other one's.
+    let (cameras, lights) = places(4);
+    assert!(cameras.iter().chain(&lights).all(|x| *x == LEFT[0]));
+}

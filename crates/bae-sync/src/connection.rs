@@ -318,6 +318,10 @@ pub enum Failure {
     /// Retrying does not help; the hub's administrator can raise the limit
     /// (#1056).
     LimitTooSmall,
+    /// Nobody shares the project folder yet and this user may not write in it
+    /// ([`SyncError::NotShared`], [`DirConfig::first`]): there is nobody to
+    /// edit it with.
+    NotShared,
 }
 
 /// Where a connection stands.
@@ -512,7 +516,7 @@ struct Worker {
 
 /// I/O errors that may mean "you may not write here" (or a lock file that
 /// is being deleted, see [`folder_writable`]).
-fn read_only_error(e: &std::io::Error) -> bool {
+pub(crate) fn read_only_error(e: &std::io::Error) -> bool {
     matches!(
         e.kind(),
         std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ReadOnlyFilesystem
@@ -1494,6 +1498,7 @@ impl Connection {
         self.unresponsive = false;
         let mut folder = self.config.folder.clone();
         folder.rejoin |= self.rejoin;
+        folder.first &= !self.rejoin;
         let worker = Worker {
             client: self.config.client.clone(),
             folder,
@@ -1901,6 +1906,7 @@ impl Drop for Connection {
 fn classify(e: &SyncError) -> Option<Failure> {
     match e {
         SyncError::ClientIdInUse(_) => Some(Failure::ClientIdInUse),
+        SyncError::NotShared { .. } => Some(Failure::NotShared),
         // Not a document's data (that is skipped, spec 2.4 step 3) nor our
         // presence (skipped too): the `Hello`, which the link cannot work
         // without (#1056).

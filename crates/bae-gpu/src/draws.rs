@@ -110,21 +110,18 @@ where
     later.get().is_some()
 }
 
-/// The pipeline of a [`fragment_shader`].
+/// The pipeline of a [`fragment_shader`], which `module` makes.
 pub fn pipeline(
     device: &wgpu::Device,
     label: &str,
-    wgsl: &str,
+    module: impl FnOnce() -> wgpu::ShaderModule,
     layout: &wgpu::BindGroupLayout,
     constants: &[(&str, f64)],
     format: wgpu::TextureFormat,
 ) -> Result<wgpu::RenderPipeline, wgpu::Error> {
     let invalid = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let failed = device.push_error_scope(wgpu::ErrorFilter::Internal);
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some(label),
-        source: wgpu::ShaderSource::Wgsl(wgsl.into()),
-    });
+    let module = module();
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(label),
         bind_group_layouts: &[Some(layout)],

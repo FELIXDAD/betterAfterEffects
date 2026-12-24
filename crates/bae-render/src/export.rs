@@ -2519,15 +2519,25 @@ const UNFINISHED: Duration = Duration::from_secs(60);
 /// is compiled or a file is open and draws it again; an export writes it
 /// once, so it draws until nothing is missing, or fails.
 fn complete_frame(
-    mut render: impl FnMut() -> Result<RenderedFrame, RenderError>,
+    render: impl FnMut() -> Result<RenderedFrame, RenderError>,
 ) -> Result<RenderedFrame, RenderError> {
-    let started = Instant::now();
+    until_complete(UNFINISHED, render, |frame| frame.incomplete)
+}
+
+/// [`complete_frame`]: `render`s until nothing is missing, for `wait` from the first
+/// time something was. How long a frame takes to draw does not count against it.
+fn until_complete<F>(
+    wait: Duration,
+    mut render: impl FnMut() -> Result<F, RenderError>,
+    incomplete: impl Fn(&F) -> bool,
+) -> Result<F, RenderError> {
+    let mut since = None;
     loop {
         let frame = render()?;
-        if !frame.incomplete {
+        if !incomplete(&frame) {
             return Ok(frame);
         }
-        if started.elapsed() > UNFINISHED {
+        if since.get_or_insert_with(Instant::now).elapsed() > wait {
             return Err(RenderError::Other(
                 "a part of the picture did not get ready".into(),
             ));
@@ -2569,6 +2579,22 @@ impl crate::graph::CompFrames for Ahead<'_> {
 
     fn layer_facts(&self, layer: &PrimPath) -> Option<crate::effect::LayerFacts> {
         self.inner.layer_facts(layer)
+    }
+
+    fn layer_curves(&self, layer: &PrimPath) -> Option<crate::effect::LayerCurves> {
+        self.inner.layer_curves(layer)
+    }
+
+    fn comp_sound(
+        &self,
+        layer: &PrimPath,
+        known: Option<&Arc<crate::effect::CompSound>>,
+    ) -> Option<Arc<crate::effect::CompSound>> {
+        self.inner.comp_sound(layer, known)
+    }
+
+    fn expressed(&mut self, layer: &PrimPath, attr: &str, time: Time) -> Option<bae_model::Value> {
+        self.inner.expressed(layer, attr, time)
     }
 
     fn layer_tree(&self, layer: &PrimPath, time: Time) -> Option<crate::effect::TreeNode> {
@@ -2906,6 +2932,21 @@ fn export_continuous(
 #[cfg(test)]
 mod ahead_tests {
     use super::*;
+
+    /// A frame that takes longer to draw than an export waits, and once lacks something, is
+    /// drawn again and good; one that always lacks something fails.
+    #[test]
+    fn drawing_does_not_count_as_waiting() {
+        let wait = Duration::from_millis(20);
+        let mut drawn = 0;
+        let slow = || {
+            std::thread::sleep(2 * wait);
+            drawn += 1;
+            Ok(drawn)
+        };
+        assert_eq!(until_complete(wait, slow, |n| *n < 2).unwrap(), 2);
+        assert!(until_complete(wait, || Ok(()), |()| true).is_err());
+    }
 
     /// An effect that looks at the comp's layers (an AE plug-in) is told the
     /// same of them in an export as in a frame on its own.

@@ -45,8 +45,10 @@ mod footage_colors;
 mod legacy;
 mod paint;
 mod pard;
+mod path_names;
 mod puppet;
 mod settings;
+mod shown;
 mod trackers;
 mod update;
 mod verify;
@@ -59,7 +61,7 @@ pub use ffx::{
 pub use font_records::{FontRecord, FontRecords, plainly_named_texts, with_font_records};
 pub use pard::is_pseudo;
 pub use update::{mended, patch, save_aep};
-pub use verify::{Missing, missing};
+pub use verify::{Missing, ReadBack, missing};
 
 /// AE's internal blend modes (the SDK's `PF_TransferMode`), as interchange tokens.
 const BLEND_MODES: &[(u8, &str)] = &[
@@ -849,6 +851,13 @@ pub fn effect_definitions(bytes: &[u8]) -> Result<HashMap<String, bae_model::Eff
 }
 
 pub fn read_aep(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
+    let mut doc = read_as_named(bytes, file_name)?;
+    path_names::restore(&mut doc, bytes);
+    Ok(doc)
+}
+
+/// The project in `bytes` with its paths made from the names in it only.
+fn read_as_named(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
     if !is_aep(bytes) {
         return Err(format_error(
             "not an After Effects project (no RIFX/Egg! header)",
@@ -2784,6 +2793,9 @@ fn shape_item(
             }
             // Paths in shape layers are in the layer's pixels.
             "ADBE Vector Shape" if p.is_list(b"om-s") => {
+                if roto_bezier(p) {
+                    set(&mut spec, "ae:rotoBezier", Value::Bool(true));
+                }
                 let a = shape_property(p, (1.0, 1.0), cx.clock, cx.layer, &path, &m, report);
                 if let Some(a) = a {
                     spec.attrs.insert(names::encode_names(&[&m]).into(), a);
@@ -2971,12 +2983,7 @@ fn mask_properties(
         let key = names::encode_names(&[&mn]);
         let attr = match mn.as_str() {
             "ADBE Mask Shape" if c.is_list(b"om-s") => {
-                let roto = c
-                    .list_child(b"tdbs")
-                    .and_then(|t| t.child(b"tdsb"))
-                    .and_then(|sb| Fields(sb.data).u32(0))
-                    .is_some_and(|f| f & 0x0100_0000 != 0);
-                set(spec, "ae:rotoBezier", Value::Bool(roto));
+                set(spec, "ae:rotoBezier", Value::Bool(roto_bezier(c)));
                 shape_property(c, units, clock, layer, path, &mn, report)
             }
             "ADBE Mask Feather" | "ADBE Mask Opacity" | "ADBE Mask Offset"
@@ -3000,6 +3007,15 @@ fn mask_properties(
             spec.attrs.insert(key.into(), a);
         }
     }
+}
+
+/// Whether a path property (`om-s`, a mask's or a shape path's) is
+/// RotoBezier: its stream's `tdsb` bit 24.
+fn roto_bezier(oms: &Chunk<'_>) -> bool {
+    oms.list_child(b"tdbs")
+        .and_then(|t| t.child(b"tdsb"))
+        .and_then(|sb| Fields(sb.data).u32(0))
+        .is_some_and(|f| f & 0x0100_0000 != 0)
 }
 
 /// A path property (`om-s`): its keys' times and eases are in the `tdbs`,
@@ -3332,54 +3348,6 @@ struct Effects<'r> {
     layer: &'r LayerInfo,
 }
 
-/// Levels keeps every channel's settings in its Histogram data (BAE: 25
-/// numbers, five per channel); the Input, Gamma and Output streams hold
-/// whatever was shown last. BAE's parameters 3–7 show the channel Channel
-/// selects (keyed, as at the first key).
-fn levels_shown(spec: &mut PrimSpec) {
-    let value = |key: &str| spec.attrs.get(key).and_then(|a| a.value.as_ref());
-    let Some(Value::FloatList(numbers)) = data_shown(spec, "param:0002") else {
-        return;
-    };
-    let channel = value("param:0001")
-        .and_then(Value::as_f64)
-        .map_or(0, |v| (v as usize).clamp(1, 5) - 1);
-    let shown: Vec<f64> = numbers.iter().skip(5 * channel).take(5).copied().collect();
-    for (i, v) in shown.into_iter().enumerate() {
-        set(spec, &format!("param:{:04}", i + 3), Value::Float(v));
-    }
-}
-
-/// Hue/Saturation keeps Master's and every hue range's values in its Channel
-/// Range data (big-endian integers: Master's hue, saturation, lightness, then
-/// per range four range points and its three values); the Hue, Saturation and
-/// Lightness streams keep their defaults. BAE's parameters 4–6 show the slot
-/// Channel Control selects, as AE's controls do (keyed, as at the first key;
-/// the keys are what renders).
-fn hue_saturation_shown(spec: &mut PrimSpec) {
-    let value = |key: &str| spec.attrs.get(key).and_then(|a| a.value.as_ref());
-    let Some(Value::FloatList(numbers)) = data_shown(spec, "param:0003") else {
-        return;
-    };
-    let slot = value("param:0002")
-        .and_then(Value::as_f64)
-        .map_or(0, |v| (v as usize).clamp(1, 7) - 1);
-    let first = if slot == 0 { 0 } else { 3 + 7 * (slot - 1) + 4 };
-    let words: Vec<f64> = numbers.iter().skip(first).take(3).copied().collect();
-    for (i, v) in words.into_iter().enumerate() {
-        set(spec, &format!("param:{:04}", 4 + i), Value::Float(v));
-    }
-}
-
-/// The effect data the controls of Levels and Hue/Saturation show: its
-/// value, or keyed, its first key's.
-fn data_shown<'a>(spec: &'a PrimSpec, key: &str) -> Option<&'a Value> {
-    let a = spec.attrs.get(key)?;
-    a.value
-        .as_ref()
-        .or_else(|| a.keyframes.values().next().map(|k| &k.value))
-}
-
 /// An effect parameter's type (the SDK's `PF_ParamType`, from `pard`).
 const PARAM_LAYER: u8 = 0;
 const PARAM_COLOR: u8 = 5;
@@ -3489,11 +3457,7 @@ impl Effects<'_> {
             self.params(g, &mut spec, &path, &mut written, report);
         }
         self.fill_unset(match_name, &written, &mut spec);
-        match match_name {
-            "ADBE HUE SATURATION" => hue_saturation_shown(&mut spec),
-            "ADBE Easy Levels2" => levels_shown(&mut spec),
-            _ => {}
-        }
+        shown::show(match_name, &mut spec);
         let mut children = Vec::new();
         let own = |effect: &str, mn: &str| {
             group
@@ -3600,7 +3564,10 @@ impl Effects<'_> {
         let key = param_key(mn)?.1;
         let decode = |d: &[u8]| -> Option<Value> {
             match mn {
-                "ADBE Easy Levels2-0002" => {
+                "ADBE Easy Levels-0002" if !d.starts_with(&LEVELS_DATA) => {
+                    Some(Value::Bytes(d.to_vec()))
+                }
+                "ADBE Easy Levels2-0002" | "ADBE Easy Levels-0002" => {
                     levels(d).map(|b| Value::FloatList(b.into_iter().flatten().collect()))
                 }
                 "ADBE CurvesCustom-0001" => curve_points(d).map(Value::FloatList),
@@ -3660,8 +3627,12 @@ impl Effects<'_> {
             },
             // Every channel's settings, as the 25 numbers BAE's Levels keeps
             // (they animate like AE's); the controls are set from them in
-            // `levels_shown`.
-            "ADBE Easy Levels2-0002" => match levels(data) {
+            // `shown::show`.
+            // (Of the obsolete Levels only what starts as the new one's.)
+            "ADBE Easy Levels-0002" if !data.starts_with(&LEVELS_DATA) => {
+                set(spec, "param:0002", Value::Bytes(data.to_vec()));
+            }
+            "ADBE Easy Levels2-0002" | "ADBE Easy Levels-0002" => match levels(data) {
                 Some(blocks) => set(
                     spec,
                     "param:0002",
@@ -3958,6 +3929,9 @@ fn curve_points(data: &[u8]) -> Option<Vec<f64>> {
     Some(out)
 }
 
+/// What Levels' data starts with.
+const LEVELS_DATA: [u8; 4] = [0, 0x0f, 0x10, 0xa7];
+
 /// Levels' data: a header, then per channel (RGB, red, green, blue, alpha)
 /// input black, input white, gamma, output black, output white (f32).
 fn levels(data: &[u8]) -> Option<Vec<[f64; 5]>> {
@@ -4170,7 +4144,7 @@ impl LayerInfo {
         let f = Fields(list.child(b"ldta").map_or(&[][..], |c| c.data));
         let flags = LayerFlags {
             along_path: f.bit(38, 0),
-            towards: f.bit(38, 5) || f.bit(38, 6),
+            towards: f.bit(38, 5) || f.bit(38, 6) || write::light_not_aimed(f.0),
             guide: f.bit(37, 1),
             null: f.bit(38, 7),
             solo: f.bit(38, 3),

@@ -72,10 +72,12 @@
 
 pub mod binary;
 pub mod caps;
+pub mod definitions;
 pub mod error;
 pub mod geometry;
 pub mod gpu;
 pub mod ipc;
+pub mod keys;
 pub mod model;
 pub mod params;
 pub mod pipl;

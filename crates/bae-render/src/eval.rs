@@ -115,6 +115,31 @@ impl crate::graph::CompFrames for EvaluatorFrames<'_> {
         Some(facts)
     }
 
+    fn layer_curves(&self, layer: &PrimPath) -> Option<crate::effect::LayerCurves> {
+        layer_curves(self.stage, layer)
+    }
+
+    #[cfg(feature = "media")]
+    fn comp_sound(
+        &self,
+        layer: &PrimPath,
+        known: Option<&std::sync::Arc<crate::effect::CompSound>>,
+    ) -> Option<std::sync::Arc<crate::effect::CompSound>> {
+        if let Some(known) = known
+            && !bae_media::mix::may_differ(self.stage, known.revision)
+        {
+            return Some(known.clone());
+        }
+        let source = self.stage.prim(layer)?.value("source")?.as_prim_ref()?;
+        let place = |item: &PrimView<'_>| self.evaluator.footage_file(item);
+        let sound = crate::effect::CompSound::of(self.stage, source, &place);
+        Some(std::sync::Arc::new(sound))
+    }
+
+    fn expressed(&mut self, layer: &PrimPath, attr: &str, time: Time) -> Option<Value> {
+        self.evaluator.attribute(self.stage, layer, attr, time)
+    }
+
     fn layer_tree(&self, layer: &PrimPath, time: Time) -> Option<crate::effect::TreeNode> {
         layer_tree(self.stage, layer, time)
     }
@@ -756,6 +781,15 @@ pub fn sample(view: &PrimView<'_>, attr: &str, t: Time) -> Option<Value> {
     }
 }
 
+/// The value of `attr` at `t` as `bae-anim` draws it before expressions: with eases,
+/// motion paths and orientations' shortest turns, which [`sample`] does without.
+fn animated(view: &PrimView<'_>, attr: &str, t: Time) -> Option<Value> {
+    match view.attr(attr) {
+        Some(spec) if spec.keyframes.len() > 1 => bae_anim::keyed_value(view, attr, spec, t),
+        _ => sample(view, attr, t),
+    }
+}
+
 fn interpolate(spec: &AttrSpec, t: Time) -> Option<Value> {
     let before = spec.keyframes.range(..=t).next_back();
     let after = spec
@@ -792,9 +826,9 @@ fn lerp_value(a: &Value, b: &Value, f: f64) -> Value {
     }
 }
 
-/// The properties AE's layer streams read, by the layer's kind.
+/// The properties AE's layer streams read, by the layer's kind (with the anchor point or
+/// what AE has in its place, [`own_properties`]).
 const TRANSFORM_PROPERTIES: &[&str] = &[
-    "transform:anchor_point",
     "transform:position",
     "transform:scale",
     "transform:rotation",
@@ -854,6 +888,17 @@ const MATERIAL_PROPERTIES: &[&str] = &[
     "material:shadow_color",
 ];
 
+/// The properties a layer of `kind` has that AE's layer streams read.
+fn own_properties(kind: &str) -> impl Iterator<Item = &'static str> {
+    let (first, by_kind) = match kind {
+        "camera" => (&"transform:point_of_interest", CAMERA_PROPERTIES),
+        "light" => (&"transform:point_of_interest", LIGHT_PROPERTIES),
+        _ => (&"transform:anchor_point", MATERIAL_PROPERTIES),
+    };
+    let first = std::iter::once(first);
+    first.chain(TRANSFORM_PROPERTIES).chain(by_kind).copied()
+}
+
 /// The properties of `layer` at comp time `time` that AE's layer streams
 /// read, before expressions.
 pub fn layer_properties(
@@ -870,26 +915,79 @@ pub fn layer_properties(
     let stretch = float(&view, "stretch", time).unwrap_or(100.0);
     let local = layer_time(time, start, stretch);
     let kind = string(&view, "kind", time).unwrap_or_default();
-    let by_kind: &[&str] = match kind.as_str() {
-        "camera" => CAMERA_PROPERTIES,
-        "light" => LIGHT_PROPERTIES,
-        _ => MATERIAL_PROPERTIES,
-    };
-    TRANSFORM_PROPERTIES
-        .iter()
-        .chain(by_kind)
-        .filter_map(|&attr| {
-            let value = sample(&view, attr, local)?;
-            let animated = view
-                .attr(attr)
-                .is_some_and(|a| a.is_animated() || a.expression.is_some());
+    let separate = boolean(&view, "transform:separate_dimensions", local).unwrap_or(false);
+    own_properties(&kind)
+        .filter_map(|attr| {
+            if separate && attr == "transform:position" {
+                let each = ["_x", "_y", "_z"].map(|d| format!("{attr}{d}"));
+                let moves = |d: &String| {
+                    let spec = view.attr(d);
+                    spec.is_some_and(|a| a.is_animated() || a.expression.is_some())
+                };
+                let at = |d: &String| animated(&view, d, local).and_then(|v| v.as_f64());
+                let at = |d: &String| at(d).unwrap_or(0.0);
+                return Some(crate::effect::LayerProperty {
+                    attr,
+                    value: Value::Vec3([at(&each[0]), at(&each[1]), at(&each[2])]),
+                    animated: each.iter().any(moves),
+                    expression: None,
+                });
+            }
+            let value = animated(&view, attr, local)?;
+            let spec = view.attr(attr);
+            let expression = (spec.and_then(|a| a.expression.as_ref()))
+                .filter(|e| e.enabled && !e.source.trim().is_empty())
+                .map(|e| crate::effect::LayerExpression {
+                    source: e.source.as_str().into(),
+                    value: None,
+                });
             Some(crate::effect::LayerProperty {
                 attr,
                 value,
-                animated,
+                animated: spec.is_some_and(|a| a.is_animated()) || expression.is_some(),
+                expression,
             })
         })
         .collect()
+}
+
+/// The keyframes of the same properties of `layer`, and its markers.
+pub fn layer_curves(stage: &Stage, layer: &PrimPath) -> Option<crate::effect::LayerCurves> {
+    use std::hash::{Hash as _, Hasher as _};
+    let view = stage.prim(layer)?;
+    let kind = string(&view, "kind", Time::ZERO).unwrap_or_default();
+    let curves: Vec<_> = own_properties(&kind)
+        .filter_map(|attr| {
+            let spec = view.attr(attr)?;
+            let kind = bae_anim::schema::curve_kind(attr, spec);
+            spec.is_animated().then(|| crate::effect::LayerCurve {
+                attr,
+                keys: (spec.keyframes.iter())
+                    .map(|(t, k)| (*t, k.clone()))
+                    .collect(),
+                spatial: kind == bae_anim::CurveKind::Spatial,
+            })
+        })
+        .collect();
+    let folder = layer.child("markers").ok()?;
+    let marker = |path: PrimPath| {
+        let v = stage.prim(&path)?;
+        (v.prim_type() == Some(&bae_model::PrimType::MARKER))
+            .then(|| v.value("time").and_then(Value::as_time))
+            .map(|t| t.unwrap_or(Time::ZERO))
+    };
+    let mut markers: Vec<_> = (stage.children(&folder).into_iter())
+        .filter_map(marker)
+        .collect();
+    markers.sort_unstable();
+    let mut h = std::hash::DefaultHasher::new();
+    format!("{curves:?} {markers:?}").hash(&mut h);
+    Some(crate::effect::LayerCurves {
+        curves,
+        markers,
+        hash: h.finish(),
+        made: Default::default(),
+    })
 }
 
 /// What AE's comp queries say of comp `path` (its settings, not animated).
@@ -974,7 +1072,7 @@ pub fn layer_tree(stage: &Stage, layer: &PrimPath, time: Time) -> Option<crate::
             .iter()
             .map(String::as_str)
             .filter_map(|attr| {
-                let value = sample(&view, attr, t)?;
+                let value = animated(&view, attr, t)?;
                 let animated = view
                     .attr(attr)
                     .is_some_and(|a| a.is_animated() || a.expression.is_some());
@@ -1058,7 +1156,7 @@ pub fn layer_facts(stage: &Stage, layer: &PrimPath) -> Option<crate::effect::Lay
         time_remap: on("time_remap_enabled", false),
         null: kind == "null",
         frame_blending: token("frame_blending", "off"),
-        auto_orient: token("auto_orient", "off"),
+        auto_orient: bae_model::schema::auto_orient(|a| view.value(a)?.as_str()).to_owned(),
         quality: token("quality", "best"),
         bicubic: token("sampling", "bilinear") == "bicubic",
         source,

@@ -6,8 +6,7 @@ use crate::{Builtin, EffectTarget, TargetEffect, params::Params, rust_builtin};
 use crate::{blur, common};
 use bae_model::EffectDef;
 use bae_render::{
-    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, Store,
-    effect::LayerDependency,
+    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::LayerDependency,
 };
 use std::sync::Arc;
 
@@ -39,19 +38,18 @@ macro_rules! shader {
 }
 mod aperture;
 mod channels;
+mod radial_fast;
+mod vector;
 
 pub(crate) fn prewarm(
     rt: &crate::gpu::Runtime,
     format: bae_gpu::wgpu::TextureFormat,
 ) -> Result<(), RenderError> {
-    for shader in [
-        shader!("lens"),
-        shader!("bilateral"),
-        shader!("vector"),
-        shader!("cross"),
-    ] {
+    for shader in [shader!("lens"), shader!("bilateral"), shader!("cross")] {
         shader.kernel(rt, format)?;
     }
+    radial_fast::prewarm(rt, format)?;
+    vector::prewarm(rt, format)?;
     channels::prewarm(rt, format)
 }
 
@@ -111,21 +109,26 @@ pub(crate) fn builtins() -> [Builtin; 8] {
         )
     })
 }
-/// CC Radial Fast Blur's decay per pixel along a ray, measured in AE 26.2 at
-/// a radius of 72 px (a little lower nearer the centre, higher farther out).
-fn fast_decay(amount: f64) -> f64 {
-    const AMOUNT: [f64; 14] = [
-        0., 1., 5., 10., 20., 30., 40., 50., 60., 70., 80., 90., 95., 100.,
+/// CC Cross Blur blurs with AE's own blur (AE 26.2.1, asked by a plug-in of our own):
+/// three boxes over each other, that reach this part of the Radius to each side.
+const CROSS_BOX: f64 = 2.71;
+
+/// How far its boxes reach across and down, in render pixels.
+fn cross_boxes(v: Params<'_>) -> [f64; 2] {
+    [1, 2].map(|id| v.f(id).max(0.) * v.p.scale / CROSS_BOX)
+}
+
+/// Where they would not reach the next pixel: how much that counts to the pixel itself,
+/// at a Radius below [`CROSS_BOX`].
+fn near(radius: f64) -> f64 {
+    #[rustfmt::skip]
+    const TENTHS: [u8; 28] = [
+        1, 13, 27, 42, 57, 71, 84, 97, 108, 119, 129, 137, 145, 153,
+        159, 166, 171, 176, 181, 185, 189, 193, 196, 199, 202, 205, 207, 210,
     ];
-    const KEEP: [f64; 14] = [
-        1., 0.3752, 0.2661, 0.2135, 0.1570, 0.1221, 0.0965, 0.0761, 0.0591, 0.0445, 0.0317, 0.0202,
-        0.0149, 0.0098,
-    ];
-    let a = amount.clamp(0., 100.);
-    let i = AMOUNT.iter().rposition(|&x| x <= a).unwrap().min(12);
-    let t = (a - AMOUNT[i]) / (AMOUNT[i + 1] - AMOUNT[i]);
-    // 1 - k interpolates geometrically between the measured amounts.
-    1. - KEEP[i] * (KEEP[i + 1] / KEEP[i]).powf(t)
+    let at = radius * 10.;
+    let [low, high] = [0, 1].map(|next| f64::from(TENTHS[(at as usize + next).min(27)]));
+    (low + (high - low) * at.fract()) / 255.
 }
 
 impl Optics {
@@ -137,14 +140,17 @@ impl Optics {
         }
     }
     fn radius(&self, v: Params<'_>) -> f64 {
+        if self.mode == Mode::Cross {
+            let [x, y] = blur::box_reach(cross_boxes(v), 3);
+            return f64::from(x.max(y).max(5));
+        }
         (match self.mode {
             Mode::Lens => v.f(1) * v.f(5).max(1.) + 1.,
-            Mode::Cross => v.f(1).max(v.f(2)) * 3.,
             // Gaussian Blur's AE kernel reaches 7σ.
             Mode::Channel => {
                 (1..=4).map(|i| v.f(i)).fold(0., f64::max) * BLURRINESS_TO_SIGMA * 7. + 4.
             }
-            Mode::Vector => v.f(2).abs() + v.f(4) + v.f(7) * 2. + 2.,
+            Mode::Vector => v.f(2).abs() + 4.,
             _ => v.f(1),
         }) * v.p.scale
     }
@@ -209,6 +215,10 @@ impl Effect for Optics {
             return roi.inflate((dx.hypot(dy) * travel).ceil() as i32 + 1);
         }
         let v = Params::new(&self.def, p);
+        if self.mode == Mode::Vector && !p.layer_bounds.is_empty() {
+            // It is its own map, by default: all of the layer.
+            return roi.union(&image_grid::layer_rect(p));
+        }
         // A half-resolution neighborhood also reads the downsample and reconstruction footprints.
         let padding = if matches!(self.mode, Mode::Lens | Mode::Bilateral | Mode::Smart)
             && v.f(1) * p.scale >= aperture::HALF_RADIUS
@@ -290,38 +300,28 @@ impl Optics {
                 if v.f(2) == 0. {
                     return Ok(input);
                 }
-                let map = map.as_ref().unwrap_or(&input);
-                let sigma = v.f(7) * p.scale * 0.4;
-                let smooth =
-                    blur::plan_gaussian(map.rect, [sigma; 2], blur::Edge::Repeat, map.rect)
-                        .encode(target, map)?;
-                shader!("vector").dispatch_last(
-                    target,
-                    v,
-                    roi,
-                    &input,
-                    [Some(&smooth), None, None],
-                    [0, 0],
-                )
+                vector::render(target, v, &input, map.as_ref().unwrap_or(&input), roi)
             }
             Mode::Channel => channels::render(target, v, &input, roi),
             Mode::Cross => {
+                let repeat = v.b(4);
                 let mut axes = Vec::with_capacity(2);
-                for (id, axis) in [(1, [1., 0.]), (2, [0., 1.])] {
-                    let sigma = (v.f(id) * p.scale * BLURRINESS_TO_SIGMA) as f32;
-                    let edge = f32::from(v.b(4));
-                    let image = if sigma <= 0. {
+                for (r, axis) in cross_boxes(v).into_iter().zip([[1., 0.], [0., 1.]]) {
+                    let image = if r <= 0. {
                         input.clone()
+                    } else if r < 1. {
+                        let sigma = (-0.5 / near(r * CROSS_BOX).ln()).sqrt() as f32;
+                        let args = [axis[0], axis[1], sigma, f32::from(repeat)];
+                        let step = p.step();
+                        dispatch(target, "directional", &input, &input, roi, &[args], step)?
                     } else {
-                        dispatch(
-                            target,
-                            "directional",
-                            &input,
-                            &input,
-                            roi,
-                            &[[axis[0], axis[1], sigma, edge]],
-                            p.step(),
-                        )?
+                        let along = axis.map(|on| f64::from(on) * r);
+                        let edge = if repeat {
+                            blur::Edge::Repeat
+                        } else {
+                            blur::Edge::Transparent
+                        };
+                        blur::plan_box(input.rect, along, 3, edge, roi).encode(target, &input)?
                     };
                     axes.push(image);
                 }
@@ -346,85 +346,15 @@ impl Optics {
                         };
                         [f64::from(r.x0 + r.x1) * 0.5, f64::from(r.y0 + r.y1) * 0.5]
                     });
-                let amount = v.f(2);
-                if amount <= 0. {
+                if v.f(2) <= 0. {
                     return Ok(input);
                 }
-                let k = fast_decay(amount);
-                // The farthest ROI corner from the centre bounds the steps.
-                let reach = [roi.x0, roi.x1]
-                    .iter()
-                    .flat_map(|&x| [roi.y0, roi.y1].map(|y| (x, y)))
-                    .map(|(x, y)| (f64::from(x) - center[0]).hypot(f64::from(y) - center[1]))
-                    .fold(1., f64::max);
-                let region = input.rect.union(&roi);
-                let mut steps = vec![1.];
-                while steps.last().unwrap() * 2. <= reach
-                    && k.powf(steps.last().unwrap() * 2.) > 1e-5
-                {
-                    steps.push(steps.last().unwrap() * 2.);
-                }
-                let zoom = v.popup(3);
-                let args = |s: f64, i: usize, role: f32| {
-                    [
-                        [
-                            center[0] as f32,
-                            center[1] as f32,
-                            s as f32,
-                            k.powf(s) as f32,
-                        ],
-                        [
-                            zoom as f32,
-                            f32::from(u8::from(i == 0)),
-                            f32::from(u8::from(i + 1 == steps.len())),
-                            k as f32,
-                        ],
-                        [role, 0., 0., 0.],
-                    ]
-                };
-                // Intermediate images hold 1 - colour (Darkest) or partial
-                // sums: not clamped as premultiplied colour.
-                let mut sums = input.clone();
-                let mut peaks = input.clone();
-                for (i, &s) in steps.iter().enumerate() {
-                    let last = i + 1 == steps.len() && zoom == 1;
-                    let rect = if last { roi } else { region };
-                    if zoom != 1 {
-                        peaks = dispatch(
-                            target,
-                            "radial_fast",
-                            &peaks,
-                            &sums,
-                            region,
-                            &args(s, i, 1.),
-                            Store::All,
-                        )?;
-                    }
-                    sums = dispatch(
-                        target,
-                        "radial_fast",
-                        &sums,
-                        &input,
-                        rect,
-                        &args(s, i, 0.),
-                        if last { p.store() } else { Store::All },
-                    )?;
-                }
-                let image = if zoom == 1 {
-                    sums
+                let layer = if p.layer_bounds.is_empty() {
+                    input.rect
                 } else {
-                    let i = steps.len() - 1;
-                    dispatch(
-                        target,
-                        "radial_fast",
-                        &peaks,
-                        &sums,
-                        roi,
-                        &args(steps[i], i, 2.),
-                        p.store(),
-                    )?
+                    image_grid::layer_rect(p)
                 };
-                Ok(image)
+                radial_fast::render(target, v, &input, roi, layer, center)
             }
             Mode::Radial => {
                 let center = p

@@ -14,11 +14,12 @@ use std::borrow::Cow;
 use std::sync::Mutex;
 
 use after_effects_sys as ae;
-use bae_aex_host::ipc::{LayerDetail, LayerKind, LayerStream, StreamKind, StreamNode};
+use bae_aex_host::ipc::{LayerDetail, LayerKind, LayerStream, StreamKind};
 
 use super::masks::{free_outline, mask, new_outline};
 use super::script::utf16_handle;
 use super::{STUB_SLOTS, Stub, bad, by_name, is_now, layer_seconds, ok, own_effect};
+use crate::host::tree::TreeEntry;
 use crate::host::{FrameCall, When, running};
 
 /// What a stream handle reads.
@@ -71,19 +72,56 @@ unsafe fn frame<'a>() -> Option<&'a mut FrameCall> {
     unsafe { running() }?.frame.as_mut()
 }
 
-/// Whether `h` is a layer stream without keyframes.
+/// A layer stream and its layer's keyframes.
+pub(super) struct Keyed<'a> {
+    pub frame: &'a FrameCall,
+    pub layer: u32,
+    pub which: i32,
+    /// None of one that is not keyframed.
+    pub keys: Option<&'a [(bae_model::Time, bae_model::Keyframe)]>,
+}
+
+/// The keyframes of layer stream `h`; `Err`: BAE did not send them, and is asked for
+/// them. `None` for another stream.
 ///
 /// # Safety
 /// `h` is a stream the plug-in has, in a command.
-pub(super) unsafe fn layer_is_still(h: ae::AEGP_StreamRefH) -> bool {
+pub(super) unsafe fn keyed<'a>(h: ae::AEGP_StreamRefH) -> Option<Result<Keyed<'a>, ae::A_Err>> {
     // SAFETY: as the caller accepts.
     let (Some(StreamRef::Layer { layer, which }), Some(frame)) =
         (unsafe { stream(h) }, unsafe { frame() })
     else {
-        return false;
+        return None;
     };
-    let animated = |s: &[LayerStream]| s.iter().any(|x| x.which == which && x.animated);
-    layer_has(frame, layer, which) && !layer_streams(frame, layer).is_some_and(animated)
+    if !layer_has(frame, layer, which) {
+        return None;
+    }
+    let slot = frame.slot(layer)?;
+    let known = slot.keys.is_some()
+        // It does not move at all.
+        || which != MARKER && !slot.streams.iter().any(|s| s.which == which && s.animated);
+    if !known {
+        frame.want_layers(LayerDetail::Keys);
+        return Some(Err(crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err)));
+    }
+    // SAFETY: the frame outlives the command, and its layers do not change in it.
+    let frame: &'a FrameCall = unsafe { &*std::ptr::from_ref(frame) };
+    let keys = frame.slot(layer)?.keys.as_ref();
+    let keys = keys.and_then(|k| k.of(which)).map(|s| s.keys.as_slice());
+    Some(Ok(Keyed {
+        frame,
+        layer,
+        which,
+        keys,
+    }))
+}
+
+/// Layer seconds of layer `id` at `seconds` in `mode`.
+fn slot_seconds(frame: &FrameCall, id: u32, mode: ae::AEGP_LTimeMode, seconds: f64) -> f64 {
+    match frame.slot(id) {
+        Some(slot) if super::in_comp(mode) => slot.when.layer.to_layer(seconds),
+        _ => seconds,
+    }
 }
 
 /// [`has_stream`] of layer `id`.
@@ -105,11 +143,11 @@ pub(super) fn source_text(frame: &mut FrameCall, id: u32) -> Result<Option<Strea
     else {
         return Ok(None);
     };
-    if slot.tree.is_empty() {
+    if !slot.tree.is_sent() {
         frame.want_layers(LayerDetail::Trees);
         return Err(crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err));
     }
-    let node = (slot.tree.iter()).position(|e| matches!(e.node.kind, StreamKind::Text));
+    let node = (slot.entries().iter()).position(|e| matches!(e.kind, StreamKind::Text));
     Ok(node.map(|index| StreamRef::Tree {
         layer: id,
         index: index as u32,
@@ -154,7 +192,7 @@ fn without_value(which: i32) -> bool {
     matches!(which, MARKER | 49..=55)
 }
 
-fn layer_stream_type(which: i32) -> ae::AEGP_StreamType {
+pub(super) fn layer_stream_type(which: i32) -> ae::AEGP_StreamType {
     (match which {
         0 | 1 | 10 => ae::AEGP_StreamType_ThreeD_SPATIAL,
         2 => ae::AEGP_StreamType_ThreeD,
@@ -179,11 +217,15 @@ fn tree_stream_type(kind: StreamKind) -> ae::AEGP_StreamType {
         StreamKind::Color => ae::AEGP_StreamType_COLOR,
         StreamKind::Path => ae::AEGP_StreamType_MASK,
         StreamKind::Text => ae::AEGP_StreamType_TEXT_DOCUMENT,
+        StreamKind::Marker => ae::AEGP_StreamType_MARKER,
+        StreamKind::Mask => ae::AEGP_StreamType_MASK_ID,
+        StreamKind::Layer => ae::AEGP_StreamType_LAYER_ID,
+        StreamKind::Data => ae::AEGP_StreamType_ARB,
     }) as ae::AEGP_StreamType
 }
 
 /// A property-tree node's value, or why not.
-fn tree_value(node: &StreamNode) -> Result<ae::AEGP_StreamVal2, &'static str> {
+fn tree_value(node: &TreeEntry) -> Result<ae::AEGP_StreamVal2, &'static str> {
     let v = node.value;
     Ok(match node.kind {
         StreamKind::OneD => ae::AEGP_StreamVal2 { one_d: v[0] },
@@ -211,7 +253,18 @@ fn tree_value(node: &StreamNode) -> Result<ae::AEGP_StreamVal2, &'static str> {
         StreamKind::Text => ae::AEGP_StreamVal2 {
             text_documentH: super::text::new_document(node.text.as_deref().unwrap_or("")),
         },
-        StreamKind::NoData => return Err("a value of a property without one"),
+        // (No mask is number 0, and no layer.)
+        StreamKind::Mask => ae::AEGP_StreamVal2 { mask_id: v[0] as _ },
+        StreamKind::Layer => ae::AEGP_StreamVal2 {
+            layer_id: v[0] as _,
+        },
+        // AE has nothing here either.
+        StreamKind::Data => ae::AEGP_StreamVal2 {
+            arbH: std::ptr::null_mut(),
+        },
+        StreamKind::NoData | StreamKind::Marker => {
+            return Err("a value of a property without one");
+        }
     })
 }
 
@@ -323,7 +376,7 @@ fn stream_type_of(frame: &FrameCall, s: StreamRef) -> Option<ae::AEGP_StreamType
     Some(match s {
         StreamRef::Param(i) => param_stream_type(frame.defs.get(i)?),
         StreamRef::Tree { layer, index } => {
-            tree_stream_type(super::dynamic::entry(frame, layer, index)?.node.kind)
+            tree_stream_type(super::dynamic::entry(frame, layer, index)?.kind)
         }
         StreamRef::Layer { which, .. } => layer_stream_type(which),
         StreamRef::Mask { which: OUTLINE, .. } => ae::AEGP_StreamType_MASK as ae::AEGP_StreamType,
@@ -391,7 +444,7 @@ pub(super) fn param_value(
                 three_d: ae::AEGP_ThreeDVal {
                     x: u.point3d_d.x_value / when.scale,
                     y: u.point3d_d.y_value / when.scale,
-                    z: u.point3d_d.z_value,
+                    z: u.point3d_d.z_value / when.scale,
                 },
             },
             _ => return None,
@@ -410,7 +463,7 @@ pub(super) fn param_value_at(
     param_value(&def, &frame.when, frame.layer_id(index))
 }
 
-fn layer_value(which: i32, v: &[f64; 4]) -> ae::AEGP_StreamVal2 {
+pub(super) fn layer_value(which: i32, v: &[f64; 4]) -> ae::AEGP_StreamVal2 {
     match layer_stream_type(which) as u32 {
         t if t == ae::AEGP_StreamType_ThreeD_SPATIAL as u32
             || t == ae::AEGP_StreamType_ThreeD as u32 =>
@@ -434,7 +487,14 @@ fn layer_value(which: i32, v: &[f64; 4]) -> ae::AEGP_StreamVal2 {
                 blueF: v[3],
             },
         },
-        _ => ae::AEGP_StreamVal2 { one_d: v[0] },
+        // (Nothing else in the rest of it, as in AE.)
+        _ => ae::AEGP_StreamVal2 {
+            three_d: ae::AEGP_ThreeDVal {
+                x: v[0],
+                y: 0.0,
+                z: 0.0,
+            },
+        },
     }
 }
 
@@ -446,10 +506,11 @@ fn missing(id: u32, which: i32) -> Cow<'static, str> {
 
 /// A stream's value at `t` (in `mode`), or why not.
 fn value_at(
-    frame: &FrameCall,
+    frame: &mut FrameCall,
     s: StreamRef,
     mode: ae::AEGP_LTimeMode,
     t: &ae::A_Time,
+    pre_expression: bool,
 ) -> Result<ae::AEGP_StreamVal2, Cow<'static, str>> {
     let now = is_now(&frame.when, mode, t);
     match s {
@@ -475,26 +536,72 @@ fn value_at(
             Ok(value.ok_or("a parameter's value at another time")?)
         }
         StreamRef::Layer { layer, which } => {
+            let moves = |s: &LayerStream| s.which == which && s.animated;
+            if layer_streams(frame, layer).is_some_and(|s| s.iter().any(moves)) {
+                frame.tells_of_now();
+            }
             let streams =
                 layer_streams(frame, layer).ok_or("streams of a layer BAE did not send")?;
             let Some(st) = streams.iter().find(|x| x.which == which) else {
                 // A layer whose time is not remapped has a value all the same.
                 if which == TIME_REMAP && !streams.is_empty() {
-                    return Ok(ae::AEGP_StreamVal2 { one_d: 0.0 });
+                    return Ok(layer_value(which, &[0.0; 4]));
                 }
                 return Err(missing(layer, which));
             };
-            if !now && st.animated {
-                crate::gaps::as_now("an animated layer stream");
+            // (In layer time: of that layer, not of the effect's.)
+            let seconds = f64::from(t.value) / f64::from(t.scale.max(1));
+            let asked = slot_seconds(frame, layer, mode, seconds);
+            let comp = ae::AEGP_LTimeMode_CompTime as ae::AEGP_LTimeMode;
+            let current = slot_seconds(frame, layer, comp, frame.when.comp_seconds());
+            let now = (asked - current).abs() <= 0.5 / f64::from(t.scale.max(1));
+            let sent = frame.slot(layer).is_some_and(|s| s.keys.is_some());
+            if let Some(e) = st.expression.as_ref().filter(|_| !pre_expression) {
+                // (Before BAE says it, and when it fails: what it starts from.)
+                let mut value = e.value.unwrap_or(st.value);
+                if !now {
+                    // It is known for the frame's time only: as far from what it starts
+                    // from at another time as now.
+                    let keys = frame.slot(layer).and_then(|s| s.keys.as_ref());
+                    if let Some(then) = keys.and_then(|k| k.at(which, asked)) {
+                        for (v, (then, now)) in value.iter_mut().zip(then.iter().zip(&st.value)) {
+                            *v += then - now;
+                        }
+                    }
+                }
+                if !sent {
+                    // The frame is drawn again with what it gives.
+                    frame.want_layers(LayerDetail::Keys);
+                } else if !now {
+                    crate::gaps::as_now("an expression of a layer's");
+                }
+                return Ok(layer_value(which, &value));
             }
-            Ok(layer_value(which, &st.value))
+            if !now
+                && let Some(keys) = &frame.slot(layer).and_then(|s| s.keys.clone())
+                && let Some(value) = keys.at(which, asked)
+            {
+                return Ok(layer_value(which, &value));
+            }
+            let value = layer_value(which, &st.value);
+            if !now && st.animated {
+                // The frame is drawn again with its keyframes. (With an expression on what
+                // does not move they say nothing.)
+                if !sent {
+                    frame.want_layers(LayerDetail::Keys);
+                }
+            }
+            Ok(value)
         }
         StreamRef::Tree { layer, index } => {
+            if super::dynamic::entry(frame, layer, index).is_some_and(|e| e.animated) {
+                frame.tells_of_now();
+            }
             let e = super::dynamic::entry(frame, layer, index).ok_or("that property")?;
-            if !now && e.node.animated {
+            if !now && e.animated {
                 crate::gaps::as_now("an animated property");
             }
-            Ok(tree_value(&e.node)?)
+            Ok(tree_value(e)?)
         }
         StreamRef::Mask { index, which } => {
             if !now {
@@ -580,6 +687,9 @@ unsafe extern "C" fn can_vary(h: ae::AEGP_StreamRefH, out: *mut ae::A_Boolean) -
             .is_some_and(|d| ![ae::PF_Param_LAYER, ae::PF_Param_NO_DATA].contains(&d.param_type)),
         (StreamRef::Param(_), None) => return bad(),
         (StreamRef::Layer { which, .. }, _) => !matches!(which, 22 | 23 | 28 | 49..=56),
+        (StreamRef::Tree { layer, index }, Some(frame)) => {
+            super::dynamic::entry(frame, layer, index).is_some_and(|e| e.varies)
+        }
         _ => true,
     };
     *out = ae::A_Boolean::from(vary);
@@ -611,7 +721,15 @@ unsafe extern "C" fn interpolations(
             })
         }),
         StreamRef::Layer { which, .. } => layer_hold_only(which),
-        StreamRef::Mask { .. } | StreamRef::Tree { .. } => false,
+        StreamRef::Tree { layer, index } => {
+            let entry = frame.and_then(|f| super::dynamic::entry(f, layer, index));
+            let Some(entry) = entry else {
+                return bad();
+            };
+            *out = entry.interpolations as ae::AEGP_KeyInterpolationMask;
+            return ok();
+        }
+        StreamRef::Mask { .. } => false,
     };
     let all =
         ae::AEGP_KeyInterpMask_LINEAR | ae::AEGP_KeyInterpMask_BEZIER | ae::AEGP_KeyInterpMask_HOLD;
@@ -814,7 +932,7 @@ unsafe extern "C" fn stream_name(
         },
         StreamRef::Tree { layer, index } => {
             match frame.and_then(|f| super::dynamic::entry(f, layer, index)) {
-                Some(e) => e.node.name.clone(),
+                Some(e) => e.name.to_string(),
                 None => return bad(),
             }
         }
@@ -850,7 +968,9 @@ unsafe extern "C" fn units_text(
             _ => "",
         },
         StreamRef::Layer { which, .. } => layer_units(which),
-        StreamRef::Tree { .. } => "",
+        StreamRef::Tree { layer, index } => frame
+            .and_then(|f| super::dynamic::entry(f, layer, index))
+            .map_or("", |e| e.units),
         StreamRef::Mask {
             which: MASK_OPACITY,
             ..
@@ -912,11 +1032,17 @@ unsafe extern "C" fn properties(
         }
         StreamRef::Tree { layer, index } => {
             match frame.and_then(|f| super::dynamic::entry(f, layer, index)) {
+                Some(TreeEntry {
+                    range: Some((f, least, most)),
+                    ..
+                }) => {
+                    let limits = ae::AEGP_StreamFlag_HAS_MIN | ae::AEGP_StreamFlag_HAS_MAX;
+                    let limited = f & limits as u32 != 0;
+                    let limits = limited.then_some((*least, *most));
+                    (*f as ae::AEGP_StreamFlags, limits)
+                }
                 Some(e)
-                    if matches!(
-                        e.node.kind,
-                        StreamKind::TwoDSpatial | StreamKind::ThreeDSpatial
-                    ) =>
+                    if matches!(e.kind, StreamKind::TwoDSpatial | StreamKind::ThreeDSpatial) =>
                 {
                     (spatial, None)
                 }
@@ -962,6 +1088,15 @@ unsafe extern "C" fn is_timevarying(h: ae::AEGP_StreamRefH, out: *mut ae::A_Bool
         (StreamRef::Param(i), Some(frame)) => i
             .checked_sub(1)
             .is_some_and(|p| frame.animation.params.iter().any(|k| k.param as usize == p)),
+        // (Markers come with the keyframes.)
+        (StreamRef::Layer { which: MARKER, .. }, Some(_)) => {
+            // SAFETY: a stream of the plug-in's, in a command.
+            match unsafe { keyed(h) } {
+                Some(Ok(k)) => k.keys.is_some_and(|k| !k.is_empty()),
+                Some(Err(e)) => return e,
+                None => false,
+            }
+        }
         (StreamRef::Layer { layer, which }, Some(frame)) => layer_streams(frame, layer)
             .and_then(|st| st.iter().find(|x| x.which == which))
             .is_some_and(|x| x.animated),
@@ -983,7 +1118,7 @@ unsafe extern "C" fn is_timevarying(h: ae::AEGP_StreamRefH, out: *mut ae::A_Bool
                 let Some(e) = tree.get(i as usize) else {
                     return bad();
                 };
-                any |= e.node.animated;
+                any |= e.animated;
                 stack.extend(&e.children);
             }
             any
@@ -1067,7 +1202,14 @@ unsafe extern "C" fn new_value(
         };
         return ok();
     }
-    match value_at(frame, s, mode, t) {
+    // Markers, gradients: a value that is no number. AE says error 3 for a layer's.
+    if let StreamRef::Tree { layer, index } = s
+        && let Some(e) = super::dynamic::entry(frame, layer, index)
+        && matches!(e.kind, StreamKind::NoData | StreamKind::Marker)
+    {
+        return crate::gaps::refused(ae::A_Err_PARAMETER as ae::A_Err);
+    }
+    match value_at(frame, s, mode, t, pre_expression != 0) {
         Ok(val) => {
             *out = ae::AEGP_StreamValue2 { streamH: h, val };
             ok()
@@ -1101,7 +1243,7 @@ unsafe extern "C" fn dispose_value(value: *mut ae::AEGP_StreamValue2) -> ae::A_E
         // SAFETY: called while the plug-in runs a command.
         Some(StreamRef::Tree { layer, index }) => unsafe { frame() }
             .and_then(|f| super::dynamic::entry(f, layer, index))
-            .map(|e| e.node.kind),
+            .map(|e| e.kind),
         _ => None,
     };
     if kind == Some(StreamKind::Text) {
@@ -1168,7 +1310,9 @@ unsafe extern "C" fn layer_stream_value(
         }
     }
     let value = match frame {
-        Some(frame) => value_at(frame, s, mode, t).map_err(|what| not_given(&what)),
+        Some(frame) => {
+            value_at(frame, s, mode, t, pre_expression != 0).map_err(|what| not_given(&what))
+        }
         None if super::idle::layer(layer).is_some() => {
             idle_value(id, which as i32, mode, t, pre_expression)
         }
@@ -1215,8 +1359,14 @@ unsafe extern "C" fn expression_state(
     ok()
 }
 
-/// A parameter stream's expression (layer and mask streams' are not sent).
+/// A parameter or layer stream's expression (masks' are not sent).
 fn expression(frame: &FrameCall, s: StreamRef) -> Option<&str> {
+    if let StreamRef::Layer { layer, which } = s {
+        let stream = layer_streams(frame, layer)?
+            .iter()
+            .find(|x| x.which == which);
+        return Some(stream?.expression.as_ref()?.source.as_str());
+    }
     let StreamRef::Param(i) = s else {
         return None;
     };
@@ -1613,6 +1763,32 @@ pub(super) mod tests {
         }
     }
 
+    pub(in crate::aegp) fn varies(h: ae::AEGP_StreamRefH) -> bool {
+        let mut out = 7;
+        // SAFETY: a live stream and an out value, in a command.
+        assert_eq!(unsafe { is_timevarying(h, &mut out) }, ok());
+        out == 1
+    }
+
+    /// Layer 1's stream `which`, three numbers, at `seconds`.
+    pub(in crate::aegp) fn value_of(
+        which: i32,
+        mode: ae::AEGP_LTimeMode,
+        seconds: f64,
+    ) -> ae::AEGP_ThreeDVal {
+        let t = ae::A_Time {
+            value: (seconds * 1000.0) as i32,
+            scale: 1000,
+        };
+        let h = new_stream(StreamRef::Layer { layer: 1, which });
+        // SAFETY: all-zero is a value; a live stream and an out value, in a command.
+        unsafe {
+            let mut v: ae::AEGP_StreamValue2 = std::mem::zeroed();
+            assert_eq!(new_value(0, h, mode, &t, 0, &mut v), ok());
+            v.val.three_d
+        }
+    }
+
     /// A frame of an effect on layer 1 (whose position is (10, 20), keyed)
     /// with a slider keyed at 0 s (hold) and 1 s, and one closed mask.
     pub(in crate::aegp) fn with_frame<T>(f: impl FnOnce(&mut FrameCall) -> T) -> T {
@@ -1632,17 +1808,21 @@ pub(super) mod tests {
                     which: 1,
                     value: [10.0, 20.0, 0.0, 0.0],
                     animated: true,
+                    expression: None,
                 },
                 LayerStream {
                     which: 4,
                     value: [50.0, 0.0, 0.0, 0.0],
                     animated: false,
+                    expression: None,
                 },
             ],
             facts: None,
             tree: None,
             text_outlines: Vec::new(),
             nested: None,
+            definitions: Vec::new(),
+            keys: None,
         }];
         let mut pixels = [0u8; 64];
         let mut input = World {
@@ -1808,6 +1988,24 @@ pub(super) mod tests {
                 assert!(!name.is_null());
                 dispose_stream(h);
             }
+        });
+    }
+
+    /// At half resolution a point is told in its pixels, and a stream says it in the
+    /// layer's: how deep it is, too.
+    #[test]
+    fn a_points_depth_is_in_full_pixels() {
+        with_frame(|frame| {
+            // SAFETY: all-zero is a valid PF_ParamDef.
+            let mut def: ae::PF_ParamDef = unsafe { std::mem::zeroed() };
+            def.param_type = ae::PF_Param_POINT_3D;
+            (def.u.point3d_d.x_value, def.u.point3d_d.y_value) = (80.0, 22.5);
+            def.u.point3d_d.z_value = 9.0;
+            frame.when.scale = 0.5;
+            let v = param_value(&def, &frame.when, None).unwrap();
+            // SAFETY: a point's value has three numbers.
+            let p = unsafe { v.three_d };
+            assert_eq!((p.x, p.y, p.z), (160.0, 45.0, 18.0));
         });
     }
 

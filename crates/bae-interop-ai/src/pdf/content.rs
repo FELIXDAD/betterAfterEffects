@@ -4,7 +4,7 @@
 //! clipping paths and its optional-content (layer) path. `mod.rs` groups them
 //! into Illustrator layers and clip groups.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use bae_model::BezierPath;
@@ -20,10 +20,11 @@ use super::file::PdfFile;
 use super::font::Font;
 use super::lexer::{Dict, Lexer, Obj, Token};
 use crate::doc::{AiPath, AiText};
+use crate::unlike::Difference;
 
-/// Warnings without repeats.
+/// Warnings without repeats, and what of them the user is told.
 #[derive(Default)]
-pub(crate) struct Warnings(pub Vec<String>);
+pub(crate) struct Warnings(pub Vec<String>, pub BTreeSet<Difference>);
 
 impl Warnings {
     pub fn push(&mut self, msg: impl Into<String>) {
@@ -31,6 +32,11 @@ impl Warnings {
         if !self.0.contains(&msg) && self.0.len() < 200 {
             self.0.push(msg);
         }
+    }
+
+    pub fn unlike(&mut self, what: Difference, msg: impl Into<String>) {
+        self.1.insert(what);
+        self.push(msg);
     }
 }
 
@@ -616,8 +622,10 @@ impl<'a, 'f> Interp<'a, 'f> {
             Obj::Dict(mask) => {
                 gs.mask = self.soft_mask(&mask, gs, depth).map(Rc::new);
                 if gs.mask.is_none() {
-                    self.warnings
-                        .push("opacity masks are not imported (shown fully opaque)");
+                    self.warnings.unlike(
+                        Difference::OpacityMask,
+                        "opacity masks are not imported (shown fully opaque)",
+                    );
                 }
             }
             _ => gs.mask = None,
@@ -686,9 +694,10 @@ impl<'a, 'f> Interp<'a, 'f> {
                 });
                 g.stops = stops.collect();
             }
-            _ => self
-                .warnings
-                .push("an opacity mask of another shape than the gradient is left out"),
+            _ => self.warnings.unlike(
+                Difference::OpacityMask,
+                "an opacity mask of another shape than the gradient is left out",
+            ),
         }
     }
 
@@ -737,8 +746,10 @@ impl<'a, 'f> Interp<'a, 'f> {
                         return b;
                     }
                 } else {
-                    self.warnings
-                        .push("pattern fills are not imported yet (shown grey)");
+                    self.warnings.unlike(
+                        Difference::Pattern,
+                        "pattern fills are not imported yet (shown grey)",
+                    );
                 }
                 Brush::Solid([0.5, 0.5, 0.5, 1.0])
             }
@@ -775,7 +786,8 @@ impl<'a, 'f> Interp<'a, 'f> {
             let det = (lin[0] * lin[3] - lin[1] * lin[2]).abs();
             let scale = det.sqrt();
             if sx > 0.0 && sy > 0.0 && (sx / sy - 1.0).abs() > 0.01 {
-                self.warnings.push(
+                self.warnings.unlike(
+                    Difference::StretchedStroke,
                     "strokes under non-uniform scaling are approximated with a uniform width",
                 );
             }
@@ -893,9 +905,10 @@ impl<'a, 'f> Interp<'a, 'f> {
         let pdf = self.pdf;
         let kind = pdf.dict_get(&d, b"ShadingType").as_i64().unwrap_or(0);
         if !matches!(kind, 2 | 3) {
-            self.warnings.push(format!(
-                "shading type {kind} (mesh or freeform gradient) is not imported; using its first colour"
-            ));
+            self.warnings.unlike(
+                Difference::Mesh,
+                format!("shading type {kind} (mesh or freeform gradient) is not imported; using its first colour"),
+            );
         }
         let cs = ColorSpace::parse(pdf, &pdf.dict_get(&d, b"ColorSpace"), &mut self.warnings.0);
         let func = Function::parse(pdf, &pdf.dict_get(&d, b"Function"), &mut self.warnings.0);
@@ -1184,7 +1197,8 @@ impl<'a, 'f> Interp<'a, 'f> {
         for item in run.items {
             let at = item.text;
             if at.text.contains('\u{FFFD}') {
-                self.warnings.push(
+                self.warnings.unlike(
+                    Difference::Letters,
                     "some text could not be decoded from the PDF (fonts without Unicode data); use the Illustrator bridge export for exact text",
                 );
             }

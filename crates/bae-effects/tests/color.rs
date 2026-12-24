@@ -630,6 +630,66 @@ fn linked_channel_average_and_neutralizer_preserve_alpha() {
     assert_close(&a, &image, r, 0.0001, "neutral controls");
 }
 
+/// What the plug-in of AE 26.2.1 draws of five grays, 32 bits; the picked
+/// colors do nothing by themselves.
+#[test]
+fn color_neutralizer_draws_what_ae_does() {
+    let Some(gpu) = context() else { return };
+    let grays = [0.1005, 0.2505, 0.5005, 0.7005, 0.9005];
+    let rect = IRect::from_size(5, 1);
+    let input = Pixels::new(rect, |x, _| {
+        let v = grays[x as usize];
+        [v, v, v, 1.0]
+    });
+    let f = |id, v: f64| (id, Value::Float(v));
+    #[rustfmt::skip]
+    let cases = [
+        (vec![f(3, 60.), f(10, 80.), f(17, -40.)],
+            [[0.2656, 0.0389, -0.003], [0.2835, 0.3342, 0.1338], [0.3672, 0.7672, 0.3672], [0.6376, 0.8967, 0.5672], [0.9462, 0.9881, 0.7672]]),
+        (vec![f(3, 60.), f(10, 80.), f(20, 25.)],
+            [[0.2243, 0.0543, 0.0229], [0.2753, 0.3133, 0.163], [0.4005, 0.7005, 0.4005], [0.6357, 0.83, 0.6357], [0.89, 0.9215, 0.89]]),
+        (vec![f(9, 100.), f(19, 50.)],
+            [[0.1176, 0.092, 0.092], [0.3966, 0.1774, 0.1774], [0.8338, 0.3338, 0.3338], [0.9025, 0.5995, 0.5995], [0.9176, 0.892, 0.892]]),
+        (vec![f(15, 100.), f(19, 100.)],
+            [[0.1005; 3], [0.2505; 3], [0.5005; 3], [0.7755, 0.663, 0.663], [0.9815, 0.86, 0.86]]),
+        (vec![f(3, 100.), f(23, 20.), f(24, 90.), f(19, 50.)],
+            [[0.2516, 0.025, 0.025], [0.5141, 0.1187, 0.1187], [0.5194, 0.491, 0.491], [0.7005; 3], [0.9005; 3]]),
+        (vec![(1, color([1., 0., 0., 1.])), (7, color([0., 0.5, 1., 1.]))], grays.map(|v| [v; 3])),
+    ];
+    for (params, want) in cases {
+        let fx = builtin("CS Color Neutralizer");
+        let got = run(&gpu, F32, fx, params.clone(), &input, rect, 1.0);
+        for (x, want) in want.iter().enumerate() {
+            let got = got.get(x as i32, 0);
+            let off = (0..3).map(|c| (got[c] - want[c]).abs());
+            let off = off.fold(0.0, f32::max);
+            assert!(off < 6e-4, "{params:?} at {x}: {got:?}, AE {want:?}");
+        }
+    }
+}
+
+/// The sliders AE sets for a picked color: [51, 102, 204] and [200, 180, 160].
+#[test]
+fn a_picked_color_is_three_sliders() {
+    let pick = |rgb: [f64; 3]| [rgb[0] / 255., rgb[1] / 255., rgb[2] / 255., 1.0];
+    let name = "CS Color Neutralizer";
+    let near = |id, rgb, want: [(u32, f64); 3]| {
+        let got = bae_effects::picked_sliders(name, id, pick(rgb)).unwrap();
+        for (got, want) in got.iter().zip(want) {
+            assert!(got.0 == want.0 && (got.1 - want.1).abs() < 1e-4, "{got:?}");
+        }
+    };
+    near(1, [51., 102., 204.], [(3, 40.), (4, 10.), (5, -50.)]);
+    near(7, [255., 0., 0.], [(9, -100.), (10, 50.), (11, 50.)]);
+    near(
+        13,
+        [200., 180., 160.],
+        [(15, -11.76471), (16, 0.), (17, 11.76471)],
+    );
+    assert!(bae_effects::picked_sliders(name, 3, [0.0; 4]).is_none());
+    assert!(bae_effects::picked_sliders("ADBE Tint", 1, [0.0; 4]).is_none());
+}
+
 #[test]
 fn color_stabilizer_restores_the_pivot_frame_levels() {
     let Some(gpu) = context() else {

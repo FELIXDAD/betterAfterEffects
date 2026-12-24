@@ -428,6 +428,24 @@ impl bae_render::graph::CompFrames for SampledFrames<'_> {
     fn layer_facts(&self, layer: &bae_model::PrimPath) -> Option<bae_render::effect::LayerFacts> {
         self.inner.layer_facts(layer)
     }
+    fn layer_curves(&self, layer: &bae_model::PrimPath) -> Option<bae_render::effect::LayerCurves> {
+        self.inner.layer_curves(layer)
+    }
+    fn comp_sound(
+        &self,
+        layer: &bae_model::PrimPath,
+        known: Option<&Arc<bae_render::effect::CompSound>>,
+    ) -> Option<Arc<bae_render::effect::CompSound>> {
+        self.inner.comp_sound(layer, known)
+    }
+    fn expressed(
+        &mut self,
+        layer: &bae_model::PrimPath,
+        attr: &str,
+        time: Time,
+    ) -> Option<bae_model::Value> {
+        self.inner.expressed(layer, attr, time)
+    }
     fn layer_tree(
         &self,
         layer: &bae_model::PrimPath,
@@ -575,6 +593,8 @@ pub(crate) struct GpuPreview {
     presence: Presence,
     /// What the last live request was made from.
     live_sent: Option<LiveRequest>,
+    /// The layers the last [`GpuPreview::frame_alone`] was of.
+    alone: Option<Vec<bae_anim::EvaluatedLayer>>,
     /// The viewer is editing (a drag, a nudge, text being typed): frames
     /// render on the live thread like value drags. `Some(true)`: this frame
     /// had input, so the edit may have changed. Set before each
@@ -693,6 +713,7 @@ impl GpuPreview {
             slower: std::time::Duration::ZERO,
             presence: Presence::default(),
             live_sent: None,
+            alone: None,
             live_edit: None,
             edit_overrides: Vec::new(),
             live_texture: None,
@@ -898,6 +919,22 @@ impl GpuPreview {
             camera,
             measure_layer_times,
         )
+    }
+
+    /// [`GpuPreview::frame`] of a layer on its own, made of a comp of `stage`: which
+    /// layer, with which effects, the project does not say.
+    pub(crate) fn frame_alone(
+        &mut self,
+        resources: &Resources,
+        stage: &Stage,
+        one: &EvaluatedComp,
+        resolution: [u32; 2],
+    ) -> Option<PreviewImage> {
+        if self.alone.as_ref() != Some(&one.layers) {
+            self.alone = Some(one.layers.clone());
+            self.live_sent = None;
+        }
+        self.frame(resources, stage, one, resolution, None, false)
     }
 
     /// [`GpuPreview::frame`] of a shared evaluation: a frame rendered on the

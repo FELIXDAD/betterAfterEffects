@@ -252,10 +252,66 @@ impl TargetEffect for Sampled {
     }
 }
 
+/// One that draws in space, seen by the comp's camera ([`super::comp_view`]): in the slots
+/// from [`VIEW`], which are empty when it has a view of its own.
+pub(crate) struct Viewed(pub Sampled);
+
+/// (Of no parameter of theirs.)
+const VIEW: usize = 40;
+
+impl Effect for Viewed {
+    fn def(&self) -> &EffectDef {
+        self.0.def()
+    }
+    /// The comp's camera (it keys the cache).
+    fn uses_scene(&self, _: &EffectParams<'_>) -> bool {
+        true
+    }
+    fn input_roi(&self, p: &EffectParams<'_>, roi: IRect) -> IRect {
+        self.0.input_roi(p, roi)
+    }
+    fn output_bounds(&self, p: &EffectParams<'_>, input: IRect) -> IRect {
+        self.0.output_bounds(p, input)
+    }
+    fn render(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        p: &EffectParams<'_>,
+        input: &GpuImage,
+        roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        self.encode(ctx, p, input, roi)
+    }
+}
+
+impl TargetEffect for Viewed {
+    fn encode(
+        &self,
+        target: &mut dyn EffectTarget,
+        p: &EffectParams<'_>,
+        input: &GpuImage,
+        roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        if roi.is_empty() {
+            return Ok(input.clone());
+        }
+        let s = &self.0;
+        let v = Params::new(&s.def, p);
+        let write = |u: &mut UniformWriter, header: usize| {
+            u.u32(STORE, p.store() as u32);
+            for (i, row) in super::comp_view::rows(p).iter().flatten().enumerate() {
+                u.f32s(header + (VIEW + i) * 16, row);
+            }
+        };
+        s.shader
+            .dispatch_at("main", target, v, roi, input, [], [s.mode, 0], write)
+    }
+}
+
 /// The CC effects whose surface is another layer's Property (control 3): the first
 /// input arrives as that, on all of the layer and under Softness (control 4), for its
-/// slopes to be found in one pass ([`super::cc_map`]).
-pub(crate) struct Bumped(pub Sampled);
+/// slopes to be found in one pass ([`super::cc_map`]); whether in whole numbers.
+pub(crate) struct Bumped(pub Sampled, pub bool);
 
 impl Effect for Bumped {
     fn def(&self) -> &EffectDef {
@@ -311,6 +367,7 @@ impl TargetEffect for Bumped {
                 let property = cc_map::Property {
                     index: v.popup(3) as u32,
                     surface: true,
+                    whole: self.1,
                 };
                 cc_map::cc_map(target, p, input, &b, property, v.f(4))
             })

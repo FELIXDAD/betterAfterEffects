@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use bae_aex_host::ipc::{
     Animation, CompInfo, CompLayer, Depth, Dialog, DialogAction, FrameContext, FrameTime, IDENTITY,
     Kept, LayerFacts, LayerInfo, LayerKind, LayerTime, MaskPath, ParamControls, ParamCurve,
-    ParamKey, ParamKeys, Rect, SourceItem, StreamNode,
+    ParamKey, ParamKeys, Rect, SourceItem,
 };
 use bae_aex_host::params::{ParamDescriptor, ParamKind, ParamValue, PopupChoice};
 use bae_aex_host::ui::{HANDLES, Interface, Modifiers, Over, UiAnswer, UiEvent, UiEventKind};
@@ -235,7 +235,7 @@ fn drawn([w, h]: [u32; 2], depth: Depth, time: f64, other: bool) -> Vec<u8> {
 }
 
 /// The two layers of the comp, as AEGP's suites see them.
-fn comp_layers(match_name: &str) -> Vec<CompLayer> {
+pub(crate) fn comp_layers(match_name: &str) -> Vec<CompLayer> {
     let of = |id: u32, name: &str| CompLayer {
         id,
         start: 0.0,
@@ -272,9 +272,11 @@ fn comp_layers(match_name: &str) -> Vec<CompLayer> {
             }),
             ..LayerFacts::default()
         }),
-        tree: Some(StreamNode::default()),
+        tree: Some(Default::default()),
         text_outlines: Vec::new(),
         nested: None,
+        definitions: Vec::new(),
+        keys: None,
     };
     vec![of(1, "layer"), of(OTHER, "other")]
 }

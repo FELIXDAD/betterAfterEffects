@@ -94,7 +94,7 @@ fn liquify_tool_opens_the_viewer_and_a_stroke_undoes_once() {
     settle(&mut h);
     let start = std::time::Instant::now();
     let mut changed_pixels = 0;
-    while start.elapsed().as_secs() < 10 {
+    while start.elapsed() < PATIENCE {
         frame(&mut h);
         let live = views.get(held.id).unwrap();
         // The viewport normally paints into the existing texture.
@@ -135,7 +135,7 @@ fn liquify_tool_opens_the_viewer_and_a_stroke_undoes_once() {
             .and_then(|v| Mesh::from_value(&v))
     };
     let start = std::time::Instant::now();
-    while mesh(&h).is_none() && start.elapsed().as_secs() < 10 {
+    while mesh(&h).is_none() && start.elapsed() < PATIENCE {
         frame(&mut h);
     }
     assert!(mesh(&h).unwrap().reach() > 0.);
