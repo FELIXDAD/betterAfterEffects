@@ -1,0 +1,22 @@
+name: tmp win test
+on: { push: { branches: ['tmp/win-test-*'] } }
+permissions: { contents: write }
+env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: 0 }
+jobs:
+  one:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: rustup toolchain install || rustup show
+      - run: cargo build --locked -p bae && ./target/debug/bae.exe --bake-fxc baked-new
+      - run: git checkout -q -f 0a393607941e34103847f909c738ec7c6526101a && cargo build --locked -p bae && ./target/debug/bae.exe --bake-fxc baked-old
+        if: always()
+      - if: always()
+        run: |
+          for d in new old; do (cd baked-$d && find . -name '*.dxbc' | sort) > $d.txt || true; done
+          mkdir said && (echo "${{ job.status }}, run ${{ github.run_id }}"; wc -l new.txt old.txt; echo "only in one of them:"; diff old.txt new.txt | grep -c '^[<>]'; diff old.txt new.txt | head -20) > said/result.txt; cd said && git init -q -b said
+          git add result.txt && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "tmp: result of fxc2"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" said:refs/heads/tmp/result-fxc2
