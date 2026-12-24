@@ -224,7 +224,22 @@ pub fn layout_layer(fonts: &mut FontSystem, layer: &EvaluatedLayer) -> TextLayou
 
 /// The layout of a layer's text with its animators and Path Options.
 pub(crate) fn layout_source(fonts: &mut FontSystem, text: &bae_anim::SourceText<'_>) -> TextLayout {
-    let mut layout = crate::animator::layout_anchored(fonts, text.doc, text.animators, text.anchor);
+    // Force Alignment spreads the characters from the start of the path: an
+    // animator's Tracking goes on from there too, whatever the paragraph's
+    // alignment (AE 26.2.1).
+    let forced = text
+        .path
+        .is_some_and(|(_, options)| options.force_alignment);
+    let left = (forced && text.doc.box_size.is_none()).then(|| {
+        let mut doc = text.doc.clone();
+        doc.paragraph.justification = "left".into();
+        for run in &mut doc.paragraphs {
+            run.style.justification = "left".into();
+        }
+        doc
+    });
+    let doc = left.as_ref().unwrap_or(text.doc);
+    let mut layout = crate::animator::layout_anchored(fonts, doc, text.animators, text.anchor);
     // Text on a path (AE: Path Options with a mask chosen).
     if let Some((path, options)) = text.path {
         let justification = &text.doc.paragraph.justification;
@@ -263,5 +278,63 @@ mod tests {
         // The second "i" sits further right than the first.
         let x = |c: &CharOutline| kurbo::Shape::bounding_box(&c.path).x0;
         assert!(x(&chars[2]) > x(&chars[1]) && x(&chars[1]) > x(&chars[0]));
+    }
+
+    /// Six bars on a circle with Force Alignment and an animator's Tracking of
+    /// 100: where AE 26.2.1 has them, in degrees from the top, whether the
+    /// paragraph is aligned left or centered.
+    #[test]
+    fn forced_text_is_spread_from_the_start_of_the_path() {
+        use bae_model::{PrimPath, PrimType, Value};
+        let mut fonts = FontSystem::new();
+        let animator = bae_anim::EvaluatedPrim {
+            path: PrimPath::new("/a").unwrap(),
+            prim_type: Some(PrimType::TEXT_ANIMATOR),
+            attrs: [("animator:tracking".to_owned(), Value::Float(100.0))]
+                .into_iter()
+                .collect(),
+            children: Vec::new().into(),
+        };
+        let (r, k) = (180.0, 180.0 * 0.5523);
+        let circle = bae_model::BezierPath {
+            vertices: vec![[0.0, -r], [-r, 0.0], [0.0, r], [r, 0.0]],
+            in_tangents: vec![[k, 0.0], [0.0, -k], [-k, 0.0], [0.0, k]],
+            out_tangents: vec![[-k, 0.0], [0.0, k], [k, 0.0], [0.0, -k]],
+            closed: true,
+            feather: vec![],
+        };
+        let options = bae_anim::TextPathOptions {
+            mask: PrimPath::new("/m").unwrap(),
+            reverse: false,
+            perpendicular: true,
+            force_alignment: true,
+            first_margin: 0.0,
+            last_margin: 0.0,
+        };
+        for justification in ["left", "center", "right"] {
+            let mut doc = bae_model::TextDocument::new("||||||", "ArialMT", 60.0);
+            doc.paragraph.justification = justification.into();
+            let layout = layout_source(
+                &mut fonts,
+                &bae_anim::SourceText {
+                    doc: &doc,
+                    animators: std::slice::from_ref(&animator),
+                    anchor: Default::default(),
+                    path: Some((&circle, &options)),
+                },
+            );
+            if layout.is_empty() {
+                return; // no font here
+            }
+            let mut at: Vec<f64> = char_outlines(&layout)
+                .iter()
+                .map(|c| kurbo::Shape::bounding_box(&c.path).center())
+                .map(|c| (-c.x).atan2(-c.y).to_degrees().rem_euclid(360.0))
+                .collect();
+            at.sort_by(f64::total_cmp);
+            let ae = [0.7, 54.9, 104.3, 158.4, 207.8, 311.3];
+            let near = at.iter().zip(ae).all(|(a, b)| (a - b).abs() < 0.6);
+            assert!(at.len() == 6 && near, "{justification}: {at:?}, AE {ae:?}");
+        }
     }
 }
