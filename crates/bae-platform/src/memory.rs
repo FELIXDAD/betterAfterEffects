@@ -10,6 +10,17 @@ pub fn total_bytes() -> Option<u64> {
 
 pub use platform::{available_bytes, resident_bytes, under_pressure};
 
+/// Memory the system can give to a program that needs it for a moment: on macOS programs'
+/// memory that has not been used for a while too, which it compresses then
+/// ([`available_bytes`] leaves that out: what is to be kept, as the preview's frames, goes by
+/// that).
+pub fn reclaimable_bytes() -> Option<u64> {
+    #[cfg(target_os = "macos")]
+    return platform::reclaimable_bytes();
+    #[cfg(not(target_os = "macos"))]
+    available_bytes()
+}
+
 /// Memory of its own that all programs together hold of the graphics card, of the one
 /// that has most in use: Windows' counter, as the Task Manager shows it. (DXGI's
 /// budget does not say it: 15.2 GB of a card of 16 of which others held 12.5.)
@@ -230,6 +241,17 @@ mod platform {
     /// Memory the system can give out without compressing or swapping anything
     /// ([`available_pages`]).
     pub fn available_bytes() -> Option<u64> {
+        let (stats, page) = statistics()?;
+        Some(available_pages(&stats) * page)
+    }
+
+    pub fn reclaimable_bytes() -> Option<u64> {
+        let (stats, page) = statistics()?;
+        Some(reclaimable_pages(&stats) * page)
+    }
+
+    /// The system's memory statistics, and the size of a page.
+    fn statistics() -> Option<(libc::vm_statistics64, u64)> {
         let mut stats = MaybeUninit::<libc::vm_statistics64>::uninit();
         let mut count = libc::HOST_VM_INFO64_COUNT;
         // SAFETY: the flavor, buffer type and count agree; the host port of
@@ -251,7 +273,7 @@ mod platform {
         let stats = unsafe { stats.assume_init() };
         // SAFETY: vm_page_size is set by the system before main.
         let page = unsafe { libc::vm_page_size } as u64;
-        Some(available_pages(&stats) * page)
+        Some((stats, page))
     }
 
     /// Free pages, those that hold files and those their programs let go
@@ -265,6 +287,13 @@ mod platform {
             .external_page_count
             .saturating_sub(stats.speculative_count);
         u64::from(stats.free_count) + u64::from(files) + u64::from(stats.purgeable_count)
+    }
+
+    /// Free pages, inactive ones and purgeable ones.
+    pub(super) fn reclaimable_pages(stats: &libc::vm_statistics64) -> u64 {
+        u64::from(stats.free_count)
+            + u64::from(stats.inactive_count)
+            + u64::from(stats.purgeable_count)
     }
 
     /// Whether the system says memory is short: its memory pressure level
@@ -399,10 +428,15 @@ mod tests {
         );
         let available = super::platform::available_pages(&stats);
         assert_eq!(available, 102_203 + 332_127 + 6_110);
+        let reclaimable = super::platform::reclaimable_pages(&stats);
+        assert_eq!(reclaimable, 102_203 + 55_218 + 257_931 + 6_110);
 
         stats.internal_page_count += 500_000;
         stats.inactive_count += 500_000;
         assert_eq!(super::platform::available_pages(&stats), available);
+        // Which is there for who needs it for a moment.
+        let more = super::platform::reclaimable_pages(&stats);
+        assert_eq!(more, reclaimable + 500_000);
     }
 
     #[test]

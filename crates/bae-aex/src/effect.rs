@@ -420,7 +420,7 @@ fn warm_up_threads(available: Option<u64>) -> usize {
 /// The system has [`WARM_UP_ROOM`] free for another runner (or does not
 /// tell).
 fn room_for_runner() -> bool {
-    bae_platform::memory::available_bytes().is_none_or(|free| free >= WARM_UP_ROOM)
+    free_for_runners().is_none_or(|free| free >= WARM_UP_ROOM)
 }
 
 /// Warms the queued plug-ins' runners up, one after another on each of up
@@ -431,7 +431,7 @@ fn warm_up_queued() {
     loop {
         let next = {
             let mut queue = WARM_UP_QUEUE.lock();
-            let allowed = warm_up_threads(bae_platform::memory::available_bytes());
+            let allowed = warm_up_threads(free_for_runners());
             if queue.plugins.is_empty() || queue.running > allowed {
                 queue.running -= 1;
                 return;
@@ -736,13 +736,31 @@ fn own_runners_hold() -> u64 {
 /// any runner takes some, for measurements and tests.
 pub const FREE_ENV: &str = "BAE_AEX_FREE";
 
+/// The memory the system has for plug-ins' runners. They need it while they work on a
+/// frame: programs' memory that lies idle is there for them, unlike for the preview's
+/// frames, which stay. (Without it a Mac with 16 GB whose preview is full has 2 to 3 GB,
+/// and every plug-in rendered in one runner.)
+fn free_for_runners() -> Option<u64> {
+    use bae_platform::memory::{available_bytes, reclaimable_bytes};
+    Some(for_runners(available_bytes()?, reclaimable_bytes()?))
+}
+
+/// Of `reclaimable` memory, of which `available` needs nothing to be compressed: no more
+/// than that once it is less than [`LEFT_AT_WORK`].
+fn for_runners(available: u64, reclaimable: u64) -> u64 {
+    match available < LEFT_AT_WORK {
+        true => available,
+        false => reclaimable.max(available),
+    }
+}
+
 /// The memory the system has free.
 fn free_memory() -> Option<u64> {
     use std::sync::atomic::Ordering::Relaxed;
     static SET: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
     let set = SET.get_or_init(|| Some(std::env::var(FREE_ENV).ok()?.parse::<u64>().ok()? << 20));
     let Some(set) = set else {
-        return bae_platform::memory::available_bytes();
+        return free_for_runners();
     };
     let own = plugins_open().iter().map(|p| p.rests.load(Relaxed)).sum();
     let ahead = |r: &AheadRunner| bae_platform::process::memory_of_pid(r.pid.load(Relaxed));
@@ -1090,8 +1108,7 @@ impl Plugin {
         }
         let mut queue = WARM_UP_QUEUE.lock();
         queue.plugins.push((Arc::downgrade(self), warm()));
-        let threads = warm_up_threads(bae_platform::memory::available_bytes())
-            .min(queue.running + queue.plugins.len());
+        let threads = warm_up_threads(free_for_runners()).min(queue.running + queue.plugins.len());
         while queue.running < threads {
             match std::thread::Builder::new()
                 .name("bae-aex-warm-up".into())
@@ -2768,7 +2785,7 @@ impl AexEffect {
         }
         let meta: Vec<OtherFrame> = others.iter().map(|(o, _)| *o).collect();
         let layout = FrameLayout::new(&frame, &meta);
-        if let Some(why) = too_large(layout.len, bae_platform::memory::available_bytes()) {
+        if let Some(why) = too_large(layout.len, free_for_runners()) {
             return Err(why);
         }
         let mut context = self.context(params);
@@ -3853,6 +3870,22 @@ mod tests {
         let work = |free, others: u64| room_at_work(3300 * mb, Some(free), others * (2700 * mb));
         assert_eq!([work(7 * gb, 1), work(6400 * mb, 2)], [1, 0]);
         assert_eq!(few_of(3300 * mb, 6500 * mb), 1);
+    }
+
+    /// A preview that filled the memory it may have leaves plug-ins their runners, until
+    /// next to nothing is left.
+    #[test]
+    fn a_full_preview_leaves_room_for_runners() {
+        let (mb, gb) = (1u64 << 20, 1u64 << 30);
+        let runners = |available, reclaimable| {
+            let free = for_runners(available, reclaimable);
+            room_for(590 * mb, Some(free), 590 * mb, 2 * gb, 2)
+        };
+        // (As a Mac with 16 GB said, playing 4K.)
+        assert_eq!(runners(2600 * mb, 5100 * mb), 2);
+        assert_eq!(runners(900 * mb, 5100 * mb), 0);
+        // Windows says the same twice.
+        assert_eq!(for_runners(7 * gb, 7 * gb), 7 * gb);
     }
 
     /// A plug-in starts only as many runners to render ahead as the memory
