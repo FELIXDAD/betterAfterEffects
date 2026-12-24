@@ -79,6 +79,8 @@ impl Document {
             );
         }
         let mut anew = false;
+        // The file as it is opened again, where it is another one.
+        let mut back = None;
         let mut bytes = match source {
             Some(prev)
                 if prev.model.prims == model.prims
@@ -95,10 +97,13 @@ impl Document {
                 let edited = source.and_then(|prev| {
                     let edited = aep::encode_edits(&prev.bytes, &prev.model, &model, &effects);
                     let whole = edited.map_err(|e| e.to_string()).and_then(|bytes| {
-                        match aep::missing(&model, &bytes, true) {
-                            Some(missing) => Err(format!("{missing:?}")),
-                            None => Ok(bytes),
-                        }
+                        let read = aep::ReadBack::of(&bytes);
+                        let read = read.and_then(|back| match back.missing(&model, true) {
+                            Some(missing) => Err(missing),
+                            None => Ok(back),
+                        });
+                        let read = read.map_err(|missing| format!("{missing:?}"))?;
+                        Ok((bytes, read))
                     });
                     whole
                         .inspect_err(|e| {
@@ -117,7 +122,10 @@ impl Document {
                     }
                 }
                 match edited {
-                    Some(bytes) => bytes,
+                    Some((bytes, read)) => {
+                        back = Some(read);
+                        bytes
+                    }
                     None => {
                         anew = source.is_some();
                         let left;
@@ -130,17 +138,23 @@ impl Document {
                         let bytes = aep::encode(model, &effects)?;
                         // Nothing is replaced by a file that lacks a comp, a
                         // layer, an effect, a mask or a shape.
-                        if let Some(missing) = aep::missing(model, &bytes, false) {
+                        let read = aep::ReadBack::of(&bytes);
+                        let whole = read.and_then(|back| match back.missing(model, false) {
+                            Some(missing) => Err(missing),
+                            None => Ok(back),
+                        });
+                        if let Err(missing) = &whole {
                             tracing::error!("not all of it is in the AE file: {missing:?}");
                             let text = tr("Not all of the project would be in the AE file, so it was not saved ({what}). Save it as a .bae project.")
-                                .replace("{what}", &missing_text(&missing));
+                                .replace("{what}", &missing_text(missing));
                             return Err(AeRefused {
                                 text,
                                 without: false,
                             }
                             .into());
                         }
-                        if let Some(missing) = aep::missing(model, &bytes, true) {
+                        back = whole.ok();
+                        if let Some(missing) = back.as_ref().and_then(|b| b.missing(model, true)) {
                             tracing::error!("not all keyframes are in the AE file: {missing:?}");
                             notes.push(
                                 tr("Saved, but some keyframes are not in the AE file ({what}). Save a .bae project too, to keep them.")
@@ -165,6 +179,9 @@ impl Document {
         };
         if let Some(found) = found {
             bytes = found;
+        }
+        if let Some(back) = back {
+            bytes = back.with_path_names(&model, bytes);
         }
         let expected = source
             .filter(|s| same_path(&s.path, path))
@@ -642,6 +659,113 @@ mod tests {
         doc.save_as(&bae).unwrap();
         assert_eq!(doc.location(), Some(bae.as_path()));
         assert!(doc.origin().is_none());
+    }
+
+    /// What is random starts from a layer's path: after an `.aep` was saved and
+    /// opened the paths are what they were, though the names shown would make other
+    /// ones (BAE's Chinese default names, a layer that was renamed, a name with
+    /// brackets), and what refers to them does.
+    #[test]
+    fn a_saved_aep_opens_with_the_same_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let aep = dir.path().join("Names.aep");
+        let mut doc = Document::new(None);
+        bae_motion::register_commands(&mut doc.commands);
+        let run = |doc: &mut Document, command: &str, args: serde_json::Value| {
+            let done = doc.run(&Invocation::with_params(command, args));
+            assert!(matches!(done, Outcome::Changed), "{command}");
+        };
+        let name = |path: &str, name: &str| json!({"path":path,"attr":"name","value":{"type":"string","value":name}});
+        run(
+            &mut doc,
+            "comp.create",
+            json!({"name":"合成 1","width":320,"height":180,"fps":25}),
+        );
+        for layer in ["形状图层 1", "Tile", "A & <B>", "Plain", "Plain"] {
+            run(
+                &mut doc,
+                "layer.create",
+                json!({"comp":"/comps/Comp_1","kind":"solid","name":layer,"size":[80,60],"color":[1.,0.25,0.,1.]}),
+            );
+        }
+        let layers = "/comps/Comp_1/layers";
+        // (A mask that moves at random: as an effect, it is told by its place.)
+        run(
+            &mut doc,
+            "mask.create",
+            json!({"layer":format!("{layers}/Shape_Layer_1"),"kind":"rect","size":[40,30],"position":[40,30]}),
+        );
+        let mask = format!("{layers}/Shape_Layer_1/masks/Mask_1");
+        run(
+            &mut doc,
+            "attr.set_expression",
+            json!({"path":mask,"attr":"opacity","source":"wiggle(2, 30)"}),
+        );
+        run(&mut doc, "attr.set", name(&mask, "Edge (soft)"));
+        run(
+            &mut doc,
+            "attr.set",
+            name(&format!("{layers}/Tile"), "Title"),
+        );
+        run(
+            &mut doc,
+            "layer.set_parent",
+            json!({"layers":[format!("{layers}/Tile")],"parent":format!("{layers}/Shape_Layer_1")}),
+        );
+        let paths = |doc: &Document| -> Vec<String> {
+            let all = doc.stage().traverse().into_iter();
+            all.map(|p| p.to_string())
+                .filter(|p| p.starts_with("/comps/"))
+                .collect()
+        };
+        let parent = |doc: &Document, layer: &str| {
+            let layer = bae_model::PrimPath::new(layer).unwrap();
+            let parent = bae_motion::query::attr_spec(doc.stage(), &layer, "parent");
+            parent.unwrap().value.clone()
+        };
+        let list = |file: &Path| {
+            let file = std::fs::read(file).unwrap();
+            String::from_utf8_lossy(&file)
+                .matches("<bae:paths>")
+                .count()
+        };
+        let (was, whose) = (paths(&doc), parent(&doc, &format!("{layers}/Tile")));
+        doc.save_as(&aep).unwrap();
+        assert_eq!(list(&aep), 1);
+        doc.open(&aep).unwrap();
+        assert_eq!(paths(&doc), was);
+        assert_eq!(parent(&doc, &format!("{layers}/Tile")), whose);
+
+        // Changed, and saved into that file.
+        let plain = format!("{layers}/Plain");
+        run(&mut doc, "attr.set", name(&plain, "Title"));
+        doc.save().unwrap();
+        assert_eq!(list(&aep), 1);
+        doc.open(&aep).unwrap();
+        assert_eq!(paths(&doc), was);
+        assert_eq!(parent(&doc, &format!("{layers}/Tile")), whose);
+        // With names that make the same paths there is no list. (Of two layers with
+        // one name the upper is read first: they would change places.)
+        for (layer, now) in [
+            ("Shape_Layer_1", "Shape Layer 1"),
+            ("Tile", "Tile"),
+            ("Plain", "Plain"),
+        ] {
+            run(
+                &mut doc,
+                "attr.set",
+                name(&format!("{layers}/{layer}"), now),
+            );
+        }
+        run(&mut doc, "attr.set", name("/comps/Comp_1", "Comp 1"));
+        run(&mut doc, "attr.set", name(&mask, "Mask 1"));
+        run(
+            &mut doc,
+            "layer.delete",
+            json!({"layers":[format!("{layers}/A____B_"), format!("{layers}/Plain_2")]}),
+        );
+        doc.save().unwrap();
+        assert_eq!(list(&aep), 0);
     }
 
     /// After Effects finds a font by its PostScript name. A project of BAE

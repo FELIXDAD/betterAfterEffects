@@ -71,6 +71,7 @@ mod preview_properties;
 mod preview_switches;
 mod project_playback;
 mod project_preferences;
+mod random_projects;
 #[cfg(target_os = "macos")]
 mod release_001;
 mod render_autosave;
