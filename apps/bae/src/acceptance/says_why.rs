@@ -73,21 +73,23 @@ fn what_is_missing_is_said() {
     assert_eq!(h.state().layers().len(), 2);
 }
 
+/// A layer that is locked is not selected any more, as in AE.
 #[test]
-fn a_locked_layer_is_said_to_be_locked() {
+fn a_locked_layer_has_to_be_unlocked_and_selected() {
     let mut h = gui();
     comp_with(&mut h, &["motion.layer.new.solid"]);
     let layers = h.state().layers();
     select(&h, &layers);
     let lock = serde_json::json!({ "switch": "locked" });
-    assert_eq!(said(&mut h, "motion.layer.switch", lock.clone()), "");
-    let locked = "The selected layers are locked. Unlock them first.";
-    for id in ["motion.duplicate", "motion.split", "edit.copy"] {
-        assert_eq!(plain(&mut h, id), locked, "{id}");
-    }
-    assert_eq!(h.state().layers().len(), 1);
-    // The lock itself works on them.
     assert_eq!(said(&mut h, "motion.layer.switch", lock), "");
+    for id in ["motion.duplicate", "motion.split"] {
+        assert_eq!(plain(&mut h, id), "Select a layer first.", "{id}");
+    }
+    let nothing = "Nothing is selected that can be copied.";
+    assert_eq!(plain(&mut h, "edit.copy"), nothing);
+    assert_eq!(h.state().layers().len(), 1);
+    assert_eq!(plain(&mut h, "motion.layer.unlock_all_layers"), "");
+    select(&h, &layers);
     assert_eq!(plain(&mut h, "motion.duplicate"), "");
     assert_eq!(h.state().layers().len(), 2);
 }

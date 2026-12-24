@@ -26,6 +26,11 @@ fn at(out: &serde_json::Value, key: &str) -> PrimPath {
 impl Scene {
     fn new() -> Self {
         let mut h = Harness::new();
+        let mut app = AppBuilder::new();
+        app.add_module(bae_effects::EffectsModule);
+        let mut app = app.build();
+        let defs = app.registry::<bae_model::EffectDef>();
+        bae_motion::effect::register_effect_commands(&mut h.reg, defs);
         let (comp, solid, shape) = h.comp_with_layers();
         let text = json!({"comp": comp, "kind": "text", "text": "Hello"});
         let text = at(&h.run("layer.create", text), "path");
@@ -72,8 +77,8 @@ impl Scene {
             move |s: &mut Session| s.selected_props = vec![(p.clone(), a.to_owned())]
         };
         let layers = |l: Vec<PrimPath>| move |s: &mut Session| s.selected_layers = l.clone();
-        let effect = self.first(&self.solid, "effects");
-        let mask = self.first(&self.solid, "masks");
+        let effect = bae_motion::effect::effects_of(&self.h.stage, &self.solid)[0].clone();
+        let mask = crate::props::masks_of(&self.h.stage, &self.solid)[0].clone();
         let content = self.first(&self.shape, "contents");
         let animator =
             bae_motion::text_animators::animators_of(&self.h.stage, &self.text)[0].clone();
@@ -204,10 +209,8 @@ fn nothing_is_stopped_that_would_have_done_something() {
         }
     }
     assert!(stopped > 1000, "{stopped}");
-    let shown: Vec<&String> = wrong.iter().take(60).collect();
-    assert!(
-        wrong.is_empty(),
-        "{} are stopped wrongly: {shown:#?}",
-        wrong.len()
-    );
+    for what in &wrong {
+        println!("DBG stopped wrongly: {what}");
+    }
+    assert_eq!(wrong.len(), 0);
 }
