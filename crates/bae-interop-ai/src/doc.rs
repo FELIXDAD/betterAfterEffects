@@ -235,6 +235,8 @@ pub struct AiImage {
     pub clips: Vec<Vec<BezierPath>>,
     /// Its pixels are still to be drawn: this again and again.
     pub tile: Option<Arc<AiTile>>,
+    /// A pattern in which something would blend with what is below it.
+    pub blends: bool,
 }
 
 /// The piece a pattern repeats.

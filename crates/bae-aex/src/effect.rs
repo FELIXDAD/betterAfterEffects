@@ -220,6 +220,8 @@ struct AheadFrame {
     values: Vec<ParamValue>,
     /// The [`Kept::id`] it was rendered with.
     kept: u64,
+    /// The layer's masks it was rendered with.
+    masks: Vec<MaskPath>,
     frame: Frame,
     /// What it covers, in layer pixels at the render scale.
     output: IRect,
@@ -1691,6 +1693,7 @@ impl AexEffect {
             kept: Self::kept(params),
             shutter: (params.motion_blur).then_some([params.shutter_angle, params.shutter_phase]),
             sounds: Vec::new(),
+            ahead: false,
         }
     }
 
@@ -2376,7 +2379,13 @@ impl AexEffect {
                 (frames, frame_memory),
                 p.seed,
                 Self::at(&p),
-                (self.comp(&p, false), self.context(&p)),
+                (
+                    self.comp(&p, false),
+                    FrameContext {
+                        ahead: true,
+                        ..self.context(&p)
+                    },
+                ),
             ));
         }
         if started.is_empty() {
@@ -2399,7 +2408,7 @@ impl AexEffect {
         {
             frames.deliver(ctx.gpu, frame_memory, 0..layout.output.start)?;
             let job_values = values.clone();
-            let kept = context.kept.id;
+            let (kept, masks) = (context.kept.id, context.masks.clone());
             let job = std::thread::spawn(move || {
                 let result = runner
                     .render_in_place(seed, at, &job_values, frame, &[], &comp, &context)
@@ -2413,6 +2422,7 @@ impl AexEffect {
                 time: t,
                 values,
                 kept,
+                masks,
                 frame,
                 output: out,
                 at: layout.output.start as u64,
@@ -2466,6 +2476,9 @@ impl AexEffect {
                 "its parameters changed".into()
             }
             Ok(_) if f.frame != expected => "its input or layer changed".into(),
+            Ok(_) if !(1..).zip(params.mask_paths).map(mask_path).eq(f.masks) => {
+                "its masks changed".into()
+            }
             Ok(_) if !f.output.contains(&out) => "it covers less than asked".into(),
             Ok(_) => String::new(),
         };
@@ -2990,7 +3003,8 @@ fn layer_stream(p: &bae_render::effect::LayerProperty) -> Option<bae_aex_host::i
 /// The AEGP_LayerStream property `attr` is.
 fn layer_stream_of(attr: &str) -> Option<i32> {
     Some(match attr {
-        "transform:anchor_point" => 0,
+        // (A camera's or light's point of interest is where AE has others' anchor point.)
+        "transform:anchor_point" | "transform:point_of_interest" => 0,
         "transform:position" => 1,
         "transform:scale" => 2,
         "transform:rotation" => 3,
@@ -3972,6 +3986,7 @@ mod tests {
                 time: Time::ZERO,
                 values: Vec::new(),
                 kept: 0,
+                masks: Vec::new(),
                 frame: default_warm_up(0).frame,
                 output: IRect::new(0, 0, 1, 1),
                 at: 0,

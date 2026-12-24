@@ -18,7 +18,7 @@ use crate::pdf::icc::Cmyk;
 
 /// A colour in the document's own colours: gradients run straight between these.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Ink {
+pub(super) enum Ink {
     Rgb([f64; 3]),
     Cmyk([f64; 4]),
 }
@@ -142,16 +142,17 @@ pub(super) fn list<const N: usize>(args: &str) -> Option<[f64; N]> {
     Some(out)
 }
 
+/// `all`, or less of it: with a `tint` of 0 it is the full colour, with 1 white.
+fn spot(tint: f64, all: Ink) -> Ink {
+    let part = 1.0 - tint;
+    match all {
+        Ink::Rgb(c) => Ink::Rgb(c.map(|v| 1.0 - (1.0 - v) * part)),
+        Ink::Cmyk(c) => Ink::Cmyk(c.map(|v| v * part)),
+    }
+}
+
 /// The colour an operator sets, `op` being the one for fills.
 fn ink(args: &str, op: &str, cmyk: bool) -> Option<Ink> {
-    let spot = |tint: f64, all: Ink| {
-        // 0 is the full colour.
-        let part = 1.0 - tint;
-        match all {
-            Ink::Rgb(c) => Ink::Rgb(c.map(|v| 1.0 - (1.0 - v) * part)),
-            Ink::Cmyk(c) => Ink::Cmyk(c.map(|v| v * part)),
-        }
-    };
     match op {
         "g" => list(args).map(|[v]: [f64; 1]| {
             if cmyk {
@@ -168,6 +169,14 @@ fn ink(args: &str, op: &str, cmyk: bool) -> Option<Ink> {
             let tint = numbers(rest.rsplit_once(')')?.1).next()?;
             Some(spot(tint, Ink::Cmyk(list(color)?)))
         }
+        // The registration colour: all inks, black without any.
+        "Xs" => {
+            let tint = numbers(args.rsplit_once(')')?.1).next()?;
+            Some(match cmyk {
+                true => spot(tint, Ink::Cmyk([1.0; 4])),
+                false => spot(tint, Ink::Rgb([0.0; 3])),
+            })
+        }
         "Xk" | "Xx" => {
             let (color, rest) = args.split_once('(')?;
             let mut rest = numbers(rest.rsplit_once(')')?.1);
@@ -178,6 +187,9 @@ fn ink(args: &str, op: &str, cmyk: bool) -> Option<Ink> {
         _ => None,
     }
 }
+
+/// From y up to y down.
+const UP: Affine = Affine::scale_non_uniform(1.0, -1.0);
 
 /// Where the ruler of the document begins on its canvas; `text` is up to its layers.
 pub(super) fn ruler(text: &str) -> Option<Vec2> {
@@ -191,7 +203,8 @@ pub(super) fn ruler(text: &str) -> Option<Vec2> {
 
 impl Look {
     /// For the drawing of a symbol or a pattern: its paths go down from an origin of their own,
-    /// but its gradients are on the canvas, which goes up. `ruler` is where the origin is there.
+    /// but its gradients, images and patterns are on the canvas, which goes up. `ruler` is where
+    /// the origin is there.
     pub fn on_canvas(ruler: Option<Vec2>) -> Self {
         Look {
             on_canvas: ruler,
@@ -199,18 +212,25 @@ impl Look {
         }
     }
 
+    /// What takes a thing that is placed on the canvas from where that puts it to its paths.
+    pub fn canvas_to_paths(&self) -> Affine {
+        let origin = self.on_canvas.map(|o| Affine::translate((o.x, -o.y)));
+        origin.map_or(Affine::IDENTITY, |origin| origin * UP)
+    }
+
     /// Applies a line of the data. `false`: it says something this module does not know.
     pub fn line(&mut self, args: &str, op: &str, setup: &Setup) -> bool {
         let args = args.trim();
         match op {
-            "g" | "k" | "Xa" | "x" | "Xk" | "Xx" => {
+            "g" | "k" | "Xa" | "x" | "Xk" | "Xx" | "Xs" => {
                 self.fill = ink(args, op, setup.cmyk);
                 return self.fill.is_some();
             }
-            "G" | "K" | "XA" | "X" | "XK" | "XX" => {
+            "G" | "K" | "XA" | "X" | "XK" | "XX" | "XS" => {
                 let fill = match op {
                     "XA" => "Xa",
                     "XK" | "XX" => "Xk",
+                    "XS" => "Xs",
                     "G" => "g",
                     "K" => "k",
                     _ => "x",
@@ -236,6 +256,7 @@ impl Look {
             }
             "BB" => self.gradients = [None, None],
             "Bg" | "Bm" | "Xm" | "Bh" => {
+                let to_page = self.canvas_to_paths() * UP;
                 let Some(placed) = &mut self.gradients[usize::from(self.on_stroke)] else {
                     return true;
                 };
@@ -249,10 +270,6 @@ impl Look {
                     "Bm" if placed.whole => {}
                     _ => {
                         placed.whole = op == "Xm";
-                        let to_page = match self.on_canvas {
-                            Some(origin) => Affine::translate((origin.x, -origin.y)),
-                            None => Affine::scale_non_uniform(1.0, -1.0),
-                        };
                         placed.to_page = list(args).map(|m| to_page * Affine::new(m));
                     }
                 }
@@ -464,6 +481,29 @@ impl Setup {
     /// The document's CMYK as RGB.
     pub fn cmyk(&self, inks: [f64; 4]) -> [f64; 3] {
         self.rgb(Ink::Cmyk(inks))
+    }
+
+    /// What greys of the document are made of.
+    pub fn black(&self) -> Ink {
+        match self.cmyk {
+            true => Ink::Cmyk([0.0, 0.0, 0.0, 1.0]),
+            false => Ink::Rgb([0.0; 3]),
+        }
+    }
+
+    /// `ink` with that much `white`.
+    pub fn tint(&self, ink: Ink, white: f64) -> [u8; 3] {
+        let color = self.rgb(spot(white, ink));
+        color.map(|v| (v * 255.0).round() as u8)
+    }
+
+    /// The colour of a grey or of four inks, as texts have them.
+    pub fn inks(&self, inks: &[f64]) -> Option<[f64; 3]> {
+        match *inks {
+            [grey] => Some(self.rgb(spot(grey, self.black()))),
+            [c, m, y, k] => Some(self.cmyk([c, m, y, k])),
+            _ => None,
+        }
     }
 
     pub fn cmyk8(&self, inks: [u8; 4]) -> [u8; 3] {

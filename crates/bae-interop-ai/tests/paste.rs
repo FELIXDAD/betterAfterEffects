@@ -7,7 +7,7 @@ use bae_interop_ai::{
     read_clipboard, read_native,
 };
 use bae_model::{PrimTree, PrimType, Value};
-use bae_vector::kurbo::Rect;
+use bae_vector::kurbo::{Point, Rect};
 use bae_vector::{BlendMode, Brush, FillRule, GradientKind, LineCap, LineJoin, PaintKind};
 
 fn layers_in(copied: &Copied, size: [f64; 2]) -> Result<Artwork, Error> {
@@ -291,13 +291,14 @@ fn what_is_no_pdf_is_an_error() {
 }
 
 /// Illustrator's own data for the page of `named_groups`, as Illustrator 30 writes them but not
-/// packed: two artboards side by side, a layer with a guide, a group, a clip group and a text.
+/// packed: two artboards side by side (what is said of one comes in any order), a layer with a
+/// guide, a group, a clip group and a text.
 const NATIVE: &str = "%!PS-Adobe-3.0\r%%BeginSetup\r\
     %_100 -100 /RealPointRelToROrigin\r%_ (PositionPoint2) ,\r%_0 0 /RealPointRelToROrigin\r\
     %_ (PositionPoint1) ,\r%_(Page) /UnicodeString (Name) ,\r%_0 /Bool (IsArtboardLocked) ,\r\
     %_; ,\r%_; (ArtboardArray) ,\r\
-    %_400 -200 /RealPointRelToROrigin\r%_ (PositionPoint2) ,\r%_0 0 /RealPointRelToROrigin\r\
-    %_ (PositionPoint1) ,\r%_(Poster) /UnicodeString (Name) ,\r%_0 /Bool (IsArtboardLocked) ,\r\
+    %_0 /Bool (IsArtboardLocked) ,\r%_400 -200 /RealPointRelToROrigin\r%_ (PositionPoint2) ,\r\
+    %_0 0 /RealPointRelToROrigin\r%_ (PositionPoint1) ,\r%_(Poster) /UnicodeString (Name) ,\r\
     %_; ,\r%_900 -200 /RealPointRelToROrigin\r%_ (PositionPoint2) ,\r\
     %_500 0 /RealPointRelToROrigin\r%_ (PositionPoint1) ,\r%_(Badge) /UnicodeString (Name) ,\r\
     %_0 /Bool (IsArtboardLocked) ,\r%_; ,\r%_; (ArtboardArray) ,\r%%EndSetup\r\
@@ -449,6 +450,12 @@ fn spot_colors_of_rgb_documents() {
     };
     assert_eq!(both.paints[0].brush, Brush::Solid([0.2, 0.6, 0.4, 1.0]));
     assert_eq!(both.paints[1].brush, Brush::Solid([0.6, 0.8, 0.7, 1.0]));
+    // The registration colour is black.
+    let art = format!("1 1 1 1 ([All]) 0 Xs|1 1 1 1 ([All]) 0.5 XS|{SQUARE}|b");
+    let copied = read_native(native("", &art).as_bytes()).unwrap();
+    let paints = &paths(&copied)[0].paints;
+    assert_eq!(paints[0].brush, Brush::Solid([0.5, 0.5, 0.5, 1.0]));
+    assert_eq!(paints[1].brush, Brush::Solid([0.0, 0.0, 0.0, 1.0]));
 }
 
 /// Gradients: of a list in the setup, laid on by a matrix, with opacity and midpoints; on
@@ -896,7 +903,6 @@ fn images_are_read_without_the_pdf() {
     assert!(near(path.vertices[2], [4.0, 0.0]), "{path:?}");
 }
 
-/// A symbol is what its definition draws, where the instance puts it.
 /// What is filled with a pattern is an image of it, cut to its shape, as many times side by
 /// side as there is room for, from the corner of the page on.
 #[test]
@@ -1079,6 +1085,46 @@ fn gradients_in_symbols_and_patterns_are_on_their_shapes() {
         Some(vec![0; (w * h * 4) as usize])
     });
     assert_eq!(drawn, 1);
+}
+
+/// So are its images: those of a shadow in a symbol, too.
+#[test]
+fn images_in_symbols_are_on_their_shapes() {
+    let symbol = "%_/AI11TextDocument : ,|%_1000 2000 /RulerOrigin ,|%AI14_BeginSymbol|(Badge)|0 A|\
+        0 Xw|u|0 0 0 0 1 0 0 Xa|-10 -20 m|-10 20 L|10 20 L|10 -20 L|f|%AI5_BeginRaster|() 1 XG|\
+        [ 5 0 0 10 -1010 2020 ] 0 0 4 4 4 4 8 1 0 0|%%BeginData: 19|XI|0000111122223333|%%EndData|XH|\
+        %AI5_EndRaster|N|U|9 () XW|%AI10_EndSymbol";
+    let used = |matrix: &str| {
+        let used =
+            format!("/SymbolInstance :|(Badge)  /SymbolRef ,|{matrix} /RTransformMatrix|,|;");
+        read_native(native(symbol, &used).as_bytes()).unwrap()
+    };
+    // As symbols are placed, upright, and turned by a quarter.
+    for matrix in ["2 0 0 -2 100 50", "0 2 2 0 100 50"] {
+        let copied = used(matrix);
+        let [AiItem::Group(badge)] = &copied.doc.artboards[0].layers[0].items[..] else {
+            panic!("{:?}", copied.doc)
+        };
+        let [AiItem::Group(drawing)] = &badge.items[..] else {
+            panic!("{badge:?}")
+        };
+        let [AiItem::Image(image), AiItem::Path(shape)] = &drawing.items[..] else {
+            panic!("{drawing:?}")
+        };
+        // Its first pixel is where the shape has its upper left corner: the first point.
+        let first = image.to_board * Point::ZERO;
+        let [x, y] = shape.subpaths[0].vertices[0];
+        assert!(
+            (first - Point::new(x, y)).hypot() < 1e-6,
+            "{matrix}: {first:?}, {x} {y}"
+        );
+        let last = image.to_board * Point::new(4.0, 4.0);
+        let [x, y] = shape.subpaths[0].vertices[2];
+        assert!(
+            (last - Point::new(x, y)).hypot() < 1e-6,
+            "{matrix}: {last:?}, {x} {y}"
+        );
+    }
 }
 
 /// Data in which something never ends: what follows would be a part of that, and nobody would know.

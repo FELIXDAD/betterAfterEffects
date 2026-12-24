@@ -871,6 +871,7 @@ mod iterate;
 mod keyframes;
 mod layers;
 mod masks;
+mod places;
 mod project;
 pub(crate) mod render;
 mod script;
@@ -1306,9 +1307,7 @@ fn may_move(frame: &crate::host::FrameCall, mut id: u32) -> bool {
 }
 
 /// AEGP_GetLayerToWorldXform: the layer's matrix. BAE sends the one at the
-/// frame's time: a layer that moves is there at other times too, so what the
-/// plug-in works out from the difference stands still (a moving collider pushes
-/// nothing), and the log says so once.
+/// frame's time; at another it is worked out ([`places::matrix_at`]).
 unsafe extern "C" fn layer_to_world(
     layer: ae::AEGP_LayerH,
     comp_time: *const ae::A_Time,
@@ -1324,14 +1323,24 @@ unsafe extern "C" fn layer_to_world(
         )
     } {
         (Some(when), Some(t), Some(out)) => {
+            let mut then = None;
             if !is_now(when, ae::AEGP_LTimeMode_CompTime as ae::AEGP_LTimeMode, t) {
                 // SAFETY: the plug-in is in a command, on its thread.
-                let frame = unsafe { running() }.and_then(|c| c.frame.as_ref());
-                if frame.is_none_or(|f| may_move(f, when.layer.id)) {
-                    crate::gaps::as_now("a moving layer's transform");
+                match unsafe { running() }.and_then(|c| c.frame.as_mut()) {
+                    // (Nor is the frame's known.)
+                    Some(frame) if frame.ahead => {}
+                    Some(frame) => {
+                        let t = f64::from(t.value) / f64::from(t.scale.max(1));
+                        then = places::matrix_at(frame, when.layer.id, t);
+                    }
+                    None => crate::gaps::as_now("a moving layer's transform"),
                 }
             }
-            let Some(m) = when.layer.to_world else {
+            let Some(m) = then.or(when.layer.to_world) else {
+                // SAFETY: as above.
+                if let Some(frame) = unsafe { running() }.and_then(|c| c.frame.as_mut()) {
+                    frame.tells_of_now();
+                }
                 if idle::layer(layer).is_some() {
                     eprintln!(
                         "bae-aex-runner: BAE does not give layer transforms in idle time yet"
