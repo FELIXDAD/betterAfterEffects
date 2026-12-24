@@ -21,6 +21,11 @@ const GRAPHICS_EVERY: Duration = Duration::from_secs(1);
 const SHORT_FOR: Duration = Duration::from_secs(1);
 const SHORT_FOR_OTHERS: Duration = Duration::from_secs(3);
 
+/// Fewer bytes a runner is never stopped for while others use the memory up: the most any
+/// plug-in took for a 4K frame with its own values was 2.3 GB (of 22 that need much: Deep
+/// Glow 2 in 32 bits; the next one 1.5).
+const LARGE: u64 = 3 << 30;
+
 /// Environment variable with the most a runner may hold, in MB, for measurements.
 pub const MOST_ENV: &str = "BAE_AEX_MEMORY";
 /// [`limit_to`].
@@ -113,7 +118,7 @@ impl Watch {
         if too_much(held) {
             return Some(all);
         }
-        let large = total_bytes().is_some_and(|total| all > total / 4);
+        let large = total_bytes().is_some_and(|total| all > (total / 4).max(LARGE));
         let short = largest && large && short();
         let make_room = || MAKE_ROOM.get().is_some_and(|make_room| make_room());
         self.short_for_long(short, now, make_room).then_some(all)

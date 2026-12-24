@@ -716,7 +716,10 @@ fn give_memory_back() -> bool {
     let plugins = plugins_open();
     let stop = |p: &Arc<Plugin>| p.stop_idle(now, &AHEAD_SLOTS, idle, idle);
     let idle: Vec<Runner> = plugins.iter().flat_map(stop).collect();
-    !idle.is_empty() && std::thread::Builder::new().spawn(move || drop(idle)).is_ok()
+    !idle.is_empty()
+        && std::thread::Builder::new()
+            .spawn(move || drop(idle))
+            .is_ok()
 }
 
 /// Environment variable setting how many runners an MFR-safe plug-in
@@ -2530,7 +2533,11 @@ impl AexEffect {
         };
         let at = f.time.as_seconds();
         // It would take as much again now.
-        let excess = result.as_ref().err().filter(|_| f.values == values).cloned();
+        let excess = result
+            .as_ref()
+            .err()
+            .filter(|_| f.values == values)
+            .cloned();
         let excess = excess.filter(|e| RunnerError::memory_taken(e).is_some());
         let mut runner = runner;
         let frames = runner.as_mut().and_then(|(r, m)| {
