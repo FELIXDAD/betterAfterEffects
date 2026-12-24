@@ -32,7 +32,8 @@
   - CC Particle World、CC Bubbles、CC Burn Film：样子和 AE 一样，每个粒子、每个泡、每个烧斑的位置会和以前不同。CC Particle World 在“不透明度贴图”里涂过的也由 BAE 自己画。4K 每帧约 2 毫秒、2 毫秒、6 毫秒，AE 的插件要 8 毫秒、5 毫秒、41 毫秒。CC Particle Systems II 的粒子比上一版多四分之一，边缘和 AE 对齐到半个像素（#2068）。
   - CC Glue Gun：按笔走过的路画出一条胶，折射、光照和 AE 一样，平均差一般 1 级左右；以前折射、粗细都不像，长的笔画只剩 64 个点。4K 每帧约 5 毫秒，AE 的插件要 209 毫秒（#2084）。
   - CC Scatterize：扭转有了透视，散开的点和 AE 一样疏密；以前是绕着中心转。4K 每帧 18 到 47 毫秒，AE 的插件要 480 到 660 毫秒（#2084）。
-  - CC Block Load、CC Color Neutralizer：和 AE 一样，平均差 0.1 级以内。以前 CC Block Load 开头是空白，进度也不对；CC Color Neutralizer 的几个滑块作用弱、中间调的范围不对（#2084）。
+  - CC Block Load：和 AE 一样，平均差 0.1 级以内。以前开头是空白，进度也不对（#2084）。
+  - CC Color Neutralizer：和 AE 一样，平均差 0.03 级以内；以前几个滑块作用弱、中间调的范围不对。选“Unbalance”颜色时，下面的红、绿、蓝滑块跟着设好，存成 `.aep` 后 AE 里也起作用。以前没装 AE 时选过颜色、滑块没动过的工程，颜色不再起作用（在 AE 里本来就不起作用），要重新选一次（#2084、#2086）。
   - CC Light Burst 2.5：光线的长度、亮度、“Halo Alpha”“Set Color”都按 AE 的来，画面会长到图层外面（最多一成）。以前亮得多、长一倍（#1937）。
   - CC Glass、CC Blobbylize、CC Plastic：凹凸的位置、明暗和边缘和 AE 一样，玻璃下面的画面更柔和，边缘不再有透明的缺口（#1990）；“Using”选“AE Lights”而合成里没有灯光时，用效果自己的光，以前整个变黑；CC Plastic 的“Cut Min”“Cut Max”之外变透明，以前不起作用（#1937）。
   - CC Cross Blur：有一个半径是 0 时“Transfer Mode”也起作用了，透明的地方几种混合方式的不透明度也对了。以前最多和 AE 差 75 级（#2001）。
