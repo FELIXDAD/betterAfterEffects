@@ -488,7 +488,7 @@ fn properties(stage: &Stage, item: &PrimPath) -> Vec<(&'static str, String)> {
         if let Some(ms) = file.mtime_ms {
             let t = std::time::UNIX_EPOCH
                 + std::time::Duration::from_millis(u64::try_from(ms).unwrap_or(0));
-            rows.push(("Date Modified", date(t)));
+            rows.push(("Date Modified", crate::dates::minute(t)));
         }
     }
     let dim = |attr: &str| get(attr).and_then(|v| v.as_f64()).unwrap_or(0.0) as u32;
@@ -530,29 +530,6 @@ fn file_size(bytes: u64) -> String {
         b if b >= 1 << 10 => format!("{:.1} KB", b as f64 / 1024.0),
         b => format!("{b} B"),
     }
-}
-
-/// `YYYY-MM-DD hh:mm` (UTC).
-fn date(t: std::time::SystemTime) -> String {
-    let secs = t
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs()) as i64;
-    let (days, rest) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
-    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    format!(
-        "{year:04}-{month:02}-{day:02} {:02}:{:02}",
-        rest / 3600,
-        rest % 3600 / 60
-    )
 }
 
 /// Chinese for the panels (AE 26).
@@ -633,9 +610,7 @@ mod tests {
     }
 
     #[test]
-    fn dates_and_sizes_read_like_ae() {
-        let t = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-        assert_eq!(date(t), "2023-11-14 22:13");
+    fn sizes_read_like_ae() {
         assert_eq!(file_size(1536), "1.5 KB");
         assert_eq!(file_size(3 << 20), "3.00 MB");
     }

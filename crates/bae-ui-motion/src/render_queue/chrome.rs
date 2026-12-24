@@ -377,36 +377,111 @@ pub(super) fn rule(ui: &mut egui::Ui) {
     ui.painter().rect_filled(rect, 0.0, LINE);
 }
 
-/// AE's batch footer: Message, RAM, Renders Started, Total Time Elapsed, bold,
-/// each followed by the same room for its value.
-pub(super) fn footer(ui: &mut egui::Ui, message: &str, started: Option<&str>, total: Option<f64>) {
+/// What the footer says of the memory: how much of the computer's BAE has.
+pub(super) fn ram() -> Option<String> {
+    let used = bae_platform::memory::resident_bytes()?;
+    let total = bae_platform::memory::total_bytes()?;
+    Some(ram_text(used, total))
+}
+
+fn ram_text(used: u64, total: u64) -> String {
+    let percent = used as f64 / total.max(1) as f64 * 100.0;
+    let gigabytes = total as f64 / (1u64 << 30) as f64;
+    tr("{used}% used of {total} GB")
+        .replace("{used}", &format!("{percent:.0}"))
+        .replace("{total}", &format!("{gigabytes:.1}"))
+}
+
+/// Between a label of the footer and its value, and after that.
+const FOOTER_GAP: f32 = 4.0;
+
+/// AE's batch footer: Message, RAM, Renders Started, Total Time Elapsed, bold, each
+/// followed by the same room for its value. In a panel too narrow for that a value has
+/// less, and ends in "…". Returns where each label and its value are, if there is room.
+pub(super) fn footer(
+    ui: &mut egui::Ui,
+    message: &str,
+    ram: Option<&str>,
+    started: Option<&str>,
+    total: Option<f64>,
+) -> [Option<[Rect; 2]>; 4] {
     let total = total.map(|s| clock(Some(s))).unwrap_or_default();
     let font = bold(ui.ctx(), BAR_FONT);
     let fields = [
         (tr("Message:"), message),
-        ("RAM:", ""),
+        ("RAM:", ram.unwrap_or("")),
         (tr("Renders Started:"), started.unwrap_or("")),
         (tr("Total Time Elapsed:"), total.as_str()),
     ];
     ui.horizontal(|ui| {
         ui.set_min_height(FOOTER_H);
-        ui.spacing_mut().item_spacing.x = 4.0;
-        let width = |text: &str| {
-            let galley = ui
-                .painter()
-                .layout_no_wrap(text.to_owned(), font.clone(), color::TEXT);
-            galley.size().x + 8.0
+        ui.spacing_mut().item_spacing.x = FOOTER_GAP;
+        let value_font = egui::TextStyle::Body.resolve(ui.style());
+        let width = |text: &str, font: &egui::FontId| {
+            let text = text.to_owned();
+            let galley = ui.painter().layout_no_wrap(text, font.clone(), color::TEXT);
+            galley.size().x.ceil()
         };
-        let labels: f32 = fields.iter().map(|(label, _)| width(label)).sum();
-        // The fifth part is AE's checkbox at the right end.
-        let room = ((ui.available_width() - labels) / 5.0).clamp(8.0, 309.0);
-        for (label, value) in fields {
-            ui.label(egui::RichText::new(label).font(font.clone()));
-            let left = ui.cursor().left();
-            ui.label(value);
-            ui.add_space((left + room - ui.cursor().left()).max(8.0));
+        let needs = fields.map(|(label, value)| [width(label, &font), width(value, &value_font)]);
+        let rooms = footer_rooms(ui.available_width(), needs);
+        std::array::from_fn(|i| {
+            let (label, value) = fields[i];
+            let room = rooms[i]?;
+            let label = egui::RichText::new(label).font(font.clone());
+            let label = ui.add(egui::Label::new(label).extend()).rect;
+            let left_to_right = egui::Layout::left_to_right(egui::Align::Center);
+            let value = ui.allocate_ui_with_layout(vec2(room, FOOTER_H), left_to_right, |ui| {
+                ui.set_min_width(room);
+                ui.add(egui::Label::new(value).truncate()).rect
+            });
+            Some([label, value.inner])
+        })
+    })
+    .inner
+}
+
+/// The room each value of the footer has in a panel `available` wide, for labels and values
+/// that need so much ([label, value]); none for a field that is left out.
+fn footer_rooms(available: f32, needs: [[f32; 2]; 4]) -> [Option<f32>; 4] {
+    // Room for a digit or two and "…".
+    const LEAST: f32 = 24.0;
+    // Of a panel narrower than its labels: first the memory goes, then when it began.
+    const LAST_TO_GO: [usize; 4] = [3, 0, 2, 1];
+    for shown in (1..=4).rev() {
+        let shown = &LAST_TO_GO[..shown];
+        let labels: f32 = shown.iter().map(|&i| needs[i][0] + 2.0 * FOOTER_GAP).sum();
+        let space = available - labels;
+        let least = |i: usize| (needs[i][1] + FOOTER_GAP).min(LEAST);
+        if space < shown.iter().map(|&i| least(i)).sum() {
+            continue;
         }
-    });
+        // The fifth part is AE's checkbox at the right end.
+        let even = (space / 5.0).clamp(2.0 * FOOTER_GAP, 309.0);
+        let wants = |i: usize| (needs[i][1] + FOOTER_GAP).max(even);
+        let all: f32 = shown.iter().map(|&i| wants(i)).sum();
+        // What is missing, those with the most room give.
+        let most = if all <= space {
+            f32::INFINITY
+        } else {
+            let mut sorted: Vec<f32> = shown.iter().map(|&i| wants(i)).collect();
+            sorted.sort_by(f32::total_cmp);
+            let (mut left, mut n) = (space, sorted.len());
+            for want in sorted {
+                if want * n as f32 > left {
+                    break;
+                }
+                left -= want;
+                n -= 1;
+            }
+            left / n.max(1) as f32
+        };
+        let mut rooms = [None; 4];
+        for &i in shown {
+            rooms[i] = Some(wants(i).min(most).floor());
+        }
+        return rooms;
+    }
+    [None; 4]
 }
 
 /// AE's dropdown field in a queue row (Log): dark well, thin border, the value
@@ -432,4 +507,81 @@ pub(super) fn field_menu(
     arrow(p, pos2(rect.right() - 13.0, rect.center().y), true, ink);
     egui::Popup::menu(&resp).width(width).show(menu);
     resp
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_footer_says_how_much_of_the_memory_is_used() {
+        assert_eq!(ram_text(5 << 30, 16 << 30), "31% used of 16.0 GB");
+        assert_eq!(ram_text(0, 34_208_743_424), "0% used of 31.9 GB");
+        let now = ram().unwrap();
+        assert!(
+            now.ends_with(" GB") && !now.starts_with("0% used of 0"),
+            "{now}"
+        );
+    }
+
+    /// However narrow the panel is, no label or value lies over another or outside, and
+    /// what is written there first is whole again in a wide one.
+    #[test]
+    fn nothing_in_the_footer_lies_over_another() {
+        let ctx = bae_ui::testing::ctx_with_fonts();
+        let long = "Rendering 12 of 240, a message as long as a sentence";
+        for (message, ram, started) in [
+            (
+                "Rendering",
+                "已使用 16.0 GB 的 100%",
+                "2026/12/24, 18:28:50",
+            ),
+            (long, "100% used of 128.0 GB", "12/24/2026, 10:28:50 PM"),
+            ("", "", ""),
+        ] {
+            for width in (40..=1600).step_by(20) {
+                let width = width as f32;
+                let size = vec2(width, 40.0);
+                let mut found = [None; 4];
+                // (Twice: the fonts are there from the second frame on.)
+                for _ in 0..2 {
+                    let raw = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, size)),
+                        ..Default::default()
+                    };
+                    let mut out = ctx.run_ui(raw, |ui| {
+                        let total = Some(3_725.0);
+                        found = footer(ui, message, Some(ram), Some(started), total);
+                    });
+                    out.textures_delta.clear();
+                }
+                let shown: Vec<Rect> = found.iter().flatten().flatten().copied().collect();
+                assert!(width < 200.0 || !shown.is_empty(), "nothing at {width}");
+                let mut end = 0.0;
+                for rect in &shown {
+                    assert!(rect.left() >= end - 0.01, "{width}: {shown:?}");
+                    end = rect.right().max(end);
+                }
+                assert!(end <= width + 0.01, "{width}: {shown:?}");
+                assert!(width < 1500.0 || shown.len() == 8, "{width}: {shown:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_narrow_footer_keeps_the_message_and_the_time() {
+        let needs = [[50.0, 60.0], [30.0, 120.0], [100.0, 130.0], [120.0, 40.0]];
+        let shown = |available: f32| footer_rooms(available, needs).map(|r| r.is_some());
+        assert_eq!(shown(1600.0), [true; 4]);
+        assert_eq!(shown(420.0), [true, false, true, true]);
+        assert_eq!(shown(250.0), [true, false, false, true]);
+        assert_eq!(shown(160.0), [false, false, false, true]);
+        assert_eq!(shown(60.0), [false; 4]);
+        // Wide enough: AE's even spread, a value never less than it needs.
+        let wide = footer_rooms(1600.0, needs).map(Option::unwrap);
+        assert!(wide.iter().all(|&r| (r - wide[0]).abs() < 1.0), "{wide:?}");
+        // Less: the long ones give, the short one stays whole.
+        let some = footer_rooms(560.0, needs).map(Option::unwrap);
+        assert!(some[3] >= 44.0 && some[2] < 134.0, "{some:?}");
+    }
 }

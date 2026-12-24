@@ -33,6 +33,7 @@ mod comp_effects;
 mod content_aware_fill;
 mod context_menu;
 mod data_layers;
+pub mod dates;
 pub mod demo;
 pub mod dialogs;
 pub mod disk_frames;
