@@ -305,8 +305,9 @@ pub struct Standalone {
     masks: Vec<(MaskSelect, GpuImage)>,
     /// Textures handed out (allocated or reused) since creation.
     pub allocations: usize,
-    /// Texels of the largest of them, and of all together.
+    /// Texels of the largest of them.
     pub largest: u64,
+    /// Texels of all of them together.
     pub texels: u64,
     /// One with more is refused (for tests: what a huge control asks for).
     pub most: u64,
