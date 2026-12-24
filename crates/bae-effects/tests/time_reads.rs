@@ -19,7 +19,7 @@ const DECLARED: &[&str] = &[
     "categories/generate/strokes/scribble.rs",
     "categories/generate/strokes/write_on.rs",
     "categories/keying/cleanup.rs",
-    "categories/keying/keyer/mod.rs",
+    "categories/matte/refine.rs",
     "categories/matte/roto.rs",
     "categories/matte/roto/chain.rs",
     "categories/noise_grain/grain/mod.rs",

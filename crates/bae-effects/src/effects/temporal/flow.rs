@@ -94,6 +94,8 @@ pub(crate) struct Analysis {
     block: u32,
     correct_luma: bool,
     threshold: f32,
+    /// See-through pixels count with their whole colour ([`Self::of_matte`]).
+    whole: bool,
 }
 
 impl Default for Analysis {
@@ -106,6 +108,7 @@ impl Default for Analysis {
             block: 6,
             correct_luma: false,
             threshold: 0.01,
+            whole: false,
         }
     }
 }
@@ -120,6 +123,14 @@ impl Analysis {
         }
     }
 
+    /// For an effect that works on the matte: what fades has not moved.
+    pub(crate) fn of_matte() -> Self {
+        Self {
+            whole: true,
+            ..Self::default()
+        }
+    }
+
     pub(super) fn timewarp(v: crate::params::Params<'_>) -> Self {
         Self {
             weights: [18, 19, 20].map(|id| (v.f(id) / 100.) as f32),
@@ -129,6 +140,7 @@ impl Analysis {
             block: v.f(16).clamp(4., 1000.) as u32,
             correct_luma: v.b(13),
             threshold: (v.f(15) / 100.) as f32,
+            whole: false,
         }
     }
 
@@ -141,6 +153,7 @@ impl Analysis {
             self.block,
             self.correct_luma,
             self.threshold.to_bits(),
+            self.whole,
         )
     }
 }
@@ -286,6 +299,7 @@ fn pyramid(
             analysis.weights[1],
             analysis.weights[2],
         ],
+        flags: [u32::from(analysis.whole), 0, 0, 0],
         ..Call::default()
     };
     run(

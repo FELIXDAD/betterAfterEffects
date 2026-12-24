@@ -75,7 +75,7 @@
 - [扭曲](../../crates/bae-effects/tests/ae/categories/distort.md#工作流进度)
 - [生成](../../crates/bae-effects/tests/ae/categories/generate.md#工作流进度)
 - [抠像](../../crates/bae-effects/tests/ae/categories/keying.md#工作流进度)
-  - 本轮抠像接入 Keylight、Key Cleaner、提取和 Unmult。Keylight 在独立遮罩纹理上用最小/最大滤波和高斯模糊处理边缘与黑白噪点。Key Cleaner、柔和及实边遮罩共用可分离方框均值和 RGB 协方差引导滤波，支持前帧和边缘颜色净化。
+  - 本轮抠像接入 Keylight、Key Cleaner、提取和 Unmult。Keylight 在独立遮罩纹理上用最小/最大滤波和高斯模糊处理边缘与黑白噪点。Key Cleaner、柔和及实边遮罩 12-24 照 AE 重做，算法见[遮罩](../../crates/bae-effects/tests/ae/categories/matte.md)。
   - Keylight 按本机 AE 26.2.1 校准（29 组金样）：屏幕遮罩拐点、两种偏差、半透明输入、反预乘、“校正后的源”、柔化、预模糊照实测改；收缩/扩展和去斑点是圆形抗锯齿，半径大于 8 用分层跳跃泛洪。[改动前后对比](07-effects/keylight-before-after.png)（左 dev，右本次；默认、半透明、柔化 10、扩展 3）。
 - [遮罩](../../crates/bae-effects/tests/ae/categories/matte.md#工作流进度)
 - [杂色和颗粒](../../crates/bae-effects/tests/ae/categories/noise-grain.md#工作流进度)

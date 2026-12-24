@@ -77,6 +77,36 @@ const KERNELS: &[(&str, &[&str], &str)] = &[
         "the pixels a pixel covers, within the source, and 16 shutter samples",
     ),
     ("wave_color", &["warp"], "4 x 4 samples at most"),
+    (
+        "bae.effects.matting",
+        &[
+            "mark", "arrange", "begin", "residual", "apply", "gather", "lines",
+        ],
+        "the 144 pixels of a tile and what is around it, windows of 9, and in gather the \
+         tiles, no more than there is room for",
+    ),
+    (
+        "bae.effects.refine_matte",
+        &[
+            "tiles",
+            "near",
+            "rows",
+            "columns",
+            "halve",
+            "halve_region",
+            "moments",
+            "sums",
+            "fit",
+            "middle",
+            "smooth_levels",
+            "shape",
+            "seeds",
+            "nearest",
+            "paint",
+        ],
+        "cells and reaches are whole numbers of the uniforms, within the size of a line; 19 \
+         levels, 9 frames, 2 to 128 samples",
+    ),
 ];
 
 /// Whether every loop of the kernel surely ends.

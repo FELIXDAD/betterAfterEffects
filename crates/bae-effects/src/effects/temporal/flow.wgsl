@@ -14,7 +14,8 @@ struct Flow {
     size: vec4u,
     // x: 2^level, y: phase / shutter start, z: shutter span, w: unused.
     data: vec4f,
-    // x: 1 reverse (search B → A), 2 both ways side by side, y: samples,
+    // x: 1 reverse (search B → A), 2 both ways side by side (`luma_base`: 1 whole colours
+    // wherever there is something), y: samples,
     // z: iterations, w: has coarser flow.
     flags: vec4u,
     // xy: the coarser level's size (its flow is in `tex2` while searching),
@@ -90,9 +91,12 @@ fn luma_base(@builtin(global_invocation_id) id: vec3u) {
     for (var y = 0; y < n; y++) {
         for (var x = 0; x < n; x++) {
             let px = vec2f(u.region.xy + vec2i(id.xy) * n + vec2i(x, y)) + 0.5;
-            sum += vec2f(
-                dot(u.data.yzw, fx_sample(tex1, u.img_a, px, false).rgb),
-                dot(u.data.yzw, fx_sample(tex2, u.img_b, px, false).rgb));
+            let whole = u.flags.x == 1u;
+            let a = fx_sample(tex1, u.img_a, px, whole);
+            let b = fx_sample(tex2, u.img_b, px, whole);
+            // (A trace of alpha only carries a colour nobody sees.)
+            let there = select(vec2f(1.0), step(vec2f(1.0 / 512.0), vec2f(a.a, b.a)), whole);
+            sum += vec2f(dot(u.data.yzw, a.rgb), dot(u.data.yzw, b.rgb)) * there;
         }
     }
     textureStore(out_tex, id.xy, vec4f(sum / f32(n * n), 0.0, 1.0));

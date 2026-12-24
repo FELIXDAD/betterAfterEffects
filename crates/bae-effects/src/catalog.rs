@@ -392,6 +392,9 @@ pub fn options_zh(match_name: &str, param_id: u32) -> Option<&'static [&'static 
         _ => {
             return crate::categories::keying::keyer::definitions::options(match_name, param_id)
                 .or_else(|| {
+                    crate::categories::matte::refine::definitions::options(match_name, param_id)
+                })
+                .or_else(|| {
                     crate::categories::noise_grain::fractal::options_zh(match_name, param_id)
                 })
                 .or_else(|| {

@@ -365,11 +365,14 @@ const BY_CONTROLS: &[&str] = &[
     "ADBE Dust & Scratches",
     "ADBE Easy Levels2",
     "ADBE Invert",
+    "ADBE KeyCleaner",
     "ADBE Matte Choker",
     "ADBE Median",
     "ADBE Minimax",
     "ADBE PS Arbitrary Map",
     "ADBE PS Median",
+    "ADBE RefineMatte2",
+    "ADBE RefineRBMatte",
     "ADBE ShadowHighlight",
     "ADBE Shift Channels",
     "ADBE Simple Choker",
@@ -422,6 +425,13 @@ fn transparency(def: &EffectDef, params: &EffectParams<'_>) -> Transparency {
         "ADBE Simple Choker" if p.popup(1) == 1 => (true, p.f(2) >= 0.0),
         // Of the alpha: opaque, with the colours that are there, where it passes.
         "CC Threshold" if p.popup(2) == 4 => (true, false),
+        // They look for the edge in the colours that are there.
+        "ADBE KeyCleaner" => (true, false),
+        "ADBE RefineMatte2" => (
+            true,
+            !p.b(24) && !p.b(8) && p.f(27) <= 0.0 && p.f(36) <= 0.0 && p.f(33) <= 0.0,
+        ),
+        "ADBE RefineRBMatte" => (true, !p.b(8) && p.f(24) <= 0.0),
         // The operations that end with more alpha than they began with.
         "ADBE Minimax" if matches!(p.popup(3), 2 | 6) => {
             (p.popup(3) == 6, !matches!(p.popup(1), 2 | 4))
@@ -609,6 +619,8 @@ const BEYOND_MASKS: &[&str] = &[
     "ADBE Polar Coordinates",
     "ADBE Radial Blur",
     "ADBE Radial Shadow",
+    "ADBE RefineMatte2",
+    "ADBE RefineRBMatte",
     "ADBE Scatter",
     "ADBE ShadowHighlight",
     "ADBE Solid Composite",
