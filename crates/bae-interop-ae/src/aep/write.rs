@@ -26,8 +26,8 @@ mod text;
 use definitions::Definitions;
 
 pub use check::{NotWritable, Unwritable, unwritable};
-pub(super) use effects::new_state;
 pub use effects::{EffectDefs, missing_ae_params};
+pub(super) use effects::{new_state, with_aes_kind};
 pub use leave_out::without_unwritable;
 pub(super) use text::fingerprint;
 type Result<T> = std::result::Result<T, Error>;
