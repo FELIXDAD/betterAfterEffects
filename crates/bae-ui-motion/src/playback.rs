@@ -488,6 +488,34 @@ impl DisplayCache {
         ram_budget: u64,
         order: Option<PlayOrder>,
     ) {
+        self.fit(gpu_budget, ram_budget, order);
+        if self.scene.as_ref() == Some(key) {
+            return;
+        }
+        self.uncached.clear();
+        let previous = self.scene.replace(key.clone());
+        // Frames an edit may have changed stay, checked by their content key
+        // before they are shown again: an edit that changes nothing drawn
+        // (an empty layer, a hidden one) keeps them all.
+        if let Some(old) = previous
+            && old.same_view(key)
+            && let Some(changes) = stage.changes_since(old.revision)
+        {
+            for event in changes {
+                self.frames
+                    .suspect_with(event, |p| new_layer_span(stage, p));
+                self.ram.suspect_with(event, |p| new_layer_span(stage, p));
+            }
+        } else {
+            self.frames.clear();
+            self.ram.clear();
+        }
+        let _ = stage.changes_since(stage.revision());
+        self.revision += 1;
+    }
+
+    /// Keeps the cached frames within these bytes.
+    fn fit(&mut self, gpu_budget: u64, ram_budget: u64, order: Option<PlayOrder>) {
         // GPU Preview Cache is what all viewers' frames share together.
         bae_media::memory::rendered().set_budget(gpu_budget);
         #[cfg(test)]
@@ -529,30 +557,22 @@ impl DisplayCache {
             self.frames.fit();
             self.revision += 1;
         }
-        if self.scene.as_ref() == Some(key) {
-            return;
-        }
-        self.uncached.clear();
-        let previous = self.scene.replace(key.clone());
-        // Frames an edit may have changed stay, checked by their content key
-        // before they are shown again: an edit that changes nothing drawn
-        // (an empty layer, a hidden one) keeps them all.
-        if let Some(old) = previous
-            && old.same_view(key)
-            && let Some(changes) = stage.changes_since(old.revision)
-        {
-            for event in changes {
-                self.frames
-                    .suspect_with(event, |p| new_layer_span(stage, p));
-                self.ram.suspect_with(event, |p| new_layer_span(stage, p));
-            }
-        } else {
-            self.frames.clear();
-            self.ram.clear();
-        }
-        let _ = stage.changes_since(stage.revision());
-        self.revision += 1;
     }
+}
+
+/// Preferences ▸ Memory & CPU: the GPU Preview Cache in MiB, the RAM left to other
+/// programs in GB and whether the user set that.
+fn memory_prefs(resources: &Resources) -> (i64, i64, bool) {
+    resources
+        .get::<Arc<bae_prefs::PrefsStore>>()
+        .map_or((512, 0, false), |store| {
+            let prefs = store.current();
+            (
+                prefs.int(bae_prefs::keys::PREVIEW_CACHE_MIB),
+                prefs.int(bae_prefs::keys::RAM_RESERVED_GB),
+                prefs.explicit_ram_reserved_gb().is_some(),
+            )
+        })
 }
 
 /// Where a layer the project just gained shows, in its comp's time (AE
@@ -1555,6 +1575,27 @@ impl PlaybackPreview {
         }
     }
 
+    /// Whether frames are asked for.
+    #[cfg(test)]
+    pub(crate) fn asks(&self) -> bool {
+        self.shared.state.lock().unwrap().demand.is_some()
+    }
+
+    /// While the render queue's picture is shown nothing is drawn here: it would be every
+    /// one of its frames a second time. What is cached is the first to go when the export
+    /// needs the memory.
+    pub(super) fn rest(&mut self, resources: &Resources) {
+        self.stop();
+        let (budget_mib, reserved_gb, explicit) = memory_prefs(resources);
+        let mut ram = ram_budget_now(&self.shared, reserved_gb, explicit);
+        if bae_media::memory::tight() {
+            ram = ram.min(RAM_BLOCK);
+        }
+        let mut state = self.shared.state.lock().unwrap();
+        let gpu = (budget_mib.max(0) as u64) << 20;
+        state.cache.fit(gpu, ram, None);
+    }
+
     /// Playback does not come to what it was about to show: the pictures made ready
     /// for that ([`lanes`]) go, and those of the new place are looked for.
     fn went_elsewhere(&self) {
@@ -1621,16 +1662,7 @@ impl PlaybackPreview {
             .and_then(|session| session.lock().preview_options().fps)
             .unwrap_or_else(|| rate.as_f64());
         let mut state = self.shared.state.lock().unwrap();
-        let (budget_mib, reserved_gb, explicit) = resources
-            .get::<Arc<bae_prefs::PrefsStore>>()
-            .map_or((512, 0, false), |store| {
-                let prefs = store.current();
-                (
-                    prefs.int(bae_prefs::keys::PREVIEW_CACHE_MIB),
-                    prefs.int(bae_prefs::keys::RAM_RESERVED_GB),
-                    prefs.explicit_ram_reserved_gb().is_some(),
-                )
-            });
+        let (budget_mib, reserved_gb, explicit) = memory_prefs(resources);
         // The cache follows the observed project revision even when the
         // worker can keep the scene it already has. Its next real edit
         // diffs the new snapshot against that earlier immutable snapshot.
