@@ -46,9 +46,9 @@
 
 ### 新增
 
-- 不开窗口也能直接处理 AE 工程：`bae mcp`、`bae render`、`bae export-json`、`bae pack` 收 `.aep`，位深、工作灰度系数、工作空间、表达式引擎、时间显示都照这个工程的；以前要先导进一个新工程，这些设置就丢了。`bae mcp 新的.bae --create --from 工程.aep` 从一个 AE 工程开始，存成新的 `.bae`（#PRHEADLESS）。
-- 不开窗口时（`bae mcp`），脚本能打开、新建、保存、关闭工程了：`app.open()`、`app.newProject()`、`app.project.save()`、`app.project.close()`，`.aep`、`.bae`、`.baez` 都行；以前报“requires the application window”或“the app's commands are unavailable without its window”。用 `--no-autosave` 时，结束时还没存的改动会在标准错误里说一句，以前悄悄丢掉（#PRHEADLESS）。
-- 脚本能改 `app.project.workingGamma`（2.2 或 2.4），命令 `project.set_settings` 加了 `working_gamma`；写了不认识的参数会报错，以前悄悄忽略（#PRHEADLESS）。
+- 不开窗口也能直接处理 AE 工程：`bae mcp`、`bae render`、`bae export-json`、`bae pack` 收 `.aep`，位深、工作灰度系数、工作空间、表达式引擎、时间显示都照这个工程的；以前要先导进一个新工程，这些设置就丢了。`bae mcp 新的.bae --create --from 工程.aep` 从一个 AE 工程开始，存成新的 `.bae`（#2216）。
+- 不开窗口时（`bae mcp`），脚本能打开、新建、保存、关闭工程了：`app.open()`、`app.newProject()`、`app.project.save()`、`app.project.close()`，`.aep`、`.bae`、`.baez` 都行；以前报“requires the application window”或“the app's commands are unavailable without its window”。用 `--no-autosave` 时，结束时还没存的改动会在标准错误里说一句，以前悄悄丢掉（#2216）。
+- 脚本能改 `app.project.workingGamma`（2.2 或 2.4），命令 `project.set_settings` 加了 `working_gamma`；写了不认识的参数会报错，以前悄悄忽略（#2216）。
 - 新效果“漩涡条纹”（Smear）和“改变形状”（Reshape），由 BAE 自己画，网格和算法照 AE 26.2.1，平均差 0.1 到 0.3 像素。4K 每帧约 2 毫秒。以前打开用了它们的 AE 工程，画面不变形（#2145）。
 - 新效果“HDR 压缩扩展器”和“HDR 高光压缩”（实用工具），由 BAE 自己画，和 AE 26.2.1 一样，差不到 2 级。以前打开用了它们的 AE 工程，画面里没有这两个效果（#2093）。
 - “颜色配置文件转换器”能用的配置文件从 19 个增加到 78 个：Apple RGB、ProPhoto、P3 系列、PQ 和 HLG 各档、ARRI LogC3 各个感光度、Canon Log 2 等。剩下 26 个是胶片和老摄影机的实测数据，没有公开公式，菜单里标“（不可用）”（#2131）。
@@ -70,9 +70,9 @@
 
 ### 修复
 
-- 往还是空的工程里导入 `.aep`，工程的设置也跟着它走；已经有内容的工程不改，导入报告里列出所有不同的设置，工作灰度系数、时间显示也在内，以前没有写（#PRHEADLESS）。
-- 给图层设了和素材一样的名字，替换素材后名字不变了，和 AE 一样；以前跟着新素材改名（#PRHEADLESS）。
-- `bae render` 不写 `--depth` 时用工程设置里的位深，以前一律按 8 位（#PRHEADLESS）。
+- 往还是空的工程里导入 `.aep`，工程的设置也跟着它走；已经有内容的工程不改，导入报告里列出所有不同的设置，工作灰度系数、时间显示也在内，以前没有写（#2216）。
+- 给图层设了和素材一样的名字，替换素材后名字不变了，和 AE 一样；以前跟着新素材改名（#2216）。
+- `bae render` 不写 `--depth` 时用工程设置里的位深，以前一律按 8 位（#2216）。
 - 图层面板的“视图”选了哪个效果，它的位置点和 AE 插件自己画的手柄就在画面上，能直接拖，例如“梯度渐变”的起点终点、CC Particle World 的方块和网格（#2097）。
 - 三维图层转得再斜，蓝宝石这类插件的手柄也贴着画面，拖到哪里参数就是哪里；以前离图层中心越远偏得越多。图层有一部分在摄像机后面时，前面那部分的手柄也画出来（#2097）。
 - 已过时的 CC PS Classic 的 Star Light 和 Rain Drops、CC PS LE Classic 的 Star Light，大小跟着 Velocity 变，和 AE 一样；以前跟着 Turbulence 变，Velocity 是 0 时 AE 里什么都没有、BAE 里照画（#2151）。
