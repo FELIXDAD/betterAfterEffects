@@ -152,14 +152,15 @@ fn another_comp_or_project_does_not_show_the_picture_of_the_last_one() {
 }
 
 /// While the render queue renders the comp shown its picture is in the window, and the
-/// viewer draws none of those frames a second time.
+/// viewer draws none of those frames a second time. Who moves the time or changes
+/// something sees that.
 #[test]
 fn the_viewer_draws_nothing_while_the_queue_renders_its_comp() {
     let dir = tempfile::tempdir().unwrap();
     let Some((greys, mut s)) = scenes(&dir) else {
         return;
     };
-    let [comp, _] = open(&mut s, "Shown");
+    let [comp, layer] = open(&mut s, "Shown");
     let queue = crate::render_queue::SharedRenderQueue::default();
     s.h.resources.insert(queue.clone());
     let mut viewer = CompositionViewer::new(None);
@@ -180,7 +181,7 @@ fn the_viewer_draws_nothing_while_the_queue_renders_its_comp() {
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
     });
-    for frame in JUMPS {
+    let render = |frame| {
         let preview = crate::render_queue::RenderPreview {
             comp: comp.clone(),
             time: RATE.frame_to_time(frame),
@@ -189,12 +190,30 @@ fn the_viewer_draws_nothing_while_the_queue_renders_its_comp() {
             rect: bae_render::IRect::new(0, 0, 16, 16),
         };
         queue.lock().render_for_test(Some(preview));
+    };
+    for frame in JUMPS {
+        render(frame);
         window(&s, &mut viewer, 2);
         assert!(!viewer.asks_for_test(), "frame {frame}");
     }
-    // Then what was there before is, until the next one is drawn.
-    queue.lock().render_for_test(None);
+    // The user goes to another frame: what was there before is, until that is drawn.
     reach((&s, &greys), &mut viewer, 4, &[2], false);
+    render(9);
+    reach((&s, &greys), &mut viewer, 4, &[], false);
+    // The next render: until something is changed.
+    queue.lock().render_for_test(None);
+    window(&s, &mut viewer, 4);
+    render(1);
+    window(&s, &mut viewer, 4);
+    assert!(!viewer.asks_for_test());
+    let change = json!({"path": layer, "attr": "solo", "value": {"type": "bool", "value": true}});
+    s.h.run("attr.set", change);
+    window(&s, &mut viewer, 4);
+    assert!(viewer.asks_for_test());
+    // At its end the viewer goes on where it was.
+    render(2);
+    queue.lock().render_for_test(None);
+    reach((&s, &greys), &mut viewer, 1, &[4], false);
 }
 
 /// The histogram of what reaches an effect is of the time shown, and the window
