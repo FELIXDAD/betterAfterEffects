@@ -204,12 +204,7 @@ impl Motion {
         if clip.name.is_empty() {
             clip.name = format!("Animation {}", self.clips.len() + 1);
         }
-        let name = clip.name.clone();
-        let mut again = 2;
-        while self.clip(&clip.name).is_some() {
-            clip.name = format!("{name} ({again})");
-            again += 1;
-        }
+        clip.name = own_name(clip.name, |n| self.clip(n).is_some());
         self.clips.push(clip);
     }
 
@@ -355,6 +350,17 @@ impl Motion {
             })
             .collect()
     }
+}
+
+/// `name`, numbered where it is taken.
+pub(super) fn own_name(name: String, taken: impl Fn(&str) -> bool) -> String {
+    let mut out = name.clone();
+    let mut again = 2;
+    while taken(&out) {
+        out = format!("{name} ({again})");
+        again += 1;
+    }
+    out
 }
 
 /// What turns the normals of a mesh moved by `joint`.

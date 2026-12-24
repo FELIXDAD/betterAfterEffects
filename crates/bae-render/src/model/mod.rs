@@ -453,16 +453,25 @@ pub fn probe(path: &Path, pictures: Option<&Path>) -> Result<Probe, String> {
         .and_then(|e| e.to_str())
         .map(str::to_ascii_lowercase);
     let at = |c: [f64; 3]| Some(c.map(|v| v * UNIT_PIXELS + 0.0));
-    let bounds = match ext.as_deref() {
-        Some("glb" | "gltf") => gltf::probe(path)?,
-        Some("obj") => obj::quick_bounds(path),
+    let quick = match ext.as_deref() {
+        Some("glb" | "gltf") => gltf::probe(path, pictures)?,
+        Some("obj") => obj::quick_bounds(path).map(|bounds| gltf::Quick {
+            bounds,
+            clips: Vec::new(),
+            missing: Vec::new(),
+        }),
         _ => None,
     };
-    if let Some([lo, hi]) = bounds {
+    if let Some(quick) = quick {
+        let [lo, hi] = quick.bounds;
         let c = [0, 1, 2].map(|k| f64::from((lo[k] + hi[k]) / 2.0));
         return Ok(Probe {
             anchor: at([c[0], -c[1], -c[2]]),
-            ..Probe::default()
+            clips: quick.clips,
+            left_out: LeftOut {
+                pictures: quick.missing,
+                ..LeftOut::default()
+            },
         });
     }
     if !matches!(ext.as_deref(), Some("glb" | "gltf" | "fbx" | "abc")) {

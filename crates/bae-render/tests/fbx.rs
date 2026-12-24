@@ -146,6 +146,27 @@ fn clips_bones_and_shape_keys_move_it() {
     }
 }
 
+/// What an import reads of a GLB without reading it whole is what is in it.
+#[test]
+fn a_quick_look_tells_the_same() {
+    for name in ["box.glb", "skin.glb", "shape_key.glb", "picture_beside.glb"] {
+        let quick = model::probe(&file(name), None).unwrap();
+        let whole = read(name);
+        let clips: Vec<(String, f32)> = (whole.motion.iter().flat_map(|m| &m.clips))
+            .map(|c| (c.name.clone(), c.seconds))
+            .collect();
+        let told: Vec<_> = (quick.clips.iter())
+            .map(|(name, seconds)| (name.clone(), *seconds as f32))
+            .collect();
+        assert_eq!(told, clips, "{name}");
+        assert_eq!(quick.left_out, whole.left_out, "{name}");
+        let middle = whole.centre.map(|v| f64::from(v) * model::UNIT_PIXELS);
+        for (a, b) in quick.anchor.unwrap().iter().zip(middle) {
+            assert!((a - b).abs() < 1e-3, "{name}: {a} {b}");
+        }
+    }
+}
+
 /// The same moving models as FBX and as glTF bend alike.
 #[test]
 fn fbx_and_gltf_move_alike() {
