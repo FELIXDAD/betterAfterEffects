@@ -964,6 +964,8 @@ impl Call {
                 handed: Vec::new(),
                 sounds_wanted: Vec::new(),
                 layers_wanted: None,
+                ahead: false,
+                told_old: false,
                 rendering,
                 rehearsing: false,
                 read: Vec::new(),
@@ -1247,6 +1249,10 @@ pub(crate) struct FrameCall {
     pub(crate) sounds_wanted: Vec<SoundAsk>,
     /// What the plug-in asked about the comp's layers and BAE did not send.
     pub(crate) layers_wanted: Option<LayerDetail>,
+    /// The comp's layers are as in an earlier frame ([`FrameContext::ahead`]).
+    pub(crate) ahead: bool,
+    /// The plug-in was told what changes from frame to frame of them all the same.
+    pub(crate) told_old: bool,
     /// The frame is rendered, not only asked about (SMART_PRE_RENDER for
     /// its bounds).
     pub(crate) rendering: bool,
@@ -1585,6 +1591,13 @@ impl FrameCall {
     /// The plug-in asks about the comp's layers what BAE did not send.
     pub(crate) fn want_layers(&mut self, what: LayerDetail) {
         self.layers_wanted = self.layers_wanted.max(Some(what));
+    }
+
+    /// The plug-in is told what may be otherwise in the next frame: where a layer or the
+    /// camera is, the value of something that moves. In a frame rendered ahead that is an
+    /// earlier frame's, so there is none.
+    pub(crate) fn tells_of_now(&mut self) {
+        self.told_old |= self.ahead;
     }
 
     /// The comp layer `id` is in, when that is not the effect's.
@@ -5879,6 +5892,8 @@ impl Module {
                 handed: Vec::new(),
                 sounds_wanted: Vec::new(),
                 layers_wanted: None,
+                ahead: context.ahead,
+                told_old: false,
                 rendering: false,
                 rehearsing: false,
                 read: Vec::new(),
@@ -5892,7 +5907,7 @@ impl Module {
     /// plug-in asked for that BAE does not give.
     fn end_frame<T>(&self, call: *mut Call, result: Result<T, Error>) -> Result<T, Error> {
         // SAFETY: the frame's commands are over; `call` is live.
-        let (made, unsupported, layers) = unsafe {
+        let (made, unsupported, layers, told_old) = unsafe {
             (
                 (*call)
                     .frame
@@ -5901,11 +5916,15 @@ impl Module {
                     .unwrap_or_default(),
                 (*call).unsupported.take(),
                 (*call).frame.as_ref().and_then(|f| f.layers_wanted),
+                (*call).frame.as_ref().is_some_and(|f| f.told_old),
             )
         };
         self.dispose_arbitrary(made);
         if let Some(what) = layers {
             return Err(Error::NeedsLayers(what));
+        }
+        if told_old {
+            return Err(Error::NeedsTimes);
         }
         finish(result, unsupported)
     }

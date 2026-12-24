@@ -375,6 +375,11 @@ pub struct FrameContext {
     /// What its layers sound like, as far as the plug-in asked before.
     #[serde(default)]
     pub sounds: Vec<Sound>,
+    /// The frame is rendered ahead: the comp's layers are as in an earlier one. A
+    /// plug-in that asks what they are at this one's time gets no frame
+    /// ([`Reply::NeedsTimes`]): it is rendered when its time comes.
+    #[serde(default)]
+    pub ahead: bool,
 }
 
 impl FrameContext {
@@ -388,6 +393,7 @@ impl FrameContext {
             kept: self.kept.clone(),
             shutter: self.shutter,
             sounds: Vec::new(),
+            ahead: self.ahead,
         }
     }
 }
