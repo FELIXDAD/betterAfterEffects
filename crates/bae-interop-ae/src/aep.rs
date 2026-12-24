@@ -34,15 +34,18 @@ use crate::Error;
 use crate::format::{Generator, Interchange, ReportItem, Source};
 
 mod write;
+pub(crate) use write::is_model;
 pub use write::{
     EffectDefs, NotWritable, Unwritable, encode, encode_edits, missing_ae_params, unwritable,
     with_ids, without_unwritable,
 };
+pub(crate) mod arbitrary_map;
 mod color;
 mod ffx;
 mod font_records;
 mod footage_colors;
 mod legacy;
+mod liquify;
 pub(crate) mod lumetri;
 mod paint;
 mod pard;
@@ -61,6 +64,7 @@ pub use ffx::{
     Ffx, FfxContent, FfxEffect, FfxProperty, FfxStyle, PER_CHAR_3D, PRESET_LAYER, is_ffx, read_ffx,
 };
 pub use font_records::{FontRecord, FontRecords, plainly_named_texts, with_font_records};
+pub use lumetri::place_luts;
 pub use pard::is_pseudo;
 pub use update::{mended, patch, save_aep};
 pub use verify::{Missing, ReadBack, missing};
@@ -1430,8 +1434,12 @@ impl<'a> Reader<'a> {
             ("ae:effectsActive", info.flags.effects),
             ("ae:preserveTransparency", info.flags.preserve),
         ] {
-            // Cameras and lights have only the video, solo, shy and lock switches.
-            if av || matches!(attr, "enabled" | "solo" | "shy" | "locked") {
+            // Cameras and lights have only the video, solo, shy and lock switches,
+            // and a light may be one of the layers below it alone.
+            if av
+                || matches!(attr, "enabled" | "solo" | "shy" | "locked")
+                || (attr == "adjustment_layer" && on && info.kind == "light")
+            {
                 set(s, attr, Value::Bool(on));
             }
         }
@@ -1949,6 +1957,16 @@ impl PropContext<'_> {
             }
         } else if c.is_list(b"tdgp") {
             self.group(c, &at, spec, report);
+        } else if c.is_list(b"GCst") && prefix[0] == LAYER_STYLES {
+            // A style's gradient: as a shape's, in one list.
+            let list = |g: GradientColors| Value::FloatList(g.to_style());
+            let values: Vec<_> = gradients(c).into_iter().map(|g| g.map(list)).collect();
+            let attr = c.list_child(b"tdbs").and_then(|tdbs| {
+                split_property(tdbs, &values, self.clock, self.layer, self.path, mn, report)
+            });
+            if let Some(a) = attr {
+                spec.attrs.insert(names::encode_names(&at).into(), a);
+            }
         } else {
             unsupported(report, self.path, Some(mn), NOT_READ_YET);
         }
@@ -3141,16 +3159,7 @@ fn gradient_colors(
     report: &mut Vec<ReportItem>,
 ) -> Option<(AttrSpec, usize, usize)> {
     const MN: &str = "ADBE Vector Grad Colors";
-    let parsed: Vec<Option<GradientColors>> = gcst
-        .list_child(b"GCky")
-        .map(|k| {
-            k.children
-                .iter()
-                .filter(|c| c.is(b"Utf8"))
-                .map(|c| gradient(&String::from_utf8_lossy(c.data)))
-                .collect()
-        })
-        .unwrap_or_default();
+    let parsed = gradients(gcst);
     let mut all = parsed.iter().flatten();
     let first = all.next();
     let stops = first.map_or(0, |g| g.colors.len());
@@ -3186,6 +3195,14 @@ fn gradient_colors(
         report,
     )?;
     Some((attr, stops, opacity))
+}
+
+/// The gradients of a `GCst`: each key's, or the static one.
+fn gradients(gcst: &Chunk<'_>) -> Vec<Option<GradientColors>> {
+    let keys = gcst.list_child(b"GCky").map(|k| k.children.iter());
+    let keys = keys.into_iter().flatten().filter(|c| c.is(b"Utf8"));
+    keys.map(|c| gradient(&String::from_utf8_lossy(c.data)))
+        .collect()
 }
 
 /// One gradient's XML. A stop's midpoint is the one of the gap after it.
@@ -3462,6 +3479,7 @@ impl Effects<'_> {
         }
         self.fill_unset(match_name, &written, &mut spec);
         shown::show(match_name, &mut spec);
+        old_text::read(match_name, &mut spec);
         if match_name == lumetri::EFFECT {
             lumetri::read(&mut spec, &mut |param| {
                 unsupported(report, &path, Some(param), NOT_READ_YET);
@@ -3580,6 +3598,7 @@ impl Effects<'_> {
                     levels(d).map(|b| Value::FloatList(b.into_iter().flatten().collect()))
                 }
                 "ADBE CurvesCustom-0001" => curve_points(d).map(Value::FloatList),
+                liquify::PARAM => liquify::grid(d, [self.size[0], self.size[1]]),
                 "ADBE HUE SATURATION-0003" => (d.len() >= 180).then(|| {
                     Value::FloatList(
                         d[..180]
@@ -3630,6 +3649,11 @@ impl Effects<'_> {
                     set(spec, "param:0004", Value::Bytes(grid));
                     set(spec, mesh_warp::AS_READ, Value::Bytes(data.to_vec()));
                 }
+                None => unsupported(report, path, Some(mn), NOT_READ_YET),
+            },
+            liquify::PARAM => match liquify::grid(data, [self.size[0], self.size[1]]) {
+                Some(_) if liquify::is_still(data) => {}
+                Some(mesh) => set(spec, "param:0014", mesh),
                 None => unsupported(report, path, Some(mn), NOT_READ_YET),
             },
             "ADBE CurvesCustom-0001" => match curve_points(data) {
@@ -3893,6 +3917,7 @@ impl Effects<'_> {
 
 mod exr_effects;
 mod mesh_warp;
+mod old_text;
 
 /// Curves' data: a header, five 256-entry tables (AE's computed curve for
 /// RGB, red, green, blue, alpha), then per channel up to 16 points as u16

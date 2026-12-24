@@ -106,10 +106,11 @@ fn on(h: &Ui, layer: &PrimPath, attr: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// The Timeline's switches of layer "A", each by its name and attribute.
+/// The Timeline's switches of layer "A", each by its name and attribute. (With
+/// the eye off there is no Solo.)
 const SWITCHES: [(&str, &str); 4] = [
-    ("Video", "enabled"),
     ("Solo", "solo"),
+    ("Video", "enabled"),
     ("Lock", "locked"),
     ("Shy", "shy"),
 ];

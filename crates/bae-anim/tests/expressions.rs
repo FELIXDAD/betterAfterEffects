@@ -4328,3 +4328,120 @@ fn ranges_follow_the_units_and_the_source() {
         assert_eq!(at("pre", "time_remap", t), Value::Time(secs(source)), "{t}");
     }
 }
+
+/// [`bae_anim::Pace`]: what stays the same from the first frame to the last, and what is a
+/// film, as far as it is sure.
+#[test]
+fn layers_tell_whether_they_are_still() {
+    use bae_anim::{AttrOverride, Pace};
+    let inner = "/comps/inner";
+    let s = stage(|b| {
+        b.comp(inner, "Inner");
+        b.prim("/assets", PrimType::FOLDER);
+        b.prim("/assets/film", PrimType::ASSET)
+            .set("/assets/film", "kind", Value::Enum("footage".into()))
+            .set("/assets/film", "duration", Value::Time(secs(60.0)))
+            .set("/assets/film", "has_video", true);
+        let effect = |b: &mut B<'_, '_>, layer: &str| {
+            b.prim(&format!("{layer}/effects"), PrimType::FOLDER);
+            let e = format!("{layer}/effects/blur");
+            b.prim(&e, PrimType::EFFECT)
+                .set(&e, "match_name", "ADBE Gaussian Blur 2");
+            e
+        };
+        let moves = |at: f64, v: [f64; 3]| (secs(at), Keyframe::linear(Value::Vec3(v)));
+        let whole = |b: &mut B<'_, '_>, layer: &str| {
+            b.set(layer, "in_point", Value::Time(secs(0.0))).set(
+                layer,
+                "out_point",
+                Value::Time(secs(10.0)),
+            );
+        };
+        // What it draws stays the same wherever it goes.
+        let goes = b.layer(MAIN, "goes", "solid");
+        b.spec(
+            &goes,
+            "transform:position",
+            AttrSpec {
+                keyframes: [moves(0.0, [0.0; 3]), moves(1.0, [9.0; 3])].into(),
+                ..Default::default()
+            },
+        );
+        let e = effect(b, &goes);
+        b.set(&e, "param:0001", 5.0);
+        // An effect with keyframes, with an expression of the time, with one that is a number.
+        let blurs = b.layer(MAIN, "blurs", "solid");
+        let e = effect(b, &blurs);
+        b.spec(
+            &e,
+            "param:0001",
+            AttrSpec {
+                keyframes: [(0.0, 0.0), (1.0, 9.0)]
+                    .map(|(at, v)| (secs(at), Keyframe::linear(Value::Float(v))))
+                    .into(),
+                ..Default::default()
+            },
+        );
+        let ticks = b.layer(MAIN, "ticks", "solid");
+        let e = effect(b, &ticks);
+        b.expr(&e, "param:0001", 5.0, "time * 10");
+        let number = b.layer(MAIN, "number", "solid");
+        let e = effect(b, &number);
+        b.expr(&e, "param:0001", 5.0, "value * 2");
+        // A film, a comp of still things, and what happens as something in it moves.
+        let film = b.layer(MAIN, "film", "footage");
+        b.set(&film, "source", Value::PrimRef(p("/assets/film")));
+        let shows = b.layer(MAIN, "shows", "pre_comp");
+        b.set(&shows, "source", Value::PrimRef(p(inner)));
+        for name in ["a", "b"] {
+            let l = b.layer(inner, name, "solid");
+            whole(b, &l);
+        }
+    });
+    let mut ev = Evaluator::new();
+    let mut paces = |s: &Stage, overrides: Vec<AttrOverride>| {
+        ev.set_overrides(overrides);
+        let comp = ev.evaluate_comp(s, &p(MAIN), secs(0.5)).unwrap();
+        assert!(comp.errors.is_empty(), "{:?}", comp.errors);
+        let of = |l: &bae_anim::EvaluatedLayer| (l.name.to_string(), l.pace);
+        comp.layers
+            .iter()
+            .map(of)
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let now = paces(&s, Vec::new());
+    for (name, pace) in [
+        ("goes", Pace::Still),
+        ("blurs", Pace::Unknown),
+        ("ticks", Pace::Unknown),
+        ("number", Pace::Still),
+        ("film", Pace::Playing),
+        ("shows", Pace::Still),
+    ] {
+        assert_eq!(now[name], pace, "{name}");
+    }
+    // While its blur is dragged it is another picture with every step, while it is moved not.
+    let drag = |path: &str, attr: &str, v: Value| {
+        vec![AttrOverride {
+            prim: p(path),
+            attr: attr.into(),
+            spec: AttrSpec::with_value(v),
+        }]
+    };
+    let goes = format!("{MAIN}/layers/goes");
+    let blur = drag(
+        &format!("{goes}/effects/blur"),
+        "param:0001",
+        Value::Float(7.0),
+    );
+    assert_eq!(paces(&s, blur)["goes"], Pace::Unknown);
+    let place = drag(&goes, "transform:position", Value::Vec3([3.0; 3]));
+    assert_eq!(paces(&s, place)["goes"], Pace::Still);
+    let within = drag(
+        &format!("{inner}/layers/a"),
+        "transform:rotation",
+        Value::Float(7.0),
+    );
+    assert_eq!(paces(&s, within)["shows"], Pace::Unknown);
+    assert_eq!(paces(&s, Vec::new())["shows"], Pace::Still);
+}

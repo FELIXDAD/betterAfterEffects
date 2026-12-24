@@ -47,9 +47,13 @@ impl TimelinePanel {
                 ("frame_blending", "Enable Frame Blending"),
                 ("motion_blur", "Enable Motion Blur"),
             ] {
-                let mut on = comp.as_ref().is_some_and(|i| bool_attr(cx.stage, &i.path, attr));
-                if ui.checkbox(&mut on, tr(label)).changed() && let Some(info) = &comp {
-                    cx.invoke_with("attr.set", json!({"path": info.path, "attr": attr, "value": {"type": "bool", "value": on}}));
+                let mut on = comp
+                    .as_ref()
+                    .is_some_and(|i| bool_attr(cx.stage, &i.path, attr));
+                if ui.checkbox(&mut on, tr(label)).changed()
+                    && let Some(info) = &comp
+                {
+                    crate::actions::set_comp_switch(cx, &info.path, attr, on);
                 }
             }
             ui.checkbox(&mut session.lock().auto_key, tr("Enable Auto-keyframe"));

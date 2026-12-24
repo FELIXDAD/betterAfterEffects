@@ -1245,8 +1245,8 @@ fn a_script_goes_on_in_the_project_it_opens() {
     assert!(query::comps(h.state().doc.stage()).is_empty());
 }
 
-/// An AE project with a value no AE project has a place for: a 3D model's
-/// `model:anchor`. Returns the model's item.
+/// An AE project with a value no AE project has a place for: where a clip that was
+/// packed trimmed starts (`file:trim_start`). Returns the item.
 fn with_a_value_of_ours(h: &mut Ui, dir: &Path) -> PrimPath {
     let file = ae_pictures::from_ae("t2", dir);
     h.state_mut().dialogs.open.push_back(Some(file));
@@ -1258,13 +1258,13 @@ fn with_a_value_of_ours(h: &mut Ui, dir: &Path) -> PrimPath {
     let source = |l: PrimPath| stage.prim(&l)?.value("source")?.as_prim_ref().cloned();
     let mut layers = query::comp_layers(stage, comp).into_iter();
     let item = layers.find_map(source).expect("a layer with a source");
-    set_anchor(h, &item, 1.0);
+    set_start(h, &item, 1.0);
     item
 }
 
-fn set_anchor(h: &mut Ui, item: &PrimPath, x: f64) {
-    let anchor = bae_model::Value::Vec3([x, 2.0, 3.0]);
-    let set = json!({"path": item, "attr": "model:anchor", "value": anchor});
+fn set_start(h: &mut Ui, item: &PrimPath, seconds: f64) {
+    let start = bae_model::Value::Time(bae_model::Time::from_seconds(seconds));
+    let set = json!({"path": item, "attr": "file:trim_start", "value": start});
     let set = Invocation::with_params("attr.set", set);
     let done = h.state_mut().doc.run(&set);
     assert!(
@@ -1295,7 +1295,7 @@ fn a_script_saves_an_ae_project_and_hears_what_is_not_in_it() {
         std::fs::read_to_string(&log).unwrap_or_default()
     };
     let said = logged(&mut h, &save("out.aep"));
-    assert!(said.contains("model:anchor"), "{said}");
+    assert!(said.contains("file:trim_start"), "{said}");
     assert_eq!(
         h.state().doc.location(),
         Some(dir.path().join("out.aep").as_path())
@@ -1303,11 +1303,11 @@ fn a_script_saves_an_ae_project_and_hears_what_is_not_in_it() {
     assert!(!h.state().doc.is_dirty());
     let notes = h.state_mut().doc.take_save_notes();
     assert!(
-        notes.len() == 1 && notes[0].contains("model:anchor") && !notes[0].contains('\n'),
+        notes.len() == 1 && notes[0].contains("file:trim_start") && !notes[0].contains('\n'),
         "{notes:?}"
     );
     // Closing with the changes saved asks nothing either.
-    set_anchor(&mut h, &item, 4.0);
+    set_start(&mut h, &item, 4.0);
     run(
         &mut h,
         "if (!app.project.close(CloseOptions.SAVE_CHANGES)) throw Error('still open');",
@@ -1387,7 +1387,7 @@ fn an_agent_hears_how_its_scripts_save_went() {
     );
     with_a_value_of_ours(&mut h, dir.path());
     let said = call(&mut h, save("out.aep"));
-    assert!(said.as_str().unwrap().contains("model:anchor"), "{said}");
+    assert!(said.as_str().unwrap().contains("file:trim_start"), "{said}");
     assert!(dir.path().join("out.aep").is_file());
     assert_eq!(call(&mut h, save("out.bae")), true);
     assert_eq!(
@@ -1412,7 +1412,7 @@ fn an_agent_hears_how_its_scripts_save_went() {
     let both = call(&mut h, save("two.aep") + ";" + &save("nowhere/out.aep"));
     let both = both.as_str().unwrap();
     assert!(
-        both.contains("model:anchor") && both.contains("save failed"),
+        both.contains("file:trim_start") && both.contains("save failed"),
         "{both}"
     );
     let dialogs = &h.state().dialogs;

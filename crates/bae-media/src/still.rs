@@ -22,6 +22,7 @@ mod openexr;
 pub use dpx::DpxFormat;
 pub use hdr::HdrFormat;
 
+use crate::compact::Compact;
 use crate::frame::{CpuFrame, FrameRequest, PixelFormat};
 use crate::meta::{
     AlphaMode, Chromaticities, ColorInfo, ColorPrimaries, MatrixCoefficients, MediaInfo, MediaKind,
@@ -103,15 +104,20 @@ impl MediaSource for StillSource {
         })
     }
 
+    fn decode_picture(&mut self) -> Option<Result<CpuFrame, MediaError>> {
+        let exr = matches!(self.codec, StillCodec::Exr);
+        (!exr).then(|| self.decode_cpu(&FrameRequest::new(0)))
+    }
+
     fn decode_gpu(
         &mut self,
         request: &FrameRequest,
         gpu: &crate::MediaGpu,
     ) -> Result<crate::GpuFrame, MediaError> {
         if matches!(self.codec, StillCodec::Exr) {
-            decode_exr_gpu(&self.info.path, request, gpu)
+            decode_exr_gpu(&self.info.path, request, gpu, true)
         } else {
-            gpu.upload(&self.decode_cpu(request)?, request)
+            gpu.upload_compact(&Compact::of(self.decode_cpu(request)?, request), request)
         }
     }
 
@@ -917,12 +923,15 @@ pub(crate) fn decode_exr(path: &Path) -> Result<CpuFrame, MediaError> {
     openexr::decode(path, open_file(path)?, None, Vec::new()).map(|(frame, _)| frame)
 }
 
+/// `still`: not one of a sequence ([`crate::MediaGpu::upload_still`]).
 pub(crate) fn decode_exr_gpu(
     path: &Path,
     request: &FrameRequest,
     gpu: &crate::MediaGpu,
+    still: bool,
 ) -> Result<crate::GpuFrame, MediaError> {
-    decode_exr_gpu_from(path, open_file(path)?, request, gpu, &mut Vec::new())
+    let file = open_file(path)?;
+    decode_exr_gpu_from(path, file, request, gpu, &mut Vec::new(), still)
 }
 
 pub(crate) fn decode_exr_gpu_from(
@@ -931,9 +940,13 @@ pub(crate) fn decode_exr_gpu_from(
     request: &FrameRequest,
     gpu: &crate::MediaGpu,
     spare: &mut Vec<u8>,
+    still: bool,
 ) -> Result<crate::GpuFrame, MediaError> {
     let (pixels, channels) = openexr::decode(path, reader, Some(gpu), std::mem::take(spare))?;
-    let mut frame = gpu.upload(&pixels, request)?;
+    let mut frame = match still {
+        true => gpu.upload_still(&pixels, request)?,
+        false => gpu.upload(&pixels, request)?,
+    };
     *spare = pixels.data;
     frame.channels = channels;
     Ok(frame)

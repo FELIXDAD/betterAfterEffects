@@ -147,3 +147,37 @@ fn a_familys_faces_are_its_instances() {
         assert_eq!(fonts.resolve(missing), FontMatch::Missing, "{missing}");
     }
 }
+
+/// A place on the axes, as a font of Illustrator's data has it, has the name After Effects gives it.
+#[test]
+fn places_on_the_axes_have_names() {
+    let mut fonts = FontSystem::new();
+    let named = [
+        ("Skia-Regular", vec![2.5, 1.1], "Skia_2.500wght_1.100wdth"),
+        (
+            "STIXTwoText",
+            vec![450.0],
+            "STIXTwoTextRoman_450.000wght_0ital",
+        ),
+    ];
+    for (font, values, name) in named {
+        if fonts.resolve(font) == FontMatch::Missing {
+            continue;
+        }
+        assert_eq!(fonts.name_on_axes(font, &values).as_deref(), Some(name));
+        assert_eq!(fonts.name_on_axes(font, &values[1..]), None);
+    }
+    for name in ["Skia-Black", "Skia-Regular", "STIXTwoTextRoman-Medium"] {
+        let FontMatch::Found(face) = fonts.resolve(name) else {
+            continue;
+        };
+        let instance = face.instance.unwrap();
+        let values: Vec<f32> = instance.variation.iter().map(|(_, v)| *v).collect();
+        assert_eq!(
+            fonts.name_on_axes(&instance.font, &values).as_deref(),
+            Some(name)
+        );
+    }
+    assert_eq!(fonts.name_on_axes("ArialMT", &[1.0]), None);
+    assert_eq!(fonts.name_on_axes("No-Such-Font", &[1.0]), None);
+}

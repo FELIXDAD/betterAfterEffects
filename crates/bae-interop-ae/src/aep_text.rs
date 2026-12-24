@@ -45,6 +45,13 @@ impl<'a> Cos<'a> {
         }
         Some(v)
     }
+    /// [`Cos::at`], keys only.
+    fn at_mut(&mut self, path: &[&str]) -> Option<&mut Cos<'a>> {
+        path.iter().try_fold(self, |v, step| match v {
+            Cos::Dict(d) => d.iter_mut().find(|(k, _)| k == step).map(|(_, v)| v),
+            _ => None,
+        })
+    }
     fn number(&self) -> Option<f64> {
         match self {
             Cos::Number(n) => Some(*n),
@@ -498,6 +505,7 @@ pub fn illustrator_texts(
     is_pattern: &dyn Fn(&str) -> bool,
 ) -> Option<Vec<Result<IllustratorText, &'static str>>> {
     let mut root = parse(data)?;
+    name_fonts_on_axes(&mut root);
     let stories = match &mut root {
         Cos::Dict(entries) => match &mut entries.iter_mut().find(|(k, _)| k == "1")?.1 {
             Cos::Dict(d) => match &mut d.iter_mut().find(|(k, _)| k == "1")?.1 {
@@ -511,6 +519,40 @@ pub fn illustrator_texts(
     let frames: Vec<Cos<'_>> = (root.at(&["0", "8", "0"]).map_or(&[][..], Cos::array)).to_vec();
     let read = |s| read_story(&mut root, &frames, s, inks, is_pattern);
     Some(stories.into_iter().map(read).collect())
+}
+
+/// Between the name of a variable font and where it is on its axes: these are in the font's
+/// order, and only the font itself says which they are.
+const ON_AXES: char = '\u{1}';
+
+/// Gives the fonts that have a place on their axes a name that says so.
+fn name_fonts_on_axes(root: &mut Cos<'_>) {
+    let Some(Cos::Array(fonts)) = root.at_mut(&["0", "1", "0"]) else {
+        return;
+    };
+    for font in fonts {
+        let Some(font) = font.at_mut(&["0", "0"]) else {
+            continue;
+        };
+        let axes = font.at(&["4"]).map_or(&[][..], Cos::array);
+        // (16.16.)
+        let axes = axes.iter().filter_map(|v| Some(v.number()? / 65536.0));
+        let axes: Vec<String> = axes.map(|v| v.to_string()).collect();
+        if let Some(Cos::Text(name)) = font.at_mut(&["0"]).filter(|_| !axes.is_empty()) {
+            name.push(ON_AXES);
+            name.push_str(&axes.join(","));
+        }
+    }
+}
+
+/// The name of a font of [`illustrator_texts`] and the values of its axes in the font's order,
+/// where it has a place on these: `None` for any other font.
+pub fn font_on_axes(name: &str) -> Option<(&str, Vec<f32>)> {
+    let (font, axes) = name.split_once(ON_AXES)?;
+    Some((
+        font,
+        axes.split(',').filter_map(|v| v.parse().ok()).collect(),
+    ))
 }
 
 fn read_story<'a>(

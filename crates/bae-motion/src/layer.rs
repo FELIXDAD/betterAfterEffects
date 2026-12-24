@@ -1,7 +1,7 @@
 //! Layer commands: `layer.create`, `layer.reorder`, `layer.duplicate`, `layer.split`,
 //! `layer.trim`, `layer.set_parent`, `layer.set_attr`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use bae_anim::glam::DVec3;
 use bae_model::{
@@ -11,6 +11,7 @@ use bae_model::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::comp::{CompSwitch, SetCompSwitch, SetCompSwitchParams};
 use crate::query::{self, SOLIDS_FOLDER};
 use crate::reparent::{ParentSpace, keep_in_place};
 use crate::util::{
@@ -335,9 +336,14 @@ impl Command for CreateLayer {
             .stage()
             .sublayer(tx.target())
             .map_or(0, |s| s.children(&folder).len());
+        let solo = query::soloed_groups(tx.stage(), &p.comp).contains(&kind.solo_group());
         create(tx, &path, PrimType::LAYER, Some(index.min(siblings)))?;
         tx.place_child(&path, Place::At(index));
         set(tx, &path, "kind", Value::Enum(kind.as_str().to_owned()))?;
+        // (AE 26.2.1: else it would not be seen.)
+        if solo {
+            set(tx, &path, "solo", Value::Bool(true))?;
+        }
         set(tx, &path, "name", Value::String(name.clone()))?;
         let label = p
             .defaults
@@ -783,11 +789,6 @@ impl Command for ReorderLayers {
 
 // ---------------------------------------------------------------------------
 
-/// AE duplicate naming: a trailing number is incremented, else " 2" is appended.
-pub(crate) fn duplicate_name(stage: &Stage, folder: &PrimPath, name: &str) -> String {
-    CopyNames::new(folder).numbered(stage, name)
-}
-
 /// Names for the copies one command puts into a comp's folder of layers: each as
 /// if those before it were there, without looking through all layers for each.
 pub(crate) struct CopyNames {
@@ -863,6 +864,7 @@ impl CopyNames {
         })
     }
 
+    /// AE duplicate naming: a trailing number is incremented, else " 2" is appended.
     fn numbered(&mut self, stage: &Stage, name: &str) -> String {
         let base = match name.rsplit_once(' ') {
             Some((base, n)) if n.parse::<u32>().is_ok() => base,
@@ -1030,6 +1032,7 @@ impl Command for PasteLayers {
             let (from, to) = target.self_and_ancestors().find_map(|up| moved.get(up))?;
             target.reparent(from, to)
         };
+        let soloed = query::soloed_groups(stage, &p.comp);
         let mut paths = Vec::<PrimPath>::new();
         for (i, (c, (new_path, new_name))) in p.layers.iter().zip(&new).enumerate() {
             let mut tree = c.tree.clone();
@@ -1045,6 +1048,12 @@ impl Command for PasteLayers {
             };
             insert(tx, new_path, tree, Some(start + i), place)?;
             set(tx, new_path, "name", Value::String(new_name.clone()))?;
+            // As a new layer has it.
+            if soloed.contains(&query::solo_group(tx.stage(), new_path))
+                && query::is_on(tx.stage(), new_path)
+            {
+                set(tx, new_path, "solo", Value::Bool(true))?;
+            }
             paths.push(new_path.clone());
         }
         // Pasted without its parent a layer has none, in the same comp either,
@@ -1776,10 +1785,18 @@ pub struct SetLayerAttrParams {
     /// (AE's 38 modes, `multiply` …).
     pub attr: String,
     pub value: Value,
-    /// Also enable the owning composition's master switch when turning on layer
-    /// motion blur or a frame blending mode (the Previews preference).
+    /// With `quality`: the sampling to set in the same step.
+    #[serde(default)]
+    pub sampling: Option<String>,
+    /// Motion blur and frame blending switch the owning composition's Enable switch as
+    /// well: on with a layer's, off with the last layer's (the Previews preference).
     #[serde(default)]
     pub enable_comp_switch: bool,
+    /// AE's preference Switches Affect Nested Comps: a pre-comp layer's `quality` is
+    /// set on every layer in it, too, at any depth, and what `enable_comp_switch`
+    /// switches in the comps nested in the composition.
+    #[serde(default)]
+    pub nested: bool,
 }
 
 impl Command for SetLayerAttr {
@@ -1796,28 +1813,130 @@ impl Command for SetLayerAttr {
                 p.attr
             )));
         }
-        let enable_master = p.enable_comp_switch
-            && match p.attr.as_str() {
-                "motion_blur" => p.value.as_bool() == Some(true),
-                "frame_blending" => matches!(p.value.as_str(), Some("frame_mix" | "pixel_motion")),
-                _ => false,
-            };
-        for l in &p.layers {
+        let on = p.value.as_bool();
+        let mut layers = p.layers;
+        for l in &layers {
             tx.stage().require_prim(l)?;
+        }
+        if p.attr == "solo" && on == Some(true) {
+            layers.retain(|l| query::is_on(tx.stage(), l));
+            if layers.is_empty() {
+                return Err(fail("a layer that is switched off cannot be soloed"));
+            }
+        }
+        // Those asked for come first.
+        let given = layers.len();
+        if p.attr == "quality" && p.nested {
+            layers = with_layers_inside(tx.stage(), layers);
+        }
+        for (i, l) in layers.iter().enumerate() {
             let in_comp = crate::effect::effects_in_comp_space(tx.stage(), l);
             if p.attr == "three_d" && p.value.as_bool() == Some(false) {
                 flatten(tx, l)?;
             }
-            set(tx, l, &p.attr, p.value.clone())?;
+            // (Of the layers inside, few may differ.)
+            let was = tx.stage().prim(l);
+            let was = was.and_then(|v| query::static_value(&v, &p.attr));
+            if i < given || was.as_ref() != Some(&p.value) {
+                set(tx, l, &p.attr, p.value.clone())?;
+            }
             if p.attr == "collapse_transformation" {
                 crate::source_size::collapsed(tx, l, in_comp)?;
             }
-            if enable_master && let Some(comp) = query::owning_comp(tx.stage(), l) {
-                set(tx, &comp, &p.attr, Value::Bool(true))?;
+            if matches!(p.attr.as_str(), "enabled" | "audio_enabled") && on == Some(false) {
+                drop_solo(tx, l)?;
+            }
+            // (Those inside keep theirs: AE 26.2.1.)
+            if p.attr == "quality"
+                && let Some(sampling) = p.sampling.as_ref().filter(|_| i < given)
+            {
+                set(tx, l, "sampling", Value::Enum(sampling.clone()))?;
+            }
+        }
+        let comp_switch = match p.attr.as_str() {
+            "motion_blur" => Some(CompSwitch::MotionBlur),
+            "frame_blending" => Some(CompSwitch::FrameBlending),
+            _ => None,
+        };
+        if let Some(switch) = comp_switch.filter(|_| p.enable_comp_switch) {
+            let comps: BTreeSet<PrimPath> = layers
+                .iter()
+                .filter_map(|l| query::owning_comp(tx.stage(), l))
+                .collect();
+            let turned_on = is_on(&p.value);
+            for comp in comps {
+                let on = query::comp_layers(tx.stage(), &comp)
+                    .iter()
+                    .any(|l| has_on(tx.stage(), l, &p.attr));
+                // (Off with the last one: others say nothing new.)
+                if on != turned_on {
+                    continue;
+                }
+                let nested = p.nested;
+                SetCompSwitch.run(
+                    tx,
+                    SetCompSwitchParams {
+                        comp,
+                        switch,
+                        on,
+                        nested,
+                    },
+                )?;
             }
         }
         Ok(())
     }
+}
+
+/// Whether the switch `attr` of `layer` is on.
+fn has_on(stage: &Stage, layer: &PrimPath, attr: &str) -> bool {
+    let view = stage.prim(layer);
+    let value = view.and_then(|v| query::static_value(&v, attr));
+    value.as_ref().is_some_and(is_on)
+}
+
+/// Of a switch, or of a frame blending mode.
+fn is_on(value: &Value) -> bool {
+    match value {
+        Value::Bool(on) => *on,
+        Value::Enum(mode) => mode != "off",
+        _ => false,
+    }
+}
+
+/// `layers` and, of the pre-comp layers among them, every layer inside that has a
+/// quality.
+fn with_layers_inside(stage: &Stage, layers: Vec<PrimPath>) -> Vec<PrimPath> {
+    let mut seen: HashSet<PrimPath> = layers.iter().cloned().collect();
+    let mut all = layers;
+    for i in 0..all.len() {
+        let Some(comp) = query::precomp_source(stage, &all[i]) else {
+            continue;
+        };
+        for comp in query::with_nested_comps(stage, &comp) {
+            let inside = query::comp_layers(stage, &comp).into_iter();
+            all.extend(inside.filter(|l| {
+                let kind = query::layer_kind(stage, l);
+                !matches!(kind.as_deref(), Some("camera" | "light")) && seen.insert(l.clone())
+            }));
+        }
+    }
+    all
+}
+
+/// Turns a layer's Video switch off, its solo with it.
+pub(crate) fn hide(tx: &mut Transaction<'_>, layer: &PrimPath) -> Result<(), CommandError> {
+    set(tx, layer, "enabled", Value::Bool(false))?;
+    drop_solo(tx, layer)
+}
+
+/// Clears the solo of a layer that has nothing on any more; it stays off when the
+/// layer is switched on again (AE 26.2.1).
+fn drop_solo(tx: &mut Transaction<'_>, layer: &PrimPath) -> Result<(), CommandError> {
+    if has_on(tx.stage(), layer, "solo") && !query::is_on(tx.stage(), layer) {
+        set(tx, layer, "solo", Value::Bool(false))?;
+    }
+    Ok(())
 }
 
 /// What turning 3D off takes from a layer (AE 26.2.1): its depth, Orientation,
@@ -1904,6 +2023,9 @@ impl Command for SoloOnly {
         tx.stage().require_prim(&p.layer)?;
         let comp = query::owning_comp(tx.stage(), &p.layer)
             .ok_or_else(|| fail(format!("{} is not a layer", p.layer)))?;
+        if !query::is_on(tx.stage(), &p.layer) {
+            return Err(fail("a layer that is switched off cannot be soloed"));
+        }
         for l in query::comp_layers(tx.stage(), &comp) {
             let solo = l == p.layer;
             let was = tx

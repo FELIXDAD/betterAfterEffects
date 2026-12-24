@@ -1,6 +1,8 @@
 //! GPU particle simulation and layer-driven surface effects.
 mod balls;
+mod cards;
 mod catalog;
+mod custom;
 mod emission;
 mod engine;
 pub(crate) mod glue;
@@ -8,10 +10,14 @@ mod hair;
 mod pieces;
 pub(crate) mod projection;
 pub(crate) use engine::{Engine, prewarm};
+mod patterns;
 mod scatter;
+mod shatter;
 mod solid;
 mod surface;
 mod water;
+mod wave_world;
+mod waves;
 
 use crate::effects::layer_input;
 use crate::{Builtin, EffectTarget, TargetEffect, common, gpu::UniformWriter, params::Params};
@@ -48,6 +54,15 @@ pub(crate) enum Kind {
     ClassicLe = 19,
     // CC Glue Gun (`glue.rs`).
     Glue = 20,
+}
+
+impl Kind {
+    /// What chance begins with, besides the effect's own Random Seed. The same for every
+    /// copy: in AE 26.2.1 all of these make the same picture on another layer, in another
+    /// comp and after other effects.
+    fn seed(self) -> u32 {
+        (self as u32 + 1).wrapping_mul(0x85eb_ca69)
+    }
 }
 
 pub(crate) fn builtin(kind: Kind) -> Builtin {
@@ -197,8 +212,23 @@ impl Simulation {
         }
         self.sources()
             .iter()
-            .map(|id| layer_input::dependency(p, *id, matches!((self.kind, *id), (Kind::Hair, 8))))
+            .map(|id| {
+                layer_input::dependency(
+                    p,
+                    *id,
+                    matches!((self.kind, *id), (Kind::Hair | Kind::Cards, 8)),
+                )
+            })
             .collect()
+    }
+}
+
+/// How `kind` keeps what it draws. AE has CC Particle World in 16 bpc at most, in a project of
+/// 32 too: nothing of it is above white.
+fn store(kind: Kind, p: &EffectParams<'_>) -> Store {
+    match p.store() {
+        Store::All if kind == Kind::World => Store::Whole16,
+        store => store,
     }
 }
 
@@ -250,6 +280,11 @@ impl Effect for Simulation {
         self.kind != Kind::Scatter
     }
 
+    /// Shatter's custom map is read back once.
+    fn traces_inputs(&self) -> bool {
+        self.kind == Kind::Shatter
+    }
+
     fn integrated_parameters(&self) -> &'static [u32] {
         match self.kind {
             Kind::Classic => &[2, 3],
@@ -270,6 +305,8 @@ impl Effect for Simulation {
             Kind::Systems => &[4],
             Kind::Mercury => &[3],
             Kind::Playground => &[101],
+            Kind::Shatter => shatter::OVER_TIME,
+            Kind::Wave => wave_world::OVER_TIME,
             _ => &[],
         }
     }
@@ -284,6 +321,9 @@ impl Effect for Simulation {
             Kind::Mercury => max_lifetime(v, 7),
             // The cannon keeps every particle: the whole emission so far.
             Kind::Playground => t.max(0.),
+            // Every step of what it goes through.
+            Kind::Shatter => return shatter::times(t),
+            Kind::Wave => return wave_world::times(t),
             _ => return Vec::new(),
         };
         let fps = p.frame_rate.as_f64();
@@ -344,11 +384,39 @@ impl<'a> Scene<'a> {
         }
     }
 
+    /// The value of the point `id`, from the corner of the layer in its pixels.
+    fn point(&self, id: u32) -> glam::DVec2 {
+        self.point_of(self.p, id)
+    }
+
+    /// [`Self::point`] as `p` has it, at another time.
+    fn point_of(&self, p: Params<'_>, id: u32) -> glam::DVec2 {
+        let size = glam::DVec2::from_array(self.size.map(f64::from));
+        match (p.raw(id), p.value(id)) {
+            (Some(Value::Vec2([x, y]) | Value::Vec3([x, y, _])), _) => {
+                glam::DVec2::new(*x, *y) - glam::DVec2::from_array(self.origin.map(f64::from))
+            }
+            // (A default is for a layer of 640 by 360.)
+            (None, Some(Value::Vec2([x, y]))) => {
+                glam::DVec2::new(*x, *y) / glam::DVec2::new(640., 360.) * size
+            }
+            _ => size * 0.5,
+        }
+    }
+
+    /// Card Dance's columns and rows.
+    fn cards(&self) -> [u32; 2] {
+        let whole = |id| self.p.f(id).round().clamp(1., 1000.) as u32;
+        let rows = whole(4);
+        let columns = if self.p.popup(2) == 2 { rows } else { whole(6) };
+        [columns, rows]
+    }
+
     fn controls(&self, kind: Kind, seed: u32) -> UniformWriter {
         let history_offset = 32 + CONTROL_COUNT * 16;
         let mut u = UniformWriter::with_size(CONFIG_BYTES);
         u.u32(0, kind as u32)
-            .u32(4, u32::from(!self.p.p.float))
+            .u32(4, u32::from(store(kind, self.p.p) != Store::All))
             .u32(8, seed)
             .f32s(16, &self.size)
             .f32(
@@ -509,7 +577,7 @@ impl<'a> Scene<'a> {
             | Kind::Scatter => 0.,
 
             Kind::Mercury | Kind::Wave | Kind::Foam | Kind::Caustics => 0.,
-            Kind::Ball | Kind::Stars | Kind::Polly | Kind::Hair => 0.,
+            Kind::Ball | Kind::Stars | Kind::Polly | Kind::Hair | Kind::Cards | Kind::Shatter => 0.,
             // The grid and the exploded layer; the cannon's births are intervals.
             Kind::Playground => {
                 let grid = f(134).round() * f(135).round();
@@ -522,21 +590,6 @@ impl<'a> Scene<'a> {
             }
             Kind::Rain | Kind::Snow => f(1),
             Kind::Bubbles => f(1),
-            Kind::Shatter => {
-                let spacing = self.size[0] as f64 / f(10).max(1.);
-                let columns = f(10).ceil() + if f(6) == 3. { 1. } else { 0. };
-                columns * (self.size[1] as f64 / spacing).ceil() * if f(6) >= 19. { 2. } else { 1. }
-            }
-            Kind::Cards => {
-                f(4).round()
-                    * if self.p.popup(2) == 1 {
-                        f(6).round()
-                    } else {
-                        (f(4) * self.size[0] as f64 / self.size[1] as f64)
-                            .round()
-                            .max(1.)
-                    }
-            }
         };
         n.ceil() as u32
     }
@@ -550,9 +603,9 @@ impl TargetEffect for Simulation {
         input: &GpuImage,
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
-        // Wave World, Caustics and Scatter work on the render grid already;
+        // Caustics and Scatter work on the render grid already;
         // the others were written for full resolution: run on the texels.
-        if matches!(self.kind, Kind::Wave | Kind::Caustics | Kind::Scatter) {
+        if matches!(self.kind, Kind::Caustics | Kind::Scatter) {
             return self.encode_texels(target, params, input, roi);
         }
         crate::target::in_texel_space(target, params, input, roi, |target, input, roi| {
@@ -573,8 +626,8 @@ impl Simulation {
             return Ok(input.clone());
         }
         let p = Params::new(&self.def, params);
-        if matches!(self.kind, Kind::Wave | Kind::Caustics) {
-            return water::render(self.kind, target, p, input, roi);
+        if self.kind == Kind::Caustics {
+            return water::render(target, p, input, roi);
         }
         if self.kind == Kind::Scatter {
             return scatter::render(target, &p, input, roi);
@@ -610,6 +663,34 @@ impl Simulation {
                     .and_then(|s| target.effect_mask(s))
                     .cloned(),
             );
+        }
+        if self.kind == Kind::Wave {
+            let rt = crate::gpu::runtime(target.gpu());
+            let waves = &engine::Engine::get(&rt)?.waves;
+            let ground = maps.first().and_then(Option::as_ref);
+            return wave_world::render(target, &scene, &input, ground, out, waves);
+        }
+        if self.kind == Kind::Shatter {
+            let rt = crate::gpu::runtime(target.gpu());
+            let shatters = &engine::Engine::get(&rt)?.shatters;
+            let drawn = shatter::render(target, &scene, &input, &maps, out, shatters)?;
+            return match params.store() {
+                Store::All => Ok(drawn),
+                how => common::stored(target, &drawn, how),
+            };
+        }
+        if self.kind == Kind::Cards {
+            let rt = crate::gpu::runtime(target.gpu());
+            let cards = &engine::Engine::get(&rt)?.cards;
+            let maps: Vec<_> = maps
+                .into_iter()
+                .map(|map| map.map(|m| common::premultiplied(target, &m)).transpose())
+                .collect::<Result<_, _>>()?;
+            let drawn = cards::render(target, &scene, &input, &maps, out, cards)?;
+            return match params.store() {
+                Store::All => Ok(drawn),
+                how => common::stored(target, &drawn, how),
+            };
         }
         if let Kind::Ball | Kind::Stars | Kind::Polly | Kind::Hair = self.kind {
             let rt = crate::gpu::runtime(target.gpu());

@@ -1,6 +1,6 @@
 //! CC Pixel Polly: the picture in pieces that are thrown, fall and turn.
-use super::Scene;
 use super::solid::{BYTES, Shape, Solids};
+use super::{Kind, Scene};
 use crate::EffectTarget;
 use crate::gpu::UniformWriter;
 use bae_render::{GpuImage, IRect, RenderError};
@@ -59,7 +59,7 @@ pub(super) fn render(
             p.f(6) as f32,
         ],
     )
-    .u32(76, p.p.seed as u32)
+    .u32(76, Kind::Polly.seed())
     .u32(80, columns)
     .u32(84, u32::from(triangles))
     .u32(88, u32::from(matches!(object, 1 | 4)));

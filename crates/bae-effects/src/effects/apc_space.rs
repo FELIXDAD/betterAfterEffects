@@ -1,9 +1,10 @@
-//! The space Card Wipe has in common with Card Dance and Shatter: a layer in the plane z = 0,
-//! z going away from the viewer, seen by a camera of the effect's own, by four corners or by
-//! the comp's camera.
+//! The space Card Wipe, Card Dance and Shatter have in common: a layer in the plane z = 0,
+//! z going away from the viewer, seen by a camera of theirs, by four corners or by the
+//! comp's camera, and lit by one light.
 use super::comp_view;
 use crate::params::Params;
-use glam::{DMat3, DVec2, DVec3, EulerRot};
+use bae_model::Value;
+use glam::{DMat3, DVec2, DVec3, DVec4, EulerRot};
 
 /// How the layer is seen.
 #[derive(Clone, Copy)]
@@ -130,4 +131,68 @@ pub(crate) fn lens(
         }
     };
     Some(Lens { plane, eye })
+}
+
+impl Lens {
+    /// From a point in space, from the layer's middle, to where it is seen from there, times
+    /// how far away it is: the rows of a matrix for `[x, y, z, 1]`.
+    pub fn space(&self, size: DVec2) -> [DVec4; 3] {
+        let m = from_middle(self.plane, size);
+        let [x, y, o] = [m.x_axis, m.y_axis, m.z_axis];
+        let eye = self.eye - (size * 0.5).extend(0.);
+        // A point is seen where the line to it from the eye goes through the plane.
+        let near = if eye.z.abs() < 1e-6 { 1e-6 } else { -eye.z };
+        let z = (x * eye.x + y * eye.y + o) / near;
+        let far = near.abs() / o.z.abs().max(1e-9);
+        [0, 1, 2].map(|i| DVec4::new(x[i], y[i], z[i], o[i]) * far)
+    }
+}
+
+/// What lights the layer.
+pub(crate) struct Light {
+    /// From the layer's middle, in pixels.
+    pub at: DVec3,
+    /// Of its intensity.
+    pub color: [f32; 3],
+    /// It shines the same way everywhere.
+    pub distant: bool,
+    pub ambient: f64,
+    pub diffuse: f64,
+    pub specular: f64,
+    pub sharpness: f64,
+}
+
+/// `first`: the id of the Light Intensity; the parameters after it are the same in all
+/// three.
+pub(crate) fn light(
+    v: Params<'_>,
+    first: u32,
+    size: DVec2,
+    scale: f64,
+    point: impl Fn(u32) -> DVec2,
+) -> Light {
+    let id = |after: u32| first + after;
+    let kind = v.popup(id(8));
+    let intensity = v.f(id(0));
+    let color = match v.value(id(2)) {
+        Some(Value::Color([r, g, b, _])) => [*r, *g, *b],
+        _ => [1.; 3],
+    };
+    let own = Light {
+        at: (point(id(4)) - size * 0.5).extend(-v.f(id(6)) * size.x),
+        color: color.map(|c| (c * intensity) as f32),
+        distant: kind == 2,
+        ambient: v.f(id(10)),
+        diffuse: v.f(id(12)),
+        specular: v.f(id(14)),
+        sharpness: v.f(id(16)),
+    };
+    match comp_view::first_light(v.p).filter(|_| kind == 3) {
+        Some((at, color)) => Light {
+            at: at * scale,
+            color,
+            ..own
+        },
+        None => own,
+    }
 }

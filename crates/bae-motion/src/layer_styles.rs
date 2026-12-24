@@ -139,7 +139,8 @@ impl Command for EditStyles {
                             add_group(tx, &path, g, true)?;
                         }
                     } else {
-                        for g in &styles::GROUPS[1..] {
+                        let all = styles::GROUPS[1..].iter();
+                        for g in all.filter(|g| !g.from_photoshop()) {
                             add_group(tx, &path, g, false)?;
                         }
                     }

@@ -62,7 +62,8 @@ impl Followers {
 }
 
 /// Whether both draw the same. The matrices come from two ways of adding them
-/// up; what a layer was read by says nothing about it.
+/// up; what a layer was read by says nothing about it, nor whether it stays as it
+/// is at other times, which one that is dragged does not.
 fn same(a: &EvaluatedLayer, b: &EvaluatedLayer) -> bool {
     let close = |a: glam::DMat4, b: glam::DMat4| a.abs_diff_eq(b, 1e-6);
     if !close(a.world_matrix, b.world_matrix)
@@ -79,6 +80,7 @@ fn same(a: &EvaluatedLayer, b: &EvaluatedLayer) -> bool {
     b.local_matrix = a.local_matrix;
     b.flat_matrix = a.flat_matrix;
     b.depends_on.clone_from(&a.depends_on);
+    b.paced_as(a);
     *a == b
 }
 

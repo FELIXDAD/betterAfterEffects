@@ -58,7 +58,6 @@ struct SceneKey {
     files: u64,
     path: PrimPath,
     resolution: [u32; 2],
-    nested_switches: bool,
     /// The display transform (cached frames are display-converted).
     display: u64,
     scope_source: bool,
@@ -77,7 +76,6 @@ impl SceneKey {
             comp: self.path.clone(),
             time,
             request: (u64::from(self.resolution[0]) | (u64::from(self.resolution[1]) << 32))
-                ^ (u64::from(self.nested_switches) << 63)
                 ^ (u64::from(self.float) << 62)
                 ^ self.display.rotate_left(40),
         }
@@ -98,9 +96,6 @@ impl SceneKey {
         if self.resolution != old.resolution {
             what.push("resolution");
         }
-        if self.nested_switches != old.nested_switches {
-            what.push("nested switches");
-        }
         if self.display != old.display {
             what.push("display transform");
         }
@@ -120,7 +115,6 @@ impl SceneKey {
         self.path == other.path
             && self.files == other.files
             && self.resolution == other.resolution
-            && self.nested_switches == other.nested_switches
             && self.display == other.display
             && self.scope_source == other.scope_source
             && self.sources == other.sources
@@ -1113,6 +1107,8 @@ impl Mailbox {
 struct Shared {
     state: Mutex<Mailbox>,
     changed: Condvar,
+    /// The later times looked at for the pictures they show ([`lanes`]).
+    looked: Mutex<lanes::Looked>,
     /// Project versions restored for evaluation (tests count them).
     restored: std::sync::atomic::AtomicU64,
     /// Frames kept through an edit and shown again without drawing.
@@ -1554,6 +1550,17 @@ impl PlaybackPreview {
             state.failed.clear();
             self.shown = None;
             self.shared.changed.notify_all();
+            drop(state);
+            self.went_elsewhere();
+        }
+    }
+
+    /// Playback does not come to what it was about to show: the pictures made ready
+    /// for that ([`lanes`]) go, and those of the new place are looked for.
+    fn went_elsewhere(&self) {
+        *self.shared.looked.lock().unwrap() = Default::default();
+        if let Some(library) = bae_render::footage::shared_media_library(&self.gpu) {
+            library.forget_ahead();
         }
     }
 
@@ -1600,8 +1607,6 @@ impl PlaybackPreview {
             files: files.generation,
             path: path.clone(),
             resolution,
-            nested_switches: crate::prefs::current(resources)
-                .bool("composition.switches_affect_nested_comps"),
             display: match float {
                 true => crate::display_color::current_extended().map_or(0, |c| c.0),
                 false => crate::display_color::current().0,
@@ -1686,6 +1691,7 @@ impl PlaybackPreview {
                                 },
                             )))
             });
+        let mut elsewhere = false;
         if through && state.followed {
             if !retained {
                 self.shown = None;
@@ -1722,6 +1728,7 @@ impl PlaybackPreview {
             (d.fill_index, d.passed, d.settled) = (0, None, false);
             self.shared.changed.notify_all();
         } else if replaced {
+            elsewhere = true;
             tracing::debug!(
                 "playback: new scene at {:.3} s ({})",
                 time.as_seconds(),
@@ -1838,6 +1845,7 @@ impl PlaybackPreview {
             d.display_times = d.times.len();
             let times = d.times.clone();
             if discontinuity {
+                elsewhere = true;
                 tracing::debug!(
                     "playback: jump to {:.3} s (range {:.3}–{:.3} s, looping {looping})",
                     time.as_seconds(),
@@ -1933,6 +1941,9 @@ impl PlaybackPreview {
             );
         }
         drop(state);
+        if elsewhere {
+            self.went_elsewhere();
+        }
         if registering {
             repaint.request_repaint();
         }
@@ -2933,7 +2944,7 @@ fn memory_sample(reserve: u64) -> (MemorySample, Option<u64>) {
     static SAID: Mutex<Option<SystemSaid>> = Mutex::new(None);
     // Those being given back too: they are not other programs' memory.
     let ram = bae_media::memory::preview_ram();
-    let cached = ram.bytes() + ram::freeing();
+    let cached = ram.bytes() + bae_media::pictures::bytes() + ram::freeing();
     let helpers = bae_platform::memory::helpers();
     let free = bae_platform::memory::available_bytes();
     let mut said = SAID.lock().unwrap();
@@ -3890,7 +3901,6 @@ mod tests {
             files: 0,
             path: PrimPath::new("/comps/c").unwrap(),
             resolution: [1, 1],
-            nested_switches: false,
             display: 7,
             scope_source: false,
             sources: None,

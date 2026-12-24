@@ -718,6 +718,18 @@ impl FontSystem {
             .map_or(FontMatch::Missing, FontMatch::Found)
     }
 
+    /// The name that the variable font `name` has at `values` on its axes, given in the font's
+    /// order, as After Effects names it. `None`: it is not installed, or has other axes.
+    pub fn name_on_axes(&mut self, name: &str, values: &[f32]) -> Option<String> {
+        let FontMatch::Found(face) = self.resolve(name) else {
+            return None;
+        };
+        let (font, data) = self.file_of(&face)?;
+        let file = skrifa::FontRef::from_index(data.as_ref(), font.index()).ok()?;
+        let own = postscript_name(data.as_ref(), font.index())?;
+        instances::name_at(&file, &own, values)
+    }
+
     /// The face of the variable font `name` gives the axes of.
     fn set_by_hand(&mut self, name: &str) -> Option<FontFace> {
         name.split_once('_')?;

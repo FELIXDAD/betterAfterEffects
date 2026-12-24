@@ -1027,6 +1027,11 @@ impl bae_script::ScriptApplication for Desktop {
         bae_ui::i18n::lang().locale()
     }
 
+    fn switches_affect_nested_comps(&self) -> bool {
+        let prefs = self.0.prefs.lock().unwrap().upgrade();
+        prefs.is_none_or(|p| p.current().bool("composition.switches_affect_nested_comps"))
+    }
+
     fn render_samples(
         &self,
         stage: &Stage,

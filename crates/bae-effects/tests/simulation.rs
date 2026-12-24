@@ -342,6 +342,101 @@ fn particle_world_is_seen_by_the_comps_camera_as_in_ae() {
     }
 }
 
+/// Which of CC Particle World's particles are on top: the newest of those as far from the eye
+/// as its focal length or farther, and over them the oldest of those nearer. All stand still
+/// in one line of sight and redden with age; the red there is in After Effects 26.2.1.
+#[test]
+fn particle_world_puts_new_ones_on_top_behind_and_old_ones_in_front() {
+    use bae_render::camera::Camera;
+    use glam::{DAffine2, DMat3, DMat4, DVec3};
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(320, 180);
+    let input = test_image(rect).upload(&gpu, TextureFormat::Rgba16Float);
+    let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba16Float);
+    let zoom = Camera::default_for(320, 180, 1.).zoom;
+    // Particle Type, Birth Rate, Distance, Position Z, Radius Z, and how far from the layer
+    // the comp's camera is. (300 are too many for one go.)
+    for (kind, rate, distance, z, deep, camera, red_in_ae) in [
+        (4, 10., 1., 0., 0., None, 0.),
+        (4, 10., 1., 0.02, 0., None, 0.),
+        (4, 10., 1., -0.02, 0., None, 0.96),
+        (4, 10., 2., -0.6, 0., None, 0.),
+        (4, 10., 2., -1.2, 0., None, 0.96),
+        (4, 10., 0.6, 0.2, 0., None, 0.96),
+        (4, 10., 0.6, 0.7, 0., None, 0.),
+        (4, 10., 1., 0., 0.3, None, 0.96),
+        (4, 300., 1., 0.02, 0., None, 0.),
+        (4, 300., 1., -0.02, 0., None, 0.96),
+        (12, 10., 1., 0.02, 0., None, 0.13),
+        (12, 10., 1., -0.02, 0., None, 0.99),
+        (16, 10., 1., 0.02, 0., None, 0.22),
+        (16, 10., 1., -0.02, 0., None, 0.99),
+        (4, 10., 1., -1., 0., Some(800.), 0.),
+        (4, 10., 1., -1.3, 0., Some(800.), 0.96),
+        (4, 10., 1., 0.2, 0., Some(250.), 0.96),
+        (4, 10., 1., 0.8, 0., Some(250.), 0.),
+    ] {
+        let still = [10, 11, 16, 18, 26].map(|id| (id, 0.));
+        let numbers = [(4, rate), (5, 1.), (9, z), (12, deep), (24, 1.), (25, 1.)];
+        let numbers = still.into_iter().chain(numbers);
+        let params = numbers.chain([(27, 100.), (33, distance)]);
+        let params = params.map(|(id, v)| (id, Value::Float(v))).chain([
+            (23, Value::Int(kind)),
+            (28, Value::Int(2)),
+            (29, Value::Color([0., 1., 0., 1.])),
+            (30, Value::Color([1., 1., 0., 1.])),
+        ]);
+        let inst = instance("CC Particle World", params.collect());
+        let scene = bae_render::effect::EffectScene {
+            projection: DMat3::IDENTITY,
+            light: None,
+            camera: camera.map(|away: f64| {
+                Camera::new(DMat4::from_translation(DVec3::new(160., 90., -away)), zoom)
+            }),
+            size: [320, 180],
+            placement: DAffine2::IDENTITY,
+            layer_light: None,
+            world: DMat4::IDENTITY,
+            lights: Vec::new(),
+        };
+        let p = EffectParams {
+            time: Time::from_seconds(2.),
+            scene: Some(&scene),
+            ..EffectParams::new(&inst)
+        };
+        let out = builtin(&inst.effect)
+            .render(&mut target, &p, &input, rect)
+            .unwrap();
+        target.finish().unwrap();
+        let [red, green, _, _] = Pixels::download(&gpu, &out).get(160, 90);
+        assert!(
+            green > 0.5 && (red / green - red_in_ae).abs() < 0.2,
+            "type {kind}, rate {rate}, distance {distance}, at {z}, {deep} deep, camera \
+             {camera:?}: {red} of {green}, in AE {red_in_ae}"
+        );
+    }
+
+    // In a project of 32 bpc AE draws it in 16: added up it is no more than white.
+    let inst = instance(
+        "CC Particle World",
+        vec![(4, Value::Float(20.)), (39, Value::Int(3))],
+    );
+    let p = EffectParams {
+        time: Time::from_seconds(2.),
+        float: true,
+        ..EffectParams::new(&inst)
+    };
+    let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba32Float);
+    let input = test_image(rect).upload(&gpu, TextureFormat::Rgba32Float);
+    let out = builtin(&inst.effect)
+        .render(&mut target, &p, &input, rect)
+        .unwrap();
+    target.finish().unwrap();
+    let most = Pixels::download(&gpu, &out).data.into_iter().flatten();
+    let most = most.fold(0., f32::max);
+    assert!((0.99..=1.).contains(&most), "{most}");
+}
+
 /// What AE's plug-in keeps of CC Particle World with this Opacity Map.
 fn state(first: u8, map: fn(usize) -> f32) -> (u32, Value) {
     let mut state = vec![0; 92];
@@ -750,4 +845,735 @@ fn cards_and_pieces_are_seen_by_the_comps_camera() {
         assert!(usual.iter().any(|c| c[3] > 0.1), "{effect}");
         assert_eq!(draw(None, [160., 90.], true), usual, "{effect}: a 3D layer");
     }
+}
+
+/// How far Card Dance's cards go, as measured in AE 26.2.1: 6 by 4 of them on a layer of 640
+/// by 360. A position of 1 is a fifth of the layer's width in each direction, a map gives -1
+/// to 1, and an edge is as sharp as eight parts of a pixel.
+#[test]
+fn cards_dance_as_far_as_in_ae() {
+    let Some(gpu) = context() else { return };
+    let r = IRect::from_size(640, 360);
+    let white = Pixels::new(r, |_, _| [1.; 4]).upload(&gpu, TextureFormat::Rgba32Float);
+    let f = Value::Float;
+    let map = bae_model::PrimPath::new("/comps/main/layers/map").unwrap();
+    // Red runs from left to right; grey rises by 2 of 255 from a card's middle to the pixel
+    // right of it, and by 2 to the one above it.
+    let ramp = Pixels::new(r, |x, _| [x as f32 / 639., 0.25, 0.25, 1.]);
+    let slope = Pixels::new(r, |x, y| {
+        let off = (x % 107 - 53) as f32 - (y % 90 - 45) as f32;
+        let v = 0.5 + 2. * off.clamp(-3., 3.) / 255.;
+        [v, v, v, 1.]
+    });
+    let draw = |params: Vec<(u32, Value)>, maps: &Pixels| {
+        let mut all = vec![(4, f(4.)), (6, f(6.)), (10, Value::PrimRef(map.clone()))];
+        all.extend(params);
+        let inst = instance("APC CardDanceCam", all);
+        let p = EffectParams::new(&inst);
+        let fx = builtin(&inst.effect);
+        let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba32Float);
+        let dep = fx.effect().layer_dependencies(&p);
+        let dep = dep.into_iter().find(|d| d.layer == map).unwrap();
+        let image = maps.upload(&gpu, TextureFormat::Rgba32Float);
+        target.set_effect_inputs(vec![(dep, image)], vec![]);
+        let out = fx.render(&mut target, &p, &white, r).unwrap();
+        target.finish().unwrap();
+        Pixels::download(&gpu, &out)
+    };
+    // Where something begins or ends along a line.
+    let edges = |line: Vec<f32>| {
+        let mut all = Vec::new();
+        let mut run = line[0] > 0.5;
+        for (i, a) in line.iter().enumerate().skip(1) {
+            let (a, before) = (f64::from(*a), f64::from(line[i - 1]));
+            let next = line.get(i + 1).map_or(a, |v| f64::from(*v));
+            if !run && a > 0. {
+                all.push(i as f64 + 1. - if next >= a { a } else { 1. });
+                run = true;
+            } else if run && a < 0.999 {
+                all.push(i as f64 + if before > 0.999 { a } else { 0. });
+                run = false;
+            }
+        }
+        all
+    };
+    let rows = |out: &Pixels| edges((0..640).map(|x| out.get(x, 200)[3]).collect());
+    let columns = |out: &Pixels| edges((0..360).map(|y| out.get(300, y)[3]).collect());
+    type Ae<'a> = (&'a str, Vec<(u32, Value)>, &'a [f64], &'a [f64]);
+    let cases: [Ae<'_>; 7] = [
+        ("X", vec![(22, f(0.1))], &[12.75], &[]),
+        ("Y", vec![(28, f(0.1))], &[], &[347.25]),
+        ("Z", vec![(34, f(-0.5))], &[15.25, 624.75], &[8.62, 351.37]),
+        (
+            "X Scale",
+            vec![(58, f(0.5))],
+            &[
+                26.63, 80., 133.38, 186.63, 240., 293.38, 346.63, 400., 453.38, 506.62, 560.01,
+                613.37,
+            ],
+            &[],
+        ),
+        (
+            "Red",
+            vec![(18, Value::Int(3)), (20, f(0.2))],
+            &[
+                85.25, 94., 200.63, 209.12, 315.76, 324.38, 431.13, 439.75, 546.37, 554.88,
+            ],
+            &[],
+        ),
+        // 50 times 2 of 255 to the right, a fifth of the layer's width each.
+        (
+            "slope to the right",
+            vec![(18, Value::Int(7)), (20, f(0.25))],
+            &[12.5],
+            &[],
+        ),
+        (
+            "slope up",
+            vec![(18, Value::Int(8)), (20, f(0.25))],
+            &[12.5],
+            &[],
+        ),
+    ];
+    for (what, params, across, down) in cases {
+        let maps = if what.starts_with("slope") {
+            &slope
+        } else {
+            &ramp
+        };
+        let out = draw(params, maps);
+        for (got, want) in [(rows(&out), across), (columns(&out), down)] {
+            if want.is_empty() {
+                continue;
+            }
+            assert_eq!(got.len(), want.len(), "{what}: {got:?}");
+            for (a, b) in got.iter().zip(want) {
+                // (AE's are read from a picture of colours, to a quarter of a pixel.)
+                assert!((a - b).abs() < 0.3, "{what}: {got:?}, AE {want:?}");
+            }
+        }
+    }
+    // The slopes of red are nothing in AE.
+    for menu in [9, 10] {
+        let out = draw(vec![(18, Value::Int(menu)), (20, f(4.))], &slope);
+        assert!(out.data.iter().all(|c| c[3] > 0.999), "{menu}");
+    }
+}
+
+/// The orders of Card Dance's turns and of its changes: a single card, whose points are where
+/// AE 26.2.1 has them. X and Y turn one way, Z the other.
+#[test]
+fn a_card_turns_in_the_order_of_the_menu() {
+    use glam::{DMat3, DVec2, DVec3};
+    let Some(gpu) = context() else { return };
+    let r = IRect::from_size(640, 360);
+    let input = Pixels::new(r, |x, y| [x as f32 / 640., y as f32 / 360., 0., 1.])
+        .upload(&gpu, TextureFormat::Rgba32Float);
+    let orders = [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ];
+    let angles = [30f64, 40., 50.];
+    let turns = [
+        DMat3::from_rotation_x(angles[0].to_radians()),
+        DMat3::from_rotation_y(angles[1].to_radians()),
+        DMat3::from_rotation_z(-angles[2].to_radians()),
+    ];
+    let size = DVec3::new(0.6, 0.8, 1.);
+    let shift = DVec3::new(0.3 * 128., -0.2 * 128., 0.);
+    for (turning, changing) in (0..6).map(|i| (i, 5)).chain((0..6).map(|i| (0, i))) {
+        let f = Value::Float;
+        let inst = instance(
+            "APC CardDanceCam",
+            vec![
+                (4, f(1.)),
+                (6, f(1.)),
+                (14, Value::Int(turning as i64 + 1)),
+                (16, Value::Int(changing as i64 + 1)),
+                (22, f(0.3)),
+                (28, f(0.2)),
+                (40, f(angles[0])),
+                (46, f(angles[1])),
+                (52, f(angles[2])),
+                (58, f(size.x)),
+                (64, f(size.y)),
+                (94, f(0.)),
+                (104, f(1.)),
+            ],
+        );
+        let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba32Float);
+        let p = EffectParams::new(&inst);
+        let out = builtin(&inst.effect)
+            .render(&mut target, &p, &input, r)
+            .unwrap();
+        target.finish().unwrap();
+        let out = Pixels::download(&gpu, &out);
+        let turn = orders[turning]
+            .iter()
+            .fold(DMat3::IDENTITY, |m, &i| turns[i] * m);
+        let mut seen = 0;
+        for at in [
+            [0., 0.],
+            [100., 60.],
+            [-150., 80.],
+            [180., -110.],
+            [-90., -100.],
+        ] {
+            let mut q = DVec2::from_array(at).extend(0.);
+            for change in orders[changing] {
+                q = [q + shift, turn * q, q * size][change];
+            }
+            // Two widths of the layer away, through a lens as long.
+            let q = q.truncate() * 1280. / (1280. + q.z) + DVec2::new(320., 180.);
+            let got = out.get(q.x.floor() as i32, q.y.floor() as i32);
+            let want = [at[0] / 640. + 0.5, at[1] / 360. + 0.5];
+            let off = (0..2)
+                .map(|i| (f64::from(got[i]) - want[i]).abs())
+                .fold(0., f64::max);
+            assert!(
+                got[3] == 1. && off < 0.006,
+                "{turning} {changing}: {got:?} {want:?}"
+            );
+            seen += 1;
+        }
+        assert_eq!(seen, 5);
+    }
+}
+
+/// Cards next to each other leave nothing dark between them, and what is clear in one shows
+/// those behind it.
+#[test]
+fn cards_close_up_and_show_what_is_behind_them() {
+    let Some(gpu) = context() else { return };
+    let r = IRect::from_size(320, 180);
+    let f = Value::Float;
+    let draw = |params: Vec<(u32, Value)>, input: &Pixels| {
+        let fx = builtin("APC CardDanceCam");
+        common::run(&gpu, TextureFormat::Rgba32Float, fx, params, input, r, 1.)
+    };
+    let white = Pixels::new(r, |_, _| [1.; 4]);
+    // All of them together, nearer: 13 by 7, whose edges are in the middle of pixels.
+    let out = draw(vec![(4, f(7.)), (6, f(13.)), (34, f(0.4))], &white);
+    let open = |(x, y): &(i32, i32)| out.get(*x, *y)[3] <= 0.999;
+    let all = (0..180).flat_map(|y| (0..320).map(move |x| (x, y)));
+    let open: Vec<_> = all
+        .filter(open)
+        .map(|(x, y)| (x, y, out.get(x, y)[3]))
+        .collect();
+    assert!(
+        open.is_empty(),
+        "{}: {:?}",
+        open.len(),
+        &open[..open.len().min(12)]
+    );
+    // Two cards twice as wide lie over each other, the left one on top; its right half is
+    // clear.
+    let two = Pixels::new(r, |x, _| match x {
+        0..80 => [1., 0., 0., 1.],
+        80..160 => [0.; 4],
+        _ => [0., 1., 0., 1.],
+    });
+    let params = vec![
+        (4, f(1.)),
+        (6, f(2.)),
+        (58, f(2.)),
+        (94, f(0.)),
+        (104, f(1.)),
+    ];
+    let out = draw(params, &two);
+    assert_eq!(out.get(40, 90), [1., 0., 0., 1.]);
+    assert_eq!(out.get(160, 90), [0., 1., 0., 1.]);
+    assert_eq!(out.get(300, 90), [0., 1., 0., 1.]);
+}
+
+/// Shatter in squares of 64 pixels of a layer of 640 by 360, lit evenly, with nothing left
+/// to chance, `t` seconds after it began.
+fn shattered(
+    gpu: &std::sync::Arc<bae_gpu::GpuContext>,
+    layer: &Pixels,
+    t: f64,
+    more: &[(u32, Value)],
+) -> Pixels {
+    let (f, menu) = (Value::Float, Value::Int);
+    // View, Pattern; Rotation Speed, Tumble Axis, Randomness, Viscosity, Mass Variance,
+    // Gravity; Light Intensity, Ambient Light.
+    let mut params = vec![
+        (2, menu(1)),
+        (6, menu(18)),
+        (40, f(0.)),
+        (42, menu(2)),
+        (44, f(0.)),
+    ];
+    params.extend([
+        (46, f(0.)),
+        (48, f(0.)),
+        (50, f(0.)),
+        (100, f(0.)),
+        (110, f(1.)),
+    ]);
+    params.retain(|(id, _)| more.iter().all(|(other, _)| other != id));
+    params.extend(more.iter().cloned());
+    let inst = instance("APC Shatter", params);
+    let p = EffectParams {
+        time: Time::from_seconds(t),
+        ..EffectParams::new(&inst)
+    };
+    draw_shattered(gpu, layer, &p, None)
+}
+
+fn draw_shattered(
+    gpu: &std::sync::Arc<bae_gpu::GpuContext>,
+    layer: &Pixels,
+    p: &EffectParams<'_>,
+    map: Option<(&bae_model::PrimPath, &Pixels)>,
+) -> Pixels {
+    let fx = builtin("APC Shatter");
+    let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba32Float);
+    let input = layer.upload(gpu, TextureFormat::Rgba32Float);
+    if let Some((path, map)) = map {
+        let deps = fx.effect().layer_dependencies(p);
+        let dep = deps.into_iter().find(|d| d.layer == *path).unwrap();
+        let image = map.upload(gpu, TextureFormat::Rgba32Float);
+        target.set_effect_inputs(vec![(dep, image)], vec![]);
+    }
+    let out = fx.render(&mut target, p, &input, layer.rect).unwrap();
+    target.finish().unwrap();
+    Pixels::download(gpu, &out)
+}
+
+/// Where there is something along a line of pixels, from and to.
+fn covered(line: impl Iterator<Item = f32>) -> Vec<[usize; 2]> {
+    let mut all: Vec<[usize; 2]> = Vec::new();
+    let mut last = false;
+    for (i, a) in line.enumerate() {
+        let there = a > 1e-3;
+        if there && !last {
+            all.push([i, i]);
+        }
+        if there {
+            all.last_mut().unwrap()[1] = i + 1;
+        }
+        last = there;
+    }
+    all
+}
+
+/// The pieces of Shatter go where AE 26.2.1's went, whose pictures these numbers are from:
+/// blown off by a force behind the layer's middle; falling; turning.
+#[test]
+fn pieces_fly_fall_and_turn_as_far_as_in_ae() {
+    let Some(gpu) = context() else { return };
+    let r = IRect::from_size(640, 360);
+    let white = Pixels::new(r, |_, _| [1.; 4]);
+    let f = Value::Float;
+    let along = |p: &Pixels, y: usize| covered((0..640).map(|x| p.data[y * 640 + x][3]));
+    let down = |p: &Pixels, x: usize| covered((0..360).map(|y| p.data[y * 640 + x][3]));
+    let same = |is: Vec<[usize; 2]>, ae: &[[usize; 2]], what: &str| {
+        let near = |a: &[usize; 2], b: &[usize; 2]| (0..2).all(|i| a[i].abs_diff(b[i]) <= 1);
+        let all = is.len() == ae.len() && is.iter().zip(ae).all(|(a, b)| near(a, b));
+        assert!(all, "{what}: {is:?}, in AE {ae:?}");
+    };
+    // The default force: a radius of 0.4 of the layer's width, 0.1 behind it, strength 5.
+    let blown = shattered(&gpu, &white, 0.2, &[]);
+    let ae = [[0, 169], [175, 242], [286, 354], [398, 465], [471, 640]];
+    same(along(&blown, 180), &ae, "across");
+    let ae = [[0, 29], [35, 102], [146, 214], [258, 325], [331, 360]];
+    same(down(&blown, 320), &ae, "down");
+    // Not pushed, only let go, everywhere: Gravity 10.
+    let all = [(28, f(2.)), (30, f(0.)), (50, f(10.))];
+    same(
+        down(&shattered(&gpu, &white, 0.4, &all), 320),
+        &[[114, 360]],
+        "falling",
+    );
+    // Everything at rest is the layer itself.
+    let ramp = Pixels::new(r, |x, y| [x as f32 / 640., y as f32 / 360., 0.5, 1.]);
+    let whole = shattered(&gpu, &ramp, 0.4, &[(28, f(0.))]);
+    let (off, at, _) = common::max_diff(&whole, &ramp, r);
+    assert!(off < 2e-3, "{off} at {at:?}");
+    // By 26 degrees about X: the one above the middle is 0.9 as high, the middle one is not
+    // turned, and both are nearer.
+    let turned = [(28, f(2.)), (30, f(1.)), (40, f(0.25)), (42, Value::Int(3))];
+    let turned = down(&shattered(&gpu, &white, 0.4, &turned), 320);
+    let high = |r: [usize; 2]| r[1] - r[0];
+    assert!(
+        turned.iter().any(|r| high(*r).abs_diff(66) < 3),
+        "the middle one: {turned:?}"
+    );
+    assert!(
+        turned.iter().any(|r| high(*r).abs_diff(61) < 4),
+        "one above it: {turned:?}"
+    );
+}
+
+/// Two copies of a layer break the same way in AE, whatever they are called and wherever
+/// they are, and so does a comp of another frame rate.
+#[test]
+fn copies_of_a_layer_shatter_the_same_way() {
+    let Some(gpu) = context() else { return };
+    let r = IRect::from_size(320, 180);
+    let layer = test_image(r);
+    let draw = |path: &str, rate: f64| {
+        let mut inst = instance(
+            "APC Shatter",
+            vec![(2, Value::Int(1)), (44, Value::Float(1.))],
+        );
+        inst.path = bae_model::PrimPath::new(path).unwrap();
+        let p = EffectParams {
+            time: Time::from_seconds(0.5),
+            frame_rate: bae_model::FrameRate::from_fps(rate),
+            ..EffectParams::new(&inst)
+        };
+        draw_shattered(&gpu, &layer, &p, None).data
+    };
+    let one = draw("/comps/main/layers/a/effects/fx", 25.);
+    assert!(one.iter().any(|c| c[3] == 0.));
+    assert!(one == draw("/comps/main/layers/b/effects/fx", 25.));
+    assert!(one == draw("/comps/main/layers/a/effects/fx", 60.));
+}
+
+/// A force that grows reaches the pieces one after the other, and pushes each once.
+#[test]
+fn a_force_that_grows_lets_the_pieces_go_one_after_the_other() {
+    let Some(gpu) = context() else { return };
+    let r = IRect::from_size(640, 360);
+    let white = Pixels::new(r, |_, _| [1.; 4]);
+    let (f, menu) = (Value::Float, Value::Int);
+    let mut params = vec![(2, menu(1)), (6, menu(18)), (42, menu(2)), (28, f(0.4))];
+    params.extend([44, 46, 48, 50, 100].map(|id| (id, f(0.))));
+    let inst = instance("APC Shatter", params);
+    let gone = |radius: &dyn Fn(f64) -> f64| {
+        let p = EffectParams {
+            time: Time::from_seconds(0.4),
+            ..EffectParams::new(&inst)
+        };
+        let times = builtin("APC Shatter").effect().parameter_times(&p);
+        assert_eq!(times.len(), 13, "thirty steps a second");
+        let sample = |time: Time| bae_render::effect::ParameterSample {
+            values: vec![(28, f(radius(time.as_seconds())))],
+            time,
+        };
+        let samples: Vec<_> = times.into_iter().map(sample).collect();
+        let p = EffectParams {
+            parameter_samples: &samples,
+            ..p
+        };
+        let out = draw_shattered(&gpu, &white, &p, None);
+        out.data.iter().filter(|c| c[3] < 0.5).count()
+    };
+    let at_once = gone(&|_| 0.4);
+    let growing = gone(&|t| t);
+    let late = gone(&|t| if t < 0.39 { 0. } else { 0.4 });
+    assert!(3 * at_once > 5 * growing, "{at_once}, {growing}");
+    assert!(growing > 10 * late.max(1), "{growing}, {late}");
+    // Once it has had them all it does nothing more.
+    assert_eq!(gone(&|t| if t < 0.1 { 0.4 } else { 0. }), at_once);
+}
+
+/// What is not opaque shows what is behind it, and patches of a map are pieces, of which the
+/// white ones may stay.
+#[test]
+fn pieces_show_what_is_behind_them_and_follow_a_map() {
+    let Some(gpu) = context() else { return };
+    let r = IRect::from_size(640, 360);
+    let f = Value::Float;
+    let half = Pixels::new(r, |_, _| [0.5; 4]);
+    // Its front and its back.
+    let seen = shattered(&gpu, &half, 0., &[]).data[180 * 640 + 320][3];
+    assert!((seen - 0.75).abs() < 0.01, "{seen}");
+    let path = bae_model::PrimPath::new("/comps/main/layers/map").unwrap();
+    // A white layer with a black square in its middle.
+    let map = Pixels::new(r, |x, y| {
+        match (220..420).contains(&x) && (80..280).contains(&y) {
+            true => [0., 0., 0., 1.],
+            false => [1.; 4],
+        }
+    });
+    let white = Pixels::new(r, |_, _| [1.; 4]);
+    let draw = |stays: bool| {
+        let mut params = vec![
+            (2, Value::Int(1)),
+            (6, Value::Int(1)),
+            (8, Value::PrimRef(path.clone())),
+        ];
+        params.extend([44, 46, 48, 100, 40].map(|id| (id, f(0.))));
+        params.extend([
+            (144, Value::Bool(stays)),
+            (28, f(3.)),
+            (30, f(0.)),
+            (50, f(10.)),
+            (110, f(1.)),
+        ]);
+        let inst = instance("APC Shatter", params);
+        let p = EffectParams {
+            time: Time::from_seconds(0.4),
+            ..EffectParams::new(&inst)
+        };
+        let out = draw_shattered(&gpu, &white, &p, Some((&path, &map)));
+        [100, 300].map(|x| covered((0..360).map(|y| out.data[y * 640 + x][3])))
+    };
+    // Both fall by 115 pixels, or only the square does and leaves a hole.
+    let [beside, through] = draw(false);
+    assert!(
+        beside.len() == 1 && beside[0][0].abs_diff(115) < 3,
+        "{beside:?}"
+    );
+    assert!(
+        through.len() == 1 && through[0][0].abs_diff(115) < 3,
+        "{through:?}"
+    );
+    let [beside, through] = draw(true);
+    assert_eq!(beside, [[0, 360]]);
+    assert!(
+        through.len() == 2 && through[0][1].abs_diff(80) < 2,
+        "{through:?}"
+    );
+    assert!(through[1][0].abs_diff(195) < 3, "{through:?}");
+}
+
+/// A large picture is drawn in strips, each like that part of it alone, opaque or not.
+#[test]
+fn strips_of_a_large_shatter_fit_together() {
+    let Some(gpu) = context() else { return };
+    let r = IRect::from_size(1600, 1500);
+    let f = Value::Float;
+    let params = vec![(2, Value::Int(1)), (10, f(24.)), (76, f(25.)), (40, f(0.5))];
+    let inst = instance("APC Shatter", params);
+    for alpha in [1., 0.6] {
+        let ramp = |x: i32, y: i32| {
+            let c = [x as f32 / 1600., y as f32 / 1500., 0.5, 1.];
+            c.map(|v| v * alpha)
+        };
+        let layer = Pixels::new(r, ramp);
+        let input = layer.upload(&gpu, TextureFormat::Rgba16Float);
+        let p = EffectParams {
+            time: Time::from_seconds(0.4),
+            input_opaque: alpha == 1.,
+            ..EffectParams::new(&inst)
+        };
+        let draw = |part: IRect| {
+            let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba16Float);
+            let fx = builtin("APC Shatter");
+            let out = fx.render(&mut target, &p, &input, part).unwrap();
+            target.finish().unwrap();
+            Pixels::download(&gpu, &out)
+        };
+        let whole = draw(r);
+        assert!(whole.data.iter().any(|c| c[3] == 0.), "some flew off");
+        // (Across where one strip of the whole ends and the next begins.)
+        for from in [560, 1200] {
+            let part = draw(IRect::new(100, from, 1500, from + 200));
+            let inner = IRect::new(104, from + 4, 1496, from + 196);
+            // (An edge right on one of a pixel's sixteen samples may have it or not. A seam
+            // would be a row of them.)
+            let (off, at, _) = common::max_diff(&part, &whole, inner);
+            assert!(off < 0.26, "{alpha}: {off} at {at:?}");
+            let apart = |y: i32| {
+                let one = |x: i32| {
+                    let (a, b) = (part.get(x, y), whole.get(x, y));
+                    (0..4).any(|k| (a[k] - b[k]).abs() > 0.004)
+                };
+                (inner.x0..inner.x1).filter(|x| one(*x)).count()
+            };
+            let rows: Vec<usize> = (inner.y0..inner.y1).map(apart).collect();
+            let (all, most) = (rows.iter().sum::<usize>(), rows.iter().max().unwrap());
+            assert!(
+                all < 192 * 2 && *most < 24,
+                "{alpha}: {all}, {most} in a row"
+            );
+        }
+    }
+}
+
+/// Two copies of a layer have the same rain, snow and particles, as in AE 26.2.1, where each
+/// of these made the same picture on another layer, in another comp, after another effect.
+/// Their own Random Seed tells them apart.
+#[test]
+fn copies_of_a_layer_have_the_same_particles() {
+    let Some(gpu) = context() else { return };
+    let r = IRect::from_size(160, 90);
+    let input = test_image(r).upload(&gpu, TextureFormat::Rgba16Float);
+    let draw = |effect: &str, path: &str, more: Vec<(u32, Value)>| {
+        let mut inst = instance(effect, more);
+        inst.path = bae_model::PrimPath::new(path).unwrap();
+        let p = EffectParams {
+            time: Time::from_seconds(1.2),
+            ..EffectParams::new(&inst)
+        };
+        let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba16Float);
+        let out = builtin(effect).render(&mut target, &p, &input, r).unwrap();
+        target.finish().unwrap();
+        Pixels::download(&gpu, &out).data
+    };
+    let [one, other] = [
+        "/comps/a/layers/one/effects/fx",
+        "/comps/b/layers/two/effects/fx",
+    ];
+    for effect in [
+        "CSRainfall",
+        "CSSnowfall",
+        "CC Bubbles",
+        "CC Drizzle",
+        "CC Mr. Mercury",
+        "CC Particle Systems II",
+        "CC Particle World",
+        "CC Ball Action",
+        "APC Foam",
+        "ADBE Playgnd",
+        "APC Shatter",
+        "CC Scatterize",
+        "CC Star Burst",
+        "CC Glue Gun",
+        "CC Pixel Polly",
+        "CC Hair",
+        "CC PS Classic",
+        "CC PS LE Classic",
+    ] {
+        let first = draw(effect, one, Vec::new());
+        assert!(first == draw(effect, other, Vec::new()), "{effect}");
+    }
+    for (effect, seed) in [("CSRainfall", 22), ("CSSnowfall", 31)] {
+        let first = draw(effect, one, Vec::new());
+        let another = draw(effect, one, vec![(seed, Value::Float(7.))]);
+        assert!(first != another, "{effect}: Random Seed");
+    }
+}
+
+/// Wave World on a layer of `size`, `t` seconds in, over `ground`.
+fn waves(
+    size: [u32; 2],
+    t: f64,
+    params: Vec<(u32, Value)>,
+    ground: Option<&Pixels>,
+) -> Option<Pixels> {
+    let gpu = context()?;
+    let r = IRect::from_size(size[0], size[1]);
+    let input = Pixels::new(r, |_, _| [0.5, 0.5, 0.5, 1.]).upload(&gpu, TextureFormat::Rgba16Float);
+    let mut params = params;
+    if ground.is_some() {
+        let layer = bae_model::PrimPath::new("/comps/main/layers/ground").unwrap();
+        params.push((36, Value::PrimRef(layer)));
+    }
+    let inst = instance("APC Wave World", params);
+    let p = EffectParams {
+        time: Time::from_seconds(t),
+        ..EffectParams::new(&inst)
+    };
+    let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba16Float);
+    let fx = builtin(&inst.effect);
+    let below = |dep| Some((dep, ground?.upload(&gpu, TextureFormat::Rgba16Float)));
+    let inputs = fx.effect().layer_dependencies(&p).into_iter();
+    target.set_effect_inputs(inputs.filter_map(below).collect(), vec![]);
+    let out = fx.render(&mut target, &p, &input, r).unwrap();
+    target.finish().unwrap();
+    Some(Pixels::download(&gpu, &out))
+}
+
+/// Grey levels of AE 26.2.1's height map, from the middle to the right and down.
+#[test]
+fn waves_look_as_in_ae() {
+    let set = vec![(2, Value::Int(1))];
+    let Some(map) = waves([640, 360], 0.6, set, None) else {
+        return;
+    };
+    let grey = |x, y| (map.get(x, y)[0] * 255.).round() as i32;
+    let right = [
+        193, 195, 177, 125, 79, 88, 135, 157, 144, 123, 118, 121, 125, 126, 127,
+    ];
+    let down = [
+        193, 195, 197, 176, 138, 96, 75, 90, 125, 151, 156, 144, 128, 120, 118,
+    ];
+    for (i, (right, down)) in right.into_iter().zip(down).enumerate() {
+        let i = i as i32;
+        let ours = [grey(320 + 16 * i, 180), grey(320, 180 + 12 * i)];
+        assert!(
+            (ours[0] - right).abs() < 6,
+            "right {i}: AE {right}, {ours:?}"
+        );
+        assert!((ours[1] - down).abs() < 5, "down {i}: AE {down}, {ours:?}");
+        assert_eq!(map.get(320 + 16 * i, 180)[3], 1.);
+    }
+    // Ten times as fast, on a coarse grid.
+    let set = vec![
+        (2, Value::Int(1)),
+        (26, Value::Float(20.)),
+        (30, Value::Float(5.)),
+    ];
+    let map = waves([640, 360], 0.6, set, None).unwrap();
+    let ae = [
+        137, 130, 114, 95, 103, 129, 131, 130, 129, 129, 129, 129, 129, 129,
+    ];
+    for (i, ae) in ae.into_iter().enumerate() {
+        let ours = (map.get(320 + 24 * i as i32, 180)[0] * 255.).round() as i32;
+        assert!((ours - ae).abs() < 6, "fast {i}: AE {ae}, {ours}");
+    }
+}
+
+/// Water that is clear where it is shallow, over a ground that rises to the right out of it.
+#[test]
+fn shallow_water_is_clear_as_in_ae() {
+    let ramp = Pixels::new(IRect::from_size(200, 200), |x, _| {
+        let v = (x as f32 * 255. / 199.).floor() / 255.;
+        [v, v, v, 1.]
+    });
+    let f = Value::Float;
+    for (clear, ae) in [
+        (0.1, [255, 255, 255, 165, 54, 0]),
+        (0.5, [100, 78, 55, 33, 10, 0]),
+    ] {
+        let set = vec![
+            (2, Value::Int(1)),
+            (16, Value::Int(2)),
+            (18, f(clear)),
+            (52, f(0.)),
+        ];
+        let Some(map) = waves([200, 200], 0.2, set, Some(&ramp)) else {
+            return;
+        };
+        for (i, ae) in ae.into_iter().enumerate() {
+            let ours = (map.get(36 * i as i32, 100)[3] * 255.).round() as i32;
+            assert!((ours - ae).abs() < 3, "{clear}, {i}: AE {ae}, {ours}");
+        }
+    }
+}
+
+/// From right above: the water's lines, the ground's, and the frames of white and black.
+#[test]
+fn the_wire_frame_is_as_in_ae() {
+    let f = Value::Float;
+    let set = vec![(4, f(0.)), (6, f(90.)), (26, f(10.)), (52, f(0.))];
+    let Some(wire) = waves([640, 360], 0.2, set, None) else {
+        return;
+    };
+    let span = |color: [i32; 3]| {
+        let is = |x: i32, y: i32| {
+            let c = wire.get(x, y);
+            (0..3).all(|k| ((c[k] * 255.).round() as i32 - color[k]).abs() < 2)
+        };
+        let all = |r: std::ops::Range<i32>, on: &dyn Fn(i32) -> bool| {
+            let first = r.clone().find(|i| on(*i)).unwrap();
+            [first, r.rev().find(|i| on(*i)).unwrap()]
+        };
+        let across = all(0..640, &|x| (0..360).any(|y| is(x, y)));
+        [across, all(0..360, &|y| (0..640).any(|x| is(x, y)))]
+    };
+    let ae = [
+        ("water", [255, 255, 255], [[90, 549], [82, 277]]),
+        ("ground", [43, 181, 84], [[145, 494], [106, 253]]),
+        ("white", [95, 231, 241], [[63, 576], [71, 288]]),
+        ("black", [128, 128, 255], [[111, 528], [91, 268]]),
+    ];
+    for (of, color, ae) in ae {
+        let ours = span(color);
+        let off = ours.iter().flatten().zip(ae.iter().flatten());
+        assert!(
+            off.clone().all(|(a, b)| (a - b).abs() < 2),
+            "{of}: AE {ae:?}, {ours:?}"
+        );
+    }
+    assert_eq!(wire.get(2, 2), [0.; 4]);
 }

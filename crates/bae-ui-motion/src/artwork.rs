@@ -199,6 +199,17 @@ impl Progress {
 /// Why nothing was pasted after [`Job::cancel`].
 pub const CANCELLED: &str = "cancelled";
 
+/// `copied` with the variable fonts of its texts named by their places on their axes.
+fn on_axes(mut copied: Copied) -> Copied {
+    copied.place_on_axes(&mut |font, values| {
+        let system = bae_text::system_fonts();
+        let mut system = system.lock();
+        let system = system.get_or_insert_with(FontSystem::new);
+        system.name_on_axes(font, values)
+    });
+    copied
+}
+
 impl Job {
     pub fn new(placing: Placing) -> Arc<Self> {
         Arc::new(Job {
@@ -280,7 +291,7 @@ impl Job {
         let alone = native.as_deref().map(read_native);
         self.step("read");
         match alone {
-            Some(Ok(copied)) => return Ok(copied),
+            Some(Ok(copied)) => return Ok(on_axes(copied)),
             Some(Err(why)) => tracing::info!("pasting artwork: the PDF is needed for {why}"),
             None => {}
         }

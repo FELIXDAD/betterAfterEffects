@@ -332,6 +332,9 @@ impl Dependency {
 pub struct RenderLayer {
     /// The `Layer` prim.
     pub path: PrimPath,
+    /// How what it draws goes along with time. Whatever it says, the picture is the same:
+    /// it is for deciding what to draw more of than shows, to keep it.
+    pub pace: bae_anim::Pace,
     /// Layer time of this frame: `(comp time − start_time) × 100 / stretch`. The
     /// layer's own keyframes (and those of its masks, effects and contents) are in
     /// layer time (data-model.md §10), so cache invalidation uses it.
@@ -559,6 +562,7 @@ impl RenderLayer {
     pub fn new(path: PrimPath, content: LayerContent) -> Self {
         Self {
             path,
+            pace: bae_anim::Pace::Unknown,
             time: Time::ZERO,
             start_time: Time::ZERO,
             time_scale: 1.0,

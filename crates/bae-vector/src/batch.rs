@@ -43,6 +43,8 @@ struct Job {
     /// Sources of this frame that asked for it (equal drawings at the same
     /// sub-texel transform share a memo).
     uses: u32,
+    /// Those of one group have atlases of their own ([`FrameBatch::end_group`]).
+    group: u32,
 }
 
 /// Where a job goes in an atlas.
@@ -60,6 +62,7 @@ struct Atlas {
 #[derive(Default)]
 pub struct VectorBatch {
     jobs: Vec<Job>,
+    group: u32,
 }
 
 impl VectorBatch {
@@ -103,11 +106,13 @@ impl VectorBatch {
             scale,
             size,
             uses: 1,
+            group: self.group,
         });
     }
 }
 
-/// Shelf packing: tallest first, left to right, a new atlas when one is full.
+/// Shelf packing: tallest first, left to right, a new atlas when one is full and for every
+/// group: where a raster is in its atlas is in the last bits of its pixels.
 /// Jobs larger than an atlas are left to render on their own.
 fn pack(jobs: &[Job]) -> Vec<Atlas> {
     let mut order: Vec<usize> = (0..jobs.len())
@@ -118,7 +123,8 @@ fn pack(jobs: &[Job]) -> Vec<Atlas> {
                 .all(|&v| v.div_ceil(TILE) * TILE <= ATLAS_SIDE)
         })
         .collect();
-    order.sort_by_key(|&i| std::cmp::Reverse(jobs[i].size[1]));
+    order.sort_by_key(|&i| (jobs[i].group, std::cmp::Reverse(jobs[i].size[1])));
+    let mut group = None;
     let mut atlases: Vec<Atlas> = Vec::new();
     let (mut x, mut y, mut shelf) = (0u32, 0u32, 0u32);
     for i in order {
@@ -129,7 +135,7 @@ fn pack(jobs: &[Job]) -> Vec<Atlas> {
             (x, y) = (0, y + shelf);
             shelf = 0;
         }
-        if atlases.is_empty() || y + h > ATLAS_SIDE {
+        if group.replace(jobs[i].group) != Some(jobs[i].group) || y + h > ATLAS_SIDE {
             atlases.push(Atlas {
                 size: [0, 0],
                 slots: Vec::new(),
@@ -146,6 +152,10 @@ fn pack(jobs: &[Job]) -> Vec<Atlas> {
 }
 
 impl FrameBatch for VectorBatch {
+    fn end_group(&mut self) {
+        self.group += 1;
+    }
+
     fn flush(&mut self, target: &mut BatchTarget<'_>) {
         let gpu = &target.gpu().clone();
         let mut jobs = std::mem::take(&mut self.jobs);
@@ -340,6 +350,136 @@ pub(crate) mod tests {
         }
     }
 
+    /// Hands its input on, as an effect of a plug-in or as one of BAE's.
+    struct HandsOn(bae_model::EffectDef);
+
+    impl bae_render::Effect for HandsOn {
+        fn def(&self) -> &bae_model::EffectDef {
+            &self.0
+        }
+
+        fn render(
+            &self,
+            _: &mut bae_render::EncodeContext<'_>,
+            _: &bae_render::EffectParams<'_>,
+            input: &GpuImage,
+            _: IRect,
+        ) -> Result<GpuImage, bae_render::RenderError> {
+            Ok(input.clone())
+        }
+    }
+
+    /// What a plug-in gets of a shape is the same to the last bit whatever is drawn beside
+    /// it: a comp's other shapes, or the frames drawn ahead. (Sapphire's S_Brush made other
+    /// strokes of a step's difference in two pixels.)
+    #[test]
+    fn a_plug_in_gets_the_same_shape_whatever_is_drawn_with_it() {
+        use crate::{
+            BlendMode, Brush, Composite, Direction, FillRule, Paint, PaintKind, PathItem,
+            PathSource, RectShape, ShapeGroup, ShapeItem, VectorScene,
+        };
+        use bae_render::{
+            CustomContent, LayerContent, RenderComp, RenderEffect, RenderLayer, RenderRequest,
+            Renderer, RendererConfig,
+        };
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        if VectorBackend::for_adapter(&gpu) != VectorBackend::Gpu {
+            return;
+        }
+        let config = RendererConfig {
+            frame_cache_bytes: 0,
+            layer_cache: false,
+            ..RendererConfig::default()
+        };
+        let mut renderer = Renderer::with_config(gpu.clone(), config);
+        let providers = renderer.providers_mut();
+        providers.register(Arc::new(crate::render::ShapeProvider::new()));
+        let def = bae_model::EffectDef {
+            match_name: "test.plug-in".into(),
+            name: "Plug-in".into(),
+            category: String::new(),
+            plugin: Some(bae_model::effect::PluginRef {
+                id: "test".into(),
+                version: "1".into(),
+            }),
+            params: Vec::new(),
+            thread_safe: true,
+            gpu: true,
+        };
+        renderer.effects_mut().register(Arc::new(HandsOn(def)));
+        let shape = |side: f64| {
+            let group = ShapeGroup::new()
+                .with(ShapeItem::Path(PathItem {
+                    source: PathSource::Rect(RectShape {
+                        size: [side, side * 0.8],
+                        position: [0.0, 0.0],
+                        roundness: 23.0,
+                    }),
+                    direction: Direction::Normal,
+                }))
+                .with(ShapeItem::Paint(Paint {
+                    kind: PaintKind::Fill(FillRule::NonZero),
+                    brush: Brush::Solid([1.0, 0.5, 0.2, 1.0]),
+                    opacity: 1.0,
+                    blend: BlendMode::Normal,
+                    composite: Composite::Below,
+                }));
+            Arc::new(VectorScene::from_group(&group))
+        };
+        let path = bae_model::PrimPath::new("/comps/C").unwrap();
+        let layer = |name: &str, side: f64, turned: f64, at: [f64; 2]| {
+            let prim = path.child(name).unwrap();
+            let scene = shape(side);
+            let content = CustomContent {
+                provider: crate::SHAPE_PROVIDER.to_owned(),
+                prim: prim.clone(),
+                size: None,
+                hash: scene.content_hash(),
+                data: scene,
+            };
+            let mut layer = RenderLayer::new(prim, LayerContent::Custom(content));
+            let (one, at) = (glam::DVec2::ONE, glam::DVec2::from_array(at));
+            layer.transform = glam::DAffine2::from_scale_angle_translation(one, turned, at);
+            layer
+        };
+        // The left half of the comp, with the shape a plug-in gets.
+        let mut left = |frame: u32, others: u32| {
+            let mut comp = RenderComp::new(path.clone(), 640, 320);
+            for i in 0..others {
+                let at = [480.0, 60.0 + 40.0 * f64::from(i)];
+                let name = format!("other{i}");
+                comp.layers
+                    .push(layer(&name, 230.0 + f64::from(i), 0.02, at));
+            }
+            let t = f64::from(frame);
+            let at = [140.0 + 4.0 * t, 150.0 - 0.2 * t];
+            let mut own = layer("own", 170.0, 0.3 + 0.07 * t, at);
+            own.effects.push(RenderEffect {
+                path: own.path.child("fx").unwrap(),
+                effect: "test.plug-in".into(),
+                enabled: true,
+                params: Vec::new(),
+            });
+            comp.layers.push(own);
+            let drawn = renderer
+                .render_frame(&comp, &RenderRequest::full())
+                .unwrap();
+            let pixels = bae_render::testing::read_pixels(&gpu, &drawn.image).unwrap();
+            let rows = pixels.chunks(640).flat_map(|row| row[..320].to_vec());
+            rows.collect::<Vec<[f32; 4]>>()
+        };
+        let mut other = 0;
+        for frame in 0..12 {
+            let alone = left(frame, 0);
+            assert!(alone.iter().any(|p| p[3] > 0.9), "frame {frame}");
+            let beside = left(frame, 5);
+            other += alone.iter().zip(&beside).filter(|(a, b)| a != b).count();
+        }
+        assert_eq!(other, 0, "pixels that are not the same");
+    }
+
     fn job(w: u32, h: u32) -> Job {
         Job {
             draw: Arc::new(crate::scene::VectorScene::default()),
@@ -349,7 +489,21 @@ pub(crate) mod tests {
             size: [w, h],
             kept: None,
             uses: 1,
+            group: 0,
         }
+    }
+
+    /// A group is packed as if there were nothing else.
+    #[test]
+    fn a_group_has_atlases_of_its_own() {
+        let mut jobs: Vec<Job> = (0..30).map(|i| job(20 + 9 * i, 200 - 5 * i)).collect();
+        jobs.iter_mut().take(10).for_each(|job| job.group = 1);
+        let atlases = pack(&jobs);
+        let alone = pack(&jobs[..10]);
+        assert_eq!([atlases.len(), alone.len()], [2, 1]);
+        let slots = |a: &Atlas| -> Vec<_> { a.slots.iter().map(|s| (s.job, s.at)).collect() };
+        assert_eq!(slots(&atlases[1]), slots(&alone[0]));
+        assert_eq!(atlases[1].size, alone[0].size);
     }
 
     #[test]

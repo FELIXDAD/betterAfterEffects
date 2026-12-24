@@ -278,7 +278,7 @@ fn gpu_finds_large_features_far_away() {
     let Some(gpu) = shared_context() else {
         return;
     };
-    let matcher = Matcher::new(gpu.device());
+    let matcher = Matcher::new(&gpu);
     // Waves of 7 to 60 pixels in all directions.
     let texture = |dx: f32, dy: f32| {
         picture(&gpu, [420, 380], |x, y| {
@@ -295,6 +295,7 @@ fn gpu_finds_large_features_far_away() {
     let current = texture(dx, dy);
     let region = |feature, search| Region {
         reference: &reference,
+        picture: None,
         field: 0,
         center: [200, 190],
         search_center: [200, 190],
@@ -326,7 +327,7 @@ fn gpu_finds_translated_feature_in_all_channels() {
     let Some(gpu) = shared_context() else {
         return;
     };
-    let matcher = Matcher::new(gpu.device());
+    let matcher = Matcher::new(&gpu);
     let texture = |dx: f32, dy: f32| {
         picture(&gpu, [48, 40], |x, y| {
             let (x, y) = (x - 20.0 - dx, y - 18.0 - dy);
@@ -339,6 +340,7 @@ fn gpu_finds_translated_feature_in_all_channels() {
         for channel in 0..3 {
             let region = Region {
                 reference: &reference,
+                picture: None,
                 field: 0,
                 center: [20, 18],
                 search_center: [20, 18],

@@ -22,11 +22,22 @@ use crate::value::Value;
 /// Default maximum of undo steps kept per author ([`Stage::set_undo_limit`]).
 pub const DEFAULT_UNDO_LIMIT: usize = 1000;
 
-/// Timeline switches that can change without unlocking or selecting the layer.
+/// The switches of a locked layer that still change (AE 26.2.1: those that say
+/// how it is drawn; not collapse, adjustment, 3D and what makes the layer).
 pub fn editable_on_locked_layer(attr: &str) -> bool {
     matches!(
         attr,
-        "locked" | "enabled" | "audio_enabled" | "solo" | "shy" | "motion_blur"
+        "locked"
+            | "enabled"
+            | "audio_enabled"
+            | "solo"
+            | "shy"
+            | "label"
+            | "quality"
+            | "sampling"
+            | "effects_enabled"
+            | "motion_blur"
+            | "frame_blending"
     )
 }
 
@@ -116,6 +127,8 @@ pub struct Stage {
     names_apart: bool,
     /// [`Stage::locks_lifted`].
     locks_lifted: bool,
+    /// [`Stage::in_step`].
+    in_step: bool,
 }
 
 impl std::fmt::Debug for Stage {
@@ -136,9 +149,22 @@ impl Default for Stage {
 static NEXT_REVISION: AtomicU64 = AtomicU64::new(1);
 
 impl Stage {
-    /// Identifies this exact composed document state, including after project replacement.
+    /// Identifies this exact composed document state, including after project replacement. Two
+    /// stages have the same only when one is a copy of the other as it is ([`Self::reading_copy`]).
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// Inside a step ([`Self::transact`]): what it did so far is on the stage, but not yet in its
+    /// [`Self::revision`], and can still be taken back.
+    pub fn in_step(&self) -> bool {
+        self.in_step
+    }
+
+    /// Notes that this stage, built from the mirrors of one that was at `revision` (and with the
+    /// same projects attached), is what that one was.
+    pub fn is_copy_of(&mut self, revision: u64) {
+        self.revision = revision;
     }
 
     /// Pin this composed stage, including linked projects. Call the returned
@@ -218,6 +244,9 @@ impl Stage {
         copy.externals = attached
             .map(|(key, stage)| (key.clone(), stage.reading_copy()))
             .collect();
+        if !self.in_step {
+            copy.is_copy_of(self.revision);
+        }
         copy
     }
 
@@ -251,6 +280,7 @@ impl Stage {
             previewing: false,
             names_apart: false,
             locks_lifted: false,
+            in_step: false,
             externals: FxHashMap::default(),
             ref_index: None,
             structure: 0,
@@ -637,6 +667,7 @@ impl Stage {
         E: From<ModelError>,
     {
         let target = self.edit_target.clone();
+        self.in_step = true;
         let mut tx = Transaction {
             stage: self,
             target,
@@ -677,6 +708,7 @@ impl Stage {
                     notes,
                     ..
                 } = tx;
+                self.in_step = false;
                 if self.previewing {
                     let event = self.publish(StageEvent {
                         origin: EventOrigin::Preview,
@@ -715,6 +747,7 @@ impl Stage {
                 if !self.previewing {
                     self.commit_layers(&touched, author, &format!("rollback: {label}"), &[]);
                 }
+                self.in_step = false;
                 Err(e)
             }
         }
@@ -1663,7 +1696,12 @@ impl Transaction<'_> {
                 && match op {
                     Op::SetValue {
                         attr,
-                        value: Some(crate::Value::Bool(_)),
+                        value:
+                            Some(
+                                crate::Value::Bool(_)
+                                | crate::Value::Enum(_)
+                                | crate::Value::Int(_),
+                            ),
                         ..
                     } => editable_on_locked_layer(attr),
                     Op::SetValue { attr, .. }

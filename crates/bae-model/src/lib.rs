@@ -62,7 +62,7 @@ pub use json::read_json;
 pub use op::{Edit, Op};
 pub use parts::{UpdateParts, small_blocks, snapshot_as_update};
 pub use path::{PathError, PrimPath, validate_name};
-pub use prim::{LayerKind, PrimSpec, PrimTree, PrimType, Reference, Specifier};
+pub use prim::{LayerKind, PrimSpec, PrimTree, PrimType, Reference, SoloGroup, Specifier};
 pub use project::{
     BaezAsset, OpenOptions, Project, ProjectContents, ProjectError, ProjectManifest, SideDocs,
     WriteJob, export_flattened_json, export_prim_json, export_sublayer_json, extract_baez,
