@@ -80,13 +80,6 @@ const LOGC3: &[(&str, [f64; 5])] = &[
 ];
 const LOGC3_A: f64 = 5.555556;
 
-/// Canon Log 2 (2020): code to reflection, whose 18 % grey is 39.8 %.
-const CLOG2_SCALE: f64 = 87.099375;
-const CLOG2_SLOPE: f64 = 0.24136077;
-const CLOG2_OFFSET: f64 = 0.092864125;
-/// Canon's reflections are 0.9 of its linear values.
-const CANON_REFLECTION: f64 = 0.9;
-
 fn scale(by: f64) -> ColorOp {
     ColorOp::Matrix(Affine::scale([by; 3]))
 }
@@ -96,20 +89,6 @@ fn range(black: f64, white: f64) -> ColorOp {
     let mut out = Affine::scale([1.0 / (white - black); 3]);
     out.offset = [-black / (white - black); 3];
     ColorOp::Matrix(out)
-}
-
-/// A log curve with a linear toe up to `cut`, from code to linear.
-fn log(slope: f64, offset: f64, lin: [f64; 2], toe: Option<[f64; 2]>) -> ColorOp {
-    ColorOp::Log(LogOp {
-        base: 10.0,
-        log_slope: [slope; 3],
-        log_offset: [offset; 3],
-        lin_slope: [lin[0]; 3],
-        lin_offset: [lin[1]; 3],
-        lin_break: toe.map(|t| [t[0]; 3]),
-        linear_slope: toe.map(|t| [t[1]; 3]),
-        inverse: true,
-    })
 }
 
 /// The space `label`, or its linear light (`linear`); `None` for one that is not here.
@@ -138,7 +117,16 @@ pub(super) fn space(label: &str, linear: bool) -> Option<ColorSpace> {
     if let Some(ei) = label.strip_prefix("ARRI LogC3 Wide Color Gamut - EI ") {
         let (_, [cut, b_, c, d, e]) = *LOGC3.iter().find(|(name, _)| *name == ei)?;
         let light = b::LOGC3_AWG3.linearized()?;
-        let curve = log(c, d, [LOGC3_A, b_], Some([cut, e]));
+        let curve = ColorOp::Log(LogOp {
+            base: 10.0,
+            log_slope: [c; 3],
+            log_offset: [d; 3],
+            lin_slope: [LOGC3_A; 3],
+            lin_offset: [b_; 3],
+            lin_break: Some([cut; 3]),
+            linear_slope: Some([e; 3]),
+            inverse: true,
+        });
         return Some(steps(light, Encoding::Log, vec![curve]));
     }
     // PQ whose 1 is a white of so many cd/m² (the decoded 1 is one of 100).
@@ -151,6 +139,17 @@ pub(super) fn space(label: &str, linear: bool) -> Option<ColorSpace> {
         };
         let white: f64 = nits.parse().ok()?;
         let curve = vec![ColorOp::Decode(T::Pq), scale(100.0 / white)];
+        return Some(steps(plain(gamut), Encoding::Hdr, curve));
+    }
+    // HLG as light of the scene, whose 1 is a signal of so many per cent.
+    if let Some((name, signal)) = label.rsplit_once(" HLG Scene W") {
+        let gamut = match name {
+            "Rec.2100" => Chromaticities::REC2020,
+            "Rec.709" => hd,
+            _ => return None,
+        };
+        let white = T::Hlg.decode(signal.parse::<f64>().ok()? / 100.0);
+        let curve = vec![ColorOp::Decode(T::Hlg), scale(1.0 / white)];
         return Some(steps(plain(gamut), Encoding::Hdr, curve));
     }
     let found = match label {
@@ -224,9 +223,12 @@ pub(super) fn space(label: &str, linear: bool) -> Option<ColorSpace> {
             }
         }
         "Canon Cinema CLog2" => {
-            let light = b::CLOG3_CINEMA_GAMUT.linearized()?;
-            let curve = log(CLOG2_SLOPE, CLOG2_OFFSET, [CLOG2_SCALE, 1.0], None);
-            steps(light, Encoding::Log, vec![curve, scale(CANON_REFLECTION)])
+            let mut like = b::CLOG3_CINEMA_GAMUT;
+            if let ColorSpaceKind::Rgb { transfer, .. } = &mut like.kind {
+                *transfer = T::CanonLog2;
+            }
+            like.id = Cow::Borrowed("profile:clog2");
+            like
         }
         _ => return None,
     };
@@ -308,6 +310,9 @@ mod tests {
             // 203 cd/m² are 58 % of PQ (BT.2408), 100 are 50.8 %.
             ("Rec.2100 PQ W203", 0.5806888),
             ("P3 D65 PQ W100", 0.5080784),
+            ("Rec.2100 HLG Scene W100", 1.0),
+            ("Rec.2100 HLG Scene W75", 0.75),
+            ("Rec.709 HLG Scene W63", 0.63),
         ] {
             let got = light(label, [code; 3]);
             let one = got.iter().all(|v| (v - 1.0).abs() < 2e-3);
@@ -320,6 +325,16 @@ mod tests {
             [0.95046, 1.0, 1.08906].map(code),
         );
         assert!(got.iter().all(|v| (v - 1.0).abs() < 1e-3), "{got:?}");
+    }
+
+    /// What no curve and no gamut is known for says so, and what the menus call not available
+    /// is nothing but that.
+    #[test]
+    fn a_menu_entry_is_a_profile_or_says_that_it_is_not() {
+        let missing: Vec<_> = super::super::aliases::every_profile()
+            .filter(|l| !is_measured(l) && !super::super::aliases::is_known(l))
+            .collect();
+        assert!(missing.is_empty(), "{missing:?}");
     }
 
     /// What goes into a profile comes out of it.

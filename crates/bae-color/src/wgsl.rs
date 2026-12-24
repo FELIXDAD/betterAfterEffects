@@ -724,6 +724,18 @@ fn curve_fn(name: &str, tf: TransferFunction, decode: bool) -> String {
             refl = l(k::CLOG3_REFLECTION),
             log10_2 = l(std::f64::consts::LOG10_2)
         )),
+        (T::CanonLog2, true) => plain(format!(
+            "    let c = v - {o};\n    return sign(c) * (exp2(abs(c) * {s}) - 1.0) * {sc};\n",
+            o = l(k::CLOG2_OFF),
+            s = l(std::f64::consts::LOG2_10 / k::CLOG2_SLOPE),
+            sc = l(k::CLOG3_REFLECTION / k::CLOG2_SCALE)
+        )),
+        (T::CanonLog2, false) => plain(format!(
+            "    return sign(v) * log2(abs(v) * {sc} + 1.0) * {s} + {o};\n",
+            o = l(k::CLOG2_OFF),
+            s = l(std::f64::consts::LOG10_2 * k::CLOG2_SLOPE),
+            sc = l(k::CLOG2_SCALE / k::CLOG3_REFLECTION)
+        )),
     }
 }
 

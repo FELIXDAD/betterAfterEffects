@@ -62,6 +62,8 @@ pub enum TransferFunction {
     /// Canon Log 3 (v1.2 constants, reflection scaled by 0.9 as in the Canon
     /// ACES IDT).
     CanonLog3,
+    /// Canon Log 2.
+    CanonLog2,
 }
 
 impl Eq for TransferFunction {}
@@ -146,7 +148,12 @@ pub(crate) mod k {
     /// the same point.
     pub const CLOG3_LIN_CUT_POS: f64 = (CLOG3_CUT_POS - CLOG3_LIN_OFF) / CLOG3_LIN_SLOPE;
     pub const CLOG3_LIN_CUT_NEG: f64 = (CLOG3_CUT_NEG - CLOG3_LIN_OFF) / CLOG3_LIN_SLOPE;
+    /// Canon's reflections are 0.9 of its linear values.
     pub const CLOG3_REFLECTION: f64 = 0.9;
+
+    pub const CLOG2_SLOPE: f64 = 0.241_360_77;
+    pub const CLOG2_SCALE: f64 = 87.099_375;
+    pub const CLOG2_OFF: f64 = 0.092_864_125;
 }
 
 #[inline]
@@ -156,7 +163,7 @@ fn mirror(v: f64, f: impl Fn(f64) -> f64) -> f64 {
 
 impl TransferFunction {
     /// Every parameterless curve plus the common gammas (tests, UI lists).
-    pub const ALL: [TransferFunction; 16] = [
+    pub const ALL: [TransferFunction; 17] = [
         TransferFunction::Linear,
         TransferFunction::Srgb,
         TransferFunction::Rec709,
@@ -173,6 +180,7 @@ impl TransferFunction {
         TransferFunction::LogC4,
         TransferFunction::VLog,
         TransferFunction::CanonLog3,
+        TransferFunction::CanonLog2,
     ];
 
     /// Stable identifier (project files, WGSL helper names).
@@ -192,6 +200,7 @@ impl TransferFunction {
             TransferFunction::LogC4 => "logc4",
             TransferFunction::VLog => "vlog",
             TransferFunction::CanonLog3 => "clog3",
+            TransferFunction::CanonLog2 => "clog2",
         }
     }
 
@@ -346,6 +355,9 @@ impl TransferFunction {
                 };
                 x * CLOG3_REFLECTION
             }
+            TransferFunction::CanonLog2 => mirror(v - CLOG2_OFF, |c| {
+                (10f64.powf(c / CLOG2_SLOPE) - 1.0) / CLOG2_SCALE * CLOG3_REFLECTION
+            }),
         }
     }
 
@@ -441,6 +453,10 @@ impl TransferFunction {
                 } else {
                     CLOG3_SLOPE * (x * CLOG3_SCALE + 1.0).log10() + CLOG3_OFF_POS
                 }
+            }
+            TransferFunction::CanonLog2 => {
+                let code = |x: f64| CLOG2_SLOPE * (x * CLOG2_SCALE + 1.0).log10();
+                mirror(l / CLOG3_REFLECTION, code) + CLOG2_OFF
             }
         }
     }

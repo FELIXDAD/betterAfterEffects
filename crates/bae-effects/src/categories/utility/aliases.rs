@@ -581,6 +581,22 @@ pub(super) fn every_profile() -> impl Iterator<Item = &'static str> {
     all.filter(|p| *p != "(-")
 }
 
+/// Where `label` stands in the menus (from 1).
+#[cfg(test)]
+pub(super) fn places(label: &str) -> (Option<i64>, Option<i64>) {
+    let at = |t: &[&str]| t.iter().position(|l| *l == label).map(|i| i as i64 + 1);
+    (at(INPUT_PROFILES), at(OUTPUT_PROFILES))
+}
+
+/// Whether the menus' `label` can be converted.
+#[cfg(test)]
+pub(super) fn is_known(label: &str) -> bool {
+    let (input, output) = places(label);
+    let one = |s| profile_processor(s).is_ok();
+    input.is_none_or(|i| one([i, 0, 1, 0, 3, 1, 1, 0, 0]))
+        && output.is_none_or(|o| one([1, 0, o, 0, 3, 1, 1, 0, 0]))
+}
+
 // Cineon controls describe an OCIO LogAffineTransform. Code values are in
 // 10-bit film density units; the black and white points anchor the linear side.
 pub(crate) fn profile_processor(
