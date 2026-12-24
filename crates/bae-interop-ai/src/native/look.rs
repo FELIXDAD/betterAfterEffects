@@ -62,6 +62,9 @@ pub(super) struct Look {
     pub(super) even_odd: bool,
     pub opacity: f64,
     pub blend: BlendMode,
+    /// A group's: what is in it blends only with that, or with nothing.
+    pub isolated: bool,
+    pub knockout: bool,
     pub hidden: bool,
     /// Between `Bb` and `BB`: the fill's and (`1 Bb`) the stroke's.
     gradients: [Option<Placed>; 2],
@@ -94,6 +97,8 @@ impl Default for Look {
             even_odd: false,
             opacity: 1.0,
             blend: BlendMode::Normal,
+            isolated: false,
+            knockout: false,
             hidden: false,
             gradients: [None, None],
             on_stroke: false,
@@ -199,6 +204,7 @@ impl Look {
                 let (blend, opacity) = (n.next().unwrap_or(0.0), n.next().unwrap_or(1.0));
                 self.opacity = opacity;
                 self.blend = *BLENDS.get(blend as usize).unwrap_or(&BlendMode::Normal);
+                (self.isolated, self.knockout) = (n.next() == Some(1.0), n.next() == Some(1.0));
             }
             "J" | "j" | "w" | "M" | "d" => self.stroke_line(args, op),
             "Bb" => {

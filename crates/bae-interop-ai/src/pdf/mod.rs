@@ -33,6 +33,7 @@ use bae_vector::{FillRule, PaintKind};
 
 use crate::doc::{AiDocument, AiGroup, AiItem, AiLayer, Artboard, SourceFormat};
 use crate::error::Error;
+use crate::unlike::{Difference, Unlike};
 use content::{Clip, Drawn, DrawnKind, Interp, Warnings};
 use file::PdfFile;
 use lexer::{Dict, Obj, text_string};
@@ -104,7 +105,8 @@ pub(crate) fn read_pdf(name: &str, bytes: &[u8]) -> Result<AiDocument, Error> {
         artboards.push(board);
     }
     if images > 0 {
-        warnings.push(format!("{images} placed image(s) are not imported yet"));
+        let said = format!("{images} placed image(s) are not imported yet");
+        warnings.unlike(Difference::Image, said);
     }
     Ok(AiDocument {
         name: name.to_owned(),
@@ -114,6 +116,9 @@ pub(crate) fn read_pdf(name: &str, bytes: &[u8]) -> Result<AiDocument, Error> {
             SourceFormat::Pdf
         },
         artboards,
+        unlike: (warnings.1.into_iter())
+            .map(|what| Unlike::new(what, None))
+            .collect(),
         warnings: warnings.0,
     })
 }

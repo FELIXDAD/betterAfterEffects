@@ -648,6 +648,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         editing_told: crate::collab::EditingTold::default(),
         editing_notice_at: None,
         plugin_failures: Default::default(),
+        unlike_illustrator: Default::default(),
         collab_client: None,
         #[cfg(any(target_os = "macos", windows))]
         cep: Default::default(),
@@ -802,6 +803,7 @@ struct Shell {
     editing_notice_at: Option<Instant>,
     /// Plug-ins that could not be loaded and the user has not looked at.
     plugin_failures: crate::plugin_failures::PluginFailures,
+    unlike_illustrator: crate::unlike_illustrator::UnlikeIllustrator,
     /// This installation's ID in shared folders (read when first sharing).
     collab_client: Option<bae_sync::ClientId>,
     /// Preferences and the generation last applied.
@@ -1259,6 +1261,12 @@ impl Shell {
             crate::plugin_failures::SHOW => {
                 self.set_notice(String::new());
                 if let Some(alert) = self.plugin_failures.take_alert() {
+                    self.workspace.alert(PendingAlert::new(alert));
+                }
+            }
+            crate::unlike_illustrator::SHOW => {
+                self.set_notice(String::new());
+                if let Some(alert) = self.unlike_illustrator.take_alert() {
                     self.workspace.alert(PendingAlert::new(alert));
                 }
             }
@@ -2281,7 +2289,15 @@ impl Shell {
         self.turned = Some(Instant::now());
         let frame = self.drawing;
         if !crate::illustrator_link::work(placement, &mut self.document, &session, frame) {
-            self.pasting.pop_front();
+            let done = self.pasting.pop_front();
+            let progress = done.map(|(_, placement)| placement.progress());
+            if progress.is_some_and(|p| self.unlike_illustrator.collect(&p)) {
+                let (text, action) = self.unlike_illustrator.notice();
+                self.set_notice(text);
+                if let Some(view) = &mut self.view {
+                    view.status.notice_action = Some(action);
+                }
+            }
             self.turned = None;
             self.covered = false;
             if let Some(menu) = &mut self.menu {

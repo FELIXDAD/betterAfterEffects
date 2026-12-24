@@ -326,6 +326,7 @@ fn said(progress: &Progress) -> Json {
         "steps": steps,
         "longest_frame": longest,
         "missing_fonts": progress.missing_fonts,
+        "unlike": crate::unlike_illustrator::listed(progress),
     })
 }
 
@@ -846,9 +847,33 @@ mod tests {
             while work(&mut placement, &mut document, &session, Duration::ZERO) {}
         });
         assert_eq!(said(&job.progress())["layers"], 2);
+        assert_eq!(said(&job.progress())["unlike"], json!([]));
         let count = |stage: &Stage| query::comp_layers(stage, &comp).len();
         assert_eq!(count(document.stage()), 2);
         document.run(&Invocation::new("edit.undo"));
         assert!(query::comp_info(document.stage(), &comp).is_none());
+
+        // What is not as in Illustrator is told to the panel and the user.
+        let knockout = "\rf\rU\r%_/XMLUID : (Card) ; (AI10_ArtUID) ,\r0 1 1 1 0 Xy\r6 () XW\rLB";
+        let art = art
+            .replace("Xa\r", "Xa\ru\r")
+            .replace("\r20 0 m", "\r0 0.5 0 0 0 Xy\r20 0 m")
+            .replace("\rf\rLB", knockout);
+        let copied = bae_interop_ai::read_native(art.as_bytes());
+        let (reply, target) = channel();
+        Ask::Target { size, reply }.answer(&mut document, &session);
+        let job = Job::new(Placing::default());
+        let mut left = crate::unlike_illustrator::UnlikeIllustrator::default();
+        job.place(copied, target.recv().unwrap().unwrap(), |mut placement| {
+            while work(&mut placement, &mut document, &session, Duration::ZERO) {}
+            assert!(left.collect(&placement.progress()));
+        });
+        assert!(left.notice().0.ends_with("Card"));
+        let told = &said(&job.progress())["unlike"];
+        assert_eq!(told[0]["object"], "Card");
+        assert_eq!(
+            told[0]["what"],
+            bae_ui::tr("The knockout group is an ordinary group.")
+        );
     }
 }
