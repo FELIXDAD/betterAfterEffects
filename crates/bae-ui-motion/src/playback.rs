@@ -494,7 +494,7 @@ impl DisplayCache {
             // A smaller one (the system has less free: an AE plug-in's
             // runners rendering ahead): the frames beyond it go in `tidy`.
             self.ram.resize(ram_budget);
-            tracing::info!(
+            tracing::debug!(
                 "preview RAM budget {} → {} MiB",
                 old_budget >> 20,
                 ram_budget >> 20
@@ -513,12 +513,9 @@ impl DisplayCache {
             self.frames.fit();
             self.revision += 1;
         }
-        let others = self.kept.follow(stage, key);
-        let left = |cache: &Self| {
-            others || cache.frames.has_edits() || cache.ram.has_edits() || !cache.ram_budget.fits(0)
-        };
+        self.kept.follow(stage, key);
         if self.scene.as_ref() == Some(key) {
-            return left(self);
+            return self.is_untidy();
         }
         self.uncached.clear();
         let previous = self.scene.replace(key.clone());
@@ -561,7 +558,13 @@ impl DisplayCache {
         self.ram.check(AT_ONCE);
         let _ = stage.changes_since(stage.revision());
         self.revision += 1;
-        left(self)
+        self.is_untidy()
+    }
+
+    /// Whether there is work for [`DisplayCache::tidy`] or [`Kept::check`].
+    fn is_untidy(&self) -> bool {
+        let edits = self.frames.has_edits() || self.ram.has_edits() || self.kept.has_edits();
+        edits || !self.ram_budget.fits(0)
     }
 
     /// The frames of `view`, on screen until now, are kept for later.
@@ -1991,7 +1994,6 @@ fn upload_worker(
 ) {
     // The frame uploaded last: the next is often the same picture.
     let mut last: Option<(Weak<RamFrame>, Weak<Picture>)> = None;
-    let mut others = false;
     let mut state = shared.state.lock().unwrap();
     while !state.shutdown && !gpu.is_lost() {
         let Some((scene, time, frame)) = state.next_upload() else {
@@ -2004,17 +2006,14 @@ fn upload_worker(
                 // The green bar.
                 d.repaint.request_repaint();
             }
-            state = if more || !others {
+            state = if more || state.cache.kept.has_edits() {
                 // The next part, after whoever waits for the lock.
                 let kept = state.cache.kept.clone();
                 drop(state);
-                others = kept.check(AT_ONCE);
-                if more || !others {
-                    std::thread::sleep(BETWEEN);
-                }
+                kept.check(AT_ONCE);
+                std::thread::sleep(BETWEEN);
                 shared.state.lock().unwrap()
             } else {
-                others = false;
                 shared.changed.wait(state).unwrap()
             };
             continue;

@@ -8,7 +8,7 @@ use bae_media::memory::SharedBudget;
 use bae_model::{Stage, StageEvent};
 use bae_render::cache::{Edit, FrameCache};
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -33,6 +33,8 @@ pub(super) struct Kept {
     views: Mutex<Views>,
     /// The bytes of their frames, for who may take their place.
     bytes: AtomicU64,
+    /// Some are to be compared with an edit.
+    edits: AtomicBool,
     /// They count against it with the frames of the views on screen.
     budget: &'static SharedBudget,
 }
@@ -49,6 +51,7 @@ impl Kept {
         Self {
             views: Mutex::default(),
             bytes: AtomicU64::new(0),
+            edits: AtomicBool::new(false),
             budget,
         }
     }
@@ -57,20 +60,28 @@ impl Kept {
         self.bytes.load(Ordering::Relaxed)
     }
 
+    /// Whether there are frames to compare with an edit ([`Kept::check`]).
+    pub(super) fn has_edits(&self) -> bool {
+        self.edits.load(Ordering::Relaxed)
+    }
+
+    /// After every change.
     fn count(&self, views: &Views) {
-        let bytes = views.list.iter().map(|v| v.frames.stats().bytes).sum();
+        let frames = || views.list.iter().map(|v| &v.frames);
+        let bytes = frames().map(|f| f.stats().bytes).sum();
         self.bytes.store(bytes, Ordering::Relaxed);
+        let edits = frames().any(|f| f.has_edits());
+        self.edits.store(edits, Ordering::Relaxed);
     }
 
     /// Called by every viewer for each frame it asks for: the edits since the
     /// last one are for these frames too. Those of another project, or drawn
-    /// from files or by effects that are others now, go. Whether there are
-    /// frames to compare with an edit.
-    pub(super) fn follow(&self, stage: &Stage, now: &SceneKey) -> bool {
+    /// from files or by effects that are others now, go.
+    pub(super) fn follow(&self, stage: &Stage, now: &SceneKey) {
         let mut views = self.views.lock().unwrap();
         let from = std::mem::replace(&mut views.revision, stage.revision());
         if views.list.is_empty() {
-            return false;
+            return;
         }
         if from != stage.revision() {
             match edits_since(stage, from) {
@@ -83,7 +94,6 @@ impl Kept {
         }
         forget(&mut views, |v| v.key.same_sources(now));
         self.count(&views);
-        views.list.iter().any(|v| v.frames.has_edits())
     }
 
     /// Keeps the frames of a view that leaves the screen, told the edits up
@@ -145,16 +155,13 @@ impl Kept {
         done
     }
 
-    /// Compares frames with the edits for about `time`; whether none is left.
-    pub(super) fn check(&self, time: Duration) -> bool {
+    /// Compares frames with the edits for about `time`.
+    pub(super) fn check(&self, time: Duration) {
         let mut views = self.views.lock().unwrap();
-        let mut waiting = views.list.iter_mut().filter(|v| v.frames.has_edits());
-        let Some(view) = waiting.next() else {
-            return true;
-        };
-        let done = view.frames.check(time) && waiting.next().is_none();
-        self.count(&views);
-        done
+        if let Some(view) = views.list.iter_mut().find(|v| v.frames.has_edits()) {
+            view.frames.check(time);
+            self.count(&views);
+        }
     }
 
     pub(super) fn clear(&self) {

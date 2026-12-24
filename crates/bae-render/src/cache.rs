@@ -94,7 +94,7 @@ struct Entry<T> {
     /// An edit may have changed it: not served until its content key is
     /// found unchanged ([`FrameCache::suspect_with`]).
     suspect: bool,
-    /// How many of the cache's edits it was compared with
+    /// How many edits had been made when it was drawn, or compared with them
     /// ([`FrameCache::edited`]).
     seen: u64,
 }
@@ -178,13 +178,17 @@ pub struct FrameCache<T> {
     by_use: BTreeMap<u64, FrameKey>,
     /// Where they are in time.
     by_time: BTreeSet<Place>,
-    /// Edits not every entry was compared with yet ([`FrameCache::edited`]),
-    /// how many there were before them, and the entry looked at last.
-    edits: VecDeque<Arc<Edit<'static>>>,
+    /// The edits not every entry was compared with yet, and the last one
+    /// ([`FrameCache::edited`]), each with its number: `made` is the last's.
+    edits: Vec<(u64, Arc<Edit<'static>>)>,
+    made: u64,
+    /// Every entry was compared with the edits up to this one.
     compared: u64,
-    looked_at: Option<Place>,
-    /// The highest [`Entry::seen`] given.
-    seen: u64,
+    /// The round of all entries under way: `made` when it began, and the entry
+    /// looked at last.
+    round: Option<(u64, Place)>,
+    /// `made` when a frame was drawn last.
+    drawn: u64,
     /// The lists of prims frames were stored with last, newest first
     /// ([`FrameCache::share_paths`]).
     paths: VecDeque<Arc<[PrimPath]>>,
@@ -205,10 +209,11 @@ impl<T> FrameCache<T> {
             entries: FxHashMap::default(),
             by_use: BTreeMap::new(),
             by_time: BTreeSet::new(),
-            edits: VecDeque::new(),
+            edits: Vec::new(),
+            made: 0,
             compared: 0,
-            looked_at: None,
-            seen: 0,
+            round: None,
+            drawn: 0,
             paths: VecDeque::new(),
             clock: 0,
             stats: CacheStats {
@@ -327,13 +332,8 @@ impl<T> FrameCache<T> {
         limit
     }
 
-    /// How many edits its frames were or are to be compared with.
-    fn edit_count(&self) -> u64 {
-        self.compared + self.edits.len() as u64
-    }
-
     fn put(&mut self, key: FrameKey, entry: Entry<T>) {
-        self.seen = entry.seen;
+        self.drawn = entry.seen;
         self.stats.bytes += entry.bytes;
         self.by_use.insert(entry.last_used, key.clone());
         self.by_time.insert(place(&key));
@@ -384,9 +384,8 @@ impl<T> FrameCache<T> {
     /// The cached frame for `key`, marking it recently used.
     pub fn get(&mut self, key: &FrameKey) -> Option<&T> {
         self.clock += 1;
-        let edits = self.edit_count();
         let entry = self.entries.get_mut(key);
-        match entry.filter(|e| e.is_served(edits)) {
+        match entry.filter(|e| e.is_served(self.made)) {
             Some(entry) => {
                 if let Some(key) = self.by_use.remove(&entry.last_used) {
                     self.by_use.insert(self.clock, key);
@@ -404,8 +403,8 @@ impl<T> FrameCache<T> {
 
     /// True when a valid frame is cached (does not count as a lookup).
     pub fn contains(&self, key: &FrameKey) -> bool {
-        let edits = self.edit_count();
-        self.entries.get(key).is_some_and(|e| e.is_served(edits))
+        let entry = self.entries.get(key);
+        entry.is_some_and(|e| e.is_served(self.made))
     }
 
     /// The content hash the frame was stored with.
@@ -473,7 +472,7 @@ impl<T> FrameCache<T> {
             content_hash,
             last_used: self.clock,
             suspect: false,
-            seen: self.edit_count(),
+            seen: self.made,
         };
         self.put(key, entry);
         self.account();
@@ -583,13 +582,18 @@ impl<T> FrameCache<T> {
         if self.entries.is_empty() || edit.changes.is_empty() {
             return;
         }
-        // Dragging a value makes the same change over and over. (Not again
-        // for no frame drawn since the last.)
-        if self.seen < self.edit_count() && self.edits.back().is_some_and(|last| last.same(edit)) {
-            return;
+        // Dragging a value makes the same change over and over: one edit, made
+        // last again. To frames drawn before it was made last it does nothing
+        // more.
+        let same = |(_, other): &(u64, Arc<Edit<'static>>)| other.same(edit);
+        if let Some(i) = self.edits.iter().position(same) {
+            if self.drawn < self.edits[i].0 {
+                return;
+            }
+            self.edits.remove(i);
         }
-        self.edits.push_back(edit.clone());
-        self.looked_at = None;
+        self.made += 1;
+        self.edits.push((self.made, edit.clone()));
     }
 
     /// Compares frames with the edits made for about `time`; whether none is
@@ -597,11 +601,13 @@ impl<T> FrameCache<T> {
     pub fn check(&mut self, time: Duration) -> bool {
         const AT_ONCE: usize = 64;
         let started = Instant::now();
-        while !self.edits.is_empty() {
-            let from = self
-                .looked_at
-                .take()
-                .map_or(Bound::Unbounded, Bound::Excluded);
+        while self.has_edits() {
+            // (An edit made meanwhile gets a round of its own: with one after
+            // another, none would come to its end.)
+            let (began, from) = match self.round.take() {
+                Some((began, place)) => (began, Bound::Excluded(place)),
+                None => (self.made, Bound::Unbounded),
+            };
             let next = self.by_time.range((from, Bound::Unbounded)).take(AT_ONCE);
             let next: Vec<Place> = next.cloned().collect();
             let last = next.last().filter(|_| next.len() == AT_ONCE).cloned();
@@ -611,49 +617,49 @@ impl<T> FrameCache<T> {
                 request,
             });
             self.compare(&keys.collect::<Vec<_>>());
-            if last.is_none() {
-                self.compared += self.edits.len() as u64;
-                self.edits.clear();
+            self.round = last.map(|place| (began, place));
+            if self.round.is_none() {
+                self.compared = began;
+                let made = self.made;
+                self.edits.retain(|(n, _)| *n > began || *n == made);
             }
-            self.looked_at = last;
             if started.elapsed() >= time {
                 break;
             }
         }
-        self.edits.is_empty()
+        !self.has_edits()
     }
 
     /// Whether frames are still to be compared with an edit.
     pub fn has_edits(&self) -> bool {
-        !self.edits.is_empty()
+        self.compared < self.made
     }
 
     /// Compares this frame with the edits made, ahead of the others.
     pub fn check_frame(&mut self, key: &FrameKey) {
-        if !self.edits.is_empty() && self.entries.contains_key(key) {
+        if self.has_edits() && self.entries.contains_key(key) {
             self.compare(std::slice::from_ref(key));
         }
     }
 
     fn compare(&mut self, keys: &[FrameKey]) {
-        let now = self.edit_count();
         let mut lists: FxHashMap<(u64, *const PrimPath), Vec<Touch>> = FxHashMap::default();
         let mut hit = Vec::new();
         for key in keys {
             let Some(entry) = self.entries.get_mut(key) else {
                 continue;
             };
-            let changed = (entry.seen..now).any(|n| {
-                let edit = &self.edits[(n - self.compared) as usize];
+            let mut edits = self.edits.iter().filter(|(n, _)| *n > entry.seen);
+            let changed = |(n, edit): &(u64, Arc<Edit<'static>>)| {
                 let touches = lists
-                    .entry((n, entry.paths.as_ptr()))
+                    .entry((*n, entry.paths.as_ptr()))
                     .or_insert_with(|| edit.touches(&entry.paths));
                 edit.hits(entry, touches)
-            });
-            (entry.seen, self.seen) = (now, now);
-            if changed {
+            };
+            if !entry.suspect && edits.any(changed) {
                 hit.push(key.clone());
             }
+            entry.seen = self.made;
         }
         self.suspect_keys(&hit);
     }
@@ -680,10 +686,9 @@ impl<T> FrameCache<T> {
 
     /// The content key of a frame waiting to be checked.
     pub fn suspect(&self, key: &FrameKey) -> Option<u64> {
-        let edits = self.edit_count();
         self.entries
             .get(key)
-            .filter(|e| !e.is_served(edits) && e.content_hash != 0)
+            .filter(|e| !e.is_served(self.made) && e.content_hash != 0)
             .map(|e| e.content_hash)
     }
 
@@ -712,10 +717,9 @@ impl<T> FrameCache<T> {
     ) {
         if self.entries.contains_key(key) {
             let paths = self.share_paths(deps);
-            let edits = self.edit_count();
             let entry = self.entries.get_mut(key).expect("just looked");
             entry.suspect = false;
-            (entry.seen, self.seen) = (edits, edits);
+            (entry.seen, self.drawn) = (self.made, self.made);
             entry.paths = paths;
             entry.times = deps.iter().map(|d| d.time).collect();
             entry.reads = Some(reads);
@@ -724,10 +728,9 @@ impl<T> FrameCache<T> {
 
     /// The frame's content key was found unchanged: it is served again.
     pub fn confirm(&mut self, key: &FrameKey) {
-        let edits = self.edit_count();
         if let Some(entry) = self.entries.get_mut(key) {
             entry.suspect = false;
-            (entry.seen, self.seen) = (edits, edits);
+            (entry.seen, self.drawn) = (self.made, self.made);
         }
     }
 
@@ -760,9 +763,9 @@ impl<T> FrameCache<T> {
         self.entries.clear();
         self.by_use.clear();
         self.by_time.clear();
-        self.compared += self.edits.len() as u64;
         self.edits.clear();
-        self.looked_at = None;
+        self.compared = self.made;
+        self.round = None;
         self.stats.bytes = 0;
     }
 
@@ -1537,6 +1540,29 @@ mod tests {
         assert!(cache.contains(&key(100)));
         cache.edited(&edit);
         assert!(!cache.contains(&key(100)));
+        // No frame was drawn since: once more changes nothing more.
+        assert!(cache.check(Duration::from_secs(9)));
+        cache.edited(&edit);
+        assert!(!cache.has_edits() && cache.contains(&key(0)));
+    }
+
+    /// With an edit after every part, each frame is still compared with all
+    /// of them in the end, and they do not pile up.
+    #[test]
+    fn edits_that_keep_coming_are_compared_all_the_same() {
+        const FRAMES: i64 = 1000;
+        let mut cache = FrameCache::new(1 << 20);
+        (0..FRAMES).for_each(|t| cache.insert(key(t), 0, 1, deps(t), 7));
+        for i in 0..200 {
+            cache.edited(&Edit::kept(&opacity(i, i + 1), |_| None));
+            cache.check(Duration::ZERO);
+            assert!(cache.edits.len() < 40, "{} after {i}", cache.edits.len());
+        }
+        assert!(!cache.contains(&key(500)));
+        while !cache.check(Duration::ZERO) {}
+        let there = |t: &i64| cache.contains(&key(*t));
+        assert!((0..FRAMES).filter(there).eq(200..FRAMES));
+        assert_eq!(cache.edits.len(), 1);
     }
 
     #[test]
