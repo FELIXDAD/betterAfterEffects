@@ -23,8 +23,8 @@ BAE 读 AE 用的插件文件夹，装给 AE 的插件不用再装一次。它�
 | Deep Glow、Deep Glow 2 | 能用，自绘的控件和预设菜单也能用。装了它时，辉光由 BAE 自己的显卡算法画：4K 一帧几毫秒，插件自己要 160 多毫秒，和插件画的平均差 0.2 级左右。用到 Lens Iris、Lens Dirt、Clamp Chroma 或遮罩图层时，仍由插件画。想全部交给插件，在 **首选项 ▸ 预览 ▸ 插件** 里关掉“Deep Glow 用 BAE 的算法（更快）”，预览和导出都跟着变。工程里存的还是插件的名字和参数，存回 `.aep` 在 AE 里照样能用 |
 | FMT Glyph Flow | 能用，自绘的控件和预设菜单也能用 |
 | Red Giant Universe | 能用。0.2.2 和更早的版本播放到第 2 帧起会让插件进程崩溃；存成 `.aep` 后，内部名很长的三十多个效果会让 AE 打不开工程。这一版都修好了 |
-| 21 个 CC 效果（CC Particle World、CC Bubbles、CC Star Burst、CC Rain、CC Snow 等，多数是粒子类） | 装了 AE 的电脑上用 AE 自己的插件，和 AE 一致。插件自己算得慢，1080p 一帧从几毫秒到 200 多毫秒，第一遍播放会慢。没装 AE 的，用 BAE 自带的，和 AE 差别较大。每个效果差多少、多快，见[对照表](../effects/ae-accuracy.md) |
-| CC Sphere、CC Power Pin、CC Radial Fast Blur、CC Wide Time、CC Force Motion Blur、CC Glass Wipe、CC Threshold、CC Color Offset、CC Tiler、CC RepeTile、CC Ripple Pulse、CC Time Blend、CC Time Blend FX、CC Vector Blur、CC Cross Blur、CC Light Burst 2.5、CC Glass、CC Blobbylize、CC Plastic、CC Mr. Mercury | BAE 自己画，装不装 AE 都和 AE 一样（平均差一般 1 级左右），比 AE 的插件快得多。CC RepeTile 的随机拼贴、CC Mr. Mercury 每一滴的位置和 AE 不同，样子一样 |
+| CC Particle World | 装了 AE 的电脑上用 AE 自己的插件，和 AE 一致。没装 AE 的，用 BAE 自带的：样子差不多，每个粒子的位置和 AE 不同，前后顺序也还不对 |
+| 其他 CC 效果 | BAE 自己画，装不装 AE 都一样，比 AE 的插件快得多。没有随机的，和 AE 一般平均差 1 级左右；有随机的（粒子、泡、雨雪、头发、碎片等），样子和 AE 一样，每一个的位置不同。每个效果差多少、多快，见[对照表](../effects/ae-accuracy.md) |
 | Element 3D 等把数据存在参数以外的插件 | 插件能读到工程里的数据，改过的也会存下来，能撤消。Element 3D 本身还没有试过 |
 | L3tt3rM4pp3r2、Pixel Sorter 4 | 0.2.1 和更早的版本，在 Windows 上新加到图层上会崩溃，画面上没有效果 |
 | Swarm Builder | 要加在和合成一样大的 2D 调整图层上，下面有别的图层。0.2.1 和更早的版本动画那一段没有画面 |
@@ -32,7 +32,7 @@ BAE 读 AE 用的插件文件夹，装给 AE 的插件不用再装一次。它�
 | Optical Flares | 能载入，编辑窗口和画面还没有逐项对过 |
 | Cineware、mocha shape | 不支持。工程里已有的原样保留，画面上没有它们 |
 
-一起编辑同一个项目时，装了 AE 和没装 AE 的电脑，看到的上面这 21 个 CC 效果不一样。要出成片，在装了 AE 的电脑上导出。
+一起编辑同一个项目时，装了 AE 和没装 AE 的电脑，看到的 CC Particle World 不一样。用了它又要出成片时，在装了 AE 的电脑上导出。
 
 别的插件用不了时，请把插件名、版本和日志一起[告诉我们](https://github.com/FELIXDAD/betterAfterEffects/issues/new)。
 

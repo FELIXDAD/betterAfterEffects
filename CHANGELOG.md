@@ -29,7 +29,8 @@
   - CC Threads：平均差 0.01 级以内，只有纹路的位置不同。4K 每帧约 4 毫秒，AE 的插件要 25 毫秒（#2032）。
   - CC Hair、CC Drizzle：样子和 AE 一样，每根头发、每滴水的位置会和以前不同；CC Hair 不再露出下面的原图。4K 每帧约 5 毫秒和 3 毫秒，AE 的插件要 370 毫秒和 99 毫秒（#2032）。
   - CC Particle Systems II、CC Rainfall、CC Snowfall，和已过时的 CC Rain、CC Snow：样子和 AE 一样，每个粒子的位置会和以前不同。以前 CC Particle Systems II 的粒子又少又慢，立方体、星星、透镜这些形状都不像；CC Snowfall 的雪花大了好几倍。4K 每帧约 2 毫秒，AE 的插件要 9 到 24 毫秒（#2043）。
-  - CC Particle World、CC Bubbles、CC Burn Film：样子和 AE 一样，每个粒子、每个泡、每个烧斑的位置会和以前不同。CC Particle World 在“不透明度贴图”里涂过的也由 BAE 自己画；合成里没有摄像机时，三维图层用默认摄像机，和 AE 一样（#2095）。4K 每帧约 2 毫秒、2 毫秒、6 毫秒，AE 的插件要 8 毫秒、5 毫秒、41 毫秒。CC Particle Systems II 的粒子比上一版多四分之一，边缘和 AE 对齐到半个像素（#2068）。
+  - CC Bubbles、CC Burn Film：样子和 AE 一样，每个泡、每个烧斑的位置会和以前不同。4K 每帧约 2 毫秒和 6 毫秒，AE 的插件要 5 毫秒和 41 毫秒。CC Particle Systems II 的粒子比上一版多四分之一，边缘和 AE 对齐到半个像素（#2068）。
+  - CC Particle World：装了 AE 时仍由 AE 的插件画，画面不变。没装 AE 时由 BAE 自己画，样子和 AE 像得多了，“不透明度贴图”、合成里的摄像机也起作用，每个粒子的位置会和以前不同；粒子的前后顺序还不对，一直是旧的盖住新的（#2068、#2095）。
   - CC Glue Gun：按笔走过的路画出一条胶，折射、光照和 AE 一样，平均差一般 1 级左右；以前折射、粗细都不像，长的笔画只剩 64 个点。4K 每帧约 5 毫秒，AE 的插件要 209 毫秒（#2084）。
   - CC Scatterize：扭转有了透视，散开的点和 AE 一样疏密；以前是绕着中心转。4K 每帧 18 到 47 毫秒，AE 的插件要 480 到 660 毫秒（#2084）。
   - CC Environment：由 BAE 自己画，三种贴图、平移、镜头变形、“Filter Environment”都和 AE 一样；没装 AE 时，以前整个画面都不对。4K 每帧约 4 毫秒，AE 的插件要 130 毫秒。合成里没有摄像机时，二维图层上是空的，三维图层用默认摄像机，和 AE 一样（#2095）。
