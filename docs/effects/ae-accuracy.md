@@ -14,10 +14,10 @@
 
 | 状态 | 个数 |
 |---|---:|
-| 有对照，一致（最大差 ≤ 2） | 57 |
+| 有对照，一致（最大差 ≤ 2） | 59 |
 | 有对照，有偏差 | 53 |
 | 有实现，没对照过 | 179 |
-| BAE 没有 | 10 |
+| BAE 没有 | 8 |
 
 ## 修复顺序
 
@@ -72,7 +72,7 @@ Checkbox Control（960）和 Slider Control（342）只有参数，已一致。
 
 之后：IDentifier（AE 的选择记录要在界面里选一次才能知道格式）→ CycoreFX 其余效果 → 其余有偏差和没对照过的效果。
 
-BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓；其余 7 个按常用程度依次补上：Camera-Shake Deblur、PS Arbitrary Map、Reshape、Smear、Inner/Outer Key、HDR Compander、HDR Highlight Compression。
+BAE 没有的 8 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓；其余 5 个按常用程度依次补上：Camera-Shake Deblur、PS Arbitrary Map、Reshape、Smear、Inner/Outer Key。
 
 ## 清单
 
@@ -226,7 +226,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Corner Pin | `ADBE Corner Pin` | Rust | 有对照 4 组，最大差 8 / 平均差 0.29（有偏差） |
 | Detail-preserving Upscale | `ADBE Upscale` | Rust | 有实现，没对照 |
 | Displacement Map | `ADBE Displacement Map` | Rust | 有对照 6 组，最大差 0 / 平均差 0.00（一致） |
-| Liquify | `ADBE LIQUIFY` | Rust | 有实现，没对照 |
+| Liquify | `ADBE LIQUIFY` | Rust | “视图网格”和 aerender 的 30 帧比过，线的位置、粗细一样（aerender 一律画成灰色，BAE 按选的颜色）；推、捏这些笔刷没对照 |
 | Magnify | `ADBE Magnify` | Rust | 有对照 6 组，最大差 7 / 平均差 0.20（一致）。12-23 照 AE 26.2.1 实测改：羽化向边的里外各铺开同样多；“正常”模式下镜片里透明的地方露出原图 |
 | Mesh Warp | `ADBE MESH WARP` | Rust | 有实现，没对照 |
 | Mirror | `ADBE Mirror` | Rust | 有对照 5 组，最大差 2 / 平均差 0.06（一致） |
@@ -486,8 +486,8 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Cineon Converter | `ADBE Cineon Converter2` | Rust | 有对照 43 组，平均差 ≤ 1.0，多数最大差 1（高光滤除较大时白场附近差 7–16） |
 | Color Profile Converter | `ADBE ProfileToProfile` | Rust | 有实现，没对照 |
 | Grow Bounds | `ADBE GROW BOUNDS` | Rust | 有实现，没对照 |
-| HDR Compander | `ADBE Compander` | — | 没有 |
-| HDR Highlight Compression | `ADBE HDR ToneMap` | — | 没有 |
+| HDR Compander | `ADBE Compander` | 声明式（逐像素） | 有对照 154 组（8、32 bpc），每组 38 种颜色，最大差 1.0 / 平均差 0.09（一致） |
+| HDR Highlight Compression | `ADBE HDR ToneMap` | 声明式（逐像素） | 有对照 186 组（8、32 bpc），每组 38 种颜色，最亮到白的 64 倍，最大差 1.3 / 平均差 0.11（一致）；线性工作空间没对照 |
 
 ## Cryptomatte 对照
 
@@ -772,3 +772,12 @@ n 是 −1 到 1 的杂色，A 是数量 / 100，a 是原来的不透明度。
   - 杂色 HLS 自动：时间（秒）× 速度代替相位 / 90°。
   - 颗粒：把“统一”的那张横竖各平滑一次，再乘 1 + 0.2 × 大小。大小 3 以上时平滑的形状是二次 B 样条，宽 0.737 × 大小 + 1.08 像素；3 以下照实测的相邻像素权重：大小 1 是 0.506，大小 2 是 0.741、0.279。画面边缘只取画面里面的像素再归一，所以边上强一些；前面有模糊时，画面边缘是撑大以后的边缘，撑出来的一圈颗粒一样强。半分辨率时大小跟着减半。
 - **旧版**（`ADBE Noise Alpha`、`ADBE Noise HLS`、`ADBE Noise HLS Auto`）：数量是 0–1，乘 100 就是新版。
+
+## 旧版的亮度和对比度、颜色平衡、曝光度、快速模糊
+
+AE 26.2.1，Mac。v 是 0–1 的颜色（直通），结果停在 0 和 1；前两个在 32 位工程里也只算 16 位，超过 1 的先截掉。
+
+- **亮度和对比度**（`ADBE Brightness & Contrast`）：先对比度 k = 对比度 / 100，绕 0.5 转：k 大于 0 时斜率 1 / (1 − k)，小于 0 时 1 + k；再加亮度 / 100，中间不截。新版勾了“使用旧版”时亮度除以 255，不是 100。
+- **颜色平衡**（`ADBE Color Balance`）：每个通道加上平衡 / 100。
+- **曝光度**（`ADBE Exposure`）：和新版一样，v 的 2.4 次方 × 2 的曝光度次方 + 偏移，但灰度系数直接当指数（新版用它的倒数）。
+- **快速模糊（旧版）**（`ADBE Fast Blur`）：连着做三遍方框模糊，方框宽 1 + 0.7375 × 模糊度。模糊度 2.75 以上，一条硬边两边和 AE 最多差 0.1 级；2 以下 AE 只做两遍，1 以下一遍，按实测的宽度，最多差 2.4 级。

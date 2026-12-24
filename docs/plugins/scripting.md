@@ -76,7 +76,7 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 | `items.addComp(name, width, height, pixelAspect, duration, frameRate)` | 新建合成（`comp.create`） |
 | `items.addFolder(name)` | 新建文件夹（`folder.create`） |
 | `importFile(new ImportOptions(file))` | 导入素材，返回 `FootageItem`，支持 `sequence` |
-| `file`、`save([file])` | 读取当前工程路径，保存当前工程或另存为 `.bae` / `.baez` |
+| `file`、`save([file])` | 读取当前工程路径，保存当前工程或另存为 `.bae` / `.baez` / `.aep`。存成 `.aep` 时不弹窗问：AE 工程里放不下的内容不写进去，照样保存，这些内容（“图层 › 参数”）写进脚本日志，状态栏也会说；会让 AE 打不开或缺图层的工程仍然不存，脚本得到带原因的错误。CEP 面板和 MCP 里在脚本结束后才保存 |
 | `app.newProject()`、`app.open([file])`、`app.openFast(file)`、`close(CloseOptions…)` | 换成新的空工程、打开的 `.bae` / `.baez` / `.aep`，或关掉当前工程；脚本接着在换上的工程里运行，和 AE 一样。当前工程有没保存的修改时先问用户，用户点取消就返回 `null`（`close` 返回 `false`），工程不变；`close` 用 `DO_NOT_SAVE_CHANGES`、`SAVE_CHANGES` 时不问。换之前拿到的合成、图层对象不能再用。只在从「文件 ▸ 脚本」运行的脚本和 ScriptUI 面板里能用；CEP 面板和 MCP 里 `close` 在脚本结束后才关，另外三个会报错 |
 | `renderQueue` | 用 `items.add(comp)` 把合成加入队列。`item(i).render` 控制勾选状态，`item(i).numOutputModules` 给出输出模块数。用 `outputModule(j).file` 设置第 j 个输出路径（从 1 开始）。`render()` 等待本批所有输出完成后返回。 |
 
@@ -224,6 +224,8 @@ p.setValue(d);                                     // 到这里才写进工程
 | `time` | 当前时间（秒） |
 
 返回：`log`（日志）、`alerts`（提示）、`error`（出错时的错误和行号）、`result`（脚本最后一个表达式的值，图层和项目会转成 `{"layer": 路径, "name": 名称}`）。
+
+脚本调用了 `app.project.save()` 时（BAE 应用里的 MCP），脚本结束后保存，存完才返回，返回里多一项 `saved`：`true`，或者 `.aep` 里放不下、没有写进去的内容，或者没存成的原因。
 
 脚本和 MCP 工具用的是同一套命令：脚本里能做的事，Agent 用单个工具也能做；反过来，任何命令都可以在脚本里用 `bae.commands.invoke` 调用。
 
