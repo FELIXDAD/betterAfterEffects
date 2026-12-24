@@ -387,5 +387,7 @@ fn auto_apply(@builtin(global_invocation_id) id: vec3u) {
         let hsl = fx_hsl(c.rgb);
         rgb = fx_rgb(vec3f(hsl.xy, new_l));
     }
-    textureStore(dst, id.xy, fx_stored(vec4f(mix(c.rgb, rgb, u.amount)*c.a, c.a), u.store));
+    // (That little is a transparent pixel that is counted all the same: kept_colors.wgsl.)
+    let a = select(c.a, 0.0, c.a <= 1.0 / 8192.0);
+    textureStore(dst, id.xy, fx_stored(vec4f(mix(c.rgb, rgb, u.amount)*a, a), u.store));
 }

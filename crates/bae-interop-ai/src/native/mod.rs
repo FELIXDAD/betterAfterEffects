@@ -11,7 +11,9 @@
 
 mod image;
 mod look;
+mod mesh;
 pub(crate) mod pattern;
+mod style;
 mod text;
 
 use std::cell::Cell;
@@ -20,12 +22,15 @@ use std::sync::Arc;
 
 use bae_model::{BezierPath, LineOrientation};
 use bae_vector::kurbo::{Affine, Rect, Shape, Vec2};
-use bae_vector::{BlendMode, Brush, PaintKind};
+use bae_vector::{BlendMode, Brush, Composite, FillRule, Paint, PaintKind};
 
-use crate::doc::{AiDocument, AiGroup, AiImage, AiItem, AiLayer, AiPath, AiText, Artboard};
+use crate::doc::{
+    AiDocument, AiEffect, AiGroup, AiImage, AiItem, AiLayer, AiMask, AiPath, AiText, Artboard,
+};
 use crate::unlike::{Difference, Unlike};
 use look::{Look, Setup, numbers};
 use pattern::{Pattern, Tiling};
+use style::Styles;
 use text::Texts;
 
 /// Coordinates here are y down, as everywhere in this crate.
@@ -36,8 +41,12 @@ pub(crate) struct Native {
     layers: Vec<Node>,
     /// The first thing whose look the data do not say (or this module does not read).
     lacks: Option<String>,
+    /// Whether it is kept at a tenth of its size.
+    large: bool,
     /// Why a pattern is shown as a plain grey.
     pattern: Option<String>,
+    /// What of the looks in the Appearance panel is there only as what it draws.
+    drawn: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -67,6 +76,11 @@ struct Node {
     tilings: [Option<Tiling>; 2],
     text: Option<AiText>,
     image: Option<AiImage>,
+    /// Which of the data's images has its pixels.
+    raw: Option<usize>,
+    /// The symbol it is an instance of, and where that puts it; in a symbol, which may be there
+    /// before the one it shows.
+    symbol: Option<(String, Affine)>,
     /// A clip group's path.
     clip: Vec<BezierPath>,
     /// Of the even-odd rule.
@@ -77,7 +91,12 @@ struct Node {
     isolated: bool,
     /// What of it is not here as it is in Illustrator.
     unlike: Vec<Difference>,
+    /// Live effects, on all of it.
+    effects: Vec<AiEffect>,
+    /// The opacity mask on that, and its settings.
+    mask: Option<(Box<Node>, MaskSettings)>,
     children: Vec<Node>,
+    layer: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -90,6 +109,89 @@ enum Kind {
     Text,
     /// An image, a symbol: whatever the PDF makes of it.
     Other,
+}
+
+/// The drawings of the symbols, each with what is lacking in it: that counts where it is used.
+/// Documents have symbols that nothing in them shows.
+#[derive(Default)]
+struct Symbols(HashMap<String, (Node, Option<String>)>);
+
+impl Symbols {
+    /// Puts the drawing of its symbol into `instance`, those of the symbols in that, too: up to
+    /// `deep` in one another. `Err`: what is lacking.
+    fn show(&self, instance: &mut Node, deep: usize) -> Result<(), String> {
+        let missing = || "a symbol".to_owned();
+        let (name, place) = instance.symbol.take().ok_or_else(missing)?;
+        let (drawing, lacks) = self.0.get(&name).filter(|_| deep > 0).ok_or_else(missing)?;
+        if let Some(why) = lacks {
+            return Err(why.clone());
+        }
+        instance.unlike.clone_from(&drawing.unlike);
+        instance.children.clone_from(&drawing.children);
+        for child in &mut instance.children {
+            child.place(place);
+            self.fill(child, deep - 1)?;
+        }
+        Ok(())
+    }
+
+    fn fill(&self, node: &mut Node, deep: usize) -> Result<(), String> {
+        if node.symbol.is_some() {
+            return self.show(node, deep);
+        }
+        let mask = node.mask.iter_mut().map(|(drawn, _)| &mut **drawn);
+        let mut all = node.children.iter_mut().chain(mask);
+        all.try_for_each(|n| self.fill(n, deep))
+    }
+}
+
+/// While an object is read that has a look from the Appearance panel, after what it draws.
+struct Own {
+    name: Option<String>,
+    /// What was lacking before the object, and what is in what it draws.
+    before: Option<String>,
+    drawn: Option<String>,
+    look: Look,
+}
+
+/// While an opacity mask is read, in the dictionary of what has it.
+struct Masking {
+    set: MaskSettings,
+    /// What was lacking before it.
+    before: Option<String>,
+    look: Look,
+    unnamed: bool,
+    unpainted: bool,
+}
+
+/// What the dictionary of an opacity mask says beside what is drawn.
+#[derive(Clone, Copy, Debug, Default)]
+struct MaskSettings {
+    /// It is dark where nothing is drawn, else light.
+    clipping: bool,
+    inverted: bool,
+    disabled: bool,
+}
+
+impl MaskSettings {
+    /// Reads on in it, in whatever order the settings and the drawing are. `true`: up to the
+    /// drawing, where `stop` asks for that; else past the end.
+    fn read<'t>(&mut self, lines: &mut impl Iterator<Item = &'t str>, stop: bool) -> bool {
+        while let Some(line) = lines.next().map(bare) {
+            match line {
+                "X=" if stop => return true,
+                "X=" => {
+                    lines.find(|l| bare(l) == "X+");
+                }
+                "1 /Bool (Clipping) ," => self.clipping = true,
+                "1 /Bool (Inverted) ," => self.inverted = true,
+                "1 /Bool (Disabled) ," => self.disabled = true,
+                _ if line.starts_with("; (AI9_Mask)") => break,
+                _ => {}
+            }
+        }
+        false
+    }
 }
 
 const MAX_SIZE: usize = 1 << 30;
@@ -185,6 +287,8 @@ impl Default for Node {
             tilings: [None, None],
             text: None,
             image: None,
+            raw: None,
+            symbol: None,
             clip: Vec::new(),
             even_odd: false,
             opacity: 1.0,
@@ -192,7 +296,10 @@ impl Default for Node {
             hidden: false,
             isolated: false,
             unlike: Vec::new(),
+            effects: Vec::new(),
+            mask: None,
             children: Vec::new(),
+            layer: false,
         }
     }
 }
@@ -243,6 +350,12 @@ impl Node {
         for tiling in self.tilings.iter_mut().flatten() {
             tiling.to_page = by * tiling.to_page;
         }
+        if let Some((_, place)) = &mut self.symbol {
+            *place = by * *place;
+        }
+        if let Some((mask, _)) = &mut self.mask {
+            mask.place(by);
+        }
         self.children.iter_mut().for_each(|c| c.place(by));
     }
 }
@@ -251,19 +364,21 @@ impl Node {
 pub(crate) fn read(data: &[u8]) -> Option<Native> {
     let data = unpack(data)?;
     let (text, pixels) = image::split(&data);
-    let mut pixels = pixels.into_iter();
     // How many of its lines draw something, and how many of these are read below.
     let (drawn, mut seen) = (Cell::new(0), 0);
     let count = |line: &&str| drawn.set(drawn.get() + usize::from(draws(line)));
-    let mut lines = text.split(['\r', '\n']).map(str::trim_end).inspect(count);
+    let mut lines = text
+        .split(['\r', '\n'])
+        .map(str::trim_end)
+        .inspect(count)
+        .peekable();
     let mut out = Native::default();
+    let mut raw = Vec::new();
     let mut boards = Boards::default();
     let mut setup = Setup::default();
     let mut look = Look::default();
-    let mut texts = Texts::default();
-    // With what is lacking in its drawing: that counts where it is used. Documents have symbols
-    // that nothing in them shows.
-    let mut symbols: HashMap<String, (Node, Option<String>)> = HashMap::new();
+    let mut texts = None;
+    let mut symbols = Symbols::default();
     // The one being read, and what was lacking before it.
     let mut symbol: Option<(String, Option<String>)> = None;
     let mut patterns: HashMap<String, Arc<Pattern>> = HashMap::new();
@@ -271,6 +386,12 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
     let mut unread: HashMap<String, String> = HashMap::new();
     // The one being read, and what was lacking before it.
     let mut reading: Option<(String, Rect, Option<String>)> = None;
+    let mut styles = Styles::default();
+    // What was lacking before each of the open groups, and before the one that ended last.
+    let mut lacked: Vec<Option<String>> = Vec::new();
+    let mut before: Option<String> = None;
+    let mut own: Option<Own> = None;
+    let mut masking: Option<Masking> = None;
     // Every document has a few that nothing in it is filled with.
     let layers = text.find("%AI5_BeginLayer");
     let art = text
@@ -287,12 +408,108 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
     let mut open = vec![Node::default()];
     let mut pen = Pen::default();
     let mut clipping = false;
+    // Whether what comes next clips the group it is in: a text, or an open path (with `W`).
+    let mut outlined = false;
     // How many groups are open beyond MAX_DEPTH.
     let mut deeper = 0;
     // The object that ended last: may have its name still to come, and, a group, its opacity.
     let (mut unnamed, mut unpainted) = (false, false);
     while let Some(mut line) = lines.next() {
         seen += usize::from(draws(line));
+        if masking.is_some() {
+            line = bare(line);
+            if line == "X+" {
+                let mut m = masking.take().expect("just seen");
+                let drawn = open.pop().expect("opened for it");
+                let whole = out.lacks.is_none();
+                m.set.read(&mut lines, false);
+                // (What is beside an inverted one that does not clip is not known.)
+                let known = m.set.clipping || !m.set.inverted || drawn.is_one_image();
+                // (A layer's own has nothing before it.)
+                let last = open.last_mut().and_then(|n| n.children.last_mut());
+                match last.filter(|_| known && whole) {
+                    _ if m.set.disabled => {}
+                    // (Seen through a text already: this one is on a group around that.)
+                    Some(last) if last.mask.is_some() => {
+                        let inside = std::mem::take(last);
+                        (last.name, last.hidden) = (inside.name.clone(), inside.hidden);
+                        last.children.push(inside);
+                        last.mask = Some((Box::new(drawn), m.set));
+                    }
+                    Some(last) => last.mask = Some((Box::new(drawn), m.set)),
+                    None => last_one(&mut open).unlike.push(Difference::OpacityMask),
+                }
+                (out.lacks, look) = (m.before, m.look);
+                (unnamed, unpainted) = (m.unnamed, m.unpainted);
+                continue;
+            }
+            if line == "/ArtDictionary :" {
+                dictionary(&mut lines, &mut out);
+                continue;
+            }
+        } else if own.is_some() {
+            match line.strip_prefix("%_") {
+                Some(rest) => {
+                    line = rest;
+                    if line == "/ArtDictionary :" {
+                        let name = dictionary(&mut lines, &mut out);
+                        if let Some(last) = open.last_mut().and_then(|n| n.children.last_mut()) {
+                            last.name = name.clone().or(last.name.take());
+                        }
+                        if let Some(own) = &mut own {
+                            own.name = name.or(own.name.take());
+                        }
+                        continue;
+                    }
+                }
+                None => {
+                    let Own {
+                        name,
+                        before,
+                        drawn,
+                        look: next,
+                    } = own.take().expect("just seen");
+                    look = next;
+                    let read = open.pop().expect("opened for it");
+                    let style = line
+                        .strip_suffix(" XW")
+                        .and_then(|l| quoted(l.split_once(' ')?.1));
+                    let parent = open.last_mut().expect("the layer at least");
+                    let object = <[Node; 1]>::try_from(read.children).ok();
+                    let shown = parent.children.last_mut();
+                    if let Some(shown) = shown.filter(|_| object.is_none()) {
+                        shown.name = name.or(shown.name.take());
+                    }
+                    let shown = parent.children.last();
+                    if let Some(((style, [object]), shown)) = style.zip(object).zip(shown) {
+                        let name = object.name.clone().or_else(|| shown.name.clone());
+                        let hidden = shown.hidden;
+                        let made = match &out.lacks {
+                            // (What places a symbol does not change its effects.)
+                            _ if symbol.is_some() => Err("an effect in a symbol".into()),
+                            None => styles.apply(&style, object, shown, &setup),
+                            Some(what) => Err(what.clone()),
+                        };
+                        let shown = parent.children.last_mut().expect("just seen");
+                        match made {
+                            Ok(mut node) => {
+                                (node.name, node.hidden) = (name, hidden);
+                                *shown = node;
+                                out.lacks = before;
+                                (unnamed, unpainted) = (false, false);
+                                continue;
+                            }
+                            Err(why) => {
+                                shown.name = name;
+                                let told = symbol.is_none() && styles.has(&style);
+                                out.drawn.extend(told.then_some(why));
+                            }
+                        }
+                    }
+                    out.lacks = drawn;
+                }
+            }
+        }
         if reading.is_some() {
             // Its drawing is in comments; so are the dictionaries of what is in it.
             line = line.strip_prefix("%_").unwrap_or(line);
@@ -314,9 +531,11 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                 "AI5_BeginLayer" => {
                     if open.len() == 1 && open[0].children.is_empty() {
                         setup.read_profile(&text);
-                        texts = Texts::read(&text, &setup);
                     }
-                    open.push(Node::default());
+                    open.push(Node {
+                        layer: true,
+                        ..Node::default()
+                    });
                 }
                 // What a symbol looks like, in the same operators.
                 "AI14_BeginSymbol" if open.len() == 1 => {
@@ -334,7 +553,7 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                     let drawing = open[0].children.pop();
                     if let Some((name, lacks)) = symbol.take() {
                         let why = std::mem::replace(&mut out.lacks, lacks);
-                        symbols.extend(drawing.map(|d| (name, (d, why))));
+                        symbols.0.extend(drawing.map(|d| (name, (d, why))));
                     }
                 }
                 // (`E`, the end of its drawing, comes before it.)
@@ -343,9 +562,13 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                     while open.len() > 1 {
                         close(&mut open);
                     }
-                    if let (Some((name, area, before)), Some(drawing)) =
+                    if let (Some((name, area, before)), Some(mut drawing)) =
                         (reading.take(), open[0].children.pop())
                     {
+                        // (It is drawn before the others are there.)
+                        drawing.images(&mut |at: usize, image: &mut AiImage| {
+                            image.pixels = Some(Arc::new(image::decoded(&raw[at], &setup)));
+                        });
                         match std::mem::replace(&mut out.lacks, before) {
                             None => {
                                 let read = Pattern {
@@ -377,20 +600,25 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                 }
                 "AI5_EndLayer--" => {
                     deeper = 0;
+                    lacked.clear();
                     unnamed = close(&mut open);
                     unpainted = false;
                 }
-                "AI5_BeginRaster" | "AI5_BeginPlace" => {
-                    let end = format!("%AI5_End{}", &rest[9..]);
-                    let header = lines.by_ref().take_while(|l| *l != end);
-                    let image = match rest {
-                        // (In a pattern's drawing, which is in comments: not read.)
-                        _ if reading.is_some() => None,
-                        "AI5_BeginRaster" => {
-                            let pixels = pixels.next().unwrap_or_default();
-                            image::embedded(header, pixels, &setup)
+                _ if rest.starts_with("AI5_BeginRaster") || rest == "AI5_BeginPlace" => {
+                    let (kind, number) = rest[9..].split_once(' ').unwrap_or((&rest[9..], ""));
+                    let end = format!("%AI5_End{kind}");
+                    let header = lines.by_ref().map(bare).take_while(|l| *l != end);
+                    let image = match kind {
+                        "Raster" => {
+                            let pixels = number.parse().ok().and_then(|n: usize| pixels.get(n));
+                            let pixels = pixels.copied().unwrap_or_default();
+                            let image = image::embedded(header, pixels, &setup);
+                            image.map(|(image, of_it)| {
+                                raw.push(of_it);
+                                (image, Some(raw.len() - 1))
+                            })
                         }
-                        _ => image::linked(header),
+                        _ => image::linked(header).map(|image| (image, None)),
                     };
                     // (Of a brush, before the first layer.)
                     if open.len() == 1 {
@@ -398,7 +626,7 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                     }
                     add(&mut open, Kind::Other);
                     (unnamed, unpainted) = (true, false);
-                    let Some(mut image) = image else {
+                    let Some((mut image, pixels)) = image else {
                         out.lack("an image of another kind");
                         continue;
                     };
@@ -410,22 +638,28 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                     image.hidden = look.hidden;
                     image.to_board = look.canvas_to_paths() * image.to_board;
                     let new = open.last_mut().and_then(|n| n.children.last_mut());
-                    new.expect("just added").image = Some(image);
+                    let new = new.expect("just added");
+                    (new.image, new.raw) = (Some(image), pixels);
                 }
                 _ if open.len() == 1 => {
                     setup.comment(rest);
+                    out.large = setup.large;
                     boards.line(rest, &mut out.boards);
                 }
-                // Of the object just ended, or of the layer.
                 "_/Mask :" => {
-                    let mut settings = lines.by_ref().take(3);
-                    if !settings.any(|l| l == "%_1 /Bool (Disabled) ,") {
-                        let top = open.last_mut().expect("the layer at least");
-                        let of = match top.children.is_empty() {
-                            true => top,
-                            false => top.children.last_mut().expect("there is one"),
-                        };
-                        of.unlike.push(Difference::OpacityMask);
+                    let mut set = MaskSettings::default();
+                    let known = deeper == 0 && reading.is_none();
+                    if set.read(&mut lines, known) {
+                        masking = Some(Masking {
+                            set,
+                            before: out.lacks.take(),
+                            look: look.clone(),
+                            unnamed,
+                            unpainted,
+                        });
+                        open.push(Node::default());
+                    } else if !set.disabled {
+                        last_one(&mut open).unlike.push(Difference::OpacityMask);
                     }
                 }
                 _ if rest.ends_with(" /Real (AI11TextWrapOffset) ,") => {
@@ -448,6 +682,12 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
         }
         let (args, op) = line.rsplit_once(' ').unwrap_or(("", line));
         if open.len() == 1 {
+            if line == "/KnownStyle :" {
+                // (There can be drawings in it, as what a solid shows on its sides.)
+                let mut lines = lines.by_ref().inspect(|l| seen += usize::from(draws(l)));
+                styles.read(&mut lines, &setup);
+                continue;
+            }
             setup.line(args, op);
             continue;
         }
@@ -462,6 +702,7 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                 continue;
             }
             "u" | "*u" | "q" => {
+                lacked.push(out.lacks.clone());
                 open.push(Node {
                     kind: match line {
                         "u" => Kind::Group,
@@ -475,6 +716,7 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                 continue;
             }
             "U" | "*U" | "Q" => {
+                before = lacked.pop().flatten();
                 // (A compound shape can be of texts, too.)
                 if line == "*U"
                     && open
@@ -489,8 +731,11 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
             }
             "/AI11Text :" => {
                 add(&mut open, Kind::Text);
-                let block: Vec<&str> = lines.by_ref().take_while(|l| *l != ";").collect();
-                seen += block.iter().filter(|l| draws(l)).count();
+                let block = lines.by_ref().map(|l| {
+                    seen += usize::from(draws(l));
+                    bare(l)
+                });
+                let block: Vec<&str> = block.take_while(|l| *l != ";").collect();
                 let hidden = look.hidden;
                 // Its frame is drawn in there, in the same operators; what they say of colours
                 // is so for what comes after the text, too.
@@ -502,12 +747,16 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                         look.line(args, op, &setup);
                     }
                 }
+                let texts = texts.get_or_insert_with(|| Texts::read(&text, &setup));
                 match texts.of(block.into_iter()) {
                     Ok((mut text, unlike)) => {
                         text.hidden = hidden;
                         let new = open.last_mut().and_then(|n| n.children.last_mut());
                         let new = new.expect("just added");
                         (new.text, new.unlike) = (Some(text), unlike);
+                        if symbol.is_some() {
+                            new.place(look.canvas_to_paths());
+                        }
                         if framed {
                             new.unlike.push(Difference::TextFrame);
                         }
@@ -515,38 +764,62 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                     Err(what) => out.lack(what),
                 }
                 (unnamed, unpainted) = (true, true);
+                if std::mem::take(&mut outlined) {
+                    if !clipped_by_text(open.last_mut().expect("the layer at least")) {
+                        out.lack("a clipping text with a look");
+                    }
+                    (unnamed, unpainted) = (false, false);
+                }
+                continue;
+            }
+            "/Mesh X!" => {
+                let mesh = lines.by_ref().map(bare).take_while(|l| *l != "/End X!");
+                let mesh = mesh::image(mesh, &setup);
+                add(&mut open, Kind::Other);
+                let Some(mut image) = mesh else {
+                    out.lack("a gradient mesh");
+                    continue;
+                };
+                image.hidden = look.hidden;
+                image.to_board = look.canvas_to_paths() * image.to_board;
+                let new = open.last_mut().and_then(|n| n.children.last_mut());
+                new.expect("just added").image = Some(image);
+                (unnamed, unpainted) = (true, true);
                 continue;
             }
             "/SymbolInstance :" => {
-                let mut drawing = None;
+                let mut name = None;
                 let mut place = None;
-                for line in lines.by_ref().take_while(|l| *l != ";") {
-                    if let Some(name) = line.strip_suffix(" /SymbolRef ,") {
-                        drawing = quoted(name).and_then(|n| symbols.get(&n));
+                for line in lines.by_ref().map(bare).take_while(|l| *l != ";") {
+                    if let Some(shown) = line.strip_suffix(" /SymbolRef ,") {
+                        name = quoted(shown);
                     } else if let Some(m) = line.strip_suffix(" /RTransformMatrix") {
                         place = look::list(m).map(image::to_page);
                     }
-                }
-                let Some(((drawing, why), place)) = drawing.zip(place) else {
-                    add(&mut open, Kind::Other);
-                    out.lack("a symbol");
-                    continue;
-                };
-                if let Some(why) = why {
-                    out.lack(why);
                 }
                 add(&mut open, Kind::Group);
                 let new = open.last_mut().and_then(|n| n.children.last_mut());
                 let new = new.expect("just added");
                 new.hidden = look.hidden;
-                new.unlike.clone_from(&drawing.unlike);
-                new.children.clone_from(&drawing.children);
-                new.children.iter_mut().for_each(|c| c.place(place));
+                new.symbol = name
+                    .zip(place)
+                    .map(|(name, place)| (name, look.canvas_to_paths() * place));
+                // (In a symbol: where that is used.)
+                if symbol.is_none() {
+                    let lacks = symbols.show(new, MAX_DEPTH);
+                    if let Err(why) = lacks {
+                        out.lack(&why);
+                    }
+                }
                 (unnamed, unpainted) = (true, true);
                 continue;
             }
             "W" | "W*" => {
-                clipping = true;
+                (clipping, outlined) = (true, false);
+                continue;
+            }
+            "H" => {
+                outlined = true;
                 continue;
             }
             _ => {}
@@ -564,7 +837,9 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                 }
                 (unnamed, unpainted) = (false, false);
                 let bounds = bounds(&path.vertices);
-                let shown = bounds.is_some() && !matches!(op, "n" | "N");
+                // (Its look says how it is painted.)
+                let plain = own.is_some() && bounds.is_some() && !clips && op == "n";
+                let shown = plain || bounds.is_some() && !matches!(op, "n" | "N");
                 if clips {
                     let plain = look.patterns(op).iter().all(Option::is_none);
                     let painted = look.paint(vec![path.clone()], op, &setup);
@@ -592,7 +867,10 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                 if !shown {
                     continue;
                 }
-                let drawn = look.paint(vec![path], op, &setup);
+                let drawn = match plain {
+                    true => Some(AiPath::new(vec![path])),
+                    false => look.paint(vec![path], op, &setup),
+                };
                 if drawn.is_none() {
                     out.lack("a gradient or a colour of another kind");
                 }
@@ -681,6 +959,22 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                     }
                     unpainted = false;
                 }
+                // What it draws has ended; the object itself follows, in comments, which say
+                // nothing about those after it.
+                let looks = ["6 () XW", "9 () XW"].contains(&line)
+                    && lines.peek().is_some_and(|next| {
+                        next.starts_with("%_") && !next.starts_with("%_/ArtDictionary")
+                    });
+                let plain = own.is_none() && masking.is_none() && reading.is_none();
+                if looks && plain && deeper == 0 {
+                    own = Some(Own {
+                        name: None,
+                        before: before.take(),
+                        drawn: out.lacks.take(),
+                        look: look.clone(),
+                    });
+                    open.push(Node::default());
+                }
             }
         }
     }
@@ -692,11 +986,28 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
         close(&mut open);
     }
     out.layers = open.pop()?.children;
+    // Pictures of effects that are there otherwise have gone by now.
+    // (Those that all instances of a symbol have are the same.)
+    let mut decoded = vec![None; raw.len()];
+    let mut pixels = |at: usize, image: &mut AiImage| {
+        let new = || Arc::new(image::decoded(&raw[at], &setup));
+        image.pixels = Some(decoded[at].get_or_insert_with(new).clone());
+    };
+    out.layers.iter_mut().for_each(|n| n.images(&mut pixels));
     // The PDF has what a mask makes of the picture, but no images.
     if out.masked() && !out.any(&|n| n.image.is_some()) {
         out.lack("an opacity mask");
     }
     (!out.layers.is_empty()).then_some(out)
+}
+
+/// What comments are about: the object just ended, or the layer.
+fn last_one(open: &mut [Node]) -> &mut Node {
+    let top = open.last_mut().expect("the layer at least");
+    match top.children.is_empty() {
+        true => top,
+        false => top.children.last_mut().expect("there is one"),
+    }
 }
 
 fn add(open: &mut [Node], kind: Kind) {
@@ -745,6 +1056,38 @@ fn close(open: &mut Vec<Node>) -> bool {
         };
     }
     open.last_mut().expect("one is open").children.push(node);
+    true
+}
+
+/// Makes the text at the end of the clip group `group` its mask: what is in the group is seen
+/// through the letters. `false`: here it cannot be, for it is drawn as well, or beside a path.
+fn clipped_by_text(group: &mut Node) -> bool {
+    if group.kind != Kind::Clip && group.mask.is_none() || !group.clip.is_empty() {
+        return false;
+    }
+    let Some(mut text) = group.children.pop() else {
+        return false;
+    };
+    let Some(document) = text.text.as_mut().and_then(|t| t.document.as_mut()) else {
+        return false;
+    };
+    let runs = document.runs.iter_mut().map(|r| &mut r.style);
+    for style in runs.chain([&mut document.style]) {
+        if style.fill_color[3] > 0.0 || style.stroke_color.is_some() {
+            return false;
+        }
+        style.fill_color = [1.0; 4];
+    }
+    group.unlike.append(&mut text.unlike);
+    group.kind = Kind::Group;
+    let set = MaskSettings {
+        clipping: true,
+        ..MaskSettings::default()
+    };
+    let (mask, _) = group
+        .mask
+        .get_or_insert_with(|| (Box::new(Node::default()), set));
+    mask.children.push(text);
     true
 }
 
@@ -798,6 +1141,27 @@ fn union(a: Option<Rect>, b: Option<Rect>) -> Option<Rect> {
 }
 
 impl Node {
+    /// Calls `with` for each embedded image in it, with where its pixels are.
+    fn images(&mut self, with: &mut impl FnMut(usize, &mut AiImage)) {
+        if let (Some(image), Some(at)) = (&mut self.image, self.raw) {
+            with(at, image);
+        }
+        let mask = self.mask.iter_mut().map(|(drawn, _)| &mut **drawn);
+        for node in self.children.iter_mut().chain(mask) {
+            node.images(with);
+        }
+    }
+
+    /// Whether an image is all there is in it, as in the masks that effects make: these cover
+    /// what they are on.
+    fn is_one_image(&self) -> bool {
+        match self.children.as_slice() {
+            [] => self.image.is_some(),
+            [one] => one.is_one_image(),
+            _ => false,
+        }
+    }
+
     /// Whether what is below it shows through somewhere.
     fn see_through(&self) -> bool {
         let through = |opacity, blend| opacity < 1.0 || blend != BlendMode::Normal;
@@ -860,6 +1224,9 @@ impl Native {
             node.children.iter().rev().for_each(|c| all(c, name, out));
         }
         let mut out = Vec::new();
+        if self.large {
+            out.push(Unlike::new(Difference::LargeCanvas, None));
+        }
         for layer in self.layers.iter().rev() {
             all(layer, None, &mut out);
         }
@@ -911,6 +1278,13 @@ impl Native {
             let text = "an opacity mask is left out: with images the PDF does not do";
             doc.warnings.push(text.into());
         }
+        let mut drawn = self.drawn.clone();
+        drawn.sort_unstable();
+        drawn.dedup();
+        let drawn = drawn
+            .iter()
+            .map(|why| format!("shown as Illustrator draws it: {why}"));
+        doc.warnings.extend(drawn);
         let boards = self.boards.iter().map(|b| Board {
             name: b.name.clone(),
             rect: b.rect + by,
@@ -970,7 +1344,7 @@ fn seen_through(node: &Node, mut items: Vec<AiItem>) -> Vec<AiItem> {
 
 /// What is in `node`, topmost first.
 fn items(node: &Node) -> Vec<AiItem> {
-    let item = |n: &Node| match n.kind {
+    let plain = |n: &Node, below: Option<&Node>| match n.kind {
         Kind::Group | Kind::Clip => {
             let mut group = AiGroup::new(n.name.clone());
             group.opacity = n.opacity;
@@ -993,7 +1367,8 @@ fn items(node: &Node) -> Vec<AiItem> {
         Kind::Other => {
             let mut image = n.image.clone()?;
             image.name = n.name.clone().or(image.name);
-            if image.file.is_some() {
+            // (An embedded one has them already.)
+            if n.raw.is_none() {
                 (image.opacity, image.blend) = (n.opacity, n.blend);
             }
             Some(AiItem::Image(image))
@@ -1003,11 +1378,152 @@ fn items(node: &Node) -> Vec<AiItem> {
             path.name.clone_from(&n.name);
             Some(match &n.tilings {
                 [None, None] => AiItem::Path(path),
-                _ => pattern::filled(path, &n.tilings),
+                _ => {
+                    let ground = below.and_then(|b| ground(b, &path));
+                    pattern::filled(path, &n.tilings, ground)
+                }
             })
         }
     };
-    node.children.iter().rev().filter_map(item).collect()
+    // With effects or a mask: a group of it alone that has them.
+    let item = |(i, n): (usize, &Node)| {
+        // (What lies in a layer is an object of its own.)
+        let below = i.checked_sub(1).filter(|_| !node.layer);
+        let below = below.map(|i| &node.children[i]);
+        if n.effects.is_empty() && n.mask.is_none() {
+            return plain(n, below).map(unwrapped);
+        }
+        let inside = plain(
+            &Node {
+                opacity: 1.0,
+                blend: BlendMode::Normal,
+                effects: Vec::new(),
+                mask: None,
+                ..n.clone()
+            },
+            below,
+        )?;
+        let mut group = AiGroup::new(n.name.clone());
+        (group.opacity, group.blend) = (n.opacity, n.blend);
+        group.hidden = n.hidden;
+        group.effects.clone_from(&n.effects);
+        group.items.push(inside);
+        if let Some((drawn, set)) = &n.mask {
+            let mut mask = AiMask {
+                inverted: set.inverted,
+                items: items(drawn),
+            };
+            if !set.clipping && !drawn.is_one_image() {
+                let all = extent(&AiItem::Group(group.clone()), true);
+                mask.items
+                    .extend(all.map(|area| AiItem::Path(sheet(area, [1.0; 4]))));
+            }
+            group.mask = Some(Box::new(mask));
+        }
+        Some(AiItem::Group(group))
+    };
+    let all = node.children.iter().enumerate();
+    all.rev().filter_map(item).collect()
+}
+
+/// The colour under the pattern `path`, where `below` is that shape filled with one: graphic
+/// styles have such a pair. What blends in the pattern blends with that.
+fn ground(below: &Node, path: &AiPath) -> Option<[f32; 4]> {
+    let plain = |p: &AiPath| p.opacity == 1.0 && p.blend == BlendMode::Normal && !p.hidden;
+    let other = below.path.as_ref().filter(|p| plain(p) && plain(path))?;
+    let whole = below.effects.is_empty() && below.mask.is_none() && below.kind == Kind::Path;
+    // (Another pattern is no colour.)
+    let whole = whole && below.tilings.iter().all(Option::is_none);
+    match other.paints.as_slice() {
+        [
+            Paint {
+                kind: PaintKind::Fill(_),
+                brush: Brush::Solid(color),
+                opacity: 1.0,
+                blend: BlendMode::Normal,
+                ..
+            },
+        ] if whole && color[3] == 1.0 && other.subpaths == path.subpaths => Some(*color),
+        _ => None,
+    }
+}
+
+/// `item` without the groups in it that are around one thing only and do nothing to it: around
+/// something with effects or a mask, or around another group that becomes a comp, where each
+/// would be one more comp.
+fn unwrapped(item: AiItem) -> AiItem {
+    let AiItem::Group(mut group) = item else {
+        return item;
+    };
+    let nothing = |g: &AiGroup| {
+        g.opacity == 1.0 && g.blend == BlendMode::Normal && g.clip.is_none() && !g.is_picture()
+    };
+    let plain = nothing(&group);
+    // (In an isolated group nothing is below that it could blend with.)
+    let isolated = group.isolated;
+    match group.items.as_mut_slice() {
+        [AiItem::Group(inside)]
+            if plain
+                && (inside.is_picture() || crate::paste::has_layers(&inside.items))
+                && !(isolated && inside.blend != BlendMode::Normal) =>
+        {
+            inside.name = group.name.take().or(inside.name.take());
+            inside.hidden |= group.hidden;
+            group.items.remove(0)
+        }
+        [AiItem::Group(inside)]
+            if nothing(inside) && !inside.hidden && crate::paste::has_layers(&inside.items) =>
+        {
+            group.name = group.name.take().or(inside.name.take());
+            group.items = std::mem::take(&mut inside.items);
+            AiItem::Group(group)
+        }
+        _ => AiItem::Group(group),
+    }
+}
+
+/// All of `area`, and a little around it, in `color`.
+fn sheet(area: Rect, color: [f32; 4]) -> AiPath {
+    let outline = bae_vector::path::from_bez_path(&area.inflate(1.0, 1.0).to_path(0.1));
+    let mut path = AiPath::new(outline);
+    path.paints.push(Paint {
+        kind: PaintKind::Fill(FillRule::NonZero),
+        brush: Brush::Solid(color),
+        opacity: 1.0,
+        blend: BlendMode::Normal,
+        composite: Composite::Below,
+    });
+    path
+}
+
+/// A line of an object that is in comments, or one that is not.
+fn bare(line: &str) -> &str {
+    line.strip_prefix("%_").unwrap_or(line)
+}
+
+/// Reads past a dictionary in the comments of an object; the object's name, if it is in there.
+fn dictionary<'t>(lines: &mut impl Iterator<Item = &'t str>, out: &mut Native) -> Option<String> {
+    let mut name = None;
+    let mut depth = 1;
+    while depth > 0 {
+        let line = bare(lines.next()?);
+        let id = line
+            .strip_prefix("/XMLUID : (")
+            .and_then(|l| l.split_once(") ;"));
+        name = name.or(id.and_then(|(id, _)| plain_name(id)));
+        if line == "/Mask :" {
+            let mut set = MaskSettings::default();
+            set.read(lines, false);
+            if !set.disabled {
+                out.lack("an opacity mask");
+            }
+            continue;
+        }
+        // (`/Dictionary : /NotRecorded ,` begins one, too.)
+        let opens = line.ends_with(" :") || id.is_none() && line.contains(" : ");
+        depth += i32::from(opens) - i32::from(line.starts_with(';'));
+    }
+    name
 }
 
 /// What `item` covers, strokes included; `exact`: with the corners and ends of them.
@@ -1018,10 +1534,20 @@ pub(crate) fn extent(item: &AiItem, exact: bool) -> Option<Rect> {
             let inside = g.items.iter().map(|i| extent(i, exact)).fold(None, union);
             let clip = g.clip.as_deref().unwrap_or_default();
             let clip = clip.iter().map(curve_bounds).fold(None, union);
-            match (inside, clip) {
+            let area = match (inside, clip) {
                 (Some(a), Some(b)) => Some(a.intersect(b)),
                 (a, _) => a,
-            }
+            };
+            let more = g.effects.iter().map(AiEffect::reach);
+            area.map(|a| {
+                more.fold(a, |a, [left, top, right, bottom]| {
+                    Rect::new(a.x0 - left, a.y0 - top, a.x1 + right, a.y1 + bottom)
+                })
+            })
+        }
+        AiItem::Path(p) if !p.operators.is_empty() || p.repeater.is_some() => {
+            let group = crate::doc::path_group(p);
+            bae_vector::VectorScene::from_group(&group).bounds(true)
         }
         AiItem::Path(p) => {
             let all = p.subpaths.iter().map(curve_bounds).fold(None, union)?;
@@ -1123,9 +1649,14 @@ pub(crate) fn shifted(item: &mut AiItem, by: Vec2) {
         AiItem::Group(g) => {
             g.clip.iter_mut().flatten().for_each(path);
             g.items.iter_mut().for_each(|i| shifted(i, by));
+            let masks = g.mask.iter_mut().flat_map(|m| &mut m.items);
+            masks.for_each(|i| shifted(i, by));
         }
         AiItem::Path(p) => {
             p.subpaths.iter_mut().for_each(path);
+            if let Some(r) = &mut p.repeater {
+                r.anchor = [r.anchor[0] + by.x, r.anchor[1] + by.y];
+            }
             for paint in &mut p.paints {
                 if let Brush::Gradient(g) = &mut paint.brush {
                     // Its points are in the space its Scale and Rotation are of.

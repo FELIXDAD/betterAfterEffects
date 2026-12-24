@@ -158,7 +158,8 @@ fn point_survey() {
         let made = json!({"layer": layer, "center": points[0]});
         let track = h.run("tracker.create", made);
         let track = PrimPath::new(track.as_str().unwrap()).unwrap();
-        let four = json!({"track_type": Value::Enum("perspective".into())});
+        let kind = ["perspective", "transform"][usize::from(points.len() == 1)];
+        let four = json!({"track_type": Value::Enum(kind.into())});
         h.run(
             "tracker.configure",
             json!({"tracker": track, "values": four}),
@@ -187,6 +188,14 @@ fn point_survey() {
             frames.len() as f64 / started.elapsed().as_secs_f64()
         });
         best.push(runs.fold(0., f64::max));
+        let found = json!({"tracker": track, "frames": frames});
+        let started = Instant::now();
+        h.run("tracker.record", found);
+        println!(
+            "{} frames kept in {:.1} ms",
+            frames.len(),
+            started.elapsed().as_secs_f64() * 1e3
+        );
         for i in 0..points.len() {
             let keys = |read: &dyn Fn(&bae_motion::tracker::Sample) -> serde_json::Value| {
                 let keys = frames.iter().enumerate();

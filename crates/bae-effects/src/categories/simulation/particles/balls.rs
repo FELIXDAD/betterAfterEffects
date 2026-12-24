@@ -1,6 +1,6 @@
 //! CC Ball Action and CC Star Burst: balls with a depth, so that they cut into each other.
-use super::Scene;
 use super::solid::{BYTES, COLOR, Shape, Solids};
+use super::{Kind, Scene};
 use crate::EffectTarget;
 use crate::gpu::{self, Binding, KernelKey, KernelSource, Resource, UniformWriter};
 use bae_render::{GpuImage, IRect, RenderError, effect::Store};
@@ -107,7 +107,7 @@ pub(super) fn render(
         shading * 0.01,
     ];
     u.f32s(40, &numbers.map(|v| v as f32))
-        .u32(76, p.p.seed as u32)
+        .u32(76, if stars { Kind::Stars } else { Kind::Ball }.seed())
         .u32(80, columns);
     let popups = if stars {
         [1; 4]

@@ -19,7 +19,8 @@
 // full-resolution pass is bound by memory bandwidth, whatever it computes.
 // `first` takes the premultiplied source texel, `last` the blurred one at `p`
 // and may read the unblurred source there (`original_at`). The code that comes
-// after this file defines both, and `source`: the premultiplied source texel.
+// after this file defines both, `source`: the premultiplied source texel, and
+// `enlarged` (see `enlarge`).
 
 @group(0) @binding(0) var<uniform> u: Params;
 @group(0) @binding(1) var src: texture_2d<f32>;
@@ -355,6 +356,95 @@ fn upsample(@builtin(global_invocation_id) id: vec3<u32>) {
         d = load_src(i + vec2<i32>(1, 1));
     }
     store_dst(p, mix(mix(a, b, w.x), mix(c, d, w.x), w.y));
+}
+
+// ---- Halving (blur/fit.rs) ------------------------------------------------------
+//
+// Destination texel t = the source's block of two pixels a side and one more around
+// it, weighed by [1 3 3 1] / 8 along each axis. Along an axis with a factor of 1 it is
+// the source's texel.
+
+const HALVED: vec4<f32> = vec4<f32>(0.125, 0.375, 0.375, 0.125);
+const WHOLE: vec4<f32> = vec4<f32>(0.0, 1.0, 0.0, 0.0);
+
+@compute @workgroup_size(8, 8, 1)
+fn halve(@builtin(global_invocation_id) id: vec3<u32>) {
+    let t = u.dst_rect.xy + vec2<i32>(id.xy);
+    if (all(t < u.dst_rect.zw)) {
+        store_dst(t, halved(t));
+    }
+}
+
+fn halved(t: vec2<i32>) -> vec4<f32> {
+    let corner = u.base + t * u.factor - vec2<i32>(1);
+    var across = select(WHOLE, HALVED, u.factor.x > 1);
+    var down = select(WHOLE, HALVED, u.factor.y > 1);
+    let inside = all(corner >= u.src_rect.xy) && all(corner + vec2<i32>(4) <= u.src_rect.zw);
+    var acc = vec4<f32>(0.0);
+    for (var y = 0; y < 4; y = y + 1) {
+        if (down[y] == 0.0) {
+            continue;
+        }
+        let p = corner + vec2<i32>(0, y);
+        var line: mat4x4<f32>;
+        if (inside) {
+            // Four independent loads, issued together.
+            let q = p - u.src_origin;
+            line = mat4x4<f32>(
+                texel(q),
+                texel(q + vec2<i32>(1, 0)),
+                texel(q + vec2<i32>(2, 0)),
+                texel(q + vec2<i32>(3, 0)),
+            );
+        } else {
+            line = mat4x4<f32>(
+                load_src(p),
+                load_src(p + vec2<i32>(1, 0)),
+                load_src(p + vec2<i32>(2, 0)),
+                load_src(p + vec2<i32>(3, 0)),
+            );
+        }
+        acc = acc + line * across * down[y];
+    }
+    return acc;
+}
+
+// ---- Enlarging a level with the cubic B-spline ----------------------------------
+//
+// Output pixel p lies at the same texel coordinate as in `upsample`, and gets the
+// 4 x 4 texels around it (`enlarged`, which comes after this file). Along an axis
+// that was not halved it lies on a texel, and gets that.
+
+@compute @workgroup_size(8, 8, 1)
+fn enlarge(@builtin(global_invocation_id) id: vec3<u32>) {
+    let p = u.dst_rect.xy + vec2<i32>(id.xy);
+    if (any(p >= u.dst_rect.zw)) {
+        return;
+    }
+    let at = (vec2<f32>(p - u.base) + vec2<f32>(0.5)) / vec2<f32>(u.factor) - vec2<f32>(0.5);
+    let i = floor(at);
+    store_dst(p, enlarged(vec2<i32>(i) - u.src_origin, at - i));
+}
+
+// The B-spline's weights along an axis of the texels before and at i (in x: the
+// second's share of the two, in y: what both have), and of the two after it.
+struct Spline {
+    near: vec2<f32>,
+    far: vec2<f32>,
+}
+
+fn spline(t: f32, halved: bool) -> Spline {
+    if (!halved) {
+        // (Both on texel i.)
+        return Spline(vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, 0.0));
+    }
+    let s = 1.0 - t;
+    let before = s * s * s / 6.0;
+    let at = (4.0 - 3.0 * t * t * (2.0 - t)) / 6.0;
+    let last = t * t * t / 6.0;
+    let near = before + at;
+    let far = 1.0 - near;
+    return Spline(vec2<f32>(at / near, near), vec2<f32>(last / far, far));
 }
 
 // ---- Nothing to blur, only `first` and `last` ----------------------------------

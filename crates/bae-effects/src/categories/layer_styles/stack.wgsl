@@ -56,9 +56,12 @@ const LIGHT=2u;
 @group(0) @binding(11) var ramp_0: texture_2d<f32>;
 @group(0) @binding(12) var ramp_1: texture_2d<f32>;
 @group(0) @binding(13) var ramp_2: texture_2d<f32>;
-@group(0) @binding(14) var offsets_0: texture_2d<f32>;
-@group(0) @binding(15) var offsets_1: texture_2d<f32>;
-@group(0) @binding(16) var out_tex: texture_storage_2d<WORKING_FORMAT, write>;
+@group(0) @binding(14) var ramp_3: texture_2d<f32>;
+@group(0) @binding(15) var tile: texture_2d<f32>;
+@group(0) @binding(16) var offsets_0: texture_2d<f32>;
+@group(0) @binding(17) var offsets_1: texture_2d<f32>;
+@group(0) @binding(18) var corners: texture_2d<f32>;
+@group(0) @binding(19) var out_tex: texture_storage_2d<WORKING_FORMAT, write>;
 
 const SIDE=16u;
 const REACH=8u;
@@ -100,30 +103,67 @@ fn ramp_at(slot: u32, t: f32) -> vec4f {
     switch slot {
         case 0u: {return style_gradient(t,ramp_0);}
         case 1u: {return style_gradient(t,ramp_1);}
-        default: {return style_gradient(t,ramp_2);}
+        case 2u: {return style_gradient(t,ramp_2);}
+        default: {return style_gradient(t,ramp_3);}
     }
 }
 
-// Colour, gradient and satin overlays (kinds 5, 6 and 7).
+// The colour of an overlay's or a stroke's gradient on a pixel.
+fn gradient_at(op: Op, p: vec2f) -> vec4f {
+    // What it spans: the layer as far as it is there, or `color` (corner, size);
+    // and the stroke around it.
+    var low=op.color.xy;
+    var size=op.color.zw;
+    if op.paint.x!=0. {
+        let first=corner(textureLoad(corners,vec2i(0,0),0));
+        let last=corner(textureLoad(corners,vec2i(0,1),0));
+        if all(last>=first) {low=first;size=last+1.-first;}
+    }
+    let around=op.shadow.w;
+    low-=around;
+    size+=2.*around;
+    // The colours end where a line at the angle through the middle leaves that;
+    // from there they run back. The offset is a part of it.
+    let axis=op.light;
+    let across=size/max(abs(axis.xy),vec2f(1e-6));
+    // AE takes a pixel's corner.
+    let v=(p-0.5-low-size*(0.5+op.shadow.xy))/max(min(across.x,across.y)*op.shadow.z,0.001);
+    let t=dot(v,axis.xy);
+    var f=0.5+t;
+    switch u32(axis.w) {
+        case 2u: {f=length(v)*2.;}
+        case 3u: {f=fract(atan2(v.y,v.x)/6.2831853-atan2(axis.y,axis.x)/6.2831853+1.);}
+        case 4u: {f=abs(t)*2.;}
+        case 5u: {f=2.*(abs(t)+abs(dot(v,vec2f(-axis.y,axis.x))));}
+        default: {}
+    }
+    if axis.z==0. {f=1.-f;}
+    return ramp_at(op.ramp,f);
+}
+
+// Pattern Overlay's tile on a pixel: AE takes the pixel's corner, and there what is
+// on the way from one texel to the next.
+fn tile_at(op: Op, p: vec2f) -> vec4f {
+    let d=(p-0.5-op.geometry.xy)*op.geometry.z;
+    let turn=op.light.xy;
+    let size=op.light.zw;
+    var q=vec2f(turn.x*d.x-turn.y*d.y,turn.y*d.x+turn.x*d.y);
+    q-=floor(q/size)*size;
+    let whole=vec2i(size);
+    let a=min(vec2i(q),whole-1);
+    let b=(a+1)%whole;
+    let t=q-vec2f(a);
+    return fx_unpremult(mix(
+        mix(textureLoad(tile,a,0),textureLoad(tile,vec2i(b.x,a.y),0),t.x),
+        mix(textureLoad(tile,vec2i(a.x,b.y),0),textureLoad(tile,b,0),t.x),t.y));
+}
+
+// Colour, gradient, satin and pattern overlays (kinds 5, 6, 7 and 12).
 fn coat_ink(op: Op, p: vec2f, few: bool) -> Ink {
     var color=op.color;
     var coverage=1.;
-    if !few && op.kind==6u {
-        let axis=op.light;
-        // AE takes a pixel's corner.
-        let v=(p-0.5-op.geometry.xy)/max(op.geometry.z,0.001);
-        let t=dot(v,axis.xy);
-        var f=0.5+t;
-        switch u32(axis.w) {
-            case 2u: {f=length(v)*2.;}
-            case 3u: {f=fract(atan2(v.y,v.x)/6.2831853-atan2(axis.y,axis.x)/6.2831853+1.);}
-            case 4u: {f=abs(t)*2.;}
-            case 5u: {f=2.*(abs(t)+abs(dot(v,vec2f(-axis.y,axis.x))));}
-            default: {}
-        }
-        if axis.z==0. {f=1.-f;}
-        color=ramp_at(op.ramp,f);
-    }
+    if !few && op.kind==6u {color=gradient_at(op,p);}
+    if !few && op.kind==12u {color=tile_at(op,p);}
     if op.kind==7u {
         let d=op.geometry.xy;
         let satin=abs(soft_alpha(op.soft,p+d)-soft_alpha(op.soft,p-d));
@@ -141,9 +181,11 @@ fn stroke_coverage(size: f32, position: f32, shape: f32, near: vec3f) -> f32 {
     if position==3. {range=vec2f(-size,size)*0.5;}
     return saturate(distance-range.x+0.5)*saturate(range.y-distance+0.5);
 }
-fn stroke_ink(op: Op, shape: f32, near: vec3f) -> Ink {
+fn stroke_ink(op: Op, p: vec2f, shape: f32, near: vec3f, few: bool) -> Ink {
     let coverage=stroke_coverage(op.geometry.x,op.geometry.y,shape,near);
-    return Ink(op.color.rgb,coverage*op.options.x*op.color.a,op.mode);
+    var color=op.color;
+    if !few && op.ramp!=NO_RAMP && coverage>0. {color=gradient_at(op,p);}
+    return Ink(color.rgb,coverage*op.options.x*color.a,op.mode);
 }
 
 // Noise and a glow's gradient show in full from this much of it on.
@@ -153,7 +195,7 @@ const FULL=0.12;
 // far as the layer does.
 fn interior(op: Op) -> bool {
     switch op.kind {
-        case 1u, 3u, 5u, 6u, 7u: {return true;}
+        case 1u, 3u, 5u, 6u, 7u, 12u: {return true;}
         case 4u: {return op.options.y==2.;}
         default: {return false;}
     }
@@ -304,8 +346,8 @@ fn stack(p: vec2f, near: vec3f, few: bool) -> vec4f {
             // Not off the layer, nor away from the outline.
             if select(op.kind!=8u || near.z>0.5,within,inside) {
                 switch op.kind {
-                    case 5u, 6u, 7u: {ink=coat_ink(op,p,few);}
-                    case 8u: {ink=stroke_ink(op,shape,near);}
+                    case 5u, 6u, 7u, 12u: {ink=coat_ink(op,p,few);}
+                    case 8u: {ink=stroke_ink(op,p,shape,near,few);}
                     default: {ink=outline_ink(op,p,shape,near,few);}
                 }
             }

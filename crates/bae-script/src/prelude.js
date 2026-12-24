@@ -1,6 +1,6 @@
 // BAE scripting: the After Effects scripting object model (app, Project, items,
 // layers, properties) over one host function, `__host(method, json) -> json`.
-// Collections are read once per host generation. Every project change is a
+// Collections are read as far as the script asks for them. Every project change is a
 // registered BAE command run in the script's undo step. Indices are 1-based and
 // times are seconds of comp time, as in AE. Written from the public AE scripting
 // guide's object and method names; no Adobe code.
@@ -20,68 +20,169 @@
     if (version !== current) {
       version = current;
       snapshot = {
-        items: new Map(), layers: new Map(), layerRows: new Map(), properties: new Map(),
-        folders: new Map(), itemRows: new Map(), effects: new Map(), effectInfo: new Map(),
-        masks: new Map(), markers: new Map(), aeItems: new Map()
+        items: new Map(), layers: new Map(), properties: new Map(),
+        effectInfo: new Map(), parts: new Map(),
+        soloed: new Map(), cameras: new Map(), audio: new Map(), mattes: new Map()
       };
     }
     return snapshot;
   }
-  function projectItems() {
-    var cache = reads();
-    if (!cache.project) {
-      cache.project = H("items");
-      for (var r = 0; r < cache.project.length; r++) {
-        var row = cache.project[r];
-        cache.itemRows.set(row.path, row);
-        var parent = row.parent || "/";
-        if (!cache.folders.has(parent)) cache.folders.set(parent, []);
-        cache.folders.get(parent).push(row);
+  // The lists a script counts in: the layers of a comp, the items of the project or
+  // of one of its folders. Of each the members it asked for, until an edit makes a
+  // member another one or changes its name or kind.
+  var listed = -1, lists, FIRST = 4;
+  function known() {
+    var current = __lists();
+    if (listed !== current) {
+      listed = current;
+      lists = { layers: new Map(), items: new Map(), rows: new Map(), next: FIRST };
+    }
+    return lists;
+  }
+  // Where in each long list the script was last, also before the edit.
+  var places = new Map();
+  // What the host tells of `method` with `args`; `paths`: the members by path, if they have one.
+  function newList(method, key, args, paths) {
+    return {
+      method: method, key: key, args: args, length: -1, rows: [], all: null, paths: paths,
+      names: null, named: 0, told: false, next: FIRST, place: places.get(key) || { last: 0 }
+    };
+  }
+  function listOf(method, of) {
+    var kept = known()[method], list = kept.get(of);
+    if (!list) kept.set(of, list = newList(method, method + of, { of: of }, lists.rows));
+    return list;
+  }
+  function layersOf(comp) { return listOf("layers", comp); }
+  // The project's items; those in `folder` ("/": in none).
+  function itemsOf(folder) { return listOf("items", folder); }
+  // The members of something else, until the next edit: effects, masks, shape items, markers.
+  function partsOf(method, path) {
+    var key = method + path, parts = reads().parts, list = parts.get(key);
+    if (!list) parts.set(key, list = newList(method, key, { path: path }, method === "markers" ? null : new Map()));
+    return list;
+  }
+  // Keeps what the host said of `list` (a short one it tells whole).
+  function keep(list, told) {
+    var rows = told.rows, at = told.at, i;
+    list.length = told.length;
+    if (rows.length === told.length) {
+      list.all = list.rows = rows;
+    } else {
+      places.set(list.key, list.place);
+      for (i = 0; i < rows.length; i++) list.rows[at + i] = rows[i];
+    }
+    if (list.paths) {
+      for (i = 0; i < rows.length; i++) {
+        rows[i].index = at + i + 1;
+        list.paths.set(rows[i].path, rows[i]);
       }
     }
-    return cache.project;
+    return rows;
   }
-  function folderItems(path) {
-    projectItems();
-    return snapshot.folders.get(path) || [];
+  // A list with no more to tell.
+  function wholeList(rows) { return { length: rows.length, rows: rows, all: rows, place: { last: 0 } }; }
+  // (`longKeys`: a property had more keyframes than the host tells at once.)
+  var EMPTY = wholeList([]), longKeys = false;
+  function ask(list, args) {
+    return keep(list, H(list.method, Object.assign(args, list.args)));
+  }
+  // The member that is at `path`.
+  function memberAt(list, path) {
+    if (!list.paths.has(path)) ask(list, { member: path, count: list.next });
+    return list.paths.get(path);
+  }
+  // (With the members it is likely to go on with.)
+  function size(list) {
+    if (list.length < 0) ask(list, { at: list.place.last, count: FIRST });
+    return list.length;
+  }
+  // The member at `i`, from 0. Each time one is missing the host tells twice as many, on in the
+  // direction the script goes: one that goes through them all asks only a few times.
+  function member(list, i) {
+    var row = list.rows[i], place = list.place;
+    if (!row && i >= 0 && i % 1 === 0 && (list.length < 0 || i < list.length)) {
+      var count = list.next, at = i;
+      list.next *= 2;
+      if (i < place.last) {
+        at = Math.max(0, i + 1 - count);
+        count = i + 1 - at;
+      }
+      ask(list, { at: at, count: count });
+      row = list.rows[i];
+    }
+    if (row) place.last = i;
+    else size(list);
+    return row;
+  }
+  function members(list) {
+    if (!list.all) ask(list, { count: 1e9 });
+    return list.all;
+  }
+  // The first layer with that name. A script that looks for many gets them all.
+  function layerNamed(comp, name) {
+    var list = layersOf(comp), names = list.names || (list.names = new Map());
+    if (names.has(name) || list.told) return names.get(name);
+    if (!list.all && (list.length < 0 || list.named++ * 16 < list.length)) {
+      var first = ask(list, { named: name })[0];
+      if (!list.all) return names.set(name, first), first;
+    }
+    list.told = true;
+    members(list).forEach(function (row) { if (!names.has(row.name)) names.set(row.name, row); });
+    return names.get(name);
   }
   function itemInfo(path) {
-    var cache = reads();
-    if (!cache.items.has(path)) {
-      var info = H("item", { path: path });
-      cache.items.set(path, info);
-      if (info.layers) info.layers.forEach(function (row, i) {
-        row.index = i + 1;
-        cache.layerRows.set(row.path, row);
-      });
-    }
-    return cache.items.get(path);
+    var items = reads().items;
+    if (!items.has(path)) items.set(path, H("item", { path: path }));
+    return items.get(path);
   }
   function layerInfo(path) {
     var layers = reads().layers;
     if (!layers.has(path)) layers.set(path, H("layer", { path: path }));
     return layers.get(path);
   }
+  // What the lists say of a layer; with its place.
   function layerRow(path) {
-    var rows = reads().layerRows;
-    if (!rows.has(path)) itemInfo(layerInfo(path).comp);
-    return rows.get(path);
+    var row = known().rows.get(path);
+    if (row) return row;
+    var told = H("layers", { layer: path, count: lists.next });
+    var list = layersOf(told.of);
+    keep(list, told);
+    lists.next *= 2;
+    // (The layer may be elsewhere than its object says: the comp moved.)
+    row = list.rows[told.place];
+    lists.rows.set(path, row);
+    return row;
   }
   function propInfo(p) {
     var props = reads().properties;
     if (!props.has(p._p)) props.set(p._p, new Map());
     var attrs = props.get(p._p);
-    if (!attrs.has(p._a)) attrs.set(p._a, H("prop", { path: p._p, attr: p._a }));
+    if (!attrs.has(p._a)) {
+      var args = { path: p._p, attr: p._a }, key = longKeys && "keys" + p._p + "." + p._a;
+      if (key && places.has(key)) args.at = places.get(key).last;
+      var info = H("prop", args), told = info.keys;
+      attrs.set(p._a, info);
+      if (!told) {
+        info.keys = EMPTY;
+      } else if (told.rows.length === told.length) {
+        info.keys = wholeList(told.rows);
+      } else {
+        longKeys = true;
+        info.keys = newList("keys", "keys" + p._p + "." + p._a, { path: p._p, attr: p._a }, null);
+        keep(info.keys, told);
+      }
+    }
     return attrs.get(p._a);
   }
+  // A property's keyframes.
+  function keysOf(p) { return propInfo(p).keys; }
   function cachedRead(map, key, method, args) {
     var cache = reads()[map];
     if (!cache.has(key)) cache.set(key, H(method, args));
     return cache.get(key);
   }
-  function layerEffects(layer) { return cachedRead("effects", layer, "effects", { layer: layer }); }
   function effectInfo(path) { return cachedRead("effectInfo", path, "effect", { path: path }); }
-  function layerMasks(layer) { return cachedRead("masks", layer, "masks", { layer: layer }); }
   function selection() {
     var cache = reads();
     if (!cache.selected) cache.selected = new Set(H("context").selected);
@@ -475,14 +576,13 @@
 
   // ---- collections (1-based, like AE) ---------------------------------------
 
-  // `list()` returns the current members; `extra` adds methods.
+  // Of what `list()` returns; `extra` adds methods.
   var collection = function (list, make, extra) {
-    var base = { get length() { return list().length; } };
+    var base = { get length() { return size(list()); } };
     for (var k in extra) Object.defineProperty(base, k, Object.getOwnPropertyDescriptor(extra, k));
     return __lib.indexed(base, function (i) {
-      var items = list();
-      if (i < 1 || i > items.length) return undefined;
-      return make(items[i - 1]);
+      var row = member(list(), i - 1);
+      return row && make(row);
     });
   };
 
@@ -492,13 +592,17 @@
 
   var mkItem = function (path, type) {
     if (path === null || path === undefined) return null;
-    if (!type) type = (reads().itemRows.get(path) || itemInfo(path)).type;
+    if (!type) type = (known().rows.get(path) || itemInfo(path)).type;
     if (type === "comp") return new CompItem(path);
     if (type === "folder") return new FolderItem(path);
     return new FootageItem(path);
   };
 
   function itemFromRow(row) { return mkItem(row.path, row.type); }
+  function itemAt(list, i) {
+    var row = member(list, i - 1);
+    return row && itemFromRow(row);
+  }
 
   // AE hands out one object per item and layer (`app.project.activeItem ===
   // comp`): each class makes one wrapper per path.
@@ -542,20 +646,20 @@
   Item.prototype = {
     constructor: Item,
     _i: function () {
-      if (this._p === "/") return { type: "folder", name: "Root", parent: null, items: folderItems("/") };
+      if (this._p === "/") return { type: "folder", name: "Root", parent: null };
       return itemInfo(this._p);
     },
     get id() { return primId(this); },
     // BAE: the item's or layer's path in the project (`bae.commands.invoke`).
     get primPath() { return this._p; },
-    get name() { return (reads().itemRows.get(this._p) || this._i()).name; },
+    get name() { return (known().rows.get(this._p) || this._i()).name; },
     set name(v) {
       if (this instanceof CompItem) H("setComp", { path: this._p, field: "name", value: String(v) });
       else H("rename", { path: this._p, name: String(v) });
     },
-    get typeName() { return TYPE_NAMES[(reads().itemRows.get(this._p) || this._i()).type]; },
+    get typeName() { return TYPE_NAMES[(known().rows.get(this._p) || this._i()).type]; },
     get parentFolder() {
-      var p = (reads().itemRows.get(this._p) || this._i()).parent;
+      var p = (known().rows.get(this._p) || this._i()).parent;
       return p ? new FolderItem(p) : g.app.project.rootFolder;
     },
     // Moves the item (AE: `item.parentFolder = folder`). The project keeps
@@ -582,7 +686,7 @@
     items: {
       get: function () {
         var self = this;
-        return collection(function () { return folderItems(self._p); }, itemFromRow, {
+        return collection(function () { return itemsOf(self._p); }, itemFromRow, {
           addComp: function (n, w, h, pa, d, fr) {
             return g.app.project.items.addComp(n, w, h, pa, d, fr, self._p === "/" ? null : self._p);
           },
@@ -592,8 +696,8 @@
         });
       },
     },
-    numItems: { get: function () { return this.items.length; } },
-    item: { value: function (i) { return this.items[i]; } },
+    numItems: { get: function () { return size(itemsOf(this._p)); } },
+    item: { value: function (i) { return typeof i === "number" ? itemAt(itemsOf(this._p), i) : this.items[i]; } },
   });
 
   function AVItem(path) { Item.call(this, path); }
@@ -609,10 +713,7 @@
     // The comps with a layer of it, in the project's order.
     usedIn: {
       get: function () {
-        var item = this._p;
-        return projectItems().filter(function (row) {
-          return row.type === "comp" && itemInfo(row.path).layers.some(function (l) { return layerInfo(l.path).source === item; });
-        }).map(itemFromRow);
+        return H("usedIn", { path: this._p }).map(itemFromRow);
       },
     },
     // Viewer guides: horizontal (0) or vertical (1), at a pixel.
@@ -886,7 +987,7 @@
       get: function () { return H("compTime", { path: this._p }); },
       set: function (v) { H("setComp", { path: this._p, field: "time", value: Number(v) }); },
     },
-    numLayers: { get: function () { return this._i().layers.length; } },
+    numLayers: { get: function () { return size(layersOf(this._p)); } },
     layers: {
       get: function () {
         var comp = this;
@@ -894,7 +995,7 @@
           args.comp = comp._p;
           return mkLayer(H("addLayer", args));
         };
-        return collection(function () { return comp._i().layers; }, layerFromRow, {
+        return collection(function () { return layersOf(comp._p); }, layerFromRow, {
           addSolid: function (color, name, w, h, pa, d) {
             return add({ kind: "solid", color: color, name: name, width: w, height: h, pixelAspect: pa, duration: d });
           },
@@ -923,15 +1024,15 @@
           addCamera: function (name, center) { return add({ kind: "camera", name: name, center: center }); },
           addLight: function (name, center) { return add({ kind: "light", name: name, center: center }); },
           add: function (item, d) {
-            var type = (reads().itemRows.get(item._p) || itemInfo(item._p)).type;
+            var type = (known().rows.get(item._p) || itemInfo(item._p)).type;
             return add({ kind: type === "comp" ? "pre_comp" : "footage", source: item._p, duration: d });
           },
           byName: function (n) { return comp.layer(n); },
           precompose: function (indices, name, moveAllAttributes) {
-            var rows = comp._i().layers;
             var layers = indices.map(function (i) {
-              if (!Number.isInteger(i) || !rows[i - 1]) throw new RangeError("invalid layer index");
-              return rows[i - 1].path;
+              var row = Number.isInteger(i) && member(layersOf(comp._p), i - 1);
+              if (!row) throw new RangeError("invalid layer index");
+              return row.path;
             });
             return new CompItem(H("invoke", { id: "layer.precompose", params: {
               layers: layers, name: name, mode: moveAllAttributes === false ? "leave" : "move"
@@ -942,9 +1043,8 @@
     },
     layer: {
       value: function (which) {
-        var rows = this._i().layers;
-        var row = typeof which === "number" ? rows[which - 1] :
-          rows.find(function (r) { return r.name === String(which); });
+        var row = typeof which === "number" ? member(layersOf(this._p), which - 1) :
+          layerNamed(this._p, String(which));
         return row ? layerFromRow(row) : null;
       },
     },
@@ -978,9 +1078,8 @@
     // The top camera there is at the comp's time.
     activeCamera: {
       get: function () {
-        var rows = this._i().layers;
+        var rows = cachedRead("cameras", this._p, "cameras", { path: this._p });
         for (var i = 0; i < rows.length; i++) {
-          if (rows[i].kind !== "camera") continue;
           var camera = layerFromRow(rows[i]);
           if (camera.active) return camera;
         }
@@ -1024,7 +1123,6 @@
     hide(this, "_m", matchName || name);
     hide(this, "_parent", parent || null);
   }
-  var keyTimes = function (p) { return propInfo(p).keys; };
   Property.prototype = {
     constructor: Property,
     get name() { return this._n; },
@@ -1079,22 +1177,22 @@
       if (!(i >= 1 && i <= count)) g.__refuse("setValueAtKey", 1, "Value " + i + " out of range 1 to " + count + ".");
       this._writeAt(this.keyTime(i), g.__within(this, "setValueAtKey", 2, v));
     },
-    get numKeys() { return keyTimes(this).length; },
-    get isTimeVarying() { return keyTimes(this).length > 0 || this.expressionEnabled; },
+    get numKeys() { return size(keysOf(this)); },
+    get isTimeVarying() { return size(keysOf(this)) > 0 || this.expressionEnabled; },
     keyTime: function (i) {
-      var k = keyTimes(this)[i - 1];
+      var k = member(keysOf(this), i - 1);
       if (!k) throw new RangeError("keyframe index " + i + " is out of range");
       return k.time;
     },
     keyValue: function (i) {
-      var k = keyTimes(this)[i - 1];
+      var k = member(keysOf(this), i - 1);
       if (!k) throw new RangeError("keyframe index " + i + " is out of range");
       return fromHost(k.value !== null && typeof k.value === "object" ? JSON.parse(JSON.stringify(k.value)) : k.value);
     },
     addKey: function (t) { return H("addKey", { path: this._p, attr: this._a, time: t }); },
     removeKey: function (i) { H("removeKey", { path: this._p, attr: this._a, index: i }); },
     nearestKeyIndex: function (t) {
-      var keys = keyTimes(this), best = 0, dist = Infinity;
+      var keys = members(keysOf(this)), best = 0, dist = Infinity;
       for (var i = 0; i < keys.length; i++) {
         var d = Math.abs(keys[i].time - t);
         if (d < dist) { dist = d; best = i + 1; }
@@ -1115,7 +1213,7 @@
     set selected(v) { H("selectProp", { path: this._p, attr: this._a, value: !!v }); },
     get selectedKeys() {
       var out = [];
-      keyTimes(this).forEach(function (k, i) { if (k.selected) out.push(i + 1); });
+      members(keysOf(this)).forEach(function (k, i) { if (k.selected) out.push(i + 1); });
       return out;
     },
     keySelected: function (i) { return keyData(this, i).selected; },
@@ -1150,7 +1248,7 @@
   INTERP[6614] = "hold";
 
   function keyData(p, i) {
-    var k = keyTimes(p)[i - 1];
+    var k = member(keysOf(p), i - 1);
     if (!k) throw new RangeError("invalid keyframe index");
     return k;
   }
@@ -1183,8 +1281,8 @@
     Property.prototype["key" + side + "TemporalEase"] = function (i) {
       var k = keyData(this, i), e = k["ease_" + field];
       if (e.length) return e.map(function (v) { return readEase(v.speed, v.influence); });
-      var keys = keyTimes(this), type = k["interp_" + field];
-      var a = side === "In" ? keys[i - 2] : k, b = side === "In" ? k : keys[i];
+      var keys = keysOf(this), type = k["interp_" + field];
+      var a = side === "In" ? member(keys, i - 2) : k, b = side === "In" ? k : member(keys, i);
       var speeds = type === "linear" && a && b && a.interp_out !== "hold" && b.interp_in !== "hold"
         ? segmentSpeeds(a, b, k.dimensions) : [];
       var influence = type === "bezier" ? 100 / 3 : 100 / 6;
@@ -1289,13 +1387,13 @@
   function markerProperty(owner) {
     var p = Object.create(Property.prototype);
     Property.call(p, owner._p, "marker", "Marker", "ADBE Marker", owner);
-    function rows() { return cachedRead("markers", owner._p, "markers", { path: owner._p }); }
+    function rows() { return partsOf("markers", owner._p); }
     function at(i) {
-      var row = rows()[i - 1];
+      var row = member(rows(), i - 1);
       if (!row) throw new RangeError("invalid marker index");
       return row;
     }
-    Object.defineProperty(p, "numKeys", {get: function () { return rows().length; }});
+    Object.defineProperty(p, "numKeys", {get: function () { return size(rows()); }});
     p.keyTime = function (i) { return at(i).time; };
     p.keyValue = function (i) {
       var row = Object.assign({}, at(i).value), v = new MarkerValue();
@@ -1311,7 +1409,7 @@
     p.removeKey = function (i) { H("invoke", {id: "marker.delete", params: {markers: [at(i).path]}}); };
     p.nearestKeyIndex = function (t) {
       var best = 0, dist = Infinity;
-      rows().forEach(function (r, i) {
+      members(rows()).forEach(function (r, i) {
         var d = Math.abs(t - r.time);
         if (d < dist) { dist = d; best = i + 1; }
       });
@@ -1324,6 +1422,10 @@
   // groups count from the layer).
   function propertyIndex(p) {
     var parent = p._parent;
+    if (parent && parent._list) {
+      var row = memberAt(parent._list(), p._path);
+      return row ? row.index : 0;
+    }
     var list = !parent ? [] : parent._children ? parent._children() : parent._groups();
     for (var i = 0; i < list.length; i++) {
       var c = list[i];
@@ -1371,6 +1473,14 @@
     return f;
   };
 
+  // A group whose members are those of `list()`, each made by `make`.
+  function listGroup(name, matchName, parent, list, make, extra) {
+    var f = group(name, matchName, parent, function () { return members(list()).map(make); }, extra);
+    hide(f, "_list", list);
+    hide(f, "_make", make);
+    return f;
+  }
+
   // AE's classes are global constructors scripts test with instanceof.
   function PropertyGroup() {}
   PropertyGroup.prototype = {
@@ -1392,8 +1502,12 @@
       if (this._path !== undefined) H("selectGroup", { path: this._path, value: !!v });
       else g.__kept.set(this, "PropertyGroup.selected", !!v);
     },
-    get numProperties() { return this._children().length; },
+    get numProperties() { return this._list ? size(this._list()) : this._children().length; },
     property: function (which) {
+      if (this._list && typeof which === "number") {
+        var row = member(this._list(), which - 1);
+        return row ? this._make(row) : null;
+      }
       var list = this._children();
       if (typeof which === "number") return list[which - 1] || null;
       var key = String(which).toLowerCase();
@@ -1411,7 +1525,10 @@
       if (this._path === undefined || !this.moveTo._moves) g.__notIndexed("duplicate");
       var index = this.propertyIndex, parent = this._parent;
       var made = H("invoke", { id: "content.duplicate", params: { prims: [this._path] } }).prims[0];
-      var at = function () { return parent._children().filter(function (c) { return c._path === made; })[0]; };
+      var at = function () {
+        if (parent._list) return parent._make(memberAt(parent._list(), made));
+        return parent._children().filter(function (c) { return c._path === made; })[0];
+      };
       var copy = at(), to = this._m === "ADBE Vector Group" ? index : index + 1;
       if (copy.propertyIndex === to) return copy;
       copy.moveTo(to);
@@ -1554,14 +1671,13 @@
   };
 
   var effectsGroup = function (layer) {
-    var eg = group("Effects", "ADBE Effect Parade", layer, function () {
-      return layerEffects(layer._p).map(function (e) { return effectGroup(layer, e, eg); });
-    }, {
+    function effects() { return partsOf("effects", layer._p); }
+    function make(e) { return effectGroup(layer, e, eg); }
+    var eg = listGroup("Effects", "ADBE Effect Parade", layer, effects, make, {
       canAddProperty: function () { return true; },
       addProperty: function (matchName) {
         var path = H("applyEffect", { layer: layer._p, matchName: String(matchName) });
-        var e = layerEffects(layer._p).filter(function (x) { return x.path === path; })[0];
-        return effectGroup(layer, e, eg);
+        return make(memberAt(effects(), path));
       },
     });
     return eg;
@@ -1627,7 +1743,7 @@
   });
 
   var masksGroup = function (layer) {
-    function member(m) {
+    function mask(m) {
         var mg = group(m.name, "ADBE Mask Atom", masks, function () {
           return MASK_PROPS.map(function (d) { return new Property(m.path, d[2], d[0], d[1], mg); });
         }, { moveTo: mover("content.reorder", "prims", m.path) });
@@ -1638,14 +1754,13 @@
         });
         return mg;
     }
-    var masks = group("Masks", "ADBE Mask Parade", layer, function () {
-      return layerMasks(layer._p).map(member);
-    }, {
+    function rows() { return partsOf("masks", layer._p); }
+    var masks = listGroup("Masks", "ADBE Mask Parade", layer, rows, mask, {
       canAddProperty: function (name) { return name === "ADBE Mask Atom" || name === "Mask"; },
       addProperty: function (name) {
         if (!masks.canAddProperty(name)) throw new Error("unknown mask type " + name);
         var path = H("invoke", {id: "mask.create", params: {layer: layer._p, kind: "rect"} }).mask;
-        return member(layerMasks(layer._p).find(function (m) { return m.path === path; }));
+        return mask(memberAt(rows(), path));
       }
     });
     return masks;
@@ -1678,10 +1793,8 @@
     if (!aeTables.has(type)) aeTables.set(type, H("aeProps", { type: type }));
     return aeTables.get(type);
   }
-  function aeItems(parent) { return cachedRead("aeItems", parent, "aeItems", { path: parent }); }
-  function aeItem(parent, path) {
-    return aeItems(parent).filter(function (it) { return it.path === path; })[0];
-  }
+  function aeItems(parent) { return partsOf("aeItems", parent); }
+  function aeItem(parent, path) { return memberAt(aeItems(parent), path); }
   // A stroke's Dashes: Add gives it a dash, a gap (10 px) or the offset (0),
   // which stay as they are when it has them.
   function dashes(path, entries, owner) {
@@ -1734,14 +1847,13 @@
   // A shape layer's or group's contents (`folder`); Add puts items in `owner`
   // (the layer, or the group).
   function vectorsGroup(folder, owner, parent, matchName) {
-    var vg = group("Contents", matchName, parent, function () {
-      return aeItems(folder).map(function (it) { return shapeItem(folder, it, vg); });
-    }, {
+    function make(it) { return shapeItem(folder, it, vg); }
+    var vg = listGroup("Contents", matchName, parent, function () { return aeItems(folder); }, make, {
       canAddProperty: function (name) { return !!SHAPE_ADD[name]; },
       addProperty: function (name) {
         if (!SHAPE_ADD[name]) throw new Error("unknown shape item " + name);
         var made = H("invoke", { id: "shape.add_item", params: { targets: [owner], item: SHAPE_ADD[name] } });
-        return shapeItem(folder, aeItem(folder, made.items[0]), vg);
+        return make(aeItem(folder, made.items[0]));
       },
     });
     // Selected, Paste puts the copied items inside it (AE).
@@ -1806,13 +1918,12 @@
   };
   function animatorsGroup(layer, parent) {
     var folder = layer._p + "/animators";
-    var ag = group("Animators", "ADBE Text Animators", parent, function () {
-      return aeItems(folder).map(function (it) { return animatorGroup(folder, it, ag); });
-    }, {
+    function make(it) { return animatorGroup(folder, it, ag); }
+    var ag = listGroup("Animators", "ADBE Text Animators", parent, function () { return aeItems(folder); }, make, {
       canAddProperty: function (name) { return name === "ADBE Text Animator"; },
       addProperty: function (name) {
         if (name !== "ADBE Text Animator") throw new Error("unknown text animator property " + name);
-        return animatorGroup(folder, aeItem(folder, H("addTextAnimator", { layer: layer._p })), ag);
+        return make(aeItem(folder, H("addTextAnimator", { layer: layer._p })));
       },
     });
     return ag;
@@ -1853,7 +1964,7 @@
   }
   function selectorsGroup(animator, parent) {
     var sg = group("Selectors", "ADBE Text Selectors", parent, function () {
-      return aeItems(animator).filter(function (it) { return it.type === "TextSelector"; }).map(function (it) {
+      return members(aeItems(animator)).filter(function (it) { return it.type === "TextSelector"; }).map(function (it) {
         return selectorGroup(animator, it, sg);
       });
     }, {
@@ -1988,7 +2099,7 @@
   }
   var mkLayer = function (path, kind) {
     if (path === null || path === undefined) return null;
-    if (kind === undefined) kind = (reads().layerRows.get(path) || layerInfo(path)).kind;
+    if (kind === undefined) kind = (known().rows.get(path) || layerInfo(path)).kind;
     if (kind === "text") return new TextLayer(path);
     if (kind === "shape") return new ShapeLayer(path);
     if (kind === "camera") return new CameraLayer(path);
@@ -2005,7 +2116,7 @@
   Layer.prototype = {
     constructor: Layer,
     _i: function () { return layerInfo(this._p); },
-    get name() { return (reads().layerRows.get(this._p) || this._i()).name; },
+    get name() { return (known().rows.get(this._p) || this._i()).name; },
     set name(v) { H("setLayer", { path: this._p, field: "name", value: String(v) }); },
     get index() { return layerRow(this._p).index; },
     get layerStyle() { return layerStylesGroup(this); },
@@ -2066,7 +2177,7 @@
       throw new Error("After Effects error: Can not add a property with name \u201c" + name + "\u201d to this PropertyGroup, because this propertyGroup is neither an INDEXED_GROUP nor a text animator property group.");
     },
     setParentWithJump: function (l) { layerSetter("parentJump").call(this, l ? l : null); },
-    activeAtTime: function (t) { return this._i().enabled && shownAt(this, t); },
+    activeAtTime: function (t) { return shownAt(this, t); },
     // The part from `time` on is a new layer above this one, and selected.
     splitLayer: function (time) {
       var i = this._i();
@@ -2155,17 +2266,23 @@
   var NAMED_BY_USERS = ["ADBE Effect Parade", "ADBE Mask Parade", "ADBE Layer Overrides"];
 
   // Within the layer's time, and not left out by the solo switches of others.
+  // A solo counts among the layers of its kind: pictures, lights, cameras, sounds.
+  function soloKind(i) { return i.kind === "camera" || i.kind === "light" ? i.kind : "picture"; }
+  // Which kinds have one on solo, asked once until the next edit.
+  function soloed(comp) { return cachedRead("soloed", comp, "soloed", { path: comp }); }
   function shownAt(layer, t) {
     var i = layer._i();
-    if (!(t >= i.inPoint && t < i.outPoint)) return false;
-    return i.solo || !itemInfo(i.comp).layers.some(function (l) { return layerInfo(l.path).solo; });
+    if (i.kind === "audio" || !i.enabled || !(t >= i.inPoint && t < i.outPoint)) return false;
+    return i.solo || !soloed(i.comp)[soloKind(i)];
+  }
+  function heardAt(layer, t) {
+    var i = layer._i();
+    if (!(layer.audioEnabled && layer.hasAudio) || !(t >= i.inPoint && t < i.outPoint)) return false;
+    return i.solo || !soloed(i.comp).audio;
   }
   function itemHasAudio(item) {
     if (item instanceof FootageItem) return item._i().hasAudio;
-    return item._i().layers.some(function (l) {
-      var i = layerInfo(l.path);
-      return i.audioEnabled && !!i.source && itemHasAudio(mkItem(i.source));
-    });
+    return cachedRead("audio", item._p, "hasAudio", { path: item._p });
   }
   function timeRemap(layer) { return new Property(layer._p, "time_remap", "Time Remap", "ADBE Time Remapping", layer); }
   function AVLayer(path) { return once(this, path, Layer); }
@@ -2174,6 +2291,7 @@
     for (var k in MATTES) if (MATTES[k] === type) return k;
     throw new Error("After Effects error: Unable to set \u201ctrackMatteType\u201d. The enum is of the incorrect type.");
   };
+  function matteOf(layer) { return cachedRead("mattes", layer._p, "trackMatte", { path: layer._p }); }
   var setMatte = function (layer, type, source) {
     H("invoke", { id: "layer.set_track_matte", params: { layers: [layer._p], matte: matteName(type), source: source } });
   };
@@ -2182,13 +2300,13 @@
     constructor: { value: AVLayer },
     materialOption: { get: function () { return WITH_MATERIAL.indexOf(this._i().kind) >= 0 ? materialGroup(this) : null; } },
     trackMatteType: {
-      get: function () { return MATTES[H("trackMatte", { path: this._p }).type || "none"]; },
+      get: function () { return MATTES[matteOf(this).type || "none"]; },
       set: function (v) { setMatte(this, v, null); },
     },
-    hasTrackMatte: { get: function () { return H("trackMatte", { path: this._p }).layer !== null; } },
-    isTrackMatte: { get: function () { return H("trackMatte", { path: this._p }).isMatte; } },
+    hasTrackMatte: { get: function () { return matteOf(this).layer !== null; } },
+    isTrackMatte: { get: function () { return matteOf(this).isMatte; } },
     trackMatteLayer: {
-      get: function () { var l = H("trackMatte", { path: this._p }).layer; return l ? mkLayer(l) : null; },
+      get: function () { var l = matteOf(this).layer; return l ? mkLayer(l) : null; },
     },
     setTrackMatte: { value: function (layer, type) { setMatte(this, type, layer._p); } },
     removeTrackMatte: { value: function () { setMatte(this, MATTES.none, null); } },
@@ -2209,7 +2327,7 @@
     audioEnabled: { get: function () { return this._i().audioEnabled; }, set: function (v) { layerSetter("audioEnabled").call(this, !!v); } },
     hasAudio: { get: function () { var s = this.source; return !!s && itemHasAudio(s); } },
     audioActive: { get: function () { return this.audioActiveAtTime(this.time); } },
-    audioActiveAtTime: { value: function (t) { return this.audioEnabled && this.hasAudio && shownAt(this, t); } },
+    audioActiveAtTime: { value: function (t) { return heardAt(this, t); } },
     // BAE gives a new layer its source's name.
     isNameFromSource: { get: function () { var s = this.source; return this.nullLayer || !!s && s.name === this.name; } },
     canSetCollapseTransformation: { get: function () {
@@ -2363,7 +2481,7 @@
   function Application() {}
   var project = {
     get items() {
-      return collection(projectItems, itemFromRow, {
+      return collection(function () { return itemsOf(null); }, itemFromRow, {
         addComp: function (name, w, h, pa, d, fr, parent) {
           return new CompItem(H("addComp", {
             name: name, width: w, height: h, pixelAspect: pa, duration: d, frameRate: fr, parent: parent || null,
@@ -2374,8 +2492,8 @@
         },
       });
     },
-    get numItems() { return projectItems().length; },
-    item: function (i) { return this.items[i]; },
+    get numItems() { return size(itemsOf(null)); },
+    item: function (i) { return typeof i === "number" ? itemAt(itemsOf(null), i) : this.items[i]; },
     importPlaceholder: function (name, width, height, frameRate, duration) {
       inRange("importPlaceholder", 2, width, 4, 30000);
       inRange("importPlaceholder", 3, height, 4, 30000);

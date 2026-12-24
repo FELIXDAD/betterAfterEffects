@@ -164,7 +164,7 @@ impl super::ExecCtx<'_> {
         };
         let Some(pipeline) =
             self.pipelines
-                .composite(device, self.format, kind, Variant::Plain, None)
+                .composite(device, self.format, kind, Variant::Plain, None, false)
         else {
             self.incomplete = true;
             return;

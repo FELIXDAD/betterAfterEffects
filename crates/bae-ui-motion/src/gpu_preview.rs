@@ -546,6 +546,9 @@ pub(crate) struct GpuPreview {
     /// decoded comes from the live renderer's thread. Until it is there the
     /// picture is an earlier one ([`Self::shown_time`]).
     pub never_waits: bool,
+    /// What is drawn over the picture is of its frame: the next one is made
+    /// beside it, not in its place ([`crate::live_preview::LiveJob::keep_shown`]).
+    pub keep_shown: bool,
     /// The time plays on: the footage after it is decoded ahead.
     pub plays: bool,
     /// The time of the picture [`Self::frame`] returned last.
@@ -566,10 +569,13 @@ pub(crate) struct GpuPreview {
     shown: Option<u64>,
     /// Snapshots 1–4 (AE's Take Snapshot): a published frame.
     snapshots: [Option<(wgpu::Texture, IRect, Option<Hold>)>; 4],
-    /// The registry shows `target`'s view (not a snapshot).
+    /// The snapshot looked at: its viewport and the texture published there.
+    snapshot_shown: Option<(ViewportTextureId, wgpu::Texture)>,
+    /// The registry shows `target`'s view.
     target_shown: bool,
     /// A frame of the background renderer or its cache the viewer shows
-    /// instead (the Info panel and snapshots read it).
+    /// instead (the Info panel and snapshots read it), until the next one made
+    /// here is there: what was shown here before is older.
     cached: Option<(wgpu::Texture, IRect, Hold)>,
     /// The render queue's picture of the frame it renders (Preview Output
     /// During Render Queue Output): its viewport and the texture published
@@ -588,6 +594,8 @@ pub(crate) struct GpuPreview {
     live_warmed: Option<Arc<crate::live_preview::LiveScene>>,
     /// The comp and resolution it last rendered a frame of ahead of a drag.
     live_warm_frame: Option<(bae_model::PrimPath, [u32; 2])>,
+    /// The histogram last asked of the live renderer, while it is not there.
+    histogram_asked: Option<crate::live_preview::HistogramOf>,
     /// When the effects of the comp shown were last asked to get ready
     /// ([`GpuPreview::prepare_effects`]).
     effects_prepared: PrepareKey,
@@ -711,6 +719,7 @@ impl GpuPreview {
             shown: None,
             color: 0,
             snapshots: Default::default(),
+            snapshot_shown: None,
             target_shown: false,
             cached: None,
             render_preview: None,
@@ -720,7 +729,9 @@ impl GpuPreview {
             live_warmed: None,
             live_warm_frame: None,
             effects_prepared: PrepareKey::default(),
+            histogram_asked: None,
             never_waits: false,
+            keep_shown: false,
             plays: false,
             shown_time: None,
             awaited: None,
@@ -744,6 +755,12 @@ impl GpuPreview {
             repaint: None,
             files: Arc::default(),
         }
+    }
+
+    /// Whether a frame was rendered on this thread.
+    #[cfg(test)]
+    pub(crate) fn rendered_here(&self) -> bool {
+        self.last_render.is_some()
     }
 
     /// Ends the continuous mode once no frame was drawn for
@@ -873,6 +890,7 @@ impl GpuPreview {
     pub(super) fn purge_snapshots(&mut self, generation: u64) {
         if self.snapshots_purged != generation {
             self.snapshots = Default::default();
+            self.release_snapshot();
             self.snapshots_purged = generation;
         }
     }
@@ -985,10 +1003,6 @@ impl GpuPreview {
         camera: Option<bae_render::Camera>,
         measure_layer_times: bool,
     ) -> Option<PreviewImage> {
-        if self.cached.take().is_some() {
-            self.sampled = None;
-            self.pending_pixel = None;
-        }
         self.end_continuous_if_idle();
         self.sync_files(resources, stage)?;
         self.sync_sources(resources);
@@ -1003,25 +1017,14 @@ impl GpuPreview {
             crate::viewer::merged(&overrides, &std::mem::take(&mut self.edit_overrides));
         let live_edit = self.live_edit.take();
         // An AE plug-in's frame waits on its runner for as long as the
-        // plug-in works on it: never on this (the UI's) thread. The
-        // histogram Effect Controls asks for is taken here, though.
+        // plug-in works on it: never on this (the UI's) thread. Nor do the
+        // layers `sampleImage` reads wait for their decoders here.
         let path = &comp.get().path;
-        let heavy = self.is_heavy(path);
-        // Its histogram once the user pauses: that frame is made here.
-        let histogram = self.engine.renderer.histogram_pending()
-            && !(heavy && bae_gpu::warm_up::user_is_busy());
-        if heavy
-            && self.engine.renderer.histogram_pending()
-            && let Some(repaint) = &self.repaint
-        {
-            repaint.request_repaint_after(std::time::Duration::from_secs(1));
-        }
-        let wait = !histogram && (heavy || self.comp_may_wait(resources, stage, path));
+        let wait = self.is_heavy(path)
+            || self.comp_may_wait(resources, stage, path)
+            || (self.never_waits && self.samples.has_requests());
         let live =
             (!overrides.is_empty() || live_edit.is_some() || wait).then(|| overrides.clone());
-        self.engine.anim.set_nested_switches(
-            crate::prefs::current(resources).bool("composition.switches_affect_nested_comps"),
-        );
         self.engine.anim.set_overrides(overrides);
         if self.changes.sync(stage, |event| match event {
             Some(event) => bae_render::CompEvaluator::invalidate(&mut self.engine.anim, event),
@@ -1065,7 +1068,7 @@ impl GpuPreview {
             }
         };
         if self.engine.anim.audio_preparation_pending() {
-            return self.image();
+            return self.earlier();
         }
         let rc = crate::live_preview::with_camera(rc, camera);
         // sampleImage: the layers expressions sampled are drawn and read back
@@ -1079,12 +1082,8 @@ impl GpuPreview {
         }
         let arrived = self.engine.renderer.poll_samples(&self.samples);
         self.waiting = arrived || self.samples.is_waiting();
-        if self.waiting && self.rect.is_some() {
-            return Some(PreviewImage {
-                viewport: self.id,
-                handle: self.registry.display_handle(self.id)?,
-                rect: self.rect?,
-            });
+        if self.waiting && (self.rect.is_some() || self.cached.is_some()) {
+            return self.earlier();
         }
         // Another display transform (or the window entering or leaving the
         // display's extended range) redraws the frame.
@@ -1100,8 +1099,16 @@ impl GpuPreview {
         let view = (self.display, self.roi);
         let sent = self.live_sent.take();
         if self.last != Some(key) || self.last_view != Some(view) {
-            let shown = self.shown.filter(|_| self.last_view == Some(view));
-            self.last_view = Some(view);
+            if self.last_view != Some(view) {
+                self.shown = None;
+                self.last_view = Some(view);
+            }
+            let ask = (key, view, camera, measure_layer_times);
+            // The other thread has it: it is not drawn a second time here.
+            if self.awaited.is_some_and(|(id, _)| id == key) && self.live.is_there() {
+                return self.await_frame(resources, stage, comp, ask, sent);
+            }
+            let shown = self.shown;
             self.engine.renderer.set_layer_times(measure_layer_times);
             let old_texture = self.target.as_ref().map(|t| t.view().texture().clone());
             self.starting_render();
@@ -1151,44 +1158,15 @@ impl GpuPreview {
             // frame stays, and the frame is rendered again on the redraw the
             // warm-up requests when it is ready.
             let (target, source, _) = rendered;
-            self.preparing = source.is_none();
             let Some(source) = source else {
                 let image = self.incomplete_frame(old_texture.as_ref(), target);
-                if !self.never_waits {
-                    return image;
+                if self.never_waits {
+                    return self.await_frame(resources, stage, comp, ask, sent);
                 }
-                self.live_sent = sent;
-                let time = comp.get().time;
-                let request = LiveRequest {
-                    revision: stage.revision(),
-                    time,
-                    resolution,
-                    camera,
-                    view,
-                    overrides: Vec::new(),
-                };
-                // (The same request can be of another picture: the panel's own
-                // view of an effect is no edit.)
-                let another = self.awaited.is_none_or(|(id, _)| id != key);
-                if another {
-                    self.awaited = Some((key, false));
-                }
-                let image = self.live_frame(
-                    resources,
-                    stage,
-                    comp,
-                    (request, another),
-                    resolution,
-                    measure_layer_times,
-                    Vec::new(),
-                );
-                if self.awaited == Some((key, true)) {
-                    // It is there: nothing to draw until something changes.
-                    self.last = Some(key);
-                    self.awaited = None;
-                }
+                self.preparing = true;
                 return image;
             };
+            self.preparing = false;
             // What the live renderer was asked for before is older than this.
             self.live.forget();
             // Switching between SDR and HDR can replace the target at the same size.
@@ -1219,7 +1197,87 @@ impl GpuPreview {
             self.sampled = None;
             self.pending_pixel = None;
         }
+        self.shows_own();
         self.image()
+    }
+
+    /// The frame `key` has footage that is not decoded: the live renderer's
+    /// thread makes it. Until it is there the picture is an earlier one.
+    fn await_frame(
+        &mut self,
+        resources: &Resources,
+        stage: &Stage,
+        comp: CompRef<'_>,
+        (key, view, camera, measure_layer_times): (
+            FrameId,
+            (bae_render::Display, Option<IRect>),
+            Option<bae_render::Camera>,
+            bool,
+        ),
+        sent: Option<LiveRequest>,
+    ) -> Option<PreviewImage> {
+        self.live_sent = sent;
+        let request = LiveRequest {
+            revision: stage.revision(),
+            time: key.1,
+            resolution: key.2,
+            camera,
+            view,
+            overrides: Vec::new(),
+        };
+        // (The same request can be of another picture: the Layer panel's own
+        // view of an effect is no edit.)
+        let another = self.awaited.is_none_or(|(id, _)| id != key);
+        if another {
+            self.awaited = Some((key, false));
+        }
+        let image = self.live_frame(
+            resources,
+            stage,
+            comp,
+            (request, another),
+            key.2,
+            measure_layer_times,
+            Vec::new(),
+        );
+        if self.awaited == Some((key, true)) {
+            // It is there: nothing to draw until something changes.
+            self.last = Some(key);
+            self.awaited = None;
+        }
+        image
+    }
+
+    /// The picture is one made here from now on, no more the background
+    /// renderer's.
+    fn shows_own(&mut self) {
+        if self.cached.take().is_some() {
+            self.sampled = None;
+            self.pending_pixel = None;
+        }
+    }
+
+    /// The last picture made here, while the next one is not there. `None`: the
+    /// background renderer has shown a newer one, which stays.
+    fn earlier(&self) -> Option<PreviewImage> {
+        if self.cached.is_some() {
+            return None;
+        }
+        Some(PreviewImage {
+            viewport: self.id,
+            handle: self.registry.display_handle(self.id)?,
+            rect: self.rect?,
+        })
+    }
+
+    /// The texture of the picture shown, and the part of the comp it is of.
+    fn shown_texture(&self) -> Option<(wgpu::Texture, IRect)> {
+        if let Some((texture, rect, _)) = &self.cached {
+            return Some((texture.clone(), *rect));
+        }
+        let own = || Some(self.target.as_ref()?.view().texture());
+        let texture = self.live_texture.as_ref().or_else(own)?;
+        Some((texture.clone(), self.rect?))
     }
 
     /// Keep displaying the last complete picture. Only its original texture
@@ -1230,11 +1288,63 @@ impl GpuPreview {
         target: OutputTarget,
     ) -> Option<PreviewImage> {
         self.target = (previous == Some(target.view().texture())).then_some(target);
-        Some(PreviewImage {
-            viewport: self.id,
-            handle: self.registry.display_handle(self.id)?,
-            rect: self.rect?,
-        })
+        self.earlier()
+    }
+
+    /// Asks for the histogram of what reaches an effect in the frame `comp`,
+    /// taken on the live renderer's thread: this one draws nothing for it.
+    pub(crate) fn ask_histogram(
+        &mut self,
+        resources: &Resources,
+        stage: &Stage,
+        comp: &Arc<EvaluatedComp>,
+        of: crate::live_preview::HistogramOf,
+        resolution: [u32; 2],
+        camera: Option<bae_render::Camera>,
+    ) {
+        if self.histogram_asked.as_ref() == Some(&of) {
+            return;
+        }
+        // One of a comp that is slow to draw once the user pauses.
+        if self.is_heavy(&comp.path) && bae_gpu::warm_up::user_is_busy() {
+            if let Some(repaint) = &self.repaint {
+                repaint.request_repaint_after(std::time::Duration::from_secs(1));
+            }
+            return;
+        }
+        if self.sync_files(resources, stage).is_none() {
+            return;
+        }
+        let scene = self.live_scene(resources, stage);
+        self.live.probe(crate::live_preview::LiveJob {
+            scene,
+            comp: comp.clone(),
+            camera,
+            overrides: Vec::new(),
+            resolution,
+            display: bae_render::Display::default(),
+            roi: self.roi,
+            keep_shown: true,
+            plays: false,
+            measure: false,
+            samples: Some(self.samples.clone()),
+            render: true,
+            histogram: Some(of.clone()),
+            unseen: Some(0),
+        });
+        self.histogram_asked = Some(of);
+    }
+
+    /// The newest histogram that came since the last call, and what of.
+    pub(crate) fn take_histogram(
+        &mut self,
+    ) -> Option<(
+        crate::live_preview::HistogramOf,
+        Option<Arc<bae_render::probe::Histogram>>,
+    )> {
+        let found = self.live.take_histogram()?;
+        self.histogram_asked.take_if(|of| *of == found.0);
+        Some(found)
     }
 
     /// Something else is shown from now on: no picture until its first one.
@@ -1246,7 +1356,9 @@ impl GpuPreview {
         self.live_texture = None;
         self.target_shown = false;
         self.awaited = None;
-        self.live.forget();
+        self.histogram_asked = None;
+        self.live.forget_all();
+        self.shows_own();
     }
 
     /// Whether the picture of [`Self::never_waits`] is still to come.
@@ -1423,6 +1535,10 @@ impl GpuPreview {
             self.cached = Some((frame.texture, frame.rect, frame.hold));
             self.sampled = None;
             self.pending_pixel = None;
+            // What the live renderer was asked for before is older than this.
+            self.live.forget();
+            self.live_sent = None;
+            self.awaited = None;
         }
     }
 
@@ -1440,6 +1556,11 @@ impl GpuPreview {
         let Some(r) = self.rect else {
             return false;
         };
+        // The live renderer draws its next frame into the same texture.
+        if let Some(live) = &self.live_texture {
+            *s = Some((copy_of(&self.gpu, live), r, None));
+            return true;
+        }
         // The snapshot keeps the frame's texture: the next frame renders into
         // a new one instead of reusing it.
         let Some(target) = self.target.take() else {
@@ -1453,11 +1574,17 @@ impl GpuPreview {
     pub fn purge_snapshot(&mut self, slot: usize) {
         if let Some(s) = self.snapshots.get_mut(slot) {
             *s = None;
+            self.release_snapshot();
         }
     }
 
-    /// Show Snapshot: publish snapshot `slot` instead of the frame (the next
-    /// [`GpuPreview::frame`] shows the frame again).
+    /// The viewport of the snapshot looked at last holds no texture any more.
+    fn release_snapshot(&mut self) {
+        if let Some((id, _)) = self.snapshot_shown.take() {
+            self.registry.remove(id);
+        }
+    }
+
     /// The project version live frames render with (kept for the drag).
     fn live_scene(
         &mut self,
@@ -1471,17 +1598,12 @@ impl GpuPreview {
             sources.map(|s| s.0.generation()),
             self.effects_version(resources, stage),
         );
-        let nested_switches =
-            crate::prefs::current(resources).bool("composition.switches_affect_nested_comps");
         match &self.live_scene {
-            Some(scene) if scene.key == scene_key && scene.nested_switches == nested_switches => {
-                scene.clone()
-            }
+            Some(scene) if scene.key == scene_key => scene.clone(),
             _ => {
                 let scene = Arc::new(crate::live_preview::LiveScene {
                     key: scene_key,
                     files: self.files.clone(),
-                    nested_switches,
                     snapshot: crate::preview_snapshot::PreviewSnapshot::take(stage),
                     sources: sources.cloned(),
                     effects: effects.cloned(),
@@ -1494,26 +1616,6 @@ impl GpuPreview {
 
     /// The newest render time reported since the last call, from the live
     /// renderer, the background renderer or this one.
-    /// Takes the input histogram of `effect` while drawing frames
-    /// ([`bae_render::Renderer::set_histogram_probe`]).
-    pub(crate) fn set_histogram_probe(&mut self, effect: Option<bae_model::PrimPath>) {
-        self.engine.renderer.set_histogram_probe(effect);
-        if self.engine.renderer.histogram_pending() {
-            // Drawn again (not from the caches) to take it.
-            self.last = None;
-        }
-    }
-
-    /// Whether the histogram was taken of the frame drawn last.
-    pub(crate) fn histogram_taken(&self) -> bool {
-        self.engine.renderer.histogram_taken()
-    }
-
-    /// The latest histogram taken.
-    pub(crate) fn histogram(&self) -> Option<Arc<bae_render::probe::Histogram>> {
-        self.engine.renderer.histogram()
-    }
-
     pub(crate) fn take_cost(&self) -> Option<crate::frame_cost::Cost> {
         [
             self.cost.take(),
@@ -1566,7 +1668,8 @@ impl GpuPreview {
             measure: false,
             samples: None,
             render,
-            warm: Some(0),
+            histogram: None,
+            unseen: Some(0),
         });
         self.live_warmed = Some(scene);
         self.live_warm_frame = frame;
@@ -1711,19 +1814,16 @@ impl GpuPreview {
                     resolution,
                     display: self.display,
                     roi: self.roi,
-                    keep_shown: self.never_waits,
+                    keep_shown: self.keep_shown,
                     plays: self.plays,
                     measure: false,
                     samples: Some(self.samples.clone()),
                     render: false,
-                    warm: None,
+                    histogram: None,
+                    unseen: None,
                 });
             }
-            return Some(PreviewImage {
-                viewport: self.id,
-                handle: self.registry.display_handle(self.id)?,
-                rect: self.rect?,
-            });
+            return self.earlier();
         }
         if input || self.live_sent.as_ref() != Some(&request) {
             let scene = self.live_scene(resources, stage);
@@ -1735,12 +1835,13 @@ impl GpuPreview {
                 resolution,
                 display: self.display,
                 roi: self.roi,
-                keep_shown: self.never_waits,
+                keep_shown: self.keep_shown,
                 plays: self.plays,
                 measure: measure_layer_times,
                 samples: Some(self.samples.clone()),
                 render: true,
-                warm: None,
+                histogram: None,
+                unseen: None,
             });
             self.live_sent = Some(request);
         }
@@ -1789,6 +1890,14 @@ impl GpuPreview {
                 );
                 self.sampled = None;
                 self.pending_pixel = None;
+                self.shows_own();
+                if let Some(session) = resources.get::<crate::session::SharedSession>() {
+                    let mut s = session.lock();
+                    s.channel_frame = frame.channels;
+                    if let Some(elapsed) = frame.render_time {
+                        s.frame_render_time = Some(elapsed);
+                    }
+                }
             }
             if measure_layer_times
                 && let Some((comp, times)) = frame.layer_times
@@ -1799,24 +1908,30 @@ impl GpuPreview {
                 s.layer_times.extend(times);
             }
         }
-        Some(PreviewImage {
-            viewport: self.id,
-            handle: self.registry.display_handle(self.id)?,
-            rect: self.rect?,
-        })
+        self.earlier()
     }
 
+    /// Show Snapshot: the picture of snapshot `slot`, to show instead of the
+    /// frame.
     pub fn show_snapshot(&mut self, slot: usize) -> Option<PreviewImage> {
-        let (t, rect, _) = self.snapshots.get(slot)?.clone()?;
-        self.registry
-            .publish(self.id, &t, wgpu::FilterMode::Linear)
-            .ok()?;
-        self.target_shown = false;
-        self.live_texture = None;
+        let (texture, rect, _) = self.snapshots.get(slot)?.as_ref()?;
+        // In a viewport of its own: the frame stays in this one's.
+        let id = match &self.snapshot_shown {
+            Some((id, published)) if published == texture => *id,
+            other => {
+                let new = || self.registry.create("snapshot");
+                let id = other.as_ref().map_or_else(new, |(id, _)| *id);
+                (self.registry)
+                    .publish(id, texture, wgpu::FilterMode::Linear)
+                    .ok()?;
+                self.snapshot_shown = Some((id, texture.clone()));
+                id
+            }
+        };
         Some(PreviewImage {
-            viewport: self.id,
-            handle: self.registry.display_handle(self.id)?,
-            rect,
+            viewport: id,
+            handle: self.registry.display_handle(id)?,
+            rect: *rect,
         })
     }
 
@@ -1825,10 +1940,7 @@ impl GpuPreview {
     /// with Ctrl/Cmd); `None` until that reading has arrived (a redraw is
     /// requested meanwhile).
     pub fn sample(&mut self, p: [f64; 2], n: u32, repaint: &egui::Context) -> Option<[u8; 4]> {
-        let (texture, rect) = match &self.cached {
-            Some((texture, rect, _)) => (texture, *rect),
-            None => (self.target.as_ref()?.view().texture(), self.rect?),
-        };
+        let (texture, rect) = self.shown_texture()?;
         let (w, h) = (texture.width(), texture.height());
         let n = n.clamp(1, w.min(h).max(1));
         let (rw, rh) = (f64::from(rect.x1 - rect.x0), f64::from(rect.y1 - rect.y0));
@@ -1902,7 +2014,7 @@ impl GpuPreview {
                     label: Some("bae-ui-motion.paint-sample"),
                 });
         let readback =
-            bae_gpu::transfer::TextureReadback::record(&self.gpu, &mut encoder, texture, region)
+            bae_gpu::transfer::TextureReadback::record(&self.gpu, &mut encoder, &texture, region)
                 .ok()?;
         self.gpu.queue().submit([encoder.finish()]);
         self.pending_sample = Some((key, readback.map()));
@@ -1915,10 +2027,7 @@ impl GpuPreview {
     /// at a time and requests a redraw when the requested texel is pending;
     /// until it arrives, the previous reading.
     pub fn pixel(&mut self, p: [f64; 2], repaint: &egui::Context) -> Option<[u8; 4]> {
-        let (texture, rect) = match &self.cached {
-            Some((texture, rect, _)) => (texture, *rect),
-            None => (self.target.as_ref()?.view().texture(), self.rect?),
-        };
+        let (texture, rect) = self.shown_texture()?;
         let (w, h) = (texture.width(), texture.height());
         let (rw, rh) = (f64::from(rect.x1 - rect.x0), f64::from(rect.y1 - rect.y0));
         if rw <= 0.0 || rh <= 0.0 {
@@ -1987,7 +2096,7 @@ impl GpuPreview {
                     label: Some("bae-ui-motion.info-pixel"),
                 });
         let readback =
-            bae_gpu::transfer::TextureReadback::record(&self.gpu, &mut encoder, texture, region)
+            bae_gpu::transfer::TextureReadback::record(&self.gpu, &mut encoder, &texture, region)
                 .ok()?;
         self.gpu.queue().submit([encoder.finish()]);
         self.pending_pixel = Some((texel, readback.map()));
@@ -2008,7 +2117,35 @@ impl GpuPreview {
 impl Drop for GpuPreview {
     fn drop(&mut self) {
         self.registry.remove(self.id);
+        self.release_snapshot();
     }
+}
+
+/// A copy of a picture, as it is once the GPU has done what was submitted.
+fn copy_of(gpu: &GpuContext, texture: &wgpu::Texture) -> wgpu::Texture {
+    let size = wgpu::Extent3d {
+        width: texture.width(),
+        height: texture.height(),
+        depth_or_array_layers: 1,
+    };
+    let copy = gpu.device().create_texture(&wgpu::TextureDescriptor {
+        label: Some("bae-ui-motion.snapshot"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: texture.format(),
+        usage: wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let mut encoder = (gpu.device()).create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("bae-ui-motion.snapshot"),
+    });
+    encoder.copy_texture_to_texture(texture.as_image_copy(), copy.as_image_copy(), size);
+    gpu.queue().submit([encoder.finish()]);
+    copy
 }
 
 fn tracing_warn(message: &str) {

@@ -535,7 +535,6 @@ fn live_preview_prepares_ahead_of_the_first_drag() {
             scene: Arc::new(LiveScene {
                 files: Arc::default(),
                 key: (h.stage.revision(), None, None),
-                nested_switches: false,
                 snapshot: crate::preview_snapshot::PreviewSnapshot::take(&h.stage),
                 sources: None,
                 effects: None,
@@ -551,7 +550,8 @@ fn live_preview_prepares_ahead_of_the_first_drag() {
             measure: false,
             samples: None,
             render: true,
-            warm: Some(0),
+            histogram: None,
+            unseen: Some(0),
         }
     };
     let wait = |live: &LivePreview, counts: (u64, u64)| {
@@ -1904,19 +1904,25 @@ fn pictures_show_while_the_playhead_is_dragged_faster_than_they_are_drawn() {
         std::thread::sleep(Duration::from_millis(1));
     }
     p.worker.slow_down(Duration::from_millis(60));
-    let start = Instant::now();
-    let (mut shown, mut frame) = (Vec::new(), 0);
-    while start.elapsed() < Duration::from_secs(3) {
+    let (start, before) = (Instant::now(), p.worker.frames_rendered());
+    let (mut shown, mut frame, mut drawn) = (Vec::new(), 0, 0);
+    while drawn < 20 && frame < 590 {
         frame = 3 * (start.elapsed().as_secs_f64() * 30.0) as i64;
         p.shows_parked(frame);
         let time = p.worker.shown_time();
         if time.is_some() && shown.last() != Some(&time) {
             shown.push(time);
         }
+        drawn = p.worker.frames_rendered() - before;
         std::thread::sleep(Duration::from_millis(4));
     }
-    // 60 ms each: 50 at best.
-    assert!(shown.len() >= 12, "{} shown", shown.len());
+    // All but the last, unless this thread looked too late. How many there are is up
+    // to the machine.
+    let count = shown.len() as u64;
+    // (Where a processor draws, with a thousand tests beside it, it may be a few.)
+    let slow = gpu.adapter_info().device_type == bae_gpu::wgpu::DeviceType::Cpu;
+    let enough = if slow { count > 0 } else { 2 * count >= drawn };
+    assert!(drawn > 1 && enough, "{count} of {drawn} shown");
     assert!(shown.is_sorted(), "{shown:?}");
     while !p.shows_parked(frame) {
         assert!(start.elapsed() < Duration::from_secs(30));

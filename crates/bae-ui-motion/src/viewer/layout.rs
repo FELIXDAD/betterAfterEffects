@@ -62,7 +62,7 @@ impl CompositionViewer {
         cx: &PanelContext<'_>,
         session: &SharedSession,
         info: &CompInfo,
-        comp: &EvaluatedComp,
+        comp: &std::sync::Arc<EvaluatedComp>,
         rects: &[Rect],
         panes: &[View3d],
         active: usize,
@@ -112,7 +112,8 @@ impl CompositionViewer {
                 self.extra_gpu[i] = GpuPreview::new(cx.resources, ui.ctx());
             }
             if let Some(img) = self.extra_gpu[i].as_mut().and_then(|g| {
-                g.frame(
+                g.never_waits = true;
+                g.frame_shared(
                     cx.resources,
                     cx.stage,
                     comp,

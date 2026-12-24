@@ -2130,7 +2130,8 @@ Conventions used below: "AE" means the current After Effects release (26.x/27.0,
   - Toggle: Layer > Guide Layer (引导层), or the layer context menu. Flag `guideLayer` (bool, default false).
   - A guide layer renders in the Composition viewer of its own comp. It is skipped when (a) rendering through the Render Queue, unless Render Settings > Guide Layers is "Current Settings" (当前设置), which renders guide layers of the top-level comp only (default "All Off" (全部关闭)（译名待核）), and (b) the comp is nested in another comp (guide layers in nested comps are never rendered).
   - It still evaluates (expressions may reference it; it can still be a parent).
-  - Used as a track matte: UNVERIFIED (matte still works in its own comp viewer, not in output).
+  - Used as a track matte (AE 26.2.1): where the guide is not drawn (output, with Guide Layers at Current Settings too, and nested) the matte is empty and the layer that uses it is gone.
+  - A guide adjustment layer adjusts nothing where it is not drawn; a soloed guide layer still hides the other layers there (AE 26.2.1).
   - Timeline shows a guide-layer icon next to the layer name.
 - **Priority:** P1
 - **Owner:** bae-model (+ bae-render)
@@ -2349,6 +2350,8 @@ Conventions used below: "AE" means the current After Effects release (26.x/27.0,
   - `enabled: bool`, default true. For adjustment layers: whether their effects apply. For cameras: whether the camera can be the active camera. For lights: whether the light lights the scene.
   - A disabled layer still evaluates its transforms and expressions (children follow it; expressions can sample it). It can still be used as a track matte: assigning a track matte turns the matte layer's Video off and the matte still works (in all versions; AE 23.0+ lets the user turn the matte's Video back on to also show it).
   - `active(t) = enabled && soloRule(layer) && inPoint <= t < outPoint` (scripting `Layer.active`, `activeAtTime(t)`).
+  - Turning Video off clears the layer's Solo switch unless its sound is still on, and Audio off likewise; the solo does not come back with the eye. So does becoming a track matte (AE 26.2.1).
+  - Alt/Opt-click on the eye does what a click does (AE 26.2.1).
   - Layer > Switches > Show All Video; Hide Other Video (disables all but selected).
 - **Priority:** P0
 - **Owner:** bae-model (+ bae-render)
@@ -2367,19 +2370,22 @@ Conventions used below: "AE" means the current After Effects release (26.x/27.0,
 - **What it does:** Soloing isolates layers: when any layer of a category is soloed, only soloed layers of that category render.
 - **Exact semantics:**
   ```
-  // categories: visual (AV layers with video, text, shape, solid, null, adjustment), light, audio
-  anySoloVisual = any(L.solo for L in comp if L is visual)
-  anySoloLight  = any(L.solo for L in comp if L is light)        UNVERIFIED (cameras: solo has no effect)
-  anySoloAudio  = any(L.solo for L in comp if L.hasAudio)
-  visualRenders(L) = L.enabled && (!anySoloVisual || L.solo)
-  lightOn(L)       = L.enabled && (!anySoloLight  || L.solo)
-  audible(L)       = L.audioEnabled && (!anySoloAudio || L.solo)
+  // categories (AE 26.2.1): visual (every layer with a picture, nulls and adjustment layers too), light, camera, audio
+  anySolo(category) = any(L.solo && L is on for L in comp of that category)
+  visualRenders(L) = L.enabled && (!anySolo(visual) || L.solo)
+  lightOn(L)       = L.enabled && (!anySolo(light)  || L.solo)
+  cameraUsable(L)  = L.enabled && (!anySolo(camera) || L.solo)      // the topmost usable one is the active camera
+  audible(L)       = L.audioEnabled && (!anySolo(audio) || L.solo)  // among the layers that are heard
   ```
+  - The categories do not touch each other: with a picture layer soloed all lights, cameras and sounds go on working; a soloed light puts out the other lights only. A footage or pre-comp layer with picture and sound counts in both.
+  - A soloed null hides all other pictures; so does a soloed layer outside its in and out points. Adjustment layers and collapsed pre-comps that are not soloed are hidden like any other; a soloed adjustment layer alone draws nothing.
+  - A layer with nothing switched on cannot be soloed: its row has no Solo box, a script gets an error.
+  - A new layer is soloed at once if a layer of its category is (else it would not be seen); a pasted one and the pre-comp layer of Pre-compose too. A duplicate has the switch of its original.
   - Multiple solos combine as a union. Alt/Opt-click a Solo switch: solo this layer and unsolo all others.
-  - The Video switch of non-soloed layers is drawn dimmed (UI).
-  - Solo affects previews and renders; Render Settings "Solo Switches" (独奏开关): Current Settings (当前设置) (default) or All Off (全部关闭) ignores solos for that render.
+  - The Video switch of the layers a solo hides is drawn dim, without its dark box (UI).
+  - Solo affects previews and renders; Render Settings "Solo Switches" (独奏开关): Current Settings (当前设置) (default) or All Off (全部关闭) ignores solos for that render, in nested comps and for the sound too (AE 26.2.1).
   - Solo of a layer inside a precomp affects only that precomp (solo is per comp).
-  - Track matte layers: soloing a layer that uses a matte still renders its matte (the matte is not "rendered" as visual output) UNVERIFIED.
+  - Track matte layers: soloing a layer that uses a matte still uses the matte; soloing a shown matte draws the matte only.
 - **Priority:** P0
 - **Owner:** bae-model (+ bae-render)
 - **Notes:** Scripting `Layer.solo`. Preference "Solo Switches Affect Nested Comps" does not exist; AE help: soloing excludes other layers of the same type; lights and audio layers are unaffected by soloing a video layer.
@@ -2387,7 +2393,7 @@ Conventions used below: "AE" means the current After Effects release (26.x/27.0,
 ### AE-PRJ-360 · Lock switch (锁定)
 
 - **What it does:** Prevents a layer from being selected or edited.
-- **Exact semantics:** `locked: bool`, default false. A locked layer cannot be selected in the Composition panel or Timeline; attempts make it flash; its properties cannot be changed by UI (scripts also cannot change most attributes of a locked layer; Scale Composition.jsx fails on locked layers). Commands that act on "all layers" (Lift/Extract, Select All) skip locked layers. Layer > Switches > Lock (Ctrl+L / Cmd+L) locks the selection; Unlock All Layers is Ctrl+Shift+L / Cmd+Shift+L (AE shortcut reference). Rendering unaffected.
+- **Exact semantics:** `locked: bool`, default false. A locked layer cannot be selected in the Composition panel or Timeline; attempts make it flash; its properties cannot be changed by UI (scripts also cannot change most attributes of a locked layer; Scale Composition.jsx fails on locked layers). What still changes on a locked layer (AE 26.2.1): with a click Video, Audio, Solo, Shy, Quality, Effects and Motion Blur; not Collapse, Adjustment Layer and 3D. A script may also set the label, the track matte, property values and expressions, and duplicate it (the copy is locked); it gets an error for the name, comment, effectsActive, adjustmentLayer, guideLayer, threeDLayer, blendingMode, preserveTransparency, parent, times, moving, splitting and removing it. Commands that act on "all layers" (Lift/Extract, Select All) skip locked layers. Layer > Switches > Lock (Ctrl+L / Cmd+L) locks the selection; Unlock All Layers is Ctrl+Shift+L / Cmd+Shift+L (AE shortcut reference). Rendering unaffected.
 - **Priority:** P0
 - **Owner:** bae-model (+ bae-ui-motion)
 - **Notes:** Scripting `Layer.locked`. BAE decision: Agent/collaborator commands must also respect Lock (Command validation rejects edits to locked layers unless the command unlocks first).
@@ -2404,7 +2410,7 @@ Conventions used below: "AE" means the current After Effects release (26.x/27.0,
 
 - **What it does:** One switch with two meanings: for precomp layers it collapses the nested comp's transforms into the parent's (no intermediate flattening); for vector-source layers (Illustrator/PDF/EPS/SVG footage) it re-rasterizes vectors at the transformed resolution every frame.
 - **Exact semantics:**
-  - `collapseTransformation: bool`, default false. Settable when `canSetCollapseTransformation`. Per the AE help (Layers page, switch list), the switch means Collapse Transformations for precomp layers and Continuously Rasterize for shape layers, text layers and vector-footage layers (Illustrator, PDF, EPS, SVG). The precompose help page states that text and shape layers are always continuously rasterized; UNVERIFIED: for them the switch then only changes the render order (with it on, masks/effects are applied after the layer transform, like other continuously rasterized layers) rather than sharpness; details in cmp-a.
+  - The row has the switch for solids, nulls, pre-comps and vector footage; text and shape layers show it fixed on; other footage and sound have none (AE 26.2.1). `collapseTransformation: bool`, default false. Settable when `canSetCollapseTransformation`. Per the AE help (Layers page, switch list), the switch means Collapse Transformations for precomp layers and Continuously Rasterize for shape layers, text layers and vector-footage layers (Illustrator, PDF, EPS, SVG). The precompose help page states that text and shape layers are always continuously rasterized; UNVERIFIED: for them the switch then only changes the render order (with it on, masks/effects are applied after the layer transform, like other continuously rasterized layers) rather than sharpness; details in cmp-a.
   - Data only here. Rendering consequences (blend modes passing through, 3D layers interleaving with the parent comp, mask/effect order change, frame boundary removal, adjustment layers inside collapsed precomps) are specified in compositing-3d-color.md [cmp-a] "collapse/continuous rasterize".
 - **Priority:** P0
 - **Owner:** bae-model (+ bae-render)
@@ -2419,8 +2425,9 @@ Conventions used below: "AE" means the current After Effects release (26.x/27.0,
   | Best (最佳) | `LayerQuality.BEST` | subpixel positioning, anti-aliasing, full effect precision; sampling per AE-PRJ-364 |
   | Draft (草图) | `LayerQuality.DRAFT` | no anti-aliasing, no subpixel positioning (positions rounded to pixels), some effects approximate |
   | Wireframe (线框) | `LayerQuality.WIREFRAME` | layer drawn as its bounding box outline only |
-  - Default Best. Clicking the Quality switch toggles among Best (bilinear) → Draft → Best (bicubic) → back to Best (bilinear) (order as listed in the help); Layer > Quality (图层 > 质量) offers all of these plus Wireframe. Ctrl+U / Ctrl+Shift+U / Ctrl+Alt+Shift+U (Cmd on macOS) set Best / Draft / Wireframe for the selection (AE shortcut reference lists the three shortcuts in that order).
+  - Default Best. Clicking the Quality switch goes Best (bilinear) → Best (bicubic) → Draft → Best (bilinear), and from Wireframe to Best (bilinear) (AE 26.2.1); Draft leaves `samplingQuality` at bicubic. Layer > Quality (图层 > 质量) offers all of these plus Wireframe. Ctrl+U / Ctrl+Shift+U / Ctrl+Alt+Shift+U (Cmd on macOS) set Best / Draft / Wireframe for the selection (AE shortcut reference lists the three shortcuts in that order).
   - Render Settings "Quality" (Current Settings / Best / Draft / Wireframe) can override it for a render.
+  - Set on a pre-comp layer with the preference Switches Affect Nested Comps on, by click or menu, it is written to every layer in the comp and the comps in that (the sampling is not); a script sets the layer alone (AE 26.2.1). AE-CMP-057.
   - Duplicated or split layers keep the Quality setting.
 - **Priority:** P0 (Best/Draft); Wireframe P2.
 - **Owner:** bae-model (+ bae-render)
@@ -2451,8 +2458,9 @@ Conventions used below: "AE" means the current After Effects release (26.x/27.0,
   | Off (关) | `FrameBlendingType.NO_FRAME_BLEND` | — |
   | Frame Mix (帧混合) | `FrameBlendingType.FRAME_MIX` | — |
   | Pixel Motion (像素运动) | `FrameBlendingType.PIXEL_MOTION` | — |
-  - Default Off. Clicking the switch cycles Off → Frame Mix → Pixel Motion → Off UNVERIFIED; Layer > Frame Blending > Off / Frame Mix / Pixel Motion.
+  - Default Off. Clicking the switch cycles Off → Frame Mix → Pixel Motion → Off (AE 26.2.1); Layer > Frame Blending > Off / Frame Mix / Pixel Motion.
   - Only movie, image-sequence and precomp layers can use it (stills, text, shapes, solids: switch not available).
+  - With the preference that enables the comp's switch along with a layer's: switching the first layer on turns the comp's Enable Frame Blending on, switching the last one off turns it off, in the comps nested in it too when Switches Affect Nested Comps is on (AE 26.2.1; Motion Blur the same).
   - Effective iff `comp.frameBlending && layer.frameBlendingType != NO_FRAME_BLEND` (AE-PRJ-315). `AVLayer.frameBlending` (read-only) reports the layer switch.
   - Math: transform-keyframes-expressions.md [ani-a] "frame blending"; rendering: cmp-a.
 - **Priority:** P1 (Frame Mix); Pixel Motion P2.
@@ -2470,7 +2478,7 @@ Conventions used below: "AE" means the current After Effects release (26.x/27.0,
 ### AE-PRJ-368 · Adjustment Layer switch (调整图层)
 
 - **What it does:** Turns any visual AV layer into an adjustment layer (AE-PRJ-340) or back.
-- **Exact semantics:** `adjustmentLayer: bool`, default false (true for layers made by New > Adjustment Layer). Allowed on footage, solid, precomp, text and shape layers (shape/text adjustment layers are a common AE technique: the shape/text alpha becomes the effect coverage); not on camera, light, audio-only layers. UNVERIFIED: whether a null object can be switched to an adjustment layer. Toggling does not change effects, masks or transforms. Render semantics: cmp-a.
+- **Exact semantics:** `adjustmentLayer: bool`, default false (true for layers made by New > Adjustment Layer). Allowed on footage, solid, precomp, text and shape layers (shape/text adjustment layers are a common AE technique: the shape/text alpha becomes the effect coverage); on a light it means that the light reaches the layers below it alone (AE-CMP-435); a sound has the box as well, a camera does not. A null takes the switch and adjusts nothing (AE 26.2.1). Toggling does not change effects, masks or transforms. Render semantics: cmp-a.
 - **Priority:** P0
 - **Owner:** bae-model (+ bae-render)
 - **Notes:** Scripting `AVLayer.adjustmentLayer`.
@@ -3079,7 +3087,7 @@ Conventions used below: "AE" means the current After Effects release (26.x/27.0,
   - A comp may be nested any number of times in any number of comps; all instances share the same source (edits propagate).
   - Precomp layer size = nested comp width × height; the layer's time maps via startTime/stretch/time remap (AE-PRJ-373, AE-PRJ-376).
   - Inherited from the containing comp unless "Preserve …" options are set: resolution (AE-PRJ-312), frame rate sampling (AE-PRJ-311); background colour is NOT inherited (nested background transparent).
-  - Preferences > Composition "Switches Affect Nested Comps" (开关影响嵌套的合成) (default on): the precomp layer's Quality, Motion Blur, Frame Blending and Wireframe/Draft switches propagate into the nested comp's layers UNVERIFIED (exact list in cmp-a). 3D renderer: a nested comp renders with its own renderer setting unless collapsed.
+  - Preferences > Composition "Switches Affect Nested Comps" (开关影响嵌套的合成) (default on): setting a precomp layer's Quality, or a comp's Enable Motion Blur or Enable Frame Blending, writes it into the nested comps; nothing is handed down when drawing (AE-CMP-057). 3D renderer: a nested comp renders with its own renderer setting unless collapsed.
   - Preferences > Composition "Synchronize Time of All Related Items" (同步所有相关项目的时间) (default on): moving the CTI in one comp moves it in related comps (UI only).
   - Comp Navigator / Mini-Flowchart (Tab), Shift+Esc to the previous comp in the network: UI (ui-a).
 - **Priority:** P0

@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::session::SharedSession;
+use crate::why;
 pub(crate) mod builtins;
 
 /// Extension of BAE's preset files.
@@ -442,6 +443,7 @@ pub(crate) fn preset_of(stage: &Stage, effects: &[PrimPath], t: Time) -> Preset 
 pub(crate) fn save(cx: &PanelContext<'_>, session: &SharedSession) {
     let effects = effects_to_save(session);
     if effects.is_empty() {
+        why::say(cx, crate::actions::ids::SAVE_PRESET, why::NO_EFFECTS);
         return;
     }
     let t = session.lock().active_time();

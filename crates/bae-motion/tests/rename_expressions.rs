@@ -349,3 +349,100 @@ fn a_rename_rewrites_the_expressions_it_breaks_as_ae_does() {
         r#"thisComp.layer("ctrl").transform.position"#
     );
 }
+
+/// A script renames many layers in one transaction, which goes through the project's expressions
+/// once: what else it changed in between counts as when each step is a transaction of its own.
+#[test]
+fn renames_of_one_transaction_know_the_edits_between_them() {
+    let mut reg = CommandRegistry::with_builtins();
+    bae_motion::register_commands(&mut reg);
+    let author = AuthorId::new("user:test").unwrap();
+    let project = |over: bool| {
+        let mut stage = scene();
+        if over {
+            // The scene in the weaker of two sublayers.
+            let id = bae_model::SublayerId::new("over").unwrap();
+            stage.create_sublayer(id.clone(), 0).unwrap();
+            stage.set_edit_target(&id).unwrap();
+        }
+        stage
+    };
+    let expressions = |stage: &Stage| {
+        let mut out = Vec::new();
+        for path in stage.traverse() {
+            let view = stage.prim(&path).unwrap();
+            for attr in view.attr_names() {
+                let spec = view.attr(attr).unwrap();
+                if let Some(e) = &spec.expression {
+                    out.push((path.clone(), attr.to_owned(), e.source.clone()));
+                }
+            }
+        }
+        out
+    };
+    let mut rewritten = 0;
+    for seed in 1..=16_u64 {
+        let run = |tx: &mut Transaction<'_>, n: u64| {
+            let mut dice = seed * 7919 + n * 104_729;
+            let mut roll = |sides: usize| {
+                dice = dice
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695);
+                (dice >> 33) as usize % sides
+            };
+            let named =
+                |t: &PrimType| [PrimType::LAYER, PrimType::EFFECT, PrimType::COMP].contains(t);
+            let there: Vec<PrimPath> = tx.stage().traverse();
+            let prims: Vec<&PrimPath> = there
+                .iter()
+                .filter(|p| tx.stage().prim(p).unwrap().prim_type().is_some_and(named))
+                .collect();
+            let layers: Vec<&&PrimPath> = (prims.iter())
+                .filter(|p| p.as_str().rsplit('/').nth(1) == Some("layers"))
+                .collect();
+            if layers.is_empty() {
+                return;
+            }
+            let name = ["ctrl", "Gain", "A", "dup", "x"][roll(5)];
+            let (prim, layer) = (prims[roll(prims.len())], layers[roll(layers.len())]);
+            let attr = ["transform:position", "transform:rotation"][roll(2)];
+            let source = format!("thisComp.layer(\"{name}\").{}", &attr[10..]);
+            let to = format!("/comps/{}/layers/n{n}", ["A", "B"][roll(2)]);
+            let (id, params) = match roll(10) {
+                0..=3 => (
+                    "attr.set",
+                    json!({"path": prim, "attr": "name", "value": {"type": "string", "value": name}}),
+                ),
+                4 | 5 => (
+                    "attr.set_expression",
+                    json!({"path": layer, "attr": attr, "source": source}),
+                ),
+                6 => ("attr.clear", json!({"path": layer, "attr": attr})),
+                7 => ("prim.delete", json!({"path": prim})),
+                8 => ("prim.move", json!({"from": layer, "to": to})),
+                _ => ("prim.create", json!({"path": to, "prim_type": "Layer"})),
+            };
+            // (Some are refused.)
+            let _ = reg.get(id).unwrap().run_json(tx, params);
+        };
+        let (mut one, mut many) = (project(seed % 2 == 0), project(seed % 2 == 0));
+        one.transact(&author, "all", |tx| {
+            (0..30).for_each(|n| run(tx, n));
+            Ok::<_, bae_model::ModelError>(())
+        })
+        .unwrap();
+        for n in 0..30 {
+            let before = expressions(&many);
+            many.transact(&author, "one", |tx| {
+                run(tx, n);
+                Ok::<_, bae_model::ModelError>(())
+            })
+            .unwrap();
+            let after = expressions(&many);
+            let same = before.len() == after.len() && before[..] != after[..];
+            rewritten += u32::from(same);
+        }
+        assert_eq!(expressions(&one), expressions(&many), "seed {seed}");
+    }
+    assert!(rewritten > 20, "{rewritten} steps rewrote expressions");
+}

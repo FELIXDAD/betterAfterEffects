@@ -72,16 +72,6 @@ const UNFILTERED: &str = "
 fn src_inside(pos: vec2<f32>) -> vec4<f32> { return bilinear(src, f.src, pos); }
 ";
 
-/// Every texture of the app's: it works in 32-bit floats only on devices that
-/// filter them.
-pub(crate) fn filterable(rt: &Runtime, format: wgpu::TextureFormat) -> bool {
-    let kind = format.sample_type(None, Some(rt.device.features()));
-    matches!(
-        kind,
-        Some(wgpu::TextureSampleType::Float { filterable: true })
-    )
-}
-
 fn pipeline(
     rt: &Runtime,
     format: wgpu::TextureFormat,
@@ -131,7 +121,7 @@ fn pipeline(
 
 pub(crate) fn prewarm(rt: &Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
     for &entry in ENTRIES {
-        pipeline(rt, format, entry, filterable(rt, format))?;
+        pipeline(rt, format, entry, rt.filterable(format))?;
     }
     let (first, last, both) = ((true, false), (false, true), (true, true));
     for (pixels, steps) in [
@@ -152,8 +142,8 @@ pub(crate) fn prewarm(rt: &Runtime, format: wgpu::TextureFormat) -> Result<(), R
                 ("still", both, false),
                 ("box_rounds", first, false),
                 ("box_rounds", last, false),
-                ("downsample", first, false),
-                ("upsample", last, false),
+                ("halve", first, false),
+                ("enlarge", last, false),
             ],
         ),
         (
@@ -186,7 +176,7 @@ pub(crate) fn dispatch(
     how: Store,
 ) -> Result<GpuImage, RenderError> {
     let rt = gpu::runtime(target.gpu());
-    let filtered = filterable(&rt, input.texture.format());
+    let filtered = rt.filterable(input.texture.format());
     let kernel = pipeline(&rt, target.format(), entry, filtered)?;
     let image = drawn::output(target, &kernel, out, input.pixel_scale)?;
     dispatch_to(target, entry, input, aux, &image, coefficients, how)?;
@@ -208,7 +198,7 @@ pub(super) fn dispatch_to(
         &rt,
         target.format(),
         entry,
-        filterable(&rt, input.texture.format()),
+        rt.filterable(input.texture.format()),
     )?;
     let mut w = UniformWriter::with_size(UNIFORM_SIZE as usize);
     for (index, r) in [input.rect, aux.rect, out].iter().enumerate() {

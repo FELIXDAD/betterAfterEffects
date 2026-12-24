@@ -49,6 +49,8 @@ pub(crate) mod flags {
     /// Magnified texture sampling with AE's bicubic (Keys, a = −0.75).
     pub const BICUBIC: u32 = 32768;
     pub const AREA: u32 = 65536;
+    /// Draft quality: nor has the mask soft edges.
+    pub const HARD_MASK: u32 = 131_072;
 }
 
 /// Which fragment entry point a composite pipeline uses: plain draws never pay
@@ -135,7 +137,7 @@ pub(crate) struct OneImage {
     levels: f32,
     gamma: f32,
     origin: [f32; 2],
-    pad: [u32; 2],
+    at: [f32; 2],
 }
 
 #[cfg(target_os = "macos")]
@@ -150,7 +152,7 @@ impl OneImage {
             levels: draw.target[3],
             gamma: draw.mask_val[2],
             origin: [draw.fwd_x[3], draw.fwd_y[3]],
-            pad: [0; 2],
+            at: [draw.color[0], draw.color[1]],
         }
     }
 }
@@ -244,6 +246,34 @@ impl DrawData {
             inv_w: [0.0, 0.0, 1.0, 0.0],
             ..DrawData::default()
         })
+    }
+
+    /// The target texels in which something can show of a picture as it is kept
+    /// ([`crate::GpuImage::kept`]): all of them where that is not simple to say.
+    pub fn around_kept(&self) -> crate::geom::IRect {
+        let everywhere = crate::geom::IRect::new(0, 0, i32::MAX, i32::MAX);
+        let moves = flags::PROJECTIVE | flags::MOTION;
+        let clears = self.mode[0] == BlendMode::StencilAlpha.index()
+            || self.mode[0] == BlendMode::StencilLuma.index();
+        if self.mode[1] & moves != 0 || clears {
+            return everywhere;
+        }
+        let [x0, y0, x1, y1] = self.color.map(f64::from);
+        let side = |row: &[f32; 4]| {
+            let [a, b, c] = [row[0], row[1], row[2]].map(f64::from);
+            let mid = a * (x0 + x1) / 2.0 + b * (y0 + y1) / 2.0 + c;
+            // As far as the filters read, in texels of the image or of the target.
+            let half = a.abs() * ((x1 - x0) / 2.0 + 3.0) + b.abs() * ((y1 - y0) / 2.0 + 3.0);
+            let ends = [mid - half - 2.0, mid + half + 2.0];
+            ends.map(|v| v.clamp(0.0, 1e9))
+        };
+        let ([left, right], [top, bottom]) = (side(&self.fwd_x), side(&self.fwd_y));
+        crate::geom::IRect::new(
+            left.floor() as i32,
+            top.floor() as i32,
+            right.ceil() as i32,
+            bottom.ceil() as i32,
+        )
     }
 
     /// Whether an affine draw no smaller than its image shows nothing outside
@@ -425,13 +455,21 @@ struct CompositeLayouts {
     one_image: wgpu::PipelineLayout,
 }
 
+/// How the GPU filters textures.
+#[derive(Clone, Copy)]
+struct Filtering {
+    /// [`bae_gpu::GpuContext::loads_edge_texels`].
+    load_edge_texels: bool,
+    /// What it mixes of half floats is one, too.
+    mixes_to_half: bool,
+}
+
 /// Compiled pipelines and shared objects.
 pub(crate) struct Pipelines {
     module: wgpu::ShaderModule,
     /// `module` for [`BlendKind::InPlace`], where the GPU can.
     in_place: Option<wgpu::ShaderModule>,
-    /// [`bae_gpu::GpuContext::loads_edge_texels`].
-    load_edge_texels: bool,
+    filtering: Filtering,
     layouts: CompositeLayouts,
     pub draws_layout: wgpu::BindGroupLayout,
     pub textures_layout: wgpu::BindGroupLayout,
@@ -463,9 +501,16 @@ pub(crate) struct Pipelines {
     shared: Option<Arc<Shared>>,
 }
 
-/// Target format, blend kind, fragment variant, and the mode of a pipeline that
-/// reads the backdrop and blends in one ([`Variant::has_modes`]).
-type CompositeKey = (wgpu::TextureFormat, BlendKind, Variant, Option<BlendMode>);
+/// Target format, blend kind, fragment variant, the mode of a pipeline that
+/// reads the backdrop and blends in one ([`Variant::has_modes`]), and whether it
+/// draws pictures as they are kept ([`crate::GpuImage::kept`]).
+type CompositeKey = (
+    wgpu::TextureFormat,
+    BlendKind,
+    Variant,
+    Option<BlendMode>,
+    bool,
+);
 
 /// The composite pipelines for one blend mode ([`Shared::of_mode`]).
 #[derive(Default)]
@@ -652,7 +697,7 @@ impl Shared {
         Pipelines {
             module: b.module.clone(),
             in_place: b.in_place.clone(),
-            load_edge_texels: b.load_edge_texels,
+            filtering: b.filtering,
             layouts: b.layouts.clone(),
             draws_layout: b.draws_layout.clone(),
             textures_layout: b.textures_layout.clone(),
@@ -784,7 +829,7 @@ impl Shared {
                 BlendMode::SoftLight,
             ] {
                 for &variant in &variants {
-                    let key = (format, kind, variant, Some(mode));
+                    let key = (format, kind, variant, Some(mode), false);
                     // One a frame asked for is in the queue.
                     if !self.modes.lock().made.contains_key(&key) {
                         bae_gpu::warm_up::give_way();
@@ -801,13 +846,7 @@ impl Shared {
             _ => &self.base.module,
         };
         let base = &self.base;
-        composite_pipeline(
-            &self.device,
-            module,
-            &base.layouts,
-            key,
-            base.load_edge_texels,
-        )
+        composite_pipeline(&self.device, module, &base.layouts, key, base.filtering)
     }
 
     /// Compiles the composite pipeline `key` unless it exists.
@@ -931,32 +970,36 @@ impl Shared {
     /// blends in fixed function), the mask passes and the adjustment mixes.
     pub fn warm(&self, formats: &[(wgpu::TextureFormat, bool)]) {
         let shaded = self.base.shaded();
+        // Those the GPU blends, if it does in this format.
+        let kinds = |blendable: bool| {
+            let all = [BlendKind::Normal, BlendKind::Add, BlendKind::Screen, shaded];
+            all.into_iter().skip(if blendable { 0 } else { 3 })
+        };
         for &(format, blendable) in formats {
-            let kinds: &[BlendKind] = if blendable {
-                &[BlendKind::Normal, BlendKind::Add, BlendKind::Screen, shaded]
-            } else {
-                &[shaded]
-            };
             #[cfg(target_os = "macos")]
             if blendable {
                 for variant in Variant::IMAGES {
-                    self.warm_one((format, BlendKind::Normal, variant, None));
-                    self.warm_one((format, BlendKind::Screen, variant, None));
-                    if shaded == BlendKind::InPlace {
-                        self.warm_one((format, shaded, variant, None));
+                    for kept in [false, true] {
+                        self.warm_one((format, BlendKind::Normal, variant, None, kept));
+                        if shaded == BlendKind::InPlace {
+                            self.warm_one((format, shaded, variant, None, kept));
+                        }
                     }
+                    self.warm_one((format, BlendKind::Screen, variant, None, false));
                 }
-                self.warm_one((format, BlendKind::Normal, Variant::MotionImage, None));
+                let moving = Variant::MotionImage;
+                self.warm_one((format, BlendKind::Normal, moving, None, false));
             }
-            for &kind in kinds {
+            for kind in kinds(blendable) {
                 for variant in [
                     Variant::Plain,
                     Variant::Lit,
                     Variant::Tinted,
                     Variant::Motion,
                 ] {
-                    self.warm_one((format, kind, variant, None));
+                    self.warm_one((format, kind, variant, None, false));
                 }
+                self.warm_one((format, kind, Variant::Plain, None, true));
             }
         }
         let mut parts = vec![Part::Area, Part::Masks];
@@ -974,6 +1017,16 @@ impl Shared {
                 self.make(part);
                 self.parts.lock().insert(part, true);
                 self.part_done.notify_all();
+            }
+        }
+        // Pictures as they are kept, blurred by their motion or lit. FXC takes 3 seconds
+        // for each: all of them have to be in a release package (`bae --bake-fxc`).
+        #[cfg(windows)]
+        for &(format, blendable) in formats {
+            for kind in kinds(blendable) {
+                for variant in [Variant::Motion, Variant::Tinted, Variant::Lit] {
+                    self.warm_one((format, kind, variant, None, true));
+                }
             }
         }
         // Viewer display colour management for the usual working spaces.
@@ -1045,6 +1098,7 @@ impl bae_gpu::WarmUp for CompositorWarmUp {
                 BlendKind::Normal,
                 Variant::Plain,
                 None,
+                false,
             ));
             #[cfg(target_os = "macos")]
             for variant in Variant::IMAGES {
@@ -1053,6 +1107,7 @@ impl bae_gpu::WarmUp for CompositorWarmUp {
                     BlendKind::Normal,
                     variant,
                     None,
+                    false,
                 ));
             }
             return Ok(());
@@ -1317,7 +1372,10 @@ impl Pipelines {
         Self {
             module,
             in_place,
-            load_edge_texels: gpu.loads_edge_texels(),
+            filtering: Filtering {
+                load_edge_texels: gpu.loads_edge_texels(),
+                mixes_to_half: gpu.adapter_info().backend == wgpu::Backend::Metal,
+            },
             layouts,
             draws_layout,
             textures_layout,
@@ -1355,13 +1413,24 @@ impl Pipelines {
         }
     }
 
-    /// Ends a frame: forgets bind groups unused in the last two frames (they
-    /// hold their textures).
     /// Lets go of the textures it keeps for the next frames.
     pub fn forget_textures(&mut self) {
         self.bind_groups.clear();
     }
 
+    /// Lets go of the textures of `views`, which no other frame draws with.
+    // (A view is hashed and compared by what it is, not by what is in it.)
+    #[allow(clippy::mutable_key_type)]
+    pub fn forget_views(&mut self, views: &mut Vec<wgpu::TextureView>) {
+        if !views.is_empty() {
+            let gone: FxHashSet<_> = views.drain(..).collect();
+            let reads = |key: &TextureKey| key.iter().flatten().any(|view| gone.contains(view));
+            self.bind_groups.retain(|key, _| !reads(key));
+        }
+    }
+
+    /// Ends a frame: forgets bind groups unused in the last two frames (they
+    /// hold their textures).
     pub fn end_frame(&mut self) {
         self.frame += 1;
         let frame = self.frame;
@@ -1450,7 +1519,8 @@ impl Pipelines {
     /// variant, from the device's shared pipelines: the one for the draws' blend
     /// `mode`, if they have one mode and it is compiled. `None` on an
     /// interactive thread while the one for any is still being compiled (the
-    /// frame is incomplete).
+    /// frame is incomplete). `kept`: the draws' images are pictures as they are
+    /// kept.
     pub fn composite(
         &mut self,
         device: &wgpu::Device,
@@ -1458,8 +1528,9 @@ impl Pipelines {
         kind: BlendKind,
         variant: Variant,
         mode: Option<BlendMode>,
+        kept: bool,
     ) -> Option<&wgpu::RenderPipeline> {
-        let key = (format, kind, variant, mode);
+        let key = (format, kind, variant, mode, kept);
         if mode.is_some()
             && !self.composite.contains_key(&key)
             && !self.without.contains(&key)
@@ -1473,23 +1544,19 @@ impl Pipelines {
         let key = if mode.is_some() && self.composite.contains_key(&key) {
             key
         } else {
-            (format, kind, variant, None)
+            (format, kind, variant, None, kept)
         };
         #[cfg(test)]
         if mode.is_some() {
-            let asked = (format, kind, variant, mode);
+            let asked = (format, kind, variant, mode, kept);
             MODES_DRAWN.with_borrow_mut(|drawn| drawn.push((asked, key.3.is_some())));
         }
         if !self.composite.contains_key(&key) {
             let pipeline = match &self.shared {
                 Some(shared) => shared.composite(key)?,
-                None => composite_pipeline(
-                    device,
-                    &self.module,
-                    &self.layouts,
-                    key,
-                    self.load_edge_texels,
-                ),
+                None => {
+                    composite_pipeline(device, &self.module, &self.layouts, key, self.filtering)
+                }
             };
             self.composite.insert(key, pipeline);
         }
@@ -1949,8 +2016,8 @@ fn composite_pipeline(
     device: &wgpu::Device,
     module: &wgpu::ShaderModule,
     layouts: &CompositeLayouts,
-    (format, kind, variant, mode): CompositeKey,
-    load_edge_texels: bool,
+    (format, kind, variant, mode, kept): CompositeKey,
+    filtering: Filtering,
 ) -> wgpu::RenderPipeline {
     let (vertex, fragment) = match variant {
         Variant::Plain => ("vs_main", "fs_main"),
@@ -1981,8 +2048,10 @@ fn composite_pipeline(
     #[cfg(not(target_os = "macos"))]
     let layout = &layouts.draws;
     let constants = [
-        ("LOAD_EDGE_TEXELS", f64::from(load_edge_texels)),
+        ("LOAD_EDGE_TEXELS", f64::from(filtering.load_edge_texels)),
+        ("MIXES_TO_HALF", f64::from(filtering.mixes_to_half)),
         ("MODE", mode.map_or(255.0, |m| f64::from(m.index()))),
+        ("KEPT", f64::from(kept)),
         #[cfg(target_os = "macos")]
         ("CLIPPED", f64::from(variant == Variant::AffineImage)),
         #[cfg(target_os = "macos")]
@@ -2038,7 +2107,7 @@ mod tests {
         // 23 vec4s: the WGSL struct stride.
         assert_eq!(std::mem::size_of::<DrawData>(), 368);
         assert_eq!(std::mem::size_of::<SampleData>(), 48);
-        // 3 vec4s, 4 scalars and a vec2: `struct OneImage` in metal_image.wgsl.
+        // 3 vec4s, 4 scalars and two vec2s: `struct OneImage` in metal_image.wgsl.
         #[cfg(target_os = "macos")]
         assert_eq!(std::mem::size_of::<OneImage>(), 80);
         // 4 vec2s and 4 scalars: `struct Edge` in mask.wgsl.

@@ -183,7 +183,7 @@ pub(crate) fn kernel_filtered(
     source: &str,
     uniform_size: u32,
 ) -> Result<(Arc<Kernel>, bool), RenderError> {
-    let filtered = crate::effects::spatial::filterable(rt, format);
+    let filtered = rt.filterable(format);
     let key = KernelKey {
         owner: Arc::from(label),
         entry: Arc::from(if filtered { "main filtered" } else { "main" }),

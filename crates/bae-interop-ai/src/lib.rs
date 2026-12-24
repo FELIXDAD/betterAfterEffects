@@ -47,8 +47,8 @@ pub use batch::{BatchStep, CommandBatch};
 pub use bridge::{BRIDGE_FORMAT, BridgeOptions, read_bridge, read_bridge_with};
 pub use command::{ImportAi, ImportAiParams, register_commands};
 pub use doc::{
-    AiDocument, AiGroup, AiImage, AiItem, AiLayer, AiPath, AiText, AiTextPath, AiTile, Artboard,
-    SourceFormat,
+    AiDocument, AiEffect, AiGroup, AiImage, AiItem, AiLayer, AiLight, AiMask, AiPath, AiText,
+    AiTextPath, AiTile, Artboard, SourceFormat,
 };
 pub use error::Error;
 pub use import::{

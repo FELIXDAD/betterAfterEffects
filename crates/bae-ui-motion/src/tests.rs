@@ -21,11 +21,14 @@ mod layer_cache;
 mod layer_panel;
 mod playback_4k;
 mod playback_expressions;
+mod playback_movies;
 mod playback_sequence;
 mod playback_survey;
 mod playback_views;
 mod playback_worker;
+mod says_why;
 mod track_survey;
+mod viewer_frames;
 
 /// When a test gives up waiting for a picture: it only ends a hang. On a
 /// software GPU the tests' work is done in turn, and what one test tracks
@@ -8445,4 +8448,35 @@ fn a_render_with_failed_footage_is_done_with_warnings() {
         "{texts:?}"
     );
     assert!(texts.contains(&warning), "{texts:?}");
+}
+
+/// An error that comes while a dialog is open is shown once that is closed, each once.
+#[test]
+fn alerts_wait_for_the_open_dialog() {
+    use crate::dialogs::Dialog;
+    let h = Harness::new();
+    let alert = |message: &str| {
+        let (id, mut requests) = (PanelId::new("dialog"), PanelRequests::default());
+        let cx = PanelContext::new(&id, "", &h.stage, &h.author, &h.resources, &mut requests);
+        crate::dialogs::alert(&cx, "Reload Footage", message.to_owned());
+    };
+    let shown = || {
+        h.dialog_frame(Vec::new());
+        match &h.dialogs().lock().open {
+            Some(Dialog::Alert { message, .. }) => message.clone(),
+            Some(_) => "a dialog".to_owned(),
+            None => "nothing".to_owned(),
+        }
+    };
+    h.dialogs().lock().open = Some(Dialog::BackgroundColor([0; 3]));
+    for message in ["first", "second", "first"] {
+        alert(message);
+    }
+    assert_eq!(shown(), "a dialog");
+    for next in ["first", "second", "nothing"] {
+        h.dialog_frame(vec![key(egui::Key::Escape)]);
+        // (Shut or not, a dialog has a frame to come up in.)
+        assert_eq!(shown(), next);
+        assert_eq!(h.dialogs().is_open(), next != "nothing");
+    }
 }

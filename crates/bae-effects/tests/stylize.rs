@@ -171,3 +171,97 @@ fn brush_strokes_run_along_their_angle() {
     let (_, down_right, down_left) = edge(&render(45.));
     assert!(down_right > down_left, "{down_right} {down_left}");
 }
+
+/// Which pixel each one is, is a normal distribution around it, as wide as measured in
+/// AE 26.2.1 (640×360, amounts of 5 to 200), and mirrored at the layer's edge.
+#[test]
+fn scatter_takes_whole_pixels_as_far_away_as_in_ae() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(640, 360);
+    let place = Pixels::new(rect, |x, y| {
+        [(x as f32 + 0.5) / 640., (y as f32 + 0.5) / 360., 0., 1.]
+    });
+    let jumps = |params: Vec<(u32, Value)>| {
+        let out = run(&gpu, F32, builtin("ADBE Scatter"), params, &place, rect, 1.);
+        let mut all = Vec::new();
+        for y in 0..360 {
+            for x in 0..640 {
+                let c = out.get(x, y);
+                assert_eq!(c[3], 1.0, "{x} {y}");
+                let from = [c[0] * 640. - 0.5, c[1] * 360. - 0.5];
+                let by = [from[0] - x as f32, from[1] - y as f32];
+                assert!(by.iter().all(|v| (v - v.round()).abs() < 0.01), "{by:?}");
+                all.push(([x, y], by.map(|v| f64::from(v.round()))));
+            }
+        }
+        all
+    };
+    let inside = |[x, y]: [i32; 2]| (90..550).contains(&x) && (90..270).contains(&y);
+    let width = |jumps: &[([i32; 2], [f64; 2])], axis: usize| {
+        let of: Vec<f64> = jumps
+            .iter()
+            .filter(|j| inside(j.0))
+            .map(|j| j.1[axis])
+            .collect();
+        let mean = of.iter().sum::<f64>() / of.len() as f64;
+        let square = of.iter().map(|v| (v - mean).powi(2)).sum::<f64>();
+        (mean, (square / of.len() as f64).sqrt())
+    };
+    for (amount, want) in [(5., 1.24), (20., 3.27), (80., 8.65), (200., 16.24)] {
+        let jumps = jumps(vec![(1, Value::Float(amount))]);
+        for axis in [0, 1] {
+            let (mean, wide) = width(&jumps, axis);
+            assert!(mean.abs() < want * 0.03, "{amount}: mean {mean}");
+            assert!((wide / want - 1.0).abs() < 0.03, "{amount}: {wide}");
+        }
+        // Beside the left edge as many come from further in as in AE.
+        let first: Vec<f64> = jumps
+            .iter()
+            .filter(|j| j.0[0] < 2)
+            .map(|j| j.1[0])
+            .collect();
+        let mean = first.iter().sum::<f64>() / first.len() as f64;
+        if amount == 80. {
+            assert!((5.2..6.6).contains(&mean), "at the edge {mean}");
+        }
+    }
+    for (grain, axis) in [(2, 0), (3, 1)] {
+        let jumps = jumps(vec![(1, Value::Float(80.)), (2, Value::Int(grain))]);
+        assert_eq!(width(&jumps, 1 - axis), (0.0, 0.0));
+        assert!((width(&jumps, axis).1 / 8.65 - 1.0).abs() < 0.03);
+    }
+}
+
+/// The same in every frame, unless "Randomize Every Frame" is on.
+#[test]
+fn scatter_changes_from_frame_to_frame_when_asked_to() {
+    use bae_effects::Standalone;
+    use bae_render::EffectParams;
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(32, 24);
+    let place = Pixels::new(rect, |x, y| [x as f32 / 32., y as f32 / 24., 0., 1.]);
+    let input = place.upload(&gpu, F32);
+    // (Projects from before it was a checkbox have a number there.)
+    for (random, value) in [
+        (false, Value::Bool(false)),
+        (true, Value::Bool(true)),
+        (true, Value::Float(1.)),
+    ] {
+        let inst = instance("ADBE Scatter", vec![(1, Value::Float(40.)), (3, value)]);
+        let mut target = Standalone::new(gpu.clone(), F32);
+        let mut draw = |seconds| {
+            let p = EffectParams {
+                time: bae_model::Time::from_seconds(seconds),
+                ..EffectParams::new(&inst)
+            };
+            let out = builtin("ADBE Scatter")
+                .render(&mut target, &p, &input, rect)
+                .unwrap();
+            target.finish().unwrap();
+            Pixels::download(&gpu, &out).data
+        };
+        assert_eq!(draw(0.) != draw(1.), random);
+        let effect = builtin("ADBE Scatter").effect();
+        assert_eq!(effect.varies_with_time(&EffectParams::new(&inst)), random);
+    }
+}

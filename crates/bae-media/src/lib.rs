@@ -49,6 +49,7 @@ pub mod apple;
 pub mod audio;
 mod audio_fx;
 mod cache;
+mod compact;
 pub mod component;
 pub mod conform;
 pub mod export;
@@ -66,12 +67,15 @@ mod movie_file;
 mod mp4;
 mod orientation;
 pub mod pcm;
+pub mod pictures;
 pub mod playback;
 mod prores;
 pub mod psd;
 pub mod quicktime;
 pub mod sequence;
+mod share;
 mod source;
+mod staging;
 pub mod still;
 pub mod time;
 pub mod timing;
@@ -86,10 +90,13 @@ mod yuv;
 use std::sync::Arc;
 
 pub use cache::{CacheStats, FrameCache, FrameKey, source_id_for};
+pub use compact::Part;
 pub use frame::{AlphaOutput, CpuFrame, FrameRequest, GpuFrame, PixelFormat, WORKING_FORMAT};
 pub use gpu::{MediaGpu, SourceTexture, YuvTextures};
 pub use item_sound::ItemSound;
-pub use library::{DEFAULT_OPEN_LIMIT, DecoderLimits, MediaLibrary, MediaLocation, SourceInfo};
+pub use library::{
+    DEFAULT_OPEN_LIMIT, DecoderLimits, MediaLibrary, MediaLocation, Soon, SourceInfo,
+};
 pub use memory::{GpuMemory, gpu_memory};
 pub use meta::{
     AlphaMode, AudioInfo, Chromaticities, ColorInfo, ColorPrimaries, ColorRange,

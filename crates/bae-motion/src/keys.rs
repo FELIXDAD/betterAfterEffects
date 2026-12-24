@@ -306,6 +306,36 @@ pub fn specs_with_edits(
     specs
 }
 
+/// Whether `attr` of `path` is Liquify's Distortion Mesh.
+fn is_liquify_mesh(stage: &bae_model::Stage, path: &PrimPath, attr: &str) -> bool {
+    const MESH: u32 = 14;
+    let effect = || stage.prim(path)?.value("match_name")?.as_str();
+    attr == param_attr(MESH) && effect() == Some("ADBE LIQUIFY")
+}
+
+/// A mesh nobody has pushed is an empty list, which nothing can be mixed with: the
+/// picture would stand still until the next keyframe. Among keyframes it is the grid
+/// of the others with nothing moved (columns, rows, spacing, corner, then the moves).
+fn fill_still_meshes(spec: &mut AttrSpec) {
+    const HEAD: usize = 5;
+    let empty = |v: &Value| matches!(v, Value::FloatList(v) if v.is_empty());
+    if !spec.keyframes.values().any(|k| empty(&k.value)) {
+        return;
+    }
+    let mut meshes = spec.keyframes.values().filter_map(|k| match &k.value {
+        Value::FloatList(v) if v.len() > HEAD => Some(v),
+        _ => None,
+    });
+    let Some(mut still) = meshes.next().cloned() else {
+        return;
+    };
+    still[HEAD..].fill(0.);
+    let keys = spec.keyframes.values_mut();
+    for key in keys.filter(|k| empty(&k.value)) {
+        key.value = Value::FloatList(still.clone());
+    }
+}
+
 fn set_value_at(
     stage: &bae_model::Stage,
     path: &PrimPath,
@@ -325,6 +355,9 @@ fn set_value_at(
         }
     } else {
         spec.value = Some(value);
+    }
+    if is_liquify_mesh(stage, path, attr) {
+        fill_still_meshes(spec);
     }
     refresh_auto(attr, spec);
 }
