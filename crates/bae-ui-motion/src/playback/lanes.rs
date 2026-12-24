@@ -328,7 +328,8 @@ impl Evaluate {
             let version = (self.scene.key.revision, comp_id(&self.scene.key.path));
             let first = shared.looked.lock().unwrap().first(version, time);
             if first && let Ok((_, comp, _)) = self.evaluate(stage, time) {
-                let resolution = self.scene.key.resolution;
+                let [x, y] = self.scene.key.resolution;
+                let resolution = bae_render::Resolution::Custom(x.min(y));
                 // (Backwards, or once around.)
                 let within = (time > now).then(|| time - now);
                 (self.engine.renderer).footage_ahead(&comp, resolution, within);

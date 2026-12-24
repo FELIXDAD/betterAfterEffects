@@ -10,7 +10,9 @@ use bae_media::{FrameCache, FrameRequest, MediaFormats, MediaLibrary, OpenOption
 use bae_model::{FrameRate, PrimPath, Value};
 use bae_render::export::{ExportFormat, ExportJob, ExportSettings, export_frames};
 use bae_render::fixture::{SceneBuilder, write_label_png};
-use bae_render::{AnimEvaluator, ExportedFrame, RenderRequest, Renderer, Resolution};
+use bae_render::{
+    AnimEvaluator, CompEvaluator, ExportedFrame, LayerContent, RenderRequest, Renderer, Resolution,
+};
 
 const FPS: FrameRate = FrameRate::FPS_30;
 
@@ -85,6 +87,18 @@ fn pictures_and_movies_are_decoded_before_their_first_frame() {
         scene.set(&layer, "in_point", time(shows)).unwrap();
     }
 
+    // The files as the renderer hears of them.
+    let shown = AnimEvaluator::new(None)
+        .evaluate(scene.stage(), &main, FPS.frame_to_time(12))
+        .unwrap();
+    let LayerContent::Comp(inner) = &shown.layers[0].content else {
+        panic!("a comp");
+    };
+    let [still, movie] = [0, 1].map(|i| match &inner.layers[i].content {
+        LayerContent::Footage(footage) => footage.file.clone().unwrap(),
+        other => panic!("{other:?}"),
+    });
+
     for resolution in [Resolution::Full, Resolution::Half] {
         let library = Arc::new(MediaLibrary::new(
             MediaFormats::builtin(),
@@ -123,10 +137,14 @@ fn pictures_and_movies_are_decoded_before_their_first_frame() {
                 }
                 looked = true;
                 let started = Instant::now();
-                let ready = || decoded(&still, 0, compact) && decoded(&movie, 3, moving);
-                while !ready() {
-                    let waited = started.elapsed();
-                    assert!(waited < Duration::from_secs(30), "at {resolution:?}");
+                let ready = || (decoded(&still, 0, compact), decoded(&movie, 3, moving));
+                while ready() != (true, true) {
+                    assert!(
+                        started.elapsed() < Duration::from_secs(20),
+                        "picture and movie are ready: {:?} at {resolution:?}; {:?}",
+                        ready(),
+                        library.cache().stats()
+                    );
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 assert!(
