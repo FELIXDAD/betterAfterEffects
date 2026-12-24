@@ -282,6 +282,22 @@ fn settings_of_texts() {
     ];
     expected.sort();
     assert_eq!(found, expected);
+    // A variable font has a name where it is on its axes; without one it is as it comes.
+    let copied = read_native(&native(&setup, &art.join("|"))).unwrap();
+    let placed = |name: Option<&str>| {
+        let (mut copied, mut asked) = (copied.clone(), Vec::new());
+        copied.place_on_axes(&mut |font, axes| {
+            asked.push((font.to_owned(), axes.to_vec()));
+            name.map(Into::into)
+        });
+        assert_eq!(asked, [("Bahnschrift".to_owned(), vec![700.0, 100.0])]);
+        let told = copied.doc.unlike.iter().any(|u| u.what == TextAxes);
+        (copied.fonts(), told)
+    };
+    let fonts = |name: &str| ["ArialMT", name].map(String::from).into();
+    let bold = "Bahnschrift-Bold";
+    assert_eq!(placed(Some(bold)), (fonts(bold), false));
+    assert_eq!(placed(None), (fonts("Bahnschrift"), true));
     // An object that texts in boxes run around: no matter where there are none.
     let around = format!(
         "{RED}|{SQUARE}|f|%_/ArtDictionary :|%_/XMLUID : (Ball) ; (AI10_ArtUID) ,|\

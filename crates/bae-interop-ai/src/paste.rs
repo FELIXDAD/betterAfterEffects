@@ -7,7 +7,7 @@
 //! (each object by its own artboard); else, and where another program copied, the whole keeps
 //! its arrangement around the middle of the comp, 1 pt = 1 px.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use bae_model::{AttrSpec, PrimPath, PrimSpec, PrimTree, PrimType, Stage, Value};
@@ -326,6 +326,48 @@ impl Copied {
         let layers = self.doc.artboards.iter().flat_map(|a| &a.layers);
         layers.for_each(|l| add(&l.items, &mut out));
         out
+    }
+
+    /// Asks `name` for the font of each text that is variable and has a place on its axes, given
+    /// in the font's order: the name that font has there. With `None` it is the font as it is.
+    pub fn place_on_axes(&mut self, name: &mut dyn FnMut(&str, &[f32]) -> Option<String>) {
+        let mut as_it_is = false;
+        let mut names = BTreeMap::new();
+        let mut of = |font: &mut String| {
+            let Some((plain, axes)) = bae_interop_ae::font_on_axes(font) else {
+                return;
+            };
+            let found = names
+                .entry(font.clone())
+                .or_insert_with(|| name(plain, &axes));
+            as_it_is |= found.is_none();
+            *font = found.clone().unwrap_or_else(|| plain.to_owned());
+        };
+        let layers = self.doc.artboards.iter_mut().flat_map(|a| &mut a.layers);
+        layers.for_each(|l| each_font(&mut l.items, &mut of));
+        if !as_it_is {
+            let known = |u: &Unlike| u.what != Difference::TextAxes;
+            self.doc.unlike.retain(known);
+        }
+    }
+}
+
+fn each_font(items: &mut [AiItem], run: &mut dyn FnMut(&mut String)) {
+    for item in items {
+        match item {
+            AiItem::Group(g) => {
+                each_font(&mut g.items, run);
+                g.mask.iter_mut().for_each(|m| each_font(&mut m.items, run));
+            }
+            AiItem::Text(t) => {
+                run(&mut t.font);
+                if let Some(d) = &mut t.document {
+                    run(&mut d.style.font);
+                    d.runs.iter_mut().for_each(|r| run(&mut r.style.font));
+                }
+            }
+            _ => {}
+        }
     }
 }
 
