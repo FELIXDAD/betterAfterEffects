@@ -1056,6 +1056,11 @@ impl MeshPipelines {
                 }
             })
             .collect();
+        // Poses of a model that was at this place before. (Their own places
+        // in the list are known to who draws now: none goes.)
+        for pose in self.poses.iter_mut().filter(|p| p.model == key) {
+            pose.model = 0;
+        }
         self.models.insert(
             key,
             GpuModel {
