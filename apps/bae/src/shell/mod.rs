@@ -4253,9 +4253,29 @@ fn feed_event(
     }
     let before = state.egui_input().events.len();
     // egui reads the clipboard itself when a paste shortcut is pressed.
-    let alone = may_paste(event).then(clipboard::alone);
-    let response = state.on_window_event(window, event);
-    drop(alone);
+    #[cfg(not(windows))]
+    let reads = may_paste(event);
+    #[cfg(windows)]
+    let reads = may_paste(event)
+        && matches!(event, WindowEvent::KeyboardInput { event: key, .. }
+            if win_keys::pastes(held.now, (&key.logical_key, key.physical_key)));
+    // What Illustrator copied may be on its way (`artwork::Clipboard::window`): the window does not
+    // stand still for its text, which only a text field wants. `restore_paste` has the key.
+    #[cfg(windows)]
+    let skips = reads && !typing && clipboard::busy();
+    #[cfg(not(windows))]
+    let skips = false;
+    let response = if skips {
+        egui_winit::EventResponse {
+            consumed: true,
+            repaint: true,
+        }
+    } else {
+        let alone = reads.then(clipboard::alone);
+        let response = state.on_window_event(window, event);
+        drop(alone);
+        response
+    };
     // (In a text field there is nothing to paste where the clipboard has no text.)
     #[cfg(windows)]
     if !typing
@@ -4580,6 +4600,11 @@ impl ApplicationHandler<UserEvent> for Shell {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if let WindowEvent::Focused(front) = event
+            && let Some(session) = self.app.resource::<bae_ui_motion::SharedSession>()
+        {
+            session.lock().artwork.window(front);
+        }
         // During a Windows sizing loop several WM_SIZE/WM_PAINT pairs can
         // arrive before about_to_wait. A frame for the previous size cannot
         // satisfy the next paint, even though all viewports draw together.

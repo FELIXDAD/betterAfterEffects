@@ -18,6 +18,7 @@ python tools/windows/run_all.py path/to/bae.exe out paste_keys # 只跑一个
 | 文件 | 测什么 |
 | --- | --- |
 | `paste_keys.py` | 从欢迎页打开 `.aep`，粘贴 Illustrator 复制的图形：焦点在各个面板、剪贴板里有没有文字、文字框里、读不出来的 |
+| `fetch_ahead.py` | Illustrator 现算数据要很久时：窗口到前面就先取好，取到一半按 Ctrl+V 接着等同一份，路过不取 |
 | `bae_window.py` | 公用部分，不是测试 |
 | `run_all.py` | 总入口 |
 
