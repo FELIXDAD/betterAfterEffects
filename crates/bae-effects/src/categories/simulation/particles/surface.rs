@@ -70,8 +70,6 @@ pub(super) fn frame(
             Some(camera) => through(camera),
             None => projection::particle_world_projection(size, |id| scene.p.f(id)),
         })
-    } else if kind == Kind::Shatter {
-        comp_view::camera(scene.p.p).map(through)
     } else {
         view.and_then(|s| {
             let camera = s.camera?;
@@ -91,16 +89,8 @@ pub(super) fn frame(
         && let Some(light) = view.layer_light
     {
         // (From the layer's corner.)
-        let xy = match comp_view::first_light(scene.p.p) {
-            // For these the layer is in the comp's middle, as for the camera.
-            Some((at, _)) if matches!(kind, Kind::Cards | Kind::Shatter) => {
-                at.truncate() + size * 0.5
-            }
-            _ => {
-                let at = light.position().truncate();
-                view.placement.inverse().transform_point2(at) - origin
-            }
-        };
+        let at = light.position().truncate();
+        let xy = view.placement.inverse().transform_point2(at) - origin;
         u.f32s(
             176,
             &[
@@ -166,10 +156,9 @@ pub(super) fn composite(
         _ => (0., 1),
     };
     let format = target.format();
-    let force_guides = kind == Kind::Shatter && p.popup(2) >= 4;
     // (In 8 and 16 bpc the result is whole levels.)
     let as_it_is = overlay.texture.format() == format && p.p.store() == Store::All;
-    if original == 0. && mode == 1 && as_it_is && !force_guides {
+    if original == 0. && mode == 1 && as_it_is {
         return Ok(overlay.clone());
     }
     let rt = gpu::runtime(target.gpu());
@@ -335,26 +324,6 @@ pub(super) fn composite(
                 ],
             )
             .f32(92, 2.);
-    }
-    if force_guides {
-        let scale = p.p.scale as f32;
-        for (index, id) in [24u32, 32].into_iter().enumerate() {
-            let default_x = if index == 0 { 0.5 } else { 0.75 };
-            let center = p.p.point(id).map(|v| v.map(|x| x as f32)).unwrap_or([
-                scene.origin[0] + scene.size[0] * default_x,
-                scene.origin[1] + scene.size[1] * 0.5,
-            ]);
-            let radius = p.f(id + 4).powi(2) - p.f(id + 2).powi(2);
-            u.f32s(
-                32 + index * 16,
-                &[
-                    center[0] * scale - roi.x0 as f32,
-                    center[1] * scale - roi.y0 as f32,
-                    radius.max(0.).sqrt() as f32 * scene.size[0] * scale,
-                    1.,
-                ],
-            );
-        }
     }
     let out = target.allocate(roi, input.pixel_scale)?;
     let offset = rt.uniform(&u.bytes);

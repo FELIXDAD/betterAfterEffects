@@ -46,7 +46,6 @@ const SNOW = 3u;
 const BUBBLES = 4u;
 const FOAM=15u;
 const DRIZZLE = 5u;
-const SHATTER = 9u;
 const CARDS = 10u;
 const PLAYGROUND=11u;
 const MERCURY=13u;

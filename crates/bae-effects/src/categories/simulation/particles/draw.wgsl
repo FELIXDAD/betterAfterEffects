@@ -56,14 +56,6 @@ fn advance_drizzle(@builtin(global_invocation_id) tid: vec3u) {
     sprites[tid.x] = sprite(at, vec2f(r), 0., 11., vec4f(age * (1.-age), f(3) / 360., r, select(0., 1., there)));
 }
 
-@compute @workgroup_size(128)
-fn advance_tiles(@builtin(global_invocation_id) tid: vec3u) {
-    if tid.x >= frame.count {
-        return;
-    }
-    sprites[tid.x] = tiles(frame.first_interval.first_id + tid.x, frame.timing.x);
-}
-
 struct Vary {
     @builtin(position) pos: vec4f, @location(0) local: vec2f, @location(1) uv: vec2f,
     @location(2) @interpolate(flat) brush: vec2f, @location(3) @interpolate(flat) color: vec4f,
@@ -97,20 +89,7 @@ fn fragment(v: Vary) -> @location(0) vec4f {
         return vec4f(weight * weight * mix(1., weight, c.r) * alpha);
     }
     let aa = clamp(dot(abs(v.local) / max(.001, r), fwidth(v.local)), .02, .65);
-    if kind == u32(TRIANGLE) && v.local.x + v.local.y>0. {
-        discard;
-    }
-    let irregular_piece=cfg.kind==SHATTER && irregular(u32(f(6)));
-    if irregular_piece {
-        if any(v.uv<vec2f(0.))||any(v.uv>=vec2f(1.)){discard;}
-        let edge=fracture_distance(v.uv,v.origin);
-        if edge<0.{discard;}
-        if kind==u32(WIRE){alpha*=1.-smoothstep(.025,.11,edge);}
-    }
-    if kind == u32(WIRE) && !irregular_piece {
-        alpha *= smoothstep(.83, 1., max(abs(v.local.x), abs(v.local.y)));
-    }
-    if kind != u32(TILE) && kind != u32(TRIANGLE) && kind != u32(WIRE) {
+    if kind != u32(TILE) {
         var radius = 1.;
         if kind == u32(STAR) {
             radius = .5 + .5 * cos(5.*atan2(v.local.y, v.local.x));
@@ -161,13 +140,6 @@ fn fragment(v: Vary) -> @location(0) vec4f {
             sample_color = straight(map_at(map0, 0u, uv));
         }
         case 3u: {sample_color = straight(map_at(map1,1u,uv));}
-        case 4u: {
-            sample_color = straight(map_at(map2, 2u, uv));
-        }
-        case 5u: {
-            sample_color = straight(map_at(map3, 3u, uv));
-        }
-        case 6u: {sample_color=straight(textureLoad(side_map,vec2i(clamp(uv,vec2f(0.),vec2f(.999999))*frame.side_size.xy),0));}
         default: {}
     }
     alpha = clamp(alpha * sample_color.a, 0., 1.);

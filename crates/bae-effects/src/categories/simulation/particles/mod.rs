@@ -2,6 +2,7 @@
 mod balls;
 mod cards;
 mod catalog;
+mod custom;
 mod emission;
 mod engine;
 pub(crate) mod glue;
@@ -9,7 +10,9 @@ mod hair;
 mod pieces;
 pub(crate) mod projection;
 pub(crate) use engine::{Engine, prewarm};
+mod patterns;
 mod scatter;
+mod shatter;
 mod solid;
 mod surface;
 mod water;
@@ -257,6 +260,11 @@ impl Effect for Simulation {
         self.kind != Kind::Scatter
     }
 
+    /// Shatter's custom map is read back once.
+    fn traces_inputs(&self) -> bool {
+        self.kind == Kind::Shatter
+    }
+
     fn integrated_parameters(&self) -> &'static [u32] {
         match self.kind {
             Kind::Classic => &[2, 3],
@@ -277,6 +285,7 @@ impl Effect for Simulation {
             Kind::Systems => &[4],
             Kind::Mercury => &[3],
             Kind::Playground => &[101],
+            Kind::Shatter => shatter::OVER_TIME,
             _ => &[],
         }
     }
@@ -291,6 +300,8 @@ impl Effect for Simulation {
             Kind::Mercury => max_lifetime(v, 7),
             // The cannon keeps every particle: the whole emission so far.
             Kind::Playground => t.max(0.),
+            // Every step of what it goes through.
+            Kind::Shatter => return shatter::times(t),
             _ => return Vec::new(),
         };
         let fps = p.frame_rate.as_f64();
@@ -353,10 +364,15 @@ impl<'a> Scene<'a> {
 
     /// The value of the point `id`, from the corner of the layer in its pixels.
     fn point(&self, id: u32) -> glam::DVec2 {
+        self.point_of(self.p, id)
+    }
+
+    /// [`Self::point`] as `p` has it, at another time.
+    fn point_of(&self, p: Params<'_>, id: u32) -> glam::DVec2 {
         let size = glam::DVec2::from_array(self.size.map(f64::from));
-        match (self.p.p.point(id), self.p.value(id)) {
-            (Some(at), _) => {
-                glam::DVec2::from_array(at) - glam::DVec2::from_array(self.origin.map(f64::from))
+        match (p.raw(id), p.value(id)) {
+            (Some(Value::Vec2([x, y]) | Value::Vec3([x, y, _])), _) => {
+                glam::DVec2::new(*x, *y) - glam::DVec2::from_array(self.origin.map(f64::from))
             }
             // (A default is for a layer of 640 by 360.)
             (None, Some(Value::Vec2([x, y]))) => {
@@ -539,7 +555,7 @@ impl<'a> Scene<'a> {
             | Kind::Scatter => 0.,
 
             Kind::Mercury | Kind::Wave | Kind::Foam | Kind::Caustics => 0.,
-            Kind::Ball | Kind::Stars | Kind::Polly | Kind::Hair | Kind::Cards => 0.,
+            Kind::Ball | Kind::Stars | Kind::Polly | Kind::Hair | Kind::Cards | Kind::Shatter => 0.,
             // The grid and the exploded layer; the cannon's births are intervals.
             Kind::Playground => {
                 let grid = f(134).round() * f(135).round();
@@ -552,11 +568,6 @@ impl<'a> Scene<'a> {
             }
             Kind::Rain | Kind::Snow => f(1),
             Kind::Bubbles => f(1),
-            Kind::Shatter => {
-                let spacing = self.size[0] as f64 / f(10).max(1.);
-                let columns = f(10).ceil() + if f(6) == 3. { 1. } else { 0. };
-                columns * (self.size[1] as f64 / spacing).ceil() * if f(6) >= 19. { 2. } else { 1. }
-            }
         };
         n.ceil() as u32
     }
@@ -630,6 +641,15 @@ impl Simulation {
                     .and_then(|s| target.effect_mask(s))
                     .cloned(),
             );
+        }
+        if self.kind == Kind::Shatter {
+            let rt = crate::gpu::runtime(target.gpu());
+            let shatters = &engine::Engine::get(&rt)?.shatters;
+            let drawn = shatter::render(target, &scene, &input, &maps, out, shatters)?;
+            return match params.store() {
+                Store::All => Ok(drawn),
+                how => common::stored(target, &drawn, how),
+            };
         }
         if self.kind == Kind::Cards {
             let rt = crate::gpu::runtime(target.gpu());

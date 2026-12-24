@@ -7,12 +7,13 @@ const SPRITE_BYTES: u64 = 64;
 const LABEL: &str = "bae.effects.particles";
 
 pub(crate) struct Engine {
-    advance: [wgpu::ComputePipeline; 6],
+    advance: [wgpu::ComputePipeline; 5],
     draw: [wgpu::RenderPipeline; 4],
     scratch: wgpu::Buffer,
     unused_intervals: wgpu::Buffer,
     pub(super) solids: super::solid::Solids,
     pub(super) cards: super::cards::Cards,
+    pub(super) shatters: super::shatter::Shatters,
 }
 
 fn buffer_entry(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
@@ -103,7 +104,6 @@ impl Engine {
             bae_gpu::wgsl!("motion.wgsl"),
             bae_gpu::wgsl!("sprites.wgsl"),
             bae_gpu::wgsl!("foam.wgsl"),
-            bae_gpu::wgsl!("tiles.wgsl"),
             bae_gpu::wgsl!(concat!(env!("OUT_DIR"), "/playground_slots.wgsl")),
             bae_gpu::wgsl!("playground.wgsl"),
             bae_gpu::wgsl!("surfaces.wgsl"),
@@ -156,7 +156,6 @@ impl Engine {
             "advance_emitter",
             "advance_weather",
             "advance_drizzle",
-            "advance_tiles",
             "advance_mercury",
             "advance_playground",
         ]
@@ -251,6 +250,7 @@ impl Engine {
             }),
             solids: Default::default(),
             cards: Default::default(),
+            shatters: Default::default(),
             scratch: storage(
                 device,
                 (device.limits().max_storage_buffer_binding_size / SPRITE_BYTES)
@@ -285,6 +285,7 @@ pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<
     let engine = Engine::get(rt)?;
     engine.solids.prewarm(&rt.device)?;
     super::cards::prewarm(rt, &engine.cards)?;
+    engine.shatters.prewarm(rt)?;
     super::balls::cells(rt)?;
     surface::composite_kernel(rt, format)?;
     super::scatter::prewarm(rt, format)?;
@@ -315,9 +316,9 @@ pub(super) fn render(
         Kind::World | Kind::Systems | Kind::Classic | Kind::ClassicLe => 0,
         Kind::Rain | Kind::Snow | Kind::Bubbles => 1,
         Kind::Drizzle | Kind::Foam => 2,
-        Kind::Mercury => 4,
-        Kind::Playground => 5,
-        _ => 3,
+        Kind::Mercury => 3,
+        // Particle Playground: the others are drawn elsewhere.
+        _ => 4,
     };
     let mut batches = super::emission::batches(kind, scene);
     let old_last = matches!(
