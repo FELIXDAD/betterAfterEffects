@@ -70,7 +70,7 @@
 
 Checkbox Control（960）和 Slider Control（342）只有参数，已一致。
 
-之后：IDentifier（AE 的选择记录要在界面里选一次才能知道格式）→ CycoreFX 其余效果 → 文档里写着近似的 CC PS Classic、CC Rain、CC Snow → 其余有偏差和没对照过的效果。
+之后：IDentifier（AE 的选择记录要在界面里选一次才能知道格式）→ CycoreFX 其余效果 → 其余有偏差和没对照过的效果。
 
 BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓；其余 7 个按常用程度依次补上：Camera-Shake Deblur、PS Arbitrary Map、Reshape、Smear、Inner/Outer Key、HDR Compander、HDR Highlight Compression。
 
@@ -388,6 +388,8 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC Hair | `CC Hair` | Rust | 每根头发长在哪里是随机的，和 AE 不同；根数、长短、粗细、被贴图压倒的方向、下垂、颜色、高光都按 AE 的插件量出来，21 种设置对过图：盖住的面积相差 5 个百分点以内，平均颜色相差一般 2 级以内（高光多的最多 13 级）。每帧 4K 5 毫秒（插件 369 到 468），1080p 4 毫秒（插件 113）（M6）。以前没有长满头发，原图还露在下面，平均差 114.17 级 |
 | CC Mr. Mercury | `CC Mr. Mercury` | Rust | 随机数和 AE 不同，每滴的位置不一样；大小、数量、速度、重力、阻力、怎么连成一片、折射和光照都按 AE 的插件量出来，12 种动画逐个对过图。盖住的面积：默认参数 AE 21.9%，我们 20.6%；另外 6 组相差 0.1 到 3 个百分点。第 2 秒时每帧 4K 12 毫秒（插件 1400）（M6）。生产点移动时的 Jet 没有对过 |
 | CC Particle Systems II | `CC Particle Systems II` | Rust | 随机数和 AE 不同，每个粒子的位置不一样；9 种动画、17 种粒子、大小、不透明度和颜色的变化、重力、阻力都按 AE 的插件量出来，30 多种设置对过图。盖住的面积一般相差 3 个百分点以内。第 2 秒时每帧 4K 2.4 毫秒（插件 18 到 24）（M6）。以前平均差 131.81 级 |
+| CC PS Classic（已过时） | `CC PS Classic` | Rust | 随机数和 AE 不同，每个粒子的位置不一样；17 种动画逐个和 AE 的插件对过图，盖住的面积相差 13% 以内（Rain Drops 按 8 个时刻平均）。每帧 4K 4.5 毫秒（插件 118）（M6） |
+| CC PS LE Classic（已过时） | `CC PS LE Classic` | Rust | 同上，21 种动画；盖住的面积相差 13% 以内。每帧 4K 3.3 毫秒（插件 14）（M6） |
 | CC Particle World | `CC Particle World` | Rust（装了 AE 时控件用 AE 的插件，画面由 BAE 画） | 随机数和 AE 不同，每个粒子的位置不一样；11 种动画、22 种粒子、贴图、重力、阻力、地面、镜头、雾、光、不透明度贴图都按 AE 的插件量出来，60 多种设置对过图。盖住的面积和亮度一般相差一成以内，立体粒子的大小和明暗相差 1% 以内。每帧 4K 2.4 毫秒（插件 8.4）（M6）。以前平均差 50.06 级 |
 | CC Pixel Polly | `CC Pixel Polly` | Rust | 碎片的格子、重力、爆开的速度、旋转快慢、明暗和取色都按 AE 的插件量出来，11 种设置对过图；随机数和 AE 不同，每一片飞的方向、转法不一样。没有随机的部分（只有重力）和插件平均差 0.05 到 0.4 级。爆开时每帧 4K 3.8 毫秒（插件 243），1080p 1.5 毫秒（插件 63）（M6）。以前碎片只有一半大，重力只有四分之一，平均差 48.16 级 |
 | CC Rainfall | `CSRainfall` | Rust | 随机数和 AE 不同，每一滴的位置不一样；多少、远近、长短、粗细、风、扩散、地面、颜色都按 AE 的插件量出来，15 种设置对过图。雨很淡时（默认设置）整体比 AE 亮 0.5 级。每帧 4K 2 毫秒（插件 13）（M6）。以前平均差 5.45 级 |
@@ -718,6 +720,11 @@ AE 26.2.1 量出来的（16 位 coords 输入，四边形一个梯形、一个�
 - **CC Burn Film**
   - 中心的洞半径 0.0108 × Burn% × 对角线，最多挡掉一半；它扩到的地方，烧斑开始变黑。
   - 透过的光 x = 洞 × 各个烧斑的 e^(−快慢 × 已经烧了多久)，看见的是 (x − 0.2) / 0.8；低于 0.075 时开始变透明，到 0 时完全透明。
+- **CC PS LE Classic、CC PS Classic**
+  - CC Particle Systems II 的前身，两个是同一套动画；前者从 Producer 出生，后者铺满整个图层，落得也快。每秒 Birth Rate × 7600（7500）条线，或 × 103（187.5）个别的粒子（Rain Drops 5，Star Light 80）；老的盖在上面，不透明度从 Max Opacity 直线降到 0；取图层颜色的几种不看 Max Opacity。D 是图层对角线。
+  - 前 13 种动画画线（一帧里走过的那一段），后面的各有各的样子：球、圆盘、泡、星、水滴、透镜，半径随年龄正比变大，也乘 Turbulence。
+  - Turbulence 在每种动画里意思不同：Fire 是左右摆多宽（0.027 × D），Twirl 是每秒转 3.1 弧度，Fountain 是往上冲多快（0.48 × D），Viscouse 是阻力，Fractal 是各个方向差多少，Jet 是速度。
+  - 落下 0.12 × Gravity × D × 秒²，Fire、Bonfire、Bally、Smokish、Bubbly 往上。
 - **CC Glue Gun**
   - 和 CC Mr. Mercury 一样的一团一团。一团的影响是 (1 − (距离 / B)²)²，B = 0.002 × 对角线 × Stroke Width，再乘 Strength；加起来超过 0.25 的地方是胶。
   - 从图层第一帧起，每一帧从上一个位置直线走到下一个：分成 ⌊距离 × Density / 100⌋ 段（至少一段），每段开头一团，位置取整；第一帧多一团。Time Span 不是 0 时只要这么多秒以内的帧。
