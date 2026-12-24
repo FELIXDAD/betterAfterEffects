@@ -163,20 +163,20 @@ impl Trial {
             self.rounds.push(times);
         }
         let ms = (before + took).as_secs_f64() * 500.0;
-        let found = |at_once| Some(Found { at_once, ms });
-        if self.rounds.last().is_some_and(|t| *t >= PLAIN) || self.tried >= MOST_ROUNDS {
-            self.of = None;
-            return found(AtOnce::Many);
-        }
-        if self.rounds.len() < ROUNDS {
+        let last = self.rounds.last().copied().unwrap_or_default();
+        let (at_once, times) = if last >= PLAIN || self.tried >= MOST_ROUNDS {
+            (AtOnce::Many, last)
+        } else if self.rounds.len() < ROUNDS {
             return None;
-        }
+        } else {
+            self.rounds.sort_by(f64::total_cmp);
+            match self.rounds[ROUNDS / 2] {
+                times if times >= WORTH => (AtOnce::Two, times),
+                times => (AtOnce::One, times),
+            }
+        };
         self.of = None;
-        self.rounds.sort_by(f64::total_cmp);
-        found(match self.rounds[ROUNDS / 2] >= WORTH {
-            true => AtOnce::Two,
-            false => AtOnce::One,
-        })
+        Some(Found { at_once, ms, times })
     }
 
     /// The frame of `of` was rendered while the one after it was.
@@ -381,6 +381,7 @@ mod tests {
         let found = Found {
             at_once: AtOnce::One,
             ms: 10.0,
+            times: 1.0,
         };
         let [a, b] = ["/a/b", "/a/c"].map(|p| PrimPath::new(p).unwrap());
         let again = [50, 50, 11, 50, 50, 50].map(|ms| {

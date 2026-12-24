@@ -49,6 +49,9 @@ pub struct Found {
     pub at_once: AtOnce,
     /// How long a frame took alone, in milliseconds.
     pub ms: f64,
+    /// How many times the frames of one two at once were.
+    #[serde(default)]
+    pub times: f64,
 }
 
 impl Stored {
@@ -161,6 +164,7 @@ mod tests {
         let found = Found {
             at_once: AtOnce::One,
             ms: 69.5,
+            times: 1.08,
         };
         assert_eq!(next.several("S_Glow", "13.0, M6", 11), None);
         next.learn_several("S_Glow", "13.0, M6", 11, Some(found));

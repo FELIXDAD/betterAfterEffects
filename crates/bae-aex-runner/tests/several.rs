@@ -71,8 +71,8 @@ fn several_processes_are_for_plug_ins_they_make_faster() {
         (bae_aex::effect::FREE_ENV, "16000"),
     ]);
     let second = first.again();
-    for (installed, pays) in [(&first, false), (&second, true)] {
-        if pays {
+    for (installed, at_once) in [(&first, "One"), (&second, "Many")] {
+        if at_once == "Many" {
             std::fs::remove_file(&card).unwrap();
         }
         let before = installed.drew().len();
@@ -94,16 +94,16 @@ fn several_processes_are_for_plug_ins_they_make_faster() {
         // A second process starts, and then it takes a dozen frames.
         let known = (0..400).find(|n| {
             frame(*n);
-            found().contains("pays")
+            found().contains("at_once")
         });
-        let says = format!("\"pays\":{pays}");
-        assert!(found().contains(&says), "{pays}: {}", found());
+        let says = format!("\"at_once\":\"{at_once}\"");
+        assert!(found().contains(&says), "{at_once}: {}", found());
         let drew = installed.drew();
-        assert_eq!(processes(&drew[before..]), 2, "{pays}: {drew:?}");
+        assert_eq!(processes(&drew[before..]), 2, "{at_once}: {drew:?}");
         let after = known.unwrap() + 1;
         (after..after + 6).for_each(&mut frame);
         let drew = installed.drew();
-        if !pays {
+        if at_once == "One" {
             assert_eq!(processes(&drew[drew.len() - 6..]), 1, "{drew:?}");
         }
         assert!(bae_render::effect::take_effect_failures().is_empty());
