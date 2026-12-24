@@ -168,7 +168,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Black & White | `ADBE Black&White` | 声明式（逐像素） | 有对照 2 组，最大差 2 / 平均差 0.50（一致） |
 | Brightness & Contrast | `ADBE Brightness & Contrast 2` | 声明式（逐像素） | 有对照 5 组，最大差 1 / 平均差 0.03 |
 | Broadcast Colors | `ADBE Broadcast Colors` | 声明式（逐像素） | 有对照 16 组，最大差 255 / 平均差 0.19（有偏差） |
-| CC Color Neutralizer | `CS Color Neutralizer` | WGSL（装了 AE 时控件用 AE 的插件，画面由 BAE 画） | 和 AE 的插件平均差 0.1 级，最多 0.4 级（按 0 到 255 算）。每帧 4K 1.9 毫秒（插件 7.2）（M6）。没装 AE 时，挑“Unbalance”颜色不会自动去改滑块，滑块是 0 时直接按挑的颜色算。以前平均差 7.52 级 |
+| CC Color Neutralizer | `CS Color Neutralizer` | 声明式（逐像素） | 20 组随机参数和 AE 的插件比：8、16、32 位平均差都在 0.03 级以内。“View”的两种图示，曲线的位置差不到 1 像素。以前没装 AE 时平均差 7.52 |
 | CC Color Offset | `CC Color Offset` | 声明式（逐像素） | 20 组参数和 AE 的插件比：32 位一样；8 位平均差最多 2.3 级，差在颜色绕回 0 的那一点上。每帧 1080p 5.2 毫秒（插件 7.2），4K 7.1 毫秒（插件 15.0）（M6）。以前两组随机参数差 36、0 级 |
 | CC Kernel | `CS Kernel` | 声明式（计算） | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
 | CC Toner | `CC Toner` | 声明式（逐像素） | 两组参数各比一帧：平均差 0.79，0.0% 的像素差超过 16 级 |
@@ -726,9 +726,10 @@ AE 26.2.1 量出来的（16 位 coords 输入，四边形一个梯形、一个�
   - Scans 是 N 时共 N 遍，块的边长从 2^(N−1) 减半到 1，颜色是块左上角那个像素。每一排块花的时间一样：到 Completion 时一共画了 ⌈总排数 × Completion⌉ 排。
   - 不从空白开始时，底下先是边长 2^N 的块。Bilinear 在四个块的左上角之间直线过渡。
 - **CC Color Neutralizer**
-  - 每个区（暗、中、亮）给颜色加上 滑块/2 − 三个滑块之和/6（滑块 100 算 1），不改变平均值。区的比重按颜色的平均值 x 走 smoothstep：Black Point 到 0.5 从暗到中，0.5 到 White Point 从中到亮。
-  - Pinning：再乘 Φ(x / p) × Φ((1 − x) / p)，Φ(t) = 1 −（1 − t）³，t 到 1 为止，p 是 Pinning%。另两种 View 画的是 0.5 加上从黑到白每一处加了多少。
-  - 三个 Unbalance 颜色本身不影响画面：在 AE 里挑颜色时，插件去改滑块。
+  - 每个区（暗、中、亮）给颜色加上 滑块/2 − 三个滑块之和/6（滑块 100 算 1），不改变平均值。区的比重按颜色的平均值 x 走 smoothstep：Black Point 到正中从暗到中，正中到 White Point 从中到亮；正中是 Black Point 和 White Point 的一半。x 按 768 格的表取。
+  - Pinning：再乘 Φ(x / 正中 / 2p) × Φ((1 − x) /（1 − 正中）/ 2p)，Φ(t) = 1 −（1 − t）³，t 到 1 为止，p 是 Pinning%。8 位时先取整再加，舍去小数。
+  - 另两种 View 从上到下：从黑到白的渐变、校正后的渐变、校正后的中灰（各占六分之一），下半是曲线。
+  - 三个 Unbalance 颜色本身不影响画面：挑颜色时滑块设成（平均 − 这个通道）× 150，BAE 也这样设。
 - **CC Scatterize**
   - 每个像素是空间里的一点，绕图层的水平中线转：角度从左边的 Left Twist 直线变到右边的 Right Twist；眼睛离图层一个图层宽。
   - 一点落在四个像素之间，各占一份 w，不透明度是 w ×（1 − w/4），后画的盖住先画的，所以会有纹路。Scatter 把落点在横竖方向各移最多 2 × Scatter 个像素。

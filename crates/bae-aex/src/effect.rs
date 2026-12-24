@@ -1467,32 +1467,6 @@ pub(crate) struct Ours {
     pub plugin_too: bool,
 }
 
-/// BAE's own effect draws whatever the plug-in's is asked for.
-pub(crate) struct Instead(pub Arc<dyn Effect>);
-
-impl Effect for Instead {
-    fn def(&self) -> &EffectDef {
-        self.0.def()
-    }
-
-    fn resolve_alias(
-        &self,
-        instance: &bae_render::RenderEffect,
-    ) -> Option<(Arc<dyn Effect>, bae_render::RenderEffect)> {
-        Some((self.0.clone(), instance.clone()))
-    }
-
-    fn render(
-        &self,
-        ctx: &mut EncodeContext<'_>,
-        params: &EffectParams<'_>,
-        input: &GpuImage,
-        output_roi: IRect,
-    ) -> Result<GpuImage, RenderError> {
-        self.0.render(ctx, params, input, output_roi)
-    }
-}
-
 /// The plug-in draws after all, but not on the UI thread, which would wait for it: a
 /// frame without the effect, and then the next one elsewhere ([`Effect::may_wait`]).
 struct Elsewhere(EffectDef);
