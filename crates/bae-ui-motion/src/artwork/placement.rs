@@ -96,6 +96,9 @@ const MATTE: &str = "track_matte_layer";
 /// What shapes made of a text do not have from it, beside that.
 const KEPT: [&str; 3] = ["blend_mode", "track_matte", "enabled"];
 
+/// A wait longer than this is told in the log.
+const SLOW: Duration = Duration::from_millis(30);
+
 /// About how many prims one command makes: a millisecond or two.
 const PART: usize = 100;
 
@@ -134,6 +137,9 @@ pub struct Placement {
     begun: bool,
     /// How often it was worked on, and for how long; the longest time.
     turns: (u32, Duration, Duration),
+    /// When it was made, and first worked on: between the two, the window is busy.
+    made: Instant,
+    first: Option<Instant>,
 }
 
 impl fmt::Debug for Placement {
@@ -184,6 +190,8 @@ impl Placement {
             at: 0,
             begun: false,
             turns: Default::default(),
+            made: Instant::now(),
+            first: None,
         })
     }
 
@@ -296,11 +304,26 @@ impl Placement {
     }
 
     /// Runs commands until `longest` has passed or all are done. `true`: there are more, for
-    /// another time. What was made goes again if one fails.
-    pub fn work(&mut self, longest: Duration, session: &SharedSession, run: Run<'_>) -> bool {
+    /// another time. What was made goes again if one fails. `frame`: how long the window's last
+    /// one took.
+    pub fn work(
+        &mut self,
+        longest: Duration,
+        frame: Duration,
+        session: &SharedSession,
+        run: Run<'_>,
+    ) -> bool {
         let start = Instant::now();
-        if self.turns.0 == 0 {
+        if self.first.is_none() {
+            self.first = Some(start);
             session.lock().artwork.frames = Some((start, Duration::ZERO));
+            self.job.step("wait for the window");
+            if self.made.elapsed() >= SLOW {
+                tracing::info!(
+                    "the artwork waited {:.0?} for the window, whose last frame took {frame:.0?}",
+                    self.made.elapsed()
+                );
+            }
         }
         let more = self.turn(start + longest, run);
         let took = start.elapsed();
@@ -310,8 +333,11 @@ impl Placement {
             Ok(true) => return true,
             Ok(false) => {
                 let (turns, all, longest) = self.turns;
+                let between = self.first.map_or(Duration::ZERO, |f| f.elapsed());
+                let between = between.saturating_sub(all);
                 tracing::info!(
-                    "put into the comp in {turns} turns, {all:.0?} of work, {longest:.1?} at most"
+                    "put into the comp in {turns} turns, {all:.0?} of work, {longest:.1?} at most, \
+                     {between:.0?} between them"
                 );
                 self.job.step("paste");
                 let count = self.sheets.last().map_or(0, |s| s.paths.len());

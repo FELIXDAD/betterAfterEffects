@@ -80,6 +80,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "这台电脑的显卡驱动画不了这个效果，画面里没有它",
     ),
     (
+        "More than the {used} it draws at once: the others are left out",
+        "数量超过了一次能画的 {used} 个，多出来的没有画",
+    ),
+    (
         "GPU memory has no room for the pictures these settings ask for: only {used} are used",
         "这些设置需要的画面太多，显存放不下：只用了 {used} 幅",
     ),

@@ -375,10 +375,21 @@ pub fn command<'a>(subcommands: impl IntoIterator<Item = &'a CliSubcommand>) -> 
                 .help("Projects to open"),
         );
     for sub in subcommands {
-        cmd = cmd.subcommand(sub.to_command());
+        let mut sub = sub.to_command();
+        if sub.get_after_help().is_none() {
+            sub = sub.after_help(ENVIRONMENT);
+        }
+        cmd = cmd.subcommand(sub);
     }
-    cmd
+    cmd.after_help(ENVIRONMENT)
 }
+
+/// What `--help` says of the environment.
+const ENVIRONMENT: &str = if cfg!(windows) {
+    "Environment:\n  BAE_FONTS  Folders with more fonts, separated by `;`: BAE uses them without their being installed"
+} else {
+    "Environment:\n  BAE_FONTS  Folders with more fonts, separated by `:`: BAE uses them without their being installed"
+};
 
 /// Parses `args` (including the program name) against the registered subcommands.
 /// Whether `invocation` loads the installed plugins: the window and headless

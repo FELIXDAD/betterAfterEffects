@@ -105,7 +105,7 @@ impl AppModule for McpCliModule {
                     (project, None)
                 }
                 Some(path) => {
-                    let mut project = Project::open(path).map_err(|error| {
+                    let mut project = crate::model_cli::open_with_fonts(path).map_err(|error| {
                         anyhow::anyhow!(crate::file_error::describe_open(path, &error.into()))
                     })?;
                     // A shared folder with everyone's edits since its last

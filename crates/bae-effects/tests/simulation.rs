@@ -44,6 +44,78 @@ fn playground_grid_emits_with_the_cannon_off() {
     assert_eq!(pixels.get(32, 24), [0.; 4]);
 }
 
+/// Of more particles than an effect draws at once the others are left out, and it says so
+/// until there is room for all again: Particle Playground, and one of those on the GPU.
+#[test]
+fn particles_left_out_are_told() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(32, 18);
+    let input = test_image(rect).upload(&gpu, TextureFormat::Rgba16Float);
+    let drawn = |name: &str, set: Vec<(u32, f64)>, t: f64| {
+        let set = set.into_iter().map(|(id, v)| (id, Value::Float(v)));
+        let mut emit = instance(name, set.collect());
+        let path = format!("/comps/crowd/layers/{}/effects/fx", emit.effect.len());
+        emit.path = bae_model::PrimPath::new(&path).unwrap();
+        let params = EffectParams {
+            time: Time::from_seconds(t),
+            layer_bounds: rect,
+            ..EffectParams::new(&emit)
+        };
+        let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba16Float);
+        let fx = builtin(name);
+        fx.render(&mut target, &params, &input, rect).unwrap();
+        target.finish().unwrap();
+        bae_render::effect::most_drawn(&emit.path)
+    };
+    let grid = |across, down| vec![(103, 0.), (134, across), (135, down)];
+    let playground = |set| drawn("ADBE Playgnd", set, 0.1);
+    assert_eq!(playground(grid(1_001., 1_000.)), Some(1_000_000));
+    assert_eq!(playground(grid(20., 10.)), None);
+    // (4000 a second for each of the rate, in lines.)
+    let world = |rate| {
+        drawn(
+            "CC Particle World",
+            vec![(4, rate), (5, 1.), (23, 1.)],
+            0.02,
+        )
+    };
+    assert_eq!(world(30_000.), Some(2_000_000));
+    assert_eq!(world(2.), None);
+}
+
+/// The settings of the effects that may leave some out: at their highest they ask for more
+/// than two million, as they come for fewer.
+#[test]
+fn settings_tell_how_many_they_ask_for() {
+    use bae_model::ParamKind;
+    for name in [
+        "ADBE Playgnd",
+        "CC Hair",
+        "CC Mr. Mercury",
+        "CC PS Classic",
+        "CC PS LE Classic",
+        "CC Particle Systems II",
+        "CC Particle World",
+    ] {
+        let def = builtin(name).def();
+        let asked = |highest: bool| {
+            let value = |id| {
+                let p = def.params.iter().find(|p| p.id == id)?;
+                match &p.kind {
+                    ParamKind::Slider { valid_max, .. } if highest => Some(*valid_max),
+                    _ => p.default.as_ref()?.as_f64(),
+                }
+            };
+            bae_effects::things_asked(name, value).unwrap()
+        };
+        assert!(asked(true) > 2e6, "{name}: {}", asked(true));
+        // (Particle Playground's stay for ever.)
+        let usual = asked(false);
+        assert!(usual < 2e6 || name == "ADBE Playgnd", "{name}: {usual}");
+    }
+    assert_eq!(bae_effects::things_asked("APC Foam", |_| Some(1e9)), None);
+}
+
 /// Particle Playground as `set` has it at `t`, on a layer of 640 by 360 in a comp of 25 frames
 /// a second, with `map` on the layers that it asks for.
 fn playground(t: f64, set: Vec<(u32, Value)>, map: Option<Pixels>) -> Option<Pixels> {

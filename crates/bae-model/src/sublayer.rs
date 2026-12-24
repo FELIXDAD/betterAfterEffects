@@ -1518,7 +1518,8 @@ impl Sublayer {
             Op::SetAttr { path, attr, spec } => {
                 let empty = AttrSpec::default();
                 let new = spec.as_ref().unwrap_or(&empty);
-                let id = self.edit_attr(path, attr, |am| write_attr(am, new))?;
+                let had = self.attr(path, attr).unwrap_or(&empty);
+                let id = self.edit_attr(path, attr, |am| write_attr(am, had, new))?;
                 let old = self.mirror_attr(id, attr, |a| std::mem::replace(a, new.clone()));
                 Ok(Applied {
                     inverse: Op::SetAttr {
@@ -2203,13 +2204,33 @@ fn write_new_attr(am: &LoroMap, a: &AttrSpec) -> Result<()> {
     Ok(())
 }
 
-fn write_attr(am: &LoroMap, a: &AttrSpec) -> Result<()> {
-    set_json(am, K_VALUE, a.value.as_ref())?;
-    set_json(am, K_EXPR, a.expression.as_ref())?;
+/// Makes `new` of the attribute in `am`, which is `had` now. Only what is another is written:
+/// all that was ever written stays in the project's history, and with every keyframe written
+/// again for each edit of one, a script that sets 400 of them made 37 MB of one property. It
+/// also leaves alone what somebody else is changing at the same time.
+fn write_attr(am: &LoroMap, had: &AttrSpec, new: &AttrSpec) -> Result<()> {
+    let there = |key: &str| am.get(key).is_some();
+    if new.value.is_some() || there(K_VALUE) {
+        set_json(am, K_VALUE, new.value.as_ref())?;
+    }
+    if new.expression.is_some() || there(K_EXPR) {
+        set_json(am, K_EXPR, new.expression.as_ref())?;
+    }
     let keys = am.ensure_mergeable_map(K_KEYS)?;
-    keys.clear()?;
-    for (t, k) in &a.keyframes {
-        keys.insert(&time_key(*t), to_json(k))?;
+    // (By what the map has: also what this version cannot read goes.)
+    let gone: Vec<_> = (keys.keys())
+        .filter(|key| {
+            let time = key.parse().map(Time);
+            !time.is_ok_and(|t| new.keyframes.contains_key(&t) && time_key(t) == **key)
+        })
+        .collect();
+    for key in gone {
+        keys.delete(&key)?;
+    }
+    for (time, key) in &new.keyframes {
+        if had.keyframes.get(time) != Some(key) {
+            keys.insert(&time_key(*time), to_json(key))?;
+        }
     }
     Ok(())
 }
@@ -2721,6 +2742,55 @@ mod tests {
         assert!(!b.has_prim(&p("/comp/a")));
     }
 
+    /// A property written whole again and again, each time with one keyframe more or another
+    /// value of one, has each keyframe in the history as often as it changed.
+    #[test]
+    fn an_attribute_written_whole_adds_only_what_changed() {
+        let mut layer = Sublayer::new(SublayerId::root());
+        let path = PrimPath::new("/a").unwrap();
+        let make = Op::CreatePrim {
+            path: path.clone(),
+            specifier: Specifier::Def,
+            prim_type: None,
+            index: None,
+        };
+        layer.apply(&make).unwrap();
+        let mut spec = AttrSpec::default();
+        let write = |layer: &mut Sublayer, spec: &AttrSpec| {
+            let before = layer.doc.len_ops();
+            let op = Op::SetAttr {
+                path: path.clone(),
+                attr: "opacity".into(),
+                spec: (!spec.is_empty()).then(|| spec.clone()),
+            };
+            layer.apply(&op).unwrap();
+            layer.commit("edit");
+            layer.doc.len_ops() - before
+        };
+        let key = |v: f64| Keyframe::linear(Value::Float(v));
+        for n in 0..200 {
+            spec.keyframes.insert(Time(n), key(n as f64));
+            let written = write(&mut layer, &spec);
+            // (The first makes the maps.)
+            assert!(written == 1 || n == 0 && written < 6, "{n}: {written}");
+        }
+        assert_eq!(write(&mut layer, &spec), 0);
+        spec.keyframes.insert(Time(70), key(-1.0));
+        spec.keyframes.remove(&Time(71));
+        assert_eq!(write(&mut layer, &spec), 2);
+        spec.value = Some(Value::Float(3.0));
+        assert_eq!(write(&mut layer, &spec), 1);
+        let read = |layer: &Sublayer| {
+            let snapshot = layer.export_snapshot().unwrap();
+            let read = Sublayer::from_snapshot(SublayerId::root(), &snapshot).unwrap();
+            read.attr(&path, "opacity").cloned()
+        };
+        assert_eq!(read(&layer).as_ref(), Some(&spec));
+        // All of it gone again.
+        write(&mut layer, &AttrSpec::default());
+        assert_eq!(read(&layer), None);
+    }
+
     /// Three people make, delete, move, rename, reorder and edit prims, with
     /// names that meet, and get each other's edits now and then: every import
     /// leaves the mirror a rebuild would make, and says all that changed.
@@ -2778,11 +2848,18 @@ mod tests {
                         time: Time(next(3) as i64),
                         keyframe: Keyframe::linear(value),
                     },
-                    7 => Op::SetAttr {
-                        path,
-                        attr,
-                        spec: None,
-                    },
+                    7 => {
+                        let mut spec = AttrSpec {
+                            value: (next(3) == 0).then_some(value),
+                            ..Default::default()
+                        };
+                        for time in 0..next(4) {
+                            let key = Keyframe::linear(Value::Float(next(5) as f64));
+                            spec.keyframes.insert(Time(time as i64), key);
+                        }
+                        let spec = (!spec.is_empty()).then_some(spec);
+                        Op::SetAttr { path, attr, spec }
+                    }
                     8 => Op::SetPrimType {
                         path,
                         prim_type: [None, Some(PrimType::COMP)][next(2)].clone(),

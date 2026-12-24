@@ -181,6 +181,9 @@ pub(super) struct Swarm {
     born: u32,
     due: f64,
     shot: f64,
+    /// How many there was no room for ([`MOST`]). (Of a layer blown apart, and of what
+    /// bursts, only that there were any.)
+    pub left_out: u64,
 }
 
 /// The particles of the last pictures.
@@ -392,6 +395,7 @@ impl Field {
         let step = self.step as f32;
         for i in 0..count as usize {
             if swarm.particles.len() >= MOST {
+                swarm.left_out += count as u64 - i as u64;
                 return;
             }
             swarm.born = swarm.born.wrapping_add(1);
@@ -423,7 +427,9 @@ impl Field {
     fn put(&self, swarm: &mut Swarm, rules: &Rules, k: u32) {
         let g = &rules.grid;
         let count = u64::from(g.count[0]) * u64::from(g.count[1]);
-        if g.radius > 0. && swarm.particles.len() as u64 + count <= MOST as u64 {
+        if g.radius > 0. && swarm.particles.len() as u64 + count > MOST as u64 {
+            swarm.left_out += count;
+        } else if g.radius > 0. {
             let [r, gr, b] = g.color.map(|v| v as f32);
             for i in 0..count as u32 {
                 let place = [i % g.count[0], i / g.count[0]];
@@ -445,6 +451,7 @@ impl Field {
         {
             for low in pieces(*size, radius) {
                 if swarm.particles.len() >= MOST {
+                    swarm.left_out += 1;
                     return;
                 }
                 let color = map.mean(low, low.map(|v| v + 2. * radius), *size);
@@ -479,7 +486,9 @@ impl Field {
         let mut all = Vec::with_capacity(swarm.particles.len());
         let mut born = swarm.born;
         for p in &swarm.particles {
-            if !bursts(p) || all.len() >= MOST {
+            let bursts = bursts(p);
+            if !bursts || all.len() >= MOST {
+                swarm.left_out += u64::from(bursts);
                 all.push(*p);
                 continue;
             }

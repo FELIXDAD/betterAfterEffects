@@ -3453,3 +3453,77 @@ fn a_transform_comes_from_three_points() {
     assert_eq!(report.error, None);
     assert_eq!(report.result, json!(""));
 }
+
+/// A script that sets a keyframe on each of 400 frames, at once or one by one: the project has
+/// each about once, not all of them again for every one. And it is one step to undo.
+#[test]
+fn a_keyframe_on_every_frame_is_written_once() {
+    const START: &str = "var c = app.project.items.addComp('C', 1920, 1080, 1, 20, 30);
+        var l = c.layers.addShape();
+        var v = l.property('Contents').addProperty('ADBE Vector Group').property('Contents');
+        var s = v.addProperty('ADBE Vector Shape - Group');
+        c.layers.addText('0');";
+    const EACH: &str = "var c = app.project.item(1), l = c.layer(2), t = c.layer(1);
+        var P = l.property('Contents').property(1).property('Contents').property(1);
+        var T = l.property('Transform');
+        function shape(f) {
+          var V = [];
+          for (var k = 0; k < 60; k++) {
+            var a = k / 30 * Math.PI;
+            V.push([(200 + f) * Math.cos(a), 200 * Math.sin(a)]);
+          }
+          var s = new Shape();
+          s.vertices = V;
+          s.closed = true;
+          return s;
+        }
+        var of = {
+          path: [P.property('Path'), shape],
+          position: [T.property('Position'), function (f) { return [f * 3, 100 + f]; }],
+          opacity: [T.property('Opacity'), function (f) { return f % 100; }],
+          text: [t.property('Source Text'), function (f) { return new TextDocument('frame ' + f); }],
+        }[WHAT];
+        var times = [], values = [];
+        for (var f = 0; f < 400; f++) { times.push(f / 30); values.push(of[1](f)); }
+        if (ONCE) of[0].setValuesAtTimes(times, values);
+        else for (var f = 0; f < 400; f++) of[0].setValueAtTime(times[f], values[f]);
+        of[0].numKeys;";
+    let mut sizes = Vec::new();
+    for what in ["path", "position", "opacity", "text"] {
+        for once in [true, false] {
+            let mut fx = Fx::new();
+            fx.ok(START);
+            let trees = |fx: &Fx| {
+                let ids = fx.stage.layer_stack().to_vec();
+                let layers = ids.iter().filter_map(|id| fx.stage.sublayer(id));
+                layers.map(|l| l.to_trees()).collect::<Vec<_>>()
+            };
+            let size = |fx: &Fx| {
+                let ids = fx.stage.layer_stack().to_vec();
+                let layers = ids.iter().filter_map(|id| fx.stage.sublayer(id));
+                layers
+                    .map(|l| l.export_snapshot().unwrap().len())
+                    .sum::<usize>()
+            };
+            let (before, was) = (trees(&fx), size(&fx));
+            let start = std::time::Instant::now();
+            let source = EACH
+                .replace("WHAT", &format!("'{what}'"))
+                .replace("ONCE", if once { "true" } else { "false" });
+            assert_eq!(fx.ok(&source), json!(400.0), "{what}, {once}");
+            let took = start.elapsed();
+            let more = size(&fx) - was;
+            eprintln!("{what}, {once}: {more} bytes more, {took:.1?}");
+            sizes.push((what, once, more));
+            let after = trees(&fx);
+            fx.stage.undo(&fx.author).unwrap();
+            assert!(trees(&fx) == before, "{what}, {once}: undone");
+            fx.stage.redo(&fx.author).unwrap();
+            assert!(trees(&fx) == after, "{what}, {once}: done again");
+        }
+    }
+    assert!(
+        sizes.iter().all(|(.., more)| *more < 2_000_000),
+        "{sizes:?}"
+    );
+}
