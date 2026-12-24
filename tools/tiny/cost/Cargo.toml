@@ -1,0 +1,15 @@
+# What each function costs once the program is packed. Its own workspace.
+[package]
+name = "cost"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+
+[profile.release]
+debug = false
+strip = true
+panic = "abort"
+
+[workspace]

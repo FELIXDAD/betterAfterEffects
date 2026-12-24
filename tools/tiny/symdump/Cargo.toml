@@ -1,0 +1,18 @@
+# Lists every function and data symbol of a release build with its size.
+# Its own workspace: not part of BAE's dependency graph or lock file.
+[package]
+name = "symdump"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+object = { version = "0.37", default-features = false, features = ["read", "std"] }
+pdb2 = "0.9"
+rustc-demangle = "0.1"
+
+[profile.release]
+debug = false
+strip = true
+
+[workspace]

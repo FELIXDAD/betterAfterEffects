@@ -1,0 +1,61 @@
+# The size experiment's Windows builds (docs/experiments/tiny). Only on its own branch, when
+# the file that names the variant changes; one at a time.
+name: tiny
+
+on:
+  push:
+    branches: [exp/tiny-opus]
+    paths: ['tools/tiny/windows-variant.txt']
+
+concurrency:
+  group: tiny-opus
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          rustup toolchain install || rustup show
+          rustup component add llvm-tools rust-src
+          rustc -vV
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: tiny-${{ runner.os }}
+          cache-on-failure: true
+      - name: Tools
+        run: |
+          for t in symdump cost; do
+            (cd tools/tiny/$t && cargo build --release --target-dir "$RUNNER_TEMP/tools")
+          done
+      - name: Build
+        run: |
+          variant="$(head -1 tools/tiny/windows-variant.txt | tr -d '\r')"
+          echo "variant=$variant" >> "$GITHUB_ENV"
+          tools/tiny/build.sh "$variant"
+      - name: Map
+        run: |
+          out="target/tiny/$variant"; t="$(cygpath -u "$RUNNER_TEMP")/tools/release"
+          export PYTHONUTF8=1
+          "$t/symdump.exe" "$out/bae.exe" "$out/bae.pdb" > "$out/symbols.tsv"
+          "$t/cost.exe" "$out/bae.exe" "$out/symbols.tsv" "$out/cost.tsv"
+          python tools/tiny/sizemap.py "$out/symbols.tsv" > "$out/map.md"
+          python tools/tiny/squeeze.py "$out/bae.exe" | tee "$out/squeeze.md" | tee -a "$GITHUB_STEP_SUMMARY"
+          rm "$out/bae.pdb"
+          7z a -mx=3 -mmt=on "$out/merged.7z" "$out/merged.bc" > /dev/null && rm "$out/merged.bc"
+          ls -la "$out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tiny-${{ env.variant }}
+          path: target/tiny/${{ env.variant }}
+          retention-days: 5
+          compression-level: 3
