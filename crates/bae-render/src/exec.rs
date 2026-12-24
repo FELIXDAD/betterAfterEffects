@@ -555,6 +555,8 @@ pub(crate) fn execute(
     pool.set_most(None);
     pool.take_dropped();
     let mut dropped = 0;
+    // Views of images drawn with, which no other frame gets.
+    let mut once = Vec::new();
     crate::testing::note_frame_plan(crate::testing::FramePlan {
         steps: steps.len(),
         parts: steps.iter().filter(|s| !s.last).count(),
@@ -1276,6 +1278,7 @@ pub(crate) fn execute(
             in_parts = true;
         }
         if wait {
+            ctx.pipelines.forget_views(&mut once);
             submitter.wait()?;
             device
                 .poll(wgpu::PollType::wait_indefinitely())
@@ -1293,7 +1296,8 @@ pub(crate) fn execute(
             let u = &mut uses[id.index()];
             *u = u.saturating_sub(1);
             if *u == 0 {
-                outputs[id.index()] = None;
+                let image = outputs[id.index()].take();
+                once.extend(image.filter(|i| i.once).map(|i| i.view));
                 // The GPU has it until it has drawn with it.
                 dropped += plan.loose[id.index()];
                 ctx.mask_outs[id.index()] = None;
@@ -1331,6 +1335,7 @@ pub(crate) fn execute(
         gpu.flush_writes();
         gpu.queue().submit([encoder.finish()]);
     }
+    ctx.pipelines.forget_views(&mut once);
     ctx.pipelines.end_frame();
     // Buffers are larger than asked for: a test shall not miss what would not
     // fit in a larger frame.
