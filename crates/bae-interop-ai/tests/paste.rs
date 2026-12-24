@@ -1068,6 +1068,23 @@ fn symbols_are_read_without_the_pdf() {
     assert_eq!(points[2][0] - points[0][0], 40.0);
 }
 
+/// Both colours at the end, as an SVG can have it: the first one is all there is to see. (The data
+/// have the last one first.)
+#[test]
+fn gradients_with_all_colours_in_one_place() {
+    let list = "%AI5_BeginGradient: (End)|(End) 0 2 Bd|[|0 0 0 0 1 0 0 2 1 6 50 100 %_BS|\
+        0 0 0 0 0 0 1 2 1 6 50 99.995 %_BS|BD|%AI5_EndGradient";
+    let art = format!("{SQUARE}|Bb|1 (End) 0 0 0 1 1 0 0 1 0 0 1 Bg|100 0 0 -100 0 50 Xm|f|0 BB");
+    let copied = read_native(native(list, &art).as_bytes()).unwrap();
+    let Brush::Gradient(g) = &paths(&copied)[0].paints[0].brush else {
+        panic!("{:?}", copied.doc)
+    };
+    let blue: Vec<f32> = g.stops.iter().map(|s| s.color[2]).collect();
+    assert_eq!(blue, [1.0, 1.0, 0.0]);
+    let at: Vec<f32> = g.stops.iter().map(|s| s.offset).collect();
+    assert!(at[0] == 0.0 && at[1] > 0.99 && at[2] == 1.0, "{at:?}");
+}
+
 /// The highlight of a round gradient: as far from the middle as the data say, and turned and
 /// squeezed with its ellipse; also in a symbol. The numbers are Illustrator's, for a circle of 70
 /// with a highlight at (35, -20), made half as high and turned by 30 degrees.

@@ -605,6 +605,21 @@ impl Setup {
         if let Some(last) = ramp.stops.last() {
             add(last.at, color(last.ink, last.opacity));
         }
+        // No stop is before the one that is before it. All in one place, the first colour is on
+        // one side of that and the last on the other: said from the beginning on.
+        for i in 1..out.len() {
+            out[i].offset = out[i].offset.max(out[i - 1].offset);
+        }
+        if let [first, .., last] = out.as_slice()
+            && last.offset - first.offset < 1e-3
+            && first.offset > 0.0
+        {
+            let start = GradientStop {
+                offset: 0.0,
+                ..*first
+            };
+            out.insert(0, start);
+        }
         out
     }
 }
