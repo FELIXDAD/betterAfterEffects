@@ -195,10 +195,11 @@ fn a_texture_deleted_while_another_thread_waits_stays_for_the_gpu() {
         let (numbers, still_there) = watched(&gpu, texture(&gpu, READ, |n| n));
         let index = submit(&numbers, dispatches);
         let (sender, begun) = mpsc::channel();
-        let (waited, deleted, written, kept, others) = std::thread::scope(|scope| {
+        let (waited, deleted, kept, done, others) = std::thread::scope(|scope| {
+            let read = index.clone();
             let waiting = scope.spawn(move || {
                 sender.send(()).unwrap();
-                wait(index)
+                wait(read)
             });
             begun.recv().unwrap();
             std::thread::sleep(Duration::from_millis(20));
@@ -213,20 +214,24 @@ fn a_texture_deleted_while_another_thread_waits_stays_for_the_gpu() {
             let others = [(); 4].map(|()| texture(&gpu, "other", |n| !n));
             queue.submit([]);
             let kept = still_there();
-            let written = start.elapsed();
-            (waiting.join().unwrap(), deleted, written, kept, others)
+            // Where the GPU is done, this does not wait.
+            let done = device.poll(wgpu::PollType::Wait {
+                submission_index: Some(index),
+                timeout: Some(Duration::from_millis(5)),
+            });
+            (waiting.join().unwrap(), deleted, kept, done, others)
         });
         assert_eq!(results(), expected, "round {round}: {seen:?}");
         // Kept as long as the GPU read it, and no longer.
-        assert!(kept || written > waited, "round {round}: gone too early");
+        assert!(kept || done.is_ok(), "round {round}: gone too early");
         assert!(!still_there(), "round {round}: never let go");
         drop(others);
-        seen.push((waited, deleted, written));
+        seen.push((waited, deleted, kept));
     }
-    println!("{dispatches} dispatches; waited, deleted, others written: {seen:?}");
+    println!("{dispatches} dispatches; waited, deleted, still there: {seen:?}");
     // A busy machine can keep any thread waiting: once without is enough.
-    let during = seen.iter().filter(|(waited, deleted, written)| {
-        *waited > Duration::from_millis(100) && *deleted * 4 < *waited && written < waited
+    let during = seen.iter().filter(|(waited, deleted, kept)| {
+        *waited > Duration::from_millis(100) && *deleted * 4 < *waited && *kept
     });
     let during = during.count();
     assert!(during > 0, "each time as long as the GPU took: {seen:?}");
