@@ -13,7 +13,6 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
-use std::time::Instant;
 
 use bae_gpu::GpuContext;
 use bae_gpu::surface::{SurfaceColorPreference, SurfaceOptions, WindowSurface};
@@ -105,8 +104,7 @@ pub(super) struct Float {
     /// A text field had the keyboard in the window's last pass: its keys
     /// stay in it (otherwise the app's shortcuts hear them too).
     pub typing: bool,
-    /// Shift held as of the last modifier change, and when it last went up.
-    pub shift: (bool, Option<Instant>),
+    pub held: super::numpad::Held,
     #[cfg(target_os = "macos")]
     control_click: bool,
 }
@@ -522,7 +520,7 @@ fn make_window(
         info,
         builder: builder.clone(),
         typing: false,
-        shift: (false, None),
+        held: super::numpad::Held::default(),
         #[cfg(target_os = "macos")]
         control_click: false,
     })
