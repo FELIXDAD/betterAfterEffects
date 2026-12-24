@@ -1004,7 +1004,6 @@ impl Command for PasteLayers {
     const DESCRIPTION: &'static str = "Paste copied layers into a comp (above a layer, or on top), named like Duplicate; links between the pasted layers follow them, links to layers of another comp are dropped.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<LayersOutput, CommandError> {
-        tx.keep_ae_ids();
         tx.stage().require_prim(&p.comp)?;
         let folder = query::layers_folder(&p.comp);
         let start = p.above.as_ref().and_then(|above| {

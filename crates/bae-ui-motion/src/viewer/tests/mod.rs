@@ -437,31 +437,40 @@ impl H {
         }
     }
 
-    /// Waits for the font scan: the type tool places the insertion point by
-    /// the laid out text.
+    /// Waits for the font scan and the font menu's index, which uses the fonts
+    /// for a while: the type tool places the insertion point by the laid out
+    /// text, after a key pressed at once if it has to wait for the fonts.
     fn fonts(&self) {
         self.layout(&bae_model::TextDocument::new(
             "A",
             bae_motion::text::DEFAULT_FONT,
             12.,
         ));
+        shared_fonts(|| {
+            crate::ae_panels::character::font_menu::catalog().filter(|menu| menu.indexed())
+        });
     }
 
-    /// `doc` laid out as the viewer does (the shared fonts can be busy for a
-    /// moment: other tests lay out too).
+    /// `doc` laid out as the viewer does.
     fn layout(&self, doc: &bae_model::TextDocument) -> bae_text::TextLayout {
         crate::ae_panels::character::prewarm();
-        let start = std::time::Instant::now();
-        loop {
-            if let Some(l) = crate::ae_panels::character::hit_layout(doc) {
-                return l;
-            }
-            assert!(
-                start.elapsed() < std::time::Duration::from_secs(15),
-                "font scan"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(10));
+        shared_fonts(|| crate::ae_panels::character::hit_layout(doc))
+    }
+}
+
+/// What `read` gets from the shared fonts, which can be busy for a moment:
+/// other tests lay out text too.
+fn shared_fonts<T>(read: impl Fn() -> Option<T>) -> T {
+    let start = std::time::Instant::now();
+    loop {
+        if let Some(it) = read() {
+            return it;
         }
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(15),
+            "font scan"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }
 

@@ -244,6 +244,66 @@ fn parse_i32_base36(s: &str) -> Option<i32> {
     }
 }
 
+/// BAE patch: what the name of a mergeable map says, without making the IDs of all it is in:
+/// the map its outermost ancestor is in, when that is no root, and the keys from there to it,
+/// outermost first. `None`: another name, or more than `N` keys.
+#[allow(clippy::type_complexity)]
+pub fn mergeable_map_path<const N: usize>(
+    name: &str,
+) -> Option<(PeerID, Counter, [std::borrow::Cow<'_, str>; N], usize)> {
+    use std::borrow::Cow;
+    let mut rest = name.strip_prefix(MERGEABLE_NAMESPACE_PREFIX)?;
+    let base = find_first_mergeable_separator(rest)?;
+    let (peer, counter) = rest[..base].strip_prefix('@')?.split_once(':')?;
+    let (peer, counter) = (parse_u64_base36(peer)?, parse_i32_base36(counter)?);
+    rest = &rest[base + 1..];
+    let mut path = [const { Cow::Borrowed("") }; N];
+    let mut depth = 0;
+    loop {
+        let end = find_first_mergeable_separator(rest);
+        let key = &rest[..end.unwrap_or(rest.len())];
+        let plain = !key.bytes().any(|b| matches!(b, b'\\' | b'/' | 0));
+        *path.get_mut(depth)? = match plain {
+            true => Cow::Borrowed(key),
+            false => Cow::Owned(decode_mergeable_segment(key)?),
+        };
+        depth += 1;
+        match end {
+            Some(end) => rest = &rest[end + 1..],
+            None => return Some((peer, counter, path, depth)),
+        }
+    }
+}
+
+/// BAE patch: the live mergeable maps in one parent map, told by their markers like
+/// [`parse_mergeable_marker`] does, without making the parent's ID or the values.
+pub struct LiveMaps(u32);
+
+impl LiveMaps {
+    /// `parent`: the parent's ID as [`ContainerID::to_bytes`] writes it.
+    pub fn of(parent: &[u8]) -> Self {
+        let mut len = Vec::with_capacity(5);
+        leb128::write::unsigned(&mut len, parent.len() as u64).unwrap();
+        let crc = crc32_update(0xffff_ffff, MERGEABLE_MARKER_CRC_DOMAIN);
+        LiveMaps(crc32_update(crc32_update(crc, &len), parent))
+    }
+
+    /// Whether `value`, the bytes at `key`, makes a map there live.
+    pub fn has(&self, key: &str, value: &[u8]) -> bool {
+        let kind = ContainerType::Map.to_u8();
+        let Some([k, digest @ ..]) = value.strip_prefix(&MERGEABLE_MARKER_MAGIC) else {
+            return false;
+        };
+        if *k != kind || digest.len() != MERGEABLE_MARKER_DIGEST_LEN {
+            return false;
+        }
+        let mut len = [0; 10];
+        let n = leb128::write::unsigned(&mut &mut len[..], key.len() as u64).unwrap();
+        let crc = crc32_update(crc32_update(self.0, &len[..n]), key.as_bytes());
+        digest == marker_digest(crc32_update(crc, &[kind]))
+    }
+}
+
 fn parse_mergeable_base_parent(segment: &str) -> Option<ContainerID> {
     let mut chars = segment.chars();
     match chars.next()? {
@@ -628,7 +688,12 @@ fn mergeable_marker_crc24(parent: &ContainerID, key: &str, kind: ContainerType) 
     write_len_prefixed_segment(&mut tail, key.as_bytes());
     tail.push(kind.to_u8());
 
-    let crc = !crc32_update(state, &tail) & 0x00ff_ffff;
+    marker_digest(crc32_update(state, &tail))
+}
+
+/// The digest from the CRC register after all of it.
+fn marker_digest(state: u32) -> [u8; MERGEABLE_MARKER_DIGEST_LEN] {
+    let crc = !state & 0x00ff_ffff;
     [
         ((crc >> 16) & 0xff) as u8,
         ((crc >> 8) & 0xff) as u8,

@@ -51,6 +51,8 @@ use crate::prim::{PrimSpec, PrimTree, PrimType, Reference, Specifier};
 use crate::time::{Time, TimeRange};
 use crate::value::Value;
 
+mod stored;
+
 const TREE: &str = "prims";
 const K_NAME: &str = "name";
 const K_SPEC: &str = "spec";
@@ -93,26 +95,6 @@ impl std::fmt::Debug for SublayerMirror {
 
 #[derive(Clone, Debug)]
 struct Node {
-    path: PrimPath,
-    spec: PrimSpec,
-}
-
-/// Format of [`Sublayer::export_mirror`]: change it whenever the mirror, or
-/// how it is read from Loro (`rebuild`), changes, so older mirrors are not used.
-const MIRROR_FORMAT: u32 = 1;
-
-#[derive(serde::Serialize, serde::Deserialize)]
-struct MirrorFile {
-    format: u32,
-    /// The Loro version vector (encoded) the mirror shows.
-    version: Vec<u8>,
-    nodes: Vec<MirrorNode>,
-}
-
-#[derive(serde::Serialize, serde::Deserialize)]
-struct MirrorNode {
-    peer: u64,
-    counter: i32,
     path: PrimPath,
     spec: PrimSpec,
 }
@@ -457,25 +439,6 @@ impl Sublayer {
         Ok(layer)
     }
 
-    /// [`Sublayer::from_snapshot`] with the mirror taken from `mirror` (from
-    /// [`Sublayer::export_mirror`]) when it was exported at exactly the
-    /// snapshot's version, instead of read from Loro (which decodes every
-    /// container: most of the time of opening a big project). Also says
-    /// whether the mirror was used; a stale or unreadable one is ignored.
-    pub fn from_snapshot_with_mirror(
-        id: SublayerId,
-        bytes: &[u8],
-        mirror: Option<&[u8]>,
-    ) -> Result<(Self, bool)> {
-        let mut layer = Sublayer::new(id);
-        layer.doc.import(bytes)?;
-        let used = mirror.is_some_and(|m| layer.load_mirror(m));
-        if !used {
-            layer.rebuild();
-        }
-        Ok((layer, used))
-    }
-
     /// Encodes the document's new operations and containers for export on a
     /// thread of its own, a few at a time: Loro keeps what it encoded, so the
     /// next save has only its tables left to write. After a big import the
@@ -503,65 +466,6 @@ impl Sublayer {
         let _ = std::thread::Builder::new()
             .name("bae-model-merge".into())
             .spawn(move || prepare_to_merge(&doc));
-    }
-
-    /// The mirror (every spec with its tree node) and the version it shows,
-    /// for [`Sublayer::from_snapshot_with_mirror`].
-    pub fn export_mirror(&self) -> Vec<u8> {
-        // Not a preview's: it is of the document's version.
-        let nodes = match &self.preview {
-            Some(preview) => &preview.mirror.nodes,
-            None => &self.nodes,
-        };
-        let file = MirrorFile {
-            format: MIRROR_FORMAT,
-            version: self.doc.oplog_vv().encode(),
-            nodes: nodes
-                .iter()
-                .map(|(id, node)| MirrorNode {
-                    peer: id.peer,
-                    counter: id.counter,
-                    path: node.path.clone(),
-                    spec: node.spec.clone(),
-                })
-                .collect(),
-        };
-        serde_json::to_vec(&file).expect("mirror serializes")
-    }
-
-    /// Takes the mirror from `bytes` if it shows this document's version.
-    fn load_mirror(&mut self, bytes: &[u8]) -> bool {
-        let Ok(file) = crate::read_json::<MirrorFile>(bytes) else {
-            return false;
-        };
-        // Compared as version vectors: their encoding lists peers in hash map
-        // order, which differs between a document and its reloaded copy once
-        // it has edits from more than one peer.
-        let version = VersionVector::decode(&file.version);
-        if file.format != MIRROR_FORMAT || version.ok() != Some(self.doc.oplog_vv()) {
-            return false;
-        }
-        self.by_path.clear();
-        self.nodes.clear();
-        self.may_refer = false;
-        for node in file.nodes {
-            let id = TreeID {
-                peer: node.peer,
-                counter: node.counter,
-            };
-            self.by_path.insert(node.path.clone(), id);
-            self.may_refer |= !node.spec.references.is_empty();
-            self.nodes.insert(
-                id,
-                Arc::new(Node {
-                    path: node.path,
-                    spec: node.spec,
-                }),
-            );
-        }
-        self.read_order();
-        self.read_meta();
-        true
     }
 
     pub fn id(&self) -> &SublayerId {
@@ -671,6 +575,12 @@ impl Sublayer {
         let id = *self.by_path.get(path)?;
         let parent = self.parent_id(&path.parent()?)?;
         self.child_ids(parent).iter().position(|c| *c == id)
+    }
+
+    /// The child of `parent` at `place`.
+    pub(crate) fn child_at(&self, parent: &PrimPath, place: usize) -> Option<&PrimPath> {
+        let id = self.child_ids(self.parent_id(parent)?).get(place)?;
+        self.nodes.get(id).map(|n| &n.path)
     }
 
     /// The spec at `path` with all descendants.
@@ -1984,15 +1894,20 @@ impl Sublayer {
         self.kids.clear();
         self.twins.clear();
         self.may_refer = false;
+        let stored = stored::containers(&self.doc);
         self.read_meta();
+        let mut specs = stored::read_specs(stored, || self.read_order());
         let mut stack: Vec<(PrimPath, TreeParentId)> = vec![(PrimPath::root(), TreeParentId::Root)];
         while let Some((parent_path, parent)) = stack.pop() {
-            self.read_children(parent);
             for id in self.child_ids(parent).to_vec() {
-                let Ok(meta) = self.tree.get_meta(id) else {
-                    continue;
+                let (name, spec) = match &mut specs {
+                    // (One nobody wrote to has no map.)
+                    Some(specs) => specs.remove(&id).unwrap_or_default(),
+                    None => match self.tree.get_meta(id) {
+                        Ok(meta) => read_spec(&meta),
+                        Err(_) => continue,
+                    },
                 };
-                let (name, spec) = read_spec(&meta);
                 let path = child_path(&parent_path, &name, id, |p| self.by_path.contains_key(p));
                 if named_apart(path.name(), id) {
                     self.twins.insert(id);
@@ -2306,16 +2221,7 @@ fn read_spec(meta: &LoroMap) -> (String, PrimSpec) {
         return (String::new(), PrimSpec::default());
     };
     let name = str_in(&m, K_NAME).unwrap_or_default().to_owned();
-    let mut spec = PrimSpec {
-        specifier: str_in(&m, K_SPEC)
-            .and_then(Specifier::parse)
-            .unwrap_or_default(),
-        prim_type: str_in(&m, K_TYPE).map(PrimType::parse),
-        references: str_in(&m, K_REFS)
-            .and_then(from_json::<Vec<Reference>>)
-            .unwrap_or_default(),
-        ..Default::default()
-    };
+    let mut spec = spec_without_attrs(&|key| str_in(&m, key));
     if let Some(LoroValue::Map(attrs)) = m.get(K_ATTRS) {
         spec.attrs = attrs
             .iter()
@@ -2329,6 +2235,32 @@ fn read_spec(meta: &LoroMap) -> (String, PrimSpec) {
     (name, spec)
 }
 
+/// A prim's spec without its attributes; `text`: what its meta map says.
+fn spec_without_attrs<'a>(text: &dyn Fn(&str) -> Option<&'a str>) -> PrimSpec {
+    PrimSpec {
+        specifier: text(K_SPEC).and_then(Specifier::parse).unwrap_or_default(),
+        prim_type: text(K_TYPE).map(PrimType::parse),
+        references: text(K_REFS)
+            .and_then(from_json::<Vec<Reference>>)
+            .unwrap_or_default(),
+        ..Default::default()
+    }
+}
+
+/// An attribute without its keyframes; `text`: what its map says.
+fn attr_without_keys<'a>(text: &dyn Fn(&str) -> Option<&'a str>) -> AttrSpec {
+    AttrSpec {
+        value: text(K_VALUE).and_then(from_json::<Value>),
+        expression: text(K_EXPR).and_then(from_json::<Expression>),
+        keyframes: BTreeMap::new(),
+    }
+}
+
+/// A keyframe as the map of them has it.
+fn read_key(time: &str, key: &str) -> Option<(Time, Keyframe)> {
+    Some((Time(time.parse().ok()?), from_json(key)?))
+}
+
 fn str_in<'a>(map: &'a loro::LoroMapValue, key: &str) -> Option<&'a str> {
     match map.get(key)? {
         LoroValue::String(s) => Some(s.as_str()),
@@ -2337,19 +2269,13 @@ fn str_in<'a>(map: &'a loro::LoroMapValue, key: &str) -> Option<&'a str> {
 }
 
 fn read_attr(am: &loro::LoroMapValue) -> AttrSpec {
-    let mut a = AttrSpec {
-        value: str_in(am, K_VALUE).and_then(from_json::<Value>),
-        expression: str_in(am, K_EXPR).and_then(from_json::<Expression>),
-        keyframes: BTreeMap::new(),
-    };
+    let mut a = attr_without_keys(&|key| str_in(am, key));
     if let Some(LoroValue::Map(keys)) = am.get(K_KEYS) {
-        for (t, v) in keys.iter() {
-            if let (Ok(t), LoroValue::String(s)) = (t.parse::<i64>(), v)
-                && let Some(k) = from_json::<Keyframe>(s)
-            {
-                a.keyframes.insert(Time(t), k);
-            }
-        }
+        let keys = keys.iter().filter_map(|(time, key)| match key {
+            LoroValue::String(key) => read_key(time, key),
+            _ => None,
+        });
+        a.keyframes.extend(keys);
     }
     a
 }
@@ -2693,78 +2619,6 @@ mod tests {
         layer.assert_order_is_loros();
         other.assert_order_is_loros();
         assert_eq!(layer.names("/c"), other.names("/c"));
-
-        // A mirror loaded from the cache takes the order from Loro.
-        let (cached, used) = Sublayer::from_snapshot_with_mirror(
-            SublayerId::root(),
-            &layer.export_snapshot().unwrap(),
-            Some(&layer.export_mirror()),
-        )
-        .unwrap();
-        assert!(used);
-        cached.assert_order_is_loros();
-        assert_eq!(cached.names("/c"), layer.names("/c"));
-    }
-
-    /// A mirror exported at the snapshot's version replaces reading Loro and
-    /// gives the same sublayer; one from another version is ignored.
-    #[test]
-    fn mirror_at_the_same_version_replaces_reading_loro() {
-        let reg = CommandRegistry::with_builtins();
-        let author = AuthorId::new("user:a").unwrap();
-        let mut stage = Stage::new();
-        let run = |stage: &mut Stage, id: &str, params| {
-            reg.execute(stage, &author, id, params).unwrap();
-        };
-        run(
-            &mut stage,
-            "prim.create",
-            json!({"path": "/comp", "prim_type": "Comp"}),
-        );
-        run(
-            &mut stage,
-            "prim.create",
-            json!({"path": "/comp/a", "prim_type": "Layer"}),
-        );
-        run(
-            &mut stage,
-            "key.set",
-            json!({"path": "/comp/a", "attr": "position", "time": 0, "keyframe": {"value": {"type": "vec2", "value": [1.0, 2.0]}}}),
-        );
-        let root = SublayerId::root();
-        let layer = stage.sublayer(&root).unwrap();
-        let (snapshot, mirror) = (layer.export_snapshot().unwrap(), layer.export_mirror());
-        let rebuilds = || REBUILDS.with(|r| r.get());
-        let before = rebuilds();
-        let (cached, used) =
-            Sublayer::from_snapshot_with_mirror(root.clone(), &snapshot, Some(&mirror)).unwrap();
-        assert!(used);
-        assert_eq!(rebuilds(), before, "Loro not read");
-        let read = Sublayer::from_snapshot(root.clone(), &snapshot).unwrap();
-        assert_eq!(cached.to_trees(), read.to_trees());
-        for path in read.paths() {
-            assert_eq!(cached.node_id(path), read.node_id(path));
-        }
-
-        run(
-            &mut stage,
-            "attr.set",
-            json!({"path": "/comp/a", "attr": "opacity", "value": {"type": "float", "value": 50.0}}),
-        );
-        let newer = stage.sublayer(&root).unwrap().export_snapshot().unwrap();
-        let (layer, used) =
-            Sublayer::from_snapshot_with_mirror(root.clone(), &newer, Some(&mirror)).unwrap();
-        assert!(!used, "a mirror of an older version");
-        assert_eq!(
-            layer
-                .attr(&PrimPath::new("/comp/a").unwrap(), "opacity")
-                .unwrap()
-                .value,
-            Some(Value::Float(50.0))
-        );
-        let (_, used) =
-            Sublayer::from_snapshot_with_mirror(root, &newer, Some(b"not a mirror")).unwrap();
-        assert!(!used);
     }
 
     /// A collaborator's (or the playback copy's) import of attribute and
@@ -2992,9 +2846,9 @@ mod tests {
         }
     }
 
-    /// The sublayer's metadata is saved, loaded (from Loro and from a mirror
-    /// cache) and synced like its prims, undoes through its inverse, and a
-    /// collaborator's import of it reads no prim again.
+    /// The sublayer's metadata is saved, loaded and synced like its prims,
+    /// undoes through its inverse, and a collaborator's import of it reads no
+    /// prim again.
     #[test]
     fn metadata_is_saved_loaded_synced_and_undone() {
         let p = |s: &str| PrimPath::new(s).unwrap();
@@ -3024,15 +2878,6 @@ mod tests {
         let snapshot = layer.export_snapshot().unwrap();
         let read = Sublayer::from_snapshot(SublayerId::root(), &snapshot).unwrap();
         assert_eq!(read.meta("cover x /c"), Some("1234"));
-        let (cached, used) = Sublayer::from_snapshot_with_mirror(
-            SublayerId::root(),
-            &snapshot,
-            Some(&layer.export_mirror()),
-        )
-        .unwrap();
-        assert!(used);
-        assert_eq!(cached.meta("cover x /c"), Some("1234"));
-
         let before = REBUILDS.with(|r| r.get());
         let changes = copy
             .import(&layer.export_updates(&synced).unwrap())

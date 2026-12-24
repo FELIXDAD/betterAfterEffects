@@ -2,6 +2,7 @@
 //! of a session) works however often objects are collected: nothing else holds
 //! what is only in a function's variables.
 
+use std::sync::RwLock;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
@@ -9,6 +10,9 @@ use serde_json::{Value as Json, json};
 
 use super::*;
 use crate::native::COLLECT_ALWAYS;
+
+/// Held by the tests that switch [`COLLECT_ALWAYS`]; to read by those it would slow down too much.
+pub(crate) static COLLECTING: RwLock<()> = RwLock::new(());
 
 /// A socket that answers what it was sent, once for each time; the rest of
 /// the application is not there.
@@ -173,6 +177,7 @@ fn click_through(desk: &mut Desk) -> Vec<String> {
 
 #[test]
 fn a_panel_and_a_window_work_after_their_script_ended() {
+    let _turn = COLLECTING.write().unwrap_or_else(|e| e.into_inner());
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("Test.jsx");
     std::fs::write(&file, PANEL).unwrap();
@@ -402,6 +407,7 @@ fn functions_of_an_earlier_run_are_called() {
             told: function () { return ticks + "|" + kept[kept.length - 1].tell() + "|" + socket.read(); }
         };
     })();"#;
+    let _turn = COLLECTING.write().unwrap_or_else(|e| e.into_inner());
     let tell = "handlers.told()";
     for always in [false, true] {
         let mut desk = Desk::new(always);
