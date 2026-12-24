@@ -51,6 +51,8 @@ use crate::prim::{PrimSpec, PrimTree, PrimType, Reference, Specifier};
 use crate::time::{Time, TimeRange};
 use crate::value::Value;
 
+mod stored;
+
 const TREE: &str = "prims";
 const K_NAME: &str = "name";
 const K_SPEC: &str = "spec";
@@ -1984,15 +1986,20 @@ impl Sublayer {
         self.kids.clear();
         self.twins.clear();
         self.may_refer = false;
+        let stored = stored::containers(&self.doc);
         self.read_meta();
+        let mut specs = stored::read_specs(stored, || self.read_order());
         let mut stack: Vec<(PrimPath, TreeParentId)> = vec![(PrimPath::root(), TreeParentId::Root)];
         while let Some((parent_path, parent)) = stack.pop() {
-            self.read_children(parent);
             for id in self.child_ids(parent).to_vec() {
-                let Ok(meta) = self.tree.get_meta(id) else {
-                    continue;
+                let (name, spec) = match &mut specs {
+                    // (One nobody wrote to has no map.)
+                    Some(specs) => specs.remove(&id).unwrap_or_default(),
+                    None => match self.tree.get_meta(id) {
+                        Ok(meta) => read_spec(&meta),
+                        Err(_) => continue,
+                    },
                 };
-                let (name, spec) = read_spec(&meta);
                 let path = child_path(&parent_path, &name, id, |p| self.by_path.contains_key(p));
                 if named_apart(path.name(), id) {
                     self.twins.insert(id);
@@ -2306,16 +2313,7 @@ fn read_spec(meta: &LoroMap) -> (String, PrimSpec) {
         return (String::new(), PrimSpec::default());
     };
     let name = str_in(&m, K_NAME).unwrap_or_default().to_owned();
-    let mut spec = PrimSpec {
-        specifier: str_in(&m, K_SPEC)
-            .and_then(Specifier::parse)
-            .unwrap_or_default(),
-        prim_type: str_in(&m, K_TYPE).map(PrimType::parse),
-        references: str_in(&m, K_REFS)
-            .and_then(from_json::<Vec<Reference>>)
-            .unwrap_or_default(),
-        ..Default::default()
-    };
+    let mut spec = spec_without_attrs(&|key| str_in(&m, key));
     if let Some(LoroValue::Map(attrs)) = m.get(K_ATTRS) {
         spec.attrs = attrs
             .iter()
@@ -2329,6 +2327,32 @@ fn read_spec(meta: &LoroMap) -> (String, PrimSpec) {
     (name, spec)
 }
 
+/// A prim's spec without its attributes; `text`: what its meta map says.
+fn spec_without_attrs<'a>(text: &dyn Fn(&str) -> Option<&'a str>) -> PrimSpec {
+    PrimSpec {
+        specifier: text(K_SPEC).and_then(Specifier::parse).unwrap_or_default(),
+        prim_type: text(K_TYPE).map(PrimType::parse),
+        references: text(K_REFS)
+            .and_then(from_json::<Vec<Reference>>)
+            .unwrap_or_default(),
+        ..Default::default()
+    }
+}
+
+/// An attribute without its keyframes; `text`: what its map says.
+fn attr_without_keys<'a>(text: &dyn Fn(&str) -> Option<&'a str>) -> AttrSpec {
+    AttrSpec {
+        value: text(K_VALUE).and_then(from_json::<Value>),
+        expression: text(K_EXPR).and_then(from_json::<Expression>),
+        keyframes: BTreeMap::new(),
+    }
+}
+
+/// A keyframe as the map of them has it.
+fn read_key(time: &str, key: &str) -> Option<(Time, Keyframe)> {
+    Some((Time(time.parse().ok()?), from_json(key)?))
+}
+
 fn str_in<'a>(map: &'a loro::LoroMapValue, key: &str) -> Option<&'a str> {
     match map.get(key)? {
         LoroValue::String(s) => Some(s.as_str()),
@@ -2337,19 +2361,13 @@ fn str_in<'a>(map: &'a loro::LoroMapValue, key: &str) -> Option<&'a str> {
 }
 
 fn read_attr(am: &loro::LoroMapValue) -> AttrSpec {
-    let mut a = AttrSpec {
-        value: str_in(am, K_VALUE).and_then(from_json::<Value>),
-        expression: str_in(am, K_EXPR).and_then(from_json::<Expression>),
-        keyframes: BTreeMap::new(),
-    };
+    let mut a = attr_without_keys(&|key| str_in(am, key));
     if let Some(LoroValue::Map(keys)) = am.get(K_KEYS) {
-        for (t, v) in keys.iter() {
-            if let (Ok(t), LoroValue::String(s)) = (t.parse::<i64>(), v)
-                && let Some(k) = from_json::<Keyframe>(s)
-            {
-                a.keyframes.insert(Time(t), k);
-            }
-        }
+        let keys = keys.iter().filter_map(|(time, key)| match key {
+            LoroValue::String(key) => read_key(time, key),
+            _ => None,
+        });
+        a.keyframes.extend(keys);
     }
     a
 }
