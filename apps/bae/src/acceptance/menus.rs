@@ -680,6 +680,26 @@ fn home_blocks_panel_keys_and_reports_modal() {
     );
 }
 
+/// AE 26.2.1: with Home open the shortcut of New Composition closes it and asks about the
+/// composition, as that of Open Project does (on Windows; the Mac's menu has the keys).
+#[test]
+fn shortcuts_that_open_something_close_home() {
+    let mut g = Gui::new();
+    g.workspace.start_without_project();
+    let mut h = gui_with(g);
+    settle(&mut h);
+    key(&mut h, Modifiers::COMMAND, Key::D);
+    assert!(find_text(&h, "Welcome to BAE").is_some(), "Cmd+D");
+    key(&mut h, Modifiers::COMMAND, Key::N);
+    assert!(find_text(&h, "Welcome to BAE").is_none(), "Cmd+N");
+    assert!(dialog_open(&h));
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(!h.state().workspace.modal_open(h.state().app.resources()));
+    assert!(h.state().active_comp().is_none());
+    new_comp(&mut h);
+    assert!(h.state().active_comp().is_some());
+}
+
 #[test]
 fn chinese_window_items_and_render_messages() {
     if !in_child(
