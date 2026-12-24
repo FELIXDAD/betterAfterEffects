@@ -524,22 +524,36 @@ fn reconstruct(
     planes: &mut [Vec<f32>; 3],
 ) -> Result<(), Bad> {
     let chroma_blocks = if header.chroma444 { 4 } else { 2 };
-    for (plane, data) in parts.coefficients.into_iter().enumerate() {
-        let (blocks, weights) = match plane {
-            0 => (4, &header.luma_weights),
-            _ => (chroma_blocks, &header.chroma_weights),
+    let all = (4 + 2 * chroma_blocks) * mbs;
+    out.clear();
+    out.resize(all, [0.0; 64]);
+    ac.clear();
+    ac.resize(all, false);
+    {
+        let (y, chroma) = out.split_at_mut(4 * mbs);
+        let (cb, cr) = chroma.split_at_mut(chroma_blocks * mbs);
+        let (y_ac, chroma) = ac.split_at_mut(4 * mbs);
+        let (cb_ac, cr_ac) = chroma.split_at_mut(chroma_blocks * mbs);
+        let [y_data, cb_data, cr_data] = parts.coefficients;
+        let lane = |data, weights, out, ac| {
+            let scale = scales(weights, parts.q_scale);
+            Lane::new(data, header.interlace != 0, scale, out, ac)
         };
-        let n = blocks * mbs;
-        out.clear();
-        out.resize(n, [0.0; 64]);
-        ac.clear();
-        ac.resize(n, false);
-        let scale = scales(weights, parts.q_scale);
-        coefficients(data, header.interlace != 0, &scale, out, ac)?;
+        coefficients([
+            lane(y_data, &header.luma_weights, y, y_ac)?,
+            lane(cb_data, &header.chroma_weights, cb, cb_ac)?,
+            lane(cr_data, &header.chroma_weights, cr, cr_ac)?,
+        ])?;
+    }
+    let (mut out, mut ac) = (out.as_slice(), ac.as_slice());
+    for (plane, samples) in planes.iter_mut().enumerate() {
+        let blocks = if plane == 0 { 4 } else { chroma_blocks };
         let width = blocks / 2 * side * mbs;
-        let samples = &mut planes[plane];
         samples.resize(width * 2 * side, 0.0);
-        for (k, (block, &ac)) in out.iter().zip(&*ac).enumerate() {
+        let (now, rest) = out.split_at(blocks * mbs);
+        let (now_ac, rest_ac) = ac.split_at(blocks * mbs);
+        (out, ac) = (rest, rest_ac);
+        for (k, (block, &ac)) in now.iter().zip(now_ac).enumerate() {
             // Block k: macroblock k / blocks, block k % blocks (Figures 6–8).
             let (m, b) = (k / blocks, k % blocks);
             let (bx, by) = match (plane, blocks) {
@@ -865,35 +879,65 @@ impl Bits<'_> {
     }
 }
 
-/// By the next 8 bits, the length of the code they begin with and its value;
-/// 0 for a longer one.
-type Short = [(u8, u8); 256];
-
-struct ShortCodes {
-    runs: [Short; 16],
-    levels: [Short; 9],
+/// A code by the zeros it begins with: `bits` more follow the first 1, and the value is
+/// those and `first`. It is `length` long; 255 for one that is broken.
+#[derive(Clone, Copy)]
+struct Prefix {
+    first: u32,
+    bits: u8,
+    length: u8,
 }
 
-fn short_codes() -> &'static ShortCodes {
-    static CODES: std::sync::OnceLock<ShortCodes> = std::sync::OnceLock::new();
-    let table = |code: Code| -> Short {
-        std::array::from_fn(|byte| {
-            let data = [byte as u8, 0, 0, 0, 0, 0, 0, 0];
-            let mut bits = Bits {
-                data: &data,
-                pos: 0,
+/// By the zeros a code begins with.
+type Prefixes = [Prefix; 32];
+
+const fn prefixes((last_rice_q, k_rice, k_exp): Code) -> Prefixes {
+    let mut all = [Prefix {
+        first: 0,
+        bits: 0,
+        length: 255,
+    }; 32];
+    let mut q = 0_u32;
+    while q < 32 {
+        // (More than 24 zeros are no code.)
+        let more = q.saturating_sub(last_rice_q + 1);
+        if more <= 24 {
+            let (first, bits) = if q <= last_rice_q {
+                (q << k_rice, k_rice)
+            } else {
+                let bits = more + k_exp;
+                let rice = (last_rice_q + 1) << k_rice;
+                (rice + (1 << bits) - (1 << k_exp), bits)
             };
-            match bits.code(code) {
-                Ok(value) if bits.pos <= 8 => (bits.pos as u8, value as u8),
-                _ => (0, 0),
-            }
-        })
-    };
-    CODES.get_or_init(|| ShortCodes {
-        runs: RUN_CODES.map(table),
-        levels: LEVEL_CODES.map(table),
-    })
+            all[q as usize] = Prefix {
+                first,
+                bits: bits as u8,
+                length: (q + 1 + bits) as u8,
+            };
+        }
+        q += 1;
+    }
+    all
 }
+
+static RUNS: [Prefixes; 16] = {
+    let mut all = [prefixes(RUN_CODES[0]); 16];
+    let mut i = 0;
+    while i < 16 {
+        all[i] = prefixes(RUN_CODES[i]);
+        i += 1;
+    }
+    all
+};
+static LEVELS: [Prefixes; 16] = {
+    let mut all = [prefixes(LEVEL_CODES[8]); 16];
+    let mut i = 0;
+    while i < 9 {
+        all[i] = prefixes(LEVEL_CODES[i]);
+        i += 1;
+    }
+    all
+};
 
 /// The inverse of S(n) (Table 8).
 fn signed(symbol: u32) -> i32 {
@@ -941,66 +985,127 @@ const fn raster_of(scan: [u8; 64]) -> [u8; 64] {
 const PROGRESSIVE_RASTER: [u8; 64] = raster_of(PROGRESSIVE_SCAN);
 const INTERLACED_RASTER: [u8; 64] = raster_of(INTERLACED_SCAN);
 
-/// scanned_coefficients(): the blocks' quantized coefficients times `scale`
-/// into `out` (zeroed), and which have more than the first.
-fn coefficients(
-    data: &[u8],
-    interlaced: bool,
-    scale: &Block,
-    out: &mut [Block],
-    ac: &mut [bool],
-) -> Result<(), Bad> {
-    let raster = if interlaced {
-        &INTERLACED_RASTER
-    } else {
-        &PROGRESSIVE_RASTER
-    };
-    let mut bits = Bits { data, pos: 0 };
-    let mut dc = signed(bits.code(exp_golomb(5))?);
-    out[0][0] = dc as f32 * scale[0];
-    let mut previous = 3_i32;
-    for block in &mut out[1..] {
-        let n = signed(bits.code(DC_CODES[previous.unsigned_abs().min(3) as usize])?);
-        let difference = if previous >= 0 { n } else { -n };
-        dc += difference;
-        block[0] = dc as f32 * scale[0];
-        previous = difference;
-    }
-    // AC: index = frequency * blocks + block (slice scanning, §7.2.1); a
-    // slice has 1, 2, 4 or 8 macroblocks, so both are bits of it.
-    let blocks = out.len();
-    if !blocks.is_power_of_two() {
-        return Err("ProRes slice of an odd size");
-    }
-    let shift = blocks.trailing_zeros();
-    let short = short_codes();
-    let (mut index, mut run, mut level) = (blocks, 4_u32, 1_u32);
-    while !bits.at_end() {
-        let (run_before, level_before) = (run.min(15) as usize, level.min(8) as usize);
-        // Nearly every pair is two short codes.
-        let word = bits.peek();
-        let (n, first) = short.runs[run_before][(word >> 56) as usize];
-        let (m, second) = short.levels[level_before][(word << n >> 56) as usize];
-        let sign = if n > 0 && m > 0 {
-            (run, level) = (u32::from(first), u32::from(second));
-            bits.pos += usize::from(n + m) + 1;
-            word << (n + m) >> 63
+/// scanned_coefficients() of one plane, being read: its blocks' quantized coefficients
+/// times `scale` into `out` (zeroed), and into `ac` which have more than the first.
+struct Lane<'a> {
+    bits: Bits<'a>,
+    raster: &'static [u8; 64],
+    scale: Block,
+    out: &'a mut [Block],
+    ac: &'a mut [bool],
+    /// frequency * blocks + block (slice scanning, §7.2.1); a slice has 1, 2, 4 or 8
+    /// macroblocks, so both are bits of it.
+    index: usize,
+    run: u32,
+    level: u32,
+}
+
+impl<'a> Lane<'a> {
+    /// With the first coefficients.
+    fn new(
+        data: &'a [u8],
+        interlaced: bool,
+        scale: Block,
+        out: &'a mut [Block],
+        ac: &'a mut [bool],
+    ) -> Result<Self, Bad> {
+        let raster = if interlaced {
+            &INTERLACED_RASTER
         } else {
-            run = bits.code(RUN_CODES[run_before])?;
-            level = bits.code(LEVEL_CODES[level_before])?;
-            bits.read(1)
+            &PROGRESSIVE_RASTER
         };
-        index += run as usize;
-        let Some(&at) = raster.get(index >> shift) else {
+        if !out.len().is_power_of_two() || ac.len() != out.len() {
+            return Err("ProRes slice of an odd size");
+        }
+        let mut bits = Bits { data, pos: 0 };
+        let mut dc = signed(bits.code(exp_golomb(5))?);
+        out[0][0] = dc as f32 * scale[0];
+        let mut previous = 3_i32;
+        for block in &mut out[1..] {
+            let n = signed(bits.code(DC_CODES[previous.unsigned_abs().min(3) as usize])?);
+            let difference = if previous >= 0 { n } else { -n };
+            dc += difference;
+            block[0] = dc as f32 * scale[0];
+            previous = difference;
+        }
+        let index = out.len();
+        Ok(Lane {
+            bits,
+            raster,
+            scale,
+            out,
+            ac,
+            index,
+            run: 4,
+            level: 1,
+        })
+    }
+
+    /// The next coefficient that is not 0, unless there is none.
+    #[inline(always)]
+    fn step(&mut self) -> Result<bool, Bad> {
+        if self.bits.at_end() {
+            return Ok(false);
+        }
+        let word = self.bits.peek();
+        let code = |table: &Prefixes, word: u64| {
+            let zeros = word.leading_zeros();
+            let code = table[(zeros & 31) as usize];
+            let low = (word << (zeros & 31) << 1) >> 1 >> (63 - (code.bits & 63));
+            (code.first.wrapping_add(low as u32), code.length, zeros)
+        };
+        let (run, n, zeros) = code(&RUNS[self.run.min(15) as usize], word);
+        let rest = word << (n & 63);
+        let (level, m, more) = code(&LEVELS[self.level.min(15) as usize], rest);
+        let length = u32::from(n) + u32::from(m) + 1;
+        let sign = if length <= 57 && zeros.max(more) < 32 {
+            (self.run, self.level) = (run, level);
+            self.bits.pos += length as usize;
+            rest << (m & 63) >> 63
+        } else {
+            self.long()?
+        };
+        self.index += self.run as usize;
+        let shift = self.out.len().trailing_zeros();
+        let Some(&at) = self.raster.get(self.index >> shift) else {
             return Err("ProRes coefficients past the slice");
         };
         // Negative with the sign bit, without a branch.
         let sign = sign as i32;
-        let value = ((level as i32 + 1) ^ -sign) + sign;
-        let (block, at) = (index & (blocks - 1), usize::from(at & 63));
-        out[block][at] = value as f32 * scale[at];
-        ac[block] = true;
-        index += 1;
+        let value = ((self.level as i32 + 1) ^ -sign) + sign;
+        let (block, at) = (self.index & (self.out.len() - 1), usize::from(at & 63));
+        self.out[block][at] = value as f32 * self.scale[at];
+        self.ac[block] = true;
+        self.index += 1;
+        Ok(true)
+    }
+
+    /// Codes that are too long for one look; returns the sign.
+    #[cold]
+    fn long(&mut self) -> Result<u64, Bad> {
+        self.run = self.bits.code(RUN_CODES[self.run.min(15) as usize])?;
+        self.level = self.bits.code(LEVEL_CODES[self.level.min(8) as usize])?;
+        Ok(self.bits.read(1))
+    }
+}
+
+/// Reads the lanes together: the processor does something for one while it waits for the
+/// bits of another.
+fn coefficients(mut lanes: [Lane<'_>; 3]) -> Result<(), Bad> {
+    let mut done = 0;
+    while done == 0 {
+        for (i, lane) in lanes.iter_mut().enumerate() {
+            done |= usize::from(!lane.step()?) << i;
+        }
+    }
+    let mut left = (lanes.iter_mut().enumerate())
+        .filter(|(i, _)| done >> i & 1 == 0)
+        .map(|(_, lane)| lane);
+    if let (Some(one), Some(other)) = (left.next(), left.next()) {
+        while one.step()? && other.step()? {}
+    }
+    for lane in &mut lanes {
+        while lane.step()? {}
     }
     Ok(())
 }
@@ -1219,6 +1324,52 @@ mod tests {
             }
         }
         assert!(worst < 0.15, "peak IDCT error {worst}");
+    }
+
+    /// Every code read by its [`Prefix`] is what the reader of long ones makes of it.
+    #[test]
+    fn prefixes_are_the_codes() {
+        for (code, table) in (RUN_CODES.iter().zip(&RUNS)).chain(LEVEL_CODES.iter().zip(&LEVELS)) {
+            for (q, prefix) in table.iter().enumerate() {
+                for low in [0, 0x5a5a_5a5a_5a5a_5a5a, u64::MAX] {
+                    let word = (1 << 63 | low >> 1) >> q;
+                    let mut bits = Bits {
+                        data: &word.to_be_bytes(),
+                        pos: 0,
+                    };
+                    let value = bits.code(*code);
+                    if prefix.length == 255 {
+                        assert!(value.is_err());
+                        continue;
+                    }
+                    let more = (word << q << 1) >> 1 >> (63 - prefix.bits);
+                    assert_eq!(value, Ok(prefix.first + more as u32));
+                    assert_eq!(bits.pos, usize::from(prefix.length));
+                }
+            }
+        }
+    }
+
+    /// Whatever is wrong with a frame, it only gives an error or a wrong picture.
+    #[test]
+    fn damaged_frames_do_no_harm() {
+        let movie = include_bytes!("../tests/fixtures/prores4444-alpha.mov");
+        let at = movie.windows(4).position(|w| w == b"icpf").unwrap() - 4;
+        let size = u32::from_be_bytes(movie[at..at + 4].try_into().unwrap()) as usize;
+        let whole = &movie[at..at + size];
+        let mut seed = 1_u64;
+        for i in 0..200 {
+            let mut frame = whole.to_vec();
+            for _ in 0..=i % 6 {
+                seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                let at = 160 + (seed >> 33) as usize % (size - 160);
+                frame[at] ^= 1 << (seed >> 29 & 7);
+            }
+            for half in [false, true] {
+                let mut out = vec![0; 160 * 96 * if half { 2 } else { 8 }];
+                let _ = decode(&frame, &mut out, 1, Wish { covers: half, half });
+            }
+        }
     }
 
     #[test]
