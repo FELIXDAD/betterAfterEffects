@@ -24,3 +24,16 @@ python tools/tiny/registry.py target/release/bae.exe
 比较时还会直接调用两个发布程序的命令行帮助、MCP 标准输入输出接口和脚本引擎，逐项比对工具描述、参数、脚本可见的效果，以及全局对象、构造函数原型和常用实例的接口。未提供清单时仍做这些检查和图像比较，缺测的组不能通过。测试程序的注册表不能证明发布版每条实现路径都可用。动态菜单、仅在窗口里开放的工具、运行时生成的文案和第三方插件行为仍需各自的专项检查。
 
 只测比较逻辑，不运行 BAE 时用 `python -B tools/tiny/test_compare.py`。
+
+## Windows 专项
+
+在独立的 GitHub Windows 桌面运行。需要 `psutil`。每项按基线、候选交替三对，分别建立设置目录。时间和进程内存各取中位数。超过 2% 会在报告里标出，结果抖动时不能据此宣称更快。
+
+```text
+python tools/tiny/startup_windows.py base/bae.exe candidate/bae.exe
+python tools/tiny/perf_windows.py base/bae.exe candidate/bae.exe
+```
+
+第一个脚本记录窗口出现时间和一秒后的工作集。第二个用基线生成固定种子的 128 层工程，分别测无窗口打开、同一进程里通过 MCP 合成八帧半分辨率预览、命令行导出八帧全分辨率 PNG。时间包括进程和 GPU 初始化，内存取进程存活时读到的工作集峰值。逐帧核对原始 PNG 字节。预览结果不代表实时播放帧率，也未覆盖用户的大型媒体工程。
+
+比较两套安装包里的预编着色器和文档使用 `python tools/tiny/check_fxc.py base.zip candidate.zip`，需要 Python 3.14 和 `blake3`。此步骤不运行程序。
