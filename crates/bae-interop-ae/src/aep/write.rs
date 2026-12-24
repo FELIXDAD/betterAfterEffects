@@ -224,7 +224,7 @@ fn time(t: &PrimTree, k: &str, d: f64) -> f64 {
 fn name(t: &PrimTree) -> &str {
     string(t, "name").unwrap_or(&t.name)
 }
-fn children<'a>(trees: &'a [PrimTree], key: &str) -> &'a [PrimTree] {
+pub(super) fn children<'a>(trees: &'a [PrimTree], key: &str) -> &'a [PrimTree] {
     trees
         .iter()
         .find(|t| t.name == key)

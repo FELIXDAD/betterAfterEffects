@@ -3,8 +3,8 @@
 //! glyphs of a fallback font without Unicode, one page as large as the selection).
 
 use bae_interop_ai::{
-    AiItem, AiPath, Artwork, Copied, Error, Fit, Pictures, Placing, artwork_layers, read_clipboard,
-    read_native,
+    AiImage, AiItem, AiPath, Artwork, Copied, Error, Fit, Pictures, Placing, artwork_layers,
+    read_clipboard, read_native,
 };
 use bae_model::{PrimTree, PrimType, Value};
 use bae_vector::{BlendMode, Brush, FillRule, GradientKind, LineCap, LineJoin, PaintKind};
@@ -435,6 +435,21 @@ fn paths_are_painted_as_illustrator_says() {
     );
 }
 
+/// A spot colour as an RGB document has it, here half of it.
+#[test]
+fn spot_colors_of_rgb_documents() {
+    let art = format!(
+        "0.5 0 0.3 0 0.2 0.6 0.4 (My Spot) 0.5 1 Xx|0.5 0 0.3 0 0.2 0.6 0.4 (My Spot) 0 1 XX|\
+         {SQUARE}|b"
+    );
+    let copied = read_native(native("", &art).as_bytes()).unwrap();
+    let [both] = paths(&copied)[..] else {
+        panic!("{copied:?}")
+    };
+    assert_eq!(both.paints[0].brush, Brush::Solid([0.2, 0.6, 0.4, 1.0]));
+    assert_eq!(both.paints[1].brush, Brush::Solid([0.6, 0.8, 0.7, 1.0]));
+}
+
 /// Gradients: of a list in the setup, laid on by a matrix, with opacity and midpoints; on
 /// strokes too.
 #[test]
@@ -551,6 +566,21 @@ fn what_only_the_pdf_has_is_said() {
     assert_eq!(why("/AI11Text :|0 /FreeUndo ,|;"), "a text");
     assert_eq!(why("/SymbolInstance :|(Star)  /SymbolRef ,|;"), "a symbol");
     assert_eq!(why("1 2 Xz|0 0 m|5 5 L|f"), "Xz");
+    let masked = |off: u8| {
+        format!(
+            "0 0 m|5 0 L|5 5 L|f|%_/ArtDictionary :|%_/Mask :|%_1 /Bool (Clipping) ,|\
+             %_0 /Bool (Inverted) ,|%_{off} /Bool (Disabled) ,|%_X=|%_0 0 m|%_5 5 L|%_f|%_X+|\
+             %_ (Art) ,|%_; (AI9_Mask) ,|%_;"
+        )
+    };
+    assert_eq!(why(&masked(0)), "an opacity mask");
+    read_native(native("", &masked(1)).as_bytes()).unwrap();
+    // The PDF would lose an image.
+    let image = "%AI5_BeginRaster|() 1 XG|[ 1 0 0 1 0 0 ] 0 0 1 1 1 1 8 3 1 0|%%BeginData: 6|XI|000\
+        |%%EndData|XH|%AI5_EndRaster|N";
+    let both = read_native(native("", &format!("{image}|{}", masked(0))).as_bytes()).unwrap();
+    assert_eq!(both.doc.artboards[0].layers[0].items.len(), 2);
+    assert!(both.doc.warnings.iter().any(|w| w.contains("opacity mask")));
     assert_eq!(read_native(b"%PDF-1.6").unwrap_err(), "another format");
     // CMYK without the document's profile would be another colour.
     let cmyk = native("%AI9_ColorModel: 2", "1 0 0 0 k|0 0 m|5 5 L|f");
@@ -684,6 +714,29 @@ fn texts_are_read_without_the_pdf() {
         "%_/AI11TextDocument : /ASCII85Decode ,|{}|1000 2000 /RulerOrigin ,",
         ascii85(&data)
     );
+    // Brushes can have images, which come before.
+    let brush = "%AI5_BeginRaster|() 1 XG|[ 1 0 0 1 0 0 ] 0 0 1 1 1 1 8 1 0 0|%%BeginData: 4|\
+        XI|0%%EndData|XH|%AI5_EndRaster|N";
+    let setup = format!("{brush}|{setup}");
+    // What an effect drew has its texts in a list of its own.
+    let find = |what: &[u8]| data.windows(what.len()).position(|w| w == what).unwrap();
+    let at = find(&utf16("Up(1)\r"));
+    let mut drawn = data.clone();
+    drawn[at + 4] = b'O';
+    let both = format!(
+        "{setup}|/AI11UndoFreeTextDocument : /ASCII85Decode ,|{}",
+        ascii85(&drawn)
+    );
+    let shown = |setup: &str| {
+        let art = "/AI11Text :|1 /FreeUndo ,|0 /FrameIndex ,|0 /StoryIndex ,|;|0 () XW";
+        read_native(native(setup, art).as_bytes())
+    };
+    let copied = shown(&both).unwrap();
+    let AiItem::Text(text) = &copied.doc.artboards[0].layers[0].items[0] else {
+        panic!("{copied:?}")
+    };
+    assert_eq!(text.text, "Op(1)");
+    assert_eq!(shown(&setup).unwrap_err(), "a text");
     let art = "/AI11Text :|0 /FreeUndo ,|0 /FrameIndex ,|0 /StoryIndex ,|;|\
         %_/XMLUID : (Up) ; (AI10_ArtUID) ,|1 0.5 0 0 0 Xy|0 0 Xd|0 () XW|\
         /AI11Text :|0 /FreeUndo ,|0 /FrameIndex ,|1 /StoryIndex ,|/Art :|X=|0 0 m|5 5 L|n|X+|\
@@ -958,6 +1011,66 @@ fn symbols_are_read_without_the_pdf() {
     assert_eq!(points[2][0] - points[0][0], 40.0);
 }
 
+/// What cannot be read in a symbol, or a mask there, matters only where the symbol is used.
+#[test]
+fn symbols_that_nothing_shows_do_not_matter() {
+    let mask = "%_/Mask :|%_1 /Bool (Clipping) ,|%_0 /Bool (Inverted) ,|%_0 /Bool (Disabled) ,|%_X=|\
+        %_X+|%_; (AI9_Mask) ,";
+    let of_all = format!("U|{mask}");
+    for (odd, why) in [
+        ("1 2 Xz|U", "Xz"),
+        (&format!("{mask}|U"), "an opacity mask"),
+        (&of_all, "an opacity mask"),
+    ] {
+        let symbol = format!(
+            "%AI14_BeginSymbol|(Arrow)|0 A|0 Xw|u|0 0 0 0 1 0 0 Xa|0 0 m|0 10 L|20 0 L|f|{odd}|\
+             9 () XW|%AI10_EndSymbol"
+        );
+        let used = "/SymbolInstance :|(Arrow)  /SymbolRef ,|1 0 0 1 0 0 /RTransformMatrix|,|;";
+        let unused = native(&symbol, "0 0 m|0 10 L|20 0 L|f");
+        assert_eq!(paths(&read_native(unused.as_bytes()).unwrap()).len(), 1);
+        let used = native(&symbol, used);
+        assert_eq!(read_native(used.as_bytes()).unwrap_err(), why);
+    }
+}
+
+/// An image with an effect: what that draws comes first, then in comments the image itself,
+/// whose pixels are no comment. Only the first is there, and nothing sends it to the PDF, which
+/// has no images.
+#[test]
+fn images_with_effects_stay() {
+    let image = |c: &str, light: char| {
+        format!(
+            "{c}%AI5_BeginRaster|{c}() 1 XG|{c}[ 1 0 0 1 0 0 ] 0 0 2 1 2 1 8 1 0 0|\
+             {c}%%BeginData: 5|XI|{light}{light}{c}%%EndData|{c}XH|{c}%AI5_EndRaster|{c}N"
+        )
+    };
+    let art = format!(
+        "u|{}|{}|U|%_/XMLUID : (Photo) ; (AI10_ArtUID) ,|6 () XW|{}|1 (Look) XW|{}|\
+         0 0 0 0 1 0 0 Xa|{SQUARE}|f",
+        image("", '\u{1}'),
+        image("", '\u{2}'),
+        image("%_", '\u{3}'),
+        image("", '\u{4}'),
+    );
+    let copied = read_native(native("", &art).as_bytes()).unwrap();
+    let art = layers_in(&copied, [500.0, 500.0]).unwrap();
+    let light = |i: &AiImage| i.pixels.as_ref().unwrap()[0];
+    let [AiItem::Path(_), AiItem::Image(after), AiItem::Group(photo)] =
+        &copied.doc.artboards[0].layers[0].items[..]
+    else {
+        panic!("{:?}", copied.doc)
+    };
+    assert_eq!(photo.name.as_deref(), Some("Photo"));
+    let lights = photo.items.iter().map(|i| match i {
+        AiItem::Image(i) => light(i),
+        other => panic!("{other:?}"),
+    });
+    assert_eq!(lights.collect::<Vec<_>>(), [2, 1]);
+    assert_eq!(light(after), 4);
+    assert!(art.warnings.is_empty());
+}
+
 /// A group with a text or a clip among other things is a comp as large as what it shows, and
 /// has its opacity, blending mode and clip as a whole; one of shapes only stays one layer, and
 /// one around a single image is that image, clipped.
@@ -1021,6 +1134,65 @@ fn mixed_groups_are_comps() {
     let art = artwork_layers(&copied, [200.0, 200.0], &flat).unwrap();
     assert!(art.comps.is_empty());
     assert_eq!(art.layers.len(), 5);
+}
+
+/// The opacity and the blending mode of a layer: each object has them where they lie beside each
+/// other, else all of them together. A hidden layer is not there.
+#[test]
+fn layers_have_a_look_and_can_be_hidden() {
+    let layer = |art: &str, look: &str| {
+        let end = "\rLB\r%AI5_EndLayer--";
+        native("", art).replace(end, &format!("\r{look}\r0 0 Xd\r7 () XW{end}"))
+    };
+    let red = format!("0 0 0 0 1 0 0 Xa|0 1 0 0 0 Xy|{SQUARE}|f");
+    let beside = format!("{red}|200 0 m|200 50 L|250 50 L|f");
+    let over = format!("{red}|50 0 m|50 50 L|150 50 L|f");
+    let read = |data: &str| {
+        let copied = read_native(data.as_bytes()).unwrap();
+        layers_in(&copied, [300.0, 300.0]).unwrap().layers
+    };
+    let multiply = Value::Enum("multiply".into());
+    let each = read(&layer(&beside, "1 0.5 0 2 0 Xy"));
+    assert_eq!(each.len(), 2);
+    for l in &each {
+        assert_eq!(value(l, "blend_mode"), &multiply);
+        assert_eq!(value(l, "transform:opacity"), &Value::Float(50.0));
+    }
+    let [all] = &read(&layer(&over, "1 0.5 0 2 0 Xy"))[..] else {
+        panic!("they are one layer")
+    };
+    assert_eq!(value(all, "name"), &Value::String("Art".into()));
+    assert_eq!(value(all, "blend_mode"), &multiply);
+    assert_eq!(value(all, "transform:opacity"), &Value::Float(50.0));
+    // Nothing special: nothing changes.
+    let plain = read(&layer(&over, "0 1 0 2 0 Xy"));
+    assert_eq!(plain, read(&native("", &over)));
+    // A layer in a layer has its own.
+    let inner = format!(
+        "{red}|%AI5_BeginLayer|1 1 1 1 0 0 1 2 79 255 79 0 50 0 Lb|(In) Ln|0 A|0 Xw|{over}|\
+         0 0.4 0 2 0 Xy|0 0 Xd|7 () XW|LB|%AI5_EndLayer--"
+    );
+    let both = read(&native("", &inner));
+    let named = |l: &&PrimTree| value(l, "name") == &Value::String("In".into());
+    let inner = both.iter().find(named).unwrap();
+    let group = &inner.children[0].children[0];
+    assert_eq!(value(group, "transform:opacity"), &Value::Float(40.0));
+    let shown = "\r1 1 1 1 0 0 1 0 79 128";
+    let hidden = native("", &red).replace(shown, "\r0 1 1 1 0 0 0 0 79 128");
+    assert_eq!(
+        read_native(hidden.as_bytes()).unwrap_err(),
+        "nothing to see"
+    );
+    let sub = native("", &inner_hidden(&red));
+    assert_eq!(read(&sub).len(), 1);
+}
+
+/// `art` in a layer, and once more in a hidden layer in that.
+fn inner_hidden(art: &str) -> String {
+    format!(
+        "{art}|%AI5_BeginLayer|0 1 1 1 0 0 0 2 79 255 79 0 50 0 Lb|(In) Ln|0 A|1 Xw|0 Xw|{art}|\
+         LB|%AI5_EndLayer--"
+    )
 }
 
 /// Pieces to be drawn: all together, each object, or the whole artboard; each knows its place.

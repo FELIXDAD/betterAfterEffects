@@ -281,6 +281,7 @@ impl Scenes<'_> {
                 layer.blend_mode = BlendMode::ALL[self.pick(BlendMode::ALL.len())];
             }
             layer.preserve_transparency = self.one_in(12);
+            layer.bicubic = self.one_in(6);
             layer.adjustment = kind != 1 && i > 0 && self.one_in(4);
             if self.one_in(3) {
                 let area = if kind == 1 { [60.0; 2] } else { size };
@@ -399,13 +400,18 @@ fn differs(
         image.rect = IRect::from_size(w, h);
         Some(Pixels::download(gpu, &image))
     };
-    let (a, b) = (draw(false)?, draw(true)?);
+    // What is left in a texture from before shows nowhere: every texture has rubbish in it
+    // the one time and nothing the other.
+    let mut draw =
+        |whole, rubbish| bae_render::testing::with_leftovers(gpu, rubbish, || draw(whole));
+    // (`BAE_LEFT=whole`: whether the old way has the same.)
+    let cut = std::env::var("BAE_LEFT").is_ok_and(|v| v == "whole");
+    let (a, b) = (draw(cut, true)?, draw(true, false)?);
+    // (One that is no number is as good as another.)
     let bits = |p: &Pixels| {
-        p.data
-            .iter()
-            .flatten()
-            .map(|v| v.to_bits())
-            .collect::<Vec<_>>()
+        let numbers = p.data.iter().flatten();
+        let numbers = numbers.map(|v| if v.is_nan() { f32::NAN } else { *v });
+        numbers.map(f32::to_bits).collect::<Vec<_>>()
     };
     let n = bits(&a)
         .iter()
@@ -665,29 +671,157 @@ fn what_is_not_drawn_is_not_read() {
         ("collapsed", comp(vec![collapsed])),
         ("a matte's matte", comp(vec![last, picture, matte])),
     ] {
-        let mut draw = |rubbish| {
-            bae_render::testing::with_leftovers(&gpu, rubbish, || {
-                let request = RenderRequest {
-                    purpose: RenderPurpose::Final,
-                    ..RenderRequest::full()
-                };
-                let frame = renderer.render_frame(&comp, &request).unwrap();
-                Pixels::download(&gpu, &frame.image)
-            })
-        };
-        let (rubbish, clean) = (draw(true), draw(false));
-        let bits = |p: &Pixels| {
-            p.data
-                .iter()
-                .flatten()
-                .map(|v| v.to_bits())
-                .collect::<Vec<_>>()
-        };
-        assert!(bits(&rubbish) == bits(&clean), "{what}");
+        let shown = shows_no_leftovers(&gpu, &mut renderer, &comp, Resolution::Full, &what);
         assert!(
-            clean.data.iter().any(|c| c[3] > 0.0),
+            shown.data.iter().any(|c| c[3] > 0.0),
             "{what}: nothing drawn"
         );
+    }
+}
+
+/// A shape's effects get only where it has pixels. One that changes nothing hands that
+/// back as it is, smaller than what is read of it: around it there is nothing, not what the
+/// texture holds from before.
+#[test]
+fn around_a_small_picture_handed_back_is_nothing() {
+    let Some(gpu) = context() else { return };
+    let mut renderer = renderer(&gpu);
+    for effects in [
+        ["ADBE CurvesCustom", "ADBE Gaussian Blur 2"],
+        ["ADBE CurvesCustom", "ADBE ShadowHighlight"],
+    ] {
+        let mut comp = RenderComp::new(PrimPath::new("/comps/main").unwrap(), SIZE[0], SIZE[1]);
+        let at = PrimPath::new("/comps/main/layers/a").unwrap();
+        let mut layer = blob(&at, IRect::new(-38, -51, 39, 51), true);
+        layer.transform = DAffine2::from_translation(DVec2::new(47.0, 64.0));
+        layer.effects = effects
+            .iter()
+            .enumerate()
+            .map(|(i, name)| bae_render::RenderEffect {
+                path: at.child(&format!("fx{i}")).unwrap(),
+                ..common::instance(name, Vec::new())
+            })
+            .collect();
+        comp.layers = vec![layer];
+        let shown = shows_no_leftovers(&gpu, &mut renderer, &comp, Resolution::Full, &effects);
+        assert!(shown.get(47, 64)[3] > 0.0, "{effects:?}: nothing drawn");
+    }
+}
+
+/// A layer of a [`Blob`].
+fn blob(at: &PrimPath, rect: IRect, shape: bool) -> RenderLayer {
+    let provider = if shape {
+        SHAPE_PROVIDER
+    } else {
+        "test.picture"
+    };
+    let content = CustomContent {
+        provider: provider.into(),
+        prim: at.clone(),
+        size: None,
+        hash: 7,
+        data: Arc::new(Blob {
+            rect,
+            seed: 7,
+            shape,
+        }),
+    };
+    RenderLayer::new(at.clone(), LayerContent::Custom(content))
+}
+
+/// `comp` drawn into textures with rubbish in them: the same as into empty ones.
+fn shows_no_leftovers(
+    gpu: &GpuContext,
+    renderer: &mut Renderer,
+    comp: &RenderComp,
+    resolution: Resolution,
+    what: &dyn std::fmt::Debug,
+) -> Pixels {
+    let request = RenderRequest {
+        purpose: RenderPurpose::Final,
+        resolution,
+        ..RenderRequest::full()
+    };
+    let mut draw = |rubbish| {
+        bae_render::testing::with_leftovers(gpu, rubbish, || {
+            let mut image = renderer.render_frame(comp, &request).unwrap().image.clone();
+            let [w, h] = image.texel_size();
+            (image.rect, image.pixel_scale) = (IRect::from_size(w, h), 1.0);
+            Pixels::download(gpu, &image)
+        })
+    };
+    let (rubbish, clean) = (draw(true), draw(false));
+    let (most, at, _) = common::max_diff(&rubbish, &clean, clean.rect);
+    let bits = |p: &Pixels| -> Vec<u32> { p.data.iter().flatten().map(|v| v.to_bits()).collect() };
+    assert!(
+        bits(&rubbish) == bits(&clean),
+        "{what:?}: up to {most:e} at {at:?}"
+    );
+    clean
+}
+
+/// Blurs write all of what is read of them: one too small to change anything, one of a
+/// picture at a lower resolution, up to the picture's edges, and one that ends within a
+/// pixel of the comp.
+#[test]
+fn blurs_leave_nothing_unwritten() {
+    let Some(gpu) = context() else { return };
+    let mut renderer = renderer(&gpu);
+    let float = Value::Float;
+    let cases = [
+        (
+            "ADBE Gaussian Blur 2",
+            vec![(1, float(12.2)), (3, Value::Bool(false))],
+        ),
+        // A key's mask, a hair softer.
+        (
+            "ADBE Lumetri",
+            vec![
+                (68, Value::Bool(true)),
+                (74, Value::Bool(true)),
+                (81, float(50.0)),
+                (82, float(0.02)),
+            ],
+        ),
+        // Contours of the blurred alpha.
+        (
+            "APC Vegas",
+            vec![(10, Value::Int(5)), (12, Value::Int(40)), (14, float(20.0))],
+        ),
+        ("CC Vector Blur", vec![(2, float(20.0)), (7, float(20.0))]),
+        ("CC Vector Blur", vec![(2, float(20.0)), (7, float(0.1))]),
+    ];
+    // A picture is what it is at any resolution, a comp is drawn at that of the outer one.
+    let main = PrimPath::new("/comps/main").unwrap();
+    let at = main.child("a").unwrap();
+    let picture = blob(&at, IRect::new(0, 0, 62, 109), false);
+    let mut nested = RenderComp::new(at.child("comp").unwrap(), 62, 109);
+    nested.layers = vec![blob(
+        &nested.path.child("b").unwrap(),
+        IRect::new(0, 0, 62, 109),
+        false,
+    )];
+    let nested = RenderLayer::new(at.clone(), LayerContent::Comp(Arc::new(nested)));
+    // What a composite draws on is empty around it, what an effect writes is not.
+    let tint = ("ADBE Tint", Vec::new());
+    for case in cases {
+        for effects in [vec![case.clone()], vec![tint.clone(), case.clone()]] {
+            for (what, layer) in [("a picture", &picture), ("a comp", &nested)] {
+                for resolution in [Resolution::Full, Resolution::Half, Resolution::Custom(3)] {
+                    let mut comp = RenderComp::new(main.clone(), SIZE[0], SIZE[1]);
+                    let mut layer = layer.clone();
+                    let effect =
+                        |(i, (name, params)): (usize, &(&str, Vec<_>))| bae_render::RenderEffect {
+                            path: at.child(&format!("fx{i}")).unwrap(),
+                            ..common::instance(name, params.clone())
+                        };
+                    layer.effects = effects.iter().enumerate().map(effect).collect();
+                    comp.layers = vec![layer];
+                    let what = (&effects, what, resolution);
+                    shows_no_leftovers(&gpu, &mut renderer, &comp, resolution, &what);
+                }
+            }
+        }
     }
 }
 
