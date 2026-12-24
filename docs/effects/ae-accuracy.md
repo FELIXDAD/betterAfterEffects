@@ -15,8 +15,8 @@
 | 状态 | 个数 |
 |---|---:|
 | 有对照，一致（最大差 ≤ 2） | 60 |
-| 有对照，有偏差 | 53 |
-| 有实现，没对照过 | 179 |
+| 有对照，有偏差 | 54 |
+| 有实现，没对照过 | 178 |
 | BAE 没有 | 7 |
 
 ## 修复顺序
@@ -470,7 +470,7 @@ BAE 没有的 7 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC Scale Wipe | `CC Scale Wipe` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.85，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.85，0.0%。1080p 每帧约 1 毫秒，插件约 4 毫秒 |
 | CC Twister | `CC Twister` | Rust | 有对照 30 组：平均差 ≤ 0.2，差得多的只有转到侧面的那一行 |
 | CC WarpoMatic | `CC WarpoMatic` | Rust | 149 组参数，平均差 ≤ 0.3；两个图层大小不同时按 AE 拉伸 |
-| Card Wipe | `APC CardWipeCam` | Rust | 照 AE 26.2.1 重写（12-23）：98 组平均差 1.4 以内，差在卡片边缘的一两像素上；随机时间、随机植入和抖动的随机数还是 BAE 自己的；抖动的幅度和快慢照 AE 实测改（每张卡片各自随机） |
+| Card Wipe | `APC CardWipeCam` | Rust | 照 AE 26.2.1 重写（12-23）：98 组平均差 1.4 以内，差在卡片边缘的一两像素上；随机时间、随机植入和抖动的随机数还是 BAE 自己的；抖动的幅度和快慢照 AE 实测改（每张卡片各自随机）。合成摄像机、合成灯光照 AE（12-24）：五种情况平均差 0.33 到 0.91 级；边角定位的视点由四个角反推，长焦配很斜的角时还有差 |
 | Gradient Wipe | `ADBE Gradient Wipe` | Rust | 有对照 6 组，最大差 5 / 平均差 0.50（有偏差） |
 | Iris Wipe | `ADBE IRIS_WIPE` | Rust | 有对照 86 组，羽化最大差 3；不羽化只有边缘像素的抗锯齿不同 |
 | Linear Wipe | `ADBE Linear Wipe` | Rust | 有对照 4 组，最大差 11 / 平均差 0.67（有偏差）；另有羽化 1–50 的 11 组，最大差 1–11 |
@@ -484,7 +484,7 @@ BAE 没有的 7 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Apply Color LUT | `ADBE Apply Color LUT2` | Rust | 有对照 3 组，最大差 2 / 平均差 0.17（一致） |
 | CC Overbrights | `CC Overbrights` | 声明式（逐像素） | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
 | Cineon Converter | `ADBE Cineon Converter2` | Rust | 有对照 43 组，平均差 ≤ 1.0，多数最大差 1（高光滤除较大时白场附近差 7–16） |
-| Color Profile Converter | `ADBE ProfileToProfile` | Rust | 有实现，没对照 |
+| Color Profile Converter | `ADBE ProfileToProfile` | Rust | 有对照：76 个配置文件，进、出各一次，每次 24 种颜色。152 次里 114 次最大差 ≤ 0.6；其余差在比白还亮的颜色上，最大差多在 8 以内（写成 HLG W1000 42.6，写成 e-sRGB 15）。胶片和老摄影机的 26 个没有公开公式，BAE 没有 |
 | Grow Bounds | `ADBE GROW BOUNDS` | Rust | 有实现，没对照 |
 | HDR Compander | `ADBE Compander` | 声明式（逐像素） | 有对照 154 组（8、32 bpc），每组 38 种颜色，最大差 1.0 / 平均差 0.09（一致） |
 | HDR Highlight Compression | `ADBE HDR ToneMap` | 声明式（逐像素） | 有对照 186 组（8、32 bpc），每组 38 种颜色，最亮到白的 64 倍，最大差 1.3 / 平均差 0.11（一致）；线性工作空间没对照 |

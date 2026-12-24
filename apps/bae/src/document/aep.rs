@@ -836,8 +836,8 @@ mod tests {
                 "ADBE Apply Color LUT",
                 "ADBE Apply Color LUT2",
                 "ADBE Basic Text2",
-                // The rest: menus of what is on this computer.
-                "ADBE Lumetri 130",
+                // The rest: menus of what is on this computer (Lumetri's second item is a LUT of
+                // one's own).
                 "ADBE Lumetri 25",
                 "ADBE Lumetri 5",
                 "ADBE Numbers2",
@@ -853,6 +853,180 @@ mod tests {
                 "ADBE Samurai",
             ]
         );
+    }
+
+    /// The data of Lumetri's custom parameters in `file` (an `.aep`), effect by
+    /// effect: what follows each parameter's name on a layer.
+    fn lumetri_data(file: &[u8]) -> Vec<std::collections::BTreeMap<u32, Vec<u8>>> {
+        let find = |from: usize, what: &[u8]| {
+            let at = file[from..].windows(what.len()).position(|w| w == what);
+            at.map(|i| from + i)
+        };
+        let mut out: Vec<std::collections::BTreeMap<u32, Vec<u8>>> = Vec::new();
+        let mut at = 0;
+        while let Some(name) = find(at, b"tdmn\0\0\0\x28ADBE Lumetri-") {
+            at = name + 48;
+            let id = std::str::from_utf8(&file[name + 21..name + 25]).unwrap();
+            let id = id.parse().unwrap();
+            // In an effect's definition a `pard` follows.
+            if !file[at..].starts_with(b"LIST") {
+                continue;
+            }
+            if id == 0 {
+                out.push(Default::default());
+            }
+            let next = find(at, b"tdmn").unwrap_or(file.len());
+            if let Some(data) = find(at, b"aRbsaRbp").filter(|d| *d < next) {
+                let size = u32::from_be_bytes(file[data + 8..data + 12].try_into().unwrap());
+                let data = &file[data + 12..][..size as usize];
+                out.last_mut().unwrap().insert(id, data.to_vec());
+            }
+        }
+        out
+    }
+
+    /// Lumetri's curves, wheels, HSL key, LUT menus and colour space
+    /// (`lumetri.aep`, made by After Effects 26.2.1 and `build_lumetri.py`) are
+    /// BAE's values when read, and the same data again in a new AE project.
+    #[test]
+    fn lumetris_own_data_is_read_and_written_as_ae_has_it() {
+        use bae_model::Value;
+        use bae_motion::query;
+        let packed = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../crates/bae-interop-ae/tests/aep/lumetri.aep.gz"
+        );
+        let mut theirs = Vec::new();
+        let mut packed = flate2::read::GzDecoder::new(std::fs::File::open(packed).unwrap());
+        std::io::Read::read_to_end(&mut packed, &mut theirs).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("lumetri.aep");
+        std::fs::write(&file, &theirs).unwrap();
+        let defs = |m: &str| bae_effects::get(m).map(|b| b.registered_def());
+        let (opened, _) = Document::load_ae(&file, &defs).unwrap();
+        let stage = &opened.project.stage;
+        let comp = &query::comps(stage)[0];
+        let param = |layer: &str, id: u32| {
+            let named = |l: &bae_model::PrimPath| {
+                stage
+                    .prim(l)
+                    .unwrap()
+                    .value("name")
+                    .and_then(|n| n.as_str())
+                    == Some(layer)
+            };
+            let layer = query::comp_layers(stage, comp).into_iter().find(named);
+            let effects = bae_model::PrimPath::new(&format!("{}/effects", layer.unwrap())).unwrap();
+            let effect = stage.children(&effects)[0].clone();
+            let value = stage.prim(&effect).unwrap();
+            value.value(&bae_model::effect::param_attr(id)).cloned()
+        };
+        let list = |v: &[f64]| Some(Value::FloatList(v.to_vec()));
+        let red_and_master = [
+            [0., 0., 0.05],
+            [0., 0.4, 0.6],
+            [0., 1., 0.95],
+            [1., 0., 0.],
+            [1., 0.5, 0.72],
+            [1., 1., 1.],
+        ];
+        assert_eq!(
+            param("red and master curve", 39),
+            list(red_and_master.as_flattened())
+        );
+        let hue_sat = [0., 0.1, 0.5, 0., 0.333, 0.75, 0., 0.667, 0.5];
+        assert_eq!(param("hue curves", 42), list(&hue_sat));
+        assert_eq!(param("hue curves", 39), None);
+        assert_eq!(param("hue curves", 108), list(&[0., 0.1, 0.4]));
+        let near = |layer: &str, id: u32, wanted: &[f64]| {
+            let got = match param(layer, id) {
+                Some(Value::Color(c)) => c[..3].to_vec(),
+                Some(v) => vec![v.as_f64().unwrap()],
+                None => panic!("{layer}: no {id}"),
+            };
+            let same = got.len() == wanted.len()
+                && got.iter().zip(wanted).all(|(a, b)| (a - b).abs() < 1e-4);
+            assert!(same, "{layer} {id}: {got:?}, not {wanted:?}");
+        };
+        near("wheels", 1003, &[0.75, 1., 0.75]);
+        near("wheels", 1013, &[40.]);
+        near("wheels", 1004, &[1., 0.5, 0.5]);
+        assert_eq!(param("wheels", 1014), None);
+        near("wheels", 1015, &[-20.]);
+        near("split toning", 1002, &[1., 0.5 + 0.5 * 40. / 60., 0.5]);
+        near("correction", 1016, &[0.6, 0.6, 1.]);
+        near("key", 70, &[0.8, 0.45, 0.2]);
+        near("key", 1006, &[18.]);
+        near("key", 1009, &[5.]);
+        let choice = |layer: &str, id: u32| param(layer, id)?.as_f64();
+        assert_eq!(choice("input LUT", 5), Some(5.));
+        assert_eq!(choice("look", 25), Some(9.));
+        assert_eq!(choice("own LUT", 5), Some(2.));
+        assert_eq!(choice("space", 130), Some(4.));
+        assert_eq!(choice("neutral", 130), Some(27.));
+        for id in [32, 39, 47, 73, 85, 129, 1003, 1006, 1016] {
+            assert_eq!(param("neutral", id), None, "{id}");
+        }
+        // AE always has a colour there; nobody picked it.
+        assert_eq!(param("neutral", 1017), Some(Value::Bool(false)));
+        // A new project of it.
+        let effects = AppEffects(defs);
+        let model = export::export(stage, &Default::default());
+        let left_out = aep::unwritable(&model, &effects);
+        let left_out: Vec<String> = left_out.iter().map(|i| i.to_string()).collect();
+        assert_eq!(left_out, [""; 0]);
+        let ours = aep::encode(&model, &effects).unwrap();
+        // For After Effects to draw, and compare with its own.
+        if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+            std::fs::write(Path::new(&out).join("lumetri_bae.aep"), &ours).unwrap();
+        }
+        let ours = lumetri_data(&ours);
+        // (AE has a new one in the project besides.)
+        let theirs = lumetri_data(&theirs).split_off(1);
+        assert_eq!((ours.len(), theirs.len()), (15, 15));
+        let theirs_new = &theirs[0];
+        // But for the rounding of a colour (the key's, of one of 8 bits).
+        let alike = |id: u32, a: &[u8], b: &[u8]| {
+            let doubles = |d: &[u8]| {
+                let d = d.as_chunks().0.iter().map(|b| f64::from_le_bytes(*b));
+                d.collect::<Vec<_>>()
+            };
+            let floats = |d: &[u8]| {
+                let records = d[1..]
+                    .chunks(13)
+                    .flat_map(|r| r[..12].as_chunks().0.to_vec());
+                records
+                    .map(|b| f64::from(f32::from_le_bytes(b)))
+                    .collect::<Vec<_>>()
+            };
+            let (x, y, by) = match id {
+                73 => (floats(a), floats(b), 0.5 / 255.),
+                32 | 47 | 85 => (doubles(a), doubles(b), 1e-9),
+                // A curve as far as it has points; what is after them is left over.
+                39 | 42 | 106 | 108 | 110 | 112 => {
+                    let used = |d: &[u8]| {
+                        let curves = d
+                            .chunks(520)
+                            .map(|c| c[..8 + 16 * usize::from(c[4])].to_vec());
+                        curves.collect::<Vec<_>>()
+                    };
+                    return used(a) == used(b);
+                }
+                _ => return a == b,
+            };
+            a.len() == b.len() && x.iter().zip(&y).all(|(x, y)| (x - y).abs() < by)
+        };
+        // (Blob: the grade as AE last rendered it; it makes its own.)
+        for (i, (ours, theirs)) in ours.iter().zip(&theirs).enumerate() {
+            for (id, data) in theirs.iter().filter(|(id, _)| **id != 1) {
+                // Without any, AE has a new effect's.
+                let own = ours.get(id).unwrap_or(&theirs_new[id]);
+                assert!(
+                    alike(*id, own, data),
+                    "layer {i}, {id}: {own:02x?}\nnot {data:02x?}"
+                );
+            }
+        }
     }
 
     /// The same content in many places is one line naming three of them; at

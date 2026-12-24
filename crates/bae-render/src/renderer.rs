@@ -120,7 +120,7 @@ pub struct RenderedFrame {
     pub layer_gpu_times: Vec<(PrimPath, Duration)>,
     /// The frame's content key as drawn ([`crate::layer_cache`]): the same
     /// key, the same picture. `None` when it cannot tell (lit 3D layers,
-    /// feedback effects) or nothing was keyed.
+    /// 3D models) or nothing was keyed.
     pub content_key: Option<u64>,
 }
 
@@ -1380,14 +1380,13 @@ impl Renderer {
             warnings.push("RGBA32F is not filterable/blendable on this GPU; using RGBA16F".into());
         }
         let encode_start = Instant::now();
-        let feedback = graph.nodes.iter().any(|node|matches!(&node.kind, crate::graph::NodeKind::Effect(fx) if fx.feedback.is_some()));
         // The mask pages the frame before reused did not fit the GPU memory
         // budget: this renderer's oldest cached frames make room for them.
         let short = std::mem::take(&mut self.mask_buffers.short);
         if short > 0 {
             self.frames.make_room(short);
         }
-        let tiles = (self.frames.stats().budget > 0 || feedback).then(|| crate::exec::TileCache {
+        let tiles = (self.frames.stats().budget > 0).then(|| crate::exec::TileCache {
             whole_surfaces: request.roi.is_some(),
             frames: &mut self.frames,
             request: RenderRequest {
