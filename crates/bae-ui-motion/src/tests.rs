@@ -23,6 +23,7 @@ mod playback_expressions;
 mod playback_sequence;
 mod playback_survey;
 mod playback_worker;
+mod stabilizer;
 mod track_survey;
 
 /// When a test gives up waiting for a picture: it only ends a hang. On a

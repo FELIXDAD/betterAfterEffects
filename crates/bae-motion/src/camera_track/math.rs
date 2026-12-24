@@ -67,7 +67,7 @@ pub(super) fn null_vector<const N: usize>(rows: impl IntoIterator<Item = [f64; N
     vectors.map(|row| row[i])
 }
 
-pub(super) fn linear<const N: usize>(mut a: [[f64; N]; N], mut b: [f64; N]) -> Option<[f64; N]> {
+pub(crate) fn linear<const N: usize>(mut a: [[f64; N]; N], mut b: [f64; N]) -> Option<[f64; N]> {
     for i in 0..N {
         let k = (i..N).max_by(|&j, &k| a[j][i].abs().total_cmp(&a[k][i].abs()))?;
         a.swap(i, k);

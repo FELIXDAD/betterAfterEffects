@@ -367,61 +367,38 @@ fn gpu_finds_translated_feature_in_all_channels() {
     }
 }
 
-#[test]
-fn warp_analysis_records_pan_and_reuses_it_after_a_smoothing_edit() {
-    let _alone = alone();
-    use bae_model::{
-        AuthorId, CommandRegistry, FrameRate, Time, Value,
-        effect::{
-            param_attr,
-            stabilizer::{MATCH_NAME, MOTION},
-        },
-    };
+/// A Warp Stabilizer on `layer`, and what its analysis finds.
+fn stabilized(
+    scene: bae_render::fixture::SceneBuilder,
+    layer: &bae_model::PrimPath,
+) -> Option<(
+    bae_model::Stage,
+    bae_model::PrimPath,
+    Vec<bae_motion::tracker::Frame>,
+)> {
+    use bae_model::{AuthorId, CommandRegistry, Value, effect::stabilizer::MATCH_NAME};
     use bae_ui::{PanelContext, PanelId, PanelRequests};
     use serde_json::json;
     use std::sync::Arc;
-    let Some(gpu) = shared_context() else {
-        return;
-    };
-    let fps = FrameRate::FPS_30;
-    let dt = fps.frame_duration();
-    let end = Time(dt.0 * 3);
-    let mut scene = bae_render::fixture::SceneBuilder::new();
-    let nested = scene.comp("source", 96, 72, fps, end).unwrap();
-    let dot = scene
-        .solid_layer(&nested, "dot", [1., 1., 1., 1.], [8, 8], [48., 36.])
-        .unwrap();
-    for i in 0..3 {
-        scene
-            .key(
-                &dot,
-                "transform:position",
-                Time(dt.0 * i),
-                Value::Vec3([48. + i as f64 * 2., 36., 0.]),
-            )
-            .unwrap();
-    }
-    let comp = scene.comp("main", 96, 72, fps, end).unwrap();
-    let layer = scene
-        .layer(&comp, "plate", "pre_comp", Some(&nested))
-        .unwrap();
+    let gpu = shared_context()?;
     let folder = layer.child("effects").unwrap();
     let effect = folder.child("warp").unwrap();
     let mut stage = scene.into_stage();
-    let mut registry = CommandRegistry::with_builtins();
-    bae_motion::register_commands(&mut registry);
+    let registry = CommandRegistry::with_builtins();
     let author = AuthorId::new("user:stabilizer").unwrap();
-    for (p, ty) in [(&folder, "Scope"), (&effect, "Effect")] {
-        registry
-            .execute(
-                &mut stage,
-                &author,
-                "prim.create",
-                json!({"path":p,"prim_type":ty}),
-            )
-            .unwrap();
+    for (id, args) in [
+        ("prim.create", json!({"path": folder, "prim_type": "Scope"})),
+        (
+            "prim.create",
+            json!({"path": effect, "prim_type": "Effect"}),
+        ),
+        (
+            "attr.set",
+            json!({"path": effect, "attr": "match_name", "value": Value::String(MATCH_NAME.into())}),
+        ),
+    ] {
+        registry.execute(&mut stage, &author, id, args).unwrap();
     }
-    registry.execute(&mut stage,&author,"attr.set_at",json!({"path":effect,"attr":"match_name","time":0,"value":Value::String(MATCH_NAME.into())})).unwrap();
     let cache = Arc::new(super::gpu::TrackingGpu::default());
     cache.run(&gpu).unwrap();
     let mut resources = bae_app::Resources::new();
@@ -430,13 +407,8 @@ fn warp_analysis_records_pan_and_reuses_it_after_a_smoothing_edit() {
     let id = PanelId::new("tracker");
     let mut requests = PanelRequests::default();
     let cx = PanelContext::new(&id, "Tracker", &stage, &author, &resources, &mut requests);
-    let job = super::worker::launch(
-        &cx,
-        &egui::Context::default(),
-        &effect,
-        super::worker::Mode::Stabilize(2),
-    )
-    .unwrap();
+    let mode = super::worker::Mode::Stabilize(2);
+    let job = super::worker::launch(&cx, &egui::Context::default(), &effect, mode).unwrap();
     let mut frames = Vec::new();
     loop {
         match next(&job, frames.len()) {
@@ -448,33 +420,72 @@ fn warp_analysis_records_pan_and_reuses_it_after_a_smoothing_edit() {
             }
         }
     }
+    Some((stage, effect, frames))
+}
+
+#[test]
+fn warp_analysis_finds_a_pan_in_front_of_nothing() {
+    use bae_model::{FrameRate, Time, Value};
+    let _alone = alone();
+    let fps = FrameRate::FPS_30;
+    let dt = fps.frame_duration();
+    let end = Time(dt.0 * 3);
+    let mut scene = bae_render::fixture::SceneBuilder::new();
+    let nested = scene.comp("source", 96, 72, fps, end).unwrap();
+    let dot = scene
+        .solid_layer(&nested, "dot", [1., 1., 1., 1.], [8, 8], [48., 36.])
+        .unwrap();
+    for i in 0..3 {
+        let at = Value::Vec3([48. + i as f64 * 2., 36., 0.]);
+        let time = Time(dt.0 * i);
+        scene.key(&dot, "transform:position", time, at).unwrap();
+    }
+    let comp = scene.comp("main", 96, 72, fps, end).unwrap();
+    let layer = scene
+        .layer(&comp, "plate", "pre_comp", Some(&nested))
+        .unwrap();
+    let Some((_, _, frames)) = stabilized(scene, &layer) else {
+        return;
+    };
     assert_eq!(frames.len(), 3);
-    assert!(
-        (frames[2].points[4].center[0] - 4.).abs() < 0.4,
-        "{:?}",
-        frames[2].points[4]
-    );
-    registry
-        .execute(
-            &mut stage,
-            &author,
-            "tracker.record_stabilization",
-            json!({"effect":effect,"quality":2,"frames":frames}),
-        )
-        .unwrap();
-    let attr = param_attr(MOTION);
-    let read = |stage: &bae_model::Stage| stage.prim(&effect).unwrap().attr(&attr).unwrap().clone();
-    let saved = read(&stage);
-    assert_eq!(saved.keyframes.len(), 3);
-    registry
-        .execute(
-            &mut stage,
-            &author,
-            "attr.set_at",
-            json!({"path":effect,"attr":"param:0020","time":0,"value":Value::Float(75.)}),
-        )
-        .unwrap();
-    assert_eq!(read(&stage.snapshot_reader()().unwrap()), saved);
+    for point in &frames[2].points {
+        let [x, y] = point.center;
+        assert!((x - 4.).abs() < 0.4 && y.abs() < 0.4, "{frames:?}");
+    }
+}
+
+#[test]
+fn warp_analysis_goes_on_when_a_shape_grows() {
+    use bae_model::{FrameRate, Time, Value};
+    let _alone = alone();
+    let fps = FrameRate::FPS_30;
+    let dt = fps.frame_duration();
+    let mut scene = bae_render::fixture::SceneBuilder::new();
+    let comp = scene.comp("main", 640, 360, fps, Time(dt.0 * 8)).unwrap();
+    let layer = scene.layer(&comp, "shape", "shape", None).unwrap();
+    let contents = layer.child("contents").unwrap();
+    for (name, ty) in [("rect", "Rect"), ("fill", "Fill")] {
+        let path = contents.child(name).unwrap();
+        scene.prim(path.as_str(), ty).unwrap();
+    }
+    let rect = contents.child("rect").unwrap();
+    // It moves within its layer, and in the middle of that grows once.
+    for i in 0..8 {
+        let time = Time(dt.0 * i);
+        let at = Value::Vec2([i as f64 * 3., 0.]);
+        scene.key(&rect, "position", time, at).unwrap();
+        let size = if i < 4 { 100. } else { 160. };
+        let size = Value::Vec2([size, 100.]);
+        scene.key(&rect, "size", time, size).unwrap();
+    }
+    let Some((_, _, frames)) = stabilized(scene, &layer) else {
+        return;
+    };
+    let found: Vec<_> = frames.iter().map(|f| f.points[4].center[0]).collect();
+    assert_eq!(found.len(), 8, "{found:?}");
+    for (i, x) in found.into_iter().enumerate() {
+        assert!((x - i as f64 * 3.).abs() < 0.5, "frame {i}: {x}");
+    }
 }
 
 #[test]

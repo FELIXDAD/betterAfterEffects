@@ -278,6 +278,7 @@ fn measure(
             fields: false,
             // Matched at half that size anyway.
             most: super::features::FINE,
+            alpha: bae_render::OutputAlpha::Straight,
             project: inputs.project.as_deref(),
             stop,
         },

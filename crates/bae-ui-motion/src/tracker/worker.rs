@@ -131,6 +131,11 @@ pub(super) fn launch(
                 let duration = info.frame_duration().0;
                 let fields =
                     tracker::setting(&stage, &tracker, "track_fields") == Some(Value::Bool(true));
+                let (most, alpha) = match mode {
+                    // What moves in front of nothing at all tells as well.
+                    Mode::Stabilize(_) => (super::features::FINE, OutputAlpha::Over([0.; 3])),
+                    _ => (u32::MAX, OutputAlpha::Straight),
+                };
                 let mut picture = pictures(
                     renderer,
                     FrameInput {
@@ -139,7 +144,8 @@ pub(super) fn launch(
                         source: &source,
                         duration,
                         fields,
-                        most: u32::MAX,
+                        most,
+                        alpha,
                         project: project.as_deref(),
                         stop: &stop,
                     },
@@ -207,6 +213,7 @@ pub(super) struct FrameInput<'a> {
     pub fields: bool,
     /// Pictures longer than this may come at half their size.
     pub most: u32,
+    pub alpha: OutputAlpha,
     /// Where the project is ([`crate::common::project_place`]).
     pub project: Option<&'a std::path::Path>,
     pub stop: &'a AtomicBool,
@@ -223,6 +230,7 @@ pub(super) fn pictures<'a>(
         duration,
         fields,
         most,
+        alpha,
         project,
         stop,
     } = input;
@@ -266,7 +274,7 @@ pub(super) fn pictures<'a>(
                 .and_then(|i| Arc::try_unwrap(targets.swap_remove(i)).ok());
             // The frame and its conversion in one submission.
             let (frame, target) = renderer
-                .render_frame_output(&rc, &request, None, OutputAlpha::Straight, free)
+                .render_frame_output(&rc, &request, None, alpha, free)
                 .map_err(|e| e.to_string())?;
             // A warning (a missing effect or footage) still leaves a
             // frame to track, as in AE; only errors stop the analysis.

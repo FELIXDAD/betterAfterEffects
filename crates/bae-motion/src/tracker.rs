@@ -1,5 +1,6 @@
 //! Layer-space motion tracking. Each editing gesture or analysis run is a transaction.
 mod apply;
+pub mod picture_motion;
 mod stabilize;
 use crate::query;
 use crate::util::{child, create, ensure_folder, ensure_unlocked, fail, set, write_attr};

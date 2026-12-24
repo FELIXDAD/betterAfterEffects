@@ -2,7 +2,7 @@
 pub mod attach;
 mod bundle;
 mod geometry;
-mod math;
+pub(crate) mod math;
 mod shot;
 use crate::{
     query,
