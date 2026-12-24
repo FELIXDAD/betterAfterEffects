@@ -181,7 +181,7 @@ fn lens_reach(p: Params<'_>) -> f64 {
 
 const HEADER: usize = 368;
 const GRID_BYTES: usize = 32 * 32 * 8;
-const COMMON: &str = bae_gpu::wgsl!("common.wgsl");
+const COMMON: bae_gpu::Wgsl = crate::wgsl!("common.wgsl");
 impl TargetEffect for Warp {
     fn encode(
         &self,
@@ -353,12 +353,12 @@ impl Warp {
     }
 }
 
-const GROUPS: [(&str, &str); 5] = [
-    ("bae.effects/warp-grid", bae_gpu::wgsl!("mesh.wgsl")),
-    ("bae.effects/warp-surface", bae_gpu::wgsl!("surface.wgsl")),
-    ("bae.effects/warp-cc", bae_gpu::wgsl!("cc.wgsl")),
-    ("bae.effects/warp-upscale", bae_gpu::wgsl!("upscale.wgsl")),
-    ("bae.effects/warp-style", bae_gpu::wgsl!("patch.wgsl")),
+const GROUPS: [(&str, bae_gpu::Wgsl); 5] = [
+    ("bae.effects/warp-grid", crate::wgsl!("mesh.wgsl")),
+    ("bae.effects/warp-surface", crate::wgsl!("surface.wgsl")),
+    ("bae.effects/warp-cc", crate::wgsl!("cc.wgsl")),
+    ("bae.effects/warp-upscale", crate::wgsl!("upscale.wgsl")),
+    ("bae.effects/warp-style", crate::wgsl!("patch.wgsl")),
 ];
 fn pipeline(
     rt: &gpu::Runtime,
@@ -370,7 +370,7 @@ fn pipeline(
     let (label, body) = GROUPS[group];
     let source = SOURCES[group].get_or_init(|| {
         let blend = if group == 1 {
-            bae_gpu::wgsl!("../../../shaders/generated_blend.wgsl")
+            crate::wgsl!("../../../shaders/generated_blend.wgsl")
                 .replace("bae_unpremultiply", "fx_unpremult")
         } else {
             String::new()
@@ -379,16 +379,18 @@ fn pipeline(
         let dispatch = if group == 4 {
             ""
         } else {
-            bae_gpu::wgsl!("dispatch.wgsl")
+            crate::wgsl!("dispatch.wgsl").text()
         };
-        [COMMON, &blend, body, dispatch].concat().replace(
-            "GRID_FIELD",
-            if group == 0 || group == 4 {
-                "grid: array<vec4f, 512>,"
-            } else {
-                ""
-            },
-        )
+        [COMMON.text(), &blend, body.text(), dispatch]
+            .concat()
+            .replace(
+                "GRID_FIELD",
+                if group == 0 || group == 4 {
+                    "grid: array<vec4f, 512>,"
+                } else {
+                    ""
+                },
+            )
     });
     let bytes = HEADER
         + if group == 0 || group == 4 {
@@ -401,7 +403,7 @@ fn pipeline(
         rt,
         format,
         label,
-        &[source],
+        &[bae_gpu::Wgsl::plain(source)],
         "main",
         bytes as u32,
         2,

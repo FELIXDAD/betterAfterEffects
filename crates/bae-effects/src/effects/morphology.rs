@@ -15,7 +15,7 @@ use crate::{Builtin, rust_builtin};
 use super::image_grid;
 
 const LABEL: &str = "bae.effects.morphology";
-const SOURCE: &str = bae_gpu::wgsl!("../shaders/morphology.wgsl");
+const SOURCE: bae_gpu::Wgsl = crate::wgsl!("../shaders/morphology.wgsl");
 const UNIFORM_SIZE: u32 = 160;
 
 struct Morphology {

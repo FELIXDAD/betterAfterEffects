@@ -22,7 +22,7 @@ use super::{image_grid, layer_input};
 pub(crate) use definitions::{compound_blur, displacement, fill, gradient, texturize};
 
 const LABEL: &str = "bae.effects.compound";
-const SOURCE: &str = bae_gpu::wgsl!("compound.wgsl");
+const SOURCE: bae_gpu::Wgsl = crate::wgsl!("compound.wgsl");
 const UNIFORM_SIZE: u32 = 144;
 
 #[derive(Clone, Copy, PartialEq, Eq)]

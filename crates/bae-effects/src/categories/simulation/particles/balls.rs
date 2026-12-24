@@ -19,7 +19,7 @@ pub(super) fn cells(rt: &gpu::Runtime) -> Result<Arc<gpu::Kernel>, RenderError> 
         || {
             Ok(KernelSource {
                 label: LABEL,
-                wgsl: bae_gpu::wgsl!("balls.wgsl").into(),
+                wgsl: crate::wgsl!("balls.wgsl").into(),
                 entry: "cells",
                 bindings: vec![
                     (0, Binding::Uniform(BYTES as u32)),

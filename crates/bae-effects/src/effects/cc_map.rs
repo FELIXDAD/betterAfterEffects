@@ -13,7 +13,7 @@ const BYTES: u32 = 64;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 
 fn kernel(rt: &Runtime) -> Result<std::sync::Arc<Kernel>, RenderError> {
-    let source = bae_gpu::wgsl!("../shaders/cc_map.wgsl");
+    let source = crate::wgsl!("../shaders/cc_map.wgsl");
     image_grid::kernel_with_inputs(rt, FORMAT, "bae.effects.cc-map", source, BYTES, 1)
 }
 

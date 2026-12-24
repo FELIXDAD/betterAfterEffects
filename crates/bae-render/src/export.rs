@@ -1059,7 +1059,7 @@ impl Resampler {
         let [dw, dh] = resize.size;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae-render.export.resample"),
-            source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("gpu/resample.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(crate::packed::wgsl!("gpu/resample.wgsl").into()),
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("bae-render.export.resample"),

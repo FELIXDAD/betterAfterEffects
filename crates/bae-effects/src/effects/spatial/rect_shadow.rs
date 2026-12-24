@@ -22,7 +22,7 @@ fn kernel(rt: &Runtime, format: wgpu::TextureFormat) -> Result<Arc<Kernel>, Rend
     rt.kernel(&key, || {
         Ok(KernelSource {
             label: "bae.effects.rect_shadow",
-            wgsl: [common::STORED, bae_gpu::wgsl!("rect_shadow.wgsl")]
+            wgsl: [common::STORED, crate::wgsl!("rect_shadow.wgsl")]
                 .concat()
                 .replace("WORKING_FORMAT", blur::format_name(format)?),
             entry: "main",

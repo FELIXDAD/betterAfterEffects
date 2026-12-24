@@ -8,9 +8,9 @@ use crate::drawn;
 use crate::gpu::{self, Binding, KernelKey, KernelSource, Resource, UniformWriter};
 use crate::target::EffectTarget;
 
-const SOURCE: &str = bae_gpu::wgsl!("shaders/common.wgsl");
+const SOURCE: bae_gpu::Wgsl = crate::wgsl!("shaders/common.wgsl");
 /// `fx_stored`: a result as 8, 16 or 32 bpc hold it ([`Store`]).
-pub(crate) const STORED: &str = bae_gpu::wgsl!("shaders/stored.wgsl");
+pub(crate) const STORED: bae_gpu::Wgsl = crate::wgsl!("shaders/stored.wgsl");
 
 /// `input` as a premultiplied image: returned as is when it already is one,
 /// converted on the GPU when it is straight or opaque (read where it sits in

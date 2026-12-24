@@ -23,6 +23,7 @@ default-members = ["apps/bae"]
 # their upstream lints and formatting (see the `[patch.crates-io]` section below).
 exclude = [
     "vendor/epaint",
+    "vendor/exr",
     "vendor/loro-common",
     "vendor/loro-internal",
     "vendor/vello_common",
@@ -261,6 +262,9 @@ cc = "1.11.2"
 # Delete when the egui group moves to a release that has #8874 (egui 0.38).
 # Details: vendor/epaint/BAE-PATCH.md, docs/spec/dependencies.md.
 epaint = { path = "vendor/epaint" }
+# exr 1.74.3 with B44's two tables computed when they are first needed instead of 256 KB of
+# numbers in the program. Details: vendor/exr/BAE-PATCH.md.
+exr = { path = "vendor/exr" }
 # wgpu-hal 30.0.2 with FXC shader blobs copied out before wgpu-hal's per-device shader
 # cache shares them between threads: FXC's ID3DBlob reference count is not atomic, and
 # concurrent pipeline creation on one device corrupted the heap (#154). BAE also caches
@@ -472,7 +476,7 @@ opt-level = "s"
 opt-level = "s"
 # FBX files, read once each.
 [profile.release.package.ufbx]
-opt-level = "s"
+opt-level = "z"
 # `png` stays at opt-level 3: it is the per-frame PNG encoder of `bae render` / the render
 # queue (adaptive filtering is ~3.5× slower at "s": 13.8 vs 4.3 ms per 1080p frame) and
 # decodes PNG-sequence footage per frame. No measurable size change (docs/perf.md).

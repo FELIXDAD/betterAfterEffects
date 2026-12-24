@@ -125,7 +125,7 @@ pub(super) fn composite_kernel(
             Ok(KernelSource {
                 label: "bae.effects.particle_composite",
                 entry: "composite",
-                wgsl: [crate::common::STORED, bae_gpu::wgsl!("composite.wgsl")]
+                wgsl: [crate::common::STORED, crate::wgsl!("composite.wgsl")]
                     .concat()
                     .replace("WORKING_FORMAT", crate::blur::format_name(format)?),
                 bindings: vec![

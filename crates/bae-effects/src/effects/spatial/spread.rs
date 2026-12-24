@@ -77,7 +77,7 @@ fn kernel(rt: &Runtime, columns: bool) -> Result<Arc<Kernel>, RenderError> {
         };
         Ok(KernelSource {
             label,
-            wgsl: [part, bae_gpu::wgsl!("spread.wgsl")].concat(),
+            wgsl: [part, crate::wgsl!("spread.wgsl").text()].concat(),
             entry: "main",
             bindings: vec![
                 (0, Binding::Uniform(UNIFORM_SIZE)),

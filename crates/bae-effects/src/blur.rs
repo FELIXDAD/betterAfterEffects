@@ -35,7 +35,7 @@ use crate::target::EffectTarget;
 
 mod fit;
 
-const SOURCE: &str = bae_gpu::wgsl!("shaders/blur.wgsl");
+const SOURCE: bae_gpu::Wgsl = crate::wgsl!("shaders/blur.wgsl");
 const PARAMS_SIZE: u32 = 96 + 27 * 16 + 48 + ARGS * 16 + 16;
 /// `args` of [`Pixels`].
 const ARGS: u32 = 5;
@@ -274,7 +274,7 @@ pub(crate) struct Pixels {
     /// Whether it can blur the alpha alone (`ALONE`): what `first` makes and
     /// `last` gets is that, in the red channel.
     pub alone: bool,
-    pub wgsl: &'static [&'static str],
+    pub wgsl: &'static [bae_gpu::Wgsl],
 }
 
 /// Whether [`Pixels::alone`] is used: the steps in between read and write a
@@ -502,7 +502,7 @@ fn kernel(
         _ => [8, 8, 1],
     };
     rt.kernel(&key, || {
-        let mut wgsl = SOURCE.replace("WORKING_FORMAT", fmt) + crate::common::STORED;
+        let mut wgsl = SOURCE.replace("WORKING_FORMAT", fmt) + crate::common::STORED.text();
         wgsl += &format!(
             "const LINES: i32 = {lines};\nconst BOX_LINES: i32 = {};\n",
             lines / 4
@@ -556,7 +556,7 @@ fn kernel(
                     "const FIRST: bool = {first};\nconst LAST: bool = {last};\nconst ALONE: bool = {alone};\n"
                 );
                 wgsl += ORIGINAL;
-                pixels.wgsl.iter().for_each(|part| wgsl += part);
+                pixels.wgsl.iter().for_each(|part| wgsl += part.text());
                 bindings.push((3, Binding::Texture));
                 if given {
                     bindings.push((4, Binding::ReadBuffer));
@@ -1848,13 +1848,15 @@ const COVERAGE_ALONE: Pixels = Pixels {
     name: "bae.effects/blur-coverage",
     first: true,
     alone: false,
-    wgsl: &["
+    wgsl: &[bae_gpu::Wgsl::plain(
+        "
 fn first(c: vec4<f32>) -> vec4<f32> {
     if FIRST { return vec4<f32>(c.a, 0.0, 0.0, 1.0); }
     return c;
 }
 fn last(p: vec2<i32>, c: vec4<f32>) -> vec4<f32> { return c; }
-"],
+",
+    )],
 };
 
 /// [`COVERAGE_ALONE`] that skips tiles of the convolution whose texels are all

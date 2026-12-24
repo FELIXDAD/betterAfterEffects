@@ -16,7 +16,7 @@ impl Mips {
     pub(super) fn new(device: &wgpu::Device) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae-render.mips"),
-            source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("../gpu/mips.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(crate::packed::wgsl!("../gpu/mips.wgsl").into()),
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("bae-render.mips"),

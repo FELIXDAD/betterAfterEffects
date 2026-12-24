@@ -16,7 +16,7 @@ use bae_render::{EffectParams, GpuImage, IRect, RenderError, RenderMask};
 
 pub(super) static LOOK: Look = Look {
     label: "bae.effects.playground",
-    wgsl: || bae_gpu::wgsl!("playground.wgsl").into(),
+    wgsl: || crate::wgsl!("playground.wgsl").into(),
     bytes: 16,
     numbers: &[4, 2, 4],
     through: false,

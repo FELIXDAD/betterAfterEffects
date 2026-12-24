@@ -34,11 +34,11 @@ mod tests;
 pub(super) static SHADER: Shader = Shader {
     label: "bae.effects/layer-style-inputs",
     source: &[
-        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("../../shaders/layer_sampling.wgsl"),
-        bae_gpu::wgsl!("ink.wgsl"),
-        bae_gpu::wgsl!("outline.wgsl"),
-        bae_gpu::wgsl!("native.wgsl"),
+        crate::wgsl!("../../effects/sampled.wgsl"),
+        crate::wgsl!("../../shaders/layer_sampling.wgsl"),
+        crate::wgsl!("ink.wgsl"),
+        crate::wgsl!("outline.wgsl"),
+        crate::wgsl!("native.wgsl"),
     ],
 };
 
@@ -91,11 +91,11 @@ pub(super) fn stack_kernel(
         format,
         "bae.effects/layer-styles",
         &[
-            bae_gpu::wgsl!("../../shaders/generated_blend.wgsl"),
-            bae_gpu::wgsl!("blend.wgsl"),
-            bae_gpu::wgsl!("ink.wgsl"),
-            bae_gpu::wgsl!("outline.wgsl"),
-            bae_gpu::wgsl!("stack.wgsl"),
+            crate::wgsl!("../../shaders/generated_blend.wgsl"),
+            crate::wgsl!("blend.wgsl"),
+            crate::wgsl!("ink.wgsl"),
+            crate::wgsl!("outline.wgsl"),
+            crate::wgsl!("stack.wgsl"),
         ],
         match entry {
             Entry::Main => "main",

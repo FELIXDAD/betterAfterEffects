@@ -20,8 +20,8 @@ pub(super) fn pipeline(
             wgsl: [
                 image_grid::CHANNEL_MATH,
                 crate::common::STORED,
-                bae_gpu::wgsl!("../../shaders/image_grid.wgsl"),
-                bae_gpu::wgsl!("channels.wgsl"),
+                crate::wgsl!("../../shaders/image_grid.wgsl"),
+                crate::wgsl!("channels.wgsl"),
             ]
             .concat()
             .replace("WORKING_FORMAT", crate::blur::format_name(format)?),

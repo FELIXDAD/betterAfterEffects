@@ -16,9 +16,9 @@ use std::sync::Arc;
 static SHADER: Shader = Shader {
     label: "bae.effects.color.cc",
     source: &[
-        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("../../shaders/generated_blend.wgsl"),
-        bae_gpu::wgsl!("cc.wgsl"),
+        crate::wgsl!("../../effects/sampled.wgsl"),
+        crate::wgsl!("../../shaders/generated_blend.wgsl"),
+        crate::wgsl!("cc.wgsl"),
     ],
 };
 

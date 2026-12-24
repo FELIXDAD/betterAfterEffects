@@ -696,10 +696,10 @@ impl Fractal {
     }
 }
 
-pub(crate) const LATTICE: &str = bae_gpu::wgsl!("lattice.wgsl");
+pub(crate) const LATTICE: bae_gpu::Wgsl = crate::wgsl!("lattice.wgsl");
 
 /// Turbulent Noise's lattice.
-const KNOTS: &str = bae_gpu::wgsl!("knots.wgsl");
+const KNOTS: bae_gpu::Wgsl = crate::wgsl!("knots.wgsl");
 
 fn fill_kernel(rt: &gpu::Runtime, knots: bool) -> Result<Arc<Kernel>, RenderError> {
     let key = KernelKey {
@@ -711,10 +711,10 @@ fn fill_kernel(rt: &gpu::Runtime, knots: bool) -> Result<Arc<Kernel>, RenderErro
         Ok(KernelSource {
             label: "fractal lattice",
             wgsl: [
-                LATTICE,
-                if knots { KNOTS } else { "" },
+                LATTICE.text(),
+                if knots { KNOTS.text() } else { "" },
                 if knots { KNOT_CELL } else { VALUE_CELL },
-                bae_gpu::wgsl!("cells.wgsl"),
+                crate::wgsl!("cells.wgsl").text(),
             ]
             .concat()
             .replace("ROW", &format!("{ROW}u")),
@@ -860,30 +860,30 @@ fn pixel_kernel(
     };
     rt.kernel(&key, || {
         let gradient = lookup == GRADIENT;
-        let blend = bae_gpu::wgsl!("../../../shaders/generated_blend.wgsl")
+        let blend = crate::wgsl!("../../../shaders/generated_blend.wgsl")
             .replace("bae_unpremultiply", "fx_unpremult");
         Ok(KernelSource {
             label: "fractal noise",
             wgsl: [
-                image_grid::CHANNEL_MATH,
-                crate::common::STORED,
-                bae_gpu::wgsl!("../../../shaders/image_grid.wgsl"),
+                image_grid::CHANNEL_MATH.text(),
+                crate::common::STORED.text(),
+                crate::wgsl!("../../../shaders/image_grid.wgsl").text(),
                 &blend,
-                LATTICE,
-                bae_gpu::wgsl!("fractal.wgsl"),
-                if gradient { KNOTS } else { "" },
+                LATTICE.text(),
+                crate::wgsl!("fractal.wgsl").text(),
+                if gradient { KNOTS.text() } else { "" },
                 if gradient {
-                    bae_gpu::wgsl!("gradient.wgsl")
+                    crate::wgsl!("gradient.wgsl").text()
                 } else {
-                    bae_gpu::wgsl!("values.wgsl")
+                    crate::wgsl!("values.wgsl").text()
                 },
                 if layered {
-                    bae_gpu::wgsl!("layered.wgsl")
+                    crate::wgsl!("layered.wgsl").text()
                 } else {
                     "fn layered(pixel: vec2<f32>) -> f32 { return 0.0; }\n"
                 },
                 &if subscale {
-                    [bae_gpu::wgsl!("subscale.wgsl"), &own_values()].concat()
+                    [crate::wgsl!("subscale.wgsl").text(), &own_values()].concat()
                 } else {
                     "fn subscale(pixel: vec2<f32>, f: f32) -> f32 { return 0.0; }\n".into()
                 },
@@ -908,7 +908,7 @@ fn pixel_kernel(
 /// values.wgsl once more for pixels that work out the values they read
 /// themselves: `own_noise_at`. A choice at every read made all of them slower.
 fn own_values() -> String {
-    let mut own = bae_gpu::wgsl!("values.wgsl").replace("if STORED {", "if false {");
+    let mut own = crate::wgsl!("values.wgsl").replace("if STORED {", "if false {");
     let first = own.find("fn value(").expect("the first function");
     own.drain(..first);
     for name in ["value(", "corners(", "block_at(", "spline_at(", "noise_at("] {

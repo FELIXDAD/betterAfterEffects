@@ -32,7 +32,7 @@ fn kernel(rt: &gpu::Runtime) -> Result<Arc<Kernel>, RenderError> {
     rt.kernel(&key, || {
         Ok(KernelSource {
             label: LABEL,
-            wgsl: bae_gpu::wgsl!("pictures.wgsl").into(),
+            wgsl: crate::wgsl!("pictures.wgsl").into(),
             entry: "mean",
             bindings: vec![
                 (0, Binding::Uniform(16)),
