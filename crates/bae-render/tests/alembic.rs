@@ -297,3 +297,86 @@ fn a_frame_is_drawn_where_its_points_are() {
         }
     }
 }
+
+/// One scene written by Blender in three formats stands and moves alike:
+/// a box on a turned stand, a post that bones bend, a ball that a shape key
+/// flattens.
+#[test]
+fn three_formats_of_one_scene_look_alike() {
+    let models = ["blender.glb", "blender.fbx", "blender.abc"].map(read);
+    let around = |m: &Model, seconds: f64| {
+        let [lo, hi] = if m.film.is_some() {
+            frame(m, seconds).bounds
+        } else {
+            let motion = m.motion.as_ref().expect("a clip");
+            let pose = motion.pose(Some(0), seconds as f32);
+            let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+            for (body, at) in motion.bodies.iter().zip(&pose.bodies) {
+                for p in body.bent(&at.joints, &at.shapes).positions {
+                    for k in 0..3 {
+                        lo[k] = lo[k].min(p[k]);
+                        hi[k] = hi[k].max(p[k]);
+                    }
+                }
+            }
+            [lo, hi]
+        };
+        [lo, hi].map(|p| Vec3::from(p) * m.size + Vec3::from(m.centre))
+    };
+    for seconds in [0.0, 0.25, 0.5, 1.0] {
+        let boxes = models.each_ref().map(|m| around(m, seconds));
+        println!("{seconds}: {boxes:?}");
+        for (k, other) in boxes.iter().enumerate().skip(1) {
+            for (a, b) in boxes[0].iter().zip(other) {
+                assert!((*a - *b).length() < 0.02, "{k} at {seconds}: {boxes:?}");
+            }
+        }
+    }
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let folder = std::env::var_os("BAE_FBX_PICTURES").map(PathBuf::from);
+    let mut renderer = Renderer::new(gpu);
+    let path = |s: &str| PrimPath::new(s).unwrap();
+    let mut seen = Vec::new();
+    for (model, name) in models
+        .iter()
+        .zip(["blender.glb", "blender.fbx", "blender.abc"])
+    {
+        let mut comp = RenderComp::new(path("/comps/main"), 640, 480);
+        let mut layer = RenderLayer::new(
+            path("/comps/main/layers/model"),
+            LayerContent::Model(ModelRef {
+                asset: path("/assets/model"),
+                file: Some(file(name).as_path().into()),
+                playing: Some(Playing {
+                    clip: model.clips()[0].0.clone(),
+                    seconds: 0.5,
+                    repeats: false,
+                }),
+            }),
+        );
+        layer.matrix_3d = Some(
+            DMat4::from_translation(DVec3::new(320.0, 240.0, 0.0))
+                * DMat4::from_rotation_x(15f64.to_radians())
+                * DMat4::from_scale(DVec3::splat(0.24))
+                * DMat4::from_translation(DVec3::new(0.0, 512.0, 0.0)),
+        );
+        comp.layers.push(layer);
+        let frame = renderer
+            .render_frame(&comp, &RenderRequest::full())
+            .unwrap();
+        assert!(frame.warnings.is_empty(), "{:?}", frame.warnings);
+        let picture = renderer.read_rgba8(&frame, OutputAlpha::Straight).unwrap();
+        let picture = image::RgbaImage::from_raw(640, 480, picture.data).unwrap();
+        if let Some(folder) = &folder {
+            picture.save(folder.join(format!("{name}.png"))).unwrap();
+        }
+        seen.push(picture);
+    }
+    for other in &seen[1..] {
+        let apart = seen[0].pixels().zip(other.pixels());
+        let apart = apart.filter(|(a, b)| a[3].abs_diff(b[3]) > 127).count();
+        assert!(apart < 1500, "{apart} pixels of the outline differ");
+    }
+}
