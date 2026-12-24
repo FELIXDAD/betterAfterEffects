@@ -1263,6 +1263,10 @@ impl CompEvaluator for AnimEvaluator {
         Some(Box::new(worker))
     }
 
+    fn solo_counts(&self) -> bool {
+        self.layer_switches().solo
+    }
+
     fn footage_file(&self, asset: &bae_model::PrimView<'_>) -> Option<std::path::PathBuf> {
         self.assets.file(asset).unwrap_or_else(|error| {
             tracing::warn!("{error}");

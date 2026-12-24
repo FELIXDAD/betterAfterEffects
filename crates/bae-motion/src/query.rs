@@ -229,7 +229,14 @@ pub fn has_sound(stage: &Stage, layer: &PrimPath) -> bool {
             Err(sound == Some(true))
         }
         Some("pre_comp") => precomp_source(stage, layer).ok_or(false),
-        _ => Err(false),
+        Some("camera" | "light") => Err(false),
+        // Any other with a Tone on it.
+        _ => Err(crate::effect::effects_of(stage, layer).iter().any(|e| {
+            let name = stage
+                .prim(e)
+                .and_then(|e| e.value("match_name")?.as_str().map(str::to_owned));
+            name.as_deref() == Some("ADBE Aud Tone")
+        })),
     };
     // (A comp may be in another many times.)
     let mut comps = match of(layer) {

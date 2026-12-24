@@ -303,6 +303,12 @@ pub trait CompEvaluator {
         None
     }
 
+    /// Whether the layers' Solo switches count, for the sound (Render Settings ▸ Solo
+    /// Switches).
+    fn solo_counts(&self) -> bool {
+        true
+    }
+
     /// Drops whatever `event` makes stale. Default: nothing is cached.
     fn invalidate(&mut self, _event: &StageEvent) {}
 

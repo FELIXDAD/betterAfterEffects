@@ -2383,7 +2383,7 @@ Conventions used below: "AE" means the current After Effects release (26.x/27.0,
   - A new layer is soloed at once if a layer of its category is (else it would not be seen); a pasted one and the pre-comp layer of Pre-compose too. A duplicate has the switch of its original.
   - Multiple solos combine as a union. Alt/Opt-click a Solo switch: solo this layer and unsolo all others.
   - The Video switch of the layers a solo hides is drawn dim, without its dark box (UI).
-  - Solo affects previews and renders; Render Settings "Solo Switches" (独奏开关): Current Settings (当前设置) (default) or All Off (全部关闭) ignores solos for that render.
+  - Solo affects previews and renders; Render Settings "Solo Switches" (独奏开关): Current Settings (当前设置) (default) or All Off (全部关闭) ignores solos for that render, in nested comps and for the sound too (AE 26.2.1).
   - Solo of a layer inside a precomp affects only that precomp (solo is per comp).
   - Track matte layers: soloing a layer that uses a matte still uses the matte; soloing a shown matte draws the matte only.
 - **Priority:** P0
