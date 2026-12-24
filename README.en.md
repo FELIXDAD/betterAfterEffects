@@ -24,6 +24,17 @@
   <img src="docs/images/bae-hero.jpg" alt="BAE with the blue motion project: composition, timeline and Properties panel; bottom right, the real record of Claude's MCP calls that built this project" width="960">
 </p>
 
+## Renders 4 to 13 times as fast
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/speed-en-dark.svg">
+  <img src="docs/images/speed-en-light.svg" alt="Seconds BAE and After Effects take to render the same project, eight scenes: shapes and text 0.54 against 6.9, blur and drop shadow 0.66 against 6.4, pre-comps four deep 0.89 against 8.2, 3D layers with lights 1.4 against 10.2, color correction 0.87 against 6.1, blurred track mattes 1.2 against 7.1, blending modes 3.4 against 16.2, Sapphire S_Glow 2.1 against 8.8" width="960">
+</picture>
+
+The same project on the same Mac mini M6, from starting the program to the last frame written, the median of three rounds; the pictures differ from AE's by 0.44 of 255 levels on average at most. BAE 0.2.3, measured on 2026-12-24. Other computers give other numbers.
+
+Preview playback, the numbers on Windows, what became slower since the last version and what was not compared: [performance](docs/performance.md) (in Chinese). The script and the scenes are public: [measure it yourself](tools/ae-compare/README.md).
+
 ## What it does
 
 <table>
@@ -154,20 +165,6 @@ Besides the AE look there are BAE, VS Code, Codex, Claude Code, Dracula and Nord
 </td>
 </tr>
 </table>
-
-### How fast it renders
-
-Seconds to render every frame of the same project on the same Mac mini M6 (0.2.3 against AE 26.2.1, median of three rounds):
-
-| Scene | AE | BAE |
-|---|---:|---:|
-| 4K footage with color correction, 60 frames | 6.1 | 0.87 |
-| 4K picture with blur and drop shadow, 48 frames | 6.4 | 0.66 |
-| 100 layers with blending modes, 90 frames | 16.2 | 3.4 |
-| 24 3D layers with lights, 150 frames | 10.2 | 1.4 |
-| Sapphire S_Glow (the same plug-in in both), 120 frames | 8.8 | 2.1 |
-
-All eight scenes, how they were measured and what was not compared: [performance](docs/performance.md) (in Chinese).
 
 ### And also
 

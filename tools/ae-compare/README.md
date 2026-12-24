@@ -56,3 +56,9 @@ python3 tools/ae-compare/run.py --bae 0.2.2=/path/to/bae --bae 0.2.3=/path/to/ba
 ## 改场景以后
 
 `scenes.js` 改了，要重新存 `scenes.aep.zip`：在 BAE 里打开脚本建的 `scenes.bae`，“另存为 After Effects 工程”，压缩后放回来。素材放在 `/private/tmp/bae-compare`，`.aep` 里记的也是这个位置，里面没有别的路径。
+
+主页上的图由 `chart.py` 从结果画出来，深浅两种底色、中英文各一张：
+
+```sh
+python3 tools/ae-compare/chart.py tools/ae-compare/results/0.2.3.json 0.2.3 docs/images
+```

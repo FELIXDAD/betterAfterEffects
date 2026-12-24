@@ -24,6 +24,17 @@
   <img src="docs/images/bae-hero.jpg" alt="BAE 的主界面：蓝色动效工程的合成、时间轴和属性面板；右下是 Claude 通过 MCP 搭这个工程时的真实调用记录" width="960">
 </p>
 
+## 同一个工程，AE 渲染用时是 BAE 的 4 到 13 倍
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/speed-zh-dark.svg">
+  <img src="docs/images/speed-zh-light.svg" alt="BAE 和 After Effects 渲染同一个工程用的秒数，八个场景：形状和文字 0.54 对 6.9，模糊加投影 0.66 对 6.4，预合成套四层 0.89 对 8.2，三维图层加灯光 1.4 对 10.2，影片调色 0.87 对 6.1，模糊过的轨道遮罩 1.2 对 7.1，混合模式 3.4 对 16.2，蓝宝石 S_Glow 2.1 对 8.8" width="960">
+</picture>
+
+同一台 Mac mini M6、同一个工程，从启动程序算到最后一帧写完，各渲三遍取中间那一遍；画面和 AE 平均差最多 0.44 级（满分 255）。BAE 0.2.3，2026-12-24 量的，换一台电脑数字会不同。
+
+预览播放、Windows 上的数字、比上一版变慢的地方、哪些没比，都在[性能对比](docs/performance.md)；脚本和场景也公开，[可以自己量](tools/ae-compare/README.md)。
+
 ## 能做什么
 
 <table>
@@ -154,20 +165,6 @@ BAE 自带 MCP 接口。动图是 Claude 写的 MCP 调用从空工程一步步�
 </td>
 </tr>
 </table>
-
-### 渲染快多少
-
-同一台 Mac mini M6，同一个工程，渲完全部帧要几秒（0.2.3 对 AE 26.2.1，中间一遍）：
-
-| 场景 | AE | BAE |
-|---|---:|---:|
-| 4K 影片调色，60 帧 | 6.1 | 0.87 |
-| 4K 图片加模糊和投影，48 帧 | 6.4 | 0.66 |
-| 100 个图层混合模式，90 帧 | 16.2 | 3.4 |
-| 24 个三维图层加灯光，150 帧 | 10.2 | 1.4 |
-| 蓝宝石 S_Glow（两边同一个插件），120 帧 | 8.8 | 2.1 |
-
-八个场景的全部数字、怎么量的、哪些没比，见[性能对比](docs/performance.md)。
 
 ### 还有这些
 
