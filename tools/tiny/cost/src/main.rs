@@ -7,9 +7,11 @@
 
 use std::io::Write;
 
-const N: usize = 9;
+const N: usize = 12;
+/// How fast the mixers learn.
+const RATE: i32 = 4;
 /// Buckets per context (powers of two): 64 bytes each, for half a byte.
-const BITS: [usize; N] = [18, 22, 21, 22, 23, 23, 23, 23, 21];
+const BITS: [usize; N] = [20, 22, 21, 22, 22, 22, 22, 22, 22, 22, 22, 22];
 
 #[derive(Clone, Copy, Default)]
 #[repr(C)]
@@ -27,6 +29,7 @@ struct Model {
     t: Vec<Vec<[Slot; 16]>>,
     /// What followed each history, per context.
     follow: Vec<[u16; 256]>,
+    apm: Vec<u16>,
     w: Vec<[i32; 2 * N + 2]>,
 }
 
@@ -46,7 +49,8 @@ impl Model {
             stretch,
             t: BITS.iter().map(|b| vec![[Slot::default(); 16]; 1 << b]).collect(),
             follow: vec![[32768; 256]; N],
-            w: vec![[1 << 13; 2 * N + 2]; 4 * 256 * 3],
+            apm: (0..65537).map(|i| ((1.0 / (1.0 + (-(f64::from(i % 33) * 128.0 - 2048.0) / 256.0).exp())) * 65535.0) as u16).collect(),
+            w: vec![[1 << 13; 2 * N + 2]; 1024 + 16 * 4 * 4],
         }
     }
 }
@@ -68,69 +72,103 @@ fn op(w: u32) -> u32 {
     }
 }
 
-/// Bits of cost for every byte of `d`.
+/// Registers and constants of the instructions so far, for the contexts below.
+#[derive(Default)]
+struct Past {
+    /// The instructions before, the last first: whole, and only what they do.
+    words: [u32; 6],
+    ops: [u32; 6],
+    /// Per register: the instruction that wrote it last.
+    wrote: [u32; 32],
+    /// Per register: the constant it was last used with as a base.
+    offset: [u32; 32],
+}
+
+impl Past {
+    fn add(&mut self, w: u32) {
+        self.words.rotate_right(1);
+        self.ops.rotate_right(1);
+        self.words[0] = w;
+        self.ops[0] = op(w);
+        let (d, n) = ((w & 31) as usize, (w >> 5 & 31) as usize);
+        self.wrote[d] = op(w) ^ (w >> 5 & 31);
+        self.offset[n] = w >> 10 & 0xFFF;
+    }
+}
+
+/// Bits of cost for every byte of `d`, given in the order to code them: ARM64 instructions
+/// from their highest byte, which says what they do.
 fn costs(d: &[u8], arm: bool) -> Vec<f32> {
     let mut m = Model::new();
     let mut out = Vec::with_capacity(d.len());
     let mut mat = vec![0u32; 1 << 22];
     let (mut ptr, mut len) = (0usize, 0usize);
-    let mut match_p = vec![[32768u16; 2]; 64 * 2];
+    let mut match_p = vec![32768u16; 64 * 8];
     let ln: Vec<f32> = (0..4097).map(|p| -((p.max(1) as f32) / 4096.0).log2()).collect();
-    let mut ops = [0u32; 6];
+    let mut past = Past::default();
     for i in 0..d.len() {
         let at = |k: usize| if i >= k { u64::from(d[i - k]) } else { 0 };
-        let pos = (i & 3) as u64;
-        let last8 = (1..=8).fold(0u64, |a, k| a << 8 | at(k));
+        let pos = i & 3;
+        // The last eight bytes, the newest lowest.
+        let last8 = (1..=8).rev().fold(0u64, |a, k| a << 8 | at(k));
+        let low = |k: u32| last8 & ((1u64 << (8 * k)) - 1);
         if arm && pos == 0 && i >= 4 {
-            let w = u32::from_le_bytes(d[i - 4..i].try_into().unwrap());
-            ops.rotate_right(1);
-            ops[0] = op(w);
+            past.add(low(4) as u32);
         }
-        let part = if arm { last8 >> (64 - 8 * pos.max(1)) * u64::from(pos > 0) } else { 0 };
-        let part = if pos == 0 { 0 } else { part };
-        let o = |k: usize| ops[..k].iter().fold(0u64, |a, x| hash(a, u64::from(*x)));
-        let p = if arm { pos } else { 0 };
-        let high = |k: u32| last8 >> (64 - 8 * k);
+        // The bytes of this instruction so far, and where in it this one is.
+        let part = low(pos as u32) << 2 | pos as u64;
+        let w = past.words;
         let ctx: [u64; N] = if arm {
+            let so_far = (low(pos as u32) as u32).checked_shl(32 - 8 * pos as u32).unwrap_or(0);
+            let base = (so_far >> 5 & 31) as usize;
+            // What there is to know about the base register, once its number is known.
+            let about = if pos == 3 { u64::from(past.offset[base & 24]) } else { u64::from(past.wrote[(w[0] & 31) as usize]) };
+            let o = |k: usize| past.ops[..k].iter().fold(0u64, |a, x| hash(a, u64::from(*x)));
             [
-                hash(hash(1, part), pos),
-                hash(2, high(p as u32 + 4)),
+                hash(1, part),
+                hash(hash(2, part), u64::from(w[0])),
                 hash(hash(3, part), o(1)),
                 hash(hash(4, part), o(2)),
                 hash(hash(5, part), o(3)),
                 hash(hash(6, part), o(5)),
-                hash(hash(7, high(p as u32 + 4)), u64::from(ops[1])),
-                hash(8, last8),
-                hash(hash(9, part), at(4) | at(8) << 8),
+                hash(hash(7, part), u64::from(w[0]) << 32 | u64::from(w[1])),
+                hash(hash(8, part), u64::from(w[0] & 0x1F) << 32 | u64::from(past.ops[0])),
+                hash(hash(9, part), u64::from(w[0] & 0x3FF) << 10 | u64::from(w[1] & 0x3FF)),
+                hash(hash(10, part), hash(u64::from(w[0]), u64::from(w[1])) ^ u64::from(w[2]) << 7),
+                hash(hash(11, part), about),
+                hash(hash(12, part), u64::from(w[1])),
             ]
         } else {
             [
-                hash(1, high(1)),
-                hash(2, high(2)),
-                hash(3, high(3)),
-                hash(4, high(4)),
-                hash(5, high(5)),
-                hash(6, high(6)),
+                hash(1, low(1)),
+                hash(2, low(2)),
+                hash(3, low(3)),
+                hash(4, low(4)),
+                hash(5, low(5)),
+                hash(6, low(6)),
                 hash(7, last8),
-                hash(8, high(4) >> 16),
-                hash(9, high(6) >> 24),
+                hash(8, low(4) >> 8),
+                hash(9, low(6) >> 24),
+                hash(10, low(4) & 0xFFFF_0000),
+                hash(11, low(3) & 0xFF_0000),
+                hash(12, low(7)),
             ]
         };
         if len > 0 {
             len += 1;
             ptr += 1;
         }
+        let key = (hash(99, low(6) << 2 | pos as u64) >> 42) as usize;
         if len == 0 && i > 8 {
-            let h = (hash(99, high(6)) >> 42) as usize;
-            ptr = mat[h] as usize;
+            ptr = mat[key] as usize;
             if ptr > 0 {
-                while len < 32 && len < ptr && d[ptr - 1 - len] == d[i - 1 - len] {
+                while len < 40 && len < ptr && d[ptr - 1 - len] == d[i - 1 - len] {
                     len += 1;
                 }
             }
         }
         if i > 8 {
-            mat[(hash(99, high(6)) >> 42) as usize] = i as u32;
+            mat[key] = i as u32;
         }
         let expect = if len > 0 { Some(d[ptr]) } else { None };
         let mut c0 = 1usize;
@@ -153,7 +191,6 @@ fn costs(d: &[u8], arm: bool) -> Vec<f32> {
                         i ^ 1
                     } else {
                         let i = if t[i][1].history > t[i ^ 1][1].history { i ^ 1 } else { i };
-                        t[i ^ 1][1].history = t[i ^ 1][1].history.max(2) - 1;
                         t[i] = [Slot { p: 32768, history: 0, check }; 16];
                         i
                     };
@@ -161,29 +198,46 @@ fn costs(d: &[u8], arm: bool) -> Vec<f32> {
             }
             let y = (d[i] >> b & 1) as i32;
             let mut st = [0i32; 2 * N + 2];
+            let mut known = 0;
             for k in 0..N {
                 let s = m.t[k][bucket[k]][node];
                 if s.history > 0 {
+                    known += 1;
                     st[2 * k] = m.stretch[(m.follow[k][s.history as usize] >> 4) as usize];
                     st[2 * k + 1] = m.stretch[(s.p >> 4) as usize];
                 }
             }
-            let ms = len.min(63) * 2;
+            let ms = len.min(63) * 8 + (7 - b);
             let bit = expect.map_or(0, |e| (e >> b & 1) as usize);
             if alive {
-                let s = m.stretch[(match_p[ms][0] >> 4) as usize];
+                let s = m.stretch[(match_p[ms] >> 4) as usize];
                 st[2 * N] = if bit == 1 { s } else { -s };
             }
             st[2 * N + 1] = 256;
-            let set = (pos as usize * 256 + c0) + 1024 * if alive { if len > 16 { 2 } else { 1 } } else { 0 };
-            let w = &mut m.w[set];
-            let dot: i64 = st.iter().zip(w.iter()).map(|(a, b)| i64::from(*a) * i64::from(*b)).sum();
-            let x = ((dot >> 16) as i32).clamp(-2047, 2047);
+            // Two mixers: by what is being coded, and by how much is known about it.
+            let one = pos * 256 + c0;
+            let two = 1024 + (known * 4 + if alive { 1 + usize::from(len > 8) + usize::from(len > 24) } else { 0 }) * 4 + pos;
+            let dot = |w: &[i32; 2 * N + 2]| {
+                let v: i64 = st.iter().zip(w).map(|(a, b)| i64::from(*a) * i64::from(*b)).sum();
+                ((v >> 16) as i32).clamp(-2047, 2047)
+            };
+            let (x1, x2) = (dot(&m.w[one]), dot(&m.w[two]));
+            let (p1, p2) = (m.squash[(x1 + 2048) as usize], m.squash[(x2 + 2048) as usize]);
+            let x = (x1 + x2) / 2;
             let p = m.squash[(x + 2048) as usize].clamp(1, 4095);
+            // The last word: what really followed such a prediction in this place.
+            let a = (one * 33 + ((x + 2048) >> 7) as usize) & 0xFFFF;
+            let part = (x + 2048) & 127;
+            let q = (i32::from(m.apm[a]) * (128 - part) + i32::from(m.apm[a + 1]) * part) >> 11;
+            let p = ((p + q) / 2).clamp(1, 4095);
+            m.apm[a] = (i32::from(m.apm[a]) + ((y * 65535 - i32::from(m.apm[a])) >> 6)) as u16;
+            m.apm[a + 1] = (i32::from(m.apm[a + 1]) + ((y * 65535 - i32::from(m.apm[a + 1])) >> 6)) as u16;
             bits += ln[if y == 1 { p } else { 4096 - p } as usize];
-            let err = (y * 4096 - p) * 6;
-            for (s, w) in st.iter().zip(w.iter_mut()) {
-                *w += (s * err + 0x8000) >> 16;
+            for (set, p) in [(one, p1), (two, p2)] {
+                let err = (y * 4096 - p) * RATE;
+                for (s, w) in st.iter().zip(m.w[set].iter_mut()) {
+                    *w += (s * err + 0x8000) >> 16;
+                }
             }
             for k in 0..N {
                 let s = &mut m.t[k][bucket[k]][node];
@@ -196,7 +250,7 @@ fn costs(d: &[u8], arm: bool) -> Vec<f32> {
             }
             if alive {
                 let hit = i32::from(bit as i32 == y);
-                let v = &mut match_p[ms][0];
+                let v = &mut match_p[ms];
                 *v = (i32::from(*v) + ((hit * 65535 - i32::from(*v)) >> 6)) as u16;
                 alive = hit == 1;
             }
@@ -249,12 +303,52 @@ fn code(d: &[u8]) -> (u64, Vec<u8>, bool) {
     (va, d[f..f + vs].to_vec(), false)
 }
 
+/// What the packed bytes are spent on, by kind of instruction.
+fn kinds(text: &[u8], cost: &[f32]) {
+    let mut sum = std::collections::BTreeMap::<&str, (f64, u64)>::new();
+    for (i, w) in text.chunks_exact(4).enumerate() {
+        let w = u32::from_be_bytes(w.try_into().unwrap());
+        let sp = w >> 5 & 31 == 31;
+        let kind = match w {
+            _ if w >> 26 == 0x25 => "call (bl)",
+            _ if w >> 26 == 0x05 => "jump (b)",
+            _ if w & 0xFF00_0010 == 0x5400_0000 => "branch on flags (b.cond)",
+            _ if w & 0x7E00_0000 == 0x3400_0000 => "branch on register (cbz, cbnz)",
+            _ if w & 0x7E00_0000 == 0x3600_0000 => "branch on bit (tbz, tbnz)",
+            _ if w & 0xFE00_0000 == 0xD600_0000 => "call or jump by register, return",
+            _ if w & 0x9F00_0000 == 0x9000_0000 => "address of a page (adrp)",
+            _ if w & 0x9F00_0000 == 0x1000_0000 => "address nearby (adr)",
+            _ if w & 0x7FE0_FFE0 == 0x2A00_03E0 => "move between registers",
+            _ if w & 0x1F80_0000 == 0x1280_0000 => "constant (movz, movk, movn)",
+            _ if w & 0x1F00_0000 == 0x1100_0000 && sp => "address on the stack (add, sub sp)",
+            _ if w & 0x1F00_0000 == 0x1100_0000 => "add, sub, cmp with a constant",
+            _ if w & 0x3A00_0000 == 0x2800_0000 && sp => "stack, pairs (ldp, stp)",
+            _ if w & 0x3A00_0000 == 0x2800_0000 => "memory, pairs (ldp, stp)",
+            _ if w & 0x3A00_0000 == 0x3800_0000 && sp => "stack, one (ldr, str)",
+            _ if w & 0x3A00_0000 == 0x3800_0000 => "memory, one (ldr, str)",
+            _ if w & 0x0E00_0000 == 0x0E00_0000 => "floating point and vectors",
+            _ if w >> 16 == 0 => "udf",
+            _ => "other",
+        };
+        let e = sum.entry(kind).or_default();
+        e.0 += cost[4 * i..4 * i + 4].iter().map(|c| f64::from(*c)).sum::<f64>() / 8.0;
+        e.1 += 1;
+    }
+    let mut rows: Vec<_> = sum.into_iter().collect();
+    rows.sort_by(|a, b| b.1.0.total_cmp(&a.1.0));
+    let all: f64 = rows.iter().map(|r| r.1.0).sum();
+    for (k, (c, n)) in rows {
+        eprintln!("| {k} | {c:.0} | {:.1} | {n} | {:.1} |", c * 100.0 / all, c * 8.0 / n as f64);
+    }
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let (base, mut text, arm) = code(&std::fs::read(&a[1]).unwrap());
     let raw = text.len();
     if arm {
         absolute(&mut text, base);
+        text.chunks_exact_mut(4).for_each(<[u8]>::reverse);
     } else {
         for i in 0..text.len().saturating_sub(5) {
             if text[i] & 0xFE == 0xE8 && matches!(text[i + 4], 0 | 0xFF) {
@@ -266,6 +360,9 @@ fn main() {
     let c = costs(&text, arm);
     let total: f64 = c.iter().map(|x| f64::from(*x)).sum::<f64>() / 8.0;
     eprintln!("code {raw} bytes, packed {total:.0} ({:.1}%)", total * 100.0 / raw as f64);
+    if arm {
+        kinds(&text, &c);
+    }
     let mut out = std::io::BufWriter::new(std::fs::File::create(&a[3]).unwrap());
     for line in String::from_utf8_lossy(&std::fs::read(&a[2]).unwrap()).lines() {
         let mut f = line.splitn(4, '\t');
