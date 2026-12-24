@@ -15,6 +15,7 @@ name = "Sharpen"
 category = "Blur & Sharpen"
 implementation = "wgsl"
 ae_match_names = ["ADBE Sharpen"]
+flags = ["keeps-opaque"]
 keywords = ["sharpen"]
 shader = "shaders/sharpen.wgsl"
 identity_when = "params.amount == 0"

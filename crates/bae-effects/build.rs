@@ -1,6 +1,14 @@
-//! Generate the typed control tables for the shipped simulation effects.
+//! Generate the typed control tables for the shipped simulation effects, and pack the
+//! effect packages (`src/packed.rs`).
 use serde_json::Value;
-use std::{collections::HashMap, env, fmt::Write, fs, path::PathBuf};
+use std::{
+    collections::HashMap,
+    env,
+    fmt::Write as _,
+    fs,
+    io::Write as _,
+    path::{Path, PathBuf},
+};
 
 fn checkbox(effect: &str, id: u32) -> bool {
     matches!(
@@ -104,12 +112,63 @@ fn control(
     }
 }
 
+#[allow(dead_code, unused_macros)]
+#[path = "../bae-gpu/src/wgsl_text.rs"]
+mod wgsl_text;
+
+/// The files below `dir`, sorted.
+fn files(dir: &Path) -> Vec<PathBuf> {
+    let mut entries: Vec<_> = (fs::read_dir(dir).unwrap())
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    entries.sort();
+    let below = |path: PathBuf| match path.is_dir() {
+        true => files(&path),
+        false => vec![path],
+    };
+    entries.into_iter().flat_map(below).collect()
+}
+
+/// `src/packed.rs` reads it.
+fn pack() -> Vec<u8> {
+    let mut all = Vec::new();
+    let mut add = |name: &str, content: &[u8]| {
+        for part in [name.as_bytes(), content] {
+            all.extend((part.len() as u32).to_le_bytes());
+            all.extend(part);
+        }
+    };
+    println!("cargo:rerun-if-changed=packages");
+    println!("cargo:rerun-if-changed=../bae-gpu/src/wgsl_text.rs");
+    let packages = Path::new("packages");
+    for path in files(packages) {
+        // (Git may have given the texts carriage returns.)
+        let text = fs::read_to_string(&path).unwrap().replace('\r', "");
+        let name: Vec<_> = (path.strip_prefix(packages).unwrap().iter())
+            .map(|part| part.to_str().unwrap())
+            .collect();
+        match path.extension().is_some_and(|e| e == "wgsl") {
+            true => add(&name.join("/"), wgsl_text::minify_text(&text).as_bytes()),
+            false => add(&name.join("/"), text.as_bytes()),
+        }
+    }
+    for table in ["secondary.bin", "vibrance.bin"] {
+        let path = format!("src/effects/color/lumetri/{table}");
+        println!("cargo:rerun-if-changed={path}");
+        add(table, &fs::read(path).unwrap());
+    }
+    let mut deflate = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());
+    deflate.write_all(&all).unwrap();
+    deflate.finish().unwrap()
+}
+
 fn main() {
+    let directory = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    fs::write(directory.join("packed.deflate"), pack()).unwrap();
     let paths = [
         "../../docs/reference/ae/effects/simulation.json",
         "../../docs/reference/ae/effects/obsolete-hidden.json",
     ];
-    let directory = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let references = paths.map(|path| {
         println!("cargo:rerun-if-changed={path}");
         serde_json::from_slice::<Value>(&fs::read(path).unwrap()).unwrap()

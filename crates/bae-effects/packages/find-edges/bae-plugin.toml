@@ -15,6 +15,7 @@ name = "Find Edges"
 category = "Stylize"
 implementation = "wgsl"
 ae_match_names = ["ADBE Find Edges"]
+flags = ["keeps-opaque"]
 keywords = ["find edges"]
 shader = "shaders/find_edges.wgsl"
 identity_when = "params.blend == 1"

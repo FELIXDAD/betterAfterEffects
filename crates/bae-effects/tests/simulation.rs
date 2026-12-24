@@ -592,6 +592,70 @@ fn particle_texture_clocks_match_in_playback_and_after_a_seek() {
     }
 }
 
+/// What the particles of CC PS Classic and CC PS LE Classic grow with, in After Effects
+/// 26.2.1: Velocity in Rain Drops and Star Light, Turbulence in the others that are not lines.
+/// How much of a 640 x 360 layer they cover, by both.
+#[test]
+fn classic_particles_grow_with_velocity_or_turbulence() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(640, 360);
+    let input =
+        Pixels::new(rect, |_, _| [0.5, 0.5, 0.5, 1.]).upload(&gpu, TextureFormat::Rgba16Float);
+    let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba16Float);
+    let ids = |le| match le {
+        // Velocity, Birth Rate, Gravity, Turbulence, Animation.
+        true => [4, 5, 7, 8, 12],
+        false => [1, 2, 4, 5, 9],
+    };
+    let mut covered = |le: bool, animation: i64, velocity: f64, turbulence: f64| {
+        let [v, rate, gravity, t, a] = ids(le);
+        let mut params = vec![
+            (v, Value::Float(velocity)),
+            (rate, Value::Float(2.)),
+            (gravity, Value::Float(0.)),
+            (t, Value::Float(turbulence)),
+            (a, Value::Int(animation)),
+        ];
+        if le {
+            params.extend([(1, Value::Float(0.5)), (2, Value::Float(0.5))]);
+        }
+        let name = if le {
+            "CC PS LE Classic"
+        } else {
+            "CC PS Classic"
+        };
+        let inst = instance(name, params);
+        let p = EffectParams {
+            time: Time::from_seconds(2.),
+            ..EffectParams::new(&inst)
+        };
+        let out = builtin(&inst.effect)
+            .render(&mut target, &p, &input, rect)
+            .unwrap();
+        target.finish().unwrap();
+        let data = Pixels::download(&gpu, &out).data;
+        data.iter().filter(|c| c[3] > 0.1).count() as f32 / data.len() as f32
+    };
+    // (Velocity, Turbulence) of 1 and 1, 0.5 and 1, 1 and 2, 0 and 1, 1 and 0.
+    for (le, animation, in_ae) in [
+        (false, 12, [0.101, 0.026, 0.101, 0., 0.101]),
+        (false, 13, [0.111, 0.029, 0.111, 0., 0.111]),
+        (false, 14, [0.635, 0.702, 0.990, 0.747, 0.]),
+        (true, 21, [0.236, 0.119, 0.468, 0.053, 0.]),
+    ] {
+        let settings = [(1., 1.), (0.5, 1.), (1., 2.), (0., 1.), (1., 0.)];
+        for ((velocity, turbulence), want) in settings.into_iter().zip(in_ae) {
+            let got = covered(le, animation, velocity, turbulence);
+            assert!(
+                (got - want).abs() < 0.25 * want + 0.01,
+                "LE {le}, {animation}, velocity {velocity}, turbulence {turbulence}: {got}, in AE {want}"
+            );
+        }
+    }
+    // Drops that do not grow leave no streak either.
+    assert_eq!(covered(false, 17, 1., 0.), 0.);
+}
+
 #[test]
 fn classic_emitters_render_births_with_the_selected_animation_and_opacity() {
     let Some(gpu) = context() else { return };

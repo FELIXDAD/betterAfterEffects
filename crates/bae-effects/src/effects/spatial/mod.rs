@@ -176,6 +176,21 @@ impl Effect for Spatial {
         &self.def
     }
 
+    fn keeps_opaque(&self, instance: &bae_render::RenderEffect) -> bool {
+        match self.kind {
+            Kind::Unsharp => true,
+            Kind::Shadow => matches!(instance.param(6), None | Some(Value::Bool(false))),
+            // Not with the operations that cut it, nor laid under the glow by
+            // "None": 1 - a + a can be a little less than 1.
+            Kind::Glow => match instance.param(6) {
+                None => true,
+                Some(Value::Int(operation)) => !matches!(operation, 1 | 20..=23),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
     /// On an input it need not resample, only the blur of these looks at the
     /// pixels ([`blur::Plan::encode`]), or they hand the input back.
     fn premultiplies_input(&self, params: &EffectParams<'_>, input: &GpuImage) -> bool {

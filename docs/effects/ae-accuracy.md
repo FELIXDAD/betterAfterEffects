@@ -728,7 +728,7 @@ AE 26.2.1 量出来的（16 位 coords 输入，四边形一个梯形、一个�
   - 合成里没有摄像机时：三维图层用 AE 的默认摄像机；二维图层插件只在信息面板里写一句提示，画面全透明，连贴图都不去取。
 - **CC PS LE Classic、CC PS Classic**
   - CC Particle Systems II 的前身，两个是同一套动画；前者从 Producer 出生，后者铺满整个图层，落得也快。每秒 Birth Rate × 7600（7500）条线，或 × 103（187.5）个别的粒子（Rain Drops 5，Star Light 80）；老的盖在上面，不透明度从 Max Opacity 直线降到 0；取图层颜色的几种不看 Max Opacity。D 是图层对角线。
-  - 前 13 种动画画线（一帧里走过的那一段），后面的各有各的样子：球、圆盘、泡、星、水滴、透镜，半径随年龄正比变大，也乘 Turbulence。
+  - 前 13 种动画画线（一帧里走过的那一段），后面的各有各的样子：球、圆盘、泡、星、水滴、透镜，半径随年龄正比变大，也乘 Turbulence；Star Light 和 Rain Drops 乘的是 Velocity，和 Turbulence 无关，Velocity 是 0 时什么都没有。
   - Turbulence 在每种动画里意思不同：Fire 是左右摆多宽（0.027 × D），Twirl 是每秒转 3.1 弧度，Fountain 是往上冲多快（0.48 × D），Viscouse 是阻力，Fractal 是各个方向差多少，Jet 是速度。
   - 落下 0.12 × Gravity × D × 秒²，Fire、Bonfire、Bally、Smokish、Bubbly 往上。
 - **CC Glue Gun**

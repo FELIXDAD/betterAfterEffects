@@ -287,7 +287,7 @@ impl RecentScripts {
         let mut paths: Vec<PathBuf> = file
             .as_ref()
             .and_then(|f| std::fs::read(f).ok())
-            .and_then(|data| serde_json::from_slice(&data).ok())
+            .and_then(|data| bae_model::read_json(&data).ok())
             .unwrap_or_default();
         paths.retain(|p| is_script(p));
         paths.truncate(RECENT_LIMIT);

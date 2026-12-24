@@ -2,6 +2,8 @@
 //! other threads submit (startup, a window being resized during playback).
 //! wgpu-core 30.0.2 dropped the ones it had collected when that failed
 //! (vendor/wgpu-core/BAE-PATCH.md): the preview, or a readback, waited forever.
+//! And the window gets a picture each time: wgpu-core refused to configure the
+//! surface as long as other threads kept submitting.
 #![cfg(any(target_os = "macos", windows))]
 
 use std::sync::Arc;
@@ -90,4 +92,65 @@ fn callbacks_run_while_a_surface_is_configured() {
     gpu.wait_idle().unwrap();
     let (asked, called) = (asked.into_inner(), called.load(Ordering::Relaxed));
     assert_eq!(called, asked, "callbacks that ran");
+}
+
+#[test]
+fn a_surface_is_configured_and_drawn_while_other_threads_submit() {
+    const TIMES: u32 = 60;
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let (surface, _target) = surface(&gpu);
+    let mut config = surface
+        .get_default_config(gpu.adapter(), 64, 64)
+        .expect("a surface this adapter draws");
+    let stop = AtomicBool::new(false);
+    let (mut refused, mut drawn) = (Vec::new(), 0);
+    std::thread::scope(|scope| {
+        for _ in 0..2 {
+            scope.spawn(|| {
+                while !stop.load(Ordering::Relaxed) {
+                    gpu.queue().submit([]);
+                }
+            });
+        }
+        for i in 0..TIMES {
+            (config.width, config.height) = (64 + i % 7 * 16, 64 + i % 5 * 16);
+            let errors = gpu.device().push_error_scope(wgpu::ErrorFilter::Validation);
+            surface.configure(gpu.device(), &config);
+            if let Some(error) = pollster::block_on(errors.pop()) {
+                refused.push(error.to_string());
+                continue;
+            }
+            let wgpu::CurrentSurfaceTexture::Success(picture) = surface.get_current_texture()
+            else {
+                continue;
+            };
+            assert_eq!(
+                (picture.texture.width(), picture.texture.height()),
+                (config.width, config.height)
+            );
+            let view = picture.texture.create_view(&Default::default());
+            let mut encoder = gpu.device().create_command_encoder(&Default::default());
+            encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: Default::default(),
+                })],
+                ..Default::default()
+            });
+            gpu.queue().submit([encoder.finish()]);
+            gpu.queue().present(picture);
+            drawn += 1;
+        }
+        stop.store(true, Ordering::Relaxed);
+    });
+    assert!(
+        refused.is_empty(),
+        "{} of {TIMES}: {refused:?}",
+        refused.len()
+    );
+    assert!(drawn > TIMES / 2, "{drawn} of {TIMES} pictures");
 }

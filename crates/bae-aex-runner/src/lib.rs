@@ -61,6 +61,7 @@ mod gpu;
 pub mod host;
 #[cfg(test)]
 mod interface;
+mod lens;
 mod masking;
 mod opengl;
 mod param_utils;
