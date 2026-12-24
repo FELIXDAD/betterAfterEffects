@@ -390,6 +390,14 @@ pub(crate) struct Faux {
 }
 
 impl TextLayout {
+    /// About how much memory it takes.
+    pub fn bytes(&self) -> u64 {
+        let glyphs = |run: &GlyphRun| std::mem::size_of_val(run.glyphs.as_slice());
+        (std::mem::size_of_val(self.chars.as_slice())
+            + std::mem::size_of_val(self.styles.as_slice())
+            + self.runs.iter().map(glyphs).sum::<usize>()) as u64
+    }
+
     /// An empty layout (no glyphs).
     pub fn empty(paint: TextPaint) -> Self {
         Self {

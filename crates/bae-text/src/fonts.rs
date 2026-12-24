@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use bae_model::cache_memory::{self, Kept, Searched};
 use fontique::{Blob, Collection, CollectionOptions, FontStyle, SourceCache, SourceKind};
 use parley::{FontContext, LayoutContext};
 use rustc_hash::FxHashMap;
@@ -193,15 +194,24 @@ pub struct FontSystem {
     system_scan: Option<usize>,
     /// Documents shaped for animated text ([`Self::shaped`]), by a hash of
     /// their text and font; dropped with the font resolutions.
-    shaped: FxHashMap<u64, Vec<(bae_model::TextDocument, bool, crate::TextLayout)>>,
-    shaped_len: usize,
+    shaped: FxHashMap<u64, Shaped>,
+    shaped_searched: Searched,
     /// How a font kerns a character with a space, by a hash of both
     /// (`before_space` of the layout).
     pub(crate) ends: FxHashMap<u64, f64>,
 }
 
-/// Documents [`FontSystem::shaped`] keeps before it starts over.
+/// Documents [`FontSystem::shaped`] keeps before it starts over. (With large ones
+/// it keeps less: [`cache_memory`].)
 const SHAPED_LIMIT: usize = 1024;
+
+/// A document, shaped.
+struct Shaped {
+    doc: bae_model::TextDocument,
+    individual_chars: bool,
+    layout: crate::TextLayout,
+    kept: Kept,
+}
 
 impl std::fmt::Debug for FontSystem {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -419,7 +429,7 @@ impl FontSystem {
             substitutes: FxHashMap::default(),
             system_scan: None,
             shaped: FxHashMap::default(),
-            shaped_len: 0,
+            shaped_searched: Searched::default(),
             ends: FxHashMap::default(),
         }
     }
@@ -439,7 +449,7 @@ impl FontSystem {
             self.files.clear();
             self.postscript_index = None;
             self.substitutes.clear();
-            self.forget_shaped();
+            self.shaped.clear();
         }
         if PROJECT_FONT_COUNT.load(Ordering::Acquire) == self.project_fonts {
             return;
@@ -454,7 +464,7 @@ impl FontSystem {
         self.files.clear();
         self.postscript_index = None;
         self.substitutes.clear();
-        self.forget_shaped();
+        self.shaped.clear();
     }
 
     /// [`crate::layout::shape_text`] of `doc`, kept: animated text, whose
@@ -472,28 +482,31 @@ impl FontSystem {
         doc.text.hash(&mut h);
         doc.style.font.hash(&mut h);
         individual_chars.hash(&mut h);
-        let key = h.finish();
-        if let Some((.., layout)) = self.shaped.get(&key).and_then(|kept| {
-            kept.iter()
-                .find(|(d, i, _)| *i == individual_chars && d == doc)
-        }) {
-            return layout.clone();
+        // Documents of the same text and font follow each other.
+        let same = |s: &Shaped| s.individual_chars == individual_chars && s.doc == *doc;
+        let key = (0..)
+            .map(|n| h.finish().wrapping_add(n))
+            .find(|key| self.shaped.get(key).is_none_or(same))
+            .expect("not all numbers are taken");
+        if let Some(shaped) = self.shaped.get_mut(&key) {
+            shaped.kept.touch();
+            return shaped.layout.clone();
         }
         let layout = crate::layout::shape_text(self, doc, individual_chars);
-        if self.shaped_len >= SHAPED_LIMIT {
-            self.forget_shaped();
+        if self.shaped.len() >= SHAPED_LIMIT {
+            self.shaped.clear();
         }
-        self.shaped
-            .entry(key)
-            .or_default()
-            .push((doc.clone(), individual_chars, layout.clone()));
-        self.shaped_len += 1;
+        let bytes = layout.bytes() + doc.text.len() as u64;
+        let searched = &mut self.shaped_searched;
+        cache_memory::make_room(&mut self.shaped, searched, bytes, |shaped| &shaped.kept);
+        let shaped = Shaped {
+            doc: doc.clone(),
+            individual_chars,
+            layout: layout.clone(),
+            kept: Kept::new(bytes),
+        };
+        self.shaped.insert(key, shaped);
         layout
-    }
-
-    fn forget_shaped(&mut self) {
-        self.shaped.clear();
-        self.shaped_len = 0;
     }
 
     /// The family that draws `ch` in place of a missing font: the system's
@@ -558,7 +571,7 @@ impl FontSystem {
     pub fn set_locale(&mut self, locale: &str) {
         self.locale = locale.to_owned();
         self.substitutes.clear();
-        self.forget_shaped();
+        self.shaped.clear();
     }
 
     /// Adds font files (TTF/OTF/TTC data); returns the faces they contain.
@@ -575,7 +588,7 @@ impl FontSystem {
         self.files.clear();
         self.postscript_index = None;
         self.substitutes.clear();
-        self.forget_shaped();
+        self.shaped.clear();
         let mut out = Vec::new();
         for (family_id, _) in registered {
             let Some(family) = self.fcx.collection.family(family_id) else {

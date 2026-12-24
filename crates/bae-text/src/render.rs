@@ -1092,7 +1092,10 @@ impl TextProvider {
             return Ok(hit);
         }
         let source = Arc::new(TextSource::new(self.layout_of(content)?));
-        self.cache.lock().insert(content.hash, source.clone());
+        let bytes = source.layout.bytes();
+        self.cache
+            .lock()
+            .insert(content.hash, source.clone(), bytes);
         Ok(source)
     }
 }

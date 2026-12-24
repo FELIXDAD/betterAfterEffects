@@ -2659,6 +2659,15 @@ impl crate::graph::CompFrames for Ahead<'_> {
     }
 }
 
+/// BAE is over its limit, or the system has none left to give
+/// (`bae_media::memory`).
+fn short_of_memory() -> bool {
+    #[cfg(feature = "media")]
+    return bae_media::memory::under_pressure();
+    #[cfg(not(feature = "media"))]
+    false
+}
+
 /// Exports `job`: evaluates and renders each frame, reads it back
 /// asynchronously ([`ExportReadback`], [`READBACK_DEPTH`] in flight) and hands
 /// it to the encoder on its own thread (bae-media's sequence writer compresses
@@ -2799,8 +2808,10 @@ fn export_continuous(
             }
             let eval = t0.elapsed();
             // Back-pressure belongs before submitting the next frame. A full
-            // staging ring already represents the requested in-flight limit.
-            collect(&mut run, renderer, evaluator, job, depth - 1)?;
+            // staging ring already represents the requested in-flight limit. Where
+            // memory is short they are drawn one after the other.
+            let in_flight = if short_of_memory() { 0 } else { depth - 1 };
+            collect(&mut run, renderer, evaluator, job, in_flight)?;
             let t1 = Instant::now();
             let submissions = bae_gpu::stopped_submissions();
             let rendered = match render_frame(renderer, evaluator, job, &rc, index, cancel) {

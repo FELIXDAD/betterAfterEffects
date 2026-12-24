@@ -26,12 +26,43 @@ pub struct GpuMemory {
     /// The graphics card's own memory (Windows: dedicated video memory;
     /// macOS, memory shared with the CPU: the budget).
     pub total: u64,
+    /// Where the GPU shares the system's memory (macOS): what else this
+    /// process has of it. `None`: a graphics card's own memory.
+    pub beside: Option<u64>,
 }
 
 impl GpuMemory {
-    /// [`max_percent`] of the budget.
+    /// [`max_percent`] of the budget, and where that is the system's memory no
+    /// more than Preferences leave BAE of it ([`set_ram_for_bae`]) with
+    /// everything else BAE has there.
     pub fn limit(&self) -> u64 {
-        self.budget / 100 * u64::from(max_percent())
+        let limit = self.budget / 100 * u64::from(max_percent());
+        match self.beside {
+            None => limit,
+            Some(other) => ram_for_bae()
+                .saturating_sub(other)
+                .clamp(LEAST_SHARED.min(limit), limit),
+        }
+    }
+}
+
+/// What a GPU that shares the system's memory may take in any case: a frame has
+/// to be drawn.
+const LEAST_SHARED: u64 = 1 << 30;
+
+/// [`set_ram_for_bae`]; 0: not said.
+static RAM_FOR_BAE: AtomicU64 = AtomicU64::new(0);
+
+/// Preferences ▸ Memory & CPU ▸ RAM Available for BAE, in bytes.
+pub fn set_ram_for_bae(bytes: u64) {
+    RAM_FOR_BAE.store(bytes, Ordering::Relaxed);
+}
+
+fn ram_for_bae() -> u64 {
+    match RAM_FOR_BAE.load(Ordering::Relaxed) {
+        // As Preferences have it as long as nobody changes it.
+        0 => system::total_bytes().map_or(u64::MAX, |all| all / 16 * 13),
+        bytes => bytes,
     }
 }
 
@@ -410,7 +441,9 @@ pub fn watch() {
                     );
                 }
                 if let Some(memory) = gpu_memory() {
-                    watcher.look(memory, Instant::now());
+                    let shared = memory.beside.is_some();
+                    let short = shared && system_pressure() != Pressure::Normal;
+                    watcher.look(memory, short, Instant::now());
                 }
             }
         });
@@ -428,10 +461,15 @@ struct Watcher {
 }
 
 impl Watcher {
-    fn look(&mut self, memory: GpuMemory, now: Instant) {
+    /// `short`: the system has little left to give. BAE makes room where the GPU's memory
+    /// is the system's, if it has half of what it may have or more: on a Mac with a
+    /// browser and After Effects open that is so all day, whatever BAE does.
+    fn look(&mut self, memory: GpuMemory, short: bool, now: Instant) {
         let limit = memory.limit();
+        let all = memory.beside.map(|beside| memory.used + beside);
+        let short = short && all.is_some_and(|all| all >= ram_for_bae() / 2);
         let since = |t: Option<Instant>| t.map_or(Duration::MAX, |t| now - t);
-        if memory.used > limit {
+        if memory.used > limit || short {
             self.calm = None;
             if since(self.changed) >= CUT_EVERY && cut() {
                 self.changed = Some(now);
@@ -439,6 +477,8 @@ impl Watcher {
                     used_mib = memory.used >> 20,
                     limit_mib = limit >> 20,
                     budget_mib = memory.budget >> 20,
+                    beside_mib = memory.beside.unwrap_or_default() >> 20,
+                    short,
                     scale = cache_scale(),
                     "GPU memory over BAE's limit: frame caches made smaller, idle decoders closed"
                 );
@@ -492,6 +532,7 @@ mod tests {
             used,
             budget,
             total: 24 * gib,
+            beside: None,
         };
         let limit = card(0, 24 * gib).limit();
         let share = |used, held, free| {
@@ -521,6 +562,7 @@ mod tests {
             used,
             budget,
             total: 24 * gib,
+            beside: None,
         };
         let limit = |budget| card(0, budget).limit();
         // Most of the card is free: half of the limit.
@@ -551,31 +593,33 @@ mod tests {
             used: 26 * gib,
             budget: 30 * gib,
             total: 32 * gib,
+            beside: None,
         };
         let calm = GpuMemory {
             used: 10 * gib,
             budget: 30 * gib,
             total: 32 * gib,
+            beside: None,
         };
         assert!(over.used > over.limit() && calm.used <= calm.limit());
         let epoch0 = epoch();
-        w.look(over, at(0.0));
+        w.look(over, false, at(0.0));
         assert_eq!(cache_scale(), 0.5);
         assert!(under_pressure());
         // Not again within 2 s.
-        w.look(over, at(1.0));
+        w.look(over, false, at(1.0));
         assert_eq!(cache_scale(), 0.5);
-        w.look(over, at(2.5));
+        w.look(over, false, at(2.5));
         assert_eq!(cache_scale(), 0.25);
         assert_eq!(epoch(), epoch0 + 2);
         assert_eq!(scaled(1000), 250);
         // Calm for less than 10 s: stays.
-        w.look(calm, at(3.0));
-        w.look(calm, at(12.0));
+        w.look(calm, false, at(3.0));
+        w.look(calm, false, at(12.0));
         assert_eq!(cache_scale(), 0.25);
-        w.look(calm, at(13.5));
+        w.look(calm, false, at(13.5));
         assert_eq!(cache_scale(), 0.5);
-        w.look(calm, at(24.0));
+        w.look(calm, false, at(24.0));
         assert_eq!(cache_scale(), 1.0);
         assert!(!under_pressure());
         // A failed allocation cuts at once and leaves a notice, shown once.
@@ -593,14 +637,44 @@ mod tests {
             used: 16 * gib,
             budget: 30 * gib,
             total: 32 * gib,
+            beside: None,
         };
         assert!(used.used <= used.limit());
         set_max_percent(50);
         assert!(used.used > used.limit());
         let mut w = Watcher::default();
-        w.look(used, at(30.0));
+        w.look(used, false, at(30.0));
         assert_eq!(cache_scale(), 0.5);
         set_max_percent(80);
         grow();
+        // A GPU that shares the system's memory (a Mac of 16 GB, 3 of them left to
+        // others): with what BAE has beside, it stays within Preferences.
+        set_ram_for_bae(13 * gib);
+        let shared = |beside| GpuMemory {
+            used: 6 * gib,
+            budget: 12 * gib,
+            total: 12 * gib,
+            beside: Some(beside),
+        };
+        let own = shared(0).limit();
+        assert!(own > 9 * gib && own < 10 * gib);
+        assert_eq!(shared(2 * gib).limit(), own);
+        assert_eq!(shared(6 * gib).limit(), 7 * gib);
+        assert_eq!(shared(20 * gib).limit(), gib);
+        // The system has none left: BAE gives way if it has much itself.
+        let mut w = Watcher::default();
+        w.look(shared(gib), false, at(40.0));
+        let little = GpuMemory {
+            used: gib,
+            ..shared(gib)
+        };
+        w.look(little, true, at(40.2));
+        assert!(!under_pressure(), "others took it");
+        w.look(shared(gib), true, at(40.5));
+        assert!(under_pressure());
+        w.look(shared(gib), false, at(41.0));
+        w.look(shared(gib), false, at(51.5));
+        assert!(!under_pressure());
+        set_ram_for_bae(0);
     }
 }

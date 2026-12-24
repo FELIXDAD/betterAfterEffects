@@ -157,7 +157,14 @@ impl Stack {
             None => Arc::new(Tile::new(&gpu, bytes.clone(), &pattern, halvings)),
         };
         seen.push_front(tile.clone());
-        seen.truncate(8);
+        // As many as are not much larger together than one may be.
+        let mut bytes = 0;
+        let few = |t: &Arc<Tile>| {
+            bytes += t.pattern.len() + 11 * t.size[0] as usize * t.size[1] as usize;
+            bytes <= 96 << 20
+        };
+        let fits = seen.iter().map(few).take_while(|fits| *fits).count();
+        seen.truncate(fits.clamp(1, 8));
         drop(seen);
         let [phase_x, phase_y] = match s.val("phase") {
             Some(Value::Vec2(v)) => v.map(|v| v * s.p.p.scale),
