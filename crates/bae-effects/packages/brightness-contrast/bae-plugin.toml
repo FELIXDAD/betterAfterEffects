@@ -46,3 +46,34 @@ type = "checkbox"
 name = "Use Legacy (supports HDR)"
 label = "Use Legacy"
 default = false
+
+[[effect]]
+id = "brightness-contrast-legacy"
+name = "Brightness & Contrast"
+category = "Obsolete"
+implementation = "wgsl"
+ae_match_names = ["ADBE Brightness & Contrast"]
+keywords = ["brightness", "contrast", "legacy"]
+flags = ["pixel-independent", "keeps-alpha"]
+shader = "shaders/brightness_contrast_legacy.wgsl"
+identity_when = "params.brightness == 0 && params.contrast == 0"
+
+[[effect.param]]
+id = 1
+key = "brightness"
+type = "float"
+name = "Brightness"
+default = 0
+range = [-100, 100]
+precision = 1
+display = "pixels"
+
+[[effect.param]]
+id = 2
+key = "contrast"
+type = "float"
+name = "Contrast"
+default = 0
+range = [-100, 100]
+precision = 1
+display = "pixels"

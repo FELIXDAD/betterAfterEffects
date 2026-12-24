@@ -1245,6 +1245,180 @@ fn a_script_goes_on_in_the_project_it_opens() {
     assert!(query::comps(h.state().doc.stage()).is_empty());
 }
 
+/// An AE project with a value no AE project has a place for: a 3D model's
+/// `model:anchor`. Returns the model's item.
+fn with_a_value_of_ours(h: &mut Ui, dir: &Path) -> PrimPath {
+    let file = ae_pictures::from_ae("t2", dir);
+    h.state_mut().dialogs.open.push_back(Some(file));
+    h.state_mut()
+        .invoke(Invocation::new(bae_ui::action::ids::OPEN_PROJECT));
+    settle(h);
+    let stage = h.state().stage();
+    let comp = &query::comps(stage)[0];
+    let source = |l: PrimPath| stage.prim(&l)?.value("source")?.as_prim_ref().cloned();
+    let mut layers = query::comp_layers(stage, comp).into_iter();
+    let item = layers.find_map(source).expect("a layer with a source");
+    set_anchor(h, &item, 1.0);
+    item
+}
+
+fn set_anchor(h: &mut Ui, item: &PrimPath, x: f64) {
+    let anchor = bae_model::Value::Vec3([x, 2.0, 3.0]);
+    let set = json!({"path": item, "attr": "model:anchor", "value": anchor});
+    let set = Invocation::with_params("attr.set", set);
+    let done = h.state_mut().doc.run(&set);
+    assert!(
+        matches!(done, crate::document::Outcome::Changed),
+        "{done:?}"
+    );
+}
+
+/// Nobody is asked about a script's save: what an AE project has no place for
+/// is left out, and said in the script's log and the status bar. What cannot
+/// be saved is the script's error, with the reason.
+#[test]
+fn a_script_saves_an_ae_project_and_hears_what_is_not_in_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    h.state_mut().alerts = true;
+    let item = with_a_value_of_ours(&mut h, dir.path());
+    let save = |file: &str| format!(r#"app.project.save(new File("{file}"));"#);
+    // The script's log (the app takes the report).
+    let log = dir.path().join("log.txt");
+    let logged = |h: &mut Ui, source: &str| {
+        let _ = std::fs::remove_file(&log);
+        let keep = r#"$.writeln = function (t) {
+            var f = new File("log.txt"); f.encoding = "UTF-8";
+            f.open("a"); f.write(t + "|"); f.close();
+        };"#;
+        run(h, &format!("{keep} {source}"));
+        std::fs::read_to_string(&log).unwrap_or_default()
+    };
+    let said = logged(&mut h, &save("out.aep"));
+    assert!(said.contains("model:anchor"), "{said}");
+    assert_eq!(
+        h.state().doc.location(),
+        Some(dir.path().join("out.aep").as_path())
+    );
+    assert!(!h.state().doc.is_dirty());
+    let notes = h.state_mut().doc.take_save_notes();
+    assert!(
+        notes.len() == 1 && notes[0].contains("model:anchor") && !notes[0].contains('\n'),
+        "{notes:?}"
+    );
+    // Closing with the changes saved asks nothing either.
+    set_anchor(&mut h, &item, 4.0);
+    run(
+        &mut h,
+        "if (!app.project.close(CloseOptions.SAVE_CHANGES)) throw Error('still open');",
+    );
+    assert!(h.state().doc.location().is_none());
+    // A .bae file has all of it.
+    ae_pictures::from_ae("t2", dir.path());
+    let quiet = format!(
+        r#"app.open(new File("t2.aep")); {} app.project.save();"#,
+        save("out.bae")
+    );
+    assert_eq!(logged(&mut h, &quiet), "");
+    let refused = format!(
+        r#"function why(f) {{ try {{ f(); return "saved"; }} catch (e) {{ return e.message; }} }}
+        $.writeln(why(function () {{ {} }}));
+        $.writeln(why(function () {{ {} }}));"#,
+        save("nowhere/out.aep"),
+        save("out.txt")
+    );
+    let said = logged(&mut h, &refused);
+    let [no_folder, no_kind, _] = said.split('|').collect::<Vec<_>>()[..] else {
+        panic!("{said}")
+    };
+    let failed = crate::i18n::tr("Could not save the project.");
+    assert!(no_folder.starts_with(failed), "{no_folder}");
+    assert!(no_kind.contains(".aep"), "{no_kind}");
+    let dialogs = &h.state().dialogs;
+    assert!(dialogs.unexpected.is_empty() && dialogs.errors.is_empty());
+}
+
+/// An agent's script saves after it ran; the agent's reply waits for that and
+/// says what is not in the file, or why there is none.
+#[test]
+fn an_agent_hears_how_its_scripts_save_went() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    let (send, asked) = std::sync::mpsc::channel();
+    h.state()
+        .app
+        .resource::<bae_ui_motion::script_services::Desktop>()
+        .unwrap()
+        .use_actions(move |inv| send.send(inv).unwrap());
+    let service = crate::agent_host::AgentService::new(Arc::new(bae_agent::AuditLog::new()));
+    let mailbox = service.mailbox().clone();
+    let server =
+        bae_agent::BaeMcpServer::with_host(mailbox.clone(), crate::agent_host::app_options());
+    // As `Shell::run_agent_calls`, and the app's actions after it.
+    let call = |h: &mut Ui, source: String| {
+        let server = server.clone();
+        let reply =
+            std::thread::spawn(move || server.call("script_run", json!({"source": source})));
+        while !reply.is_finished() {
+            let Gui { app, doc, .. } = h.state_mut();
+            doc.with_agent_workspace(&bae_agent::Selection::default, |ws| {
+                crate::agent_host::await_saves(ws, app);
+                mailbox.take().into_iter().for_each(|job| job(ws));
+            });
+            asked.try_iter().for_each(|inv| h.state_mut().dispatch(inv));
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let reply = reply.join().unwrap();
+        assert!(!reply.is_error, "{reply:?}");
+        let reply = reply.structured.unwrap();
+        assert_eq!(reply["output"]["error"], serde_json::Value::Null, "{reply}");
+        reply["saved"].clone()
+    };
+    let save = |file: &str| {
+        let file = json!(dir.path().join(file));
+        format!("app.project.save(new File({file})); 1")
+    };
+    let nothing = call(&mut h, "app.project.numItems".into());
+    assert_eq!(nothing, serde_json::Value::Null);
+    let untitled = call(&mut h, "app.project.save()".into());
+    assert!(
+        untitled.as_str().unwrap().contains("no file yet"),
+        "{untitled}"
+    );
+    with_a_value_of_ours(&mut h, dir.path());
+    let said = call(&mut h, save("out.aep"));
+    assert!(said.as_str().unwrap().contains("model:anchor"), "{said}");
+    assert!(dir.path().join("out.aep").is_file());
+    assert_eq!(call(&mut h, save("out.bae")), true);
+    assert_eq!(
+        h.state().doc.location(),
+        Some(dir.path().join("out.bae").as_path())
+    );
+    // A file that carries its footage lacks what is not there any more.
+    let gone = dir.path().join("gone.png");
+    let mut png = png::Encoder::new(std::fs::File::create(&gone).unwrap(), 2, 2);
+    png.set_color(png::ColorType::Rgba);
+    let mut png = png.write_header().unwrap();
+    png.write_image_data(&[255; 16]).unwrap();
+    png.finish().unwrap();
+    run(
+        &mut h,
+        "app.project.importFile(new ImportOptions(new File('gone.png')));",
+    );
+    std::fs::remove_file(&gone).unwrap();
+    let said = call(&mut h, save("out.baez"));
+    assert!(said.as_str().unwrap().contains("gone.png"), "{said}");
+    // Two saves: how both went.
+    let both = call(&mut h, save("two.aep") + ";" + &save("nowhere/out.aep"));
+    let both = both.as_str().unwrap();
+    assert!(
+        both.contains("model:anchor") && both.contains("save failed"),
+        "{both}"
+    );
+    let dialogs = &h.state().dialogs;
+    assert!(dialogs.unexpected.is_empty() && dialogs.errors.is_empty());
+}
+
 /// Unsaved changes: the user is asked as with the menu's commands, and Cancel
 /// gives the script null and the project it had.
 #[test]

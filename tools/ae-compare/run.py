@@ -173,9 +173,10 @@ def fresh_aep():
 
 class MemoryDisk:
     """Both write their files here: how fast the disk of this machine is, and how full, is no matter then. (macOS;
-    elsewhere they go into the work folder.) APFS: HFS+ knows when a file was written to the second only."""
+    elsewhere they go into the work folder.) APFS: HFS+ knows when a file was written to the second only. It has room for
+    all frames of a scene, 2 GB: those that are deleted make none before a second or two."""
 
-    def __init__(self, megabytes=1536):
+    def __init__(self, megabytes=2304):
         self.at, self.device, self.megabytes = WORK, None, megabytes
 
     def __enter__(self):
@@ -206,13 +207,21 @@ def started_by(pid):
     return found + [p for child in found for p in started_by(child)]
 
 
-def timed(command, out, frames, size, env=None):
-    """Seconds from the start of `command` until the last of its `frames` files is written into `out`, and the last file.
+def timed(command, out, first, frames, size, env=None):
+    """Seconds from the start of `command` until the last of its `frames` files, from `first` on, is written into `out`, and
+    the last file.
     (Not to its end: aerender looks only once a second whether After Effects is done.) Files that are complete, `size`
     bytes of pixels, go at once but for the last few, so that `out` need not hold all of them. The command is ended when no
     frame came for PATIENCE."""
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
+    wanted = min(frames * size * 1.02, shutil.disk_usage(out).total * 0.93)
+    for _ in range(60):
+        if shutil.disk_usage(out).free >= wanted:
+            break
+        os.sync()
+        time.sleep(0.25)
+    names = {f"f_{n:04d}.tif" for n in range(first, first + frames)}
     done, last, own = set(), None, set()
 
     def look(all_of_them=False):
@@ -223,7 +232,7 @@ def timed(command, out, frames, size, env=None):
                 about = f.stat()
             except FileNotFoundError:
                 continue
-            if f.suffix.lower().startswith(".tif") and about.st_size >= size and (all_of_them or now - about.st_mtime > 0.3):
+            if f.name in names and about.st_size >= size and (all_of_them or now - about.st_mtime > 0.3):
                 there.append((about.st_mtime, f))
         for written, f in there:
             done.add(f.name)
@@ -288,7 +297,7 @@ class AfterEffects:
         for templates in [self.templates] * 2 if self.templates else zip(BEST_TEMPLATES, TIFF_TEMPLATES):
             fresh_aep()
             try:
-                result = timed(self.command(comp, first, last, out, templates), out, frames, pixels(comp))
+                result = timed(self.command(comp, first, last, out, templates), out, first, frames, pixels(comp))
                 self.templates = templates
                 return result
             except SystemExit as e:
@@ -304,7 +313,7 @@ class BaeExport:
     def render(self, comp, first, last, out):
         command = self.bae.render(WORK / "scenes.bae", comp, f"{first}-{last}", out / "f_####.tif", "--depth", "8",
                                   "--alpha", "premultiplied")
-        return timed(command, out, last - first + 1, pixels(comp), self.bae.env())
+        return timed(command, out, first, last - first + 1, pixels(comp), self.bae.env())
 
 
 def difference(a, b):
@@ -339,9 +348,15 @@ def check(programs, scenes, disk):
     return found
 
 
-def export(programs, scenes, rounds, disk):
+def export(programs, scenes, rounds, disk, kept):
+    """`kept`: the scenes done are written there, and taken from there when the script ended before the last one."""
     results = {scene: {p.name: {"total_s": [], "one_frame_s": []} for p in programs} for scene in scenes}
+    before = json.loads(kept.read_text()) if kept.exists() else {}
     for scene in scenes:
+        if set(before.get(scene, ())) == set(results[scene]):
+            results[scene] = before[scene]
+            print(scene, "is there from before", flush=True)
+            continue
         frames = SCENES[scene][3]
         for turn in range(rounds):
             # Nobody is always first.
@@ -363,6 +378,8 @@ def export(programs, scenes, rounds, disk):
             times["ms_per_further_frame"] = round(1000 * (total - one) / (frames - 1), 1)
             print(f"{scene:15} {name:10} {total:7.1f} s, one frame {one:5.1f} s, {times['ms_per_further_frame']:7.1f} ms "
                   f"a further frame, GPU {statistics.median(times['gpu_s']) if times['gpu_s'][0] is not None else '-'} s", flush=True)
+        before[scene] = results[scene]
+        kept.write_text(json.dumps(before, indent=2) + "\n")
     return results
 
 
@@ -473,7 +490,8 @@ def main():
         for scene, off in check(([ae] if ae else []) + bae, scenes, disk.at).items():
             result["scenes"][scene]["difference_from_ae"] = off
         if not args.check and not args.no_export:
-            measured = export(([ae] if ae else []) + bae, scenes, args.rounds, disk.at)
+            kept = args.out.with_suffix(".part.json")
+            measured = export(([ae] if ae else []) + bae, scenes, args.rounds, disk.at, kept)
             for scene, times in measured.items():
                 result["scenes"][scene]["export"] = times
             if ae:
@@ -495,6 +513,7 @@ def main():
                        "frames": [n for _, n in runs]} for name, runs in plays.items()}
             print(f"{scene:15} preview", {k: v["median_ms_per_frame"] for k, v in result["scenes"][scene]["preview"].items()}, flush=True)
     args.out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
+    args.out.with_suffix(".part.json").unlink(missing_ok=True)
     print(args.out)
 
 
