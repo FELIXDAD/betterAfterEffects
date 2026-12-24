@@ -784,6 +784,12 @@ pub(crate) fn execute(
                         .cloned()
                 });
                 params.previous_frame = previous.as_ref();
+                let before = fx.before().and_then(|id| outputs[id.index()].clone());
+                params.part = fx.part.map(|part| crate::effect::EffectPart {
+                    index: part.index,
+                    last: part.last,
+                    before: before.as_ref(),
+                });
                 let mut alloc = PoolAllocator { pool, device };
                 let image_cache = tiles
                     .as_mut()
@@ -1235,8 +1241,11 @@ pub(crate) fn execute(
             ctx.pipelines.forget_textures();
             dropped += gone;
         }
-        let wait = may_wait && plan.parts && dropped > plan.budget && left > 0;
-        if wait || submitter.enough(recorded, left, bytes, paced) {
+        // A part of an effect is drawn before the next is recorded: what thousands of
+        // them read would be there at the same time all the same.
+        let part = matches!(&node.kind, NodeKind::Effect(fx) if fx.part.is_some_and(|p| !p.last));
+        let wait = may_wait && (part || plan.parts && dropped > plan.budget && left > 0);
+        if wait || part || submitter.enough(recorded, left, bytes, paced) {
             let done = std::mem::replace(
                 &mut encoder,
                 device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1497,6 +1506,9 @@ fn effect_part_readers(graph: &RenderGraph) -> Vec<bool> {
                 effects[fx.input.index()] = true;
                 let ids = fx.layers.iter().map(|(_, id)| id);
                 for id in ids.chain(fx.masks.iter().map(|(_, id)| id)) {
+                    others[id.index()] = true;
+                }
+                if let Some(id) = fx.before() {
                     others[id.index()] = true;
                 }
             }
