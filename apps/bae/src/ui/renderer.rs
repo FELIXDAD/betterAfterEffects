@@ -995,51 +995,151 @@ mod tests {
         }
     }
 
+    /// The interface's text drawn in frames, whose picture of the glyphs is on the GPU, too.
+    struct Glyphs {
+        gpu: std::sync::Arc<GpuContext>,
+        renderer: UiRenderer,
+        ctx: egui::Context,
+        input: egui::RawInput,
+        /// What the renderer did not get yet.
+        waiting: egui::TexturesDelta,
+    }
+
+    impl Glyphs {
+        fn new() -> Option<Self> {
+            let gpu = bae_gpu::testing::shared_context()?;
+            let ctx = egui::Context::default();
+            bae_ui::theme::install_fonts(&ctx);
+            Some(Self {
+                renderer: UiRenderer::new(&gpu, wgpu::TextureFormat::Bgra8Unorm),
+                gpu,
+                ctx,
+                input: egui::RawInput::default(),
+                waiting: egui::TexturesDelta::default(),
+            })
+        }
+
+        /// A frame with `lines` of text of these sizes.
+        fn draw<'a>(&mut self, lines: impl IntoIterator<Item = (&'a str, f32)>) {
+            let mut lines = Some(lines);
+            let out = self.ctx.run_ui(self.input.clone(), |ui| {
+                for (line, size) in lines.take().into_iter().flatten() {
+                    ui.label(egui::RichText::new(line).size(size));
+                }
+            });
+            self.waiting.append(out.textures_delta);
+        }
+
+        /// Uploads what waits. The picture on the GPU has to be egui's then. How often all of
+        /// it was uploaded, and how often it grew.
+        fn upload(&mut self, what: &str) -> [usize; 2] {
+            let deltas = || self.waiting.set.values().flatten();
+            let whole = deltas().filter(|d| d.pos.is_none()).count();
+            let grew = deltas().filter(|d| d.grown.is_some()).count();
+            self.renderer.upload_textures(&self.gpu, &mut self.waiting);
+            let image = self.ctx.fonts(|f| f.image());
+            let glyphs = self.renderer.glyphs.as_ref().unwrap();
+            let size = [glyphs.width(), glyphs.height()];
+            assert_eq!(size, image.size.map(|v| v as u32), "{what}");
+            let there = bae_gpu::transfer::read_texture(&self.gpu, glyphs).unwrap();
+            for (y, row) in (0..).zip(image.pixels.chunks(image.size[0])) {
+                let there = there.row(y).chunks(4).zip(row);
+                let same = there.fold(true, |same, (a, b)| same && a == b.to_array());
+                assert!(same, "row {y}: {what}");
+            }
+            [whole, grew]
+        }
+
+        fn height(&self) -> usize {
+            self.ctx.fonts(|f| f.font_image_size())[1]
+        }
+    }
+
     /// New glyphs go to the GPU alone, also when the picture they are in grows, and it is the
-    /// one egui has.
+    /// one egui has: text of other sizes in each frame.
     #[test]
     fn only_new_glyphs_are_uploaded() {
-        let Some(gpu) = bae_gpu::testing::shared_context() else {
+        let Some(mut glyphs) = Glyphs::new() else {
             return;
         };
-        let mut renderer = UiRenderer::new(&gpu, wgpu::TextureFormat::Bgra8Unorm);
-        let ctx = egui::Context::default();
-        bae_ui::theme::install_fonts(&ctx);
-        let (mut grew, mut heights) = (0, Vec::new());
-        let mut waiting = egui::TexturesDelta::default();
+        let mut grew = 0;
         for frame in 0..12u32 {
-            // (Other sizes: other glyphs.)
-            let text = |ui: &mut egui::Ui| {
-                for line in 0..frame % 4 * 3 {
-                    let size = 9.0 + (frame * 5 + line) as f32 * 0.3;
-                    let line = egui::RichText::new("Composition 1 : 0123456789 (*&%)").size(size);
-                    ui.label(line);
-                }
-            };
-            waiting.append(ctx.run_ui(egui::RawInput::default(), text).textures_delta);
+            let size = |line| 9.0 + (frame * 5 + line) as f32 * 0.3;
+            let lines = 0..frame % 4 * 3;
+            glyphs.draw(lines.map(|line| ("Composition 1 : 0123456789 (*&%)", size(line))));
             // (What one frame has to upload may be of several.)
             if frame % 4 == 2 {
                 continue;
             }
-            for delta in waiting.set.values().flatten() {
-                let whole = delta.pos.is_none();
-                assert_eq!(whole, frame == 0, "all of it in frame {frame}");
-                grew += u32::from(delta.grown.is_some());
-            }
-            renderer.upload_textures(&gpu, &mut waiting);
-            let image = ctx.fonts(|f| f.image());
-            let glyphs = renderer.glyphs.as_ref().unwrap();
-            let size = [glyphs.width(), glyphs.height()];
-            assert_eq!(size, image.size.map(|v| v as u32));
-            let there = bae_gpu::transfer::read_texture(&gpu, glyphs).unwrap();
-            for (y, row) in (0..).zip(image.pixels.chunks(image.size[0])) {
-                let there = there.row(y).chunks(4).zip(row);
-                let same = there.fold(true, |same, (a, b)| same && a == b.to_array());
-                assert!(same, "row {y} in frame {frame}");
-            }
-            heights.push(image.size[1]);
+            let did = glyphs.upload(&format!("frame {frame}"));
+            assert_eq!(
+                did[0],
+                usize::from(frame == 0),
+                "all of it in frame {frame}"
+            );
+            grew += did[1];
         }
-        assert!(grew > 1, "{heights:?}");
+        assert!(grew > 1, "{}", glyphs.height());
+    }
+
+    /// The interface in another language and back: hundreds of glyphs in one frame, then none.
+    #[test]
+    fn glyphs_of_another_language_are_uploaded() {
+        let Some(mut glyphs) = Glyphs::new() else {
+            return;
+        };
+        // Lines with each letter of a language's texts once.
+        let texts = |letters: std::collections::BTreeSet<char>| -> Vec<String> {
+            let all: Vec<char> = letters.into_iter().collect();
+            all.chunks(60).map(|line| line.iter().collect()).collect()
+        };
+        let pairs = bae_ui::i18n::all_pairs();
+        let en = texts(pairs.iter().flat_map(|(en, _)| en.chars()).collect());
+        let zh = texts(pairs.iter().flat_map(|(_, zh)| zh.chars()).collect());
+        fn lines(of: &[String]) -> impl Iterator<Item = (&str, f32)> {
+            of.iter().map(|line| (line.as_str(), 11.0))
+        }
+        glyphs.draw(lines(&en));
+        assert_eq!(glyphs.upload("English")[0], 1);
+        glyphs.draw(lines(&zh));
+        assert_eq!(glyphs.upload("Chinese"), [0, 1]);
+        glyphs.draw(lines(&en));
+        assert_eq!(glyphs.upload("English again"), [0, 0]);
+    }
+
+    /// The picture is full: egui writes over older glyphs in it, and starts a new one with the
+    /// next frame. Then the interface is shown larger.
+    #[test]
+    fn glyphs_of_a_full_picture_are_uploaded() {
+        let Some(mut glyphs) = Glyphs::new() else {
+            return;
+        };
+        let side = 512;
+        glyphs.input.max_texture_side = Some(side);
+        glyphs.draw([("Composition", 11.0)]);
+        assert_eq!(glyphs.upload("the first text")[0], 1);
+        // It fills up slowly: up to the last row there can be.
+        for frame in 0..200u32 {
+            glyphs.draw([("Composition 1 : 0123456789", 20.0 + frame as f32)]);
+            let did = glyphs.upload(&format!("frame {frame} of a small picture"));
+            if did[0] > 0 {
+                assert!(frame > 3, "anew before it was full");
+                break;
+            }
+        }
+        // And in one frame, far more than there is room for.
+        let sizes = || (0..60).map(|i| ("Composition 1 : 0123456789", 20.0 + i as f32));
+        glyphs.draw(sizes());
+        glyphs.upload("more than there is room for");
+        assert!(glyphs.height() > side / 2, "{}", glyphs.height());
+        glyphs.draw([("Composition", 11.0)]);
+        assert_eq!(glyphs.upload("after it was full"), [1, 0]);
+        assert!(glyphs.height() < side);
+        glyphs.ctx.set_zoom_factor(1.5);
+        for _ in 0..2 {
+            glyphs.draw([("Composition 1", 11.0)]);
+        }
+        glyphs.upload("a larger interface");
     }
 
     /// HDR output drawing windows of two sizes in turn (the main window and
