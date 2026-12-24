@@ -84,6 +84,12 @@ impl RunState<'_, '_, '_> {
         }
     }
 
+    /// The lists scripts count in, as the project is now.
+    fn lists(&mut self) -> (&mut crate::lists::Lists, &Stage) {
+        self.lists.follow(self.tx);
+        (&mut self.lists, self.tx.stage())
+    }
+
     /// Goes on after a pause in which anything may have changed.
     pub fn resume(&mut self, before: Versions) {
         self.generation = before.project.wrapping_add(1);
@@ -189,7 +195,7 @@ fn flicks(seconds: f64) -> Time {
     Time::from_seconds(seconds)
 }
 
-fn bool_attr(view: &PrimView<'_>, attr: &str, default: bool) -> bool {
+pub(crate) fn bool_attr(view: &PrimView<'_>, attr: &str, default: bool) -> bool {
     query::static_value(view, attr)
         .and_then(|v| v.as_bool())
         .unwrap_or(default)
@@ -1601,24 +1607,6 @@ fn asked(args: &Json) -> crate::lists::Asked {
     }
 }
 
-/// The effective track matte of a layer (`track_matte_layer`, else the layer
-/// above), when its type is not `none`.
-fn matte_of(stage: &Stage, layers: &[PrimPath], layer: &PrimPath) -> Option<PrimPath> {
-    let v = stage.prim(layer)?;
-    if query::static_value(&v, "track_matte").and_then(|t| t.as_str().map(|t| t == "none"))
-        != Some(false)
-    {
-        return None;
-    }
-    v.value("track_matte_layer")
-        .and_then(Value::as_prim_ref)
-        .cloned()
-        .or_else(|| {
-            let i = layers.iter().position(|l| l == layer)?;
-            layers.get(i.checked_sub(1)?).cloned()
-        })
-}
-
 /// Answers one `__host(method, args)` call.
 pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
     let out = answer(s, method, args);
@@ -1796,20 +1784,19 @@ fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
         "items" => {
             let folder = args["of"].is_string().then(|| path(args, "of"));
             let (folder, asked) = (folder.transpose()?, asked(args));
-            s.lists.follow(s.tx);
-            Ok(s.lists.items(s.tx.stage(), folder.as_ref(), &asked))
+            let (lists, stage) = s.lists();
+            Ok(lists.items(stage, folder.as_ref(), &asked))
         }
         "layers" => {
             let asked = asked(args);
-            s.lists.follow(s.tx);
-            let stage = s.tx.stage();
+            let (lists, stage) = s.lists();
             if args["layer"].is_string() {
-                return s.lists.layers_from(stage, &path(args, "layer")?, asked.count);
+                return lists.layers_from(stage, &path(args, "layer")?, asked.count);
             }
             let comp = path(args, "of")?;
             match args["named"].as_str() {
-                Some(name) => s.lists.layer_named(stage, &comp, name),
-                None => s.lists.layers(stage, &comp, &asked),
+                Some(name) => lists.layer_named(stage, &comp, name),
+                None => lists.layers(stage, &comp, &asked),
             }
         }
         "item" => item(s.stage(), &path(args, "path")?),
@@ -1817,6 +1804,11 @@ fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
         "primById" => {
             let id = args["id"].as_u64().ok_or("expected an id")?;
             let stage = s.stage();
+            // (Those that BAE numbered. Others have one made of what they are.)
+            let numbered = stage.ae_ids();
+            if let Some((path, _)) = numbered.iter().find(|(_, of)| **of as u64 == id) {
+                return Ok(json!(path));
+            }
             Ok(stage
                 .traverse()
                 .into_iter()
@@ -1847,14 +1839,35 @@ fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
         // `trackMatteType`, `trackMatteLayer`, `isTrackMatte` (AE 2023+).
         "trackMatte" => {
             let layer = path(args, "path")?;
-            let v = view(s.stage(), &layer)?;
-            let comp = query::owning_comp(s.stage(), &layer).ok_or("the layer is not in a comp")?;
-            let layers = query::comp_layers(s.stage(), &comp);
+            let (lists, stage) = s.lists();
+            let v = view(stage, &layer)?;
+            let comp = query::owning_comp(stage, &layer).ok_or("the layer is not in a comp")?;
+            let (own, is_one) = lists.mattes(stage, &comp, &layer)?;
             Ok(json!({
                 "type": query::static_value(&v, "track_matte").and_then(|t| t.as_str().map(str::to_owned)),
-                "layer": matte_of(s.stage(), &layers, &layer),
-                "isMatte": layers.iter().any(|l| matte_of(s.stage(), &layers, l).as_ref() == Some(&layer)),
+                "layer": own,
+                "isMatte": is_one,
             }))
+        }
+        "soloed" => {
+            let (lists, stage) = s.lists();
+            lists.soloed(stage, &path(args, "path")?).map(Json::Bool)
+        }
+        "cameras" => {
+            let (lists, stage) = s.lists();
+            lists.cameras(stage, &path(args, "path")?)
+        }
+        "usedIn" => {
+            let (lists, stage) = s.lists();
+            lists.used_in(stage, &path(args, "path")?)
+        }
+        "hasAudio" => {
+            let moves = s.tx.memo::<Moves>().list.clone();
+            let (lists, stage) = s.lists();
+            let now = |path: &PrimPath| moved(stage, &moves, path.as_str());
+            let item = path(args, "path")?;
+            let has = lists.has_audio(stage, &item, &now, &mut Default::default());
+            has.map(Json::Bool)
         }
         // `app.project.bitsPerChannel` …
         "projectSettings" => {

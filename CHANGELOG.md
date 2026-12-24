@@ -33,6 +33,7 @@
 ### 性能
 
 - 脚本里的 `comp.layer(3)`、`comp.numLayers`、`app.project.item(3)` 只取要的那几个，不再每改一下工程就把整份清单重做一遍。5000 层的工程里给每个图层改标签颜色，从 165 秒降到 0.3 秒；连复制 200 次从 8.7 秒降到 0.9 秒（#2031）。
+- 脚本里的 `layer.active`、`comp.hasAudio`、`item.usedIn`、`project.layerByID`、轨道遮罩和 `comp.activeCamera` 只看需要的图层。5000 层的工程里改一下以后读一次 `layer.active`，从 157 毫秒降到 0.04 毫秒（#2052）。
 
 ## [0.2.3] - 2026-12-24
 
