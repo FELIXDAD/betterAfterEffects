@@ -219,6 +219,8 @@ fn tree_stream_type(kind: StreamKind) -> ae::AEGP_StreamType {
         StreamKind::Text => ae::AEGP_StreamType_TEXT_DOCUMENT,
         StreamKind::Marker => ae::AEGP_StreamType_MARKER,
         StreamKind::Mask => ae::AEGP_StreamType_MASK_ID,
+        StreamKind::Layer => ae::AEGP_StreamType_LAYER_ID,
+        StreamKind::Data => ae::AEGP_StreamType_ARB,
     }) as ae::AEGP_StreamType
 }
 
@@ -251,8 +253,15 @@ fn tree_value(node: &TreeEntry) -> Result<ae::AEGP_StreamVal2, &'static str> {
         StreamKind::Text => ae::AEGP_StreamVal2 {
             text_documentH: super::text::new_document(node.text.as_deref().unwrap_or("")),
         },
-        // Of the effect masks AE has none here; no mask is number 0.
+        // (No mask is number 0, and no layer.)
         StreamKind::Mask => ae::AEGP_StreamVal2 { mask_id: v[0] as _ },
+        StreamKind::Layer => ae::AEGP_StreamVal2 {
+            layer_id: v[0] as _,
+        },
+        // AE has nothing here either.
+        StreamKind::Data => ae::AEGP_StreamVal2 {
+            arbH: std::ptr::null_mut(),
+        },
         StreamKind::NoData | StreamKind::Marker => {
             return Err("a value of a property without one");
         }
@@ -916,7 +925,7 @@ unsafe extern "C" fn stream_name(
         },
         StreamRef::Tree { layer, index } => {
             match frame.and_then(|f| super::dynamic::entry(f, layer, index)) {
-                Some(e) => e.name.clone().into_owned(),
+                Some(e) => e.name.to_string(),
                 None => return bad(),
             }
         }
@@ -1805,6 +1814,7 @@ pub(super) mod tests {
             tree: None,
             text_outlines: Vec::new(),
             nested: None,
+            definitions: Vec::new(),
             keys: None,
         }];
         let mut pixels = [0u8; 64];

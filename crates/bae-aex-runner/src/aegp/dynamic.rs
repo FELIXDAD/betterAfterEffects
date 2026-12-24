@@ -16,7 +16,7 @@ use bae_aex_host::ipc::{LayerDetail, StreamGroup};
 
 use super::streams::{StreamRef, new_stream, stream};
 use super::{STUB_SLOTS, Stub, bad, by_name, ok};
-use crate::host::tree::TreeEntry;
+use crate::host::tree::{HIDDEN_TOO, TreeEntry};
 use crate::host::{FrameCall, When, running};
 
 /// # Safety
@@ -144,10 +144,6 @@ unsafe extern "C" fn count(h: ae::AEGP_StreamRefH, out: *mut ae::A_long) -> ae::
     }
 }
 
-/// The flag a hidden parameter has besides HIDDEN in AE 26.2.1; its interface
-/// has no name for it.
-const HIDDEN_TOO: u32 = 0x1000;
-
 /// AEGP_GetDynamicStreamFlags: every stream has its eye. Effect parameters have
 /// mutable UI flags; while a frame renders they are as they were set up.
 unsafe extern "C" fn flags(h: ae::AEGP_StreamRefH, out: *mut ae::AEGP_DynStreamFlags) -> ae::A_Err {
@@ -220,7 +216,7 @@ unsafe extern "C" fn by_match_name(
         .children
         .iter()
         .copied()
-        .find(|&c| tree[c as usize].match_name == name);
+        .find(|&c| tree[c as usize].match_name == *name);
     match found {
         // SAFETY: the plug-in's out value.
         Some(child) => unsafe {
@@ -548,12 +544,8 @@ mod tests {
             match_name: match_name.into(),
             name: match_name.trim_start_matches("ADBE ").into(),
             group,
-            kind: StreamKind::NoData,
-            value: [0.0; 4],
-            path: None,
-            text: None,
-            animated: false,
             children,
+            ..StreamNode::default()
         }
     }
 
@@ -574,6 +566,7 @@ mod tests {
             tree: tree.map(std::sync::Arc::new),
             text_outlines: Vec::new(),
             nested: None,
+            definitions: Vec::new(),
             keys: None,
         }
     }

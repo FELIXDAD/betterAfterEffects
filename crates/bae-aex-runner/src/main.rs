@@ -599,6 +599,7 @@ fn one_layer(
         tree: None,
         text_outlines: Vec::new(),
         nested: None,
+        definitions: Vec::new(),
         keys: None,
     };
     let comp = CompInfo {
@@ -1027,9 +1028,11 @@ fn serve() -> u8 {
         match &mut request {
             Request::Render { comp, .. } | Request::Bounds { comp, .. } => {
                 bae_aex_runner::host::receive_keys(comp);
+                bae_aex_runner::host::receive_effects(comp);
             }
             Request::Dialog { dialog, .. } => {
                 bae_aex_runner::host::receive_keys(&mut dialog.comp);
+                bae_aex_runner::host::receive_effects(&mut dialog.comp);
             }
             _ => {}
         }
