@@ -311,8 +311,8 @@ fn characters_in_3d_around_the_comp_are_blurred_into_it() {
             .map(|x| i32::from(image.pixel(x, row)[3]))
             .collect::<Vec<_>>()
     };
-    // 20 pixels below, and the same 80 higher.
-    let (below, inside) = (rows(277., 199), rows(197., 119));
+    // 5 pixels below, and the same 80 higher.
+    let (below, inside) = (rows(262., 199), rows(182., 119));
     assert!(inside.iter().max() > Some(&20), "{inside:?}");
     let far = below.iter().zip(&inside).map(|(a, b)| (a - b).abs()).max();
     assert!(far <= Some(2), "{far:?}: {below:?}, inside {inside:?}");
