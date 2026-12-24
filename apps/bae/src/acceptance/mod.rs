@@ -95,6 +95,7 @@ mod soak;
 mod startup;
 #[cfg(target_os = "macos")]
 mod stress;
+mod silent_commands;
 mod switches_respond;
 mod text_orientation;
 #[cfg(any(target_os = "macos", windows))]
