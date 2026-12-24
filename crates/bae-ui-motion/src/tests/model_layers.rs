@@ -66,8 +66,8 @@ fn a_model_plays_the_animation_chosen_in_layer_time() {
         );
         let set = |h: &mut Harness, attr: &str, kind: &str, value: &str| {
             h.run(
-                "layer.set_attr",
-                json!({"layers": [layer], "attr": attr, "value": {"type": kind, "value": value}}),
+                "attr.set",
+                json!({"path": layer, "attr": attr, "value": {"type": kind, "value": value}}),
             );
         };
         // Chosen, the layer is as long as the animation (AE).
@@ -100,6 +100,12 @@ fn a_model_plays_the_animation_chosen_in_layer_time() {
             .keyframes
             .len();
         assert_eq!(keys, 2);
+        // Made longer, it stays at its last key.
+        let out = json!({"type": "time", "value": Time::from_seconds(4.0)});
+        h.run(
+            "attr.set",
+            json!({"path": layer, "attr": "out_point", "value": out}),
+        );
         assert_eq!(playing(&h, 2.5), Some((2.0, true)), "past its last key");
     }
 }
