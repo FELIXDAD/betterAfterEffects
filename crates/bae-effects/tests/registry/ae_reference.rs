@@ -221,6 +221,8 @@ impl Differences {
                 "{id}: incomplete popup translation"
             );
             for (index, (ae, label)) in choices.iter().zip(labels).enumerate() {
+                // AE's text, and that BAE does not have it.
+                let label = label.strip_suffix("（不可用）").unwrap_or(label);
                 self.field(
                     id,
                     &format!("choice[{}]", index + 1),

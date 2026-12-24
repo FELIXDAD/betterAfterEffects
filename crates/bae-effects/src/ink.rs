@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use glam::DVec2;
 
-use bae_model::{EffectDef, PrimPath, Time};
+use bae_model::{EffectDef, Time};
 use bae_render::effect::{Colors, LayerDependency, MaskSelect, Range, Transparency};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError};
 
@@ -112,6 +112,8 @@ const FROM_INK: &[&str] = &[
     // Utility
     "ADBE Apply Color LUT2",
     "ADBE Cineon Converter2",
+    "ADBE Compander",
+    "ADBE HDR ToneMap",
     "CC Overbrights",
 ];
 
@@ -635,6 +637,22 @@ impl Effect for Told {
         self.0.resolve_alias_by_keys(instance, keys)
     }
 
+    fn stand_in(&self, plugin: &EffectDef) -> Option<Arc<dyn Effect>> {
+        self.0.stand_in(plugin)
+    }
+
+    fn listens(&self) -> bool {
+        self.0.listens()
+    }
+
+    fn gets_only_ink(&self) -> bool {
+        self.0.gets_only_ink()
+    }
+
+    fn beyond_seen(&self) -> f64 {
+        self.0.beyond_seen()
+    }
+
     fn variant(&self) -> u64 {
         self.0.variant()
     }
@@ -676,10 +694,6 @@ impl Effect for Told {
     fn integrated_parameters(&self) -> &'static [u32] {
         self.0.integrated_parameters()
     }
-    fn feedback_source(&self, p: &EffectParams<'_>, stack: &[RenderEffect]) -> Option<PrimPath> {
-        self.0.feedback_source(p, stack)
-    }
-
     fn full_surface(&self) -> bool {
         self.0.full_surface()
     }
@@ -749,5 +763,34 @@ impl Effect for Told {
             return crate::common::stored(ctx, &out, params.store());
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    /// The methods between `from` and the end of that block of a source file.
+    fn methods(source: &str, from: &str) -> BTreeSet<String> {
+        let block = source.lines().skip_while(|l| !l.starts_with(from));
+        let block = block.take_while(|l| *l != "}");
+        let names = block.filter_map(|l| l.strip_prefix("    fn "));
+        let end = |l: &str| l.find(['(', '<']).unwrap();
+        names.map(|l| l[..end(l)].to_owned()).collect()
+    }
+
+    /// A method of [`super::Effect`] that `Told` leaves out answers with the trait's default,
+    /// whatever the effect inside says, and nothing tells: CC Particle World no longer drew
+    /// in its plug-in's place that way.
+    #[test]
+    fn what_wraps_an_effect_passes_every_method_on() {
+        let all = methods(
+            include_str!("../../bae-render/src/effect.rs"),
+            "pub trait Effect:",
+        );
+        assert!(all.len() > 30 && all.contains("render"), "{all:?}");
+        let told = methods(include_str!("ink.rs"), "impl Effect for Told");
+        let left_out: Vec<_> = all.difference(&told).collect();
+        assert!(left_out.is_empty(), "not passed on: {left_out:?}");
     }
 }
