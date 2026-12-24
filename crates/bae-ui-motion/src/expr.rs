@@ -539,7 +539,7 @@ pub(crate) fn link_tree(
         if node.name != path.name() {
             continue;
         }
-        node.spec.attrs.entry(attr).or_default().expression =
+        node.spec.attrs.entry(attr.into()).or_default().expression =
             Some(bae_model::Expression::new(source));
     }
 }

@@ -1504,3 +1504,98 @@ fn what_is_still_is_not_drawn_again() {
         eprintln!("{what}: {whole:.2} -> {cut:.2} ms, mean {whole_mean:.2} -> {mean:.2}");
     }
 }
+
+/// An effect on a masked layer draws what it draws on a comp with that layer in it: all of
+/// the layer, not only within the masks (AE 26.2.1). Those that move nothing out of there
+/// are still worked on only there.
+#[test]
+fn an_effect_on_a_masked_layer_draws_beyond_the_mask() {
+    let Some(gpu) = context() else { return };
+    let mut renderer = renderer(&gpu);
+    let main = PrimPath::new("/comps/main").unwrap();
+    let masked = |path: &PrimPath| {
+        let mut layer = blob(path, IRect::from_size(SIZE[0], SIZE[1]), false);
+        layer.masks = vec![RenderMask {
+            path: path.child("mask").unwrap(),
+            shape: BezierPath {
+                vertices: vec![[60.0, 35.0], [120.0, 35.0], [120.0, 80.0], [60.0, 80.0]],
+                in_tangents: vec![[0.0; 2]; 4],
+                out_tangents: vec![[0.0; 2]; 4],
+                closed: true,
+                feather: Vec::new(),
+            },
+            mode: MaskMode::Add,
+            inverted: false,
+            opacity: 1.0,
+            feather: [0.0; 2],
+            expansion: 0.0,
+            linear_falloff: false,
+            motion: Vec::new(),
+        }];
+        layer
+    };
+    // (Particles, and two that others draw for.)
+    for name in ["CC Rain", "CC Snow", "CC Particle World"] {
+        let effect = common::builtin(name).effect();
+        let target = effect.resolve_alias(&common::instance(name, Vec::new()));
+        let effect = target.map_or(effect, |(target, _)| target);
+        assert!(effect.draws_beyond_masks(), "{name}");
+    }
+    // (Whether it draws outside the mask.)
+    for (effects, beyond) in [
+        (vec!["ADBE Turbulent Displace"], true),
+        (vec!["ADBE Radial Blur"], true),
+        (vec!["ADBE Grid"], true),
+        (vec!["ADBE Tint", "ADBE Checkerboard"], true),
+        (vec!["ADBE Mosaic"], true),
+        (vec!["ADBE Camera Lens Blur"], true),
+        (vec!["ADBE Gaussian Blur 2", "ADBE Drop Shadow"], true),
+        (vec!["ADBE Tint", "ADBE Easy Levels2"], false),
+    ] {
+        for resolution in [Resolution::Full, Resolution::Half] {
+            let mut draw = |nested: bool| {
+                let path = main.child("a").unwrap();
+                let layer = match nested {
+                    false => masked(&path),
+                    true => {
+                        let inner = path.child("comp").unwrap();
+                        let mut comp = RenderComp::new(inner.clone(), SIZE[0], SIZE[1]);
+                        comp.layers = vec![masked(&inner.child("b").unwrap())];
+                        RenderLayer::new(path, LayerContent::Comp(Arc::new(comp)))
+                    }
+                };
+                let effects: Vec<_> = effects.iter().map(|name| (*name, Vec::new())).collect();
+                let mut comp = RenderComp::new(main.clone(), SIZE[0], SIZE[1]);
+                comp.layers = vec![with_effects(layer, &effects)];
+                let request = RenderRequest {
+                    depth: BitDepth::Bpc16,
+                    resolution,
+                    purpose: RenderPurpose::Final,
+                    ..RenderRequest::full()
+                };
+                let mut image = renderer
+                    .render_frame(&comp, &request)
+                    .unwrap()
+                    .image
+                    .clone();
+                let [w, h] = image.texel_size();
+                image.rect = IRect::from_size(w, h);
+                Pixels::download(&gpu, &image)
+            };
+            let (got, want) = (draw(false), draw(true));
+            let (off, at, _) = common::max_diff(&got, &want, want.rect);
+            let most = 0.5 / 255.0 * common::tolerance_scale(&gpu);
+            assert!(
+                off <= most,
+                "{effects:?} at {resolution:?}: {off} at {at:?}"
+            );
+            let n = if resolution == Resolution::Full { 1 } else { 2 };
+            let outside = |x: i32, y: i32| {
+                !(59..121).contains(&(x * n + n / 2)) || !(34..81).contains(&(y * n + n / 2))
+            };
+            let mut at = (0..got.rect.y1).flat_map(|y| (0..got.rect.x1).map(move |x| (x, y)));
+            let drawn = at.any(|(x, y)| outside(x, y) && got.get(x, y)[3] > 0.01);
+            assert_eq!(drawn, beyond, "{effects:?} at {resolution:?}");
+        }
+    }
+}
