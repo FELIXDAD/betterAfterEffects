@@ -336,7 +336,7 @@ pub(crate) fn documents(
     btdk: &[u8],
 ) -> Result<(Vec<TextDocument>, Vec<&'static str>), &'static str> {
     let root = parse(btdk).ok_or("text engine data");
-    let read = root.and_then(|root| current_documents(&root, &plain_cmyk));
+    let read = root.and_then(|root| current_documents(&root, &plain_inks));
     read.or_else(|e| {
         legacy_documents(btdk)
             .map(|docs| (docs, Vec::new()))
@@ -347,7 +347,7 @@ pub(crate) fn documents(
 /// AE's text engine data with numbered keys (AE CS6 on).
 fn current_documents(
     root: &Cos<'_>,
-    cmyk: &dyn Fn([f64; 4]) -> [f64; 3],
+    inks: Inks<'_>,
 ) -> Result<(Vec<TextDocument>, Vec<&'static str>), &'static str> {
     let fonts: Vec<&str> = root
         .at(&["0", "1", "0"])
@@ -372,7 +372,7 @@ fn current_documents(
         let text = raw.strip_suffix('\r').unwrap_or(raw);
         // Character runs: the style, else its style sheet's value.
         let char_runs = runs(doc, "6", "6", &char_sheets, text, |s| {
-            char_style(s, &fonts, cmyk)
+            char_style(s, &fonts, inks)
         });
         let para_runs = runs(doc, "5", "5", &para_sheets, text, paragraph_style);
         let (Some(first), Some(first_para)) = (char_runs.first(), para_runs.first()) else {
@@ -423,6 +423,17 @@ fn current_documents(
     Ok((out, notes))
 }
 
+/// The colour of a grey (one number) or of inks (four).
+type Inks<'a> = &'a dyn Fn(&[f64]) -> Option<[f64; 3]>;
+
+fn plain_inks(inks: &[f64]) -> Option<[f64; 3]> {
+    match *inks {
+        [grey] => Some([grey; 3]),
+        [c, m, y, k] => Some(plain_cmyk([c, m, y, k])),
+        _ => None,
+    }
+}
+
 /// Inks without a profile.
 fn plain_cmyk([c, m, y, k]: [f64; 4]) -> [f64; 3] {
     [c, m, y].map(|v| (1.0 - v) * (1.0 - k))
@@ -463,6 +474,8 @@ pub enum Unread {
     Features,
     /// The weight, width … of a variable font.
     Axes,
+    /// Filled or stroked with a pattern.
+    Pattern,
 }
 
 /// The path a text of Illustrator runs along, in the engine's coordinates.
@@ -476,11 +489,13 @@ pub struct TextOnPath {
     pub flipped: bool,
 }
 
-/// The texts in `data`, by the number an object of the document has for its text; `cmyk`
-/// converts a colour. `Err` for one: what about it is not read.
+/// The texts in `data`, by the number an object of the document has for its text; `inks` is the
+/// colour of a grey (one number) or of four inks, `is_pattern` says whether a paint of this name
+/// is a pattern: such a one is black here. `Err` for one: what about it is not read.
 pub fn illustrator_texts(
     data: &[u8],
-    cmyk: &dyn Fn([f64; 4]) -> [f64; 3],
+    inks: &dyn Fn(&[f64]) -> Option<[f64; 3]>,
+    is_pattern: &dyn Fn(&str) -> bool,
 ) -> Option<Vec<Result<IllustratorText, &'static str>>> {
     let mut root = parse(data)?;
     let stories = match &mut root {
@@ -494,7 +509,7 @@ pub fn illustrator_texts(
         _ => return None,
     };
     let frames: Vec<Cos<'_>> = (root.at(&["0", "8", "0"]).map_or(&[][..], Cos::array)).to_vec();
-    let read = |s| read_story(&mut root, &frames, s, cmyk);
+    let read = |s| read_story(&mut root, &frames, s, inks, is_pattern);
     Some(stories.into_iter().map(read).collect())
 }
 
@@ -502,7 +517,8 @@ fn read_story<'a>(
     root: &mut Cos<'a>,
     frames: &[Cos<'a>],
     story: Cos<'a>,
-    cmyk: &dyn Fn([f64; 4]) -> [f64; 3],
+    inks: Inks<'_>,
+    is_pattern: &dyn Fn(&str) -> bool,
 ) -> Result<IllustratorText, &'static str> {
     let known_paint = |story: &Cos<'_>| {
         let runs = story.at(&["0", "6", "0"]).map_or(&[][..], Cos::array);
@@ -545,10 +561,13 @@ fn read_story<'a>(
     if !known_paint(&story) {
         return Err("text with a pattern or a gradient");
     }
-    let unread = unread(root, &story, frame);
+    let mut unread = unread(root, &story, frame);
+    if has_pattern(&story, is_pattern) {
+        unread.push(Unread::Pattern);
+    }
     // The documents are read one by one: one that is not read leaves the others.
     put_story(root, story);
-    let (mut documents, _) = current_documents(root, cmyk).map_err(|_| "a text")?;
+    let (mut documents, _) = current_documents(root, inks).map_err(|_| "a text")?;
     let mut document = documents.pop().ok_or("a text")?;
     let start = match (document.box_position, document.box_size) {
         (Some([x, y]), Some([w, h])) => {
@@ -572,6 +591,20 @@ fn read_story<'a>(
         axes: [[a, b], [c, d]],
         on_path,
         unread,
+    })
+}
+
+/// Whether letters of `story` are painted with a pattern. Only its name says so: the colour
+/// beside that is black.
+fn has_pattern(story: &Cos<'_>, is_pattern: &dyn Fn(&str) -> bool) -> bool {
+    let runs = story.at(&["0", "6", "0"]).map_or(&[][..], Cos::array);
+    let paints = runs.iter().filter_map(|r| r.at(&["0", "0", "6"]));
+    let mut paints = paints.flat_map(|s| ["53", "54"].map(|k| s.at(&[k])));
+    paints.any(|paint| {
+        let Some(paint) = paint else { return false };
+        let color = paint.at(&["0", "1"]).map_or(&[][..], Cos::array);
+        let black = matches!(color, [_, grey] if grey.number() == Some(0.0));
+        black && paint.at(&["5"]).and_then(Cos::text).is_some_and(is_pattern)
     })
 }
 
@@ -853,7 +886,7 @@ fn changes<T: Clone + PartialEq>(runs: &[StyleRun<T>]) -> Vec<StyleRun<T>> {
     out
 }
 
-fn char_style(l: &Lookup<'_>, fonts: &[&str], cmyk: &dyn Fn([f64; 4]) -> [f64; 3]) -> TextStyle {
+fn char_style(l: &Lookup<'_>, fonts: &[&str], inks: Inks<'_>) -> TextStyle {
     let num = |k: &str| l.number(k);
     let flag = |k: &str| l.flag(k).unwrap_or(false);
     // Colors: `<< /99 /SimplePaint /0 << /1 [ a r g b ] >> >>`; Illustrator's are grey or
@@ -868,9 +901,8 @@ fn char_style(l: &Lookup<'_>, fonts: &[&str], cmyk: &dyn Fn([f64; 4]) -> [f64; 3
             .collect();
         let ([r, g, b], a) = match c[..] {
             [a, r, g, b] => ([r, g, b], a),
-            [a, grey] => ([grey; 3], a),
-            [a, c, m, y, k] => (cmyk([c, m, y, k]), a),
-            _ => return None,
+            [a, ref rest @ ..] => (inks(rest)?, a),
+            [] => return None,
         };
         Some([r, g, b, a])
     };

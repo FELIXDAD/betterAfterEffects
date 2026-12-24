@@ -6923,7 +6923,8 @@ fn what_the_controls_of_levels_and_hue_saturation_show_is_in_their_data() {
                     return;
                 }
                 let mut set = |id: u32, v: f64| {
-                    attrs.insert(param(id), bae_model::AttrSpec::with_value(Value::Float(v)));
+                    let v = bae_model::AttrSpec::with_value(Value::Float(v));
+                    attrs.insert(param(id).into(), v);
                 };
                 set(menu, choice as f64);
                 controls.iter().for_each(|&(id, v)| set(id, v));
@@ -6959,7 +6960,7 @@ fn what_the_controls_of_levels_and_hue_saturation_show_is_in_their_data() {
         each_effect(&mut after.prims, mn, &mut |t| {
             let mut a = bae_model::AttrSpec::with_value(Value::Float(0.5));
             a.expression = Some(bae_model::Expression::new("time"));
-            t.spec.attrs.insert(param(controls[0].0), a);
+            t.spec.attrs.insert(param(controls[0].0).into(), a);
         });
         let defs = ae_defs(&original);
         assert!(!aep::unwritable(&after, &defs).is_empty(), "{mn}");

@@ -166,6 +166,52 @@ fn echo_draws_any_number_of_echoes() {
     assert_eq!(draw(30000, 0.02, 1., 9.5), draw(15, 0.02, 1., 9.5));
 }
 
+/// A motion blur of 133 moments of an effect that reads 160 others: thousands of passes.
+/// The viewer's renderer, whose parts wait for the GPU, draws what the export does (Metal
+/// has no command buffers for all of them at once: the device was lost, and the viewer
+/// empty from then on).
+#[test]
+fn thousands_of_passes_are_drawn_while_parts_wait() {
+    let draw = |paced: bool| {
+        let mut r = renderer()?;
+        r.yield_to_ui(paced);
+        let scene = |time: Time| {
+            let t = time.as_seconds() as f32;
+            let mut comp = RenderComp::new(path("/comps/main"), 16, 8);
+            comp.time = time;
+            let mut layer = solid(CLIP, 16, [(t * 0.7).fract(), (t * 1.9).fract(), 0.2, 1.]);
+            layer.time = time;
+            let displaced = vec![
+                (1, Value::PrimRef(path("/comps/main/layers/map"))),
+                (2, Value::Float(1.02)),
+                (3, Value::Float(78.77)),
+            ];
+            let blurred = vec![(1, Value::Int(133)), (3, Value::Float(180.))];
+            layer.effects = vec![
+                effect("displace", "ADBE Time Displacement", displaced),
+                effect("blur", "CC Force Motion Blur", blurred),
+            ];
+            let mut map = RenderComp::new(path("/comps/control"), 16, 8);
+            map.layers = (1..=8_u8)
+                .map(|i| {
+                    let grey = f32::from(i) / 8.;
+                    let layer = format!("/comps/control/layers/l{i}");
+                    solid(&layer, 2 * u32::from(i), [grey, grey, grey, 1.])
+                })
+                .collect();
+            let map = LayerContent::Comp(Arc::new(map));
+            let mut map = RenderLayer::new(path("/comps/main/layers/map"), map);
+            map.visible = false;
+            comp.layers = vec![layer, map];
+            comp
+        };
+        Some(pixels(&mut r, scene, 2.))
+    };
+    let Some(export) = draw(false) else { return };
+    assert_ne!(export[..4], export[60..64], "it shows other times");
+    assert_eq!(draw(true).unwrap(), export);
+}
+
 /// Smoothing takes in the frames around, but not those of another scene, with
 /// Scene Detect or without, as in After Effects 26.2.1 (a frame counts the less
 /// the further its levels are off).

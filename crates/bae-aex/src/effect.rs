@@ -220,6 +220,10 @@ struct AheadFrame {
     values: Vec<ParamValue>,
     /// The [`Kept::id`] it was rendered with.
     kept: u64,
+    /// The layer's masks it was rendered with.
+    masks: Vec<MaskPath>,
+    /// The state of the project whose layers and camera the plug-in was told of.
+    document: Option<u64>,
     frame: Frame,
     /// What it covers, in layer pixels at the render scale.
     output: IRect,
@@ -892,6 +896,17 @@ impl Plugin {
         });
     }
 
+    /// It asks for `what` about layers: from now on its frames come with that.
+    fn asks_for(&self, what: LayerDetail) {
+        let seen = match what {
+            LayerDetail::Facts => &self.asks_layers,
+            LayerDetail::Keys => &self.asks_keys,
+            LayerDetail::Trees => &self.walks_layers,
+        };
+        seen.store(true, std::sync::atomic::Ordering::Relaxed);
+        self.learned.learn_layers(&self.match_name, what);
+    }
+
     /// Runs `call` with the effect's runner, started and loaded when there
     /// is none: a crash is noted (three in a minute disable the effect).
     fn with_runner<T>(
@@ -968,13 +983,7 @@ impl Plugin {
             // Effect caches key on the trees: the frame renders again
             // with them when asked for next.
             Err(RunnerError::NeedsLayers(what)) => {
-                let seen = match what {
-                    LayerDetail::Facts => &self.asks_layers,
-                    LayerDetail::Keys => &self.asks_keys,
-                    LayerDetail::Trees => &self.walks_layers,
-                };
-                seen.store(true, std::sync::atomic::Ordering::Relaxed);
-                self.learned.learn_layers(&self.match_name, what);
+                self.asks_for(what);
                 Err(RunnerError::NeedsLayers(what).to_string())
             }
             // Nor is this one: its runner knows of them now.
@@ -1691,6 +1700,7 @@ impl AexEffect {
             kept: Self::kept(params),
             shutter: (params.motion_blur).then_some([params.shutter_angle, params.shutter_phase]),
             sounds: Vec::new(),
+            ahead: false,
         }
     }
 
@@ -2010,7 +2020,7 @@ impl AexEffect {
                 Self::at(params),
                 &values,
                 frame,
-                &Self::comp(params, true),
+                &self.comp(params, true),
                 &self.context(params),
             )
         });
@@ -2024,20 +2034,33 @@ impl AexEffect {
     }
 
     /// The layers of the effect's comp, as AEGP's layer queries see them;
-    /// `placed`: with where they are (not for frames rendered ahead).
-    fn comp(params: &EffectParams<'_>, placed: bool) -> Vec<CompLayer> {
-        Self::comp_layers(params, params.comp_layers, placed)
+    /// `placed`: with where they are (not for a frame rendered ahead of a plug-in that never
+    /// asked about layers: they are as now).
+    fn comp(&self, params: &EffectParams<'_>, placed: bool) -> Vec<CompLayer> {
+        self.comp_layers(params, params.comp_layers, placed)
     }
 
     /// [`Self::comp`] of the `layers` of a comp.
     fn comp_layers(
+        &self,
         params: &EffectParams<'_>,
         layers: &[bae_render::effect::SceneLayer],
         placed: bool,
     ) -> Vec<CompLayer> {
-        layers
-            .iter()
-            .map(|l| CompLayer {
+        let one = |l: &bae_render::effect::SceneLayer| {
+            let mut definitions = Vec::new();
+            let tree = l.tree.as_deref().map(|t| {
+                let kind = l.facts.as_deref().map_or("", |f| f.kind.as_str());
+                let definition = |name: &str| {
+                    let registry = &self.registries.as_ref()?.definitions;
+                    registry.get(&bae_render::effect::registry_id(name))
+                };
+                let id = |layer: &PrimPath| ae_layer_id(layers, layer);
+                let (tree, effects) = crate::tree::stream_tree(kind, t, &definition, &id);
+                definitions = effects;
+                Arc::new(tree)
+            });
+            CompLayer {
                 id: l.ae_id.unwrap_or_else(|| layer_id(&l.path)),
                 start: l.start_time.as_seconds(),
                 in_point: l.in_point.as_seconds(),
@@ -2055,10 +2078,8 @@ impl AexEffect {
                 streams: l.properties.iter().filter_map(layer_stream).collect(),
                 keys: l.curves.as_deref().map(key_set),
                 facts: l.facts.as_deref().map(|f| layer_facts(layers, l, f)),
-                tree: l.tree.as_deref().map(|t| {
-                    let kind = l.facts.as_deref().map_or("", |f| f.kind.as_str());
-                    crate::tree::stream_tree(kind, t)
-                }),
+                tree,
+                definitions,
                 text_outlines: l
                     .text_outlines
                     .iter()
@@ -2067,10 +2088,11 @@ impl AexEffect {
                 nested: l.nested.as_ref().map(|n| NestedComp {
                     info: comp_info(&n.comp, params.scale),
                     time: n.time.as_seconds(),
-                    layers: Self::comp_layers(params, &n.layers, placed),
+                    layers: self.comp_layers(params, &n.layers, placed),
                 }),
-            })
-            .collect()
+            }
+        };
+        layers.iter().map(one).collect()
     }
 
     /// What BAE renders for a layer render the plug-in asks for: the
@@ -2200,7 +2222,7 @@ impl AexEffect {
                 layer: Self::layer(params),
                 linear: params.linear,
             },
-            comp: Self::comp(params, false),
+            comp: self.comp(params, false),
             context: self.context(params),
         }
     }
@@ -2254,16 +2276,17 @@ impl AexEffect {
             let Some(image) = image else {
                 continue;
             };
-            let asked = params.history_asked.get(i).copied().flatten();
+            let then = params.history_at.get(i);
+            let asked = then.and_then(|then| then.asked);
             if self.caps.smart_render && params.asked.is_some() && asked.is_none() {
                 // Nobody knows what it will be asked for.
                 continue;
             }
             let sample = &params.history[i].1;
             // Where the layer is then (AEGP_GetLayerToWorldXform).
-            let scene = match (params.scene, params.history_worlds.get(i)) {
-                (Some(s), Some(world)) => Some(EffectScene {
-                    world: *world,
+            let scene = match (params.scene, then) {
+                (Some(s), Some(then)) => Some(EffectScene {
+                    world: then.world,
                     ..s.clone()
                 }),
                 (Some(_), None) => continue,
@@ -2280,8 +2303,14 @@ impl AexEffect {
                 comp_time: t,
                 scene: scene.as_ref(),
                 asked,
+                mask_paths: then.map_or(params.mask_paths, |then| &then.masks),
+                comp_layers: then
+                    .and_then(|then| then.layers.as_deref())
+                    .unwrap_or(params.comp_layers),
                 ..*params
             };
+            // Whether it can be told what the layers are then, the camera too.
+            let told = then.is_some_and(|then| then.layers.is_some());
             let s = image.pixel_scale;
             let origin = Self::origin(&image);
             let input = IRect::new(
@@ -2365,7 +2394,13 @@ impl AexEffect {
                 (frames, frame_memory),
                 p.seed,
                 Self::at(&p),
-                (Self::comp(&p, false), self.context(&p)),
+                (
+                    self.comp(&p, told),
+                    FrameContext {
+                        ahead: !told,
+                        ..self.context(&p)
+                    },
+                ),
             ));
         }
         if started.is_empty() {
@@ -2388,7 +2423,8 @@ impl AexEffect {
         {
             frames.deliver(ctx.gpu, frame_memory, 0..layout.output.start)?;
             let job_values = values.clone();
-            let kept = context.kept.id;
+            let (kept, masks) = (context.kept.id, context.masks.clone());
+            let document = (!context.ahead).then_some(params.document);
             let job = std::thread::spawn(move || {
                 let result = runner
                     .render_in_place(seed, at, &job_values, frame, &[], &comp, &context)
@@ -2402,6 +2438,8 @@ impl AexEffect {
                 time: t,
                 values,
                 kept,
+                masks,
+                document,
                 frame,
                 output: out,
                 at: layout.output.start as u64,
@@ -2455,6 +2493,12 @@ impl AexEffect {
                 "its parameters changed".into()
             }
             Ok(_) if f.frame != expected => "its input or layer changed".into(),
+            Ok(_) if !(1..).zip(params.mask_paths).map(mask_path).eq(f.masks) => {
+                "its masks changed".into()
+            }
+            Ok(_) if f.document.is_some_and(|d| d != params.document) => {
+                "the project changed".into()
+            }
             Ok(_) if !f.output.contains(&out) => "it covers less than asked".into(),
             Ok(_) => String::new(),
         };
@@ -2486,7 +2530,20 @@ impl AexEffect {
             }
             (result, _) => {
                 ahead.discarded += 1;
-                ahead.off |= result.is_err();
+                // What it asked about layers for the first time the next ones get.
+                let asks = result.as_ref().err().and_then(|e| {
+                    let all = [LayerDetail::Facts, LayerDetail::Keys, LayerDetail::Trees];
+                    let says =
+                        |what: &LayerDetail| *e == RunnerError::NeedsLayers(*what).to_string();
+                    let untold = f.document.is_none() && *e == RunnerError::NeedsTimes.to_string();
+                    all.into_iter()
+                        .find(says)
+                        .or(untold.then_some(LayerDetail::Facts))
+                });
+                if let Some(what) = asks {
+                    self.plugin.asks_for(what);
+                }
+                ahead.off |= result.is_err() && asks.is_none();
                 tracing::debug!(
                     "{}: frame at {at} s rendered ahead discarded, {why} ({} used, {} discarded)",
                     self.def.name,
@@ -2694,7 +2751,7 @@ impl AexEffect {
         if !expected.is_empty() {
             context.sounds = self.listen(params, &expected).map_err(|e| e.to_string())?;
         }
-        let comp = Self::comp(params, true);
+        let comp = self.comp(params, true);
         let passes = FramePasses::get(ctx.gpu);
         let mut steps = [take_done; 4];
         let writes_input = self.caps.writes_input_buffer
@@ -2979,7 +3036,8 @@ fn layer_stream(p: &bae_render::effect::LayerProperty) -> Option<bae_aex_host::i
 /// The AEGP_LayerStream property `attr` is.
 fn layer_stream_of(attr: &str) -> Option<i32> {
     Some(match attr {
-        "transform:anchor_point" => 0,
+        // (A camera's or light's point of interest is where AE has others' anchor point.)
+        "transform:anchor_point" | "transform:point_of_interest" => 0,
         "transform:position" => 1,
         "transform:scale" => 2,
         "transform:rotation" => 3,
@@ -3961,6 +4019,8 @@ mod tests {
                 time: Time::ZERO,
                 values: Vec::new(),
                 kept: 0,
+                masks: Vec::new(),
+                document: None,
                 frame: default_warm_up(0).frame,
                 output: IRect::new(0, 0, 1, 1),
                 at: 0,

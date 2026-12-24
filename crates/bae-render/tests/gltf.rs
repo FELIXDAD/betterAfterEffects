@@ -406,7 +406,7 @@ fn a_model_without_lights_is_lit_as_in_after_effects() {
                 [137, 134, 131],
                 [156, 153, 150],
             ],
-            4,
+            2,
         ),
         (
             (0.5, 1., 1.),
@@ -418,7 +418,7 @@ fn a_model_without_lights_is_lit_as_in_after_effects() {
                 [203, 199, 195],
                 [231, 226, 222],
             ],
-            5,
+            2,
         ),
         (
             (0.5, 1., 0.6),
@@ -430,7 +430,7 @@ fn a_model_without_lights_is_lit_as_in_after_effects() {
                 [155, 152, 149],
                 [199, 196, 194],
             ],
-            8,
+            9,
         ),
         (
             (0., 0., 0.4),

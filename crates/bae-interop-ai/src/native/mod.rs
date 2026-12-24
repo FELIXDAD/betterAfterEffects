@@ -165,6 +165,12 @@ impl Pen {
             path.out_tangents.pop();
             path.in_tangents[0] = path.in_tangents.pop().unwrap_or_default();
         }
+        // A closed point can be a dot: a line without a length, which has a place.
+        if closed && path.vertices.len() == 1 {
+            path.vertices.push(path.vertices[0]);
+            path.in_tangents.push([0.0; 2]);
+            path.out_tangents.push([0.0; 2]);
+        }
         path
     }
 }
@@ -402,6 +408,7 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                         (image.opacity, image.blend) = (look.opacity, look.blend);
                     }
                     image.hidden = look.hidden;
+                    image.to_board = look.canvas_to_paths() * image.to_board;
                     let new = open.last_mut().and_then(|n| n.children.last_mut());
                     new.expect("just added").image = Some(image);
                 }
@@ -593,7 +600,8 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                 let tilings = look.patterns(op).map(|named| {
                     let named = named?;
                     let known = named.and_then(|named| {
-                        let (pattern, to_page) = (patterns.get(&named.name)?, named.to_page);
+                        let pattern = patterns.get(&named.name)?;
+                        let to_page = look.canvas_to_paths() * named.to_page;
                         Some(Tiling {
                             pattern: pattern.clone(),
                             to_page,
@@ -682,9 +690,6 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
     }
     while open.len() > 1 {
         close(&mut open);
-    }
-    if !setup.colors_known() {
-        out.lack("the colour profile");
     }
     out.layers = open.pop()?.children;
     // The PDF has what a mask makes of the picture, but no images.
@@ -1201,10 +1206,12 @@ impl Boards {
             self.corners[1] = self.pair.take();
         } else if let Some(name) = line.strip_suffix(" /UnicodeString (Name) ,") {
             self.name = quoted(name);
-        } else if line == "(IsArtboardLocked) ," || line.ends_with("(IsArtboardLocked) ,") {
+        } else if line == "; ," {
+            // An artboard's own list ends here; what it says comes in any order.
+            let name = self.name.take();
             if let [Some(a), Some(b)] = std::mem::take(&mut self.corners) {
                 self.found.push(Board {
-                    name: self.name.take().unwrap_or_default(),
+                    name: name.unwrap_or_default(),
                     rect: Rect::new(a[0], a[1], b[0], b[1]).abs(),
                 });
             }

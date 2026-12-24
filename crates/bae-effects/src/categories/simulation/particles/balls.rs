@@ -122,6 +122,12 @@ pub(super) fn render(
     }
     u.u32(104, u32::from(stars))
         .f32(108, if stars { 1. } else { std::f32::consts::SQRT_2 });
+    if !stars {
+        let rows = crate::effects::comp_view::rows(p.p);
+        for (i, row) in rows.iter().flatten().enumerate() {
+            u.f32s(112 + 16 * i, row);
+        }
+    }
     let offset = rt.uniform(&u.bytes);
     let kernel = cells(&rt)?;
     let grid = [columns, rows];

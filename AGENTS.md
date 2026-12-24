@@ -29,7 +29,12 @@
 
 - 需要 Rust 工具链（用 rustup 安装，版本见 `rust-toolchain.toml`）。
 - Cargo 工作区由 01 `core/foundation` 建立。在它合并之前，其他分支可以先创建自己的 crate；工作区会通过 `crates/*` 通配自动包含进来。
-- 提交前运行：`cargo fmt`、`cargo clippy --workspace -- -D warnings`、`cargo test -p <你的 crate>`。
+- 提交前运行：`cargo fmt`、改到的 crate 的 `cargo clippy -p <crate> --all-targets -- -D warnings`，和改到的功能对应的测试（`cargo test -p <crate> --test <文件>` 或 `cargo test -p <crate> <名字>`）。
+- 测试的规矩（所有 agent 都要照做，派子任务时也写进任务说明）：
+  - 同一个测试、同一个测量最多做三遍。三遍还说不清，就写明说不清，不再加跑。
+  - 平时只单独测改到的功能，不跑全量测试（整个工作区、Windows 全量、整套场景普查都算）。
+  - 全量测试只在阶段节点跑一次，比如发布的候选版，由领导安排。
+  - AE 的结果永远一样：图、数值、时间量一次就存下来，以后只重跑 BAE 来比。
 - 涉及渲染效果的改动，PR 里附上改动前后的截图或基准数据。
 - 多个工作树不要共用同一个编译目录。cargo 给工作区 crate 的编译单元命名时不含工作树路径，又按文件时间判断要不要重编：一个工作树的源文件比另一个工作树的编译产物旧时，cargo 直接复用那份产物，测试跑的不是自己的代码（cargo 1.100.1 上复现过）。
   每个工作树用自己的 `target/`，或者在仓库外的 cargo 配置里设 `build.build-dir = "{workspace-root}/target"`；这样 `CARGO_TARGET_DIR` 可以共用，它只放最终产物。

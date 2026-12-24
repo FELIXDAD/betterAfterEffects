@@ -446,6 +446,7 @@ const NOT_IN_PARTS: &[&str] = &[
     "CC Bubbles",
     "CC Drizzle",
     "CC Glass",
+    "CC Glue Gun",
     "CC Grid Wipe",
     "CC Hair",
     "CC Light Burst 2.5",
@@ -474,6 +475,30 @@ const NOT_IN_PARTS: &[&str] = &[
     "VISINF Grain Removal",
 ];
 
+/// Effects that blur, move and mix: what differs by a hair before them differs by no more
+/// after ([`Effect::is_gentle`]). Not what draws a line somewhere (thresholds, keys,
+/// contours), makes differences greater (levels, exposure, glows, sharpening), measures the
+/// picture or moves pixels by another's values.
+const GENTLE: &[&str] = &[
+    "ADBE Box Blur2",
+    "ADBE Channel Blur",
+    "ADBE Corner Pin",
+    "ADBE Drop Shadow",
+    "ADBE Fill",
+    "ADBE Gaussian Blur 2",
+    "ADBE Geometry2",
+    "ADBE Invert",
+    "ADBE Mirror",
+    "ADBE Motion Blur",
+    "ADBE Noise2",
+    "ADBE Offset",
+    "ADBE PhotoFilterPS",
+    "ADBE Radial Blur",
+    "ADBE Ramp",
+    "ADBE Tint",
+    "CC Composite",
+];
+
 /// `effect` with what the lists above say of it, where they do. `obsolete`: it
 /// draws for one of AE's obsolete effects, none of which runs on the GPU.
 pub(crate) fn told(effect: Arc<dyn Effect>, obsolete: bool) -> Arc<dyn Effect> {
@@ -491,16 +516,17 @@ pub(crate) fn told(effect: Arc<dyn Effect>, obsolete: bool) -> Arc<dyn Effect> {
         range(name)
     };
     let parts = !obsolete && !NOT_IN_PARTS.contains(&name);
-    if !ink && !parts && range == Range::default() && colors == Some(Colors::Lost) {
+    let gentle = GENTLE.contains(&name);
+    if !ink && !parts && !gentle && range == Range::default() && colors == Some(Colors::Lost) {
         return effect;
     }
-    Arc::new(Told(effect, ink, colors, range, parts))
+    Arc::new(Told(effect, ink, colors, range, parts, gentle))
 }
 
 /// An effect, whether it is one of [`FROM_INK`], what it does to the colours
 /// under transparent pixels (`None`: its controls tell), what [`RANGES`]
-/// says, and whether it is none of [`NOT_IN_PARTS`].
-struct Told(Arc<dyn Effect>, bool, Option<Colors>, Range, bool);
+/// says, whether it is none of [`NOT_IN_PARTS`], and whether one of [`GENTLE`].
+struct Told(Arc<dyn Effect>, bool, Option<Colors>, Range, bool, bool);
 
 impl Effect for Told {
     fn range(&self) -> Range {
@@ -509,6 +535,10 @@ impl Effect for Told {
 
     fn same_in_parts(&self) -> bool {
         self.4
+    }
+
+    fn is_gentle(&self) -> bool {
+        self.5
     }
 
     fn ink_output(&self, params: &EffectParams<'_>, ink: IRect) -> Option<IRect> {

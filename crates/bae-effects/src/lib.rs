@@ -71,7 +71,7 @@ pub use blur::Shape as BlurShape;
 pub use catalog::{EffectInfo, Form, box_label, category_zh, layer_stage_id};
 pub use categories::color::ocio::embed_color_file;
 pub use categories::controls::is_preset_control;
-pub use categories::simulation::{particle_scene_projection, particle_world_projection};
+pub use categories::simulation::{particle_world_projection, particle_world_scene_projection};
 pub use effects::blur::BLURRINESS_TO_SIGMA;
 pub use effects::color::colorama::{
     output_cycle as colorama_output_cycle, output_cycle_value as colorama_output_cycle_value,
@@ -208,6 +208,26 @@ pub fn as_ae_keeps(match_name: &str, value: &dyn Fn(u32) -> Option<Value>) -> Ve
         }
         _ => Vec::new(),
     }
+}
+
+/// The sliders AE sets when the user picks a color for parameter `id` of effect
+/// `match_name`: CC Color Neutralizer's red, green and blue of a region, which
+/// alone change the picture.
+pub fn picked_sliders(
+    match_name: &str,
+    id: u32,
+    [r, g, b, _]: [f64; 4],
+) -> Option<[(u32, f64); 3]> {
+    if match_name != "CS Color Neutralizer" || !matches!(id, 1 | 7 | 13) {
+        return None;
+    }
+    let mean = (r + g + b) / 3.0;
+    let slider = |channel: f64| ((mean - channel) * 150.0).clamp(-100.0, 100.0);
+    Some([
+        (id + 2, slider(r)),
+        (id + 3, slider(g)),
+        (id + 4, slider(b)),
+    ])
 }
 
 pub use effects::color::lumetri::{

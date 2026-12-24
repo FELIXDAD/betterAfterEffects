@@ -304,7 +304,7 @@ fn cc_cylinder() -> Builtin {
     let (def, labels) = b.build();
     let mut effect = rust_builtin(
         (
-            Arc::new(Sampled {
+            Arc::new(Viewed(Sampled {
                 lights: None,
                 mode: 0,
                 def,
@@ -312,7 +312,7 @@ fn cc_cylinder() -> Builtin {
                 read: source_bounds,
                 inputs: &[],
                 bounds: unchanged,
-            }),
+            })),
             labels,
         ),
         "cc-cylinder",

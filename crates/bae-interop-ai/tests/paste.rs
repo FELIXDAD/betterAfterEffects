@@ -7,7 +7,7 @@ use bae_interop_ai::{
     read_clipboard, read_native,
 };
 use bae_model::{PrimTree, PrimType, Value};
-use bae_vector::kurbo::Rect;
+use bae_vector::kurbo::{Point, Rect};
 use bae_vector::{BlendMode, Brush, FillRule, GradientKind, LineCap, LineJoin, PaintKind};
 
 fn layers_in(copied: &Copied, size: [f64; 2]) -> Result<Artwork, Error> {
@@ -291,13 +291,14 @@ fn what_is_no_pdf_is_an_error() {
 }
 
 /// Illustrator's own data for the page of `named_groups`, as Illustrator 30 writes them but not
-/// packed: two artboards side by side, a layer with a guide, a group, a clip group and a text.
+/// packed: two artboards side by side (what is said of one comes in any order), a layer with a
+/// guide, a group, a clip group and a text.
 const NATIVE: &str = "%!PS-Adobe-3.0\r%%BeginSetup\r\
     %_100 -100 /RealPointRelToROrigin\r%_ (PositionPoint2) ,\r%_0 0 /RealPointRelToROrigin\r\
     %_ (PositionPoint1) ,\r%_(Page) /UnicodeString (Name) ,\r%_0 /Bool (IsArtboardLocked) ,\r\
     %_; ,\r%_; (ArtboardArray) ,\r\
-    %_400 -200 /RealPointRelToROrigin\r%_ (PositionPoint2) ,\r%_0 0 /RealPointRelToROrigin\r\
-    %_ (PositionPoint1) ,\r%_(Poster) /UnicodeString (Name) ,\r%_0 /Bool (IsArtboardLocked) ,\r\
+    %_0 /Bool (IsArtboardLocked) ,\r%_400 -200 /RealPointRelToROrigin\r%_ (PositionPoint2) ,\r\
+    %_0 0 /RealPointRelToROrigin\r%_ (PositionPoint1) ,\r%_(Poster) /UnicodeString (Name) ,\r\
     %_; ,\r%_900 -200 /RealPointRelToROrigin\r%_ (PositionPoint2) ,\r\
     %_500 0 /RealPointRelToROrigin\r%_ (PositionPoint1) ,\r%_(Badge) /UnicodeString (Name) ,\r\
     %_0 /Bool (IsArtboardLocked) ,\r%_; ,\r%_; (ArtboardArray) ,\r%%EndSetup\r\
@@ -449,6 +450,12 @@ fn spot_colors_of_rgb_documents() {
     };
     assert_eq!(both.paints[0].brush, Brush::Solid([0.2, 0.6, 0.4, 1.0]));
     assert_eq!(both.paints[1].brush, Brush::Solid([0.6, 0.8, 0.7, 1.0]));
+    // The registration colour is black.
+    let art = format!("1 1 1 1 ([All]) 0 Xs|1 1 1 1 ([All]) 0.5 XS|{SQUARE}|b");
+    let copied = read_native(native("", &art).as_bytes()).unwrap();
+    let paints = &paths(&copied)[0].paints;
+    assert_eq!(paints[0].brush, Brush::Solid([0.5, 0.5, 0.5, 1.0]));
+    assert_eq!(paints[1].brush, Brush::Solid([0.0, 0.0, 0.0, 1.0]));
 }
 
 /// Gradients: of a list in the setup, laid on by a matrix, with opacity and midpoints; on
@@ -583,11 +590,15 @@ fn what_only_the_pdf_has_is_said() {
     assert_eq!(both.doc.artboards[0].layers[0].items.len(), 2);
     assert!(both.doc.warnings.iter().any(|w| w.contains("opacity mask")));
     assert_eq!(read_native(b"%PDF-1.6").unwrap_err(), "another format");
-    // CMYK without the document's profile would be another colour.
+    // CMYK without the document's profile is as prints usually look, not the cyan of a screen.
     let cmyk = native("%AI9_ColorModel: 2", "1 0 0 0 k|0 0 m|5 5 L|f");
-    assert_eq!(
-        read_native(cmyk.as_bytes()).unwrap_err(),
-        "the colour profile"
+    let copied = read_native(cmyk.as_bytes()).unwrap();
+    let Brush::Solid([r, g, b, _]) = paths(&copied)[0].paints[0].brush else {
+        panic!("{:?}", copied.doc)
+    };
+    assert!(
+        r < 0.05 && (0.55..0.7).contains(&g) && b > 0.85,
+        "{r} {g} {b}"
     );
 }
 
@@ -896,7 +907,6 @@ fn images_are_read_without_the_pdf() {
     assert!(near(path.vertices[2], [4.0, 0.0]), "{path:?}");
 }
 
-/// A symbol is what its definition draws, where the instance puts it.
 /// What is filled with a pattern is an image of it, cut to its shape, as many times side by
 /// side as there is room for, from the corner of the page on.
 #[test]
@@ -1021,6 +1031,65 @@ fn symbols_are_read_without_the_pdf() {
     assert_eq!(points[2][0] - points[0][0], 40.0);
 }
 
+/// The highlight of a round gradient: as far from the middle as the data say, and turned and
+/// squeezed with its ellipse; also in a symbol. The numbers are Illustrator's, for a circle of 70
+/// with a highlight at (35, -20), made half as high and turned by 30 degrees.
+#[test]
+fn round_gradients_have_highlights() {
+    let list = "%AI5_BeginGradient: (Ball)|(Ball) 1 2 Bd|[|1 0 1 6 50 0 %_BS|0 0 1 6 50 100 %_BS|BD|\
+        %AI5_EndGradient";
+    let shape = |light: &str| {
+        format!(
+            "200 20 m|200 160 L|340 160 L|340 20 L|200 20 L|Bb|{light} Bh|1 (Ball) 0 0 0 1 1 0 0 1 0 0 1 Bg|\
+             60.621777176857 -35 17.5 30.3108885884285 270 90 Bm|f|0 BB"
+        )
+    };
+    let light = "25.3108874316923 -26.1602523391139 29.7448806762695 0.575875520706177";
+    let gradient = |copied: &Copied| match &paths(copied)[0].paints[0].brush {
+        Brush::Gradient(g) => g.clone(),
+        other => panic!("{other:?}"),
+    };
+    // Where the first colour is, on the page.
+    let focus = |g: &bae_vector::Gradient| {
+        let GradientKind::Radial {
+            highlight_length,
+            highlight_angle,
+        } = g.kind
+        else {
+            panic!("{g:?}")
+        };
+        let turn = bae_vector::kurbo::Affine::rotate(highlight_angle.to_radians());
+        let light = turn * ((g.end - g.start) * (highlight_length / 100.0)).to_point();
+        (
+            highlight_length,
+            g.transform * (g.start + light.to_vec2()) - g.transform * g.start,
+        )
+    };
+    let direct = read_native(native(list, &shape(light)).as_bytes()).unwrap();
+    let (length, off) = focus(&gradient(&direct));
+    assert!((length - 57.588).abs() < 0.01, "{length}");
+    // (The page has y down.)
+    assert!(
+        (off.x - 25.311).abs() < 0.01 && (off.y - 26.160).abs() < 0.01,
+        "{off:?}"
+    );
+    let without = read_native(native(list, &shape("0 0 0 0")).as_bytes()).unwrap();
+    assert_eq!(focus(&gradient(&without)).0, 0.0);
+    let symbol = format!(
+        "{list}|%_/AI11TextDocument : ,|%_0 0 /RulerOrigin ,|%AI14_BeginSymbol|(Ball)|0 A|0 Xw|{}|\
+         %AI10_EndSymbol",
+        shape(light)
+    );
+    let used = "/SymbolInstance :|(Ball)  /SymbolRef ,|2 0 0 -2 0 0 /RTransformMatrix|,|;";
+    let shown = read_native(native(&symbol, used).as_bytes()).unwrap();
+    let (length, twice) = focus(&gradient(&shown));
+    assert!((length - 57.588).abs() < 0.01, "{length}");
+    assert!(
+        (twice - off * 2.0).hypot() < 0.02,
+        "{twice:?}, not twice {off:?}"
+    );
+}
+
 /// The gradients in a symbol or a pattern are placed on the canvas, its paths from an origin of
 /// their own, y the other way: the gradient runs along the shape, from one corner to the other.
 #[test]
@@ -1081,13 +1150,54 @@ fn gradients_in_symbols_and_patterns_are_on_their_shapes() {
     assert_eq!(drawn, 1);
 }
 
+/// So are its images: those of a shadow in a symbol, too.
+#[test]
+fn images_in_symbols_are_on_their_shapes() {
+    let symbol = "%_/AI11TextDocument : ,|%_1000 2000 /RulerOrigin ,|%AI14_BeginSymbol|(Badge)|0 A|\
+        0 Xw|u|0 0 0 0 1 0 0 Xa|-10 -20 m|-10 20 L|10 20 L|10 -20 L|f|%AI5_BeginRaster|() 1 XG|\
+        [ 5 0 0 10 -1010 2020 ] 0 0 4 4 4 4 8 1 0 0|%%BeginData: 19|XI|0000111122223333|%%EndData|XH|\
+        %AI5_EndRaster|N|U|9 () XW|%AI10_EndSymbol";
+    let used = |matrix: &str| {
+        let used =
+            format!("/SymbolInstance :|(Badge)  /SymbolRef ,|{matrix} /RTransformMatrix|,|;");
+        read_native(native(symbol, &used).as_bytes()).unwrap()
+    };
+    // As symbols are placed, upright, and turned by a quarter.
+    for matrix in ["2 0 0 -2 100 50", "0 2 2 0 100 50"] {
+        let copied = used(matrix);
+        let [AiItem::Group(badge)] = &copied.doc.artboards[0].layers[0].items[..] else {
+            panic!("{:?}", copied.doc)
+        };
+        let [AiItem::Group(drawing)] = &badge.items[..] else {
+            panic!("{badge:?}")
+        };
+        let [AiItem::Image(image), AiItem::Path(shape)] = &drawing.items[..] else {
+            panic!("{drawing:?}")
+        };
+        // Its first pixel is where the shape has its upper left corner: the first point.
+        let first = image.to_board * Point::ZERO;
+        let [x, y] = shape.subpaths[0].vertices[0];
+        assert!(
+            (first - Point::new(x, y)).hypot() < 1e-6,
+            "{matrix}: {first:?}, {x} {y}"
+        );
+        let last = image.to_board * Point::new(4.0, 4.0);
+        let [x, y] = shape.subpaths[0].vertices[2];
+        assert!(
+            (last - Point::new(x, y)).hypot() < 1e-6,
+            "{matrix}: {last:?}, {x} {y}"
+        );
+    }
+}
+
 /// Data in which something never ends: what follows would be a part of that, and nobody would know.
 /// The PDF has all of it.
 #[test]
 fn what_is_passed_over_is_missed() {
     let pattern = |note: &str, end: &str| {
         format!(
-            "%AI3_BeginPattern: (Bars)|(Bars) 0 0 20 20|%_0 0 m|%_0 9 L|%_9 9 L|%_f|\
+            "%AI3_BeginPattern: (Bars)|(Bars) 0 0 20 20|%_4 As|%_300 Ar|%_0 0 m|%_0 9 L|\
+             %_9 9 L|%_f|\
              %_/ArtDictionary :|{note}%_;|%_|E|{end}"
         )
     };
@@ -1103,6 +1213,44 @@ fn what_is_passed_over_is_missed() {
     // A text that does not end takes what is after it.
     let text = format!("{SQUARE}|f|/AI11Text :|0 /StoryIndex ,|{SQUARE}|f");
     assert!(read_native(native("", &text).as_bytes()).is_err());
+}
+
+/// A line without a length is a dot where its ends are round: also the only point of a closed
+/// path, not that of an open one.
+#[test]
+fn lines_without_a_length_are_dots() {
+    fn path_in(tree: &PrimTree) -> Option<&PrimTree> {
+        match tree.spec.prim_type == Some(PrimType::PATH) {
+            true => Some(tree),
+            false => tree.children.iter().find_map(path_in),
+        }
+    }
+    // The line's place, whether it is closed, how long it is.
+    let line = |cap: u8, line: &str| {
+        let square = "0 0 0 0 1 0 0 Xa|0 0 m|100 0 L|100 100 L|0 100 L|0 0 L|f";
+        let art = format!("0 0 0 0 1 0 0 XA|{cap} J 30 w|{line}|{square}");
+        let copied = read_native(native("", &art).as_bytes()).unwrap();
+        let art = layers_in(&copied, [100.0, 100.0]).unwrap();
+        let mut lines = art.layers.iter().filter_map(|layer| {
+            let Value::Bezier(path) = value(path_in(layer)?, "path") else {
+                return None;
+            };
+            let [a, b] = [path.vertices.first()?, path.vertices.last()?];
+            let length = (b[0] - a[0]).hypot(b[1] - a[1]);
+            (path.vertices.len() < 3).then(|| (position(layer), path.closed, length))
+        });
+        lines.next().unwrap()
+    };
+    let point = "50 50 m|50 50 L|S";
+    for drawn in [point, "50 50 m|50 50 L|s", "50 50 m|s"] {
+        let (at, closed, length) = line(1, drawn);
+        assert_eq!((at, closed), ([50.0, 50.0], false), "{drawn}");
+        assert!(length > 0.0 && length < 0.1, "{drawn}: {length}");
+    }
+    for (cap, drawn) in [(0, point), (2, point), (1, "50 50 m|S")] {
+        assert_eq!(line(cap, drawn).2, 0.0, "{cap} {drawn}");
+    }
+    assert_eq!(line(1, "50 50 m|50 80 L|S").2, 30.0);
 }
 
 /// What cannot be read in a symbol, or a mask there, matters only where the symbol is used.
