@@ -619,14 +619,11 @@ impl Scan {
     }
 }
 
-/// Effects BAE has of its own that do not look like AE's, and that AE's plug-ins
-/// draw in BAE as they do in AE: where AE is installed, those render them
-/// (`docs/effects/ae-accuracy.md` has the numbers and the times). BAE draws CC Particle
-/// World itself all the same ([`Effect::stand_in`]): the plug-in is there for its controls,
-/// which have the Opacity Map to draw. Not here: CC
-/// Light Burst 2.5, CC Plastic, CC Blobbylize, CC Glass and Keylight, whose
-/// plug-ins take 60 to 300 ms for a frame of 1080p.
-const PLUGIN_FIRST: &[&str] = &["CC Environment", "CC Particle World"];
+/// Effects BAE has of its own whose plug-in is used all the same where AE is installed.
+/// Of AE's own none is left that the plug-in draws (`docs/effects/ae-accuracy.md` has the
+/// numbers and the times): CC Particle World's is there for its controls, which have the
+/// Opacity Map to draw, and BAE draws it ([`Effect::stand_in`]).
+const PLUGIN_FIRST: &[&str] = &["CC Particle World"];
 
 /// Whether `effect` is one of the glows BAE draws itself, much faster: Plugin
 /// Everything's Deep Glow 2 and Deep Glow, in any version.

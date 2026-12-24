@@ -108,17 +108,8 @@ impl TargetEffect for Environment {
         }
         let map =
             layer_input::dependency(p, 1, true).and_then(|d| target.effect_layer(&d).cloned());
-        // The comp camera's axes and zoom; without one, AE's default 50 mm view.
-        let width = if p.layer_bounds.is_empty() {
-            input.rect.width()
-        } else {
-            p.layer_bounds.width()
-        };
-        let mut rows = [
-            [1., 0., 0., (f64::from(width) * 50. / 36.) as f32],
-            [0., 1., 0., 0.],
-            [0., 0., 1., 0.],
-        ];
+        // The comp camera's axes and zoom. Without one AE draws nothing.
+        let mut rows = [[0.; 4]; 3];
         if let Some(camera) = p.scene.and_then(|s| s.camera) {
             let axes = [
                 camera.world.x_axis,
@@ -130,13 +121,32 @@ impl TargetEffect for Environment {
                 *row = [x as f32, y as f32, z as f32, camera.zoom as f32];
             }
         }
+        let v = Params::new(&self.0, p);
+        // Filter Environment, which only a spherical one takes.
+        let short = match &map {
+            Some(map) if v.b(3) && v.popup(4) == 1 && rows[0][3] > 0. => {
+                let [w, h] = map.texel_size();
+                let all = IRect::from_size(w, h);
+                Some(SHADER.dispatch_at(
+                    "shorten",
+                    target,
+                    v,
+                    all,
+                    input,
+                    [Some(map)],
+                    [0, 0],
+                    |_, _| {},
+                )?)
+            }
+            _ => None,
+        };
         SHADER.dispatch_at(
             "main",
             target,
-            Params::new(&self.0, p),
+            v,
             roi,
             input,
-            [map.as_ref()],
+            [map.as_ref(), short.as_ref()],
             [0, 0],
             |u, header| {
                 u.u32(STORE, p.store() as u32);
