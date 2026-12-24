@@ -194,6 +194,56 @@ fn camera_points_render_the_selected_observations_into_the_image() {
     assert_eq!(source.get(22, 16), plate.get(22, 16));
 }
 
+/// Marks that lie over each other are drawn in the points' order, the last one
+/// on top, so every picture of a frame is the same.
+#[test]
+fn camera_points_over_each_other_keep_their_order() {
+    use bae_model::effect::camera_tracks::{DISPLAY_POINTS, Shot, TrackPoint, color};
+    let Some(gpu) = context() else {
+        return;
+    };
+    let rect = IRect::from_size(48, 48);
+    let plate = Pixels::new(rect, |_, _| [0., 0., 0., 1.]);
+    let mut rows = Vec::new();
+    Shot {
+        zoom: 40.,
+        near: 100.,
+    }
+    .append(&mut rows);
+    const LAST: u32 = 299;
+    for id in 0..=LAST {
+        let at = [20.5 + (id % 7) as f32, 20.5 + (id % 5) as f32];
+        TrackPoint {
+            id,
+            source: at,
+            projected: at,
+            depth: 100.,
+        }
+        .append(&mut rows);
+    }
+    let picture = run(
+        &gpu,
+        F32,
+        builtin("ADBE 3D Tracker"),
+        vec![
+            (DISPLAY_POINTS, Value::Bytes(rows)),
+            (406, Value::Bool(true)),
+            (405, Value::Int(1)),
+        ],
+        &plate,
+        rect,
+        1.,
+    );
+    // In the middle of the last mark's bars.
+    let (x, y) = (20 + (LAST % 7) as i32, 20 + (LAST % 5) as i32);
+    let last = color(LAST).map(|c| f32::from(c) / 255.);
+    for (dx, dy) in [(6, 6), (-6, 6), (6, -6), (-6, -6)] {
+        let got = picture.get(x + dx, y + dy);
+        let far = (0..3).map(|i| (got[i] - last[i]).abs()).fold(0., f32::max);
+        assert!(far < 0.01, "{dx} {dy}: {got:?}, not {last:?}");
+    }
+}
+
 /// 3D Glasses with this layer as both views: Red Blue LR puts the views'
 /// luminance in red and blue (and 55 % of the right one's in green, AE
 /// 26.2.1); Stereo Pair (Side by Side) squeezes the left view into the left

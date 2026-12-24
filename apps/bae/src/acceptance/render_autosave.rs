@@ -44,7 +44,7 @@ fn starting_the_queue_saves_the_changed_project_when_enabled() {
         h.get_by_role_and_label(egui::accesskit::Role::Button, bae_ui::tr("Render"))
             .click();
         settle(&mut h);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let deadline = std::time::Instant::now() + PATIENCE;
         while queue.lock().is_running() {
             assert!(std::time::Instant::now() < deadline);
             frame(&mut h);
