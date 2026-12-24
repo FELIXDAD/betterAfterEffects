@@ -29,6 +29,34 @@ use bae_render::{
 };
 use std::sync::Arc;
 
+/// The most particles or hairs of an effect in one frame. Of more the last to appear are
+/// drawn, and Effect Controls says so ([`things_asked`]).
+const MOST_AT_ONCE: u32 = 2_000_000;
+
+/// How many things (particles, hairs) these settings of effect `match_name` ask for at once in
+/// the long run (`value`: a parameter's value now); `None` for an effect that leaves none out
+/// ([`bae_render::effect::draws_at_most`]).
+pub fn things_asked(match_name: &str, value: impl Fn(u32) -> Option<f64>) -> Option<f64> {
+    let kind = match match_name {
+        "CC PS Classic" => Kind::Classic,
+        "CC PS LE Classic" => Kind::ClassicLe,
+        "CC Particle World" => Kind::World,
+        "CC Particle Systems II" => Kind::Systems,
+        "CC Mr. Mercury" => Kind::Mercury,
+        "ADBE Playgnd" => {
+            // The grid; the cannon goes on for ever.
+            let grid = value(134)?.max(0.) * value(135)?.max(0.);
+            let cannon = if value(103)? > 0. { f64::INFINITY } else { 0. };
+            return Some(grid + cannon);
+        }
+        "CC Hair" => return Some(value(5)?.max(0.).powi(2)),
+        _ => return None,
+    };
+    let (rate, life, density) =
+        emission::births(kind, |id| value(id).map_or(1, |v| v.round() as i64))?;
+    Some(value(rate)?.max(0.) * value(life)?.max(0.) * density)
+}
+
 #[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -562,7 +590,7 @@ impl<'a> Scene<'a> {
         (1. / (1. / 1_048_576. + pixels / PIXELS)).ceil() as u32
     }
 
-    fn count(&self, k: Kind) -> u32 {
+    fn count(&self, k: Kind) -> u64 {
         let f = |id| self.p.f(id);
         let tiles = |spacing: f64| {
             (self.size[0] as f64 / spacing.max(1.)).ceil()
@@ -587,12 +615,12 @@ impl<'a> Scene<'a> {
                 } else {
                     0.
                 };
-                ((grid + explosion) * self.playground_children()).min(2_000_000.)
+                (grid + explosion) * self.playground_children()
             }
             Kind::Rain | Kind::Snow => f(1),
             Kind::Bubbles => f(1),
         };
-        n.ceil() as u32
+        n.ceil() as u64
     }
 }
 

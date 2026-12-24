@@ -1,5 +1,6 @@
 use crate::Registry;
 mod particles;
+pub use particles::things_asked;
 pub(crate) use particles::{Engine, glue};
 use particles::{Kind, builtin, prewarm};
 

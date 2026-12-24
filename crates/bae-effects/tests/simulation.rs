@@ -44,6 +44,65 @@ fn playground_grid_emits_with_the_cannon_off() {
     assert_eq!(pixels.get(32, 24), [0.; 4]);
 }
 
+/// Of more than two million particles the others are left out, and the effect says so until
+/// there is room for all again.
+#[test]
+fn particles_left_out_are_told() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(32, 18);
+    let input = test_image(rect).upload(&gpu, TextureFormat::Rgba16Float);
+    let fx = builtin("ADBE Playgnd");
+    let grid = |across: f64, down: f64| {
+        let params = vec![
+            (103, Value::Float(0.)),
+            (134, Value::Float(across)),
+            (135, Value::Float(down)),
+        ];
+        let mut emit = instance("ADBE Playgnd", params);
+        emit.path = bae_model::PrimPath::new("/comps/crowd/layers/a/effects/fx").unwrap();
+        let params = EffectParams::new(&emit);
+        let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba16Float);
+        fx.render(&mut target, &params, &input, rect).unwrap();
+        target.finish().unwrap();
+        bae_render::effect::most_drawn(&emit.path)
+    };
+    assert_eq!(grid(2_001., 1_000.), Some(2_000_000));
+    assert_eq!(grid(20., 10.), None);
+}
+
+/// The settings of the effects that may leave some out: at their highest they ask for more
+/// than two million, as they come for fewer.
+#[test]
+fn settings_tell_how_many_they_ask_for() {
+    use bae_model::ParamKind;
+    for name in [
+        "ADBE Playgnd",
+        "CC Hair",
+        "CC Mr. Mercury",
+        "CC PS Classic",
+        "CC PS LE Classic",
+        "CC Particle Systems II",
+        "CC Particle World",
+    ] {
+        let def = builtin(name).def();
+        let asked = |highest: bool| {
+            let value = |id| {
+                let p = def.params.iter().find(|p| p.id == id)?;
+                match &p.kind {
+                    ParamKind::Slider { valid_max, .. } if highest => Some(*valid_max),
+                    _ => p.default.as_ref()?.as_f64(),
+                }
+            };
+            bae_effects::things_asked(name, value).unwrap()
+        };
+        assert!(asked(true) > 2e6, "{name}: {}", asked(true));
+        // (Particle Playground's cannon is on as it comes, and goes on for ever.)
+        let usual = asked(false);
+        assert!(usual < 2e6 || name == "ADBE Playgnd", "{name}: {usual}");
+    }
+    assert_eq!(bae_effects::things_asked("APC Foam", |_| Some(1e9)), None);
+}
+
 #[test]
 fn foam_draft_shows_the_selected_flow_map_before_emission() {
     let Some(gpu) = context() else { return };

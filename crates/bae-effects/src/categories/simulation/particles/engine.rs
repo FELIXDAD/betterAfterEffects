@@ -1,7 +1,7 @@
-use super::{Kind, Scene, emission, surface};
+use super::{Kind, MOST_AT_ONCE, Scene, emission, surface};
 use crate::{EffectTarget, gpu};
 use bae_gpu::wgpu::{self, util::DeviceExt as _};
-use bae_render::{GpuImage, IRect, RenderError};
+use bae_render::{GpuImage, IRect, RenderError, effect::draws_at_most};
 
 const SPRITE_BYTES: u64 = 64;
 const LABEL: &str = "bae.effects.particles";
@@ -360,7 +360,8 @@ pub(super) fn render(
         // Particle Playground: the others are drawn elsewhere.
         _ => 4,
     };
-    let batches = super::emission::batches(kind, scene);
+    let (batches, all) = super::emission::batches(kind, scene);
+    draws_at_most(p.p, u64::from(MOST_AT_ONCE), all);
     let old_last = matches!(kind, Kind::Systems | Kind::Classic | Kind::ClassicLe);
     let blend = match kind {
         Kind::World => {
