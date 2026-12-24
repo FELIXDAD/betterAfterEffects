@@ -336,7 +336,8 @@ mod tests {
             format!("{hash}.tmp"),
             format!("{hash}.x.tmp"),
             format!("{}.json", &hash[1..]),
-            format!("{}.json", hash.to_uppercase()),
+            // (Other digits, too: on Windows and macOS capitals alone are the same file.)
+            "FEDCBA9876543210FEDCBA9876543210.json".to_owned(),
         ];
         std::fs::create_dir(&folder).unwrap();
         for name in ours.iter().chain(&others) {
