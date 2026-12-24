@@ -625,7 +625,8 @@ impl MediaGpu {
         &self.ctx
     }
 
-    /// Creates an empty working-format texture.
+    /// Creates a working-format texture to be written whole: it may hold what is
+    /// left of another frame.
     pub fn create_frame_texture(
         &self,
         width: u32,
@@ -647,7 +648,7 @@ impl MediaGpu {
                 "{width}×{height} frame (GPU texture limit {max})"
             )));
         }
-        Ok(self.ctx.device().create_texture(&wgpu::TextureDescriptor {
+        let desc = wgpu::TextureDescriptor {
             label: Some("bae.media.frame"),
             size: wgpu::Extent3d {
                 width,
@@ -663,7 +664,12 @@ impl MediaGpu {
                 | wgpu::TextureUsages::COPY_SRC
                 | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
-        }))
+        };
+        #[cfg(target_vendor = "apple")]
+        if let Some(texture) = crate::apple::spare::texture(&self.ctx, &desc) {
+            return Ok(texture);
+        }
+        Ok(self.ctx.device().create_texture(&desc))
     }
 
     /// Uploads a CPU frame and converts it to the working format, honoring
