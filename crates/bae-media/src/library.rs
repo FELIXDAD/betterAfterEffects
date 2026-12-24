@@ -494,7 +494,7 @@ impl FrameJob {
             // A scrub, relink or reversal may have overtaken this read.
             let state = library.queue.state.lock();
             if state.wanted.contains(&self.key()) {
-                library.cache.insert(self.key(), frame);
+                library.cache.insert(self.key(), frame, true);
             }
         } else {
             // Only a real, visible request goes through movie admission.
@@ -627,7 +627,8 @@ impl QueueState {
         // round, so a long sequence cannot take the whole budget.
         for job in jobs {
             let key = job.key();
-            if self.wanted.contains(&key) || job.output_bytes() > remaining {
+            let bytes = job.output_bytes();
+            if self.wanted.contains(&key) || bytes > remaining || !cache.takes(&key, bytes) {
                 // A result that cannot stay in the cache would be decoded
                 // twice. Leave it for the request that uses it immediately.
                 continue;
@@ -902,6 +903,9 @@ impl DecodeQueue {
         jobs: Vec<FrameJob>,
         playback: Option<&SequencePlayback>,
     ) {
+        let cache = &library.cache;
+        let room = crate::memory::room_for_pictures(cache.stats().bytes);
+        cache.needs(jobs.iter().map(|j| (j.key(), j.output_bytes())), room);
         let mut state = self.state.lock();
         state.replace(jobs, &library.cache, playback);
         // Reuse workers across layers. Hardware decoders separately
@@ -1676,7 +1680,7 @@ impl MediaLibrary {
                     && let Some(frame) = decoder.preroll_frame(request, gpu)
                 {
                     session.used.store(self.now(), Ordering::Relaxed);
-                    self.cache.insert(key, frame.clone());
+                    self.cache.insert(key, frame.clone(), true);
                     return Some(frame);
                 }
             }
@@ -1881,7 +1885,9 @@ impl MediaLibrary {
             });
             // The playheads' jobs share part of the cache.
             // Weight by the global decoder quota, including other movies.
-            let share = self.cache.stats().budget / READ_AHEAD_SHARE;
+            let stats = self.cache.stats();
+            let share =
+                (stats.budget / READ_AHEAD_SHARE).min(stats.budget.saturating_sub(stats.needed));
             let allowance = share.saturating_mul(session.cost)
                 / self.load.load(Ordering::Relaxed).max(session.cost).max(1);
             let count = (allowance / bytes).min(READ_AHEAD_FRAMES) as i64;
@@ -2476,7 +2482,8 @@ fn decode_locked(
     session.decoded.store(NOT_ASKED, Ordering::Relaxed);
     let frame = decoder.decode_gpu(request, gpu)?;
     session.decoded.store(request.index, Ordering::Relaxed);
-    cache.insert(key, frame.clone());
+    let passes = decoder.info().kind != MediaKind::Still;
+    cache.insert(key, frame.clone(), passes);
     Ok(frame)
 }
 

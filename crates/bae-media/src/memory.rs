@@ -224,6 +224,24 @@ pub fn system_pressure() -> Pressure {
     system::pressure(system::available_bytes(), reserve)
 }
 
+/// What the decoded frames may take, of which there are `held` bytes, for all the
+/// pictures of one frame to stay: up to half of BAE's limit, and only what the rest of
+/// BAE and other programs leave. `None` where the platform does not tell.
+pub fn room_for_pictures(held: u64) -> Option<u64> {
+    let card = gpu_memory().filter(|m| m.budget > 0)?;
+    let room = share_for_pictures(card, held);
+    // Memory the card shares with the system: that has to have it, too.
+    let system = system::available_bytes().filter(|_| cfg!(target_vendor = "apple"));
+    let reserve = system::reserve(system::total_bytes(), 0);
+    Some(system.map_or(room, |free| room.min(held + free.saturating_sub(reserve))))
+}
+
+/// Over the limit, less than is `held`.
+fn share_for_pictures(card: GpuMemory, held: u64) -> u64 {
+    let limit = card.limit();
+    (limit / 2).min((limit + held).saturating_sub(card.used))
+}
+
 /// Whether there is memory for another decoder of a movie that has one: with
 /// it, such decoders hold `extra` bytes; `filling` of them (or of others just
 /// opened) the system still counts as free.
@@ -402,6 +420,27 @@ mod tests {
         // What the preview holds counts, but not before it is given back.
         assert!(room(3 * gib, 2 * gib, 3 * gib));
         assert!(!room(3 * gib - 1, 4 * gib, 3 * gib));
+    }
+
+    #[test]
+    fn pictures_get_half_of_the_limit_and_give_way_over_it() {
+        let gib = 1u64 << 30;
+        let card = |used, budget| GpuMemory {
+            used,
+            budget,
+            total: 24 * gib,
+        };
+        let limit = |budget| card(0, budget).limit();
+        // Most of the card is free: half of the limit.
+        let room = share_for_pictures(card(4 * gib, 23 * gib), 2 * gib);
+        assert_eq!(room, limit(23 * gib) / 2);
+        // Little is left: that, and what is there already.
+        let used = limit(12 * gib) - gib;
+        assert_eq!(share_for_pictures(card(used, 12 * gib), 2 * gib), 3 * gib);
+        // Another program took the rest: some have to go.
+        let used = limit(12 * gib) + gib;
+        assert_eq!(share_for_pictures(card(used, 12 * gib), 3 * gib), 2 * gib);
+        assert_eq!(share_for_pictures(card(20 * gib, 12 * gib), 3 * gib), 0);
     }
 
     /// One test touches the process-wide state.

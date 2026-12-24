@@ -779,3 +779,119 @@ fn embedded_movie_decodes() {
         .unwrap();
     assert_eq!(frame_of(64, |x| frame.pixel_f32(x, 8)), 4);
 }
+
+/// Pictures and movies that say how often they were decoded.
+#[derive(Clone, Default)]
+struct Counted(Arc<std::sync::Mutex<std::collections::BTreeMap<(std::path::PathBuf, i64), u32>>>);
+
+struct CountedSource(Counted, bae_media::MediaInfo);
+
+impl bae_media::MediaFormat for Counted {
+    fn id(&self) -> &str {
+        "counted"
+    }
+
+    fn extensions(&self) -> &[&str] {
+        &["movie", "picture"]
+    }
+
+    fn sniff(&self, _: &[u8]) -> bool {
+        false
+    }
+
+    fn is_image(&self) -> bool {
+        false
+    }
+
+    fn open(&self, path: &std::path::Path) -> Result<Box<dyn MediaSource>, MediaError> {
+        let movie = path.extension().is_some_and(|e| e == "movie");
+        let info = bae_media::MediaInfo {
+            path: path.to_owned(),
+            kind: if movie {
+                MediaKind::Movie
+            } else {
+                MediaKind::Still
+            },
+            format: "counted".into(),
+            video: Some(bae_media::VideoInfo {
+                width: 640,
+                height: 360,
+                pixel_aspect: PixelAspect::SQUARE,
+                frame_rate: movie.then_some(FrameRate::FPS_30),
+                frame_count: movie.then_some(100),
+                bit_depth: 8,
+                sample_type: bae_media::SampleType::UInt,
+                color: ColorInfo::srgb(),
+                alpha: AlphaMode::Straight,
+                alpha_unlabeled: false,
+                matte: [0; 3],
+                codec: "counted".into(),
+            }),
+            audio: Vec::new(),
+            timecode: None,
+            sequence: None,
+        };
+        Ok(Box::new(CountedSource(self.clone(), info)))
+    }
+}
+
+impl MediaSource for CountedSource {
+    fn info(&self) -> &bae_media::MediaInfo {
+        &self.1
+    }
+
+    fn decode_cpu(&mut self, request: &FrameRequest) -> Result<CpuFrame, MediaError> {
+        let frame = (self.1.path.clone(), request.index);
+        *self.0.0.lock().unwrap().entry(frame).or_default() += 1;
+        Ok(CpuFrame {
+            width: 640,
+            height: 360,
+            format: PixelFormat::Rgba8,
+            data: vec![200; 640 * 360 * 4],
+            alpha: AlphaMode::Straight,
+            color: ColorInfo::srgb(),
+            pixel_aspect: PixelAspect::SQUARE,
+        })
+    }
+}
+
+/// 31 pictures of 3840 x 2160 took 24 MiB more than the cache had: each of them
+/// was decoded and uploaded again for every frame that played.
+#[test]
+fn a_frame_of_more_pictures_than_the_cache_holds_decodes_each_once() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let gpu = Arc::new(MediaGpu::new(gpu));
+    let counted = Counted::default();
+    let formats = MediaFormats::from_formats([Arc::new(counted.clone()) as Arc<dyn MediaFormat>]);
+    // Room for 38 of 40 pictures and two movies.
+    let cache = Arc::new(FrameCache::new(38 * 640 * 360 * 8));
+    let library = Arc::new(MediaLibrary::new(formats, cache));
+    let dir = tempfile::tempdir().unwrap();
+    let files: Vec<_> = (0..42)
+        .map(|i| {
+            let kind = if i < 2 { "movie" } else { "picture" };
+            let path = dir.path().join(format!("{i:02}.{kind}"));
+            std::fs::write(&path, b"counted").unwrap();
+            library.source_info(&path, &OpenOptions::default()).unwrap();
+            path
+        })
+        .collect();
+    let options = OpenOptions::default();
+    for frame in 0..30 {
+        let time = FrameRate::FPS_30.frame_to_time(frame);
+        let request = FrameRequest::new(0);
+        let requests = files.iter().map(|f| (f.clone(), options, request, time));
+        library.prepare_frame(&gpu, requests, None);
+        for file in &files {
+            library
+                .frame_at_ahead(file, &options, &request, time, &gpu)
+                .unwrap();
+        }
+    }
+    let decoded = counted.0.lock().unwrap();
+    let again: Vec<_> = decoded.iter().filter(|(_, n)| **n != 1).collect();
+    assert!(again.is_empty(), "decoded more than once: {again:?}");
+    assert!(decoded.len() >= 40 + 2 * 30);
+}
