@@ -9,7 +9,7 @@ use bae_model::{EffectDef, PrimPath};
 use glam::{DAffine2, DVec2};
 
 use super::Backdrops;
-use crate::gpu::{MODE_PIPELINES, MODE_PIPELINES_LATE, ModePipelines, Shared};
+use crate::gpu::{MODE_PIPELINES, MODE_PIPELINES_LATE, MODES_DRAWN, ModePipelines, Shared};
 use crate::{
     BitDepth, BlendMode, Effect, EffectParams, EncodeContext, GpuImage, IRect, LayerContent,
     RenderComp, RenderEffect, RenderError, RenderLayer, RenderPurpose, RenderRequest, Renderer,
@@ -289,25 +289,32 @@ fn a_frame_in_parts_keeps_to_the_pipelines_it_began_with() {
         l
     });
     let comp = comp(layers.collect());
-    let bits = |pipelines, late| {
+    // What it draws, and with which pipelines each time one is asked for.
+    let drawn = |pipelines, late| {
         FLOAT.with(|f| f.set(true));
         MODE_PIPELINES.with(|c| c.set(pipelines));
         MODE_PIPELINES_LATE.set(late);
+        MODES_DRAWN.take();
         let (pixels, _) =
             crate::testing::with_frame_budget(0, || render(&gpu, &comp, Backdrops::InPlace));
         MODE_PIPELINES_LATE.set(0);
         MODE_PIPELINES.with(|c| c.set(ModePipelines::Compiled));
         FLOAT.with(|f| f.set(false));
-        let bits = pixels.iter().map(|p| p.map(f32::to_bits));
-        bits.collect::<Vec<_>>()
+        let bits: Vec<_> = pixels.iter().map(|p| p.map(f32::to_bits)).collect();
+        (bits, MODES_DRAWN.take())
     };
-    let without = bits(ModePipelines::Never, 0);
+    let (without, asked) = drawn(ModePipelines::Never, 0);
     let parts = crate::testing::last_frame_plan().parts;
     assert!(parts > 3, "{parts} parts");
+    assert!(asked.len() > 3 && asked.iter().all(|&(_, one)| !one));
+    let (_, with) = drawn(ModePipelines::Always, 0);
+    assert!(with.len() > 3 && with.iter().all(|&(_, one)| one));
     for late in [1, 2, 9] {
-        assert!(bits(ModePipelines::Always, late) == without, "{late}");
+        // (On some GPUs both draw the same bits: those do not tell which it was.)
+        let (bits, with) = drawn(ModePipelines::Always, late);
+        assert!(with.iter().all(|&(_, one)| !one), "{late}: {with:?}");
+        assert!(bits == without, "{late}");
     }
-    assert!(bits(ModePipelines::Always, 0) != without);
 }
 
 /// Pre-comps, which have a shader of their own where they read the backdrop as

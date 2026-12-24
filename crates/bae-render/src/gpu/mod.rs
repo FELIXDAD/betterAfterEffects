@@ -497,6 +497,10 @@ thread_local! {
     /// How often there is none when one is asked for, before it is compiled.
     pub(crate) static MODE_PIPELINES_LATE: std::cell::Cell<u32> =
         const { std::cell::Cell::new(0) };
+    /// Each time a pipeline was asked for draws of one mode, and whether it got the
+    /// one for that mode alone.
+    pub(crate) static MODES_DRAWN: std::cell::RefCell<Vec<(CompositeKey, bool)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 fn mode_pipelines() -> ModePipelines {
@@ -1459,6 +1463,11 @@ impl Pipelines {
         } else {
             (format, kind, variant, None)
         };
+        #[cfg(test)]
+        if mode.is_some() {
+            let asked = (format, kind, variant, mode);
+            MODES_DRAWN.with_borrow_mut(|drawn| drawn.push((asked, key.3.is_some())));
+        }
         if !self.composite.contains_key(&key) {
             let pipeline = match &self.shared {
                 Some(shared) => shared.composite(key)?,
