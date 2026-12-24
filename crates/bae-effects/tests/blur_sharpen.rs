@@ -87,7 +87,7 @@ fn lens_map_at_the_focal_distance_keeps_detail() {
 }
 
 #[test]
-fn wide_optics_preserve_focus_foreground_scatter_and_repeated_edges() {
+fn wide_optics_preserve_focus_and_repeated_edges() {
     let Some(gpu) = context() else { return };
     let rect = IRect::new(-5, -3, 60, 40);
     let tile = IRect::new(13, 7, 41, 32);
@@ -143,10 +143,19 @@ fn wide_optics_preserve_focus_foreground_scatter_and_repeated_edges() {
         0.001,
         "focused line",
     );
-    let spill = full.get(29, 18);
+    // As in AE 26.2.1 the depth of the pixel that is drawn decides, not of what is around it:
+    // the red beside it does not spread into a pixel in focus.
+    assert_close(
+        &full,
+        &input,
+        IRect::new(5, 2, 30, 33),
+        0.001,
+        "in focus beside a blurred part",
+    );
+    let blurred = full.get(31, 18);
     assert!(
-        spill[0] > 0.05 && spill[3] > 0.51,
-        "foreground scatter {spill:?}"
+        blurred[0] < 0.7 && blurred[3] < 0.9,
+        "behind the edge {blurred:?}"
     );
     assert_close(&render(tile), &full, tile, 0.001, "depth tile");
 
@@ -161,89 +170,91 @@ fn wide_optics_preserve_focus_foreground_scatter_and_repeated_edges() {
     }
 }
 
-/// Premultiplied pixels with their straight colour raised to `g` (signed).
-fn regamma(p: &Pixels, g: f32) -> Pixels {
-    Pixels::new(p.rect, |x, y| {
-        let c = p.get(x, y);
-        if c[3] <= 0. {
-            return c;
+/// Three boxes over each other along each axis of `dimensions` (1 both, 2 across, 3 down), as
+/// AE's old blur is: `reach` pixels to each side, part of a pixel at the ends. The edge pixels
+/// go on outside, for each box anew, or nothing does.
+fn three_boxes(p: &Pixels, reach: f32, dimensions: i64, repeat: bool) -> Pixels {
+    let whole = reach.floor() as i32;
+    let part = reach - reach.floor();
+    let along = |p: &Pixels, [dx, dy]: [i32; 2]| {
+        let rect = p.rect;
+        let at = |x: i32, y: i32| {
+            if repeat {
+                p.get(x.clamp(rect.x0, rect.x1 - 1), y.clamp(rect.y0, rect.y1 - 1))
+            } else if x < rect.x0 || y < rect.y0 || x >= rect.x1 || y >= rect.y1 {
+                [0.; 4]
+            } else {
+                p.get(x, y)
+            }
+        };
+        Pixels::new(rect, |x, y| {
+            let mut sum = [0.; 4];
+            for i in -whole - 1..=whole + 1 {
+                let weight = if i.abs() > whole { part } else { 1. };
+                let c = at(x + i * dx, y + i * dy);
+                sum = std::array::from_fn(|k| sum[k] + weight * c[k]);
+            }
+            sum.map(|v| v / (2. * reach + 1.))
+        })
+    };
+    let mut out = along(p, [0, 0]);
+    for (axis, on) in [([1, 0], dimensions != 3), ([0, 1], dimensions != 2)] {
+        for _ in 0..if on { 3 } else { 0 } {
+            out = along(&out, axis);
         }
-        let f = |v: f32| (v / c[3]).signum() * (v / c[3]).abs().powf(g) * c[3];
-        [f(c[0]), f(c[1]), f(c[2]), c[3]]
-    })
+    }
+    out
 }
 
+/// AE 26.2.1 blurs the alpha first; then each colour, laid over the new alpha.
 #[test]
-fn channel_blur_matches_independent_gaussians_with_partial_coverage() {
+fn channel_blur_lays_each_colour_over_the_blurred_alpha() {
     let Some(gpu) = context() else { return };
     let rect = IRect::new(-5, 7, 49, 44);
     let input = test_image(rect);
     for (dimensions, repeat, radii) in [
-        (1, true, [2., 0., 7., 12.]),
-        (1, false, [0., 8., 32., 80.]),
-        (2, true, [0., 8., 32., 80.]),
-        (3, true, [0., 8., 32., 80.]),
+        (1, true, [4., 0., 7., 12.]),
+        (1, false, [0., 8., 16., 5.]),
+        (2, true, [0., 8., 14., 10.]),
+        (3, true, [6., 6., 6., 0.]),
     ] {
         let roi = if repeat { rect } else { rect.inflate(3) };
-        let gaussians = radii.map(|r| {
-            if r == 0. {
-                input.clone()
+        // (Room for all the blurs around it.)
+        let room = if repeat { rect } else { rect.inflate(60) };
+        let held = |x: i32, y: i32| {
+            let inside = x >= rect.x0 && y >= rect.y0 && x < rect.x1 && y < rect.y1;
+            if inside { input.get(x, y) } else { [0.; 4] }
+        };
+        let source = Pixels::new(room, held);
+        let blur = |p: &Pixels, radius: f64| {
+            if radius == 0. {
+                Pixels::new(p.rect, |x, y| p.get(x, y))
             } else {
-                let gaussian = builtin("ADBE Gaussian Blur 2");
-                let instance = instance(
-                    &gaussian.info.match_name,
-                    vec![
-                        (1, Value::Float(r)),
-                        (2, Value::Int(dimensions)),
-                        (3, Value::Bool(repeat)),
-                    ],
-                );
-                // Gaussian Blur filters straight colour raised to 2.4, the
-                // channel effect the numbers as they are: the curve is undone
-                // around the reference.
-                let p = EffectParams {
-                    float: true,
-                    ..EffectParams::new(&instance)
-                };
-                let mut target = bae_effects::Standalone::new(gpu.clone(), F32);
-                let encoded = regamma(&input, 1. / 2.4);
-                let result = gaussian
-                    .render(&mut target, &p, &encoded.upload(&gpu, F32), roi)
-                    .unwrap();
-                target.finish().unwrap();
-                regamma(&Pixels::download(&gpu, &result), 2.4)
+                three_boxes(p, (radius / 2.71) as f32, dimensions, repeat)
             }
+        };
+        let alpha = blur(&source, radii[3]);
+        let laid = Pixels::new(room, |x, y| {
+            let [r, g, b, _] = unpremultiply(source.get(x, y));
+            let a = alpha.get(x, y)[3];
+            [r * a, g * a, b * a, a]
         });
+        let colors = [0, 1, 2].map(|c| blur(&laid, radii[c]));
         let want = Pixels::new(roi, |x, y| {
-            let alpha = gaussians[3].get(x, y)[3];
-            let [r, g, b] = [0, 1, 2].map(|c| unpremultiply(gaussians[c].get(x, y))[c] * alpha);
-            [r, g, b, alpha]
+            let a = laid.get(x, y)[3];
+            let [r, g, b] = [0, 1, 2].map(|c| colors[c].get(x, y)[c]);
+            [r, g, b, a]
         });
         let mut params = vec![(5, Value::Bool(repeat)), (6, Value::Int(dimensions))];
         params.extend((1..=4).zip(radii.map(Value::Float)));
-        let out = run(
-            &gpu,
-            F32,
-            builtin("ADBE Channel Blur"),
-            params.clone(),
-            &input,
-            roi,
-            1.,
-        );
-        // (Wide ones are made at smaller levels of averages here, not there.)
-        let near = if radii.contains(&80.) { 0.006 } else { 0.0001 };
-        assert_close(&out, &want, roi, near, "per-channel Gaussian");
+        let draw = |params, roi| {
+            let blur = builtin("ADBE Channel Blur");
+            run(&gpu, F32, blur, params, &input, roi, 1.)
+        };
+        let out = draw(params.clone(), roi);
+        assert_close(&out, &want, roi, 0.002, "three boxes");
         let tile = IRect::new(-1, 13, 22, 30);
-        let part = run(
-            &gpu,
-            F32,
-            builtin("ADBE Channel Blur"),
-            params,
-            &input,
-            tile,
-            1.,
-        );
-        assert_close(&part, &out, tile, 0.0001, "channel tile");
+        assert_close(&draw(params, tile), &out, tile, 0.002, "channel tile");
     }
 
     // A reduced-density source can start between native-grid coordinates. An

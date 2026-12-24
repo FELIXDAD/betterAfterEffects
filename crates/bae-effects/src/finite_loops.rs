@@ -43,7 +43,12 @@ const KERNELS: &[(&str, &[&str], &str)] = &[
     (
         "bae.effects.optics.bilateral",
         &["main"],
-        "1 to 5 taps each way, and a cell of 2 x 2",
+        "1 to 32 taps each way, and a cell of 2 x 2",
+    ),
+    (
+        "bae.effects.optics.smart",
+        &["main"],
+        "1 to 20 taps each way",
     ),
     (
         "bae.effects.morphology",

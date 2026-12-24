@@ -39,8 +39,8 @@ macro_rules! shader {
         }
     };
 }
-mod aperture;
 mod channels;
+mod keeping;
 mod lens;
 mod outline;
 mod radial_fast;
@@ -52,6 +52,7 @@ pub(crate) fn prewarm(
 ) -> Result<(), RenderError> {
     for shader in [
         shader!("bilateral"),
+        shader!("smart"),
         shader!("cross"),
         shader!("cover"),
         shader!("channels"),
@@ -170,6 +171,8 @@ impl Optics {
         (match self.mode {
             // The colours read the blurred alpha.
             Mode::Channel => return channel_reach(v),
+            Mode::Bilateral => return keeping::bilateral_reach(v),
+            Mode::Smart => return keeping::SMART_REACH,
             Mode::Vector => v.f(2).abs() + 4.,
             _ => v.f(1),
         }) * v.p.scale
@@ -179,15 +182,7 @@ impl Optics {
         if self.mode == Mode::Lens {
             return lens::margin(v);
         }
-        // A half-resolution neighborhood also reads the downsample and reconstruction footprints.
-        let padding = if matches!(self.mode, Mode::Bilateral | Mode::Smart)
-            && v.f(1) * v.p.scale >= aperture::HALF_RADIUS
-        {
-            6
-        } else {
-            2
-        };
-        self.radius(v).ceil() as i32 + padding
+        self.radius(v).ceil() as i32 + 2
     }
     /// Whether what is beyond the edges is as they are.
     fn repeats(&self, v: Params<'_>) -> bool {
@@ -361,7 +356,8 @@ impl Optics {
         let input = common::premultiplied(target, input)?;
         match self.mode {
             Mode::Lens => lens::render(target, v, &input, map.as_ref(), roi),
-            Mode::Bilateral | Mode::Smart => aperture::render(target, v, self.mode, &input, roi),
+            Mode::Bilateral => keeping::bilateral(target, v, &input, roi),
+            Mode::Smart => keeping::smart(target, v, &input, roi),
             Mode::Vector => {
                 if v.f(2) == 0. {
                     return Ok(input);
