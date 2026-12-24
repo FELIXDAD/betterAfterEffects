@@ -544,9 +544,9 @@ const NEARLY: &[&str] = &[
 /// Effects that draw beyond the box of a layer's masks
 /// ([`Effect::draws_beyond_masks`]): in AE 26.2.1 each made the same picture of a masked
 /// layer as of a comp with that layer in it. (Others need not: CC Kaleida, CC HexTile, CC
-/// Light Rays, CC Griddler, CC Star Burst and Fractal stay within it, as they do here.
-/// Scatter and Basic 3D do go beyond it, but not to the right places here yet.)
+/// Light Rays, CC Griddler, CC Star Burst and Fractal stay within it, as they do here.)
 const BEYOND_MASKS: &[&str] = &[
+    "ADBE Basic 3D",
     "ADBE Brush Strokes",
     "ADBE Bulge",
     "ADBE Camera Lens Blur",
@@ -566,6 +566,7 @@ const BEYOND_MASKS: &[&str] = &[
     "ADBE Polar Coordinates",
     "ADBE Radial Blur",
     "ADBE Radial Shadow",
+    "ADBE Scatter",
     "ADBE Solid Composite",
     "ADBE Turbulent Displace",
     "ADBE Twirl",
@@ -828,7 +829,11 @@ impl Effect for Told {
     }
 
     fn varies_with_time(&self, params: &EffectParams<'_>) -> bool {
-        self.effect.varies_with_time(params)
+        // (Its shader has the frame's number, but asks for it only with "Randomize Every
+        // Frame".)
+        let still = self.def().match_name.as_str() == "ADBE Scatter"
+            && !Params::new(self.def(), params).b(3);
+        !still && self.effect.varies_with_time(params)
     }
 
     fn layer_dependencies(&self, params: &EffectParams<'_>) -> Vec<LayerDependency> {
