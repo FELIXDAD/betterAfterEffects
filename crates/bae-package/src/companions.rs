@@ -3,6 +3,7 @@
 //! textures of an `.fbx`. They go with the model under the same relative names,
 //! in a folder of its own.
 
+use bae_model::ColdSort as _;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value as Json;
@@ -50,7 +51,7 @@ pub(crate) fn companions(path: &Path, pictures: Option<&Path>) -> Vec<PathBuf> {
                 .find(|p| p.is_file())
         })
         .collect();
-    out.sort();
+    out.cold_sort();
     out.dedup();
     out
 }

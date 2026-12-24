@@ -1,6 +1,7 @@
 //! Layer commands: `layer.create`, `layer.reorder`, `layer.duplicate`, `layer.split`,
 //! `layer.trim`, `layer.set_parent`, `layer.set_attr`.
 
+use bae_model::ColdSort as _;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use bae_anim::glam::DVec3;
@@ -746,7 +747,7 @@ pub(crate) fn apply_order(
                 (rank, i, p)
             })
             .collect();
-        desired.sort();
+        desired.cold_sort();
         for (target, (_, _, p)) in desired.into_iter().enumerate() {
             let current = tx.stage().sublayer(&id).and_then(|s| s.child_index(&p));
             if current != Some(target) {
@@ -1738,7 +1739,7 @@ pub(crate) fn delete_prims(
     }
     // Deepest first, so deleting a folder and its contents together works.
     let mut sorted: Vec<PrimPath> = paths.to_vec();
-    sorted.sort_by_key(|p| std::cmp::Reverse(p.depth()));
+    sorted.cold_sort_by_key(|p| std::cmp::Reverse(p.depth()));
     for p in sorted {
         if !tx.stage().has_prim(&p) {
             continue;

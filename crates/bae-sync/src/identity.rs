@@ -8,6 +8,7 @@
 //! prims in different versions. Differences and rollback therefore match prims by
 //! their Loro tree node ([`TreeID`]), which never changes.
 
+use bae_model::ColdSort as _;
 use bae_model::loro::TreeID;
 use bae_model::{PrimPath, PrimSpec, Sublayer};
 use rustc_hash::FxHashMap;
@@ -189,7 +190,7 @@ impl Matching {
             .filter(|(id, _)| !old.contains(*id))
             .map(|(id, n)| (n.path.depth(), id))
             .collect();
-        fresh.sort();
+        fresh.cold_sort();
         for level in fresh.chunk_by(|a, b| a.0 == b.0) {
             // This level's new nodes whose parent has a counterpart, with it.
             let level: Vec<(TreeID, &NodeInfo<'_>, Option<TreeID>)> = level

@@ -4,6 +4,7 @@
 //! search field on top. Double-click a folder to open it, a file to import it
 //! (as File ▸ Import does).
 
+use bae_model::ColdSort as _;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
@@ -134,7 +135,7 @@ impl MediaBrowserPanel {
                         .collect()
                 })
                 .unwrap_or_default();
-            list.sort_by(|a, b| {
+            list.cold_sort_by(|a, b| {
                 b.folder
                     .cmp(&a.folder)
                     .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))

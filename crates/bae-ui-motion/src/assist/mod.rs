@@ -1,5 +1,6 @@
 //! Keyframe assistant panels of the Window menu.
 
+use bae_model::ColdSort as _;
 use bae_model::{PrimPath, Time, Value};
 use bae_motion::KeyRef;
 
@@ -109,7 +110,7 @@ fn properties(keys: &[KeyRef]) -> Vec<((PrimPath, String), Vec<Time>)> {
     }
     out.retain(|(_, t)| t.len() >= 2);
     for (_, t) in &mut out {
-        t.sort();
+        t.cold_sort();
     }
     out
 }

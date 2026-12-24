@@ -1,6 +1,7 @@
 //! Timeline context menus.
 
 use crate::catalog::{self, Node};
+use bae_model::ColdSort as _;
 
 use super::*;
 
@@ -408,7 +409,7 @@ pub(crate) fn catalog_nodes(ui: &mut Ui, cx: &mut PanelContext<'_>, nodes: &'sta
                 run.push(it);
                 i += 1;
             }
-            run.sort_by(|a, b| tr(a.title).cmp(tr(b.title)));
+            run.cold_sort_by(|a, b| tr(a.title).cmp(tr(b.title)));
             for it in run {
                 catalog_item(ui, cx, it);
             }

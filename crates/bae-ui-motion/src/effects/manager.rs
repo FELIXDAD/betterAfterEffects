@@ -1,4 +1,5 @@
 //! Enabled effects are a user preference, applied before the first project opens.
+use bae_model::ColdSort as _;
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -81,7 +82,7 @@ pub fn configure(app: &mut App, packages: HashMap<String, PathBuf>) {
             }
         }
     }
-    rows.sort_by(|a, b| a.def.name.cmp(&b.def.name));
+    rows.cold_sort_by(|a, b| a.def.name.cmp(&b.def.name));
     app.insert_resource(Installed {
         rows,
         next_start: Mutex::new(disabled.clone()),
@@ -160,7 +161,7 @@ impl EffectManager {
                 _ => String::new(),
             }
         };
-        rows.sort_by(|a, b| {
+        rows.cold_sort_by(|a, b| {
             let order = if self.sort == 0 {
                 let on = |r: &InstalledEffect| !self.next.0.contains(&r.def.match_name);
                 on(a).cmp(&on(b))

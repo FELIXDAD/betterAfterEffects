@@ -8,6 +8,7 @@
 //! selected layers and sets its properties and styles in one undo step
 //! (`effect.apply_preset`).
 
+use bae_model::ColdSort as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -148,7 +149,7 @@ pub(crate) fn list(folder: &Path) -> Vec<(String, String, PathBuf)> {
     let mut out = Vec::new();
     walk(folder, "", 0, &mut out);
     // By folder, name by name, so what is inside a folder stays together.
-    out.sort_by_cached_key(|(folder, name, _)| {
+    out.cold_sort_by_cached_key(|(folder, name, _)| {
         let folder: Vec<String> = folder.split('/').map(str::to_lowercase).collect();
         (folder, name.to_lowercase())
     });

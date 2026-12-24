@@ -2,6 +2,7 @@
 //! outline is one, and a hole takes away from what the outlines around it show.
 
 use bae_model::BezierPath;
+use bae_model::ColdSort as _;
 use bae_vector::path::{reversed, to_bez_path};
 use kurbo::{ParamCurve as _, ParamCurveDeriv as _, Point, Rect, Shape as _};
 
@@ -75,7 +76,7 @@ pub(crate) fn steps(clip: &[BezierPath]) -> Vec<(BezierPath, bool)> {
     }
     let outlines: Vec<_> = clip.iter().map(Outline::of).collect();
     let mut order: Vec<_> = (0..clip.len()).collect();
-    order.sort_by(|a, b| outlines[*b].area.total_cmp(&outlines[*a].area));
+    order.cold_sort_by(|a, b| outlines[*b].area.total_cmp(&outlines[*a].area));
     let adds = |i: usize| {
         let at = outlines[i].inside?;
         Some(outlines.iter().map(|o| o.winding(at)).sum::<i32>() != 0)

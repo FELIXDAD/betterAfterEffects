@@ -13,6 +13,7 @@
 //!   decimal frames ([`crate::time`]).
 //! - What AE has no place for is left out and listed in the report.
 
+use bae_model::ColdSort as _;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
@@ -114,7 +115,7 @@ pub fn export_mapped(
         }
     }
     ex.assign(&trees, "", None);
-    ex.links.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
+    ex.links.cold_sort_by_key(|a| std::cmp::Reverse(a.0.len()));
 
     let mut doc = Interchange::new(Generator {
         name: "bae".into(),

@@ -2,6 +2,7 @@
 //! selection, playback) and turn into `bae-motion` commands. Every motion panel
 //! forwards its `on_action` here, so the shortcuts work whichever of them has focus.
 
+use bae_model::ColdSort as _;
 use std::time::{Duration, Instant};
 
 use bae_model::{LayerKind, PrimPath, Time};
@@ -5292,7 +5293,7 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
                     from.push(l);
                 }
             }
-            from.sort_by_key(|l| {
+            from.cold_sort_by_key(|l| {
                 l.as_ref()
                     .and_then(|l| s.selected_layers.iter().position(|x| x == l))
                     .unwrap_or(usize::MAX)

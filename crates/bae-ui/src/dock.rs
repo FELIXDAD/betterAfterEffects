@@ -20,6 +20,7 @@
 mod native_drag;
 mod zones;
 
+use bae_model::ColdSort as _;
 pub use native_drag::{ScreenPointer, dragging, set_pointer, translucent_window};
 
 use egui::{
@@ -3175,7 +3176,7 @@ pub fn panel_areas(ctx: &egui::Context) -> Vec<PanelArea> {
         .unwrap_or_default();
     // The main window's first, then the floating windows' (each in its
     // window's points).
-    windows.sort_by_key(|(viewport, _)| *viewport != ViewportId::ROOT);
+    windows.cold_sort_by_key(|(viewport, _)| *viewport != ViewportId::ROOT);
     windows.into_iter().flat_map(|(_, areas)| areas).collect()
 }
 

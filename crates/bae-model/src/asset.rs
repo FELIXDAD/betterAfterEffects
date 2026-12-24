@@ -9,6 +9,7 @@
 //!
 //! All stored paths use `/` separators; Windows drive letters stay (`Z:/footage`).
 
+use crate::ColdSort as _;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -707,7 +708,7 @@ fn search(
     if depth == 0 {
         return None;
     }
-    subdirs.sort();
+    subdirs.cold_sort();
     subdirs
         .into_iter()
         .find_map(|d| search(&d, depth - 1, budget, cancelled, visit))
@@ -932,7 +933,7 @@ pub fn alphabetical_frames(file: &Path) -> std::io::Result<Vec<PathBuf>> {
             paths.push(path);
         }
     }
-    paths.sort();
+    paths.cold_sort();
     Ok(paths)
 }
 

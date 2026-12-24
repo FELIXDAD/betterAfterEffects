@@ -6,6 +6,7 @@
 //! line, tests). Edits made meanwhile stay unsaved: the save says which
 //! version of each document it wrote.
 
+use bae_model::ColdSort as _;
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -944,7 +945,7 @@ impl Document {
             return;
         }
         // The list of branches first.
-        theirs.sort_by_key(|(doc, _)| *doc != DocKey::History);
+        theirs.cold_sort_by_key(|(doc, _)| *doc != DocKey::History);
         let mut guard = self.versions.lock();
         let versions = &mut *guard;
         for (doc, bytes) in theirs {

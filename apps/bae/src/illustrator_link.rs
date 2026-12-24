@@ -20,6 +20,7 @@
 //!   way, and Illustrator is to copy once more;
 //! - `progress`, `cancel`: of the paste that runs.
 
+use bae_model::ColdSort as _;
 use std::collections::BTreeMap;
 use std::io::{self, BufReader, Write as _};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
@@ -428,7 +429,7 @@ fn put_back_late(shared: &Arc<Shared>, comes: bool) {
 /// Why Illustrator could not copy: the programs that had the clipboard open the most.
 fn in_the_way(holders: &BTreeMap<String, u32>) -> String {
     let mut programs: Vec<_> = holders.iter().collect();
-    programs.sort_by_key(|(_, times)| std::cmp::Reverse(**times));
+    programs.cold_sort_by_key(|(_, times)| std::cmp::Reverse(**times));
     let names: Vec<_> = programs
         .iter()
         .take(3)

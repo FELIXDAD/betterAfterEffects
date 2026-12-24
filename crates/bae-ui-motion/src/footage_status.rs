@@ -5,6 +5,7 @@
 //! on network drives) when the project changes and every few seconds.
 
 use bae_app::Resources;
+use bae_model::ColdSort as _;
 use bae_model::asset::FolderLook;
 use bae_model::{AssetFile, PrimPath, PrimType, Stage};
 use std::collections::HashMap;
@@ -375,7 +376,7 @@ fn check(
         all
     });
     let mut elsewhere = elsewhere.into_inner().unwrap();
-    elsewhere.sort_by(|(a, _), (b, _)| a.cmp(b));
+    elsewhere.cold_sort_by(|(a, _), (b, _)| a.cmp(b));
     let resolver = &assets.locator().resolver;
     let share = (resolver.base_dir.as_deref())
         .is_some_and(|dir| !elsewhere.is_empty() && bae_platform::disk::on_network_volume(dir));

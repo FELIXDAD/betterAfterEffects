@@ -3,6 +3,7 @@
 //! menu-bar path, so it has the menu bar's action id, Chinese title and greying.
 //! Entries AE only has in context menus are listed here.
 
+use bae_model::ColdSort as _;
 use bae_ui::{PanelContext, tr};
 use egui::Ui;
 
@@ -328,7 +329,7 @@ fn native_nodes(
                 run.push(it);
                 i += 1;
             }
-            run.sort_by(|a, b| tr(a.title).cmp(tr(b.title)));
+            run.cold_sort_by(|a, b| tr(a.title).cmp(tr(b.title)));
             for it in run {
                 native_catalog_item(cx, it, menu, enabled, out);
             }

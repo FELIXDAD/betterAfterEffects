@@ -4,6 +4,7 @@
 //! clipping paths and its optional-content (layer) path. `mod.rs` groups them
 //! into Illustrator layers and clip groups.
 
+use bae_model::ColdSort as _;
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
@@ -685,7 +686,7 @@ impl<'a, 'f> Interp<'a, 'f> {
             }
             (Brush::Gradient(g), Brush::Gradient(m)) if same_extent(g, m) => {
                 let mut at: Vec<f32> = g.stops.iter().chain(&m.stops).map(|s| s.offset).collect();
-                at.sort_by(f32::total_cmp);
+                at.cold_sort_by(f32::total_cmp);
                 at.dedup_by(|a, b| (*a - *b).abs() < 1e-4);
                 let stops = at.into_iter().map(|offset| {
                     let mut color = color_at(&g.stops, offset);
@@ -936,7 +937,7 @@ impl<'a, 'f> Interp<'a, 'f> {
             .map(|t| t.clamp(t0.min(t1), t0.max(t1)))
             .collect();
         ts.extend([t0, t1]);
-        ts.sort_by(f64::total_cmp);
+        ts.cold_sort_by(f64::total_cmp);
         ts.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
         if ts.len() > 64 {
             ts = (0..64)
@@ -955,7 +956,7 @@ impl<'a, 'f> Interp<'a, 'f> {
             for pair in ends.windows(2) {
                 bend(&color_at, [pair[0], pair[1]], 3, &mut ts);
             }
-            ts.sort_by(f64::total_cmp);
+            ts.cold_sort_by(f64::total_cmp);
         }
         let mut stops: Vec<GradientStop> = ts
             .iter()
@@ -964,7 +965,7 @@ impl<'a, 'f> Interp<'a, 'f> {
                 color: color_at(t),
             })
             .collect();
-        stops.sort_by(|a, b| a.offset.total_cmp(&b.offset));
+        stops.cold_sort_by(|a, b| a.offset.total_cmp(&b.offset));
 
         if kind == 2 {
             let [x0, y0, x1, y1] = first4(&coords)?;

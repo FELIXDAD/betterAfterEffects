@@ -13,6 +13,7 @@
 //! Declarative WGSL and native effects (C ABI 1.0, see [`crate::native`]) use the
 //! effect registries. Script entries use the application command registry.
 
+use bae_model::ColdSort as _;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -297,7 +298,7 @@ impl PluginHost {
             .map(|e| e.path())
             .filter(|p| p.is_dir() && !is_hidden(p))
             .collect();
-        subdirs.sort();
+        subdirs.cold_sort();
         for sub in subdirs {
             if has_manifest(&sub) {
                 out.push(sub);
@@ -307,7 +308,7 @@ impl PluginHost {
                     .map(|e| e.path())
                     .filter(|p| p.is_dir() && !is_hidden(p) && has_manifest(p))
                     .collect();
-                v.sort();
+                v.cold_sort();
                 out.extend(v);
             }
         }
