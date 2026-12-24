@@ -36,7 +36,10 @@ def indexed(entries, key):
 
 def run(binary, home, *args, data=b""):
     env = dict(os.environ, BAE_HOME=str(home), NO_COLOR="1")
-    process = subprocess.run([binary, "--safe-mode", *args], env=env, input=data,
+    # Clap derives Usage from argv[0]. Keep it fixed without moving either
+    # release from its own helper, notices and shader directory.
+    name = "bae.exe" if os.name == "nt" else "bae"
+    process = subprocess.run([name, "--safe-mode", *args], executable=str(binary), env=env, input=data,
                              capture_output=True, timeout=180, cwd=home)
     if process.returncode:
         raise ValueError(f"{args[0]} exit {process.returncode}")

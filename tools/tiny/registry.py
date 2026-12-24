@@ -9,8 +9,11 @@ import tempfile
 
 
 def digest(binary):
+    hasher = hashlib.sha256()
     with binary.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
 
 
 def sidecar(binary):

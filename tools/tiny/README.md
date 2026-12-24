@@ -1,6 +1,6 @@
 # 体积实验的对比工具
 
-在同一台测试机器上比较两个同平台、同架构的发布程序。Python 3.11 或更新版本即可。只在有渲染条件的机器上运行，Windows 可用 GitHub 托管机。
+在同一台测试机器上比较两个同平台、同架构的发布程序。比较工具需要 Python 3.9 或更新版本。只在有渲染条件的机器上运行，Windows 可用 GitHub 托管机。
 
 ```text
 python tools/tiny/compare.py base/bae.exe candidate/bae.exe
