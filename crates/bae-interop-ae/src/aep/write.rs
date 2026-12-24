@@ -1510,6 +1510,13 @@ fn wave_format(path: &str) -> Result<(u32, u16)> {
     })
 }
 
+/// Whether AE's record of a file named `file` says if it has alpha: an image or a movie
+/// of a kind that may have none.
+pub(super) fn may_be_opaque(file: &str) -> bool {
+    let ext = extension(file).unwrap_or("").to_ascii_lowercase();
+    Importer::of(&ext).is_some_and(|i| i.alpha == 3)
+}
+
 /// Whether AE takes a file named `file` for premultiplied at first.
 pub(super) fn premultiplied(file: &str) -> bool {
     let ext = extension(file).unwrap_or("").to_ascii_lowercase();
@@ -1961,8 +1968,13 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
                     }
                 }
             }
-            Some("straight") if importer.alpha == 1 => (s[69], s[73]) = (0, 0),
+            // (BAE says so of every file that has alpha: with the 3 of a file without, AE
+            // 26.2.1 shows it opaque.)
+            Some("straight") => (s[69], s[73]) = (0, 0),
             _ => {}
+        }
+        if explicit.is_some() && s[63] == 24 {
+            s[63] = 32;
         }
         if flag(t, "ae:invertAlpha", false) {
             s[69] |= 2;
