@@ -13,6 +13,7 @@ use serde_json::json;
 
 use super::view3d::{View3d, ViewCamera};
 use crate::common;
+use crate::why;
 
 /// Catalog action ids.
 pub(crate) mod ids {
@@ -144,6 +145,7 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>) -> bool {
     match view {
         View3d::Active => {
             let Some((i, layer)) = ev.camera.and_then(|i| Some((i, ev.layers.get(i)?))) else {
+                why::say(cx, &inv.id, why::NO_CAMERA);
                 return true;
             };
             let Some(cam) = layer.camera else {

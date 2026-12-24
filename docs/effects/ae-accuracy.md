@@ -5,6 +5,7 @@
 ## 怎么统计的
 
 - AE 的列表：在 AE 26.2 里用脚本读 `app.effects`，去掉没有类别的条目（那些是动画预设）和隐藏的 `_Obsolete` 类别。
+- 清单共 303 行：AE 效果菜单里的 299 个，加上菜单里不列、旧工程会用到的 4 个（CC PS Classic、CC PS LE Classic、CC Time Blend、CC Time Blend FX）。状态按每一行写的算：写明一致，或者写出来的最大差都不超过 2，记为一致。
 - BAE 的列表：`bae_effects::catalog()`。
 - 对照数字来自 `crates/bae-effects/tests/ae` 的 AE 参考图（923 张）。每个用例记录允许的最大差和平均差（8 位色阶），表里取该效果所有用例中最大的。最大差不超过 2 记为一致。
 - CC 开头的效果（2026-12-22）：同一个 `.aep`，每个效果两组参数（默认、改过前三个数值），480×270，第 1 秒，AE 用软件渲染，和 BAE 自带的、BAE 走 AE 插件的各比一次；表里取两组中差得多的。底图本身就差 0.85，所以平均差在 1 左右就是一致。毫秒数是画面每帧都在变时、1080p、默认参数、两个插件进程同时算的平均值，量的时候机器在忙别的，插件的偏大。
@@ -14,10 +15,10 @@
 
 | 状态 | 个数 |
 |---|---:|
-| 有对照，一致（最大差 ≤ 2） | 59 |
-| 有对照，有偏差 | 59 |
-| 有实现，没对照过 | 174 |
-| BAE 没有 | 7 |
+| 和 AE 对照过，一致（最大差 ≤ 2） | 74 |
+| 和 AE 对照过，还有偏差，或者是随机的、只能比统计 | 142 |
+| 有实现，没对照过 | 81 |
+| BAE 没有 | 4 |
 
 ## 修复顺序
 
@@ -72,7 +73,7 @@ Checkbox Control（960）和 Slider Control（342）只有参数，已一致。
 
 之后：IDentifier（AE 的选择记录要在界面里选一次才能知道格式）→ CycoreFX 其余效果 → 其余有偏差和没对照过的效果。
 
-BAE 没有的 7 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓；其余 4 个按常用程度依次补上：Camera-Shake Deblur、PS Arbitrary Map、Reshape、Smear。
+BAE 没有的 4 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓；Camera-Shake Deblur 还没做。
 
 ## 清单
 

@@ -11,7 +11,7 @@ use crate::compose::PrimView;
 use crate::error::{ModelError, Result};
 use crate::event::{Change, EditNote, EventOrigin, StageEvent};
 use crate::ids::{AuthorId, SublayerId};
-use crate::kept::Kept;
+use crate::kept::{Ids, Kept};
 use crate::op::{Edit, Op};
 use crate::path::PrimPath;
 use crate::prim::{PrimSpec, PrimType, Specifier};
@@ -108,12 +108,15 @@ pub struct Stage {
     /// Same-project references `(referencing prim, target prim)`, rebuilt lazily
     /// after structural changes; used to report changes at referencing paths.
     pub(crate) ref_index: Option<Vec<(PrimPath, PrimPath)>>,
-    /// Edits so far that may have changed which prims there are, what they
-    /// are or their AE ids ([`changes_numbers`]), also mid-step.
-    pub(crate) structure: u64,
-    /// `structure` when the last step was done.
+    /// Steps so far that may have changed which prims there are, what they
+    /// are or their AE ids ([`changes_numbers`]).
     pub(crate) settled: u64,
+    /// What the step under way changed of that.
+    pub(crate) step: Vec<Change>,
     pub(crate) kept: std::sync::Mutex<Kept>,
+    /// New layers get their numbers from a look at the whole project, to compare with.
+    #[cfg(test)]
+    pub(crate) looks_anew: bool,
     edit_target: SublayerId,
     undo: FxHashMap<AuthorId, Vec<UndoEntry>>,
     redo: FxHashMap<AuthorId, Vec<UndoEntry>>,
@@ -283,9 +286,11 @@ impl Stage {
             in_step: false,
             externals: FxHashMap::default(),
             ref_index: None,
-            structure: 0,
             settled: 0,
+            step: Vec::new(),
             kept: Default::default(),
+            #[cfg(test)]
+            looks_anew: false,
         })
     }
 
@@ -736,13 +741,17 @@ impl Stage {
                 let Transaction {
                     inverse, touched, ..
                 } = tx;
+                let mut back = std::mem::take(&mut self.step);
                 for (sublayer, edit) in inverse.into_iter().rev() {
-                    if let Some(layer) = self.sublayers.get_mut(&sublayer) {
-                        let _ = layer.revert(&edit, None);
+                    if let Some(layer) = self.sublayers.get_mut(&sublayer)
+                        && let Ok((_, changed)) = layer.revert(&edit, None)
+                    {
+                        back.extend(changed);
                     }
                 }
-                self.structure += 1;
-                self.settled = self.structure;
+                if !back.is_empty() {
+                    self.keep_up(&back);
+                }
                 self.ref_index = None;
                 if !self.previewing {
                     self.commit_layers(&touched, author, &format!("rollback: {label}"), &[]);
@@ -1164,8 +1173,34 @@ impl Stage {
         true
     }
 
+    /// The largest id of the prims not at or below `created` and which of `new`, those that are,
+    /// have one of theirs, from a look at the whole project.
+    #[cfg(test)]
+    fn others_anew(&self, created: &[PrimPath], new: &[PrimPath]) -> (i64, Vec<bool>) {
+        let numbered = (self.traverse().into_iter())
+            .filter(|p| self.prim(p).is_some_and(|v| self.numbered(p, &v)));
+        let (found, old): (Vec<_>, Vec<_>) =
+            numbered.partition(|p| created.iter().any(|c| c.is_prefix_of(p)));
+        assert_eq!(found, new);
+        let id = |p: &PrimPath| match self.prim(p)?.value(AE_ID) {
+            Some(Value::Int(id)) if *id > 0 => Some(*id),
+            _ => None,
+        };
+        // (With one that two have, the second shows the next after the largest.)
+        let own = |p: &&PrimPath| self.sublayers().any(|s| s.node_id(p).is_some());
+        let ids: Vec<i64> = old.iter().filter(own).filter_map(id).collect();
+        let used: FxHashSet<i64> = ids.iter().copied().collect();
+        let last = used
+            .iter()
+            .max()
+            .map_or(0, |last| last + (ids.len() - used.len()) as i64);
+        let taken = |p: &PrimPath| id(p).is_some_and(|id| used.contains(&id));
+        let taken = new.iter().map(taken).collect();
+        (last, taken)
+    }
+
     /// What gets a number of prim `top` and what is in it, in [`Stage::traverse`]'s order.
-    fn numbered_in(&self, top: &PrimPath) -> Vec<PrimPath> {
+    pub(crate) fn numbered_in(&self, top: &PrimPath) -> Vec<PrimPath> {
         let mut out = Vec::new();
         // The layer or comp looked at last. In one of them only layers have a number; most of
         // what there is is the contents of layers.
@@ -1209,16 +1244,15 @@ impl Transaction<'_> {
             })
             .collect();
         let stage = &*self.stage;
-        let made: rustc_hash::FxHashSet<&str> = created.iter().map(PrimPath::as_str).collect();
-        // (`made` without what is in another of them.)
-        let tops = created.iter().filter(|p| {
+        let made: FxHashMap<&str, &PrimPath> = created.iter().map(|p| (p.as_str(), p)).collect();
+        // Those not in another of them. Most of what steps make has no number, like the contents
+        // of a layer.
+        let tops = made.values().copied().filter(|p| {
             let mut above = p.self_and_ancestors().skip(1);
-            !above.any(|a| made.contains(a))
+            !above.any(|a| made.contains_key(a)) && !stage.numbered_in(p).is_empty()
         });
         let tops: Vec<&PrimPath> = tops.collect();
-        // Most of what steps make has no number, like the contents of a layer: nothing to look
-        // for in the rest of the project then.
-        if !tops.iter().any(|p| !stage.numbered_in(p).is_empty()) {
+        if tops.is_empty() {
             return Ok(());
         }
         let id_of = |p: &PrimPath| {
@@ -1238,63 +1272,33 @@ impl Transaction<'_> {
                 .get(&self.target)
                 .is_some_and(|s| s.node_id(p).is_some())
         };
-        // Layers that come into one comp without a number get those after the largest, which is
-        // known from before the step: a large paste in many of them does not look at all the
-        // others each time.
-        let only_adds = (self.changes.iter().filter(|c| changes_numbers(c)))
-            .all(|c| c.path().self_and_ancestors().any(|a| made.contains(a)));
-        let parent = tops[0].parent();
-        if only_adds
-            && !stage.may_refer()
-            && tops.iter().all(|p| p.parent() == parent)
-            && let Some(ids) = stage.settled_ae_ids()
-        {
-            let siblings = parent.map_or(Vec::new(), |p| stage.children(&p));
-            let new: Vec<PrimPath> = (siblings.iter())
-                .filter(|p| made.contains(p.as_str()))
-                .flat_map(|p| stage.numbered_in(p))
-                .collect();
-            if new.iter().all(|p| id_of(p).is_none()) {
-                let last = ids.values().copied().max().unwrap_or(0);
-                let assign: Vec<_> = new.into_iter().filter(here).zip(last + 1..).collect();
-                return self.number(assign);
-            }
-        }
-        let numbered: Vec<PrimPath> = stage
-            .traverse()
-            .into_iter()
-            .filter(|p| stage.prim(p).is_some_and(|v| stage.numbered(p, &v)))
-            .collect();
-        let (new, old): (Vec<_>, Vec<_>) = numbered
-            .into_iter()
-            .partition(|p| created.iter().any(|c| c == p || c.is_ancestor_of(p)));
-        if new.is_empty() {
-            return Ok(());
-        }
-        // Not cached: the step's own edits are half applied.
-        let resolved = stage.resolve_ae_ids();
-        let mut used: rustc_hash::FxHashSet<i64> = old
-            .iter()
-            .filter_map(|p| resolved.get(p).copied())
-            .collect();
-        let mut next = used.iter().copied().max().unwrap_or(0);
+        // The new ones, the largest id of the others and which of the new ones have one of theirs:
+        // a copy, whichever of the two Loro takes for the older. Only at what this step changed:
+        // of many steps that add layers each costs what it adds, however many there are.
+        let new = stage.numbered_under(&tops);
+        let others = |ids: &Ids| {
+            let is_new: FxHashSet<&PrimPath> = new.iter().collect();
+            let taken = |p: &PrimPath| id_of(p).is_some_and(|id| ids.others_have(id, &is_new));
+            let taken: Vec<bool> = new.iter().map(taken).collect();
+            (ids.last_without(&is_new), taken)
+        };
+        let others = stage.ask_ids(others);
+        #[cfg(test)]
+        let others = match stage.looks_anew {
+            true => stage.others_anew(&created, &new),
+            false => others,
+        };
+        let (mut next, taken) = others;
+        let mut used = FxHashSet::default();
         let mut assign = Vec::new();
-        for path in new {
+        for (path, taken) in new.into_iter().zip(taken) {
             match id_of(&path) {
-                Some(id) if used.insert(id) => next = next.max(id),
+                Some(id) if !taken && used.insert(id) => next = next.max(id),
                 _ if here(&path) => assign.push(path),
                 _ => {}
             }
         }
         self.number(assign.into_iter().zip(next + 1..).collect())
-    }
-
-    /// Has the ids others have known from now on ([`Stage::ae_ids`]), at the start of one of many
-    /// steps that add layers: each costs what it adds then.
-    pub fn keep_ae_ids(&self) {
-        if self.changes.is_empty() {
-            self.stage.ae_ids();
-        }
     }
 
     fn number(&mut self, assign: Vec<(PrimPath, i64)>) -> Result<()> {
@@ -1743,9 +1747,7 @@ impl Transaction<'_> {
             .get_mut(sublayer)
             .ok_or_else(|| ModelError::UnknownSublayer(sublayer.clone()))?;
         let (revert, changes) = layer.apply_edit(&op)?;
-        if changes.iter().any(changes_numbers) {
-            self.stage.structure += 1;
-        }
+        self.stage.note_change(&changes);
         self.inverse.push((sublayer.clone(), revert));
         self.changes.extend(changes);
         if !self.touched.contains(sublayer) {
@@ -1774,8 +1776,7 @@ impl Transaction<'_> {
         }
         let id = match self.next_ae_id {
             Some(id) => id,
-            // Not cached: the step's own edits are half applied.
-            None => stage.resolve_ae_ids().values().max().map_or(1, |m| m + 1),
+            None => stage.ask_ids(Ids::last) + 1,
         };
         self.next_ae_id = Some(id + 1);
         self.apply(Op::SetValue {

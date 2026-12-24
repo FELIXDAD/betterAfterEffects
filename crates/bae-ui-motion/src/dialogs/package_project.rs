@@ -460,7 +460,13 @@ impl PackageProjectDialog {
                     return false;
                 }
                 Err(mpsc::TryRecvError::Empty) => return true,
-                Err(mpsc::TryRecvError::Disconnected) => return self.packaging.is_none(),
+                Err(mpsc::TryRecvError::Disconnected) if self.packaging.is_some() => return false,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    // (Without its worker it would wait for ever.)
+                    let failed = || Err(tr(FAILED).to_owned());
+                    self.summary.get_or_insert_with(failed);
+                    return true;
+                }
             }
         }
     }
