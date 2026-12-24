@@ -2008,6 +2008,7 @@ impl MediaLibrary {
         };
         next.store(0, Ordering::Relaxed);
         at_once(&|| {
+            crate::timing::for_later();
             while let Some((soon, request, file, key)) =
                 pictures.get(next.fetch_add(1, Ordering::Relaxed))
             {
@@ -2892,7 +2893,11 @@ fn decode_locked(
         key.source,
         request.index,
         request.downscale.max(1),
-        if session.speculative.load(Ordering::Relaxed) == request.index { "ahead" } else { "wanted" },
+        if crate::timing::is_for_later() || session.speculative.load(Ordering::Relaxed) == request.index {
+            "ahead"
+        } else {
+            "wanted"
+        },
         ms(steps.read),
         ms(steps.stages[0]),
         steps.threads,
