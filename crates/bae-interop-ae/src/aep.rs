@@ -22,6 +22,7 @@
 //! parameter values and keyframes, layer parameters, expressions) and paint
 //! strokes. What is not read yet (gradient midpoints, other effects' custom data …) is listed in the report, never guessed.
 
+use bae_model::ColdSort as _;
 use std::collections::{HashMap, HashSet};
 
 use bae_model::gradient::{GradientColors, MIDPOINT_RANGE};
@@ -2266,7 +2267,7 @@ fn controllers(comp: &Chunk<'_>) -> Vec<Controller> {
                     .collect()
             })
             .unwrap_or_default();
-        steps.sort_by_key(|(k, _, _)| *k);
+        steps.cold_sort_by_key(|(k, _, _)| *k);
         out.push(Controller {
             uuid,
             name,
@@ -3236,8 +3237,8 @@ fn gradient(xml: &str) -> Option<GradientColors> {
         .into_iter()
         .filter(|a| a.len() >= 3)
         .collect();
-    colors.sort_by(|a, b| a[0].total_cmp(&b[0]));
-    alphas.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    colors.cold_sort_by(|a, b| a[0].total_cmp(&b[0]));
+    alphas.cold_sort_by(|a, b| a[0].total_cmp(&b[0]));
     let mid = |m: f64| m.clamp(MIDPOINT_RANGE.0, MIDPOINT_RANGE.1);
     let gaps = |n: usize| n.saturating_sub(1);
     Some(GradientColors {

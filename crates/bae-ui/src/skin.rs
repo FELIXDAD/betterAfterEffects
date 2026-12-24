@@ -19,6 +19,7 @@
 //! the same format: Preferences keeps them, and Import / Export reads and
 //! writes one file.
 
+use bae_model::ColdSort as _;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
@@ -584,7 +585,7 @@ pub fn all(prefs: &bae_prefs::Preferences) -> Vec<Skin> {
         .custom_skins()
         .filter_map(|(id, v)| Skin::from_json(id, v).ok())
         .collect();
-    custom.sort_by_key(|s| s.name.to_lowercase());
+    custom.cold_sort_by_key(|s| s.name.to_lowercase());
     presets().iter().cloned().chain(custom).collect()
 }
 

@@ -9,6 +9,7 @@ use super::super::puppet::{self as read, DENSITY, EXPANSION, MESHES, OUTLINES, T
 use super::effects::{FLOAT_SLIDER, POINT_3D};
 use super::*;
 use bae_anim::puppet::{Mesh, legacy_meshes_of_ae, mesh_of, reach};
+use bae_model::ColdSort as _;
 use bae_model::{EffectParamDef, ParamKind};
 use glam::DVec2;
 use std::sync::LazyLock;
@@ -480,7 +481,7 @@ fn makeshift<'a>(
         pins.iter()
             .position(|p| on.iter().any(|o| std::ptr::eq(*p, *o)))
     };
-    on.sort_by_key(|(_, on)| first(on));
+    on.cold_sort_by_key(|(_, on)| first(on));
     on.into_iter()
         .map(|(outline, pins)| {
             let ([left, top], [right, bottom]) = bounds(outline);

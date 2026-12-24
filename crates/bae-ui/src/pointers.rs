@@ -13,6 +13,7 @@
 //! [`PointerAt::Control`] names a control by its accessible name: where an
 //! agent will point at, and later click, a control no command reaches.
 
+use bae_model::ColdSort as _;
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
@@ -95,7 +96,7 @@ impl Pointers {
     pub fn all(&self) -> Vec<Pointer> {
         let all = self.0.read().unwrap();
         let mut sources: Vec<&String> = all.keys().collect();
-        sources.sort();
+        sources.cold_sort();
         sources
             .into_iter()
             .flat_map(|s| all[s].iter().cloned())
@@ -228,7 +229,7 @@ impl Trail {
                 }
             })
             .collect();
-        out.sort_by(|a, b| a.id.cmp(&b.id));
+        out.cold_sort_by(|a, b| a.id.cmp(&b.id));
         (out, busy)
     }
 }

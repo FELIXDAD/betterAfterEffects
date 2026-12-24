@@ -4,6 +4,7 @@ use super::super::{
 };
 use super::*;
 use crate::export::{GRAD_COLORS, GRAD_OPACITY_STOPS, GRAD_STOPS};
+use bae_model::ColdSort as _;
 use bae_model::gradient::GradientColors;
 use bae_model::{Keyframe, Time};
 
@@ -152,7 +153,7 @@ fn curves_data(n: &[f64]) -> Option<Vec<u8>> {
             if p.is_empty() {
                 *p = straight();
             }
-            p.sort_by(|a, b| a[0].total_cmp(&b[0]));
+            p.cold_sort_by(|a, b| a[0].total_cmp(&b[0]));
             p.dedup_by(|a, b| a[0] == b[0]);
             if !(2..=16).contains(&p.len()) {
                 return None;
@@ -494,7 +495,7 @@ impl Chunks {
             .iter()
             .map(|m| Ok((timing.local(time(m, "time", 0.))?, m)))
             .collect::<Result<Vec<_>>>()?;
-        markers.sort_by_key(|&(ticks, _)| ticks as i32);
+        markers.cold_sort_by_key(|&(ticks, _)| ticks as i32);
         let mut keys = Self::default();
         let mut times = vec![];
         for (ticks, m) in markers {
@@ -748,7 +749,7 @@ impl Chunks {
         let mut attrs: Vec<_> = t.spec.attrs.iter().collect();
         // A stroke's dashes in the order AE adds them (Dash, Gap, Dash 2 …).
         if prefix == [DASHES] {
-            attrs.sort_by_key(|(k, _)| {
+            attrs.cold_sort_by_key(|(k, _)| {
                 let path = names::decode(k).unwrap_or_default();
                 let mn = path.last().map_or("", |s| s.match_name.as_str());
                 DASH_ORDER.iter().position(|d| mn.ends_with(d))

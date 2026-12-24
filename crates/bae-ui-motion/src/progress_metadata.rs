@@ -6,6 +6,7 @@
 //!   (footage: file, kind, size, dates, dimensions, rate, duration; comps:
 //!   their settings), filtered by the search field like AE's panel.
 
+use bae_model::ColdSort as _;
 use bae_model::{FrameRate, PrimPath, Stage, Time, Value};
 use bae_ui::dialog::{self, Outcome};
 use bae_ui::theme::{self, color};
@@ -242,7 +243,7 @@ pub(crate) fn xmp_markers(xml: &str) -> Vec<bae_motion::FootageMarker> {
             });
         }
     }
-    out.sort_by_key(|m| m.time);
+    out.cold_sort_by_key(|m| m.time);
     out
 }
 

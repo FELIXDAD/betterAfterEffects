@@ -8,6 +8,7 @@
 //! AE (`shot_[0001-0024].png`); a dropped folder keeps its structure. Files no
 //! format can read are reported in an alert, like AE's import error.
 
+use bae_model::ColdSort as _;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -463,7 +464,7 @@ fn probe_dir(
         .map(|e| e.path())
         .filter(|p| !file_name(p).starts_with('.'))
         .collect();
-    subdirs.sort();
+    subdirs.cold_sort();
     for sub in subdirs {
         probe_dir(
             &sub,

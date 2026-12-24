@@ -3,6 +3,7 @@
 //! panel only claims its area; the shell (`shell::cep_views`) shows the
 //! extension's page there in the system WebView and answers the page.
 
+use bae_model::ColdSort as _;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -307,7 +308,7 @@ pub fn install(app: &mut AppBuilder) {
     let mut modals = HashMap::new();
     // Window ▸ Extensions lists those with a menu name by name, as AE does;
     // the others open from a page (`requestOpenExtension`).
-    panels_found.sort_by_key(|(_, _, e)| e.menu.as_deref().unwrap_or_default().to_lowercase());
+    panels_found.cold_sort_by_key(|(_, _, e)| e.menu.as_deref().unwrap_or_default().to_lowercase());
     for (order, (bundle, trust, extension)) in panels_found.into_iter().enumerate() {
         let key = key_of(&extension.id);
         let title = extension

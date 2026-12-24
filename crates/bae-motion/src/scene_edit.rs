@@ -3,6 +3,7 @@
 //! step: at each detected cut a layer marker, and/or the layer split there,
 //! each piece optionally pre-composed into a "Scene Edit Detection" folder.
 
+use bae_model::ColdSort as _;
 use bae_model::{Command, CommandError, PrimPath, Time, Transaction};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -55,7 +56,7 @@ impl Command for ApplySceneEdits {
             timing.in_point.max(timing.out_point),
         );
         let mut times: Vec<Time> = p.times.into_iter().filter(|t| a < *t && *t < b).collect();
-        times.sort();
+        times.cold_sort();
         times.dedup();
         let mut pieces = vec![layer.clone()];
         if p.split {

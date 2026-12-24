@@ -5,6 +5,7 @@
 //! `BAE_PLAY_FOOTAGE=<folder>`, a 4K comp of `BAE_PLAY_FPS` (240) with the
 //! first `BAE_PLAY_STREAMS` (10) movies of that folder side by side.
 
+use bae_model::ColdSort as _;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -182,7 +183,7 @@ fn build(document: &mut Document, folder: PathBuf) -> Result<PrimPath, String> {
             ["mp4", "mov", "mxf"].contains(&extension.to_ascii_lowercase().as_str())
         })
         .collect();
-    files.sort();
+    files.cold_sort();
     files.truncate(count);
     let mut run = |id: &str, params: Value| {
         let (outcome, output) = document.run_with_output(&Invocation::with_params(id, params));

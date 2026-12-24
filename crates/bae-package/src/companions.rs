@@ -2,6 +2,7 @@
 //! `.gltf`, the material libraries of an `.obj` and their textures. They go
 //! with the model under the same relative names, in a folder of its own.
 
+use bae_model::ColdSort as _;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value as Json;
@@ -29,7 +30,7 @@ pub(crate) fn companions(path: &Path) -> Vec<PathBuf> {
         .map(|n| dir.join(n))
         .filter(|p| p.is_file())
         .collect();
-    out.sort();
+    out.cold_sort();
     out.dedup();
     out
 }

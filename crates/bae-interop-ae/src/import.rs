@@ -19,6 +19,7 @@
 //!
 //! What did not map is listed in the [`ImportReport`].
 
+use bae_model::ColdSort as _;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
@@ -186,7 +187,7 @@ pub fn plan_import(
     ctx.moved = placed.iter().map(|(a, b)| (a.clone(), b.clone())).collect();
     // Longest old prefixes first, so a reference resolves to the deepest item.
     ctx.moved
-        .sort_by_key(|(from, _)| std::cmp::Reverse(from.depth()));
+        .cold_sort_by_key(|(from, _)| std::cmp::Reverse(from.depth()));
 
     // Build each item's new tree and hang it under its new parent.
     let mut built: BTreeMap<PrimPath, PrimTree> = BTreeMap::new();
@@ -244,7 +245,7 @@ pub fn plan_import(
     }
     // Deepest first: children are complete before their folder is attached.
     let mut paths: Vec<PrimPath> = built.keys().cloned().collect();
-    paths.sort_by_key(|p| std::cmp::Reverse(p.depth()));
+    paths.cold_sort_by_key(|p| std::cmp::Reverse(p.depth()));
     for p in paths {
         let t = built.remove(&p).expect("listed");
         let parent = p.parent().expect("items are below the top folder");
@@ -395,7 +396,7 @@ fn sort_items(t: &mut PrimTree) {
             .unwrap_or(&c.name)
             .to_lowercase()
     };
-    t.children.sort_by_key(|c| (!is_folder(c), label(c)));
+    t.children.cold_sort_by_key(|c| (!is_folder(c), label(c)));
     for c in &mut t.children {
         if is_folder(c) {
             sort_items(c);

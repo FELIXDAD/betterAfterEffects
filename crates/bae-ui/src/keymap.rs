@@ -10,6 +10,7 @@
 //! `Cmd` is the platform command key (⌘ on macOS, Ctrl on Windows); `Ctrl` is the
 //! macOS Control key (on Windows it means the same as `Cmd`).
 
+use bae_model::ColdSort as _;
 use std::fmt;
 
 use egui::{Key, Modifiers};
@@ -449,7 +450,7 @@ impl Keymap {
             .iter()
             .filter(|b| b.action == action && b.params.is_null())
             .collect();
-        list.sort_by_key(|b| b.when.is_some());
+        list.cold_sort_by_key(|b| b.when.is_some());
         list.into_iter().map(|b| &b.chord)
     }
 

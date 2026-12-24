@@ -7,6 +7,7 @@
 //! pre-comps recursively — count. A reference is an `asset_ref` / `prim_ref` value,
 //! static or keyframed, in the winning opinion of an attribute.
 
+use bae_model::ColdSort as _;
 use std::collections::{BTreeMap, HashSet};
 
 use bae_model::{AssetFile, AttrSpec, PrimPath, PrimType, PrimView, Stage, Value};
@@ -264,7 +265,7 @@ pub fn collect(stage: &Stage, options: &CollectOptions) -> Inventory {
         }
     }
 
-    external.sort();
+    external.cold_sort();
     Inventory {
         assets,
         fonts: fonts

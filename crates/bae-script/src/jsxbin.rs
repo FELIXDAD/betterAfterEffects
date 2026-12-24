@@ -36,6 +36,7 @@
 
 pub use bae_extendscript::jsxbin::is_jsxbin;
 use bae_extendscript::jsxbin::{LineInfo, Lit, Node, PARAMETER, Signature};
+use bae_model::ColdSort as _;
 
 /// Nodes nested deeper than this are refused (the printer recurses).
 const MAX_DEPTH: usize = 1500;
@@ -672,7 +673,7 @@ impl Printer {
             .iter()
             .filter(|(_, i)| i & 0xF000_0000 == PARAMETER)
             .collect();
-        params.sort_by_key(|(_, i)| *i);
+        params.cold_sort_by_key(|(_, i)| *i);
         for (i, (name, _)) in params.iter().enumerate() {
             if i > 0 {
                 self.w(", ");
@@ -718,7 +719,7 @@ impl Printer {
 
     fn statements(&mut self, items: &[Node]) -> R<()> {
         let mut order: Vec<&Node> = items.iter().collect();
-        order.sort_by_key(|n| n.line().map_or(0, |l| l.line));
+        order.cold_sort_by_key(|n| n.line().map_or(0, |l| l.line));
         for item in order {
             self.statement(item)?;
         }

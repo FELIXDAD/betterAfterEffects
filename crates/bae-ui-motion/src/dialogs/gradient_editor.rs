@@ -11,6 +11,7 @@
 //! edit; OK sets every target in one undo step (a keyframe where Colors is
 //! animated), Cancel drops it.
 
+use bae_model::ColdSort as _;
 use bae_model::gradient::{GradientColors, MIDPOINT_RANGE};
 use bae_model::{PrimPath, PrimType, Stage, Time, Value};
 use bae_motion::query;
@@ -130,7 +131,7 @@ fn locations<T>(stops: &[(f64, T)]) -> Vec<f64> {
 /// Sort `stops` by location; returns where the stop at `i` went.
 fn resort<T: Copy>(stops: &mut [(f64, T)], i: usize) -> usize {
     let mut order: Vec<usize> = (0..stops.len()).collect();
-    order.sort_by(|a, b| stops[*a].0.total_cmp(&stops[*b].0));
+    order.cold_sort_by(|a, b| stops[*a].0.total_cmp(&stops[*b].0));
     let copy = stops.to_vec();
     for (k, o) in order.iter().enumerate() {
         stops[k] = copy[*o];
