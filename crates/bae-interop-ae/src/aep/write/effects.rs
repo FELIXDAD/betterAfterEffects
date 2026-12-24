@@ -9,7 +9,7 @@
 //! defaults. Like AE, only the parameters that are set get a stream (and
 //! the group and button rows, always); AE takes the others' defaults.
 
-use super::super::{paint, puppet};
+use super::super::{paint, puppet, shown};
 use super::ae_params::{AE_PARAMS, KINDS};
 use super::definitions::{Definition, Definitions};
 use super::streams::mask_id;
@@ -266,19 +266,6 @@ pub(super) fn param_name(mn: &str, id: u32) -> String {
     match own.iter().find(|(_, n)| *n as u32 == id) {
         Some((name, _)) => (*name).to_owned(),
         None => format!("{mn}-{id:04}"),
-    }
-}
-
-/// Controls that show the effect's data: Hue/Saturation's Hue, Saturation
-/// and Lightness (the slot Channel Control selects) and Levels' Input,
-/// Gamma and Output (the channel Channel selects). AE keeps the values in
-/// the data and counts a stream for them as set
-/// (`super::super::hue_saturation_shown`, `levels_shown`).
-pub(super) fn shown(mn: &str, id: u32) -> bool {
-    match mn {
-        "ADBE HUE SATURATION" => (4..=6).contains(&id),
-        "ADBE Easy Levels2" => (3..=7).contains(&id),
-        _ => false,
     }
 }
 
@@ -624,8 +611,14 @@ impl Chunks {
             .map(ae_name)
             .ok_or_else(|| format_error("missing effect match name"))?;
         let Definition { def, part } = defs.of(effect);
-        let params = plan(effect, mn, def.as_deref())
+        let mut params = plan(effect, mn, def.as_deref())
             .map_err(|e| format_error(format!("effect {mn}: {e:?}")))?;
+        let data = (def.as_deref()).and_then(|def| shown::data(mn, &effect.spec, def));
+        if let (Some(data), Some(c)) = (&data, shown::controls(mn))
+            && let Some(p) = params.iter_mut().find(|p| p.id == c.data)
+        {
+            p.attr = Some(data);
+        }
         // Not renamed: AE shows the effect's name in its own language; AE
         // keeps the name it showed in `fnam`. One an expression names is
         // written as a name of its own: AE 26.2.1 in Chinese turns off
@@ -728,11 +721,12 @@ impl Chunks {
                 LAYER | PATH => {}
                 kind => {
                     // Like AE: no stream for a value at its default,
-                    // nor for one shown from the effect's data.
+                    // nor for one shown from the effect's data
+                    // (`shown::data` has it).
                     if let Some(a) = p
                         .attr
                         .filter(|a| defaults || !at_default(a, p.def, [size[0], size[1]]))
-                        .filter(|_| !shown(mn, p.id))
+                        .filter(|_| !shown::is_shown(mn, p.id))
                     {
                         let a = as_kind(a, kind, p.def);
                         // The slider's, not the valid one.

@@ -145,10 +145,18 @@ fn pattern_overlay(attr: &str) -> bool {
     kept_styles(attr) && pattern.is_some_and(|s| s.match_name == "patternFill/enabled")
 }
 
-/// Whether attribute `k` of effect `mn` is a parameter with a value that
-/// cannot be written: `true` when it is the effect's own data.
-pub(super) fn parameter_problem(mn: &str, k: &str, a: &bae_model::AttrSpec) -> Option<bool> {
+/// Whether attribute `k` of `effect` (its match name `mn`) is a parameter with a
+/// value that cannot be written: `true` when it is the effect's own data.
+pub(super) fn parameter_problem(
+    effect: &PrimTree,
+    mn: &str,
+    k: &str,
+    a: &bae_model::AttrSpec,
+) -> Option<bool> {
     let id = k.strip_prefix("param:")?;
+    if crate::aep::shown::animated(mn, &effect.spec, k) {
+        return Some(false);
+    }
     // Its outlines and meshes, in whichever form: the effect's group has them
     // (`super::puppet`).
     if mn == crate::aep::puppet::EFFECT && matches!(id, "0006" | "0007") {
@@ -264,7 +272,7 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &Definition
                     }
                 }
                 for (k, a) in &effect.spec.attrs {
-                    match parameter_problem(mn, k, a) {
+                    match parameter_problem(effect, mn, k, a) {
                         Some(true) => push(&here, Unwritable::EffectData(label.to_owned())),
                         Some(false) => push(&here, Unwritable::EffectParameter(label.to_owned())),
                         None => {}
