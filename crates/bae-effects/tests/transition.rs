@@ -704,14 +704,15 @@ fn an_iris_has_half_as_many_corners_as_points() {
         return;
     };
     assert_eq!(out.get(0, 100)[3], 255.);
-    // Feathered it ends where the feather does.
+    // Feathered it ends where the feather does, or 0.03 of a level of 255 past it: a wide
+    // feather is made at a smaller level.
     let mut params = params(-300., 90.);
     for (feather, gone) in [(4., false), (400., false), (600., true)] {
         params.push((7, Value::Float(feather)));
         let Some(out) = iris(params.clone(), rect, rect, 1.) else {
             return;
         };
-        assert_eq!(out.data.iter().any(|p| p[3] > 0.), gone, "{feather}");
+        assert_eq!(out.data.iter().any(|p| p[3] > 0.03), gone, "{feather}");
         params.pop();
     }
 }

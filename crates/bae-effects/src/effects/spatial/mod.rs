@@ -7,7 +7,7 @@ mod rect_shadow;
 mod spread;
 pub(crate) mod stylize;
 
-pub(crate) use pass::{dispatch, filterable, prewarm};
+pub(crate) use pass::{dispatch, prewarm};
 
 use crate::{
     EffectTarget, TargetEffect,
@@ -80,11 +80,16 @@ fn unsharp_plan(p: Params<'_>, input: IRect, edge: Edge, out: IRect) -> blur::Pl
     let boxes = 0.7385 * radius;
     if boxes >= 1. {
         let sigma = blur::boxes_sigma(3, boxes);
-        return blur::plan_shape(blur::Shape::Boxes, input, [sigma; 2], edge, out);
+        return blur::plan_averaged(blur::Shape::Boxes, input, [sigma; 2], edge, out);
     }
     let end = 1. + 2. * radius;
     let bell = |d: f64| ((-2.3781 * (d / end).powi(2)).exp() - 0.09255).max(0.);
     blur::plan_gaussian(input, [end / 3.; 2], edge, out).with_taps(bell)
+}
+
+/// Glow's blur of what it keeps of each pixel.
+fn glow_plan(input: IRect, sigma: [f64; 2], out: IRect) -> blur::Plan {
+    blur::plan_averaged(blur::Shape::Gaussian, input, sigma, Edge::Transparent, out)
 }
 
 /// The least difference Unsharp Mask sharpens. Colour Mode spreads the lower
@@ -343,7 +348,7 @@ impl Effect for Spatial {
                 roi.union(&plan.read).inflate(spread::REACH)
             }
             Kind::Glow => {
-                let plan = blur::plan_gaussian(IRect::EMPTY, self.sigma(p), Edge::Transparent, roi);
+                let plan = glow_plan(IRect::EMPTY, self.sigma(p), roi);
                 roi.union(&plan.read)
             }
         }
@@ -649,7 +654,7 @@ impl Spatial {
             color(p, 12),
             color(p, 13),
         ];
-        let plan = blur::plan_gaussian(input.rect, self.sigma(p), Edge::Transparent, out);
+        let plan = glow_plan(input.rect, self.sigma(p), out);
         if plan.read.intersect(&input.rect).is_empty() {
             return Ok(input.clone());
         }
