@@ -1,12 +1,12 @@
-cargo :    Compiling bae-render v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-render)
+cargo :    Compiling bae-render v0.1.0 (<repo>\crates\bae-render)
 所在位置 行:16 字符: 1
 + cargo bench -p bae-effects --bench effects *> docs/test-reports/win50 ...
 + ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     + CategoryInfo          : NotSpecified: (   Compiling ba...tes\bae-render):String) [], RemoteException
     + FullyQualifiedErrorId : NativeCommandError
  
-   Compiling bae-plugin v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-plugin)
-   Compiling bae-effects v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-effects)
+   Compiling bae-plugin v0.1.0 (<repo>\crates\bae-plugin)
+   Compiling bae-effects v0.1.0 (<repo>\crates\bae-effects)
     Finished `bench` profile [optimized + debuginfo] target(s) in 1m 11s
      Running benches\effects.rs (target\release\build\bae-effects/ecaaddf489945704\out\effects-ecaaddf489945704.exe)
 adapter: NVIDIA GeForce RTX 5090 D v2 (D3D12, discrete)
