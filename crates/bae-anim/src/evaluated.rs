@@ -85,6 +85,14 @@ impl EvaluatedComp {
     pub fn has_solo(&self) -> bool {
         self.layers.iter().any(|l| l.switches.solo)
     }
+
+    /// [`EvaluatedLayer::paced_as`] of all its layers.
+    fn paced_as(&mut self, other: &Self) {
+        self.pace = other.pace;
+        for (layer, other) in self.layers.iter_mut().zip(&other.layers) {
+            layer.paced_as(other);
+        }
+    }
 }
 
 /// One layer at one time.
@@ -183,6 +191,26 @@ pub struct EvaluatedLayer {
 }
 
 impl EvaluatedLayer {
+    /// With what is said of `other` for those who keep pictures ([`Pace`]), also in the comps
+    /// it shows and reads: for telling whether the two look the same, of which that says
+    /// nothing.
+    pub fn paced_as(&mut self, other: &Self) {
+        self.pace = other.pace;
+        self.stays = other.stays;
+        if let LayerSource::Comp {
+            nested: Some(a), ..
+        } = &mut self.source
+            && let LayerSource::Comp {
+                nested: Some(b), ..
+            } = &other.source
+        {
+            a.paced_as(b);
+        }
+        for (a, b) in self.read_precomps.iter_mut().zip(&other.read_precomps) {
+            a.nested.paced_as(&b.nested);
+        }
+    }
+
     /// Whether the layer's effects work in composition pixels.
     pub fn effects_in_comp_space(&self) -> bool {
         let collapsed = self.switches.collapse_transformation
