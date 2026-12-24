@@ -43,7 +43,12 @@ tools/ae/aectl stop                       # 不保存关闭工程并结束 AE
 
 ## 已知问题
 
-- **这台 Mac 上 aerender 用不了**（2026-11-20，AE 26.2.1）：独立启动的 `aerender` → `aerendercore` 卡在 Adobe 授权库的初始化里（主线程停在 `aelicensing::DoSetup → licensingglue::LicenseSetup → … → adobe::ngl::internal::DataStorageFs::GetInstance → std::mutex::lock`），CPU 占用为 0，一直不出帧。这是本机授权环境的问题。**不要去改任何授权相关的文件或设置。** 绕开的办法：在已经运行的 AE 里用渲染队列渲染（`app.project.renderQueue.render()`，通过 `aectl run`），示例见 `docs/test-reports/m4/scripts/ae_time.jsx`。用 `sample <aerendercore 的 pid>` 可以确认是不是这种情况，确认后用 `kill -9` 结束 aerender 和 aerendercore。
+- **aerender 又能用了，但要当心**（2026-12-24，AE 26.2.1，macOS 27；2026-11-20 时它卡在 Adobe 授权库里，所以那时改在运行着的 AE 里用渲染队列渲染，见 `docs/test-reports/m4/scripts/ae_time.jsx`）：
+  - 一打开 **H.264** 素材就卡住：CPU 一直满，停在 MainConcept 的 AVC 解码器里，几分钟也不出帧。文件是谁编的都一样（ffmpeg 的 x264 也是）。用 ProRes。
+  - 卡住时要自己结束：`aerender` 先结束，它带起来的 `aerendercore` 可能还在，两个都要 `kill -9`。只结束自己起的。
+  - 中文版的模板名是中文的，带 Alpha 的 TIFF 那个末尾有一个空格：`-RStemplate "最佳设置" -OMtemplate "带有 Alpha 的 TIFF 序列 "`。
+  - 它每秒才看一次渲染有没有完，计时要看最后一个文件的写入时间，不要看它什么时候退出。
+  - 它会读写 AE 的磁盘缓存，渲染设置选“只读”也一样：同一个工程第二次快几倍。计时用 `tools/ae-compare` 里的办法，每次换一份数值差一点点的 `.aep`。
 - **计时前要清 AE 的缓存**：AE 会复用内存和磁盘缓存里已经渲好的帧，同一个合成第二次渲染会明显变快。测速时每次先 `app.purge(PurgeTarget.ALL_CACHES)`。
 - **ExtendScript 里不要把 Error 对象直接和字符串拼接**：`"x" + e` 在 AE 里会再抛一个"Object of type Error found where a Number, Array, or Property is needed"，用 `e.message`。
 - **AE 的输出模块格式在脚本里是只读的**，本机也没有 PNG 输出模板（只有 `TIFF Sequence with Alpha` 等），要 PNG 只能用 `comp.saveFrameToPng`，而且它返回时文件还没写完，要用新的 `File` 对象轮询 `exists` 和 `length`。
