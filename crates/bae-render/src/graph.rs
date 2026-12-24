@@ -3959,7 +3959,8 @@ impl Builder<'_, '_> {
                 Rect::new(seen.x0 - x, seen.y0 - y, seen.x1 + x, seen.y1 + y)
                     .transformed_bounds(&to_units.inverse())
                     .round_out()
-                    .inflate(i32::from(!as_comp))
+                    // (Bicubic reads two texels to each side.)
+                    .inflate(i32::from(!as_comp) + i32::from(layer.bicubic))
                     .intersect(&layer_bounds)
             }
             (None, Placement::General { .. }) => unreachable!("general placements plan their ROI"),
