@@ -1,11 +1,12 @@
 # Isolated GitHub runner only. Files placed here are outside both distributions.
 param(
-    [Parameter(Mandatory)][ValidateSet('prepare', 'scan', 'crash', 'compare')][string]$Phase
+    [Parameter(Mandatory)][ValidateSet('prepare', 'compact', 'scan', 'crash', 'compare')][string]$Phase
 )
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Requires a GitHub runner' }
-$base = Join-Path $PWD 'trial/base'
-$trial = Join-Path $PWD 'trial/candidate'
+$root = if ($env:TINY_TRIAL_DIR) { $env:TINY_TRIAL_DIR } else { Join-Path $PWD 'trial' }
+$base = Join-Path $root 'base'
+$trial = Join-Path $root 'candidate'
 $inner = Join-Path $trial 'program'
 $exe = Join-Path $trial 'bae.exe'
 
@@ -16,12 +17,17 @@ switch ($Phase) {
         New-Item -ItemType Directory -Path $trial | Out-Null
         Copy-Item -LiteralPath $base -Destination $inner -Recurse
         Copy-Item -LiteralPath 'launcher.exe' -Destination $exe
+        Get-Item -LiteralPath $exe | Select-Object Name, Length
+    }
+    compact {
         $before = Get-FileHash -LiteralPath "$base/bae.exe"
-        & compact.exe /C /EXE:LZX /Q "$inner/bae.exe"
-        if ($LASTEXITCODE) { throw 'Compact failed' }
+        Get-Volume -DriveLetter (Get-Item -LiteralPath $exe).PSDrive.Name |
+            Select-Object DriveLetter, FileSystem
+        & compact.exe /C /EXE:LZX "$inner/bae.exe"
+        $code = $LASTEXITCODE
         $after = Get-FileHash -LiteralPath "$inner/bae.exe"
         if ($before.Hash -ne $after.Hash) { throw 'Body changed' }
-        Get-Item -LiteralPath $exe | Select-Object Name, Length
+        if ($code) { throw "No LZX storage on the test volume (exit $code)" }
         Get-Item -LiteralPath "$inner/bae.exe" -Stream * | Select-Object Stream, Length
         & compact.exe "$inner/bae.exe"
     }
@@ -44,7 +50,7 @@ switch ($Phase) {
         Write-Output 'Defender scan complete, no detections reported for this directory.'
     }
     crash {
-        $env:BAE_HOME = Join-Path $PWD 'trial/crash-home'
+        $env:BAE_HOME = Join-Path $root 'crash-home'
         $env:BAE_DEBUG_PANIC = 'ui'
         $env:RUST_BACKTRACE = '1'
         $p = Start-Process -FilePath $exe -ArgumentList '--headless' -WindowStyle Hidden -Wait -PassThru
