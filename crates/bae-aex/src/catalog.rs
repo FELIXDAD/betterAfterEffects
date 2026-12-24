@@ -628,8 +628,6 @@ impl Scan {
 /// plug-ins take 60 to 300 ms for a frame of 1080p.
 const PLUGIN_FIRST: &[&str] = &[
     "CC Environment",
-    "CC PS Classic",
-    "CC PS LE Classic",
     "CC Particle World",
     "CS Color Neutralizer",
 ];

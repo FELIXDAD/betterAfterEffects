@@ -316,7 +316,11 @@ pub(super) fn render(
         _ => 3,
     };
     let mut batches = super::emission::batches(kind, scene);
-    if matches!(kind, Kind::Systems | Kind::World) || (kind == Kind::Foam && p.popup(50) == 2) {
+    let old_last = matches!(
+        kind,
+        Kind::Systems | Kind::World | Kind::Classic | Kind::ClassicLe
+    );
+    if old_last || (kind == Kind::Foam && p.popup(50) == 2) {
         batches.reverse();
     }
     let blend = match kind {
@@ -388,10 +392,7 @@ pub(super) fn render(
         &entries,
     );
     // These emitters consume one inline birth interval per draw, including animated rates.
-    let group_size = if matches!(
-        kind,
-        Kind::Mercury | Kind::Playground | Kind::Foam | Kind::Systems | Kind::World
-    ) {
+    let group_size = if matches!(kind, Kind::Mercury | Kind::Playground | Kind::Foam) || old_last {
         1
     } else {
         usize::MAX
