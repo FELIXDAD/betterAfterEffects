@@ -38,6 +38,8 @@ python3 tools/ae-compare/run.py --bae 0.2.2=/path/to/bae --bae 0.2.3=/path/to/ba
 
 每个场景渲完就存进 `result.part.json`（名字跟着 `--out`）。中途停了，用同样的命令再跑一次，渲过的场景不再渲；全部量完它就删掉。
 
+以前的结果在 `results/`，每个版本一份。
+
 - `total_s`：从启动程序到最后一个文件写完，每一轮的秒数。（不算到程序结束：`aerender` 每秒才看一次 AE 有没有做完。）`median_total_s` 是中位数，`ms_per_frame` 是它除以帧数。
 - `spread`：最慢的一遍比最快的慢多少（0.1 就是一成）。
 - `one_frame_s`：同样的命令只渲第 1 帧要多久，也就是启动程序、打开工程再加一帧。
