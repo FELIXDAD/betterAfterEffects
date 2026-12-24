@@ -226,7 +226,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Corner Pin | `ADBE Corner Pin` | Rust | 有对照 4 组，最大差 8 / 平均差 0.29（有偏差） |
 | Detail-preserving Upscale | `ADBE Upscale` | Rust | 有实现，没对照 |
 | Displacement Map | `ADBE Displacement Map` | Rust | 有对照 6 组，最大差 0 / 平均差 0.00（一致） |
-| Liquify | `ADBE LIQUIFY` | Rust | 有实现，没对照 |
+| Liquify | `ADBE LIQUIFY` | Rust | “视图网格”和 aerender 的 30 帧比过，线的位置、粗细一样（aerender 一律画成灰色，BAE 按选的颜色）；推、捏这些笔刷没对照 |
 | Magnify | `ADBE Magnify` | Rust | 有对照 6 组，最大差 7 / 平均差 0.20（一致）。12-23 照 AE 26.2.1 实测改：羽化向边的里外各铺开同样多；“正常”模式下镜片里透明的地方露出原图 |
 | Mesh Warp | `ADBE MESH WARP` | Rust | 有实现，没对照 |
 | Mirror | `ADBE Mirror` | Rust | 有对照 5 组，最大差 2 / 平均差 0.06（一致） |

@@ -7,9 +7,13 @@ struct Params {
     percent: f32,
     cols: u32,
     rows: u32,
-    stride: u32,
+    // View Mesh: how far apart its lines are (0: none), and their color.
+    spacing: f32,
     color_index: u32,
     store: u32,
+    // The layer's corner, where they start.
+    corner_x: f32,
+    corner_y: f32,
 }
 
 @group(0) @binding(0) var<uniform> u: Params;
@@ -46,16 +50,14 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         read_at += offset_at(point) * u.percent;
     }
     var color = fx_bilinear(src, u.input, read_at, false);
-    if u.stride > 0u {
-        let g = (read_at - u.origin) / u.cell;
-        if all(g >= vec2f(0.)) && all(g <= vec2f(vec2u(u.cols,u.rows) - 1u)) {
-            let lines = fract(g / f32(u.stride) + 0.5);
-            let dist = abs(lines - 0.5) * u.cell * f32(u.stride);
-            let a = 1. - smoothstep(0.3, 1., min(dist.x,dist.y));
-            let palette = array(vec3f(1,0,0), vec3f(1,1,0), vec3f(0,1,0), vec3f(0,1,1),
-                vec3f(0,0,1), vec3f(1,0,1), vec3f(.5));
-            color = mix(color, vec4f(palette[u.color_index],1.),a);
-        }
+    if u.spacing > 0. {
+        // From the middle of the pixel each line fills.
+        let from_line = read_at - 0.5 - vec2f(u.corner_x, u.corner_y);
+        let nearest = abs(from_line - round(from_line / u.spacing) * u.spacing);
+        let line = clamp(1. - min(nearest.x, nearest.y), 0., 1.);
+        let palette = array(vec3f(1,0,0), vec3f(1,1,0), vec3f(0,1,0), vec3f(0,1,1),
+            vec3f(0,0,1), vec3f(1,0,1), vec3f(128. / 255.));
+        color = mix(color, vec4f(palette[u.color_index], 1.), line);
     }
     textureStore(dst, vec2i(id.xy), fx_stored(color, u.store));
 }

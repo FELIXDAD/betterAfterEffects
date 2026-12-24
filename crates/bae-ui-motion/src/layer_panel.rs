@@ -516,11 +516,6 @@ impl Panel for LayerPanel {
                 Group::Brush | Group::CloneStamp | Group::Eraser | Group::Roto | Group::Puppet
             );
         if let Some((mut one, min)) = isolated(&comp, &layer, effects, effect_view) {
-            if let (Show::Effect(index), true) = (self.show, self.render)
-                && let Some(e) = one.layers[0].effects.get_mut(index)
-            {
-                liquify::Editor::preview_overlay(e);
-            }
             // Object Matte shown: the panel's matte view (Alpha shows the
             // alpha channel).
             let matte_shown = matches!((self.show, self.render), (Show::Effect(i), true) if Some(i) == roto_index);
