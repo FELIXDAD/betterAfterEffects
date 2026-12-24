@@ -4209,6 +4209,19 @@ fn feed_event(
     let response = state.on_window_event(window, event);
     drop(alone);
     #[cfg(windows)]
+    if let WindowEvent::KeyboardInput {
+        event: key,
+        is_synthetic: false,
+        ..
+    } = event
+        && key.state.is_pressed()
+    {
+        let input = state.egui_input_mut();
+        let mods = numpad::current_modifiers(&input.events, ctx.input(|i| i.modifiers));
+        let which = (&key.logical_key, key.physical_key);
+        win_keys::restore_paste(&mut input.events, before, mods, which, key.repeat);
+    }
+    #[cfg(windows)]
     if typing
         && let WindowEvent::KeyboardInput {
             event: key,
