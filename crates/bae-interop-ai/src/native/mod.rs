@@ -691,9 +691,6 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
     while open.len() > 1 {
         close(&mut open);
     }
-    if !setup.colors_known() {
-        out.lack("the colour profile");
-    }
     out.layers = open.pop()?.children;
     // The PDF has what a mask makes of the picture, but no images.
     if out.masked() && !out.any(&|n| n.image.is_some()) {

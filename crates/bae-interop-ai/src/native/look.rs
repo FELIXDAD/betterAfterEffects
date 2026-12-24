@@ -13,6 +13,7 @@ use bae_vector::{
 
 use super::pattern::Named;
 use crate::doc::AiPath;
+use crate::inks::{printed, with_black};
 use crate::pdf::color::{bend, midway};
 use crate::pdf::icc::Cmyk;
 
@@ -82,7 +83,10 @@ struct Placed {
     to_page: Option<Affine>,
     /// That is for all of it, not for what is between two of its colours.
     whole: bool,
-    highlight: bool,
+    /// From the middle of a round one to where its first colour is, in the numbers of the page,
+    /// and in those of the unit circle.
+    highlight: Vec2,
+    focus: Point,
 }
 
 impl Default for Look {
@@ -265,12 +269,23 @@ impl Look {
                         let name = args.split_once('(').and_then(|(_, r)| r.rsplit_once(')'));
                         placed.name = name.map_or("", |(n, _)| n).to_owned();
                     }
-                    "Bh" => placed.highlight = numbers(args).any(|v| v != 0.0),
+                    // `x y angle length`: the last two say the same again.
+                    "Bh" => {
+                        let mut n = numbers(args);
+                        placed.highlight = match (n.next(), n.next()) {
+                            (Some(x), Some(y)) => Vec2::new(x, y),
+                            _ => Vec2::ZERO,
+                        };
+                    }
                     // A straight one has its place in `Xm`, then each piece of it in `Bm`.
                     "Bm" if placed.whole => {}
                     _ => {
                         placed.whole = op == "Xm";
-                        placed.to_page = list(args).map(|m| to_page * Affine::new(m));
+                        let own = list(args).map(Affine::new);
+                        placed.to_page = own.map(|m| to_page * m);
+                        let light = placed.highlight;
+                        let focus = own.map(|m| m.inverse() * (m * Point::ZERO + light));
+                        placed.focus = focus.filter(|p| p.is_finite()).unwrap_or_default();
                     }
                 }
             }
@@ -389,12 +404,17 @@ pub(super) fn place_gradient(g: &mut Gradient, by: Affine) {
             .linear_ends();
             g.transform = Affine::IDENTITY;
         }
-        GradientKind::Radial { .. } => {
-            let radius = (g.end - g.start).hypot();
-            let circle = [g.start.x, g.start.y, radius];
-            // (Without its highlight, which none has here.)
+        GradientKind::Radial {
+            highlight_length,
+            highlight_angle,
+        } => {
+            let to_end = g.end - g.start;
+            let circle = [g.start.x, g.start.y, to_end.hypot()];
+            let turn = Affine::rotate(highlight_angle.to_radians());
+            let light = turn * (to_end * (highlight_length / 100.0)).to_point();
+            let focus = g.start + light.to_vec2();
             let stops = std::mem::take(&mut g.stops);
-            if let Some(new) = crate::pdf::content::radial(whole, circle, g.start, stops) {
+            if let Some(new) = crate::pdf::content::radial(whole, circle, focus, stops) {
                 *g = new;
             }
         }
@@ -459,22 +479,16 @@ impl Setup {
         self.profile = packed.and_then(profile);
     }
 
-    /// Whether colours of the document can be converted as Illustrator does.
-    pub fn colors_known(&self) -> bool {
-        !self.cmyk || self.profile.is_some()
-    }
-
+    /// By the profile of the document, if it has one, else as prints usually look.
     fn rgb(&self, ink: Ink) -> [f64; 3] {
-        match (ink, &self.profile) {
-            (Ink::Rgb(c), _) => c,
-            // Illustrator shows full black ink as black, whatever the profile says, and what
-            // comes near it on a straight line from 7/8 (its setting for black, unless changed).
-            (Ink::Cmyk([c, m, y, k]), Some(profile)) if k > 0.875 => {
-                let left = (1.0 - k).max(0.0) / 0.125;
-                profile.to_rgb([c, m, y, 0.875]).map(|v| v * left)
-            }
-            (Ink::Cmyk(c), Some(profile)) => profile.to_rgb(c),
-            (Ink::Cmyk([c, m, y, k]), None) => [c, m, y].map(|v| (1.0 - v) * (1.0 - k)),
+        let print = |inks| match &self.profile {
+            Some(profile) => profile.to_rgb(inks),
+            None => printed(inks),
+        };
+        match ink {
+            Ink::Rgb(c) => c,
+            Ink::Cmyk(c) if self.cmyk => with_black(c, print),
+            Ink::Cmyk(c) => print(c),
         }
     }
 
@@ -514,12 +528,12 @@ impl Setup {
     fn gradient(&self, placed: &Placed) -> Option<Gradient> {
         let ramp = self.ramps.get(&placed.name)?.as_ref()?;
         let m = placed.to_page?;
-        if placed.highlight || ramp.stops.is_empty() {
+        if ramp.stops.is_empty() {
             return None;
         }
         let stops = self.stops(ramp);
         if ramp.radial {
-            return crate::pdf::content::radial(m, [0.0, 0.0, 1.0], Point::ZERO, stops);
+            return crate::pdf::content::radial(m, [0.0, 0.0, 1.0], placed.focus, stops);
         }
         // Across its lines of one colour, which need not stand square on its vector.
         let [a, b, c, d, ..] = m.as_coeffs();
