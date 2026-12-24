@@ -3981,6 +3981,40 @@ impl LoroDoc {
         }
     }
 
+    /// BAE patch: after [`Self::flush_for_export_step`] said that all is encoded, lets go of
+    /// what up to `max_blocks` change blocks or else `max_containers` maps were decoded to:
+    /// they are in the kv stores, and are decoded again when somebody needs them. A document
+    /// just written keeps every map and every operation twice otherwise, unlike one that was
+    /// opened. Called in a loop with a cursor of its own, like that one.
+    pub fn drop_decoded_step(
+        &self,
+        cursor: &mut ExportFlushCursor,
+        max_blocks: usize,
+        max_containers: usize,
+    ) -> ExportFlushStep {
+        let txn = self.txn.lock();
+        if txn.as_ref().is_some_and(|txn| !txn.is_empty()) {
+            return ExportFlushStep::Busy;
+        }
+        if self.is_detached() {
+            return ExportFlushStep::Done;
+        }
+        if !cursor.blocks_done {
+            let oplog = self.oplog.lock();
+            cursor.block = oplog.drop_parsed_blocks(cursor.block, max_blocks);
+            cursor.blocks_done = cursor.block.is_none();
+            return ExportFlushStep::More;
+        }
+        let mut state = self.state.lock();
+        match state.store.drop_encoded_some(cursor.slot, max_containers) {
+            Some(slot) => {
+                cursor.slot = slot;
+                ExportFlushStep::More
+            }
+            None => ExportFlushStep::Done,
+        }
+    }
+
     /// BAE patch: [`Self::export`] of a snapshot for a thread other than the one that
     /// edits the document: its locks are held only while what changed since the last
     /// export is encoded (little after [`Self::flush_for_export_step`]); the tables, most

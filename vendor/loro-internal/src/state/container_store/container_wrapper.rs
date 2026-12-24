@@ -642,6 +642,13 @@ impl ContainerWrapper {
         self.flushed && matches!(&self.data, ContainerData::Lazy(lazy) if lazy.value.is_some())
     }
 
+    /// BAE patch: a map with decoded state that is in the KV store as it is.
+    pub(super) fn is_encoded_map(&self) -> bool {
+        self.flushed
+            && self.kind == ContainerType::Map
+            && matches!(&self.data, ContainerData::State(_))
+    }
+
     pub(super) fn is_in_value_cache_queue(&self) -> bool {
         self.in_value_cache_queue
     }

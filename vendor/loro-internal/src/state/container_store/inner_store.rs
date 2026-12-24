@@ -568,6 +568,27 @@ impl InnerStore {
         next
     }
 
+    /// BAE patch: forgets what at most `limit` maps were decoded to, from slot `from` on,
+    /// where `kv` has them as they are ([`Self::flush_some`]): whoever needs one reads it
+    /// from there again. Returns the slot to go on from, or `None` once every slot was
+    /// looked at. Not while a transaction has operations (see `created_journal`).
+    pub(crate) fn drop_encoded_some(&mut self, from: usize, limit: usize) -> Option<usize> {
+        debug_assert!(self.created_journal.is_none());
+        let mut dropped = 0;
+        for (slot, entry) in self.store.iter_mut().enumerate().skip(from) {
+            if !entry.as_ref().is_some_and(|c| c.is_encoded_map()) {
+                continue;
+            }
+            if dropped == limit {
+                return Some(slot);
+            }
+            *entry = None;
+            self.evicted_since_full_load = true;
+            dropped += 1;
+        }
+        None
+    }
+
     /// BAE patch: see [`KvWrapper::share`].
     pub(crate) fn share(&self) -> Option<KvExport> {
         self.kv.share()

@@ -35,6 +35,10 @@
 
 9. 合并要用的历史表可以提前分几次建（`src/history_cache.rs`、`src/oplog.rs`、`src/oplog/change_store.rs`、`src/diff_calc/tree.rs`、`src/loro.rs`，只加了函数）。`LoroDoc::prepare_to_merge_step` 每次读几个变更块，读完再按顺序执行几百个树操作，和 `ensure_all_caches_exist` 一次建成的表相同；中间来的编辑和导入照常记进去。没建完时有人要用，仍然当场一次建成。由后台线程一次一步地调，每步拿着文档的锁不到一毫秒。
 
+10. `LoroDoc::drop_decoded_step(cursor, max_blocks, max_containers)`（`src/loro.rs`）：全部编码好以后（`flush_for_export_step` 返回 `Done`），分步放掉内存里另外留着的展开形式，要用时再从 kv 存储解码。刚写进去的文档，每个 map、每个操作在内存里都有两份；打开的文档本来就只有编码好的那份。规则和 1、2 一样：每次只做一小段，事务里有未提交的操作时返回 `Busy`。
+   - 变更块：`ChangeStore::drop_parsed_some`，把 `Both` 换成 `Bytes`，和 `rollback_arena_in` 里已有的做法相同；每个作者的最后一块不放，下一个变更要接在它后面。
+   - 容器：`InnerStore::drop_encoded_some`，只放已编码、之后没改过的 map；树、列表不放（解码一次很贵，数量又少）。`store` 本来就允许缺 kv 里有的条目（已解码值的缓存会淘汰），所以照它的规矩设 `evicted_since_full_load`。
+
 ## 为什么
 
 第 9 条：打开工程后第一次合并别人和自己同时做的修改，要把全部历史读一遍，建出每个属性由谁写、树的操作按什么顺序的表，界面停一下：1000 层的工程 15 毫秒，建好以后 2 毫秒，工程越大停得越久。有别人打开同一个工程时就在后台先建好（`Sublayer::merge_ahead`）。
