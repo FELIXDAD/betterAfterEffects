@@ -2425,7 +2425,12 @@ fn what_cannot_be_written_yet_is_listed_with_its_place() {
         not_writable("mesh_warp"),
         [at(
             "C › chart.png",
-            Unwritable::EffectData("Mesh Warp".into())
+            Unwritable::EffectParameter {
+                effect: "Mesh Warp".into(),
+                match_name: "ADBE MESH WARP".into(),
+                id: 4,
+                name: "Distortion Mesh".into(),
+            }
         )]
     );
 }
@@ -5752,8 +5757,17 @@ fn a_plug_ins_definition_is_written_as_the_project_had_it() {
     assert_eq!(lacks(&r, None), (told, true));
     // The version installed lacks it: written without that parameter.
     let older = other(&[(1, true)]);
-    let told = vec![Unwritable::EffectParameter(effect_name)];
-    assert_eq!(lacks(&r, Some(older)), (told, false));
+    let (told, whole) = lacks(&r, Some(older));
+    let [
+        Unwritable::EffectParameter {
+            effect, id, name, ..
+        },
+    ] = &told[..]
+    else {
+        panic!("{told:?}");
+    };
+    assert_eq!((effect, *id, name.as_str()), (&effect_name, 2, "0002"));
+    assert!(!whole);
     std::fs::remove_dir_all(&dir).ok();
 }
 

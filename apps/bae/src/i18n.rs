@@ -618,12 +618,8 @@ const ZH: &[(&str, &str)] = &[
     ("keyframes", "关键帧"),
     ("the file cannot be read again", "写出的文件读不回来"),
     (
-        "the data of the effect “{effect}” (Mesh Warp, Cryptomatte or EXtractoR)",
-        "效果“{effect}”的数据（网格变形、Cryptomatte 或 EXtractoR）",
-    ),
-    (
-        "a parameter of the effect “{effect}”",
-        "效果“{effect}”的一个参数",
+        "“{parameter}” of the effect “{effect}”",
+        "效果“{effect}”的“{parameter}”",
     ),
     (
         "a working gamma other than 2.2 and 2.4",
@@ -658,6 +654,10 @@ const ZH: &[(&str, &str)] = &[
     (
         "the effect “{effect}”, which BAE does not know yet",
         "BAE 还不认识的效果“{effect}”",
+    ),
+    (
+        "the effect “{effect}” (After Effects keeps it in a form BAE cannot write yet)",
+        "效果“{effect}”（AE 存它的方式 BAE 还写不了）",
     ),
     (
         "the effect “{effect}” (its plug-in is not on this computer, so its parameters cannot be saved)",

@@ -607,6 +607,71 @@ fn what_old_versions_left_out_is_mended() {
     let damaged = effect(10, &[value, vec![0; 4]]);
     assert_eq!(mended(&damaged), None);
 
+    // An effect's data with nothing in it (AE ends at Colorama's): AE's is that
+    // of a new effect without it.
+    let group = |of: &[Vec<u8>]| {
+        let all = list(b"sspc", &[list(b"tdgp", of)]);
+        chunk(b"RIFX", &[&b"Egg!"[..], &all].concat())
+    };
+    let other = |name: &[u8]| {
+        [
+            chunk(b"tdmn", name),
+            list(b"tdbs", &[chunk(b"odd ", &[1, 2, 3])]),
+        ]
+        .concat()
+    };
+    let (before, after) = (other(b"APC Colorama-0010\0"), other(b"APC Colorama-0038\0"));
+    let data = |value: &[u8]| {
+        let name = chunk(b"tdmn", b"APC Colorama-0012\0");
+        let value = [list(b"tdbs", &[]), chunk(b"aRbp", value)];
+        [name, list(b"aRbs", &value)].concat()
+    };
+    let rest = group(&[before.clone(), after.clone()]);
+    let empty = group(&[before.clone(), data(&[]), after.clone()]);
+    assert_eq!(mended(&empty), Some(rest));
+    assert_eq!(mended(&group(&[before, data(&[1, 2]), after])), None);
+
+    // The sliders of an obsolete effect of a kind AE does not have them in: it
+    // would reset the effect. Whole numbers stay whole.
+    let slider = |name: &[u8], pard: &[u8]| {
+        let part = [chunk(b"tdmn", name), chunk(b"pard", pard)];
+        let all = list(b"sspc", &[list(b"parT", &part)]);
+        chunk(b"RIFX", &[&b"Egg!"[..], &all].concat())
+    };
+    let mut old = [0; 148];
+    old[15] = 10;
+    old[56..64].copy_from_slice(&3f64.to_be_bytes());
+    for (at, v) in [(104, 0f32), (108, 300.), (112, 1.), (116, 127.), (120, 3.)] {
+        old[at..at + 4].copy_from_slice(&v.to_be_bytes());
+    }
+    old[125] = 1;
+    let of_kind = |kind: u8, one: i32| {
+        let mut new = [0; 148];
+        new[15] = kind;
+        for (at, v) in [
+            (56, 3),
+            (124, 0),
+            (128, 300),
+            (132, 1),
+            (136, 127),
+            (140, 3),
+        ] {
+            new[at..at + 4].copy_from_slice(&(v * one).to_be_bytes());
+        }
+        if kind == 2 {
+            new[145] = 1;
+        }
+        new
+    };
+    for (name, new) in [
+        (&b"ADBE Box Blur-0001\0"[..], of_kind(2, 65536)),
+        (b"ADBE Box Blur-0002\0", of_kind(1, 1)),
+    ] {
+        assert_eq!(mended(&slider(name, &old)), Some(slider(name, &new)));
+        assert_eq!(mended(&slider(name, &new)), None);
+    }
+    assert_eq!(mended(&slider(b"ADBE Exposure-0003\0", &old)), None);
+
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep");
     let mut aes = 0;
     for entry in std::fs::read_dir(fixtures).unwrap() {
