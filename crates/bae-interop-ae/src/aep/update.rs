@@ -176,7 +176,8 @@ fn controllers_as_theirs(out: &mut [u8], files: Files<'_>) {
 /// Until 0.2.2 the sliders of AE's obsolete effects are of a kind AE does not
 /// have them in, for which it resets the effect
 /// ([`super::write::with_aes_kind`]), and an effect's data can be empty: AE
-/// ends at Colorama's.
+/// ends at Colorama's. A light does not look at its point of interest, as it
+/// does in BAE.
 /// `None` when there is nothing to mend, as in every file of AE's.
 pub fn mended(file: &[u8]) -> Option<Vec<u8>> {
     let chunks = body(file).ok()?;
@@ -310,6 +311,10 @@ fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize, defines:
             }
             if id == b"ldta" && super::write::always_continuous(data) && data[39] & 0x80 == 0 {
                 out[from + 8 + 39] |= 0x80;
+                mended = true;
+            }
+            if id == b"ldta" && super::write::light_not_aimed(data) {
+                out[from + 8 + 38] |= 0b0100_0100;
                 mended = true;
             }
             let head = Fields(data);

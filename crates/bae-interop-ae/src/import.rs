@@ -826,7 +826,15 @@ impl Importer<'_> {
         // attribute gives the schema default. Three quarters of an import's
         // attributes, each a Loro map and two operations to write.
         if prim_type == PrimType::LAYER {
+            let orient = out.get("auto_orient").cloned();
             out.retain(|name, a| !is_unset_default(&prim_type, name, a));
+            // A light AE has turned off its point of interest: not what a new one does.
+            let said = |a: &str| out.get(a)?.value.as_ref()?.as_str();
+            let orient = orient.filter(|own| {
+                let own = own.value.as_ref().and_then(Value::as_str);
+                own.is_some_and(|own| own != bae_model::schema::auto_orient(said))
+            });
+            out.extend(orient.map(|own| ("auto_orient".to_owned(), own)));
         }
         spec.attrs = out;
     }
