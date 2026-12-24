@@ -32,12 +32,25 @@ use reads::Reads;
 
 const DEPTH: usize = 3;
 
-/// A loop longer than RAM holds: how many seconds before it plays a frame that
-/// is missing is drawn again ([`Mailbox::reach`]).
-const LEAD: f64 = 1.;
-/// Only the frames shown this lately go for it. Those before them play sooner:
-/// giving them up as well would soon leave them to be drawn again.
+/// In a loop longer than RAM holds, only the frames shown this lately go for one
+/// that is missing. Those before them play sooner: giving them up as well would
+/// soon leave them to be drawn again.
 const JUST_SHOWN: i64 = 8;
+
+/// How many frames before it plays one that is missing is drawn again, in a loop
+/// of which RAM holds `room` frames and not the other `missing`: so many that all
+/// of those are there in time although each takes longer to draw (`pace`) than to
+/// show, and a quarter more. At least a quarter of a second, for a frame that
+/// takes longer than the others, and one second before the pace is known. With
+/// more than half of `room` the next gap would begin before this one is filled.
+fn lead(missing: i64, room: i64, pace: Option<Duration>, shows: Duration) -> i64 {
+    let second = Duration::from_secs(1).div_duration_f64(shows);
+    let frames = pace.map_or(second, |pace| {
+        let behind = pace.div_duration_f64(shows) - 1.;
+        (missing as f64 * behind * 1.25).max(second / 4.)
+    });
+    (frames.ceil() as i64).min(room / 2).max(DEPTH as i64)
+}
 
 #[derive(Clone, PartialEq, Eq)]
 struct SceneKey {
@@ -688,6 +701,13 @@ struct Mailbox {
     lanes: usize,
     /// Processor time the lanes had for a frame, and how long it took.
     worked: Vec<(Duration, Duration)>,
+    /// How long a frame takes while others are being drawn, from one done to the
+    /// next, and when the last one was if others were.
+    pace: Option<Duration>,
+    done: Option<Instant>,
+    /// Tests: `pace` was set and stays.
+    #[cfg(test)]
+    paced: bool,
     /// How long a lane that knew the comp took for its last frame: evaluated
     /// and planned.
     work: Option<(u64, Duration)>,
@@ -774,6 +794,7 @@ impl Mailbox {
     /// Whatever is on its way is not wanted any more.
     fn start_over(&mut self) {
         self.epoch += 1;
+        self.done = None;
         self.scrub_from = self.epoch;
         self.late = None;
     }
@@ -783,6 +804,20 @@ impl Mailbox {
     /// takes to the next one, and nothing else would show before it rests.
     fn is_late(&self, epoch: u64) -> bool {
         (self.scrub_from..self.epoch).contains(&epoch)
+    }
+
+    /// The frame at `time` is done: how long one takes ([`lead`]).
+    fn one_done(&mut self, time: Time, now: Instant) {
+        #[cfg(test)]
+        if self.paced {
+            return;
+        }
+        if let Some(last) = self.done {
+            let took = now.saturating_duration_since(last);
+            self.pace = Some(self.pace.map_or(took, |pace| (pace * 3 + took) / 4));
+        }
+        let more = self.queued.iter().any(|t| *t != time);
+        self.done = more.then_some(now);
     }
 
     /// Whether `scene` is what is asked for now: its frames may be kept.
@@ -929,8 +964,8 @@ impl Mailbox {
     /// longer one some frames are always missing, and each one drawn costs one
     /// that plays again later: drawn as soon as possible, one frame went for
     /// each shown and the whole loop was drawn again each time over, however
-    /// little of it was missing. Drawn only [`LEAD`] before they play, about
-    /// as many are drawn as are missing.
+    /// little of it was missing. Drawn only so long before they play as it
+    /// takes ([`lead`]), about as many are drawn as are missing.
     fn reach(&self, d: &Demand) -> Option<Reach> {
         let ram = &self.cache.ram;
         let (stats, capacity) = (ram.stats(), ram.capacity());
@@ -955,14 +990,14 @@ impl Mailbox {
                 crowded,
             });
         }
-        let lead = (LEAD * d.preview_fps / stride as f64).ceil() as i64;
+        let shows = Duration::from_secs_f64(stride as f64 / d.preview_fps.max(1.));
         let shown = |n: &i64| {
             let time = d.beyond(-n);
             time.is_some_and(|t| ram.contains(&d.scene.key.frame(t)))
         };
         let shown = (1..=JUST_SHOWN).filter(shown).count() as u64;
         Some(Reach {
-            frames: lead.max(DEPTH as i64).min(room),
+            frames: lead(frames - room, room, self.pace, shows),
             in_place: room,
             now: free + shown >= coming,
             crowded,
@@ -1882,6 +1917,13 @@ impl PlaybackPreview {
         self.shown.as_ref().map(|s| s.time)
     }
 
+    /// Tests: as if each frame took so long to draw, however fast the machine is.
+    #[cfg(test)]
+    pub(crate) fn set_pace(&self, pace: Duration) {
+        let mut state = self.shared.state.lock().unwrap();
+        (state.pace, state.paced) = (Some(pace), true);
+    }
+
     /// Tests: nothing is on its way, nor drawn before the playhead goes on.
     #[cfg(test)]
     pub(crate) fn rests(&self) -> bool {
@@ -2707,6 +2749,7 @@ fn deliver(
         return;
     }
     let time = slot.time;
+    state.one_done(time, Instant::now());
     if !state.is_current(scene) {
         // Drawn before an edit: shown in its turn, not kept.
         let wanted = |d: &Demand| d.times.contains(&time);
@@ -3148,6 +3191,27 @@ mod tests {
         // Not to come again: those passed go before any that do.
         assert_eq!(order(false, false), [30, 5, 10, 13, 19, 15, 14]);
         assert_eq!(order(false, true), [30, 5, 19, 15, 10, 13, 14]);
+    }
+
+    #[test]
+    fn missing_frames_are_drawn_as_early_as_their_weight_asks() {
+        let ms = |ms| super::Duration::from_micros((ms * 1e3) as u64);
+        let shows = ms(16.667);
+        let lead = |missing, room, pace: Option<f64>| {
+            let lead = super::lead(missing, room, pace.map(ms), shows);
+            // Those missing are then all there when they play.
+            let late = missing as f64 * (pace.unwrap_or(0.) / 16.667 - 1.) - lead as f64;
+            (lead, late <= 0.)
+        };
+        // Drawn faster than they play, or not known yet.
+        assert_eq!(lead(54, 186, Some(2.)), (15, true));
+        assert_eq!(lead(54, 186, Some(16.667)), (15, true));
+        assert_eq!(lead(54, 186, None), (60, true));
+        // Twice as long: 54 frames take as long as 108 play.
+        assert_eq!(lead(54, 186, Some(33.334)), (68, true));
+        // Never in time: no earlier than half of what RAM holds.
+        assert_eq!(lead(54, 186, Some(100.)), (93, false));
+        assert_eq!(lead(200, 40, Some(33.334)), (20, false));
     }
 
     /// Free memory going up and down by a gigabyte or two (an AE plug-in's

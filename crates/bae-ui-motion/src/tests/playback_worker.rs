@@ -1623,6 +1623,8 @@ fn a_loop_longer_than_ram_is_not_all_drawn_again() {
     for reverse in [false, true] {
         let mut p = Playing::new(&gpu, FrameRate::FPS_60, FRAMES);
         p.resolution = [8; 2];
+        // Drawn in no time, on a slow machine too.
+        p.worker.set_pace(Duration::from_millis(1));
         let range = TimeRange::new(Time::ZERO, p.rate.frame_to_time(FRAMES));
         let pass = |p: &mut Playing| {
             let before = p.worker.frames_rendered();
@@ -1641,8 +1643,10 @@ fn a_loop_longer_than_ram_is_not_all_drawn_again() {
         if p.colors.len() == 1 {
             assert_eq!(again, 0, "reverse {reverse}");
             let missing = FRAMES - HELD as i64;
+            // The gap begins a quarter of a second earlier each time over: what
+            // one time over draws is more than is missing by that at most.
             assert!(
-                (missing..=90).contains(&drawn[2]),
+                drawn[1..].iter().all(|n| (missing..=90).contains(n)),
                 "reverse {reverse}: {drawn:?} of {FRAMES} drawn again"
             );
         }
