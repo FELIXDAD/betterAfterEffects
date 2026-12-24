@@ -1548,7 +1548,7 @@ Effect > Utility（实用工具）. Colour-pipeline helpers; the colour maths th
 
   | # | Parameter (中文) | param matchName | Type | Default | Range | Units | Notes |
   |---|---|---|---|---|---|---|---|
-  | 1 | Input Profile (输入配置文件) | `ADBE ProfileToProfile-0001` | Popup | Project Working Space | 1 Project Working Space, 2 separator, then installed profiles alphabetically (Adobe RGB (1998), Apple RGB, ColorMatch RGB, image P3, ProPhoto RGB, sRGB IEC61966-2.1, … machine-dependent) | — | Stored index depends on the machine's profile list; AE also stores the profile itself (UNVERIFIED mechanism). |
+  | 1 | Input Profile (输入配置文件) | `ADBE ProfileToProfile-0001` | Popup | Project Working Space | 1 Project Working Space, 2 separator, then installed profiles alphabetically (Adobe RGB (1998), Apple RGB, ColorMatch RGB, image P3, ProPhoto RGB, sRGB IEC61966-2.1, … machine-dependent) | — | The stream holds 0; AE keeps the two choices by name, with the profiles themselves, in the effect's `sdat` (measured, AE 26.2.1; layout in `crates/bae-interop-ae/src/aep/profiles.rs`). |
   | 2 | Linearize Input Profile (线性化输入配置文件) | `-0002` (UNVERIFIED) | Checkbox | off | — | — | Uses the linear-gamma version of the profile. |
   | 3 | Output Profile (输出配置文件) | `-0003` | Popup | Project Working Space | as Input Profile | — | |
   | 4 | Linearize Output Profile (线性化输出配置文件) | `-0004` (UNVERIFIED) | Checkbox | off | — | — | |

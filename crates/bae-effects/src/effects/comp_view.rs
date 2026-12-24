@@ -35,3 +35,13 @@ pub(crate) fn rows(p: &EffectParams<'_>) -> Option<[[f32; 4]; 4]> {
         [camera.zoom as f32, 0.0, 0.0, 0.0],
     ])
 }
+
+/// The comp's first light, from the layer's middle, where the comp's is for it as for the
+/// camera, and its colour times its intensity.
+pub(crate) fn first_light(p: &EffectParams<'_>) -> Option<(glam::DVec3, [f32; 3])> {
+    let scene = p.scene?;
+    let light = scene.layer_light?;
+    let [width, height] = scene.size.map(f64::from);
+    let at = light.position() - glam::DVec3::new(width * 0.5, height * 0.5, 0.0);
+    Some((at, light.color.map(|v| v * light.intensity * 0.01)))
+}
