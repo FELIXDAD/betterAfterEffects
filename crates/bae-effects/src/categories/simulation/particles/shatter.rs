@@ -27,8 +27,11 @@ const RATE: f64 = 30.;
 const TIMES: usize = 4;
 /// How many layers of pieces are seen through each other at most.
 const LAYERS: usize = 4;
-/// Pixels drawn at once: some 100 MB of samples.
-const AT_ONCE: i32 = 2 << 20;
+/// Pixels drawn at once: 80 MB of samples, or 32 where a GPU keeps those that nothing reads
+/// in its tiles.
+const AT_ONCE: i32 = 1 << 20;
+/// Steps at most: by then every piece is long gone, or lies where it is.
+const MOST_STEPS: usize = 20 * 60 * 30;
 
 /// What the effect reads at every step: the forces, the gradient's threshold, what it is
 /// made of and how it falls.
@@ -42,7 +45,7 @@ fn step_time(k: usize) -> Time {
 
 /// How many steps there are up to `t`, the last perhaps in part.
 fn count(t: f64) -> usize {
-    (t * RATE - 1e-6).ceil().max(0.) as usize
+    ((t * RATE - 1e-6).ceil().max(0.) as usize).min(MOST_STEPS)
 }
 
 pub(super) fn times(t: f64) -> Vec<Time> {
@@ -200,14 +203,16 @@ impl Broken {
 /// What a part of the picture is drawn into, with four samples a pixel.
 struct Samples {
     size: [u32; 2],
+    /// Whether there are more than one layer, of which the next reads how near the last was.
+    layers: bool,
     color: wgpu::TextureView,
-    depths: [wgpu::TextureView; 2],
+    depths: Vec<wgpu::TextureView>,
     /// The picture, once for each time it is drawn.
     whole: [wgpu::TextureView; TIMES],
 }
 
 impl Samples {
-    fn new(device: &wgpu::Device, size: [u32; 2]) -> Self {
+    fn new(device: &wgpu::Device, size: [u32; 2], layers: bool) -> Self {
         let make = |format, sample_count, more| {
             let made = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(LABEL),
@@ -226,10 +231,19 @@ impl Samples {
             made.create_view(&Default::default())
         };
         let read = wgpu::TextureUsages::TEXTURE_BINDING;
+        // (What one pass alone needs.)
+        let passing = wgpu::TextureUsages::TRANSIENT_ATTACHMENT;
+        let (color, depth) = match layers {
+            true => (wgpu::TextureUsages::empty(), read),
+            false => (passing, passing),
+        };
         Self {
             size,
-            color: make(COLOR, 4, wgpu::TextureUsages::empty()),
-            depths: [(); 2].map(|_| make(DEPTH, 4, read)),
+            layers,
+            color: make(COLOR, 4, color),
+            depths: (0..if layers { 2 } else { 1 })
+                .map(|_| make(DEPTH, 4, depth))
+                .collect(),
             whole: [(); TIMES].map(|_| make(COLOR, 1, read)),
         }
     }
@@ -262,12 +276,15 @@ impl Shatters {
         broken
     }
 
-    fn samples(&self, device: &wgpu::Device, size: [u32; 2]) -> Arc<Samples> {
+    fn samples(&self, device: &wgpu::Device, size: [u32; 2], layers: bool) -> Arc<Samples> {
         let mut last = self.samples.lock().unwrap();
-        if let Some(samples) = last.as_ref().filter(|s| s.size == size) {
+        let same = |s: &&Arc<Samples>| s.size == size && s.layers == layers;
+        if let Some(samples) = last.as_ref().filter(same) {
             return samples.clone();
         }
-        let samples = Arc::new(Samples::new(device, size));
+        // (Not both at once.)
+        *last = None;
+        let samples = Arc::new(Samples::new(device, size, layers));
         *last = Some(samples.clone());
         samples
     }
@@ -566,15 +583,18 @@ pub(super) fn render(
     };
     let out = target.allocate_format(roi, input.pixel_scale, COLOR)?;
     let rows = (AT_ONCE / roi.width().max(1) as i32).clamp(16, roi.height().max(16) as i32);
-    let samples = shatters.samples(device, [roi.width(), rows as u32]);
-    let look = |i: usize| {
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let samples = shatters.samples(device, [roi.width(), rows as u32], layers > 1);
+    let mut before = Vec::new();
+    for depth in samples.depths.iter().filter(|_| layers > 1) {
+        before.push(device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(LABEL),
             layout: &drawn.pipelines[1].get_bind_group_layout(1),
-            entries: &[entry(0, view(&samples.depths[i]))],
-        })
-    };
-    let before = [0, 1].map(look);
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(depth),
+            }],
+        }));
+    }
     let pace = bae_gpu::Pace::default();
     let triangles = broken
         .draws
