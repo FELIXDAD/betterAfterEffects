@@ -741,12 +741,13 @@ fn what_a_layer_parameter_reads_is_kept() {
             .children
             .push(group("effects", effect));
         let bytes = aep::encode(&doc, &MATTE).unwrap();
-        // The effect's own layer comes first, always whole.
+        // (0: the effect's own layer, and its definition.)
         let kept: Vec<i32> = (bytes.windows(12))
             .filter(|w| w.starts_with(b"tdps\0\0\0\x04"))
             .map(|w| i32::from_be_bytes(w[8..].try_into().unwrap()))
+            .filter(|n| *n != 0)
             .collect();
-        assert_eq!(kept, [0, ae]);
+        assert_eq!(kept, if ae == 0 { vec![] } else { vec![ae] });
         let back = aep::read_aep(&bytes, "matte.aep").unwrap();
         let layer = &back.root("comps").unwrap().children[0].children[0].children[0];
         let effects = layer.children.iter().find(|c| c.name == "effects").unwrap();

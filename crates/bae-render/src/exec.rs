@@ -1881,6 +1881,13 @@ fn passes_copies_through() -> bool {
     }
 }
 
+/// Whether `c` is pictures added up by their share of the whole (frame blending, a layer at
+/// the times of the shutter): what is below one never fills the pixel with it.
+fn is_average(c: &CompositeNode) -> bool {
+    let plain = |op: &LayerOp| op.blend == BlendMode::AlphaAdd && !op.preserve_transparency;
+    c.ops.iter().all(plain) && c.ops.iter().map(|op| op.opacity).sum::<f32>() <= 1.0 + 1e-3
+}
+
 impl ExecCtx<'_> {
     /// The image a composite would only copy, texel for texel, onto
     /// transparency: its one op draws a premultiplied image of exactly the
@@ -1933,6 +1940,9 @@ impl ExecCtx<'_> {
 
     fn blend_kind(&self, c: &CompositeNode, op: &LayerOp) -> BlendKind {
         let blendable = self.blendable && self.blend_gamma == 0.0;
+        if blendable && op.blend == BlendMode::AlphaAdd && is_average(c) {
+            return BlendKind::Sum;
+        }
         match BlendKind::for_mode(op.blend, c.clamp, op.preserve_transparency, blendable) {
             BlendKind::Replace
                 if self.pipelines.reads_in_place() && backdrops() == Backdrops::InPlace =>
@@ -2246,7 +2256,7 @@ impl ExecCtx<'_> {
                     BlendKind::Normal | BlendKind::Screen => true,
                     // A stencil also draws outside its image.
                     BlendKind::InPlace => !op.blend.is_stencil(),
-                    BlendKind::Add | BlendKind::Replace => false,
+                    BlendKind::Add | BlendKind::Sum | BlendKind::Replace => false,
                 }
                 && data.mode[1]
                     & !(flags::STRAIGHT | flags::CLAMP | flags::DST | flags::PRESERVE)
