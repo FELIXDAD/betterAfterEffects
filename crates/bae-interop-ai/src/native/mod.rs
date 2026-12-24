@@ -408,6 +408,7 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                         (image.opacity, image.blend) = (look.opacity, look.blend);
                     }
                     image.hidden = look.hidden;
+                    image.to_board = look.canvas_to_paths() * image.to_board;
                     let new = open.last_mut().and_then(|n| n.children.last_mut());
                     new.expect("just added").image = Some(image);
                 }
@@ -599,7 +600,8 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                 let tilings = look.patterns(op).map(|named| {
                     let named = named?;
                     let known = named.and_then(|named| {
-                        let (pattern, to_page) = (patterns.get(&named.name)?, named.to_page);
+                        let pattern = patterns.get(&named.name)?;
+                        let to_page = look.canvas_to_paths() * named.to_page;
                         Some(Tiling {
                             pattern: pattern.clone(),
                             to_page,
