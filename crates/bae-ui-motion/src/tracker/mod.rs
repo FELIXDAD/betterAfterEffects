@@ -77,6 +77,29 @@ pub(crate) fn warmed_for_test(gpu: &Arc<bae_gpu::GpuContext>) -> impl Fn(&mut Re
     }
 }
 
+/// What Warp Stabilizer's analysis finds from the first frame to the last.
+#[cfg(test)]
+pub(crate) fn stabilize_for_test(
+    cx: &bae_ui::PanelContext<'_>,
+    effect: &PrimPath,
+    quality: i64,
+) -> Vec<bae_motion::tracker::Frame> {
+    let ui = egui::Context::default();
+    let job = worker::launch(cx, &ui, effect, worker::Mode::Stabilize(quality)).unwrap();
+    let mut frames = Vec::new();
+    for update in &job.updates {
+        match update {
+            worker::Update::Frame(frame) => frames.push(frame),
+            worker::Update::Mask(..) => unreachable!(),
+            worker::Update::End(result) => {
+                result.unwrap();
+                break;
+            }
+        }
+    }
+    frames
+}
+
 /// What an analysis of `track` finds from its first frame to its last.
 #[cfg(test)]
 pub(crate) fn track_for_test(

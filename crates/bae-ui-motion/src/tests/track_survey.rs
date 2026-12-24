@@ -214,3 +214,60 @@ fn point_survey() {
     let file = out.join(format!("{name}.points.json"));
     std::fs::write(file, serde_json::to_vec(&rows).unwrap()).unwrap();
 }
+
+/// Warp Stabilizer's analysis: `BAE_TRACK_CLIPS`, `BAE_TRACK_OUT`,
+/// `BAE_TRACK_QUALITY=2,1`. Writes every frame's nine offsets to
+/// `<BAE_TRACK_OUT>/<clip>.q<quality>.json`.
+#[test]
+#[ignore = "needs clips and a hardware adapter"]
+fn stabilize_survey() {
+    let clips = std::env::var("BAE_TRACK_CLIPS").expect("BAE_TRACK_CLIPS");
+    let out = PathBuf::from(std::env::var("BAE_TRACK_OUT").expect("BAE_TRACK_OUT"));
+    let qualities = std::env::var("BAE_TRACK_QUALITY").unwrap_or_else(|_| "2".into());
+    let gpu = bench_gpu();
+    let cache = crate::tracker::warmed_for_test(&gpu);
+    for clip in clips.split(',') {
+        let file = PathBuf::from(clip);
+        let name = file.file_stem().unwrap().to_string_lossy().into_owned();
+        let mut h = Harness::new();
+        let mut modules = AppBuilder::new();
+        modules.add_module(bae_effects::EffectsModule);
+        let mut app = modules.build();
+        bae_motion::effect::register_effect_commands(&mut h.reg, app.registry());
+        h.resources.insert(PreviewEffects(app.registry()));
+        h.resources.insert(PreviewSources(app.registry()));
+        h.resources.insert(gpu.clone());
+        cache(&mut h.resources);
+        let probed = crate::import::probe(&[file], &crate::import::ImportDefaults::default());
+        let item = h.run("item.import", json!({"files": probed.files}))["items"][0].clone();
+        let made = h.run("comp.create_from_items", json!({"items": [item]}));
+        let comp = PrimPath::new(made["comps"][0].as_str().unwrap()).unwrap();
+        let layer = bae_motion::query::comp_layers(&h.stage, &comp)[0].clone();
+        let fx = json!({"layers": [layer], "match_name": "ADBE SubspaceStabilizer"});
+        let fx = h.run("effect.apply", fx);
+        let fx = PrimPath::new(fx["effects"][0].as_str().unwrap()).unwrap();
+        for quality in qualities.split(',') {
+            let id = PanelId::new("tracker");
+            let mut requests = PanelRequests::default();
+            let cx = PanelContext::new(&id, "T", &h.stage, &h.author, &h.resources, &mut requests);
+            let mut frames = Vec::new();
+            let speeds: Vec<_> = (0..3)
+                .map(|_| {
+                    let started = Instant::now();
+                    frames = crate::tracker::stabilize_for_test(&cx, &fx, quality.parse().unwrap());
+                    frames.len() as f64 / started.elapsed().as_secs_f64()
+                })
+                .collect();
+            println!(
+                "{name} quality {quality}: {} frames, {speeds:.0?} fps",
+                frames.len()
+            );
+            let rows: Vec<_> = frames
+                .iter()
+                .map(|f| f.points.iter().map(|p| p.center).collect::<Vec<_>>())
+                .collect();
+            let file = out.join(format!("{name}.q{quality}.json"));
+            std::fs::write(file, serde_json::to_vec(&rows).unwrap()).unwrap();
+        }
+    }
+}

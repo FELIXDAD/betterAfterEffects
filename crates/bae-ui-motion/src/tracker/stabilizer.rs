@@ -21,7 +21,7 @@ type Stabilizers = Vec<(PrimPath, Option<PrimPath>, PrimPath)>;
 const LISTED_COMPS: usize = 16;
 
 #[derive(Default)]
-pub(super) struct State {
+pub(crate) struct State {
     observed: Option<(PrimPath, u64)>,
     /// Each comp's Warp Stabilizers (layer, layer source, effect) and the
     /// revision they are known for: listed again only after edits that can
@@ -38,7 +38,7 @@ struct Run {
     total: i64,
     frames: Vec<bae_motion::tracker::Frame>,
 }
-pub(super) type Shared = Arc<Mutex<State>>;
+pub(crate) type Shared = Arc<Mutex<State>>;
 fn setting(stage: &Stage, path: &PrimPath, id: u32) -> Option<Value> {
     stage.prim(path)?.value(&param_attr(id)).cloned()
 }
@@ -95,7 +95,7 @@ fn stabilizers(stage: &Stage, layers: impl IntoIterator<Item = PrimPath>) -> Sta
     out
 }
 
-pub(super) fn tick(ctx: &egui::Context, cx: &mut PanelContext<'_>) {
+pub(crate) fn tick(ctx: &egui::Context, cx: &mut PanelContext<'_>) {
     let Some(shared) = cx.resources.get::<Shared>().cloned() else {
         return;
     };
@@ -232,6 +232,13 @@ pub(super) fn tick(ctx: &egui::Context, cx: &mut PanelContext<'_>) {
             }
         }
     }
+}
+/// The effects whose analysis is due or running.
+#[cfg(test)]
+pub(crate) fn waiting_for_test(resources: &bae_app::Resources) -> Vec<PrimPath> {
+    let s = resources.get::<Shared>().unwrap().lock().unwrap();
+    let running = s.running.iter().map(|r| r.job.tracker.clone());
+    running.chain(s.pending.iter().cloned()).collect()
 }
 pub(crate) fn controls(ui: &mut Ui, cx: &PanelContext<'_>, p: &PrimPath) {
     let Some(shared) = cx.resources.get::<Shared>() else {
