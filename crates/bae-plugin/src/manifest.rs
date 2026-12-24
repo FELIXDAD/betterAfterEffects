@@ -254,6 +254,8 @@ pub enum EffectFlag {
     PixelIndependent,
     /// The alpha stays as it is, whatever the parameters.
     KeepsAlpha,
+    /// An alpha of 1 stays 1, whatever the parameters. Others may change.
+    KeepsOpaque,
     /// Result may exceed the input extent.
     ExpandsBuffer,
     /// Result may be smaller than the input.

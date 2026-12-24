@@ -826,6 +826,18 @@ impl Importer<'_> {
         if ty == "ShapeOperator" {
             mapping::shape_operator(&mut out);
         }
+        if effect.as_deref() == Some(crate::aep::lumetri::EFFECT)
+            && let Some(def) = &def
+        {
+            for lut in crate::aep::lumetri::choose_luts(&mut out, def) {
+                self.report.add(
+                    EntryKind::Property,
+                    crumbs,
+                    &format!("{} ▸ {lut}", def.name),
+                    "BAE does not come with this LUT: load its file in the effect to see it (kept for AE)",
+                );
+            }
+        }
         if ty == "TextSelector" {
             if let Some(kind) = mapping::selector_type(&out) {
                 out.insert("selector_type".into(), kind);

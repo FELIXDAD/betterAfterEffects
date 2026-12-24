@@ -1795,6 +1795,25 @@ fn same_attr(a: &bae_model::AttrSpec, b: &bae_model::AttrSpec, roots: (&str, &st
             })
 }
 
+/// `attr` without what After Effects changes when it draws and saves, in its own
+/// files as well: a puppet's meshes, which it works out anew, and the corner
+/// angles of a mask's feather points.
+fn but_aes_own(attr: &bae_model::AttrSpec) -> bae_model::AttrSpec {
+    let mut attr = attr.clone();
+    let keys = attr.keyframes.values_mut().map(|k| &mut k.value);
+    for value in attr.value.iter_mut().chain(keys) {
+        match value {
+            Value::Bytes(b) if b.starts_with(b"fpms") => *value = Value::Int(b.len() as i64),
+            Value::Bezier(path) => {
+                let points = &mut std::sync::Arc::make_mut(path).feather;
+                points.iter_mut().for_each(|f| f.corner_angle = 0.0);
+            }
+            _ => {}
+        }
+    }
+    attr
+}
+
 /// `name` (tests/aep) imported, written as a new `.aep` (`aep::encode`, as
 /// "Save as AE project" writes a project not opened from one) and imported
 /// again: each comp, its layers and their contents come back the same.
@@ -1829,27 +1848,33 @@ fn assert_reads_back_as(name: &str, r: &Run, report: &ImportReport, file: &Path,
     let roots = (report.folder.as_str(), inner.as_str());
     let comp_name = |r: &Run, p: &PrimPath| r.value(p.as_str(), "name");
     let mut errors = vec![];
-    // Footage and solids, by name.
+    // Footage and solids, by name; of several with one name, the most alike.
     assert_eq!(report.assets.len(), again.assets.len(), "{again:#?}");
+    let mut left: Vec<&PrimPath> = again.assets.iter().collect();
     for asset in &report.assets {
-        let Some(other) = again
-            .assets
-            .iter()
-            .find(|c| comp_name(&back, c) == comp_name(r, asset))
-        else {
+        let ours = prims_below_as(r, asset, by_ae);
+        let differs = |other: &PrimPath| {
+            let theirs = prims_below_as(&back, other, by_ae);
+            let mut out = vec![];
+            for (k, a) in &ours[""] {
+                match theirs[""].iter().find(|(n, _)| n == k) {
+                    Some((_, b)) if same_attr(a, b, roots) => {}
+                    b => out.push(format!("{asset} {k}: {a:?} != {b:?}")),
+                }
+            }
+            out
+        };
+        let named = left.iter().enumerate();
+        let named = named.filter(|(_, c)| comp_name(&back, c) == comp_name(r, asset));
+        let best = named
+            .map(|(i, c)| (i, differs(c)))
+            .min_by_key(|(_, e)| e.len());
+        let Some((i, differs)) = best else {
             errors.push(format!("{asset}: not written"));
             continue;
         };
-        let (ours, theirs) = (
-            prims_below_as(r, asset, by_ae),
-            prims_below_as(&back, other, by_ae),
-        );
-        for (k, a) in &ours[""] {
-            match theirs[""].iter().find(|(n, _)| n == k) {
-                Some((_, b)) if same_attr(a, b, roots) => {}
-                b => errors.push(format!("{asset} {k}: {a:?} != {b:?}")),
-            }
-        }
+        left.remove(i);
+        errors.extend(differs);
     }
     for comp in &report.comps {
         let other = again
@@ -1898,6 +1923,8 @@ fn assert_reads_back_as(name: &str, r: &Run, report: &ImportReport, file: &Path,
             for (k, a) in attrs {
                 match t.iter().find(|(n, _)| n == k) {
                     Some((_, b)) if same_attr(a, b, roots) => {}
+                    Some((_, b)) if by_ae && same_attr(&but_aes_own(a), &but_aes_own(b), roots) => {
+                    }
                     Some((_, b))
                         if by_ae && placed(r, a).is_some_and(|p| Some(p) == placed(&back, b)) => {}
                     None if by_ae && at_default(k, a) => {}
@@ -1917,7 +1944,7 @@ fn assert_reads_back_as(name: &str, r: &Run, report: &ImportReport, file: &Path,
 /// Each fixture BAE can write, written as a new `.aep` (as
 /// `assert_fresh_aep_round_trip` writes it) into the folder in
 /// `BAE_NEW_AEP_OUT` as `<fixture>_bae.aep`, for After Effects to open and
-/// save (`tools/ae/aep_check --save-copy`). Without the variable it writes
+/// save (`tools/ae/aep_resave`). Without the variable it writes
 /// nothing.
 #[test]
 fn new_aep_files_for_after_effects_to_save() {
@@ -1953,8 +1980,8 @@ fn new_aep_files_for_after_effects_to_save() {
 }
 
 /// What After Effects saved after opening BAE's own `.aep` of each fixture
-/// (`new_aep_files_for_after_effects_to_save`, then `tools/ae/aep_check
-/// --save-copy <folder>`; the folder in `BAE_AE_SAVED_COPIES`) reads back
+/// (`new_aep_files_for_after_effects_to_save`, then `tools/ae/aep_resave
+/// <folder>`; the folder in `BAE_AE_SAVED_COPIES`) reads back
 /// as the fixture: AE saved the project and kept what BAE wrote. Effects go
 /// by their place (AE names one not renamed in its own language). Without
 /// the variable it checks nothing (the copies are AE's files, kept out of
@@ -2404,7 +2431,18 @@ fn what_cannot_be_written_yet_is_listed_with_its_place() {
     use bae_interop_ae::aep::{NotWritable, Unwritable};
     let not_writable = |name: &str| -> Vec<NotWritable> {
         let mut r = Run::new();
-        import_aep(&mut r, name);
+        let report = import_aep(&mut r, name);
+        // No mesh of AE's nor of BAE's.
+        let first = |of: String| r.stage.children(&PrimPath::new(&of).unwrap())[0].clone();
+        let layer = first(format!("{}/layers", report.comps[0]));
+        let effect = first(format!("{layer}/effects"));
+        let odd = bae_model::Op::SetValue {
+            path: effect,
+            attr: "param:0004".into(),
+            value: Some(Value::Bytes(vec![1, 2, 3])),
+        };
+        let author = r.author.clone();
+        (r.stage.transact(&author, "Mesh", |tx| tx.apply(odd))).unwrap();
         let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
         let defs = ae_defs(&fixture_bytes(name));
         let listed = bae_interop_ae::aep::unwritable(&doc, &defs);
@@ -2433,6 +2471,12 @@ fn what_cannot_be_written_yet_is_listed_with_its_place() {
             }
         )]
     );
+}
+
+/// Mesh Warp's mesh (mesh_warp) comes back from BAE's own `.aep`, as AE had it.
+#[test]
+fn mesh_warps_mesh_round_trips() {
+    assert_fresh_aep_round_trip("mesh_warp");
 }
 
 /// What a comp publishes and the values pre-comp layers give it come back
