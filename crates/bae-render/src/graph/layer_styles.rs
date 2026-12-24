@@ -71,16 +71,18 @@ impl Builder<'_, '_> {
         };
         let params = frame.params(styles);
         let needed = effect.input_roi(&params, canvas);
-        let Some(mut source) = self.plan_layer(
-            comp,
-            index,
-            needed,
-            scale,
-            depth,
-            visiting,
-            LayerPass::BeforeStyles,
-        )?
-        else {
+        let source = self.gently(false, |b| {
+            b.plan_layer(
+                comp,
+                index,
+                needed,
+                scale,
+                depth,
+                visiting,
+                LayerPass::BeforeStyles,
+            )
+        });
+        let Some(mut source) = source? else {
             return Ok(());
         };
         let bounds = effect
