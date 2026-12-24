@@ -396,10 +396,20 @@ impl Planner<'_> {
             }
             _ => None,
         };
-        if let Some(kind) = besides {
-            self.take(memory, kind);
-            self.give(memory, kind);
-        }
+        // A picture as it is kept, all of which its effect gets.
+        let input = match &self.graph.nodes[node].kind {
+            NodeKind::Effect(fx) => match &self.graph.nodes[fx.input.index()].kind {
+                NodeKind::Source(s) if s.source.hands_out_kept() => {
+                    let [w, h] = s.source.bounds().size();
+                    Some((Use::Target, [bucket(w), bucket(h)]))
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        let besides: Vec<Kind> = besides.into_iter().chain(input).collect();
+        besides.iter().for_each(|kind| self.take(memory, *kind));
+        besides.iter().for_each(|kind| self.give(memory, *kind));
         for_each_read(self.graph, step, |id| {
             let uses = &mut memory.uses[id.index()];
             *uses = uses.saturating_sub(1);

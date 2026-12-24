@@ -22,6 +22,7 @@ mod openexr;
 pub use dpx::DpxFormat;
 pub use hdr::HdrFormat;
 
+use crate::compact::Compact;
 use crate::frame::{CpuFrame, FrameRequest, PixelFormat};
 use crate::meta::{
     AlphaMode, Chromaticities, ColorInfo, ColorPrimaries, MatrixCoefficients, MediaInfo, MediaKind,
@@ -116,7 +117,7 @@ impl MediaSource for StillSource {
         if matches!(self.codec, StillCodec::Exr) {
             decode_exr_gpu(&self.info.path, request, gpu, true)
         } else {
-            gpu.upload_still(&self.decode_cpu(request)?, request)
+            gpu.upload_compact(&Compact::of(self.decode_cpu(request)?, request), request)
         }
     }
 

@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use bae_gpu::GpuError;
 
+use crate::compact::Compact;
 use crate::frame::{CpuFrame, FrameRequest, GpuFrame};
 use crate::gpu::MediaGpu;
 use crate::meta::{MediaInfo, MediaKind};
@@ -172,7 +173,7 @@ pub trait MediaSource: Send {
     ) -> Result<GpuFrame, MediaError> {
         let frame = self.decode_cpu(request)?;
         match self.info().kind {
-            crate::MediaKind::Still => gpu.upload_still(&frame, request),
+            crate::MediaKind::Still => gpu.upload_compact(&Compact::of(frame, request), request),
             _ => gpu.upload(&frame, request),
         }
     }

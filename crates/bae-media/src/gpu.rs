@@ -24,6 +24,7 @@ use bae_gpu::wgpu::util::DeviceExt as _;
 use bae_gpu::{GpuContext, GpuError, transfer, wgpu};
 
 use crate::Orientation;
+use crate::compact::Compact;
 use crate::frame::{AlphaOutput, CpuFrame, FrameRequest, GpuFrame, PixelFormat, WORKING_FORMAT};
 use crate::meta::{AlphaMode, ColorInfo, PixelAspect};
 use crate::source::MediaError;
@@ -285,6 +286,16 @@ impl AlphaPass {
     fn is_identity(&self) -> bool {
         self.op == AlphaOp::Keep && self.invert == 0 && self.matte[3] == 0.0
     }
+}
+
+/// Where `frame` has anything ([`CpuFrame::ink`]) once it is as `request` wants it, if
+/// what is transparent in it is so then.
+pub(crate) fn ink_of(frame: &CpuFrame, request: &FrameRequest) -> Option<[u32; 4]> {
+    let source_alpha = request.alpha_override.unwrap_or(frame.alpha);
+    let (pass, alpha) = AlphaPass::new(request, source_alpha);
+    // (Taking a colour out from under transparent pixels leaves some of it.)
+    let kept = alpha == AlphaMode::Premultiplied && pass.invert == 0 && pass.matte[3] == 0.0;
+    kept.then(|| frame.ink(source_alpha == AlphaMode::Straight))
 }
 
 /// What the conversion does to alpha, and the alpha tag of the result.
@@ -701,14 +712,20 @@ impl MediaGpu {
         width: u32,
         height: u32,
     ) -> Result<wgpu::Texture, MediaError> {
-        self.frame_texture(width, height, wgpu::TextureUsages::STORAGE_BINDING)
+        self.texture(
+            width,
+            height,
+            WORKING_FORMAT,
+            wgpu::TextureUsages::STORAGE_BINDING,
+        )
     }
 
-    /// One that is written as `target`.
-    fn frame_texture(
+    /// One of `format` that is written as `target`, too.
+    fn texture(
         &self,
         width: u32,
         height: u32,
+        format: wgpu::TextureFormat,
         target: wgpu::TextureUsages,
     ) -> Result<wgpu::Texture, MediaError> {
         let max = self.ctx.limits().max_texture_dimension_2d;
@@ -727,7 +744,7 @@ impl MediaGpu {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: WORKING_FORMAT,
+            format,
             usage: target
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC
@@ -743,13 +760,44 @@ impl MediaGpu {
         frame: &CpuFrame,
         request: &FrameRequest,
     ) -> Result<GpuFrame, MediaError> {
-        let mut uploaded = self.upload(frame, request)?;
-        let source_alpha = request.alpha_override.unwrap_or(frame.alpha);
-        let (pass, alpha) = AlphaPass::new(request, source_alpha);
-        // (Taking a colour out from under transparent pixels leaves some of it.)
-        let kept = alpha == AlphaMode::Premultiplied && pass.invert == 0 && pass.matte[3] == 0.0;
-        uploaded.ink = kept.then(|| frame.ink(source_alpha == AlphaMode::Straight));
-        Ok(uploaded)
+        let ink = ink_of(frame, request);
+        let uploaded = self.upload(frame, request)?;
+        Ok(GpuFrame { ink, ..uploaded })
+    }
+
+    /// [`Self::upload_still`] of one that is as small as it can be kept, or as it was.
+    pub(crate) fn upload_compact(
+        &self,
+        compact: &Compact,
+        request: &FrameRequest,
+    ) -> Result<GpuFrame, MediaError> {
+        let (frame, part, ink) = (&compact.frame, compact.part, compact.ink);
+        if !compact.as_stored {
+            let frame = self.upload(frame, request)?;
+            return Ok(GpuFrame { part, ink, ..frame });
+        }
+        let uploading = self.uploading(frame.data.len() as u64)?;
+        let started = std::time::Instant::now();
+        let format = frame.format.upload_format();
+        let texture = self.texture(
+            frame.width,
+            frame.height,
+            format,
+            wgpu::TextureUsages::empty(),
+        )?;
+        let full = transfer::TextureRegion::full(&texture);
+        transfer::upload_texture(&self.ctx, &texture, full, &frame.data)?;
+        uploading.until_done();
+        timing::record(Stage::Upload, started.elapsed());
+        Ok(GpuFrame {
+            channels: None,
+            texture,
+            part,
+            ink,
+            alpha: frame.alpha,
+            color: frame.color.clone(),
+            pixel_aspect: frame.pixel_aspect,
+        })
     }
 
     /// Uploads a CPU frame and converts it to the working format, honoring
@@ -771,6 +819,7 @@ impl MediaGpu {
         let gpu_frame = GpuFrame {
             channels: None,
             ink: None,
+            part: None,
             texture: out,
             alpha,
             color: frame.color.clone(),
@@ -859,6 +908,7 @@ impl MediaGpu {
         Ok(GpuFrame {
             channels: None,
             ink: None,
+            part: None,
             texture,
             alpha,
             color: source.color.clone(),
@@ -1110,7 +1160,7 @@ impl MediaGpu {
             Some(_) => wgpu::TextureUsages::RENDER_ATTACHMENT,
             None => wgpu::TextureUsages::STORAGE_BINDING,
         };
-        let texture = self.frame_texture(w.div_ceil(d), h.div_ceil(d), target)?;
+        let texture = self.texture(w.div_ceil(d), h.div_ceil(d), WORKING_FORMAT, target)?;
         let transform = YuvTransform::new(&source.color, source.bits, source.width, source.height);
         let row = |r: [f32; 3]| [r[0], r[1], r[2], 0.0];
         let params = YuvParams {
@@ -1194,6 +1244,7 @@ impl MediaGpu {
         let frame = GpuFrame {
             channels: None,
             ink: None,
+            part: None,
             texture,
             alpha,
             color: ColorInfo {

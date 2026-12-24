@@ -52,6 +52,7 @@ mod pace;
 use pace::{MAX_DECODES, MAX_READERS, Pace};
 
 use crate::cache::{FrameCache, FrameKey, source_id_for};
+use crate::compact::Compact;
 use crate::frame::{CpuFrame, FrameRequest, GpuFrame};
 use crate::gpu::MediaGpu;
 use crate::meta::{MediaInfo, MediaKind};
@@ -200,7 +201,7 @@ impl OpenFile {
         self.info.video.as_ref().map_or(0, |v| {
             u64::from(v.width.div_ceil(d))
                 .saturating_mul(u64::from(v.height.div_ceil(d)))
-                .saturating_mul(8)
+                .saturating_mul(crate::compact::pixel_bytes(v, request))
         })
     }
 
@@ -2730,18 +2731,20 @@ fn try_next(
     ok
 }
 
-/// The still picture of `source`, from memory ([`crate::pictures`]) or its file; `None`
-/// where only [`MediaSource::decode_gpu`] reads it.
+/// The still picture `request` asks for, from memory ([`crate::pictures`]) or its file;
+/// `None` where only [`MediaSource::decode_gpu`] reads it.
 fn picture(
     decoder: &mut dyn MediaSource,
-    source: u64,
-) -> Option<Result<Arc<CpuFrame>, MediaError>> {
-    if let Some(picture) = crate::pictures::get(source) {
+    key: &FrameKey,
+    request: &FrameRequest,
+) -> Option<Result<Arc<Compact>, MediaError>> {
+    if let Some(picture) = crate::pictures::get(key) {
         return Some(Ok(picture));
     }
-    let picture = decoder.decode_picture()?.map(Arc::new);
+    let picture = decoder.decode_picture()?;
+    let picture = picture.map(|frame| Arc::new(Compact::of(frame, request)));
     if let Ok(picture) = &picture {
-        crate::pictures::keep(source, picture);
+        crate::pictures::keep(key, picture);
     }
     Some(picture)
 }
@@ -2756,18 +2759,8 @@ fn decode_locked(
 ) -> Result<GpuFrame, MediaError> {
     session.decoded.store(NOT_ASKED, Ordering::Relaxed);
     let still = decoder.info().kind == MediaKind::Still;
-    let frame = match still.then(|| picture(decoder, key.source)).flatten() {
-        Some(picture) => {
-            let picture = picture?;
-            match cache.ink(&key) {
-                // Again, from memory: where it has anything is known.
-                Some((ink, _)) => GpuFrame {
-                    ink,
-                    ..gpu.upload(&picture, request)?
-                },
-                None => gpu.upload_still(&picture, request)?,
-            }
-        }
+    let frame = match still.then(|| picture(decoder, &key, request)).flatten() {
+        Some(picture) => gpu.upload_compact(&*picture?, request)?,
         None => decoder.decode_gpu(request, gpu)?,
     };
     session.decoded.store(request.index, Ordering::Relaxed);

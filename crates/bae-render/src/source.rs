@@ -70,6 +70,25 @@ pub struct GpuImage {
     pub(crate) once: bool,
     /// Pool lease: the pooled texture is reused once every clone is dropped.
     _lease: Option<Arc<()>>,
+    /// A picture as it is kept while its layer shows: with 8 bits per channel, maybe
+    /// straight, and no more than this part of it, around which it is transparent
+    /// (`rect` is all of it). Only composites read one, and the executor, which
+    /// gives an effect the whole picture ([`Reader`]).
+    #[cfg_attr(not(feature = "media"), allow(dead_code))]
+    pub(crate) kept: Option<IRect>,
+}
+
+/// Who reads what a source renders ([`EncodeContext::reader`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Reader {
+    /// Anybody: they get all of the picture in the working format.
+    #[default]
+    Any,
+    /// Composites alone: they draw it from what is kept.
+    Composites,
+    /// One effect, as its input: it gets all of the picture in the working format,
+    /// but not before its turn comes (the executor sees to that).
+    Effect,
 }
 
 impl GpuImage {
@@ -106,6 +125,7 @@ impl GpuImage {
             once: false,
             _lease: None,
             channels: None,
+            kept: None,
         }
     }
 
@@ -240,6 +260,8 @@ pub struct EncodeContext<'a> {
     pub(crate) before: Option<&'a crate::exec::submitter::Submitter>,
     /// See [`Self::late`].
     pub(crate) late: bool,
+    /// Who reads the source that renders.
+    pub(crate) reader: Reader,
 }
 
 impl EncodeContext<'_> {
@@ -333,7 +355,16 @@ impl EncodeContext<'_> {
             compute: None,
             before: self.before,
             late: self.late,
+            reader: Reader::Any,
         }
+    }
+
+    /// `render` with a source whose image others than its reader read first.
+    pub(crate) fn for_anybody<R>(&mut self, render: impl FnOnce(&mut Self) -> R) -> R {
+        let reader = std::mem::take(&mut self.reader);
+        let result = render(self);
+        self.reader = reader;
+        result
     }
 
     /// Whether something the effect reads is not what it will be: a file still
@@ -532,6 +563,12 @@ pub trait LayerSource: Send + Sync {
         false
     }
 
+    /// Whether an effect that reads its image takes a texture for all of it
+    /// ([`GpuImage::kept`]), as long as it draws.
+    fn hands_out_kept(&self) -> bool {
+        false
+    }
+
     /// Bytes of the image [`render`](Self::render) hands out that nothing keeps: made
     /// for this frame, and gone once it was drawn with. Asked after
     /// [`batch`](Self::batch).
@@ -704,8 +741,9 @@ impl LayerSource for ScaledSource {
             roi: IRect::from_size(w, h),
             ..*request
         };
-        let mut image = self.inner.render(ctx, &full)?;
-        let scale = f64::from(self.size[0].max(1)) / f64::from(image.texture.width().max(1));
+        let mut image = ctx.for_anybody(|ctx| self.inner.render(ctx, &full))?;
+        // (Its texture may be larger.)
+        let scale = f64::from(self.size[0].max(1)) / f64::from(image.texel_size()[0].max(1));
         image.pixel_scale = scale;
         image.rect = IRect::from_size(self.size[0], self.size[1]);
         Ok(image)

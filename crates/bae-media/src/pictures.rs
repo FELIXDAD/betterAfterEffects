@@ -19,15 +19,18 @@ use std::time::Instant;
 
 use parking_lot::Mutex;
 
+use crate::cache::FrameKey;
 use crate::cache::RESTED;
-use crate::frame::CpuFrame;
+use crate::compact::Compact;
 
 /// The card's memory is the system's: a copy of what is on the card would only take
 /// more of it.
 const SHARED: bool = cfg!(target_vendor = "apple");
 
 struct Entry {
-    picture: Arc<CpuFrame>,
+    picture: Arc<Compact>,
+    /// [`FrameKey::variant`]: what was left out of it depends on what was asked for.
+    variant: u64,
     used: u64,
 }
 
@@ -61,8 +64,8 @@ pub(crate) fn kept() -> u64 {
     KEPT.load(Ordering::Acquire)
 }
 
-fn size(picture: &CpuFrame) -> u64 {
-    picture.data.len() as u64
+fn size(picture: &Compact) -> u64 {
+    picture.frame.data.len() as u64
 }
 
 impl Pictures {
@@ -101,7 +104,7 @@ impl Pictures {
 
 /// Gives the memory back on a thread of its own: that takes Windows milliseconds for a
 /// 4K picture, and a renderer may be waiting.
-fn free(picture: Arc<CpuFrame>) {
+fn free(picture: Arc<Compact>) {
     let free = std::thread::Builder::new().name("bae-picture-free".into());
     let _ = free.spawn(move || drop(picture));
 }
@@ -126,32 +129,40 @@ pub(crate) fn needs(sources: HashMap<u64, u64>) {
         });
     }
     let all: HashMap<u64, u64> = (pictures.needs.iter())
-        .flat_map(|need| need.sources.iter().map(|(s, b)| (*s, *b)))
+        .flat_map(|need| need.sources.iter())
+        // (One that is there may be smaller than was thought.)
+        .map(|(s, b)| (*s, pictures.entries.get(s).map_or(*b, |e| size(&e.picture))))
         .collect();
     let kept = all.values().sum::<u64>().min(budget() / 2);
     KEPT.store(kept, Ordering::Release);
 }
 
-/// The picture of `source`, if it is there.
-pub(crate) fn get(source: u64) -> Option<Arc<CpuFrame>> {
+/// The picture of `key`, if it is there.
+pub(crate) fn get(key: &FrameKey) -> Option<Arc<Compact>> {
     let mut pictures = PICTURES.lock();
     let pictures = pictures.as_mut()?;
     pictures.clock += 1;
     let clock = pictures.clock;
-    let entry = pictures.entries.get_mut(&source)?;
+    let entry = pictures.entries.get_mut(&key.source)?;
+    if entry.variant != key.variant {
+        return None;
+    }
     entry.used = clock;
     Some(entry.picture.clone())
 }
 
-/// Keeps the picture of `source` where there is room for it.
-pub(crate) fn keep(source: u64, picture: &Arc<CpuFrame>) {
+/// Keeps the picture of `key` where there is room for it: the last way it was asked for.
+pub(crate) fn keep(key: &FrameKey, picture: &Arc<Compact>) {
+    let source = key.source;
     let mut pictures = PICTURES.lock();
     let pictures = pictures.get_or_insert_default();
     let needed = pictures.needed();
     let is_needed = needed.contains(&source);
-    if SHARED && !is_needed || pictures.entries.contains_key(&source) {
+    let there = pictures.entries.get(&source).map(|entry| entry.variant);
+    if SHARED && !is_needed || there == Some(key.variant) {
         return;
     }
+    pictures.remove(source);
     let more = size(picture);
     let ram = crate::memory::preview_ram();
     // What the preview's frames leave now; they leave more ([`kept`]) at their next one.
@@ -171,7 +182,13 @@ pub(crate) fn keep(source: u64, picture: &Arc<CpuFrame>) {
     let used = pictures.clock;
     BYTES.fetch_add(more, Ordering::AcqRel);
     let picture = picture.clone();
-    pictures.entries.insert(source, Entry { picture, used });
+    let variant = key.variant;
+    let entry = Entry {
+        picture,
+        variant,
+        used,
+    };
+    pictures.entries.insert(source, entry);
 }
 
 /// `source` is gone, or another file now.
@@ -208,10 +225,14 @@ fn budget() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AlphaMode, ColorInfo, PixelAspect, PixelFormat};
+    use crate::{AlphaMode, ColorInfo, CpuFrame, FrameRequest, PixelAspect, PixelFormat};
 
-    fn picture(bytes: usize) -> Arc<CpuFrame> {
-        Arc::new(CpuFrame {
+    fn key(source: u64) -> FrameKey {
+        FrameKey::new(source, &FrameRequest::new(0))
+    }
+
+    fn picture(bytes: usize) -> Arc<Compact> {
+        let frame = CpuFrame {
             width: bytes as u32 / 4,
             height: 1,
             format: PixelFormat::Rgba8,
@@ -219,7 +240,8 @@ mod tests {
             alpha: AlphaMode::Straight,
             color: ColorInfo::srgb(),
             pixel_aspect: PixelAspect::SQUARE,
-        })
+        };
+        Arc::new(Compact::of(frame, &FrameRequest::new(0)))
     }
 
     /// One test touches the process-wide state.
@@ -228,7 +250,11 @@ mod tests {
         const MIB: usize = 1 << 20;
         let mib = |n: u64| n << 20;
         let ram = crate::memory::preview_ram();
-        let there = || (0..9).filter(|s| get(*s).is_some()).collect::<Vec<_>>();
+        let there = || {
+            (0..9)
+                .filter(|s| get(&key(*s)).is_some())
+                .collect::<Vec<_>>()
+        };
         let needed = |sources: std::ops::Range<u64>| needs(sources.map(|s| (s, mib(1))).collect());
         ram.set_budget(mib(8));
         // The preview filled the memory. A picture every frame needs gets room once the
@@ -237,11 +263,11 @@ mod tests {
         needed(0..3);
         assert_eq!(kept(), mib(3));
         assert_eq!(ram.limit(ram.budget()), mib(5));
-        keep(0, &picture(MIB));
+        keep(&key(0), &picture(MIB));
         assert_eq!(bytes(), 0);
         ram.remove(mib(3));
         for source in 0..3 {
-            keep(source, &picture(MIB));
+            keep(&key(source), &picture(MIB));
         }
         assert_eq!((bytes(), there()), (mib(3), vec![0, 1, 2]));
         assert!(!ram.try_add(mib(1)));
@@ -249,14 +275,20 @@ mod tests {
         ram.remove(mib(5));
         needed(0..9);
         for source in (0..9).chain(0..9) {
-            keep(source, &picture(MIB));
+            keep(&key(source), &picture(MIB));
         }
         assert_eq!((kept(), there()), (mib(4), vec![0, 1, 2, 3]));
         // The shot is over: they stay where nothing else wants the memory, and give way
         // to the preview's frames, those used last at the end.
         needed(0..0);
         assert_eq!(kept(), 0);
-        assert!(get(1).is_some());
+        assert!(get(&key(1)).is_some());
+        // Asked for in another way it is not the one that is there.
+        let other = FrameRequest {
+            compact: true,
+            ..FrameRequest::new(0)
+        };
+        assert!(get(&FrameKey::new(1, &other)).is_none());
         assert!(ram.try_add(mib(6)));
         assert_eq!((bytes(), there()), (mib(2), vec![1, 3]));
         ram.set_budget(mib(7));

@@ -49,6 +49,7 @@ pub mod apple;
 pub mod audio;
 mod audio_fx;
 mod cache;
+mod compact;
 pub mod component;
 pub mod conform;
 pub mod export;
@@ -87,6 +88,7 @@ mod yuv;
 use std::sync::Arc;
 
 pub use cache::{CacheStats, FrameCache, FrameKey, source_id_for};
+pub use compact::Part;
 pub use frame::{AlphaOutput, CpuFrame, FrameRequest, GpuFrame, PixelFormat, WORKING_FORMAT};
 pub use gpu::{MediaGpu, SourceTexture, YuvTextures};
 pub use item_sound::ItemSound;

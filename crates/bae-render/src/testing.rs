@@ -53,6 +53,24 @@ pub(crate) fn writable_inputs_allowed() -> bool {
 }
 
 thread_local! {
+    static KEPT_WHOLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Still pictures this thread opens in `f` stay on the GPU in the working format,
+/// all of them (not as small as they can be kept): what they looked like before.
+pub fn with_pictures_kept_whole<R>(f: impl FnOnce() -> R) -> R {
+    KEPT_WHOLE.set(true);
+    let result = f();
+    KEPT_WHOLE.set(false);
+    result
+}
+
+#[cfg(feature = "media")]
+pub(crate) fn pictures_kept_whole() -> bool {
+    KEPT_WHOLE.get()
+}
+
+thread_local! {
     static FEW_RECORDS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -289,6 +307,7 @@ pub fn with_encode_context<R>(
             compute: None,
             before: None,
             late: false,
+            reader: Default::default(),
         };
         f(&mut ctx)
     };

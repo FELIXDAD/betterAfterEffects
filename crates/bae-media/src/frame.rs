@@ -11,6 +11,7 @@
 
 use bae_gpu::wgpu;
 
+use crate::compact::Part;
 use crate::meta::{AlphaMode, ColorInfo, PixelAspect};
 
 /// The GPU working format every [`GpuFrame`] uses.
@@ -200,7 +201,8 @@ impl CpuFrame {
     }
 }
 
-/// A decoded frame on the GPU, in [`WORKING_FORMAT`].
+/// A decoded frame on the GPU, in [`WORKING_FORMAT`] unless asked for as small as it
+/// can be kept ([`FrameRequest::compact`]).
 ///
 /// Cheap to clone (the texture is reference counted); the
 /// [`FrameCache`](crate::FrameCache) hands out clones.
@@ -208,10 +210,15 @@ impl CpuFrame {
 pub struct GpuFrame {
     /// Original auxiliary footage channels, before color or alpha conversion.
     pub channels: Option<std::sync::Arc<bae_gpu::channels::FootageChannels>>,
-    /// `Rgba16Float`, usage `TEXTURE_BINDING | COPY_SRC | COPY_DST`.
+    /// `Rgba16Float`, usage `TEXTURE_BINDING | COPY_SRC | COPY_DST`. With
+    /// [`FrameRequest::compact`] it can be `Rgba8Unorm` or `Bgra8Unorm`.
     pub texture: wgpu::Texture,
+    /// What of the picture the texture has ([`FrameRequest::compact`]); `None`:
+    /// all of it, in the working format.
+    pub part: Option<Part>,
     /// Alpha of the texture: [`AlphaMode::Premultiplied`] (default),
-    /// [`AlphaMode::Straight`] (if requested) or [`AlphaMode::Opaque`].
+    /// [`AlphaMode::Straight`] (if requested, or stored with 8 bits:
+    /// [`FrameRequest::compact`]) or [`AlphaMode::Opaque`].
     pub alpha: AlphaMode,
     /// Color encoding of the texels (the source's; not linearized).
     pub color: ColorInfo,
@@ -222,12 +229,12 @@ pub struct GpuFrame {
 }
 
 impl GpuFrame {
-    /// Width in pixels.
+    /// Width in pixels (of the texture: [`Self::part`]).
     pub fn width(&self) -> u32 {
         self.texture.width()
     }
 
-    /// Height in pixels.
+    /// Height in pixels (of the texture).
     pub fn height(&self) -> u32 {
         self.texture.height()
     }
@@ -240,7 +247,8 @@ impl GpuFrame {
 
     /// GPU memory used by the texture, in bytes (for cache budgeting).
     pub fn byte_size(&self) -> u64 {
-        u64::from(self.width()) * u64::from(self.height()) * 8
+        let texel = self.texture.format().block_copy_size(None).unwrap_or(8);
+        u64::from(self.width()) * u64::from(self.height()) * u64::from(texel)
             + self.channels.as_ref().map_or(0, |c| c.byte_size())
     }
 }
@@ -276,6 +284,11 @@ pub struct FrameRequest {
     /// the mean of the pixels it covers; CPU frames stay full size. Check the
     /// delivered frame size.
     pub downscale: u8,
+    /// GPU frames as small as they can be kept, for pictures that stay: 8 bits per
+    /// channel as the file has them, without what is transparent around them
+    /// ([`GpuFrame::part`]). The reader premultiplies [`AlphaMode::Straight`]
+    /// texels. A frame that is scaled or whose alpha is changed comes as ever.
+    pub compact: bool,
 }
 
 impl FrameRequest {
@@ -288,6 +301,7 @@ impl FrameRequest {
             invert_alpha: false,
             matte: None,
             downscale: 1,
+            compact: false,
         }
     }
 

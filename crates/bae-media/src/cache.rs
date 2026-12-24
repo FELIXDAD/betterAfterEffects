@@ -323,6 +323,9 @@ impl FrameCache {
         let (mut keys, mut order) = (HashMap::new(), Vec::new());
         let mut others = HashSet::new();
         for (key, bytes) in frames {
+            // (One that is there may be smaller than its picture: `FrameRequest::compact`.)
+            let there = inner.entries.get(&key);
+            let bytes = there.map_or(bytes, |entry| entry.frame.byte_size());
             if before.contains_key(&key) || keys.contains_key(&key) {
                 // (Whoever has it, too, may let go of it first.)
             } else if bytes <= left {
@@ -379,7 +382,8 @@ impl FrameCache {
         let mut inner = self.inner.lock();
         inner.remove(&key);
         if key.index == 0 {
-            let size = [frame.width(), frame.height()];
+            let texture = [frame.width(), frame.height()];
+            let size = frame.part.map_or(texture, |part| part.picture);
             inner.inks.insert(key, (frame.ink, size));
         }
         let size = frame.byte_size();
@@ -487,6 +491,7 @@ mod tests {
         GpuFrame {
             channels: None,
             ink: None,
+            part: None,
             texture,
             alpha: crate::AlphaMode::Premultiplied,
             color: crate::ColorInfo::srgb(),
@@ -589,6 +594,30 @@ mod tests {
         assert!(cache.needs(sizes(&both), Some(20 * SIZE)).is_empty());
         cache.needs_ahead([], Some(20 * SIZE));
         assert_eq!((there(&both), cache.stats().needed), (20, 20 * SIZE));
+    }
+
+    #[test]
+    fn pictures_that_turn_out_small_make_room_for_the_others() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        // Twelve pictures, thought to be four times what they are, and room for four of
+        // that size.
+        let cache = FrameCache::new(4 * SIZE);
+        let keys = (0..12).map(|source| FrameKey::new(source, &FrameRequest::new(0)));
+        let decoded = |_| {
+            cache.needs(keys.clone().map(|key| (key, 4 * SIZE)), Some(16 * SIZE));
+            let gone: Vec<_> = keys
+                .clone()
+                .filter(|key| cache.get(key).is_none())
+                .collect();
+            gone.iter()
+                .for_each(|key| cache.insert(*key, picture(&gpu), false));
+            gone.len()
+        };
+        let decoded: Vec<_> = (0..5).map(decoded).collect();
+        assert_eq!(decoded[0], 12);
+        assert_eq!(decoded[4], 0, "{decoded:?}");
     }
 
     #[test]

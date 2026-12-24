@@ -15,7 +15,8 @@ use bae_render::{
 };
 
 const SIZE: [u32; 2] = [320, 180];
-const BYTES: u64 = 320 * 180 * 8;
+/// Of a picture on the card: as the file has it. A frame is twice as large.
+const BYTES: u64 = 320 * 180 * 4;
 const PICTURES: usize = 12;
 
 fn p(s: &str) -> PrimPath {
@@ -113,7 +114,7 @@ fn pictures_beyond_the_cards_memory_are_drawn_a_few_at_a_time() {
         for (n, expected) in expected.iter().enumerate() {
             assert!(draw(&mut few, &files, n as i64) == *expected, "frame {n}");
             let plan = testing::last_frame_plan();
-            assert!(plan.parts > 0 && plan.expected <= 5 * BYTES, "{plan:?}");
+            assert!(plan.parts > 0 && plan.expected <= 6 * BYTES, "{plan:?}");
             let stats = few.media_library().cache().stats();
             assert_eq!((stats.frames, stats.bytes), (4, 4 * BYTES));
             // Those the card does not keep are not read from their files again.
@@ -122,12 +123,12 @@ fn pictures_beyond_the_cards_memory_are_drawn_a_few_at_a_time() {
             }
         }
     });
-    // In memory as they were decoded, at half the bytes: those the card does not keep,
+    // In memory as they were decoded: those the card does not keep,
     // and where it has memory of its own the others, too.
     let copies = if cfg!(target_vendor = "apple") {
         PICTURES - 4
     } else {
         PICTURES
     };
-    assert_eq!(bae_media::pictures::bytes(), copies as u64 * BYTES / 2);
+    assert_eq!(bae_media::pictures::bytes(), copies as u64 * BYTES);
 }

@@ -201,7 +201,9 @@ mod imp {
     use crate::error::RenderError;
     use crate::geom::IRect;
     use crate::input::FootageColor;
-    use crate::source::{EncodeContext, GpuImage, ImageAlpha, Ink, LayerSource, SourceRequest};
+    use crate::source::{
+        EncodeContext, GpuImage, ImageAlpha, Ink, LayerSource, Reader, SourceRequest,
+    };
 
     /// Frame cache of the library renderers share ([`shared_library`]): a
     /// twelfth of the memory the GPU has for BAE. 768 MiB is read-ahead for
@@ -241,6 +243,8 @@ mod imp {
         /// Clipped to 0–1 once converted (AE: projects of 8 and 16 bits per
         /// channel).
         clips: bool,
+        /// The last image it handed out was a picture as it is kept.
+        kept: std::sync::atomic::AtomicBool,
         /// The conversion for the last frame tags seen (`None`: identity).
         prepared: Mutex<Option<(ColorInfo, Option<Arc<Prepared>>)>>,
     }
@@ -292,6 +296,7 @@ mod imp {
                 path: path.to_path_buf(),
                 message: "no video stream".into(),
             })?;
+            let still = info.kind == bae_media::MediaKind::Still;
             Ok(Self {
                 size: [video.width, video.height],
                 float: video.sample_type != bae_media::SampleType::UInt,
@@ -312,10 +317,11 @@ mod imp {
                 gpu,
                 path: path.to_path_buf(),
                 open,
-                request: request_of(&color),
+                request: request_of(&color, still),
                 bars: std::sync::OnceLock::new(),
                 color_hash: rustc_hash::FxBuildHasher.hash_one((&color, clips)),
                 color,
+                kept: false.into(),
                 prepared: Mutex::new(None),
             })
         }
@@ -335,46 +341,62 @@ mod imp {
             source
         }
 
-        /// `image` (a frame with colour tags `tags`) in the buffers' colour
+        /// How a frame with colour tags `tags` gets into the buffers' colour
         /// space, and within 0–1 in a project of 8 or 16 bits per channel (AE
-        /// clips footage after the conversion, not what is drawn later).
-        fn converted(
+        /// clips footage after the conversion, not what is drawn later). `None`:
+        /// it is.
+        fn conversion(&self, gpu: &GpuContext, tags: &ColorInfo) -> Option<Arc<Prepared>> {
+            let mut cell = self.prepared.lock().unwrap();
+            if let Some((seen, prepared)) = &*cell
+                && seen == tags
+            {
+                return prepared.clone();
+            }
+            let transform = bae_color::interpret::input_transform(
+                &self.source_tags(tags),
+                &self.color.interpretation,
+                &self.color.working,
+                bae_color::interpret::Samples::of(&self.format, self.float),
+                bae_color::ae_working_space,
+            )
+            .map_err(|e| tracing::warn!("{}: {e}", self.path.display()))
+            .unwrap_or_default();
+            // Whole numbers are within 0–1 as they are.
+            let clips = self.clips && (self.float || !transform.is_identity());
+            let prepared = (clips || !transform.is_identity()).then(|| {
+                let prepared = Prepared::new(gpu.device(), gpu.queue(), &transform);
+                Arc::new(prepared.clipped(clips))
+            });
+            *cell = Some((tags.clone(), prepared.clone()));
+            prepared
+        }
+
+        /// A picture as it is kept (`image`), for whoever reads it.
+        fn for_reader(
             &self,
             ctx: &mut EncodeContext<'_>,
             image: GpuImage,
+            request: &SourceRequest,
             tags: &ColorInfo,
         ) -> Result<GpuImage, RenderError> {
-            let prepared = {
-                let mut cell = self.prepared.lock().unwrap();
-                match &*cell {
-                    Some((seen, prepared)) if seen == tags => prepared.clone(),
-                    _ => {
-                        let transform = bae_color::interpret::input_transform(
-                            &self.source_tags(tags),
-                            &self.color.interpretation,
-                            &self.color.working,
-                            bae_color::interpret::Samples::of(&self.format, self.float),
-                            bae_color::ae_working_space,
-                        )
-                        .map_err(|e| tracing::warn!("{}: {e}", self.path.display()))
-                        .unwrap_or_default();
-                        // Whole numbers are within 0–1 as they are.
-                        let clips = self.clips && (self.float || !transform.is_identity());
-                        let prepared = (clips || !transform.is_identity()).then(|| {
-                            let (device, queue) = (ctx.gpu.device(), ctx.gpu.queue());
-                            Arc::new(Prepared::new(device, queue, &transform).clipped(clips))
-                        });
-                        *cell = Some((tags.clone(), prepared.clone()));
-                        prepared
+            let conversion = self.conversion(ctx.gpu, tags);
+            let as_it_is = ctx.reader != Reader::Any && conversion.is_none();
+            (self.kept).store(as_it_is, std::sync::atomic::Ordering::Relaxed);
+            let half_floats = ctx.format == bae_media::WORKING_FORMAT;
+            let part = match (ctx.reader, &conversion) {
+                _ if as_it_is => return Ok(image),
+                // What is drawn of it, with what the filters read around that.
+                (Reader::Composites, Some(_)) if half_floats => image.kept.map(|kept| {
+                    let shows = request.roi.inflate(2).intersect(&kept);
+                    match shows.is_empty() {
+                        true => IRect::from_size(1, 1).offset(kept.x0, kept.y0),
+                        false => shows,
                     }
-                }
+                }),
+                _ => None,
             };
-            match prepared {
-                Some(p) => crate::gpu::Shared::get(ctx.gpu)
-                    .input_color
-                    .convert(ctx, &image, &p),
-                None => Ok(image),
-            }
+            let passes = &crate::gpu::Shared::get(ctx.gpu).input_color;
+            passes.unpack(ctx, &image, part, conversion.as_deref())
         }
     }
 
@@ -439,6 +461,10 @@ mod imp {
         /// Its frames' colours are converted (known after the first).
         fn takes_texture(&self) -> bool {
             matches!(&*self.prepared.lock().unwrap(), Some((_, Some(_))))
+        }
+
+        fn hands_out_kept(&self) -> bool {
+            self.kept.load(std::sync::atomic::Ordering::Relaxed)
         }
 
         fn loose_bytes(&self, request: &SourceRequest) -> u64 {
@@ -522,6 +548,14 @@ mod imp {
             };
             let [width, height] = self.size;
             let texels = [frame.width(), frame.height()];
+            if let Some(part) = frame.part {
+                let [x, y] = part.origin.map(|v| v as i32);
+                let mut image = GpuImage::from_texture(frame.texture, alpha).for_one_frame();
+                image.kept = Some(image.rect.offset(x, y));
+                image.rect = IRect::from_size(part.picture[0], part.picture[1]);
+                image.channels = frame.channels;
+                return self.for_reader(ctx, image, request, &frame.color);
+            }
             let mut image = if texels == self.size {
                 GpuImage::from_texture(frame.texture, alpha)
             } else {
@@ -541,7 +575,12 @@ mod imp {
             };
             image.channels = frame.channels;
             let image = image.for_one_frame();
-            self.converted(ctx, image, &frame.color)
+            match self.conversion(ctx.gpu, &frame.color) {
+                Some(p) => crate::gpu::Shared::get(ctx.gpu)
+                    .input_color
+                    .convert(ctx, &image, &p),
+                None => Ok(image),
+            }
         }
     }
 
@@ -573,8 +612,9 @@ mod imp {
         }
     }
 
-    /// How a frame of footage of this interpretation is delivered.
-    fn request_of(color: &FootageColor) -> FrameRequest {
+    /// How a frame of footage of this interpretation is delivered. `still`: a picture
+    /// that stays while its layer shows.
+    fn request_of(color: &FootageColor, still: bool) -> FrameRequest {
         FrameRequest {
             alpha_override: color.alpha.map(|a| match a {
                 crate::input::FootageAlpha::Ignore => AlphaMode::Ignore,
@@ -583,6 +623,7 @@ mod imp {
             }),
             invert_alpha: color.invert_alpha,
             matte: color.matte,
+            compact: still && !crate::testing::pictures_kept_whole(),
             ..FrameRequest::new(0)
         }
     }
@@ -726,7 +767,8 @@ mod imp {
             let mut pictures = Vec::with_capacity(footage.len());
             for footage in footage {
                 if let Some(file) = &footage.file {
-                    let request = request_of(&footage.color);
+                    // (Only of still ones there is more to get ready than the file.)
+                    let request = request_of(&footage.color, true);
                     let picture = (file.clone(), options_of(footage), request);
                     if !pictures.contains(&picture) {
                         pictures.push(picture);
