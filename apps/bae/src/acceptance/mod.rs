@@ -81,6 +81,7 @@ mod render_queue;
 mod render_templates;
 #[cfg(any(target_os = "macos", windows))]
 mod responsiveness;
+mod says_why;
 mod script_services;
 mod settings;
 mod shape_anchor;
@@ -89,13 +90,13 @@ mod shared_playback;
 mod shortcut_sweep;
 #[cfg(any(target_os = "macos", windows))]
 mod shortcuts_dialog;
+mod silent_commands;
 #[cfg(target_os = "macos")]
 mod soak;
 #[cfg(target_os = "macos")]
 mod startup;
 #[cfg(target_os = "macos")]
 mod stress;
-mod silent_commands;
 mod switches_respond;
 mod text_orientation;
 #[cfg(any(target_os = "macos", windows))]
@@ -462,8 +463,8 @@ impl Gui {
             }
             ids::HELP => {}
             ids::NOTICE => {
-                self.status.notice = inv.params["text"].as_str().unwrap_or_default().to_owned();
-                self.status.notice_action = None;
+                let text = inv.params["text"].as_str().unwrap_or_default();
+                self.status.say(text.to_owned());
             }
             // Sharing needs the shell's event loop to wake it; the document's
             // tests share projects through a folder.
@@ -519,7 +520,12 @@ impl Gui {
                         "changed".to_owned()
                     }
                     Outcome::Unchanged => "unchanged".to_owned(),
-                    Outcome::Unknown => "unknown".to_owned(),
+                    Outcome::Unknown => {
+                        if let Some((text, _)) = self.workspace.not_taken(&self.app, &inv) {
+                            self.status.say(text);
+                        }
+                        "unknown".to_owned()
+                    }
                     Outcome::ReadOnly => "read-only".to_owned(),
                     Outcome::Failed(error) => {
                         self.status.notice = crate::ui::failure_notice(&error);

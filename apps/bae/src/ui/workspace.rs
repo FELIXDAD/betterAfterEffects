@@ -35,12 +35,30 @@ pub struct StatusInfo {
     pub notice_action: Option<NoticeAction>,
 }
 
+impl StatusInfo {
+    /// Shows `notice` for its few seconds. False: it is what shows already (a key that
+    /// repeats), and only stays longer.
+    pub fn say(&mut self, notice: String) -> bool {
+        let shows = |at: std::time::Instant| at.elapsed().as_secs_f32() <= NOTICE_SECONDS;
+        let new = self.notice != notice || !self.notice_at.is_some_and(shows);
+        self.notice_at = (!notice.is_empty()).then(std::time::Instant::now);
+        self.notice = notice;
+        self.notice_action = None;
+        new
+    }
+}
+
 /// What a notice offers to do about it: a link after its text.
 #[derive(Debug, Clone)]
 pub struct NoticeAction {
     pub label: String,
     pub invocation: Invocation,
 }
+
+/// Nothing took a command that something in BAE takes.
+const NOTHING_TO_DO: &str = "There is nothing here for “{name}” to do.";
+/// Nothing in BAE takes a command.
+const NOT_POSSIBLE: &str = "BAE cannot do “{name}” yet.";
 
 /// How long a notice stays up.
 const NOTICE_SECONDS: f32 = 6.0;
@@ -1046,6 +1064,25 @@ impl Workspace {
             }
             _ => Default::default(),
         }
+    }
+
+    /// What to say when nothing took `inv`; None: that is no surprise. In the UI language, and
+    /// for the log.
+    pub fn not_taken(&self, app: &App, inv: &Invocation) -> Option<(String, String)> {
+        if bae_ui_motion::why::is_quiet(&inv.id) {
+            return None;
+        }
+        let info = app.get_registry::<bae_ui::ActionInfo>();
+        let info = info.and_then(|r| r.snapshot().get(&inv.id).map(|i| i.title.clone()));
+        let why = if info.is_some() || self.handled_actions(app).contains(&inv.id) {
+            NOTHING_TO_DO
+        } else {
+            NOT_POSSIBLE
+        };
+        let title = info.unwrap_or_else(|| inv.id.clone());
+        let name = tr(&title).trim_end_matches(['.', '…']);
+        let log = why.replace("{name}", &inv.id);
+        Some((tr(why).replace("{name}", name), log))
     }
 
     /// Gives the panel `kind` the keyboard focus (tests: the shortcut sweep).

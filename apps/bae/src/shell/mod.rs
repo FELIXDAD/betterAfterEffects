@@ -1304,10 +1304,10 @@ impl Shell {
                     }
                 }
             }
-            ids::HELP => tracing::info!("`{}` is not implemented yet", inv.id),
+            ids::HELP => self.not_taken(&inv),
             ids::NOTICE => {
                 if let Some(text) = inv.params["text"].as_str() {
-                    self.set_notice(text.to_owned());
+                    self.say(text.to_owned(), inv.params["log"].as_str());
                 }
             }
             // Edit ▸ Purge: the motion module empties the memory caches; the
@@ -1338,7 +1338,7 @@ impl Shell {
                     }
                 }
                 Outcome::Unchanged => {}
-                Outcome::Unknown => tracing::debug!("no handler for command `{}`", inv.id),
+                Outcome::Unknown => self.not_taken(&inv),
                 Outcome::ReadOnly if self.document.read_only() => {
                     self.set_notice(tr(crate::document::READ_ONLY_SHARED).to_owned())
                 }
@@ -2730,11 +2730,23 @@ impl Shell {
 
     /// Show `text` as a notice for a few seconds (empty clears it).
     fn set_notice(&mut self, text: String) {
+        self.say(text, None);
+    }
+
+    /// Shows `text`, and writes `log` unless it shows already.
+    fn say(&mut self, text: String, log: Option<&str>) {
         self.editing_notice_at = None;
-        if let Some(view) = &mut self.view {
-            view.status.notice_at = (!text.is_empty()).then(std::time::Instant::now);
-            view.status.notice = text;
-            view.status.notice_action = None;
+        let new = self.view.as_mut().is_none_or(|v| v.status.say(text));
+        if let Some(log) = log.filter(|_| new) {
+            tracing::info!("{log}");
+        }
+    }
+
+    /// Nothing took `inv`: it did nothing.
+    fn not_taken(&mut self, inv: &Invocation) {
+        match self.workspace.not_taken(&self.app, inv) {
+            Some((text, log)) => self.say(text, Some(&log)),
+            None => tracing::debug!("no handler for command `{}`", inv.id),
         }
     }
 

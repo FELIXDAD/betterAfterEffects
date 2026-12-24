@@ -12,6 +12,7 @@ use serde_json::json;
 
 use crate::common;
 use crate::session::{CopiedProp, KeyClipboard, Pending, Reveal, SharedSession};
+use crate::why;
 
 pub mod ids {
     pub const CACHE_WHEN_IDLE: &str = "motion.comp.cache_frames_when_idle";
@@ -2891,7 +2892,16 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             return true;
         }
     }
+    if !why::can_begin(cx, session, inv) {
+        return true;
+    }
     let done = act(inv, cx, session);
+    if !done && matches!(id, ids::COPY | ids::PASTE) {
+        // (Of locked layers, or where nothing takes it.)
+        let why = why::not_taken(cx.stage, &session.lock(), id);
+        why::say(cx, id, why);
+        return true;
+    }
     if done
         && matches!(
             id,
@@ -3899,6 +3909,8 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
                     layers: targets,
                     before,
                 });
+            } else {
+                why::say(cx, id, why::not_taken(stage, &s, id));
             }
         }
         ids::DUPLICATE if !effects_group && !content.is_empty() => {
@@ -3925,6 +3937,9 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
                     .map(|c| (c, None))
                     .collect(),
             };
+            if targets.is_empty() {
+                why::say(cx, id, why::not_taken(stage, &s, id));
+            }
             for (parent, at) in targets {
                 cx.invoke_with(
                     "content.paste",
@@ -5305,6 +5320,8 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
                     crate::ae_panels::info::expressions_note(true, items.len()),
                 ));
                 cx.invoke_with("attr.set_expressions", json!({"items": items}));
+            } else {
+                why::say(cx, id, why::not_taken(stage, &s, id));
             }
         }
         ids::PASTE_AT_TIME if !s.layer_clipboard.is_empty() => {
@@ -5341,6 +5358,9 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
         }
         ids::PASTE | ids::PASTE_REVERSED => {
             let Some(clip) = s.clipboard.clone() else {
+                if id == ids::PASTE_REVERSED {
+                    why::say(cx, id, why::NO_KEYS_COPIED);
+                }
                 return id == ids::PASTE_REVERSED;
             };
             let reversed = id == ids::PASTE_REVERSED;
@@ -5375,6 +5395,8 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
                     s.selected_keys = landing.clone();
                     s.expect(Pending::Keys(landing));
                 }
+            } else {
+                why::say(cx, id, why::not_taken(stage, &s, id));
             }
         }
         // This module's actions are handled even when there is nothing to do

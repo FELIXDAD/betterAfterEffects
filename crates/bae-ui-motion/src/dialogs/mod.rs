@@ -150,6 +150,9 @@ pub enum Dialog {
 #[derive(Debug, Default)]
 pub struct Dialogs {
     pub open: Option<Dialog>,
+    /// What comes up once the open one is closed: alerts of the meantime, and the dialog an
+    /// alert came up over.
+    waiting: std::collections::VecDeque<Dialog>,
     pending_fonts: Vec<String>,
     /// The footage of the project just opened is being looked for.
     pending_footage: bool,
@@ -183,6 +186,17 @@ pub struct Dialogs {
     pub(crate) layer_panel_tools_never: bool,
 }
 
+impl Dialogs {
+    /// `dialog` was drawn and stays. Where it raised an alert, that is read first.
+    fn goes_on(&mut self, dialog: Dialog) {
+        match &self.open {
+            None => self.open = Some(dialog),
+            Some(Dialog::Alert { .. }) => self.waiting.push_front(dialog),
+            Some(_) => {}
+        }
+    }
+}
+
 /// The dialogs as an app resource (inserted by [`crate::MotionUiModule`]).
 #[derive(Clone, Debug, Default)]
 pub struct SharedDialogs(Arc<Mutex<Dialogs>>);
@@ -205,6 +219,7 @@ impl SharedDialogs {
     pub fn is_open(&self) -> bool {
         let d = self.lock();
         d.open.is_some()
+            || !d.waiting.is_empty()
             || !d.decoder_queue.is_empty()
             || !d.photoshop_queue.is_empty()
             || !d.unlabeled_queue.is_empty()
@@ -373,11 +388,19 @@ pub(crate) fn no_history_note(ui: &mut egui::Ui) {
 pub(crate) fn alert(cx: &PanelContext<'_>, title: &str, message: String) {
     let dialogs = shared(cx.resources);
     let mut d = dialogs.lock();
+    // (The same thing several times is said once.)
+    let said = |d: &Dialog| matches!(d, Dialog::Alert { title: t, message: m } if t == title && *m == message);
+    if d.open.iter().chain(&d.waiting).any(said) {
+        return;
+    }
+    let alert = Dialog::Alert {
+        title: title.to_owned(),
+        message,
+    };
     if d.open.is_none() {
-        d.open = Some(Dialog::Alert {
-            title: title.to_owned(),
-            message,
-        });
+        d.open = Some(alert);
+    } else {
+        d.waiting.push_back(alert);
     }
 }
 
@@ -764,6 +787,7 @@ impl bae_ui::DialogHost for MotionDialogs {
             let mut d = dialogs.lock();
             d.open
                 .take()
+                .or_else(|| d.waiting.pop_front())
                 .or_else(|| d.frame_checks.next_notice())
                 .or_else(|| project_fonts::warning(&mut d.pending_fonts))
                 .or_else(|| missing_footage::warning(&mut d.pending_footage, ctx, cx))
@@ -831,9 +855,8 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::ReplaceFiles(d) => d.ui(ctx, cx),
             Dialog::LayerPanelTools { never } => layer_panel_tools_ui(ctx, never, &dialogs),
         };
-        let mut lock = dialogs.lock();
-        if keep && lock.open.is_none() {
-            lock.open = Some(open);
+        if keep {
+            dialogs.lock().goes_on(open);
         }
     }
 }
@@ -852,4 +875,35 @@ pub(crate) fn register(_app: &mut bae_app::AppBuilder) {
     bae_ui::i18n::register(package_project::ZH);
     bae_ui::i18n::register(delete_items::ZH);
     bae_ui::i18n::register(replace_files::ZH);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(d: &Dialogs) -> Option<&str> {
+        match &d.open {
+            Some(Dialog::Alert { message, .. }) => Some(message),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_dialog_that_raises_an_alert_goes_on_after_it() {
+        let alert = |message: &str| Dialog::Alert {
+            title: "Effect".into(),
+            message: message.into(),
+        };
+        let mut d = Dialogs {
+            open: Some(alert("raised")),
+            ..Default::default()
+        };
+        d.goes_on(Dialog::BackgroundColor([1, 2, 3]));
+        assert_eq!(text(&d), Some("raised"));
+        assert!(d.waiting.len() == 1);
+        // Without one it just stays.
+        let mut d = Dialogs::default();
+        d.goes_on(Dialog::BackgroundColor([1, 2, 3]));
+        assert!(matches!(d.open, Some(Dialog::BackgroundColor(_))) && d.waiting.is_empty());
+    }
 }
