@@ -164,6 +164,14 @@ pub(super) enum Problem {
     Parameter(u32),
 }
 
+/// Whether `id` is no parameter but how much of a layer parameter of `def` is
+/// read ([`layer_stage_id`]): that is written with the layer.
+fn is_stage(id: u32, def: &EffectDef) -> bool {
+    let layer = id.checked_sub(layer_stage_id(0));
+    let kind = layer.and_then(|id| def.param(id)).and_then(kind_of);
+    kind == Some(LAYER)
+}
+
 /// A parameter `effect` has a value of that `def` lacks, or has of a kind the
 /// value cannot be of: `def` is another version's of the plug-in.
 pub(super) fn misfit(effect: &PrimTree, mn: &str, def: &EffectDef) -> Option<u32> {
@@ -176,6 +184,9 @@ pub(super) fn misfit(effect: &PrimTree, mn: &str, def: &EffectDef) -> Option<u32
     let mut values = effect.spec.attrs.iter();
     values.find_map(|(name, a)| {
         let id = param_id(name)?;
+        if is_stage(id, def) {
+            return None;
+        }
         let Some(kind) = def.param(id).and_then(kind_of) else {
             return Some(id);
         };
@@ -348,9 +359,7 @@ pub(super) fn plan<'a>(
         if let Some(id) = misfit(effect, mn, def) {
             return Err(Problem::Parameter(id));
         }
-        // (The source of a layer goes with the layer: below.)
-        let stage = |id: u32| id >= layer_stage_id(0);
-        let own = |id: u32| old_text::is_own(mn, id) || stage(id);
+        let own = |id: u32| old_text::is_own(mn, id) || is_stage(id, def);
         for p in def.params.iter().filter(|p| !own(p.id)) {
             if let Some(kind) = kind_in(mn, p) {
                 out.push(Param {
