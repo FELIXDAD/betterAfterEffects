@@ -112,14 +112,17 @@ mod tests {
     #[test]
     fn differences_are_one_line_and_one_box() {
         let mut said = UnlikeIllustrator::default();
-        let mut progress = Progress::default();
-        progress.unlike = (0..10)
+        let all = (0..10)
             .map(|i| unlike(Difference::TextTabs, Some(&format!("Text {i}"))))
             .chain([
                 unlike(Difference::OpacityMask, Some("Photo")),
                 unlike(Difference::OpacityMask, None),
             ])
             .collect();
+        let mut progress = Progress {
+            unlike: all,
+            ..Progress::default()
+        };
         assert!(!said.collect(&progress));
         progress.layers = Some(3);
         progress.missing_fonts = vec!["Some-Font".into()];
