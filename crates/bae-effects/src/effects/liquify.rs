@@ -22,8 +22,10 @@ use crate::{Builtin, EffectTarget, TargetEffect, catalog::DefBuilder, params::Pa
 pub const MATCH_NAME: &str = "ADBE LIQUIFY";
 /// Parameter: the brush tool (1-based index into [`TOOLS`]).
 pub const TOOL: u32 = 1;
-/// Layer-view grid density and color. Applied only to the preview copy.
-pub const VIEW_GRID: u32 = u32::MAX;
+/// Parameter id of View Mesh, Mesh Size and Mesh Color.
+const VIEW_MESH: u32 = 10;
+const MESH_SIZE: u32 = 11;
+const MESH_COLOR: u32 = 12;
 /// Parameter: brush size in pixels.
 pub const BRUSH_SIZE: u32 = 3;
 /// Parameter: brush pressure in percent.
@@ -365,9 +367,12 @@ impl TargetEffect for Liquify {
         } else {
             None
         };
-        let display = match v.value(VIEW_GRID) {
-            Some(Value::Int(v)) => (*v).clamp(0, 70) as u32,
-            _ => 0,
+        // View Mesh is drawn in the final render, too: lines a pixel wide every
+        // 4, 8 or 16 (AE 26.2.1; aerender has them gray whatever the color).
+        let choice = |id, last| (v.f(id).round() as u32).clamp(1, last);
+        let spacing = match v.b(VIEW_MESH) {
+            true => f64::from(2 << choice(MESH_SIZE, 3)),
+            false => 0.0,
         };
         let percent = if has_live_buffer || data.is_some() {
             percent
@@ -376,7 +381,7 @@ impl TargetEffect for Liquify {
         };
         let (mesh_view, origin, cell, size) = match data {
             Some(grid) => grid,
-            None if display >= 8 => {
+            None if spacing > 0.0 => {
                 let b = p.layer_bounds;
                 let size = [
                     ((b.x1 - b.x0).max(0) as u32).div_ceil(CELL as u32) + 1,
@@ -403,9 +408,11 @@ impl TargetEffect for Liquify {
             .f32(60, (percent / grid) as f32)
             .u32(64, size[0])
             .u32(68, size[1])
-            .u32(72, display / 8)
-            .u32(76, display % 8)
-            .u32(80, p.store() as u32);
+            .f32(72, (spacing / grid) as f32)
+            .u32(76, choice(MESH_COLOR, 7) - 1)
+            .u32(80, p.store() as u32)
+            .f32(84, (f64::from(p.layer_bounds.x0) / grid) as f32)
+            .f32(88, (f64::from(p.layer_bounds.y0) / grid) as f32);
         let at = gpu::push_uniform(&rt, &u);
         let group = rt.bind_group(
             &pipeline,
