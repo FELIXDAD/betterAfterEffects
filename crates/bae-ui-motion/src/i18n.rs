@@ -198,6 +198,7 @@ pub(crate) fn all() -> Vec<(&'static str, &'static str)> {
         crate::context_menu::ZH,
         crate::panels::ZH,
         crate::viewer::ZH,
+        crate::viewer::view_options::ZH,
         crate::graph::ZH,
         crate::dialogs::ZH,
         crate::dialogs::ae_import::ZH,
