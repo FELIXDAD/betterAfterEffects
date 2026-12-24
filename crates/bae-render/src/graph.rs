@@ -56,6 +56,7 @@ mod cover;
 pub use cover::{Layers, ShownSoon, Upcoming};
 pub mod layer_styles;
 mod model_samples;
+mod under;
 
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -4266,6 +4267,7 @@ impl Builder<'_, '_> {
         };
 
         let nested = matches!(content, Content::Comp(_)) && collapsed.is_none();
+        let nested_input = nested;
         // (One that starts or ends inside a texel leaves it partly transparent.)
         let mut opaque = has_effects
             && mask.is_none()
@@ -4406,11 +4408,27 @@ impl Builder<'_, '_> {
             }
         }
         let mut op_mask = mask;
-        kept.masked(mask.is_some());
+        // Of a comp also what is transparent in it.
+        let under = match (&layer.content, &input, kept.last) {
+            (LayerContent::Comp(nested), OpInput::Image(id), Some(last)) if nested_input => {
+                let (effect, instance) = &effects[last];
+                let reveals = effect.transparency(&frame.params(instance)).reveals;
+                match reveals {
+                    Some(put_back) => {
+                        let nested = nested.clone();
+                        self.with_colors_under(&nested, 0, layer, put_back, frame, *id, depth)?
+                    }
+                    None => None,
+                }
+            }
+            _ => None,
+        };
+        kept.masked(mask.is_some() || under.is_some());
+        kept.colors = under;
         if let Some(m) = mask
             && has_effects
         {
-            if kept.left > 0 {
+            if kept.left > 0 && kept.colors.is_none() {
                 kept.colors = Some(match input {
                     OpInput::Image(id) => id,
                     OpInput::Solid { color, rect } => self.fill(color, rect, roi, scale),
@@ -5335,6 +5353,16 @@ impl Builder<'_, '_> {
         let mut over = base;
         let mut opaque = opaque && layer.effect_masks.is_empty() && canvas.contains(&base_rect);
         let mut kept = KeptColors::new(&effects, &frame);
+        if let Some(last) = kept.last.filter(|_| !opaque)
+            && let Some(put_back) = {
+                let (effect, instance) = &effects[last];
+                effect.transparency(&frame.params(instance)).reveals
+            }
+        {
+            kept.colors =
+                self.with_colors_under(comp, index + 1, layer, put_back, frame, base, depth)?;
+            kept.masked(kept.colors.is_some());
+        }
         let frames = frame.along(&effects, self.software, |e| {
             layer.effect_masks.iter().any(|(on, _)| on == e)
         });
@@ -5750,9 +5778,21 @@ impl Builder<'_, '_> {
                     cacheable: false,
                 }));
             }
-            if let Some((node, cropped)) =
+            if let Some((mut node, cropped)) =
                 self.layer_input(comp, &dep, Some(&layer.path), region, scale, depth)?
             {
+                if let Some(put_back) = effect.sees_colors_under()
+                    && dep.stage == LayerStage::Source
+                    && dep.time == comp.time
+                    && let Some(LayerContent::Comp(nested)) =
+                        (comp.layers.iter().find(|l| l.path == dep.layer)).map(|l| &l.content)
+                {
+                    let nested = nested.clone();
+                    let seen =
+                        self.with_colors_under(&nested, 0, layer, put_back, frame, node, depth)?;
+                    seen.is_some().hash(&mut h);
+                    node = seen.unwrap_or(node);
+                }
                 aligned_layer_roi = cropped;
                 cropped.hash(&mut h);
                 dep.hash(&mut h);

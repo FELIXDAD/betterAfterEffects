@@ -272,6 +272,32 @@ impl Builder<'_, '_> {
                         == Some(region))
     }
 
+    /// Whether one of the layers of `comp` from `first` down fills `region` with alpha 1, and
+    /// no layer above it can take any of that away.
+    pub(super) fn filled(
+        &mut self,
+        comp: &RenderComp,
+        first: usize,
+        region: IRect,
+        scale: f64,
+    ) -> bool {
+        if self.blend_gamma.is_some() || region.is_empty() {
+            return false;
+        }
+        for layer in comp.layers.iter().skip(first).filter(|l| shows(l)) {
+            if layer.adjustment || layer.blend_mode != BlendMode::Normal {
+                return false;
+            }
+            if fills(layer)
+                && let Some(at) = self.placed(layer, scale)
+                && self.opaque_part(layer, &at, region, scale, 0) == Some(region)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Where `layer` lies, if it is a plain picture that is not turned and its
     /// effects leave each pixel in its place; `None` when that is only known once
     /// it is planned.

@@ -2163,3 +2163,167 @@ fn a_masked_layer_is_worked_on_where_the_masks_leave_it() {
         );
     }
 }
+
+/// What a mask, a matte or the opacity takes away in a comp keeps its colour, and an effect on
+/// the comp's layer that makes it visible sees it: that of the lowest layer, where it lies as
+/// it is (AE 26.2.1, each of these).
+#[test]
+fn a_comp_keeps_the_colours_under_its_transparent_pixels() {
+    let Some(gpu) = context() else { return };
+    let mut renderer = renderer(&gpu);
+    let main = PrimPath::new("/comps/main").unwrap();
+    const ORANGE: [f32; 4] = [0.9, 0.5, 0.2, 1.0];
+    const GREEN: [f32; 4] = [0.1, 0.8, 0.3, 1.0];
+    const BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+    // A solid as large as the comp, of which a mask leaves a part.
+    let solid = |at: &PrimPath, name: &str, color, [x0, y0, x1, y1]: [f64; 4]| {
+        let path = at.child(name).unwrap();
+        let content = LayerContent::Solid {
+            color,
+            width: SIZE[0],
+            height: SIZE[1],
+        };
+        let mask = RenderMask {
+            path: path.child("mask").unwrap(),
+            shape: BezierPath {
+                vertices: vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+                in_tangents: vec![[0.0; 2]; 4],
+                out_tangents: vec![[0.0; 2]; 4],
+                closed: true,
+                feather: Vec::new(),
+            },
+            mode: MaskMode::Add,
+            inverted: false,
+            opacity: 1.0,
+            feather: [0.0; 2],
+            expansion: 0.0,
+            linear_falloff: false,
+            motion: Vec::new(),
+        };
+        RenderLayer {
+            masks: vec![mask],
+            ..RenderLayer::new(path, content)
+        }
+    };
+    let comp = |path: PrimPath, layers| RenderComp {
+        layers,
+        ..RenderComp::new(path, SIZE[0], SIZE[1])
+    };
+    let inner = main.child("in").unwrap().child("comp").unwrap();
+    let (part, left) = ([110.0, 40.0, 170.0, 90.0], [10.0, 10.0, 40.0, 110.0]);
+    let orange = || solid(&inner, "orange", ORANGE, part);
+    let green = || solid(&inner, "green", GREEN, left);
+    let with = |change: &dyn Fn(&mut RenderLayer)| {
+        let mut layer = orange();
+        change(&mut layer);
+        layer
+    };
+    let matte = |mode| {
+        let mut behind = with(&|l| l.masks.clear());
+        behind.track_matte = Some(TrackMatte { layer: 1, mode });
+        let mut matte = solid(&inner, "matte", GREEN, part);
+        matte.visible = false;
+        vec![behind, matte]
+    };
+    let blurred = vec![("ADBE Gaussian Blur 2", vec![(1, Value::Float(4.0))])];
+    // The tint of the usual settings: how light it is.
+    let light = 0.299 * ORANGE[0] + 0.587 * ORANGE[1] + 0.114 * ORANGE[2];
+    let twice = |layers| {
+        let deeper = inner.child("deeper").unwrap();
+        let nested = comp(deeper.child("comp").unwrap(), layers);
+        vec![RenderLayer::new(
+            deeper,
+            LayerContent::Comp(Arc::new(nested)),
+        )]
+    };
+    let cases: Vec<(&str, Vec<RenderLayer>, [f32; 4])> = vec![
+        ("one", vec![orange()], ORANGE),
+        ("green above", vec![green(), orange()], ORANGE),
+        ("green below", vec![orange(), green()], GREEN),
+        ("half there", vec![with(&|l| l.opacity = 0.5)], ORANGE),
+        ("not there", vec![with(&|l| l.opacity = 0.0)], BLACK),
+        ("behind a matte", matte(TrackMatteMode::Alpha), ORANGE),
+        (
+            "scaled",
+            vec![with(&|l| {
+                l.transform = DAffine2::from_scale(DVec2::splat(0.9))
+            })],
+            BLACK,
+        ),
+        (
+            "multiplied",
+            vec![with(&|l| l.blend_mode = BlendMode::Multiply)],
+            ORANGE,
+        ),
+        (
+            "multiplied above green",
+            vec![with(&|l| l.blend_mode = BlendMode::Multiply), green()],
+            BLACK,
+        ),
+        (
+            "tinted",
+            vec![with_effects(orange(), &[("ADBE Tint", Vec::new())])],
+            [light, light, light, 1.0],
+        ),
+        ("blurred", vec![with_effects(orange(), &blurred)], BLACK),
+        ("in a comp in it", twice(vec![orange()]), ORANGE),
+    ];
+    // Opaque where the alpha is below a half, and nothing elsewhere.
+    let inverted = vec![(2, Value::Int(4)), (3, Value::Bool(true))];
+    let threshold = [("CC Threshold", inverted)];
+    let mut draw = |layers: Vec<RenderLayer>| {
+        let request = RenderRequest {
+            depth: BitDepth::Bpc16,
+            purpose: RenderPurpose::Final,
+            ..RenderRequest::full()
+        };
+        let comp = comp(main.clone(), layers);
+        let frame = renderer.render_frame(&comp, &request).unwrap();
+        Pixels::download(&gpu, &frame.image)
+    };
+    let near = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.02);
+    for (what, layers, want) in cases {
+        let nested = LayerContent::Comp(Arc::new(comp(inner.clone(), layers.clone())));
+        let layer = RenderLayer::new(main.child("in").unwrap(), nested);
+        let shown = draw(vec![with_effects(layer.clone(), &threshold)]);
+        assert!(
+            near(shown.get(75, 60), want),
+            "{what}: {:?}",
+            shown.get(75, 60)
+        );
+        // With a mask on the comp's layer too.
+        let masked = RenderLayer {
+            masks: solid(&inner, "of", GREEN, [100.0, 0.0, 180.0, 120.0]).masks,
+            ..layer
+        };
+        let shown = draw(vec![with_effects(masked, &threshold)]);
+        assert!(
+            near(shown.get(75, 60), want),
+            "{what}, masked: {:?}",
+            shown.get(75, 60)
+        );
+    }
+    // An adjustment layer's effect sees those of the layers below it.
+    let mut above = solid(&main, "above", GREEN, [0.0, 0.0, 180.0, 120.0]);
+    above.adjustment = true;
+    let shown = draw(vec![with_effects(above, &threshold), orange()]);
+    assert!(near(shown.get(75, 60), ORANGE), "{:?}", shown.get(75, 60));
+    // Where a layer fills the comp nothing is drawn for it.
+    let mut nodes = |layers: Vec<RenderLayer>, effect| {
+        let nested = LayerContent::Comp(Arc::new(comp(inner.clone(), layers)));
+        let layer = RenderLayer::new(main.child("in").unwrap(), nested);
+        let comp = comp(main.clone(), vec![with_effects(layer, &[effect])]);
+        let request = RenderRequest {
+            depth: BitDepth::Bpc16,
+            ..RenderRequest::full()
+        };
+        renderer.render_frame(&comp, &request).unwrap().stats.nodes
+    };
+    let full = || with(&|l| l.masks.clear());
+    let tint = ("ADBE Tint", Vec::new());
+    for layers in [vec![full()], vec![green(), full()], vec![full(), green()]] {
+        let [plain, seeing] =
+            [&tint, &threshold[0]].map(|effect| nodes(layers.clone(), effect.clone()));
+        assert_eq!(plain, seeing);
+    }
+}

@@ -591,6 +591,10 @@ const BEYOND_MASKS: &[&str] = &[
     "CC Vector Blur",
 ];
 
+/// Effects whose bump map is made of the colours of a layer, its transparent pixels'
+/// included ([`Effect::sees_colors_under`]). They are in [`BEYOND_MASKS`].
+const SEE_COLORS: &[&str] = &["CC Blobbylize", "CC Glass", "CC Hair", "CC Plastic"];
+
 /// `effect` with what the lists above say of it, where they do. `draws_for`: the
 /// one of AE's obsolete effects it draws for, none of which runs on the GPU.
 pub(crate) fn told(effect: Arc<dyn Effect>, draws_for: Option<&str>) -> Arc<dyn Effect> {
@@ -693,6 +697,16 @@ impl Effect for Told {
 
     fn draws_beyond_masks(&self) -> bool {
         self.beyond
+    }
+
+    fn sees_colors_under(&self) -> Option<Arc<dyn Effect>> {
+        let name = self.effect.def().match_name.as_str();
+        let own = self.effect.sees_colors_under();
+        own.or_else(|| {
+            SEE_COLORS
+                .contains(&name)
+                .then(crate::kept_colors::put_back)
+        })
     }
 
     fn ink_output(&self, params: &EffectParams<'_>, ink: IRect) -> Option<IRect> {

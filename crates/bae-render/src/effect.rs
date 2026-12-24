@@ -1271,6 +1271,12 @@ pub trait Effect: Send + Sync {
             .then(|| self.output_bounds(params, ink))
     }
 
+    /// The effect goes by the colours of the layers it reads also where those are
+    /// transparent: what puts those of a comp there ([`Transparency::reveals`]).
+    fn sees_colors_under(&self) -> Option<Arc<dyn Effect>> {
+        None
+    }
+
     /// On a masked layer the effect draws where it does on a comp with that layer in it: all
     /// over the layer. `false`: only in the box of what the masks can leave.
     fn draws_beyond_masks(&self) -> bool {
