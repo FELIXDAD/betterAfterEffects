@@ -384,6 +384,8 @@ fn particle_world_takes_its_opacity_map_from_the_plug_ins_data() {
     let draws = |state| {
         let inst = instance("CC Particle World", vec![state]);
         let drawn = in_its_place.resolve_alias_by_keys(&inst, &mut |_| Vec::new());
+        // (As where no plug-in is: `ink::told`.)
+        assert!(drawn.iter().all(|(e, _)| e.draws_beyond_masks()));
         drawn.is_some()
     };
     assert!(draws(state(9, third)));
