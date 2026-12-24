@@ -708,6 +708,10 @@ pub struct EffectParams<'a> {
     /// Every pixel it gets has an alpha of 1, as the layer's source and the
     /// effects before it promise ([`Effect::keeps_opaque`]). `false`: not known.
     pub input_opaque: bool,
+    /// What all of its input covers, in the layer's pixels at the render scale: the image it
+    /// gets may be a part of that ([`Effect::input_roi`], [`Effect::ink_in_room`]). `None`:
+    /// not known.
+    pub input_all: Option<IRect>,
     /// What the effect's layer holds.
     pub layer_kind: LayerKind,
     /// The background colour of the comp the layer is in (straight RGBA).
@@ -842,6 +846,7 @@ impl<'a> EffectParams<'a> {
             layer_3d: false,
             layer_solid: false,
             input_opaque: false,
+            input_all: None,
             layer_kind: LayerKind::Av,
             comp_background: [0.0, 0.0, 0.0, 1.0],
             mask_paths: &[],
@@ -1272,6 +1277,13 @@ pub trait Effect: Send + Sync {
         false
     }
 
+    /// [`Self::ink_output`] of an effect that goes by where its input ends, for one that
+    /// covers `all` ([`EffectParams::input_all`]): it may be cropped to `ink` and a
+    /// transparent texel around that, except where `all` ends.
+    fn ink_in_room(&self, _params: &EffectParams<'_>, _ink: IRect, _all: IRect) -> Option<IRect> {
+        None
+    }
+
     /// On a shape or text the effect gets where that has pixels and nothing around it,
     /// whatever its picture is then: an AE plug-in, as in AE. ([`Self::ink_output`] is
     /// for those whose picture is the same either way.)
@@ -1283,6 +1295,18 @@ pub trait Effect: Send + Sync {
     /// the whole: only what shows of it is drawn then (behind a track matte).
     fn same_in_parts(&self) -> bool {
         false
+    }
+
+    /// Not [`Self::same_in_parts`], but as good as: a part of its picture and that part of
+    /// the whole are rounded otherwise, by an eighth of a level of 8 bits at most.
+    fn near_in_parts(&self) -> bool {
+        false
+    }
+
+    /// What differs by a hair in its input may differ by more in its picture, but does not
+    /// jump: more contrast, a glow; not a threshold.
+    fn is_smooth(&self) -> bool {
+        self.is_gentle()
     }
 
     /// What differs by a hair in its input differs by no more in its picture: a blur, a

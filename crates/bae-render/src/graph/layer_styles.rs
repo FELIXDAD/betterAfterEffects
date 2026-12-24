@@ -54,6 +54,7 @@ impl Builder<'_, '_> {
             layer_3d: layer.matrix_3d.is_some(),
             first_of_solid: None,
             input_opaque: false,
+            input_all: None,
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
             scale: 1. / scale,

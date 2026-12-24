@@ -782,6 +782,8 @@ pub struct EffectFrame {
     pub first_of_solid: Option<u64>,
     /// See [`crate::EffectParams::input_opaque`]. (The pixels are the same.)
     pub input_opaque: bool,
+    /// See [`crate::EffectParams::input_all`]. (Its bounds are in the key with it.)
+    pub input_all: Option<IRect>,
     /// What the layer holds.
     pub layer_kind: crate::effect::LayerKind,
     /// The comp's background colour.
@@ -1175,6 +1177,7 @@ impl EffectFrame {
             layer_3d: self.layer_3d,
             layer_solid: self.first_of_solid == Some(hash_of(&instance.path)),
             input_opaque: self.input_opaque,
+            input_all: self.input_all,
             layer_kind: self.layer_kind,
             comp_background: self.comp_background,
             layer_time_scale: self.layer_time_scale,
@@ -3932,6 +3935,7 @@ impl Builder<'_, '_> {
                 })
                 .map(|(_, first)| hash_of(&first.path)),
             input_opaque: false,
+            input_all: None,
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
             scale: 1.0 / scale,
@@ -3991,13 +3995,22 @@ impl Builder<'_, '_> {
         // or text has pixels, up to the first effect that has to see all of it
         // (`uncropped`: the bounds without that).
         let mut uncropped = units(&visible, scale);
+        let mut rim = false;
         let mut bounds_chain = vec![if surface {
             let told = effects.first().is_some_and(|(e, _)| e.gets_only_ink());
-            self.surface_ink(comp, layer, motion_samples, scale, told)?
+            let ink = self.surface_ink(comp, layer, motion_samples, scale, told)?;
+            // (With a transparent texel around, for one that repeats its input's edges.)
+            rim = !told && self.clamp && effects.iter().any(|(e, i)| e.repeats_edges(i));
+            match rim && !ink.is_empty() {
+                true => ink.inflate(1).intersect(&uncropped),
+                false => ink,
+            }
         } else {
             uncropped
         }];
+        let mut input_all = Vec::with_capacity(effects.len());
         for (effect, instance) in &effects {
+            input_all.push(uncropped);
             let table = effect
                 .uses_comp_layers()
                 .then(|| self.scene_for(comp, effect.as_ref()));
@@ -4030,8 +4043,10 @@ impl Builder<'_, '_> {
             } else if effect.uses_comp_layers() {
                 None
             } else {
-                effect.ink_output(&params, *input)
+                let in_room = || effect.ink_in_room(&params, *input, uncropped);
+                (effect.ink_output(&params, *input)).or_else(|| rim.then(in_room).flatten())
             };
+            rim &= !effect.gets_only_ink();
             let output = match from_ink {
                 // Not asked twice what it covers.
                 Some(bounds) if effect.gets_only_ink() => uncropped.union(&bounds),
@@ -4148,12 +4163,14 @@ impl Builder<'_, '_> {
         // (A layer that is moved or scaled is read between its texels, which rounds by
         // where its picture starts: too coarse for 32 bits.)
         let between = self.clamp && self.gentle && detail >= LEAST_DETAIL;
+        // (Nor are the parts of some effects the same to the last bit.)
+        let exact = at_whole.is_some() && in_parts(&effects) != Some(false);
         // What never changes and moves across the edge of the frame is drawn up to the next
         // lines of a coarse grid: that is the same for many frames, and kept. (On the frame
         // goes no more of it than before.)
         let mut content_px = content_px;
         if roi != layer_bounds
-            && (at_whole.is_some() || between)
+            && (exact || between)
             && !on_the_comp
             && !self.whole_layers
             && !self.tile
@@ -4176,6 +4193,7 @@ impl Builder<'_, '_> {
                 parameter_keys: &keys,
                 document,
                 comp: facts.as_deref(),
+                input_all: Some(input_all[i]),
                 ..frame.params(instance)
             };
             let paths = effect_paths(&**effect, &params, comp, layer);
@@ -4315,11 +4333,11 @@ impl Builder<'_, '_> {
         };
         let ink = ink.map(|ink| ink.inflate(1).intersect(&bounds_chain[0]));
         let whole = rois.clone();
-        let ink = if at_whole.is_some() || between {
+        let ink = if exact || between {
             // (In an export a frame does not depend on which one was drawn before, to the
-            // last bit. Between texels it would: only what is another picture in every
-            // frame, of which nothing is ever found again, is cut there.)
-            let fixed = at_whole.is_none() && self.purpose == crate::RenderPurpose::Final;
+            // last bit. Where a part is not the same it would: only what is another picture
+            // in every frame, of which nothing is ever found again, is cut there.)
+            let fixed = !exact && self.purpose == crate::RenderPurpose::Final;
             let all = shown == bounds
                 || match fixed {
                     true => layer.pace != bae_anim::Pace::Playing,
@@ -4408,6 +4426,7 @@ impl Builder<'_, '_> {
             }
             let frame = EffectFrame {
                 input_opaque: opaque,
+                input_all: Some(input_all[i]),
                 ..frames[i]
             };
             opaque = opaque && effect.keeps_opaque(&instance);
@@ -4933,7 +4952,7 @@ impl Builder<'_, '_> {
         if effects.is_empty() {
             return (ink, None);
         }
-        if !in_parts(effects) {
+        if in_parts(effects).is_none() {
             return (None, None);
         }
         let mut told = Vec::with_capacity(effects.len());
@@ -4953,13 +4972,18 @@ impl Builder<'_, '_> {
             parameter_keys: &told[i].0,
             document: told[i].1,
             mask_paths: &told[i].2,
+            input_all: Some(inputs[i]),
             ..frame.params(&effects[i].1)
         };
         let (mut ink, mut ends) = (ink, None);
         let mut input = rois[0];
         for (i, (effect, _)) in effects.iter().enumerate() {
             let Some(from) = ink else { break };
-            ink = effect.ink_output(&params(i), from);
+            // (Not at 32 bits: rounded otherwise near black, two such blurs would differ by
+            // three in a hundred thousand.)
+            let in_room = || effect.ink_in_room(&params(i), from, inputs[i]);
+            ink = (effect.ink_output(&params(i), from))
+                .or_else(|| self.clamp.then(in_room).flatten());
             if ink.is_none() {
                 // It goes by where its input ends (one that repeats its edges, one that
                 // wraps around): that is not cut then.
@@ -5006,7 +5030,7 @@ impl Builder<'_, '_> {
         if layer.pace != bae_anim::Pace::Still
             || !self.clamp && !layer.masks.is_empty()
             || effects.is_empty() && !matches!(layer.content, LayerContent::Comp(_))
-            || !in_parts(effects)
+            || in_parts(effects).is_none()
         {
             return false;
         }
@@ -5151,6 +5175,7 @@ impl Builder<'_, '_> {
             layer_3d: layer.matrix_3d.is_some(),
             first_of_solid: None,
             input_opaque: false,
+            input_all: None,
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
             scale: 1.0 / scale,
@@ -5180,6 +5205,7 @@ impl Builder<'_, '_> {
                 parameter_keys: &keys,
                 document,
                 comp: facts.as_deref(),
+                input_all: Some(domain),
                 ..frame.params(&effects[i].1)
             };
             let paths = effect_paths(&*effects[i].0, &params, comp, layer);
@@ -5248,12 +5274,18 @@ impl Builder<'_, '_> {
                 return Ok(below);
             }
             let inputs = vec![domain; effects.len()];
-            if !self.is_still(layer, &effects, &frame, scale, shown, |h, effects| {
-                for below in &comp.layers[index + 1..] {
-                    below.hash_composite(h, Some(effects));
-                }
-                layer.effects.iter().for_each(|e| e.hash_into(h));
-            }) {
+            let allowed = in_parts(&effects).is_some_and(|exact| {
+                let preview = self.purpose != crate::RenderPurpose::Final;
+                exact || self.clamp && self.gentle && preview
+            });
+            if allowed
+                && !self.is_still(layer, &effects, &frame, scale, shown, |h, effects| {
+                    for below in &comp.layers[index + 1..] {
+                        below.hash_composite(h, Some(effects));
+                    }
+                    layer.effects.iter().for_each(|e| e.hash_into(h));
+                })
+            {
                 self.cut_effects(
                     comp, layer, &effects, &frame, &inputs, shown, None, &mut rois,
                 );
@@ -5289,6 +5321,7 @@ impl Builder<'_, '_> {
         for (i, (effect, instance)) in effects.into_iter().enumerate() {
             let frame = EffectFrame {
                 input_opaque: opaque,
+                input_all: Some(domain),
                 ..frames[i]
             };
             opaque = opaque && effect.keeps_opaque(&instance);
@@ -6198,6 +6231,7 @@ impl Builder<'_, '_> {
                 layer_3d: layer.matrix_3d.is_some(),
                 first_of_solid: None,
                 input_opaque: false,
+                input_all: None,
                 layer_kind: crate::effect::LayerKind::of(&layer.content),
                 comp_background: comp.background,
                 scale: 1.0 / scale,
@@ -6718,13 +6752,24 @@ fn covers(op: &LayerOp, canvas: IRect, scale: f64) -> bool {
 /// are averaged over cells of many texels.
 const LEAST_DETAIL: f64 = 1.0 / 16.0;
 
-/// Whether each of `effects` draws a part of its picture as in the whole one
-/// ([`Effect::same_in_parts`]).
-fn in_parts(effects: &[(Arc<dyn Effect>, RenderEffect)]) -> bool {
-    let one = |(e, _): &(Arc<dyn Effect>, _)| {
-        e.same_in_parts() && !e.uses_comp_layers() && !e.full_surface()
-    };
-    effects.iter().all(one)
+/// Whether each of `effects` draws a part of its picture as in the whole one: to the last
+/// bit (`true`, [`Effect::same_in_parts`]), or but for rounding that nothing after it makes
+/// jump (`false`, [`Effect::near_in_parts`]).
+fn in_parts(effects: &[(Arc<dyn Effect>, RenderEffect)]) -> Option<bool> {
+    let mut exact = true;
+    for (e, _) in effects {
+        let whole = e.uses_comp_layers() || e.full_surface();
+        if whole || !exact && !e.is_smooth() {
+            return None;
+        }
+        if !e.same_in_parts() {
+            if !e.near_in_parts() {
+                return None;
+            }
+            exact = false;
+        }
+    }
+    Some(exact)
 }
 
 /// `rect` out to the next lines `cell` texels apart, 64 or a multiple of that: effects that

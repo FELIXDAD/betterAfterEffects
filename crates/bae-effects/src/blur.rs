@@ -913,7 +913,8 @@ fn plan_direct(shape: Shape, input: IRect, sigma: [f64; 2], clamp: bool, output:
         (true, true) => {
             let mut tmp = inflate_xy(output, 0, r[1]);
             if clamp {
-                tmp = IRect::new(tmp.x0, tmp.y0.max(input.y0), tmp.x1, tmp.y1.min(input.y1));
+                let [y0, y1] = shared([tmp.y0, tmp.y1], [input.y0, input.y1]);
+                tmp = IRect::new(tmp.x0, y0, tmp.x1, y1);
             }
             images.push(tmp);
             let mut h = Step::conv(shape, 0, Some(0), input, tmp, 0, sigma[0]);
