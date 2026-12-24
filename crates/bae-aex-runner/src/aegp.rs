@@ -521,7 +521,9 @@ unsafe extern "C" fn layer_duration(
 }
 
 /// AEGP_ConvertEffectToCompTime: the effect's layer time to comp time
-/// (the layer's start and stretch), in the same time scale.
+/// (the layer's start and stretch), in the same time scale, or the comp's where that is
+/// finer: AE says where a layer is that starts between two whole seconds to one that asks
+/// in seconds.
 unsafe extern "C" fn effect_to_comp_time(
     effect_ref: ae::PF_ProgPtr,
     what_time: ae::A_long,
@@ -535,9 +537,10 @@ unsafe extern "C" fn effect_to_comp_time(
             let layer = frame.when.layer;
             let seconds = f64::from(what_time) / f64::from(time_scale);
             let comp = layer.to_comp(seconds);
+            let scale = time_scale.max(frame.when.at.scale as ae::A_u_long);
             *out = ae::A_Time {
-                value: (comp * f64::from(time_scale)).round() as ae::A_long,
-                scale: time_scale,
+                value: (comp * f64::from(scale)).round() as ae::A_long,
+                scale,
             };
             ok()
         }
@@ -1340,7 +1343,8 @@ unsafe extern "C" fn layer_to_world(
                 }
                 return bad();
             };
-            out.mat = m;
+            // (No zeros below zero, as in AE.)
+            out.mat = m.map(|row| row.map(|v| v + 0.0));
             ok()
         }
         _ => bad(),
