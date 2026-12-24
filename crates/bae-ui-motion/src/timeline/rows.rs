@@ -1521,6 +1521,22 @@ impl TimelinePanel {
                     }
                     _ => common::Edit::None,
                 }
+            } else if attr == crate::model_layers::CLIP
+                && let Some(clips) = crate::model_layers::clips(stage, path)
+            {
+                let cur = value.as_str().unwrap_or_default();
+                let mut names = vec![tr("None")];
+                names.extend(clips.iter().map(String::as_str));
+                let mut sel = clips.iter().position(|c| c == cur).map_or(0, |i| i + 1);
+                let before = sel;
+                widgets::dropdown(&mut child, id.with("clip"), &mut sel, &names, 160.0)
+                    .labeled_value(egui::WidgetType::ComboBox, &prop_name, names[sel]);
+                if sel != before {
+                    let clip = sel.checked_sub(1).map(|i| clips[i].clone());
+                    common::Edit::Commit(bae_model::Value::String(clip.unwrap_or_default()))
+                } else {
+                    common::Edit::None
+                }
             } else if let Some(choices) = common::int_choices(attr) {
                 // AE's dropdowns stored as numbers (Off / On / Only, Iris
                 // Shape); older projects stored the shadow switches as booleans.
@@ -1984,6 +2000,9 @@ fn option_label(attr: &str, token: &str) -> &'static str {
         ("round", "Round", "圆形"),
         ("smooth", "Smooth", "平滑"),
         ("none", "None", "无"),
+        // A model's animation at its end.
+        ("hold", "Hold Last Frame", "停在最后一帧"),
+        ("loop", "Start Over", "从头循环"),
         // Character Alignment ($$$/AE/BEE/LStr/0750).
         ("left_or_top", "Left or Top", "左侧或顶部"),
         ("center", "Center", "中心"),

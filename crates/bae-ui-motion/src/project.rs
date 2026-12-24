@@ -1063,14 +1063,23 @@ impl Panel for ProjectPanel {
                         }
                         use crate::context_menu as m;
                         let kind = row.kind.context_kind();
+                        let model = || {
+                            let item = cx.stage.prim(&row.path);
+                            item.is_some_and(|v| crate::model_layers::is_model(&v))
+                        };
                         let entries = match missing {
                             true => m::PROJECT_MISSING,
+                            false if model() => m::PROJECT_MODEL,
                             false => m::PROJECT_ITEM,
                         };
                         let chosen = m::show_item(ui, cx, entries, &[], kind);
                         if chosen == Some(m::LINK_MISSING) {
                             session.lock().selected_items = vec![row.path.clone()];
                             cx.invoke(crate::actions::ids::REPLACE_FOOTAGE);
+                        }
+                        if chosen == Some(crate::model_layers::FIND_PICTURES) {
+                            session.lock().selected_items = vec![row.path.clone()];
+                            cx.invoke(crate::actions::ids::FIND_MODEL_PICTURES);
                         }
                         if chosen == Some("Rename") {
                             self.rename = Some((row.path.clone(), name.clone()));

@@ -18,9 +18,9 @@ const REMAP: &str = "time_remap";
 
 /// The duration of `layer`'s time-based source, or an error naming it.
 fn source_duration(tx: &Transaction<'_>, layer: &PrimPath) -> Result<Time, CommandError> {
-    query::source_duration(tx.stage(), layer).ok_or_else(|| {
+    query::remap_duration(tx.stage(), layer).ok_or_else(|| {
         fail(format!(
-            "{layer}: time remapping needs footage with a duration or a pre-comp"
+            "{layer}: time remapping needs footage with a duration, a pre-comp, or a 3D model that plays an animation"
         ))
     })
 }

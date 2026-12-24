@@ -1229,19 +1229,33 @@ impl AnimEvaluator {
                 }
                 "model" => LayerContent::Model(crate::input::ModelRef {
                     asset: asset.clone(),
-                    file: match stage.prim(asset).map(|view| self.assets.file(&view)) {
-                        Some(Ok(file)) => file,
-                        Some(Err(message)) => {
-                            self.warn(format!("{}: {message}", l.path));
-                            None
-                        }
-                        None => None,
-                    },
+                    file: stage
+                        .prim(asset)
+                        .and_then(|view| match self.assets.file(&view) {
+                            Ok(file) => file.map(|f| crate::model::ModelFile::of(&view, f)),
+                            Err(message) => {
+                                self.warn(format!("{}: {message}", l.path));
+                                None
+                            }
+                        }),
+                    playing: playing(stage, l, *time),
                 }),
                 _ => LayerContent::None,
             }),
         }
     }
+}
+
+/// The clip a model layer plays, `time` into its source.
+fn playing(stage: &Stage, l: &EvaluatedLayer, time: Time) -> Option<crate::input::Playing> {
+    let layer = stage.prim(&l.path)?;
+    let clip = layer.value("model:clip")?.as_str()?.to_owned();
+    let after = layer.value("model:after_end");
+    (!clip.is_empty()).then(|| crate::input::Playing {
+        clip,
+        seconds: time.as_seconds(),
+        repeats: after.as_ref().and_then(|v| v.as_str()) == Some("loop"),
+    })
 }
 
 impl CompEvaluator for AnimEvaluator {

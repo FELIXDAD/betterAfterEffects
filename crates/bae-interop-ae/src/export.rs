@@ -307,8 +307,9 @@ fn kept_out_of_ae(prim_type: &str, attr: &str) -> bool {
             // whether to show its styles, and a type layer's text.
             | ("Asset", "psd:ignore_styles" | "psd:text" | "psd:text_origin")
             // Where the middle of a 3D model is: a layer of it has it as its
-            // Anchor Point.
-            | ("Asset", "model:anchor")
+            // Anchor Point. Its animations, which AE finds in the file, and
+            // where BAE looks for its pictures.
+            | ("Asset", "model:anchor" | "model:clips" | "model:pictures")
             // The plug-in providing an effect: AE finds it by the effect's
             // matchName. And which controls it shows, which AE asks it.
             | (

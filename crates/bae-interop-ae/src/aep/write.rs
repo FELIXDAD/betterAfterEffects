@@ -1647,7 +1647,7 @@ impl Importer {
             "wav" | "bwf" => media(*b"WAVE", *b"EVAW"),
             "aif" | "aiff" => media(*b"AIFC", *b"FFIA"),
             // 3D models: AE keeps no options of theirs.
-            "obj" | "glb" | "gltf" => Importer {
+            "obj" | "glb" | "gltf" | "fbx" => Importer {
                 movie: true,
                 ..own(*b"LDOM", 0, 0, 32, 0)
             },

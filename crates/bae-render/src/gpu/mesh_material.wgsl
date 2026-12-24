@@ -8,7 +8,7 @@ struct Material {
     base: vec4<f32>,
     pbr: vec4<f32>, // metallic, roughness, normal scale, AO strength
     emissive: vec4<f32>, // linear emission including strength, IOR
-    surface: vec4<f32>, // cutoff (-1 opaque, -2 blend), transmission, double sided
+    surface: vec4<f32>, // cutoff (-1 opaque, -2 blend), transmission, double sided, vertex colours in sRGB
     maps: array<MapUV, 6>,
 }
 @group(1) @binding(0) var<uniform> m: Material;
@@ -27,7 +27,13 @@ fn coord(slot: u32, uv: vec4<f32>) -> vec2<f32> {
 }
 
 fn albedo(uv: vec4<f32>, color: vec4<f32>) -> vec4<f32> {
-    var base = m.base * color;
+    var tint = color;
+    if m.surface.w > 0.5 {
+        let c = max(color.rgb, vec3<f32>(0.0));
+        let curved = pow((c + 0.055) / 1.055, vec3<f32>(2.4));
+        tint = vec4<f32>(select(curved, c / 12.92, c <= vec3<f32>(0.04045)), color.a);
+    }
+    var base = m.base * tint;
     if m.maps[0].y.w > 0.5 {
         base *= textureSample(t_base, s_mat, coord(0u,uv));
     }

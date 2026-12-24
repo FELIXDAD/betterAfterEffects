@@ -367,6 +367,18 @@ impl Passes {
     }
 }
 
+/// The animations in the file of a 3D model item, as text (a JSON list of
+/// name and length in seconds), written when the file is read.
+pub const MODEL_CLIPS: &str = "model:clips";
+
+/// The names and lengths (seconds) of the animations in the file of the 3D
+/// model item `item`.
+pub fn model_clips(item: &PrimView<'_>) -> Vec<(String, f64)> {
+    let text = item.value(MODEL_CLIPS).and_then(Value::as_str);
+    text.and_then(|t| serde_json::from_str(t).ok())
+        .unwrap_or_default()
+}
+
 /// How often a footage item plays (Interpret Footage).
 pub const LOOP: &str = "loop";
 /// AE's limit.

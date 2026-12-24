@@ -279,7 +279,7 @@ pub struct PlaneCaster {
 pub struct MeshModel {
     /// The layer (diagnostics).
     pub layer: PrimPath,
-    pub model: Arc<crate::model::Model>,
+    pub model: crate::model::Shown,
     pub material: crate::light::Material,
     /// Model space → comp space.
     pub matrix: DMat4,
@@ -3334,7 +3334,7 @@ impl Builder<'_, '_> {
         let Some(file) = &model.file else {
             return Ok(None);
         };
-        let mesh = match crate::model::get(file, !crate::is_interactive_thread()) {
+        let mesh = match crate::model::get_file(file, !crate::is_interactive_thread()) {
             crate::model::State::Ready(mesh) => mesh,
             crate::model::State::Loading => {
                 self.incomplete = true;
@@ -3346,10 +3346,16 @@ impl Builder<'_, '_> {
             }
         };
         let matrix = model_matrix(layer, &mesh);
+        let pose = mesh.motion.as_ref().zip(model.playing.as_ref());
+        let pose = pose.and_then(|(motion, playing)| playing.pose(motion));
+        let shown = crate::model::Shown {
+            pose: pose.map(Arc::new),
+            model: mesh,
+        };
         self.plan_mesh(
             comp,
             index,
-            mesh,
+            shown,
             matrix,
             layer.opacity,
             canvas,
@@ -3366,7 +3372,7 @@ impl Builder<'_, '_> {
         &mut self,
         comp: &RenderComp,
         index: usize,
-        mesh: Arc<crate::model::Model>,
+        mesh: crate::model::Shown,
         matrix: DMat4,
         opacity: f32,
         canvas: IRect,
@@ -3414,7 +3420,7 @@ impl Builder<'_, '_> {
         let key = hash_of(&(
             "3d model",
             &layer.path,
-            Arc::as_ptr(&mesh) as usize,
+            mesh.key(),
             matrix.to_cols_array().map(f64::to_bits),
             comp.view_camera().world.to_cols_array().map(f64::to_bits),
             comp.view_camera().zoom.to_bits(),
@@ -3754,7 +3760,7 @@ impl Builder<'_, '_> {
                 Some(mesh) => self.plan_mesh(
                     comp,
                     index,
-                    mesh,
+                    mesh.into(),
                     matrix,
                     layer.opacity,
                     canvas,
@@ -3802,7 +3808,16 @@ impl Builder<'_, '_> {
                 } else {
                     layer.opacity
                 };
-                return self.plan_mesh(comp, index, mesh, matrix, opacity, canvas, scale, depth);
+                return self.plan_mesh(
+                    comp,
+                    index,
+                    mesh.into(),
+                    matrix,
+                    opacity,
+                    canvas,
+                    scale,
+                    depth,
+                );
             }
         }
         let motion_samples = if self.native_motion_blur {

@@ -491,6 +491,9 @@ pub(crate) struct Pipelines {
     /// frame. Dropped two frames after their last use ([`Self::end_frame`]).
     bind_groups: FxHashMap<TextureKey, (wgpu::BindGroup, u64)>,
     frame: u64,
+    /// Which renderer it is: what one leaves in the shared pipelines for its
+    /// next frame is not in time for another's.
+    pub(crate) owner: u64,
     /// Wait for the pipelines of one blend mode, as a final render does: with
     /// the others for the first frames, two renders would not be the same.
     waits: bool,
@@ -580,6 +583,7 @@ enum Part {
     Models(wgpu::TextureFormat),
     ModelsSeeThrough(wgpu::TextureFormat),
     ModelShadows,
+    ModelPoses,
     /// Lit layers' shadow maps.
     ShadowMap,
     /// Images drawn at less than half their size.
@@ -614,6 +618,9 @@ impl Part {
                     if crate::exec::mesh::may_have_shadows(m) {
                         f(Part::ModelShadows);
                     }
+                    if m.models.iter().any(|m| m.model.pose.is_some()) {
+                        f(Part::ModelPoses);
+                    }
                 }
                 NodeKind::ShadowMap(m) => {
                     f(Part::ShadowMap);
@@ -625,6 +632,11 @@ impl Part {
             }
         }
     }
+}
+
+fn next_owner() -> u64 {
+    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Compositor state compiled once per device and shared by every renderer on
@@ -713,6 +725,7 @@ impl Shared {
             outputs: FxHashMap::default(),
             bind_groups: FxHashMap::default(),
             frame: 0,
+            owner: next_owner(),
             waits: false,
             without: Default::default(),
             shared: Some(self.clone()),
@@ -958,6 +971,9 @@ impl Shared {
             }
             Part::ModelShadows => {
                 mesh::MeshPipelines::compile(&self.mesh, device, mesh::Need::Shadows);
+            }
+            Part::ModelPoses => {
+                mesh::MeshPipelines::compile(&self.mesh, device, mesh::Need::Poses);
             }
         }
         tracing::debug!(
@@ -1391,6 +1407,7 @@ impl Pipelines {
             outputs: Default::default(),
             bind_groups: FxHashMap::default(),
             frame: 0,
+            owner: next_owner(),
             waits: false,
             without: Default::default(),
             shared: None,
