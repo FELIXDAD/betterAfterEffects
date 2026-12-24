@@ -5,7 +5,7 @@ use std::borrow::Cow;
 
 use bae_color::{
     Affine, Chromaticities, ColorOp, ColorSpace, ColorSpaceKind, ColorTransform, Encoding, LogOp,
-    NegativeStyle, PowerOp, TransferFunction as T, builtin as b, primaries::white,
+    LuminanceGammaOp, TransferFunction as T, builtin as b, primaries::white,
 };
 
 /// Profiles made by measuring film, prints and older cameras, and looks: tables without a
@@ -19,6 +19,30 @@ const MEASURED: &[&str] = &[
     "Panavision Genesis",
     "Viper FilmStream",
 ];
+
+/// Profiles of cameras and scenes, whose light AE takes to that of a display and back.
+const SCENE: &[&str] = &[
+    "ACES",
+    "ARRI LogC3",
+    "Canon Cinema",
+    "HDTV (Rec. 709) 16-235",
+    "Panasonic",
+    "SDTV",
+    "Sony",
+];
+
+/// Whether `label` is one of light of the scene.
+pub(super) fn is_scene(label: &str) -> bool {
+    let other = label.contains(" HLG Scene ") || label == "Rec.709 V-Log";
+    other || SCENE.iter().any(|m| label.starts_with(m))
+}
+
+/// "Scene-referred Profile Compensation" from the light of a scene to that of a display, in
+/// the display's primaries: a video camera's curve, seen as on an sRGB display. (AE 26.2.1;
+/// measured with sRGB on the other side.)
+pub(super) fn scene_to_display() -> ColorTransform {
+    ColorTransform::from_ops(vec![ColorOp::Encode(T::Rec709), ColorOp::Decode(T::Srgb)])
+}
 
 /// Whether `label` is one BAE cannot have.
 pub(super) fn is_measured(label: &str) -> bool {
@@ -152,13 +176,13 @@ pub(super) fn space(label: &str, linear: bool) -> Option<ColorSpace> {
         let curve = vec![ColorOp::Decode(T::Hlg), scale(1.0 / white)];
         return Some(steps(plain(gamut), Encoding::Hdr, curve));
     }
-    // HLG as light of a display of 1000 cd/m² (BT.2100: a gamma of 1.2), whose 1 is a
-    // white of so many cd/m².
+    // HLG as light of a display of 1000 cd/m² (BT.2100: a gamma of 1.2 of the luminance),
+    // whose 1 is a white of so many cd/m².
     if let Some(nits) = label.strip_prefix("Rec.2100 HLG W") {
         let white: f64 = nits.parse().ok()?;
-        let display = ColorOp::Power(PowerOp {
-            exponent: [1.2; 3],
-            negative: NegativeStyle::Mirror,
+        let display = ColorOp::LuminanceGamma(LuminanceGammaOp {
+            weights: [0.2627, 0.678, 0.0593],
+            gamma: 1.2,
         });
         let curve = vec![ColorOp::Decode(T::Hlg), display, scale(1000.0 / white)];
         return Some(steps(plain(Chromaticities::REC2020), Encoding::Hdr, curve));
@@ -195,11 +219,13 @@ pub(super) fn space(label: &str, linear: bool) -> Option<ColorSpace> {
             ];
             steps(plain(gamut), Encoding::Sdr, curve)
         }
-        // PIMA 7667, 10 bits: 384 is black, 894 white.
+        // PIMA 7667, 10 bits: 384 is black, 894 white. Its display's black is 1 cd/m², its
+        // white 80.
         "e-sRGB" => {
             let curve = vec![
                 range(384.0 / 1023.0, 894.0 / 1023.0),
                 ColorOp::Decode(T::Srgb),
+                range(-1.0 / 79.0, 1.0),
             ];
             steps(plain(hd), Encoding::Sdr, curve)
         }
@@ -365,6 +391,61 @@ mod tests {
                 assert!(same, "{label}: {got:?}, not {rgb:?}");
             }
             assert!(space(label, true).unwrap().transform_to(&b::SRGB).is_ok());
+        }
+    }
+
+    /// What AE 26.2.1 makes of four colours, from a profile to sRGB (`true`) and back.
+    #[test]
+    fn profiles_as_ae() {
+        use super::super::aliases::{places, profile_processor};
+        let codes = [
+            [51.0, 51.0, 51.0],
+            [153.0, 153.0, 153.0],
+            [191.0, 64.0, 64.0],
+            [224.0, 172.0, 142.0],
+        ];
+        let srgb = places("sRGB IEC61966-2.1");
+        #[rustfmt::skip]
+        let from_ae = [
+        (true, "Project Working Space", [[39.6, 39.8, 39.8], [147.4, 147.2, 147.2], [187.6, 53.6, 53.3], [222.2, 167.4, 135.7]]),
+        (false, "Project Working Space", [[61.7, 61.6, 61.5], [158.4, 158.3, 158.3], [194.2, 74.0, 73.9], [225.7, 176.4, 147.9]]),
+        (true, "Embedded", [[47.5, 47.5, 47.7], [154.4, 154.6, 154.3], [220.9, 61.8, 61.8], [241.3, 173.5, 141.9]]),
+        (false, "Apple RGB", [[38.5, 38.4, 38.5], [135.1, 135.1, 135.0], [171.5, 42.8, 48.7], [213.3, 154.9, 122.1]]),
+        (true, "ProPhoto RGB", [[66.3, 66.4, 66.6], [169.2, 169.2, 169.3], [255.0, 0.0, 79.1], [255.0, 174.1, 153.8]]),
+        (false, "Wide Gamut RGB", [[54.2, 54.1, 54.1], [151.5, 151.4, 151.6], [154.0, 87.8, 69.1], [203.4, 174.4, 144.2]]),
+        (true, "ACEScg ACES Working Space AMPAS S-2014-004", [[110.7, 110.6, 110.6], [197.4, 197.5, 197.4], [255.0, 106.1, 121.9], [255.0, 205.4, 186.0]]),
+        (false, "ACEScg ACES Working Space AMPAS S-2014-004", [[14.2, 14.0, 14.1], [93.4, 93.1, 93.2], [95.6, 28.6, 22.8], [164.0, 121.9, 87.2]]),
+        (true, "ARRI LogC3 Wide Color Gamut - EI 320", [[26.0, 26.1, 26.1], [255.0, 255.0, 255.0], [255.0, 0.0, 0.0], [255.0, 255.0, 106.8]]),
+        (false, "ARRI LogC3 Wide Color Gamut - EI 1600", [[70.8, 70.7, 70.6], [118.0, 117.8, 117.8], [119.1, 84.1, 81.4], [132.6, 123.0, 116.3]]),
+        (false, "Canon Cinema CLog2", [[70.9, 70.6, 70.7], [117.0, 117.0, 117.0], [115.7, 88.5, 83.2], [130.8, 123.1, 116.9]]),
+        (true, "Panasonic V-Gamut V-Log", [[15.7, 15.8, 15.8], [255.0, 255.0, 255.0], [255.0, 0.0, 0.0], [255.0, 91.5, 75.3]]),
+        (true, "Rec.2100 HLG W203", [[46.3, 46.2, 46.2], [172.9, 172.9, 172.9], [255.0, 0.0, 63.1], [255.0, 192.6, 158.0]]),
+        (false, "Rec.2100 HLG W300", [[64.6, 64.9, 64.5], [158.6, 158.5, 158.4], [169.6, 90.5, 76.1], [189.4, 171.4, 149.8]]),
+        (true, "Rec.2100 HLG Scene W75", [[47.9, 47.9, 47.8], [176.8, 176.8, 176.8], [255.0, 0.0, 55.2], [255.0, 185.4, 147.4]]),
+        (true, "Rec.2100 PQ W203", [[28.4, 28.6, 28.2], [255.0, 255.0, 255.0], [255.0, 0.0, 0.0], [255.0, 227.0, 161.9]]),
+        (false, "P3 D65 PQ W100", [[56.0, 56.0, 56.1], [101.5, 101.8, 101.5], [109.1, 68.6, 66.5], [120.0, 108.3, 99.5]]),
+        (false, "DCDM X'Y'Z' D65 Gamma 2.6", [[65.0, 66.4, 68.6], [155.9, 158.9, 164.0], [143.0, 119.2, 86.0], [189.5, 185.0, 159.2]]),
+        (false, "SDTV NTSC 16-235", [[59.9, 59.9, 59.9], [147.4, 147.4, 147.3], [184.8, 66.9, 71.4], [211.1, 163.1, 138.3]]),
+        (true, "e-sRGB", [[0.0, 0.0, 0.0], [118.2, 118.1, 118.4], [192.5, 0.0, 0.0], [255.0, 155.2, 97.5]]),
+        (false, "e-sRGB", [[114.5, 114.4, 114.4], [170.8, 170.9, 171.0], [190.3, 123.2, 123.1], [206.9, 180.3, 165.4]]),
+        ];
+        for (input, label, ae) in from_ae {
+            let (i, o) = places(label);
+            let s = if input { (i, srgb.1) } else { (srgb.0, o) };
+            let s = [s.0.unwrap(), 0, s.1.unwrap(), 0, 3, 1, 1, 0, 0];
+            let t = profile_processor(s).unwrap();
+            for (code, ae) in codes.into_iter().zip(ae) {
+                let got = t.apply_f64(code.map(|c: f64| c / 255.0));
+                let got = got.map(|v| v.clamp(0.0, 1.0) * 255.0);
+                let near = got
+                    .iter()
+                    .zip(ae)
+                    .all(|(g, a): (_, f64)| (g - a).abs() < 0.6);
+                assert!(
+                    near,
+                    "{label}, input {input}: {code:?} is {got:?}, not {ae:?}"
+                );
+            }
         }
     }
 }

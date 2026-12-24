@@ -603,59 +603,80 @@ pub(crate) fn profile_processor(
     s: [i64; 9],
 ) -> Result<bae_color::ColorTransform, bae_color::ColorError> {
     use bae_color::{ColorError, ColorSpace, builtin as b};
-    let choose = |id: i64, table: &[&str], linear: bool| -> Result<ColorSpace, ColorError> {
-        let label = table
-            .get(id.saturating_sub(1) as usize)
-            .copied()
-            .unwrap_or("");
-        let space = if label == "Project Working Space" || label == "Embedded" {
-            if s[8] == 1 { b::SRGB_LINEAR } else { b::SRGB }
-        } else if label == "Adobe RGB (1998)" {
-            b::ADOBE_RGB
-        } else if label == "image P3" {
-            b::DISPLAY_P3
-        } else if label.starts_with("sRGB") || label == "* wsRGB" {
-            b::SRGB
-        } else if label == "* wscRGB" {
-            b::SRGB_LINEAR
-        } else if label == "ACEScct" {
-            b::ACESCCT
-        } else if label.starts_with("ACEScg") {
-            b::ACESCG
-        } else if label.starts_with("ACES Academy") {
-            b::ACES2065_1
-        } else if label == "ARRI LogC3 Wide Color Gamut - EI 800" {
-            b::LOGC3_AWG3
-        } else if label == "Canon Cinema CLog3" {
-            b::CLOG3_CINEMA_GAMUT
-        } else if label == "Sony S-Gamut3.Cine/S-Log3" {
-            b::SLOG3_SGAMUT3_CINE
-        } else if label == "Sony S-Gamut3/S-Log3" {
-            b::SLOG3_SGAMUT3
-        } else if label == "Panasonic V-Gamut V-Log" {
-            b::VLOG_VGAMUT
-        } else if label == "Rec.709 Gamma 2.4" {
-            b::REC709_GAMMA24
-        } else if label == "Rec.2020 Gamma 2.4" {
-            b::REC2020_GAMMA24
-        } else if label == "Rec.2100 PQ" {
-            b::REC2100_PQ
-        } else if label == "Rec.2100 HLG W1000" {
-            b::REC2100_HLG
-        } else if let Some(space) = super::profiles::space(label, linear) {
-            return Ok(space);
-        } else {
-            return Err(ColorError::Unsupported(format!("ICC profile: {label}")));
-        };
-        Ok(if linear {
-            space.linearized().unwrap_or(space)
-        } else {
-            space
-        })
+    let name = |id: i64, table: &[&'static str]| -> &'static str {
+        let at = id.saturating_sub(1) as usize;
+        table.get(at).copied().unwrap_or("")
     };
+    let choose =
+        |id: i64, table: &[&'static str], linear: bool| -> Result<ColorSpace, ColorError> {
+            let label = name(id, table);
+            // (Without a working space AE takes the project's colours as Rec.709 of a display, and
+            // without an embedded profile a layer's as Adobe RGB.)
+            let space = if label == "Project Working Space" {
+                match s[8] {
+                    1 => b::SRGB_LINEAR,
+                    _ => b::REC709_GAMMA24,
+                }
+            } else if label == "Embedded" || label == "Adobe RGB (1998)" {
+                b::ADOBE_RGB
+            } else if label == "image P3" {
+                b::DISPLAY_P3
+            } else if label.starts_with("sRGB") || label == "* wsRGB" {
+                b::SRGB
+            } else if label == "* wscRGB" {
+                b::SRGB_LINEAR
+            } else if label == "ACEScct" {
+                b::ACESCCT
+            } else if label.starts_with("ACEScg") {
+                b::ACESCG
+            } else if label.starts_with("ACES Academy") {
+                b::ACES2065_1
+            } else if label == "ARRI LogC3 Wide Color Gamut - EI 800" {
+                b::LOGC3_AWG3
+            } else if label == "Canon Cinema CLog3" {
+                b::CLOG3_CINEMA_GAMUT
+            } else if label == "Sony S-Gamut3.Cine/S-Log3" {
+                b::SLOG3_SGAMUT3_CINE
+            } else if label == "Sony S-Gamut3/S-Log3" {
+                b::SLOG3_SGAMUT3
+            } else if label == "Panasonic V-Gamut V-Log" {
+                b::VLOG_VGAMUT
+            } else if label == "Rec.709 Gamma 2.4" {
+                b::REC709_GAMMA24
+            } else if label == "Rec.2020 Gamma 2.4" {
+                b::REC2020_GAMMA24
+            } else if label == "Rec.2100 PQ" {
+                b::REC2100_PQ
+            } else if let Some(space) = super::profiles::space(label, linear) {
+                return Ok(space);
+            } else {
+                return Err(ColorError::Unsupported(format!("ICC profile: {label}")));
+            };
+            Ok(if linear {
+                space.linearized().unwrap_or(space)
+            } else {
+                space
+            })
+        };
     let input = choose(s[0], INPUT_PROFILES, s[1] != 0)?;
     let output = choose(s[2], OUTPUT_PROFILES, s[3] != 0)?;
-    input.transform_to(&output)
+    let scene = |id, table| super::profiles::is_scene(name(id, table));
+    let (from, to) = (scene(s[0], INPUT_PROFILES), scene(s[2], OUTPUT_PROFILES));
+    // 1: as the project says (AE's projects start with it on), 2: on, 3: off.
+    if from == to || s[6] == 3 {
+        return input.transform_to(&output);
+    }
+    let there = super::profiles::scene_to_display();
+    // In the primaries of the one that is of a display.
+    let (id, table) = if from {
+        (s[2], OUTPUT_PROFILES)
+    } else {
+        (s[0], INPUT_PROFILES)
+    };
+    let light = choose(id, table, true)?;
+    let middle = if from { there } else { there.inverse()? };
+    let (first, last) = (input.transform_to(&light)?, light.transform_to(&output)?);
+    Ok(first.then(&middle).then(&last))
 }
 
 #[cfg(test)]

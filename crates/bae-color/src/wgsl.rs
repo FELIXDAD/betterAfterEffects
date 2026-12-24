@@ -395,6 +395,14 @@ impl Gen<'_> {
                 let args: Vec<String> = (0..7).map(|j| format!("p.v[{}].xyz", i + j)).collect();
                 let _ = writeln!(self.body, "    c = {f}(c, {});", args.join(", "));
             }
+            ColorOp::LuminanceGamma(l) => {
+                let i = self.slots(&[v4(l.weights, l.gamma - 1.0)]);
+                let f = self.helper("luminance_gamma", |n| {
+                    let body = "    let y = dot(v, q.rgb);\n    return select(vec3<f32>(0.0), v * pow(max(y, 1e-30), q.a), y > 0.0);\n";
+                    format!("fn {n}(v: vec3<f32>, q: vec4<f32>) -> vec3<f32> {{\n{body}}}\n")
+                });
+                let _ = writeln!(self.body, "    c = {f}(c, p.v[{i}]);");
+            }
             ColorOp::Cdl(cdl) => {
                 let (power, sat) = if cdl.inverse {
                     (cdl.power.map(|p| 1.0 / p), 1.0 / cdl.saturation)

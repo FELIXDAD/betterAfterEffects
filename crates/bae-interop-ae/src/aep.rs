@@ -46,6 +46,7 @@ mod legacy;
 mod paint;
 mod pard;
 mod path_names;
+pub(crate) mod profiles;
 mod puppet;
 mod settings;
 mod shown;
