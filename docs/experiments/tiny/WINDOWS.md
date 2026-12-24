@@ -170,6 +170,10 @@ ZPAQ 比分列后 XZ 9e 还多 217,895 B。其整包还原要两分多钟，不�
 
 1 MiB 组比脚本的独立帧加字典方案省 448,160 字节，代价是读一遍全部记录要解近 700 MB。保留独立帧。若常驻解出的组，还要另外计算内存。
 
+### 每帧选择压缩等级
+
+从 A08 加 A06 的实际着色器包取出共用字典，保留索引布局，对每份独立字节码分别试 Zstd 9、15、17、19、21、22，只有更短时才替换原帧。648 帧中，365 帧原样保留，15、17、21、22 级分别替换 47、117、75、44 帧。重写偏移和校验后，归档从 1,253,760 到 1,252,562 B，少 1,198 B。用同一 Deflate 9 估算外层载荷从 1,166,555 到 1,164,971 B，少 1,584 B。独立解码器恢复及校验 681 条的中位时间为 29.51 ms，结果逐条一致。没有调整发布打包器。
+
 ### 只把字典再压一次
 
 基于独立帧的脚本格式，字典用 Zstd 22 存储，读取时还原一次。原字节码排序训练，使用 Zstd 19 预处理的字典编码，计入索引与整包校验。首次准备包含整包校验、解压和创建字典对象。总时间再计入还原全部独立帧。外层一列为归档本身再压一次 Deflate 9 的载荷，未计 ZIP 文件头和其他文件。数字来自 Python，不能替代程序计时。
@@ -306,6 +310,7 @@ python tools/tiny/shaders_bench.py base.zip
 python tools/tiny/shader_groups.py base.zip
 python tools/tiny/shader_delta.py base.zip
 python tools/tiny/shader_dictionary.py base.zip
+python tools/tiny/shader_levels.py candidate.zip
 python tools/tiny/zip_bench.py base.zip --encoder libdeflate-9 libdeflate-11 libdeflate-12 zopfli-1 zopfli-5
 python tools/tiny/zip_tail.py candidate.zip
 python tools/tiny/zip_methods.py base.zip zip-methods
