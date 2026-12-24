@@ -261,6 +261,16 @@ impl Pair {
             fresh(stage, time, overrides),
             "{what}: values"
         );
+        // What stays the same at every time is known as well, though its expressions were
+        // not evaluated again.
+        let paces = |c: &EvaluatedComp| {
+            let layers = c.layers.iter().map(|l| (l.name.to_string(), l.pace));
+            (c.pace, layers.collect::<Vec<_>>())
+        };
+        let mut new = Evaluator::new();
+        new.set_overrides(overrides.to_vec());
+        let new = new.evaluate_comp(stage, &comp, time).unwrap();
+        assert_eq!(paces(&out), paces(&new), "{what}: paces");
         out
     }
 }
@@ -391,6 +401,32 @@ fn shared_evaluations_match_plain_ones_after_every_edit() {
             Box::new(|b| {
                 let l = b.layer(MAIN, "late", "solid");
                 b.set(&l, "transform:position", [10.0, 20.0]);
+            }),
+        ),
+        // One whose expression is a number, others changing beside it, and itself.
+        (
+            "a number",
+            Box::new(|b| {
+                let l = b.layer(MAIN, "number", "solid");
+                b.expr(&l, "transform:opacity", 40.0, "value * 2");
+            }),
+        ),
+        (
+            "beside a number",
+            Box::new(|b| {
+                b.set(&layer("late"), "transform:position", [30.0, 20.0]);
+            }),
+        ),
+        (
+            "a number no more",
+            Box::new(|b| {
+                b.expr(&layer("number"), "transform:opacity", 40.0, "time * 9");
+            }),
+        ),
+        (
+            "beside what moves",
+            Box::new(|b| {
+                b.set(&layer("late"), "transform:position", [50.0, 20.0]);
             }),
         ),
     ];

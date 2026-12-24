@@ -21,7 +21,7 @@ use crate::error::EvalError;
 use crate::evaluated::{
     AssetInfo, Attrs, CameraState, EvaluatedComp, EvaluatedEffect, EvaluatedLayer, EvaluatedMask,
     EvaluatedPrim, FrameBlending, LayerSource, LayerSwitches, LightFalloff, LightState, LightType,
-    ReadPrecomp, TrackMatte, shared_name,
+    Pace, ReadPrecomp, TrackMatte, shared_name,
 };
 use crate::expr;
 use crate::schema::{
@@ -95,6 +95,11 @@ impl Settled {
         (cached.epoch == epoch && replay(cached.reads.as_ref())).then(|| cached.value.clone())
     }
 
+    fn is_set(&self, epoch: u64) -> bool {
+        let value = self.0.read().unwrap();
+        value.as_ref().is_some_and(|v| v.epoch == epoch)
+    }
+
     pub(crate) fn set(&self, epoch: u64, value: Value, reads: Option<Arc<[crate::ExprRead]>>) {
         *self.0.write().unwrap() = Some(SettledValue {
             epoch,
@@ -109,6 +114,48 @@ static EPOCHS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(
 
 fn next_epoch() -> u64 {
     EPOCHS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Whether properties have the same value at every time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Steady {
+    Yes,
+    /// If the expressions among them turn out to give one value ([`Settled`]).
+    Settles,
+    No,
+}
+
+impl Steady {
+    fn of(each: impl FnOnce(&mut dyn FnMut(&Prop))) -> Self {
+        let mut steady = Steady::Yes;
+        each(&mut |p| {
+            steady = steady.max(match p {
+                Prop::Static(_) => Steady::Yes,
+                Prop::Curve(c) if c.keys().nth(1).is_none() => Steady::Yes,
+                Prop::Curve(_) => Steady::No,
+                Prop::Expr(_) => Steady::Settles,
+            });
+        });
+        steady
+    }
+
+    /// Now that they were evaluated, for a comp compiled as `epoch` (`None`: without
+    /// expressions).
+    fn holds(self, epoch: Option<u64>, each: impl FnOnce(&mut dyn FnMut(&Prop))) -> bool {
+        match (self, epoch) {
+            (Steady::Yes, _) => true,
+            (Steady::Settles, Some(epoch)) => {
+                let mut settled = true;
+                each(&mut |p| {
+                    if let Prop::Expr(e) = p {
+                        settled = settled && e.settled.is_set(epoch);
+                    }
+                });
+                settled
+            }
+            _ => false,
+        }
+    }
 }
 
 impl ExprProp {
@@ -359,6 +406,21 @@ fn with_overrides<R>(overrides: &Arc<[AttrOverride]>, f: impl FnOnce() -> R) -> 
     let r = f();
     OVERRIDES.with(|o| *o.borrow_mut() = previous);
     r
+}
+
+/// Whether something is dragged in what `layer` draws, and in where it is and how strongly
+/// it shows: that is another with every step.
+fn dragged(layer: &PrimPath) -> (bool, bool) {
+    OVERRIDES.with(|o| {
+        let o = o.borrow();
+        let of = o.iter().filter(|o| layer.is_prefix_of(&o.prim));
+        of.fold((false, false), |(draws, lies), o| {
+            match o.prim == *layer && o.attr.starts_with("transform:") {
+                true => (draws, true),
+                false => (true, lies),
+            }
+        })
+    })
 }
 
 /// `view`'s spec of `attr`, or the override in effect for it.
@@ -764,6 +826,8 @@ pub(crate) struct CompiledLayer {
     /// Some property has an enabled expression, and one of them may read
     /// others ([`CompiledLayer::reads_others`]).
     expressions: (bool, bool),
+    /// What it draws, and where and how strongly it is drawn.
+    steady: (Steady, Steady),
     /// Shared with every frame's evaluated layer (no per-frame copies).
     pub(crate) name: Arc<str>,
     pub(crate) kind: LayerKind,
@@ -1026,6 +1090,19 @@ fn compile_layer_at(
     layer.unresolved = unresolved;
     let any = layer.has_expressions();
     layer.expressions = (any, any && layer.reads_others());
+    let (draws, lies) = dragged(path);
+    // (Paint strokes come and go by themselves.)
+    let alive = layer.live_selectors || layer.effects.iter().any(|e| !e.children.is_empty());
+    layer.steady = (
+        match draws || alive {
+            true => Steady::No,
+            false => Steady::of(|f| layer.for_each_content(f)),
+        },
+        match lies {
+            true => Steady::No,
+            false => Steady::of(|f| layer.for_each_place(f)),
+        },
+    );
     Ok(Box::new(layer))
 }
 
@@ -1700,6 +1777,7 @@ fn compile_layer(
         path: lpath,
         unresolved: false,
         expressions: (false, false),
+        steady: (Steady::No, Steady::No),
     }
 }
 
@@ -2168,6 +2246,8 @@ impl CompiledComp {
                     layer.switches.enabled && active && (!video_solo || layer.switches.solo);
                 let tf = sample_transform(layer, &cx);
                 EvaluatedLayer {
+                    pace: Pace::Unknown,
+                    stays: None,
                     path: layer.path.clone(),
                     name: layer.name.clone(),
                     kind: layer.kind,
@@ -2441,7 +2521,29 @@ impl CompiledComp {
             }
         }
 
+        // Their expressions were evaluated by now (or an evaluation before, which said so).
+        let epoch = js.map(|_| self.epoch);
+        let mut all_stay = true;
+        for (l, layer) in out.iter_mut().zip(&self.layers) {
+            let (draws, lies) = l.stays.unwrap_or_else(|| {
+                let (draws, lies) = layer.steady;
+                (
+                    draws.holds(epoch, |f| layer.for_each_content(f)),
+                    lies.holds(epoch, |f| layer.for_each_place(f)),
+                )
+            });
+            l.stays = Some((draws, lies));
+            l.pace = layer.pace(draws);
+            let t = &layer.timing;
+            let always = t.in_point.min(t.out_point) <= Time::ZERO
+                && t.in_point.max(t.out_point) >= self.duration;
+            all_stay = all_stay && always && lies;
+        }
         EvaluatedComp {
+            pace: match all_stay {
+                true => Pace::Still,
+                false => Pace::Unknown,
+            },
             path: self.path.clone(),
             time,
             width: self.width,
@@ -3237,7 +3339,19 @@ impl Evaluator {
                     .evaluate_nested(stage, comp, *time, stack, &[(&path, layer_time)])
                     .ok()
                     .map(Box::new);
+                layer.pace = match (layer.pace, nested.as_ref().map(|n| n.pace)) {
+                    (_, Some(Pace::Playing)) => Pace::Playing,
+                    (Pace::Still, None | Some(Pace::Still)) => Pace::Still,
+                    _ => Pace::Unknown,
+                };
             }
+        }
+        // (Until now it is only said of its layers' places.)
+        let mut layers = out.layers.iter();
+        if layers.any(|l| l.pace == Pace::Playing && l.active && l.visible) {
+            out.pace = Pace::Playing;
+        } else if !out.layers.iter().all(|l| l.pace == Pace::Still) {
+            out.pace = Pace::Unknown;
         }
         self.evaluate_read_precomps(stage, out, stack);
         stack.pop();
@@ -3831,6 +3945,13 @@ impl crate::FrameReads {
 // ---------------------------------------------------------------------------
 
 impl CompiledPrim {
+    fn walk<'a>(&'a self, visit: &mut dyn FnMut(&'a Prop)) {
+        self.attrs.iter().for_each(|(_, v)| visit(v));
+        for c in &self.children {
+            c.walk(visit);
+        }
+    }
+
     /// In place of one that is being compiled again.
     fn nothing(path: PrimPath) -> Self {
         CompiledPrim {
@@ -4028,6 +4149,23 @@ impl CompiledLayer {
                 .any(CompiledPrim::has_selector_expressions)
     }
 
+    /// [`Pace`] of what it draws itself, but for the comp it shows. `stays`: its properties
+    /// are the same at every time.
+    fn pace(&self, stays: bool) -> Pace {
+        if let CompiledSource::Asset(_, info) = &self.source
+            && info.duration.is_some()
+        {
+            return match info.has_video && self.time_remap.is_none() {
+                true => Pace::Playing,
+                false => Pace::Unknown,
+            };
+        }
+        match stays {
+            true => Pace::Still,
+            false => Pace::Unknown,
+        }
+    }
+
     /// Calls `f` with every property expression of the layer, without
     /// collecting them (each frame visits them all).
     pub(crate) fn for_each_expr<'a>(&'a self, mut f: impl FnMut(&'a ExprProp)) {
@@ -4036,10 +4174,51 @@ impl CompiledLayer {
                 f(e);
             }
         };
+        self.for_each_place(&mut visit);
+        self.for_each_content(&mut visit);
+        self.time_remap.iter().for_each(&mut visit);
+        for c in &self.trackers {
+            c.walk(&mut visit);
+        }
+    }
+
+    /// The properties of what it draws.
+    fn for_each_content<'a>(&'a self, visit: &mut dyn FnMut(&'a Prop)) {
+        self.text.iter().for_each(&mut *visit);
+        for m in &self.masks {
+            for p in [&m.shape, &m.feather, &m.opacity, &m.expansion] {
+                visit(p);
+            }
+        }
+        for e in self.effects.iter().chain(&self.layer_styles) {
+            e.params.iter().for_each(|(_, p)| visit(p));
+        }
+        let below = self.contents.iter().chain(&self.text_animators);
+        // Paint strokes and Puppet pins are below their effect.
+        let of_effects = self.effects.iter().flat_map(|e| &e.children);
+        for c in below.chain(of_effects) {
+            c.walk(visit);
+        }
+        if let Some(t) = &self.text_path {
+            for p in [
+                &t.reverse,
+                &t.perpendicular,
+                &t.force_alignment,
+                &t.first_margin,
+                &t.last_margin,
+            ] {
+                visit(p);
+            }
+        }
+        self.text_alignment.iter().for_each(&mut *visit);
+    }
+
+    /// The properties of where it is and how strongly it shows, of a camera and of a light.
+    fn for_each_place<'a>(&'a self, visit: &mut dyn FnMut(&'a Prop)) {
         let t = &self.transform;
         match &t.position {
             Position::Combined(p) => visit(p),
-            Position::Separate(xyz) => xyz.iter().for_each(&mut visit),
+            Position::Separate(xyz) => xyz.iter().for_each(&mut *visit),
         }
         for p in [
             &t.anchor,
@@ -4053,40 +4232,10 @@ impl CompiledLayer {
         ] {
             visit(p);
         }
-        self.time_remap.iter().for_each(&mut visit);
-        self.text.iter().for_each(&mut visit);
-        for m in &self.masks {
-            for p in [&m.shape, &m.feather, &m.opacity, &m.expansion] {
-                visit(p);
-            }
-        }
-        for e in self.effects.iter().chain(&self.layer_styles) {
-            e.params.iter().for_each(|(_, p)| visit(p));
-        }
-        fn walk<'a>(p: &'a CompiledPrim, visit: &mut impl FnMut(&'a Prop)) {
-            p.attrs.iter().for_each(|(_, v)| visit(v));
-            for c in &p.children {
-                walk(c, visit);
-            }
-        }
-        let below = self.contents.iter().chain(&self.text_animators);
-        // Paint strokes and Puppet pins are below their effect.
-        let of_effects = self.effects.iter().flat_map(|e| &e.children);
-        for c in below.chain(&self.trackers).chain(of_effects) {
-            walk(c, &mut visit);
-        }
         if let Some(c) = &self.camera {
-            c.props().into_iter().for_each(&mut visit);
+            c.props().into_iter().for_each(&mut *visit);
         }
         self.options.iter().for_each(|(_, p)| visit(p));
-        if let Some(t) = &self.text_path {
-            visit(&t.reverse);
-            visit(&t.perpendicular);
-            visit(&t.force_alignment);
-            visit(&t.first_margin);
-            visit(&t.last_margin);
-        }
-        self.text_alignment.iter().for_each(&mut visit);
         if let Some(l) = &self.light {
             for p in [
                 &l.intensity,

@@ -2064,6 +2064,8 @@ struct Builder<'a, 'f> {
     purpose: crate::request::RenderPurpose,
     /// [`RenderRequest::whole_layers`].
     whole_layers: bool,
+    /// Only a part of the frame is asked for ([`RenderRequest::roi`]).
+    tile: bool,
     /// The layers planned now are drawn whole, whatever of them shows.
     entire: bool,
     /// What the layers planned since would cover if they were drawn whole: how large the
@@ -2189,6 +2191,7 @@ impl<'a, 'f> Builder<'a, 'f> {
             blend_gamma: comp.working_space.blend_gamma().map(|g| g as f32),
             purpose: request.purpose,
             whole_layers: request.whole_layers,
+            tile: request.roi.is_some(),
             entire: false,
             reach: IRect::EMPTY,
             gentle: true,
@@ -4138,6 +4141,29 @@ impl Builder<'_, '_> {
         if roi.is_empty() {
             return Ok(None);
         }
+        let at_whole = match &placement {
+            Placement::Affine(t) => whole_texels(t, scale),
+            Placement::General { .. } => None,
+        };
+        // (A layer that is moved or scaled is read between its texels, which rounds by
+        // where its picture starts: too coarse for 32 bits.)
+        let between = self.clamp && self.gentle && detail >= LEAST_DETAIL;
+        // What never changes and moves across the edge of the frame is drawn up to the next
+        // lines of a coarse grid: that is the same for many frames, and kept. (On the frame
+        // goes no more of it than before.)
+        let mut content_px = content_px;
+        if roi != layer_bounds
+            && (at_whole.is_some() || between)
+            && !on_the_comp
+            && !self.whole_layers
+            && !self.tile
+            && self.stays(layer, &effects, &frame)
+        {
+            let px = roi.to_rect().transformed_bounds(&scale_affine(scale));
+            content_px = crate::mask::intersect(&content_px, &px);
+            let quarter = f64::from(comp.width.max(comp.height)) / scale / 256.0;
+            roi = on_grid(roi, 64 * quarter.ceil().max(1.0) as i32).intersect(&layer_bounds);
+        }
         let mut rois = vec![roi; effects.len() + 1];
         for (i, (effect, instance)) in effects.iter().enumerate().rev() {
             let table = effect
@@ -4288,27 +4314,22 @@ impl Builder<'_, '_> {
             _ => None,
         };
         let ink = ink.map(|ink| ink.inflate(1).intersect(&bounds_chain[0]));
-        let at_whole = match &placement {
-            Placement::Affine(t) => whole_texels(t, scale),
-            Placement::General { .. } => None,
-        };
-        // (A layer that is moved or scaled is read between its texels, which rounds by
-        // where its picture starts: too coarse for 32 bits.)
-        let between = self.clamp && self.gentle && detail >= LEAST_DETAIL;
         let whole = rois.clone();
-        let mut content_px = content_px;
         let ink = if at_whole.is_some() || between {
             // (In an export a frame does not depend on which one was drawn before, to the
-            // last bit: between texels it would.)
+            // last bit. Between texels it would: only what is another picture in every
+            // frame, of which nothing is ever found again, is cut there.)
             let fixed = at_whole.is_none() && self.purpose == crate::RenderPurpose::Final;
             let all = shown == bounds
-                || fixed
-                || self.is_still(layer, &effects, &frame, scale, shown, |h, effects| {
-                    layer.hash_content(h, Some(effects));
-                    // (On a surface as large as the comp it is drawn where it lies.)
-                    let placed = on_the_comp.then(|| layer.transform.to_cols_array());
-                    placed.map(|t| t.map(f64::to_bits)).hash(h);
-                });
+                || match fixed {
+                    true => layer.pace != bae_anim::Pace::Playing,
+                    false => self.is_still(layer, &effects, &frame, scale, shown, |h, e| {
+                        layer.hash_content(h, Some(e));
+                        // (On a surface as large as the comp it is drawn where it lies.)
+                        let placed = on_the_comp.then(|| layer.transform.to_cols_array());
+                        placed.map(|t| t.map(f64::to_bits)).hash(h);
+                    }),
+                };
             let needed = match (&placement, at_whole) {
                 _ if all => layer_bounds,
                 (_, Some([x, y])) => {
@@ -4953,7 +4974,7 @@ impl Builder<'_, '_> {
                     true => IRect::new(all.x0, all.y0, all.x0 + 1, all.y0 + 1),
                     false => to.inflate(1),
                 };
-                rois[i + 1] = on_grid(some).intersect(&all);
+                rois[i + 1] = on_grid(some, 64).intersect(&all);
                 ends = Some(rois[i + 1]);
             }
         }
@@ -4969,6 +4990,47 @@ impl Builder<'_, '_> {
             }
         }
         (ink, ends.filter(|_| ink.is_some()))
+    }
+
+    /// Whether the picture `layer` has after `effects` is worth keeping and never changes:
+    /// nothing in it does ([`RenderLayer::pace`]), and no effect goes by the time itself or
+    /// looks at other layers.
+    fn stays(
+        &self,
+        layer: &RenderLayer,
+        effects: &[(Arc<dyn Effect>, RenderEffect)],
+        frame: &EffectFrame,
+    ) -> bool {
+        // (Beside a mask's edge a millionth is left, by where it begins to be drawn: too
+        // much where 32 bits go on with it.)
+        if layer.pace != bae_anim::Pace::Still
+            || !self.clamp && !layer.masks.is_empty()
+            || effects.is_empty() && !matches!(layer.content, LayerContent::Comp(_))
+            || !in_parts(effects)
+        {
+            return false;
+        }
+        let still = |(e, i): &(Arc<dyn Effect>, _)| {
+            let params = frame.params(i);
+            !e.varies_with_time(&params) && e.layer_dependencies(&params).is_empty()
+        };
+        effects.iter().all(still)
+            && match &layer.content {
+                LayerContent::Comp(c) => !layer.continuous && !self.varies(c),
+                _ => true,
+            }
+    }
+
+    /// Whether an effect in `comp` goes by the time itself.
+    fn varies(&self, comp: &RenderComp) -> bool {
+        comp.layers.iter().any(|l| {
+            let by_itself = |e: &RenderEffect| {
+                let effect = self.effects.get(&e.effect).filter(|_| e.enabled);
+                effect.is_some_and(|effect| effect.varies_with_time(&EffectParams::new(e)))
+            };
+            l.effects.iter().any(by_itself)
+                || matches!(&l.content, LayerContent::Comp(c) if self.varies(c))
+        })
     }
 
     /// Whether the picture `layer` has after `effects`, which is made of `content`, stays
@@ -6665,13 +6727,13 @@ fn in_parts(effects: &[(Arc<dyn Effect>, RenderEffect)]) -> bool {
     effects.iter().all(one)
 }
 
-/// `rect` out to the next lines 64 texels apart: effects that go through smaller copies
-/// have the same cells then as in the whole picture, and a picture that grows and shrinks
-/// a little from frame to frame keeps its size.
-fn on_grid(rect: IRect) -> IRect {
+/// `rect` out to the next lines `cell` texels apart, 64 or a multiple of that: effects that
+/// go through smaller copies have the same cells then as in the whole picture, and a
+/// picture that grows and shrinks a little from frame to frame keeps its size.
+fn on_grid(rect: IRect, cell: i32) -> IRect {
     let (down, up) = (
-        |v: i32| v.div_euclid(64) * 64,
-        |v: i32| -(-v).div_euclid(64) * 64,
+        |v: i32| v.div_euclid(cell) * cell,
+        |v: i32| -(-v).div_euclid(cell) * cell,
     );
     IRect::new(down(rect.x0), down(rect.y0), up(rect.x1), up(rect.y1))
 }
