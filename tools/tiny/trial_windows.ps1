@@ -22,6 +22,8 @@ switch ($Phase) {
         $after = Get-FileHash -LiteralPath "$inner/bae.exe"
         if ($before.Hash -ne $after.Hash) { throw 'Body changed' }
         Get-Item -LiteralPath $exe | Select-Object Name, Length
+        Get-Item -LiteralPath "$inner/bae.exe" -Stream * | Select-Object Stream, Length
+        & compact.exe "$inner/bae.exe"
     }
     scan {
         $status = Get-MpComputerStatus

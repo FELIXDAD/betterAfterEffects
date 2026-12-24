@@ -3,6 +3,7 @@ import ctypes as C
 from ctypes import wintypes as W
 import os
 from pathlib import Path
+import shutil
 import statistics
 import subprocess
 import sys
@@ -77,8 +78,10 @@ def main(base, candidate):
         raise SystemExit("only for an isolated GitHub runner")
     for exe in [base, candidate]:
         files = [p for p in exe.parent.rglob("*") if p.is_file()]
+        archive = shutil.make_archive(str(exe.parent), "zip", exe.parent)
         print("logical bytes", sum(f.stat().st_size for f in files),
-              "on disk", sum(physical(f) for f in files))
+              "GetCompressedFileSizeW", sum(physical(f) for f in files),
+              "repacked ZIP", Path(archive).stat().st_size)
     samples = {"base": [], "candidate": []}
     with tempfile.TemporaryDirectory() as folder:
         for i in range(3):
