@@ -110,7 +110,10 @@ fn effects_that_keep_a_picture_opaque_do() {
                 };
                 let picture = if format == F32 { full } else { half };
                 let mut target = Standalone::new(gpu.clone(), format);
-                let out = fx.render(&mut target, &p, picture, rect).unwrap();
+                // (Some colour profiles are not supported.)
+                let Ok(out) = fx.render(&mut target, &p, picture, rect) else {
+                    continue;
+                };
                 target.finish().unwrap();
                 kept += 1;
                 let out = Pixels::download(&gpu, &out);

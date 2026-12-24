@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use bae_anim::{AttrOverride, EvaluatedComp, Evaluator};
+use bae_anim::{AttrOverride, EvaluatedComp, Evaluator, Pace};
 use bae_model::{
     AttrSpec, AuthorId, Expression, Keyframe, ModelError, Op, PrimPath, PrimType, Stage,
     StageEvent, Sublayer, TextDocument, Time, Transaction, Value,
@@ -264,6 +264,16 @@ impl Pair {
             fresh(stage, time, overrides),
             "{what}: values"
         );
+        // What stays the same at every time is known as well, though its expressions were
+        // not evaluated again.
+        let paces = |c: &EvaluatedComp| {
+            let layers = c.layers.iter().map(|l| (l.name.to_string(), l.pace));
+            (c.pace, layers.collect::<Vec<_>>())
+        };
+        let mut new = Evaluator::new();
+        new.set_overrides(overrides.to_vec());
+        let new = new.evaluate_comp(stage, &comp, time).unwrap();
+        assert_eq!(paces(&out), paces(&new), "{what}: paces");
         out
     }
 }
@@ -394,6 +404,32 @@ fn shared_evaluations_match_plain_ones_after_every_edit() {
             Box::new(|b| {
                 let l = b.layer(MAIN, "late", "solid");
                 b.set(&l, "transform:position", [10.0, 20.0]);
+            }),
+        ),
+        // One whose expression is a number, others changing beside it, and itself.
+        (
+            "a number",
+            Box::new(|b| {
+                let l = b.layer(MAIN, "number", "solid");
+                b.expr(&l, "transform:opacity", 40.0, "value * 2");
+            }),
+        ),
+        (
+            "beside a number",
+            Box::new(|b| {
+                b.set(&layer("late"), "transform:position", [30.0, 20.0]);
+            }),
+        ),
+        (
+            "a number no more",
+            Box::new(|b| {
+                b.expr(&layer("number"), "transform:opacity", 40.0, "time * 9");
+            }),
+        ),
+        (
+            "beside what moves",
+            Box::new(|b| {
+                b.set(&layer("late"), "transform:position", [50.0, 20.0]);
             }),
         ),
     ];
@@ -723,6 +759,19 @@ fn several_evaluators_share_what_they_compile() {
                 stage = &copy;
             }
             waiting.drain(..).for_each(|e| evaluator.invalidate(&e));
+            // Now and then one drags something, in the shape or the layer itself: nobody else
+            // sees that, and what is dragged is not the same at every time.
+            let drag = |prim: String, attr: &str, value: Value| AttrOverride {
+                prim: p(&prim),
+                attr: attr.into(),
+                spec: AttrSpec::with_value(value),
+            };
+            let dragged = match roll(6) {
+                0 => vec![drag(path(roll(12)), "path", corner(-x))],
+                1 => vec![drag(layer("shape"), "transform:position", [x, 7.0].into())],
+                _ => Vec::new(),
+            };
+            evaluator.set_overrides(dragged.clone());
             let time = secs(roll(4) as f64 / 2.0);
             let out = match roll(2) {
                 0 => evaluator.evaluate_comp(stage, &p(MAIN), time).unwrap(),
@@ -731,7 +780,13 @@ fn several_evaluators_share_what_they_compile() {
                     .unwrap())
                 .clone(),
             };
-            assert_eq!(values(&out), fresh(stage, time, &[]), "step {step}");
+            assert_eq!(values(&out), fresh(stage, time, &dragged), "step {step}");
+            let shape = out.layers.iter().find(|l| *l.name == *"shape").unwrap();
+            let expected = match dragged.first() {
+                Some(d) if d.attr == "path" => Pace::Unknown,
+                _ => Pace::Still,
+            };
+            assert_eq!(shape.pace, expected, "step {step}");
         }
     }
 }

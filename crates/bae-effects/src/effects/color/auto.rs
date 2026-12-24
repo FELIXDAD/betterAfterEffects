@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use bae_model::EffectDef;
 use bae_render::{
-    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::LayerDependency,
+    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError,
+    effect::LayerDependency,
 };
 
 use super::temporal_stats::{Levels, Smoothing};
@@ -147,6 +148,9 @@ impl Effect for Auto {
 
     fn def(&self) -> &EffectDef {
         &self.def
+    }
+    fn keeps_opaque(&self, _: &RenderEffect) -> bool {
+        true
     }
     fn input_roi(&self, _: &EffectParams<'_>, roi: IRect) -> IRect {
         if roi.is_empty() {

@@ -13,10 +13,12 @@ use crate::{
     EffectTarget, TargetEffect,
     blur::{self, Edge},
     common,
+    ink::Area,
     params::Params,
 };
 use bae_model::{EffectDef, Value};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, Store};
+use glam::DVec2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -110,6 +112,70 @@ fn fall(p: Params<'_>) -> [f64; 2] {
     [angle.cos(), angle.sin()].map(|v| f64::from((v * distance) as f32))
 }
 
+/// What Radial Blur reads a pixel from: places on both sides of it on the way around the
+/// centre, or to and from it.
+struct Around {
+    /// In pixels, as AE keeps it.
+    center: DVec2,
+    spin: bool,
+    /// From one end to the other: radians, or a share of the distance from the centre.
+    way: f64,
+}
+
+impl Around {
+    fn of(p: Params<'_>, layer: IRect) -> Self {
+        let [w, h] = layer.size().map(f64::from);
+        let point = match p.value(2) {
+            Some(Value::Vec2(v)) => v.map(|x| x * p.p.scale),
+            _ => [f64::from(layer.x0) + 0.5 * w, f64::from(layer.y0) + 0.5 * h],
+        };
+        // AE 26.2.1 keeps the point in 1/65536 of the layer and turns around a whole
+        // pixel, up to two before it.
+        let center = [(point[0], layer.x0, w), (point[1], layer.y0, h)].map(|(at, x0, n)| {
+            let share = ((at - f64::from(x0)) / n * 65536.).floor();
+            f64::from(x0) + (share * (n - 2.).max(0.) / 65536.).floor() + 0.5
+        });
+        let amount = p.f(1).clamp(0., 1000.);
+        let spin = p.popup(3) == 1;
+        Self {
+            center: center.into(),
+            spin,
+            way: if spin {
+                amount.to_radians()
+            } else {
+                amount / 200.
+            },
+        }
+    }
+
+    /// The pixels `r` is made of.
+    fn read(&self, r: IRect) -> IRect {
+        let half = 0.5 * self.way;
+        self.reach(r, [1. - half, 1. + half])
+    }
+
+    /// The pixels something of `r` gets to. `None`: any, some being read from beyond the
+    /// centre.
+    fn shown(&self, r: IRect) -> Option<IRect> {
+        let half = 0.5 * self.way;
+        if self.spin {
+            return Some(self.reach(r, [1.; 2]));
+        }
+        (half < 1.).then(|| self.reach(r, [1. / (1. + half), 1. / (1. - half)]))
+    }
+
+    fn reach(&self, r: IRect, scaled: [f64; 2]) -> IRect {
+        // (Read at sixteenths of a pixel, and between pixels.)
+        let area = Area::of(r).grown(DVec2::splat(2.));
+        let half = 0.5 * self.way;
+        match self.spin {
+            true => (area.swept(self.center, half)).union(area.swept(self.center, -half)),
+            false => area.scaled(self.center, scaled),
+        }
+        .pixels()
+    }
+}
+
 /// The whole pixels the shadow is moved by.
 fn offset(p: Params<'_>) -> [f64; 2] {
     fall(p).map(f64::trunc)
@@ -171,11 +237,50 @@ impl Effect for Spatial {
         &self.def
     }
 
+    fn keeps_opaque(&self, instance: &bae_render::RenderEffect) -> bool {
+        match self.kind {
+            Kind::Unsharp => true,
+            Kind::Shadow => matches!(instance.param(6), None | Some(Value::Bool(false))),
+            // Not with the operations that cut it, nor laid under the glow by
+            // "None": 1 - a + a can be a little less than 1.
+            Kind::Glow => match instance.param(6) {
+                None => true,
+                Some(Value::Int(operation)) => !matches!(operation, 1 | 20..=23),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
     /// On an input it need not resample, only the blur of these looks at the
     /// pixels ([`blur::Plan::encode`]), or they hand the input back.
     fn premultiplies_input(&self, params: &EffectParams<'_>, input: &GpuImage) -> bool {
         matches!(self.kind, Kind::Glow | Kind::Shadow | Kind::Unsharp)
             && crate::target::texel_aligned(params, input)
+    }
+
+    fn repeats_edges(&self, _instance: &bae_render::RenderEffect) -> bool {
+        self.kind == Kind::Radial
+    }
+
+    /// What lies at an edge goes on beyond it for Radial Blur.
+    fn ink_in_room(&self, params: &EffectParams<'_>, ink: IRect, all: IRect) -> Option<IRect> {
+        if self.kind != Kind::Radial || params.layer_bounds.is_empty() {
+            return None;
+        }
+        let p = Params::new(&self.def, params);
+        if p.f(1) == 0. || ink.is_empty() {
+            return Some(ink);
+        }
+        let far = |on: bool| i32::from(on) << 20;
+        let goes_on = IRect::new(
+            ink.x0 - far(ink.x0 <= all.x0),
+            ink.y0 - far(ink.y0 <= all.y0),
+            ink.x1 + far(ink.x1 >= all.x1),
+            ink.y1 + far(ink.y1 >= all.y1),
+        );
+        let around = Around::of(p, super::image_grid::layer_rect(params));
+        around.shown(goes_on).map(|shown| shown.intersect(&all))
     }
 
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
@@ -208,6 +313,10 @@ impl Effect for Spatial {
         }
         let p = Params::new(&self.def, params);
         match self.kind {
+            Kind::Radial if params.input_all.is_some() && !params.layer_bounds.is_empty() => {
+                let around = Around::of(p, super::image_grid::layer_rect(params));
+                roi.union(&around.read(roi))
+            }
             // Both filters depend on the previous effect's full extent (which
             // may have grown beyond the layer). The renderer clips this request
             // against that upstream extent before allocating a texture.
@@ -280,7 +389,9 @@ impl Spatial {
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
         let p = Params::new(&self.def, params);
-        let out = roi.intersect(&self.output_bounds(params, input.rect));
+        let all = params.input_all.filter(|_| self.kind == Kind::Radial);
+        let bounds = all.unwrap_or_else(|| self.output_bounds(params, input.rect));
+        let out = roi.intersect(&bounds);
         let identity = matches!(
             self.kind,
             Kind::Unsharp
@@ -324,25 +435,12 @@ impl Spatial {
                     true => input.rect,
                     false => super::image_grid::layer_rect(params),
                 };
-                let [w, h] = layer.size().map(f64::from);
-                let point = match params.value(2) {
-                    Some(Value::Vec2(v)) => v.map(|x| x * params.scale),
-                    _ => [f64::from(layer.x0) + 0.5 * w, f64::from(layer.y0) + 0.5 * h],
-                };
-                // AE 26.2.1 keeps the point in 1/65536 of the layer and turns
-                // around a whole pixel, up to two before it.
-                let center =
-                    [(point[0], layer.x0, w), (point[1], layer.y0, h)].map(|(at, x0, n)| {
-                        let share = ((at - f64::from(x0)) / n * 65536.).floor();
-                        (f64::from(x0) + (share * (n - 2.).max(0.) / 65536.).floor() + 0.5) as f32
-                    });
-                let amount = p.f(1).clamp(0., 1000.);
-                let spin = p.popup(3) == 1;
+                let Around { center, spin, way } = Around::of(p, layer);
                 let high = p.popup(4) == 2;
-                let (way, density) = match (spin, high) {
-                    (true, _) => (amount.to_radians(), 0.9),
-                    (false, true) => (amount / 200., 1.),
-                    (false, false) => (amount / 200., 0.5),
+                let density = match (spin, high) {
+                    (true, _) => 0.9,
+                    (false, true) => 1.,
+                    (false, false) => 0.5,
                 };
                 dispatch(
                     target,
@@ -351,7 +449,12 @@ impl Spatial {
                     &input,
                     out,
                     &[
-                        [center[0], center[1], way as f32, f32::from(u8::from(spin))],
+                        [
+                            center.x as f32,
+                            center.y as f32,
+                            way as f32,
+                            f32::from(u8::from(spin)),
+                        ],
                         [
                             (density * way) as f32,
                             if high { 255. } else { 16. },

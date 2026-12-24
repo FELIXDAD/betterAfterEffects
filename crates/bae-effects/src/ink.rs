@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use glam::DVec2;
 
-use bae_model::{EffectDef, PrimPath, Time};
+use bae_model::{EffectDef, Time};
 use bae_render::effect::{Colors, LayerDependency, MaskSelect, Range, Transparency};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError};
 
@@ -366,6 +366,7 @@ const BY_CONTROLS: &[&str] = &[
     "ADBE Minimax",
     "ADBE Shift Channels",
     "ADBE Simple Choker",
+    "CC Threshold",
 ];
 
 /// What After Effects does to the colours under transparent pixels (26.2.1),
@@ -386,6 +387,8 @@ fn transparency(def: &EffectDef, params: &EffectParams<'_>) -> Transparency {
         // Spreading shows what is there; the matte view, nothing of it.
         "ADBE Matte Choker" => (true, false),
         "ADBE Simple Choker" if p.popup(1) == 1 => (true, p.f(2) >= 0.0),
+        // Of the alpha: opaque, with the colours that are there, where it passes.
+        "CC Threshold" if p.popup(2) == 4 => (true, false),
         // The operations that end with more alpha than they began with.
         "ADBE Minimax" if matches!(p.popup(3), 2 | 6) => {
             (p.popup(3) == 6, !matches!(p.popup(1), 2 | 4))
@@ -501,34 +504,86 @@ const GENTLE: &[&str] = &[
     "CC Composite",
 ];
 
+/// Effects that change colours by curves without jumps, or add light: what differs by a
+/// hair before them may differ by some more after ([`Effect::is_smooth`]).
+const SMOOTH: &[&str] = &[
+    "ADBE Black&White",
+    "ADBE Brightness & Contrast 2",
+    "ADBE CHANNEL MIXER",
+    "ADBE Color Balance (HLS)",
+    "ADBE Color Balance 2",
+    "ADBE CurvesCustom",
+    "ADBE Easy Levels2",
+    "ADBE Exposure2",
+    "ADBE Glo2",
+    "ADBE HUE SATURATION",
+    "ADBE Lumetri",
+    "ADBE Pro Levels2",
+    "ADBE Sharpen",
+    "ADBE Tritone",
+    "ADBE Unsharp Mask2",
+    "ADBE Vibrance",
+    "CC Toner",
+];
+
+/// Of [`NOT_IN_PARTS`] those whose parts are rounded otherwise and nothing else: they add up
+/// along rows. Measured at 1500 × 1000 behind a matte and of a comp with little in it, with
+/// settings of all kinds.
+const NEARLY: &[&str] = &[
+    "ADBE Box Blur",
+    "ADBE Box Blur2",
+    "ADBE Drop Shadow",
+    "ADBE Fast Blur",
+    "ADBE Linear Wipe",
+    "ADBE Matte Choker",
+    "ADBE Motion Blur",
+    "ADBE Radial Wipe",
+    "ADBE Venetian Blinds",
+];
+
 /// Effects that draw beyond the box of a layer's masks
 /// ([`Effect::draws_beyond_masks`]): in AE 26.2.1 each made the same picture of a masked
 /// layer as of a comp with that layer in it. (Others need not: CC Kaleida, CC HexTile, CC
 /// Light Rays, CC Griddler, CC Star Burst and Fractal stay within it, as they do here.)
 const BEYOND_MASKS: &[&str] = &[
+    "ADBE Basic 3D",
     "ADBE Brush Strokes",
+    "ADBE Bulge",
     "ADBE Camera Lens Blur",
     "ADBE Checkerboard",
     "ADBE Circle",
+    "ADBE Compound Blur",
     "ADBE Eyedropper Fill",
     "ADBE Grid",
     "ADBE KeyCleaner",
     "ADBE Lightning",
     "ADBE Lightning 2",
     "ADBE Magnify",
+    "ADBE Mirror",
     "ADBE Mosaic",
+    "ADBE Offset",
+    "ADBE Optics Compensation",
+    "ADBE Polar Coordinates",
     "ADBE Radial Blur",
     "ADBE Radial Shadow",
+    "ADBE Scatter",
     "ADBE Solid Composite",
     "ADBE Turbulent Displace",
+    "ADBE Twirl",
+    "ADBE Wave Warp",
     "CC Bend It",
+    "CC Blobbylize",
     "CC Cylinder",
+    "CC Glass",
+    "CC Hair",
     "CC Light Burst 2.5",
     "CC PS Classic",
     "CC PS LE Classic",
     "CC Particle World",
+    "CC Plastic",
     "CC Power Pin",
     "CC Radial Fast Blur",
+    "CC Radial ScaleWipe",
     "CC Rain",
     "CC Scatterize",
     "CC Snow",
@@ -536,6 +591,10 @@ const BEYOND_MASKS: &[&str] = &[
     "CC Split 2",
     "CC Vector Blur",
 ];
+
+/// Effects whose bump map is made of the colours of a layer, its transparent pixels'
+/// included ([`Effect::sees_colors_under`]). They are in [`BEYOND_MASKS`].
+const SEE_COLORS: &[&str] = &["CC Blobbylize", "CC Glass", "CC Hair", "CC Plastic"];
 
 /// `effect` with what the lists above say of it, where they do. `draws_for`: the
 /// one of AE's obsolete effects it draws for, none of which runs on the GPU.
@@ -554,79 +613,146 @@ pub(crate) fn told(effect: Arc<dyn Effect>, draws_for: Option<&str>) -> Arc<dyn 
     } else {
         range(name)
     };
-    let parts = !obsolete && !NOT_IN_PARTS.contains(&name);
-    let gentle = GENTLE.contains(&name);
+    let hairs = match name {
+        _ if GENTLE.contains(&name) => Hairs::Kept,
+        _ if SMOOTH.contains(&name) => Hairs::Grow,
+        _ => Hairs::Split,
+    };
+    let parts = match name {
+        _ if obsolete => Parts::Others,
+        _ if NEARLY.contains(&name) => Parts::Near,
+        _ if NOT_IN_PARTS.contains(&name) => Parts::Others,
+        _ => Parts::Same,
+    };
     let beyond = BEYOND_MASKS.contains(&draws_for.unwrap_or(name));
-    let nothing = range == Range::default() && colors == Some(Colors::Lost);
-    if !ink && !parts && !gentle && !beyond && nothing {
+    if !ink
+        && parts == Parts::Others
+        && hairs == Hairs::Split
+        && !beyond
+        && range == Range::default()
+        && colors == Some(Colors::Lost)
+    {
         return effect;
     }
-    Arc::new(Told(effect, ink, colors, range, parts, gentle, beyond))
+    Arc::new(Told {
+        effect,
+        ink,
+        colors,
+        range,
+        parts,
+        hairs,
+        beyond,
+    })
 }
 
-/// An effect, whether it is one of [`FROM_INK`], what it does to the colours
-/// under transparent pixels (`None`: its controls tell), what [`RANGES`]
-/// says, whether it is none of [`NOT_IN_PARTS`], one of [`GENTLE`], and one of
-/// [`BEYOND_MASKS`].
-#[rustfmt::skip]
-struct Told(Arc<dyn Effect>, bool, Option<Colors>, Range, bool, bool, bool);
+/// How a part of an effect's picture is to that part of the whole one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Parts {
+    Same,
+    Near,
+    Others,
+}
+
+/// What becomes of a difference too small to see.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Hairs {
+    Kept,
+    Grow,
+    Split,
+}
+
+/// An effect and what the lists say of it.
+struct Told {
+    effect: Arc<dyn Effect>,
+    /// One of [`FROM_INK`].
+    ink: bool,
+    /// What it does to the colours under transparent pixels (`None`: its controls tell).
+    colors: Option<Colors>,
+    range: Range,
+    parts: Parts,
+    hairs: Hairs,
+    /// One of [`BEYOND_MASKS`].
+    beyond: bool,
+}
 
 impl Effect for Told {
     fn range(&self) -> Range {
-        self.3
+        self.range
     }
 
     fn same_in_parts(&self) -> bool {
-        self.4
+        self.parts == Parts::Same
+    }
+
+    fn near_in_parts(&self) -> bool {
+        self.parts == Parts::Near
     }
 
     fn is_gentle(&self) -> bool {
-        self.5
+        self.hairs == Hairs::Kept
+    }
+
+    fn is_smooth(&self) -> bool {
+        self.hairs != Hairs::Split
     }
 
     fn draws_beyond_masks(&self) -> bool {
-        self.6
+        self.beyond
     }
 
-    fn ink_output(&self, params: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
-        if !self.1 {
-            return self.0.ink_output(params, ink);
-        }
-        keeps_transparency(self.0.def(), params).then(|| {
-            distort::cc::reach(Params::new(self.0.def(), params), ink)
-                .unwrap_or_else(|| self.0.output_bounds(params, ink))
+    fn sees_colors_under(&self) -> Option<Arc<dyn Effect>> {
+        let name = self.effect.def().match_name.as_str();
+        let own = self.effect.sees_colors_under();
+        own.or_else(|| {
+            SEE_COLORS
+                .contains(&name)
+                .then(crate::kept_colors::put_back)
         })
     }
 
+    fn ink_output(&self, params: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
+        if !self.ink {
+            return self.effect.ink_output(params, ink);
+        }
+        keeps_transparency(self.effect.def(), params).then(|| {
+            distort::cc::reach(Params::new(self.effect.def(), params), ink)
+                .unwrap_or_else(|| self.effect.output_bounds(params, ink))
+        })
+    }
+
+    fn ink_in_room(&self, params: &EffectParams<'_>, ink: IRect, all: IRect) -> Option<IRect> {
+        self.effect.ink_in_room(params, ink, all)
+    }
+
     fn transparency(&self, params: &EffectParams<'_>) -> Transparency {
-        match self.2 {
+        match self.colors {
             Some(colors) => colors.into(),
-            None => transparency(self.0.def(), params),
+            None => transparency(self.effect.def(), params),
         }
     }
 
     fn filters_transformed_vectors(&self, instance: &RenderEffect) -> bool {
-        self.0.filters_transformed_vectors(instance)
+        self.effect.filters_transformed_vectors(instance)
     }
 
     fn repeats_edges(&self, instance: &RenderEffect) -> bool {
-        self.0.repeats_edges(instance)
+        self.effect.repeats_edges(instance)
     }
 
     fn scene_lights(&self, p: &EffectParams<'_>) -> bool {
-        self.0.scene_lights(p)
+        self.effect.scene_lights(p)
     }
 
     fn def(&self) -> &EffectDef {
-        self.0.def()
+        self.effect.def()
     }
 
     fn renders_pixels(&self) -> bool {
-        self.0.renders_pixels()
+        self.effect.renders_pixels()
     }
 
     fn resolve_alias(&self, instance: &RenderEffect) -> Option<(Arc<dyn Effect>, RenderEffect)> {
-        self.0.resolve_alias(instance)
+        self.effect.resolve_alias(instance)
     }
 
     fn resolve_alias_by_keys(
@@ -634,124 +760,125 @@ impl Effect for Told {
         instance: &RenderEffect,
         keys: &mut dyn FnMut(&[u32]) -> Vec<bae_render::effect::ParameterKeys>,
     ) -> Option<(Arc<dyn Effect>, RenderEffect)> {
-        self.0.resolve_alias_by_keys(instance, keys)
+        self.effect.resolve_alias_by_keys(instance, keys)
     }
 
     fn stand_in(&self, plugin: &EffectDef) -> Option<Arc<dyn Effect>> {
-        self.0.stand_in(plugin)
+        self.effect.stand_in(plugin)
     }
 
     fn listens(&self) -> bool {
-        self.0.listens()
+        self.effect.listens()
     }
 
     fn gets_only_ink(&self) -> bool {
-        self.0.gets_only_ink()
+        self.effect.gets_only_ink()
     }
 
     fn beyond_seen(&self) -> f64 {
-        self.0.beyond_seen()
+        self.effect.beyond_seen()
     }
 
     fn variant(&self) -> u64 {
-        self.0.variant()
+        self.effect.variant()
     }
 
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
-        self.0.output_bounds(params, input)
+        self.effect.output_bounds(params, input)
     }
 
     fn input_roi(&self, params: &EffectParams<'_>, output_roi: IRect) -> IRect {
-        self.0.input_roi(params, output_roi)
+        self.effect.input_roi(params, output_roi)
     }
 
     fn required_input(&self, params: &EffectParams<'_>, output: IRect, available: IRect) -> IRect {
-        self.0.required_input(params, output, available)
+        self.effect.required_input(params, output, available)
     }
 
     fn uses_scene(&self, p: &EffectParams<'_>) -> bool {
-        self.0.uses_scene(p)
+        self.effect.uses_scene(p)
     }
 
     fn uses_comp_layers(&self) -> bool {
-        self.0.uses_comp_layers()
+        self.effect.uses_comp_layers()
     }
 
     fn layer_detail(&self) -> bae_render::effect::LayerDetail {
-        self.0.layer_detail()
+        self.effect.layer_detail()
     }
 
     fn parameter_times(&self, p: &EffectParams<'_>) -> Vec<Time> {
-        self.0.parameter_times(p)
+        self.effect.parameter_times(p)
     }
 
     fn parameter_keys(&self) -> bool {
-        self.0.parameter_keys()
+        self.effect.parameter_keys()
     }
     fn parameter_ids(&self) -> &'static [u32] {
-        self.0.parameter_ids()
+        self.effect.parameter_ids()
     }
     fn integrated_parameters(&self) -> &'static [u32] {
-        self.0.integrated_parameters()
-    }
-    fn feedback_source(&self, p: &EffectParams<'_>, stack: &[RenderEffect]) -> Option<PrimPath> {
-        self.0.feedback_source(p, stack)
+        self.effect.integrated_parameters()
     }
 
     fn full_surface(&self) -> bool {
-        self.0.full_surface()
+        self.effect.full_surface()
     }
 
     fn varies_with_time(&self, params: &EffectParams<'_>) -> bool {
-        self.0.varies_with_time(params)
+        // (Its shader has the frame's number, but asks for it only with "Randomize Every
+        // Frame".)
+        let still = self.def().match_name.as_str() == "ADBE Scatter"
+            && !Params::new(self.def(), params).b(3);
+        !still && self.effect.varies_with_time(params)
     }
 
     fn layer_dependencies(&self, params: &EffectParams<'_>) -> Vec<LayerDependency> {
-        self.0.layer_dependencies(params)
+        self.effect.layer_dependencies(params)
     }
 
     fn layers_at_once(&self, params: &EffectParams<'_>) -> Option<usize> {
-        self.0.layers_at_once(params)
+        self.effect.layers_at_once(params)
     }
 
     fn accepts_aligned_layer_roi(&self) -> bool {
-        self.0.accepts_aligned_layer_roi()
+        self.effect.accepts_aligned_layer_roi()
     }
 
     fn mask_dependencies(&self, params: &EffectParams<'_>) -> Vec<MaskSelect> {
-        self.0.mask_dependencies(params)
+        self.effect.mask_dependencies(params)
     }
 
     fn path_dependencies(&self, params: &EffectParams<'_>) -> Option<MaskSelect> {
-        self.0.path_dependencies(params)
+        self.effect.path_dependencies(params)
     }
 
     fn keeps_opaque(&self, instance: &RenderEffect) -> bool {
-        self.0.keeps_opaque(instance)
+        self.effect.keeps_opaque(instance)
     }
 
     fn premultiplies_input(&self, params: &EffectParams<'_>, input: &GpuImage) -> bool {
-        self.0.premultiplies_input(params, input)
+        self.effect.premultiplies_input(params, input)
     }
 
     fn parameter_sample_times(&self, params: &EffectParams<'_>) -> Vec<Time> {
-        self.0.parameter_sample_times(params)
+        self.effect.parameter_sample_times(params)
     }
 
     fn prepare(&self) {
-        self.0.prepare();
+        self.effect.prepare();
     }
 
     fn may_wait(&self) -> bool {
-        self.0.may_wait()
+        self.effect.may_wait()
     }
 
     fn traces_inputs(&self) -> bool {
-        self.0.traces_inputs()
+        self.effect.traces_inputs()
     }
 
     fn starts_ahead(&self, params: &EffectParams<'_>) -> Vec<(Time, LayerDependency)> {
-        self.0.starts_ahead(params)
+        self.effect.starts_ahead(params)
     }
 
     fn render(
@@ -761,7 +888,7 @@ impl Effect for Told {
         input: &GpuImage,
         output_roi: IRect,
     ) -> Result<GpuImage, RenderError> {
-        let out = self.0.render(ctx, params, input, output_roi)?;
+        let out = self.effect.render(ctx, params, input, output_roi)?;
         // Settings that change nothing hand the input on as it is.
         if out.texture == input.texture && !params.input.is(params.store()) {
             return crate::common::stored(ctx, &out, params.store());
