@@ -664,6 +664,7 @@ pub struct Session {
     pub selected_items: Vec<PrimPath>,
     pub playback: Option<Playback>,
     pub(crate) playback_stats: PlaybackStats,
+    pace: crate::pace_log::PaceLog,
     pub(crate) output: Option<bae_media::playback::AudioOutput>,
     output_config: bae_media::playback::OutputConfig,
     output_devices: Arc<bae_media::playback::OutputDevices>,
@@ -935,6 +936,7 @@ impl Session {
             selected_items: _,
             playback: _,
             playback_stats: _,
+            pace: _,
             audio_clock: _,
             last_scrub: _,
             mix_revision: _,
@@ -1480,6 +1482,7 @@ impl Session {
             pb.waiting_for_picture = false;
             pb.frozen = None;
             pb.sound = None;
+            self.pace.end();
             self.playback_stats = PlaybackStats {
                 sample: Some(pb.started),
                 ..Default::default()
@@ -1986,6 +1989,7 @@ impl Session {
             requested: started,
             options,
         });
+        self.pace.end();
         self.playback_stats = PlaybackStats {
             sample: Some(started),
             ..Default::default()
@@ -2164,6 +2168,7 @@ impl Session {
             output.set_muted(false);
         }
         self.playback = None;
+        self.pace.end();
         self.last_scrub = None;
         self.audio_clock = false;
     }
@@ -2554,6 +2559,13 @@ impl Session {
         // Pictures nobody could have seen, or asked to skip, are no drops.
         let every = pb.frames_per_refresh().max(u64::from(skip) + 1);
         let stats = &mut self.playback_stats;
+        let playing = crate::pace_log::Playing {
+            comp: &pb.comp,
+            rate: pb.rate,
+            fps: pb.fps / every as f64,
+            every,
+        };
+        self.pace.presented(now, &playing, stats.drawn);
         if let Some(time) = stats.drawn.take() {
             let (first, last) = pb.frame_range();
             let behind = (pb.frame - pb.rate.time_to_frame(time)).rem_euclid(last - first + 1);
