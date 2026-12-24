@@ -328,8 +328,16 @@ fn check_parts(first: usize) {
             };
             drawn += 1;
             let at = (y0..y1).flat_map(|y| (x0..x1).map(move |x| (x, y)));
-            let near = if near { 0.125 / 255.0 * tolerance_scale(&gpu) } else { 0.0 };
-            let hair = if common::software(&gpu) { near.max(1e-3) } else { near };
+            let near = if near {
+                0.125 / 255.0 * tolerance_scale(&gpu)
+            } else {
+                0.0
+            };
+            let hair = if common::software(&gpu) {
+                near.max(1e-3)
+            } else {
+                near
+            };
             let off = |(x, y): (i32, i32)| {
                 let pairs = whole.get(x, y).into_iter().zip(part.get(x, y));
                 pairs
