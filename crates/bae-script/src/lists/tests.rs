@@ -542,3 +542,37 @@ fn parts_by_number_are_those_of_all() {
     }
     assert!(refused < 12 * 40 / 4, "{refused} steps refused");
 }
+
+/// What a run of a session reads, or a window's button, is what there is now, also when it makes
+/// as many edits as the one before.
+#[test]
+fn each_run_reads_its_own_edits() {
+    let _turn = COLLECTING.read().unwrap_or_else(|e| e.into_inner());
+    let script = Script::new();
+    let mut stage = Stage::new();
+    let functions = r#"
+        var c = app.project.items.addComp("Film", 64, 64, 1, 4, 24);
+        function same(is, wanted) { if (is !== wanted) throw new Error("reads " + is + ", not " + wanted); }
+        function wider() { var was = c.width; c.width = was + 8; same(c.width, was + 8); }
+        function more() { var was = c.numLayers; c.layers.addNull(); same(c.numLayers, was + 1); }
+    "#;
+    for source in [
+        functions, "wider()", "wider()", "wider()", "more()", "more()", "more()",
+    ] {
+        script.run(&mut stage, json!({ "source": source, "session": "main" }));
+    }
+
+    let window = r#"var w = new Window("palette", "T");
+        w.add("button", undefined, "Wider").onClick = wider;
+        w.add("button", undefined, "More").onClick = more;
+        w.show();"#;
+    let source = format!("{functions}{window}");
+    script.run(&mut stage, json!({ "source": source, "interactive": true }));
+    let window = script.windows.windows().remove(0);
+    for button in [0, 0, 0, 1, 1, 1] {
+        let id = &window.tree["children"][button]["id"];
+        let event = json!({ "id": id, "kind": "onClick", "value": null });
+        script.run(&mut stage, json!({ "window": window.id, "event": event }));
+    }
+    script.windows.dismiss(window.id);
+}

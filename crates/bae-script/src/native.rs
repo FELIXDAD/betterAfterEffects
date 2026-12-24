@@ -34,7 +34,7 @@ enum Bridge {
         requests: SyncSender<Request>,
         /// Runs and UI events: the host code's caches start over with each.
         runs: u64,
-        /// The host's, as of its last answer.
+        /// The host's, as of its last answer in this run.
         versions: Versions,
         /// ScriptUI events (interactive runs only).
         events: Option<Receiver<Event>>,
@@ -256,9 +256,9 @@ fn ui_wait(vm: &mut Vm, c: &NativeCall) -> Result<Value, Value> {
     let Bridge::Channel {
         requests,
         runs,
+        versions,
         events,
         limit,
-        ..
     } = bridge(vm)
     else {
         return vm.throw(
@@ -288,7 +288,7 @@ fn ui_wait(vm: &mut Vm, c: &NativeCall) -> Result<Value, Value> {
     } else {
         None
     };
-    *runs += 1;
+    (*runs, *versions) = (*runs + 1, Versions::default());
     let Some(event) = event else {
         vm.interrupt.store(true, Ordering::Relaxed);
         return vm.halt();
@@ -512,9 +512,9 @@ pub(crate) fn session(code: Receiver<String>, requests: SyncSender<Request>, lim
     };
     for source in code {
         e.vm.begin(Some(Instant::now() + limit));
-        // A new run: the host code's caches start over.
-        if let Bridge::Channel { runs, .. } = self::bridge(&mut e.vm) {
-            *runs += 1;
+        // A new run: the host code's caches start over, and the host counts anew.
+        if let Bridge::Channel { runs, versions, .. } = self::bridge(&mut e.vm) {
+            (*runs, *versions) = (*runs + 1, Versions::default());
         }
         let result = refresh_locale(&mut e.vm).and_then(|()| {
             let r = e.run(&source, "script");

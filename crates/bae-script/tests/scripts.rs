@@ -1125,6 +1125,12 @@ fn a_session_tells_the_id_of_the_layer_there_is_now() {
     let next = "var next = c.layers.addNull(); next.primPath + ' ' + (next === old)";
     let next = run(&mut fx, "main", next);
     assert_eq!(next, json!(format!("{} false", at(&other))));
+    // Also when it removed as many, and this one begins with something the project is not asked for.
+    let one = "var held = c.layer(1); c.layers.addNull().remove(); 1";
+    run(&mut fx, "main", one);
+    let another = r#"app.project.rootFolder; var was = held.primPath; held.remove();
+        var last = c.layers.addNull(); [last.primPath === was, last === held]"#;
+    assert_eq!(run(&mut fx, "main", another), json!([true, false]));
 }
 
 /// What a script reads as a copy's id right after it copied is the id the copy keeps, also when

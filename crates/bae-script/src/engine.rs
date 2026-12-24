@@ -402,9 +402,10 @@ pub(crate) fn interactive_file(
 struct Version(Cell<u64>, Cell<Versions>);
 
 impl Version {
-    /// The prelude's caches start over.
+    /// The prelude's caches start over, and the host counts anew.
     fn next_run(&self) {
         self.0.set(self.0.get() + 1);
+        self.1.set(Versions::default());
     }
 
     fn of(&self, version: impl Fn(Versions) -> u32) -> u64 {
