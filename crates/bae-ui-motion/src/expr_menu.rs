@@ -21,12 +21,16 @@ pub(crate) fn finish_edit(
     expr: &bae_model::Expression,
     draft: String,
 ) {
+    let session = common::session(cx.resources);
     if draft != expr.source && !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        let group = session.lock().expression_group(path, attr);
         cx.invoke_with(
             "attr.set_expression",
-            serde_json::json!({"path": path, "attr": attr, "source": draft, "enabled": expr.enabled}),
+            serde_json::json!({"path": path, "attr": attr, "source": draft, "enabled": expr.enabled,
+                "undo_group": group}),
         );
     }
+    session.lock().expression_written();
 }
 
 /// The evaluated property's diagnostic, or a syntax error in its uncommitted draft.

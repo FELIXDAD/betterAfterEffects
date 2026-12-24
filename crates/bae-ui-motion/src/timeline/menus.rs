@@ -333,14 +333,16 @@ fn run_property_entry(
             }
         }
         "Edit Expression" => {
-            session.lock().focus_expression =
-                Some((path.clone(), attr.to_owned(), std::time::Instant::now()));
             if spec.expression.is_none() {
+                let group = session.lock().add_expression(path, attr);
                 cx.invoke_with(
                     "attr.set_expression",
-                    json!({"path": path, "attr": attr,
+                    json!({"path": path, "attr": attr, "undo_group": group,
                                "source": crate::expr::default_expression(stage, path, attr)}),
                 );
+            } else {
+                session.lock().focus_expression =
+                    Some((path.clone(), attr.to_owned(), std::time::Instant::now()));
             }
         }
         "Copy Expression Only" => {

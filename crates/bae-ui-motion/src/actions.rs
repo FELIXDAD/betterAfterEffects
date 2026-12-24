@@ -3653,11 +3653,11 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
                 })
                 .collect();
             if !items.is_empty() {
+                let mut params = json!({"items": items});
                 if !remove && let Some((p, a)) = props.iter().find(|(p, a)| !has(p, a)) {
-                    session.lock().focus_expression =
-                        Some((p.clone(), a.clone(), std::time::Instant::now()));
+                    params[bae_model::UNDO_GROUP] = json!(session.lock().add_expression(p, a));
                 }
-                cx.invoke_with("attr.set_expressions", json!({"items": items}));
+                cx.invoke_with("attr.set_expressions", params);
             } else {
                 why::say(cx, id, why::NOT_ANIMATED);
             }

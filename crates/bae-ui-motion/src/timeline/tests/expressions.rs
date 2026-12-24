@@ -551,6 +551,46 @@ fn added_expression_is_focused_with_its_text_selected() {
     assert_eq!(source.as_deref(), Some("wiggle(2, 50)"));
 }
 
+/// An expression added and written is one step to undo; written again later,
+/// that is a step of its own.
+#[test]
+fn an_expression_is_added_and_written_in_one_step() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let layer = h.layer.clone();
+    h.session().lock().selected_props = vec![(layer.clone(), POS.to_owned())];
+    let mut tl = h.bars();
+    let written = |h: &H| {
+        query::attr_spec(&h.stage, &layer, POS)
+            .and_then(|s| s.expression.clone())
+            .map(|e| e.source)
+    };
+    let write = |h: &mut H, tl: &mut TimelinePanel, text: &str| {
+        h.frame(tl, Vec::new(), Modifiers::NONE);
+        h.frame(tl, vec![Event::Text(text.into())], Modifiers::NONE);
+        let r = h.frame(tl, vec![pad_enter()], Modifiers::NONE);
+        h.apply(&r);
+    };
+    let r = h.action(&mut tl, Invocation::new(ids::ADD_EXPRESSION));
+    h.apply(&r);
+    assert!(written(&h).is_some());
+    write(&mut h, &mut tl, "wiggle(2, 50)");
+    assert_eq!(written(&h).as_deref(), Some("wiggle(2, 50)"));
+    let author = h.author.clone();
+    assert!(h.stage.undo(&author).is_some());
+    assert_eq!(written(&h), None, "one step");
+    assert!(h.stage.redo(&author).is_some());
+    assert_eq!(written(&h).as_deref(), Some("wiggle(2, 50)"));
+
+    // The field again, all of its text selected.
+    h.session().lock().focus_expression =
+        Some((layer.clone(), POS.to_owned(), std::time::Instant::now()));
+    write(&mut h, &mut tl, "value");
+    assert_eq!(written(&h).as_deref(), Some("value"));
+    assert!(h.stage.undo(&author).is_some());
+    assert_eq!(written(&h).as_deref(), Some("wiggle(2, 50)"));
+}
+
 /// Animation ▸ Keyframe Assistant ▸ Null Controllers for Path Points, Nulls
 /// Following Path Points, Null Tracing Along Path: the Create Nulls From Paths
 /// binds on the selected mask path, greyed without one.

@@ -401,9 +401,12 @@ pub(crate) fn link(
     let enabled = query::attr_spec(stage, &whip.path, &whip.attr)
         .and_then(|s| s.expression.as_ref())
         .is_none_or(|e| e.enabled);
+    let session = common::session(cx.resources);
+    let group = (session.lock()).expression_group(&whip.path, &whip.attr);
     cx.invoke_with(
         "attr.set_expression",
-        json!({"path": whip.path, "attr": whip.attr, "source": source, "enabled": enabled}),
+        json!({"path": whip.path, "attr": whip.attr, "source": source, "enabled": enabled,
+            "undo_group": group}),
     );
 }
 

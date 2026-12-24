@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 mod sound;
 use sound::Sound;
 
-use bae_model::{FrameRate, PrimPath, Stage, Time, TimeRange, Value};
+use bae_model::{FrameRate, PrimPath, Stage, Time, TimeRange, UndoGroup, Value};
 use bae_motion::KeyRef;
 use bae_motion::query::{self, CompInfo};
 
@@ -719,6 +719,9 @@ pub struct Session {
     /// Expression): the Timeline focuses its field with the text selected, so
     /// typing replaces it (AE). Dropped after a second if never shown.
     pub(crate) focus_expression: Option<(PrimPath, String, Instant)>,
+    /// The expression being written since it was added: its text and the
+    /// adding of it are one step to undo.
+    new_expression: Option<(PrimPath, String, UndoGroup)>,
     /// A project item to rename in the Project panel (the Timeline's Rename
     /// on empty space renames its comp there, AE 26).
     pub(crate) rename_item: Option<PrimPath>,
@@ -955,6 +958,7 @@ impl Session {
             open_liquify: _,
             liquify_tool: _,
             focus_expression: _,
+            new_expression: _,
             rename_item: _,
             reveal_in_project: _,
             browse_presets: _,
@@ -2588,6 +2592,30 @@ impl Session {
         if ready {
             self.playback_stats.drawn = Some(time);
         }
+    }
+
+    /// An expression is about to be added to `attr` of `path`: the Timeline
+    /// focuses its field. The group of all that is written there until the field
+    /// is left.
+    pub(crate) fn add_expression(&mut self, path: &PrimPath, attr: &str) -> UndoGroup {
+        let group = UndoGroup::new();
+        self.focus_expression = Some((path.clone(), attr.to_owned(), Instant::now()));
+        self.new_expression = Some((path.clone(), attr.to_owned(), group));
+        group
+    }
+
+    /// The group a change of the expression of `attr` of `path` belongs to: one
+    /// of its own, unless the expression was just added.
+    pub(crate) fn expression_group(&self, path: &PrimPath, attr: &str) -> UndoGroup {
+        (self.new_expression.as_ref())
+            .filter(|(p, a, _)| p == path && a == attr)
+            .map_or_else(UndoGroup::new, |(.., group)| *group)
+    }
+
+    /// The field of an expression was left: what is written there from now on is
+    /// a step of its own.
+    pub(crate) fn expression_written(&mut self) {
+        self.new_expression = None;
     }
 
     /// Count only frames submitted to the native presentation surface.

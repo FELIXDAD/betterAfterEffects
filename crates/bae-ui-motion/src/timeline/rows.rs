@@ -1232,14 +1232,12 @@ impl TimelinePanel {
                 } else {
                     Some(crate::expr::default_expression(stage, path, attr))
                 };
+                let mut params = json!({"path": path, "attr": attr, "source": source});
                 if source.is_some() {
-                    session.lock().focus_expression =
-                        Some((path.clone(), attr.to_owned(), std::time::Instant::now()));
+                    let group = session.lock().add_expression(path, attr);
+                    params[bae_model::UNDO_GROUP] = json!(group);
                 }
-                cx.invoke_with(
-                    "attr.set_expression",
-                    json!({"path": path, "attr": attr, "source": source}),
-                );
+                cx.invoke_with("attr.set_expression", params);
             } else {
                 cx.invoke_with(
                     "attr.set_animated",
@@ -1912,9 +1910,12 @@ fn insert_expression(
         Some((buf, sel)) => crate::expr::splice(&buf, &sel, text),
         None => text.to_owned(),
     };
+    let session = common::session(cx.resources);
+    let group = session.lock().expression_group(path, attr);
     cx.invoke_with(
         "attr.set_expression",
-        json!({"path": path, "attr": attr, "source": source, "enabled": expr.enabled}),
+        json!({"path": path, "attr": attr, "source": source, "enabled": expr.enabled,
+            "undo_group": group}),
     );
 }
 
