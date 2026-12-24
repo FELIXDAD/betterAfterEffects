@@ -536,6 +536,10 @@ fn value_at(
             Ok(value.ok_or("a parameter's value at another time")?)
         }
         StreamRef::Layer { layer, which } => {
+            let moves = |s: &LayerStream| s.which == which && s.animated;
+            if layer_streams(frame, layer).is_some_and(|s| s.iter().any(moves)) {
+                frame.tells_of_now();
+            }
             let streams =
                 layer_streams(frame, layer).ok_or("streams of a layer BAE did not send")?;
             let Some(st) = streams.iter().find(|x| x.which == which) else {
@@ -590,6 +594,9 @@ fn value_at(
             Ok(value)
         }
         StreamRef::Tree { layer, index } => {
+            if super::dynamic::entry(frame, layer, index).is_some_and(|e| e.animated) {
+                frame.tells_of_now();
+            }
             let e = super::dynamic::entry(frame, layer, index).ok_or("that property")?;
             if !now && e.animated {
                 crate::gaps::as_now("an animated property");

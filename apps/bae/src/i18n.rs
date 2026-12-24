@@ -506,6 +506,10 @@ const ZH: &[(&str, &str)] = &[
     ),
     ("The pattern is grey.", "图案显示成了灰色。"),
     (
+        "The blending modes in the pattern reach only what is in the pattern.",
+        "图案里的混合模式只在图案里起作用，和下面的画面不混合。",
+    ),
+    (
         "The gradient mesh or freeform gradient is a single color.",
         "网格渐变或任意形状渐变只剩一种颜色。",
     ),
@@ -560,6 +564,10 @@ const ZH: &[(&str, &str)] = &[
     (
         "The variable font has its default weight and width.",
         "可变字体用的是默认的粗细和宽窄。",
+    ),
+    (
+        "The pattern on the text is black.",
+        "文字的图案变成了黑色。",
     ),
     // Status bar: plugin problems (bae-plugin notices)
     (

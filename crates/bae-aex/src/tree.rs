@@ -184,8 +184,15 @@ fn group<'a>(parent: &'a mut StreamNode, path: &[(&str, StreamGroup)]) -> &'a mu
 
 /// The properties of a `prim_type` prim, each where AE has it.
 fn leaves(node: &mut StreamNode, prim_type: &str, prim: &TreeNode) {
+    let aims = ["ADBE Camera Layer", "ADBE Light Layer"].contains(&node.match_name.as_str());
     for a in &prim.attrs {
-        let Some(m) = mapping::property_of_attr(prim_type, &a.attr) else {
+        // AE keeps a camera's or light's point of interest where others have the anchor.
+        let attr = match a.attr.as_str() {
+            "transform:anchor_point" if aims => continue,
+            "transform:point_of_interest" if aims => "transform:anchor_point",
+            attr => attr,
+        };
+        let Some(m) = mapping::property_of_attr(prim_type, attr) else {
             continue;
         };
         let Some((leaf, groups)) = m.ae.split_last() else {
@@ -342,5 +349,25 @@ mod tests {
         );
         assert_eq!(shape.kind, StreamKind::Path);
         assert_eq!(shape.path.as_ref().map(|p| p.vertices.len()), Some(3));
+    }
+
+    /// AE has what a camera or a light looks at where other layers have their anchor point.
+    #[test]
+    fn a_camera_s_point_of_interest_is_its_anchor() {
+        let at_point = |v: f64| Value::Vec3([v, 90.0, 0.0]);
+        let layer = prim(
+            "Layer",
+            vec![
+                ("transform:anchor_point", at_point(1.0), false),
+                ("transform:point_of_interest", at_point(160.0), false),
+            ],
+            Vec::new(),
+        );
+        for (kind, x) in [("camera", 160.0), ("light", 160.0), ("solid", 1.0)] {
+            let (tree, _) = stream_tree(kind, &layer, &|_| None, &|_| 0);
+            let anchor = at(&tree, &["ADBE Transform Group", "ADBE Anchor Point"]);
+            assert_eq!(anchor.value, [x, 90.0, 0.0, 0.0], "{kind}");
+            assert_eq!(tree.children[0].children.len(), 1);
+        }
     }
 }
