@@ -115,13 +115,20 @@ impl Document {
             export::export(self.stage(), &options),
             source.map(|s| (&s.model, &s.bytes[..])),
         );
-        let unknown_fonts = {
+        let name_fonts = |model: &mut Interchange| {
             let fonts = bae_text::system_fonts();
             let mut fonts = fonts.lock();
             let fonts = fonts.get_or_insert_with(bae_text::FontSystem::new);
             name_effects_fonts(&mut model.prims, fonts);
-            name_fonts_for_ae(&mut model, source, fonts)
+            name_fonts_for_ae(model, source, fonts)
         };
+        let mut unknown_fonts = name_fonts(&mut model);
+        if !unknown_fonts.is_empty() && !bae_text::fonts_are_known() {
+            // BAE was opened just now. After Effects finds a font by its name in the file, so it
+            // has to be right: this one waits, in the window, too.
+            bae_text::read_font_names();
+            unknown_fonts = name_fonts(&mut model);
+        }
         let luts = aep::place_luts(&mut model, path);
         let mut notes = Vec::new();
         if !unknown_fonts.is_empty() {

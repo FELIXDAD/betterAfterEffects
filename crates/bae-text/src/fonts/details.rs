@@ -138,7 +138,7 @@ impl FontSystem {
     /// The faces of `family` (its English name or another of its names), as
     /// their files describe them.
     pub fn details(&mut self, family: &str) -> Vec<FontDetails> {
-        if self.system_scan.is_some() {
+        if self.system_scan.is_some() && !super::LATER.load(super::Ordering::Acquire) {
             super::find_unlisted_fonts();
         }
         self.sync_fonts();

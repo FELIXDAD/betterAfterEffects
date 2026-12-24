@@ -260,11 +260,7 @@ pub struct SystemFontFinder;
 
 impl bae_package::FontFinder for SystemFontFinder {
     fn find(&self, name: &str) -> Option<bae_package::FontFile> {
-        let fonts = bae_text::system_fonts();
-        let mut fonts = fonts.lock();
-        let (path, index) = fonts
-            .get_or_insert_with(bae_text::FontSystem::new)
-            .font_file(name)?;
+        let (path, index) = bae_text::ask_fonts(|fonts| fonts.font_file(name))?;
         Some(bae_package::FontFile { path, index })
     }
 
