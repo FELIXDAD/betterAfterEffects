@@ -78,7 +78,7 @@ pub struct FfxEffect {
     /// Options ([`super::compositing_attr`]), whose Effect Opacity can have
     /// an expression too, [`bae_model::effect::STATE_ATTR`] and, where the
     /// preset has the mask the effect is limited to, a reference to it.
-    pub params: BTreeMap<String, AttrSpec>,
+    pub params: bae_model::AttrMap,
     /// The mask it is limited to, by its id or its place among the preset's.
     mask: Option<u32>,
 }
@@ -651,7 +651,9 @@ fn bae_tree(mut tree: PrimTree) -> PrimTree {
             .and_then(crate::names::decode)
             .and_then(|path| crate::mapping::property(&ty, &path))
         {
-            tree.spec.attrs.insert(format!("{}_unlinked", m.attr), a);
+            tree.spec
+                .attrs
+                .insert(format!("{}_unlinked", m.attr).into(), a);
             continue;
         }
         if let Some(m) = crate::mapping::setting(&ty, &name) {
@@ -659,7 +661,7 @@ fn bae_tree(mut tree: PrimTree) -> PrimTree {
                 Some(v) => tree
                     .spec
                     .attrs
-                    .insert(m.attr.to_owned(), AttrSpec::with_value(v)),
+                    .insert(m.attr.to_owned().into(), AttrSpec::with_value(v)),
                 None => tree.spec.attrs.insert(name, a),
             };
             continue;
@@ -671,7 +673,7 @@ fn bae_tree(mut tree: PrimTree) -> PrimTree {
             continue;
         };
         match crate::import::convert(&a, m) {
-            Some(b) => tree.spec.attrs.insert(m.attr.to_owned(), b),
+            Some(b) => tree.spec.attrs.insert(m.attr.to_owned().into(), b),
             None => tree.spec.attrs.insert(name, a),
         };
     }
