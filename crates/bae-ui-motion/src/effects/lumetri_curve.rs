@@ -50,10 +50,7 @@ pub(super) fn graph(
     }
     let plot = rect.shrink(4.);
     let mut points = curve.points(value);
-    let range = points
-        .iter()
-        .map(|p| p[1].abs())
-        .fold(if curve.id() == 106 { 0.5 } else { 1.0 }, f64::max);
+    let range = points.iter().map(|p| p[1].abs()).fold(1.0, f64::max);
     // Imported points can extend the scale. Keep the axis fixed for the whole drag.
     let scale_id = id.with("drag-scale");
     let range = if response.drag_started() {

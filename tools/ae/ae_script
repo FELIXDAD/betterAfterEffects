@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Run an ExtendScript in an After Effects of its own, without a window (macOS).
+
+    tools/ae/ae_script [--seconds 60] [--keys 36,76] <file.jsx>
+
+It runs `aerendercore -noui` with a copy of the user's settings in a folder of its own, so the After Effects that may be
+open, its settings and its disk cache are left alone, no lock is needed, and several can run side by side. Takes 4 to 8
+seconds. The script has the whole scripting DOM (open, import, effects, save, `comp.saveFrameToPng`) and `say(text)`,
+which prints a line here. Exit code 0 when the script came to its end, else 1.
+
+What differs from a script in the window:
+- There are no menus: `app.executeCommand` does nothing (a layer style cannot be added).
+- An effect that opens a window when it is added (Path Text, Basic Text, Apply Color LUT) waits there until the time is up.
+  `--keys` sends the script's After Effects key codes from 2 seconds after its first `say`, half a second apart: 76
+  (Enter) and 36 (Return) answer Path Text and Basic Text. The panel of Apply Color LUT hears no keys.
+- `saveFrameToPng` returns before the file is there: `$.sleep(1000)` at the end.
+- Layers After Effects thinks are the same are drawn once: an effect's own data does not count, so give each a source
+  of its own color when only that differs.
+"""
+import argparse
+import glob
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+CORE = "/Applications/Adobe After Effects 2026/Adobe After Effects 2026.app/Contents/aerendercore.app/Contents/MacOS/aerendercore"
+SETTINGS = "Library/Preferences/Adobe/After Effects"
+KEPT = os.path.expanduser("~/Library/Caches/bae-ae-script")
+START = """(function () {
+    var log = %s;
+    function say(x) { var f = new File(log); f.encoding = "UTF-8"; f.open("a"); f.writeln(String(x)); f.close(); }
+    try { app.beginSuppressDialogs(); $.global.say = say; $.evalFile(new File(%s)); say("\\u0004"); }
+    catch (e) { say("line " + e.line + ": " + e.message); say("\\u0005"); }
+})();"""
+KEY = """#include <ApplicationServices/ApplicationServices.h>
+#include <unistd.h>
+int main(int n, char **v) {
+    for (int down = 1; down >= 0; down--) {
+        CGEventRef e = CGEventCreateKeyboardEvent(NULL, atoi(v[2]), down);
+        CGEventPostToPid(atoi(v[1]), e);
+        CFRelease(e);
+        usleep(60000);
+    }
+    return 0;
+}"""
+
+
+def key_sender():
+    """A program that sends a key to one process only."""
+    program = os.path.join(KEPT, "key")
+    if not os.path.exists(program):
+        source = program + ".c"
+        with open(source, "w") as f:
+            f.write(KEY)
+        subprocess.run(["clang", "-o", program, source, "-framework", "ApplicationServices"], check=True)
+    return program
+
+
+def started(group):
+    """What runs of the process group `group`: only what this script started."""
+    rows = subprocess.run(["ps", "-axo", "pid=,pgid="], capture_output=True, text=True).stdout.splitlines()
+    return [int(pid) for pid, of in (row.split() for row in rows) if int(of) == group]
+
+
+def end(run):
+    for how in (signal.SIGTERM, signal.SIGKILL):
+        for pid in started(run.pid):
+            try:
+                os.kill(pid, how)
+            except (ProcessLookupError, PermissionError):
+                pass
+        time.sleep(0.4)
+        if run.poll() is not None and not started(run.pid):
+            return
+
+
+def clear(home):
+    """Removes the settings folder. A helper After Effects started besides (its Team Projects hub, in a group of its own)
+    still writes there: what has files open in the folder is this run's, and is ended."""
+    for _ in range(20):
+        users = subprocess.run(["lsof", "-t", "+D", home], capture_output=True, text=True).stdout.split()
+        for pid in users:
+            try:
+                os.kill(int(pid), signal.SIGTERM)
+            except (ProcessLookupError, PermissionError):
+                pass
+        shutil.rmtree(home, ignore_errors=True)
+        time.sleep(0.3)
+        if not users and not os.path.exists(home):
+            break
+
+
+def main():
+    options = argparse.ArgumentParser(usage=__doc__)
+    options.add_argument("--seconds", type=float, default=60)
+    options.add_argument("--keys", default="")
+    options.add_argument("script")
+    asked = options.parse_args()
+    keys = [int(k) for k in asked.keys.split(",") if k]
+    os.makedirs(KEPT, exist_ok=True)
+    home = tempfile.mkdtemp(dir=KEPT)
+    try:
+        for version in glob.glob(os.path.expanduser(f"~/{SETTINGS}/26.*")):
+            there = os.path.join(home, SETTINGS, os.path.basename(version))
+            os.makedirs(os.path.join(there, "Scripts", "Startup"))
+            for file in glob.glob(os.path.join(version, "Adobe After Effects*.txt")):
+                shutil.copy(file, there)
+            start = os.path.join(there, "Scripts", "Startup", "bae_run.jsx")
+            said = os.path.join(home, "said.txt")
+            with open(start, "w") as f:
+                f.write(START % (json.dumps(said), json.dumps(os.path.abspath(asked.script))))
+        with open(os.path.join(home, "core.log"), "w") as log:
+            run = subprocess.Popen([CORE, "-noui"], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                                   start_new_session=True, env={**os.environ, "CFFIXED_USER_HOME": home})
+        begun, first, shown, result = time.time(), None, 0, None
+        try:
+            while result is None and time.time() - begun < asked.seconds:
+                time.sleep(0.1)
+                gone = run.poll() is not None
+                lines = open(said, encoding="utf-8").read().split("\n")[:-1] if os.path.exists(said) else []
+                for line in lines[shown:]:
+                    if line in ("\x04", "\x05"):
+                        result = line == "\x04"
+                        break
+                    print(line, flush=True)
+                shown = len(lines)
+                if first is None and lines:
+                    first = time.time()
+                if keys and first and time.time() - first > 2:
+                    subprocess.run([key_sender(), str(run.pid), str(keys.pop(0))], check=False)
+                    first += 0.5
+                if gone and result is None:
+                    print(f"ae_script: After Effects ended by itself ({run.returncode})", file=sys.stderr)
+                    break
+        finally:
+            end(run)
+    finally:
+        clear(home)
+    if result is None and run.returncode is not None and time.time() - begun >= asked.seconds:
+        print(f"ae_script: not done after {asked.seconds:.0f} s (a window that waits?)", file=sys.stderr)
+    sys.exit(0 if result else 1)
+
+
+if __name__ == "__main__":
+    main()
