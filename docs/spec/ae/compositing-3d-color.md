@@ -1024,7 +1024,7 @@
     - Effects switch: P's fx switch off disables effects on nested layers (the preference text lists "effects" among the propagated switches; exact rule UNVERIFIED: assumed `N.effects_on = N.effects_on && P.effects_on`).
     - Enable Motion Blur, Enable Frame Blending (AE 26.2.1): the picture of a nested comp goes by its own switches and shutter, whatever the comps around it, the precomp layer and this preference say. When somebody sets one of the two in a comp while the preference is on, AE writes the value to every comp nested in it, at any depth, those of hidden, locked, guide and collapsed layers too, as part of the same undo step; a comp that has the value already is passed through. Setting a switch to the value it has writes nothing. The nested comps can be set otherwise afterwards. Hide Shy Layers is not written; no switch of the precomp layer is.
   - When off, nested layers use only their own switches and the nested comp's own comp switches.
-  - Draft 3D: UNVERIFIED propagation.
+  - Draft 3D (AE 26.2.1): not written to nested comps, and the comps nested in the one in the viewer are drawn in full whether they have it on or not (AE-CMP-409).
 - **Priority:** P1
 - **Owner:** bae-render (+ bae-model)
 - **Notes:** Preferences dialog: ui-preview-render-io.md, Preferences. Golden test: nested comp with a fast-moving MB-enabled layer, toggle the precomp layer's MB switch with the preference on/off.
@@ -1361,12 +1361,12 @@
 - **What it does:** A comp-level preview switch that makes 3D interaction fast; it never affects final renders.
 - **Exact semantics:**
   - Toggle: Draft 3D button (Composition panel toolbar in current AE; historically at the top of the Timeline panel); applies to all views of the comp. Scripting `CompItem.draft3d` (Boolean, read/write).
-  - Classic semantics (documented in the Previews help, still valid as the minimum contract): disables all lights (3D layers render unlit, as if no light existed), all shadows, and camera depth-of-field blur.
-  - Since AE 18.0 (2021-03, "3D Design Space") Draft 3D additionally switches the viewer to the GPU real-time draft engine (today the Advanced 3D engine, "only intended for draft quality") and enables the 3D Ground Plane and Extended Viewer buttons (AE-CMP-411). This real-time draft preview replaced the old OpenGL "Fast Draft" Fast Previews mode (AE-CMP-467). Help note: with Draft 3D on, some effects may not render on precomps. UNVERIFIED: whether the real-time draft engine still omits lights/shadows/DOF or now previews them approximately.
+  - AE 26.2.1, Classic 3D, a spot light, an ambient light and a camera with depth of field: no shadows and no depth of field; the lights stay, with their cones and shading (the Previews help still says that Draft 3D disables lights). Only the comp in the viewer; the button is shown where the comp has a 3D layer. Not measured: Advanced 3D, environment lights.
+  - Since AE 18.0 (2021-03, "3D Design Space") Draft 3D additionally switches the viewer to the GPU real-time draft engine (today the Advanced 3D engine, "only intended for draft quality") and enables the 3D Ground Plane and Extended Viewer buttons (AE-CMP-411). This real-time draft preview replaced the old OpenGL "Fast Draft" Fast Previews mode (AE-CMP-467). Help note: with Draft 3D on, some effects may not render on precomps.
   - Render Queue / headless output always renders at full quality regardless of Draft 3D.
 - **Priority:** P1
 - **Owner:** bae-render (+ bae-ui-motion, bae-model)
-- **Notes:** Stored per comp. Sources: https://helpx.adobe.com/after-effects/using/previewing.html (Preview modes: "Draft 3D … Disables lights, shadows, and depth-of-field blur for cameras"), real-time-engine help page "What is Draft 3D Preview", CG Channel on AE 18.0 (real-time 3D Draft preview replaces the OpenGL Fast Draft mode). BAE decision: implement the classic contract (no lights/shadows/DOF) on the normal renderer; BAE's renderer is already GPU real-time. Fast Previews menu: AE-CMP-467.
+- **Notes:** Stored per comp. Sources: https://helpx.adobe.com/after-effects/using/previewing.html (Preview modes: "Draft 3D … Disables lights, shadows, and depth-of-field blur for cameras"), real-time-engine help page "What is Draft 3D Preview", CG Channel on AE 18.0 (real-time 3D Draft preview replaces the OpenGL Fast Draft mode). BAE decision: no shadows and no depth of field, on the normal renderer; BAE's renderer is already GPU real-time. Fast Previews menu: AE-CMP-467.
 
 ### AE-CMP-410 · 3D views (3D 视图)
 
