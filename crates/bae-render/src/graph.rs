@@ -2172,6 +2172,22 @@ struct Caster {
     opacity: f32,
 }
 
+/// `layer` as the one of its planes that `part` is.
+fn plane(layer: &RenderLayer, part: &crate::source::ContentPlane) -> RenderLayer {
+    let samples = layer.motion_samples.iter();
+    RenderLayer {
+        content: LayerContent::Custom(part.content.clone()),
+        matrix_3d: layer.matrix_3d.map(|m| m * part.matrix),
+        motion_samples: samples
+            .map(|s| crate::motion::LayerSample {
+                transform: s.transform,
+                matrix_3d: s.matrix_3d.map(|m| m * part.matrix),
+            })
+            .collect(),
+        ..layer.clone()
+    }
+}
+
 /// Whether a layer's effect input includes its placement in the composition.
 /// A collapsed pre-comp with effects is already placed (`crate::collapse`).
 pub fn comp_space_effects(layer: &RenderLayer) -> bool {
@@ -2313,8 +2329,9 @@ impl Builder<'_, '_> {
     /// `comp` with each plain 3D layer whose content its provider draws as
     /// several planes (Per-character 3D text) replaced by one layer per plane,
     /// in place; layers above `first_layer` stay where they are. `None` when
-    /// nothing splits. Layers with effects, masks, a track matte or layer
-    /// styles, mattes and extruded layers stay one flat plane.
+    /// nothing splits. The planes of layers with effects, a track matte or layer
+    /// styles and of mattes are drawn into one picture first
+    /// ([`Self::planes_in_the_comp`]).
     fn split_planes(&mut self, comp: &RenderComp, first_layer: usize) -> Option<RenderComp> {
         let mattes: Vec<usize> = comp
             .layers
@@ -2323,24 +2340,14 @@ impl Builder<'_, '_> {
             .collect();
         let mut planes: Vec<(usize, Arc<[crate::source::ContentPlane]>)> = Vec::new();
         for (index, layer) in comp.layers.iter().enumerate().skip(first_layer) {
-            let LayerContent::Custom(content) = &layer.content else {
-                continue;
-            };
-            if layer.matrix_3d.is_none()
-                || layer.adjustment
-                || layer.extrusion > 0.0
-                || layer.track_matte.is_some()
+            if layer.track_matte.is_some()
                 || layer.layer_styles.is_some()
                 || layer.effects.iter().any(|e| e.enabled)
-                || layer
-                    .masks
-                    .iter()
-                    .any(|m| m.mode != crate::blend::MaskMode::None)
                 || mattes.contains(&index)
             {
                 continue;
             }
-            if let Some(p) = self.sources.planes(content).filter(|p| !p.is_empty()) {
+            if let Some(p) = self.planes(layer) {
                 planes.push((index, p));
             }
         }
@@ -2357,21 +2364,7 @@ impl Builder<'_, '_> {
                 layers.push(layer.clone());
                 continue;
             };
-            let matrix = layer.matrix_3d.expect("3D layer");
-            for part in parts.iter() {
-                let mut l = layer.clone();
-                l.content = LayerContent::Custom(part.content.clone());
-                l.matrix_3d = Some(matrix * part.matrix);
-                l.motion_samples = layer
-                    .motion_samples
-                    .iter()
-                    .map(|s| crate::motion::LayerSample {
-                        transform: s.transform,
-                        matrix_3d: s.matrix_3d.map(|m| m * part.matrix),
-                    })
-                    .collect();
-                layers.push(l);
-            }
+            layers.extend(parts.iter().map(|part| plane(layer, part)));
         }
         for l in &mut layers {
             if let Some(m) = &mut l.track_matte {
@@ -2380,6 +2373,55 @@ impl Builder<'_, '_> {
         }
         out.layers = layers;
         Some(out)
+    }
+
+    /// The planes the content of `layer` is drawn as: the characters of Per-character 3D text.
+    /// Masked and extruded layers stay one flat plane.
+    fn planes(&mut self, layer: &RenderLayer) -> Option<Arc<[crate::source::ContentPlane]>> {
+        let LayerContent::Custom(content) = &layer.content else {
+            return None;
+        };
+        let masked = |m: &RenderMask| m.mode != crate::blend::MaskMode::None;
+        if layer.matrix_3d.is_none()
+            || layer.adjustment
+            || layer.extrusion > 0.0
+            || layer.masks.iter().any(masked)
+        {
+            return None;
+        }
+        self.sources.planes(content).filter(|p| !p.is_empty())
+    }
+
+    /// The planes of `layer` alone, seen as in `comp`: what its effects, matte and layer
+    /// styles get (AE runs them on the characters where they are in the composition).
+    fn planes_in_the_comp(&mut self, comp: &RenderComp, layer: &RenderLayer) -> Option<RenderComp> {
+        let parts = self.planes(layer)?;
+        let plain = RenderLayer {
+            opacity: 1.0,
+            blend_mode: BlendMode::Normal,
+            preserve_transparency: false,
+            track_matte: None,
+            effects: Vec::new(),
+            effect_masks: Vec::new(),
+            layer_styles: None,
+            ..layer.clone()
+        };
+        let mut alone = comp.clone();
+        // The pictures of environment lights light the planes, too, and are not seen.
+        for light in &mut alone.lights {
+            if let Some(env) = &mut light.environment {
+                env.background = None;
+                env.layer = env.layer.saturating_add(parts.len());
+            }
+        }
+        for l in &mut alone.layers {
+            (l.visible, l.active) = (false, false);
+            if let Some(matte) = &mut l.track_matte {
+                matte.layer += parts.len();
+            }
+        }
+        (alone.layers).splice(0..0, parts.iter().map(|part| plane(&plain, part)));
+        Some(alone)
     }
 
     fn warn(&mut self, message: String) {
@@ -3623,6 +3665,9 @@ impl Builder<'_, '_> {
         depth: usize,
     ) -> Result<NodeId, RenderError> {
         let layer = &comp.layers[index];
+        if let Some(planes) = self.planes_in_the_comp(comp, layer) {
+            return self.composite(&planes, roi, scale, depth + 1, true);
+        }
         let mut op = self.plan_layer(
             comp,
             index,
@@ -3674,6 +3719,10 @@ impl Builder<'_, '_> {
         let surface = units(&comp.rect(), scale);
         // An extruded one is drawn as a solid.
         if layer.extrusion > 0.0 {
+            return Ok(surface);
+        }
+        // The characters of Per-character 3D text can be anywhere.
+        if self.planes(layer).is_some() {
             return Ok(surface);
         }
         let Some(Content::Source(source, _)) = self.plan_content(layer, false)? else {
@@ -3823,7 +3872,9 @@ impl Builder<'_, '_> {
             && effects.iter().all(|(fx, instance)| {
                 fx.filters_transformed_vectors(instance) && (!vector || !fx.uses_comp_layers())
             });
-        let surface = vector && !effects.is_empty() && !compact;
+        // (Without effects its planes were layers of their own, but for a matte or styles.)
+        let in_planes = pass == LayerPass::Composite && vector && self.planes(layer).is_some();
+        let surface = vector && (in_planes || !effects.is_empty()) && !compact;
         if !surface && flat && !is_invertible(&layer.transform) {
             return Ok(None);
         }

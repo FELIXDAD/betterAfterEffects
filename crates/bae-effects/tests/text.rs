@@ -164,3 +164,98 @@ fn the_obsolete_texts_stand_where_aes_do() {
     ];
     curve(&round, [91, 235, 14, 164]);
 }
+
+/// Per-character 3D text with an effect, as a track matte and with the matte of another layer:
+/// each character stays where it is in the comp (AE). They were drawn flat then, in the
+/// layer's plane.
+#[test]
+fn characters_in_3d_stay_there_with_effects_and_mattes() {
+    use bae_model::{FrameRate, TextDocument, Time};
+    use bae_render::fixture::SceneBuilder;
+    use bae_render::input::TrackMatte;
+    use bae_render::{
+        AnimEvaluator, CompEvaluator as _, OutputAlpha, RenderComp, RenderRequest, Renderer,
+        TrackMatteMode,
+    };
+    let Some(gpu) = context() else { return };
+    let mut fonts = bae_text::FontSystem::new();
+    if fonts.postscript_name("Arial").is_none() {
+        return;
+    }
+    let mut b = SceneBuilder::new();
+    let comp = b
+        .comp("main", 480, 200, FrameRate::FPS_30, Time::ONE_SECOND)
+        .unwrap();
+    let layer = b.layer(&comp, "title", "text", None).unwrap();
+    let mut text = TextDocument::new("BAE 3D", "ArialMT", 110.0);
+    text.style.fill_color = [1.; 4];
+    b.set(&layer, "text:source", Value::TextDocument(Box::new(text)))
+        .unwrap();
+    for (attr, on) in [("three_d", true), ("text:per_char_3d", true)] {
+        b.set(&layer, attr, Value::Bool(on)).unwrap();
+    }
+    b.set(&layer, "transform:position", Value::Vec3([40., 140., 0.]))
+        .unwrap();
+    for (name, color) in [("white", [1.; 4]), ("back", [0.1, 0.1, 0.12, 1.])] {
+        b.solid_layer(&comp, name, color, [480, 200], [0., 0.])
+            .unwrap();
+    }
+    let mut stage = b.into_stage();
+    let registry = bae_model::CommandRegistry::with_builtins();
+    let author = bae_model::AuthorId::new("user:test").unwrap();
+    let mut run = |id: &str, params: serde_json::Value| {
+        let done = registry.execute(&mut stage, &author, id, params);
+        done.unwrap().output
+    };
+    let animator = serde_json::json!({"layer": layer, "name": "turn"});
+    let animator = run("text.create_animator", animator)["path"].clone();
+    for (attr, value) in [
+        ("animator:rotation_y", Value::Float(60.0)),
+        ("animator:position", Value::Vec3([0., 0., -120.])),
+    ] {
+        let set = serde_json::json!({"path": animator, "attr": attr, "value": value});
+        run("attr.set", set);
+    }
+    let scene = AnimEvaluator::new(None)
+        .evaluate(&stage, &comp, Time::ZERO)
+        .unwrap();
+    let mut r = Renderer::new(gpu.clone());
+    bae_effects::register(&mut bae_model::EffectRegistry::new(), r.effects_mut());
+    let provider = std::sync::Arc::new(bae_text::TextProvider::new());
+    r.providers_mut().register(provider);
+    let mut draw = |change: &dyn Fn(&mut RenderComp)| {
+        let mut scene = scene.clone();
+        assert_eq!(scene.layers.len(), 3);
+        scene.layers[1].visible = false;
+        change(&mut scene);
+        let frame = r.render_frame(&scene, &RenderRequest::full()).unwrap();
+        r.read_rgba8(&frame, OutputAlpha::Straight).unwrap().data
+    };
+    let plain = draw(&|_| ());
+    let ink = |data: &[u8]| data.chunks(4).filter(|p| p[0] > 128).count();
+    assert!(ink(&plain) > 1000, "the text draws: {}", ink(&plain));
+    let differs = |data: &[u8]| {
+        let far = data.iter().zip(&plain).map(|(a, b)| a.abs_diff(*b));
+        (far.clone().max().unwrap(), far.filter(|d| *d > 2).count())
+    };
+    // An effect that changes nothing.
+    let tint = || instance("ADBE Tint", vec![(3, Value::Float(0.0))]);
+    let with = draw(&|c| c.layers[0].effects = vec![tint()]);
+    assert_eq!(differs(&with).1, 0, "with an effect: {:?}", differs(&with));
+    let matte = |layer| {
+        let mode = TrackMatteMode::Alpha;
+        Some(TrackMatte { layer, mode })
+    };
+    // The white solid through the letters.
+    let through = draw(&|c| {
+        c.layers[0].visible = false;
+        c.layers[1].visible = true;
+        c.layers[1].track_matte = matte(0);
+    });
+    let far = differs(&through);
+    assert_eq!(far.1, 0, "as a matte: {far:?}");
+    // The letters through a solid that is everywhere.
+    let behind = draw(&|c| c.layers[0].track_matte = matte(1));
+    let far = differs(&behind);
+    assert_eq!(far.1, 0, "with a matte: {far:?}");
+}
