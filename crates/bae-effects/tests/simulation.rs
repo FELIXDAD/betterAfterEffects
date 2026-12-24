@@ -70,10 +70,167 @@ fn foam_draft_shows_the_selected_flow_map_before_emission() {
     target.set_effect_inputs(vec![(dep, flow)], vec![]);
     let out = fx.render(&mut target, &p, &source, rect).unwrap();
     target.finish().unwrap();
-    assert_eq!(
-        Pixels::download(&gpu, &out).get(16, 16),
-        [0.125, 0.75, 0.5, 1.]
-    );
+    // As AE 26.2.1 shows it: a third of white, and on it how light red and green are.
+    let grey = (1. + 0.125 + 0.75) / 3.;
+    for (seen, ae) in Pixels::download(&gpu, &out)
+        .get(12, 16)
+        .into_iter()
+        .zip([grey, grey, grey, 1.])
+    {
+        assert!((seen - ae).abs() < 2e-3, "{seen} {ae}");
+    }
+}
+
+/// Foam as `set` has it at `t`, on a layer of 640 by 360, with `map` on layer 54, 58 and 64.
+fn foam(t: f64, set: Vec<(u32, Value)>, map: Option<Pixels>) -> Option<Pixels> {
+    let gpu = context()?;
+    let rect = IRect::from_size(640, 360);
+    let format = TextureFormat::Rgba16Float;
+    let input = test_image(rect).upload(&gpu, format);
+    let emit = instance("APC Foam", set);
+    let p = EffectParams {
+        time: Time::from_seconds(t),
+        layer_bounds: rect,
+        ..EffectParams::new(&emit)
+    };
+    let fx = builtin(&emit.effect);
+    let mut target = Standalone::new(gpu.clone(), format);
+    let below = |dep| Some((dep, map.as_ref()?.upload(&gpu, format)));
+    let inputs = fx.effect().layer_dependencies(&p).into_iter();
+    target.set_effect_inputs(inputs.filter_map(below).collect(), vec![]);
+    let out = fx.render(&mut target, &p, &input, rect).unwrap();
+    target.finish().unwrap();
+    Some(Pixels::download(&gpu, &out))
+}
+
+/// How far from the middle a tenth, half and all but a tenth of the pixels of `out` are that
+/// are `like` this, and how many those are.
+fn spread(out: &Pixels, like: impl Fn([f32; 4]) -> bool) -> (Vec<f64>, usize) {
+    let mut far = Vec::new();
+    for y in 0..360 {
+        for x in 0..640 {
+            if like(out.get(x, y)) {
+                far.push((f64::from(x) - 319.5).hypot(f64::from(y) - 179.5));
+            }
+        }
+    }
+    far.sort_by(f64::total_cmp);
+    let part = |v: f64| far[(v * far.len() as f64) as usize];
+    (vec![part(0.1), part(0.5), part(0.9)], far.len())
+}
+
+/// The circles that AE 26.2.1 draws with everything as it comes, second by second.
+#[test]
+fn foam_spreads_as_in_ae() {
+    let blue = |c: [f32; 4]| c[2] > 0.9 && c[0] < 0.1 && c[3] > 0.9;
+    for (t, ae, count) in [
+        (1., [12., 46., 85.], 1478),
+        (2., [23., 81., 154.], 3394),
+        (4., [33., 109., 244.], 5381),
+        (8., [41., 133., 255.], 7397),
+    ] {
+        let Some(out) = foam(t, vec![], None) else {
+            return;
+        };
+        let (ours, drawn) = spread(&out, blue);
+        let near = ours
+            .iter()
+            .zip(ae)
+            .all(|(a, b)| (a - b).abs() < 6. + 0.25 * b);
+        assert!(near, "{t}: AE {ae:?}, this {ours:?}");
+        let part = drawn as f64 / f64::from(count);
+        assert!(
+            (0.75..1.35).contains(&part),
+            "{t}: AE {count}, this {drawn}"
+        );
+    }
+}
+
+/// One bubble and a few, as AE 26.2.1 shows pictures in them and over each other.
+#[test]
+fn bubbles_look_as_in_ae() {
+    let grey = |c: [f32; 4], [r, a]: [f64; 2]| {
+        (f64::from(c[0]) - r).abs() < 0.03 && (f64::from(c[3]) - a).abs() < 0.03
+    };
+    // A large bubble in the layer's middle: the first.
+    let large = vec![
+        (2, Value::Int(3)),
+        (6, Value::Float(0.)),
+        (8, Value::Float(0.)),
+        (14, Value::Float(1.)),
+        (16, Value::Float(4.)),
+        (18, Value::Float(0.)),
+        (22, Value::Float(1.)),
+        (30, Value::Float(0.)),
+        (34, Value::Float(0.)),
+        (36, Value::Float(0.)),
+        (42, Value::Float(4.)),
+    ];
+    let with = |more: Vec<(u32, Value)>| [large.clone(), more].concat();
+    let layer = || Value::PrimRef(bae_model::PrimPath::new("/comps/main/layers/map").unwrap());
+    let half = || {
+        Some(Pixels::new(IRect::from_size(64, 36), |_, _| {
+            [0.5, 0.5, 0.5, 1.]
+        }))
+    };
+
+    // Its own picture is a square, turned with nothing else.
+    let own = with(vec![(52, Value::Int(1)), (54, layer())]);
+    let Some(out) = foam(0.01, own, half()) else {
+        return;
+    };
+    let (_, count) = spread(&out, |c| grey(c, [0.5, 1.]));
+    // (AE: 171 by 171, with its edges.)
+    assert!((28_500..29_600).contains(&count), "{count}");
+
+    // Without one it is a circle.
+    let none = foam(0.01, with(vec![(52, Value::Int(1))]), None).unwrap();
+    let (_, count) = spread(&none, |c| c[2] > 0.9 && c[0] < 0.1);
+    assert!((400..700).contains(&count), "{count}");
+
+    // What is around shows in it, half of what was there does no more, and it is as clear as
+    // it was.
+    let look = |more| {
+        foam(
+            0.01,
+            with([vec![(52, Value::Int(8))], more].concat()),
+            half(),
+        )
+        .unwrap()
+    };
+    let plain = look(vec![]);
+    let around = look(vec![(58, layer()), (60, Value::Float(1.))]);
+    let mut seen = 0;
+    for y in 100..260 {
+        for x in 240..400 {
+            let (a, b) = (plain.get(x, y), around.get(x, y));
+            assert!((a[3] - b[3]).abs() < 2e-3);
+            assert!((0.5 * a[0] + 0.5 * a[3] - b[0]).abs() < 4e-3, "{a:?} {b:?}");
+            seen += usize::from(a[3] > 0.1);
+        }
+    }
+    assert!(seen > 18_000, "{seen}");
+
+    // Of two over each other none is the nearest, unless one is to be.
+    let two = |blend| {
+        let set = with(vec![
+            (16, Value::Float(1.)),
+            (38, Value::Float(0.)),
+            (50, Value::Int(blend)),
+            (52, Value::Int(13)),
+        ]);
+        foam(0.2, set, None).unwrap()
+    };
+    let [clear, old, new] = [1, 2, 3].map(two);
+    let mut between = 0;
+    for y in 0..360 {
+        for x in 0..640 {
+            let [a, b, c] = [&clear, &old, &new].map(|p| p.get(x, y));
+            assert!((a[3] - b[3]).abs() < 6e-3 && (b[3] - c[3]).abs() < 6e-3);
+            between += usize::from((b[0] - c[0]).abs() > 0.1);
+        }
+    }
+    assert!(between > 100, "{between}");
 }
 
 #[test]

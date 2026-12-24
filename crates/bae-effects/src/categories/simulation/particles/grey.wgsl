@@ -1,7 +1,9 @@
-// How light a layer is on every node of Wave World's grid: the mean of what the node covers.
+// How light a layer is on every node of a grid: the mean of what the node covers.
 struct Size {
     map: vec2u,
     nodes: vec2u,
+    // How much each channel counts.
+    counts: vec4f,
 }
 @group(0) @binding(0) var<uniform> u: Size;
 @group(0) @binding(1) var map: texture_2d<f32>;
@@ -24,7 +26,7 @@ fn mean(@builtin(global_invocation_id) id: vec3u) {
             let covers = clamp(min(vec2f(p) + 1.0, high) - max(vec2f(p), low), vec2f(0.0), vec2f(1.0));
             let part = covers.x * covers.y;
             let c = textureLoad(map, clamp(p, vec2i(0), vec2i(u.map) - 1), 0);
-            sum += vec2f(dot(c.rgb, vec3f(1.0 / 3.0)), 1.0) * part;
+            sum += vec2f(dot(c.rgb, u.counts.rgb), 1.0) * part;
         }
     }
     textureStore(means, id.xy, vec4f(saturate(sum.x / max(sum.y, 1e-6)), 0.0, 0.0, 1.0));

@@ -37,6 +37,7 @@ pub(crate) struct Engine {
     pub(super) cards: super::cards::Cards,
     pub(super) shatters: super::shatter::Shatters,
     pub(super) waves: super::wave_world::Waves,
+    pub(super) foam: super::foam::Foam,
 }
 
 fn buffer_entry(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
@@ -126,7 +127,6 @@ impl Engine {
             bae_gpu::wgsl!("shared.wgsl"),
             bae_gpu::wgsl!("motion.wgsl"),
             bae_gpu::wgsl!("sprites.wgsl"),
-            bae_gpu::wgsl!("foam.wgsl"),
             bae_gpu::wgsl!(concat!(env!("OUT_DIR"), "/playground_slots.wgsl")),
             bae_gpu::wgsl!("playground.wgsl"),
             bae_gpu::wgsl!("surfaces.wgsl"),
@@ -295,6 +295,7 @@ impl Engine {
             cards: Default::default(),
             shatters: Default::default(),
             waves: Default::default(),
+            foam: Default::default(),
             scratch: storage(device, scratch),
         })
     }
@@ -326,6 +327,8 @@ pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<
     engine.shatters.prewarm(rt)?;
     super::wave_world::prewarm(rt, format)?;
     super::caustics::prewarm(rt, format)?;
+    super::grey::prewarm(rt)?;
+    engine.foam.prewarm(rt)?;
     super::balls::cells(rt)?;
     surface::composite_kernel(rt, format)?;
     super::scatter::prewarm(rt, format)?;
@@ -345,7 +348,6 @@ pub(super) fn render(
     let p = scene.p;
     let seed = kind.seed()
         ^ match kind {
-            Kind::Foam => p.f(72) as u32,
             Kind::World => p.f(104) as u32,
             Kind::Systems => p.f(30) as u32,
             Kind::Rain => p.f(22) as u32,
@@ -355,7 +357,7 @@ pub(super) fn render(
     let advance = match kind {
         Kind::World | Kind::Systems | Kind::Classic | Kind::ClassicLe => 0,
         Kind::Rain | Kind::Snow | Kind::Bubbles => 1,
-        Kind::Drizzle | Kind::Foam => 2,
+        Kind::Drizzle => 2,
         Kind::Mercury => 3,
         // Particle Playground: the others are drawn elsewhere.
         _ => 4,
@@ -442,7 +444,7 @@ pub(super) fn render(
         group(&rt.device, &layout, &entries)
     });
     // These emitters consume one inline birth interval per draw, including animated rates.
-    let group_size = if matches!(kind, Kind::Mercury | Kind::Playground | Kind::Foam) || old_last {
+    let group_size = if matches!(kind, Kind::Mercury | Kind::Playground) || old_last {
         1
     } else {
         usize::MAX
@@ -451,7 +453,6 @@ pub(super) fn render(
         .chunks(group_size)
         .flat_map(|group| emission::pages(group, room))
         .collect();
-    let old_last = old_last || (kind == Kind::Foam && p.popup(50) == 2);
     if old_last {
         pages.reverse();
     }
@@ -561,13 +562,6 @@ pub(super) fn render(
                 break;
             }
         }
-    }
-    if kind == Kind::Foam
-        && p.popup(2) == 2
-        && let Some(map) = maps.get(2).and_then(Option::as_ref)
-    {
-        let background = super::water::flow_background(target, p, input, map, roi)?;
-        return surface::composite(kind, target, scene, &background, &overlay);
     }
     surface::composite(kind, target, scene, input, &overlay)
 }

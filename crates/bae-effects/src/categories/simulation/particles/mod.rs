@@ -1,13 +1,17 @@
 //! GPU particle simulation and layer-driven surface effects.
 mod balls;
+mod bubbles;
 mod cards;
 mod catalog;
 mod caustics;
 mod custom;
 mod emission;
 mod engine;
+mod foam;
 pub(crate) mod glue;
+mod grey;
 mod hair;
+mod history;
 mod pieces;
 pub(crate) mod projection;
 pub(crate) use engine::{Engine, prewarm};
@@ -292,7 +296,6 @@ impl Effect for Simulation {
             Kind::ClassicLe => &[5, 6],
             Kind::World => &[4, 5],
             Kind::Mercury => &[6, 7],
-            Kind::Foam => &[14, 20],
             Kind::Systems | Kind::Drizzle => &[1, 2],
             Kind::Playground => &[103],
             _ => &[],
@@ -308,6 +311,7 @@ impl Effect for Simulation {
             Kind::Playground => &[101],
             Kind::Shatter => shatter::OVER_TIME,
             Kind::Wave => wave_world::OVER_TIME,
+            Kind::Foam => foam::OVER_TIME,
             _ => &[],
         }
     }
@@ -325,6 +329,7 @@ impl Effect for Simulation {
             // Every step of what it goes through.
             Kind::Shatter => return shatter::times(t),
             Kind::Wave => return wave_world::times(t),
+            Kind::Foam => return foam::times(t),
             _ => return Vec::new(),
         };
         let fps = p.frame_rate.as_f64();
@@ -553,7 +558,6 @@ impl<'a> Scene<'a> {
                 }
             }
             Kind::Mercury => [0.09 * (f(14) + f(15)) * layer; 2],
-            Kind::Foam => [0.044 * f(16) * layer * f(46) / f(48).max(0.1); 2],
             Kind::Playground => [2. * f(136).max(f(202)).max(f(231)); 2],
             _ => return u32::MAX,
         };
@@ -670,6 +674,12 @@ impl Simulation {
             let waves = &engine::Engine::get(&rt)?.waves;
             let ground = maps.first().and_then(Option::as_ref);
             return wave_world::render(target, &scene, &input, ground, out, waves);
+        }
+        if self.kind == Kind::Foam {
+            let rt = crate::gpu::runtime(target.gpu());
+            let foam = &engine::Engine::get(&rt)?.foam;
+            let maps = [0, 1, 2].map(|i| maps.get(i).and_then(Option::as_ref));
+            return foam::render(target, &scene, &input, maps, out, foam);
         }
         if self.kind == Kind::Shatter {
             let rt = crate::gpu::runtime(target.gpu());
