@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Have After Effects open and save copies of .aep files: aerender draws a frame of each and saves it.
+
+    tools/ae/aep_resave <folder for the copies> <file.aep>...
+
+For the checks of tools/ae/README.md that read back what After Effects saved. The After Effects that may be open is left
+alone (`aep_check --save-copy` needs it to itself). Takes 6 to 10 seconds a file, one after another; <file> is not
+changed. What it saved is kept in ~/Library/Caches/bae-aep-saved: a file with the same bytes is not given to it again. A file without a composition is left out: aerender has nothing to draw there.
+
+Prints a line for each file; exit code 1 if After Effects did not save one.
+"""
+import hashlib
+import os
+import shutil
+import signal
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+AERENDER = "/Applications/Adobe After Effects 2026/aerender"
+KEPT = os.path.expanduser("~/Library/Caches/bae-aep-saved")
+TIME_LIMIT = 180
+COMP = 4  # The kind of an item, as `idta` says.
+
+
+def chunks(data, start, end):
+    while start + 8 <= end:
+        size = struct.unpack(">I", data[start + 4 : start + 8])[0]
+        yield data[start : start + 4], start + 8, min(start + 8 + size, end)
+        start += 8 + size + (size & 1)
+
+
+def first_comp(data, start, end):
+    """The name of the first composition in the project."""
+    kind = name = None
+    for tag, at, to in chunks(data, start, end):
+        if tag == b"LIST" and data[at : at + 4] in (b"Fold", b"Item", b"Sfdr"):
+            found = first_comp(data, at + 4, to)
+            if found is not None:
+                return found
+        elif tag == b"idta":
+            kind = struct.unpack(">H", data[at : at + 2])[0]
+        elif tag == b"Utf8" and name is None:
+            name = data[at:to].decode()
+            if kind == COMP:
+                return name
+    return None
+
+
+def started(group):
+    """What runs of the process group `group`: only what this script started."""
+    rows = subprocess.run(["ps", "-axo", "pid=,pgid="], capture_output=True, text=True).stdout.splitlines()
+    return [int(pid) for pid, of in (row.split() for row in rows) if int(of) == group]
+
+
+def save_again(copy, comp, pictures):
+    """Whether aerender saved `copy`, and what it said."""
+    before = open(copy, "rb").read()
+    with tempfile.TemporaryFile("w+", errors="replace") as said:
+        run = subprocess.Popen(
+            [AERENDER, "-project", copy, "-comp", comp, "-s", "0", "-e", "0", "-OMtemplate", "Photoshop",
+             "-output", os.path.join(pictures, "[####].psd"), "-close", "SAVE_CHANGES", "-continueOnMissingFootage"],
+            stdout=said, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            run.wait(TIME_LIMIT)
+        except subprocess.TimeoutExpired:
+            pass
+        for pid in started(run.pid):
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        said.seek(0)
+        return open(copy, "rb").read() != before, said.read()
+
+
+def main():
+    if len(sys.argv) < 3 or sys.argv[1].startswith("-"):
+        sys.exit(__doc__.strip())
+    folder, files = sys.argv[1], sys.argv[2:]
+    os.makedirs(folder, exist_ok=True)
+    failed = 0
+    for file in files:
+        name, data = os.path.basename(file), open(file, "rb").read()
+        comp = first_comp(data, 12, len(data))
+        if comp is None:
+            print(f"{name}: no composition, left out")
+            continue
+        copy = os.path.abspath(os.path.join(folder, name))
+        if os.path.exists(copy) and os.path.samefile(copy, file):
+            sys.exit(f"{file} is in the folder for the copies")
+        kept = os.path.join(KEPT, hashlib.sha256(data).hexdigest()[:20] + ".aep")
+        if os.path.isfile(kept):
+            shutil.copyfile(kept, copy)
+            print(f"{name}: saved before")
+            continue
+        shutil.copyfile(file, copy)
+        there, begun = set(os.listdir(folder)), time.time()
+        with tempfile.TemporaryDirectory() as pictures:
+            saved, said = save_again(copy, comp, pictures)
+        # The folder of logs it makes next to the project ("x.aep Logs", in its own language).
+        for made in set(os.listdir(folder)) - there:
+            if made.startswith(name + " "):
+                shutil.rmtree(os.path.join(folder, made), ignore_errors=True)
+        print(f"{name}: {'saved' if saved else 'NOT saved'}, {time.time() - begun:.0f} s", flush=True)
+        if saved:
+            os.makedirs(KEPT, exist_ok=True)
+            shutil.copyfile(copy, kept)
+        else:
+            failed += 1
+            os.remove(copy)
+            print("    " + said.strip().replace("\n", "\n    "))
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()
