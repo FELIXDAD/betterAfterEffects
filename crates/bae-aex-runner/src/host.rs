@@ -258,6 +258,34 @@ struct HandleBlock {
     size: usize,
 }
 
+impl HandleBlock {
+    /// Its bytes (none have no address: [`into_data`]).
+    fn bytes(&self) -> &[u8] {
+        // SAFETY: the block holds `size` bytes.
+        unsafe { bytes_at(self.data, self.size) }
+    }
+
+    fn bytes_mut(&mut self) -> &mut [u8] {
+        if self.data.is_null() {
+            return &mut [];
+        }
+        // SAFETY: the block holds `size` bytes.
+        unsafe { std::slice::from_raw_parts_mut(self.data.cast::<u8>(), self.size) }
+    }
+}
+
+/// `size` bytes at `data`; none where that is null.
+///
+/// # Safety
+/// `data` is null or `size` readable bytes, for as long as they are used.
+pub(crate) unsafe fn bytes_at<'a>(data: *const c_void, size: usize) -> &'a [u8] {
+    if data.is_null() {
+        return &[];
+    }
+    // SAFETY: as the caller accepts.
+    unsafe { std::slice::from_raw_parts(data.cast::<u8>(), size) }
+}
+
 /// `size` zeroed bytes; `None` when there is no such room.
 fn zeroed(size: usize) -> Option<Box<[u8]>> {
     let mut data = Vec::new();
@@ -266,13 +294,30 @@ fn zeroed(size: usize) -> Option<Box<[u8]>> {
     Some(data.into_boxed_slice())
 }
 
+/// A handle's bytes; none have no address, as in AE (a plug-in may look at that).
+fn into_data(bytes: Box<[u8]>) -> *mut c_void {
+    if bytes.is_empty() {
+        return std::ptr::null_mut();
+    }
+    Box::into_raw(bytes).cast()
+}
+
+/// # Safety
+/// `data` and `size` are a block's, of [`into_data`], not used afterwards.
+unsafe fn free_data(data: *mut c_void, size: usize) {
+    if !data.is_null() {
+        // SAFETY: a boxed slice of that size, as the caller accepts.
+        drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(data.cast::<u8>(), size)) });
+    }
+}
+
 /// Null when there is no room for it.
 fn new_handle(size: usize) -> ae::PF_Handle {
     let Some(data) = zeroed(size) else {
         return std::ptr::null_mut();
     };
     let block = Box::new(HandleBlock {
-        data: Box::into_raw(data).cast(),
+        data: into_data(data),
         size,
     });
     Box::into_raw(block).cast()
@@ -291,8 +336,7 @@ pub(crate) fn handle_with(bytes: &[u8]) -> ae::PF_Handle {
     let h = new_handle(bytes.len());
     // SAFETY: a new handle of that size.
     if let Some(b) = unsafe { block(h) } {
-        // SAFETY: the handle holds `bytes.len()` bytes.
-        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), b.data.cast::<u8>(), bytes.len()) };
+        b.bytes_mut().copy_from_slice(bytes);
     }
     h
 }
@@ -307,10 +351,7 @@ pub(crate) unsafe fn dispose_handle(h: ae::PF_Handle) {
     // `size` bytes.
     unsafe {
         let b = Box::from_raw(h.cast::<HandleBlock>());
-        drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(
-            b.data.cast::<u8>(),
-            b.size,
-        )));
+        free_data(b.data, b.size);
     }
 }
 
@@ -344,15 +385,10 @@ unsafe extern "C" fn host_resize_handle(size: u64, h: *mut ae::PF_Handle) -> ae:
         return ae::PF_Err_OUT_OF_MEMORY as ae::PF_Err;
     };
     let keep = b.size.min(bytes.len());
-    // SAFETY: `b.data` holds `b.size` bytes, and its box is replaced below.
-    unsafe {
-        std::ptr::copy_nonoverlapping(b.data.cast::<u8>(), bytes.as_mut_ptr(), keep);
-        drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(
-            b.data.cast::<u8>(),
-            b.size,
-        )));
-    }
-    b.data = Box::into_raw(bytes).cast();
+    bytes[..keep].copy_from_slice(&b.bytes()[..keep]);
+    // SAFETY: its own data, which is replaced below.
+    unsafe { free_data(b.data, b.size) };
+    b.data = into_data(bytes);
     b.size = size as usize;
     ae::PF_Err_NONE as ae::PF_Err
 }
@@ -461,15 +497,15 @@ fn give_world(
     world: &mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
     const SIDES: std::ops::RangeInclusive<i32> = 1..=30000;
-    if !SIDES.contains(&width) || !SIDES.contains(&height) {
+    if ![ARGB32, ARGB64, ARGB128].contains(&format) {
         // SAFETY: all-zero is a valid PF_EffectWorld.
         *world = unsafe { std::mem::zeroed() };
-        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
+        return crate::gaps::refused(ae::A_Err_PARAMETER as ae::PF_Err);
     }
-    if ![ARGB32, ARGB64, ARGB128].contains(&format) {
+    if !SIDES.contains(&width) || !SIDES.contains(&height) {
         // SAFETY: as above.
         *world = unsafe { std::mem::zeroed() };
-        return crate::gaps::refused(ae::A_Err_PARAMETER as ae::PF_Err);
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     }
     make_world(width, height, format, world);
     ae::PF_Err_NONE as ae::PF_Err
@@ -2058,6 +2094,10 @@ unsafe extern "C" fn add_param(
     let mut def = unsafe { *def };
     // SAFETY: `effect_ref` is this command's `Call`.
     let call = unsafe { call(effect_ref) };
+    if call.frame.is_some() {
+        // Only while it sets its parameters up.
+        return crate::gaps::refused(ae::PF_Err_INVALID_CALLBACK as ae::PF_Err);
+    }
     // SAFETY: the member read is the one of the definition's type.
     let label = unsafe {
         match def.param_type {
@@ -5114,16 +5154,17 @@ unsafe extern "C" fn get_callback_addr(
         .find(|(id, _)| *id as ae::PF_CallbackID == which)
         .and_then(|(_, f)| *f);
     // SAFETY: the plug-in's out value.
-    match (found, unsafe { out.as_mut() }) {
-        (Some(f), Some(out)) => {
-            *out = f;
-            ae::PF_Err_NONE as ae::PF_Err
-        }
+    let mut out = unsafe { out.as_mut() };
+    if let Some(out) = &mut out {
+        **out = found.unwrap_or(std::ptr::null_mut());
+    }
+    match (found, out) {
+        (Some(_), Some(_)) => ae::PF_Err_NONE as ae::PF_Err,
         _ => {
             crate::gaps::once(crate::gaps::Key::Text(format!("callback {which}")), || {
                 format!("no utility callback {which}")
             });
-            crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err)
+            crate::gaps::refused(ae::PF_Err_INVALID_CALLBACK as ae::PF_Err)
         }
     }
 }
@@ -9507,6 +9548,9 @@ pub(crate) mod tests {
                     let err = suite_new_world(null, width, height, 1, format as _, &mut w);
                     assert_eq!(err, ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
                     assert!(w.data.is_null());
+                    // AE looks at the format first.
+                    let err = suite_new_world(null, width, height, 1, 7, &mut w);
+                    assert_eq!(err, ae::A_Err_PARAMETER as ae::PF_Err);
                 }
             }
         }
@@ -9705,6 +9749,22 @@ pub(crate) mod tests {
         assert_eq!(instance as isize, expected);
     }
 
+    /// A handle of nothing has no address, and grows and goes like others.
+    #[test]
+    fn a_handle_of_nothing_points_nowhere() {
+        let mut h = new_handle(0);
+        // SAFETY: a handle of ours.
+        unsafe {
+            assert!(!h.is_null() && host_lock_handle(h).is_null());
+            assert_eq!(host_resize_handle(8, &mut h), 0);
+            assert!(!host_lock_handle(h).is_null());
+            assert_eq!(host_resize_handle(0, &mut h), 0);
+            assert!(host_lock_handle(h).is_null());
+            assert_eq!(host_get_handle_size(h), 0);
+            dispose_handle(h);
+        }
+    }
+
     /// get_callback_addr gives the callback table's functions by id, and
     /// fails for ids that name none.
     #[test]
@@ -9731,9 +9791,13 @@ pub(crate) mod tests {
             get(ae::PF_Callback_ITERATE16_NO_MAX_THREADS as u32),
             (0, iterate16)
         );
-        let bad = crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
-        assert_eq!(get(ae::PF_Callback_NONE as u32).0, bad);
-        assert_eq!(get(ae::PF_Callback_OBSOLETE0 as u32).0, bad);
+        // (AE 26.2.1: this error, and no address.)
+        let none = (
+            ae::PF_Err_INVALID_CALLBACK as ae::PF_Err,
+            std::ptr::null_mut(),
+        );
+        assert_eq!(get(ae::PF_Callback_NONE as u32), none);
+        assert_eq!(get(-7_i32 as u32), none);
     }
 
     #[test]

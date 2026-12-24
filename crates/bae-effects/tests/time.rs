@@ -104,6 +104,68 @@ fn echo_and_time_displacement_sample_separate_frames() {
     assert_eq!(&displacement[48..52], &[0, 0, 255, 255]);
 }
 
+/// Echo draws many echoes in parts, each with the picture so far: they add up as if drawn
+/// at once, and as many as the slider goes to neither crash nor fill the GPU's memory.
+#[test]
+fn echo_draws_any_number_of_echoes() {
+    let Some(mut r) = renderer() else { return };
+    let red = |frame: i64| ((frame * 37).rem_euclid(256)) as f32 / 255.;
+    let frame = |t: Time| (t.as_seconds() * 30.).round() as i64;
+    let mut draw = |count: i64, start: f64, decay: f64, begins: f64| {
+        let scene = |time: Time| {
+            let mut comp = RenderComp::new(path("/comps/main"), 16, 8);
+            comp.time = time;
+            let mut layer = solid(CLIP, 16, [red(frame(time)), 0., 0., 1.]);
+            layer.time = time;
+            layer.in_point = Time::from_seconds(begins);
+            let values = vec![
+                (1, Value::Float(-1. / 30.)),
+                (2, Value::Int(count)),
+                (3, Value::Float(start)),
+                (4, Value::Float(decay)),
+            ];
+            layer.effects.push(effect("echo", "ADBE Echo", values));
+            comp.layers.push(layer);
+            comp
+        };
+        // In half floats 200 sums drift by some levels.
+        let request = RenderRequest {
+            format: bae_render::WorkFormat::Rgba32Float,
+            ..Default::default()
+        };
+        let comp = scene(Time::from_seconds(10.));
+        let frame = r.render_frame_with(&comp, &request, Some(&mut Frames(scene)));
+        r.read_rgba8(&frame.unwrap(), OutputAlpha::Premultiplied)
+            .unwrap()
+            .data
+    };
+    let mut most = Vec::new();
+    for (count, start, decay) in [
+        (20_i64, 0.02, 0.98_f64),
+        (64, 0.01, 0.99),
+        (200, 0.005, 0.995),
+    ] {
+        let (mut sum, mut there) = (0., 0.);
+        for i in 0..=count {
+            let gain = start * decay.powi(i as i32);
+            sum += f64::from(red(300 - i)) * gain;
+            there += gain * (1. - there);
+        }
+        let got = draw(count, start, decay, 0.);
+        most.push(bae_render::testing::last_frame_plan().expected);
+        let want = [sum.min(there), there].map(|v| (v * 255.).round() as u8);
+        assert!(
+            got[0].abs_diff(want[0]) <= 1 && got[3].abs_diff(want[1]) <= 1,
+            "{count}: {:?}, not {want:?}",
+            &got[..4]
+        );
+    }
+    // 200 take no more memory at once than 64.
+    assert!(most[2] < most[1] * 3 / 2, "{most:?}");
+    // The layer begins half a second before; the rest of the echoes are of nothing.
+    assert_eq!(draw(30000, 0.02, 1., 9.5), draw(15, 0.02, 1., 9.5));
+}
+
 /// Smoothing takes in the frames around, but not those of another scene, with
 /// Scene Detect or without, as in After Effects 26.2.1 (a frame counts the less
 /// the further its levels are off).
