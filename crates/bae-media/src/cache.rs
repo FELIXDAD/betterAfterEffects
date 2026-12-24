@@ -72,10 +72,18 @@ struct Entry {
 
 /// What the frame a renderer draws reads: stays until that thread draws another.
 struct Need {
-    by: ThreadId,
+    by: By,
     at: Instant,
-    keys: HashSet<FrameKey>,
-    bytes: u64,
+    /// With their bytes.
+    keys: HashMap<FrameKey, u64>,
+}
+
+/// Who needs frames.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum By {
+    Renderer(ThreadId),
+    /// The shot that plays next.
+    Ahead,
 }
 
 /// A renderer that drew nothing for so long gives way to others.
@@ -96,6 +104,8 @@ struct Inner {
     own: u64,
     budget: u64,
     needs: Vec<Need>,
+    /// Bytes of all that is needed, there or not.
+    needed: u64,
     hits: u64,
     misses: u64,
 }
@@ -120,17 +130,19 @@ impl Inner {
     }
 
     fn is_needed(&self, key: &FrameKey) -> bool {
-        self.needs.iter().any(|need| need.keys.contains(key))
+        self.needs.iter().any(|need| need.keys.contains_key(key))
     }
 
-    /// Bytes of all that is needed, there or not.
-    fn needed(&self) -> u64 {
-        self.needs.iter().map(|need| need.bytes).sum()
+    /// Drops the needs that are not to `stay`.
+    fn keep_needs(&mut self, stay: impl Fn(&Need) -> bool) {
+        self.needs.retain(stay);
+        let all: HashMap<&FrameKey, &u64> = self.needs.iter().flat_map(|n| &n.keys).collect();
+        self.needed = all.into_values().sum();
     }
 
     /// The room for what is not needed.
     fn spare(&self) -> u64 {
-        self.budget.saturating_sub(self.needed())
+        self.budget.saturating_sub(self.needed)
     }
 
     /// Drops what is not needed until that takes `spare` bytes at most and
@@ -138,7 +150,9 @@ impl Inner {
     /// least recently used.
     fn evict_to(&mut self, spare: u64, most: u64) {
         let here = |key: &FrameKey| self.entries.get(key).map_or(0, |e| e.frame.byte_size());
-        let keys: HashSet<&FrameKey> = self.needs.iter().flat_map(|need| &need.keys).collect();
+        let keys: HashSet<&FrameKey> = (self.needs.iter())
+            .flat_map(|need| need.keys.keys())
+            .collect();
         let mut loose = self.bytes - keys.into_iter().map(here).sum::<u64>();
         for passed in [true, false] {
             if loose <= spare && self.bytes <= most {
@@ -246,34 +260,46 @@ impl FrameCache {
         frames: impl IntoIterator<Item = (FrameKey, u64)>,
         most: Option<u64>,
     ) -> HashSet<FrameKey> {
+        self.needed_by(By::Renderer(std::thread::current().id()), frames, most)
+    }
+
+    /// [`Self::needs`] of the shot that plays next: its pictures stay beside those of
+    /// the frames drawn meanwhile, where there is room for both.
+    pub(crate) fn needs_ahead(
+        &self,
+        frames: impl IntoIterator<Item = (FrameKey, u64)>,
+        most: Option<u64>,
+    ) -> HashSet<FrameKey> {
+        self.needed_by(By::Ahead, frames, most)
+    }
+
+    fn needed_by(
+        &self,
+        by: By,
+        frames: impl IntoIterator<Item = (FrameKey, u64)>,
+        most: Option<u64>,
+    ) -> HashSet<FrameKey> {
         let mut inner = self.inner.lock();
-        let (by, now) = (std::thread::current().id(), Instant::now());
-        inner
-            .needs
-            .retain(|need| need.by != by && now - need.at < RESTED);
+        let now = Instant::now();
+        inner.keep_needs(|need| need.by != by && now - need.at < RESTED);
         let most = most.unwrap_or(4 * inner.own).min(self.most).max(inner.own);
-        let mut left = most.saturating_sub(inner.needed());
-        let mut need = Need {
-            by,
-            at: now,
-            keys: HashSet::new(),
-            bytes: 0,
-        };
+        let mut left = most.saturating_sub(inner.needed);
+        let mut keys = HashMap::new();
         let mut others = HashSet::new();
         for (key, bytes) in frames {
-            if inner.is_needed(&key) || need.keys.contains(&key) {
-                continue;
-            }
-            if bytes <= left {
+            if inner.is_needed(&key) || keys.contains_key(&key) {
+                // (Whoever has it, too, may let go of it first.)
+                keys.insert(key, bytes);
+            } else if bytes <= left {
                 left -= bytes;
-                need.bytes += bytes;
-                need.keys.insert(key);
+                keys.insert(key, bytes);
             } else {
                 others.insert(key);
             }
         }
-        inner.needs.push(need);
-        inner.budget = (inner.needed() + inner.own / AHEAD_SHARE).clamp(inner.own, most);
+        inner.needs.push(Need { by, at: now, keys });
+        inner.keep_needs(|_| true);
+        inner.budget = (inner.needed + inner.own / AHEAD_SHARE).clamp(inner.own, most);
         inner.evict();
         others
     }
@@ -282,8 +308,8 @@ impl FrameCache {
     /// their frames, and another program wants the card's memory.
     pub(crate) fn release(&self, rested: Duration) {
         let mut inner = self.inner.lock();
-        inner.needs.retain(|need| need.at.elapsed() < rested);
-        inner.budget = (inner.needed() + inner.own / AHEAD_SHARE).max(inner.own);
+        inner.keep_needs(|need| need.at.elapsed() < rested);
+        inner.budget = (inner.needed + inner.own / AHEAD_SHARE).max(inner.own);
         inner.evict();
     }
 
@@ -352,8 +378,8 @@ impl FrameCache {
     pub fn set_budget(&self, budget_bytes: u64) {
         let mut inner = self.inner.lock();
         inner.own = budget_bytes;
-        inner.needs.retain(|need| need.at.elapsed() < RESTED);
-        inner.budget = (inner.needed() + budget_bytes / AHEAD_SHARE).max(budget_bytes);
+        inner.keep_needs(|need| need.at.elapsed() < RESTED);
+        inner.budget = (inner.needed + budget_bytes / AHEAD_SHARE).max(budget_bytes);
         inner.evict();
     }
 
@@ -364,7 +390,7 @@ impl FrameCache {
             frames: inner.entries.len(),
             bytes: inner.bytes,
             budget: inner.budget,
-            needed: inner.needed(),
+            needed: inner.needed,
             hits: inner.hits,
             misses: inner.misses,
         }

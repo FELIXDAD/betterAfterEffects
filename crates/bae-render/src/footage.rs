@@ -309,16 +309,7 @@ mod imp {
                 gpu,
                 path: path.to_path_buf(),
                 open,
-                request: FrameRequest {
-                    alpha_override: color.alpha.map(|a| match a {
-                        crate::input::FootageAlpha::Ignore => AlphaMode::Ignore,
-                        crate::input::FootageAlpha::Straight => AlphaMode::Straight,
-                        crate::input::FootageAlpha::Premultiplied => AlphaMode::Premultiplied,
-                    }),
-                    invert_alpha: color.invert_alpha,
-                    matte: color.matte,
-                    ..FrameRequest::new(0)
-                },
+                request: request_of(&color),
                 bars: std::sync::OnceLock::new(),
                 color_hash: rustc_hash::FxBuildHasher.hash_one((&color, clips)),
                 color,
@@ -563,6 +554,32 @@ mod imp {
         }
     }
 
+    /// How a frame of footage of this interpretation is delivered.
+    fn request_of(color: &FootageColor) -> FrameRequest {
+        FrameRequest {
+            alpha_override: color.alpha.map(|a| match a {
+                crate::input::FootageAlpha::Ignore => AlphaMode::Ignore,
+                crate::input::FootageAlpha::Straight => AlphaMode::Straight,
+                crate::input::FootageAlpha::Premultiplied => AlphaMode::Premultiplied,
+            }),
+            invert_alpha: color.invert_alpha,
+            matte: color.matte,
+            ..FrameRequest::new(0)
+        }
+    }
+
+    /// The footage `comp` shows and the comps in it.
+    fn shown<'a>(comp: &'a crate::RenderComp, found: &mut Vec<&'a crate::input::FootageRef>) {
+        use crate::LayerContent::{Comp, Footage};
+        for layer in comp.layers.iter().filter(|l| l.visible && l.active) {
+            match &layer.content {
+                Footage(footage) => found.push(footage),
+                Comp(inner) => shown(inner, found),
+                _ => {}
+            }
+        }
+    }
+
     fn options_of(footage: &crate::input::FootageRef) -> OpenOptions {
         open_options(
             footage.sequence,
@@ -665,6 +682,23 @@ mod imp {
         pub fn set_library(&mut self, library: Arc<MediaLibrary>) {
             self.library = library;
             self.sources.clear();
+        }
+
+        /// `comp` shows within a second of playback.
+        pub fn ahead(&self, comp: &crate::RenderComp) {
+            let mut footage = Vec::new();
+            shown(comp, &mut footage);
+            let mut pictures = Vec::with_capacity(footage.len());
+            for footage in footage {
+                if let Some(file) = &footage.file {
+                    let request = request_of(&footage.color);
+                    let picture = (file.clone(), options_of(footage), request);
+                    if !pictures.contains(&picture) {
+                        pictures.push(picture);
+                    }
+                }
+            }
+            self.library.prepare_pictures(&self.gpu, pictures);
         }
 
         /// The status worker already closed the changed files in the shared library.

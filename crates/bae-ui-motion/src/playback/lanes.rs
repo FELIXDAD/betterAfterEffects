@@ -288,6 +288,28 @@ impl Evaluate {
         })
     }
 
+    /// Has the pictures of the next second made ready ([`Demand::soon`]): a shot that
+    /// begins with many held playback up until they were all decoded. Each of those
+    /// times is looked at once, by whichever lane comes to it first.
+    fn look_ahead(&mut self, stage: &Stage, soon: &[Time], shared: &Shared) {
+        for &time in soon {
+            let mark = (self.scene.key.revision, time);
+            {
+                let mut looked = shared.looked.lock().unwrap();
+                if looked.contains(&mark) {
+                    continue;
+                }
+                looked.push_back(mark);
+                if looked.len() > 8 {
+                    looked.pop_front();
+                }
+            }
+            if let Ok((_, comp, _)) = self.evaluate(stage, time) {
+                self.engine.renderer.footage_ahead(&comp);
+            }
+        }
+    }
+
     /// `soon`: [`Demand::soon`] of the frame.
     fn plan(
         &mut self,
@@ -614,9 +636,13 @@ fn run_lane(
             let knew = knows.load(Ordering::Relaxed) == comp;
             let local = local.get_or_insert_with(|| Evaluate::new(scene.clone(), gpu.clone()));
             local.retarget(&scene);
+            let (stage, soon) = (
+                version.stage.clone(),
+                shared.state.lock().unwrap().soon(time),
+            );
             let prepared = local.frame(version, epoch, time, stride).and_then(|job| {
                 // Superseded meanwhile: no graph for it.
-                let soon = shared.state.lock().unwrap().soon(time);
+                let soon = soon.clone();
                 wanted().then(|| local.plan(job, disk, soon)).transpose()
             });
             knows.store(comp, Ordering::Relaxed);
@@ -635,6 +661,7 @@ fn run_lane(
                         started.elapsed().as_secs_f64() * 1e3
                     );
                     let _ = result.send(planned);
+                    local.look_ahead(&stage, &soon, shared);
                 }
                 Ok(None) => {}
                 Err(error) => failed(shared, epoch, &scene, time, &error),

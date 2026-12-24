@@ -1113,6 +1113,8 @@ impl Mailbox {
 struct Shared {
     state: Mutex<Mailbox>,
     changed: Condvar,
+    /// The later times looked at for the pictures they show ([`lanes`]), the last few.
+    looked: Mutex<VecDeque<(u64, Time)>>,
     /// Project versions restored for evaluation (tests count them).
     restored: std::sync::atomic::AtomicU64,
     /// Frames kept through an edit and shown again without drawing.

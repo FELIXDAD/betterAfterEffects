@@ -1161,9 +1161,18 @@ impl DecodeQueue {
     }
 }
 
+/// Pictures to have ready before their frame is drawn
+/// ([`MediaLibrary::prepare_pictures`]).
+#[derive(Default)]
+struct Ahead {
+    list: Vec<(PathBuf, OpenOptions, FrameRequest)>,
+    running: bool,
+}
+
 /// Opened footage shared by everyone who draws frames.
 pub struct MediaLibrary {
     queue: Arc<DecodeQueue>,
+    ahead: Mutex<Ahead>,
     formats: MediaFormats,
     cache: Arc<FrameCache>,
     open_limit: usize,
@@ -1211,6 +1220,7 @@ impl MediaLibrary {
         crate::memory::watch();
         MediaLibrary {
             queue: Default::default(),
+            ahead: Default::default(),
             scale: CacheScale::new(&cache),
             formats,
             cache,
@@ -1832,6 +1842,81 @@ impl MediaLibrary {
                 .collect()
         };
         self.queue.submit(self, jobs, playback);
+    }
+
+    /// `pictures` show within a second of playback: opens their files and decodes the
+    /// still ones, in the background, so that the frame a shot of many begins with does
+    /// not wait for them. Takes the place of those of an earlier call that it did not
+    /// come to.
+    pub fn prepare_pictures(
+        self: &Arc<Self>,
+        gpu: &Arc<MediaGpu>,
+        pictures: Vec<(PathBuf, OpenOptions, FrameRequest)>,
+    ) {
+        let mut ahead = self.ahead.lock();
+        ahead.list = pictures;
+        if ahead.running || ahead.list.is_empty() {
+            return;
+        }
+        let (library, gpu) = (Arc::downgrade(self), gpu.clone());
+        let spawned = std::thread::Builder::new()
+            .name("bae-pictures-ahead".into())
+            .spawn(move || {
+                while let Some(library) = library.upgrade() {
+                    let list = {
+                        let mut ahead = library.ahead.lock();
+                        ahead.running = !ahead.list.is_empty();
+                        if !ahead.running {
+                            return;
+                        }
+                        std::mem::take(&mut ahead.list)
+                    };
+                    library.have_ready(&gpu, list);
+                }
+            });
+        ahead.running = spawned.is_ok();
+    }
+
+    fn have_ready(&self, gpu: &MediaGpu, list: Vec<(PathBuf, OpenOptions, FrameRequest)>) {
+        // (An error comes again with the frame itself.)
+        let pictures: Vec<_> = (list.into_iter())
+            .filter_map(|(path, options, request)| {
+                let file = self.file(&path, &options).ok()?;
+                let still = file.info.kind == MediaKind::Still;
+                let request = FrameRequest {
+                    index: 0,
+                    ..request
+                };
+                let key = FrameKey::new(file.id, &request);
+                still.then_some((path, options, request, file, key))
+            })
+            .collect();
+        let sizes = pictures
+            .iter()
+            .map(|(.., r, f, key)| (*key, f.frame_bytes(r)));
+        let room = crate::memory::room_for_pictures(self.cache.stats().bytes, gpu.uploads().0);
+        let others = self.cache.needs_ahead(sizes, room);
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let decode = || {
+            while let Some((path, options, request, file, key)) =
+                pictures.get(next.fetch_add(1, Ordering::Relaxed))
+            {
+                if others.contains(key) || self.cache.contains(key) {
+                    continue;
+                }
+                if let Ok(Some((session, _))) = self.session(file, path, options, 0, Pick::Any) {
+                    let _ = decode(&session, &self.cache, *key, request, gpu);
+                }
+            }
+        };
+        // The frames that play meanwhile need the processor, too.
+        let cores = std::thread::available_parallelism().map_or(1, usize::from);
+        std::thread::scope(|s| {
+            for _ in 1..(cores / 4).clamp(1, 4) {
+                s.spawn(decode);
+            }
+            decode();
+        });
     }
 
     /// [`Self::frame_at`] for playback: when the frames are asked for in
