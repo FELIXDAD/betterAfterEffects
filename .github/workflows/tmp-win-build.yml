@@ -1,0 +1,30 @@
+name: tmp win build
+on: { push: { branches: ['tmp/win-build-*'] } }
+permissions: { contents: write }
+env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: 0, CARGO_PROFILE_TEST_DEBUG: line-tables-only, CARGO_PROFILE_DEV_DEBUG: line-tables-only }
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 150
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: say that it runs
+        run: |
+          cat > ../put.sh <<'P'
+          git config user.name tmp; git config user.email tmp@users.noreply.github.com
+          o=$(git hash-object -w --no-filters "$1"); t=$(printf '100644 blob %s\tresult.txt\n' "$o" | git mktree)
+          git push -q -f origin "$(git commit-tree "$t" -m result):refs/heads/tmp/result-pmac5"
+          P
+          echo running > ../r.txt; bash ../put.sh ../r.txt
+      - run: rustup toolchain install || rustup show; rustup component add clippy
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: tmp-mac-test, save-if: true }
+      - run: |
+          set -o pipefail
+          cargo test --locked --no-fail-fast -p bae-text -p bae-effects --test gpu --test transition --test text -- --nocapture 2>&1 | tee ../all.txt
+      - if: always()
+        run: |
+          touch ../all.txt
+          { echo "finished ${{ job.status }}"; awk '/^failures:|panicked/{n=6} n-->0' ../all.txt | cut -c1-500 | head -60; awk '/panicked/{n=3} n-->0 || /error(\[|:)|-->|test result|FAILED|left:|right:|DBG|^test .*(ok|FAILED)$/' ../all.txt | cut -c1-400 | head -100; echo "-- end"; tail -5 ../all.txt | cut -c1-300; } > ../r.txt
+          bash ../put.sh ../r.txt
