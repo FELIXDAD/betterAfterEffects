@@ -2962,6 +2962,9 @@ struct RamGovernor {
     more_since: Option<Instant>,
     /// The cache stopped growing: the reserve is all that is free.
     full: bool,
+    /// The budget it had when it stopped, and since when more than the reserve is
+    /// free again.
+    stopped: Option<(u64, Option<Instant>)>,
 }
 
 impl RamGovernor {
@@ -2974,6 +2977,7 @@ impl RamGovernor {
             shrunk: None,
             more_since: None,
             full: false,
+            stopped: None,
         }
     }
 
@@ -3002,10 +3006,23 @@ impl RamGovernor {
         let full = short || sample.available.is_some_and(|free| free < reserve);
         // Once, not every time: what is cached goes down with every edit.
         if full && !self.full {
-            kept = kept.min(sample.cached.max(target));
-            self.budget = Some(kept);
+            let less = kept.min(sample.cached.max(target));
+            // (Not when it stops for the second time before that is over.)
+            let before = self.stopped.map_or(kept, |(before, _)| before);
+            (self.stopped, self.budget) = (Some((before, None)), Some(less));
+            kept = less;
         }
         self.full = full;
+        // Once there is more again it may grow as far as before, be it less than a tenth:
+        // a loop of which a few frames are missing draws many of them again.
+        if let Some((before, free)) = self.stopped {
+            let free = (!full).then(|| free.unwrap_or(now));
+            self.stopped = (kept < before).then_some((before, free));
+            if free.is_some_and(|t| now.saturating_duration_since(t) >= GROW_AFTER) {
+                kept = kept.max(before.min(target));
+                (self.stopped, self.budget) = (None, Some(kept));
+            }
+        }
         kept
     }
 
@@ -3403,6 +3420,35 @@ mod tests {
         assert!(least >= gib, "{least}");
         let (budgets, _, _) = play(11 * gib / 2, 25);
         assert_eq!(budgets[24], 4 * gib, "{budgets:?}");
+    }
+
+    /// The memory was short for a moment when 94 of a loop's 100 frames were cached: the
+    /// other six fit two seconds later, not only once a tenth more would.
+    #[test]
+    fn a_moment_without_memory_does_not_stop_the_cache_for_good() {
+        use bae_platform::memory::Pressure::Normal;
+        let (gib, mib) = (1u64 << 30, 1u64 << 20);
+        let start = std::time::Instant::now();
+        let mut g = super::RamGovernor::new();
+        let mut budget = |ms: u64, cached: u64, available: u64| {
+            let sample = super::MemorySample {
+                cached: cached * mib,
+                other_resident: Some(700 * mib),
+                available: Some(available * mib),
+            };
+            let now = start + Duration::from_millis(ms);
+            g.allowed((3, false), Some(16 * gib), sample, Normal, now) / mib
+        };
+        assert_eq!(budget(0, 0, 5700), 3584);
+        assert_eq!(budget(1000, 2974, 2000), 2974);
+        assert_eq!(budget(1100, 2974, 2300), 2974);
+        // Once more, and then no more.
+        assert_eq!(budget(2000, 2974, 2000), 2974);
+        assert_eq!(budget(2100, 2974, 2500), 2974);
+        assert_eq!(budget(4000, 2974, 2600), 2974);
+        assert_eq!(budget(4100, 2974, 2600), 3328);
+        // Not beyond what the memory allows.
+        assert_eq!(budget(6100, 3300, 2300), 3328);
     }
 
     /// The rest of BAE grew by 1.1 GB while the cache filled (measured on a Mac with
