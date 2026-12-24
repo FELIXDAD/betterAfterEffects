@@ -4933,9 +4933,16 @@ impl Builder<'_, '_> {
             ..frame.params(&effects[i].1)
         };
         let (mut ink, mut ends) = (ink, None);
+        let mut input = rois[0];
         for (i, (effect, _)) in effects.iter().enumerate() {
             let Some(from) = ink else { break };
             ink = effect.ink_output(&params(i), from);
+            if ink.is_none() {
+                // It goes by where its input ends (one that repeats its edges, one that
+                // wraps around): that is not cut then.
+                rois[i] = input;
+            }
+            input = rois[i + 1];
             if let Some(to) = &mut ink {
                 let all = rois[i + 1];
                 *to = to.intersect(&all);
