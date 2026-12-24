@@ -5873,6 +5873,9 @@ impl Builder<'_, '_> {
         };
         let mut visiting = drawing.visiting;
         let outer = self.until.replace((effect.clone(), None));
+        // (Where the layer is then makes the picture of this time's no larger. What else
+        // planning changes on the way it puts back itself.)
+        let reach = self.reach;
         let planned = self.plan_layer(
             &then,
             index,
@@ -5883,6 +5886,7 @@ impl Builder<'_, '_> {
             drawing.pass,
         );
         let until = std::mem::replace(&mut self.until, outer);
+        self.reach = reach;
         planned?;
         Ok(Some(until.and_then(|(_, gets)| gets)))
     }
