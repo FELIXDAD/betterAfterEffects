@@ -35,6 +35,7 @@
     try { app.project.workingSpace = ""; } catch (ignored) {}
     // A new project keeps what the last script chose.
     try { app.project.linearizeWorkingSpace = false; } catch (ignored) {}
+    try { app.project.gpuAccelType = GpuAccelType.METAL; } catch (ignored) {}
 
     var footage = {};
     function input(name) {

@@ -9,8 +9,6 @@
 //! unknown attributes, so nothing is lost going back to AE). Popup menus use
 //! AE's 1-based menu values ([`Conv::Menu`]).
 
-use std::collections::BTreeMap;
-
 pub mod mesh;
 
 use bae_model::{AttrSpec, BezierPath, FeatherPoint, Time, Value};
@@ -2068,7 +2066,7 @@ pub(crate) fn is_index_range(prim_type: &str, path: &[crate::names::Segment]) ->
 /// (AE: Roughen) and Wiggle Transform (Wiggler) share the names of their
 /// Correlation, phases and seed; interchange files of older export scripts
 /// name both otherwise.
-pub(crate) fn shape_operator(attrs: &mut BTreeMap<String, AttrSpec>) {
+pub(crate) fn shape_operator(attrs: &mut bae_model::AttrMap) {
     let name = attrs.get("match_name").and_then(|a| a.value.as_ref());
     let token = match name.and_then(Value::as_str) {
         Some("ADBE Vector Filter - Roughen") => "wiggle_paths",
@@ -2082,7 +2080,7 @@ pub(crate) fn shape_operator(attrs: &mut BTreeMap<String, AttrSpec>) {
     if token == "wiggle_transform" {
         for shared in ["correlation", "temporal_phase", "spatial_phase", "seed"] {
             if let Some(a) = attrs.remove(&format!("wiggle_paths:{shared}")) {
-                attrs.insert(format!("wiggle_transform:{shared}"), a);
+                attrs.insert(format!("wiggle_transform:{shared}").into(), a);
             }
         }
     }
@@ -2115,21 +2113,21 @@ impl Layout {
 
 /// An imported Range Selector in Units: Index takes its range from AE's
 /// Index Start / End / Offset.
-pub fn index_range(attrs: &mut BTreeMap<String, AttrSpec>) {
+pub fn index_range(attrs: &mut bae_model::AttrMap) {
     let units = attrs.get("units").and_then(|a| a.value.as_ref());
     if units.and_then(Value::as_str) != Some("index") {
         return;
     }
     for m in &INDEX_RANGE {
         if let Some(a) = attrs.remove(&crate::names::encode_names(m.ae)) {
-            attrs.insert(m.attr.to_owned(), a);
+            attrs.insert(m.attr.to_owned().into(), a);
         }
     }
 }
 
 /// A text selector's `selector_type` by its AE matchName, as an attribute
 /// (a Range Selector's is the default).
-pub fn selector_type(attrs: &BTreeMap<String, AttrSpec>) -> Option<AttrSpec> {
+pub fn selector_type(attrs: &bae_model::AttrMap) -> Option<AttrSpec> {
     let kind = match attrs.get("match_name")?.value.as_ref()?.as_str()? {
         "ADBE Text Wiggly Selector" => "wiggly",
         "ADBE Text Expressible Selector" => "expression",
@@ -2263,6 +2261,7 @@ pub static SETTINGS: &[SettingMap] = &[
         ],
     },
     s("Mask", "ae:rotoBezier", "roto_bezier"),
+    s("Path", "ae:rotoBezier", "roto_bezier"),
     // Layer › Mask › Motion Blur and Feather Falloff (the same tokens).
     s("Mask", "ae:maskMotionBlur", "motion_blur"),
     s("Mask", "ae:maskFeatherFalloff", "feather_falloff"),
@@ -2308,6 +2307,8 @@ impl SettingMap {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
     use crate::names::{Segment, decode};
 

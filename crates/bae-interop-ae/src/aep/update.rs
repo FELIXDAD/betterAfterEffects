@@ -173,6 +173,12 @@ fn controllers_as_theirs(out: &mut [u8], files: Files<'_>) {
 /// Shapes drawn in BAE 0.2.0 are without a switch AE draws none without.
 /// The paragraphs of a text are one in it ([`crate::aep_text::with_paragraphs`]).
 /// The footage has a solid's colors until 0.2.1 ([`footage_colors::mended`]).
+/// Until 0.2.2 the sliders of AE's obsolete effects are of a kind AE does not
+/// have them in, for which it resets the effect
+/// ([`super::write::with_aes_kind`]), and an effect's data can be empty: AE
+/// ends at Colorama's. A light does not look at its point of interest, as it
+/// does in BAE, and a layer parameter that starts on the effect's own layer is
+/// without it: AE has none then ([`with_its_layers`]).
 /// `None` when there is nothing to mend, as in every file of AE's.
 pub fn mended(file: &[u8]) -> Option<Vec<u8>> {
     let chunks = body(file).ok()?;
@@ -230,6 +236,8 @@ fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize, defines:
     let (mut at, mut mended, mut name) = (0, false, &[][..]);
     // The text last written to `out`: AE knows it by the numbers after it.
     let mut text = 0..0;
+    // Where the last name (`tdmn`) is in `out`.
+    let mut named = 0;
     while depth < 64
         && let Some(len) = Fields(raw).u32(at + 4)
         && let start = at + 8
@@ -248,6 +256,12 @@ fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize, defines:
             let size = (whole.len() + 4) as u32;
             out[from + 4..from + 8].copy_from_slice(&size.to_be_bytes());
             mended = true;
+        } else if id == b"LIST" && data.strip_prefix(b"aRbs").is_some_and(has_no_data) {
+            // Without its value AE has a new effect's.
+            out.truncate(named);
+            mended = true;
+            at = end;
+            continue;
         } else if id == b"LIST" && data.get(..4).is_some_and(|kind| kind != b"btdk") {
             let (kind, inside) = data.split_at(4);
             out.extend_from_slice(kind);
@@ -258,6 +272,9 @@ fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize, defines:
             let defines = defines || kind == b"EfDf";
             if kind == b"sspc" {
                 let whole = (!defines).then(|| with_its_data(name, inside)).flatten();
+                mended |= whole.is_some();
+                let inside = whole.as_deref().unwrap_or(inside);
+                let whole = (!defines).then(|| with_its_layers(inside)).flatten();
                 mended |= whole.is_some();
                 let inside = whole.as_deref().unwrap_or(inside);
                 mended |= mend(inside, out, &sliders_of(inside), depth + 1, defines);
@@ -287,10 +304,21 @@ fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize, defines:
         } else {
             out.extend_from_slice(data);
             if id == b"tdmn" {
-                name = data;
+                (name, named) = (data, from);
+            }
+            if id == b"pard"
+                && let Some(own) =
+                    super::write::with_aes_kind(&Fields(name).cstr(0, name.len()), data)
+            {
+                out[from + 8..].copy_from_slice(&own);
+                mended = true;
             }
             if id == b"ldta" && super::write::always_continuous(data) && data[39] & 0x80 == 0 {
                 out[from + 8 + 39] |= 0x80;
+                mended = true;
+            }
+            if id == b"ldta" && super::write::light_not_aimed(data) {
+                out[from + 8 + 38] |= 0b0100_0100;
                 mended = true;
             }
             let head = Fields(data);
@@ -361,6 +389,79 @@ fn with_its_data(name: &[u8], sspc: &[u8]) -> Option<Vec<u8>> {
     let (before, rest) = sspc.split_at_checked(after?)?;
     let len = (state.len() as u32).to_be_bytes();
     Some([before, b"sdat", &len, &state, rest].concat())
+}
+
+/// The chunks of `raw`: where each begins and ends, its id and what is in it.
+fn pieces(raw: &[u8]) -> impl Iterator<Item = (std::ops::Range<usize>, &[u8], &[u8])> {
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        let len = Fields(raw).u32(at + 4)? as usize;
+        let data = raw.get(at + 8..(at + 8).checked_add(len)?)?;
+        let from = at;
+        at = (at + 8 + len.checked_next_multiple_of(2)?).min(raw.len());
+        Some((from..at, &raw[from..from + 4], data))
+    })
+}
+
+/// An effect (`sspc`) with the layer parameters it lacks whose definition starts them on
+/// the effect's own layer, each in its place; `None`: it lacks none, as in AE's files.
+fn with_its_layers(sspc: &[u8]) -> Option<Vec<u8>> {
+    let list = |kind: &[u8; 4]| {
+        let of_kind = |(_, id, data): &(_, &[u8], &[u8])| *id == b"LIST" && data.starts_with(kind);
+        pieces(sspc).find(of_kind)
+    };
+    let (_, _, part) = list(b"parT")?;
+    let (values, _, _) = list(b"tdgp")?;
+    let text = |name: &[u8]| Fields(name).cstr(0, name.len());
+    // The parameters in order, and whether each starts on the effect's own layer.
+    let mut order: Vec<(String, bool)> = Vec::new();
+    for (_, id, data) in pieces(&part[4..]) {
+        match (id, order.last_mut()) {
+            (b"tdmn", _) => order.push((text(data), false)),
+            (b"pard", Some((_, own))) => {
+                let on = Fields(data).u32(128) == Some(bae_model::effect::OWN_LAYER as u32);
+                *own = on && data.get(15) == Some(&0);
+            }
+            _ => {}
+        }
+    }
+    let group = &sspc[values.start + 12..values.end];
+    let (mut there, mut first, mut name) = (Vec::new(), None, String::new());
+    for (place, id, data) in pieces(group) {
+        if id == b"tdmn" {
+            name = text(data);
+            there.push((place.start, name.clone()));
+        } else if name.ends_with("-0000") {
+            first = first.or_else(|| data.strip_prefix(b"tdbs"));
+        }
+    }
+    let index = |name: &str| order.iter().position(|(n, _)| n == name);
+    let mut out = Vec::new();
+    let mut at = 0;
+    for (i, (name, own)) in order.iter().enumerate() {
+        if !own || name.ends_with("-0000") || there.iter().any(|(_, n)| n == name) {
+            continue;
+        }
+        let next = there.iter().find(|(_, n)| index(n).is_some_and(|n| n > i));
+        let place = next.map(|(place, _)| *place)?;
+        out.extend_from_slice(&group[at..place]);
+        out.extend(super::write::on_own_layer(name, first?)?);
+        at = place;
+    }
+    if out.is_empty() {
+        return None;
+    }
+    out.extend_from_slice(&group[at..]);
+    let size = (out.len() as u32 + 4).to_be_bytes();
+    let (before, after) = (&sspc[..values.start], &sspc[values.end..]);
+    Some([before, b"LIST", &size, b"tdgp", &out, after].concat())
+}
+
+/// Whether the one value of an effect's data (`aRbs`) has nothing in it.
+fn has_no_data(list: &[u8]) -> bool {
+    let chunks = parse_chunks(list, 0).unwrap_or_default();
+    let mut values = chunks.iter().filter(|c| c.is(b"aRbp"));
+    values.next().is_some_and(|c| c.data.is_empty()) && values.next().is_none()
 }
 
 /// The names (`tdmn`) of an effect's parameters that are sliders, by its

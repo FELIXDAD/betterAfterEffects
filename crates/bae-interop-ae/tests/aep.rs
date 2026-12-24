@@ -879,7 +879,7 @@ fn essential_graphics_are_read() {
     assert_eq!(text.text, "Override A");
     // B: only the opacity, by an expression.
     let b = layer("instance B");
-    let names: Vec<&String> = b
+    let names: Vec<_> = b
         .spec
         .attrs
         .keys()

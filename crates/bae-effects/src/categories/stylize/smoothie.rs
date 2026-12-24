@@ -81,6 +81,7 @@ impl TargetEffect for Smoothie {
         let property = cc_map::Property {
             index: v.popup(2) as u32,
             surface: false,
+            whole: false,
         };
         let flow = cc_map::cc_map(target, p, input, &flow, property, v.f(3))?;
         let grid = image_grid::grid_scale(p, input);

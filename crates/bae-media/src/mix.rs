@@ -333,6 +333,26 @@ impl AudioMix {
         }
     }
 
+    /// A number for what it sounds like, before anything of it is rendered: the same of
+    /// two snapshots, whichever thread took them when, unless an edit between them is
+    /// heard.
+    pub fn content(&self) -> u64 {
+        use std::hash::{Hash as _, Hasher as _};
+        let mut h = std::hash::DefaultHasher::new();
+        for t in &self.tracks {
+            match &t.input {
+                Input::File(f) => (0, &f.path, format!("{:?}", f.sound)).hash(&mut h),
+                Input::Comp(n) => (1, n.mix.content(), n.duration()).hash(&mut h),
+                Input::Silence => 2.hash(&mut h),
+            }
+            let remap = t.remap.as_ref().map(Remap::content);
+            let levels = t.levels.map(f64::to_bits);
+            let moves = format!("{:?} {:?}", t.timing, t.automation);
+            (levels, moves, remap, t.effects.content()).hash(&mut h);
+        }
+        h.finish()
+    }
+
     /// Whether the composition contains at least one enabled audio source.
     pub fn is_empty(&self) -> bool {
         self.tracks.is_empty()

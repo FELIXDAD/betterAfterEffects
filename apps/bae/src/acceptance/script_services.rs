@@ -1,5 +1,6 @@
 use super::*;
 use bae_motion::query;
+use egui_kittest::kittest::Queryable as _;
 use serde_json::json;
 
 #[test]
@@ -71,17 +72,14 @@ fn run(h: &mut Ui, source: &str) {
     run_with(h, json!({"source":source,"interactive":true}));
 }
 
-/// So many seconds a script here may take: Windows' software adapter prepares a
-/// large shader for half a minute the first time, whoever asked for it, and a
-/// script that draws waits as long.
-const PATIENCE: u64 = 180;
-
 fn run_with(h: &mut Ui, mut params: serde_json::Value) {
     let limits = params.as_object_mut().expect("script.run's parameters");
-    limits.entry("time_limit").or_insert(json!(PATIENCE));
+    limits
+        .entry("time_limit")
+        .or_insert(json!(PATIENCE.as_secs()));
     h.state_mut()
         .dispatch(Invocation::with_params(bae_script::RUN_SCRIPT, params));
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(PATIENCE);
+    let deadline = std::time::Instant::now() + PATIENCE;
     loop {
         frame(h);
         if h.state()
@@ -431,6 +429,164 @@ fn jsx_render_waits_for_all_output_modules() {
     for name in ["first_0000.png", "second_0000.png"] {
         let image = std::fs::read(dir.path().join(name)).unwrap();
         assert!(image.starts_with(b"\x89PNG\r\n\x1a\n"));
+    }
+}
+
+/// The scripts that run or wait.
+fn scripts(h: &Ui) -> Vec<bae_script::ScriptWindow> {
+    let all = h.state().app.resource::<bae_script::ScriptWindows>();
+    all.unwrap().windows()
+}
+
+/// Draws until the script the user started is `there`.
+fn until_script(h: &mut Ui, what: &str, there: impl Fn(&[bae_script::ScriptWindow]) -> bool) {
+    let begun = std::time::Instant::now();
+    while !there(&scripts(h)) {
+        assert!(begun.elapsed() < PATIENCE, "{what}: {:?}", scripts(h));
+        frame(h);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+fn comp_names(h: &Ui) -> Vec<String> {
+    let stage = h.state().doc.stage();
+    let comps = query::comps(stage);
+    let name = |comp| query::display_name_of(stage, comp);
+    comps.iter().map(name).collect()
+}
+
+/// File ▸ Scripts: a script that takes long says that it runs, unless Show
+/// Scripts Progress Dialog is off; nothing else can be used meanwhile. Esc stops
+/// it, and what it did is one undo step.
+#[test]
+fn a_script_of_the_user_says_that_it_runs_and_escape_stops_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    let file = dir.path().join("Endless.jsx");
+    let source = "var n = 0; while (true) { try { \
+        if (++n < 4) app.project.items.addComp('C' + n, 64, 64, 1, 1, 24); $.sleep(20); \
+        } catch (e) {} }";
+    std::fs::write(&file, source).unwrap();
+    for shows in [true, false] {
+        let prefs = h.state().app.resource::<Arc<bae_prefs::PrefsStore>>();
+        let prefs = prefs.unwrap().clone();
+        let mut p = (*prefs.current()).clone();
+        p.set("scripting_expressions.show_scripts_progress_dialog", shows);
+        prefs.set(p).unwrap();
+        let run =
+            Invocation::with_params(bae_ui_motion::scripts::RUN_INSTALLED, json!({"path": file}));
+        h.state_mut().dispatch(run);
+        until_script(&mut h, "no script", |all| {
+            all.first().is_some_and(|w| w.is_running())
+        });
+        settle(&mut h);
+        assert_eq!(h.query_by_label("Endless.jsx").is_some(), shows);
+        let title = h.query_all_by_label("Running Script").next();
+        assert_eq!(title.is_some(), shows);
+        assert!(bae_ui::modal_open(&h.ctx));
+        key(&mut h, Modifiers::NONE, Key::Escape);
+        until_script(&mut h, "it goes on", |all| all.is_empty());
+        settle(&mut h);
+        assert!(!bae_ui::modal_open(&h.ctx));
+        assert_eq!(comp_names(&h), ["C1", "C2", "C3"]);
+        let undo = Invocation::new(bae_ui::action::ids::UNDO);
+        h.state_mut().dispatch(undo);
+        settle(&mut h);
+        assert_eq!(comp_names(&h), Vec::<String>::new());
+    }
+}
+
+/// `renderQueue.render()` in a script without a time limit: it goes on when the
+/// render has ended. Esc ends both, also a script that would go on.
+#[test]
+fn a_script_of_the_user_renders_and_escape_stops_both() {
+    use bae_ui_motion::render_queue::{RenderEvent, RenderFeedback};
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    h.state_mut().app.insert_resource(gpu);
+    // The long render stands still after three pictures until Escape was
+    // pressed (or the test failed): it keeps the GPU from nobody.
+    let (escaped, hold) = std::sync::mpsc::channel::<()>();
+    let hold = std::sync::Mutex::new(hold);
+    let feedback = move |event| {
+        if matches!(event, RenderEvent::Progress(3)) {
+            let _ = hold.lock().unwrap().recv();
+        }
+    };
+    (h.state_mut().app).insert_resource(RenderFeedback(Arc::new(feedback)));
+    let mut escaped = Some(escaped);
+    let queue = |h: &Ui| {
+        let queue = h.state().app.resource::<bae_ui_motion::SharedRenderQueue>();
+        queue.unwrap().clone()
+    };
+    let pictures = || {
+        let files = std::fs::read_dir(dir.path()).unwrap();
+        let name = |file: std::io::Result<std::fs::DirEntry>| file.unwrap().file_name();
+        let frames = files.map(name).filter(|name| {
+            let name = name.to_string_lossy();
+            name.starts_with("frames_") && name.ends_with(".png")
+        });
+        frames.count()
+    };
+    for (seconds, after) in [(0.2, vec!["Render", "After"]), (4.0, vec!["Render"])] {
+        let begin = format!(
+            "var comp = app.project.items.addComp('Render', 32, 18, 1, {seconds}, 25); \
+             comp.layers.addSolid([1, 0, 0], 'S', 32, 18, 1); \
+             app.project.renderQueue.items.add(comp);"
+        );
+        run(&mut h, &begin);
+        {
+            let queue = queue(&h);
+            let mut queue = queue.lock();
+            let id = queue.items().last().unwrap().id;
+            let module = &mut queue.item_mut(id).unwrap().outputs[0];
+            module.set_format(bae_render::ExportFormat::Png);
+        }
+        let source = "var all = app.project.renderQueue, item = all.item(all.numItems); \
+            item.outputModule(1).file = new File('frames_####.png'); \
+            try { all.render(); } catch (e) {} \
+            app.project.items.addComp('After', 64, 64, 1, 1, 24);";
+        let params = json!({"source": source, "interactive": true, "by_user": true,
+            "name": "Render all.jsx"});
+        let run = Invocation::with_params(bae_script::RUN_SCRIPT, params);
+        h.state_mut().dispatch(run);
+        if seconds > 1.0 {
+            until_script(&mut h, "no render", |all| {
+                all.first().is_some_and(|w| {
+                    w.tree["op"] == "render" && w.since.elapsed().as_millis() > 1200
+                })
+            });
+            assert!(queue(&h).lock().is_running());
+            settle(&mut h);
+            assert!(h.query_by_label("Render all.jsx").is_some());
+            // The Render Queue can be used.
+            assert!(!bae_ui::modal_open(&h.ctx));
+            let pressed = std::time::Instant::now();
+            key(&mut h, Modifiers::NONE, Key::Escape);
+            drop(escaped.take());
+            until_script(&mut h, "the script goes on", |all| all.is_empty());
+            let took = pressed.elapsed();
+            println!("{} pictures, over {took:?} after Escape", pictures());
+        }
+        until_script(&mut h, "the script goes on", |all| all.is_empty());
+        settle(&mut h);
+        assert!(!queue(&h).lock().is_running());
+        // Escape stopped it, it did not come to its end before.
+        let (drawn, all) = (pictures(), (seconds * 25.0) as usize);
+        assert_eq!(drawn == all, seconds < 1.0, "{drawn} of {all} pictures");
+        assert!(drawn > 0);
+        assert_eq!(comp_names(&h), after);
+        let report = h.state().app.resource::<bae_script::ScriptConsole>();
+        assert_eq!(report.unwrap().take().and_then(|r| r.error), None);
+        for _ in 0..2 {
+            let undo = Invocation::new(bae_ui::action::ids::UNDO);
+            h.state_mut().dispatch(undo);
+            settle(&mut h);
+        }
+        assert_eq!(comp_names(&h), Vec::<String>::new());
     }
 }
 
@@ -1087,6 +1243,180 @@ fn a_script_goes_on_in_the_project_it_opens() {
         .invoke(Invocation::new(bae_ui::action::ids::UNDO));
     settle(&mut h);
     assert!(query::comps(h.state().doc.stage()).is_empty());
+}
+
+/// An AE project with a value no AE project has a place for: a 3D model's
+/// `model:anchor`. Returns the model's item.
+fn with_a_value_of_ours(h: &mut Ui, dir: &Path) -> PrimPath {
+    let file = ae_pictures::from_ae("t2", dir);
+    h.state_mut().dialogs.open.push_back(Some(file));
+    h.state_mut()
+        .invoke(Invocation::new(bae_ui::action::ids::OPEN_PROJECT));
+    settle(h);
+    let stage = h.state().stage();
+    let comp = &query::comps(stage)[0];
+    let source = |l: PrimPath| stage.prim(&l)?.value("source")?.as_prim_ref().cloned();
+    let mut layers = query::comp_layers(stage, comp).into_iter();
+    let item = layers.find_map(source).expect("a layer with a source");
+    set_anchor(h, &item, 1.0);
+    item
+}
+
+fn set_anchor(h: &mut Ui, item: &PrimPath, x: f64) {
+    let anchor = bae_model::Value::Vec3([x, 2.0, 3.0]);
+    let set = json!({"path": item, "attr": "model:anchor", "value": anchor});
+    let set = Invocation::with_params("attr.set", set);
+    let done = h.state_mut().doc.run(&set);
+    assert!(
+        matches!(done, crate::document::Outcome::Changed),
+        "{done:?}"
+    );
+}
+
+/// Nobody is asked about a script's save: what an AE project has no place for
+/// is left out, and said in the script's log and the status bar. What cannot
+/// be saved is the script's error, with the reason.
+#[test]
+fn a_script_saves_an_ae_project_and_hears_what_is_not_in_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    h.state_mut().alerts = true;
+    let item = with_a_value_of_ours(&mut h, dir.path());
+    let save = |file: &str| format!(r#"app.project.save(new File("{file}"));"#);
+    // The script's log (the app takes the report).
+    let log = dir.path().join("log.txt");
+    let logged = |h: &mut Ui, source: &str| {
+        let _ = std::fs::remove_file(&log);
+        let keep = r#"$.writeln = function (t) {
+            var f = new File("log.txt"); f.encoding = "UTF-8";
+            f.open("a"); f.write(t + "|"); f.close();
+        };"#;
+        run(h, &format!("{keep} {source}"));
+        std::fs::read_to_string(&log).unwrap_or_default()
+    };
+    let said = logged(&mut h, &save("out.aep"));
+    assert!(said.contains("model:anchor"), "{said}");
+    assert_eq!(
+        h.state().doc.location(),
+        Some(dir.path().join("out.aep").as_path())
+    );
+    assert!(!h.state().doc.is_dirty());
+    let notes = h.state_mut().doc.take_save_notes();
+    assert!(
+        notes.len() == 1 && notes[0].contains("model:anchor") && !notes[0].contains('\n'),
+        "{notes:?}"
+    );
+    // Closing with the changes saved asks nothing either.
+    set_anchor(&mut h, &item, 4.0);
+    run(
+        &mut h,
+        "if (!app.project.close(CloseOptions.SAVE_CHANGES)) throw Error('still open');",
+    );
+    assert!(h.state().doc.location().is_none());
+    // A .bae file has all of it.
+    ae_pictures::from_ae("t2", dir.path());
+    let quiet = format!(
+        r#"app.open(new File("t2.aep")); {} app.project.save();"#,
+        save("out.bae")
+    );
+    assert_eq!(logged(&mut h, &quiet), "");
+    let refused = format!(
+        r#"function why(f) {{ try {{ f(); return "saved"; }} catch (e) {{ return e.message; }} }}
+        $.writeln(why(function () {{ {} }}));
+        $.writeln(why(function () {{ {} }}));"#,
+        save("nowhere/out.aep"),
+        save("out.txt")
+    );
+    let said = logged(&mut h, &refused);
+    let [no_folder, no_kind, _] = said.split('|').collect::<Vec<_>>()[..] else {
+        panic!("{said}")
+    };
+    let failed = crate::i18n::tr("Could not save the project.");
+    assert!(no_folder.starts_with(failed), "{no_folder}");
+    assert!(no_kind.contains(".aep"), "{no_kind}");
+    let dialogs = &h.state().dialogs;
+    assert!(dialogs.unexpected.is_empty() && dialogs.errors.is_empty());
+}
+
+/// An agent's script saves after it ran; the agent's reply waits for that and
+/// says what is not in the file, or why there is none.
+#[test]
+fn an_agent_hears_how_its_scripts_save_went() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    let (send, asked) = std::sync::mpsc::channel();
+    h.state()
+        .app
+        .resource::<bae_ui_motion::script_services::Desktop>()
+        .unwrap()
+        .use_actions(move |inv| send.send(inv).unwrap());
+    let service = crate::agent_host::AgentService::new(Arc::new(bae_agent::AuditLog::new()));
+    let mailbox = service.mailbox().clone();
+    let server =
+        bae_agent::BaeMcpServer::with_host(mailbox.clone(), crate::agent_host::app_options());
+    // As `Shell::run_agent_calls`, and the app's actions after it.
+    let call = |h: &mut Ui, source: String| {
+        let server = server.clone();
+        let reply =
+            std::thread::spawn(move || server.call("script_run", json!({"source": source})));
+        while !reply.is_finished() {
+            let Gui { app, doc, .. } = h.state_mut();
+            doc.with_agent_workspace(&bae_agent::Selection::default, |ws| {
+                crate::agent_host::await_saves(ws, app);
+                mailbox.take().into_iter().for_each(|job| job(ws));
+            });
+            asked.try_iter().for_each(|inv| h.state_mut().dispatch(inv));
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let reply = reply.join().unwrap();
+        assert!(!reply.is_error, "{reply:?}");
+        let reply = reply.structured.unwrap();
+        assert_eq!(reply["output"]["error"], serde_json::Value::Null, "{reply}");
+        reply["saved"].clone()
+    };
+    let save = |file: &str| {
+        let file = json!(dir.path().join(file));
+        format!("app.project.save(new File({file})); 1")
+    };
+    let nothing = call(&mut h, "app.project.numItems".into());
+    assert_eq!(nothing, serde_json::Value::Null);
+    let untitled = call(&mut h, "app.project.save()".into());
+    assert!(
+        untitled.as_str().unwrap().contains("no file yet"),
+        "{untitled}"
+    );
+    with_a_value_of_ours(&mut h, dir.path());
+    let said = call(&mut h, save("out.aep"));
+    assert!(said.as_str().unwrap().contains("model:anchor"), "{said}");
+    assert!(dir.path().join("out.aep").is_file());
+    assert_eq!(call(&mut h, save("out.bae")), true);
+    assert_eq!(
+        h.state().doc.location(),
+        Some(dir.path().join("out.bae").as_path())
+    );
+    // A file that carries its footage lacks what is not there any more.
+    let gone = dir.path().join("gone.png");
+    let mut png = png::Encoder::new(std::fs::File::create(&gone).unwrap(), 2, 2);
+    png.set_color(png::ColorType::Rgba);
+    let mut png = png.write_header().unwrap();
+    png.write_image_data(&[255; 16]).unwrap();
+    png.finish().unwrap();
+    run(
+        &mut h,
+        "app.project.importFile(new ImportOptions(new File('gone.png')));",
+    );
+    std::fs::remove_file(&gone).unwrap();
+    let said = call(&mut h, save("out.baez"));
+    assert!(said.as_str().unwrap().contains("gone.png"), "{said}");
+    // Two saves: how both went.
+    let both = call(&mut h, save("two.aep") + ";" + &save("nowhere/out.aep"));
+    let both = both.as_str().unwrap();
+    assert!(
+        both.contains("model:anchor") && both.contains("save failed"),
+        "{both}"
+    );
+    let dialogs = &h.state().dialogs;
+    assert!(dialogs.unexpected.is_empty() && dialogs.errors.is_empty());
 }
 
 /// Unsaved changes: the user is asked as with the menu's commands, and Cancel

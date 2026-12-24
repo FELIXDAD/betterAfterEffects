@@ -16,6 +16,7 @@ category = "Noise & Grain"
 implementation = "wgsl"
 ae_match_names = ["ADBE Noise Alpha2"]
 shader = "shaders/noise_alpha.wgsl"
+includes = ["shaders/random.wgsl"]
 
 [[effect.param]]
 id = 1
@@ -88,7 +89,46 @@ implementation = "wgsl"
 ae_match_names = ["ADBE Noise HLS2"]
 flags = ["keeps-alpha"]
 shader = "shaders/noise_hls.wgsl"
-includes = ["shaders/channel_math.wgsl", "shaders/hls.wgsl"]
+includes = ["shaders/channel_math.wgsl", "shaders/random.wgsl", "shaders/hls.wgsl"]
+identity_when = "params.hue == 0 && params.lightness == 0 && params.saturation == 0"
+
+[effect.roi]
+read = "(params.noise == 3) * (1.1055 * params.grain_size + 2 / frame.downsample_x)"
+
+[[effect.texture]]
+name = "field"
+format = "rgba16f"
+rect = "input"
+
+[[effect.texture]]
+name = "across"
+format = "rgba16f"
+rect = "input"
+
+[[effect.pass]]
+entry = "hls_field"
+writes = "field"
+when = "params.noise == 3"
+
+[[effect.pass]]
+entry = "hls_across"
+reads = ["field"]
+writes = "across"
+when = "params.noise == 3"
+
+[[effect.pass]]
+entry = "hls_grain"
+reads = ["input", "across"]
+writes = "output"
+# (Drawn, its last bits differ.)
+drawable = false
+when = "params.noise == 3"
+
+[[effect.pass]]
+entry = "hls_plain"
+reads = ["input"]
+writes = "output"
+when = "params.noise != 3"
 
 [[effect.param]]
 id = 1
@@ -145,7 +185,46 @@ implementation = "wgsl"
 ae_match_names = ["ADBE Noise HLS Auto2"]
 flags = ["keeps-alpha"]
 shader = "shaders/noise_hls_auto.wgsl"
-includes = ["shaders/channel_math.wgsl", "shaders/hls.wgsl"]
+includes = ["shaders/channel_math.wgsl", "shaders/random.wgsl", "shaders/hls.wgsl"]
+identity_when = "params.hue == 0 && params.lightness == 0 && params.saturation == 0"
+
+[effect.roi]
+read = "(params.noise == 3) * (1.1055 * params.grain_size + 2 / frame.downsample_x)"
+
+[[effect.texture]]
+name = "field"
+format = "rgba16f"
+rect = "input"
+
+[[effect.texture]]
+name = "across"
+format = "rgba16f"
+rect = "input"
+
+[[effect.pass]]
+entry = "hls_field"
+writes = "field"
+when = "params.noise == 3"
+
+[[effect.pass]]
+entry = "hls_across"
+reads = ["field"]
+writes = "across"
+when = "params.noise == 3"
+
+[[effect.pass]]
+entry = "hls_grain"
+reads = ["input", "across"]
+writes = "output"
+# (Drawn, its last bits differ.)
+drawable = false
+when = "params.noise == 3"
+
+[[effect.pass]]
+entry = "hls_plain"
+reads = ["input"]
+writes = "output"
+when = "params.noise != 3"
 
 [[effect.param]]
 id = 1

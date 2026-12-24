@@ -1,0 +1,241 @@
+{
+  "date": "2026-12-24",
+  "machine": {
+    "chip": "Apple M6",
+    "cores": 12,
+    "memory_gb": 16,
+    "system": "macOS 27.0"
+  },
+  "after_effects": "26.2.1x2",
+  "video_rendering_and_effects": "Mercury GPU Acceleration (Metal)",
+  "multi_frame_rendering": true,
+  "output": "TIFF sequence, 8 bit, RGB with alpha, uncompressed, into memory",
+  "rounds": 3,
+  "starts_without_a_frame": 0,
+  "scenes": {
+    "video-4k": {
+      "frames": 60,
+      "total_s": [
+        6.058,
+        6.096,
+        6.107
+      ],
+      "one_frame_s": [
+        2.532,
+        2.432,
+        2.404
+      ],
+      "gpu_s": [
+        1.34,
+        1.33,
+        1.35
+      ],
+      "swapped_out_mb": [
+        0,
+        0,
+        0
+      ],
+      "spread": 0.01,
+      "median_total_s": 6.096,
+      "median_one_frame_s": 2.432,
+      "ms_per_frame": 101.6,
+      "ms_per_further_frame": 62.1
+    },
+    "blur-shadow-4k": {
+      "frames": 48,
+      "total_s": [
+        6.425,
+        6.492,
+        6.252
+      ],
+      "one_frame_s": [
+        3.967,
+        3.99,
+        3.895
+      ],
+      "gpu_s": [
+        2.17,
+        2.12,
+        2.11
+      ],
+      "swapped_out_mb": [
+        0,
+        0,
+        0
+      ],
+      "spread": 0.04,
+      "median_total_s": 6.425,
+      "median_one_frame_s": 3.967,
+      "ms_per_frame": 133.9,
+      "ms_per_further_frame": 52.3
+    },
+    "shapes-text": {
+      "frames": 240,
+      "total_s": [
+        6.875,
+        7.012,
+        6.916
+      ],
+      "one_frame_s": [
+        2.333,
+        2.46,
+        2.425
+      ],
+      "gpu_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "swapped_out_mb": [
+        0,
+        0,
+        0
+      ],
+      "spread": 0.02,
+      "median_total_s": 6.916,
+      "median_one_frame_s": 2.425,
+      "ms_per_frame": 28.8,
+      "ms_per_further_frame": 18.8
+    },
+    "blend-100": {
+      "frames": 90,
+      "total_s": [
+        15.727,
+        16.206,
+        16.229
+      ],
+      "one_frame_s": [
+        2.463,
+        2.457,
+        2.464
+      ],
+      "gpu_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "swapped_out_mb": [
+        0,
+        0,
+        0
+      ],
+      "spread": 0.03,
+      "median_total_s": 16.206,
+      "median_one_frame_s": 2.463,
+      "ms_per_frame": 180.1,
+      "ms_per_further_frame": 154.4
+    },
+    "matte-blur": {
+      "frames": 240,
+      "total_s": [
+        7.115,
+        6.87,
+        7.102
+      ],
+      "one_frame_s": [
+        2.397,
+        2.509,
+        2.492
+      ],
+      "gpu_s": [
+        1.42,
+        1.42,
+        1.42
+      ],
+      "swapped_out_mb": [
+        0,
+        0,
+        0
+      ],
+      "spread": 0.04,
+      "median_total_s": 7.102,
+      "median_one_frame_s": 2.492,
+      "ms_per_frame": 29.6,
+      "ms_per_further_frame": 19.3
+    },
+    "nested": {
+      "frames": 240,
+      "total_s": [
+        8.009,
+        8.171,
+        8.159
+      ],
+      "one_frame_s": [
+        2.38,
+        2.46,
+        2.478
+      ],
+      "gpu_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "swapped_out_mb": [
+        0,
+        0,
+        0
+      ],
+      "spread": 0.02,
+      "median_total_s": 8.159,
+      "median_one_frame_s": 2.46,
+      "ms_per_frame": 34.0,
+      "ms_per_further_frame": 23.8
+    },
+    "scene-3d": {
+      "frames": 150,
+      "total_s": [
+        10.305,
+        10.04,
+        10.166
+      ],
+      "one_frame_s": [
+        2.414,
+        2.43,
+        2.429
+      ],
+      "gpu_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "swapped_out_mb": [
+        0,
+        0,
+        0
+      ],
+      "spread": 0.03,
+      "median_total_s": 10.166,
+      "median_one_frame_s": 2.429,
+      "ms_per_frame": 67.8,
+      "ms_per_further_frame": 51.9
+    },
+    "s-glow": {
+      "frames": 120,
+      "total_s": [
+        8.66,
+        8.771,
+        8.824
+      ],
+      "one_frame_s": [
+        2.842,
+        3.024,
+        2.899
+      ],
+      "gpu_s": [
+        5.57,
+        5.27,
+        5.44
+      ],
+      "swapped_out_mb": [
+        0,
+        0,
+        0
+      ],
+      "spread": 0.02,
+      "median_total_s": 8.771,
+      "median_one_frame_s": 2.899,
+      "ms_per_frame": 73.1,
+      "ms_per_further_frame": 49.3
+    }
+  }
+}

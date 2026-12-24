@@ -329,9 +329,10 @@ pub(crate) fn script_text(source: &str) -> Result<String, String> {
 pub(crate) fn interactive_file(
     source: crate::panel_program::InteractiveSource,
     endpoint: crate::interactive::Endpoint,
-    limit: Duration,
+    limit: Option<Duration>,
 ) -> Result<Json, String> {
     use crate::interactive::Request;
+    use std::sync::atomic::Ordering;
     use std::sync::{Arc, Mutex};
     if crate::native::enabled() {
         return crate::native::interactive(source, endpoint, limit);
@@ -339,11 +340,13 @@ pub(crate) fn interactive_file(
     let rt = Runtime::new().map_err(|e| e.to_string())?;
     rt.set_memory_limit(MEMORY_LIMIT);
     rt.set_max_stack_size(JS_STACK);
-    let deadline = Arc::new(Mutex::new(Instant::now() + limit));
-    let timer = deadline.clone();
+    let until = |limit: Option<Duration>| limit.map(|limit| Instant::now() + limit);
+    let deadline = Arc::new(Mutex::new(until(limit)));
+    let (timer, stop) = (deadline.clone(), endpoint.stop.clone());
     rt.set_interrupt_handler(Some(Box::new(move || {
-        Instant::now() >= *timer.lock().unwrap()
+        stop.load(Ordering::Relaxed) || timer.lock().unwrap().is_some_and(|d| Instant::now() >= d)
     })));
+    let stop = endpoint.stop.clone();
     let context = Context::full(&rt).map_err(|e| e.to_string())?;
     context.with(|ctx| {
         let generation = std::rc::Rc::new(Cell::new(0_u64));
@@ -351,11 +354,12 @@ pub(crate) fn interactive_file(
             host_bridge(&ctx, endpoint.requests.clone(), generation.clone())?;
             ctx.globals().set("__uiWait", Function::new(ctx.clone(), move |ctx: Ctx<'_>, tree: String| {
                 let tree = serde_json::from_str(&tree).map_err(|e| rquickjs::Exception::throw_message(&ctx, &format!("{e}")))?;
+                endpoint.stop.store(false, Ordering::Relaxed);
                 if endpoint.requests.send(Request::Display(tree)).is_err() {return throw(&ctx, "script closed");}
                 let event = endpoint.events.recv().map_err(|_| rquickjs::Exception::throw_message(&ctx, "script closed"))?;
-                *deadline.lock().unwrap() = Instant::now() + limit;
+                *deadline.lock().unwrap() = until(event.limit);
                 generation.set((generation.get() & !0xffff_ffff) + (1 << 32));
-                Ok(event.to_string())
+                Ok(event.value.to_string())
             })?)?;
             let host = host_code().map_err(|e| rquickjs::Exception::throw_message(&ctx, &e))?;
             host.api.load(&ctx)?.eval()?.1.finish::<()>()?;
@@ -374,7 +378,10 @@ pub(crate) fn interactive_file(
             let text = ctx.json_stringify(result)?.map(|s| s.to_string()).transpose()?;
             Ok(serde_json::from_str(text.as_deref().unwrap_or("null")).unwrap_or(Json::Null))
         };
-        run().catch(&ctx).map_err(|e| describe(e, None))
+        run().catch(&ctx).map_err(|e| match stop.load(Ordering::Relaxed) {
+            true => crate::interactive::STOPPED.into(),
+            false => describe(e, None),
+        })
     })
 }
 

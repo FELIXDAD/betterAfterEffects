@@ -1459,11 +1459,29 @@ fn keylight_corrects_and_replaces_as_ae_does() {
         ),
         // Right of the crop the edge colour is keyed like the layer.
         (
-            vec![key, set(76, 50.), edge],
+            vec![key.clone(), set(76, 50.), edge.clone()],
             [
                 [0.; 4],
                 [0.678, 0.532, 0.385, 0.361],
                 [1., 0.137, 0., 0.253],
+            ],
+        ),
+        // Rolling back what is not clipped is nothing.
+        (
+            vec![key.clone(), set(76, 50.), edge.clone(), set(14, 2.)],
+            [
+                [0.; 4],
+                [0.678, 0.532, 0.385, 0.361],
+                [1., 0.137, 0., 0.253],
+            ],
+        ),
+        // With a softened matte the edge colour's grey is the matte there.
+        (
+            vec![key, set(76, 50.), edge, set(16, 2.)],
+            [
+                [0.; 4],
+                [0.678, 0.532, 0.385, 0.361],
+                [0.743, 0.2, 0.114, 0.403],
             ],
         ),
     ];
