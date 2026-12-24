@@ -122,5 +122,12 @@ fn pictures_beyond_the_cards_memory_are_drawn_a_few_at_a_time() {
             }
         }
     });
-    assert_eq!(bae_media::pictures::bytes(), 8 * BYTES / 2);
+    // In memory as they were decoded, at half the bytes: those the card does not keep,
+    // and where it has memory of its own the others, too.
+    let copies = if cfg!(target_vendor = "apple") {
+        PICTURES - 4
+    } else {
+        PICTURES
+    };
+    assert_eq!(bae_media::pictures::bytes(), copies as u64 * BYTES / 2);
 }
