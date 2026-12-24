@@ -113,8 +113,8 @@ pub struct LayerPanel {
     trim: Option<(bool, Time)>,
     /// Rulers, guides and their drags (Choose Grid and Guide Options).
     rulers: crate::viewer::guides::Rulers,
-    /// The layer the picture is of.
-    pictured: Option<PrimPath>,
+    /// The layer the picture is of, and its project ([`crate::session::Session::project`]).
+    pictured: Option<(u64, PrimPath)>,
     /// Magnification (1 = 100 %); `None` = Fit up to 100 %.
     pub(crate) zoom: Option<f32>,
     /// Legacy magnification: the part of a wheel notch not yet stepped.
@@ -532,8 +532,9 @@ impl Panel for LayerPanel {
                 let alpha = matte.is_some() && self.roto.view.mode == roto::MatteMode::Alpha;
                 g.display.channel = if alpha { 4 } else { 0 };
             }
-            if self.pictured.as_ref() != Some(&layer) {
-                self.pictured = Some(layer.clone());
+            let pictured = Some((session.lock().project, layer.clone()));
+            if self.pictured != pictured {
+                self.pictured = pictured;
                 if let Some(g) = &mut self.gpu {
                     g.blank();
                 }

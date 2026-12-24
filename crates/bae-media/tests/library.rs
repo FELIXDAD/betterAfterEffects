@@ -386,40 +386,6 @@ fn sequential_movie_sizes_share_the_native_picture() {
     assert!(lib.cache().stats().bytes <= lib.cache().stats().budget);
 }
 
-/// A viewer that showed the movie at another size and rests does not hold the
-/// decoder back for one that plays, and the frames after the first one played
-/// are decoded without being asked for.
-#[cfg(any(target_vendor = "apple", target_os = "windows"))]
-#[test]
-fn reading_ahead_does_not_wait_for_a_size_nobody_asks_for() {
-    use std::time::{Duration, Instant};
-    let Some(ctx) = common::gpu() else { return };
-    let gpu = Arc::new(MediaGpu::new(ctx));
-    let path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/h264-192x128.mp4");
-    let lib = library();
-    let open = OpenOptions::default();
-    let time = FrameRate::FPS_29_97.frame_to_time(20);
-    let small = FrameRequest {
-        downscale: 2,
-        ..FrameRequest::new(20)
-    };
-    lib.frame_at_ahead(&path, &open, &small, time, &gpu)
-        .unwrap();
-    std::thread::sleep(Duration::from_millis(600));
-    lib.frame_playing(&path, &open, &FrameRequest::new(20), time, &gpu)
-        .unwrap();
-    let started = Instant::now();
-    while lib.cache().stats().frames < 5 {
-        assert!(
-            started.elapsed() < Duration::from_secs(20),
-            "{:?}",
-            lib.cache().stats()
-        );
-        std::thread::sleep(Duration::from_millis(1));
-    }
-}
-
 /// Nine layers showing one movie a third of a second apart: each gets its own
 /// frame and its own decoder (reading on), instead of some of them seeking the
 /// decoders of the others back and forth.

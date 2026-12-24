@@ -184,3 +184,58 @@ fn the_track_points_over_the_picture_are_of_its_frame() {
         assert!(late > 0, "no picture was ever late here");
     }
 }
+
+/// Another project with a layer in the same place: its own picture or none,
+/// never the last project's.
+#[test]
+fn another_project_does_not_show_the_picture_of_the_last_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some((greys, mut s)) = scenes(&dir) else {
+        return;
+    };
+    let file = dir.path().join("another").join("copy.mp4");
+    std::fs::create_dir(file.parent().unwrap()).unwrap();
+    std::fs::copy(dir.path().join("copy.mp4"), &file).unwrap();
+    let mut another = Scene::new(s.gpu.clone(), &file, RATE);
+    let layer_of = |s: &mut Scene| {
+        let (comp, asset) = (s.comp("Followed", RATE), s.asset.clone());
+        let layer = s.layer(&comp, "footage", &asset);
+        (comp, layer)
+    };
+    let (comp, layer) = layer_of(&mut s);
+    assert_eq!(layer_of(&mut another), (comp.clone(), layer.clone()));
+    s.h.resources.insert(s.gpu.clone());
+    s.h.resources.insert(s.registry.clone());
+    let info = query::comp_info(&s.h.stage, &comp).unwrap();
+    let mut panel = LayerPanel::new(None);
+    let mut last = None;
+    for frame in [20, 4] {
+        {
+            let session = s.h.session();
+            let mut session = session.lock();
+            session.open_comp(&comp);
+            session.layer_panel = Some(layer.clone());
+            session.set_time(&info, RATE.frame_to_time(frame));
+        }
+        let mut patience = Patience::new(None);
+        loop {
+            register(&s);
+            s.h.frame("layer", &mut panel, Vec::new());
+            let shown = panel
+                .shown_for_test(&s.registry)
+                .map(|(texture, _)| greys.frame_of(greys.grey(&texture)));
+            if shown == Some(frame) {
+                break;
+            }
+            assert!(
+                shown.is_none() || shown != last,
+                "still the last project's frame {last:?}"
+            );
+            patience.check(shown, format_args!("frame {frame}"));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        last = Some(frame);
+        std::mem::swap(&mut s.h.stage, &mut another.h.stage);
+        s.h.session().replace_project();
+    }
+}
