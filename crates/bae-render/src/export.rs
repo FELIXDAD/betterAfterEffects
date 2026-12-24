@@ -2725,7 +2725,9 @@ fn export_continuous(
             stopped = true;
             return Ok(());
         }
-        let prepared = prepare::workers(scope, evaluator, job, depth)?;
+        let start = job.times.first().map_or(Time::ZERO, |(_, time)| *time);
+        let coming = renderer.coming_footage(job.request.resolution, start);
+        let prepared = prepare::workers(scope, evaluator, job, depth, coming)?;
         let mut preview_target = None;
         let mut previewed: Option<Instant> = None;
         for (index, (frame, time)) in job.times.iter().enumerate() {
@@ -2742,9 +2744,8 @@ fn export_continuous(
             let mut rc = if prepared.is_empty() {
                 evaluator.evaluate(job.stage, job.comp, *time).map_err(at)?
             } else {
-                let next = prepared[index % prepared.len()]
-                    .recv()
-                    .map_err(|_| at(RenderError::Other("frame worker stopped".into())))?
+                let next = (prepared.frame(index))
+                    .ok_or_else(|| at(RenderError::Other("frame worker stopped".into())))?
                     .map_err(at)?;
                 samples = next.samples;
                 evaluator.set_image_samples(Some(samples.clone()));

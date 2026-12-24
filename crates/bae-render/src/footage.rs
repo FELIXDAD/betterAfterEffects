@@ -58,7 +58,7 @@ pub fn with_reading<T>(reading: Reading, render: impl FnOnce() -> T) -> T {
     render()
 }
 
-pub(crate) use imp::FootageCache;
+pub(crate) use imp::{Coming, FootageCache};
 
 /// Footage drawn as colour bars (or another placeholder) instead of its
 /// frame: the file could not be read (missing, a codec the system lacks, a
@@ -154,6 +154,13 @@ mod imp {
     /// Stand-in without the `media` feature: every file is reported as unsupported.
     pub(crate) struct FootageCache;
 
+    /// Nothing to have ready.
+    pub(crate) struct Coming;
+
+    impl Coming {
+        pub fn look(&self, _: usize, _: usize, _: &crate::RenderComp) {}
+    }
+
     impl FootageCache {
         pub fn new(_gpu: Arc<GpuContext>) -> Self {
             Self
@@ -178,6 +185,10 @@ mod imp {
             None
         }
 
+        pub fn coming(&self, _: f64, _: bae_model::Time) -> Coming {
+            Coming
+        }
+
         pub fn clear(&self) {}
     }
 }
@@ -192,7 +203,7 @@ mod imp {
 
     use bae_media::{
         AlphaMode, ColorInfo, FrameCache, FrameRequest, MediaError, MediaFormats, MediaGpu,
-        MediaLibrary, OpenOptions, SequenceMode,
+        MediaLibrary, OpenOptions, SequenceMode, Soon,
     };
     use bae_model::{FrameRate, Time};
     use rustc_hash::FxHashMap;
@@ -629,15 +640,118 @@ mod imp {
         }
     }
 
-    /// The footage `comp` shows and the comps in it.
-    fn shown<'a>(comp: &'a crate::RenderComp, found: &mut Vec<&'a crate::input::FootageRef>) {
+    /// The footage `comp` shows, and the comps in it, drawn at `resolution` (1: full);
+    /// `since`: how long it was shown by then at most, in the comp's time, if that is known.
+    fn shown(
+        comp: &crate::RenderComp,
+        resolution: f64,
+        since: Option<Time>,
+        found: &mut Vec<Soon>,
+    ) {
         use crate::LayerContent::{Comp, Footage};
         for layer in comp.layers.iter().filter(|l| l.visible && l.active) {
+            // On the layer's own clock.
+            let since = since
+                .map(|since| since.min(comp.time - layer.in_point))
+                .map(|since| Time((since.0 as f64 / layer.time_scale).round() as i64));
             match &layer.content {
-                Footage(footage) => found.push(footage),
-                Comp(inner) => shown(inner, found),
+                Comp(inner) => {
+                    // (Remapped: nobody knows what it showed first.)
+                    let since = since.filter(|_| inner.time == layer.time);
+                    shown(inner, resolution, since, found);
+                }
+                Footage(footage) => {
+                    let Some(file) = &footage.file else {
+                        continue;
+                    };
+                    let since = since.filter(|_| footage.source_time == layer.time);
+                    // As the graph asks for it, but in a comp that is drawn larger.
+                    let density = match layer.matrix_3d {
+                        Some(_) => resolution,
+                        None => {
+                            let whole = IRect::from_size(1, 1);
+                            crate::graph::source_density(&layer.transform, 1.0 / resolution, whole)
+                        }
+                    };
+                    let soon = Soon {
+                        path: file.clone(),
+                        options: options_of(footage),
+                        request: FrameRequest {
+                            downscale: downscale_for(density),
+                            ..request_of(&footage.color, true)
+                        },
+                        first: since.map(|since| footage.source_time - since),
+                    };
+                    if !found.iter().any(|other| same_file(other, &soon)) {
+                        found.push(soon);
+                    }
+                }
                 _ => {}
             }
+        }
+    }
+
+    fn same_file(one: &Soon, other: &Soon) -> bool {
+        (&one.path, &one.options) == (&other.path, &other.options)
+    }
+
+    /// The footage of the frames an export comes to next, had ready before they are drawn.
+    pub(crate) struct Coming {
+        library: Arc<MediaLibrary>,
+        gpu: Arc<MediaGpu>,
+        resolution: f64,
+        start: Time,
+        frames: Mutex<Frames>,
+    }
+
+    #[derive(Default)]
+    struct Frames {
+        /// Looked at before the one before them.
+        early: std::collections::BTreeMap<usize, Vec<Soon>>,
+        /// The next to look at.
+        next: usize,
+        /// What they show, and the last that does.
+        shown: Vec<(Soon, usize)>,
+    }
+
+    impl Coming {
+        /// Frame `index` is `comp`; `drawn`: the one that is drawn now.
+        pub fn look(&self, index: usize, drawn: usize, comp: &crate::RenderComp) {
+            let mut shows = Vec::new();
+            shown(
+                comp,
+                self.resolution,
+                Some(comp.time - self.start),
+                &mut shows,
+            );
+            let mut frames = self.frames.lock().unwrap();
+            let frames = &mut *frames;
+            frames.early.insert(index, shows);
+            frames.shown.retain(|(_, last)| *last >= drawn);
+            let mut more = false;
+            while let Some(shows) = frames.early.remove(&frames.next) {
+                for soon in shows {
+                    let known = |(other, _): &&mut (Soon, usize)| same_file(other, &soon);
+                    if let Some((_, last)) = frames.shown.iter_mut().find(known) {
+                        *last = frames.next;
+                    } else {
+                        // The one that is drawn has its own on their way.
+                        more |= frames.next > drawn;
+                        frames.shown.push((soon, frames.next));
+                    }
+                }
+                frames.next += 1;
+            }
+            if more {
+                let all = frames.shown.iter().map(|(soon, _)| soon.clone()).collect();
+                self.library.prepare_export(&self.gpu, all);
+            }
+        }
+    }
+
+    impl Drop for Coming {
+        fn drop(&mut self) {
+            self.library.forget_ahead();
         }
     }
 
@@ -761,22 +875,22 @@ mod imp {
             self.sources.clear();
         }
 
-        /// `comp` shows within a second of playback.
-        pub fn ahead(&self, comp: &crate::RenderComp) {
-            let mut footage = Vec::new();
-            shown(comp, &mut footage);
-            let mut pictures = Vec::with_capacity(footage.len());
-            for footage in footage {
-                if let Some(file) = &footage.file {
-                    // (Only of still ones there is more to get ready than the file.)
-                    let request = request_of(&footage.color, true);
-                    let picture = (file.clone(), options_of(footage), request);
-                    if !pictures.contains(&picture) {
-                        pictures.push(picture);
-                    }
-                }
-            }
+        /// `comp` shows `within` that time of playback, at `resolution` (1: full).
+        pub fn ahead(&self, comp: &crate::RenderComp, resolution: f64, within: Option<Time>) {
+            let mut pictures = Vec::new();
+            shown(comp, resolution, within, &mut pictures);
             self.library.prepare_pictures(&self.gpu, pictures);
+        }
+
+        /// For an export from `start` on, at `resolution`.
+        pub fn coming(&self, resolution: f64, start: Time) -> Coming {
+            Coming {
+                library: self.library.clone(),
+                gpu: self.gpu.clone(),
+                resolution,
+                start,
+                frames: Mutex::default(),
+            }
         }
 
         /// The status worker already closed the changed files in the shared library.
