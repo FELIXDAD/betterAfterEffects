@@ -569,6 +569,120 @@ mod tests {
         );
     }
 
+    /// Each number, menu, checkbox, angle, colour and point of each effect,
+    /// set to another value than the default, is in the AE project: read again
+    /// it is what was set. (Levels' and Hue/Saturation's sliders were not, up
+    /// to 0.2.2: AE keeps them in the effect's data.)
+    #[test]
+    fn every_value_of_every_effect_comes_back_from_an_ae_project() {
+        use bae_model::effect::param_attr;
+        use bae_model::{AttrSpec, ParamKind, PrimSpec, PrimTree, PrimType, Value};
+        type Attrs = Vec<(String, Value)>;
+        let node = |ty: Option<PrimType>, attrs: Attrs, name: &str, children| {
+            let mut spec = ty.map_or_else(PrimSpec::default, PrimSpec::def);
+            for (k, v) in attrs {
+                spec.attrs.insert(k, AttrSpec::with_value(v));
+            }
+            PrimTree {
+                name: name.into(),
+                spec,
+                children,
+            }
+        };
+        fn effect(t: &[PrimTree]) -> Option<&PrimTree> {
+            let is = |t: &PrimTree| t.spec.prim_type.as_ref() == Some(&PrimType::EFFECT);
+            (t.iter()).find_map(|t| if is(t) { Some(t) } else { effect(&t.children) })
+        }
+        // A checkbox and a menu travel as AE's numbers.
+        let number = |v: &Value| v.as_f64().or(v.as_bool().map(|b| f64::from(u8::from(b))));
+        let defs = |m: &str| bae_effects::get(m).map(|b| b.registered_def());
+        let (mut lost, mut refused, mut values) = (Vec::new(), Vec::new(), 0);
+        for def in bae_effects::builtins().iter().map(|b| b.registered_def()) {
+            let mut set: Attrs = Vec::new();
+            for p in &def.params {
+                // BAE's own menus of a layer parameter (Source, Masks …) and
+                // switches have no place in AE; Puppet's Expansion and Density
+                // are each mesh's.
+                if p.id >= 1000 || def.match_name == "ADBE FreePin3" && matches!(p.id, 4 | 5) {
+                    continue;
+                }
+                let default = p.default.as_ref().and_then(number).unwrap_or(0.0);
+                let other = match &p.kind {
+                    ParamKind::Slider {
+                        slider_min: lo,
+                        slider_max: hi,
+                        integer,
+                        ..
+                    } => {
+                        let end = if hi - default > 1e-9 { hi } else { lo };
+                        let v = default + 0.375 * (end - default);
+                        // Whole ones keep no fractions, nor does this one's data.
+                        let whole = *integer || def.match_name == "ADBE HUE SATURATION";
+                        Value::Float(if whole { v.round() } else { v })
+                    }
+                    ParamKind::Angle => Value::Float(40.0),
+                    ParamKind::Checkbox => Value::Float(1.0 - default),
+                    ParamKind::Popup { options } if options.len() > 1 && default != 2.0 => {
+                        Value::Float(2.0)
+                    }
+                    ParamKind::Popup { .. } => Value::Float(1.0),
+                    ParamKind::Color => Value::Color([0.2, 0.4, 0.8, 1.0]),
+                    ParamKind::Point => Value::Vec2([32.0, 24.0]),
+                    _ => continue,
+                };
+                set.push((param_attr(p.id), other));
+            }
+            let text = |s: &str| Value::String(s.into());
+            let mut attrs = vec![
+                ("match_name".to_owned(), text(&def.match_name)),
+                ("name".to_owned(), text(&def.name)),
+            ];
+            attrs.extend(set.iter().cloned());
+            let fx = node(Some(PrimType::EFFECT), attrs, "effect", vec![]);
+            let kind = vec![("kind".to_owned(), Value::Enum("shape".into()))];
+            let effects = vec![node(None, vec![], "effects", vec![fx])];
+            let layer = node(Some(PrimType::LAYER), kind, "layer", effects);
+            let layers = vec![node(None, vec![], "layers", vec![layer])];
+            let size = [("width", 320), ("height", 180)];
+            let size = size.map(|(k, v)| (k.to_owned(), Value::Int(v))).to_vec();
+            let comp = node(Some(PrimType::COMP), size, "comp", layers);
+            let mut doc = Interchange::new(bae_interop_ae::format::Generator {
+                name: "test".into(),
+                version: "1".into(),
+            });
+            doc.prims = vec![node(None, vec![], "comps", vec![comp])];
+            let Ok(bytes) = aep::encode(&doc, &defs) else {
+                refused.push(def.match_name.clone());
+                continue;
+            };
+            let back = aep::read_aep(&bytes, "test.aep").unwrap();
+            let read = effect(&back.prims).unwrap();
+            values += set.len();
+            for (k, v) in &set {
+                let got = read.spec.attrs.get(k).and_then(|a| a.value.as_ref());
+                let near = |a: f64, b: f64, by: f64| (a - b).abs() <= by;
+                let same = match (v, got) {
+                    (Value::Color(a), Some(Value::Color(b))) => {
+                        (0..3).all(|i| near(a[i], b[i], 1.0 / 255.0))
+                    }
+                    (Value::Vec2(a), Some(Value::Vec2(b))) => {
+                        (0..2).all(|i| near(a[i], b[i], 0.01))
+                    }
+                    (Value::Float(a), Some(b)) => {
+                        number(b).is_some_and(|b| near(*a, b, 1e-4 * a.abs().max(1.0)))
+                    }
+                    _ => false,
+                };
+                if !same {
+                    lost.push(format!("{} {k}: {v:?}, read {got:?}", def.match_name));
+                }
+            }
+        }
+        assert!(lost.is_empty(), "{lost:#?}");
+        assert!(values > 2000, "{values}");
+        assert_eq!(refused, ["ADBE OCIO CDL Transform"]);
+    }
+
     /// The same content in many places is one line naming three of them; at
     /// most ten lines, then how many places are left.
     #[test]

@@ -6714,3 +6714,106 @@ fn settings_of_ae_go_both_ways() {
         }
     }
 }
+
+/// Levels and Hue/Saturation keep every channel's (range's) values in data of
+/// their own, and AE takes them from there: what BAE's controls are set to is
+/// put into it, for the channel chosen, in a new file and in the one AE saved.
+/// The other channels keep theirs. (Up to 0.2.2 the controls' values were
+/// left out, and AE showed the defaults.)
+#[test]
+fn what_the_controls_of_levels_and_hue_saturation_show_is_in_their_data() {
+    use bae_interop_ae::aep;
+    // Fixture, effect; its menu, data and controls; where each choice's
+    // numbers start.
+    type Case<'a> = (
+        &'a str,
+        &'a str,
+        u32,
+        u32,
+        &'a [(u32, f64)],
+        fn(usize) -> usize,
+    );
+    let cases: [Case<'_>; 2] = [
+        (
+            "levels_channels",
+            "ADBE Easy Levels2",
+            1,
+            2,
+            &[(3, 0.125), (4, 0.75), (5, 1.5), (6, 0.0625), (7, 0.875)],
+            |c| 5 * (c - 1),
+        ),
+        (
+            "hue_saturation",
+            "ADBE HUE SATURATION",
+            2,
+            3,
+            &[(4, 60.0), (5, -40.0), (6, 15.0)],
+            |c| if c == 1 { 0 } else { 7 * (c - 1) },
+        ),
+    ];
+    let param = bae_model::effect::param_attr;
+    for (name, mn, menu, data, controls, start) in cases {
+        let original = fixture_bytes(name);
+        let mut r = Run::new();
+        let doc = aep::read_aep(&original, "x.aep").unwrap();
+        let path = Path::new("x.aep");
+        bae_interop_ae::open_document_into(&doc, path, &mut r.stage, &effects).unwrap();
+        let before = bae_interop_ae::export::export(&r.stage, &Default::default());
+        let numbers = |a: Option<&bae_model::AttrSpec>| match a.and_then(|a| a.value.as_ref()) {
+            Some(Value::FloatList(n)) => n.clone(),
+            other => panic!("{mn}: {other:?}"),
+        };
+        for choice in [1usize, 3] {
+            // Every such effect of the project that is not keyed.
+            let mut after = before.clone();
+            let mut want = vec![];
+            each_effect(&mut after.prims, mn, &mut |t| {
+                let attrs = &mut t.spec.attrs;
+                if attrs.get(&param(data)).is_none_or(|a| a.value.is_none()) {
+                    return;
+                }
+                let mut set = |id: u32, v: f64| {
+                    attrs.insert(param(id), bae_model::AttrSpec::with_value(Value::Float(v)));
+                };
+                set(menu, choice as f64);
+                controls.iter().for_each(|&(id, v)| set(id, v));
+                let mut all = numbers(attrs.get(&param(data)));
+                for (k, (_, v)) in controls.iter().enumerate() {
+                    all[start(choice) + k] = *v;
+                }
+                want.push(all);
+            });
+            assert!(!want.is_empty(), "{name}");
+            let defs = ae_defs(&original);
+            let new = aep::encode(&after, &defs).unwrap();
+            let edited = aep::encode_edits(&original, &before, &after, &defs).unwrap();
+            for file in [new, edited] {
+                let mut back = aep::read_aep(&file, "x.aep").unwrap();
+                let mut got = vec![];
+                each_effect(&mut back.prims, mn, &mut |t| {
+                    let attrs = &t.spec.attrs;
+                    if attrs.get(&param(data)).is_none_or(|a| a.value.is_none()) {
+                        return;
+                    }
+                    got.push(numbers(attrs.get(&param(data))));
+                    for &(id, v) in controls {
+                        let shown = attrs.get(&param(id)).and_then(|a| a.value.clone());
+                        assert_eq!(shown, Some(Value::Float(v)), "{mn} {id}");
+                    }
+                });
+                assert_eq!(got, want, "{mn}, choice {choice}");
+            }
+        }
+        // AE has no keys or expression on a control: it is said, and left out.
+        let mut after = before.clone();
+        each_effect(&mut after.prims, mn, &mut |t| {
+            let mut a = bae_model::AttrSpec::with_value(Value::Float(0.5));
+            a.expression = Some(bae_model::Expression::new("time"));
+            t.spec.attrs.insert(param(controls[0].0), a);
+        });
+        let defs = ae_defs(&original);
+        assert!(!aep::unwritable(&after, &defs).is_empty(), "{mn}");
+        let rest = aep::without_unwritable(&after, &defs);
+        aep::encode(&rest, &defs).unwrap();
+    }
+}

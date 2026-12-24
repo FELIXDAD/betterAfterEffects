@@ -72,9 +72,10 @@ fn layer(t: &mut PrimTree, defs: &Definitions<'_>) {
 /// `t` without the parameters that cannot be written; whether the rest can.
 fn effect(t: &mut PrimTree, defs: &Definitions<'_>) -> bool {
     let mn = string(t, "match_name").unwrap_or("").to_owned();
+    let whole = t.clone();
     t.spec
         .attrs
-        .retain(|k, a| check::parameter_problem(&mn, k, a).is_none());
+        .retain(|k, a| check::parameter_problem(&whole, &mn, k, a).is_none());
     loop {
         let def = defs.of(t).def.map(std::borrow::Cow::into_owned);
         let id = match effects::plan(t, &mn, def.as_ref()) {
