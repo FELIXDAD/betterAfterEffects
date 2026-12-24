@@ -179,6 +179,7 @@ pub(super) fn embedded<'t>(
         hidden: false,
         clips: Vec::new(),
         tile: None,
+        blends: false,
     })
 }
 
@@ -215,6 +216,7 @@ pub(super) fn linked<'t>(lines: impl Iterator<Item = &'t str>) -> Option<AiImage
         hidden: false,
         clips: Vec::new(),
         tile: None,
+        blends: false,
     })
 }
 

@@ -46,6 +46,7 @@ differences! {
     GroupBlending: "Its blending mode reaches only what is in the same group.",
     Knockout: "The knockout group is an ordinary group.",
     Pattern: "The pattern is grey.",
+    PatternBlending: "The blending modes in the pattern reach only what is in the pattern.",
     Mesh: "The gradient mesh or freeform gradient is a single color.",
     Clip: "Of clipping masks inside one another not all count.",
     SlantedImage: "The slanted picture is upright.",
@@ -66,8 +67,8 @@ differences! {
     TextPattern: "The pattern on the text is black.",
 }
 
-/// The objects in groups of `layers` that blend with what is below the group: here only with
-/// what is in it. `own_layers`: whether every object of a layer is a layer.
+/// The objects in groups and patterns of `layers` that blend with what is below the group: here
+/// only with what is in it. `own_layers`: whether every object of a layer is a layer.
 pub(crate) fn blended(layers: &[AiLayer], own_layers: bool) -> Vec<Unlike> {
     /// Nobody reads more than this.
     const MOST: usize = 1000;
@@ -76,11 +77,15 @@ pub(crate) fn blended(layers: &[AiLayer], own_layers: bool) -> Vec<Unlike> {
     let all: Vec<(usize, &AiItem)> = objects.collect();
     let mut found = Vec::new();
     for (at, (_, item)) in all.iter().enumerate() {
-        if let AiItem::Group(group) = item {
-            let mut out = Vec::new();
-            inside(group, group.name.as_deref(), &mut out);
-            found.extend(out.into_iter().map(|(item, name)| (at, item, name)));
+        let mut out = Vec::new();
+        match item {
+            AiItem::Group(group) => inside(group, group.name.as_deref(), &mut out),
+            AiItem::Image(image) if image.blends => {
+                out.push(Found::pattern(item, item.name()));
+            }
+            _ => {}
         }
+        found.extend(out.into_iter().map(|found| (at, found)));
         if found.len() > MOST {
             break;
         }
@@ -89,30 +94,57 @@ pub(crate) fn blended(layers: &[AiLayer], own_layers: bool) -> Vec<Unlike> {
         return Vec::new();
     }
     let areas: Vec<Option<Rect>> = all.iter().map(|(_, i)| extent(i, false)).collect();
-    let reaches = |(at, item, _): &(usize, &AiItem, Option<&str>)| {
-        let area = extent(item, false).unwrap_or_default();
+    let reaches = |(at, found): &(usize, Found<'_>)| {
+        let area = extent(found.item, false).unwrap_or_default();
         let mut below = at + 1..all.len();
-        below.any(|i| {
-            (own_layers || all[i].0 != all[*at].0)
-                && areas[i].is_some_and(|o| o.intersect(area).area() > 0.0)
-        })
+        found.sure
+            || below.any(|i| {
+                (own_layers || all[i].0 != all[*at].0)
+                    && areas[i].is_some_and(|o| o.intersect(area).area() > 0.0)
+            })
     };
     let found = found.into_iter().take(MOST).filter(reaches);
-    let said = |name: Option<&str>| Unlike::new(Difference::GroupBlending, name.map(Into::into));
-    found.map(|(_, _, name)| said(name)).collect()
+    found
+        .map(|(_, found)| Unlike::new(found.what, found.name.map(Into::into)))
+        .collect()
 }
 
-/// The items in `group` that blend with something else than what is in it, each with a name:
-/// its own, or that of what it is in.
-fn inside<'i>(
-    group: &'i AiGroup,
+struct Found<'i> {
+    item: &'i AiItem,
+    /// Its own, or that of what it is in.
     name: Option<&'i str>,
-    out: &mut Vec<(&'i AiItem, Option<&'i str>)>,
-) {
-    if group.hidden || group.isolated {
-        return;
+    what: Difference,
+    /// Also where there is nothing below what it is in.
+    sure: bool,
+}
+
+impl<'i> Found<'i> {
+    fn pattern(item: &'i AiItem, name: Option<&'i str>) -> Self {
+        Found {
+            item,
+            name,
+            what: Difference::PatternBlending,
+            sure: false,
+        }
     }
-    for (i, item) in group.items.iter().enumerate() {
+}
+
+/// Whether one of `items`, which a pattern repeats, blends with what is below the pattern.
+pub(crate) fn blends(items: &[AiItem]) -> bool {
+    let mut out = Vec::new();
+    among(items, None, &mut out);
+    !out.is_empty()
+}
+
+/// The items in `group` that blend with something else than what is in it.
+fn inside<'i>(group: &'i AiGroup, name: Option<&'i str>, out: &mut Vec<Found<'i>>) {
+    if !group.hidden && !group.isolated {
+        among(&group.items, name, out);
+    }
+}
+
+fn among<'i>(items: &'i [AiItem], name: Option<&'i str>, out: &mut Vec<Found<'i>>) {
+    for (i, item) in items.iter().enumerate() {
         let (blend, hidden) = match item {
             AiItem::Group(g) => (g.blend, g.hidden),
             AiItem::Path(p) => (p.blend, p.hidden),
@@ -122,15 +154,28 @@ fn inside<'i>(
         if hidden {
             continue;
         }
-        let name = item.name().or(name);
-        if blend != BlendMode::Normal
-            && !as_normal(item, blend)
-            && !covers(&group.items[i + 1..], item)
-        {
-            out.push((item, name));
+        let own = item.name().or(name);
+        if blend != BlendMode::Normal && !as_normal(item, blend) && !covers(&items[i + 1..], item) {
+            out.push(Found {
+                item,
+                name: own,
+                what: Difference::GroupBlending,
+                sure: false,
+            });
         }
-        if let AiItem::Group(g) = item {
-            inside(g, name, out);
+        let first = out.len();
+        match item {
+            AiItem::Group(g) => inside(g, own, out),
+            AiItem::Image(image) if image.blends => out.push(Found::pattern(item, own)),
+            _ => {}
+        }
+        // (Nor does a pattern blend with a colour under it, as graphic styles have.)
+        for found in &mut out[first..] {
+            if found.what == Difference::PatternBlending && !found.sure {
+                let area = extent(found.item, false).unwrap_or_default();
+                let mut below = items[i + 1..].iter().filter_map(|i| extent(i, false));
+                found.sure = below.any(|b| b.intersect(area).area() > 0.0);
+            }
         }
     }
 }
