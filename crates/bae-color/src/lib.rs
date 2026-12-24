@@ -42,7 +42,7 @@ pub use context::{
 pub use interpret::{Interpretation, LinearLight, SourceTags};
 pub use lut::{Interpolation, Lut1d, Lut3d};
 pub use math::{Affine, Mat3};
-pub use ops::{CdlOp, LogOp, MoncurveOp, NegativeStyle, PowerOp};
+pub use ops::{CdlOp, LogOp, LuminanceGammaOp, MoncurveOp, NegativeStyle, PowerOp};
 pub use primaries::{Adaptation, Chromaticities};
 pub use space::{ColorSpace, ColorSpaceKind, Encoding, builtin, convert};
 pub use transfer::TransferFunction;

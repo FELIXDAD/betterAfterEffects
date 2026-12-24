@@ -19,6 +19,9 @@ fn render_time_color(a: theme::Appearance) -> egui::Color32 {
 /// The ruler's ticks.
 const TICK: egui::Color32 = egui::Color32::from_rgb(0x5f, 0x5f, 0x5f);
 
+/// How wide the blue ends of the work area bar are.
+const WORK_AREA_CAP: f32 = 5.0;
+
 /// AE's blue half-pill handles, `w` wide, 1 pt outside both ends of `bar`.
 fn handle_caps(p: &egui::Painter, bar: Rect, w: f32) {
     let r = (w as u8).min((bar.height() / 2.0) as u8);
@@ -559,10 +562,20 @@ impl TimelinePanel {
         }
         // Work area bar (15 pt between black rules).
         let wa_top = head.top() + 31.0;
-        let wa = Rect::from_min_max(
-            pos2(axis.x(info.work_area.start), wa_top),
-            pos2(axis.x(info.work_area.end), wa_top + 15.0),
-        );
+        // The marker bin lies over the end of the comp: an end of the work area there shows,
+        // and is caught, beside it.
+        let beside_bin = |x: f32| match x <= ruler.right() {
+            true => x.min(ruler.right() - super::markers::BIN_WIDTH - WORK_AREA_CAP - 1.0),
+            false => x,
+        };
+        let work_area = |start, end| {
+            let (left, right) = (axis.x(start), axis.x(end));
+            Rect::from_min_max(
+                pos2(left, wa_top),
+                pos2(beside_bin(right).max(left), wa_top + 15.0),
+            )
+        };
+        let wa = work_area(info.work_area.start, info.work_area.end);
         let (mut ws, mut we) = (info.work_area.start, info.work_area.end);
         if let Some(Drag::WorkArea { origin, start, end }) = &self.drag
             && let Some(pos) = ui.input(|i| i.pointer.interact_pos())
@@ -590,14 +603,14 @@ impl TimelinePanel {
             0.0,
             color::TIMELINE_BG,
         );
-        let wa_draw = Rect::from_min_max(pos2(axis.x(ws), wa.top()), pos2(axis.x(we), wa.bottom()));
+        let wa_draw = work_area(ws, we);
         p.rect_filled(wa_draw, 0.0, color::WORK_AREA);
         p.hline(
             wa_draw.x_range(),
             wa_draw.top() + 0.5,
             Stroke::new(1.0, bae_ui::theme::brighten(color::WORK_AREA, 16)),
         );
-        handle_caps(&p, wa_draw, 5.0);
+        handle_caps(&p, wa_draw, WORK_AREA_CAP);
         for y in [wa.top() - 0.5, wa.bottom() + 0.5] {
             p.hline(ruler.x_range(), y, Stroke::new(1.0, color::APP_BG));
         }
