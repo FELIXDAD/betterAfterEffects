@@ -4,7 +4,9 @@ use super::Scene;
 use super::flat::{Drawn, Flat, Look};
 use super::history::hash;
 use super::pictures::Pictures;
-use super::play::{Affects, Cannon, Channel, Field, Grid, Map, Particle, Rules, Swarms, steps};
+use super::play::{
+    Affects, Cannon, Channel, Field, Grid, Map, Particle, Rules, Swarms, steps, towards_part,
+};
 use crate::gpu::UniformWriter;
 use crate::params::Params;
 use crate::{EffectTarget, common};
@@ -157,9 +159,16 @@ fn seen(mut p: Particle, map: &Map, gives: &[Channel; 3], much: f32, size: [f32;
             7 => v.max(by),
             _ => by,
         };
-        let set = |v: &mut f32| *v += (made(*v) - *v) * much;
+        let set = |v: &mut f32| *v = towards_part(*v, made(*v), much);
         match channel.what {
-            n @ 2..=4 => set(&mut p.color[n as usize - 2]),
+            n @ 2..=4 => {
+                let color = &mut p.color[n as usize - 2];
+                set(color);
+                // (In AE less than nothing of a colour is all of it.)
+                if channel.how == 4 && *color < 0. {
+                    *color = 1.;
+                }
+            }
             5 => set(&mut p.angle),
             7 => p.scale.iter_mut().for_each(set),
             8 => set(&mut p.scale[0]),

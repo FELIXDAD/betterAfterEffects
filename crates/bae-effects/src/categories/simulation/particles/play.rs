@@ -193,6 +193,14 @@ fn chance(id: u32, which: u32) -> f32 {
     ((h ^ (h >> 16)) >> 8) as f32 / (1 << 24) as f32
 }
 
+/// `much` of the way from `from` to `to`; all of it wherever that is far away.
+pub(super) fn towards_part(from: f32, to: f32, much: f32) -> f32 {
+    match much < 1. && from.is_finite() {
+        true => from + (to - from) * much,
+        false => to,
+    }
+}
+
 /// `[x, y]` of `much` towards `degrees`, 0 being up.
 fn towards(degrees: f32, much: f32) -> [f32; 2] {
     let (sin, cos) = degrees.to_radians().sin_cos();
@@ -220,6 +228,24 @@ impl Affects {
         match self.feather > 0. {
             true => (0.5 + past / self.feather).clamp(0., 1.) as f32,
             false => f32::from(u8::from(past >= 0.)),
+        }
+    }
+}
+
+impl Cannon {
+    /// How it was `part` of a step ago, on its way from `before`.
+    fn since(&self, before: &Self, part: f64) -> Self {
+        let mix = |now: f64, then: f64| now + (then - now) * part;
+        Self {
+            at: [0, 1].map(|k| mix(self.at[k], before.at[k])),
+            barrel: mix(self.barrel, before.barrel),
+            rate: self.rate,
+            direction: mix(self.direction, before.direction),
+            spread: mix(self.spread, before.spread),
+            speed: mix(self.speed, before.speed),
+            speeds: mix(self.speeds, before.speeds),
+            color: [0, 1, 2].map(|k| mix(self.color[k], before.color[k])),
+            radius: mix(self.radius, before.radius),
         }
     }
 }
@@ -283,7 +309,9 @@ impl Map {
             let [a, b] = [0, 1].map(|dx| self.cell(first[0] + dx, y));
             mix(a, b, part[0])
         };
-        Some(mix(row(first[1]), row(first[1] + 1), part[1]))
+        // (In whole levels of 8 bits, as AE has it.)
+        let there = mix(row(first[1]), row(first[1] + 1), part[1]);
+        Some(there.map(|v| (v.clamp(0., 1.) * 255. + 0.5).floor() / 255.))
     }
 
     /// How light it is there, and nothing beside it.
@@ -371,12 +399,12 @@ impl Field {
             let id = swarm.born;
             // (They come one after another since the step before.)
             let since = i as f32 / count as f32;
-            let place = |k: usize| c.at[k] as f32 + (before.at[k] - c.at[k]) as f32 * since;
+            let c = &c.since(before, f64::from(since));
             let aside = |which: u32| match c.barrel < 0. {
                 true => c.barrel as f32 * (chance(id, which) + chance(id, which + 1) - 1.),
                 false => c.barrel as f32 * (2. * chance(id, which) - 1.),
             };
-            let at = [place(0) + aside(0), place(1) + aside(2)];
+            let at = [c.at[0] as f32 + aside(0), c.at[1] as f32 + aside(2)];
             let direction = c.direction as f32 + c.spread as f32 * (chance(id, 4) - 0.5);
             let speed = c.speed as f32 + c.speeds as f32 * (chance(id, 5) - 0.5);
             let [r, g, b] = c.color.map(|v| v as f32);
@@ -407,8 +435,10 @@ impl Field {
             }
         }
         let [radius, apart] = rules.layer.map(|v| v as f32);
+        // (As with particles: only what is four times as large is blown apart.)
         if let Some((map, size)) = &self.blown
             && radius > 0.
+            && 4. * radius <= size[0].min(size[1])
         {
             for low in pieces(*size, radius) {
                 if swarm.particles.len() >= MOST {
@@ -531,7 +561,7 @@ impl Field {
             let (low, high) = (channel.low as f32, channel.high as f32);
             let value = |c: f32| low + (high - low) * c;
             let given = value(color[i]);
-            let set = |v: &mut f32| *v += (given - *v) * much;
+            let set = |v: &mut f32| *v = towards_part(*v, given, much);
             match channel.what {
                 n @ 2..=4 => set(&mut p.color[n as usize - 2]),
                 5 => set(&mut p.friction[0]),
@@ -844,6 +874,13 @@ mod tests {
         let at = falls(r, 13);
         near("pushed", at[0] - 320., 3.64, 0.01);
         near("heavy", at[1] - 180., 13.52, 0.01);
+        // One that lives half a second is gone then.
+        for (steps, there) in [(12, 1), (13, 0)] {
+            let r = given(23, 0.48, 0);
+            let mut now = r;
+            now.grid.count = [1, 1];
+            assert_eq!(after(&with, now, r, steps).len(), there);
+        }
         // What leans on an even map has the middle of its values.
         let mut r = given(15, 0., 0);
         r.gives[0].high = 1.;
