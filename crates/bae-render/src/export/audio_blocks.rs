@@ -29,7 +29,12 @@ impl ExportAudio {
         };
         let rate = job.settings.audio.rate.max(1);
         Self {
-            mix: AudioMix::with_files(job.stage, job.comp, &|a| evaluator.footage_file(a)),
+            mix: AudioMix::with_solo(
+                job.stage,
+                job.comp,
+                &|a| evaluator.footage_file(a),
+                evaluator.solo_counts(),
+            ),
             times: job.times.iter().map(|&(_, t)| t).collect(),
             frame_duration: job.rate.frame_duration(),
             block_samples: time_to_sample(duration, rate).clamp(1, MAX_SAMPLES),

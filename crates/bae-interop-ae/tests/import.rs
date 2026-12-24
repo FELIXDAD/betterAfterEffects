@@ -4769,6 +4769,10 @@ fn cameras_and_lights_keep_looking_where_they_did() {
             ];
             attrs.extend(ty.map(|t| (format!("{kind}:type"), word(t))));
             attrs.extend(orient.map(|o| ("auto_orient".to_owned(), word(o))));
+            // One that lights only the layers below it.
+            if ty == Some("ambient") {
+                attrs.push(("adjustment_layer".to_owned(), Value::Bool(true)));
+            }
             for (attr, value) in attrs {
                 let set = serde_json::json!({"path": path, "attr": attr, "value": value});
                 run(&mut r, "attr.set", set);
@@ -4778,7 +4782,10 @@ fn cameras_and_lights_keep_looking_where_they_did() {
     let looks = |r: &Run, comp: &PrimPath| {
         let e = bae_anim::evaluate_comp(&r.stage, comp, Time::ZERO).unwrap();
         let mut all: Vec<_> = (e.layers.iter())
-            .map(|l| (l.name.to_string(), l.world_matrix))
+            .map(|l| {
+                let below = if l.switches.adjustment { " below" } else { "" };
+                (format!("{}{below}", l.name), l.world_matrix)
+            })
             .collect();
         all.sort_by(|a, b| a.0.cmp(&b.0));
         all
@@ -4806,7 +4813,8 @@ fn cameras_and_lights_keep_looking_where_they_did() {
         let report = back.import(&file);
         let read = looks(&back, &report.comps[0]);
         assert_eq!(read.len(), drawn.len());
-        for ((name, want), (_, got)) in drawn.iter().zip(&read) {
+        for ((name, want), (back, got)) in drawn.iter().zip(&read) {
+            assert_eq!(back, name);
             let off = (*want - *got).abs_diff_eq(glam::DMat4::ZERO, 1e-6);
             assert!(off || !same(name), "{name}: {got} was {want}");
         }

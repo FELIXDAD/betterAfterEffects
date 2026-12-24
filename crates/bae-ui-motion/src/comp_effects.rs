@@ -77,7 +77,8 @@ impl LayerEffects {
             _ => None,
         };
         let mut shows = Vec::new();
-        if view.value("kind").and_then(Value::as_str) == Some("pre_comp") {
+        let kind = view.value("kind").and_then(Value::as_str);
+        if kind == Some("pre_comp") {
             shows.extend(item("source"));
             let other = essential::replaced_media(stage, layer);
             shows.extend(other.into_iter().map(|(_, item)| item));
@@ -92,7 +93,8 @@ impl LayerEffects {
         });
         Some(Self {
             enabled: on(&view, "enabled", true),
-            solo: on(&view, "solo", false),
+            // (A camera's or light's hides none of the others.)
+            solo: on(&view, "solo", false) && !matches!(kind, Some("camera" | "light" | "audio")),
             guide: on(&view, "guide", false),
             matte: item("track_matte_layer"),
             shows,

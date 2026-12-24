@@ -22,7 +22,6 @@ pub(crate) struct LiveScene {
     /// Stage revision, the sources' registry generation and the version of
     /// the effects the project uses.
     pub key: (u64, Option<u64>, Option<u64>),
-    pub nested_switches: bool,
     pub snapshot: PreviewSnapshot,
     pub sources: Option<PreviewSources>,
     pub effects: Option<PreviewEffects>,
@@ -457,19 +456,15 @@ fn prepare(
     shared: &Shared,
 ) -> bool {
     let changed = engine.sync_files(&new.files);
-    if !changed
-        && scene
-            .as_ref()
-            .is_some_and(|(s, _)| s.key == new.key && s.nested_switches == new.nested_switches)
-    {
+    if !changed && scene.as_ref().is_some_and(|(s, _)| s.key == new.key) {
         return true;
     }
     // The same sources and effects: compiled comps stay but what the edit
     // touched.
     let same_inputs = !changed
-        && scene.as_ref().is_some_and(|(s, _)| {
-            s.key.1 == new.key.1 && s.key.2 == new.key.2 && s.nested_switches == new.nested_switches
-        });
+        && scene
+            .as_ref()
+            .is_some_and(|(s, _)| s.key.1 == new.key.1 && s.key.2 == new.key.2);
     // An edit since: import its operations into the project already
     // restored (milliseconds), rather than restoring it again (seconds on a
     // large one).
@@ -518,7 +513,6 @@ fn prepare(
         }
         _ => engine.anim.clear_compiled(),
     }
-    engine.anim.set_nested_switches(new.nested_switches);
     *scene = Some((new.clone(), stage));
     true
 }

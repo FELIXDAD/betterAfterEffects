@@ -636,9 +636,8 @@ pub(crate) fn paint_comp(
     view_scale: f64,
     shapes: &mut Vec<Shape>,
 ) {
-    let solo = comp.has_solo();
     for layer in comp.layers.iter().rev() {
-        if !layer.visible || (solo && !layer.switches.solo) || layer.switches.adjustment {
+        if !layer.visible || layer.switches.adjustment {
             continue;
         }
         let xf = outer.then(&layer.world_matrix);

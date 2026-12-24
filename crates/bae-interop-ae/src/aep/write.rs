@@ -1063,7 +1063,11 @@ impl<'a> Index<'a> {
                 .position(|k| Some(*k) == string(t, "track_matte"))
                 .unwrap_or(0) as u8;
         } else {
-            // Always 3D; AE has only the video, solo, lock and shy switches.
+            // Always 3D; AE has only the video, solo, lock and shy switches, and a
+            // light the one that keeps it to the layers below.
+            if kind == "light" && flag(t, "adjustment_layer", false) {
+                ld[38] |= 2;
+            }
             ld[38] |= 4;
             switches(
                 &mut ld,

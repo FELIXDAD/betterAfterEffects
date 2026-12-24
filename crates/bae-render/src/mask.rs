@@ -765,7 +765,7 @@ fn geometry_support(m: &RenderMask, unit: f64) -> Option<Rect> {
 }
 
 /// Bounds of a path's vertices and control points (contains the curve).
-fn path_bounds(path: &BezierPath) -> Option<Rect> {
+pub(crate) fn path_bounds(path: &BezierPath) -> Option<Rect> {
     let mut r = Rect::new(
         f64::INFINITY,
         f64::INFINITY,
@@ -791,7 +791,7 @@ fn path_bounds(path: &BezierPath) -> Option<Rect> {
     (r.x0 <= r.x1 && r.y0 <= r.y1).then_some(r)
 }
 
-fn union(a: &Rect, b: &Rect) -> Rect {
+pub(crate) fn union(a: &Rect, b: &Rect) -> Rect {
     if a.is_empty() {
         return *b;
     }

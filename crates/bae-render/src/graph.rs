@@ -487,6 +487,9 @@ pub struct LayerOp {
     pub matte: Option<MatteRef>,
     /// Mask image (input's layer space).
     pub mask: Option<MaskRef>,
+    /// At Draft quality the mask's edges have no soft pixels either: none of
+    /// its masks is feathered or see-through.
+    pub hard_mask: bool,
     /// Destination region in composite texels (clipped to the composite rect).
     pub bounds: IRect,
     /// The layer's content bounds in input-space pixels (anti-aliased edges).
@@ -543,6 +546,7 @@ impl LayerOp {
             preserve_transparency: false,
             matte: None,
             mask: None,
+            hard_mask: false,
             bounds,
             content: Rect::new(
                 f64::from(bounds.x0) * scale,
@@ -595,6 +599,7 @@ impl LayerOp {
         if let Some(mask) = &self.mask {
             key(mask.node)?.hash(h);
             mask.value.map(f32::to_bits).hash(h);
+            self.hard_mask.hash(h);
         }
         self.bounds.hash(h);
         rect_bits(&self.content).hash(h);
@@ -1656,6 +1661,7 @@ fn layer_image(
                 preserve_transparency: false,
                 matte: None,
                 mask: None,
+                hard_mask: false,
                 bounds: region,
                 content: Rect::new(
                     content.x0 * scale,
@@ -3226,6 +3232,7 @@ impl Builder<'_, '_> {
             preserve_transparency: false,
             matte: None,
             mask: None,
+            hard_mask: false,
             bounds,
             content: Rect::new(
                 f64::from(rect.x0) * scale,
@@ -3436,6 +3443,7 @@ impl Builder<'_, '_> {
             preserve_transparency: layer.preserve_transparency,
             matte: None,
             mask: None,
+            hard_mask: false,
             bounds: rect,
             content: Rect::new(
                 f64::from(rect.x0) * scale,
@@ -3562,6 +3570,7 @@ impl Builder<'_, '_> {
             preserve_transparency: false,
             matte: None,
             mask: None,
+            hard_mask: false,
             bounds: canvas,
             content: Rect::new(
                 f64::from(canvas.x0) * scale,
@@ -4504,6 +4513,11 @@ impl Builder<'_, '_> {
             preserve_transparency: layer.preserve_transparency,
             matte,
             mask: op_mask,
+            hard_mask: layer.quality == bae_anim::LayerQuality::Draft
+                && layer.masks.iter().all(|m| {
+                    m.mode == crate::blend::MaskMode::None
+                        || (m.feather == [0.0; 2] && m.opacity >= 1.0)
+                }),
             bounds: shown,
             content: content_px,
             projection,
@@ -4712,6 +4726,7 @@ impl Builder<'_, '_> {
                 preserve_transparency: false,
                 matte: None,
                 mask: None,
+                hard_mask: false,
                 bounds: roi,
                 content,
                 projection: None,
@@ -4805,6 +4820,7 @@ impl Builder<'_, '_> {
             preserve_transparency: false,
             matte: None,
             mask,
+            hard_mask: false,
             bounds: roi,
             content,
             projection: None,

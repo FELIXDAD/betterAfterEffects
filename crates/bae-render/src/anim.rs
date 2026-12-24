@@ -18,7 +18,7 @@ use bae_anim::{
     LayerSource, LightState,
 };
 use bae_model::{LayerKind, PrimPath, Stage, StageEvent, Time};
-use glam::{DAffine2, DMat4, DVec2};
+use glam::{DAffine2, DMat4, DVec2, DVec3};
 use rustc_hash::FxHasher;
 
 use crate::assets::AssetFiles;
@@ -44,33 +44,83 @@ pub fn prewarm_audio_analysis() {
     bae_media::visual_audio::SpectrumPlans::prewarm();
 }
 
-#[derive(Clone, Copy, Debug, Default)]
-struct NestedSwitches {
-    quality: bae_anim::LayerQuality,
-    effects_off: bool,
-    /// Frame blending for a nested comp's footage, set by the comps and
-    /// pre-comp layers above; `None`: the comp's own Enable Frame Blending.
-    frame_blending: Option<bool>,
+/// Enable Motion Blur and Enable Frame Blending as they are for the layers of
+/// one comp.
+///
+/// Measured in AE 26.2.1, each case in comps of its own: a nested comp goes by
+/// its own switches (and its own shutter), whatever the comps around it, the
+/// pre-comp layers and the preference Switches Affect Nested Comps say. With
+/// that preference AE writes a comp's switch to the comps in it when somebody
+/// sets it (`comp.set_switch`), which looks as if it were handed down. A
+/// pre-comp with Collapse Transformations goes by the switches and the shutter
+/// of the comp it is in.
+#[derive(Clone, Debug, Default)]
+struct CompSwitches {
+    frame_blending: bool,
+    /// The times the shutter is open at; `None`: no motion blur.
+    shutter: Option<Arc<[Time]>>,
 }
 
-impl NestedSwitches {
-    fn through(self, comp: &EvaluatedComp, layer: &EvaluatedLayer) -> Self {
-        Self {
-            quality: self.quality.min(layer.switches.quality),
-            effects_off: self.effects_off || !layer.switches.effects,
-            // Measured in AE 26.2: nested footage blends when the comp above
-            // enables frame blending or the pre-comp layer's switch is on
-            // (also with that comp's switch off); the nested comp's own
-            // switch does not count. A pre-comp's frames are never mixed.
-            frame_blending: Some(
-                self.frame_blending(comp) || layer.switches.frame_blending != FrameBlending::Off,
-            ),
-        }
-    }
+/// Render Settings ▸ Motion Blur and Frame Blending: whether the comps' own
+/// switches count.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SwitchUse {
+    /// Current Settings: as each comp has it.
+    #[default]
+    Current,
+    /// On for Checked Layers: as if it were on in every comp.
+    Checked,
+    /// Off for All Layers.
+    Off,
+}
 
-    /// Whether `comp`'s footage layers with the switch on blend.
-    fn frame_blending(self, comp: &EvaluatedComp) -> bool {
-        self.frame_blending.unwrap_or(comp.frame_blending)
+/// Render Settings ▸ Quality, Effects, Solo Switches and Guide Layers: whether
+/// the layers' own switches count, nested ones' too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LayerSwitchUse {
+    /// Every layer's quality; `None`, Current Settings: its own.
+    pub quality: Option<bae_anim::LayerQuality>,
+    /// `Checked`, All On: the effects that are switched off as well.
+    pub effects: SwitchUse,
+    /// `false`, All Off: as if no layer were soloed.
+    pub solo: bool,
+    /// `false`, All Off: guide layers are not drawn. Those of nested comps
+    /// never are.
+    pub guides: bool,
+}
+
+impl LayerSwitchUse {
+    /// The template Current Settings, and what the viewer goes by.
+    pub const CURRENT: Self = Self {
+        quality: None,
+        effects: SwitchUse::Current,
+        solo: true,
+        guides: true,
+    };
+    /// Best Settings, which exports have unless told otherwise.
+    pub const BEST: Self = Self {
+        quality: Some(bae_anim::LayerQuality::Best),
+        guides: false,
+        ..Self::CURRENT
+    };
+    /// Draft Settings.
+    pub const DRAFT: Self = Self {
+        quality: Some(bae_anim::LayerQuality::Draft),
+        ..Self::BEST
+    };
+
+    fn shows(self, l: &EvaluatedLayer) -> bool {
+        l.visible || (!self.solo && l.switches.enabled && l.active)
+    }
+}
+
+impl SwitchUse {
+    fn of(self, comp: bool) -> bool {
+        match self {
+            Self::Current => comp,
+            Self::Checked => true,
+            Self::Off => false,
+        }
     }
 }
 
@@ -104,8 +154,11 @@ pub struct AnimEvaluator {
     attributes: AttributeCache,
     assets: AssetFiles,
     purpose: RenderPurpose,
-    propagate_switches: bool,
     proxies: ProxyUse,
+    motion_blur: SwitchUse,
+    frame_blending: SwitchUse,
+    /// Set by an export; else what the purpose has.
+    layers: Option<LayerSwitchUse>,
     warnings: Vec<String>,
     /// Shape and text layers' content of the previous conversion, by layer:
     /// reused while what the provider draws is unchanged, so a layer that only
@@ -160,8 +213,10 @@ impl AnimEvaluator {
             attributes: AttributeCache::default(),
             assets: AssetFiles::new(base_dir),
             purpose: RenderPurpose::Final,
-            propagate_switches: true,
             proxies: ProxyUse::None,
+            motion_blur: SwitchUse::Current,
+            frame_blending: SwitchUse::Current,
+            layers: None,
             warnings: Vec::new(),
             customs: rustc_hash::FxHashMap::default(),
             fonts: font_revision(),
@@ -200,6 +255,40 @@ impl AnimEvaluator {
     /// Which proxies to draw (Render Settings ▸ Proxy Use).
     pub fn set_proxy_use(&mut self, proxies: ProxyUse) {
         self.proxies = proxies;
+    }
+
+    /// Render Settings ▸ Motion Blur; previews go by the comps' switches.
+    pub fn set_motion_blur(&mut self, motion_blur: SwitchUse) {
+        self.motion_blur = motion_blur;
+    }
+
+    /// Render Settings ▸ Frame Blending; previews go by the comps' switches.
+    pub fn set_frame_blending(&mut self, frame_blending: SwitchUse) {
+        self.frame_blending = frame_blending;
+    }
+
+    /// Render Settings ▸ Quality, Effects, Solo Switches and Guide Layers.
+    pub fn set_layer_switches(&mut self, layers: LayerSwitchUse) {
+        self.layers = Some(layers);
+    }
+
+    fn layer_switches(&self) -> LayerSwitchUse {
+        self.layers.unwrap_or(match self.purpose {
+            RenderPurpose::Preview => LayerSwitchUse::CURRENT,
+            RenderPurpose::Final => LayerSwitchUse::BEST,
+        })
+    }
+
+    /// The switches of a comp that is drawn as a picture of its own.
+    fn switches_of(&self, ec: &EvaluatedComp) -> CompSwitches {
+        let blur = &ec.motion_blur;
+        CompSwitches {
+            frame_blending: self.frame_blending.of(ec.frame_blending),
+            shutter: self.motion_blur.of(blur.enabled).then(|| {
+                blur.sample_times(ec.time, ec.frame_rate, blur.samples.max(1))
+                    .into()
+            }),
+        }
     }
 
     /// The proxy of `item` to draw and its file, when proxies of its kind are
@@ -276,11 +365,6 @@ impl AnimEvaluator {
         }
     }
 
-    /// Apply composition switches recursively when rendering nested comp instances.
-    pub fn set_nested_switches(&mut self, enabled: bool) {
-        self.propagate_switches = enabled;
-    }
-
     /// Drops compiled animation when the caller observed edits without individual stage events.
     pub fn clear_compiled(&mut self) {
         self.inner.clear();
@@ -351,7 +435,7 @@ impl AnimEvaluator {
         ec: &EvaluatedComp,
         depth: usize,
     ) -> Result<RenderComp, RenderError> {
-        self.convert_nested(stage, ec, depth, NestedSwitches::default(), &[], false)
+        self.convert_nested(stage, ec, depth, &[], None)
     }
 
     /// Convert a playback frame, adding reads from every nested shutter
@@ -370,16 +454,16 @@ impl AnimEvaluator {
 
     /// `instance`: the pre-comp layers whose Essential Properties override
     /// `ec`'s values, with their layer times (they apply to the motion-blur
-    /// samples too; [`bae_anim::Evaluator::evaluate_local`]). `joined`: the
-    /// layer showing it has Collapse Transformations on.
+    /// samples too; [`bae_anim::Evaluator::evaluate_local`]). `joined`: what
+    /// the comp around it has, where the layer showing it has Collapse
+    /// Transformations on.
     fn convert_nested(
         &mut self,
         stage: &Stage,
         ec: &EvaluatedComp,
         depth: usize,
-        inherited: NestedSwitches,
         instance: &[(&PrimPath, Time)],
-        joined: bool,
+        joined: Option<CompSwitches>,
     ) -> Result<RenderComp, RenderError> {
         #[cfg(feature = "media")]
         if depth == 0
@@ -404,8 +488,8 @@ impl AnimEvaluator {
             background: ec.bg_color.map(|v| v as f32),
             shutter: [ec.motion_blur.shutter_angle, ec.motion_blur.shutter_phase],
             layers: Vec::with_capacity(ec.layers.len()),
-            camera: active_camera(ec),
-            lights: comp_lights(ec).to_vec(),
+            camera: active_camera(ec, self.layer_switches()),
+            lights: comp_lights(ec, self.layer_switches()).to_vec(),
             motion_blur: None,
             working_space: crate::input::project_working_space(stage),
             software: crate::input::project_software(stage),
@@ -421,10 +505,10 @@ impl AnimEvaluator {
                 camera.depth_of_field = false;
             }
         }
-        // A nested comp's layers blur by their own switches and its Enable
-        // Motion Blur, whatever the pre-comp layer and the comp around it have
-        // (AE 26.2.1, in the viewer and the render queue).
-        let (blur, mut mask_motion) = self.motion_samples(stage, ec, instance)?;
+        let is_joined = joined.is_some();
+        let switches = joined.unwrap_or_else(|| self.switches_of(ec));
+        let moving = self.motion_samples(stage, ec, instance, switches.shutter.as_deref())?;
+        let (blur, mut mask_motion, mut inside) = (moving.blur, moving.masks, moving.inside);
         let mut samples = match blur {
             Some((mb, samples)) => {
                 rc.motion_blur = Some(Arc::new(mb));
@@ -433,7 +517,14 @@ impl AnimEvaluator {
             None => Vec::new(),
         };
         for (i, layer) in ec.layers.iter().enumerate() {
-            let mut out = self.layer(stage, ec, layer, depth, inherited)?;
+            // What a collapsed pre-comp has of this one's switches.
+            let passed = CompSwitches {
+                frame_blending: switches.frame_blending,
+                shutter: (inside.get_mut(i).map(std::mem::take))
+                    .filter(|times| !times.is_empty())
+                    .map(Into::into),
+            };
+            let mut out = self.layer(stage, ec, layer, depth, passed)?;
             if let Some(s) = samples.get_mut(i) {
                 out.motion_samples = std::mem::take(s).into();
             }
@@ -463,8 +554,17 @@ impl AnimEvaluator {
         for (i, l) in rc.layers.iter_mut().enumerate() {
             l.inert = !(l.active && l.visible) && !parents.contains(&i) && !mattes.contains(&i);
         }
+        for (i, l) in rc.layers.iter_mut().enumerate() {
+            if l.active && l.quality == bae_anim::LayerQuality::Wireframe {
+                match mattes.contains(&i) {
+                    // It mattes as ever.
+                    true => l.quality = bae_anim::LayerQuality::Best,
+                    false => wireframe(l),
+                }
+            }
+        }
         // A collapsed pre-comp's own ones are drawn with it.
-        if !joined {
+        if !is_joined {
             let samples = self.inner.image_samples().cloned();
             let reads = &mut self.frame_reads;
             crate::collapse::collapse_precomps(
@@ -484,71 +584,30 @@ impl AnimEvaluator {
         Ok(rc)
     }
 
-    /// The comp evaluated at its motion-blur sample times (AE-ANI-103): 03 puts
-    /// the times on every blurred layer (both switches on); all layers of a comp
-    /// share them. Returns the comp's samples and, per layer, its placement at
-    /// each time (empty for layers that are not blurred); and, per layer, the
-    /// paths of its masks whose own animation is blurred (Layer > Mask >
-    /// Motion Blur, AE-CMP-046: Same As Layer with the layer's switch, On with
-    /// the comp's alone) at those times, for masks that move in the shutter.
-    #[allow(clippy::type_complexity)]
+    /// The comp evaluated at the `times` its shutter is open at (AE-ANI-103),
+    /// `None` where it has no motion blur.
     fn motion_samples(
         &mut self,
         stage: &Stage,
         ec: &EvaluatedComp,
         instance: &[(&PrimPath, Time)],
-    ) -> Result<
-        (
-            Option<(CompMotionBlur, Vec<Vec<LayerSample>>)>,
-            Vec<Vec<(PrimPath, Vec<bae_model::BezierPath>)>>,
-        ),
-        RenderError,
-    > {
-        let blurred = |l: &EvaluatedLayer| {
-            l.active
-                && !l.motion_blur_times.is_empty()
-                && !matches!(
-                    l.kind,
-                    LayerKind::Camera | LayerKind::Light | LayerKind::Audio
-                )
+        times: Option<&[Time]>,
+    ) -> Result<Moving, RenderError> {
+        let Some(times) = times else {
+            return Ok(Moving::default());
         };
-        let blurs_mask = |l: &EvaluatedLayer, m: &bae_anim::EvaluatedMask| match m.motion_blur {
-            bae_anim::MaskMotionBlur::SameAsLayer => blurred(l),
-            bae_anim::MaskMotionBlur::On => {
-                ec.motion_blur.enabled
-                    && l.active
-                    && !matches!(
-                        l.kind,
-                        LayerKind::Camera | LayerKind::Light | LayerKind::Audio
-                    )
-            }
-            bae_anim::MaskMotionBlur::Off => false,
-        };
-        let layer_times = ec
-            .layers
-            .iter()
-            .find(|l| blurred(l))
-            .map(|l| l.motion_blur_times.clone());
         // Blurred layers of a collapsed pre-comp move with it, whatever its
         // own switch says.
-        let carries: Vec<bool> = ec
-            .layers
-            .iter()
-            .map(|l| ec.motion_blur.enabled && carries_blur(l))
+        let carries: Vec<bool> = ec.layers.iter().map(carries_blur).collect();
+        let any_layer = ec.layers.iter().any(blurred) || carries.contains(&true);
+        // The collapsed pre-comps that need this shutter for what is in them.
+        let opens: Vec<bool> = (ec.layers.iter().zip(&carries))
+            .map(|(l, carries)| *carries || collapsed(l).is_some_and(blurs_masks))
             .collect();
-        let any_layer = layer_times.is_some() || carries.contains(&true);
-        let masks_wanted = ec
-            .layers
-            .iter()
-            .any(|l| l.masks.iter().any(|m| blurs_mask(l, m)));
-        let Some(times) = layer_times.or_else(|| {
-            (any_layer || masks_wanted).then(|| {
-                ec.motion_blur
-                    .sample_times(ec.time, ec.frame_rate, ec.motion_blur.samples.max(1))
-            })
-        }) else {
-            return Ok((None, Vec::new()));
-        };
+        if !any_layer && !blurs_masks(ec) {
+            return Ok(Moving::default());
+        }
+        let mut inside: Vec<Vec<Time>> = vec![Vec::new(); ec.layers.len()];
         let mut mask_paths: Vec<Vec<(PrimPath, Vec<bae_model::BezierPath>)>> = ec
             .layers
             .iter()
@@ -563,7 +622,7 @@ impl AnimEvaluator {
         let mut layers: Vec<Vec<LayerSample>> = vec![Vec::new(); ec.layers.len()];
         let mut cameras = Vec::with_capacity(times.len());
         let mut lights = Vec::with_capacity(times.len());
-        for &t in &times {
+        for &t in times {
             // Each child samples its own shutter when converted.
             let reads = self.frame_reads.as_mut();
             let at = (self.inner)
@@ -574,7 +633,7 @@ impl AnimEvaluator {
                     "{}: layers changed between motion-blur samples",
                     ec.path
                 ));
-                return Ok((None, Vec::new()));
+                return Ok(Moving::default());
             }
             if let Some(reads) = &mut self.frame_reads {
                 // The sampled placement includes the whole parent chain.
@@ -582,7 +641,7 @@ impl AnimEvaluator {
                 let mut sampled = vec![false; at.layers.len()];
                 for (i, l) in ec.layers.iter().enumerate() {
                     if !blurred(l)
-                        && !carries[i]
+                        && !opens[i]
                         && mask_paths[i].is_empty()
                         && !matches!(l.kind, LayerKind::Camera | LayerKind::Light)
                     {
@@ -606,9 +665,14 @@ impl AnimEvaluator {
                     }
                 }
             }
-            cameras.push(active_camera(&at));
-            lights.push(comp_lights(&at));
+            cameras.push(active_camera(&at, self.layer_switches()));
+            lights.push(comp_lights(&at, self.layer_switches()));
             for (i, l) in ec.layers.iter().enumerate() {
+                if opens[i]
+                    && let LayerSource::Comp { time, .. } = &at.layers[i].source
+                {
+                    inside[i].push(*time);
+                }
                 if blurred(l) || carries[i] {
                     let s = &at.layers[i];
                     layers[i].push(LayerSample {
@@ -624,14 +688,18 @@ impl AnimEvaluator {
         }
         let blur = any_layer.then_some((
             CompMotionBlur {
-                times,
+                times: times.to_vec(),
                 cameras,
                 lights,
                 adaptive_limit: ec.motion_blur.adaptive_limit,
             },
             layers,
         ));
-        Ok((blur, mask_paths))
+        Ok(Moving {
+            blur,
+            masks: mask_paths,
+            inside,
+        })
     }
 
     fn layer(
@@ -640,12 +708,11 @@ impl AnimEvaluator {
         ec: &EvaluatedComp,
         l: &EvaluatedLayer,
         depth: usize,
-        inherited: NestedSwitches,
+        passed: CompSwitches,
     ) -> Result<RenderLayer, RenderError> {
-        let guide_ok = !l.switches.guide || (depth == 0 && self.purpose == RenderPurpose::Preview);
+        let switches = self.layer_switches();
+        let guide_ok = !l.switches.guide || (depth == 0 && switches.guides);
         let mut out = RenderLayer::new(l.path.clone(), LayerContent::None);
-        // The render queue renders at Best Settings (every layer, nested
-        // ones too, at Best); the Quality switches only change previews.
         // Advanced 3D extrudes 3D text and shape layers.
         out.extrusion = match (&l.geometry, ec.advanced_3d, l.switches.three_d) {
             (Some(g), true, true) => g.extrusion_depth,
@@ -670,9 +737,12 @@ impl AnimEvaluator {
                     inward: g.bevel_direction == 2,
                 })
             });
-        out.quality = match self.purpose {
-            RenderPurpose::Final => bae_anim::LayerQuality::Best,
-            _ => inherited.quality.min(l.switches.quality),
+        let collapsed = collapsed(l).is_some();
+        // (A pre-comp layer's is of its own picture, not of the layers in it, and
+        // so its effects switch: AE 26.2.1. Collapsed it has no picture.)
+        out.quality = match (switches.quality, collapsed) {
+            (_, true) => bae_anim::LayerQuality::Best,
+            (quality, false) => quality.unwrap_or(l.switches.quality),
         };
         out.pixel_aspect = match &l.source {
             bae_anim::LayerSource::Asset { info, .. } => info.pixel_aspect,
@@ -706,7 +776,7 @@ impl AnimEvaluator {
         out.in_point = l.timing.in_point.min(l.timing.out_point);
         out.out_point = l.timing.out_point;
         out.active = (l.active || self.beyond.as_ref() == Some(&l.path)) && guide_ok;
-        out.visible = l.visible;
+        out.visible = switches.shows(l);
         out.adjustment = l.switches.adjustment || l.kind == LayerKind::Adjustment;
         out.transform = transform_2d(l);
         out.matrix_3d = matrix_3d(l);
@@ -729,23 +799,17 @@ impl AnimEvaluator {
         out.track_matte = matte_mode(l.track_matte)
             .and_then(|mode| l.track_matte_layer.map(|layer| TrackMatte { layer, mode }));
         if out.active {
-            out.content = self.content(stage, ec, l, depth, inherited)?;
+            out.content = self.content(stage, l, depth, passed)?;
             for read in &l.read_precomps {
                 let Some(r) = ec.layers.iter().find(|r| r.path == read.layer) else {
                     continue;
-                };
-                let switches = if self.propagate_switches {
-                    inherited.through(ec, r)
-                } else {
-                    NestedSwitches::default()
                 };
                 let rc = self.convert_nested(
                     stage,
                     &read.nested,
                     depth + 1,
-                    switches,
                     &[(&r.path, r.layer_time), (&l.path, l.layer_time)],
-                    false,
+                    None,
                 )?;
                 out.read_precomps.push((read.layer.clone(), Arc::new(rc)));
             }
@@ -802,11 +866,13 @@ impl AnimEvaluator {
                             .filter_map(|(id, v)| Some((id.parse().ok()?, v.clone())))
                             .collect(),
                     });
-            // The fx switch turns the whole effect stack off.
+            // The fx switch turns the whole effect stack off; All On turns even
+            // the effects on that are off themselves (AE 26.2.1).
+            let all_on = switches.effects == SwitchUse::Checked;
             out.effects = l
                 .effects
                 .iter()
-                .filter(|_| l.switches.effects && !inherited.effects_off)
+                .filter(|_| switches.effects.of(l.switches.effects))
                 .map(|e| {
                     let mut params: Vec<(u32, bae_model::Value)> = e
                         .params
@@ -827,7 +893,7 @@ impl AnimEvaluator {
                     RenderEffect {
                         path: e.path.clone(),
                         effect: e.match_name.clone(),
-                        enabled: e.enabled,
+                        enabled: e.enabled || all_on,
                         params,
                     }
                 })
@@ -986,10 +1052,9 @@ impl AnimEvaluator {
     fn content(
         &mut self,
         stage: &Stage,
-        ec: &EvaluatedComp,
         l: &EvaluatedLayer,
         depth: usize,
-        inherited: NestedSwitches,
+        passed: CompSwitches,
     ) -> Result<LayerContent, RenderError> {
         if matches!(
             l.kind,
@@ -1051,18 +1116,12 @@ impl AnimEvaluator {
             LayerSource::Comp { comp, nested, .. } => match nested {
                 // bae-anim evaluates nested comps itself (at the mapped time).
                 Some(nested) => {
-                    let switches = if self.propagate_switches {
-                        inherited.through(ec, l)
-                    } else {
-                        NestedSwitches::default()
-                    };
                     let rc = self.convert_nested(
                         stage,
                         nested,
                         depth + 1,
-                        switches,
                         &[(&l.path, l.layer_time)],
-                        l.switches.collapse_transformation,
+                        l.switches.collapse_transformation.then_some(passed),
                     )?;
                     Ok(LayerContent::Comp(Arc::new(rc)))
                 }
@@ -1127,7 +1186,7 @@ impl AnimEvaluator {
                         .then(|| info.frame_rate.unwrap_or(bae_model::FrameRate::FPS_30)),
                     blend: l
                         .frame_blend_span
-                        .filter(|_| inherited.frame_blending(ec))
+                        .filter(|_| passed.frame_blending)
                         .map(|span| FrameBlend {
                             span: assumed_rate(stage, asset)
                                 .map_or(span, |rate| rate.span_in_file(span)),
@@ -1198,8 +1257,14 @@ impl CompEvaluator for AnimEvaluator {
             .with_assets(self.assets.clone())
             .with_purpose(self.purpose);
         worker.set_proxy_use(self.proxies);
-        worker.set_nested_switches(self.propagate_switches);
+        worker.set_motion_blur(self.motion_blur);
+        worker.set_frame_blending(self.frame_blending);
+        worker.layers = self.layers;
         Some(Box::new(worker))
+    }
+
+    fn solo_counts(&self) -> bool {
+        self.layer_switches().solo
     }
 
     fn footage_file(&self, asset: &bae_model::PrimView<'_>) -> Option<std::path::PathBuf> {
@@ -1426,15 +1491,60 @@ fn matrix_3d(l: &EvaluatedLayer) -> Option<DMat4> {
         .then_some(l.world_matrix)
 }
 
+/// What moves in a comp while the shutter is open.
+#[derive(Default)]
+struct Moving {
+    /// The comp's samples and, per layer, its placement at each time (empty
+    /// for layers that are not blurred).
+    blur: Option<(CompMotionBlur, Vec<Vec<LayerSample>>)>,
+    /// Per layer, the paths of its masks whose own animation is blurred at
+    /// those times, for masks that move in the shutter.
+    masks: Vec<Vec<(PrimPath, Vec<bae_model::BezierPath>)>>,
+    /// Per collapsed pre-comp layer with something blurred in it, its comp's
+    /// times.
+    inside: Vec<Vec<Time>>,
+}
+
+/// Whether a layer can be blurred: it is there, and draws.
+fn can_blur(l: &EvaluatedLayer) -> bool {
+    l.active
+        && !matches!(
+            l.kind,
+            LayerKind::Camera | LayerKind::Light | LayerKind::Audio
+        )
+}
+
+/// Whether the layer is blurred in a comp with motion blur.
+fn blurred(l: &EvaluatedLayer) -> bool {
+    l.switches.motion_blur && can_blur(l)
+}
+
+/// Whether a mask's own animation is blurred in a comp with motion blur (its
+/// Motion Blur, AE-CMP-046): Same As Layer with the layer's switch, On with the
+/// comp's alone.
+fn blurs_mask(l: &EvaluatedLayer, m: &bae_anim::EvaluatedMask) -> bool {
+    match m.motion_blur {
+        bae_anim::MaskMotionBlur::SameAsLayer => blurred(l),
+        bae_anim::MaskMotionBlur::On => can_blur(l),
+        bae_anim::MaskMotionBlur::Off => false,
+    }
+}
+
+/// Whether a comp with motion blur, or a collapsed pre-comp in it, has masks
+/// that are blurred.
+fn blurs_masks(comp: &EvaluatedComp) -> bool {
+    comp.layers.iter().any(|l| {
+        l.masks.iter().any(|m| blurs_mask(l, m))
+            || (l.active && collapsed(l).is_some_and(blurs_masks))
+    })
+}
+
 /// A collapsed pre-comp layer has blurred layers: they move with it
 /// ([`crate::collapse`]).
 fn carries_blur(l: &EvaluatedLayer) -> bool {
     l.active
-        && collapsed(l).is_some_and(|comp| {
-            comp.layers
-                .iter()
-                .any(|l| l.active && (!l.motion_blur_times.is_empty() || carries_blur(l)))
-        })
+        && collapsed(l)
+            .is_some_and(|comp| comp.layers.iter().any(|l| blurred(l) || carries_blur(l)))
 }
 
 /// The comp of a pre-comp layer with Collapse Transformations on.
@@ -1470,8 +1580,15 @@ fn draft_3d(stage: &Stage, comp: &PrimPath) -> bool {
 }
 
 /// The comp's active camera (03 picks it, AE-CMP-423).
-fn active_camera(ec: &EvaluatedComp) -> Option<Camera> {
-    let c: &CameraState = ec.layers.get(ec.camera?)?.camera.as_ref()?;
+fn active_camera(ec: &EvaluatedComp, switches: LayerSwitchUse) -> Option<Camera> {
+    let layer = match switches.solo {
+        true => ec.layers.get(ec.camera?)?,
+        false => {
+            let mut cameras = ec.layers.iter().filter(|l| l.kind == LayerKind::Camera);
+            cameras.find(|l| switches.shows(l))?
+        }
+    };
+    let c: &CameraState = layer.camera.as_ref()?;
     Some(Camera {
         world: c.world_matrix,
         zoom: c.zoom,
@@ -1485,12 +1602,66 @@ fn active_camera(ec: &EvaluatedComp) -> Option<Camera> {
     })
 }
 
+/// Leaves of a layer at Wireframe quality what AE 26.2.1 draws of it: a white
+/// box around its content or, masked, around its masks. It is opaque and in Normal
+/// mode, has no effects, styles or matte, and adjusts nothing.
+fn wireframe(l: &mut RenderLayer) {
+    use crate::geom::Rect;
+    use crate::mask::{intersect, path_bounds, union};
+    let size = match &l.content {
+        LayerContent::Solid { width, height, .. } => Some([*width, *height]),
+        LayerContent::Comp(comp) => Some([comp.width, comp.height]),
+        _ => None,
+    };
+    let masks = std::mem::take(&mut l.masks);
+    let masks = masks.iter().filter(|m| m.mode != MaskMode::None);
+    // (One that takes away from the whole layer leaves its box.)
+    let whole = masks
+        .clone()
+        .any(|m| m.inverted || matches!(m.mode, MaskMode::Subtract | MaskMode::Difference));
+    let masked = masks
+        .filter_map(|m| path_bounds(&m.shape))
+        .reduce(|a, b| union(&a, &b))
+        .filter(|_| !whole);
+    let within = |b: Rect| match size {
+        Some([w, h]) => intersect(&b, &Rect::new(0.0, 0.0, f64::from(w), f64::from(h))),
+        None => b,
+    };
+    let solid = |[width, height]: [u32; 2]| LayerContent::Solid {
+        color: [1.0; 4],
+        width,
+        height,
+    };
+    match (masked.map(within), size) {
+        (Some(b), _) => {
+            let [w, h] = [b.x1 - b.x0, b.y1 - b.y0].map(|n| n.round().max(1.0) as u32);
+            l.content = solid([w, h]);
+            l.transform *= DAffine2::from_translation(DVec2::new(b.x0, b.y0));
+            if let Some(m) = &mut l.matrix_3d {
+                *m *= DMat4::from_translation(DVec3::new(b.x0, b.y0, 0.0));
+            }
+        }
+        (None, Some(size)) => l.content = solid(size),
+        (None, None) => {}
+    }
+    l.effects.clear();
+    l.effect_masks.clear();
+    l.layer_styles = None;
+    l.track_matte = None;
+    l.adjustment = false;
+    l.preserve_transparency = false;
+    l.opacity = 1.0;
+    l.blend_mode = BlendMode::Normal;
+    l.material.accepts_lights = false;
+    l.motion_samples = Vec::new().into();
+}
+
 /// The lights of `ec` that light its layers.
-fn comp_lights(ec: &EvaluatedComp) -> Arc<[Light]> {
+fn comp_lights(ec: &EvaluatedComp, switches: LayerSwitchUse) -> Arc<[Light]> {
     ec.layers
         .iter()
         .enumerate()
-        .filter(|(_, l)| l.switches.enabled && l.active)
+        .filter(|(_, l)| switches.shows(l))
         .filter_map(|(i, l)| Some(light(ec, i, l, l.light.as_ref()?)))
         .collect()
 }

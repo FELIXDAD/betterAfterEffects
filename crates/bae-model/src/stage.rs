@@ -22,11 +22,22 @@ use crate::value::Value;
 /// Default maximum of undo steps kept per author ([`Stage::set_undo_limit`]).
 pub const DEFAULT_UNDO_LIMIT: usize = 1000;
 
-/// Timeline switches that can change without unlocking or selecting the layer.
+/// The switches of a locked layer that still change (AE 26.2.1: those that say
+/// how it is drawn; not collapse, adjustment, 3D and what makes the layer).
 pub fn editable_on_locked_layer(attr: &str) -> bool {
     matches!(
         attr,
-        "locked" | "enabled" | "audio_enabled" | "solo" | "shy" | "motion_blur"
+        "locked"
+            | "enabled"
+            | "audio_enabled"
+            | "solo"
+            | "shy"
+            | "label"
+            | "quality"
+            | "sampling"
+            | "effects_enabled"
+            | "motion_blur"
+            | "frame_blending"
     )
 }
 
@@ -1663,7 +1674,12 @@ impl Transaction<'_> {
                 && match op {
                     Op::SetValue {
                         attr,
-                        value: Some(crate::Value::Bool(_)),
+                        value:
+                            Some(
+                                crate::Value::Bool(_)
+                                | crate::Value::Enum(_)
+                                | crate::Value::Int(_),
+                            ),
                         ..
                     } => editable_on_locked_layer(attr),
                     Op::SetValue { attr, .. }

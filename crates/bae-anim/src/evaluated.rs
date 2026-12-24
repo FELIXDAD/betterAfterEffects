@@ -41,8 +41,8 @@ pub struct EvaluatedComp {
     /// renderer composites from the last to the first. Every layer is listed, including
     /// invisible ones (track mattes, parents, cameras), so indices are stable.
     pub layers: Vec<EvaluatedLayer>,
-    /// Index of the active camera: the topmost camera layer that is enabled and active
-    /// at this time. `None` = AE's default comp camera.
+    /// Index of the active camera: the topmost camera layer that is visible (switched
+    /// on, active at this time, not hidden by another camera's solo). `None` = AE's default comp camera.
     pub camera: Option<usize>,
     /// Attribute evaluation problems (expression errors, type mismatches), shown on the
     /// offending property in the UI like AE's expression error bar.
@@ -65,11 +65,6 @@ impl EvaluatedComp {
             false => p.flat_matrix,
         })
     }
-
-    /// Whether any layer has its solo switch on (then only soloed layers are visible).
-    pub fn has_solo(&self) -> bool {
-        self.layers.iter().any(|l| l.switches.solo)
-    }
 }
 
 /// One layer at one time.
@@ -86,8 +81,9 @@ pub struct EvaluatedLayer {
     pub layer_time: Time,
     /// Between its in and out points at this time.
     pub active: bool,
-    /// Would be drawn as normal content: video switch on, active, and not hidden by
-    /// another layer's solo. Track mattes are still used when invisible; guide layers
+    /// Would be drawn as normal content (a light: lights, a camera: may be looked
+    /// through): video switch on, active, and not hidden by the solo of another layer
+    /// of its [`bae_model::SoloGroup`]. Track mattes are still used when invisible; guide layers
     /// are visible here and skipped by the renderer when rendering for output.
     pub visible: bool,
     pub switches: LayerSwitches,
@@ -241,6 +237,14 @@ impl LayerQuality {
             Some("wireframe") => Self::Wireframe,
             Some("draft") => Self::Draft,
             _ => Self::Best,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Wireframe => "wireframe",
+            Self::Draft => "draft",
+            Self::Best => "best",
         }
     }
 }

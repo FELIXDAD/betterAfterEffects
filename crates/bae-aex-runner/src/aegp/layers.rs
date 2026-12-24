@@ -600,7 +600,8 @@ unsafe extern "C" fn add_layer(
 }
 
 /// Whether `slot`, a layer of the effect's comp or of a nested one, is within its in and
-/// out points at comp second `t` (`None`: the frame's) and not hidden by others' solo.
+/// out points at comp second `t` (`None`: the frame's) and not hidden by others' solo
+/// (a camera or light by those of its kind only, a picture layer by no camera or light).
 pub(super) fn shows(frame: &FrameCall, slot: &CompSlot, t: Option<f64>) -> bool {
     let facts = |s: &CompSlot, is: fn(&LayerFacts) -> bool| s.facts.as_ref().is_some_and(is);
     let t = match t {
@@ -612,8 +613,13 @@ pub(super) fn shows(frame: &FrameCall, slot: &CompSlot, t: Option<f64>) -> bool 
     let layers = frame
         .nested_around(layer.id)
         .map_or(&frame.comp, |n| &n.layers);
-    let solo = |f: &LayerFacts| f.solo;
-    let hidden = !facts(slot, solo) && layers.iter().any(|s| facts(s, solo));
+    let solo = |s: &CompSlot| facts(s, |f| f.solo);
+    let points = |s: &CompSlot| {
+        use bae_aex_host::ipc::LayerKind;
+        let kind = s.when.layer.kind;
+        matches!(kind, LayerKind::Camera | LayerKind::Light).then_some(kind)
+    };
+    let hidden = !solo(slot) && layers.iter().any(|s| solo(s) && points(s) == points(slot));
     (layer.in_point..layer.out_point).contains(&t) && !hidden
 }
 
@@ -654,7 +660,7 @@ unsafe extern "C" fn video_really_on(layer: ae::AEGP_LayerH, on: *mut ae::A_Bool
         return unsafe { put(on, ae::A_Boolean::from(f.enabled && active(id, &f))) };
     }
     let body = "var solo = false; for (var i = 1; i <= c.numLayers; i++) \
-                if (c.layer(i).solo) solo = true; \
+                if (c.layer(i).solo && c.layer(i).hasVideo) solo = true; \
                 return l.enabled && l.hasVideo && (!solo || l.solo);";
     // SAFETY: the plug-in's out value.
     unsafe {

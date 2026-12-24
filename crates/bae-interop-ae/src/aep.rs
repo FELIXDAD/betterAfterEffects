@@ -1430,8 +1430,12 @@ impl<'a> Reader<'a> {
             ("ae:effectsActive", info.flags.effects),
             ("ae:preserveTransparency", info.flags.preserve),
         ] {
-            // Cameras and lights have only the video, solo, shy and lock switches.
-            if av || matches!(attr, "enabled" | "solo" | "shy" | "locked") {
+            // Cameras and lights have only the video, solo, shy and lock switches,
+            // and a light may be one of the layers below it alone.
+            if av
+                || matches!(attr, "enabled" | "solo" | "shy" | "locked")
+                || (attr == "adjustment_layer" && on && info.kind == "light")
+            {
                 set(s, attr, Value::Bool(on));
             }
         }
