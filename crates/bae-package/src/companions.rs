@@ -152,7 +152,7 @@ mod tests {
         // and the folder the user gave.
         let fbx = put(
             "b.fbx",
-            "Kaydara\0S\u{19}\0\0\0C:\\work\\maps\\stone.JPG\0 \"..\\tex\\wood.png\" gone.tga",
+            "Kaydara\0S\u{19}\0\0\0C:\\work\\maps\\stone.JPG\0 \"..\\tex\\wood.png\" \"gone.tga\"",
         );
         put("maps/stone.JPG", "s");
         let given = tempfile::tempdir().unwrap();
