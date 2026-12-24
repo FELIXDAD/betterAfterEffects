@@ -5311,6 +5311,47 @@ impl Builder<'_, '_> {
         })
     }
 
+    /// The frame of the effects of `layer`, whose content has `layer_bounds`.
+    fn effect_frame(
+        &self,
+        comp: &RenderComp,
+        layer: &RenderLayer,
+        layer_bounds: IRect,
+        scale: f64,
+    ) -> EffectFrame {
+        EffectFrame {
+            time: layer.time,
+            comp_time: comp.time,
+            layer_start_time: layer.start_time,
+            layer_time_scale: layer.time_scale,
+            layer_in: layer.in_point,
+            layer_out: layer.out_point,
+            layer_adjustment: layer.adjustment,
+            asked: None,
+            asked_then: None,
+            layer_draft: layer.draft(),
+            layer_pixel_aspect: layer.pixel_aspect,
+            layer_duration: layer.duration,
+            layer_3d: layer.matrix_3d.is_some(),
+            first_of_solid: None,
+            input_opaque: false,
+            layer_kind: crate::effect::LayerKind::of(&layer.content),
+            comp_background: comp.background,
+            scale: 1.0 / scale,
+            layer_bounds,
+            frame_rate: comp.frame_rate,
+            time_step: comp.frame_rate.frame_duration(),
+            linear: self.linear,
+            purpose: self.purpose,
+            float: !self.clamp,
+            input: crate::Store::Cut,
+            whole: false,
+            sixteen_bpc: self.sixteen_bpc,
+            shutter: comp.shutter,
+            motion_blur: !layer.motion_samples.is_empty(),
+        }
+    }
+
     /// Whether all that `effect` makes of `input`, which is opaque all over, is too.
     fn still_opaque(
         &self,
@@ -6131,37 +6172,7 @@ impl Builder<'_, '_> {
         };
         if effect_count != 0 {
             let effects = self.plan_effect_prefix(layer, effect_count);
-            let frame = EffectFrame {
-                time: layer.time,
-                comp_time: comp.time,
-                layer_start_time: layer.start_time,
-                layer_time_scale: layer.time_scale,
-                layer_in: layer.in_point,
-                layer_out: layer.out_point,
-                layer_adjustment: layer.adjustment,
-                asked: None,
-                asked_then: None,
-                layer_draft: layer.draft(),
-                layer_pixel_aspect: layer.pixel_aspect,
-                layer_duration: layer.duration,
-                layer_3d: layer.matrix_3d.is_some(),
-                first_of_solid: None,
-                input_opaque: false,
-                layer_kind: crate::effect::LayerKind::of(&layer.content),
-                comp_background: comp.background,
-                scale: 1.0 / scale,
-                layer_bounds: content_rect.round_out(),
-                frame_rate: comp.frame_rate,
-                time_step: comp.frame_rate.frame_duration(),
-                linear: self.linear,
-                purpose: self.purpose,
-                float: !self.clamp,
-                input: crate::Store::Cut,
-                whole: false,
-                sixteen_bpc: self.sixteen_bpc,
-                shutter: comp.shutter,
-                motion_blur: !layer.motion_samples.is_empty(),
-            };
+            let frame = self.effect_frame(comp, layer, content_rect.round_out(), scale);
             let mut rect = roi;
             self.resolving.push(layer.path.clone());
             let mut kept = KeptColors::new(&effects, &frame);
