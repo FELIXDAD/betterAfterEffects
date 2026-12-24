@@ -202,6 +202,15 @@ impl Simulation {
     }
 }
 
+/// How `kind` keeps what it draws. AE has CC Particle World in 16 bpc at most, in a project of
+/// 32 too: nothing of it is above white.
+fn store(kind: Kind, p: &EffectParams<'_>) -> Store {
+    match p.store() {
+        Store::All if kind == Kind::World => Store::Whole16,
+        store => store,
+    }
+}
+
 impl Effect for Simulation {
     /// Most read the time themselves. The others are kept while nothing else changes.
     fn varies_with_time(&self, params: &bae_render::EffectParams<'_>) -> bool {
@@ -348,7 +357,7 @@ impl<'a> Scene<'a> {
         let history_offset = 32 + CONTROL_COUNT * 16;
         let mut u = UniformWriter::with_size(CONFIG_BYTES);
         u.u32(0, kind as u32)
-            .u32(4, u32::from(!self.p.p.float))
+            .u32(4, u32::from(store(kind, self.p.p) != Store::All))
             .u32(8, seed)
             .f32s(16, &self.size)
             .f32(

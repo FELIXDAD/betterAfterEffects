@@ -342,6 +342,101 @@ fn particle_world_is_seen_by_the_comps_camera_as_in_ae() {
     }
 }
 
+/// Which of CC Particle World's particles are on top: the newest of those as far from the eye
+/// as its focal length or farther, and over them the oldest of those nearer. All stand still
+/// in one line of sight and redden with age; the red there is in After Effects 26.2.1.
+#[test]
+fn particle_world_puts_new_ones_on_top_behind_and_old_ones_in_front() {
+    use bae_render::camera::Camera;
+    use glam::{DAffine2, DMat3, DMat4, DVec3};
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(320, 180);
+    let input = test_image(rect).upload(&gpu, TextureFormat::Rgba16Float);
+    let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba16Float);
+    let zoom = Camera::default_for(320, 180, 1.).zoom;
+    // Particle Type, Birth Rate, Distance, Position Z, Radius Z, and how far from the layer
+    // the comp's camera is. (300 are too many for one go.)
+    for (kind, rate, distance, z, deep, camera, red_in_ae) in [
+        (4, 10., 1., 0., 0., None, 0.),
+        (4, 10., 1., 0.02, 0., None, 0.),
+        (4, 10., 1., -0.02, 0., None, 0.96),
+        (4, 10., 2., -0.6, 0., None, 0.),
+        (4, 10., 2., -1.2, 0., None, 0.96),
+        (4, 10., 0.6, 0.2, 0., None, 0.96),
+        (4, 10., 0.6, 0.7, 0., None, 0.),
+        (4, 10., 1., 0., 0.3, None, 0.96),
+        (4, 300., 1., 0.02, 0., None, 0.),
+        (4, 300., 1., -0.02, 0., None, 0.96),
+        (12, 10., 1., 0.02, 0., None, 0.13),
+        (12, 10., 1., -0.02, 0., None, 0.99),
+        (16, 10., 1., 0.02, 0., None, 0.22),
+        (16, 10., 1., -0.02, 0., None, 0.99),
+        (4, 10., 1., -1., 0., Some(800.), 0.),
+        (4, 10., 1., -1.3, 0., Some(800.), 0.96),
+        (4, 10., 1., 0.2, 0., Some(250.), 0.96),
+        (4, 10., 1., 0.8, 0., Some(250.), 0.),
+    ] {
+        let still = [10, 11, 16, 18, 26].map(|id| (id, 0.));
+        let numbers = [(4, rate), (5, 1.), (9, z), (12, deep), (24, 1.), (25, 1.)];
+        let numbers = still.into_iter().chain(numbers);
+        let params = numbers.chain([(27, 100.), (33, distance)]);
+        let params = params.map(|(id, v)| (id, Value::Float(v))).chain([
+            (23, Value::Int(kind)),
+            (28, Value::Int(2)),
+            (29, Value::Color([0., 1., 0., 1.])),
+            (30, Value::Color([1., 1., 0., 1.])),
+        ]);
+        let inst = instance("CC Particle World", params.collect());
+        let scene = bae_render::effect::EffectScene {
+            projection: DMat3::IDENTITY,
+            light: None,
+            camera: camera.map(|away: f64| {
+                Camera::new(DMat4::from_translation(DVec3::new(160., 90., -away)), zoom)
+            }),
+            size: [320, 180],
+            placement: DAffine2::IDENTITY,
+            layer_light: None,
+            world: DMat4::IDENTITY,
+            lights: Vec::new(),
+        };
+        let p = EffectParams {
+            time: Time::from_seconds(2.),
+            scene: Some(&scene),
+            ..EffectParams::new(&inst)
+        };
+        let out = builtin(&inst.effect)
+            .render(&mut target, &p, &input, rect)
+            .unwrap();
+        target.finish().unwrap();
+        let [red, green, _, _] = Pixels::download(&gpu, &out).get(160, 90);
+        assert!(
+            green > 0.5 && (red / green - red_in_ae).abs() < 0.2,
+            "type {kind}, rate {rate}, distance {distance}, at {z}, {deep} deep, camera \
+             {camera:?}: {red} of {green}, in AE {red_in_ae}"
+        );
+    }
+
+    // In a project of 32 bpc AE draws it in 16: added up it is no more than white.
+    let inst = instance(
+        "CC Particle World",
+        vec![(4, Value::Float(20.)), (39, Value::Int(3))],
+    );
+    let p = EffectParams {
+        time: Time::from_seconds(2.),
+        float: true,
+        ..EffectParams::new(&inst)
+    };
+    let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba32Float);
+    let input = test_image(rect).upload(&gpu, TextureFormat::Rgba32Float);
+    let out = builtin(&inst.effect)
+        .render(&mut target, &p, &input, rect)
+        .unwrap();
+    target.finish().unwrap();
+    let most = Pixels::download(&gpu, &out).data.into_iter().flatten();
+    let most = most.fold(0., f32::max);
+    assert!((0.99..=1.).contains(&most), "{most}");
+}
+
 /// What AE's plug-in keeps of CC Particle World with this Opacity Map.
 fn state(first: u8, map: fn(usize) -> f32) -> (u32, Value) {
     let mut state = vec![0; 92];
