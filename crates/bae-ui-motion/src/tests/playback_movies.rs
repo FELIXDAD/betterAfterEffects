@@ -192,7 +192,6 @@ impl Play {
         h.resources.insert(PreviewEffects(app.registry()));
         h.resources.insert(PreviewSources(app.registry()));
         let [width, height] = slow.size;
-        let shot = RATE.frame_to_time(slow.frames as i64);
         let length = RATE.frame_to_time(slow.frames as i64 * i64::from(shots));
         let comp = path(
             &h.run(
