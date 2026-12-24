@@ -20,8 +20,8 @@
     if (version !== current) {
       version = current;
       snapshot = {
-        items: new Map(), layers: new Map(), properties: new Map(), effects: new Map(),
-        effectInfo: new Map(), masks: new Map(), markers: new Map(), aeItems: new Map(),
+        items: new Map(), layers: new Map(), properties: new Map(),
+        effectInfo: new Map(), parts: new Map(),
         soloed: new Map(), cameras: new Map(), audio: new Map(), mattes: new Map()
       };
     }
@@ -31,8 +31,6 @@
   // of one of its folders. Of each the members it asked for, until an edit makes a
   // member another one or changes its name or kind.
   var listed = -1, lists, FIRST = 4;
-  // Where in each list the script was last, also before the edit.
-  var places = { layers: new Map(), items: new Map() };
   function known() {
     var current = __lists();
     if (listed !== current) {
@@ -41,35 +39,58 @@
     }
     return lists;
   }
+  // Where in each long list the script was last, also before the edit.
+  var places = new Map();
+  // What the host tells of `method` with `args`; `paths`: the members by path, if they have one.
+  function newList(method, key, args, paths) {
+    return {
+      method: method, key: key, args: args, length: -1, rows: [], all: null, paths: paths,
+      names: null, named: 0, told: false, next: FIRST, place: places.get(key) || { last: 0 }
+    };
+  }
   function listOf(method, of) {
     var kept = known()[method], list = kept.get(of);
-    if (list) return list;
-    var place = places[method].get(of);
-    if (!place) places[method].set(of, place = { last: 0 });
-    kept.set(of, list = {
-      method: method, of: of, length: -1, rows: [], all: null, names: new Map(), named: 0,
-      told: false, next: FIRST, place: place
-    });
+    if (!list) kept.set(of, list = newList(method, method + of, { of: of }, lists.rows));
     return list;
   }
   function layersOf(comp) { return listOf("layers", comp); }
   // The project's items; those in `folder` ("/": in none).
   function itemsOf(folder) { return listOf("items", folder); }
+  // The members of something else, until the next edit: effects, masks, shape items, markers.
+  function partsOf(method, path) {
+    var key = method + path, parts = reads().parts, list = parts.get(key);
+    if (!list) parts.set(key, list = newList(method, key, { path: path }, method === "markers" ? null : new Map()));
+    return list;
+  }
   // Keeps what the host said of `list` (a short one it tells whole).
   function keep(list, told) {
-    var rows = known().rows;
+    var rows = told.rows, at = told.at, i;
     list.length = told.length;
-    told.rows.forEach(function (row, i) {
-      row.index = told.at + i + 1;
-      list.rows[told.at + i] = row;
-      rows.set(row.path, row);
-    });
-    if (told.rows.length === told.length) list.all = told.rows;
-    return told.rows;
+    if (rows.length === told.length) {
+      list.all = list.rows = rows;
+    } else {
+      places.set(list.key, list.place);
+      for (i = 0; i < rows.length; i++) list.rows[at + i] = rows[i];
+    }
+    if (list.paths) {
+      for (i = 0; i < rows.length; i++) {
+        rows[i].index = at + i + 1;
+        list.paths.set(rows[i].path, rows[i]);
+      }
+    }
+    return rows;
   }
+  // A list with no more to tell.
+  function wholeList(rows) { return { length: rows.length, rows: rows, all: rows, place: { last: 0 } }; }
+  // (`longKeys`: a property had more keyframes than the host tells at once.)
+  var EMPTY = wholeList([]), longKeys = false;
   function ask(list, args) {
-    args.of = list.of;
-    return keep(list, H(list.method, args));
+    return keep(list, H(list.method, Object.assign(args, list.args)));
+  }
+  // The member that is at `path`.
+  function memberAt(list, path) {
+    if (!list.paths.has(path)) ask(list, { member: path, count: list.next });
+    return list.paths.get(path);
   }
   // (With the members it is likely to go on with.)
   function size(list) {
@@ -100,7 +121,7 @@
   }
   // The first layer with that name. A script that looks for many gets them all.
   function layerNamed(comp, name) {
-    var list = layersOf(comp), names = list.names;
+    var list = layersOf(comp), names = list.names || (list.names = new Map());
     if (names.has(name) || list.told) return names.get(name);
     if (!list.all && (list.length < 0 || list.named++ * 16 < list.length)) {
       var first = ask(list, { named: name })[0];
@@ -137,17 +158,31 @@
     var props = reads().properties;
     if (!props.has(p._p)) props.set(p._p, new Map());
     var attrs = props.get(p._p);
-    if (!attrs.has(p._a)) attrs.set(p._a, H("prop", { path: p._p, attr: p._a }));
+    if (!attrs.has(p._a)) {
+      var args = { path: p._p, attr: p._a }, key = longKeys && "keys" + p._p + "." + p._a;
+      if (key && places.has(key)) args.at = places.get(key).last;
+      var info = H("prop", args), told = info.keys;
+      attrs.set(p._a, info);
+      if (!told) {
+        info.keys = EMPTY;
+      } else if (told.rows.length === told.length) {
+        info.keys = wholeList(told.rows);
+      } else {
+        longKeys = true;
+        info.keys = newList("keys", "keys" + p._p + "." + p._a, { path: p._p, attr: p._a }, null);
+        keep(info.keys, told);
+      }
+    }
     return attrs.get(p._a);
   }
+  // A property's keyframes.
+  function keysOf(p) { return propInfo(p).keys; }
   function cachedRead(map, key, method, args) {
     var cache = reads()[map];
     if (!cache.has(key)) cache.set(key, H(method, args));
     return cache.get(key);
   }
-  function layerEffects(layer) { return cachedRead("effects", layer, "effects", { layer: layer }); }
   function effectInfo(path) { return cachedRead("effectInfo", path, "effect", { path: path }); }
-  function layerMasks(layer) { return cachedRead("masks", layer, "masks", { layer: layer }); }
   function selection() {
     var cache = reads();
     if (!cache.selected) cache.selected = new Set(H("context").selected);
@@ -1088,7 +1123,6 @@
     hide(this, "_m", matchName || name);
     hide(this, "_parent", parent || null);
   }
-  var keyTimes = function (p) { return propInfo(p).keys; };
   Property.prototype = {
     constructor: Property,
     get name() { return this._n; },
@@ -1143,22 +1177,22 @@
       if (!(i >= 1 && i <= count)) g.__refuse("setValueAtKey", 1, "Value " + i + " out of range 1 to " + count + ".");
       this._writeAt(this.keyTime(i), g.__within(this, "setValueAtKey", 2, v));
     },
-    get numKeys() { return keyTimes(this).length; },
-    get isTimeVarying() { return keyTimes(this).length > 0 || this.expressionEnabled; },
+    get numKeys() { return size(keysOf(this)); },
+    get isTimeVarying() { return size(keysOf(this)) > 0 || this.expressionEnabled; },
     keyTime: function (i) {
-      var k = keyTimes(this)[i - 1];
+      var k = member(keysOf(this), i - 1);
       if (!k) throw new RangeError("keyframe index " + i + " is out of range");
       return k.time;
     },
     keyValue: function (i) {
-      var k = keyTimes(this)[i - 1];
+      var k = member(keysOf(this), i - 1);
       if (!k) throw new RangeError("keyframe index " + i + " is out of range");
       return fromHost(k.value !== null && typeof k.value === "object" ? JSON.parse(JSON.stringify(k.value)) : k.value);
     },
     addKey: function (t) { return H("addKey", { path: this._p, attr: this._a, time: t }); },
     removeKey: function (i) { H("removeKey", { path: this._p, attr: this._a, index: i }); },
     nearestKeyIndex: function (t) {
-      var keys = keyTimes(this), best = 0, dist = Infinity;
+      var keys = members(keysOf(this)), best = 0, dist = Infinity;
       for (var i = 0; i < keys.length; i++) {
         var d = Math.abs(keys[i].time - t);
         if (d < dist) { dist = d; best = i + 1; }
@@ -1179,7 +1213,7 @@
     set selected(v) { H("selectProp", { path: this._p, attr: this._a, value: !!v }); },
     get selectedKeys() {
       var out = [];
-      keyTimes(this).forEach(function (k, i) { if (k.selected) out.push(i + 1); });
+      members(keysOf(this)).forEach(function (k, i) { if (k.selected) out.push(i + 1); });
       return out;
     },
     keySelected: function (i) { return keyData(this, i).selected; },
@@ -1214,7 +1248,7 @@
   INTERP[6614] = "hold";
 
   function keyData(p, i) {
-    var k = keyTimes(p)[i - 1];
+    var k = member(keysOf(p), i - 1);
     if (!k) throw new RangeError("invalid keyframe index");
     return k;
   }
@@ -1247,8 +1281,8 @@
     Property.prototype["key" + side + "TemporalEase"] = function (i) {
       var k = keyData(this, i), e = k["ease_" + field];
       if (e.length) return e.map(function (v) { return readEase(v.speed, v.influence); });
-      var keys = keyTimes(this), type = k["interp_" + field];
-      var a = side === "In" ? keys[i - 2] : k, b = side === "In" ? k : keys[i];
+      var keys = keysOf(this), type = k["interp_" + field];
+      var a = side === "In" ? member(keys, i - 2) : k, b = side === "In" ? k : member(keys, i);
       var speeds = type === "linear" && a && b && a.interp_out !== "hold" && b.interp_in !== "hold"
         ? segmentSpeeds(a, b, k.dimensions) : [];
       var influence = type === "bezier" ? 100 / 3 : 100 / 6;
@@ -1353,13 +1387,13 @@
   function markerProperty(owner) {
     var p = Object.create(Property.prototype);
     Property.call(p, owner._p, "marker", "Marker", "ADBE Marker", owner);
-    function rows() { return cachedRead("markers", owner._p, "markers", { path: owner._p }); }
+    function rows() { return partsOf("markers", owner._p); }
     function at(i) {
-      var row = rows()[i - 1];
+      var row = member(rows(), i - 1);
       if (!row) throw new RangeError("invalid marker index");
       return row;
     }
-    Object.defineProperty(p, "numKeys", {get: function () { return rows().length; }});
+    Object.defineProperty(p, "numKeys", {get: function () { return size(rows()); }});
     p.keyTime = function (i) { return at(i).time; };
     p.keyValue = function (i) {
       var row = Object.assign({}, at(i).value), v = new MarkerValue();
@@ -1375,7 +1409,7 @@
     p.removeKey = function (i) { H("invoke", {id: "marker.delete", params: {markers: [at(i).path]}}); };
     p.nearestKeyIndex = function (t) {
       var best = 0, dist = Infinity;
-      rows().forEach(function (r, i) {
+      members(rows()).forEach(function (r, i) {
         var d = Math.abs(t - r.time);
         if (d < dist) { dist = d; best = i + 1; }
       });
@@ -1388,6 +1422,10 @@
   // groups count from the layer).
   function propertyIndex(p) {
     var parent = p._parent;
+    if (parent && parent._list) {
+      var row = memberAt(parent._list(), p._path);
+      return row ? row.index : 0;
+    }
     var list = !parent ? [] : parent._children ? parent._children() : parent._groups();
     for (var i = 0; i < list.length; i++) {
       var c = list[i];
@@ -1435,6 +1473,14 @@
     return f;
   };
 
+  // A group whose members are those of `list()`, each made by `make`.
+  function listGroup(name, matchName, parent, list, make, extra) {
+    var f = group(name, matchName, parent, function () { return members(list()).map(make); }, extra);
+    hide(f, "_list", list);
+    hide(f, "_make", make);
+    return f;
+  }
+
   // AE's classes are global constructors scripts test with instanceof.
   function PropertyGroup() {}
   PropertyGroup.prototype = {
@@ -1456,8 +1502,12 @@
       if (this._path !== undefined) H("selectGroup", { path: this._path, value: !!v });
       else g.__kept.set(this, "PropertyGroup.selected", !!v);
     },
-    get numProperties() { return this._children().length; },
+    get numProperties() { return this._list ? size(this._list()) : this._children().length; },
     property: function (which) {
+      if (this._list && typeof which === "number") {
+        var row = member(this._list(), which - 1);
+        return row ? this._make(row) : null;
+      }
       var list = this._children();
       if (typeof which === "number") return list[which - 1] || null;
       var key = String(which).toLowerCase();
@@ -1475,7 +1525,10 @@
       if (this._path === undefined || !this.moveTo._moves) g.__notIndexed("duplicate");
       var index = this.propertyIndex, parent = this._parent;
       var made = H("invoke", { id: "content.duplicate", params: { prims: [this._path] } }).prims[0];
-      var at = function () { return parent._children().filter(function (c) { return c._path === made; })[0]; };
+      var at = function () {
+        if (parent._list) return parent._make(memberAt(parent._list(), made));
+        return parent._children().filter(function (c) { return c._path === made; })[0];
+      };
       var copy = at(), to = this._m === "ADBE Vector Group" ? index : index + 1;
       if (copy.propertyIndex === to) return copy;
       copy.moveTo(to);
@@ -1567,14 +1620,13 @@
   };
 
   var effectsGroup = function (layer) {
-    var eg = group("Effects", "ADBE Effect Parade", layer, function () {
-      return layerEffects(layer._p).map(function (e) { return effectGroup(layer, e, eg); });
-    }, {
+    function effects() { return partsOf("effects", layer._p); }
+    function make(e) { return effectGroup(layer, e, eg); }
+    var eg = listGroup("Effects", "ADBE Effect Parade", layer, effects, make, {
       canAddProperty: function () { return true; },
       addProperty: function (matchName) {
         var path = H("applyEffect", { layer: layer._p, matchName: String(matchName) });
-        var e = layerEffects(layer._p).filter(function (x) { return x.path === path; })[0];
-        return effectGroup(layer, e, eg);
+        return make(memberAt(effects(), path));
       },
     });
     return eg;
@@ -1640,7 +1692,7 @@
   });
 
   var masksGroup = function (layer) {
-    function member(m) {
+    function mask(m) {
         var mg = group(m.name, "ADBE Mask Atom", masks, function () {
           return MASK_PROPS.map(function (d) { return new Property(m.path, d[2], d[0], d[1], mg); });
         }, { moveTo: mover("content.reorder", "prims", m.path) });
@@ -1651,14 +1703,13 @@
         });
         return mg;
     }
-    var masks = group("Masks", "ADBE Mask Parade", layer, function () {
-      return layerMasks(layer._p).map(member);
-    }, {
+    function rows() { return partsOf("masks", layer._p); }
+    var masks = listGroup("Masks", "ADBE Mask Parade", layer, rows, mask, {
       canAddProperty: function (name) { return name === "ADBE Mask Atom" || name === "Mask"; },
       addProperty: function (name) {
         if (!masks.canAddProperty(name)) throw new Error("unknown mask type " + name);
         var path = H("invoke", {id: "mask.create", params: {layer: layer._p, kind: "rect"} }).mask;
-        return member(layerMasks(layer._p).find(function (m) { return m.path === path; }));
+        return mask(memberAt(rows(), path));
       }
     });
     return masks;
@@ -1691,10 +1742,8 @@
     if (!aeTables.has(type)) aeTables.set(type, H("aeProps", { type: type }));
     return aeTables.get(type);
   }
-  function aeItems(parent) { return cachedRead("aeItems", parent, "aeItems", { path: parent }); }
-  function aeItem(parent, path) {
-    return aeItems(parent).filter(function (it) { return it.path === path; })[0];
-  }
+  function aeItems(parent) { return partsOf("aeItems", parent); }
+  function aeItem(parent, path) { return memberAt(aeItems(parent), path); }
   // A stroke's Dashes: Add gives it a dash, a gap (10 px) or the offset (0),
   // which stay as they are when it has them.
   function dashes(path, entries, owner) {
@@ -1747,14 +1796,13 @@
   // A shape layer's or group's contents (`folder`); Add puts items in `owner`
   // (the layer, or the group).
   function vectorsGroup(folder, owner, parent, matchName) {
-    var vg = group("Contents", matchName, parent, function () {
-      return aeItems(folder).map(function (it) { return shapeItem(folder, it, vg); });
-    }, {
+    function make(it) { return shapeItem(folder, it, vg); }
+    var vg = listGroup("Contents", matchName, parent, function () { return aeItems(folder); }, make, {
       canAddProperty: function (name) { return !!SHAPE_ADD[name]; },
       addProperty: function (name) {
         if (!SHAPE_ADD[name]) throw new Error("unknown shape item " + name);
         var made = H("invoke", { id: "shape.add_item", params: { targets: [owner], item: SHAPE_ADD[name] } });
-        return shapeItem(folder, aeItem(folder, made.items[0]), vg);
+        return make(aeItem(folder, made.items[0]));
       },
     });
     // Selected, Paste puts the copied items inside it (AE).
@@ -1819,13 +1867,12 @@
   };
   function animatorsGroup(layer, parent) {
     var folder = layer._p + "/animators";
-    var ag = group("Animators", "ADBE Text Animators", parent, function () {
-      return aeItems(folder).map(function (it) { return animatorGroup(folder, it, ag); });
-    }, {
+    function make(it) { return animatorGroup(folder, it, ag); }
+    var ag = listGroup("Animators", "ADBE Text Animators", parent, function () { return aeItems(folder); }, make, {
       canAddProperty: function (name) { return name === "ADBE Text Animator"; },
       addProperty: function (name) {
         if (name !== "ADBE Text Animator") throw new Error("unknown text animator property " + name);
-        return animatorGroup(folder, aeItem(folder, H("addTextAnimator", { layer: layer._p })), ag);
+        return make(aeItem(folder, H("addTextAnimator", { layer: layer._p })));
       },
     });
     return ag;
@@ -1866,7 +1913,7 @@
   }
   function selectorsGroup(animator, parent) {
     var sg = group("Selectors", "ADBE Text Selectors", parent, function () {
-      return aeItems(animator).filter(function (it) { return it.type === "TextSelector"; }).map(function (it) {
+      return members(aeItems(animator)).filter(function (it) { return it.type === "TextSelector"; }).map(function (it) {
         return selectorGroup(animator, it, sg);
       });
     }, {
