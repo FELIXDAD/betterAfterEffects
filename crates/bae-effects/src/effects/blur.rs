@@ -211,6 +211,22 @@ impl Effect for GaussianBlur {
         grown(input, sigma.map(blur::radius), edge)
     }
 
+    /// At 32 bits nothing stops at black: what the kernel takes away beyond 3.1σ, up to
+    /// 7σ, shows wherever there is a surface for it.
+    fn ink_output(&self, params: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
+        if self.repeats_edges(params.effect) {
+            return None;
+        }
+        let bounds = self.output_bounds(params, ink);
+        if !params.float || ink.is_empty() {
+            return Some(bounds);
+        }
+        let (sigma, edge) = self.setup(params);
+        let cell = sigma.map(blur::level_factor);
+        let seen = blur::plan_shape(self.shape(), IRect::EMPTY, sigma, edge, ink).read;
+        Some(bounds.union(&seen.inflate(cell[0].max(cell[1]))))
+    }
+
     fn input_roi(&self, params: &EffectParams<'_>, output_roi: IRect) -> IRect {
         let (sigma, edge) = self.setup(params);
         if sigma == [0.0, 0.0] || output_roi.is_empty() {

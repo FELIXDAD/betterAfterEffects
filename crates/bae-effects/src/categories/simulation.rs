@@ -1,6 +1,6 @@
 use crate::Registry;
 mod particles;
-pub(crate) use particles::Engine;
+pub(crate) use particles::{Engine, glue};
 use particles::{Kind, builtin, prewarm};
 
 pub(crate) fn register(registry: &mut Registry) {
@@ -32,4 +32,4 @@ pub(crate) fn register(registry: &mut Registry) {
     );
 }
 
-pub use particles::projection::{particle_scene_projection, particle_world_projection};
+pub use particles::projection::{particle_world_projection, particle_world_scene_projection};

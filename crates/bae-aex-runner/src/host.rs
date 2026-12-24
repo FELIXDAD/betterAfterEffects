@@ -42,7 +42,9 @@ pub(crate) mod dialog;
 pub(crate) mod events;
 mod kept;
 pub(crate) mod keys;
+pub(crate) mod tree;
 pub use keys::receive_keys;
+pub use tree::receive_effects;
 mod sound;
 mod times;
 #[cfg(test)]
@@ -962,6 +964,8 @@ impl Call {
                 handed: Vec::new(),
                 sounds_wanted: Vec::new(),
                 layers_wanted: None,
+                ahead: false,
+                told_old: false,
                 rendering,
                 rehearsing: false,
                 read: Vec::new(),
@@ -1245,6 +1249,10 @@ pub(crate) struct FrameCall {
     pub(crate) sounds_wanted: Vec<SoundAsk>,
     /// What the plug-in asked about the comp's layers and BAE did not send.
     pub(crate) layers_wanted: Option<LayerDetail>,
+    /// The comp's layers are as in an earlier frame ([`FrameContext::ahead`]).
+    pub(crate) ahead: bool,
+    /// The plug-in was told what changes from frame to frame of them all the same.
+    pub(crate) told_old: bool,
     /// The frame is rendered, not only asked about (SMART_PRE_RENDER for
     /// its bounds).
     pub(crate) rendering: bool,
@@ -1268,13 +1276,20 @@ pub(crate) struct CompSlot {
     pub(crate) keys: Option<std::sync::Arc<keys::Keyed>>,
     /// What BAE said it is besides its pixels.
     pub(crate) facts: Option<bae_aex_host::ipc::LayerFacts>,
-    /// Its property tree, flattened (the root first; empty when BAE sent
-    /// none).
-    pub(crate) tree: Vec<TreeEntry>,
+    /// Its property tree.
+    pub(crate) tree: tree::Tree,
     /// A text layer's character contours (sent with the tree).
     pub(crate) text_outlines: Vec<MaskPath>,
     /// The comp it shows (sent with the tree), whose AEGP handle this is.
     pub(crate) nested: Option<Box<NestedSlots>>,
+}
+
+impl CompSlot {
+    /// Its property tree, the layer itself first; empty when BAE sent none.
+    pub(crate) fn entries(&self) -> &[tree::TreeEntry] {
+        let layer = &self.when.layer;
+        self.tree.entries(layer.id, layer.kind, &self.streams)
+    }
 }
 
 /// A comp in the effect's comp and its layers.
@@ -1311,43 +1326,6 @@ fn find_nested<'a>(
             find_nested(&n.layers, is)
         }
     })
-}
-
-/// A node of a layer's property tree: the node (its members left out),
-/// its group's index and its members' indices in the flattened tree.
-pub(crate) struct TreeEntry {
-    pub(crate) node: bae_aex_host::ipc::StreamNode,
-    pub(crate) parent: Option<u32>,
-    pub(crate) children: Vec<u32>,
-}
-
-/// `root` and everything under it, the root first.
-fn flatten(root: &bae_aex_host::ipc::StreamNode) -> Vec<TreeEntry> {
-    fn add(
-        out: &mut Vec<TreeEntry>,
-        node: &bae_aex_host::ipc::StreamNode,
-        parent: Option<u32>,
-    ) -> u32 {
-        let at = out.len() as u32;
-        out.push(TreeEntry {
-            node: bae_aex_host::ipc::StreamNode {
-                children: Vec::new(),
-                ..node.clone()
-            },
-            parent,
-            children: Vec::new(),
-        });
-        let children = node
-            .children
-            .iter()
-            .map(|c| add(out, c, Some(at)))
-            .collect();
-        out[at as usize].children = children;
-        at
-    }
-    let mut out = Vec::new();
-    add(&mut out, root, None);
-    out
 }
 
 /// An effect of a layer by its place in the stack (AEGP_GetLayerEffectByIndex).
@@ -1395,7 +1373,7 @@ fn comp_slot_at(frame: &When, comp_seconds: f64, layer: &CompLayer) -> CompSlot 
         streams: layer.streams.clone(),
         keys: layer.keys.as_ref().and_then(keys::keyed),
         facts: layer.facts.clone(),
-        tree: layer.tree.as_ref().map(flatten).unwrap_or_default(),
+        tree: tree::Tree::of(layer),
         text_outlines: layer.text_outlines.clone(),
         nested: layer.nested.as_ref().map(|n| {
             Box::new(NestedSlots {
@@ -1613,6 +1591,13 @@ impl FrameCall {
     /// The plug-in asks about the comp's layers what BAE did not send.
     pub(crate) fn want_layers(&mut self, what: LayerDetail) {
         self.layers_wanted = self.layers_wanted.max(Some(what));
+    }
+
+    /// The plug-in is told what may be otherwise in the next frame: where a layer or the
+    /// camera is, the value of something that moves. In a frame rendered ahead that is an
+    /// earlier frame's, so there is none.
+    pub(crate) fn tells_of_now(&mut self) {
+        self.told_old |= self.ahead;
     }
 
     /// The comp layer `id` is in, when that is not the effect's.
@@ -5907,6 +5892,8 @@ impl Module {
                 handed: Vec::new(),
                 sounds_wanted: Vec::new(),
                 layers_wanted: None,
+                ahead: context.ahead,
+                told_old: false,
                 rendering: false,
                 rehearsing: false,
                 read: Vec::new(),
@@ -5920,7 +5907,7 @@ impl Module {
     /// plug-in asked for that BAE does not give.
     fn end_frame<T>(&self, call: *mut Call, result: Result<T, Error>) -> Result<T, Error> {
         // SAFETY: the frame's commands are over; `call` is live.
-        let (made, unsupported, layers) = unsafe {
+        let (made, unsupported, layers, told_old) = unsafe {
             (
                 (*call)
                     .frame
@@ -5929,11 +5916,15 @@ impl Module {
                     .unwrap_or_default(),
                 (*call).unsupported.take(),
                 (*call).frame.as_ref().and_then(|f| f.layers_wanted),
+                (*call).frame.as_ref().is_some_and(|f| f.told_old),
             )
         };
         self.dispose_arbitrary(made);
         if let Some(what) = layers {
             return Err(Error::NeedsLayers(what));
+        }
+        if told_old {
+            return Err(Error::NeedsTimes);
         }
         finish(result, unsupported)
     }
@@ -8712,6 +8703,7 @@ pub(crate) mod tests {
             tree: None,
             text_outlines: Vec::new(),
             nested: None,
+            definitions: Vec::new(),
             keys: None,
         });
         let context = |document| FrameContext {

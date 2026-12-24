@@ -343,3 +343,39 @@ fn cross_blur_lays_one_blur_over_the_other_as_in_ae() {
         }
     }
 }
+
+/// A blur of 30000 pixels spreads its layer over sixty thousand. An effect that has to see
+/// all of that gets the layer without it, instead of taking tens of gigabytes.
+#[test]
+fn a_picture_without_room_leaves_the_effect_out() {
+    use bae_render::{LayerContent, RenderComp, RenderLayer, RenderRequest, Renderer};
+    let Some(gpu) = context() else { return };
+    let mut renderer = Renderer::new(gpu.clone());
+    bae_effects::register(
+        &mut bae_model::EffectRegistry::new(),
+        renderer.effects_mut(),
+    );
+    let main = bae_model::PrimPath::new("/comps/room").unwrap();
+    let mut comp = RenderComp::new(main.clone(), 64, 64);
+    let solid = LayerContent::Solid {
+        color: [1.0, 0.5, 0.2, 1.0],
+        width: 64,
+        height: 64,
+    };
+    let mut layer = RenderLayer::new(main.child("a").unwrap(), solid);
+    let wide = vec![(1, Value::Float(30000.0)), (3, Value::Bool(false))];
+    layer.effects = vec![
+        instance("ADBE Gaussian Blur 2", wide),
+        instance("ADBE AutoContrast", Vec::new()),
+    ];
+    comp.layers = vec![layer];
+    let request = RenderRequest {
+        purpose: bae_render::RenderPurpose::Final,
+        ..RenderRequest::full()
+    };
+    let frame = renderer.render_frame(&comp, &request).unwrap();
+    let left_out: Vec<_> = (frame.effect_failures.iter())
+        .map(|f| f.effect.as_str())
+        .collect();
+    assert_eq!(left_out, ["Gaussian Blur"]);
+}

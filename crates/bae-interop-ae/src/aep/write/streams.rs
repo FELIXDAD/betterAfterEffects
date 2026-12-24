@@ -60,7 +60,7 @@ pub(super) fn custom_data(param: &str, v: &Value) -> Result<Vec<u8>> {
                 .flat_map(|x| (x.round() as i32).to_be_bytes())
                 .collect(),
         ),
-        ("ADBE Easy Levels2-0002", Value::FloatList(n)) => levels_data(n),
+        ("ADBE Easy Levels2-0002" | "ADBE Easy Levels-0002", Value::FloatList(n)) => levels_data(n),
         ("ADBE CurvesCustom-0001", Value::FloatList(n)) => curves_data(n),
         // As BAE 0.2.0 kept a palette.
         ("APC Colorama-0012", Value::Bytes(b)) if b.first() == Some(&b'[') => colorama_data(b),
@@ -75,7 +75,9 @@ pub(super) fn custom_data(param: &str, v: &Value) -> Result<Vec<u8>> {
 /// parameter list (`parT`): Levels' and Curves' defaults.
 pub(super) fn custom_default(param: &str) -> Option<Vec<u8>> {
     match param {
-        "ADBE Easy Levels2-0002" => levels_data(&[0., 1., 1., 0., 1.].repeat(5)),
+        "ADBE Easy Levels2-0002" | "ADBE Easy Levels-0002" => {
+            levels_data(&[0., 1., 1., 0., 1.].repeat(5))
+        }
         "ADBE CurvesCustom-0001" => curves_data(&[]),
         _ => None,
     }

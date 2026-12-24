@@ -990,7 +990,11 @@ impl<'s, 'o> Planner<'s, 'o> {
             .unwrap_or_else(|| Counters::next(&mut counters.group, "Group"));
         let inner = self.group(parent, &display, p.opacity, p.blend, p.hidden)?;
         let mut c = Counters::default();
+        let round = |p: &Paint| matches!(&p.kind, PaintKind::Stroke(s) if s.cap == LineCap::Round);
+        let round = p.paints.iter().any(round);
         for sub in &p.subpaths {
+            let dot = round.then(|| dot(sub)).flatten();
+            let sub = dot.as_ref().unwrap_or(sub);
             let name = Counters::next(&mut c.path, "Path");
             let path = self.names.unique_child(&inner, &name)?;
             self.create(&path, PrimType::PATH);
@@ -1152,9 +1156,11 @@ impl<'s, 'o> Planner<'s, 'o> {
         if layer.locked {
             self.set(&path, "locked", Value::Bool(true));
         }
-        // As large as it is shown, in whole pixels.
-        let middle = area.center();
-        let (_, scale) = self.place.of([middle.x, middle.y], Some(area));
+        // As large as it is shown, in whole pixels that are whole pixels of what it is in: nothing
+        // in it gets softer.
+        let (corner, scale) = self.place.of([area.x0, area.y0], Some(area));
+        let [left, top] = corner.map(|v| (v - (v + 1e-6).floor()).max(0.0) / scale);
+        let area = kurbo::Rect::new(area.x0 - left, area.y0 - top, area.x1, area.y1);
         let pixels = |v: f64| (v * scale - 1e-6).ceil().clamp(1.0, 30_000.0);
         let size = [pixels(area.width()), pixels(area.height())];
         let area = kurbo::Rect::from_origin_size(area.origin(), (size[0] / scale, size[1] / scale));
@@ -1407,6 +1413,25 @@ fn moved_path(p: &BezierPath, by: kurbo::Affine) -> BezierPath {
         out_tangents: p.out_tangents.iter().map(vector).collect(),
         ..p.clone()
     }
+}
+
+/// A line from a point to the same point is a dot where its ends are round (Illustrator and PDFs
+/// have it so); here nothing is drawn of one without a length. `None`: `p` is another path.
+fn dot(p: &BezierPath) -> Option<BezierPath> {
+    /// Too short to see.
+    const LENGTH: f64 = 0.01;
+    let [first, rest @ ..] = p.vertices.as_slice() else {
+        return None;
+    };
+    let mut tangents = p.in_tangents.iter().chain(&p.out_tangents);
+    let still = rest.iter().all(|v| v == first) && tangents.all(|t| *t == [0.0; 2]);
+    (still && !rest.is_empty()).then(|| BezierPath {
+        vertices: vec![*first, [first[0] + LENGTH, first[1]]],
+        in_tangents: vec![[0.0; 2]; 2],
+        out_tangents: vec![[0.0; 2]; 2],
+        closed: false,
+        ..p.clone()
+    })
 }
 
 fn offset_path(p: &BezierPath, center: [f64; 2]) -> BezierPath {

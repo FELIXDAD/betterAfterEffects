@@ -1,35 +1,3 @@
-fn hair_map(p:vec2f)->f32{
-    let c=straight(map_at(map0,0u,p/cfg.size));
-    switch u32(f(9)){
-        case 1u:{return c.r;}case 2u:{return c.g;}case 3u:{return c.b;}case 4u:{return c.a;}
-        case 6u:{return (max(c.r,max(c.g,c.b))+min(c.r,min(c.g,c.b)))*.5;}
-        case 7u:{return fract(atan2(sqrt(3.)*(c.g-c.b),2.*c.r-c.g-c.b)/TAU+1.);}
-        case 8u:{return 1.-min(c.r,min(c.g,c.b))/max(.00001,max(c.r,max(c.g,c.b)));}
-        default:{return lum(c.rgb);}
-    }
-}
-fn hair(id:u32)->Sprite{
-    let strand=id/4u;
-    let randoms=noise3(hash(strand));
-    let root=randoms.xy*cfg.size;
-    let c=straight(source_at(root));
-    let step=max(.5,f(10)*.25);
-    let gradient=vec2f(hair_map(root+vec2f(step,0.))-hair_map(root-vec2f(step,0.)),hair_map(root+vec2f(0.,step))-hair_map(root-vec2f(0.,step)));
-    let angle=(randoms.z-.5)*TAU*f(11);
-    let tangent=normalize(vec2f(sin(angle),-.7)-gradient*f(7)*.03);
-    let length_px=f(1)*(.6+.4*randoms.z);
-    let gravity=vec2f(0.,f(3)*select(.6+.6*randoms.z,1.,f(4)>0.));
-    let t=f32(id%4u)*.25;
-    let end=t+.25;
-    let a=root+length_px*(tangent*t+gravity*t*t);
-    let b=root+length_px*(tangent*end+gravity*end*end);
-    let v=b-a;
-    let light=dir(f(20));
-    let diffuse=abs(dot(normalize(v+.0001),light))*cos(radians(f(19)));
-    let spec=pow(clamp(diffuse,0.,1.),1./max(.001,f(26)));
-    let color=mix(rgb(14),c.rgb,f(15))*(f(23)+f(24)*(.45+diffuse))*.01+f(25)*spec*.01;
-    return sprite((a+b)*.5,vec2f(length(v)*.5+.25,max(.15,f(2)*(1.-t*.75))),atan2(v.y,v.x),LINE,vec4f(color,c.a*f(16)));
-}
 // CC Mr. Mercury (AE 26.2.1): how far a blob has come from where it was born, in
 // diagonals of the layer. Twirl and Twirly are as Explosive there; Jet stays where the
 // producer does.
