@@ -14,10 +14,10 @@
 
 | 状态 | 个数 |
 |---|---:|
-| 有对照，一致（最大差 ≤ 2） | 60 |
+| 有对照，一致（最大差 ≤ 2） | 59 |
 | 有对照，有偏差 | 54 |
 | 有实现，没对照过 | 178 |
-| BAE 没有 | 7 |
+| BAE 没有 | 8 |
 
 ## 修复顺序
 
@@ -72,7 +72,7 @@ Checkbox Control（960）和 Slider Control（342）只有参数，已一致。
 
 之后：IDentifier（AE 的选择记录要在界面里选一次才能知道格式）→ CycoreFX 其余效果 → 其余有偏差和没对照过的效果。
 
-BAE 没有的 7 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓；其余 4 个按常用程度依次补上：Camera-Shake Deblur、Reshape、Smear、Inner/Outer Key。
+BAE 没有的 8 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓；其余 5 个按常用程度依次补上：Camera-Shake Deblur、PS Arbitrary Map、Reshape、Smear、Inner/Outer Key。
 
 ## 清单
 
