@@ -57,7 +57,8 @@ fn step_time(k: u32, step: f64) -> Time {
 pub(super) fn times(p: &EffectParams<'_>) -> Vec<Time> {
     let step = step(p);
     let count = steps(p.time.as_seconds(), step).min((20. * 60. / step) as u32);
-    (0..count).map(|k| step_time(k, step)).collect()
+    // (And the next one: what the cannon shoots comes until then.)
+    (0..=count).map(|k| step_time(k, step)).collect()
 }
 
 fn affects(p: Params<'_>, from: u32) -> Affects {

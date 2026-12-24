@@ -232,24 +232,6 @@ impl Affects {
     }
 }
 
-impl Cannon {
-    /// How it was `part` of a step ago, on its way from `before`.
-    fn since(&self, before: &Self, part: f64) -> Self {
-        let mix = |now: f64, then: f64| now + (then - now) * part;
-        Self {
-            at: [0, 1].map(|k| mix(self.at[k], before.at[k])),
-            barrel: mix(self.barrel, before.barrel),
-            rate: self.rate,
-            direction: mix(self.direction, before.direction),
-            spread: mix(self.spread, before.spread),
-            speed: mix(self.speed, before.speed),
-            speeds: mix(self.speeds, before.speeds),
-            color: [0, 1, 2].map(|k| mix(self.color[k], before.color[k])),
-            radius: mix(self.radius, before.radius),
-        }
-    }
-}
-
 impl Rules {
     fn hash(&self) -> u64 {
         let (c, g) = (&self.cannon, &self.grid);
@@ -382,8 +364,8 @@ impl Field {
         f64::from(k - p.born) * self.step
     }
 
-    /// Those of the cannon in step `k`; `before`: the cannon in the step before.
-    fn shoot(&self, swarm: &mut Swarm, c: &Cannon, before: &Cannon, k: u32) {
+    /// Those of the cannon in step `k`; `next`: the cannon a step later.
+    fn shoot(&self, swarm: &mut Swarm, c: &Cannon, next: &Cannon, k: u32) {
         swarm.due += c.rate.max(0.) * self.step;
         let count = (swarm.due.round() - swarm.shot).max(0.);
         swarm.shot += count;
@@ -397,21 +379,25 @@ impl Field {
             }
             swarm.born = swarm.born.wrapping_add(1);
             let id = swarm.born;
-            // (They come one after another since the step before.)
-            let since = i as f32 / count as f32;
-            let c = &c.since(before, f64::from(since));
+            // (They come one after another until the next step: from where the cannon is then,
+            // and as fast as it shoots now. The first are ahead of the last.)
+            let part = i as f64 / count;
+            let then = |now: f64, next: f64| (now + (next - now) * part) as f32;
+            let from = [0, 1].map(|k| then(c.at[k], next.at[k]));
             let aside = |which: u32| match c.barrel < 0. {
                 true => c.barrel as f32 * (chance(id, which) + chance(id, which + 1) - 1.),
                 false => c.barrel as f32 * (2. * chance(id, which) - 1.),
             };
-            let at = [c.at[0] as f32 + aside(0), c.at[1] as f32 + aside(2)];
-            let direction = c.direction as f32 + c.spread as f32 * (chance(id, 4) - 0.5);
+            let at = [from[0] + aside(0), from[1] + aside(2)];
+            let direction = then(c.direction, next.direction);
+            let direction = direction + c.spread as f32 * (chance(id, 4) - 0.5);
             let speed = c.speed as f32 + c.speeds as f32 * (chance(id, 5) - 0.5);
             let [r, g, b] = c.color.map(|v| v as f32);
             let radius = c.radius as f32;
             let mut p = Particle::new(at, [r, g, b, 1.], radius, Source::Cannon, k, id);
             p.speed = towards(direction, speed);
-            (0..2).for_each(|k| p.at[k] += p.speed[k] * step * since);
+            let ahead = step * (1. - (i as f32 + 1.) / count as f32);
+            (0..2).for_each(|k| p.at[k] += p.speed[k] * ahead);
             swarm.particles.push(p);
         }
     }
@@ -651,8 +637,8 @@ impl Field {
         p.speed = [0, 1].map(|k| much * along[k] - before[k]);
     }
 
-    fn step(&self, swarm: &mut Swarm, rules: &Rules, before: &Cannon, k: u32, places: &mut Places) {
-        self.shoot(swarm, &rules.cannon, before, k);
+    fn step(&self, swarm: &mut Swarm, rules: &Rules, next: &Cannon, k: u32, places: &mut Places) {
+        self.shoot(swarm, &rules.cannon, next, k);
         self.put(swarm, rules, k);
         self.burst(swarm, rules, k);
         let forces = self.forces(swarm, rules, k, places);
@@ -702,7 +688,11 @@ impl Swarms {
         let same = [of, field.step.to_bits()].into_iter().chain(size);
         let course = Course {
             begin: hash(1, same.chain(edges)),
-            weather: &|k| rules(k).hash(),
+            weather: &|k| {
+                let next = rules(k + 1).cannon;
+                let then = [next.at[0], next.at[1], next.direction];
+                hash(rules(k).hash(), then.map(f64::to_bits))
+            },
             changes,
             patient,
             milestone: MILESTONE,
@@ -714,8 +704,8 @@ impl Swarms {
             Swarm::default,
             |swarm, k| {
                 let now = rules(k);
-                let before = rules(k.saturating_sub(1)).cannon;
-                field.step(swarm, &now, &before, k, &mut places);
+                let next = rules(k + 1).cannon;
+                field.step(swarm, &now, &next, k, &mut places);
             },
             |swarm| swarm.particles.len() * size_of::<Particle>(),
         )
