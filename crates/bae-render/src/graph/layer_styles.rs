@@ -203,6 +203,7 @@ impl Builder<'_, '_> {
                 masks: Vec::new(),
                 samples: None,
                 pictures: usize::MAX,
+                part: None,
             })),
             rect: output_rect,
             pixel_scale: scale,

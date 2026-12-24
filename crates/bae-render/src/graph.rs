@@ -395,6 +395,7 @@ impl NodeKind {
             }
             NodeKind::Effect(e) => {
                 f(e.input);
+                e.before().into_iter().for_each(&mut f);
                 for (_, node) in &e.layers {
                     f(*node);
                 }
@@ -698,6 +699,17 @@ pub struct EffectNode {
     pub(crate) samples: Option<Box<EffectSamples>>,
     /// [`EffectParams::pictures`].
     pub(crate) pictures: usize,
+    /// It is a part of an effect that draws in parts.
+    pub(crate) part: Option<NodePart>,
+}
+
+/// Which part of an effect a node draws ([`Effect::layers_at_once`]).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct NodePart {
+    pub index: usize,
+    pub last: bool,
+    /// The node of the part before.
+    pub before: Option<NodeId>,
 }
 
 pub(crate) struct EffectSamples {
@@ -715,11 +727,17 @@ pub(crate) struct EffectSamples {
 }
 
 impl EffectNode {
+    /// The part before this one.
+    pub(crate) fn before(&self) -> Option<NodeId> {
+        self.part.and_then(|part| part.before)
+    }
+
     /// The nodes its pixels are made from: [`NodeKind::for_each_input`] without
     /// what it starts coming frames with.
     pub(crate) fn for_each_pixel_input(&self, mut f: impl FnMut(NodeId)) {
         let starts = self.samples.as_ref().map_or(0, |s| s.starts);
         f(self.input);
+        self.before().into_iter().for_each(&mut f);
         for (_, node) in &self.layers[..self.layers.len() - starts] {
             f(*node);
         }
@@ -4986,6 +5004,7 @@ impl Builder<'_, '_> {
                 masks: Vec::new(),
                 samples: None,
                 pictures: usize::MAX,
+                part: None,
             })),
             rect,
             pixel_scale: scale,
@@ -5167,7 +5186,55 @@ impl Builder<'_, '_> {
         let region = (dependencies.len() == 1 && effect.accepts_aligned_layer_roi())
             .then_some((frame.layer_bounds, rect));
         let mut aligned_layer_roi = false;
-        for dep in dependencies {
+        let at_once = effect
+            .layers_at_once(&with_scene)
+            .filter(|n| (1..dependencies.len()).contains(n));
+        let parts = at_once.map_or(0, |n| (dependencies.len() - 1) / n);
+        let mut part = None;
+        for (number, dep) in dependencies.into_iter().enumerate() {
+            // The pictures of a part are planned right before it, and given back after.
+            if let Some(n) = at_once
+                && number > 0
+                && number % n == 0
+            {
+                let this = NodePart {
+                    index: number / n - 1,
+                    last: false,
+                    before: part,
+                };
+                let settings = hash_of(&("part", h.clone().finish(), this.index));
+                let mut key = FxHasher::default();
+                settings.hash(&mut key);
+                let node = |id: NodeId| self.nodes[id.index()].key;
+                let read = layers.iter().map(|(_, id): &(_, NodeId)| *id);
+                for id in [input].into_iter().chain(part).chain(read) {
+                    node(id).hash(&mut key);
+                }
+                part = Some(self.push(Node {
+                    kind: NodeKind::Effect(Box::new(EffectNode {
+                        settings,
+                        feedback: None,
+                        scene: None,
+                        comp_layers: None,
+                        comp_facts: None,
+                        layer: layer.path.clone(),
+                        effect: effect.clone(),
+                        instance: instance.clone(),
+                        frame,
+                        input,
+                        layers: std::mem::take(&mut layers),
+                        aligned_layer_roi: false,
+                        masks: Vec::new(),
+                        samples: None,
+                        pictures,
+                        part: Some(this),
+                    })),
+                    rect,
+                    pixel_scale: scale,
+                    key: key.finish(),
+                    cacheable: false,
+                }));
+            }
             if let Some((node, cropped)) =
                 self.layer_input(comp, &dep, Some(&layer.path), region, scale, depth)?
             {
@@ -5280,6 +5347,7 @@ impl Builder<'_, '_> {
         let read = layers[..read].iter().map(|(_, n)| n);
         for id in [input]
             .iter()
+            .chain(&part)
             .chain(read)
             .chain(masks.iter().map(|(_, n)| n))
         {
@@ -5302,6 +5370,11 @@ impl Builder<'_, '_> {
                 masks,
                 samples,
                 pictures,
+                part: at_once.map(|_| NodePart {
+                    index: parts,
+                    last: true,
+                    before: part,
+                }),
             })),
             rect,
             pixel_scale: scale,
