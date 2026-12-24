@@ -1,11 +1,12 @@
 //! Colour spaces (§8.6) and functions (§7.10), enough for Illustrator output:
 //! device, ICC-based, indexed, separation / DeviceN (spot colours) and Lab
-//! colours become straight RGB without colour management; sampled,
+//! colours become straight RGB without colour management (inks as prints of them look); sampled,
 //! exponential, stitching and PostScript calculator functions drive gradients
 //! and tint transforms.
 
 use super::file::PdfFile;
 use super::lexer::{Dict, Lexer, Obj, Token};
+use crate::inks::{printed, with_black};
 
 const MAX_DEPTH: usize = 16;
 
@@ -61,10 +62,7 @@ impl ColorSpace {
         match self {
             ColorSpace::Gray => [at(0); 3],
             ColorSpace::Rgb => [at(0), at(1), at(2)],
-            ColorSpace::Cmyk => {
-                let k = 1.0 - at(3);
-                [(1.0 - at(0)) * k, (1.0 - at(1)) * k, (1.0 - at(2)) * k]
-            }
+            ColorSpace::Cmyk => with_black([at(0), at(1), at(2), at(3)], printed),
             ColorSpace::Print(profile) => profile.to_rgb([at(0), at(1), at(2), at(3)]),
             ColorSpace::Lab => lab_to_rgb(
                 c.first().copied().unwrap_or(0.0),
@@ -755,10 +753,10 @@ mod tests {
 
     #[test]
     fn cmyk_and_gray() {
-        assert_eq!(
-            ColorSpace::Cmyk.to_rgb(&[0.0, 1.0, 1.0, 0.0]),
-            [1.0, 0.0, 0.0]
-        );
+        // As printed on paper: a red that is a little darker than a screen's, but black.
+        let red = ColorSpace::Cmyk.to_rgb(&[0.0, 1.0, 1.0, 0.0]);
+        assert!(red[0] > 0.85 && red[1] < 0.1 && red[2] < 0.1, "{red:?}");
+        assert_eq!(ColorSpace::Cmyk.to_rgb(&[0.0, 0.0, 0.0, 1.0]), [0.0; 3]);
         assert_eq!(ColorSpace::Gray.to_rgb(&[0.25]), [0.25; 3]);
         let white = ColorSpace::Lab.to_rgb(&[100.0, 0.0, 0.0]);
         assert!(white.iter().all(|v| (v - 1.0).abs() < 0.02), "{white:?}");

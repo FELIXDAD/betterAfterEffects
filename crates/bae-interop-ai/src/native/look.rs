@@ -13,6 +13,7 @@ use bae_vector::{
 
 use super::pattern::Named;
 use crate::doc::AiPath;
+use crate::inks::{printed, with_black};
 use crate::pdf::color::{bend, midway};
 use crate::pdf::icc::Cmyk;
 
@@ -459,22 +460,16 @@ impl Setup {
         self.profile = packed.and_then(profile);
     }
 
-    /// Whether colours of the document can be converted as Illustrator does.
-    pub fn colors_known(&self) -> bool {
-        !self.cmyk || self.profile.is_some()
-    }
-
+    /// By the profile of the document, if it has one, else as prints usually look.
     fn rgb(&self, ink: Ink) -> [f64; 3] {
-        match (ink, &self.profile) {
-            (Ink::Rgb(c), _) => c,
-            // Illustrator shows full black ink as black, whatever the profile says, and what
-            // comes near it on a straight line from 7/8 (its setting for black, unless changed).
-            (Ink::Cmyk([c, m, y, k]), Some(profile)) if k > 0.875 => {
-                let left = (1.0 - k).max(0.0) / 0.125;
-                profile.to_rgb([c, m, y, 0.875]).map(|v| v * left)
-            }
-            (Ink::Cmyk(c), Some(profile)) => profile.to_rgb(c),
-            (Ink::Cmyk([c, m, y, k]), None) => [c, m, y].map(|v| (1.0 - v) * (1.0 - k)),
+        let print = |inks| match &self.profile {
+            Some(profile) => profile.to_rgb(inks),
+            None => printed(inks),
+        };
+        match ink {
+            Ink::Rgb(c) => c,
+            Ink::Cmyk(c) if self.cmyk => with_black(c, print),
+            Ink::Cmyk(c) => print(c),
         }
     }
 

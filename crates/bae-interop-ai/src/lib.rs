@@ -33,6 +33,7 @@ mod command;
 mod doc;
 mod error;
 mod import;
+mod inks;
 mod native;
 mod paste;
 mod pdf;
