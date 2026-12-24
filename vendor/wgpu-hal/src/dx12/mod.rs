@@ -614,6 +614,9 @@ struct SwapChain {
     /// Handle is freed in [`Self::release_resources()`]
     waitable: Option<Foundation::HANDLE>,
     acquired_count: usize,
+    /// BAE: an image is free already, waited for and not presented: the next
+    /// acquire does not wait (BAE-PATCH.md).
+    free: bool,
     present_mode: wgt::PresentMode,
     format: wgt::TextureFormat,
     size: wgt::Extent3d,
@@ -657,6 +660,14 @@ impl Surface {
     /// Handle is only valid while the swap chain is alive.
     pub unsafe fn waitable_handle(&self) -> Option<Foundation::HANDLE> {
         self.swap_chain.read().as_ref()?.waitable
+    }
+
+    /// BAE: the next `acquire_texture` goes on without waiting, for a system
+    /// that does not say when an image is free (BAE-PATCH.md).
+    pub fn do_not_wait_once(&self) {
+        if let Some(sc) = self.swap_chain.write().as_mut() {
+            sc.free = true;
+        }
     }
 }
 
@@ -1505,9 +1516,11 @@ impl crate::Surface for Surface {
         // For high latency extra buffers seems excessive, so go with a minimum of 3 and beyond that add 1.
         let swap_chain_buffer = (config.maximum_frame_latency + 1).min(16);
 
+        let mut free = false;
         let swap_chain = match self.swap_chain.write().take() {
             //Note: this path doesn't properly re-initialize all of the things
             Some(sc) => {
+                free = sc.free;
                 let raw = unsafe { sc.release_resources() };
                 let result = unsafe {
                     raw.ResizeBuffers(
@@ -1704,6 +1717,7 @@ impl crate::Surface for Surface {
             resources,
             waitable,
             acquired_count: 0,
+            free,
             present_mode: config.present_mode,
             format: config.format,
             size: config.extent,
@@ -1740,7 +1754,10 @@ impl crate::Surface for Surface {
             wgt::Dx12UseFrameLatencyWaitableObject::None
             | wgt::Dx12UseFrameLatencyWaitableObject::DontWait => {}
             wgt::Dx12UseFrameLatencyWaitableObject::Wait => {
-                unsafe { sc.wait(timeout) }?;
+                // BAE: upstream goes on without a free image (BAE-PATCH.md).
+                if !core::mem::take(&mut sc.free) && !unsafe { sc.wait(timeout) }? {
+                    return Err(crate::SurfaceError::Timeout);
+                }
             }
         }
 
@@ -1770,6 +1787,7 @@ impl crate::Surface for Surface {
         let mut swapchain = self.swap_chain.write();
         let sc = swapchain.as_mut().unwrap();
         sc.acquired_count -= 1;
+        sc.free = true;
     }
 }
 
