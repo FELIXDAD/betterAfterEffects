@@ -515,11 +515,6 @@ impl Panel for LayerPanel {
         );
         let subject = |panel: &Self, comp: &EvaluatedComp| {
             let (mut one, min) = isolated(comp, &layer, effects, effect_view)?;
-            if let (Show::Effect(index), true) = (panel.show, panel.render)
-                && let Some(e) = one.layers[0].effects.get_mut(index)
-            {
-                liquify::Editor::preview_overlay(e);
-            }
             if let Some(e) = matte.and_then(|i| one.layers[0].effects.get_mut(i)) {
                 panel.roto.view.apply(e);
             }

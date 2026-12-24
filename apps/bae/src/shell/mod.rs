@@ -2337,7 +2337,9 @@ impl Shell {
                 .map(|s| agent_selection(&s.lock()))
                 .unwrap_or_default()
         };
+        let app = &self.app;
         let ((), labels) = self.document.with_agent_workspace(&selection, |ws| {
+            crate::agent_host::await_saves(ws, app);
             for job in jobs {
                 job(ws);
             }

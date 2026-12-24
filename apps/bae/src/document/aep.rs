@@ -149,7 +149,7 @@ impl Document {
                                 .replace("{what}", &missing_text(missing));
                             return Err(AeRefused {
                                 text,
-                                without: false,
+                                without: None,
                             }
                             .into());
                         }
@@ -344,12 +344,12 @@ fn ask_plug_ins(stage: &bae_model::Stage, effects: &(impl aep::EffectDefs + Sync
 
 /// "Save as AE project" refused, with what and where in the UI's language
 /// (the save dialog shows it as it is).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct AeRefused {
     pub text: String,
-    /// Whether it can be saved without what the text lists
-    /// ([`Document::leaving_out`]).
-    pub without: bool,
+    /// It can be saved without these ([`Document::leaving_out`]): where and
+    /// what.
+    pub without: Option<Vec<(String, String)>>,
 }
 
 /// What a file lacks, in the UI's language: `Comp › Layer: effects 2 / 3`.
@@ -370,6 +370,23 @@ fn missing_text(missing: &aep::Missing) -> String {
         place => format!("{place}: "),
     };
     format!("{place}{what} {is} / {should}")
+}
+
+impl AeRefused {
+    /// After it was saved without: what is not in the file, for the status
+    /// bar (`all`: every place, for a script or an agent).
+    pub fn left_out(&self, all: bool) -> String {
+        let (kinds, places) = if all {
+            (usize::MAX, usize::MAX)
+        } else {
+            (REFUSED_LINES, REFUSED_PLACES)
+        };
+        let lines = self.without.iter().flatten().cloned();
+        let lines = grouped_lines(lines, kinds, places);
+        let head =
+            tr("Saved. An AE project has no place for these, they are only in the open project:");
+        format!("{head}\n{}", lines.join("\n"))
+    }
 }
 
 impl std::fmt::Display for AeRefused {
@@ -413,11 +430,11 @@ fn refused(lines: Vec<(String, String)>) -> AeRefused {
     let text = format!(
         "{}\n{}",
         tr("This project cannot be saved as an AE project yet. Not supported:"),
-        grouped_lines(lines).join("\n")
+        grouped_lines(lines.iter().cloned(), REFUSED_LINES, REFUSED_PLACES).join("\n")
     );
     AeRefused {
         text,
-        without: true,
+        without: Some(lines),
     }
 }
 
@@ -464,8 +481,12 @@ const REFUSED_LINES: usize = 10;
 const REFUSED_PLACES: usize = 3;
 
 /// One line per kind of content (in the order first found) with the places
-/// it is in; past [`REFUSED_LINES`], how many places are left.
-fn grouped_lines(items: impl IntoIterator<Item = (String, String)>) -> Vec<String> {
+/// it is in (`named` of them); past `kinds` lines, how many places are left.
+fn grouped_lines(
+    items: impl IntoIterator<Item = (String, String)>,
+    kinds: usize,
+    named: usize,
+) -> Vec<String> {
     let mut groups: Vec<(String, Vec<String>)> = Vec::new();
     for (place, what) in items {
         match groups.iter_mut().find(|g| g.0 == what) {
@@ -476,18 +497,17 @@ fn grouped_lines(items: impl IntoIterator<Item = (String, String)>) -> Vec<Strin
     let mut lines = Vec::new();
     let mut left = 0;
     for (n, (what, places)) in groups.iter().enumerate() {
-        if n >= REFUSED_LINES {
+        if n >= kinds {
             left += places.len();
             continue;
         }
-        let named = places[..places.len().min(REFUSED_PLACES)].join(", ");
-        let places = if places.len() > REFUSED_PLACES {
-            tr("{places} and {n} more")
-                .replace("{places}", &named)
-                .replace("{n}", &(places.len() - REFUSED_PLACES).to_string())
-        } else {
-            named
-        };
+        let more = places.len().saturating_sub(named);
+        let mut places = places[..places.len() - more].join(", ");
+        if more > 0 {
+            places = tr("{places} and {n} more")
+                .replace("{places}", &places)
+                .replace("{n}", &more.to_string());
+        }
         lines.push(format!("{what}: {places}"));
     }
     if left > 0 {
@@ -855,6 +875,8 @@ mod tests {
             items
                 .iter()
                 .map(|i| (i.place.clone(), unwritable_text(&i.what))),
+            REFUSED_LINES,
+            REFUSED_PLACES,
         );
         assert_eq!(lines.len(), REFUSED_LINES + 1, "{lines:#?}");
         assert!(
