@@ -1,0 +1,64 @@
+# Every everyday shortcut pressed in BAE's real window (tools/windows/README.md), by hand before a
+# large release: about 40 minutes. A package is tried with the most used ones alone (ci.yml).
+name: Window tests, all
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Number of the CI run that made the packages
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  keys:
+    name: window-full / ${{ matrix.keyboard }}
+    runs-on: windows-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { keyboard: us, more: '' }
+          - { keyboard: pinyin, more: '--ime --focus timeline' }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: bae-x86_64-pc-windows-msvc
+          path: package
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+
+      - name: Microsoft Pinyin
+        if: matrix.keyboard == 'pinyin'
+        shell: powershell
+        run: |
+          Add-WindowsCapability -Online -Name 'Language.Basic~~~zh-CN~0.0.1.0' | Out-String
+          $list = New-WinUserLanguageList en-US
+          $list.Add('zh-Hans-CN')
+          Set-WinUserLanguageList $list -Force
+
+      - name: Press the keys
+        shell: pwsh
+        run: |
+          $zip = (Get-ChildItem package -Recurse -Filter 'BAE-*-x86_64-windows.zip')[0].FullName
+          Expand-Archive -LiteralPath $zip -DestinationPath program
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          pip install pillow comtypes --quiet
+          $env:PYTHONUTF8 = '1'
+          python -c "import gzip; open('eyes.aep', 'wb').write(gzip.open('crates/bae-interop-ae/tests/aep/eyes.aep.gz').read())"
+          python -u tools/windows/press_keys.py program/bae.exe out eyes.aep ${{ matrix.more }} 2>&1 | Tee-Object out.txt
+          exit $LASTEXITCODE
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window-full-${{ matrix.keyboard }}
+          path: |
+            out.txt
+            out/*.txt
+            out/*.png
+          if-no-files-found: warn
+          retention-days: 14

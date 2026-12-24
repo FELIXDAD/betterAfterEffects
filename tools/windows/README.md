@@ -18,7 +18,7 @@ python tools/windows/run_all.py path/to/bae.exe out paste_keys # 只跑一个
 | 文件 | 测什么 |
 | --- | --- |
 | `paste_keys.py` | 从欢迎页打开 `.aep`，粘贴 Illustrator 复制的图形：焦点在各个面板、剪贴板里有没有文字、文字框里、读不出来的 |
-| `press_keys.py` | 天天用的 60 多个快捷键，焦点在时间轴和合成面板各按一遍：工程或界面变得对不对，Ctrl+Z 能不能退回。约 35 分钟 |
+| `press_keys.py` | 快捷键按下去，工程或界面变得对不对，Ctrl+Z 能不能退回。总入口只按最常用的 25 个（`--often`，焦点在时间轴，约 10 分钟）。全部 63 个在时间轴和合成面板各按一遍要 35 分钟，手动运行 `window-full.yml` |
 | `bae_window.py` | 公用部分，不是测试 |
 | `run_all.py` | 总入口 |
 

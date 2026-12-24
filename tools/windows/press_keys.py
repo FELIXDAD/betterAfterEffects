@@ -1,6 +1,6 @@
 """After Effects' everyday shortcuts pressed for real in BAE's window (Windows).
 
-    python tools/windows/press_keys.py path/to/bae.exe out_folder project.aep [--focus timeline|composition] [--ime] [--only P,S,...]
+    python tools/windows/press_keys.py path/to/bae.exe out_folder project.aep [--often] [--focus timeline] [--ime] [--only P,S,...]
 
 Opens the project with Ctrl+O as a person does, makes a comp with a few layers in it, and presses each
 key with SendInput: the focus where it was clicked, layers or keyframes selected. Says of every key
@@ -302,6 +302,13 @@ CASES = [
 ]
 
 
+# The ones pressed all day: what a release is tried with (`--often`).
+OFTEN = {
+    "P", "S", "R", "T", "U", "Space", "B", "N", "J", "K", "[", "]", "Alt+[", "Alt+]", "Ctrl+D", "Ctrl+Shift+D", "Ctrl+Z",
+    "Ctrl+A", "Delete", "PageDown", "Ctrl+Shift+C", "Ctrl+K", "Ctrl+N", "F9", "copies and pastes the layer",
+}
+
+
 def picture():
     from PIL import ImageGrab
 
@@ -335,7 +342,8 @@ def main():
     p.add_argument("exe")
     p.add_argument("out")
     p.add_argument("project")
-    p.add_argument("--focus", default="timeline,composition")
+    p.add_argument("--often", action="store_true", help="the most used keys alone, in the timeline")
+    p.add_argument("--focus", help="timeline,composition (both if not said)")
     p.add_argument("--ime", action="store_true")
     p.add_argument("--only")
     p.add_argument("--part", help="2/3: the second third of the keys")
@@ -346,7 +354,7 @@ def main():
     until(bae.endpoint, 60, "endpoint")
     time.sleep(6)
     bae.front()
-    keyboard, foci = "pinyin" if a.ime else "us", a.focus.split(",")
+    keyboard, foci = "pinyin" if a.ime else "us", (a.focus or ("timeline" if a.often else "timeline,composition")).split(",")
     if not layout(bae.window, a.ime):
         print("RESULT BAD the keyboard layout is not to be had here", flush=True)
     desk, results = Desk(bae, foci[0]), Results()
@@ -379,6 +387,8 @@ def main():
     print("selection:", desk.selection()[:1500], flush=True)
     home = desk.project()
     cases = [c for c in CASES if not a.only or c[0] in a.only.split(",")]
+    if a.often:
+        cases = [c for c in cases if c[0] in OFTEN or c[1] in OFTEN]
     if a.part:
         i, n = map(int, a.part.split("/"))
         cases = cases[len(cases) * (i - 1) // n : len(cases) * i // n]
