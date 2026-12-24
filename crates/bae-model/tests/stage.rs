@@ -3,7 +3,7 @@ use std::time::Instant;
 
 use bae_model::{
     AuthorId, Change, CommandError, CommandRegistry, EventOrigin, Keyframe, ModelError, Op,
-    PrimPath, PrimType, Specifier, Stage, StageEvent, SublayerId, Time, TimeRange, Value,
+    PrimPath, PrimType, Specifier, Stage, StageEvent, Sublayer, SublayerId, Time, TimeRange, Value,
 };
 use serde_json::json;
 
@@ -1272,6 +1272,39 @@ fn layers_and_items_get_ae_ids() {
     let hash = stage.persistent_id(&p("/comps"));
     assert!((1..1 << 31).contains(&hash));
     assert_eq!(stage.persistent_id(&p("/comps")), hash);
+}
+
+/// A copy brings the id of its original along and gets another; the original keeps its own. That
+/// the project was opened again meanwhile, so that Loro counts what is made from 0 and takes the
+/// copy for the older of the two, makes no difference.
+#[test]
+fn a_copy_leaves_the_ae_id_to_its_original() {
+    let reg = CommandRegistry::with_builtins();
+    let mut stage = base_stage(&reg);
+    let (title, copy) = (p("/comps/main/layers/title"), p("/comps/main/layers/copy"));
+    let bg = json!({"path": "/comps/main/layers/bg", "prim_type": "Layer"});
+    run(&reg, &mut stage, "user:a", "prim.create", bg);
+    let root = SublayerId::root();
+    for opened_again in [false, true] {
+        if opened_again {
+            let file = stage.sublayer(&root).unwrap().export_snapshot().unwrap();
+            let layer = Sublayer::from_snapshot(root.clone(), &file).unwrap();
+            stage = Stage::from_sublayers(vec![layer]).unwrap();
+        }
+        let mut tree = stage.sublayer(&root).unwrap().subtree(&title).unwrap();
+        tree.name = "copy".into();
+        let paste = |tx: &mut bae_model::Transaction<'_>| {
+            tx.apply(Op::RestorePrim {
+                path: copy.clone(),
+                tree,
+                index: None,
+            })
+        };
+        stage.transact(&author("user:a"), "copy", paste).unwrap();
+        let ids = [&title, &copy].map(|path| stage.ae_id(path));
+        assert_eq!(ids, [Some(2), Some(4)], "opened again: {opened_again}");
+        stage.undo(&author("user:a")).unwrap();
+    }
 }
 
 /// The ids are worked out again when a prim comes, goes or is numbered, not

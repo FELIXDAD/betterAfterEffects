@@ -4855,3 +4855,35 @@ fn applying_a_preset_fits_its_points_to_the_layer() {
     );
     assert_ne!(fx.value(&solid, "three_d"), Some(Value::Bool(true)));
 }
+
+/// Saved, opened again and duplicated, twice over: each layer keeps its id (`layer.id` in
+/// scripts) and each copy gets the next new one.
+#[test]
+fn duplicating_in_a_project_opened_again_gives_the_copy_the_new_id() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("Film.baez");
+    let mut f = Fx::new();
+    let comp = f.comp();
+    for _ in 0..3 {
+        f.layer(&comp, "solid", json!({}));
+    }
+    let mut ids = f.stage.ae_ids();
+    let mut project = bae_model::Project::from_stage(f.stage);
+    project.save_as(&file).unwrap();
+    for _ in 0..2 {
+        f.stage = bae_model::Project::open(&file).unwrap().stage;
+        assert_eq!(f.stage.ae_ids(), ids, "after opening");
+        for original in query::comp_layers(&f.stage, &comp) {
+            let out = f.run("layer.duplicate", json!({"layers": [original]}));
+            let copy = p(out["paths"][0].as_str().unwrap());
+            let last = ids.values().max().unwrap();
+            let mut with_copy = (*ids).clone();
+            with_copy.insert(copy, last + 1);
+            ids = with_copy.into();
+            assert_eq!(f.stage.ae_ids(), ids, "a copy of {original}");
+        }
+        project = bae_model::Project::from_stage(f.stage);
+        project.save_as(&file).unwrap();
+        f.stage = Stage::new();
+    }
+}
