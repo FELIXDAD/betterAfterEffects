@@ -13,7 +13,10 @@ string literal (`include_str!("../../../docs/ui/ae-commands.md")`, a test readin
 `docs/reference/ae/menus.json`), so docs that code reads are not "docs only".
 
 Reverse dependencies come from `cargo metadata --no-deps` (normal, dev and build
-dependencies between workspace members). See docs/spec/ci.md.
+dependencies between workspace members).
+
+It also says which jobs do the testing: one, or three when the whole workspace is tested,
+which takes one machine more than an hour. See docs/spec/ci.md.
 """
 
 from __future__ import annotations
@@ -32,6 +35,14 @@ FULL_PREFIXES = (".github/", ".cargo/", "vendor/", "xtask/")
 # Top-level files that are not workspace inputs (everything else at the root, such as
 # Cargo.toml, Cargo.lock, rust-toolchain.toml or rustfmt.toml, means full).
 ROOT_DOC_SUFFIXES = (".md",)
+
+# The name merge-train waits for (tools/merge-train/config.toml).
+PART = "Windows x64"
+# The effects' tests are more than half of the workspace's: these programs take half of
+# their time (34 minutes on 2026-12-23), the others the other half. One that is not in the
+# list, or no longer there, is with the others.
+EFFECTS = "bae-effects"
+SLOW_EFFECT_TESTS = ("ae_golden", "blur", "generate", "ink", "pool_reuse", "reduced_resolution", "registry")
 
 STRING_LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 
@@ -132,8 +143,29 @@ def downstream(direct: set[str], deps: dict[str, set[str]]) -> set[str]:
     return out
 
 
-def workspace(root: Path) -> tuple[dict[str, str], dict[str, set[str]]]:
-    """Member directories → names, and each member's workspace dependencies."""
+def parts(mode: str, packages: list[str], effect_tests: list[str]) -> list[dict]:
+    """The jobs: their names, the `cargo test` calls of each (one per line) and which of
+    them runs clippy. `effect_tests`: the integration tests of the effects crate."""
+    if mode != "full" or not effect_tests:
+        everything = "--workspace" if mode == "full" else " ".join(f"-p {p}" for p in packages)
+        return [{"name": PART, "tests": everything, "clippy": mode != "none"}]
+    slow = [t for t in effect_tests if t in SLOW_EFFECT_TESTS]
+    others = [t for t in effect_tests if t not in SLOW_EFFECT_TESTS]
+    effects = [
+        f"-p {EFFECTS} " + " ".join(f"--test {t}" for t in slow),
+        f"-p {EFFECTS} --lib " + " ".join(f"--test {t}" for t in others) + f"\n-p {EFFECTS} --doc",
+    ]
+    done = [
+        {"name": f"{PART}, effects {i + 1} of 2", "tests": tests, "clippy": False}
+        for i, tests in enumerate(effects)
+    ]
+    rest = {"name": f"{PART}, the rest", "tests": f"--workspace --exclude {EFFECTS}", "clippy": True}
+    return done + [rest]
+
+
+def workspace(root: Path) -> tuple[dict[str, str], dict[str, set[str]], list[str]]:
+    """Member directories → names, each member's workspace dependencies, and the
+    integration tests of the effects crate."""
     meta = json.loads(run(["cargo", "metadata", "--no-deps", "--format-version", "1"], root))
     ws_root = Path(meta["workspace_root"])
     by_dir: dict[Path, str] = {}
@@ -145,7 +177,9 @@ def workspace(root: Path) -> tuple[dict[str, str], dict[str, set[str]]]:
         deps[pkg["name"]] = {
             by_dir[Path(d["path"])] for d in pkg["dependencies"] if d.get("path") and Path(d["path"]) in by_dir
         }
-    return members, deps
+    effects = next((pkg for pkg in meta["packages"] if pkg["name"] == EFFECTS), {"targets": []})
+    tests = sorted(t["name"] for t in effects["targets"] if "test" in t["kind"])
+    return members, deps, tests
 
 
 def source_references(root: Path, members: dict[str, str], outside: list[str]) -> dict[str, set[str]]:
@@ -170,7 +204,7 @@ def main() -> int:
     args = parser.parse_args()
     root = Path(run(["git", "rev-parse", "--show-toplevel"], Path.cwd()).strip())
 
-    members, deps = workspace(root)
+    members, deps, effect_tests = workspace(root)
     if args.full:
         mode, direct, reasons, changed = "full", set(), ["full: requested"], []
     else:
@@ -201,10 +235,13 @@ def main() -> int:
     if mode == "crates":
         print(f"directly changed: {' '.join(sorted(direct))}")
         print(f"to test ({len(packages)}): {' '.join(packages)}")
+    jobs = parts(mode, packages, effect_tests)
+    for job in jobs:
+        print(f"{job['name']}: {job['tests'] or 'nothing'}")
 
     if args.github:
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-            out.write(f"mode={mode}\npackages={' '.join(packages)}\n")
+            out.write(f"mode={mode}\nparts={json.dumps(jobs)}\n")
         summary = os.environ.get("GITHUB_STEP_SUMMARY")
         if summary:
             with open(summary, "a", encoding="utf-8") as out:
