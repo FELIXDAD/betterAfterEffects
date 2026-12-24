@@ -36,6 +36,7 @@ pub(crate) struct Engine {
     pub(super) solids: super::solid::Solids,
     pub(super) cards: super::cards::Cards,
     pub(super) shatters: super::shatter::Shatters,
+    pub(super) waves: super::wave_world::Waves,
 }
 
 fn buffer_entry(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
@@ -293,6 +294,7 @@ impl Engine {
             solids: Default::default(),
             cards: Default::default(),
             shatters: Default::default(),
+            waves: Default::default(),
             scratch: storage(device, scratch),
         })
     }
@@ -322,6 +324,7 @@ pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<
     engine.solids.prewarm(&rt.device)?;
     super::cards::prewarm(rt, &engine.cards)?;
     engine.shatters.prewarm(rt)?;
+    super::wave_world::prewarm(rt, format)?;
     super::balls::cells(rt)?;
     surface::composite_kernel(rt, format)?;
     super::scatter::prewarm(rt, format)?;

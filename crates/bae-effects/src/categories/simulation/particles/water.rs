@@ -1,4 +1,3 @@
-use super::Kind;
 use crate::{
     EffectTarget,
     effects::{
@@ -28,13 +27,6 @@ pub(super) fn flow_background(
     FLOW.dispatch(target, p, roi, input, [Some(map)], [0, 0])
 }
 
-static WAVE: Shader = Shader {
-    label: "bae.effects.wave_world",
-    source: &[
-        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("wave_world.wgsl"),
-    ],
-};
 static CAUSTICS: Shader = Shader {
     label: "bae.effects.caustics",
     source: &[
@@ -44,7 +36,6 @@ static CAUSTICS: Shader = Shader {
 };
 pub(super) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
     FLOW.kernel(rt, format)?;
-    WAVE.kernel(rt, format)?;
     CAUSTICS.kernel(rt, format)?;
     Ok(())
 }
@@ -60,7 +51,6 @@ pub(super) fn dependency(
     Some(dep)
 }
 pub(super) fn render(
-    kind: Kind,
     target: &mut dyn EffectTarget,
     v: Params<'_>,
     input: &GpuImage,
@@ -71,10 +61,6 @@ pub(super) fn render(
             .and_then(|d| target.effect_layer(&d))
             .cloned()
     };
-    if kind == Kind::Wave {
-        let ground = map(36, false);
-        return WAVE.dispatch_last(target, v, roi, input, [ground.as_ref()], [0, 0]);
-    }
     let bottom = map(2, true);
     let surface = map(10, false);
     let sky = map(70, false);
