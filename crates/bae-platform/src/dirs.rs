@@ -336,7 +336,8 @@ mod tests {
             format!("{hash}.tmp"),
             format!("{hash}.x.tmp"),
             format!("{}.json", &hash[1..]),
-            format!("{}.json", hash.to_uppercase()),
+            // (Not the same name in capitals: on many disks that is the same file.)
+            format!("F{}.json", hash[1..].to_uppercase()),
         ];
         std::fs::create_dir(&folder).unwrap();
         for name in ours.iter().chain(&others) {
