@@ -87,11 +87,11 @@ fn opacity_map(state: Option<&Value>) -> Option<[f32; 257]> {
 }
 
 /// CC Particle World in the place of AE's plug-in, whose controls draw the Opacity Map.
-struct World(Arc<Simulation>);
+struct World(Arc<dyn Effect>);
 
 impl Effect for World {
     fn def(&self) -> &EffectDef {
-        &self.0.def
+        self.0.def()
     }
 
     fn resolve_alias_by_keys(
@@ -228,10 +228,11 @@ impl Effect for Simulation {
 
     fn stand_in(&self, _: &EffectDef) -> Option<Arc<dyn Effect>> {
         (self.kind == Kind::World).then(|| {
-            Arc::new(World(Arc::new(Simulation {
+            let drawn = Arc::new(Simulation {
                 def: self.def.clone(),
                 kind: self.kind,
-            }))) as _
+            });
+            Arc::new(World(crate::ink::told(drawn, None))) as _
         })
     }
 
