@@ -215,8 +215,8 @@ fn a_part_of_folded_glass_is_that_of_the_whole() {
 /// What says so ([`bae_render::Effect::same_in_parts`]) draws a part of its picture the
 /// same to the last bit as it draws that part of the whole: every third from the one at
 /// `first`. (A processor that draws reads between the texels of a blur's smaller image at
-/// places as fine as its floats are, which are a hair off in one of another size. GPUs do
-/// so in 256ths.)
+/// places as fine as its floats are, which are a hair off in one of another size, and an
+/// emboss makes more of that. GPUs do so in 256ths.)
 fn check_parts(first: usize) {
     let Some(gpu) = context() else { return };
     let photo = common::test_image(COMP);
@@ -266,13 +266,21 @@ fn check_parts(first: usize) {
                 continue;
             };
             drawn += 1;
-            let mut at = (y0..y1).flat_map(|y| (x0..x1).map(move |x| (x, y)));
-            let hair = if common::software(&gpu) { 1e-4 } else { 0.0 };
-            let same = |(x, y): (i32, i32)| {
-                let mut pairs = whole.get(x, y).into_iter().zip(part.get(x, y));
-                pairs.all(|(a, b)| a.to_bits() == b.to_bits() || (a - b).abs() <= hair)
+            let at = (y0..y1).flat_map(|y| (x0..x1).map(move |x| (x, y)));
+            let hair = if common::software(&gpu) { 1e-3 } else { 0.0 };
+            let off = |(x, y): (i32, i32)| {
+                let pairs = whole.get(x, y).into_iter().zip(part.get(x, y));
+                pairs
+                    .filter(|(a, b)| a.to_bits() != b.to_bits())
+                    .map(|(a, b)| {
+                        Some((a - b).abs())
+                            .filter(|d| !d.is_nan())
+                            .unwrap_or(f32::MAX)
+                    })
+                    .fold(0.0, f32::max)
             };
-            if let Some((x, y)) = at.find(|at| !same(*at)) {
+            let worst = at.max_by(|a, b| off(*a).total_cmp(&off(*b)));
+            if let Some((x, y)) = worst.filter(|at| off(*at) > hair) {
                 wrong.push(format!(
                     "{name} at ({x}, {y}): {:?} in the whole, {:?} in {asked:?}; {:?} at {scale}",
                     whole.get(x, y),
