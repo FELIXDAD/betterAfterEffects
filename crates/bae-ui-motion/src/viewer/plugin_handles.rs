@@ -5,7 +5,6 @@
 
 use std::collections::HashMap;
 
-pub(crate) use bae_aex::effect::drawn::Window;
 use bae_aex::effect::{dialog, drawn};
 use bae_anim::glam::{DVec2, DVec4};
 use bae_anim::{EvaluatedComp, EvaluatedLayer};
@@ -83,16 +82,25 @@ fn around(m: &[[f64; 3]; 3], (min, max): (DVec2, DVec2)) -> Option<DVec2> {
     (depth(first) > 0.0).then_some(first)
 }
 
+/// A panel with a picture.
+#[derive(Clone, Copy)]
+pub(crate) enum Panel<'a> {
+    /// The composition.
+    Comp,
+    /// A layer on its own, of this composition.
+    Layer(&'a EvaluatedComp),
+}
+
 /// How the panel shows `layer`; `None`: from the side, or it is behind the
 /// camera. `corner`: where the panel's coordinates have that of the picture.
 pub(super) fn over(
     comp: &EvaluatedComp,
     layer: &EvaluatedLayer,
     view: &View,
-    window: Window,
+    panel: Panel<'_>,
     corner: egui::Vec2,
 ) -> Option<drawn::Over> {
-    let to_comp = seen(layer, view)?;
+    let shown = seen(layer, view)?;
     let bounds = match layer.effects_in_comp_space() {
         true => None,
         false => layer_bounds(layer),
@@ -101,35 +109,39 @@ pub(super) fn over(
         let size = DVec2::new(comp.width.into(), comp.height.into());
         (DVec2::ZERO, size)
     });
-    let middle = around(&to_comp, bounds)?.to_array();
+    let [x, y] = [corner.x, corner.y].map(f64::from);
     let scale = f64::from(view.scale);
-    let (wide, x, y) = (
-        scale * f64::from(view.aspect),
-        f64::from(corner.x),
-        f64::from(corner.y),
-    );
-    Some(match window {
-        Window::Comp => drawn::Over {
-            window,
-            to_comp,
-            middle,
+    let wide = scale * f64::from(view.aspect);
+    Some(match panel {
+        Panel::Comp => drawn::Over {
+            window: drawn::Window::Comp,
+            to_comp: shown,
+            middle: around(&shown, bounds)?.to_array(),
             to_frame: [wide, 0.0, 0.0, scale, x, y],
         },
-        // The picture is the layer, as large as it is: there is no composition
-        // between it and the panel.
-        Window::Layer => {
-            let [_, _, [left, top, _]] = to_comp;
+        // The picture is the layer as large as it is, and goes straight to the panel;
+        // the plug-in still hears where the composition has it (AE 26.2.1).
+        Panel::Layer(whole) => {
+            let size = DVec2::new(whole.width.into(), whole.height.into());
+            let camera = Some((super::view3d::active_camera(whole, size), size));
+            let there = whole
+                .layer(&layer.path)
+                .and_then(|l| seen(l, &View { camera, ..*view }))
+                .and_then(|m| Some((m, around(&m, bounds)?)));
+            let nowhere = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+            let (to_comp, middle) = there.unwrap_or((nowhere, DVec2::ZERO));
+            let [_, _, [left, top, _]] = shown;
             drawn::Over {
-                window,
-                to_comp: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
-                middle,
+                window: drawn::Window::Layer,
+                to_comp,
+                middle: middle.to_array(),
                 to_frame: [wide, 0.0, 0.0, scale, x + left * wide, y + top * scale],
             }
         }
     })
 }
 
-/// `of`: whose handles; `window`: in which panel. `area`: the panel's picture.
+/// `of`: whose handles, in which panel. `area`: the panel's picture.
 /// `taken`: another handle has the pointer.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn frame(
@@ -139,7 +151,7 @@ pub(crate) fn frame(
     area: Rect,
     cx: &mut PanelContext<'_>,
     session: &SharedSession,
-    (of, window): (&Shown, Window),
+    (of, panel): (&Shown, Panel<'_>),
     comp: &EvaluatedComp,
     view: &View,
     tool: Tool,
@@ -185,7 +197,7 @@ pub(crate) fn frame(
             {
                 continue;
             }
-            let Some(over) = over(comp, layer, view, window, part) else {
+            let Some(over) = over(comp, layer, view, panel, part) else {
                 continue;
             };
             let own = state.effects.entry(effect.path.clone()).or_default();

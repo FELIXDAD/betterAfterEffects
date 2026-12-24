@@ -272,6 +272,7 @@ impl Module {
             .map_or(std::ptr::null_mut(), |p| (&raw const *p).cast_mut().cast());
         let lens = event
             .over
+            .filter(|o| o.window == Window::Comp)
             .and_then(|o| lens::lens(&o.to_comp, o.middle, &affine(o.to_frame)));
         let pointer = match &lens {
             Some(lens) if *flat => lens::pointer(event.point, lens),

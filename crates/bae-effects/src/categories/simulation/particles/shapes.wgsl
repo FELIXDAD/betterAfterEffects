@@ -106,6 +106,7 @@ fn shape(v: Vary, which: u32) -> vec4f {
         case 25u: { alpha = saturate(1. - r * r) / (1. + 4.1 * r * r); }
         case 26u: { alpha = saturate(1. - r * r) / (1. + r * r); rgb_ *= 1. - min(r * r, 1.); }
         case 27u: { alpha = rim * min(r * r, 1.); }
+        case 28u: { alpha = saturate(1. - r * r); }
         case 30u, 31u, 34u, 35u: {
             // (A little more than there is of it.)
             alpha = saturate(inside / slope + .8);
@@ -212,5 +213,22 @@ fn drop_(v: Vary, kind: u32) -> vec4f {
         alpha = min(1., hollow + 1.6 * far) * saturate(3.4 * alpha);
     }
     alpha = saturate(alpha * v.color.a);
+    return vec4f(v.color.rgb * alpha, alpha);
+}
+
+// A drop with a head and a tail that comes to nothing, on the side `local` runs to.
+fn tear(v: Vary) -> vec4f {
+    let per = vec2f(length(vec2f(dpdx(v.local.x), dpdy(v.local.x))), length(vec2f(dpdx(v.local.y), dpdy(v.local.y))));
+    let half_ = 1. / max(per, vec2f(.000001));
+    let p = v.local * half_;
+    let radius = max(half_.y - 1., .001);
+    let long = max(2. * (half_.x - half_.y), .001);
+    // From the head's middle to the tail's end.
+    let along = p.x + .5 * long;
+    let part = saturate(along / long);
+    let off = vec2f(min(0., along), p.y) / max(radius * (1. - part), .5);
+    let far = dot(off, off);
+    if far >= 1. { discard; }
+    let alpha = saturate(1.6 * (1. - far) * v.color.a);
     return vec4f(v.color.rgb * alpha, alpha);
 }

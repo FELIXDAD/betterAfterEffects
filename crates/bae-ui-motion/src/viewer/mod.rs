@@ -2659,7 +2659,7 @@ impl Panel for CompositionViewer {
             area,
             cx,
             &session,
-            (&shown, plugin_handles::Window::Comp),
+            (&shown, plugin_handles::Panel::Comp),
             &comp,
             &view,
             effective,

@@ -78,7 +78,7 @@ pub struct LayerPanel {
     display: crate::source_view_menu::SourceView,
     tracks: crate::tracker::overlay::Overlay,
     eval: EvalCache,
-    gpu: Option<GpuPreview>,
+    pub(crate) gpu: Option<GpuPreview>,
     gpu_tried: bool,
     pub(crate) show: Show,
     /// Render: the picture includes the effects up to the shown one.
@@ -807,7 +807,7 @@ impl LayerPanel {
         let image = self
             .gpu
             .as_mut()
-            .and_then(|g| g.frame(cx.resources, cx.stage, one, [1; 2], None, false));
+            .and_then(|g| g.frame_alone(cx.resources, cx.stage, one, [1; 2]));
         if self
             .gpu
             .as_ref()
@@ -1013,7 +1013,7 @@ impl LayerPanel {
             area,
             cx,
             session,
-            (&shown, plugin_handles::Window::Layer),
+            (&shown, plugin_handles::Panel::Layer(comp)),
             &one,
             view,
             tool,

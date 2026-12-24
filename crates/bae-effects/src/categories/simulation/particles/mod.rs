@@ -3,6 +3,7 @@ mod balls;
 mod catalog;
 mod emission;
 mod engine;
+pub(crate) mod glue;
 mod hair;
 mod pieces;
 pub(crate) mod projection;
@@ -45,6 +46,8 @@ pub(crate) enum Kind {
     // `classic.wgsl` names these two.
     Classic = 18,
     ClassicLe = 19,
+    // CC Glue Gun (`glue.rs`).
+    Glue = 20,
 }
 
 pub(crate) fn builtin(kind: Kind) -> Builtin {
@@ -233,7 +236,7 @@ impl Effect for Simulation {
     fn uses_scene(&self, p: &EffectParams<'_>) -> bool {
         let p = Params::new(&self.def, p);
         match self.kind {
-            Kind::World => true,
+            Kind::World | Kind::Ball => true,
             Kind::Mercury => p.popup(31) == 2,
             Kind::Caustics => p.popup(38) == 3,
             Kind::Cards => p.popup(66) == 3 || p.popup(102) == 3,
@@ -315,6 +318,8 @@ impl Effect for Simulation {
 }
 
 const CONTROL_COUNT: usize = 145;
+/// `Config` in `shared.wgsl`.
+const CONFIG_BYTES: usize = 32 + CONTROL_COUNT * 16 + 16 + (64 + 65) * 16;
 
 // Points are passed to the GPU in normalized layer coordinates, including AE's
 // size-relative defaults (the reference composition measures 640 x 360).
@@ -324,10 +329,23 @@ struct Scene<'a> {
     origin: [f32; 2],
 }
 
-impl Scene<'_> {
+impl<'a> Scene<'a> {
+    fn of(p: Params<'a>, input: &GpuImage) -> Self {
+        let (bounds, s) = if p.p.layer_bounds.is_empty() {
+            (input.rect, p.p.scale as f32)
+        } else {
+            (p.p.layer_bounds, 1.)
+        };
+        Scene {
+            p,
+            size: [bounds.width() as f32 / s, bounds.height() as f32 / s],
+            origin: [bounds.x0 as f32 / s, bounds.y0 as f32 / s],
+        }
+    }
+
     fn controls(&self, kind: Kind, seed: u32) -> UniformWriter {
         let history_offset = 32 + CONTROL_COUNT * 16;
-        let mut u = UniformWriter::with_size(history_offset + 16 + (64 + 65) * 16);
+        let mut u = UniformWriter::with_size(CONFIG_BYTES);
         u.u32(0, kind as u32)
             .u32(4, u32::from(!self.p.p.float))
             .u32(8, seed)
@@ -481,7 +499,8 @@ impl Scene<'_> {
                 * (self.size[1] as f64 / spacing.max(1.)).ceil()
         };
         let n = match k {
-            Kind::World
+            Kind::Glue
+            | Kind::World
             | Kind::Systems
             | Kind::Classic
             | Kind::ClassicLe
@@ -575,16 +594,7 @@ impl Simulation {
         if self.kind == Kind::Polly && params.time.as_seconds() <= p.f(10) {
             return Ok(input.clone());
         }
-        let (bounds, s) = if params.layer_bounds.is_empty() {
-            (input.rect, params.scale as f32)
-        } else {
-            (params.layer_bounds, 1.)
-        };
-        let scene = Scene {
-            p,
-            size: [bounds.width() as f32 / s, bounds.height() as f32 / s],
-            origin: [bounds.x0 as f32 / s, bounds.y0 as f32 / s],
-        };
+        let scene = Scene::of(p, input);
         let input = common::premultiplied(target, input)?;
         let mut maps: Vec<_> = self
             .inputs(params)

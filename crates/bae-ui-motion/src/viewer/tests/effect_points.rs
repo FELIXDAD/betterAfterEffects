@@ -58,7 +58,7 @@ fn effect_point_crosshairs_drag_with_the_selection_tool() {
 #[test]
 fn points_of_a_3d_layer_are_seen_through_the_camera() {
     use crate::viewer::effect_points::in_comp;
-    use crate::viewer::plugin_handles::{Window, over, seen};
+    use crate::viewer::plugin_handles::{Panel, over, seen};
     use bae_anim::glam::{DVec2, DVec3};
     let mut h = H::new();
     let mut app = bae_app::AppBuilder::new();
@@ -120,8 +120,8 @@ fn points_of_a_3d_layer_are_seen_through_the_camera() {
         ..view
     };
     let corner = egui::vec2(0.5, 0.25);
-    let on = over(&one, &one.layers[0], &flat, Window::Layer, corner).unwrap();
-    assert_eq!(on.to_comp[0], [1.0, 0.0, 0.0]);
+    let on = over(&one, &one.layers[0], &flat, Panel::Layer(&comp), corner).unwrap();
+    assert_eq!(on.to_comp, m, "the composition has it where it is");
     let [a, b, c, d, e, f] = on.to_frame;
     let there = pos2(
         (40.0 * a + 50.0 * c + e) as f32,
@@ -136,6 +136,53 @@ fn points_of_a_3d_layer_are_seen_through_the_camera() {
     h.apply(&r);
     let [x, y] = vec2v(h.value(&fx, &start));
     assert!((x - 90.0).abs() < 0.5 && (y - 70.0).abs() < 0.5, "{x} {y}");
+}
+
+/// Where AE 26.2.1 says the points of layers are, asked by a plug-in in the
+/// Composition and in the Layer panel (`layer_to_comp`): a solid of 400 by 300,
+/// turned by 50 degrees, in the middle of 640 by 360; and one of 402 by 300 further
+/// away at 500, 100, 200.
+#[test]
+fn handles_are_told_the_places_ae_tells() {
+    use crate::viewer::plugin_handles::seen;
+    for (width, position, there) in [
+        (400, None, [[210.3430, 52.0529], [261.0938, 88.1279]]),
+        (
+            402,
+            Some([500.0, 100.0, 200.0]),
+            [[356.3316, 15.5054], [407.9833, 42.9548]],
+        ),
+    ] {
+        let mut h = H::new();
+        let comp = path(&h.run("comp.create", json!({"width": 640, "height": 360}))["path"]);
+        h.comp = comp.clone();
+        h.session().lock().open_comp(&comp);
+        let solid = h.run(
+            "layer.create",
+            json!({"comp": comp, "kind": "solid", "size": [width, 300]}),
+        );
+        let solid = path(&solid["path"]);
+        let mut values = vec![
+            ("three_d", Value::Bool(true)),
+            ("transform:rotation_y", Value::Float(50.0)),
+        ];
+        values.extend(position.map(|at| ("transform:position", Value::Vec3(at))));
+        for (attr, value) in values {
+            h.run(
+                "attr.set",
+                json!({"path": solid, "attr": attr, "value": value}),
+            );
+        }
+        h.frame(Vec::new(), Modifiers::NONE);
+        let (view, comp) = (h.viewer.last_view.unwrap(), h.viewer.last_comp.clone());
+        let comp = comp.unwrap();
+        let m = seen(comp.layer(&solid).unwrap(), &view).unwrap();
+        for ([x, y], there) in [([0.0, 0.0], there[0]), ([100.5, 50.25], there[1])] {
+            let [a, b, w] = [0, 1, 2].map(|i| x * m[0][i] + y * m[1][i] + m[2][i]);
+            let off = (DVec2::new(a / w, b / w) - DVec2::from_array(there)).length();
+            assert!(off < 0.002, "{width}: {} {}, not {there:?}", a / w, b / w);
+        }
+    }
 }
 
 /// AE: a Point parameter's crosshair button in Effect Controls, then a click

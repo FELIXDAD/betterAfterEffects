@@ -89,13 +89,13 @@ pub struct Over {
     pub window: Window,
     /// From the effect's input to the composition, in pixels of each: for
     /// `[x, y, w]`, the row `[x, y, 1]` times this, it is `[x / w, y / w]`. (A
-    /// 3D layer is seen through a camera.) In the Layer panel there is nothing
-    /// between them.
+    /// 3D layer is seen through a camera.)
     pub to_comp: [[f64; 3]; 3],
     /// What the handles are around: the middle of the effect's input, if it is in
     /// front of the camera.
     pub middle: [f64; 2],
-    /// From the picture (the composition, or the layer) to the panel, in points:
+    /// To the panel, in points, from its picture: the composition, or the effect's
+    /// input in the Layer panel:
     /// `[a x + c y + e, b x + d y + f]`.
     pub to_frame: [f64; 6],
 }
