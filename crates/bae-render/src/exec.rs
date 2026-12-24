@@ -46,6 +46,7 @@ pub(crate) mod mesh;
 mod mips;
 #[cfg(test)]
 mod pass_through_tests;
+mod pose;
 mod shadow;
 pub(crate) mod shadowmap;
 mod steps;
@@ -973,6 +974,7 @@ pub(crate) fn execute(
                     device,
                     gpu.queue(),
                     &mut encoder,
+                    ctx.pipelines.owner,
                     format,
                     mesh,
                     &environments,
@@ -1113,6 +1115,7 @@ pub(crate) fn execute(
                             device,
                             gpu.queue(),
                             &mut encoder,
+                            ctx.pipelines.owner,
                             l,
                             &drawn,
                             [w, h],

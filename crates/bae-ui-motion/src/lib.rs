@@ -60,6 +60,7 @@ mod masks;
 mod media_browser;
 mod media_library;
 pub mod menus;
+mod model_layers;
 pub mod origin;
 mod pace_log;
 mod paint_panels;
@@ -214,6 +215,7 @@ impl AppModule for MotionUiModule {
         bae_ui::i18n::register(dialogs::auto_trace::ZH);
         bae_ui::i18n::register(dialogs::photoshop_layers::ZH);
         bae_ui::i18n::register(data_layers::ZH);
+        bae_ui::i18n::register(model_layers::ZH);
         bae_ui::i18n::register(why::ZH);
         // A shared project's other people: marks in the panels, Window ▸
         // Collaborators.

@@ -192,8 +192,8 @@ fn scene(file: &Path, w: u32, h: u32) -> RenderComp {
         path("/comps/main/layers/chart"),
         LayerContent::Model(ModelRef {
             asset: path("/assets/chart"),
-            file: Some(file.to_owned()),
-            top: Default::default(),
+            file: Some(bae_render::model::ModelFile::from(file)),
+            playing: None,
         }),
     );
     layer.matrix_3d = Some(
@@ -229,7 +229,7 @@ fn light(kind: LightKind) -> Light {
 fn imported_material_chart() {
     let dir = tempfile::tempdir().unwrap();
     let file = chart(dir.path());
-    let mesh = model::load(&file, Default::default()).unwrap();
+    let mesh = model::load(&file).unwrap();
     assert_eq!(mesh.parts.len(), 6);
     assert_eq!(mesh.materials[2].emissive, [2.; 3]);
     assert!(mesh.materials[5].base_texture.unwrap().uv1);

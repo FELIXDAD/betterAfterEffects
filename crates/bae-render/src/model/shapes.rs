@@ -209,7 +209,10 @@ pub fn mesh(m: &MeshState) -> Option<Model> {
         size: 1.0,
         cameras: Vec::new(),
         lights: Vec::new(),
+        motion: None,
+        left_out: Default::default(),
         top: None,
+        placement: None,
     })
 }
 

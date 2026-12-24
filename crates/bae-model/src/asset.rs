@@ -367,6 +367,32 @@ impl Passes {
     }
 }
 
+/// The animations in the file of a 3D model item, as text (a JSON list of
+/// name and length in seconds), written when the file is read.
+pub const MODEL_CLIPS: &str = "model:clips";
+
+/// The names and lengths (seconds) of the animations in the file of the 3D
+/// model item `item`.
+pub fn model_clips(item: &PrimView<'_>) -> Vec<(String, f64)> {
+    let text = item.value(MODEL_CLIPS).and_then(Value::as_str);
+    text.map(parse_model_clips).unwrap_or_default()
+}
+
+/// The names and lengths written in a [`MODEL_CLIPS`].
+pub fn parse_model_clips(text: &str) -> Vec<(String, f64)> {
+    serde_json::from_str(text).unwrap_or_default()
+}
+
+/// Which of `clips` a layer's `model:clip` means: a name, or `#2` for the
+/// second (AE keeps the number).
+pub fn model_clip(clips: &[(String, f64)], chosen: &str) -> Option<usize> {
+    let named = clips.iter().position(|(name, _)| name == chosen);
+    named.or_else(|| {
+        let number: usize = chosen.strip_prefix('#')?.parse().ok()?;
+        number.checked_sub(1).filter(|i| *i < clips.len())
+    })
+}
+
 /// How often a footage item plays (Interpret Footage).
 pub const LOOP: &str = "loop";
 /// AE's limit.

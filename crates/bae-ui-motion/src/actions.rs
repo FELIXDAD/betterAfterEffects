@@ -114,6 +114,9 @@ pub mod ids {
     pub const REPLACE_FOOTAGE: &str = "motion.file.replace_footage_file";
     /// File > Reload Footage (Cmd/Ctrl+Alt+L).
     pub const RELOAD_FOOTAGE: &str = "motion.file.reload_footage";
+    /// Project panel, on a 3D model: a folder is looked through for the
+    /// pictures it does not find.
+    pub const FIND_MODEL_PICTURES: &str = "motion.file.find_model_pictures";
     /// Every footage item whose file changed on disk is read again (AE's
     /// Cmd/Ctrl+Alt+Shift+Q, no menu item).
     pub const SCAN_CHANGED_FOOTAGE: &str = "motion.file.scan_for_changed_footage";
@@ -931,6 +934,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::NEW_COMP_FROM_SELECTION, "New Comp from Selection..."),
     (ids::REPLACE_FOOTAGE, "Replace Footage File"),
     (ids::RELOAD_FOOTAGE, "Reload Footage"),
+    (ids::FIND_MODEL_PICTURES, crate::model_layers::FIND_PICTURES),
     (ids::SCAN_CHANGED_FOOTAGE, "Scan for Changed Footage"),
     (
         ids::SHOW_FRAME_FILE_NAME,
@@ -2534,8 +2538,8 @@ pub(crate) fn model_layers(
                 return None;
             }
             let file = crate::import::footage_file(stage, &source)?;
-            let top = bae_render::model::TopNode::of(&view);
-            match bae_render::model::get(&file, top, false) {
+            let file = bae_render::model::ModelFile::of(&view, file);
+            match bae_render::model::get_file(&file, false) {
                 bae_render::model::State::Ready(m) => Some((l, m)),
                 _ => None,
             }
@@ -3621,6 +3625,10 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
         }
         ids::RELOAD_FOOTAGE => {
             crate::import::reload_footage(cx, session);
+            return true;
+        }
+        ids::FIND_MODEL_PICTURES => {
+            crate::import::find_model_pictures(cx, session);
             return true;
         }
         ids::SCAN_CHANGED_FOOTAGE => {
@@ -5098,7 +5106,7 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
                             query::layer_kind(stage, l).as_deref(),
                             Some("footage" | "pre_comp" | "audio")
                         )
-                        && query::source_duration(stage, l).is_some()
+                        && query::remap_duration(stage, l).is_some()
                 })
                 .cloned()
                 .collect();

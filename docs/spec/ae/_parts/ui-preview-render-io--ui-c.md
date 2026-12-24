@@ -1047,7 +1047,7 @@
   - Imported as footage; placing it in a comp creates a 3D Model layer (requires the Advanced 3D renderer; see compositing-3d-color.md [cmp-b], Advanced 3D).
 - **Priority:** P2
 - **Owner:** bae-media (+ bae-render)
-- **Notes:** BAE decision: P2; if built, use `gltf` crate (pure Rust) and convert OBJ/FBX offline. Not part of M1.
+- **Notes:** BAE reads all four: its own readers of glTF and OBJ, ufbx for FBX. What was measured in AE: AE-PRJ-345 (project-comp-layers.md).
 
 ### AE-UI-654 · Data file import: JSON, CSV/TSV, MGJSON, JSX (数据文件导入)
 

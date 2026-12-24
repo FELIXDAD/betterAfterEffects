@@ -122,6 +122,8 @@ const ATTRS: &[&str] = &[
     "timecode:start_frame",
     "timecode:drop_frame",
     "model:anchor",
+    "model:clips",
+    "model:pictures",
     "model:position",
     "model:scale",
     "model:orientation",
@@ -131,6 +133,16 @@ const ATTRS: &[&str] = &[
 /// Whether the layers of a 3D model have the transform of its file's only top
 /// node (AE), which the model then goes without.
 const TOP_IN_LAYER: &str = "model:top_in_layer";
+
+/// What a reload keeps of what the user set. (A folder of pictures given with
+/// the reload is the user's newest.)
+const KEPT: [&str; 5] = [
+    "alpha_mode",
+    "pixel_aspect",
+    "loop",
+    "color_space",
+    "model:pictures",
+];
 
 /// Whether an importer (or File ▸ Set Proxy) may set `attr` on a footage item.
 pub(crate) fn footage_attr_allowed(attr: &str) -> bool {
@@ -595,8 +607,10 @@ impl Command for ReplaceFile {
         let original_rate = attrs.get("frame_rate").cloned();
         let mut stored_file_rate = None;
         if p.keep_interpretation {
-            for key in ["alpha_mode", "pixel_aspect", "loop", "color_space"] {
-                if let Some(value) = view.value(key) {
+            for key in KEPT {
+                if let Some(value) = view.value(key)
+                    && !(key == "model:pictures" && attrs.contains_key(key))
+                {
                     attrs.insert(key.to_owned(), value.clone());
                 }
             }

@@ -1,20 +1,23 @@
 //! glTF 2.0 (`.gltf` with external, embedded or data-URI buffers, and binary
 //! `.glb`): the default scene's meshes through the node hierarchy, their
-//! metallic-roughness materials and per-slot texture coordinates. Animation, skins and
-//! morph targets are not read (the model is drawn at rest).
+//! metallic-roughness materials and per-slot texture coordinates, and what
+//! moves them: animations, skins and morph targets.
 
 use std::path::Path;
 
-use glam::{Mat3, Mat4, Quat, Vec3};
+use glam::{Mat4, Quat, Vec3};
 use serde_json::Value as Json;
 
-use super::{AlphaMode, Material, Model, ModelCamera, ModelLight, Part, Texture, TextureMap};
+use super::motion::{Body, Clip, Ease, Joint, Motion, Node, Place, Pull, Shape, Target, Track};
+use super::{
+    AlphaMode, LeftOut, Material, Model, ModelCamera, ModelLight, Part, Texture, TextureMap,
+};
 
 const GLB_MAGIC: u32 = 0x4654_6C67; // "glTF"
 const CHUNK_JSON: u32 = 0x4E4F_534A;
 const CHUNK_BIN: u32 = 0x004E_4942;
 
-pub(super) fn load(path: &Path) -> Result<Model, String> {
+pub(super) fn load(path: &Path, pictures: Option<&Path>) -> Result<Model, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let dir = path.parent().unwrap_or(Path::new("."));
     let (json, bin) = if bytes.len() >= 12 && u32_at(&bytes, 0) == GLB_MAGIC {
@@ -24,7 +27,13 @@ pub(super) fn load(path: &Path) -> Result<Model, String> {
     };
     let doc: Json = bae_model::read_json(json).map_err(|e| format!("glTF: {e}"))?;
     compression(&doc).map_err(|codec| format!("glTF: unsupported compression: {codec}"))?;
-    let reader = Reader::new(&doc, dir, bin)?;
+    let mut reader = Reader::new(&doc, dir, bin)?;
+    reader.pictures = pictures.map(Path::to_owned);
+    reader.name = path
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into();
     reader.model()
 }
 
@@ -67,26 +76,81 @@ fn compression(doc: &Json) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// The box of its meshes, and the transform of its only top node.
-type Quick = (Option<[[f32; 3]; 2]>, Option<Mat4>);
-
-pub(super) fn probe(path: &Path) -> Result<Quick, &'static str> {
+/// What an import wants to know, from the file's description alone; `None`
+/// when that does not tell.
+pub(super) fn probe(path: &Path, pictures: Option<&Path>) -> Result<Option<Quick>, &'static str> {
     let Ok(bytes) = std::fs::read(path) else {
-        return Ok((None, None));
+        return Ok(None);
     };
     let json = if bytes.len() >= 12 && u32_at(&bytes, 0) == GLB_MAGIC {
         let Ok((json, _)) = glb_chunks(&bytes) else {
-            return Ok((None, None));
+            return Ok(None);
         };
         json
     } else {
         &bytes
     };
     let Ok(doc) = bae_model::read_json(json) else {
-        return Ok((None, None));
+        return Ok(None);
     };
     compression(&doc)?;
-    Ok((quick_bounds(&doc), top_node(&doc)))
+    let (Some(bounds), Some(clips)) = (quick_bounds(&doc), quick_clips(&doc)) else {
+        return Ok(None);
+    };
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let own = path.file_stem().unwrap_or_default().to_string_lossy();
+    let mut missing = Vec::new();
+    for uri in arr(&doc, "images").iter().filter_map(|i| i["uri"].as_str()) {
+        let name = uri.replace("%20", " ");
+        if !uri.starts_with("data:")
+            && super::find_picture(dir, pictures, &own, &name).is_none()
+            && !missing.contains(&name)
+        {
+            missing.push(name);
+        }
+    }
+    Ok(Some(Quick {
+        bounds,
+        clips,
+        missing,
+        top: top_node(&doc),
+    }))
+}
+
+/// See [`probe`].
+pub(super) struct Quick {
+    pub bounds: [[f32; 3]; 2],
+    pub clips: Vec<(String, f64)>,
+    pub missing: Vec<String>,
+    /// The transform of the only top node.
+    pub top: Option<Mat4>,
+}
+
+/// Names and lengths of the animations, the latter from the bounds of their
+/// times.
+fn quick_clips(doc: &Json) -> Option<Vec<(String, f64)>> {
+    let mut out: Vec<(String, f64)> = Vec::new();
+    for (i, animation) in arr(doc, "animations").iter().enumerate() {
+        if arr(animation, "channels").is_empty() {
+            continue;
+        }
+        let mut seconds = 0.0f64;
+        for sampler in arr(animation, "samplers") {
+            let times = arr(doc, "accessors").get(index(sampler, "input")?)?;
+            seconds = seconds.max(times["max"][0].as_f64()?);
+        }
+        let name = clip_name(animation, i);
+        let name = super::motion::own_name(name, |n| out.iter().any(|(o, _)| o == n));
+        out.push((name, seconds));
+    }
+    Some(out)
+}
+
+fn clip_name(animation: &Json, number: usize) -> String {
+    match animation["name"].as_str() {
+        Some(name) if !name.is_empty() => name.to_owned(),
+        _ => format!("Animation {}", number + 1),
+    }
 }
 
 /// The nodes at the top of the scene shown.
@@ -104,7 +168,7 @@ fn top_nodes(doc: &Json) -> Vec<usize> {
 /// The transform of the only node at the top.
 fn top_node(doc: &Json) -> Option<Mat4> {
     match top_nodes(doc)[..] {
-        [one] => arr(doc, "nodes").get(one).map(local_matrix),
+        [one] => arr(doc, "nodes").get(one).map(|n| local(n).matrix()),
         _ => None,
     }
 }
@@ -121,7 +185,7 @@ fn quick_bounds(doc: &Json) -> Option<[[f32; 3]; 2]> {
         if depth > 64 {
             return None;
         }
-        let world = parent * local_matrix(node);
+        let world = parent * local(node).matrix();
         if let Some(mesh) = index(node, "mesh").and_then(|m| arr(doc, "meshes").get(m)) {
             for prim in arr(mesh, "primitives") {
                 let Some(acc) = prim
@@ -217,6 +281,9 @@ struct Reader<'a> {
     doc: &'a Json,
     dir: &'a Path,
     buffers: Vec<Vec<u8>>,
+    /// Where else its pictures may be, and the model's own name.
+    pictures: Option<std::path::PathBuf>,
+    name: String,
 }
 
 fn arr<'a>(j: &'a Json, key: &str) -> &'a [Json] {
@@ -261,7 +328,13 @@ impl<'a> Reader<'a> {
             };
             buffers.push(data);
         }
-        Ok(Self { doc, dir, buffers })
+        Ok(Self {
+            doc,
+            dir,
+            buffers,
+            pictures: None,
+            name: String::new(),
+        })
     }
 
     fn uri(dir: &Path, uri: &str) -> Result<Vec<u8>, String> {
@@ -315,42 +388,80 @@ impl<'a> Reader<'a> {
             5125 | 5126 => 4,
             _ => return Err(format!("glTF: component type {kind}")),
         };
-        let view = index(a, "bufferView").ok_or("glTF: accessor without data")?;
-        let (data, stride) = self.view(view)?;
-        let offset = num(a, "byteOffset", 0.0) as usize;
+        let sparse = a.get("sparse");
+        let (data, offset, stride, dense) = match index(a, "bufferView") {
+            Some(view) => {
+                let (data, stride) = self.view(view)?;
+                (data, num(a, "byteOffset", 0.0) as usize, stride, count)
+            }
+            None if sparse.is_some() => (&[][..], 0, None, 0),
+            None => return Err("glTF: accessor without data".into()),
+        };
         let stride = stride.unwrap_or(size * n);
-        validate_range(data.len(), offset, stride, size * n, count)?;
+        validate_range(data.len(), offset, stride, size * n, dense)?;
+        // Zeros but for the sparse ones: no more than the file could hold.
+        if count > dense && count > self.buffers.iter().map(Vec::len).sum() {
+            return Err("glTF: accessor longer than the file".into());
+        }
         let mut out = vec![0.0f32; count * n];
-        for e in 0..count {
+        let number = |b: &[u8]| match kind {
+            5126 => f32::from_le_bytes([b[0], b[1], b[2], b[3]]),
+            5125 => u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f32,
+            5123 => {
+                let v = f32::from(u16::from_le_bytes([b[0], b[1]]));
+                if normalized { v / 65535.0 } else { v }
+            }
+            5122 => {
+                let v = f32::from(i16::from_le_bytes([b[0], b[1]]));
+                if normalized {
+                    (v / 32767.0).max(-1.0)
+                } else {
+                    v
+                }
+            }
+            5121 => {
+                let v = f32::from(b[0]);
+                if normalized { v / 255.0 } else { v }
+            }
+            _ => {
+                let v = f32::from(b[0] as i8);
+                if normalized { (v / 127.0).max(-1.0) } else { v }
+            }
+        };
+        for e in 0..dense {
             for c in 0..n {
                 let at = offset + e * stride + c * size;
                 let b = data
                     .get(at..at + size)
                     .ok_or("glTF: accessor past its view")?;
-                out[e * n + c] = match kind {
-                    5126 => f32::from_le_bytes([b[0], b[1], b[2], b[3]]),
-                    5125 => u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f32,
-                    5123 => {
-                        let v = f32::from(u16::from_le_bytes([b[0], b[1]]));
-                        if normalized { v / 65535.0 } else { v }
-                    }
-                    5122 => {
-                        let v = f32::from(i16::from_le_bytes([b[0], b[1]]));
-                        if normalized {
-                            (v / 32767.0).max(-1.0)
-                        } else {
-                            v
-                        }
-                    }
-                    5121 => {
-                        let v = f32::from(b[0]);
-                        if normalized { v / 255.0 } else { v }
-                    }
-                    _ => {
-                        let v = f32::from(b[0] as i8);
-                        if normalized { (v / 127.0).max(-1.0) } else { v }
-                    }
-                };
+                out[e * n + c] = number(b);
+            }
+        }
+        if let Some(sparse) = sparse {
+            let few = num(sparse, "count", 0.0) as usize;
+            let part = |name: &str, width: usize| {
+                let from = &sparse[name];
+                let view = index(from, "bufferView").ok_or("glTF: a sparse accessor's view")?;
+                let (data, _) = self.view(view)?;
+                let offset = num(from, "byteOffset", 0.0) as usize;
+                validate_range(data.len(), offset, width, width, few)?;
+                Ok::<_, String>(&data[offset..offset + few * width])
+            };
+            let wide = match num(&sparse["indices"], "componentType", 5125.0) as u32 {
+                5121 => 1,
+                5123 => 2,
+                _ => 4,
+            };
+            let places = part("indices", wide)?.chunks_exact(wide);
+            let values = part("values", size * n)?.chunks_exact(size * n);
+            for (place, value) in places.zip(values) {
+                let mut at = [0; 4];
+                at[..wide].copy_from_slice(place);
+                let to = u32::from_le_bytes(at) as usize;
+                let to = out.get_mut(to.saturating_mul(n)..).unwrap_or(&mut []);
+                for (to, b) in to.iter_mut().zip(value.chunks_exact(size)) {
+                    *to = number(b);
+                }
             }
         }
         Ok((out, n))
@@ -386,14 +497,24 @@ impl<'a> Reader<'a> {
     }
 
     /// Textures by glTF texture index (unreadable images become white).
-    fn textures(&self) -> Vec<Texture> {
+    fn textures(&self, missing: &mut Vec<String>) -> Vec<Texture> {
+        let folder = self.pictures.as_deref();
         arr(self.doc, "textures")
             .iter()
             .map(|t| {
                 let image = index(t, "source").and_then(|i| arr(self.doc, "images").get(i));
                 let bytes = image.and_then(|img| {
                     if let Some(uri) = img.get("uri").and_then(Json::as_str) {
-                        Self::uri(self.dir, uri).ok()
+                        if uri.starts_with("data:") {
+                            return Self::uri(self.dir, uri).ok();
+                        }
+                        let name = uri.replace("%20", " ");
+                        let file = super::find_picture(self.dir, folder, &self.name, &name);
+                        let bytes = file.and_then(|f| std::fs::read(f).ok());
+                        if bytes.is_none() && !missing.contains(&name) {
+                            missing.push(name);
+                        }
+                        bytes
                     } else {
                         let view = index(img, "bufferView")?;
                         self.view(view).ok().map(|(d, _)| d.to_vec())
@@ -413,22 +534,36 @@ impl<'a> Reader<'a> {
     fn model(&self) -> Result<Model, String> {
         let materials = self.materials();
         let default_material = materials.len() - 1;
-        let mut parts: Vec<Part> = Vec::new();
         let roots = top_nodes(self.doc);
-        let mut stack: Vec<(usize, Mat4, usize)> = roots
+        let mut motion = Motion::default();
+        // Where each node of the file is in `motion`.
+        let mut place: Vec<Option<usize>> = vec![None; arr(self.doc, "nodes").len()];
+        let (mut skinned, mut morphed) = (Vec::new(), Vec::new());
+        let mut stack: Vec<(usize, Option<usize>, Mat4, usize)> = roots
             .into_iter()
             .rev()
-            .map(|n| (n, Mat4::IDENTITY, 0))
+            .map(|n| (n, None, Mat4::IDENTITY, 0))
             .collect();
         let (mut cameras, mut lights) = (Vec::new(), Vec::new());
-        while let Some((n, parent, depth)) = stack.pop() {
+        while let Some((n, above, parent, depth)) = stack.pop() {
             let Some(node) = arr(self.doc, "nodes").get(n) else {
                 continue;
             };
-            if depth > 64 {
+            if depth > super::motion::MAX_DEPTH {
                 return Err("glTF: node hierarchy too deep".into());
             }
-            let world = parent * local_matrix(node);
+            // A node has one parent; a file that says otherwise shows it once.
+            if place[n].is_some() {
+                continue;
+            }
+            let rest = local(node);
+            let world = parent * rest.matrix();
+            let at = motion.nodes.len();
+            place[n] = Some(at);
+            motion.nodes.push(Node {
+                parent: above,
+                rest,
+            });
             let name = node
                 .get("name")
                 .and_then(Json::as_str)
@@ -472,53 +607,256 @@ impl<'a> Reader<'a> {
                 });
             }
             if let Some(mesh) = index(node, "mesh").and_then(|m| arr(self.doc, "meshes").get(m)) {
-                for prim in arr(mesh, "primitives") {
+                // The weights of the mesh's morph targets: the node's, or its own.
+                let weights = [node, mesh].map(|j| arr(j, "weights"));
+                let weights = weights.into_iter().find(|w| !w.is_empty());
+                let first = motion.weights.len();
+                let primitives = arr(mesh, "primitives");
+                let most = primitives.iter().map(|p| arr(p, "targets").len()).max();
+                motion.weights.extend((0..most.unwrap_or(0)).map(|k| {
+                    let weight = weights.and_then(|w| w.get(k)).and_then(Json::as_f64);
+                    weight.unwrap_or(0.0) as f32
+                }));
+                morphed.push((n, first, most.unwrap_or(0)));
+                for prim in primitives {
                     if num(prim, "mode", 4.0) as u32 != 4 {
                         continue;
                     }
                     let material = index(prim, "material")
                         .filter(|&m| m < default_material)
                         .unwrap_or(default_material);
-                    parts.push(self.primitive(prim, &world, material)?);
+                    let mesh = self.primitive(prim, material)?;
+                    let vertices = mesh.positions.len();
+                    let mut body = Body::on(mesh, at, Mat4::IDENTITY);
+                    // Broken motion leaves the model standing still.
+                    for (k, target) in arr(prim, "targets").iter().enumerate() {
+                        let shape = self.shape(target, first + k, vertices);
+                        body.shapes.extend(shape.ok().flatten());
+                    }
+                    if let Some(skin) = index(node, "skin")
+                        && let Ok(pulls) = self.pulls(prim, vertices)
+                    {
+                        skinned.push((motion.bodies.len(), skin, pulls));
+                    }
+                    motion.bodies.push(body);
                 }
             }
             for c in arr(node, "children").iter().rev().filter_map(Json::as_u64) {
-                stack.push((c as usize, world, depth + 1));
+                stack.push((c as usize, Some(at), world, depth + 1));
             }
         }
-        Ok(Model {
-            parts,
-            materials,
-            textures: self.textures(),
-            bounds_cache: Default::default(),
-            centre: [0.0; 3],
-            size: 1.0,
-            cameras,
-            lights,
-            top: top_node(self.doc),
-        })
+        for (body, skin, (first, pulls)) in skinned {
+            let Ok(joints) = self.joints(skin, &place) else {
+                continue;
+            };
+            if pulls.iter().all(|p| (p.joint as usize) < joints.len()) {
+                // In a clip the mesh goes with its bones, wherever its node is.
+                let body = &mut motion.bodies[body];
+                (body.joints, body.first, body.pulls) = (joints, first, pulls);
+            }
+        }
+        for (i, animation) in arr(self.doc, "animations").iter().enumerate() {
+            if let Ok(clip) = self.clip(animation, i, &place, &morphed) {
+                motion.add_clip(clip);
+            }
+        }
+        // Without normals its faces are flat, says glTF.
+        for body in &mut motion.bodies {
+            if body.mesh.normals.is_empty() {
+                body.flatten();
+            }
+        }
+        let mut left_out = LeftOut::default();
+        let textures = self.textures(&mut left_out.pictures);
+        let mut model = Model::moving(motion, materials, textures, left_out);
+        model.cameras = cameras;
+        model.lights = lights;
+        model.top = top_node(self.doc);
+        Ok(model)
     }
 
-    fn primitive(&self, prim: &Json, world: &Mat4, material: usize) -> Result<Part, String> {
+    /// Morph target `target` for the weight `weight`.
+    fn shape(
+        &self,
+        target: &Json,
+        weight: usize,
+        vertices: usize,
+    ) -> Result<Option<Shape>, String> {
+        let moves = |name: &str| -> Result<Vec<[f32; 3]>, String> {
+            let Some(accessor) = index(target, name) else {
+                return Ok(Vec::new());
+            };
+            let (data, n) = self.floats(accessor)?;
+            if n != 3 || data.len() / n != vertices {
+                return Err(format!("glTF: invalid {name} accessor of a morph target"));
+            }
+            Ok(data.as_chunks::<3>().0.to_vec())
+        };
+        let positions = moves("POSITION")?;
+        let normals = moves("NORMAL")?;
+        // Only the vertices that move.
+        let still = [0.0; 3];
+        let moved: Vec<u32> = (0..vertices as u32)
+            .filter(|&v| {
+                let of = |list: &[[f32; 3]]| list.get(v as usize).is_some_and(|d| *d != still);
+                of(&positions) || of(&normals)
+            })
+            .collect();
+        if moved.is_empty() {
+            return Ok(None);
+        }
+        let pick = |list: &[[f32; 3]]| -> Vec<[f32; 3]> {
+            let at = |v: &u32| list.get(*v as usize).copied().unwrap_or(still);
+            moved.iter().map(at).collect()
+        };
+        Ok(Some(Shape {
+            weight,
+            ramp: [0.0, 1.0, f32::INFINITY],
+            positions: pick(&positions),
+            normals: if normals.is_empty() {
+                normals
+            } else {
+                pick(&normals)
+            },
+            vertices: moved,
+        }))
+    }
+
+    /// Which joints pull the vertices of `prim` (as [`Body::first`] and
+    /// [`Body::pulls`]).
+    fn pulls(&self, prim: &Json, vertices: usize) -> Result<(Vec<u32>, Vec<Pull>), String> {
+        let mut sets = Vec::new();
+        for set in 0..4 {
+            let of = |name: &str| index(&prim["attributes"], &format!("{name}_{set}"));
+            let (Some(joints), Some(weights)) = (of("JOINTS"), of("WEIGHTS")) else {
+                break;
+            };
+            let (joints, weights) = (self.floats(joints)?, self.floats(weights)?);
+            if [&joints, &weights].map(|(data, n)| (*n, data.len())) != [(4, vertices * 4); 2] {
+                return Err("glTF: invalid joints or weights".into());
+            }
+            sets.push((joints.0, weights.0));
+        }
+        let mut first = Vec::with_capacity(vertices + 1);
+        let mut pulls: Vec<Pull> = Vec::with_capacity(vertices * 2);
+        first.push(0);
+        for v in 0..vertices {
+            let begin = pulls.len();
+            for (joints, weights) in &sets {
+                for k in v * 4..v * 4 + 4 {
+                    if weights[k].is_finite() && weights[k] > 0.0 {
+                        pulls.push(Pull {
+                            joint: joints[k] as u32,
+                            weight: weights[k],
+                        });
+                    }
+                }
+            }
+            let all: f32 = pulls[begin..].iter().map(|p| p.weight).sum();
+            for p in &mut pulls[begin..] {
+                p.weight /= all;
+            }
+            if pulls.len() == begin {
+                pulls.push(Pull {
+                    joint: 0,
+                    weight: 1.0,
+                });
+            }
+            first.push(pulls.len() as u32);
+        }
+        Ok((first, pulls))
+    }
+
+    /// The joints of a skin.
+    fn joints(&self, skin: usize, place: &[Option<usize>]) -> Result<Vec<Joint>, String> {
+        let skin = arr(self.doc, "skins").get(skin).ok_or("glTF: bad skin")?;
+        let binds = match index(skin, "inverseBindMatrices") {
+            Some(accessor) => match self.floats(accessor)? {
+                (data, 16) => data,
+                _ => return Err("glTF: invalid inverse bind matrices".into()),
+            },
+            None => Vec::new(),
+        };
+        let binds = binds.as_chunks::<16>().0;
+        let joints: Vec<Joint> = arr(skin, "joints")
+            .iter()
+            .enumerate()
+            .map(|(k, node)| {
+                let node = node.as_u64().and_then(|n| *place.get(n as usize)?);
+                Some(Joint {
+                    node: node?,
+                    bind: binds.get(k).map_or(Mat4::IDENTITY, Mat4::from_cols_array),
+                })
+            })
+            .collect::<Option<_>>()
+            .ok_or("glTF: a joint that is not in the scene")?;
+        match joints.is_empty() {
+            true => Err("glTF: a skin without joints".into()),
+            false => Ok(joints),
+        }
+    }
+
+    /// `morphed`: the nodes with morph targets, their first weight and how
+    /// many there are.
+    fn clip(
+        &self,
+        animation: &Json,
+        number: usize,
+        place: &[Option<usize>],
+        morphed: &[(usize, usize, usize)],
+    ) -> Result<Clip, String> {
+        let samplers = arr(animation, "samplers");
+        let mut clip = Clip {
+            name: clip_name(animation, number),
+            ..Clip::default()
+        };
+        for channel in arr(animation, "channels") {
+            let node = index(&channel["target"], "node");
+            let sampler = index(channel, "sampler").and_then(|s| samplers.get(s));
+            let (Some(node), Some(sampler)) = (node, sampler) else {
+                continue;
+            };
+            let Some(at) = place.get(node).copied().flatten() else {
+                continue;
+            };
+            let target = match channel["target"]["path"].as_str() {
+                Some("translation") => Target::Translation(at),
+                Some("rotation") => Target::Rotation(at),
+                Some("scale") => Target::Scale(at),
+                Some("weights") => match morphed.iter().find(|m| m.0 == node) {
+                    Some(&(_, first, count)) if count > 0 => Target::Weights { first, count },
+                    _ => continue,
+                },
+                _ => continue,
+            };
+            let numbers = |name: &str| -> Result<Vec<f32>, String> {
+                let accessor = index(sampler, name).ok_or("glTF: a sampler without data")?;
+                Ok(self.floats(accessor)?.0)
+            };
+            let times = numbers("input")?;
+            clip.seconds = times.last().copied().unwrap_or(0.0).max(clip.seconds);
+            clip.tracks.push(Track {
+                target,
+                times,
+                values: numbers("output")?,
+                ease: match sampler["interpolation"].as_str() {
+                    Some("STEP") => Ease::Hold,
+                    Some("CUBICSPLINE") => Ease::Cubic,
+                    _ => Ease::Linear,
+                },
+            });
+        }
+        Ok(clip)
+    }
+
+    fn primitive(&self, prim: &Json, material: usize) -> Result<Part, String> {
         let attrs = &prim["attributes"];
         let position = index(attrs, "POSITION").ok_or("glTF: a primitive without positions")?;
         let (p, width) = self.floats(position)?;
         if width != 3 {
             return Err("glTF: POSITION must be VEC3".into());
         }
-        let linear = Mat3::from_mat4(*world);
-        let mirrored = linear.determinant() < 0.;
-        let normal_matrix = linear.inverse().transpose();
-        let positions: Vec<[f32; 3]> = p
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .map(|v| {
-                world
-                    .transform_point3(Vec3::new(v[0], v[1], v[2]))
-                    .to_array()
-            })
-            .collect();
+        let positions = p.as_chunks::<3>().0.to_vec();
         let attribute = |name: &str, sizes: &[usize]| -> Result<(Vec<f32>, usize), String> {
             let Some(accessor) = index(attrs, name) else {
                 return Ok((vec![], sizes[0]));
@@ -529,45 +867,19 @@ impl<'a> Reader<'a> {
             }
             Ok((data, n))
         };
-        let normals = attribute("NORMAL", &[3])?
-            .0
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .map(|n| {
-                (normal_matrix * Vec3::from(*n))
-                    .normalize_or_zero()
-                    .to_array()
-            })
-            .collect();
+        let normals = attribute("NORMAL", &[3])?.0.as_chunks::<3>().0.to_vec();
         let uvs = attribute("TEXCOORD_0", &[2])?.0.as_chunks::<2>().0.to_vec();
         let uvs1 = attribute("TEXCOORD_1", &[2])?.0.as_chunks::<2>().0.to_vec();
-        let tangents = attribute("TANGENT", &[4])?
-            .0
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|&[x, y, z, w]| {
-                (linear * Vec3::new(x, y, z))
-                    .normalize_or_zero()
-                    .extend(if mirrored { -w } else { w })
-                    .to_array()
-            })
-            .collect();
+        let tangents = attribute("TANGENT", &[4])?.0.as_chunks::<4>().0.to_vec();
         let (colors, components) = attribute("COLOR_0", &[3, 4])?;
         let colors = colors
             .chunks_exact(components)
             .map(|c| [c[0], c[1], c[2], c.get(3).copied().unwrap_or(1.)])
             .collect();
-        let mut indices = match index(prim, "indices") {
+        let indices: Vec<u32> = match index(prim, "indices") {
             Some(i) => self.indices(i)?,
             None => (0..positions.len() as u32).collect(),
         };
-        if mirrored {
-            for t in indices.as_chunks_mut::<3>().0 {
-                t.swap(1, 2);
-            }
-        }
         if indices.iter().any(|&i| i as usize >= positions.len()) {
             return Err("glTF: an index past the vertices".into());
         }
@@ -627,6 +939,7 @@ fn material(m: &Json) -> Material {
         transmission: num(transmission, "transmissionFactor", 0.) as f32,
         transmission_texture: texture_map(&transmission["transmissionTexture"]),
         double_sided: m["doubleSided"].as_bool().unwrap_or(false),
+        srgb_colors: false,
         alpha_mode: match m["alphaMode"].as_str() {
             Some("MASK") => AlphaMode::Mask(num(m, "alphaCutoff", 0.5) as f32),
             Some("BLEND") => AlphaMode::Blend,
@@ -677,11 +990,14 @@ pub(super) fn tangents(part: &Part, map: TextureMap) -> Vec<[f32; 4]> {
 }
 
 /// A node's own transform: `matrix`, or translation · rotation · scale.
-fn local_matrix(node: &Json) -> Mat4 {
+fn local(node: &Json) -> Place {
     let m = arr(node, "matrix");
     if m.len() == 16 {
         let v: Vec<f32> = m.iter().map(|x| x.as_f64().unwrap_or(0.0) as f32).collect();
-        return Mat4::from_cols_slice(&v);
+        return Place {
+            matrix: Some(Mat4::from_cols_slice(&v)),
+            ..Place::default()
+        };
     }
     let vec = |key: &str, default: [f32; 4], n: usize| {
         let a = arr(node, key);
@@ -696,11 +1012,12 @@ fn local_matrix(node: &Json) -> Mat4 {
     let t = vec("translation", [0.0; 4], 3);
     let r = vec("rotation", [0.0, 0.0, 0.0, 1.0], 4);
     let s = vec("scale", [1.0; 4], 3);
-    Mat4::from_scale_rotation_translation(
-        Vec3::new(s[0], s[1], s[2]),
-        Quat::from_xyzw(r[0], r[1], r[2], r[3]).normalize(),
-        Vec3::new(t[0], t[1], t[2]),
-    )
+    Place {
+        translation: Vec3::new(t[0], t[1], t[2]),
+        rotation: Quat::from_xyzw(r[0], r[1], r[2], r[3]).normalize(),
+        scale: Vec3::new(s[0], s[1], s[2]),
+        matrix: None,
+    }
 }
 
 #[cfg(test)]
@@ -774,7 +1091,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("t.gltf");
         std::fs::write(&path, doc).unwrap();
-        let model = load(&path).unwrap();
+        let model = load(&path, None).unwrap();
         assert_eq!(model.parts.len(), 1);
         assert_eq!(model.parts[0].indices, [0, 1, 2]);
         assert_eq!(

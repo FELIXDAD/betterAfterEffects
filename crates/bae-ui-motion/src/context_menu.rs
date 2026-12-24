@@ -677,6 +677,10 @@ pub(crate) const PROJECT_ITEM: &[Entry] = project_item!();
 /// On footage whose file is missing: finding it comes first.
 pub(crate) const PROJECT_MISSING: &[Entry] = project_item!(Own(LINK_MISSING), Sep,);
 
+/// On a 3D model.
+pub(crate) const PROJECT_MODEL: &[Entry] =
+    project_item!(Own(crate::model_layers::FIND_PICTURES), Sep,);
+
 pub(crate) const LINK_MISSING: &str = "Link Missing Footage...";
 
 /// Chinese strings of this module (keys are the English text, see

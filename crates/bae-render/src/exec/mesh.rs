@@ -13,10 +13,11 @@ use glam::{DMat4, DVec3};
 use rustc_hash::FxHashMap;
 
 use super::env::{self, EnvPipelines};
+use super::pose::{self, GpuBody, GpuPose, MOVING_FLOATS, PosePipelines};
 use crate::camera::Projection;
 use crate::graph::{MeshModel, MeshNode, SkyNode};
 use crate::light::{Falloff, LightKind};
-use crate::model::Model;
+use crate::model::{Model, Shown};
 use crate::source::GpuImage;
 
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -45,22 +46,31 @@ struct LightMaps {
 /// Camera depth of the near plane (pixels).
 const NEAR: f64 = 1.0;
 
-const ATTRIBUTES: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
-    0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32x2,
-    4 => Float32x4, 5 => Float32x4
-];
-const VERTEX_FLOATS: usize = 18;
+/// Position, normal and tangent: what a clip of the file moves.
+const MOVING: [wgpu::VertexAttribute; 3] =
+    wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 4 => Float32x4];
+/// Both texture coordinates and the colour.
+const FIXED: [wgpu::VertexAttribute; 3] =
+    wgpu::vertex_attr_array![2 => Float32x2, 3 => Float32x2, 5 => Float32x4];
+const FIXED_FLOATS: usize = 8;
 
-fn vertex_layout() -> wgpu::VertexBufferLayout<'static> {
-    wgpu::VertexBufferLayout {
-        array_stride: (VERTEX_FLOATS * size_of::<f32>()) as u64,
+fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
+    let layout = |floats: usize, attributes| wgpu::VertexBufferLayout {
+        array_stride: (floats * size_of::<f32>()) as u64,
         step_mode: wgpu::VertexStepMode::Vertex,
-        attributes: &ATTRIBUTES,
-    }
+        attributes,
+    };
+    [
+        Some(layout(MOVING_FLOATS, &MOVING)),
+        Some(layout(FIXED_FLOATS, &FIXED)),
+    ]
 }
 
 struct GpuPart {
-    vertices: wgpu::Buffer,
+    /// [`MOVING`] as the file left it.
+    rest: wgpu::Buffer,
+    /// [`FIXED`].
+    fixed: wgpu::Buffer,
     indices: wgpu::Buffer,
     count: u32,
     material: usize,
@@ -73,9 +83,15 @@ struct GpuMaterial {
     double_sided: bool,
 }
 
-fn draw_part(pass: &mut wgpu::RenderPass<'_>, part: &GpuPart, material: &GpuMaterial) {
+fn draw_part(
+    pass: &mut wgpu::RenderPass<'_>,
+    part: &GpuPart,
+    moving: &wgpu::Buffer,
+    material: &GpuMaterial,
+) {
     pass.set_bind_group(1, &material.group, &[]);
-    pass.set_vertex_buffer(0, part.vertices.slice(..));
+    pass.set_vertex_buffer(0, moving.slice(..));
+    pass.set_vertex_buffer(1, part.fixed.slice(..));
     pass.set_index_buffer(part.indices.slice(..), wgpu::IndexFormat::Uint32);
     pass.draw_indexed(0..part.count, 0, 0..1);
 }
@@ -85,7 +101,13 @@ struct GpuModel {
     model: Weak<Model>,
     parts: Vec<GpuPart>,
     materials: Vec<GpuMaterial>,
+    /// What moves in it, uploaded with its first pose.
+    bodies: Option<Vec<GpuBody>>,
 }
+
+/// What to draw a model with: its data, and its pose's place in
+/// [`MeshPipelines::poses`] (while the frame records).
+type Drawn = (usize, Option<usize>);
 
 /// Single-pass attachments. Only the resolved colour and depth data survive
 /// the pass. On tile GPUs the multisampled textures can stay in tile memory.
@@ -162,6 +184,9 @@ pub(crate) struct MeshPipelines {
     /// Untextured materials sample it.
     white: Option<wgpu::TextureView>,
     models: FxHashMap<usize, GpuModel>,
+    pose: Option<PosePipelines>,
+    /// The poses of this frame and the last.
+    poses: Vec<GpuPose>,
     attachments: Option<Attachments>,
     env: EnvPipelines,
     /// Bound when no environment light has a picture.
@@ -194,6 +219,8 @@ pub(crate) enum Need {
     SeeThrough(wgpu::TextureFormat),
     /// Shadows on models, and those of models on other layers.
     Shadows,
+    /// Models a clip of their file moves.
+    Poses,
 }
 
 /// Whether `node` draws with [`Need::SeeThrough`]; `true` also where only a
@@ -237,7 +264,7 @@ fn camera_pipeline(
             module,
             entry_point: Some("vs_mesh"),
             compilation_options: Default::default(),
-            buffers: &[Some(vertex_layout())],
+            buffers: &vertex_layouts(),
         },
         primitive: wgpu::PrimitiveState {
             cull_mode: cull,
@@ -327,7 +354,7 @@ fn shadow_pipeline(
             module: &module,
             entry_point: Some("vs_shadow"),
             compilation_options: Default::default(),
-            buffers: &[Some(vertex_layout())],
+            buffers: &vertex_layouts(),
         },
         primitive: wgpu::PrimitiveState::default(),
         depth_stencil: None,
@@ -382,7 +409,7 @@ fn caster_pipeline(
             module: &module,
             entry_point: Some("vs_shadow"),
             compilation_options: Default::default(),
-            buffers: &[Some(vertex_layout())],
+            buffers: &vertex_layouts(),
         },
         primitive: wgpu::PrimitiveState::default(),
         depth_stencil: Some(wgpu::DepthStencilState {
@@ -665,6 +692,8 @@ impl MeshPipelines {
             mips: None,
             white: None,
             models: FxHashMap::default(),
+            pose: None,
+            poses: Vec::new(),
             attachments: None,
             env: EnvPipelines::new(device),
             no_env,
@@ -726,6 +755,12 @@ impl MeshPipelines {
             }
         };
         match need {
+            Need::Poses => {
+                let made = PosePipelines::new(device);
+                with(&mut |p| {
+                    p.pose.get_or_insert_with(|| made.clone());
+                });
+            }
             Need::Opaque(format) => {
                 camera(format, &[None]);
                 let made = sky.sky(device, format);
@@ -871,7 +906,8 @@ impl MeshPipelines {
             .get_or_insert_with(|| texture(device, queue, 1, 1, &[255; 4]))
             .clone();
         // Two views of the same image: hardware decodes sRGB before
-        // interpolation on colour slots. Packed scalar data stays linear.
+        // interpolation of what glows; the base colour's is decoded after it
+        // (`albedo`), packed scalar data is linear.
         let mips = self
             .mips
             .get_or_insert_with(|| super::mips::Mips::new(device));
@@ -928,7 +964,8 @@ impl MeshPipelines {
                 ]);
                 data.extend(m.emissive);
                 data.push(m.ior);
-                data.extend([cutoff, m.transmission, f32::from(m.double_sided), 0.]);
+                let flags = [m.double_sided, m.srgb_colors].map(f32::from);
+                data.extend([cutoff, m.transmission, flags[0], flags[1]]);
                 let maps = [
                     m.base_texture,
                     m.metallic_roughness_texture,
@@ -943,7 +980,7 @@ impl MeshPipelines {
                     if let Some(t) = map
                         && let Some((linear, color)) = textures.get(t.index)
                     {
-                        view = if matches!(i, 0 | 3) { color } else { linear };
+                        view = if i == 3 { color } else { linear };
                         data.extend(t.transform[0]);
                         data.push(f32::from(t.uv1));
                         data.extend(t.transform[1]);
@@ -986,27 +1023,27 @@ impl MeshPipelines {
             .iter()
             .filter(|p| !p.indices.is_empty())
             .map(|p| {
-                let mut vertices: Vec<f32> = Vec::with_capacity(p.positions.len() * VERTEX_FLOATS);
+                let mut fixed: Vec<f32> = Vec::with_capacity(p.positions.len() * FIXED_FLOATS);
                 for i in 0..p.positions.len() {
-                    vertices.extend(p.positions[i]);
-                    vertices.extend(p.normals[i]);
-                    vertices.extend(p.uvs[i]);
-                    vertices.extend(p.uvs1.get(i).copied().unwrap_or([0.; 2]));
-                    vertices.extend(p.tangents.get(i).copied().unwrap_or([1., 0., 0., 1.]));
-                    vertices.extend(p.colors.get(i).copied().unwrap_or([1.; 4]));
+                    fixed.extend(p.uvs[i]);
+                    fixed.extend(p.uvs1.get(i).copied().unwrap_or([0.; 2]));
+                    fixed.extend(p.colors.get(i).copied().unwrap_or([1.; 4]));
                 }
-                let vb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("bae-render.mesh.vertices"),
-                    contents: bytemuck::cast_slice(&vertices),
-                    usage: wgpu::BufferUsages::VERTEX,
-                });
+                let vertices = |data: &[f32]| {
+                    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("bae-render.mesh.vertices"),
+                        contents: bytemuck::cast_slice(data),
+                        usage: wgpu::BufferUsages::VERTEX,
+                    })
+                };
                 let ib = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("bae-render.mesh.indices"),
                     contents: bytemuck::cast_slice(&p.indices),
                     usage: wgpu::BufferUsages::INDEX,
                 });
                 GpuPart {
-                    vertices: vb,
+                    rest: vertices(&pose::moving(p)),
+                    fixed: vertices(&fixed),
                     indices: ib,
                     count: p.indices.len() as u32,
                     material: p.material,
@@ -1019,15 +1056,68 @@ impl MeshPipelines {
                 }
             })
             .collect();
+        // Poses of a model that was at this place before. (Their own places
+        // in the list are known to who draws now: none goes.)
+        for pose in self.poses.iter_mut().filter(|p| p.model == key) {
+            pose.model = 0;
+        }
         self.models.insert(
             key,
             GpuModel {
                 model: Arc::downgrade(model),
                 parts,
                 materials,
+                bodies: None,
             },
         );
         key
+    }
+
+    /// Everything [`Self::parts`] draws `model` with; its pose is computed in
+    /// `encoder` unless a frame just had it.
+    fn ready(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        owner: u64,
+        model: &Shown,
+    ) -> Drawn {
+        let key = self.upload(device, queue, &model.model);
+        let (Some(motion), Some(pose)) = (&model.motion, &model.pose) else {
+            return (key, None);
+        };
+        let wanted = (owner, key, pose.key);
+        let held = |p: &GpuPose| (p.owner, p.model, p.key) == wanted;
+        if let Some(there) = self.poses.iter().position(held) {
+            self.poses[there].used = self.frame;
+            return (key, Some(there));
+        }
+        let gpu = self.models.get_mut(&key).expect("uploaded above");
+        let bodies = &*(gpu.bodies).get_or_insert_with(|| GpuBody::of(device, motion));
+        let parts = self
+            .pose
+            .get_or_insert_with(|| PosePipelines::new(device))
+            .encode(device, encoder, motion, bodies, pose);
+        self.poses.push(GpuPose {
+            owner,
+            model: key,
+            key: pose.key,
+            parts,
+            used: self.frame,
+        });
+        (key, Some(self.poses.len() - 1))
+    }
+
+    /// The parts of a model made [`Self::ready`], each with the buffer of
+    /// its positions.
+    fn parts(&self, (model, pose): Drawn) -> impl Iterator<Item = (&GpuPart, &wgpu::Buffer)> {
+        let posed = pose.map(|at| &self.poses[at]);
+        let parts = self.models[&model].parts.iter().enumerate();
+        parts.map(move |(i, part)| {
+            let moving = posed.and_then(|p| p.parts.get(i));
+            (part, moving.unwrap_or(&part.rest))
+        })
     }
 }
 
@@ -1310,6 +1400,7 @@ pub(crate) fn encode(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     encoder: &mut wgpu::CommandEncoder,
+    owner: u64,
     format: wgpu::TextureFormat,
     node: &MeshNode,
     environments: &[Option<(u64, Option<GpuImage>)>],
@@ -1325,12 +1416,12 @@ pub(crate) fn encode(
     let (light_maps, map_draws) = if shadows.is_empty() {
         (p.no_light_map.clone(), 0)
     } else {
-        draw_light_maps(p, device, queue, encoder, node, planes, &shadows)
+        draw_light_maps(p, device, queue, encoder, owner, node, planes, &shadows)
     };
     // Per model: its GPU data, frame bind group and environment bind group.
     let mut draws = Vec::with_capacity(node.models.len());
     for (i, model) in node.models.iter().enumerate() {
-        let key = p.upload(device, queue, &model.model);
+        let drawn = p.ready(device, queue, encoder, owner, &model.model);
         let map = match (
             &model.environment,
             environments.get(i).and_then(Option::as_ref),
@@ -1397,10 +1488,10 @@ pub(crate) fn encode(
                 resource: uniform.as_entire_binding(),
             }],
         });
-        draws.push((key, frame, env_group));
+        draws.push((drawn, frame, env_group));
     }
     let mut transparent = Vec::new();
-    for (i, (key, _, _)) in draws.iter().enumerate() {
+    for (i, ((key, _), _, _)) in draws.iter().enumerate() {
         let gpu = &p.models[key];
         let matrix = node.models[i].matrix;
         for (part_id, part) in gpu.parts.iter().enumerate() {
@@ -1448,14 +1539,14 @@ pub(crate) fn encode(
     pass.set_scissor_rect(0, 0, w.max(1), h.max(1));
     pass.set_pipeline(&p.pipelines[&(format, None, samples)]);
     let mut count = map_draws;
-    for (key, frame, env_group) in &draws {
+    for (drawn, frame, env_group) in &draws {
         pass.set_bind_group(0, frame, &[]);
         pass.set_bind_group(2, env_group, &[]);
-        let gpu = &p.models[key];
-        for part in &gpu.parts {
+        let gpu = &p.models[&drawn.0];
+        for (part, moving) in p.parts(*drawn) {
             let material = &gpu.materials[part.material];
             if !material.blend {
-                draw_part(&mut pass, part, material);
+                draw_part(&mut pass, part, moving, material);
                 count += 1;
             }
         }
@@ -1463,9 +1554,11 @@ pub(crate) fn encode(
     // Back-to-front transparency tests against opaque depth without
     // rejecting other blended surfaces. Draw both sides of thin shells.
     for (_, i, part_id, mirrored) in transparent {
-        let (key, frame, env_group) = &draws[i];
-        let gpu = &p.models[key];
-        let part = &gpu.parts[part_id];
+        let (drawn, frame, env_group) = &draws[i];
+        let gpu = &p.models[&drawn.0];
+        let Some((part, moving)) = p.parts(*drawn).nth(part_id) else {
+            continue;
+        };
         let material = &gpu.materials[part.material];
         pass.set_bind_group(0, frame, &[]);
         pass.set_bind_group(2, env_group, &[]);
@@ -1479,7 +1572,7 @@ pub(crate) fn encode(
                 wgpu::Face::Back
             };
             pass.set_pipeline(&p.pipelines[&(format, Some(cull), samples)]);
-            draw_part(&mut pass, part, material);
+            draw_part(&mut pass, part, moving, material);
             count += 1;
         }
     }
@@ -1512,6 +1605,8 @@ impl MeshPipelines {
     pub(crate) fn begin_frame(&mut self) {
         self.env.begin_frame();
         self.frame += 1;
+        let frame = self.frame;
+        self.poses.retain(|p| p.used + 2 > frame);
     }
 
     /// Whether the maps of environment picture node `key` are built.
@@ -1530,16 +1625,17 @@ pub(crate) fn encode_shadows(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     encoder: &mut wgpu::CommandEncoder,
+    owner: u64,
     lighting: &crate::light::Lighting,
     slots: &[(u32, usize)],
     size: [u32; 2],
     target: &GpuImage,
 ) -> usize {
     let p = pipelines.get_or_insert_with(|| MeshPipelines::new(device));
-    let keys: Vec<usize> = lighting
+    let drawn: Vec<Drawn> = lighting
         .models
         .iter()
-        .map(|m| p.upload(device, queue, &m.model))
+        .map(|m| p.ready(device, queue, encoder, owner, &m.model))
         .collect();
     let (layout, pipeline) = p.shadow_pipeline(device).clone();
     let mut draws = Vec::new();
@@ -1551,7 +1647,7 @@ pub(crate) fn encode_shadows(
             continue;
         };
         let darkness = (light.shadow_darkness / 100.0).clamp(0.0, 1.0);
-        for (m, key) in lighting.models.iter().zip(&keys) {
+        for (m, drawn) in lighting.models.iter().zip(&drawn) {
             let mut data: Vec<f32> = Vec::with_capacity(40);
             data.extend(clip.to_cols_array().map(|v| v as f32));
             data.extend(m.matrix.to_cols_array().map(|v| v as f32));
@@ -1574,7 +1670,7 @@ pub(crate) fn encode_shadows(
                     resource: uniform.as_entire_binding(),
                 }],
             });
-            draws.push((slot, *key, group));
+            draws.push((slot, *drawn, group));
         }
     }
     if draws.is_empty() {
@@ -1599,12 +1695,13 @@ pub(crate) fn encode_shadows(
     pass.set_pipeline(&pipeline);
     let [w, h] = size;
     let mut count = 0;
-    for (slot, key, group) in &draws {
+    for (slot, drawn, group) in &draws {
         pass.set_viewport((slot * w) as f32, 0.0, w as f32, h as f32, 0.0, 1.0);
         pass.set_scissor_rect(slot * w, 0, w, h);
         pass.set_bind_group(0, group, &[]);
-        for part in &p.models[key].parts {
-            draw_part(&mut pass, part, &p.models[key].materials[part.material]);
+        for (part, moving) in p.parts(*drawn) {
+            let material = &p.models[&drawn.0].materials[part.material];
+            draw_part(&mut pass, part, moving, material);
             count += 1;
         }
     }
@@ -1711,11 +1808,13 @@ fn light_shadows(node: &MeshNode) -> Vec<(crate::light::Light, DMat4)> {
 /// the maps of an earlier frame. Returns a view of all of them and the
 /// number of draws.
 /// `planes`: per plane caster of `node`, its pixels' node key and image.
+#[allow(clippy::too_many_arguments)]
 fn draw_light_maps(
     p: &mut MeshPipelines,
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     encoder: &mut wgpu::CommandEncoder,
+    owner: u64,
     node: &MeshNode,
     planes: &[(u64, Option<GpuImage>)],
     shadows: &[(crate::light::Light, DMat4)],
@@ -1731,7 +1830,7 @@ fn draw_light_maps(
         .iter()
         .filter(|m| m.casts_shadows && m.opacity > 0.0)
     {
-        (Arc::as_ptr(&m.model) as usize).hash(&mut h);
+        m.model.key().hash(&mut h);
         m.matrix.to_cols_array().map(f64::to_bits).hash(&mut h);
         m.opacity.to_bits().hash(&mut h);
         m.material.metal.to_bits().hash(&mut h);
@@ -1758,12 +1857,12 @@ fn draw_light_maps(
         .models
         .iter()
         .filter(|m| m.casts_shadows && m.opacity > 0.0)
-        .map(|m| (p.upload(device, queue, &m.model), m))
+        .map(|m| (p.ready(device, queue, encoder, owner, &m.model), m))
         .collect();
     for (layer, (_, vp)) in shadows.iter().enumerate() {
-        let groups: Vec<(usize, wgpu::BindGroup)> = casters
+        let groups: Vec<(Drawn, wgpu::BindGroup)> = casters
             .iter()
-            .map(|(key, caster)| {
+            .map(|(drawn, caster)| {
                 let mut data: Vec<f32> = Vec::with_capacity(40);
                 data.extend(vp.to_cols_array().map(|v| v as f32));
                 data.extend(caster.matrix.to_cols_array().map(|v| v as f32));
@@ -1782,7 +1881,7 @@ fn draw_light_maps(
                         resource: uniform.as_entire_binding(),
                     }],
                 });
-                (*key, group)
+                (*drawn, group)
             })
             .collect();
         let plane_groups: Vec<wgpu::BindGroup> = node
@@ -1862,10 +1961,11 @@ fn draw_light_maps(
             multiview_mask: None,
         });
         pass.set_pipeline(&pipeline);
-        for (key, group) in &groups {
+        for (drawn, group) in &groups {
             pass.set_bind_group(0, group, &[]);
-            for part in &p.models[key].parts {
-                draw_part(&mut pass, part, &p.models[key].materials[part.material]);
+            for (part, moving) in p.parts(*drawn) {
+                let material = &p.models[&drawn.0].materials[part.material];
+                draw_part(&mut pass, part, moving, material);
                 draws += 1;
             }
         }

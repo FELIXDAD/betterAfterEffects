@@ -1317,6 +1317,20 @@ impl<'a> Index<'a> {
         root.0.extend(unknown.0);
         out.list(b"tdgp", root.end());
         out.list(b"Gide", guides(value(t, "ae:guides")));
+        if self.shows_model(t) {
+            // Which of the file's animations plays (0: none), and whether the
+            // file is an FBX.
+            let mut animation = [0; 256];
+            let number = number(t, super::MODEL_ANIMATION, 0.) as u32;
+            animation[..4].copy_from_slice(&number.to_le_bytes());
+            out.leaf(b"mdla", &animation);
+            let source = reference(t, "source").and_then(|p| self.trees.get(p));
+            let file = source
+                .and_then(|t| string(t, "file:original"))
+                .unwrap_or("");
+            let fbx = extension(split_path(file).1).is_some_and(|e| e.eq_ignore_ascii_case("fbx"));
+            out.leaf(b"mdlv", &[u8::from(fbx), 0, 0, 0, 0, 0, 0, 0]);
+        }
         out.comment(t);
         Ok(out)
     }
@@ -1647,7 +1661,7 @@ impl Importer {
             "wav" | "bwf" => media(*b"WAVE", *b"EVAW"),
             "aif" | "aiff" => media(*b"AIFC", *b"FFIA"),
             // 3D models: AE keeps no options of theirs.
-            "obj" | "glb" | "gltf" => Importer {
+            "obj" | "glb" | "gltf" | "fbx" => Importer {
                 movie: true,
                 ..own(*b"LDOM", 0, 0, 32, 0)
             },
@@ -2384,6 +2398,15 @@ fn encode_index(doc: &Interchange, mut index: Index<'_>) -> Result<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    /// After Effects 26.2.1 has the same record for an FBX as for a GLB.
+    #[test]
+    fn files_of_3d_models_are_models() {
+        for file in ["a.glb", "a.gltf", "a.obj", "b/Walk.FBX"] {
+            assert!(super::is_model(file), "{file}");
+        }
+        assert!(!super::is_model("a.png"));
+    }
+
     #[test]
     fn pixel_aspect_is_a_fraction_as_in_ae() {
         for (x, f) in [

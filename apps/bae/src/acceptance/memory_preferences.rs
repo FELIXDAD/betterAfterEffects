@@ -100,7 +100,7 @@ fn purging_caches_asks_like_ae_first() {
     let dir = tempfile::tempdir().unwrap();
     let model = dir.path().join("purge.obj");
     std::fs::write(&model, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
-    let read = || match bae_render::model::get(&model, Default::default(), true) {
+    let read = || match bae_render::model::get(&model, true) {
         bae_render::model::State::Ready(m) => m,
         other => panic!("{other:?}"),
     };

@@ -309,6 +309,8 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
     let fixed = match attr {
         "audio:levels" => "Audio Levels",
         "time_remap" => "Time Remap",
+        "model:clip" => "Animation Name",
+        "model:after_end" => "At the End",
         "transform:anchor_point" => "Anchor Point",
         "transform:position" => "Position",
         "transform:position_x" => "X Position",

@@ -2,7 +2,7 @@
 //! model's. The files are Blender's (`models/README.md`).
 
 use bae_model::PrimPath;
-use bae_render::model::{self, TopNode};
+use bae_render::model::{self, ModelFile, TopNode};
 use bae_render::{
     LayerContent, ModelRef, OutputAlpha, RenderComp, RenderLayer, RenderRequest, Renderer,
 };
@@ -21,7 +21,40 @@ type Row = (&'static str, [f64; 3], [f64; 3], [f64; 3]);
 /// Where After Effects 26.2.1 puts a new layer of each (read from the layer in
 /// a comp of 1920 × 1080): Position from the middle, Scale, Orientation; the
 /// Anchor Point is 0, 0, 0.
-const AE: [Row; 4] = [
+const AE: [Row; 12] = [
+    ("box_cm.fbx", [0.0; 3], [100.0; 3], [0.0; 3]),
+    ("box_zup.fbx", [0.0; 3], [100.0; 3], [270.0, 0.0, 0.0]),
+    (
+        "tree.fbx",
+        [5.12, 0.0, 0.0],
+        [100.0, 200.0, 100.0],
+        [0.0, 0.0, 330.0],
+    ),
+    (
+        "tree_even.fbx",
+        [5.12, 0.0, 0.0],
+        [200.0; 3],
+        [0.0, 0.0, 330.0],
+    ),
+    ("alone.fbx", [0.0; 3], [10000.0; 3], [270.0, 0.0, 0.0]),
+    (
+        "parent_even.fbx",
+        [512.0, 0.0, 0.0],
+        [20000.0; 3],
+        [270.0, 330.0, 0.0],
+    ),
+    (
+        "parent_uneven.fbx",
+        [512.0, 0.0, 0.0],
+        [10000.0, 10000.0, 20000.0],
+        [270.0, 330.0, 0.0],
+    ),
+    (
+        "parents_two.fbx",
+        [512.0, 0.0, 0.0],
+        [20000.0; 3],
+        [270.0, 330.0, 0.0],
+    ),
     ("alone.glb", [0.0; 3], [100.0; 3], [0.0; 3]),
     (
         "parent_even.glb",
@@ -46,7 +79,7 @@ const AE: [Row; 4] = [
 #[test]
 fn a_new_layer_has_the_top_nodes_transform_as_in_after_effects() {
     for (name, position, scale, orientation) in AE {
-        let found = model::probe(&file(name)).unwrap();
+        let found = model::probe(&file(name), None).unwrap();
         let p = found.placement.expect("one top node");
         println!("{name}: {p:?}");
         assert_eq!(found.anchor, Some([0.0; 3]), "{name}");
@@ -56,7 +89,8 @@ fn a_new_layer_has_the_top_nodes_transform_as_in_after_effects() {
             (p.orientation, orientation),
         ] {
             for k in 0..3 {
-                assert!((got[k] - want[k]).abs() < 1e-3, "{name}: {got:?} {want:?}");
+                let near = 1e-3 + want[k].abs() * 1e-5;
+                assert!((got[k] - want[k]).abs() < near, "{name}: {got:?} {want:?}");
             }
         }
     }
@@ -74,6 +108,13 @@ fn the_picture_stays() {
         * DMat4::from_rotation_x(20f64.to_radians())
         * DMat4::from_scale(DVec3::splat(0.12));
     for (name, position, scale, turn) in AE {
+        // Small ones nearer.
+        let near = if name.starts_with("box") || name.starts_with("tree") {
+            40.0
+        } else {
+            1.0
+        };
+        let middle = middle * DMat4::from_scale(DVec3::splat(near));
         let layer = DMat4::from_translation(position.into())
             * DMat4::from_rotation_x(turn[0].to_radians())
             * DMat4::from_rotation_y(turn[1].to_radians())
@@ -85,8 +126,11 @@ fn the_picture_stays() {
                 path("/comps/main/layers/model"),
                 LayerContent::Model(ModelRef {
                     asset: path("/assets/model"),
-                    file: Some(file(name)),
-                    top,
+                    file: Some(ModelFile {
+                        top,
+                        ..file(name).as_path().into()
+                    }),
+                    playing: None,
                 }),
             );
             l.matrix_3d = Some(matrix);

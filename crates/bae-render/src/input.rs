@@ -794,9 +794,54 @@ pub struct ModelRef {
     /// The `Asset` prim.
     pub asset: PrimPath,
     /// The resolved file (`None` when missing: colour bars are drawn).
-    pub file: Option<PathBuf>,
-    /// Whether the layer has the transform of the file's only top node.
-    pub top: crate::model::TopNode,
+    pub file: Option<crate::model::ModelFile>,
+    /// The clip of the file the layer plays.
+    pub playing: Option<Playing>,
+}
+
+/// A clip of a model file at the layer's time.
+#[derive(Clone, Debug)]
+pub struct Playing {
+    pub clip: String,
+    /// Into the clip, in seconds.
+    pub seconds: f64,
+    /// Starts over at its end; otherwise its last picture stays.
+    pub repeats: bool,
+}
+
+impl Playing {
+    /// The model's pose; `None` when it has no such clip.
+    pub fn pose(
+        &self,
+        motion: &crate::model::motion::Motion,
+    ) -> Option<crate::model::motion::Pose> {
+        let index = motion.chosen(&self.clip)?;
+        let long = f64::from(motion.clips[index].seconds);
+        let at = if self.repeats && long > 0.0 {
+            self.seconds.rem_euclid(long)
+        } else {
+            self.seconds.clamp(0.0, long)
+        };
+        Some(motion.pose(Some(index), at as f32))
+    }
+
+    fn bits(&self) -> (&str, u64, bool) {
+        (&self.clip, self.seconds.to_bits(), self.repeats)
+    }
+}
+
+impl PartialEq for Playing {
+    fn eq(&self, other: &Self) -> bool {
+        self.bits() == other.bits()
+    }
+}
+
+impl Eq for Playing {}
+
+impl std::hash::Hash for Playing {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.bits().hash(state);
+    }
 }
 
 /// Provider ID of vector footage: Illustrator and PDF files imported as

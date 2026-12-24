@@ -92,6 +92,8 @@ pub struct ImportDefaults {
     pub unlabeled_alpha: UnlabeledAlpha,
     /// The first and the last frame of an image sequence to take; `None`: all.
     pub sequence_range: Option<(i64, i64)>,
+    /// Where else a 3D model's pictures are looked for.
+    pub model_pictures: Option<PathBuf>,
 }
 
 /// Preferences ▸ Import ▸ Interpret Unlabeled Alpha As: what File ▸ Import
@@ -135,6 +137,7 @@ impl Default for ImportDefaults {
             verify_frames: false,
             unlabeled_alpha: UnlabeledAlpha::AskUser,
             sequence_range: None,
+            model_pictures: None,
         }
     }
 }
@@ -156,6 +159,7 @@ impl ImportDefaults {
                 prefs.int("labels.label_default_3d_model"),
             ]),
             sequence_range: None,
+            model_pictures: None,
         }
     }
 }
@@ -169,19 +173,24 @@ fn probe_file(
     seen: &mut HashSet<PathBuf>,
     out: &mut Probed,
 ) {
-    // 3D models (glTF / GLB / OBJ): read in the background from now on.
+    // 3D models (glTF / GLB / OBJ / FBX): read in the background from now on.
     if bae_render::model::is_model_file(path) {
         if !seen.insert(path.to_path_buf()) {
             return;
         }
-        let found = match bae_render::model::probe(path) {
+        let found = match bae_render::model::probe(path, defaults.model_pictures.as_deref()) {
             Ok(found) => found,
-            Err(codec) => {
-                out.failed.push(format!("{} — {codec}", file_name(path)));
+            Err(why) => {
+                out.failed.push(format!("{} — {why}", file_name(path)));
                 return;
             }
         };
-        let _ = bae_render::model::get(path, bae_render::model::TopNode::InLayer, false);
+        let file = bae_render::model::ModelFile {
+            pictures: defaults.model_pictures.clone(),
+            top: bae_render::model::TopNode::InLayer,
+            ..path.into()
+        };
+        let _ = bae_render::model::get_file(&file, false);
         let mut attrs = std::collections::BTreeMap::new();
         attrs.insert("kind".to_owned(), bae_model::Value::Enum("model".into()));
         attrs.insert("width".to_owned(), bae_model::Value::Int(1000));
@@ -198,6 +207,15 @@ fn probe_file(
             put("scale", bae_model::Value::Vec3(p.scale));
             put("orientation", bae_model::Value::Vec3(p.orientation));
         }
+        // Replaced or reloaded: what the file has now.
+        if let Ok(clips) = serde_json::to_string(&found.clips) {
+            let clips = bae_model::Value::String(clips);
+            attrs.insert(bae_model::asset::MODEL_CLIPS.to_owned(), clips);
+        }
+        out.notices.extend(crate::model_layers::notice(
+            &file_name(path),
+            &found.left_out,
+        ));
         if let Some(d) = defaults.still_duration {
             attrs.insert("duration".into(), bae_model::Value::Time(d));
         }
@@ -999,6 +1017,7 @@ pub(crate) fn reload_footage(cx: &mut PanelContext<'_>, session: &SharedSession)
         let sequence = sequence_mode(&view);
         let defaults = ImportDefaults {
             sequence_range: bae_model::asset::sequence_part(&view),
+            model_pictures: crate::model_layers::pictures(&view),
             ..defaults.clone()
         };
         let mut probed = probe_selected(&[path], &defaults, sequence);
@@ -1008,6 +1027,40 @@ pub(crate) fn reload_footage(cx: &mut PanelContext<'_>, session: &SharedSession)
         verify::report(cx, tr("Reload Footage"), probed);
     }
     apply_reloads(cx, reloads, false);
+}
+
+/// Project panel ▸ a 3D model ▸ Find Missing Pictures…: the folder chosen is
+/// looked through for the model's pictures by their names, and the model is
+/// read again.
+pub(crate) fn find_model_pictures(cx: &mut PanelContext<'_>, session: &SharedSession) {
+    let models = selected_footage(cx, session).into_iter().find(|i| {
+        let view = cx.stage.prim(i);
+        view.is_some_and(|v| crate::model_layers::is_model(&v))
+    });
+    let file = models.and_then(|i| Some((footage_file(cx.stage, &i)?, i)));
+    let Some((path, item)) = file else {
+        why::say(cx, ids::FIND_MODEL_PICTURES, why::NO_FOOTAGE);
+        return;
+    };
+    let picker = cx.resources.get::<bae_ui::files::SharedFilePicker>();
+    let Some(picker) = picker.cloned() else {
+        return;
+    };
+    let title = tr(crate::model_layers::FIND_PICTURES);
+    let Some(folder) = picker.0.pick_folder(title) else {
+        return;
+    };
+    let defaults = ImportDefaults {
+        model_pictures: Some(folder.clone()),
+        ..ImportDefaults::of(&crate::prefs::current(cx.resources))
+    };
+    let mut probed = probe_selected(&[path], &defaults, SequenceMode::Single);
+    if let Some(mut file) = probed.files.pop() {
+        let folder = bae_model::Value::String(folder.to_string_lossy().into_owned());
+        file.attrs.insert("model:pictures".to_owned(), folder);
+        apply_reloads(cx, vec![bae_motion::ReloadItem { item, file }], false);
+    }
+    verify::report(cx, title, probed);
 }
 
 /// File / Layer ▸ Reveal in Explorer (Finder on macOS): the file of the
