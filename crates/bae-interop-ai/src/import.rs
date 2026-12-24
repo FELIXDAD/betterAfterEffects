@@ -1233,7 +1233,7 @@ impl<'s, 'o> Planner<'s, 'o> {
                 self.set(&mask, "name", Value::String(display));
                 let closed = BezierPath {
                     closed: true,
-                    ..moved_path(sub, to_layer)
+                    ..moved_path(&sub, to_layer)
                 };
                 self.set(&mask, "path", Value::Bezier(closed.into()));
                 let mode = match (adds, i > 0 && k == 0) {
