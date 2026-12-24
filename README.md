@@ -26,6 +26,15 @@
   <img src="docs/images/bae-hero.jpg" alt="BAE 的主界面：蓝色动效工程的合成、时间轴和属性面板；右下是 Claude 通过 MCP 搭这个工程时的真实调用记录" width="960">
 </p>
 
+## 跑分是 AE 的 9 倍
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/score-zh-dark.svg">
+  <img src="docs/images/score-zh-light.svg" alt="总分：BAE 0.2.3 是 251918，After Effects 26.2.1 是 28090。2D：2936 对 409；3D：2784 对 404；跟踪：1956 对 134" width="960">
+</picture>
+
+<sub>按 PugetBench 公开的公式计算，场景是我们自己的，同一台 Mac mini M6，越高越好。[每一项和怎么算的](docs/performance.md#跑分)</sub>
+
 ## 同一个工程，AE 渲染用时是 BAE 的 4 到 13 倍
 
 <picture>

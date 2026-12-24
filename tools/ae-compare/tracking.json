@@ -1,0 +1,12 @@
+{
+ "clip": "score_depth.js: 100 frames, 1920x1080, ProRes 422",
+ "counted": "seconds from adding the effect until its result is there: analysis, solution and all; both programs at their own settings",
+ "machine": "Apple M6, 16 GB, macOS 27.0",
+ "date": "2026-12-24",
+ "note": "one round each, while other programs were at work on the computer",
+ "seconds": {
+  "After Effects 26.2.1": {"stabilizer": 8.392, "camera": 6.64},
+  "BAE 0.2.3": {"stabilizer": 0.529, "camera": 0.494}
+ },
+ "average_error_of_the_camera_in_pixels": {"After Effects 26.2.1": 0.45, "BAE 0.2.3": 0.28}
+}

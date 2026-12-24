@@ -53,6 +53,12 @@ python3 tools/ae-compare/run.py --bae 0.2.2=/path/to/bae --bae 0.2.3=/path/to/ba
 
 **画面**：`difference_from_ae` 是中间那一帧和 AE 的平均差（`mean`）和最大差（`most`），满分 255。平均超过 2 的场景不应该拿来比速度。
 
+## 跑分
+
+`score.py 0.2.3` 用 `results/0.2.3.json` 和 `tracking.json` 里的数，按 Puget Systems 给 After Effects 跑分公开的公式算出 2D、3D、跟踪和总分；后面再加一个文件夹，就把主页那张图也画出来。场景是我们自己的，所以不是 PugetBench 的成绩，不要和它网站上的比。
+
+`tracking.py` 量变形稳定器和 3D 摄像机跟踪器从加上效果到出结果要几秒，两边都用同一段自己画的 100 帧素材（`score_depth.js`）。量出来的数手工抄进 `tracking.json`。
+
 ## 改场景以后
 
 `scenes.js` 改了，要重新存 `scenes.aep.zip`：在 BAE 里打开脚本建的 `scenes.bae`，“另存为 After Effects 工程”，压缩后放回来。素材放在 `/private/tmp/bae-compare`，`.aep` 里记的也是这个位置，里面没有别的路径。

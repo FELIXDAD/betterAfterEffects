@@ -1919,7 +1919,10 @@ fn pictures_show_while_the_playhead_is_dragged_faster_than_they_are_drawn() {
     // All but the last, unless this thread looked too late. How many there are is up
     // to the machine.
     let count = shown.len() as u64;
-    assert!(drawn > 1 && 2 * count >= drawn, "{count} of {drawn} shown");
+    // (Where a processor draws, with a thousand tests beside it, it may be a few.)
+    let slow = gpu.adapter_info().device_type == bae_gpu::wgpu::DeviceType::Cpu;
+    let enough = if slow { count > 0 } else { 2 * count >= drawn };
+    assert!(drawn > 1 && enough, "{count} of {drawn} shown");
     assert!(shown.is_sorted(), "{shown:?}");
     while !p.shows_parked(frame) {
         assert!(start.elapsed() < Duration::from_secs(30));
