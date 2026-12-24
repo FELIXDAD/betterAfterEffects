@@ -496,6 +496,73 @@ fn storage(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
     })
 }
 
+impl Engine {
+    /// Adds up `count` sprites of `buffer` in `field`, `at_once` of them in a submission.
+    /// `uniforms` are `Config` and `Frame`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn add_up(
+        &self,
+        target: &mut dyn EffectTarget,
+        rt: &gpu::Runtime,
+        input: &GpuImage,
+        field: &GpuImage,
+        uniforms: [&gpu::UniformWriter; 2],
+        (buffer, count): (&wgpu::Buffer, u32),
+        at_once: u32,
+    ) -> Result<(), RenderError> {
+        let pipeline = &self.draw[3];
+        let mut entries: Vec<_> = [(0, uniforms[0]), (4, uniforms[1])]
+            .into_iter()
+            .map(|(binding, u)| wgpu::BindGroupEntry {
+                binding,
+                resource: rt.uniform_binding(u.bytes.len() as u64),
+            })
+            .collect();
+        entries.extend((5..=10).map(|n| view_entry(n, &input.view)));
+        let bind = group(&rt.device, &pipeline.get_bind_group_layout(0), &entries);
+        let pace = bae_gpu::Pace::default();
+        let mut first = 0u32;
+        loop {
+            if first > 0 {
+                target.flush_part(&pace)?;
+            }
+            let end = first.saturating_add(at_once).min(count);
+            let offsets = uniforms.map(|u| rt.uniform(&u.bytes));
+            let mut pass = target
+                .encoder()
+                .begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some(LABEL),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &field.view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: match first {
+                                0 => wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                                _ => wgpu::LoadOp::Load,
+                            },
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &bind, &offsets);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            let [w, h] = field.rect.size().map(|v| v as f32);
+            pass.set_viewport(0., 0., w, h, 0., 1.);
+            pass.draw(0..4, first..end);
+            first = end;
+            if first >= count {
+                return Ok(());
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
