@@ -616,7 +616,7 @@ impl Simulation {
         }
         let scene = Scene::of(p, input);
         let input = common::premultiplied(target, input)?;
-        let mut maps: Vec<_> = self
+        let maps: Vec<_> = self
             .inputs(params)
             .into_iter()
             .map(|dep| dep.and_then(|d| target.effect_layer(&d).cloned()))

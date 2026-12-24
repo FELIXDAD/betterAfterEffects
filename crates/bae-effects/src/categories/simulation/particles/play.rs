@@ -301,7 +301,7 @@ impl Map {
     /// How much more of channel `i` the pixel after the one at `at` has, across and down.
     fn lean(&self, at: [f32; 2], i: usize, size: [f32; 2]) -> [f32; 2] {
         let scale = [0, 1].map(|k| self.size[k] as f32 / size[k]);
-        let [x, y] = [0, 1].map(|k| (at[k].floor() * scale[k]) as isize);
+        let [x, y] = [0, 1].map(|k| ((at[k] + 0.5).floor() * scale[k]) as isize);
         let level = |x, y| (self.cell(x, y)[i].clamp(0., 1.) * 255. + 0.5).floor() / 255.;
         let here = level(x, y);
         [
@@ -623,7 +623,9 @@ impl Field {
             self.bounce(p, before);
         }
         (0..2).for_each(|k| p.at[k] += p.speed[k] * step);
-        p.spin += 360. * p.torque * step;
+        // (It turns as hard as a ball of its size and weight.)
+        let hard = 0.4 * p.mass * (p.radius / self.size[1]).powi(2);
+        p.spin += p.torque / hard.max(1e-9) * step;
         p.angle += p.spin * step;
         p.scale = p.scale.map(|v| (v + p.grows * step).max(0.));
     }
@@ -648,6 +650,13 @@ impl Field {
         let square = along[0] * along[0] + along[1] * along[1];
         let much = 2. * (before[0] * along[0] + before[1] * along[1]) / square;
         p.speed = [0, 1].map(|k| much * along[k] - before[k]);
+        // From then on it turns as if it rolled along the wall, half as fast.
+        let (into, rolls) = (
+            along[0] * before[1] - along[1] * before[0],
+            along[0] * before[0] + along[1] * before[1],
+        );
+        let turns = rolls / (2. * p.radius * square.sqrt());
+        p.spin = (turns * into.signum()).to_degrees();
     }
 
     fn step(&self, swarm: &mut Swarm, rules: &Rules, next: &Cannon, k: u32, places: &mut Places) {
@@ -821,7 +830,7 @@ mod tests {
         let all = after(&field(), r, r, 1);
         assert_eq!(
             all.iter().map(|p| p.at[1]).collect::<Vec<_>>(),
-            [168., 162.]
+            [162., 168.]
         );
     }
 
@@ -894,7 +903,7 @@ mod tests {
         for (what, steps, ae) in [(8, 1, 1.2), (8, 21, 25.2), (9, 1, 17.28), (9, 6, 362.9)] {
             let r = given(what, 30., 0);
             let mut now = r;
-            now.grid.count = [1, 1];
+            (now.grid.count, now.grid.radius) = ([1, 1], 30.);
             near("turns", after(&with, now, r, steps)[0].angle, ae, 0.05);
         }
     }
@@ -910,7 +919,7 @@ mod tests {
                 cells,
             })
         };
-        let given = |what, high, steps, from: [f64; 2], map: Option<Map>| {
+        let given = |what, high: f64, steps, from: [f64; 2], map: Option<Map>| {
             let mut r = rules();
             r.gives[0] = Channel {
                 what,
@@ -985,15 +994,16 @@ mod tests {
         };
         let square = around(&[[220., 100.], [420., 100.], [420., 260.], [220., 260.]]);
         let slanted = around(&[[250., 60.], [420., 100.], [380., 300.], [220., 260.]]);
-        for (wall, direction, speed, gravity, steps, ae) in [
-            (&square, 30., 200., 0., 16, [384., 138.43]),
-            (&square, 30., 200., 0., 26, [408., 207.71]),
-            (&square, 30., 200., 0., 51, [308., 131.5]),
-            (&square, 0., 100., 200., 38, [320., 249.12]),
-            (&square, 0., 100., 200., 51, [320., 176.32]),
-            (&slanted, 90., 200., 0., 26, [281.85, 130.77]),
-            (&slanted, 90., 200., 0., 51, [404.16, 99.89]),
-            (&slanted, 20., 200., 0., 51, [375.32, 168.98]),
+        // (How far a square is turned shows up to a quarter.)
+        for (wall, direction, speed, gravity, steps, ae, turned) in [
+            (&square, 30., 200., 0., 16, [384., 138.43], 79.),
+            (&square, 30., 200., 0., 26, [408., 207.71], 1.),
+            (&square, 30., 200., 0., 51, [308., 131.5], 20.),
+            (&square, 0., 100., 200., 38, [320., 249.12], 0.),
+            (&square, 0., 100., 200., 51, [320., 176.32], 0.),
+            (&slanted, 90., 200., 0., 26, [281.85, 130.77], 60.),
+            (&slanted, 90., 200., 0., 51, [404.16, 99.89], 32.),
+            (&slanted, 20., 200., 0., 51, [375.32, 168.98], 25.),
         ] {
             let mut r = rules();
             (r.cannon.direction, r.gravity[0]) = (direction, gravity);
@@ -1003,9 +1013,11 @@ mod tests {
                 wall: wall.clone(),
                 ..field()
             };
-            let at = after(&with, now, r, steps)[0].at;
-            near("across", at[0], ae[0], 0.03);
-            near("down", at[1], ae[1], 0.03);
+            let p = after(&with, now, r, steps)[0];
+            near("across", p.at[0], ae[0], 0.03);
+            near("down", p.at[1], ae[1], 0.03);
+            let off = (p.angle - turned + 45.).rem_euclid(90.) - 45.;
+            near("turned", off, 0., 1.5);
         }
     }
 
