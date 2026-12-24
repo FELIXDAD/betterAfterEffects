@@ -28,6 +28,25 @@
 //! layers below them): unlit.
 //! Shadows: casters in the same 3D group, tested per pixel (`shadow` in
 //! `composite.wgsl`).
+//!
+//! A comp of the Advanced 3D renderer lights the same layers with the material
+//! of its 3D models ([`Material::advanced`], `gpu/surface.wgsl`), measured on flat
+//! layers in AE 26.2.1. In linear light, with `P` = [`lamp`], `m` = metal,
+//! `r` = 1 − shininess, `s` = specular / 50 %:
+//!
+//! ```text
+//! light  = colour · intensity · falloff · spot · shadow · N·L   (a lamp below 0: none)
+//! front  = mix(s, 1, m) · (m + (1 − m)² / (1 + 3 r⁴)) · mix(0.04, C, m)
+//! F      = front + (1 − front) · ((1 − r²)(1 − N·V))⁵
+//! out    = C · Σ P(ambient · light)                                (ambient lights)
+//!        + (1 − F)(1 − m) · C · P(diffuse) · Σ P(light)
+//!        + F · Σ mix(light · GGX(r, N·H), P(light), r²)
+//! ```
+//!
+//! With the default material (metal 100 %) only the shininess counts. In a comp
+//! without lights, or under an environment light without a picture, the light is
+//! the models' hidden one (`exec/studio.rs`): every layer is shaded by where it
+//! faces. Point lights cast no shadows there.
 
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -138,7 +157,7 @@ pub struct Lighting {
     pub matrix: DMat4,
     /// The layer's Material Options.
     pub material: Material,
-    /// The lights that reach the layer (at least one).
+    /// The lights that reach the layer (at least one, but in Advanced 3D).
     pub lights: Arc<[Light]>,
     /// Where the layer is seen from ([`crate::camera::Camera::eye`]).
     pub eye: DVec3,
@@ -160,6 +179,31 @@ pub struct Lighting {
     /// 3D models of its group that cast shadows on it (drawn into its shadow
     /// map only: a layer with model casters always uses the map).
     pub models: Arc<[ModelCaster]>,
+    /// Advanced 3D: the layer's colours are linear light already (the comp's
+    /// working space is linearized).
+    pub linear: bool,
+}
+
+/// The linear light of a lamp of strength `x` in Advanced 3D (surface.wgsl `lamp`).
+fn lamp(x: f32) -> f32 {
+    x * (x * (x * 0.305_306 + 0.682_171_1) + 0.012_522_878)
+}
+
+/// How bright the hidden light of Advanced 3D is under `lights`, by channel:
+/// as it is where there are none, or as the environment lights without a picture
+/// have it.
+pub(crate) fn studio_tint(lights: &[Light]) -> [f32; 3] {
+    if lights.is_empty() {
+        return [1.0; 3];
+    }
+    let hidden = |l: &&Light| l.kind == LightKind::Environment && l.environment.is_none();
+    let mut out = [0.0; 3];
+    for l in lights.iter().filter(hidden) {
+        for (out, color) in out.iter_mut().zip(l.color) {
+            *out += lamp((color * l.intensity / 100.0).max(0.0));
+        }
+    }
+    out
 }
 
 /// A 3D model layer casting shadows on a lit layer.
@@ -270,6 +314,8 @@ pub(crate) const HEADER_VEC4S: usize = 7;
 pub(crate) const LIGHT_VEC4S: usize = 5;
 /// Vec4s per shadow caster in a lighting record.
 pub(crate) const CASTER_VEC4S: usize = 9;
+/// Vec4s of the hidden light in a lighting record (Advanced 3D).
+const STUDIO_VEC4S: usize = 9;
 
 impl Lighting {
     /// The images of the layers casting shadows on this one.
@@ -297,6 +343,7 @@ impl Lighting {
         }
         self.eye.to_array().map(f64::to_bits).hash(h);
         self.world_per_pixel.to_bits().hash(h);
+        self.linear.hash(h);
         for s in self.samples.iter() {
             s.matrix.to_cols_array().map(f64::to_bits).hash(h);
             for l in s.lights.iter() {
@@ -334,6 +381,11 @@ impl Lighting {
     pub(crate) fn record_len(&self) -> usize {
         let one = HEADER_VEC4S
             + LIGHT_VEC4S * self.lights.len()
+            + if self.material.advanced {
+                STUDIO_VEC4S
+            } else {
+                0
+            }
             + (CASTER_VEC4S + self.lights.len()) * self.casters.len()
             + 1
             + SHADOW_TILES * SHADOW_TILES * self.lights.len();
@@ -361,19 +413,37 @@ impl Lighting {
         // P(u) = c0 · u.x + c1 · u.y + c2 in comp space.
         let x = m.x_axis.truncate();
         let y = m.y_axis.truncate();
-        out.push(v4(x * s.x_axis.x + y * s.x_axis.y, 0.0));
+        // w: the renderer (1: Advanced 3D, 2: of linear colours), and below
+        // where its hidden light is (0: none).
+        let renderer = match (self.material.advanced, self.linear) {
+            (false, _) => 0.0,
+            (true, false) => 1.0,
+            (true, true) => 2.0,
+        };
+        out.push(v4(x * s.x_axis.x + y * s.x_axis.y, renderer));
         out.push(v4(x * s.y_axis.x + y * s.y_axis.y, 0.0));
         out.push(v4(m.transform_point3(o.extend(0.0)), 0.0));
         let normal = x.cross(y).normalize_or_zero();
         out.push(v4(normal, self.lights.len() as f32));
         out.push(v4(self.eye, (self.world_per_pixel * pixel_scale) as f32));
         let mat = &self.material;
-        out.push([
-            mat.ambient / 100.0,
-            mat.diffuse / 100.0,
-            mat.specular_intensity / 100.0,
-            mat.specular_shininess,
-        ]);
+        let rough = (1.0 - mat.specular_shininess / 100.0).clamp(0.04, 1.0);
+        out.push(if mat.advanced {
+            let (metal, specular) = (mat.metal / 100.0, mat.specular_intensity / 50.0);
+            [
+                mat.ambient / 100.0,
+                lamp(mat.diffuse / 100.0),
+                metal + (1.0 - metal) * specular,
+                rough,
+            ]
+        } else {
+            [
+                mat.ambient / 100.0,
+                mat.diffuse / 100.0,
+                mat.specular_intensity / 100.0,
+                mat.specular_shininess,
+            ]
+        });
         // With a shadow map the casters stay out of the record: the draw
         // samples the map (texels axis-aligned with the layer only).
         let slots = self.shadow_slots();
@@ -400,6 +470,10 @@ impl Lighting {
                 .and_then(|_| slots.iter().position(|&s| s == li))
                 .map_or(-1.0, |s| s as f32);
             let kind = match l.kind {
+                LightKind::Environment if mat.advanced && l.environment.is_none() => {
+                    // The hidden light, below.
+                    4.0
+                }
                 LightKind::Ambient | LightKind::Environment => 0.0,
                 LightKind::Parallel => 1.0,
                 LightKind::Point => 2.0,
@@ -411,6 +485,7 @@ impl Lighting {
                 Falloff::InverseSquareClamped => 2.0,
             };
             let k = l.intensity / 100.0;
+            let k = if mat.advanced { k.max(0.0) } else { k };
             let outer = (f64::from(l.cone_angle) / 2.0).to_radians();
             let inner = outer * (1.0 - f64::from(l.cone_feather) / 100.0);
             out.push(v4(l.position(), kind));
@@ -431,6 +506,25 @@ impl Lighting {
             // z: the light's shadow map slot (−1: test the casters), w: the
             // slot width in texels (the height is in the previous row's w).
             out.push([darkness, l.shadow_diffusion.max(0.0), slot, map_w as f32]);
+        }
+        let tint = studio_tint(&self.lights);
+        if mat.advanced {
+            use crate::exec::studio;
+            // (There also where it is dark: the records of a layer's samples are
+            // of one length.)
+            if tint != [0.0; 3] {
+                out[first as usize + 1][3] = (out.len() as u32 - first) as f32;
+            }
+            // Only the side towards the eye is seen.
+            let seen = normal.dot(self.eye - m.transform_point3(o.extend(0.0)));
+            let facing = if seen < 0.0 { -normal } else { normal };
+            let [r, g, b] = tint;
+            out.push([r, g, b, studio::matt(facing) as f32]);
+            let lobes = studio::lobes(f64::from(rough));
+            out.extend(lobes.map(|(at, sharp, _)| v4(at, sharp as f32)));
+            let strengths = lobes.map(|(.., strength)| strength as f32);
+            let [a, b, c, d, e, f] = strengths;
+            out.extend([[a, b, c, d], [e, f, 0.0, 0.0]]);
         }
         let mut count = 0.0f32;
         let block = (out.len() as u32 - first) as f32;
@@ -770,6 +864,8 @@ pub struct Material {
     pub metal: f32,
     /// Advanced 3D: Shadow Color (straight RGB, default black).
     pub shadow_color: [f32; 3],
+    /// The comp's renderer is Advanced 3D: lit as its 3D models are.
+    pub advanced: bool,
 }
 
 impl Default for Material {
@@ -785,6 +881,7 @@ impl Default for Material {
             specular_shininess: 5.0,
             metal: 100.0,
             shadow_color: [0.0; 3],
+            advanced: false,
         }
     }
 }
@@ -805,6 +902,7 @@ impl Material {
             ]
             .map(f32::to_bits),
             self.shadow_color.map(f32::to_bits),
+            self.advanced,
         )
             .hash(h);
     }

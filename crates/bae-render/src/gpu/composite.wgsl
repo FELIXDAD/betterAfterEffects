@@ -180,8 +180,10 @@ fn bicubic(u: vec2<f32>, rect: vec4<f32>) -> vec4<f32> {
 // Lighting records (light.rs `Lighting::pack`): P(u) = r0 u.x + r1 u.y + r2,
 // normal + light count, eye + comp-space pixel size (> 0: per unit distance,
 // < 0: constant), material (ambient, diffuse, specular, shininess), (metal,
-// caster count, caster block offset), then 5 vec4s per light: position + kind
-// (0 ambient, 1 parallel, 2 point, 3 spot), direction + falloff (0 none,
+// caster count, caster block offset); r0.w: the renderer (1: Advanced 3D, 2: the
+// same of linear colours; its material's shininess is the roughness), r1.w: where
+// its hidden light is (`mirrored_studio`; 0: none). Then 5 vec4s per light:
+// position + kind (0 ambient, 1 parallel, 2 point, 3 spot), direction + falloff (0 none,
 // 1 smooth, 2 inverse square), colour · intensity + radius, (cos outer,
 // cos inner, falloff distance), (shadow darkness, diffusion); then 8 vec4s per
 // shadow caster: plane, world -> layer px rows (2), rect, solid colour, atlas
@@ -407,6 +409,18 @@ fn mask_area(m: vec2<f32>, w: vec2<f32>, region: vec4<f32>) -> f32 {
     return dot(rows, vec3<f32>(first.y, next.y, last.y)) / (w.x * w.y);
 }
 
+// Advanced 3D's hidden light as the layer of the record at `o` mirrors it in
+// direction `r`: from its block at `h` (its strength by channel and what a matt
+// layer gets; six soft lights: where and how narrow; how strong they are).
+fn mirrored_studio(h: u32, r: vec3<f32>) -> f32 {
+    var sum = 0.0;
+    for (var i = 0u; i < 6u; i++) {
+        let l = lighting[h + 1u + i];
+        sum += lighting[h + 7u + i / 4u][i % 4u] * exp(l.w * (dot(r, l.xyz) - 1.0));
+    }
+    return sum;
+}
+
 fn shade(o: u32, u: vec2<f32>, c: vec3<f32>) -> Shaded {
     let p = lighting[o].xyz * u.x + lighting[o + 1u].xyz * u.y + lighting[o + 2u].xyz;
     let header = lighting[o + 3u];
@@ -422,6 +436,8 @@ fn shade(o: u32, u: vec2<f32>, c: vec3<f32>) -> Shaded {
     var free = 0.0;
     var kept = 0.0;
     let count = u32(header.w);
+    let renderer = lighting[o].w;
+    let rough2 = mat.w * mat.w;
     for (var i = 0u; i < count; i++) {
         let b = o + 7u + 5u * i;
         let l0 = lighting[b];
@@ -430,8 +446,9 @@ fn shade(o: u32, u: vec2<f32>, c: vec3<f32>) -> Shaded {
         let l3 = lighting[b + 3u];
         let l4 = lighting[b + 4u];
         let kind = u32(l0.w);
+        if kind == 4u { continue; }
         if kind == 0u {
-            amb += l2.rgb;
+            amb += select(l2.rgb, lamp(l2.rgb * mat.x), renderer > 0.0);
             continue;
         }
         var to_light: vec3<f32>;
@@ -473,9 +490,33 @@ fn shade(o: u32, u: vec2<f32>, c: vec3<f32>) -> Shaded {
             free += full;
             kept += dot(k * nl, vec3<f32>(0.2126, 0.7152, 0.0722));
         }
-        diff += k * nl;
         let nh = max(dot(n, normalize(to_light + v)), 1e-8);
+        if renderer > 0.0 {
+            let got = from_lamp(k * nl, nh, rough2 * rough2, rough2);
+            diff += got.matte;
+            spec += got.mirrored;
+            continue;
+        }
+        diff += k * nl;
         spec += k * select(pow(nh, mat.w), 1.0, mat.w <= 0.0);
+    }
+    if renderer > 0.0 {
+        let h = u32(lighting[o + 1u].w);
+        if h > 0u {
+            let got = from_studio(lighting[o + h].w, mirrored_studio(o + h, reflect(-v, n)), rough2);
+            diff += lighting[o + h].rgb * got.matte;
+            spec += lighting[o + h].rgb * got.mirrored;
+        }
+        let base = select(c, from_display(c), renderer < 2.0);
+        let metal = lighting[o + 6u].x;
+        let rest = 1.0 - metal;
+        let front = mirror_front(base, metal, 0.04, mat.z, rough2);
+        let mirror = mirror_at(front, rough2, max(dot(n, v), 1e-4));
+        let light = base * (amb + (1.0 - mirror) * rest * mat.y * diff) + mirror * spec;
+        var out: Shaded;
+        out.color = select(light, to_display(light), renderer < 2.0);
+        out.shadow = select(0.0, clamp(1.0 - kept / free, 0.0, 1.0), free > 0.0);
+        return out;
     }
     let spec_color = mix(vec3<f32>(1.0), c, lighting[o + 6u].x);
     var out: Shaded;
@@ -749,6 +790,7 @@ fn fs_motion(in: VsOut) -> @location(0) vec4<f32> {
         let o = d.extra.w;
         let nl = u32(lighting[o + 3u].w);
         stride = 7u + 5u * nl + (9u + nl) * u32(lighting[o + 6u].y) + 1u + 64u * nl;
+        if lighting[o].w > 0.0 { stride += 9u; }
     }
     for (var i = 0u; i < n; i++) {
         let s = samples[d.extra.y + i];

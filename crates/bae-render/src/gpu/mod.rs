@@ -1123,7 +1123,12 @@ impl Pipelines {
     /// The shared base: shader modules, layouts and the RGBA8 output.
     fn build(gpu: &bae_gpu::GpuContext) -> Self {
         let device = gpu.device();
-        let composite = [wgsl!("composite.wgsl"), wgsl!("shadow.wgsl")].concat();
+        let parts = [
+            wgsl!("composite.wgsl"),
+            wgsl!("shadow.wgsl"),
+            wgsl!("surface.wgsl"),
+        ];
+        let composite = parts.concat();
         #[cfg(target_os = "macos")]
         let composite = [composite.as_str(), wgsl!("metal_image.wgsl")].concat();
         let in_place = blends_in_tiles(gpu).then(|| {
