@@ -8,7 +8,6 @@ use crate::{EffectTarget, common};
 use bae_gpu::wgpu;
 use bae_model::Value;
 use bae_render::effect::{LayerDependency, LayerStage};
-use bae_render::source::ImageAlpha;
 use bae_render::{EffectParams, GpuImage, IRect, RenderError};
 use std::sync::Arc;
 
