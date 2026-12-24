@@ -239,6 +239,61 @@ fn simulation_presets_render_finite_pixels_in_both_working_formats() {
     }
 }
 
+/// What says it does not read the time is kept from frame to frame, so it has to be
+/// the same at any time.
+#[test]
+fn what_stays_the_same_says_so() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(80, 64);
+    let whole = Pixels::new(rect, |x, y| [x as f32 / 80., y as f32 / 64., 0.5, 1.]);
+    let input = whole.upload(&gpu, TextureFormat::Rgba16Float);
+    let mut still = Vec::new();
+    for info in bae_effects::builtins().iter().map(|b| &b.info) {
+        if info.category != "Simulation" {
+            continue;
+        }
+        // CC Star Burst with Speed at 0.
+        let stopped = info.match_name == "CC Star Burst";
+        let params = if stopped {
+            vec![(2, Value::Float(0.))]
+        } else {
+            vec![]
+        };
+        let inst = instance(&info.match_name, params);
+        let varies = |p: &EffectParams<'_>| builtin(&inst.effect).effect().varies_with_time(p);
+        if varies(&EffectParams::new(&inst)) {
+            continue;
+        }
+        still.push(info.match_name.as_str());
+        let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba16Float);
+        let mut draw = |seconds| {
+            let p = EffectParams {
+                time: Time::from_seconds(seconds),
+                ..EffectParams::new(&inst)
+            };
+            let out = builtin(&inst.effect)
+                .render(&mut target, &p, &input, rect)
+                .unwrap();
+            target.finish().unwrap();
+            Pixels::download(&gpu, &out).data
+        };
+        assert_eq!(draw(0.3), draw(2.), "{}", inst.effect);
+    }
+    still.sort_unstable();
+    let known = [
+        "APC CardDanceCam",
+        "APC Caustics",
+        "CC Ball Action",
+        "CC Hair",
+        "CC Scatterize",
+        "CC Star Burst",
+    ];
+    assert_eq!(still, known);
+    let moving = instance("CC Star Burst", vec![]);
+    let varies = builtin(&moving.effect).effect();
+    assert!(varies.varies_with_time(&EffectParams::new(&moving)));
+}
+
 #[path = "common/time_scene.rs"]
 mod time_scene;
 use time_scene::{CLIP, effect, path, pixels, renderer, solid};

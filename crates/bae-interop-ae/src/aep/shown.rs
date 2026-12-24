@@ -33,8 +33,9 @@ fn ranges(data: &[u8]) -> Option<Vec<f64>> {
 
 pub(super) fn controls(match_name: &str) -> Option<Controls> {
     Some(match match_name {
-        // Five numbers a channel: RGB, red, green, blue, alpha.
-        "ADBE Easy Levels2" => Controls {
+        // Five numbers a channel: RGB, red, green, blue, alpha. (The obsolete
+        // Levels has the same.)
+        "ADBE Easy Levels2" | "ADBE Easy Levels" => Controls {
             data: 2,
             selector: 1,
             ids: 3..=7,
