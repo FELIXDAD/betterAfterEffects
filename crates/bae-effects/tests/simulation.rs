@@ -1442,3 +1442,138 @@ fn copies_of_a_layer_have_the_same_particles() {
         assert!(first != another, "{effect}: Random Seed");
     }
 }
+
+/// Wave World on a layer of `size`, `t` seconds in, over `ground`.
+fn waves(
+    size: [u32; 2],
+    t: f64,
+    params: Vec<(u32, Value)>,
+    ground: Option<&Pixels>,
+) -> Option<Pixels> {
+    let gpu = context()?;
+    let r = IRect::from_size(size[0], size[1]);
+    let input = Pixels::new(r, |_, _| [0.5, 0.5, 0.5, 1.]).upload(&gpu, TextureFormat::Rgba16Float);
+    let mut params = params;
+    if ground.is_some() {
+        let layer = bae_model::PrimPath::new("/comps/main/layers/ground").unwrap();
+        params.push((36, Value::PrimRef(layer)));
+    }
+    let inst = instance("APC Wave World", params);
+    let p = EffectParams {
+        time: Time::from_seconds(t),
+        ..EffectParams::new(&inst)
+    };
+    let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba16Float);
+    let fx = builtin(&inst.effect);
+    let below = |dep| Some((dep, ground?.upload(&gpu, TextureFormat::Rgba16Float)));
+    let inputs = fx.effect().layer_dependencies(&p).into_iter();
+    target.set_effect_inputs(inputs.filter_map(below).collect(), vec![]);
+    let out = fx.render(&mut target, &p, &input, r).unwrap();
+    target.finish().unwrap();
+    Some(Pixels::download(&gpu, &out))
+}
+
+/// Grey levels of AE 26.2.1's height map, from the middle to the right and down.
+#[test]
+fn waves_look_as_in_ae() {
+    let set = vec![(2, Value::Int(1))];
+    let Some(map) = waves([640, 360], 0.6, set, None) else {
+        return;
+    };
+    let grey = |x, y| (map.get(x, y)[0] * 255.).round() as i32;
+    let right = [
+        193, 195, 177, 125, 79, 88, 135, 157, 144, 123, 118, 121, 125, 126, 127,
+    ];
+    let down = [
+        193, 195, 197, 176, 138, 96, 75, 90, 125, 151, 156, 144, 128, 120, 118,
+    ];
+    for (i, (right, down)) in right.into_iter().zip(down).enumerate() {
+        let i = i as i32;
+        let ours = [grey(320 + 16 * i, 180), grey(320, 180 + 12 * i)];
+        assert!(
+            (ours[0] - right).abs() < 6,
+            "right {i}: AE {right}, {ours:?}"
+        );
+        assert!((ours[1] - down).abs() < 5, "down {i}: AE {down}, {ours:?}");
+        assert_eq!(map.get(320 + 16 * i, 180)[3], 1.);
+    }
+    // Ten times as fast, on a coarse grid.
+    let set = vec![
+        (2, Value::Int(1)),
+        (26, Value::Float(20.)),
+        (30, Value::Float(5.)),
+    ];
+    let map = waves([640, 360], 0.6, set, None).unwrap();
+    let ae = [
+        137, 130, 114, 95, 103, 129, 131, 130, 129, 129, 129, 129, 129, 129,
+    ];
+    for (i, ae) in ae.into_iter().enumerate() {
+        let ours = (map.get(320 + 24 * i as i32, 180)[0] * 255.).round() as i32;
+        assert!((ours - ae).abs() < 6, "fast {i}: AE {ae}, {ours}");
+    }
+}
+
+/// Water that is clear where it is shallow, over a ground that rises to the right out of it.
+#[test]
+fn shallow_water_is_clear_as_in_ae() {
+    let ramp = Pixels::new(IRect::from_size(200, 200), |x, _| {
+        let v = (x as f32 * 255. / 199.).floor() / 255.;
+        [v, v, v, 1.]
+    });
+    let f = Value::Float;
+    for (clear, ae) in [
+        (0.1, [255, 255, 255, 165, 54, 0]),
+        (0.5, [100, 78, 55, 33, 10, 0]),
+    ] {
+        let set = vec![
+            (2, Value::Int(1)),
+            (16, Value::Int(2)),
+            (18, f(clear)),
+            (52, f(0.)),
+        ];
+        let Some(map) = waves([200, 200], 0.2, set, Some(&ramp)) else {
+            return;
+        };
+        for (i, ae) in ae.into_iter().enumerate() {
+            let ours = (map.get(36 * i as i32, 100)[3] * 255.).round() as i32;
+            assert!((ours - ae).abs() < 3, "{clear}, {i}: AE {ae}, {ours}");
+        }
+    }
+}
+
+/// From right above: the water's lines, the ground's, and the frames of white and black.
+#[test]
+fn the_wire_frame_is_as_in_ae() {
+    let f = Value::Float;
+    let set = vec![(4, f(0.)), (6, f(90.)), (26, f(10.)), (52, f(0.))];
+    let Some(wire) = waves([640, 360], 0.2, set, None) else {
+        return;
+    };
+    let span = |color: [i32; 3]| {
+        let is = |x: i32, y: i32| {
+            let c = wire.get(x, y);
+            (0..3).all(|k| ((c[k] * 255.).round() as i32 - color[k]).abs() < 2)
+        };
+        let all = |r: std::ops::Range<i32>, on: &dyn Fn(i32) -> bool| {
+            let first = r.clone().find(|i| on(*i)).unwrap();
+            [first, r.rev().find(|i| on(*i)).unwrap()]
+        };
+        let across = all(0..640, &|x| (0..360).any(|y| is(x, y)));
+        [across, all(0..360, &|y| (0..640).any(|x| is(x, y)))]
+    };
+    let ae = [
+        ("water", [255, 255, 255], [[90, 549], [82, 277]]),
+        ("ground", [43, 181, 84], [[145, 494], [106, 253]]),
+        ("white", [95, 231, 241], [[63, 576], [71, 288]]),
+        ("black", [128, 128, 255], [[111, 528], [91, 268]]),
+    ];
+    for (of, color, ae) in ae {
+        let ours = span(color);
+        let off = ours.iter().flatten().zip(ae.iter().flatten());
+        assert!(
+            off.clone().all(|(a, b)| (a - b).abs() < 2),
+            "{of}: AE {ae:?}, {ours:?}"
+        );
+    }
+    assert_eq!(wire.get(2, 2), [0.; 4]);
+}

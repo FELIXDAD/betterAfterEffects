@@ -16,6 +16,8 @@ mod shatter;
 mod solid;
 mod surface;
 mod water;
+mod wave_world;
+mod waves;
 
 use crate::effects::layer_input;
 use crate::{Builtin, EffectTarget, TargetEffect, common, gpu::UniformWriter, params::Params};
@@ -304,6 +306,7 @@ impl Effect for Simulation {
             Kind::Mercury => &[3],
             Kind::Playground => &[101],
             Kind::Shatter => shatter::OVER_TIME,
+            Kind::Wave => wave_world::OVER_TIME,
             _ => &[],
         }
     }
@@ -320,6 +323,7 @@ impl Effect for Simulation {
             Kind::Playground => t.max(0.),
             // Every step of what it goes through.
             Kind::Shatter => return shatter::times(t),
+            Kind::Wave => return wave_world::times(t),
             _ => return Vec::new(),
         };
         let fps = p.frame_rate.as_f64();
@@ -599,9 +603,9 @@ impl TargetEffect for Simulation {
         input: &GpuImage,
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
-        // Wave World, Caustics and Scatter work on the render grid already;
+        // Caustics and Scatter work on the render grid already;
         // the others were written for full resolution: run on the texels.
-        if matches!(self.kind, Kind::Wave | Kind::Caustics | Kind::Scatter) {
+        if matches!(self.kind, Kind::Caustics | Kind::Scatter) {
             return self.encode_texels(target, params, input, roi);
         }
         crate::target::in_texel_space(target, params, input, roi, |target, input, roi| {
@@ -622,8 +626,8 @@ impl Simulation {
             return Ok(input.clone());
         }
         let p = Params::new(&self.def, params);
-        if matches!(self.kind, Kind::Wave | Kind::Caustics) {
-            return water::render(self.kind, target, p, input, roi);
+        if self.kind == Kind::Caustics {
+            return water::render(target, p, input, roi);
         }
         if self.kind == Kind::Scatter {
             return scatter::render(target, &p, input, roi);
@@ -659,6 +663,12 @@ impl Simulation {
                     .and_then(|s| target.effect_mask(s))
                     .cloned(),
             );
+        }
+        if self.kind == Kind::Wave {
+            let rt = crate::gpu::runtime(target.gpu());
+            let waves = &engine::Engine::get(&rt)?.waves;
+            let ground = maps.first().and_then(Option::as_ref);
+            return wave_world::render(target, &scene, &input, ground, out, waves);
         }
         if self.kind == Kind::Shatter {
             let rt = crate::gpu::runtime(target.gpu());
