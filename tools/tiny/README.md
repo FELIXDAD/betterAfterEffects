@@ -32,8 +32,11 @@ python tools/tiny/registry.py target/release/bae.exe
 ```text
 python tools/tiny/startup_windows.py base/bae.exe candidate/bae.exe
 python tools/tiny/perf_windows.py base/bae.exe candidate/bae.exe
+python tools/tiny/fxc_modes.py release
 ```
 
 第一个脚本记录窗口出现时间和一秒后的工作集。第二个用基线生成固定种子的 128 层工程，分别测无窗口打开、同一进程里通过 MCP 合成八帧半分辨率预览、命令行导出八帧全分辨率 PNG。时间包括进程和 GPU 初始化，内存取进程存活时读到的工作集峰值。逐帧核对原始 PNG 字节。预览结果不代表实时播放帧率，也未覆盖用户的大型媒体工程。
+
+第三个脚本需要 Python 3.14、`blake3` 和 `psutil`。在一次性 Windows 作业里先把未改动的两个安装包分别解到 `trial/base` 与 `trial/candidate`。它记录窗口、后台预热、窗口出现一秒后和预热完成一秒后的工作集、观察期间的工作集峰值。每对启动后另查是否多生成了着色器缓存。候选版必须没有实验计时代码。
 
 比较两套安装包里的预编着色器和文档使用 `python tools/tiny/check_fxc.py base.zip candidate.zip`，需要 Python 3.14 和 `blake3`。此步骤不运行程序。

@@ -1,13 +1,15 @@
 # Isolated GitHub runner only. Files placed here are outside both distributions.
 param(
-    [Parameter(Mandatory)][ValidateSet('prepare', 'compact', 'scan', 'crash', 'compare')][string]$Phase
+    [Parameter(Mandatory)][ValidateSet('prepare', 'compact', 'scan', 'crash', 'compare')][string]$Phase,
+    [switch]$Direct
 )
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Requires a GitHub runner' }
 $root = if ($env:TINY_TRIAL_DIR) { $env:TINY_TRIAL_DIR } else { Join-Path $PWD 'trial' }
 $base = Join-Path $root 'base'
 $trial = Join-Path $root 'candidate'
-$inner = Join-Path $trial 'program'
+if ($Direct -and $Phase -notin 'crash','scan') { throw 'Only crash and scan accept a direct build' }
+$inner = if ($Direct) { $trial } else { Join-Path $trial 'program' }
 $exe = Join-Path $trial 'bae.exe'
 
 switch ($Phase) {
@@ -60,8 +62,16 @@ switch ($Phase) {
         if (!$report -or !(Select-String -LiteralPath $report.FullName -SimpleMatch 'BAE_DEBUG_PANIC=ui')) {
             throw 'Missing crash report'
         }
-        Copy-Item -LiteralPath "$inner/bae.exe" -Destination 'reference/release/bae.exe'
-        $lines = python tools/crash/symbolize.py $report.FullName --symbols reference/release
+        if ($Direct) {
+            $symbols = 'target/release'
+            if ((Get-FileHash "$inner/bae.exe").Hash -ne (Get-FileHash "$symbols/bae.exe").Hash) {
+                throw 'Installed program differs from build'
+            }
+        } else {
+            $symbols = 'reference/release'
+            Copy-Item -LiteralPath "$inner/bae.exe" -Destination "$symbols/bae.exe"
+        }
+        $lines = python tools/crash/symbolize.py $report.FullName --symbols $symbols
         if ($LASTEXITCODE -or !($lines -match 'debug_panic|emergency\.rs')) { throw 'Symbolization failed' }
         Write-Output 'Panic site resolved from matching PDB.'
     }

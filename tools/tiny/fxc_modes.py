@@ -74,8 +74,8 @@ def access():
 
 def run_window(mode, iteration):
     from startup_windows import first_window
-    if mode == "baseline":
-        exe = ROOT / "base" / "bae.exe"
+    if mode in ("baseline", "release"):
+        exe = ROOT / ("base" if mode == "baseline" else "candidate") / "bae.exe"
     else:
         select(mode)
         exe = DIR / "bae.exe"
@@ -110,33 +110,49 @@ def run_window(mode, iteration):
     data = logfile.read_bytes()
     opens = re.findall(rb"FXC_OPEN_US (\d+)", data)
     hits = re.findall(rb"FXC_FIRST_US (\d+)", data)
-    if mode != "baseline" and (len(opens) != 1 or len(hits) != 1):
+    if mode in MODES and (len(opens) != 1 or len(hits) != 1):
         raise ValueError(f"{mode}: expected exactly one open and at least one hit")
     cache = sum(f.stat().st_size for f in home.rglob("*.dxbc"))
-    if mode == "baseline":
+    if mode not in MODES:
+        if opens or hits:
+            raise ValueError("release has unexpected trial instrumentation")
         return (window, warmed, early_rss, rss, peak, None, None, cache)
     return (window, warmed, early_rss, rss, peak, int(opens[0]), int(hits[0]), cache)
 
 
-def windows():
+def windows(modes=MODES):
     os.environ["BAE_LOG"] = "info"
     values = defaultdict(list)
     print("FXC_COLUMNS window_ms prepared_ms early_rss_B rss_B peak_B open_us first_us cache_B")
     for i in range(3):
-        for mode in ("baseline",) + MODES[i:] + MODES[:i]:
+        for mode in ("baseline",) + modes[i:] + modes[:i]:
             row = run_window(mode, i)
             print("FXC_SAMPLE", mode, i, *row, flush=True)
             values[mode].append(row)
             if row[1] is None or row[2] is None:
                 raise ValueError(f"{mode}: incomplete warm-up or memory sample")
+    medians = {}
     for mode in values:
         row = [statistics.median(c) if None not in c else None for c in zip(*values[mode])]
+        medians[mode] = row
         print("FXC_MEDIAN", mode, *row)
+    if "release" in medians:
+        failures = []
+        for i, label in enumerate(("window", "prepared", "early", "settled", "peak")):
+            ratio = medians["release"][i] / medians["baseline"][i]
+            print("FXC_CHANGE", label, f"{ratio-1:+.2%}")
+            if ratio > 1.02:
+                failures.append(label)
+        if any(b[-1] > a[-1] for a, b in zip(values["baseline"], values["release"], strict=True)):
+            failures.append("new shader cache")
+        if failures:
+            raise SystemExit("FXC_CHECK_FAILED " + ", ".join(failures))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=["prepare", "access", "windows"])
+    parser.add_argument("phase", choices=["prepare", "access", "windows", "release"])
     if os.name != "nt" or os.environ.get("GITHUB_ACTIONS") != "true":
         raise SystemExit("Requires a disposable Windows CI machine")
-    {"prepare": prepare, "access": access, "windows": windows}[parser.parse_args().phase]()
+    {"prepare": prepare, "access": access, "windows": windows,
+     "release": lambda: windows(("release",))}[parser.parse_args().phase]()
