@@ -758,6 +758,7 @@ dependencies = [
  "bae-vision",
  "chrono",
  "exr",
+ "flate2",
  "glam",
  "half",
  "kurbo",

@@ -1020,7 +1020,7 @@ pub fn write_side_docs(location: &Path, side: &SideDocs) -> Result<(), ProjectEr
 /// ([`super::PROJECT_VERSION_WITH_SIDE_DOCS`]), all else as it is.
 fn with_side_docs(manifest: Vec<u8>) -> Result<Vec<u8>, ProjectError> {
     let mut json: serde_json::Value =
-        serde_json::from_slice(&manifest).map_err(|e| ProjectError::Manifest(e.to_string()))?;
+        crate::read_json(&manifest).map_err(|e| ProjectError::Manifest(e.to_string()))?;
     json["version"] = super::PROJECT_VERSION_WITH_SIDE_DOCS.into();
     Ok(serde_json::to_vec_pretty(&json).expect("it was JSON"))
 }

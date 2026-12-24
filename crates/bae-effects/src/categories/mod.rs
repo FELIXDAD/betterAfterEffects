@@ -1,22 +1,22 @@
 //! Registration of the built-in effects by AE category.
-use crate::{Builtin, Implementation, PLUGIN_ID, declarative_info};
+use crate::{Builtin, Implementation, PLUGIN_ID, declarative_info, packed};
 use bae_plugin::{Diagnostic, MemorySource, declarative::DeclarativeEffect};
 
-/// One embedded declarative package.
+/// One embedded declarative package ([`crate::packed`]).
 struct Embedded {
     dir: &'static str,
-    manifest: &'static str,
-    zh: &'static str,
-    files: &'static [(&'static str, &'static str)],
+    files: &'static [&'static str],
 }
 
 macro_rules! embedded {
     ($dir:literal, [$($file:literal),* $(,)?]) => {
         $crate::categories::Embedded {
             dir: $dir,
-            manifest: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/packages/", $dir, "/bae-plugin.toml")),
-            zh: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/packages/", $dir, "/locales/zh-CN.toml")),
-            files: &[$(($file, bae_gpu::wgsl!(concat!(env!("CARGO_MANIFEST_DIR"), "/packages/", $dir, "/", $file)))),*],
+            files: &[$({
+                // (There is such a file.)
+                const _: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/packages/", $dir, "/", $file));
+                $file
+            }),*],
         }
     };
 }
@@ -44,8 +44,9 @@ pub(super) mod utility;
 
 impl Embedded {
     fn register(&self, out: &mut Vec<Builtin>) -> Result<(), Vec<Diagnostic>> {
+        let text = |file| packed::text(&format!("{}/{file}", self.dir));
         let mut source = MemorySource::new(format!("builtin:{PLUGIN_ID}/{}", self.dir))
-            .with_file("bae-plugin.toml", self.manifest)
+            .with_file("bae-plugin.toml", text("bae-plugin.toml"))
             .with_file(
                 "shaders/channel_math.wgsl",
                 bae_gpu::wgsl!("../shaders/channel_math.wgsl"),
@@ -54,10 +55,10 @@ impl Embedded {
                 "shaders/blend.wgsl",
                 bae_gpu::wgsl!("../shaders/generated_blend.wgsl"),
             );
-        for (path, text) in self.files {
-            source = source.with_file(*path, *text);
+        for file in self.files {
+            source = source.with_file(*file, text(file));
         }
-        let zh: toml::Table = toml::from_str(self.zh).map_err(|e| {
+        let zh: toml::Table = toml::from_str(text("locales/zh-CN.toml")).map_err(|e| {
             vec![Diagnostic::error(
                 format!("{}/locales/zh-CN.toml", self.dir),
                 e.to_string(),
