@@ -343,6 +343,11 @@ struct Demand {
     /// While playing, how far beyond the playhead the frames are known to be
     /// at hand ([`Mailbox::next_missing`]).
     fill_index: i64,
+    /// The first missing one before `fill_index` there was no room for yet.
+    passed: Option<i64>,
+    /// Every frame in RAM is one of `range` as it is now: none can go without
+    /// being drawn again ([`Mailbox::spare`]).
+    settled: bool,
     /// Background range and ordering, used after visible frames are ready.
     idle: Option<idle::Plan>,
     idle_index: i64,
@@ -608,11 +613,13 @@ impl DisplayCache {
     /// screen go first; then, while it plays, those playback needs last, else
     /// the least recently used. `None`: not all of it yet, to be called
     /// again. `false`: all that is left plays sooner than the frame (at
-    /// `time`) the room is for.
+    /// `time`) the room is for. Before the others go for that one those that
+    /// are to be drawn again anyway, from before an edit (none if `settled`).
     fn make_room(
         &mut self,
         order: Option<PlayOrder>,
         time: Option<Time>,
+        settled: bool,
         bytes: u64,
     ) -> Option<bool> {
         if bytes > self.ram.stats().budget {
@@ -629,8 +636,12 @@ impl DisplayCache {
             let playing = order.zip(self.scene.as_ref());
             let last = playing.and_then(|(order, scene)| {
                 let last = order.last(&self.ram, scene)?;
-                let sooner = time.is_some_and(|time| order.rank(last) <= order.rank(time));
-                Some((scene.frame(last), sooner))
+                let sooner = |t| time.is_some_and(|time| order.rank(t) <= order.rank(time));
+                let stale = (time.is_some() && !settled && !order.rank(last).0)
+                    .then(|| order.last_stale(&self.ram, scene))
+                    .flatten();
+                let last = stale.filter(|t| !sooner(*t)).unwrap_or(last);
+                Some((scene.frame(last), sooner(last)))
             });
             match last {
                 Some((_, true)) => return Some(false),
@@ -647,7 +658,7 @@ impl DisplayCache {
     fn tidy(&mut self, order: Option<PlayOrder>) -> bool {
         // Memory another program waits for comes before the edits.
         let before = self.ram.stats().entries;
-        let fits = self.make_room(order, None, 0).is_some();
+        let fits = self.make_room(order, None, false, 0).is_some();
         let dropped = before - self.ram.stats().entries;
         if dropped > 0 {
             self.revision += 1;
@@ -737,6 +748,21 @@ impl PlayOrder {
             last(self.at, before(end)),
         ];
         ends.into_iter().flatten().max_by_key(|&t| self.rank(t))
+    }
+
+    /// The last of those from before an edit.
+    fn last_stale<T>(&self, cache: &FrameCache<T>, scene: &SceneKey) -> Option<Time> {
+        let mut last: Option<Time> = None;
+        for t in cache
+            .times(&scene.frame(self.at), Time::MIN..=Time::MAX)
+            .rev()
+        {
+            let later = last.is_none_or(|last| self.rank(t) > self.rank(last));
+            if later && cache.suspect(&scene.frame(t)).is_some() {
+                last = Some(t);
+            }
+        }
+        last
     }
 
     /// How late playback reaches `t` (higher: later). Frames it does not
@@ -870,8 +896,10 @@ impl Mailbox {
         }
         let asked = d.times.iter().copied();
         // Not far beyond what is cached already: this runs for every frame.
-        let reach = self.reach(d).map_or(i64::MAX, |r| r.frames);
-        let beyond = (d.fill_index..reach).take(256).map_while(|n| d.beyond(n));
+        let reach = self.reach(d);
+        let reach = reach.map_or(i64::MAX, |r| r.frames.max(r.at_once.min(r.in_place)));
+        let from = d.passed.unwrap_or(d.fill_index);
+        let beyond = (from..reach).take(256).map_while(|n| d.beyond(n));
         for time in asked.chain(beyond) {
             if self.missing(d, time) && !add(time) {
                 break;
@@ -1043,13 +1071,18 @@ impl Mailbox {
 
 /// How far from the playhead on frames are drawn for RAM.
 struct Reach {
-    /// All that are missing among so many.
+    /// All that are missing among so many, as soon as there is `room` for one:
+    /// `false` until the playhead moved on.
     frames: i64,
+    room: bool,
+    /// All that are missing among so many, at once: frames that can go without
+    /// being drawn again make room for them ([`Mailbox::spare`]).
+    at_once: i64,
     /// Among so many, those RAM still has as they were before an edit: they
     /// take the place of those.
     in_place: i64,
-    /// There is room for one now: `false` until the playhead moved on.
-    now: bool,
+    /// RAM is full, and none of its frames can go without being drawn again.
+    settled: bool,
 }
 
 impl Mailbox {
@@ -1075,16 +1108,14 @@ impl Mailbox {
         let room = room.min(i64::MAX as u64) as i64;
         let coming = self.queued.len() as u64 + 1;
         let free = capacity.saturating_sub(stats.bytes) / bytes;
-        // The frames that do not play go first, until none is left.
-        let others = |times| ram.times(&d.scene.key.frame(d.at), times).next().is_some();
-        let before = Time(d.range.start.0.saturating_sub(1));
-        let all_play = || !others(Time::MIN..=before) && !others(d.range.end..=Time::MAX);
-        if !d.looping || frames <= room || free >= coming || !all_play() {
+        if !d.looping || frames <= room || free >= coming {
             let frames = frames.min(room);
             return Some(Reach {
                 frames,
+                room: true,
+                at_once: frames,
                 in_place: frames,
-                now: true,
+                settled: false,
             });
         }
         let shows = Duration::from_secs_f64(stride as f64 / d.preview_fps.max(1.));
@@ -1093,11 +1124,36 @@ impl Mailbox {
             time.is_some_and(|t| ram.contains(&d.scene.key.frame(t)))
         };
         let shown = (1..=JUST_SHOWN).filter(shown).count() as u64;
+        // One goes for each that is coming.
+        let spare = if d.settled { vec![] } else { self.spare(d) };
         Some(Reach {
             frames: lead(frames - room, room, self.pace, shows),
+            room: free + shown >= coming,
+            at_once: spare.get(self.queued.len()).copied().unwrap_or(0),
             in_place: room,
-            now: free + shown >= coming,
+            settled: spare.is_empty(),
         })
+    }
+
+    /// The frames in RAM that can go without being drawn again for it: those that
+    /// do not play, and those from before an edit. How many frames beyond the
+    /// playhead each is, the last one first.
+    fn spare(&self, d: &Demand) -> Vec<i64> {
+        let ram = &self.cache.ram;
+        let Some(order) = PlayOrder::of(d) else {
+            return vec![];
+        };
+        let far = |t: Time| match order.rank(t) {
+            (true, _) => Some(i64::MAX),
+            (false, late) => {
+                let stale = ram.suspect(&d.scene.key.frame(t)).is_some();
+                stale.then(|| d.rate.time_to_frame(Time(late)) / (i64::from(d.skip) + 1))
+            }
+        };
+        let cached = ram.times(&d.scene.key.frame(d.at), Time::MIN..=Time::MAX);
+        let mut spare: Vec<i64> = cached.filter_map(far).collect();
+        spare.sort_unstable_by_key(|n| std::cmp::Reverse(*n));
+        spare
     }
 
     /// The next frame of the loop that is not in RAM, from the playhead on,
@@ -1120,11 +1176,16 @@ impl Mailbox {
         let stride = i64::from(d.skip) + 1;
         let ram = &self.cache.ram;
         // Those being prepared are not drawn yet: they need no room.
-        let now = reach.now || beyond;
-        let may = |n: i64, t: Time| {
-            now && n < reach.frames || ram.suspect(&d.scene.key.frame(t)).is_some()
+        let frames = if reach.room || beyond {
+            reach.frames
+        } else {
+            0
         };
-        let mut index = d.fill_index;
+        let frames = frames.max(reach.at_once);
+        let may = |n: i64, t: Time| n < frames || ram.suspect(&d.scene.key.frame(t)).is_some();
+        let mut passed = d.passed.filter(|n| beyond || *n >= frames);
+        let again = d.passed.filter(|_| passed.is_none() || beyond);
+        let mut index = again.unwrap_or(d.fill_index);
         // Those being prepared are few and next: not a long way to look.
         let mut work = if beyond { Work::Wait } else { Work::CheckMore };
         for _ in 0..if beyond { 512 } else { 64 } {
@@ -1132,8 +1193,10 @@ impl Mailbox {
                 work = Work::Wait;
                 break;
             };
-            if self.missing(d, time) && !(beyond && self.ahead.contains(&time)) && may(index, time)
-            {
+            let missing = self.missing(d, time) && !(beyond && self.ahead.contains(&time));
+            if missing && !may(index, time) {
+                passed.get_or_insert(index);
+            } else if missing {
                 let stride = if d.reverse { -stride } else { stride };
                 work = Work::Render(d.scene.clone(), time, stride);
                 if !beyond {
@@ -1145,7 +1208,8 @@ impl Mailbox {
         }
         // What is prepared is still to be drawn.
         if let Some(d) = self.demand.as_mut().filter(|_| !beyond) {
-            d.fill_index = index;
+            (d.fill_index, d.passed) = (index, passed);
+            d.settled |= reach.settled;
         }
         work
     }
@@ -1839,6 +1903,8 @@ impl PlaybackPreview {
                 times: Vec::with_capacity(DEPTH),
                 display_times: 0,
                 fill_index: 0,
+                passed: None,
+                settled: false,
                 present_on_submit,
                 idle: None,
                 idle_index: 0,
@@ -1921,7 +1987,8 @@ impl PlaybackPreview {
                 d.times.push(t);
                 frame += if reverse { -shown_every } else { shown_every };
             }
-            d.fill_index = 0;
+            (d.fill_index, d.passed) = (0, None);
+            d.settled &= !settings_changed;
             d.display_times = d.times.len();
             let times = d.times.clone();
             if discontinuity {
@@ -2934,7 +3001,8 @@ fn deliver(
             // From before an edit: this one takes its place.
             state.cache.ram.remove(&key);
         }
-        if let Some(kept) = state.cache.make_room(order, Some(time), bytes) {
+        let settled = state.demand.as_ref().is_some_and(|d| d.settled);
+        if let Some(kept) = (state.cache).make_room(order, Some(time), settled, bytes) {
             break (bytes, kept);
         }
         drop(state);
@@ -3429,8 +3497,12 @@ mod tests {
         };
         for round in 0..300 {
             let mut cache: FrameCache<()> = FrameCache::new(1 << 20);
-            for _ in 0..=below(12) {
-                cache.insert(key.frame(Time(below(40))), (), 1, vec![], 0);
+            for n in 0..=below(12) {
+                cache.insert(key.frame(Time(below(40))), (), 1, vec![], 1);
+                if n == 4 {
+                    // From before an edit.
+                    cache.suspect_all();
+                }
             }
             let start = below(30);
             let range = TimeRange::new(Time(start), Time(start + 1 + below(20)));
@@ -3438,14 +3510,19 @@ mod tests {
                 at: Time(start + below(range.duration().0)),
                 range,
                 looping: below(2) == 0,
+                reverse: below(2) == 0,
             };
             while cache.stats().entries > 0 {
                 let times = cache.cached_times(&key.path);
                 let rank = |t: &Time| order.rank(*t);
                 let last = order.last(&cache, &key).expect("there are frames");
                 let worst = times.iter().map(rank).max().unwrap();
-                assert_eq!(rank(&last.time), worst, "{round}: {order:?} {times:?}");
-                cache.remove(&last);
+                assert_eq!(rank(&last), worst, "{round}: {order:?} {times:?}");
+                let stale = |t: &&Time| cache.suspect(&key.frame(**t)).is_some();
+                let stale = times.iter().filter(stale).map(rank).max();
+                let last_stale = order.last_stale(&cache, &key).map(|t| rank(&t));
+                assert_eq!(last_stale, stale, "{round}: {order:?} {times:?}");
+                cache.remove(&key.frame(last));
             }
             assert_eq!(order.last(&cache, &key), None);
         }
