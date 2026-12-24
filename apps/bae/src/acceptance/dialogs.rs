@@ -3,7 +3,7 @@
 //! Layer Settings (Cmd/Ctrl+Shift+Y). Controls are found by their accesskit
 //! labels; values are typed.
 
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
 use super::*;
 
@@ -597,4 +597,71 @@ fn import_with_cmd_i_and_by_dropping_files_on_the_project_panel() {
     assert_eq!(names(&h), ["logo.png", "clip_[0001-0002].png"]);
     key(&mut h, Modifiers::COMMAND, Key::Z);
     assert_eq!(names(&h), ["logo.png"]);
+}
+
+/// AE: the color swatch of an effect opens the Color Picker, with its hex field;
+/// OK is one step to undo, Esc leaves the color as it was.
+#[test]
+fn an_effects_color_swatch_opens_the_color_picker() {
+    let mut h = gui();
+    comp_with(&mut h, &["motion.layer.new.solid"]);
+    let layer = h.state().selected_layers()[0].clone();
+    for (id, params) in [
+        (
+            "effect.apply",
+            serde_json::json!({"layers": [layer], "match_name": "ADBE Fill"}),
+        ),
+        (
+            bae_ui::action::ids::OPEN_PANEL,
+            serde_json::json!({"id": "effect_controls"}),
+        ),
+    ] {
+        h.state_mut().dispatch(Invocation::with_params(id, params));
+        settle(&mut h);
+    }
+    let shown = |h: &Ui| {
+        h.query_all_by_label("Color")
+            .find_map(|n| {
+                let value = n.accesskit_node().value()?;
+                value.starts_with('#').then(|| (n.rect(), value))
+            })
+            .expect("no swatch in Effect Controls")
+    };
+    let (swatch, before) = shown(&h);
+    let pick = |h: &mut Ui| {
+        click_at(h, swatch.center());
+        assert!(h.query_by_label("Hex Color").is_some(), "picker not open");
+        type_into(h, "Hex Color", "3366CC");
+        assert_eq!(shown(h).1, "#3366cc", "the effect does not follow");
+    };
+    pick(&mut h);
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(h.query_by_label("Hex Color").is_none(), "picker still open");
+    assert_eq!(shown(&h).1, before, "Esc does not bring the color back");
+    pick(&mut h);
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(h.query_by_label("Hex Color").is_none(), "picker still open");
+    assert_eq!(shown(&h).1, "#3366cc");
+    key(&mut h, Modifiers::COMMAND, Key::Z);
+    assert_eq!(shown(&h).1, before, "one step to undo");
+}
+
+/// The same for the toolbar's Fill of a selected shape layer.
+#[test]
+fn the_toolbars_fill_swatch_opens_the_color_picker() {
+    let mut h = gui();
+    comp_with(&mut h, &["shape:rect"]);
+    let shown = |h: &Ui| {
+        let swatch = h.get_by_label("Fill Color");
+        (swatch.rect(), swatch.accesskit_node().value().unwrap())
+    };
+    let (swatch, before) = shown(&h);
+    click_at(&mut h, swatch.center());
+    assert!(h.query_by_label("Hex Color").is_some(), "picker not open");
+    type_into(&mut h, "Hex Color", "3366CC");
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(h.query_by_label("Hex Color").is_none(), "picker still open");
+    assert_eq!(shown(&h).1, "#3366cc");
+    key(&mut h, Modifiers::COMMAND, Key::Z);
+    assert_eq!(shown(&h).1, before, "one step to undo");
 }
