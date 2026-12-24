@@ -80,24 +80,60 @@ pub(crate) fn header(frame: &[u8]) -> Result<Header, Bad> {
     })
 }
 
+/// How to decode a frame into RGBA pixels.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Wish {
+    /// The alpha goes into the colours afterwards: nobody sees those of transparent
+    /// pixels (they come out black, where that is less work).
+    pub covers: bool,
+    /// Half as wide and high ([`has_half`]): each pixel is the mean of four, by their
+    /// alpha with `covers`.
+    pub half: bool,
+}
+
+/// Whether [`Wish::half`] is possible.
+pub(crate) fn has_half(header: &Header) -> bool {
+    let even = |size: usize| size > 0 && size.is_multiple_of(2);
+    header.chroma444 && header.interlace == 0 && even(header.width) && even(header.height)
+}
+
 /// Decodes `frame` into `out`: `width * height` RGBA pixels, 16-bit samples
 /// in native byte order, colour converted with the frame's matrix from video
 /// range to full range, alpha 65535 without an alpha channel.
-pub(crate) fn decode(frame: &[u8], out: &mut [u8], threads: usize) -> Result<Header, Bad> {
+pub(crate) fn decode(
+    frame: &[u8],
+    out: &mut [u8],
+    threads: usize,
+    wish: Wish,
+) -> Result<Header, Bad> {
     let header = header(frame)?;
-    let (w, h) = (header.width, header.height);
+    let (mut w, mut h) = (header.width, header.height);
+    if wish.half {
+        if !has_half(&header) {
+            return Err("this ProRes frame has no half size");
+        }
+        (w, h) = (w / 2, h / 2);
+    }
     if out.len() != w * h * 8 {
         return Err("ProRes output buffer of the wrong size");
     }
     let (kr, kb) = header.matrix.luma_weights(w as u32, h as u32);
     let colors = Colors::new(kr, kb);
+    let covers = wish.covers && header.alpha != 0;
     if header.interlace == 0 {
+        let bands = match wish.half {
+            true => out
+                .chunks_mut(w * 8 * 8)
+                .map(|band| Band::Half(band, covers))
+                .collect(),
+            false => split(out, w * 8, covers),
+        };
         decode_picture(
             frame,
             header.pictures,
             &header,
-            h,
-            split(out, w * 8),
+            header.height,
+            bands,
             &colors,
             threads,
         )?;
@@ -116,7 +152,7 @@ pub(crate) fn decode(frame: &[u8], out: &mut [u8], threads: usize) -> Result<Hea
             at,
             &header,
             rows,
-            split(&mut field, w * 8),
+            split(&mut field, w * 8, covers),
             &colors,
             threads,
         )?;
@@ -169,12 +205,17 @@ pub(crate) fn decode_planes(frame: &[u8], out: &mut [u8], threads: usize) -> Res
 
 /// 16 rows of the picture to fill.
 enum Band<'a> {
-    Rgba(&'a mut [u8]),
+    /// And whether [`Wish::covers`].
+    Rgba(&'a mut [u8], bool),
+    /// 8 rows of it at [`Wish::half`].
+    Half(&'a mut [u8], bool),
     Planes([&'a mut [u8]; 3]),
 }
 
-fn split(out: &mut [u8], stride: usize) -> Vec<Band<'_>> {
-    out.chunks_mut(stride * 16).map(Band::Rgba).collect()
+fn split(out: &mut [u8], stride: usize, covers: bool) -> Vec<Band<'_>> {
+    out.chunks_mut(stride * 16)
+        .map(|band| Band::Rgba(band, covers))
+        .collect()
 }
 
 /// Decodes the picture at `at` (`rows` luma rows tall) into `bands`; returns
@@ -299,6 +340,7 @@ struct Scratch {
     /// Reconstructed samples (−256..256) of the luma, Cb and Cr planes,
     /// `16 * mbs` (chroma 4:2:2: `8 * mbs`) wide and 16 tall.
     planes: [Vec<f32>; 3],
+    /// 16 bits deep.
     alpha: Vec<u16>,
 }
 
@@ -311,6 +353,52 @@ struct Place {
     rows: usize,
 }
 
+/// What a slice is made of.
+struct Parts<'a> {
+    q_scale: i32,
+    /// Y, Cb and Cr.
+    coefficients: [&'a [u8]; 3],
+    alpha: &'a [u8],
+}
+
+impl<'a> Parts<'a> {
+    fn of(slice: &'a [u8], header: &Header) -> Result<Self, Bad> {
+        let byte = |at: usize| slice.get(at).copied().ok_or("short ProRes slice header");
+        let word =
+            |at: usize| Ok::<_, Bad>(usize::from(u16::from_be_bytes([byte(at)?, byte(at + 1)?])));
+        let header_size = usize::from(byte(0)? >> 3);
+        let index = byte(1)?;
+        let q_scale = match index {
+            1..=128 => i32::from(index),
+            129..=224 => 128 + 4 * (i32::from(index) - 128),
+            _ => return Err("reserved ProRes quantization index"),
+        };
+        let y_size = word(2)?;
+        let cb_size = word(4)?;
+        let cr_size = if header.alpha != 0 {
+            word(6)?
+        } else {
+            slice
+                .len()
+                .checked_sub(header_size + y_size + cb_size)
+                .ok_or("short ProRes slice")?
+        };
+        let part =
+            |from: usize, size: usize| slice.get(from..from + size).ok_or("short ProRes slice");
+        Ok(Parts {
+            q_scale,
+            coefficients: [
+                part(header_size, y_size)?,
+                part(header_size + y_size, cb_size)?,
+                part(header_size + y_size + cb_size, cr_size)?,
+            ],
+            alpha: slice
+                .get(header_size + y_size + cb_size + cr_size..)
+                .unwrap_or_default(),
+        })
+    }
+}
+
 fn decode_slice(
     slice: &[u8],
     header: &Header,
@@ -319,93 +407,41 @@ fn decode_slice(
     band: &mut Band<'_>,
     s: &mut Scratch,
 ) -> Result<(), Bad> {
-    let byte = |at: usize| slice.get(at).copied().ok_or("short ProRes slice header");
-    let word =
-        |at: usize| Ok::<_, Bad>(usize::from(u16::from_be_bytes([byte(at)?, byte(at + 1)?])));
-    let header_size = usize::from(byte(0)? >> 3);
-    let index = byte(1)?;
-    let q_scale = match index {
-        1..=128 => i32::from(index),
-        129..=224 => 128 + 4 * (i32::from(index) - 128),
-        _ => return Err("reserved ProRes quantization index"),
-    };
-    let y_size = word(2)?;
-    let cb_size = word(4)?;
-    let cr_size = if header.alpha != 0 {
-        word(6)?
+    let parts = Parts::of(slice, header)?;
+    if header.alpha != 0 {
+        s.alpha.clear();
+        s.alpha.resize(16 * mbs * rows, 0);
+        alpha(parts.alpha, header.alpha, &mut s.alpha);
+    }
+    let whole = Place { mb_x, mbs, rows };
+    if let Band::Half(band, covers) = band {
+        return halve(&parts, header, whole, colors, *covers, band, s);
+    }
+    let covers = matches!(band, Band::Rgba(_, true));
+    let clear = if covers {
+        clear_macroblocks(&s.alpha, mbs)
     } else {
-        slice
-            .len()
-            .checked_sub(header_size + y_size + cb_size)
-            .ok_or("short ProRes slice")?
+        0
     };
-    let part = |from: usize, size: usize| slice.get(from..from + size).ok_or("short ProRes slice");
-    let y_data = part(header_size, y_size)?;
-    let cb_data = part(header_size + y_size, cb_size)?;
-    let cr_data = part(header_size + y_size + cb_size, cr_size)?;
-    let chroma_blocks = if header.chroma444 { 4 } else { 2 };
+    if clear.count_ones() as usize == mbs {
+        if let Band::Rgba(band, _) = band {
+            blacken(band, header.width, whole);
+        }
+        return Ok(());
+    }
+    let Scratch {
+        blocks, ac, planes, ..
+    } = s;
+    reconstruct(&parts, header, (mbs, clear), 8, blocks, ac, planes)?;
     let luma_width = 16 * mbs;
     let chroma_width = if header.chroma444 {
         luma_width
     } else {
         8 * mbs
     };
-    for (plane, (data, blocks, weights)) in [
-        (y_data, 4, &header.luma_weights),
-        (cb_data, chroma_blocks, &header.chroma_weights),
-        (cr_data, chroma_blocks, &header.chroma_weights),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let n = blocks * mbs;
-        s.blocks.clear();
-        s.blocks.resize(n, [0.0; 64]);
-        s.ac.clear();
-        s.ac.resize(n, false);
-        let scale = scales(weights, q_scale);
-        coefficients(
-            data,
-            header.interlace != 0,
-            &scale,
-            &mut s.blocks,
-            &mut s.ac,
-        )?;
-        let width = if plane == 0 { luma_width } else { chroma_width };
-        let samples = &mut s.planes[plane];
-        samples.resize(width * 16, 0.0);
-        for (k, (block, &ac)) in s.blocks.iter_mut().zip(&s.ac).enumerate() {
-            // Block k: macroblock k / blocks, block k % blocks (Figures 6–8).
-            let (m, b) = (k / blocks, k % blocks);
-            let (bx, by) = match (plane, blocks) {
-                (0, _) => (16 * m + 8 * (b & 1), 8 * (b >> 1)),
-                (_, 2) => (8 * m, 8 * b),
-                _ => (16 * m + 8 * (b >> 1), 8 * (b & 1)),
-            };
-            let out = &mut samples[by * width + bx..];
-            if ac {
-                idct(block, out, width);
-            } else {
-                for row in out.chunks_mut(width).take(8) {
-                    row[..8].fill(block[0]);
-                }
-            }
-        }
-    }
-    if header.alpha != 0 {
-        let from = header_size + y_size + cb_size + cr_size;
-        let values = luma_width * rows;
-        s.alpha.clear();
-        s.alpha.resize(values, 0);
-        alpha(
-            slice.get(from..).unwrap_or_default(),
-            header.alpha,
-            &mut s.alpha,
-        );
-    }
     // Into the band, the excess columns dropped.
     let band = match band {
-        Band::Rgba(band) => band,
+        Band::Rgba(band, _) | Band::Half(band, _) => band,
         Band::Planes(bands) => {
             for (plane, band) in bands.iter_mut().enumerate() {
                 let (width, per_mb) = match (plane, header.chroma444) {
@@ -448,19 +484,206 @@ fn decode_slice(
             }
         }
         let values = y * luma_width..(y + 1) * luma_width;
-        match header.alpha {
-            0 => {}
-            1 => {
-                for (a, &value) in alpha.iter_mut().zip(&s.alpha[values.clone()]) {
-                    *a = value * 257;
-                }
-            }
-            _ => alpha[..luma_width].copy_from_slice(&s.alpha[values.clone()]),
+        if header.alpha != 0 {
+            alpha[..luma_width].copy_from_slice(&s.alpha[values.clone()]);
         }
         let row = &mut band[y * stride + x0 * 8..y * stride + (x0 + columns) * 8];
         colors.convert(&luma[values], &u, &v, &alpha, row);
     }
     Ok(())
+}
+
+/// The macroblocks (a bit each) whose `alpha` is 0 everywhere.
+fn clear_macroblocks(alpha: &[u16], mbs: usize) -> u8 {
+    let mut seen = [0_u16; 8];
+    for row in alpha.chunks_exact(16 * mbs) {
+        for (seen, values) in seen.iter_mut().zip(row.as_chunks::<16>().0) {
+            *seen |= values.iter().fold(0, |all, &a| all | a);
+        }
+    }
+    (0..mbs).fold(0, |clear, m| clear | u8::from(seen[m] == 0) << m)
+}
+
+/// The pixels of a slice in rows `width` pixels wide: transparent black.
+fn blacken(band: &mut [u8], width: usize, Place { mb_x, mbs, rows }: Place) {
+    let columns = 16 * mb_x..(16 * (mb_x + mbs)).min(width);
+    for row in band.chunks_exact_mut(width * 8).take(rows) {
+        row[columns.start * 8..columns.end * 8].fill(0);
+    }
+}
+
+/// The samples of a slice into `planes`: `side` (8 or, at half size, 4) by each block.
+/// Those of `clear` macroblocks (a bit each) are not looked at: 0.
+fn reconstruct(
+    parts: &Parts<'_>,
+    header: &Header,
+    (mbs, clear): (usize, u8),
+    side: usize,
+    out: &mut Vec<Block>,
+    ac: &mut Vec<bool>,
+    planes: &mut [Vec<f32>; 3],
+) -> Result<(), Bad> {
+    let chroma_blocks = if header.chroma444 { 4 } else { 2 };
+    for (plane, data) in parts.coefficients.into_iter().enumerate() {
+        let (blocks, weights) = match plane {
+            0 => (4, &header.luma_weights),
+            _ => (chroma_blocks, &header.chroma_weights),
+        };
+        let n = blocks * mbs;
+        out.clear();
+        out.resize(n, [0.0; 64]);
+        ac.clear();
+        ac.resize(n, false);
+        let scale = scales(weights, parts.q_scale);
+        coefficients(data, header.interlace != 0, &scale, out, ac)?;
+        let width = blocks / 2 * side * mbs;
+        let samples = &mut planes[plane];
+        samples.resize(width * 2 * side, 0.0);
+        for (k, (block, &ac)) in out.iter().zip(&*ac).enumerate() {
+            // Block k: macroblock k / blocks, block k % blocks (Figures 6–8).
+            let (m, b) = (k / blocks, k % blocks);
+            let (bx, by) = match (plane, blocks) {
+                (0, _) => (2 * m + (b & 1), b >> 1),
+                (_, 2) => (m, b),
+                _ => (2 * m + (b >> 1), b & 1),
+            };
+            let to = &mut samples[(by * width + bx) * side..];
+            let hidden = clear >> m & 1 == 1;
+            if ac && !hidden {
+                match side {
+                    8 => idct(block, to, width),
+                    _ => idct_half(block, to, width),
+                }
+            } else {
+                let value = if hidden { 0.0 } else { block[0] };
+                for row in to.chunks_mut(width).take(side) {
+                    row[..side].fill(value);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A slice of a frame with full chroma at half its size ([`Wish::half`]) into `band`.
+/// The transform goes to half the size directly: that is exactly the mean of each four
+/// samples. The mean of four colours by their alpha is only the same as long as the
+/// alpha is, so a slice that has it otherwise is decoded whole.
+fn halve(
+    parts: &Parts<'_>,
+    header: &Header,
+    Place { mb_x, mbs, rows }: Place,
+    colors: &Colors,
+    covers: bool,
+    band: &mut [u8],
+    s: &mut Scratch,
+) -> Result<(), Bad> {
+    /// Four alpha values are the same up to here: a 64th of the whole. The colour is
+    /// wrong by less than a 256th then even if black and white pixels were next to
+    /// each other.
+    const SAME: u16 = 1 << 10;
+    let (width, wide) = (header.width / 2, 8 * mbs);
+    let columns = width.saturating_sub(8 * mb_x).min(wide);
+    let stride = width * 8;
+    let mut means = [[u16::MAX; WIDEST]; 8];
+    let mut clear = 0;
+    let mut same = true;
+    if header.alpha != 0 {
+        clear = clear_macroblocks(&s.alpha, mbs);
+        if !covers {
+            clear = 0;
+        } else if clear.count_ones() as usize == mbs {
+            for row in band.chunks_exact_mut(stride).take(rows / 2) {
+                row[mb_x * 64..][..columns * 8].fill(0);
+            }
+            return Ok(());
+        }
+        let mut most = 0;
+        for (means, two) in means.iter_mut().zip(s.alpha.chunks_exact(32 * mbs)) {
+            let (upper, lower) = two.split_at(16 * mbs);
+            let pairs = upper
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .zip(lower.as_chunks::<2>().0);
+            for (mean, (&[a, b], &[c, d])) in means.iter_mut().zip(pairs) {
+                most = most.max(a.max(b).max(c.max(d)) - a.min(b).min(c.min(d)));
+                *mean =
+                    ((u32::from(a) + u32::from(b) + u32::from(c) + u32::from(d) + 2) / 4) as u16;
+            }
+        }
+        same = !covers || most <= SAME;
+    }
+    let Scratch {
+        blocks,
+        ac,
+        planes,
+        alpha,
+    } = s;
+    let row_of = |plane: &[f32], y: usize, wide: usize| {
+        let mut row = [0.0; WIDEST];
+        row[..wide].copy_from_slice(&plane[y * wide..][..wide]);
+        row
+    };
+    let side = if same { 4 } else { 8 };
+    reconstruct(parts, header, (mbs, clear), side, blocks, ac, planes)?;
+    let [luma, cb, cr] = &*planes;
+    for (y, row) in band.chunks_exact_mut(stride).take(rows / 2).enumerate() {
+        let row = &mut row[mb_x * 64..][..columns * 8];
+        if same {
+            let (u, v) = (row_of(cb, y, wide), row_of(cr, y, wide));
+            colors.convert(&luma[y * wide..][..wide], &u, &v, &means[y], row);
+            continue;
+        }
+        let wide = 2 * wide;
+        let mut two = [[0_u8; WIDEST * 8]; 2];
+        for (i, whole) in two.iter_mut().enumerate() {
+            let y = 2 * y + i;
+            let values = &alpha[y * wide..][..wide];
+            let mut alpha = [0; WIDEST];
+            alpha[..wide].copy_from_slice(values);
+            let (u, v) = (row_of(cb, y, wide), row_of(cr, y, wide));
+            colors.convert(&luma[y * wide..][..wide], &u, &v, &alpha, whole);
+        }
+        let pairs = two[0]
+            .as_chunks::<16>()
+            .0
+            .iter()
+            .zip(two[1].as_chunks::<16>().0);
+        for ((out, &mean), (upper, lower)) in row
+            .as_chunks_mut::<8>()
+            .0
+            .iter_mut()
+            .zip(&means[y])
+            .zip(pairs)
+        {
+            *out = by_alpha(upper, lower, mean);
+        }
+    }
+    Ok(())
+}
+
+/// The mean colour of two pixels and the two below, by their alpha; `alpha` is the mean
+/// of that.
+fn by_alpha(upper: &[u8; 16], lower: &[u8; 16], alpha: u16) -> [u8; 8] {
+    let mut sums = [0.0_f32; 4];
+    for pixel in [upper, lower]
+        .into_iter()
+        .flat_map(|row| row.as_chunks::<8>().0)
+    {
+        let [r, g, b, a] = u64_channels(u64::from_ne_bytes(*pixel));
+        for (sum, c) in sums.iter_mut().zip([r * a, g * a, b * a, a]) {
+            *sum += c;
+        }
+    }
+    let [r, g, b, a] = sums;
+    let whole = |sum: f32| (sum / a.max(1.0) + 0.5) as u16 as u64;
+    let pixel = whole(r) | whole(g) << 16 | whole(b) << 32 | u64::from(alpha) << 48;
+    pixel.to_ne_bytes()
+}
+
+fn u64_channels(pixel: u64) -> [f32; 4] {
+    std::array::from_fn(|i| f32::from((pixel >> (16 * i)) as u16))
 }
 
 /// Reconstructed samples as 16-bit code values, (v + 256) / 512 of 65536.
@@ -782,13 +1005,13 @@ fn coefficients(
     Ok(())
 }
 
-/// scanned_alpha(): the slice's raster-scanned alpha values.
+/// scanned_alpha(): the slice's raster-scanned alpha values, 16 bits deep.
 fn alpha(data: &[u8], kind: u8, out: &mut [u16]) {
     let mut bits = Bits { data, pos: 0 };
-    let (mask, small, escape) = if kind == 1 {
-        (0xff, 3, 8)
+    let (mask, small, escape, deep) = if kind == 1 {
+        (0xff, 3, 8, 257)
     } else {
-        (0xffff, 6, 16)
+        (0xffff, 6, 16, 1)
     };
     let mut previous = -1_i32;
     let mut n = 0;
@@ -815,7 +1038,7 @@ fn alpha(data: &[u8], kind: u8, out: &mut [u16]) {
         };
         // Some encoders go on below the picture, to the macroblock's end.
         let end = (n + run).min(out.len());
-        out[n..end].fill(value as u16);
+        out[n..end].fill(value as u16 * deep);
         n = end;
     }
 }
@@ -881,6 +1104,38 @@ fn idct(block: &Block, out: &mut [f32], width: usize) {
     }
 }
 
+/// [`idct`] at half the size, into the first 4 columns of the first 4 rows of `out`: the
+/// means of each 2 × 2 of its samples. Those have half as many frequencies: 8 − k looks
+/// like k in them, but for the sign, and nothing is left of 4. ([`scales`]'s factors,
+/// cos(k π / 16) · √2, are just what taking the mean leaves of each.)
+fn idct_half(block: &Block, out: &mut [f32], width: usize) {
+    // cos(π / 8), cos(π / 4), cos(3 π / 8).
+    const C: [f32; 3] = [0.923_879_5, std::f32::consts::FRAC_1_SQRT_2, 0.382_683_43];
+    let pass = |r: [[f32; 4]; 4]| -> [[f32; 4]; 4] {
+        let mut out = [[0.0; 4]; 4];
+        for x in 0..4 {
+            let even = r[2][x] * C[1];
+            let (e0, e1) = (r[0][x] + even, r[0][x] - even);
+            let o0 = r[1][x] * C[0] + r[3][x] * C[2];
+            let o1 = r[1][x] * C[2] - r[3][x] * C[0];
+            (out[0][x], out[1][x], out[2][x], out[3][x]) = (e0 + o0, e1 + o1, e1 - o1, e0 - o0);
+        }
+        out
+    };
+    let from = block.as_chunks::<8>().0;
+    let folded: [[f32; 8]; 4] = std::array::from_fn(|u| match u {
+        0 => from[0],
+        _ => std::array::from_fn(|v| from[u][v] - from[8 - u][v]),
+    });
+    let columns = pass(folded.map(|r| [r[0], r[1] - r[7], r[2] - r[6], r[3] - r[5]]));
+    let rows = pass(std::array::from_fn(|y| {
+        std::array::from_fn(|x| columns[x][y])
+    }));
+    for (row, r) in out.chunks_mut(width).zip(&rows) {
+        row[..4].copy_from_slice(r);
+    }
+}
+
 /// One red frame from ffmpeg: color=red:s=16x16, prores_ks profile 4,
 /// -quant_mat default -pix_fmt yuva444p10le -f rawvideo.
 #[cfg(test)]
@@ -907,7 +1162,7 @@ mod tests {
         ] {
             frame[24] = matrix;
             let mut rgba = [0; 16 * 16 * 8];
-            decode(&frame, &mut rgba, 1).unwrap();
+            decode(&frame, &mut rgba, 1, Wish::default()).unwrap();
             let pixel = [0, 2, 4, 6].map(|i| {
                 let value = u16::from_ne_bytes([rgba[i], rgba[i + 1]]);
                 ((u32::from(value) + 128) / 257) as u8
@@ -967,6 +1222,21 @@ mod tests {
     }
 
     #[test]
+    fn half_the_size_is_the_mean_of_each_four_samples() {
+        let block: Block = std::array::from_fn(|at| ((at * 37 + 11) % 64) as f32 - 31.0);
+        let scale = scales(&[8; 64], 1);
+        let whole: Block = std::array::from_fn(|at| block[at] * scale[at]);
+        let (mut all, mut half) = ([0.0; 64], [0.0; 16]);
+        idct(&whole, &mut all, 8);
+        idct_half(&whole, &mut half, 4);
+        for (i, half) in half.into_iter().enumerate() {
+            let at = i / 4 * 16 + i % 4 * 2;
+            let mean = (all[at] + all[at + 1] + all[at + 8] + all[at + 9]) / 4.0;
+            assert!((mean - half).abs() < 1e-3, "{i}: {mean} {half}");
+        }
+    }
+
+    #[test]
     fn golomb_codes() {
         // EXP_GOLOMB_CODE(0): 1 → 0, 010 → 1, 011 → 2, 00100 → 3.
         let mut bits = Bits {
@@ -1007,10 +1277,10 @@ mod tests {
             .collect();
         let mut out = [0_u16; 3];
         alpha(&bytes, 1, &mut out);
-        assert_eq!(out, [254, 254, 255]);
+        assert_eq!(out, [254 * 257, 254 * 257, 65535]);
         // The picture ends within a run.
         let mut out = [0_u16; 1];
         alpha(&bytes, 1, &mut out);
-        assert_eq!(out, [254]);
+        assert_eq!(out, [254 * 257]);
     }
 }

@@ -43,7 +43,7 @@ struct Picture {
     helpers: AtomicUsize,
     /// The most it had at once.
     peak: AtomicUsize,
-    /// It got what there was when it began ([`FIRST`]).
+    /// It got what there was when it began ([`measured`]).
     settled: AtomicBool,
 }
 
@@ -52,10 +52,19 @@ struct Pictures(Mutex<Vec<Arc<Picture>>>);
 
 static PICTURES: Pictures = Pictures(Mutex::new(Vec::new()));
 
-/// `BAE_DECODE_SHARE=first`, for measurements only: who comes first keeps all the
-/// threads, as before 0.2.4.
-static FIRST: LazyLock<bool> =
-    LazyLock::new(|| std::env::var_os("BAE_DECODE_SHARE").is_some_and(|v| v == "first"));
+/// `BAE_DECODE_SHARE`, for measurements only: with `first` it is as before 0.2.4, who
+/// comes first keeps all the threads; with `whole` only frames at Half are, decoded in
+/// full size first.
+fn measured(before: &str) -> bool {
+    static SET: LazyLock<String> =
+        LazyLock::new(|| std::env::var("BAE_DECODE_SHARE").unwrap_or_default());
+    *SET == before
+}
+
+/// Whether frames are decoded as before 0.2.4, everything in full size.
+pub(crate) fn whole_frames() -> bool {
+    measured("first") || measured("whole")
+}
 
 /// How many helpers each of the pictures gets of `cores`, by how soon it is shown (in
 /// frames) and how many it can use.
@@ -110,7 +119,7 @@ impl Turn {
     /// Helpers it should have now, and whether there is a core for one more.
     fn share(&self, pictures: &[Arc<Picture>]) -> (usize, bool) {
         let busy: usize = pictures.iter().map(|p| p.helpers.load(Relaxed)).sum();
-        if *FIRST {
+        if measured("first") {
             let settled = self.picture.settled.load(Relaxed);
             return (self.picture.most, busy < self.cores && !settled);
         }
@@ -146,7 +155,7 @@ impl Turn {
     /// Whether a helper is to stop, for another picture: it counts as ended then.
     pub(crate) fn leaves(&self) -> bool {
         let pictures = self.pictures.0.lock();
-        if pictures.len() == 1 || *FIRST {
+        if pictures.len() == 1 || measured("first") {
             return false;
         }
         let leaves = self.picture.helpers.load(Relaxed) > self.share(&pictures).0;

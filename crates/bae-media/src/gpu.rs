@@ -288,6 +288,16 @@ impl AlphaPass {
     }
 }
 
+/// For a source with `source` alpha: whether nobody sees the colours of transparent pixels
+/// in what `request` gets, and whether that is made of the means of the source's pixels
+/// just the same (by their alpha, if the first).
+pub(crate) fn alpha_in(request: &FrameRequest, source: AlphaMode) -> (bool, bool) {
+    let (pass, _) = AlphaPass::new(request, request.alpha_override.unwrap_or(source));
+    let plain = pass.invert == 0 && pass.matte[3] == 0.0;
+    let covers = plain && pass.op == AlphaOp::Premultiply;
+    (covers, plain && pass.op != AlphaOp::Unpremultiply)
+}
+
 /// Where `frame` has anything ([`CpuFrame::ink`]) once it is as `request` wants it, if
 /// what is transparent in it is so then.
 pub(crate) fn ink_of(frame: &CpuFrame, request: &FrameRequest) -> Option<[u32; 4]> {
