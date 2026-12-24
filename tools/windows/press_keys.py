@@ -359,7 +359,7 @@ def main():
     os.makedirs(out, exist_ok=True)
     bae = Bae(os.path.abspath(a.exe), out)
     until(bae.endpoint, 60, "endpoint")
-    time.sleep(6)
+    bae.prepared()
     bae.front()
     keyboard, foci = "pinyin" if a.ime else "us", (a.focus or ("timeline" if a.often else "timeline,composition")).split(",")
     if not layout(bae.window, a.ime):
