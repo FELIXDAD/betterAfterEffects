@@ -3412,6 +3412,10 @@ fn every_comp_and_layer_setting_exports_without_a_report() {
                 "track_matte_layer",
                 "name",
                 "locked",
+                // AE's scripts cannot choose a model's animation (its files can, `aep/write.rs`):
+                // this way to AE says so.
+                "model:clip",
+                "model:after_end",
             ];
             if (!d.kinds.is_empty() && !d.kinds.contains(kind))
                 || d.animatable
