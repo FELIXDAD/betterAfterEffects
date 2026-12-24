@@ -1,4 +1,5 @@
 pub(crate) mod aliases;
+mod profiles;
 use crate::{Registry, effects};
 pub(crate) fn register(registry: &mut Registry) {
     super::packages(

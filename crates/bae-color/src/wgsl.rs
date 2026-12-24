@@ -562,6 +562,14 @@ fn curve_fn(name: &str, tf: TransferFunction, decode: bool) -> String {
         (T::Gamma(_), _) => format!(
             "fn {name}(v: vec3<f32>, e: f32) -> vec3<f32> {{\n    return sign(v) * pow(abs(v), vec3<f32>(e));\n}}\n"
         ),
+        (T::Romm, true) => mirrored(format!(
+            "    let r = select(pow(a, vec3<f32>(1.8)), a / 16.0, a < {});\n",
+            v3(16.0 * k::ROMM_CUT)
+        )),
+        (T::Romm, false) => mirrored(format!(
+            "    let r = select(pow(a, vec3<f32>(1.0 / 1.8)), a * 16.0, a < {});\n",
+            v3(k::ROMM_CUT)
+        )),
         (T::Pq, true) => mirrored(format!(
             "    let e = pow(a, vec3<f32>({inv_m2}));\n    let r = pow(max(e - {c1}, vec3<f32>(0.0)) / max({c2} - {c3} * e, vec3<f32>(1e-6)), vec3<f32>({inv_m1})) * {scale};\n",
             inv_m2 = l(1.0 / k::PQ_M2),

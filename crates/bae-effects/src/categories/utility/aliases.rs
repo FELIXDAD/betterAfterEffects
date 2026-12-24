@@ -136,15 +136,29 @@ pub(crate) fn cineon_converter() -> Builtin {
     effect
 }
 
+/// The menu `profiles`: those BAE cannot have say so.
+fn noted(profiles: &[&str]) -> Vec<String> {
+    let note = |p: &&str| match super::profiles::is_measured(p) {
+        true => format!("{p} (not available)"),
+        false => (*p).to_owned(),
+    };
+    profiles.iter().map(note).collect()
+}
+
+fn texts(all: &[String]) -> Vec<&str> {
+    all.iter().map(String::as_str).collect()
+}
+
 fn color_profile_converter() -> Builtin {
     let mut b = DefBuilder::new(
         "ADBE ProfileToProfile",
         "Color Profile Converter",
         "Utility",
     );
-    b = b.popup(1, "Input Profile", "输入配置文件", 1, INPUT_PROFILES);
+    let (inputs, outputs) = (noted(INPUT_PROFILES), noted(OUTPUT_PROFILES));
+    b = b.popup(1, "Input Profile", "输入配置文件", 1, &texts(&inputs));
     b = b.checkbox(2, "Linearize Input Profile", "线性化输入配置文件", false);
-    b = b.popup(3, "Output Profile", "输出配置文件", 1, OUTPUT_PROFILES);
+    b = b.popup(3, "Output Profile", "输出配置文件", 1, &texts(&outputs));
     b = b.checkbox(4, "Linearize Output Profile", "线性化输出配置文件", false);
     b = b.popup(
         5,
@@ -181,6 +195,9 @@ fn color_profile_converter() -> Builtin {
                 match *v {
                     "Project Working Space" => "项目工作空间",
                     "Embedded" => "嵌入",
+                    other if super::profiles::is_measured(other) => {
+                        return format!("{other}（不可用）");
+                    }
                     other => other,
                 }
                 .to_owned()
@@ -195,6 +212,9 @@ fn color_profile_converter() -> Builtin {
                 match *v {
                     "Project Working Space" => "项目工作空间",
                     "Embedded" => "嵌入",
+                    other if super::profiles::is_measured(other) => {
+                        return format!("{other}（不可用）");
+                    }
                     other => other,
                 }
                 .to_owned()
@@ -554,6 +574,13 @@ const OUTPUT_PROFILES: &[&str] = &[
     "Embedded",
 ];
 
+/// Every profile of both menus.
+#[cfg(test)]
+pub(super) fn every_profile() -> impl Iterator<Item = &'static str> {
+    let all = INPUT_PROFILES.iter().chain(OUTPUT_PROFILES).copied();
+    all.filter(|p| *p != "(-")
+}
+
 // Cineon controls describe an OCIO LogAffineTransform. Code values are in
 // 10-bit film density units; the black and white points anchor the linear side.
 pub(crate) fn profile_processor(
@@ -599,6 +626,8 @@ pub(crate) fn profile_processor(
             b::REC2100_PQ
         } else if label == "Rec.2100 HLG W1000" {
             b::REC2100_HLG
+        } else if let Some(space) = super::profiles::space(label, linear) {
+            return Ok(space);
         } else {
             return Err(ColorError::Unsupported(format!("ICC profile: {label}")));
         };

@@ -40,6 +40,8 @@ pub enum TransferFunction {
     /// Pure power law `linear = encoded^γ` (γ = 2.2, 2.4 = BT.1886 with zero
     /// black, 1.8, Adobe RGB's 563/256 …).
     Gamma(f64),
+    /// ROMM RGB (ISO 22028-2): γ = 1.8 with a straight toe.
+    Romm,
     /// SMPTE ST 2084 perceptual quantizer (linear 1.0 = 100 cd/m²).
     Pq,
     /// ARIB STD-B67 / BT.2100 hybrid log-gamma OETF.
@@ -80,6 +82,9 @@ pub(crate) mod k {
 
     pub const REC709_A: f64 = 1.099_296_826_809_44;
     pub const REC709_B: f64 = 0.018_053_968_510_807;
+
+    /// Linear light below which ROMM's curve is straight, 16 times as steep.
+    pub const ROMM_CUT: f64 = 0.001_953_125;
 
     pub const PQ_M1: f64 = 2610.0 / 16384.0;
     pub const PQ_M2: f64 = 2523.0 / 4096.0 * 128.0;
@@ -151,13 +156,14 @@ fn mirror(v: f64, f: impl Fn(f64) -> f64) -> f64 {
 
 impl TransferFunction {
     /// Every parameterless curve plus the common gammas (tests, UI lists).
-    pub const ALL: [TransferFunction; 15] = [
+    pub const ALL: [TransferFunction; 16] = [
         TransferFunction::Linear,
         TransferFunction::Srgb,
         TransferFunction::Rec709,
         TransferFunction::Gamma(2.2),
         TransferFunction::Gamma(2.4),
         TransferFunction::Gamma(1.8),
+        TransferFunction::Romm,
         TransferFunction::Pq,
         TransferFunction::Hlg,
         TransferFunction::AcesCc,
@@ -176,6 +182,7 @@ impl TransferFunction {
             TransferFunction::Srgb => "srgb",
             TransferFunction::Rec709 => "rec709",
             TransferFunction::Gamma(_) => "gamma",
+            TransferFunction::Romm => "romm",
             TransferFunction::Pq => "pq",
             TransferFunction::Hlg => "hlg",
             TransferFunction::AcesCc => "acescc",
@@ -263,6 +270,13 @@ impl TransferFunction {
                 }
             }),
             TransferFunction::Gamma(g) => mirror(v, |v| v.powf(g)),
+            TransferFunction::Romm => mirror(v, |v| {
+                if v < 16.0 * ROMM_CUT {
+                    v / 16.0
+                } else {
+                    v.powf(1.8)
+                }
+            }),
             TransferFunction::Pq => mirror(v, |v| {
                 let e = v.powf(1.0 / PQ_M2);
                 // The denominator reaches 0 at code value ≈ 1.99 (beyond 10000
@@ -355,6 +369,13 @@ impl TransferFunction {
                 }
             }),
             TransferFunction::Gamma(g) => mirror(l, |l| l.powf(1.0 / g)),
+            TransferFunction::Romm => mirror(l, |l| {
+                if l < ROMM_CUT {
+                    l * 16.0
+                } else {
+                    l.powf(1.0 / 1.8)
+                }
+            }),
             TransferFunction::Pq => mirror(l, |l| {
                 let y = (l / PQ_SCALE).powf(PQ_M1);
                 ((PQ_C1 + PQ_C2 * y) / (1.0 + PQ_C3 * y)).powf(PQ_M2)
