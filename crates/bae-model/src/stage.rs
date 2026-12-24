@@ -680,6 +680,7 @@ impl Stage {
             claimed: FxHashSet::default(),
             notes: Vec::new(),
             inverse: Vec::new(),
+            restored_whole: FxHashSet::default(),
             changes: Vec::new(),
             touched: Vec::new(),
             guard,
@@ -1064,6 +1065,10 @@ pub struct Transaction<'s> {
     stage: &'s mut Stage,
     target: SublayerId,
     inverse: Vec<(SublayerId, Revert)>,
+    /// The attributes `inverse` puts back whole, as they were before the step: whatever the
+    /// step does to one of them after that needs no going back of its own. (Only since prims
+    /// were last made, moved or taken away: `inverse` finds them by where they are.)
+    restored_whole: FxHashSet<(SublayerId, PrimPath, String)>,
     changes: Vec<Change>,
     touched: Vec<SublayerId>,
     guard: Option<&'s dyn Fn(&SublayerId) -> bool>,
@@ -1748,7 +1753,30 @@ impl Transaction<'_> {
             .ok_or_else(|| ModelError::UnknownSublayer(sublayer.clone()))?;
         let (revert, changes) = layer.apply_edit(&op)?;
         self.stage.note_change(&changes);
-        self.inverse.push((sublayer.clone(), revert));
+        let whole = match &op {
+            Op::SetValue { path, attr, .. }
+            | Op::SetExpression { path, attr, .. }
+            | Op::SetKeyframe { path, attr, .. }
+            | Op::RemoveKeyframe { path, attr, .. }
+            | Op::SetAttr { path, attr, .. } => {
+                Some((sublayer.clone(), path.clone(), attr.clone()))
+            }
+            _ => {
+                self.restored_whole.clear();
+                None
+            }
+        };
+        // (A script that sets 400 keyframes had the 399 states between them, each with all
+        // keyframes, in its undo step.)
+        if !whole
+            .as_ref()
+            .is_some_and(|w| self.restored_whole.contains(w))
+        {
+            self.inverse.push((sublayer.clone(), revert));
+            if let Some(whole) = whole.filter(|_| matches!(op, Op::SetAttr { .. })) {
+                self.restored_whole.insert(whole);
+            }
+        }
         self.changes.extend(changes);
         if !self.touched.contains(sublayer) {
             self.touched.push(sublayer.clone());
