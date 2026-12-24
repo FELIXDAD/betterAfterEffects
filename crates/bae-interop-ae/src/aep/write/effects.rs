@@ -9,7 +9,7 @@
 //! defaults. Like AE, only the parameters that are set get a stream (and
 //! the group and button rows, always); AE takes the others' defaults.
 
-use super::super::{Fields, paint, puppet, shown};
+use super::super::{Fields, paint, profiles, puppet, shown};
 use super::ae_params::{AE_PARAMS, KINDS};
 use super::definitions::{Definition, Definitions};
 use super::streams::mask_id;
@@ -774,6 +774,19 @@ impl Chunks {
             return Err(format_error(format!("effect {mn}: {:?}", Problem::Layout)));
         }
         let Definition { def, part } = definition;
+        // Its data has the chosen profiles; its menus say nothing.
+        let chosen = def.as_deref().map_or(&[][..], |d| &d.params);
+        let chosen = (chosen.iter())
+            .filter(|p| profiles::choice(&effect.spec.attrs, mn, p).is_some())
+            .map(|p| p.id);
+        let mut plain = std::borrow::Cow::Borrowed(effect);
+        for id in chosen.collect::<Vec<_>>() {
+            let nothing = AttrSpec::with_value(Value::Int(0));
+            let attrs = &mut plain.to_mut().spec.attrs;
+            attrs.insert(bae_model::effect::param_attr(id).into(), nothing);
+        }
+        let state = (def.as_deref()).and_then(|d| profiles::data(mn, &effect.spec.attrs, d));
+        let effect = &*plain;
         let mut params = plan(effect, mn, def.as_deref())
             .map_err(|e| format_error(format!("effect {mn}: {e:?}")))?;
         let data = (def.as_deref()).and_then(|def| shown::data(mn, &effect.spec, def));
@@ -946,7 +959,7 @@ impl Chunks {
         stream.list(b"parT", part.map_or(table, |p| Chunks(p.to_vec())));
         stream.list(b"tdgp", props.end());
         match value(effect, bae_model::effect::STATE_ATTR) {
-            Some(Value::Bytes(state)) => stream.leaf(b"sdat", state),
+            Some(Value::Bytes(kept)) => stream.leaf(b"sdat", state.as_ref().unwrap_or(kept)),
             _ => {
                 if let Some(state) = defs.new_state(mn) {
                     stream.leaf(b"sdat", &state);
