@@ -1365,7 +1365,7 @@ fn layer_styles_come_from_presets_and_switch_on_and_off() {
     assert_eq!(
         out,
         norm(json!([
-            [false, 10, "ADBE Blend Options Group", "Drop Shadow", false],
+            [false, 11, "ADBE Blend Options Group", "Drop Shadow", false],
             true,
             [true, true, 25, 0],
             [40, 1, false, 60],
