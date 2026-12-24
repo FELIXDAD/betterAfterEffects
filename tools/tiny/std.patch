@@ -1131,7 +1131,7 @@ index 2a1c305..11565e4 100644
          match Self::try_allocate_in(capacity, AllocInit::Zeroed, alloc, elem_layout) {
              Ok(res) => res,
 diff --git a/library/alloc/src/slice.rs b/library/alloc/src/slice.rs
-index 4385491..43a384b 100644
+index 4385491..7240198 100644
 --- a/library/alloc/src/slice.rs
 +++ b/library/alloc/src/slice.rs
 @@ -322,7 +322,8 @@ impl<T> [T] {
@@ -1144,7 +1144,7 @@ index 4385491..43a384b 100644
                  for i in 0..$slice.len() {
                      let mut index = indices[i].1;
                      while (index as usize) < i {
-@@ -872,7 +873,86 @@ fn stable_sort<T, F>(v: &mut [T], mut is_less: F)
+@@ -872,7 +873,111 @@ fn stable_sort<T, F>(v: &mut [T], mut is_less: F)
  where
      F: FnMut(&T, &T) -> bool,
  {
@@ -1208,19 +1208,44 @@ index 4385491..43a384b 100644
 +    if sorted == len {
 +        return;
 +    }
-+    let mut order: Vec<usize> = (0..len).collect();
-+    sort::stable::sort::<usize, _, Vec<usize>>(&mut order, &mut |&a, &b| less(at(a), at(b)));
++    if len > u32::MAX as usize {
++        // (Of items this small there would be more than 32 GiB; their places need more room.)
++        // SAFETY: as the caller says.
++        return unsafe { arrange::<usize>(items, len, size, less) };
++    }
++    // SAFETY: as the caller says.
++    unsafe { arrange::<u32>(items, len, size, less) }
++}
++
++/// BAE: `sort_places` with places as `I`.
++///
++/// # Safety
++/// As `sort_places`, and `len` fits an `I`.
++#[cfg(not(no_global_oom_handling))]
++unsafe fn arrange<I: Copy + TryFrom<usize> + TryInto<usize>>(
++    items: *mut u8,
++    len: usize,
++    size: usize,
++    less: &mut dyn FnMut(*const u8, *const u8) -> bool,
++) {
++    // SAFETY (here and below): places are under `len`.
++    let at = |i: usize| unsafe { items.add(i * size) };
++    let place = |i: I| i.try_into().unwrap_or_else(|_| unreachable!());
++    let mut order: Vec<I> =
++        (0..len).map(|i| I::try_from(i).unwrap_or_else(|_| unreachable!())).collect();
++    sort::stable::sort::<I, _, Vec<I>>(&mut order, &mut |&a, &b| less(at(place(a)), at(place(b))));
 +    let mut one: Vec<u8> = Vec::with_capacity(size);
 +    let one = one.as_mut_ptr();
 +    for start in 0..len {
-+        if order[start] == start {
++        if place(order[start]) == start {
 +            continue;
 +        }
 +        // Round the ring of places this one is in.
 +        unsafe { core::ptr::copy_nonoverlapping(at(start), one, size) };
 +        let mut to = start;
 +        loop {
-+            let from = core::mem::replace(&mut order[to], to);
++            let from = place(order[to]);
++            order[to] = I::try_from(to).unwrap_or_else(|_| unreachable!());
 +            if from == start {
 +                unsafe { core::ptr::copy_nonoverlapping(one, at(to), size) };
 +                break;
