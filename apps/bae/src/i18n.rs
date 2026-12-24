@@ -506,6 +506,10 @@ const ZH: &[(&str, &str)] = &[
     ),
     ("The pattern is grey.", "图案显示成了灰色。"),
     (
+        "The blending modes in the pattern reach only what is in the pattern.",
+        "图案里的混合模式只在图案里起作用，和下面的画面不混合。",
+    ),
+    (
         "The gradient mesh or freeform gradient is a single color.",
         "网格渐变或任意形状渐变只剩一种颜色。",
     ),
@@ -560,6 +564,10 @@ const ZH: &[(&str, &str)] = &[
     (
         "The variable font has its default weight and width.",
         "可变字体用的是默认的粗细和宽窄。",
+    ),
+    (
+        "The pattern on the text is black.",
+        "文字的图案变成了黑色。",
     ),
     // Status bar: plugin problems (bae-plugin notices)
     (
@@ -618,12 +626,8 @@ const ZH: &[(&str, &str)] = &[
     ("keyframes", "关键帧"),
     ("the file cannot be read again", "写出的文件读不回来"),
     (
-        "the data of the effect “{effect}” (Mesh Warp, Cryptomatte or EXtractoR)",
-        "效果“{effect}”的数据（网格变形、Cryptomatte 或 EXtractoR）",
-    ),
-    (
-        "a parameter of the effect “{effect}”",
-        "效果“{effect}”的一个参数",
+        "“{parameter}” of the effect “{effect}”",
+        "效果“{effect}”的“{parameter}”",
     ),
     (
         "a working gamma other than 2.2 and 2.4",
@@ -658,6 +662,10 @@ const ZH: &[(&str, &str)] = &[
     (
         "the effect “{effect}”, which BAE does not know yet",
         "BAE 还不认识的效果“{effect}”",
+    ),
+    (
+        "the effect “{effect}” (After Effects keeps it in a form BAE cannot write yet)",
+        "效果“{effect}”（AE 存它的方式 BAE 还写不了）",
     ),
     (
         "the effect “{effect}” (its plug-in is not on this computer, so its parameters cannot be saved)",

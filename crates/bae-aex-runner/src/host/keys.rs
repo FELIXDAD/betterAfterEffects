@@ -4,8 +4,11 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use after_effects_sys as ae;
 use bae_aex_host::ipc::{CompLayer, stream_numbers};
 use bae_aex_host::keys::{KeySet, KeysHeld, StreamKeys, each};
+
+const ORIENTATION: i32 = ae::AEGP_LayerStream_ORIENTATION as i32;
 
 /// A layer's keyframes and what BAE's curves make of them.
 #[derive(Debug, Default)]
@@ -30,10 +33,10 @@ impl Keyed {
         let i = self.streams.iter().position(|s| s.which == which)?;
         let curve = self.curves[i].get_or_init(|| {
             let s = &self.streams[i];
-            let kind = if s.spatial {
-                bae_anim::CurveKind::Spatial
-            } else {
-                bae_anim::CurveKind::PerDimension
+            let kind = match s.which {
+                ORIENTATION => bae_anim::CurveKind::Turn,
+                _ if s.spatial => bae_anim::CurveKind::Spatial,
+                _ => bae_anim::CurveKind::PerDimension,
             };
             bae_anim::Curve::new(&s.keys.iter().cloned().collect(), kind)
         });

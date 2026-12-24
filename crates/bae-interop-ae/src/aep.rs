@@ -3564,7 +3564,10 @@ impl Effects<'_> {
         let key = param_key(mn)?.1;
         let decode = |d: &[u8]| -> Option<Value> {
             match mn {
-                "ADBE Easy Levels2-0002" => {
+                "ADBE Easy Levels-0002" if !d.starts_with(&LEVELS_DATA) => {
+                    Some(Value::Bytes(d.to_vec()))
+                }
+                "ADBE Easy Levels2-0002" | "ADBE Easy Levels-0002" => {
                     levels(d).map(|b| Value::FloatList(b.into_iter().flatten().collect()))
                 }
                 "ADBE CurvesCustom-0001" => curve_points(d).map(Value::FloatList),
@@ -3625,7 +3628,11 @@ impl Effects<'_> {
             // Every channel's settings, as the 25 numbers BAE's Levels keeps
             // (they animate like AE's); the controls are set from them in
             // `shown::show`.
-            "ADBE Easy Levels2-0002" => match levels(data) {
+            // (Of the obsolete Levels only what starts as the new one's.)
+            "ADBE Easy Levels-0002" if !data.starts_with(&LEVELS_DATA) => {
+                set(spec, "param:0002", Value::Bytes(data.to_vec()));
+            }
+            "ADBE Easy Levels2-0002" | "ADBE Easy Levels-0002" => match levels(data) {
                 Some(blocks) => set(
                     spec,
                     "param:0002",
@@ -3922,6 +3929,9 @@ fn curve_points(data: &[u8]) -> Option<Vec<f64>> {
     Some(out)
 }
 
+/// What Levels' data starts with.
+const LEVELS_DATA: [u8; 4] = [0, 0x0f, 0x10, 0xa7];
+
 /// Levels' data: a header, then per channel (RGB, red, green, blue, alpha)
 /// input black, input white, gamma, output black, output white (f32).
 fn levels(data: &[u8]) -> Option<Vec<[f64; 5]>> {
@@ -4134,7 +4144,7 @@ impl LayerInfo {
         let f = Fields(list.child(b"ldta").map_or(&[][..], |c| c.data));
         let flags = LayerFlags {
             along_path: f.bit(38, 0),
-            towards: f.bit(38, 5) || f.bit(38, 6),
+            towards: f.bit(38, 5) || f.bit(38, 6) || write::light_not_aimed(f.0),
             guide: f.bit(37, 1),
             null: f.bit(38, 7),
             solo: f.bit(38, 3),

@@ -1,7 +1,9 @@
-//! Layers are worked on only where something of them can show: behind a track matte,
-//! under an adjustment layer's masks. That is a matter of speed. Random comps are the
-//! same to the last bit as with every layer worked on whole
-//! ([`RenderRequest::whole_layers`]).
+//! Layers are worked on only where something of them can show: behind a track matte, under
+//! an adjustment layer's masks, and where the comp in them has anything at all. That is a
+//! matter of speed. Random comps are the same as with every layer worked on whole
+//! ([`RenderRequest::whole_layers`]): to the last bit where layers lie on whole pixels and
+//! at 32 bits; where one is moved or scaled, and so read between its pixels, by half a
+//! level of 8 bits at most.
 
 mod common;
 
@@ -132,12 +134,31 @@ const LEFT_OUT: &[&str] = &[
     "Profile",
 ];
 
+/// What most layers have.
+const USUAL: &[&str] = &[
+    "ADBE Gaussian Blur 2",
+    "ADBE Tint",
+    "ADBE Drop Shadow",
+    "ADBE Glo2",
+    "ADBE Fill",
+    "ADBE CurvesCustom",
+    "ADBE Easy Levels2",
+    "ADBE HUE SATURATION",
+    "ADBE Exposure2",
+    "ADBE Geometry2",
+    "ADBE Ramp",
+    "ADBE Sharpen",
+    "ADBE Invert",
+];
+
 struct Scenes<'a> {
     rng: Rng,
     effects: &'a [&'static bae_effects::Builtin],
     /// Those a part of which is drawn alone: every other comp has no others.
     cut: &'a [&'static bae_effects::Builtin],
     cut_only: bool,
+    /// Every layer lies on whole texels at every resolution tried.
+    whole: bool,
     layers: u32,
 }
 
@@ -167,6 +188,11 @@ impl Scenes<'_> {
             4 => (r.within(-3.0, 3.0), DVec2::splat(r.within(0.3, 1.8)), false),
             _ => (0.0, DVec2::ONE, false),
         };
+        if self.whole {
+            // (Sizes, too: a third of the resolution, or half.)
+            let by = DVec2::new(w, h) / 2.0;
+            return DAffine2::from_translation(((at - by) / 6.0).round() * 6.0);
+        }
         let at = if whole { at.round() } else { at };
         DAffine2::from_scale_angle_translation(scale, turn, at)
             * DAffine2::from_translation(-(DVec2::new(w, h) / 2.0).round())
@@ -211,7 +237,7 @@ impl Scenes<'_> {
 
     fn comp(&mut self, path: &PrimPath, depth: u32) -> RenderComp {
         let mut comp = RenderComp::new(path.clone(), SIZE[0], SIZE[1]);
-        let blurs = self.one_in(5);
+        let blurs = !self.whole && self.one_in(5);
         if blurs {
             comp.motion_blur = Some(Arc::new(CompMotionBlur {
                 times: (0..8).map(Time::from_flicks).collect(),
@@ -229,7 +255,8 @@ impl Scenes<'_> {
             let [w, h] = size.map(|v| v as i32);
             let seed = (r.next() * 1e9) as u64;
             let color = [r.next(), r.next(), r.next(), 1.0].map(|v| v as f32);
-            let kind = self.pick(if depth < 2 { 5 } else { 4 });
+            // (Nested comps twice as often as the others.)
+            let kind = self.pick(if depth < 2 { 6 } else { 4 });
             let content = match kind {
                 0 => LayerContent::Solid {
                     color,
@@ -295,12 +322,18 @@ impl Scenes<'_> {
                 } else {
                     self.effects
                 };
-                let fx = from[self.pick(from.len())];
+                let usual = self.one_in(2);
+                let fx = if usual {
+                    common::builtin(USUAL[self.pick(USUAL.len())])
+                } else {
+                    from[self.pick(from.len())]
+                };
                 let mut params = values(fx, &mut self.rng, SIZE.map(f64::from));
                 for (_, value) in &mut params {
-                    // (A Channel Blur of 32000 pixels takes a texture of 10 GB.)
+                    // (Of a blur or an enlargement by thousands the pictures take
+                    // gigabytes.)
                     if let Value::Float(v) = value {
-                        *v %= 3000.0;
+                        *v %= 400.0;
                     }
                 }
                 layer.effects.push(bae_render::RenderEffect {
@@ -310,7 +343,7 @@ impl Scenes<'_> {
                     params,
                 });
             }
-            if !layer.adjustment && self.one_in(7) {
+            if !layer.adjustment && !self.whole && self.one_in(7) {
                 let r = &mut self.rng;
                 let turn = DMat4::from_rotation_y(r.within(-0.9, 0.9));
                 let turn = turn * DMat4::from_rotation_x(r.within(-0.9, 0.9));
@@ -375,24 +408,40 @@ fn renderer(gpu: &Arc<GpuContext>) -> Renderer {
     renderer
 }
 
-/// What of `comp` differs, in words, `None`: nothing (or it cannot be drawn: an effect
-/// without the file it needs).
+/// What of `comp` differs more than it may, in words. `None`: nothing (or it cannot be
+/// drawn: an effect without the file it needs). `exact`: not a bit.
 fn differs(
     gpu: &GpuContext,
     renderer: &mut Renderer,
     comp: &RenderComp,
     request: RenderRequest,
+    exact: bool,
 ) -> Option<String> {
     let mut draw = |whole_layers| {
         let request = RenderRequest {
             whole_layers,
             ..request
         };
-        let frame = match renderer.render_frame(comp, &request) {
-            Ok(frame) => frame,
-            Err(e) => {
-                eprintln!("left out: {e}");
-                return None;
+        // (An export waits for what is still compiled; a preview goes on without.)
+        let export = RenderRequest {
+            purpose: RenderPurpose::Final,
+            ..request
+        };
+        if request.purpose == RenderPurpose::Preview {
+            let _ = renderer.render_frame(comp, &export);
+        }
+        let mut tries = 0;
+        let frame = loop {
+            match renderer.render_frame(comp, &request) {
+                Ok(frame) if frame.incomplete && tries < 200 => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Ok(frame) => break frame,
+                Err(e) => {
+                    eprintln!("left out: {e}");
+                    return None;
+                }
             }
         };
         let mut image = frame.image.clone();
@@ -402,28 +451,38 @@ fn differs(
     };
     // What is left in a texture from before shows nowhere: every texture has rubbish in it
     // the one time and nothing the other.
+    // (`BAE_LEFT=whole`: whether the old way has the same; `none`: without rubbish.)
+    let mode = std::env::var("BAE_LEFT").unwrap_or_default();
+    let first = mode == "whole";
     let mut draw =
         |whole, rubbish| bae_render::testing::with_leftovers(gpu, rubbish, || draw(whole));
-    // (`BAE_LEFT=whole`: whether the old way has the same.)
-    let cut = std::env::var("BAE_LEFT").is_ok_and(|v| v == "whole");
-    let (a, b) = (draw(cut, true)?, draw(true, false)?);
-    // (One that is no number is as good as another.)
-    let bits = |p: &Pixels| {
-        let numbers = p.data.iter().flatten();
-        let numbers = numbers.map(|v| if v.is_nan() { f32::NAN } else { *v });
-        numbers.map(f32::to_bits).collect::<Vec<_>>()
+    let (a, b) = (draw(first, mode != "none")?, draw(true, false)?);
+    // (Where the whole one is no number, infinite times the nothing of a layer that is
+    // not worked on now, whatever is there instead is as good.)
+    let values = || {
+        let all = a.data.iter().flatten().zip(b.data.iter().flatten());
+        all.filter(|(_, whole)| !whole.is_nan())
     };
-    let n = bits(&a)
-        .iter()
-        .zip(bits(&b))
-        .filter(|(a, b)| *a != b)
-        .count();
-    let (most, at, _) = common::max_diff(&a, &b, b.rect);
-    (n > 0 || a.rect != b.rect).then(|| {
-        format!(
-            "{n} of {} values, by {most:e} at most, at {at:?}",
-            4 * b.data.len()
-        )
+    let n = values().filter(|(a, b)| a.to_bits() != b.to_bits()).count();
+    let level = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round();
+    let levels = values().filter(|(a, b)| level(**a) != level(**b)).count();
+    let most_levels = values().map(|(a, b)| (level(*a) - level(*b)).abs());
+    let most_levels = most_levels.fold(0.0, f32::max);
+    let (_, at, _) = common::max_diff(&a, &b, b.rect);
+    let most = values().map(|(a, b)| (a - b).abs());
+    // (A difference that is no number is the greatest.)
+    let most = most.fold(0.0, |m: f32, d| if d <= m { m } else { d });
+    let all = 4 * b.data.len();
+    let fine = if exact || std::env::var_os("BAE_EXACT").is_some() {
+        n == 0
+    } else {
+        most <= 0.5 / 255.0 && most_levels <= 1.0 && levels * 200 <= all
+    };
+    if std::env::var_os("BAE_TOLD").is_some() && n > 0 {
+        eprintln!("DIFF {n} of {all}, {most:e} at most, {levels} by a level");
+    }
+    (!fine || a.rect != b.rect).then(|| {
+        format!("{n} of {all} values, by {most:e} at most, at {at:?}; {levels} of 8 bits, by {most_levels}")
     })
 }
 
@@ -476,10 +535,11 @@ fn smallest(
     renderer: &mut Renderer,
     mut comp: RenderComp,
     request: RenderRequest,
+    exact: bool,
 ) -> RenderComp {
     while let Some(less) = with_less(&comp)
         .into_iter()
-        .find(|c| differs(gpu, renderer, c, request).is_some())
+        .find(|c| differs(gpu, renderer, c, request, exact).is_some())
     {
         comp = less;
     }
@@ -526,7 +586,7 @@ fn told(comp: &RenderComp) -> String {
 }
 
 #[test]
-fn random_comps_are_the_same_to_the_last_bit() {
+fn random_comps_are_the_same_as_drawn_whole() {
     let Some(gpu) = context() else { return };
     let effects: Vec<_> = bae_effects::builtins()
         .iter()
@@ -536,6 +596,9 @@ fn random_comps_are_the_same_to_the_last_bit() {
         .iter()
         .copied()
         .filter(|b| b.effect().same_in_parts())
+        .collect();
+    let gentle: Vec<_> = (cut.iter().copied())
+        .filter(|b| b.effect().is_gentle())
         .collect();
     let first: u64 = std::env::var("BAE_SEED").map_or(1, |s| s.parse().unwrap());
     let count: u64 = std::env::var("BAE_SCENES").map_or(240, |s| s.parse().unwrap());
@@ -550,8 +613,10 @@ fn random_comps_are_the_same_to_the_last_bit() {
         let mut scenes = Scenes {
             rng: Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)),
             effects: &effects,
-            cut: &cut,
-            cut_only: seed % 2 == 0,
+            // (Between pixels a layer is cut only under gentle ones.)
+            cut: if seed % 3 == 1 { &gentle } else { &cut },
+            cut_only: seed % 3 == 1 || seed % 2 == 0,
+            whole: seed % 3 == 0,
             layers: 0,
         };
         let comp = scenes.comp(&PrimPath::new("/comps/main").unwrap(), 0);
@@ -560,12 +625,20 @@ fn random_comps_are_the_same_to_the_last_bit() {
         let request = RenderRequest {
             resolution: Resolution::Custom(1 + scenes.pick(3) as u32),
             depth: depths[scenes.pick(3)],
-            // (It waits for shaders that are still compiled.)
-            purpose: RenderPurpose::Final,
             ..RenderRequest::full()
         };
-        if let Some(how) = differs(&gpu, &mut renderer, &comp, request) {
-            let less = smallest(&gpu, &mut renderer, comp, request);
+        // What is read between its texels rounds by where its picture starts: never at 32
+        // bits, where a layer is only cut on whole texels. (More is cut in previews.)
+        let exact = scenes.whole || request.depth == BitDepth::Float32;
+        let request = RenderRequest {
+            purpose: match exact {
+                true => RenderPurpose::Final,
+                false => RenderPurpose::Preview,
+            },
+            ..request
+        };
+        if let Some(how) = differs(&gpu, &mut renderer, &comp, request, exact) {
+            let less = smallest(&gpu, &mut renderer, comp, request, exact);
             wrong.push(format!("seed {seed}, {request:?}: {how}{}", told(&less)));
             if wrong.len() == 12 {
                 break;
@@ -577,13 +650,14 @@ fn random_comps_are_the_same_to_the_last_bit() {
 }
 
 /// A picture under a tint behind a small matte: the tint's picture is as large as the
-/// matte; whole where the matte is inverted, where the picture lies between pixels, and
-/// under an effect whose parts are not exact.
+/// matte; whole where the matte is inverted, and under an effect whose parts are not exact.
+/// Where the picture lies between pixels, only up to 16 bits, and not under an adjustment
+/// layer that tells hairs apart.
 #[test]
 fn behind_a_matte_an_effect_draws_what_shows() {
     let mut library = bae_render::EffectLibrary::default();
     bae_effects::register(&mut bae_model::EffectRegistry::new(), &mut library);
-    let drawn = |mode, effect: &str, by: f64| {
+    let drawn = |mode, effect: &str, by: f64, depth, above: Option<&str>| {
         let solid = |name: &str, [width, height]: [u32; 2]| {
             let content = LayerContent::Solid {
                 color: [0.5; 4],
@@ -602,21 +676,38 @@ fn behind_a_matte_an_effect_draws_what_shows() {
         matte.visible = false;
         let mut comp = RenderComp::new(PrimPath::new("/comps/main").unwrap(), SIZE[0], SIZE[1]);
         comp.layers = vec![picture, matte];
+        if let Some(above) = above {
+            let mut adjusts = solid("above", SIZE);
+            adjusts.adjustment = true;
+            adjusts.effects = vec![common::instance(above, Vec::new())];
+            comp.layers[0].track_matte = Some(TrackMatte { layer: 2, mode });
+            comp.layers.insert(0, adjusts);
+        }
         let mut none = bae_render::graph::NoSources;
-        let request = RenderRequest::full();
+        let request = RenderRequest {
+            depth,
+            ..RenderRequest::full()
+        };
         let graph = bae_render::graph::build(&comp, &request, &mut none, &library).unwrap();
         let mut nodes = graph.nodes.iter();
         let effect = nodes.find(|n| matches!(n.kind, bae_render::graph::NodeKind::Effect(_)));
         effect.expect("it is drawn").rect.size()
     };
+    let at = |mode, effect, by| drawn(mode, effect, by, BitDepth::Bpc16, None);
     // (Two pixels around for the matte's edge.)
     let small = [34, 24];
-    assert_eq!(drawn(TrackMatteMode::Alpha, "ADBE Tint", 0.0), small);
-    assert_eq!(drawn(TrackMatteMode::Luma, "ADBE Tint", 7.0), small);
-    assert_eq!(drawn(TrackMatteMode::AlphaInverted, "ADBE Tint", 0.0), SIZE);
-    assert_eq!(drawn(TrackMatteMode::LumaInverted, "ADBE Tint", 0.0), SIZE);
-    assert_eq!(drawn(TrackMatteMode::Alpha, "ADBE Tint", 0.5), SIZE);
-    assert_eq!(drawn(TrackMatteMode::Alpha, "ADBE Box Blur2", 0.0), SIZE);
+    assert_eq!(at(TrackMatteMode::Alpha, "ADBE Tint", 0.0), small);
+    assert_eq!(at(TrackMatteMode::Luma, "ADBE Tint", 7.0), small);
+    assert_eq!(at(TrackMatteMode::AlphaInverted, "ADBE Tint", 0.0), SIZE);
+    assert_eq!(at(TrackMatteMode::LumaInverted, "ADBE Tint", 0.0), SIZE);
+    assert_eq!(at(TrackMatteMode::Alpha, "ADBE Box Blur2", 0.0), SIZE);
+    // (And one more on each side for what is read between them.)
+    let alpha = TrackMatteMode::Alpha;
+    assert_eq!(at(alpha, "ADBE Tint", 0.5), [37, 26]);
+    let between = |depth, above| drawn(alpha, "ADBE Tint", 0.5, depth, above);
+    assert_eq!(between(BitDepth::Float32, None), SIZE);
+    assert_eq!(between(BitDepth::Bpc16, Some("ADBE Invert")), [37, 26]);
+    assert_eq!(between(BitDepth::Bpc16, Some("ADBE Threshold2")), SIZE);
 }
 
 /// Nothing outside a matte is read of a picture that is not drawn there, whatever the
@@ -773,6 +864,15 @@ fn blurs_leave_nothing_unwritten() {
             "ADBE Gaussian Blur 2",
             vec![(1, float(12.2)), (3, Value::Bool(false))],
         ),
+        // One way only: across, down.
+        (
+            "ADBE Channel Blur",
+            vec![(1, float(86.0)), (2, float(200.0)), (6, Value::Int(2))],
+        ),
+        (
+            "ADBE Channel Blur",
+            vec![(1, float(86.0)), (2, float(200.0)), (6, Value::Int(3))],
+        ),
         // A key's mask, a hair softer.
         (
             "ADBE Lumetri",
@@ -802,11 +902,21 @@ fn blurs_leave_nothing_unwritten() {
         false,
     )];
     let nested = RenderLayer::new(at.clone(), LayerContent::Comp(Arc::new(nested)));
+    let solid = LayerContent::Solid {
+        color: [0.9, 0.5, 0.2, 1.0],
+        width: SIZE[0],
+        height: SIZE[1],
+    };
+    let solid = RenderLayer::new(at.clone(), solid);
     // What a composite draws on is empty around it, what an effect writes is not.
     let tint = ("ADBE Tint", Vec::new());
     for case in cases {
         for effects in [vec![case.clone()], vec![tint.clone(), case.clone()]] {
-            for (what, layer) in [("a picture", &picture), ("a comp", &nested)] {
+            for (what, layer) in [
+                ("a picture", &picture),
+                ("a comp", &nested),
+                ("a solid", &solid),
+            ] {
                 for resolution in [Resolution::Full, Resolution::Half, Resolution::Custom(3)] {
                     let mut comp = RenderComp::new(main.clone(), SIZE[0], SIZE[1]);
                     let mut layer = layer.clone();
@@ -820,6 +930,225 @@ fn blurs_leave_nothing_unwritten() {
                     let what = (&effects, what, resolution);
                     shows_no_leftovers(&gpu, &mut renderer, &comp, resolution, &what);
                 }
+            }
+        }
+    }
+}
+
+/// A comp of [`SIZE`] with a small picture `at`, or nothing.
+fn nested(path: &PrimPath, at: Option<[f64; 2]>) -> RenderLayer {
+    let mut comp = RenderComp::new(path.child("comp").unwrap(), SIZE[0], SIZE[1]);
+    comp.layers.extend(at.map(|at| {
+        let path = comp.path.child("small").unwrap();
+        let mut small = blob(&path, IRect::new(0, 0, 31, 23), false);
+        small.transform = DAffine2::from_translation(DVec2::from(at));
+        small
+    }));
+    RenderLayer::new(path.clone(), LayerContent::Comp(Arc::new(comp)))
+}
+
+fn with_effects(mut layer: RenderLayer, effects: &[(&str, Vec<(u32, Value)>)]) -> RenderLayer {
+    let effect = |(i, (name, params)): (usize, &(&str, Vec<_>))| bae_render::RenderEffect {
+        path: layer.path.child(&format!("fx{i}")).unwrap(),
+        ..common::instance(name, params.clone())
+    };
+    layer.effects = effects.iter().enumerate().map(effect).collect();
+    layer
+}
+
+/// Behind an inverted matte shows what the matte does not cover: all there is of a layer
+/// where the matte has nothing.
+#[test]
+fn an_inverted_matte_cuts_nothing_away() {
+    let Some(gpu) = context() else { return };
+    let mut renderer = renderer(&gpu);
+    let main = PrimPath::new("/comps/main").unwrap();
+    let path = |name: &str| main.child(name).unwrap();
+    let blur = [("ADBE Gaussian Blur 2", vec![(1, Value::Float(14.0))])];
+    let solid = LayerContent::Solid {
+        color: [0.9, 0.5, 0.2, 1.0],
+        width: SIZE[0],
+        height: SIZE[1],
+    };
+    for mode in [TrackMatteMode::AlphaInverted, TrackMatteMode::LumaInverted] {
+        for has in [Some([70.0, 40.0]), None] {
+            for behind in [
+                RenderLayer::new(path("behind"), solid.clone()),
+                nested(&path("behind"), Some([20.0, 30.0])),
+            ] {
+                let mut behind = with_effects(behind, &blur);
+                behind.track_matte = Some(TrackMatte { layer: 1, mode });
+                let mut matte = with_effects(nested(&path("matte"), has), &blur);
+                matte.visible = false;
+                let mut comp = RenderComp::new(main.clone(), SIZE[0], SIZE[1]);
+                comp.layers = vec![behind, matte];
+                for depth in [BitDepth::Bpc8, BitDepth::Float32] {
+                    let request = RenderRequest {
+                        depth,
+                        purpose: RenderPurpose::Final,
+                        ..RenderRequest::full()
+                    };
+                    let how = differs(&gpu, &mut renderer, &comp, request, true);
+                    assert!(
+                        how.is_none(),
+                        "{mode:?}, {has:?}, {depth:?}: {}",
+                        how.unwrap()
+                    );
+                    let frame = renderer.render_frame(&comp, &request).unwrap();
+                    let shown = Pixels::download(&gpu, &frame.image);
+                    assert!(shown.get(35, 41)[3] > 0.3, "{mode:?}, {has:?}: cut away");
+                }
+            }
+        }
+    }
+}
+
+/// Wide blurs work on copies half as large, a quarter as large and so on, whose cells lie
+/// where they would for the whole picture, wherever the part drawn begins.
+#[test]
+fn smaller_copies_of_a_part_have_the_cells_of_the_whole() {
+    let Some(gpu) = context() else { return };
+    let mut renderer = renderer(&gpu);
+    let main = PrimPath::new("/comps/main").unwrap();
+    let float = Value::Float;
+    for blur in [20.0, 45.0, 90.0, 250.0] {
+        let gaussian = vec![(1, float(blur)), (3, Value::Bool(false))];
+        let boxes = vec![(1, float(blur))];
+        for (name, params) in [
+            ("ADBE Gaussian Blur 2", gaussian),
+            ("ADBE Box Blur2", boxes),
+        ] {
+            for at in [[3.0, 5.0], [71.0, 37.0], [149.0, 97.0]] {
+                let effects = [(name, params.clone())];
+                let layer = with_effects(nested(&main.child("a").unwrap(), Some(at)), &effects);
+                let mut comp = RenderComp::new(main.clone(), SIZE[0], SIZE[1]);
+                let mut check = |layer: RenderLayer, depth, exact, what: &str| {
+                    comp.layers = vec![layer];
+                    let request = RenderRequest {
+                        depth,
+                        purpose: RenderPurpose::Final,
+                        ..RenderRequest::full()
+                    };
+                    let how = differs(&gpu, &mut renderer, &comp, request, exact);
+                    let how = how.unwrap_or_default();
+                    assert!(how.is_empty(), "{name} {blur} at {at:?}, {what}: {how}");
+                };
+                for depth in [BitDepth::Bpc8, BitDepth::Bpc16, BitDepth::Float32] {
+                    check(layer.clone(), depth, true, &format!("as it is, {depth:?}"));
+                }
+                // Scaled down, down to where a texel shown is made of 25 by 25.
+                for scale in [0.71, 0.09, 0.04] {
+                    let mut layer = layer.clone();
+                    layer.transform = DAffine2::from_scale_angle_translation(
+                        DVec2::splat(scale),
+                        0.0,
+                        DVec2::new(40.3, 30.6),
+                    );
+                    check(layer, BitDepth::Bpc16, false, &format!("at {scale}"));
+                }
+            }
+        }
+    }
+}
+
+/// An effect that goes by where its input ends (it wraps around, repeats the edges, moves
+/// what is there) gets all of it, also after one that draws only where a comp has anything.
+#[test]
+fn what_goes_by_the_edges_of_its_input_gets_all_of_it() {
+    let Some(gpu) = context() else { return };
+    let mut renderer = renderer(&gpu);
+    let main = PrimPath::new("/comps/main").unwrap();
+    let float = Value::Float;
+    let after = [
+        ("ADBE Offset", vec![(1, Value::Vec2([33.0, 90.0]))]),
+        ("ADBE Offset", vec![(2, float(0.3))]),
+        (
+            "ADBE Gaussian Blur 2",
+            vec![(1, float(30.0)), (3, Value::Bool(true))],
+        ),
+        (
+            "ADBE Box Blur2",
+            vec![(1, float(9.0)), (4, Value::Bool(true))],
+        ),
+        ("ADBE Mirror", vec![(1, Value::Vec2([90.0, 60.0]))]),
+        ("ADBE Mosaic", Vec::new()),
+        ("ADBE Polar Coordinates", vec![(1, float(0.6))]),
+        ("ADBE Twirl", vec![(1, float(80.0)), (2, float(60.0))]),
+        ("ADBE Turbulent Displace", vec![(2, float(30.0))]),
+        ("ADBE Bulge", vec![(4, float(1.5))]),
+        ("ADBE Spherize", vec![(1, float(70.0))]),
+        ("CC RepeTile", vec![(1, float(40.0)), (2, float(30.0))]),
+        ("CC Kaleida", Vec::new()),
+        ("ADBE Ramp", Vec::new()),
+    ];
+    for (name, params) in after {
+        let effects = [("ADBE Tint", Vec::new()), (name, params)];
+        let layer = nested(&main.child("a").unwrap(), Some([60.0, 40.0]));
+        let mut comp = RenderComp::new(main.clone(), SIZE[0], SIZE[1]);
+        comp.layers = vec![with_effects(layer, &effects)];
+        for resolution in [Resolution::Full, Resolution::Half] {
+            let request = RenderRequest {
+                depth: BitDepth::Bpc16,
+                resolution,
+                purpose: RenderPurpose::Final,
+                ..RenderRequest::full()
+            };
+            let how = differs(&gpu, &mut renderer, &comp, request, true);
+            assert!(
+                how.is_none(),
+                "{effects:?}, {resolution:?}: {}",
+                how.unwrap()
+            );
+        }
+    }
+}
+
+/// Comps in comps, each scaled and blurred, one behind a matte that is one too: only one
+/// of them is cut between its texels, so that what they differ by does not add up.
+#[test]
+fn comps_in_comps_differ_by_no_more_than_one() {
+    let Some(gpu) = context() else { return };
+    let mut renderer = renderer(&gpu);
+    let float = Value::Float;
+    let place = |mut layer: RenderLayer, scale: f64, by: [f64; 2], blur: f64| {
+        layer.transform =
+            DAffine2::from_scale_angle_translation(DVec2::splat(scale), 0.0, DVec2::from(by));
+        let blurred = vec![(1, float(blur)), (3, Value::Bool(false))];
+        with_effects(layer, &[("ADBE Gaussian Blur 2", blurred)])
+    };
+    let outer = |path: PrimPath, layers: &dyn Fn(&PrimPath) -> Vec<RenderLayer>| {
+        let mut comp = RenderComp::new(path.child("comp").unwrap(), SIZE[0], SIZE[1]);
+        comp.layers = layers(&comp.path);
+        RenderLayer::new(path, LayerContent::Comp(Arc::new(comp)))
+    };
+    let main = PrimPath::new("/comps/main").unwrap();
+    let middle = |path: &PrimPath| {
+        let small = |name: &str, at| nested(&path.child(name).unwrap(), Some(at));
+        let mut matte = place(small("m", [60.0, 40.0]), 1.31, [-20.3, 1.7], 1.5);
+        matte.visible = false;
+        let mut behind = place(small("b", [70.0, 45.0]), 0.93, [4.4, 6.1], 3.0);
+        let mode = TrackMatteMode::Alpha;
+        behind.track_matte = Some(TrackMatte { layer: 2, mode });
+        let other = place(small("c", [20.0, 60.0]), 0.617, [31.3, 12.8], 2.0);
+        vec![behind, other, matte]
+    };
+    let whole = outer(main.child("a").unwrap(), &|path| {
+        let inner = outer(path.child("in").unwrap(), &middle);
+        vec![place(inner, 0.883, [9.7, 5.2], 1.0)]
+    });
+    for depth in [BitDepth::Bpc8, BitDepth::Bpc16] {
+        for resolution in [Resolution::Full, Resolution::Half] {
+            for purpose in [RenderPurpose::Preview, RenderPurpose::Final] {
+                let mut comp = RenderComp::new(main.clone(), SIZE[0], SIZE[1]);
+                comp.layers = vec![place(whole.clone(), 1.07, [-3.3, 2.9], 2.0)];
+                let request = RenderRequest {
+                    depth,
+                    resolution,
+                    purpose,
+                    ..RenderRequest::full()
+                };
+                let how = differs(&gpu, &mut renderer, &comp, request, false);
+                assert!(how.is_none(), "{request:?}: {}", how.unwrap());
             }
         }
     }
@@ -929,5 +1258,249 @@ fn what_it_saves() {
             middle(whole, |v| v.1),
             middle(cut, |v| v.1)
         );
+    }
+}
+
+/// A picture that stays the same behind a moving matte is drawn whole, once, and so is
+/// what an adjustment layer with a moving mask makes of still layers; one that changes only
+/// where it shows. The frames are the same to the last bit, and have the same key,
+/// whichever were drawn before.
+#[test]
+fn a_still_picture_is_kept_while_its_matte_moves() {
+    let Some(gpu) = context() else { return };
+    let main = PrimPath::new("/comps/main").unwrap();
+    let solid = |name: &str, color, [width, height]: [u32; 2], by: f64| {
+        let content = LayerContent::Solid {
+            color,
+            width,
+            height,
+        };
+        let mut layer = RenderLayer::new(main.child(name).unwrap(), content);
+        layer.transform = DAffine2::from_translation(DVec2::new(by, 20.0));
+        layer
+    };
+    let blurred = |layer, blur: f64| {
+        let blur = vec![(1, Value::Float(blur)), (3, Value::Bool(false))];
+        let effects = [("ADBE Gaussian Blur 2", blur), ("ADBE Tint", Vec::new())];
+        with_effects(layer, &effects)
+    };
+    let picture = |t: f64, blur| {
+        let mut picture = blurred(solid("a", [0.8, 0.4, 0.2, 1.0], [90, 60], 40.0), blur);
+        let mut matte = solid("matte", [1.0; 4], [50, 30], 30.0 + 7.0 * t);
+        matte.visible = false;
+        let mode = TrackMatteMode::Alpha;
+        picture.track_matte = Some(TrackMatte { layer: 1, mode });
+        vec![picture, matte]
+    };
+    let adjusted = |t: f64, blur| {
+        let mut above = blurred(solid("above", [1.0; 4], [50, 30], 30.0 + 7.0 * t), blur);
+        above.adjustment = true;
+        vec![above, solid("below", [0.8, 0.4, 0.2, 1.0], [90, 60], 40.0)]
+    };
+    let renderer = || {
+        let mut renderer = renderer(&gpu);
+        let cache = bae_render::layer_cache::LayerCache::private(1 << 30);
+        renderer.set_layer_cache(Some(cache));
+        renderer
+    };
+    let scaled = |t: f64, blur| {
+        let mut layers = picture(t, blur);
+        let by = DVec2::new(37.3, 21.6);
+        layers[0].transform = DAffine2::from_scale_angle_translation(DVec2::splat(0.83), 0.0, by);
+        layers
+    };
+    type Layers<'a> = &'a dyn Fn(f64, f64) -> Vec<RenderLayer>;
+    let kinds: [(&str, Layers<'_>); 3] = [
+        ("matte", &picture),
+        ("adjustment layer", &adjusted),
+        ("matte over a picture between texels", &scaled),
+    ];
+    for (what, layers) in kinds {
+        let mut at_last = Vec::new();
+        for changes in [0.0, 1.0] {
+            let mut one = renderer();
+            let mut drawn = Vec::new();
+            for t in 0..6 {
+                let t = f64::from(t);
+                let mut comp = RenderComp::new(main.clone(), SIZE[0], SIZE[1]);
+                comp.layers = layers(t, 12.0 + changes * t);
+                let request = RenderRequest {
+                    purpose: RenderPurpose::Final,
+                    ..RenderRequest::full()
+                };
+                let before = one.layer_cache().unwrap().stats().misses;
+                let frame = one.render_frame(&comp, &request).unwrap();
+                drawn.push(one.layer_cache().unwrap().stats().misses - before);
+                let alone = renderer().render_frame(&comp, &request).unwrap();
+                assert_eq!(frame.content_key, alone.content_key, "{what}, {t}");
+                let whole = RenderRequest {
+                    whole_layers: true,
+                    ..request
+                };
+                let whole = renderer().render_frame(&comp, &whole).unwrap();
+                let bits = |f: &bae_render::RenderedFrame| {
+                    let p = Pixels::download(&gpu, &f.image);
+                    p.data
+                        .iter()
+                        .map(|c| c.map(f32::to_bits))
+                        .collect::<Vec<_>>()
+                };
+                assert!(bits(&frame) == bits(&alone), "{what}, {t}");
+                assert!(bits(&frame) == bits(&whole), "{what}, {t}");
+            }
+            at_last.push(drawn[5]);
+        }
+        // The two effects are found, or drawn again every time.
+        assert_eq!(at_last[1] - at_last[0], 2, "{what}: {at_last:?}");
+    }
+}
+
+/// What it saves: a still picture behind a moving matte, a still comp that moves itself, an
+/// adjustment layer's moving mask, and pictures that change.
+///
+/// `cargo test --release -p bae-effects --test whole_layers -- --ignored --nocapture still`
+#[test]
+#[ignore = "timing"]
+fn what_is_still_is_not_drawn_again() {
+    let Some(gpu) = context() else { return };
+    let size = [3840, 2160];
+    let main = PrimPath::new("/comps/main").unwrap();
+    let path = |name: &str| main.child(name).unwrap();
+    let solid = |name: &str, color, [width, height]: [u32; 2]| {
+        let content = LayerContent::Solid {
+            color,
+            width,
+            height,
+        };
+        RenderLayer::new(path(name), content)
+    };
+    let effects = |blur: f64| {
+        let blurred = vec![(1, Value::Float(blur)), (3, Value::Bool(false))];
+        let radial = vec![(1, Value::Float(12.0))];
+        [
+            ("ADBE Gaussian Blur 2", blurred),
+            ("ADBE Radial Blur", radial),
+            ("ADBE Unsharp Mask2", vec![(2, Value::Float(9.0))]),
+            ("ADBE Camera Lens Blur", vec![(1, Value::Float(25.0))]),
+        ]
+    };
+    let photo = |blur| with_effects(solid("photo", [0.8, 0.4, 0.2, 1.0], size), &effects(blur));
+    let small = |blur, part: f64| {
+        let mut comp = RenderComp::new(path("nested").child("comp").unwrap(), size[0], size[1]);
+        let part = size.map(|n| (f64::from(n) * part) as u32);
+        let mut dot = solid("dot", [0.2, 0.6, 0.9, 1.0], part);
+        dot.path = comp.path.child("dot").unwrap();
+        dot.transform = DAffine2::from_translation(DVec2::new(100.0, 60.0));
+        comp.layers = vec![dot];
+        let nested = RenderLayer::new(path("nested"), LayerContent::Comp(Arc::new(comp)));
+        with_effects(nested, &effects(blur))
+    };
+    let matted = |mut layer: RenderLayer, frame: f64| {
+        let mut matte = solid("matte", [1.0; 4], [2000, 1200]);
+        matte.transform = DAffine2::from_translation(DVec2::new(300.0 + 7.0 * frame, 500.0));
+        matte.visible = false;
+        layer.track_matte = Some(TrackMatte {
+            layer: 1,
+            mode: TrackMatteMode::Alpha,
+        });
+        vec![layer, matte]
+    };
+    let placed = |mut layer: RenderLayer, scale: f64, by: f64| {
+        let by = DVec2::new(by, 0.4 * by);
+        layer.transform = DAffine2::from_scale_angle_translation(DVec2::splat(scale), 0.0, by);
+        layer
+    };
+    type Scene<'a> = (&'a str, Box<dyn Fn(f64) -> Vec<RenderLayer> + 'a>);
+    let scenes: Vec<Scene<'_>> = vec![
+        (
+            "still picture, matte moves",
+            Box::new(|t| matted(photo(30.0), t)),
+        ),
+        (
+            "still picture at 62 %, matte moves",
+            Box::new(|t| matted(placed(photo(30.0), 0.62, 11.3), t)),
+        ),
+        (
+            "blur changes, matte moves",
+            Box::new(|t| matted(photo(30.0 + 0.1 * t), t)),
+        ),
+        (
+            "blur changes at 62 %, matte moves",
+            Box::new(|t| matted(placed(photo(30.0 + 0.1 * t), 0.62, 11.3), t)),
+        ),
+        (
+            "still comp moves",
+            Box::new(|t| vec![placed(small(30.0, 0.15), 1.0, 3.0 * t)]),
+        ),
+        (
+            "still comp at 62 % moves",
+            Box::new(|t| vec![placed(small(30.0, 0.15), 0.62, 3.3 * t)]),
+        ),
+        (
+            "still picture at 80 % moves out",
+            Box::new(|t| vec![placed(photo(30.0), 0.8, 1500.0 + 3.3 * t)]),
+        ),
+        (
+            "comp's blur changes, it moves out",
+            Box::new(|t| vec![placed(small(30.0 + 0.1 * t, 0.95), 1.0, 900.0 + 3.0 * t)]),
+        ),
+        (
+            "comp's blur changes",
+            Box::new(|t| vec![small(30.0 + 0.1 * t, 0.15)]),
+        ),
+        (
+            "comp's blur changes at 62 %",
+            Box::new(|t| vec![placed(small(30.0 + 0.1 * t, 0.15), 0.62, 11.3)]),
+        ),
+        (
+            "a full comp's blur changes",
+            Box::new(|t| vec![small(30.0 + 0.1 * t, 0.95)]),
+        ),
+        (
+            "adjustment's mask moves over a still picture",
+            Box::new(|t| {
+                let mut above =
+                    with_effects(solid("above", [1.0; 4], [2000, 1200]), &effects(30.0));
+                above.adjustment = true;
+                let above = placed(above, 1.0, 7.0 * t);
+                vec![above, solid("below", [0.8, 0.4, 0.2, 1.0], size)]
+            }),
+        ),
+    ];
+    for (what, layers) in &scenes {
+        let mut told = Vec::new();
+        for whole_layers in [true, false] {
+            let config = RendererConfig {
+                frame_cache_bytes: 0,
+                ..RendererConfig::default()
+            };
+            let mut renderer = Renderer::with_config(gpu.clone(), config);
+            let effects = renderer.effects_mut();
+            bae_effects::register(&mut bae_model::EffectRegistry::new(), effects);
+            renderer.set_layer_cache(Some(bae_render::layer_cache::LayerCache::private(3 << 30)));
+            renderer.set_continuous_preview(true);
+            let mut ms = Vec::new();
+            for frame in 0..50 {
+                let mut comp = RenderComp::new(main.clone(), size[0], size[1]);
+                comp.layers = layers(f64::from(frame));
+                let request = RenderRequest {
+                    whole_layers,
+                    ..RenderRequest::full()
+                };
+                let from = std::time::Instant::now();
+                renderer.render_frame(&comp, &request).unwrap();
+                let wait = bae_gpu::wgpu::PollType::wait_indefinitely();
+                gpu.device().poll(wait).unwrap();
+                ms.push(from.elapsed().as_secs_f64() * 1000.0);
+            }
+            ms.drain(..8);
+            let mean = ms.iter().sum::<f64>() / ms.len() as f64;
+            ms.sort_by(f64::total_cmp);
+            told.push((ms[ms.len() / 2], mean));
+        }
+        let [(whole, whole_mean), (cut, mean)] = told[..] else {
+            unreachable!("two ways")
+        };
+        eprintln!("{what}: {whole:.2} -> {cut:.2} ms, mean {whole_mean:.2} -> {mean:.2}");
     }
 }
