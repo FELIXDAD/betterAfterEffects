@@ -809,6 +809,8 @@ impl TimelinePanel {
                     self.scroll = Time::ZERO;
                 }
             },
+            actions::ids::ZOOM_IN_TIME => self.zoom_step(0.1, &info, now),
+            actions::ids::ZOOM_OUT_TIME => self.zoom_step(-0.1, &info, now),
             actions::ids::SCROLL_TO_NOW => self.zoom_step(0.0, &info, now),
             actions::ids::ZOOM_WORK_AREA => {
                 self.fit_span(&info, info.work_area.start, info.work_area.end, 1.0);
@@ -1428,12 +1430,14 @@ pub(crate) fn twirl_key(params: &serde_json::Value) -> &'static str {
         .map_or(actions::ids::TWIRL, |(k, ..)| k)
 }
 
-pub(crate) const QUEUED: [&str; 9] = [
+pub(crate) const QUEUED: [&str; 11] = [
     actions::ids::TOGGLE_SWITCHES_MODES,
     actions::ids::TOGGLE_PARENT_COLUMN,
     actions::ids::SELECT_VISIBLE_KEYS,
     actions::ids::ZOOM_FRAMES,
     actions::ids::ZOOM_TOGGLE,
+    actions::ids::ZOOM_IN_TIME,
+    actions::ids::ZOOM_OUT_TIME,
     actions::ids::ZOOM_WORK_AREA,
     actions::ids::SCROLL_TO_NOW,
     actions::ids::SCROLL_LAYER_TOP,
@@ -1537,18 +1541,6 @@ impl Panel for TimelinePanel {
     fn on_action(&mut self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
         let session = common::session(cx.resources);
         match action.id.as_str() {
-            "timeline.zoom_in" | "timeline.zoom_out" => {
-                if let Some(info) = common::active_comp(cx.stage, &session) {
-                    let now = session.lock().time(&info.path);
-                    let by = if action.id == "timeline.zoom_in" {
-                        0.1
-                    } else {
-                        -0.1
-                    };
-                    self.zoom_step(by, &info, now);
-                }
-                true
-            }
             id @ (actions::ids::TOGGLE_SWITCHES_MODES | actions::ids::TOGGLE_PARENT_COLUMN) => {
                 self.toggle_columns(id);
                 true
@@ -1569,6 +1561,8 @@ impl Panel for TimelinePanel {
             | actions::ids::ZOOM_FRAMES
             | actions::ids::ZOOM_WORK_AREA
             | actions::ids::ZOOM_TOGGLE
+            | actions::ids::ZOOM_IN_TIME
+            | actions::ids::ZOOM_OUT_TIME
             | actions::ids::SCROLL_TO_NOW
             | actions::ids::SCROLL_LAYER_TOP) => {
                 self.run_queued(id, cx.stage, &session);

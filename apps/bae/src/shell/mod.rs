@@ -919,9 +919,7 @@ struct WindowView {
     lost_subscription: DeviceLostSubscription,
     /// Screenshot replies for the next frame's input (the eyedropper).
     screenshots: Vec<egui::Event>,
-    /// Shift held as of the last modifier change, and when it last went up
-    /// ([`numpad::restore_shift`]).
-    shift: (bool, Option<std::time::Instant>),
+    held: numpad::Held,
     /// Floating panels are OS windows (`floating::enabled`); everything
     /// below that only they need runs only then.
     native: bool,
@@ -1176,7 +1174,7 @@ impl Shell {
             status,
             lost_subscription,
             screenshots: Vec::new(),
-            shift: (false, None),
+            held: numpad::Held::default(),
             native: native_floating,
             hidden: false,
         })
@@ -2814,9 +2812,8 @@ impl Shell {
         let (response, before) = feed_event(
             &mut f.state,
             &f.window,
-            &view.egui_ctx,
             &event,
-            &mut f.shift,
+            &mut f.held,
             #[cfg(windows)]
             f.typing,
         );
@@ -4247,23 +4244,38 @@ fn pointer_over(window: &Window) -> Option<egui::Pos2> {
 fn feed_event(
     state: &mut egui_winit::State,
     window: &Window,
-    ctx: &egui::Context,
     event: &WindowEvent,
-    shift: &mut (bool, Option<std::time::Instant>),
+    held: &mut numpad::Held,
     #[cfg(windows)] typing: bool,
 ) -> (egui_winit::EventResponse, usize) {
     if let WindowEvent::ModifiersChanged(m) = event {
-        let held = m.state().shift_key();
-        if shift.0 && !held {
-            shift.1 = Some(std::time::Instant::now());
-        }
-        shift.0 = held;
+        held.change(m.state());
     }
     let before = state.egui_input().events.len();
     // egui reads the clipboard itself when a paste shortcut is pressed.
-    let alone = may_paste(event).then(clipboard::alone);
-    let response = state.on_window_event(window, event);
-    drop(alone);
+    #[cfg(not(windows))]
+    let reads = may_paste(event);
+    #[cfg(windows)]
+    let reads = may_paste(event)
+        && matches!(event, WindowEvent::KeyboardInput { event: key, .. }
+            if win_keys::pastes(held.now, (&key.logical_key, key.physical_key)));
+    // What Illustrator copied may be on its way (`artwork::Clipboard::window`): the window does not
+    // stand still for its text, which only a text field wants. `restore_paste` has the key.
+    #[cfg(windows)]
+    let skips = reads && !typing && clipboard::busy();
+    #[cfg(not(windows))]
+    let skips = false;
+    let response = if skips {
+        egui_winit::EventResponse {
+            consumed: true,
+            repaint: true,
+        }
+    } else {
+        let alone = reads.then(clipboard::alone);
+        let response = state.on_window_event(window, event);
+        drop(alone);
+        response
+    };
     // (In a text field there is nothing to paste where the clipboard has no text.)
     #[cfg(windows)]
     if !typing
@@ -4275,9 +4287,8 @@ fn feed_event(
         && key.state.is_pressed()
     {
         let input = state.egui_input_mut();
-        let mods = numpad::current_modifiers(&input.events, ctx.input(|i| i.modifiers));
         let which = (&key.logical_key, key.physical_key);
-        win_keys::restore_paste(&mut input.events, before, mods, which, key.repeat);
+        win_keys::restore_paste(&mut input.events, before, held.now, which, key.repeat);
     }
     #[cfg(windows)]
     if typing
@@ -4290,11 +4301,10 @@ fn feed_event(
     {
         use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
         let input = state.egui_input_mut();
-        let mods = numpad::current_modifiers(&input.events, ctx.input(|i| i.modifiers));
         win_keys::restore_altgr(
             &mut input.events,
             before,
-            mods,
+            held.now,
             key.text_with_all_modifiers(),
         );
     }
@@ -4309,7 +4319,7 @@ fn feed_event(
             before,
             code,
             &key.logical_key,
-            shift.1,
+            held.shift_up,
         );
     }
     // Numpad keys are their own keys in AE's shortcuts (#261).
@@ -4318,15 +4328,13 @@ fn feed_event(
         && let Some(pad) = numpad::key(code, &key.logical_key)
     {
         // egui-winit sends no event for numpad `*`: the modifiers held now.
-        let modifiers =
-            numpad::current_modifiers(&state.egui_input().events, ctx.input(|i| i.modifiers));
         numpad::rewrite(
             &mut state.egui_input_mut().events,
             before,
             pad,
             key.state.is_pressed(),
             key.repeat,
-            modifiers,
+            held.now,
         );
     }
     (response, before)
@@ -4592,6 +4600,11 @@ impl ApplicationHandler<UserEvent> for Shell {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if let WindowEvent::Focused(front) = event
+            && let Some(session) = self.app.resource::<bae_ui_motion::SharedSession>()
+        {
+            session.lock().artwork.window(front);
+        }
         // During a Windows sizing loop several WM_SIZE/WM_PAINT pairs can
         // arrive before about_to_wait. A frame for the previous size cannot
         // satisfy the next paint, even though all viewports draw together.
@@ -4664,9 +4677,8 @@ impl ApplicationHandler<UserEvent> for Shell {
         let (response, _) = feed_event(
             &mut view.egui_state,
             &view.window,
-            &view.egui_ctx,
             &event,
-            &mut view.shift,
+            &mut view.held,
             #[cfg(windows)]
             typing,
         );

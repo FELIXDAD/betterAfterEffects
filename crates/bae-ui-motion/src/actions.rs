@@ -246,6 +246,8 @@ pub mod ids {
     /// comp and back to the last zoom.
     pub const ZOOM_FRAMES: &str = "motion.timeline.zoom_to_frames";
     pub const ZOOM_TOGGLE: &str = "motion.timeline.zoom_toggle_full";
+    pub const ZOOM_IN_TIME: &str = "timeline.zoom_in";
+    pub const ZOOM_OUT_TIME: &str = "timeline.zoom_out";
     /// D: scroll the Timeline to the CTI; X: the selected layer to the top.
     pub const SCROLL_TO_NOW: &str = "motion.timeline.scroll_to_current_time";
     pub const SCROLL_LAYER_TOP: &str = "motion.timeline.scroll_selected_layer_to_top";
@@ -1138,8 +1140,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ),
     // Panel-scoped (`bindings`): handled by the timeline and the viewer. Registered
     // so the Keyboard Shortcuts window shows a name, not the id (#136).
-    ("timeline.zoom_in", "Zoom In Time"),
-    ("timeline.zoom_out", "Zoom Out Time"),
+    (ids::ZOOM_IN_TIME, "Zoom In Time"),
+    (ids::ZOOM_OUT_TIME, "Zoom Out Time"),
     ("viewer.zoom_in", "Zoom In"),
     ("viewer.zoom_out", "Zoom Out"),
     ("viewer.fit", "Fit"),
@@ -2964,7 +2966,10 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
 pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> bool {
     let stage = cx.stage;
     let id = inv.id.as_str();
-    if !id.starts_with("motion.") && id != ids::COPY && id != ids::PASTE && id != ids::CUT {
+    if !id.starts_with("motion.")
+        && ![ids::COPY, ids::PASTE, ids::CUT].contains(&id)
+        && !crate::timeline::QUEUED.contains(&id)
+    {
         return false;
     }
     if id == ids::DELETE && crate::tracker::stabilizer::delete_point(cx) {
@@ -3690,6 +3695,8 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
         | ids::SELECT_VISIBLE_KEYS
         | ids::ZOOM_FRAMES
         | ids::ZOOM_TOGGLE
+        | ids::ZOOM_IN_TIME
+        | ids::ZOOM_OUT_TIME
         | ids::SCROLL_TO_NOW
         | ids::SCROLL_LAYER_TOP
         | ids::ZOOM_WORK_AREA

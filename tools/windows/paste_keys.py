@@ -14,7 +14,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bae_window import (  # noqa: E402, F401  (press_keys.py and use_mouse.py take these from here)
     CF_TEXT, CF_UNICODETEXT, CTRL, ENTER, ESC, INSERT, PLACES, SHIFT, Bae, C, Clipboard, Input, Key, Results, U, W,
-    click, open_project, press, start, until, use_chinese, wide, write,
+    click, key, open_project, press, start, tap, until, use_chinese, wide, write,
 )
 
 # A red square as Illustrator writes it, in a layer, and a page with one.
@@ -65,14 +65,15 @@ def main():
     results.add(open_project(bae, project), "a project is opened from the welcome page")
 
     def case(name, copied, keys, comes, focus=None):
-        """Presses `keys`; `comes`: how many layers there should be more, one undo takes them back."""
+        """Presses `keys` (or calls them); `comes`: how many layers there should be more, one undo takes
+        them back."""
         clipboard.asked.clear()
         clipboard.put(COPIES[copied])
         time.sleep(0.4)
         if focus:
             focus()
         before = bae.layers()
-        press(*keys)
+        keys() if callable(keys) else press(*keys)
         after = bae.settled(before, 25 if comes else 6)
         bae.shot(name.replace(" ", "_").replace(",", "").replace("+", "_"))
         came, back = len(after) - len(before), before
@@ -90,6 +91,18 @@ def main():
     case("artwork, Shift+Insert", "art", (SHIFT, INSERT), 1)
     for panel, at in PLACES.items():
         case(f"artwork, a click in {panel} before", "art+promised", paste, 1, lambda at=at: click(*bae.at(at)))
+
+    def at_once(later):
+        """A click with Ctrl right after it, and V `later` seconds after that."""
+        tap(bae.at(PLACES["the composition"]))
+        key(CTRL)
+        time.sleep(later)
+        press(ord("V"))
+        key(CTRL, up=True)
+
+    # One of them comes while BAE draws the first frames after the click, however long these take here.
+    for ms in (20, 50, 100, 200, 500, 1200):
+        case(f"artwork, a click and Ctrl at once and V {ms} ms later", "art", lambda: at_once(ms / 1000), 1)
     case("artwork that cannot be read", "broken", paste, 0)
     # A field that is typed in takes the text, and nothing else is pasted.
     search = lambda: click(*bae.at(PROJECT_SEARCH))
