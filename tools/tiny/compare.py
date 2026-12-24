@@ -82,9 +82,9 @@ def inventory(binary, home, body):
             raise ValueError("registry does not match executable")
         groups.update({k: data["registry"][k] for k in REGISTRY})
     groups["cli"] = {}
-    for command in ("", "mcp", "render", "export-json", "pack", "plugin", "gpu-info"):
-        args = [command] if command else []
-        help_text = run(binary, home, *args, "--help").decode("utf-8")
+    for command in ("", "mcp", "render", "export-json", "pack", "plugin", "gpu-info",
+                    "plugin check", "plugin list", "plugin runner"):
+        help_text = run(binary, home, *command.split(), "--help").decode("utf-8")
         if not help_text.strip():
             raise ValueError("empty CLI output")
         groups["cli"][command or "bae"] = help_text
