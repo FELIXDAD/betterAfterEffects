@@ -1134,3 +1134,59 @@ fn blurred_layers_in_advanced_3d_are_lit_at_every_sample() {
         }
     }
 }
+
+/// Without lamps the light on a layer of AE's default material is one factor that
+/// changes little across it, drawn as a polynomial (`Lighting::smooth_gain`). The
+/// picture is that of the light worked out for every pixel.
+#[test]
+fn the_light_of_a_layer_as_one_factor_is_the_same_picture() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    let place = |x: f64, y: f64| {
+        DMat4::from_translation(DVec3::new(320.0, 180.0, 0.0))
+            * DMat4::from_rotation_x(x.to_radians())
+            * DMat4::from_rotation_y(y.to_radians())
+            * DMat4::from_translation(DVec3::new(-400.0, -250.0, 0.0))
+    };
+    let mut worst = (0, String::new());
+    for shininess in [0.0, 5.0, 20.0, 40.0, 70.0] {
+        for (x, y) in [
+            (0.0, 0.0),
+            (-25.0, 30.0),
+            (40.0, -50.0),
+            (70.0, 0.0),
+            (0.0, 200.0),
+        ] {
+            for color in [[1.0, 0.6, 0.2], [0.05, 0.02, 0.0], [0.5, 0.04, 0.9]] {
+                let mut comp = RenderComp::new(p("/comps/main"), 640, 360);
+                let [red, green, blue] = color;
+                let mut layer = RenderLayer::new(
+                    p("/comps/main/layers/solid"),
+                    LayerContent::Solid {
+                        color: [red, green, blue, 1.0],
+                        width: 800,
+                        height: 500,
+                    },
+                );
+                layer.matrix_3d = Some(place(x, y));
+                layer.material = Material {
+                    specular_shininess: shininess,
+                    advanced: true,
+                    ..Material::default()
+                };
+                comp.layers.push(layer);
+                let factor = render(&mut r, &comp);
+                // As good as all metal, and no factor.
+                comp.layers[0].material.metal = 99.999;
+                let pixels = render(&mut r, &comp);
+                let off = factor.data.iter().zip(&pixels.data);
+                let off = off.map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+                if off > worst.0 {
+                    worst = (off, format!("shininess {shininess}, {x} {y}, {color:?}"));
+                }
+            }
+        }
+    }
+    println!("{worst:?}");
+    assert!(worst.0 <= 1, "{worst:?}");
+}

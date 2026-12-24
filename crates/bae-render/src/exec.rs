@@ -2142,7 +2142,10 @@ impl ExecCtx<'_> {
             let variant = if op.motion.is_some() {
                 Variant::Motion
             } else if op.lighting.is_some() {
-                Variant::Lit
+                match crate::light::is_factor(&lighting[data.extra[3] as usize..]) {
+                    true => Variant::Tinted,
+                    false => Variant::Lit,
+                }
             } else {
                 Variant::Plain
             };

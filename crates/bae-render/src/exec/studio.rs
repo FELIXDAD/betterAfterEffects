@@ -25,6 +25,10 @@ const LIGHTS: [([f64; 3], f64, f64); 6] = [
     ([0.47042, -0.49122, -0.73308], 5.5362, 0.76126),
 ];
 
+/// Its color, and the light from everywhere. As in the shader (`from_studio`).
+pub(crate) const COLOR: [f32; 3] = [1.0505, 1.0, 0.9616];
+pub(crate) const EVERYWHERE: f64 = 0.02441;
+
 /// Texels along a side of a slice, slices from smooth to rough. As in the shader.
 const SIDE: u32 = 96;
 const SMOOTH_TO_ROUGH: u32 = 24;

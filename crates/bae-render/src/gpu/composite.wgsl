@@ -182,7 +182,8 @@ fn bicubic(u: vec2<f32>, rect: vec4<f32>) -> vec4<f32> {
 // < 0: constant), material (ambient, diffuse, specular, shininess), (metal,
 // caster count, caster block offset); r0.w: the renderer (1: Advanced 3D, 2: the
 // same of linear colours; its material's shininess is the roughness), r1.w: where
-// its hidden light is (`mirrored_studio`; 0: none). Then 5 vec4s per light:
+// its hidden light is (`mirrored_studio`; 0: none), r2.w: where that is one
+// factor (`gain_at`; 0: it is not). Then 5 vec4s per light:
 // position + kind (0 ambient, 1 parallel, 2 point, 3 spot), direction + falloff (0 none,
 // 1 smooth, 2 inverse square), colour · intensity + radius, (cos outer,
 // cos inner, falloff distance), (shadow darkness, diffusion); then 8 vec4s per
@@ -203,24 +204,34 @@ struct VsOut {
     @location(0) @interpolate(flat) draw: u32,
 }
 
-@vertex
-fn vs_main(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VsOut {
-    let d = draws[ii];
-    // Two triangles over the corners (x0, y0) (x1, y0) (x0, y1) | (x0, y1) (x1, y0) (x1, y1).
+// Corner `vi` of the quad of `d`, in texels of its input: two triangles over the
+// corners (x0, y0) (x1, y0) (x0, y1) | (x0, y1) (x1, y0) (x1, y1).
+fn corner(d: Draw, vi: u32) -> vec2<f32> {
     let cx = vi == 1u || vi == 4u || vi == 5u;
     let cy = vi == 2u || vi == 3u || vi == 5u;
-    let p = vec3<f32>(select(d.quad.x, d.quad.z, cx), select(d.quad.y, d.quad.w, cy), 1.0);
+    return vec2<f32>(select(d.quad.x, d.quad.z, cx), select(d.quad.y, d.quad.w, cy));
+}
+
+fn corner_place(d: Draw, vi: u32) -> vec4<f32> {
+    let p = vec3<f32>(corner(d, vi), 1.0);
     // Homogeneous target position (w = 1 for affine draws).
     var t = vec2<f32>(dot(d.fwd_x.xyz, p), dot(d.fwd_y.xyz, p));
     var w = dot(d.fwd_w.xyz, p);
     if d.mode.x == MODE_STENCIL_ALPHA || d.mode.x == MODE_STENCIL_LUMA {
         // Outside the source a stencil clears the entire underlying composite.
+        let cx = vi == 1u || vi == 4u || vi == 5u;
+        let cy = vi == 2u || vi == 3u || vi == 5u;
         t = vec2<f32>(select(0.0, d.tgt.x, cx), select(0.0, d.tgt.y, cy));
         w = 1.0;
     }
-    var out: VsOut;
     // z = (w - near) / 2 keeps 0 <= z <= w only in front of the near plane.
-    out.pos = vec4<f32>(t.x / d.tgt.x * 2.0 - w, w - t.y / d.tgt.y * 2.0, 0.5 * (w - d.fwd_w.w), w);
+    return vec4<f32>(t.x / d.tgt.x * 2.0 - w, w - t.y / d.tgt.y * 2.0, 0.5 * (w - d.fwd_w.w), w);
+}
+
+@vertex
+fn vs_main(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VsOut {
+    var out: VsOut;
+    out.pos = corner_place(draws[ii], vi);
     out.draw = ii;
     return out;
 }
@@ -421,7 +432,36 @@ fn mirrored_studio(h: u32, r: vec3<f32>) -> f32 {
     return sum;
 }
 
+// Vec4s of `mirrored_studio` and `gain_at` in an Advanced 3D record.
+const ADVANCED_VEC4S: u32 = 13u;
+
+// The factor of Advanced 3D's hidden light at `p` of a layer (-1 to 1), by its
+// rows (light.rs `Lighting::smooth_gain`).
+fn gain_at(p: vec2<f32>, a: vec4<f32>, b: vec4<f32>, c: vec4<f32>) -> vec3<f32> {
+    let xx = p.x * p.x;
+    let yy = p.y * p.y;
+    let green = a.x + a.y * p.x + a.z * p.y + a.w * xx + b.x * p.x * p.y + b.y * yy
+        + (b.z * p.x + b.w * p.y) * xx + (c.x * p.x + c.y * p.y) * yy;
+    return green * vec3<f32>(c.z, 1.0, c.w);
+}
+
+// Color `c` by that factor. Of display values, sRGB's curve there and back is a
+// factor, too, but for its straight part next to black.
+fn tinted(c: vec3<f32>, gain: vec3<f32>, linear: bool) -> vec3<f32> {
+    if linear { return c * gain; }
+    let curved = (c + 0.055) * gain - 0.055;
+    // (gain to the power of 2.4, near enough for the darkest colors.)
+    let straight = c * gain * gain * sqrt(max(gain, vec3<f32>(0.0)));
+    return max(select(max(curved, straight), min(curved, straight), gain > vec3<f32>(1.0)), vec3<f32>(0.0));
+}
+
 fn shade(o: u32, u: vec2<f32>, c: vec3<f32>) -> Shaded {
+    if lighting[o + 2u].w > 0.0 {
+        let h = o + u32(lighting[o + 2u].w);
+        let at = (u - lighting[h].xy) * lighting[h].zw;
+        let gain = gain_at(at, lighting[h + 1u], lighting[h + 2u], lighting[h + 3u]);
+        return Shaded(tinted(c, gain, lighting[o].w > 1.0), 0.0);
+    }
     let p = lighting[o].xyz * u.x + lighting[o + 1u].xyz * u.y + lighting[o + 2u].xyz;
     let header = lighting[o + 3u];
     let eye = lighting[o + 4u];
@@ -771,6 +811,52 @@ fn fs_lit(in: VsOut) -> @location(0) vec4<f32> {
     return finish(d, in.pos.xy, px.src, px.light, px.k);
 }
 
+// Those whose light is one factor (their own pipeline: it is a short one, and
+// its vertices bring the factor along).
+struct TintedVertex {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) @interpolate(flat) draw: u32,
+    // Where it is on the layer, from -1 to 1.
+    @location(1) place: vec2<f32>,
+    // Rows of the factor (`gain_at`).
+    @location(2) @interpolate(flat) a: vec4<f32>,
+    @location(3) @interpolate(flat) b: vec4<f32>,
+    @location(4) @interpolate(flat) c: vec4<f32>,
+    // Of linear colors.
+    @location(5) @interpolate(flat) linear: u32,
+}
+
+@vertex
+fn vs_tinted(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> TintedVertex {
+    let d = draws[ii];
+    let o = d.extra.w;
+    let h = o + u32(lighting[o + 2u].w);
+    var out: TintedVertex;
+    out.pos = corner_place(d, vi);
+    out.draw = ii;
+    out.place = (corner(d, vi) - lighting[h].xy) * lighting[h].zw;
+    out.a = lighting[h + 1u];
+    out.b = lighting[h + 2u];
+    out.c = lighting[h + 3u];
+    out.linear = u32(lighting[o].w > 1.0);
+    return out;
+}
+
+@fragment
+fn fs_tinted(in: TintedVertex) -> @location(0) vec4<f32> {
+    let d = draws[in.draw];
+    let projective = (d.mode.y & FLAG_PROJECTIVE) != 0u;
+    let px = layer_px(d, in.draw, in.pos.xy, d.inv_x, d.inv_y, d.inv_w, projective, d.src.zw, false, 0u);
+    var src = px.src;
+    var light = px.light;
+    if src.a > 0.0 {
+        light = tinted(src.rgb / src.a, gain_at(in.place, in.a, in.b, in.c), in.linear == 1u);
+        if (d.mode.y & FLAG_CLAMP) != 0u { light = min(light, vec3<f32>(1.0)); }
+        src = vec4<f32>(light * src.a, src.a);
+    }
+    return finish(d, in.pos.xy, src, light, px.k);
+}
+
 // Motion-blurred draws (their own pipeline, so the sample loop costs plain
 // draws nothing): the equal-weight average of the layer at every sample
 // placement, premultiplied, before opacity and matte (AE-CMP-064).
@@ -790,7 +876,7 @@ fn fs_motion(in: VsOut) -> @location(0) vec4<f32> {
         let o = d.extra.w;
         let nl = u32(lighting[o + 3u].w);
         stride = 7u + 5u * nl + (9u + nl) * u32(lighting[o + 6u].y) + 1u + 64u * nl;
-        if lighting[o].w > 0.0 { stride += 9u; }
+        if lighting[o].w > 0.0 { stride += ADVANCED_VEC4S; }
     }
     for (var i = 0u; i < n; i++) {
         let s = samples[d.extra.y + i];

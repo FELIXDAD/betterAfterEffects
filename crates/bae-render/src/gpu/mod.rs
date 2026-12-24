@@ -73,6 +73,8 @@ pub(crate) enum Variant {
     MotionImage,
     /// `fs_lit`: 3D layers lit by the comp's lights.
     Lit,
+    /// `fs_tinted`: those whose light is one factor ([`crate::light::is_factor`]).
+    Tinted,
     /// `fs_motion`: motion-blurred layers (lit or not).
     Motion,
 }
@@ -947,7 +949,12 @@ impl Shared {
                 self.warm_one((format, BlendKind::Normal, Variant::MotionImage, None));
             }
             for &kind in kinds {
-                for variant in [Variant::Plain, Variant::Lit, Variant::Motion] {
+                for variant in [
+                    Variant::Plain,
+                    Variant::Lit,
+                    Variant::Tinted,
+                    Variant::Motion,
+                ] {
                     self.warm_one((format, kind, variant, None));
                 }
             }
@@ -1916,6 +1923,10 @@ fn in_place(composite: &str) -> String {
             "(in: VsOut) -> @location(0) vec4<f32> {",
             "(in: VsOut) -> @location(0) vec4<f32> { under = in.under;",
         ),
+        (
+            "(in: TintedVertex) -> @location(0) vec4<f32> {",
+            "(in: TintedVertex) -> @location(0) vec4<f32> { under = in.under;",
+        ),
         #[cfg(target_os = "macos")]
         (
             "(in: ImageVertex) -> @location(0) vec4<f32> {",
@@ -1942,6 +1953,7 @@ fn composite_pipeline(
     let (vertex, fragment) = match variant {
         Variant::Plain => ("vs_main", "fs_main"),
         Variant::Lit => ("vs_main", "fs_lit"),
+        Variant::Tinted => ("vs_tinted", "fs_tinted"),
         Variant::Motion => ("vs_main", "fs_motion"),
         #[cfg(target_os = "macos")]
         Variant::AffineImage | Variant::WholeImage if kind == BlendKind::InPlace => {
