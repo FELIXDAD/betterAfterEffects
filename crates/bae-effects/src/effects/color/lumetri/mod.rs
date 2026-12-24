@@ -17,7 +17,7 @@ use crate::gpu::{self, Resource, UniformWriter};
 use crate::{Builtin, EffectTarget, TargetEffect, params::Params, rust_builtin};
 use bae_gpu::wgpu;
 use bae_model::{EffectDef, Value};
-use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
+use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError};
 use std::sync::{Arc, LazyLock};
 
 static LUTS: LazyLock<LutCache> = LazyLock::new(LutCache::default);
@@ -132,6 +132,9 @@ pub(crate) fn builtin() -> Builtin {
 impl Effect for Lumetri {
     fn def(&self) -> &EffectDef {
         &self.def
+    }
+    fn keeps_opaque(&self, _: &RenderEffect) -> bool {
+        true
     }
 
     fn input_roi(&self, p: &EffectParams<'_>, roi: IRect) -> IRect {

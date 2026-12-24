@@ -4388,7 +4388,7 @@ impl Builder<'_, '_> {
                 input_opaque: opaque,
                 ..frames[i]
             };
-            opaque = opaque && effect.keeps_opaque(&instance);
+            opaque = opaque && self.still_opaque(&*effect, &instance, &frame, input_id);
             let node = self.next_effect(
                 &mut kept,
                 comp,
@@ -5228,7 +5228,7 @@ impl Builder<'_, '_> {
                 input_opaque: opaque,
                 ..frames[i]
             };
-            opaque = opaque && effect.keeps_opaque(&instance);
+            opaque = opaque && self.still_opaque(&*effect, &instance, &frame, over);
             over = self.next_effect(
                 &mut kept,
                 comp,
@@ -5309,6 +5309,18 @@ impl Builder<'_, '_> {
             key,
             cacheable: false,
         })
+    }
+
+    /// Whether all that `effect` makes of `input`, which is opaque all over, is too.
+    fn still_opaque(
+        &self,
+        effect: &dyn Effect,
+        instance: &RenderEffect,
+        frame: &EffectFrame,
+        input: NodeId,
+    ) -> bool {
+        let rect = self.nodes[input.index()].rect;
+        effect.keeps_opaque(instance) && effect.output_bounds(&frame.params(instance), rect) == rect
     }
 
     /// [`Self::effect_node`] of the next effect of a layer, whose input has the

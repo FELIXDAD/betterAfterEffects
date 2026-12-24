@@ -993,8 +993,9 @@ mod tests {
         assert!((graph.nodes.iter()).any(|n| matches!(n.kind, NodeKind::Source(_))));
     }
 
-    /// An effect that says whether it keeps pictures opaque.
-    struct Keeps(bae_model::EffectDef, bool);
+    /// An effect that says whether it keeps pictures opaque, and draws so many
+    /// pixels around them.
+    struct Keeps(bae_model::EffectDef, bool, i32);
 
     impl crate::effect::Effect for Keeps {
         fn def(&self) -> &bae_model::EffectDef {
@@ -1003,6 +1004,10 @@ mod tests {
 
         fn keeps_opaque(&self, _: &crate::input::RenderEffect) -> bool {
             self.1
+        }
+
+        fn output_bounds(&self, _: &EffectParams<'_>, input: IRect) -> IRect {
+            input.inflate(self.2)
         }
 
         fn render(
@@ -1020,14 +1025,14 @@ mod tests {
     #[test]
     fn effects_of_a_film_without_alpha_are_told_so() {
         let mut library = EffectLibrary::new();
-        for (name, keeps) in [("keeps", true), ("loses", false)] {
+        for (name, keeps, around) in [("keeps", true, 0), ("loses", false, 0), ("casts", true, 4)] {
             let def = effects().get("test.reads film").unwrap().def().clone();
             let match_name = name.into();
             let def = bae_model::EffectDef { match_name, ..def };
-            library.register(Arc::new(Keeps(def, keeps)));
+            library.register(Arc::new(Keeps(def, keeps, around)));
         }
-        let stack = || {
-            (["keeps", "loses", "keeps"].iter().enumerate())
+        let stack = |names: [&str; 3]| {
+            (names.iter().enumerate())
                 .map(|(i, name)| RenderEffect {
                     path: p(&format!("/comps/main/layers/film/effects/e{i}")),
                     effect: (*name).into(),
@@ -1046,7 +1051,7 @@ mod tests {
         };
         let told = |change: &dyn Fn(&mut RenderLayer), resolution: Resolution| {
             let mut film = film("film", Time::ZERO);
-            film.effects = stack();
+            film.effects = stack(["keeps", "loses", "keeps"]);
             change(&mut film);
             let request = RenderRequest {
                 resolution,
@@ -1058,6 +1063,9 @@ mod tests {
         assert_eq!(told(&|_| (), Resolution::Half), [true, true, false]);
         // A third of 200 pixels ends inside a texel.
         assert_eq!(told(&|_| (), Resolution::Third), [false; 3]);
+        // The shadow around it is not opaque.
+        let shadow = |film: &mut RenderLayer| film.effects = stack(["casts", "keeps", "keeps"]);
+        assert_eq!(told(&shadow, Resolution::Full), [true, false, false]);
         let masked = |film: &mut RenderLayer| {
             film.masks = vec![crate::input::RenderMask {
                 path: p("/comps/main/layers/film/masks/m"),
@@ -1078,7 +1086,7 @@ mod tests {
         // Those of an adjustment layer over it too.
         let mut adjustment = self::solid("adjustment", [200, 100]);
         adjustment.adjustment = true;
-        adjustment.effects = stack();
+        adjustment.effects = stack(["keeps", "loses", "keeps"]);
         let eight = RenderRequest::full();
         let sixteen = RenderRequest {
             depth: crate::BitDepth::Bpc16,
