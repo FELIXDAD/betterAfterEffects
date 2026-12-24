@@ -18,7 +18,7 @@
 </p>
 
 <!-- Point "See how it works" at the film once it is out. -->
-<h3 align="center"><a href="https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.2"><ins>Download BAE</ins></a> &nbsp;·&nbsp; <a href="#what-it-does"><ins>See how it works →</ins></a></h3>
+<h3 align="center"><a href="https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.3"><ins>Download BAE</ins></a> &nbsp;·&nbsp; <a href="#what-it-does"><ins>See how it works →</ins></a></h3>
 
 <p align="center">
   <img src="docs/images/bae-hero.jpg" alt="BAE with the blue motion project: composition, timeline and Properties panel; bottom right, the real record of Claude's MCP calls that built this project" width="960">
@@ -155,7 +155,19 @@ Besides the AE look there are BAE, VS Code, Codex, Claude Code, Dracula and Nord
 </tr>
 </table>
 
-<!-- Speed comparison with AE: add it here once the official benchmark is out. -->
+### How fast it renders
+
+Seconds to render every frame of the same project on the same Mac mini M6 (0.2.3 against AE 26.2.1, median of three rounds):
+
+| Scene | AE | BAE |
+|---|---:|---:|
+| 4K footage with color correction, 60 frames | 6.1 | 0.87 |
+| 4K picture with blur and drop shadow, 48 frames | 6.4 | 0.66 |
+| 100 layers with blending modes, 90 frames | 16.2 | 3.4 |
+| 24 3D layers with lights, 150 frames | 10.2 | 1.4 |
+| Sapphire S_Glow (the same plug-in in both), 120 frames | 8.8 | 2.1 |
+
+All eight scenes, how they were measured and what was not compared: [performance](docs/performance.md) (in Chinese).
 
 ### And also
 
@@ -184,7 +196,7 @@ Export: MP4 and MOV (H.264, HEVC, plus ProRes on the Mac), PNG / JPEG / TIFF / E
 
 ## Install
 
-Download the file for your system from the [0.2.2 release page](https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.2).
+Download the file for your system from the [0.2.3 release page](https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.3).
 
 - **Mac**: `aarch64-macos.dmg`, Apple silicon, macOS 12 or later. Drag BAE into Applications.
 - **Windows**: `x86_64-windows.zip`, Windows 10 / 11, 64-bit. Unzip everything and run `bae.exe`.
