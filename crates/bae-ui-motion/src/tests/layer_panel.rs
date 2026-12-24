@@ -119,7 +119,7 @@ fn another_view_is_another_picture_in_the_background_too() {
         s.layer_panel = Some(solid.clone());
     }
     let mut panel = LayerPanel::new(None);
-    let mut draw = |panel: &mut LayerPanel| {
+    let draw = |panel: &mut LayerPanel| {
         for slot in registry.snapshot() {
             if slot.texture.is_some() && slot.display_handle.is_none() {
                 registry.set_display_handle(slot.id, Some(slot.id.raw()));
@@ -133,19 +133,30 @@ fn another_view_is_another_picture_in_the_background_too() {
         std::thread::sleep(std::time::Duration::from_millis(4));
         panel.gpu.as_ref().unwrap().live_frames()
     };
+    let info = query::comp_info(&h.stage, &comp).unwrap();
     let deadline = crate::tests::hang_deadline();
-    let mut until = |panel: &mut LayerPanel, more_than: u64| {
-        loop {
-            let made = draw(panel);
-            if made > more_than {
-                return made;
-            }
-            assert!(std::time::Instant::now() < deadline, "it never came");
-        }
-    };
-    let made = until(&mut panel, 0);
+    let in_time = || assert!(std::time::Instant::now() < deadline, "it never came");
+    // One it makes itself tells how long they take: from then on they are made in
+    // the background.
+    let mut at = 0;
+    while draw(&mut panel) == 0 {
+        in_time();
+        at = (at + 1) % 10;
+        let time = info.frame_rate.frame_to_time(at);
+        h.session().lock().set_time(&info, time);
+    }
+    // Until the last one it asked for is there.
+    let (mut made, mut same) = (0, 0);
+    while same < 50 {
+        in_time();
+        let now = draw(&mut panel);
+        same = if now == made { same + 1 } else { 0 };
+        made = now;
+    }
     panel.show = crate::layer_panel::Show::Effect(0);
-    until(&mut panel, made);
+    while draw(&mut panel) == made {
+        in_time();
+    }
 }
 
 /// A mouse-wheel notch over the picture zooms in by AE's step (×9/8).
