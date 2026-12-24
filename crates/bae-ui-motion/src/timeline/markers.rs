@@ -8,6 +8,9 @@ use bae_motion::markers::{marker_time, markers_of};
 use super::*;
 use bae_ui::dialog;
 
+/// How wide the comp marker bin is, at the right end of the work area's row.
+pub(super) const BIN_WIDTH: f32 = 18.0;
+
 /// Half width of a marker glyph.
 const MARK_W: f32 = 5.0;
 
@@ -180,7 +183,7 @@ impl TimelinePanel {
         strip: Rect,
     ) {
         let default_label = crate::prefs::marker_label(&crate::prefs::current(cx.resources), false);
-        let bin = Rect::from_min_max(pos2(strip.right() - 18.0, strip.top()), strip.max);
+        let bin = Rect::from_min_max(pos2(strip.right() - BIN_WIDTH, strip.top()), strip.max);
         #[cfg(test)]
         {
             self.last_marker_bin = Some(bin);
