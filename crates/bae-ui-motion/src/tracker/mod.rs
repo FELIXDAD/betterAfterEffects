@@ -42,8 +42,10 @@ struct State {
     choose_source: Option<menu::SourceDialog>,
     /// Track Mask: the Method, and the paths analyzed so far.
     mask_method: worker::mask::MaskMethod,
-    live_masks: Vec<(bae_model::Time, Vec<(PrimPath, bae_model::BezierPath)>)>,
+    live_masks: Masks,
 }
+/// Track Mask: a frame's time and the masks' paths there.
+type Masks = Vec<(bae_model::Time, Vec<(PrimPath, bae_model::BezierPath)>)>;
 type Shared = Arc<Mutex<State>>;
 /// Another project is open now: what is analyzed for the last one ends.
 pub fn project_opened(resources: &Resources) {
@@ -105,6 +107,25 @@ pub(crate) fn show_for_test(resources: &mut Resources, track: PrimPath) {
         ..State::default()
     };
     resources.insert::<Shared>(Arc::new(Mutex::new(state)));
+}
+
+/// An analysis of `track` on `layer` that finds what it is told.
+#[cfg(test)]
+pub(crate) fn analyze_for_test(
+    resources: &Resources,
+    stage: &Stage,
+    (comp, layer, track): (&PrimPath, &PrimPath, &PrimPath),
+) -> impl Fn(Frame) + use<> {
+    let (found, updates) = std::sync::mpsc::channel();
+    shared(resources).lock().unwrap().job = Some(worker::Job {
+        updates,
+        end: None,
+        watch: watch::Watch::new(stage, comp, layer),
+        tracker: track.clone(),
+        button: None,
+        stop: Default::default(),
+    });
+    move |frame| found.send(worker::Update::Frame(frame)).unwrap()
 }
 
 /// The panel and the width its form took last (the dock keeps it that wide).
@@ -720,6 +741,51 @@ fn record(cx: &mut PanelContext<'_>, s: &mut State, tracker: &PrimPath) {
         cx.invoke_with("attr.set_many", json!({"auto_key": true, "edits": edits}));
     }
 }
+/// Takes in what the analysis `job` found since the last time.
+fn receive(job: &mut worker::Job, live: &mut Vec<Frame>, masks: &mut Masks) {
+    use std::sync::mpsc::TryRecvError;
+    while job.end.is_none() {
+        match job.updates.try_recv() {
+            Ok(worker::Update::Frame(f)) => live.push(f),
+            Ok(worker::Update::Mask(t, paths)) => masks.push((t, paths)),
+            Ok(worker::Update::End(r)) => job.end = Some(r),
+            Err(TryRecvError::Empty) => break,
+            Err(TryRecvError::Disconnected) => {
+                job.end = Some(Err("Analysis interrupted".into()));
+            }
+        }
+    }
+}
+/// The time goes to the newest frame found.
+fn show_newest(cx: &PanelContext<'_>, s: &State, tracker: &PrimPath) {
+    let mask = s.live_masks.last().map(|(t, _)| *t);
+    if let Some(t) = s.live.last().map(|f| f.time).or(mask)
+        && let Some(comp) = query::owning_comp(cx.stage, tracker)
+        && let Some(info) = query::comp_info(cx.stage, &comp)
+    {
+        common::session(cx.resources).lock().set_time(&info, t);
+    }
+}
+/// While an analysis runs the time is at its newest frame: called right before
+/// the Layer panel draws, so the picture it asks for is one the frame cache
+/// still has. (A few frames later a 4K one is gone, and decoding it again takes
+/// the decoder back and away from the analysis.)
+pub(crate) fn follow(cx: &PanelContext<'_>) {
+    let Some(shared) = cx.resources.get::<Shared>() else {
+        return;
+    };
+    let mut guard = shared.lock().unwrap();
+    let s = &mut *guard;
+    let Some(job) = &mut s.job else {
+        return;
+    };
+    let track = job.tracker.clone();
+    // On a locked layer the frames wait until they can be kept.
+    if cx.stage.has_prim(&track) && query::locked_layer_of(cx.stage, &track).is_none() {
+        receive(job, &mut s.live, &mut s.live_masks);
+        show_newest(cx, s, &track);
+    }
+}
 struct Host;
 impl bae_ui::DialogHost for Host {
     fn is_open(&self, r: &Resources) -> bool {
@@ -743,48 +809,22 @@ impl bae_ui::DialogHost for Host {
                 s.live.clear();
                 s.live_masks.clear();
             } else {
-                let mut end = None;
-                loop {
-                    use std::sync::mpsc::TryRecvError;
-                    match job.updates.try_recv() {
-                        Ok(worker::Update::Frame(f)) => s.live.push(f),
-                        Ok(worker::Update::Mask(t, paths)) => s.live_masks.push((t, paths)),
-                        Ok(worker::Update::End(r)) => {
-                            end = Some(r);
-                            break;
-                        }
-                        Err(TryRecvError::Empty) => break,
-                        Err(TryRecvError::Disconnected) => {
-                            end = Some(Err("Analysis interrupted".into()));
-                            break;
-                        }
-                    }
-                }
+                let s = &mut *s;
+                receive(&mut job, &mut s.live, &mut s.live_masks);
                 // What was found before an edit stays.
                 if edited {
-                    let s = &mut *s;
                     let points = s.live.iter_mut().map(|f| &mut f.time);
                     let masks = s.live_masks.iter_mut().map(|(t, _)| t);
                     job.watch.follow(cx.stage, points.chain(masks));
                     let stopped = "Analysis stopped because the project changed";
-                    end.get_or_insert(Err(stopped.into()));
+                    job.end.get_or_insert(Err(stopped.into()));
                 }
-                let last = s
-                    .live
-                    .last()
-                    .map(|f| f.time)
-                    .or_else(|| s.live_masks.last().map(|(t, _)| *t));
-                if let Some(t) = last
-                    && let Some(c) = query::owning_comp(cx.stage, &job.tracker)
-                        .and_then(|p| query::comp_info(cx.stage, &p))
-                {
-                    common::session(cx.resources).lock().set_time(&c, t);
-                }
-                if let Some(result) = end {
+                show_newest(cx, s, &job.tracker);
+                if let Some(result) = job.end.take() {
                     if let Err(e) = result {
                         s.message = e;
                     }
-                    record(cx, &mut s, &job.tracker);
+                    record(cx, s, &job.tracker);
                 } else {
                     s.job = Some(job);
                 }

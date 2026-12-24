@@ -1,8 +1,6 @@
 //! Write helpers used by the motion commands. Every write is a `bae-model` op in the
 //! running transaction, so a command is exactly one undo step.
 
-use std::collections::BTreeMap;
-
 use bae_model::schema;
 use bae_model::{
     AttrSpec, CommandError, ModelError, Op, Place, PrimPath, PrimSpec, PrimTree, PrimType,
@@ -169,13 +167,13 @@ pub(crate) fn check_animatable(
 /// attribute), used to duplicate layers.
 pub(crate) fn composed_tree(stage: &Stage, path: &PrimPath) -> PrimTree {
     let view = stage.prim(path);
-    let mut attrs: BTreeMap<String, AttrSpec> = BTreeMap::new();
+    let mut attrs = bae_model::AttrMap::new();
     let mut prim_type = None;
     if let Some(view) = &view {
         prim_type = view.prim_type().cloned();
         for name in view.attr_names() {
             if let Some(a) = view.attr(name) {
-                attrs.insert(name.to_owned(), a.clone());
+                attrs.insert(name.into(), a.clone());
             }
         }
     }

@@ -9,8 +9,6 @@
 //! (aectl, 2026-12-02): mode Difference, not inverted, "Mask 1" …, the new
 //! solid on top, one key at the current time.
 
-use std::collections::BTreeMap;
-
 use bae_model::{
     AttrSpec, BezierPath, Command, CommandError, Keyframe, LayerKind, Op, Place, PrimPath,
     PrimSpec, PrimTree, PrimType, Specifier, Time, Transaction, Value,
@@ -153,7 +151,7 @@ impl Command for AutoTrace {
                         .insert(t, Keyframe::linear(Value::Bezier(b.clone().into())));
                 }
             }
-            let attrs: BTreeMap<String, AttrSpec> = [
+            let attrs: bae_model::AttrMap = [
                 ("name", AttrSpec::with_value(Value::String(name))),
                 (
                     "mode",
@@ -165,7 +163,6 @@ impl Command for AutoTrace {
                 ),
             ]
             .into_iter()
-            .map(|(k, v)| (k.to_owned(), v))
             .collect();
             tx.ensure_spec(&folder)?;
             tx.apply(Op::RestorePrim {

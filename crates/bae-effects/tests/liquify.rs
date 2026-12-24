@@ -115,3 +115,67 @@ fn brushes_deform_the_gpu_mesh_and_leave_frozen_vertices_in_place() {
         }
     }
 }
+
+/// View Mesh is in the final render, as in After Effects 26.2.1: lines a pixel
+/// wide every 4, 8 or 16 pixels from the layer's corner, opaque also where the
+/// layer is not, and bent with the mesh.
+#[test]
+fn view_mesh_draws_its_lines() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut renderer = Renderer::new(gpu);
+    bae_effects::register(
+        &mut bae_model::EffectRegistry::new(),
+        renderer.effects_mut(),
+    );
+    let mut lines = |alpha: f32, params: Vec<(u32, Value)>| {
+        let mut comp = RenderComp::new(path("/comps/main"), 48, 48);
+        let mut layer = RenderLayer::new(
+            path("/comps/main/layers/solid"),
+            LayerContent::Solid {
+                color: [0.0, 0.0, 0.0, alpha],
+                width: 48,
+                height: 48,
+            },
+        );
+        layer.effects = vec![RenderEffect {
+            path: path("/comps/main/layers/solid/effects/Liquify"),
+            enabled: true,
+            effect: MATCH_NAME.into(),
+            params,
+        }];
+        comp.layers.push(layer);
+        let frame = renderer.render_frame(&comp, &RenderRequest::default());
+        let px = renderer.read_rgba8(&frame.unwrap(), OutputAlpha::Premultiplied);
+        let px = px.unwrap().data;
+        move |x: usize, y: usize| -> [u8; 4] {
+            let i = (y * 48 + x) * 4;
+            px[i..i + 4].try_into().unwrap()
+        }
+    };
+    let (gray, black) = ([128, 128, 128, 255], [0, 0, 0, 255]);
+    for (size, apart) in [(1, 4), (2, 8), (3, 16)] {
+        let at = lines(1.0, vec![(10, Value::Bool(true)), (11, Value::Int(size))]);
+        for x in 0..48 {
+            let want = if x % apart == 0 { gray } else { black };
+            assert_eq!((at(x, 1), at(1, x)), (want, want), "size {size}, {x}");
+        }
+    }
+    let at = lines(0.0, vec![(10, Value::Bool(true)), (12, Value::Int(1))]);
+    assert_eq!((at(8, 3), at(9, 3)), ([255, 0, 0, 255], [0; 4]));
+    let at = lines(1.0, vec![(10, Value::Bool(false)), (12, Value::Int(1))]);
+    assert_eq!(at(8, 3), black);
+    // Every pixel reads 3 to the right: so do the lines.
+    let mut mesh = Mesh::new(DVec2::ZERO, DVec2::splat(48.0));
+    mesh.offsets.fill(DVec2::new(3.0, 0.0));
+    let at = lines(
+        1.0,
+        vec![
+            (10, Value::Bool(true)),
+            (MESH, mesh.to_value()),
+            (PERCENT, Value::Float(100.0)),
+        ],
+    );
+    assert_eq!((at(13, 3), at(16, 3)), (gray, black));
+}
