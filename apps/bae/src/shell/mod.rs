@@ -2803,20 +2803,9 @@ impl Shell {
         let Some(f) = floats.get_mut(viewport) else {
             return;
         };
-        // macOS sends no pointer moves while files are dragged in: where
-        // they were dropped (and a trackpad's smart zoom) is the pointer's
-        // place now, as for the main window.
-        #[cfg(target_os = "macos")]
-        if matches!(
-            event,
-            WindowEvent::DroppedFile(_) | WindowEvent::DoubleTapGesture { .. }
-        ) && let Some(pos) = open_documents::pointer_in_view(&f.window)
-        {
-            let pos = pos / view.egui_ctx.zoom_factor();
-            f.state
-                .egui_input_mut()
-                .events
-                .push(egui::Event::PointerMoved(pos));
+        // As for the main window.
+        if let Some(at) = pointer_unsaid(&event, &f.window, &view.egui_ctx) {
+            f.state.egui_input_mut().events.push(at);
         }
         #[cfg(target_os = "macos")]
         if matches!(event, WindowEvent::DoubleTapGesture { .. }) {
@@ -3610,6 +3599,13 @@ impl Shell {
             &view.window,
             false,
         );
+        // The panel under files that are dragged over the window shows that it takes them.
+        let hovering = !view.egui_state.egui_input().hovered_files.is_empty();
+        if hovering && let Some(pos) = pointer_over(&view.window) {
+            let moved = egui::Event::PointerMoved(pos / view.egui_ctx.zoom_factor());
+            view.egui_state.egui_input_mut().events.push(moved);
+            view.egui_ctx.request_repaint();
+        }
         let mut input = view.egui_state.take_egui_input(&view.window);
         input
             .viewports
@@ -4201,6 +4197,50 @@ fn copies(output: &egui::PlatformOutput) -> bool {
     commands.any(|c| matches!(c, CopyText(_) | CopyImage(_)))
 }
 
+/// Where the pointer is at an event that comes without its moves: while the Finder or the
+/// Explorer drags files over a window, the window hears of the files and not of the pointer,
+/// and the panel under it is the one that takes them. (Nor does macOS say where a trackpad's
+/// smart zoom is.)
+fn pointer_unsaid(
+    event: &WindowEvent,
+    window: &Window,
+    ctx: &egui::Context,
+) -> Option<egui::Event> {
+    let unsaid = match event {
+        WindowEvent::DroppedFile(_) => true,
+        WindowEvent::HoveredFile(_) => cfg!(windows),
+        WindowEvent::DoubleTapGesture { .. } => cfg!(target_os = "macos"),
+        _ => false,
+    };
+    let pos = unsaid.then(|| pointer_over(window)).flatten()?;
+    Some(egui::Event::PointerMoved(pos / ctx.zoom_factor()))
+}
+
+/// The pointer's place in `window` as the system has it, in points.
+fn pointer_over(window: &Window) -> Option<egui::Pos2> {
+    #[cfg(target_os = "macos")]
+    {
+        open_documents::pointer_in_view(window)
+    }
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::POINT;
+        use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+        let mut at = POINT::default();
+        // SAFETY: a plain Win32 query with a valid out pointer.
+        unsafe { GetCursorPos(&mut at) }.ok()?;
+        let corner = window.inner_position().ok()?;
+        let scale = window.scale_factor() as f32;
+        let at = egui::vec2((at.x - corner.x) as f32, (at.y - corner.y) as f32) / scale;
+        Some(at.to_pos2())
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = window;
+        None
+    }
+}
+
 /// Gives `event` to a window's egui state, with the shell's key fixes
 /// (Shift+numpad keys, numpad keys of their own); returns egui-winit's
 /// response and where the event's egui events start in the state's input.
@@ -4615,17 +4655,8 @@ impl ApplicationHandler<UserEvent> for Shell {
             self.redraw(event_loop);
             return;
         }
-        #[cfg(target_os = "macos")]
-        if matches!(
-            event,
-            WindowEvent::DroppedFile(_) | WindowEvent::DoubleTapGesture { .. }
-        ) && let Some(pos) = open_documents::pointer_in_view(&view.window)
-        {
-            let pos = pos / view.egui_ctx.zoom_factor();
-            view.egui_state
-                .egui_input_mut()
-                .events
-                .push(egui::Event::PointerMoved(pos));
+        if let Some(at) = pointer_unsaid(&event, &view.window, &view.egui_ctx) {
+            view.egui_state.egui_input_mut().events.push(at);
         }
         #[cfg(windows)]
         let typing =
