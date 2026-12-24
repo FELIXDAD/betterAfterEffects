@@ -2425,7 +2425,12 @@ fn what_cannot_be_written_yet_is_listed_with_its_place() {
         not_writable("mesh_warp"),
         [at(
             "C › chart.png",
-            Unwritable::EffectData("Mesh Warp".into())
+            Unwritable::EffectParameter {
+                effect: "Mesh Warp".into(),
+                match_name: "ADBE MESH WARP".into(),
+                id: 4,
+                name: "Distortion Mesh".into(),
+            }
         )]
     );
 }
@@ -4661,6 +4666,140 @@ fn auto_orientation_turns_layers_as_in_ae() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// Cameras and lights of every kind, however much they say of it, look where
+/// they did when they come back from BAE's own `.aep`, and from the one 0.2.2
+/// wrote of the lights: it left out that they look at their point of interest.
+#[test]
+fn cameras_and_lights_keep_looking_where_they_did() {
+    use bae_interop_ae::aep;
+    let mut r = Run::new();
+    let run = |r: &mut Run, id: &str, params: serde_json::Value| {
+        let run = r.reg.execute(&mut r.stage, &r.author, id, params);
+        run.unwrap_or_else(|e| panic!("{id}: {e}"));
+    };
+    for (path, ty) in [
+        ("/comps", "Folder"),
+        ("/comps/C", "Comp"),
+        ("/comps/C/layers", "Folder"),
+    ] {
+        let new = serde_json::json!({"path": path, "prim_type": ty});
+        run(&mut r, "prim.create", new);
+    }
+    let cameras = [None, Some("two_node"), Some("one_node")].map(|t| ("camera", t));
+    let lights = [
+        None,
+        Some("spot"),
+        Some("parallel"),
+        Some("point"),
+        Some("ambient"),
+        Some("environment"),
+    ];
+    let orients = [
+        None,
+        Some("off"),
+        Some("towards_point_of_interest"),
+        Some("along_path"),
+    ];
+    for (kind, ty) in cameras.into_iter().chain(lights.map(|t| ("light", t))) {
+        for orient in orients {
+            let name = [kind, ty.unwrap_or("unsaid"), orient.unwrap_or("unsaid")].join("_");
+            let path = format!("/comps/C/layers/{name}");
+            let new = serde_json::json!({"path": path, "prim_type": "Layer"});
+            run(&mut r, "prim.create", new);
+            let word = |v: &str| Value::Enum(v.into());
+            let mut attrs = vec![
+                ("kind".to_owned(), word(kind)),
+                ("name".to_owned(), Value::String(name)),
+                ("out_point".to_owned(), Value::Time(Time::from_seconds(4.0))),
+                (
+                    "transform:position".to_owned(),
+                    Value::Vec3([700.0, 100.0, -800.0]),
+                ),
+                (
+                    "transform:point_of_interest".to_owned(),
+                    Value::Vec3([300.0, 250.0, 40.0]),
+                ),
+                ("transform:rotation_y".to_owned(), Value::Float(12.0)),
+            ];
+            attrs.extend(ty.map(|t| (format!("{kind}:type"), word(t))));
+            attrs.extend(orient.map(|o| ("auto_orient".to_owned(), word(o))));
+            for (attr, value) in attrs {
+                let set = serde_json::json!({"path": path, "attr": attr, "value": value});
+                run(&mut r, "attr.set", set);
+            }
+        }
+    }
+    let looks = |r: &Run, comp: &PrimPath| {
+        let e = bae_anim::evaluate_comp(&r.stage, comp, Time::ZERO).unwrap();
+        let mut all: Vec<_> = (e.layers.iter())
+            .map(|l| (l.name.to_string(), l.world_matrix))
+            .collect();
+        all.sort_by(|a, b| a.0.cmp(&b.0));
+        all
+    };
+    let drawn = looks(&r, &PrimPath::new("/comps/C").unwrap());
+    let (_, turned) = (drawn.iter().find(|(n, _)| n == "light_spot_unsaid")).unwrap();
+    let ahead = turned.transform_vector3(glam::DVec3::Z).normalize();
+    assert!(ahead.x < -0.2, "looks at its point: {ahead}");
+    // (In AE too: its flag is on, and what is parented to it does not turn.)
+    let all_round = |orient: &str| {
+        let name = format!("light_point_{orient}");
+        drawn.iter().find(|(n, _)| *n == name).unwrap().1
+    };
+    let towards = all_round("towards_point_of_interest");
+    assert_eq!(towards, all_round("off"));
+
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let written = aep::encode(&doc, &effects).unwrap();
+    assert!(aep::mended(&written).is_none());
+    let dir = tempdir();
+    let check = |name: &str, bytes: &[u8], same: &dyn Fn(&str) -> bool| {
+        let file = dir.join(name);
+        std::fs::write(&file, bytes).unwrap();
+        let mut back = Run::new();
+        let report = back.import(&file);
+        let read = looks(&back, &report.comps[0]);
+        assert_eq!(read.len(), drawn.len());
+        for ((name, want), (_, got)) in drawn.iter().zip(&read) {
+            let off = (*want - *got).abs_diff_eq(glam::DMat4::ZERO, 1e-6);
+            assert!(off || !same(name), "{name}: {got} was {want}");
+        }
+    };
+    check("back.aep", &written, &|_| true);
+
+    // As 0.2.2 wrote them: turned where they say it, and none in 3D. (Of a
+    // camera there is no telling: a one-node one looks the same.)
+    let mut doc = doc;
+    fn unsay(t: &mut bae_model::PrimTree) {
+        if t.name.ends_with("_unsaid") && t.name.starts_with("light") {
+            let off = bae_model::AttrSpec::with_value(Value::Enum("off".into()));
+            t.spec.attrs.insert("auto_orient".into(), off);
+        }
+        t.children.iter_mut().for_each(unsay);
+    }
+    doc.prims.iter_mut().for_each(unsay);
+    let mut old = aep::encode(&doc, &effects).unwrap();
+    let mut records = 0;
+    for i in 0..old.len() - 172 {
+        if old[i..].starts_with(b"ldta\0\0\0\xa4") && old[i + 8 + 131] == 1 {
+            old[i + 8 + 38] &= !4;
+            records += 1;
+        }
+    }
+    assert_eq!(records, 24);
+    // One turned off by hand was drawn so, and is taken for one of the others.
+    let shines_all_round = |n: &str| {
+        let kinds = ["point", "ambient", "environment"];
+        kinds.iter().any(|k| n.contains(&format!("_{k}_")))
+    };
+    let same = |n: &str| !n.starts_with("light") || !n.ends_with("_off") || shines_all_round(n);
+    check("old.aep", &old, &same);
+    let whole = aep::mended(&old).unwrap();
+    assert!(aep::mended(&whole).is_none());
+    check("mended.aep", &whole, &same);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// A puppet made in BAE, with the outline BAE traced or with none yet, can be
 /// written: the project is not refused, and AE's outline goes round the shape.
 #[test]
@@ -5752,8 +5891,17 @@ fn a_plug_ins_definition_is_written_as_the_project_had_it() {
     assert_eq!(lacks(&r, None), (told, true));
     // The version installed lacks it: written without that parameter.
     let older = other(&[(1, true)]);
-    let told = vec![Unwritable::EffectParameter(effect_name)];
-    assert_eq!(lacks(&r, Some(older)), (told, false));
+    let (told, whole) = lacks(&r, Some(older));
+    let [
+        Unwritable::EffectParameter {
+            effect, id, name, ..
+        },
+    ] = &told[..]
+    else {
+        panic!("{told:?}");
+    };
+    assert_eq!((effect, *id, name.as_str()), (&effect_name, 2, "0002"));
+    assert!(!whole);
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -6712,5 +6860,108 @@ fn settings_of_ae_go_both_ways() {
             let name = format!("settings_changed_{kind}.aep");
             std::fs::write(Path::new(&out).join(name), bytes).unwrap();
         }
+    }
+}
+
+/// Levels and Hue/Saturation keep every channel's (range's) values in data of
+/// their own, and AE takes them from there: what BAE's controls are set to is
+/// put into it, for the channel chosen, in a new file and in the one AE saved.
+/// The other channels keep theirs. (Up to 0.2.2 the controls' values were
+/// left out, and AE showed the defaults.)
+#[test]
+fn what_the_controls_of_levels_and_hue_saturation_show_is_in_their_data() {
+    use bae_interop_ae::aep;
+    // Fixture, effect; its menu, data and controls; where each choice's
+    // numbers start.
+    type Case<'a> = (
+        &'a str,
+        &'a str,
+        u32,
+        u32,
+        &'a [(u32, f64)],
+        fn(usize) -> usize,
+    );
+    let cases: [Case<'_>; 2] = [
+        (
+            "levels_channels",
+            "ADBE Easy Levels2",
+            1,
+            2,
+            &[(3, 0.125), (4, 0.75), (5, 1.5), (6, 0.0625), (7, 0.875)],
+            |c| 5 * (c - 1),
+        ),
+        (
+            "hue_saturation",
+            "ADBE HUE SATURATION",
+            2,
+            3,
+            &[(4, 60.0), (5, -40.0), (6, 15.0)],
+            |c| if c == 1 { 0 } else { 7 * (c - 1) },
+        ),
+    ];
+    let param = bae_model::effect::param_attr;
+    for (name, mn, menu, data, controls, start) in cases {
+        let original = fixture_bytes(name);
+        let mut r = Run::new();
+        let doc = aep::read_aep(&original, "x.aep").unwrap();
+        let path = Path::new("x.aep");
+        bae_interop_ae::open_document_into(&doc, path, &mut r.stage, &effects).unwrap();
+        let before = bae_interop_ae::export::export(&r.stage, &Default::default());
+        let numbers = |a: Option<&bae_model::AttrSpec>| match a.and_then(|a| a.value.as_ref()) {
+            Some(Value::FloatList(n)) => n.clone(),
+            other => panic!("{mn}: {other:?}"),
+        };
+        for choice in [1usize, 3] {
+            // Every such effect of the project that is not keyed.
+            let mut after = before.clone();
+            let mut want = vec![];
+            each_effect(&mut after.prims, mn, &mut |t| {
+                let attrs = &mut t.spec.attrs;
+                if attrs.get(&param(data)).is_none_or(|a| a.value.is_none()) {
+                    return;
+                }
+                let mut set = |id: u32, v: f64| {
+                    attrs.insert(param(id), bae_model::AttrSpec::with_value(Value::Float(v)));
+                };
+                set(menu, choice as f64);
+                controls.iter().for_each(|&(id, v)| set(id, v));
+                let mut all = numbers(attrs.get(&param(data)));
+                for (k, (_, v)) in controls.iter().enumerate() {
+                    all[start(choice) + k] = *v;
+                }
+                want.push(all);
+            });
+            assert!(!want.is_empty(), "{name}");
+            let defs = ae_defs(&original);
+            let new = aep::encode(&after, &defs).unwrap();
+            let edited = aep::encode_edits(&original, &before, &after, &defs).unwrap();
+            for file in [new, edited] {
+                let mut back = aep::read_aep(&file, "x.aep").unwrap();
+                let mut got = vec![];
+                each_effect(&mut back.prims, mn, &mut |t| {
+                    let attrs = &t.spec.attrs;
+                    if attrs.get(&param(data)).is_none_or(|a| a.value.is_none()) {
+                        return;
+                    }
+                    got.push(numbers(attrs.get(&param(data))));
+                    for &(id, v) in controls {
+                        let shown = attrs.get(&param(id)).and_then(|a| a.value.clone());
+                        assert_eq!(shown, Some(Value::Float(v)), "{mn} {id}");
+                    }
+                });
+                assert_eq!(got, want, "{mn}, choice {choice}");
+            }
+        }
+        // AE has no keys or expression on a control: it is said, and left out.
+        let mut after = before.clone();
+        each_effect(&mut after.prims, mn, &mut |t| {
+            let mut a = bae_model::AttrSpec::with_value(Value::Float(0.5));
+            a.expression = Some(bae_model::Expression::new("time"));
+            t.spec.attrs.insert(param(controls[0].0), a);
+        });
+        let defs = ae_defs(&original);
+        assert!(!aep::unwritable(&after, &defs).is_empty(), "{mn}");
+        let rest = aep::without_unwritable(&after, &defs);
+        aep::encode(&rest, &defs).unwrap();
     }
 }

@@ -45,6 +45,16 @@ struct Temporal {
     kind: Kind,
 }
 
+impl Temporal {
+    /// Whether the `number`th of the frames it asks for, or what it does after that one
+    /// and before the next, is of the part it draws now.
+    fn in_part(&self, p: &EffectParams<'_>, number: usize) -> bool {
+        let at_once = self.layers_at_once(p).unwrap_or(usize::MAX);
+        p.part
+            .is_none_or(|part| number.saturating_sub(1) / at_once == part.index)
+    }
+}
+
 pub(crate) fn builtins() -> [Builtin; 8] {
     let echo = DefBuilder::new("ADBE Echo", "Echo", "Time")
         .slider(
@@ -504,44 +514,66 @@ fn echo_time(p: &EffectParams<'_>, v: Params<'_>, index: i32) -> Time {
     time
 }
 
-/// The echoes Echo draws, nearest first.
-struct Echoes {
-    /// The last one's index.
-    last: i32,
-    /// Frames of the layer they show besides the current one.
-    used: usize,
-    /// Frames as many as Number Of Echoes would show.
-    asked: usize,
+/// Frames drawn with at a time ([`Effect::layers_at_once`]): a picture costs memory
+/// however small it is.
+const AT_ONCE: usize = 64;
+
+/// The last echo there is something to see of. Of many ([`AT_ONCE`]) those are
+/// left out whose decay left less of all of them together than a tenth of a level.
+fn last_echo(p: &EffectParams<'_>, v: Params<'_>) -> i32 {
+    let count = (v.f(2) as i32).max(0);
+    let (first, decay) = (v.f(3), v.f(4));
+    if count as usize <= AT_ONCE || decay >= 1. {
+        return count;
+    }
+    let seen = if p.float || p.sixteen_bpc {
+        1e-6
+    } else {
+        0.1 / 255.
+    };
+    // What comes after echo n adds up to first * decay^(n + 1) / (1 - decay).
+    let after = (seen * (1. - decay) / first.max(1e-12)).ln() / decay.max(1e-12).ln();
+    (after.ceil() as i32 - 1).clamp(AT_ONCE as i32, count)
 }
 
-/// All echoes, unless GPU memory has no room for the frames they show
-/// ([`EffectParams::pictures`]): then those nearest in time. The decay makes
-/// the farthest the faintest.
-fn echoes(p: &EffectParams<'_>, v: Params<'_>) -> Echoes {
-    let count = v.f(2) as i32;
-    let mut out = Echoes {
-        last: count,
-        used: 0,
-        asked: 0,
-    };
-    if v.f(1) == 0. {
-        return out;
-    }
-    let mut before = p.comp_time;
-    for index in 1..=count {
-        let time = echo_time(p, v, index);
-        if time == before || !has_picture(p, time) {
-            continue;
-        }
-        before = time;
-        out.asked += 1;
-        if out.asked <= p.pictures {
-            out.used = out.asked;
-        } else if out.asked == p.pictures + 1 {
-            out.last = index - 1;
-        }
-    }
-    out
+/// One of the pictures Echo adds up.
+struct Echoed {
+    index: i32,
+    /// When it is of; `None`: the current one.
+    time: Option<Time>,
+    /// How many different ones other than the current there are up to it.
+    number: usize,
+}
+
+/// The current picture and its echoes, nearest first, without those before the layer's
+/// first and after its last frame.
+fn echoes(p: &EffectParams<'_>, v: Params<'_>) -> Vec<Echoed> {
+    let (mut number, mut before) = (0, None);
+    (0..=last_echo(p, v))
+        .filter_map(|index| {
+            let time = echo_time(p, v, index);
+            if time == p.comp_time {
+                let time = None;
+                return Some(Echoed {
+                    index,
+                    time,
+                    number,
+                });
+            }
+            if !has_picture(p, time) {
+                return None;
+            }
+            if before != Some(time) {
+                before = Some(time);
+                number += 1;
+            }
+            Some(Echoed {
+                index,
+                time: before,
+                number,
+            })
+        })
+        .collect()
 }
 
 /// The most frames these settings of effect `match_name` ask for at once
@@ -549,8 +581,6 @@ fn echoes(p: &EffectParams<'_>, v: Params<'_>) -> Echoes {
 /// do with fewer ([`effect_short`]).
 pub fn frames_asked(match_name: &str, value: impl Fn(u32) -> Option<f64>) -> Option<usize> {
     match match_name {
-        "ADBE Echo" if value(1) == Some(0.) => Some(0),
-        "ADBE Echo" => Some(value(2)?.max(0.) as usize),
         "ADBE Time Displacement" => {
             let steps = 2. * value(2)?.abs() * value(3)?.max(0.) + 2.;
             Some(steps.min(256.) as usize)
@@ -844,14 +874,12 @@ impl Effect for Temporal {
         let v = Params::new(&self.def, p);
         match self.kind {
             Kind::Echo if v.f(1) != 0. => {
-                let mut times: Vec<_> = (1..=echoes(p, v).last)
-                    .map(|index| echo_time(p, v, index))
-                    .filter(|&time| time != p.comp_time)
-                    .collect();
-                times.dedup();
-                times
+                let mut echoes = echoes(p, v);
+                echoes.dedup_by_key(|echo| echo.number);
+                echoes
                     .into_iter()
-                    .filter_map(|time| before_effect(p, time))
+                    .filter(|echo| echo.number > 0)
+                    .filter_map(|echo| before_effect(p, echo.time?))
                     .collect()
             }
             Kind::Echo => Vec::new(),
@@ -893,6 +921,11 @@ impl Effect for Temporal {
         }
     }
 
+    fn layers_at_once(&self, p: &EffectParams<'_>) -> Option<usize> {
+        matches!(self.kind, Kind::Echo | Kind::WideTime | Kind::ForceBlur)
+            .then(|| p.pictures.clamp(1, AT_ONCE))
+    }
+
     fn render(
         &self,
         ctx: &mut EncodeContext<'_>,
@@ -925,9 +958,9 @@ impl TargetEffect for Temporal {
         let pass = Pass { roi, layer, grid };
         match self.kind {
             Kind::Echo => {
-                let Echoes { last, used, asked } = echoes(p, v);
-                effect_short(p, &self.def.name, used, asked);
-                echo(target, p, v, input, &pass, last)
+                let echoes = echoes(p, v).into_iter();
+                let echoes = echoes.filter(|echo| self.in_part(p, echo.number));
+                echo(target, p, v, input, &pass, echoes.collect())
             }
             Kind::Difference => {
                 let Some(other) = difference_target(p, v)
@@ -945,20 +978,31 @@ impl TargetEffect for Temporal {
             }
             Kind::Timewarp => timewarp::render(target, p, v, input, &pass),
             Kind::WideTime | Kind::ForceBlur => {
+                let mut number = 0;
                 let frames: Vec<_> = mixed_frames(self.kind, p, v)
                     .into_iter()
                     .filter_map(|(time, weight)| {
-                        let sample = match mixed_dependency(self.kind, v, time) {
+                        let dep = mixed_dependency(self.kind, v, time);
+                        number += usize::from(dep.is_some());
+                        if !self.in_part(p, number) {
+                            return None;
+                        }
+                        let sample = match dep {
                             Some(dep) => target.effect_layer(&dep)?,
                             None => input,
                         };
                         Some((sample.clone(), weight))
                     })
                     .collect();
-                let mut out = None;
+                let mut out = p.part.and_then(|part| part.before).cloned();
+                let last = p.part.is_none_or(|part| part.last);
                 let count = frames.len();
                 for (i, (sample, weight)) in frames.into_iter().enumerate() {
-                    let how = if i + 1 == count { p.store() } else { p.step() };
+                    let how = if last && i + 1 == count {
+                        p.store()
+                    } else {
+                        p.step()
+                    };
                     out = Some(accumulate(target, &pass, input, out, &sample, weight, how)?);
                 }
                 Ok(out.unwrap_or_else(|| input.clone()))
@@ -1079,27 +1123,32 @@ fn echo(
     v: Params<'_>,
     input: &GpuImage,
     pass: &Pass,
-    last: i32,
+    echoes: Vec<Echoed>,
 ) -> Result<GpuImage, RenderError> {
     let operation = v.popup(5) as u32;
-    let mut out = input.clone();
+    let part = p.part;
+    let mut out = part.and_then(|part| part.before).unwrap_or(input).clone();
     let base = v.f(3);
     // Those there are: the layer may have no picture at some of the times.
-    let frames: Vec<_> = (0..=last)
-        .filter_map(|index| {
-            let time = echo_time(p, v, index);
-            let frame = if time == p.comp_time {
-                input
-            } else {
-                target.effect_layer(&before_effect(p, time)?)?
+    let frames: Vec<_> = echoes
+        .into_iter()
+        .filter_map(|echo| {
+            let frame = match echo.time {
+                None => input,
+                Some(time) => target.effect_layer(&before_effect(p, time)?)?,
             };
-            Some((index, frame.clone()))
+            Some((echo.index, frame.clone()))
         })
         .collect();
     let count = frames.len();
+    let last = part.is_none_or(|part| part.last);
     for (i, (index, sampled)) in frames.into_iter().enumerate() {
         let gain = base * v.f(4).powi(index);
-        let how = if i + 1 == count { p.store() } else { p.step() };
+        let how = if last && i + 1 == count {
+            p.store()
+        } else {
+            p.step()
+        };
         let levels = if p.float {
             0.
         } else if p.sixteen_bpc {
@@ -1215,20 +1264,43 @@ mod tests {
         own.map(|d| d.time.as_seconds()).collect()
     }
 
-    /// Echoes that GPU memory has no room for are left out, the farthest
-    /// (faintest) first; with room for all, none is.
+    /// Echo asks for all its echoes, however few there is room for at once, but not for
+    /// those outside of the layer's in and out points and, of many, not for those that
+    /// decayed to nothing.
     #[test]
-    fn echo_keeps_the_nearest_echoes_that_fit() {
-        let echo = |count, pictures| {
-            let params = vec![(1, Value::Float(-0.1)), (2, Value::Int(count))];
+    fn echo_asks_for_what_there_is_to_see() {
+        let echo = |count, decay, pictures| {
+            let params = vec![
+                (1, Value::Float(-0.1)),
+                (2, Value::Int(count)),
+                (4, Value::Float(decay)),
+            ];
             frames("ADBE Echo", params, pictures)
         };
-        assert_eq!(echo(4, 4), echo(4, usize::MAX));
-        assert_eq!(echo(4, 4).len(), 4);
-        let near = echo(30000, 4);
-        assert_eq!(near, echo(4, 4));
-        // Echoes before the layer's in point (15 are after it) hold nothing.
-        assert_eq!(echo(20, 15), echo(20, usize::MAX));
+        assert_eq!(echo(4, 1., usize::MAX), [1.9, 1.8, 1.7, 1.6]);
+        assert_eq!(echo(4, 1., 1), echo(4, 1., usize::MAX));
+        // The layer begins at 0.5 s.
+        assert_eq!(echo(20, 1., 4).len(), 15);
+        assert_eq!(echo(30000, 1., 4), echo(20, 1., 4));
+        // Few are all drawn; of many those after the 64th and before what is left adds up
+        // to a tenth of a level.
+        let fine = |count, decay: f64| {
+            let params = vec![
+                (1, Value::Float(-0.001)),
+                (2, Value::Int(count)),
+                (4, Value::Float(decay)),
+            ];
+            frames("ADBE Echo", params, 8).len()
+        };
+        assert_eq!((fine(60, 0.5), fine(1000, 0.5)), (60, 64));
+        let kept = fine(1000, 0.95);
+        let left = |n: usize| 0.95_f64.powi(n as i32 + 1) / 0.05;
+        assert!((65..1000).contains(&kept), "{kept}");
+        assert!(
+            left(kept) < 0.1 / 255. && left(kept - 1) > 0.09 / 255.,
+            "{kept}"
+        );
+        assert_eq!(fine(1000, 1.), 1000);
     }
 
     /// Time Displacement spreads the frames there is room for over its range:

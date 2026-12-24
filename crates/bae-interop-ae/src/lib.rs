@@ -40,7 +40,7 @@ mod relink;
 mod report;
 pub mod time;
 
-pub use aep_text::{IllustratorText, TextOnPath, illustrator_texts};
+pub use aep_text::{IllustratorText, TextOnPath, Unread, illustrator_texts};
 pub use command::{Effects, ImportAe, ImportAeParams, register_commands};
 pub use error::Error;
 pub use format::{AssetEntry, ExportReport, Interchange, ReportItem};

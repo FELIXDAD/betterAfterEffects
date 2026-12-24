@@ -471,7 +471,15 @@ impl DeclarativeEffect {
         let textures = self.shader.decl.textures.iter().zip(&plan.textures);
         let textures = textures.enumerate().map(|(k, (t, rect))| {
             let f = texture_format(t.format, format);
-            image(PassTarget::Texture(k), *rect, f)
+            let target = PassTarget::Texture(k);
+            let mut passes = program.passes.iter().zip(running);
+            let rect = if passes.any(|(pass, runs)| *runs && pass.target == target) {
+                *rect
+            } else {
+                // Only bound: the passes that write and read it do not run.
+                IRect::new(rect.x0, rect.y0, rect.x0 + 1, rect.y0 + 1)
+            };
+            image(target, rect, f)
         });
         Ok((output, textures.collect::<Result<_, _>>()?))
     }

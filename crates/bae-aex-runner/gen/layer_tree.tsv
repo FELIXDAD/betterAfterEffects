@@ -1,0 +1,275 @@
+# The property tree AE 26.2.1 has of every layer (AEGP Dynamic Stream suite), asked with
+# a plug-in of our own: group by group, whatever of it is used. A section for each kind
+# of layer, what every effect ends with, and a mask; "= name": the group as in [av].
+# depth, match name, English name, grouping (0 property, 1 named, 2 indexed), stream
+# type, flags, units, varies over time, interpolations, layer stream, range (its flags,
+# least and most), value (none: it is not a number, or goes by the layer's size).
+[av]
+0	ADBE Marker	Marker	0	8	0x1		1	0x4	6
+0	ADBE Time Remapping	Time Remap	0	5	0x3	seconds	1	0xffff	7	0x3 0 0	0
+0	ADBE MTrackers		2	-	0x1		-	-
+0	ADBE Mask Parade		2	-	0x1		-	-
+0	ADBE Effect Parade		2	-	0x1		-	-
+0	ADBE Transform Group		1	-	0x10001		-	-
+1	ADBE Anchor Point	Anchor Point	0	1	0x1	pixels	1	0xffff	0	0x4 0 0
+1	ADBE Position	Position	0	1	0x1	pixels	1	0xffff	1	0x4 0 0
+1	ADBE Position_0	X Position	0	5	0x3	pixels	1	0xffff			0
+1	ADBE Position_1	Y Position	0	5	0x3	pixels	1	0xffff			0
+1	ADBE Position_2	Z Position	0	5	0x3	pixels	1	0xffff			0
+1	ADBE Scale	Scale	0	2	0x1	percent	1	0xffff	2		100 100 100
+1	ADBE Orientation	Orientation	0	1	0x3	degrees	1	0x7	10	0x4 0 0	0 0 0
+1	ADBE Rotate X	X Rotation	0	5	0x3	degrees	1	0xffff	8		0
+1	ADBE Rotate Y	Y Rotation	0	5	0x3	degrees	1	0xffff	9		0
+1	ADBE Rotate Z	Rotation	0	5	0x1	degrees	1	0xffff	3		0
+1	ADBE Opacity	Opacity	0	5	0x1	percent	1	0xffff	4	0x3 0 100	100
+1	ADBE Envir Appear in Reflect	Appears in Reflections	0	5	0x4003		0	0x4			1
+0	ADBE Layer Styles		1	-	0xb		-	-
+1	ADBE Blend Options Group		1	-	0x3		-	-
+2	ADBE Global Angle2	Global Light Angle	0	5	0x1	degrees	1	0xffff			120
+2	ADBE Global Altitude2	Global Light Altitude	0	5	0x1	degrees	1	0xffff			30
+2	ADBE Adv Blend Group		1	-	0x1		-	-
+3	ADBE Layer Fill Opacity2	Fill Opacity	0	5	0x1	percent	1	0xffff		0x3 0 100	100
+3	ADBE R Channel Blend	Red	0	5	0x1		1	0x4			1
+3	ADBE G Channel Blend	Green	0	5	0x1		1	0x4			1
+3	ADBE B Channel Blend	Blue	0	5	0x1		1	0x4			1
+3	ADBE Blend Interior	Blend Interior Styles as Group	0	5	0x1		1	0x4			0
+3	ADBE Blend Ranges	Use Blend Ranges from Source	0	5	0x1		1	0x4			1
+1	dropShadow/enabled		1	-	0xa		-	-
+2	dropShadow/mode2	Blend Mode	0	5	0x1		1	0x4		0x3 1 33	5
+2	dropShadow/color	Color	0	6	0x1		1	0xffff		0x7 -3921568.6274509802 3921568.6274509802	1 0 0 0
+2	dropShadow/opacity	Opacity	0	5	0x1	percent	1	0xffff		0x3 0 100	75
+2	dropShadow/useGlobalAngle	Use Global Light	0	5	0x1		1	0x4		0x3 0 1	0
+2	dropShadow/localLightingAngle	Angle	0	5	0x1	degrees	1	0xffff			120
+2	dropShadow/distance	Distance	0	5	0x1		1	0xffff		0x3 0 30000	5
+2	dropShadow/chokeMatte	Spread	0	5	0x1	percent	1	0xffff		0x3 0 100	0
+2	dropShadow/blur	Size	0	5	0x1		1	0xffff		0x3 0 250	5
+2	dropShadow/noise	Noise	0	5	0x1	percent	1	0xffff		0x3 0 100	0
+2	dropShadow/layerConceals	Layer Knocks Out Drop Shadow	0	5	0x1		1	0x4		0x3 0 1	1
+1	innerShadow/enabled		1	-	0xa		-	-
+2	innerShadow/mode2	Blend Mode	0	5	0x1		1	0x4		0x3 1 33	5
+2	innerShadow/color	Color	0	6	0x1		1	0xffff		0x7 -3921568.6274509802 3921568.6274509802	1 0 0 0
+2	innerShadow/opacity	Opacity	0	5	0x1	percent	1	0xffff		0x3 0 100	75
+2	innerShadow/useGlobalAngle	Use Global Light	0	5	0x1		1	0x4		0x3 0 1	0
+2	innerShadow/localLightingAngle	Angle	0	5	0x1	degrees	1	0xffff			120
+2	innerShadow/distance	Distance	0	5	0x1		1	0xffff		0x3 0 30000	5
+2	innerShadow/chokeMatte	Choke	0	5	0x1	percent	1	0xffff		0x3 0 100	0
+2	innerShadow/blur	Size	0	5	0x1		1	0xffff		0x3 0 250	5
+2	innerShadow/noise	Noise	0	5	0x1	percent	1	0xffff		0x3 0 100	0
+1	outerGlow/enabled		1	-	0xa		-	-
+2	outerGlow/mode2	Blend Mode	0	5	0x1		1	0x4		0x3 1 33	11
+2	outerGlow/opacity	Opacity	0	5	0x1	percent	1	0xffff		0x3 0 100	75
+2	outerGlow/noise	Noise	0	5	0x1	percent	1	0xffff		0x3 0 100	0
+2	outerGlow/AEColorChoice	Color Type	0	5	0x1		1	0x4		0x3 1 2	1
+2	outerGlow/color	Color	0	6	0x1		1	0xffff		0x7 -3921568.6274509802 3921568.6274509802	1 1 1 0.7451
+2	outerGlow/gradient	Colors	0	0	0x1		1	0xffff		0x4 0 0
+2	outerGlow/gradientSmoothness	Gradient Smoothness	0	5	0x1	percent	1	0xffff		0x3 0 100	100
+2	outerGlow/glowTechnique	Technique	0	5	0x1		1	0x4		0x3 1 2	1
+2	outerGlow/chokeMatte	Spread	0	5	0x1	percent	1	0xffff		0x3 0 100	0
+2	outerGlow/blur	Size	0	5	0x1		1	0xffff		0x3 0 250	5
+2	outerGlow/inputRange	Range	0	5	0x1	percent	1	0xffff		0x3 1 100	50
+2	outerGlow/shadingNoise	Jitter	0	5	0x1	percent	1	0xffff		0x3 0 100	0
+1	innerGlow/enabled		1	-	0xa		-	-
+2	innerGlow/mode2	Blend Mode	0	5	0x1		1	0x4		0x3 1 33	11
+2	innerGlow/opacity	Opacity	0	5	0x1	percent	1	0xffff		0x3 0 100	75
+2	innerGlow/noise	Noise	0	5	0x1	percent	1	0xffff		0x3 0 100	0
+2	innerGlow/AEColorChoice	Color Type	0	5	0x1		1	0x4		0x3 1 2	1
+2	innerGlow/color	Color	0	6	0x1		1	0xffff		0x7 -3921568.6274509802 3921568.6274509802	1 1 1 0.7451
+2	innerGlow/gradient	Colors	0	0	0x1		1	0xffff		0x4 0 0
+2	innerGlow/gradientSmoothness	Gradient Smoothness	0	5	0x1	percent	1	0xffff		0x3 0 100	100
+2	innerGlow/glowTechnique	Technique	0	5	0x1		1	0x4		0x3 1 2	1
+2	innerGlow/innerGlowSource	Source	0	5	0x1		1	0x4		0x3 1 2	1
+2	innerGlow/chokeMatte	Choke	0	5	0x1	percent	1	0xffff		0x3 0 100	0
+2	innerGlow/blur	Size	0	5	0x1		1	0xffff		0x3 0 250	5
+2	innerGlow/inputRange	Range	0	5	0x1	percent	1	0xffff		0x3 1 100	50
+2	innerGlow/shadingNoise	Jitter	0	5	0x1	percent	1	0xffff		0x3 0 100	0
+1	bevelEmboss/enabled		1	-	0xa		-	-
+2	bevelEmboss/bevelStyle	Style	0	5	0x1		1	0x4		0x3 1 5	2
+2	bevelEmboss/bevelTechnique	Technique	0	5	0x1		1	0x4		0x3 1 3	1
+2	bevelEmboss/strengthRatio	Depth	0	5	0x1	percent	1	0xffff		0x3 1 1000	100
+2	bevelEmboss/bevelDirection	Direction	0	5	0x1		1	0x4		0x3 1 2	1
+2	bevelEmboss/blur	Size	0	5	0x1		1	0xffff		0x3 0 250	5
+2	bevelEmboss/softness	Soften	0	5	0x1		1	0xffff		0x3 0 16	0
+2	bevelEmboss/useGlobalAngle	Use Global Light	0	5	0x1		1	0x4		0x3 0 1	0
+2	bevelEmboss/localLightingAngle	Angle	0	5	0x1	degrees	1	0xffff			120
+2	bevelEmboss/localLightingAltitude	Altitude	0	5	0x1	degrees	1	0xffff			30
+2	bevelEmboss/highlightMode	Highlight Mode	0	5	0x1		1	0x4		0x3 1 33	11
+2	bevelEmboss/highlightColor	Highlight Color	0	6	0x1		1	0xffff		0x7 -3921568.6274509802 3921568.6274509802	1 1 1 1
+2	bevelEmboss/highlightOpacity	Highlight Opacity	0	5	0x1	percent	1	0xffff		0x3 0 100	75
+2	bevelEmboss/shadowMode	Shadow Mode	0	5	0x1		1	0x4		0x3 1 33	5
+2	bevelEmboss/shadowColor	Shadow Color	0	6	0x1		1	0xffff		0x7 -3921568.6274509802 3921568.6274509802	1 0 0 0
+2	bevelEmboss/shadowOpacity	Shadow Opacity	0	5	0x1	percent	1	0xffff		0x3 0 100	75
+1	chromeFX/enabled		1	-	0xa		-	-
+2	chromeFX/mode2	Blend Mode	0	5	0x1		1	0x4		0x3 1 33	5
+2	chromeFX/color	Color	0	6	0x1		1	0xffff		0x7 -3921568.6274509802 3921568.6274509802	1 0 0 0
+2	chromeFX/opacity	Opacity	0	5	0x1	percent	1	0xffff		0x3 0 100	50
+2	chromeFX/localLightingAngle	Angle	0	5	0x1	degrees	1	0xffff			19
+2	chromeFX/distance	Distance	0	5	0x1		1	0xffff		0x3 1 250	11
+2	chromeFX/blur	Size	0	5	0x1		1	0xffff		0x3 0 250	14
+2	chromeFX/invert	Invert	0	5	0x1		1	0x4		0x3 0 1	1
+1	solidFill/enabled		1	-	0xa		-	-
+2	solidFill/mode2	Blend Mode	0	5	0x1		1	0x4		0x3 1 33	1
+2	solidFill/color	Color	0	6	0x1		1	0xffff		0x7 -3921568.6274509802 3921568.6274509802	1 1 0 0
+2	solidFill/opacity	Opacity	0	5	0x1	percent	1	0xffff		0x3 0 100	100
+1	gradientFill/enabled		1	-	0xa		-	-
+2	gradientFill/mode2	Blend Mode	0	5	0x1		1	0x4		0x3 1 33	1
+2	gradientFill/opacity	Opacity	0	5	0x1	percent	1	0xffff		0x3 0 100	100
+2	gradientFill/gradient	Colors	0	0	0x1		1	0xffff		0x4 0 0
+2	gradientFill/gradientSmoothness	Gradient Smoothness	0	5	0x1	percent	1	0xffff		0x3 0 100	100
+2	gradientFill/angle	Angle	0	5	0x1	degrees	1	0xffff			90
+2	gradientFill/type	Style	0	5	0x1		1	0x4		0x3 1 5	1
+2	gradientFill/reverse	Reverse	0	5	0x1		1	0x4		0x3 0 1	0
+2	gradientFill/align	Align with Layer	0	5	0x1		1	0x4		0x3 0 1	1
+2	gradientFill/scale	Scale	0	5	0x1	percent	1	0xffff		0x3 10 150	100
+2	gradientFill/offset	Offset	0	3	0x1	pixels	1	0xffff		0x4 0 0	0 0
+1	patternFill/enabled		1	-	0xa		-	-
+2	patternFill/mode2	Blend Mode	0	5	0x1		1	0x4		0x3 1 33	1
+2	patternFill/opacity	Opacity	0	5	0x1	percent	1	0xffff		0x3 0 100	100
+2	patternFill/align	Link with Layer	0	5	0x1		1	0x4		0x3 0 1	1
+2	patternFill/scale	Scale	0	5	0x1	percent	1	0xffff		0x3 1 1000	100
+2	patternFill/phase	Offset	0	3	0x1	pixels	1	0xffff		0x4 0 0	0 0
+1	frameFX/enabled		1	-	0xa		-	-
+2	frameFX/mode2	Blend Mode	0	5	0x1		1	0x4		0x3 1 33	1
+2	frameFX/color	Color	0	6	0x1		1	0xffff		0x7 -3921568.6274509802 3921568.6274509802	1 1 0 0
+2	frameFX/size	Size	0	5	0x1		1	0xffff		0x3 1 250	3
+2	frameFX/opacity	Opacity	0	5	0x1	percent	1	0xffff		0x3 0 100	100
+2	frameFX/style	Position	0	5	0x1		1	0x4		0x3 1 3	1
+0	ADBE Plane Options Group		1	-	0x10003		-	-
+1	ADBE Plane Curvature	Curvature	0	5	0x1	percent	1	0xffff		0x3 -100 100	0
+1	ADBE Plane Subdivision	Segments	0	5	0x1		1	0xffff		0x3 2 256	4
+0	ADBE Extrsn Options Group		1	-	0x10003		-	-
+1	ADBE Bevel Styles	Bevel Style	0	5	0x1		0	0x0		0x3 1 4	1
+1	ADBE Bevel Direction	Bevel Direction	0	5	0x3		0	0x0		0x3 1 2	1
+1	ADBE Bevel Depth	Bevel Depth	0	5	0x1		1	0xffff		0x3 0 100	2
+1	ADBE Hole Bevel Depth	Hole Bevel Depth	0	5	0x1	percent	1	0xffff		0x3 0 100	100
+1	ADBE Extrsn Depth	Extrusion Depth	0	5	0x1		1	0xffff		0x3 0 10000	0
+0	ADBE Material Options Group		1	-	0x10003		-	-
+1	ADBE Casts Shadows	Casts Shadows	0	5	0x14003		0	0x4	28		0
+1	ADBE Light Transmission	Light Transmission	0	5	0x3	percent	1	0xffff	29	0x3 0 100	0
+1	ADBE Accepts Shadows	Accepts Shadows	0	5	0x4003		0	0x4	22		1
+1	ADBE Accepts Lights	Accepts Lights	0	5	0x3		0	0x4	23		1
+1	ADBE Shadow Color	Shadow Color	0	6	0x3		1	0xffff	59	0x7 -3921568.6274509802 3921568.6274509802	1 0 0 0
+1	ADBE Appears in Reflections	Appears in Reflections	0	5	0x4003		0	0x4			1
+1	ADBE Ambient Coefficient	Ambient	0	5	0x3	percent	1	0xffff	24	0x3 0 100	100
+1	ADBE Diffuse Coefficient	Diffuse	0	5	0x3	percent	1	0xffff	25	0x3 0 100	50
+1	ADBE Specular Coefficient	Specular Intensity	0	5	0x3	percent	1	0xffff	26	0x3 0 100	50
+1	ADBE Shininess Coefficient	Specular Shininess	0	5	0x3	percent	1	0xffff	27	0x3 0 100	5
+1	ADBE Metal Coefficient	Metal	0	5	0x3	percent	1	0xffff	30	0x3 0 100	100
+1	ADBE Reflection Coefficient	Reflection Intensity	0	5	0x3	percent	1	0xffff	43	0x3 0 100	0
+1	ADBE Glossiness Coefficient	Reflection Sharpness	0	5	0x3	percent	1	0xffff	44	0x3 0 100	100
+1	ADBE Fresnel Coefficient	Reflection Rolloff	0	5	0x3	percent	1	0xffff	45	0x3 0 100	0
+1	ADBE Transparency Coefficient	Transparency	0	5	0x3	percent	1	0xffff	46	0x3 0 100	0
+1	ADBE Transp Rolloff	Transparency Rolloff	0	5	0x3	percent	1	0xffff	47	0x3 0 100	0
+1	ADBE Index of Refraction	Index of Refraction	0	5	0x3		1	0xffff	48	0x3 1 5	1
+0	ADBE Audio Group		1	-	0x3		-	-
+1	ADBE Audio Levels	Audio Levels	0	4	0x1	dB	1	0xffff	5	0x3 -192 24	0 0
+0	ADBE Data Group		2	-	0x403		-	-
+0	ADBE Layer Overrides		2	-	0x3		-	-
+0	ADBE Layer Sets		2	-	0x23		-	-
+0	ADBE Source Options Group		1	-	0x1003		-	-
+1	ADBE Layer Source Alternate	Item Cache Entry	0	0	0x1003		1	0x4
+[text]
+0	ADBE Marker	Marker	0	8	0x1		1	0x4	6
+0	ADBE Text Properties		1	-	0x1		-	-
+1	ADBE Text Document	Source Text	0	12	0x1		1	0x4
+1	ADBE Text Path Options		1	-	0x9		-	-
+2	ADBE Text Path	Path	0	10	0x1		0	0x0			0
+2	ADBE Text Reverse Path	Reverse Path	0	5	0x3		1	0x4			0
+2	ADBE Text Perpendicular To Path	Perpendicular To Path	0	5	0x3		1	0x4			1
+2	ADBE Text Force Align Path	Force Alignment	0	5	0x3		1	0x4			0
+2	ADBE Text First Margin	First Margin	0	5	0x3		1	0xffff			0
+2	ADBE Text Last Margin	Last Margin	0	5	0x3		1	0xffff			0
+1	ADBE Text More Options		1	-	0x1		-	-
+2	ADBE Text Anchor Point Option	Anchor Point Grouping	0	5	0x1		0	0x0		0x3 1 4	1
+2	ADBE Text Anchor Point Align	Grouping Alignment	0	4	0x1	percent	1	0xffff			0 0
+2	ADBE Text Render Order	Fill & Stroke	0	5	0x1		0	0x0		0x3 1 3	1
+2	ADBE Text Character Blend Mode	Inter-Character Blending	0	5	0x1		0	0x0		0x3 1 29	1
+2	ADBE Text Variable Font Spacing	Variable Font Spacing	0	5	0x3		0	0x0		0x3 1 3	1
+1	ADBE Text Animators		2	-	0x21		-	-
+0	ADBE Mask Parade		2	-	0x1		-	-
+0	ADBE Effect Parade		2	-	0x1		-	-
+= ADBE Transform Group
+= ADBE Layer Styles
+= ADBE Extrsn Options Group
+= ADBE Material Options Group
+= ADBE Audio Group
+0	ADBE Layer Sets		2	-	0x23		-	-
+[shape]
+0	ADBE Marker	Marker	0	8	0x1		1	0x4	6
+0	ADBE Root Vectors Group		2	-	0x401		-	-
+0	ADBE Mask Parade		2	-	0x1		-	-
+0	ADBE Effect Parade		2	-	0x1		-	-
+= ADBE Transform Group
+= ADBE Layer Styles
+= ADBE Extrsn Options Group
+= ADBE Material Options Group
+= ADBE Audio Group
+0	ADBE Layer Sets		2	-	0x23		-	-
+[camera]
+0	ADBE Marker	Marker	0	8	0x1		1	0x4	6
+0	ADBE Transform Group		1	-	0x10001		-	-
+1	ADBE Anchor Point	Anchor Point	0	1	0x1	pixels	1	0xffff	0	0x4 0 0
+1	ADBE Position	Position	0	1	0x1	pixels	1	0xffff	1	0x4 0 0
+1	ADBE Position_0	X Position	0	5	0x3	pixels	1	0xffff			0
+1	ADBE Position_1	Y Position	0	5	0x3	pixels	1	0xffff			0
+1	ADBE Position_2	Z Position	0	5	0x3	pixels	1	0xffff			0
+1	ADBE Scale	Scale	0	2	0x3	percent	1	0xffff	2		100 100 100
+1	ADBE Orientation	Orientation	0	1	0x1	degrees	1	0x7	10	0x4 0 0	0 0 0
+1	ADBE Rotate X	X Rotation	0	5	0x1	degrees	1	0xffff	8		0
+1	ADBE Rotate Y	Y Rotation	0	5	0x1	degrees	1	0xffff	9		0
+1	ADBE Rotate Z	Rotation	0	5	0x1	degrees	1	0xffff	3		0
+1	ADBE Opacity	Opacity	0	5	0x3	percent	1	0xffff	4	0x3 0 100	100
+1	ADBE Envir Appear in Reflect	Appears in Reflections	0	5	0x4003		0	0x4			1
+0	ADBE Camera Options Group		1	-	0x10001		-	-
+1	ADBE Camera Zoom	Zoom	0	5	0x1	pixels	1	0xffff	11	0x1 1 0	444.444
+1	ADBE Camera Depth of Field	Depth of Field	0	5	0x1		1	0x4	12		0
+1	ADBE Camera Focus Distance	Focus Distance	0	5	0x1	pixels	1	0xffff	13	0x1 0 0	444.444
+1	ADBE Camera Aperture	Aperture	0	5	0x1	pixels	1	0xffff	14	0x1 0 0	25.3093
+1	ADBE Camera Blur Level	Blur Level	0	5	0x1	percent	1	0xffff	15	0x1 0 0	100
+1	ADBE Iris Shape	Iris Shape	0	5	0x1		1	0x4	32	0x3 1 10	1
+1	ADBE Iris Rotation	Iris Rotation	0	5	0x1	degrees	1	0xffff	33		0
+1	ADBE Iris Roundness	Iris Roundness	0	5	0x1	percent	1	0xffff	34	0x3 0 100	0
+1	ADBE Iris Aspect Ratio	Iris Aspect Ratio	0	5	0x1		1	0xffff	35	0x3 0.009999999776482582 100	1
+1	ADBE Iris Diffraction Fringe	Iris Diffraction Fringe	0	5	0x1		1	0xffff	36	0x3 0 500	0
+1	ADBE Iris Highlight Gain	Highlight Gain	0	5	0x1		1	0xffff	37	0x3 0 100	0
+1	ADBE Iris Highlight Threshold	Highlight Threshold	0	5	0x1		1	0xffff	38	0x3 0 1	1
+1	ADBE Iris Hightlight Saturation	Highlight Saturation	0	5	0x1		1	0xffff	39	0x3 0 100	0
+[light]
+0	ADBE Marker	Marker	0	8	0x1		1	0x4	6
+0	ADBE Transform Group		1	-	0x10001		-	-
+1	ADBE Anchor Point	Anchor Point	0	1	0x1	pixels	1	0xffff	0	0x4 0 0
+1	ADBE Position	Position	0	1	0x1	pixels	1	0xffff	1	0x4 0 0
+1	ADBE Position_0	X Position	0	5	0x3	pixels	1	0xffff			0
+1	ADBE Position_1	Y Position	0	5	0x3	pixels	1	0xffff			0
+1	ADBE Position_2	Z Position	0	5	0x3	pixels	1	0xffff			0
+1	ADBE Scale	Scale	0	2	0x3	percent	1	0xffff	2		100 100 100
+1	ADBE Orientation	Orientation	0	1	0x1	degrees	1	0x7	10	0x4 0 0	0 0 0
+1	ADBE Rotate X	X Rotation	0	5	0x1	degrees	1	0xffff	8		0
+1	ADBE Rotate Y	Y Rotation	0	5	0x1	degrees	1	0xffff	9		0
+1	ADBE Rotate Z	Rotation	0	5	0x1	degrees	1	0xffff	3		0
+1	ADBE Opacity	Opacity	0	5	0x3	percent	1	0xffff	4	0x3 0 100	100
+1	ADBE Envir Appear in Reflect	Appears in Reflections	0	5	0x4003		0	0x4			1
+0	ADBE Light Options Group		1	-	0x1		-	-
+1	ADBE Light Env Atom		1	-	0x3		-	-
+1	ADBE Light Backgd Visible	Background Visible	0	5	0x3		0	0x4			0
+1	ADBE Light Backgd Opacity	Background Opacity	0	5	0x3	percent	1	0xffff		0x3 0 100	100
+1	ADBE Light Backgd Blur	Background Blur	0	5	0x3	percent	1	0xffff		0x3 0 100	0
+1	ADBE Light Intensity	Intensity	0	5	0x1	percent	1	0xffff	16		100
+1	ADBE Light Color	Color	0	6	0x1		1	0xffff	17	0x7 -3921568.6274509802 3921568.6274509802	1 1 1 1
+1	ADBE Light Cone Angle	Cone Angle	0	5	0x1	degrees	1	0xffff	18	0x3 0 180	90
+1	ADBE Light Cone Feather 2	Cone Feather	0	5	0x1	percent	1	0xffff	19	0x3 0 100	50
+1	ADBE Light Falloff Type	Falloff	0	5	0x1		1	0x4	40	0x3 1 3	1
+1	ADBE Light Falloff Start	Radius	0	5	0x3		1	0xffff	41	0x1 0 0	500
+1	ADBE Light Falloff Distance	Falloff Distance	0	5	0x3		1	0xffff	42	0x1 0 0	500
+1	ADBE Casts Shadows	Casts Shadows	0	5	0x10001		0	0x4	28		0
+1	ADBE Light Shadow Darkness	Shadow Darkness	0	5	0x10001	percent	1	0xffff	20	0x1 0 0	100
+1	ADBE Light Shadow Diffusion	Shadow Diffusion	0	5	0x10001	pixels	1	0xffff	21	0x1 0 0	0
+[effect]
+0	ADBE Effect Built In Params		1	-	0x1		-	-
+1	ADBE Effect Mask Parade		2	-	0x21		-	-
+1	ADBE Effect Mask Opacity	Effect Opacity	0	5	0x1	percent	1	0xffff		0x3 0 100	100
+1	ADBE Force CPU GPU	GPU Rendering	0	5	0x1		0	0x4		0x3 1 3	1
+[mask]
+0	ADBE Mask Shape	Mask Path	0	11	0x1		1	0x7		0x4 0 0
+0	ADBE Mask Feather	Mask Feather	0	4	0x1	pixels	1	0xffff		0x3 0 32000	0 0
+0	ADBE Mask Opacity	Mask Opacity	0	5	0x1	percent	1	0xffff		0x3 0 100	100
+0	ADBE Mask Offset	Mask Expansion	0	5	0x1	pixels	1	0xffff		0x3 -32000 32000	0
