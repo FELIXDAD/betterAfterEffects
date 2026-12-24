@@ -396,7 +396,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC Scatterize | `CC Scatterize` | Rust | 只有 Twist 时，和 AE 的插件平均差 2.5 级（60 度）到 11 级（转一圈多），平均不透明度相差 2 个百分点以内，连纹路都一样。有 Scatter 时每个点飞到哪里是随机的，散开的范围和疏密一样。每帧 4K：只散开 18 毫秒（插件 478），又散又扭 47 毫秒（插件 664）（M6）。左右都是 90 度、整层只剩一条线时不画。以前平均差 115.61 级 |
 | CC Snowfall | `CSSnowfall` | Rust | 和 CC Rainfall 同一套画法，12 种设置对过图，整体亮度和 AE 相差 0.2 级以内。摆动（Wiggle）没有逐项量过。每帧 4K 2 毫秒（插件 9）（M6）。以前平均差 17.89 级 |
 | CC Star Burst | `CC Star Burst` | Rust | 球的大小、远近、速度、循环、淡入淡出、明暗都按 AE 的插件量出来；Scatter 是 0 时和插件平均差 0.4 级以内。有 Scatter 时每个球的位置和 AE 不同，散开的范围和盖住的面积一样。每帧 4K 1.2 毫秒（插件 19 到 27）（M6）。以前平均差 86.32 级 |
-| Card Dance | `APC CardDanceCam` | Rust | 有实现，没对照 |
+| Card Dance | `APC CardDanceCam` | Rust | 照 AE 26.2.1 重写（12-24）：位置、旋转、缩放的单位和方向，三种旋转顺序，强度、红、绿、蓝、Alpha 和两种坡度，背面图层，行随列，卡片的远近遮挡，摄像机和灯光都量过。大多数设置平均差 0 到 1.5 级，差在卡片边缘的一像素上；两张透明的卡片叠在一起差 3.1 级；边角定位用长焦配很斜的角时差得多 |
 | Caustics | `APC Caustics` | Rust | 有实现，没对照 |
 | Foam | `APC Foam` | Rust | 有实现，没对照 |
 | Particle Playground | `ADBE Playgnd` | Rust | 有实现，没对照 |
