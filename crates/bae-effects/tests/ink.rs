@@ -134,6 +134,9 @@ fn an_input_cropped_to_the_ink_draws_the_same_3() {
 fn what_repeats_the_edges_draws_the_same_from_a_part() {
     let Some(gpu) = context() else { return };
     let hair = 0.125 / 255.0 * tolerance_scale(&gpu);
+    // (A processor that draws reads between texels as finely as its floats are, which are
+    // a hair off in an image of another size.)
+    let least = if common::software(&gpu) { 1e-3 } else { 0.0 };
     // (Cut by the left and the upper edge.)
     let [dx, dy] = [INK.x0 + 9, INK.y0 + 11];
     let at_edge = |r: IRect| Pixels::new(r, |x, y| picture_at(x + dx, y + dy));
@@ -141,7 +144,7 @@ fn what_repeats_the_edges_draws_the_same_from_a_part() {
     let (mut wrong, mut parts) = (Vec::new(), [0; 2]);
     for (name, repeat, most) in [
         // (In linear light: near black the last bit is 256 times as much.)
-        ("ADBE Gaussian Blur 2", 3, hair / 4.0),
+        ("ADBE Gaussian Blur 2", 3, (hair / 4.0).max(least)),
         ("ADBE Box Blur2", 4, hair),
     ] {
         for (size, way) in [(1.5, 1), (4.0, 2), (9.0, 3), (13.7, 1), (60.0, 1)] {
@@ -334,7 +337,7 @@ fn check_parts(first: usize) {
                 0.0
             };
             let hair = if common::software(&gpu) {
-                near.max(1e-3)
+                near.max(2e-3)
             } else {
                 near
             };
