@@ -620,3 +620,68 @@ fn classic_emitters_render_births_with_the_selected_animation_and_opacity() {
         assert!(draw(1, 0.).iter().all(|p| p[3] == 0.), "{name} opacity");
     }
 }
+
+/// Card Wipe, Card Dance and Shatter with "Comp Camera": the layer is in the comp's middle
+/// for it, wherever it lies; a 2D layer of a comp without a camera shows nothing, a 3D one
+/// AE's usual one (AE 26.2.1).
+#[test]
+fn cards_and_pieces_are_seen_by_the_comps_camera() {
+    use bae_render::camera::Camera;
+    use glam::{DAffine2, DMat3, DMat4, DVec2, DVec3};
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(320, 180);
+    let format = TextureFormat::Rgba32Float;
+    let input = test_image(rect).upload(&gpu, format);
+    let turned = DMat4::from_rotation_y(0.3) * DMat4::from_rotation_x(-0.2);
+    let camera = Camera::new(
+        DMat4::from_translation(DVec3::new(200., 80., -700.)) * turned,
+        800.,
+    );
+    for (effect, menu, more) in [
+        ("APC CardWipeCam", 28, vec![(2, Value::Float(50.))]),
+        ("APC CardDanceCam", 66, vec![(46, Value::Float(30.))]),
+        ("APC Shatter", 72, vec![(2, Value::Int(1))]),
+    ] {
+        let draw = |camera: Option<Camera>, corner: [f64; 2], layer_3d: bool| {
+            let mut params = more.clone();
+            params.push((menu, Value::Int(3)));
+            let inst = instance(effect, params);
+            let corner = DVec2::from_array(corner);
+            let scene = bae_render::effect::EffectScene {
+                projection: DMat3::from_translation(corner),
+                light: None,
+                camera,
+                size: [640, 360],
+                placement: DAffine2::from_translation(corner),
+                layer_light: None,
+                world: DMat4::from_translation(corner.extend(0.)),
+                lights: Vec::new(),
+            };
+            let p = EffectParams {
+                time: Time::from_seconds(0.4),
+                scene: Some(&scene),
+                layer_3d,
+                ..EffectParams::new(&inst)
+            };
+            let mut target = Standalone::new(gpu.clone(), format);
+            let out = builtin(effect)
+                .render(&mut target, &p, &input, rect)
+                .unwrap();
+            target.finish().unwrap();
+            Pixels::download(&gpu, &out).data
+        };
+        let seen = draw(Some(camera), [160., 90.], false);
+        assert!(seen.iter().any(|c| c[3] > 0.1), "{effect}");
+        assert_eq!(
+            draw(Some(camera), [10., 150.], false),
+            seen,
+            "{effect}: elsewhere"
+        );
+        let nothing = draw(None, [160., 90.], false);
+        assert!(nothing.iter().all(|c| *c == [0.; 4]), "{effect}: no camera");
+        let usual = Camera::default_for(640, 360, 1.);
+        let usual = draw(Some(usual), [160., 90.], true);
+        assert!(usual.iter().any(|c| c[3] > 0.1), "{effect}");
+        assert_eq!(draw(None, [160., 90.], true), usual, "{effect}: a 3D layer");
+    }
+}
