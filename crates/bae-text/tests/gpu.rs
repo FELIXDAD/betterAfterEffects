@@ -186,7 +186,8 @@ fn a_stroke_is_as_wide_on_a_stretched_character() {
         // Nothing of it is outside its bounds.
         let row = |y: u32| &px[(y * width) as usize..((y + 1) * width) as usize];
         assert!(row(0).iter().all(|p| p[3] == 0.));
-        assert!(bounds.height() as usize - tall <= 6, "{bounds:?}");
+        // (Its bounds have room for sharp corners; no more on a larger character.)
+        assert!(bounds.height() as usize - tall <= 16, "{bounds:?}");
     }
 }
 

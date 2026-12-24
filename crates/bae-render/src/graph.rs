@@ -2178,9 +2178,11 @@ struct Caster {
     opacity: f32,
 }
 
-/// `layer` with nothing of what comes after it is drawn.
+/// `layer` with nothing of what comes after it is drawn. (A matte may be hidden.)
 fn plain(layer: &RenderLayer) -> RenderLayer {
     RenderLayer {
+        visible: true,
+        active: true,
         opacity: 1.0,
         blend_mode: BlendMode::Normal,
         preserve_transparency: false,

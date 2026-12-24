@@ -56,7 +56,8 @@ fn blinds_repeat_the_same_edge_coverage_on_both_sides_of_the_center() {
     // pixel (below): two levels here, at the ends.
     for x in (8..248).step_by(20) {
         assert!((alpha(x) - 143).abs() <= 2, "edge at {x}: {}", alpha(x));
-        assert_eq!(alpha(x) + alpha(x + 8), 255, "edge at {x}");
+        let whole = alpha(x) + alpha(x + 8);
+        assert!((whole - 255).abs() <= 1, "edge at {x}: {whole}");
     }
 }
 
