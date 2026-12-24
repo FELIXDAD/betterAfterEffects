@@ -385,6 +385,11 @@
   - **AEGP Iterate Suite**（1、2 版）：`AEGP_IterateGeneric` 和 PF 的 `iterate_generic` 一样，`AEGP_GetNumThreads` 是它用几个线程。Deep Glow 2 没有它就画不出 Lens Iris。
   - **默认是自己图层的图层参数**（`PF_LayerDefault_MYSELF`）：没设过时，checkout 得到效果自己的图层；设成“无”才是没有。
   - **查插件为什么崩**：`BAE_AEX_TRACE=calls`（Windows x64、苹果芯片）记下插件对宿主的每一次调用：套件和函数名、参数、返回值、写出去的值；崩溃那行写明最后调的是哪个函数，Windows 上再记一行寄存器。很慢，只用来查问题。
+- [x] 提前渲染的帧只要那一帧自己会要的那一块（2026-12-24）：
+  - 以前按插件说的全部范围要。S_UltraGlow 在 200×120 的图层上是 25900×19500：一帧 1 秒、3 GB，当前帧只要露出来的部分，5 毫秒、0.1 GB。提前渲染的 runner 数是按当前帧的用量开的，于是几个 3 GB 一起来。
+  - 现在 `EffectParams::history_asked` 给出每个提前渲染的时间 AE 会要的区域（图层在动就跟着算），输出裁到那里。那一帧轮到时要的区域不一样就作废重画。不能只画一部分的插件（不是 SmartFX）照旧画全部。不知道要多少、插件说的又比输入大的，不提前渲染。
+  - 开几个 runner 看两条：眼下空着的内存留 3 GB；所有插件的 runner 一起再用到各自的峰值时还剩 1 GB。以前只看第一条，而看的时候它们正歇着，每帧都觉得还能再开一个。
+  - `BAE_AEX_FREE=<MB>`：把系统可用内存当成这么多（测量和测试用）。测试插件：`crates/bae-aex-runner/examples/takes_memory.rs`。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
 ## 请求（其他工作流在这里留言）

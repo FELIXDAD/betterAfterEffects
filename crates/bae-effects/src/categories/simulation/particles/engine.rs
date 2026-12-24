@@ -7,7 +7,7 @@ const SPRITE_BYTES: u64 = 64;
 const LABEL: &str = "bae.effects.particles";
 
 pub(crate) struct Engine {
-    advance: [wgpu::ComputePipeline; 7],
+    advance: [wgpu::ComputePipeline; 6],
     draw: [wgpu::RenderPipeline; 5],
     scratch: wgpu::Buffer,
     unused_intervals: wgpu::Buffer,
@@ -152,7 +152,6 @@ impl Engine {
             "advance_weather",
             "advance_drizzle",
             "advance_tiles",
-            "advance_hair",
             "advance_mercury",
             "advance_playground",
         ]
@@ -316,9 +315,8 @@ pub(super) fn render(
         Kind::World | Kind::Systems | Kind::Classic | Kind::ClassicLe => 0,
         Kind::Rain | Kind::Snow | Kind::Bubbles => 1,
         Kind::Drizzle | Kind::Foam => 2,
-        Kind::Hair => 4,
-        Kind::Mercury => 5,
-        Kind::Playground => 6,
+        Kind::Mercury => 4,
+        Kind::Playground => 5,
         _ => 3,
     };
     let mut batches = super::emission::batches(kind, scene);
@@ -340,7 +338,7 @@ pub(super) fn render(
                 p.popup(28)
             }
         }
-        Kind::Mercury => 4,
+        Kind::Mercury | Kind::Drizzle => 4,
         Kind::Rain if p.popup(15) == 2 => 5,
         Kind::Snow if p.popup(25) == 2 => 5,
         _ => 1,
@@ -373,13 +371,6 @@ pub(super) fn render(
     let scratch = &engine.scratch;
     let room = (scratch.size() / SPRITE_BYTES) as u32;
     let at_once = scene.sprites_at_once(kind, roi);
-    // Sprites that only depend on their number: a page of them can start
-    // anywhere. Births at a rate are the same to the bit in whole pages only.
-    let max = if kind == Kind::Hair {
-        room.min(at_once)
-    } else {
-        room
-    };
     let mut compute_entries = vec![
         config.clone(),
         buffer_entry(1, &engine.unused_intervals),
@@ -410,7 +401,7 @@ pub(super) fn render(
     };
     let pages = batches
         .chunks(group_size)
-        .flat_map(|group| emission::pages(group, max));
+        .flat_map(|group| emission::pages(group, room));
     let pace = bae_gpu::Pace::default();
     let mut recorded = 0;
     for (page_index, page) in pages.enumerate() {

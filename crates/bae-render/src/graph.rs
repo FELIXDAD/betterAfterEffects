@@ -101,6 +101,8 @@ impl NodeId {
 /// A built render graph.
 #[derive(Debug)]
 pub struct RenderGraph {
+    /// The time of the rendered comp.
+    pub time: Time,
     /// Project depth for blend functions with depth-specific arithmetic.
     pub depth: crate::request::BitDepth,
     /// Blend Colors Using 1.0 Gamma on encoded buffers: layers blend in linear
@@ -724,6 +726,7 @@ pub(crate) struct EffectSamples {
     pub paths: Vec<RenderMask>,
     pub history: Vec<(Time, RenderEffect)>,
     pub history_worlds: Vec<DMat4>,
+    pub history_asked: Vec<Option<IRect>>,
     pub ahead: Vec<Time>,
     /// How many of the node's layers, the last ones, it only starts coming
     /// frames with ([`Effect::starts_ahead`]).
@@ -786,6 +789,8 @@ pub struct EffectFrame {
     pub comp_background: [f32; 4],
     /// [`EffectParams::asked`].
     pub asked: Option<IRect>,
+    /// What that is at another time, where it is not the same.
+    pub asked_then: Option<AskedThen>,
     /// Comp-time seconds per layer-time second.
     pub layer_time_scale: f64,
     /// Resolution scale.
@@ -1902,6 +1907,62 @@ fn larger_than(rect: &IRect, comp: &IRect, times: f64) -> bool {
     area(rect) > times * area(comp)
 }
 
+/// What a plug-in will be asked for at another time ([`EffectParams::history_asked`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AskedThen {
+    /// What of the comp is drawn.
+    canvas: IRect,
+    /// How much of the comp around it is asked for, in the layer's pixels
+    /// ([`asked_for`]); `None`: the layer's pixels are the comp's.
+    beyond: Option<f64>,
+    /// Its layer is a matte: of which one, where that is known.
+    cut: Option<Option<Cut>>,
+}
+
+impl AskedThen {
+    fn of(&self, comp: &RenderComp, layer: &RenderLayer, scale: f64) -> Option<IRect> {
+        match self.beyond {
+            Some(beyond) => asked_for(comp, &layer.transform, self.canvas, scale, beyond),
+            None => Some(self.canvas),
+        }
+    }
+
+    /// For `layer` in `comp` at another time; `None` where nobody knows.
+    fn at(self, comp: &RenderComp, layer: &RenderLayer, scale: f64) -> Option<IRect> {
+        let canvas = match self.cut {
+            Some(cut) => cut?.at(comp, scale)?,
+            None => self.canvas,
+        };
+        AskedThen { canvas, ..self }.of(comp, layer, scale)
+    }
+}
+
+/// A layer with a matte: only as much of that is drawn as the layer covers, which follows
+/// its transform.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Cut {
+    index: usize,
+    /// What it draws, in its own pixels.
+    content: Rect,
+    drawn: IRect,
+    /// What of the comp is drawn.
+    canvas: IRect,
+    motion_blur: bool,
+}
+
+impl Cut {
+    /// What it covers in `comp` at another time, if only its transform changes.
+    fn at(&self, comp: &RenderComp, scale: f64) -> Option<IRect> {
+        let layer = comp.layers.get(self.index)?;
+        let samples: &[_] = match self.motion_blur {
+            true => &layer.motion_samples,
+            false => &[],
+        };
+        let placed = placement(comp, layer, samples, &self.content, scale);
+        Some(placed_bounds(&placed, self.drawn, self.canvas, scale)?.0)
+    }
+}
+
 /// What AE asks for around a comp is at least this wide (64 × 40: 6 and 5 pixels).
 const LEAST_BEYOND: f64 = 5.0;
 
@@ -2029,11 +2090,15 @@ struct Builder<'a, 'f> {
     tables: FxHashMap<(PrimPath, Time, LayerDetail), Arc<[crate::effect::SceneLayer]>>,
     /// The same with what comps sound like.
     heard: FxHashMap<(PrimPath, Time, LayerDetail), Arc<[crate::effect::SceneLayer]>>,
+    /// Of the rendered comp.
+    time: Time,
     /// The rendered comp at its time, and its times rendered next
     /// ([`CompFrames::next_times`]).
     ahead: Option<(PrimPath, Time, Vec<Time>)>,
     /// [`CompFrames::shown_soon`], asked for with the first hidden layer.
     soon: Option<Option<ShownSoon>>,
+    /// The layer the matte planned next is for.
+    cut: Option<Cut>,
     /// [`RenderGraph::ready`].
     ready: Vec<NodeId>,
     /// [`RenderGraph::uncut`].
@@ -2125,8 +2190,10 @@ impl<'a, 'f> Builder<'a, 'f> {
             incomplete: false,
             owner: None,
             owners: Vec::new(),
+            time: comp.time,
             ahead: None,
             soon: None,
+            cut: None,
             ready: Vec::new(),
             uncut: FxHashMap::default(),
         }
@@ -2134,6 +2201,7 @@ impl<'a, 'f> Builder<'a, 'f> {
 
     fn finish(self, request: &RenderRequest, output: NodeId) -> RenderGraph {
         RenderGraph {
+            time: self.time,
             depth: request.depth,
             blend_gamma: self.blend_gamma,
             nodes: self.nodes,
@@ -3585,6 +3653,7 @@ impl Builder<'_, '_> {
         pass: LayerPass,
     ) -> Result<Option<LayerOp>, RenderError> {
         let layer = &comp.layers[index];
+        let cut = self.cut.take();
         if let LayerContent::Model(model) = &layer.content {
             return self.plan_model(comp, index, model, canvas, scale, depth);
         }
@@ -3771,17 +3840,21 @@ impl Builder<'_, '_> {
         }
         let beyond = (effects.iter().map(|(e, _)| e.beyond_seen())).fold(0.0, f64::max);
         let on_the_comp = surface || vector || compact;
-        let asked = (beyond > 0.0 && pass == LayerPass::Composite)
-            .then(|| {
-                if on_the_comp {
-                    Some(canvas)
-                } else if layer.matrix_3d.is_some() {
-                    Some(asked_for_in_3d(&content_rect, scale))
-                } else {
-                    asked_for(comp, &layer.transform, canvas, scale, beyond)
-                }
-            })
-            .flatten();
+        let asks = beyond > 0.0 && pass == LayerPass::Composite;
+        let asked_then = (asks && (on_the_comp || layer.matrix_3d.is_none())).then(|| {
+            let beyond = (!on_the_comp).then_some(beyond);
+            // (Planned for a matte, the layers it is for come first.)
+            let is_matte = visiting.first().is_some_and(|first| *first != index);
+            AskedThen {
+                canvas,
+                beyond,
+                cut: is_matte.then_some(cut),
+            }
+        });
+        let asked = match asked_then {
+            Some(asked) => asked.of(comp, layer, scale),
+            None => asks.then(|| asked_for_in_3d(&content_rect, scale)),
+        };
         // Effects: bounds forward in the filter input grid.
         let frame = EffectFrame {
             time: layer.time,
@@ -3792,6 +3865,7 @@ impl Builder<'_, '_> {
             layer_out: layer.out_point,
             layer_adjustment: layer.adjustment,
             asked,
+            asked_then,
             layer_draft: layer.draft(),
             layer_pixel_aspect: layer.pixel_aspect,
             layer_duration: layer.duration,
@@ -3956,15 +4030,26 @@ impl Builder<'_, '_> {
 
         let matte = match layer.track_matte.filter(|_| pass == LayerPass::Composite) {
             None => None,
-            Some(tm) => match self.matte(comp, tm.layer, bounds, scale, depth, visiting)? {
-                Some(node) => Some(MatteRef {
-                    node,
-                    mode: tm.mode,
-                }),
-                // An empty matte hides the layer, an empty inverted matte keeps all of it.
-                None if tm.mode.is_inverted() => None,
-                None => return Ok(None),
-            },
+            Some(tm) => {
+                self.cut = (!surface && vector_transform.is_none()).then_some(Cut {
+                    index,
+                    content: content_rect,
+                    drawn: layer_bounds,
+                    canvas,
+                    motion_blur: self.native_motion_blur,
+                });
+                let matte = self.matte(comp, tm.layer, bounds, scale, depth, visiting);
+                self.cut = None;
+                match matte? {
+                    Some(node) => Some(MatteRef {
+                        node,
+                        mode: tm.mode,
+                    }),
+                    // An empty matte hides the layer, an empty inverted matte keeps all of it.
+                    None if tm.mode.is_inverted() => None,
+                    None => return Ok(None),
+                }
+            }
         };
 
         // Nothing of it shows outside its matte.
@@ -4836,6 +4921,7 @@ impl Builder<'_, '_> {
             layer_out: layer.out_point,
             layer_adjustment: layer.adjustment,
             asked: Some(canvas.intersect(&domain)),
+            asked_then: None,
             layer_draft: layer.draft(),
             layer_pixel_aspect: layer.pixel_aspect,
             layer_duration: layer.duration,
@@ -5409,6 +5495,7 @@ impl Builder<'_, '_> {
         // With a scene, where the layer is at each time too (from the same
         // evaluation of the comp).
         let mut history_worlds = Vec::new();
+        let mut history_asked = Vec::new();
         let starts = effect.starts_ahead(&with_scene);
         let read = layers.len();
         let mut next = Vec::new();
@@ -5425,8 +5512,9 @@ impl Builder<'_, '_> {
         let samples = effect.parameter_sample_times(&params).into_iter();
         let samples = samples.map(|t| (t, true));
         for (time, counts) in samples.chain(next.into_iter().map(|t| (t, false))) {
-            let (sample, world) = if time == comp.time {
-                (Some(instance.clone()), scene.as_ref().map(|s| s.world))
+            let (sample, place) = if time == comp.time {
+                let world = scene.as_ref().map(|s| s.world);
+                (Some(instance.clone()), world.map(|w| (w, frame.asked)))
             } else {
                 self.time_dependent |= counts;
                 match self.frames.as_mut() {
@@ -5442,7 +5530,13 @@ impl Builder<'_, '_> {
                                     .find(|fx| fx.path == instance.path)
                                     .cloned()
                             }),
-                            then.map(layer_world),
+                            then.map(|l| {
+                                let asked = match frame.asked_then {
+                                    Some(asked) => at.as_ref().and_then(|c| asked.at(c, l, scale)),
+                                    None => frame.asked,
+                                };
+                                (layer_world(l), asked)
+                            }),
                         )
                     }
                     Some(frames) => (
@@ -5458,11 +5552,12 @@ impl Builder<'_, '_> {
                     sample.hash_into(&mut h);
                 }
                 history.push((time, sample));
-                if let Some(world) = world {
+                if let Some((world, asked)) = place {
                     if counts {
                         world.to_cols_array().map(f64::to_bits).hash(&mut h);
                     }
                     history_worlds.push(world);
+                    history_asked.push(asked);
                 }
             }
         }
@@ -5478,6 +5573,7 @@ impl Builder<'_, '_> {
                     paths,
                     history,
                     history_worlds,
+                    history_asked,
                     parameter_samples,
                     parameter_keys,
                     document,
@@ -5790,6 +5886,7 @@ impl Builder<'_, '_> {
                 layer_out: layer.out_point,
                 layer_adjustment: layer.adjustment,
                 asked: None,
+                asked_then: None,
                 layer_draft: layer.draft(),
                 layer_pixel_aspect: layer.pixel_aspect,
                 layer_duration: layer.duration,

@@ -68,5 +68,5 @@ pub(super) fn render(
     let area = (roi, input.pixel_scale);
     let across = 2. * half * f64::from(scale);
     let what = (Shape::Piece, count, across * across);
-    solids.draw(target, what, &u.bytes, input, area)
+    solids.draw(target, what, &u.bytes, [input; 2], area)
 }

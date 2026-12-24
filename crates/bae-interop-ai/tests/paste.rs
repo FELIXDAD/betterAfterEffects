@@ -1136,6 +1136,72 @@ fn mixed_groups_are_comps() {
     assert_eq!(art.layers.len(), 5);
 }
 
+/// A compound path of groups, as letters made outlines are, has the paths of all of them, however
+/// deep: made of letters, of a group and a shape, of compound paths; in a clip, as a clip, with
+/// an effect.
+#[test]
+fn compound_paths_of_groups_are_whole() {
+    let letter = |x: i32, op: &str| {
+        let [a, b, c] = [x, x + 5, x + 20];
+        format!("u|{a} 0 m|{a} 30 L|{c} 30 L|{op}|{b} 5 m|{b} 20 L|{c} 20 L|{op}|U|9 () XW")
+    };
+    let letters = |op: &str| format!("{}|{}", letter(0, op), letter(30, op));
+    let all = letters("f");
+    let one = letter(0, "f");
+    let red = "0 0 0 0 1 0 0 Xa";
+    let compound =
+        |inside: &str| format!("*u|{inside}|*U|%_/XMLUID : (Whole) ; (AI10_ArtUID) ,|{red}");
+    let read = |art: &str| read_native(native("", &format!("{red}|{art}")).as_bytes());
+    let deep = format!("u|u|{one}|U|9 () XW|50 0 m|50 9 L|59 9 L|f|U|9 () XW");
+    let nested = format!("u|*u|{one}|*U|U|9 () XW|*u|{SQUARE}|f|*U");
+    let cases = [
+        (compound(&all), 4),
+        (compound(&letters("b")), 4),
+        (compound(&format!("{one}|{SQUARE}|f")), 3),
+        (compound(&format!("{SQUARE}|f|{one}")), 3),
+        (compound(&deep), 3),
+        (compound(&nested), 3),
+        // What an effect draws of one.
+        (format!("u|u|{}|U|9 () XW|U|6 () XW", compound(&all)), 4),
+        // Cut by a square.
+        (format!("q|{}|{SQUARE}|h|W|n|Q|9 () XW", compound(&all)), 4),
+    ];
+    for (art, count) in &cases {
+        let copied = read(art).unwrap();
+        let [whole] = paths(&copied)[..] else {
+            panic!("{art}: {:?}", copied.doc)
+        };
+        assert_eq!(whole.subpaths.len(), *count, "{art}");
+        assert_eq!(whole.name.as_deref(), Some("Whole"));
+        let fill = whole
+            .paints
+            .iter()
+            .find(|p| matches!(p.kind, PaintKind::Fill(_)));
+        assert_eq!(fill.unwrap().brush, Brush::Solid([1.0, 0.0, 0.0, 1.0]));
+    }
+    // The other way round it cuts.
+    let cut = all.replace("|f", "|h|W|n");
+    let copied = read(&format!("q|{SQUARE}|f|{}|Q|9 () XW", compound(&cut))).unwrap();
+    let AiItem::Group(group) = &copied.doc.artboards[0].layers[0].items[0] else {
+        panic!("{:?}", copied.doc)
+    };
+    assert_eq!(group.clip.as_ref().unwrap().len(), 4);
+    // Its paths look like the last one; what is after it is not a part of it.
+    let blue = format!("{one}|0 0 0 0 0 0 1 Xa|{SQUARE}|f");
+    let copied = read(&format!("{}|{SQUARE}|f", compound(&blue))).unwrap();
+    let [whole, after] = paths(&copied)[..] else {
+        panic!("{:?}", copied.doc)
+    };
+    assert_eq!(whole.paints[0].brush, Brush::Solid([0.0, 0.0, 1.0, 1.0]));
+    assert_eq!((whole.subpaths.len(), after.subpaths.len()), (3, 1));
+    // A shape made of a text is the PDF's.
+    let text = compound(&format!("{one}|/AI11Text :|0 /StoryIndex ,|;|0 () XW"));
+    assert!(read(&text).is_err());
+    let clip = format!("q|{SQUARE}|f|{SQUARE}|h|W|n|Q|9 () XW|{one}");
+    let why = read(&compound(&clip)).unwrap_err();
+    assert_eq!(why, "a compound path of other things");
+}
+
 /// The opacity and the blending mode of a layer: each object has them where they lie beside each
 /// other, else all of them together. A hidden layer is not there.
 #[test]

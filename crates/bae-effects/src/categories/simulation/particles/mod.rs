@@ -3,6 +3,7 @@ mod balls;
 mod catalog;
 mod emission;
 mod engine;
+mod hair;
 mod pieces;
 pub(crate) mod projection;
 pub(crate) use engine::{Engine, prewarm};
@@ -142,9 +143,14 @@ impl Simulation {
 }
 
 impl Effect for Simulation {
-    /// It reads the time itself.
-    fn varies_with_time(&self, _params: &bae_render::EffectParams<'_>) -> bool {
-        true
+    /// Most read the time themselves. The others are kept while nothing else changes.
+    fn varies_with_time(&self, params: &bae_render::EffectParams<'_>) -> bool {
+        match self.kind {
+            Kind::Ball | Kind::Hair | Kind::Cards | Kind::Scatter | Kind::Caustics => false,
+            // Its balls only come nearer with Speed.
+            Kind::Stars => Params::new(&self.def, params).f(2) != 0.,
+            _ => true,
+        }
     }
 
     fn def(&self) -> &EffectDef {
@@ -372,7 +378,6 @@ impl Scene<'_> {
         let layer = f64::from(self.size[0]);
         // About the average sprite, as the shaders size it.
         let [w, h] = match kind {
-            Kind::Hair => [0.25 * f(1) * (1. + f(3).abs()), 2. * f(2)],
             Kind::Bubbles => [0.018 * f(5) * layer; 2],
             Kind::Systems => {
                 let size = 0.018 * (f(19) + f(20)) * layer;
@@ -393,13 +398,7 @@ impl Scene<'_> {
         };
         let [across, down] = roi.size().map(f64::from);
         let pixels = w.max(0.).min(across) * h.max(0.).min(down);
-        // Hair reads the layer's pixels for every sprite.
-        let sprites = if kind == Kind::Hair {
-            262_144.
-        } else {
-            1_048_576.
-        };
-        (1. / (1. / sprites + pixels / PIXELS)).ceil() as u32
+        (1. / (1. / 1_048_576. + pixels / PIXELS)).ceil() as u32
     }
 
     fn count(&self, k: Kind) -> u32 {
@@ -417,8 +416,7 @@ impl Scene<'_> {
             | Kind::Scatter => 0.,
 
             Kind::Mercury | Kind::Wave | Kind::Foam | Kind::Caustics => 0.,
-            Kind::Ball | Kind::Stars | Kind::Polly => 0.,
-            Kind::Hair => 4. * (f(5) * self.size[0] as f64 * self.size[1] as f64 / 10000.).ceil(),
+            Kind::Ball | Kind::Stars | Kind::Polly | Kind::Hair => 0.,
             // The grid and the exploded layer; the cannon's births are intervals.
             Kind::Playground => {
                 let grid = f(134).round() * f(135).round();
@@ -529,12 +527,16 @@ impl Simulation {
                     .cloned(),
             );
         }
-        if matches!(self.kind, Kind::Ball | Kind::Stars | Kind::Polly) {
+        if let Kind::Ball | Kind::Stars | Kind::Polly | Kind::Hair = self.kind {
             let rt = crate::gpu::runtime(target.gpu());
             let solids = &engine::Engine::get(&rt)?.solids;
             let stars = self.kind == Kind::Stars;
             let drawn = match self.kind {
                 Kind::Polly => pieces::render(target, &scene, &input, out, solids)?,
+                Kind::Hair => {
+                    let map = maps.first().and_then(Option::as_ref);
+                    hair::render(target, &scene, &input, map, out, solids)?
+                }
                 _ => balls::render(target, &scene, &input, out, solids, stars)?,
             };
             return match params.store() {

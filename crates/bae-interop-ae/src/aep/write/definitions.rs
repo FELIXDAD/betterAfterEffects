@@ -62,7 +62,8 @@ impl<'a> Definitions<'a> {
         let Some(mn) = string(effect, "match_name") else {
             return of(None);
         };
-        if effects::ae_params(mn).is_some() {
+        // AE's own, whatever a file of an earlier BAE says of them.
+        if effects::ae_params(mn).is_some() || effects::is_obsolete(mn) {
             return of(self.app.def(mn).map(Cow::Owned));
         }
         // One with a longer name than AE opens is written anew where that can be.
@@ -77,6 +78,11 @@ impl<'a> Definitions<'a> {
         }
         // None: a plug-in that is not installed (`effects::plan` says so).
         of(self.app.def(mn).map(Cow::Owned))
+    }
+
+    /// See [`EffectDefs::as_ae_keeps`].
+    pub(super) fn as_ae_keeps(&self, mn: &str, effect: &bae_model::PrimSpec) -> Vec<(u32, Value)> {
+        self.app.as_ae_keeps(mn, effect)
     }
 
     pub(super) fn default_names(&self, mn: &str) -> Vec<String> {
