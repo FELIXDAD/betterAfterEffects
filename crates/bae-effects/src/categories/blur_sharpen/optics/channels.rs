@@ -139,11 +139,14 @@ pub(super) fn render(
         let shape = blur::Shape::AeGaussianBlur;
         let s = shape.level_sigma(sigma[c], factor);
         let r = shape.radius(s);
+        // (Read between its texels one way it is read one further the other way too, at
+        // no weight.)
+        let further = i32::from(xy != [1, 1] || native != 1. || shift != [0., 0.]);
         let tile = |start: i32, end: i32, f: i32, shift: f64| {
             let k = native / f64::from(f);
             let offset = shift / f64::from(f);
             if k == 1. && offset == 0. {
-                (start, end)
+                (start, end + further)
             } else {
                 (
                     ((f64::from(start) + 0.5) * k + offset - 0.5).floor() as i32,

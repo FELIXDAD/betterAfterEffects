@@ -476,6 +476,99 @@ const ZH: &[(&str, &str)] = &[
         "它没能启动。它要用 After Effects 的这些接口，BAE 还没有：{suites}。更新这个插件或更新 BAE 后会再试。",
     ),
     (crate::plugin_failures::MORE, "另外还有 {n} 个。"),
+    // Artwork from Illustrator that is not as it is there: the line and the box behind it
+    (
+        crate::unlike_illustrator::LINE,
+        "和 Illustrator 里不一样：{objects}",
+    ),
+    (crate::unlike_illustrator::SHOW_ALL, "查看全部"),
+    (
+        crate::unlike_illustrator::INTRO,
+        "从 Illustrator 传来的内容，有些和那边看到的不一样。",
+    ),
+    (crate::unlike_illustrator::MORE, "{objects}，还有 {n} 处"),
+    (crate::unlike_illustrator::UNNAMED, "没有名字的对象"),
+    (
+        crate::unlike_illustrator::FONTS,
+        "缺少这些字体，先用别的字体显示。",
+    ),
+    (
+        "An opacity mask is missing (feathers and inner glows are made with one, too): all of the object is shown.",
+        "不透明蒙版没有带过来（羽化、内发光也是用它做的），整个都显示出来了。",
+    ),
+    (
+        "Its blending mode reaches only what is in the same group.",
+        "混合模式只和同组的内容混合，和组下面的不混合。",
+    ),
+    (
+        "The knockout group is an ordinary group.",
+        "挖空组显示成了普通的组。",
+    ),
+    ("The pattern is grey.", "图案显示成了灰色。"),
+    (
+        "The blending modes in the pattern reach only what is in the pattern.",
+        "图案里的混合模式只在图案里起作用，和下面的画面不混合。",
+    ),
+    (
+        "The gradient mesh or freeform gradient is a single color.",
+        "网格渐变或任意形状渐变只剩一种颜色。",
+    ),
+    (
+        "Of clipping masks inside one another not all count.",
+        "套在一起的剪切蒙版没有全部起作用。",
+    ),
+    ("The slanted picture is upright.", "斜切的图片没有斜切。"),
+    (
+        "The dashed gradient stroke is solid.",
+        "渐变描边的虚线画成了实线。",
+    ),
+    (
+        "The stretched stroke is equally wide all around.",
+        "拉伸过的描边画成了一样粗。",
+    ),
+    ("A picture is missing.", "有图片没有带过来。"),
+    ("Some letters could not be read.", "有些文字没能读出来。"),
+    (
+        "The fill and stroke of the text frame are missing.",
+        "文字框自己的填色和描边没有带过来。",
+    ),
+    (
+        "The columns or rows of the text are one.",
+        "文字的分栏、分行变成了一栏。",
+    ),
+    (
+        "The text frame is a rectangle.",
+        "不规则的文字框变成了矩形。",
+    ),
+    (
+        "Text runs across the object instead of around it.",
+        "文字没有绕开这个对象。",
+    ),
+    (
+        "Letters turned by themselves are upright.",
+        "单独旋转的字没有旋转。",
+    ),
+    (
+        "Underlines and strikethroughs are missing.",
+        "下划线、删除线没有带过来。",
+    ),
+    ("Tab stops are in other places.", "制表符的位置不一样。"),
+    (
+        "Bullets and numbers are missing.",
+        "项目符号、编号没有带过来。",
+    ),
+    (
+        "OpenType features (ligatures, swashes, fractions, proportional metrics) are missing.",
+        "OpenType 特性（连字、花体、分数、比例间距等）没有带过来。",
+    ),
+    (
+        "The variable font has its default weight and width.",
+        "可变字体用的是默认的粗细和宽窄。",
+    ),
+    (
+        "The pattern on the text is black.",
+        "文字的图案变成了黑色。",
+    ),
     // Status bar: plugin problems (bae-plugin notices)
     (
         "Plugin {plugin} could not be loaded and is disabled: {detail}",
@@ -501,6 +594,10 @@ const ZH: &[(&str, &str)] = &[
     (
         "This project cannot be saved as an AE project yet. Not supported:",
         "这个项目暂时不能另存为 AE 项目。以下内容还不支持：",
+    ),
+    (
+        "Saved. An AE project has no place for these, they are only in the open project:",
+        "已保存。AE 项目里没有地方放以下内容，它们只在打开的项目里：",
     ),
     ("a layer of kind {kind}", "{kind} 类型的图层"),
     (
@@ -533,12 +630,8 @@ const ZH: &[(&str, &str)] = &[
     ("keyframes", "关键帧"),
     ("the file cannot be read again", "写出的文件读不回来"),
     (
-        "the data of the effect “{effect}” (Mesh Warp, Cryptomatte or EXtractoR)",
-        "效果“{effect}”的数据（网格变形、Cryptomatte 或 EXtractoR）",
-    ),
-    (
-        "a parameter of the effect “{effect}”",
-        "效果“{effect}”的一个参数",
+        "“{parameter}” of the effect “{effect}”",
+        "效果“{effect}”的“{parameter}”",
     ),
     (
         "a working gamma other than 2.2 and 2.4",
@@ -573,6 +666,10 @@ const ZH: &[(&str, &str)] = &[
     (
         "the effect “{effect}”, which BAE does not know yet",
         "BAE 还不认识的效果“{effect}”",
+    ),
+    (
+        "the effect “{effect}” (After Effects keeps it in a form BAE cannot write yet)",
+        "效果“{effect}”（AE 存它的方式 BAE 还写不了）",
     ),
     (
         "the effect “{effect}” (its plug-in is not on this computer, so its parameters cannot be saved)",
@@ -738,6 +835,20 @@ mod tests {
                 p::MORE,
             ];
             strings.extend(texts.map(String::from));
+        }
+        {
+            use crate::unlike_illustrator as u;
+            let texts = [
+                u::LINE,
+                u::SHOW_ALL,
+                u::INTRO,
+                u::MORE,
+                u::UNNAMED,
+                u::FONTS,
+            ];
+            strings.extend(texts.map(String::from));
+            let all = bae_interop_ai::Difference::ALL;
+            strings.extend(all.iter().map(|d| d.text().to_owned()));
         }
         let missing: Vec<_> = strings
             .iter()

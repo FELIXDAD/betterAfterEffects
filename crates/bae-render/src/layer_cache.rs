@@ -47,7 +47,9 @@ pub const LAYER_SHARE: f64 = 0.75;
 /// pixels depend on something the key does not cover (a feedback effect's
 /// history, 3D model and lighting passes) and for whatever reads such a node.
 /// `salt` covers what is the same for the whole graph (working format, bit
-/// depth, blending gamma, request).
+/// depth, blending gamma, request). An effect drawn only where something of it
+/// shows has the key of all of its picture, and so has what reads it: they
+/// show the same ([`image_keys`]).
 pub(crate) fn content_keys(graph: &RenderGraph, salt: u64) -> Vec<Option<u64>> {
     let tainted = crate::exec::feedback_taint(graph);
     let mut keys: Vec<Option<u64>> = Vec::with_capacity(graph.nodes.len());
@@ -56,7 +58,8 @@ pub(crate) fn content_keys(graph: &RenderGraph, salt: u64) -> Vec<Option<u64>> {
             .then(|| {
                 let mut h = FxHasher::default();
                 salt.hash(&mut h);
-                node.rect.hash(&mut h);
+                let id = crate::graph::NodeId(index as u32);
+                graph.uncut.get(&id).unwrap_or(&node.rect).hash(&mut h);
                 node.pixel_scale.to_bits().hash(&mut h);
                 match &node.kind {
                     // The builder's keys of these cover all they are made of.
@@ -114,6 +117,72 @@ pub(crate) fn content_keys(graph: &RenderGraph, salt: u64) -> Vec<Option<u64>> {
         keys.push(key);
     }
     keys
+}
+
+/// The keys of the nodes' images, of their content keys: of an effect that is drawn in
+/// part, that part.
+pub(crate) fn image_keys(graph: &RenderGraph, content: &[Option<u64>]) -> Vec<Option<u64>> {
+    let mut keys = content.to_vec();
+    for id in graph.uncut.keys() {
+        if let Some(key) = &mut keys[id.index()] {
+            let mut h = FxHasher::default();
+            (*key, graph.nodes[id.index()].rect).hash(&mut h);
+            *key = h.finish();
+        }
+    }
+    keys
+}
+
+/// What the layers of the frames before looked like, for a renderer that keeps their
+/// pictures: one that stays the same while what shows of it moves (behind a matte, under
+/// an adjustment layer's mask) is drawn whole, once; one that changes only where it shows.
+#[derive(Debug, Default)]
+pub(crate) struct Stills {
+    frame: u64,
+    layers: FxHashMap<bae_model::PrimPath, Still>,
+}
+
+#[derive(Debug)]
+struct Still {
+    frame: u64,
+    content: u64,
+    shown: crate::IRect,
+    whole: bool,
+}
+
+impl Stills {
+    /// The next frame is planned.
+    pub fn next_frame(&mut self) {
+        self.frame += 1;
+        if self.frame.is_multiple_of(256) {
+            let long_ago = self.frame - 256;
+            self.layers.retain(|_, l| l.frame > long_ago);
+        }
+    }
+
+    /// [`crate::graph::SourceResolver::is_still`].
+    pub fn is_still(
+        &mut self,
+        layer: &bae_model::PrimPath,
+        content: u64,
+        shown: crate::IRect,
+    ) -> bool {
+        let frame = self.frame;
+        let whole = match self.layers.get(layer) {
+            // (Seen twice in one frame: as before.)
+            Some(l) if l.frame == frame => return l.whole,
+            Some(l) => l.content == content && (l.whole || l.shown != shown),
+            None => false,
+        };
+        let now = Still {
+            frame,
+            content,
+            shown,
+            whole,
+        };
+        self.layers.insert(layer.clone(), now);
+        whole
+    }
 }
 
 fn rect_bits(r: &crate::geom::Rect) -> [u64; 4] {
@@ -366,6 +435,7 @@ impl Drop for Inner {
 /// The layered cache and the content keys of a graph's nodes, for one frame.
 pub(crate) struct LayerLookup<'a> {
     pub cache: &'a LayerCache,
+    /// [`image_keys`].
     pub keys: &'a [Option<u64>],
     /// Keep the frame itself too (not when a frame cache keeps it).
     pub keep_output: bool,

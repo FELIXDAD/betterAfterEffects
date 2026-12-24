@@ -104,6 +104,114 @@ fn echo_and_time_displacement_sample_separate_frames() {
     assert_eq!(&displacement[48..52], &[0, 0, 255, 255]);
 }
 
+/// Echo draws many echoes in parts, each with the picture so far: they add up as if drawn
+/// at once, and as many as the slider goes to neither crash nor fill the GPU's memory.
+#[test]
+fn echo_draws_any_number_of_echoes() {
+    let Some(mut r) = renderer() else { return };
+    let red = |frame: i64| ((frame * 37).rem_euclid(256)) as f32 / 255.;
+    let frame = |t: Time| (t.as_seconds() * 30.).round() as i64;
+    let mut draw = |count: i64, start: f64, decay: f64, begins: f64| {
+        let scene = |time: Time| {
+            let mut comp = RenderComp::new(path("/comps/main"), 16, 8);
+            comp.time = time;
+            let mut layer = solid(CLIP, 16, [red(frame(time)), 0., 0., 1.]);
+            layer.time = time;
+            layer.in_point = Time::from_seconds(begins);
+            let values = vec![
+                (1, Value::Float(-1. / 30.)),
+                (2, Value::Int(count)),
+                (3, Value::Float(start)),
+                (4, Value::Float(decay)),
+            ];
+            layer.effects.push(effect("echo", "ADBE Echo", values));
+            comp.layers.push(layer);
+            comp
+        };
+        // In half floats 200 sums drift by some levels.
+        let request = RenderRequest {
+            format: bae_render::WorkFormat::Rgba32Float,
+            ..Default::default()
+        };
+        let comp = scene(Time::from_seconds(10.));
+        let frame = r.render_frame_with(&comp, &request, Some(&mut Frames(scene)));
+        r.read_rgba8(&frame.unwrap(), OutputAlpha::Premultiplied)
+            .unwrap()
+            .data
+    };
+    let mut most = Vec::new();
+    for (count, start, decay) in [
+        (20_i64, 0.02, 0.98_f64),
+        (64, 0.01, 0.99),
+        (200, 0.005, 0.995),
+    ] {
+        let (mut sum, mut there) = (0., 0.);
+        for i in 0..=count {
+            let gain = start * decay.powi(i as i32);
+            sum += f64::from(red(300 - i)) * gain;
+            there += gain * (1. - there);
+        }
+        let got = draw(count, start, decay, 0.);
+        most.push(bae_render::testing::last_frame_plan().expected);
+        let want = [sum.min(there), there].map(|v| (v * 255.).round() as u8);
+        assert!(
+            got[0].abs_diff(want[0]) <= 1 && got[3].abs_diff(want[1]) <= 1,
+            "{count}: {:?}, not {want:?}",
+            &got[..4]
+        );
+    }
+    // 200 take no more memory at once than 64.
+    assert!(most[2] < most[1] * 3 / 2, "{most:?}");
+    // The layer begins half a second before; the rest of the echoes are of nothing.
+    assert_eq!(draw(30000, 0.02, 1., 9.5), draw(15, 0.02, 1., 9.5));
+}
+
+/// A motion blur of 133 moments of an effect that reads 160 others: thousands of passes.
+/// The viewer's renderer, whose parts wait for the GPU, draws what the export does (Metal
+/// has no command buffers for all of them at once: the device was lost, and the viewer
+/// empty from then on).
+#[test]
+fn thousands_of_passes_are_drawn_while_parts_wait() {
+    let draw = |paced: bool| {
+        let mut r = renderer()?;
+        r.yield_to_ui(paced);
+        let scene = |time: Time| {
+            let t = time.as_seconds() as f32;
+            let mut comp = RenderComp::new(path("/comps/main"), 16, 8);
+            comp.time = time;
+            let mut layer = solid(CLIP, 16, [(t * 0.7).fract(), (t * 1.9).fract(), 0.2, 1.]);
+            layer.time = time;
+            let displaced = vec![
+                (1, Value::PrimRef(path("/comps/main/layers/map"))),
+                (2, Value::Float(1.02)),
+                (3, Value::Float(78.77)),
+            ];
+            let blurred = vec![(1, Value::Int(133)), (3, Value::Float(180.))];
+            layer.effects = vec![
+                effect("displace", "ADBE Time Displacement", displaced),
+                effect("blur", "CC Force Motion Blur", blurred),
+            ];
+            let mut map = RenderComp::new(path("/comps/control"), 16, 8);
+            map.layers = (1..=8_u8)
+                .map(|i| {
+                    let grey = f32::from(i) / 8.;
+                    let layer = format!("/comps/control/layers/l{i}");
+                    solid(&layer, 2 * u32::from(i), [grey, grey, grey, 1.])
+                })
+                .collect();
+            let map = LayerContent::Comp(Arc::new(map));
+            let mut map = RenderLayer::new(path("/comps/main/layers/map"), map);
+            map.visible = false;
+            comp.layers = vec![layer, map];
+            comp
+        };
+        Some(pixels(&mut r, scene, 2.))
+    };
+    let Some(export) = draw(false) else { return };
+    assert_ne!(export[..4], export[60..64], "it shows other times");
+    assert_eq!(draw(true).unwrap(), export);
+}
+
 /// Smoothing takes in the frames around, but not those of another scene, with
 /// Scene Detect or without, as in After Effects 26.2.1 (a frame counts the less
 /// the further its levels are off).
@@ -166,10 +274,10 @@ fn wide_time_averages_frames_and_time_difference_compares_them() {
             comp
         }
     };
-    // One frame back (red), now and one frame on (blue), a third each.
+    // One frame back (red) counts half as much as now, and so does one on (blue).
     let wide = pixels(&mut r, scene("CC Wide Time", Vec::new()), 1.);
     let near = |a: &[u8], b: [u8; 4]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 2);
-    assert!(near(&wide[..4], [85, 0, 170, 255]), "{:?}", &wide[..4]);
+    assert!(near(&wide[..4], [64, 0, 191, 255]), "{:?}", &wide[..4]);
     // Blue now against red one frame earlier: 50 % grey ± the difference.
     let difference = pixels(
         &mut r,
@@ -539,10 +647,24 @@ fn footage_pixel_motion_uses_the_app_interpolator() {
     assert_eq!(bae_render::png_out::read_rgba8(&file).unwrap().2, motion);
 }
 
+/// What AE 26.2.1 draws, frame by frame and through the render queue: no frame has any of
+/// the one before it. (BAE mixed them in before.)
 #[test]
-fn time_blend_uses_the_previous_surface_and_fx_pastes_the_downstream_copy() {
+fn time_blend_starts_every_frame_afresh() {
     let Some(mut r) = renderer() else { return };
-    for paired in [false, true] {
+    // Transfer, Accumulation, Clear To and what half red gets to, premultiplied.
+    let cases = [
+        (1, 0.6, 1, [29, 0, 0, 29]),
+        (1, 0.2, 1, [71, 0, 0, 71]),
+        (1, 0.6, 2, [128, 0, 0, 128]),
+        (16, 0.6, 1, [20, 0, 0, 51]),
+        (16, 0.6, 2, [128, 0, 0, 128]),
+        (2, 0.6, 1, [128, 0, 0, 128]),
+        (4, 0.6, 1, [128, 0, 0, 128]),
+    ];
+    for ((transfer, accumulation, clear, want), paired) in
+        cases.into_iter().flat_map(|c| [(c, false), (c, true)])
+    {
         let scene = |time: Time| {
             let mut comp = RenderComp::new(path("/comps/main"), 16, 8);
             comp.time = time;
@@ -550,57 +672,38 @@ fn time_blend_uses_the_previous_surface_and_fx_pastes_the_downstream_copy() {
                 CLIP,
                 16,
                 if time == Time::ZERO {
-                    [1., 0., 0., 1.]
-                } else {
                     [0., 0., 1., 1.]
+                } else {
+                    [1., 0., 0., 128. / 255.]
                 },
             );
             layer.time = time;
-            layer.effects = if paired {
-                let mut tint = effect(
-                    "paint",
-                    "ADBE Fill",
-                    vec![(2, Value::Color([0., 1., 0., 1.]))],
-                );
-                tint.enabled = time == Time::ZERO;
-                vec![
-                    effect(
-                        "paste",
-                        "CC Time Blend FX",
-                        vec![
-                            (1, Value::Int(2)),
-                            (3, Value::Float(0.5)),
-                            (4, Value::Int(2)),
-                        ],
-                    ),
-                    tint,
-                    effect("copy", "CC Time Blend FX", vec![]),
-                ]
+            let shift = u32::from(paired);
+            let mut values = vec![
+                (1 + shift, Value::Int(transfer)),
+                (2 + shift, Value::Float(accumulation)),
+                (3 + shift, Value::Int(clear)),
+            ];
+            let name = if paired {
+                values.push((1, Value::Int(2)));
+                "CC Time Blend FX"
             } else {
-                vec![effect(
-                    "blend",
-                    "CC Time Blend",
-                    vec![(2, Value::Float(0.5)), (3, Value::Int(2))],
-                )]
+                "CC Time Blend"
             };
+            layer.effects = vec![effect("blend", name, values)];
+            if paired {
+                layer.effects.push(effect("copy", name, vec![]));
+            }
             comp.layers.push(layer);
             comp
         };
         let _first = pixels(&mut r, scene, 0.);
         let second = pixels(&mut r, scene, 1. / 30.);
-        let expected = if paired {
-            [0, 128, 128, 255]
-        } else {
-            [128, 0, 128, 255]
-        };
-        for (channel, value) in second[..4].iter().zip(expected) {
-            assert!(
-                channel.abs_diff(value) <= 1,
-                "second frame {:?}",
-                &second[..4]
-            );
-        }
-
-        assert_eq!(&pixels(&mut r, scene, 4. / 30.)[..4], &[0, 0, 255, 255]);
+        let near = |(got, want): (&u8, &u8)| got.abs_diff(*want) <= 1;
+        assert!(
+            second[..4].iter().zip(&want).all(near),
+            "{transfer}, {accumulation}, {clear}, {paired}: {:?}, AE {want:?}",
+            &second[..4]
+        );
     }
 }

@@ -129,7 +129,7 @@ fn count(t: &PrimTree, ty: impl Fn(&PrimTree) -> usize + Copy) -> usize {
 fn layer(t: &PrimTree) -> Layer {
     let effects = list(t, "effects");
     // Those a layer has in 2D and in 3D, its position together or not.
-    let transform = |(name, _): &(&String, _)| {
+    let transform = |(name, _): &(&bae_model::AttrName, _)| {
         let name = name.strip_prefix("ae:ADBE_Transform_Group:ADBE_");
         name.is_some_and(|n| matches!(n, "Scale" | "Rotate_Z" | "Opacity"))
     };
@@ -142,7 +142,7 @@ fn layer(t: &PrimTree) -> Layer {
         let own = mn != super::paint::EFFECT && mn != super::puppet::EFFECT;
         e.spec.attrs.iter().filter(move |(name, _)| {
             let id = bae_model::effect::param_id(name);
-            own && id.is_some_and(|id| !super::write::shown(mn, id))
+            own && id.is_some_and(|id| !super::shown::is_shown(mn, id))
         })
     });
     Layer {
@@ -194,15 +194,44 @@ pub struct Missing {
     pub count: (usize, usize),
 }
 
-/// What of `doc` is not in `written`, an `.aep` of it: the first comp or
-/// layer that lacks something. `None`: all is there. `keyframes`: count them
-/// too.
+/// What of `doc` is not in `written`, an `.aep` of it ([`ReadBack::missing`]).
 pub fn missing(doc: &Interchange, written: &[u8], keyframes: bool) -> Option<Missing> {
+    match ReadBack::of(written) {
+        Ok(back) => back.missing(doc, keyframes),
+        Err(missing) => Some(missing),
+    }
+}
+
+/// A file as it is when it is opened again.
+pub struct ReadBack(Interchange);
+
+impl ReadBack {
+    pub fn of(written: &[u8]) -> Result<ReadBack, Missing> {
+        super::read_as_named(written, "written.aep")
+            .map(ReadBack)
+            .map_err(|_| Missing {
+                place: String::new(),
+                what: "file",
+                count: (0, 1),
+            })
+    }
+
+    /// What of `doc` is not there: the first comp or layer that lacks something.
+    /// `None`: all is. `keyframes`: count them too.
+    pub fn missing(&self, doc: &Interchange, keyframes: bool) -> Option<Missing> {
+        compared(doc, &self.0, keyframes)
+    }
+
+    /// `file`, which this was read from, so that `doc`, which it is of, has the
+    /// same paths when it is opened again ([`super::path_names`]).
+    pub fn with_path_names(&self, doc: &Interchange, file: Vec<u8>) -> Vec<u8> {
+        super::path_names::keep(doc, &self.0, file)
+    }
+}
+
+fn compared(doc: &Interchange, back: &Interchange, keyframes: bool) -> Option<Missing> {
     let lacks = |place: String, what, count| Some(Missing { place, what, count });
-    let Ok(back) = super::read_aep(written, "written.aep") else {
-        return lacks(String::new(), "file", (0, 1));
-    };
-    let (ours, theirs) = (comps(doc), comps(&back));
+    let (ours, theirs) = (comps(doc), comps(back));
     if ours.len() != theirs.len() {
         return lacks(String::new(), "comps", (theirs.len(), ours.len()));
     }

@@ -174,8 +174,8 @@ impl Definition {
             implementation: target.implementation.clone(),
             prepare: target.prepare,
             alias: Some(Arc::new(Alias {
+                target: crate::ink::told(target.plain(), Some(&self.def.match_name)),
                 def: self.def,
-                target: crate::ink::told(target.plain(), true),
                 map,
             })),
         }
@@ -231,5 +231,15 @@ mod tests {
         assert!(planned.param(2).is_none());
         assert_eq!(planned.param(8), Some(&Value::Int(2)));
         assert_eq!(planned.param(9), Some(&Value::Int(1)));
+
+        // Every channel's settings are the new Levels'; other data is not.
+        let numbers = Value::FloatList([0., 1., 2., 0., 1.].repeat(5));
+        let of_ae = Value::Bytes([&[0, 0x0f, 0x10, 0xa7, 0, 0, 0, 1][..], &[0; 100]].concat());
+        for data in [numbers, of_ae] {
+            let mut instance = instance.clone();
+            instance.params[0].1 = data.clone();
+            let (_, planned) = fx.effect().resolve_alias(&instance).unwrap();
+            assert_eq!(planned.param(2), Some(&data));
+        }
     }
 }

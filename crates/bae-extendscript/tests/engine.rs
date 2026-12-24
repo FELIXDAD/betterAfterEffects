@@ -1087,6 +1087,42 @@ fn runaway_scripts_stop() {
     assert!(err.message.contains("Stack overrun"), "{}", err.message);
 }
 
+/// A script does not catch that it is stopped, and the engine goes on.
+#[test]
+fn stopping_is_not_caught() {
+    let endless =
+        "while (true) { try { $.sleep(1000); } catch (e) { n++; } finally { n++; continue; } }";
+    for (by_host, source) in [(false, endless), (true, endless)] {
+        let mut e = Engine::new();
+        let stop = e.vm.interrupt.clone();
+        let after = std::time::Duration::from_millis(50);
+        if by_host {
+            std::thread::spawn(move || {
+                std::thread::sleep(after);
+                stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            });
+        } else {
+            e.vm.deadline = Some(std::time::Instant::now() + after);
+        }
+        let source = format!("var n = 0; {source}");
+        let error = e.run(&source, "loop.jsx").map(|_| ()).unwrap_err();
+        assert!(error.message.contains("Execution halted"), "{error}");
+        assert!(e.vm.is_halted());
+        // The host's own code goes on; the script's does not.
+        let host = "var m = 0; for (var i = 0; i < 5000; i++) { m += i % 2; } m";
+        let m = e.run_host(host, "host.js").unwrap();
+        assert_eq!(e.display(&m), "2500");
+        let user = "try { while (true) {} } catch (e) { n = 0; }";
+        e.run(user, "user.jsx").map(|_| ()).unwrap_err();
+        e.vm.interrupt
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        e.vm.begin(None);
+        let after = "try { nothing.at.all; } catch (e) { n += 10; } return n";
+        let n = e.run(after, "after.jsx").unwrap();
+        assert_eq!(e.display(&n), "10");
+    }
+}
+
 #[test]
 fn garbage_is_collected() {
     let mut e = Engine::new();

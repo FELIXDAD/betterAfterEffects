@@ -455,6 +455,46 @@ mod tests {
         });
     }
 
+    /// A layer's own data with an expression: what that gives, once BAE says it.
+    #[test]
+    fn a_layers_expression_is_told() {
+        use bae_aex_host::ipc::{LayerDetail, StreamExpression};
+        with_frame(|frame| {
+            let comp = ae::AEGP_LTimeMode_CompTime as ae::AEGP_LTimeMode;
+            let now = frame.when.comp_seconds();
+            frame.comp[0].streams[0].expression = Some(StreamExpression {
+                source: String::from("value + [5, 7]"),
+                value: None,
+            });
+            let before = streams::tests::value_of(1, comp, now);
+            assert_eq!((before.x, before.y), (10.0, 20.0));
+            assert_eq!(frame.layers_wanted.take(), Some(LayerDetail::Keys));
+            let slot = &mut frame.comp[0];
+            slot.streams[0].expression.as_mut().unwrap().value = Some([15.0, 27.0, 0.0, 0.0]);
+            slot.keys = Some(Arc::default());
+            let after = streams::tests::value_of(1, comp, now);
+            assert_eq!((after.x, after.y), (15.0, 27.0));
+            // At another time its keyframes have moved on, and it with them.
+            let at = |t, v: [f64; 3]| {
+                let value = bae_model::Value::Vec3(v);
+                (
+                    bae_model::Time::from_seconds(t),
+                    bae_model::Keyframe::linear(value),
+                )
+            };
+            let moves = bae_aex_host::keys::StreamKeys {
+                which: 1,
+                keys: vec![at(now, [10.0, 20.0, 0.0]), at(now + 1.0, [40.0, 20.0, 0.0])],
+                spatial: false,
+            };
+            let keys = crate::host::keys::Keyed::new(Arc::from([moves]));
+            frame.comp[0].keys = Some(Arc::new(keys));
+            let later = streams::tests::value_of(1, comp, now + 1.0);
+            assert_eq!((later.x, later.y), (45.0, 27.0));
+            assert_eq!(frame.layers_wanted, None);
+        });
+    }
+
     /// What a tracked camera costs a frame: 600 keyframes of its place and its
     /// direction, ten layers with 100, and a plug-in that asks for the camera at 32
     /// times. Prints it: `cargo test -p bae-aex-runner --lib keys_cost -- --ignored
@@ -492,12 +532,14 @@ mod tests {
                     which: k.which,
                     value: [1.0; 4],
                     animated: true,
+                    expression: None,
                 })
                 .collect(),
             facts: None,
             tree: None,
             text_outlines: Vec::new(),
             nested: None,
+            definitions: Vec::new(),
             keys: Some(KeySet {
                 id: 90_000 + u64::from(id),
                 streams: Some(keys.into()),

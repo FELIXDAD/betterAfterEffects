@@ -13,3 +13,12 @@ highlight_red = "高光红色平衡"
 highlight_green = "高光绿色平衡"
 highlight_blue = "高光蓝色平衡"
 preserve = "保持发光度"
+
+[effect.color-balance-legacy]
+name = "颜色平衡"
+keywords = ["颜色平衡", "旧版"]
+
+[effect.color-balance-legacy.params]
+red = "红色平衡"
+green = "绿色平衡"
+blue = "蓝色平衡"

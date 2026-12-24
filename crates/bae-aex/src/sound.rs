@@ -6,6 +6,9 @@ use bae_aex_host::ipc::{FrameTime, LayerDetail, Pcm, RunnerError, Sound, SoundAs
 use bae_model::PrimPath;
 use bae_render::effect::EffectParams;
 
+/// More than these the plug-in does not get (AE 26.2.1): BAE does not read them.
+const MOST_SAMPLES: i64 = 1 << 25;
+
 /// A frame is drawn again this often at most, each time with more sound.
 pub(crate) const MOST_ROUNDS: usize = 8;
 
@@ -112,14 +115,17 @@ fn shift(then: FrameTime, now: FrameTime, parts: u32) -> i64 {
 }
 
 /// The sounds `asks` of the effect's layer and the ones its parameters are set to
-/// (`layer_of`). AE (26.2.1) goes by the layers' places in time only: the sound is there
+/// (`layer_of`); `again`: whether the frame may be planned again for what a comp sounds
+/// like, which it does not know (it is silent otherwise). AE (26.2.1) goes by the layers' places in time only: the sound is there
 /// before the in point, when it is muted, and as loud as in the file. A stretched layer
 /// does not sound slower: there is less of it, and nothing (fewer than no samples) of one
-/// that is played backwards.
+/// that is played backwards. A comp sounds as its own layers' places, levels and switches
+/// have it.
 pub(crate) fn listen(
     params: &EffectParams<'_>,
     asks: &[SoundAsk],
     layer_of: impl Fn(u32) -> Option<PrimPath>,
+    again: impl Fn() -> bool,
 ) -> Result<Vec<Sound>, RunnerError> {
     let own = params.effect.path.parent().and_then(|p| p.parent());
     let find = |path: &PrimPath| params.comp_layers.iter().find(|l| l.path == *path);
@@ -136,8 +142,16 @@ pub(crate) fn listen(
             let Some(facts) = &layer.facts else {
                 return Err(RunnerError::NeedsLayers(LayerDetail::Facts));
             };
-            let sound = facts.source.as_ref().and_then(|s| s.sound.as_ref());
-            if let Some(sound) = sound {
+            let source = facts.source.as_ref();
+            let file = source.and_then(|s| s.sound.as_ref());
+            let comp = layer.comp_sound.as_ref();
+            if comp.is_none() && source.is_some_and(|s| s.kind == "comp") {
+                if again() {
+                    return Err(RunnerError::NeedsSounds(Vec::new()));
+                }
+                tracing::warn!("{}: what this comp sounds like is not known", layer.path);
+            }
+            if file.is_some() || comp.is_some() {
                 let start = ask.start as f64 / f64::from(ask.scale.max(1));
                 let at = own.start_time.as_seconds() + start * own.time_scale;
                 let from = (at - layer.start_time.as_seconds()) / layer.time_scale;
@@ -145,12 +159,17 @@ pub(crate) fn listen(
                 let count = long / layer.time_scale * f64::from(ask.rate);
                 // (But for what floats lose of a whole number.)
                 samples = (count + 1e-6_f64.copysign(count)) as i64;
-                pcm = sound
-                    .read(from, samples.max(0) as usize, ask.rate)
-                    .unwrap_or_else(|e| {
-                        tracing::warn!("{e}");
-                        Vec::new()
-                    });
+                let count = samples.clamp(0, MOST_SAMPLES) as usize;
+                let heard = match (file, comp) {
+                    (Some(file), _) => file.read(from, count, ask.rate),
+                    // AE has none of a comp's when it is asked from before its beginning.
+                    (None, Some(comp)) if from >= 0.0 => comp.read(from, count, ask.rate),
+                    _ => Ok(Vec::new()),
+                };
+                pcm = heard.unwrap_or_else(|e| {
+                    tracing::warn!("{e}");
+                    Vec::new()
+                });
             }
         }
         out.push(Sound {
@@ -182,6 +201,66 @@ mod tests {
             scale: 30_000,
             rate: 44_100,
         }
+    }
+
+    /// A comp whose sound never comes: the frame is planned again for it once, and drawn
+    /// with silence then.
+    #[test]
+    fn a_comp_without_its_sound_is_silent_the_second_time() {
+        use bae_render::effect::{LayerDetail, LayerFacts, SourceFacts};
+        let path = |p: &str| PrimPath::new(p).unwrap();
+        let (own, comp) = (path("/comps/a/layers/own"), path("/comps/a/layers/comp"));
+        let solid = || bae_render::LayerContent::Solid {
+            color: [1.0; 4],
+            width: 8,
+            height: 8,
+        };
+        let mut scene = bae_render::RenderComp::new(path("/comps/a"), 8, 8);
+        scene.layers = [&own, &comp]
+            .map(|p| bae_render::RenderLayer::new(p.clone(), solid()))
+            .into();
+        let mut layers = bae_render::graph::scene_layers(&scene, None, LayerDetail::Placement);
+        for l in &mut layers {
+            let source = SourceFacts {
+                path: path("/comps/inner"),
+                ae_id: 3,
+                kind: "comp",
+                name: String::new(),
+                size: [8; 2],
+                duration: bae_model::Time::ONE_SECOND,
+                frame_rate: bae_model::FrameRate::FPS_30,
+                pixel_aspect: 1.0,
+                has_video: true,
+                has_audio: false,
+                sound: None,
+                label: 0,
+                comment: String::new(),
+            };
+            l.facts = Some(std::sync::Arc::new(LayerFacts {
+                source: Some(source),
+                ..LayerFacts::default()
+            }));
+        }
+        let effect = bae_render::RenderEffect {
+            path: path("/comps/a/layers/own/effects/x"),
+            effect: "x".into(),
+            enabled: true,
+            params: Vec::new(),
+        };
+        let params = EffectParams {
+            comp_layers: &layers,
+            ..EffectParams::new(&effect)
+        };
+        let drawn = std::cell::Cell::new(0);
+        let draw = || {
+            drawn.set(drawn.get() + 1);
+            let first = drawn.get() == 1;
+            listen(&params, &[ask(0)], |_| Some(comp.clone()), || first)
+        };
+        assert!(matches!(draw(), Err(RunnerError::NeedsSounds(asks)) if asks.is_empty()));
+        let sounds = draw().unwrap();
+        assert!(sounds[0].pcm.0.is_empty() && sounds[0].samples > 0);
+        assert_eq!(drawn.get(), 2);
     }
 
     /// The next frame's sound is expected around it, or where it was, until one of them

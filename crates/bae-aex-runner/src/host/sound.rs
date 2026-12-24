@@ -83,7 +83,7 @@ pub(super) unsafe extern "C" fn checkout(
     };
     *out = std::ptr::null_mut();
     // SAFETY: `effect_ref` is this command's `Call`.
-    let call: &mut Call = unsafe { &mut *effect_ref.cast::<Call>() };
+    let call: &mut Call = unsafe { super::call(effect_ref) };
     let Some(frame): Option<&mut FrameCall> = call.frame.as_mut() else {
         return super::unsupported(call, "a layer's sound outside a frame");
     };
@@ -176,7 +176,7 @@ pub(super) unsafe extern "C" fn checkin(
         return refused(ae::PF_Err_BAD_CALLBACK_PARAM as i64);
     }
     // SAFETY: `effect_ref` is this command's `Call`.
-    let call: &mut Call = unsafe { &mut *effect_ref.cast::<Call>() };
+    let call: &mut Call = unsafe { super::call(effect_ref) };
     if let Some(frame) = call.frame.as_mut() {
         let other = |h: &Given| !std::ptr::eq(&raw const **h, audio.cast());
         frame.handed.retain(other);

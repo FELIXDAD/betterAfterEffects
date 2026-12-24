@@ -73,6 +73,8 @@ pub(crate) enum Variant {
     MotionImage,
     /// `fs_lit`: 3D layers lit by the comp's lights.
     Lit,
+    /// `fs_tinted`: those whose light is one factor ([`crate::light::is_factor`]).
+    Tinted,
     /// `fs_motion`: motion-blurred layers (lit or not).
     Motion,
 }
@@ -497,6 +499,10 @@ thread_local! {
     /// How often there is none when one is asked for, before it is compiled.
     pub(crate) static MODE_PIPELINES_LATE: std::cell::Cell<u32> =
         const { std::cell::Cell::new(0) };
+    /// Each time a pipeline was asked for draws of one mode, and whether it got the
+    /// one for that mode alone.
+    pub(crate) static MODES_DRAWN: std::cell::RefCell<Vec<(CompositeKey, bool)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 fn mode_pipelines() -> ModePipelines {
@@ -943,7 +949,12 @@ impl Shared {
                 self.warm_one((format, BlendKind::Normal, Variant::MotionImage, None));
             }
             for &kind in kinds {
-                for variant in [Variant::Plain, Variant::Lit, Variant::Motion] {
+                for variant in [
+                    Variant::Plain,
+                    Variant::Lit,
+                    Variant::Tinted,
+                    Variant::Motion,
+                ] {
                     self.warm_one((format, kind, variant, None));
                 }
             }
@@ -1119,7 +1130,12 @@ impl Pipelines {
     /// The shared base: shader modules, layouts and the RGBA8 output.
     fn build(gpu: &bae_gpu::GpuContext) -> Self {
         let device = gpu.device();
-        let composite = [wgsl!("composite.wgsl"), wgsl!("shadow.wgsl")].concat();
+        let parts = [
+            wgsl!("composite.wgsl"),
+            wgsl!("shadow.wgsl"),
+            wgsl!("surface.wgsl"),
+        ];
+        let composite = parts.concat();
         #[cfg(target_os = "macos")]
         let composite = [composite.as_str(), wgsl!("metal_image.wgsl")].concat();
         let in_place = blends_in_tiles(gpu).then(|| {
@@ -1459,6 +1475,11 @@ impl Pipelines {
         } else {
             (format, kind, variant, None)
         };
+        #[cfg(test)]
+        if mode.is_some() {
+            let asked = (format, kind, variant, mode);
+            MODES_DRAWN.with_borrow_mut(|drawn| drawn.push((asked, key.3.is_some())));
+        }
         if !self.composite.contains_key(&key) {
             let pipeline = match &self.shared {
                 Some(shared) => shared.composite(key)?,
@@ -1902,6 +1923,10 @@ fn in_place(composite: &str) -> String {
             "(in: VsOut) -> @location(0) vec4<f32> {",
             "(in: VsOut) -> @location(0) vec4<f32> { under = in.under;",
         ),
+        (
+            "(in: TintedVertex) -> @location(0) vec4<f32> {",
+            "(in: TintedVertex) -> @location(0) vec4<f32> { under = in.under;",
+        ),
         #[cfg(target_os = "macos")]
         (
             "(in: ImageVertex) -> @location(0) vec4<f32> {",
@@ -1928,6 +1953,7 @@ fn composite_pipeline(
     let (vertex, fragment) = match variant {
         Variant::Plain => ("vs_main", "fs_main"),
         Variant::Lit => ("vs_main", "fs_lit"),
+        Variant::Tinted => ("vs_tinted", "fs_tinted"),
         Variant::Motion => ("vs_main", "fs_motion"),
         #[cfg(target_os = "macos")]
         Variant::AffineImage | Variant::WholeImage if kind == BlendKind::InPlace => {

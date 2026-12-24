@@ -41,7 +41,7 @@ pub mod wiggle;
 pub use bae_model::{Stage, Time, Value};
 pub use bounds::{SourceBounds, SourceRect, SourceText, layer_source_rect, set_source_bounds};
 pub use curve::{Curve, CurveKind, progress};
-pub use effect_params::{EffectParams, curve_of, set_effect_params, value_range};
+pub use effect_params::{EffectParams, curve_of, keyed_value, set_effect_params, value_range};
 pub use error::EvalError;
 pub use eval::{AttrOverride, Evaluator, assumed_end, layer_timing};
 pub use evaluated::{
@@ -63,7 +63,7 @@ pub use samples::{
     ImageSamples, LayerPixels, SAMPLE_ROUNDS, SampleKey, SampleRequests, SampleSource,
 };
 pub use time::{LayerTiming, MotionBlur};
-pub use transform::{AutoOrientRotation, Transform, default_camera, turn_angle};
+pub use transform::{AutoOrientRotation, Transform, default_camera, look_along, turn_angle};
 
 /// Re-exported so consumers use the same `glam` as the matrices in [`EvaluatedLayer`].
 pub use glam;

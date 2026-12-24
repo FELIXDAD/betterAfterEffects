@@ -42,7 +42,9 @@ pub(crate) mod dialog;
 pub(crate) mod events;
 mod kept;
 pub(crate) mod keys;
+pub(crate) mod tree;
 pub use keys::receive_keys;
+pub use tree::receive_effects;
 mod sound;
 mod times;
 #[cfg(test)]
@@ -258,6 +260,34 @@ struct HandleBlock {
     size: usize,
 }
 
+impl HandleBlock {
+    /// Its bytes (none have no address: [`into_data`]).
+    fn bytes(&self) -> &[u8] {
+        // SAFETY: the block holds `size` bytes.
+        unsafe { bytes_at(self.data, self.size) }
+    }
+
+    fn bytes_mut(&mut self) -> &mut [u8] {
+        if self.data.is_null() {
+            return &mut [];
+        }
+        // SAFETY: the block holds `size` bytes.
+        unsafe { std::slice::from_raw_parts_mut(self.data.cast::<u8>(), self.size) }
+    }
+}
+
+/// `size` bytes at `data`; none where that is null.
+///
+/// # Safety
+/// `data` is null or `size` readable bytes, for as long as they are used.
+pub(crate) unsafe fn bytes_at<'a>(data: *const c_void, size: usize) -> &'a [u8] {
+    if data.is_null() {
+        return &[];
+    }
+    // SAFETY: as the caller accepts.
+    unsafe { std::slice::from_raw_parts(data.cast::<u8>(), size) }
+}
+
 /// `size` zeroed bytes; `None` when there is no such room.
 fn zeroed(size: usize) -> Option<Box<[u8]>> {
     let mut data = Vec::new();
@@ -266,13 +296,30 @@ fn zeroed(size: usize) -> Option<Box<[u8]>> {
     Some(data.into_boxed_slice())
 }
 
+/// A handle's bytes; none have no address, as in AE (a plug-in may look at that).
+fn into_data(bytes: Box<[u8]>) -> *mut c_void {
+    if bytes.is_empty() {
+        return std::ptr::null_mut();
+    }
+    Box::into_raw(bytes).cast()
+}
+
+/// # Safety
+/// `data` and `size` are a block's, of [`into_data`], not used afterwards.
+unsafe fn free_data(data: *mut c_void, size: usize) {
+    if !data.is_null() {
+        // SAFETY: a boxed slice of that size, as the caller accepts.
+        drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(data.cast::<u8>(), size)) });
+    }
+}
+
 /// Null when there is no room for it.
 fn new_handle(size: usize) -> ae::PF_Handle {
     let Some(data) = zeroed(size) else {
         return std::ptr::null_mut();
     };
     let block = Box::new(HandleBlock {
-        data: Box::into_raw(data).cast(),
+        data: into_data(data),
         size,
     });
     Box::into_raw(block).cast()
@@ -291,8 +338,7 @@ pub(crate) fn handle_with(bytes: &[u8]) -> ae::PF_Handle {
     let h = new_handle(bytes.len());
     // SAFETY: a new handle of that size.
     if let Some(b) = unsafe { block(h) } {
-        // SAFETY: the handle holds `bytes.len()` bytes.
-        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), b.data.cast::<u8>(), bytes.len()) };
+        b.bytes_mut().copy_from_slice(bytes);
     }
     h
 }
@@ -307,10 +353,7 @@ pub(crate) unsafe fn dispose_handle(h: ae::PF_Handle) {
     // `size` bytes.
     unsafe {
         let b = Box::from_raw(h.cast::<HandleBlock>());
-        drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(
-            b.data.cast::<u8>(),
-            b.size,
-        )));
+        free_data(b.data, b.size);
     }
 }
 
@@ -344,15 +387,10 @@ unsafe extern "C" fn host_resize_handle(size: u64, h: *mut ae::PF_Handle) -> ae:
         return ae::PF_Err_OUT_OF_MEMORY as ae::PF_Err;
     };
     let keep = b.size.min(bytes.len());
-    // SAFETY: `b.data` holds `b.size` bytes, and its box is replaced below.
-    unsafe {
-        std::ptr::copy_nonoverlapping(b.data.cast::<u8>(), bytes.as_mut_ptr(), keep);
-        drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(
-            b.data.cast::<u8>(),
-            b.size,
-        )));
-    }
-    b.data = Box::into_raw(bytes).cast();
+    bytes[..keep].copy_from_slice(&b.bytes()[..keep]);
+    // SAFETY: its own data, which is replaced below.
+    unsafe { free_data(b.data, b.size) };
+    b.data = into_data(bytes);
     b.size = size as usize;
     ae::PF_Err_NONE as ae::PF_Err
 }
@@ -461,15 +499,15 @@ fn give_world(
     world: &mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
     const SIDES: std::ops::RangeInclusive<i32> = 1..=30000;
-    if !SIDES.contains(&width) || !SIDES.contains(&height) {
+    if ![ARGB32, ARGB64, ARGB128].contains(&format) {
         // SAFETY: all-zero is a valid PF_EffectWorld.
         *world = unsafe { std::mem::zeroed() };
-        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
+        return crate::gaps::refused(ae::A_Err_PARAMETER as ae::PF_Err);
     }
-    if ![ARGB32, ARGB64, ARGB128].contains(&format) {
+    if !SIDES.contains(&width) || !SIDES.contains(&height) {
         // SAFETY: as above.
         *world = unsafe { std::mem::zeroed() };
-        return crate::gaps::refused(ae::A_Err_PARAMETER as ae::PF_Err);
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     }
     make_world(width, height, format, world);
     ae::PF_Err_NONE as ae::PF_Err
@@ -850,6 +888,8 @@ pub(crate) struct Call {
     pub(crate) frame: Option<FrameCall>,
     /// What the plug-in asked for that BAE does not give yet.
     unsupported: Option<String>,
+    /// It stands for no command: the plug-in asked between commands.
+    outside: bool,
 }
 
 /// A float parameter's curve with keyframes `(seconds, value, hold)`.
@@ -924,6 +964,8 @@ impl Call {
                 handed: Vec::new(),
                 sounds_wanted: Vec::new(),
                 layers_wanted: None,
+                ahead: false,
+                told_old: false,
                 rendering,
                 rehearsing: false,
                 read: Vec::new(),
@@ -954,6 +996,7 @@ impl Default for Call {
             setup_layer: None,
             frame: None,
             unsupported: None,
+            outside: false,
         }
     }
 }
@@ -1206,6 +1249,10 @@ pub(crate) struct FrameCall {
     pub(crate) sounds_wanted: Vec<SoundAsk>,
     /// What the plug-in asked about the comp's layers and BAE did not send.
     pub(crate) layers_wanted: Option<LayerDetail>,
+    /// The comp's layers are as in an earlier frame ([`FrameContext::ahead`]).
+    pub(crate) ahead: bool,
+    /// The plug-in was told what changes from frame to frame of them all the same.
+    pub(crate) told_old: bool,
     /// The frame is rendered, not only asked about (SMART_PRE_RENDER for
     /// its bounds).
     pub(crate) rendering: bool,
@@ -1229,13 +1276,20 @@ pub(crate) struct CompSlot {
     pub(crate) keys: Option<std::sync::Arc<keys::Keyed>>,
     /// What BAE said it is besides its pixels.
     pub(crate) facts: Option<bae_aex_host::ipc::LayerFacts>,
-    /// Its property tree, flattened (the root first; empty when BAE sent
-    /// none).
-    pub(crate) tree: Vec<TreeEntry>,
+    /// Its property tree.
+    pub(crate) tree: tree::Tree,
     /// A text layer's character contours (sent with the tree).
     pub(crate) text_outlines: Vec<MaskPath>,
     /// The comp it shows (sent with the tree), whose AEGP handle this is.
     pub(crate) nested: Option<Box<NestedSlots>>,
+}
+
+impl CompSlot {
+    /// Its property tree, the layer itself first; empty when BAE sent none.
+    pub(crate) fn entries(&self) -> &[tree::TreeEntry] {
+        let layer = &self.when.layer;
+        self.tree.entries(layer.id, layer.kind, &self.streams)
+    }
 }
 
 /// A comp in the effect's comp and its layers.
@@ -1272,43 +1326,6 @@ fn find_nested<'a>(
             find_nested(&n.layers, is)
         }
     })
-}
-
-/// A node of a layer's property tree: the node (its members left out),
-/// its group's index and its members' indices in the flattened tree.
-pub(crate) struct TreeEntry {
-    pub(crate) node: bae_aex_host::ipc::StreamNode,
-    pub(crate) parent: Option<u32>,
-    pub(crate) children: Vec<u32>,
-}
-
-/// `root` and everything under it, the root first.
-fn flatten(root: &bae_aex_host::ipc::StreamNode) -> Vec<TreeEntry> {
-    fn add(
-        out: &mut Vec<TreeEntry>,
-        node: &bae_aex_host::ipc::StreamNode,
-        parent: Option<u32>,
-    ) -> u32 {
-        let at = out.len() as u32;
-        out.push(TreeEntry {
-            node: bae_aex_host::ipc::StreamNode {
-                children: Vec::new(),
-                ..node.clone()
-            },
-            parent,
-            children: Vec::new(),
-        });
-        let children = node
-            .children
-            .iter()
-            .map(|c| add(out, c, Some(at)))
-            .collect();
-        out[at as usize].children = children;
-        at
-    }
-    let mut out = Vec::new();
-    add(&mut out, root, None);
-    out
 }
 
 /// An effect of a layer by its place in the stack (AEGP_GetLayerEffectByIndex).
@@ -1356,7 +1373,7 @@ fn comp_slot_at(frame: &When, comp_seconds: f64, layer: &CompLayer) -> CompSlot 
         streams: layer.streams.clone(),
         keys: layer.keys.as_ref().and_then(keys::keyed),
         facts: layer.facts.clone(),
-        tree: layer.tree.as_ref().map(flatten).unwrap_or_default(),
+        tree: tree::Tree::of(layer),
         text_outlines: layer.text_outlines.clone(),
         nested: layer.nested.as_ref().map(|n| {
             Box::new(NestedSlots {
@@ -1574,6 +1591,13 @@ impl FrameCall {
     /// The plug-in asks about the comp's layers what BAE did not send.
     pub(crate) fn want_layers(&mut self, what: LayerDetail) {
         self.layers_wanted = self.layers_wanted.max(Some(what));
+    }
+
+    /// The plug-in is told what may be otherwise in the next frame: where a layer or the
+    /// camera is, the value of something that moves. In a frame rendered ahead that is an
+    /// earlier frame's, so there is none.
+    pub(crate) fn tells_of_now(&mut self) {
+        self.told_old |= self.ahead;
     }
 
     /// The comp layer `id` is in, when that is not the effect's.
@@ -1889,6 +1913,11 @@ impl FrameCall {
 /// Notes what the plug-in asked for that BAE does not give yet, and fails
 /// the callback.
 pub(crate) fn unsupported(call: &mut Call, what: &str) -> ae::PF_Err {
+    // Asked between commands: AE 26.2.1 answers PF_CHECKOUT_PARAM so (the
+    // probe, from a thread of its own after SMART_RENDER).
+    if call.outside {
+        return crate::gaps::refused(ae::PF_Err_INTERNAL_STRUCT_DAMAGED as ae::PF_Err);
+    }
     call.unsupported.get_or_insert_with(|| what.to_owned());
     crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err)
 }
@@ -1925,6 +1954,85 @@ pub(crate) unsafe fn running<'a>() -> Option<&'a mut Call> {
     unsafe { call.as_mut() }
 }
 
+/// What a plug-in is handed for its commands, at the same addresses for an
+/// instance from command to command and frame to frame, as AE 26.2.1 does:
+/// in_data, out_data, the extra of SMART_PRE_RENDER and SMART_RENDER (one
+/// place for both), what it points to, and the effect_ref, which stands for
+/// the call running (the probe: also between SMART_PRE_RENDER and
+/// SMART_RENDER). Plug-ins keep these addresses. BAE's own structs are
+/// copied in before a command and back after it.
+#[repr(C)]
+pub(crate) struct Handed {
+    /// [`HANDED`]: tells an effect_ref that is one of these from a `Call`.
+    tag: u64,
+    /// The call it stands for while a command runs.
+    call: AtomicPtr<Call>,
+    /// A command uses it (one inside another gets BAE's own structs).
+    busy: bool,
+    in_data: std::mem::MaybeUninit<ae::PF_InData>,
+    out_data: std::mem::MaybeUninit<ae::PF_OutData>,
+    extra: ExtraRoom,
+    pre_input: std::mem::MaybeUninit<ae::PF_PreRenderInput>,
+    pre_output: std::mem::MaybeUninit<ae::PF_PreRenderOutput>,
+    pre_cb: std::mem::MaybeUninit<ae::PF_PreRenderCallbacks>,
+    smart_input: std::mem::MaybeUninit<ae::PF_SmartRenderInput>,
+    smart_cb: std::mem::MaybeUninit<ae::PF_SmartRenderCallbacks>,
+}
+
+/// Room for either extra.
+#[repr(C, align(16))]
+struct ExtraRoom([u8; 64]);
+
+const _: () = assert!(size_of::<ae::PF_PreRenderExtra>() <= 64);
+const _: () = assert!(size_of::<ae::PF_SmartRenderExtra>() <= 64);
+
+/// Not the first bytes of a `Call` (a `Vec`'s pointer, length or capacity).
+const HANDED: u64 = u64::from_le_bytes(*b"BAE hand");
+
+impl Handed {
+    fn new() -> Box<Handed> {
+        Box::new(Handed {
+            tag: HANDED,
+            call: AtomicPtr::new(std::ptr::null_mut()),
+            busy: false,
+            in_data: std::mem::MaybeUninit::uninit(),
+            out_data: std::mem::MaybeUninit::uninit(),
+            extra: ExtraRoom([0; 64]),
+            pre_input: std::mem::MaybeUninit::uninit(),
+            pre_output: std::mem::MaybeUninit::uninit(),
+            pre_cb: std::mem::MaybeUninit::uninit(),
+            smart_input: std::mem::MaybeUninit::uninit(),
+            smart_cb: std::mem::MaybeUninit::uninit(),
+        })
+    }
+}
+
+/// What a plug-in is handed for `call` (tests).
+#[cfg(test)]
+pub(crate) fn handed_for(call: *mut Call) -> Box<Handed> {
+    let handed = Handed::new();
+    handed.call.store(call, Ordering::Relaxed);
+    handed
+}
+
+/// The call an effect_ref stands for: one of [`Handed`], or a `Call` itself
+/// (BAE's own calls into its callbacks).
+pub(crate) fn resolve(effect_ref: ae::PF_ProgPtr) -> *mut Call {
+    if effect_ref.is_null() {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: an effect_ref is a `Handed` or a `Call`; both are at least 8
+    // bytes, aligned.
+    match unsafe { *effect_ref.cast::<u64>() } {
+        HANDED => {
+            // SAFETY: as just seen.
+            let handed = unsafe { &*effect_ref.cast::<Handed>() };
+            handed.call.load(Ordering::Relaxed)
+        }
+        _ => effect_ref.cast(),
+    }
+}
+
 /// The call `effect_ref` is; for null, which AE takes too (Swarm Builder's
 /// `transform_world`), the one running.
 ///
@@ -1933,11 +2041,33 @@ pub(crate) unsafe fn running<'a>() -> Option<&'a mut Call> {
 /// while the plug-in runs a command.
 pub(crate) unsafe fn call<'a>(effect_ref: ae::PF_ProgPtr) -> &'a mut Call {
     // SAFETY: we put a `*mut Call` there for the duration of the command.
-    match unsafe { effect_ref.cast::<Call>().as_mut() } {
+    match unsafe { resolve(effect_ref).as_mut() } {
         Some(call) => call,
         // SAFETY: as the caller accepts.
-        None => unsafe { running() }.expect("a command runs"),
+        None => unsafe { running() }.unwrap_or_else(no_command),
     }
+}
+
+/// The call of a plug-in that calls the host while none of its commands runs
+/// (from a thread of its own, after the command): one with no frame, which
+/// the callbacks answer with an error, and not a panic.
+fn no_command<'a>() -> &'a mut Call {
+    thread_local! {
+        static NONE: std::cell::Cell<*mut Call> = const { std::cell::Cell::new(std::ptr::null_mut()) };
+    }
+    crate::gaps::once(crate::gaps::Key::Text("outside a command".into()), || {
+        "the plug-in called the host while no command ran".to_owned()
+    });
+    NONE.with(|none| {
+        if none.get().is_null() {
+            none.set(Box::into_raw(Box::new(Call::default())));
+        }
+        // SAFETY: a call of this thread's, never freed, with nothing in it.
+        let call = unsafe { &mut *none.get() };
+        call.frame = None;
+        call.outside = true;
+        call
+    })
 }
 
 unsafe extern "C" fn add_param(
@@ -1949,6 +2079,10 @@ unsafe extern "C" fn add_param(
     let mut def = unsafe { *def };
     // SAFETY: `effect_ref` is this command's `Call`.
     let call = unsafe { call(effect_ref) };
+    if call.frame.is_some() {
+        // Only while it sets its parameters up.
+        return crate::gaps::refused(ae::PF_Err_INVALID_CALLBACK as ae::PF_Err);
+    }
     // SAFETY: the member read is the one of the definition's type.
     let label = unsafe {
         match def.param_type {
@@ -2067,7 +2201,7 @@ unsafe fn checkout(
 ) -> ae::PF_Err {
     // The native editor may request its own input from a worker thread.
     // SAFETY: the call and the input definition live for the entire command.
-    let current = unsafe { &*effect_ref.cast::<Call>() };
+    let current: &Call = unsafe { call(effect_ref) };
     if index == 0
         && let Some(dialog) = &current.dialog
         && let Some(frame) = &current.frame
@@ -2167,7 +2301,7 @@ pub(crate) unsafe extern "C" fn checkin_param(
         && def.param_type == ae::PF_Param_LAYER
     {
         // SAFETY: the callback and checked layer belong to this command.
-        let (call, data) = unsafe { (&*effect_ref.cast::<Call>(), def.u.ld.data) };
+        let (call, data): (&Call, _) = unsafe { (call(effect_ref), def.u.ld.data) };
         if let Some(dialog) = &call.dialog {
             dialog.checkin(data as usize);
         }
@@ -5005,16 +5139,17 @@ unsafe extern "C" fn get_callback_addr(
         .find(|(id, _)| *id as ae::PF_CallbackID == which)
         .and_then(|(_, f)| *f);
     // SAFETY: the plug-in's out value.
-    match (found, unsafe { out.as_mut() }) {
-        (Some(f), Some(out)) => {
-            *out = f;
-            ae::PF_Err_NONE as ae::PF_Err
-        }
+    let mut out = unsafe { out.as_mut() };
+    if let Some(out) = &mut out {
+        **out = found.unwrap_or(std::ptr::null_mut());
+    }
+    match (found, out) {
+        (Some(_), Some(_)) => ae::PF_Err_NONE as ae::PF_Err,
         _ => {
             crate::gaps::once(crate::gaps::Key::Text(format!("callback {which}")), || {
                 format!("no utility callback {which}")
             });
-            crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err)
+            crate::gaps::refused(ae::PF_Err_INVALID_CALLBACK as ae::PF_Err)
         }
     }
 }
@@ -5050,6 +5185,9 @@ pub struct Module {
     ui_events: i32,
     /// Its global setup succeeded: only then is there one to set down.
     set_up: bool,
+    /// What each instance is handed (0: commands of none), kept while the
+    /// module is: a plug-in may hold on to the addresses.
+    handed: std::sync::Mutex<Vec<(u64, Box<Handed>)>>,
     /// Never unloaded: the exit handlers of its libraries call into each
     /// other's, some of which are gone by then (Sapphire). The process ends
     /// without them.
@@ -5112,6 +5250,7 @@ impl Module {
             gpu: std::sync::OnceLock::new(),
             ui_events: 0,
             set_up: false,
+            handed: std::sync::Mutex::new(Vec::new()),
             _library: std::mem::ManuallyDrop::new(library),
         };
         let lacks = |why| match crate::gaps::take_missed() {
@@ -5476,13 +5615,13 @@ impl Module {
             trace::in_data(in_data),
             trace::world(output)
         );
-        let outer = now_running(in_data.effect_ref.cast());
+        let call = resolve(in_data.effect_ref);
+        let outer = now_running(call);
         crate::opengl::before(cmd);
         let doing = crate::crash::doing(name);
         let began = trace::timing_on().then(std::time::Instant::now);
         // SAFETY: the protocol call; every pointer is valid for its duration.
-        let code =
-            unsafe { (self.entry)(cmd as ae::PF_Cmd, in_data, &mut out, params, output, extra) };
+        let code = unsafe { self.hand(cmd, call, in_data, &mut out, params, output, extra) };
         if let Some(began) = began {
             eprintln!(
                 "bae-aex-runner timing: {name} {:.2} ms",
@@ -5507,6 +5646,108 @@ impl Module {
             });
         }
         Ok(out)
+    }
+
+    /// Runs command `cmd` with what the instance of `call` is handed
+    /// ([`Handed`]): `in_data`, `out` and `extra` are copied there before
+    /// and back after.
+    ///
+    /// # Safety
+    /// The protocol call's pointers, valid for its duration.
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn hand(
+        &self,
+        cmd: u32,
+        call: *mut Call,
+        in_data: &mut ae::PF_InData,
+        out: &mut ae::PF_OutData,
+        params: ae::PF_ParamList,
+        output: *mut ae::PF_LayerDef,
+        extra: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: `call` is null or the running command's.
+        let key = unsafe { call.as_ref() }
+            .and_then(|c| c.frame.as_ref())
+            .map_or(0, |f| f.instance);
+        let slot: *mut Handed = {
+            let mut all = self.handed.lock().unwrap_or_else(|e| e.into_inner());
+            match all.iter_mut().find(|(k, _)| *k == key) {
+                Some((_, h)) => &raw mut **h,
+                None => {
+                    all.push((key, Handed::new()));
+                    &raw mut *all.last_mut().unwrap().1
+                }
+            }
+        };
+        let pre = cmd == ae::PF_Cmd_SMART_PRE_RENDER as u32 && !extra.is_null();
+        let smart = (cmd == ae::PF_Cmd_SMART_RENDER as u32
+            || cmd == ae::PF_Cmd_SMART_RENDER_GPU as u32)
+            && !extra.is_null();
+        // SAFETY: the slot is boxed and kept; commands run on one thread, and
+        // one inside another for the same instance gets BAE's own structs.
+        unsafe {
+            let h = &mut *slot;
+            if h.busy {
+                return (self.entry)(cmd as ae::PF_Cmd, in_data, out, params, output, extra);
+            }
+            h.busy = true;
+            h.call.store(call, Ordering::Relaxed);
+            let given = in_data.effect_ref;
+            h.in_data.write(ae::PF_InData {
+                effect_ref: slot.cast(),
+                ..*in_data
+            });
+            h.out_data.write(*out);
+            let handed_extra: *mut c_void = if pre {
+                let e = &*extra.cast::<ae::PF_PreRenderExtra>();
+                h.pre_input.write(*e.input);
+                h.pre_output.write(*e.output);
+                h.pre_cb.write(*e.cb);
+                let x = (&raw mut h.extra).cast::<ae::PF_PreRenderExtra>();
+                x.write(ae::PF_PreRenderExtra {
+                    input: h.pre_input.as_mut_ptr(),
+                    output: h.pre_output.as_mut_ptr(),
+                    cb: h.pre_cb.as_mut_ptr(),
+                });
+                x.cast()
+            } else if smart {
+                let e = &*extra.cast::<ae::PF_SmartRenderExtra>();
+                h.smart_input.write(*e.input);
+                h.smart_cb.write(*e.cb);
+                let x = (&raw mut h.extra).cast::<ae::PF_SmartRenderExtra>();
+                x.write(ae::PF_SmartRenderExtra {
+                    input: h.smart_input.as_mut_ptr(),
+                    cb: h.smart_cb.as_mut_ptr(),
+                });
+                x.cast()
+            } else {
+                extra
+            };
+            let code = (self.entry)(
+                cmd as ae::PF_Cmd,
+                h.in_data.as_mut_ptr(),
+                h.out_data.as_mut_ptr(),
+                params,
+                output,
+                handed_extra,
+            );
+            *in_data = ae::PF_InData {
+                effect_ref: given,
+                ..h.in_data.assume_init_read()
+            };
+            *out = h.out_data.assume_init_read();
+            if pre {
+                let e = &*extra.cast::<ae::PF_PreRenderExtra>();
+                *e.output = h.pre_output.assume_init_read();
+            } else if smart {
+                let e = &*extra.cast::<ae::PF_SmartRenderExtra>();
+                *e.input = h.smart_input.assume_init_read();
+            }
+            // What the plug-in asks with it between commands has no call.
+            h.call.store(std::ptr::null_mut(), Ordering::Relaxed);
+            h.busy = false;
+            code
+        }
     }
 
     /// The call and in-data of a frame of `instance` with the parameter
@@ -5651,6 +5892,8 @@ impl Module {
                 handed: Vec::new(),
                 sounds_wanted: Vec::new(),
                 layers_wanted: None,
+                ahead: context.ahead,
+                told_old: false,
                 rendering: false,
                 rehearsing: false,
                 read: Vec::new(),
@@ -5664,7 +5907,7 @@ impl Module {
     /// plug-in asked for that BAE does not give.
     fn end_frame<T>(&self, call: *mut Call, result: Result<T, Error>) -> Result<T, Error> {
         // SAFETY: the frame's commands are over; `call` is live.
-        let (made, unsupported, layers) = unsafe {
+        let (made, unsupported, layers, told_old) = unsafe {
             (
                 (*call)
                     .frame
@@ -5673,11 +5916,15 @@ impl Module {
                     .unwrap_or_default(),
                 (*call).unsupported.take(),
                 (*call).frame.as_ref().and_then(|f| f.layers_wanted),
+                (*call).frame.as_ref().is_some_and(|f| f.told_old),
             )
         };
         self.dispose_arbitrary(made);
         if let Some(what) = layers {
             return Err(Error::NeedsLayers(what));
+        }
+        if told_old {
+            return Err(Error::NeedsTimes);
         }
         finish(result, unsupported)
     }
@@ -6256,7 +6503,11 @@ impl Module {
         let rendered = drawn_at(frame, result, || {
             self.run_smart_render(in_data, frame, &pre, wanted, depth, gpu)
         });
+        // The plug-in deletes it between commands: what it asks then is of
+        // this frame's call.
+        let outer = now_running(resolve(in_data.effect_ref));
         delete_pre_render(&pre);
+        now_running(outer);
         rendered
     }
 
@@ -7545,6 +7796,162 @@ pub(crate) mod tests {
         module.forget(instance);
     }
 
+    /// The addresses each SmartFX command was handed: in_data, out_data,
+    /// extra, its input, its callbacks, the effect_ref.
+    static HANDED_AT: std::sync::Mutex<Vec<(u32, [usize; 6])>> = std::sync::Mutex::new(Vec::new());
+
+    /// A SmartFX effect that copies its input and notes where its structs are.
+    unsafe extern "C" fn notes_addresses(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        out_data: *mut ae::PF_OutData,
+        _: ae::PF_ParamList,
+        _: *mut ae::PF_LayerDef,
+        extra: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: the host's structs of each command.
+        unsafe {
+            let (i, o) = (&*in_data, &mut *out_data);
+            match cmd as u32 {
+                c if c == ae::PF_Cmd_GLOBAL_SETUP as u32 => {
+                    o.out_flags2 = ae::PF_OutFlag2_SUPPORTS_SMART_RENDER as _;
+                }
+                c if c == ae::PF_Cmd_SMART_PRE_RENDER as u32 => {
+                    let x = &*extra.cast::<ae::PF_PreRenderExtra>();
+                    let mut result = std::mem::zeroed();
+                    let request = &(*x.input).output_request;
+                    let (t, step, scale) = (i.current_time, i.time_step, i.time_scale);
+                    let checkout = (*x.cb).checkout_layer.unwrap();
+                    checkout(i.effect_ref, 0, 0, request, t, step, scale, &mut result);
+                    (*x.output).result_rect = result.result_rect;
+                    (*x.output).max_result_rect = result.max_result_rect;
+                    let at = [
+                        in_data,
+                        out_data.cast(),
+                        extra.cast(),
+                        x.input.cast(),
+                        x.cb.cast(),
+                    ];
+                    let at = at.map(|p| p as usize);
+                    let all = [at[0], at[1], at[2], at[3], at[4], i.effect_ref as usize];
+                    HANDED_AT.lock().unwrap().push((c, all));
+                }
+                c if c == ae::PF_Cmd_SMART_RENDER as u32 => {
+                    let x = &*extra.cast::<ae::PF_SmartRenderExtra>();
+                    let (mut input, mut output) = (std::ptr::null_mut(), std::ptr::null_mut());
+                    // The callbacks know the effect by the address it was handed.
+                    assert_eq!(
+                        (*x.cb).checkout_layer_pixels.unwrap()(i.effect_ref, 0, &mut input),
+                        0
+                    );
+                    assert_eq!(
+                        (*x.cb).checkout_output.unwrap()(i.effect_ref, &mut output),
+                        0
+                    );
+                    assert!(!input.is_null() && !output.is_null());
+                    let at = [
+                        in_data,
+                        out_data.cast(),
+                        extra.cast(),
+                        x.input.cast(),
+                        x.cb.cast(),
+                    ];
+                    let at = at.map(|p| p as usize);
+                    let all = [at[0], at[1], at[2], at[3], at[4], i.effect_ref as usize];
+                    HANDED_AT.lock().unwrap().push((c, all));
+                }
+                _ => {}
+            }
+        }
+        0
+    }
+
+    /// AE 26.2.1 hands an instance's commands in_data, out_data, the extra (one
+    /// place for SMART_PRE_RENDER and SMART_RENDER), what it points to and the
+    /// effect_ref at the same addresses, frame after frame (the probe).
+    #[test]
+    fn an_instance_is_handed_the_same_structs() {
+        let module = super::dialog::tests::set_up("Notes", notes_addresses);
+        let when = still_frame();
+        let kept = bae_aex_host::ipc::Kept::default();
+        let mut instance = module.instance(1, &when, [4, 2], &kept).unwrap();
+        let context = FrameContext::default();
+        for _ in 0..2 {
+            let all = Rect::sized(4, 2);
+            module
+                .bounds(
+                    &mut instance,
+                    &when,
+                    &[],
+                    all,
+                    None,
+                    Depth::Eight,
+                    &[],
+                    &context,
+                )
+                .unwrap();
+            let mut input = [1u8; 4 * 2 * 4];
+            let mut out = [0u8; 4 * 2 * 4];
+            let world = |pixels| World {
+                width: 4,
+                height: 2,
+                depth: Depth::Eight,
+                origin: [0, 0],
+                pixels,
+            };
+            module
+                .render(
+                    &mut instance,
+                    &when,
+                    &[],
+                    &mut world(&mut input[..]),
+                    &mut [],
+                    &mut [],
+                    &[],
+                    &context,
+                    &mut world(&mut out[..]),
+                )
+                .unwrap();
+        }
+        module.forget(instance);
+        let seen = std::mem::take(&mut *HANDED_AT.lock().unwrap());
+        let pre = ae::PF_Cmd_SMART_PRE_RENDER as u32;
+        let of = |pre_render: bool| {
+            let mut v: Vec<_> = seen
+                .iter()
+                .filter(|(c, _)| (*c == pre) == pre_render)
+                .collect();
+            v.dedup_by(|a, b| a.1 == b.1);
+            v.into_iter().map(|(_, at)| *at).collect::<Vec<_>>()
+        };
+        let (pres, renders) = (of(true), of(false));
+        assert!(seen.len() >= 4, "{seen:?}");
+        assert_eq!(pres.len(), 1, "one place for every pre-render: {seen:?}");
+        assert_eq!(renders.len(), 1, "one place for every render: {seen:?}");
+        let (p, r) = (pres[0], renders[0]);
+        // in_data, out_data, extra and the effect_ref are the same for both.
+        assert_eq!([p[0], p[1], p[2], p[5]], [r[0], r[1], r[2], r[5]]);
+    }
+
+    /// Between commands what an instance was handed stands for no call: a
+    /// plug-in asking with it then (from a thread of its own) gets an error,
+    /// for PF_CHECKOUT_PARAM the one AE 26.2.1 gives (the probe).
+    #[test]
+    fn handed_between_commands_answers_with_errors() {
+        let _one = ONE_CALL.lock().unwrap_or_else(|e| e.into_inner());
+        let handed = handed_for(std::ptr::null_mut());
+        let effect: ae::PF_ProgPtr = (&raw const *handed).cast_mut().cast();
+        // SAFETY: a definition of ours; no command runs on this thread.
+        unsafe {
+            let mut def: ae::PF_ParamDef = std::mem::zeroed();
+            let damaged = ae::PF_Err_INTERNAL_STRUCT_DAMAGED as ae::PF_Err;
+            assert_eq!(checkout_param(effect, 1, 0, 1, 30, &mut def), damaged);
+            let mut out = std::ptr::null_mut();
+            assert_ne!(checkout_output(effect, &mut out), 0);
+            assert!(out.is_null());
+        }
+    }
+
     /// What each command said of its layer: quality, time scale, both steps, total
     /// time, resolution, pixel shape.
     type Told = [i32; 9];
@@ -8296,6 +8703,7 @@ pub(crate) mod tests {
             tree: None,
             text_outlines: Vec::new(),
             nested: None,
+            definitions: Vec::new(),
             keys: None,
         });
         let context = |document| FrameContext {
@@ -9132,6 +9540,9 @@ pub(crate) mod tests {
                     let err = suite_new_world(null, width, height, 1, format as _, &mut w);
                     assert_eq!(err, ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
                     assert!(w.data.is_null());
+                    // AE looks at the format first.
+                    let err = suite_new_world(null, width, height, 1, 7, &mut w);
+                    assert_eq!(err, ae::A_Err_PARAMETER as ae::PF_Err);
                 }
             }
         }
@@ -9330,6 +9741,22 @@ pub(crate) mod tests {
         assert_eq!(instance as isize, expected);
     }
 
+    /// A handle of nothing has no address, and grows and goes like others.
+    #[test]
+    fn a_handle_of_nothing_points_nowhere() {
+        let mut h = new_handle(0);
+        // SAFETY: a handle of ours.
+        unsafe {
+            assert!(!h.is_null() && host_lock_handle(h).is_null());
+            assert_eq!(host_resize_handle(8, &mut h), 0);
+            assert!(!host_lock_handle(h).is_null());
+            assert_eq!(host_resize_handle(0, &mut h), 0);
+            assert!(host_lock_handle(h).is_null());
+            assert_eq!(host_get_handle_size(h), 0);
+            dispose_handle(h);
+        }
+    }
+
     /// get_callback_addr gives the callback table's functions by id, and
     /// fails for ids that name none.
     #[test]
@@ -9356,9 +9783,13 @@ pub(crate) mod tests {
             get(ae::PF_Callback_ITERATE16_NO_MAX_THREADS as u32),
             (0, iterate16)
         );
-        let bad = crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
-        assert_eq!(get(ae::PF_Callback_NONE as u32).0, bad);
-        assert_eq!(get(ae::PF_Callback_OBSOLETE0 as u32).0, bad);
+        // (AE 26.2.1: this error, and no address.)
+        let none = (
+            ae::PF_Err_INVALID_CALLBACK as ae::PF_Err,
+            std::ptr::null_mut(),
+        );
+        assert_eq!(get(ae::PF_Callback_NONE as u32), none);
+        assert_eq!(get(-7_i32 as u32), none);
     }
 
     #[test]

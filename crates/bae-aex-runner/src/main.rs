@@ -430,6 +430,12 @@ fn try_cli(path: &Path, trial: &Trial) -> u8 {
                     &mut output,
                 );
                 let took = took + drawing.elapsed();
+                // Plug-ins read their input and do not write it (unless they
+                // say so): BAE may hand the same input again unconverted.
+                if drawn.is_ok() && pixels != grey() {
+                    let changed = pixels.iter().zip(grey()).filter(|(a, b)| **a != *b).count();
+                    println!("  {depth:?}: the plug-in wrote into its input ({changed} bytes)");
+                }
                 (drawn.map(|()| (b, pre.times.len())), took)
             };
             let (mut again, mut took) = (0, Vec::new());
@@ -543,6 +549,7 @@ fn solid_streams(size: [u32; 2]) -> Vec<LayerStream> {
             which,
             value,
             animated: false,
+            expression: None,
         })
         .collect()
 }
@@ -592,6 +599,7 @@ fn one_layer(
         tree: None,
         text_outlines: Vec::new(),
         nested: None,
+        definitions: Vec::new(),
         keys: None,
     };
     let comp = CompInfo {
@@ -1020,9 +1028,11 @@ fn serve() -> u8 {
         match &mut request {
             Request::Render { comp, .. } | Request::Bounds { comp, .. } => {
                 bae_aex_runner::host::receive_keys(comp);
+                bae_aex_runner::host::receive_effects(comp);
             }
             Request::Dialog { dialog, .. } => {
                 bae_aex_runner::host::receive_keys(&mut dialog.comp);
+                bae_aex_runner::host::receive_effects(&mut dialog.comp);
             }
             _ => {}
         }
