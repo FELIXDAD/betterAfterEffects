@@ -259,3 +259,66 @@ fn characters_in_3d_stay_there_with_effects_and_mattes() {
     let far = differs(&behind);
     assert_eq!(far.1, 0, "with a matte: {far:?}");
 }
+
+/// Motion blur in AE 26.2.1 also covers what animators do to letters: these get wider, 24 fps,
+/// the shutter open for half a frame (`saveFrameToPng`; the same with an effect).
+#[test]
+fn letters_that_grow_are_blurred() {
+    use bae_model::{FrameRate, TextDocument, Time};
+    use bae_render::fixture::SceneBuilder;
+    use bae_render::{AnimEvaluator, CompEvaluator as _, OutputAlpha, RenderRequest, Renderer};
+    let Some(gpu) = context() else { return };
+    if bae_text::FontSystem::new()
+        .postscript_name("Arial")
+        .is_none()
+    {
+        return;
+    }
+    let fps = FrameRate::FPS_24;
+    let mut b = SceneBuilder::new();
+    let comp = b.comp("main", 400, 200, fps, Time::ONE_SECOND).unwrap();
+    let text = b.layer(&comp, "title", "text", None).unwrap();
+    for prim in [&comp, &text] {
+        b.set(prim, "motion_blur", Value::Bool(true)).unwrap();
+    }
+    b.set(&text, "transform:position", Value::Vec3([200., 120., 0.]))
+        .unwrap();
+    let mut doc = TextDocument::new("HI", "ArialMT", 60.);
+    doc.style.fill_color = [1.; 4];
+    doc.paragraph.justification = "center".into();
+    b.set(&text, "text:source", Value::TextDocument(Box::new(doc)))
+        .unwrap();
+    let animators = format!("{text}/animators");
+    b.prim(&animators, "Folder").unwrap();
+    let wider = b
+        .prim(&format!("{animators}/wider"), "TextAnimator")
+        .unwrap();
+    for (frame, scale) in [(0, 20.), (4, 380.)] {
+        let scale = Value::Vec3([scale, 100., 100.]);
+        b.key(&wider, "animator:scale", fps.frame_to_time(frame), scale)
+            .unwrap();
+    }
+    let scene = AnimEvaluator::new(None)
+        .evaluate(&b.into_stage(), &comp, fps.frame_to_time(2))
+        .unwrap();
+    let mut r = Renderer::new(gpu.clone());
+    bae_effects::register(&mut bae_model::EffectRegistry::new(), r.effects_mut());
+    let provider = std::sync::Arc::new(bae_text::render::TextProvider::new());
+    r.providers_mut().register(provider);
+    let tint = instance("ADBE Tint", vec![(3, Value::Float(0.0))]);
+    for effects in [vec![], vec![tint]] {
+        let mut scene = scene.clone();
+        scene.layers[0].effects = effects;
+        let frame = r.render_frame(&scene, &RenderRequest::full()).unwrap();
+        let image = r.read_rgba8(&frame, OutputAlpha::Straight).unwrap();
+        let has: Vec<i32> = (150..235)
+            .step_by(3)
+            .map(|x| i32::from(image.pixel(x, 90)[3]))
+            .collect();
+        let mut ae = vec![0, 0, 63, 164, 255, 255, 188, 38];
+        ae.resize(21, 0);
+        ae.extend([121, 251, 255, 255, 255, 12, 0, 0]);
+        let near = has.iter().zip(&ae).all(|(a, b)| (a - b).abs() <= 14);
+        assert!(near, "{has:?}, AE {ae:?}");
+    }
+}

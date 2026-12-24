@@ -1509,6 +1509,7 @@ fn alone(comp: &RenderComp, path: &PrimPath, source: bool) -> RenderComp {
         layer.track_matte = None;
         layer.layer_styles = None;
         layer.motion_samples = Arc::new([]);
+        layer.content_samples = Arc::new([]);
         if source {
             layer.masks.clear();
             layer.effects.clear();
@@ -2177,6 +2178,20 @@ struct Caster {
     opacity: f32,
 }
 
+/// `layer` with nothing of what comes after it is drawn.
+fn plain(layer: &RenderLayer) -> RenderLayer {
+    RenderLayer {
+        opacity: 1.0,
+        blend_mode: BlendMode::Normal,
+        preserve_transparency: false,
+        track_matte: None,
+        effects: Vec::new(),
+        effect_masks: Vec::new(),
+        layer_styles: None,
+        ..layer.clone()
+    }
+}
+
 /// `layer` as the one of its planes that `part` is.
 fn plane(layer: &RenderLayer, part: &crate::source::ContentPlane) -> RenderLayer {
     let samples = layer.motion_samples.iter();
@@ -2337,7 +2352,7 @@ impl Builder<'_, '_> {
     /// in place; layers above `first_layer` stay where they are. `None` when
     /// nothing splits. The planes of layers with effects, a track matte or layer
     /// styles and of mattes are drawn into one picture first
-    /// ([`Self::planes_in_the_comp`]).
+    /// ([`Self::parts_in_the_comp`]), and so are those that change in the shutter's time.
     fn split_planes(&mut self, comp: &RenderComp, first_layer: usize) -> Option<RenderComp> {
         let mattes: Vec<usize> = comp
             .layers
@@ -2350,6 +2365,7 @@ impl Builder<'_, '_> {
                 || layer.layer_styles.is_some()
                 || layer.effects.iter().any(|e| e.enabled)
                 || mattes.contains(&index)
+                || self.changes(layer)
             {
                 continue;
             }
@@ -2398,19 +2414,64 @@ impl Builder<'_, '_> {
         self.sources.planes(content).filter(|p| !p.is_empty())
     }
 
-    /// The planes of `layer` alone, seen as in `comp`: what its effects, matte and layer
-    /// styles get (AE runs them on the characters where they are in the composition).
-    fn planes_in_the_comp(&mut self, comp: &RenderComp, layer: &RenderLayer) -> Option<RenderComp> {
-        let parts = self.planes(layer)?;
-        let plain = RenderLayer {
-            opacity: 1.0,
-            blend_mode: BlendMode::Normal,
-            preserve_transparency: false,
-            track_matte: None,
-            effects: Vec::new(),
-            effect_masks: Vec::new(),
-            layer_styles: None,
-            ..layer.clone()
+    /// Whether what blurred shape or text layer `layer` draws changes while the shutter is
+    /// open: it is drawn as it is at each of its times first ([`Self::exposures`]).
+    fn changes(&self, layer: &RenderLayer) -> bool {
+        self.native_motion_blur
+            && !layer.content_samples.is_empty()
+            && !layer.adjustment
+            && layer.extrusion <= 0.0
+    }
+
+    /// `layer` alone as it is at each of the shutter's times, each with its part of the
+    /// light ([`Self::changes`]).
+    fn exposures(comp: &RenderComp, layer: &RenderLayer) -> Vec<RenderLayer> {
+        let (contents, places) = (&layer.content_samples, &layer.motion_samples);
+        let n = contents.len().max(places.len());
+        let camera = comp.view_camera();
+        let one = |k: usize| {
+            let place = places.get(k * places.len() / n);
+            let mut out = RenderLayer {
+                content: contents[k * contents.len() / n].clone(),
+                content_samples: Arc::default(),
+                motion_samples: Arc::default(),
+                transform: place.map_or(layer.transform, |s| s.transform),
+                matrix_3d: place.and_then(|s| s.matrix_3d).or(layer.matrix_3d),
+                opacity: 1.0 / n as f32,
+                blend_mode: BlendMode::AlphaAdd,
+                ..plain(layer)
+            };
+            if out.material.casts_shadows == crate::light::ShadowMode::On {
+                out.material.casts_shadows = crate::light::ShadowMode::Off;
+            }
+            // The camera moves as well: seen by the frame's as by its own.
+            let cameras = comp
+                .motion_blur
+                .as_ref()
+                .filter(|mb| !mb.cameras.is_empty());
+            if let (Some(m), Some(mb)) = (&mut out.matrix_3d, cameras) {
+                let own = comp.sample_camera(k * mb.cameras.len() / n);
+                if own != camera {
+                    let zoom = own.zoom / camera.zoom.max(1e-6);
+                    let scale = DMat4::from_scale(glam::DVec3::new(zoom, zoom, 1.0));
+                    *m = camera.world * scale * own.view() * *m;
+                }
+            }
+            out
+        };
+        (0..n).map(one).collect()
+    }
+
+    /// The planes of `layer` alone, or what it draws at each of the shutter's times, seen as
+    /// in `comp`: what its effects, matte and layer styles get (AE runs them on the
+    /// characters where they are in the composition).
+    fn parts_in_the_comp(&mut self, comp: &RenderComp, layer: &RenderLayer) -> Option<RenderComp> {
+        let parts: Vec<RenderLayer> = if self.changes(layer) {
+            Self::exposures(comp, layer)
+        } else {
+            let planes = self.planes(layer)?;
+            let plain = plain(layer);
+            planes.iter().map(|part| plane(&plain, part)).collect()
         };
         let mut alone = comp.clone();
         // The pictures of environment lights light the planes, too, and are not seen.
@@ -2426,7 +2487,7 @@ impl Builder<'_, '_> {
                 matte.layer += parts.len();
             }
         }
-        (alone.layers).splice(0..0, parts.iter().map(|part| plane(&plain, part)));
+        alone.layers.splice(0..0, parts);
         Some(alone)
     }
 
@@ -3671,8 +3732,8 @@ impl Builder<'_, '_> {
         depth: usize,
     ) -> Result<NodeId, RenderError> {
         let layer = &comp.layers[index];
-        if let Some(planes) = self.planes_in_the_comp(comp, layer) {
-            return self.composite(&planes, roi, scale, depth + 1, true);
+        if let Some(parts) = self.parts_in_the_comp(comp, layer) {
+            return self.composite(&parts, roi, scale, depth + 1, true);
         }
         let mut op = self.plan_layer(
             comp,
@@ -3730,6 +3791,18 @@ impl Builder<'_, '_> {
         // The characters of Per-character 3D text can be anywhere.
         if self.planes(layer).is_some() {
             return Ok(surface);
+        }
+        if self.changes(layer) {
+            let mut ink = IRect::EMPTY;
+            for part in Self::exposures(comp, layer) {
+                let one = self.surface_ink(comp, &part, &[], scale, told)?;
+                ink = match (ink.is_empty(), one.is_empty()) {
+                    (true, _) => one,
+                    (_, true) => ink,
+                    _ => ink.union(&one),
+                };
+            }
+            return Ok(ink);
         }
         let Some(Content::Source(source, _)) = self.plan_content(layer, false)? else {
             return Ok(surface);
@@ -3879,8 +3952,11 @@ impl Builder<'_, '_> {
                 fx.filters_transformed_vectors(instance) && (!vector || !fx.uses_comp_layers())
             });
         // (Without effects its planes were layers of their own, but for a matte or styles.)
-        let in_planes = pass == LayerPass::Composite && vector && self.planes(layer).is_some();
-        let surface = vector && (in_planes || !effects.is_empty()) && !compact;
+        // What moves in it while the shutter is open is blurred the same way.
+        let in_parts = pass == LayerPass::Composite
+            && vector
+            && (self.planes(layer).is_some() || self.changes(layer));
+        let surface = vector && (in_parts || !effects.is_empty()) && !compact;
         if !surface && flat && !is_invertible(&layer.transform) {
             return Ok(None);
         }

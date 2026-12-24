@@ -189,3 +189,61 @@ fn glow_alone_reads_the_atlas_as_its_own_copy() {
 fn an_effect_handing_its_input_back_gives_the_same_frame() {
     same_both_ways("Gaussian Blur 0", &[("ADBE Gaussian Blur 2", 1, 0.0)]);
 }
+
+/// Motion blur in AE 26.2.1 also covers what moves in a shape layer: a rectangle that gets
+/// wider, 24 fps, the shutter open for half a frame (`saveFrameToPng`).
+#[test]
+fn a_shape_that_grows_is_blurred() {
+    use bae_model::FrameRate;
+    use bae_render::fixture::SceneBuilder;
+    use bae_render::{CompEvaluator as _, OutputAlpha};
+    let Some(gpu) = gpu() else { return };
+    let fps = FrameRate::FPS_24;
+    let mut b = SceneBuilder::new();
+    let comp = b.comp("main", 400, 200, fps, Time::ONE_SECOND).unwrap();
+    let shape = b.layer(&comp, "box", "shape", None).unwrap();
+    for prim in [&comp, &shape] {
+        b.set(prim, "motion_blur", Value::Bool(true)).unwrap();
+    }
+    b.set(&shape, "transform:position", Value::Vec3([200., 100., 0.]))
+        .unwrap();
+    let contents = format!("{shape}/contents");
+    b.prim(&contents, "Folder").unwrap();
+    let rect = b.prim(&format!("{contents}/rect"), "Rect").unwrap();
+    for (frame, wide) in [(0, 20.), (4, 220.)] {
+        let size = Value::Vec2([wide, 40.]);
+        b.key(&rect, "size", fps.frame_to_time(frame), size)
+            .unwrap();
+    }
+    let fill = b.prim(&format!("{contents}/fill"), "Fill").unwrap();
+    b.set(&fill, "color", Value::Color([1.; 4])).unwrap();
+    let scene = AnimEvaluator::new(None)
+        .evaluate(&b.into_stage(), &comp, fps.frame_to_time(2))
+        .unwrap();
+    assert_eq!(scene.layers[0].content_samples.len(), 16);
+    let mut renderer = Renderer::new(gpu);
+    renderer
+        .providers_mut()
+        .register(Arc::new(ShapeProvider::new()));
+    let mut row = |scene| {
+        let frame = renderer
+            .render_frame(&scene, &RenderRequest::full())
+            .unwrap();
+        let image = renderer.read_rgba8(&frame, OutputAlpha::Straight).unwrap();
+        (0..400)
+            .map(|x| i32::from(image.pixel(x, 100)[3]))
+            .collect::<Vec<_>>()
+    };
+    let has = row(scene.clone());
+    let ae = [
+        0, 8, 27, 49, 70, 89, 109, 132, 150, 170, 191, 212, 232, 251, 255,
+    ];
+    let near = |has: &[i32], ae: &[i32]| has.iter().zip(ae).all(|(a, b)| (a - b).abs() <= 8);
+    assert!(near(&has[133..148], &ae), "{:?}", &has[133..148]);
+    let ae = [252, 232, 213, 192, 170, 151, 132, 109, 90, 70, 50, 28, 8, 0];
+    assert!(near(&has[253..267], &ae), "{:?}", &has[253..267]);
+    // As sharp as ever where nothing in it moves.
+    let mut still = scene;
+    still.layers[0].content_samples = Arc::new([]);
+    assert_eq!(row(still)[139..142], [0, 255, 255]);
+}
