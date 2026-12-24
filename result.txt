@@ -1,0 +1,49 @@
+finished success
+test playback::lanes::tests::a_quarter_of_the_cores_prepare_frames_where_there_is_memory_for_them ... ok
+test playback::idle::tests::ordering_visits_every_frame_once_within_the_half_open_range ... ok
+test playback::lanes::tests::lanes_step_back_while_the_processor_is_busy ... ok
+test playback::tests::a_moment_without_memory_does_not_stop_the_cache_for_good ... ok
+test playback::tests::another_large_program_leaves_the_preview_its_frames ... ok
+test playback::tests::a_warning_alone_costs_no_cached_frames ... ok
+test playback::tests::float_frames_are_cached_apart ... ok
+test playback::tests::missing_frames_are_drawn_as_early_as_their_weight_asks ... ok
+test pace_log::tests::a_late_frame_is_said_with_its_number_and_why ... ok
+test playback::tests::playback_is_looked_ahead_a_second_the_way_it_goes ... ok
+test playback::tests::plug_ins_at_work_leave_the_ram_budget_alone ... ok
+test playback::tests::preview_ram_budget_returns_memory_with_only_one_gib_free ... ok
+test playback::tests::the_cache_leaves_the_reserve_free_in_the_system ... ok
+test playback::tests::the_cache_leaves_the_reserved_ram_alone ... ok
+test playback::tests::the_default_cache_holds_a_quarter_of_the_memory ... ok
+test playback::tests::the_frames_playback_needs_last_go_first_either_way ... ok
+test playback::tests::the_ram_budget_shrinks_under_pressure_and_grows_back_late ... ok
+test playback::tests::the_ram_budget_stays_while_free_memory_swings ... ok
+test playback::tests::what_the_rest_of_bae_takes_goes_off_the_ram_budget ... ok
+test playback::tests::the_ram_budget_stops_growing_at_the_reserve ... ok
+test session::sound::tests::a_held_sound_has_not_stalled ... ok
+test session::sound::tests::a_ready_sound_starts_with_the_picture ... ok
+test session::sound::tests::a_stalled_sound_lets_the_clock_go_on ... ok
+test session::sound::tests::a_slow_sound_comes_in_later_at_the_right_place ... ok
+test session::tests::a_missed_refresh_is_made_up_for ... ok
+test session::tests::a_preview_nobody_draws_follows_the_clock ... ok
+test session::tests::a_picture_that_is_not_ready_is_waited_for ... ok
+test session::tests::a_second_of_the_comp_takes_a_second_at_any_frame_rate ... ok
+test session::tests::another_project_keeps_what_is_not_the_last_ones ... ok
+test session::tests::another_project_shows_its_own_output_and_pastes_what_there_is ... ok
+test session::tests::fifo_at_the_preview_rate_needs_no_second_timer ... ok
+test session::tests::playback_goes_on_without_a_viewer ... ok
+test session::tests::playback_starts_in_work_area ... ok
+test session::tests::presentation_counts_distinct_frames_across_lateness_loops_and_seeks ... ok
+test session::tests::a_replaced_project_keeps_the_audio_device_and_play_opens_a_missing_one ... ok
+test session::tests::preview_range_play_from_and_stop_follow_the_preview_panel ... ok
+test session::tests::preview_recovers_from_a_slow_presentation_window ... ok
+test session::tests::skip_zero_accepts_every_120_hz_presentation ... ok
+test session::tests::time_is_snapped_and_clamped ... ok
+test playback::tests::float_frames_have_float_spares ... ok
+test playback::tests::spare_targets_wait_until_the_viewer_stopped_drawing_them ... ok
+test result: ok. 41 passed; 0 failed; 0 ignored; 0 measured; 900 filtered out; finished in 0.73s
+-- end
+test playback::tests::float_frames_have_float_spares ... ok
+test playback::tests::spare_targets_wait_until_the_viewer_stopped_drawing_them ... ok
+
+test result: ok. 41 passed; 0 failed; 0 ignored; 0 measured; 900 filtered out; finished in 0.73s
+
