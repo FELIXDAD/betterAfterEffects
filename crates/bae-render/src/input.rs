@@ -416,6 +416,9 @@ pub struct RenderLayer {
     /// sample times ([`RenderComp::motion_blur`]); empty when the layer is not
     /// blurred (its switch or the comp's is off).
     pub motion_samples: Arc<[LayerSample]>,
+    /// What a blurred shape or text layer draws at those times, when its
+    /// contents or animators change it while the shutter is open; else empty.
+    pub content_samples: Arc<[LayerContent]>,
     /// Material Options of 3D layers (data only for now).
     pub material: Material,
     /// AE's Continuously Rasterize switch (`collapse_transformation`): vector
@@ -591,6 +594,7 @@ impl RenderLayer {
             matrix_3d: None,
             world_3d: None,
             motion_samples: Arc::new([]),
+            content_samples: Arc::new([]),
             material: Material::default(),
             continuous: false,
             read_precomps: Vec::new(),
@@ -669,6 +673,10 @@ impl RenderLayer {
         if let Some(m) = &self.matrix_3d {
             hash_mat4(m, h);
             self.material.hash_into(h);
+        }
+        self.content_samples.len().hash(h);
+        for content in self.content_samples.iter() {
+            content.hash_into(h, effects);
         }
         self.motion_samples.len().hash(h);
         for s in self.motion_samples.iter() {

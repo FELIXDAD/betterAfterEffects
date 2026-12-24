@@ -18,7 +18,7 @@ use super::streams::mask_id;
 use super::*;
 use bae_model::EffectDef;
 use bae_model::effect::{
-    EffectParamDef, OWN_LAYER, ParamKind, PointDefaultSpace, ae_name, param_id,
+    EffectParamDef, OWN_LAYER, ParamKind, PointDefaultSpace, ae_name, layer_stage_id, param_id,
 };
 use std::borrow::Cow;
 
@@ -164,6 +164,14 @@ pub(super) enum Problem {
     Parameter(u32),
 }
 
+/// Whether `id` is no parameter but how much of a layer parameter of `def` is
+/// read ([`layer_stage_id`]): that is written with the layer.
+fn is_stage(id: u32, def: &EffectDef) -> bool {
+    let layer = id.checked_sub(layer_stage_id(0));
+    let kind = layer.and_then(|id| def.param(id)).and_then(kind_of);
+    kind == Some(LAYER)
+}
+
 /// A parameter `effect` has a value of that `def` lacks, or has of a kind the
 /// value cannot be of: `def` is another version's of the plug-in.
 pub(super) fn misfit(effect: &PrimTree, mn: &str, def: &EffectDef) -> Option<u32> {
@@ -176,6 +184,9 @@ pub(super) fn misfit(effect: &PrimTree, mn: &str, def: &EffectDef) -> Option<u32
     let mut values = effect.spec.attrs.iter();
     values.find_map(|(name, a)| {
         let id = param_id(name)?;
+        if is_stage(id, def) {
+            return None;
+        }
         let Some(kind) = def.param(id).and_then(kind_of) else {
             return Some(id);
         };
@@ -348,7 +359,8 @@ pub(super) fn plan<'a>(
         if let Some(id) = misfit(effect, mn, def) {
             return Err(Problem::Parameter(id));
         }
-        for p in def.params.iter().filter(|p| !old_text::is_own(mn, p.id)) {
+        let own = |id: u32| old_text::is_own(mn, id) || is_stage(id, def);
+        for p in def.params.iter().filter(|p| !own(p.id)) {
             if let Some(kind) = kind_in(mn, p) {
                 out.push(Param {
                     id: p.id,
@@ -358,6 +370,11 @@ pub(super) fn plan<'a>(
                 });
             }
         }
+    }
+    // Written with their layer (`tdps`).
+    let stages = out.iter().filter(|p| p.kind == LAYER);
+    for id in stages.map(|p| layer_stage_id(p.id)).collect::<Vec<_>>() {
+        held.remove(&id);
     }
     for (id, a) in held {
         if !at_default(a, def.and_then(|d| d.param(id)), [0.; 2]) {
@@ -861,6 +878,17 @@ impl Chunks {
         src.number(b"tdps", 0);
         props.match_name(&source);
         props.list(b"tdbs", src);
+        // How much of layer parameter `id` is read (`super::super::STAGES`).
+        let stage = |id: u32| {
+            let attr = bae_model::effect::param_attr(layer_stage_id(id));
+            let said = effect.spec.attrs.get(attr.as_str());
+            let menu = match said.and_then(|a| a.value.as_ref()) {
+                Some(Value::Int(n)) => *n,
+                _ => super::super::first_stage(mn, id),
+            };
+            let mut known = super::super::STAGES.iter();
+            known.find(|(n, _)| *n == menu).map_or(0, |(_, ae)| *ae)
+        };
         for p in &params {
             let param = param_name(mn, p.id);
             table.match_name(&param);
@@ -908,7 +936,8 @@ impl Chunks {
                         (LAYER, _) => (b"tdpi", None),
                         _ => (b"tdli", None),
                     };
-                    props.reference(&param, timing, tag, id.unwrap_or(0));
+                    let id = id.unwrap_or(0);
+                    props.reference_at(&param, timing, tag, id, stage(p.id));
                 }
                 ARBITRARY => {
                     // A plug-in's always has a stream, at its default too:

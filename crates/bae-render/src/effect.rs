@@ -747,6 +747,10 @@ pub struct EffectParams<'a> {
     /// The working space is linearized for blending (effects that mix colours
     /// should do so in linear light too).
     pub linear: bool,
+    /// The project has no working space and AE's working gamma of 2.2 (that of
+    /// older projects) in place of 2.4 (a new one's): the power effects take
+    /// their colours to light with ([`Self::light_gamma`]).
+    pub gamma_22: bool,
     /// Preview or final render.
     pub purpose: RenderPurpose,
     /// 32-bpc float project: values outside `[0, 1]` survive between effects.
@@ -858,6 +862,7 @@ impl<'a> EffectParams<'a> {
             frame_rate: FrameRate::FPS_30,
             time_step: FrameRate::FPS_30.frame_duration(),
             linear: false,
+            gamma_22: false,
             purpose: RenderPurpose::Preview,
             float: false,
             input: Store::Cut,
@@ -926,6 +931,16 @@ impl Store {
 }
 
 impl EffectParams<'_> {
+    /// The power that takes the project's colours to light in AE's effects
+    /// (Exposure's, measured in AE 26.2 at both working gammas).
+    pub fn light_gamma(&self) -> f64 {
+        match (self.linear, self.gamma_22) {
+            (true, _) => 1.0,
+            (_, true) => 2.2,
+            _ => 2.4,
+        }
+    }
+
     /// How the result is written.
     pub fn store(&self) -> Store {
         Store::of(self.float, self.whole, self.sixteen_bpc)

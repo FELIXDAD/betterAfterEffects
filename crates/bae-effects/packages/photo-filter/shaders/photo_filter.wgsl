@@ -65,28 +65,29 @@ fn photo_set_luminosity(filtered: vec3f, original: vec3f) -> vec3f {
 fn photo_filter(c: vec4f, px: BaePixel) -> vec4f {
     let straight = bae_input_straight(c);
     let is_linear = (frame.flags & BAE_FRAME_LINEAR) != 0u;
+    let g = select(bae_light_gamma(), 2.4, is_linear);
     var filter_color: vec3f;
     if params.preset <= 20u {
         filter_color = FILTER_COLORS[params.preset - 1u];
     } else {
-        filter_color = photo_gamma(params.color.rgb, 2.4);
+        filter_color = photo_gamma(params.color.rgb, g);
     }
 
     let rgb = straight.rgb;
-    let linear = select(photo_gamma(rgb, 2.4), rgb, is_linear);
+    let linear = select(photo_gamma(rgb, g), rgb, is_linear);
     let filtered = linear * filter_color.b
         + (RED_FILTER * linear) * (filter_color.r - filter_color.b)
         + (GREEN_FILTER * linear) * (filter_color.g - filter_color.b);
     let mixed = mix(linear, filtered, params.density * 0.01);
     var out = mixed;
     if !is_linear || params.preserve != 0u {
-        out = photo_gamma(out, 1.0 / 2.4);
+        out = photo_gamma(out, 1.0 / g);
     }
     if params.preserve != 0u {
-        let original = select(rgb, photo_gamma(rgb, 1.0 / 2.4), is_linear);
+        let original = select(rgb, photo_gamma(rgb, 1.0 / g), is_linear);
         out = photo_set_luminosity(out, original);
         if is_linear {
-            out = photo_gamma(out, 2.4);
+            out = photo_gamma(out, g);
         }
     }
     return vec4f(out * straight.a, straight.a);

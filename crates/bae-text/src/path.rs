@@ -20,6 +20,8 @@ const STEPS: usize = 32;
 /// A path flattened for arc-length lookups.
 struct Measured {
     points: Vec<Point>,
+    /// The curve's direction at both ends of each step between points.
+    tangents: Vec<[Vec2; 2]>,
     /// Arc length at each point.
     lengths: Vec<f64>,
     /// The path's direction at its start and end. (The first and last steps of a
@@ -38,6 +40,7 @@ impl Measured {
         let tan = |t: &[[f64; 2]], i: usize| t.get(i).map_or(Vec2::ZERO, |t| Vec2::new(t[0], t[1]));
         let segments = if shape.closed { n } else { n - 1 };
         let mut points = vec![v(0)];
+        let mut tangents = Vec::new();
         let mut ends = [Vec2::ZERO; 2];
         for s in 0..segments {
             let (a, b) = (s, (s + 1) % n);
@@ -55,12 +58,27 @@ impl Measured {
                 ends[0] = toward([p1 - p0, p2 - p0, p3 - p0]);
             }
             ends[1] = toward([p3 - p2, p3 - p1, p3 - p0]);
+            let deriv = kurbo::ParamCurveDeriv::deriv(&cubic);
+            let way = |k: usize, chord: Vec2| {
+                let d = kurbo::ParamCurve::eval(&deriv, k as f64 / STEPS as f64).to_vec2();
+                let d = if d.hypot() > 1e-6 { d } else { chord };
+                d.normalize()
+            };
             for k in 1..=STEPS {
-                points.push(kurbo::ParamCurve::eval(&cubic, k as f64 / STEPS as f64));
+                let from = points[points.len() - 1];
+                let to = kurbo::ParamCurve::eval(&cubic, k as f64 / STEPS as f64);
+                let chord = match to - from {
+                    d if d.hypot() > 1e-12 => d,
+                    _ => Vec2::new(1.0, 0.0),
+                };
+                tangents.push([way(k - 1, chord), way(k, chord)]);
+                points.push(to);
             }
         }
         if reverse {
             points.reverse();
+            tangents.reverse();
+            tangents.iter_mut().for_each(|[a, b]| (*a, *b) = (-*b, -*a));
             ends = [-ends[1], -ends[0]];
         }
         let mut lengths = Vec::with_capacity(points.len());
@@ -73,6 +91,7 @@ impl Measured {
         }
         (total > 1e-9).then_some(Measured {
             points,
+            tangents,
             lengths,
             ends,
             closed: shape.closed,
@@ -88,16 +107,6 @@ impl Measured {
         let len = self.length();
         let s = if self.closed { s.rem_euclid(len) } else { s };
         let n = self.points.len();
-        let seg = |i: usize| (self.points[i], self.points[i + 1]);
-        let dir = |(a, b): (Point, Point)| {
-            let d = b - a;
-            let l = d.hypot();
-            if l > 1e-12 {
-                d / l
-            } else {
-                Vec2::new(1.0, 0.0)
-            }
-        };
         if s <= 0.0 {
             let d = self.ends[0];
             return (self.points[0] + d * s, d);
@@ -107,14 +116,18 @@ impl Measured {
             return (self.points[n - 1] + d * (s - len), d);
         }
         let i = self.lengths.partition_point(|&l| l <= s).clamp(1, n - 1) - 1;
-        let (a, b) = seg(i);
+        let (a, b) = (self.points[i], self.points[i + 1]);
         let span = self.lengths[i + 1] - self.lengths[i];
         let t = if span > 1e-12 {
             (s - self.lengths[i]) / span
         } else {
             0.0
         };
-        (a.lerp(b, t), dir((a, b)))
+        // The curve's own direction there: AE's, to well under a degree.
+        let [from, to] = self.tangents[i];
+        let way = from.lerp(to, t);
+        let way = if way.hypot() > 1e-6 { way } else { from };
+        (a.lerp(b, t), way.normalize())
     }
 }
 
@@ -163,12 +176,14 @@ pub fn length(shape: &BezierPath) -> f64 {
 }
 
 /// Puts `layout`'s characters on `shape` (layer space) as AE's Path Options
-/// say. `justification` is the document's paragraph alignment.
+/// say. `justification` is the document's paragraph alignment, `grouping` the
+/// Grouping Alignment of characters (0–1).
 pub fn place_on_path(
     layout: &mut TextLayout,
     shape: &BezierPath,
     options: &TextPathOptions,
     justification: &str,
+    grouping: [f64; 2],
 ) {
     let Some(path) = Measured::new(shape, options.reverse) else {
         return;
@@ -203,18 +218,17 @@ pub fn place_on_path(
         if chars.is_empty() {
             continue;
         }
+        // A character stands on the path with the middle of its own width, or
+        // where the Grouping Alignment puts its anchor: tracking and kerning
+        // come after it (AE 26.2).
         let centers: Vec<f64> = layout.chars[chars.clone()]
             .iter()
             .map(|c| {
-                if vertical {
-                    c.origin.y
-                        + if c.combined_em.is_some() {
-                            0.
-                        } else {
-                            c.advance / 2.
-                        }
-                } else {
-                    c.origin.x + c.advance / 2.
+                let half = (c.advance - c.tracking - c.kern) / 2.;
+                match vertical {
+                    true if c.combined_em.is_some() => c.origin.y,
+                    true => c.origin.y + half * (1. + grouping[1]),
+                    false => c.origin.x + half * (1. + grouping[0]),
                 }
             })
             .collect();
@@ -313,7 +327,7 @@ mod tests {
                 ..options()
             };
             let one = layout.source_rect()?.width();
-            place_on_path(&mut layout, &path, &options, just);
+            place_on_path(&mut layout, &path, &options, just, [0.; 2]);
             let all = layout.source_rect()?;
             Some((all.x0, all.x1, one))
         };
@@ -356,7 +370,7 @@ mod tests {
         style.along = 300.0;
         style.transform = Affine::translate((300.0, 0.0));
         layout.styles = vec![style; layout.chars.len()];
-        place_on_path(&mut layout, &corner, &options(), "left");
+        place_on_path(&mut layout, &corner, &options(), "left", [0.; 2]);
         // 200 px down the second side, turned with it.
         let at = layout.source_rect().unwrap();
         assert!(at.x0 > 99.0 && at.y0 > 199.0 && at.y1 < 240.0, "{at:?}");
@@ -365,9 +379,61 @@ mod tests {
         doc.box_size = Some([300.0, 200.0]);
         let mut layout = crate::layout_text(&mut fonts, &doc);
         let below = layout.lines[0].baseline - layout.box_rect.unwrap().y0;
-        place_on_path(&mut layout, &line_path(500.0), &options(), "left");
+        place_on_path(&mut layout, &line_path(500.0), &options(), "left", [0.; 2]);
         let at = layout.source_rect().unwrap();
         assert!(below > 20.0 && (at.y1 - below).abs() < 0.5, "{at:?}");
+    }
+
+    /// Characters pushed off the path show a direction that is a step's, not
+    /// the curve's: 60 px away by up to 1.5 px.
+    #[test]
+    fn a_character_goes_as_the_curve_does_there() {
+        let (r, k) = (140.0, 140.0 * 0.5523);
+        let circle = BezierPath {
+            vertices: vec![[0.0, -r], [r, 0.0], [0.0, r], [-r, 0.0]],
+            in_tangents: vec![[-k, 0.0], [0.0, -k], [k, 0.0], [0.0, k]],
+            out_tangents: vec![[k, 0.0], [0.0, k], [-k, 0.0], [0.0, -k]],
+            closed: true,
+            feather: vec![],
+        };
+        for reverse in [false, true] {
+            let m = Measured::new(&circle, reverse).unwrap();
+            for s in 0..200 {
+                let (p, way) = m.at(m.length() * f64::from(s) / 200.0);
+                let off = p.to_vec2().normalize().dot(way);
+                assert!(off.abs() < 0.003, "at {s}: {off}");
+            }
+        }
+    }
+
+    /// AE 26.2.1 stands a character on the path with the middle of its own
+    /// width; the tracking after it does not count.
+    #[test]
+    fn a_tracked_character_stands_on_its_own_middle() {
+        let mut fonts = crate::FontSystem::new();
+        let mut doc = bae_model::TextDocument::new("HILTE", "ArialMT", 60.0);
+        doc.style.tracking = 600.0;
+        let mut layout = crate::layout_text(&mut fonts, &doc);
+        if layout.is_empty() {
+            return; // no font here
+        }
+        let (r, k) = (140.0, 140.0 * 0.5523);
+        let circle = BezierPath {
+            vertices: vec![[0.0, -r], [r, 0.0], [0.0, r], [-r, 0.0]],
+            in_tangents: vec![[-k, 0.0], [0.0, -k], [k, 0.0], [0.0, k]],
+            out_tangents: vec![[k, 0.0], [0.0, k], [-k, 0.0], [0.0, -k]],
+            closed: true,
+            feather: vec![],
+        };
+        let baseline = layout.lines[0].baseline;
+        place_on_path(&mut layout, &circle, &options(), "left", [0.; 2]);
+        for (c, style) in layout.chars.iter().zip(&layout.styles) {
+            let own = (c.advance - c.tracking) / 2.0;
+            assert!(c.tracking > 30.0 && own < 30.0);
+            // (18 px beside its middle the circle is 1.2 px further away.)
+            let middle = style.transform * Point::new(c.origin.x + own, baseline);
+            assert!((middle.to_vec2().hypot() - r).abs() < 0.2, "{middle:?}");
+        }
     }
 
     fn options() -> TextPathOptions {
