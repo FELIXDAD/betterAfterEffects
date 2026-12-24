@@ -387,7 +387,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC Drizzle | `CC Drizzle` | Rust | 水滴的位置是随机的，和 AE 不同；多少、大小、圈数、快慢、折射和光照都按 AE 的插件量出来，一滴的波形和 AE 相差约 3%，7 种设置对过图。每帧 4K 2.8 毫秒（插件 99）（M6）。灯选 AE Lights 时没有对过。以前平均差 46.03 级 |
 | CC Hair | `CC Hair` | Rust | 每根头发长在哪里是随机的，和 AE 不同；根数、长短、粗细、被贴图压倒的方向、下垂、颜色、高光都按 AE 的插件量出来，21 种设置对过图：盖住的面积相差 5 个百分点以内，平均颜色相差一般 2 级以内（高光多的最多 13 级）。每帧 4K 5 毫秒（插件 369 到 468），1080p 4 毫秒（插件 113）（M6）。以前没有长满头发，原图还露在下面，平均差 114.17 级 |
 | CC Mr. Mercury | `CC Mr. Mercury` | Rust | 随机数和 AE 不同，每滴的位置不一样；大小、数量、速度、重力、阻力、怎么连成一片、折射和光照都按 AE 的插件量出来，12 种动画逐个对过图。盖住的面积：默认参数 AE 21.9%，我们 20.6%；另外 6 组相差 0.1 到 3 个百分点。第 2 秒时每帧 4K 12 毫秒（插件 1400）（M6）。生产点移动时的 Jet 没有对过 |
-| CC Particle Systems II | `CC Particle Systems II` | Rust | 随机数和 AE 不同，每个粒子的位置不一样；9 种动画、17 种粒子、大小、不透明度和颜色的变化、重力、阻力都按 AE 的插件量出来，30 多种设置对过图。盖住的面积一般相差 3 个百分点以内。动画选 Fire 而 Gravity 是 0 时不像（AE 是一条往上走的带子）。第 2 秒时每帧 4K 2.4 毫秒（插件 18 到 24）（M6）。以前平均差 131.81 级 |
+| CC Particle Systems II | `CC Particle Systems II` | Rust | 随机数和 AE 不同，每个粒子的位置不一样；9 种动画、17 种粒子、大小、不透明度和颜色的变化、重力、阻力都按 AE 的插件量出来，30 多种设置对过图。盖住的面积一般相差 3 个百分点以内。第 2 秒时每帧 4K 2.4 毫秒（插件 18 到 24）（M6）。以前平均差 131.81 级 |
 | CC Particle World | `CC Particle World` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 50.06，31.7% 的像素差超过 16 级；插件平均差 0.03，0.0%。1080p 每帧：插件约 103 毫秒，Rust 3 毫秒 |
 | CC Pixel Polly | `CC Pixel Polly` | Rust | 碎片的格子、重力、爆开的速度、旋转快慢、明暗和取色都按 AE 的插件量出来，11 种设置对过图；随机数和 AE 不同，每一片飞的方向、转法不一样。没有随机的部分（只有重力）和插件平均差 0.05 到 0.4 级。爆开时每帧 4K 3.8 毫秒（插件 243），1080p 1.5 毫秒（插件 63）（M6）。以前碎片只有一半大，重力只有四分之一，平均差 48.16 级 |
 | CC Rainfall | `CSRainfall` | Rust | 随机数和 AE 不同，每一滴的位置不一样；多少、远近、长短、粗细、风、扩散、地面、颜色都按 AE 的插件量出来，15 种设置对过图。雨很淡时（默认设置）整体比 AE 亮 0.5 级。每帧 4K 2 毫秒（插件 13）（M6）。以前平均差 5.45 级 |
@@ -701,7 +701,7 @@ AE 26.2.1 量出来的（16 位 coords 输入，四边形一个梯形、一个�
   - 法线 n =（斜率, 1）归一，取源上移开 Displacement × n 的地方。漫反射 n·L，高光（反射·视线）^(1/粗糙度)，按“金属”染色。
 - **CC Particle Systems II**
   - 每秒 150 × Birth Rate 个，线是 6000 ×；老的画在上面。D 是图层对角线。发射点附近的椭圆里均匀出生，半径 0.005 × Radius × D；粒子半径 = 大小 × D / 30，大小从 Birth Size 直线变到 Death Size，再乘 1 ± Size Variation。
-  - 速度的单位是每秒 0.517 × Velocity × D：Explosive 在圆盘里均匀；Direction 是方向 ± 90° × Extra，Direction Normalized 都一样快；Twirl 转 (90° / Extra) × ln(1 + Extra × 秒 / 0.08)，Twirly 每个转得多少不同；Jet Sideways 是四分之一 × Extra。落下 0.45 × Gravity × D × 秒²。
+  - 速度的单位是每秒 0.517 × Velocity × D：Explosive 在圆盘里均匀；Direction 是方向 ± 90° × Extra，Direction Normalized 都一样快；Twirl 转 (90° / Extra) × ln(1 + Extra × 秒 / 0.08)，Twirly 每个转得多少不同；Jet Sideways 是四分之一 × Extra。Fire 是一个小圆盘的速度往上飘，再左右摆：Extra × (0.075 到 0.125) × D × 秒 × sin(5.74 × 秒 + 随机)，和速度、重力都无关，重力向上。Vortex 匀速往上，左右是 0.98 × Gravity^0.9 × D × 秒² / (1 + 0.33 × 秒) × cos，转法同 Twirl。落下 0.45 × Gravity × D × 秒²。
   - 线和 Motion Polygon 是一帧里走过的那一段。不透明度：Fade Out Sharp 是 3(1 − a) 到 1 为止，Fade In and Out 前四分之一升、后面直线降。
   - 粒子的样子（t 是离中心的距离 / 半径）：Shaded 的颜色 × (1 − t²)；Faded 的透明度 (1 − t²)/(1 + 4.1t²)；Bubble 是 t²；透镜把周围的画面倒过来，凸的 1.1(1 − t²) 倍，凹的 1.09 + 0.8t^2.6 倍。
 - **CC Rainfall、CC Snowfall**

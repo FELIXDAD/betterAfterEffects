@@ -49,6 +49,16 @@ fn shape(v: Vary, kind: u32) -> vec4f {
     let p = v.local * size / radius;
     let r = length(p);
     let rim = saturate((1. - r) * radius + .5);
+    // Of a solid: where the eye's line goes, seen from it as if it were not turned; and of
+    // a flat one, how far inside its edges that is. (Before any branch: how fast it changes
+    // is asked of the pixels beside it.)
+    let a = vec3f(v.origin, v.brush.y);
+    let o = unturned(vec3f(p, 0.), a);
+    let d = unturned(vec3f(0., 0., 1.), a);
+    let on = o.xy - d.xy * o.z / select(d.z, .02, abs(d.z) < .02);
+    let inside = select(min(1. - abs(on.x), 1. - abs(on.y)), min(.5 * (1. + on.y) - abs(on.x), 1. - on.y),
+        kind == 30u || kind == 34u);
+    let slope = max(fwidth(inside), .000001);
     var alpha = 1.;
     var rgb_ = c.rgb;
     switch kind {
@@ -62,18 +72,6 @@ fn shape(v: Vary, kind: u32) -> vec4f {
         case 26u: { alpha = saturate(1. - r * r) / (1. + r * r); rgb_ *= 1. - min(r * r, 1.); }
         case 27u: { alpha = rim * min(r * r, 1.); }
         case 30u, 31u, 34u, 35u: {
-            // Flat: where the eye's line goes through its plane.
-            let a = vec3f(v.origin, v.brush.y);
-            let o = unturned(vec3f(p, 0.), a);
-            let d = unturned(vec3f(0., 0., 1.), a);
-            let on = o.xy - d.xy * o.z / select(d.z, .02, abs(d.z) < .02);
-            var inside: f32;
-            if kind == 30u || kind == 34u {
-                inside = min(.5 * (1. + on.y) - abs(on.x), 1. - on.y);
-            } else {
-                inside = min(1. - abs(on.x), 1. - abs(on.y));
-            }
-            let slope = max(fwidth(inside), .000001);
             alpha = saturate(inside / slope + .5);
             let facing = abs(d.z);
             if kind >= 34u {
@@ -84,9 +82,6 @@ fn shape(v: Vary, kind: u32) -> vec4f {
             rgb_ = rgb_ * (.45 + .55 * facing) + .4 * smoothstep(.95, 1., facing);
         }
         case 32u, 33u: {
-            let a = vec3f(v.origin, v.brush.y);
-            let o = unturned(vec3f(p, 0.), a);
-            let d = unturned(vec3f(0., 0., 1.), a);
             var hit: vec4f;
             if kind == 32u { hit = cube_hit(o, d); } else { hit = tetra_hit(o, d); }
             if hit.w == 0. { discard; }

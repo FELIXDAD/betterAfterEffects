@@ -18,25 +18,23 @@ fn system_at(id: u32, birth: f32, age: f32) -> vec2f {
     var at = emitter_at(birth, pt(4)) + vec2f(cos(around), sin(around)) * sqrt(r.y) * vec2f(f(5), f(6)) * .005 * whole;
     var way = disc;
     var fall = 1.;
+    // What turns turns less and less.
+    let much = max(abs(extra), .001);
+    let turn = 1.571 / much * log(1. + much * age / .08) * sign(extra);
     switch u32(f(9)) {
         case 2u: { way = any * (.32 + .55 * sqrt(q.y) + .08 * sin(5. * theta)); }
-        // They turn less and less.
-        case 3u, 4u: {
-            let much = max(abs(extra), .001);
-            let turn = 1.571 / much * log(1. + much * age / .08) * sign(extra);
-            way = rot(disc, turn * select(1., 2. * q.z - 1., u32(f(9)) == 4u));
-        }
-        // Up, and out sideways as Gravity has it.
+        case 3u, 4u: { way = rot(disc, turn * select(1., 2. * q.z - 1., u32(f(9)) == 4u)); }
+        // Up, while it goes round in a circle seen from the side, as wide as Gravity has it.
         case 5u: {
-            way = vec2f(0., -.55);
-            at.x += .76 * whole * gravity * age * age * disc.x * 1.15;
+            way = vec2f(0., -.53 - .03 * q.y);
+            let wide = sign(gravity) * pow(abs(gravity), .9) * age * age / (1. + .33 * age);
+            at.x += .98 * whole * wide * cos(theta + turn);
             fall = 0.;
         }
         case 6u: {
-            // From side to side, no farther than the layer is wide.
-            way = .12 * disc - vec2f(0., .17);
-            let out = f(10) * .517 * age * extra * any.x / (1. + 2. * abs(gravity * f(10)));
-            at.x += whole * .43 * sin(out / .43);
+            // It drifts up, and swings wider and wider the older it is, whatever else.
+            way = .126 * disc - vec2f(0., .063);
+            at.x += whole * extra * (.075 + .05 * q.z) * age * sin(5.74 * age + TAU * r.z);
             fall = -1.;
         }
         case 8u, 9u: {
