@@ -1,6 +1,7 @@
 mod common;
+use bae_effects::Standalone;
 use bae_model::{ParamKind, Value};
-use bae_render::IRect;
+use bae_render::{EffectParams, GpuImage, IRect, RenderEffect};
 use common::*;
 
 #[test]
@@ -545,6 +546,56 @@ fn noise_hls_spreads_as_in_ae() {
 /// Without Clip Result Values the noise does not wrap around in 8 and 16 bpc
 /// (AE 26.2.1: the picture is the same as with it), that of the old Noise does;
 /// 32 bpc keeps what is past black and white.
+/// A blur before it makes the picture larger than the layer: the grain is as
+/// strong out there, and the same when only a part is drawn.
+#[test]
+fn grain_goes_on_where_a_blur_spreads() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(128, 512);
+    let image = Pixels::new(rect, |_, _| [0.5, 0.4, 0.3, 1.]).upload(&gpu, F16);
+    let blur = instance(
+        "ADBE Gaussian Blur 2",
+        vec![(1, Value::Float(60.)), (3, Value::Bool(false))],
+    );
+    let grain = instance(
+        "ADBE Noise HLS2",
+        vec![
+            (1, Value::Int(3)),
+            (3, Value::Float(35.)),
+            (5, Value::Float(4.)),
+        ],
+    );
+    let draw = |roi: IRect| {
+        let mut target = Standalone::new(gpu.clone(), F16);
+        let mut draw = |effect: &RenderEffect, input: &GpuImage, roi: IRect| {
+            let p = EffectParams {
+                layer_bounds: rect,
+                float: false,
+                ..EffectParams::new(effect)
+            };
+            builtin(&effect.effect)
+                .render(&mut target, &p, input, roi)
+                .unwrap()
+        };
+        let blurred = draw(&blur, &image, roi.inflate(8));
+        let out = draw(&grain, &blurred, roi);
+        target.finish().unwrap();
+        Pixels::download(&gpu, &out)
+    };
+    let whole = draw(rect.inflate(60));
+    let straight = Pixels::new(rect.inflate(60), |x, y| unpremultiply(whole.get(x, y)));
+    let inside = moments(&straight, IRect::new(56, 40, 72, 472), 0);
+    let outside = moments(&straight, IRect::new(136, 40, 152, 472), 0);
+    assert!(inside[1] > 8., "{inside:?}");
+    let apart = [0, 1].map(|i| (inside[i] - outside[i]).abs());
+    assert!(
+        apart[0] < 3. && apart[1] < 0.15 * inside[1],
+        "inside the layer {inside:?}, past its edge {outside:?}"
+    );
+    let part = IRect::new(120, 200, 160, 260);
+    assert_close(&draw(part), &whole, part, 1e-3, "a part");
+}
+
 #[test]
 fn noise_ends_at_black_and_white() {
     let Some(gpu) = context() else { return };

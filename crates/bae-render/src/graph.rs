@@ -1937,6 +1937,17 @@ impl AskedThen {
     }
 }
 
+/// How a layer is drawn ([`Builder::plan_layer`]), to plan it for another time.
+#[derive(Clone)]
+struct Drawing {
+    layer: PrimPath,
+    canvas: IRect,
+    visiting: Vec<usize>,
+    pass: LayerPass,
+    /// [`AskedThen::cut`].
+    cut: Option<Option<Cut>>,
+}
+
 /// A layer with a matte: only as much of that is drawn as the layer covers, which follows
 /// its transform.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -2099,6 +2110,10 @@ struct Builder<'a, 'f> {
     soon: Option<Option<ShownSoon>>,
     /// The layer the matte planned next is for.
     cut: Option<Cut>,
+    /// How the layer is drawn whose effects are planned.
+    drawing: Option<Drawing>,
+    /// Plan up to this effect only: what it gets.
+    until: Option<(PrimPath, Option<NodeId>)>,
     /// [`RenderGraph::ready`].
     ready: Vec<NodeId>,
     /// [`RenderGraph::uncut`].
@@ -2194,6 +2209,8 @@ impl<'a, 'f> Builder<'a, 'f> {
             ahead: None,
             soon: None,
             cut: None,
+            drawing: None,
+            until: None,
             ready: Vec::new(),
             uncut: FxHashMap::default(),
         }
@@ -3654,6 +3671,9 @@ impl Builder<'_, '_> {
     ) -> Result<Option<LayerOp>, RenderError> {
         let layer = &comp.layers[index];
         let cut = self.cut.take();
+        // (Planned for a matte, the layers it is for come first.)
+        let is_matte = visiting.first().is_some_and(|first| *first != index);
+        let cut = is_matte.then_some(cut);
         if let LayerContent::Model(model) = &layer.content {
             return self.plan_model(comp, index, model, canvas, scale, depth);
         }
@@ -3843,12 +3863,10 @@ impl Builder<'_, '_> {
         let asks = beyond > 0.0 && pass == LayerPass::Composite;
         let asked_then = (asks && (on_the_comp || layer.matrix_3d.is_none())).then(|| {
             let beyond = (!on_the_comp).then_some(beyond);
-            // (Planned for a matte, the layers it is for come first.)
-            let is_matte = visiting.first().is_some_and(|first| *first != index);
             AskedThen {
                 canvas,
                 beyond,
-                cut: is_matte.then_some(cut),
+                cut,
             }
         });
         let asked = match asked_then {
@@ -4263,6 +4281,13 @@ impl Builder<'_, '_> {
             op_mask = None;
         }
         self.resolving.push(layer.path.clone());
+        let outer = self.drawing.replace(Drawing {
+            layer: layer.path.clone(),
+            canvas,
+            visiting: visiting.clone(),
+            pass,
+            cut,
+        });
         let frames = frame.along(&effects, self.software, |e| {
             layer.effect_masks.iter().any(|(on, _)| on == e)
         });
@@ -4270,6 +4295,14 @@ impl Builder<'_, '_> {
             let OpInput::Image(input_id) = input else {
                 unreachable!("solids with effects are planned as fills")
             };
+            if let Some((until, gets)) = &mut self.until
+                && *until == instance.path
+            {
+                *gets = Some(input_id);
+                self.resolving.pop();
+                self.drawing = outer;
+                return Ok(None);
+            }
             let frame = EffectFrame {
                 input_opaque: opaque,
                 ..frames[i]
@@ -4291,11 +4324,13 @@ impl Builder<'_, '_> {
                 Ok(node) => self.cut_from(node, whole[i + 1]),
                 Err(e) => {
                     self.resolving.pop();
+                    self.drawing = outer;
                     return Err(e);
                 }
             });
         }
         self.resolving.pop();
+        self.drawing = outer;
 
         // 3D layers that accept lights, reached by a light (AE-CMP-436): a
         // light with its Adjustment Layer switch on lights only the layers
@@ -5501,8 +5536,13 @@ impl Builder<'_, '_> {
         let mut next = Vec::new();
         let depends = self.time_dependent;
         for (time, dep) in starts {
-            let node = self.layer_input(comp, &dep, Some(&layer.path), None, scale, depth)?;
-            if let Some((node, _)) = node {
+            let node = match self.input_then(comp, layer, &instance.path, time, scale, depth)? {
+                Some(node) => node,
+                None => self
+                    .layer_input(comp, &dep, Some(&layer.path), None, scale, depth)?
+                    .map(|(node, _)| node),
+            };
+            if let Some(node) = node {
                 layers.push((dep, node));
                 next.push(time);
             }
@@ -5677,6 +5717,55 @@ impl Builder<'_, '_> {
         let all = units(&layer_bounds.to_rect(), scale);
         let texel = if self.float_output { 16 } else { 8 };
         crate::effect::pictures_that_fit(u64::from(all.width()) * u64::from(all.height()) * texel)
+    }
+
+    /// What `effect` of `layer`, whose effects are planned, will get at `time`, planned as
+    /// it will be then: in as many pixels, and as much of the layer. (`None`: it is drawn
+    /// in some other way than [`Self::plan_layer`]'s.)
+    fn input_then(
+        &mut self,
+        comp: &RenderComp,
+        layer: &RenderLayer,
+        effect: &PrimPath,
+        time: Time,
+        scale: f64,
+        depth: usize,
+    ) -> Result<Option<Option<NodeId>>, RenderError> {
+        let Some(drawing) = self.drawing.clone().filter(|d| d.layer == layer.path) else {
+            return Ok(None);
+        };
+        let Some(frames) = self.frames.as_mut() else {
+            return Ok(None);
+        };
+        let Some(then) = frames.comp_at(&comp.path, time)? else {
+            return Ok(Some(None));
+        };
+        let index = then.layers.iter().position(|l| l.path == layer.path);
+        let shows = |l: &RenderLayer| l.active && (l.visible || drawing.cut.is_some());
+        let Some(index) = index.filter(|i| shows(&then.layers[*i])) else {
+            return Ok(Some(None));
+        };
+        let canvas = match drawing.cut {
+            Some(cut) => cut.and_then(|cut| cut.at(&then, scale)),
+            None => Some(drawing.canvas),
+        };
+        let Some(canvas) = canvas else {
+            return Ok(Some(None));
+        };
+        let mut visiting = drawing.visiting;
+        let outer = self.until.replace((effect.clone(), None));
+        let planned = self.plan_layer(
+            &then,
+            index,
+            canvas,
+            scale,
+            depth,
+            &mut visiting,
+            drawing.pass,
+        );
+        let until = std::mem::replace(&mut self.until, outer);
+        planned?;
+        Ok(Some(until.and_then(|(_, gets)| gets)))
     }
 
     /// The image `dep` asks for: the layer at that comp time (another frame
