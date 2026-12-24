@@ -1,18 +1,57 @@
+// CC Particle World draws the particles that are farther than `frame.focal` first, the
+// newest last; and over them those nearer, the oldest last (AE 26.2.1). They are not sorted.
+// The nearer ones have the sign of their opacity turned until `arrange` has put them there.
+fn put(at: u32, sprite: Sprite) {
+    sprites[at] = sprite;
+    if frame.order == BOTH_SIDES {
+        if in_front { sprites[at].color.a = -sprite.color.a; }
+    } else if in_front != (frame.order == IN_FRONT) {
+        sprites[at] = Sprite();
+    }
+}
+
+@group(0) @binding(2) var<storage, read_write> arranged: array<Sprite>;
+@group(0) @binding(16) var<storage, read_write> tallies: array<u32>;
+const TALLIED = 128u;
+
+// How many of each 128 particles are in front.
+@compute @workgroup_size(128)
+fn tally(@builtin(global_invocation_id) id: vec3u) {
+    let first = id.x * TALLIED;
+    if first >= frame.count { return; }
+    var n = 0u;
+    for (var i = first; i < min(first + TALLIED, frame.count); i++) { n += u32(sprites[i].color.a < 0.); }
+    tallies[id.x] = n;
+}
+
+@compute @workgroup_size(128)
+fn arrange(@builtin(global_invocation_id) id: vec3u) {
+    if id.x >= frame.count { return; }
+    // Of those in front, how many come before it.
+    var n = 0u;
+    let block = id.x / TALLIED;
+    for (var i = 0u; i < block; i++) { n += tallies[i]; }
+    for (var i = block * TALLIED; i < id.x; i++) { n += u32(sprites[i].color.a < 0.); }
+    var sprite = sprites[id.x];
+    let place = select(id.x - n, frame.count - 1u - n, sprite.color.a < 0.);
+    sprite.color.a = abs(sprite.color.a);
+    arranged[place] = sprite;
+}
+
 @compute @workgroup_size(128)
 fn advance_emitter(@builtin(global_invocation_id) tid: vec3u) {
     if tid.x >= frame.count {
         return;
     }
-    // The oldest last, over the others.
-    let slot = select(tid.x, frame.count - 1u - tid.x, cfg.kind == SYSTEMS || cfg.kind == WORLD
-        || cfg.kind == CLASSIC || cfg.kind == CLASSIC_LE);
+    let last = frame.count - 1u;
+    let slot = select(tid.x, last - tid.x, frame.order == OLD_LAST || frame.order == IN_FRONT);
     let particle_birth = birth_at(slot);
     let id = particle_birth.id;
     let birth = particle_birth.time;
     let life = particle_birth.life;
     let age = max(0.,frame.timing.x-birth);
     if age >= life {
-        sprites[tid.x] = Sprite();
+        put(tid.x, Sprite());
         return;
     }
     if cfg.kind == CLASSIC || cfg.kind == CLASSIC_LE {
@@ -24,7 +63,7 @@ fn advance_emitter(@builtin(global_invocation_id) tid: vec3u) {
         return;
     }
     let held = f(91) * .01 * life;
-    sprites[tid.x] = world_particle(id, frame.timing.x, at_age(id, birth, max(0., age - held), life), life);
+    put(tid.x, world_particle(id, frame.timing.x, at_age(id, birth, max(0., age - held), life), life));
 }
 
 @compute @workgroup_size(128)
