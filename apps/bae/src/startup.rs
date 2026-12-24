@@ -107,6 +107,17 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
     };
     bae_media::memory::set_max_percent(gpu_percent(&prefs.current()));
     prefs.subscribe(move |p| bae_media::memory::set_max_percent(gpu_percent(p)));
+    // RAM Reserved for Other Applications, likewise: a Mac's GPU takes its memory
+    // from the same.
+    if let Some(installed) = bae_platform::memory::total_bytes() {
+        prefs.update_capacity(Some(installed), None);
+        let ram = move |p: &bae_prefs::Preferences| {
+            let reserved = p.int(bae_prefs::keys::RAM_RESERVED_GB).max(0) as u64;
+            installed.saturating_sub(reserved << 30)
+        };
+        bae_media::memory::set_ram_for_bae(ram(&prefs.current()));
+        prefs.subscribe(move |p| bae_media::memory::set_ram_for_bae(ram(p)));
+    }
     // Preferences ▸ Previews ▸ Plug-ins ▸ Draw Deep Glow with BAE's Algorithm.
     let own_glow = |p: &bae_prefs::Preferences| p.bool(bae_prefs::keys::DEEP_GLOW_BY_BAE);
     bae_aex::catalog::draw_glows(own_glow(&prefs.current()));

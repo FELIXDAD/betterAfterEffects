@@ -534,7 +534,9 @@ pub(crate) fn execute(
     // Only a worker's frames and an export's may wait for the GPU: others are
     // drawn on the UI thread.
     let may_wait = paced || pool.is_output();
-    let spare = pool.spare(steps::gpu_limit(), may_wait);
+    let own = gpu.adapter_info().device_type == wgpu::DeviceType::DiscreteGpu;
+    let shared = bae_platform::memory::total_bytes().filter(|_| !own);
+    let spare = pool.spare(steps::gpu_limit(), may_wait, shared);
     let budget = steps::budget(gpu, spare);
     let plan = steps::plan(
         graph,
