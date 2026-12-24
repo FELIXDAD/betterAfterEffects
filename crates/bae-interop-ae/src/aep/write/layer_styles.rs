@@ -8,8 +8,7 @@ use super::*;
 use bae_model::effect::param_attr;
 use bae_model::layer_styles::{self as styles, Control, Field, GROUPS, Group};
 
-/// AE's styles in the order AE keeps them. BAE has no Pattern Overlay; one from
-/// an AE project is written as it was read.
+/// AE's styles in the order AE keeps them.
 const AE_STYLES: [&str; 10] = [
     "dropShadow",
     "innerShadow",
@@ -61,13 +60,16 @@ type Kind = (u8, Option<(f64, f64)>);
 /// How AE lays out `f`'s stream: its kind (`super::effects` or
 /// `super::property`) and a slider's range. The ranges are AE's slider
 /// ranges: the valid range up to 100, but Bevel and Emboss' Depth and
-/// Size and Gradient Overlay's Scale go to their maximum.
+/// Size and the overlays' Scale go to their maximum.
 pub(super) fn kind(f: &Field) -> Kind {
     let blending = f.id < 100;
     match f.kind {
         Control::Number(_, min, max) => {
             let max = match f.match_name {
-                "bevelEmboss/strengthRatio" | "bevelEmboss/blur" | "gradientFill/scale" => max,
+                "bevelEmboss/strengthRatio"
+                | "bevelEmboss/blur"
+                | "gradientFill/scale"
+                | "patternFill/scale" => max,
                 _ => max.min(100.),
             };
             let kind = if f.match_name == "ADBE Layer Fill Opacity2" {
@@ -160,6 +162,10 @@ pub(super) fn not_written(t: &PrimTree, of_psd: bool) -> Vec<(Problem, &'static 
             }
             continue;
         }
+        // (As Blend If: AE takes it from the file.)
+        if of_psd && [styles::STROKE_GRADIENT, styles::PATTERN_TILE].contains(&id) {
+            continue;
+        }
         let group = GROUPS.get((id / 100) as usize);
         if let Some(g) = group.filter(|g| g.enabled == id) {
             if !a.keyframes.is_empty() {
@@ -205,7 +211,8 @@ const PATTERN_FIELDS: [(&str, Kind); 5] = [
     ("patternFill/phase", (effects::POINT, None)),
 ];
 
-/// A layer's Pattern Overlay as it was read from an AE project.
+/// A layer's Pattern Overlay as BAE kept it before 0.2.4: read from an AE
+/// project, as AE's properties.
 struct Pattern<'a> {
     layer: &'a PrimTree,
     on: bool,

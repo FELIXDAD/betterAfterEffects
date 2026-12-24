@@ -133,7 +133,7 @@ Particle World 和 Particle Systems II 共用 GPU 粒子引擎。出生率的时
 
 ### 图层样式按 AE 26.2.1 重做（2026-12-22）
 
-除图案叠加外的九种样式按 AE 26.2.1 单项实测的公式画：241 组单项设置（大小、扩展、范围、技术、方向、深度、角度、软化、杂色）逐像素比，194 组最大差不到满量程的 2%，其余是随机杂色或不到 2% 的像素。规则写在 `crates/bae-effects/src/categories/layer_styles/outline.rs` 开头，`tests/layer_styles.rs` 用 AE 的数值守着。
+图案叠加以外的九种样式按 AE 26.2.1 单项实测的公式画（图案叠加、渐变铺的范围和 PSD 描边的渐变，后来用一个 27 个图层的 PSD 另外量过）：241 组单项设置（大小、扩展、范围、技术、方向、深度、角度、软化、杂色）逐像素比，194 组最大差不到满量程的 2%，其余是随机杂色或不到 2% 的像素。规则写在 `crates/bae-effects/src/categories/layer_styles/outline.rs` 开头，`tests/layer_styles.rs` 用 AE 的数值守着。
 
 - 模糊是两次方框滤波叠加，不是高斯；“扩展/阻塞”先按 AE 的倒角距离长大，再模糊剩下的部分；发光再除以“范围”。
 - 渐变叠加的方向和 Photoshop 相反；从 PSD 读入时把“反向”取反，画面不变。

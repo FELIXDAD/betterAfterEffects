@@ -3597,11 +3597,10 @@ fn layer_styles_round_trip_through_a_new_aep() {
     assert_fresh_aep_round_trip("t27");
 }
 
-/// A Pattern Overlay (a layer style BAE does not have) stays as AE's
-/// properties on the layer, with a report line, and goes into a new `.aep` as
-/// it is; the layer's other styles become BAE's.
+/// A Pattern Overlay read from AE is BAE's, and goes into a new `.aep`; so
+/// does one a project has kept as AE's properties, as BAE did up to 0.2.3.
 #[test]
-fn a_pattern_overlay_is_kept_as_ae_data_and_reported() {
+fn a_pattern_overlay_goes_both_ways() {
     let ae = fixture_bytes("t27");
     let mut doc = bae_interop_ae::aep::read_aep(&ae, "t27.aep").unwrap();
     let pattern = |m: &[&str]| {
@@ -3633,29 +3632,21 @@ fn a_pattern_overlay_is_kept_as_ae_data_and_reported() {
     let mut stage = Stage::new();
     let report = bae_interop_ae::open_document_into(&doc, &file, &mut stage, &|_| None).unwrap();
     std::fs::remove_dir_all(&dir).ok();
-    assert!(
-        report
-            .entries
-            .iter()
-            .any(|e| e.detail.contains("Pattern Overlay")),
-        "{report:#?}"
-    );
-    let path = stage
-        .traverse()
-        .into_iter()
-        .find(|p| {
-            stage.prim(p).is_some_and(|v| {
-                v.is_a(&bae_model::PrimType::LAYER)
-                    && v.value(&pattern(&["patternFill/opacity"])).is_some()
-            })
-        })
-        .expect("the layer keeps the Pattern Overlay");
-    let styles = path.child(bae_model::layer_styles::PRIM).unwrap();
-    assert!(stage.has_prim(&styles), "its other styles are BAE's");
-    let exported = bae_interop_ae::export::export(&stage, &Default::default());
-    // It goes into a new file as it is.
-    let bytes = bae_interop_ae::aep::encode(&exported, &ae_defs(&ae)).unwrap();
-    let back = bae_interop_ae::aep::read_aep(&bytes, "back.aep").unwrap();
+    let lost = |e: &&bae_interop_ae::ReportEntry| e.what.contains("patternFill");
+    assert_eq!(report.entries.iter().find(lost).map(|e| &e.what), None);
+    let styled = |p: &PrimPath| {
+        let styles = p.child(bae_model::layer_styles::PRIM).ok()?;
+        let opacity = stage.prim(&styles)?.value("param:1002")?.as_f64()?;
+        (opacity == 50.).then_some(styles)
+    };
+    let styles = stage.traverse().iter().find_map(styled);
+    let styles = styles.expect("a layer with the Pattern Overlay");
+    let mut exported = bae_interop_ae::export::export(&stage, &Default::default());
+    let written = |doc: &bae_interop_ae::Interchange| {
+        let bytes = bae_interop_ae::aep::encode(doc, &ae_defs(&ae)).unwrap();
+        bae_interop_ae::aep::read_aep(&bytes, "back.aep").unwrap()
+    };
+    let back = written(&exported);
     fn found(trees: &[bae_model::PrimTree], attr: &str) -> Option<Value> {
         trees.iter().find_map(|t| {
             let own = t.spec.attrs.get(attr).and_then(|a| a.value.clone());
@@ -3663,8 +3654,25 @@ fn a_pattern_overlay_is_kept_as_ae_data_and_reported() {
         })
     }
     let opacity = pattern(&["patternFill/opacity"]);
-    let was = stage.prim(&path).unwrap().value(&opacity).cloned();
-    assert_eq!(found(&back.prims, &opacity), was);
+    assert_eq!(found(&back.prims, &opacity), Some(Value::Float(50.)));
+    // As 0.2.3 had it.
+    let layer = styles.parent().unwrap();
+    let name = stage.prim(&layer).unwrap().value("name").cloned();
+    let old = first_layer(&mut exported.prims).unwrap();
+    assert_eq!(old.spec.attrs["name"].value, name);
+    for c in &mut old.children {
+        c.spec.attrs.retain(|k, _| !k.starts_with("param:10"));
+    }
+    for (k, v) in [
+        (pattern(&[]), Value::Bool(true)),
+        (opacity.clone(), Value::Float(30.)),
+    ] {
+        old.spec
+            .attrs
+            .insert(k.into(), bae_model::AttrSpec::with_value(v));
+    }
+    let back = written(&exported);
+    assert_eq!(found(&back.prims, &opacity), Some(Value::Float(30.)));
 }
 
 /// Photoshop's layer styles as AE keeps them when it imports the file as a
@@ -3707,6 +3715,70 @@ fn photoshop_layer_styles_round_trip() {
         near(1., [20. / 255., 40. / 255., 240. / 255., 0.9]);
     }
     assert_fresh_aep_round_trip("psd_styles");
+}
+
+/// What AE takes from the PSD itself when it draws a layer's styles (the pattern, a
+/// stroke's gradient, Blend If) is read from the file, where it is found.
+#[test]
+fn a_psds_pattern_stroke_gradient_and_blend_if_are_read_from_it() {
+    use bae_model::layer_styles::{
+        PATTERN_TILE, PRIM, Pattern, SOURCE_BLEND_RANGES, STROKE_GRADIENT,
+    };
+    let dir = tempdir();
+    let psd = dir.join("styles.psd");
+    let packed = include_bytes!("aep/psd_styles.psd.gz");
+    let mut bytes = Vec::new();
+    let mut packed = flate2::read::GzDecoder::new(&packed[..]);
+    std::io::Read::read_to_end(&mut packed, &mut bytes).unwrap();
+    std::fs::write(&psd, bytes).unwrap();
+    let ae = fixture_bytes("psd_styles");
+    let mut doc = bae_interop_ae::aep::read_aep(&ae, "psd_styles.aep").unwrap();
+    fn assets(trees: &mut [bae_model::PrimTree], f: &mut impl FnMut(&mut bae_model::PrimSpec)) {
+        for t in trees {
+            f(&mut t.spec);
+            assets(&mut t.children, f);
+        }
+    }
+    let there = Value::String(psd.to_string_lossy().replace('\\', "/"));
+    assets(&mut doc.prims, &mut |spec| {
+        spec.attrs.remove("file:relative");
+        if let Some(a) = spec.attrs.get_mut("file:original") {
+            a.value = Some(there.clone());
+        }
+    });
+    let mut stage = Stage::new();
+    let file = dir.join("psd_styles.aep");
+    bae_interop_ae::open_document_into(&doc, &file, &mut stage, &|_| None).unwrap();
+    let all = stage.traverse();
+    let of = |layer: &str, id: u32| {
+        let named = |p: &&PrimPath| {
+            let prim = stage.prim(p).unwrap();
+            let name = prim.value("name").and_then(Value::as_str);
+            prim.is_a(&bae_model::PrimType::LAYER) && name == Some(layer)
+        };
+        let styles = all.iter().find(named).unwrap().child(PRIM).unwrap();
+        let attr = bae_model::effect::param_attr(id);
+        stage.prim(&styles).and_then(|s| s.value(&attr).cloned())
+    };
+    let tile = of("pattern", PATTERN_TILE).unwrap();
+    let tile = Pattern::from_value(&tile).unwrap();
+    assert_eq!((tile.size, tile.angle), ([8, 8], 0.));
+    assert_eq!(tile.pixels[..4], [40, 160, 90, 255]);
+    assert_eq!(tile.pixels[16..20], [255; 4]);
+    assert_eq!(of("pattern", 1004), Some(Value::Float(150.)));
+    let Some(Value::FloatList(gradient)) = of("stroke", STROKE_GRADIENT) else {
+        panic!("no gradient");
+    };
+    // Angle, type, reverse, align, scale, offset; from its end.
+    assert_eq!(gradient[..7], [0., 1., 0., 1., 100., 0., 0.]);
+    assert!((gradient[9] - 20. / 255.).abs() < 1e-6, "{gradient:?}");
+    assert!(of("blend if", SOURCE_BLEND_RANGES).is_some());
+    assert_eq!(of("outer glow", STROKE_GRADIENT), None);
+    // They are the file's, no loss for a new project.
+    let model = bae_interop_ae::export::export(&stage, &Default::default());
+    let lost = bae_interop_ae::aep::unwritable(&model, &ae_defs(&ae));
+    std::fs::remove_dir_all(&dir).ok();
+    assert_eq!(lost, []);
 }
 
 /// With `BAE_T27_SCRIPT_EXPORT` (t27 exported by the script bridge,

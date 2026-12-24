@@ -4,11 +4,11 @@ use super::*;
 use bae_model::Value;
 
 /// Graph-only inputs, outside the editable style parameter blocks.
-pub const OPACITY: u32 = 1000;
-pub const MODE: u32 = 1001;
-pub const PRESERVE_ALPHA: u32 = 1002;
-pub const MATTE: u32 = 1003;
-pub const COMP_SIZE: u32 = 1004;
+pub const OPACITY: u32 = 100_000;
+pub const MODE: u32 = 100_001;
+pub const PRESERVE_ALPHA: u32 = 100_002;
+pub const MATTE: u32 = 100_003;
+pub const COMP_SIZE: u32 = 100_004;
 
 pub fn backdrop_input(styles: &RenderEffect, time: Time) -> LayerDependency {
     LayerDependency::source(styles.path.clone(), time)

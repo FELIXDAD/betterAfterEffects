@@ -108,3 +108,80 @@ fn raw_values(@builtin(global_invocation_id) id:vec3u) {
     let p=u.roi.xy+vec2i(id.xy);
     if all(p<u.roi.zw){textureStore(out_tex,vec2i(id.xy),shade(vec2f(p)+0.5));}
 }
+
+// The corners of what is at least half covered, as AE sees it. First where that
+// begins and ends in each of the PARTS of a row, from both sides inwards: a layer is
+// mostly there at once. Then of TILE by TILE of those the lowest and the highest
+// corner, in two rows; then the same of TILE by TILE corners, down to one. A GPU
+// waits for each texel it reads before it asks for the next, so a step reads few,
+// four at a time. (`values[0]`: the region looked at; or how many there are to look
+// at in the image before, and where the first row is.)
+const PARTS=64;
+const TILE=8;
+fn cover(x: i32, y: i32) -> f32 {
+    let image=u.images[0];
+    let p=u.values[0].xy+vec2f(vec2i(x,y))+0.5;
+    let q=clamp(vec2i(floor((p-image.origin)*image.scale)),vec2i(0),vec2i(image.size)-1);
+    return textureLoad(input_tex,q,0).a;
+}
+// The first and the last covered of the texels from `a` to `b` of a row.
+fn ends(y: i32, a: i32, b: i32) -> vec2f {
+    let none=vec2f(65535.,-1.);
+    let step=vec4i(0,1,2,3);
+    var first=none.x;
+    for(var x=a;x<b;x+=4) {
+        let at=x+step;
+        let there=vec4f(cover(at.x,y),cover(at.y,y),cover(at.z,y),cover(at.w,y));
+        let hit=select(vec4f(none.x),vec4f(at),(there>=vec4f(0.5)) & (at<vec4i(b)));
+        first=min(min(hit.x,hit.y),min(hit.z,hit.w));
+        if first<none.x {break;}
+    }
+    if first==none.x {return none;}
+    var last=none.y;
+    for(var x=b-1;x>=a;x-=4) {
+        let at=x-step;
+        let there=vec4f(cover(at.x,y),cover(at.y,y),cover(at.z,y),cover(at.w,y));
+        let hit=select(vec4f(none.y),vec4f(at),(there>=vec4f(0.5)) & (at>=vec4i(a)));
+        last=max(max(hit.x,hit.y),max(hit.z,hit.w));
+        if last>none.y {break;}
+    }
+    return vec2f(first,last)+u.values[0].x;
+}
+struct Corners { low: vec2f, high: vec2f }
+fn corners_of(q: vec2i) -> Corners {
+    if any(vec2f(q)>=u.values[0].xy) {return Corners(vec2f(65535.),vec2f(-1.));}
+    if u.stage==13u {
+        let row=corner(textureLoad(map_a,q,0));
+        let y=u.values[0].w+f32(q.y);
+        if row.y<row.x {return Corners(vec2f(65535.),vec2f(-1.));}
+        return Corners(vec2f(row.x,y),vec2f(row.y,y));
+    }
+    return Corners(corner(textureLoad(map_a,vec2i(q.x,2*q.y),0)),
+                   corner(textureLoad(map_a,vec2i(q.x,2*q.y+1),0)));
+}
+@compute @workgroup_size(8,8)
+fn corners(@builtin(global_invocation_id) id:vec3u) {
+    if any(vec2i(id.xy)>=u.roi.zw-u.roi.xy) {return;}
+    if u.stage==12u {
+        let width=i32(u.values[0].z-u.values[0].x);
+        let part=(width+PARTS-1)/PARTS;
+        let a=i32(id.x)*part;
+        textureStore(out_tex,vec2i(id.xy),as_corner(ends(i32(id.y),a,min(a+part,width))));
+        return;
+    }
+    if (id.y&1u)!=0u {return;}
+    let tile=vec2i(i32(id.x),i32(id.y/2u))*TILE;
+    var low=vec2f(65535.);
+    var high=vec2f(-1.);
+    for(var y=0;y<TILE;y++) { for(var x=0;x<TILE;x+=4) {
+        let q=tile+vec2i(x,y);
+        let a=corners_of(q);
+        let b=corners_of(q+vec2i(1,0));
+        let c=corners_of(q+vec2i(2,0));
+        let d=corners_of(q+vec2i(3,0));
+        low=min(low,min(min(a.low,b.low),min(c.low,d.low)));
+        high=max(high,max(max(a.high,b.high),max(c.high,d.high)));
+    }}
+    textureStore(out_tex,vec2i(id.xy),as_corner(low));
+    textureStore(out_tex,vec2i(id.xy)+vec2i(0,1),as_corner(high));
+}
