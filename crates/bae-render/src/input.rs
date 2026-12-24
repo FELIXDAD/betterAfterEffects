@@ -787,6 +787,8 @@ pub struct ModelRef {
     pub asset: PrimPath,
     /// The resolved file (`None` when missing: colour bars are drawn).
     pub file: Option<PathBuf>,
+    /// Whether the layer has the transform of the file's only top node.
+    pub top: crate::model::TopNode,
 }
 
 /// Provider ID of vector footage: Illustrator and PDF files imported as

@@ -2574,6 +2574,11 @@ fn layers_of_3d_models_round_trip() {
         .find(|a| r.value(a.as_str(), "kind") == Some(Value::Enum("model".into())))
         .expect("a model")
         .clone();
+    // Its layer has the transform of the file's top node, AE's way.
+    assert_eq!(
+        r.value(model.as_str(), "model:top_in_layer"),
+        Some(Value::Bool(true))
+    );
     let author = r.author.clone();
     let anchor = bae_model::Op::SetValue {
         path: model,

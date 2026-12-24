@@ -1306,8 +1306,18 @@ pub static SCHEMAS: &[PrimSchema] = &[
                 "Footage and Layer viewer guides: pairs of (0 horizontal / 1 vertical, item pixels).",
             ),
             AttrDef::new("model:anchor", ValueType::Vec3, DefaultValue::None, false).doc(
-                "3D model items: the Anchor Point AE gives a new layer of the model, the centre of its box (512 comp pixels per model unit).",
+                "3D model items: the Anchor Point AE gives a new layer of the model, the centre of its box (512 comp pixels per model unit), or the origin of the file's only top node.",
             ),
+            boolean("model:top_in_layer", false).doc(
+                "3D model items: a file with one top node goes without that node's transform, which its layers have as their own (AE). Off in projects from before 0.2.4.",
+            ),
+            AttrDef::new("model:position", ValueType::Vec3, DefaultValue::None, false).doc(
+                "3D model items: where the file's only top node puts a new layer, in pixels from the middle of the comp.",
+            ),
+            AttrDef::new("model:scale", ValueType::Vec3, DefaultValue::None, false)
+                .doc("3D model items: the scale of the file's only top node, in percent."),
+            AttrDef::new("model:orientation", ValueType::Vec3, DefaultValue::None, false)
+                .doc("3D model items: how the file's only top node is turned, in degrees."),
         ],
     },
     PrimSchema {

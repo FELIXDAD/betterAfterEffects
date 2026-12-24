@@ -765,6 +765,10 @@
 - **Priority:** P2
 - **Owner:** bae-render (+ bae-media, bae-model)
 - **Notes:** Default label "3D Models" (Preferences > Labels). Lottie: unsupported.
+- **BAE:** measured in AE 26.2.1 (six GLB files, layers read in the window):
+  - A file with ONE top node: that node's transform is the new layer's own, and the model goes without it. Position = the middle of the comp + translation × 512 (y and z the other way), Scale = scale × 100, Orientation = rotation, Anchor Point 0, 0, 0.
+  - A file with SEVERAL top nodes: Anchor Point = the middle of the model's box, Position = the middle of the comp + the same, Scale 100.
+  - BAE does the same (`model:top_in_layer` of the item). Items of BAE projects from before 0.2.4 keep the node's transform in the model.
 
 ### AE-PRJ-346 · Data layer: JSON, mgJSON, CSV, TSV (数据图层)
 

@@ -440,6 +440,23 @@ impl Command for CreateLayer {
                         set(tx, &path, "transform:anchor_point", Value::Vec3(a))?;
                         position = [pos[0] + a[0], pos[1] + a[1], a[2]];
                     }
+                    // The file's only top node is the layer's own transform.
+                    let node = |tx: &Transaction<'_>, name: &str| {
+                        let item = tx.stage().prim(src)?;
+                        match query::static_value(&item, name) {
+                            Some(Value::Vec3(v)) => Some(v),
+                            _ => None,
+                        }
+                    };
+                    if let Some(p) = node(tx, "model:position") {
+                        position = [pos[0] + p[0], pos[1] + p[1], p[2]];
+                    }
+                    if let Some(s) = node(tx, "model:scale") {
+                        set(tx, &path, "transform:scale", Value::Vec3(s))?;
+                    }
+                    if let Some(o) = node(tx, "model:orientation") {
+                        set(tx, &path, "transform:orientation", Value::Vec3(o))?;
+                    }
                 }
                 if let Some(d) = duration {
                     let (first, end) = if matches!(kind, LayerKind::Footage | LayerKind::Audio) {

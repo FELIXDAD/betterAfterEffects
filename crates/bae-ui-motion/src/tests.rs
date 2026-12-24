@@ -20,6 +20,7 @@ mod footage_loops;
 mod frame_rates;
 mod layer_cache;
 mod layer_panel;
+mod model_placement;
 mod playback_4k;
 mod playback_expressions;
 mod playback_movies;
@@ -6834,7 +6835,7 @@ fn cameras_and_lights_from_a_gltf_model() {
         .unwrap();
     let path = crate::import::footage_file(&h.stage, &source).unwrap();
     assert!(matches!(
-        bae_render::model::get(&path, true),
+        bae_render::model::get(&path, bae_render::model::TopNode::InLayer, true),
         bae_render::model::State::Ready(_)
     ));
     for id in [ids::MODEL_CAMERAS, ids::MODEL_LIGHTS] {

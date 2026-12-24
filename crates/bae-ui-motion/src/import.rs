@@ -174,22 +174,29 @@ fn probe_file(
         if !seen.insert(path.to_path_buf()) {
             return;
         }
-        let anchor = match bae_render::model::probe_anchor(path) {
-            Ok(anchor) => anchor,
+        let found = match bae_render::model::probe(path) {
+            Ok(found) => found,
             Err(codec) => {
                 out.failed.push(format!("{} — {codec}", file_name(path)));
                 return;
             }
         };
-        let _ = bae_render::model::get(path, false);
+        let _ = bae_render::model::get(path, bae_render::model::TopNode::InLayer, false);
         let mut attrs = std::collections::BTreeMap::new();
         attrs.insert("kind".to_owned(), bae_model::Value::Enum("model".into()));
         attrs.insert("width".to_owned(), bae_model::Value::Int(1000));
         attrs.insert("height".to_owned(), bae_model::Value::Int(1000));
-        // AE gives a new layer of the model its box centre as Anchor Point
-        // (read from the file's bounds, not its meshes).
-        if let Some(a) = anchor {
-            attrs.insert("model:anchor".to_owned(), bae_model::Value::Vec3(a));
+        // Where AE puts a new layer of the model: the middle of its box, or
+        // its only top node (read from the file's bounds, not its meshes).
+        let mut put = |name: &str, value| attrs.insert(format!("model:{name}"), value);
+        put("top_in_layer", bae_model::Value::Bool(true));
+        if let Some(a) = found.anchor {
+            put("anchor", bae_model::Value::Vec3(a));
+        }
+        if let Some(p) = found.placement {
+            put("position", bae_model::Value::Vec3(p.position));
+            put("scale", bae_model::Value::Vec3(p.scale));
+            put("orientation", bae_model::Value::Vec3(p.orientation));
         }
         if let Some(d) = defaults.still_duration {
             attrs.insert("duration".into(), bae_model::Value::Time(d));
