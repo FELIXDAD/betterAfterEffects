@@ -4,7 +4,7 @@
 
 ## 现状
 
-AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Numbers 等没有导出），BAE 没有的 9 个，有差异的 10 个。
+AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Numbers 等没有导出），BAE 没有的 7 个，有差异的 10 个。
 
 | 项 | 参数个数 | 效果个数 |
 |---|---:|---:|
@@ -315,8 +315,8 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 | Utility | Cineon Converter | `ADBE Cineon Converter2` |  |  |  |  |  |  |  |  |  |  |
 | Utility | Color Profile Converter | `ADBE ProfileToProfile` |  |  |  |  |  |  | 2 |  |  |  |
 | Utility | Grow Bounds | `ADBE GROW BOUNDS` |  |  |  |  |  |  |  |  |  |  |
-| Utility | HDR Compander | `ADBE Compander` | BAE 没有 | | | | | | | | | |
-| Utility | HDR Highlight Compression | `ADBE HDR ToneMap` | BAE 没有 | | | | | | | | | |
+| Utility | HDR Compander | `ADBE Compander` |  |  |  |  |  |  |  |  |  |  |
+| Utility | HDR Highlight Compression | `ADBE HDR ToneMap` |  |  |  |  |  |  |  |  |  |  |
 
 ## AE 的自定义控件（CUSTOM_VALUE）
 
