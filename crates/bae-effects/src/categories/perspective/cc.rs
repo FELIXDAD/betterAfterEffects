@@ -2,7 +2,7 @@ use crate::{
     Builtin, EffectTarget, Registry, TargetEffect,
     catalog::DefBuilder,
     effects::{
-        layer_input,
+        comp_view, layer_input,
         sampled::{STORE, Shader},
     },
     gpu,
@@ -108,19 +108,10 @@ impl TargetEffect for Environment {
         }
         let map =
             layer_input::dependency(p, 1, true).and_then(|d| target.effect_layer(&d).cloned());
-        // The comp camera's axes and zoom. Without one AE draws nothing.
-        let mut rows = [[0.; 4]; 3];
-        if let Some(camera) = p.scene.and_then(|s| s.camera) {
-            let axes = [
-                camera.world.x_axis,
-                camera.world.y_axis,
-                camera.world.z_axis,
-            ];
-            for (row, axis) in rows.iter_mut().zip(axes) {
-                let [x, y, z] = axis.truncate().normalize_or_zero().to_array();
-                *row = [x as f32, y as f32, z as f32, camera.zoom as f32];
-            }
-        }
+        // The camera's axes, each with its zoom. Without one AE draws nothing.
+        let rows = comp_view::rows(p).map_or([[0.; 4]; 3], |[x, y, z, zoom]| {
+            [x, y, z].map(|axis| [axis[0], axis[1], axis[2], zoom[0]])
+        });
         let v = Params::new(&self.0, p);
         // Filter Environment, which only a spherical one takes.
         let short = match &map {

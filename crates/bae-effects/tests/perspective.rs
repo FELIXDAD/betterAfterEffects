@@ -3,16 +3,19 @@ use bae_model::Value;
 use bae_render::IRect;
 use common::*;
 
-/// CC Environment with a 1024 x 512 environment that says in red and green where each of
-/// its pixels is.
+/// A 1024 x 512 environment that says in red and green where each of its pixels is.
+fn where_it_is() -> Pixels {
+    Pixels::new(IRect::from_size(1024, 512), |x, y| {
+        [x as f32 / 1024., y as f32 / 1024., 0., 1.]
+    })
+}
+
+/// CC Environment showing that, on a 2D layer.
 fn environment(
     params: Vec<(u32, Value)>,
     camera: Option<bae_render::camera::Camera>,
 ) -> Option<Pixels> {
-    let surroundings = Pixels::new(IRect::from_size(1024, 512), |x, y| {
-        [x as f32 / 1024., y as f32 / 1024., 0., 1.]
-    });
-    environment_of(surroundings, params, camera)
+    environment_of(where_it_is(), params, camera, false)
 }
 
 /// CC Environment on a layer as large as its comp, 640 x 360.
@@ -20,6 +23,7 @@ fn environment_of(
     surroundings: Pixels,
     params: Vec<(u32, Value)>,
     camera: Option<bae_render::camera::Camera>,
+    layer_3d: bool,
 ) -> Option<Pixels> {
     use bae_effects::Standalone;
     use bae_render::{EffectParams, effect::EffectScene};
@@ -27,19 +31,20 @@ fn environment_of(
     let r = IRect::from_size(640, 360);
     let image = Pixels::new(r, |_, _| [0., 0., 0., 1.]).upload(&gpu, F32);
     let surroundings = surroundings.upload(&gpu, F32);
-    let scene = camera.map(|camera| EffectScene {
+    let scene = EffectScene {
         projection: glam::DMat3::IDENTITY,
         light: None,
-        camera: Some(camera),
+        camera,
         size: [640, 360],
         placement: glam::DAffine2::IDENTITY,
         layer_light: None,
         world: glam::DMat4::IDENTITY,
         lights: Vec::new(),
-    });
+    };
     let inst = instance("CC Environment", params);
     let p = EffectParams {
-        scene: scene.as_ref(),
+        scene: Some(&scene),
+        layer_3d,
         ..EffectParams::new(&inst)
     };
     let fx = builtin("CC Environment");
@@ -101,7 +106,7 @@ fn environment_filter_is_as_wide_as_in_ae() {
         [f32::from(x % 32 == 16), 0., 0., 1.]
     });
     let params = vec![(3, Value::Bool(true)), (5, Value::Float(500.))];
-    let Some(a) = environment_of(lines, params, Some(camera)) else {
+    let Some(a) = environment_of(lines, params, Some(camera), false) else {
         return;
     };
     for (x, y, want) in [
@@ -127,8 +132,17 @@ fn environment_tracks_the_comp_camera_and_needs_one() {
         return;
     };
     assert!((out.get(320, 180)[0] - 0.75).abs() < 0.001);
-    let without = environment(vec![], None).unwrap();
-    assert!(without.data.iter().all(|c| *c == [0.; 4]));
+    // The comp has none: nothing on a 2D layer, AE's default camera on a 3D one.
+    let without = |layer_3d| environment_of(where_it_is(), vec![], None, layer_3d).unwrap();
+    assert!(without(false).data.iter().all(|c| *c == [0.; 4]));
+    for ([x, y], [u, v]) in [([200, 120], [490.1, 245.1]), ([400, 220], [526.6, 263.3])] {
+        let [r, g, _, _] = without(true).get(x, y);
+        let got = [r * 1024., g * 1024.];
+        assert!(
+            (got[0] - u).abs() < 0.3 && (got[1] - v).abs() < 0.3,
+            "{x}, {y}: {got:?}, in AE {u}, {v}"
+        );
+    }
 }
 
 /// The comp's camera sees what these two draw, wherever the layer lies: a 200 × 120 solid in
