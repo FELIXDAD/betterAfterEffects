@@ -227,7 +227,7 @@ pub(super) fn short_of_memory(
         v.and_then(|v| v.as_f64())
     };
     if let Some(drawn) = drawn
-        && bae_effects::things_asked(&def.match_name, &value)? > drawn as f64
+        && bae_effects::things_asked(&def.match_name, value)? > drawn as f64
     {
         let text = tr("More than the {used} it draws at once: the others are left out");
         return Some(text.replace("{used}", &thousands(drawn)));
