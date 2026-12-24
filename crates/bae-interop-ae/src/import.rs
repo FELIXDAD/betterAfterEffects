@@ -107,6 +107,7 @@ pub fn plan_import(
     };
     let mut ctx = Importer {
         doc,
+        file,
         effects,
         report: ImportReport::new(folder.clone()),
         moved: Vec::new(),
@@ -467,6 +468,8 @@ impl LayerClock {
 
 struct Importer<'a> {
     doc: &'a Interchange,
+    /// The file it is from.
+    file: &'a Path,
     effects: EffectLookup<'a>,
     report: ImportReport,
     /// Old item path → new path.
@@ -829,7 +832,7 @@ impl Importer<'_> {
         if effect.as_deref() == Some(crate::aep::lumetri::EFFECT)
             && let Some(def) = &def
         {
-            for lut in crate::aep::lumetri::choose_luts(&mut out, def) {
+            for lut in crate::aep::lumetri::choose_luts(&mut out, def, self.file) {
                 self.report.add(
                     EntryKind::Property,
                     crumbs,

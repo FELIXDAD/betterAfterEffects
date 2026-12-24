@@ -32,7 +32,9 @@ impl Document {
         let mut project = Project::new();
         let report = bae_interop_ae::open_document_into(&input, path, &mut project.stage, effects)
             .with_context(context)?;
-        let model = export::export(&project.stage, &Default::default());
+        let mut model = export::export(&project.stage, &Default::default());
+        // As it is saved again (`write_aep`): their files are there.
+        aep::place_luts(&mut model, path);
         let source = AepSource {
             path: path.to_owned(),
             bytes,
@@ -50,6 +52,18 @@ impl Document {
     /// Writes the project as the AE project `path`; what to tell the user of
     /// it besides ([`Document::take_save_notes`]).
     pub(super) fn write_aep(&self, path: &Path) -> anyhow::Result<(AepSource, Vec<String>)> {
+        // Effects BAE has are matched by the registries the effect crates
+        // published (as when opening an `.aep`).
+        let resources = bae_app::Resources::default();
+        self.write_aep_with(path, bae_ui_motion::ae_effect_lookup(&resources))
+    }
+
+    fn write_aep_with(
+        &self,
+        path: &Path,
+        effects: impl Fn(&str) -> Option<bae_model::EffectDef> + Sync,
+    ) -> anyhow::Result<(AepSource, Vec<String>)> {
+        let effects = AppEffects(effects);
         let source = self.aep.as_ref();
         let options = export::ExportOptions {
             project_dir: self.project.base_dir().map(Path::to_owned),
@@ -67,10 +81,7 @@ impl Document {
             let fonts = fonts.get_or_insert_with(bae_text::FontSystem::new);
             name_fonts_for_ae(&mut model, source, fonts)
         };
-        // Effects BAE has are matched by the registries the effect crates
-        // published (as when opening an `.aep`).
-        let resources = bae_app::Resources::default();
-        let effects = AppEffects(bae_ui_motion::ae_effect_lookup(&resources));
+        let luts = aep::place_luts(&mut model, path);
         let mut notes = Vec::new();
         if !unknown_fonts.is_empty() {
             notes.push(
@@ -182,6 +193,12 @@ impl Document {
         }
         if let Some(back) = back {
             bytes = back.with_path_names(&model, bytes);
+        }
+        for (at, lut) in luts {
+            let folder = at.parent().unwrap_or(path);
+            std::fs::create_dir_all(folder)
+                .and_then(|()| std::fs::write(&at, lut))
+                .with_context(|| at.display().to_string())?;
         }
         let expected = source
             .filter(|s| same_path(&s.path, path))
@@ -1021,6 +1038,109 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A LUT of one's own is in BAE's project itself; After Effects goes by its
+    /// path. Saved as an AE project it gets a file next to it, and is read from
+    /// there again, wherever the two were moved.
+    #[test]
+    fn a_lut_of_ones_own_goes_next_to_the_ae_project() {
+        use bae_model::Value;
+        let packed = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../crates/bae-interop-ae/tests/aep/lumetri.aep.gz"
+        );
+        let mut theirs = Vec::new();
+        let mut packed = flate2::read::GzDecoder::new(std::fs::File::open(packed).unwrap());
+        std::io::Read::read_to_end(&mut packed, &mut theirs).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("a");
+        std::fs::create_dir(&home).unwrap();
+        let file = home.join("Grade.aep");
+        std::fs::write(&file, &theirs).unwrap();
+        let defs = |m: &str| bae_effects::get(m).map(|b| b.registered_def());
+        let open = |file: &Path| {
+            let mut doc = Document::new(None);
+            bae_motion::register_commands(&mut doc.commands);
+            let (opened, (source, _)) = Document::load_ae(file, &defs).unwrap();
+            doc.replace_from_ae(opened, source);
+            doc
+        };
+        let effect_of = |doc: &Document, layer: &str| {
+            let stage = doc.stage();
+            let comp = &bae_motion::query::comps(stage)[0];
+            let named = |l: &bae_model::PrimPath| {
+                let name = stage.prim(l).unwrap().value("name");
+                name.and_then(|n| n.as_str()) == Some(layer)
+            };
+            let layers = bae_motion::query::comp_layers(stage, comp);
+            let layer = layers.into_iter().find(named).unwrap();
+            let effects = bae_model::PrimPath::new(&format!("{layer}/effects")).unwrap();
+            stage.children(&effects)[0].clone()
+        };
+        let cube = |last: f64| {
+            let rest = "0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1";
+            format!("LUT_3D_SIZE 2\n{rest}\n{last} 1 1\n")
+        };
+        let lut = |name: &str, last: f64| Value::Bytes(format!("{name}\0{}", cube(last)).into());
+        let kept = |last: f64| lut("mine.cube", last);
+        let mut doc = open(&file);
+        for (layer, menu, lut, value) in [
+            ("neutral", 25, 126, kept(0.5)),
+            ("wheels", 5, 125, kept(0.5)),
+            ("key", 5, 125, kept(0.25)),
+        ] {
+            let path = effect_of(&doc, layer);
+            for (id, value) in [(menu, Value::Int(2)), (lut, value)] {
+                let attr = bae_model::effect::param_attr(id);
+                let set = json!({"path": path, "attr": attr, "value": value});
+                let set = doc.run(&Invocation::with_params("attr.set", set));
+                assert!(matches!(set, Outcome::Changed));
+            }
+        }
+        doc.aep = Some(doc.write_aep_with(&file, defs).unwrap().0);
+        let folder = home.join("Grade LUT");
+        let files = || {
+            let mut names: Vec<_> = (std::fs::read_dir(&folder).unwrap())
+                .map(|f| f.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(files(), ["mine 2.cube", "mine.cube"]);
+        let read = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap();
+        assert_eq!(read("mine.cube"), cube(0.5));
+        assert_eq!(read("mine 2.cube"), cube(0.25));
+        // AE's path of it.
+        let bytes = std::fs::read(&file).unwrap();
+        let data = lumetri_data(&bytes).split_off(1);
+        let at = folder.join("mine.cube");
+        let at: Vec<u8> = (at.to_str().unwrap().encode_utf16().chain([0]))
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        assert_eq!((&data[0][&24], &data[4][&4]), (&at, &at));
+        // For After Effects to draw.
+        if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+            let file = Path::new(&out).join("自选 LUT.aep");
+            std::fs::remove_file(&file).ok();
+            doc.write_aep_with(&file, defs).unwrap();
+        }
+        // Again: the same files, the same project.
+        doc.write_aep_with(&file, defs).unwrap();
+        assert_eq!(files().len(), 2);
+        assert_eq!(std::fs::read(&file).unwrap(), bytes);
+        // Moved with its folder, to a computer without the old path.
+        let there = dir.path().join("b");
+        std::fs::rename(&home, &there).unwrap();
+        let doc = open(&there.join("Grade.aep"));
+        let value = |layer: &str, id: u32| {
+            let effect = doc.stage().prim(&effect_of(&doc, layer)).unwrap();
+            effect.value(&bae_model::effect::param_attr(id)).cloned()
+        };
+        assert_eq!(value("neutral", 126), Some(kept(0.5)));
+        assert_eq!(value("wheels", 125), Some(kept(0.5)));
+        assert_eq!(value("key", 125), Some(lut("mine 2.cube", 0.25)));
+        assert_eq!(value("key", 5).and_then(|v| v.as_f64()), Some(2.));
     }
 
     /// The same content in many places is one line naming three of them; at
