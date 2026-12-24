@@ -106,3 +106,41 @@ key = "preserve"
 type = "checkbox"
 name = "Preserve Luminosity"
 default = false
+
+[[effect]]
+id = "color-balance-legacy"
+name = "Color Balance"
+category = "Obsolete"
+implementation = "wgsl"
+ae_match_names = ["ADBE Color Balance"]
+keywords = ["color balance", "legacy"]
+flags = ["pixel-independent", "keeps-alpha"]
+shader = "shaders/color_balance_legacy.wgsl"
+identity_when = "params.red == 0 && params.green == 0 && params.blue == 0"
+
+[[effect.param]]
+id = 1
+key = "red"
+type = "float"
+name = "Red Balance"
+default = 0
+range = [-100, 100]
+precision = 1
+
+[[effect.param]]
+id = 2
+key = "green"
+type = "float"
+name = "Green Balance"
+default = 0
+range = [-100, 100]
+precision = 1
+
+[[effect.param]]
+id = 3
+key = "blue"
+type = "float"
+name = "Blue Balance"
+default = 0
+range = [-100, 100]
+precision = 1

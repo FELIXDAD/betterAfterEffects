@@ -28,6 +28,8 @@ pub(super) enum Update {
 }
 pub(super) struct Job {
     pub updates: Receiver<Update>,
+    /// How it ended, once [`super::receive`] got there.
+    pub end: Option<Result<(), String>>,
     pub watch: Watch,
     pub tracker: PrimPath,
     /// The Analyze button it started from: direction, one frame.
@@ -92,6 +94,7 @@ pub(super) fn launch(
     let (tx, updates) = mpsc::channel();
     let job = Job {
         updates,
+        end: None,
         watch: Watch::new(cx.stage, &comp, &source),
         tracker: tracker.clone(),
         button: match mode {

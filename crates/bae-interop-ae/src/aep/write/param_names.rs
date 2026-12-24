@@ -231,7 +231,7 @@ mod tests {
         PrimTree {
             name: name.into(),
             spec: PrimSpec {
-                attrs: attrs.into_iter().map(|(n, a)| (n.into(), a)).collect(),
+                attrs: attrs.into_iter().collect(),
                 ..PrimSpec::default()
             },
             children,
