@@ -325,9 +325,17 @@ mod tests {
     /// plug-in asks for the camera or for what moves, and one when it asks for what stays.
     #[test]
     fn a_frame_rendered_ahead_says_nothing_old() {
-        let moves = [(POSITION, [0.0; 3], [40.0, 0.0, 0.0]), (SCALE, [100.0; 3], [100.0; 3])];
+        let moves = [
+            (POSITION, [0.0; 3], [40.0, 0.0, 0.0]),
+            (SCALE, [100.0; 3], [100.0; 3]),
+        ];
         let solid = layer(1, LayerKind::Av, [0.0; 3], &moves);
-        let camera = layer(5, LayerKind::Camera, [0.0; 3], &[(ZOOM, [500.0; 3], [500.0; 3])]);
+        let camera = layer(
+            5,
+            LayerKind::Camera,
+            [0.0; 3],
+            &[(ZOOM, [500.0; 3], [500.0; 3])],
+        );
         let asks = |ask: &dyn Fn(&mut Call), layers: &[CompLayer]| {
             let mut told_old = false;
             in_frame(layers, |call| {

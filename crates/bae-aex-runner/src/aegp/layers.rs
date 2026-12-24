@@ -609,7 +609,9 @@ pub(super) fn shows(frame: &FrameCall, slot: &CompSlot, t: Option<f64>) -> bool 
         t => t.unwrap_or_else(|| frame.when.comp_seconds()),
     };
     let layer = &slot.when.layer;
-    let layers = frame.nested_around(layer.id).map_or(&frame.comp, |n| &n.layers);
+    let layers = frame
+        .nested_around(layer.id)
+        .map_or(&frame.comp, |n| &n.layers);
     let solo = |f: &LayerFacts| f.solo;
     let hidden = !facts(slot, solo) && layers.iter().any(|s| facts(s, solo));
     (layer.in_point..layer.out_point).contains(&t) && !hidden
