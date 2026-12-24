@@ -8,7 +8,8 @@ use crate::effects::{
 use crate::{Builtin, EffectTarget, TargetEffect, params::Params, rust_builtin};
 use bae_model::{EffectDef, Time, Value};
 use bae_render::{
-    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::LayerDependency,
+    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError,
+    effect::LayerDependency,
 };
 use std::sync::Arc;
 
@@ -326,6 +327,10 @@ impl Effect for Grain {
 
     fn def(&self) -> &EffectDef {
         &self.def
+    }
+    /// All but the frame of its preview, which can have any colour.
+    fn keeps_opaque(&self, instance: &RenderEffect) -> bool {
+        self.kind == Kind::Add && !matches!(instance.param(29), Some(Value::Color(c)) if c[3] < 1.)
     }
     fn layer_dependencies(&self, p: &EffectParams<'_>) -> Vec<LayerDependency> {
         self.inputs(p).into_iter().flatten().collect()

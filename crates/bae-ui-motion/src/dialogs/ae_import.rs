@@ -387,6 +387,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "关键帧没有导入：BAE 不能给这个设置做动画（用第一个值）",
     ),
     (
+        "BAE does not come with this LUT: load its file in the effect to see it (kept for AE)",
+        "BAE 不带这个 LUT：在效果里加载它的文件才看得到（已为 AE 保留）",
+    ),
+    (
         "value BAE does not support; kept as AE data",
         "BAE 不支持这个值；作为 AE 数据保留",
     ),

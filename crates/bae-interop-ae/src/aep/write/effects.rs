@@ -9,7 +9,7 @@
 //! defaults. Like AE, only the parameters that are set get a stream (and
 //! the group and button rows, always); AE takes the others' defaults.
 
-use super::super::{Fields, paint, profiles, puppet, shown};
+use super::super::{Fields, lumetri, mesh_warp, paint, profiles, puppet, shown};
 use super::ae_params::{AE_PARAMS, KINDS};
 use super::definitions::{Definition, Definitions};
 use super::streams::mask_id;
@@ -18,6 +18,7 @@ use bae_model::EffectDef;
 use bae_model::effect::{
     EffectParamDef, OWN_LAYER, ParamKind, PointDefaultSpace, ae_name, param_id,
 };
+use std::borrow::Cow;
 
 // `PF_Param_*`.
 pub(super) const LAYER: u8 = 0;
@@ -271,6 +272,15 @@ fn kind_in(mn: &str, p: &EffectParamDef) -> Option<u8> {
     }
 }
 
+/// `effect` with what BAE keeps in a form of its own as AE's data.
+pub(super) fn as_ae_keeps<'a>(effect: &'a PrimTree, def: Option<&EffectDef>) -> Cow<'a, PrimTree> {
+    match string(effect, "match_name") {
+        Some(lumetri::EFFECT) => lumetri::as_ae_keeps(effect, def),
+        Some(mesh_warp::EFFECT) => mesh_warp::as_ae_keeps(effect),
+        _ => Cow::Borrowed(effect),
+    }
+}
+
 /// The parameters of `effect` (matchName `mn`, definition `def`) to write,
 /// in AE's order. AE's built-in effects take their parameters and kinds
 /// from AE's table; BAE's own parameters (the layer menus' "Input Stage",
@@ -398,7 +408,9 @@ pub(super) fn no_data_yet(param: &str, a: &AttrSpec, p: Option<&EffectParamDef>)
     match &a.value {
         Some(Value::Bytes(b)) => b.is_empty() && a.keyframes.is_empty(),
         Some(v @ Value::FloatList(_)) => {
-            at_default(a, p, [0.; 2]) && super::streams::custom_data(param, v).is_err()
+            at_default(a, p, [0.; 2])
+                && (param.starts_with(lumetri::EFFECT)
+                    || super::streams::custom_data(param, v).is_err())
         }
         _ => false,
     }
@@ -768,8 +780,9 @@ impl Chunks {
             let value = AttrSpec::with_value(value);
             own.to_mut().spec.attrs.insert(attr.into(), value);
         }
+        let definition = defs.of(&own);
+        let own = as_ae_keeps(&own, definition.def.as_deref());
         let effect = &*own;
-        let definition = defs.of(effect);
         if unknown_layout(mn, &definition) {
             return Err(format_error(format!("effect {mn}: {:?}", Problem::Layout)));
         }
