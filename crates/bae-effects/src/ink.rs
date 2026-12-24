@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use glam::DVec2;
 
-use bae_model::{EffectDef, PrimPath, Time};
+use bae_model::{EffectDef, Time};
 use bae_render::effect::{Colors, LayerDependency, MaskSelect, Range, Transparency};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError};
 
@@ -818,9 +818,6 @@ impl Effect for Told {
     }
     fn integrated_parameters(&self) -> &'static [u32] {
         self.effect.integrated_parameters()
-    }
-    fn feedback_source(&self, p: &EffectParams<'_>, stack: &[RenderEffect]) -> Option<PrimPath> {
-        self.effect.feedback_source(p, stack)
     }
 
     fn full_surface(&self) -> bool {
