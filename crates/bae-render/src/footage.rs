@@ -431,6 +431,11 @@ mod imp {
             matches!(&*self.prepared.lock().unwrap(), Some((_, Some(_))))
         }
 
+        fn loose_bytes(&self, request: &SourceRequest) -> u64 {
+            let wanted = self.frame_request(request);
+            (self.library).loose_bytes(&self.path, &self.open, &wanted, request.time)
+        }
+
         fn batch(&self, batches: &mut crate::source::FrameBatches, request: &SourceRequest) {
             let groups = &mut batches.get::<FootageBatch>().0;
             let index = groups

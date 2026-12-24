@@ -194,6 +194,16 @@ impl OpenFile {
         }
     }
 
+    /// Bytes of the texture `request` is delivered in.
+    fn frame_bytes(&self, request: &FrameRequest) -> u64 {
+        let d = u32::from(request.downscale.max(1));
+        self.info.video.as_ref().map_or(0, |v| {
+            u64::from(v.width.div_ceil(d))
+                .saturating_mul(u64::from(v.height.div_ceil(d)))
+                .saturating_mul(8)
+        })
+    }
+
     fn observe(&self, request: FrameRequest) {
         if self.info.kind != MediaKind::Movie {
             return;
@@ -457,12 +467,7 @@ impl FrameJob {
     }
 
     fn output_bytes(&self) -> u64 {
-        let d = u32::from(self.request.downscale.max(1));
-        self.file.info.video.as_ref().map_or(0, |v| {
-            u64::from(v.width.div_ceil(d))
-                .saturating_mul(u64::from(v.height.div_ceil(d)))
-                .saturating_mul(8)
-        })
+        self.file.frame_bytes(&self.request)
     }
 
     /// Bytes of a still picture as it is decoded.
@@ -2063,6 +2068,32 @@ impl MediaLibrary {
         let index = clamp_index(&file.info, frame_at(&file.info, time));
         let request = FrameRequest { index, ..*request };
         self.cache.contains(&FrameKey::new(file.id, &request))
+    }
+
+    /// Bytes of a frame that is decoded only to be drawn with: the cache neither has it
+    /// nor will keep it ([`FrameCache::needs`]).
+    pub fn loose_bytes(
+        &self,
+        path: &Path,
+        options: &OpenOptions,
+        request: &FrameRequest,
+        time: Time,
+    ) -> u64 {
+        let key = SourceKey {
+            path: path.to_owned(),
+            options: *options,
+        };
+        let Some(file) = self.sources.lock().slots.get(&key).map(|s| s.file.clone()) else {
+            return 0;
+        };
+        let index = clamp_index(&file.info, frame_at(&file.info, time));
+        let request = FrameRequest { index, ..*request };
+        let bytes = file.frame_bytes(&request);
+        let key = FrameKey::new(file.id, &request);
+        if self.cache.takes(&key, bytes) || self.cache.contains(&key) {
+            return 0;
+        }
+        bytes
     }
 
     /// Look up the already decoded channel metadata for exactly this source frame.

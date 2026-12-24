@@ -503,6 +503,14 @@ pub trait LayerSource: Send + Sync {
         false
     }
 
+    /// Bytes of the image [`render`](Self::render) hands out that nothing keeps: made
+    /// for this frame, and gone once it was drawn with. Asked after
+    /// [`batch`](Self::batch).
+    fn loose_bytes(&self, request: &SourceRequest) -> u64 {
+        let _ = request;
+        0
+    }
+
     /// `request` will be rendered shortly: a source that waits for something
     /// (a video decoder) may start on it in the background, so the sources
     /// of one frame wait in parallel. Called for every source of a frame
@@ -638,6 +646,10 @@ impl LayerSource for ScaledSource {
 
     fn takes_texture(&self) -> bool {
         self.inner.takes_texture()
+    }
+
+    fn loose_bytes(&self, request: &SourceRequest) -> u64 {
+        self.inner.loose_bytes(request)
     }
 
     fn batch(&self, batches: &mut FrameBatches, request: &SourceRequest) {

@@ -187,6 +187,8 @@ pub struct CacheStats {
 /// A thread-safe LRU of decoded GPU frames with a byte budget.
 pub struct FrameCache {
     inner: Mutex<Inner>,
+    /// It never grows beyond this.
+    most: u64,
 }
 
 impl std::fmt::Debug for FrameCache {
@@ -207,7 +209,14 @@ impl FrameCache {
                 budget: budget_bytes,
                 ..Inner::default()
             }),
+            most: u64::MAX,
         }
+    }
+
+    /// It never holds more than `bytes`, whatever a frame needs ([`Self::needs`]).
+    pub fn at_most(mut self, bytes: u64) -> Self {
+        self.most = bytes;
+        self
     }
 
     /// The frame for `key`, marking it most recently used.
@@ -242,7 +251,7 @@ impl FrameCache {
         inner
             .needs
             .retain(|need| need.by != by && now - need.at < RESTED);
-        let most = most.unwrap_or(4 * inner.own).max(inner.own);
+        let most = most.unwrap_or(4 * inner.own).min(self.most).max(inner.own);
         let mut left = most.saturating_sub(inner.needed());
         let mut need = Need {
             by,

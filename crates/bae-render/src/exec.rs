@@ -1294,6 +1294,8 @@ pub(crate) fn execute(
             *u = u.saturating_sub(1);
             if *u == 0 {
                 outputs[id.index()] = None;
+                // The GPU has it until it has drawn with it.
+                dropped += plan.loose[id.index()];
                 ctx.mask_outs[id.index()] = None;
                 ctx.mesh_depths.remove(&id.index());
             }
