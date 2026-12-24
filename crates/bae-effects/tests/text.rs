@@ -260,6 +260,64 @@ fn characters_in_3d_stay_there_with_effects_and_mattes() {
     assert_eq!(far.1, 0, "with a matte: {far:?}");
 }
 
+/// Per-character 3D text below the comp: a blur brings it in from there, as in AE.
+#[test]
+fn characters_in_3d_around_the_comp_are_blurred_into_it() {
+    use bae_model::{FrameRate, TextDocument, Time};
+    use bae_render::fixture::SceneBuilder;
+    use bae_render::{AnimEvaluator, CompEvaluator as _, OutputAlpha, RenderRequest, Renderer};
+    let Some(gpu) = context() else { return };
+    if bae_text::FontSystem::new()
+        .postscript_name("Arial")
+        .is_none()
+    {
+        return;
+    }
+    let mut r = Renderer::new(gpu.clone());
+    bae_effects::register(&mut bae_model::EffectRegistry::new(), r.effects_mut());
+    let provider = std::sync::Arc::new(bae_text::render::TextProvider::new());
+    r.providers_mut().register(provider);
+    // The row `row` with the text at `y`: characters turned half round, in the comp's plane.
+    let mut rows = |y: f64, row: u32| {
+        let mut b = SceneBuilder::new();
+        let comp = b
+            .comp("main", 300, 200, FrameRate::FPS_24, Time::ONE_SECOND)
+            .unwrap();
+        let text = b.layer(&comp, "title", "text", None).unwrap();
+        let mut doc = TextDocument::new("HILT", "ArialMT", 80.);
+        doc.style.fill_color = [1.; 4];
+        b.set(&text, "text:source", Value::TextDocument(Box::new(doc)))
+            .unwrap();
+        for attr in ["three_d", "text:per_char_3d"] {
+            b.set(&text, attr, Value::Bool(true)).unwrap();
+        }
+        b.set(&text, "transform:position", Value::Vec3([60., y, 0.]))
+            .unwrap();
+        let animators = format!("{text}/animators");
+        b.prim(&animators, "Folder").unwrap();
+        let turned = b
+            .prim(&format!("{animators}/turned"), "TextAnimator")
+            .unwrap();
+        b.set(&turned, "animator:rotation_y", Value::Float(180.))
+            .unwrap();
+        let mut scene = AnimEvaluator::new(None)
+            .evaluate(&b.into_stage(), &comp, Time::ZERO)
+            .unwrap();
+        let blur = vec![(1, Value::Float(40.)), (3, Value::Bool(false))];
+        scene.layers[0].effects = vec![instance("ADBE Gaussian Blur 2", blur)];
+        let frame = r.render_frame(&scene, &RenderRequest::full()).unwrap();
+        let image = r.read_rgba8(&frame, OutputAlpha::Straight).unwrap();
+        (0..300)
+            .map(|x| i32::from(image.pixel(x, row)[3]))
+            .collect::<Vec<_>>()
+    };
+    // 20 pixels below, and the same 80 higher.
+    let (below, inside) = (rows(277., 199), rows(197., 119));
+    assert!(inside.iter().max() > Some(&20), "{inside:?}");
+    let far = below.iter().zip(&inside).map(|(a, b)| (a - b).abs()).max();
+    assert!(far <= Some(2), "{far:?}: {below:?}, inside {inside:?}");
+}
+
 /// Motion blur in AE 26.2.1 also covers what animators do to letters: these get wider, 24 fps,
 /// the shutter open for half a frame (`saveFrameToPng`; the same with an effect).
 #[test]

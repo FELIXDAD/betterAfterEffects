@@ -3790,9 +3790,15 @@ impl Builder<'_, '_> {
         if layer.extrusion > 0.0 {
             return Ok(surface);
         }
-        // The characters of Per-character 3D text can be anywhere.
+        // The characters of Per-character 3D text can be anywhere, also around the comp: a
+        // blur brings those in.
         if self.planes(layer).is_some() {
-            return Ok(surface);
+            let around = surface.width().max(surface.height()) as i32 / 4;
+            return Ok(if told {
+                surface
+            } else {
+                surface.inflate(around)
+            });
         }
         if self.changes(layer) {
             let mut ink = IRect::EMPTY;
