@@ -1308,26 +1308,14 @@ fn compile_layer(
     )
     .then(|| Prop::read(v, ty, l::AUDIO_LEVELS, Value::Vec2([0.0; 2])));
 
-    // Only an authored opinion counts here: without one, AE's per-kind default applies.
-    let auto_orient = match v.value(l::AUTO_ORIENT).and_then(Value::as_str) {
-        Some("along_path") => AutoOrient::AlongPath,
-        Some("towards_point_of_interest") => AutoOrient::Towards,
-        Some(_) => AutoOrient::Off,
-        // No opinion: two-node cameras and spot/parallel lights aim at their POI.
-        None => match kind {
-            LayerKind::Camera if setting_str(v, lt, cam::TYPE).as_deref() != Some("one_node") => {
-                AutoOrient::Towards
-            }
-            LayerKind::Light
-                if matches!(
-                    setting_str(v, lt, li::TYPE).as_deref(),
-                    Some("spot") | Some("parallel") | None
-                ) =>
-            {
-                AutoOrient::Towards
-            }
-            _ => AutoOrient::Off,
-        },
+    let said = |attr: &str| v.value(attr).and_then(Value::as_str);
+    // A light that shines all round does not turn, nor what is parented to it.
+    let turns =
+        kind != LayerKind::Light || matches!(said(li::TYPE), None | Some("spot" | "parallel"));
+    let auto_orient = match bae_model::schema::auto_orient(said) {
+        "along_path" => AutoOrient::AlongPath,
+        "towards_point_of_interest" if turns => AutoOrient::Towards,
+        _ => AutoOrient::Off,
     };
 
     let p = |attr: &str, fallback: Value| Prop::read(v, ty, attr, fallback);

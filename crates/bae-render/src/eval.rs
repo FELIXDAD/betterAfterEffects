@@ -1130,7 +1130,7 @@ pub fn layer_facts(stage: &Stage, layer: &PrimPath) -> Option<crate::effect::Lay
         time_remap: on("time_remap_enabled", false),
         null: kind == "null",
         frame_blending: token("frame_blending", "off"),
-        auto_orient: token("auto_orient", "off"),
+        auto_orient: bae_model::schema::auto_orient(|a| view.value(a)?.as_str()).to_owned(),
         quality: token("quality", "best"),
         bicubic: token("sampling", "bilinear") == "bicubic",
         source,

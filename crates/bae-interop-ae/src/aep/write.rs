@@ -71,6 +71,13 @@ pub(super) fn always_continuous(ldta: &[u8]) -> bool {
     matches!(ldta.get(131), Some(3 | 4 | 7))
 }
 
+/// Whether the record `ldta` is of a light as BAE wrote it until 0.2.2: not
+/// turned to its point of interest, as BAE draws it and every new light of AE's
+/// is. AE has every camera and light in 3D (byte 38, bit 2), which BAE left out.
+pub(super) fn light_not_aimed(ldta: &[u8]) -> bool {
+    ldta.get(131) == Some(&1) && ldta[38] & 0b0100_0101 == 0
+}
+
 /// The double at `ldta` byte 152 of every camera AE 26.2.1 writes, whatever
 /// the comp's size.
 const CAMERA_152: f64 = f64::from_bits(0x4059_8306_0c18_3062);
@@ -998,6 +1005,10 @@ impl<'a> Index<'a> {
             // Towards the camera; a camera or light: its point of interest.
             Some("towards_point_of_interest") => ld[38] |= if av { 32 } else { 64 },
             _ => {}
+        }
+        if !av {
+            // In 3D, as every camera and light of AE's.
+            ld[38] |= 4;
         }
         if av {
             ld[37] |= 1;
