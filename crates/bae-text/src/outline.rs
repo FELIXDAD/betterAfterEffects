@@ -228,7 +228,14 @@ pub(crate) fn layout_source(fonts: &mut FontSystem, text: &bae_anim::SourceText<
     // Text on a path (AE: Path Options with a mask chosen).
     if let Some((path, options)) = text.path {
         let justification = &text.doc.paragraph.justification;
-        crate::path::place_on_path(&mut layout, path, options, justification);
+        if text.animators.is_empty() {
+            crate::animator::note_kerning(fonts, text.doc, &mut layout);
+        }
+        let grouping = match text.anchor.grouping {
+            bae_model::AnchorGrouping::Character => text.anchor.alignment.map(|v| v / 100.),
+            _ => [0.; 2],
+        };
+        crate::path::place_on_path(&mut layout, path, options, justification, grouping);
     }
     layout
 }

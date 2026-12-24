@@ -609,7 +609,7 @@ impl Text {
                     first_margin: *first,
                     last_margin: 0.,
                 };
-                bae_text::path::place_on_path(&mut layout, shape, &options, "left");
+                bae_text::path::place_on_path(&mut layout, shape, &options, "left", [0.; 2]);
             }
         }
         Ok(layout)

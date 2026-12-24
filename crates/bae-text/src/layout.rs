@@ -321,6 +321,9 @@ pub struct TextChar {
     pub advance: f64,
     /// The tracking in `advance`.
     pub tracking: f64,
+    /// How far the font's kerning with the next character moves that one, in
+    /// `advance`: worked out for animated text and text on a path.
+    pub kern: f64,
     /// Half the font size and half the height of the font's capitals, at the
     /// vertical scale: AE's unit of Grouping Alignment up and down.
     pub rise: f64,
@@ -2036,6 +2039,7 @@ fn shape_paragraph(
                         origin,
                         advance: f64::from(cluster.advance()),
                         tracking,
+                        kern: 0.,
                         rise,
                         kind,
                     });
