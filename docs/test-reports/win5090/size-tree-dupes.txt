@@ -3,90 +3,90 @@ arrayvec v0.7.8
     [build-dependencies]
     └── vello_shaders v0.12.0
         └── vello v0.12.0
-            ├── bae-text v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-text)
-            │   └── bae v0.1.0 (E:\05_Orca\betterAfterEffect\dev\apps\bae)
-            └── bae-vector v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-vector)
-                ├── bae v0.1.0 (E:\05_Orca\betterAfterEffect\dev\apps\bae)
-                └── bae-text v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-text) (*)
+            ├── bae-text v0.1.0 (<repo>\crates\bae-text)
+            │   └── bae v0.1.0 (<repo>\apps\bae)
+            └── bae-vector v0.1.0 (<repo>\crates\bae-vector)
+                ├── bae v0.1.0 (<repo>\apps\bae)
+                └── bae-text v0.1.0 (<repo>\crates\bae-text) (*)
 
 arrayvec v0.7.8
 ├── blake3 v1.8.7
-│   ├── bae-model v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-model)
-│   │   ├── bae v0.1.0 (E:\05_Orca\betterAfterEffect\dev\apps\bae)
-│   │   ├── bae-agent v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-agent)
-│   │   │   └── bae v0.1.0 (E:\05_Orca\betterAfterEffect\dev\apps\bae)
-│   │   ├── bae-anim v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-anim)
-│   │   │   ├── bae-motion v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-motion)
-│   │   │   │   ├── bae v0.1.0 (E:\05_Orca\betterAfterEffect\dev\apps\bae)
-│   │   │   │   └── bae-ui-motion v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-ui-motion)
-│   │   │   │       └── bae v0.1.0 (E:\05_Orca\betterAfterEffect\dev\apps\bae)
-│   │   │   ├── bae-render v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-render)
-│   │   │   │   ├── bae v0.1.0 (E:\05_Orca\betterAfterEffect\dev\apps\bae)
-│   │   │   │   ├── bae-plugin v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-plugin)
-│   │   │   │   │   └── bae v0.1.0 (E:\05_Orca\betterAfterEffect\dev\apps\bae)
-│   │   │   │   ├── bae-text v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-text) (*)
-│   │   │   │   └── bae-vector v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-vector) (*)
-│   │   │   ├── bae-text v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-text) (*)
-│   │   │   ├── bae-ui-motion v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-ui-motion) (*)
-│   │   │   └── bae-vector v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-vector) (*)
-│   │   ├── bae-media v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-media)
-│   │   │   └── bae-render v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-render) (*)
-│   │   ├── bae-motion v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-motion) (*)
-│   │   ├── bae-package v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-package)
-│   │   │   ├── bae-agent v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-agent) (*)
-│   │   │   └── bae-render v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-render) (*)
-│   │   ├── bae-plugin v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-plugin) (*)
-│   │   ├── bae-render v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-render) (*)
-│   │   ├── bae-sync v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-sync)
-│   │   │   └── bae-agent v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-agent) (*)
-│   │   ├── bae-text v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-text) (*)
-│   │   ├── bae-ui v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-ui)
-│   │   │   ├── bae v0.1.0 (E:\05_Orca\betterAfterEffect\dev\apps\bae)
-│   │   │   └── bae-ui-motion v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-ui-motion) (*)
-│   │   ├── bae-ui-motion v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-ui-motion) (*)
-│   │   └── bae-vector v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-vector) (*)
-│   └── bae-sync v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-sync) (*)
+│   ├── bae-model v0.1.0 (<repo>\crates\bae-model)
+│   │   ├── bae v0.1.0 (<repo>\apps\bae)
+│   │   ├── bae-agent v0.1.0 (<repo>\crates\bae-agent)
+│   │   │   └── bae v0.1.0 (<repo>\apps\bae)
+│   │   ├── bae-anim v0.1.0 (<repo>\crates\bae-anim)
+│   │   │   ├── bae-motion v0.1.0 (<repo>\crates\bae-motion)
+│   │   │   │   ├── bae v0.1.0 (<repo>\apps\bae)
+│   │   │   │   └── bae-ui-motion v0.1.0 (<repo>\crates\bae-ui-motion)
+│   │   │   │       └── bae v0.1.0 (<repo>\apps\bae)
+│   │   │   ├── bae-render v0.1.0 (<repo>\crates\bae-render)
+│   │   │   │   ├── bae v0.1.0 (<repo>\apps\bae)
+│   │   │   │   ├── bae-plugin v0.1.0 (<repo>\crates\bae-plugin)
+│   │   │   │   │   └── bae v0.1.0 (<repo>\apps\bae)
+│   │   │   │   ├── bae-text v0.1.0 (<repo>\crates\bae-text) (*)
+│   │   │   │   └── bae-vector v0.1.0 (<repo>\crates\bae-vector) (*)
+│   │   │   ├── bae-text v0.1.0 (<repo>\crates\bae-text) (*)
+│   │   │   ├── bae-ui-motion v0.1.0 (<repo>\crates\bae-ui-motion) (*)
+│   │   │   └── bae-vector v0.1.0 (<repo>\crates\bae-vector) (*)
+│   │   ├── bae-media v0.1.0 (<repo>\crates\bae-media)
+│   │   │   └── bae-render v0.1.0 (<repo>\crates\bae-render) (*)
+│   │   ├── bae-motion v0.1.0 (<repo>\crates\bae-motion) (*)
+│   │   ├── bae-package v0.1.0 (<repo>\crates\bae-package)
+│   │   │   ├── bae-agent v0.1.0 (<repo>\crates\bae-agent) (*)
+│   │   │   └── bae-render v0.1.0 (<repo>\crates\bae-render) (*)
+│   │   ├── bae-plugin v0.1.0 (<repo>\crates\bae-plugin) (*)
+│   │   ├── bae-render v0.1.0 (<repo>\crates\bae-render) (*)
+│   │   ├── bae-sync v0.1.0 (<repo>\crates\bae-sync)
+│   │   │   └── bae-agent v0.1.0 (<repo>\crates\bae-agent) (*)
+│   │   ├── bae-text v0.1.0 (<repo>\crates\bae-text) (*)
+│   │   ├── bae-ui v0.1.0 (<repo>\crates\bae-ui)
+│   │   │   ├── bae v0.1.0 (<repo>\apps\bae)
+│   │   │   └── bae-ui-motion v0.1.0 (<repo>\crates\bae-ui-motion) (*)
+│   │   ├── bae-ui-motion v0.1.0 (<repo>\crates\bae-ui-motion) (*)
+│   │   └── bae-vector v0.1.0 (<repo>\crates\bae-vector) (*)
+│   └── bae-sync v0.1.0 (<repo>\crates\bae-sync) (*)
 ├── kurbo v0.13.1
-│   ├── bae-text v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-text) (*)
-│   ├── bae-vector v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-vector) (*)
+│   ├── bae-text v0.1.0 (<repo>\crates\bae-text) (*)
+│   ├── bae-vector v0.1.0 (<repo>\crates\bae-vector) (*)
 │   └── peniko v0.6.1
 │       ├── vello v0.12.0 (*)
 │       ├── vello_common v0.1.0
 │       │   └── vello_cpu v0.1.0
-│       │       ├── bae-text v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-text) (*)
-│       │       ├── bae-vector v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-vector) (*)
+│       │       ├── bae-text v0.1.0 (<repo>\crates\bae-text) (*)
+│       │       ├── bae-vector v0.1.0 (<repo>\crates\bae-vector) (*)
 │       │       └── epaint v0.36.2
 │       │           ├── egui v0.36.2
-│       │           │   ├── bae v0.1.0 (E:\05_Orca\betterAfterEffect\dev\apps\bae)
-│       │           │   ├── bae-ui v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-ui) (*)
-│       │           │   ├── bae-ui-motion v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-ui-motion) (*)
+│       │           │   ├── bae v0.1.0 (<repo>\apps\bae)
+│       │           │   ├── bae-ui v0.1.0 (<repo>\crates\bae-ui) (*)
+│       │           │   ├── bae-ui-motion v0.1.0 (<repo>\crates\bae-ui-motion) (*)
 │       │           │   └── egui-winit v0.36.2
-│       │           │       └── bae v0.1.0 (E:\05_Orca\betterAfterEffect\dev\apps\bae)
+│       │           │       └── bae v0.1.0 (<repo>\apps\bae)
 │       │           └── egui-wgpu v0.36.2
-│       │               └── bae v0.1.0 (E:\05_Orca\betterAfterEffect\dev\apps\bae)
+│       │               └── bae v0.1.0 (<repo>\apps\bae)
 │       └── vello_encoding v0.12.0
 │           ├── vello v0.12.0 (*)
 │           └── vello_shaders v0.12.0 (*)
 ├── loro-delta v1.18.0
 │   ├── loro v1.18.0
-│   │   └── bae-model v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-model) (*)
+│   │   └── bae-model v0.1.0 (<repo>\crates\bae-model) (*)
 │   └── loro-internal v1.18.0
 │       └── loro v1.18.0 (*)
 ├── naga v30.0.2
-│   ├── bae-plugin v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-plugin) (*)
+│   ├── bae-plugin v0.1.0 (<repo>\crates\bae-plugin) (*)
 │   ├── wgpu-core v30.0.2
 │   │   └── wgpu v30.0.2
-│   │       ├── bae-gpu v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-gpu)
-│   │       │   ├── bae v0.1.0 (E:\05_Orca\betterAfterEffect\dev\apps\bae)
-│   │       │   ├── bae-media v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-media) (*)
-│   │       │   ├── bae-plugin v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-plugin) (*)
-│   │       │   ├── bae-render v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-render) (*)
-│   │       │   ├── bae-text v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-text) (*)
-│   │       │   └── bae-vector v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-vector) (*)
+│   │       ├── bae-gpu v0.1.0 (<repo>\crates\bae-gpu)
+│   │       │   ├── bae v0.1.0 (<repo>\apps\bae)
+│   │       │   ├── bae-media v0.1.0 (<repo>\crates\bae-media) (*)
+│   │       │   ├── bae-plugin v0.1.0 (<repo>\crates\bae-plugin) (*)
+│   │       │   ├── bae-render v0.1.0 (<repo>\crates\bae-render) (*)
+│   │       │   ├── bae-text v0.1.0 (<repo>\crates\bae-text) (*)
+│   │       │   └── bae-vector v0.1.0 (<repo>\crates\bae-vector) (*)
 │   │       ├── egui-wgpu v0.36.2 (*)
 │   │       └── vello v0.12.0 (*)
 │   ├── wgpu-hal v30.0.2
-│   │   ├── bae-gpu v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-gpu) (*)
+│   │   ├── bae-gpu v0.1.0 (<repo>\crates\bae-gpu) (*)
 │   │   ├── wgpu v30.0.2 (*)
 │   │   ├── wgpu-core v30.0.2 (*)
 │   │   └── wgpu-core-deps-windows-linux-android v30.0.2
@@ -110,23 +110,23 @@ bitflags v2.13.2
 ├── harfrust v0.15.0
 │   └── parley_engine v0.13.0
 │       └── parley v0.13.0
-│           └── bae-text v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-text) (*)
+│           └── bae-text v0.1.0 (<repo>\crates\bae-text) (*)
 ├── keyboard-types v0.8.3
 │   └── muda v0.21.2
-│       └── bae v0.1.0 (E:\05_Orca\betterAfterEffect\dev\apps\bae)
+│       └── bae v0.1.0 (<repo>\apps\bae)
 ├── naga v30.0.2 (*)
 ├── png v0.18.1
-│   ├── bae-agent v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-agent) (*)
-│   ├── bae-media v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-media) (*)
-│   ├── bae-render v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-render) (*)
+│   ├── bae-agent v0.1.0 (<repo>\crates\bae-agent) (*)
+│   ├── bae-media v0.1.0 (<repo>\crates\bae-media) (*)
+│   ├── bae-render v0.1.0 (<repo>\crates\bae-render) (*)
 │   ├── image v0.25.10
 │   │   ├── arboard v3.7.0
 │   │   │   └── egui-winit v0.36.2 (*)
-│   │   └── bae-media v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-media) (*)
+│   │   └── bae-media v0.1.0 (<repo>\crates\bae-media) (*)
 │   └── vello v0.12.0 (*)
 ├── symphonia-core v0.6.1
 │   ├── symphonia v0.6.1
-│   │   └── bae-media v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-media) (*)
+│   │   └── bae-media v0.1.0 (<repo>\crates\bae-media) (*)
 │   ├── symphonia-bundle-flac v0.6.1
 │   │   └── symphonia v0.6.1 (*)
 │   ├── symphonia-bundle-mp3 v0.6.1
@@ -153,13 +153,13 @@ bitflags v2.13.2
 ├── wgpu-core v30.0.2 (*)
 ├── wgpu-hal v30.0.2 (*)
 ├── wgpu-types v30.0.2
-│   ├── bae-gpu v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-gpu) (*)
+│   ├── bae-gpu v0.1.0 (<repo>\crates\bae-gpu) (*)
 │   ├── wgpu v30.0.2 (*)
 │   ├── wgpu-core v30.0.2 (*)
 │   ├── wgpu-hal v30.0.2 (*)
 │   └── wgpu-naga-bridge v30.0.2 (*)
 └── winit v0.30.13
-    ├── bae v0.1.0 (E:\05_Orca\betterAfterEffect\dev\apps\bae)
+    ├── bae v0.1.0 (<repo>\apps\bae)
     └── egui-winit v0.36.2 (*)
 
 constant_time_eq v0.4.2
@@ -167,8 +167,8 @@ constant_time_eq v0.4.2
 
 constant_time_eq v0.6.1
 └── zip v9.8.0
-    ├── bae-model v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-model) (*)
-    └── bae-package v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-package) (*)
+    ├── bae-model v0.1.0 (<repo>\crates\bae-model) (*)
+    └── bae-package v0.1.0 (<repo>\crates\bae-package) (*)
 
 enum-as-inner v0.5.1 (proc-macro)
 └── loro-delta v1.18.0 (*)
@@ -205,17 +205,17 @@ getrandom v0.4.3
 ├── uuid v1.29.3
 │   ├── accesskit v0.24.1
 │   │   └── egui v0.36.2 (*)
-│   └── bae-sync v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-sync) (*)
+│   └── bae-sync v0.1.0 (<repo>\crates\bae-sync) (*)
 └── zip v9.8.0 (*)
 
 half v2.7.1
-├── bae-media v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-media) (*)
-├── bae-render v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-render) (*)
+├── bae-media v0.1.0 (<repo>\crates\bae-media) (*)
+├── bae-render v0.1.0 (<repo>\crates\bae-render) (*)
 ├── exr v1.74.3
-│   └── bae-media v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-media) (*)
+│   └── bae-media v0.1.0 (<repo>\crates\bae-media) (*)
 ├── naga v30.0.2 (*)
 └── tiff v0.11.3
-    └── bae-media v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-media) (*)
+    └── bae-media v0.1.0 (<repo>\crates\bae-media) (*)
 
 half v2.7.1
 └── naga v30.0.2 (*)
@@ -248,25 +248,25 @@ hashbrown v0.16.1
 
 hashbrown v0.17.1
 ├── fontique v0.13.0
-│   ├── bae-text v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-text) (*)
+│   ├── bae-text v0.1.0 (<repo>\crates\bae-text) (*)
 │   ├── parley v0.13.0 (*)
 │   └── parley_engine v0.13.0 (*)
 ├── indexmap v2.14.2
-│   ├── bae-app v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-app)
-│   │   ├── bae v0.1.0 (E:\05_Orca\betterAfterEffect\dev\apps\bae)
-│   │   ├── bae-gpu v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-gpu) (*)
-│   │   ├── bae-media v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-media) (*)
-│   │   ├── bae-motion v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-motion) (*)
-│   │   ├── bae-platform v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-platform)
-│   │   │   ├── bae v0.1.0 (E:\05_Orca\betterAfterEffect\dev\apps\bae)
-│   │   │   ├── bae-gpu v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-gpu) (*)
-│   │   │   ├── bae-plugin v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-plugin) (*)
-│   │   │   └── bae-render v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-render) (*)
-│   │   ├── bae-plugin v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-plugin) (*)
-│   │   ├── bae-render v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-render) (*)
-│   │   ├── bae-ui v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-ui) (*)
-│   │   └── bae-ui-motion v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-ui-motion) (*)
-│   ├── bae-model v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-model) (*)
+│   ├── bae-app v0.1.0 (<repo>\crates\bae-app)
+│   │   ├── bae v0.1.0 (<repo>\apps\bae)
+│   │   ├── bae-gpu v0.1.0 (<repo>\crates\bae-gpu) (*)
+│   │   ├── bae-media v0.1.0 (<repo>\crates\bae-media) (*)
+│   │   ├── bae-motion v0.1.0 (<repo>\crates\bae-motion) (*)
+│   │   ├── bae-platform v0.1.0 (<repo>\crates\bae-platform)
+│   │   │   ├── bae v0.1.0 (<repo>\apps\bae)
+│   │   │   ├── bae-gpu v0.1.0 (<repo>\crates\bae-gpu) (*)
+│   │   │   ├── bae-plugin v0.1.0 (<repo>\crates\bae-plugin) (*)
+│   │   │   └── bae-render v0.1.0 (<repo>\crates\bae-render) (*)
+│   │   ├── bae-plugin v0.1.0 (<repo>\crates\bae-plugin) (*)
+│   │   ├── bae-render v0.1.0 (<repo>\crates\bae-render) (*)
+│   │   ├── bae-ui v0.1.0 (<repo>\crates\bae-ui) (*)
+│   │   └── bae-ui-motion v0.1.0 (<repo>\crates\bae-ui-motion) (*)
+│   ├── bae-model v0.1.0 (<repo>\crates\bae-model) (*)
 │   ├── naga v30.0.2 (*)
 │   ├── naga-types v30.0.2
 │   │   ├── naga v30.0.2 (*)
@@ -281,7 +281,7 @@ hashbrown v0.17.1
 ├── parley_engine v0.13.0 (*)
 ├── rquickjs-core v0.14.0
 │   └── rquickjs v0.14.0
-│       └── bae-anim v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-anim) (*)
+│       └── bae-anim v0.1.0 (<repo>\crates\bae-anim) (*)
 ├── vello_cpu v0.1.0 (*)
 ├── wgpu v30.0.2 (*)
 ├── wgpu-core v30.0.2 (*)
@@ -345,7 +345,7 @@ log v0.4.35
 ├── symphonia-metadata v0.6.1 (*)
 ├── tracing-log v0.2.0
 │   └── tracing-subscriber v0.3.23
-│       └── bae-platform v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-platform) (*)
+│       └── bae-platform v0.1.0 (<repo>\crates\bae-platform) (*)
 ├── vello v0.12.0 (*)
 ├── vello_common v0.1.0 (*)
 ├── webbrowser v1.2.7
@@ -428,7 +428,7 @@ read-fonts v0.46.0
 ├── fontique v0.13.0 (*)
 ├── harfrust v0.15.0 (*)
 └── skrifa v0.49.0
-    ├── bae-text v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-text) (*)
+    ├── bae-text v0.1.0 (<repo>\crates\bae-text) (*)
     ├── parley_engine v0.13.0 (*)
     ├── vello v0.12.0 (*)
     └── vello_encoding v0.12.0 (*)
@@ -441,12 +441,12 @@ rustc-hash v1.1.0
 └── wgpu-core v30.0.2 (*)
 
 rustc-hash v2.1.3
-├── bae-model v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-model) (*)
-├── bae-plugin v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-plugin) (*)
-├── bae-render v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-render) (*)
-├── bae-sync v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-sync) (*)
-├── bae-text v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-text) (*)
-├── bae-vector v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-vector) (*)
+├── bae-model v0.1.0 (<repo>\crates\bae-model) (*)
+├── bae-plugin v0.1.0 (<repo>\crates\bae-plugin) (*)
+├── bae-render v0.1.0 (<repo>\crates\bae-render) (*)
+├── bae-sync v0.1.0 (<repo>\crates\bae-sync) (*)
+├── bae-text v0.1.0 (<repo>\crates\bae-text) (*)
+├── bae-vector v0.1.0 (<repo>\crates\bae-vector) (*)
 ├── generic-btree v0.10.8 (*)
 ├── loro v1.18.0 (*)
 ├── loro-common v1.18.0 (*)
@@ -484,14 +484,14 @@ syn v2.0.119
 │       └── serde_columnar v0.3.14 (*)
 ├── tracing-attributes v0.1.31 (proc-macro)
 │   └── tracing v0.1.44
-│       ├── bae v0.1.0 (E:\05_Orca\betterAfterEffect\dev\apps\bae)
-│       ├── bae-agent v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-agent) (*)
-│       ├── bae-gpu v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-gpu) (*)
-│       ├── bae-media v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-media) (*)
-│       ├── bae-platform v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-platform) (*)
-│       ├── bae-plugin v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-plugin) (*)
-│       ├── bae-render v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-render) (*)
-│       ├── bae-vector v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-vector) (*)
+│       ├── bae v0.1.0 (<repo>\apps\bae)
+│       ├── bae-agent v0.1.0 (<repo>\crates\bae-agent) (*)
+│       ├── bae-gpu v0.1.0 (<repo>\crates\bae-gpu) (*)
+│       ├── bae-media v0.1.0 (<repo>\crates\bae-media) (*)
+│       ├── bae-platform v0.1.0 (<repo>\crates\bae-platform) (*)
+│       ├── bae-plugin v0.1.0 (<repo>\crates\bae-plugin) (*)
+│       ├── bae-render v0.1.0 (<repo>\crates\bae-render) (*)
+│       ├── bae-vector v0.1.0 (<repo>\crates\bae-vector) (*)
 │       ├── loro v1.18.0 (*)
 │       ├── loro-internal v1.18.0 (*)
 │       ├── loro-kv-store v1.18.0 (*)
@@ -501,7 +501,7 @@ syn v2.0.119
 │       ├── fontique v0.13.0 (*)
 │       ├── wgpu-hal v30.0.2 (*)
 │       ├── windows v0.62.2
-│       │   ├── bae-gpu v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-gpu) (*)
+│       │   ├── bae-gpu v0.1.0 (<repo>\crates\bae-gpu) (*)
 │       │   ├── fontique v0.13.0 (*)
 │       │   ├── gpu-allocator v0.28.0 (*)
 │       │   └── wgpu-hal v30.0.2 (*)
@@ -527,8 +527,8 @@ syn v2.0.119
 syn v3.0.10
 ├── bytemuck_derive v1.12.1 (proc-macro)
 │   └── bytemuck v1.25.2
-│       ├── bae-media v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-media) (*)
-│       ├── bae-render v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-render) (*)
+│       ├── bae-media v0.1.0 (<repo>\crates\bae-media) (*)
+│       ├── bae-render v0.1.0 (<repo>\crates\bae-render) (*)
 │       ├── color v0.3.3
 │       │   └── peniko v0.6.1 (*)
 │       ├── ecolor v0.36.2
@@ -608,28 +608,28 @@ syn v3.0.10
 ├── ref-cast-impl v1.0.27 (proc-macro)
 │   └── ref-cast v1.0.27
 │       └── schemars v1.2.3
-│           ├── bae-agent v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-agent) (*)
-│           ├── bae-model v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-model) (*)
-│           ├── bae-motion v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-motion) (*)
-│           ├── bae-package v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-package) (*)
-│           └── bae-sync v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-sync) (*)
+│           ├── bae-agent v0.1.0 (<repo>\crates\bae-agent) (*)
+│           ├── bae-model v0.1.0 (<repo>\crates\bae-model) (*)
+│           ├── bae-motion v0.1.0 (<repo>\crates\bae-motion) (*)
+│           ├── bae-package v0.1.0 (<repo>\crates\bae-package) (*)
+│           └── bae-sync v0.1.0 (<repo>\crates\bae-sync) (*)
 ├── schemars_derive v1.2.3 (proc-macro)
 │   └── schemars v1.2.3 (*)
 ├── serde_derive v1.0.229 (proc-macro)
 │   └── serde v1.0.229
-│       ├── bae v0.1.0 (E:\05_Orca\betterAfterEffect\dev\apps\bae)
-│       ├── bae-agent v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-agent) (*)
-│       ├── bae-anim v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-anim) (*)
-│       ├── bae-gpu v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-gpu) (*)
-│       ├── bae-media v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-media) (*)
-│       ├── bae-model v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-model) (*)
-│       ├── bae-motion v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-motion) (*)
-│       ├── bae-package v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-package) (*)
-│       ├── bae-platform v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-platform) (*)
-│       ├── bae-plugin v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-plugin) (*)
-│       ├── bae-sync v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-sync) (*)
-│       ├── bae-ui v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-ui) (*)
-│       ├── bae-ui-motion v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-ui-motion) (*)
+│       ├── bae v0.1.0 (<repo>\apps\bae)
+│       ├── bae-agent v0.1.0 (<repo>\crates\bae-agent) (*)
+│       ├── bae-anim v0.1.0 (<repo>\crates\bae-anim) (*)
+│       ├── bae-gpu v0.1.0 (<repo>\crates\bae-gpu) (*)
+│       ├── bae-media v0.1.0 (<repo>\crates\bae-media) (*)
+│       ├── bae-model v0.1.0 (<repo>\crates\bae-model) (*)
+│       ├── bae-motion v0.1.0 (<repo>\crates\bae-motion) (*)
+│       ├── bae-package v0.1.0 (<repo>\crates\bae-package) (*)
+│       ├── bae-platform v0.1.0 (<repo>\crates\bae-platform) (*)
+│       ├── bae-plugin v0.1.0 (<repo>\crates\bae-plugin) (*)
+│       ├── bae-sync v0.1.0 (<repo>\crates\bae-sync) (*)
+│       ├── bae-ui v0.1.0 (<repo>\crates\bae-ui) (*)
+│       ├── bae-ui-motion v0.1.0 (<repo>\crates\bae-ui-motion) (*)
 │       ├── heapless v0.7.17 (*)
 │       ├── loro-common v1.18.0 (*)
 │       ├── loro-internal v1.18.0 (*)
@@ -654,14 +654,14 @@ syn v3.0.10
 │       │   ├── loro-rle v1.6.0 (*)
 │       │   ├── parking_lot_core v0.9.12
 │       │   │   └── parking_lot v0.12.5
-│       │   │       ├── bae-agent v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-agent) (*)
-│       │   │       ├── bae-app v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-app) (*)
-│       │   │       ├── bae-gpu v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-gpu) (*)
-│       │   │       ├── bae-media v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-media) (*)
-│       │   │       ├── bae-plugin v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-plugin) (*)
-│       │   │       ├── bae-render v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-render) (*)
-│       │   │       ├── bae-text v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-text) (*)
-│       │   │       ├── bae-vector v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-vector) (*)
+│       │   │       ├── bae-agent v0.1.0 (<repo>\crates\bae-agent) (*)
+│       │   │       ├── bae-app v0.1.0 (<repo>\crates\bae-app) (*)
+│       │   │       ├── bae-gpu v0.1.0 (<repo>\crates\bae-gpu) (*)
+│       │   │       ├── bae-media v0.1.0 (<repo>\crates\bae-media) (*)
+│       │   │       ├── bae-plugin v0.1.0 (<repo>\crates\bae-plugin) (*)
+│       │   │       ├── bae-render v0.1.0 (<repo>\crates\bae-render) (*)
+│       │   │       ├── bae-text v0.1.0 (<repo>\crates\bae-text) (*)
+│       │   │       ├── bae-vector v0.1.0 (<repo>\crates\bae-vector) (*)
 │       │   │       ├── epaint v0.36.2 (*)
 │       │   │       ├── futures-intrusive v0.5.0
 │       │   │       │   └── vello v0.12.0 (*)
@@ -720,18 +720,18 @@ syn v3.0.10
 │   │   [build-dependencies]
 │   │   └── vello_shaders v0.12.0 (*)
 │   └── thiserror v2.0.21
-│       ├── bae-agent v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-agent) (*)
-│       ├── bae-anim v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-anim) (*)
-│       ├── bae-app v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-app) (*)
-│       ├── bae-gpu v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-gpu) (*)
-│       ├── bae-media v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-media) (*)
-│       ├── bae-model v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-model) (*)
-│       ├── bae-package v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-package) (*)
-│       ├── bae-platform v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-platform) (*)
-│       ├── bae-plugin v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-plugin) (*)
-│       ├── bae-render v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-render) (*)
-│       ├── bae-sync v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-sync) (*)
-│       ├── bae-ui v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-ui) (*)
+│       ├── bae-agent v0.1.0 (<repo>\crates\bae-agent) (*)
+│       ├── bae-anim v0.1.0 (<repo>\crates\bae-anim) (*)
+│       ├── bae-app v0.1.0 (<repo>\crates\bae-app) (*)
+│       ├── bae-gpu v0.1.0 (<repo>\crates\bae-gpu) (*)
+│       ├── bae-media v0.1.0 (<repo>\crates\bae-media) (*)
+│       ├── bae-model v0.1.0 (<repo>\crates\bae-model) (*)
+│       ├── bae-package v0.1.0 (<repo>\crates\bae-package) (*)
+│       ├── bae-platform v0.1.0 (<repo>\crates\bae-platform) (*)
+│       ├── bae-plugin v0.1.0 (<repo>\crates\bae-plugin) (*)
+│       ├── bae-render v0.1.0 (<repo>\crates\bae-render) (*)
+│       ├── bae-sync v0.1.0 (<repo>\crates\bae-sync) (*)
+│       ├── bae-ui v0.1.0 (<repo>\crates\bae-ui) (*)
 │       ├── cobs v0.3.0
 │       │   └── postcard v1.1.3 (*)
 │       ├── egui-wgpu v0.36.2 (*)
@@ -766,17 +766,17 @@ windows-sys v0.61.2
 │   └── anstream v1.0.0
 │       └── clap_builder v4.6.7
 │           └── clap v4.6.8
-│               ├── bae v0.1.0 (E:\05_Orca\betterAfterEffect\dev\apps\bae)
-│               ├── bae-platform v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-platform) (*)
-│               ├── bae-plugin v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-plugin) (*)
-│               └── bae-render v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-render) (*)
+│               ├── bae v0.1.0 (<repo>\apps\bae)
+│               ├── bae-platform v0.1.0 (<repo>\crates\bae-platform) (*)
+│               ├── bae-plugin v0.1.0 (<repo>\crates\bae-plugin) (*)
+│               └── bae-render v0.1.0 (<repo>\crates\bae-render) (*)
 ├── anstyle-wincon v3.0.11
 │   └── anstream v1.0.0 (*)
 ├── arboard v3.7.0 (*)
-├── bae-platform v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-platform) (*)
+├── bae-platform v0.1.0 (<repo>\crates\bae-platform) (*)
 ├── dirs-sys v0.5.0
 │   └── directories v6.0.0
-│       └── bae-platform v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-platform) (*)
+│       └── bae-platform v0.1.0 (<repo>\crates\bae-platform) (*)
 ├── muda v0.21.2 (*)
 ├── nu-ansi-term v0.50.3
 │   └── tracing-subscriber v0.3.23 (*)

@@ -44,7 +44,7 @@ GUI J/K（`mcp-shots/111-Home.png` / `112-K.png` / `113-J.png`）：
 | 检查 | 结果 |
 |---|---|
 | Ctrl+M 入队 | 通过（Comp 1 Queued，Format PNG，Frames 0–299） |
-| Output To 已填 | `C:\Users\king\Movies\Comp 1\Comp 1_…` |
+| Output To 已填 | `C:\Users\<user>\Movies\Comp 1\Comp 1_…` |
 | Render 非灰 | 通过（`add_enabled` 可点外观） |
 | Tab 焦点 | 通过：Render 出现白框焦点环（`c-tab3/01-rq-left.png`、`c-fin/tab-on-render-left.png`） |
 | Enter / Space | **不触发**渲染（egui Button 键盘激活未通） |
