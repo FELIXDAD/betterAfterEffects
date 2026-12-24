@@ -11,6 +11,24 @@
 
 实验次序为 A、B 交替三对，均用新设置目录。窗口时间从创建进程前到首次找到该进程树里宽度超过 500 的可见窗口。1 秒后相加各进程工作集，可能重复计算共享页。这里没有测首次可交互、预览、导出或峰值内存。另用原配套的 PDB 和现有符号化工具定位一次受控的崩溃。Microsoft Defender 需在测试机上实际可用，扫描、威胁记录或文件检查缺少一项就不能确认通过。
 
+### Windows 结果
+
+[第二次作业](https://github.com/FELIXDAD/betterAfterEffects/actions/runs/51657416760)将两个目录都放在支持 LZX 的系统卷。系统报告主体 52,290,048 B，压缩存储 24,072,192 B，压缩前后 SHA-256 相同。下表磁盘列逐文件相加 `GetCompressedFileSizeW` 返回值，不含目录、簇尾碎片等文件系统开销。ZIP 列用同一份 Python 打包程序把两棵目录重新打包，不能与发布 ZIP 混算。
+
+|方式|目录逻辑字节|磁盘列字节|重打 ZIP 字节|程序展开缓存|
+|---|---:|---:|---:|---:|
+|直接运行|64,569,691|64,569,691|28,665,134|0|
+|启动器和系统 LZX|64,684,891|36,467,035|28,742,003|0|
+
+|项目|原版三次|启动器三次|原版中位|启动器中位|变化|
+|---|---|---|---:|---:|---:|
+|窗口 ms|1288.67 / 418.76 / 304.13|614.10 / 370.85 / 309.75|418.76|370.85|−11.44%|
+|一秒后进程树工作集 B|162320384 / 144097280 / 162955264|149078016 / 165978112 / 165748736|162,320,384|165,748,736|+2.11%|
+
+窗口波动较大。末轮启动器比直接运行多 5.62 ms。额外进程的工作集连同主体超过门槛，逻辑大小还增加 115,200 B。即使系统卷上少占 28,102,656 B，也不符合要求。淘汰。
+
+该作业在启用的 Microsoft Defender 上扫描整个候选目录，检查了返回值、检测记录和两个程序是否仍在，未报威胁。引擎 1.1.26110.6，签名库 1.465.81.0。此结果只覆盖该机器该次扫描。受控的 `BAE_DEBUG_PANIC=ui` 生成了主体的崩溃记录，用配套 PDB 可定位故障点。没有改变主体或引入自定义可执行内存。
+
 - [系统文件压缩选项](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/compact)
 - [Windows 进程参数及句柄](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw)
 - [Defender 扫描的返回状态](https://learn.microsoft.com/en-us/defender-endpoint/command-line-arguments-microsoft-defender-antivirus)
