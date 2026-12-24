@@ -2057,7 +2057,7 @@ impl AexEffect {
                 facts: l.facts.as_deref().map(|f| layer_facts(layers, l, f)),
                 tree: l.tree.as_deref().map(|t| {
                     let kind = l.facts.as_deref().map_or("", |f| f.kind.as_str());
-                    crate::tree::stream_tree(kind, t)
+                    Arc::new(crate::tree::stream_tree(kind, t))
                 }),
                 text_outlines: l
                     .text_outlines

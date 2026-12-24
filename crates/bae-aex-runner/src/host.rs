@@ -42,6 +42,7 @@ pub(crate) mod dialog;
 pub(crate) mod events;
 mod kept;
 pub(crate) mod keys;
+pub(crate) mod tree;
 pub use keys::receive_keys;
 mod sound;
 mod times;
@@ -1268,13 +1269,19 @@ pub(crate) struct CompSlot {
     pub(crate) keys: Option<std::sync::Arc<keys::Keyed>>,
     /// What BAE said it is besides its pixels.
     pub(crate) facts: Option<bae_aex_host::ipc::LayerFacts>,
-    /// Its property tree, flattened (the root first; empty when BAE sent
-    /// none).
-    pub(crate) tree: Vec<TreeEntry>,
+    /// Its property tree.
+    pub(crate) tree: tree::Tree,
     /// A text layer's character contours (sent with the tree).
     pub(crate) text_outlines: Vec<MaskPath>,
     /// The comp it shows (sent with the tree), whose AEGP handle this is.
     pub(crate) nested: Option<Box<NestedSlots>>,
+}
+
+impl CompSlot {
+    /// Its property tree, the layer itself first; empty when BAE sent none.
+    pub(crate) fn entries(&self) -> &[tree::TreeEntry] {
+        self.tree.entries(self.when.layer.kind, &self.streams)
+    }
 }
 
 /// A comp in the effect's comp and its layers.
@@ -1311,43 +1318,6 @@ fn find_nested<'a>(
             find_nested(&n.layers, is)
         }
     })
-}
-
-/// A node of a layer's property tree: the node (its members left out),
-/// its group's index and its members' indices in the flattened tree.
-pub(crate) struct TreeEntry {
-    pub(crate) node: bae_aex_host::ipc::StreamNode,
-    pub(crate) parent: Option<u32>,
-    pub(crate) children: Vec<u32>,
-}
-
-/// `root` and everything under it, the root first.
-fn flatten(root: &bae_aex_host::ipc::StreamNode) -> Vec<TreeEntry> {
-    fn add(
-        out: &mut Vec<TreeEntry>,
-        node: &bae_aex_host::ipc::StreamNode,
-        parent: Option<u32>,
-    ) -> u32 {
-        let at = out.len() as u32;
-        out.push(TreeEntry {
-            node: bae_aex_host::ipc::StreamNode {
-                children: Vec::new(),
-                ..node.clone()
-            },
-            parent,
-            children: Vec::new(),
-        });
-        let children = node
-            .children
-            .iter()
-            .map(|c| add(out, c, Some(at)))
-            .collect();
-        out[at as usize].children = children;
-        at
-    }
-    let mut out = Vec::new();
-    add(&mut out, root, None);
-    out
 }
 
 /// An effect of a layer by its place in the stack (AEGP_GetLayerEffectByIndex).
@@ -1395,7 +1365,7 @@ fn comp_slot_at(frame: &When, comp_seconds: f64, layer: &CompLayer) -> CompSlot 
         streams: layer.streams.clone(),
         keys: layer.keys.as_ref().and_then(keys::keyed),
         facts: layer.facts.clone(),
-        tree: layer.tree.as_ref().map(flatten).unwrap_or_default(),
+        tree: tree::Tree::of(layer),
         text_outlines: layer.text_outlines.clone(),
         nested: layer.nested.as_ref().map(|n| {
             Box::new(NestedSlots {
