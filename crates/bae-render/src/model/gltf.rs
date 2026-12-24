@@ -22,7 +22,7 @@ pub(super) fn load(path: &Path) -> Result<Model, String> {
     } else {
         (bytes.as_slice(), None)
     };
-    let doc: Json = serde_json::from_slice(json).map_err(|e| format!("glTF: {e}"))?;
+    let doc: Json = bae_model::read_json(json).map_err(|e| format!("glTF: {e}"))?;
     compression(&doc).map_err(|codec| format!("glTF: unsupported compression: {codec}"))?;
     let reader = Reader::new(&doc, dir, bin)?;
     reader.model()
@@ -79,7 +79,7 @@ pub(super) fn probe(path: &Path) -> Result<Option<[[f32; 3]; 2]>, &'static str> 
     } else {
         &bytes
     };
-    let Ok(doc) = serde_json::from_slice(json) else {
+    let Ok(doc) = bae_model::read_json(json) else {
         return Ok(None);
     };
     compression(&doc)?;

@@ -161,6 +161,13 @@ impl Seek for Front {
 /// The zip of a project file.
 pub type ProjectZip = ZipArchive<BufReader<Front>>;
 
+/// `file`, any zip, read as a project's is: what reads a zip is in the executable once for
+/// each kind of file it reads from.
+pub fn open_zip(file: fs::File) -> Result<ProjectZip, ZipError> {
+    let len = file.metadata()?.len();
+    ZipArchive::new(BufReader::new(Front::new(file, len)))
+}
+
 /// The last whole save in a file.
 #[derive(Debug)]
 pub(super) struct Found {
@@ -232,7 +239,7 @@ fn open_once(
     }
     // Another program's: whatever a zip reader makes of it.
     Ok(Found {
-        zip: ZipArchive::new(BufReader::new(Front::new(file.try_clone()?, len)))?,
+        zip: open_zip(file.try_clone()?)?,
         end: len,
         torn: false,
     })

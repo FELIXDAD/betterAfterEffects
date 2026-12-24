@@ -259,7 +259,7 @@ pub(crate) fn create_private(path: &Path) -> io::Result<std::fs::File> {
 /// Read the endpoint file of a running BAE.
 pub fn read_endpoint_file(state_dir: &Path) -> io::Result<EndpointFile> {
     let bytes = std::fs::read(state_dir.join(ENDPOINT_FILE))?;
-    serde_json::from_slice(&bytes).map_err(io::Error::other)
+    bae_model::read_json(&bytes).map_err(io::Error::other)
 }
 
 #[cfg(windows)]

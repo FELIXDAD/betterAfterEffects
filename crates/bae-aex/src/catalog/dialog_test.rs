@@ -110,6 +110,7 @@ fn every_installed_plugin_draws() {
         let def = fx.ok_or("not registered")?.def().clone();
         let plugin = dialog::registered(&def).ok_or("not a plug-in's")?;
         let over = Over {
+            window: drawn::Window::Comp,
             to_comp: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
             middle: [160.0, 90.0],
             to_frame: [2.0, 0.0, 0.0, 2.0, 0.0, 0.0],
@@ -254,7 +255,7 @@ fn installed_plugin_answers_a_change() {
 /// The controls and the handles the plug-in draws itself: each as it draws it first, then after
 /// each step of `BAE_AEX_OWN_STEPS` ("c10,20 d30,20 l30,20": a click, a drag, its
 /// end; "2…": a double-click), as `BAE_AEX_OWN_OUT`-parameter-step.json. A
-/// colour it asks for is red.
+/// colour it asks for is red. `BAE_AEX_OWN_OVER` (JSON): how the panel shows the layer.
 #[test]
 #[ignore = "asks the installed effect"]
 fn installed_plugin_draws_its_controls() {
@@ -280,9 +281,14 @@ fn installed_plugin_draws_its_controls() {
     });
     // Then its handles over the picture: a composition of 320 by 180 at 200 %.
     let over = drawn::Over {
+        window: drawn::Window::Comp,
         to_comp: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
         middle: [160.0, 90.0],
         to_frame: [2.0, 0.0, 0.0, 2.0, 0.0, 0.0],
+    };
+    let over = match std::env::var("BAE_AEX_OWN_OVER") {
+        Ok(other) => serde_json::from_str(&other).unwrap(),
+        Err(_) => over,
     };
     let mut handles = def.params[0].clone();
     handles.id = drawn::HANDLES;
@@ -311,7 +317,7 @@ fn installed_plugin_draws_its_controls() {
                 "c" => (UiEventKind::Click, at, 1),
                 "2" => (UiEventKind::Click, at, 2),
                 "h" => (UiEventKind::Hover, at, 0),
-                // The layer is somewhere else.
+                // The layer is somewhere else, by so much.
                 "m" => (UiEventKind::Draw, at, 0),
                 "d" => (UiEventKind::Drag { last: false }, at, 1),
                 _ => (UiEventKind::Drag { last: true }, at, 1),
@@ -322,7 +328,8 @@ fn installed_plugin_draws_its_controls() {
                 if kind == UiEventKind::Draw {
                     moved = point.map(f64::from);
                 }
-                [over.to_comp[2][0], over.to_comp[2][1]] = moved;
+                over.to_comp[2][0] += moved[0];
+                over.to_comp[2][1] += moved[1];
                 over
             });
             let event = UiEvent {

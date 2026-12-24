@@ -254,6 +254,8 @@ pub enum EffectFlag {
     PixelIndependent,
     /// The alpha stays as it is, whatever the parameters.
     KeepsAlpha,
+    /// An alpha of 1 stays 1, whatever the parameters. Others may change.
+    KeepsOpaque,
     /// Result may exceed the input extent.
     ExpandsBuffer,
     /// Result may be smaller than the input.
@@ -934,6 +936,46 @@ pub struct OtherDecl {
     pub rest: toml::Table,
 }
 
+/// Where in `text` the value of `key` is (`a.b`, in any of the tables of an array), or the key
+/// in it that `message` calls unknown. `None` if there are several.
+fn place(text: &str, key: &str, message: &str) -> Option<usize> {
+    use toml::de::{DeTable, DeValue};
+    fn find(table: &DeTable<'_>, keys: &[&str], unknown: Option<&str>, found: &mut Vec<usize>) {
+        let [first, rest @ ..] = keys else {
+            let mut own = table.iter().filter(|(k, _)| unknown == Some(k.get_ref()));
+            return found.extend(own.next().map(|(k, _)| k.span().start));
+        };
+        for (_, value) in table.iter().filter(|(k, _)| k.get_ref() == first) {
+            match value.get_ref() {
+                _ if rest.is_empty() && unknown.is_none() => found.push(value.span().start),
+                DeValue::Table(t) => find(t, rest, unknown, found),
+                DeValue::Array(items) => {
+                    for item in items.iter() {
+                        if let DeValue::Table(t) = item.get_ref() {
+                            find(t, rest, unknown, found);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let unknown = message.strip_prefix("unknown field `");
+    let unknown = unknown.and_then(|rest| rest.split('`').next());
+    let keys: Vec<_> = key.split('.').filter(|k| !k.is_empty()).collect();
+    let mut found = Vec::new();
+    find(
+        DeTable::parse(text).ok()?.get_ref(),
+        &keys,
+        unknown,
+        &mut found,
+    );
+    match found[..] {
+        [at] => Some(at),
+        _ => None,
+    }
+}
+
 /// Error returned when a manifest is not valid TOML or does not match the schema.
 #[derive(Clone, Debug, thiserror::Error)]
 #[error("{0}")]
@@ -941,15 +983,30 @@ pub struct ManifestError(pub Diagnostic);
 
 impl PluginManifest {
     /// Parses a manifest. Syntax errors, wrong value types and unknown keys are
-    /// reported with line and column.
+    /// reported with line and column (the latter two only with the key they are at when that
+    /// is at several places).
     pub fn parse(text: &str) -> Result<Self, ManifestError> {
-        toml::from_str::<PluginManifest>(text).map_err(|e| {
-            let mut d = Diagnostic::error(MANIFEST_FILE, e.message().trim().to_owned());
-            if let Some(span) = e.span() {
-                let (line, column) = line_col(text, span.start);
+        let error = |message: &str, at: Option<usize>| {
+            let mut d = Diagnostic::error(MANIFEST_FILE, message.trim().to_owned());
+            if let Some(at) = at {
+                let (line, column) = line_col(text, at);
                 d = d.at(line, column);
             }
             ManifestError(d)
+        };
+        // (By way of a table: reading each type here from the text itself takes several
+        // times as much of the executable.)
+        let table = toml::from_str::<toml::Table>(text)
+            .map_err(|e| error(e.message(), e.span().map(|span| span.start)))?;
+        table.try_into().map_err(|e: toml::de::Error| {
+            // (All that says where is the end of its text: "in `the.key`".)
+            let all = e.to_string();
+            let key = (all.trim_end().rsplit_once("\nin `")).map_or("", |(_, key)| key);
+            let key = key.trim_end_matches('`');
+            match place(text, key, e.message()) {
+                None if !key.is_empty() => error(&format!("{}: {}", key, e.message().trim()), None),
+                at => error(e.message(), at),
+            }
         })
     }
 
