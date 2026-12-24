@@ -143,6 +143,7 @@ impl MediaSource for SlowSource {
             [video.width, video.height].map(|n| n.div_ceil(u32::from(request.downscale.max(1))));
         Ok(GpuFrame {
             channels: None,
+            part: None,
             ink: None,
             texture: gpu.create_frame_texture(width, height)?,
             alpha: AlphaMode::Premultiplied,
