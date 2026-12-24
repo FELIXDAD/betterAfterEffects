@@ -530,6 +530,10 @@ pub trait LayerSource: Send + Sync {
 
 /// Work several sources of one frame share ([`LayerSource::batch`]).
 pub trait FrameBatch: std::any::Any {
+    /// What was added is one group: drawn the same whatever else there is in the frame.
+    /// Default: it is anyway.
+    fn end_group(&mut self) {}
+
     /// Does the batched work (before the frame's sources render).
     fn flush(&mut self, target: &mut BatchTarget<'_>);
 }
@@ -595,6 +599,11 @@ impl FrameBatches {
         (&mut *self.batches[i] as &mut dyn std::any::Any)
             .downcast_mut()
             .expect("the batch's type")
+    }
+
+    /// Ends the group of what was added since the last one ([`FrameBatch::end_group`]).
+    pub(crate) fn end_group(&mut self) {
+        self.batches.iter_mut().for_each(|batch| batch.end_group());
     }
 
     /// Does every batch's work.
