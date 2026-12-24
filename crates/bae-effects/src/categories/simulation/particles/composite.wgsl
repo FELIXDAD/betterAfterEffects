@@ -125,7 +125,7 @@ fn composite(@builtin(global_invocation_id) tid: vec3u) {
                 result.a = 1.;
             }
             case 5u: {
-                result = vec4f(max(fg.rgb, back.rgb), result.a);
+                result = vec4f(fg.rgb * (1.-back.a) + back.rgb * (1.-fg.a) + max(fg.rgb * back.a, back.rgb * fg.a), result.a);
             }
             default: {
             }

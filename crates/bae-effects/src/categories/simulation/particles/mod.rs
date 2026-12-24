@@ -265,11 +265,17 @@ impl Scene<'_> {
         u.u32(0, kind as u32)
             .u32(4, u32::from(!self.p.p.float))
             .u32(8, seed)
-            .f32s(16, &self.size);
+            .f32s(16, &self.size)
+            .f32(
+                24,
+                self.p.p.frame_rate.as_f64().recip().clamp(0.001, 1.) as f32,
+            );
         if matches!(kind, Kind::Rain | Kind::Snow) {
             // The old weather effects can place the source in the particle field.
             let depth = self.p.p.value(144).and_then(Value::as_f64).unwrap_or(1.);
             u.f32(32 + 144 * 16, depth as f32);
+            let old = self.p.p.value(143).is_some();
+            u.f32(32 + 143 * 16, f32::from(u8::from(old)));
         }
         for (index, c) in self
             .p
@@ -380,16 +386,13 @@ impl Scene<'_> {
         let [w, h] = match kind {
             Kind::Bubbles => [0.018 * f(5) * layer; 2],
             Kind::Systems => {
-                let size = 0.018 * (f(19) + f(20)) * layer;
+                let size = 0.04 * (f(19) + f(20)) * layer;
                 // Lines are thin.
-                [
-                    size,
-                    if self.p.popup(18) == 1 {
-                        0.016 * size
-                    } else {
-                        size
-                    },
-                ]
+                if self.p.popup(18) == 1 {
+                    [0.02 * f(10).abs() * layer, 3.]
+                } else {
+                    [size; 2]
+                }
             }
             Kind::Mercury => [0.09 * (f(14) + f(15)) * layer; 2],
             Kind::Foam => [0.044 * f(16) * layer * f(46) / f(48).max(0.1); 2],

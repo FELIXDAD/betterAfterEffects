@@ -80,7 +80,9 @@ impl Control<'_> {
 pub(super) fn batches(kind: Kind, scene: &Scene<'_>) -> Vec<Batch> {
     let (rate_id, life_id, density) = match kind {
         Kind::World => (4, 5, 1000.),
-        Kind::Systems => (1, 2, 1000.),
+        // (Lines are thin, and forty times as many.)
+        Kind::Systems if scene.p.popup(18) == 1 => (1, 2, 6000.),
+        Kind::Systems => (1, 2, 150.),
         Kind::Classic => (2, 3, 100.),
         Kind::ClassicLe => (5, 6, 100.),
         Kind::Drizzle => (1, 2, 25.),
