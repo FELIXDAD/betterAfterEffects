@@ -633,8 +633,6 @@ pub(crate) fn profile_processor(
                 b::ACES2065_1
             } else if label == "ARRI LogC3 Wide Color Gamut - EI 800" {
                 b::LOGC3_AWG3
-            } else if label == "Canon Cinema CLog3" {
-                b::CLOG3_CINEMA_GAMUT
             } else if label == "Sony S-Gamut3.Cine/S-Log3" {
                 b::SLOG3_SGAMUT3_CINE
             } else if label == "Sony S-Gamut3/S-Log3" {
