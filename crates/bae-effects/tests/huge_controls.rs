@@ -4,8 +4,6 @@
 
 mod common;
 
-use std::time::Instant;
-
 use bae_effects::{Builtin, Standalone};
 use bae_model::{ParamKind, Value};
 use bae_render::{EffectParams, IRect};
@@ -18,23 +16,26 @@ const ASKED: IRect = IRect::new(-24, -16, 120, 80);
 /// they read around are some times that, of so small a picture).
 const TIMES: u64 = 16;
 
-/// Every slider of `fx` at its highest value (`least`: its lowest), and the other controls by
-/// chance.
-fn at_the_end(fx: &Builtin, rng: &mut Rng, least: bool) -> Vec<(u32, Value)> {
-    let value = |p: &bae_model::EffectParamDef| {
+/// Every slider of `fx` at its highest value (`least`: its lowest), and the other controls as
+/// they come, or by chance.
+fn at_the_end(fx: &Builtin, mut chance: Option<&mut Rng>, least: bool) -> Vec<(u32, Value)> {
+    let mut value = |p: &bae_model::EffectParamDef| {
+        if let ParamKind::Slider {
+            valid_min,
+            valid_max,
+            integer,
+            ..
+        } = &p.kind
+        {
+            let v = if least { *valid_min } else { *valid_max };
+            let value = match integer {
+                true => Value::Int(v as i64),
+                false => Value::Float(v),
+            };
+            return Some((p.id, value));
+        }
+        let rng = chance.as_deref_mut()?;
         let value = match &p.kind {
-            ParamKind::Slider {
-                valid_min,
-                valid_max,
-                integer,
-                ..
-            } => {
-                let v = if least { *valid_min } else { *valid_max };
-                match integer {
-                    true => Value::Int(v as i64),
-                    false => Value::Float(v),
-                }
-            }
             ParamKind::Angle => Value::Float(rng.within(-180.0, 180.0)),
             ParamKind::Checkbox => Value::Bool(rng.next() < 0.5),
             ParamKind::Popup { options } => {
@@ -69,6 +70,19 @@ fn drawn(fx: &Builtin, params: Vec<(u32, Value)>) -> Result<[u64; 2], String> {
     Ok([target.largest, target.texels])
 }
 
+/// Those that must be among the effects looked at, whatever the others are.
+const NAMED: &[&str] = &[
+    "ADBE Box Blur2",
+    "ADBE Channel Blur",
+    "ADBE Drop Shadow",
+    "ADBE Gaussian Blur 2",
+    "ADBE Glo2",
+    "ADBE Minimax",
+    "ADBE Motion Blur",
+    "ADBE Radial Shadow",
+    "ADBE Simple Choker",
+];
+
 /// The effects that draw past the layer with their controls so: shadows, glows, blurs, what
 /// grows or spreads. (Not those that simulate: their controls say how many things there are.)
 fn check(part: usize) {
@@ -85,8 +99,12 @@ fn check(part: usize) {
     for fx in effects.skip(part).step_by(3) {
         let name = &fx.info.match_name;
         let mut rng = Rng::of(name);
-        for least in [false, true] {
-            let params = at_the_end(fx, &mut rng, least);
+        let (mut most, mut times) = ([0u64; 2], 0);
+        // (Many grow with some of their switches only: a blur does not that repeats the
+        // edges.)
+        for n in 0..16 {
+            let least = n % 2 == 1;
+            let params = at_the_end(fx, (n > 1).then_some(&mut rng), least);
             let instance = instance(name, params.clone());
             let grown = EffectParams {
                 layer_bounds: LAYER,
@@ -96,28 +114,25 @@ fn check(part: usize) {
             if LAYER.contains(&bounds) {
                 continue;
             }
-            checked += 1;
-            let start = Instant::now();
-            let what = format!(
-                "{name}, controls at their {}",
-                if least { "least" } else { "most" }
-            );
+            times += 1;
             match drawn(fx, params.clone()) {
-                Ok([largest, all]) => eprintln!(
-                    "{what}: largest {largest}, all {all}, {:.1?}",
-                    start.elapsed()
-                ),
-                Err(e) => wrong.push(format!("{what}: {e}\n    {params:?}")),
+                Ok(got) => most = [0, 1].map(|i| most[i].max(got[i])),
+                Err(e) => wrong.push(format!("{name}: {e}\n    {params:?}")),
             }
+            if times == 4 {
+                break;
+            }
+        }
+        if times > 0 {
+            checked += 1;
+            let of = most.map(|n| n as f64 / (LAYER.area() + ASKED.area()) as f64);
+            eprintln!("{name}: largest {:.1} times, all {:.1} times", of[0], of[1]);
+        } else if NAMED.contains(&name.as_str()) {
+            wrong.push(format!("{name}: was not looked at"));
         }
     }
     assert!(checked > 0);
-    assert!(
-        wrong.is_empty(),
-        "{} of {checked}:\n{}",
-        wrong.len(),
-        wrong.join("\n")
-    );
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]
