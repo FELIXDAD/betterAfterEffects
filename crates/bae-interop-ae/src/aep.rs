@@ -4144,7 +4144,7 @@ impl LayerInfo {
         let f = Fields(list.child(b"ldta").map_or(&[][..], |c| c.data));
         let flags = LayerFlags {
             along_path: f.bit(38, 0),
-            towards: f.bit(38, 5) || f.bit(38, 6),
+            towards: f.bit(38, 5) || f.bit(38, 6) || write::light_not_aimed(f.0),
             guide: f.bit(37, 1),
             null: f.bit(38, 7),
             solo: f.bit(38, 3),

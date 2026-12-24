@@ -71,7 +71,7 @@ pub use blur::Shape as BlurShape;
 pub use catalog::{EffectInfo, Form, box_label, category_zh, layer_stage_id};
 pub use categories::color::ocio::embed_color_file;
 pub use categories::controls::is_preset_control;
-pub use categories::simulation::{particle_scene_projection, particle_world_projection};
+pub use categories::simulation::{particle_world_projection, particle_world_scene_projection};
 pub use effects::blur::BLURRINESS_TO_SIGMA;
 pub use effects::color::colorama::{
     output_cycle as colorama_output_cycle, output_cycle_value as colorama_output_cycle_value,
@@ -151,6 +151,31 @@ pub fn switch_stored_channel(
     Some((Some(data), values))
 }
 
+/// Selective Color's four sliders on top: they show the colour group its menu
+/// selects, and Details has every group's. A slider that is set stands for its
+/// group (as earlier versions kept it); with all four at 0 Details counts.
+#[derive(Clone, Copy, Debug)]
+pub struct GroupSliders;
+
+impl GroupSliders {
+    /// The menu of colour groups.
+    pub const MENU: u32 = 2;
+    /// The sliders on top.
+    pub const SLIDERS: [u32; 4] = [3, 4, 5, 6];
+
+    /// Those of effect `match_name`, if it has any.
+    pub fn of(match_name: &str) -> Option<Self> {
+        (match_name == "ADBE SelectiveColor").then_some(Self)
+    }
+
+    /// The parameters in Details the sliders show with item `group` (from 1)
+    /// of the menu.
+    pub fn details(self, group: f64) -> [u32; 4] {
+        let first = 9 + 6 * ((group as u32).clamp(1, 9) - 1);
+        [0, 1, 2, 3].map(|k| first + k)
+    }
+}
+
 /// Parameters of an effect as AE keeps what BAE keeps another way, for an AE
 /// project; `value`: what the effect has of a parameter, unkeyed.
 ///
@@ -173,16 +198,36 @@ pub fn as_ae_keeps(match_name: &str, value: &dyn Fn(u32) -> Option<Value>) -> Ve
             _ => Vec::new(),
         },
         "ADBE SelectiveColor" => {
-            let shown = [3, 4, 5, 6].map(|id| number(id).unwrap_or(0.0));
+            let shown = GroupSliders::SLIDERS.map(|id| number(id).unwrap_or(0.0));
             if shown == [0.0; 4] {
                 return Vec::new();
             }
-            let group = number(2).map_or(1, |v| v as u32).clamp(1, 9);
-            let first = 9 + 6 * (group - 1);
-            (first..).zip(shown.map(Value::Float)).collect()
+            let group = number(GroupSliders::MENU).unwrap_or(1.0);
+            let details = GroupSliders.details(group).into_iter();
+            details.zip(shown.map(Value::Float)).collect()
         }
         _ => Vec::new(),
     }
+}
+
+/// The sliders AE sets when the user picks a color for parameter `id` of effect
+/// `match_name`: CC Color Neutralizer's red, green and blue of a region, which
+/// alone change the picture.
+pub fn picked_sliders(
+    match_name: &str,
+    id: u32,
+    [r, g, b, _]: [f64; 4],
+) -> Option<[(u32, f64); 3]> {
+    if match_name != "CS Color Neutralizer" || !matches!(id, 1 | 7 | 13) {
+        return None;
+    }
+    let mean = (r + g + b) / 3.0;
+    let slider = |channel: f64| ((mean - channel) * 150.0).clamp(-100.0, 100.0);
+    Some([
+        (id + 2, slider(r)),
+        (id + 3, slider(g)),
+        (id + 4, slider(b)),
+    ])
 }
 
 pub use effects::color::lumetri::{

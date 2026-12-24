@@ -85,11 +85,19 @@ fn find(text: &str, setup: &Setup) -> Option<[Vec<Read>; 2]> {
             Unread::List => Difference::TextList,
             Unread::Features => Difference::TextFeatures,
             Unread::Axes => Difference::TextAxes,
+            Unread::Pattern => Difference::TextPattern,
         });
         Ok((out, unlike.collect()))
     };
+    // `(Anon …=) /Name ,`, then the operators that set it, up to `/Paint ;`.
+    let is_pattern = |name: &str| {
+        let of_it = text.split_once(&format!("({name}) /Name ,"));
+        let mut lines = of_it.map_or("", |(_, after)| after).split(['\r', '\n']);
+        let mut setting = lines.by_ref().take_while(|l| !l.starts_with("/Paint ;"));
+        setting.any(|l| l.ends_with("] p"))
+    };
     let texts = |data: &[u8]| {
-        let all = illustrator_texts(data, &|inks| setup.cmyk(inks))?;
+        let all = illustrator_texts(data, &|inks| setup.inks(inks), &is_pattern)?;
         Some(all.into_iter().map(|t| t.and_then(place)).collect())
     };
     let drawn = table("/AI11UndoFreeTextDocument : /ASCII85Decode ,");

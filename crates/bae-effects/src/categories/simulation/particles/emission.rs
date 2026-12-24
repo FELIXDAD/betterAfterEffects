@@ -79,10 +79,19 @@ impl Control<'_> {
 /// keep an absolute birth ID across edits in rate, changes of lifetime and seeks.
 pub(super) fn batches(kind: Kind, scene: &Scene<'_>) -> Vec<Batch> {
     let (rate_id, life_id, density) = match kind {
-        Kind::World => (4, 5, 1000.),
-        Kind::Systems => (1, 2, 1000.),
-        Kind::Classic => (2, 3, 100.),
-        Kind::ClassicLe => (5, 6, 100.),
+        Kind::World if scene.p.popup(23) == 1 => (4, 5, 4000.),
+        Kind::World => (4, 5, 125.),
+        // (Lines are thin, and 32 times as many.)
+        Kind::Systems if scene.p.popup(18) == 1 => (1, 2, 6000.),
+        Kind::Systems => (1, 2, 187.5),
+        // (Their first animations are lines, too.)
+        Kind::Classic if scene.p.popup(9) == 10 => (2, 3, 9700.),
+        Kind::Classic if scene.p.popup(9) <= 10 => (2, 3, 7500.),
+        Kind::Classic if scene.p.popup(9) == 12 => (2, 3, 5.),
+        Kind::Classic if scene.p.popup(9) == 13 => (2, 3, 80.),
+        Kind::Classic => (2, 3, 187.5),
+        Kind::ClassicLe if scene.p.popup(12) <= 13 => (5, 6, 7600.),
+        Kind::ClassicLe => (5, 6, 103.),
         Kind::Drizzle => (1, 2, 25.),
         Kind::Mercury => (6, 7, 100.),
         // The cannon keeps every particle (no lifetime). One slot per child of

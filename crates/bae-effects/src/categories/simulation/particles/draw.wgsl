@@ -3,7 +3,10 @@ fn advance_emitter(@builtin(global_invocation_id) tid: vec3u) {
     if tid.x >= frame.count {
         return;
     }
-    let particle_birth = birth_at(tid.x);
+    // The oldest last, over the others.
+    let slot = select(tid.x, frame.count - 1u - tid.x, cfg.kind == SYSTEMS || cfg.kind == WORLD
+        || cfg.kind == CLASSIC || cfg.kind == CLASSIC_LE);
+    let particle_birth = birth_at(slot);
     let id = particle_birth.id;
     let birth = particle_birth.time;
     let life = particle_birth.life;
@@ -16,8 +19,12 @@ fn advance_emitter(@builtin(global_invocation_id) tid: vec3u) {
         sprites[tid.x] = classic_particle(particle_birth, age);
         return;
     }
-    let hold = select(0., f(91) * .01 * life, cfg.kind == WORLD);
-    sprites[tid.x] = particle(id,frame.timing.x,at_age(id,birth,max(0.,age-hold),life),life);
+    if cfg.kind == SYSTEMS {
+        sprites[tid.x] = system_particle(particle_birth, age);
+        return;
+    }
+    let held = f(91) * .01 * life;
+    sprites[tid.x] = world_particle(id, frame.timing.x, at_age(id, birth, max(0., age - held), life), life);
 }
 
 @compute @workgroup_size(128)
@@ -26,7 +33,11 @@ fn advance_weather(@builtin(global_invocation_id) tid: vec3u) {
         return;
     }
     let id = frame.first_interval.first_id + tid.x;
-    sprites[tid.x] = weather(id, frame.timing.x, integrate(spawn(id,0.),frame.timing.x));
+    if cfg.kind == BUBBLES {
+        sprites[tid.x] = bubble(id, frame.timing.x);
+    } else {
+        sprites[tid.x] = falling(id, frame.timing.x);
+    }
 }
 
 @compute @workgroup_size(128)
@@ -37,12 +48,12 @@ fn advance_drizzle(@builtin(global_invocation_id) tid: vec3u) {
     let order=select(tid.x,frame.count-1u-tid.x,cfg.kind==FOAM && f(50)==2.);
     let birth=birth_at(order);
     if cfg.kind==FOAM {sprites[tid.x]=foam(birth,frame.timing.x);return;}
-    let s = spawn(birth.id,birth.time);
-    let age = (frame.timing.x-s.birth) / max(.000001,birth.life);
+    let at = noise3(hash(birth.id)).xy * cfg.size;
+    let age = (frame.timing.x-birth.time) / max(.000001,birth.life);
     let there = age > 0. && age < 1.;
     // Its ring grows evenly, whatever the layer's size.
     let r = 1.19 * age * f(6);
-    sprites[tid.x] = sprite(s.pos.xy, vec2f(r), 0., 11., vec4f(age * (1.-age), f(3) / 360., r, select(0., 1., there)));
+    sprites[tid.x] = sprite(at, vec2f(r), 0., 11., vec4f(age * (1.-age), f(3) / 360., r, select(0., 1., there)));
 }
 
 @compute @workgroup_size(128)
@@ -72,11 +83,19 @@ fn fragment(v: Vary) -> @location(0) vec4f {
     var c = v.color;
     var alpha = c.a;
     let kind = u32(v.brush.x);
+    if kind == u32(SHAPE_LINE) || kind == u32(SHAPE_BAR) || kind == u32(SHAPE_WEDGE) { return streak(v, kind); }
+    if kind == u32(SHAPE_DROP) || kind == u32(SHAPE_CLEAR_DROP) { return drop_(v, kind); }
+    if kind == u32(SHAPE_TEAR) { return tear(v); }
+    if kind > u32(SHAPE_LINE) { return shape(v, kind); }
     let r = length(v.local);
     if alpha <= 0. {
         discard;
     }
-    if kind==u32(MERCURY_FIELD){let weight=max(0.,1.-r*r);return vec4f(weight*weight*weight*alpha);}
+    if kind == u32(MERCURY_FIELD) {
+        // (Red is nothing for CC Glue Gun, whose blobs are fuller.)
+        let weight = max(0., 1. - r * r);
+        return vec4f(weight * weight * mix(1., weight, c.r) * alpha);
+    }
     let aa = clamp(dot(abs(v.local) / max(.001, r), fwidth(v.local)), .02, .65);
     if kind == u32(TRIANGLE) && v.local.x + v.local.y>0. {
         discard;
@@ -110,24 +129,6 @@ fn fragment(v: Vary) -> @location(0) vec4f {
             if kind == u32(BUBBLE) {
                 let rim = pow(min(r, 1.), 4.);
                 var shade = .14 + .86 * rim;
-                if cfg.kind == BUBBLES {
-                    switch u32(f(7)) {
-                        case 1u: {
-                            shade = .55;
-                        }
-                        case 2u: {
-                            shade = .6 + .4 * rim;
-                        }
-                        case 3u: {
-                            c = vec4f(c.rgb * .55, c.a);
-                        }
-                        case 5u: {
-                            shade = 1.-rim;
-                        }
-                        default: {
-                        }
-                    }
-                }
                 alpha *= clamp(shade + spec, 0., 1.);
                 c = vec4f(c.rgb * (.6 + .4 * rim) + spec, c.a);
             } else {

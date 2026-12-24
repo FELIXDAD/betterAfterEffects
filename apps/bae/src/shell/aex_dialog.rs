@@ -25,13 +25,14 @@ fn is_users_edit(id: &str) -> bool {
 
 impl Shell {
     /// Runs a command on the project; AE plug-ins hear of the changes to their
-    /// parameters, and their answer joins the command's undo step.
+    /// parameters, and their answer joins the command's undo step. So do the
+    /// sliders of a color picked for one of BAE's own effects.
     pub(super) fn run_watched(&mut self, inv: &mut Invocation) -> Outcome {
         let preview = inv.params.get(PREVIEW).is_some_and(|p| p == true);
-        if preview || matches!(inv.id.as_str(), ids::UNDO | ids::REDO) || !dialog::any() {
+        let edit = is_users_edit(&inv.id);
+        if preview || matches!(inv.id.as_str(), ids::UNDO | ids::REDO) || !(edit || dialog::any()) {
             return self.document.run(inv);
         }
-        let edit = is_users_edit(&inv.id);
         let step = (edit || inv.id.starts_with("effect."))
             .then(|| inv.params.as_object_mut())
             .flatten()
@@ -47,25 +48,53 @@ impl Shell {
             for (effect, action) in dialog::questions(self.document.stage(), before, edit) {
                 self.ask_aex(effect, action, step);
             }
+            if edit {
+                let time = |effect: &PrimPath| self.time_of(effect);
+                let stage = self.document.stage();
+                let edits = bae_ui_motion::effects::picked_colors(stage, before, &time);
+                self.join_step(edits, step);
+            }
         }
         outcome
     }
 
-    /// Asks the plug-in of `effect` on a thread of its own ([`Question`]); its
-    /// answer comes back as an event.
-    fn ask_aex(&mut self, effect: PrimPath, action: DialogAction, step: Option<UndoGroup>) {
+    /// The current time of the composition `effect` is in.
+    fn time_of(&self, effect: &PrimPath) -> bae_model::Time {
         let stage = self.document.stage();
         let is_comp = |p: &PrimPath| {
             let comp = &bae_model::PrimType::COMP;
             stage.prim(p).is_some_and(|prim| prim.is_a(comp))
         };
         let session = self.app.resource::<bae_ui_motion::SharedSession>();
-        let time = effect
-            .ancestors()
-            .find(is_comp)
-            .zip(session)
+        (effect.ancestors().find(is_comp).zip(session))
             .map(|(comp, session)| session.lock().time(&comp))
-            .unwrap_or_default();
+            .unwrap_or_default()
+    }
+
+    /// Applies `edits` that follow a change of the user's, in its undo `step`
+    /// (`None`: no step of the user's).
+    fn join_step(&mut self, edits: Vec<serde_json::Value>, step: Option<UndoGroup>) {
+        if edits.is_empty() {
+            return;
+        }
+        let mut params = serde_json::json!({"edits": edits});
+        match step {
+            Some(step) => params[UNDO_GROUP] = serde_json::json!(step),
+            None => params[BY_ITSELF] = true.into(),
+        }
+        let inv = Invocation::with_params("attr.set_many", params);
+        if let Outcome::Failed(e) = self.document.run(&inv) {
+            tracing::warn!("what follows an edit was not applied: {e}");
+        }
+        if let Some(menu) = &mut self.menu {
+            menu.set_undo_state(self.document.undo_state());
+        }
+    }
+
+    /// Asks the plug-in of `effect` on a thread of its own ([`Question`]); its
+    /// answer comes back as an event.
+    fn ask_aex(&mut self, effect: PrimPath, action: DialogAction, step: Option<UndoGroup>) {
+        let time = self.time_of(&effect);
         let question = Question {
             request: dialog::Request {
                 effect,
@@ -135,20 +164,7 @@ impl Shell {
             self.request_redraw();
             return;
         };
-        if !answer.edits.is_empty() {
-            let mut params = serde_json::json!({"edits": answer.edits});
-            match step {
-                Some(step) => params[UNDO_GROUP] = serde_json::json!(step),
-                None => params[BY_ITSELF] = true.into(),
-            }
-            let inv = Invocation::with_params("attr.set_many", params);
-            if let Outcome::Failed(e) = self.document.run(&inv) {
-                tracing::warn!("an AE plug-in's answer was not applied: {e}");
-            }
-            if let Some(menu) = &mut self.menu {
-                menu.set_undo_state(self.document.undo_state());
-            }
-        }
+        self.join_step(answer.edits, step);
         if !answer.message.is_empty() {
             self.workspace.alert(PendingAlert::new(Alert::ok(
                 AlertKind::Info,

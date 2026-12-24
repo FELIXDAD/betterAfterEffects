@@ -460,6 +460,19 @@ pub struct PreparedFrame {
     plan: Built,
 }
 
+/// How much of the GPU's memory an image an effect asks for may take: a third of what BAE
+/// may use of the card's own, a gigabyte at least. (Not of what the system lets it use
+/// now, which gets less as other programs take theirs.)
+fn largest_image() -> Option<u64> {
+    #[cfg(feature = "media")]
+    {
+        use bae_media::memory::{gpu_memory, max_percent};
+        gpu_memory().map(|m| (m.total / 300 * u64::from(max_percent())).max(1 << 30))
+    }
+    #[cfg(not(feature = "media"))]
+    None
+}
+
 /// How much of the GPU's memory textures of the last few frames may take while
 /// frames are rendered one after another ([`TexturePool::set_working_budget`]):
 /// an eighth of BAE's limit, nothing while it is over it.
@@ -664,7 +677,7 @@ impl Renderer {
     /// hold at once. Only textures of the bucketed size are reused: a frame
     /// renders the same bytes whatever the pool holds.
     pub fn set_continuous(&mut self, on: bool) {
-        self.pool.set_working_budget(working_budget());
+        self.budget_pool();
         self.pool.set_continuous(on);
         self.pool.set_reuse_larger(false);
         if !on {
@@ -685,7 +698,7 @@ impl Renderer {
     /// frame to frame (a moving layer and its effects) would never be found
     /// again, and would hold textures and the GPU budget the pool then lacks.
     pub fn set_continuous_preview(&mut self, on: bool) {
-        self.pool.set_working_budget(working_budget());
+        self.budget_pool();
         self.pool.set_continuous(on);
         self.pool.set_reuse_larger(on);
         if !on {
@@ -994,6 +1007,20 @@ impl Renderer {
         self.histogram.lock().clone()
     }
 
+    /// The most bytes an image an effect asks for may take (else it follows the GPU's
+    /// memory): for tests.
+    #[doc(hidden)]
+    pub fn set_effect_room(&mut self, bytes: u64) {
+        self.pool.set_largest(bytes);
+    }
+
+    fn budget_pool(&mut self) {
+        self.pool.set_working_budget(working_budget());
+        if let Some(bytes) = largest_image() {
+            self.pool.set_largest(bytes);
+        }
+    }
+
     /// While GPU memory is over BAE's limit the frame cache and the idle
     /// textures shrink (`bae_media::memory::cache_scale`), and grow back
     /// with it.
@@ -1012,7 +1039,7 @@ impl Renderer {
             }
             self.pool
                 .set_idle_budget(bae_media::memory::scaled(self.pool_idle_bytes));
-            self.pool.set_working_budget(working_budget());
+            self.budget_pool();
             if bae_media::memory::under_pressure() {
                 self.mask_buffers.release();
                 self.pool.trim();

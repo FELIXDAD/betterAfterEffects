@@ -21,6 +21,7 @@ pub struct LaterWrites(Mutex<HashMap<ThreadId, Writes>>);
 pub struct Writes {
     list: Vec<Write>,
     bytes: usize,
+    pushed: usize,
 }
 
 #[derive(Debug)]
@@ -38,6 +39,7 @@ impl LaterWrites {
         let mut threads = self.0.lock();
         let writes = threads.entry(std::thread::current().id()).or_default();
         writes.bytes += bytes.len();
+        writes.pushed += 1;
         // Only the newest of the buffer: writes to one place keep their order.
         match writes.list.iter_mut().rev().find(|w| w.buffer == *buffer) {
             Some(w) if w.offset + w.bytes.len() as u64 == offset => {
@@ -68,12 +70,24 @@ impl LaterWrites {
         let own = std::thread::current().id();
         self.0.lock().get(&own).map_or(0, |w| w.bytes)
     }
+
+    /// How often this thread pushed since then ([`Writes::pushed`]).
+    pub fn pushed(&self) -> usize {
+        let own = std::thread::current().id();
+        self.0.lock().get(&own).map_or(0, Writes::pushed)
+    }
 }
 
 impl Writes {
     /// How many writes to the queue they are.
     pub fn count(&self) -> usize {
         self.list.len()
+    }
+
+    /// How often something was pushed: about as many passes as the commands that read
+    /// them have, each pass of an effect has values of its own.
+    pub fn pushed(&self) -> usize {
+        self.pushed
     }
 
     /// Puts them on the queue: right before the commands that read them are

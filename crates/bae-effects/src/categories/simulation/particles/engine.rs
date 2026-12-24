@@ -8,7 +8,7 @@ const LABEL: &str = "bae.effects.particles";
 
 pub(crate) struct Engine {
     advance: [wgpu::ComputePipeline; 6],
-    draw: [wgpu::RenderPipeline; 5],
+    draw: [wgpu::RenderPipeline; 4],
     scratch: wgpu::Buffer,
     unused_intervals: wgpu::Buffer,
     pub(super) solids: super::solid::Solids,
@@ -107,7 +107,11 @@ impl Engine {
             bae_gpu::wgsl!("playground.wgsl"),
             bae_gpu::wgsl!("surfaces.wgsl"),
             bae_gpu::wgsl!("classic.wgsl"),
+            bae_gpu::wgsl!("systems.wgsl"),
+            bae_gpu::wgsl!("weather.wgsl"),
+            bae_gpu::wgsl!("world.wgsl"),
             bae_gpu::wgsl!("draw.wgsl"),
+            bae_gpu::wgsl!("shapes.wgsl"),
         ]
         .concat();
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -181,10 +185,6 @@ impl Engine {
             dst_factor: wgpu::BlendFactor::OneMinusSrc,
             ..add
         };
-        let lighten = wgpu::BlendComponent {
-            operation: wgpu::BlendOperation::Max,
-            ..add
-        };
         let draw = [
             over,
             wgpu::BlendState {
@@ -198,10 +198,6 @@ impl Engine {
             wgpu::BlendState {
                 color: add,
                 alpha: add,
-            },
-            wgpu::BlendState {
-                color: lighten,
-                alpha: over.alpha,
             },
         ]
         .map(|blend| {
@@ -320,7 +316,11 @@ pub(super) fn render(
         _ => 3,
     };
     let mut batches = super::emission::batches(kind, scene);
-    if kind == Kind::Foam && p.popup(50) == 2 {
+    let old_last = matches!(
+        kind,
+        Kind::Systems | Kind::World | Kind::Classic | Kind::ClassicLe
+    );
+    if old_last || (kind == Kind::Foam && p.popup(50) == 2) {
         batches.reverse();
     }
     let blend = match kind {
@@ -339,11 +339,9 @@ pub(super) fn render(
             }
         }
         Kind::Mercury | Kind::Drizzle => 4,
-        Kind::Rain if p.popup(15) == 2 => 5,
-        Kind::Snow if p.popup(25) == 2 => 5,
         _ => 1,
     }
-    .clamp(1, 5) as usize
+    .clamp(1, 4) as usize
         - 1;
     let engine = Engine::get(&rt)?;
     let advance = engine.advance[advance].clone();
@@ -394,7 +392,7 @@ pub(super) fn render(
         &entries,
     );
     // These emitters consume one inline birth interval per draw, including animated rates.
-    let group_size = if matches!(kind, Kind::Mercury | Kind::Playground | Kind::Foam) {
+    let group_size = if matches!(kind, Kind::Mercury | Kind::Playground | Kind::Foam) || old_last {
         1
     } else {
         usize::MAX
@@ -432,7 +430,9 @@ pub(super) fn render(
         let mut first = 0u32;
         // Once without a sprite, too: it clears `overlay`.
         loop {
-            let end = first.saturating_add(at_once).min(count);
+            // Few enough at a time that Apple's GPUs never run out of room for them within
+            // a pass: they go on in another then, and now and then a pixel is another one.
+            let end = first.saturating_add(at_once.min(8192)).min(count);
             if recorded > 0 && end - first > at_once - recorded {
                 target.flush_part(&pace)?;
                 recorded = 0;
@@ -495,6 +495,73 @@ fn storage(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
         usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::VERTEX,
         mapped_at_creation: false,
     })
+}
+
+impl Engine {
+    /// Adds up `count` sprites of `buffer` in `field`, `at_once` of them in a submission.
+    /// `uniforms` are `Config` and `Frame`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn add_up(
+        &self,
+        target: &mut dyn EffectTarget,
+        rt: &gpu::Runtime,
+        input: &GpuImage,
+        field: &GpuImage,
+        uniforms: [&gpu::UniformWriter; 2],
+        (buffer, count): (&wgpu::Buffer, u32),
+        at_once: u32,
+    ) -> Result<(), RenderError> {
+        let pipeline = &self.draw[3];
+        let mut entries: Vec<_> = [(0, uniforms[0]), (4, uniforms[1])]
+            .into_iter()
+            .map(|(binding, u)| wgpu::BindGroupEntry {
+                binding,
+                resource: rt.uniform_binding(u.bytes.len() as u64),
+            })
+            .collect();
+        entries.extend((5..=10).map(|n| view_entry(n, &input.view)));
+        let bind = group(&rt.device, &pipeline.get_bind_group_layout(0), &entries);
+        let pace = bae_gpu::Pace::default();
+        let mut first = 0u32;
+        loop {
+            if first > 0 {
+                target.flush_part(&pace)?;
+            }
+            let end = first.saturating_add(at_once).min(count);
+            let offsets = uniforms.map(|u| rt.uniform(&u.bytes));
+            let mut pass = target
+                .encoder()
+                .begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some(LABEL),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &field.view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: match first {
+                                0 => wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                                _ => wgpu::LoadOp::Load,
+                            },
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &bind, &offsets);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            let [w, h] = field.rect.size().map(|v| v as f32);
+            pass.set_viewport(0., 0., w, h, 0., 1.);
+            pass.draw(0..4, first..end);
+            first = end;
+            if first >= count {
+                return Ok(());
+            }
+        }
+    }
 }
 
 #[cfg(test)]
