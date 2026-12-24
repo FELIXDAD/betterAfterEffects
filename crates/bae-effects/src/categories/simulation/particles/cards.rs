@@ -274,7 +274,7 @@ pub(super) fn render(
     );
     let offset = rt.uniform(&u.bytes);
     let mut pass = target.encoder().begin_compute_pass(&Default::default());
-    let size = [roi.width() as u32, roi.height() as u32];
+    let size = [roi.width(), roi.height()];
     gpu::dispatch(&mut pass, &kernels[1], &group, &[offset], size);
     drop(pass);
     Ok(out)
