@@ -3,57 +3,146 @@ use bae_model::Value;
 use bae_render::IRect;
 use common::*;
 
-/// CC Environment over a 64 x 32 horizontal ramp used as its own environment.
+/// A 1024 x 512 environment that says in red and green where each of its pixels is.
+fn where_it_is() -> Pixels {
+    Pixels::new(IRect::from_size(1024, 512), |x, y| {
+        [x as f32 / 1024., y as f32 / 1024., 0., 1.]
+    })
+}
+
+/// CC Environment showing that, on a 2D layer.
 fn environment(
     params: Vec<(u32, Value)>,
     camera: Option<bae_render::camera::Camera>,
 ) -> Option<Pixels> {
+    environment_of(where_it_is(), params, camera, false)
+}
+
+/// CC Environment on a layer as large as its comp, 640 x 360.
+fn environment_of(
+    surroundings: Pixels,
+    params: Vec<(u32, Value)>,
+    camera: Option<bae_render::camera::Camera>,
+    layer_3d: bool,
+) -> Option<Pixels> {
     use bae_effects::Standalone;
     use bae_render::{EffectParams, effect::EffectScene};
     let gpu = context()?;
-    let r = IRect::from_size(64, 32);
-    let image = Pixels::new(r, |x, _| [x as f32 / 64., 0., 0., 1.]).upload(&gpu, F32);
-    let scene = camera.map(|camera| EffectScene {
+    let r = IRect::from_size(640, 360);
+    let image = Pixels::new(r, |_, _| [0., 0., 0., 1.]).upload(&gpu, F32);
+    let surroundings = surroundings.upload(&gpu, F32);
+    let scene = EffectScene {
         projection: glam::DMat3::IDENTITY,
         light: None,
-        camera: Some(camera),
-        size: [64, 32],
+        camera,
+        size: [640, 360],
         placement: glam::DAffine2::IDENTITY,
         layer_light: None,
         world: glam::DMat4::IDENTITY,
         lights: Vec::new(),
-    });
+    };
     let inst = instance("CC Environment", params);
     let p = EffectParams {
-        scene: scene.as_ref(),
+        scene: Some(&scene),
+        layer_3d,
         ..EffectParams::new(&inst)
     };
     let fx = builtin("CC Environment");
     let dep = fx.effect().layer_dependencies(&p).pop().unwrap();
     let mut target = Standalone::new(gpu.clone(), F32);
-    target.set_effect_inputs(vec![(dep, image.clone())], vec![]);
+    target.set_effect_inputs(vec![(dep, surroundings)], vec![]);
     let out = fx.render(&mut target, &p, &image, r).unwrap();
     target.finish().unwrap();
     Some(Pixels::download(&gpu, &out))
 }
 
+/// Where two of its pixels look, and AE's plug-in 26.2.1.
 #[test]
-fn environment_pan_rotates_the_sampled_longitude() {
-    let Some(normal) = environment(vec![], None) else {
+fn environment_looks_where_ae_does() {
+    let camera = bae_render::camera::Camera::default_for(640, 360, 1.0);
+    for (params, want) in [
+        (vec![], [[490.1, 241.5], [548.1, 280.8]]),
+        (vec![(4, Value::Int(2))], [[489.7, 248.2], [547.3, 268.0]]),
+        (vec![(4, Value::Int(3))], [[488.5, 185.8], [549.8, 201.5]]),
+        (
+            vec![(5, Value::Float(50.))],
+            [[479.1, 234.3], [566.6, 292.9]],
+        ),
+        (
+            vec![(5, Value::Float(-50.))],
+            [[501.1, 248.7], [529.9, 268.5]],
+        ),
+        (
+            vec![(5, Value::Float(500.))],
+            [[369.1, 178.8], [775.4, 355.5]],
+        ),
+    ] {
+        let Some(a) = environment(params.clone(), Some(camera)) else {
+            return;
+        };
+        for ([x, y], [u, v]) in [[200, 100], [520, 320]].into_iter().zip(want) {
+            let [r, g, _, alpha] = a.get(x, y);
+            let got = [r * 1024., g * 1024.];
+            assert!(
+                (got[0] - u).abs() < 0.3 && (got[1] - v).abs() < 0.3 && alpha == 1.,
+                "{params:?} at {x}, {y}: {got:?}, in AE {u}, {v}"
+            );
+        }
+    }
+    // Pan is per cent of all the way round.
+    let looks = |pan: f64| {
+        let a = environment(vec![(2, Value::Float(pan))], Some(camera));
+        a.unwrap().get(200, 100)[0]
+    };
+    assert!((looks(25.) - looks(0.) - 0.25).abs() < 0.001);
+}
+
+/// Filter Environment: how much is left of upright lines one pixel wide, farther up and
+/// down where the rows are shorter on the sphere (AE's plug-in 26.2.1).
+#[test]
+fn environment_filter_is_as_wide_as_in_ae() {
+    let camera = bae_render::camera::Camera::default_for(640, 360, 1.0);
+    let lines = Pixels::new(IRect::from_size(512, 256), |x, _| {
+        [f32::from(x % 32 == 16), 0., 0., 1.]
+    });
+    let params = vec![(3, Value::Bool(true)), (5, Value::Float(500.))];
+    let Some(a) = environment_of(lines, params, Some(camera), false) else {
         return;
     };
-    let rotated = environment(vec![(2, Value::Float(90.))], None).unwrap();
-    assert!((rotated.get(32, 16)[0] - normal.get(32, 16)[0] - 0.25).abs() < 0.02);
+    for (x, y, want) in [
+        (266, 20, 0.353),
+        (300, 40, 0.343),
+        (297, 60, 0.520),
+        (495, 60, 0.468),
+        (258, 320, 0.309),
+        (482, 320, 0.546),
+        (266, 340, 0.312),
+        (40, 340, 0.333),
+    ] {
+        let got = a.get(x, y)[0];
+        assert!((got - want).abs() < 0.01, "{x}, {y}: {got}, in AE {want}");
+    }
 }
 
 #[test]
-fn environment_tracks_the_comp_camera() {
-    let mut camera = bae_render::camera::Camera::default_for(64, 32, 1.0);
+fn environment_tracks_the_comp_camera_and_needs_one() {
+    let mut camera = bae_render::camera::Camera::default_for(640, 360, 1.0);
     camera.world *= glam::DMat4::from_rotation_y(std::f64::consts::FRAC_PI_2);
     let Some(out) = environment(vec![], Some(camera)) else {
         return;
     };
-    assert!((out.get(32, 16)[0] - 0.75).abs() < 0.02);
+    assert!((out.get(320, 180)[0] - 0.75).abs() < 0.001);
+    // The comp has none: nothing on a 2D layer, AE's default camera on a 3D one.
+    let without = |layer_3d| environment_of(where_it_is(), vec![], None, layer_3d).unwrap();
+    assert!(without(false).data.iter().all(|c| *c == [0.; 4]));
+    for ([x, y], [u, v]) in [([200, 120], [490.1, 245.1]), ([400, 220], [526.6, 263.3])] {
+        let [r, g, _, _] = without(true).get(x, y);
+        let got = [r * 1024., g * 1024.];
+        assert!(
+            (got[0] - u).abs() < 0.3 && (got[1] - v).abs() < 0.3,
+            "{x}, {y}: {got:?}, in AE {u}, {v}"
+        );
+    }
 }
 
 /// The comp's camera sees what these two draw, wherever the layer lies: a 200 × 120 solid in

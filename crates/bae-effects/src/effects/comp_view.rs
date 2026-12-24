@@ -4,18 +4,20 @@ use bae_render::{
     camera::{Camera, Projection},
 };
 
-/// Its axes (right, down, away), each with where it stands along that axis of the comp from
-/// the comp's middle, and its zoom: in layer pixels, the layer's middle where the comp's is
-/// (AE 26.2.1, wherever the layer lies). A 3D layer has AE's default camera when the comp has
-/// none; `None`: a 2D layer then, for which an effect has a view of its own.
-pub(crate) fn rows(p: &EffectParams<'_>) -> Option<[[f32; 4]; 4]> {
+/// The comp's camera. A 3D layer has AE's default one when the comp has none; `None`: a 2D
+/// layer then, for which an effect has a view of its own.
+pub(crate) fn camera(p: &EffectParams<'_>) -> Option<Camera> {
     let scene = p.scene?;
     let [width, height] = scene.size;
-    let camera = match scene.camera {
-        Some(camera) => camera,
-        None if p.layer_3d => Camera::default_for(width, height, 1.0),
-        None => return None,
-    };
+    (scene.camera).or_else(|| p.layer_3d.then(|| Camera::default_for(width, height, 1.0)))
+}
+
+/// Its axes (right, down, away), each with where it stands along that axis of the comp from
+/// the comp's middle, and its zoom: in layer pixels, the layer's middle where the comp's is
+/// (AE 26.2.1, wherever the layer lies).
+pub(crate) fn rows(p: &EffectParams<'_>) -> Option<[[f32; 4]; 4]> {
+    let camera = camera(p)?;
+    let [width, height] = p.scene?.size;
     if camera.projection != Projection::Perspective {
         return None;
     }
