@@ -126,7 +126,7 @@ impl Survey {
         layer
     }
 
-    fn effect(&mut self, layer: &PrimPath, match_name: &str, params: &[(u32, Value)]) {
+    fn effect(&mut self, layer: &PrimPath, match_name: &str, params: &[(u32, Value)]) -> PrimPath {
         let out = self.run(
             "effect.apply",
             json!({"layers": [layer], "match_name": match_name}),
@@ -135,6 +135,7 @@ impl Survey {
         for (id, v) in params {
             self.set(&fx, &format!("param:{id:04}"), v.clone());
         }
+        fx
     }
 }
 
@@ -500,6 +501,72 @@ fn effect_layers(s: &mut Survey, match_name: &str, params: &[(u32, Value)]) {
     }
 }
 
+/// One clip as large as the comp, a new picture on every frame.
+fn playback(s: &mut Survey, name: &str) {
+    let comp = s.comp.clone();
+    let [w, h] = s.size;
+    let item = import(s, &name.replace("{h}", &h.to_string()));
+    s.run(
+        "layer.create",
+        json!({"comp": comp, "kind": "footage", "source": item, "position": [w / 2, h / 2]}),
+    );
+}
+
+/// `count` turning shapes beside each other.
+fn shapes(s: &mut Survey, count: usize) {
+    let comp = s.comp.clone();
+    let small = 400.0 / (count as f64).sqrt().ceil();
+    for i in 0..count {
+        let position = s.cell(i, count);
+        let layer = s.shape(&comp, i, position);
+        s.set(
+            &layer,
+            "transform:scale",
+            Value::Vec3([small, small, 100.0]),
+        );
+    }
+}
+
+/// Ten layers with a Gaussian Blur that changes on every frame: photos inside a
+/// turning shape (`matte`), or shapes with a turning Drop Shadow.
+fn blurred(s: &mut Survey, matte: bool) {
+    let comp = s.comp.clone();
+    let photo = matte.then(|| import(s, "still_wide.png"));
+    for i in 0..10 {
+        let position = s.cell(i, 10);
+        let layer = if let Some(photo) = &photo {
+            let out = s.run(
+                "layer.create",
+                json!({"comp": comp, "kind": "footage", "source": photo, "position": position}),
+            );
+            let layer = path(&out["path"]);
+            let scale = 50.0 * s.k();
+            s.set(
+                &layer,
+                "transform:scale",
+                Value::Vec3([scale, scale, 100.0]),
+            );
+            let shape = s.shape(&comp, i, position);
+            s.run(
+                "layer.set_track_matte",
+                json!({"layers": [layer], "matte": "alpha", "source": shape}),
+            );
+            layer
+        } else {
+            let layer = s.shape(&comp, i, position);
+            let shadow = s.effect(&layer, "ADBE Drop Shadow", &[]);
+            s.expression(&shadow, "param:0003", &format!("time*90 + {i}"));
+            layer
+        };
+        let blur = s.effect(&layer, "ADBE Gaussian Blur 2", &[]);
+        s.expression(
+            &blur,
+            "param:0001",
+            &format!("20 + 10*Math.sin(time*2 + {i})"),
+        );
+    }
+}
+
 /// The effects of scene 8: label, match name, parameters set off their
 /// defaults where those draw nothing.
 /// An effect of scene 8: label, match name, parameters.
@@ -572,7 +639,7 @@ fn kept(s: &mut Survey, variant: &str) {
                     );
                 }
             }
-            _ => s.effect(&layer, "ADBE Turbulent Displace", &[]),
+            _ => drop(s.effect(&layer, "ADBE Turbulent Displace", &[])),
         }
         match variant {
             "fading" => s.expression(
@@ -611,6 +678,24 @@ fn groups() -> Vec<(&'static str, String, Build)> {
             Box::new(|s| images_with(s, false, Some(0.0))),
         ),
         ("video", "prores+h264".into(), Box::new(video)),
+        (
+            "playback",
+            "h264".into(),
+            Box::new(|s| playback(s, "h264_{h}p60.mp4")),
+        ),
+        (
+            "playback",
+            "prores".into(),
+            Box::new(|s| playback(s, "prores_{h}p60.mov")),
+        ),
+        ("shapes", "100".into(), Box::new(|s| shapes(s, 100))),
+        ("shapes", "1000".into(), Box::new(|s| shapes(s, 1000))),
+        ("mixed", "matte+blur".into(), Box::new(|s| blurred(s, true))),
+        (
+            "mixed",
+            "shadow+blur".into(),
+            Box::new(|s| blurred(s, false)),
+        ),
         ("precomp", "plain".into(), Box::new(|s| precomps(s, false))),
         (
             "precomp",

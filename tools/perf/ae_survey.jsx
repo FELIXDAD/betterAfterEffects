@@ -3,8 +3,8 @@
 // tools/perf/scenes.md). Footage from tools/perf/make_footage.sh.
 //
 // Set before running (e.g. with `tools/ae/aectl eval` then `run`):
-//   SURVEY_SCENE   "text" | "images" | "video" | "precomp" | "adjustment" | "3d"
-//                  | "blend" | "effects"
+//   SURVEY_SCENE   "text" | "images" | "video" | "playback" | "precomp" | "adjustment"
+//                  | "3d" | "shapes" | "blend" | "effects" | "mixed" | "empty"
 //   SURVEY_VARIANT see scenes.md (e.g. "stroke", "animator", "mask+matte", "dof",
 //                  "fast_box_blur" …)
 //   SURVEY_RES     "1080" | "4k"
@@ -20,6 +20,15 @@
 
     if (app.project) app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES);
     app.newProject();
+    // A new project takes these from the last script's: Metal, 8 bpc, no colour management.
+    var project = app.project;
+    project.gpuAccelType = GpuAccelType.METAL;
+    project.bitsPerChannel = 8;
+    project.workingSpace = "";
+    project.linearizeWorkingSpace = false;
+    project.linearBlending = false;
+    // Multi-Frame Rendering on, with the share of the CPU a fresh After Effects has.
+    app.setMultiFrameRenderingConfig(true, 90);
     var comp = app.project.items.addComp("Survey", W, H, 1, 10, 60);
     // Active from the start: the Layer Styles menu commands act on its selection.
     comp.openInViewer();
@@ -65,7 +74,7 @@
         return layer.property("ADBE Effect Parade").addProperty(matchName);
     }
 
-    var i, l, pos;
+    var i, l, pos, still;
     if (scene === "text") {
         var size = 28 * K;
         for (i = 0; i < 100; i++) {
@@ -116,6 +125,17 @@
             tr(l).property("ADBE Scale").setValue([25 * K, 25 * K]);
             tr(l).property("ADBE Position").expression = WANDER;
             tr(l).property("ADBE Opacity").expression = "60 + 40*Math.sin(time*2 + " + i + ")";
+        }
+    } else if (scene === "playback") {
+        // One clip as large as the comp, a new picture on every frame.
+        comp.layers.add(importFile((variant === "prores" ? "prores_" : "h264_") + H + "p60." +
+            (variant === "prores" ? "mov" : "mp4")));
+    } else if (scene === "shapes") {
+        var count = parseInt(variant, 10);
+        var small = 400 / Math.ceil(Math.sqrt(count));
+        for (i = 0; i < count; i++) {
+            l = shape(comp, i, cell(i, count, W, H));
+            tr(l).property("ADBE Scale").setValue([small, small]);
         }
     } else if (scene === "precomp") {
         for (var p = 0; p < 10; p++) {
@@ -211,7 +231,24 @@
                 ef.property(spec[0] + "-000" + id).setValue(v);
             }
         }
-    } else {
+    } else if (scene === "mixed") {
+        for (i = 0; i < 10; i++) {
+            pos = cell(i, 10, W, H);
+            if (variant === "matte+blur") {
+                // Photos, blurred more and less, inside a turning shape.
+                l = comp.layers.add(i ? still : (still = importFile("still_wide.png")));
+                tr(l).property("ADBE Position").setValue(pos);
+                tr(l).property("ADBE Scale").setValue([50 * K, 50 * K]);
+                l.setTrackMatte(shape(comp, i, pos), TrackMatteType.ALPHA);
+            } else {
+                l = shape(comp, i, pos);
+                var angle = addEffect(l, "ADBE Drop Shadow").property("ADBE Drop Shadow-0003");
+                angle.expression = "time*90 + " + i;
+            }
+            addEffect(l, "ADBE Gaussian Blur 2").property("ADBE Gaussian Blur 2-0001").expression =
+                "20 + 10*Math.sin(time*2 + " + i + ")";
+        }
+    } else if (scene !== "empty") {
         throw new Error("unknown scene " + scene);
     }
     comp.openInViewer();
