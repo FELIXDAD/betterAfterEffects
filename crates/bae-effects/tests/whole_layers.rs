@@ -2555,3 +2555,142 @@ fn an_adjustment_layer_is_worked_on_where_something_is_below() {
         }
     }
 }
+
+/// Median, Dust & Scratches, Auto Levels, Auto Contrast, Auto Color and Shadow/Highlight count
+/// the colours a mask has hidden: of a masked picture they make what they make of the whole
+/// one, with the mask on that (AE 26.2.1). They draw only where the mask leaves something.
+#[test]
+fn what_counts_the_colours_a_mask_hides() {
+    let Some(gpu) = context() else { return };
+    let mut renderer = renderer(&gpu);
+    let library = {
+        let mut library = bae_render::EffectLibrary::new();
+        bae_effects::register(&mut bae_model::EffectRegistry::new(), &mut library);
+        library
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let picture = picture_file(dir.path(), SIZE, [0, 0, SIZE[0], SIZE[1]]);
+    let main = PrimPath::new("/comps/main").unwrap();
+    let [x0, y0, x1, y1] = [70.0, 40.0, 100.0, 70.0];
+    let mask = |path: &PrimPath| RenderMask {
+        path: path.child("mask").unwrap(),
+        shape: BezierPath {
+            vertices: vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+            in_tangents: vec![[0.0; 2]; 4],
+            out_tangents: vec![[0.0; 2]; 4],
+            closed: true,
+            feather: Vec::new(),
+        },
+        mode: MaskMode::Add,
+        inverted: false,
+        opacity: 1.0,
+        feather: [0.0; 2],
+        expansion: 0.0,
+        linear_falloff: false,
+        motion: Vec::new(),
+    };
+    let nested = |path: &PrimPath, layer: RenderLayer| {
+        let mut comp = RenderComp::new(path.child("comp").unwrap(), SIZE[0], SIZE[1]);
+        comp.layers = vec![layer];
+        RenderLayer::new(path.clone(), LayerContent::Comp(Arc::new(comp)))
+    };
+    let a = main.child("a").unwrap();
+    let inner = a.child("comp").unwrap().child("b").unwrap();
+    let mut cases = Vec::new();
+    for (name, alpha) in [
+        ("ADBE Median", 2),
+        ("ADBE PS Median", 2),
+        ("ADBE Dust & Scratches", 3),
+    ] {
+        for radius in [1, 4, 9] {
+            let radius = (1, Value::Int(radius));
+            cases.push((vec![(name, vec![radius.clone()])], false));
+            cases.push((vec![(name, vec![radius, (alpha, Value::Bool(true))])], true));
+        }
+    }
+    for name in [
+        "ADBE AutoLevels",
+        "ADBE AutoContrast",
+        "ADBE AutoColor",
+        "ADBE ShadowHighlight",
+    ] {
+        cases.push((vec![(name, Vec::new())], false));
+        // A colour correction before it changes those colours too.
+        cases.push((vec![("ADBE Tint", Vec::new()), (name, Vec::new())], false));
+    }
+    for (effects, of_alpha) in cases {
+        let masked = |path: &PrimPath| RenderLayer {
+            masks: vec![mask(path)],
+            ..RenderLayer::new(path.clone(), picture.clone())
+        };
+        // The mask on what the effect makes of all of it.
+        let whole = with_effects(RenderLayer::new(inner.clone(), picture.clone()), &effects);
+        let want = RenderLayer {
+            masks: vec![mask(&a)],
+            ..nested(&a, whole)
+        };
+        let scene = |layer: RenderLayer| {
+            let mut comp = RenderComp::new(main.clone(), SIZE[0], SIZE[1]);
+            comp.layers = vec![layer];
+            comp
+        };
+        for depth in [BitDepth::Bpc8, BitDepth::Bpc16] {
+            let request = RenderRequest {
+                depth,
+                purpose: RenderPurpose::Final,
+                ..RenderRequest::full()
+            };
+            let mut draw = |layer: RenderLayer| {
+                let frame = renderer.render_frame(&scene(layer), &request).unwrap();
+                let mut image = frame.image.clone();
+                let [w, h] = image.texel_size();
+                image.rect = IRect::from_size(w, h);
+                Pixels::download(&gpu, &image)
+            };
+            let want = draw(want.clone());
+            for (what, layer) in [
+                ("masked", with_effects(masked(&a), &effects)),
+                (
+                    "in a comp",
+                    with_effects(nested(&a, masked(&inner)), &effects),
+                ),
+            ] {
+                let got = draw(layer);
+                let how = format!("{effects:?}, {depth:?}, {what}");
+                for (i, (g, w)) in got.data.iter().zip(&want.data).enumerate() {
+                    let at = (i as u32 % SIZE[0], i as u32 / SIZE[0]);
+                    // (Of the alpha the corners go too.)
+                    if of_alpha && g[3] == 0.0 {
+                        continue;
+                    }
+                    let off = g.iter().zip(w).map(|(g, w)| (g - w).abs());
+                    let off = off.fold(0.0, f32::max);
+                    assert!(off < 0.004, "{how}: {g:?} for {w:?} at {at:?}");
+                }
+                let there = got.data.iter().filter(|p| p[3] > 0.5).count();
+                assert!(there > 600 && there <= 900, "{how}: {there}");
+            }
+        }
+        let request = RenderRequest {
+            depth: BitDepth::Bpc16,
+            ..RenderRequest::full()
+        };
+        let layer = with_effects(masked(&a), &effects);
+        let layer = RenderLayer {
+            content: LayerContent::Solid {
+                color: [0.9, 0.5, 0.2, 1.0],
+                width: SIZE[0],
+                height: SIZE[1],
+            },
+            ..layer
+        };
+        let mut none = bae_render::graph::NoSources;
+        let graph = bae_render::graph::build(&scene(layer), &request, &mut none, &library);
+        let nodes = graph.unwrap().nodes;
+        let effect = nodes
+            .iter()
+            .rfind(|n| matches!(n.kind, bae_render::graph::NodeKind::Effect(_)));
+        let area = effect.unwrap().rect.area();
+        assert!(area < 60 * 60, "{effects:?}: {area}");
+    }
+}

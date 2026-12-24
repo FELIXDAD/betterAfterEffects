@@ -1278,6 +1278,13 @@ pub trait Effect: Send + Sync {
         None
     }
 
+    /// Where the effect draws when its input has something only in `ink`, for one that has to
+    /// see what is around that all the same (colours under transparent pixels, how far it is
+    /// to the edges): its input is not cropped to `ink`. `None`: maybe everywhere.
+    fn draws_within(&self, _params: &EffectParams<'_>, _ink: IRect) -> Option<IRect> {
+        None
+    }
+
     /// On a shape or text the effect gets where that has pixels and nothing around it,
     /// whatever its picture is then: an AE plug-in, as in AE. ([`Self::ink_output`] is
     /// for those whose picture is the same either way.)
