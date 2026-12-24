@@ -747,7 +747,9 @@ fn effects_in_light_follow_the_working_gamma() {
         [247, 197, 148],
     ];
     type Row = [[i32; 3]; 5];
-    let scenes: [(&str, Vec<(u32, Value)>, bool, Row); 6] = [
+    // The effect, its parameters, whether the gamma is 2.2, what AE has.
+    type Scene = (&'static str, Vec<(u32, Value)>, bool, Row);
+    let scenes: [Scene; 6] = [
         (
             "ADBE Exposure2",
             vec![(3, Value::Float(-1.))],
