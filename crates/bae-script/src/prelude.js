@@ -2329,7 +2329,7 @@
     audioActive: { get: function () { return this.audioActiveAtTime(this.time); } },
     audioActiveAtTime: { value: function (t) { return heardAt(this, t); } },
     // BAE gives a new layer its source's name.
-    isNameFromSource: { get: function () { var s = this.source; return this.nullLayer || !!s && s.name === this.name; } },
+    isNameFromSource: { get: function () { var s = this.source; return !this._i().nameSet && (this.nullLayer || !!s && s.name === this.name); } },
     canSetCollapseTransformation: { get: function () {
       return ["solid", "null", "footage", "pre_comp", "adjustment"].indexOf(this._i().kind) >= 0;
     } },
@@ -2521,6 +2521,16 @@
     set linearBlending(v) { H("setProjectSettings", { linearBlending: !!v }); },
     get workingSpace() { return H("projectSettings").workingSpace; },
     set workingSpace(v) { H("setProjectSettings", { workingSpace: String(v) }); },
+    get workingGamma() { return H("projectSettings").workingGamma; },
+    // (AE 26.2.1 takes "2.2" and 2.2000001 too.)
+    set workingGamma(v) {
+      var g = Number(v);
+      if (isNaN(g)) throw new Error("After Effects error: Unable to set \u201cworkingGamma\u201d. " + v + " is not a number.");
+      var near = [2.2, 2.4].filter(function (k) { return Math.abs(k - g) < 1e-6; })[0];
+      if (!near)
+        throw new Error("After Effects error: Unable to set \u201cworkingGamma\u201d. Value is " + g.toFixed(2) + ". It can only be 2.2 or 2.4.");
+      H("setProjectSettings", { workingGamma: near });
+    },
     get linearizeWorkingSpace() { return H("projectSettings").linearizeWorkingSpace; },
     set linearizeWorkingSpace(v) { H("setProjectSettings", { linearizeWorkingSpace: !!v }); },
     get timeDisplayType() { return H("projectSettings").timeDisplay === "frames" ? 2013 : 2012; },

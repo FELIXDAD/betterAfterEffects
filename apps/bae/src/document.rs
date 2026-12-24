@@ -42,7 +42,7 @@ mod single_file_tests;
 pub(crate) mod stored;
 #[cfg(all(test, feature = "profile-sync"))]
 mod sync_perf;
-pub use aep::{AeRead, AepSource};
+pub use aep::{AeRead, AepSource, save_ae};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

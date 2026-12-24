@@ -14,6 +14,46 @@ pub struct AepSource {
 
 pub type AeRead = (AepSource, ImportReport);
 
+impl AepSource {
+    /// The project's file.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+/// Writes `project` as the AE project `path`, for who has no [`Document`]: `source`
+/// is the file it was read from or saved to last, and then this one. Nobody is asked
+/// about what an AE project cannot have; that is what it returns.
+pub fn save_ae(
+    project: &mut Project,
+    source: &mut Option<AepSource>,
+    path: &Path,
+) -> anyhow::Result<Vec<String>> {
+    let mut doc = Document::new(None);
+    std::mem::swap(&mut doc.project, project);
+    doc.aep = source.take();
+    let mut lacks = Vec::new();
+    let mut written = doc.write_aep(path);
+    let refused = written.as_ref().err();
+    let refused = refused.and_then(|e| e.downcast_ref::<AeRefused>());
+    if let Some(refused) = refused.filter(|r| r.without.is_some()) {
+        lacks.push(refused.left_out(true));
+        written = doc.leaving_out(|doc| doc.write_aep(path));
+    }
+    std::mem::swap(&mut doc.project, project);
+    match written {
+        Ok((saved, notes)) => {
+            *source = Some(saved);
+            lacks.extend(notes);
+            Ok(lacks)
+        }
+        Err(error) => {
+            *source = doc.aep.take();
+            Err(error)
+        }
+    }
+}
+
 impl Document {
     pub fn load_ae(
         path: &Path,

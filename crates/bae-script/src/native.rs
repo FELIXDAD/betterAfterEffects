@@ -40,6 +40,8 @@ enum Bridge {
         events: Option<Receiver<Event>>,
         /// How long this run, or this event of it, may take.
         limit: Option<Duration>,
+        /// Somebody sees its windows ([`Endpoint::attended`]).
+        attended: bool,
     },
 }
 
@@ -253,6 +255,7 @@ fn ui_wait(vm: &mut Vm, c: &NativeCall) -> Result<Value, Value> {
         runs,
         events,
         limit,
+        attended,
         ..
     } = bridge(vm)
     else {
@@ -278,6 +281,12 @@ fn ui_wait(vm: &mut Vm, c: &NativeCall) -> Result<Value, Value> {
         };
         return Ok(text(&answer.to_string()));
     };
+    if !*attended && tree["type"] != "application" {
+        return vm.throw(
+            ErrorKind::Error,
+            "ScriptUI needs an interactive script host",
+        );
+    }
     let event = if requests.send(Request::Display(tree)).is_ok() {
         events.recv().ok()
     } else {
@@ -323,6 +332,7 @@ fn new_engine(bridge: Bridge, interrupt: Arc<AtomicBool>) -> Result<Engine, Stri
         &bridge,
         Bridge::Channel {
             events: Some(_),
+            attended: true,
             ..
         }
     );
@@ -439,6 +449,7 @@ pub(crate) fn interactive(
         requests,
         events,
         stop,
+        attended,
     } = endpoint;
     let bridge = Bridge::Channel {
         requests,
@@ -446,8 +457,13 @@ pub(crate) fn interactive(
         versions: Versions::default(),
         events: Some(events),
         limit,
+        attended,
     };
     let mut e = new_engine(bridge, stop)?;
+    if !attended {
+        e.run_host("globalThis.__unattended = true;", "bae-host.js")
+            .map_err(|err| describe(&err, None))?;
+    }
     e.vm.begin(limit.map(|limit| Instant::now() + limit));
     refresh_locale(&mut e.vm)?;
     let (r, dock) = match source {
@@ -464,6 +480,7 @@ pub(crate) fn interactive(
     };
     let dock = if dock { "__dock" } else { "null" };
     let r = match r {
+        r if !attended => r,
         Ok(v) => e
             .run_host(&format!("__finishUI({dock}, null)"), "bae-host.js")
             .map(|_| v),
@@ -483,7 +500,7 @@ pub(crate) fn interactive(
         Bridge::Channel { limit, .. } => *limit,
         Bridge::Direct { .. } => limit,
     };
-    finish(&mut e, r, limit, false)
+    finish(&mut e, r, limit, !attended)
 }
 
 /// A persistent session ([`crate::ScriptSessions`]): each source runs in
@@ -496,6 +513,7 @@ pub(crate) fn session(code: Receiver<String>, requests: SyncSender<Request>, lim
         versions: Versions::default(),
         events: None,
         limit: Some(limit),
+        attended: false,
     };
     let mut e = match new_engine(bridge, Arc::default()) {
         Ok(e) => e,

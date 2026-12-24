@@ -17,7 +17,7 @@ use crate::identity::{AgentIdentity, Permission};
 use crate::render::{
     self, FrameRenderer, FrameRequest, PlaceholderRenderer, RenderError, RgbaImage,
 };
-use crate::session::{AgentError, AgentSession, Step};
+use crate::session::{AgentError, AgentSession, ExecOutcome, Step};
 use crate::tools::{self, ToolEntry, ToolKind};
 use crate::workspace::{HistoryError, Host, SharedWorkspace, WorkspaceMut};
 
@@ -30,8 +30,8 @@ pub const GUIDE_INSTRUCTIONS_ZH: &str =
 
 /// Server-specific notes appended to the guide text: the actual tool naming and the
 /// guide tools this server does not offer yet.
-const SERVER_NOTE_EN: &str = "\n\nServer notes (bae mcp)\n- Tool names use _ instead of . (stage.describe -> stage_describe, attr.set -> attr_set).\n- Instead of transaction.begin / transaction.commit, send the steps of one change in a single command_batch call: one undo step, all or nothing.\n- attribute_evaluate gives the final value at frames (expressions, layer time); prim_get shows what is authored.\n- Not available yet: proposal.describe and comment.add (summarize your proposal in your reply instead).\n- schema_get lists attribute names, value types and defaults; sublayer_diff shows your whole proposal.\n- Times: wherever a command takes a time, you may pass a frame number {\"frame\": 12} or \"12f\", or timecode \"0:00:00:12\"; integers are flicks. Frames count at the comp's frame rate, in the parameter's own time base (layer time for keyframes on layers, the same frames prim_get reports).\n- Commands with a project parameter (package_*, asset_relink) get the open project filled in.\n- Named versions: history_checkpoint saves one, history_list / history_diff compare (history_list with kind auto or all also lists the automatic snapshots), stage_describe and prim_get take a checkpoint to look at an old version, history_revert goes back (with own-layer permission, give sublayer agent/<you>).\n";
-const SERVER_NOTE_ZH: &str = "\n\n本服务器说明（bae mcp）\n- 工具名用 _ 代替 .（stage.describe -> stage_describe，attr.set -> attr_set）。\n- 不用 transaction.begin / transaction.commit：一个修改的所有步骤放进一次 command_batch 调用，是一个撤销单元，要么全部生效，要么全部不生效。\n- attribute_evaluate 给出某几帧的最终值（含表达式、图层时间）；prim_get 显示写入的内容。\n- 暂未提供：proposal.describe 和 comment.add（在回复里写提案说明）。\n- schema_get 列出属性名、值类型和默认值；sublayer_diff 显示你的完整提案。\n- 时间参数可以直接写帧号 {\"frame\": 12} 或 \"12f\"，或者时码 \"0:00:00:12\"；整数仍是 flicks。帧号按合成帧速率计算，时间基准跟参数本身一致（图层上的关键帧用图层时间，和 prim_get 返回的帧号一致）。\n- 带 project 参数的命令（package_*、asset_relink）由服务器自动填入当前工程。\n- 命名版本：history_checkpoint 保存一个版本，history_list / history_diff 列出和比较（history_list 的 kind 为 auto 或 all 时也列出自动快照），stage_describe 和 prim_get 传 checkpoint 可以查看旧版本，history_revert 回到某个版本（只写自己层的权限下请指定 sublayer agent/<你>）。\n";
+const SERVER_NOTE_EN: &str = "\n\nServer notes (bae mcp)\n- Tool names use _ instead of . (stage.describe -> stage_describe, attr.set -> attr_set).\n- Instead of transaction.begin / transaction.commit, send the steps of one change in a single command_batch call: one undo step, all or nothing.\n- attribute_evaluate gives the final value at frames (expressions, layer time); prim_get shows what is authored.\n- Not available yet: proposal.describe and comment.add (summarize your proposal in your reply instead).\n- schema_get lists attribute names, value types and defaults; sublayer_diff shows your whole proposal.\n- Times: wherever a command takes a time, you may pass a frame number {\"frame\": 12} or \"12f\", or timecode \"0:00:00:12\"; integers are flicks. Frames count at the comp's frame rate, in the parameter's own time base (layer time for keyframes on layers, the same frames prim_get reports).\n- Commands with a project parameter (package_*, asset_relink) get the open project filled in.\n- Scripts (script_run) open and save projects: app.open(new File(path)), app.project.save(), app.project.save(new File(path)); .bae, .baez and .aep. Not in a command_batch. An .aep and a session without autosave are only saved this way.\n- Named versions: history_checkpoint saves one, history_list / history_diff compare (history_list with kind auto or all also lists the automatic snapshots), stage_describe and prim_get take a checkpoint to look at an old version, history_revert goes back (with own-layer permission, give sublayer agent/<you>).\n";
+const SERVER_NOTE_ZH: &str = "\n\n本服务器说明（bae mcp）\n- 工具名用 _ 代替 .（stage.describe -> stage_describe，attr.set -> attr_set）。\n- 不用 transaction.begin / transaction.commit：一个修改的所有步骤放进一次 command_batch 调用，是一个撤销单元，要么全部生效，要么全部不生效。\n- attribute_evaluate 给出某几帧的最终值（含表达式、图层时间）；prim_get 显示写入的内容。\n- 暂未提供：proposal.describe 和 comment.add（在回复里写提案说明）。\n- schema_get 列出属性名、值类型和默认值；sublayer_diff 显示你的完整提案。\n- 时间参数可以直接写帧号 {\"frame\": 12} 或 \"12f\"，或者时码 \"0:00:00:12\"；整数仍是 flicks。帧号按合成帧速率计算，时间基准跟参数本身一致（图层上的关键帧用图层时间，和 prim_get 返回的帧号一致）。\n- 带 project 参数的命令（package_*、asset_relink）由服务器自动填入当前工程。\n- 脚本（script_run）能打开和保存工程：app.open(new File(路径))、app.project.save()、app.project.save(new File(路径))，.bae、.baez、.aep 都行；不能放进 command_batch。打开的是 .aep、或者关了自动保存时，只有这样才会存盘。\n- 命名版本：history_checkpoint 保存一个版本，history_list / history_diff 列出和比较（history_list 的 kind 为 auto 或 all 时也列出自动快照），stage_describe 和 prim_get 传 checkpoint 可以查看旧版本，history_revert 回到某个版本（只写自己层的权限下请指定 sublayer agent/<你>）。\n";
 
 /// Language of the built-in instructions.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -111,6 +111,29 @@ pub struct BaeMcpServer {
     audit: Arc<AuditLog>,
     renderer: Arc<dyn FrameRenderer>,
     save_error_text: Option<SaveErrorText>,
+    scripts: Option<Arc<dyn ScriptHost>>,
+}
+
+/// Does what scripts wait for that the workspace alone cannot give them: another
+/// project in the open one's place, a save. For `bae mcp`, which has no window that
+/// would.
+pub trait ScriptHost: Send + Sync {
+    /// Does what the next script waits for. `None`: none waits.
+    fn serve(&self, ws: &mut WorkspaceMut<'_>) -> Option<Served>;
+    /// Ends the scripts that wait; whether any did.
+    fn dismiss(&self) -> bool;
+    /// The project was saved as it is now.
+    fn saved(&self, ws: &WorkspaceMut<'_>);
+}
+
+/// What [`ScriptHost::serve`] did.
+pub struct Served {
+    /// The parameters of the `script.run` the script goes on with.
+    pub go_on: Json,
+    /// Another project is open.
+    pub replaced: bool,
+    /// What to tell of it, for the script's log.
+    pub told: Option<String>,
 }
 
 /// How the host application words a failed save (which file, what is wrong, in
@@ -210,6 +233,26 @@ struct Done {
     event: Option<StageEvent>,
 }
 
+/// Two parts of a script's report as one: what it said, and how it ended.
+fn join_reports(report: &mut Json, mut next: Json) {
+    for list in ["log", "alerts"] {
+        let mut all = Vec::new();
+        for part in [&mut *report, &mut next] {
+            let said = part.as_object_mut().and_then(|r| r.remove(list));
+            if let Some(Json::Array(said)) = said {
+                all.extend(said);
+            }
+        }
+        if !all.is_empty() {
+            next[list] = all.into();
+        }
+    }
+    if let Some(first) = report.get("undo_group").filter(|g| !g.is_null()) {
+        next["undo_group"] = first.clone();
+    }
+    *report = next;
+}
+
 /// Waits for the saves of a script and says how they went: `true`, or what is
 /// not in the file, or why there is none.
 fn saved(saves: &crate::SaveResults) -> Json {
@@ -305,7 +348,14 @@ impl BaeMcpServer {
             audit: Arc::new(AuditLog::new()),
             renderer: Arc::new(PlaceholderRenderer),
             save_error_text: None,
+            scripts: None,
         }
+    }
+
+    /// Scripts can open and save projects: `scripts` does it.
+    pub fn with_script_host(mut self, scripts: Arc<dyn ScriptHost>) -> Self {
+        self.scripts = Some(scripts);
+        self
     }
 
     /// Word autosave failures like the host application (`bae mcp` passes the
@@ -916,7 +966,8 @@ impl BaeMcpServer {
         self.keep_names_apart(ws);
         let mut session = self.session.lock();
         let session = session.as_mut().expect("bound");
-        let outcome = session.execute(ws, label, &steps)?;
+        let mut outcome = session.execute(ws, label, &steps)?;
+        self.finish_scripts(ws, session, label, &mut outcome)?;
         let changed: Vec<&PrimPath> = changed_paths(&outcome.event);
         let truncated = changed.len() > MAX_CHANGED_PATHS;
         let mut reply = json!({
@@ -951,6 +1002,69 @@ impl BaeMcpServer {
         })
     }
 
+    /// A script that waits for another project or for a save goes on when it has
+    /// it, until it ends. A batch is one step in one project: it is taken back.
+    fn finish_scripts(
+        &self,
+        ws: &mut WorkspaceMut<'_>,
+        session: &mut AgentSession,
+        label: Option<&str>,
+        outcome: &mut ExecOutcome,
+    ) -> Result<(), AgentError> {
+        let Some(scripts) = &self.scripts else {
+            return Ok(());
+        };
+        let [report] = &mut outcome.outputs[..] else {
+            if !scripts.dismiss() {
+                return Ok(());
+            }
+            if !outcome.event.is_empty() {
+                session.undo(ws)?;
+            }
+            return Err(AgentError::Invalid(
+                "a script in a batch cannot open or save a project (nothing was changed): run it \
+                 by itself"
+                    .into(),
+            ));
+        };
+        while let Some(served) = scripts.serve(ws) {
+            let Served {
+                go_on,
+                replaced,
+                told,
+            } = served;
+            if let Some(told) = told {
+                match &mut report["log"] {
+                    Json::Array(log) => log.push(told.into()),
+                    log => *log = json!([told]),
+                }
+            }
+            let step = Step {
+                command: "script.run".into(),
+                params: go_on,
+            };
+            let next = session.execute(ws, label, &[step]).inspect_err(|_| {
+                scripts.dismiss();
+            })?;
+            let so_far = &mut outcome.event;
+            if replaced {
+                // Of the project that was open before.
+                so_far.sublayers.clear();
+                so_far.changes.clear();
+            }
+            for id in next.event.sublayers {
+                if !so_far.sublayers.contains(&id) {
+                    so_far.sublayers.push(id);
+                }
+            }
+            so_far.changes.extend(next.event.changes);
+            if let Some(next) = next.outputs.into_iter().next() {
+                join_reports(report, next);
+            }
+        }
+        Ok(())
+    }
+
     /// Once somebody has the project open that this server saves into, new prims
     /// get names of their own: two of one name would become one when a save takes
     /// in what they wrote. (The app, which has the project itself, does not save
@@ -970,7 +1084,11 @@ impl BaeMcpServer {
         if !self.options.autosave || ws.project.location().is_none() {
             return None;
         }
-        Some(match bae_package::embed::save(ws.project) {
+        let result = bae_package::embed::save(ws.project);
+        if let Some(scripts) = self.scripts.as_ref().filter(|_| result.is_ok()) {
+            scripts.saved(ws);
+        }
+        Some(match result {
             Ok(left_out) if left_out.missing.is_empty() => json!(true),
             Ok(left_out) => {
                 let names: Vec<&str> = left_out.missing.iter().map(|(n, _)| &**n).collect();
