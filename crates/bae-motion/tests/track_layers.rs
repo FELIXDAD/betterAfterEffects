@@ -58,6 +58,7 @@ fn layers_at_track_points_are_ae_s() {
             .collect(),
         error: 0.,
         method: Default::default(),
+        kept: None,
     };
     let record = Recording::prepare(&stage, &effect, &solution).unwrap();
     let record = serde_json::to_value(record).unwrap();
