@@ -14,3 +14,23 @@ clip_color = "Clip Color"
 5 = "RGB Clip"
 6 = "Lightness Clip"
 7 = "Luminance Clip"
+
+[effect.hdr-compander]
+name = "HDR 压缩扩展器"
+keywords = ["实用工具", "高动态范围"]
+
+[effect.hdr-compander.params]
+mode = "模式:"
+gain = "增益"
+gamma = "灰度系数"
+
+[effect.hdr-compander.choices.mode]
+1 = "压缩范围"
+2 = "扩展范围"
+
+[effect.hdr-highlight-compression]
+name = "HDR 高光压缩"
+keywords = ["实用工具", "高动态范围"]
+
+[effect.hdr-highlight-compression.params]
+amount = "数量"
