@@ -66,6 +66,8 @@ pub struct GpuImage {
     pub origin: [u32; 2],
     /// A part of a shared texture (its bytes are its own texels).
     part: bool,
+    /// Its view is made for this frame only ([`GpuImage::for_one_frame`]).
+    pub(crate) once: bool,
     /// Pool lease: the pooled texture is reused once every clone is dropped.
     _lease: Option<Arc<()>>,
 }
@@ -101,9 +103,18 @@ impl GpuImage {
             pixel_scale,
             origin: [0, 0],
             part: false,
+            once: false,
             _lease: None,
             channels: None,
         }
+    }
+
+    /// The next frame gets another view, if not another texture: what the renderer
+    /// remembers by the view (bind groups) goes with the image. It would only hold the
+    /// texture: of the last two frames, all their footage.
+    pub(crate) fn for_one_frame(mut self) -> Self {
+        self.once = true;
+        self
     }
 
     /// The part of this image's texture from texel `origin` on, holding `rect`

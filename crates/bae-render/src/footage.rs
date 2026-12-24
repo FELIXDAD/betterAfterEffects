@@ -485,6 +485,7 @@ mod imp {
                 )
             };
             image.channels = frame.channels;
+            let image = image.for_one_frame();
             self.converted(ctx, image, &frame.color)
         }
     }
