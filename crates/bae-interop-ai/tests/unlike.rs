@@ -44,6 +44,23 @@ fn plain_artwork_is_as_it_is() {
     assert!(doc.unlike.is_empty() && art.unlike.is_empty());
 }
 
+/// Illustrator says in every document how much smaller than drawn it is kept.
+#[test]
+fn documents_kept_at_a_tenth() {
+    let art = format!("{RED}|{SQUARE}|f|{}", named("Square"));
+    let of = |scale: &str| {
+        let (doc, art) = read(&format!("%AI24_LargeCanvasScale: {scale}"), &art);
+        assert_eq!(doc.unlike, art.unlike);
+        doc.unlike
+    };
+    assert!(of("1").is_empty());
+    let whole = Unlike {
+        what: Difference::LargeCanvas,
+        object: None,
+    };
+    assert_eq!(of("10"), [whole]);
+}
+
 /// Blending in a group reaches what is below the group only in Illustrator; where nothing is
 /// there, or the group is isolated, it is the same.
 #[test]
@@ -91,7 +108,7 @@ fn masks_beside_images_and_grey_images_with_a_color() {
     };
     let masked = format!(
         "{RED}|{SQUARE}|f|%_/ArtDictionary :|%_/XMLUID : (Photo) ; (AI10_ArtUID) ,|%_/Mask :|\
-         %_1 /Bool (Clipping) ,|%_0 /Bool (Inverted) ,|%_0 /Bool (Disabled) ,|%_X=|%_0 0 m|\
+         %_0 /Bool (Clipping) ,|%_1 /Bool (Inverted) ,|%_0 /Bool (Disabled) ,|%_X=|%_0 0 m|\
          %_5 5 L|%_f|%_X+|%_ (Art) ,|%_; (AI9_Mask) ,|%_;"
     );
     let (doc, art) = read("", &format!("{}|{masked}", image("1 0 0.2 /DeviceRGB XC")));
@@ -149,8 +166,11 @@ fn blending_inside_patterns() {
     let ground =
         "%_0 1 0 1 1 1 1 Xa|%_0 1 0 0 0 Xy|%_0 0 m|%_0 20 L|%_20 20 L|%_20 0 L|%_0 0 L|%_f|";
     assert_eq!(art(ground, &below), []);
-    // A colour under it in the same object, as graphic styles have.
-    assert_eq!(art("", &format!("u|{below}")), told);
+    // A colour under it in the same object, as graphic styles have, becomes a part of it; not
+    // another shape.
+    assert_eq!(art("", &format!("u|{below}")), []);
+    let other = below.replace("100 100 L", "100 90 L");
+    assert_eq!(art("", &format!("u|{other}")), told);
 }
 
 fn ascii85(data: &[u8]) -> String {
@@ -279,6 +299,22 @@ fn settings_of_texts() {
     ];
     expected.sort();
     assert_eq!(found, expected);
+    // A variable font has a name where it is on its axes; without one it is as it comes.
+    let copied = read_native(&native(&setup, &art.join("|"))).unwrap();
+    let placed = |name: Option<&str>| {
+        let (mut copied, mut asked) = (copied.clone(), Vec::new());
+        copied.place_on_axes(&mut |font, axes| {
+            asked.push((font.to_owned(), axes.to_vec()));
+            name.map(Into::into)
+        });
+        assert_eq!(asked, [("Bahnschrift".to_owned(), vec![700.0, 100.0])]);
+        let told = copied.doc.unlike.iter().any(|u| u.what == TextAxes);
+        (copied.fonts(), told)
+    };
+    let fonts = |name: &str| ["ArialMT", name].map(String::from).into();
+    let bold = "Bahnschrift-Bold";
+    assert_eq!(placed(Some(bold)), (fonts(bold), false));
+    assert_eq!(placed(None), (fonts("Bahnschrift"), true));
     // An object that texts in boxes run around: no matter where there are none.
     let around = format!(
         "{RED}|{SQUARE}|f|%_/ArtDictionary :|%_/XMLUID : (Ball) ; (AI10_ArtUID) ,|\

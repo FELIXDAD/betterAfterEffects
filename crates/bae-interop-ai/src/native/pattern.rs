@@ -58,8 +58,12 @@ impl Named {
 }
 
 /// `path`, whose stroke (the first of `tilings`) or fill is a pattern: that as an image cut to
-/// its shape, under what else is painted.
-pub(super) fn filled(mut path: AiPath, tilings: &[Option<Tiling>; 2]) -> AiItem {
+/// its shape, under what else is painted. `ground`: the colour that is under the fill.
+pub(super) fn filled(
+    mut path: AiPath,
+    tilings: &[Option<Tiling>; 2],
+    ground: Option<[f32; 4]>,
+) -> AiItem {
     let mut whole = AiGroup::new(path.name.take());
     whole.opacity = std::mem::replace(&mut path.opacity, 1.0);
     whole.blend = std::mem::replace(&mut path.blend, BlendMode::Normal);
@@ -78,7 +82,7 @@ pub(super) fn filled(mut path: AiPath, tilings: &[Option<Tiling>; 2]) -> AiItem 
         rest.paints.push(paint);
         let mut image = tiling
             .as_ref()
-            .and_then(|t| image(t, &rest, rule.is_none()));
+            .and_then(|t| image(t, &rest, rule.is_none(), ground.filter(|_| rule.is_some())));
         // (Without a name the object has the pattern's.)
         if let (Some(image), Some(own)) = (&mut image, &whole.name) {
             image.name = Some(own.clone());
@@ -112,8 +116,14 @@ pub(super) fn filled(mut path: AiPath, tilings: &[Option<Tiling>; 2]) -> AiItem 
     }
 }
 
-/// The image behind what `path` paints, still to be drawn. `within`: only there.
-fn image(tiling: &Tiling, path: &AiPath, within: bool) -> Option<AiImage> {
+/// The image behind what `path` paints, still to be drawn. `within`: only there. `ground`: the
+/// colour under it, which becomes a part of it.
+fn image(
+    tiling: &Tiling,
+    path: &AiPath,
+    within: bool,
+    ground: Option<[f32; 4]>,
+) -> Option<AiImage> {
     let seen = super::extent(&AiItem::Path(path.clone()), true)?;
     let fine = FINE.min(LARGEST / seen.width().max(seen.height()).max(1.0));
     let size = [seen.width(), seen.height()].map(|v| (v * fine).ceil().max(1.0));
@@ -129,6 +139,14 @@ fn image(tiling: &Tiling, path: &AiPath, within: bool) -> Option<AiImage> {
         .map(|v| (v * fine).round().clamp(1.0, LARGEST));
     let shrink = Affine::scale_non_uniform(pixels[0] / area.width(), pixels[1] / area.height());
     let mut drawing = drawing.clone();
+    if let Some(color) = ground {
+        let sheet = Node {
+            kind: super::Kind::Path,
+            path: Some(super::sheet(*area, color)),
+            ..Node::default()
+        };
+        lay_under(&mut drawing, sheet);
+    }
     drawing.place(shrink * Affine::translate(-area.origin().to_vec2()));
     let page = Node {
         children: vec![drawing],
@@ -171,6 +189,19 @@ fn image(tiling: &Tiling, path: &AiPath, within: bool) -> Option<AiImage> {
             within,
         })),
     })
+}
+
+/// Puts `sheet` below all in `node`: into the groups that are around everything, for what blends
+/// in a group reaches no further.
+fn lay_under(node: &mut Node, sheet: Node) {
+    let around_all = matches!(node.children.as_slice(), [only] if only.kind == super::Kind::Group
+        && (only.opacity, only.blend) == (1.0, BlendMode::Normal)
+        && only.effects.is_empty()
+        && only.mask.is_none());
+    match around_all {
+        true => lay_under(&mut node.children[0], sheet),
+        false => node.children.insert(0, sheet),
+    }
 }
 
 /// `size` pixels of `tile` side by side; both straight RGBA, 8 bits a channel.
