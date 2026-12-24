@@ -499,10 +499,47 @@ const GENTLE: &[&str] = &[
     "CC Composite",
 ];
 
-/// `effect` with what the lists above say of it, where they do. `obsolete`: it
-/// draws for one of AE's obsolete effects, none of which runs on the GPU.
-pub(crate) fn told(effect: Arc<dyn Effect>, obsolete: bool) -> Arc<dyn Effect> {
+/// Effects that draw beyond the box of a layer's masks
+/// ([`Effect::draws_beyond_masks`]): in AE 26.2.1 each made the same picture of a masked
+/// layer as of a comp with that layer in it. (Others need not: CC Kaleida, CC HexTile, CC
+/// Light Rays, CC Griddler, CC Star Burst and Fractal stay within it, as they do here.)
+const BEYOND_MASKS: &[&str] = &[
+    "ADBE Brush Strokes",
+    "ADBE Camera Lens Blur",
+    "ADBE Checkerboard",
+    "ADBE Circle",
+    "ADBE Eyedropper Fill",
+    "ADBE Grid",
+    "ADBE KeyCleaner",
+    "ADBE Lightning",
+    "ADBE Lightning 2",
+    "ADBE Magnify",
+    "ADBE Mosaic",
+    "ADBE Radial Blur",
+    "ADBE Radial Shadow",
+    "ADBE Solid Composite",
+    "ADBE Turbulent Displace",
+    "CC Bend It",
+    "CC Cylinder",
+    "CC Light Burst 2.5",
+    "CC PS Classic",
+    "CC PS LE Classic",
+    "CC Particle World",
+    "CC Power Pin",
+    "CC Radial Fast Blur",
+    "CC Rain",
+    "CC Scatterize",
+    "CC Snow",
+    "CC Split",
+    "CC Split 2",
+    "CC Vector Blur",
+];
+
+/// `effect` with what the lists above say of it, where they do. `draws_for`: the
+/// one of AE's obsolete effects it draws for, none of which runs on the GPU.
+pub(crate) fn told(effect: Arc<dyn Effect>, draws_for: Option<&str>) -> Arc<dyn Effect> {
     let name = effect.def().match_name.as_str();
+    let obsolete = draws_for.is_some();
     let ink = FROM_INK.contains(&name);
     let colors = match name {
         _ if ALPHA_ONLY.contains(&name) => Some(Colors::Kept),
@@ -517,16 +554,20 @@ pub(crate) fn told(effect: Arc<dyn Effect>, obsolete: bool) -> Arc<dyn Effect> {
     };
     let parts = !obsolete && !NOT_IN_PARTS.contains(&name);
     let gentle = GENTLE.contains(&name);
-    if !ink && !parts && !gentle && range == Range::default() && colors == Some(Colors::Lost) {
+    let beyond = BEYOND_MASKS.contains(&draws_for.unwrap_or(name));
+    let nothing = range == Range::default() && colors == Some(Colors::Lost);
+    if !ink && !parts && !gentle && !beyond && nothing {
         return effect;
     }
-    Arc::new(Told(effect, ink, colors, range, parts, gentle))
+    Arc::new(Told(effect, ink, colors, range, parts, gentle, beyond))
 }
 
 /// An effect, whether it is one of [`FROM_INK`], what it does to the colours
 /// under transparent pixels (`None`: its controls tell), what [`RANGES`]
-/// says, whether it is none of [`NOT_IN_PARTS`], and whether one of [`GENTLE`].
-struct Told(Arc<dyn Effect>, bool, Option<Colors>, Range, bool, bool);
+/// says, whether it is none of [`NOT_IN_PARTS`], one of [`GENTLE`], and one of
+/// [`BEYOND_MASKS`].
+#[rustfmt::skip]
+struct Told(Arc<dyn Effect>, bool, Option<Colors>, Range, bool, bool, bool);
 
 impl Effect for Told {
     fn range(&self) -> Range {
@@ -539,6 +580,10 @@ impl Effect for Told {
 
     fn is_gentle(&self) -> bool {
         self.5
+    }
+
+    fn draws_beyond_masks(&self) -> bool {
+        self.6
     }
 
     fn ink_output(&self, params: &EffectParams<'_>, ink: IRect) -> Option<IRect> {

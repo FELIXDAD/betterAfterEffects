@@ -211,9 +211,18 @@ fn stop(state: &mut State) {
     state.error = None;
 }
 
+/// Has the calls run on `ws` wait for the saves their scripts ask for, which
+/// the app does after them.
+pub fn await_saves(ws: &mut bae_agent::WorkspaceMut<'_>, app: &bae_app::App) {
+    let desktop = app.resource::<bae_ui_motion::script_services::Desktop>();
+    if let (Some(user), Some(desktop)) = (&mut ws.user, desktop.cloned()) {
+        user.saves = Some(Box::new(move || desktop.await_saves()));
+    }
+}
+
 /// Agents in the app act as the user: anything in the project, on the user's
 /// undo stack; the user saves.
-fn app_options() -> McpOptions {
+pub(crate) fn app_options() -> McpOptions {
     McpOptions {
         permission: Permission::AnyLayer,
         autosave: false,
