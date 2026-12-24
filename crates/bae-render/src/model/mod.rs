@@ -726,13 +726,40 @@ fn find_picture(
         .find(|p| p.is_file())
 }
 
-/// Decodes a PNG, JPEG, BMP or TGA texture.
+/// Decodes a PNG, JPEG, BMP, TGA, TIFF, WebP or HDR texture.
 fn decode_texture(bytes: &[u8]) -> Result<Texture, String> {
-    // A TGA does not say what it is: what is nothing else.
-    let kind = image::guess_format(bytes).unwrap_or(image::ImageFormat::Tga);
-    let image = image::load_from_memory_with_format(bytes, kind)
-        .map_err(|e| e.to_string())?
-        .to_rgba8();
+    // Each format by its own decoder: `image::load_from_memory` would bring every one of them
+    // into the program once more, beside those of bae-media.
+    #[cfg(feature = "media")]
+    if let Some(decoded) = bae_media::still::rgba8(bytes) {
+        let (width, height, rgba) = decoded.map_err(|e| e.to_string())?;
+        return Ok(Texture {
+            width,
+            height,
+            rgba,
+        });
+    }
+    use image::{DynamicImage, ImageFormat, codecs};
+    let input = std::io::Cursor::new(bytes);
+    let image = match image::guess_format(bytes) {
+        Ok(ImageFormat::Png) => {
+            codecs::png::PngDecoder::new(input).and_then(DynamicImage::from_decoder)
+        }
+        Ok(ImageFormat::Bmp) => {
+            codecs::bmp::BmpDecoder::new(input).and_then(DynamicImage::from_decoder)
+        }
+        Ok(ImageFormat::Hdr) => {
+            codecs::hdr::HdrDecoder::new(input).and_then(DynamicImage::from_decoder)
+        }
+        #[cfg(not(feature = "media"))]
+        Ok(ImageFormat::Jpeg) => {
+            codecs::jpeg::JpegDecoder::new(input).and_then(DynamicImage::from_decoder)
+        }
+        // A TGA does not say what it is: what is nothing else.
+        _ => codecs::tga::TgaDecoder::new(input).and_then(DynamicImage::from_decoder),
+    }
+    .map_err(|e| e.to_string())?
+    .to_rgba8();
     Ok(Texture {
         width: image.width(),
         height: image.height(),
