@@ -11,13 +11,14 @@ python tools/windows/run_all.py path/to/bae.exe out            # 全部
 python tools/windows/run_all.py path/to/bae.exe out paste_keys # 只跑一个
 ```
 
-要 `pip install pillow` 才有截图。每个测试的输出、BAE 的日志和截图在 `out/<名字>/`。有一项不对，退出码是 1。
+要 `pip install pillow` 才有截图；`press_keys.py` 还要 `comtypes`（用系统的辅助功能接口读面板上显示了什么）。每个测试的输出、BAE 的日志和截图在 `out/<名字>/`。有一项不对，退出码是 1。
 
 发布包（`ci.yml` 的 `packages_only` 和版本标签）出来以后，CI 自动拿包里的 `bae.exe` 跑一遍。
 
 | 文件 | 测什么 |
 | --- | --- |
 | `paste_keys.py` | 从欢迎页打开 `.aep`，粘贴 Illustrator 复制的图形：焦点在各个面板、剪贴板里有没有文字、文字框里、读不出来的 |
+| `press_keys.py` | 快捷键按下去，工程或界面变得对不对，Ctrl+Z 能不能退回。总入口只按最常用的 25 个（`--often`，焦点在时间轴，约 10 分钟）。全部 63 个在时间轴和合成面板各按一遍要 35 分钟，手动运行 `window-full.yml` |
 | `bae_window.py` | 公用部分，不是测试 |
 | `run_all.py` | 总入口 |
 
@@ -31,6 +32,8 @@ python tools/windows/run_all.py path/to/bae.exe out paste_keys # 只跑一个
 
 - **先证明按键送到了，再说结果不对。**放一个一定会成功的对照（`paste_keys.py` 最后粘贴 BAE 自己的图层）。工程没打开、合成没建出来时，“没有反应”什么也说明不了。
 - **等东西出现，不要等固定的时间。**CI 的机器没有显卡，对话框可能晚好几秒才出来，用 `until`。
-- 欢迎页上快捷键不起作用，要点按钮。
+- 取焦点点面板的标签（`press_keys.py` 的 `Desk.tab`），不要点面板的空白处：机器慢的时候那一下点击比脚本晚到，把刚选中的图层又清掉了。
+- 播放的时候不要向 BAE 提问，没有显卡的机器上它顾不上回答。看画面有没有动。
+- 开着中文输入法按一遍：`press_keys.py … --ime`，先在系统里加上微软拼音（`Add-WindowsCapability -Online -Name 'Language.Basic~~~zh-CN~0.0.1.0'`，再把 `zh-Hans-CN` 加进 `Set-WinUserLanguageList`）。
 - 找系统对话框要认进程（`bae.dialog`）：桌面上有别的隐藏窗口，类名一样。
 - 改完看一遍截图。

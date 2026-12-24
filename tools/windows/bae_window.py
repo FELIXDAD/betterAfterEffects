@@ -158,14 +158,18 @@ def use_chinese(window):
 
 
 class Bae:
-    def __init__(self, exe, out):
+    def __init__(self, exe, out, settings=None, log="info"):
+        """`settings`: preferences that are not as they come (bae-prefs' keys); `log`: what BAE_LOG takes."""
         self.out, self.shots, self.session, self.n = out, 0, None, 0
         # Settings of its own: BAE is ended at once after a test, and would ask about the crash.
         self.home = os.path.join(out, "home")
         shutil.rmtree(self.home, ignore_errors=True)
-        os.makedirs(self.home)
+        os.makedirs(os.path.join(self.home, "config"))
+        if settings:
+            with open(os.path.join(self.home, "config", "preferences.json"), "w") as file:
+                json.dump({"kind": "bae-preferences", "version": 1, "data": settings}, file)
         self.log = open(os.path.join(out, "bae.txt"), "wb")
-        self.process = subprocess.Popen([exe, "--log", "info"], stdout=self.log, stderr=self.log,
+        self.process = subprocess.Popen([exe, "--log", log], stdout=self.log, stderr=self.log,
                                         env={**os.environ, "BAE_HOME": self.home})
         self.window = None
         for _ in range(600):
@@ -189,6 +193,17 @@ class Bae:
 
         U.EnumWindows(C.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)(each), 0)
         return found[0] if found else None
+
+    def prepared(self, seconds=240):
+        """Waits until it has prepared what it prepares after its start. It stops for whoever uses the
+        mouse: without a graphics card the window would be behind by minutes for as long as a test lasts."""
+        def done():
+            with open(self.log.name, encoding="utf-8", errors="replace") as log:
+                return "warm-up done" in log.read()
+
+        began = time.time()
+        found = until(done, seconds, None)
+        print(f"prepared after {time.time() - began:.0f} s" if found else "still preparing", flush=True)
 
     def dialog(self):
         """The system's window for choosing a file, once BAE shows it."""
@@ -332,8 +347,8 @@ def open_project(bae, project):
     """`project` in BAE and its first comp in the viewer. False: no window to choose a file came, and
     a new project is there instead. Ends the test where that does not work either."""
     project = os.path.abspath(project)
-    # As a person opens a project: from the welcome page, in the system's window. (The keys do
-    # nothing on that page.)
+    # As a person opens a project: from the welcome page, in the system's window. (Ctrl+O there
+    # is press_keys.py's.)
     opened = False
     for ask in (lambda: click(*bae.at(HOME_OPEN_PROJECT)), lambda: press(CTRL, ord("O"))):
         ask()
