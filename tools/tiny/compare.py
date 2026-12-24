@@ -12,7 +12,7 @@ import zlib
 from registry import digest, sidecar
 
 HERE = Path(__file__).resolve().parent
-REGISTRY = ("commands", "effects", "parameters", "menus", "shortcuts",
+REGISTRY = ("commands", "mcp.catalog", "effects", "parameters", "menus", "shortcuts",
             "translations", "labels", "import", "export")
 LIVE = ("cli", "mcp", "script", "app.effects")
 
@@ -71,11 +71,11 @@ def mcp(binary, home, script, project=None):
     return indexed(tools["tools"], "name"), answer["output"]["result"]
 
 
-def inventory(binary, home):
+def inventory(binary, home, body):
     groups = {}
-    if sidecar(binary).exists():
-        data = json.loads(sidecar(binary).read_bytes())
-        if data["sha256"] != digest(binary):
+    if sidecar(body).exists():
+        data = json.loads(sidecar(body).read_bytes())
+        if data["sha256"] != digest(body):
             raise ValueError("registry does not match executable")
         groups.update({k: data["registry"][k] for k in REGISTRY})
     groups["cli"] = {}
@@ -139,9 +139,17 @@ def compare(options, root):
     pairs = list(zip(binaries, homes))
     print("|项目|基线|候选|结果|")
     print("|---|---:|---:|---|")
+    bodies = binaries.copy()
+    if options.launcher:
+        bodies[1] = binaries[1].parent / "program" / "bae.exe"
+        if digest(bodies[0]) != digest(bodies[1]):
+            raise ValueError("different launcher body")
+        print("|启动器|无|同一程序主体|注册表共用，仅比较启动路径|")
     sizes = [binary.stat().st_size for binary in binaries]
+    if options.launcher:
+        sizes[1] += bodies[1].stat().st_size
     print(f"|程序字节|{sizes[0]}|{sizes[1]}|{sizes[1] - sizes[0]:+d}|")
-    left, right = [inventory(*pair) for pair in pairs]
+    left, right = [inventory(*pair, body) for pair, body in zip(pairs, bodies)]
     differences = {}
     missing = False
     for group in REGISTRY + LIVE:
@@ -186,6 +194,8 @@ def main():
     parser.add_argument("base", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--project", type=Path)
+    parser.add_argument("--launcher", action="store_true",
+                        help="test the Windows front process with a byte-identical program/bae.exe")
     parser.add_argument("--comp", default="Tiny")
     parser.add_argument("--frames", nargs="+", type=int, default=[0, 17])
     options = parser.parse_args()
