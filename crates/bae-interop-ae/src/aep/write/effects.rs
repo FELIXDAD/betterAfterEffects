@@ -783,7 +783,7 @@ impl Chunks {
         for id in chosen.collect::<Vec<_>>() {
             let nothing = AttrSpec::with_value(Value::Int(0));
             let attrs = &mut plain.to_mut().spec.attrs;
-            attrs.insert(bae_model::effect::param_attr(id), nothing);
+            attrs.insert(bae_model::effect::param_attr(id).into(), nothing);
         }
         let state = (def.as_deref()).and_then(|d| profiles::data(mn, &effect.spec.attrs, d));
         let effect = &*plain;

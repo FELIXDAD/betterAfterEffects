@@ -11,8 +11,6 @@
 //! | 536–543 | zeros |
 //! | 544– | the profiles there are, input first |
 
-use std::collections::BTreeMap;
-
 use bae_model::effect::{STATE_ATTR, param_attr};
 use bae_model::{AttrSpec, EffectDef, EffectParamDef, ParamKind, Value};
 
@@ -96,7 +94,7 @@ fn options(p: &EffectParamDef) -> &[String] {
     }
 }
 
-type Attrs = BTreeMap<String, AttrSpec>;
+type Attrs = bae_model::AttrMap;
 
 fn state(attrs: &Attrs) -> Option<&[u8]> {
     match attrs.get(STATE_ATTR)?.value.as_ref()? {
@@ -124,7 +122,7 @@ pub(crate) fn show(match_name: &str, attrs: &mut Attrs, def: &EffectDef) -> Vec<
     for (id, choice, lacks) in chosen {
         if let Some(choice) = choice {
             let value = AttrSpec::with_value(Value::Int(choice));
-            attrs.insert(param_attr(id), value);
+            attrs.insert(param_attr(id).into(), value);
         } else if lacks {
             attrs.remove(&param_attr(id));
         }
@@ -245,7 +243,7 @@ mod tests {
         let state = AttrSpec::with_value(Value::Bytes(state));
         let mut attrs = Attrs::from([(STATE_ATTR.to_owned(), state)]);
         for id in [1, 3] {
-            attrs.insert(param_attr(id), AttrSpec::with_value(Value::Int(0)));
+            attrs.insert(param_attr(id).into(), AttrSpec::with_value(Value::Int(0)));
         }
         show(EFFECT, &mut attrs, &definition());
         attrs
@@ -286,14 +284,14 @@ mod tests {
         let other = read(kept(Some("My Display"), Some("Two RGB")));
         assert_eq!(data(EFFECT, &other, &def), None);
         // The input is the working space now: its profile goes.
-        attrs.insert(param_attr(1), AttrSpec::with_value(Value::Int(1)));
+        attrs.insert(param_attr(1).into(), AttrSpec::with_value(Value::Int(1)));
         assert_eq!(is(&attrs), [Some(Choice::WorkingSpace), Some(Choice::Kept)]);
         let new = data(EFFECT, &attrs, &def).unwrap();
         assert_eq!(chosen(&read(new.clone())), [Some(1.), Some(5.)]);
         let as_ae = kept(None, Some("Two RGB"));
         assert_eq!(new[NAME * 2 + 16..], as_ae[NAME * 2 + 16..]);
         // Another profile needs the profile itself.
-        attrs.insert(param_attr(3), AttrSpec::with_value(Value::Int(3)));
+        attrs.insert(param_attr(3).into(), AttrSpec::with_value(Value::Int(3)));
         assert_eq!(is(&attrs)[1], None);
     }
 }
