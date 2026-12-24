@@ -4,8 +4,14 @@ use super::*;
 
 const PLAY: &str = "motion.play";
 
-/// Runs the command `id` as its key does, and returns what is said then.
+/// Runs the command `id` as its key does with the Timeline in front, and returns what is said.
 fn said(h: &mut Ui, id: &str, params: serde_json::Value) -> String {
+    said_in(h, "timeline", id, params)
+}
+
+fn said_in(h: &mut Ui, panel: &str, id: &str, params: serde_json::Value) -> String {
+    h.state_mut().workspace.focus_panel(panel);
+    settle(h);
     h.state_mut().status.say(String::new());
     let inv = Invocation::with_params(id, params);
     h.state_mut().invoke(inv);
@@ -147,4 +153,47 @@ fn the_same_thing_is_said_once() {
     let gone = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(7));
     status.notice_at = gone;
     assert!(status.say("Select keyframes first.".into()));
+}
+
+/// With the Project panel in front it is its items that are missing, not layers.
+#[test]
+fn the_project_panel_speaks_of_its_items() {
+    let mut h = gui();
+    comp_with(&mut h, &["motion.layer.new.solid"]);
+    let layers = h.state().layers();
+    select(&h, &layers);
+    let comp = h.state().active_comp().unwrap();
+    let in_project = |h: &mut Ui, id: &str| said_in(h, "project", id, serde_json::Value::Null);
+    let items = |h: &Ui, items: &[&PrimPath]| {
+        let items = items.iter().map(|i| (*i).clone()).collect();
+        h.state().session().lock().selected_items = items;
+    };
+    items(&h, &[]);
+    let revision = h.state().stage().revision();
+    for id in [
+        "motion.duplicate",
+        "edit.copy",
+        "edit.cut",
+        "motion.edit.label",
+    ] {
+        let why = "Select items in the Project panel first.";
+        assert_eq!(in_project(&mut h, id), why, "{id}");
+    }
+    let nothing = "There is nothing on the clipboard that can be pasted here.";
+    assert_eq!(in_project(&mut h, "edit.paste"), nothing);
+    for id in ["motion.split", "motion.ease", "motion.layer.freeze_frame"] {
+        let why = "This works on layers. Click the Timeline first.";
+        assert_eq!(in_project(&mut h, id), why, "{id}");
+    }
+    for id in ["motion.select_all", "motion.deselect_all", "motion.delete"] {
+        assert_eq!(in_project(&mut h, id), "", "{id}");
+    }
+    assert_eq!(h.state().stage().revision(), revision);
+    // With an item it is done, and nothing is said.
+    for id in ["motion.duplicate", "edit.copy", "motion.edit.label"] {
+        items(&h, &[&comp]);
+        assert_eq!(in_project(&mut h, id), "", "{id}");
+    }
+    assert!(h.state().stage().revision() > revision);
+    assert_eq!(h.state().layers(), layers);
 }

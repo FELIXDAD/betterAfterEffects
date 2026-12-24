@@ -2942,7 +2942,7 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
     done
 }
 
-fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> bool {
+pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> bool {
     let stage = cx.stage;
     let id = inv.id.as_str();
     if !id.starts_with("motion.") && id != ids::COPY && id != ids::PASTE && id != ids::CUT {

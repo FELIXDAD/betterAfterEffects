@@ -23,6 +23,9 @@ pub(crate) const NO_KEYS: &str = "Select keyframes first.";
 pub(crate) const TWO_KEYS: &str = "Select two or more keyframes first.";
 pub(crate) const NO_PROPERTY: &str = "Select a property in the Timeline first.";
 pub(crate) const NO_FOOTAGE: &str = "Select footage in the Project panel first.";
+pub(crate) const NO_ITEM: &str = "Select items in the Project panel first.";
+pub(crate) const NO_RENDER_ITEM: &str = "Select a render item first.";
+pub(crate) const OF_LAYERS: &str = "This works on layers. Click the Timeline first.";
 pub(crate) const NOTHING_TO_COPY: &str = "Nothing is selected that can be copied.";
 pub(crate) const DOES_NOT_FIT: &str = "What was copied cannot be pasted here.";
 pub(crate) const ONLY_SOUND: &str = "Audio layers take audio effects only.";
@@ -209,7 +212,7 @@ fn meant(stage: &Stage, s: &Session) -> Vec<PrimPath> {
 }
 
 /// What `inv` cannot begin without.
-fn missing(
+pub(crate) fn missing(
     cx: &PanelContext<'_>,
     session: &SharedSession,
     inv: &Invocation,
@@ -315,6 +318,9 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     (TWO_KEYS, "请先选中两个或更多关键帧。"),
     (NO_PROPERTY, "请先在时间轴里选中属性。"),
     (NO_FOOTAGE, "请先在项目面板里选中素材。"),
+    (NO_ITEM, "请先在项目面板里选中素材或合成。"),
+    (NO_RENDER_ITEM, "请先选中渲染项。"),
+    (OF_LAYERS, "这个命令用在图层上，请先点一下时间轴。"),
     (NOTHING_TO_COPY, "没有选中可以复制的内容。"),
     (DOES_NOT_FIT, "复制的内容不能粘贴到这里。"),
     (ONLY_SOUND, "音频图层只能用音频效果。"),

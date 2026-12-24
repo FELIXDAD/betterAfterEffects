@@ -2753,6 +2753,9 @@ impl Panel for RenderQueuePanel {
                 let of = |(id, v): (&u64, &ItemView)| v.selected.then_some(*id);
                 self.views.iter().filter_map(of).collect()
             };
+            if selected.is_empty() {
+                crate::why::say(cx, &inv.id, crate::why::NO_RENDER_ITEM);
+            }
             let queue = shared(cx.resources);
             for id in selected {
                 queue.lock().duplicate(id, false);
@@ -2761,7 +2764,7 @@ impl Panel for RenderQueuePanel {
         }
         if inv.id != CHOOSE_OUTPUT {
             // The commands of layers have none here (AE).
-            return crate::item_keys::is_of_layers(&inv.id);
+            return crate::item_keys::refuse(cx, &inv.id);
         }
         let (Some(id), Some(index)) = (
             inv.params["item"].as_u64(),
