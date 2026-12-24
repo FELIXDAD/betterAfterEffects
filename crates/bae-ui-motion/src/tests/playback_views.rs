@@ -463,14 +463,15 @@ fn memory_goes_back_while_the_interface_rests() {
     };
     v.worker.set_ram_budget(0);
     memory(&v, 9 * GIB, false, 0);
-    // Three GiB at each resolution, as the budget counts them.
+    // Three GiB at each resolution, as the budget counts them. (Once none is
+    // being drawn: it would take the place of one of these.)
     let half = |v: &Viewer| {
         let times = (0..FRAMES).map(|i| RATE.frame_to_time(i));
         v.worker
             .stuff(times, 1, 3 * GIB / FRAMES as u64, |_| vec![]);
     };
     for resolution in [1, 2] {
-        v.poll((&a, resolution), 0);
+        v.fill((&a, resolution));
         half(&v);
     }
     let all = v.worker.ram_bytes_of_all();
