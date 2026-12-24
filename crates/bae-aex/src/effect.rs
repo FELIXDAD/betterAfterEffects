@@ -690,6 +690,15 @@ fn make_room(but: &Plugin) -> bool {
     any
 }
 
+/// Whether any of `plugins` but one has a runner that may be idle.
+fn others_run(plugins: &[Arc<Plugin>], but: &Plugin) -> bool {
+    let ahead = |p: &Plugin| p.ahead.try_lock().is_some_and(|ahead| ahead.runners > 0);
+    plugins
+        .iter()
+        .filter(|plugin| !std::ptr::eq(Arc::as_ptr(plugin), but))
+        .any(|p| p.last_used().is_some() || ahead(p))
+}
+
 /// The runners of `plugins` but one that nothing uses at the moment.
 fn in_the_way(plugins: &[Arc<Plugin>], but: &Plugin, now: Instant, slots: &Slots) -> Vec<Runner> {
     let idle = OWN_IDLE_NEEDED;
@@ -1026,7 +1035,9 @@ impl Plugin {
         if state.not_before.is_some_and(|t| started < t) {
             return Err(FULL_CARD.into());
         }
-        if card_is_full() {
+        // (Windows takes a while to answer the first time: only where there is something to
+        // stop for it.)
+        if others_run(&plugins_open(), self) && card_is_full() {
             make_room(self);
         }
         let mut runner = self.start_runner().map_err(|e| e.to_string())?;
