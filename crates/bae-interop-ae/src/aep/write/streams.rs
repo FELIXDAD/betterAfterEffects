@@ -94,7 +94,7 @@ pub(super) fn custom_default(param: &str) -> Option<Vec<u8>> {
 /// which one is selected.
 fn colorama_data(json: &[u8]) -> Option<Vec<u8>> {
     const STOPS: usize = 64;
-    let mut stops: Vec<[f64; 5]> = serde_json::from_slice(json).ok()?;
+    let mut stops: Vec<[f64; 5]> = bae_model::read_json(json).ok()?;
     stops.truncate(STOPS);
     let mut out = Vec::with_capacity(8 * STOPS + 8);
     for [phase, r, g, b, a] in &stops {

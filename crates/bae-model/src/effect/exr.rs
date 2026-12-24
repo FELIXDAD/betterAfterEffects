@@ -89,7 +89,7 @@ pub struct IdChannel {
 /// Decode a custom effect parameter, using defaults for an unset value.
 pub fn read<T: Default + DeserializeOwned>(value: Option<&Value>) -> T {
     if let Some(Value::Bytes(data)) = value {
-        serde_json::from_slice(data).unwrap_or_default()
+        crate::read_json(data).unwrap_or_default()
     } else {
         T::default()
     }

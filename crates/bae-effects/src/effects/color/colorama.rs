@@ -39,7 +39,7 @@ pub fn output_cycle(preset: i64, custom: Option<&Value>) -> Vec<[f32; 5]> {
 fn custom_stops(bytes: &[u8]) -> Option<Vec<[f32; 5]>> {
     // JSON: as BAE 0.2.0 kept them.
     if bytes.first() == Some(&b'[') {
-        let stops: Vec<[f32; 5]> = serde_json::from_slice(bytes).ok()?;
+        let stops: Vec<[f32; 5]> = bae_model::read_json(bytes).ok()?;
         return (!stops.is_empty()).then_some(stops);
     }
     let word = |at: usize| Some(u32::from_be_bytes(*bytes.get(at..at + 4)?.as_array()?));
