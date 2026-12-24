@@ -10,6 +10,7 @@ use bae_render::{
     Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, RenderMask,
     effect::MaskSelect,
 };
+use glam::DVec2;
 use wgpu::util::DeviceExt;
 
 use crate::effects::image_grid;
@@ -218,7 +219,7 @@ impl Elastic {
         if let Some((_, field)) = self.kept.lock().unwrap().iter().find(|(k, _)| *k == key) {
             return Some(field.clone());
         }
-        let outline = |mask| Outline::new(mask, p.layer_bounds);
+        let outline = |mask: &RenderMask| Outline::new(&mask.shape, p.layer_bounds);
         let source = outline(source)?;
         let held = match to {
             Some(to) => Held::Outline {
@@ -227,10 +228,10 @@ impl Elastic {
             },
             None => Held::Inside {
                 source,
-                offset: [
+                offset: DVec2::new(
                     numbers[0] - f64::from(p.layer_bounds.x0),
                     numbers[1] - f64::from(p.layer_bounds.y0),
-                ],
+                ),
                 rotation: numbers[2],
                 scale: numbers[3],
             },
@@ -241,7 +242,7 @@ impl Elastic {
         }
         let field = Arc::new(Field {
             cells,
-            moves: solve::moves(size, cells as usize, &held, boundary.as_ref()),
+            moves: solve::moves(size.into(), cells as usize, &held, boundary.as_ref()),
         });
         let mut kept = self.kept.lock().unwrap();
         if kept.len() >= KEPT {
