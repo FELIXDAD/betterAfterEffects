@@ -1066,10 +1066,9 @@ fn a_preview_is_shown_but_not_in_the_project() {
     let root = SublayerId::root();
     let saved = |stage: &Stage| {
         let layer = stage.sublayer(&root).unwrap();
-        let mirror: serde_json::Value = serde_json::from_slice(&layer.export_mirror()).unwrap();
-        let mut nodes = mirror["nodes"].as_array().unwrap().clone();
-        nodes.sort_by_key(|n| n["path"].to_string());
-        (layer.version(), nodes)
+        let file = layer.export_snapshot().unwrap();
+        let file = Sublayer::from_snapshot(root.clone(), &file).unwrap();
+        (layer.version(), file.to_trees())
     };
     let (before, undo) = (saved(&stage), stage.undo_label(&a).map(str::to_owned));
     let events = Arc::new(Mutex::new(Vec::new()));
