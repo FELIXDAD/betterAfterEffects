@@ -53,6 +53,7 @@ name = "CC Kernel"
 category = "Color Correction"
 implementation = "wgsl"
 ae_match_names = ["CS Kernel"]
+flags = ["keeps-alpha"]
 shader = "shaders/cc_kernel.wgsl"
 
 [effect.roi]

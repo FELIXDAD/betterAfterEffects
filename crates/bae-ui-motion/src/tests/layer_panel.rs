@@ -2,7 +2,7 @@
 
 use super::Harness;
 use crate::layer_panel::LayerPanel;
-use bae_model::Time;
+use bae_model::{PrimPath, Time, Value};
 use bae_motion::query;
 use egui::{Event, PointerButton, pos2};
 
@@ -88,6 +88,81 @@ fn dragging_an_end_of_the_layer_ruler_trims_the_layer() {
         "{:?}",
         t.in_point
     );
+}
+
+/// AE: the points of the effect the View menu names are in the Layer panel too,
+/// where they are on the layer, whatever the composition does with it.
+#[test]
+fn the_shown_effect_is_dragged_by_its_points() {
+    let mut h = Harness::new();
+    let mut app = bae_app::AppBuilder::new();
+    app.add_module(bae_effects::EffectsModule);
+    let mut app = app.build();
+    let registries = crate::effects::EffectRegistries {
+        defs: app.registry::<bae_model::EffectDef>(),
+        infos: app.registry::<bae_effects::EffectInfo>(),
+    };
+    bae_motion::effect::register_effect_commands(&mut h.reg, registries.defs.clone());
+    h.resources.insert(registries);
+    let (comp, solid, _shape) = h.comp_with_layers();
+    let turned = [
+        ("three_d", Value::Bool(true)),
+        ("transform:rotation_y", Value::Float(50.0)),
+    ];
+    for (attr, value) in turned {
+        h.run(
+            "attr.set",
+            serde_json::json!({"path": solid, "attr": attr, "value": value}),
+        );
+    }
+    let out = h.run(
+        "effect.apply",
+        serde_json::json!({"layers": [solid], "match_name": "ADBE Ramp"}),
+    );
+    let fx = PrimPath::new(out["effects"][0].as_str().unwrap()).unwrap();
+    let start = bae_model::effect::param_attr(1);
+    h.run(
+        "attr.set",
+        serde_json::json!({"path": fx, "attr": start, "value": {"type": "vec2", "value": [100.0, 50.0]}}),
+    );
+    {
+        let s = h.session();
+        let mut s = s.lock();
+        s.open_comp(&comp);
+        s.layer_panel = Some(solid.clone());
+    }
+    crate::tools::shared(&h.resources)
+        .lock()
+        .set(crate::tools::Tool::Selection);
+    let mut panel = LayerPanel::new(None);
+    // The 640 × 360 layer at 100 % in the middle of what the ruler and the bar
+    // leave of 1280 × 800.
+    let at = |x: f32, y: f32| pos2(320.0 + x, 185.0 + y);
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let drag = |h: &mut Harness, panel: &mut LayerPanel| {
+        h.frame("layer", panel, vec![Event::PointerMoved(at(100.0, 50.0))]);
+        h.frame("layer", panel, vec![button(at(100.0, 50.0), true)]);
+        for x in [120.0, 160.0, 200.0] {
+            h.frame("layer", panel, vec![Event::PointerMoved(at(x, 80.0))]);
+        }
+        let r = h.frame("layer", panel, vec![button(at(200.0, 80.0), false)]);
+        let steps = r.invocations.len();
+        h.apply(r);
+        steps
+    };
+    assert_eq!(drag(&mut h, &mut panel), 0, "the View menu names none");
+    panel.show = crate::layer_panel::Show::Effect(0);
+    assert_eq!(drag(&mut h, &mut panel), 1, "one undo step");
+    let value = h.stage.prim(&fx).unwrap().value(&start).cloned();
+    let Some(Value::Vec2([x, y])) = value else {
+        panic!("{value:?}");
+    };
+    assert!((x - 200.0).abs() < 0.5 && (y - 80.0).abs() < 0.5, "{x} {y}");
 }
 
 /// A picture that is made in the background, as every one of a comp with an AE

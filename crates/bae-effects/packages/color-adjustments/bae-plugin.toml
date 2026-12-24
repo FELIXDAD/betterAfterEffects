@@ -207,7 +207,7 @@ name = "Change To Color"
 category = "Color Correction"
 implementation = "wgsl"
 ae_match_names = ["ADBE Change To Color"]
-flags = ["pixel-independent"]
+flags = ["pixel-independent", "keeps-opaque"]
 shader = "shaders/change_to_color.wgsl"
 includes = ["shaders/hls.wgsl"]
 
