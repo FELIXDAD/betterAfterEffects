@@ -38,8 +38,10 @@ def blocks(data, label, pack, unpack):
         for n in struct.unpack_from("<4I", payload):
             chunks.append(memoryview(payload)[pos:pos + n])
             pos += n
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            return b"".join(pool.map(unpack, chunks))
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            work = [pool.submit(unpack, chunk) for chunk in chunks[1:]]
+            first = unpack(chunks[0])
+            return b"".join([first, *(job.result() for job in work)])
 
     measure(data, label + " ×4", payload, restore)
 
