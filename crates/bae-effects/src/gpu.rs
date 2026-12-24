@@ -118,8 +118,9 @@ pub(crate) struct Runtime {
     pub writes_r16f: bool,
     /// [`bae_gpu::draws::pays`].
     draws: bool,
-    /// Loops that surely end go without a counter ([`crate::finite_loops`]).
-    trusts_loops: bool,
+    /// Whether this is Metal, where loops that surely end go without a counter
+    /// ([`crate::finite_loops`]).
+    pub metal: bool,
     placeholder: wgpu::TextureView,
     linear: OnceLock<wgpu::Sampler>,
     kernels: Mutex<FxHashMap<KernelKey, Arc<Kernel>>>,
@@ -187,7 +188,7 @@ impl Runtime {
             load_edge_texels: gpu.loads_edge_texels(),
             writes_r16f: gpu.capabilities().r16f_storage,
             draws: bae_gpu::draws::pays(gpu),
-            trusts_loops: gpu.adapter_info().backend == wgpu::Backend::Metal,
+            metal: gpu.adapter_info().backend == wgpu::Backend::Metal,
             placeholder,
             linear: OnceLock::new(),
             kernels: Mutex::new(FxHashMap::default()),
@@ -358,7 +359,7 @@ impl Runtime {
             label: Some(src.label),
             source: wgpu::ShaderSource::Wgsl(src.wgsl.as_str().into()),
         };
-        if self.trusts_loops && crate::finite_loops::has_only(src.label, src.entry) {
+        if self.metal && crate::finite_loops::has_only(src.label, src.entry) {
             let checks = wgpu::ShaderRuntimeChecks {
                 force_loop_bounding: false,
                 ..wgpu::ShaderRuntimeChecks::checked()

@@ -14,18 +14,21 @@ const PIXEL: &str = bae_gpu::wgsl!("pixel.wgsl");
 pub(super) const GLOW: blur::Pixels = blur::Pixels {
     name: "bae.effects/glow",
     first: true,
+    alone: false,
     wgsl: &[PIXEL, bae_gpu::wgsl!("glow.wgsl")],
 };
 /// Drop Shadow's: what goes over the original.
 pub(super) const SHADOW: blur::Pixels = blur::Pixels {
     name: "bae.effects/drop_shadow",
     first: false,
+    alone: true,
     wgsl: &[bae_gpu::wgsl!("shadow.wgsl")],
 };
 /// Unsharp Mask's: straight colours in, the original sharpened out.
 pub(super) const UNSHARP: blur::Pixels = blur::Pixels {
     name: "bae.effects/unsharp",
     first: true,
+    alone: false,
     wgsl: &[PIXEL, bae_gpu::wgsl!("unsharp.wgsl")],
 };
 const ENTRIES: &[&str] = &[
@@ -147,8 +150,9 @@ pub(crate) fn prewarm(rt: &Runtime, format: wgpu::TextureFormat) -> Result<(), R
             &SHADOW,
             &[
                 ("still", both, false),
+                ("box_rounds", first, false),
                 ("box_rounds", last, false),
-                ("box_line", last, false),
+                ("downsample", first, false),
                 ("upsample", last, false),
             ],
         ),
