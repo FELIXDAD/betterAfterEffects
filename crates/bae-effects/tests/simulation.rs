@@ -1271,6 +1271,60 @@ fn pieces_show_what_is_behind_them_and_follow_a_map() {
     assert!(through[1][0].abs_diff(195) < 3, "{through:?}");
 }
 
+/// A large picture is drawn in strips, each like that part of it alone, opaque or not.
+#[test]
+fn strips_of_a_large_shatter_fit_together() {
+    let Some(gpu) = context() else { return };
+    let r = IRect::from_size(1600, 1500);
+    let f = Value::Float;
+    let params = vec![(2, Value::Int(1)), (10, f(24.)), (76, f(25.)), (40, f(0.5))];
+    let inst = instance("APC Shatter", params);
+    for alpha in [1., 0.6] {
+        let ramp = |x: i32, y: i32| {
+            let c = [x as f32 / 1600., y as f32 / 1500., 0.5, 1.];
+            c.map(|v| v * alpha)
+        };
+        let layer = Pixels::new(r, ramp);
+        let input = layer.upload(&gpu, TextureFormat::Rgba16Float);
+        let p = EffectParams {
+            time: Time::from_seconds(0.4),
+            input_opaque: alpha == 1.,
+            ..EffectParams::new(&inst)
+        };
+        let draw = |part: IRect| {
+            let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba16Float);
+            let fx = builtin("APC Shatter");
+            let out = fx.render(&mut target, &p, &input, part).unwrap();
+            target.finish().unwrap();
+            Pixels::download(&gpu, &out)
+        };
+        let whole = draw(r);
+        assert!(whole.data.iter().any(|c| c[3] == 0.), "some flew off");
+        // (Across where one strip of the whole ends and the next begins.)
+        for from in [560, 1200] {
+            let part = draw(IRect::new(100, from, 1500, from + 200));
+            let inner = IRect::new(104, from + 4, 1496, from + 196);
+            // (An edge right on one of a pixel's sixteen samples may have it or not. A seam
+            // would be a row of them.)
+            let (off, at, _) = common::max_diff(&part, &whole, inner);
+            assert!(off < 0.26, "{alpha}: {off} at {at:?}");
+            let apart = |y: i32| {
+                let one = |x: i32| {
+                    let (a, b) = (part.get(x, y), whole.get(x, y));
+                    (0..4).any(|k| (a[k] - b[k]).abs() > 0.004)
+                };
+                (inner.x0..inner.x1).filter(|x| one(*x)).count()
+            };
+            let rows: Vec<usize> = (inner.y0..inner.y1).map(apart).collect();
+            let (all, most) = (rows.iter().sum::<usize>(), rows.iter().max().unwrap());
+            assert!(
+                all < 192 * 14 && *most < 140,
+                "{alpha}: {all}, {most} in a row"
+            );
+        }
+    }
+}
+
 /// Two copies of a layer have the same rain, snow and particles, as in AE 26.2.1, where each
 /// of these made the same picture on another layer, in another comp, after another effect.
 /// Their own Random Seed tells them apart.
