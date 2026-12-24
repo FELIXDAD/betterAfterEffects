@@ -47,7 +47,6 @@ const SHATTER = 9u;
 const CARDS = 10u;
 const PLAYGROUND=11u;
 const MERCURY=13u;
-const HAIR=14u;
 const MERCURY_FIELD=12.;
 const TAU = 6.28318530718;
 fn f(i: u32) -> f32 {

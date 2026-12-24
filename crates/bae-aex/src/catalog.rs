@@ -627,10 +627,8 @@ impl Scan {
 const PLUGIN_FIRST: &[&str] = &[
     "CC Bubbles",
     "CC Burn Film",
-    "CC Drizzle",
     "CC Environment",
     "CC Glue Gun",
-    "CC Hair",
     "CC PS Classic",
     "CC PS LE Classic",
     "CC Particle Systems II",
@@ -640,7 +638,6 @@ const PLUGIN_FIRST: &[&str] = &[
     "CC Snow",
     "CS BlockLoad",
     "CS Color Neutralizer",
-    "CS Threads",
     "CSRainfall",
     "CSSnowfall",
 ];

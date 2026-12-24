@@ -67,6 +67,20 @@ fn mercury(xy: vec2i, src: vec2f) -> vec4f {
     let alpha = min(1.0, cover * u.metal.w * c.a);
     return vec4f(color * alpha, alpha);
 }
+// The layer at `p`, in the middle of four pixels, with those of its edge past it.
+fn between(p: vec2f) -> vec4f {
+    let low = floor(p);
+    let share = p - low;
+    let last = vec2i(u.metal.yz) - 1;
+    let q = vec2i(low);
+    let at = array<vec4f, 4>(
+        textureLoad(input_tex, clamp(q, vec2i(0), last), 0),
+        textureLoad(input_tex, clamp(q + vec2i(1, 0), vec2i(0), last), 0),
+        textureLoad(input_tex, clamp(q + vec2i(0, 1), vec2i(0), last), 0),
+        textureLoad(input_tex, clamp(q + vec2i(1, 1), vec2i(0), last), 0),
+    );
+    return mix(mix(at[0], at[1], share.x), mix(at[2], at[3], share.x), share.y);
+}
 @compute @workgroup_size(8, 8)
 fn composite(@builtin(global_invocation_id) tid: vec3u) {
     let xy = vec2i(tid.xy);
@@ -83,15 +97,18 @@ fn composite(@builtin(global_invocation_id) tid: vec3u) {
     }
     if u.kind == 5u {
         let slope = fg.rg * u.ripple.y;
-        let refract = vec2i(clamp(vec2f(src) + slope * u.ripple.x, vec2f(0.), u.metal.yz-1.));
-        let base = textureLoad(input_tex, refract, 0);
-        let direction = select(vec2f(sin(u.position.z), -cos(u.position.z)), normalize(u.position.xy-vec2f(src) + .0001), u.position.w == 2.);
-        let light = normalize(vec3f(direction, max(.001, u.ripple.w)));
-        let n = normalize(vec3f(-slope, 1.));
-        let diffuse = u.material.y * max(0., dot(n, light));
-        let highlight = pow(max(0., dot(n, normalize(light + vec3f(0., 0., 1.)))), 1./max(.002, u.material.w));
-        let spec = u.material.z * highlight * length(slope);
-        result = vec4f(base.rgb * u.material.x + u.ripple.z * u.light.rgb * (base.rgb * diffuse + mix(vec3f(base.a), base.rgb, u.metal.x) * spec), base.a);
+        let n = normalize(vec3f(slope, 1.));
+        let base = between(vec2f(src) + n.xy * u.ripple.x);
+        let up = clamp(u.ripple.w, -1., 1.);
+        var way = vec3f(vec2f(sin(u.position.z), -cos(u.position.z)) * (1.-abs(up)), up);
+        if u.position.w == 2. { way = vec3f(u.position.xy-vec2f(src), up * u.metal.y); }
+        let light = normalize(way + .000001);
+        let facing = dot(n, light);
+        let shine = pow(max(0., 2. * facing * n.z-light.z), 1./max(.0001, u.material.w));
+        let lit = u.ripple.z * u.light.rgb;
+        let flat = base.rgb * (u.material.x + max(0., facing) * u.material.y * lit);
+        let spec = u.material.z * lit * shine * mix(vec3f(base.a), base.rgb, u.metal.x);
+        result = vec4f(flat + spec, base.a);
     } else if u.kind == 6u {
         result = mix(fg, bg, u.original);
     } else {
