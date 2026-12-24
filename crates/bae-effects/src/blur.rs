@@ -2,14 +2,15 @@
 //!
 //! **Gaussian** ([`plan_gaussian`], [`encode_gaussian`]): separable, with the
 //! kernel cut at 3σ like AE (taps with |x| ≤ 3σ). Small σ (< 6 render px) runs two direct passes
-//! whose source lines are cached in workgroup memory. Larger σ blurs a
-//! block-averaged copy at 1/2ⁿ resolution (σ at the level stays in 3..6
-//! texels) and upsamples it bilinearly: the cost no longer depends on the
-//! radius (4K, Blurriness 100 ≈ one full-resolution read and write). The level
-//! σ is reduced by the variance the box downsample ((f²−1)/12) and the
-//! bilinear upsample (≈ f²/6) add, so the effective kernel keeps the requested
-//! σ. The level grid is anchored to multiples of 2ⁿ in render pixels, so
-//! tiles rendered with different ROIs agree.
+//! whose source lines are cached in workgroup memory. Larger σ blurs a copy
+//! at 1/2ⁿ resolution and enlarges it: the cost no longer depends on the
+//! radius (4K, Blurriness 100 ≈ one full-resolution read and write). The copy's
+//! weights are those that make the picture's blur the kernel's: `fit`. Kernels that
+//! were read off AE through an average of blocks and a bilinear enlargement keep to
+//! those ([`plan_averaged`]): the level σ (3..6 texels) is reduced by the variance
+//! the average ((f²−1)/12) and the enlargement (≈ f²/6) add. The level grid is
+//! anchored to multiples of 2ⁿ in render pixels, so tiles rendered with different
+//! ROIs agree.
 //!
 //! **Box** ([`plan_box`], [`encode_box`]): AE Fast Box Blur, iterated
 //! horizontal/vertical box filters of width 2r+1 (fractional r weights the two
@@ -31,6 +32,8 @@ use crate::gpu::{
     self, Binding, Kernel, KernelKey, KernelSource, Resource, Runtime, UniformWriter,
 };
 use crate::target::EffectTarget;
+
+mod fit;
 
 const SOURCE: &str = bae_gpu::wgsl!("shaders/blur.wgsl");
 const PARAMS_SIZE: u32 = 96 + 27 * 16 + 48 + ARGS * 16 + 16;
@@ -67,7 +70,7 @@ pub fn radius(sigma: f64) -> i32 {
 }
 
 /// The shape a `conv_line` blur samples.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Shape {
     /// exp(−x²/2σ²), taps with |x| ≤ 3σ.
     Gaussian,
@@ -394,6 +397,72 @@ fn original_at(p: vec2<i32>) -> vec4<f32> {
 }
 ";
 
+/// `enlarged` in blur.wgsl: the texels from i - 1 to i + 2 at `t` past texel i, two
+/// and two of them at once where the format can be filtered; and `halve` so, of an
+/// image whose texels are blurred as they are.
+const ENLARGED_SAMPLED: &str = "
+@group(0) @binding(5) var bilinear: sampler;
+fn enlarged(i: vec2<i32>, t: vec2<f32>) -> vec4<f32> {
+    let x = spline(t.x, u.factor.x > 1);
+    let y = spline(t.y, u.factor.y > 1);
+    let size = vec2<f32>(textureDimensions(src));
+    let before = vec2<f32>(i) - vec2<f32>(0.5);
+    let near = (before + vec2<f32>(x.near.x, y.near.x)) / size;
+    let far = (before + vec2<f32>(2.0 + x.far.x, 2.0 + y.far.x)) / size;
+    let a = textureSampleLevel(src, bilinear, near, 0.0);
+    let b = textureSampleLevel(src, bilinear, vec2<f32>(far.x, near.y), 0.0);
+    let c = textureSampleLevel(src, bilinear, vec2<f32>(near.x, far.y), 0.0);
+    let d = textureSampleLevel(src, bilinear, far, 0.0);
+    return mix(mix(a, b, x.far.y), mix(c, d, x.far.y), y.far.y);
+}
+@compute @workgroup_size(8, 8, 1)
+fn halve_filtered(@builtin(global_invocation_id) id: vec3<u32>) {
+    let t = u.dst_rect.xy + vec2<i32>(id.xy);
+    if (any(t >= u.dst_rect.zw)) {
+        return;
+    }
+    let block = u.base + t * u.factor;
+    if (any(block <= u.src_rect.xy) || any(block + vec2<i32>(3) > u.src_rect.zw)) {
+        store_dst(t, halved(t));
+        return;
+    }
+    // Between the first two texels and the last two, at 1 : 3 and 3 : 1.
+    let two = u.factor > vec2<i32>(1);
+    let near = vec2<f32>(block - u.src_origin) + select(vec2<f32>(0.5), vec2<f32>(0.25), two);
+    let far = near + select(vec2<f32>(0.0), vec2<f32>(1.5), two);
+    let size = vec2<f32>(textureDimensions(src));
+    let a = textureSampleLevel(src, bilinear, near / size, 0.0);
+    let b = textureSampleLevel(src, bilinear, vec2<f32>(far.x, near.y) / size, 0.0);
+    let c = textureSampleLevel(src, bilinear, vec2<f32>(near.x, far.y) / size, 0.0);
+    let d = textureSampleLevel(src, bilinear, far / size, 0.0);
+    var all = ((a + b) + (c + d)) * 0.25;
+    if (u.source_alpha == 2u) {
+        all.a = 1.0;
+    }
+    store_dst(t, all);
+}
+";
+const ENLARGED_LOADED: &str = "
+fn four(s: Spline) -> vec4<f32> {
+    return vec4<f32>(
+        vec2<f32>(1.0 - s.near.x, s.near.x) * s.near.y,
+        vec2<f32>(1.0 - s.far.x, s.far.x) * s.far.y,
+    );
+}
+fn enlarged(i: vec2<i32>, t: vec2<f32>) -> vec4<f32> {
+    let x = four(spline(t.x, u.factor.x > 1));
+    let y = four(spline(t.y, u.factor.y > 1));
+    var acc = vec4<f32>(0.0);
+    for (var k = 0; k < 16; k = k + 1) {
+        let w = x[k % 4] * y[k / 4];
+        if (w != 0.0) {
+            acc = acc + textureLoad(src, i + vec2<i32>(k % 4 - 1, k / 4 - 1), 0) * w;
+        }
+    }
+    return acc;
+}
+";
+
 fn kernel(
     rt: &Runtime,
     format: wgpu::TextureFormat,
@@ -449,9 +518,25 @@ fn kernel(
             let even = ends.is_some_and(|ends| ends.pixels.name == EVEN_COVERAGE.name);
             wgsl += &format!("const EVEN: bool = {even};\n");
         }
+        // (What it enlarges is as precise as what it writes, or a number of that.)
+        let read = match ends {
+            Some(ends) if ends.alone && !single => number(format),
+            _ => format,
+        };
+        let sampled = match entry {
+            "halve_filtered" => true,
+            _ => entry == "enlarge" && rt.filterable(read),
+        };
+        wgsl += match sampled {
+            true => ENLARGED_SAMPLED,
+            false => ENLARGED_LOADED,
+        };
         let mut bindings = vec![
             (0, Binding::Uniform(PARAMS_SIZE)),
-            (1, Binding::Texture),
+            (1, match sampled {
+                true => Binding::FilterableTexture,
+                false => Binding::Texture,
+            }),
             (2, Binding::Storage(format)),
         ];
         let given = ends.is_some_and(|ends| ends.given);
@@ -475,6 +560,9 @@ fn kernel(
                 }
             }
             None => wgsl += PLAIN,
+        }
+        if sampled {
+            bindings.push((5, Binding::LinearSampler));
         }
         Ok(KernelSource {
             label: "bae.effects.blur",
@@ -583,11 +671,23 @@ impl Step {
         axis: u32,
         sigma: f64,
     ) -> Self {
-        let r = shape.radius(sigma);
+        let weights = shape.weights(sigma, shape.radius(sigma));
+        Self::weighed(&weights, src, dst, src_rect, dst_rect, axis)
+    }
+
+    /// A `conv_line` step with `weights` by |offset|.
+    fn weighed(
+        weights: &[f32],
+        src: usize,
+        dst: Option<usize>,
+        src_rect: IRect,
+        dst_rect: IRect,
+        axis: u32,
+    ) -> Self {
         let mut s = Self::new("conv_line", src, dst, src_rect, dst_rect);
         s.axis = axis;
-        s.radius = r;
-        s.weights = shape.weights(sigma, r);
+        s.radius = weights.len() as i32 - 1;
+        s.weights = weights.to_vec();
         s
     }
 }
@@ -714,6 +814,31 @@ fn level_sigma_of(shape: Shape, sigma: f64, factor: i32) -> f64 {
     (sigma * sigma - added).max(0.25 * f * f).sqrt() / f
 }
 
+/// Whether the levels of `shape` are halved, weighed and enlarged as `fit` has it. The
+/// other shapes were read off AE through averages, and stay closer to it with them.
+fn fitted(shape: Shape) -> bool {
+    use Shape::*;
+    matches!(shape, AeGaussianBlur | Gaussian | Boxes)
+}
+
+/// Pyramid level (power-of-two factor) for σ on one axis of a [`fitted`] shape: the
+/// blur is closer to the shape there than at the levels of [`level_factor`] with
+/// averages, and moves with the picture more smoothly. What AE's Gaussian Blur has in
+/// its middle takes the image itself up to a σ of 6: of a smaller one, dark pixels
+/// beside bright ones flicker by two or three levels of 255. It goes to a quarter then:
+/// in linear light a half of four texels a side takes longer.
+fn halved(shape: Shape, sigma: f64) -> i32 {
+    let (from, least) = match shape {
+        Shape::AeGaussianBlur => (DIRECT_MAX_SIGMA, 2.0),
+        Shape::Boxes => (4.0, 1.0),
+        _ => (DIRECT_MAX_SIGMA, 1.0),
+    };
+    if sigma < from {
+        return 1;
+    }
+    1 << (sigma / 2.0).log2().floor().clamp(least, 12.0) as i32
+}
+
 /// Plans a Gaussian blur of an input covering `input` (render px) with
 /// standard deviations `sigma` (render px, 0 = no blur on that axis) for the
 /// output region `output`.
@@ -723,11 +848,45 @@ pub fn plan_gaussian(input: IRect, sigma: [f64; 2], edge: Edge, output: IRect) -
 
 /// [`plan_gaussian`] with another kernel shape.
 pub fn plan_shape(shape: Shape, input: IRect, sigma: [f64; 2], edge: Edge, output: IRect) -> Plan {
+    if !fitted(shape) {
+        return plan_averaged(shape, input, sigma, edge, output);
+    }
+    let factor = sigma.map(|sigma| halved(shape, sigma));
+    if factor == [1, 1] {
+        return plan_direct(shape, input, sigma, edge == Edge::Repeat, output);
+    }
+    // AE's Gaussian Blur is one of linear light.
+    let averaged = shape == Shape::AeGaussianBlur && factor.iter().all(|&f| f == 1 || f >= 8);
+    let reduce = Reduce::Halve { averaged };
+    plan_levels(shape, input, sigma, factor, reduce, edge, output)
+}
+
+/// [`plan_shape`] with levels of averages, enlarged along straight lines: for blurs that
+/// were read off AE through those.
+pub(crate) fn plan_averaged(
+    shape: Shape,
+    input: IRect,
+    sigma: [f64; 2],
+    edge: Edge,
+    output: IRect,
+) -> Plan {
     let factor = sigma.map(level_factor);
     if factor == [1, 1] {
         return plan_direct(shape, input, sigma, edge == Edge::Repeat, output);
     }
-    plan_levels(shape, input, sigma, factor, edge, output)
+    plan_levels(shape, input, sigma, factor, Reduce::Average, edge, output)
+}
+
+/// How a pyramid level is made of the image.
+#[derive(Clone, Copy, PartialEq)]
+enum Reduce {
+    /// Averages of its blocks.
+    Average,
+    /// Halves of halves as `fit` has them, each of four texels a side: the filter reads
+    /// those at a quarter of the cost. Not so an image that goes to linear light first:
+    /// its first half is of averages of 2 x 2 texels if `averaged`, which reads each
+    /// once. From an eighth of the image on that is smooth enough.
+    Halve { averaged: bool },
 }
 
 /// [`plan_shape`] at a pyramid level of `factor`.
@@ -736,17 +895,26 @@ fn plan_levels(
     input: IRect,
     sigma: [f64; 2],
     factor: [i32; 2],
+    reduce: Reduce,
     edge: Edge,
     output: IRect,
 ) -> Plan {
     let clamp = edge == Edge::Repeat;
-    let lsigma = [
-        level_sigma_of(shape, sigma[0], factor[0]),
-        level_sigma_of(shape, sigma[1], factor[1]),
-    ];
-    let r = lsigma.map(|s| shape.radius(s));
+    let fitted = reduce != Reduce::Average;
+    let weights = [0, 1].map(|a| match (factor[a], reduce) {
+        (f, Reduce::Halve { averaged }) if f > 1 => fit::weights(shape, sigma[a], f, averaged),
+        (f, _) => {
+            let sigma = level_sigma_of(shape, sigma[a], f);
+            shape.weights(sigma, shape.radius(sigma)).into()
+        }
+    });
+    let r = [0, 1].map(|a| weights[a].len() as i32 - 1);
     let [fx, fy] = factor;
-    let (base, level_out) = level_grid(factor, output);
+    let (base, mut level_out) = level_grid(factor, output);
+    // The B-spline reads a texel further each way, and a halved texel the pixels
+    // around its block.
+    let further = factor.map(|f| i32::from(fitted && f > 1));
+    level_out = inflate_xy(level_out, further[0], further[1]);
     let [rx, ry] = r;
     let all = inflate_xy(level_out, rx, ry);
     let read = IRect::new(
@@ -755,10 +923,15 @@ fn plan_levels(
         base[0] + all.x1 * fx,
         base[1] + all.y1 * fy,
     );
+    let around = factor.map(|f| if fitted { fit::around(f) } else { 0 });
+    let read = inflate_xy(read, around[0], around[1]);
     // Each blur reads its source along its own axis, beyond which it goes on by
     // itself: with nothing, or with the outermost texel. The upsample does not,
     // so what is not blurred along an axis covers all it reads.
-    let held = held_at_level(input, base, factor, clamp);
+    let held = match fitted {
+        true => held_around(input, base, factor, clamp),
+        false => held_at_level(input, base, factor, clamp),
+    };
     let source = |from: i32, to: i32, r: i32, held: [i32; 2]| match r {
         0 => [from, to],
         _ => shared([from - r, to + r], held),
@@ -767,22 +940,7 @@ fn plan_levels(
     let [y0, y1] = source(level_out.y0, level_out.y1, ry, [held.y0, held.y1]);
     let level_down = IRect::new(x0, y0, x1, y1);
     let level_tmp = IRect::new(level_out.x0, y0, level_out.x1, y1);
-    let mut images: Vec<IRect> = Vec::new();
-    let mut steps = Vec::new();
-    for (stage, region) in downsamples(factor, level_down) {
-        images.push(region);
-        let dst = images.len() - 1;
-        let mut s = if dst == 0 {
-            let mut s = Step::new("downsample", 0, Some(dst), input, region);
-            s.base = base;
-            s.clamp = clamp;
-            s
-        } else {
-            Step::new("downsample", dst, Some(dst), images[dst - 1], region)
-        };
-        s.factor = stage;
-        steps.push(s);
-    }
+    let (mut images, mut steps) = steps_down(input, base, factor, level_down, clamp, reduce);
     let down = images.len(); // 1-based source index of the last level
     // Level blur: horizontal into tmp, vertical into the blurred level.
     let mut cur_src = down;
@@ -790,7 +948,7 @@ fn plan_levels(
     if r[0] > 0 {
         images.push(level_tmp);
         let dst = Some(images.len() - 1);
-        let mut s = Step::conv(shape, cur_src, dst, cur_rect, level_tmp, 0, lsigma[0]);
+        let mut s = Step::weighed(&weights[0], cur_src, dst, cur_rect, level_tmp, 0);
         s.clamp = clamp;
         steps.push(s);
         cur_src = images.len();
@@ -799,16 +957,13 @@ fn plan_levels(
     if r[1] > 0 {
         images.push(level_out);
         let dst = Some(images.len() - 1);
-        let mut s = Step::conv(shape, cur_src, dst, cur_rect, level_out, 1, lsigma[1]);
+        let mut s = Step::weighed(&weights[1], cur_src, dst, cur_rect, level_out, 1);
         s.clamp = clamp;
         steps.push(s);
         cur_src = images.len();
         cur_rect = level_out;
     }
-    let mut s = Step::new("upsample", cur_src, None, cur_rect, output);
-    s.base = base;
-    s.factor = factor;
-    steps.push(s);
+    steps.push(step_up(base, factor, cur_src, cur_rect, output, fitted));
     Plan {
         images,
         steps,
@@ -816,6 +971,60 @@ fn plan_levels(
         read,
         store: Store::All,
     }
+}
+
+/// The steps from `input` to `level`, the texels wanted of the level of `factor`, and
+/// their images.
+fn steps_down(
+    input: IRect,
+    base: [i32; 2],
+    factor: [i32; 2],
+    level: IRect,
+    clamp: bool,
+    reduce: Reduce,
+) -> (Vec<IRect>, Vec<Step>) {
+    let stages = match reduce {
+        Reduce::Halve { .. } => halvings(factor, level, |factor| {
+            held_around(input, base, factor, clamp)
+        }),
+        Reduce::Average => downsamples(factor, level),
+    };
+    let mut images = Vec::new();
+    let mut steps = Vec::new();
+    let mut src_rect = input;
+    for (stage, region) in stages {
+        let dst = images.len();
+        let entry = match reduce {
+            Reduce::Halve { averaged } if dst > 0 || !averaged => "halve",
+            _ => "downsample",
+        };
+        let mut s = Step::new(entry, dst, Some(dst), src_rect, region);
+        if dst == 0 {
+            s.base = base;
+        }
+        s.clamp = clamp && (dst == 0 || reduce != Reduce::Average);
+        s.factor = stage;
+        steps.push(s);
+        images.push(region);
+        src_rect = region;
+    }
+    (images, steps)
+}
+
+/// The step from the texels `rect` of a level, image `src`, to `output`.
+fn step_up(
+    base: [i32; 2],
+    factor: [i32; 2],
+    src: usize,
+    rect: IRect,
+    output: IRect,
+    fitted: bool,
+) -> Step {
+    let entry = if fitted { "enlarge" } else { "upsample" };
+    let mut s = Step::new(entry, src, None, rect, output);
+    s.base = base;
+    s.factor = factor;
+    s
 }
 
 /// A pyramid level's grid, its texel (0, 0)'s first pixel, and the texels the
@@ -849,6 +1058,14 @@ fn held_at_level(input: IRect, base: [i32; 2], factor: [i32; 2], repeat: bool) -
     if repeat { held.inflate(1) } else { held }
 }
 
+/// [`held_at_level`] where a texel has something of the pixels around its block too:
+/// of less than a block to each side ([`fit::around`]).
+fn held_around(input: IRect, base: [i32; 2], factor: [i32; 2], repeat: bool) -> IRect {
+    let more = factor.map(|f| i32::from(f > 1));
+    let held = held_at_level(input, base, factor, repeat);
+    inflate_xy(held, more[0], more[1])
+}
+
 /// What two spans share, or all of the first when that is nothing.
 fn shared(a: [i32; 2], b: [i32; 2]) -> [i32; 2] {
     let both = [a[0].max(b[0]), a[1].min(b[1])];
@@ -869,6 +1086,35 @@ fn downsamples(factor: [i32; 2], region: IRect) -> Vec<([i32; 2], IRect)> {
     for k in (0..stages.len().saturating_sub(1)).rev() {
         let ([sx, sy], n) = stages[k + 1];
         stages[k].1 = IRect::new(n.x0 * sx, n.y0 * sy, n.x1 * sx, n.y1 * sy);
+    }
+    stages
+}
+
+/// [`downsamples`] for `halve`, which goes down by halves and reads the
+/// texels around a block too ([`fit::around`]). `held` tells which texels at a factor have
+/// something of the picture: the others are left out.
+fn halvings(
+    factor: [i32; 2],
+    region: IRect,
+    held: impl Fn([i32; 2]) -> IRect,
+) -> Vec<([i32; 2], IRect)> {
+    let mut stages = Vec::new();
+    let mut left = factor;
+    while left != [1, 1] {
+        let stage = left.map(|f| f.min(2));
+        stages.push((stage, region));
+        left = [left[0] / stage[0], left[1] / stage[1]];
+    }
+    let mut so_far = factor;
+    for k in (0..stages.len().saturating_sub(1)).rev() {
+        let ([sx, sy], n) = stages[k + 1];
+        so_far = [so_far[0] / sx, so_far[1] / sy];
+        let blocks = IRect::new(n.x0 * sx, n.y0 * sy, n.x1 * sx, n.y1 * sy);
+        let reads = inflate_xy(blocks, fit::around(sx), fit::around(sy));
+        let held = held(so_far);
+        let [x0, x1] = shared([reads.x0, reads.x1], [held.x0, held.x1]);
+        let [y0, y1] = shared([reads.y0, reads.y1], [held.y0, held.y1]);
+        stages[k].1 = IRect::new(x0, y0, x1, y1);
     }
     stages
 }
@@ -973,7 +1219,16 @@ pub(crate) fn plan_tent(input: IRect, width: f64, edge: Edge, output: IRect) -> 
     if factor == 1 {
         return plan_direct(Shape::Tent, input, [sigma; 2], edge == Edge::Repeat, output);
     }
-    plan_levels(Shape::Tent, input, [sigma; 2], [factor; 2], edge, output)
+    let reduce = Reduce::Average;
+    plan_levels(
+        Shape::Tent,
+        input,
+        [sigma; 2],
+        [factor; 2],
+        reduce,
+        edge,
+        output,
+    )
 }
 
 /// Variance of a box of radius `r` ([`box_weights`]).
@@ -986,25 +1241,36 @@ fn box_variance(r: f64) -> f64 {
 
 /// Where `iterations` boxes of radius `r` run: the pyramid level's factor (1 =
 /// the image itself) and their radius there. One box has a result with corners,
-/// which the upsample would cut. Of more, the level's boxes stay so wide that
-/// the result is within 0.1 of 255 next to hard edges, and within 1 where the
-/// edges are repeated and every line is black or white at random.
-fn box_level(r: f64, iterations: u32) -> (i32, f64) {
-    let widest = match iterations {
-        0 | 1 => return (1, r),
-        2 => 32.0,
-        _ => 24.0,
-    };
-    if r <= widest {
+/// which the enlargement would cut. Of more, the level's boxes stay so wide that
+/// the result is within 0.5 of 255 next to hard edges, and within 2.6 (0.15 on
+/// average) where the edges are repeated and every line is black or white at random.
+fn box_level(r: f64, iterations: u32, edge: Edge) -> (i32, f64) {
+    if iterations < 2 {
         return (1, r);
     }
-    let mut factor = 2;
-    while r / f64::from(factor) > widest {
+    let enough = |factor: i32| match (iterations, edge == Edge::Repeat) {
+        (2, false) => r >= f64::from(8 * factor),
+        (2, true) => r >= f64::from(12 * factor),
+        (_, false) => r >= f64::from(4 * factor),
+        (_, true) => {
+            r >= match factor {
+                2 => 10.0,
+                4 => 18.0,
+                _ => f64::from(10 * factor),
+            }
+        }
+    };
+    let mut factor = 1;
+    while enough(2 * factor) {
         factor *= 2;
     }
-    // The downsample and the upsample add to the variance, as in `level_sigma`.
+    if factor == 1 {
+        return (1, r);
+    }
+    // Halving and enlarging add to the variance: 3/4 of a pixel² for each halving, and
+    // the B-spline's.
     let f = f64::from(factor);
-    let added = (f * f - 1.0) / 12.0 + f * f / 6.0;
+    let added = 0.75 * (f * f - 1.0) / 3.0 + f * f / 3.0;
     let variance = (box_variance(r) - added / f64::from(iterations)) / (f * f);
     let (mut lo, mut hi) = (0.0, r);
     for _ in 0..48 {
@@ -1021,7 +1287,7 @@ fn box_level(r: f64, iterations: u32) -> (i32, f64) {
 /// Plans `iterations` rounds of horizontal then vertical box filters of
 /// radius `r` (render px; per-axis, 0 = off).
 pub fn plan_box(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, output: IRect) -> Plan {
-    if edge == Edge::Inside || r.iter().all(|&r| box_level(r, iterations).0 == 1) {
+    if edge == Edge::Inside || r.iter().all(|&r| box_level(r, iterations, edge).0 == 1) {
         return plan_box_passes(input, r, iterations, edge, output);
     }
     plan_box_level(input, r, iterations, edge, output)
@@ -1031,22 +1297,26 @@ pub fn plan_box(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, output: 
 pub(crate) fn box_reach(r: [f64; 2], iterations: u32) -> [i32; 2] {
     let n = iterations.max(1) as i32;
     r.map(|r| {
-        let direct = box_weights(r).0 * n;
-        match box_level(r, iterations) {
-            (1, _) => direct,
-            // The blocks of the level, and what the upsample reads around.
-            (factor, r) => direct.max(factor * (box_weights(r).0 * n + 2)),
-        }
+        let at_levels =
+            [Edge::Transparent, Edge::Repeat].map(|edge| match box_level(r, iterations, edge) {
+                (1, _) => 0,
+                // The blocks of the level, and what enlarging it and making it read around.
+                (factor, r) => factor * (box_weights(r).0 * n + 3) + fit::around(factor),
+            });
+        at_levels.into_iter().fold(box_weights(r).0 * n, i32::max)
     })
 }
 
 /// [`plan_box`] of wide boxes, at each axis' [`box_level`].
 fn plan_box_level(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, output: IRect) -> Plan {
     let clamp = edge == Edge::Repeat;
-    let level = r.map(|r| box_level(r, iterations));
+    let level = r.map(|r| box_level(r, iterations, edge));
     let factor = level.map(|(factor, _)| factor);
-    let (base, level_out) = level_grid(factor, output);
-    let mut held = held_at_level(input, base, factor, clamp);
+    let (base, mut level_out) = level_grid(factor, output);
+    let mut held = held_around(input, base, factor, clamp);
+    // The B-spline reads a texel further each way.
+    let further = factor.map(|f| i32::from(f > 1));
+    level_out = inflate_xy(level_out, further[0], further[1]);
     let ends = |a: usize| {
         let (from, to) = if a == 0 {
             (input.x0, input.x1)
@@ -1075,13 +1345,13 @@ fn plan_box_level(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, output
             holds.push(held);
         }
     }
-    // Regions backwards from what the upsample reads, without what is empty
-    // anyway (unless that is all).
+    // Regions backwards from what `enlarge` reads (which takes what is beyond that image
+    // for something of it), without what is empty anyway (unless that is all).
     let within = |region: IRect, held: &IRect| {
         let part = region.intersect(held);
         if part.is_empty() { region } else { part }
     };
-    let mut regions = vec![within(level_out, &held)];
+    let mut regions = vec![level_out];
     for (&(a, taps, rounds, _), held) in passes.iter().zip(&holds).rev() {
         let reach = taps * rounds as i32;
         let after = regions[regions.len() - 1];
@@ -1091,26 +1361,9 @@ fn plan_box_level(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, output
         ));
     }
     regions.reverse();
-    let mut images = Vec::new();
-    let mut steps = Vec::new();
-    let mut src_rect = input;
-    for (stage, dst_rect) in downsamples(factor, regions[0]) {
-        images.push(dst_rect);
-        let mut s = Step::new(
-            "downsample",
-            images.len() - 1,
-            Some(images.len() - 1),
-            src_rect,
-            dst_rect,
-        );
-        if images.len() == 1 {
-            s.base = base;
-            s.clamp = clamp;
-        }
-        s.factor = stage;
-        steps.push(s);
-        src_rect = dst_rect;
-    }
+    let reduce = Reduce::Halve { averaged: false };
+    let (mut images, mut steps) = steps_down(input, base, factor, regions[0], clamp, reduce);
+    let mut src_rect = regions[0];
     for (&(a, taps, rounds, first), &dst_rect) in passes.iter().zip(&regions[1..]) {
         images.push(dst_rect);
         let mut s = Step::new(
@@ -1133,10 +1386,7 @@ fn plan_box_level(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, output
         steps.push(s);
         src_rect = dst_rect;
     }
-    let mut s = Step::new("upsample", images.len(), None, src_rect, output);
-    s.base = base;
-    s.factor = factor;
-    steps.push(s);
+    steps.push(step_up(base, factor, images.len(), src_rect, output, true));
     let [x, y] = box_reach(r, iterations);
     Plan {
         images,
@@ -1390,8 +1640,27 @@ impl Plan {
             Some(_) if alone => number(format),
             _ => format,
         };
+        // The filter mixes the texels as they are.
+        let entry = |s: &Step| {
+            let plain = match s.src {
+                0 => {
+                    let worked = ends(s).is_some_and(|e| e.pixels.first || e.pixels.alone);
+                    let straight = input.alpha == ImageAlpha::Straight;
+                    !worked && !straight && s.load_gamma == 1.0
+                }
+                _ => s.load_gamma == 1.0,
+            };
+            let from = match s.src {
+                0 => input.texture.format(),
+                n => format_of(Some(n - 1)),
+            };
+            match s.entry {
+                "halve" if plain => halve_plain(&rt, from),
+                entry => entry,
+            }
+        };
         let kernels: Vec<_> = (self.steps.iter())
-            .map(|s| kernel(&rt, format_of(s.dst), s.entry, ends(s)))
+            .map(|s| kernel(&rt, format_of(s.dst), entry(s), ends(s)))
             .collect::<Result<_, _>>()?;
         let timed = crate::profile::PROFILER.lock().is_some();
         // Each image is written by one step.
@@ -1458,14 +1727,16 @@ impl Plan {
                 }
             }
             let offset = gpu::push_uniform(&rt, &w);
-            let mut resources = vec![
-                Resource::Uniform,
-                Resource::View(&src.view),
-                Resource::View(&dst.view),
-                Resource::View(&input.view),
-            ];
-            resources.extend(givers.map(|givers| Resource::Buffer(&givers.buffer)));
-            let resources = &resources[..k.bindings.len()];
+            let resource = |slot: u32| match slot {
+                0 => Resource::Uniform,
+                1 => Resource::View(&src.view),
+                2 => Resource::View(&dst.view),
+                3 => Resource::View(&input.view),
+                4 => Resource::Buffer(&givers.expect("a step that reads givers").buffer),
+                _ => Resource::LinearSampler,
+            };
+            let resources: Vec<_> = k.bindings.iter().map(|b| resource(b.0)).collect();
+            let resources = &resources[..];
             let [w, h] = s.dst_rect.size();
             let groups = match s.entry {
                 "conv_line" => {
@@ -1526,12 +1797,23 @@ fn rect4(r: IRect) -> [i32; 4] {
     [r.x0, r.y0, r.x1, r.y1]
 }
 
+/// The kernel that halves an image of `format` whose texels are blurred as they are.
+fn halve_plain(rt: &Runtime, format: wgpu::TextureFormat) -> &'static str {
+    match rt.filterable(format) {
+        true => "halve_filtered",
+        false => "halve",
+    }
+}
+
 /// Prewarms the blur kernels for `format`.
 pub(crate) fn prewarm(rt: &Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
     for entry in [
         "conv_line",
         "downsample",
         "upsample",
+        "halve",
+        halve_plain(rt, format),
+        "enlarge",
         "box_rounds",
         "box_level",
         "box_line",
@@ -1573,7 +1855,8 @@ const EVEN_COVERAGE: Pixels = Pixels {
 
 /// Prewarms the kernels of [`Plan::encode_coverage`].
 pub(crate) fn prewarm_coverage(rt: &Runtime) -> Result<(), RenderError> {
-    for entry in ["conv_line", "downsample", "upsample"] {
+    let halve = halve_plain(rt, COVERAGE);
+    for entry in ["conv_line", "downsample", "upsample", halve, "enlarge"] {
         kernel(rt, COVERAGE, entry, None)?;
     }
     for (entry, first, last) in [
@@ -1582,6 +1865,8 @@ pub(crate) fn prewarm_coverage(rt: &Runtime) -> Result<(), RenderError> {
         ("conv_line", true, true),
         ("downsample", true, false),
         ("upsample", false, true),
+        ("halve", true, false),
+        ("enlarge", false, true),
     ] {
         for pixels in [&COVERAGE_ALONE, &EVEN_COVERAGE] {
             let ends = Ends {
@@ -1623,8 +1908,9 @@ pub(crate) fn prewarm_between(
         kernel(rt, format, entry, Some(ends))?;
     }
     if alone {
-        for entry in ["downsample", "box_level"] {
-            kernel(rt, number(format), entry, None)?;
+        let format = number(format);
+        for entry in [halve_plain(rt, format), "box_level"] {
+            kernel(rt, format, entry, None)?;
         }
     }
     Ok(())
@@ -1757,12 +2043,21 @@ mod tests {
         let input = IRect::new(-7, 5, 1913, 1085);
         let shapes = [Shape::AeGaussianBlur, Shape::Gaussian];
         for (shape, sigma) in shapes.into_iter().flat_map(|s| [(s, 40.0), (s, 8640.0)]) {
-            for edge in [Edge::Repeat, Edge::Transparent] {
-                let plan = plan_shape(shape, input, [sigma; 2], edge, input);
+            for (edge, fitted) in [Edge::Repeat, Edge::Transparent]
+                .into_iter()
+                .flat_map(|e| [(e, false), (e, true)])
+            {
+                let plan = match fitted {
+                    true => plan_shape(shape, input, [sigma; 2], edge, input),
+                    false => plan_averaged(shape, input, [sigma; 2], edge, input),
+                };
                 let [w, h] = plan.images[0].size().map(|n| n as i32);
-                // Blocks of the level: what the picture lies across, and one around.
-                let f = level_factor(sigma);
-                let most = |n: i32| (n / f + 4) * f / 8;
+                // Blocks: what the picture lies across, and one around, or two (of the
+                // first halving).
+                let most = |n: i32| match fitted {
+                    true => n / 2 + 8,
+                    false => (n / level_factor(sigma) + 4) * level_factor(sigma) / 8,
+                };
                 assert!(
                     w <= most(1920) && h <= most(1080),
                     "{shape:?} {sigma}: {w} x {h}"

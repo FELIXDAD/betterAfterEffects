@@ -381,6 +381,15 @@ impl Runtime {
             .collect()
     }
 
+    /// Whether images of `format` can be read between their texels. (Every texture of
+    /// the app's can: it works in 32-bit floats only on devices that filter them.)
+    pub fn filterable(&self, format: wgpu::TextureFormat) -> bool {
+        matches!(
+            format.sample_type(None, Some(self.device.features())),
+            Some(wgpu::TextureSampleType::Float { filterable: true })
+        )
+    }
+
     /// The layout of `bindings`.
     pub fn layout(
         &self,
