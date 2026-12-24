@@ -163,6 +163,10 @@ impl Particle {
         self.from
     }
 
+    pub fn radius(&self) -> f32 {
+        self.radius
+    }
+
     /// Half as wide and as high as it is.
     pub fn half(&self) -> [f32; 2] {
         self.scale.map(|v| self.radius * v)
@@ -275,31 +279,35 @@ impl Map {
         self.cells[within(y, h) * w + within(x, w)]
     }
 
-    /// Its colour at `at` of a layer of `size`; `None`: beside it.
-    pub fn at(&self, at: [f32; 2], size: [f32; 2]) -> Option<[f32; 4]> {
-        let on = [0, 1].map(|k| at[k] / size[k]);
-        if on.iter().any(|v| !(0. ..1.).contains(v)) {
+    /// What one `2 * half` wide at `at` covers of it, where it is as large as a layer of
+    /// `size`: the mean, in whole levels of 8 bits. `None`: it is beside the layer.
+    pub fn below(&self, at: [f32; 2], half: f32, size: [f32; 2]) -> Option<[f32; 4]> {
+        if (0..2).any(|k| !(0. ..size[k]).contains(&at[k])) {
             return None;
         }
-        let place = [0, 1].map(|k| on[k] * self.size[k] as f32 - 0.5);
-        let first = place.map(|v| v.floor() as isize);
-        let part = [0, 1].map(|k| place[k] - first[k] as f32);
-        let mix = |a: [f32; 4], b: [f32; 4], t: f32| -> [f32; 4] {
-            std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
-        };
-        let row = |y: isize| {
-            let [a, b] = [0, 1].map(|dx| self.cell(first[0] + dx, y));
-            mix(a, b, part[0])
-        };
-        // (In whole levels of 8 bits, as AE has it.)
-        let there = mix(row(first[1]), row(first[1] + 1), part[1]);
-        Some(there.map(|v| (v.clamp(0., 1.) * 255. + 0.5).floor() / 255.))
+        // (AE has it half a pixel further on.)
+        let half = half.max(0.5);
+        let corner = |side: f32| [0, 1].map(|k| (at[k] + 0.5 + side * half).clamp(0., size[k]));
+        let color = self.mean(corner(-1.), corner(1.), size);
+        Some(color.map(|v| (v.clamp(0., 1.) * 255. + 0.5).floor() / 255.))
     }
 
     /// How light it is there, and nothing beside it.
-    pub fn light(&self, at: [f32; 2], size: [f32; 2]) -> f32 {
-        let c = self.at(at, size).unwrap_or_default();
+    pub fn light(&self, p: &Particle, size: [f32; 2]) -> f32 {
+        let c = self.below(p.at, p.radius, size).unwrap_or_default();
         0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
+    }
+
+    /// How much more of channel `i` the pixel after the one at `at` has, across and down.
+    fn lean(&self, at: [f32; 2], i: usize, size: [f32; 2]) -> [f32; 2] {
+        let scale = [0, 1].map(|k| self.size[k] as f32 / size[k]);
+        let [x, y] = [0, 1].map(|k| (at[k].floor() * scale[k]) as isize);
+        let level = |x, y| (self.cell(x, y)[i].clamp(0., 1.) * 255. + 0.5).floor() / 255.;
+        let here = level(x, y);
+        [
+            (level(x + 1, y) - here) * scale[0],
+            (level(x, y + 1) - here) * scale[1],
+        ]
     }
 
     /// The mean colour, premultiplied, of what is between the corners, of a layer of `size`.
@@ -308,19 +316,28 @@ impl Map {
             let scale = self.size[k] as f32 / size[k];
             [low[k] * scale, high[k] * scale]
         };
-        let ([x0, x1], [y0, y1]) = (span(0), span(1));
-        let mut sum = [0.; 4];
-        let within = |v: f32, n: usize| v.clamp(0., n as f32);
-        let covers = |i: isize, from: f32, to: f32| ((i + 1) as f32).min(to) - (i as f32).max(from);
-        for y in within(y0, self.size[1]) as isize..within(y1, self.size[1]).ceil() as isize {
-            for x in within(x0, self.size[0]) as isize..within(x1, self.size[0]).ceil() as isize {
-                let part = covers(x, x0, x1).max(0.) * covers(y, y0, y1).max(0.);
-                let c = self.cell(x, y);
+        // How much of each way there is something of it, and how much of each cell; of many
+        // at most some 16 cells, evenly.
+        let way = |k: usize| {
+            let [from, to] = span(k);
+            let end = self.size[k] as f32;
+            let (low, high) = (from.clamp(0., end), to.clamp(0., end));
+            let (first, last) = (low as isize, high.ceil() as isize);
+            let covers = move |i: isize| ((i + 1) as f32).min(high) - (i as f32).max(low);
+            let cells = (first..last).step_by(((last - first) / 16).max(1) as usize);
+            let there = (high - low) / (to - from).max(1e-9);
+            (cells.map(move |i| (i, covers(i))), there)
+        };
+        let ((rows, down), (columns, across)) = (way(1), way(0));
+        let (mut sum, mut all) = ([0.; 4], 0.);
+        for (y, high) in rows {
+            for (x, wide) in columns.clone() {
+                let (part, c) = (wide * high, self.cell(x, y));
                 (0..4).for_each(|i| sum[i] += part * c[i]);
+                all += part;
             }
         }
-        let all = ((x1 - x0) * (y1 - y0)).max(1e-9);
-        sum.map(|v| v / all)
+        sum.map(|v| v / all.max(1e-9) * across * down)
     }
 }
 
@@ -354,7 +371,7 @@ impl Field {
     fn weight(&self, affects: &Affects, map: Option<&Map>, p: &Particle, k: u32) -> f32 {
         let weight = affects.weight(p.from, self.age(p, k));
         match map {
-            Some(map) if weight > 0. => weight * map.light(p.at, self.size),
+            Some(map) if weight > 0. => weight * map.light(p, self.size),
             _ => weight,
         }
     }
@@ -540,7 +557,7 @@ impl Field {
             return leans;
         };
         let much = rules.given.weight(p.from, self.age(p, k));
-        let Some(color) = map.at(p.at, self.size).filter(|_| much > 0.) else {
+        let Some(color) = map.below(p.at, p.radius, self.size).filter(|_| much > 0.) else {
             return leans;
         };
         for (i, channel) in rules.gives.iter().enumerate() {
@@ -569,13 +586,9 @@ impl Field {
                 23 => set(&mut p.life),
                 27 => set(&mut p.grows),
                 what @ (15 | 18) => {
+                    let more = map.lean(p.at, i, self.size);
                     for k in 0..2 {
-                        let side = |d: f32| {
-                            let mut at = p.at;
-                            at[k] += d;
-                            map.at(at, self.size).map_or(color[i], |c| c[i])
-                        };
-                        let lean = SLOPE * much * value(0.5 - 0.5 * (side(1.) - side(-1.)));
+                        let lean = SLOPE * much * value(0.5 - 0.5 * more[k]);
                         match what {
                             15 => p.speed[k] += lean,
                             _ => leans[k] += lean,
@@ -883,6 +896,58 @@ mod tests {
             let mut now = r;
             now.grid.count = [1, 1];
             near("turns", after(&with, now, r, steps)[0].angle, ae, 0.05);
+        }
+    }
+
+    /// Where a map puts particles, and how fast one goes where it leans, on AE 26.2.1's.
+    #[test]
+    fn maps_are_read_as_in_ae() {
+        let map = |level: &dyn Fn(usize, usize) -> usize| {
+            let at = |i: usize| level(i % 640, i / 640) as f32 / 255.;
+            let cells = (0..640 * 360).map(|i| [at(i), at(i), at(i), 1.]).collect();
+            Some(Map {
+                size: [640, 360],
+                cells,
+            })
+        };
+        let given = |what, high, steps, from: [f64; 2], map: Option<Map>| {
+            let mut r = rules();
+            r.gives[0] = Channel {
+                what,
+                how: 1,
+                low: if what == 15 { -high } else { 0. },
+                high,
+            };
+            let mut now = r;
+            now.grid = Grid {
+                at: from,
+                count: [1, 1],
+                radius: 4.,
+                ..r.grid
+            };
+            let with = Field {
+                gives: map,
+                ..field()
+            };
+            after(&with, now, r, steps)[0].at
+        };
+        let ramp = |x: usize, _: usize| (x * 2 + 1) * 255 / 1280;
+        let squares = |x: usize, y: usize| (x / 40 + y / 40) % 2 * 160;
+        for (from, ae) in [(40., 40.16), (200., 198.27), (280., 278.59), (600., 599.84)] {
+            let at = given(13, 640., 13, [from, 180.], map(&ramp));
+            near("a ramp", at[0], ae, 0.01);
+        }
+        for (down, ae) in [(36., 376.5), (108., 0.)] {
+            near(
+                "squares",
+                given(13, 640., 13, [40., down], map(&squares))[0],
+                ae,
+                0.05,
+            );
+        }
+        for (from, ae) in [(40., 0.), (200., -0.33), (440., 0.)] {
+            let at = given(15, 1., 6, [from, 180.], map(&ramp));
+            near("leans", at[0] - from as f32, ae, 0.005);
         }
     }
 

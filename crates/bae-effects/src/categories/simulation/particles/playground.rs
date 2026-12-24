@@ -146,7 +146,7 @@ fn wall(mask: &RenderMask, origin: [f32; 2]) -> Vec<[[f32; 2]; 2]> {
 
 /// `p` as a map that changes nothing for good shows it.
 fn seen(mut p: Particle, map: &Map, gives: &[Channel; 3], much: f32, size: [f32; 2]) -> Particle {
-    let Some(color) = map.at(p.at, size).filter(|_| much > 0.) else {
+    let Some(color) = map.below(p.at, p.radius(), size).filter(|_| much > 0.) else {
         return p;
     };
     for (i, channel) in gives.iter().enumerate() {
@@ -286,7 +286,7 @@ pub(super) fn render(
         let mut picture = 0.;
         if let Some((_, own, for_whom)) = &copy {
             let much = for_whom.weight(one.from(), age);
-            let there = (copied.as_ref()).map_or(1., |map| map.light(one.at, size));
+            let there = (copied.as_ref()).map_or(1., |map| map.light(&one, size));
             if much > 0. {
                 // (Where it is but partly for one that shows through.)
                 one.color[3] *= much * there;
