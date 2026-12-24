@@ -3953,10 +3953,10 @@ impl Builder<'_, '_> {
             });
         // (Without effects its planes were layers of their own, but for a matte or styles.)
         // What moves in it while the shutter is open is blurred the same way.
-        let in_parts = pass == LayerPass::Composite
+        let composed = pass == LayerPass::Composite
             && vector
             && (self.planes(layer).is_some() || self.changes(layer));
-        let surface = vector && (in_parts || !effects.is_empty()) && !compact;
+        let surface = vector && (composed || !effects.is_empty()) && !compact;
         if !surface && flat && !is_invertible(&layer.transform) {
             return Ok(None);
         }
