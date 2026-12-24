@@ -1087,7 +1087,8 @@ fn gradients_in_symbols_and_patterns_are_on_their_shapes() {
 fn what_is_passed_over_is_missed() {
     let pattern = |note: &str, end: &str| {
         format!(
-            "%AI3_BeginPattern: (Bars)|(Bars) 0 0 20 20|%_0 0 m|%_0 9 L|%_9 9 L|%_f|\
+            "%AI3_BeginPattern: (Bars)|(Bars) 0 0 20 20|%_4 As|%_300 Ar|%_0 0 m|%_0 9 L|\
+             %_9 9 L|%_f|\
              %_/ArtDictionary :|{note}%_;|%_|E|{end}"
         )
     };
@@ -1103,6 +1104,44 @@ fn what_is_passed_over_is_missed() {
     // A text that does not end takes what is after it.
     let text = format!("{SQUARE}|f|/AI11Text :|0 /StoryIndex ,|{SQUARE}|f");
     assert!(read_native(native("", &text).as_bytes()).is_err());
+}
+
+/// A line without a length is a dot where its ends are round: also the only point of a closed
+/// path, not that of an open one.
+#[test]
+fn lines_without_a_length_are_dots() {
+    fn path_in(tree: &PrimTree) -> Option<&PrimTree> {
+        match tree.spec.prim_type == Some(PrimType::PATH) {
+            true => Some(tree),
+            false => tree.children.iter().find_map(path_in),
+        }
+    }
+    // The line's place, whether it is closed, how long it is.
+    let line = |cap: u8, line: &str| {
+        let square = "0 0 0 0 1 0 0 Xa|0 0 m|100 0 L|100 100 L|0 100 L|0 0 L|f";
+        let art = format!("0 0 0 0 1 0 0 XA|{cap} J 30 w|{line}|{square}");
+        let copied = read_native(native("", &art).as_bytes()).unwrap();
+        let art = layers_in(&copied, [100.0, 100.0]).unwrap();
+        let mut lines = art.layers.iter().filter_map(|layer| {
+            let Value::Bezier(path) = value(path_in(layer)?, "path") else {
+                return None;
+            };
+            let [a, b] = [path.vertices.first()?, path.vertices.last()?];
+            let length = (b[0] - a[0]).hypot(b[1] - a[1]);
+            (path.vertices.len() < 3).then(|| (position(layer), path.closed, length))
+        });
+        lines.next().unwrap()
+    };
+    let point = "50 50 m|50 50 L|S";
+    for drawn in [point, "50 50 m|50 50 L|s", "50 50 m|s"] {
+        let (at, closed, length) = line(1, drawn);
+        assert_eq!((at, closed), ([50.0, 50.0], false), "{drawn}");
+        assert!(length > 0.0 && length < 0.1, "{drawn}: {length}");
+    }
+    for (cap, drawn) in [(0, point), (2, point), (1, "50 50 m|S")] {
+        assert_eq!(line(cap, drawn).2, 0.0, "{cap} {drawn}");
+    }
+    assert_eq!(line(1, "50 50 m|50 80 L|S").2, 30.0);
 }
 
 /// What cannot be read in a symbol, or a mask there, matters only where the symbol is used.

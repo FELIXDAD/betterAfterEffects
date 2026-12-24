@@ -257,10 +257,10 @@ impl Look {
                     }
                 }
             }
-            // The kind of points, locks, overprinting, winding, the style's name, what is before
-            // and after a gradient, a brush's name.
-            "As" | "A" | "AE" | "Ae" | "Ap" | "O" | "R" | "D" | "Xd" | "XW" | "Bc" | "Lb"
-            | "Ln" | "LB" | "XP" | "X=" | "X+" | "h" | "" => {}
+            // The kind of points, the resolution for printing, locks, overprinting, winding, the
+            // style's name, what is before and after a gradient, a brush's name.
+            "As" | "Ar" | "A" | "AE" | "Ae" | "Ap" | "O" | "R" | "D" | "Xd" | "XW" | "Bc"
+            | "Lb" | "Ln" | "LB" | "XP" | "X=" | "X+" | "h" | "" => {}
             _ => return false,
         }
         true
