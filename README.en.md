@@ -96,7 +96,7 @@ Drag a keyframe's Bezier handle and the curve and the picture follow live.
 
 ### 3D models
 
-Use glTF, GLB and OBJ files as layers. They share one composition with text and lights, in front of or behind each other.
+Use glTF, GLB, OBJ and FBX files as layers. They share one composition with text and lights, in front of or behind each other.
 
 [Docs →](docs/releases/0.2.0.md#3d跟踪与视觉工具)
 
@@ -196,7 +196,7 @@ Besides the AE look there are BAE, VS Code, Codex, Claude Code, Dracula and Nord
 - Video　`.mov` `.mp4` `.m4v` (ProRes, H.264, HEVC, QuickTime Animation); with the optional decoder component also AV1, VP9, CineForm, DNxHD, MXF, WMV and GIF
 - Images　`.png` `.jpg` `.tif` `.exr` `.dpx` `.psd` `.psb` `.webp`
 - Vector　`.ai` `.pdf`
-- 3D models　`.gltf` `.glb` `.obj`
+- 3D models　`.gltf` `.glb` `.obj` `.fbx`
 - Audio　`.wav` `.aif` `.mp3` `.m4a` `.aac` `.flac`
 - Data　`.json` `.csv`
 

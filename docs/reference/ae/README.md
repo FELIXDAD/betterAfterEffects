@@ -72,6 +72,13 @@ python tools/ae/reference/build_reference_docs.py
 - **防止 `-r` 启动卡在安全模式模态框**：若上次 AE 被强杀，Windows 注册表会留下 `HKCU:\Software\Adobe\After Effects\26.0`（`ForceQuitOccured` / `AbortOccured` / `CrashOccurred`）以及 `HKCU:\Software\Adobe\After Effects\AppStates\*` 会话子键，导致下次启动弹出 `#32770` 安全模式框并阻塞 `-r`。启动前（以及异常强杀后）必须同时清理这两处注册表项（见 `run_ae_extraction.ps1` 中的 `Clear-AeCrashFlags`）。
 - **脚本内弹框抑制与安全退出**：脚本入口调用 `app.beginSuppressDialogs()`，结束时在 `finally` 调用 `app.endSuppressDialogs(false)`；用完后通过 `quit_ae.jsx` 先执行 `app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES)` 再 `app.quit()` 正常退出，并及时释放 `ae.lock`。
 
+## AE 自己的已知问题
+
+用脚本开 AE 做对照时会碰到的，先看这里，别再踩一次。
+
+- **带骨骼的 FBX 不要用脚本打开它的合成**（26.2.1，macOS）：合成里有带骨骼的 FBX 图层时，脚本里调用 `comp.openInViewer()`，AE 直接崩溃（碰到一次，没有再试；崩溃时的任务是“高级 3D”渲染器）。改用 `comp.saveFrameToPng()` 或 `aerender` 出图，这两种都没崩过。
+- **静止显示 Blender 导出的带骨骼 FBX 时，AE 画得整体偏暗**（26.2.1）：是 AE 处理法线的问题，同一个模型存成 GLB 就正常。BAE 不照着做，对颜色时别拿这种文件当标准。
+
 ## 如何用于 BAE 对照查漏
 
 建议按模块将本目录数据与 [`docs/spec/ae/`](../../spec/ae/) 及对应 crate 逐项比对：

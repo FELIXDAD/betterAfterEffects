@@ -250,7 +250,7 @@ fn kernel(
     rt.kernel(&key, || {
         Ok(KernelSource {
             label: LABEL,
-            wgsl: [STORED, bae_gpu::wgsl!("iris_wipe.wgsl")]
+            wgsl: [STORED, crate::wgsl!("iris_wipe.wgsl")]
                 .concat()
                 .replace("WORKING_FORMAT", blur::format_name(format)?),
             entry,

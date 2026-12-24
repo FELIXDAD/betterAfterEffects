@@ -557,3 +557,125 @@ fn tiff_depths_and_alpha_modes() {
     let frame = source.decode_cpu(&FrameRequest::new(0)).unwrap();
     assert_close(frame.pixel_f32(0, 0), [2.5, 0.5, 0.25, 1.0], 1e-6);
 }
+
+/// The pictures of a 3D model are decoded from memory, by the decoders of the files.
+#[test]
+fn a_picture_in_memory_is_the_one_in_its_file() {
+    use image::{ExtendedColorType as Color, ImageFormat as Format};
+    let dir = tempfile::tempdir().unwrap();
+    let bytes: Vec<u8> = (0..31 * 17 * 4).map(|i| (i * 7 % 251) as u8).collect();
+    for (name, color, channels, format) in [
+        ("a.jpg", Color::Rgb8, 3, Format::Jpeg),
+        ("grey.jpg", Color::L8, 1, Format::Jpeg),
+        ("a.webp", Color::Rgba8, 4, Format::WebP),
+        ("a.tif", Color::Rgba8, 4, Format::Tiff),
+        ("opaque.tif", Color::Rgb8, 3, Format::Tiff),
+    ] {
+        let path = dir.path().join(name);
+        let data = &bytes[..31 * 17 * channels];
+        image::save_buffer_with_format(&path, data, 31, 17, color, format).unwrap();
+        let file = open(&path).decode_cpu(&FrameRequest::new(0)).unwrap();
+        let memory = bae_media::still::rgba8(&std::fs::read(&path).unwrap());
+        assert_eq!(memory.unwrap().unwrap(), (31, 17, file.data), "{name}");
+    }
+    // Sixteen bits: half a level at most from what they are.
+    let path = dir.path().join("deep.tif");
+    let deep: Vec<u8> = (0..4 * 3_u16)
+        .flat_map(|i| (i * 5000).to_ne_bytes())
+        .collect();
+    image::save_buffer_with_format(&path, &deep, 4, 1, Color::Rgb16, Format::Tiff).unwrap();
+    let (.., data) = bae_media::still::rgba8(&std::fs::read(&path).unwrap())
+        .unwrap()
+        .unwrap();
+    for (i, v) in data.iter().enumerate().filter(|(i, _)| i % 4 != 3) {
+        let want = (i - i / 4) as f32 * 5000.0 / 257.0;
+        assert!((f32::from(*v) - want).abs() <= 0.5, "{i}: {v}, {want}");
+    }
+    assert!(bae_media::still::rgba8(b"none of them").is_none());
+}
+
+/// What stands before a JPEG's picture may be long, and have fill bytes; a file cut off in or
+/// right after its headers is not a picture.
+#[test]
+fn a_jpeg_is_read_up_to_its_picture() {
+    let dir = tempfile::tempdir().unwrap();
+    let plain = dir.path().join("plain.jpg");
+    let rgb = [90_u8; 8 * 8 * 3];
+    let (color, format) = (image::ExtendedColorType::Rgb8, image::ImageFormat::Jpeg);
+    image::save_buffer_with_format(&plain, &rgb, 8, 8, color, format).unwrap();
+    let plain = std::fs::read(&plain).unwrap();
+    // Five comments of 60 000 bytes each: longer than what is read at a time.
+    let mut long = plain[..2].to_vec();
+    for _ in 0..5 {
+        long.extend([0xff, 0xff, 0xfe]);
+        long.extend(60_002_u16.to_be_bytes());
+        long.extend(std::iter::repeat_n(0xda, 60_000));
+    }
+    long.extend(&plain[2..]);
+    let path = dir.path().join("long.jpg");
+    std::fs::write(&path, &long).unwrap();
+    let mut source = open(&path);
+    assert_eq!(source.info().video.as_ref().unwrap().width, 8);
+    let frame = source.decode_cpu(&FrameRequest::new(0)).unwrap();
+    assert_eq!(frame.data.len(), 8 * 8 * 4);
+
+    let scan = plain.windows(2).position(|w| w == [0xff, 0xda]).unwrap();
+    let data = scan + 2 + usize::from(u16::from_be_bytes([plain[scan + 2], plain[scan + 3]]));
+    for (end, rest) in [(data, &[][..]), (data, &[0xff, 0xd9]), (scan - 4, &[])] {
+        let cut = [&plain[..end], rest].concat();
+        std::fs::write(&path, &cut).unwrap();
+        let failed = MediaFormats::builtin()
+            .open(&path, &OpenOptions::default())
+            .and_then(|mut source| source.decode_cpu(&FrameRequest::new(0)));
+        assert!(failed.is_err(), "{end} {rest:?}");
+    }
+}
+
+/// B44 with the exponential and the logarithm: what is written and read is what OpenEXR's tables
+/// give.
+#[test]
+fn b44_goes_through_the_tables_of_openexr() {
+    use exr::prelude::*;
+    let samples: Vec<f16> = (0..256 * 256_u32)
+        .map(|i| f16::from_bits((i.wrapping_mul(40_503) >> 3) as u16 % 0x7c00))
+        .collect();
+    let channel = AnyChannel {
+        name: "Y".into(),
+        sample_data: FlatSamples::F16(samples),
+        quantize_linearly: true,
+        sampling: Vec2(1, 1),
+    };
+    let encoding = Encoding {
+        compression: Compression::B44,
+        ..Encoding::UNCOMPRESSED
+    };
+    let image = Image::from_layer(Layer::new(
+        (256, 256),
+        LayerAttributes::default(),
+        encoding,
+        AnyChannels::sort(vec![channel].into()),
+    ));
+    let mut file = std::io::Cursor::new(Vec::new());
+    image.write().to_buffered(&mut file).unwrap();
+    let digest = |bytes: &mut dyn Iterator<Item = u8>| {
+        bytes.fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3)
+        })
+    };
+    let written = digest(&mut file.get_ref().iter().copied());
+    file.set_position(0);
+    let back = read()
+        .no_deep_data()
+        .largest_resolution_level()
+        .all_channels()
+        .first_valid_layer()
+        .all_attributes()
+        .from_buffered(file)
+        .unwrap();
+    let FlatSamples::F16(back) = &back.layer_data.channel_data.list[0].sample_data else {
+        panic!("not half floats")
+    };
+    let read = digest(&mut back.iter().flat_map(|v| v.to_bits().to_le_bytes()));
+    let of_the_numbers = (13_037_070_655_783_641_405, 12_817_617_184_406_752_160);
+    assert_eq!((written, read), of_the_numbers);
+}

@@ -279,7 +279,7 @@ pub struct PlaneCaster {
 pub struct MeshModel {
     /// The layer (diagnostics).
     pub layer: PrimPath,
-    pub model: Arc<crate::model::Model>,
+    pub model: crate::model::Shown,
     pub material: crate::light::Material,
     /// Model space → comp space.
     pub matrix: DMat4,
@@ -817,6 +817,8 @@ pub struct EffectFrame {
     pub time_step: Time,
     /// Linearized blending.
     pub linear: bool,
+    /// [`crate::EffectParams::gamma_22`].
+    pub gamma_22: bool,
     /// Preview or final.
     pub purpose: crate::request::RenderPurpose,
     /// 32-bpc float semantics (no clamping between effects).
@@ -1127,7 +1129,7 @@ impl EffectFrame {
         (
             self.frame_rate,
             self.time_step,
-            self.linear,
+            (self.linear, self.gamma_22),
             self.purpose,
             (self.float, self.input, self.whole),
             self.sixteen_bpc,
@@ -1199,6 +1201,7 @@ impl EffectFrame {
             frame_rate: self.frame_rate,
             time_step: self.time_step,
             linear: self.linear,
+            gamma_22: self.gamma_22,
             purpose: self.purpose,
             float: self.float,
             input: self.input,
@@ -1506,6 +1509,7 @@ fn alone(comp: &RenderComp, path: &PrimPath, source: bool) -> RenderComp {
         layer.track_matte = None;
         layer.layer_styles = None;
         layer.motion_samples = Arc::new([]);
+        layer.content_samples = Arc::new([]);
         if source {
             layer.masks.clear();
             layer.effects.clear();
@@ -2077,6 +2081,8 @@ struct Builder<'a, 'f> {
     effects: &'a EffectLibrary,
     /// Linearize Working Space: buffers hold linear light.
     linear: bool,
+    /// [`crate::EffectParams::gamma_22`].
+    gamma_22: bool,
     blend_gamma: Option<f32>,
     purpose: crate::request::RenderPurpose,
     /// [`RenderRequest::whole_layers`].
@@ -2172,6 +2178,38 @@ struct Caster {
     opacity: f32,
 }
 
+/// `layer` with nothing of what comes after it is drawn. (A matte may be hidden.)
+fn plain(layer: &RenderLayer) -> RenderLayer {
+    RenderLayer {
+        visible: true,
+        active: true,
+        opacity: 1.0,
+        blend_mode: BlendMode::Normal,
+        preserve_transparency: false,
+        track_matte: None,
+        effects: Vec::new(),
+        effect_masks: Vec::new(),
+        layer_styles: None,
+        ..layer.clone()
+    }
+}
+
+/// `layer` as the one of its planes that `part` is.
+fn plane(layer: &RenderLayer, part: &crate::source::ContentPlane) -> RenderLayer {
+    let samples = layer.motion_samples.iter();
+    RenderLayer {
+        content: LayerContent::Custom(part.content.clone()),
+        matrix_3d: layer.matrix_3d.map(|m| m * part.matrix),
+        motion_samples: samples
+            .map(|s| crate::motion::LayerSample {
+                transform: s.transform,
+                matrix_3d: s.matrix_3d.map(|m| m * part.matrix),
+            })
+            .collect(),
+        ..layer.clone()
+    }
+}
+
 /// Whether a layer's effect input includes its placement in the composition.
 /// A collapsed pre-comp with effects is already placed (`crate::collapse`).
 pub fn comp_space_effects(layer: &RenderLayer) -> bool {
@@ -2212,6 +2250,7 @@ impl<'a, 'f> Builder<'a, 'f> {
             sources,
             effects,
             linear: comp.working_space.blend_space() == bae_color::BlendSpace::LinearBuffers,
+            gamma_22: comp.working_space.effects_at_gamma_22(),
             blend_gamma: comp.working_space.blend_gamma().map(|g| g as f32),
             purpose: request.purpose,
             whole_layers: request.whole_layers,
@@ -2313,8 +2352,9 @@ impl Builder<'_, '_> {
     /// `comp` with each plain 3D layer whose content its provider draws as
     /// several planes (Per-character 3D text) replaced by one layer per plane,
     /// in place; layers above `first_layer` stay where they are. `None` when
-    /// nothing splits. Layers with effects, masks, a track matte or layer
-    /// styles, mattes and extruded layers stay one flat plane.
+    /// nothing splits. The planes of layers with effects, a track matte or layer
+    /// styles and of mattes are drawn into one picture first
+    /// ([`Self::parts_in_the_comp`]), and so are those that change in the shutter's time.
     fn split_planes(&mut self, comp: &RenderComp, first_layer: usize) -> Option<RenderComp> {
         let mattes: Vec<usize> = comp
             .layers
@@ -2323,24 +2363,15 @@ impl Builder<'_, '_> {
             .collect();
         let mut planes: Vec<(usize, Arc<[crate::source::ContentPlane]>)> = Vec::new();
         for (index, layer) in comp.layers.iter().enumerate().skip(first_layer) {
-            let LayerContent::Custom(content) = &layer.content else {
-                continue;
-            };
-            if layer.matrix_3d.is_none()
-                || layer.adjustment
-                || layer.extrusion > 0.0
-                || layer.track_matte.is_some()
+            if layer.track_matte.is_some()
                 || layer.layer_styles.is_some()
                 || layer.effects.iter().any(|e| e.enabled)
-                || layer
-                    .masks
-                    .iter()
-                    .any(|m| m.mode != crate::blend::MaskMode::None)
                 || mattes.contains(&index)
+                || self.changes(layer)
             {
                 continue;
             }
-            if let Some(p) = self.sources.planes(content).filter(|p| !p.is_empty()) {
+            if let Some(p) = self.planes(layer) {
                 planes.push((index, p));
             }
         }
@@ -2357,21 +2388,7 @@ impl Builder<'_, '_> {
                 layers.push(layer.clone());
                 continue;
             };
-            let matrix = layer.matrix_3d.expect("3D layer");
-            for part in parts.iter() {
-                let mut l = layer.clone();
-                l.content = LayerContent::Custom(part.content.clone());
-                l.matrix_3d = Some(matrix * part.matrix);
-                l.motion_samples = layer
-                    .motion_samples
-                    .iter()
-                    .map(|s| crate::motion::LayerSample {
-                        transform: s.transform,
-                        matrix_3d: s.matrix_3d.map(|m| m * part.matrix),
-                    })
-                    .collect();
-                layers.push(l);
-            }
+            layers.extend(parts.iter().map(|part| plane(layer, part)));
         }
         for l in &mut layers {
             if let Some(m) = &mut l.track_matte {
@@ -2380,6 +2397,100 @@ impl Builder<'_, '_> {
         }
         out.layers = layers;
         Some(out)
+    }
+
+    /// The planes the content of `layer` is drawn as: the characters of Per-character 3D text.
+    /// Masked and extruded layers stay one flat plane.
+    fn planes(&mut self, layer: &RenderLayer) -> Option<Arc<[crate::source::ContentPlane]>> {
+        let LayerContent::Custom(content) = &layer.content else {
+            return None;
+        };
+        let masked = |m: &RenderMask| m.mode != crate::blend::MaskMode::None;
+        if layer.matrix_3d.is_none()
+            || layer.adjustment
+            || layer.extrusion > 0.0
+            || layer.masks.iter().any(masked)
+        {
+            return None;
+        }
+        self.sources.planes(content).filter(|p| !p.is_empty())
+    }
+
+    /// Whether what blurred shape or text layer `layer` draws changes while the shutter is
+    /// open: it is drawn as it is at each of its times first ([`Self::exposures`]).
+    fn changes(&self, layer: &RenderLayer) -> bool {
+        self.native_motion_blur
+            && !layer.content_samples.is_empty()
+            && !layer.adjustment
+            && layer.extrusion <= 0.0
+    }
+
+    /// `layer` alone as it is at each of the shutter's times, each with its part of the
+    /// light ([`Self::changes`]).
+    fn exposures(comp: &RenderComp, layer: &RenderLayer) -> Vec<RenderLayer> {
+        let (contents, places) = (&layer.content_samples, &layer.motion_samples);
+        let n = contents.len().max(places.len());
+        let camera = comp.view_camera();
+        let one = |k: usize| {
+            let place = places.get(k * places.len() / n);
+            let mut out = RenderLayer {
+                content: contents[k * contents.len() / n].clone(),
+                content_samples: Arc::default(),
+                motion_samples: Arc::default(),
+                transform: place.map_or(layer.transform, |s| s.transform),
+                matrix_3d: place.and_then(|s| s.matrix_3d).or(layer.matrix_3d),
+                opacity: 1.0 / n as f32,
+                blend_mode: BlendMode::AlphaAdd,
+                ..plain(layer)
+            };
+            if out.material.casts_shadows == crate::light::ShadowMode::On {
+                out.material.casts_shadows = crate::light::ShadowMode::Off;
+            }
+            // The camera moves as well: seen by the frame's as by its own.
+            let cameras = comp
+                .motion_blur
+                .as_ref()
+                .filter(|mb| !mb.cameras.is_empty());
+            if let (Some(m), Some(mb)) = (&mut out.matrix_3d, cameras) {
+                let own = comp.sample_camera(k * mb.cameras.len() / n);
+                if own != camera {
+                    let zoom = own.zoom / camera.zoom.max(1e-6);
+                    let scale = DMat4::from_scale(glam::DVec3::new(zoom, zoom, 1.0));
+                    *m = camera.world * scale * own.view() * *m;
+                }
+            }
+            out
+        };
+        (0..n).map(one).collect()
+    }
+
+    /// The planes of `layer` alone, or what it draws at each of the shutter's times, seen as
+    /// in `comp`: what its effects, matte and layer styles get (AE runs them on the
+    /// characters where they are in the composition).
+    fn parts_in_the_comp(&mut self, comp: &RenderComp, layer: &RenderLayer) -> Option<RenderComp> {
+        let parts: Vec<RenderLayer> = if self.changes(layer) {
+            Self::exposures(comp, layer)
+        } else {
+            let planes = self.planes(layer)?;
+            let plain = plain(layer);
+            planes.iter().map(|part| plane(&plain, part)).collect()
+        };
+        let mut alone = comp.clone();
+        // The pictures of environment lights light the planes, too, and are not seen.
+        for light in &mut alone.lights {
+            if let Some(env) = &mut light.environment {
+                env.background = None;
+                env.layer = env.layer.saturating_add(parts.len());
+            }
+        }
+        for l in &mut alone.layers {
+            (l.visible, l.active) = (false, false);
+            if let Some(matte) = &mut l.track_matte {
+                matte.layer += parts.len();
+            }
+        }
+        alone.layers.splice(0..0, parts);
+        Some(alone)
     }
 
     fn warn(&mut self, message: String) {
@@ -3120,7 +3231,7 @@ impl Builder<'_, '_> {
         "shadow map".hash(&mut h);
         lighting.hash_shadows(|id| Some(self.nodes[id.index()].key), &mut h);
         for m in lighting.models.iter() {
-            (Arc::as_ptr(&m.model) as usize).hash(&mut h);
+            m.model.key().hash(&mut h);
             m.matrix.to_cols_array().map(f64::to_bits).hash(&mut h);
             m.shadow_color.map(f32::to_bits).hash(&mut h);
             m.opacity.to_bits().hash(&mut h);
@@ -3334,7 +3445,7 @@ impl Builder<'_, '_> {
         let Some(file) = &model.file else {
             return Ok(None);
         };
-        let mesh = match crate::model::get(file, !crate::is_interactive_thread()) {
+        let mesh = match crate::model::get_file(file, !crate::is_interactive_thread()) {
             crate::model::State::Ready(mesh) => mesh,
             crate::model::State::Loading => {
                 self.incomplete = true;
@@ -3346,10 +3457,16 @@ impl Builder<'_, '_> {
             }
         };
         let matrix = model_matrix(layer, &mesh);
+        let pose = mesh.motion.as_ref().zip(model.playing.as_ref());
+        let pose = pose.and_then(|(motion, playing)| playing.pose(motion));
+        let shown = crate::model::Shown {
+            pose: pose.map(Arc::new),
+            model: mesh,
+        };
         self.plan_mesh(
             comp,
             index,
-            mesh,
+            shown,
             matrix,
             layer.opacity,
             canvas,
@@ -3366,7 +3483,7 @@ impl Builder<'_, '_> {
         &mut self,
         comp: &RenderComp,
         index: usize,
-        mesh: Arc<crate::model::Model>,
+        mesh: crate::model::Shown,
         matrix: DMat4,
         opacity: f32,
         canvas: IRect,
@@ -3414,7 +3531,7 @@ impl Builder<'_, '_> {
         let key = hash_of(&(
             "3d model",
             &layer.path,
-            Arc::as_ptr(&mesh) as usize,
+            mesh.key(),
             matrix.to_cols_array().map(f64::to_bits),
             comp.view_camera().world.to_cols_array().map(f64::to_bits),
             comp.view_camera().zoom.to_bits(),
@@ -3623,6 +3740,9 @@ impl Builder<'_, '_> {
         depth: usize,
     ) -> Result<NodeId, RenderError> {
         let layer = &comp.layers[index];
+        if let Some(parts) = self.parts_in_the_comp(comp, layer) {
+            return self.composite(&parts, roi, scale, depth + 1, true);
+        }
         let mut op = self.plan_layer(
             comp,
             index,
@@ -3675,6 +3795,28 @@ impl Builder<'_, '_> {
         // An extruded one is drawn as a solid.
         if layer.extrusion > 0.0 {
             return Ok(surface);
+        }
+        // The characters of Per-character 3D text can be anywhere, also around the comp: a
+        // blur brings those in.
+        if self.planes(layer).is_some() {
+            let around = surface.width().max(surface.height()) as i32 / 4;
+            return Ok(if told {
+                surface
+            } else {
+                surface.inflate(around)
+            });
+        }
+        if self.changes(layer) {
+            let mut ink = IRect::EMPTY;
+            for part in Self::exposures(comp, layer) {
+                let one = self.surface_ink(comp, &part, &[], scale, told)?;
+                ink = match (ink.is_empty(), one.is_empty()) {
+                    (true, _) => one,
+                    (_, true) => ink,
+                    _ => ink.union(&one),
+                };
+            }
+            return Ok(ink);
         }
         let Some(Content::Source(source, _)) = self.plan_content(layer, false)? else {
             return Ok(surface);
@@ -3754,7 +3896,7 @@ impl Builder<'_, '_> {
                 Some(mesh) => self.plan_mesh(
                     comp,
                     index,
-                    mesh,
+                    mesh.into(),
                     matrix,
                     layer.opacity,
                     canvas,
@@ -3802,7 +3944,16 @@ impl Builder<'_, '_> {
                 } else {
                     layer.opacity
                 };
-                return self.plan_mesh(comp, index, mesh, matrix, opacity, canvas, scale, depth);
+                return self.plan_mesh(
+                    comp,
+                    index,
+                    mesh.into(),
+                    matrix,
+                    opacity,
+                    canvas,
+                    scale,
+                    depth,
+                );
             }
         }
         let motion_samples = if self.native_motion_blur {
@@ -3823,7 +3974,12 @@ impl Builder<'_, '_> {
             && effects.iter().all(|(fx, instance)| {
                 fx.filters_transformed_vectors(instance) && (!vector || !fx.uses_comp_layers())
             });
-        let surface = vector && !effects.is_empty() && !compact;
+        // (Without effects its planes were layers of their own, but for a matte or styles.)
+        // What moves in it while the shutter is open is blurred the same way.
+        let composed = pass == LayerPass::Composite
+            && vector
+            && (self.planes(layer).is_some() || self.changes(layer));
+        let surface = vector && (composed || !effects.is_empty()) && !compact;
         if !surface && flat && !is_invertible(&layer.transform) {
             return Ok(None);
         }
@@ -3982,6 +4138,7 @@ impl Builder<'_, '_> {
             frame_rate: comp.frame_rate,
             time_step: comp.frame_rate.frame_duration(),
             linear: self.linear,
+            gamma_22: self.gamma_22,
             purpose: self.purpose,
             float: !self.clamp,
             input: crate::Store::Cut,
@@ -4044,8 +4201,11 @@ impl Builder<'_, '_> {
         // The masks go on what that one and those before it make of the whole layer, where
         // all of them change the colours alone, the hidden ones as those that show.
         let masked_after = around.filter(|&last| {
+            // (A median of the alpha too draws around the mask, and rounds its corners.)
             let same_alpha = |(e, i): &(Arc<dyn Effect>, RenderEffect)| {
-                e.transparency(&frame.params(i)).colors == Colors::PerPixel
+                let p = frame.params(i);
+                e.transparency(&p).colors == Colors::PerPixel
+                    && e.draws_within(&p, part).is_none_or(|to| to == part)
             };
             support.is_some()
                 && vector_transform.is_none()
@@ -5333,6 +5493,7 @@ impl Builder<'_, '_> {
             frame_rate: comp.frame_rate,
             time_step: comp.frame_rate.frame_duration(),
             linear: self.linear,
+            gamma_22: self.gamma_22,
             purpose: self.purpose,
             float: !self.clamp,
             input: crate::Store::Cut,
@@ -5616,6 +5777,7 @@ impl Builder<'_, '_> {
             frame_rate: comp.frame_rate,
             time_step: comp.frame_rate.frame_duration(),
             linear: self.linear,
+            gamma_22: self.gamma_22,
             purpose: self.purpose,
             float: !self.clamp,
             input: crate::Store::Cut,

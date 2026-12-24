@@ -14,8 +14,8 @@ const MATCH_NAME: &str = "ADBE Set Matte3";
 static MATTE: Shader = Shader {
     label: "bae.effects.set_matte",
     source: &[
-        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("set_matte.wgsl"),
+        crate::wgsl!("../../effects/sampled.wgsl"),
+        crate::wgsl!("set_matte.wgsl"),
     ],
 };
 

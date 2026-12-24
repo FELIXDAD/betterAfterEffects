@@ -24,27 +24,27 @@ fn layer(p: Params<'_>, roi: IRect) -> IRect {
 static GLASS_WIPE: Shader = Shader {
     label: "bae.effects.transition.glass_wipe",
     source: &[
-        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("sampling.wgsl"),
-        bae_gpu::wgsl!("glass_wipe.wgsl"),
+        crate::wgsl!("../../effects/sampled.wgsl"),
+        crate::wgsl!("sampling.wgsl"),
+        crate::wgsl!("glass_wipe.wgsl"),
     ],
 };
 
 static TWISTER: Shader = Shader {
     label: "bae.effects.transition.twister",
     source: &[
-        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("sampling.wgsl"),
-        bae_gpu::wgsl!("twister.wgsl"),
+        crate::wgsl!("../../effects/sampled.wgsl"),
+        crate::wgsl!("sampling.wgsl"),
+        crate::wgsl!("twister.wgsl"),
     ],
 };
 
 static WARPOMATIC: Shader = Shader {
     label: "bae.effects.transition.warpomatic",
     source: &[
-        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("sampling.wgsl"),
-        bae_gpu::wgsl!("warpomatic.wgsl"),
+        crate::wgsl!("../../effects/sampled.wgsl"),
+        crate::wgsl!("sampling.wgsl"),
+        crate::wgsl!("warpomatic.wgsl"),
     ],
 };
 

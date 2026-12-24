@@ -711,8 +711,8 @@ fn pipelines(device: &wgpu::Device) -> Result<Drawn, String> {
             source: wgpu::ShaderSource::Wgsl(wgsl.into()),
         })
     };
-    let main = module(bae_gpu::wgsl!("shatter.wgsl"));
-    let joining = module(bae_gpu::wgsl!("shatter_join.wgsl"));
+    let main = module(crate::wgsl!("shatter.wgsl").text());
+    let joining = module(crate::wgsl!("shatter_join.wgsl").text());
     let layout = |entries: &[(u32, Stage, wgpu::BindingType)]| {
         let entries: Vec<_> = entries
             .iter()

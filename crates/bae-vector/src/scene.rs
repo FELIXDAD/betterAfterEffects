@@ -226,6 +226,20 @@ pub struct VectorScene {
 }
 
 impl VectorScene {
+    /// About how much memory its paths take.
+    pub fn bytes(&self) -> u64 {
+        fn of(items: &[DrawItem]) -> usize {
+            let path = |p: &BezPath| std::mem::size_of_val(p.elements());
+            let one = |item: &DrawItem| match item {
+                DrawItem::Fill(f) => path(&f.path),
+                DrawItem::Stroke(s) => path(&s.path) + s.outline.as_ref().map_or(0, path),
+                DrawItem::Layer(l) => of(&l.items),
+            };
+            std::mem::size_of_val(items) + items.iter().map(one).sum::<usize>()
+        }
+        of(&self.items) as u64
+    }
+
     /// Nothing to draw.
     pub fn new() -> Self {
         Self::default()

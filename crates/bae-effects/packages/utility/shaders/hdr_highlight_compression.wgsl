@@ -4,8 +4,8 @@
 // steps near black. `amount` mixes it with the original.
 // (AE 26.2.1: 182 rows of 38 colours up to 64 times white, at most 0.8 of 255 off.)
 fn hdr_highlight_compression(c: vec4f, px: BaePixel) -> vec4f {
-    // Without a linearized working space the light is a power of 2.4 (as for Exposure).
-    let g = select(2.4, 1.0, (frame.flags & BAE_FRAME_LINEAR) != 0u);
+    // Without a linearized working space the light is a power (as for Exposure).
+    let g = bae_light_gamma();
     let v = clamp(bae_unpremultiply(c).rgb, vec3f(-1e18), vec3f(1e18));
     let light = sign(v) * pow(min(abs(v), vec3f(1e12)), vec3f(g));
     let l = dot(light, vec3f(0.3, 0.59, 0.11));

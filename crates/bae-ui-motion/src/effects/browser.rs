@@ -6,6 +6,7 @@
 //! Effects BAE does not implement are greyed.
 
 use crate::presets::{IndexedPreset, PresetIndex, PresetSource};
+use bae_model::ColdSort as _;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::{path::PathBuf, sync::Arc};
@@ -581,7 +582,7 @@ impl Panel for EffectsPanel {
                             continue;
                         }
                     }
-                    effects.sort_by(|a, b| a.name.cmp(&b.name));
+                    effects.cold_sort_by(|a, b| a.name.cmp(&b.name));
                     for e in effects {
                         let can = implemented(&e.match_name);
                         ui.horizontal(|ui| {

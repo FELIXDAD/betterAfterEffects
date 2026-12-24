@@ -4,6 +4,7 @@
 //! differ in vertex count (or Add Mask Path Vertices is on), both are resampled
 //! to the same vertices along their outlines first. One `attr.set_many`.
 
+use bae_model::ColdSort as _;
 use bae_model::{BezierPath, PrimType, Stage, Time, Value};
 use bae_motion::KeyRef;
 use bae_motion::path as bez;
@@ -88,7 +89,7 @@ pub(crate) fn interpolation_edits(
     let step = Time::from_seconds(1.0 / rate.max(1.0));
     let mut edits = Vec::new();
     for (mask, mut times) in masks.into_iter().filter(|(_, t)| t.len() >= 2) {
-        times.sort();
+        times.cold_sort();
         let Some(spec) = query::attr_spec(stage, mask, "path") else {
             continue;
         };

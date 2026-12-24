@@ -694,8 +694,8 @@ fn trace_kernel(
                 wgsl: [
                     image_grid::CHANNEL_MATH,
                     crate::common::STORED,
-                    bae_gpu::wgsl!("../shaders/image_grid.wgsl"),
-                    bae_gpu::wgsl!("puppet_trace.wgsl"),
+                    crate::wgsl!("../shaders/image_grid.wgsl"),
+                    crate::wgsl!("puppet_trace.wgsl"),
                 ]
                 .concat(),
                 entry: "main",
@@ -729,8 +729,8 @@ fn kernel(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<Arc<Kernel>,
                 wgsl: [
                     image_grid::CHANNEL_MATH,
                     crate::common::STORED,
-                    bae_gpu::wgsl!("../shaders/image_grid.wgsl"),
-                    bae_gpu::wgsl!("puppet.wgsl"),
+                    crate::wgsl!("../shaders/image_grid.wgsl"),
+                    crate::wgsl!("puppet.wgsl"),
                 ]
                 .concat()
                 .replace("WORKING_FORMAT", crate::blur::format_name(format)?),

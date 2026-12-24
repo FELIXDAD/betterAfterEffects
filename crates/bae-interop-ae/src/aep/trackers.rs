@@ -400,7 +400,7 @@ pub(super) fn points(t: &PrimTree) -> Vec<std::borrow::Cow<'_, PrimTree>> {
         .iter()
         .filter_map(|c| Some((number(c)?, c)))
         .collect();
-    custom.sort_by_key(|(n, _)| *n);
+    custom.cold_sort_by_key(|(n, _)| *n);
     out.extend(custom.into_iter().map(|(_, c)| Cow::Borrowed(c)));
     out
 }

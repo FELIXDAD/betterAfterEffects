@@ -10,6 +10,7 @@
 //! Only This (it alone, for properties, prims made and prims deleted).
 //! Either is one edit everyone gets, listed here too, and undoable.
 
+use bae_model::ColdSort as _;
 use bae_model::loro::ID;
 use bae_model::{AuthorId, Stage, SublayerId};
 use bae_sync::activity::{
@@ -252,7 +253,7 @@ impl ActivityLog {
                 people.push(a.clone());
             }
         }
-        people.sort_by_key(|a| (*a != me, person(Some(a), &me, &names)));
+        people.cold_sort_by_key(|a| (*a != me, person(Some(a), &me, &names)));
         if let Show::Person(a) = &self.show
             && !people.contains(a)
         {

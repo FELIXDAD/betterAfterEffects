@@ -448,6 +448,41 @@ fn what_is_not_on_screen_makes_room() {
     shrink(4, 4, 0);
 }
 
+/// While the render queue shows its own picture the preview rests: it keeps
+/// what it has, here and at another resolution, and goes with a smaller budget.
+#[test]
+fn a_preview_that_rests_keeps_its_frames_within_the_budget() {
+    let Some(mut v) = Viewer::new() else {
+        return;
+    };
+    let (a, _) = v.comp("A", [1., 0., 0., 1.]);
+    v.fill((&a, 2));
+    v.fill((&a, 1));
+    let all = v.worker.ram_bytes_of_all();
+    let rest = |v: &mut Viewer| {
+        for _ in 0..20 {
+            v.worker.rest(&v.h.resources);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    rest(&mut v);
+    assert!(!v.worker.asks());
+    assert_eq!(v.worker.ram_bytes_of_all(), all);
+    if v.colors.len() == 1 {
+        assert_eq!([v.fill((&a, 1)), v.fill((&a, 2)), v.fill((&a, 1))], [0; 3]);
+    }
+
+    let half = v.worker.ram_bytes() / 2;
+    v.worker.set_ram_budget(half);
+    let mut patience = super::Patience::new(0);
+    while v.worker.ram_bytes_of_all() > half {
+        rest(&mut v);
+        patience.check(v.worker.ram_bytes_of_all(), "the smaller budget");
+    }
+    assert_eq!(v.worker.ram_bytes(), half);
+    assert!(v.worker.kept_views().is_empty());
+}
+
 /// BAE is behind another program that takes the memory: nobody asks for a
 /// frame, and what is not on screen goes all the same.
 #[test]

@@ -89,6 +89,30 @@ pub fn holder() -> Option<String> {
     imp::holder()
 }
 
+/// Windows: whether what is on the clipboard is Illustrator's. It makes each kind when a program asks
+/// for it, and BAE may ask before the user pastes. (macOS can ask the user then, so there it is
+/// `false`.)
+pub fn copied_in_illustrator() -> bool {
+    imp::copied_in_illustrator()
+}
+
+/// Windows: whether a window of BAE is in front.
+pub fn is_in_front() -> bool {
+    imp::is_in_front()
+}
+
+/// Windows: [`illustrator`] for a paste that may come, with the clipboard's number while it is read.
+/// `None` where another program goes on having the clipboard open: that one is not waited for.
+pub fn illustrator_ahead() -> Option<(u64, Vec<u8>)> {
+    let _alone = alone();
+    imp::illustrator_ahead()
+}
+
+/// Whether some thread of BAE reads the clipboard right now: [`alone`] would wait for it.
+pub fn busy() -> bool {
+    matches!(ONE.try_lock(), Err(TryLockError::WouldBlock))
+}
+
 /// The PDF on the clipboard. Programs make each kind of what they copied when it is asked for,
 /// which takes Illustrator longer than [`illustrator`].
 pub fn pdf() -> Option<Vec<u8>> {
@@ -434,6 +458,18 @@ mod imp {
         None
     }
 
+    pub fn copied_in_illustrator() -> bool {
+        false
+    }
+
+    pub fn is_in_front() -> bool {
+        false
+    }
+
+    pub fn illustrator_ahead() -> Option<(u64, Vec<u8>)> {
+        None
+    }
+
     pub fn sequence() -> Option<u64> {
         watched(|_, changes| changes)
     }
@@ -486,7 +522,7 @@ mod imp {
         OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, GetWindowThreadProcessId, HWND_MESSAGE,
+        CreateWindowExW, DestroyWindow, GetForegroundWindow, GetWindowThreadProcessId, HWND_MESSAGE,
     };
 
     pub fn access() -> Access {
@@ -720,25 +756,49 @@ mod imp {
         put.is_some()
     }
 
+    /// `kind` on the open clipboard. The outer `None`: not yet.
+    fn read_open(open: &Open, kind: Kind) -> Option<Option<Vec<u8>>> {
+        let there: Vec<_> = kinds().collect();
+        // SAFETY: only reads a number.
+        if there.is_empty() && unsafe { CountClipboardFormats() } > 0 {
+            return None;
+        }
+        let is_it = |(format, name): &(u32, String)| match kind {
+            Kind::Pdf => *format == pdf(),
+            // `CF_UNICODETEXT`.
+            Kind::Text => *format == 13,
+            // (`Adobe Illustrator PGF 14.0`.)
+            Kind::Illustrator => name.starts_with("Adobe Illustrator PGF"),
+        };
+        match there.iter().find(|k| is_it(k)) {
+            Some((format, _)) => open.read(*format).map(Some),
+            None => Some(None),
+        }
+    }
+
     pub fn read(kind: Kind) -> Option<Vec<u8>> {
         // (Seconds where a program has Illustrator make every kind for it.)
-        let read = with(2000, |open| {
-            let there: Vec<_> = kinds().collect();
-            // SAFETY: only reads a number.
-            if there.is_empty() && unsafe { CountClipboardFormats() } > 0 {
-                return None;
-            }
-            let is_it = |(format, name): &(u32, String)| match kind {
-                Kind::Pdf => *format == pdf(),
-                // `CF_UNICODETEXT`.
-                Kind::Text => *format == 13,
-                // (`Adobe Illustrator PGF 14.0`.)
-                Kind::Illustrator => name.starts_with("Adobe Illustrator PGF"),
-            };
-            match there.iter().find(|k| is_it(k)) {
-                Some((format, _)) => open.read(*format).map(Some),
-                None => Some(None),
-            }
+        with(2000, |open| read_open(open, kind)).flatten()
+    }
+
+    pub fn copied_in_illustrator() -> bool {
+        // SAFETY: only reads; null where no window owns it.
+        let owner = unsafe { GetClipboardOwner() };
+        !owner.is_null() && program(owner).as_deref() == Some(ILLUSTRATOR)
+    }
+
+    pub fn is_in_front() -> bool {
+        let mut process = 0;
+        // SAFETY: only reads; no window, no process.
+        unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut process) };
+        process == std::process::id()
+    }
+
+    pub fn illustrator_ahead() -> Option<(u64, Vec<u8>)> {
+        let read = with(20, |open| {
+            let data = read_open(open, Kind::Illustrator)?;
+            // (Nobody can copy anything until it is closed.)
+            Some(data.and_then(|d| Some((sequence()?, d))))
         });
         read.flatten()
     }
@@ -754,6 +814,18 @@ mod imp {
         false
     }
     pub fn holder() -> Option<String> {
+        None
+    }
+
+    pub fn copied_in_illustrator() -> bool {
+        false
+    }
+
+    pub fn is_in_front() -> bool {
+        false
+    }
+
+    pub fn illustrator_ahead() -> Option<(u64, Vec<u8>)> {
         None
     }
     pub fn sequence() -> Option<u64> {

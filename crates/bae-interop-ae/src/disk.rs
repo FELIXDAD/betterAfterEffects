@@ -3,6 +3,7 @@
 //! often on one that is not there at all. So each folder is asked for once
 //! (nothing below a missing one is), each file once, and many at a time.
 
+use bae_model::ColdSort as _;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -43,7 +44,7 @@ pub(crate) fn at_once<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync)
                 .collect()
         })
     };
-    all.sort_by_key(|(i, _)| *i);
+    all.cold_sort_by_key(|(i, _)| *i);
     all.into_iter().map(|(_, r)| r).collect()
 }
 

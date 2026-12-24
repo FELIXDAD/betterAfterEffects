@@ -29,7 +29,9 @@ use wgt::{
     SurfaceStatus as Status,
 };
 
-const FRAME_TIMEOUT_MS: u32 = 1000;
+/// BAE: on Windows the window asks again soon, and looks after what the user
+/// does in between (BAE-PATCH.md).
+const FRAME_TIMEOUT_MS: u32 = if cfg!(windows) { 50 } else { 1000 };
 
 #[derive(Debug)]
 pub(crate) struct Presentation {

@@ -4,6 +4,7 @@
 //! its own, not AE's. The app moves their values, keys and expressions to
 //! today's ids once it knows the plug-in's definition.
 
+use bae_model::ColdSort as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -148,7 +149,7 @@ fn run(tx: &mut Transaction<'_>, ids: &FormerIds) -> Result<Vec<PrimPath>, Comma
             effects.push(path);
         }
     }
-    effects.sort();
+    effects.cold_sort();
     Ok(effects)
 }
 

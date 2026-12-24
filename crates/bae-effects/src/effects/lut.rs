@@ -132,9 +132,9 @@ impl Pass {
                 (2, Binding::Storage(format)),
             ];
             let mut source = [
-                image_grid::CHANNEL_MATH,
-                crate::common::STORED,
-                bae_gpu::wgsl!("../shaders/image_grid.wgsl"),
+                image_grid::CHANNEL_MATH.text(),
+                crate::common::STORED.text(),
+                crate::wgsl!("../shaders/image_grid.wgsl").text(),
                 &snippet.wgsl,
             ]
             .concat();
@@ -150,7 +150,7 @@ impl Pass {
                 names.push(format!("table{i}"));
             }
             let names: Vec<_> = names.iter().map(String::as_str).collect();
-            source += &bae_gpu::wgsl!("lut.wgsl")
+            source += &crate::wgsl!("lut.wgsl")
                 .replace("WORKING_FORMAT", crate::blur::format_name(format)?)
                 .replace("MOST", most)
                 .replace(

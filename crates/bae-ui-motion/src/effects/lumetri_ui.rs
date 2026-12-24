@@ -4,6 +4,7 @@
 //! The hue and saturation curves are in `lumetri_curve`.
 
 use crate::common::Edit;
+use bae_model::ColdSort as _;
 use bae_model::Value;
 use bae_ui::a11y::Accessible as _;
 use bae_ui::theme::{self, color};
@@ -431,7 +432,7 @@ fn rgb_curve(ui: &mut Ui, id: Id, value: Option<&Value>) -> Edit {
             }
             let k = (x * 255.).round() as usize;
             points.push([x, samples[k]]);
-            points.sort_by(|a, b| a[0].total_cmp(&b[0]));
+            points.cold_sort_by(|a, b| a[0].total_cmp(&b[0]));
         }
         return Edit::Commit(bae_effects::lumetri_rgb_with(value, channel, &points));
     }

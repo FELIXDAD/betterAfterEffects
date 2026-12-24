@@ -500,6 +500,7 @@ impl AnimEvaluator {
         let switches = joined.unwrap_or_else(|| self.switches_of(ec));
         let moving = self.motion_samples(stage, ec, instance, switches.shutter.as_deref())?;
         let (blur, mut mask_motion, mut inside) = (moving.blur, moving.masks, moving.inside);
+        let mut contents = moving.contents;
         let mut samples = match blur {
             Some((mb, samples)) => {
                 rc.motion_blur = Some(Arc::new(mb));
@@ -523,6 +524,9 @@ impl AnimEvaluator {
             let mut out = self.layer(stage, ec, layer, depth, passed)?;
             if let Some(s) = samples.get_mut(i) {
                 out.motion_samples = std::mem::take(s).into();
+            }
+            if let Some(drawn) = contents.get_mut(i) {
+                out.content_samples = std::mem::take(drawn).into();
             }
             // Layer > Mask > Motion Blur: the mask paths across the shutter.
             if let Some(masks) = mask_motion.get_mut(i) {
@@ -616,6 +620,8 @@ impl AnimEvaluator {
             })
             .collect();
         let mut layers: Vec<Vec<LayerSample>> = vec![Vec::new(); ec.layers.len()];
+        // (`None`: as in the frame.)
+        let mut contents: Vec<Vec<Option<LayerContent>>> = vec![Vec::new(); ec.layers.len()];
         let mut cameras = Vec::with_capacity(times.len());
         let mut lights = Vec::with_capacity(times.len());
         for &t in times {
@@ -676,6 +682,14 @@ impl AnimEvaluator {
                         matrix_3d: matrix_3d(s),
                     });
                 }
+                // AE 26.2.1 blurs what moves in a shape or text layer, too.
+                if blurred(l)
+                    && l.mesh.is_none()
+                    && matches!(l.kind, LayerKind::Shape | LayerKind::Text)
+                {
+                    let s = &at.layers[i];
+                    contents[i].push((!same_drawing(l, s)).then(|| drawn(s)));
+                }
             }
         }
         // Masks that do not move within the shutter draw once.
@@ -691,10 +705,23 @@ impl AnimEvaluator {
             },
             layers,
         ));
+        let contents = (contents.into_iter().zip(&ec.layers))
+            .map(|(at, l)| {
+                if at.iter().all(Option::is_none) {
+                    return Vec::new();
+                }
+                let frame = std::cell::OnceCell::new();
+                let of_frame = || frame.get_or_init(|| drawn(l)).clone();
+                (at.into_iter())
+                    .map(|c: Option<LayerContent>| c.unwrap_or_else(of_frame))
+                    .collect()
+            })
+            .collect();
         Ok(Moving {
             blur,
             masks: mask_paths,
             inside,
+            contents,
         })
     }
 
@@ -1065,35 +1092,9 @@ impl AnimEvaluator {
         match &l.source {
             // Shape and text layers are drawn by 05's providers from the
             // evaluated layer (contents, source text, animators).
-            LayerSource::None if l.kind == LayerKind::Shape => Ok(self.reuse(l, |l| {
-                custom(SHAPE_PROVIDER, l, |h| {
-                    hash_prims(&l.contents, h);
-                    wiggle_clock(l).hash(h);
-                })
-            })),
+            LayerSource::None if l.kind == LayerKind::Shape => Ok(self.reuse(l, drawn)),
             // A Photoshop text layer retains original footage for its inherited styles.
-            _ if l.kind == LayerKind::Text => Ok(self.reuse(l, |l| {
-                custom(TEXT_PROVIDER, l, |h| {
-                    if let Some(doc) = &l.text {
-                        serde_json::to_vec(doc).unwrap().hash(h);
-                    }
-                    hash_prims(&l.text_animators, h);
-                    l.text_fill_and_stroke.hash(h);
-                    l.text_character_blend.hash(h);
-                    l.text_anchor.grouping.hash(h);
-                    l.text_anchor.alignment.map(f64::to_bits).hash(h);
-                    font_revision().hash(h);
-                    // Per-character 3D draws the characters as planes.
-                    l.switches.per_char_3d.hash(h);
-                    // Text on a path: its options and the mask's shape.
-                    if let Some(tp) = &l.text_path {
-                        serde_json::to_vec(tp).unwrap().hash(h);
-                        if let Some(m) = l.masks.iter().find(|m| m.path == tp.mask) {
-                            serde_json::to_vec(&m.shape).unwrap().hash(h);
-                        }
-                    }
-                })
-            })),
+            _ if l.kind == LayerKind::Text => Ok(self.reuse(l, drawn)),
             LayerSource::None => Ok(LayerContent::None),
             LayerSource::Comp { comp, time, .. }
                 if let Some((proxy, file)) = self.proxy_for(stage, comp, true) =>
@@ -1229,19 +1230,33 @@ impl AnimEvaluator {
                 }
                 "model" => LayerContent::Model(crate::input::ModelRef {
                     asset: asset.clone(),
-                    file: match stage.prim(asset).map(|view| self.assets.file(&view)) {
-                        Some(Ok(file)) => file,
-                        Some(Err(message)) => {
-                            self.warn(format!("{}: {message}", l.path));
-                            None
-                        }
-                        None => None,
-                    },
+                    file: stage
+                        .prim(asset)
+                        .and_then(|view| match self.assets.file(&view) {
+                            Ok(file) => file.map(|f| crate::model::ModelFile::of(&view, f)),
+                            Err(message) => {
+                                self.warn(format!("{}: {message}", l.path));
+                                None
+                            }
+                        }),
+                    playing: playing(stage, l, *time),
                 }),
                 _ => LayerContent::None,
             }),
         }
     }
+}
+
+/// The clip a model layer plays, `time` into its source.
+fn playing(stage: &Stage, l: &EvaluatedLayer, time: Time) -> Option<crate::input::Playing> {
+    let layer = stage.prim(&l.path)?;
+    let clip = layer.value("model:clip")?.as_str()?.to_owned();
+    let after = layer.value("model:after_end");
+    (!clip.is_empty()).then(|| crate::input::Playing {
+        clip,
+        seconds: time.as_seconds(),
+        repeats: after.as_ref().and_then(|v| v.as_str()) == Some("loop"),
+    })
 }
 
 impl CompEvaluator for AnimEvaluator {
@@ -1408,6 +1423,36 @@ fn custom(provider: &str, l: &EvaluatedLayer, hash: impl FnOnce(&mut FxHasher)) 
     })
 }
 
+/// What shape or text layer `l` draws.
+fn drawn(l: &EvaluatedLayer) -> LayerContent {
+    if l.kind == LayerKind::Shape {
+        return custom(SHAPE_PROVIDER, l, |h| {
+            hash_prims(&l.contents, h);
+            wiggle_clock(l).hash(h);
+        });
+    }
+    custom(TEXT_PROVIDER, l, |h| {
+        if let Some(doc) = &l.text {
+            serde_json::to_vec(doc).unwrap().hash(h);
+        }
+        hash_prims(&l.text_animators, h);
+        l.text_fill_and_stroke.hash(h);
+        l.text_character_blend.hash(h);
+        l.text_anchor.grouping.hash(h);
+        l.text_anchor.alignment.map(f64::to_bits).hash(h);
+        font_revision().hash(h);
+        // Per-character 3D draws the characters as planes.
+        l.switches.per_char_3d.hash(h);
+        // Text on a path: its options and the mask's shape.
+        if let Some(tp) = &l.text_path {
+            serde_json::to_vec(tp).unwrap().hash(h);
+            if let Some(m) = l.masks.iter().find(|m| m.path == tp.mask) {
+                serde_json::to_vec(&m.shape).unwrap().hash(h);
+            }
+        }
+    })
+}
+
 /// Whether a shape or text provider draws `a` and `b` the same (what the
 /// custom content hashes; the transform does not matter).
 fn same_drawing(a: &EvaluatedLayer, b: &EvaluatedLayer) -> bool {
@@ -1500,6 +1545,9 @@ struct Moving {
     /// Per collapsed pre-comp layer with something blurred in it, its comp's
     /// times.
     inside: Vec<Vec<Time>>,
+    /// Per blurred shape and text layer whose contents or animators change
+    /// what it draws, what it draws at each time.
+    contents: Vec<Vec<LayerContent>>,
 }
 
 /// Whether a layer can be blurred: it is there, and draws.
@@ -1670,6 +1718,7 @@ fn wireframe(l: &mut RenderLayer) {
     l.blend_mode = BlendMode::Normal;
     l.material.accepts_lights = false;
     l.motion_samples = Vec::new().into();
+    l.content_samples = Vec::new().into();
 }
 
 /// The lights of `ec` that light its layers.

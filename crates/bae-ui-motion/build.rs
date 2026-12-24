@@ -1,7 +1,7 @@
 //! Generates `$OUT_DIR/catalog.bin`, the AE command catalog the app embeds (see
 //! `src/catalog/blob.rs`): the source tables encoded as text and deflated. The
 //! tables and their types are included from `src/catalog/` as they are; nothing
-//! generated is kept in the repository.
+//! generated is kept in the repository. Packs the shaders too (`src/packed.rs`).
 
 // The included files carry the whole catalog API; this script uses the tables.
 #![allow(dead_code)]
@@ -9,6 +9,8 @@
 use std::io::Write as _;
 use std::path::PathBuf;
 
+#[path = "../bae-gpu/build_pack.rs"]
+mod build_pack;
 #[path = "src/catalog/encode.rs"]
 mod encode;
 #[path = "src/catalog/keys.rs"]
@@ -104,6 +106,9 @@ const SOURCES: &[&str] = &[
 ];
 
 fn main() {
+    let mut shaders = build_pack::Files::default();
+    shaders.add_texts("src", build_pack::is_wgsl);
+    shaders.write("shaders.deflate");
     script_command_ids(&PathBuf::from(
         std::env::var_os("OUT_DIR").expect("OUT_DIR"),
     ));

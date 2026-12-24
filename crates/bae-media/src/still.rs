@@ -8,7 +8,7 @@
 //! [`FrameCache`](crate::FrameCache).
 
 use std::fs::File;
-use std::io::BufReader;
+use std::io::{BufRead, BufReader, Cursor, Read, Seek};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -85,8 +85,8 @@ impl MediaSource for StillSource {
         let (width, height, format, data) = match self.codec {
             StillCodec::Png => decode_png(path)?,
             StillCodec::Jpeg => return decode_jpeg(path),
-            StillCodec::WebP => decode_webp(path)?,
-            StillCodec::Tiff => decode_tiff(path)?,
+            StillCodec::WebP => decode_webp(path, Input::open(path)?)?,
+            StillCodec::Tiff => decode_tiff(path, || Input::open(path))?,
             StillCodec::Dpx(image) => image.decode(path, video)?,
             StillCodec::Hdr => hdr::decode(path)?,
             StillCodec::Exr => {
@@ -132,6 +132,90 @@ fn open_file(path: &Path) -> Result<BufReader<File>, MediaError> {
     File::open(path)
         .map(BufReader::new)
         .map_err(|e| MediaError::io(path, e))
+}
+
+/// A picture in a file or in memory: one type, so that the program holds the decoders that read
+/// it (in larger pieces) once.
+enum Input {
+    File(BufReader<File>),
+    Memory(Cursor<Vec<u8>>),
+}
+
+impl Input {
+    fn open(path: &Path) -> Result<Self, MediaError> {
+        open_file(path).map(Self::File)
+    }
+
+    fn buffered(&mut self) -> &mut dyn BufRead {
+        match self {
+            Self::File(file) => file,
+            Self::Memory(bytes) => bytes,
+        }
+    }
+}
+
+impl Read for Input {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.buffered().read(buf)
+    }
+}
+
+impl BufRead for Input {
+    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+        self.buffered().fill_buf()
+    }
+
+    fn consume(&mut self, amount: usize) {
+        self.buffered().consume(amount);
+    }
+}
+
+impl Seek for Input {
+    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+        match self {
+            Self::File(file) => file.seek(to),
+            Self::Memory(bytes) => bytes.seek(to),
+        }
+    }
+}
+
+/// Width, height and pixels, 8 bits a channel.
+pub type Rgba8 = (u32, u32, Vec<u8>);
+
+/// A JPEG, WebP or TIFF in memory. `None`: it is none of them.
+pub fn rgba8(bytes: &[u8]) -> Option<Result<Rgba8, MediaError>> {
+    let path = Path::new("");
+    let input = || Ok(Input::Memory(Cursor::new(bytes.to_vec())));
+    let decoded = if JpegFormat.sniff(bytes) {
+        let mut decoder = jpeg_decoder(bytes.to_vec(), false);
+        let data = decoder.decode();
+        let (width, height) = decoder.dimensions().unwrap_or_default();
+        data.map(|data| (width as u32, height as u32, PixelFormat::Rgba8, data))
+            .map_err(|e| MediaError::decode(path, format!("{e:?}")))
+    } else if WebpFormat.sniff(bytes) {
+        input().and_then(|input| decode_webp(path, input))
+    } else if TiffFormat.sniff(bytes) {
+        decode_tiff(path, input)
+    } else {
+        return None;
+    };
+    Some(decoded.map(|(width, height, format, data)| {
+        let level = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        let pairs = data.as_chunks::<2>().0.iter();
+        let data = match format {
+            PixelFormat::Rgba16 => pairs
+                .map(|v| level(f32::from(u16::from_ne_bytes(*v)) / 65535.0))
+                .collect(),
+            PixelFormat::Rgba16Float => pairs
+                .map(|v| level(f16::from_ne_bytes(*v).to_f32()))
+                .collect(),
+            PixelFormat::Rgba32Float => (data.as_chunks::<4>().0.iter())
+                .map(|v| level(f32::from_ne_bytes(*v)))
+                .collect(),
+            _ => data,
+        };
+        (width, height, data)
+    }))
 }
 
 /// Reject implausible headers before a decoder allocates a full plane.
@@ -383,7 +467,7 @@ impl MediaFormat for JpegFormat {
     }
 
     fn open(&self, path: &Path) -> Result<Box<dyn MediaSource>, MediaError> {
-        let mut decoder = zune_jpeg::JpegDecoder::new(open_file(path)?);
+        let mut decoder = jpeg_decoder(jpeg_head(path)?, false);
         decoder
             .decode_headers()
             .map_err(|e| MediaError::decode(path, format!("{e:?}")))?;
@@ -418,24 +502,74 @@ fn jpeg_video(info: zune_jpeg::ImageInfo, icc: Option<Vec<u8>>) -> VideoInfo {
     video
 }
 
-/// Read the frame and its own colour tags through a single handle.
-pub(crate) fn decode_jpeg(path: &Path) -> Result<CpuFrame, MediaError> {
-    decode_jpeg_from(path, open_file(path)?)
-}
+type JpegDecoder = zune_jpeg::JpegDecoder<zune_jpeg::zune_core::bytestream::ZCursor<Vec<u8>>>;
 
-pub(crate) fn decode_jpeg_from(
-    path: &Path,
-    mut input: impl std::io::BufRead + std::io::Seek,
-) -> Result<CpuFrame, MediaError> {
-    use zune_jpeg::zune_core::colorspace::ColorSpace;
-    use zune_jpeg::zune_core::options::DecoderOptions;
-
+/// Every JPEG goes through this one kind of input, the one `tiff` has too, so that the program
+/// holds the decoder once.
+fn jpeg_decoder(bytes: Vec<u8>, strict: bool) -> JpegDecoder {
+    use zune_jpeg::zune_core::{
+        bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions,
+    };
     let options = DecoderOptions::default()
         .jpeg_set_out_colorspace(ColorSpace::RGBA)
-        .set_strict_mode(true)
+        .set_strict_mode(strict)
         .set_max_width(1 << 16)
         .set_max_height(1 << 16);
-    let mut decoder = zune_jpeg::JpegDecoder::new_with_options(&mut input, options);
+    JpegDecoder::new_with_options(ZCursor::new(bytes), options)
+}
+
+/// Where the data of a JPEG's first scan begins: after all its headers.
+fn jpeg_scan(bytes: &[u8]) -> Option<usize> {
+    let mut at = 2;
+    loop {
+        while *bytes.get(at)? != 0xff {
+            at += 1;
+        }
+        while *bytes.get(at)? == 0xff {
+            at += 1;
+        }
+        let marker = bytes[at];
+        at += 1;
+        match marker {
+            // On their own, without a length.
+            0x00 | 0x01 | 0xd0..=0xd8 => continue,
+            0xd9 => return None,
+            _ => {}
+        }
+        let length = [*bytes.get(at)?, *bytes.get(at + 1)?];
+        at += usize::from(u16::from_be_bytes(length));
+        if marker == 0xda {
+            return (at < bytes.len()).then_some(at);
+        }
+    }
+}
+
+/// The start of a JPEG file, with all its headers.
+fn jpeg_head(path: &Path) -> Result<Vec<u8>, MediaError> {
+    let mut file = File::open(path).map_err(|e| MediaError::io(path, e))?;
+    let mut head = Vec::new();
+    loop {
+        let more = (&mut file).take(1 << 16).read_to_end(&mut head);
+        if more.map_err(|e| MediaError::io(path, e))? == 0 || jpeg_scan(&head).is_some() {
+            return Ok(head);
+        }
+    }
+}
+
+/// Read the frame and its own colour tags through a single handle.
+pub(crate) fn decode_jpeg(path: &Path) -> Result<CpuFrame, MediaError> {
+    decode_jpeg_from(
+        path,
+        std::fs::read(path).map_err(|e| MediaError::io(path, e))?,
+    )
+}
+
+pub(crate) fn decode_jpeg_from(path: &Path, bytes: Vec<u8>) -> Result<CpuFrame, MediaError> {
+    // zune can synthesize pixels from an empty scan even in strict mode.
+    // Within the entropy stream a literal FF must be stuffed as FF 00.
+    let scan = jpeg_scan(&bytes).and_then(|at| bytes.get(at..at + 2));
+    let empty = scan.is_none_or(|data| data[0] == 0xff && data[1] != 0);
+    let mut decoder = jpeg_decoder(bytes, true);
     decoder
         .decode_headers()
         .map_err(|e| MediaError::decode(path, format!("{e:?}")))?;
@@ -444,24 +578,10 @@ pub(crate) fn decode_jpeg_from(
         .ok_or_else(|| MediaError::decode(path, "no JPEG header"))?;
     let (width, height) = (u32::from(info.width), u32::from(info.height));
     check_dimensions(path, width.into(), height.into())?;
-    // zune can synthesize pixels from an empty scan even in strict mode.
-    // Within the entropy stream a literal FF must be stuffed as FF 00.
     let video = jpeg_video(info, decoder.icc_profile());
-    drop(decoder);
-    let mut first = [0; 2];
-    input
-        .read_exact(&mut first)
-        .map_err(|e| MediaError::io(path, e))?;
-    if first[0] == 0xff && first[1] != 0 {
+    if empty {
         return Err(MediaError::decode(path, "missing JPEG scan data"));
     }
-    let pos = input
-        .stream_position()
-        .map_err(|e| MediaError::io(path, e))?;
-    input
-        .seek_relative(-(pos as i64))
-        .map_err(|e| MediaError::io(path, e))?;
-    let mut decoder = zune_jpeg::JpegDecoder::new_with_options(input, options);
     let data = decoder
         .decode()
         .map_err(|e| MediaError::decode(path, format!("{e:?}")))?;
@@ -505,7 +625,7 @@ impl MediaFormat for WebpFormat {
     fn open(&self, path: &Path) -> Result<Box<dyn MediaSource>, MediaError> {
         use image::ImageDecoder as _;
 
-        let mut decoder = image::codecs::webp::WebPDecoder::new(open_file(path)?)
+        let mut decoder = image::codecs::webp::WebPDecoder::new(Input::open(path)?)
             .map_err(|e| MediaError::decode(path, e))?;
         let (width, height) = decoder.dimensions();
         check_dimensions(path, width.into(), height.into())?;
@@ -526,11 +646,11 @@ impl MediaFormat for WebpFormat {
     }
 }
 
-fn decode_webp(path: &Path) -> Result<Decoded, MediaError> {
+fn decode_webp(path: &Path, input: Input) -> Result<Decoded, MediaError> {
     use image::ImageDecoder as _;
 
-    let decoder = image::codecs::webp::WebPDecoder::new(open_file(path)?)
-        .map_err(|e| MediaError::decode(path, e))?;
+    let decoder =
+        image::codecs::webp::WebPDecoder::new(input).map_err(|e| MediaError::decode(path, e))?;
     let (width, height) = decoder.dimensions();
     check_dimensions(path, width.into(), height.into())?;
     let channels = usize::from(decoder.color_type().channel_count());
@@ -581,10 +701,9 @@ struct TiffLayout {
     icc: Option<Vec<u8>>,
 }
 
-fn tiff_layout<R: std::io::Read + std::io::Seek>(
-    decoder: &mut tiff::decoder::Decoder<R>,
-    path: &Path,
-) -> Result<TiffLayout, MediaError> {
+type TiffDecoder = tiff::decoder::Decoder<Input>;
+
+fn tiff_layout(decoder: &mut TiffDecoder, path: &Path) -> Result<TiffLayout, MediaError> {
     use tiff::tags::Tag;
 
     let err = |e: tiff::TiffError| MediaError::decode(path, e);
@@ -699,8 +818,8 @@ fn tag_unspecified_alpha_as_associated(bytes: &mut [u8]) -> bool {
     false
 }
 
-fn tiff_decoder(path: &Path) -> Result<tiff::decoder::Decoder<BufReader<File>>, MediaError> {
-    tiff::decoder::Decoder::new(open_file(path)?).map_err(|e| MediaError::decode(path, e))
+fn tiff_decoder(path: &Path, input: Input) -> Result<TiffDecoder, MediaError> {
+    TiffDecoder::new(input).map_err(|e| MediaError::decode(path, e))
 }
 
 impl MediaFormat for TiffFormat {
@@ -721,7 +840,7 @@ impl MediaFormat for TiffFormat {
     }
 
     fn open(&self, path: &Path) -> Result<Box<dyn MediaSource>, MediaError> {
-        let mut decoder = tiff_decoder(path)?;
+        let mut decoder = tiff_decoder(path, Input::open(path)?)?;
         let layout = tiff_layout(&mut decoder, path)?;
         let sample_type = if layout.float {
             SampleType::Float
@@ -750,19 +869,23 @@ impl MediaFormat for TiffFormat {
     }
 }
 
-fn decode_tiff(path: &Path) -> Result<Decoded, MediaError> {
+fn decode_tiff(
+    path: &Path,
+    input: impl Fn() -> Result<Input, MediaError>,
+) -> Result<Decoded, MediaError> {
     use tiff::decoder::DecodingResult;
 
-    let mut decoder = tiff_decoder(path)?;
+    let mut decoder = tiff_decoder(path, input()?)?;
     let layout = tiff_layout(&mut decoder, path)?;
     let image = if layout.unspecified_alpha {
-        let mut bytes = std::fs::read(path).map_err(|e| MediaError::io(path, e))?;
+        let mut bytes = Vec::new();
+        (input()?.read_to_end(&mut bytes)).map_err(|e| MediaError::io(path, e))?;
         if !tag_unspecified_alpha_as_associated(&mut bytes) {
             return Err(MediaError::Unsupported(
                 "TIFF alpha tagged unspecified in an unusual layout".into(),
             ));
         }
-        tiff::decoder::Decoder::new(std::io::Cursor::new(bytes)).and_then(|mut d| d.read_image())
+        TiffDecoder::new(Input::Memory(Cursor::new(bytes))).and_then(|mut d| d.read_image())
     } else {
         decoder.read_image()
     }
@@ -852,9 +975,8 @@ impl MediaFormat for ExrFormat {
     }
 
     fn open(&self, path: &Path) -> Result<Box<dyn MediaSource>, MediaError> {
-        let meta = exr::meta::MetaData::read_from_file(path, false)
-            .map_err(|e| MediaError::decode(path, e))?;
-        let (video, attrs) = exr_video(path, &meta.headers)?;
+        let reader = openexr::read_header(path)?;
+        let (video, attrs) = exr_video(path, reader.headers())?;
         let mut source = StillSource::new(path, "exr", StillCodec::Exr, video);
         source.info.timecode = attrs.time_code.map(|tc| Timecode {
             hours: tc.hours,

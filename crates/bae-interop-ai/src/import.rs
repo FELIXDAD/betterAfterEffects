@@ -18,6 +18,7 @@
 //! - a top-level clip group becomes its own shape layer whose clipping path is
 //!   a layer mask. Nested clip groups are imported unclipped, with a warning.
 
+use bae_model::ColdSort as _;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
@@ -1209,7 +1210,7 @@ impl<'s, 'o> Planner<'s, 'o> {
         let clips = clips.into_iter().filter(|c| !c.is_empty());
         let mut clips: Vec<_> = clips.map(crate::clip::steps).collect();
         let parts = |steps: &[(_, bool)]| steps.iter().filter(|step| step.1).count() > 1;
-        clips.sort_by_key(|steps| !parts(steps));
+        clips.cold_sort_by_key(|steps| !parts(steps));
         if clips.iter().skip(1).any(|steps| parts(steps)) {
             self.warn(format!(
                 "{layer}: clipping paths of several parts inside one another show too much"

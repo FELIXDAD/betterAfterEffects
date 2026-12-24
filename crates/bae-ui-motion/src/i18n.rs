@@ -209,6 +209,7 @@ pub(crate) fn all() -> Vec<(&'static str, &'static str)> {
         crate::dialogs::auto_trace::ZH,
         crate::dialogs::photoshop_layers::ZH,
         crate::data_layers::ZH,
+        crate::model_layers::ZH,
         crate::dialogs::scene_edit::ZH,
         crate::dialogs::collect_files::ZH,
         crate::dialogs::package_project::ZH,

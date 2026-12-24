@@ -321,6 +321,7 @@ pub(crate) fn video_memory() -> Option<crate::GpuMemory> {
             .GetDesc()
             .map_or(info.Budget, |desc| desc.DedicatedVideoMemory as u64);
         (info.Budget > 0).then_some(crate::GpuMemory {
+            beside: None,
             used: info.CurrentUsage,
             budget: info.Budget,
             total: total.max(info.Budget),

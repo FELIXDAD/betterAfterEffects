@@ -8,6 +8,7 @@ use bae_app::Resources;
 use bae_model::{LayerKind, PrimPath, PrimType, Stage, StageEvent, Time, Value};
 use bae_motion::query::{self, CompInfo};
 use bae_ui::Accessible as _;
+use bae_ui::color_picker::{self, ColorEdit};
 use bae_ui::theme::{self, color};
 use bae_ui::widgets::{self, HotNumber};
 use bae_ui::{PanelContext, tr};
@@ -308,6 +309,8 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
     let fixed = match attr {
         "audio:levels" => "Audio Levels",
         "time_remap" => "Time Remap",
+        "model:clip" => "Animation Name",
+        "model:after_end" => "At the End",
         "transform:anchor_point" => "Anchor Point",
         "transform:position" => "Position",
         "transform:position_x" => "X Position",
@@ -625,7 +628,12 @@ pub(crate) enum Edit {
     Live(Value),
     /// Finished: run the command.
     Commit(Value),
+    /// Given up: what was previewed is gone.
+    Cancel,
 }
+
+/// The color swatch of a property in the Timeline and in Effect Controls.
+const SWATCH: egui::Vec2 = egui::Vec2::new(32.0, 14.0);
 
 enum Num {
     None,
@@ -959,25 +967,17 @@ pub(crate) fn value_editor_styled(
             }
         }
         Value::Color(c) => {
-            let key = id.with("color");
-            let mut rgba = ui.data(|d| d.get_temp::<[f32; 4]>(key)).unwrap_or([
-                c[0] as f32,
-                c[1] as f32,
-                c[2] as f32,
-                c[3] as f32,
-            ]);
-            let resp = ui
-                .color_edit_button_rgba_unmultiplied(&mut rgba)
-                .labeled(egui::WidgetType::ColorButton, name);
-            let to_value = |c: [f32; 4]| Value::Color(c.map(f64::from));
-            if resp.changed() {
-                ui.data_mut(|d| d.insert_temp(key, rgba));
-                out = Edit::Live(to_value(rgba));
-            } else if ui.data(|d| d.get_temp::<[f32; 4]>(key)).is_some()
-                && ui.input(|i| i.pointer.any_released())
-            {
-                ui.data_mut(|d| d.remove::<[f32; 4]>(key));
-                out = Edit::Commit(to_value(rgba));
+            // AE: the swatch opens the Color Picker, the eyedropper beside it
+            // takes a color from the window.
+            let edit = color_picker::color_button(ui, id, &mut c.clone(), SWATCH, name, name);
+            match edit {
+                ColorEdit::Live(c) => out = Edit::Live(Value::Color(c)),
+                ColorEdit::Commit(c) => out = Edit::Commit(Value::Color(c)),
+                ColorEdit::Cancel => out = Edit::Cancel,
+                ColorEdit::None => {}
+            }
+            if let Some([r, g, b]) = color_picker::eyedropper_button(ui, id.with("dropper")) {
+                out = Edit::Commit(Value::Color([r, g, b, c[3]]));
             }
         }
         Value::Bool(b) => {
@@ -1065,6 +1065,15 @@ pub(crate) fn apply_edit_with(
     }
     match edit {
         Edit::None | Edit::Typing => {}
+        Edit::Cancel => {
+            let mut s = session.lock();
+            if s.scrub
+                .as_ref()
+                .is_some_and(|s| s.path == *path && s.attr == attr)
+            {
+                s.scrub = None;
+            }
+        }
         Edit::Live(value) => {
             let peers = peers_of(cx.stage);
             let peers = peer_values(cx.stage, path, attr, t, &value, &peers, true);

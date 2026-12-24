@@ -1,5 +1,6 @@
 //! [`SyncSession`]: the transport-independent half of the protocol.
 
+use bae_model::ColdSort as _;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::{Duration, Instant};
@@ -844,7 +845,7 @@ impl SyncSession {
             })
             .map(|(key, _)| key.clone())
             .collect();
-        keys.sort();
+        keys.cold_sort();
         keys.dedup();
         keys
     }

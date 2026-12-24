@@ -5,6 +5,7 @@
 use bae_model::PrimPath;
 use bae_motion::query;
 use bae_ui::Accessible as _;
+use bae_ui::color_picker::{self, ColorEdit};
 use bae_ui::form::{self, Form, Spec};
 use bae_ui::icons::{self, Icon};
 use bae_ui::theme::{self, color};
@@ -245,16 +246,13 @@ fn swatch(ui: &Ui, id: &str, c: &mut [f64; 3], tip: &str, at: Rect) {
         Stroke::new(1.0, Color32::from_gray(160)),
         egui::StrokeKind::Inside,
     );
-    let picker = egui::Popup::from_response(&resp)
-        .id(egui::Id::new(("paint_swatch", id)))
-        .open_memory(resp.clicked().then_some(egui::SetOpenCommand::Toggle))
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-    picker.show(|ui| {
-        let mut v = color32(*c);
-        if egui::color_picker::color_picker_color32(ui, &mut v, egui::color_picker::Alpha::Opaque) {
-            *c = [v.r(), v.g(), v.b()].map(|x| f64::from(x) / 255.0);
-        }
-    });
+    let mut rgba = [c[0], c[1], c[2], 1.0];
+    let picker = egui::Id::new(("paint_swatch", id));
+    if let ColorEdit::Commit([r, g, b, _]) =
+        color_picker::swatch_picker(ui.ctx(), picker, resp.clicked(), tr(tip), &mut rgba)
+    {
+        *c = [r, g, b];
+    }
 }
 
 /// Edit the tool options' paint settings with `f`; changes are kept.

@@ -17,7 +17,7 @@ fn kernel(rt: &Runtime, format: wgpu::TextureFormat) -> Result<Arc<Kernel>, Rend
     rt.kernel(&key, || {
         Ok(KernelSource {
             label: "bae.effects.radial-fast",
-            wgsl: [common::STORED, bae_gpu::wgsl!("radial_fast.wgsl")]
+            wgsl: [common::STORED, crate::wgsl!("radial_fast.wgsl")]
                 .concat()
                 .replace("WORKING_FORMAT", blur::format_name(format)?),
             entry: "main",

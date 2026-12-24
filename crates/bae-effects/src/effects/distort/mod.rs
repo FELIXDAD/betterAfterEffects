@@ -412,7 +412,7 @@ fn pipeline(
     rt.kernel(&key, || {
         Ok(KernelSource {
             label: color,
-            wgsl: [crate::common::STORED, bae_gpu::wgsl!("warp.wgsl")]
+            wgsl: [crate::common::STORED, crate::wgsl!("warp.wgsl")]
                 .concat()
                 .replace("WORKING_FORMAT", crate::blur::format_name(format)?)
                 .replace("SAMPLE_COLOR", color),

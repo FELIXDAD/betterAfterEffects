@@ -57,13 +57,18 @@ impl SequenceRead {
         }
     }
 
-    // JPEG entropy decoding reads a byte at a time. Choose the reader
-    // once per frame so those reads can inline into the decoder.
+    // (A compressed picture is small beside its pixels: always decoded from memory.)
     pub(crate) fn jpeg(self, path: &Path) -> Result<CpuFrame, MediaError> {
-        match self.member {
-            Member::Memory(bytes) => crate::still::decode_jpeg_from(path, Cursor::new(bytes)),
-            Member::Stream(file) => crate::still::decode_jpeg_from(path, BufReader::new(file)),
-        }
+        let bytes = match self.member {
+            Member::Memory(bytes) => bytes,
+            Member::Stream(mut file) => {
+                let mut bytes = Vec::new();
+                std::io::Read::read_to_end(&mut file, &mut bytes)
+                    .map_err(|e| MediaError::io(path, e))?;
+                bytes
+            }
+        };
+        crate::still::decode_jpeg_from(path, bytes)
     }
 
     fn exr(

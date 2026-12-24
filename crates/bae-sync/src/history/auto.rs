@@ -16,6 +16,7 @@
 //! written by someone who had it, includes, so the work of people who were
 //! offline at the same time is kept per period on both sides.
 
+use bae_model::ColdSort as _;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bae_model::loro::{ID, VersionVector};
@@ -669,7 +670,7 @@ fn prune_plan(
         })
         .map(|(_, s)| s)
         .collect();
-    out.sort_by(|a, b| a.key().cmp(&b.key()));
+    out.cold_sort_by(|a, b| a.key().cmp(&b.key()));
     out.into_iter().map(|s| s.id.clone()).collect()
 }
 

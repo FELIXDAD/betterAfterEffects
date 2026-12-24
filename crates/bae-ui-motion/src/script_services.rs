@@ -6,6 +6,7 @@ mod sockets;
 #[cfg(test)]
 pub(crate) mod test_app;
 pub use actions::{Requests, keep_project};
+use bae_model::ColdSort as _;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -812,7 +813,7 @@ impl Desktop {
                         list.push((name.to_string_lossy().into_owned(), meta.is_dir()));
                     }
                 }
-                list.sort();
+                list.cold_sort();
                 Ok(Value::Array(
                     list.into_iter()
                         .map(|(name, folder)| json!({"name":name,"folder":folder}))

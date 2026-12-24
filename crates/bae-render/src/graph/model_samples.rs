@@ -82,6 +82,13 @@ impl Builder<'_, '_> {
                 let layer = &comp.layers[i];
                 let out = &mut scene.layers[i];
                 out.motion_samples = Arc::default();
+                out.content_samples = Arc::default();
+                if shutter.is_some()
+                    && let Some(n) = (time * layer.content_samples.len()).checked_div(times)
+                    && let Some(content) = layer.content_samples.get(n)
+                {
+                    out.content = content.clone();
+                }
                 out.matrix_3d = layer.matrix_3d;
                 out.transform = layer.transform;
                 if shutter.is_some()

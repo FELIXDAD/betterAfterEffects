@@ -1716,7 +1716,7 @@ mod tests {
             dir.path().join(format!("q/f_0007.{ext}"))
         );
 
-        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let settings = ExportSettings::new(ExportFormat::Png, dir.path().join("c/f_####.png"));
         let job = ExportJob {
             settings: &settings,

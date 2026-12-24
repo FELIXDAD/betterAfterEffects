@@ -457,6 +457,8 @@ struct DisplayCache {
     kept: Arc<Kept>,
     /// The memory to leave to others, as [`ram_budget_now`] takes it.
     reserve: (i64, bool),
+    /// The render queue's picture is shown instead ([`PlaybackPreview::rest`]).
+    rests: bool,
     /// Requested frames that could be displayed but could not be cached in RAM.
     uncached: Vec<Time>,
     scene: Option<SceneKey>,
@@ -493,6 +495,7 @@ impl Default for DisplayCache {
             ram_budget,
             kept,
             reserve: (0, false),
+            rests: false,
             uncached: Vec::new(),
             scene: None,
             revision: 1,
@@ -508,20 +511,7 @@ impl DisplayCache {
     /// thread: what takes longer with more frames is left to
     /// [`DisplayCache::tidy`]. Whether something is.
     fn sync(&mut self, stage: &Stage, key: &SceneKey, gpu_budget: u64, ram_budget: u64) -> bool {
-        // GPU Preview Cache is what all viewers' frames share together.
-        bae_media::memory::rendered().set_budget(gpu_budget);
-        self.resize_ram(ram_budget);
-        let budget = gpu_budget.min(64 << 20);
-        if self.frames.stats().budget != budget {
-            self.frames.set_budget(budget);
-            self.revision += 1;
-        }
-        let epoch = bae_media::memory::epoch();
-        if self.memory_epoch != epoch {
-            self.memory_epoch = epoch;
-            self.frames.fit();
-            self.revision += 1;
-        }
+        self.fit(gpu_budget, ram_budget);
         self.kept.follow(stage, key);
         if self.scene.as_ref() == Some(key) {
             return self.is_untidy();
@@ -570,9 +560,32 @@ impl DisplayCache {
         self.is_untidy()
     }
 
+    /// Keeps the cached frames within these bytes: those beyond them go in
+    /// [`DisplayCache::tidy`].
+    fn fit(&mut self, gpu_budget: u64, ram_budget: u64) {
+        // GPU Preview Cache is what all viewers' frames share together.
+        bae_media::memory::rendered().set_budget(gpu_budget);
+        self.resize_ram(ram_budget);
+        let budget = gpu_budget.min(64 << 20);
+        if self.frames.stats().budget != budget {
+            self.frames.set_budget(budget);
+            self.revision += 1;
+        }
+        let epoch = bae_media::memory::epoch();
+        if self.memory_epoch != epoch {
+            self.memory_epoch = epoch;
+            self.frames.fit();
+            self.revision += 1;
+        }
+    }
+
     /// With a smaller budget (the system has less free: an AE plug-in's runners
     /// rendering ahead) the frames beyond it go in [`DisplayCache::tidy`].
-    fn resize_ram(&mut self, budget: u64) {
+    fn resize_ram(&mut self, mut budget: u64) {
+        if self.rests && bae_media::memory::tight() {
+            // An export needs it.
+            budget = budget.min(RAM_BLOCK);
+        }
         self.ram_budget.set_budget(budget);
         let old = self.ram.stats().budget;
         if old == budget {
@@ -677,6 +690,21 @@ impl DisplayCache {
 /// How long frames are dropped, or compared with an edit, at once: the UI
 /// thread waits for it.
 const AT_ONCE: Duration = Duration::from_micros(200);
+
+/// Preferences ▸ Memory & CPU: the GPU Preview Cache in MiB, the RAM left to other
+/// programs in GB and whether the user set that.
+fn memory_prefs(resources: &Resources) -> (i64, i64, bool) {
+    resources
+        .get::<Arc<bae_prefs::PrefsStore>>()
+        .map_or((512, 0, false), |store| {
+            let prefs = store.current();
+            (
+                prefs.int(bae_prefs::keys::PREVIEW_CACHE_MIB),
+                prefs.int(bae_prefs::keys::RAM_RESERVED_GB),
+                prefs.explicit_ram_reserved_gb().is_some(),
+            )
+        })
+}
 
 /// Where a layer the project just gained shows, in its comp's time (AE
 /// redraws only those frames); `None` for other prims and for a soloed
@@ -1713,6 +1741,29 @@ impl PlaybackPreview {
         }
     }
 
+    /// Whether frames are asked for.
+    #[cfg(test)]
+    pub(crate) fn asks(&self) -> bool {
+        self.shared.state.lock().unwrap().demand.is_some()
+    }
+
+    /// While the render queue's picture is shown nothing is drawn here: it would be every
+    /// one of its frames a second time. What is cached is the first to go when the export
+    /// needs the memory.
+    pub(super) fn rest(&mut self, resources: &Resources) {
+        self.stop();
+        let (budget_mib, reserved_gb, explicit) = memory_prefs(resources);
+        let mut state = self.shared.state.lock().unwrap();
+        state.cache.reserve = (reserved_gb, explicit);
+        state.cache.rests = true;
+        let ram = ram_budget_now(&self.shared, state.cache.reserve);
+        let gpu = (budget_mib.max(0) as u64) << 20;
+        state.cache.fit(gpu, ram);
+        if state.cache.is_untidy() {
+            self.shared.changed.notify_all();
+        }
+    }
+
     /// Playback does not come to what it was about to show: the pictures made ready
     /// for that ([`lanes`]) go, and those of the new place are looked for.
     fn went_elsewhere(&self) {
@@ -1779,16 +1830,7 @@ impl PlaybackPreview {
             .and_then(|session| session.lock().preview_options().fps)
             .unwrap_or_else(|| rate.as_f64());
         let mut state = self.shared.state.lock().unwrap();
-        let (budget_mib, reserved_gb, explicit) = resources
-            .get::<Arc<bae_prefs::PrefsStore>>()
-            .map_or((512, 0, false), |store| {
-                let prefs = store.current();
-                (
-                    prefs.int(bae_prefs::keys::PREVIEW_CACHE_MIB),
-                    prefs.int(bae_prefs::keys::RAM_RESERVED_GB),
-                    prefs.explicit_ram_reserved_gb().is_some(),
-                )
-            });
+        let (budget_mib, reserved_gb, explicit) = memory_prefs(resources);
         // The cache follows the observed project revision even when the
         // worker can keep the scene it already has. Its next real edit
         // diffs the new snapshot against that earlier immutable snapshot.
@@ -1817,6 +1859,7 @@ impl PlaybackPreview {
         }
         let gpu_budget = (budget_mib.max(0) as u64) << 20;
         state.cache.reserve = (reserved_gb, explicit);
+        state.cache.rests = false;
         let ram_budget = ram_budget_now(&self.shared, state.cache.reserve);
         if state.cache.sync(stage, &key, gpu_budget, ram_budget) {
             self.shared.changed.notify_all();

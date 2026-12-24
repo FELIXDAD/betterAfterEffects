@@ -5,6 +5,7 @@ use crate::format::{
     patterns::{PsdPattern, parse_pattern_block},
     resources::ids,
 };
+use bae_model::ColdSort as _;
 use bae_model::{
     Value,
     gradient::GradientColors,
@@ -396,8 +397,8 @@ fn gradient(d: &Descriptor) -> Option<Vec<f64>> {
     if colors.is_empty() {
         return None;
     }
-    colors.sort_by(|a, b| a.0.0.total_cmp(&b.0.0));
-    alphas.sort_by(|a, b| a.0.0.total_cmp(&b.0.0));
+    colors.cold_sort_by(|a, b| a.0.0.total_cmp(&b.0.0));
+    alphas.cold_sort_by(|a, b| a.0.0.total_cmp(&b.0.0));
     let colors = GradientColors {
         color_mids: colors.iter().skip(1).map(|s| s.0.1).collect(),
         alpha_mids: alphas.iter().skip(1).map(|s| s.0.1).collect(),
