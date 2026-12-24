@@ -1189,9 +1189,8 @@ impl GpuPreview {
                 }
                 return image;
             };
-            if sent.is_some() {
-                self.live.forget();
-            }
+            // What the live renderer was asked for before is older than this.
+            self.live.forget();
             // Switching between SDR and HDR can replace the target at the same size.
             if (old_texture.as_ref() != Some(target.view().texture()) || !self.target_shown)
                 && let Err(e) = self.registry.publish_view(

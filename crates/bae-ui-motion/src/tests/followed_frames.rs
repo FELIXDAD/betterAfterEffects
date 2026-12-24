@@ -185,6 +185,68 @@ fn the_track_points_over_the_picture_are_of_its_frame() {
     }
 }
 
+/// One frame of the window with the Layer panel at `frame`: which frame the
+/// picture in it is of.
+fn draw(s: &Scene, greys: &Scene, panel: &mut LayerPanel, frame: i64) -> Option<i64> {
+    let session = s.h.session();
+    let comp = session.lock().active_comp.clone().unwrap();
+    let info = query::comp_info(&s.h.stage, &comp).unwrap();
+    session.lock().set_time(&info, RATE.frame_to_time(frame));
+    register(s);
+    s.h.frame("layer", panel, Vec::new());
+    let (texture, _) = panel.shown_for_test(&s.registry)?;
+    Some(greys.frame_of(greys.grey(&texture)))
+}
+
+/// The layer of the scene's movie, opened in the Layer panel.
+fn open(s: &mut Scene) -> [PrimPath; 2] {
+    let (comp, asset) = (s.comp("Followed", RATE), s.asset.clone());
+    let layer = s.layer(&comp, "footage", &asset);
+    reopen(s, [&comp, &layer]);
+    [comp, layer]
+}
+
+fn reopen(s: &Scene, [comp, layer]: [&PrimPath; 2]) {
+    let session = s.h.session();
+    let mut session = session.lock();
+    session.open_comp(comp);
+    session.layer_panel = Some(layer.clone());
+}
+
+/// A frame asked for in the background and then passed by: the window has drawn
+/// a newer one itself, the late one does not come back over it.
+#[test]
+fn a_late_picture_does_not_replace_a_newer_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some((greys, mut s)) = scenes(&dir) else {
+        return;
+    };
+    s.h.resources.insert(s.gpu.clone());
+    s.h.resources.insert(s.registry.clone());
+    open(&mut s);
+    let mut panel = LayerPanel::new(None);
+    let mut patience = Patience::new(None);
+    loop {
+        let shown = draw(&s, &greys, &mut panel, 4);
+        if shown == Some(4) {
+            break;
+        }
+        patience.check(shown, format_args!("frame 4"));
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    for (late, next) in [(20, 12), (16, 9)] {
+        draw(&s, &greys, &mut panel, late);
+        assert_eq!(draw(&s, &greys, &mut panel, 4), Some(4));
+        // The background gets done with the late one.
+        std::thread::sleep(Duration::from_millis(100));
+        let shown = draw(&s, &greys, &mut panel, next);
+        assert!(
+            shown == Some(4) || shown == Some(next),
+            "{shown:?} after 4, on the way to {next}"
+        );
+    }
+}
+
 /// Another project with a layer in the same place: its own picture or none,
 /// never the last project's.
 #[test]
@@ -197,33 +259,17 @@ fn another_project_does_not_show_the_picture_of_the_last_one() {
     std::fs::create_dir(file.parent().unwrap()).unwrap();
     std::fs::copy(dir.path().join("copy.mp4"), &file).unwrap();
     let mut another = Scene::new(s.gpu.clone(), &file, RATE);
-    let layer_of = |s: &mut Scene| {
-        let (comp, asset) = (s.comp("Followed", RATE), s.asset.clone());
-        let layer = s.layer(&comp, "footage", &asset);
-        (comp, layer)
-    };
-    let (comp, layer) = layer_of(&mut s);
-    assert_eq!(layer_of(&mut another), (comp.clone(), layer.clone()));
+    let [comp, layer] = open(&mut s);
+    assert_eq!(open(&mut another), [comp.clone(), layer.clone()]);
     s.h.resources.insert(s.gpu.clone());
     s.h.resources.insert(s.registry.clone());
-    let info = query::comp_info(&s.h.stage, &comp).unwrap();
     let mut panel = LayerPanel::new(None);
     let mut last = None;
     for frame in [20, 4] {
-        {
-            let session = s.h.session();
-            let mut session = session.lock();
-            session.open_comp(&comp);
-            session.layer_panel = Some(layer.clone());
-            session.set_time(&info, RATE.frame_to_time(frame));
-        }
+        reopen(&s, [&comp, &layer]);
         let mut patience = Patience::new(None);
         loop {
-            register(&s);
-            s.h.frame("layer", &mut panel, Vec::new());
-            let shown = panel
-                .shown_for_test(&s.registry)
-                .map(|(texture, _)| greys.frame_of(greys.grey(&texture)));
+            let shown = draw(&s, &greys, &mut panel, frame);
             if shown == Some(frame) {
                 break;
             }
