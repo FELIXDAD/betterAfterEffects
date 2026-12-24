@@ -87,6 +87,7 @@ fn marquee_and_context_actions_create_camera_keys_in_one_undo_step() {
         size: [info.width, info.height],
         error: 0.,
         settings: Settings::read(h.state().stage(), &effect),
+        kept: None,
     };
     let recording =
         camera_track::Recording::prepare(h.state().stage(), &effect, &solution).unwrap();
