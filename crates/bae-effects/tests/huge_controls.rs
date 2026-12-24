@@ -19,7 +19,7 @@ const TIMES: u64 = 16;
 /// Every slider of `fx` at its highest value (`least`: its lowest), and the other controls as
 /// they come, or by chance.
 fn at_the_end(fx: &Builtin, mut chance: Option<&mut Rng>, least: bool) -> Vec<(u32, Value)> {
-    let mut value = |p: &bae_model::EffectParamDef| {
+    let value = |p: &bae_model::EffectParamDef| {
         if let ParamKind::Slider {
             valid_min,
             valid_max,
@@ -91,10 +91,8 @@ fn check(part: usize) {
     }
     let (mut wrong, mut checked) = (Vec::new(), 0);
     let effects = bae_effects::builtins().iter().filter(|fx| {
-        !matches!(
-            fx.info.category.as_str(),
-            "Simulation" | "Obsolete" | "Expression Controls" | "Audio"
-        )
+        let left_out = ["Simulation", "Obsolete", "Expression Controls", "Audio"];
+        !left_out.contains(&fx.info.category.as_str()) || fx.info.match_name.starts_with("ADBE PSL")
     });
     for fx in effects.skip(part).step_by(3) {
         let name = &fx.info.match_name;
@@ -102,7 +100,7 @@ fn check(part: usize) {
         let (mut most, mut times) = ([0u64; 2], 0);
         // (Many grow with some of their switches only: a blur does not that repeats the
         // edges.)
-        for n in 0..16 {
+        for n in 0..64 {
             let least = n % 2 == 1;
             let params = at_the_end(fx, (n > 1).then_some(&mut rng), least);
             let instance = instance(name, params.clone());
@@ -148,6 +146,42 @@ fn what_grows_past_the_layer_takes_no_more_room_than_it_needs_2() {
 #[test]
 fn what_grows_past_the_layer_takes_no_more_room_than_it_needs_3() {
     check(2);
+}
+
+/// Every layer style alone, its numbers at their highest and at their lowest.
+#[test]
+fn layer_styles_take_no_more_room_than_they_need() {
+    use bae_model::layer_styles::{Control, GROUPS, RENDER_ID};
+    if context().is_none() {
+        return;
+    }
+    let fx = builtin(RENDER_ID);
+    let mut wrong = Vec::new();
+    for group in GROUPS {
+        let mut most = [0u64; 2];
+        // (The menus: the technique, the style of a bevel, where a stroke lies.)
+        for (least, choice) in (0..12).map(|n| (n % 2 == 1, n / 2 + 1)) {
+            let mut params = vec![(group.enabled, Value::Bool(true))];
+            params.extend(group.fields.iter().filter_map(|f| {
+                let value = match f.kind {
+                    Control::Number(_, lo, hi) => Value::Float(if least { lo } else { hi }),
+                    Control::Menu(_, names) => Value::Int(choice.min(names.len() as i64)),
+                    _ => return None,
+                };
+                Some((f.id, value))
+            }));
+            match drawn(fx, params) {
+                Ok(got) => most = [0, 1].map(|i| most[i].max(got[i])),
+                Err(e) => wrong.push(format!("{}, {least}, {choice}: {e}", group.name)),
+            }
+        }
+        let of = most.map(|n| n as f64 / (LAYER.area() + ASKED.area()) as f64);
+        eprintln!(
+            "{}: largest {:.1} times, all {:.1} times",
+            group.name, of[0], of[1]
+        );
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// Minimax with the largest Radius there is, every operation and channel.
