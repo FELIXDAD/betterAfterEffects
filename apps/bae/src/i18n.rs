@@ -587,6 +587,10 @@ const ZH: &[(&str, &str)] = &[
         "插件 {plugin} 多次出错，本次运行中已停用：{detail}",
     ),
     (
+        "{plugin} took {detail} of memory and was stopped before the computer ran out: try smaller settings.",
+        "{plugin} 占了 {detail} 内存，为了不拖垮电脑已被结束。请把参数改小再试。",
+    ),
+    (
         "GPU-first motion graphics and compositing.",
         "以 GPU 为基础的动态图形与合成应用。",
     ),
@@ -814,6 +818,7 @@ mod tests {
                 bae_plugin::NoticeKind::RenderFailed,
                 bae_plugin::NoticeKind::Crashed,
                 bae_plugin::NoticeKind::Disabled,
+                bae_plugin::NoticeKind::TooMuchMemory,
             ]
             .map(|kind| crate::ui::plugin_notice_template(kind).to_owned()),
         );

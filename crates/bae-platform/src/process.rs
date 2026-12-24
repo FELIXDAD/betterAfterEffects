@@ -21,6 +21,19 @@ pub fn memory(child: &Child) -> Option<u64> {
     memory_of(child).map(|(now, _)| now)
 }
 
+/// What the process `pid` holds of graphics memory beside [`memory`]: on a graphics
+/// card with memory of its own, and in the computer's for the graphics driver. Windows
+/// only; macOS counts both in the footprint.
+pub fn graphics_memory(pid: u32) -> Option<[u64; 2]> {
+    #[cfg(windows)]
+    return crate::memory::graphics_memory_of(pid);
+    #[cfg(not(windows))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
 /// [`memory`] of the process `pid`, one of this user's; none once it ended.
 pub fn memory_of_pid(pid: u32) -> Option<u64> {
     held_by(pid).map(|(now, _)| now)

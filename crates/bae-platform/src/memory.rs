@@ -21,6 +21,12 @@ pub fn graphics_card_used() -> Option<u64> {
     None
 }
 
+/// [`crate::process::graphics_memory`].
+#[cfg(windows)]
+pub(crate) fn graphics_memory_of(pid: u32) -> Option<[u64; 2]> {
+    platform::graphics_memory_of(pid)
+}
+
 /// Minimum headroom shared by previews and movie decoders: 2 GiB, 4 GiB on a
 /// machine with 64 and more. Only a user-selected reserve asks for more: with
 /// a share of a large machine's memory kept free, another large program (a
@@ -136,33 +142,40 @@ mod platform {
     }
 
     pub(super) fn graphics_card_used() -> Option<u64> {
+        counters(&["\\GPU Adapter Memory(*)\\Dedicated Usage"])?[0].1
+    }
+
+    pub(super) fn graphics_memory_of(pid: u32) -> Option<[u64; 2]> {
+        let path = |what| format!("\\GPU Process Memory(pid_{pid}_*)\\{what} Usage");
+        let paths = [path("Dedicated"), path("Shared")];
+        let found = counters(&paths.each_ref().map(String::as_str))?;
+        Some([found[0].0, found[1].0])
+    }
+
+    /// The sum and the largest of the instances of each of Windows' counters `paths`; none
+    /// where there is no such counter.
+    fn counters(paths: &[&str]) -> Option<Vec<(u64, Option<u64>)>> {
         use windows_sys::Win32::System::Performance::{
             PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_LARGE, PDH_MORE_DATA, PdhAddEnglishCounterW,
             PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
         };
-        let path: Vec<u16> = "\\GPU Adapter Memory(*)\\Dedicated Usage\0"
-            .encode_utf16()
-            .collect();
         let mut query = std::ptr::null_mut();
         // SAFETY: `query` is writable; no data source means the live system.
         if unsafe { PdhOpenQueryW(std::ptr::null(), 0, &mut query) } != 0 {
             return None;
         }
-        let read = || {
-            let mut counter = std::ptr::null_mut();
+        let read = |counter| {
             let (mut bytes, mut count) = (0, 0);
-            // SAFETY: the query is open, the path ends in 0; asked with no room the
-            // last call only says how much it takes.
+            // SAFETY: the counter is of an open query; asked with no room the call only
+            // says how much it takes.
             unsafe {
-                if PdhAddEnglishCounterW(query, path.as_ptr(), 0, &mut counter) != 0
-                    || PdhCollectQueryData(query) != 0
-                    || PdhGetFormattedCounterArrayW(
-                        counter,
-                        PDH_FMT_LARGE,
-                        &mut bytes,
-                        &mut count,
-                        std::ptr::null_mut(),
-                    ) != PDH_MORE_DATA
+                if PdhGetFormattedCounterArrayW(
+                    counter,
+                    PDH_FMT_LARGE,
+                    &mut bytes,
+                    &mut count,
+                    std::ptr::null_mut(),
+                ) != PDH_MORE_DATA
                 {
                     return None;
                 }
@@ -183,16 +196,34 @@ mod platform {
                 {
                     return None;
                 }
-                (0..count as usize)
+                let values = (0..count as usize)
                     .map(|i| (*items.add(i)).FmtValue.Anonymous.largeValue)
-                    .max()
-                    .and_then(|v| u64::try_from(v).ok())
+                    .filter_map(|v| u64::try_from(v).ok());
+                Some(values.collect::<Vec<u64>>())
             }
         };
-        let used = read();
+        let found = || {
+            let mut added = Vec::new();
+            for path in paths {
+                let path: Vec<u16> = path.encode_utf16().chain([0]).collect();
+                let mut counter = std::ptr::null_mut();
+                // SAFETY: the query is open, the path ends in 0, `counter` is writable.
+                if unsafe { PdhAddEnglishCounterW(query, path.as_ptr(), 0, &mut counter) } != 0 {
+                    return None;
+                }
+                added.push(counter);
+            }
+            // SAFETY: the query is open.
+            if unsafe { PdhCollectQueryData(query) } != 0 {
+                return None;
+            }
+            let read = added.into_iter().map(|c| read(c).unwrap_or_default());
+            Some(read.map(|v| (v.iter().sum(), v.into_iter().max())).collect())
+        };
+        let found = found();
         // SAFETY: the query is open, and nothing of it is used after.
         unsafe { PdhCloseQuery(query) };
-        used
+        found
     }
 
     /// Current resident working set of the BAE process.

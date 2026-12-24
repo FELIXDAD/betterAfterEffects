@@ -36,7 +36,17 @@ use crate::several::{CHEAP, Dearer, Of, Span, TRIAL, size_of};
 
 pub mod dialog;
 pub mod drawn;
+mod excess;
 pub mod scripts;
+
+/// How much memory the plug-in took that a failed effect's `message` says was stopped for
+/// that, its layer drawn without it.
+pub fn memory_taken(message: &str) -> Option<&str> {
+    RunnerError::memory_taken(message).filter(|_| !message.ends_with(OWN_INSTEAD))
+}
+
+/// The end of the message of a plug-in that failed where BAE has an effect of its own.
+const OWN_INSTEAD: &str = "BAE's own is there instead";
 
 /// Crashes within [`CRASH_WINDOW`] that disable the effect.
 const MAX_CRASHES: usize = 3;
@@ -90,6 +100,8 @@ pub struct Plugin {
     /// It was seen writing into its input without saying so: its input is
     /// written into the frame memory every frame ([`crate::input_reuse`]).
     writes_input: std::sync::atomic::AtomicBool,
+    /// What it took too much memory for: it does not draw that again.
+    excess: excess::Known,
 }
 
 /// A runner's frame memory as a GPU buffer, and which memory it is.
@@ -611,6 +623,7 @@ fn start_reclaimer() {
     if STARTED.swap(true, std::sync::atomic::Ordering::AcqRel) {
         return;
     }
+    bae_aex_host::memory::make_room_with(give_memory_back);
     // A plug-in's runner is in use: the runners' share of the memory is
     // set aside from what the RAM preview may grow into.
     bae_platform::memory::helpers().set_share(ahead_budget());
@@ -711,6 +724,19 @@ fn in_the_way(plugins: &[Arc<Plugin>], but: &Plugin, now: Instant, slots: &Slots
         .filter(|plugin| !std::ptr::eq(Arc::as_ptr(plugin), but))
         .flat_map(|p| p.stop_idle(now, slots, idle, idle))
         .collect()
+}
+
+/// Stops the runners nothing uses, without waiting for them; whether there were any
+/// ([`bae_aex_host::memory::make_room_with`]).
+fn give_memory_back() -> bool {
+    let (now, idle) = (Instant::now(), OWN_IDLE_NEEDED);
+    let plugins = plugins_open();
+    let stop = |p: &Arc<Plugin>| p.stop_idle(now, &AHEAD_SLOTS, idle, idle);
+    let idle: Vec<Runner> = plugins.iter().flat_map(stop).collect();
+    !idle.is_empty()
+        && std::thread::Builder::new()
+            .spawn(move || drop(idle))
+            .is_ok()
 }
 
 /// Environment variable setting how many runners an MFR-safe plug-in
@@ -888,6 +914,7 @@ impl Plugin {
             took: Default::default(),
             dearer: Default::default(),
             writes_input: Default::default(),
+            excess: Default::default(),
         }
     }
 
@@ -976,6 +1003,13 @@ impl Plugin {
                 state.memory = None;
                 Err(e.to_string())
             }
+            // Once more would be the same: not even with what others give back.
+            Err(e @ RunnerError::TooMuchMemory(bytes)) => {
+                state.runner = None;
+                state.memory = None;
+                self.say_excess(&bae_aex_host::memory::gigabytes(bytes));
+                Err(e.to_string())
+            }
             Err(RunnerError::Crashed(why)) => {
                 state.runner = None;
                 state.memory = None;
@@ -1035,6 +1069,7 @@ impl Plugin {
     /// Starts and loads the effect's own runner when it has none alive. A
     /// plug-in that does not load is disabled (the user is told).
     fn start_own(&self, state: &mut State) -> Result<(), String> {
+        self.leave_outgrown(state);
         if state.runner.as_ref().is_some_and(|r| r.alive()) {
             return Ok(());
         }
@@ -1081,6 +1116,31 @@ impl Plugin {
         state.runner = Some(runner);
         state.memory = None;
         Ok(())
+    }
+
+    /// Stops its runner if that kept more memory from every frame, each done too soon to be
+    /// looked at ([`bae_aex_host::memory`]): the next one starts without.
+    fn leave_outgrown(&self, state: &mut State) {
+        use bae_aex_host::memory::too_much;
+        let most = self.holds.load(std::sync::atomic::Ordering::Relaxed);
+        let now = |r: &Runner| r.measure(bae_platform::process::memory);
+        if !too_much(most) || !state.runner.as_ref().and_then(now).is_some_and(too_much) {
+            return;
+        }
+        tracing::info!("{}: its runner grew too large, another starts", self.name);
+        self.holds.store(0, std::sync::atomic::Ordering::Relaxed);
+        state.memory = None;
+        let runner = state.runner.take();
+        // The GPU may still read its last frame.
+        let _ = std::thread::Builder::new().spawn(move || {
+            std::thread::sleep(Duration::from_secs(1));
+            drop(runner);
+        });
+    }
+
+    /// Tells the user that it took too much memory.
+    fn say_excess(&self, bytes: &str) {
+        self.notice(NoticeKind::TooMuchMemory, bytes.into());
     }
 
     /// Gets the effect's own runner ready in the background: started,
@@ -2030,15 +2090,17 @@ impl AexEffect {
         };
         let values = self.values(params, 1.0 / params.scale);
         let asked_at = Instant::now();
-        let pre = self.plugin.with_runner(|r| {
-            r.bounds(
-                params.seed,
-                Self::at(params),
-                &values,
-                frame,
-                &self.comp(params, true),
-                &self.context(params),
-            )
+        let pre = self.plugin.excess.keep_from(params, input, || {
+            self.plugin.with_runner(|r| {
+                r.bounds(
+                    params.seed,
+                    Self::at(params),
+                    &values,
+                    frame,
+                    &self.comp(params, true),
+                    &self.context(params),
+                )
+            })
         });
         timing!(
             "{}: pre-render at {} s in {}",
@@ -2636,6 +2698,13 @@ impl AexEffect {
             Ok(_) => String::new(),
         };
         let at = f.time.as_seconds();
+        // It would take as much again now.
+        let excess = result
+            .as_ref()
+            .err()
+            .filter(|_| f.values == values)
+            .cloned();
+        let excess = excess.filter(|e| RunnerError::memory_taken(e).is_some());
         let mut runner = runner;
         let frames = runner.as_mut().and_then(|(r, m)| {
             let frames = m.as_ref().map(|(_, b)| b.clone())?;
@@ -2663,6 +2732,7 @@ impl AexEffect {
             }
             (result, _) => {
                 ahead.discarded += 1;
+<<<<<<< HEAD
                 // What it asked about layers for the first time the next ones get.
                 let asks = result.as_ref().err().and_then(|e| {
                     let all = [LayerDetail::Facts, LayerDetail::Keys, LayerDetail::Trees];
@@ -2677,6 +2747,9 @@ impl AexEffect {
                     self.plugin.asks_for(what);
                 }
                 ahead.off |= result.is_err() && asks.is_none();
+=======
+                ahead.off |= result.is_err() && excess.is_none();
+>>>>>>> origin/aex/memory-limit
                 tracing::debug!(
                     "{}: frame at {at} s rendered ahead discarded, {why} ({} used, {} discarded)",
                     self.def.name,
@@ -2692,6 +2765,11 @@ impl AexEffect {
                 self.plugin.free_again(&mut ahead, runner, &AHEAD_SLOTS);
             }
             None => Plugin::give_back(&mut ahead, None),
+        }
+        if let Some(why) = excess {
+            let bytes = RunnerError::memory_taken(&why).unwrap_or_default();
+            self.plugin.say_excess(bytes);
+            return Err(why);
         }
         taken.transpose()
     }
@@ -3752,7 +3830,10 @@ impl Effect for AexEffect {
         {
             return own.effect.item().render(ctx, params, input, output_roi);
         }
-        match self.render_cpu(ctx, params, input, output_roi) {
+        let excess = &self.plugin.excess;
+        match excess.keep_from(params, input.rect, || {
+            self.render_cpu(ctx, params, input, output_roi)
+        }) {
             Ok(image) => Ok(image),
             // From now on frames come with what it asked for: this one again,
             // too, not without the effect.
@@ -3781,7 +3862,7 @@ impl Effect for AexEffect {
                     return Ok(input.clone());
                 };
                 // (It does not look like the plug-in's.)
-                let instead = format!("{e}; BAE's own is there instead");
+                let instead = format!("{e}; {OWN_INSTEAD}");
                 bae_render::effect::effect_failed(&self.def.name, &instead);
                 if !self
                     .gave_up
