@@ -140,3 +140,61 @@ impl Watch {
         now >= until
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GB: u64 = 1 << 30;
+
+    /// Seven tenths of the computer's memory, whoever holds the rest.
+    #[test]
+    fn the_most_follows_the_computers_memory() {
+        let total = total_bytes().unwrap();
+        assert!(!too_much(total / 2) && too_much(total / 4 * 3));
+        assert_eq!(gigabytes(28 * GB + GB / 2), "28.5 GB");
+    }
+
+    /// While the computer is out of memory only the runner that holds most goes; one that
+    /// is not looked at any more is done, and none of them.
+    #[test]
+    fn only_the_largest_that_works_is_stopped_for_others() {
+        let now = Instant::now();
+        let mut working = Vec::new();
+        assert!(largest(&mut working, 1, 5 * GB, now));
+        assert!(!largest(&mut working, 2, 4 * GB, now));
+        assert!(largest(&mut working, 2, 6 * GB, now));
+        assert!(!largest(&mut working, 1, 5 * GB, now));
+        let later = now + 5 * EVERY;
+        assert!(largest(&mut working, 1, 5 * GB, later));
+        assert_eq!(working.len(), 1);
+    }
+
+    /// A moment without memory is none: others give some back first, and get longer for it
+    /// when there are runners to stop that do nothing.
+    #[test]
+    fn a_runner_is_stopped_when_the_memory_stays_short() {
+        let t0 = Instant::now();
+        let at = |ms| t0 + Duration::from_millis(ms);
+        let asked = std::cell::Cell::new(0);
+        let make_room = |any: bool| {
+            let asked = &asked;
+            move || {
+                asked.set(asked.get() + 1);
+                any
+            }
+        };
+        let mut watch = Watch::default();
+        assert!(!watch.short_for_long(true, at(0), make_room(false)));
+        assert!(!watch.short_for_long(true, at(750), make_room(false)));
+        // It was only a moment.
+        assert!(!watch.short_for_long(false, at(1000), make_room(false)));
+        assert!(!watch.short_for_long(true, at(1250), make_room(false)));
+        assert!(watch.short_for_long(true, at(2250), make_room(false)));
+        assert_eq!(asked.get(), 2);
+        let mut watch = Watch::default();
+        assert!(!watch.short_for_long(true, at(0), make_room(true)));
+        assert!(!watch.short_for_long(true, at(2750), make_room(true)));
+        assert!(watch.short_for_long(true, at(3000), make_room(true)));
+    }
+}

@@ -90,3 +90,98 @@ fn document(params: &EffectParams<'_>) -> Option<u64> {
     let expression = params.parameter_keys.iter().any(|k| k.expression.is_some());
     expression.then_some(params.document)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bae_model::{Keyframe, PrimPath, Time};
+    use bae_render::RenderEffect;
+    use bae_render::effect::ParameterKey;
+
+    fn keys(id: u32, last: f64, expression: Option<&str>) -> ParameterKeys {
+        let key = |second: f64, value: f64| ParameterKey {
+            time: Time::from_seconds(second),
+            keyframe: Keyframe::linear(Value::Float(value)),
+        };
+        ParameterKeys {
+            id,
+            keys: vec![key(0.0, 1.0), key(5.0, last)],
+            spatial: false,
+            expression: expression.map(str::to_owned),
+        }
+    }
+
+    /// Asks for a frame with parameters 1 and 2 of `values`, the ones of `keys` animated:
+    /// whether the plug-in was asked.
+    struct Asks(Known);
+
+    impl Asks {
+        fn ask(&self, values: [f64; 2], keys: &[ParameterKeys], document: u64, side: i32) -> bool {
+            let effect = RenderEffect {
+                path: PrimPath::new("/comp/layers/a/effects/fx").unwrap(),
+                effect: "TEST".into(),
+                enabled: true,
+                params: (1..).zip(values.map(Value::Float)).collect(),
+            };
+            let params = EffectParams {
+                parameter_keys: keys,
+                document,
+                ..EffectParams::new(&effect)
+            };
+            let mut asked = false;
+            let answer = self.0.keep_from(&params, IRect::new(0, 0, side, side), || {
+                asked = true;
+                Err::<(), _>(RunnerError::TooMuchMemory(12 << 30).to_string())
+            });
+            assert!(RunnerError::memory_taken(&answer.unwrap_err()) == Some("12.0 GB"));
+            asked
+        }
+    }
+
+    /// The same settings are not tried again, at other times and in other pictures of that
+    /// size neither; others are, and a much smaller picture.
+    #[test]
+    fn what_took_too_much_memory_is_not_tried_again() {
+        let asks = Asks(Known::default());
+        assert!(asks.ask([1.0, 2.0], &[], 7, 100));
+        assert!(!asks.ask([1.0, 2.0], &[], 8, 100));
+        assert!(!asks.ask([1.0, 2.0], &[], 7, 200));
+        assert!(!asks.ask([1.0, 2.0], &[], 7, 80));
+        assert!(asks.ask([1.0, 2.0], &[], 7, 50));
+        // (As little is too much now.)
+        assert!(!asks.ask([1.0, 2.0], &[], 7, 50));
+        assert!(asks.ask([1.0, 3.0], &[], 7, 100));
+
+        // Animated: another value at another time, the same settings.
+        let animated = [keys(2, 9.0, None)];
+        assert!(asks.ask([1.0, 4.0], &animated, 7, 100));
+        assert!(!asks.ask([1.0, 5.0], &animated, 7, 100));
+        assert!(asks.ask([1.0, 5.0], &[keys(2, 8.0, None)], 7, 100));
+        // An expression reads what it likes of the project.
+        let driven = [keys(2, 9.0, Some("thisComp.layer(1).opacity"))];
+        assert!(asks.ask([1.0, 4.0], &driven, 7, 100));
+        assert!(!asks.ask([1.0, 6.0], &driven, 7, 100));
+        assert!(asks.ask([1.0, 6.0], &driven, 8, 100));
+    }
+
+    /// What fails for another reason is asked for again.
+    #[test]
+    fn other_errors_are_no_excess() {
+        let known = Known::default();
+        let effect = RenderEffect {
+            path: PrimPath::new("/comp/layers/a/effects/fx").unwrap(),
+            effect: "TEST".into(),
+            enabled: true,
+            params: Vec::new(),
+        };
+        let params = EffectParams::new(&effect);
+        let mut asked = 0;
+        for _ in 0..2 {
+            let _ = known.keep_from(&params, IRect::new(0, 0, 9, 9), || {
+                asked += 1;
+                Err::<(), _>("the plug-in crashed (SIGSEGV)".to_owned())
+            });
+        }
+        assert_eq!(asked, 2);
+    }
+}
