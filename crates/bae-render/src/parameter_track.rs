@@ -293,6 +293,7 @@ mod tests {
             frame_rate: fps,
             time_step: fps.frame_duration(),
             linear: true,
+            gamma_22: false,
             purpose: crate::RenderPurpose::Preview,
             float: false,
             input: crate::Store::Cut,

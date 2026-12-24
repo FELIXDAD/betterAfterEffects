@@ -348,7 +348,10 @@ pub(super) fn plan<'a>(
         if let Some(id) = misfit(effect, mn, def) {
             return Err(Problem::Parameter(id));
         }
-        for p in def.params.iter().filter(|p| !old_text::is_own(mn, p.id)) {
+        // (The source of a layer goes with the layer: below.)
+        let stage = |id: u32| id >= layer_stage_id(0);
+        let own = |id: u32| old_text::is_own(mn, id) || stage(id);
+        for p in def.params.iter().filter(|p| !own(p.id)) {
             if let Some(kind) = kind_in(mn, p) {
                 out.push(Param {
                     id: p.id,
