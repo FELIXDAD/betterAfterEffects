@@ -136,7 +136,7 @@ pub fn runner_main() -> ExitCode {
         let Ok(bytes) = read_message(&mut input) else {
             return ExitCode::SUCCESS;
         };
-        let request: Request = match serde_json::from_slice(&bytes) {
+        let request: Request = match bae_model::read_json(&bytes) {
             Ok(r) => r,
             Err(e) => {
                 eprintln!("bae plugin runner: bad request: {e}");
@@ -437,7 +437,7 @@ impl RunnerClient {
         let outcome = match sent {
             Err(e) => Err(format!("the plugin process stopped ({e})")),
             Ok(()) => match runner.replies.recv_timeout(timeout) {
-                Ok(Ok(bytes)) => serde_json::from_slice::<Response>(&bytes)
+                Ok(Ok(bytes)) => bae_model::read_json::<Response>(&bytes)
                     .map_err(|e| format!("bad reply from the plugin process: {e}")),
                 Ok(Err(_)) | Err(RecvTimeoutError::Disconnected) => {
                     crashed = true;

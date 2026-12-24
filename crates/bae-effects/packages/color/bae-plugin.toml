@@ -15,6 +15,7 @@ name = "CC Color Neutralizer"
 category = "Color Correction"
 implementation = "wgsl"
 ae_match_names = ["CS Color Neutralizer"]
+flags = ["keeps-opaque"]
 shader = "shaders/cc_color_neutralizer.wgsl"
 
 [[effect.param]]

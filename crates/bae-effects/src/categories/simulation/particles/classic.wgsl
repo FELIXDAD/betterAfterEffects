@@ -111,7 +111,9 @@ fn classic_particle(birth: Birth, age: f32) -> Sprite {
         case 24u: { kind = 17.; size *= 1.5; }
         default: {}
     }
-    size *= max(0., abs(f(base + 5u))) * whole;
+    // Star Light's stars and the Rain Drops grow with Velocity instead.
+    size *= abs(f(base + select(5u, 1u, mode == 15u || mode == 23u))) * whole;
+    if size <= 0. { return Sprite(); }
     if mode == 20u {
         // A drop: its tail is where it was 75 milliseconds ago.
         let back = origin + classic_way(mode, birth.id, max(0., age - .075), base) * whole + .5 - at;

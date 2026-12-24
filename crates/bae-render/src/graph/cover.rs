@@ -156,7 +156,8 @@ impl Builder<'_, '_> {
             };
             cover.hidden[index] = !cover.parts.is_empty()
                 && (placed.extent(layer))
-                    .is_some_and(|extent| cover.hides(index, &extent.intersect(&region)));
+                    .is_some_and(|extent| cover.hides(index, &extent.intersect(&region)))
+                && !self.draws_around(comp, layer, placed.size, scale);
             if !fills || cover.hidden[index] {
                 continue;
             }
@@ -328,10 +329,30 @@ impl Builder<'_, '_> {
         let at = content.transformed_bounds(&layer.transform);
         // From the centre of the composite's first texel.
         Some(Placed {
+            size,
             from: [at.x0, at.y0].map(|v| v / scale - 0.5),
             to: [at.x1, at.y1].map(|v| v / scale - 0.5),
             soft: [soft(m.x_axis.x), soft(m.y_axis.y)],
             opaque,
+        })
+    }
+
+    /// Whether an effect of `layer`, a picture of `size`, also draws outside it, like
+    /// a shadow.
+    fn draws_around(
+        &self,
+        comp: &RenderComp,
+        layer: &RenderLayer,
+        size: [u32; 2],
+        scale: f64,
+    ) -> bool {
+        let content = Rect::from_size(f64::from(size[0]), f64::from(size[1]));
+        let frame = self.effect_frame(comp, layer, content.round_out(), scale);
+        let rect = units(&content, scale);
+        layer.effects.iter().filter(|e| e.enabled).any(|e| {
+            (self.effects.get(&e.effect)).is_some_and(|fx| {
+                fx.renders_pixels() && fx.output_bounds(&frame.params(e), rect) != rect
+            })
         })
     }
 
@@ -368,6 +389,8 @@ impl Builder<'_, '_> {
 
 /// A plain picture in the texels of the composite ([`Builder::placed`]).
 struct Placed {
+    /// In the layer's pixels.
+    size: [u32; 2],
     /// Its corners, from the centre of the first texel.
     from: [f64; 2],
     to: [f64; 2],
@@ -385,8 +408,8 @@ impl Placed {
         IRect::new(x0, y0, x1, y1)
     }
 
-    /// The texels `layer` draws into at most; `None` when that is only known once
-    /// it is planned.
+    /// The texels `layer` draws into at most, without what its effects draw around
+    /// it; `None` when that is only known once it is planned.
     fn extent(&self, layer: &RenderLayer) -> Option<IRect> {
         let collapsed = matches!(layer.content, LayerContent::Comp(_)) && collapses(layer);
         if layer.blend_mode.is_stencil() || collapsed {
@@ -452,7 +475,7 @@ mod tests {
 
     /// The layers drawn into the frame, from the bottom.
     fn drawn(comp: &RenderComp, request: &RenderRequest) -> Vec<String> {
-        let graph = build(comp, request, &mut NoSources, &EffectLibrary::new()).unwrap();
+        let graph = build(comp, request, &mut NoSources, &keeping()).unwrap();
         let NodeKind::Composite(c) = &graph.output_node().kind else {
             panic!()
         };
@@ -516,14 +539,17 @@ mod tests {
         stencil.blend_mode = BlendMode::StencilAlpha;
         let mut multiplied = small((60.0, 20.0));
         multiplied.blend_mode = BlendMode::Multiply;
-        let mut unknown = small((60.0, 20.0));
-        unknown.effects = vec![effect("Unknown")];
+        let with = |name: &str, at: (f64, f64)| {
+            let mut layer = small(at);
+            layer.effects = vec![effect(name)];
+            layer
+        };
         let mut text = small((60.0, 20.0));
         text.bicubic = true;
         for (between, more) in [
             (None, 0),
             // (Where these draw is known once they are planned.)
-            (Some(unknown), 0),
+            (Some(with("Unknown", (60.0, 20.0))), 0),
             (Some(text), 0),
             (Some(multiplied), 0),
             (Some(small((60.0, 40.0))), 0),
@@ -533,6 +559,9 @@ mod tests {
             (Some(small((-20.0, 10.0))), 0),
             // It also draws outside its picture.
             (Some(stencil), 1),
+            (Some(with("keeps", (60.0, 37.0))), 0),
+            (Some(with("casts", (60.0, 20.0))), 0),
+            (Some(with("casts", (60.0, 37.0))), 1),
             // It may move what is below out from under the one above it.
             (Some(adjustment), 1),
         ] {
@@ -993,8 +1022,9 @@ mod tests {
         assert!((graph.nodes.iter()).any(|n| matches!(n.kind, NodeKind::Source(_))));
     }
 
-    /// An effect that says whether it keeps pictures opaque.
-    struct Keeps(bae_model::EffectDef, bool);
+    /// An effect that says whether it keeps pictures opaque, and draws so many
+    /// pixels around them.
+    struct Keeps(bae_model::EffectDef, bool, i32);
 
     impl crate::effect::Effect for Keeps {
         fn def(&self) -> &bae_model::EffectDef {
@@ -1003,6 +1033,10 @@ mod tests {
 
         fn keeps_opaque(&self, _: &crate::input::RenderEffect) -> bool {
             self.1
+        }
+
+        fn output_bounds(&self, _: &EffectParams<'_>, input: IRect) -> IRect {
+            input.inflate(self.2)
         }
 
         fn render(
@@ -1016,18 +1050,23 @@ mod tests {
         }
     }
 
-    /// Effects know that they get a picture without transparent pixels.
-    #[test]
-    fn effects_of_a_film_without_alpha_are_told_so() {
+    fn keeping() -> EffectLibrary {
         let mut library = EffectLibrary::new();
-        for (name, keeps) in [("keeps", true), ("loses", false)] {
+        for (name, keeps, around) in [("keeps", true, 0), ("loses", false, 0), ("casts", true, 4)] {
             let def = effects().get("test.reads film").unwrap().def().clone();
             let match_name = name.into();
             let def = bae_model::EffectDef { match_name, ..def };
-            library.register(Arc::new(Keeps(def, keeps)));
+            library.register(Arc::new(Keeps(def, keeps, around)));
         }
-        let stack = || {
-            (["keeps", "loses", "keeps"].iter().enumerate())
+        library
+    }
+
+    /// Effects know that they get a picture without transparent pixels.
+    #[test]
+    fn effects_of_a_film_without_alpha_are_told_so() {
+        let library = keeping();
+        let stack = |names: [&str; 3]| {
+            (names.iter().enumerate())
                 .map(|(i, name)| RenderEffect {
                     path: p(&format!("/comps/main/layers/film/effects/e{i}")),
                     effect: (*name).into(),
@@ -1046,7 +1085,7 @@ mod tests {
         };
         let told = |change: &dyn Fn(&mut RenderLayer), resolution: Resolution| {
             let mut film = film("film", Time::ZERO);
-            film.effects = stack();
+            film.effects = stack(["keeps", "loses", "keeps"]);
             change(&mut film);
             let request = RenderRequest {
                 resolution,
@@ -1058,6 +1097,9 @@ mod tests {
         assert_eq!(told(&|_| (), Resolution::Half), [true, true, false]);
         // A third of 200 pixels ends inside a texel.
         assert_eq!(told(&|_| (), Resolution::Third), [false; 3]);
+        // The shadow around it is not opaque.
+        let shadow = |film: &mut RenderLayer| film.effects = stack(["casts", "keeps", "keeps"]);
+        assert_eq!(told(&shadow, Resolution::Full), [true, false, false]);
         let masked = |film: &mut RenderLayer| {
             film.masks = vec![crate::input::RenderMask {
                 path: p("/comps/main/layers/film/masks/m"),
@@ -1073,12 +1115,37 @@ mod tests {
         };
         assert_eq!(told(&masked, Resolution::Full), [false; 3]);
         let solid = |film: &mut RenderLayer| film.content = solid("film", [200, 100]).content;
-        assert_eq!(told(&solid, Resolution::Full), [false; 3]);
+        assert_eq!(told(&solid, Resolution::Full), [true, true, false]);
+        assert_eq!(told(&solid, Resolution::Third), [false; 3]);
+
+        // Those of a pre-comp that an opaque layer fills.
+        let nested = |layers: Vec<RenderLayer>| {
+            move |film: &mut RenderLayer| {
+                let mut inner = RenderComp::new(p("/comps/inner"), 200, 100);
+                inner.layers = layers.clone();
+                film.content = LayerContent::Comp(Arc::new(inner));
+            }
+        };
+        let (fills, small) = (
+            self::solid("fills", [200, 100]),
+            self::solid("small", [60, 30]),
+        );
+        let mut takes = small.clone();
+        takes.blend_mode = BlendMode::SilhouetteAlpha;
+        for (layers, known) in [
+            (vec![fills.clone()], true),
+            (vec![small.clone(), fills.clone()], true),
+            (vec![small], false),
+            (vec![takes, fills], false),
+        ] {
+            let of = told(&nested(layers), Resolution::Full);
+            assert_eq!(of, [known, known, false]);
+        }
 
         // Those of an adjustment layer over it too.
         let mut adjustment = self::solid("adjustment", [200, 100]);
         adjustment.adjustment = true;
-        adjustment.effects = stack();
+        adjustment.effects = stack(["keeps", "loses", "keeps"]);
         let eight = RenderRequest::full();
         let sixteen = RenderRequest {
             depth: crate::BitDepth::Bpc16,

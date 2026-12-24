@@ -41,7 +41,7 @@ impl Learned {
     pub fn load(path: PathBuf) -> Self {
         let stored = std::fs::read(&path)
             .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
+            .and_then(|b| bae_model::read_json(&b).ok())
             .unwrap_or_default();
         Learned {
             path,

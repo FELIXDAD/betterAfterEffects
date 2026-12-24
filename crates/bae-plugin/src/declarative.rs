@@ -777,7 +777,8 @@ impl Effect for DeclarativeEffect {
     }
 
     fn keeps_opaque(&self, _instance: &RenderEffect) -> bool {
-        self.shader.decl.has_flag(EffectFlag::KeepsAlpha)
+        let decl = &self.shader.decl;
+        decl.has_flag(EffectFlag::KeepsAlpha) || decl.has_flag(EffectFlag::KeepsOpaque)
     }
 
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
