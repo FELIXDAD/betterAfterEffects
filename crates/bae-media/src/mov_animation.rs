@@ -31,6 +31,7 @@ use crate::quicktime::{
     media_header, media_info, put16, put32, sat32, sound_track, track_header,
 };
 use crate::source::{check_index, sniff_iso_bmff};
+use crate::staging::{Pixels, stride};
 use crate::time::timecode_base;
 use crate::timing::{self, Stage, Steps};
 use crate::{
@@ -708,9 +709,6 @@ pub struct AnimationSource {
     /// The bytes read last, and the frame they are.
     sample: Vec<u8>,
     held: Option<usize>,
-    /// The pixels of the ProRes frame uploaded last, for the next: a new
-    /// 66 MB for each 4K frame takes the system longer than decoding it.
-    pixels: Vec<u8>,
 }
 
 impl AnimationSource {
@@ -934,7 +932,6 @@ impl AnimationSource {
             decoded: None,
             sample: Vec::new(),
             held: None,
-            pixels: Vec::new(),
         })
     }
 }
@@ -1000,76 +997,64 @@ impl AnimationSource {
         Ok(())
     }
 
-    /// A ProRes frame as RGBA pixels.
-    fn decode_prores(
-        &mut self,
-        request: &FrameRequest,
-        wish: Wish,
-    ) -> Result<CpuFrame, MediaError> {
-        check_index(&self.info, request.index)?;
-        self.read(request.index as usize)?;
-        let video = self.info.video.clone().expect("a movie has a picture");
-        let d = if wish.half { 2 } else { 1 };
-        let (width, height) = (video.width / d, video.height / d);
-        let mut data = std::mem::take(&mut self.pixels);
-        data.resize(width as usize * height as usize * 8, 0);
-        let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-        timing::time(Stage::Decode, || {
-            crate::prores::decode(&self.sample, &mut data, threads, wish)
-        })
-        .map_err(|e| MediaError::decode(&self.info.path, e))?;
-        Ok(self.display.orientation.frame(CpuFrame {
-            width,
-            height,
-            format: PixelFormat::Rgba16,
-            data,
-            pixel_aspect: video.pixel_aspect,
-            alpha: video.alpha,
-            color: video.color,
-        }))
-    }
-
-    /// A ProRes frame converted on the GPU: `None` for interlaced ones and
-    /// those with alpha.
-    fn prores_planes(
+    /// A ProRes frame, decoded right into the memory it is uploaded from.
+    fn prores_frame(
         &mut self,
         request: &FrameRequest,
         gpu: &crate::MediaGpu,
-    ) -> Result<Option<crate::GpuFrame>, MediaError> {
-        if self.codec != Codec::ProRes {
-            return Ok(None);
-        }
+    ) -> Result<crate::GpuFrame, MediaError> {
         check_index(&self.info, request.index)?;
         self.read(request.index as usize)?;
         let bad = |e| MediaError::decode(&self.info.path, e);
         let header = crate::prores::header(&self.sample).map_err(bad)?;
         let mut video = self.info.video.clone().expect("a movie has a picture");
+        let orientation = self.display.orientation;
+        let (covers, means) = crate::gpu::alpha_in(request, video.alpha);
+        // At Half, Quarter and so on: decoded at half the size, a quarter of the pixels to
+        // convert and to upload. (Never for a frame in full size.)
+        let half = means
+            && request.downscale > 1
+            && request.downscale.is_multiple_of(2)
+            && orientation == Default::default()
+            && crate::prores::has_half(&header);
         let same_size =
             (header.width, header.height) == (video.width as usize, video.height as usize);
-        if header.interlace != 0 || header.alpha != 0 || !same_size {
-            return Ok(None);
-        }
-        let planes = crate::prores::planes(&header);
-        let mut data = std::mem::take(&mut self.pixels);
-        data.resize(planes.iter().map(|p| p.0).sum(), 0);
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-        timing::time(Stage::Decode, || {
-            crate::prores::decode_planes(&self.sample, &mut data, threads)
-        })
-        .map_err(bad)?;
-        video.color.matrix = header.matrix;
-        video.color.range = crate::ColorRange::Limited;
-        let mut rest = data.as_slice();
-        let planes = planes.map(|(len, row)| {
-            let plane;
-            (plane, rest) = rest.split_at(len);
-            (plane, row as u32)
-        });
-        let sub = [if header.chroma444 { 1 } else { 2 }, 1];
-        let orientation = self.display.orientation;
-        let frame = gpu.upload_planes(&planes, &video, 16, 0, sub, orientation, request);
-        self.pixels = data;
-        frame.map(Some)
+        if header.interlace == 0 && header.alpha == 0 && same_size && !half {
+            // The graphics card converts the colours.
+            let strides = crate::prores::planes(&header).map(|row| stride(row as u32) as usize);
+            let bytes = strides.iter().sum::<usize>() * header.height;
+            let pixels = Pixels::new(gpu, bytes as u64)?;
+            {
+                let mut out = pixels.bytes(bytes)?;
+                timing::time(Stage::Decode, || {
+                    crate::prores::decode_planes(&self.sample, out.slice(..), strides, threads)
+                })
+                .map_err(bad)?;
+            }
+            video.color.matrix = header.matrix;
+            video.color.range = crate::ColorRange::Limited;
+            let sub = [if header.chroma444 { 1 } else { 2 }, 1];
+            return gpu.upload_pixel_planes(pixels, &video, sub, orientation, request);
+        }
+        let d = if half { 2 } else { 1 };
+        let (width, height) = (video.width / d, video.height / d);
+        let row = stride(width * 8) as usize;
+        let bytes = row * height as usize;
+        let pixels = Pixels::new(gpu, bytes as u64)?;
+        {
+            let mut out = pixels.bytes(bytes)?;
+            let wish = Wish { covers, half };
+            timing::time(Stage::Decode, || {
+                crate::prores::decode(&self.sample, out.slice(..), row, threads, wish)
+            })
+            .map_err(bad)?;
+        }
+        let request = FrameRequest {
+            downscale: request.downscale / d as u8,
+            ..*request
+        };
+        gpu.upload_pixels(pixels, [width, height], &video, orientation, &request)
     }
 }
 
@@ -1086,39 +1071,10 @@ impl MediaSource for AnimationSource {
         if self.codec != Codec::ProRes {
             return gpu.upload(&self.decode_cpu(request)?, request);
         }
-        let alpha = self
-            .info
-            .video
-            .as_ref()
-            .map(|v| v.alpha)
-            .unwrap_or_default();
-        let (covers, means) = match crate::share::whole_frames() {
-            true => (false, false),
-            false => crate::gpu::alpha_in(request, alpha),
-        };
-        // At Half, Quarter and so on: decoded at half the size, a quarter of the pixels to
-        // convert and to upload. (Never for a frame in full size.)
-        let mut half = means && request.downscale > 1 && request.downscale.is_multiple_of(2);
-        if half {
-            check_index(&self.info, request.index)?;
-            self.read(request.index as usize)?;
-            half = self.display.orientation == Default::default()
-                && crate::prores::header(&self.sample).is_ok_and(|h| crate::prores::has_half(&h));
+        if crate::share::whole_frames() {
+            return gpu.upload(&self.decode_cpu(request)?, request);
         }
-        if !half && let Some(frame) = self.prores_planes(request, gpu)? {
-            return Ok(frame);
-        }
-        let frame = self.decode_prores(request, Wish { covers, half })?;
-        let downscale = request.downscale / if half { 2 } else { 1 };
-        let uploaded = gpu.upload(
-            &frame,
-            &FrameRequest {
-                downscale,
-                ..*request
-            },
-        );
-        self.pixels = frame.data;
-        uploaded
+        self.prores_frame(request, gpu)
     }
 
     fn decode_cpu(&mut self, request: &FrameRequest) -> Result<CpuFrame, MediaError> {
@@ -1128,7 +1084,23 @@ impl MediaSource for AnimationSource {
         let (width, height) = (video.width as usize, video.height as usize);
         let index = request.index as usize;
         if self.codec == Codec::ProRes {
-            return self.decode_prores(request, Wish::default());
+            self.read(index)?;
+            let mut data = vec![0; width * height * 8];
+            let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+            timing::time(Stage::Decode, || {
+                let (sample, row, wish) = (&self.sample, width * 8, Wish::default());
+                crate::prores::decode(sample, &mut *data, row, threads, wish)
+            })
+            .map_err(|e| MediaError::decode(&self.info.path, e))?;
+            return Ok(self.display.orientation.frame(CpuFrame {
+                width: width as u32,
+                height: height as u32,
+                format: PixelFormat::Rgba16,
+                data,
+                pixel_aspect: video.pixel_aspect,
+                alpha: video.alpha,
+                color: video.color,
+            }));
         }
         if self.codec == Codec::Png {
             self.read(index)?;
@@ -1268,7 +1240,9 @@ mod tests {
                 let (at, size) = source.samples[index];
                 let sample = read_sample(&mut source.file, &path, at, size, Vec::new()).unwrap();
                 let start = std::time::Instant::now();
-                crate::prores::decode(&sample, &mut data, threads, Wish::default()).unwrap();
+                let row = video.width as usize * 8;
+                crate::prores::decode(&sample, &mut data[..], row, threads, Wish::default())
+                    .unwrap();
                 took += start.elapsed();
             }
             println!(
@@ -1282,15 +1256,20 @@ mod tests {
         // As the viewer gets them: read, decoded, uploaded and converted.
         if let Some(ctx) = bae_gpu::testing::shared_context() {
             let gpu = crate::MediaGpu::new(ctx.clone());
-            let start = std::time::Instant::now();
-            for index in 0..frames {
-                let frame = source.decode_gpu(&FrameRequest::new(index as i64), &gpu);
-                drop(frame.unwrap());
+            for downscale in [1, 2, 2, 1] {
+                let start = std::time::Instant::now();
+                for index in 0..frames {
+                    let request = FrameRequest {
+                        downscale,
+                        ..FrameRequest::new(index as i64)
+                    };
+                    drop(source.decode_gpu(&request, &gpu).unwrap());
+                }
+                let wait = bae_gpu::wgpu::PollType::wait_indefinitely();
+                ctx.device().poll(wait).unwrap();
+                let ms = start.elapsed().as_secs_f64() * 1e3 / frames as f64;
+                println!("{ms:.1} ms a frame on the GPU, at 1/{downscale}");
             }
-            let wait = bae_gpu::wgpu::PollType::wait_indefinitely();
-            ctx.device().poll(wait).unwrap();
-            let ms = start.elapsed().as_secs_f64() * 1e3 / frames as f64;
-            println!("{ms:.1} ms a frame on the GPU");
         }
         let Some(kept) = std::env::var_os("BAE_BENCH_OUT") else {
             return;
@@ -1579,7 +1558,6 @@ mod tests {
             decoded: None,
             sample: Vec::new(),
             held: None,
-            pixels: Vec::new(),
         };
         let mut pixels = |f: i64| {
             let data = source.decode_cpu(&FrameRequest::new(f)).unwrap().data;
@@ -1806,6 +1784,45 @@ mod tests {
                 most < if halved { 1.0 } else { 1e-3 },
                 "{most} at {request:?}"
             );
+        }
+    }
+
+    /// One without alpha is converted on the graphics card, from planes whose rows are
+    /// longer than the picture there.
+    #[test]
+    fn prores_without_alpha_is_the_same_from_its_planes() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let gpu = crate::MediaGpu::new(gpu);
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/prores422.mov");
+        let mut source = AnimationSource::open(Path::new(path)).unwrap();
+        let whole = source.decode_cpu(&FrameRequest::new(0)).unwrap();
+        for downscale in [1, 2, 3] {
+            let request = FrameRequest {
+                downscale,
+                ..FrameRequest::new(0)
+            };
+            let made = source.decode_gpu(&request, &gpu).unwrap();
+            assert_eq!(made.alpha, AlphaMode::Opaque);
+            let expected = gpu.upload(&whole, &request).unwrap();
+            let [made, expected] = [made, expected].map(|frame| {
+                assert_eq!(frame.width(), 150_u32.div_ceil(downscale.into()));
+                let frame = gpu.read_back(&frame).unwrap();
+                let half = |b: &[u8; 2]| half::f16::from_ne_bytes(*b).to_f32();
+                frame
+                    .data
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(half)
+                    .collect::<Vec<_>>()
+            });
+            let apart = made.iter().zip(&expected).map(|(a, b)| (a - b).abs());
+            let mean = apart.sum::<f32>() / made.len() as f32 * 255.0;
+            // (Made smaller, it takes the chroma in the middle of the pixels.)
+            let most = if downscale == 1 { 0.2 } else { 1.0 };
+            assert!(mean < most, "{mean} at 1/{downscale}");
         }
     }
 

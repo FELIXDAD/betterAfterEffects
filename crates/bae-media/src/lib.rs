@@ -75,6 +75,7 @@ pub mod quicktime;
 pub mod sequence;
 mod share;
 mod source;
+mod staging;
 pub mod still;
 pub mod time;
 pub mod timing;

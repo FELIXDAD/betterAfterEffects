@@ -2621,6 +2621,7 @@ impl Janitor {
             let visible = self.queue.state.lock().visible_movies.clone();
             let mut closed = sweep(&files, &visible, now, &self.limits);
             self.scale.look(&self.cache);
+            crate::staging::sweep();
             self.scale.apply(&self.cache);
             let low = crate::memory::under_pressure();
             let system = match BY_MEMORY {

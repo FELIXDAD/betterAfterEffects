@@ -4,6 +4,9 @@ python3 generate_prores.py | ffmpeg -f rawvideo -pix_fmt rgba64le -s 160x96 -r 2
   -vf scale=out_color_matrix=bt709:out_range=tv,format=yuva444p12le -colorspace bt709 \
   -color_primaries bt709 -color_trc bt709 -c:v prores_ks -profile:v 4444 -alpha_bits 16 \
   -q:v 4 -vendor apl0 -frames:v 1 prores4444-alpha.mov
+
+prores422.mov is a part of it: -vf crop=150:90:0:0,gblur=1,scale=...,format=yuv422p10le
+-profile:v 2 -q:v 6.
 """
 
 import math

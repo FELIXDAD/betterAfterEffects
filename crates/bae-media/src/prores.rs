@@ -7,6 +7,7 @@
 
 use crate::MatrixCoefficients;
 use crate::share::Turn;
+use bae_gpu::wgpu::WriteOnly;
 use std::sync::Mutex;
 
 /// What a frame header says (RDD 36 §5.1.1).
@@ -99,10 +100,12 @@ pub(crate) fn has_half(header: &Header) -> bool {
 
 /// Decodes `frame` into `out`: `width * height` RGBA pixels, 16-bit samples
 /// in native byte order, colour converted with the frame's matrix from video
-/// range to full range, alpha 65535 without an alpha channel.
-pub(crate) fn decode(
+/// range to full range, alpha 65535 without an alpha channel. Rows begin
+/// `stride` bytes apart.
+pub(crate) fn decode<'a>(
     frame: &[u8],
-    out: &mut [u8],
+    out: impl Into<WriteOnly<'a, [u8]>>,
+    stride: usize,
     threads: usize,
     wish: Wish,
 ) -> Result<Header, Bad> {
@@ -114,7 +117,8 @@ pub(crate) fn decode(
         }
         (w, h) = (w / 2, h / 2);
     }
-    if out.len() != w * h * 8 {
+    let mut out = out.into();
+    if out.len() != stride * h || stride < w * 8 {
         return Err("ProRes output buffer of the wrong size");
     }
     let (kr, kb) = header.matrix.luma_weights(w as u32, h as u32);
@@ -122,11 +126,8 @@ pub(crate) fn decode(
     let covers = wish.covers && header.alpha != 0;
     if header.interlace == 0 {
         let bands = match wish.half {
-            true => out
-                .chunks_mut(w * 8 * 8)
-                .map(|band| Band::Half(band, covers))
-                .collect(),
-            false => split(out, w * 8, covers),
+            true => split(out, stride, 8, |band| Band::Half(band, covers)),
+            false => split(out, stride, 16, |band| Band::Rgba(band, covers)),
         };
         decode_picture(
             frame,
@@ -152,43 +153,55 @@ pub(crate) fn decode(
             at,
             &header,
             rows,
-            split(&mut field, w * 8, covers),
+            split((&mut *field).into(), w * 8, 16, |band| {
+                Band::Rgba(band, covers)
+            }),
             &colors,
             threads,
         )?;
         let first = usize::from(!is_top);
         for (r, row) in field.chunks_exact(w * 8).enumerate() {
             let y = 2 * r + first;
-            out[y * w * 8..(y + 1) * w * 8].copy_from_slice(row);
+            out.slice(y * stride..y * stride + w * 8)
+                .copy_from_slice(row);
         }
     }
     Ok(header)
 }
 
-/// The length and the row length of the Y, Cb and Cr planes of a frame, in
-/// bytes: 16-bit code values, video range.
-pub(crate) fn planes(header: &Header) -> [(usize, usize); 3] {
+/// The row lengths of the Y, Cb and Cr planes of a frame, in bytes: 16-bit code values,
+/// video range.
+pub(crate) fn planes(header: &Header) -> [usize; 3] {
     let chroma = match header.chroma444 {
         true => header.width,
         false => header.width.div_ceil(2),
     };
-    [header.width, chroma, chroma].map(|width| (width * 2 * header.height, width * 2))
+    [header.width, chroma, chroma].map(|width| width * 2)
 }
 
 /// [`decode`] of a progressive frame without alpha, for a GPU that converts
-/// the colours: `out` takes the three [`planes`] one after another, half as
-/// much to upload.
-pub(crate) fn decode_planes(frame: &[u8], out: &mut [u8], threads: usize) -> Result<Header, Bad> {
+/// the colours: `out` takes the three [`planes`] one after another, their rows
+/// `strides` apart, half as much to upload.
+pub(crate) fn decode_planes(
+    frame: &[u8],
+    out: WriteOnly<'_, [u8]>,
+    strides: [usize; 3],
+    threads: usize,
+) -> Result<Header, Bad> {
     let header = header(frame)?;
-    let [luma, cb, cr] = planes(&header);
-    if header.interlace != 0 || header.alpha != 0 || out.len() != luma.0 + cb.0 + cr.0 {
+    let fits = strides
+        .iter()
+        .zip(planes(&header))
+        .all(|(&s, row)| s >= row);
+    let size = strides.iter().sum::<usize>() * header.height;
+    if header.interlace != 0 || header.alpha != 0 || !fits || out.len() != size {
         return Err("not a progressive ProRes frame without alpha");
     }
-    let (y, chroma) = out.split_at_mut(luma.0);
-    let (u, v) = chroma.split_at_mut(cb.0);
-    let rows = |plane: usize| 16 * plane;
-    let bands = y.chunks_mut(rows(luma.1));
-    let bands = bands.zip(u.chunks_mut(rows(cb.1)).zip(v.chunks_mut(rows(cr.1))));
+    let (y, chroma) = out.split_at(strides[0] * header.height);
+    let (u, v) = chroma.split_at(strides[1] * header.height);
+    let [y, u, v] = [(y, strides[0]), (u, strides[1]), (v, strides[2])]
+        .map(|(plane, stride)| split(plane, stride, 16, |band| band).into_iter());
+    let bands = y.zip(u.zip(v));
     let bands = bands.map(|(y, (u, v))| Band::Planes([y, u, v])).collect();
     let colors = Colors::new(0.0, 0.0);
     decode_picture(
@@ -203,19 +216,48 @@ pub(crate) fn decode_planes(frame: &[u8], out: &mut [u8], threads: usize) -> Res
     Ok(header)
 }
 
-/// 16 rows of the picture to fill.
+/// 16 rows of the picture to fill, or the memory of the graphics card for them: nothing
+/// is ever read from there.
 enum Band<'a> {
     /// And whether [`Wish::covers`].
-    Rgba(&'a mut [u8], bool),
+    Rgba(Rows<'a>, bool),
     /// 8 rows of it at [`Wish::half`].
-    Half(&'a mut [u8], bool),
-    Planes([&'a mut [u8]; 3]),
+    Half(Rows<'a>, bool),
+    Planes([Rows<'a>; 3]),
 }
 
-fn split(out: &mut [u8], stride: usize, covers: bool) -> Vec<Band<'_>> {
-    out.chunks_mut(stride * 16)
-        .map(|band| Band::Rgba(band, covers))
-        .collect()
+/// Rows and how many bytes apart they begin.
+struct Rows<'a>(WriteOnly<'a, [u8]>, usize);
+
+// SAFETY: it is the only way to its bytes, like a `&mut [u8]`. (`WriteOnly` says so
+// itself, but only of types with a size.)
+unsafe impl Send for Rows<'_> {}
+
+impl Rows<'_> {
+    /// Pixels of row `y`, from byte `x` on.
+    fn write(&mut self, x: usize, y: usize, pixels: &[u8]) {
+        let from = y * self.1 + x;
+        self.0
+            .slice(from..from + pixels.len())
+            .copy_from_slice(pixels);
+    }
+}
+
+/// `rows` rows each.
+fn split<'a, T>(
+    mut out: WriteOnly<'a, [u8]>,
+    stride: usize,
+    rows: usize,
+    band: impl Fn(Rows<'a>) -> T,
+) -> Vec<T> {
+    let mut bands = Vec::new();
+    while !out.is_empty() {
+        let size = (stride * rows).min(out.len());
+        let (now, rest) = out.split_at(size);
+        bands.push(band(Rows(now, stride)));
+        out = rest;
+    }
+    bands
 }
 
 /// Decodes the picture at `at` (`rows` luma rows tall) into `bands`; returns
@@ -424,8 +466,11 @@ fn decode_slice(
         0
     };
     if clear.count_ones() as usize == mbs {
+        let columns = header.width.saturating_sub(16 * mb_x).min(16 * mbs);
         if let Band::Rgba(band, _) = band {
-            blacken(band, header.width, whole);
+            for y in 0..rows {
+                band.write(128 * mb_x, y, &[0; WIDEST * 8][..columns * 8]);
+            }
         }
         return Ok(());
     }
@@ -452,14 +497,14 @@ fn decode_slice(
                 let columns = width.saturating_sub(x0).min(wide);
                 for y in 0..rows {
                     let from = &s.planes[plane][y * wide..][..columns];
-                    let to = &mut band[(y * width + x0) * 2..][..columns * 2];
-                    code_values(from, to);
+                    let mut to = [0; WIDEST * 2];
+                    code_values(from, &mut to);
+                    band.write(x0 * 2, y, &to[..columns * 2]);
                 }
             }
             return Ok(());
         }
     };
-    let stride = header.width * 8;
     let x0 = 16 * mb_x;
     let columns = header.width.saturating_sub(x0).min(luma_width);
     let [luma, cb, cr] = &s.planes;
@@ -487,8 +532,9 @@ fn decode_slice(
         if header.alpha != 0 {
             alpha[..luma_width].copy_from_slice(&s.alpha[values.clone()]);
         }
-        let row = &mut band[y * stride + x0 * 8..y * stride + (x0 + columns) * 8];
-        colors.convert(&luma[values], &u, &v, &alpha, row);
+        let mut row = [0; WIDEST * 8];
+        colors.convert(&luma[values], &u, &v, &alpha, &mut row);
+        band.write(8 * x0, y, &row[..columns * 8]);
     }
     Ok(())
 }
@@ -502,14 +548,6 @@ fn clear_macroblocks(alpha: &[u16], mbs: usize) -> u8 {
         }
     }
     (0..mbs).fold(0, |clear, m| clear | u8::from(seen[m] == 0) << m)
-}
-
-/// The pixels of a slice in rows `width` pixels wide: transparent black.
-fn blacken(band: &mut [u8], width: usize, Place { mb_x, mbs, rows }: Place) {
-    let columns = 16 * mb_x..(16 * (mb_x + mbs)).min(width);
-    for row in band.chunks_exact_mut(width * 8).take(rows) {
-        row[columns.start * 8..columns.end * 8].fill(0);
-    }
 }
 
 /// The samples of a slice into `planes`: `side` (8 or, at half size, 4) by each block.
@@ -589,7 +627,7 @@ fn halve(
     Place { mb_x, mbs, rows }: Place,
     colors: &Colors,
     covers: bool,
-    band: &mut [u8],
+    band: &mut Rows<'_>,
     s: &mut Scratch,
 ) -> Result<(), Bad> {
     /// Four alpha values are the same up to here: a 64th of the whole. The colour is
@@ -598,7 +636,6 @@ fn halve(
     const SAME: u16 = 1 << 10;
     let (width, wide) = (header.width / 2, 8 * mbs);
     let columns = width.saturating_sub(8 * mb_x).min(wide);
-    let stride = width * 8;
     let mut means = [[u16::MAX; WIDEST]; 8];
     let mut clear = 0;
     let mut same = true;
@@ -607,8 +644,8 @@ fn halve(
         if !covers {
             clear = 0;
         } else if clear.count_ones() as usize == mbs {
-            for row in band.chunks_exact_mut(stride).take(rows / 2) {
-                row[mb_x * 64..][..columns * 8].fill(0);
+            for y in 0..rows / 2 {
+                band.write(64 * mb_x, y, &[0; WIDEST * 8][..columns * 8]);
             }
             return Ok(());
         }
@@ -642,11 +679,12 @@ fn halve(
     let side = if same { 4 } else { 8 };
     reconstruct(parts, header, (mbs, clear), side, blocks, ac, planes)?;
     let [luma, cb, cr] = &*planes;
-    for (y, row) in band.chunks_exact_mut(stride).take(rows / 2).enumerate() {
-        let row = &mut row[mb_x * 64..][..columns * 8];
+    for y in 0..rows / 2 {
+        let mut row = [0; WIDEST * 8];
         if same {
             let (u, v) = (row_of(cb, y, wide), row_of(cr, y, wide));
-            colors.convert(&luma[y * wide..][..wide], &u, &v, &means[y], row);
+            colors.convert(&luma[y * wide..][..wide], &u, &v, &means[y], &mut row);
+            band.write(64 * mb_x, y, &row[..columns * 8]);
             continue;
         }
         let wide = 2 * wide;
@@ -673,6 +711,7 @@ fn halve(
         {
             *out = by_alpha(upper, lower, mean);
         }
+        band.write(64 * mb_x, y, &row[..columns * 8]);
     }
     Ok(())
 }
@@ -1267,7 +1306,7 @@ mod tests {
         ] {
             frame[24] = matrix;
             let mut rgba = [0; 16 * 16 * 8];
-            decode(&frame, &mut rgba, 1, Wish::default()).unwrap();
+            decode(&frame, &mut rgba[..], 16 * 8, 1, Wish::default()).unwrap();
             let pixel = [0, 2, 4, 6].map(|i| {
                 let value = u16::from_ne_bytes([rgba[i], rgba[i + 1]]);
                 ((u32::from(value) + 128) / 257) as u8
@@ -1367,7 +1406,8 @@ mod tests {
             }
             for half in [false, true] {
                 let mut out = vec![0; 160 * 96 * if half { 2 } else { 8 }];
-                let _ = decode(&frame, &mut out, 1, Wish { covers: half, half });
+                let row = if half { 80 * 8 } else { 160 * 8 };
+                let _ = decode(&frame, &mut out[..], row, 1, Wish { covers: half, half });
             }
         }
     }
