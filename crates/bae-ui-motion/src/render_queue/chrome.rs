@@ -377,11 +377,17 @@ pub(super) fn rule(ui: &mut egui::Ui) {
     ui.painter().rect_filled(rect, 0.0, LINE);
 }
 
-/// What the footer says of the memory: how much of the computer's BAE has.
+/// What the footer says of the memory: how much of the computer's BAE has. On a Mac that is
+/// its footprint, as Activity Monitor shows it: with what it has on the GPU, which is the same
+/// memory, and which `resident_bytes` leaves out.
 pub(super) fn ram() -> Option<String> {
-    let used = bae_platform::memory::resident_bytes()?;
+    let used = if cfg!(target_os = "macos") {
+        bae_platform::process::memory_of_pid(std::process::id())
+    } else {
+        bae_platform::memory::resident_bytes()
+    };
     let total = bae_platform::memory::total_bytes()?;
-    Some(ram_text(used, total))
+    Some(ram_text(used?, total))
 }
 
 fn ram_text(used: u64, total: u64) -> String {
