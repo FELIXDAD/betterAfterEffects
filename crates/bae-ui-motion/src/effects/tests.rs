@@ -829,6 +829,55 @@ fn drawn_texts(fx: &Fx, panel: &mut dyn Panel) -> Vec<String> {
     texts
 }
 
+/// CC Color Neutralizer, drawn by BAE: a color picked sets the region's sliders
+/// as in AE, at the time it was picked; other edits and effects set nothing.
+#[test]
+fn a_color_picked_for_color_neutralizer_sets_its_sliders() {
+    use bae_model::Time;
+    use bae_model::effect::param_attr;
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let effect = fx.apply(&layer, "CS Color Neutralizer");
+    let at = Time::from_seconds(0.5);
+    // What the app adds to the user's edit.
+    let follow = |fx: &mut Fx, id: u32, value: Value| {
+        let before = bae_aex::effect::dialog::before(&fx.stage);
+        let edit = json!({"path": effect, "attr": param_attr(id), "time": at, "value": value});
+        fx.run("attr.set_at", edit);
+        let edits = super::picked_colors(&fx.stage, before, &|_| at);
+        let count = edits.len();
+        if count > 0 {
+            fx.run("attr.set_many", json!({"edits": edits}));
+        }
+        count
+    };
+    let number = |fx: &Fx, id: u32, at: Time| {
+        let v = bae_motion::query::sample_attr(&fx.stage, &effect, &param_attr(id), at);
+        v.and_then(|v| v.as_f64()).unwrap_or(0.0)
+    };
+    let picked = Value::Color([0.2, 0.4, 0.8, 1.0]);
+    assert_eq!(follow(&mut fx, 7, picked.clone()), 3);
+    for (id, want) in [(9, 40.0), (10, 10.0), (11, -50.0), (3, 0.0)] {
+        let got = number(&fx, id, Time::ZERO);
+        assert!((got - want).abs() < 1e-9, "{id}: {got}");
+    }
+    assert_eq!(follow(&mut fx, 9, Value::Float(5.0)), 0);
+    // A slider with keyframes gets another where the color was picked.
+    let keyed = json!({"path": effect, "attr": param_attr(3), "animated": true, "time": 0});
+    fx.run("attr.set_animated", keyed);
+    assert_eq!(follow(&mut fx, 1, picked), 3);
+    let slider = [Time::ZERO, at].map(|t| number(&fx, 3, t));
+    assert!(
+        slider[0] == 0.0 && (slider[1] - 40.0).abs() < 1e-9,
+        "{slider:?}"
+    );
+    let tint = fx.apply(&layer, "ADBE Tint");
+    let before = bae_aex::effect::dialog::before(&fx.stage);
+    let black = json!({"path": tint, "attr": param_attr(1), "value": Value::Color([1.0; 4])});
+    fx.run("attr.set", black);
+    assert!(super::picked_colors(&fx.stage, before, &|_| at).is_empty());
+}
+
 /// Selective Color's four sliders show and edit the colour group its menu
 /// selects, as in AE: choosing another group, or setting a slider back to 0,
 /// loses nothing of any. What the sliders hold themselves (projects of 0.2.2)

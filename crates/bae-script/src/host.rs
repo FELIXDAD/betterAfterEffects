@@ -2242,7 +2242,8 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         ),
         "addLayer" => s.add_layer(args),
         "addComp" => {
-            let mut params = json!({});
+            // (AE 26.2.1; its Composition Settings start with -90.)
+            let mut params = json!({ "shutter_phase": 0.0 });
             for (from, to) in [("name", "name"), ("pixelAspect", "pixel_aspect"), ("frameRate", "fps"), ("parent", "parent")] {
                 if let Some(v) = args.get(from).filter(|v| !v.is_null()) {
                     params[to] = v.clone();

@@ -1,13 +1,14 @@
 //! What After Effects 26.2.1 lights models with in a comp without lights: a
 //! hidden environment light, fixed in the comp. Fitted to its pictures of
-//! spheres of 12 materials from seven sides: six soft lights (spherical
-//! Gaussians) and light from everywhere. The mean difference is one 8-bit level
-//! on matt surfaces, two to four on glossy ones; mirrors show soft lights
-//! instead of its picture.
+//! spheres of 12 materials from seven sides, then of flat layers turned 28 ways:
+//! six soft lights (spherical Gaussians) and light from everywhere. The mean
+//! difference is one 8-bit level on matt surfaces, two to four on glossy ones;
+//! mirrors show soft lights instead of its picture.
 //!
 //! What a surface gets of them is worked out once, into a small texture
 //! (`t_studio` in `gpu/mesh.wgsl`): a slice for each roughness, by the mirrored
-//! direction, and one for a matt surface, by where it faces.
+//! direction, and one for a matt surface, by where it faces. A flat layer faces
+//! one way and has one roughness: it gets [`matt`] and [`lobes`].
 
 use bae_gpu::wgpu;
 use glam::{DVec2, DVec3};
@@ -16,13 +17,17 @@ use std::sync::OnceLock;
 
 /// Where a light is (comp space: right, down, away), how narrow and how strong.
 const LIGHTS: [([f64; 3], f64, f64); 6] = [
-    ([0.41733, -0.61886, -0.66547], 80.0, 54.529),
-    ([0.3684, -0.61609, -0.69621], 7.7756, 1.0526),
-    ([-0.30306, -0.18328, 0.93518], 42.516, 1.418),
-    ([-0.77475, -0.57284, -0.26761], 80.0, 1.1893),
-    ([0.5182, -0.1549, 0.84112], 9.8014, 0.51465),
-    ([0.45898, 0.58207, -0.67122], 11.074, 0.14698),
+    ([0.37642, -0.63292, -0.67655], 109.27, 67.335),
+    ([0.56323, -0.59951, -0.56865], 87.914, 8.8447),
+    ([-0.30597, -0.18505, 0.93388], 43.685, 1.4185),
+    ([-0.78204, -0.56799, -0.25652], 82.129, 1.0968),
+    ([0.48913, -0.13961, 0.86097], 9.6468, 0.4959),
+    ([0.47042, -0.49122, -0.73308], 5.5362, 0.76126),
 ];
+
+/// Its color, and the light from everywhere. As in the shader (`from_studio`).
+pub(crate) const COLOR: [f32; 3] = [1.0505, 1.0, 0.9616];
+pub(crate) const EVERYWHERE: f64 = 0.02441;
 
 /// Texels along a side of a slice, slices from smooth to rough. As in the shader.
 const SIDE: u32 = 96;
@@ -30,7 +35,7 @@ const SMOOTH_TO_ROUGH: u32 = 24;
 
 /// The light a matt surface facing `n` gets (Hill's fit of a Lambertian
 /// surface under a spherical Gaussian).
-fn matt(n: DVec3) -> f64 {
+pub(crate) fn matt(n: DVec3) -> f64 {
     let light = |&(at, sharp, strength): &([f64; 3], f64, f64)| {
         let (e1, e2) = ((-sharp).exp(), (-2.0 * sharp).exp());
         let scale = 1.0 + 2.0 * e2 - 1.0 / sharp;
@@ -51,12 +56,18 @@ fn matt(n: DVec3) -> f64 {
 /// The light around the mirrored direction `r` as a surface of `rough`
 /// spreads it: both lobes' product, much as sharp as the softer one.
 fn mirrored(r: DVec3, rough: f64) -> f64 {
+    let light =
+        |(at, sharp, strength): (DVec3, f64, f64)| strength * (sharp * (r.dot(at) - 1.0)).exp();
+    lobes(rough).map(light).iter().sum()
+}
+
+/// The lights as a surface of `rough` mirrors them: where, how narrow, how strong.
+pub(crate) fn lobes(rough: f64) -> [(DVec3, f64, f64); LIGHTS.len()] {
     let spread = 0.3623 / rough.max(1e-3).powi(4) + 2.517;
-    let light = |&(at, sharp, strength): &([f64; 3], f64, f64)| {
+    LIGHTS.map(|(at, sharp, strength)| {
         let part = spread / (sharp + spread);
-        strength * part * (sharp * part * (r.dot(DVec3::from(at)) - 1.0)).exp()
-    };
-    LIGHTS.iter().map(light).sum()
+        (DVec3::from(at), sharp * part, strength * part)
+    })
 }
 
 /// The direction of a texel: an octahedron's sides folded out, the middle ones
@@ -187,7 +198,7 @@ mod tests {
             }
         }
         println!("worst {worst:.1?}, mean {sum:.2?}");
-        assert!(worst.iter().all(|off| *off < 12.0), "{worst:?}");
+        assert!(worst.iter().all(|off| *off < 13.0), "{worst:?}");
         assert!(sum.iter().all(|off| *off < 0.6), "{sum:?}");
     }
 }

@@ -9,7 +9,7 @@ use std::sync::{Mutex, OnceLock};
 
 const LABEL: &str = "bae.effects.solid";
 /// Of the uniform struct each shader has.
-pub(super) const BYTES: u64 = 128;
+pub(super) const BYTES: u64 = 176;
 pub(super) const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// In how many parts a hair bends (`PARTS` there).

@@ -446,6 +446,7 @@ const NOT_IN_PARTS: &[&str] = &[
     "CC Bubbles",
     "CC Drizzle",
     "CC Glass",
+    "CC Glue Gun",
     "CC Grid Wipe",
     "CC Hair",
     "CC Light Burst 2.5",

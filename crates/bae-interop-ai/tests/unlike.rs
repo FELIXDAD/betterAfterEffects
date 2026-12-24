@@ -122,6 +122,37 @@ fn patterns_that_are_not_there() {
     );
 }
 
+/// What blends in a pattern blends with what is below the pattern in Illustrator, unless the
+/// pattern has a ground of its own.
+#[test]
+fn blending_inside_patterns() {
+    let art = |ground: &str, below: &str| {
+        let pattern = format!(
+            "%AI3_BeginPattern: (Dots)|(Dots) 0 0 20 20|{ground}%_1 1 0 0 0 Xy|\
+             %_1 0 0 0 1 0 0 Xa|%_5 5 m|%_5 15 L|%_15 15 L|%_f|E|%AI3_EndPattern"
+        );
+        let end = if below.starts_with('u') { "|U" } else { "" };
+        let filled = format!(
+            "{below}|(Dots) 0 0 1 1 0 0 0 0 0 [1 0 0 1 0 0] p|0 1 0 0 0 Xy|{SQUARE}|f|{}{end}",
+            named("Cloth")
+        );
+        let mut copied = read_native(&native(&pattern, &filled)).unwrap();
+        // As the application does, before anything is made of them.
+        copied.fill_patterns(&mut |_, [w, h]| Some(vec![0; (w * h * 4) as usize]));
+        let art = artwork_layers(&copied, [500.0, 500.0], &Placing::default()).unwrap();
+        art.unlike
+    };
+    let below = format!("{RED}|{SQUARE}|f");
+    let told = [unlike(Difference::PatternBlending, "Cloth")];
+    assert_eq!(art("", &below), told);
+    assert_eq!(art("", ""), []);
+    let ground =
+        "%_0 1 0 1 1 1 1 Xa|%_0 1 0 0 0 Xy|%_0 0 m|%_0 20 L|%_20 20 L|%_20 0 L|%_0 0 L|%_f|";
+    assert_eq!(art(ground, &below), []);
+    // A colour under it in the same object, as graphic styles have.
+    assert_eq!(art("", &format!("u|{below}")), told);
+}
+
 fn ascii85(data: &[u8]) -> String {
     let mut out = String::from("%");
     for chunk in data.chunks(4) {
@@ -184,6 +215,24 @@ fn settings_of_texts() {
         ("Listed", 0, "/1 20.0", "/36 0"),
         ("Boxed", 1, "/1 20.0", ""),
         ("Columns", 2, "/1 20.0", ""),
+        (
+            "Dotted",
+            0,
+            "/53 << /5 {Dots} /0 << /0 0 /1 [ 1.0 0.0 ] >> >>",
+            "",
+        ),
+        (
+            "Black",
+            0,
+            "/53 << /5 {Ink} /0 << /0 0 /1 [ 1.0 0.0 ] >> >>",
+            "",
+        ),
+        (
+            "Grey",
+            0,
+            "/53 << /5 {Dots} /0 << /0 0 /1 [ 1.0 0.5 ] >> >>",
+            "",
+        ),
         ("Round", 3, "/1 20.0", ""),
     ];
     let mut data = String::from(
@@ -205,7 +254,10 @@ fn settings_of_texts() {
     }
     data += " ] >>";
     let setup = format!(
-        "%_/AI11TextDocument : /ASCII85Decode ,|{}|0 0 /RulerOrigin ,",
+        "/KnownStyle :|(Dots) /Name ,|/SimpleStyle :|0 O|\
+         (Bars) 0 0 1 1 0 0 0 0 0 [1 0 0 1 0 0] p|0 1 Xd|/Paint ;| /Def ;|\
+         /KnownStyle :|(Ink) /Name ,|/SimpleStyle :|0 O|0 g|0 1 Xd|/Paint ;| /Def ;|\
+         %_/AI11TextDocument : /ASCII85Decode ,|{}|0 0 /RulerOrigin ,",
         ascii85(&engine(&data))
     );
     let art: Vec<String> = (0..texts.len())
@@ -222,6 +274,7 @@ fn settings_of_texts() {
         unlike(TextTabs, "Tab\tbed"),
         unlike(TextList, "Listed"),
         unlike(TextColumns, "Columns"),
+        unlike(TextPattern, "Dotted"),
         unlike(TextShape, "Round"),
     ];
     expected.sort();

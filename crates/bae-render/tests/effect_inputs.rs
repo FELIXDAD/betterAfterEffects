@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use bae_gpu::{GpuContext, wgpu};
 use bae_model::{EffectDef, PrimPath, Time, Value};
-use bae_render::effect::{LayerDependency, LayerStage, MaskSelect};
+use bae_render::effect::{AtTime, LayerDependency, LayerDetail, LayerStage, MaskSelect};
 use bae_render::fixture::rect_path;
 use bae_render::graph::CompFrames;
 use bae_render::{
@@ -664,16 +664,16 @@ fn a_plug_in_is_told_where_the_comp_is_on_its_layer() {
 
 /// Starts on the frames that come next, as an AE plug-in in several processes;
 /// counts the frames it renders and the ones it started, and notes what those will be
-/// asked for and get.
+/// asked for, see of the comp and get.
 struct Starts(
     EffectDef,
     Arc<std::sync::Mutex<(u32, Vec<Time>)>>,
     std::sync::Mutex<Vec<ToCome>>,
 );
 
-/// A frame to come: its time, what it will be asked for, what it will get and in which
-/// scale.
-type ToCome = (Time, Option<IRect>, IRect, f64);
+/// A frame to come: its time, what of the comp it will see then, and which part of its
+/// layer in which scale it will get.
+type ToCome = (Time, AtTime, IRect, f64);
 
 impl Effect for Starts {
     fn def(&self) -> &EffectDef {
@@ -686,6 +686,18 @@ impl Effect for Starts {
 
     fn uses_scene(&self, _params: &EffectParams<'_>) -> bool {
         true
+    }
+
+    fn uses_comp_layers(&self) -> bool {
+        true
+    }
+
+    fn layer_detail(&self) -> LayerDetail {
+        LayerDetail::Facts
+    }
+
+    fn path_dependencies(&self, _params: &EffectParams<'_>) -> Option<MaskSelect> {
+        Some(MaskSelect::All)
     }
 
     fn starts_ahead(&self, params: &EffectParams<'_>) -> Vec<(Time, LayerDependency)> {
@@ -710,17 +722,22 @@ impl Effect for Starts {
         // At half seconds only an effect after it reads it.
         assert_eq!(params.aside, params.comp_time.as_seconds().fract() != 0.0);
         let mut coming = self.2.lock().unwrap();
-        for (_, asked, rect, scale) in coming.iter().filter(|c| c.0 == params.comp_time) {
-            assert!(asked.is_some(), "nobody knows");
-            assert_eq!(*asked, params.asked);
+        for (_, then, rect, scale) in coming.iter().filter(|c| c.0 == params.comp_time) {
+            assert!(then.asked.is_some(), "nobody knows");
+            assert_eq!(then.asked, params.asked);
             assert_eq!((*rect, *scale), (input.rect, input.pixel_scale));
+            // Where the others are, a camera too, is what a plug-in may ask.
+            assert_eq!(then.layers.as_deref(), Some(params.comp_layers));
+            assert_eq!(then.world, params.scene.unwrap().world);
+            let masks = |all: &[RenderMask]| format!("{all:?}");
+            assert_eq!(masks(&then.masks), masks(params.mask_paths));
         }
         for (time, before) in self.starts_ahead(params) {
             let i = params.history.iter().position(|(t, _)| *t == time);
-            let asked = params.history_asked[i.unwrap()];
+            let then = params.history_at[i.unwrap()].clone();
             if let Some(image) = ctx.effect_layer(&before) {
                 seen.1.push(time);
-                coming.push((time, asked, image.rect, image.pixel_scale));
+                coming.push((time, then, image.rect, image.pixel_scale));
             }
         }
         Ok(input.clone())
@@ -787,6 +804,10 @@ impl Coming {
         if self.changes {
             let moves = glam::DVec2::new(3.0 * time.as_seconds(), 1.0);
             comp.layers[0].transform = glam::DAffine2::from_translation(moves);
+            comp.layers[0].masks = vec![RenderMask {
+                shape: rect_path(0.0, 0.0, 40.0 + time.as_seconds(), 32.0),
+                ..left_half("b")
+            }];
         }
         if self.read {
             comp.layers[0].effects.push(RenderEffect {

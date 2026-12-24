@@ -725,8 +725,7 @@ pub(crate) struct EffectSamples {
     pub tracks: Vec<(u32, Arc<crate::effect::ScalarTrack>)>,
     pub paths: Vec<RenderMask>,
     pub history: Vec<(Time, RenderEffect)>,
-    pub history_worlds: Vec<DMat4>,
-    pub history_asked: Vec<Option<IRect>>,
+    pub history_at: Vec<crate::effect::AtTime>,
     pub ahead: Vec<Time>,
     /// How many of the node's layers, the last ones, it only starts coming
     /// frames with ([`Effect::starts_ahead`]).
@@ -1908,7 +1907,7 @@ fn larger_than(rect: &IRect, comp: &IRect, times: f64) -> bool {
     area(rect) > times * area(comp)
 }
 
-/// What a plug-in will be asked for at another time ([`EffectParams::history_asked`]).
+/// What a plug-in will be asked for at another time ([`crate::effect::AtTime::asked`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AskedThen {
     /// What of the comp is drawn.
@@ -4428,7 +4427,8 @@ impl Builder<'_, '_> {
                     .filter(|l| l.scope_below.is_none_or(|light| index > light))
                     .copied()
                     .collect();
-                (!lights.is_empty()).then(|| {
+                let lit = !lights.is_empty() || layer.material.advanced;
+                lit.then(|| {
                     let camera = comp.view_camera();
                     // Motion blur: the layer, its lights and the eye at every
                     // sample.
@@ -4462,6 +4462,7 @@ impl Builder<'_, '_> {
                         rect: content_rect,
                         shadow_map: None,
                         models: Arc::new([]),
+                        linear: self.linear,
                     })
                 })
             });
@@ -4933,9 +4934,16 @@ impl Builder<'_, '_> {
             ..frame.params(&effects[i].1)
         };
         let (mut ink, mut ends) = (ink, None);
+        let mut input = rois[0];
         for (i, (effect, _)) in effects.iter().enumerate() {
             let Some(from) = ink else { break };
             ink = effect.ink_output(&params(i), from);
+            if ink.is_none() {
+                // It goes by where its input ends (one that repeats its edges, one that
+                // wraps around): that is not cut then.
+                rois[i] = input;
+            }
+            input = rois[i + 1];
             if let Some(to) = &mut ink {
                 let all = rois[i + 1];
                 *to = to.intersect(&all);
@@ -5646,10 +5654,10 @@ impl Builder<'_, '_> {
             mask.hash_into(&mut h);
         }
         let mut history = Vec::new();
-        // With a scene, where the layer is at each time too (from the same
-        // evaluation of the comp).
-        let mut history_worlds = Vec::new();
-        let mut history_asked = Vec::new();
+        // With a scene, the comp at each time too.
+        let mut history_at = Vec::new();
+        let asks_of_layers =
+            effect.uses_comp_layers() && effect.layer_detail() >= LayerDetail::Facts;
         let starts = effect.starts_ahead(&with_scene);
         let read = layers.len();
         let mut next = Vec::new();
@@ -5671,33 +5679,43 @@ impl Builder<'_, '_> {
         let samples = effect.parameter_sample_times(&params).into_iter();
         let samples = samples.map(|t| (t, true));
         for (time, counts) in samples.chain(next.into_iter().map(|t| (t, false))) {
-            let (sample, place) = if time == comp.time {
-                let world = scene.as_ref().map(|s| s.world);
-                (Some(instance.clone()), world.map(|w| (w, frame.asked)))
+            let (sample, at) = if time == comp.time {
+                let at = scene.as_ref().map(|s| crate::effect::AtTime {
+                    world: s.world,
+                    asked: frame.asked,
+                    layers: None,
+                    masks: Vec::new(),
+                });
+                (Some(instance.clone()), at)
             } else {
                 self.time_dependent |= counts;
                 match self.frames.as_mut() {
-                    Some(frames) if scene.is_some() => {
-                        let at = frames.comp_at(&comp.path, time)?;
-                        let then = at
-                            .as_ref()
-                            .and_then(|c| c.layers.iter().find(|l| l.path == layer.path));
-                        (
-                            then.and_then(|l| {
-                                l.effects
-                                    .iter()
-                                    .find(|fx| fx.path == instance.path)
-                                    .cloned()
-                            }),
-                            then.map(|l| {
-                                let asked = match frame.asked_then {
-                                    Some(asked) => at.as_ref().and_then(|c| asked.at(c, l, scale)),
+                    Some(frames) if scene.is_some() => match frames.comp_at(&comp.path, time)? {
+                        Some(then) => {
+                            // (What a frame reads of other times is not told of the layers.)
+                            let tells = asks_of_layers && !counts;
+                            let layers = tells.then(|| self.scene_for(&then, &*effect));
+                            let find = then.layers.iter().find(|l| l.path == layer.path);
+                            let on = |l: &RenderLayer| {
+                                let mut effects = l.effects.iter();
+                                effects.find(|fx| fx.path == instance.path).cloned()
+                            };
+                            let at = find.map(|l| crate::effect::AtTime {
+                                world: layer_world(l),
+                                asked: match frame.asked_then {
+                                    Some(asked) => asked.at(&then, l, scale),
                                     None => frame.asked,
-                                };
-                                (layer_world(l), asked)
-                            }),
-                        )
-                    }
+                                },
+                                layers,
+                                masks: match counts {
+                                    true => Vec::new(),
+                                    false => effect_paths(&*effect, &params, &then, l),
+                                },
+                            });
+                            (find.and_then(on), at)
+                        }
+                        None => (None, None),
+                    },
                     Some(frames) => (
                         frames.effect_at(&comp.path, &layer.path, &instance.path, time)?,
                         None,
@@ -5711,12 +5729,11 @@ impl Builder<'_, '_> {
                     sample.hash_into(&mut h);
                 }
                 history.push((time, sample));
-                if let Some((world, asked)) = place {
+                if let Some(at) = at {
                     if counts {
-                        world.to_cols_array().map(f64::to_bits).hash(&mut h);
+                        at.world.to_cols_array().map(f64::to_bits).hash(&mut h);
                     }
-                    history_worlds.push(world);
-                    history_asked.push(asked);
+                    history_at.push(at);
                 }
             }
         }
@@ -5731,8 +5748,7 @@ impl Builder<'_, '_> {
                 Box::new(EffectSamples {
                     paths,
                     history,
-                    history_worlds,
-                    history_asked,
+                    history_at,
                     parameter_samples,
                     parameter_keys,
                     document,

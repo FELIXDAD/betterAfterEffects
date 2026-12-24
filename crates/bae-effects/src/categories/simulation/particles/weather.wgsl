@@ -58,3 +58,24 @@ fn falling(id: u32, t: f32) -> Sprite {
     return sprite(seen + .5 * back, vec2f(.5 * length(back) + wide, wide), atan2(back.y, select(back.x, .001, abs(back.x) < .001)),
         select(SHAPE_DROP, SHAPE_CLEAR_DROP, clear), vec4f(color, opacity));
 }
+
+// CC Bubbles (AE 26.2.1): lenses in a space like that of the rain, rising. `SHAPE_BUBBLE` and
+// the nine after it: Shading Type, and those of a Metal reflection.
+const SHAPE_BUBBLE = 60.;
+
+fn bubble(id: u32, t: f32) -> Sprite {
+    let q = noise3(hash(id));
+    let r = noise3(hash(id) + 3u);
+    let near = 1. / (.75 + 1.38 * q.z);
+    let box_ = cfg.size * 3.08;
+    var at = (q.xy - .5) * box_;
+    at.y -= 197. * f(2) * t;
+    at = (fract(at / box_ + .5) - .5) * box_;
+    at.x += 1.45 * f(3) * cos(TAU * (f(4) * t + r.x));
+    let seen = .5 * cfg.size + at * near;
+    let radius = 12.8 * max(0., f(5)) * near;
+    let look = clamp(f(7), 1., 5.) - 1. + 5. * f32(f(6) == 2.);
+    var result = sprite(seen, vec2f(radius + 1.), 0., SHAPE_BUBBLE + look, vec4f(1.));
+    result.y = vec4f(result.y.xy, seen);
+    return result;
+}
