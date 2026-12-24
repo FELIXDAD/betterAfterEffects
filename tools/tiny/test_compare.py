@@ -62,7 +62,7 @@ class Compare(unittest.TestCase):
             args[-1].write_bytes(png(value))
 
         with tempfile.TemporaryDirectory() as directory, patch("compare.run", fake):
-            left, right = [Path(directory) / name for name in ("a", "b")]
+            left, right = [Path(directory).resolve() / name for name in ("a", "b")]
             for program in (left, right):
                 program.write_bytes(b"test")
             change = freeze = False
