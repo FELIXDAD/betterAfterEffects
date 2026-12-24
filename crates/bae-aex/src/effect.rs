@@ -31,6 +31,8 @@ use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, ImageAlph
 use parking_lot::Mutex;
 
 use crate::gpu_frame::{FrameBuffers, FramePasses};
+use crate::learned::Found;
+use crate::several::{CHEAP, Dearer, Of, Span, TRIAL, size_of};
 
 pub mod dialog;
 pub mod drawn;
@@ -79,6 +81,12 @@ pub struct Plugin {
     /// The most a runner of its held in a frame, with the frame's pixels, which
     /// BAE holds for it (0: none has rendered one).
     weighs: std::sync::atomic::AtomicU64,
+    /// The plug-in file and graphics card, with which goes what is found out about
+    /// several runners.
+    with: std::sync::OnceLock<String>,
+    /// How many times [`CHEAP`] its frames took, all together.
+    took: std::sync::atomic::AtomicU32,
+    dearer: Mutex<Dearer>,
     /// It was seen writing into its input without saying so: its input is
     /// written into the frame memory every frame ([`crate::input_reuse`]).
     writes_input: std::sync::atomic::AtomicBool,
@@ -238,7 +246,12 @@ struct AheadFrame {
 /// A frame rendered ahead, done: the runner back (`None`: it died), its
 /// output still in the runner's frame memory until the frame is taken.
 /// The times it asked for values at, if it did not get one ([`Runner::take_asked`]).
-type Rendered = (Option<(Runner, MemoryBuffer)>, Result<Vec<f64>, String>);
+/// And when it was rendered.
+type Rendered = (
+    Option<(Runner, MemoryBuffer)>,
+    Result<Vec<f64>, String>,
+    Option<Span>,
+);
 
 /// Times at which a frame gets the values of parameters with expressions: a
 /// simulation's steps up to it.
@@ -871,6 +884,9 @@ impl Plugin {
             rests: Default::default(),
             peak: Default::default(),
             weighs: Default::default(),
+            with: Default::default(),
+            took: Default::default(),
+            dearer: Default::default(),
             writes_input: Default::default(),
         }
     }
@@ -1229,7 +1245,7 @@ impl Plugin {
             ahead.frames = frames;
             for f in stale {
                 ahead.discarded += 1;
-                match f.job.join().map_or(None, |(r, _)| r) {
+                match f.job.join().map_or(None, |(r, ..)| r) {
                     Some(runner) => ahead.idle.push((runner, f.started)),
                     None => {
                         Self::release_ahead(&mut ahead, slots);
@@ -1406,7 +1422,7 @@ impl Plugin {
             .partition(|f| f.effect == *effect && !wanted.contains(&f.time));
         ahead.frames = keep;
         for f in stale {
-            let runner = f.job.join().map_or(None, |(r, _)| r);
+            let runner = f.job.join().map_or(None, |(r, ..)| r);
             Self::give_back(&mut ahead, runner);
             ahead.discarded += 1;
             tracing::debug!(
@@ -2163,13 +2179,23 @@ impl AexEffect {
         if !self.renders_ahead(params) {
             return Vec::new();
         }
+        let of = self.of(params);
+        let two = |next: &Time| TRIAL.lock().wants_two(&of, params.comp_time, *next);
+        let turn = self
+            .several(params)
+            .is_none()
+            .then(|| params.ahead.first().is_some_and(two));
         let ahead = self.plugin.ahead.lock();
         if ahead.off {
             return Vec::new();
         }
         // As many as there are runners for: the others would be drawn up to
         // this effect for nothing.
-        let runners = (ahead.runners + ahead.starting).saturating_sub(ahead.leaving.len());
+        let runners = match turn {
+            None => (ahead.runners + ahead.starting).saturating_sub(ahead.leaving.len()),
+            // One, while it is found out whether two are faster.
+            Some(turn) => usize::from(turn && !ahead.idle.is_empty()),
+        };
         params
             .ahead
             .iter()
@@ -2184,8 +2210,98 @@ impl AexEffect {
             .collect()
     }
 
-    /// Whether it may render the frames that come next with this one.
+    /// Its frames, for [`TRIAL`].
+    fn of(&self, params: &EffectParams<'_>) -> Of {
+        let b = params.layer_bounds;
+        let pixels = f64::from(b.width()) * f64::from(b.height()) * params.scale.powi(2);
+        Of {
+            plugin: self.plugin.match_name.clone(),
+            effect: params.effect.path.clone(),
+            size: size_of(pixels as u64),
+        }
+    }
+
+    /// What was found out about several runners for frames like this one, if
+    /// anything was.
+    fn found(&self, params: &EffectParams<'_>) -> Option<Found> {
+        let (plugin, with) = (&self.plugin, self.plugin.with.get()?);
+        plugin
+            .learned
+            .several(&plugin.match_name, with, self.of(params).size)
+    }
+
+    /// Whether several runners are worth it; `None`: that is still to be found out.
+    fn several(&self, params: &EffectParams<'_>) -> Option<bool> {
+        if std::env::var_os(RUNNERS_ENV).is_some() {
+            return Some(true);
+        }
+        self.found(params).map(|found| found.pays)
+    }
+
+    /// Its own runner rendered this frame at `span`: how long frames take is what
+    /// tells whether several runners are worth it.
+    fn note_own(&self, gpu: &bae_gpu::GpuContext, params: &EffectParams<'_>, span: Span) {
+        use std::sync::atomic::Ordering::Relaxed;
+        let plugin = &self.plugin;
+        let took = span.1 - span.0;
+        let cheap = (took.as_micros() / CHEAP.as_micros()).min(100);
+        plugin.took.fetch_add(cheap as u32, Relaxed);
+        let with = plugin.with.get_or_init(|| {
+            let (len, modified) = crate::catalog::stamp(&plugin.path);
+            let card = gpu.adapter_info();
+            format!("{len} {modified} {} {}", card.name, card.driver_info)
+        });
+        if params.aside || !self.can_render_ahead(params) {
+            return;
+        }
+        let of = self.of(params);
+        let learn = |found| {
+            plugin
+                .learned
+                .learn_several(&plugin.match_name, with, of.size, found);
+        };
+        match self.several(params) {
+            Some(true) => {}
+            Some(false) => {
+                let found = self.found(params);
+                let mut dearer = plugin.dearer.lock();
+                if found.is_some_and(|found| dearer.again(&of.effect, found, took)) {
+                    learn(None);
+                }
+            }
+            None => {
+                let ahead = plugin.ahead.lock();
+                let beside = ahead.frames.iter().any(|f| f.effect == of.effect);
+                drop(ahead);
+                let mut trial = TRIAL.lock();
+                if beside {
+                    trial.beside(&of, span);
+                } else if let Some(found) = trial.alone(&of, params.comp_time, span) {
+                    tracing::info!(
+                        "{}: several at once {} (one takes {:.1} ms a frame)",
+                        plugin.name,
+                        if found.pays {
+                            "are faster"
+                        } else {
+                            "are not faster"
+                        },
+                        found.ms
+                    );
+                    learn(Some(found));
+                }
+            }
+        }
+    }
+
+    /// Whether it renders the frames that come next with this one.
     fn renders_ahead(&self, params: &EffectParams<'_>) -> bool {
+        self.can_render_ahead(params)
+            && self.several(params) != Some(false)
+            && !TRIAL.lock().has_other(&self.of(params))
+    }
+
+    /// Whether it may.
+    fn can_render_ahead(&self, params: &EffectParams<'_>) -> bool {
         // Frames rendered ahead carry no other layers.
         // A plug-in on the GPU renders in one runner: each runner would hold
         // a device context of its own (600 MiB under CUDA) for a GPU that is
@@ -2255,9 +2371,20 @@ impl AexEffect {
         let mut window = params.ahead.to_vec();
         window.push(params.comp_time);
         self.plugin.drop_unwanted(&params.effect.path, &window);
+        let several = self.several(params);
+        // Its frames take long enough for another process to matter.
+        let slow = self.plugin.took.load(std::sync::atomic::Ordering::Relaxed) > 1
+            || std::env::var_os(RUNNERS_ENV).is_some();
+        if (slow || several.is_some())
+            && self.can_render_ahead(params)
+            && !self.plugin.ahead.lock().off
+        {
+            TRIAL.lock().frame(&self.of(params), several.is_some());
+        }
         let times = self.ahead_times(params);
-        if self.renders_ahead(params) {
+        if slow && self.renders_ahead(params) {
             let pool = pool_size(self.frame_bytes(params)) - 1;
+            let pool = pool.min(several.map_or(1, |_| usize::MAX));
             self.plugin
                 .start_ahead_runners(pool, || self.warm_up(params, depth));
         }
@@ -2426,12 +2553,14 @@ impl AexEffect {
             let (kept, masks) = (context.kept.id, context.masks.clone());
             let document = (!context.ahead).then_some(params.document);
             let job = std::thread::spawn(move || {
+                let began = Instant::now();
                 let result = runner
                     .render_in_place(seed, at, &job_values, frame, &[], &comp, &context)
                     .map(|()| runner.take_asked())
                     .map_err(|e| e.to_string());
+                let span = (began, Instant::now());
                 let runner = runner.alive().then_some((runner, memory));
-                (runner, result)
+                (runner, result, Some(span))
             });
             self.plugin.ahead.lock().frames.push(AheadFrame {
                 effect: params.effect.path.clone(),
@@ -2470,10 +2599,14 @@ impl AexEffect {
             return Ok(None);
         };
         let f = ahead.frames.swap_remove(i);
-        let (runner, result) = f
+        let (runner, result, span) = f
             .job
             .join()
-            .unwrap_or_else(|_| (None, Err("its thread panicked".into())));
+            .unwrap_or_else(|_| (None, Err("its thread panicked".into()), None));
+        if self.several(params).is_none() {
+            let span = span.filter(|_| result.is_ok());
+            TRIAL.lock().ahead(&self.of(params), span);
+        }
         let expected = Frame {
             output: f.frame.output,
             // (Only a plug-in that can draw a part is told.)
@@ -2870,6 +3003,7 @@ impl AexEffect {
             steps[2] = Instant::now();
             Ok((frames, frame_memory, asked))
         })?;
+        self.note_own(ctx.gpu, params, (steps[1], steps[2]));
         if self.again_with_values(params, &asked) {
             return Err(MORE_VALUES.into());
         }
@@ -4009,8 +4143,9 @@ mod tests {
                 1
             );
             ahead.runners = 3;
-            let job =
-                std::thread::spawn(|| -> Rendered { (Some((stand_in(), None)), Ok(Vec::new())) });
+            let job = std::thread::spawn(|| -> Rendered {
+                (Some((stand_in(), None)), Ok(Vec::new()), None)
+            });
             while !job.is_finished() {
                 std::thread::sleep(Duration::from_millis(5));
             }
