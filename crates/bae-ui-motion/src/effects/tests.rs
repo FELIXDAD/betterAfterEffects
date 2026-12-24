@@ -488,6 +488,9 @@ fn built_in_parameters_sit_at_ae_positions() {
         // and Density; BAE's pins are PuppetPin prims and the mesh settings
         // are parameters 4 and 5.
         ("ADBE FreePin3", 4),
+        // BAE's 3 is the map, which is in the effect's own data in AE and in a .aep
+        // (`MAP_PARAM`); AE's two come before it.
+        ("ADBE PS Arbitrary Map", 3),
         // AE's 2 is the Strokes group; BAE's strokes are PaintStroke prims.
         ("ADBE Paint", 2),
     ];
