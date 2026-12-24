@@ -520,12 +520,13 @@ impl Reader<'_> {
         } else {
             0.0
         };
-        // The old shadings all shine alike, whatever their exponent says; the
-        // programs that write FBX today name it `ShininessExponent`.
-        out.roughness = if m.features.pbr.enabled && pbr.roughness.has_value {
+        // The old shadings (Blender writes no other) all shine alike, whatever
+        // their exponent says; programs of today name it `ShininessExponent`.
+        let new = m.features.pbr.enabled && m.shader_type != ufbx::ShaderType::BlenderPhong;
+        out.roughness = if new && pbr.roughness.has_value {
             (pbr.roughness.value_vec4.x as f32).clamp(0.0, 1.0)
         } else if m.element.props.find_prop("ShininessExponent").is_some() {
-            0.27
+            0.26
         } else {
             0.5
         };
