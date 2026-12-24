@@ -34,6 +34,7 @@ mod fonts;
 mod host;
 mod interactive;
 pub mod jsxbin;
+mod lists;
 mod native;
 mod panel_program;
 mod sessions;
@@ -322,6 +323,7 @@ fn new_state<'a, 'e, 't>(
         effect_defs: None,
         opened: None,
         generation: 0,
+        lists: Default::default(),
         playheads: Default::default(),
         evaluator: bae_anim::Evaluator::new(),
         seen: Default::default(),

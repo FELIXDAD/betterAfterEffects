@@ -1,6 +1,6 @@
 // BAE scripting: the After Effects scripting object model (app, Project, items,
 // layers, properties) over one host function, `__host(method, json) -> json`.
-// Collections are read once per host generation. Every project change is a
+// Collections are read as far as the script asks for them. Every project change is a
 // registered BAE command run in the script's undo step. Indices are 1-based and
 // times are seconds of comp time, as in AE. Written from the public AE scripting
 // guide's object and method names; no Adobe code.
@@ -20,52 +20,117 @@
     if (version !== current) {
       version = current;
       snapshot = {
-        items: new Map(), layers: new Map(), layerRows: new Map(), properties: new Map(),
-        folders: new Map(), itemRows: new Map(), effects: new Map(), effectInfo: new Map(),
-        masks: new Map(), markers: new Map(), aeItems: new Map()
+        items: new Map(), layers: new Map(), properties: new Map(), effects: new Map(),
+        effectInfo: new Map(), masks: new Map(), markers: new Map(), aeItems: new Map()
       };
     }
     return snapshot;
   }
-  function projectItems() {
-    var cache = reads();
-    if (!cache.project) {
-      cache.project = H("items");
-      for (var r = 0; r < cache.project.length; r++) {
-        var row = cache.project[r];
-        cache.itemRows.set(row.path, row);
-        var parent = row.parent || "/";
-        if (!cache.folders.has(parent)) cache.folders.set(parent, []);
-        cache.folders.get(parent).push(row);
-      }
+  // The lists a script counts in: the layers of a comp, the items of the project or
+  // of one of its folders. Of each the members it asked for, until an edit makes a
+  // member another one or changes its name or kind.
+  var listed = -1, lists, FIRST = 4;
+  // Where in each list the script was last, also before the edit.
+  var places = { layers: new Map(), items: new Map() };
+  function known() {
+    var current = __lists();
+    if (listed !== current) {
+      listed = current;
+      lists = { layers: new Map(), items: new Map(), rows: new Map(), next: FIRST };
     }
-    return cache.project;
+    return lists;
   }
-  function folderItems(path) {
-    projectItems();
-    return snapshot.folders.get(path) || [];
+  function listOf(method, of) {
+    var kept = known()[method], list = kept.get(of);
+    if (list) return list;
+    var place = places[method].get(of);
+    if (!place) places[method].set(of, place = { last: 0 });
+    kept.set(of, list = {
+      method: method, of: of, length: -1, rows: [], all: null, names: new Map(), named: 0,
+      told: false, next: FIRST, place: place
+    });
+    return list;
+  }
+  function layersOf(comp) { return listOf("layers", comp); }
+  // The project's items; those in `folder` ("/": in none).
+  function itemsOf(folder) { return listOf("items", folder); }
+  // Keeps what the host said of `list` (a short one it tells whole).
+  function keep(list, told) {
+    var rows = known().rows;
+    list.length = told.length;
+    told.rows.forEach(function (row, i) {
+      row.index = told.at + i + 1;
+      list.rows[told.at + i] = row;
+      rows.set(row.path, row);
+    });
+    if (told.rows.length === told.length) list.all = told.rows;
+    return told.rows;
+  }
+  function ask(list, args) {
+    args.of = list.of;
+    return keep(list, H(list.method, args));
+  }
+  // (With the members it is likely to go on with.)
+  function size(list) {
+    if (list.length < 0) ask(list, { at: list.place.last, count: FIRST });
+    return list.length;
+  }
+  // The member at `i`, from 0. Each time one is missing the host tells twice as many, on in the
+  // direction the script goes: one that goes through them all asks only a few times.
+  function member(list, i) {
+    var row = list.rows[i], place = list.place;
+    if (!row && i >= 0 && i % 1 === 0 && (list.length < 0 || i < list.length)) {
+      var count = list.next, at = i;
+      list.next *= 2;
+      if (i < place.last) {
+        at = Math.max(0, i + 1 - count);
+        count = i + 1 - at;
+      }
+      ask(list, { at: at, count: count });
+      row = list.rows[i];
+    }
+    if (row) place.last = i;
+    else size(list);
+    return row;
+  }
+  function members(list) {
+    if (!list.all) ask(list, { count: 1e9 });
+    return list.all;
+  }
+  // The first layer with that name. A script that looks for many gets them all.
+  function layerNamed(comp, name) {
+    var list = layersOf(comp), names = list.names;
+    if (names.has(name) || list.told) return names.get(name);
+    if (!list.all && (list.length < 0 || list.named++ * 16 < list.length)) {
+      var first = ask(list, { named: name })[0];
+      if (!list.all) return names.set(name, first), first;
+    }
+    list.told = true;
+    members(list).forEach(function (row) { if (!names.has(row.name)) names.set(row.name, row); });
+    return names.get(name);
   }
   function itemInfo(path) {
-    var cache = reads();
-    if (!cache.items.has(path)) {
-      var info = H("item", { path: path });
-      cache.items.set(path, info);
-      if (info.layers) info.layers.forEach(function (row, i) {
-        row.index = i + 1;
-        cache.layerRows.set(row.path, row);
-      });
-    }
-    return cache.items.get(path);
+    var items = reads().items;
+    if (!items.has(path)) items.set(path, H("item", { path: path }));
+    return items.get(path);
   }
   function layerInfo(path) {
     var layers = reads().layers;
     if (!layers.has(path)) layers.set(path, H("layer", { path: path }));
     return layers.get(path);
   }
+  // What the lists say of a layer; with its place.
   function layerRow(path) {
-    var rows = reads().layerRows;
-    if (!rows.has(path)) itemInfo(layerInfo(path).comp);
-    return rows.get(path);
+    var row = known().rows.get(path);
+    if (row) return row;
+    var told = H("layers", { layer: path, count: lists.next });
+    var list = layersOf(told.of);
+    keep(list, told);
+    lists.next *= 2;
+    // (The layer may be elsewhere than its object says: the comp moved.)
+    row = list.rows[told.place];
+    lists.rows.set(path, row);
+    return row;
   }
   function propInfo(p) {
     var props = reads().properties;
@@ -475,14 +540,13 @@
 
   // ---- collections (1-based, like AE) ---------------------------------------
 
-  // `list()` returns the current members; `extra` adds methods.
+  // Of what `list()` returns; `extra` adds methods.
   var collection = function (list, make, extra) {
-    var base = { get length() { return list().length; } };
+    var base = { get length() { return size(list()); } };
     for (var k in extra) Object.defineProperty(base, k, Object.getOwnPropertyDescriptor(extra, k));
     return __lib.indexed(base, function (i) {
-      var items = list();
-      if (i < 1 || i > items.length) return undefined;
-      return make(items[i - 1]);
+      var row = member(list(), i - 1);
+      return row && make(row);
     });
   };
 
@@ -492,13 +556,17 @@
 
   var mkItem = function (path, type) {
     if (path === null || path === undefined) return null;
-    if (!type) type = (reads().itemRows.get(path) || itemInfo(path)).type;
+    if (!type) type = (known().rows.get(path) || itemInfo(path)).type;
     if (type === "comp") return new CompItem(path);
     if (type === "folder") return new FolderItem(path);
     return new FootageItem(path);
   };
 
   function itemFromRow(row) { return mkItem(row.path, row.type); }
+  function itemAt(list, i) {
+    var row = member(list, i - 1);
+    return row && itemFromRow(row);
+  }
 
   // AE hands out one object per item and layer (`app.project.activeItem ===
   // comp`): each class makes one wrapper per path.
@@ -542,20 +610,20 @@
   Item.prototype = {
     constructor: Item,
     _i: function () {
-      if (this._p === "/") return { type: "folder", name: "Root", parent: null, items: folderItems("/") };
+      if (this._p === "/") return { type: "folder", name: "Root", parent: null };
       return itemInfo(this._p);
     },
     get id() { return primId(this); },
     // BAE: the item's or layer's path in the project (`bae.commands.invoke`).
     get primPath() { return this._p; },
-    get name() { return (reads().itemRows.get(this._p) || this._i()).name; },
+    get name() { return (known().rows.get(this._p) || this._i()).name; },
     set name(v) {
       if (this instanceof CompItem) H("setComp", { path: this._p, field: "name", value: String(v) });
       else H("rename", { path: this._p, name: String(v) });
     },
-    get typeName() { return TYPE_NAMES[(reads().itemRows.get(this._p) || this._i()).type]; },
+    get typeName() { return TYPE_NAMES[(known().rows.get(this._p) || this._i()).type]; },
     get parentFolder() {
-      var p = (reads().itemRows.get(this._p) || this._i()).parent;
+      var p = (known().rows.get(this._p) || this._i()).parent;
       return p ? new FolderItem(p) : g.app.project.rootFolder;
     },
     // Moves the item (AE: `item.parentFolder = folder`). The project keeps
@@ -582,7 +650,7 @@
     items: {
       get: function () {
         var self = this;
-        return collection(function () { return folderItems(self._p); }, itemFromRow, {
+        return collection(function () { return itemsOf(self._p); }, itemFromRow, {
           addComp: function (n, w, h, pa, d, fr) {
             return g.app.project.items.addComp(n, w, h, pa, d, fr, self._p === "/" ? null : self._p);
           },
@@ -592,8 +660,8 @@
         });
       },
     },
-    numItems: { get: function () { return this.items.length; } },
-    item: { value: function (i) { return this.items[i]; } },
+    numItems: { get: function () { return size(itemsOf(this._p)); } },
+    item: { value: function (i) { return typeof i === "number" ? itemAt(itemsOf(this._p), i) : this.items[i]; } },
   });
 
   function AVItem(path) { Item.call(this, path); }
@@ -610,8 +678,8 @@
     usedIn: {
       get: function () {
         var item = this._p;
-        return projectItems().filter(function (row) {
-          return row.type === "comp" && itemInfo(row.path).layers.some(function (l) { return layerInfo(l.path).source === item; });
+        return members(itemsOf(null)).filter(function (row) {
+          return row.type === "comp" && members(layersOf(row.path)).some(function (l) { return layerInfo(l.path).source === item; });
         }).map(itemFromRow);
       },
     },
@@ -886,7 +954,7 @@
       get: function () { return H("compTime", { path: this._p }); },
       set: function (v) { H("setComp", { path: this._p, field: "time", value: Number(v) }); },
     },
-    numLayers: { get: function () { return this._i().layers.length; } },
+    numLayers: { get: function () { return size(layersOf(this._p)); } },
     layers: {
       get: function () {
         var comp = this;
@@ -894,7 +962,7 @@
           args.comp = comp._p;
           return mkLayer(H("addLayer", args));
         };
-        return collection(function () { return comp._i().layers; }, layerFromRow, {
+        return collection(function () { return layersOf(comp._p); }, layerFromRow, {
           addSolid: function (color, name, w, h, pa, d) {
             return add({ kind: "solid", color: color, name: name, width: w, height: h, pixelAspect: pa, duration: d });
           },
@@ -923,15 +991,15 @@
           addCamera: function (name, center) { return add({ kind: "camera", name: name, center: center }); },
           addLight: function (name, center) { return add({ kind: "light", name: name, center: center }); },
           add: function (item, d) {
-            var type = (reads().itemRows.get(item._p) || itemInfo(item._p)).type;
+            var type = (known().rows.get(item._p) || itemInfo(item._p)).type;
             return add({ kind: type === "comp" ? "pre_comp" : "footage", source: item._p, duration: d });
           },
           byName: function (n) { return comp.layer(n); },
           precompose: function (indices, name, moveAllAttributes) {
-            var rows = comp._i().layers;
             var layers = indices.map(function (i) {
-              if (!Number.isInteger(i) || !rows[i - 1]) throw new RangeError("invalid layer index");
-              return rows[i - 1].path;
+              var row = Number.isInteger(i) && member(layersOf(comp._p), i - 1);
+              if (!row) throw new RangeError("invalid layer index");
+              return row.path;
             });
             return new CompItem(H("invoke", { id: "layer.precompose", params: {
               layers: layers, name: name, mode: moveAllAttributes === false ? "leave" : "move"
@@ -942,9 +1010,8 @@
     },
     layer: {
       value: function (which) {
-        var rows = this._i().layers;
-        var row = typeof which === "number" ? rows[which - 1] :
-          rows.find(function (r) { return r.name === String(which); });
+        var row = typeof which === "number" ? member(layersOf(this._p), which - 1) :
+          layerNamed(this._p, String(which));
         return row ? layerFromRow(row) : null;
       },
     },
@@ -978,7 +1045,7 @@
     // The top camera there is at the comp's time.
     activeCamera: {
       get: function () {
-        var rows = this._i().layers;
+        var rows = members(layersOf(this._p));
         for (var i = 0; i < rows.length; i++) {
           if (rows[i].kind !== "camera") continue;
           var camera = layerFromRow(rows[i]);
@@ -1988,7 +2055,7 @@
   }
   var mkLayer = function (path, kind) {
     if (path === null || path === undefined) return null;
-    if (kind === undefined) kind = (reads().layerRows.get(path) || layerInfo(path)).kind;
+    if (kind === undefined) kind = (known().rows.get(path) || layerInfo(path)).kind;
     if (kind === "text") return new TextLayer(path);
     if (kind === "shape") return new ShapeLayer(path);
     if (kind === "camera") return new CameraLayer(path);
@@ -2005,7 +2072,7 @@
   Layer.prototype = {
     constructor: Layer,
     _i: function () { return layerInfo(this._p); },
-    get name() { return (reads().layerRows.get(this._p) || this._i()).name; },
+    get name() { return (known().rows.get(this._p) || this._i()).name; },
     set name(v) { H("setLayer", { path: this._p, field: "name", value: String(v) }); },
     get index() { return layerRow(this._p).index; },
     get layerStyle() { return layerStylesGroup(this); },
@@ -2158,11 +2225,11 @@
   function shownAt(layer, t) {
     var i = layer._i();
     if (!(t >= i.inPoint && t < i.outPoint)) return false;
-    return i.solo || !itemInfo(i.comp).layers.some(function (l) { return layerInfo(l.path).solo; });
+    return i.solo || !members(layersOf(i.comp)).some(function (l) { return layerInfo(l.path).solo; });
   }
   function itemHasAudio(item) {
     if (item instanceof FootageItem) return item._i().hasAudio;
-    return item._i().layers.some(function (l) {
+    return members(layersOf(item._p)).some(function (l) {
       var i = layerInfo(l.path);
       return i.audioEnabled && !!i.source && itemHasAudio(mkItem(i.source));
     });
@@ -2363,7 +2430,7 @@
   function Application() {}
   var project = {
     get items() {
-      return collection(projectItems, itemFromRow, {
+      return collection(function () { return itemsOf(null); }, itemFromRow, {
         addComp: function (name, w, h, pa, d, fr, parent) {
           return new CompItem(H("addComp", {
             name: name, width: w, height: h, pixelAspect: pa, duration: d, frameRate: fr, parent: parent || null,
@@ -2374,8 +2441,8 @@
         },
       });
     },
-    get numItems() { return projectItems().length; },
-    item: function (i) { return this.items[i]; },
+    get numItems() { return size(itemsOf(null)); },
+    item: function (i) { return typeof i === "number" ? itemAt(itemsOf(null), i) : this.items[i]; },
     importPlaceholder: function (name, width, height, frameRate, duration) {
       inRange("importPlaceholder", 2, width, 4, 30000);
       inRange("importPlaceholder", 3, height, 4, 30000);

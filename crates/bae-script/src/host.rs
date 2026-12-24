@@ -50,6 +50,8 @@ pub(crate) struct RunState<'a, 'e, 't> {
     pub opened: Option<PrimPath>,
     /// Version of the project and selection visible to this run.
     pub generation: u32,
+    /// The lists of layers and items the script counts in.
+    pub lists: crate::lists::Lists,
     pub playheads: std::collections::BTreeMap<PrimPath, Time>,
     pub evaluator: bae_anim::Evaluator,
     /// The run's changes as evaluators see them.
@@ -65,7 +67,29 @@ pub(crate) struct RunState<'a, 'e, 't> {
     pub file: Option<String>,
 }
 
+/// What the script keeps of the project until it changes.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Versions {
+    /// Of the project and the selection.
+    pub project: u32,
+    /// Of the lists ([`crate::lists::Lists::version`]).
+    pub lists: u32,
+}
+
 impl RunState<'_, '_, '_> {
+    pub fn versions(&self) -> Versions {
+        Versions {
+            project: self.generation,
+            lists: self.lists.version,
+        }
+    }
+
+    /// Goes on after a pause in which anything may have changed.
+    pub fn resume(&mut self, before: Versions) {
+        self.generation = before.project.wrapping_add(1);
+        self.lists.version = before.lists.wrapping_add(1);
+    }
+
     /// How long the run may take; `None`: until the user stops it.
     pub fn limit(&self) -> Option<std::time::Duration> {
         let told = self.env.time_limit;
@@ -177,7 +201,7 @@ fn prim_ref(view: &PrimView<'_>, attr: &str) -> Json {
         .map_or(Json::Null, |p| json!(p.as_str()))
 }
 
-fn view<'s>(stage: &'s Stage, path: &PrimPath) -> Result<PrimView<'s>, String> {
+pub(crate) fn view<'s>(stage: &'s Stage, path: &PrimPath) -> Result<PrimView<'s>, String> {
     stage
         .prim(path)
         .ok_or_else(|| format!("{path} does not exist (it may have been deleted)"))
@@ -185,7 +209,7 @@ fn view<'s>(stage: &'s Stage, path: &PrimPath) -> Result<PrimView<'s>, String> {
 
 /// Project panel item type (`comp`, `folder`, `footage`), `None` for everything
 /// else (layers, effects, the folders inside comps and layers).
-fn item_type(stage: &Stage, path: &PrimPath) -> Option<&'static str> {
+pub(crate) fn item_type(stage: &Stage, path: &PrimPath) -> Option<&'static str> {
     let ty = item_kind(&stage.prim(path)?)?;
     let mut up = path.parent();
     while let Some(p) = up {
@@ -200,7 +224,7 @@ fn item_type(stage: &Stage, path: &PrimPath) -> Option<&'static str> {
     Some(ty)
 }
 
-fn item_kind(v: &PrimView<'_>) -> Option<&'static str> {
+pub(crate) fn item_kind(v: &PrimView<'_>) -> Option<&'static str> {
     if v.is_a(&PrimType::COMP) {
         Some("comp")
     } else if v.is_a(&PrimType::FOLDER) {
@@ -214,44 +238,14 @@ fn item_kind(v: &PrimView<'_>) -> Option<&'static str> {
 
 /// The top-level folders the model keeps comps and footage in: no project
 /// items (the Project panel shows their contents at the top level).
-fn is_container(path: &PrimPath) -> bool {
+pub(crate) fn is_container(path: &PrimPath) -> bool {
     path.parent().is_some_and(|p| p.is_root()) && matches!(path.name(), "comps" | "assets")
 }
 
-fn items(stage: &Stage) -> Vec<Json> {
-    let mut rows = Vec::new();
-    let mut stack: Vec<_> = stage
-        .children(&PrimPath::root())
-        .into_iter()
-        .rev()
-        .map(|p| (p, None::<PrimPath>))
-        .collect();
-    while let Some((path, parent)) = stack.pop() {
-        let Some(v) = stage.prim(&path) else { continue };
-        let kind = item_kind(&v);
-        let container = is_container(&path);
-        if let Some(kind) = kind.filter(|_| !container) {
-            rows.push(json!({ "path": path, "type": kind, "name": query::display_name(&v), "parent": parent }));
-        }
-        if kind == Some("comp") || v.is_a(&PrimType::LAYER) {
-            continue;
-        }
-        let folder = (kind == Some("folder") && !container).then_some(&path);
-        stack.extend(
-            stage
-                .children(&path)
-                .into_iter()
-                .rev()
-                .map(|p| (p, folder.cloned())),
-        );
-    }
-    rows
-}
-
-fn parent_folder(stage: &Stage, path: &PrimPath) -> Json {
+/// The folder of the project `path` is right in, if it is in one.
+pub(crate) fn parent_folder(stage: &Stage, path: &PrimPath) -> Option<PrimPath> {
     path.parent()
         .filter(|p| item_type(stage, p) == Some("folder") && !is_container(p))
-        .map_or(Json::Null, |p| json!(p.as_str()))
 }
 
 fn item(stage: &Stage, path: &PrimPath) -> R {
@@ -271,10 +265,6 @@ fn item(stage: &Stage, path: &PrimPath) -> R {
     match ty {
         "comp" => {
             let c = query::comp_info(stage, path).ok_or("not a comp")?;
-            let layers: Vec<_> = query::comp_layers(stage, path).into_iter().map(|p| {
-                json!({ "path": p, "kind": query::layer_kind(stage, &p),
-                    "name": query::display_name(&stage.prim(&p).expect("comp_layers returned a layer")) })
-            }).collect();
             let o = json!({
                 "width": c.width,
                 "height": c.height,
@@ -286,7 +276,6 @@ fn item(stage: &Stage, path: &PrimPath) -> R {
                 "workAreaDuration": secs(c.work_area.end - c.work_area.start),
                 "displayStartTime": secs(c.display_start),
                 "bgColor": [c.bg_color[0], c.bg_color[1], c.bg_color[2]],
-                "layers": layers,
             });
             merge(&mut out, o);
             let at = |a: &str| query::static_value(&v, a);
@@ -1469,7 +1458,7 @@ pub(crate) struct Seen {
 /// Identifies the run, kept in its transaction: a layer stack edit drops it
 /// (that edit changes the project without changes), and the run counts as a
 /// new one whose evaluators start over.
-struct RunMark(u64);
+pub(crate) struct RunMark(pub(crate) u64);
 
 impl Default for RunMark {
     fn default() -> Self {
@@ -1604,6 +1593,14 @@ fn prim_id(stage: &Stage, path: &PrimPath) -> u64 {
     stage.persistent_id(path) as u64
 }
 
+fn asked(args: &Json) -> crate::lists::Asked {
+    let number = |key: &str| args[key].as_u64().map_or(0, |n| n as usize);
+    crate::lists::Asked {
+        at: number("at"),
+        count: number("count"),
+    }
+}
+
 /// The effective track matte of a layer (`track_matte_layer`, else the layer
 /// above), when its type is not `none`.
 fn matte_of(stage: &Stage, layers: &[PrimPath], layer: &PrimPath) -> Option<PrimPath> {
@@ -1624,6 +1621,12 @@ fn matte_of(stage: &Stage, layers: &[PrimPath], layer: &PrimPath) -> Option<Prim
 
 /// Answers one `__host(method, args)` call.
 pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
+    let out = answer(s, method, args);
+    s.lists.follow(s.tx);
+    out
+}
+
+fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
     let forwarded = forward_moves(s, args);
     let args = forwarded.as_ref().unwrap_or(args);
     if s.access == crate::ProjectAccess::None
@@ -1785,7 +1788,30 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             s.undo.depth = s.undo.depth.saturating_sub(1);
             Ok(Json::Null)
         }
-        "items" => Ok(Json::Array(items(s.stage()))),
+        #[cfg(test)]
+        "allAnew" => Ok(crate::lists::tests::all_anew(s.stage())),
+        #[cfg(test)]
+        "pathNow" => Ok(args["path"].clone()),
+        // The members from `at` on of a list the script counts in ([`crate::lists`]).
+        "items" => {
+            let folder = args["of"].is_string().then(|| path(args, "of"));
+            let (folder, asked) = (folder.transpose()?, asked(args));
+            s.lists.follow(s.tx);
+            Ok(s.lists.items(s.tx.stage(), folder.as_ref(), &asked))
+        }
+        "layers" => {
+            let asked = asked(args);
+            s.lists.follow(s.tx);
+            let stage = s.tx.stage();
+            if args["layer"].is_string() {
+                return s.lists.layers_from(stage, &path(args, "layer")?, asked.count);
+            }
+            let comp = path(args, "of")?;
+            match args["named"].as_str() {
+                Some(name) => s.lists.layer_named(stage, &comp, name),
+                None => s.lists.layers(stage, &comp, &asked),
+            }
+        }
         "item" => item(s.stage(), &path(args, "path")?),
         "primId" => Ok(json!(prim_id(s.stage(), &path(args, "path")?))),
         "primById" => {

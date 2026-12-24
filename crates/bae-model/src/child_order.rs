@@ -40,6 +40,11 @@ impl Orders {
             .collect()
     }
 
+    /// Whether the children of `parent` have another order than their own.
+    pub(crate) fn has(&self, parent: &PrimPath) -> bool {
+        self.0.contains_key(parent)
+    }
+
     pub(crate) fn compose(&self, parent: &PrimPath, paths: &mut [PrimPath]) {
         if let Some(order) = self.0.get(parent) {
             arrange(paths, order);
