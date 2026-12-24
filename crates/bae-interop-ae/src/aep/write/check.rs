@@ -160,6 +160,10 @@ fn no_value_of_aes(mn: &str, def: Option<&EffectDef>, k: &str, a: &AttrSpec) -> 
     if mn == crate::aep::puppet::EFFECT && matches!(id, "0006" | "0007") {
         return false;
     }
+    // Maps that go into the effect's own data.
+    if param_id(k).is_some_and(|id| crate::aep::arbitrary_map::is_own(mn, id)) {
+        return !a.keyframes.is_empty() || !matches!(a.value, None | Some(Value::FloatList(_)));
+    }
     let mut values = a.value.iter().chain(a.keyframes.values().map(|k| &k.value));
     match values.clone().next() {
         None => false,

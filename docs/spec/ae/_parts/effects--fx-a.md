@@ -1169,12 +1169,13 @@ These effects are needed so AE projects open and render, but are rarely used in 
 - **Exact semantics:** matchName `ADBE PS Arbitrary Map`; 8 bpc in the match-name table (help says 8 and 16 bpc); GPU —; expands bounds: no.
   | # | Parameter (中文) | Type | Default | Range | Units | Notes |
   |---|---|---|---|---|---|---|
-  | — | Options… (选项) | button | — | — | — | Loads an .amp file into arbitrary data (256-entry tables for master/R/G/B/A). |
-  | 1 | Phase (相位) | float slider | 0 | UNVERIFIED | — | Shifts the map horizontally, cyclically. |
-  | 2 | Apply Phase Map To Alpha (将相位图应用到 Alpha) | checkbox | off | — | — | Uses the map's alpha table, else identity. |
+  | — | Options… (选项) | button | — | — | — | Loads a Photoshop map (.amp) or curve (.acv) file into the effect's own data: five tables of 256 bytes, for all three colours, red, green, blue, alpha. |
+  | 1 | Phase (相位) | angle | 0 | any | degrees | Added to every level before its map. |
+  | 2 | Apply Phase Map To Alpha (应用相位映射到 Alpha 通道) | checkbox | off | — | — | Whether the phase turns alpha too; alpha's own map always applies. |
   ```
-  idx = fract(v + phase / 256 (UNVERIFIED unit)) * 255
-  out = table_ch[idx]   (default table: identity)
+  t(v) = trunc(v + Phase * 256 / 360) mod 256      // v = 0..255, cut off towards zero: measured with every level, AE 26.2.1
+  R' = all[red[t(R)]] ; G' = all[green[t(G)]] ; B' = all[blue[t(B)]]
+  A' = alpha[checked ? t(A) : A]                   // straight colour; 8 bits per channel at every depth
   ```
 - **Priority:** P2 — compatibility only; AE says use Curves for new work.
 - **Owner:** bae-effects (+ bae-media)

@@ -9,7 +9,9 @@
 //! defaults. Like AE, only the parameters that are set get a stream (and
 //! the group and button rows, always); AE takes the others' defaults.
 
-use super::super::{Fields, lumetri, mesh_warp, old_text, paint, profiles, puppet, shown};
+use super::super::{
+    Fields, arbitrary_map, lumetri, mesh_warp, old_text, paint, profiles, puppet, shown,
+};
 use super::ae_params::{AE_PARAMS, KINDS};
 use super::definitions::{Definition, Definitions};
 use super::streams::mask_id;
@@ -297,6 +299,7 @@ pub(super) fn plan<'a>(
         .attrs
         .iter()
         .filter_map(|(k, a)| Some((param_id(k)?, a)))
+        .filter(|(id, _)| !arbitrary_map::is_own(mn, *id))
         .collect();
     let mut out = Vec::new();
     if mn == puppet::EFFECT {
@@ -973,10 +976,11 @@ impl Chunks {
         props.subgroup(builtin, compositing);
         stream.list(b"parT", part.map_or(table, |p| Chunks(p.to_vec())));
         stream.list(b"tdgp", props.end());
+        let state = arbitrary_map::data(mn, &effect.spec.attrs).or(state);
         match value(effect, bae_model::effect::STATE_ATTR) {
             Some(Value::Bytes(kept)) => stream.leaf(b"sdat", state.as_ref().unwrap_or(kept)),
             _ => {
-                if let Some(state) = defs.new_state(mn) {
+                if let Some(state) = state.or_else(|| defs.new_state(mn)) {
                     stream.leaf(b"sdat", &state);
                 }
             }

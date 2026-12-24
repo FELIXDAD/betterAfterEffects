@@ -39,6 +39,7 @@ pub use write::{
     EffectDefs, NotWritable, Unwritable, encode, encode_edits, missing_ae_params, unwritable,
     with_ids, without_unwritable,
 };
+pub(crate) mod arbitrary_map;
 mod color;
 mod ffx;
 mod font_records;

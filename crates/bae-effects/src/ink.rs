@@ -11,7 +11,7 @@ use bae_render::effect::{Colors, LayerDependency, MaskSelect, Range, Transparenc
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError};
 
 use crate::categories::distort;
-use crate::effects::color::levels;
+use crate::effects::color::{arbitrary_map, levels};
 use crate::params::Params;
 
 /// Effects that leave transparent pixels transparent and read no further than
@@ -364,6 +364,7 @@ const BY_CONTROLS: &[&str] = &[
     "ADBE Invert",
     "ADBE Matte Choker",
     "ADBE Minimax",
+    "ADBE PS Arbitrary Map",
     "ADBE Shift Channels",
     "ADBE Simple Choker",
     "CC Threshold",
@@ -393,6 +394,7 @@ fn transparency(def: &EffectDef, params: &EffectParams<'_>) -> Transparency {
         "ADBE Minimax" if matches!(p.popup(3), 2 | 6) => {
             (p.popup(3) == 6, !matches!(p.popup(1), 2 | 4))
         }
+        "ADBE PS Arbitrary Map" => arbitrary_map::keeps(&p),
         // Red, Green, Blue and Alpha From.
         "ADBE Shift Channels" => {
             let from = [2, 3, 4, 1].map(|id| p.popup(id));

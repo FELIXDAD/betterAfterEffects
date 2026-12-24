@@ -747,6 +747,7 @@ impl Importer<'_> {
             }
         }
         if let Some(m) = &effect {
+            crate::aep::arbitrary_map::show(m, &mut attrs);
             self.report.counts.effects += 1;
             if def.is_none() && bae_model::effect::left_out(m).is_none() {
                 self.report.add(
