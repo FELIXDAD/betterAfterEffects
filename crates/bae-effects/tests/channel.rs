@@ -14,11 +14,12 @@ fn channel_aliases_preserve_alpha_and_share_blend_operations() {
         vec![(2, Value::Int(3)), (6, Value::Int(1))],
     );
     assert_eq!(swap.get(1, 1), [0.375, 0.25, 0.125, 0.5]);
+    // Arithmetic counts in 255ths, at every depth: 64 + 51 at an alpha of 128.
     let gain = render(
         "ADBE Arithmetic",
         vec![(1, Value::Int(4)), (2, Value::Float(51.))],
     );
-    assert!((gain.get(1, 1)[0] - 0.225).abs() < 0.00001);
+    assert!((gain.get(1, 1)[0] - 115. / 255. * 128. / 255.).abs() < 0.00001);
     let opaque = render("ADBE Solid Composite", vec![]);
     assert_eq!(opaque.get(1, 1), [0.625, 0.75, 0.875, 1.]);
 }
@@ -77,5 +78,37 @@ fn input_region_matches_the_sampling_operation() {
             expected,
             "{name}"
         );
+    }
+}
+
+/// Without Clip HDR Results, a colour goes past white in 32 bpc (AE 26.2.1; at alphas under a
+/// tenth its PNG has no room for that, so it is not among the pictures of `tests/ae`).
+#[test]
+fn removing_a_matte_goes_past_white_in_32_bpc() {
+    let Some(gpu) = context() else { return };
+    let r = IRect::from_size(2, 1);
+    let colors = [[230., 172., 249., 114.], [43., 211., 144., 99.]].map(|c| c.map(|v| v / 255.));
+    let input = Pixels::new(r, |x, _| {
+        let [r, g, b, a] = colors[x as usize];
+        [r * a, g * a, b * a, a]
+    });
+    let params = vec![
+        (1, Value::Color([1., 0.6, 0.1, 1.])),
+        (2, Value::Bool(false)),
+    ];
+    let fx = builtin("ADBE Remove Color Matting");
+    let out = run(&gpu, F32, fx, params, &input, r, 1.);
+    for (x, want) in [[89., 87.4, 234.9, 114.], [0., 117.4, 128.4, 99.]]
+        .into_iter()
+        .enumerate()
+    {
+        let got = out.get(x as i32, 0).map(|v| 255. * v);
+        for i in 0..4 {
+            // (Nor has it for a colour below black.)
+            assert!(
+                (got[i].max(0.) - want[i]).abs() < 0.2,
+                "{got:?}, AE {want:?}"
+            );
+        }
     }
 }

@@ -7,7 +7,7 @@
 - AE 的列表：在 AE 26.2 里用脚本读 `app.effects`，去掉没有类别的条目（那些是动画预设）和隐藏的 `_Obsolete` 类别。
 - 清单共 303 行：AE 效果菜单里的 299 个，加上菜单里不列、旧工程会用到的 4 个（CC PS Classic、CC PS LE Classic、CC Time Blend、CC Time Blend FX）。状态按每一行写的算：写明一致，或者写出来的最大差都不超过 2，记为一致。
 - BAE 的列表：`bae_effects::catalog()`。
-- 对照数字来自 `crates/bae-effects/tests/ae` 的 AE 参考图（923 张）。每个用例记录允许的最大差和平均差（8 位色阶），表里取该效果所有用例中最大的。最大差不超过 2 记为一致。
+- 对照数字来自 `crates/bae-effects/tests/ae` 的 AE 参考图（1270 张）。每个用例记录允许的最大差和平均差（8 位色阶），表里取该效果所有用例中最大的。最大差不超过 2 记为一致。
 - CC 开头的效果（2026-12-22）：同一个 `.aep`，每个效果两组参数（默认、改过前三个数值），480×270，第 1 秒，AE 用软件渲染，和 BAE 自带的、BAE 走 AE 插件的各比一次；表里取两组中差得多的。底图本身就差 0.85，所以平均差在 1 左右就是一致。毫秒数是画面每帧都在变时、1080p、默认参数、两个插件进程同时算的平均值，量的时候机器在忙别的，插件的偏大。
 - Cryptomatte、EXtractoR 用另一套对照：样例 EXR，在 AE 工程里用脚本改写选择记录，AE 和 BAE（打开同一个 .aep 后渲染）各出 16 位图，见文末。
 
@@ -15,9 +15,9 @@
 
 | 状态 | 个数 |
 |---|---:|
-| 和 AE 对照过，一致（最大差 ≤ 2） | 74 |
-| 和 AE 对照过，还有偏差，或者是随机的、只能比统计 | 142 |
-| 有实现，没对照过 | 83 |
+| 和 AE 对照过，一致（最大差 ≤ 2） | 80 |
+| 和 AE 对照过，还有偏差，或者是随机的、只能比统计 | 143 |
+| 有实现，没对照过 | 76 |
 | BAE 没有 | 4 |
 
 ## 修复顺序
@@ -139,16 +139,16 @@ BAE 没有的 4 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 
 | 效果 | matchName | BAE 实现 | 状态 |
 |---|---|---|---|
-| Arithmetic | `ADBE Arithmetic` | Rust | 有实现，没对照 |
-| Blend | `ADBE Blend` | Rust | 有实现，没对照 |
-| CC Composite | `CS Composite` | Rust | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
-| Calculations | `ADBE Calculations` | Rust | 有实现，没对照 |
-| Channel Combiner | `ADBE Channel Combiner` | Rust | 有实现，没对照 |
-| Compound Arithmetic | `ADBE Compound Arithmetic` | Rust | 有实现，没对照 |
+| Arithmetic | `ADBE Arithmetic` | Rust | 有对照 20 组（13 种运算、剪切开关、8/16/32 bpc），最大差 1 / 平均差 0.10（一致）。AE 在哪种位深下都按 0–255 的整数算；“最小值”留大的，“最大值”留小的 |
+| Blend | `ADBE Blend` | Rust | 有对照 16 组（5 种模式、图层大小不同、8/16/32 bpc），最大差 1 / 平均差 0.42（一致）。透明度总是取另一个图层的；没选图层时什么也没有 |
+| CC Composite | `CS Composite` | Rust | 有对照 52 组（35 种模式、仅 RGB、大小不同、8/32 bpc），每组 512 对颜色，最大差 3 / 平均差 0.78，只有“Saturation”有 5 对颜色差 3–9。它的 Linear Light 画出来是 Linear Dodge；改透明度的六种模式不理会 RGB Only |
+| Calculations | `ADBE Calculations` | Rust | 有对照 60 组（29 种混合模式、6 种通道、反转、保持透明度、大小不同、8/16/32 bpc），每组 512 对颜色，最大差 3 / 平均差 0.79，只有“饱和度”有 5 对颜色差 3–9 |
+| Channel Combiner | `ADBE Channel Combiner` | Rust | 有对照 39 组（17 种来源、13 种目标、反转、纯色 Alpha、第二个图层、8/16/32 bpc），最大差 1 / 平均差 0.24（一致）。YUV 是视频范围的（亮度 16–235，颜色 16–239）；第二个图层总是拉伸到一样大 |
+| Compound Arithmetic | `ADBE Compound Arithmetic` | Rust | 有对照 40 组（15 种运算、三种溢出、三种通道、混合、大小不同、8/16/32 bpc），最大差 2 / 平均差 0.54（一致）。AE 在哪种位深下都按 0–255 的整数算；“叠加”和“强光”互换；“变亮”“变暗”挑整个像素；不拉伸时第二个图层从左上角对齐 |
 | Invert | `ADBE Invert` | 声明式（逐像素） | 有对照 11 组，最大差 2 / 平均差 0.85（一致） |
 | Minimax | `ADBE Minimax` | Rust | 有对照 3 组，最大差 2 / 平均差 0.50（一致） |
-| Remove Color Matting | `ADBE Remove Color Matting` | 声明式（逐像素） | 有实现，没对照 |
-| Set Channels | `ADBE Set Channels` | Rust | 有实现，没对照 |
+| Remove Color Matting | `ADBE Remove Color Matting` | 声明式（逐像素） | 有对照 8 组（三种背景颜色、剪切开关、8/16/32 bpc），最大差 1 / 平均差 0.15（一致） |
+| Set Channels | `ADBE Set Channels` | Rust | 有对照 19 组（10 种来源、四个图层混用、大小不同、8/16/32 bpc），最大差 1 / 平均差 0.25（一致） |
 | Set Matte | `ADBE Set Matte3` | Rust | 有对照 5 组，最大差 2 / 平均差 0.50（一致） |
 | Shift Channels | `ADBE Shift Channels` | 声明式（逐像素） | 有对照 3 组，最大差 2 / 平均差 0.50（一致） |
 | Solid Composite | `ADBE Solid Composite` | 声明式（逐像素） | 有对照 8 组，最大差 5 / 平均差 0.97（一致）。12-23 照 AE 26.2.1 实测改：相加、颜色减淡、颜色加深、差值、色相、饱和度、颜色、明度八种模式，两个不透明度各取五组值 |

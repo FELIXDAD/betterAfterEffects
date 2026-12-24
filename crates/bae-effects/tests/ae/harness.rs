@@ -170,12 +170,21 @@ fn parse_rows(rows: &[serde_json::Value]) -> Vec<Case> {
         .collect()
 }
 
+/// The size of an input: `SIZE`, or a layer of another one ("…-small").
+pub fn input_size(name: &str) -> [u32; 2] {
+    if name.ends_with("-small") {
+        [96, 48]
+    } else {
+        SIZE
+    }
+}
+
 /// Straight RGBA8 input images, generated (no binary files in the repository).
 pub fn input(name: &str) -> Vec<[u8; 4]> {
     let pixel = probes()
         .find(|(id, _)| *id == name)
         .map_or(soft as Pixel, |(_, pixel)| pixel);
-    let [w, h] = SIZE;
+    let [w, h] = input_size(name);
     let mut out = Vec::with_capacity((w * h) as usize);
     for y in 0..h {
         for x in 0..w {
@@ -311,7 +320,7 @@ fn image(gpu: &GpuContext, [w, h]: [u32; 2], pixels: &[[u8; 4]], straight: bool)
 }
 
 pub fn render_pixels(gpu: &Arc<GpuContext>, case: &Case, pixels: &[[u8; 4]]) -> Vec<[u8; 4]> {
-    render_with_maps(gpu, case, pixels, |probe| (SIZE, input(probe)))
+    render_with_maps(gpu, case, pixels, |probe| (input_size(probe), input(probe)))
 }
 
 pub fn render_with_maps(
@@ -527,8 +536,12 @@ pub fn diff(a: &[[u8; 4]], b: &[[u8; 4]]) -> (u8, f64, usize, usize) {
 }
 
 pub fn write_png(path: &std::path::Path, px: &[[u8; 4]]) {
+    write_image(path, SIZE, px);
+}
+
+pub fn write_image(path: &std::path::Path, [w, h]: [u32; 2], px: &[[u8; 4]]) {
     let file = std::fs::File::create(path).unwrap();
-    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), SIZE[0], SIZE[1]);
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);
     let mut writer = enc.write_header().unwrap();
