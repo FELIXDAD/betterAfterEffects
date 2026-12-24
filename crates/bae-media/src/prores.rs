@@ -743,58 +743,35 @@ fn halve(
             band.write(64 * mb_x, y, &row[..columns * 8]);
             continue;
         }
-        let wide = 2 * wide;
-        let mut two = [[0_u8; WIDEST * 8]; 2];
-        for (i, whole) in two.iter_mut().enumerate() {
-            let y = 2 * y + i;
-            let values = &alpha[y * wide..][..wide];
-            let mut alpha = [0; WIDEST];
-            alpha[..wide].copy_from_slice(values);
-            let (u, v) = (row_of(cb, y, wide), row_of(cr, y, wide));
-            colors.convert(&luma[y * wide..][..wide], &u, &v, &alpha, whole);
+        let mut sums = [[0.0; WIDEST]; 4];
+        for y in [2 * y, 2 * y + 1] {
+            let of = |plane: &'_ [f32]| -> [f32; WIDEST] { row_of(plane, y, 2 * wide) };
+            let alpha = &alpha[2 * wide * y..][..2 * wide];
+            colors.weigh(&of(luma), &of(cb), &of(cr), alpha, &mut sums);
         }
-        let pairs = two[0]
-            .as_chunks::<16>()
-            .0
-            .iter()
-            .zip(two[1].as_chunks::<16>().0);
-        for ((out, &mean), (upper, lower)) in row
-            .as_chunks_mut::<8>()
-            .0
-            .iter_mut()
-            .zip(&means[y])
-            .zip(pairs)
-        {
-            *out = by_alpha(upper, lower, mean);
-        }
+        mix(&sums, &means[y], &mut row);
         band.write(64 * mb_x, y, &row[..columns * 8]);
     }
     Ok(())
 }
 
-/// The mean colour of two pixels and the two below, by their alpha; `alpha` is the mean
-/// of that.
+/// Colours by their alpha and that, summed over two rows ([`Colors::weigh`]), as one
+/// pixel for each two columns; `means` is their alpha.
 #[inline(always)]
-fn by_alpha(upper: &[u8; 16], lower: &[u8; 16], alpha: u16) -> [u8; 8] {
-    let mut sums = [0.0_f32; 4];
-    for pixel in [upper, lower]
-        .into_iter()
-        .flat_map(|row| row.as_chunks::<8>().0)
-    {
-        let [r, g, b, a] = u64_channels(u64::from_ne_bytes(*pixel));
-        for (sum, c) in sums.iter_mut().zip([r * a, g * a, b * a, a]) {
-            *sum += c;
-        }
+fn mix(sums: &[[f32; WIDEST]; 4], means: &[u16; WIDEST], out: &mut [u8; WIDEST * 8]) {
+    let [r, g, b, a] = sums.each_ref().map(|sums| sums.as_chunks::<2>().0);
+    let colours = r.iter().zip(g).zip(b).zip(a).zip(means);
+    for (out, ((((r, g), b), a), &mean)) in out.as_chunks_mut::<8>().0.iter_mut().zip(colours) {
+        let all = 1.0 / (a[0] + a[1]).max(1.0);
+        let whole = |c: &[f32; 2]| {
+            let value = (c[0] + c[1]) * all + 0.5;
+            // SAFETY: a mean of values up to 65535: positive, finite and far below what
+            // an `i32` holds.
+            unsafe { value.to_int_unchecked::<i32>() as u32 as u64 }
+        };
+        let pixel = whole(r) | whole(g) << 16 | whole(b) << 32 | u64::from(mean) << 48;
+        *out = pixel.to_le_bytes();
     }
-    let [r, g, b, a] = sums;
-    let whole = |sum: f32| (sum / a.max(1.0) + 0.5) as u16 as u64;
-    let pixel = whole(r) | whole(g) << 16 | whole(b) << 32 | u64::from(alpha) << 48;
-    pixel.to_ne_bytes()
-}
-
-#[inline(always)]
-fn u64_channels(pixel: u64) -> [f32; 4] {
-    std::array::from_fn(|i| f32::from((pixel >> (16 * i)) as u16))
 }
 
 /// Reconstructed samples as 16-bit code values, (v + 256) / 512 of 65536.
@@ -836,6 +813,28 @@ impl Colors {
             red,
             green: [kb * blue / kg, kr * red / kg],
             blue,
+        }
+    }
+
+    /// Adds the colours of a row, each times its alpha, and the alpha to `sums`.
+    #[inline(always)]
+    fn weigh(
+        &self,
+        y: &[f32; WIDEST],
+        u: &[f32; WIDEST],
+        v: &[f32; WIDEST],
+        alpha: &[u16],
+        sums: &mut [[f32; WIDEST]; 4],
+    ) {
+        let [red, green, blue, all] = sums;
+        for (x, &a) in alpha.iter().enumerate().take(WIDEST) {
+            let a = f32::from(a);
+            let y = y[x] * LUMA_GAIN + self.offset;
+            let seen = |value: f32| value.clamp(0.0, 65535.0) * a;
+            red[x] += seen(y + v[x] * self.red);
+            green[x] += seen(y - u[x] * self.green[0] - v[x] * self.green[1]);
+            blue[x] += seen(y + u[x] * self.blue);
+            all[x] += a;
         }
     }
 
