@@ -129,8 +129,8 @@ struct OpenFile {
     sessions: Mutex<Vec<Arc<Session>>>,
     /// The probed source, before any decoder surfaces have been allocated.
     unopened: Mutex<Option<Box<dyn MediaSource>>>,
-    /// Deliveries recently requested by different layers of this movie.
-    variants: Mutex<Vec<FrameRequest>>,
+    /// Deliveries recently requested by different layers of this movie, and when.
+    variants: Mutex<Vec<(FrameRequest, Instant)>>,
     /// After its last frame the first one is shown ([`MediaLibrary::looped`]).
     looped: AtomicBool,
 }
@@ -191,7 +191,7 @@ impl OpenFile {
             return;
         }
         let mut variants = self.variants.lock();
-        variants.retain(|r| {
+        variants.retain(|(r, _)| {
             r.index.abs_diff(request.index) > READ_AHEAD_FRAMES
                 || FrameRequest {
                     index: request.index,
@@ -200,18 +200,23 @@ impl OpenFile {
         });
         // Per-file metadata only. A movie can be shared by many viewers.
         variants.truncate(7);
-        variants.insert(0, request);
+        variants.insert(0, (request, Instant::now()));
     }
 
     /// Leave the decoder's native picture available until each nearby layer
     /// can recover its requested size and alpha interpretation from the LRU.
-    /// This gate applies only to speculative advancement, never to a demand.
+    /// This gate applies only to speculative advancement, never to a demand, and
+    /// not for a size nobody asks for any more: a viewer at rest near the first
+    /// frames held up another one that starts to play there.
     fn can_read_past(&self, index: i64, cache: &FrameCache) -> bool {
         self.variants
             .lock()
             .iter()
-            .filter(|r| self.step(r.index, index).unsigned_abs() <= READ_AHEAD_FRAMES)
-            .all(|r| cache.contains(&FrameKey::new(self.id, &FrameRequest { index, ..*r })))
+            .filter(|(r, asked)| {
+                asked.elapsed() < RESTED
+                    && self.step(r.index, index).unsigned_abs() <= READ_AHEAD_FRAMES
+            })
+            .all(|(r, _)| cache.contains(&FrameKey::new(self.id, &FrameRequest { index, ..*r })))
     }
 }
 
@@ -504,6 +509,7 @@ impl FrameJob {
                 &self.source.options,
                 self.file.clone(),
                 self.request,
+                false,
                 &self.gpu,
             )?;
         }
@@ -1801,7 +1807,25 @@ impl MediaLibrary {
         self.whoever_interrupts(
             path,
             options,
-            || self.shared_frame_at_ahead(path, options, request, time, gpu),
+            || self.shared_frame_at_ahead(path, options, request, time, false, gpu),
+            |source| shown_at(source, request, time, gpu),
+        )
+    }
+
+    /// [`Self::frame_at_ahead`] of a frame that plays, which one frame alone
+    /// does not show: the next ones are decoded from the first one on.
+    pub fn frame_playing(
+        &self,
+        path: &Path,
+        options: &OpenOptions,
+        request: &FrameRequest,
+        time: Time,
+        gpu: &Arc<MediaGpu>,
+    ) -> Result<GpuFrame, MediaError> {
+        self.whoever_interrupts(
+            path,
+            options,
+            || self.shared_frame_at_ahead(path, options, request, time, true, gpu),
             |source| shown_at(source, request, time, gpu),
         )
     }
@@ -1812,6 +1836,7 @@ impl MediaLibrary {
         options: &OpenOptions,
         request: &FrameRequest,
         time: Time,
+        plays: bool,
         gpu: &Arc<MediaGpu>,
     ) -> Result<GpuFrame, MediaError> {
         let file = self.file(path, options)?;
@@ -1825,7 +1850,7 @@ impl MediaLibrary {
         {
             crate::timing::waited(started.elapsed());
         }
-        self.decode_playback(path, options, file, request, gpu)
+        self.decode_playback(path, options, file, request, plays, gpu)
     }
 
     fn decode_playback(
@@ -1834,6 +1859,7 @@ impl MediaLibrary {
         options: &OpenOptions,
         file: Arc<OpenFile>,
         request: FrameRequest,
+        plays: bool,
         gpu: &Arc<MediaGpu>,
     ) -> Result<GpuFrame, MediaError> {
         let index = request.index;
@@ -1869,8 +1895,22 @@ impl MediaLibrary {
         // clock (the decoder reads on through those).
         let forward =
             asked != NOT_ASKED && (1..=READ_AHEAD_SKIP).contains(&file.step(asked, index));
-        if forward
-            && file.info.kind == MediaKind::Movie
+        if forward || plays {
+            self.read_on(session, file, request, gpu);
+        }
+        Ok(frame)
+    }
+
+    /// Decodes the frames after `request` in the background, one job for each
+    /// decoder.
+    fn read_on(
+        &self,
+        session: Arc<Session>,
+        file: Arc<OpenFile>,
+        request: FrameRequest,
+        gpu: &Arc<MediaGpu>,
+    ) {
+        if file.info.kind == MediaKind::Movie
             && !session.reading_ahead.swap(true, Ordering::Relaxed)
         {
             let video = file.info.video.as_ref();
@@ -1887,8 +1927,9 @@ impl MediaLibrary {
             let count = (allowance / bytes).min(READ_AHEAD_FRAMES) as i64;
             if count == 0 {
                 session.reading_ahead.store(false, Ordering::Relaxed);
-                return Ok(frame);
+                return;
             }
+            let index = request.index;
             let (job, cache, gpu) = (session.clone(), self.cache.clone(), gpu.clone());
             let spawned = std::thread::Builder::new()
                 .name("bae-media-read-ahead".into())
@@ -1897,7 +1938,6 @@ impl MediaLibrary {
                 session.reading_ahead.store(false, Ordering::Relaxed);
             }
         }
-        Ok(frame)
     }
 
     /// `path` is footage that loops: from here on, reading ahead goes on with
@@ -1962,6 +2002,27 @@ impl MediaLibrary {
         if spawned.is_err() {
             session.prefetching.store(false, Ordering::Relaxed);
         }
+    }
+
+    /// Whether [`Self::frame_at_ahead`] finds the frame decoded: the caller
+    /// waits neither for a decoder nor for the file.
+    pub fn is_decoded(
+        &self,
+        path: &Path,
+        options: &OpenOptions,
+        request: &FrameRequest,
+        time: Time,
+    ) -> bool {
+        let key = SourceKey {
+            path: path.to_owned(),
+            options: *options,
+        };
+        let Some(file) = self.sources.lock().slots.get(&key).map(|s| s.file.clone()) else {
+            return false;
+        };
+        let index = clamp_index(&file.info, frame_at(&file.info, time));
+        let request = FrameRequest { index, ..*request };
+        self.cache.contains(&FrameKey::new(file.id, &request))
     }
 
     /// Look up the already decoded channel metadata for exactly this source frame.

@@ -1,0 +1,186 @@
+//! The Layer panel's picture while the time moves on faster than the footage is
+//! decoded: frames that are not decoded yet come from another thread, an old
+//! one never replaces a newer one, and what is drawn over the picture is of
+//! the picture's frame.
+
+use super::Patience;
+use super::frame_rates::{Scene, movie};
+use crate::gpu_preview::GpuPreview;
+use crate::layer_panel::LayerPanel;
+use bae_model::{FrameRate, PrimPath, Value};
+use bae_motion::{query, tracker};
+use serde_json::json;
+use std::time::Duration;
+
+const RATE: FrameRate = FrameRate::FPS_30;
+/// Back and forth: the decoder is never at the next one.
+const JUMPS: [i64; 6] = [20, 4, 16, 1, 22, 9];
+
+/// A scene that knows the greys of a movie, and one with another copy of the
+/// movie: nothing of it is decoded yet.
+fn scenes(dir: &tempfile::TempDir) -> Option<(Scene, Scene)> {
+    let gpu = bae_gpu::testing::shared_context()?;
+    let known = dir.path().join("known.mp4");
+    movie(&known, RATE);
+    let mut greys = Scene::new(gpu.clone(), &known, RATE);
+    greys.learn_greys(RATE);
+    let copy = dir.path().join("copy.mp4");
+    std::fs::copy(&known, &copy).unwrap();
+    Some((greys, Scene::new(gpu, &copy, RATE)))
+}
+
+/// As the window does after each of its frames.
+fn register(scene: &Scene) {
+    for e in scene.registry.snapshot() {
+        if e.texture.is_some() {
+            scene.registry.set_display_handle(e.id, Some(e.id.raw()));
+        }
+    }
+}
+
+#[test]
+fn a_movie_shows_the_frame_of_its_time_without_waiting() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some((greys, mut s)) = scenes(&dir) else {
+        return;
+    };
+    let asset = s.asset.clone();
+    let comp = s.comp("Followed", RATE);
+    let layer = s.layer(&comp, "footage", &asset);
+    s.h.resources.insert(s.gpu.clone());
+    s.h.resources.insert(s.registry.clone());
+    let mut preview = GpuPreview::new(&s.h.resources, &s.h.ctx).unwrap();
+    preview.never_waits = true;
+    let draw = |s: &Scene, preview: &mut GpuPreview, frame| {
+        register(s);
+        let (resources, stage) = (&s.h.resources, &s.h.stage);
+        // (A new one: it has not kept a value from before an edit.)
+        let one = bae_anim::Evaluator::new().evaluate_comp(stage, &comp, RATE.frame_to_time(frame));
+        preview.frame(resources, stage, &one.unwrap(), [1; 2], None, false);
+        let (texture, _) = preview.output()?;
+        Some(greys.grey(&texture))
+    };
+    let mut late = 0;
+    for frame in JUMPS {
+        let mut patience = Patience::new(None);
+        loop {
+            let shown = draw(&s, &mut preview, frame).map(|grey| greys.frame_of(grey));
+            if shown == Some(frame) {
+                break;
+            }
+            late += 1;
+            patience.check(shown, format_args!("frame {frame}"));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        for _ in 0..5 {
+            let shown = draw(&s, &mut preview, frame).map(|grey| greys.frame_of(grey));
+            assert_eq!(shown, Some(frame), "it stays");
+        }
+    }
+    // (Which thread draws a frame once it is decoded depends on which is there
+    // first.)
+    assert!(late > 0, "a decoder was waited for");
+
+    // An edit while the frame has to be decoded again.
+    let frame = JUMPS[JUMPS.len() - 1];
+    let before = draw(&s, &mut preview, frame).unwrap();
+    let half = Value::Float(50.0);
+    s.h.run(
+        "attr.set",
+        json!({"path": layer, "attr": "transform:opacity", "value": half}),
+    );
+    preview.purge(1);
+    let mut patience = Patience::new(None);
+    loop {
+        let shown = draw(&s, &mut preview, frame);
+        if shown.is_some_and(|grey| (2 * grey - before).abs() <= 4) {
+            break;
+        }
+        patience.check(shown, format_args!("half of {before}"));
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// The picture and the track point over it are of the same frame, in every
+/// frame of the window: while an analysis goes on and while the time is
+/// dragged along a recorded track.
+#[test]
+fn the_track_points_over_the_picture_are_of_its_frame() {
+    let center = |frame: i64| [10.0 + 5.0 * frame as f64, 40.0];
+    let found = |frame| tracker::Frame {
+        time: RATE.frame_to_time(frame),
+        points: vec![tracker::Sample {
+            center: center(frame),
+            confidence: 100.0,
+            attach: None,
+        }],
+    };
+    for recorded in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let Some((greys, mut s)) = scenes(&dir) else {
+            return;
+        };
+        let asset = s.asset.clone();
+        let comp = s.comp("Followed", RATE);
+        let layer = s.layer(&comp, "footage", &asset);
+        let track = s.h.run(
+            "tracker.create",
+            json!({"layer": layer, "center": center(0)}),
+        );
+        let track = PrimPath::new(track.as_str().unwrap()).unwrap();
+        s.h.resources.insert(s.gpu.clone());
+        s.h.resources.insert(s.registry.clone());
+        crate::tracker::show_for_test(&mut s.h.resources, track.clone());
+        if recorded {
+            let frames: Vec<_> = (0..24).map(found).collect();
+            s.h.run(
+                "tracker.record",
+                json!({"tracker": track, "frames": frames}),
+            );
+        }
+        let find = (!recorded).then(|| {
+            let on = (&comp, &layer, &track);
+            crate::tracker::analyze_for_test(&s.h.resources, &s.h.stage, on)
+        });
+        let info = query::comp_info(&s.h.stage, &comp).unwrap();
+        {
+            let session = s.h.session();
+            let mut session = session.lock();
+            session.open_comp(&comp);
+            session.layer_panel = Some(layer);
+        }
+        let mut panel = LayerPanel::new(None);
+        let mut late = 0;
+        for frame in JUMPS {
+            match &find {
+                Some(find) => find(found(frame)),
+                None => {
+                    let time = RATE.frame_to_time(frame);
+                    s.h.session().lock().set_time(&info, time);
+                }
+            }
+            let mut patience = Patience::new(None);
+            loop {
+                register(&s);
+                s.h.frame("layer", &mut panel, Vec::new());
+                let shown = panel.shown_for_test(&s.registry).map(|(texture, point)| {
+                    let picture = greys.frame_of(greys.grey(&texture));
+                    let point = point.map(|p| [p.x, p.y]);
+                    assert_eq!(
+                        point,
+                        Some(center(picture)),
+                        "over frame {picture}, on the way to {frame} (recorded: {recorded})"
+                    );
+                    picture
+                });
+                if shown == Some(frame) {
+                    break;
+                }
+                late += u32::from(shown.is_some());
+                patience.check(shown, format_args!("frame {frame}"));
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        assert!(late > 0, "no picture was ever late here");
+    }
+}
