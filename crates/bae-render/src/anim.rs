@@ -1237,6 +1237,8 @@ impl AnimEvaluator {
                         }
                         None => None,
                     },
+                    top: (stage.prim(asset))
+                        .map_or_else(Default::default, |v| crate::model::TopNode::of(&v)),
                 }),
                 _ => LayerContent::None,
             }),

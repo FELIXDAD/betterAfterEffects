@@ -2532,7 +2532,8 @@ pub(crate) fn model_layers(
                 return None;
             }
             let file = crate::import::footage_file(stage, &source)?;
-            match bae_render::model::get(&file, false) {
+            let top = bae_render::model::TopNode::of(&view);
+            match bae_render::model::get(&file, top, false) {
                 bae_render::model::State::Ready(m) => Some((l, m)),
                 _ => None,
             }

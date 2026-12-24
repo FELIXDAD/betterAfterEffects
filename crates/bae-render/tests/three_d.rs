@@ -598,6 +598,7 @@ fn model_layers_draw_through_the_camera() {
         LayerContent::Model(bae_render::ModelRef {
             asset: p("/assets/cube"),
             file: Some(file.clone()),
+            top: Default::default(),
         }),
     );
     let m = DMat4::from_translation(DVec3::new(100.0, 100.0, 0.0))
@@ -669,6 +670,7 @@ fn environment_light_pictures_light_models_and_show_behind() {
         LayerContent::Model(bae_render::ModelRef {
             asset: p("/assets/cube"),
             file: Some(file.clone()),
+            top: Default::default(),
         }),
     );
     // Tipped toward the camera: the top face shows above the front face.
@@ -756,6 +758,7 @@ fn planes_intersect_models() {
         LayerContent::Model(bae_render::ModelRef {
             asset: p("/assets/cube"),
             file: Some(file.clone()),
+            top: Default::default(),
         }),
     );
     model.matrix_3d = Some(DMat4::from_translation(DVec3::new(100.0, 100.0, 0.0)));
@@ -836,6 +839,7 @@ fn models_cast_shadows_on_layers() {
             LayerContent::Model(bae_render::ModelRef {
                 asset: p("/assets/cube"),
                 file: Some(file.clone()),
+                top: Default::default(),
             }),
         );
         model.matrix_3d = Some(DMat4::from_translation(DVec3::new(100.0, 100.0, 0.0)));
@@ -979,6 +983,7 @@ fn models_receive_model_shadows() {
             LayerContent::Model(bae_render::ModelRef {
                 asset: p(&format!("/assets/{name}")),
                 file: Some(file.to_owned()),
+                top: Default::default(),
             }),
         );
         l.matrix_3d = Some(m);

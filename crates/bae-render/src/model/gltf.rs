@@ -67,35 +67,51 @@ fn compression(doc: &Json) -> Result<(), &'static str> {
     Ok(())
 }
 
-pub(super) fn probe(path: &Path) -> Result<Option<[[f32; 3]; 2]>, &'static str> {
+/// The box of its meshes, and the transform of its only top node.
+type Quick = (Option<[[f32; 3]; 2]>, Option<Mat4>);
+
+pub(super) fn probe(path: &Path) -> Result<Quick, &'static str> {
     let Ok(bytes) = std::fs::read(path) else {
-        return Ok(None);
+        return Ok((None, None));
     };
     let json = if bytes.len() >= 12 && u32_at(&bytes, 0) == GLB_MAGIC {
         let Ok((json, _)) = glb_chunks(&bytes) else {
-            return Ok(None);
+            return Ok((None, None));
         };
         json
     } else {
         &bytes
     };
     let Ok(doc) = bae_model::read_json(json) else {
-        return Ok(None);
+        return Ok((None, None));
     };
     compression(&doc)?;
-    Ok(quick_bounds(&doc))
+    Ok((quick_bounds(&doc), top_node(&doc)))
 }
 
-/// The model's box from the POSITION accessors through the node hierarchy.
-fn quick_bounds(doc: &Json) -> Option<[[f32; 3]; 2]> {
+/// The nodes at the top of the scene shown.
+fn top_nodes(doc: &Json) -> Vec<usize> {
     let scene = index(doc, "scene").unwrap_or(0);
-    let roots: Vec<usize> = match arr(doc, "scenes").get(scene) {
+    match arr(doc, "scenes").get(scene) {
         Some(s) => arr(s, "nodes")
             .iter()
             .filter_map(|n| n.as_u64().map(|v| v as usize))
             .collect(),
         None => (0..arr(doc, "nodes").len()).collect(),
-    };
+    }
+}
+
+/// The transform of the only node at the top.
+fn top_node(doc: &Json) -> Option<Mat4> {
+    match top_nodes(doc)[..] {
+        [one] => arr(doc, "nodes").get(one).map(local_matrix),
+        _ => None,
+    }
+}
+
+/// The model's box from the POSITION accessors through the node hierarchy.
+fn quick_bounds(doc: &Json) -> Option<[[f32; 3]; 2]> {
+    let roots = top_nodes(doc);
     let mut lo = [f32::MAX; 3];
     let mut hi = [f32::MIN; 3];
     let mut stack: Vec<(usize, Mat4, usize)> =
@@ -398,14 +414,7 @@ impl<'a> Reader<'a> {
         let materials = self.materials();
         let default_material = materials.len() - 1;
         let mut parts: Vec<Part> = Vec::new();
-        let scene = index(self.doc, "scene").unwrap_or(0);
-        let roots: Vec<usize> = match arr(self.doc, "scenes").get(scene) {
-            Some(s) => arr(s, "nodes")
-                .iter()
-                .filter_map(|n| n.as_u64().map(|v| v as usize))
-                .collect(),
-            None => (0..arr(self.doc, "nodes").len()).collect(),
-        };
+        let roots = top_nodes(self.doc);
         let mut stack: Vec<(usize, Mat4, usize)> = roots
             .into_iter()
             .rev()
@@ -486,6 +495,7 @@ impl<'a> Reader<'a> {
             size: 1.0,
             cameras,
             lights,
+            top: top_node(self.doc),
         })
     }
 

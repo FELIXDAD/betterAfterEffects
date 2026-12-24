@@ -3334,7 +3334,7 @@ impl Builder<'_, '_> {
         let Some(file) = &model.file else {
             return Ok(None);
         };
-        let mesh = match crate::model::get(file, !crate::is_interactive_thread()) {
+        let mesh = match crate::model::get(file, model.top, !crate::is_interactive_thread()) {
             crate::model::State::Ready(mesh) => mesh,
             crate::model::State::Loading => {
                 self.incomplete = true;

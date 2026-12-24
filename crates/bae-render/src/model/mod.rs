@@ -39,6 +39,68 @@ pub struct Model {
     /// glTF cameras and lights (file axes, the node's world matrix).
     pub cameras: Vec<ModelCamera>,
     pub lights: Vec<ModelLight>,
+    /// Where the file's top node stands, if it has only one.
+    pub(crate) top: Option<glam::Mat4>,
+}
+
+/// Who has the transform of a file's only top node (its position, rotation
+/// and scale). AE gives it to the layer of the model and leaves it out of the
+/// model (measured in AE 26.2.1); BAE up to 0.2.3 had it in the model.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TopNode {
+    #[default]
+    InModel,
+    InLayer,
+}
+
+impl TopNode {
+    /// As the layers of the item `asset` were made.
+    pub fn of(asset: &bae_model::PrimView<'_>) -> Self {
+        match asset.value("model:top_in_layer").and_then(|v| v.as_bool()) {
+            Some(true) => Self::InLayer,
+            _ => Self::InModel,
+        }
+    }
+}
+
+/// Where AE puts a new layer of a model: the file's only top node, as layer
+/// properties.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placement {
+    /// From the middle of the comp, in pixels.
+    pub position: [f64; 3],
+    /// Percent.
+    pub scale: [f64; 3],
+    /// Degrees, 0–360.
+    pub orientation: [f64; 3],
+}
+
+impl Placement {
+    /// Of a top node that stands at `top`; `None` where nothing is left of
+    /// the model (a scale of 0).
+    fn of(top: glam::Mat4) -> Option<Self> {
+        let top = top.as_dmat4();
+        if !top.is_finite() || top.determinant().abs() < 1e-18 {
+            return None;
+        }
+        // The layer's axes: y down, z away.
+        let turn = glam::DMat4::from_scale(glam::DVec3::new(1.0, -1.0, -1.0));
+        let (scale, rotation, at) = (turn * top * turn).to_scale_rotation_translation();
+        let (x, y, z) = rotation.to_euler(glam::EulerRot::XYZ);
+        Some(Self {
+            position: (at * UNIT_PIXELS + 0.0).to_array(),
+            scale: (scale * 100.0).to_array(),
+            orientation: [x, y, z].map(|a| {
+                let a = a.to_degrees().rem_euclid(360.0);
+                // Not 359.99999 for nothing.
+                if (360.0 - a).abs() < 1e-4 || a < 1e-4 {
+                    0.0
+                } else {
+                    a
+                }
+            }),
+        })
+    }
 }
 
 /// A glTF camera node.
@@ -267,34 +329,51 @@ pub struct Texture {
     pub rgba: Vec<u8>,
 }
 
-/// Whether `path` names a model file this module reads.
-/// The Anchor Point AE gives a new layer of the model at `path`: its box
-/// centre in the layer's space ([`Model::layer_point`]), read cheaply (glTF:
-/// the JSON's accessor bounds; OBJ: its vertices, files up to 64 MB).
-pub fn anchor_of(path: &Path) -> Option<[f64; 3]> {
-    probe_anchor(path).ok().flatten()
+/// Where AE puts a new layer of a model.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Probe {
+    /// The Anchor Point: the middle of its box in the layer's space
+    /// ([`Model::layer_point`]), or the origin of the file's only top node.
+    pub anchor: Option<[f64; 3]>,
+    /// That node's transform, which goes to the layer.
+    pub placement: Option<Placement>,
 }
 
-/// Return the name of an unsupported model codec to the import dialog.
-pub fn probe_anchor(path: &Path) -> Result<Option<[f64; 3]>, &'static str> {
+/// The Anchor Point AE gives a new layer of the model at `path`.
+pub fn anchor_of(path: &Path) -> Option<[f64; 3]> {
+    probe(path).ok()?.anchor
+}
+
+/// Looks at a model file, cheaply (glTF: the JSON's nodes and accessor
+/// bounds; OBJ: its vertices, files up to 64 MB). The error is the name of a
+/// codec BAE does not have.
+pub fn probe(path: &Path) -> Result<Probe, &'static str> {
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
         .map(str::to_ascii_lowercase);
-    let bounds = match ext.as_deref() {
+    let (bounds, top) = match ext.as_deref() {
         Some("glb" | "gltf") => gltf::probe(path)?,
-        Some("obj") => obj::quick_bounds(path),
-        _ => None,
+        Some("obj") => (obj::quick_bounds(path), None),
+        _ => (None, None),
     };
-    let Some([lo, hi]) = bounds else {
-        return Ok(None);
-    };
-    let c = [0, 1, 2].map(|k| f64::from((lo[k] + hi[k]) / 2.0));
-    Ok(Some(
-        [c[0] * UNIT_PIXELS, -c[1] * UNIT_PIXELS, -c[2] * UNIT_PIXELS].map(|v| v + 0.0),
-    ))
+    if let Some(placement) = top.and_then(Placement::of) {
+        return Ok(Probe {
+            anchor: Some([0.0; 3]),
+            placement: Some(placement),
+        });
+    }
+    let anchor = bounds.map(|[lo, hi]| {
+        let c = [0, 1, 2].map(|k| f64::from((lo[k] + hi[k]) / 2.0));
+        [c[0], -c[1], -c[2]].map(|v| v * UNIT_PIXELS + 0.0)
+    });
+    Ok(Probe {
+        anchor,
+        placement: None,
+    })
 }
 
+/// Whether `path` names a model file this module reads.
 pub fn is_model_file(path: &Path) -> bool {
     matches!(
         path.extension()
@@ -306,7 +385,7 @@ pub fn is_model_file(path: &Path) -> bool {
 }
 
 /// Reads a model file (blocking).
-pub fn load(path: &Path) -> Result<Model, String> {
+pub fn load(path: &Path, top: TopNode) -> Result<Model, String> {
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -317,11 +396,47 @@ pub fn load(path: &Path) -> Result<Model, String> {
         "obj" => obj::load(path)?,
         _ => return Err(format!("{}: not a 3D model", path.display())),
     };
+    if top == TopNode::InLayer {
+        model.leave_top_out();
+    }
     model.normalize();
     Ok(model)
 }
 
 impl Model {
+    /// Takes the transform of the file's only top node out of it.
+    fn leave_top_out(&mut self) {
+        let top = self.top.filter(|t| Placement::of(*t).is_some());
+        let Some(back) = top.map(|t| t.inverse()) else {
+            return;
+        };
+        let turn = glam::Mat3::from_mat4(back).inverse().transpose();
+        let mirrored = back.determinant() < 0.0;
+        for part in &mut self.parts {
+            for p in &mut part.positions {
+                *p = back.transform_point3((*p).into()).to_array();
+            }
+            for n in &mut part.normals {
+                *n = (turn * glam::Vec3::from(*n)).normalize_or_zero().to_array();
+            }
+            for t in &mut part.tangents {
+                let along = glam::Vec3::new(t[0], t[1], t[2]);
+                let [x, y, z] = back.transform_vector3(along).normalize_or_zero().to_array();
+                *t = [x, y, z, if mirrored { -t[3] } else { t[3] }];
+            }
+            if mirrored {
+                for t in part.indices.as_chunks_mut::<3>().0 {
+                    t.swap(1, 2);
+                }
+            }
+        }
+        for world in (self.cameras.iter_mut().map(|c| &mut c.world))
+            .chain(self.lights.iter_mut().map(|l| &mut l.world))
+        {
+            *world = back * *world;
+        }
+    }
+
     /// AE's axes (glTF and OBJ are y-up with z toward the viewer: a half turn
     /// about x), centred on the bounding box and scaled to a largest side of
     /// 1; normals filled in where the file has none.
@@ -425,7 +540,7 @@ pub enum State {
 
 #[derive(Default)]
 struct Cache {
-    models: Mutex<FxHashMap<PathBuf, State>>,
+    models: Mutex<FxHashMap<(PathBuf, TopNode), State>>,
     loaded: Condvar,
 }
 
@@ -437,33 +552,30 @@ fn cache() -> &'static Cache {
 /// The model at `path`: read once on a background thread and shared by
 /// every renderer. `wait`: block until it is read (exports and the render
 /// queue); otherwise `Loading` until then (viewers redraw when it is ready).
-pub fn get(path: &Path, wait: bool) -> State {
+pub fn get(path: &Path, top: TopNode, wait: bool) -> State {
     let shared = cache();
+    let key = (path.to_owned(), top);
     let mut models = shared.models.lock().unwrap();
-    if !models.contains_key(path) {
-        models.insert(path.to_owned(), State::Loading);
-        let owned = path.to_owned();
+    if !models.contains_key(&key) {
+        models.insert(key.clone(), State::Loading);
+        let owned = key.clone();
         let spawned = std::thread::Builder::new()
             .name("bae-model-load".into())
             .spawn(move || {
-                let state = read(&owned);
+                let state = read(&owned.0, top);
                 cache().models.lock().unwrap().insert(owned, state);
                 cache().loaded.notify_all();
                 bae_gpu::warm_up::request_redraw();
             });
         if spawned.is_err() {
             drop(models);
-            let state = read(path);
-            shared
-                .models
-                .lock()
-                .unwrap()
-                .insert(path.to_owned(), state.clone());
+            let state = read(path, top);
+            shared.models.lock().unwrap().insert(key, state.clone());
             return state;
         }
     }
     loop {
-        let state = models.get(path).cloned().unwrap_or(State::Loading);
+        let state = models.get(&key).cloned().unwrap_or(State::Loading);
         if !wait || !matches!(state, State::Loading) {
             return state;
         }
@@ -501,8 +613,8 @@ pub fn cache_bytes() -> u64 {
     models + extrude::bytes()
 }
 
-fn read(path: &Path) -> State {
-    match load(path) {
+fn read(path: &Path, top: TopNode) -> State {
+    match load(path, top) {
         Ok(model) => State::Ready(Arc::new(model)),
         Err(e) => State::Failed(e),
     }
@@ -517,7 +629,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("tri.obj");
         std::fs::write(&path, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
-        let State::Ready(first) = get(&path, true) else {
+        let State::Ready(first) = get(&path, TopNode::InModel, true) else {
             panic!("the model did not load");
         };
         let size = first.byte_size();
@@ -525,7 +637,7 @@ mod tests {
         assert!(cache_bytes() >= size);
         // Other tests share the cache: at least this model is dropped.
         assert!(purge() >= 1);
-        let State::Ready(again) = get(&path, true) else {
+        let State::Ready(again) = get(&path, TopNode::InModel, true) else {
             panic!("the model did not load again");
         };
         assert!(!Arc::ptr_eq(&first, &again), "read again from the file");
