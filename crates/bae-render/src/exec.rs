@@ -835,6 +835,12 @@ pub(crate) fn execute(
                         crate::effect::no_pipeline(&params.effect.path, name, &why);
                         input
                     }
+                    // Settings it cannot draw, as a colour profile BAE does not have: that
+                    // is no reason for an export to end.
+                    Err(RenderError::Other(why)) => {
+                        crate::effect::effect_failed(&fx.effect.def().name, &why);
+                        input
+                    }
                     Err(e) => return Err(e),
                 };
                 // An input it may overwrite can come back changed: what it

@@ -45,6 +45,9 @@ impl Effect for Flaky {
         if fail && self.def.match_name == "test.no-pipeline" {
             return Err(RenderError::Pipeline("out of memory".into()));
         }
+        if fail && self.def.match_name == "test.no-profile" {
+            return Err(RenderError::Other("no such profile".into()));
+        }
         if fail {
             effect_failed("Flaky", "SMART_RENDER failed (515)");
         }
@@ -172,6 +175,40 @@ fn an_effect_without_a_pipeline_leaves_the_layer() {
     let frame = r.render_frame(&comp, &RenderRequest::default()).unwrap();
     assert!(frame.effect_failures.is_empty());
     assert!(!without_pipeline(&comp.layers[0].effects[0].path));
+}
+
+/// An effect whose settings it cannot draw is left out, and said: the export goes on.
+#[test]
+fn an_effect_that_cannot_be_drawn_does_not_end_the_export() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut r = Renderer::new(gpu.clone());
+    let mut effect = flaky(Arc::new(AtomicBool::new(true)));
+    Arc::get_mut(&mut effect).unwrap().def.match_name = "test.no-profile".into();
+    r.effects_mut().register(effect);
+    let mut layer = RenderLayer::new(
+        PrimPath::new("/comps/no-profile/layers/l").unwrap(),
+        LayerContent::Solid {
+            color: [1.0, 0.0, 0.0, 1.0],
+            width: 16,
+            height: 16,
+        },
+    );
+    layer.effects = vec![RenderEffect {
+        path: PrimPath::new("/comps/no-profile/layers/l/effects/x").unwrap(),
+        effect: "test.no-profile".into(),
+        enabled: true,
+        params: Vec::new(),
+    }];
+    let mut comp = RenderComp::new(PrimPath::new("/comps/no-profile").unwrap(), 16, 16);
+    comp.layers = vec![layer];
+    let frame = r.render_frame(&comp, &RenderRequest::default()).unwrap();
+    assert_eq!(frame.effect_failures.len(), 1);
+    assert_eq!(frame.effect_failures[0].message, "no such profile");
+    let raw = bae_gpu::transfer::read_texture(&gpu, &frame.image.texture).unwrap();
+    let red = half::f16::from_le_bytes(raw.pixel(8, 8)[..2].try_into().unwrap());
+    assert_eq!(red.to_f32(), 1.0);
 }
 
 /// An export lists an effect that made do with fewer pictures once, with the

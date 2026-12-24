@@ -72,6 +72,8 @@ struct Node {
     opacity: f64,
     blend: BlendMode,
     hidden: bool,
+    /// It has an opacity mask.
+    masked: bool,
     children: Vec<Node>,
 }
 
@@ -179,6 +181,7 @@ impl Default for Node {
             opacity: 1.0,
             blend: BlendMode::Normal,
             hidden: false,
+            masked: false,
             children: Vec::new(),
         }
     }
@@ -245,8 +248,11 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
     let mut setup = Setup::default();
     let mut look = Look::default();
     let mut texts = Texts::default();
-    let mut symbols: HashMap<String, Node> = HashMap::new();
-    let mut symbol = None;
+    // With what is lacking in its drawing: that counts where it is used. Documents have symbols
+    // that nothing in them shows.
+    let mut symbols: HashMap<String, (Node, Option<String>)> = HashMap::new();
+    // The one being read, and what was lacking before it.
+    let mut symbol: Option<(String, Option<String>)> = None;
     let mut patterns: HashMap<String, Arc<Pattern>> = HashMap::new();
     // Why not.
     let mut unread: HashMap<String, String> = HashMap::new();
@@ -297,15 +303,18 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                 "AI14_BeginSymbol" if open.len() == 1 => {
                     setup.read_profile(&text);
                     look = Look::default();
-                    symbol = lines.next().and_then(quoted);
+                    let name = lines.next().and_then(quoted).unwrap_or_default();
+                    symbol = Some((name, out.lacks.take()));
                     open.push(Node::default());
                 }
                 "AI10_EndSymbol" => {
                     while open.len() > 1 {
                         close(&mut open);
                     }
-                    if let (Some(name), Some(drawing)) = (symbol.take(), open[0].children.pop()) {
-                        symbols.insert(name, drawing);
+                    let drawing = open[0].children.pop();
+                    if let Some((name, lacks)) = symbol.take() {
+                        let why = std::mem::replace(&mut out.lacks, lacks);
+                        symbols.extend(drawing.map(|d| (name, (d, why))));
                     }
                 }
                 // (`E`, the end of its drawing, comes before it.)
@@ -354,17 +363,20 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                     let end = format!("%AI5_End{}", &rest[9..]);
                     let header = lines.by_ref().take_while(|l| *l != end);
                     let image = match rest {
+                        // (In a pattern's drawing, which is in comments: not read.)
+                        _ if reading.is_some() => None,
                         "AI5_BeginRaster" => {
                             let pixels = pixels.next().unwrap_or_default();
                             image::embedded(header, pixels, &setup)
                         }
                         _ => image::linked(header),
                     };
-                    add(&mut open, Kind::Other);
-                    (unnamed, unpainted) = (true, false);
+                    // (Of a brush, before the first layer.)
                     if open.len() == 1 {
                         continue;
                     }
+                    add(&mut open, Kind::Other);
+                    (unnamed, unpainted) = (true, false);
                     let Some(mut image) = image else {
                         out.lack("an image of another kind");
                         continue;
@@ -381,6 +393,18 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                 _ if open.len() == 1 => {
                     setup.comment(rest);
                     boards.line(rest, &mut out.boards);
+                }
+                // Of the object just ended, or of the layer.
+                "_/Mask :" => {
+                    let mut settings = lines.by_ref().take(3);
+                    if !settings.any(|l| l == "%_1 /Bool (Disabled) ,") {
+                        let top = open.last_mut().expect("the layer at least");
+                        let of = match top.children.is_empty() {
+                            true => top,
+                            false => top.children.last_mut().expect("there is one"),
+                        };
+                        of.masked = true;
+                    }
                 }
                 // The name of the object just ended; a layer's own is in its `Ln`.
                 _ => {
@@ -451,15 +475,18 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                         place = look::list(m).map(image::to_page);
                     }
                 }
-                let Some((drawing, place)) = drawing.zip(place) else {
+                let Some(((drawing, why), place)) = drawing.zip(place) else {
                     add(&mut open, Kind::Other);
                     out.lack("a symbol");
                     continue;
                 };
+                if let Some(why) = why {
+                    out.lack(why);
+                }
                 add(&mut open, Kind::Group);
                 let new = open.last_mut().and_then(|n| n.children.last_mut());
                 let new = new.expect("just added");
-                new.hidden = look.hidden;
+                (new.hidden, new.masked) = (look.hidden, drawing.masked);
                 new.children.clone_from(&drawing.children);
                 new.children.iter_mut().for_each(|c| c.place(place));
                 (unnamed, unpainted) = (true, true);
@@ -547,6 +574,18 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                 pen.end(false);
                 unnamed = false;
             }
+            // Its first number: whether the layer is shown.
+            "Lb" => {
+                if let Some(layer) = open.last_mut() {
+                    layer.hidden = args.starts_with("0 ");
+                }
+            }
+            // What the layer looks like as a whole comes last in it.
+            "XW" if args.starts_with('7') => {
+                if let Some(layer) = open.last_mut() {
+                    (layer.opacity, layer.blend) = (look.opacity, look.blend);
+                }
+            }
             "Ln" => {
                 if let (Some(layer), Some(name)) = (open.last_mut(), quoted(args)) {
                     layer.name = Some(name);
@@ -580,6 +619,10 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
         out.lack("the colour profile");
     }
     out.layers = open.pop()?.children;
+    // The PDF has what a mask makes of the picture, but no images.
+    if out.masked() && !out.any(&|n| n.image.is_some()) {
+        out.lack("an opacity mask");
+    }
     (!out.layers.is_empty()).then_some(out)
 }
 
@@ -631,6 +674,18 @@ fn union(a: Option<Rect>, b: Option<Rect>) -> Option<Rect> {
 }
 
 impl Native {
+    /// Whether something in it is as `what` says.
+    fn any(&self, what: &impl Fn(&Node) -> bool) -> bool {
+        fn within(node: &Node, what: &impl Fn(&Node) -> bool) -> bool {
+            what(node) || node.children.iter().any(|n| within(n, what))
+        }
+        self.layers.iter().any(|n| within(n, what))
+    }
+
+    fn masked(&self) -> bool {
+        self.any(&|n| n.masked)
+    }
+
     fn lack(&mut self, what: &str) {
         self.lacks.get_or_insert_with(|| what.to_owned());
     }
@@ -647,9 +702,9 @@ impl Native {
             return None;
         }
         let mut layers = Vec::new();
-        for node in self.layers.iter().rev() {
+        for node in self.layers.iter().rev().filter(|n| !n.hidden) {
             let mut layer = AiLayer::new(node.name.clone().unwrap_or_else(|| "Layer".into()));
-            layer.items = items(node);
+            layer.items = seen_through(node, items(node));
             if !layer.items.is_empty() {
                 layers.push(layer);
             }
@@ -672,12 +727,65 @@ impl Native {
             let text = format!("a pattern is shown grey: {why}");
             doc.warnings.push(text);
         }
+        if self.masked() {
+            let text = "an opacity mask is left out: with images the PDF does not do";
+            doc.warnings.push(text.into());
+        }
         let boards = self.boards.iter().map(|b| Board {
             name: b.name.clone(),
             rect: b.rect + by,
         });
         Some((doc, boards.collect()))
     }
+}
+
+/// `items`, all that is in the layer `node`, with the opacity and the blending mode that has as
+/// a whole. Objects beside each other have it each, and stay layers of their own; others are a
+/// group that has it.
+fn seen_through(node: &Node, mut items: Vec<AiItem>) -> Vec<AiItem> {
+    /// With more objects than this they are one layer anyway.
+    const MANY: usize = 100;
+    if node.opacity == 1.0 && node.blend == BlendMode::Normal {
+        return items;
+    }
+    let blend = |item: &AiItem| match item {
+        AiItem::Group(g) => g.blend,
+        AiItem::Path(p) => p.blend,
+        AiItem::Text(t) => t.blend,
+        AiItem::Image(i) => i.blend,
+    };
+    let apart = || {
+        let areas: Vec<Rect> = items.iter().filter_map(|i| extent(i, true)).collect();
+        let over = |a: &Rect, b: &Rect| a.intersect(*b).area() > 0.0;
+        let mut rest = areas.as_slice();
+        while let Some((first, others)) = rest.split_first() {
+            if others.iter().any(|other| over(first, other)) {
+                return false;
+            }
+            rest = others;
+        }
+        true
+    };
+    let one_mode = |i: &AiItem| node.blend == BlendMode::Normal || blend(i) == BlendMode::Normal;
+    if items.len() > MANY || !items.iter().all(one_mode) || !apart() {
+        let mut group = AiGroup::new(node.name.clone());
+        (group.opacity, group.blend) = (node.opacity, node.blend);
+        group.items = items;
+        return vec![AiItem::Group(group)];
+    }
+    for item in &mut items {
+        let (opacity, blend) = match item {
+            AiItem::Group(g) => (&mut g.opacity, &mut g.blend),
+            AiItem::Path(p) => (&mut p.opacity, &mut p.blend),
+            AiItem::Text(t) => (&mut t.opacity, &mut t.blend),
+            AiItem::Image(i) => (&mut i.opacity, &mut i.blend),
+        };
+        *opacity *= node.opacity;
+        if *blend == BlendMode::Normal {
+            *blend = node.blend;
+        }
+    }
+    items
 }
 
 /// What is in `node`, topmost first.

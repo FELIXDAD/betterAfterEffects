@@ -705,6 +705,9 @@ pub struct EffectParams<'a> {
     pub layer_3d: bool,
     /// It gets one colour all over: a solid's, without masks or effects before it.
     pub layer_solid: bool,
+    /// Every pixel it gets has an alpha of 1, as the layer's source and the
+    /// effects before it promise ([`Effect::keeps_opaque`]). `false`: not known.
+    pub input_opaque: bool,
     /// What the effect's layer holds.
     pub layer_kind: LayerKind,
     /// The background colour of the comp the layer is in (straight RGBA).
@@ -824,6 +827,7 @@ impl<'a> EffectParams<'a> {
             layer_duration: Time::ZERO,
             layer_3d: false,
             layer_solid: false,
+            input_opaque: false,
             layer_kind: LayerKind::Av,
             comp_background: [0.0, 0.0, 0.0, 1.0],
             mask_paths: &[],
