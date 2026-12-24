@@ -1,11 +1,12 @@
-# The size experiment's Windows builds (docs/experiments/tiny). Only on its own branch, when
-# the file that names the variant changes; one at a time.
+# The size experiment (docs/experiments/tiny). Only on its own branch, when the list of what
+# to try changes. All on Linux machines: the last optimization step and the code generator do
+# not care which system they run on. The results go to the branch tmp/tiny-opus-results.
 name: tiny
 
 on:
   push:
     branches: [exp/tiny-opus]
-    paths: ['tools/tiny/windows-variant.txt']
+    paths: ['tools/tiny/tries.txt']
 
 concurrency:
   group: tiny-opus
@@ -15,47 +16,110 @@ permissions:
   contents: read
 
 jobs:
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 180
-    defaults:
-      run:
-        shell: bash
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.list.outputs.code }}
+      shards: ${{ steps.list.outputs.shards }}
     steps:
       - uses: actions/checkout@v4
+      - id: list
+        run: python3 tools/tiny/shards.py tools/tiny/tries.txt 6 >> "$GITHUB_OUTPUT"
+
+  code:
+    needs: list
+    name: code / ${{ matrix.code.target }} ${{ matrix.code.variant }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        code: ${{ fromJSON(needs.list.outputs.code) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Room on the disk
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
       - name: Toolchain
         run: |
           rustup toolchain install || rustup show
           rustup component add llvm-tools rust-src
-          rustc -vV
       - uses: Swatinem/rust-cache@v2.9.3
         with:
-          shared-key: tiny-${{ runner.os }}
-          cache-on-failure: true
-      - name: Tools
-        run: |
-          for t in symdump cost; do
-            (cd tools/tiny/$t && cargo build --release --target-dir "$RUNNER_TEMP/tools")
-          done
+          shared-key: tiny-${{ matrix.code.target }}-${{ matrix.code.variant }}
       - name: Build
         run: |
-          variant="$(head -1 tools/tiny/windows-variant.txt | tr -d '\r')"
-          echo "variant=$variant" >> "$GITHUB_ENV"
-          tools/tiny/build.sh "$variant"
-      - name: Map
-        run: |
-          out="target/tiny/$variant"; t="$(cygpath -u "$RUNNER_TEMP")/tools/release"
-          export PYTHONUTF8=1
-          "$t/symdump.exe" "$out/bae.exe" "$out/bae.pdb" > "$out/symbols.tsv"
-          "$t/cost.exe" "$out/bae.exe" "$out/symbols.tsv" "$out/cost.tsv"
-          python tools/tiny/sizemap.py "$out/symbols.tsv" > "$out/map.md"
-          python tools/tiny/squeeze.py "$out/bae.exe" | tee "$out/squeeze.md" | tee -a "$GITHUB_STEP_SUMMARY"
-          rm "$out/bae.pdb"
-          7z a -mx=3 -mmt=on "$out/merged.7z" "$out/merged.bc" > /dev/null && rm "$out/merged.bc"
-          ls -la "$out"
+          case ${{ matrix.code.target }} in mac) t=aarch64-apple-darwin ;; win) t=x86_64-pc-windows-msvc ;; esac
+          tools/tiny/cross.sh $t ${{ matrix.code.variant }} "$RUNNER_TEMP/merged.bc"
+          zstd -T0 -6 --rm "$RUNNER_TEMP/merged.bc"
+          ls -la "$RUNNER_TEMP"
       - uses: actions/upload-artifact@v4
         with:
-          name: tiny-${{ env.variant }}
-          path: target/tiny/${{ env.variant }}
+          name: code-${{ matrix.code.target }}-${{ matrix.code.variant }}
+          path: ${{ runner.temp }}/merged.bc.zst
+          retention-days: 3
+          compression-level: 0
+
+  try:
+    needs: [list, code]
+    if: ${{ !cancelled() && needs.list.result == 'success' }}
+    name: try / ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.list.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Room on the disk
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - name: Toolchain
+        run: |
+          rustup toolchain install || rustup show
+          rustup component add llvm-tools
+      - name: Try
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tools/tiny/shards.py tools/tiny/tries.txt 6 --shard ${{ matrix.shard }} > lines.txt
+          mkdir -p results
+          while IFS='|' read -r sys variant name passes opt llc; do
+            code="$RUNNER_TEMP/$sys-$variant"
+            if [ ! -f "$code/merged.bc" ]; then
+              rm -rf "$RUNNER_TEMP"/{mac,win}-*
+              gh run download ${{ github.run_id }} -n "code-$sys-$variant" -D "$code" || { echo "$sys $name: no code" >> results/${{ matrix.shard }}.md; continue; }
+              zstd -d --rm "$code/merged.bc.zst"
+            fi
+            case $sys in mac) t=aarch64-apple-darwin ;; win) t=x86_64-pc-windows-msvc ;; esac
+            WORK="$RUNNER_TEMP/work" timeout 3000 tools/tiny/try.sh "$code/merged.bc" $t "$sys-$name" "$passes" "$opt" "$llc" \
+              > one.md 2> one.err || { echo "### $sys-$name failed"; tail -5 one.err; } >> one.md
+            cat one.md >> results/${{ matrix.shard }}.md; cat one.md >> "$GITHUB_STEP_SUMMARY"
+            rm -rf "$RUNNER_TEMP/work"
+          done < lines.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.shard }}
+          path: results
           retention-days: 5
-          compression-level: 3
+
+  collect:
+    needs: try
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: results-*
+          merge-multiple: true
+          path: results
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q --orphan results && git rm -rfq --cached . && git add -f results
+          git commit -qm "tiny: results of ${GITHUB_SHA:0:9}" -- results
+          git push -f origin HEAD:refs/heads/tmp/tiny-opus-results

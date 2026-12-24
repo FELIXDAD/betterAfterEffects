@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Who takes how much: totals of `symdump`'s list by crate, by generic function and by function.
+"""Who takes how much: totals of `symdump`'s or `cost`'s list by crate, by kind, by generic
+function and by function.
 
-    sizemap.py <list.tsv> [--top N] [--section .text|__text] > map.md
+    sizemap.py <symbols.tsv or cost.tsv> [--top N] > map.md
 """
 import argparse, re, collections
 
@@ -63,51 +64,44 @@ def crates(n):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("list"); p.add_argument("--top", type=int, default=60); p.add_argument("--section")
+    p.add_argument("list"); p.add_argument("--top", type=int, default=60)
     a = p.parse_args()
-    rows = []
+    # `cost`'s list: packed bytes, bytes, name. `symdump`'s has no packed bytes: 0.
+    text = []
     for line in open(a.list, encoding="utf-8", errors="replace"):
-        addr, size, sect, name = line.rstrip("\n").split("\t", 3)
-        rows.append((int(size), sect, name))
-    sect = a.section or ("__text" if any(r[1] == "__text" for r in rows) else ".text")
-    text = [(s, n) for s, t, n in rows if t == sect]
-    total = sum(s for s, _ in text)
-    print(f"{sect}: {total:,} bytes in {len(text):,} functions\n")
-    own, by, gen = collections.Counter(), collections.Counter(), collections.defaultdict(list)
-    cn, bn = collections.Counter(), collections.Counter()
-    kinds, kn = collections.Counter(), collections.Counter()
-    for s, n in text:
-        c = crates(n)
-        first = c[0] if c else ("(C / system)" if "::" not in n else n.split("::")[0].lstrip("<&*"))
-        own[first] += s; cn[first] += 1
-        owner = first
-        if first in STD:
-            owner = next((x for x in c if x.startswith("bae")), None) or next((x for x in c if x not in STD), first)
-        by[owner] += s; bn[owner] += 1
-        gen[strip_generics(n)].append(s)
-        k = kind(n)
-        kinds[k] += s; kn[k] += 1
-    def table(title, cnt, num, k=a.top):
-        print(f"## {title}\n\n| | bytes | % | functions |\n|---|---:|---:|---:|")
-        for key, v in cnt.most_common(k):
-            print(f"| `{key}` | {v:,} | {100 * v / total:.1f} | {num[key]:,} |")
+        f = line.rstrip("\n").split("\t")
+        if len(f) == 3: text.append((float(f[0]), int(f[1]), f[2]))
+        elif f[2] in ("__text", ".text"): text.append((0.0, int(f[1]), "\t".join(f[3:])))
+    packed, total = sum(t[0] for t in text), sum(t[1] for t in text)
+    print(f"Code: {total:,} bytes in {len(text):,} functions, {packed:,.0f} packed.\n")
+    def table(title, key, k=a.top, least=1):
+        sums = collections.defaultdict(lambda: [0.0, 0, 0])
+        for c, s, n in text:
+            x = sums[key(n)]; x[0] += c; x[1] += s; x[2] += 1
+        rows = sorted(((v, name) for name, v in sums.items() if v[2] >= least), reverse=True, key=lambda r: (r[0][0], r[0][1]))
+        print(f"## {title}\n\n| | packed | % of all | bytes | functions |\n|---|---:|---:|---:|---:|")
+        for (c, s, n), name in rows[:k]:
+            print(f"| `{name[:150]}` | {c:,.0f} | {100 * (c / packed if packed else s / total):.1f} | {s:,} | {n:,} |")
+        left = rows[k:]
+        if left: print(f"| {len(left):,} more | {sum(r[0][0] for r in left):,.0f} | | {sum(r[0][1] for r in left):,} | {sum(r[0][2] for r in left):,} |")
         print()
-    table("By crate that defines the function", own, cn)
-    table("By crate that causes it (std generics counted to the type's crate)", by, bn)
-    table("By kind", kinds, kn)
-    print("## Most code in copies of one generic function\n\n| function | bytes | copies |\n|---|---:|---:|")
-    multi = sorted(((sum(v), len(v), k) for k, v in gen.items() if len(v) > 1), reverse=True)
-    for s, c, k in multi[:a.top * 2]:
-        print(f"| `{k[:160]}` | {s:,} | {c:,} |")
-    print(f"\nall functions with more than one copy: {sum(m[0] for m in multi):,} bytes\n")
-    print("## Largest functions\n\n| function | bytes |\n|---|---:|")
-    for s, n in sorted(text, reverse=True)[:a.top]:
-        print(f"| `{n[:160]}` | {s:,} |")
-    print("\n## By function size\n\n| size | bytes | functions |\n|---|---:|---:|")
-    b, bc = collections.Counter(), collections.Counter()
-    for s, _ in text:
-        k = max(4, s.bit_length()); b[k] += s; bc[k] += 1
-    for k in sorted(b): print(f"| under {1 << k:,} | {b[k]:,} | {bc[k]:,} |")
+    table("By crate that defines the function", owner)
+    table("By crate that causes it (the standard library's generics count for the crate whose types they are for)", cause)
+    table("By kind", kind)
+    table("Most code in copies of one generic function", strip_generics, least=2)
+    table("Largest functions", lambda n: n)
+
+
+def owner(n):
+    c = crates(n)
+    return c[0] if c else "C and system"
+
+
+def cause(n):
+    c = crates(n)
+    if not c: return "C and system"
+    if c[0] not in STD: return c[0]
+    return next((x for x in c if x.startswith("bae")), None) or next((x for x in c if x not in STD), c[0])
 
 
 def kind(n):
@@ -127,4 +121,5 @@ def kind(n):
     return "other"
 
 
-main()
+if __name__ == "__main__":
+    main()
