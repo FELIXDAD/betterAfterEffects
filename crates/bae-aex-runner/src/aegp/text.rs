@@ -251,6 +251,7 @@ mod tests {
             }),
             text_outlines: if sent { vec![triangle] } else { Vec::new() },
             nested: None,
+            definitions: Vec::new(),
             keys: None,
         }
     }

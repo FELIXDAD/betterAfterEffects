@@ -567,7 +567,7 @@ pub fn run(
         owner,
         layer,
         at: AexEffect::at(&params),
-        comp: AexEffect::comp(&params, true),
+        comp: fx.comp(&params, true),
         context,
         values: fx.values(&params, 1.0),
         controls: fx

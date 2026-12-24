@@ -1920,7 +1920,7 @@ impl AexEffect {
                 Self::at(params),
                 &values,
                 frame,
-                &Self::comp(params, true),
+                &self.comp(params, true),
                 &self.context(params),
             )
         });
@@ -1935,19 +1935,31 @@ impl AexEffect {
 
     /// The layers of the effect's comp, as AEGP's layer queries see them;
     /// `placed`: with where they are (not for frames rendered ahead).
-    fn comp(params: &EffectParams<'_>, placed: bool) -> Vec<CompLayer> {
-        Self::comp_layers(params, params.comp_layers, placed)
+    fn comp(&self, params: &EffectParams<'_>, placed: bool) -> Vec<CompLayer> {
+        self.comp_layers(params, params.comp_layers, placed)
     }
 
     /// [`Self::comp`] of the `layers` of a comp.
     fn comp_layers(
+        &self,
         params: &EffectParams<'_>,
         layers: &[bae_render::effect::SceneLayer],
         placed: bool,
     ) -> Vec<CompLayer> {
-        layers
-            .iter()
-            .map(|l| CompLayer {
+        let one = |l: &bae_render::effect::SceneLayer| {
+            let mut definitions = Vec::new();
+            let tree = l.tree.as_deref().map(|t| {
+                let kind = l.facts.as_deref().map_or("", |f| f.kind.as_str());
+                let definition = |name: &str| {
+                    let registry = &self.registries.as_ref()?.definitions;
+                    registry.get(&bae_render::effect::registry_id(name))
+                };
+                let id = |layer: &PrimPath| ae_layer_id(layers, layer);
+                let (tree, effects) = crate::tree::stream_tree(kind, t, &definition, &id);
+                definitions = effects;
+                Arc::new(tree)
+            });
+            CompLayer {
                 id: l.ae_id.unwrap_or_else(|| layer_id(&l.path)),
                 start: l.start_time.as_seconds(),
                 in_point: l.in_point.as_seconds(),
@@ -1965,10 +1977,8 @@ impl AexEffect {
                 streams: l.properties.iter().filter_map(layer_stream).collect(),
                 keys: l.curves.as_deref().map(key_set),
                 facts: l.facts.as_deref().map(|f| layer_facts(layers, l, f)),
-                tree: l.tree.as_deref().map(|t| {
-                    let kind = l.facts.as_deref().map_or("", |f| f.kind.as_str());
-                    Arc::new(crate::tree::stream_tree(kind, t))
-                }),
+                tree,
+                definitions,
                 text_outlines: l
                     .text_outlines
                     .iter()
@@ -1977,10 +1987,11 @@ impl AexEffect {
                 nested: l.nested.as_ref().map(|n| NestedComp {
                     info: comp_info(&n.comp, params.scale),
                     time: n.time.as_seconds(),
-                    layers: Self::comp_layers(params, &n.layers, placed),
+                    layers: self.comp_layers(params, &n.layers, placed),
                 }),
-            })
-            .collect()
+            }
+        };
+        layers.iter().map(one).collect()
     }
 
     /// What BAE renders for a layer render the plug-in asks for: the
@@ -2110,7 +2121,7 @@ impl AexEffect {
                 layer: Self::layer(params),
                 linear: params.linear,
             },
-            comp: Self::comp(params, false),
+            comp: self.comp(params, false),
             context: self.context(params),
         }
     }
@@ -2261,7 +2272,7 @@ impl AexEffect {
                 (frames, frame_memory),
                 p.seed,
                 Self::at(&p),
-                (Self::comp(&p, false), self.context(&p)),
+                (self.comp(&p, false), self.context(&p)),
             ));
         }
         if started.is_empty() {
@@ -2586,7 +2597,7 @@ impl AexEffect {
         if !expected.is_empty() {
             context.sounds = self.listen(params, &expected).map_err(|e| e.to_string())?;
         }
-        let comp = Self::comp(params, true);
+        let comp = self.comp(params, true);
         let passes = FramePasses::get(ctx.gpu);
         let mut steps = [take_done; 4];
         let writes_input = self.caps.writes_input_buffer

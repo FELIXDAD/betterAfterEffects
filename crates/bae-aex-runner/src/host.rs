@@ -44,6 +44,7 @@ mod kept;
 pub(crate) mod keys;
 pub(crate) mod tree;
 pub use keys::receive_keys;
+pub use tree::receive_effects;
 mod sound;
 mod times;
 #[cfg(test)]
@@ -1280,7 +1281,8 @@ pub(crate) struct CompSlot {
 impl CompSlot {
     /// Its property tree, the layer itself first; empty when BAE sent none.
     pub(crate) fn entries(&self) -> &[tree::TreeEntry] {
-        self.tree.entries(self.when.layer.kind, &self.streams)
+        let layer = &self.when.layer;
+        self.tree.entries(layer.id, layer.kind, &self.streams)
     }
 }
 
@@ -8682,6 +8684,7 @@ pub(crate) mod tests {
             tree: None,
             text_outlines: Vec::new(),
             nested: None,
+            definitions: Vec::new(),
             keys: None,
         });
         let context = |document| FrameContext {

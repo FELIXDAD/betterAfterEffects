@@ -2,20 +2,64 @@
 //! AE's order, used or not (`gen/layer_tree.tsv`), with what BAE says of the layer in it.
 //! Put together when a plug-in first asks about the layer.
 
-use std::borrow::Cow;
-use std::sync::{Arc, OnceLock};
+use std::collections::HashMap;
+use std::ops::Deref;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use after_effects_sys as ae;
+use bae_aex_host::definitions::{ParamStream, each};
 use bae_aex_host::ipc::{
     CompLayer, LayerKind, LayerStream, MaskPath, StreamGroup, StreamKind, StreamNode,
 };
+
+/// A name in AE's table, or one BAE sent.
+#[derive(Clone, Debug)]
+pub(crate) enum Word {
+    Ours(&'static str),
+    Sent(Arc<str>),
+}
+
+impl Deref for Word {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        match self {
+            Word::Ours(s) => s,
+            Word::Sent(s) => s,
+        }
+    }
+}
+
+impl PartialEq<str> for Word {
+    fn eq(&self, other: &str) -> bool {
+        **self == *other
+    }
+}
+
+impl PartialEq<&str> for Word {
+    fn eq(&self, other: &&str) -> bool {
+        **self == **other
+    }
+}
+
+impl From<&'static str> for Word {
+    fn from(s: &'static str) -> Self {
+        Word::Ours(s)
+    }
+}
+
+impl From<&String> for Word {
+    fn from(s: &String) -> Self {
+        Word::Sent(s.as_str().into())
+    }
+}
 
 /// A node of the tree, as [`StreamNode`] has it, with its group's index and its members'
 /// indices.
 #[derive(Debug)]
 pub(crate) struct TreeEntry {
-    pub(crate) match_name: Cow<'static, str>,
-    pub(crate) name: Cow<'static, str>,
+    pub(crate) match_name: Word,
+    pub(crate) name: Word,
     pub(crate) group: StreamGroup,
     pub(crate) kind: StreamKind,
     pub(crate) value: [f64; 4],
@@ -65,15 +109,21 @@ impl Tree {
         self.sent.is_some()
     }
 
-    /// The tree, the layer itself first; empty when BAE sent none. `streams`: the
-    /// layer's, for what is not in the tree BAE sent.
-    pub(crate) fn entries(&self, kind: LayerKind, streams: &[LayerStream]) -> &[TreeEntry] {
+    /// The tree, the layer itself first; empty when BAE sent none. `id`: the layer's;
+    /// `streams`: its, for what is not in the tree BAE sent.
+    pub(crate) fn entries(
+        &self,
+        id: u32,
+        kind: LayerKind,
+        streams: &[LayerStream],
+    ) -> &[TreeEntry] {
         let Some(sent) = &self.sent else {
             return &[];
         };
         self.whole.get_or_init(|| {
             let mut made = Made {
                 out: Vec::with_capacity(224),
+                layer: id,
                 streams,
             };
             made.add(None, None, Some(sent), of_kind(kind));
@@ -97,6 +147,7 @@ impl Tree {
 
 struct Made<'a> {
     out: Vec<TreeEntry>,
+    layer: u32,
     streams: &'a [LayerStream],
 }
 
@@ -106,24 +157,28 @@ impl Made<'_> {
     fn add(
         &mut self,
         parent: Option<u32>,
-        known: Option<&'static Known>,
+        known: Option<&Known>,
         sent: Option<&StreamNode>,
-        members: &'static [Known],
+        members: &[Known],
     ) -> u32 {
         let at = self.out.len() as u32;
         self.out.push(self.entry(parent, known, sent));
         let given = sent.map_or(&[][..], |s| &s.children);
+        let params = sent.and_then(|s| s.definition).and_then(effect);
+        if let Some(params) = params {
+            return self.effect(at, &params, given);
+        }
         let mut children = Vec::with_capacity(members.len().max(given.len()));
         let mut taken = vec![false; given.len()];
         // Members of an indexed group are BAE's, in its order; every effect ends alike.
         let indexed = known.is_some_and(|k| k.group == StreamGroup::Indexed);
-        let its_members = match known.map_or("", |k| k.name) {
+        let its_members = match known.map_or("", |k| &k.name) {
             "ADBE Effect Parade" => &trees().effect[..],
             "ADBE Mask Parade" => &trees().mask[..],
             _ => &[],
         };
         for k in members.iter().filter(|_| !indexed) {
-            let i = given.iter().position(|s| s.match_name == k.name);
+            let i = given.iter().position(|s| *s.match_name == *k.name);
             if let Some(i) = i {
                 taken[i] = true;
             }
@@ -136,6 +191,11 @@ impl Made<'_> {
         if parent.is_some() && std::ptr::eq(members, &trees().effect[..]) {
             children.rotate_left(members.len());
         }
+        self.has(at, children, indexed)
+    }
+
+    /// Gives node `at` its `children`.
+    fn has(&mut self, at: u32, children: Vec<u32>, indexed: bool) -> u32 {
         let modified = children.iter().any(|c| self.out[*c as usize].modified)
             || indexed && !children.is_empty();
         let entry = &mut self.out[at as usize];
@@ -144,10 +204,31 @@ impl Made<'_> {
         at
     }
 
+    /// Adds to the effect `at` all its `params`, with what BAE sent of them (in the same
+    /// order), and what every effect ends with.
+    fn effect(&mut self, at: u32, params: &[Known], given: &[StreamNode]) -> u32 {
+        let ending = &trees().effect;
+        let mut children = Vec::with_capacity(params.len() + ending.len());
+        let mut next = 0;
+        for k in params {
+            let rest = given[next..].iter();
+            let found = { rest }.position(|s| *s.match_name == *k.name);
+            // (A parameter that has moved to another place.)
+            let i = found.map(|i| i + next);
+            let i = i.or_else(|| given[..next].iter().position(|s| *s.match_name == *k.name));
+            next = i.map_or(next, |i| i + 1);
+            children.push(self.add(Some(at), Some(k), i.map(|i| &given[i]), &[]));
+        }
+        for k in ending {
+            children.push(self.add(Some(at), Some(k), None, &k.members));
+        }
+        self.has(at, children, false)
+    }
+
     fn entry(
         &self,
         parent: Option<u32>,
-        known: Option<&'static Known>,
+        known: Option<&Known>,
         sent: Option<&StreamNode>,
     ) -> TreeEntry {
         let Some(k) = known else {
@@ -155,8 +236,8 @@ impl Made<'_> {
             let group = sent.group != StreamGroup::Leaf || parent.is_none();
             let named = group && sent.match_name != "ADBE Mask Atom";
             return TreeEntry {
-                match_name: sent.match_name.clone().into(),
-                name: sent.name.clone().into(),
+                match_name: (&sent.match_name).into(),
+                name: (&sent.name).into(),
                 group: sent.group,
                 kind: sent.kind,
                 value: sent.value,
@@ -176,12 +257,15 @@ impl Made<'_> {
         let stream = k.stream.filter(|_| sent.is_none());
         let stream = stream.and_then(|which| self.streams.iter().find(|s| s.which == which));
         let mut value = stream.map_or(k.value, |s| s.value);
+        if k.start == Start::Layer {
+            value[0] = f64::from(self.layer);
+        }
         let mut animated = stream.is_some_and(|s| s.animated);
         let (mut path, mut text) = (None, None);
         let mut flags = k.flags;
         if let Some(s) = sent {
             let numbers = match s.kind {
-                StreamKind::OneD => 1,
+                StreamKind::OneD | StreamKind::Layer | StreamKind::Mask => 1,
                 StreamKind::TwoD | StreamKind::TwoDSpatial => 2,
                 StreamKind::ThreeD | StreamKind::ThreeDSpatial => 3,
                 StreamKind::Color => 4,
@@ -196,17 +280,14 @@ impl Made<'_> {
                 flags = flags & !HIDDEN | EYE;
             }
         }
-        // (AE says so of these two, and not of a place, whose usual one BAE does not know.)
-        let split = ["ADBE Position_0", "ADBE Position_1"].contains(&k.name);
-        let place = ["ADBE Anchor Point", "ADBE Position"].contains(&k.name);
-        let modified = split
+        let modified = k.start == Start::Never
             || animated
             || path.is_some()
             || text.is_some()
-            || !place && value != k.value && (sent.is_some() || stream.is_some());
+            || k.start == Start::Value && value != k.value && (sent.is_some() || stream.is_some());
         TreeEntry {
-            match_name: k.name.into(),
-            name: k.english.into(),
+            match_name: k.name.clone(),
+            name: k.english.clone(),
             group: k.group,
             kind: k.kind,
             value,
@@ -227,15 +308,30 @@ impl Made<'_> {
 
 const EYE: u32 = ae::AEGP_DynStreamFlag_ACTIVE_EYEBALL as u32;
 const HIDDEN: u32 = ae::AEGP_DynStreamFlag_HIDDEN as u32;
+/// The flag a hidden parameter has besides [`HIDDEN`]; its interface has no name for it.
+pub(crate) const HIDDEN_TOO: u32 = 0x1000;
 /// Of effects and shape groups, which users name; its interface has no name for it.
 const NAMED: u32 = 8;
 const ANY: u32 = 0xffff;
 
-/// A line of the table.
+/// What AE takes as not modified.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Start {
+    /// This value.
+    Value,
+    /// One that goes by the layer's size, which nobody says here.
+    Place,
+    /// The layer itself.
+    Layer,
+    /// Nothing.
+    Never,
+}
+
+/// A line of the table, or a parameter.
 #[derive(Clone, Debug)]
 struct Known {
-    name: &'static str,
-    english: &'static str,
+    name: Word,
+    english: Word,
     group: StreamGroup,
     kind: StreamKind,
     flags: u32,
@@ -246,7 +342,103 @@ struct Known {
     /// The AEGP_LayerStream it is.
     stream: Option<i32>,
     value: [f64; 4],
+    start: Start,
     members: Vec<Known>,
+}
+
+/// The effects BAE told this runner of, by its numbers for them.
+static EFFECTS: Mutex<Option<HashMap<u64, Arc<[Known]>>>> = Mutex::new(None);
+
+/// Keeps the effects a message about `layers` tells of.
+pub fn receive_effects(layers: &mut [CompLayer]) {
+    each(layers, &mut |d| {
+        if let Some(params) = d.params.take() {
+            let mut effects = EFFECTS.lock().unwrap_or_else(PoisonError::into_inner);
+            let effects = effects.get_or_insert_default();
+            effects.insert(d.id, params_of(&params));
+        }
+    });
+}
+
+fn effect(definition: u64) -> Option<Arc<[Known]>> {
+    let effects = EFFECTS.lock().unwrap_or_else(PoisonError::into_inner);
+    effects.as_ref()?.get(&definition).cloned()
+}
+
+/// The parameters of an effect as AE has them; the first is the layer the effect is on.
+fn params_of(params: &[ParamStream]) -> Arc<[Known]> {
+    let first = params.first().map(|p| {
+        let effect = p
+            .match_name
+            .rsplit_once('-')
+            .map_or("", |(effect, _)| effect);
+        Known {
+            name: (&format!("{effect}-0000")).into(),
+            english: "".into(),
+            group: StreamGroup::Leaf,
+            kind: StreamKind::Layer,
+            flags: EYE | HIDDEN,
+            units: "",
+            varies: false,
+            interpolations: 0,
+            range: (0, 0.0, 0.0),
+            stream: None,
+            value: [0.0; 4],
+            start: Start::Layer,
+            members: Vec::new(),
+        }
+    });
+    first.into_iter().chain(params.iter().map(param)).collect()
+}
+
+fn param(p: &ParamStream) -> Known {
+    let limited = (ae::AEGP_StreamFlag_HAS_MIN | ae::AEGP_StreamFlag_HAS_MAX) as u32;
+    let spatial = ae::AEGP_StreamFlag_IS_SPATIAL as u32;
+    let hold = ae::AEGP_KeyInterpMask_HOLD as u32;
+    let any = hold | (ae::AEGP_KeyInterpMask_LINEAR | ae::AEGP_KeyInterpMask_BEZIER) as u32;
+    let mut flags = p.range.map_or(0, |_| limited);
+    // (AE says so of colours and of an effect's own data too.)
+    if matches!(
+        p.kind,
+        StreamKind::TwoDSpatial | StreamKind::ThreeDSpatial | StreamKind::Color | StreamKind::Data
+    ) {
+        flags |= spatial;
+    }
+    let [least, most] = p.range.unwrap_or_default();
+    Known {
+        name: (&p.match_name).into(),
+        english: (&p.name).into(),
+        group: StreamGroup::Leaf,
+        kind: p.kind,
+        flags: if p.hidden {
+            EYE | HIDDEN | HIDDEN_TOO
+        } else {
+            EYE
+        },
+        units: match p.units.as_str() {
+            "percent" => "percent",
+            "pixels" => "pixels",
+            "degrees" => "degrees",
+            _ => "",
+        },
+        varies: p.varies,
+        interpolations: match p.kind {
+            StreamKind::NoData | StreamKind::Layer | StreamKind::Mask => 0,
+            StreamKind::Data => any,
+            _ if p.choice => hold,
+            _ => ANY,
+        },
+        range: (flags, least, most),
+        stream: None,
+        value: p.start.unwrap_or_default(),
+        start: match p.kind {
+            StreamKind::NoData | StreamKind::Data => Start::Never,
+            StreamKind::Layer if p.start.is_none() => Start::Layer,
+            _ if p.start.is_none() => Start::Place,
+            _ => Start::Value,
+        },
+        members: Vec::new(),
+    }
 }
 
 #[derive(Debug, Default)]
@@ -320,8 +512,14 @@ fn known(lines: &mut std::iter::Peekable<impl Iterator<Item = &'static str>>) ->
         range.next().map_or(0.0, |v| v.parse().unwrap()),
     );
     let mut node = Known {
-        name: column(1),
-        english: column(2),
+        name: column(1).into(),
+        english: column(2).into(),
+        start: match column(1) {
+            // (AE says so of these two.)
+            "ADBE Position_0" | "ADBE Position_1" => Start::Never,
+            "ADBE Anchor Point" | "ADBE Position" => Start::Place,
+            _ => Start::Value,
+        },
         group: match column(3) {
             "0" => StreamGroup::Leaf,
             "1" => StreamGroup::Named,
@@ -379,6 +577,13 @@ mod tests {
         }
     }
 
+    fn node_of(name: &str, kind: StreamKind) -> StreamNode {
+        StreamNode {
+            kind,
+            ..node(name, StreamGroup::Leaf, Vec::new())
+        }
+    }
+
     /// The entries at `path` under the layer.
     fn at<'a>(tree: &'a [TreeEntry], path: &[&str]) -> &'a TreeEntry {
         path.iter().fold(&tree[0], |e, name| {
@@ -393,7 +598,7 @@ mod tests {
             sent: Some(Arc::new(sent)),
             whole: OnceLock::new(),
         };
-        tree.entries(kind, streams);
+        tree.entries(1, kind, streams);
         tree
     }
 
@@ -402,7 +607,7 @@ mod tests {
     #[test]
     fn an_untouched_layer_has_all_of_ae_s_groups() {
         let tree = whole(LayerKind::Av, StreamNode::default(), &[]);
-        let tree = tree.entries(LayerKind::Av, &[]);
+        let tree = tree.entries(1, LayerKind::Av, &[]);
         assert_eq!(tree.len(), 163);
         let names = tree[0].children.iter();
         let names: Vec<_> = names
@@ -440,7 +645,7 @@ mod tests {
             (LayerKind::Light, 30),
         ] {
             let tree = whole(kind, StreamNode::default(), &[]);
-            assert_eq!(tree.entries(kind, &[]).len(), count, "{kind:?}");
+            assert_eq!(tree.entries(1, kind, &[]).len(), count, "{kind:?}");
         }
     }
 
@@ -474,7 +679,7 @@ mod tests {
         };
         let streams = [turned];
         let tree = whole(LayerKind::Av, sent, &streams);
-        let tree = tree.entries(LayerKind::Av, &streams);
+        let tree = tree.entries(1, LayerKind::Av, &streams);
         let transform = |name| at(tree, &["ADBE Transform Group", name]);
         assert_eq!(transform("ADBE Opacity").value[0], 40.0);
         assert!(transform("ADBE Opacity").modified && !transform("ADBE Scale").modified);
@@ -509,23 +714,217 @@ mod tests {
                 vec![number("ADBE Opacity", 40.0), number("ADBE Rotate Z", 4.0)],
             )],
         );
-        let sent = Arc::new(sent);
-        trees();
-        for walks in [false, true] {
+        // Three effects with sixty parameters each.
+        let params: Vec<_> = (1..=60)
+            .map(|i| ParamStream {
+                match_name: format!("CC Blur-{i:04}"),
+                kind: StreamKind::OneD,
+                ..ParamStream::default()
+            })
+            .collect();
+        let values = params.iter().map(|p| number(&p.match_name, 2.0)).collect();
+        let effect = StreamNode {
+            definition: Some(1),
+            ..node("CC Blur", StreamGroup::Named, values)
+        };
+        let mut with = sent.clone();
+        let effects = vec![effect; 3];
+        with.children
+            .push(node("ADBE Effect Parade", StreamGroup::Indexed, effects));
+        let mut layers = crate::using::comp_layers("");
+        layers[0].definitions = vec![bae_aex_host::definitions::Definition {
+            id: 1,
+            params: Some(params),
+            ..Default::default()
+        }];
+        receive_effects(&mut layers);
+        let (sent, with) = (Arc::new(sent), Arc::new(with));
+        for (what, sent, count) in [
+            ("walks none", None, 0),
+            ("walks all", Some(&sent), 163),
+            ("walks all, with three effects each", Some(&with), 340),
+        ] {
             let began = std::time::Instant::now();
             for _ in 0..50 {
                 for _ in 0..100 {
                     let tree = Tree {
-                        sent: Some(sent.clone()),
+                        sent: sent.cloned(),
                         whole: OnceLock::new(),
                     };
-                    if walks {
-                        assert!(tree.entries(LayerKind::Av, &[]).len() > 100);
-                    }
+                    assert!(tree.entries(1, LayerKind::Av, &[]).len() >= count);
                 }
             }
             let ms = began.elapsed().as_secs_f64() * 20.0;
-            println!("walks {walks}: {ms:.3} ms a frame");
+            println!("{what}: {ms:.3} ms a frame");
         }
+    }
+
+    /// A parameter of every kind, as AE 26.2.1 has those of our own plug-in: all of them,
+    /// the ones without a value too, after the layer it is on.
+    #[test]
+    fn an_effect_has_all_its_parameters() {
+        use bae_aex_host::definitions::{Definition, Told};
+        use bae_model::Value;
+        use bae_model::effect::{EffectDef, EffectParamDef, ParamFlags, ParamKind};
+
+        let slider = |min: f64, max: f64, display: &str| ParamKind::Slider {
+            valid_min: min,
+            valid_max: max,
+            slider_min: min,
+            slider_max: max,
+            precision: 1,
+            integer: false,
+            display: display.into(),
+        };
+        let hidden = ParamFlags {
+            hidden: true,
+            ..ParamFlags::default()
+        };
+        let still = ParamFlags {
+            cannot_time_vary: true,
+            ..ParamFlags::default()
+        };
+        let none = ParamFlags::default();
+        let options = ["a", "b", "c"].map(String::from).to_vec();
+        let white = Value::Color([1.0; 4]);
+        let params = [
+            (
+                "Case",
+                slider(0.0, 1000.0, "none"),
+                Some(Value::Float(0.0)),
+                none,
+            ),
+            ("Layer", ParamKind::Layer, None, none),
+            (
+                "Point",
+                ParamKind::Point,
+                Some(Value::Vec2([0.5, 0.5])),
+                none,
+            ),
+            ("Angle", ParamKind::Angle, Some(Value::Float(30.0)), none),
+            ("Color", ParamKind::Color, Some(white), none),
+            (
+                "Checkbox",
+                ParamKind::Checkbox,
+                Some(Value::Bool(true)),
+                none,
+            ),
+            (
+                "Popup",
+                ParamKind::Popup { options },
+                Some(Value::Int(2)),
+                none,
+            ),
+            (
+                "Fixed",
+                slider(0.0, 100.0, "percent"),
+                Some(Value::Float(2.5)),
+                none,
+            ),
+            ("Topic", ParamKind::GroupStart, None, none),
+            (
+                "Still",
+                slider(-5.0, 5.0, "none"),
+                Some(Value::Float(3.0)),
+                still,
+            ),
+            ("", ParamKind::GroupEnd, None, none),
+            ("Path", ParamKind::Path, None, none),
+            (
+                "Hidden",
+                slider(0.0, 9.0, "none"),
+                Some(Value::Float(0.0)),
+                hidden,
+            ),
+            ("Data", ParamKind::ArbitraryData, None, none),
+        ];
+        let params = params.into_iter().zip(1..);
+        let effect = Arc::new(EffectDef {
+            match_name: "BAE Probe".into(),
+            name: "BAE Probe".into(),
+            category: String::new(),
+            plugin: None,
+            params: params
+                .map(|((name, kind, default, flags), id)| EffectParamDef {
+                    id,
+                    name: name.into(),
+                    match_name: None,
+                    kind,
+                    default,
+                    flags,
+                })
+                .collect(),
+            thread_safe: true,
+            gpu: false,
+        });
+        let definition = Definition::of(effect);
+        let sent = StreamNode {
+            definition: Some(definition.id),
+            // BAE sends those with a value.
+            children: vec![
+                number("BAE Probe-0001", 1.0),
+                StreamNode {
+                    value: [80.0, 135.0, 0.0, 0.0],
+                    ..node_of("BAE Probe-0003", StreamKind::TwoDSpatial)
+                },
+                number("BAE Probe-0004", 30.0),
+                number("BAE Probe-0008", 40.0),
+            ],
+            ..node("BAE Probe", StreamGroup::Named, Vec::new())
+        };
+        let mut layers = crate::using::comp_layers("");
+        layers[0].definitions = vec![definition];
+        Told::default().tell(&mut layers);
+        receive_effects(&mut layers);
+        let sent = node(
+            "",
+            StreamGroup::Named,
+            vec![node("ADBE Effect Parade", StreamGroup::Indexed, vec![sent])],
+        );
+        let tree = whole(LayerKind::Av, sent, &[]);
+        let tree = tree.entries(1, LayerKind::Av, &[]);
+        let effect = at(tree, &["ADBE Effect Parade", "BAE Probe"]);
+        let said: Vec<_> = effect
+            .children
+            .iter()
+            .map(|c| {
+                let e = &tree[*c as usize];
+                let (flags, least, most) = e.range.unwrap();
+                format!(
+                    "{} '{}' {:?} {:#x} {} {:#x} '{}' {flags:#x} {least} {most} {:?} {}",
+                    e.match_name.trim_start_matches("BAE Probe-"),
+                    &*e.name,
+                    e.kind,
+                    e.flags,
+                    u8::from(e.varies),
+                    e.interpolations,
+                    e.units,
+                    e.value,
+                    u8::from(e.modified),
+                )
+            })
+            .collect();
+        // Number, name, type, flags, varies, interpolations, units, range, value, modified.
+        assert_eq!(
+            said,
+            [
+                "0000 '' Layer 0x3 0 0x0 '' 0x0 0 0 [1.0, 0.0, 0.0, 0.0] 0",
+                "0001 'Case' OneD 0x1 1 0xffff '' 0x3 0 1000 [1.0, 0.0, 0.0, 0.0] 1",
+                "0002 'Layer' Layer 0x1 0 0x0 '' 0x0 0 0 [0.0, 0.0, 0.0, 0.0] 0",
+                "0003 'Point' TwoDSpatial 0x1 1 0xffff 'pixels' 0x4 0 0 [80.0, 135.0, 0.0, 0.0] 0",
+                "0004 'Angle' OneD 0x1 1 0xffff 'degrees' 0x0 0 0 [30.0, 0.0, 0.0, 0.0] 0",
+                "0005 'Color' Color 0x1 1 0xffff '' 0x7 -3921568.62745098 3921568.62745098 [1.0, 1.0, 1.0, 1.0] 0",
+                "0006 'Checkbox' OneD 0x1 1 0x4 '' 0x3 0 1 [1.0, 0.0, 0.0, 0.0] 0",
+                "0007 'Popup' OneD 0x1 1 0x4 '' 0x3 1 3 [2.0, 0.0, 0.0, 0.0] 0",
+                "0008 'Fixed' OneD 0x1 1 0xffff 'percent' 0x3 0 100 [40.0, 0.0, 0.0, 0.0] 1",
+                "0009 'Topic' NoData 0x1 0 0x0 '' 0x0 0 0 [0.0, 0.0, 0.0, 0.0] 1",
+                "0010 'Still' OneD 0x1 0 0xffff '' 0x3 -5 5 [3.0, 0.0, 0.0, 0.0] 0",
+                "0011 '' NoData 0x1 0 0x0 '' 0x0 0 0 [0.0, 0.0, 0.0, 0.0] 1",
+                "0012 'Path' Mask 0x1 0 0x0 '' 0x0 0 0 [0.0, 0.0, 0.0, 0.0] 0",
+                "0013 'Hidden' OneD 0x1003 1 0xffff '' 0x3 0 9 [0.0, 0.0, 0.0, 0.0] 0",
+                "0014 'Data' Data 0x1 1 0x7 '' 0x4 0 0 [0.0, 0.0, 0.0, 0.0] 1",
+                "ADBE Effect Built In Params '' NoData 0x1 0 0x0 '' 0x0 0 0 [0.0, 0.0, 0.0, 0.0] 0",
+            ]
+        );
     }
 }

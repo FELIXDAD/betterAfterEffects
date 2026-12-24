@@ -235,7 +235,7 @@ fn drawn([w, h]: [u32; 2], depth: Depth, time: f64, other: bool) -> Vec<u8> {
 }
 
 /// The two layers of the comp, as AEGP's suites see them.
-fn comp_layers(match_name: &str) -> Vec<CompLayer> {
+pub(crate) fn comp_layers(match_name: &str) -> Vec<CompLayer> {
     let of = |id: u32, name: &str| CompLayer {
         id,
         start: 0.0,
@@ -275,6 +275,7 @@ fn comp_layers(match_name: &str) -> Vec<CompLayer> {
         tree: Some(Default::default()),
         text_outlines: Vec::new(),
         nested: None,
+        definitions: Vec::new(),
         keys: None,
     };
     vec![of(1, "layer"), of(OTHER, "other")]
