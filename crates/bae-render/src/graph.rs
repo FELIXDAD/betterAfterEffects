@@ -4021,7 +4021,30 @@ impl Builder<'_, '_> {
         // stays within them, but does not say that it draws the same from a part, comes
         // before one that does not.)
         let part = units(&left, scale);
-        let whole = whole
+        // (But for one that draws only where masks leave something.)
+        let within_ink = |(e, i): &(Arc<dyn Effect>, RenderEffect)| {
+            e.draws_within(&frame.params(i), part).is_some()
+        };
+        let reveals = |(e, i): &(Arc<dyn Effect>, RenderEffect)| {
+            e.transparency(&frame.params(i)).reveals.is_some()
+        };
+        let around = kept.last.filter(|&last| {
+            let mut all = effects[..=last].iter().filter(|e| reveals(e));
+            !surface && all.all(within_ink)
+        });
+        // The masks go on what that one and those before it make of the whole layer, where
+        // all of them change the colours alone, the hidden ones as those that show.
+        let masked_after = around.filter(|&last| {
+            let same_alpha = |(e, i): &(Arc<dyn Effect>, RenderEffect)| {
+                e.transparency(&frame.params(i)).colors == Colors::PerPixel
+            };
+            support.is_some()
+                && vector_transform.is_none()
+                && placed_masks.is_none()
+                && layer.effect_masks.is_empty()
+                && effects[..=last].iter().all(same_alpha)
+        });
+        let whole = whole && around.is_none()
             || support.is_some() && {
                 let last = effects.iter().rposition(outside).unwrap_or(0);
                 effects[..last].iter().any(|e| {
@@ -4097,12 +4120,18 @@ impl Builder<'_, '_> {
                 Some(_) if input.is_empty() => IRect::EMPTY,
                 Some(bounds) => bounds.intersect(&output),
                 None => {
+                    let ink = (*input != uncropped && !alone).then_some(*input);
                     *input = uncropped;
-                    output
+                    let within = ink.and_then(|ink| effect.draws_within(&params, ink));
+                    within.map_or(output, |within| within.intersect(&output))
                 }
             };
             uncropped = output;
             bounds_chain.push(drawn);
+        }
+        // (Those before it hand on the colours around that.)
+        if let Some(last) = around {
+            bounds_chain[..=last].copy_from_slice(&input_all[..=last]);
         }
         let layer_bounds = *bounds_chain.last().unwrap_or(&IRect::EMPTY);
         let content_px = if effects.is_empty() {
@@ -4284,6 +4313,7 @@ impl Builder<'_, '_> {
                 .as_ref()
                 .filter(|_| vector_transform.is_none())
                 .map(|stack| {
+                    let roi = masked_after.map_or(roi, |last| rois[last + 1]);
                     self.mask(layer, stack, roi, scale, has_effects, content_rect, density)
                 })
         };
@@ -4292,7 +4322,8 @@ impl Builder<'_, '_> {
         let nested_input = nested;
         // (One that starts or ends inside a texel leaves it partly transparent.)
         let whole = |size: f64| size % scale == 0.0;
-        let bare = has_effects && mask.is_none() && layer.effect_masks.is_empty();
+        let masked_first = mask.is_some() && masked_after.is_none();
+        let bare = has_effects && !masked_first && layer.effect_masks.is_empty();
         let mut opaque = bare
             && match (&content, &layer.content) {
                 (Content::Source(s, _), LayerContent::Footage(f)) => {
@@ -4335,7 +4366,7 @@ impl Builder<'_, '_> {
         let mut input = match content {
             Content::Solid { color, rect } => OpInput::Solid { color, rect },
             // The masked layer-space composite draws the solid itself.
-            Content::Fill { color, rect } if mask.is_some() => OpInput::Solid { color, rect },
+            Content::Fill { color, rect } if masked_first => OpInput::Solid { color, rect },
             Content::Fill { color, rect } => OpInput::Image(self.fill(color, rect, roi, scale)),
             Content::VectorSurface => {
                 OpInput::Image(self.vector_input(comp, index, roi, scale, depth)?)
@@ -4473,16 +4504,18 @@ impl Builder<'_, '_> {
                 match reveals {
                     Some(put_back) => {
                         let nested = nested.clone();
-                        self.with_colors_under(&nested, 0, layer, put_back, frame, *id, depth)?
+                        self.with_colors_under(
+                            &nested, 0, layer, put_back, frame, *id, depth, true,
+                        )?
                     }
                     None => None,
                 }
             }
             _ => None,
         };
-        kept.masked(mask.is_some() || under.is_some());
+        kept.masked(masked_first || under.is_some());
         kept.colors = under;
-        if let Some(m) = mask
+        if let Some(m) = mask.filter(|_| masked_first)
             && has_effects
         {
             if kept.left > 0 && kept.colors.is_none() {
@@ -4543,6 +4576,12 @@ impl Builder<'_, '_> {
                     return Err(e);
                 }
             });
+            if masked_after == Some(i)
+                && let Some(m) = mask
+            {
+                input = self.masked(layer, input, m, rois[i + 1], scale, content_rect);
+                (op_mask, opaque) = (None, false);
+            }
         }
         self.resolving.pop();
         self.drawing = outer;
@@ -5080,8 +5119,9 @@ impl Builder<'_, '_> {
                 .or_else(|| self.clamp.then(in_room).flatten());
             if ink.is_none() {
                 // It goes by where its input ends (one that repeats its edges, one that
-                // wraps around): that is not cut then.
+                // wraps around), or by what is around: that is not cut then.
                 rois[i] = input;
+                ink = effect.draws_within(&params(i), from);
             }
             input = rois[i + 1];
             if let Some(to) = &mut ink {
@@ -5438,7 +5478,7 @@ impl Builder<'_, '_> {
             }
         {
             kept.colors =
-                self.with_colors_under(comp, index + 1, layer, put_back, frame, base, depth)?;
+                self.with_colors_under(comp, index + 1, layer, put_back, frame, base, depth, true)?;
             kept.masked(kept.colors.is_some());
         }
         let frames = frame.along(&effects, self.software, |e| {
@@ -5607,7 +5647,7 @@ impl Builder<'_, '_> {
         let transparency = effect.transparency(&frame.params(&instance));
         let seen = match (transparency.reveals, kept.colors) {
             (Some(put_back), Some(colors)) => {
-                self.with_colors(layer, put_back, frame, input, colors, scale)
+                self.with_colors(layer, put_back, frame, input, colors, scale, false)
             }
             _ => input,
         };
@@ -5626,6 +5666,7 @@ impl Builder<'_, '_> {
         };
         let node = apply(seen)?;
         kept.colors = match (transparency.colors, kept.colors) {
+            _ if kept.left == 0 => None,
             (Colors::Kept, colors) => Some(colors.unwrap_or(input)),
             (Colors::PerPixel, Some(colors)) => Some(apply(colors)?),
             _ => None,
@@ -5633,7 +5674,10 @@ impl Builder<'_, '_> {
         Ok(node)
     }
 
-    /// `input` with the colours of `colors` where it is transparent.
+    /// `input` with the colours of `colors` where it is transparent; `opaque`: all colours
+    /// there are, and no alpha (what goes on to effects that change them: 8 bits round the
+    /// trace of alpha away that carries them otherwise).
+    #[allow(clippy::too_many_arguments)]
     fn with_colors(
         &mut self,
         layer: &RenderLayer,
@@ -5642,17 +5686,21 @@ impl Builder<'_, '_> {
         input: NodeId,
         colors: NodeId,
         scale: f64,
+        opaque: bool,
     ) -> NodeId {
         let rect = self.nodes[input.index()].rect;
         let whole = self.uncut.get(&input).copied().unwrap_or(rect);
-        let settings = hash_of(&("kept colours", whole, scale.to_bits()));
+        let settings = hash_of(&("kept colours", whole, scale.to_bits(), opaque));
         let node = |id: NodeId| self.nodes[id.index()].key;
         let key = hash_of(&(settings, rect, node(input), node(colors)));
         let instance = RenderEffect {
             path: layer.path.clone(),
             effect: put_back.def().match_name.clone(),
             enabled: true,
-            params: Vec::new(),
+            params: opaque
+                .then_some((1, bae_model::Value::Bool(true)))
+                .into_iter()
+                .collect(),
         };
         let node = self.push(Node {
             kind: NodeKind::Effect(Box::new(EffectNode {
@@ -5911,8 +5959,9 @@ impl Builder<'_, '_> {
                         (comp.layers.iter().find(|l| l.path == dep.layer)).map(|l| &l.content)
                 {
                     let nested = nested.clone();
-                    let seen =
-                        self.with_colors_under(&nested, 0, layer, put_back, frame, node, depth)?;
+                    let seen = self.with_colors_under(
+                        &nested, 0, layer, put_back, frame, node, depth, false,
+                    )?;
                     seen.is_some().hash(&mut h);
                     node = seen.unwrap_or(node);
                 }

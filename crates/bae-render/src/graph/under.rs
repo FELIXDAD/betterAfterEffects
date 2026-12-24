@@ -95,6 +95,7 @@ impl Builder<'_, '_> {
     /// has under its transparent pixels, put there by `put_back`
     /// ([`crate::effect::Transparency::reveals`]). `layer` and `frame`: whose effect sees
     /// them.
+    /// `opaque`: as in [`Self::with_colors`].
     #[allow(clippy::too_many_arguments)]
     pub(super) fn with_colors_under(
         &mut self,
@@ -105,6 +106,7 @@ impl Builder<'_, '_> {
         frame: EffectFrame,
         input: NodeId,
         depth: usize,
+        opaque: bool,
     ) -> Result<Option<NodeId>, RenderError> {
         let Some(under) = colors_under(comp, above, self.effects) else {
             return Ok(None);
@@ -122,7 +124,7 @@ impl Builder<'_, '_> {
         let colors = self.composite(&under, rect, scale, depth + 1, true);
         self.entire = entire;
         Ok(Some(self.with_colors(
-            layer, put_back, frame, input, colors?, scale,
+            layer, put_back, frame, input, colors?, scale, opaque,
         )))
     }
 }

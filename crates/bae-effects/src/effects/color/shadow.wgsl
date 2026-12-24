@@ -39,9 +39,12 @@ fn histogram(@builtin(global_invocation_id) id:vec3<u32>, @builtin(workgroup_id)
     for(var y=id.y*u.step;y<u.size.y;y+=128u*u.step) {
         for(var x=id.x*u.step;x<u.size.x;x+=128u*u.step) {
             let c=textureLoad(src,vec2<u32>(x,y),0);
-            atomicAdd(&bins[level(c.r)],1u);
-            atomicAdd(&bins[256u+level(c.g)],1u);
-            atomicAdd(&bins[512u+level(c.b)],1u);
+            // (That little is a transparent pixel that has a colour all the same:
+            // kept_colors.wgsl.)
+            let rgb=select(c.rgb,straight(c),c.a<=1./8192.);
+            atomicAdd(&bins[level(rgb.r)],1u);
+            atomicAdd(&bins[256u+level(rgb.g)],1u);
+            atomicAdd(&bins[512u+level(rgb.b)],1u);
             atomicAdd(&bins[768u+level(select(0.,brightness(straight(c)),c.a>0.))],1u);
         }
     }
@@ -261,6 +264,7 @@ fn shadow_highlight(@builtin(global_invocation_id) id:vec3<u32>) {
     let correction=tone+chroma*select(clamp(limit,0.,1.),1.,above>0.);
     // No more than a half float holds: the clips stretch bright pixels too.
     let most=vec3<f32>(65504.);
-    let result=vec4<f32>(clamp(mix(correction,plain,u.blend)*c.a,-most,most),c.a);
+    let a=select(c.a,0.,c.a<=1./8192.);
+    let result=vec4<f32>(clamp(mix(correction,plain,u.blend)*a,-most,most),a);
     textureStore(dst,vec2<i32>(id.xy),fx_stored(result,u.store));
 }

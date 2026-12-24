@@ -84,7 +84,6 @@ const FROM_INK: &[&str] = &[
     "ADBE Noise HLS Auto2",
     "ADBE Noise HLS2",
     "ADBE Noise2",
-    "ADBE PS Median",
     // Perspective
     "ADBE Bevel Alpha",
     "ADBE Bevel Edges",
@@ -360,13 +359,34 @@ fn range(name: &str) -> Range {
 
 /// Those whose controls tell what they do to alpha and colours.
 const BY_CONTROLS: &[&str] = &[
+    "ADBE AutoColor",
+    "ADBE AutoContrast",
+    "ADBE AutoLevels",
+    "ADBE Dust & Scratches",
     "ADBE Easy Levels2",
     "ADBE Invert",
     "ADBE Matte Choker",
+    "ADBE Median",
     "ADBE Minimax",
+    "ADBE PS Median",
+    "ADBE ShadowHighlight",
     "ADBE Shift Channels",
     "ADBE Simple Choker",
     "CC Threshold",
+];
+
+/// Effects that go by the colours all around or of the whole picture, those under
+/// transparent pixels included, and leave these transparent: in AE 26.2.1 they make of a
+/// masked picture what they make of the whole one, where the mask leaves it. (Not Equalize:
+/// that counts what is visible.)
+const COUNT_HIDDEN: &[&str] = &[
+    "ADBE AutoColor",
+    "ADBE AutoContrast",
+    "ADBE AutoLevels",
+    "ADBE Dust & Scratches",
+    "ADBE Median",
+    "ADBE PS Median",
+    "ADBE ShadowHighlight",
 ];
 
 /// What After Effects does to the colours under transparent pixels (26.2.1),
@@ -374,6 +394,18 @@ const BY_CONTROLS: &[&str] = &[
 fn transparency(def: &EffectDef, params: &EffectParams<'_>) -> Transparency {
     let name = def.match_name.as_str();
     let p = Params::new(def, params);
+    if COUNT_HIDDEN.contains(&name) {
+        // (Nothing is done: a radius of 0, all of the original.)
+        let idle = match name {
+            "ADBE Dust & Scratches" | "ADBE Median" | "ADBE PS Median" => p.f(1) <= 0.0,
+            "ADBE ShadowHighlight" => p.f(16) >= 100.0,
+            _ => false,
+        };
+        return Transparency {
+            colors: Colors::PerPixel,
+            reveals: (!idle).then(crate::kept_colors::put_back),
+        };
+    }
     // Whether the colours, and whether the alpha, are left alone.
     let (same_colors, same_alpha) = match name {
         "ADBE Invert" => (p.popup(1) == 16, p.popup(1) != 16),
@@ -546,6 +578,9 @@ const NEARLY: &[&str] = &[
 /// layer as of a comp with that layer in it. (Others need not: CC Kaleida, CC HexTile, CC
 /// Light Rays, CC Griddler, CC Star Burst and Fractal stay within it, as they do here.)
 const BEYOND_MASKS: &[&str] = &[
+    "ADBE AutoColor",
+    "ADBE AutoContrast",
+    "ADBE AutoLevels",
     "ADBE Basic 3D",
     "ADBE Brush Strokes",
     "ADBE Bulge",
@@ -553,20 +588,24 @@ const BEYOND_MASKS: &[&str] = &[
     "ADBE Checkerboard",
     "ADBE Circle",
     "ADBE Compound Blur",
+    "ADBE Dust & Scratches",
     "ADBE Eyedropper Fill",
     "ADBE Grid",
     "ADBE KeyCleaner",
     "ADBE Lightning",
     "ADBE Lightning 2",
     "ADBE Magnify",
+    "ADBE Median",
     "ADBE Mirror",
     "ADBE Mosaic",
     "ADBE Offset",
     "ADBE Optics Compensation",
+    "ADBE PS Median",
     "ADBE Polar Coordinates",
     "ADBE Radial Blur",
     "ADBE Radial Shadow",
     "ADBE Scatter",
+    "ADBE ShadowHighlight",
     "ADBE Solid Composite",
     "ADBE Turbulent Displace",
     "ADBE Twirl",
@@ -722,6 +761,26 @@ impl Effect for Told {
 
     fn ink_in_room(&self, params: &EffectParams<'_>, ink: IRect, all: IRect) -> Option<IRect> {
         self.effect.ink_in_room(params, ink, all)
+    }
+
+    fn draws_within(&self, params: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
+        let name = self.effect.def().match_name.as_str();
+        if !COUNT_HIDDEN.contains(&name) {
+            return self.effect.draws_within(params, ink);
+        }
+        // The medians, where they are of the alpha too: near the layer's edges, where the
+        // window has less of what is transparent.
+        let p = Params::new(self.effect.def(), params);
+        let of_alpha = match name {
+            "ADBE Dust & Scratches" => p.b(3),
+            "ADBE Median" | "ADBE PS Median" => p.b(2),
+            _ => false,
+        };
+        let reach = (p.f(1) * params.scale).ceil() as i32;
+        Some(match of_alpha && !ink.is_empty() {
+            true => ink.inflate(reach),
+            false => ink,
+        })
     }
 
     fn transparency(&self, params: &EffectParams<'_>) -> Transparency {
