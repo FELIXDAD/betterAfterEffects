@@ -178,6 +178,11 @@ impl IRect {
         if r.is_empty() { IRect::EMPTY } else { r }
     }
 
+    /// Moved by `x` and `y`.
+    pub fn offset(&self, x: i32, y: i32) -> IRect {
+        IRect::new(self.x0 + x, self.y0 + y, self.x1 + x, self.y1 + y)
+    }
+
     /// As a floating-point rectangle.
     pub fn to_rect(&self) -> Rect {
         Rect::new(

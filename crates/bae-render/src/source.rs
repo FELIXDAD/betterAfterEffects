@@ -66,8 +66,29 @@ pub struct GpuImage {
     pub origin: [u32; 2],
     /// A part of a shared texture (its bytes are its own texels).
     part: bool,
+    /// Its view is made for this frame only ([`GpuImage::for_one_frame`]).
+    pub(crate) once: bool,
     /// Pool lease: the pooled texture is reused once every clone is dropped.
     _lease: Option<Arc<()>>,
+    /// A picture as it is kept while its layer shows: with 8 bits per channel, maybe
+    /// straight, and no more than this part of it, around which it is transparent
+    /// (`rect` is all of it). Only composites read one, and the executor, which
+    /// gives an effect the whole picture ([`Reader`]).
+    #[cfg_attr(not(feature = "media"), allow(dead_code))]
+    pub(crate) kept: Option<IRect>,
+}
+
+/// Who reads what a source renders ([`EncodeContext::reader`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Reader {
+    /// Anybody: they get all of the picture in the working format.
+    #[default]
+    Any,
+    /// Composites alone: they draw it from what is kept.
+    Composites,
+    /// One effect, as its input: it gets all of the picture in the working format,
+    /// but not before its turn comes (the executor sees to that).
+    Effect,
 }
 
 impl GpuImage {
@@ -101,9 +122,19 @@ impl GpuImage {
             pixel_scale,
             origin: [0, 0],
             part: false,
+            once: false,
             _lease: None,
             channels: None,
+            kept: None,
         }
+    }
+
+    /// The next frame gets another view, if not another texture: what the renderer
+    /// remembers by the view (bind groups) goes with the image. It would only hold the
+    /// texture: of the last two frames, all their footage.
+    pub(crate) fn for_one_frame(mut self) -> Self {
+        self.once = true;
+        self
     }
 
     /// The part of this image's texture from texel `origin` on, holding `rect`
@@ -229,6 +260,8 @@ pub struct EncodeContext<'a> {
     pub(crate) before: Option<&'a crate::exec::submitter::Submitter>,
     /// See [`Self::late`].
     pub(crate) late: bool,
+    /// Who reads the source that renders.
+    pub(crate) reader: Reader,
 }
 
 impl EncodeContext<'_> {
@@ -322,7 +355,16 @@ impl EncodeContext<'_> {
             compute: None,
             before: self.before,
             late: self.late,
+            reader: Reader::Any,
         }
+    }
+
+    /// `render` with a source whose image others than its reader read first.
+    pub(crate) fn for_anybody<R>(&mut self, render: impl FnOnce(&mut Self) -> R) -> R {
+        let reader = std::mem::take(&mut self.reader);
+        let result = render(self);
+        self.reader = reader;
+        result
     }
 
     /// Whether something the effect reads is not what it will be: a file still
@@ -442,6 +484,17 @@ pub(crate) trait ImageAllocator {
     ) -> Result<GpuImage, RenderError>;
 }
 
+/// Where a picture has anything ([`LayerSource::ink`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ink {
+    /// Maybe everywhere.
+    Unknown,
+    /// Known once it was drawn.
+    Later,
+    /// Nothing is outside of this, in layer pixels, neither alpha nor colour.
+    Within(IRect),
+}
+
 /// Pixels of a layer (footage, shapes, text, generators).
 pub trait LayerSource: Send + Sync {
     /// Layer-space size in pixels: the source covers `[0, w) × [0, h)`.
@@ -486,6 +539,13 @@ pub trait LayerSource: Send + Sync {
         false
     }
 
+    /// Where the picture `request` asks for has anything. The answer may change once, from
+    /// [`Ink::Later`]. Default: not known.
+    fn ink(&self, request: &SourceRequest) -> Ink {
+        let _ = request;
+        Ink::Unknown
+    }
+
     /// Produces an image covering at least `request.roi`. Implementations either
     /// return a texture they own (decoded footage: zero copy) or draw into an
     /// image from [`EncodeContext::allocate`].
@@ -501,6 +561,20 @@ pub trait LayerSource: Send + Sync {
     /// is drawn).
     fn takes_texture(&self) -> bool {
         false
+    }
+
+    /// Whether an effect that reads its image takes a texture for all of it
+    /// ([`GpuImage::kept`]), as long as it draws.
+    fn hands_out_kept(&self) -> bool {
+        false
+    }
+
+    /// Bytes of the image [`render`](Self::render) hands out that nothing keeps: made
+    /// for this frame, and gone once it was drawn with. Asked after
+    /// [`batch`](Self::batch).
+    fn loose_bytes(&self, request: &SourceRequest) -> u64 {
+        let _ = request;
+        0
     }
 
     /// `request` will be rendered shortly: a source that waits for something
@@ -649,6 +723,10 @@ impl LayerSource for ScaledSource {
         self.inner.takes_texture()
     }
 
+    fn loose_bytes(&self, request: &SourceRequest) -> u64 {
+        self.inner.loose_bytes(request)
+    }
+
     fn batch(&self, batches: &mut FrameBatches, request: &SourceRequest) {
         let [w, h] = self.inner.size();
         let full = SourceRequest {
@@ -672,8 +750,9 @@ impl LayerSource for ScaledSource {
             roi: IRect::from_size(w, h),
             ..*request
         };
-        let mut image = self.inner.render(ctx, &full)?;
-        let scale = f64::from(self.size[0].max(1)) / f64::from(image.texture.width().max(1));
+        let mut image = ctx.for_anybody(|ctx| self.inner.render(ctx, &full))?;
+        // (Its texture may be larger.)
+        let scale = f64::from(self.size[0].max(1)) / f64::from(image.texel_size()[0].max(1));
         image.pixel_scale = scale;
         image.rect = IRect::from_size(self.size[0], self.size[1]);
         Ok(image)

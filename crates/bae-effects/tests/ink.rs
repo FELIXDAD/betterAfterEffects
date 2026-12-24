@@ -16,21 +16,23 @@ const INK: IRect = IRect::new(71, 43, 128, 90);
 
 /// A soft-edged, coloured picture inside [`INK`].
 fn picture(rect: IRect) -> Pixels {
-    Pixels::new(rect, |x, y| {
-        let (dx, dy) = (f64::from(x) + 0.5 - 99.3, f64::from(y) + 0.5 - 66.2);
-        let edge = 22.0 - (dx * dx * 0.7 + dy * dy).sqrt();
-        let a = (edge.clamp(-0.5, 0.5) + 0.5) as f32;
-        if !(INK.x0..INK.x1).contains(&x) || !(INK.y0..INK.y1).contains(&y) || a <= 0.0 {
-            return [0.0; 4];
-        }
-        let a = if (x / 7 + y / 5) % 4 == 0 { a * 0.6 } else { a };
-        let c = [
-            (x % 19) as f32 / 18.0,
-            (y % 13) as f32 / 12.0,
-            ((x + 2 * y) % 23) as f32 / 22.0,
-        ];
-        [c[0] * a, c[1] * a, c[2] * a, a]
-    })
+    Pixels::new(rect, picture_at)
+}
+
+fn picture_at(x: i32, y: i32) -> [f32; 4] {
+    let (dx, dy) = (f64::from(x) + 0.5 - 99.3, f64::from(y) + 0.5 - 66.2);
+    let edge = 22.0 - (dx * dx * 0.7 + dy * dy).sqrt();
+    let a = (edge.clamp(-0.5, 0.5) + 0.5) as f32;
+    if !(INK.x0..INK.x1).contains(&x) || !(INK.y0..INK.y1).contains(&y) || a <= 0.0 {
+        return [0.0; 4];
+    }
+    let a = if (x / 7 + y / 5) % 4 == 0 { a * 0.6 } else { a };
+    let c = [
+        (x % 19) as f32 / 18.0,
+        (y % 13) as f32 / 12.0,
+        ((x + 2 * y) % 23) as f32 / 22.0,
+    ];
+    [c[0] * a, c[1] * a, c[2] * a, a]
 }
 
 /// Draws `picture` (only its part in `input`) on the composition.
@@ -125,6 +127,62 @@ fn an_input_cropped_to_the_ink_draws_the_same_3() {
     check(2);
 }
 
+/// A blur that repeats the edges of its input draws the same from where that has anything,
+/// in the middle and at an edge; a box blur, whose every iteration repeats the edges of the
+/// one before, only where nothing gets to them.
+#[test]
+fn what_repeats_the_edges_draws_the_same_from_a_part() {
+    let Some(gpu) = context() else { return };
+    let hair = 0.125 / 255.0 * tolerance_scale(&gpu);
+    // (Cut by the left and the upper edge.)
+    let [dx, dy] = [INK.x0 + 9, INK.y0 + 11];
+    let at_edge = |r: IRect| Pixels::new(r, |x, y| picture_at(x + dx, y + dy));
+    let edge = IRect::new(0, 0, INK.x1 - dx, INK.y1 - dy);
+    let (mut wrong, mut parts) = (Vec::new(), [0; 2]);
+    for (name, repeat, most) in [
+        // (In linear light: near black the last bit is 256 times as much.)
+        ("ADBE Gaussian Blur 2", 3, hair / 4.0),
+        ("ADBE Box Blur2", 4, hair),
+    ] {
+        for (size, way) in [(1.5, 1), (4.0, 2), (9.0, 3), (13.7, 1), (60.0, 1)] {
+            for scale in [1.0, 0.5] {
+                // (Dimensions: the Gaussian's second control, the box blur's third.)
+                let mut controls = vec![(1, Value::Float(size)), (repeat, Value::Bool(true))];
+                controls.push((repeat - 1, Value::Int(way)));
+                let instance = instance(name, controls);
+                let large = |n: i32| (f64::from(n) / scale) as u32;
+                let params = EffectParams {
+                    scale,
+                    layer_bounds: IRect::from_size(large(COMP.x1), large(COMP.y1)),
+                    input_all: Some(COMP),
+                    ..EffectParams::new(&instance)
+                };
+                let fx = common::builtin(name);
+                for (i, ink) in [INK, edge].into_iter().enumerate() {
+                    let Some(to) = fx.effect().ink_in_room(&params, ink, COMP) else {
+                        continue;
+                    };
+                    parts[i] += 1;
+                    let draw = |input, output| match i {
+                        0 => draw(&gpu, fx, &params, &picture, input, output),
+                        _ => draw(&gpu, fx, &params, &at_edge, input, output),
+                    };
+                    let want = draw(COMP, COMP);
+                    let input = ink.inflate(1).intersect(&COMP);
+                    for output in [to, COMP] {
+                        let off = difference(&draw(input, output), &want);
+                        if off > most {
+                            wrong.push(format!("{name} {size} at {scale}, {ink:?}: {off}"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(parts[0] > 13 && parts[1] == 10, "{parts:?}");
+}
+
 #[test]
 fn a_part_is_that_part_of_the_whole() {
     check_parts(0);
@@ -213,8 +271,9 @@ fn a_part_of_folded_glass_is_that_of_the_whole() {
 }
 
 /// What says so ([`bae_render::Effect::same_in_parts`]) draws a part of its picture the
-/// same to the last bit as it draws that part of the whole: every third from the one at
-/// `first`.
+/// same to the last bit as it draws that part of the whole, or, if it says that
+/// ([`bae_render::Effect::near_in_parts`]), within an eighth of a level of 8 bits: every
+/// third from the one at `first`.
 fn check_parts(first: usize) {
     let Some(gpu) = context() else { return };
     let photo = common::test_image(COMP);
@@ -222,7 +281,8 @@ fn check_parts(first: usize) {
     let (mut wrong, mut checked) = (Vec::new(), 0);
     for fx in bae_effects::builtins().iter().skip(first).step_by(3) {
         let effect = fx.effect();
-        if !effect.renders_pixels() || !effect.same_in_parts() {
+        let near = effect.near_in_parts();
+        if !effect.renders_pixels() || !effect.same_in_parts() && !near {
             continue;
         }
         let name = &fx.info.match_name;
@@ -245,6 +305,7 @@ fn check_parts(first: usize) {
             let params = EffectParams {
                 scale,
                 layer_bounds: layer,
+                input_all: Some(COMP),
                 time,
                 comp_time: time,
                 ..EffectParams::new(&instance)
@@ -265,8 +326,16 @@ fn check_parts(first: usize) {
             };
             drawn += 1;
             let mut at = (y0..y1).flat_map(|y| (x0..x1).map(move |x| (x, y)));
-            let bits = |p: &Pixels, x, y| p.get(x, y).map(f32::to_bits);
-            if let Some((x, y)) = at.find(|(x, y)| bits(&whole, *x, *y) != bits(&part, *x, *y)) {
+            let hair = 0.125 / 255.0 * tolerance_scale(&gpu);
+            let other = |a: f32, b: f32| match near {
+                true => (a - b).abs() > hair,
+                false => a.to_bits() != b.to_bits(),
+            };
+            let differs = |(x, y): &(i32, i32)| {
+                let (a, b) = (whole.get(*x, *y), part.get(*x, *y));
+                (0..4).any(|i| other(a[i], b[i]))
+            };
+            if let Some((x, y)) = at.find(differs) {
                 wrong.push(format!(
                     "{name} at ({x}, {y}): {:?} in the whole, {:?} in {asked:?}; {:?} at {scale}",
                     whole.get(x, y),
@@ -337,6 +406,7 @@ fn check(first: usize) {
                 scale,
                 layer_bounds: layer,
                 layer_kind: LayerKind::Text,
+                input_all: Some(COMP),
                 time,
                 comp_time: time,
                 ..EffectParams::new(&instance)
@@ -352,7 +422,12 @@ fn check(first: usize) {
                 parameter_samples: &samples,
                 ..params
             };
-            let Some(tight) = effect.ink_output(&params, INK) else {
+            // (One that repeats the edges of its input gets a transparent pixel around.)
+            let (told, mut ink) = (effect.ink_output(&params, INK), INK);
+            let Some(tight) = told.or_else(|| {
+                ink = INK.inflate(1);
+                effect.ink_in_room(&params, INK, COMP)
+            }) else {
                 continue;
             };
             checked.insert(name.as_str());
@@ -364,11 +439,11 @@ fn check(first: usize) {
             let want = draw(&picture, COMP, whole);
             let blank = |r| Pixels::new(r, |_, _| [0.0; 4]);
             for (what, off) in [
-                ("cropped", difference(&draw(&picture, INK, tight), &want)),
+                ("cropped", difference(&draw(&picture, ink, tight), &want)),
                 // Asked for more than it draws, the rest is transparent.
                 (
                     "and drawn whole",
-                    difference(&draw(&picture, INK, whole), &want),
+                    difference(&draw(&picture, ink, whole), &want),
                 ),
                 (
                     "without a picture",

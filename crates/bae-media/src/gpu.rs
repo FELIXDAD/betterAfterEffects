@@ -17,12 +17,14 @@
 //! the mean of `downscale × downscale` source pixels, so reduced-resolution
 //! preview moves and caches a quarter of the pixels at Half.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use bae_gpu::wgpu::util::DeviceExt as _;
 use bae_gpu::{GpuContext, GpuError, transfer, wgpu};
 
 use crate::Orientation;
+use crate::compact::Compact;
 use crate::frame::{AlphaOutput, CpuFrame, FrameRequest, GpuFrame, PixelFormat, WORKING_FORMAT};
 use crate::meta::{AlphaMode, ColorInfo, PixelAspect};
 use crate::source::MediaError;
@@ -286,6 +288,16 @@ impl AlphaPass {
     }
 }
 
+/// Where `frame` has anything ([`CpuFrame::ink`]) once it is as `request` wants it, if
+/// what is transparent in it is so then.
+pub(crate) fn ink_of(frame: &CpuFrame, request: &FrameRequest) -> Option<[u32; 4]> {
+    let source_alpha = request.alpha_override.unwrap_or(frame.alpha);
+    let (pass, alpha) = AlphaPass::new(request, source_alpha);
+    // (Taking a colour out from under transparent pixels leaves some of it.)
+    let kept = alpha == AlphaMode::Premultiplied && pass.invert == 0 && pass.matte[3] == 0.0;
+    kept.then(|| frame.ink(source_alpha == AlphaMode::Straight))
+}
+
 /// What the conversion does to alpha, and the alpha tag of the result.
 fn alpha_plan(source: AlphaMode, output: AlphaOutput) -> (AlphaOp, AlphaMode) {
     match (source, output) {
@@ -371,10 +383,44 @@ pub struct YuvTextures<'a> {
     pub pixel_aspect: PixelAspect,
 }
 
+/// What is on its way to the card: a picture is written to memory the card reads,
+/// copied to a texture and converted, and all of that is there until the card has
+/// come to it. A decoder is often faster: 31 pictures of 3840 x 2160 took 2 GiB that
+/// no budget knew of.
+#[derive(Debug, Default)]
+struct Uploads {
+    bytes: AtomicU64,
+    /// The most there were at a time.
+    most: AtomicU64,
+}
+
+/// A share of [`Uploads`], given back when dropped.
+#[derive(Debug)]
+pub(crate) struct Uploading {
+    ctx: Arc<GpuContext>,
+    uploads: Arc<Uploads>,
+    bytes: u64,
+}
+
+impl Drop for Uploading {
+    fn drop(&mut self) {
+        self.uploads.bytes.fetch_sub(self.bytes, Ordering::AcqRel);
+    }
+}
+
+impl Uploading {
+    /// Given back once the card is done with what was submitted so far.
+    pub(crate) fn until_done(self) {
+        let ctx = self.ctx.clone();
+        ctx.queue().on_submitted_work_done(move || drop(self));
+    }
+}
+
 /// Per-device media resources: conversion pipelines.
 #[derive(Debug)]
 pub struct MediaGpu {
     ctx: Arc<GpuContext>,
+    uploads: Arc<Uploads>,
     float_layout: wgpu::BindGroupLayout,
     uint_layout: wgpu::BindGroupLayout,
     float_pipeline: wgpu::ComputePipeline,
@@ -483,6 +529,7 @@ impl MediaGpu {
         let uint_pipeline = pipeline("bae.media.convert.uint", &uint_layout, "convert_uint");
         MediaGpu {
             ctx,
+            uploads: Arc::default(),
             float_layout,
             uint_layout,
             float_pipeline,
@@ -625,20 +672,60 @@ impl MediaGpu {
         &self.ctx
     }
 
+    /// Bytes on their way to the card now, and the most there were at a time.
+    pub fn uploads(&self) -> (u64, u64) {
+        let read = |n: &AtomicU64| n.load(Ordering::Acquire);
+        (read(&self.uploads.bytes), read(&self.uploads.most))
+    }
+
+    /// `bytes` more (what is written for the card and the texture it is copied to) are
+    /// about to be uploaded: waits for others where there are too many. Keep what it
+    /// returns until the conversion is submitted, then [`Uploading::until_done`].
+    pub(crate) fn uploading(&self, bytes: u64) -> Result<Uploading, MediaError> {
+        self.uploading_within(bytes, crate::memory::room_for_uploads())
+    }
+
+    fn uploading_within(&self, bytes: u64, most: u64) -> Result<Uploading, MediaError> {
+        let uploads = self.uploads.clone();
+        let mut now = 0;
+        self.ctx.wait_until(|| {
+            let one_more = |n: u64| (n == 0 || n + bytes <= most).then_some(n + bytes);
+            let taken = (uploads.bytes).try_update(Ordering::AcqRel, Ordering::Acquire, one_more);
+            now = taken.map_or(0, |before| before + bytes);
+            taken.is_ok()
+        })?;
+        let most = uploads.most.fetch_max(now, Ordering::AcqRel);
+        if now >> 26 > most >> 26 {
+            tracing::debug!("media: {} MiB on their way to the card", now >> 20);
+        }
+        let ctx = self.ctx.clone();
+        Ok(Uploading {
+            ctx,
+            uploads,
+            bytes,
+        })
+    }
+
     /// Creates an empty working-format texture.
     pub fn create_frame_texture(
         &self,
         width: u32,
         height: u32,
     ) -> Result<wgpu::Texture, MediaError> {
-        self.frame_texture(width, height, wgpu::TextureUsages::STORAGE_BINDING)
+        self.texture(
+            width,
+            height,
+            WORKING_FORMAT,
+            wgpu::TextureUsages::STORAGE_BINDING,
+        )
     }
 
-    /// One that is written as `target`.
-    fn frame_texture(
+    /// One of `format` that is written as `target`, too.
+    fn texture(
         &self,
         width: u32,
         height: u32,
+        format: wgpu::TextureFormat,
         target: wgpu::TextureUsages,
     ) -> Result<wgpu::Texture, MediaError> {
         let max = self.ctx.limits().max_texture_dimension_2d;
@@ -657,13 +744,60 @@ impl MediaGpu {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: WORKING_FORMAT,
+            format,
             usage: target
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC
                 | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         }))
+    }
+
+    /// [`Self::upload`] of a picture that does not move: it is worth a look where it has
+    /// anything ([`GpuFrame::ink`]).
+    pub fn upload_still(
+        &self,
+        frame: &CpuFrame,
+        request: &FrameRequest,
+    ) -> Result<GpuFrame, MediaError> {
+        let ink = ink_of(frame, request);
+        let uploaded = self.upload(frame, request)?;
+        Ok(GpuFrame { ink, ..uploaded })
+    }
+
+    /// [`Self::upload_still`] of one that is as small as it can be kept, or as it was.
+    pub(crate) fn upload_compact(
+        &self,
+        compact: &Compact,
+        request: &FrameRequest,
+    ) -> Result<GpuFrame, MediaError> {
+        let (frame, part, ink) = (&compact.frame, compact.part, compact.ink);
+        if !compact.as_stored {
+            let frame = self.upload(frame, request)?;
+            return Ok(GpuFrame { part, ink, ..frame });
+        }
+        let uploading = self.uploading(frame.data.len() as u64)?;
+        let started = std::time::Instant::now();
+        let format = frame.format.upload_format();
+        let texture = self.texture(
+            frame.width,
+            frame.height,
+            format,
+            wgpu::TextureUsages::empty(),
+        )?;
+        let full = transfer::TextureRegion::full(&texture);
+        transfer::upload_texture(&self.ctx, &texture, full, &frame.data)?;
+        uploading.until_done();
+        timing::record(Stage::Upload, started.elapsed());
+        Ok(GpuFrame {
+            channels: None,
+            texture,
+            part,
+            ink,
+            alpha: frame.alpha,
+            color: frame.color.clone(),
+            pixel_aspect: frame.pixel_aspect,
+        })
     }
 
     /// Uploads a CPU frame and converts it to the working format, honoring
@@ -684,6 +818,8 @@ impl MediaGpu {
         let out = self.create_frame_texture(frame.width.div_ceil(d), frame.height.div_ceil(d))?;
         let gpu_frame = GpuFrame {
             channels: None,
+            ink: None,
+            part: None,
             texture: out,
             alpha,
             color: frame.color.clone(),
@@ -696,6 +832,7 @@ impl MediaGpu {
             return Ok(gpu_frame);
         }
         let upload_format = frame.format.upload_format();
+        let uploading = self.uploading(2 * frame.data.len() as u64)?;
         let upload_started = std::time::Instant::now();
         let staging = transfer::create_texture_with_data(
             &self.ctx,
@@ -734,6 +871,7 @@ impl MediaGpu {
                 pass,
             )?;
             self.ctx.queue().submit([encoder.finish()]);
+            uploading.until_done();
             Ok(gpu_frame)
         })
     }
@@ -769,6 +907,8 @@ impl MediaGpu {
         self.ctx.queue().submit([encoder.finish()]);
         Ok(GpuFrame {
             channels: None,
+            ink: None,
+            part: None,
             texture,
             alpha,
             color: source.color.clone(),
@@ -834,6 +974,8 @@ impl MediaGpu {
             }
             Ok(tex.create_view(&Default::default()))
         };
+        let bytes: usize = planes.iter().map(|(data, _)| data.len()).sum();
+        let uploading = self.uploading(2 * bytes as u64)?;
         let y = upload(0, fmt, if packed { cw } else { video.width }, video.height)?;
         let uv = match planes.len() {
             1 => None,
@@ -862,7 +1004,10 @@ impl MediaGpu {
             sub,
             Some(1.0 / (1u32 << shift) as f32),
         )
-        .map(|(frame, _)| frame)
+        .map(|(frame, _)| {
+            uploading.until_done();
+            frame
+        })
     }
 
     /// Uploads a 4:2:0 frame (`data`, laid out as `layout`; its top-left
@@ -915,6 +1060,7 @@ impl MediaGpu {
                 bytes,
             )
         };
+        let uploading = self.uploading(2 * layout.len() as u64)?;
         let (luma, chroma) = timing::time(Stage::Upload, || {
             let split = layout.luma_len();
             let luma = plane(
@@ -949,7 +1095,10 @@ impl MediaGpu {
             layout.sub.map(u32::from),
             None,
         );
-        converted.map(|(frame, _)| frame)
+        converted.map(|(frame, _)| {
+            uploading.until_done();
+            frame
+        })
     }
 
     /// [`Self::convert_planes`] of a 4:2:0 frame.
@@ -1011,7 +1160,7 @@ impl MediaGpu {
             Some(_) => wgpu::TextureUsages::RENDER_ATTACHMENT,
             None => wgpu::TextureUsages::STORAGE_BINDING,
         };
-        let texture = self.frame_texture(w.div_ceil(d), h.div_ceil(d), target)?;
+        let texture = self.texture(w.div_ceil(d), h.div_ceil(d), WORKING_FORMAT, target)?;
         let transform = YuvTransform::new(&source.color, source.bits, source.width, source.height);
         let row = |r: [f32; 3]| [r[0], r[1], r[2], 0.0];
         let params = YuvParams {
@@ -1094,6 +1243,8 @@ impl MediaGpu {
         let submitted = self.ctx.queue().submit([encoder.finish()]);
         let frame = GpuFrame {
             channels: None,
+            ink: None,
+            part: None,
             texture,
             alpha,
             color: ColorInfo {
@@ -1205,6 +1356,41 @@ impl MediaGpu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pictures_wait_until_the_card_took_those_before() {
+        let Some(ctx) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let gpu = MediaGpu::new(ctx);
+        // One larger than all of it has to get through, too.
+        gpu.uploading_within(1000, 250).unwrap().until_done();
+        let one = gpu.uploading_within(100, 250).unwrap();
+        let two = gpu.uploading_within(100, 250).unwrap();
+        assert_eq!(gpu.uploads(), (200, 1000));
+        std::thread::scope(|s| {
+            let three = s.spawn(|| gpu.uploading_within(100, 250).unwrap());
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            assert!(!three.is_finished());
+            one.until_done();
+            drop(three.join().unwrap());
+        });
+        drop(two);
+        assert_eq!(gpu.uploads().0, 0);
+        // As they are used.
+        let frame = CpuFrame {
+            width: 64,
+            height: 64,
+            format: PixelFormat::Rgba8,
+            data: vec![9; 64 * 64 * 4],
+            alpha: AlphaMode::Straight,
+            color: ColorInfo::srgb(),
+            pixel_aspect: PixelAspect::SQUARE,
+        };
+        gpu.upload(&frame, &FrameRequest::new(0)).unwrap();
+        gpu.context().wait_idle().unwrap();
+        assert_eq!(gpu.uploads().0, 0);
+    }
 
     #[test]
     fn alpha_plans() {
@@ -1487,6 +1673,88 @@ mod tests {
             (alpha - a).abs() < 0.002 && (r - 1.0).abs() < 0.002,
             "{r} {alpha}"
         );
+    }
+
+    /// A frame says where it has anything, where its transparent pixels stay so.
+    #[test]
+    fn an_uploaded_frame_knows_its_margins() {
+        let Some(ctx) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let gpu = MediaGpu::new(ctx);
+        let mut frame = CpuFrame {
+            width: 9,
+            height: 7,
+            format: PixelFormat::Rgba8,
+            data: [40, 50, 60, 0].repeat(9 * 7),
+            alpha: AlphaMode::Straight,
+            color: ColorInfo::default(),
+            pixel_aspect: PixelAspect::SQUARE,
+        };
+        for [x, y] in [[3, 2], [5, 4]] {
+            frame.data[(y * 9 + x) * 4 + 3] = 200;
+        }
+        let ink = |frame: &CpuFrame, request: FrameRequest| {
+            gpu.upload_still(frame, &request).unwrap().ink
+        };
+        let plain = FrameRequest::new(0);
+        assert_eq!(ink(&frame, plain), Some([3, 2, 6, 5]));
+        let half = FrameRequest {
+            downscale: 2,
+            ..plain
+        };
+        assert_eq!(ink(&frame, half), Some([3, 2, 6, 5]));
+        let inverted = FrameRequest {
+            invert_alpha: true,
+            ..plain
+        };
+        assert_eq!(ink(&frame, inverted), None);
+        assert_eq!(ink(&frame, plain.straight()), None);
+        let taken_for = |alpha| FrameRequest {
+            alpha_override: Some(alpha),
+            ..plain
+        };
+        // (There is colour everywhere.)
+        let premultiplied = taken_for(AlphaMode::Premultiplied);
+        assert_eq!(ink(&frame, premultiplied), Some([0, 0, 9, 7]));
+        assert_eq!(ink(&frame, taken_for(AlphaMode::Ignore)), None);
+        let matted = FrameRequest {
+            matte: Some([65535; 3]),
+            ..premultiplied
+        };
+        assert_eq!(ink(&frame, matted), None);
+    }
+
+    /// Where a picture has anything is still known when its frame is dropped, also that
+    /// nobody looked.
+    #[test]
+    fn a_picture_s_margins_outlast_its_frame() {
+        let Some(ctx) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let gpu = MediaGpu::new(ctx);
+        let mut data = vec![0; 8 * 8 * 4];
+        data[(3 * 8 + 5) * 4 + 3] = 255;
+        let frame = CpuFrame {
+            width: 8,
+            height: 8,
+            format: PixelFormat::Rgba8,
+            data,
+            alpha: AlphaMode::Straight,
+            color: ColorInfo::default(),
+            pixel_aspect: PixelAspect::SQUARE,
+        };
+        let cache = crate::cache::FrameCache::new(1 << 20);
+        let request = FrameRequest::new(0);
+        let [picture, movie, other] =
+            [1, 2, 3].map(|source| crate::cache::FrameKey::new(source, &request));
+        cache.insert(picture, gpu.upload_still(&frame, &request).unwrap(), false);
+        cache.insert(movie, gpu.upload(&frame, &request).unwrap(), true);
+        cache.clear();
+        assert!(!cache.contains(&picture));
+        assert_eq!(cache.ink(&picture), Some((Some([5, 3, 6, 4]), [8, 8])));
+        assert_eq!(cache.ink(&movie), Some((None, [8, 8])));
+        assert_eq!(cache.ink(&other), None);
     }
 
     /// Interpret Footage ▸ Premultiplied – Matted With Color: half-covered

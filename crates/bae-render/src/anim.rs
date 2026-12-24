@@ -709,6 +709,7 @@ impl AnimEvaluator {
         let switches = self.layer_switches();
         let guide_ok = !l.switches.guide || (depth == 0 && switches.guides);
         let mut out = RenderLayer::new(l.path.clone(), LayerContent::None);
+        out.pace = l.pace;
         // Advanced 3D extrudes 3D text and shape layers.
         out.extrusion = match (&l.geometry, ec.advanced_3d, l.switches.three_d) {
             (Some(g), true, true) => g.extrusion_depth,

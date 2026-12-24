@@ -551,6 +551,8 @@ pub(crate) fn execute(
     pool.set_most(None);
     pool.take_dropped();
     let mut dropped = 0;
+    // Views of images drawn with, which no other frame gets.
+    let mut once = Vec::new();
     crate::testing::note_frame_plan(crate::testing::FramePlan {
         steps: steps.len(),
         parts: steps.iter().filter(|s| !s.last).count(),
@@ -565,6 +567,7 @@ pub(crate) fn execute(
         .is_some_and(|t| t.begin(steps.len()));
     let parts = part_readers(graph);
     let effect_parts = effect_part_readers(graph);
+    let readers = readers(graph, &parts, &effect_parts);
     let (mut recorded, mut in_parts) = (0, false);
     for (position, step) in steps.iter().enumerate() {
         let index = step.node;
@@ -644,7 +647,11 @@ pub(crate) fn execute(
                 surface_key = None;
                 image
             }
-            (NodeKind::Composite(c), None) => match ctx.pass_through(node, c, &outputs) {
+            (NodeKind::Composite(c), None) => match ctx
+                .pass_through(node, c, &outputs)
+                // (Not a picture as it is kept to those who cannot read one.)
+                .filter(|i| i.kept.is_none() || readers[index] != crate::source::Reader::Any)
+            {
                 Some(image) => image,
                 None => {
                     let px = node_pixels(node);
@@ -735,6 +742,7 @@ pub(crate) fn execute(
                     compute: None,
                     before: Some(&*submitter),
                     late: late[index],
+                    reader: readers[index],
                 };
                 // A file drawn as colour bars names this layer.
                 let _layer = crate::footage::drawing_layer(&src.layer);
@@ -754,6 +762,33 @@ pub(crate) fn execute(
                 let mut input = outputs[fx.input.index()]
                     .clone()
                     .ok_or_else(|| RenderError::Other("effect input missing".into()))?;
+                // A picture as it is kept.
+                #[cfg(feature = "media")]
+                if input.kept.is_some() {
+                    let mut alloc = PoolAllocator {
+                        pool,
+                        device,
+                        effect: false,
+                    };
+                    let mut ectx = EncodeContext {
+                        gpu,
+                        encoder: &mut encoder,
+                        format,
+                        allocator: &mut alloc,
+                        effect_inputs: &[],
+                        writable_inputs: &[],
+                        intermediates: None,
+                        effect_masks: &[],
+                        compute: None,
+                        before: Some(&*submitter),
+                        late: late[index],
+                        reader: crate::source::Reader::Any,
+                    };
+                    let passes = crate::gpu::Shared::get(gpu).input_color.clone();
+                    let content = input.content_key;
+                    input = passes.unpack(&mut ectx, &input, None, None)?;
+                    input.content_key = content;
+                }
                 let probed = probe.is_some_and(|(node, _)| node == index);
                 // A moving vector layer's raster where it sits in the frame's
                 // atlas: an effect that premultiplies its input reads it
@@ -825,6 +860,7 @@ pub(crate) fn execute(
                     compute: None,
                     before: Some(&*submitter),
                     late: late[index],
+                    reader: crate::source::Reader::Any,
                 };
                 let mut image = match fx.effect.render(&mut ectx, &params, &input, node.rect) {
                     Ok(image) => {
@@ -1202,6 +1238,8 @@ pub(crate) fn execute(
             }
             if !from_layers
             && !image.is_part()
+            // (A picture as it is kept, handed on: it is kept already.)
+            && image.kept.is_none()
             && let Some(l) = &layers
             && let Some(key) = l.keys[index]
             && crate::layer_cache::keeps(&node.kind)
@@ -1272,6 +1310,7 @@ pub(crate) fn execute(
             in_parts = true;
         }
         if wait {
+            ctx.pipelines.forget_views(&mut once);
             submitter.wait()?;
             device
                 .poll(wgpu::PollType::wait_indefinitely())
@@ -1289,7 +1328,10 @@ pub(crate) fn execute(
             let u = &mut uses[id.index()];
             *u = u.saturating_sub(1);
             if *u == 0 {
-                outputs[id.index()] = None;
+                let image = outputs[id.index()].take();
+                once.extend(image.filter(|i| i.once).map(|i| i.view));
+                // The GPU has it until it has drawn with it.
+                dropped += plan.loose[id.index()];
                 ctx.mask_outs[id.index()] = None;
                 ctx.mesh_depths.remove(&id.index());
             }
@@ -1325,6 +1367,7 @@ pub(crate) fn execute(
         gpu.flush_writes();
         gpu.queue().submit([encoder.finish()]);
     }
+    ctx.pipelines.forget_views(&mut once);
     ctx.pipelines.end_frame();
     // Buffers are larger than asked for: a test shall not miss what would not
     // fit in a larger frame.
@@ -1570,6 +1613,32 @@ fn effect_part_readers(graph: &RenderGraph) -> Vec<bool> {
         .collect()
 }
 
+/// Who reads each node's image: a source's, or one a composite hands on.
+fn readers(
+    graph: &RenderGraph,
+    parts: &[bool],
+    effect_parts: &[bool],
+) -> Vec<crate::source::Reader> {
+    use crate::source::Reader;
+    let uses = graph.use_counts();
+    let mut readers: Vec<Reader> = (0..graph.nodes.len())
+        .map(|i| match uses[i] {
+            1 if effect_parts[i] => Reader::Effect,
+            _ if parts[i] => Reader::Composites,
+            _ => Reader::Any,
+        })
+        .collect();
+    for node in &graph.nodes {
+        // Each part of an effect reads its input.
+        if let NodeKind::Effect(fx) = &node.kind
+            && fx.part.is_some()
+        {
+            readers[fx.input.index()] = Reader::Any;
+        }
+    }
+    readers
+}
+
 /// `image` (a part of a shared texture) copied into a texture of its own.
 fn whole(
     encoder: &mut wgpu::CommandEncoder,
@@ -1749,6 +1818,8 @@ struct Planned {
     kind: BlendKind,
     /// The blend mode, if there are pipelines for just that one.
     mode: Option<BlendMode>,
+    /// It draws a picture as it is kept ([`GpuImage::kept`]).
+    kept: bool,
     /// `None`: the shared empty texture group (batchable).
     textures: Option<wgpu::BindGroup>,
     /// Scissor (target texels), and whether the backdrop must be copied first.
@@ -1847,10 +1918,11 @@ impl ExecCtx<'_> {
         }
         let same = image.rect == node_pixels(node)
             && image.pixel_scale == node.pixel_scale
-            && image.alpha == ImageAlpha::Premultiplied
             && !image.is_part()
             && image.origin == [0, 0]
-            && image.texture.format() == self.format;
+            && (image.kept.is_some()
+                || image.alpha == ImageAlpha::Premultiplied
+                    && image.texture.format() == self.format);
         same && shadow::casters(c, |_| false).is_empty()
     }
 
@@ -2041,11 +2113,16 @@ impl ExecCtx<'_> {
             };
             data.fwd_x[3] = node.rect.x0 as f32;
             data.fwd_y[3] = node.rect.y0 as f32;
-            let src_view = match op.input {
-                OpInput::Image(id) => outputs[id.index()].as_ref().map(|i| &i.view),
+            let src = match op.input {
+                OpInput::Image(id) => outputs[id.index()].as_ref(),
                 OpInput::Solid { .. } => None,
             };
-            let area = src_view.and_then(|src| {
+            let src_view = src.map(|i| &i.view);
+            // Its texels are not in the working format.
+            let kept = src.is_some_and(|i| i.kept.is_some());
+            #[cfg(target_os = "macos")]
+            let straight = if kept { flags::STRAIGHT } else { 0 };
+            let area = src.and_then(|src| {
                 let n = data.extra[2] as usize;
                 let placements = &samples[samples.len() - n..];
                 let bounds = IRect::new(
@@ -2171,7 +2248,8 @@ impl ExecCtx<'_> {
                     BlendKind::InPlace => !op.blend.is_stencil(),
                     BlendKind::Add | BlendKind::Replace => false,
                 }
-                && data.mode[1] & !(flags::STRAIGHT | flags::CLAMP | flags::DST | flags::PRESERVE)
+                && data.mode[1]
+                    & !(flags::STRAIGHT | flags::CLAMP | flags::DST | flags::PRESERVE)
                     == flags::TEXTURE
                 && data.extra[0] == 0
                 // Their edge ramps are those of images at least a texel wide.
@@ -2189,7 +2267,7 @@ impl ExecCtx<'_> {
             } else if self.gpu.adapter_info().backend == wgpu::Backend::Metal
                 && variant == Variant::Motion
                 && kind == BlendKind::Normal
-                && data.mode[1] & !flags::CLAMP == flags::TEXTURE | flags::MOTION
+                && data.mode[1] & !(flags::CLAMP | straight) == flags::TEXTURE | flags::MOTION
                 && data.extra[0] == 0
                 && data.extra[2] > 0
                 && samples[samples.len() - data.extra[2] as usize..]
@@ -2200,11 +2278,20 @@ impl ExecCtx<'_> {
             } else {
                 variant
             };
+            // Of a picture as it is kept no more shows than that.
+            let bounds = match kept && op.quality != bae_anim::LayerQuality::Wireframe {
+                true => bounds.intersect(&data.around_kept()),
+                false => bounds,
+            };
+            if bounds.is_empty() {
+                continue;
+            }
             planned.push(Planned {
                 records: [op.motion.is_some(), op.lighting.is_some()],
                 data,
                 kind,
                 mode: (reads && self.blend_gamma == 0.0 && variant.has_modes()).then_some(op.blend),
+                kept,
                 textures,
                 bounds,
                 backdrop,
@@ -2348,6 +2435,7 @@ impl ExecCtx<'_> {
                         && !planned[end].backdrop
                         && planned[end].kind == p.kind
                         && planned[end].mode == p.mode
+                        && planned[end].kept == p.kept
                         && planned[end].variant == p.variant
                     {
                         end += 1;
@@ -2369,10 +2457,10 @@ impl ExecCtx<'_> {
                 } else {
                     variant
                 };
-                if current != Some((p.kind, variant, p.mode)) {
+                if current != Some((p.kind, variant, p.mode, p.kept)) {
                     let Some(pipeline) = self
                         .pipelines
-                        .composite(device, format, p.kind, variant, p.mode)
+                        .composite(device, format, p.kind, variant, p.mode, p.kept)
                     else {
                         // Still compiling for the UI thread: incomplete frame.
                         self.incomplete = true;
@@ -2381,7 +2469,7 @@ impl ExecCtx<'_> {
                         continue;
                     };
                     pass.set_pipeline(pipeline);
-                    current = Some((p.kind, variant, p.mode));
+                    current = Some((p.kind, variant, p.mode, p.kept));
                 }
                 match &p.textures {
                     Some(group) => pass.set_bind_group(1, group, &[]),
@@ -2474,7 +2562,7 @@ impl ExecCtx<'_> {
         };
         let Some(pipeline) =
             self.pipelines
-                .composite(device, self.format, kind, Variant::Plain, None)
+                .composite(device, self.format, kind, Variant::Plain, None, false)
         else {
             self.incomplete = true;
             return Ok(());
@@ -2712,7 +2800,11 @@ fn plan_op(
     match (&op.input, image) {
         (OpInput::Solid { color, .. }, _) => data.color = *color,
         (OpInput::Image(_), Some(img)) => {
-            let [tw, th] = img.texture_size();
+            // (Of a picture as it is kept: as if all of it were there.)
+            let [tw, th] = match img.kept {
+                Some(_) => img.texel_size(),
+                None => img.texture_size(),
+            };
             data.src[0] = 1.0 / tw as f32;
             data.src[1] = 1.0 / th as f32;
             data.mode[1] |= flags::TEXTURE;
@@ -2720,6 +2812,10 @@ fn plan_op(
                 ImageAlpha::Premultiplied => {}
                 ImageAlpha::Straight => data.mode[1] |= flags::STRAIGHT,
                 ImageAlpha::Opaque => data.mode[1] |= flags::OPAQUE,
+            }
+            if let Some(part) = img.kept {
+                let part = part.offset(-img.rect.x0, -img.rect.y0);
+                data.color = [part.x0, part.y0, part.x1, part.y1].map(|v| v as f32);
             }
         }
         (OpInput::Image(_), None) => unreachable!("images resolved above"),

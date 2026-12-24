@@ -52,6 +52,7 @@ mod pace;
 use pace::{MAX_DECODES, MAX_READERS, Pace};
 
 use crate::cache::{FrameCache, FrameKey, source_id_for};
+use crate::compact::Compact;
 use crate::frame::{CpuFrame, FrameRequest, GpuFrame};
 use crate::gpu::MediaGpu;
 use crate::meta::{MediaInfo, MediaKind};
@@ -192,6 +193,16 @@ impl OpenFile {
             Some(count) => Some(index.rem_euclid(count)),
             None => (clamp_index(&self.info, index) == index).then_some(index),
         }
+    }
+
+    /// Bytes of the texture `request` is delivered in.
+    fn frame_bytes(&self, request: &FrameRequest) -> u64 {
+        let d = u32::from(request.downscale.max(1));
+        self.info.video.as_ref().map_or(0, |v| {
+            u64::from(v.width.div_ceil(d))
+                .saturating_mul(u64::from(v.height.div_ceil(d)))
+                .saturating_mul(crate::compact::pixel_bytes(v, request))
+        })
     }
 
     fn observe(&self, request: FrameRequest) {
@@ -371,6 +382,9 @@ const EVICT_IDLE_MS: u64 = 1000;
 /// reopening a 4K decoder costs more than its memory). While the system is
 /// short of memory, those unused for [`EVICT_IDLE_MS`] ([`BY_MEMORY`]).
 const PRESSURE_IDLE_MS: u64 = 5000;
+/// And the pictures of a renderer that drew nothing for this long: all of its frames are
+/// in the preview's memory.
+const IDLE_UNDER_PRESSURE: Duration = Duration::from_secs(3);
 /// A playhead that no decoder continues to takes over (seeks) a decoder of
 /// its movie unused for this long instead of opening another: no playhead
 /// reads with it any more (a jump, a scrub, playback looping round), and
@@ -454,12 +468,15 @@ impl FrameJob {
     }
 
     fn output_bytes(&self) -> u64 {
-        let d = u32::from(self.request.downscale.max(1));
-        self.file.info.video.as_ref().map_or(0, |v| {
-            u64::from(v.width.div_ceil(d))
-                .saturating_mul(u64::from(v.height.div_ceil(d)))
-                .saturating_mul(8)
-        })
+        self.file.frame_bytes(&self.request)
+    }
+
+    /// Bytes of a still picture as it is decoded.
+    fn picture_bytes(&self) -> Option<u64> {
+        let still = self.file.info.kind == MediaKind::Still;
+        let v = self.file.info.video.as_ref().filter(|_| still)?;
+        let pixel = if v.bit_depth <= 8 { 4 } else { 8 };
+        Some(u64::from(v.width) * u64::from(v.height) * pixel)
     }
 
     // A compressed frame is charged from the first read until upload.
@@ -520,7 +537,7 @@ impl FrameJob {
             // A scrub, relink or reversal may have overtaken this read.
             let state = library.queue.state.lock();
             if state.wanted.contains(&self.key()) {
-                library.cache.insert(self.key(), frame);
+                library.cache.insert(self.key(), frame, true);
             }
         } else {
             // Only a real, visible request goes through movie admission.
@@ -654,7 +671,8 @@ impl QueueState {
         // round, so a long sequence cannot take the whole budget.
         for job in jobs {
             let key = job.key();
-            if self.wanted.contains(&key) || job.output_bytes() > remaining {
+            let bytes = job.output_bytes();
+            if self.wanted.contains(&key) || bytes > remaining || !cache.takes(&key, bytes) {
                 // A result that cannot stay in the cache would be decoded
                 // twice. Leave it for the request that uses it immediately.
                 continue;
@@ -929,6 +947,13 @@ impl DecodeQueue {
         jobs: Vec<FrameJob>,
         playback: Option<&SequencePlayback>,
     ) {
+        let cache = &library.cache;
+        let uploading = jobs.first().map_or(0, |job| job.gpu.uploads().0);
+        let room = crate::memory::room_for_pictures(cache.stats().bytes, uploading);
+        let others = cache.needs(jobs.iter().map(|j| (j.key(), j.output_bytes())), room);
+        let others = jobs.iter().filter(|j| others.contains(&j.key()));
+        let others = others.filter_map(|j| Some((j.file.id, j.picture_bytes()?)));
+        crate::pictures::needs(others.collect());
         let mut state = self.state.lock();
         state.replace(jobs, &library.cache, playback);
         // Reuse workers across layers. Hardware decoders separately
@@ -1137,9 +1162,23 @@ impl DecodeQueue {
     }
 }
 
+/// Pictures to have ready before their frame is drawn
+/// ([`MediaLibrary::prepare_pictures`]).
+#[derive(Default)]
+struct Ahead {
+    /// What shows at a later time each, the nearest first.
+    sets: VecDeque<Vec<(PathBuf, OpenOptions, FrameRequest)>>,
+    /// The still pictures of the set before, with their bytes.
+    before: Vec<(FrameKey, u64)>,
+    running: bool,
+    /// Playback went elsewhere so many times ([`MediaLibrary::forget_ahead`]).
+    turns: u64,
+}
+
 /// Opened footage shared by everyone who draws frames.
 pub struct MediaLibrary {
     queue: Arc<DecodeQueue>,
+    ahead: Mutex<Ahead>,
     formats: MediaFormats,
     cache: Arc<FrameCache>,
     open_limit: usize,
@@ -1187,6 +1226,7 @@ impl MediaLibrary {
         crate::memory::watch();
         MediaLibrary {
             queue: Default::default(),
+            ahead: Default::default(),
             scale: CacheScale::new(&cache),
             formats,
             cache,
@@ -1450,9 +1490,7 @@ impl MediaLibrary {
             variants: Mutex::default(),
             looped: AtomicBool::new(false),
         });
-        if movie {
-            self.start_janitor();
-        }
+        self.start_janitor();
         let mut sources = self.sources.lock();
         if self.generation.load(Ordering::Acquire) != generation {
             // A relink or a disk change superseded this open.
@@ -1703,7 +1741,7 @@ impl MediaLibrary {
                     && let Some(frame) = decoder.preroll_frame(request, gpu)
                 {
                     session.used.store(self.now(), Ordering::Relaxed);
-                    self.cache.insert(key, frame.clone());
+                    self.cache.insert(key, frame.clone(), true);
                     return Some(frame);
                 }
             }
@@ -1810,6 +1848,110 @@ impl MediaLibrary {
                 .collect()
         };
         self.queue.submit(self, jobs, playback);
+    }
+
+    /// `pictures` show within a second of playback: opens their files and decodes the
+    /// still ones, in the background, so that the frame a shot of many begins with does
+    /// not wait for them. Those of the last two calls stay until they are shown.
+    pub fn prepare_pictures(
+        self: &Arc<Self>,
+        gpu: &Arc<MediaGpu>,
+        pictures: Vec<(PathBuf, OpenOptions, FrameRequest)>,
+    ) {
+        let mut ahead = self.ahead.lock();
+        ahead.sets.push_back(pictures);
+        if ahead.sets.len() > 2 {
+            ahead.sets.pop_front();
+        }
+        if ahead.running {
+            return;
+        }
+        let (library, gpu) = (Arc::downgrade(self), gpu.clone());
+        let spawned = std::thread::Builder::new()
+            .name("bae-pictures-ahead".into())
+            .spawn(move || {
+                while let Some(library) = library.upgrade() {
+                    let (set, turns) = {
+                        let mut ahead = library.ahead.lock();
+                        let set = ahead.sets.pop_front();
+                        ahead.running = set.is_some();
+                        (set, ahead.turns)
+                    };
+                    let Some(set) = set else {
+                        return;
+                    };
+                    library.have_ready(&gpu, set, turns);
+                }
+            });
+        ahead.running = spawned.is_ok();
+    }
+
+    /// Playback stopped or jumped: what it was about to show gives its room back at once.
+    pub fn forget_ahead(&self) {
+        let mut ahead = self.ahead.lock();
+        ahead.turns += 1;
+        if !ahead.sets.is_empty() || !ahead.before.is_empty() {
+            ahead.sets.clear();
+            ahead.before.clear();
+            self.cache.forget_ahead();
+        }
+    }
+
+    fn have_ready(
+        &self,
+        gpu: &MediaGpu,
+        set: Vec<(PathBuf, OpenOptions, FrameRequest)>,
+        turns: u64,
+    ) {
+        // (An error comes again with the frame itself.)
+        let pictures: Vec<_> = (set.into_iter())
+            .filter_map(|(path, options, request)| {
+                let file = self.file(&path, &options).ok()?;
+                let still = file.info.kind == MediaKind::Still;
+                let request = FrameRequest {
+                    index: 0,
+                    ..request
+                };
+                let key = FrameKey::new(file.id, &request);
+                still.then_some((path, options, request, file, key))
+            })
+            .collect();
+        let sizes: Vec<_> = (pictures.iter())
+            .map(|(.., request, file, key)| (*key, file.frame_bytes(request)))
+            .collect();
+        let room = crate::memory::room_for_pictures(self.cache.stats().bytes, gpu.uploads().0);
+        let others = {
+            let mut ahead = self.ahead.lock();
+            if ahead.turns != turns {
+                return;
+            }
+            let before = std::mem::replace(&mut ahead.before, sizes.clone());
+            (self.cache).needs_ahead(before.into_iter().chain(sizes), room)
+        };
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let decode = || {
+            while let Some((path, options, request, file, key)) =
+                pictures.get(next.fetch_add(1, Ordering::Relaxed))
+            {
+                if self.ahead.lock().turns != turns {
+                    return;
+                }
+                if others.contains(key) || self.cache.contains(key) {
+                    continue;
+                }
+                if let Ok(Some((session, _))) = self.session(file, path, options, 0, Pick::Any) {
+                    let _ = decode(&session, &self.cache, *key, request, gpu);
+                }
+            }
+        };
+        // The frames that play meanwhile need the processor, too.
+        let cores = std::thread::available_parallelism().map_or(1, usize::from);
+        std::thread::scope(|s| {
+            for _ in 1..(cores / 4).clamp(1, 4) {
+                s.spawn(decode);
+            }
+            decode();
+        });
     }
 
     /// [`Self::frame_at`] for playback: when the frames are asked for in
@@ -1942,7 +2084,9 @@ impl MediaLibrary {
             });
             // The playheads' jobs share part of the cache.
             // Weight by the global decoder quota, including other movies.
-            let share = self.cache.stats().budget / READ_AHEAD_SHARE;
+            let stats = self.cache.stats();
+            let share =
+                (stats.budget / READ_AHEAD_SHARE).min(stats.budget.saturating_sub(stats.needed));
             let allowance = share.saturating_mul(session.cost)
                 / self.load.load(Ordering::Relaxed).max(session.cost).max(1);
             let count = (allowance / bytes).min(READ_AHEAD_FRAMES) as i64;
@@ -2046,6 +2190,42 @@ impl MediaLibrary {
         self.cache.contains(&FrameKey::new(file.id, &request))
     }
 
+    /// Where the picture `source` has anything ([`CpuFrame::ink`]; `None`: nobody looked),
+    /// and its size. `None`: it was not decoded yet.
+    pub fn picture_ink(
+        &self,
+        source: &SourceInfo,
+        request: &FrameRequest,
+    ) -> Option<(Option<[u32; 4]>, [u32; 2])> {
+        self.cache.ink(&FrameKey::new(source.id, request))
+    }
+
+    /// Bytes of a frame that is decoded only to be drawn with: the cache neither has it
+    /// nor will keep it ([`FrameCache::needs`]).
+    pub fn loose_bytes(
+        &self,
+        path: &Path,
+        options: &OpenOptions,
+        request: &FrameRequest,
+        time: Time,
+    ) -> u64 {
+        let key = SourceKey {
+            path: path.to_owned(),
+            options: *options,
+        };
+        let Some(file) = self.sources.lock().slots.get(&key).map(|s| s.file.clone()) else {
+            return 0;
+        };
+        let index = clamp_index(&file.info, frame_at(&file.info, time));
+        let request = FrameRequest { index, ..*request };
+        let bytes = file.frame_bytes(&request);
+        let key = FrameKey::new(file.id, &request);
+        if self.cache.takes(&key, bytes) || self.cache.contains(&key) {
+            return 0;
+        }
+        bytes
+    }
+
     /// Look up the already decoded channel metadata for exactly this source frame.
     pub fn cached_channels(
         &self,
@@ -2142,6 +2322,7 @@ impl MediaLibrary {
                 }
             }
             self.cache.remove_source(slot.file.id);
+            crate::pictures::remove(slot.file.id);
         }
     }
 
@@ -2383,6 +2564,9 @@ impl CacheScale {
         if self.seen.swap(epoch, Ordering::Relaxed) != epoch {
             cache.set_budget(crate::memory::scaled(self.base));
         }
+        if crate::memory::under_pressure() {
+            cache.release(IDLE_UNDER_PRESSURE);
+        }
     }
 }
 
@@ -2547,6 +2731,24 @@ fn try_next(
     ok
 }
 
+/// The still picture `request` asks for, from memory ([`crate::pictures`]) or its file;
+/// `None` where only [`MediaSource::decode_gpu`] reads it.
+fn picture(
+    decoder: &mut dyn MediaSource,
+    key: &FrameKey,
+    request: &FrameRequest,
+) -> Option<Result<Arc<Compact>, MediaError>> {
+    if let Some(picture) = crate::pictures::get(key) {
+        return Some(Ok(picture));
+    }
+    let picture = decoder.decode_picture()?;
+    let picture = picture.map(|frame| Arc::new(Compact::of(frame, request)));
+    if let Ok(picture) = &picture {
+        crate::pictures::keep(key, picture);
+    }
+    Some(picture)
+}
+
 fn decode_locked(
     session: &Session,
     decoder: &mut dyn MediaSource,
@@ -2556,9 +2758,13 @@ fn decode_locked(
     gpu: &MediaGpu,
 ) -> Result<GpuFrame, MediaError> {
     session.decoded.store(NOT_ASKED, Ordering::Relaxed);
-    let frame = decoder.decode_gpu(request, gpu)?;
+    let still = decoder.info().kind == MediaKind::Still;
+    let frame = match still.then(|| picture(decoder, &key, request)).flatten() {
+        Some(picture) => gpu.upload_compact(&*picture?, request)?,
+        None => decoder.decode_gpu(request, gpu)?,
+    };
     session.decoded.store(request.index, Ordering::Relaxed);
-    cache.insert(key, frame.clone());
+    cache.insert(key, frame.clone(), !still);
     Ok(frame)
 }
 
