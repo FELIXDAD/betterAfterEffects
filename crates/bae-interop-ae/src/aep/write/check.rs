@@ -2,12 +2,13 @@
 //! byte is written ([`unwritable`]): each with the comp and layer (or the
 //! footage item) it is on, for "Save as AE project" to say so.
 
-use super::definitions::Definitions;
+use super::definitions::{Definition, Definitions};
 use super::effects::{self, EffectDefs};
 use super::layer_styles::{self, Problem};
 use super::{children, name, string};
 use crate::Interchange;
-use bae_model::{PrimTree, Value};
+use bae_model::effect::{param_attr, param_id};
+use bae_model::{AttrSpec, EffectDef, PrimTree, Value};
 
 /// Something a new `.aep` cannot carry yet, and where it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,17 +23,25 @@ pub struct NotWritable {
 pub enum Unwritable {
     /// A layer of a kind AE files have no place for here.
     LayerKind(String),
-    /// An effect whose own data BAE keeps in its own form and does not lay
-    /// out as AE's yet (Mesh Warp's grid, Cryptomatte's and EXtractoR's
-    /// settings), or data out of AE's range (more than 16 curve points).
-    EffectData(String),
-    /// An effect parameter of a kind this writer does not know, one BAE's
-    /// definition of one of AE's effects lacks, or one only BAE has (set
-    /// away from its default).
-    EffectParameter(String),
+    /// A parameter of an effect: of a kind this writer does not know, one
+    /// BAE's definition of one of AE's effects lacks, one only BAE has (set
+    /// away from its default), data BAE keeps in its own form and does not lay
+    /// out as AE's yet (Mesh Warp's grid, a curve of Lumetri's with points,
+    /// Cryptomatte's and EXtractoR's settings), or data out of AE's range
+    /// (more than 16 curve points).
+    EffectParameter {
+        /// The effect's name.
+        effect: String,
+        match_name: String,
+        id: u32,
+        /// The parameter's name in English; its number where it has none.
+        name: String,
+    },
     /// One of AE's own effects BAE has no definition of (its parameters'
     /// defaults and ranges are not known).
     UnknownEffect(String),
+    /// One of AE's effects whose parameters nobody has seen AE write.
+    UnknownLayout(String),
     /// A plug-in's effect whose list of parameters is not at hand: the
     /// plug-in is not installed, and the effect is not from an AE project.
     NoPlugIn(String),
@@ -66,9 +75,11 @@ impl std::fmt::Display for NotWritable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let what = match &self.what {
             Unwritable::LayerKind(k) => format!("a layer of kind {k}"),
-            Unwritable::EffectData(e) => format!("the data of the effect {e}"),
-            Unwritable::EffectParameter(e) => format!("a parameter of the effect {e}"),
+            Unwritable::EffectParameter { effect, name, .. } => {
+                format!("{name} of the effect {effect}")
+            }
             Unwritable::UnknownEffect(e) => format!("the effect {e}, which BAE does not know"),
+            Unwritable::UnknownLayout(e) => format!("the effect {e}, which AE keeps its own way"),
             Unwritable::NoPlugIn(e) => format!("the effect {e}, whose plug-in is not installed"),
             Unwritable::WorkingGamma => "the working gamma".to_owned(),
             Unwritable::WorkingSpace(s) => format!("the working space {s}"),
@@ -145,42 +156,80 @@ fn pattern_overlay(attr: &str) -> bool {
     kept_styles(attr) && pattern.is_some_and(|s| s.match_name == "patternFill/enabled")
 }
 
-/// Whether attribute `k` of `effect` (its match name `mn`) is a parameter with a
-/// value that cannot be written: `true` when it is the effect's own data.
-pub(super) fn parameter_problem(
-    effect: &PrimTree,
-    mn: &str,
-    k: &str,
-    a: &bae_model::AttrSpec,
-) -> Option<bool> {
-    let id = k.strip_prefix("param:")?;
-    if crate::aep::shown::animated(mn, &effect.spec, k) {
-        return Some(false);
-    }
+/// Whether attribute `k` of effect `mn` (its definition `def`) is a parameter
+/// with a value that cannot be written.
+fn no_value_of_aes(mn: &str, def: Option<&EffectDef>, k: &str, a: &AttrSpec) -> bool {
+    let Some(id) = k.strip_prefix("param:") else {
+        return false;
+    };
     // Its outlines and meshes, in whichever form: the effect's group has them
     // (`super::puppet`).
     if mn == crate::aep::puppet::EFFECT && matches!(id, "0006" | "0007") {
-        return None;
+        return false;
     }
     let mut values = a.value.iter().chain(a.keyframes.values().map(|k| &k.value));
-    match values.clone().next()? {
-        Value::FloatList(_) | Value::Bytes(_) => {
+    match values.clone().next() {
+        None => false,
+        Some(Value::FloatList(_) | Value::Bytes(_)) => {
             // Each key's data, or the static value's.
             let param = format!("{mn}-{id}");
             let bad = values.any(|v| super::streams::custom_data(&param, v).is_err());
-            bad.then_some(true)
+            let p = param_id(k).and_then(|id| def?.param(id));
+            bad && !effects::no_data_yet(&param, a, p)
         }
-        Value::Bool(_)
-        | Value::Color(_)
-        | Value::Vec2(_)
-        | Value::Vec3(_)
-        | Value::Float(_)
-        | Value::Int(_)
-        | Value::PrimRef(_) => None,
+        Some(
+            Value::Bool(_)
+            | Value::Color(_)
+            | Value::Vec2(_)
+            | Value::Vec3(_)
+            | Value::Float(_)
+            | Value::Int(_)
+            | Value::PrimRef(_),
+        ) => false,
         // A layer or path parameter set to None.
-        Value::String(s) if s.is_empty() => None,
-        _ => Some(false),
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(_) => true,
     }
+}
+
+/// The parameters of `effect` that cannot be written, by number; an error when
+/// the effect cannot be without them either.
+pub(super) fn parameters_left_out(
+    effect: &PrimTree,
+    definition: &Definition<'_>,
+) -> Result<Vec<u32>, effects::Problem> {
+    let mn = string(effect, "match_name").unwrap_or("");
+    if effects::unknown_layout(mn, definition) {
+        return Err(effects::Problem::Layout);
+    }
+    let def = definition.def.as_deref();
+    let mut out: Vec<u32> = (effect.spec.attrs.iter())
+        .filter(|(k, a)| {
+            let p = param_id(k).and_then(|id| def?.param(id));
+            crate::aep::shown::animated(mn, &effect.spec, k)
+                || p.is_some_and(|p| effects::own_choice(mn, p, a))
+                || no_value_of_aes(mn, def, k, a)
+        })
+        .filter_map(|(k, _)| param_id(k))
+        .collect();
+    let mut rest = std::borrow::Cow::Borrowed(effect);
+    for id in &out {
+        rest.to_mut().spec.attrs.remove(&param_attr(*id));
+    }
+    loop {
+        let id = match effects::plan(&rest, mn, def) {
+            Ok(_) => break,
+            Err(effects::Problem::Parameter(id)) => id,
+            Err(e) => return Err(e),
+        };
+        let attrs = &mut rest.to_mut().spec.attrs;
+        if attrs.remove(&param_attr(id)).is_none() {
+            return Err(effects::Problem::Parameter(id));
+        }
+        out.push(id);
+    }
+    out.sort_unstable();
+    Ok(out)
 }
 
 fn ty(t: &PrimTree) -> &str {
@@ -255,9 +304,14 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &Definition
             for effect in children(&t.children, "effects") {
                 let mn = string(effect, "match_name").unwrap_or("");
                 let label = name(effect);
-                let def = defs.of(effect).def;
-                match effects::plan(effect, mn, def.as_deref()) {
-                    Ok(_) => {}
+                let definition = defs.of(effect);
+                let ids = match parameters_left_out(effect, &definition) {
+                    Ok(ids) => ids,
+                    Err(effects::Problem::Parameter(id)) => vec![id],
+                    Err(effects::Problem::Layout) => {
+                        push(&here, Unwritable::UnknownLayout(label.to_owned()));
+                        continue;
+                    }
                     Err(effects::Problem::NoDefinition) => {
                         let what = match effects::ae_params(mn) {
                             Some(_) => Unwritable::UnknownEffect,
@@ -266,17 +320,19 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &Definition
                         push(&here, what(label.to_owned()));
                         continue;
                     }
-                    Err(effects::Problem::Parameter(_)) => {
-                        push(&here, Unwritable::EffectParameter(label.to_owned()));
-                        continue;
-                    }
-                }
-                for (k, a) in &effect.spec.attrs {
-                    match parameter_problem(effect, mn, k, a) {
-                        Some(true) => push(&here, Unwritable::EffectData(label.to_owned())),
-                        Some(false) => push(&here, Unwritable::EffectParameter(label.to_owned())),
-                        None => {}
-                    }
+                };
+                for id in ids {
+                    let p = definition.def.as_deref().and_then(|d| d.param(id));
+                    let name = p.map(|p| p.name.trim()).filter(|n| !n.is_empty());
+                    push(
+                        &here,
+                        Unwritable::EffectParameter {
+                            effect: label.to_owned(),
+                            match_name: mn.to_owned(),
+                            id,
+                            name: name.map_or_else(|| format!("{id:04}"), str::to_owned),
+                        },
+                    );
                 }
             }
         }

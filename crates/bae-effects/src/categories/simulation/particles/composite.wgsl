@@ -1,5 +1,5 @@
 struct Uniforms {
-    rect: vec4i, kind: u32, mode: u32, original: f32, how: u32, ripple: vec4f, material: vec4f, light: vec4f, position: vec4f, metal: vec4f, unused: vec4f
+    rect: vec4i, kind: u32, mode: u32, original: f32, how: u32, ripple: vec4f, material: vec4f, light: vec4f, position: vec4f, metal: vec4f, blobs: vec4f
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -9,8 +9,8 @@ struct Uniforms {
 fn store(xy: vec2i, c: vec4f) {
     textureStore(output_tex, xy, fx_stored(c, u.how));
 }
-// CC Mr. Mercury: how much of it is over a pixel of the overlay.
-const ENOUGH = 0.2;
+// CC Mr. Mercury and CC Glue Gun: how much of it is over a pixel of the overlay. There is
+// some where that is more than `blobs.x`.
 fn mercury_at(xy: vec2i) -> f32 {
     return textureLoad(overlay, clamp(xy, vec2i(0), u.rect.zw - 1), 0).r;
 }
@@ -42,17 +42,25 @@ fn mean(p: vec2f, side: vec2f) -> vec4f {
     }
     return sum / all;
 }
-// Its surface leans as its influence falls away, seen from within: more towards the
-// rim, where nothing is left above ENOUGH. The layer shows in it moved that way by up
-// to an eighth of its width, and smeared half as far.
+// Its surface leans as its influence falls away, `blobs.y` times, seen from within: more
+// towards the rim, where nothing is left above `blobs.x`. The layer shows in it moved that
+// way by up to an eighth of its width, times `blobs.z`, and smeared half as far. `blobs.w`:
+// its edge lies as that of the other CC effects' surfaces does.
 fn mercury(xy: vec2i, src: vec2f) -> vec4f {
     let here = mercury_at(xy);
     let fall = vec2f(mercury_at(xy - vec2i(1, 0)), mercury_at(xy - vec2i(0, 1))) - here;
-    let above = here - ENOUGH;
-    let cover = saturate(0.5 + above / max(length(fall), 0.0001)) * f32(here > 0.0);
+    var above = here - u.blobs.x;
+    var cover = saturate(0.5 + above / max(length(fall), 0.0001)) * f32(here > 0.0);
+    if u.blobs.w != 0.0 {
+        // Between a pixel, the one before and the one above, as much as is over it.
+        let high = here + max(0.0, max(fall.x, fall.y));
+        let low = here + min(0.0, min(fall.x, fall.y));
+        above = high - u.blobs.x;
+        cover = saturate(above / max(high - low, 0.000001));
+    }
     if cover <= 0.0 { return vec4f(0.0); }
-    let n = normalize(vec3f(4.17 * fall / max(above, 0.0001), 1.0));
-    let moved = n.xy * u.metal.y * 0.125;
+    let n = normalize(vec3f(u.blobs.y * fall / max(above, 0.0001), 1.0));
+    let moved = n.xy * u.metal.y * 0.125 * u.blobs.z;
     let side = 0.25 * abs(moved);
     let c = mean(src + moved + side, side + 0.5);
     let up = clamp(u.ripple.w, -1.0, 1.0);
@@ -67,6 +75,20 @@ fn mercury(xy: vec2i, src: vec2f) -> vec4f {
     let alpha = min(1.0, cover * u.metal.w * c.a);
     return vec4f(color * alpha, alpha);
 }
+// The layer at `p`, in the middle of four pixels, with those of its edge past it.
+fn between(p: vec2f) -> vec4f {
+    let low = floor(p);
+    let share = p - low;
+    let last = vec2i(u.metal.yz) - 1;
+    let q = vec2i(low);
+    let at = array<vec4f, 4>(
+        textureLoad(input_tex, clamp(q, vec2i(0), last), 0),
+        textureLoad(input_tex, clamp(q + vec2i(1, 0), vec2i(0), last), 0),
+        textureLoad(input_tex, clamp(q + vec2i(0, 1), vec2i(0), last), 0),
+        textureLoad(input_tex, clamp(q + vec2i(1, 1), vec2i(0), last), 0),
+    );
+    return mix(mix(at[0], at[1], share.x), mix(at[2], at[3], share.x), share.y);
+}
 @compute @workgroup_size(8, 8)
 fn composite(@builtin(global_invocation_id) tid: vec3u) {
     let xy = vec2i(tid.xy);
@@ -77,21 +99,24 @@ fn composite(@builtin(global_invocation_id) tid: vec3u) {
     let bg = textureLoad(input_tex, src, 0);
     let fg = textureLoad(overlay, xy, 0);
     var result = fg;
-    if u.kind == 13u {
+    if u.kind == 13u || u.kind == 20u {
         store(xy, mercury(xy, vec2f(src) + 0.5));
         return;
     }
     if u.kind == 5u {
         let slope = fg.rg * u.ripple.y;
-        let refract = vec2i(clamp(vec2f(src) + slope * u.ripple.x, vec2f(0.), u.metal.yz-1.));
-        let base = textureLoad(input_tex, refract, 0);
-        let direction = select(vec2f(sin(u.position.z), -cos(u.position.z)), normalize(u.position.xy-vec2f(src) + .0001), u.position.w == 2.);
-        let light = normalize(vec3f(direction, max(.001, u.ripple.w)));
-        let n = normalize(vec3f(-slope, 1.));
-        let diffuse = u.material.y * max(0., dot(n, light));
-        let highlight = pow(max(0., dot(n, normalize(light + vec3f(0., 0., 1.)))), 1./max(.002, u.material.w));
-        let spec = u.material.z * highlight * length(slope);
-        result = vec4f(base.rgb * u.material.x + u.ripple.z * u.light.rgb * (base.rgb * diffuse + mix(vec3f(base.a), base.rgb, u.metal.x) * spec), base.a);
+        let n = normalize(vec3f(slope, 1.));
+        let base = between(vec2f(src) + n.xy * u.ripple.x);
+        let up = clamp(u.ripple.w, -1., 1.);
+        var way = vec3f(vec2f(sin(u.position.z), -cos(u.position.z)) * (1.-abs(up)), up);
+        if u.position.w == 2. { way = vec3f(u.position.xy-vec2f(src), up * u.metal.y); }
+        let light = normalize(way + .000001);
+        let facing = dot(n, light);
+        let shine = pow(max(0., 2. * facing * n.z-light.z), 1./max(.0001, u.material.w));
+        let lit = u.ripple.z * u.light.rgb;
+        let flat = base.rgb * (u.material.x + max(0., facing) * u.material.y * lit);
+        let spec = u.material.z * lit * shine * mix(vec3f(base.a), base.rgb, u.metal.x);
+        result = vec4f(flat + spec, base.a);
     } else if u.kind == 6u {
         result = mix(fg, bg, u.original);
     } else {
@@ -108,7 +133,7 @@ fn composite(@builtin(global_invocation_id) tid: vec3u) {
                 result.a = 1.;
             }
             case 5u: {
-                result = vec4f(max(fg.rgb, back.rgb), result.a);
+                result = vec4f(fg.rgb * (1.-back.a) + back.rgb * (1.-fg.a) + max(fg.rgb * back.a, back.rgb * fg.a), result.a);
             }
             default: {
             }

@@ -28,6 +28,25 @@
 //! layers below them): unlit.
 //! Shadows: casters in the same 3D group, tested per pixel (`shadow` in
 //! `composite.wgsl`).
+//!
+//! A comp of the Advanced 3D renderer lights the same layers with the material
+//! of its 3D models ([`Material::advanced`], `gpu/surface.wgsl`), measured on flat
+//! layers in AE 26.2.1. In linear light, with `P` = [`lamp`], `m` = metal,
+//! `r` = 1 − shininess, `s` = specular / 50 %:
+//!
+//! ```text
+//! light  = colour · intensity · falloff · spot · shadow · N·L   (a lamp below 0: none)
+//! front  = mix(s, 1, m) · (m + (1 − m)² / (1 + 3 r⁴)) · mix(0.04, C, m)
+//! F      = front + (1 − front) · ((1 − r²)(1 − N·V))⁵
+//! out    = C · Σ P(ambient · light)                                (ambient lights)
+//!        + (1 − F)(1 − m) · C · P(diffuse) · Σ P(light)
+//!        + F · Σ mix(light · GGX(r, N·H), P(light), r²)
+//! ```
+//!
+//! With the default material (metal 100 %) only the shininess counts. In a comp
+//! without lights, or under an environment light without a picture, the light is
+//! the models' hidden one (`exec/studio.rs`): every layer is shaded by where it
+//! faces. Point lights cast no shadows there.
 
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -138,7 +157,7 @@ pub struct Lighting {
     pub matrix: DMat4,
     /// The layer's Material Options.
     pub material: Material,
-    /// The lights that reach the layer (at least one).
+    /// The lights that reach the layer (at least one, but in Advanced 3D).
     pub lights: Arc<[Light]>,
     /// Where the layer is seen from ([`crate::camera::Camera::eye`]).
     pub eye: DVec3,
@@ -160,6 +179,37 @@ pub struct Lighting {
     /// 3D models of its group that cast shadows on it (drawn into its shadow
     /// map only: a layer with model casters always uses the map).
     pub models: Arc<[ModelCaster]>,
+    /// Advanced 3D: the layer's colours are linear light already (the comp's
+    /// working space is linearized).
+    pub linear: bool,
+}
+
+/// The linear light of a lamp of strength `x` in Advanced 3D (surface.wgsl `lamp`).
+fn lamp(x: f32) -> f32 {
+    x * (x * (x * 0.305_306 + 0.682_171_1) + 0.012_522_878)
+}
+
+/// Whether the light of the layer of `record` ([`Lighting::pack`]) is one factor
+/// ([`Lighting::smooth_gain`]).
+pub(crate) fn is_factor(record: &[[f32; 4]]) -> bool {
+    record[2][3] > 0.0
+}
+
+/// How bright the hidden light of Advanced 3D is under `lights`, by channel:
+/// as it is where there are none, or as the environment lights without a picture
+/// have it.
+pub(crate) fn studio_tint(lights: &[Light]) -> [f32; 3] {
+    if lights.is_empty() {
+        return [1.0; 3];
+    }
+    let hidden = |l: &&Light| l.kind == LightKind::Environment && l.environment.is_none();
+    let mut out = [0.0; 3];
+    for l in lights.iter().filter(hidden) {
+        for (out, color) in out.iter_mut().zip(l.color) {
+            *out += lamp((color * l.intensity / 100.0).max(0.0));
+        }
+    }
+    out
 }
 
 /// A 3D model layer casting shadows on a lit layer.
@@ -270,6 +320,9 @@ pub(crate) const HEADER_VEC4S: usize = 7;
 pub(crate) const LIGHT_VEC4S: usize = 5;
 /// Vec4s per shadow caster in a lighting record.
 pub(crate) const CASTER_VEC4S: usize = 9;
+/// Vec4s of the hidden light in a lighting record (Advanced 3D), and of
+/// [`Lighting::smooth_gain`]: `ADVANCED_VEC4S` in `composite.wgsl`.
+const ADVANCED_VEC4S: usize = 9 + 4;
 
 impl Lighting {
     /// The images of the layers casting shadows on this one.
@@ -297,6 +350,7 @@ impl Lighting {
         }
         self.eye.to_array().map(f64::to_bits).hash(h);
         self.world_per_pixel.to_bits().hash(h);
+        self.linear.hash(h);
         for s in self.samples.iter() {
             s.matrix.to_cols_array().map(f64::to_bits).hash(h);
             for l in s.lights.iter() {
@@ -334,10 +388,135 @@ impl Lighting {
     pub(crate) fn record_len(&self) -> usize {
         let one = HEADER_VEC4S
             + LIGHT_VEC4S * self.lights.len()
+            + if self.material.advanced {
+                ADVANCED_VEC4S
+            } else {
+                0
+            }
             + (CASTER_VEC4S + self.lights.len()) * self.casters.len()
             + 1
             + SHADOW_TILES * SHADOW_TILES * self.lights.len();
         one * self.samples.len().max(1)
+    }
+
+    /// What the hidden light of Advanced 3D makes of the layer's color, where that
+    /// is one factor per channel (metal 100 %, AE's default, and no lamps): it
+    /// follows where the layer is seen from and changes little across it. The
+    /// factor of green as a polynomial of the input texel, up to the third power,
+    /// and how red's and blue's compare; of display values (`c + 0.055`), or of
+    /// linear colors. `None` where a polynomial is not near enough (glossy layers
+    /// seen from the side): the shader works it out for every pixel.
+    ///
+    /// Rows: middle and 2 / size of the layer in texels; 1, x, y, x²; xy, y², x³,
+    /// x²y; xy², y³, red, blue. (x and y from −1 to 1.)
+    fn smooth_gain(
+        &self,
+        from_texel: &DAffine2,
+        facing: DVec3,
+        tint: [f32; 3],
+        rough: f64,
+    ) -> Option<[[f32; 4]; 4]> {
+        use crate::exec::studio;
+        // In the picture: half a level of 255, of the darkest colors too.
+        const NEAR: f64 = 0.002;
+        const NEAR_LIGHT: f64 = NEAR / 12.92;
+        const NODES: usize = 6;
+        let hidden = |l: &Light| l.kind == LightKind::Environment && l.environment.is_none();
+        let mat = &self.material;
+        if mat.metal < 100.0
+            || mat.accepts_shadows == ShadowMode::Only
+            || !self.lights.iter().all(hidden)
+        {
+            return None;
+        }
+        let to_texel = from_texel.inverse();
+        let corners = self.rect.corners().map(|p| to_texel.transform_point2(p));
+        let area = crate::three_d::points_bounds(&corners);
+        let (w, h) = (area.x1 - area.x0, area.y1 - area.y0);
+        if w <= 0.0 || h <= 0.0 {
+            return None;
+        }
+        let middle = DVec2::new(area.x0 + area.x1, area.y0 + area.y1) / 2.0;
+        let half = DVec2::new(w, h) / 2.0;
+        let (rough2, matt) = (rough * rough, studio::matt(facing));
+        let lobes = studio::lobes(rough);
+        let colors = studio::COLOR.map(f64::from);
+        // The factors at x, y; and what a slanting view adds to them, which has
+        // no place here.
+        let gain = |at: DVec2| {
+            let p = from_texel.transform_point2(middle + at * half);
+            let v = (self.eye - self.matrix.transform_point3(p.extend(0.0))).normalize_or_zero();
+            let r = 2.0 * facing.dot(v) * facing - v;
+            let seen: f64 = lobes
+                .iter()
+                .map(|&(to, sharp, strength)| strength * (sharp * (r.dot(to) - 1.0)).exp())
+                .sum();
+            let light = matt * rough2 + seen * (1.0 - rough2);
+            let slant = ((1.0 - rough2) * (1.0 - facing.dot(v).max(0.0))).powi(5);
+            let of = |i: usize| {
+                let v = (light * colors[i] + studio::EVERYWHERE) * f64::from(tint[i]);
+                if self.linear { v } else { v.powf(1.0 / 2.4) }
+            };
+            ([of(0), of(1), of(2)], slant)
+        };
+        // Chebyshev's polynomials: a fit is a sum over their nodes.
+        let basis = |v: f64| [1.0, v, 2.0 * v * v - 1.0, (4.0 * v * v - 3.0) * v];
+        let node = |i: usize| ((i as f64 + 0.5) * std::f64::consts::PI / NODES as f64).cos();
+        let mut fit = [[0.0; 4]; 4];
+        for i in 0..NODES * NODES {
+            let at = DVec2::new(node(i / NODES), node(i % NODES));
+            let value = gain(at).0[1] / (NODES * NODES) as f64;
+            let (x, y) = (basis(at.x), basis(at.y));
+            for (a, row) in fit.iter_mut().enumerate() {
+                for (b, c) in row.iter_mut().enumerate().take(4 - a) {
+                    let twice = |power: usize| if power > 0 { 2.0 } else { 1.0 };
+                    *c += twice(a) * twice(b) * value * x[a] * y[b];
+                }
+            }
+        }
+        let [
+            [c00, c01, c02, c03],
+            [c10, c11, c12, _],
+            [c20, c21, ..],
+            [c30, ..],
+        ] = fit;
+        let powers = [
+            c00 - c02 - c20,
+            c10 - c12 - 3.0 * c30,
+            c01 - c21 - 3.0 * c03,
+            2.0 * c20,
+            c11,
+            2.0 * c02,
+            4.0 * c30,
+            2.0 * c21,
+            2.0 * c12,
+            4.0 * c03,
+        ];
+        let [r, g, b] = gain(DVec2::ZERO).0;
+        if g <= 0.0 {
+            return None;
+        }
+        let ratio = [r / g, 1.0, b / g];
+        // Between the nodes and at the edges.
+        for i in 0..25 {
+            let at = DVec2::new(f64::from(i / 5), f64::from(i % 5)) / 2.0 - 1.0;
+            let (x, y) = (at.x, at.y);
+            let (xx, yy) = (x * x, y * y);
+            let terms = [1.0, x, y, xx, x * y, yy, x * xx, y * xx, x * yy, y * yy];
+            let value: f64 = terms.iter().zip(&powers).map(|(t, c)| t * c).sum();
+            let (want, slant) = gain(at);
+            let far = |i: usize| (value * ratio[i] - want[i]).abs() > NEAR;
+            if slant > NEAR_LIGHT || (0..3).any(far) {
+                return None;
+            }
+        }
+        let c = powers.map(|c| c as f32);
+        Some([
+            [middle.x, middle.y, 1.0 / half.x, 1.0 / half.y].map(|v| v as f32),
+            [c[0], c[1], c[2], c[3]],
+            [c[4], c[5], c[6], c[7]],
+            [c[8], c[9], ratio[0] as f32, ratio[2] as f32],
+        ])
     }
 
     /// Appends the record for input texels `from_texel` (input texel → layer
@@ -361,19 +540,37 @@ impl Lighting {
         // P(u) = c0 · u.x + c1 · u.y + c2 in comp space.
         let x = m.x_axis.truncate();
         let y = m.y_axis.truncate();
-        out.push(v4(x * s.x_axis.x + y * s.x_axis.y, 0.0));
+        // w: the renderer (1: Advanced 3D, 2: of linear colours), and below
+        // where its hidden light is (0: none).
+        let renderer = match (self.material.advanced, self.linear) {
+            (false, _) => 0.0,
+            (true, false) => 1.0,
+            (true, true) => 2.0,
+        };
+        out.push(v4(x * s.x_axis.x + y * s.x_axis.y, renderer));
         out.push(v4(x * s.y_axis.x + y * s.y_axis.y, 0.0));
         out.push(v4(m.transform_point3(o.extend(0.0)), 0.0));
         let normal = x.cross(y).normalize_or_zero();
         out.push(v4(normal, self.lights.len() as f32));
         out.push(v4(self.eye, (self.world_per_pixel * pixel_scale) as f32));
         let mat = &self.material;
-        out.push([
-            mat.ambient / 100.0,
-            mat.diffuse / 100.0,
-            mat.specular_intensity / 100.0,
-            mat.specular_shininess,
-        ]);
+        let rough = (1.0 - mat.specular_shininess / 100.0).clamp(0.04, 1.0);
+        out.push(if mat.advanced {
+            let (metal, specular) = (mat.metal / 100.0, mat.specular_intensity / 50.0);
+            [
+                mat.ambient / 100.0,
+                lamp(mat.diffuse / 100.0),
+                metal + (1.0 - metal) * specular,
+                rough,
+            ]
+        } else {
+            [
+                mat.ambient / 100.0,
+                mat.diffuse / 100.0,
+                mat.specular_intensity / 100.0,
+                mat.specular_shininess,
+            ]
+        });
         // With a shadow map the casters stay out of the record: the draw
         // samples the map (texels axis-aligned with the layer only).
         let slots = self.shadow_slots();
@@ -400,6 +597,10 @@ impl Lighting {
                 .and_then(|_| slots.iter().position(|&s| s == li))
                 .map_or(-1.0, |s| s as f32);
             let kind = match l.kind {
+                LightKind::Environment if mat.advanced && l.environment.is_none() => {
+                    // The hidden light, below.
+                    4.0
+                }
                 LightKind::Ambient | LightKind::Environment => 0.0,
                 LightKind::Parallel => 1.0,
                 LightKind::Point => 2.0,
@@ -411,6 +612,7 @@ impl Lighting {
                 Falloff::InverseSquareClamped => 2.0,
             };
             let k = l.intensity / 100.0;
+            let k = if mat.advanced { k.max(0.0) } else { k };
             let outer = (f64::from(l.cone_angle) / 2.0).to_radians();
             let inner = outer * (1.0 - f64::from(l.cone_feather) / 100.0);
             out.push(v4(l.position(), kind));
@@ -431,6 +633,31 @@ impl Lighting {
             // z: the light's shadow map slot (−1: test the casters), w: the
             // slot width in texels (the height is in the previous row's w).
             out.push([darkness, l.shadow_diffusion.max(0.0), slot, map_w as f32]);
+        }
+        if mat.advanced {
+            use crate::exec::studio;
+            // Both parts are there also where they are not used: the records of
+            // a layer's samples are of one length.
+            let tint = studio_tint(&self.lights);
+            let here = |out: &Vec<[f32; 4]>| (out.len() as u32 - first) as f32;
+            if tint != [0.0; 3] {
+                out[first as usize + 1][3] = here(out);
+            }
+            // Only the side towards the eye is seen.
+            let seen = normal.dot(self.eye - m.transform_point3(o.extend(0.0)));
+            let facing = if seen < 0.0 { -normal } else { normal };
+            let [r, g, b] = tint;
+            out.push([r, g, b, studio::matt(facing) as f32]);
+            let lobes = studio::lobes(f64::from(rough));
+            out.extend(lobes.map(|(at, sharp, _)| v4(at, sharp as f32)));
+            let strengths = lobes.map(|(.., strength)| strength as f32);
+            let [a, b, c, d, e, f] = strengths;
+            out.extend([[a, b, c, d], [e, f, 0.0, 0.0]]);
+            let gain = self.smooth_gain(from_texel, facing, tint, f64::from(rough));
+            if gain.is_some() {
+                out[first as usize + 2][3] = here(out);
+            }
+            out.extend(gain.unwrap_or_default());
         }
         let mut count = 0.0f32;
         let block = (out.len() as u32 - first) as f32;
@@ -770,6 +997,8 @@ pub struct Material {
     pub metal: f32,
     /// Advanced 3D: Shadow Color (straight RGB, default black).
     pub shadow_color: [f32; 3],
+    /// The comp's renderer is Advanced 3D: lit as its 3D models are.
+    pub advanced: bool,
 }
 
 impl Default for Material {
@@ -785,6 +1014,7 @@ impl Default for Material {
             specular_shininess: 5.0,
             metal: 100.0,
             shadow_color: [0.0; 3],
+            advanced: false,
         }
     }
 }
@@ -805,6 +1035,7 @@ impl Material {
             ]
             .map(f32::to_bits),
             self.shadow_color.map(f32::to_bits),
+            self.advanced,
         )
             .hash(h);
     }
@@ -912,5 +1143,54 @@ mod tests {
         p.falloff = Falloff::InverseSquareClamped;
         let c = shade([1.0; 3], at, N, EYE, &diffuse_only(), &[p]);
         assert!((c[0] * 255.0 - 89.0).abs() < 1.0, "{}", c[0] * 255.0);
+    }
+
+    /// A layer of the default material across the frame takes the short way, with
+    /// or without an environment light; under a lamp, of part metal or glossy
+    /// from the side it does not.
+    #[test]
+    fn the_hidden_light_is_one_factor_for_plain_layers() {
+        let factor = |material: Material, lights: Vec<Light>, turned: f64| {
+            let place = DMat4::from_translation(DVec3::new(960.0, 540.0, 0.0))
+                * DMat4::from_rotation_y(f64::to_radians(turned))
+                * DMat4::from_translation(DVec3::new(-960.0, -540.0, 0.0));
+            let lighting = Lighting {
+                matrix: place,
+                material: Material {
+                    advanced: true,
+                    ..material
+                },
+                lights: lights.into(),
+                eye: DVec3::new(960.0, 540.0, -2666.7),
+                world_per_pixel: 1.0 / 2666.7,
+                casters: Arc::new([]),
+                samples: Arc::new([]),
+                rect: Rect::new(0.0, 0.0, 1920.0, 1080.0),
+                shadow_map: None,
+                models: Arc::new([]),
+                linear: false,
+            };
+            let mut out = Vec::new();
+            lighting.pack(&DAffine2::IDENTITY, 1.0, &|_| None, false, &mut out);
+            assert_eq!(out.len(), lighting.record_len());
+            is_factor(&out)
+        };
+        let plain = Material::default();
+        let glossy = Material {
+            specular_shininess: 80.0,
+            ..plain
+        };
+        let part = Material {
+            metal: 50.0,
+            ..plain
+        };
+        let of = |kind| light(kind, DVec3::new(0.0, 0.0, -500.0));
+        for turned in [0.0, 30.0, -60.0, 180.0] {
+            assert!(factor(plain, vec![], turned), "{turned}");
+        }
+        assert!(factor(plain, vec![of(LightKind::Environment)], 0.0));
+        assert!(!factor(plain, vec![of(LightKind::Point)], 0.0));
+        assert!(!factor(part, vec![], 0.0));
+        assert!(!factor(glossy, vec![], -60.0));
     }
 }
