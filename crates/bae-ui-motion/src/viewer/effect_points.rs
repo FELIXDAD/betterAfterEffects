@@ -72,6 +72,26 @@ pub(super) fn in_comp(layer: &EvaluatedLayer, view: &View, p: DVec3) -> Option<D
     }
 }
 
+/// Whose controls a panel draws over its picture, and where the pointer moves
+/// them.
+pub(crate) struct Shown {
+    /// The layers,
+    pub layers: Vec<PrimPath>,
+    /// and their effects.
+    pub effects: Vec<PrimPath>,
+}
+
+impl Shown {
+    /// The Composition panel's: the selected ones.
+    pub(crate) fn selected(session: &SharedSession) -> Self {
+        let s = session.lock();
+        Shown {
+            layers: s.selected_layers.clone(),
+            effects: s.selected_effects.clone(),
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct EffectPoints {
     drag: Option<PointDrag>,
@@ -95,15 +115,12 @@ pub(crate) struct PointsFrame {
 
 fn handles(
     cx: &PanelContext<'_>,
-    session: &SharedSession,
+    shown: &Shown,
     comp: &EvaluatedComp,
     view: &View,
     prefs: &ViewerPrefs,
 ) -> Vec<Handle> {
-    let (layers, effects) = {
-        let s = session.lock();
-        (s.selected_layers.clone(), s.selected_effects.clone())
-    };
+    let Shown { layers, effects } = shown;
     if effects.is_empty() {
         return Vec::new();
     }
@@ -111,7 +128,7 @@ fn handles(
         return Vec::new();
     };
     let mut out = Vec::new();
-    for layer in crate::common::layers_in(comp, &layers) {
+    for layer in crate::common::layers_in(comp, layers) {
         let label = cx
             .stage
             .prim(&layer.path)
@@ -179,6 +196,7 @@ pub(crate) fn frame(
     resp: &Response,
     cx: &mut PanelContext<'_>,
     session: &SharedSession,
+    shown: &Shown,
     comp: &EvaluatedComp,
     view: &View,
     tool: Tool,
@@ -198,11 +216,11 @@ pub(crate) fn frame(
         return hit;
     }
     if tool == Tool::Selection
-        && let Some(hit) = crypto_pick(ui, resp, cx, session, comp, view, now)
+        && let Some(hit) = crypto_pick(ui, resp, cx, session, shown, comp, view, now)
     {
         return hit;
     }
-    let handles = handles(cx, session, comp, view, prefs);
+    let handles = handles(cx, shown, comp, view, prefs);
     for h in &handles {
         paint(painter, h.pos, h.color);
     }
@@ -317,37 +335,30 @@ fn place_point(
 
 /// Pick the first-ranked ID from the displayed frame, then store that ID in
 /// the effect. A moving object keeps its matte when the playhead advances.
+#[allow(clippy::too_many_arguments)]
 fn crypto_pick(
     ui: &Ui,
     resp: &Response,
     cx: &mut PanelContext<'_>,
     session: &SharedSession,
+    shown: &Shown,
     comp: &EvaluatedComp,
     view: &View,
     now: Time,
 ) -> Option<PointsFrame> {
     use bae_effects::exr_controls::{self, CryptoSelection};
     let pos = resp.hover_pos()?;
-    let (selected, effects, frame) = {
-        let s = session.lock();
-        (
-            s.selected_layers.clone(),
-            s.selected_effects.clone(),
-            s.channel_frame.clone()?,
-        )
-    };
+    let frame = session.lock().channel_frame.clone()?;
     if frame.comp != comp.path || frame.time != now {
         return None;
     }
-    for layer in crate::common::layers_in(comp, &selected) {
+    for layer in crate::common::layers_in(comp, &shown.layers) {
         let Some(info) = frame.layers.get(&layer.path) else {
             continue;
         };
-        let Some(effect) = layer
-            .effects
-            .iter()
-            .find(|e| e.enabled && e.match_name == "Cryptomatte" && effects.contains(&e.path))
-        else {
+        let Some(effect) = layer.effects.iter().find(|e| {
+            e.enabled && e.match_name == "Cryptomatte" && shown.effects.contains(&e.path)
+        }) else {
             continue;
         };
         let mut sel: CryptoSelection = exr_controls::read(effect.param(1));

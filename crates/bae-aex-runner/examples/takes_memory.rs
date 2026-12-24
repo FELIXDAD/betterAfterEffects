@@ -1,6 +1,8 @@
-//! An AE effect for tests (`tests/memory.rs`): it copies its input, and takes as much
-//! memory for a frame as its slider says, whatever the size of the picture. Every process
-//! that draws writes a line into the file `BAE_TAKES_MEMORY_LOG` names. No code of Adobe's.
+//! An AE effect for tests (`tests/memory*.rs`, `tests/several.rs`): it copies its input, and
+//! takes as much memory for a frame as its slider says, whatever the size of the picture, or
+//! ever more. Every process that draws writes a line into the file `BAE_TAKES_MEMORY_LOG`
+//! names; while there is a file `BAE_TAKES_MEMORY_CARD` names, one draws at a time, as if all
+//! needed the graphics card. No code of Adobe's.
 
 // (The bindings' constants are signed on Windows.)
 #![allow(clippy::unnecessary_cast)]
@@ -12,6 +14,10 @@ use after_effects_sys as ae;
 
 /// What a new one takes, in MB.
 const TAKES: i32 = 1000;
+/// From here on it takes more and more, 1.6 GB a second at most.
+const WITHOUT_END: i32 = 1 << 19;
+/// But for this, which no test lets it reach.
+const END: usize = 3 << 30;
 
 /// # Safety
 /// Called by an AE host.
@@ -86,9 +92,24 @@ pub unsafe extern "C" fn EffectMain(
 unsafe fn draw(from: &ae::PF_LayerDef, to: &ae::PF_LayerDef, megabytes: i32) {
     let log = std::env::var_os("BAE_TAKES_MEMORY_LOG");
     if let Some(file) = log.and_then(|f| std::fs::File::options().append(true).open(f).ok()) {
-        let _ = writeln!(&file, "{}", std::process::id());
+        // (In one piece: others write into it at the same time.)
+        let _ = (&file).write_all(format!("{}\n", std::process::id()).as_bytes());
+    }
+    if megabytes >= WITHOUT_END {
+        let mut taken = Vec::new();
+        while taken.len() << 24 < END {
+            taken.push(vec![1_u8; 1 << 24]);
+            std::hint::black_box(&taken);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        return;
+    }
+    let card = std::env::var_os("BAE_TAKES_MEMORY_CARD").and_then(|f| std::fs::File::open(f).ok());
+    if let Some(card) = &card {
+        let _ = card.lock();
     }
     take(megabytes.max(0) as usize * (1 << 20));
+    drop(card);
     let (rows, row) = (from.height.min(to.height), from.width.min(to.width) * 4);
     for y in 0..rows as isize {
         // SAFETY: inside both worlds.

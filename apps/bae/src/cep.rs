@@ -901,12 +901,12 @@ impl PageCalls {
     pub fn call(&self, path: &str, body: &[u8]) -> Option<serde_json::Value> {
         if let Some(op) = path.strip_prefix("net/") {
             let net = self.network.as_ref()?;
-            let args = serde_json::from_slice(body).ok()?;
+            let args = bae_model::read_json(body).ok()?;
             return Some(net.call(op, &args));
         }
         if let Some(op) = path.strip_prefix("fd/") {
             let files = self.files.as_ref()?;
-            let args = serde_json::from_slice(body).ok()?;
+            let args = bae_model::read_json(body).ok()?;
             return Some(files.call(op, &args));
         }
         self.host.call(&self.panel, path, body)
@@ -947,7 +947,7 @@ impl HostCalls {
     /// The answer to `path` (`fs/readFile`, `process/create`,
     /// `util/openURL`) from `panel`'s page; `None` for an unknown path.
     pub fn call(&self, panel: &PanelId, path: &str, body: &[u8]) -> Option<serde_json::Value> {
-        let args: serde_json::Value = serde_json::from_slice(body).unwrap_or(json!({}));
+        let args: serde_json::Value = bae_model::read_json(body).unwrap_or(json!({}));
         if let Some(op) = path.strip_prefix("fs/") {
             return Some(bae_cep::fs::call(op, &args));
         }
