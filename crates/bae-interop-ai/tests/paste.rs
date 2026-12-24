@@ -3,10 +3,11 @@
 //! glyphs of a fallback font without Unicode, one page as large as the selection).
 
 use bae_interop_ai::{
-    AiImage, AiItem, AiPath, Artwork, Copied, Error, Fit, Pictures, Placing, artwork_layers,
+    AiImage, AiItem, AiPath, Artwork, Board, Copied, Error, Fit, Pictures, Placing, artwork_layers,
     read_clipboard, read_native,
 };
 use bae_model::{PrimTree, PrimType, Value};
+use bae_vector::kurbo::Rect;
 use bae_vector::{BlendMode, Brush, FillRule, GradientKind, LineCap, LineJoin, PaintKind};
 
 fn layers_in(copied: &Copied, size: [f64; 2]) -> Result<Artwork, Error> {
@@ -1341,6 +1342,40 @@ fn compound_paths_of_groups_are_whole() {
     let clip = format!("q|{SQUARE}|f|{SQUARE}|h|W|n|Q|9 () XW|{one}");
     let why = read(&compound(&clip)).unwrap_err();
     assert_eq!(why, "a compound path of other things");
+}
+
+/// The pixels of such a comp are pixels of the comp it is in, wherever the group is, and it has
+/// all of the group.
+#[test]
+fn comps_of_groups_are_on_whole_pixels() {
+    let art = format!(
+        "0 0 0 0 1 0 0 Xa|{SQUARE}|f|u|q|{SQUARE}|f|10.3 10.7 m|10.3 30.2 L|30.9 30.2 L|\
+         30.9 10.7 L|h|W|n|Q|9 () XW|12.4 12 m|12.4 40.5 L|15 40.5 L|f|U|9 () XW"
+    );
+    let copied = read_native(native("", &art).as_bytes()).unwrap();
+    // Alone in the comp, and with an artboard that is made one and a half times as large.
+    let rect = copied.doc.artboards[0].size.map(|v| v.max(100.0));
+    let board = Board {
+        name: String::new(),
+        rect: Rect::new(0.0, 0.0, rect[0], rect[1]),
+    };
+    let on_a_board = Copied {
+        boards: vec![board],
+        ..copied.clone()
+    };
+    let larger = rect.map(|v| v * 1.5);
+    for (copied, size, scale) in [(copied, [200.0; 2], 1.0), (on_a_board, larger, 1.5)] {
+        let art = layers_in(&copied, size).unwrap();
+        let (name, comp) = &art.comps[0];
+        let layer = art.layers.iter().find(|l| l.name == *name).unwrap();
+        let [width, height] = comp.size.map(f64::from);
+        let [x, y] = position(layer);
+        let (left, top) = (x - width / 2.0, y - height / 2.0);
+        assert!((left - left.round()).abs() < 1e-6 && (top - top.round()).abs() < 1e-6);
+        // 10.3 to 30.9 across, 10.7 to 40.5 down.
+        assert!(width >= 20.6 * scale && width <= 20.6 * scale + 2.0);
+        assert!(height >= 29.8 * scale && height <= 29.8 * scale + 2.0);
+    }
 }
 
 /// The opacity and the blending mode of a layer: each object has them where they lie beside each
