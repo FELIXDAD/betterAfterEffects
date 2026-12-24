@@ -65,14 +65,24 @@ impl Drop for Kept {
     }
 }
 
+/// The frame in which a cache looked for old entries and had none left: until the
+/// next there are none.
+#[derive(Debug, Default)]
+pub struct Searched(Option<u64>);
+
 /// Drops old entries of `map` until `more` bytes fit, the oldest first and a few
 /// more than needed: looking for them takes going through all.
-pub fn make_room<K, V, S>(map: &mut HashMap<K, V, S>, more: u64, kept: impl Fn(&V) -> &Kept)
-where
+pub fn make_room<K, V, S>(
+    map: &mut HashMap<K, V, S>,
+    searched: &mut Searched,
+    more: u64,
+    kept: impl Fn(&V) -> &Kept,
+) where
     K: Copy + Eq + Hash,
     S: BuildHasher,
 {
-    if fits(more) {
+    let frame = FRAME.load(Relaxed);
+    if fits(more) || searched.0 == Some(frame) {
         return;
     }
     let mut old: Vec<(u64, K)> = (map.iter())
@@ -82,10 +92,11 @@ where
     old.sort_unstable_by_key(|(last, _)| *last);
     for (_, k) in old {
         if fits(more + LIMIT / 4) {
-            break;
+            return;
         }
         map.remove(&k);
     }
+    searched.0 = Some(frame);
 }
 
 #[cfg(test)]
@@ -96,8 +107,9 @@ mod tests {
     #[test]
     fn frames_keep_what_they_use_and_nothing_piles_up() {
         type Map = HashMap<u32, Kept>;
-        let add = |map: &mut Map, key: u32, bytes: u64| {
-            make_room(map, bytes, |k| k);
+        let mut searched = Searched::default();
+        let mut add = |map: &mut Map, key: u32, bytes: u64| {
+            make_room(map, &mut searched, bytes, |k| k);
             map.insert(key, Kept::new(bytes));
         };
         let mut map = Map::new();

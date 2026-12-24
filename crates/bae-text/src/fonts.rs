@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use bae_model::cache_memory::{self, Kept};
+use bae_model::cache_memory::{self, Kept, Searched};
 use fontique::{Blob, Collection, CollectionOptions, FontStyle, SourceCache, SourceKind};
 use parley::{FontContext, LayoutContext};
 use rustc_hash::FxHashMap;
@@ -195,6 +195,7 @@ pub struct FontSystem {
     /// Documents shaped for animated text ([`Self::shaped`]), by a hash of
     /// their text and font; dropped with the font resolutions.
     shaped: FxHashMap<u64, Shaped>,
+    shaped_searched: Searched,
     /// How a font kerns a character with a space, by a hash of both
     /// (`before_space` of the layout).
     pub(crate) ends: FxHashMap<u64, f64>,
@@ -428,6 +429,7 @@ impl FontSystem {
             substitutes: FxHashMap::default(),
             system_scan: None,
             shaped: FxHashMap::default(),
+            shaped_searched: Searched::default(),
             ends: FxHashMap::default(),
         }
     }
@@ -495,7 +497,8 @@ impl FontSystem {
             self.shaped.clear();
         }
         let bytes = layout.bytes() + doc.text.len() as u64;
-        cache_memory::make_room(&mut self.shaped, bytes, |shaped| &shaped.kept);
+        let searched = &mut self.shaped_searched;
+        cache_memory::make_room(&mut self.shaped, searched, bytes, |shaped| &shaped.kept);
         let shaped = Shaped {
             doc: doc.clone(),
             individual_chars,

@@ -21,7 +21,7 @@ use std::sync::{Arc, Weak};
 use bae_anim::EvaluatedLayer;
 use bae_gpu::{GpuContext, wgpu};
 use bae_model::Time;
-use bae_model::cache_memory::{self, Kept};
+use bae_model::cache_memory::{self, Kept, Searched};
 use bae_render::{
     CustomContent, EncodeContext, FrameBatches, GpuImage, IRect, ImageAlpha, LayerSource,
     RenderError, SourceProvider, SourceRequest,
@@ -792,6 +792,7 @@ impl LayerSource for PlacedShape {
 pub struct SourceCache<T> {
     map: FxHashMap<u64, Entry<T>>,
     limit: usize,
+    searched: Searched,
 }
 
 #[derive(Debug)]
@@ -810,6 +811,7 @@ impl<T> Default for SourceCache<T> {
         Self {
             map: FxHashMap::default(),
             limit: CACHE_ENTRIES,
+            searched: Searched::default(),
         }
     }
 }
@@ -829,7 +831,9 @@ impl<T> SourceCache<T> {
             self.map.retain(|_, entry| std::mem::take(&mut entry.used));
             self.limit = (2 * self.map.len()).max(CACHE_ENTRIES);
         }
-        cache_memory::make_room(&mut self.map, bytes, |entry| &entry.kept);
+        cache_memory::make_room(&mut self.map, &mut self.searched, bytes, |entry| {
+            &entry.kept
+        });
         let entry = Entry {
             source,
             used: true,
