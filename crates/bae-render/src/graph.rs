@@ -5001,7 +5001,10 @@ impl Builder<'_, '_> {
         effects: &[(Arc<dyn Effect>, RenderEffect)],
         frame: &EffectFrame,
     ) -> bool {
+        // (Beside a mask's edge a millionth is left, by where it begins to be drawn: too
+        // much where 32 bits go on with it.)
         if layer.pace != bae_anim::Pace::Still
+            || !self.clamp && !layer.masks.is_empty()
             || effects.is_empty() && !matches!(layer.content, LayerContent::Comp(_))
             || !in_parts(effects)
         {

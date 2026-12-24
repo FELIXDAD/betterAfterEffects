@@ -589,13 +589,17 @@ fn told(comp: &RenderComp) -> String {
         .collect()
 }
 
-/// More of a comp that never changes is drawn than shows. What is in it between pixels
-/// rounds by where that begins, a few in ten million: not the same to the last bit.
-fn no_still_comps(comp: &mut RenderComp) {
+/// More of what never changes is drawn than shows. What is in a comp between pixels rounds
+/// by where that begins, a few in ten million, and so does what is left beside a mask's
+/// edge: not the same to the last bit.
+fn none_still(comp: &mut RenderComp) {
     for layer in &mut comp.layers {
+        if !layer.masks.is_empty() {
+            layer.pace = Pace::Unknown;
+        }
         if let LayerContent::Comp(inner) = &mut layer.content {
             layer.pace = Pace::Unknown;
-            no_still_comps(Arc::make_mut(inner));
+            none_still(Arc::make_mut(inner));
         }
     }
 }
@@ -646,7 +650,7 @@ fn random_comps_are_the_same_as_drawn_whole() {
         // bits, where a layer is only cut on whole texels. (More is cut in previews.)
         let exact = scenes.whole || request.depth == BitDepth::Float32;
         if exact {
-            no_still_comps(&mut comp);
+            none_still(&mut comp);
         }
         let request = RenderRequest {
             purpose: match exact {
