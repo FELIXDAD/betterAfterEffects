@@ -55,15 +55,23 @@ pub(crate) struct LiveJob {
     /// Render the frame; `false` only reads the samples it needs (the viewer
     /// evaluates again with them and sends the frame then).
     pub render: bool,
-    /// A frame rendered ahead of the first drag and not shown: the attempts
-    /// so far (it renders again while something is still warming up).
-    pub warm: Option<u32>,
+    /// The histogram of what reaches this effect is wanted, not the picture
+    /// (`unseen`).
+    pub histogram: Option<HistogramOf>,
+    /// Not shown: rendered ahead of the first drag, or for its histogram. The
+    /// attempts so far (it renders again while something is still warming up).
+    pub unseen: Option<u32>,
 }
 
-/// How many times a warm-up frame renders again while incomplete (video
-/// still opening), [`WARM_RETRY`] apart.
-const WARM_TRIES: u32 = 100;
-const WARM_RETRY: Duration = Duration::from_millis(20);
+/// An effect, and the comp time and project revision its input is of.
+pub(crate) type HistogramOf = (PrimPath, bae_model::Time, u64);
+/// `None`: the effect draws nothing in that frame.
+type FoundHistogram = (HistogramOf, Option<Arc<bae_render::probe::Histogram>>);
+
+/// How many times a frame that is not shown renders again while incomplete
+/// (video still opening), [`RETRY`] apart.
+const TRIES: u32 = 100;
+const RETRY: Duration = Duration::from_millis(20);
 
 /// A finished live frame.
 pub(crate) struct LiveFrame {
@@ -82,6 +90,10 @@ pub(crate) struct LiveFrame {
     /// untouched.
     pub source: Option<bae_render::GpuImage>,
     pub layer_times: Option<(PrimPath, Vec<(PrimPath, Duration)>)>,
+    /// How long it took to render, as the Timeline shows it.
+    pub render_time: Option<Duration>,
+    /// What it read from its footage's channels.
+    pub channels: Option<Arc<crate::gpu_preview::ChannelFrame>>,
     /// How long it took to put together, without the GPU's part.
     pub work: Duration,
 }
@@ -96,7 +108,12 @@ struct State {
     /// How often [`LivePreview::forget`] was called: a frame asked for before
     /// the last time is not shown any more.
     forgotten: u64,
-    /// A frame to prepare ahead of the first drag ([`LiveJob::warm`]).
+    /// A frame wanted for its histogram.
+    probe: Option<LiveJob>,
+    histogram: Option<FoundHistogram>,
+    /// How often [`LivePreview::forget_all`] was called.
+    left: u64,
+    /// A frame to prepare ahead of the first drag ([`LivePreview::warm`]).
     warm: Option<LiveJob>,
     done: Option<LiveFrame>,
     shutdown: bool,
@@ -140,6 +157,21 @@ impl LivePreview {
         state.warm = None;
         drop(state);
         self.shared.wake.notify_one();
+    }
+
+    /// Takes a histogram ([`LiveJob::histogram`]) once no frame is wanted for the
+    /// window, dropping a request for another that has not started.
+    pub(crate) fn probe(&mut self, job: LiveJob) {
+        if !self.start() {
+            return;
+        }
+        self.shared.state.lock().unwrap().probe = Some(job);
+        self.shared.wake.notify_one();
+    }
+
+    /// The newest histogram taken since the last call.
+    pub(crate) fn take_histogram(&self) -> Option<FoundHistogram> {
+        self.shared.state.lock().unwrap().histogram.take()
     }
 
     /// Restore `job`'s project version in the background (a later one
@@ -197,6 +229,22 @@ impl LivePreview {
         }
     }
 
+    /// Another comp or project is shown: nothing of the last one's is.
+    pub(crate) fn forget_all(&self) {
+        self.forget();
+        let mut state = self.shared.state.lock().unwrap();
+        state.left += 1;
+        state.probe = None;
+        state.histogram = None;
+    }
+
+    /// Whether [`Self::take`] has a whole frame, and nothing was asked for since.
+    pub(crate) fn is_there(&self) -> bool {
+        let state = self.shared.state.lock().unwrap();
+        let whole = |f: &LiveFrame| f.source.is_some() && f.asked == state.asked;
+        state.done.as_ref().is_some_and(whole)
+    }
+
     /// The newest frame finished since the last call.
     pub(crate) fn take(&self) -> Option<LiveFrame> {
         let mut state = self.shared.state.lock().unwrap();
@@ -227,23 +275,18 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
     // for the window and the one being made.
     let mut targets: Vec<OutputTarget> = Vec::new();
     loop {
-        let (job, asked, forgotten) = {
+        let (mut job, asked, forgotten, left) = {
             let mut state = shared.state.lock().unwrap();
             loop {
                 if state.shutdown {
                     return;
                 }
-                if let Some(job) = state.pending.take() {
-                    break (Ok(job), state.asked, state.forgotten);
-                }
-                if let Some(warm) = state.warm.take() {
-                    break (Err(warm), state.asked, state.forgotten);
+                let next = state.pending.take().or_else(|| state.probe.take());
+                if let Some(job) = next.or_else(|| state.warm.take()) {
+                    break (job, state.asked, state.forgotten, state.left);
                 }
                 state = shared.wake.wait(state).unwrap();
             }
-        };
-        let mut job = match job {
-            Ok(job) | Err(job) => job,
         };
         let took = std::time::Instant::now();
         if !prepare(&mut engine, &mut scene, &job.scene, &shared) {
@@ -285,12 +328,15 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
         // A newer request (a drag moved on) makes this frame unwanted: an
         // AE plug-in stuck on it is given up.
         let wanted: bae_render::effect::FrameWanted = {
-            let shared = shared.clone();
+            let (shared, probing) = (shared.clone(), job.histogram.is_some());
             Arc::new(move || {
                 let state = shared.state.lock().unwrap();
-                state.pending.is_none() && !state.shutdown
+                let newer = state.pending.is_some() || (probing && state.probe.is_some());
+                !newer && !state.shutdown
             })
         };
+        let effect = job.histogram.as_ref().map(|(effect, ..)| effect.clone());
+        engine.renderer.set_histogram_probe(effect);
         let target = {
             let state = shared.state.lock().unwrap();
             let done = state.done.as_ref().map(|frame| frame.view.texture());
@@ -325,25 +371,47 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
         };
         tracing::debug!(
             "live preview: {} frame {:?}: prepared {:.1} ms, converted {:.1} ms, rendered {:.1} ms",
-            if job.warm.is_some() {
-                "warm-up"
-            } else {
-                "drag"
+            match (&job.histogram, job.unseen) {
+                (Some(_), _) => "histogram",
+                (None, Some(_)) => "warm-up",
+                (None, None) => "drag",
             },
             job.resolution,
             prepared.as_secs_f64() * 1e3,
             converted.as_secs_f64() * 1e3,
             took.elapsed().as_secs_f64() * 1e3,
         );
-        if let Some(tries) = job.warm {
-            // Not shown; the first drag renders into the same target.
+        if let Some(tries) = job.unseen {
+            // The first drag renders into the same target.
             targets.push(out);
-            if source.is_none() && tries < WARM_TRIES {
-                std::thread::sleep(WARM_RETRY);
-                let mut state = shared.state.lock().unwrap();
-                if state.pending.is_none() && state.warm.is_none() {
-                    job.warm = Some(tries + 1);
-                    state.warm = Some(job);
+            let done = source.is_some()
+                && (job.histogram.is_none()
+                    || engine.renderer.histogram_taken() && engine.renderer.wait_idle().is_ok());
+            let mut state = shared.state.lock().unwrap();
+            if done {
+                if let Some(of) = job.histogram.take()
+                    && state.left == left
+                {
+                    state.histogram = Some((of, engine.renderer.histogram()));
+                    drop(state);
+                    bae_gpu::warm_up::request_redraw();
+                }
+            } else if tries < TRIES {
+                job.unseen = Some(tries + 1);
+                let pause = match &job.histogram {
+                    Some(_) => RETRY * (1 << tries.min(5)),
+                    None => RETRY,
+                };
+                let idle = |s: &mut State| s.pending.is_none() && s.probe.is_none() && !s.shutdown;
+                (state, _) = (shared.wake)
+                    .wait_timeout_while(state, pause, idle)
+                    .unwrap();
+                if job.histogram.is_none() {
+                    if state.pending.is_none() && state.warm.is_none() {
+                        state.warm = Some(job);
+                    }
+                } else if state.probe.is_none() && state.left == left {
+                    state.probe = Some(job);
                 }
             }
             continue;
@@ -357,6 +425,8 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
             size: out.size(),
             source,
             layer_times: engine.layer_times.take(),
+            render_time: engine.render_time.take(),
+            channels: engine.channels.clone(),
             work: took.elapsed().saturating_sub(prepared),
         };
         targets.push(out);

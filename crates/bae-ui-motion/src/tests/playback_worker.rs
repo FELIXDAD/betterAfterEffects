@@ -551,7 +551,8 @@ fn live_preview_prepares_ahead_of_the_first_drag() {
             measure: false,
             samples: None,
             render: true,
-            warm: Some(0),
+            histogram: None,
+            unseen: Some(0),
         }
     };
     let wait = |live: &LivePreview, counts: (u64, u64)| {

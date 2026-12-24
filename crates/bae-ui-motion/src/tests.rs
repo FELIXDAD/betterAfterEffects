@@ -25,6 +25,7 @@ mod playback_sequence;
 mod playback_survey;
 mod playback_worker;
 mod track_survey;
+mod viewer_frames;
 
 /// When a test gives up waiting for a picture: it only ends a hang. On a
 /// software GPU the tests' work is done in turn, and what one test tracks

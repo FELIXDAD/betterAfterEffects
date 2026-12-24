@@ -1315,6 +1315,7 @@ impl Renderer {
         });
         if self.probe.is_some()
             && probe.is_none()
+            && !graph.incomplete
             && let Some((_, taken)) = &mut self.probe
             && taken.is_none()
         {
@@ -1434,8 +1435,11 @@ impl Renderer {
         let effect_failures = crate::effect::take_effect_failures();
         let effect_shortages = crate::effect::take_effect_shortages();
         footage_failures.extend(crate::footage::take_footage_failures());
-        if let (Some(read), Some((_, input)), Some((effect, taken))) =
-            (executed.histogram.clone(), probe, &mut self.probe)
+        // (What is missing from the frame may be missing from the effect's input.)
+        if !graph.incomplete
+            && !executed.incomplete
+            && let (Some(read), Some((_, input)), Some((effect, taken))) =
+                (executed.histogram.clone(), probe, &mut self.probe)
         {
             crate::probe::finish(read, effect.clone(), comp.time, self.histogram.clone());
             *taken = Some(input.unwrap_or(0));
