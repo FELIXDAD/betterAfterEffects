@@ -794,6 +794,13 @@ impl Renderer {
         self.clear_layers();
     }
 
+    /// `comp` is what shows within a second of playback: its files are opened, and its
+    /// still pictures decoded, in the background.
+    #[cfg(feature = "media")]
+    pub fn footage_ahead(&self, comp: &RenderComp) {
+        self.footage.ahead(comp);
+    }
+
     /// Shares a media library so footage frames are decoded and cached once for every consumer.
     #[cfg(feature = "media")]
     pub fn set_media_library(&mut self, library: Arc<bae_media::MediaLibrary>) {

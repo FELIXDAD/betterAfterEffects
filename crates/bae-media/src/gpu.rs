@@ -17,6 +17,7 @@
 //! the mean of `downscale × downscale` source pixels, so reduced-resolution
 //! preview moves and caches a quarter of the pixels at Half.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use bae_gpu::wgpu::util::DeviceExt as _;
@@ -371,10 +372,44 @@ pub struct YuvTextures<'a> {
     pub pixel_aspect: PixelAspect,
 }
 
+/// What is on its way to the card: a picture is written to memory the card reads,
+/// copied to a texture and converted, and all of that is there until the card has
+/// come to it. A decoder is often faster: 31 pictures of 3840 x 2160 took 2 GiB that
+/// no budget knew of.
+#[derive(Debug, Default)]
+struct Uploads {
+    bytes: AtomicU64,
+    /// The most there were at a time.
+    most: AtomicU64,
+}
+
+/// A share of [`Uploads`], given back when dropped.
+#[derive(Debug)]
+pub(crate) struct Uploading {
+    ctx: Arc<GpuContext>,
+    uploads: Arc<Uploads>,
+    bytes: u64,
+}
+
+impl Drop for Uploading {
+    fn drop(&mut self) {
+        self.uploads.bytes.fetch_sub(self.bytes, Ordering::AcqRel);
+    }
+}
+
+impl Uploading {
+    /// Given back once the card is done with what was submitted so far.
+    pub(crate) fn until_done(self) {
+        let ctx = self.ctx.clone();
+        ctx.queue().on_submitted_work_done(move || drop(self));
+    }
+}
+
 /// Per-device media resources: conversion pipelines.
 #[derive(Debug)]
 pub struct MediaGpu {
     ctx: Arc<GpuContext>,
+    uploads: Arc<Uploads>,
     float_layout: wgpu::BindGroupLayout,
     uint_layout: wgpu::BindGroupLayout,
     float_pipeline: wgpu::ComputePipeline,
@@ -483,6 +518,7 @@ impl MediaGpu {
         let uint_pipeline = pipeline("bae.media.convert.uint", &uint_layout, "convert_uint");
         MediaGpu {
             ctx,
+            uploads: Arc::default(),
             float_layout,
             uint_layout,
             float_pipeline,
@@ -625,6 +661,40 @@ impl MediaGpu {
         &self.ctx
     }
 
+    /// Bytes on their way to the card now, and the most there were at a time.
+    pub fn uploads(&self) -> (u64, u64) {
+        let read = |n: &AtomicU64| n.load(Ordering::Acquire);
+        (read(&self.uploads.bytes), read(&self.uploads.most))
+    }
+
+    /// `bytes` more (what is written for the card and the texture it is copied to) are
+    /// about to be uploaded: waits for others where there are too many. Keep what it
+    /// returns until the conversion is submitted, then [`Uploading::until_done`].
+    pub(crate) fn uploading(&self, bytes: u64) -> Result<Uploading, MediaError> {
+        self.uploading_within(bytes, crate::memory::room_for_uploads())
+    }
+
+    fn uploading_within(&self, bytes: u64, most: u64) -> Result<Uploading, MediaError> {
+        let uploads = self.uploads.clone();
+        let mut now = 0;
+        self.ctx.wait_until(|| {
+            let one_more = |n: u64| (n == 0 || n + bytes <= most).then_some(n + bytes);
+            let taken = (uploads.bytes).try_update(Ordering::AcqRel, Ordering::Acquire, one_more);
+            now = taken.map_or(0, |before| before + bytes);
+            taken.is_ok()
+        })?;
+        let most = uploads.most.fetch_max(now, Ordering::AcqRel);
+        if now >> 26 > most >> 26 {
+            tracing::debug!("media: {} MiB on their way to the card", now >> 20);
+        }
+        let ctx = self.ctx.clone();
+        Ok(Uploading {
+            ctx,
+            uploads,
+            bytes,
+        })
+    }
+
     /// Creates an empty working-format texture.
     pub fn create_frame_texture(
         &self,
@@ -713,6 +783,7 @@ impl MediaGpu {
             return Ok(gpu_frame);
         }
         let upload_format = frame.format.upload_format();
+        let uploading = self.uploading(2 * frame.data.len() as u64)?;
         let upload_started = std::time::Instant::now();
         let staging = transfer::create_texture_with_data(
             &self.ctx,
@@ -751,6 +822,7 @@ impl MediaGpu {
                 pass,
             )?;
             self.ctx.queue().submit([encoder.finish()]);
+            uploading.until_done();
             Ok(gpu_frame)
         })
     }
@@ -852,6 +924,8 @@ impl MediaGpu {
             }
             Ok(tex.create_view(&Default::default()))
         };
+        let bytes: usize = planes.iter().map(|(data, _)| data.len()).sum();
+        let uploading = self.uploading(2 * bytes as u64)?;
         let y = upload(0, fmt, if packed { cw } else { video.width }, video.height)?;
         let uv = match planes.len() {
             1 => None,
@@ -880,7 +954,10 @@ impl MediaGpu {
             sub,
             Some(1.0 / (1u32 << shift) as f32),
         )
-        .map(|(frame, _)| frame)
+        .map(|(frame, _)| {
+            uploading.until_done();
+            frame
+        })
     }
 
     /// Uploads a 4:2:0 frame (`data`, laid out as `layout`; its top-left
@@ -933,6 +1010,7 @@ impl MediaGpu {
                 bytes,
             )
         };
+        let uploading = self.uploading(2 * layout.len() as u64)?;
         let (luma, chroma) = timing::time(Stage::Upload, || {
             let split = layout.luma_len();
             let luma = plane(
@@ -967,7 +1045,10 @@ impl MediaGpu {
             layout.sub.map(u32::from),
             None,
         );
-        converted.map(|(frame, _)| frame)
+        converted.map(|(frame, _)| {
+            uploading.until_done();
+            frame
+        })
     }
 
     /// [`Self::convert_planes`] of a 4:2:0 frame.
@@ -1224,6 +1305,41 @@ impl MediaGpu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pictures_wait_until_the_card_took_those_before() {
+        let Some(ctx) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let gpu = MediaGpu::new(ctx);
+        // One larger than all of it has to get through, too.
+        gpu.uploading_within(1000, 250).unwrap().until_done();
+        let one = gpu.uploading_within(100, 250).unwrap();
+        let two = gpu.uploading_within(100, 250).unwrap();
+        assert_eq!(gpu.uploads(), (200, 1000));
+        std::thread::scope(|s| {
+            let three = s.spawn(|| gpu.uploading_within(100, 250).unwrap());
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            assert!(!three.is_finished());
+            one.until_done();
+            drop(three.join().unwrap());
+        });
+        drop(two);
+        assert_eq!(gpu.uploads().0, 0);
+        // As they are used.
+        let frame = CpuFrame {
+            width: 64,
+            height: 64,
+            format: PixelFormat::Rgba8,
+            data: vec![9; 64 * 64 * 4],
+            alpha: AlphaMode::Straight,
+            color: ColorInfo::srgb(),
+            pixel_aspect: PixelAspect::SQUARE,
+        };
+        gpu.upload(&frame, &FrameRequest::new(0)).unwrap();
+        gpu.context().wait_idle().unwrap();
+        assert_eq!(gpu.uploads().0, 0);
+    }
 
     #[test]
     fn alpha_plans() {
@@ -1581,8 +1697,8 @@ mod tests {
         let request = FrameRequest::new(0);
         let [picture, movie, other] =
             [1, 2, 3].map(|source| crate::cache::FrameKey::new(source, &request));
-        cache.insert(picture, gpu.upload_still(&frame, &request).unwrap());
-        cache.insert(movie, gpu.upload(&frame, &request).unwrap());
+        cache.insert(picture, gpu.upload_still(&frame, &request).unwrap(), false);
+        cache.insert(movie, gpu.upload(&frame, &request).unwrap(), true);
         cache.clear();
         assert!(!cache.contains(&picture));
         assert_eq!(cache.ink(&picture), Some((Some([5, 3, 6, 4]), [8, 8])));
