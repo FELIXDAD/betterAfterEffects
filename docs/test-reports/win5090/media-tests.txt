@@ -7,20 +7,20 @@ cargo :    Compiling indexmap v2.14.2
  
    Compiling tiff v0.11.3
    Compiling naga-types v30.0.2
-   Compiling bae-app v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-app)
+   Compiling bae-app v0.1.0 (<repo>\crates\bae-app)
    Compiling zip v9.8.0
-   Compiling bae-platform v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-platform)
+   Compiling bae-platform v0.1.0 (<repo>\crates\bae-platform)
    Compiling wgpu-types v30.0.2
    Compiling naga v30.0.2
    Compiling image v0.25.10
-   Compiling bae-model v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-model)
+   Compiling bae-model v0.1.0 (<repo>\crates\bae-model)
    Compiling wgpu-naga-bridge v30.0.2
    Compiling wgpu-hal v30.0.2
    Compiling wgpu-core-deps-windows-linux-android v30.0.2
    Compiling wgpu-core v30.0.2
    Compiling wgpu v30.0.2
-   Compiling bae-gpu v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-gpu)
-   Compiling bae-media v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-media)
+   Compiling bae-gpu v0.1.0 (<repo>\crates\bae-gpu)
+   Compiling bae-media v0.1.0 (<repo>\crates\bae-media)
     Finished `test` profile [unoptimized + debuginfo] target(s) in 24.90s
      Running unittests src\lib.rs (target\debug\build\bae-media/3ed3c45118171123\out\bae_media-3ed3c45118171123.exe)
 

@@ -4,6 +4,7 @@
 //! It is read and turned into layers on a thread of its own: Illustrator makes what it copied
 //! only when asked for it, and takes half a second for that when it is busy.
 
+mod ahead;
 mod pictures;
 mod placement;
 
@@ -26,6 +27,7 @@ pub use pictures::{Draw, Drawn};
 pub use placement::{COMPS, Paster, Placement, Run, Target};
 
 use crate::session::{Pending, Session, SharedSession};
+use ahead::Ahead;
 
 /// The system clipboard, as far as artwork goes. The program that copied makes each kind when
 /// it is asked for.
@@ -42,6 +44,20 @@ pub trait Source: Send + Sync {
     /// Illustrator emptied it to copy, and another program kept it from more.
     fn interrupted(&self) -> bool {
         false
+    }
+    /// Whether what is there is Illustrator's, which makes its data when they are asked for, and
+    /// may be read before the user pastes it: then BAE fetches it early.
+    fn makes_what_is_asked_for(&self) -> bool {
+        false
+    }
+    /// Whether a window of BAE is in front, as the system has it.
+    fn is_in_front(&self) -> bool {
+        true
+    }
+    /// [`Self::native`] and the number of the copy they are of, for a paste that may come. Does not
+    /// wait where another program has the clipboard open.
+    fn native_ahead(&self) -> Option<(u64, Vec<u8>)> {
+        None
     }
 }
 
@@ -69,6 +85,15 @@ impl Source for System {
     fn interrupted(&self) -> bool {
         bae_platform::clipboard::interrupted()
     }
+    fn makes_what_is_asked_for(&self) -> bool {
+        bae_platform::clipboard::copied_in_illustrator()
+    }
+    fn is_in_front(&self) -> bool {
+        bae_platform::clipboard::is_in_front()
+    }
+    fn native_ahead(&self) -> Option<(u64, Vec<u8>)> {
+        bae_platform::clipboard::illustrator_ahead()
+    }
 }
 
 /// Which copy is the last one: BAE's own are not on the system clipboard.
@@ -76,8 +101,8 @@ impl Source for System {
 pub struct Clipboard {
     /// Only in the app's window: `None` without one (exports, scripts, tests).
     pub source: Option<Arc<dyn Source>>,
-    /// The system clipboard's number at the last Copy in BAE.
-    own: Option<u64>,
+    /// What is fetched of it before it is pasted, and the last Copy in BAE.
+    ahead: Arc<Ahead>,
     /// The paste whose layers are not on the screen yet.
     unseen: Option<Arc<Job>>,
     /// A frame was shown since a paste was last worked on.
@@ -89,7 +114,7 @@ pub struct Clipboard {
 
 impl fmt::Debug for Clipboard {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Clipboard({:?})", self.own)
+        write!(f, "Clipboard({:?})", self.ahead.own())
     }
 }
 
@@ -105,16 +130,28 @@ impl Clipboard {
     /// Another project is open: Paste goes on reading what other programs copy. The last
     /// copy is one of BAE's only if there is still one (`copied_here`).
     pub(crate) fn for_another_project(self, copied_here: bool) -> Self {
+        if !copied_here {
+            self.ahead.forget_own();
+        }
         Self {
             source: self.source,
-            own: self.own.filter(|_| copied_here),
+            ahead: self.ahead,
             ..Self::default()
         }
     }
 
     /// Something was copied in BAE: Paste pastes that until another program copies.
-    pub(crate) fn copied_here(&mut self) {
-        self.own = self.source.as_ref().and_then(|s| s.sequence());
+    pub(crate) fn copied_here(&self) {
+        if let Some(source) = &self.source {
+            self.ahead.copied_here(&**source);
+        }
+    }
+
+    /// A window of the app came to the front, or left it.
+    pub fn window(&self, front: bool) {
+        if let Some(source) = &self.source {
+            self.ahead.window(front, source);
+        }
     }
 
     /// A frame of the window was shown.
@@ -144,17 +181,16 @@ impl Clipboard {
 
     /// Whether Paste pastes another program's artwork.
     pub(crate) fn is_last(&self) -> bool {
-        self.source.as_ref().is_some_and(|s| {
-            let (now, artwork) = s.glance();
-            now.is_some() && now != self.own && artwork
-        })
+        self.source
+            .as_ref()
+            .is_some_and(|s| self.ahead.is_last(&**s))
     }
 
     /// Whether the last copy was one of Illustrator's that did not get through.
     fn is_lost(&self) -> bool {
         self.source
             .as_ref()
-            .is_some_and(|s| s.glance().0 != self.own && s.interrupted())
+            .is_some_and(|s| s.glance().0 != self.ahead.own() && s.interrupted())
     }
 }
 
@@ -284,9 +320,18 @@ impl Job {
 
     /// Reads what was copied, on any thread.
     pub fn read(&self, source: &dyn Source) -> Result<Copied, String> {
-        let native = source.native();
+        self.read_after(source, None)
+    }
+
+    /// `ahead`: what was fetched for this paste before it was asked for, and is told what was read.
+    fn read_after(&self, source: &dyn Source, ahead: Option<&Ahead>) -> Result<Copied, String> {
+        let fetched = ahead.and_then(|a| a.take(source));
+        let native = fetched.or_else(|| source.native());
         // (Not before: while a program puts one kind after the other there, it still rises.)
         let of = source.sequence();
+        if let Some(ahead) = ahead {
+            ahead.was_read(of);
+        }
         self.step("fetch");
         let alone = native.as_deref().map(read_native);
         self.step("read");
@@ -372,10 +417,11 @@ pub(crate) fn paste(cx: &PanelContext<'_>, session: &SharedSession) -> bool {
         say(cx, text);
         return true;
     }
-    let source = {
+    let (source, ahead) = {
         let s = session.lock();
         let source = s.artwork.source.clone();
-        source.filter(|_| s.artwork.is_last())
+        let source = source.filter(|_| s.artwork.is_last());
+        (source, s.artwork.ahead.clone())
     };
     let Some(source) = source else {
         let s = session.lock();
@@ -384,7 +430,7 @@ pub(crate) fn paste(cx: &PanelContext<'_>, session: &SharedSession) -> bool {
             .source
             .as_ref()
             .map_or((None, false), |s| s.glance());
-        let own = s.artwork.own;
+        let own = s.artwork.ahead.own();
         tracing::info!(
             "Paste: artwork on the clipboard: {artwork}, its number {now:?}, at BAE's copy {own:?}"
         );
@@ -409,7 +455,7 @@ pub(crate) fn paste(cx: &PanelContext<'_>, session: &SharedSession) -> bool {
             let desktop = desktop.as_ref().ok_or("nothing to draw with")?;
             desktop.draw(stage, comp)
         };
-        let copied = job.read(&*source);
+        let copied = job.read_after(&*source, Some(&ahead));
         let read = copied.is_ok();
         let copied = copied.map(|c| job.with_patterns(c, &target, &draw));
         job.place(copied, target, |p| paster.paste(p));

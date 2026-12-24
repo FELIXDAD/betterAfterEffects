@@ -1119,9 +1119,11 @@ fn what_goes_by_the_edges_of_its_input_gets_all_of_it() {
             "ADBE Gaussian Blur 2",
             vec![(1, float(30.0)), (3, Value::Bool(true))],
         ),
+        // (A wide one runs on a smaller image, whose pixels are not the same ones when its
+        // input is cropped: `ink.rs` has how near they are.)
         (
             "ADBE Box Blur2",
-            vec![(1, float(9.0)), (4, Value::Bool(true))],
+            vec![(1, float(3.0)), (4, Value::Bool(true))],
         ),
         ("ADBE Mirror", vec![(1, Value::Vec2([90.0, 60.0]))]),
         ("ADBE Mosaic", Vec::new()),
@@ -2673,6 +2675,9 @@ fn what_counts_the_colours_a_mask_hides() {
                 }
                 let there = got.data.iter().filter(|p| p[3] > 0.5).count();
                 assert!(there > 600 && there <= 900, "{how}: {there}");
+                // A median of the alpha rounds the corners of the mask, no other does.
+                let corner = got.data[(y0 as u32 * SIZE[0] + x0 as u32) as usize][3];
+                assert_eq!(corner, if of_alpha { 0.0 } else { 1.0 }, "{how}: a corner");
             }
         }
         let request = RenderRequest {

@@ -13,6 +13,7 @@ use crate::session::SharedSession;
 use crate::{CompositionViewer, ProjectPanel, TimelinePanel};
 
 mod artwork;
+mod artwork_ahead;
 mod effects_in_use;
 mod followed_frames;
 mod footage_loops;

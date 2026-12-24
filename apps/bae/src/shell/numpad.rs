@@ -68,19 +68,37 @@ pub fn mark_pad_enter(events: &mut [egui::Event], from: usize, code: KeyCode) {
     }
 }
 
-/// The modifiers held now: the latest change egui-winit queued since the last
-/// frame (`pending`), else the last frame's (`last_frame`). A change can come
-/// in with the press itself before any frame ran (Alt held, then numpad `*`,
-/// right after startup on Windows, #537); the last frame's would miss it.
-pub fn current_modifiers(pending: &[egui::Event], last_frame: egui::Modifiers) -> egui::Modifiers {
-    pending
-        .iter()
-        .rev()
-        .find_map(|e| match e {
-            egui::Event::ModifiersChanged(m) => Some(*m),
-            _ => None,
-        })
-        .unwrap_or(last_frame)
+/// The modifiers held in a window, as its own events had them. egui's may be
+/// older: a change can come in with the press itself before any frame ran (Alt
+/// held, then numpad `*`, right after startup on Windows, #537), and one that
+/// comes with a click while a slow frame is drawn waits for two frames more
+/// (`bae_ui::clicks::split_passes`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Held {
+    pub now: egui::Modifiers,
+    /// When Shift last went up ([`restore_shift`]).
+    pub shift_up: Option<std::time::Instant>,
+}
+
+impl Held {
+    /// Takes a change, as egui-winit reads it.
+    pub fn change(&mut self, to: winit::keyboard::ModifiersState) {
+        let (ctrl, logo) = (to.control_key(), to.super_key());
+        if self.now.shift && !to.shift_key() {
+            self.shift_up = Some(std::time::Instant::now());
+        }
+        self.now = egui::Modifiers {
+            alt: to.alt_key(),
+            ctrl,
+            shift: to.shift_key(),
+            mac_cmd: cfg!(target_os = "macos") && logo,
+            command: if cfg!(target_os = "macos") {
+                logo
+            } else {
+                ctrl
+            },
+        };
+    }
 }
 
 /// Replaces the key events egui-winit added for one numpad press (`events[from..]`)
@@ -237,12 +255,50 @@ mod tests {
     /// Alt pressed after the last frame still counts for numpad `*` (#537).
     #[test]
     fn queued_modifier_changes_count() {
-        let pending = [
-            egui::Event::ModifiersChanged(egui::Modifiers::ALT),
-            egui::Event::Text("*".into()),
-        ];
-        assert!(current_modifiers(&pending, egui::Modifiers::NONE).alt);
-        assert!(!current_modifiers(&[], egui::Modifiers::NONE).alt);
+        use winit::keyboard::ModifiersState;
+        let mut held = Held::default();
+        held.change(ModifiersState::ALT);
+        assert_eq!(held.now, egui::Modifiers::ALT);
+        held.change(ModifiersState::SHIFT);
+        assert!(held.now.shift && held.shift_up.is_none());
+        held.change(ModifiersState::empty());
+        assert_eq!(held.now, egui::Modifiers::NONE);
+        assert!(held.shift_up.is_some());
+    }
+
+    /// A click and Ctrl while a slow frame is drawn: in the next one egui does not know of Ctrl yet.
+    /// A V pressed then is still Ctrl+V (it pasted nothing where the clipboard has no text).
+    #[test]
+    fn ctrl_counts_right_after_a_click() {
+        let ctrl = egui::Modifiers::CTRL | egui::Modifiers::COMMAND;
+        let button = |pressed| egui::Event::PointerButton {
+            pos: egui::pos2(5.0, 5.0),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let input = egui::RawInput {
+            events: vec![
+                button(true),
+                button(false),
+                egui::Event::ModifiersChanged(ctrl),
+            ],
+            ..Default::default()
+        };
+        let ctx = egui::Context::default();
+        bae_ui::clicks::split_passes(&ctx);
+        let frame = |input| ctx.run_ui(input, |_| {}).textures_delta.clear();
+        frame(input);
+        assert!(!ctx.input(|i| i.modifiers.ctrl));
+        let mut held = Held::default();
+        held.change(winit::keyboard::ModifiersState::CONTROL);
+        assert!(held.now.ctrl);
+        assert_eq!(held.now.command, cfg!(not(target_os = "macos")));
+        // egui hears of it, two frames later.
+        for _ in 0..2 {
+            frame(egui::RawInput::default());
+        }
+        assert!(ctx.input(|i| i.modifiers.ctrl));
     }
 
     /// Numpad 1 is its own key (not the main 1) and still types "1".
