@@ -63,14 +63,12 @@ fn draw(fx: &Builtin, params: Vec<(u32, Value)>, input: &Pixels, output: IRect) 
 
 /// How many pixels of the layer differ enough to see.
 fn different(a: &Pixels, b: &Pixels) -> usize {
+    let differs = |x, y| {
+        let mut pairs = a.get(x, y).into_iter().zip(b.get(x, y));
+        pairs.any(|(a, b)| a != b && ((a - b).abs() > 0.02 || (a - b).is_nan()))
+    };
     let all = (LAYER.y0..LAYER.y1).flat_map(|y| (LAYER.x0..LAYER.x1).map(move |x| (x, y)));
-    all.filter(|&(x, y)| {
-        let pairs = a.get(x, y).into_iter().zip(b.get(x, y));
-        pairs
-            .into_iter()
-            .any(|(a, b)| a != b && !((a - b).abs() <= 0.02))
-    })
-    .count()
+    all.filter(|&(x, y)| differs(x, y)).count()
 }
 
 /// `part` of three: they run beside each other.
