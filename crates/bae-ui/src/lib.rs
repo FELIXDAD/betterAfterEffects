@@ -25,6 +25,7 @@ pub mod dialog;
 pub mod dock;
 pub mod files;
 pub mod form;
+pub mod glyphs;
 pub mod history;
 pub mod i18n;
 pub mod icons;

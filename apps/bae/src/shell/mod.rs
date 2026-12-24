@@ -612,6 +612,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         native_menu_shown: None,
         repaint_at: None,
         last_present: None,
+        letters: Default::default(),
         to_show: None,
         last_resize: None,
         recoveries: 0,
@@ -856,6 +857,8 @@ struct Shell {
     repaint_at: Option<Instant>,
     /// When the last frame reached the surface (paces idle repaints).
     last_present: Option<Instant>,
+    /// The letters of texts not shown yet, drawn while the user does nothing.
+    letters: bae_ui::glyphs::Ahead,
     /// When others' edits were taken in that no frame has shown yet, and how
     /// long this thread was busy with them after.
     to_show: Option<(Instant, Duration)>,
@@ -4538,8 +4541,9 @@ impl ApplicationHandler<UserEvent> for Shell {
                 | WindowEvent::CursorMoved { .. }
         ) {
             self.document.note_activity();
+            self.letters.wait();
         }
-        // Moving the pointer alone holds nothing back.
+        // Moving the pointer alone holds no background thread back.
         match &event {
             WindowEvent::MouseInput { state, .. } => {
                 self.dragging = state.is_pressed();
@@ -4945,6 +4949,14 @@ impl ApplicationHandler<UserEvent> for Shell {
             let at = self.presence_due.map_or(now + SYNC_FALLBACK, |due| {
                 due.max(now).min(now + SYNC_FALLBACK)
             });
+            deadline = Some(deadline.map_or(at, |d| d.min(at)));
+        }
+        if playing {
+            self.letters.wait();
+        }
+        if let Some(view) = self.view.as_ref().filter(|_| self.last_present.is_some())
+            && let Some(at) = self.letters.step(&view.egui_ctx)
+        {
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
         if let Some((at, _)) = self.to_show {
