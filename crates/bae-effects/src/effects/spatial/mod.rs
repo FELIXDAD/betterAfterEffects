@@ -244,7 +244,11 @@ impl Effect for Spatial {
             && crate::target::texel_aligned(params, input)
     }
 
-    /// Radial Blur repeats the edges of its input: what lies at one goes on beyond it.
+    fn repeats_edges(&self, _instance: &bae_render::RenderEffect) -> bool {
+        self.kind == Kind::Radial
+    }
+
+    /// What lies at an edge goes on beyond it for Radial Blur.
     fn ink_in_room(&self, params: &EffectParams<'_>, ink: IRect, all: IRect) -> Option<IRect> {
         if self.kind != Kind::Radial || params.layer_bounds.is_empty() {
             return None;

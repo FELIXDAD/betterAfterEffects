@@ -191,7 +191,7 @@ fn grown(input: IRect, reach: [i32; 2], edge: Edge) -> IRect {
 }
 
 /// Whether checkbox `id` of an instance is on (`default` when it has no value).
-fn checked(instance: &bae_render::RenderEffect, id: u32, default: bool) -> bool {
+pub(crate) fn checked(instance: &bae_render::RenderEffect, id: u32, default: bool) -> bool {
     match instance.param(id) {
         Some(bae_model::Value::Bool(on)) => *on,
         Some(bae_model::Value::Int(v)) => *v != 0,

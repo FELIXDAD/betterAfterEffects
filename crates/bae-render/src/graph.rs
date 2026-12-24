@@ -3958,55 +3958,65 @@ impl Builder<'_, '_> {
             shutter: comp.shutter,
             motion_blur: !layer.motion_samples.is_empty(),
         };
-        // Masks only remove pixels: where they can leave any bounds the layer,
-        // unless an effect draws beyond that, looks at where its input ends, or
-        // brings back what they removed.
-        let mut kept = KeptColors::new(&effects, &frame);
-        let masked = !layer.masks.is_empty();
-        let whole = kept.last.is_some()
-            || effects.iter().any(|(fx, instance)| {
-                fx.repeats_edges(instance) || masked && fx.draws_beyond_masks()
-            });
+        if source_rect.is_empty() {
+            return Ok(None);
+        }
         let masks = if surface {
             None
         } else {
             MaskStack::new(&layer.masks)
         };
-        let visible = match masks
-            .as_ref()
-            .and_then(|m| m.support(mask_unit(layer, scale)))
-        {
+        let support = (masks.as_ref()).and_then(|m| m.support(mask_unit(layer, scale)));
+        // Masks only remove pixels: where they can leave any.
+        let left = match support {
             Some(support) => crate::mask::intersect(&source_rect, &support),
             None => source_rect,
         };
-        if visible.is_empty() {
+        if left.is_empty() {
             return Ok(None);
         }
-        let visible = match (vector_transform, placed_box) {
+        let mut kept = KeptColors::new(&effects, &frame);
+        let bounds_of = |rect: Rect, whole: bool| match (vector_transform, placed_box) {
             (Some(_), Some(placed)) if whole => placed,
             (Some(t), placed) => {
-                let visible = visible.transformed_bounds(&t);
-                placed.map_or(visible, |p| crate::mask::intersect(&visible, &p))
+                let rect = rect.transformed_bounds(&t);
+                placed.map_or(rect, |p| crate::mask::intersect(&rect, &p))
             }
-            (None, _) if whole => source_rect,
-            (None, _) => visible,
+            (None, _) => rect,
         };
-        // What each effect gets and gives. On a surface that is where the shape
-        // or text has pixels, up to the first effect that has to see all of it
-        // (`uncropped`: the bounds without that).
-        let mut uncropped = units(&visible, scale);
-        let mut rim = false;
-        let mut bounds_chain = vec![if surface {
-            let told = effects.first().is_some_and(|(e, _)| e.gets_only_ink());
-            let ink = self.surface_ink(comp, layer, motion_samples, scale, told)?;
-            // (With a transparent texel around, for one that repeats its input's edges.)
-            rim = !told && self.clamp && effects.iter().any(|(e, i)| e.repeats_edges(i));
-            match rim && !ink.is_empty() {
-                true => ink.inflate(1).intersect(&uncropped),
-                false => ink,
-            }
-        } else {
-            uncropped
+        // Whether an effect draws outside what the masks leave, on all of the layer.
+        let outside = |(effect, instance): &(Arc<dyn Effect>, RenderEffect)| {
+            effect.repeats_edges(instance) || effect.draws_beyond_masks()
+        };
+        // What each effect gets and gives. That is where a shape or text on a surface has
+        // pixels, or where masks can leave any, up to the first effect that has to see all
+        // of the layer (`uncropped`: the bounds without that).
+        let repeats = effects.iter().any(|(e, i)| e.repeats_edges(i));
+        let whole = kept.last.is_some();
+        let mut uncropped = units(&bounds_of(source_rect, repeats || whole), scale);
+        // (All get that where one brings back what the masks removed, or where one that
+        // stays within them, but does not say that it draws the same from a part, comes
+        // before one that does not.)
+        let part = units(&left, scale);
+        let whole = whole
+            || support.is_some() && {
+                let last = effects.iter().rposition(outside).unwrap_or(0);
+                effects[..last].iter().any(|e| {
+                    let told = || e.0.ink_output(&frame.params(&e.1), part).is_some();
+                    !outside(e) && !told()
+                })
+            };
+        let told = effects.first().is_some_and(|(e, _)| e.gets_only_ink());
+        let ink = match support {
+            _ if surface => self.surface_ink(comp, layer, motion_samples, scale, told)?,
+            Some(_) if !whole => units(&bounds_of(left, false), scale).intersect(&uncropped),
+            _ => uncropped,
+        };
+        // (With a transparent texel around, for one that repeats its input's edges.)
+        let mut rim = repeats && !told;
+        let mut bounds_chain = vec![match rim && !ink.is_empty() {
+            true => ink.inflate(1).intersect(&uncropped),
+            false => ink,
         }];
         let mut input_all = Vec::with_capacity(effects.len());
         for (effect, instance) in &effects {
@@ -4035,21 +4045,29 @@ impl Builder<'_, '_> {
                 ..params
             };
             let input = bounds_chain.last_mut().expect("starts with the content");
+            // One that stays within the masks: it is another picture from all of the layer.
+            let within = support.is_some()
+                && !effect.repeats_edges(instance)
+                && !effect.draws_beyond_masks();
+            let alone =
+                effect.gets_only_ink() || within && effect.ink_output(&params, *input).is_none();
             let from_ink = if *input == uncropped {
                 None
-            } else if effect.gets_only_ink() {
+            } else if alone || within {
                 // (Without any pixels: a plug-in that makes its own picture still does.)
                 (!input.is_empty()).then(|| effect.output_bounds(&params, *input))
             } else if effect.uses_comp_layers() {
                 None
             } else {
                 let in_room = || effect.ink_in_room(&params, *input, uncropped);
-                (effect.ink_output(&params, *input)).or_else(|| rim.then(in_room).flatten())
+                // (See `cut_effects` for 32 bits.)
+                let in_room = || (rim && self.clamp).then(in_room).flatten();
+                effect.ink_output(&params, *input).or_else(in_room)
             };
             rim &= !effect.gets_only_ink();
             let output = match from_ink {
                 // Not asked twice what it covers.
-                Some(bounds) if effect.gets_only_ink() => uncropped.union(&bounds),
+                Some(bounds) if alone => uncropped.union(&bounds),
                 _ => effect.output_bounds(&params, uncropped),
             };
             let drawn = match from_ink {
@@ -4366,7 +4384,7 @@ impl Builder<'_, '_> {
             // own.
             let ends = pass == LayerPass::Composite && layer.matrix_3d.is_none();
             let of = ink.filter(|_| ends || !has_effects);
-            let inputs = &bounds_chain[..effects.len()];
+            let inputs = [&bounds_chain[..effects.len()], &input_all[..]];
             let (ink, picture) =
                 self.cut_effects(comp, layer, &effects, &frame, inputs, needed, of, &mut rois);
             if let Some(p) = picture {
@@ -4935,8 +4953,9 @@ impl Builder<'_, '_> {
     /// what is `needed` of the last one's picture and, where the first one's is known to
     /// have nothing outside `ink`, to where theirs have anything. Only where a part of
     /// their pictures is the same to the last bit as that part of the whole
-    /// ([`Effect::same_in_parts`]). Returns where the last one's has anything and, if it
-    /// is no larger than that now, where it ends.
+    /// ([`Effect::same_in_parts`]). `inputs`: what each can get, `alls`: what that would be
+    /// if it was not cropped to where it has anything. Returns where the last one's picture
+    /// has anything and, if it is no larger than that now, where it ends.
     #[allow(clippy::too_many_arguments)]
     fn cut_effects(
         &mut self,
@@ -4944,7 +4963,7 @@ impl Builder<'_, '_> {
         layer: &RenderLayer,
         effects: &[(Arc<dyn Effect>, RenderEffect)],
         frame: &EffectFrame,
-        inputs: &[IRect],
+        [inputs, alls]: [&[IRect]; 2],
         needed: IRect,
         ink: Option<IRect>,
         rois: &mut [IRect],
@@ -4972,7 +4991,7 @@ impl Builder<'_, '_> {
             parameter_keys: &told[i].0,
             document: told[i].1,
             mask_paths: &told[i].2,
-            input_all: Some(inputs[i]),
+            input_all: Some(alls[i]),
             ..frame.params(&effects[i].1)
         };
         let (mut ink, mut ends) = (ink, None);
@@ -4981,7 +5000,7 @@ impl Builder<'_, '_> {
             let Some(from) = ink else { break };
             // (Not at 32 bits: rounded otherwise near black, two such blurs would differ by
             // three in a hundred thousand.)
-            let in_room = || effect.ink_in_room(&params(i), from, inputs[i]);
+            let in_room = || effect.ink_in_room(&params(i), from, alls[i]);
             ink = (effect.ink_output(&params(i), from))
                 .or_else(|| self.clamp.then(in_room).flatten());
             if ink.is_none() {
@@ -5274,6 +5293,7 @@ impl Builder<'_, '_> {
                 return Ok(below);
             }
             let inputs = vec![domain; effects.len()];
+            let inputs = [&inputs[..]; 2];
             let allowed = in_parts(&effects).is_some_and(|exact| {
                 let preview = self.purpose != crate::RenderPurpose::Final;
                 exact || self.clamp && self.gentle && preview
@@ -5287,7 +5307,7 @@ impl Builder<'_, '_> {
                 })
             {
                 self.cut_effects(
-                    comp, layer, &effects, &frame, &inputs, shown, None, &mut rois,
+                    comp, layer, &effects, &frame, inputs, shown, None, &mut rois,
                 );
             }
         }

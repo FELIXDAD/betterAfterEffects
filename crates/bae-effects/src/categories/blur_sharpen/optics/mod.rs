@@ -1,6 +1,9 @@
 pub(crate) mod definitions;
 use crate::effects::{
-    blur::BLURRINESS_TO_SIGMA, image_grid, layer_input, sampled::Shader, spatial::dispatch,
+    blur::{BLURRINESS_TO_SIGMA, checked},
+    image_grid, layer_input,
+    sampled::Shader,
+    spatial::dispatch,
 };
 use crate::ink::Area;
 use crate::{Builtin, EffectTarget, TargetEffect, params::Params, rust_builtin};
@@ -257,6 +260,13 @@ impl Effect for Optics {
                 Some(rays.pixels())
             }
             _ => None,
+        }
+    }
+    fn repeats_edges(&self, instance: &bae_render::RenderEffect) -> bool {
+        match self.mode {
+            Mode::Channel => checked(instance, 5, true),
+            Mode::Lens => checked(instance, 21, true),
+            _ => false,
         }
     }
     fn ink_in_room(&self, p: &EffectParams<'_>, ink: IRect, all: IRect) -> Option<IRect> {

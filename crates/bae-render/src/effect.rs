@@ -1254,7 +1254,7 @@ pub trait Effect: Send + Sync {
 
     /// Whether the effect repeats the pixels at its input's edges and draws
     /// nothing beyond: its input is then the layer's whole box, whatever its
-    /// masks leave of it.
+    /// masks leave of it, or cropped as [`Self::ink_in_room`] says.
     fn repeats_edges(&self, _instance: &RenderEffect) -> bool {
         false
     }
