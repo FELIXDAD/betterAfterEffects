@@ -198,7 +198,13 @@ impl Simulation {
         }
         self.sources()
             .iter()
-            .map(|id| layer_input::dependency(p, *id, matches!((self.kind, *id), (Kind::Hair | Kind::Cards, 8))))
+            .map(|id| {
+                layer_input::dependency(
+                    p,
+                    *id,
+                    matches!((self.kind, *id), (Kind::Hair | Kind::Cards, 8)),
+                )
+            })
             .collect()
     }
 }

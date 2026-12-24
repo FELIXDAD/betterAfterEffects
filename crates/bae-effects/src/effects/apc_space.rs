@@ -52,7 +52,10 @@ pub(crate) fn lens(
         2 => {
             let auto = v.f(id(24)) > 0.5;
             let away = widths(if auto { 1. } else { v.f(id(26)) / 35. });
-            (corners([16, 18, 20, 22].map(|after| point(id(after)))), away)
+            (
+                corners([16, 18, 20, 22].map(|after| point(id(after)))),
+                away,
+            )
         }
         3 => {
             // The layer lies in the comp's middle for it.

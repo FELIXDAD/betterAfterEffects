@@ -2,9 +2,9 @@
 //! the ones whose pass structure depends on parameters (blur pyramids,
 //! iterations) or that need resources declarative effects cannot declare.
 
+pub(crate) mod apc_space;
 pub mod blur;
 pub(crate) mod cc_map;
-pub(crate) mod apc_space;
 pub(crate) mod comp_view;
 pub mod deep_glow;
 pub(crate) mod image_grid;

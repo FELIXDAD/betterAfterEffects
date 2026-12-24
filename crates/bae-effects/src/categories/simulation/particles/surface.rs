@@ -64,8 +64,7 @@ pub(super) fn frame(
     let size = glam::DVec2::from_array(scene.size.map(f64::from));
     let view = scene.p.p.scene;
     let comp = view.map_or(size, |s| glam::DVec2::from_array(s.size.map(f64::from)));
-    let through =
-        |camera| projection::particle_world_scene_projection(camera, comp, origin, size);
+    let through = |camera| projection::particle_world_scene_projection(camera, comp, origin, size);
     let projection = if kind == Kind::World {
         Some(match comp_view::camera(scene.p.p) {
             Some(camera) => through(camera),

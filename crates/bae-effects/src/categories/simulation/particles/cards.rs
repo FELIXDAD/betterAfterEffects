@@ -74,12 +74,7 @@ impl Cards {
 
     /// `kept`: the last one is used again. (Not between two submissions: another frame
     /// may be drawn there.)
-    fn depth(
-        &self,
-        device: &wgpu::Device,
-        like: &wgpu::Texture,
-        kept: bool,
-    ) -> wgpu::TextureView {
+    fn depth(&self, device: &wgpu::Device, like: &wgpu::Texture, kept: bool) -> wgpu::TextureView {
         let new = || super::solid::new_depth(device, like);
         if !kept {
             return new().create_view(&Default::default());

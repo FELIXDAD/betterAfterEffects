@@ -664,18 +664,24 @@ fn cards_and_pieces_are_seen_by_the_comps_camera() {
                 ..EffectParams::new(&inst)
             };
             let mut target = Standalone::new(gpu.clone(), format);
-            let out = builtin(effect).render(&mut target, &p, &input, rect).unwrap();
+            let out = builtin(effect)
+                .render(&mut target, &p, &input, rect)
+                .unwrap();
             target.finish().unwrap();
             Pixels::download(&gpu, &out).data
         };
         let seen = draw(Some(camera), [160., 90.], false);
-        assert!(seen.iter().any(|v| *v > 0.1), "{effect}");
-        assert_eq!(draw(Some(camera), [10., 150.], false), seen, "{effect}: elsewhere");
+        assert!(seen.iter().any(|c| c[3] > 0.1), "{effect}");
+        assert_eq!(
+            draw(Some(camera), [10., 150.], false),
+            seen,
+            "{effect}: elsewhere"
+        );
         let nothing = draw(None, [160., 90.], false);
-        assert!(nothing.iter().all(|v| *v == 0.), "{effect}: no camera");
+        assert!(nothing.iter().all(|c| *c == [0.; 4]), "{effect}: no camera");
         let usual = Camera::default_for(640, 360, 1.);
         let usual = draw(Some(usual), [160., 90.], true);
-        assert!(usual.iter().any(|v| *v > 0.1), "{effect}");
+        assert!(usual.iter().any(|c| c[3] > 0.1), "{effect}");
         assert_eq!(draw(None, [160., 90.], true), usual, "{effect}: a 3D layer");
     }
 }
@@ -769,7 +775,11 @@ fn cards_dance_as_far_as_in_ae() {
         ),
     ];
     for (what, params, across, down) in cases {
-        let maps = if what.starts_with("slope") { &slope } else { &ramp };
+        let maps = if what.starts_with("slope") {
+            &slope
+        } else {
+            &ramp
+        };
         let out = draw(params, maps);
         for (got, want) in [(rows(&out), across), (columns(&out), down)] {
             if want.is_empty() {
@@ -784,7 +794,7 @@ fn cards_dance_as_far_as_in_ae() {
     // The slopes of red are nothing in AE.
     for menu in [9, 10] {
         let out = draw(vec![(18, Value::Int(menu)), (20, f(4.))], &slope);
-        assert!(out.data.iter().all(|v| *v > 0.999), "{menu}");
+        assert!(out.data.iter().all(|c| c[3] > 0.999), "{menu}");
     }
 }
 
@@ -797,7 +807,14 @@ fn a_card_turns_in_the_order_of_the_menu() {
     let r = IRect::from_size(640, 360);
     let input = Pixels::new(r, |x, y| [x as f32 / 640., y as f32 / 360., 0., 1.])
         .upload(&gpu, TextureFormat::Rgba32Float);
-    let orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+    let orders = [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ];
     let angles = [30f64, 40., 50.];
     let turns = [
         DMat3::from_rotation_x(angles[0].to_radians()),
@@ -828,12 +845,22 @@ fn a_card_turns_in_the_order_of_the_menu() {
         );
         let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba32Float);
         let p = EffectParams::new(&inst);
-        let out = builtin(&inst.effect).render(&mut target, &p, &input, r).unwrap();
+        let out = builtin(&inst.effect)
+            .render(&mut target, &p, &input, r)
+            .unwrap();
         target.finish().unwrap();
         let out = Pixels::download(&gpu, &out);
-        let turn = orders[turning].iter().fold(DMat3::IDENTITY, |m, &i| turns[i] * m);
+        let turn = orders[turning]
+            .iter()
+            .fold(DMat3::IDENTITY, |m, &i| turns[i] * m);
         let mut seen = 0;
-        for at in [[0., 0.], [100., 60.], [-150., 80.], [180., -110.], [-90., -100.]] {
+        for at in [
+            [0., 0.],
+            [100., 60.],
+            [-150., 80.],
+            [180., -110.],
+            [-90., -100.],
+        ] {
             let mut q = DVec2::from_array(at).extend(0.);
             for change in orders[changing] {
                 q = [q + shift, turn * q, q * size][change];
@@ -842,8 +869,13 @@ fn a_card_turns_in_the_order_of_the_menu() {
             let q = q.truncate() * 1280. / (1280. + q.z) + DVec2::new(320., 180.);
             let got = out.get(q.x.floor() as i32, q.y.floor() as i32);
             let want = [at[0] / 640. + 0.5, at[1] / 360. + 0.5];
-            let off = (0..2).map(|i| (f64::from(got[i]) - want[i]).abs()).fold(0., f64::max);
-            assert!(got[3] == 1. && off < 0.006, "{turning} {changing}: {got:?} {want:?}");
+            let off = (0..2)
+                .map(|i| (f64::from(got[i]) - want[i]).abs())
+                .fold(0., f64::max);
+            assert!(
+                got[3] == 1. && off < 0.006,
+                "{turning} {changing}: {got:?} {want:?}"
+            );
             seen += 1;
         }
         assert_eq!(seen, 5);
@@ -864,7 +896,7 @@ fn cards_close_up_and_show_what_is_behind_them() {
     let white = Pixels::new(r, |_, _| [1.; 4]);
     // All of them together, nearer: 13 by 7, whose edges are in the middle of pixels.
     let out = draw(vec![(4, f(7.)), (6, f(13.)), (34, f(0.4))], &white);
-    assert!(out.data.iter().all(|v| *v > 0.999));
+    assert!(out.data.iter().all(|c| c[3] > 0.999));
     // Two cards twice as wide lie over each other, the left one on top; its right half is
     // clear.
     let two = Pixels::new(r, |x, _| match x {
@@ -872,7 +904,13 @@ fn cards_close_up_and_show_what_is_behind_them() {
         80..160 => [0.; 4],
         _ => [0., 1., 0., 1.],
     });
-    let params = vec![(4, f(1.)), (6, f(2.)), (58, f(2.)), (94, f(0.)), (104, f(1.))];
+    let params = vec![
+        (4, f(1.)),
+        (6, f(2.)),
+        (58, f(2.)),
+        (94, f(0.)),
+        (104, f(1.)),
+    ];
     let out = draw(params, &two);
     assert_eq!(out.get(40, 90), [1., 0., 0., 1.]);
     assert_eq!(out.get(160, 90), [0., 1., 0., 1.]);
