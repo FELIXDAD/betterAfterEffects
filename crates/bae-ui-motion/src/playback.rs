@@ -1873,7 +1873,10 @@ impl PlaybackPreview {
                 sources: sources.cloned(),
                 effects: effects.cloned(),
             });
-            state.demand.as_mut().expect("just looked at").scene = scene;
+            let d = state.demand.as_mut().expect("just looked at");
+            d.scene = scene;
+            // RAM has frames now that are to be drawn again.
+            (d.fill_index, d.passed, d.settled) = (0, None, false);
             self.shared.changed.notify_all();
         } else if replaced {
             tracing::debug!(
