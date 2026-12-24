@@ -114,11 +114,37 @@ fn vignette(p:vec2f)->vec4f {
     let pinned=pow(value(5u)*0.01,0.75)*level*level*level;
     return output(c.rgb*mix(light,1.0,pinned),c.a);
 }
+// How burnt a spot is, `far` being its distance from the middle, squared, in radii.
+fn burnt(far: f32) -> f32 {
+    let t = max(0.0, 1.0 - far);
+    return t * t * (1.0 + 0.28 * far);
+}
+// As AE's plug-in (26.2.1): the hole at Center lets half of the light through; each spot, from
+// when the hole reaches it, less and less. What is nearly black is not there at all.
+fn burn_film(p: vec2f) -> vec4f {
+    let c = fx_sample(input_tex, u.images[0], p, true);
+    let burn = value(1u);
+    if burn >= 100.0 { return vec4f(0.0); }
+    let at = p - vec2f(u.layer.xy);
+    let whole = length(vec2f(u.layer.zw - u.layer.xy));
+    var darker = 0.01 * pow(max(0.0, burn - 70.0), 2.0);
+    for (var i = 0u; i < u.index; i++) {
+        let spot = u.values[16u + i];
+        let off = at - spot.xy;
+        darker += spot.w * burnt(dot(off, off) * spot.z);
+    }
+    let far = (p - u.values[2].xy) / (0.01083 * whole * burn);
+    // (A film that lets a fifth through looks black.)
+    let light = max(0.0, (1.0 - 0.4 * burnt(dot(far, far))) * exp(-darker) - 0.2) / 0.8;
+    let there = 1.0 - pow(1.0 - min(1.0, light / 0.075), 2.2);
+    return vec4f(c.rgb * light * there, c.a * there);
+}
 fn evaluate(p:vec2f)->vec4f {
     switch u.stage {
         case 0u: { return hex_tile(p); }
         case 1u: { return plastic(p); }
         case 2u: { return block_load(p); }
+        case 3u: { return burn_film(p); }
         default: { return vignette(p); }
     }
 }

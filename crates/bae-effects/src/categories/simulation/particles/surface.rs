@@ -3,7 +3,7 @@ use crate::{
     EffectTarget,
     gpu::{self, Binding, KernelKey, KernelSource, Resource, UniformWriter},
 };
-use bae_render::{GpuImage, IRect, RenderError};
+use bae_render::{GpuImage, IRect, RenderError, Store};
 use std::sync::Arc;
 
 /// `Frame` in `shared.wgsl`.
@@ -152,12 +152,14 @@ pub(super) fn composite(
         Kind::Mercury => (0., 4),
         Kind::Foam if p.popup(2) == 2 => (1., 1),
         Kind::Stars => (p.f(6) as f32, 1),
-        Kind::Bubbles | Kind::Drizzle => (1., 1),
+        Kind::Drizzle => (1., 1),
         _ => (0., 1),
     };
     let format = target.format();
     let force_guides = kind == Kind::Shatter && p.popup(2) >= 4;
-    if original == 0. && mode == 1 && overlay.texture.format() == format && !force_guides {
+    // (In 8 and 16 bpc the result is whole levels.)
+    let as_it_is = overlay.texture.format() == format && p.p.store() == Store::All;
+    if original == 0. && mode == 1 && as_it_is && !force_guides {
         return Ok(overlay.clone());
     }
     let rt = gpu::runtime(target.gpu());
