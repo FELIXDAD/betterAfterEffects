@@ -1,0 +1,1056 @@
+{
+  "date": "2026-12-24",
+  "machine": {
+    "chip": "Apple M6",
+    "cores": 12,
+    "memory_gb": 16,
+    "system": "macOS 27.0"
+  },
+  "bae": {
+    "0.2.2": "bae 0.2.2 (aarch64-macos, release)",
+    "0.2.3": "bae 0.2.3 (aarch64-macos, release)"
+  },
+  "output": "TIFF sequence, 8 bit, RGB with alpha, uncompressed, into memory",
+  "rounds": 3,
+  "scenes": {
+    "video-4k": {
+      "what": "4K ProRes 422 with Levels, Brightness & Contrast, Hue/Saturation",
+      "width": 3840,
+      "height": 2160,
+      "frames": 60,
+      "difference_from_ae": {
+        "bae 0.2.2": {
+          "mean": 0.47,
+          "most": 4.0
+        },
+        "bae 0.2.3": {
+          "mean": 0.379,
+          "most": 3.0
+        }
+      },
+      "export": {
+        "ae": {
+          "frames": 60,
+          "total_s": [
+            6.058,
+            6.096,
+            6.107
+          ],
+          "one_frame_s": [
+            2.532,
+            2.432,
+            2.404
+          ],
+          "gpu_s": [
+            1.34,
+            1.33,
+            1.35
+          ],
+          "swapped_out_mb": [
+            0,
+            0,
+            0
+          ],
+          "spread": 0.01,
+          "median_total_s": 6.096,
+          "median_one_frame_s": 2.432,
+          "ms_per_frame": 101.6,
+          "ms_per_further_frame": 62.1
+        },
+        "bae 0.2.2": {
+          "total_s": [
+            0.806,
+            0.814,
+            0.893
+          ],
+          "one_frame_s": [
+            0.388,
+            0.385,
+            0.38
+          ],
+          "gpu_s": [
+            0.11,
+            0.11,
+            0.06
+          ],
+          "swapped_out_mb": [
+            0,
+            0,
+            0
+          ],
+          "spread": 0.11,
+          "median_total_s": 0.814,
+          "median_one_frame_s": 0.385,
+          "ms_per_frame": 13.6,
+          "ms_per_further_frame": 7.3
+        },
+        "bae 0.2.3": {
+          "total_s": [
+            0.903,
+            0.809,
+            0.867
+          ],
+          "one_frame_s": [
+            0.397,
+            0.387,
+            0.391
+          ],
+          "gpu_s": [
+            0.05,
+            0.11,
+            0.1
+          ],
+          "swapped_out_mb": [
+            0,
+            0,
+            0
+          ],
+          "spread": 0.12,
+          "median_total_s": 0.867,
+          "median_one_frame_s": 0.391,
+          "ms_per_frame": 14.4,
+          "ms_per_further_frame": 8.1
+        }
+      },
+      "preview": {
+        "0.2.2": {
+          "ms_per_frame": [
+            7.9,
+            8.0,
+            8.4
+          ],
+          "median_ms_per_frame": 8.0,
+          "frames": [
+            59,
+            59,
+            59
+          ]
+        },
+        "0.2.3": {
+          "ms_per_frame": [
+            7.5,
+            7.5,
+            7.7
+          ],
+          "median_ms_per_frame": 7.5,
+          "frames": [
+            59,
+            59,
+            59
+          ]
+        }
+      }
+    },
+    "blur-shadow-4k": {
+      "what": "4K picture with an animated Gaussian Blur and a Drop Shadow",
+      "width": 3840,
+      "height": 2160,
+      "frames": 48,
+      "difference_from_ae": {
+        "bae 0.2.2": {
+          "mean": 0.181,
+          "most": 14.0
+        },
+        "bae 0.2.3": {
+          "mean": 0.17,
+          "most": 13.0
+        }
+      },
+      "export": {
+        "ae": {
+          "frames": 48,
+          "total_s": [
+            6.425,
+            6.492,
+            6.252
+          ],
+          "one_frame_s": [
+            3.967,
+            3.99,
+            3.895
+          ],
+          "gpu_s": [
+            2.17,
+            2.12,
+            2.11
+          ],
+          "swapped_out_mb": [
+            0,
+            0,
+            0
+          ],
+          "spread": 0.04,
+          "median_total_s": 6.425,
+          "median_one_frame_s": 3.967,
+          "ms_per_frame": 133.9,
+          "ms_per_further_frame": 52.3
+        },
+        "bae 0.2.2": {
+          "total_s": [
+            0.726,
+            0.662,
+            0.741
+          ],
+          "one_frame_s": [
+            0.307,
+            0.311,
+            0.321
+          ],
+          "gpu_s": [
+            0.16,
+            0.23,
+            0.14
+          ],
+          "swapped_out_mb": [
+            0,
+            0,
+            0
+          ],
+          "spread": 0.12,
+          "median_total_s": 0.726,
+          "median_one_frame_s": 0.311,
+          "ms_per_frame": 15.1,
+          "ms_per_further_frame": 8.8
+        },
+        "bae 0.2.3": {
+          "total_s": [
+            0.658,
+            0.624,
+            0.664
+          ],
+          "one_frame_s": [
+            0.31,
+            0.337,
+            0.332
+          ],
+          "gpu_s": [
+            0.16,
+            0.2,
+            0.16
+          ],
+          "swapped_out_mb": [
+            0,
+            0,
+            0
+          ],
+          "spread": 0.06,
+          "median_total_s": 0.658,
+          "median_one_frame_s": 0.332,
+          "ms_per_frame": 13.7,
+          "ms_per_further_frame": 6.9
+        }
+      },
+      "preview": {
+        "0.2.2": {
+          "ms_per_frame": [
+            7.7,
+            7.6,
+            8.1
+          ],
+          "median_ms_per_frame": 7.7,
+          "frames": [
+            47,
+            47,
+            47
+          ]
+        },
+        "0.2.3": {
+          "ms_per_frame": [
+            7.2,
+            7.9,
+            8.3
+          ],
+          "median_ms_per_frame": 7.9,
+          "frames": [
+            47,
+            47,
+            47
+          ]
+        }
+      }
+    },
+    "shapes-text": {
+      "what": "50 shape layers and 10 texts",
+      "width": 1920,
+      "height": 1080,
+      "frames": 240,
+      "difference_from_ae": {
+        "bae 0.2.2": {
+          "mean": 0.441,
+          "most": 25.0
+        },
+        "bae 0.2.3": {
+          "mean": 0.441,
+          "most": 25.0
+        }
+      },
+      "export": {
+        "ae": {
+          "frames": 240,
+          "total_s": [
+            6.875,
+            7.012,
+            6.916
+          ],
+          "one_frame_s": [
+            2.333,
+            2.46,
+            2.425
+          ],
+          "gpu_s": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "swapped_out_mb": [
+            0,
+            0,
+            0
+          ],
+          "spread": 0.02,
+          "median_total_s": 6.916,
+          "median_one_frame_s": 2.425,
+          "ms_per_frame": 28.8,
+          "ms_per_further_frame": 18.8
+        },
+        "bae 0.2.2": {
+          "total_s": [
+            0.558,
+            0.54,
+            0.599
+          ],
+          "one_frame_s": [
+            0.292,
+            0.276,
+            0.294
+          ],
+          "gpu_s": [
+            0.18,
+            0.2,
+            0.15
+          ],
+          "swapped_out_mb": [
+            0,
+            0,
+            0
+          ],
+          "spread": 0.11,
+          "median_total_s": 0.558,
+          "median_one_frame_s": 0.292,
+          "ms_per_frame": 2.3,
+          "ms_per_further_frame": 1.1
+        },
+        "bae 0.2.3": {
+          "total_s": [
+            0.535,
+            0.514,
+            0.538
+          ],
+          "one_frame_s": [
+            0.303,
+            0.283,
+            0.299
+          ],
+          "gpu_s": [
+            0.2,
+            0.2,
+            0.2
+          ],
+          "swapped_out_mb": [
+            0,
+            0,
+            0
+          ],
+          "spread": 0.05,
+          "median_total_s": 0.535,
+          "median_one_frame_s": 0.299,
+          "ms_per_frame": 2.2,
+          "ms_per_further_frame": 1.0
+        }
+      },
+      "preview": {
+        "0.2.2": {
+          "ms_per_frame": [
+            8.7,
+            8.3,
+            8.8
+          ],
+          "median_ms_per_frame": 8.7,
+          "frames": [
+            239,
+            239,
+            239
+          ]
+        },
+        "0.2.3": {
+          "ms_per_frame": [
+            9.3,
+            9.2,
+            8.2
+          ],
+          "median_ms_per_frame": 9.2,
+          "frames": [
+            239,
+            239,
+            239
+          ]
+        }
+      }
+    },
+    "blend-100": {
+      "what": "100 picture layers with blending modes",
+      "width": 1920,
+      "height": 1080,
+      "frames": 90,
+      "difference_from_ae": {
+        "bae 0.2.2": {
+          "mean": 0.272,
+          "most": 6.0
+        },
+        "bae 0.2.3": {
+          "mean": 0.272,
+          "most": 6.0
+        }
+      },
+      "export": {
+        "ae": {
+          "frames": 90,
+          "total_s": [
+            15.727,
+            16.206,
+            16.229
+          ],
+          "one_frame_s": [
+            2.463,
+            2.457,
+            2.464
+          ],
+          "gpu_s": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "swapped_out_mb": [
+            0,
+            0,
+            0
+          ],
+          "spread": 0.03,
+          "median_total_s": 16.206,
+          "median_one_frame_s": 2.463,
+          "ms_per_frame": 180.1,
+          "ms_per_further_frame": 154.4
+        },
+        "bae 0.2.2": {
+          "total_s": [
+            3.49,
+            3.47,
+            3.5
+          ],
+          "one_frame_s": [
+            0.333,
+            0.342,
+            0.34
+          ],
+          "gpu_s": [
+            2.76,
+            2.79,
+            2.79
+          ],
+          "swapped_out_mb": [
+            0,
+            0,
+            0
+          ],
+          "spread": 0.01,
+          "median_total_s": 3.49,
+          "median_one_frame_s": 0.34,
+          "ms_per_frame": 38.8,
+          "ms_per_further_frame": 35.4
+        },
+        "bae 0.2.3": {
+          "total_s": [
+            3.443,
+            3.439,
+            3.441
+          ],
+          "one_frame_s": [
+            0.355,
+            0.356,
+            0.345
+          ],
+          "gpu_s": [
+            2.78,
+            2.78,
+            2.78
+          ],
+          "swapped_out_mb": [
+            0,
+            0,
+            0
+          ],
+          "spread": 0.0,
+          "median_total_s": 3.441,
+          "median_one_frame_s": 0.355,
+          "ms_per_frame": 38.2,
+          "ms_per_further_frame": 34.7
+        }
+      },
+      "preview": {
+        "0.2.2": {
+          "ms_per_frame": [
+            54.3,
+            54.3,
+            54.2
+          ],
+          "median_ms_per_frame": 54.3,
+          "frames": [
+            89,
+            89,
+            89
+          ]
+        },
+        "0.2.3": {
+          "ms_per_frame": [
+            55.1,
+            55.7,
+            55.0
+          ],
+          "median_ms_per_frame": 55.1,
+          "frames": [
+            89,
+            89,
+            89
+          ]
+        }
+      }
+    },
+    "matte-blur": {
+      "what": "4 movies with blurred track mattes",
+      "width": 1920,
+      "height": 1080,
+      "frames": 240,
+      "difference_from_ae": {
+        "bae 0.2.2": {
+          "mean": 0.019,
+          "most": 33.0
+        },
+        "bae 0.2.3": {
+          "mean": 0.019,
+          "most": 33.0
+        }
+      },
+      "export": {
+        "ae": {
+          "frames": 240,
+          "total_s": [
+            7.115,
+            6.87,
+            7.102
+          ],
+          "one_frame_s": [
+            2.397,
+            2.509,
+            2.492
+          ],
+          "gpu_s": [
+            1.42,
+            1.42,
+            1.42
+          ],
+          "swapped_out_mb": [
+            0,
+            0,
+            0
+          ],
+          "spread": 0.04,
+          "median_total_s": 7.102,
+          "median_one_frame_s": 2.492,
+          "ms_per_frame": 29.6,
+          "ms_per_further_frame": 19.3
+        },
+        "bae 0.2.2": {
+          "total_s": [
+            1.252,
+            1.207,
+            1.272
+          ],
+          "one_frame_s": [
+            0.37,
+            0.362,
+            0.371
+          ],
+          "gpu_s": [
+            0.49,
+            0.54,
+            0.49
+          ],
+          "swapped_out_mb": [
+            0,
+            0,
+            0
+          ],
+          "spread": 0.05,
+          "median_total_s": 1.252,
+          "median_one_frame_s": 0.37,
+          "ms_per_frame": 5.2,
+          "ms_per_further_frame": 3.7
+        },
+        "bae 0.2.3": {
+          "total_s": [
+            1.252,
+            1.177,
+            1.198
+          ],
+          "one_frame_s": [
+            0.376,
+            0.389,
+            0.377
+          ],
+          "gpu_s": [
+            0.44,
+            0.49,
+            0.47
+          ],
+          "swapped_out_mb": [
+            0,
+            0,
+            0
+          ],
+          "spread": 0.06,
+          "median_total_s": 1.198,
+          "median_one_frame_s": 0.377,
+          "ms_per_frame": 5.0,
+          "ms_per_further_frame": 3.4
+        }
+      },
+      "preview": {
+        "0.2.2": {
+          "ms_per_frame": [
+            7.9,
+            8.2,
+            8.0
+          ],
+          "median_ms_per_frame": 8.0,
+          "frames": [
+            239,
+            239,
+            239
+          ]
+        },
+        "0.2.3": {
+          "ms_per_frame": [
+            8.1,
+            8.2,
+            8.1
+          ],
+          "median_ms_per_frame": 8.1,
+          "frames": [
+            239,
+            239,
+            239
+          ]
+        }
+      }
+    },
+    "nested": {
+      "what": "pre-comps four deep",
+      "width": 1920,
+      "height": 1080,
+      "frames": 240,
+      "difference_from_ae": {
+        "bae 0.2.2": {
+          "mean": 0.174,
+          "most": 2.0
+        },
+        "bae 0.2.3": {
+          "mean": 0.174,
+          "most": 2.0
+        }
+      },
+      "export": {
+        "ae": {
+          "frames": 240,
+          "total_s": [
+            8.009,
+            8.171,
+            8.159
+          ],
+          "one_frame_s": [
+            2.38,
+            2.46,
+            2.478
+          ],
+          "gpu_s": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "swapped_out_mb": [
+            0,
+            0,
+            0
+          ],
+          "spread": 0.02,
+          "median_total_s": 8.159,
+          "median_one_frame_s": 2.46,
+          "ms_per_frame": 34.0,
+          "ms_per_further_frame": 23.8
+        },
+        "bae 0.2.2": {
+          "total_s": [
+            0.935,
+            0.935,
+            0.994
+          ],
+          "one_frame_s": [
+            0.299,
+            0.301,
+            0.292
+          ],
+          "gpu_s": [
+            0.22,
+            0.22,
+            0.16
+          ],
+          "swapped_out_mb": [
+            0,
+            0,
+            0
+          ],
+          "spread": 0.06,
+          "median_total_s": 0.935,
+          "median_one_frame_s": 0.299,
+          "ms_per_frame": 3.9,
+          "ms_per_further_frame": 2.7
+        },
+        "bae 0.2.3": {
+          "total_s": [
+            0.885,
+            0.872,
+            0.898
+          ],
+          "one_frame_s": [
+            0.299,
+            0.308,
+            0.307
+          ],
+          "gpu_s": [
+            0.22,
+            0.23,
+            0.21
+          ],
+          "swapped_out_mb": [
+            0,
+            0,
+            0
+          ],
+          "spread": 0.03,
+          "median_total_s": 0.885,
+          "median_one_frame_s": 0.307,
+          "ms_per_frame": 3.7,
+          "ms_per_further_frame": 2.4
+        }
+      },
+      "preview": {
+        "0.2.2": {
+          "ms_per_frame": [
+            7.7,
+            7.6,
+            7.6
+          ],
+          "median_ms_per_frame": 7.6,
+          "frames": [
+            239,
+            239,
+            239
+          ]
+        },
+        "0.2.3": {
+          "ms_per_frame": [
+            7.4,
+            7.7,
+            7.6
+          ],
+          "median_ms_per_frame": 7.6,
+          "frames": [
+            239,
+            239,
+            239
+          ]
+        }
+      }
+    },
+    "scene-3d": {
+      "what": "24 3D layers, a moving camera, two lights",
+      "width": 1920,
+      "height": 1080,
+      "frames": 150,
+      "difference_from_ae": {
+        "bae 0.2.2": {
+          "mean": 0.068,
+          "most": 25.0
+        },
+        "bae 0.2.3": {
+          "mean": 0.068,
+          "most": 25.0
+        }
+      },
+      "export": {
+        "ae": {
+          "frames": 150,
+          "total_s": [
+            10.305,
+            10.04,
+            10.166
+          ],
+          "one_frame_s": [
+            2.414,
+            2.43,
+            2.429
+          ],
+          "gpu_s": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "swapped_out_mb": [
+            0,
+            0,
+            0
+          ],
+          "spread": 0.03,
+          "median_total_s": 10.166,
+          "median_one_frame_s": 2.429,
+          "ms_per_frame": 67.8,
+          "ms_per_further_frame": 51.9
+        },
+        "bae 0.2.2": {
+          "total_s": [
+            1.452,
+            1.443,
+            1.432
+          ],
+          "one_frame_s": [
+            0.306,
+            0.309,
+            0.308
+          ],
+          "gpu_s": [
+            0.73,
+            0.74,
+            0.75
+          ],
+          "swapped_out_mb": [
+            0,
+            0,
+            0
+          ],
+          "spread": 0.01,
+          "median_total_s": 1.443,
+          "median_one_frame_s": 0.308,
+          "ms_per_frame": 9.6,
+          "ms_per_further_frame": 7.6
+        },
+        "bae 0.2.3": {
+          "total_s": [
+            1.442,
+            1.434,
+            1.452
+          ],
+          "one_frame_s": [
+            0.318,
+            0.32,
+            0.317
+          ],
+          "gpu_s": [
+            0.74,
+            0.73,
+            0.72
+          ],
+          "swapped_out_mb": [
+            0,
+            0,
+            0
+          ],
+          "spread": 0.01,
+          "median_total_s": 1.442,
+          "median_one_frame_s": 0.318,
+          "ms_per_frame": 9.6,
+          "ms_per_further_frame": 7.5
+        }
+      },
+      "preview": {
+        "0.2.2": {
+          "ms_per_frame": [
+            10.5,
+            10.3,
+            10.3
+          ],
+          "median_ms_per_frame": 10.3,
+          "frames": [
+            149,
+            149,
+            149
+          ]
+        },
+        "0.2.3": {
+          "ms_per_frame": [
+            10.2,
+            10.4,
+            10.4
+          ],
+          "median_ms_per_frame": 10.4,
+          "frames": [
+            149,
+            149,
+            149
+          ]
+        }
+      }
+    },
+    "s-glow": {
+      "what": "Sapphire S_Glow, the same plug-in in both",
+      "width": 1920,
+      "height": 1080,
+      "frames": 120,
+      "difference_from_ae": {
+        "bae 0.2.2": {
+          "mean": 0.108,
+          "most": 7.0
+        },
+        "bae 0.2.3": {
+          "mean": 0.108,
+          "most": 7.0
+        }
+      },
+      "export": {
+        "ae": {
+          "frames": 120,
+          "total_s": [
+            8.66,
+            8.771,
+            8.824
+          ],
+          "one_frame_s": [
+            2.842,
+            3.024,
+            2.899
+          ],
+          "gpu_s": [
+            5.57,
+            5.27,
+            5.44
+          ],
+          "swapped_out_mb": [
+            0,
+            0,
+            0
+          ],
+          "spread": 0.02,
+          "median_total_s": 8.771,
+          "median_one_frame_s": 2.899,
+          "ms_per_frame": 73.1,
+          "ms_per_further_frame": 49.3
+        },
+        "bae 0.2.2": {
+          "total_s": [
+            6.661,
+            6.623,
+            6.757
+          ],
+          "one_frame_s": [
+            0.449,
+            0.445,
+            0.449
+          ],
+          "gpu_s": [
+            5.17,
+            5.19,
+            5.15
+          ],
+          "swapped_out_mb": [
+            0,
+            0,
+            0
+          ],
+          "spread": 0.02,
+          "median_total_s": 6.661,
+          "median_one_frame_s": 0.449,
+          "ms_per_frame": 55.5,
+          "ms_per_further_frame": 52.2
+        },
+        "bae 0.2.3": {
+          "total_s": [
+            2.111,
+            2.025,
+            2.11
+          ],
+          "one_frame_s": [
+            0.466,
+            0.478,
+            0.478
+          ],
+          "gpu_s": [
+            1.26,
+            0.89,
+            1.32
+          ],
+          "swapped_out_mb": [
+            0,
+            0,
+            0
+          ],
+          "spread": 0.04,
+          "median_total_s": 2.11,
+          "median_one_frame_s": 0.478,
+          "ms_per_frame": 17.6,
+          "ms_per_further_frame": 13.7
+        }
+      },
+      "preview": {
+        "0.2.2": {
+          "ms_per_frame": [
+            16.1,
+            16.2,
+            15.9
+          ],
+          "median_ms_per_frame": 16.1,
+          "frames": [
+            119,
+            119,
+            119
+          ]
+        },
+        "0.2.3": {
+          "ms_per_frame": [
+            7.8,
+            7.6,
+            7.6
+          ],
+          "median_ms_per_frame": 7.6,
+          "frames": [
+            119,
+            119,
+            119
+          ]
+        }
+      }
+    }
+  },
+  "after_effects": {
+    "date": "2026-12-24",
+    "machine": {
+      "chip": "Apple M6",
+      "cores": 12,
+      "memory_gb": 16,
+      "system": "macOS 27.0"
+    },
+    "after_effects": "26.2.1x2",
+    "video_rendering_and_effects": "Mercury GPU Acceleration (Metal)",
+    "multi_frame_rendering": true,
+    "output": "TIFF sequence, 8 bit, RGB with alpha, uncompressed, into memory",
+    "rounds": 3,
+    "starts_without_a_frame": 0
+  }
+}
