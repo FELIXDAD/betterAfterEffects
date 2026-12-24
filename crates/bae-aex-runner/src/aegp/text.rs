@@ -88,6 +88,7 @@ unsafe extern "C" fn new_outlines(
     let Some(frame) = call.frame.as_mut() else {
         return unsupported(call, "text outlines outside a render");
     };
+    frame.tells_of_now();
     let layer_time = ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode;
     let found = match frame.slot(when.layer.id) {
         None => return bad(),

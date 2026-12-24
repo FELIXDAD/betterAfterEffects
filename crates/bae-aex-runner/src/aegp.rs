@@ -1327,6 +1327,8 @@ unsafe extern "C" fn layer_to_world(
             if !is_now(when, ae::AEGP_LTimeMode_CompTime as ae::AEGP_LTimeMode, t) {
                 // SAFETY: the plug-in is in a command, on its thread.
                 match unsafe { running() }.and_then(|c| c.frame.as_mut()) {
+                    // (Nor is the frame's known.)
+                    Some(frame) if frame.ahead => {}
                     Some(frame) => {
                         let t = f64::from(t.value) / f64::from(t.scale.max(1));
                         then = places::matrix_at(frame, when.layer.id, t);
@@ -1335,6 +1337,10 @@ unsafe extern "C" fn layer_to_world(
                 }
             }
             let Some(m) = then.or(when.layer.to_world) else {
+                // SAFETY: as above.
+                if let Some(frame) = unsafe { running() }.and_then(|c| c.frame.as_mut()) {
+                    frame.tells_of_now();
+                }
                 if idle::layer(layer).is_some() {
                     eprintln!(
                         "bae-aex-runner: BAE does not give layer transforms in idle time yet"

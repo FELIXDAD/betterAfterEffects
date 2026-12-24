@@ -24,16 +24,9 @@ fn default_zoom(c: &CompInfo) -> f64 {
 
 /// The comp's active camera layer at comp second `t` (`None`: the frame's).
 fn active_camera(frame: &FrameCall, t: Option<f64>) -> Option<&CompSlot> {
-    let solo = |s: &CompSlot| s.facts.as_ref().is_some_and(|f| f.solo);
-    let solos = frame.comp.iter().any(solo);
     frame.comp.iter().find(|s| {
-        let l = &s.when.layer;
-        let there = |active: bool| match t {
-            Some(t) => (l.in_point..l.out_point).contains(&t) && (!solos || solo(s)),
-            None => active,
-        };
-        let facts = s.facts.as_ref();
-        l.kind == LayerKind::Camera && facts.is_some_and(|f| f.enabled && there(f.active))
+        let on = s.facts.as_ref().is_some_and(|f| f.enabled);
+        s.when.layer.kind == LayerKind::Camera && on && super::layers::shows(frame, s, t)
     })
 }
 
@@ -171,7 +164,10 @@ pub(super) unsafe extern "C" fn effect_camera(
             }
             frame.default_camera.as_ref().map(|c| c.when.layer.id)
         }
-        found => found,
+        found => {
+            frame.tells_of_now();
+            found
+        }
     };
     let handle = id.and_then(|id| frame.layer_handle(id));
     *out = handle.unwrap_or(std::ptr::null_mut());
@@ -211,6 +207,9 @@ pub(super) unsafe extern "C" fn effect_camera_matrix(
     let at = other_time(&frame.when, t);
     let comp = frame_comp(frame);
     let id = active_camera(frame, at).map(|s| s.when.layer.id);
+    if id.is_some() {
+        frame.tells_of_now();
+    }
     let then = at.zip(id);
     let then = then.and_then(|(t, id)| super::places::matrix_at(frame, id, t));
     let mut wants_keys = false;

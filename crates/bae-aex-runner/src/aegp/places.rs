@@ -321,6 +321,42 @@ mod tests {
         in_frame(&[turned], |call| near(found(call, 1, 50), half, 1e-9));
     }
 
+    /// A frame rendered ahead has the layers of an earlier one: it is no frame when the
+    /// plug-in asks for the camera or for what moves, and one when it asks for what stays.
+    #[test]
+    fn a_frame_rendered_ahead_says_nothing_old() {
+        let moves = [(POSITION, [0.0; 3], [40.0, 0.0, 0.0]), (SCALE, [100.0; 3], [100.0; 3])];
+        let solid = layer(1, LayerKind::Av, [0.0; 3], &moves);
+        let camera = layer(5, LayerKind::Camera, [0.0; 3], &[(ZOOM, [500.0; 3], [500.0; 3])]);
+        let asks = |ask: &dyn Fn(&mut Call), layers: &[CompLayer]| {
+            let mut told_old = false;
+            in_frame(layers, |call| {
+                call.frame.as_mut().unwrap().ahead = true;
+                ask(call);
+                told_old = call.frame.as_ref().unwrap().told_old;
+            });
+            told_old
+        };
+        let stream = |which: i32| {
+            move |_: &mut Call| {
+                let mode = ae::AEGP_LTimeMode_CompTime as ae::AEGP_LTimeMode;
+                super::super::streams::tests::value_of(which, mode, 0.0);
+            }
+        };
+        let effect_camera = |call: &mut Call| {
+            let t = ae::A_Time { value: 0, scale: 1 };
+            let mut camera = std::ptr::null_mut();
+            let effect = std::ptr::from_mut(call).cast();
+            // SAFETY: the running frame's call; the out value is a local.
+            unsafe { super::super::camera::effect_camera(effect, &t, &mut camera) };
+        };
+        let both = [solid.clone(), camera];
+        assert!(asks(&stream(POSITION), &both));
+        assert!(!asks(&stream(SCALE), &both));
+        assert!(asks(&effect_camera, &both));
+        assert!(!asks(&effect_camera, &[solid]));
+    }
+
     /// A camera that looks at (160, 90, 0) goes from in front of it to (0, 0, -444.4444):
     /// there AE 26.2.1 has this matrix of one.
     #[test]

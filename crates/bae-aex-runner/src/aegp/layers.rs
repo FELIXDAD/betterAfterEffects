@@ -18,7 +18,7 @@ use bae_aex_host::ipc::{LayerDetail, LayerFacts, SourceItem};
 use super::idle::{self, IdleLayer, give, layer_handle, quoted};
 use super::script::{item_id, source_handle, utf16_handle};
 use super::{STUB_SLOTS, Stub, bad, by_name, ok};
-use crate::host::{When, running, unsupported};
+use crate::host::{CompSlot, FrameCall, When, running, unsupported};
 
 /// What a frame's layer handle cannot answer (BAE sends a frame's layers'
 /// timing and kind only), reported; a bad handle otherwise.
@@ -599,12 +599,36 @@ unsafe extern "C" fn add_layer(
     }
 }
 
+/// Whether `slot`, a layer of the effect's comp or of a nested one, is within its in and
+/// out points at comp second `t` (`None`: the frame's) and not hidden by others' solo.
+pub(super) fn shows(frame: &FrameCall, slot: &CompSlot, t: Option<f64>) -> bool {
+    let facts = |s: &CompSlot, is: fn(&LayerFacts) -> bool| s.facts.as_ref().is_some_and(is);
+    let t = match t {
+        // (Of an earlier frame, what BAE said is of that one's time.)
+        None if !frame.ahead => return facts(slot, |f| f.active),
+        t => t.unwrap_or_else(|| frame.when.comp_seconds()),
+    };
+    let layer = &slot.when.layer;
+    let layers = frame.nested_around(layer.id).map_or(&frame.comp, |n| &n.layers);
+    let solo = |f: &LayerFacts| f.solo;
+    let hidden = !facts(slot, solo) && layers.iter().any(|s| facts(s, solo));
+    (layer.in_point..layer.out_point).contains(&t) && !hidden
+}
+
+/// [`shows`] of layer `id`, whose facts are `f`, at the frame's time.
+fn active(id: u32, f: &LayerFacts) -> bool {
+    // SAFETY: called while the plug-in runs a command.
+    let frame = unsafe { running() }.and_then(|c| c.frame.as_ref());
+    let slot = frame.and_then(|frame| Some((frame, frame.slot(id)?)));
+    slot.map_or(f.active, |(frame, slot)| shows(frame, slot, None))
+}
+
 /// AEGP_IsLayerAudioReallyOn: its switch is on, and there is something to hear.
 unsafe extern "C" fn audio_really_on(layer: ae::AEGP_LayerH, on: *mut ae::A_Boolean) -> ae::A_Err {
-    let Some((_, f)) = sent(layer) else {
+    let Some((id, f)) = sent(layer) else {
         return not_while_rendering("whether a layer is heard in idle time");
     };
-    let heard = f.audio && f.active && f.source.is_some_and(|s| s.has_audio);
+    let heard = f.audio && active(id, &f) && f.source.is_some_and(|s| s.has_audio);
     // SAFETY: the plug-in's out value.
     unsafe { put(on, ae::A_Boolean::from(heard)) }
 }
@@ -623,9 +647,9 @@ unsafe extern "C" fn to_world_from_view(
 
 /// AEGP_IsLayerVideoReallyOn: on, and not hidden by another layer's solo.
 unsafe extern "C" fn video_really_on(layer: ae::AEGP_LayerH, on: *mut ae::A_Boolean) -> ae::A_Err {
-    if let Some((_, f)) = sent(layer) {
+    if let Some((id, f)) = sent(layer) {
         // SAFETY: the plug-in's out value.
-        return unsafe { put(on, ae::A_Boolean::from(f.enabled && f.active)) };
+        return unsafe { put(on, ae::A_Boolean::from(f.enabled && active(id, &f))) };
     }
     let body = "var solo = false; for (var i = 1; i <= c.numLayers; i++) \
                 if (c.layer(i).solo) solo = true; \
@@ -650,9 +674,11 @@ unsafe extern "C" fn used_as_matte(
         let frame = unsafe { running() }.and_then(|c| c.frame.as_ref());
         let is = frame.is_some_and(|frame| {
             let layers = frame.nested_around(id).map_or(&frame.comp, |n| &n.layers);
-            layers.iter().filter_map(|s| s.facts.as_ref()).any(|f| {
-                f.matte.as_ref().is_some_and(|(m, _)| *m == id)
-                    && (fill_active == 0 || (f.enabled && f.active))
+            layers.iter().any(|s| {
+                s.facts.as_ref().is_some_and(|f| {
+                    f.matte.as_ref().is_some_and(|(m, _)| *m == id)
+                        && (fill_active == 0 || f.enabled && shows(frame, s, None))
+                })
             })
         });
         // SAFETY: the plug-in's out value.
