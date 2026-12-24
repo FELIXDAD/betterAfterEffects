@@ -1291,10 +1291,30 @@ fn box_level(r: f64, iterations: u32, edge: Edge) -> (i32, f64) {
 /// Plans `iterations` rounds of horizontal then vertical box filters of
 /// radius `r` (render px; per-axis, 0 = off).
 pub fn plan_box(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, output: IRect) -> Plan {
-    if edge == Edge::Inside || r.iter().all(|&r| box_level(r, iterations, edge).0 == 1) {
+    plan_box_as(input, r, iterations, [edge; 2], output)
+}
+
+/// [`plan_box`] of a part of a picture: with `edge` around the part, at the levels a
+/// picture with `whole` around it has, to draw the same as that one.
+pub(crate) fn plan_box_as(
+    input: IRect,
+    r: [f64; 2],
+    iterations: u32,
+    [edge, whole]: [Edge; 2],
+    output: IRect,
+) -> Plan {
+    let level = r.map(|r| box_level(r, iterations, whole));
+    if edge == Edge::Inside || level.iter().all(|(factor, _)| *factor == 1) {
         return plan_box_passes(input, r, iterations, edge, output);
     }
-    plan_box_level(input, r, iterations, edge, output)
+    plan_box_level(
+        input,
+        level,
+        iterations,
+        edge,
+        output,
+        box_reach(r, iterations),
+    )
 }
 
 /// How far around an output pixel [`plan_box`] reads.
@@ -1311,10 +1331,17 @@ pub(crate) fn box_reach(r: [f64; 2], iterations: u32) -> [i32; 2] {
     })
 }
 
-/// [`plan_box`] of wide boxes, at each axis' [`box_level`].
-fn plan_box_level(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, output: IRect) -> Plan {
+/// [`plan_box`] of wide boxes, at each axis' `level` ([`box_level`]), which read as far
+/// around an output pixel as `reach` ([`box_reach`]).
+fn plan_box_level(
+    input: IRect,
+    level: [(i32, f64); 2],
+    iterations: u32,
+    edge: Edge,
+    output: IRect,
+    [x, y]: [i32; 2],
+) -> Plan {
     let clamp = edge == Edge::Repeat;
-    let level = r.map(|r| box_level(r, iterations, edge));
     let factor = level.map(|(factor, _)| factor);
     let (base, mut level_out) = level_grid(factor, output);
     let mut held = held_around(input, base, factor, clamp);
@@ -1391,7 +1418,6 @@ fn plan_box_level(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, output
         src_rect = dst_rect;
     }
     steps.push(step_up(base, factor, images.len(), src_rect, output, true));
-    let [x, y] = box_reach(r, iterations);
     Plan {
         images,
         steps,
