@@ -1010,6 +1010,24 @@ impl Chunks {
     }
 }
 
+/// Parameter `name` on the layer its effect is on, as AE writes it, with its name
+/// (`tdmn`); `own`: the stream (`tdbs`) of the effect's first parameter, that layer.
+pub(in crate::aep) fn on_own_layer(name: &str, own: &[u8]) -> Option<Vec<u8>> {
+    let chunks = crate::aep::parse_chunks(own, 0).ok()?;
+    let field = |id: &[u8; 4], at| {
+        let chunk = chunks.iter().find(|c| c.is(id))?;
+        crate::aep::Fields(chunk.data).u32(at)
+    };
+    let timing = Timing {
+        base: field(b"tdb4", 12)?,
+        start: 0.,
+        stretch: 1.,
+    };
+    let mut out = Chunks(Vec::new());
+    out.reference(name, timing, b"tdpi", field(b"tdpi", 0)?);
+    Some(out.0)
+}
+
 /// What some of AE's own effects have besides their parameters when they are
 /// new, and need in a project: without it AE 26.2 stops answering (Color Profile
 /// Converter, Color Stabilizer, at times OCIO Look Transform), or renders nothing
