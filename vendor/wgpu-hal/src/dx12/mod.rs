@@ -1755,7 +1755,7 @@ impl crate::Surface for Surface {
             | wgt::Dx12UseFrameLatencyWaitableObject::DontWait => {}
             wgt::Dx12UseFrameLatencyWaitableObject::Wait => {
                 // BAE: upstream goes on without a free image (BAE-PATCH.md).
-                if !core::mem::take(&mut sc.free) && !unsafe { sc.wait(timeout) }? {
+                if !mem::take(&mut sc.free) && !unsafe { sc.wait(timeout) }? {
                     return Err(crate::SurfaceError::Timeout);
                 }
             }
