@@ -669,8 +669,6 @@ struct Starts(
     EffectDef,
     Arc<std::sync::Mutex<(u32, Vec<Time>)>>,
     std::sync::Mutex<Vec<(Time, Option<IRect>)>>,
-    /// Its layer is the matte of one that moves.
-    bool,
 );
 
 impl Effect for Starts {
@@ -707,10 +705,8 @@ impl Effect for Starts {
         seen.0 += 1;
         let mut asked = self.2.lock().unwrap();
         for (_, then) in asked.iter().filter(|(t, _)| *t == params.comp_time) {
-            let (then, asked) = (then.unwrap(), params.asked.unwrap());
-            // Where the layer it cuts will be nobody says: there is some around it.
-            assert!(then.contains(&asked), "{then:?} {asked:?}");
-            assert!(self.3 || then == asked, "{then:?} {asked:?}");
+            assert!(then.is_some(), "nobody knows");
+            assert_eq!(*then, params.asked);
         }
         for (time, before) in self.starts_ahead(params) {
             let i = params.history.iter().position(|(t, _)| *t == time);
@@ -791,8 +787,7 @@ fn frames_started_ahead_are_not_part_of_the_picture() {
     for (changes, matte, rendered) in [(false, false, 1), (true, false, 3), (true, true, 3)] {
         let mut r = renderer(Arc::clone(&gpu));
         let seen = Arc::default();
-        let asked = Default::default();
-        let starts = Starts(def("test.starts"), Arc::clone(&seen), asked, matte);
+        let starts = Starts(def("test.starts"), Arc::clone(&seen), Default::default());
         r.effects_mut().register(Arc::new(starts));
         for n in 1..=3 {
             let mut coming = Coming {

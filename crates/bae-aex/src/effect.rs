@@ -2243,6 +2243,11 @@ impl AexEffect {
             let Some(image) = image else {
                 continue;
             };
+            let asked = params.history_asked.get(i).copied().flatten();
+            if self.caps.smart_render && params.asked.is_some() && asked.is_none() {
+                // Nobody knows what it will be asked for.
+                continue;
+            }
             let sample = &params.history[i].1;
             // Where the layer is then (AEGP_GetLayerToWorldXform).
             let scene = match (params.scene, params.history_worlds.get(i)) {
@@ -2263,7 +2268,7 @@ impl AexEffect {
                 time: Time::from_flicks(params.time.flicks() + step.round() as i64),
                 comp_time: t,
                 scene: scene.as_ref(),
-                asked: params.history_asked.get(i).copied().flatten(),
+                asked,
                 ..*params
             };
             let s = image.pixel_scale;
@@ -2422,8 +2427,11 @@ impl AexEffect {
             .unwrap_or_else(|_| (None, Err("its thread panicked".into())));
         let expected = Frame {
             output: f.frame.output,
-            // (A matte is asked for where the layer it cuts is: that one may move.)
-            asked: f.frame.asked,
+            // (Only a plug-in that can draw a part is told.)
+            asked: match self.caps.smart_render {
+                true => frame.asked,
+                false => f.frame.asked,
+            },
             ..*frame
         };
         let why = match &result {

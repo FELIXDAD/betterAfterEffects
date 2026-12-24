@@ -1902,8 +1902,8 @@ pub struct AskedThen {
     /// How much of the comp around it is asked for, in the layer's pixels
     /// ([`asked_for`]); `None`: the layer's pixels are the comp's.
     beyond: Option<f64>,
-    /// The layer it is a matte of: only what that covers is drawn.
-    cuts: Option<usize>,
+    /// Its layer is a matte: of which one, where that is known.
+    cut: Option<Option<Cut>>,
 }
 
 impl AskedThen {
@@ -1914,24 +1914,39 @@ impl AskedThen {
         }
     }
 
-    /// In `then`, `comp` at another time. Where a layer that moves will be is not worked
-    /// out: a tenth of the comp more, then.
-    fn at(
-        mut self,
-        comp: &RenderComp,
-        then: &RenderComp,
-        layer: &RenderLayer,
-        scale: f64,
-    ) -> Option<IRect> {
-        let place = |comp: &RenderComp| {
-            let cut = comp.layers.get(self.cuts?)?;
-            Some((cut.path.clone(), layer_world(cut)))
+    /// For `layer` in `comp` at another time; `None` where nobody knows.
+    fn at(self, comp: &RenderComp, layer: &RenderLayer, scale: f64) -> Option<IRect> {
+        let canvas = match self.cut {
+            Some(cut) => cut?.at(comp, scale)?,
+            None => self.canvas,
         };
-        if place(comp) != place(then) {
-            let around = 0.1 * f64::from(comp.width.max(comp.height)) / scale;
-            self.canvas = self.canvas.inflate(around as i32);
-        }
-        self.of(comp, layer, scale)
+        AskedThen { canvas, ..self }.of(comp, layer, scale)
+    }
+}
+
+/// A layer with a matte: only as much of that is drawn as the layer covers, which follows
+/// its transform.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Cut {
+    index: usize,
+    /// What it draws, in its own pixels.
+    content: Rect,
+    drawn: IRect,
+    /// What of the comp is drawn.
+    canvas: IRect,
+    motion_blur: bool,
+}
+
+impl Cut {
+    /// What it covers in `comp` at another time, if only its transform changes.
+    fn at(&self, comp: &RenderComp, scale: f64) -> Option<IRect> {
+        let layer = comp.layers.get(self.index)?;
+        let samples: &[_] = match self.motion_blur {
+            true => &layer.motion_samples,
+            false => &[],
+        };
+        let placed = placement(comp, layer, samples, &self.content, scale);
+        Some(placed_bounds(&placed, self.drawn, self.canvas, scale)?.0)
     }
 }
 
@@ -2067,6 +2082,8 @@ struct Builder<'a, 'f> {
     ahead: Option<(PrimPath, Time, Vec<Time>)>,
     /// [`CompFrames::shown_soon`], asked for with the first hidden layer.
     soon: Option<Option<ShownSoon>>,
+    /// The layer the matte planned next is for.
+    cut: Option<Cut>,
     /// [`RenderGraph::ready`].
     ready: Vec<NodeId>,
 }
@@ -2158,6 +2175,7 @@ impl<'a, 'f> Builder<'a, 'f> {
             owners: Vec::new(),
             ahead: None,
             soon: None,
+            cut: None,
             ready: Vec::new(),
         }
     }
@@ -3614,6 +3632,7 @@ impl Builder<'_, '_> {
         pass: LayerPass,
     ) -> Result<Option<LayerOp>, RenderError> {
         let layer = &comp.layers[index];
+        let cut = self.cut.take();
         if let LayerContent::Model(model) = &layer.content {
             return self.plan_model(comp, index, model, canvas, scale, depth);
         }
@@ -3804,11 +3823,11 @@ impl Builder<'_, '_> {
         let asked_then = (asks && (on_the_comp || layer.matrix_3d.is_none())).then(|| {
             let beyond = (!on_the_comp).then_some(beyond);
             // (Planned for a matte, the layers it is for come first.)
-            let cuts = visiting.iter().rev().find(|i| **i != index).copied();
+            let is_matte = visiting.first().is_some_and(|first| *first != index);
             AskedThen {
                 canvas,
                 beyond,
-                cuts,
+                cut: is_matte.then_some(cut),
             }
         });
         let asked = match asked_then {
@@ -3990,7 +4009,18 @@ impl Builder<'_, '_> {
 
         let matte = match layer.track_matte.filter(|_| pass == LayerPass::Composite) {
             None => None,
-            Some(tm) => match self.matte(comp, tm.layer, bounds, scale, depth, visiting)? {
+            Some(tm) => match {
+                self.cut = (!surface && vector_transform.is_none()).then_some(Cut {
+                    index,
+                    content: content_rect,
+                    drawn: layer_bounds,
+                    canvas,
+                    motion_blur: self.native_motion_blur,
+                });
+                let matte = self.matte(comp, tm.layer, bounds, scale, depth, visiting);
+                self.cut = None;
+                matte?
+            } {
                 Some(node) => Some(MatteRef {
                     node,
                     mode: tm.mode,
@@ -5432,9 +5462,7 @@ impl Builder<'_, '_> {
                             }),
                             then.map(|l| {
                                 let asked = match frame.asked_then {
-                                    Some(asked) => {
-                                        at.as_ref().and_then(|c| asked.at(comp, c, l, scale))
-                                    }
+                                    Some(asked) => at.as_ref().and_then(|c| asked.at(c, l, scale)),
                                     None => frame.asked,
                                 };
                                 (layer_world(l), asked)
