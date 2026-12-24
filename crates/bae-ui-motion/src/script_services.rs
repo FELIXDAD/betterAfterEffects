@@ -45,7 +45,7 @@ fn load_settings(file: Option<&Path>) -> Settings {
         return Settings::default();
     };
     let error = match std::fs::read(file) {
-        Ok(bytes) => match serde_json::from_slice(&bytes) {
+        Ok(bytes) => match bae_model::read_json(&bytes) {
             Ok(settings) => return settings,
             Err(e) => e.to_string(),
         },

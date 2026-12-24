@@ -25,7 +25,9 @@ use bae_aex_host::ipc::{
     ParamKey, ParamKeys, Rect, SourceItem,
 };
 use bae_aex_host::params::{ParamDescriptor, ParamKind, ParamValue, PopupChoice};
-use bae_aex_host::ui::{HANDLES, Interface, Modifiers, Over, UiAnswer, UiEvent, UiEventKind};
+use bae_aex_host::ui::{
+    HANDLES, Interface, Modifiers, Over, UiAnswer, UiEvent, UiEventKind, Window,
+};
 
 use crate::host::{Asks, Editors, Error, Instance, Module, When, World};
 
@@ -1227,6 +1229,7 @@ impl Use {
         if self.module.caps().custom_ui {
             let size = SIZE.map(|v| v as i32);
             let over = Over {
+                window: Window::Comp,
                 to_comp: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
                 middle: SIZE.map(|v| f64::from(v) / 2.0),
                 to_frame: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
