@@ -28,6 +28,10 @@ pub const POOL_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::RENDER_ATTACHME
     .union(wgpu::TextureUsages::COPY_DST);
 
 const BUCKET: u32 = 64;
+/// The most bytes an image an effect asks for may take where the GPU's memory is not known:
+/// the largest all GPUs can make, 16384 × 16384 at 32 bits.
+const LARGEST: u64 = 4 << 30;
+
 /// With [`TexturePool::set_reuse_larger`], a free texture of another size is
 /// reused up to this many times the area asked for (the smallest that fits);
 /// beyond, a new one is made.
@@ -81,6 +85,8 @@ pub struct TexturePool {
     idle_budget: u64,
     /// See [`Self::set_working_budget`].
     working_budget: u64,
+    /// See [`Self::set_largest`].
+    largest: u64,
     created: u64,
     /// Frames are coming one after another: the last frame's textures count
     /// as in use ([`Self::set_continuous`]).
@@ -119,6 +125,7 @@ impl TexturePool {
             frame: 0,
             idle_budget,
             working_budget: 0,
+            largest: LARGEST,
             created: 0,
             continuous: false,
             reuse_larger: false,
@@ -386,6 +393,32 @@ impl TexturePool {
     /// frames are continuous ([`WORKING_FRAMES`]).
     pub fn set_working_budget(&mut self, bytes: u64) {
         self.working_budget = bytes;
+    }
+
+    /// The most bytes an image an effect asks for may take. One that enlarges its layer a
+    /// hundredfold and one after it that has to see all of that ask for more than there is.
+    pub fn set_largest(&mut self, bytes: u64) {
+        self.largest = bytes;
+    }
+
+    /// Whether an effect may have such an image ([`Self::set_largest`]). Comps and layers
+    /// may be as large as the GPU makes them.
+    pub fn room(
+        &self,
+        format: wgpu::TextureFormat,
+        rect: IRect,
+        pixel_scale: f64,
+    ) -> Result<(), RenderError> {
+        let [width, height] = crate::source::texels_for(rect, pixel_scale);
+        let bytes = u64::from(width) * u64::from(height) * bytes_per_texel(format);
+        match bytes <= self.largest {
+            true => Ok(()),
+            false => Err(RenderError::TooMuch {
+                width,
+                height,
+                bytes,
+            }),
+        }
     }
 
     /// Drops textures idle for too long and idle textures beyond the idle

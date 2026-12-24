@@ -177,6 +177,41 @@ fn a_part_of_turned_tiles_and_blended_borders_is_that_of_the_whole() {
     assert!(wrong.is_empty(), "tiling, Blend Borders: {wrong:?}");
 }
 
+/// CC Glass moves the picture far, past the layer's right and lower edge, where it folds
+/// back: a part at the edge is that of the whole. (By chance alone [`check_parts`] misses
+/// it.)
+#[test]
+fn a_part_of_folded_glass_is_that_of_the_whole() {
+    let Some(gpu) = context() else { return };
+    let photo = common::test_image(COMP);
+    let photo = |r: IRect| Pixels::new(r, |x, y| photo.get(x, y));
+    let name = "CC Glass";
+    for asked in [
+        IRect::new(COMP.x1 - 12, 40, COMP.x1, 52),
+        IRect::new(40, COMP.y1 - 12, 52, COMP.y1),
+    ] {
+        let values = vec![
+            // Blue is noise: as steep as it gets, 30 pixels all the way.
+            (3, Value::Int(3)),
+            (4, Value::Float(0.0)),
+            (5, Value::Float(60.0)),
+            (6, Value::Float(50.0)),
+        ];
+        let instance = instance(name, values);
+        let params = EffectParams {
+            layer_bounds: COMP,
+            ..EffectParams::new(&instance)
+        };
+        let fx = common::builtin(name);
+        let draw = |output| draw(&gpu, fx, &params, &photo, COMP, output);
+        let (whole, part) = (draw(COMP), draw(asked));
+        assert_eq!(part.rect, asked);
+        let whole = Pixels::new(asked, |x, y| whole.get(x, y));
+        let bits = |p: &Pixels| -> Vec<_> { p.data.iter().map(|p| p.map(f32::to_bits)).collect() };
+        assert!(bits(&whole) == bits(&part), "{asked:?}");
+    }
+}
+
 /// What says so ([`bae_render::Effect::same_in_parts`]) draws a part of its picture the
 /// same to the last bit as it draws that part of the whole: every third from the one at
 /// `first`.

@@ -607,6 +607,71 @@ fn what_old_versions_left_out_is_mended() {
     let damaged = effect(10, &[value, vec![0; 4]]);
     assert_eq!(mended(&damaged), None);
 
+    // An effect's data with nothing in it (AE ends at Colorama's): AE's is that
+    // of a new effect without it.
+    let group = |of: &[Vec<u8>]| {
+        let all = list(b"sspc", &[list(b"tdgp", of)]);
+        chunk(b"RIFX", &[&b"Egg!"[..], &all].concat())
+    };
+    let other = |name: &[u8]| {
+        [
+            chunk(b"tdmn", name),
+            list(b"tdbs", &[chunk(b"odd ", &[1, 2, 3])]),
+        ]
+        .concat()
+    };
+    let (before, after) = (other(b"APC Colorama-0010\0"), other(b"APC Colorama-0038\0"));
+    let data = |value: &[u8]| {
+        let name = chunk(b"tdmn", b"APC Colorama-0012\0");
+        let value = [list(b"tdbs", &[]), chunk(b"aRbp", value)];
+        [name, list(b"aRbs", &value)].concat()
+    };
+    let rest = group(&[before.clone(), after.clone()]);
+    let empty = group(&[before.clone(), data(&[]), after.clone()]);
+    assert_eq!(mended(&empty), Some(rest));
+    assert_eq!(mended(&group(&[before, data(&[1, 2]), after])), None);
+
+    // The sliders of an obsolete effect of a kind AE does not have them in: it
+    // would reset the effect. Whole numbers stay whole.
+    let slider = |name: &[u8], pard: &[u8]| {
+        let part = [chunk(b"tdmn", name), chunk(b"pard", pard)];
+        let all = list(b"sspc", &[list(b"parT", &part)]);
+        chunk(b"RIFX", &[&b"Egg!"[..], &all].concat())
+    };
+    let mut old = [0; 148];
+    old[15] = 10;
+    old[56..64].copy_from_slice(&3f64.to_be_bytes());
+    for (at, v) in [(104, 0f32), (108, 300.), (112, 1.), (116, 127.), (120, 3.)] {
+        old[at..at + 4].copy_from_slice(&v.to_be_bytes());
+    }
+    old[125] = 1;
+    let of_kind = |kind: u8, one: i32| {
+        let mut new = [0; 148];
+        new[15] = kind;
+        for (at, v) in [
+            (56, 3),
+            (124, 0),
+            (128, 300),
+            (132, 1),
+            (136, 127),
+            (140, 3),
+        ] {
+            new[at..at + 4].copy_from_slice(&(v * one).to_be_bytes());
+        }
+        if kind == 2 {
+            new[145] = 1;
+        }
+        new
+    };
+    for (name, new) in [
+        (&b"ADBE Box Blur-0001\0"[..], of_kind(2, 65536)),
+        (b"ADBE Box Blur-0002\0", of_kind(1, 1)),
+    ] {
+        assert_eq!(mended(&slider(name, &old)), Some(slider(name, &new)));
+        assert_eq!(mended(&slider(name, &new)), None);
+    }
+    assert_eq!(mended(&slider(b"ADBE Exposure-0003\0", &old)), None);
+
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep");
     let mut aes = 0;
     for entry in std::fs::read_dir(fixtures).unwrap() {
@@ -620,6 +685,60 @@ fn what_old_versions_left_out_is_mended() {
         }
     }
     assert!(aes >= 40, "{aes}");
+}
+
+/// `raw` without the streams of the parameters `names`.
+fn without(raw: &[u8], names: &[&str]) -> Vec<u8> {
+    let (mut out, mut at, mut dropped) = (Vec::new(), 0, false);
+    while at + 8 <= raw.len() {
+        let len = words(&raw[at + 4..at + 8])[0] as usize;
+        let end = (at + 8 + len.next_multiple_of(2)).min(raw.len());
+        let (id, data) = (&raw[at..at + 4], &raw[at + 8..at + 8 + len]);
+        let is_stream = raw.get(end..end + 4) == Some(b"LIST");
+        let name = data.split(|b| *b == 0).next().unwrap_or_default();
+        if id == b"tdmn" && is_stream && names.iter().any(|n| n.as_bytes() == name) {
+            dropped = true;
+        } else if !std::mem::take(&mut dropped) {
+            if id == b"LIST" && !data.starts_with(b"btdk") {
+                let inside = [&data[..4], &without(&data[4..], names)].concat();
+                out.extend_from_slice(id);
+                out.extend_from_slice(&(inside.len() as u32).to_be_bytes());
+                out.extend(inside);
+            } else {
+                out.extend_from_slice(&raw[at..end]);
+            }
+        }
+        at = end;
+    }
+    out
+}
+
+/// Until 0.2.2 a layer parameter nobody had touched was left out, and AE has none then
+/// where the effect starts on its own layer: Displacement Map, Audio Waveform. Such a file
+/// is known by that, for AE writes them all.
+#[test]
+fn layer_parameters_old_versions_left_out_are_mended() {
+    use bae_interop_ae::aep::mended;
+    let names = [
+        "ADBE Displacement Map-0001",
+        "ADBE AudWave-0001",
+        "ADBE Layer Control-0001",
+    ];
+    let written = written_by_bae("t36", &fixture("t36"));
+    let size = 12 + words(&written[4..8])[0] as usize - 4;
+    let inside = without(&written[12..size], &names);
+    let head = (inside.len() as u32 + 4).to_be_bytes();
+    let old = [
+        &written[..4],
+        &head,
+        &written[8..12],
+        &inside,
+        &written[size..],
+    ]
+    .concat();
+    assert!(old.len() + 3 * 250 <= written.len(), "nothing left out");
+    assert!(mended(&old).unwrap() == written, "not as it is written now");
+    assert!(mended(&written).is_none());
 }
 
 /// Of each layer in `file`: whether it is one of those (its type at byte

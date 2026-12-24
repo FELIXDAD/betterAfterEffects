@@ -42,7 +42,9 @@ pub(crate) mod dialog;
 pub(crate) mod events;
 mod kept;
 pub(crate) mod keys;
+pub(crate) mod tree;
 pub use keys::receive_keys;
+pub use tree::receive_effects;
 mod sound;
 mod times;
 #[cfg(test)]
@@ -258,6 +260,34 @@ struct HandleBlock {
     size: usize,
 }
 
+impl HandleBlock {
+    /// Its bytes (none have no address: [`into_data`]).
+    fn bytes(&self) -> &[u8] {
+        // SAFETY: the block holds `size` bytes.
+        unsafe { bytes_at(self.data, self.size) }
+    }
+
+    fn bytes_mut(&mut self) -> &mut [u8] {
+        if self.data.is_null() {
+            return &mut [];
+        }
+        // SAFETY: the block holds `size` bytes.
+        unsafe { std::slice::from_raw_parts_mut(self.data.cast::<u8>(), self.size) }
+    }
+}
+
+/// `size` bytes at `data`; none where that is null.
+///
+/// # Safety
+/// `data` is null or `size` readable bytes, for as long as they are used.
+pub(crate) unsafe fn bytes_at<'a>(data: *const c_void, size: usize) -> &'a [u8] {
+    if data.is_null() {
+        return &[];
+    }
+    // SAFETY: as the caller accepts.
+    unsafe { std::slice::from_raw_parts(data.cast::<u8>(), size) }
+}
+
 /// `size` zeroed bytes; `None` when there is no such room.
 fn zeroed(size: usize) -> Option<Box<[u8]>> {
     let mut data = Vec::new();
@@ -266,13 +296,30 @@ fn zeroed(size: usize) -> Option<Box<[u8]>> {
     Some(data.into_boxed_slice())
 }
 
+/// A handle's bytes; none have no address, as in AE (a plug-in may look at that).
+fn into_data(bytes: Box<[u8]>) -> *mut c_void {
+    if bytes.is_empty() {
+        return std::ptr::null_mut();
+    }
+    Box::into_raw(bytes).cast()
+}
+
+/// # Safety
+/// `data` and `size` are a block's, of [`into_data`], not used afterwards.
+unsafe fn free_data(data: *mut c_void, size: usize) {
+    if !data.is_null() {
+        // SAFETY: a boxed slice of that size, as the caller accepts.
+        drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(data.cast::<u8>(), size)) });
+    }
+}
+
 /// Null when there is no room for it.
 fn new_handle(size: usize) -> ae::PF_Handle {
     let Some(data) = zeroed(size) else {
         return std::ptr::null_mut();
     };
     let block = Box::new(HandleBlock {
-        data: Box::into_raw(data).cast(),
+        data: into_data(data),
         size,
     });
     Box::into_raw(block).cast()
@@ -291,8 +338,7 @@ pub(crate) fn handle_with(bytes: &[u8]) -> ae::PF_Handle {
     let h = new_handle(bytes.len());
     // SAFETY: a new handle of that size.
     if let Some(b) = unsafe { block(h) } {
-        // SAFETY: the handle holds `bytes.len()` bytes.
-        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), b.data.cast::<u8>(), bytes.len()) };
+        b.bytes_mut().copy_from_slice(bytes);
     }
     h
 }
@@ -307,10 +353,7 @@ pub(crate) unsafe fn dispose_handle(h: ae::PF_Handle) {
     // `size` bytes.
     unsafe {
         let b = Box::from_raw(h.cast::<HandleBlock>());
-        drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(
-            b.data.cast::<u8>(),
-            b.size,
-        )));
+        free_data(b.data, b.size);
     }
 }
 
@@ -344,15 +387,10 @@ unsafe extern "C" fn host_resize_handle(size: u64, h: *mut ae::PF_Handle) -> ae:
         return ae::PF_Err_OUT_OF_MEMORY as ae::PF_Err;
     };
     let keep = b.size.min(bytes.len());
-    // SAFETY: `b.data` holds `b.size` bytes, and its box is replaced below.
-    unsafe {
-        std::ptr::copy_nonoverlapping(b.data.cast::<u8>(), bytes.as_mut_ptr(), keep);
-        drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(
-            b.data.cast::<u8>(),
-            b.size,
-        )));
-    }
-    b.data = Box::into_raw(bytes).cast();
+    bytes[..keep].copy_from_slice(&b.bytes()[..keep]);
+    // SAFETY: its own data, which is replaced below.
+    unsafe { free_data(b.data, b.size) };
+    b.data = into_data(bytes);
     b.size = size as usize;
     ae::PF_Err_NONE as ae::PF_Err
 }
@@ -461,15 +499,15 @@ fn give_world(
     world: &mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
     const SIDES: std::ops::RangeInclusive<i32> = 1..=30000;
-    if !SIDES.contains(&width) || !SIDES.contains(&height) {
+    if ![ARGB32, ARGB64, ARGB128].contains(&format) {
         // SAFETY: all-zero is a valid PF_EffectWorld.
         *world = unsafe { std::mem::zeroed() };
-        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
+        return crate::gaps::refused(ae::A_Err_PARAMETER as ae::PF_Err);
     }
-    if ![ARGB32, ARGB64, ARGB128].contains(&format) {
+    if !SIDES.contains(&width) || !SIDES.contains(&height) {
         // SAFETY: as above.
         *world = unsafe { std::mem::zeroed() };
-        return crate::gaps::refused(ae::A_Err_PARAMETER as ae::PF_Err);
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     }
     make_world(width, height, format, world);
     ae::PF_Err_NONE as ae::PF_Err
@@ -926,6 +964,8 @@ impl Call {
                 handed: Vec::new(),
                 sounds_wanted: Vec::new(),
                 layers_wanted: None,
+                ahead: false,
+                told_old: false,
                 rendering,
                 rehearsing: false,
                 read: Vec::new(),
@@ -1209,6 +1249,10 @@ pub(crate) struct FrameCall {
     pub(crate) sounds_wanted: Vec<SoundAsk>,
     /// What the plug-in asked about the comp's layers and BAE did not send.
     pub(crate) layers_wanted: Option<LayerDetail>,
+    /// The comp's layers are as in an earlier frame ([`FrameContext::ahead`]).
+    pub(crate) ahead: bool,
+    /// The plug-in was told what changes from frame to frame of them all the same.
+    pub(crate) told_old: bool,
     /// The frame is rendered, not only asked about (SMART_PRE_RENDER for
     /// its bounds).
     pub(crate) rendering: bool,
@@ -1232,13 +1276,20 @@ pub(crate) struct CompSlot {
     pub(crate) keys: Option<std::sync::Arc<keys::Keyed>>,
     /// What BAE said it is besides its pixels.
     pub(crate) facts: Option<bae_aex_host::ipc::LayerFacts>,
-    /// Its property tree, flattened (the root first; empty when BAE sent
-    /// none).
-    pub(crate) tree: Vec<TreeEntry>,
+    /// Its property tree.
+    pub(crate) tree: tree::Tree,
     /// A text layer's character contours (sent with the tree).
     pub(crate) text_outlines: Vec<MaskPath>,
     /// The comp it shows (sent with the tree), whose AEGP handle this is.
     pub(crate) nested: Option<Box<NestedSlots>>,
+}
+
+impl CompSlot {
+    /// Its property tree, the layer itself first; empty when BAE sent none.
+    pub(crate) fn entries(&self) -> &[tree::TreeEntry] {
+        let layer = &self.when.layer;
+        self.tree.entries(layer.id, layer.kind, &self.streams)
+    }
 }
 
 /// A comp in the effect's comp and its layers.
@@ -1275,43 +1326,6 @@ fn find_nested<'a>(
             find_nested(&n.layers, is)
         }
     })
-}
-
-/// A node of a layer's property tree: the node (its members left out),
-/// its group's index and its members' indices in the flattened tree.
-pub(crate) struct TreeEntry {
-    pub(crate) node: bae_aex_host::ipc::StreamNode,
-    pub(crate) parent: Option<u32>,
-    pub(crate) children: Vec<u32>,
-}
-
-/// `root` and everything under it, the root first.
-fn flatten(root: &bae_aex_host::ipc::StreamNode) -> Vec<TreeEntry> {
-    fn add(
-        out: &mut Vec<TreeEntry>,
-        node: &bae_aex_host::ipc::StreamNode,
-        parent: Option<u32>,
-    ) -> u32 {
-        let at = out.len() as u32;
-        out.push(TreeEntry {
-            node: bae_aex_host::ipc::StreamNode {
-                children: Vec::new(),
-                ..node.clone()
-            },
-            parent,
-            children: Vec::new(),
-        });
-        let children = node
-            .children
-            .iter()
-            .map(|c| add(out, c, Some(at)))
-            .collect();
-        out[at as usize].children = children;
-        at
-    }
-    let mut out = Vec::new();
-    add(&mut out, root, None);
-    out
 }
 
 /// An effect of a layer by its place in the stack (AEGP_GetLayerEffectByIndex).
@@ -1359,7 +1373,7 @@ fn comp_slot_at(frame: &When, comp_seconds: f64, layer: &CompLayer) -> CompSlot 
         streams: layer.streams.clone(),
         keys: layer.keys.as_ref().and_then(keys::keyed),
         facts: layer.facts.clone(),
-        tree: layer.tree.as_ref().map(flatten).unwrap_or_default(),
+        tree: tree::Tree::of(layer),
         text_outlines: layer.text_outlines.clone(),
         nested: layer.nested.as_ref().map(|n| {
             Box::new(NestedSlots {
@@ -1577,6 +1591,13 @@ impl FrameCall {
     /// The plug-in asks about the comp's layers what BAE did not send.
     pub(crate) fn want_layers(&mut self, what: LayerDetail) {
         self.layers_wanted = self.layers_wanted.max(Some(what));
+    }
+
+    /// The plug-in is told what may be otherwise in the next frame: where a layer or the
+    /// camera is, the value of something that moves. In a frame rendered ahead that is an
+    /// earlier frame's, so there is none.
+    pub(crate) fn tells_of_now(&mut self) {
+        self.told_old |= self.ahead;
     }
 
     /// The comp layer `id` is in, when that is not the effect's.
@@ -2058,6 +2079,10 @@ unsafe extern "C" fn add_param(
     let mut def = unsafe { *def };
     // SAFETY: `effect_ref` is this command's `Call`.
     let call = unsafe { call(effect_ref) };
+    if call.frame.is_some() {
+        // Only while it sets its parameters up.
+        return crate::gaps::refused(ae::PF_Err_INVALID_CALLBACK as ae::PF_Err);
+    }
     // SAFETY: the member read is the one of the definition's type.
     let label = unsafe {
         match def.param_type {
@@ -5114,16 +5139,17 @@ unsafe extern "C" fn get_callback_addr(
         .find(|(id, _)| *id as ae::PF_CallbackID == which)
         .and_then(|(_, f)| *f);
     // SAFETY: the plug-in's out value.
-    match (found, unsafe { out.as_mut() }) {
-        (Some(f), Some(out)) => {
-            *out = f;
-            ae::PF_Err_NONE as ae::PF_Err
-        }
+    let mut out = unsafe { out.as_mut() };
+    if let Some(out) = &mut out {
+        **out = found.unwrap_or(std::ptr::null_mut());
+    }
+    match (found, out) {
+        (Some(_), Some(_)) => ae::PF_Err_NONE as ae::PF_Err,
         _ => {
             crate::gaps::once(crate::gaps::Key::Text(format!("callback {which}")), || {
                 format!("no utility callback {which}")
             });
-            crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err)
+            crate::gaps::refused(ae::PF_Err_INVALID_CALLBACK as ae::PF_Err)
         }
     }
 }
@@ -5866,6 +5892,8 @@ impl Module {
                 handed: Vec::new(),
                 sounds_wanted: Vec::new(),
                 layers_wanted: None,
+                ahead: context.ahead,
+                told_old: false,
                 rendering: false,
                 rehearsing: false,
                 read: Vec::new(),
@@ -5879,7 +5907,7 @@ impl Module {
     /// plug-in asked for that BAE does not give.
     fn end_frame<T>(&self, call: *mut Call, result: Result<T, Error>) -> Result<T, Error> {
         // SAFETY: the frame's commands are over; `call` is live.
-        let (made, unsupported, layers) = unsafe {
+        let (made, unsupported, layers, told_old) = unsafe {
             (
                 (*call)
                     .frame
@@ -5888,11 +5916,15 @@ impl Module {
                     .unwrap_or_default(),
                 (*call).unsupported.take(),
                 (*call).frame.as_ref().and_then(|f| f.layers_wanted),
+                (*call).frame.as_ref().is_some_and(|f| f.told_old),
             )
         };
         self.dispose_arbitrary(made);
         if let Some(what) = layers {
             return Err(Error::NeedsLayers(what));
+        }
+        if told_old {
+            return Err(Error::NeedsTimes);
         }
         finish(result, unsupported)
     }
@@ -8671,6 +8703,7 @@ pub(crate) mod tests {
             tree: None,
             text_outlines: Vec::new(),
             nested: None,
+            definitions: Vec::new(),
             keys: None,
         });
         let context = |document| FrameContext {
@@ -9507,6 +9540,9 @@ pub(crate) mod tests {
                     let err = suite_new_world(null, width, height, 1, format as _, &mut w);
                     assert_eq!(err, ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
                     assert!(w.data.is_null());
+                    // AE looks at the format first.
+                    let err = suite_new_world(null, width, height, 1, 7, &mut w);
+                    assert_eq!(err, ae::A_Err_PARAMETER as ae::PF_Err);
                 }
             }
         }
@@ -9705,6 +9741,22 @@ pub(crate) mod tests {
         assert_eq!(instance as isize, expected);
     }
 
+    /// A handle of nothing has no address, and grows and goes like others.
+    #[test]
+    fn a_handle_of_nothing_points_nowhere() {
+        let mut h = new_handle(0);
+        // SAFETY: a handle of ours.
+        unsafe {
+            assert!(!h.is_null() && host_lock_handle(h).is_null());
+            assert_eq!(host_resize_handle(8, &mut h), 0);
+            assert!(!host_lock_handle(h).is_null());
+            assert_eq!(host_resize_handle(0, &mut h), 0);
+            assert!(host_lock_handle(h).is_null());
+            assert_eq!(host_get_handle_size(h), 0);
+            dispose_handle(h);
+        }
+    }
+
     /// get_callback_addr gives the callback table's functions by id, and
     /// fails for ids that name none.
     #[test]
@@ -9731,9 +9783,13 @@ pub(crate) mod tests {
             get(ae::PF_Callback_ITERATE16_NO_MAX_THREADS as u32),
             (0, iterate16)
         );
-        let bad = crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
-        assert_eq!(get(ae::PF_Callback_NONE as u32).0, bad);
-        assert_eq!(get(ae::PF_Callback_OBSOLETE0 as u32).0, bad);
+        // (AE 26.2.1: this error, and no address.)
+        let none = (
+            ae::PF_Err_INVALID_CALLBACK as ae::PF_Err,
+            std::ptr::null_mut(),
+        );
+        assert_eq!(get(ae::PF_Callback_NONE as u32), none);
+        assert_eq!(get(-7_i32 as u32), none);
     }
 
     #[test]

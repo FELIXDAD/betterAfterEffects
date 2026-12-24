@@ -232,8 +232,9 @@ impl TargetEffect for Compound {
                 // mask, like the wipes' feather.
                 let r = [v.f(3), v.f(4)].map(|f| f * p.scale * grid / map.pixel_scale * 0.37);
                 if has_mask && r != [0., 0.] {
-                    map = blur::plan_box(map.rect, r, 3, Edge::Transparent, map.rect)
-                        .encode(target, &map)?;
+                    map = crate::common::whole(target, &map, |rect| {
+                        blur::plan_box(rect, r, 3, Edge::Transparent, rect)
+                    })?;
                 }
                 flags[1] = u32::from(v.b(6));
                 flags[2] = p.step() as u32;

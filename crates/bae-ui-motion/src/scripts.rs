@@ -154,6 +154,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Script Editor", "脚本编辑器"),
     ("Script Source", "脚本源码"),
     ("Run Script", "运行脚本"),
+    ("Running Script", "正在运行脚本"),
     ("Scripts", "脚本"),
     ("Script error", "脚本错误"),
     // AE's alert for an error that stopped a script ($$$/AE/Scripting/LStr/0001).
@@ -170,10 +171,14 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         bae_script::TOO_MANY_TASKS,
         "这个脚本用 app.scheduleTask 安排的任务不会运行：已经有 32 个脚本在等各自的任务。",
     ),
+    (OUT_OF_MEMORY, "脚本用的内存超过了一个脚本的上限（2 GB）。"),
     ("Select a folder", "选择文件夹"),
     ("The script could not be read:", "无法读取脚本："),
     ("The script could not be installed:", "无法安装脚本："),
 ];
+
+/// What the engine's "Out of memory" means (`bae_extendscript`'s `Heap::most`).
+const OUT_OF_MEMORY: &str = "The script uses more memory than a script may (2 GB).";
 
 /// How AE words an error that stopped a script: "Unable to execute script at
 /// line 3. <message>" (the engine reports `TypeError at line 3: <message>`).
@@ -184,9 +189,15 @@ fn error_text(error: &str) -> String {
         line.parse::<u32>().ok().map(|line| (line, message))
     });
     match at_line {
-        Some((line, message)) => tr("Unable to execute script at line %1. %2")
-            .replace("%1", &line.to_string())
-            .replace("%2", message),
+        Some((line, message)) => {
+            let message = match message {
+                "Out of memory" => tr(OUT_OF_MEMORY),
+                message => message,
+            };
+            tr("Unable to execute script at line %1. %2")
+                .replace("%1", &line.to_string())
+                .replace("%2", message)
+        }
         None => format!("{}: {error}", tr("Script error")),
     }
 }
@@ -398,7 +409,7 @@ pub(crate) fn editor_panel() -> bae_ui::PanelKind {
 fn run_source(cx: &mut PanelContext<'_>, source: &str, name: &str, file: Option<&Path>) {
     let session = common::session(cx.resources);
     let s = session.lock();
-    let params = json!({"source": source, "interactive": true, "name": name, "file": file, "active_comp": s.active_comp,
+    let params = json!({"source": source, "interactive": true, "by_user": true, "name": name, "file": file, "active_comp": s.active_comp,
         "selected_layers": s.selected_layers, "time": s.active_time().as_seconds()});
     drop(s);
     if let Some(console) = cx.resources.get::<ScriptConsole>() {

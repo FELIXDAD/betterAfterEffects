@@ -521,7 +521,9 @@ unsafe extern "C" fn layer_duration(
 }
 
 /// AEGP_ConvertEffectToCompTime: the effect's layer time to comp time
-/// (the layer's start and stretch), in the same time scale.
+/// (the layer's start and stretch), in the same time scale, or the comp's where that is
+/// finer: AE says where a layer is that starts between two whole seconds to one that asks
+/// in seconds.
 unsafe extern "C" fn effect_to_comp_time(
     effect_ref: ae::PF_ProgPtr,
     what_time: ae::A_long,
@@ -535,9 +537,10 @@ unsafe extern "C" fn effect_to_comp_time(
             let layer = frame.when.layer;
             let seconds = f64::from(what_time) / f64::from(time_scale);
             let comp = layer.to_comp(seconds);
+            let scale = time_scale.max(frame.when.at.scale as ae::A_u_long);
             *out = ae::A_Time {
-                value: (comp * f64::from(time_scale)).round() as ae::A_long,
-                scale: time_scale,
+                value: (comp * f64::from(scale)).round() as ae::A_long,
+                scale,
             };
             ok()
         }
@@ -868,6 +871,7 @@ mod iterate;
 mod keyframes;
 mod layers;
 mod masks;
+mod places;
 mod project;
 pub(crate) mod render;
 mod script;
@@ -1303,9 +1307,7 @@ fn may_move(frame: &crate::host::FrameCall, mut id: u32) -> bool {
 }
 
 /// AEGP_GetLayerToWorldXform: the layer's matrix. BAE sends the one at the
-/// frame's time: a layer that moves is there at other times too, so what the
-/// plug-in works out from the difference stands still (a moving collider pushes
-/// nothing), and the log says so once.
+/// frame's time; at another it is worked out ([`places::matrix_at`]).
 unsafe extern "C" fn layer_to_world(
     layer: ae::AEGP_LayerH,
     comp_time: *const ae::A_Time,
@@ -1321,14 +1323,24 @@ unsafe extern "C" fn layer_to_world(
         )
     } {
         (Some(when), Some(t), Some(out)) => {
+            let mut then = None;
             if !is_now(when, ae::AEGP_LTimeMode_CompTime as ae::AEGP_LTimeMode, t) {
                 // SAFETY: the plug-in is in a command, on its thread.
-                let frame = unsafe { running() }.and_then(|c| c.frame.as_ref());
-                if frame.is_none_or(|f| may_move(f, when.layer.id)) {
-                    crate::gaps::as_now("a moving layer's transform");
+                match unsafe { running() }.and_then(|c| c.frame.as_mut()) {
+                    // (Nor is the frame's known.)
+                    Some(frame) if frame.ahead => {}
+                    Some(frame) => {
+                        let t = f64::from(t.value) / f64::from(t.scale.max(1));
+                        then = places::matrix_at(frame, when.layer.id, t);
+                    }
+                    None => crate::gaps::as_now("a moving layer's transform"),
                 }
             }
-            let Some(m) = when.layer.to_world else {
+            let Some(m) = then.or(when.layer.to_world) else {
+                // SAFETY: as above.
+                if let Some(frame) = unsafe { running() }.and_then(|c| c.frame.as_mut()) {
+                    frame.tells_of_now();
+                }
                 if idle::layer(layer).is_some() {
                     eprintln!(
                         "bae-aex-runner: BAE does not give layer transforms in idle time yet"
@@ -1340,7 +1352,8 @@ unsafe extern "C" fn layer_to_world(
                 }
                 return bad();
             };
-            out.mat = m;
+            // (No zeros below zero, as in AE.)
+            out.mat = m.map(|row| row.map(|v| v + 0.0));
             ok()
         }
         _ => bad(),
@@ -2283,11 +2296,11 @@ unsafe extern "C" fn set_data(
     size: ae::A_u_long,
     data: *const c_void,
 ) -> ae::A_Err {
-    if data.is_null() {
+    if data.is_null() && size > 0 {
         return bad();
     }
-    // SAFETY: `data` holds `size` bytes.
-    let v = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), size as usize) }.to_vec();
+    // SAFETY: `data` holds `size` bytes. (A handle of nothing has no address.)
+    let v = unsafe { crate::host::bytes_at(data, size as usize) }.to_vec();
     set(section, value_key, v)
 }
 

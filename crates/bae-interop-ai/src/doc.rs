@@ -25,6 +25,8 @@ use bae_vector::{
     BlendMode, Composite, GroupTransform, Paint, PathItem, PathSource, ShapeGroup, ShapeItem,
 };
 
+use crate::unlike::Unlike;
+
 /// Where a document came from (shown in the import report).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum SourceFormat {
@@ -51,6 +53,8 @@ pub struct AiDocument {
     pub artboards: Vec<Artboard>,
     /// Problems the reader found (unsupported features, approximations).
     pub warnings: Vec<String>,
+    /// Those the user is told about.
+    pub unlike: Vec<Unlike>,
 }
 
 /// One artboard and the artwork on it.
@@ -154,6 +158,8 @@ pub struct AiGroup {
     pub clip: Option<Vec<BezierPath>>,
     /// More clipping paths that cut it: of the clip groups it was in.
     pub clips: Vec<Vec<BezierPath>>,
+    /// What is in it blends only with what is in it (Transparency ▸ Isolate Blending).
+    pub isolated: bool,
     /// Topmost item first.
     pub items: Vec<AiItem>,
 }
@@ -168,6 +174,7 @@ impl AiGroup {
             hidden: false,
             clip: None,
             clips: Vec::new(),
+            isolated: false,
             items: Vec::new(),
         }
     }
@@ -228,6 +235,8 @@ pub struct AiImage {
     pub clips: Vec<Vec<BezierPath>>,
     /// Its pixels are still to be drawn: this again and again.
     pub tile: Option<Arc<AiTile>>,
+    /// A pattern in which something would blend with what is below it.
+    pub blends: bool,
 }
 
 /// The piece a pattern repeats.
