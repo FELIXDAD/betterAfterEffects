@@ -728,15 +728,22 @@ fn own_runners_hold() -> u64 {
         .sum()
 }
 
-/// Environment variable with how much memory the system is said to have free, in MB, for
-/// measurements and tests.
+/// Environment variable with how much memory the system is said to have free, in MB, before
+/// any runner takes some, for measurements and tests.
 pub const FREE_ENV: &str = "BAE_AEX_FREE";
 
 /// The memory the system has free.
 fn free_memory() -> Option<u64> {
+    use std::sync::atomic::Ordering::Relaxed;
     static SET: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
     let set = SET.get_or_init(|| Some(std::env::var(FREE_ENV).ok()?.parse::<u64>().ok()? << 20));
-    set.or_else(bae_platform::memory::available_bytes)
+    let Some(set) = set else {
+        return bae_platform::memory::available_bytes();
+    };
+    let own = plugins_open().iter().map(|p| p.rests.load(Relaxed)).sum();
+    let ahead = |r: &AheadRunner| bae_platform::process::memory_of_pid(r.pid.load(Relaxed));
+    let ahead: u64 = AHEAD_RUNNERS.lock().iter().filter_map(ahead).sum();
+    Some(set.saturating_sub(own).saturating_sub(ahead))
 }
 
 /// The runners that render ahead, of all plug-ins, those being started too: the process
