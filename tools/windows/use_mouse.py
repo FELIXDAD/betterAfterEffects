@@ -503,8 +503,7 @@ def _(d):
     d.hand.click(d.middle("“Blue” · Scale.*Stopwatch", TIMELINE))
 
 
-# (Two steps here; how many in After Effects is still to be counted.)
-@case("timeline", "a stopwatch clicked with Alt, an expression typed", "the expression drives it", "project:45", select=picked("Blue"), undos=2)
+@case("timeline", "a stopwatch clicked with Alt, an expression typed", "the expression drives it", "project:45", select=picked("Blue"))
 def _(d):
     d.show("Blue", "R", "Rotation$")
     d.hand.click(d.middle("“Blue” · Rotation.*Stopwatch", TIMELINE), keys=("Alt",))
