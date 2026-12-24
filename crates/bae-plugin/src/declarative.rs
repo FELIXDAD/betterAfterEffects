@@ -202,7 +202,7 @@ impl DeclarativeEffect {
     /// `match_name` is the effect's first `ae_match_names` entry when it has one
     /// (AE projects map 1:1), else `<plugin-id>/<effect-id>`.
     pub fn load_builtin(source: &dyn PackageSource) -> Result<Vec<Arc<Self>>, Vec<Diagnostic>> {
-        let package = Package::load(source)?;
+        let package = Package::load_builtin(source)?;
         if !crate::id::is_first_party(package.id()) {
             return Err(vec![Diagnostic::error(
                 crate::manifest::MANIFEST_FILE,

@@ -150,6 +150,20 @@ impl Package {
     /// Loads and checks a package. On failure every diagnostic found is returned
     /// (manifest problems first, then shader problems).
     pub fn load(source: &dyn PackageSource) -> Result<Package, Vec<Diagnostic>> {
+        Self::load_with(source, true)
+    }
+
+    /// [`Self::load`] of a package that is part of BAE: a release does not compile its
+    /// shaders only to see whether they can be. That took most of the time every start
+    /// spent before the window; debug builds, and with them the tests, still do it.
+    pub fn load_builtin(source: &dyn PackageSource) -> Result<Package, Vec<Diagnostic>> {
+        Self::load_with(source, cfg!(debug_assertions))
+    }
+
+    fn load_with(
+        source: &dyn PackageSource,
+        check_shaders: bool,
+    ) -> Result<Package, Vec<Diagnostic>> {
         let text = source.read_text(MANIFEST_FILE).map_err(|e| {
             vec![Diagnostic::error(
                 MANIFEST_FILE,
@@ -197,7 +211,9 @@ impl Package {
                         continue;
                     }
                 }
-                if let Err(d) = wgsl::compile_effect(decl, &shader_files, WorkingFormat::default())
+                if check_shaders
+                    && let Err(d) =
+                        wgsl::compile_effect(decl, &shader_files, WorkingFormat::default())
                 {
                     let ctx = format!("effect \"{}\"", decl.id);
                     diags.extend(d.into_iter().map(|d| {
