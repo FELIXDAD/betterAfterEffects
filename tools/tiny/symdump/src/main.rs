@@ -1,5 +1,7 @@
 //! `symdump <bae.dSYM/.../DWARF/bae>` or `symdump <bae.exe> <bae.pdb>`:
 //! one line per symbol, `address<TAB>size<TAB>section<TAB>demangled name`, in hex and decimal.
+//! `symdump --names`: symbol names on standard input, as readable names on standard output,
+//! without what changes from build to build.
 //! The size of a Mach-O symbol is the distance to the next one in its section; a PDB
 //! procedure records its own.
 
@@ -115,6 +117,11 @@ fn pe(exe: &str, pdb: &str) {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match &args[..] {
+        [one] if one == "--names" => {
+            for line in std::io::stdin().lines() {
+                println!("{}", name(line.unwrap().trim_end()));
+            }
+        }
         [one] => macho(one),
         [exe, pdb] => pe(exe, pdb),
         _ => panic!("symdump <Mach-O with symbols> | <exe> <pdb>"),

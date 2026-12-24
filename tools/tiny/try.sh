@@ -11,6 +11,11 @@ in=$1 target=$2 name=$3 passes=$4 optargs=$5 llcargs=$6
 here=$(cd "$(dirname "$0")" && pwd)
 bin=$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin
 work=${WORK:-$(mktemp -d)}; mkdir -p "$work"
+# `@hot` in the options: everything for size but the functions of hot.txt.
+if [[ $optargs == *@hot* ]]; then
+  "$here/hot.sh" "$in" "$SYMDUMP" > "$work/$name.rsp" 2> "$work/$name.hot"
+  optargs=${optargs/@hot/@$work/$name.rsp}
+fi
 s=$(date +%s)
 "$bin/opt" -passes="$passes" $optargs "$in" -o "$work/$name.bc"
 m=$(date +%s)
@@ -26,4 +31,5 @@ esac
 rm "$work/$name.o"
 echo "### $name: opt $((m - s)) s, llc $((e - m)) s"
 echo "\`$passes\` \`$optargs\` \`$llcargs\`"
+[ -f "$work/$name.hot" ] && cat "$work/$name.hot"
 python3 "$here/squeeze.py" "$work/$name"

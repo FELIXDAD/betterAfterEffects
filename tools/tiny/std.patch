@@ -1,3 +1,1097 @@
+diff --git a/library/alloc/src/collections/btree/fix.rs b/library/alloc/src/collections/btree/fix.rs
+index 0b36c20..df94c27 100644
+--- a/library/alloc/src/collections/btree/fix.rs
++++ b/library/alloc/src/collections/btree/fix.rs
+@@ -2,72 +2,8 @@ use core::alloc::AllocatorClone;
+ 
+ use super::map::MIN_LEN;
+ use super::node::ForceResult::*;
+-use super::node::LeftOrRight::*;
+ use super::node::{Handle, NodeRef, Root, marker};
+ 
+-impl<'a, K: 'a, V: 'a> NodeRef<marker::Mut<'a>, K, V, marker::LeafOrInternal> {
+-    /// Stocks up a possibly underfull node by merging with or stealing from a
+-    /// sibling. If successful but at the cost of shrinking the parent node,
+-    /// returns that shrunk parent node. Returns an `Err` if the node is
+-    /// an empty root.
+-    fn fix_node_through_parent<A: AllocatorClone>(
+-        self,
+-        alloc: A,
+-    ) -> Result<Option<NodeRef<marker::Mut<'a>, K, V, marker::Internal>>, Self> {
+-        let len = self.len();
+-        if len >= MIN_LEN {
+-            Ok(None)
+-        } else {
+-            match self.choose_parent_kv() {
+-                Ok(Left(mut left_parent_kv)) => {
+-                    if left_parent_kv.can_merge() {
+-                        let parent = left_parent_kv.merge_tracking_parent(alloc);
+-                        Ok(Some(parent))
+-                    } else {
+-                        left_parent_kv.bulk_steal_left(MIN_LEN - len);
+-                        Ok(None)
+-                    }
+-                }
+-                Ok(Right(mut right_parent_kv)) => {
+-                    if right_parent_kv.can_merge() {
+-                        let parent = right_parent_kv.merge_tracking_parent(alloc);
+-                        Ok(Some(parent))
+-                    } else {
+-                        right_parent_kv.bulk_steal_right(MIN_LEN - len);
+-                        Ok(None)
+-                    }
+-                }
+-                Err(root) => {
+-                    if len > 0 {
+-                        Ok(None)
+-                    } else {
+-                        Err(root)
+-                    }
+-                }
+-            }
+-        }
+-    }
+-}
+-
+-impl<'a, K: 'a, V: 'a> NodeRef<marker::Mut<'a>, K, V, marker::LeafOrInternal> {
+-    /// Stocks up a possibly underfull node, and if that causes its parent node
+-    /// to shrink, stocks up the parent, recursively.
+-    /// Returns `true` if it fixed the tree, `false` if it couldn't because the
+-    /// root node became empty.
+-    ///
+-    /// This method does not expect ancestors to already be underfull upon entry
+-    /// and panics if it encounters an empty ancestor.
+-    pub(super) fn fix_node_and_affected_ancestors<A: AllocatorClone>(mut self, alloc: A) -> bool {
+-        loop {
+-            match self.fix_node_through_parent(alloc.clone()) {
+-                Ok(Some(parent)) => self = parent.forget_type(),
+-                Ok(None) => return true,
+-                Err(_) => return false,
+-            }
+-        }
+-    }
+-}
+-
+ impl<K, V> Root<K, V> {
+     /// Removes empty levels on the top, but keeps an empty leaf if the entire tree is empty.
+     pub(super) fn fix_top<A: AllocatorClone>(&mut self, alloc: A) {
+diff --git a/library/alloc/src/collections/btree/mod.rs b/library/alloc/src/collections/btree/mod.rs
+index 6651480..56aa457 100644
+--- a/library/alloc/src/collections/btree/mod.rs
++++ b/library/alloc/src/collections/btree/mod.rs
+@@ -6,6 +6,8 @@ pub(super) mod map;
+ mod mem;
+ mod merge_iter;
+ mod navigate;
++// BAE: parts of it are done by `node::small` now.
++#[allow(dead_code)]
+ mod node;
+ mod remove;
+ mod search;
+diff --git a/library/alloc/src/collections/btree/node.rs b/library/alloc/src/collections/btree/node.rs
+index 47c3fb1..2081411 100644
+--- a/library/alloc/src/collections/btree/node.rs
++++ b/library/alloc/src/collections/btree/node.rs
+@@ -48,6 +48,8 @@ const EDGE_IDX_LEFT_OF_CENTER: usize = B - 1;
+ const EDGE_IDX_RIGHT_OF_CENTER: usize = B;
+ 
+ /// The underlying representation of leaf nodes and part of the representation of internal nodes.
++/// BAE: `repr(C)`, so that `small::Head` is what every one of them begins with.
++#[repr(C)]
+ struct LeafNode<K, V> {
+     /// We want to be covariant in `K` and `V`.
+     parent: Option<NonNull<InternalNode<K, V>>>,
+@@ -950,65 +952,52 @@ fn splitpoint(edge_idx: usize) -> (usize, LeftOrRight<usize>) {
+ 
+ impl<'a, K: 'a, V: 'a> Handle<NodeRef<marker::Mut<'a>, K, V, marker::Leaf>, marker::Edge> {
+     /// Inserts a new key-value pair between the key-value pairs to the right and left of
+-    /// this edge. This method assumes that there is enough space in the node for the new
+-    /// pair to fit.
+-    unsafe fn insert_fit(
+-        mut self,
+-        key: K,
+-        val: V,
+-    ) -> Handle<NodeRef<marker::Mut<'a>, K, V, marker::Leaf>, marker::KV> {
+-        debug_assert!(self.node.len() < CAPACITY);
+-        let new_len = self.node.len() + 1;
+-
+-        // ignore-tidy-undocumented-unsafe
+-        unsafe {
+-            slice_insert(self.node.key_area_mut(..new_len), self.idx, key);
+-            slice_insert(self.node.val_area_mut(..new_len), self.idx, val);
+-            *self.node.len_mut() = new_len as u16;
+-
+-            Handle::new_kv(self.node, self.idx)
+-        }
+-    }
+-}
+-
+-impl<'a, K: 'a, V: 'a> Handle<NodeRef<marker::Mut<'a>, K, V, marker::Leaf>, marker::Edge> {
+-    /// Inserts a new key-value pair between the key-value pairs to the right and left of
+-    /// this edge. This method splits the node if there isn't enough room.
++    /// this edge. This method splits the node if there isn't enough room, and tries to
++    /// insert the split off portion into the parent node recursively, until the root is reached.
+     ///
+-    /// Returns a dormant handle to the inserted node which can be reawakened
+-    /// once splitting is complete.
+-    fn insert<A: AllocatorClone>(
++    /// If the root was split, `split_root` gets the halves: the `left` field will be the root node.
++    /// The returned handle is to the inserted pair, wherever it is then.
++    // BAE: the work is done by `small::insert`, which is compiled once for all types.
++    pub(super) fn insert_recursing<A: AllocatorClone>(
+         self,
+         key: K,
+-        val: V,
++        value: V,
+         alloc: A,
+-    ) -> (
+-        Option<SplitResult<'a, K, V, marker::Leaf>>,
+-        Handle<NodeRef<marker::DormantMut, K, V, marker::Leaf>, marker::KV>,
+-    ) {
+-        if self.node.len() < CAPACITY {
+-            // SAFETY: There is enough space in the node for insertion.
+-            let handle = unsafe { self.insert_fit(key, val) };
+-            (None, handle.dormant())
+-        } else {
+-            let (middle_kv_idx, insertion) = splitpoint(self.idx);
+-            // ignore-tidy-undocumented-unsafe
+-            let middle = unsafe { Handle::new_kv(self.node, middle_kv_idx) };
+-            let mut result = middle.split(alloc);
+-            let insertion_edge = match insertion {
+-                // ignore-tidy-undocumented-unsafe
+-                LeftOrRight::Left(insert_idx) => unsafe {
+-                    Handle::new_edge(result.left.reborrow_mut(), insert_idx)
+-                },
+-                // ignore-tidy-undocumented-unsafe
+-                LeftOrRight::Right(insert_idx) => unsafe {
+-                    Handle::new_edge(result.right.borrow_mut(), insert_idx)
++        split_root: impl FnOnce(SplitResult<'a, K, V, marker::LeafOrInternal>),
++    ) -> Handle<NodeRef<marker::Mut<'a>, K, V, marker::Leaf>, marker::KV> {
++        // The pair to insert, and room for one that a split pushes up.
++        let mut keys = [MaybeUninit::new(key), MaybeUninit::uninit()];
++        let mut vals = [MaybeUninit::new(value), MaybeUninit::uninit()];
++        let pairs = [
++            (keys[0].as_mut_ptr().cast(), vals[0].as_mut_ptr().cast()),
++            (keys[1].as_mut_ptr().cast(), vals[1].as_mut_ptr().cast()),
++        ];
++        let shape = &const { small::Shape::of::<K, V>() };
++        // SAFETY: the node is a leaf of a tree of `K` and `V`, `idx` an edge of it, and the
++        // pairs are as `insert` wants them; it leaves the one it names in them.
++        unsafe {
++            let done = small::insert(
++                shape,
++                self.node.node.as_ptr().cast(),
++                self.idx,
++                pairs,
++                &mut |layout| match alloc.allocate(layout) {
++                    Ok(node) => node.as_ptr().cast(),
++                    Err(_) => crate::alloc::handle_alloc_error(layout),
+                 },
+-            };
+-            // SAFETY: We just split the node, so there is enough space for
+-            // insertion.
+-            let handle = unsafe { insertion_edge.insert_fit(key, val).dormant() };
+-            (Some(result), handle)
++            );
++            if let Some(right) = NonNull::new(done.right) {
++                let kv = (keys[done.up].assume_init_read(), vals[done.up].assume_init_read());
++                let left = NonNull::new_unchecked(done.left);
++                split_root(SplitResult {
++                    left: NodeRef { height: done.height, node: left.cast(), _marker: PhantomData },
++                    kv,
++                    right: NodeRef { height: done.height, node: right.cast(), _marker: PhantomData },
++                });
++            }
++            let node = NonNull::new_unchecked(done.node);
++            let node = NodeRef { height: 0, node: node.cast(), _marker: PhantomData };
++            Handle::new_kv(node, done.idx)
+         }
+     }
+ }
+@@ -1026,105 +1015,6 @@ impl<'a, K, V> Handle<NodeRef<marker::Mut<'a>, K, V, marker::Internal>, marker::
+     }
+ }
+ 
+-impl<'a, K: 'a, V: 'a> Handle<NodeRef<marker::Mut<'a>, K, V, marker::Internal>, marker::Edge> {
+-    /// Inserts a new key-value pair and an edge that will go to the right of that new pair
+-    /// between this edge and the key-value pair to the right of this edge. This method assumes
+-    /// that there is enough space in the node for the new pair to fit.
+-    fn insert_fit(&mut self, key: K, val: V, edge: Root<K, V>) {
+-        debug_assert!(self.node.len() < CAPACITY);
+-        debug_assert!(edge.height == self.node.height - 1);
+-        let new_len = self.node.len() + 1;
+-
+-        // ignore-tidy-undocumented-unsafe
+-        unsafe {
+-            slice_insert(self.node.key_area_mut(..new_len), self.idx, key);
+-            slice_insert(self.node.val_area_mut(..new_len), self.idx, val);
+-            slice_insert(self.node.edge_area_mut(..new_len + 1), self.idx + 1, edge.node);
+-            *self.node.len_mut() = new_len as u16;
+-
+-            self.node.correct_childrens_parent_links(self.idx + 1..new_len + 1);
+-        }
+-    }
+-
+-    /// Inserts a new key-value pair and an edge that will go to the right of that new pair
+-    /// between this edge and the key-value pair to the right of this edge. This method splits
+-    /// the node if there isn't enough room.
+-    fn insert<A: AllocatorClone>(
+-        mut self,
+-        key: K,
+-        val: V,
+-        edge: Root<K, V>,
+-        alloc: A,
+-    ) -> Option<SplitResult<'a, K, V, marker::Internal>> {
+-        assert!(edge.height == self.node.height - 1);
+-
+-        if self.node.len() < CAPACITY {
+-            self.insert_fit(key, val, edge);
+-            None
+-        } else {
+-            let (middle_kv_idx, insertion) = splitpoint(self.idx);
+-            // ignore-tidy-undocumented-unsafe
+-            let middle = unsafe { Handle::new_kv(self.node, middle_kv_idx) };
+-            let mut result = middle.split(alloc);
+-            let mut insertion_edge = match insertion {
+-                // ignore-tidy-undocumented-unsafe
+-                LeftOrRight::Left(insert_idx) => unsafe {
+-                    Handle::new_edge(result.left.reborrow_mut(), insert_idx)
+-                },
+-                // ignore-tidy-undocumented-unsafe
+-                LeftOrRight::Right(insert_idx) => unsafe {
+-                    Handle::new_edge(result.right.borrow_mut(), insert_idx)
+-                },
+-            };
+-            insertion_edge.insert_fit(key, val, edge);
+-            Some(result)
+-        }
+-    }
+-}
+-
+-impl<'a, K: 'a, V: 'a> Handle<NodeRef<marker::Mut<'a>, K, V, marker::Leaf>, marker::Edge> {
+-    /// Inserts a new key-value pair between the key-value pairs to the right and left of
+-    /// this edge. This method splits the node if there isn't enough room, and tries to
+-    /// insert the split off portion into the parent node recursively, until the root is reached.
+-    ///
+-    /// If the returned result is some `SplitResult`, the `left` field will be the root node.
+-    /// The returned pointer points to the inserted value, which in the case of `SplitResult`
+-    /// is in the `left` or `right` tree.
+-    pub(super) fn insert_recursing<A: AllocatorClone>(
+-        self,
+-        key: K,
+-        value: V,
+-        alloc: A,
+-        split_root: impl FnOnce(SplitResult<'a, K, V, marker::LeafOrInternal>),
+-    ) -> Handle<NodeRef<marker::Mut<'a>, K, V, marker::Leaf>, marker::KV> {
+-        let (mut split, handle) = match self.insert(key, value, alloc.clone()) {
+-            // SAFETY: we have finished splitting and can now re-awaken the
+-            // handle to the inserted element.
+-            (None, handle) => return unsafe { handle.awaken() },
+-            (Some(split), handle) => (split.forget_node_type(), handle),
+-        };
+-
+-        loop {
+-            split = match split.left.ascend() {
+-                Ok(parent) => {
+-                    match parent.insert(split.kv.0, split.kv.1, split.right, alloc.clone()) {
+-                        // SAFETY: we have finished splitting and can now re-awaken the
+-                        // handle to the inserted element.
+-                        None => return unsafe { handle.awaken() },
+-                        Some(split) => split.forget_node_type(),
+-                    }
+-                }
+-                Err(root) => {
+-                    split_root(SplitResult { left: root, ..split });
+-                    // SAFETY: we have finished splitting and can now re-awaken the
+-                    // handle to the inserted element.
+-                    return unsafe { handle.awaken() };
+-                }
+-            };
+-        }
+-    }
+-}
+-
+ impl<BorrowType: marker::BorrowType, K, V>
+     Handle<NodeRef<BorrowType, K, V, marker::Internal>, marker::Edge>
+ {
+@@ -1262,98 +1152,30 @@ impl<K, V, NodeType> Handle<NodeRef<marker::Dying, K, V, NodeType>, marker::KV>
+     }
+ }
+ 
+-impl<'a, K: 'a, V: 'a, NodeType> Handle<NodeRef<marker::Mut<'a>, K, V, NodeType>, marker::KV> {
+-    /// Helps implementations of `split` for a particular `NodeType`,
+-    /// by taking care of leaf data.
+-    fn split_leaf_data(&mut self, new_node: &mut LeafNode<K, V>) -> (K, V) {
+-        debug_assert!(self.idx < self.node.len());
+-        let old_len = self.node.len();
+-        let new_len = old_len - self.idx - 1;
+-        new_node.len = new_len as u16;
+-        // ignore-tidy-undocumented-unsafe
+-        unsafe {
+-            let k = self.node.key_area_mut(self.idx).assume_init_read();
+-            let v = self.node.val_area_mut(self.idx).assume_init_read();
+-
+-            move_to_slice(
+-                self.node.key_area_mut(self.idx + 1..old_len),
+-                &mut new_node.keys[..new_len],
+-            );
+-            move_to_slice(
+-                self.node.val_area_mut(self.idx + 1..old_len),
+-                &mut new_node.vals[..new_len],
+-            );
+-
+-            *self.node.len_mut() = self.idx as u16;
+-            (k, v)
+-        }
+-    }
+-}
+-
+ impl<'a, K: 'a, V: 'a> Handle<NodeRef<marker::Mut<'a>, K, V, marker::Leaf>, marker::KV> {
+-    /// Splits the underlying node into three parts:
+-    ///
+-    /// - The node is truncated to only contain the key-value pairs to the left of
+-    ///   this handle.
+-    /// - The key and value pointed to by this handle are extracted.
+-    /// - All the key-value pairs to the right of this handle are put into a newly
+-    ///   allocated node.
+-    pub(super) fn split<A: AllocatorClone>(
+-        mut self,
+-        alloc: A,
+-    ) -> SplitResult<'a, K, V, marker::Leaf> {
+-        let mut new_node = LeafNode::new(alloc);
+-
+-        let kv = self.split_leaf_data(&mut new_node);
+-
+-        let right = NodeRef::from_new_leaf(new_node);
+-        SplitResult { left: self.node, kv, right }
+-    }
+-
+-    /// Removes the key-value pair pointed to by this handle and returns it, along with the edge
+-    /// that the key-value pair collapsed into.
+-    pub(super) fn remove(
+-        mut self,
+-    ) -> ((K, V), Handle<NodeRef<marker::Mut<'a>, K, V, marker::Leaf>, marker::Edge>) {
+-        let old_len = self.node.len();
+-        // ignore-tidy-undocumented-unsafe
+-        unsafe {
+-            let k = slice_remove(self.node.key_area_mut(..old_len), self.idx);
+-            let v = slice_remove(self.node.val_area_mut(..old_len), self.idx);
+-            *self.node.len_mut() = (old_len - 1) as u16;
+-            ((k, v), self.left_edge())
+-        }
+-    }
+-}
+-
+-impl<'a, K: 'a, V: 'a> Handle<NodeRef<marker::Mut<'a>, K, V, marker::Internal>, marker::KV> {
+-    /// Splits the underlying node into three parts:
+-    ///
+-    /// - The node is truncated to only contain the edges and key-value pairs to the
+-    ///   left of this handle.
+-    /// - The key and value pointed to by this handle are extracted.
+-    /// - All the edges and key-value pairs to the right of this handle are put into
+-    ///   a newly allocated node.
+-    pub(super) fn split<A: AllocatorClone>(
+-        mut self,
++    /// Removes the pair from the leaf and puts the tree in order again. Returns the pair, the
++    /// edge where it was, and whether that emptied an internal root.
++    // BAE: the work is done by `small::remove`, which is compiled once for all types.
++    pub(super) fn remove_and_balance<A: Allocator>(
++        self,
+         alloc: A,
+-    ) -> SplitResult<'a, K, V, marker::Internal> {
+-        let old_len = self.node.len();
+-        // ignore-tidy-undocumented-unsafe
++    ) -> ((K, V), Handle<NodeRef<marker::Mut<'a>, K, V, marker::Leaf>, marker::Edge>, bool) {
++        let mut key = MaybeUninit::<K>::uninit();
++        let mut val = MaybeUninit::<V>::uninit();
++        let shape = &const { small::Shape::of::<K, V>() };
++        // SAFETY: the node is a leaf of a tree of `K` and `V`, `idx` a pair in it, which goes
++        // to `key` and `val`; what `remove` gives back is allocated with this allocator.
+         unsafe {
+-            let mut new_node = InternalNode::new(alloc);
+-            let kv = self.split_leaf_data(&mut new_node.data);
+-            let new_len = usize::from(new_node.data.len);
+-            move_to_slice(
+-                self.node.edge_area_mut(self.idx + 1..old_len + 1),
+-                &mut new_node.edges[..new_len + 1],
++            let (node, idx, emptied) = small::remove(
++                shape,
++                self.node.node.as_ptr().cast(),
++                self.idx,
++                (key.as_mut_ptr().cast(), val.as_mut_ptr().cast()),
++                &mut |node, layout| alloc.deallocate(NonNull::new_unchecked(node), layout),
+             );
+-
+-            // SAFETY: self is `marker::Internal`, so `self.node.height` is positive
+-            let height = NonZero::new_unchecked(self.node.height);
+-            let right = NodeRef::from_new_internal(new_node, height);
+-
+-            SplitResult { left: self.node, kv, right }
++            let node = NonNull::new_unchecked(node);
++            let node = NodeRef { height: 0, node: node.cast(), _marker: PhantomData };
++            ((key.assume_init(), val.assume_init()), Handle::new_edge(node, idx), emptied)
+         }
+     }
+ }
+@@ -1458,54 +1280,20 @@ impl<'a, K: 'a, V: 'a> BalancingContext<'a, K, V> {
+         result: F,
+         alloc: A,
+     ) -> R {
+-        let Handle { node: mut parent_node, idx: parent_idx, _marker } = self.parent;
+-        let old_parent_len = parent_node.len();
+-        let mut left_node = self.left_child;
+-        let old_left_len = left_node.len();
+-        let mut right_node = self.right_child;
+-        let right_len = right_node.len();
+-        let new_left_len = old_left_len + 1 + right_len;
+-
+-        assert!(new_left_len <= CAPACITY);
+-
+-        // ignore-tidy-undocumented-unsafe
++        let Handle { node: parent_node, idx: parent_idx, _marker } = self.parent;
++        let left_node = self.left_child;
++        assert!(left_node.len() + 1 + self.right_child.len() <= CAPACITY);
++        let shape = &const { small::Shape::of::<K, V>() };
++        // SAFETY: two neighbours and the pair between them, and they fit in one node.
+         unsafe {
+-            *left_node.len_mut() = new_left_len as u16;
+-
+-            let parent_key = slice_remove(parent_node.key_area_mut(..old_parent_len), parent_idx);
+-            left_node.key_area_mut(old_left_len).write(parent_key);
+-            move_to_slice(
+-                right_node.key_area_mut(..right_len),
+-                left_node.key_area_mut(old_left_len + 1..new_left_len),
+-            );
+-
+-            let parent_val = slice_remove(parent_node.val_area_mut(..old_parent_len), parent_idx);
+-            left_node.val_area_mut(old_left_len).write(parent_val);
+-            move_to_slice(
+-                right_node.val_area_mut(..right_len),
+-                left_node.val_area_mut(old_left_len + 1..new_left_len),
++            shape.merge(
++                parent_node.node.as_ptr().cast(),
++                parent_idx,
++                left_node.node.as_ptr().cast(),
++                self.right_child.node.as_ptr().cast(),
++                parent_node.height > 1,
++                &mut |node, layout| alloc.deallocate(NonNull::new_unchecked(node), layout),
+             );
+-
+-            slice_remove(parent_node.edge_area_mut(..old_parent_len + 1), parent_idx + 1);
+-            parent_node.correct_childrens_parent_links(parent_idx + 1..old_parent_len);
+-            *parent_node.len_mut() -= 1;
+-
+-            if parent_node.height > 1 {
+-                // SAFETY: the height of the nodes being merged is one below the height
+-                // of the node of this edge, thus above zero, so they are internal.
+-                let mut left_node = left_node.reborrow_mut().cast_to_internal_unchecked();
+-                let mut right_node = right_node.cast_to_internal_unchecked();
+-                move_to_slice(
+-                    right_node.edge_area_mut(..right_len + 1),
+-                    left_node.edge_area_mut(old_left_len + 1..new_left_len + 1),
+-                );
+-
+-                left_node.correct_childrens_parent_links(old_left_len + 1..new_left_len + 1);
+-
+-                alloc.deallocate(right_node.node.cast(), Layout::new::<InternalNode<K, V>>());
+-            } else {
+-                alloc.deallocate(right_node.node.cast(), Layout::new::<LeafNode<K, V>>());
+-            }
+         }
+         result(parent_node, left_node)
+     }
+@@ -1586,129 +1374,44 @@ impl<'a, K: 'a, V: 'a> BalancingContext<'a, K, V> {
+     /// This does stealing similar to `steal_left` but steals multiple elements at once.
+     pub(super) fn bulk_steal_left(&mut self, count: usize) {
+         assert!(count > 0);
+-        // ignore-tidy-undocumented-unsafe
++        let (left, right) = (&self.left_child, &self.right_child);
++        // Make sure that we may steal safely.
++        assert!(right.len() + count <= CAPACITY);
++        assert!(left.len() >= count);
++        let shape = &const { small::Shape::of::<K, V>() };
++        // SAFETY: two neighbours and the pair between them, with enough in one of them and
++        // enough room in the other.
+         unsafe {
+-            let left_node = &mut self.left_child;
+-            let old_left_len = left_node.len();
+-            let right_node = &mut self.right_child;
+-            let old_right_len = right_node.len();
+-
+-            // Make sure that we may steal safely.
+-            assert!(old_right_len + count <= CAPACITY);
+-            assert!(old_left_len >= count);
+-
+-            let new_left_len = old_left_len - count;
+-            let new_right_len = old_right_len + count;
+-            *left_node.len_mut() = new_left_len as u16;
+-            *right_node.len_mut() = new_right_len as u16;
+-
+-            // Move leaf data.
+-            {
+-                // Make room for stolen elements in the right child.
+-                slice_shr(right_node.key_area_mut(..new_right_len), count);
+-                slice_shr(right_node.val_area_mut(..new_right_len), count);
+-
+-                // Move elements from the left child to the right one.
+-                move_to_slice(
+-                    left_node.key_area_mut(new_left_len + 1..old_left_len),
+-                    right_node.key_area_mut(..count - 1),
+-                );
+-                move_to_slice(
+-                    left_node.val_area_mut(new_left_len + 1..old_left_len),
+-                    right_node.val_area_mut(..count - 1),
+-                );
+-
+-                // Move the leftmost stolen pair to the parent.
+-                let k = left_node.key_area_mut(new_left_len).assume_init_read();
+-                let v = left_node.val_area_mut(new_left_len).assume_init_read();
+-                let (k, v) = self.parent.replace_kv(k, v);
+-
+-                // Move parent's key-value pair to the right child.
+-                right_node.key_area_mut(count - 1).write(k);
+-                right_node.val_area_mut(count - 1).write(v);
+-            }
+-
+-            match (left_node.reborrow_mut().force(), right_node.reborrow_mut().force()) {
+-                (ForceResult::Internal(mut left), ForceResult::Internal(mut right)) => {
+-                    // Make room for stolen edges.
+-                    slice_shr(right.edge_area_mut(..new_right_len + 1), count);
+-
+-                    // Steal edges.
+-                    move_to_slice(
+-                        left.edge_area_mut(new_left_len + 1..old_left_len + 1),
+-                        right.edge_area_mut(..count),
+-                    );
+-
+-                    right.correct_childrens_parent_links(0..new_right_len + 1);
+-                }
+-                (ForceResult::Leaf(_), ForceResult::Leaf(_)) => {}
+-                _ => unreachable!(),
+-            }
++            shape.steal_left(
++                self.parent.node.node.as_ptr().cast(),
++                self.parent.idx,
++                left.node.as_ptr().cast(),
++                right.node.as_ptr().cast(),
++                count,
++                left.height > 0,
++            );
+         }
+     }
+ 
+     /// The symmetric clone of `bulk_steal_left`.
+     pub(super) fn bulk_steal_right(&mut self, count: usize) {
+         assert!(count > 0);
+-        // ignore-tidy-undocumented-unsafe
++        let (left, right) = (&self.left_child, &self.right_child);
++        // Make sure that we may steal safely.
++        assert!(left.len() + count <= CAPACITY);
++        assert!(right.len() >= count);
++        let shape = &const { small::Shape::of::<K, V>() };
++        // SAFETY: two neighbours and the pair between them, with enough in one of them and
++        // enough room in the other.
+         unsafe {
+-            let left_node = &mut self.left_child;
+-            let old_left_len = left_node.len();
+-            let right_node = &mut self.right_child;
+-            let old_right_len = right_node.len();
+-
+-            // Make sure that we may steal safely.
+-            assert!(old_left_len + count <= CAPACITY);
+-            assert!(old_right_len >= count);
+-
+-            let new_left_len = old_left_len + count;
+-            let new_right_len = old_right_len - count;
+-            *left_node.len_mut() = new_left_len as u16;
+-            *right_node.len_mut() = new_right_len as u16;
+-
+-            // Move leaf data.
+-            {
+-                // Move the rightmost stolen pair to the parent.
+-                let k = right_node.key_area_mut(count - 1).assume_init_read();
+-                let v = right_node.val_area_mut(count - 1).assume_init_read();
+-                let (k, v) = self.parent.replace_kv(k, v);
+-
+-                // Move parent's key-value pair to the left child.
+-                left_node.key_area_mut(old_left_len).write(k);
+-                left_node.val_area_mut(old_left_len).write(v);
+-
+-                // Move elements from the right child to the left one.
+-                move_to_slice(
+-                    right_node.key_area_mut(..count - 1),
+-                    left_node.key_area_mut(old_left_len + 1..new_left_len),
+-                );
+-                move_to_slice(
+-                    right_node.val_area_mut(..count - 1),
+-                    left_node.val_area_mut(old_left_len + 1..new_left_len),
+-                );
+-
+-                // Fill gap where stolen elements used to be.
+-                slice_shl(right_node.key_area_mut(..old_right_len), count);
+-                slice_shl(right_node.val_area_mut(..old_right_len), count);
+-            }
+-
+-            match (left_node.reborrow_mut().force(), right_node.reborrow_mut().force()) {
+-                (ForceResult::Internal(mut left), ForceResult::Internal(mut right)) => {
+-                    // Steal edges.
+-                    move_to_slice(
+-                        right.edge_area_mut(..count),
+-                        left.edge_area_mut(old_left_len + 1..new_left_len + 1),
+-                    );
+-
+-                    // Fill gap where stolen edges used to be.
+-                    slice_shl(right.edge_area_mut(..old_right_len + 1), count);
+-
+-                    left.correct_childrens_parent_links(old_left_len + 1..new_left_len + 1);
+-                    right.correct_childrens_parent_links(0..new_right_len + 1);
+-                }
+-                (ForceResult::Leaf(_), ForceResult::Leaf(_)) => {}
+-                _ => unreachable!(),
+-            }
++            shape.steal_right(
++                self.parent.node.node.as_ptr().cast(),
++                self.parent.idx,
++                left.node.as_ptr().cast(),
++                right.node.as_ptr().cast(),
++                count,
++                left.height > 0,
++            );
+         }
+     }
+ }
+@@ -1952,3 +1655,364 @@ fn move_to_slice<T>(src: &mut [MaybeUninit<T>], dst: &mut [MaybeUninit<T>]) {
+ 
+ #[cfg(test)]
+ mod tests;
++
++/// BAE: inserting, removing and balancing for every type of key and value at once: the code
++/// is the one of this module, on bytes, and the sizes and offsets come from a table.
++///
++/// All of it is unsafe for the same reasons: nodes have to be of a tree of the types the
++/// shape is of, and indices within them.
++mod small {
++    use super::*;
++
++    pub(super) type Raw = *mut u8;
++    /// Where a key and a value are.
++    pub(super) type Pair = (Raw, Raw);
++    type Free<'a> = &'a mut dyn FnMut(Raw, Layout);
++
++    /// What every node begins with (`LeafNode`).
++    #[repr(C)]
++    struct Head {
++        parent: Raw,
++        parent_idx: u16,
++        len: u16,
++    }
++
++    pub(super) struct Shape {
++        key: usize,
++        val: usize,
++        keys: usize,
++        vals: usize,
++        edges: usize,
++        leaf: Layout,
++        internal: Layout,
++    }
++
++    pub(super) struct Inserted {
++        /// Where the new pair is.
++        pub(super) node: Raw,
++        pub(super) idx: usize,
++        /// The halves of the old root, if it was split (else `right` is null), their height,
++        /// and which of the pairs goes between them.
++        pub(super) left: Raw,
++        pub(super) right: Raw,
++        pub(super) height: usize,
++        pub(super) up: usize,
++    }
++
++    fn head(node: Raw) -> *mut Head {
++        node.cast()
++    }
++
++    unsafe fn len(node: Raw) -> usize {
++        // SAFETY: a node.
++        unsafe { usize::from((*head(node)).len) }
++    }
++
++    unsafe fn set_len(node: Raw, len: usize) {
++        // SAFETY: a node.
++        unsafe { (*head(node)).len = len as u16 }
++    }
++
++    impl Shape {
++        pub(super) const fn of<K, V>() -> Self {
++            Shape {
++                key: size_of::<K>(),
++                val: size_of::<V>(),
++                keys: core::mem::offset_of!(LeafNode<K, V>, keys),
++                vals: core::mem::offset_of!(LeafNode<K, V>, vals),
++                edges: core::mem::offset_of!(InternalNode<K, V>, edges),
++                leaf: Layout::new::<LeafNode<K, V>>(),
++                internal: Layout::new::<InternalNode<K, V>>(),
++            }
++        }
++
++        unsafe fn at(&self, node: Raw, i: usize) -> Pair {
++            // SAFETY: a node of this shape, and `i` is at most its capacity.
++            unsafe { (node.add(self.keys + i * self.key), node.add(self.vals + i * self.val)) }
++        }
++
++        unsafe fn edge(&self, node: Raw, i: usize) -> *mut Raw {
++            // SAFETY: an internal node of this shape, and `i` is at most its capacity + 1.
++            unsafe { node.add(self.edges).cast::<Raw>().add(i) }
++        }
++
++        /// Moves `count` pairs; the places may overlap.
++        unsafe fn copy(&self, from: Pair, to: Pair, count: usize) {
++            // SAFETY: the caller has that many pairs there and room for them.
++            unsafe {
++                ptr::copy(from.0, to.0, count * self.key);
++                ptr::copy(from.1, to.1, count * self.val);
++            }
++        }
++
++        /// Tells the children in `from..to` where they are.
++        unsafe fn relink(&self, node: Raw, from: usize, to: usize) {
++            for i in from..to {
++                // SAFETY: an internal node with those edges.
++                unsafe {
++                    let child = head(*self.edge(node, i));
++                    (*child).parent = node;
++                    (*child).parent_idx = i as u16;
++                }
++            }
++        }
++
++        /// Puts a pair at `idx` of a node that has room, and `right` (null in a leaf) after it.
++        unsafe fn put(&self, node: Raw, idx: usize, pair: Pair, right: Raw) {
++            // SAFETY: as said.
++            unsafe {
++                let old = len(node);
++                self.copy(self.at(node, idx), self.at(node, idx + 1), old - idx);
++                self.copy(pair, self.at(node, idx), 1);
++                set_len(node, old + 1);
++                if !right.is_null() {
++                    ptr::copy(self.edge(node, idx + 1), self.edge(node, idx + 2), old - idx);
++                    *self.edge(node, idx + 1) = right;
++                    self.relink(node, idx + 1, old + 2);
++                }
++            }
++        }
++
++        /// Moves what is right of the pair at `idx` to a new node, and that pair out.
++        unsafe fn split(
++            &self,
++            node: Raw,
++            idx: usize,
++            out: Pair,
++            internal: bool,
++            allocate: &mut dyn FnMut(Layout) -> Raw,
++        ) -> Raw {
++            let new = allocate(if internal { self.internal } else { self.leaf });
++            // SAFETY: a fresh node and one with a pair at `idx`.
++            unsafe {
++                let count = len(node) - idx - 1;
++                (*head(new)).parent = ptr::null_mut();
++                set_len(new, count);
++                self.copy(self.at(node, idx), out, 1);
++                self.copy(self.at(node, idx + 1), self.at(new, 0), count);
++                set_len(node, idx);
++                if internal {
++                    ptr::copy(self.edge(node, idx + 1), self.edge(new, 0), count + 1);
++                    self.relink(new, 0, count + 1);
++                }
++            }
++            new
++        }
++
++        /// Brings the pair at `idx` of `parent` and all of `right` to the end of `left`.
++        #[inline(never)]
++        pub(super) unsafe fn merge(
++            &self,
++            parent: Raw,
++            idx: usize,
++            left: Raw,
++            right: Raw,
++            internal: bool,
++            free: Free<'_>,
++        ) {
++            // SAFETY: neighbours that fit in one node.
++            unsafe {
++                let (count, l, r) = (len(parent), len(left), len(right));
++                self.copy(self.at(parent, idx), self.at(left, l), 1);
++                self.copy(self.at(parent, idx + 1), self.at(parent, idx), count - idx - 1);
++                self.copy(self.at(right, 0), self.at(left, l + 1), r);
++                set_len(left, l + 1 + r);
++                ptr::copy(self.edge(parent, idx + 2), self.edge(parent, idx + 1), count - idx - 1);
++                self.relink(parent, idx + 1, count);
++                set_len(parent, count - 1);
++                if internal {
++                    ptr::copy(self.edge(right, 0), self.edge(left, l + 1), r + 1);
++                    self.relink(left, l + 1, l + 1 + r + 1);
++                    free(right, self.internal);
++                } else {
++                    free(right, self.leaf);
++                }
++            }
++        }
++
++        /// Moves `count` pairs from the end of `left` through the parent to `right`.
++        #[inline(never)]
++        pub(super) unsafe fn steal_left(
++            &self,
++            parent: Raw,
++            idx: usize,
++            left: Raw,
++            right: Raw,
++            count: usize,
++            internal: bool,
++        ) {
++            // SAFETY: neighbours with enough pairs and enough room.
++            unsafe {
++                let (l, r) = (len(left) - count, len(right));
++                self.copy(self.at(right, 0), self.at(right, count), r);
++                self.copy(self.at(left, l + 1), self.at(right, 0), count - 1);
++                self.copy(self.at(parent, idx), self.at(right, count - 1), 1);
++                self.copy(self.at(left, l), self.at(parent, idx), 1);
++                set_len(left, l);
++                set_len(right, r + count);
++                if internal {
++                    ptr::copy(self.edge(right, 0), self.edge(right, count), r + 1);
++                    ptr::copy(self.edge(left, l + 1), self.edge(right, 0), count);
++                    self.relink(right, 0, r + count + 1);
++                }
++            }
++        }
++
++        /// Moves `count` pairs from the start of `right` through the parent to `left`.
++        #[inline(never)]
++        pub(super) unsafe fn steal_right(
++            &self,
++            parent: Raw,
++            idx: usize,
++            left: Raw,
++            right: Raw,
++            count: usize,
++            internal: bool,
++        ) {
++            // SAFETY: neighbours with enough pairs and enough room.
++            unsafe {
++                let (l, r) = (len(left), len(right) - count);
++                self.copy(self.at(parent, idx), self.at(left, l), 1);
++                self.copy(self.at(right, count - 1), self.at(parent, idx), 1);
++                self.copy(self.at(right, 0), self.at(left, l + 1), count - 1);
++                self.copy(self.at(right, count), self.at(right, 0), r);
++                set_len(left, l + count);
++                set_len(right, r);
++                if internal {
++                    ptr::copy(self.edge(right, 0), self.edge(left, l + 1), count);
++                    ptr::copy(self.edge(right, count), self.edge(right, 0), r + 1);
++                    self.relink(left, l + 1, l + count + 1);
++                    self.relink(right, 0, r + 1);
++                }
++            }
++        }
++    }
++
++    /// `Handle::insert_recursing`: puts `pairs[0]` at the edge `idx` of a leaf. `pairs[1]` is
++    /// room for one.
++    #[inline(never)]
++    pub(super) unsafe fn insert(
++        shape: &Shape,
++        leaf: Raw,
++        idx: usize,
++        pairs: [Pair; 2],
++        allocate: &mut dyn FnMut(Layout) -> Raw,
++    ) -> Inserted {
++        let (mut node, mut idx) = (leaf, idx);
++        let mut right = ptr::null_mut();
++        let (mut up, mut height) = (0, 0);
++        let mut new = None;
++        loop {
++            // SAFETY: from a leaf upwards by the nodes' own links.
++            unsafe {
++                if len(node) < CAPACITY {
++                    shape.put(node, idx, pairs[up], right);
++                    let (node, idx) = new.unwrap_or((node, idx));
++                    let none = ptr::null_mut();
++                    return Inserted { node, idx, left: none, right: none, height, up };
++                }
++                let (middle, side) = splitpoint(idx);
++                let half = shape.split(node, middle, pairs[1 - up], height > 0, allocate);
++                let place = match side {
++                    LeftOrRight::Left(i) => (node, i),
++                    LeftOrRight::Right(i) => (half, i),
++                };
++                shape.put(place.0, place.1, pairs[up], right);
++                let (at, i) = *new.get_or_insert(place);
++                up = 1 - up;
++                right = half;
++                let Head { parent, .. } = *head(node);
++                if parent.is_null() {
++                    return Inserted { node: at, idx: i, left: node, right, height, up };
++                }
++                idx = usize::from((*head(node)).parent_idx);
++                node = parent;
++                height += 1;
++            }
++        }
++    }
++
++    /// The left neighbour (else the right one) of a node that is not the root, and which of
++    /// the parent's pairs is between them.
++    unsafe fn neighbours(shape: &Shape, parent: Raw, node: Raw) -> (usize, Raw, Raw) {
++        // SAFETY: a node and its parent.
++        unsafe {
++            let i = usize::from((*head(node)).parent_idx);
++            if i > 0 {
++                (i - 1, *shape.edge(parent, i - 1), node)
++            } else {
++                assert!(len(parent) > 0, "empty internal node");
++                (0, node, *shape.edge(parent, 1))
++            }
++        }
++    }
++
++    /// `NodeRef::fix_node_and_affected_ancestors`.
++    #[inline(never)]
++    pub(super) unsafe fn fix(shape: &Shape, node: Raw, height: usize, free: Free<'_>) -> bool {
++        let (mut node, mut height) = (node, height);
++        // SAFETY: from a node upwards by the nodes' own links.
++        unsafe {
++            loop {
++                let count = len(node);
++                if count >= MIN_LEN_AFTER_SPLIT {
++                    return true;
++                }
++                let parent = (*head(node)).parent;
++                if parent.is_null() {
++                    return count > 0;
++                }
++                let (i, left, right) = neighbours(shape, parent, node);
++                if len(left) + 1 + len(right) <= CAPACITY {
++                    shape.merge(parent, i, left, right, height > 0, free);
++                } else {
++                    let count = MIN_LEN_AFTER_SPLIT - count;
++                    if node == right {
++                        shape.steal_left(parent, i, left, right, count, height > 0);
++                    } else {
++                        shape.steal_right(parent, i, left, right, count, height > 0);
++                    }
++                    return true;
++                }
++                node = parent;
++                height += 1;
++            }
++        }
++    }
++
++    /// `Handle::remove_leaf_kv`: moves the pair at `idx` of a leaf to `out`. Returns the edge
++    /// where it was, and whether that emptied an internal root.
++    #[inline(never)]
++    pub(super) unsafe fn remove(
++        shape: &Shape,
++        leaf: Raw,
++        idx: usize,
++        out: Pair,
++        free: Free<'_>,
++    ) -> (Raw, usize, bool) {
++        // SAFETY: a leaf with a pair at `idx`.
++        unsafe {
++            let count = len(leaf) - 1;
++            shape.copy(shape.at(leaf, idx), out, 1);
++            shape.copy(shape.at(leaf, idx + 1), shape.at(leaf, idx), count - idx);
++            set_len(leaf, count);
++            let parent = (*head(leaf)).parent;
++            if count >= MIN_LEN_AFTER_SPLIT || parent.is_null() {
++                return (leaf, idx, false);
++            }
++            let (i, left, right) = neighbours(shape, parent, leaf);
++            let place = if len(left) + 1 + len(right) <= CAPACITY {
++                let before = if leaf == right { len(left) + 1 } else { 0 };
++                shape.merge(parent, i, left, right, false, free);
++                (left, before + idx)
++            } else if leaf == right {
++                shape.steal_left(parent, i, left, right, 1, false);
++                (leaf, idx + 1)
++            } else {
++                shape.steal_right(parent, i, left, right, 1, false);
++                (leaf, idx)
++            };
++            (place.0, place.1, !fix(shape, parent, 1, free))
++        }
++    }
++}
+diff --git a/library/alloc/src/collections/btree/remove.rs b/library/alloc/src/collections/btree/remove.rs
+index e2835ef..6cd7d97 100644
+--- a/library/alloc/src/collections/btree/remove.rs
++++ b/library/alloc/src/collections/btree/remove.rs
+@@ -1,8 +1,6 @@
+ use core::alloc::AllocatorClone;
+ 
+-use super::map::MIN_LEN;
+ use super::node::ForceResult::*;
+-use super::node::LeftOrRight::*;
+ use super::node::{Handle, NodeRef, marker};
+ 
+ impl<'a, K: 'a, V: 'a> Handle<NodeRef<marker::Mut<'a>, K, V, marker::LeafOrInternal>, marker::KV> {
+@@ -28,49 +26,10 @@ impl<'a, K: 'a, V: 'a> Handle<NodeRef<marker::Mut<'a>, K, V, marker::Leaf>, mark
+         handle_emptied_internal_root: F,
+         alloc: A,
+     ) -> ((K, V), Handle<NodeRef<marker::Mut<'a>, K, V, marker::Leaf>, marker::Edge>) {
+-        let (old_kv, mut pos) = self.remove();
+-        let len = pos.reborrow().into_node().len();
+-        if len < MIN_LEN {
+-            let idx = pos.idx();
+-            // We have to temporarily forget the child type, because there is no
+-            // distinct node type for the immediate parents of a leaf.
+-            let new_pos = match pos.into_node().forget_type().choose_parent_kv() {
+-                Ok(Left(left_parent_kv)) => {
+-                    debug_assert!(left_parent_kv.right_child_len() == MIN_LEN - 1);
+-                    if left_parent_kv.can_merge() {
+-                        left_parent_kv.merge_tracking_child_edge(Right(idx), alloc.clone())
+-                    } else {
+-                        debug_assert!(left_parent_kv.left_child_len() > MIN_LEN);
+-                        left_parent_kv.steal_left(idx)
+-                    }
+-                }
+-                Ok(Right(right_parent_kv)) => {
+-                    debug_assert!(right_parent_kv.left_child_len() == MIN_LEN - 1);
+-                    if right_parent_kv.can_merge() {
+-                        right_parent_kv.merge_tracking_child_edge(Left(idx), alloc.clone())
+-                    } else {
+-                        debug_assert!(right_parent_kv.right_child_len() > MIN_LEN);
+-                        right_parent_kv.steal_right(idx)
+-                    }
+-                }
+-                // ignore-tidy-undocumented-unsafe
+-                Err(pos) => unsafe { Handle::new_edge(pos, idx) },
+-            };
+-            // SAFETY: `new_pos` is the leaf we started from or a sibling.
+-            pos = unsafe { new_pos.cast_to_leaf_unchecked() };
+-
+-            // Only if we merged, the parent (if any) has shrunk, but skipping
+-            // the following step otherwise does not pay off in benchmarks.
+-            //
+-            // SAFETY: We won't destroy or rearrange the leaf where `pos` is at
+-            // by handling its parent recursively; at worst we will destroy or
+-            // rearrange the parent through the grandparent, thus change the
+-            // link to the parent inside the leaf.
+-            if let Ok(parent) = unsafe { pos.reborrow_mut() }.into_node().ascend() {
+-                if !parent.into_node().forget_type().fix_node_and_affected_ancestors(alloc) {
+-                    handle_emptied_internal_root();
+-                }
+-            }
++        // BAE: `small::remove` has all of it.
++        let (old_kv, pos, emptied) = self.remove_and_balance(alloc);
++        if emptied {
++            handle_emptied_internal_root();
+         }
+         (old_kv, pos)
+     }
 diff --git a/library/alloc/src/slice.rs b/library/alloc/src/slice.rs
 index 4385491..43a384b 100644
 --- a/library/alloc/src/slice.rs

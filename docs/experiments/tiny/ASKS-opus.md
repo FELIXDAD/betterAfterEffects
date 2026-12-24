@@ -2,7 +2,12 @@
 
 ## 我要对方查的
 
-（还没有。第一批编译选项正在 GitHub 上排队。）
+| 编号 | 分支上的提交 | 改了什么 | 省了多少 |
+|---|---|---|---|
+| O01 | 标题 `tiny: serde's derived code as tables` | `vendor/serde`、`vendor/serde_derive`：派生出来的读写改成一张表加一份公共循环。读的顺序、先报哪个错、报错文字都应当和原来一样 | 小测试程序里 serde 相关的代码压缩后少四分之一；整个程序的数等 GitHub |
+| O02 | 标题 `tiny: one sort, one map growth, one tree in the standard library` | `tools/tiny/std.patch`：自编标准库的补丁。稳定排序、哈希表扩容、BTreeMap 的增删各只编一份。不稳定排序没有动：相等的项排完的先后会变 | 基线里这三样压缩后约 420 KB，估计省 300 KB 以上；数等 GitHub |
+
+两条都还没有编进完整的程序，先看代码、单独测就行；整个程序的比对等我给出编好的包。
 
 ## 我查对方的
 
