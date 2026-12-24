@@ -52,16 +52,16 @@ fn hls_field(@builtin(global_invocation_id) id:vec3u) {
     bae_store(p,vec4f(hls_white(p,hls_phase(),false),1.));
 }
 
-// The grain is that noise smoothed across, then down. At the layer's edge it is
-// of the pixels in the layer alone.
+// The grain is that noise smoothed across, then down. At the picture's edge,
+// which a blur before it puts outside the layer, it is of the pixels inside.
 @compute @workgroup_size(8,8)
 fn hls_across(@builtin(global_invocation_id) id:vec3u) {
     let p=bae_target_pixel(id);
     if !bae_in_target(p) {return;}
     let size=hls_grain_size();
     let reach=hls_grain_reach(size);
-    let low=max(-reach,frame.layer_bounds.min.x-p.x);
-    let high=min(reach,frame.layer_bounds.max.x-1-p.x);
+    let low=max(-reach,bae_rect_field().min.x-p.x);
+    let high=min(reach,bae_rect_field().max.x-1-p.x);
     var sum=vec4f(0.);
     for(var x=low;x<=high;x++){
         sum+=hls_grain_weight(f32(abs(x)),size)*vec4f(bae_load_field(p+vec2i(x,0)).rgb,1.);
@@ -75,8 +75,8 @@ fn hls_grain(@builtin(global_invocation_id) id:vec3u) {
     if !bae_in_target(p) {return;}
     let size=hls_grain_size();
     let reach=hls_grain_reach(size);
-    let low=max(-reach,frame.layer_bounds.min.y-p.y);
-    let high=min(reach,frame.layer_bounds.max.y-1-p.y);
+    let low=max(-reach,bae_rect_across().min.y-p.y);
+    let high=min(reach,bae_rect_across().max.y-1-p.y);
     var sum=vec4f(0.);
     for(var y=low;y<=high;y++){
         sum+=hls_grain_weight(f32(abs(y)),size)*vec4f(bae_load_across(p+vec2i(0,y)).rgb,1.);
