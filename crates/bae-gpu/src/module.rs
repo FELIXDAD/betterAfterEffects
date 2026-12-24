@@ -35,7 +35,7 @@ impl AppModule for GpuModule {
         if let Some(dirs) = app.resource::<bae_platform::AppDirs>() {
             let packaged = std::env::current_exe()
                 .ok()
-                .and_then(|path| path.parent().map(|dir| dir.join("shaders").join("fxc")));
+                .and_then(|path| path.parent().map(|dir| dir.join("shaders.fxc")));
             crate::set_fxc_cache_directory(dirs.cache.join("fxc"), packaged);
         }
         if app.resource::<GpuContextDescriptor>().is_none() {

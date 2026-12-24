@@ -1,6 +1,7 @@
 //! BAE's Windows FXC bytecode cache. The per-device cache still owns live shaders.
 
 use alloc::vec::Vec;
+use bae_fxc::{Archive, MAX_ENTRY};
 use core::ffi::CStr;
 use std::{
     fs::{self, File, OpenOptions},
@@ -18,15 +19,15 @@ static DIRECTORY: OnceLock<(PathBuf, Option<PathBuf>)> = OnceLock::new();
 /// The directory is a release package's ([`bake_fxc_into`]).
 static BAKING: OnceLock<()> = OnceLock::new();
 const CAPACITY: u64 = 64 << 20;
-const MAX_ENTRY: usize = 4 << 20;
+static SHIPPED: OnceLock<Option<Archive>> = OnceLock::new();
 
 /// Enables FXC disk caching under the application's per-user cache directory.
 pub fn set_fxc_cache_directory(path: PathBuf, packaged: Option<PathBuf>) {
-    let _ = DIRECTORY.set((path.join("v1"), packaged.map(|p| p.join("v1"))));
+    let _ = DIRECTORY.set((path.join("v1"), packaged));
 }
 
-/// Every shader compiled from now on goes into `path`, for a release package:
-/// [`set_fxc_cache_directory`]'s `packaged`. Its records do not name the
+/// Every shader compiled from now on goes into `path` for packaging.
+/// A packaged record does not name the
 /// compiler, which is another one on every version of Windows; D3D takes the
 /// bytecode of any.
 pub fn bake_fxc_into(path: PathBuf) {
@@ -64,7 +65,7 @@ pub(super) struct Entry {
     path: PathBuf,
     key: blake3::Hash,
     /// The record a release package has of it.
-    packaged: Option<(PathBuf, blake3::Hash)>,
+    packaged: Option<(&'static Path, blake3::Hash)>,
 }
 
 impl Entry {
@@ -92,19 +93,14 @@ impl Entry {
             }
             hash.finalize()
         };
-        let record = |dir: &Path, key: blake3::Hash| {
-            let path = dir.join(key.to_hex().as_str()).with_extension("dxbc");
-            (path, key)
-        };
         let any_version: &[u8] = &[];
         let version = match BAKING.get() {
             Some(()) => any_version,
             None => version.as_bytes(),
         };
-        let packaged = packaged
-            .as_deref()
-            .map(|dir| record(dir, key(any_version)));
-        let (path, key) = record(dir, key(version));
+        let packaged = packaged.as_deref().map(|path| (path, key(any_version)));
+        let key = key(version);
+        let path = dir.join(key.to_hex().as_str()).with_extension("dxbc");
         Some(Self {
             dir,
             path,
@@ -116,7 +112,10 @@ impl Entry {
     pub(super) fn read(&self) -> Option<Vec<u8>> {
         read_from(&self.path, &self.key).or_else(|| {
             let (path, key) = self.packaged.as_ref()?;
-            read_from(path, key)
+            SHIPPED
+                .get_or_init(|| Archive::open(path))
+                .as_ref()?
+                .get(key)
         })
     }
 

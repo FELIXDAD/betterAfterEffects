@@ -299,19 +299,8 @@ fn package_windows(
     }
     copy_third_party_notices(ws, &stage)?;
     if let Some(shaders) = shaders {
-        let destination = stage.join("shaders/fxc/v1");
-        fs::create_dir_all(&destination)?;
-        let mut count = 0;
-        for file in fs::read_dir(shaders.join("v1"))? {
-            let file = file?;
-            if file.path().extension().is_some_and(|ext| ext == "dxbc") {
-                copy_file(&file.path(), &destination.join(file.file_name()))?;
-                count += 1;
-            }
-        }
-        if count == 0 {
-            bail!("the Windows shader compiler produced no bytecode");
-        }
+        let bytes = bae_fxc::pack(&shaders.join("v1"))?;
+        fs::write(stage.join("shaders.fxc"), bytes)?;
     }
     let zip = dist.join(format!("{name}.zip"));
     zip_dir(&stage, &zip, stamp)?;
@@ -962,7 +951,13 @@ mod tests {
         let shaders = tmp.join("baked");
         let records = shaders.join("v1");
         fs::create_dir_all(&records).unwrap();
-        fs::write(records.join("test.dxbc"), b"packaged record").unwrap();
+        let key = blake3::hash(b"test");
+        let bytecode = b"DXBC packaged record";
+        let mut record = blake3::keyed_hash(key.as_bytes(), bytecode)
+            .as_bytes()
+            .to_vec();
+        record.extend_from_slice(bytecode);
+        fs::write(records.join(format!("{key}.dxbc")), record).unwrap();
         fs::write(records.join("writer.lock"), b"").unwrap();
         fs::write(records.join("writing.tmp"), b"incomplete").unwrap();
         let target = Target {
@@ -985,6 +980,8 @@ mod tests {
         .unwrap();
         assert_eq!(file_name(&stage), "BAE-0.1.0-x86_64-windows");
         assert_eq!(file_name(&zip), "BAE-0.1.0-x86_64-windows.zip");
+        let archive = bae_fxc::Archive::open(&stage.join("shaders.fxc")).unwrap();
+        assert_eq!(archive.get(&key).unwrap().as_slice(), bytecode);
         let names: Vec<String> = zip_entries(&zip).into_iter().map(|e| e.0).collect();
         fs::remove_dir_all(&tmp).unwrap();
         assert_eq!(
@@ -1004,10 +1001,7 @@ mod tests {
                 "ThirdPartyNotices/ufbx.txt",
                 "bae-aex-runner.exe",
                 "bae.exe",
-                "shaders/",
-                "shaders/fxc/",
-                "shaders/fxc/v1/",
-                "shaders/fxc/v1/test.dxbc",
+                "shaders.fxc",
             ]
         );
     }

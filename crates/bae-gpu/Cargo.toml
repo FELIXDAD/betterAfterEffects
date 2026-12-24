@@ -59,6 +59,7 @@ objc2-metal = { workspace = true, features = ["MTLCommandBuffer", "MTLEvent"] }
 
 # shipped_shaders test.
 [target.'cfg(windows)'.dev-dependencies]
+bae-fxc = { workspace = true, features = ["pack"] }
 tempfile.workspace = true
 # surface_callbacks test: a window to configure.
 windows = { workspace = true, features = ["Win32_UI_WindowsAndMessaging"] }

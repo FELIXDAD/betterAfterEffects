@@ -136,6 +136,7 @@ gles = [
 ]
 ## Enables the DX12 backend when targeting Windows.
 dx12 = [
+    "dep:bae-fxc",
     "dep:blake3",
     "windows/Win32_System_LibraryLoader",
     "dep:arrayvec",
@@ -269,6 +270,7 @@ drm = { version = "0.15", optional = true }
 #########################
 
 [target.'cfg(windows)'.dependencies]
+bae-fxc = { path = "../../crates/bae-fxc", optional = true }
 blake3 = { version = "1.8.7", optional = true }
 # Backend: Dx12 and GLES
 windows = { workspace = true, optional = true }

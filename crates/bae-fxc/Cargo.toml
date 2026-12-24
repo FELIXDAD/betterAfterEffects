@@ -1,0 +1,23 @@
+[package]
+name = "bae-fxc"
+description = "Indexed, independently readable Windows shader records"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+pack = ["dep:zstd"]
+
+[dependencies]
+blake3.workspace = true
+ruzstd.workspace = true
+zstd = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

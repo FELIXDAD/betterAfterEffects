@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 anyhow.workspace = true
+bae-fxc = { workspace = true, features = ["pack"] }
 # App icon rendering (`cargo xtask icons`): the CPU rasterizer and PNG encoder the
 # workspace already uses (bae-vector / bae-text, bae-media).
 png.workspace = true
@@ -18,6 +19,9 @@ tempfile.workspace = true
 toml.workspace = true
 vello_cpu.workspace = true
 zip.workspace = true
+
+[dev-dependencies]
+blake3.workspace = true
 
 [lints]
 workspace = true

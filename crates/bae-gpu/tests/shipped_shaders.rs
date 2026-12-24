@@ -27,7 +27,7 @@ fn part() {
     match part.as_str() {
         "bake" => bae_gpu::bake_fxc_into(dir.join("baked")),
         "alone" => bae_gpu::set_fxc_cache_directory(dir.join("alone"), None),
-        _ => bae_gpu::set_fxc_cache_directory(dir.join("shipped"), Some(dir.join("baked"))),
+        _ => bae_gpu::set_fxc_cache_directory(dir.join("shipped"), Some(dir.join("shaders.fxc"))),
     }
     let gpu = GpuContext::new_headless(GpuContextDescriptor::default().with_env()).unwrap();
     let device = gpu.device();
@@ -73,9 +73,11 @@ fn shipped_shaders_need_no_compiler() {
             .unwrap();
         assert!(status.success(), "{part}");
     };
-    for part in ["bake", "alone", "use"] {
-        run(part);
-    }
+    run("bake");
+    let packed = bae_fxc::pack(&dir.path().join("baked/v1")).unwrap();
+    std::fs::write(dir.path().join("shaders.fxc"), packed).unwrap();
+    run("alone");
+    run("use");
     let baked = records(&dir.path().join("baked"));
     let alone = records(&dir.path().join("alone"));
     // (The context compiles some of its own on some adapters.)
