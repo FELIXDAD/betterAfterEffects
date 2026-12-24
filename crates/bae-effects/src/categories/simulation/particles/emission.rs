@@ -83,7 +83,7 @@ pub(super) fn batches(kind: Kind, scene: &Scene<'_>) -> Vec<Batch> {
         Kind::Systems => (1, 2, 1000.),
         Kind::Classic => (2, 3, 100.),
         Kind::ClassicLe => (5, 6, 100.),
-        Kind::Drizzle => (1, 2, 16.),
+        Kind::Drizzle => (1, 2, 25.),
         Kind::Mercury => (6, 7, 100.),
         // The cannon keeps every particle (no lifetime). One slot per child of
         // Explode Particles: children are born within one birth of their parent.
@@ -106,7 +106,7 @@ pub(super) fn batches(kind: Kind, scene: &Scene<'_>) -> Vec<Batch> {
             .map(|(_, c)| c.as_ref()),
         value: scene.p.f(id).max(0.),
     };
-    let rate = control(rate_id);
+    let mut rate = control(rate_id);
     let life = if life_id == 0 {
         Control {
             track: None,
@@ -115,6 +115,10 @@ pub(super) fn batches(kind: Kind, scene: &Scene<'_>) -> Vec<Batch> {
     } else {
         control(life_id)
     };
+    if kind == Kind::Drizzle {
+        // Three drops are always there.
+        rate.value = rate.value.max(3. / (density * life.value.max(0.001)));
+    }
     let end = scene.p.p.time.as_seconds().max(0.);
     let start = (end - life.track.map_or(life.value, |c| c.maximum_through(end))).max(0.);
     let mut times = vec![start, end];
@@ -126,6 +130,20 @@ pub(super) fn batches(kind: Kind, scene: &Scene<'_>) -> Vec<Batch> {
     let births = |area: f64| (area * density + 0.5).floor() as u64;
     let earliest = births(rate.at(end).1).saturating_sub(2_000_000);
     let mut batches = Vec::new();
+    if kind == Kind::Drizzle && end < life.at(0.).0 {
+        // It has rained before the layer begins.
+        let (rate, life) = (rate.at(0.).0 * density, life.at(0.).0);
+        let first = 1 << 31;
+        batches.push(Batch {
+            first,
+            count: (rate * life).round().min(2_000_000.) as u32,
+            start: -life,
+            area: first as f64,
+            rate,
+            life,
+            ..Default::default()
+        });
+    }
     for interval in times.windows(2) {
         let (a, b) = (interval[0], interval[1]);
         let (r0, area) = rate.at(a);

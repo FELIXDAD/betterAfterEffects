@@ -38,9 +38,11 @@ fn advance_drizzle(@builtin(global_invocation_id) tid: vec3u) {
     let birth=birth_at(order);
     if cfg.kind==FOAM {sprites[tid.x]=foam(birth,frame.timing.x);return;}
     let s = spawn(birth.id,birth.time);
-    let age = clamp((frame.timing.x-s.birth) / max(.000001,birth.life), 0., 1.);
-    let r = max(1., age * f(6) * cfg.size.x * .001);
-    sprites[tid.x] = sprite(s.pos.xy, vec2f(r), 0., 11., vec4f(age, f(3) / 360., 0., select(0., 1.-age, s.birth >= 0.)));
+    let age = (frame.timing.x-s.birth) / max(.000001,birth.life);
+    let there = age > 0. && age < 1.;
+    // Its ring grows evenly, whatever the layer's size.
+    let r = 1.19 * age * f(6);
+    sprites[tid.x] = sprite(s.pos.xy, vec2f(r), 0., 11., vec4f(age * (1.-age), f(3) / 360., r, select(0., 1., there)));
 }
 
 @compute @workgroup_size(128)
@@ -133,8 +135,16 @@ fn fragment(v: Vary) -> @location(0) vec4f {
             }
         }
         if kind == 11u {
-            let slope = sin((r-v.color.x) * TAU * max(.1, abs(v.color.y)) * 3.) * sin(r * 3.14159);
-            return vec4f(v.local / max(.001, r) * slope * alpha, 0., alpha);
+            // The slope of a height that runs out with the ring, a wave every 31 pixels,
+            // and is nothing in the middle and at the ring (AE 26.2.1).
+            if r >= 1. { discard; }
+            let size = v.color.z;
+            let every = TAU / 31.1 * v.color.y;
+            let phase = every * size * (1.-r) + 1.75;
+            let over = 5.38 * r * sqrt(r) * (1.-r);
+            let steep = 5.38 * sqrt(r) * (1.5-2.5 * r) / max(size, 1.);
+            let slope = 8.28 * v.color.x * (steep * cos(phase) + over * every * sin(phase));
+            return vec4f(v.local / max(.001, r) * slope, 0., 1.);
         }
     }
     if alpha <= 0. {
@@ -163,11 +173,6 @@ fn fragment(v: Vary) -> @location(0) vec4f {
     var rgb = c.rgb * sample_color.rgb;
     if cfg.limited != 0u { rgb = saturate(rgb); }
     return vec4f(rgb * alpha, alpha);
-}
-
-@compute @workgroup_size(128)
-fn advance_hair(@builtin(global_invocation_id) tid:vec3u) {
-    if tid.x < frame.count { sprites[tid.x] = hair(frame.first_interval.first_id + tid.x); }
 }
 
 @compute @workgroup_size(128)
