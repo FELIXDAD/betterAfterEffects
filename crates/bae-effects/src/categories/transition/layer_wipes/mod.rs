@@ -1,6 +1,6 @@
 //! Wipes that read a second layer or a composition camera.
 mod definitions;
-use crate::effects::{cc_map, image_grid, layer_input};
+use crate::effects::{cc_map, comp_view, image_grid, layer_input};
 use crate::{
     EffectTarget, TargetEffect,
     gpu::{self, Resource, UniformWriter},
@@ -133,12 +133,21 @@ fn camera(v: Params<'_>, rect: IRect) -> (DMat3, DVec3) {
             let away = widths(if auto { 1. } else { v.f(54) / 35. });
             (corners([44, 46, 48, 50].map(|id| point(v, id, rect))), away)
         }
-        3 if v.p.scene.is_some() => {
-            let scale = v.p.scale;
-            let matrix = DMat3::from_diagonal(DVec3::new(scale, scale, 1.))
-                * v.p.scene.unwrap().projection
-                * DMat3::from_diagonal((size / scale).extend(1.));
-            (matrix, widths(v.f(40) / 35.))
+        3 => {
+            // The comp's, for which the layer lies in the comp's middle. A 2D layer in a
+            // comp without one shows nothing (AE 26.2.1).
+            let Some([right, down, away, zoom]) = comp_view::rows(v.p) else {
+                return (DMat3::ZERO, middle);
+            };
+            let axes = [right, down, away].map(|[x, y, z, _]| DVec3::new(x.into(), y.into(), z.into()));
+            let at = DVec3::from_array([right, down, away].map(|row| f64::from(row[3]))) * v.p.scale;
+            let focal = f64::from(zoom[0]) * v.p.scale;
+            let seen = |p: DVec3| {
+                let p = DVec3::from_array(axes.map(|axis| axis.dot(p)));
+                (p.truncate() * focal + middle.truncate() * p.z).extend(p.z)
+            };
+            let columns = [DVec3::X * size.x, DVec3::Y * size.y, -middle - at];
+            (DMat3::from_cols_array_2d(&columns.map(|p| seen(p).to_array())), middle + at)
         }
         _ => {
             // As AE 26.2.1: the rotation named first in the menu comes first, and Z
