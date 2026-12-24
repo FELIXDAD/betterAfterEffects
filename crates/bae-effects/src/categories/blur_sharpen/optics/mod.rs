@@ -1,10 +1,5 @@
 pub(crate) mod definitions;
-use crate::effects::{
-    blur::{BLURRINESS_TO_SIGMA, checked},
-    image_grid, layer_input,
-    sampled::Shader,
-    spatial::dispatch,
-};
+use crate::effects::{blur::checked, image_grid, layer_input, sampled::Shader, spatial::dispatch};
 use crate::ink::Area;
 use crate::{Builtin, EffectTarget, TargetEffect, params::Params, rust_builtin};
 use crate::{blur, common};
@@ -46,6 +41,8 @@ macro_rules! shader {
 }
 mod aperture;
 mod channels;
+mod lens;
+mod outline;
 mod radial_fast;
 mod vector;
 
@@ -53,12 +50,18 @@ pub(crate) fn prewarm(
     rt: &crate::gpu::Runtime,
     format: bae_gpu::wgpu::TextureFormat,
 ) -> Result<(), RenderError> {
-    for shader in [shader!("lens"), shader!("bilateral"), shader!("cross")] {
+    for shader in [
+        shader!("bilateral"),
+        shader!("cross"),
+        shader!("cover"),
+        shader!("channels"),
+    ] {
         shader.kernel(rt, format)?;
     }
+    lens::prewarm(rt, format)?;
     radial_fast::prewarm(rt, format)?;
     vector::prewarm(rt, format)?;
-    channels::prewarm(rt, format)
+    Ok(())
 }
 
 pub(crate) fn builtins() -> [Builtin; 8] {
@@ -121,6 +124,18 @@ pub(crate) fn builtins() -> [Builtin; 8] {
 /// three boxes over each other, that reach this part of the Radius to each side.
 const CROSS_BOX: f64 = 2.71;
 
+/// How far around Channel Blur reads, in render pixels: its colours read the blurred alpha.
+fn channel_reach(v: Params<'_>) -> f64 {
+    let color = (1..=3).map(|i| v.f(i)).fold(0., f64::max);
+    f64::from(
+        [color, v.f(4)]
+            .map(|r| channels::reach(r.max(0.) * v.p.scale))
+            .iter()
+            .sum::<i32>()
+            + 4,
+    )
+}
+
 /// How far its boxes reach across and down, in render pixels.
 fn cross_boxes(v: Params<'_>) -> [f64; 2] {
     [1, 2].map(|id| v.f(id).max(0.) * v.p.scale / CROSS_BOX)
@@ -153,19 +168,19 @@ impl Optics {
             return f64::from(x.max(y).max(5));
         }
         (match self.mode {
-            Mode::Lens => v.f(1) * v.f(5).max(1.) + 1.,
-            // Gaussian Blur's AE kernel reaches 7σ.
-            Mode::Channel => {
-                (1..=4).map(|i| v.f(i)).fold(0., f64::max) * BLURRINESS_TO_SIGMA * 7. + 4.
-            }
+            // The colours read the blurred alpha.
+            Mode::Channel => return channel_reach(v),
             Mode::Vector => v.f(2).abs() + 4.,
             _ => v.f(1),
         }) * v.p.scale
     }
     /// How far around a pixel its colour comes from.
     fn margin(&self, v: Params<'_>) -> i32 {
+        if self.mode == Mode::Lens {
+            return lens::margin(v);
+        }
         // A half-resolution neighborhood also reads the downsample and reconstruction footprints.
-        let padding = if matches!(self.mode, Mode::Lens | Mode::Bilateral | Mode::Smart)
+        let padding = if matches!(self.mode, Mode::Bilateral | Mode::Smart)
             && v.f(1) * v.p.scale >= aperture::HALF_RADIUS
         {
             6
@@ -289,10 +304,7 @@ impl Effect for Optics {
         if !self.repeats(v) && !input.is_empty() {
             // Beyond 4σ the AE kernel is negative: nothing shows outside.
             let reach = match self.mode {
-                Mode::Channel => {
-                    (1..=4).map(|i| v.f(i)).fold(0., f64::max) * BLURRINESS_TO_SIGMA * 4. * p.scale
-                        + 4. * p.scale
-                }
+                Mode::Lens => f64::from(lens::margin(v)),
                 _ => self.radius(v),
             };
             input.inflate(reach.ceil() as i32)
@@ -318,7 +330,10 @@ impl TargetEffect for Optics {
         input: &GpuImage,
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
-        if matches!(self.mode, Mode::Radial | Mode::Fast | Mode::Cross) {
+        if matches!(
+            self.mode,
+            Mode::Radial | Mode::Fast | Mode::Cross | Mode::Channel
+        ) {
             return crate::target::in_texel_space(target, p, input, roi, |target, input, roi| {
                 self.encode_mode(target, p, input, roi)
             });
@@ -340,18 +355,20 @@ impl Optics {
             .dependency(p)
             .and_then(|d| target.effect_layer(&d))
             .cloned();
+        if self.mode == Mode::Channel {
+            return channels::render(target, v, input, roi);
+        }
         let input = common::premultiplied(target, input)?;
         match self.mode {
-            Mode::Lens | Mode::Bilateral | Mode::Smart => {
-                aperture::render(target, v, self.mode, &input, map.as_ref(), roi)
-            }
+            Mode::Lens => lens::render(target, v, &input, map.as_ref(), roi),
+            Mode::Bilateral | Mode::Smart => aperture::render(target, v, self.mode, &input, roi),
             Mode::Vector => {
                 if v.f(2) == 0. {
                     return Ok(input);
                 }
                 vector::render(target, v, &input, map.as_ref().unwrap_or(&input), roi)
             }
-            Mode::Channel => channels::render(target, v, &input, roi),
+            Mode::Channel => unreachable!("drawn above"),
             Mode::Cross => {
                 let repeat = v.b(4);
                 let mut axes = Vec::with_capacity(2);

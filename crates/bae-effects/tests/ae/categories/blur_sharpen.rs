@@ -9,6 +9,8 @@ pub(super) const SUITE: Suite = Suite {
         ("ush", ush),
         ("alpha", alpha),
     ],
+    // Its alpha may open what was transparent, with the colours there.
+    straight_inputs: &["ADBE Channel Blur"],
     ..Suite::EMPTY
 };
 

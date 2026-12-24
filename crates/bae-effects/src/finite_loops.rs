@@ -36,14 +36,9 @@ const KERNELS: &[(&str, &[&str], &str)] = &[
          size of a line",
     ),
     (
-        "bae.effects.channel-blur",
-        &["horizontal", "vertical", "vertical_native"],
-        "the radii are whole numbers of the uniforms, no more than there are weights",
-    ),
-    (
-        "bae.effects.optics.lens",
-        &["main"],
-        "16 to 80 taps of a disc, 2 to 256 of a line, and a cell of 2 x 2",
+        "bae.effects.optics.lens-sums",
+        &["add_up", "gather"],
+        "the pixels of a line, and the outline's parts, at most as many as there is room for",
     ),
     (
         "bae.effects.optics.bilateral",

@@ -19,85 +19,29 @@ pub(super) fn render(
     v: Params<'_>,
     mode: Mode,
     input: &GpuImage,
-    map: Option<&GpuImage>,
     roi: IRect,
 ) -> Result<GpuImage, RenderError> {
     let radius = v.f(1) * v.p.scale;
     if roi.is_empty() || radius <= 0. {
         return Ok(input.clone());
     }
-    let lens = mode == Mode::Lens;
-    let shader = if lens {
-        shader!("lens")
-    } else {
-        shader!("bilateral")
-    };
+    let shader = shader!("bilateral");
     let grid = image_grid::grid_scale(v.p, input);
-    let source = image_grid::pixel_rect(input.rect, 1. / grid);
-    let prepared = if lens {
-        shader.dispatch(target, v, source, input, [map], [0, 0])?
-    } else {
-        input.clone()
-    };
+    let smart = u32::from(mode == Mode::Smart);
     // Smart Blur's edge modes find edges at full resolution: a half-size grid
     // loses thin lines and makes the edge width jump at the switch radius.
     let edges = mode == Mode::Smart && v.popup(3) > 1;
-    let wide = radius >= HALF_RADIUS && !edges;
+    if radius < HALF_RADIUS || edges {
+        return shader.dispatch_last(target, v, roi, input, [], [smart, 0]);
+    }
     let low_params = EffectParams {
         scale: v.p.scale * 0.5,
         ..*v.p
     };
-    let (working, stage, out) = if wide {
-        (
-            image_grid::half_level(target, &prepared, IRect::EMPTY, grid, !lens || v.b(21))?,
-            Params::new(v.def, &low_params),
-            half_rect(roi).inflate(1),
-        )
-    } else {
-        (prepared.clone(), v, roi)
-    };
-    let smart = u32::from(mode == Mode::Smart);
-    // The result, unless it is still at half the size.
-    let last = |target: &mut dyn EffectTarget, maps: [Option<&GpuImage>; 2], step: [u32; 2]| {
-        if wide {
-            shader.dispatch(target, stage, out, &working, maps, step)
-        } else {
-            shader.dispatch_last(target, stage, out, &working, maps, step)
-        }
-    };
-    let filtered = if !lens {
-        last(target, [None, None], [smart, 0])?
-    } else if wide
-        && map.is_none()
-        && v.popup(3) == 4
-        && v.f(4) == 0.
-        && stage.f(1) * stage.p.scale * stage.f(5).max(1.) <= 256.
-    {
-        // A regular hexagon is the union of three equal parallelograms.
-        // AB and AC share the first line integral along A; BC uses B. Narrow
-        // radii use the cheaper disk taps below.
-        let margin = (stage.f(1) * stage.p.scale * stage.f(5).max(1.)).ceil() as i32 + 1;
-        let needed = out.inflate(margin);
-        let a = shader.dispatch(target, stage, needed, &working, [], [3, 0])?;
-        let b = shader.dispatch(target, stage, needed, &working, [], [3, 1])?;
-        last(target, [Some(&a), Some(&b)], [4, 0])?
-    } else {
-        let step = if map.is_some() { 1 } else { 2 };
-        last(target, [Some(input), None], [step, u32::from(wide)])?
-    };
-    if !wide {
-        return Ok(filtered);
-    }
-    if lens {
-        return shader.dispatch_last(
-            target,
-            v,
-            roi,
-            input,
-            [Some(&filtered), map.map(|_| &prepared)],
-            [5, 0],
-        );
-    }
+    let working = image_grid::half_level(target, input, IRect::EMPTY, grid, true)?;
+    let stage = Params::new(v.def, &low_params);
+    let out = half_rect(roi).inflate(1);
+    let filtered = shader.dispatch(target, stage, out, &working, [], [smart, 0])?;
     shader.dispatch_last(
         target,
         v,

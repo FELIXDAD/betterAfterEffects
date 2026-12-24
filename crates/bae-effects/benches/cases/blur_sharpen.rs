@@ -33,6 +33,51 @@ pub(super) fn defaults(out: &mut Vec<Case>, size: [u32; 2], tag: &str) {
 }
 
 pub(super) fn spatial(out: &mut Vec<Case>) {
+    let layer = || Value::PrimRef(bae_model::PrimPath::new("/comps/bench/layers/map").unwrap());
+    for radius in [5., 12., 24., 40., 100., 500.] {
+        for (name, map) in [("", false), (" by a map", true)] {
+            let mut params = vec![(1, Value::Float(radius))];
+            if map {
+                params.push((10, layer()));
+            }
+            out.push(Case {
+                name: format!("1080p camera lens blur {radius}{name}"),
+                match_name: "ADBE Camera Lens Blur",
+                params,
+                size: HD,
+            });
+        }
+    }
+    for (name, params) in [
+        ("channel blur 10, 20, 5", vec![(1, 10.), (2, 20.), (3, 5.)]),
+        (
+            "channel blur, all at 40",
+            vec![(1, 40.), (2, 40.), (3, 40.), (4, 40.)],
+        ),
+    ] {
+        out.push(Case {
+            name: format!("1080p {name}"),
+            match_name: "ADBE Channel Blur",
+            params: params
+                .into_iter()
+                .map(|(id, v)| (id, Value::Float(v)))
+                .collect(),
+            size: HD,
+        });
+    }
+    for (name, match_name, radius, threshold) in [
+        ("bilateral 25", "ADBE Bilateral", 25., 3.),
+        ("bilateral 5", "ADBE Bilateral", 5., 30.),
+        ("smart blur 3", "ADBE Smart Blur", 3., 25.),
+        ("smart blur 20", "ADBE Smart Blur", 20., 50.),
+    ] {
+        out.push(Case {
+            name: format!("1080p {name}"),
+            match_name,
+            params: vec![(1, Value::Float(radius)), (2, Value::Float(threshold))],
+            size: HD,
+        });
+    }
     for radius in [20., 400.] {
         out.push(Case {
             name: format!("1080p compound blur {radius}"),
