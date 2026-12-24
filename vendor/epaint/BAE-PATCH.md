@@ -25,6 +25,8 @@ egui 0.36.2 的 epaint 用 skrifa 0.44 + harfrust 0.12（+ read-fonts 0.41），
 
 - `src/text/font.rs` 的 `invisible_char`（另一处 BAE 自己的改动，2026-11-21）：把 Unicode 其余的 Default_Ignorable_Code_Point 字符（变体选择符 U+FE00–FE0F、软连字符、组合字形连接符、韩文填充符、标签字符等）也当作不可见的零宽字符。界面改用系统字体后，系统字体大多没有这些字符，单独出现的 U+FE0F（比如名字开头）会画成缺字方块；原来 egui 的 Noto Emoji 字体映射了它，所以以前看不出来。同一处改动里，`src/text/text_layout.rs` 的 `layout_shaped_run` 也加了一个判断：如果一个字符簇里全是这些不可见字符，就只放一个零宽、不画的字形，不用字体给出的字形。原因是 Windows 上有字体把 U+FE0F 映射成可见字形，harfrust 排版时会保留它，只改 `invisible_char` 不够（Windows CI 上开头的 U+FE0F 仍然画了出来）。macOS 的 LastResort 字体能在本机复现这个情况。测试见 `apps/bae/src/ui_text.rs` 的 `invisible_characters_draw_nothing` 和 `invisible_characters_draw_nothing_when_a_font_maps_them`。升级 egui 时先看上游是否已经处理（egui#336），没有的话把这两处带过去。
 
+- `src/texture_atlas.rs`、`src/image.rs`、`src/textures.rs`（BAE 自己的改动，2026-12-23）：字形贴图变大时不再整张重新交给渲染器。原版只要多出一行，就把整张图（宽 16384 像素，128 行时 8 MB）复制一份、重新传给显卡，都在界面线程上；在 M4 上打开大工程时量到 10–20 毫秒。现在 `ImageDelta` 多一个 `grown`：贴图从此有多大；要传的只有新画的字形，原有的内容由渲染器在显卡上搬过去（`apps/bae/src/ui/renderer.rs` 的 `upload_glyphs`）。每次变大四分之一，不再翻倍，空着的行少占内存。直接用 egui-wgpu 的 `update_texture` 画字形贴图的代码不认识 `grown`，BAE 里只有上面那一处。
+
 `git log -p -- vendor/epaint` 能看到：第一个提交是原样拷贝，第二个提交是回移的差异，之后是上面这处改动。
 
 ## 验证
@@ -36,4 +38,4 @@ egui 0.36.2 的 epaint 用 skrifa 0.44 + harfrust 0.12（+ read-fonts 0.41），
 
 ## 什么时候删
 
-egui 组升级到包含 #8874 的版本（预计 egui 0.38，且 egui_dock 跟上）时，删掉 `vendor/epaint` 和根 `Cargo.toml` 里的 `[patch.crates-io]`/`exclude` 两处。在那之前不要在这里做别的修改（上面不可见字符那一处除外）；需要改 epaint 行为的，先提到上游。
+egui 组升级到包含 #8874 的版本（预计 egui 0.38，且 egui_dock 跟上）时，删掉 `vendor/epaint` 和根 `Cargo.toml` 里的 `[patch.crates-io]`/`exclude` 两处。在那之前不要在这里做别的修改（上面不可见字符、字形贴图变大这两处除外）；需要改 epaint 行为的，先提到上游。

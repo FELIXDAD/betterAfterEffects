@@ -63,6 +63,9 @@ pub struct TextureAtlas {
     /// What part of the image that is dirty
     dirty: Rectu,
 
+    /// BAE: it has more rows than at the last [`Self::take_delta`].
+    grown: bool,
+
     /// Used for when allocating new rectangles.
     cursor: (usize, usize),
 
@@ -84,6 +87,7 @@ impl TextureAtlas {
         let mut atlas = Self {
             image: ColorImage::filled(size, Color32::TRANSPARENT),
             dirty: Rectu::EVERYTHING,
+            grown: false,
             cursor: (0, 0),
             row_height: 0,
             overflowed: false,
@@ -203,6 +207,7 @@ impl TextureAtlas {
         let texture_options = Self::texture_options();
 
         let dirty = core::mem::replace(&mut self.dirty, Rectu::NOTHING);
+        let grown = core::mem::take(&mut self.grown);
         if dirty == Rectu::NOTHING {
             None
         } else if dirty == Rectu::EVERYTHING {
@@ -211,7 +216,10 @@ impl TextureAtlas {
             let pos = [dirty.min_x, dirty.min_y];
             let size = [dirty.max_x - dirty.min_x, dirty.max_y - dirty.min_y];
             let region = self.image.region_by_pixels(pos, size);
-            Some(ImageDelta::partial(pos, region, texture_options))
+            Some(ImageDelta {
+                grown: grown.then_some(self.image.size),
+                ..ImageDelta::partial(pos, region, texture_options)
+            })
         }
     }
 
@@ -248,7 +256,8 @@ impl TextureAtlas {
             self.cursor = (0, self.image.height() / 3); // Restart a bit down - the top of the atlas has too many important things in it
             self.overflowed = true; // this will signal the user that we need to recreate the texture atlas next frame.
         } else if resize_to_min_height(&mut self.image, required_height) {
-            self.dirty = Rectu::EVERYTHING;
+            // (BAE: what is there already stays on the GPU: `ImageDelta::grown`.)
+            self.grown = true;
         }
 
         let pos = self.cursor;
@@ -264,8 +273,12 @@ impl TextureAtlas {
 }
 
 fn resize_to_min_height(image: &mut ColorImage, required_height: usize) -> bool {
-    while required_height >= image.height() {
-        image.size[1] *= 2; // double the height
+    // BAE: by a quarter, not to twice the height. Growing costs little now, and the rows with no
+    // glyphs yet take memory, here and on the GPU.
+    let most = image.width().max(image.height());
+    while required_height >= image.height() && image.height() < most {
+        let more = (image.height() / 4).next_multiple_of(32);
+        image.size[1] = (image.height() + more).min(most);
     }
 
     if image.width() * image.height() > image.pixels.len() {

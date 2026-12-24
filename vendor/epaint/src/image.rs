@@ -467,6 +467,10 @@ pub struct ImageDelta {
     ///
     /// If `Some(pos)`, update a sub-region of an already allocated texture with the patch in [`Self::image`].
     pub pos: Option<[usize; 2]>,
+
+    /// BAE: with [`Self::pos`], the size the texture has from now on, if it grew: what it had
+    /// stays at its top left, and what is new and not in [`Self::image`] is transparent.
+    pub grown: Option<[usize; 2]>,
 }
 
 impl ImageDelta {
@@ -476,6 +480,7 @@ impl ImageDelta {
             image: image.into(),
             options,
             pos: None,
+            grown: None,
         }
     }
 
@@ -485,6 +490,7 @@ impl ImageDelta {
             image: image.into(),
             options,
             pos: Some(pos),
+            grown: None,
         }
     }
 

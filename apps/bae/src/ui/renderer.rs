@@ -36,6 +36,8 @@ pub struct UiRenderer {
     windows: usize,
     /// Where a frame is drawn that no window shows ([`Self::offscreen`]).
     offscreen: Option<wgpu::Texture>,
+    /// The picture of the glyphs drawn so far ([`Self::upload_glyphs`]).
+    glyphs: Option<wgpu::Texture>,
 }
 
 impl UiRenderer {
@@ -60,6 +62,7 @@ impl UiRenderer {
             hdr_textures: HashMap::new(),
             windows: 1,
             offscreen: None,
+            glyphs: None,
         }
     }
 
@@ -221,10 +224,93 @@ impl UiRenderer {
         // epaint asserts that every delta is consumed, so drain rather than iterate.
         for (id, images) in delta.set.drain() {
             for image in &images {
-                self.renderer
-                    .update_texture(gpu.device(), gpu.queue(), id, image);
+                if id == egui::TextureId::default() {
+                    self.upload_glyphs(gpu, image);
+                } else {
+                    self.renderer
+                        .update_texture(gpu.device(), gpu.queue(), id, image);
+                }
             }
         }
+    }
+
+    /// The new glyphs of `delta`. When the picture they are in grows, egui-wgpu would have it all
+    /// uploaded again (it is 16384 pixels wide: 8 MB with 128 rows); here what it had is copied on
+    /// the GPU, and only the rows with something new go there.
+    fn upload_glyphs(&mut self, gpu: &GpuContext, delta: &egui::epaint::ImageDelta) {
+        let (device, queue) = (gpu.device(), gpu.queue());
+        let extent = |[width, height]: [usize; 2]| wgpu::Extent3d {
+            width: width as u32,
+            height: height as u32,
+            depth_or_array_layers: 1,
+        };
+        let egui::ImageData::Color(image) = &delta.image;
+        let old = self.glyphs.take().filter(|_| delta.pos.is_some());
+        let texture = match old {
+            Some(texture) if delta.grown.is_none() => texture,
+            old => {
+                let texture = device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("bae.ui.glyphs"),
+                    size: extent(delta.grown.unwrap_or(image.size)),
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING
+                        | wgpu::TextureUsages::COPY_DST
+                        | wgpu::TextureUsages::COPY_SRC,
+                    view_formats: &[],
+                });
+                if let Some(old) = old {
+                    let mut encoder =
+                        device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                            label: Some("bae.ui.glyphs"),
+                        });
+                    encoder.copy_texture_to_texture(
+                        old.as_image_copy(),
+                        texture.as_image_copy(),
+                        old.size(),
+                    );
+                    queue.submit([encoder.finish()]);
+                }
+                self.bind_glyphs(gpu, &texture);
+                texture
+            }
+        };
+        let [x, y] = delta.pos.unwrap_or_default().map(|v| v as u32);
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                origin: wgpu::Origin3d { x, y, z: 0 },
+                ..texture.as_image_copy()
+            },
+            image.as_raw(),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4 * image.size[0] as u32),
+                rows_per_image: None,
+            },
+            extent(image.size),
+        );
+        self.glyphs = Some(texture);
+    }
+
+    /// The UI's text is drawn from `glyphs` from now on.
+    fn bind_glyphs(&mut self, gpu: &GpuContext, glyphs: &wgpu::Texture) {
+        let id = egui::TextureId::default();
+        let options = egui::epaint::TextureAtlas::texture_options();
+        if self.renderer.texture(&id).is_none() {
+            // egui-wgpu only takes another texture for an id it knows.
+            let pixel = egui::ColorImage::filled([1, 1], egui::Color32::WHITE);
+            let pixel = egui::epaint::ImageDelta::full(pixel, options);
+            self.renderer
+                .update_texture(gpu.device(), gpu.queue(), id, &pixel);
+        }
+        self.renderer.update_egui_texture_from_wgpu_texture(
+            gpu.device(),
+            &glyphs.create_view(&Default::default()),
+            wgpu::FilterMode::Linear,
+            id,
+        );
     }
 
     fn free_textures(&mut self, delta: &mut egui::TexturesDelta) {
@@ -907,6 +993,53 @@ mod tests {
             }
             _ => [px[2], px[1], px[0], px[3]].map(|v| f32::from(v) / 255.0),
         }
+    }
+
+    /// New glyphs go to the GPU alone, also when the picture they are in grows, and it is the
+    /// one egui has.
+    #[test]
+    fn only_new_glyphs_are_uploaded() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let mut renderer = UiRenderer::new(&gpu, wgpu::TextureFormat::Bgra8Unorm);
+        let ctx = egui::Context::default();
+        bae_ui::theme::install_fonts(&ctx);
+        let (mut grew, mut heights) = (0, Vec::new());
+        let mut waiting = egui::TexturesDelta::default();
+        for frame in 0..12u32 {
+            // (Other sizes: other glyphs.)
+            let text = |ui: &mut egui::Ui| {
+                for line in 0..frame % 4 * 3 {
+                    let size = 9.0 + (frame * 5 + line) as f32 * 0.3;
+                    let line = egui::RichText::new("Composition 1 : 0123456789 (*&%)").size(size);
+                    ui.label(line);
+                }
+            };
+            waiting.append(ctx.run_ui(egui::RawInput::default(), text).textures_delta);
+            // (What one frame has to upload may be of several.)
+            if frame % 4 == 2 {
+                continue;
+            }
+            for delta in waiting.set.values().flatten() {
+                let whole = delta.pos.is_none();
+                assert_eq!(whole, frame == 0, "all of it in frame {frame}");
+                grew += u32::from(delta.grown.is_some());
+            }
+            renderer.upload_textures(&gpu, &mut waiting);
+            let image = ctx.fonts(|f| f.image());
+            let glyphs = renderer.glyphs.as_ref().unwrap();
+            let size = [glyphs.width(), glyphs.height()];
+            assert_eq!(size, image.size.map(|v| v as u32));
+            let there = bae_gpu::transfer::read_texture(&gpu, glyphs).unwrap();
+            for (y, row) in (0..).zip(image.pixels.chunks(image.size[0])) {
+                let there = there.row(y).chunks(4).zip(row);
+                let same = there.fold(true, |same, (a, b)| same && a == b.to_array());
+                assert!(same, "row {y} in frame {frame}");
+            }
+            heights.push(image.size[1]);
+        }
+        assert!(grew > 1, "{heights:?}");
     }
 
     /// HDR output drawing windows of two sizes in turn (the main window and
