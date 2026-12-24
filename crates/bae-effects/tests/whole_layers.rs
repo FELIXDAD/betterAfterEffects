@@ -931,3 +931,234 @@ fn what_it_saves() {
         );
     }
 }
+
+fn with_effects(mut layer: RenderLayer, effects: &[(&str, Vec<(u32, Value)>)]) -> RenderLayer {
+    let effect = |(i, (name, params)): (usize, &(&str, Vec<_>))| bae_render::RenderEffect {
+        path: layer.path.child(&format!("fx{i}")).unwrap(),
+        ..common::instance(name, params.clone())
+    };
+    layer.effects = effects.iter().enumerate().map(effect).collect();
+    layer
+}
+
+/// A picture that stays the same behind a moving matte is drawn whole, once, and so is
+/// what an adjustment layer with a moving mask makes of still layers; one that changes only
+/// where it shows. The frames are the same to the last bit, and have the same key,
+/// whichever were drawn before.
+#[test]
+fn a_still_picture_is_kept_while_its_matte_moves() {
+    let Some(gpu) = context() else { return };
+    let main = PrimPath::new("/comps/main").unwrap();
+    let solid = |name: &str, color, [width, height]: [u32; 2], by: f64| {
+        let content = LayerContent::Solid {
+            color,
+            width,
+            height,
+        };
+        let mut layer = RenderLayer::new(main.child(name).unwrap(), content);
+        layer.transform = DAffine2::from_translation(DVec2::new(by, 20.0));
+        layer
+    };
+    let blurred = |layer, blur: f64| {
+        let blur = vec![(1, Value::Float(blur)), (3, Value::Bool(false))];
+        let effects = [("ADBE Gaussian Blur 2", blur), ("ADBE Tint", Vec::new())];
+        with_effects(layer, &effects)
+    };
+    let picture = |t: f64, blur| {
+        let mut picture = blurred(solid("a", [0.8, 0.4, 0.2, 1.0], [90, 60], 40.0), blur);
+        let mut matte = solid("matte", [1.0; 4], [50, 30], 30.0 + 7.0 * t);
+        matte.visible = false;
+        let mode = TrackMatteMode::Alpha;
+        picture.track_matte = Some(TrackMatte { layer: 1, mode });
+        vec![picture, matte]
+    };
+    let adjusted = |t: f64, blur| {
+        let mut above = blurred(solid("above", [1.0; 4], [50, 30], 30.0 + 7.0 * t), blur);
+        above.adjustment = true;
+        vec![above, solid("below", [0.8, 0.4, 0.2, 1.0], [90, 60], 40.0)]
+    };
+    let renderer = || {
+        let mut renderer = renderer(&gpu);
+        let cache = bae_render::layer_cache::LayerCache::private(1 << 30);
+        renderer.set_layer_cache(Some(cache));
+        renderer
+    };
+    type Layers<'a> = &'a dyn Fn(f64, f64) -> Vec<RenderLayer>;
+    let kinds: [(&str, Layers<'_>); 2] = [("matte", &picture), ("adjustment layer", &adjusted)];
+    for (what, layers) in kinds {
+        for changes in [0.0, 1.0] {
+            let mut one = renderer();
+            let mut drawn = Vec::new();
+            for t in 0..6 {
+                let t = f64::from(t);
+                let mut comp = RenderComp::new(main.clone(), SIZE[0], SIZE[1]);
+                comp.layers = layers(t, 12.0 + changes * t);
+                let request = RenderRequest {
+                    purpose: RenderPurpose::Final,
+                    ..RenderRequest::full()
+                };
+                let before = one.layer_cache().unwrap().stats().misses;
+                let frame = one.render_frame(&comp, &request).unwrap();
+                drawn.push(one.layer_cache().unwrap().stats().misses - before);
+                let alone = renderer().render_frame(&comp, &request).unwrap();
+                assert_eq!(frame.content_key, alone.content_key, "{what}, {t}");
+                let whole = RenderRequest {
+                    whole_layers: true,
+                    ..request
+                };
+                let whole = renderer().render_frame(&comp, &whole).unwrap();
+                let bits = |f: &bae_render::RenderedFrame| {
+                    let p = Pixels::download(&gpu, &f.image);
+                    p.data
+                        .iter()
+                        .map(|c| c.map(f32::to_bits))
+                        .collect::<Vec<_>>()
+                };
+                assert!(bits(&frame) == bits(&alone), "{what}, {t}");
+                assert!(bits(&frame) == bits(&whole), "{what}, {t}");
+            }
+            // The two effects are found, or drawn again every time.
+            let effects = drawn[1] - drawn[5];
+            let kept = if changes == 0.0 { 2 } else { 0 };
+            assert_eq!(effects, kept, "{what}, changes {changes}: {drawn:?}");
+        }
+    }
+}
+
+/// What it saves: a still picture behind a moving matte, a still comp that moves itself, an
+/// adjustment layer's moving mask, and pictures that change.
+///
+/// `cargo test --release -p bae-effects --test whole_layers -- --ignored --nocapture still`
+#[test]
+#[ignore = "timing"]
+fn what_is_still_is_not_drawn_again() {
+    let Some(gpu) = context() else { return };
+    let size = [3840, 2160];
+    let main = PrimPath::new("/comps/main").unwrap();
+    let path = |name: &str| main.child(name).unwrap();
+    let solid = |name: &str, color, [width, height]: [u32; 2]| {
+        let content = LayerContent::Solid {
+            color,
+            width,
+            height,
+        };
+        RenderLayer::new(path(name), content)
+    };
+    let effects = |blur: f64| {
+        let blurred = vec![(1, Value::Float(blur)), (3, Value::Bool(false))];
+        let radial = vec![(1, Value::Float(12.0))];
+        [
+            ("ADBE Gaussian Blur 2", blurred),
+            ("ADBE Radial Blur", radial),
+            ("ADBE Unsharp Mask2", vec![(2, Value::Float(9.0))]),
+            ("ADBE Camera Lens Blur", vec![(1, Value::Float(25.0))]),
+        ]
+    };
+    let photo = |blur| with_effects(solid("photo", [0.8, 0.4, 0.2, 1.0], size), &effects(blur));
+    let small = |blur, part: f64| {
+        let mut comp = RenderComp::new(path("nested").child("comp").unwrap(), size[0], size[1]);
+        let part = size.map(|n| (f64::from(n) * part) as u32);
+        let mut dot = solid("dot", [0.2, 0.6, 0.9, 1.0], part);
+        dot.path = comp.path.child("dot").unwrap();
+        dot.transform = DAffine2::from_translation(DVec2::new(100.0, 60.0));
+        comp.layers = vec![dot];
+        let nested = RenderLayer::new(path("nested"), LayerContent::Comp(Arc::new(comp)));
+        with_effects(nested, &effects(blur))
+    };
+    let matted = |mut layer: RenderLayer, frame: f64| {
+        let mut matte = solid("matte", [1.0; 4], [2000, 1200]);
+        matte.transform = DAffine2::from_translation(DVec2::new(300.0 + 7.0 * frame, 500.0));
+        matte.visible = false;
+        layer.track_matte = Some(TrackMatte {
+            layer: 1,
+            mode: TrackMatteMode::Alpha,
+        });
+        vec![layer, matte]
+    };
+    let placed = |mut layer: RenderLayer, scale: f64, by: f64| {
+        let by = DVec2::new(by, 0.4 * by);
+        layer.transform = DAffine2::from_scale_angle_translation(DVec2::splat(scale), 0.0, by);
+        layer
+    };
+    type Scene<'a> = (&'a str, Box<dyn Fn(f64) -> Vec<RenderLayer> + 'a>);
+    let scenes: Vec<Scene<'_>> = vec![
+        (
+            "still picture, matte moves",
+            Box::new(|t| matted(photo(30.0), t)),
+        ),
+        (
+            "still picture at 62 %, matte moves",
+            Box::new(|t| matted(placed(photo(30.0), 0.62, 11.3), t)),
+        ),
+        (
+            "blur changes, matte moves",
+            Box::new(|t| matted(photo(30.0 + 0.1 * t), t)),
+        ),
+        (
+            "blur changes at 62 %, matte moves",
+            Box::new(|t| matted(placed(photo(30.0 + 0.1 * t), 0.62, 11.3), t)),
+        ),
+        (
+            "still comp moves",
+            Box::new(|t| vec![placed(small(30.0, 0.15), 1.0, 3.0 * t)]),
+        ),
+        (
+            "still comp at 62 % moves",
+            Box::new(|t| vec![placed(small(30.0, 0.15), 0.62, 3.3 * t)]),
+        ),
+        (
+            "comp's blur changes",
+            Box::new(|t| vec![small(30.0 + 0.1 * t, 0.15)]),
+        ),
+        (
+            "comp's blur changes at 62 %",
+            Box::new(|t| vec![placed(small(30.0 + 0.1 * t, 0.15), 0.62, 11.3)]),
+        ),
+        (
+            "a full comp's blur changes",
+            Box::new(|t| vec![small(30.0 + 0.1 * t, 0.95)]),
+        ),
+        (
+            "adjustment's mask moves over a still picture",
+            Box::new(|t| {
+                let mut above =
+                    with_effects(solid("above", [1.0; 4], [2000, 1200]), &effects(30.0));
+                above.adjustment = true;
+                let above = placed(above, 1.0, 7.0 * t);
+                vec![above, solid("below", [0.8, 0.4, 0.2, 1.0], size)]
+            }),
+        ),
+    ];
+    for (what, layers) in &scenes {
+        let mut told = Vec::new();
+        for whole_layers in [true, false] {
+            let config = RendererConfig {
+                frame_cache_bytes: 0,
+                ..RendererConfig::default()
+            };
+            let mut renderer = Renderer::with_config(gpu.clone(), config);
+            let effects = renderer.effects_mut();
+            bae_effects::register(&mut bae_model::EffectRegistry::new(), effects);
+            renderer.set_layer_cache(Some(bae_render::layer_cache::LayerCache::private(3 << 30)));
+            renderer.set_continuous_preview(true);
+            let mut ms = Vec::new();
+            for frame in 0..30 {
+                let mut comp = RenderComp::new(main.clone(), size[0], size[1]);
+                comp.layers = layers(f64::from(frame));
+                let request = RenderRequest {
+                    whole_layers,
+                    ..RenderRequest::full()
+                };
+                let from = std::time::Instant::now();
+                renderer.render_frame(&comp, &request).unwrap();
+                let wait = bae_gpu::wgpu::PollType::wait_indefinitely();
+                gpu.device().poll(wait).unwrap();
+                ms.push(from.elapsed().as_secs_f64() * 1000.0);
+            }
+            ms.drain(..8);
+            ms.sort_by(f64::total_cmp);
+            told.push(ms[ms.len() / 2]);
+        }
+        eprintln!("{what}: {:.2} -> {:.2} ms", told[0], told[1]);
+    }
+}

@@ -7,13 +7,14 @@
 mod pictures;
 mod placement;
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use bae_interop_ai::{Copied, Placing, read_clipboard, read_native};
+use bae_interop_ai::{Copied, Placing, Unlike, read_clipboard, read_native};
 use bae_model::{PrimPath, Stage};
 use bae_text::{FontMatch, FontSystem};
 use bae_ui::action::ids::NOTICE;
@@ -172,6 +173,8 @@ pub struct Progress {
     pub failed: Option<String>,
     /// Fonts of its texts that this computer does not have: others are drawn in their place.
     pub missing_fonts: Vec<String>,
+    /// What of it is not here as it is in Illustrator.
+    pub unlike: BTreeSet<Unlike>,
     /// The longest time from one frame of the window to the next while the layers were made, up
     /// to the frame that shows them, in milliseconds.
     pub longest_frame: Option<f64>,
@@ -218,6 +221,11 @@ impl Job {
 
     pub fn cancelled(&self) -> bool {
         self.cancelled.load(Ordering::Relaxed)
+    }
+
+    /// Notes what of the artwork is not here as it is in Illustrator.
+    fn differs(&self, unlike: &[Unlike]) {
+        self.progress.lock().unlike.extend(unlike.iter().cloned());
     }
 
     /// The step `name` has ended.
@@ -359,6 +367,11 @@ pub(crate) fn paste(cx: &PanelContext<'_>, session: &SharedSession) -> bool {
         let copied = copied.map(|c| job.with_patterns(c, &target, &draw));
         job.place(copied, target, |p| paster.paste(p));
         let progress = job.progress();
+        // (With other differences to Illustrator the window says the fonts, too, once the layers
+        // are there.)
+        if progress.failed.is_none() && !progress.unlike.is_empty() {
+            return;
+        }
         let text = match progress.missing_fonts.as_slice() {
             _ if progress.failed.is_some() => {
                 bae_ui::tr("What was copied could not be read as artwork").to_owned()

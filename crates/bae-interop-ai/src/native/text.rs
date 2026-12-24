@@ -1,14 +1,16 @@
 //! The texts of Illustrator's own data. All are in one piece, in the text engine's format that
 //! After Effects uses too; an object says which of them it shows.
 
-use bae_interop_ae::{TextOnPath, illustrator_texts};
+use bae_interop_ae::{TextOnPath, Unread, illustrator_texts};
 use bae_vector::path::from_bez_path;
 use kurbo::{BezPath, ParamCurve as _, ParamCurveArclen as _, PathSeg, Point};
 
 use super::look::{Setup, numbers};
 use crate::doc::{AiText, AiTextPath};
+use crate::unlike::Difference;
 
-type Read = Result<AiText, &'static str>;
+/// A text and what of it is not here as it is in Illustrator, or why it is not read.
+type Read = Result<(AiText, Vec<Difference>), &'static str>;
 
 /// The texts of the document, and those that effects drew: what an object with an effect shows
 /// has its texts there.
@@ -74,7 +76,17 @@ fn find(text: &str, setup: &Setup) -> Option<[Vec<Read>; 2]> {
         out.slant = round(slant);
         out.path = path.map(Box::new);
         out.document = Some(Box::new(t.document));
-        Ok(out)
+        let unlike = t.unread.iter().map(|u| match u {
+            Unread::Columns => Difference::TextColumns,
+            Unread::Shape => Difference::TextShape,
+            Unread::Turned => Difference::TextTurned,
+            Unread::Lines => Difference::TextLines,
+            Unread::Tabs => Difference::TextTabs,
+            Unread::List => Difference::TextList,
+            Unread::Features => Difference::TextFeatures,
+            Unread::Axes => Difference::TextAxes,
+        });
+        Ok((out, unlike.collect()))
     };
     let texts = |data: &[u8]| {
         let all = illustrator_texts(data, &|inks| setup.cmyk(inks))?;

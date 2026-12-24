@@ -441,6 +441,28 @@ pub struct IllustratorText {
     pub axes: [[f64; 2]; 2],
     /// Text on a path; its start is then no matter.
     pub on_path: Option<TextOnPath>,
+    /// What of it is not in the document.
+    pub unread: Vec<Unread>,
+}
+
+/// Settings of a text of Illustrator that [`illustrator_texts`] sees, but does not read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unread {
+    /// Its box has columns or rows.
+    Columns,
+    /// Its box is no upright rectangle.
+    Shape,
+    /// Letters turned by themselves.
+    Turned,
+    /// Underlined or struck through.
+    Lines,
+    Tabs,
+    /// Bullets or numbers.
+    List,
+    /// OpenType features beside the usual ligatures; proportional metrics.
+    Features,
+    /// The weight, width … of a variable font.
+    Axes,
 }
 
 /// The path a text of Illustrator runs along, in the engine's coordinates.
@@ -523,6 +545,7 @@ fn read_story<'a>(
     if !known_paint(&story) {
         return Err("text with a pattern or a gradient");
     }
+    let unread = unread(root, &story, frame);
     // The documents are read one by one: one that is not read leaves the others.
     put_story(root, story);
     let (mut documents, _) = current_documents(root, cmyk).map_err(|_| "a text")?;
@@ -548,7 +571,83 @@ fn read_story<'a>(
         ],
         axes: [[a, b], [c, d]],
         on_path,
+        unread,
     })
+}
+
+/// What `story` in `frame` has that is not read, by the engine's numbers for the settings.
+fn unread(root: &Cos<'_>, story: &Cos<'_>, frame: &Cos<'_>) -> Vec<Unread> {
+    /// The glyphs' height in the line, discretionary and alternate ligatures, old style,
+    /// fractions, ordinals, swash, titling, stylistic alternates, ornaments, the figures' kind,
+    /// proportional metrics, kana, italics, Japanese forms.
+    const FEATURES: [&str; 15] = [
+        "14", "19", "21", "22", "23", "24", "25", "26", "28", "29", "30", "31", "32", "33", "39",
+    ];
+    let set = |v: Option<&Cos<'_>>| match v {
+        Some(Cos::Bool(on)) => *on,
+        Some(v) => v.number().is_some_and(|n| n != 0.0),
+        None => false,
+    };
+    let mut out = Vec::new();
+    let mut found = |what: Unread, is: bool| {
+        if is && !out.contains(&what) {
+            out.push(what);
+        }
+    };
+    let count = |key: &str| frame.at(&["0", "2", key]).and_then(Cos::number);
+    let more = |key: &str| count(key).is_some_and(|n| n > 1.0);
+    found(Unread::Columns, more("3") || more("4"));
+    if count("0") == Some(1.0) {
+        let points = frame.at(&["0", "1", "0"]).map_or(&[][..], Cos::array);
+        let points: Vec<f64> = points.iter().filter_map(Cos::number).collect();
+        let points = points.as_chunks::<2>().0;
+        let ends = |axis: usize| {
+            let all = points.iter().map(|p| p[axis]);
+            let ends = all.fold([f64::MAX, f64::MIN], |[a, b], v| [a.min(v), b.max(v)]);
+            move |p: &[f64; 2]| ends.iter().any(|e| (e - p[axis]).abs() < 0.01)
+        };
+        let (x, y) = (ends(0), ends(1));
+        found(Unread::Shape, !points.iter().all(|p| x(p) && y(p)));
+    }
+    if let Some(Cos::Text(text)) = story.at(&["0", "0"]) {
+        found(Unread::Tabs, text.contains('\t'));
+    }
+    let runs = |list: &str| story.at(&["0", list, "0"]).map_or(&[][..], Cos::array);
+    // A run that says nothing of a setting has its character style's, or the document's.
+    let sheet = root.at(&["1", "2"]);
+    let named = runs("6").iter().filter_map(|r| {
+        let at = format!("[{}]", r.at(&["0", "0", "5"])?.number()? as usize);
+        root.at(&["0", "5", "0", &at, "0", "6"])
+    });
+    let styles: Vec<&Cos<'_>> = (runs("6").iter())
+        .filter_map(|r| r.at(&["0", "0", "6"]))
+        .collect();
+    for s in styles.iter().copied().chain(sheet).chain(named) {
+        found(Unread::Turned, set(s.at(&["10"])));
+        found(Unread::Lines, set(s.at(&["15"])) || set(s.at(&["16"])));
+        let feature = FEATURES.iter().any(|k| set(s.at(&[k])));
+        found(Unread::Features, feature);
+    }
+    let font = |s: &Cos<'_>| s.at(&["0"]).and_then(Cos::number);
+    let common = sheet.and_then(font);
+    let mut fonts: Vec<f64> = styles.iter().filter_map(|s| font(s).or(common)).collect();
+    if styles.is_empty() {
+        fonts.extend(common);
+    }
+    let listed = |r: &Cos<'_>| {
+        let of = |key: &str| r.at(&["0", "0", "5", key]);
+        ["36", "48"]
+            .iter()
+            .any(|k| matches!(of(k), Some(Cos::Number(_) | Cos::Dict(_))))
+    };
+    found(Unread::List, runs("5").iter().any(listed));
+    let set_up = |i: &f64| {
+        let at = format!("[{}]", *i as usize);
+        let axes = root.at(&["0", "1", "0", &at, "0", "0", "4"]);
+        axes.is_some_and(|a| !a.array().is_empty())
+    };
+    found(Unread::Axes, fonts.iter().any(set_up));
+    out
 }
 
 /// Makes `story` the only one of `root`.

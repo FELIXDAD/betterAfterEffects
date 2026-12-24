@@ -271,7 +271,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC Light Burst 2.5 | `CC Light Burst 2.5` | Rust | 照 AE 26.2.1 重写（12-23）：每个像素是朝光源那一段的平均，长度是距离的 Ray Length / 200，隔 1.4 像素取一点；再乘 1 + Intensity / 100 ÷ (80 / Ray Length + 12.8 × 距离 / 图层对角线)。和 AE 比（默认加两组随机参数，8 位、32 位）平均差 0.1–0.4；和 AE 的插件比 16 组参数，工作空间里平均差都在 0.6 以内。长的分两遍取，4K 耗时和以前差不多；AE 的插件 1080p 要 180–310 毫秒 |
 | CC Light Rays | `CC Light Rays` | Rust | 按 AE 插件读到的位置和亮度重写（2026-12-22）：两组参数各比一帧，平均差 1.06，0.0% 的像素差超过 16 级。1080p 每帧约 1 毫秒，插件约 171 毫秒 |
 | CC Light Sweep | `CC Light Sweep` | 声明式（计算） | 已对照 |
-| CC Threads | `CS Threads` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 41.87，64.7% 的像素差超过 16 级；插件平均差 0.76，0.0%。1080p 每帧：插件约 13 毫秒，Rust 11 毫秒 |
+| CC Threads | `CS Threads` | Rust | 7 组参数和 AE 的插件比，Texture 是 0 时平均差 0.01 级以内（转角度、改中心、一个像素宽的线都一样）。Texture 是随机的纹路，粗细、长短、深浅和 AE 一样，位置不同。每帧 4K 3.8 毫秒（插件 25）（M6）。以前平均差 41.87 级 |
 | Cell Pattern | `ADBE Cell Pattern` | 声明式（计算） | 位置随机，不逐像素比；19 组统计对照，亮度差 3%、对比度差 1%、相关性差 0.06 以内 |
 | Checkerboard | `ADBE Checkerboard` | 声明式（逐像素） | 有对照 6 组，最大差 2 / 平均差 0.38（一致） |
 | Circle | `ADBE Circle` | 声明式（逐像素） | 有对照 9 组，最大差 2 / 平均差 0.18（一致） |
@@ -382,18 +382,18 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 
 | 效果 | matchName | BAE 实现 | 状态 |
 |---|---|---|---|
-| CC Ball Action | `CC Ball Action` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 104.93，94.7% 的像素差超过 16 级；插件平均差 0.93，0.0%。1080p 每帧：插件约 199 毫秒，Rust 2 毫秒 |
+| CC Ball Action | `CC Ball Action` | Rust | 90 组参数（5 种图层比例）和 AE 的插件比：32 位平均差 1.6 级以内，多数 0.5 级上下，8 位 2.6 级以内；差在球和球相切的那一条线上。Scatter 和按随机数扭转时，每个球的位置和 AE 不同，散开的范围一样。每帧 4K 7.4 毫秒（插件 114），1080p 2.4 毫秒（插件 67）（M6）。以前平均差 104.93 级 |
 | CC Bubbles | `CC Bubbles` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 166.27，99.6% 的像素差超过 16 级；插件平均差 0.27，0.0%。1080p 每帧：插件约 176 毫秒，Rust 9 毫秒 |
-| CC Drizzle | `CC Drizzle` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 46.03，72.9% 的像素差超过 16 级；插件平均差 1.14，0.4%。1080p 每帧：插件约 135 毫秒，Rust 3 毫秒 |
-| CC Hair | `CC Hair` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 114.17，99.5% 的像素差超过 16 级；插件平均差 1.7，0.5%。1080p 每帧：插件约 102 毫秒，Rust 42 毫秒 |
+| CC Drizzle | `CC Drizzle` | Rust | 水滴的位置是随机的，和 AE 不同；多少、大小、圈数、快慢、折射和光照都按 AE 的插件量出来，一滴的波形和 AE 相差约 3%，7 种设置对过图。每帧 4K 2.8 毫秒（插件 99）（M6）。灯选 AE Lights 时没有对过。以前平均差 46.03 级 |
+| CC Hair | `CC Hair` | Rust | 每根头发长在哪里是随机的，和 AE 不同；根数、长短、粗细、被贴图压倒的方向、下垂、颜色、高光都按 AE 的插件量出来，21 种设置对过图：盖住的面积相差 5 个百分点以内，平均颜色相差一般 2 级以内（高光多的最多 13 级）。每帧 4K 5 毫秒（插件 369 到 468），1080p 4 毫秒（插件 113）（M6）。以前没有长满头发，原图还露在下面，平均差 114.17 级 |
 | CC Mr. Mercury | `CC Mr. Mercury` | Rust | 随机数和 AE 不同，每滴的位置不一样；大小、数量、速度、重力、阻力、怎么连成一片、折射和光照都按 AE 的插件量出来，12 种动画逐个对过图。盖住的面积：默认参数 AE 21.9%，我们 20.6%；另外 6 组相差 0.1 到 3 个百分点。第 2 秒时每帧 4K 12 毫秒（插件 1400）（M6）。生产点移动时的 Jet 没有对过 |
 | CC Particle Systems II | `CC Particle Systems II` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 131.81，92.6% 的像素差超过 16 级；插件平均差 0.04，0.0%。1080p 每帧：插件约 113 毫秒，Rust 3 毫秒 |
 | CC Particle World | `CC Particle World` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 50.06，31.7% 的像素差超过 16 级；插件平均差 0.03，0.0%。1080p 每帧：插件约 103 毫秒，Rust 3 毫秒 |
-| CC Pixel Polly | `CC Pixel Polly` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 48.16，27.2% 的像素差超过 16 级；插件平均差 0.09，0.1%。1080p 每帧：插件约 216 毫秒，Rust 2 毫秒 |
+| CC Pixel Polly | `CC Pixel Polly` | Rust | 碎片的格子、重力、爆开的速度、旋转快慢、明暗和取色都按 AE 的插件量出来，11 种设置对过图；随机数和 AE 不同，每一片飞的方向、转法不一样。没有随机的部分（只有重力）和插件平均差 0.05 到 0.4 级。爆开时每帧 4K 3.8 毫秒（插件 243），1080p 1.5 毫秒（插件 63）（M6）。以前碎片只有一半大，重力只有四分之一，平均差 48.16 级 |
 | CC Rainfall | `CSRainfall` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 5.45，8.1% 的像素差超过 16 级；插件平均差 0.99，0.0%。1080p 每帧：插件约 7 毫秒，Rust 2 毫秒 |
 | CC Scatterize | `CC Scatterize` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 115.61，92.8% 的像素差超过 16 级；插件平均差 0.85，0.0%。1080p 每帧：插件约 4 毫秒，Rust 2 毫秒 |
 | CC Snowfall | `CSSnowfall` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 17.89，28.0% 的像素差超过 16 级；插件平均差 0.89，0.0%。1080p 每帧：插件约 6 毫秒，Rust 2 毫秒 |
-| CC Star Burst | `CC Star Burst` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 86.32，67.1% 的像素差超过 16 级；插件平均差 0.12，0.0%。1080p 每帧：插件约 157 毫秒，Rust 2 毫秒 |
+| CC Star Burst | `CC Star Burst` | Rust | 球的大小、远近、速度、循环、淡入淡出、明暗都按 AE 的插件量出来；Scatter 是 0 时和插件平均差 0.4 级以内。有 Scatter 时每个球的位置和 AE 不同，散开的范围和盖住的面积一样。每帧 4K 1.2 毫秒（插件 19 到 27）（M6）。以前平均差 86.32 级 |
 | Card Dance | `APC CardDanceCam` | Rust | 有实现，没对照 |
 | Caustics | `APC Caustics` | Rust | 有实现，没对照 |
 | Foam | `APC Foam` | Rust | 有实现，没对照 |
@@ -670,6 +670,35 @@ AE 26.2.1 量出来的（16 位 coords 输入，四边形一个梯形、一个�
   - 每秒 100 × Birth Rate 滴。D 是图层对角线：生产点附近半径 Radius% × D / 2 的圆盘里均匀出生；速度在半径 0.2 × D × Velocity 的圆盘里均匀；重力每秒 0.296 × D；阻力系数 6.1 × Resistance。
   - 一滴的影响是 (1 − (距离 / B)²)³，B = 0.1 × D × 大小 × (0.5 到 1)，沿运动方向拉长；加起来超过 0.2 的地方是水银。
   - 法线 (4.17 × 影响的斜率 /（影响 − 0.2）, 1) 归一，折射最多移动图层宽的八分之一，取样和 CC Glass Wipe 一样。
+- **CC Ball Action**
+  - Grid Spacing 取整后记作 g，球心隔 2(g + 1) 个像素，第一个在第 g + 1 个。半径 = 0.02 × Ball Size% ×（g + 1）。取色：Crisp 是球心那个像素，Medium、Smooth 是球心周围边长 g + 2、2g + 3 的平均；取色的范围里有一点透明就没有这个球。
+  - 屏幕上半径 R、离球心 d：明暗乘 1 − 0.5 × Shading% × (d / R)²；深度是抛物面 R(1 − (d / R)²)，不是球面；边缘 (R² − d²) /（R² − (R − √2)²），约 1.4 个像素宽。
+  - 摄像机离图层 1.2071 × 图层宽。先位移、散开，再绕图层中心转：X、Y、Z 依次；第 8、9 种轴的 Z 转 15 倍。转角 = Rotation + Twist Angle ×（1 − 属性值）。
+  - Displace 的单位是图层宽的 1/640。R、G、B 按 1 − 2c 前后移动（8 位时中点是 128），Brightness、Saturation 是两倍，RGB 同时移 x、y、z。Spherize 按经纬度贴到半径为半个图层高的球上，Displace 是混合的百分比。
+  - Scatter 每个方向是两个随机数的差 × 2 × Scatter（也按图层宽的 1/640）。
+- **CC Star Burst**
+  - Grid Spacing 取整后记作 g，球心隔 2g 个像素，第一个在第 g 个；颜色和不透明度是那个像素的。半径 = g × Size%，明暗和 CC Ball Action 一样，边缘 1 个像素宽。
+  - 离摄像机多远（摄像机到图层的距离是 1）：1/3 + 2 × frac(1/3 − Phase/360 − Speed × 秒/2 + 散开的一半)，所以两秒一循环，从 7/3 走到 1/3；两头各在 0.13 的距离里淡出。
+  - Scatter 每个方向是两个随机数的差 × Scatter% × 2 × 图层宽。
+- **CC Pixel Polly**
+  - Grid Spacing 取整后记作 g。方块边长 2g，第一块的中心在图层左上角；三角形高 2g、底 2g，隔 g 一个，一正一反。Object 的第三项是分隔线，什么都不画。
+  - 时间从 Start Time 算起，到那之前是原图。落下 0.5 × 图层对角线 × Gravity × |Gravity| × 秒²；飞出 0.25 × 对角线 × Force% × 秒，方向从 Force Center 向外，前后方向加一个 ±图层宽/4 的随机数。
+  - Direction Randomness 把方向混到 ±图层宽/4 的随机方向；Speed Randomness 为 s 时速度在 min(1, 2 − 2s) 到 1 + 2.1s 倍之间。
+  - 三个方向各转两个随机数的差 × Spinning × 秒。越斜越亮（混到白）或越暗（混到黑），最多 0.37。
+- **CC Threads**
+  - 横竖两组线，间距是 Height 和 Width，线宽是它的 Coverage%，边缘按盖住的多少算；从 Center 开始排，按 Direction 转。
+  - 第 (i, j) 格的次序 = (i + j + 起点) 除以 2 × Overlaps 的余数，起点在 Overlaps 是单数时是 Overlaps + 1，双数时是 0；次序小于 Overlaps 时横线在上。
+  - 明暗：在下面的是 1 − Shadowing%；在上面的是 1 − Shadowing% × (1 − t)³，t 是到这一段两头的距离，以一格为 1（Overlaps 是 1 时以半格）。
+  - Texture：每条线上每一行像素各有一串 0 到 1 的随机数，隔 10 个像素一个，中间直线过渡成 n；乘 1 − Texture% × n²。
+- **CC Hair**
+  - 根数 = Density × ⌊Density × 短边 / 长边⌋，和图层大小无关。长 3 × Length 像素，两边各宽 √2 × Thickness 像素，从中间到边直线变透明。
+  - 按发根从上到下依次画，下面的盖住上面的。
+  - 发根的方向 =（−Map Strength × 贴图的斜率, 1）归一，再按 Add Noise 混到任意方向。往下弯：方向加上 (0, k(1 − (1 − s)³)) 再归一，s 是从根到梢；k = 0.18 × Weight × (Length/20)^2.58 × Thickness^2.2，Constant Mass 时 0.095 × Weight × (Length/20)^1.75，Length 超过 60 的部分只按正比增加。
+  - 光 L =（(1 − h) × 方向, h）归一，h 是 Light Height%。亮度 t = 2 ×（环境光 + 漫反射 × 发根方向·L + 高光 ×(1 − |R·L|)^(1/粗糙度)），R 是视线绕头发反射过去的方向，光从头发根后面来时没有高光。t 超过 1 的部分混到白。
+- **CC Drizzle**
+  - 每秒 25 × Drip Rate 滴，至少同时有 3 滴；图层开始前就在下。圈的半径 = 1.19 × Spreading × 年龄，单位是像素，和图层大小无关。
+  - 高度 = 8.28 × Ripple Height% × a(1 − a) × 5.38 x^1.5 (1 − x) × cos(2π(R − r)/31.1 × Rippling/360 + 1.75)，a 是年龄，x = r / R；各滴相加。
+  - 法线 n =（斜率, 1）归一，取源上移开 Displacement × n 的地方。漫反射 n·L，高光（反射·视线）^(1/粗糙度)，按“金属”染色。
 - **CC Glass Wipe**
   - 边框是硬边做两遍方框模糊，半径是柔和度和它的四分之三；图层边缘的像素一直延伸到外面。
   - 斜面的法线 n = (14.25 × 斜率, 1) 归一。取源上一块矩形的平均：从位移 n × 置换量处开始，长是位移的一半。

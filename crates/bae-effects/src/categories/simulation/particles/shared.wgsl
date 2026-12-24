@@ -43,14 +43,10 @@ const SNOW = 3u;
 const BUBBLES = 4u;
 const FOAM=15u;
 const DRIZZLE = 5u;
-const STARS = 6u;
-const POLLY = 8u;
 const SHATTER = 9u;
 const CARDS = 10u;
 const PLAYGROUND=11u;
-const BALL=12u;
 const MERCURY=13u;
-const HAIR=14u;
 const MERCURY_FIELD=12.;
 const TAU = 6.28318530718;
 fn f(i: u32) -> f32 {
