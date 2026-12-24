@@ -100,9 +100,18 @@ pub(super) fn embedded<'t>(
 ) -> Option<AiImage> {
     let mut name = None;
     let mut format = None;
+    // What is black in a grey image; white stays white.
+    let mut black = [0.0; 3];
     for line in lines {
         if let Some(file) = line.strip_suffix(" 1 XG") {
             name = file_name(file);
+        } else if let Some(color) = line.strip_suffix(" XC") {
+            black = match color.rsplit_once(' ')? {
+                (rgb, "/DeviceRGB") => list(rgb)?,
+                (inks, "/DeviceCMYK") => setup.cmyk(list(inks)?),
+                (grey, "/DeviceGray") => list(grey).map(|[v]: [f64; 1]| [v; 3])?,
+                _ => return None,
+            };
         } else if line.starts_with('[')
             && let Some((m, rest)) = matrix(line)
         {
@@ -134,7 +143,10 @@ pub(super) fn embedded<'t>(
                 let mut last = None;
                 for (i, color) in colors.chunks_exact(channels).enumerate() {
                     let [r, g, b] = match *color {
-                        [v] => [v; 3],
+                        [v] => black.map(|b| {
+                            let light = f64::from(v) / 255.0;
+                            ((b + (1.0 - b) * light) * 255.0).round() as u8
+                        }),
                         [r, g, b] => [r, g, b],
                         [c, m, y, k] => match last {
                             Some((inks, rgb)) if inks == [c, m, y, k] => rgb,

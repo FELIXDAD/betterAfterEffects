@@ -33,6 +33,7 @@ use serde::{Deserialize, Serialize};
 use crate::batch::CommandBatch;
 use crate::doc::{AiDocument, AiGroup, AiImage, AiItem, AiLayer, AiPath, AiText, Artboard};
 use crate::error::Error;
+use crate::unlike::{Difference, Unlike};
 
 /// Folder new comps go to by default (the motion workspace's comps folder).
 pub const COMPS_FOLDER: &str = "/comps";
@@ -462,6 +463,8 @@ pub(crate) struct Planner<'s, 'o> {
     pub(crate) nest: bool,
     /// The layers whose `source` is a comp still to be made.
     pub(crate) nested: Vec<(PrimPath, Nested)>,
+    /// What of the artwork is not here as it is in Illustrator.
+    pub(crate) unlike: Vec<Unlike>,
 }
 
 /// What goes into a comp of its own.
@@ -529,7 +532,23 @@ impl<'s, 'o> Planner<'s, 'o> {
             images: Vec::new(),
             nest: false,
             nested: Vec::new(),
+            unlike: Vec::new(),
         }
+    }
+
+    /// [`Unlike`] of the prim `at` that was made here, or of the next one around it with a name.
+    fn unlike(&mut self, what: Difference, at: &PrimPath) {
+        let name = std::iter::once(at.clone())
+            .chain(at.ancestors())
+            .find_map(|p| {
+                self.writes.iter().rev().find_map(|w| match w {
+                    Write::Set(path, "name", Value::String(name)) if *path == p => {
+                        Some(name.clone())
+                    }
+                    _ => None,
+                })
+            });
+        self.unlike.push(Unlike::new(what, name));
     }
 
     fn create(&mut self, path: &PrimPath, ty: PrimType) {
@@ -851,6 +870,7 @@ impl<'s, 'o> Planner<'s, 'o> {
             self.warn(format!(
                 "{layer}: clipping paths of several parts inside one another show too much"
             ));
+            self.unlike(Difference::Clip, layer);
         }
         for (i, clip) in clips.into_iter().enumerate() {
             let folder = match &folder {
@@ -898,10 +918,12 @@ impl<'s, 'o> Planner<'s, 'o> {
             AiItem::Text(_) => Ok(()),
             AiItem::Image(_) => {
                 self.warn(format!("{parent}: an image in a group is left out"));
+                self.unlike(Difference::Image, parent);
                 Ok(())
             }
             AiItem::Group(g) => {
                 if g.clip.is_some() {
+                    self.unlike(Difference::Clip, parent);
                     self.warn(format!(
                         "{parent}: nested clipping mask{} imported without clipping",
                         g.name
@@ -1059,6 +1081,7 @@ impl<'s, 'o> Planner<'s, 'o> {
                     self.warn(format!(
                         "{path}: a gradient stroke has more than three dashes: drawn solid"
                     ));
+                    self.unlike(Difference::Dashes, parent);
                 } else {
                     self.set(&path, "dashes", Value::FloatList(s.dashes.clone()));
                 }
@@ -1192,6 +1215,7 @@ impl<'s, 'o> Planner<'s, 'o> {
             self.warn(format!(
                 "{path}: a slanted image is shown without its slant"
             ));
+            self.unlike(Difference::SlantedImage, &path);
         }
         let round = |v: f64| (v * 1e4).round() / 1e4;
         let scale = [a.hypot(b), high].map(|v| round(v * scale * 100.0));
