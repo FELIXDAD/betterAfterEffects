@@ -3,12 +3,10 @@
 use std::borrow::Cow;
 use std::fmt;
 
-use std::collections::BTreeMap;
-
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::attr::AttrSpec;
+use crate::attr_map::AttrMap;
 use crate::path::PrimPath;
 
 /// The type of a prim. Built-in types are the associated constants; plugins register
@@ -236,8 +234,8 @@ pub struct PrimSpec {
     /// Type opinion; usually only on `def` specs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prim_type: Option<PrimType>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub attrs: BTreeMap<String, AttrSpec>,
+    #[serde(default, skip_serializing_if = "AttrMap::is_empty")]
+    pub attrs: AttrMap,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub references: Vec<Reference>,
 }

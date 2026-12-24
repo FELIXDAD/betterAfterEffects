@@ -593,7 +593,7 @@ mod tests {
         let node = |ty: Option<PrimType>, attrs: Vec<(String, Value)>, name: &str, children| {
             let mut spec = ty.map_or_else(PrimSpec::default, PrimSpec::def);
             for (k, v) in attrs {
-                spec.attrs.insert(k, AttrSpec::with_value(v));
+                spec.attrs.insert(k.into(), AttrSpec::with_value(v));
             }
             PrimTree {
                 name: name.into(),
@@ -666,7 +666,7 @@ mod tests {
         let node = |ty: Option<PrimType>, attrs: Attrs, name: &str, children| {
             let mut spec = ty.map_or_else(PrimSpec::default, PrimSpec::def);
             for (k, v) in attrs {
-                spec.attrs.insert(k, AttrSpec::with_value(v));
+                spec.attrs.insert(k.into(), AttrSpec::with_value(v));
             }
             PrimTree {
                 name: name.into(),
