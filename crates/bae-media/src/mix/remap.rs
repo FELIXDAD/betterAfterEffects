@@ -56,6 +56,11 @@ impl Remap {
         })
     }
 
+    /// What it is, for [`super::AudioMix::content`].
+    pub fn content(&self) -> String {
+        format!("{:?} {} {}", self.curve, self.fixed, self.end)
+    }
+
     /// Seconds into the source at `layer_time`.
     pub fn at(&self, layer_time: Time) -> f64 {
         let value = self.curve.as_ref().map(|c| c.sample(layer_time));

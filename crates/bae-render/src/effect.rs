@@ -91,6 +91,9 @@ pub struct SceneLayer {
     /// The keyframes of its own properties, and its markers, for effects that ask
     /// ([`LayerDetail::Keys`]).
     pub curves: Option<Arc<LayerCurves>>,
+    /// What the comp it shows sounds like, for effects that listen
+    /// ([`Effect::listens`]).
+    pub comp_sound: Option<Arc<CompSound>>,
     /// Its prims and their properties, for effects that walk them
     /// ([`LayerDetail::Trees`]).
     pub tree: Option<Arc<TreeNode>>,
@@ -276,7 +279,7 @@ pub struct SourceFacts {
     pub comment: String,
 }
 
-pub use crate::source_sound::SourceSound;
+pub use crate::source_sound::{CompSound, SourceSound};
 
 /// The keyframes of a layer's own properties, and its markers, by layer time.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1160,6 +1163,11 @@ pub trait Effect: Send + Sync {
     /// [`Effect::uses_comp_layers`].
     fn layer_detail(&self) -> LayerDetail {
         LayerDetail::Placement
+    }
+
+    /// Reads what layers sound like ([`SceneLayer::comp_sound`]).
+    fn listens(&self) -> bool {
+        false
     }
 
     /// Shades with the comp's lights (AE Lights): its scene carries them

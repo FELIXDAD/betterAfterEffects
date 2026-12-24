@@ -2352,6 +2352,32 @@ pub(crate) fn layer_of(id: u32) -> CompLayer {
 mod tests {
     use super::*;
 
+    /// What a frame's sound costs on its way: a fifth of a second. `cargo test
+    /// -p bae-aex-host --lib sound_cost -- --ignored --nocapture`, optimized.
+    #[test]
+    #[ignore = "a measurement"]
+    fn sound_cost() {
+        let ask = SoundAsk {
+            param: 1,
+            start: 0,
+            duration: 5,
+            scale: 25,
+            rate: 44_100,
+        };
+        let sound = Sound {
+            ask,
+            samples: ask.samples(),
+            pcm: Pcm((0..8820 * 2).map(|i| (i as f32 * 0.01).sin()).collect()),
+        };
+        let began = std::time::Instant::now();
+        for _ in 0..100 {
+            let bytes = serde_json::to_vec(&sound).unwrap();
+            let read: Sound = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(read.samples, 8820);
+        }
+        println!("{:.3} ms", began.elapsed().as_secs_f64() * 10.0);
+    }
+
     /// Every region of a frame's memory has room after it, as AE's worlds
     /// have: also one exactly as long as the alignment (64 × 64, 8 bits).
     #[test]
