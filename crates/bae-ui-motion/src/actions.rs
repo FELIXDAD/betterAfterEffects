@@ -2326,6 +2326,7 @@ fn toggle_casts_shadows(cx: &mut PanelContext<'_>, session: &SharedSession) {
         .cloned()
         .collect();
     if layers.is_empty() {
+        why::say(cx, ids::TOGGLE_CASTS_SHADOWS, why::NOT_3D);
         return;
     }
     let casts = |l: &PrimPath| {
@@ -2382,14 +2383,14 @@ pub(crate) fn replace_layer_sources(
 ) {
     use bae_motion::replace_source::{kind_for_item, replaceable};
     let layers = replaceable(cx.stage, layers);
-    let Some(source) = items.iter().find(|i| kind_for_item(cx.stage, i).is_some()) else {
-        return;
-    };
-    if !layers.is_empty() {
+    let source = items.iter().find(|i| kind_for_item(cx.stage, i).is_some());
+    if let Some(source) = source.filter(|_| !layers.is_empty()) {
         cx.invoke_with(
             "layer.replace_source",
             json!({ "layers": layers, "source": source }),
         );
+    } else {
+        why::say(cx, ids::REPLACE_SOURCE, why::NOT_REPLACED);
     }
 }
 
@@ -2549,6 +2550,12 @@ fn model_rig(cx: &mut PanelContext<'_>, session: &SharedSession, cameras: bool) 
         .first()
         .and_then(|(l, _)| query::owning_comp(stage, l))
     else {
+        let id = if cameras {
+            ids::MODEL_CAMERAS
+        } else {
+            ids::MODEL_LIGHTS
+        };
+        why::say(cx, id, why::NO_MODEL);
         return;
     };
     let Some(info) = query::comp_info(stage, &comp) else {
@@ -2635,6 +2642,13 @@ fn camera_rig(cx: &mut PanelContext<'_>, session: &SharedSession, id: &str) {
     let stage = cx.stage;
     let targets = rig_targets(stage, session, id);
     let Some(comp) = targets.first().and_then(|l| query::owning_comp(stage, l)) else {
+        let null = id == ids::ORBIT_NULL;
+        let why = if null {
+            why::SELECT_CAMERA
+        } else {
+            why::SELECT_LIGHT
+        };
+        why::say(cx, id, why);
         return;
     };
     let now = session.lock().time(&comp);
@@ -2680,11 +2694,14 @@ fn camera_focus(cx: &mut PanelContext<'_>, session: &SharedSession, id: &str) {
             .collect();
         if !items.is_empty() {
             cx.invoke_with("attr.set_expressions", json!({ "items": items }));
+        } else {
+            why::say(cx, id, why::SELECT_CAMERA);
         }
         return;
     }
     let others: Vec<&PrimPath> = selected.iter().filter(|l| !is_camera(l)).collect();
     let (Some(camera), [target]) = (cameras.first(), others.as_slice()) else {
+        why::say(cx, id, why::CAMERA_AND_LAYER);
         return;
     };
     if id == ids::LINK_FOCUS_TO_LAYER {
@@ -2760,6 +2777,7 @@ fn open_layer(cx: &mut PanelContext<'_>, session: &SharedSession, layer: &PrimPa
         query::layer_kind(cx.stage, layer).as_deref(),
         Some("camera" | "light")
     ) {
+        why::say(cx, ids::OPEN_LAYER, why::NOT_OPENED);
         return;
     }
     if source {
@@ -2768,6 +2786,7 @@ fn open_layer(cx: &mut PanelContext<'_>, session: &SharedSession, layer: &PrimPa
             .prim(layer)
             .and_then(|v| v.value("source").and_then(|s| s.as_prim_ref()).cloned())
         else {
+            why::say(cx, ids::OPEN_LAYER_SOURCE, why::NO_SOURCE);
             return;
         };
         match item_kind(cx.stage, &src) {
@@ -2937,6 +2956,8 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
         let layers = session.lock().selected_layers.clone();
         if !layers.is_empty() && layers.iter().all(|l| !query::is_locked(stage, l)) {
             crate::effects::apply(cx, &layers, bae_motion::camera_track::MATCH_NAME);
+        } else {
+            why::say(cx, id, why::LOCKED);
         }
         return true;
     }
@@ -2955,7 +2976,7 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
             let key = bae_prefs::keys::CACHE_FRAMES_WHEN_IDLE;
             prefs.set(key, !prefs.bool(key));
             if let Err(error) = store.set(prefs) {
-                tracing::warn!(%error, "could not save idle cache setting");
+                cx.settings_not_saved(&error);
             }
         }
         return true;
@@ -3062,6 +3083,8 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
         ids::CAMERA_SETTINGS => {
             if let Some(camera) = camera_settings_target(stage, session) {
                 crate::dialogs::layer_settings(cx, session, &camera);
+            } else {
+                why::say(cx, id, why::NO_CAMERA);
             }
             return true;
         }
@@ -3156,6 +3179,8 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
                 s.reveal_in_project = Some(item);
                 drop(s);
                 cx.open_panel("project");
+            } else {
+                why::say(cx, id, why::NO_SOURCE);
             }
             return true;
         }
@@ -3163,6 +3188,7 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
             use crate::dialogs::interpret_footage::InterpretFootage;
             let selected = session.lock().selected_items.clone();
             let Some(current) = InterpretFootage::new(stage, &selected) else {
+                why::say(cx, id, why::NO_FOOTAGE);
                 return true;
             };
             if id == ids::REMEMBER_INTERPRETATION {
@@ -3170,6 +3196,8 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
             } else if let Some(mut params) = session.lock().remembered_interpretation.clone() {
                 params["items"] = json!(current.items());
                 cx.invoke_with("footage.interpret", params);
+            } else {
+                why::say(cx, id, why::NOT_REMEMBERED);
             }
             return true;
         }
@@ -3179,6 +3207,8 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
             if let Some((comp, rect)) = roi.filter(|(c, _)| Some(c) == active.as_ref()) {
                 cx.invoke_with("comp.crop", json!({"comp": comp, "rect": rect}));
                 session.lock().roi_cropped = true;
+            } else {
+                why::say(cx, id, why::NO_ROI);
             }
             return true;
         }
@@ -3192,6 +3222,8 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
             };
             if let Some(rect) = layers_bounds(stage, &comp, now, &layers) {
                 cx.invoke_with("comp.crop", json!({"comp": comp, "rect": rect}));
+            } else {
+                why::say(cx, id, why::NOTHING_SHOWN);
             }
             return true;
         }
@@ -3327,6 +3359,8 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
         ids::STEREO_RIG => {
             if let Some(camera) = stereo_rig_camera(cx.stage, session) {
                 cx.invoke_with("camera.create_stereo_rig", json!({ "camera": camera }));
+            } else {
+                why::say(cx, id, why::SELECT_CAMERA);
             }
             return true;
         }
@@ -3513,6 +3547,8 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
             let items = crate::import::proxy_targets(cx, session);
             if !items.is_empty() {
                 cx.invoke_with("item.set_proxy", json!({ "items": items }));
+            } else {
+                why::say(cx, id, why::NO_FOOTAGE);
             }
             return true;
         }
@@ -3524,6 +3560,8 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
                     item,
                     id == ids::REPLACE_WITH_SOLID,
                 );
+            } else {
+                why::say(cx, id, why::NO_FOOTAGE);
             }
             return true;
         }
@@ -3588,6 +3626,8 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
                         Some((p.clone(), a.clone(), std::time::Instant::now()));
                 }
                 cx.invoke_with("attr.set_expressions", json!({"items": items}));
+            } else {
+                why::say(cx, id, why::NOT_ANIMATED);
             }
             return true;
         }
@@ -3686,6 +3726,8 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
                     "text.convert_orientation",
                     json!({"layers":layers,"orientation":inv.params["orientation"]}),
                 );
+            } else {
+                why::say(cx, id, why::NO_TEXT);
             }
             return true;
         }
@@ -3693,6 +3735,8 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
             let project = cx.panel.kind() == "project";
             if let Some(target) = layer_settings_target(cx.stage, session, project) {
                 crate::dialogs::layer_settings(cx, session, &target);
+            } else {
+                why::say(cx, id, why::NO_SETTINGS);
             }
             return true;
         }
@@ -3715,7 +3759,7 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
         return true;
     }
     if id == ids::PLAY {
-        session.retry_audio();
+        session.retry_audio_for(cx, &info);
     }
     if id == ids::DELETE && crate::viewer::puppet_tool::delete_selected(cx, session) {
         return true;
@@ -3798,6 +3842,8 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
                     crate::ae_panels::info::expressions_note(false, clip.len()),
                 ));
                 s.set_expression_clipboard(clip);
+            } else {
+                why::say(cx, id, why::NO_EXPRESSION);
             }
         }
         ids::LIFT_WORK_AREA | ids::EXTRACT_WORK_AREA => {
@@ -3833,10 +3879,15 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
                         before: query::comp_layers(stage, &info.path),
                     });
                 }
+            } else {
+                why::say(cx, id, why::WORK_AREA_EMPTY);
             }
         }
         ids::SET_KEYFRAME => {
             let (remove, targets) = set_keyframe_targets(stage, &s.selected_props, now);
+            if targets.is_empty() {
+                why::say(cx, id, why::NOT_ANIMATED);
+            }
             if remove {
                 let keys: Vec<KeyRef> = targets
                     .iter()
@@ -4396,6 +4447,8 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
                 && a.time != b.time
             {
                 cx.invoke_with("key.exponential_scale", json!({"keys": [a, b]}));
+            } else {
+                why::say(cx, id, why::SCALE_KEYS);
             }
         }
         // In the selection order, as AE sequences them.
@@ -4415,6 +4468,7 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
                 .cloned()
                 .collect();
             if texts.is_empty() {
+                why::say(cx, id, why::NO_TEXT);
                 return true;
             }
             match id {
@@ -4434,6 +4488,9 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
                         })
                         .filter(|(_, tags): &(PrimPath, Vec<String>)| !tags.is_empty())
                         .collect();
+                    if jobs.is_empty() {
+                        why::say(cx, id, why::NO_AXES);
+                    }
                     for (layer, axes) in jobs {
                         cx.invoke_with(
                             "text.animate",
@@ -4465,6 +4522,8 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
                             "text.add_selector",
                             json!({ "animator": a, "selector": kind }),
                         );
+                    } else {
+                        why::say(cx, id, why::NO_ANIMATOR);
                     }
                 }
                 _ => cx.invoke_with("text.remove_animators", json!({ "layers": texts })),
@@ -4524,6 +4583,8 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
             let layers = marker_source_layers(stage, &layers);
             if !layers.is_empty() {
                 cx.invoke_with("marker.update_from_source", json!({ "layers": layers }));
+            } else {
+                why::say(cx, id, why::NO_SOURCE_MARKERS);
             }
         }
         ids::LOCK_MARKERS if !layers.is_empty() => {
@@ -4538,7 +4599,9 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
                 ids::CREATE_OUTRO => (now, info.duration),
                 _ => (info.work_area.start, info.work_area.end),
             };
-            if end > start && !bae_motion::markers::markers_locked(stage, &info.path) {
+            if bae_motion::markers::markers_locked(stage, &info.path) {
+                why::say(cx, id, why::MARKERS_LOCKED);
+            } else if end > start {
                 cx.invoke_with(
                     "marker.add",
                     json!({"owner": info.path, "time": start, "duration": end - start, "protected_region": true}),
@@ -4554,6 +4617,8 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
                 .collect();
             if !all.is_empty() {
                 cx.invoke_with("marker.delete", json!({ "markers": all }));
+            } else {
+                why::say(cx, id, why::NO_MARKERS);
             }
         }
         ids::REVERSE_KEYS if keys.len() > 1 => {
@@ -4944,6 +5009,7 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
             .filter(|l| crate::timeline::has_switch(stage, l, attr))
             .collect();
             if targets.is_empty() {
+                why::say(cx, id, why::NO_SWITCH);
                 return true;
             }
             // AE: on for all unless every one is on already.
@@ -5015,6 +5081,8 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
                         cx.invoke_with("layer.freeze_on_last_frame", json!({ "layers": timed }));
                     }
                 }
+            } else {
+                why::say(cx, id, why::NO_TIME);
             }
         }
         ids::TRANSFORM_DIALOG => {
@@ -5054,6 +5122,8 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
             let targets = frame_blending_targets(stage, &layers);
             if !targets.is_empty() {
                 set_layer_switch(cx, targets, "frame_blending", bae_model::Value::Enum(mode));
+            } else {
+                why::say(cx, id, why::NO_BLENDING);
             }
         }
         ids::QUALITY => {
@@ -5241,6 +5311,8 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
             }
             if !items.is_empty() {
                 cx.invoke_with("attr.set_expressions", json!({"items": items}));
+            } else {
+                why::say(cx, id, why::NO_EXPRESSION);
             }
         }
         ids::REVEAL_EXPRESSION_ERRORS => {
@@ -5260,6 +5332,9 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
                     Some((_, props)) => props.push(prop),
                     None => by_layer.push((l, vec![prop])),
                 }
+            }
+            if by_layer.is_empty() {
+                why::say(cx, id, why::NO_ERRORS);
             }
             for (l, props) in by_layer {
                 s.reveal.insert(l, Reveal::Props(props));
@@ -5299,6 +5374,8 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
             // All the properties in one undo step (AE).
             if !items.is_empty() {
                 cx.invoke_with("attr.bake_expression", json!({ "items": items }));
+            } else {
+                why::say(cx, id, why::NO_EXPRESSION);
             }
         }
         // Expressions copied with Copy Expression Only or as property links:

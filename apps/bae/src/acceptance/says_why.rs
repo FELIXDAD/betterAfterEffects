@@ -148,3 +148,79 @@ fn the_same_thing_is_said_once() {
     status.notice_at = gone;
     assert!(status.say("Select keyframes first.".into()));
 }
+
+/// What is selected is not of the kind a command works on.
+#[test]
+fn what_does_not_suit_the_selection_is_said() {
+    let mut h = gui();
+    comp_with(
+        &mut h,
+        &[
+            "motion.layer.new.solid",
+            "shape:rect",
+            "motion.layer.new.text",
+        ],
+    );
+    let [text, shape, solid]: [PrimPath; 3] = h.state().layers().try_into().unwrap();
+    let revision = h.state().stage().revision();
+    let no_time =
+        "This layer has no time to remap. Only video, audio, image sequences and pre-comps have.";
+    let on_solid = [
+        ("motion.layer.enable_time_remapping", no_time),
+        ("motion.layer.freeze_frame", no_time),
+        (
+            "motion.layer.frame_blending",
+            "Frame blending works on video, image sequences and pre-comps only.",
+        ),
+        (
+            "motion.layer.text_orientation",
+            "Select a text layer first.",
+        ),
+        ("motion.anim.animate_text", "Select a text layer first."),
+        (
+            "motion.comp.crop_comp_to_region_of_interest",
+            "Draw a region of interest first.",
+        ),
+        (
+            "motion.layer.set_focus_distance_to_layer",
+            "Select one camera and one other layer first.",
+        ),
+        ("motion.layer.create_orbit_null", "Select a camera first."),
+        (
+            "motion.layer.camera_settings",
+            "The composition has no camera.",
+        ),
+        (
+            "motion.layer.remove_mask",
+            "The selected layers have no masks.",
+        ),
+        ("motion.anim.track_mask", "Select a mask first."),
+        (
+            "motion.layer.delete_all_markers",
+            "The selected layers have no markers.",
+        ),
+        (
+            "motion.layer.enable_expressions",
+            "The selection has no expression.",
+        ),
+        (
+            "motion.layer.reveal_expression_errors",
+            "No expression has an error.",
+        ),
+        (
+            "motion.file.replace_footage_file",
+            "Select footage in the Project panel first.",
+        ),
+    ];
+    for (id, why) in on_solid {
+        select(&h, std::slice::from_ref(&solid));
+        assert_eq!(plain(&mut h, id), why, "{id}");
+    }
+    select(&h, std::slice::from_ref(&text));
+    let no_animator = plain(&mut h, "motion.anim.add_text_selector");
+    assert_eq!(no_animator, "The text has no animator yet.");
+    select(&h, &[shape]);
+    let no_shapes = plain(&mut h, "motion.layer.group_shapes");
+    assert_eq!(no_shapes, "Select shapes in the layer's contents first.");
+    assert_eq!(h.state().stage().revision(), revision);
+}

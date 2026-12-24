@@ -2361,6 +2361,11 @@ pub(crate) fn run_worker(
             break;
         };
         let mut log = RenderLog::new(&job);
+        if let Some(error) = &log.failed {
+            // (The panel shows it; it renders all the same.)
+            let text = tr(crate::why::NO_LOG).replace("{error}", error);
+            queue.lock().error = Some(text);
+        }
         // The error as reported, for the render log when the status words it
         // differently (#302).
         let mut cause = None;
