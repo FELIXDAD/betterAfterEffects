@@ -39,7 +39,11 @@
    - 变更块：`ChangeStore::drop_parsed_some`，把 `Both` 换成 `Bytes`，和 `rollback_arena_in` 里已有的做法相同；每个作者的最后一块不放，下一个变更要接在它后面。
    - 容器：`InnerStore::drop_encoded_some`，只放已编码、之后没改过的 map；树、列表不放（解码一次很贵，数量又少）。`store` 本来就允许缺 kv 里有的条目（已解码值的缓存会淘汰），所以照它的规矩设 `evicted_since_full_load`。
 
+11. 从头到尾读一遍存着的 map（`src/stored.rs`，以及 `src/loro.rs` 的 `LoroDoc::stored_containers`、`src/state/value_decode.rs` 的 `visit_map`、`src/utils/kv_wrapper.rs` 的 `scan_in_steps`、`size`、两层 store 里的 `all_stored`，只加了函数）。`stored_containers` 给出 kv 存储这一刻的一份（共用字节，不复制内容），前提是所有容器都已经编码在里面：刚从快照读入的文档就是这样；有还没编码的改动、有未提交的操作、或者是裁过历史的文档，返回 `None`。`stored::read_map` 直接在字节上读一个 map：它在谁里面（名字里的各级键）、每个键的文字、哪些子 map 还在。里面有列表、别的容器，或者字节读不懂，就报错，由调用的人改用原来的办法。不改文档，也不在文档里留下解码后的东西。
+
 ## 为什么
+
+第 11 条：打开工程时要读出每个对象，一个对象在 Loro 里是七八个 map（它自己、属性表、每个属性一个、每个属性的关键帧一个）。原来一个一个按长名字去找，每次都要拼出、登记各级容器的名字，解码后的内容还留在文档里。（前后的时间和内存见 `crates/bae-model/src/sublayer/stored.rs` 和加进来的 PR。）
 
 第 9 条：打开工程后第一次合并别人和自己同时做的修改，要把全部历史读一遍，建出每个属性由谁写、树的操作按什么顺序的表，界面停一下：1000 层的工程 15 毫秒，建好以后 2 毫秒，工程越大停得越久。有别人打开同一个工程时就在后台先建好（`Sublayer::merge_ahead`）。
 

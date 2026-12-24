@@ -84,6 +84,7 @@ pub mod estimated_size;
 pub(crate) mod history_cache;
 pub(crate) mod macros;
 pub(crate) mod state;
+pub mod stored;
 pub mod undo;
 pub(crate) mod value;
 
