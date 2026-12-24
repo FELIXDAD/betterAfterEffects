@@ -644,6 +644,7 @@ impl AnimEvaluator {
     ) -> Result<RenderLayer, RenderError> {
         let guide_ok = !l.switches.guide || (depth == 0 && self.purpose == RenderPurpose::Preview);
         let mut out = RenderLayer::new(l.path.clone(), LayerContent::None);
+        out.pace = l.pace;
         // The render queue renders at Best Settings (every layer, nested
         // ones too, at Best); the Quality switches only change previews.
         // Advanced 3D extrudes 3D text and shape layers.

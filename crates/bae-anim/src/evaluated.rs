@@ -20,9 +20,24 @@ use serde::Serialize;
 use crate::time::{LayerTiming, MotionBlur};
 use crate::transform::Transform;
 
+/// How what a layer or a comp draws goes along with time, as far as that is sure. For
+/// deciding what of it is worth keeping from frame to frame, not what it looks like.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Pace {
+    /// The same picture at every time.
+    Still,
+    /// Another picture in every frame: a film, and what has one in it.
+    Playing,
+    #[default]
+    Unknown,
+}
+
 /// One comp evaluated at one time.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct EvaluatedComp {
+    /// Of all it shows.
+    #[serde(skip)]
+    pub pace: Pace,
     pub path: PrimPath,
     /// The comp time that was evaluated.
     pub time: Time,
@@ -75,6 +90,10 @@ impl EvaluatedComp {
 /// One layer at one time.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct EvaluatedLayer {
+    /// Of its source, masks, effects, styles, contents and text; not of where it is and how
+    /// strongly it shows.
+    #[serde(skip)]
+    pub pace: Pace,
     pub path: PrimPath,
     /// Display name (`name` attribute, falling back to the prim name).
     pub name: Arc<str>,

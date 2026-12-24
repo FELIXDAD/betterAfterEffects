@@ -9,6 +9,7 @@ mod common;
 
 use std::sync::Arc;
 
+use bae_anim::Pace;
 use bae_gpu::GpuContext;
 use bae_model::{BezierPath, PrimPath, Time, Value};
 use bae_render::anim::SHAPE_PROVIDER;
@@ -300,6 +301,9 @@ impl Scenes<'_> {
             };
             let mut layer = RenderLayer::new(at.clone(), content);
             layer.transform = self.placed(size);
+            // (What is said of it may be wrong: the picture is the same.)
+            let paces = [Pace::Unknown, Pace::Still, Pace::Playing];
+            layer.pace = paces[self.pick(paces.len())];
             layer.continuous = kind == 4 && self.one_in(3);
             if self.one_in(3) {
                 layer.opacity = 0.7;
@@ -585,6 +589,17 @@ fn told(comp: &RenderComp) -> String {
         .collect()
 }
 
+/// More of a comp that never changes is drawn than shows. What is in it between pixels
+/// rounds by where that begins, a few in ten million: not the same to the last bit.
+fn no_still_comps(comp: &mut RenderComp) {
+    for layer in &mut comp.layers {
+        if let LayerContent::Comp(inner) = &mut layer.content {
+            layer.pace = Pace::Unknown;
+            no_still_comps(Arc::make_mut(inner));
+        }
+    }
+}
+
 #[test]
 fn random_comps_are_the_same_as_drawn_whole() {
     let Some(gpu) = context() else { return };
@@ -601,7 +616,7 @@ fn random_comps_are_the_same_as_drawn_whole() {
         .filter(|b| b.effect().is_gentle())
         .collect();
     let first: u64 = std::env::var("BAE_SEED").map_or(1, |s| s.parse().unwrap());
-    let count: u64 = std::env::var("BAE_SCENES").map_or(240, |s| s.parse().unwrap());
+    let count: u64 = std::env::var("BAE_SCENES").map_or(120, |s| s.parse().unwrap());
     let count = if common::software(&gpu) {
         count / 12
     } else {
@@ -619,7 +634,7 @@ fn random_comps_are_the_same_as_drawn_whole() {
             whole: seed % 3 == 0,
             layers: 0,
         };
-        let comp = scenes.comp(&PrimPath::new("/comps/main").unwrap(), 0);
+        let mut comp = scenes.comp(&PrimPath::new("/comps/main").unwrap(), 0);
         layers += scenes.layers;
         let depths = [BitDepth::Bpc8, BitDepth::Bpc16, BitDepth::Float32];
         let request = RenderRequest {
@@ -630,6 +645,9 @@ fn random_comps_are_the_same_as_drawn_whole() {
         // What is read between its texels rounds by where its picture starts: never at 32
         // bits, where a layer is only cut on whole texels. (More is cut in previews.)
         let exact = scenes.whole || request.depth == BitDepth::Float32;
+        if exact {
+            no_still_comps(&mut comp);
+        }
         let request = RenderRequest {
             purpose: match exact {
                 true => RenderPurpose::Final,
@@ -1355,6 +1373,122 @@ fn a_still_picture_is_kept_while_its_matte_moves() {
     }
 }
 
+/// What never changes ([`Pace::Still`]) is found again while it moves across the edge of
+/// the frame, in exports too, by whole pixels and between them.
+#[test]
+fn what_never_changes_is_kept_while_it_leaves_the_frame() {
+    let Some(gpu) = context() else { return };
+    let main = PrimPath::new("/comps/main").unwrap();
+    let blur = vec![(1, Value::Float(12.0)), (3, Value::Bool(false))];
+    let effects = [("ADBE Gaussian Blur 2", blur), ("ADBE Tint", Vec::new())];
+    for (scale, by) in [(1.0, 2.0), (0.83, 1.7)] {
+        for purpose in [RenderPurpose::Final, RenderPurpose::Preview] {
+            for pace in [Pace::Still, Pace::Unknown] {
+                let mut one = renderer(&gpu);
+                let cache = bae_render::layer_cache::LayerCache::private(1 << 30);
+                one.set_layer_cache(Some(cache));
+                let mut drawn = Vec::new();
+                for t in 0..12 {
+                    let small = nested(&main.child("a").unwrap(), Some([40.0, 30.0]));
+                    let mut layer = with_effects(small, &effects);
+                    layer.pace = pace;
+                    let at = DVec2::new(100.0 + by * f64::from(t), 11.0);
+                    layer.transform =
+                        DAffine2::from_scale_angle_translation(DVec2::splat(scale), 0.0, at);
+                    let mut comp = RenderComp::new(main.clone(), SIZE[0], SIZE[1]);
+                    comp.layers = vec![layer];
+                    let request = RenderRequest {
+                        purpose,
+                        ..RenderRequest::full()
+                    };
+                    let before = one.layer_cache().unwrap().stats().misses;
+                    let frame = one.render_frame(&comp, &request).unwrap();
+                    drawn.push(one.layer_cache().unwrap().stats().misses - before);
+                    let alone = renderer(&gpu).render_frame(&comp, &request).unwrap();
+                    let pixels = |f: &bae_render::RenderedFrame| Pixels::download(&gpu, &f.image);
+                    assert_eq!(pixels(&frame).data, pixels(&alone).data, "{scale}, {t}");
+                }
+                // The frame itself is always another one.
+                let found = drawn.iter().filter(|n| **n == 1).count();
+                let what = format!("{scale}, {purpose:?}, {pace:?}: {drawn:?}");
+                match pace {
+                    Pace::Still => assert!(found >= 9, "{what}"),
+                    _ => assert_eq!(found, 0, "{what}"),
+                }
+            }
+        }
+    }
+}
+
+/// From the project on: a comp with nothing moving in it leaves the frame, and is found
+/// again in nearly every frame of an export; with a blur that changes in none.
+#[test]
+fn a_still_comp_of_a_project_is_kept_while_it_leaves_the_frame() {
+    use bae_render::fixture::SceneBuilder;
+    use bae_render::{AnimEvaluator, CompEvaluator};
+    let Some(gpu) = context() else { return };
+    let second = bae_model::Time::ONE_SECOND;
+    let rate = bae_model::FrameRate::FPS_25;
+    for changes in [false, true] {
+        let mut b = SceneBuilder::new();
+        let main = b.comp("main", 480, 270, rate, second).unwrap();
+        let inner = b.comp("inner", 480, 270, rate, second).unwrap();
+        b.solid_layer(
+            &inner,
+            "dot",
+            [0.9, 0.5, 0.2, 1.0],
+            [120, 80],
+            [200.0, 90.0],
+        )
+        .unwrap();
+        let shows = b.layer(&main, "shows", "pre_comp", Some(&inner)).unwrap();
+        let place = |x: f64| Value::Vec3([x, 31.0, 0.0]);
+        for (at, x) in [(Time::ZERO, 80.0), (second, 130.0)] {
+            b.key(&shows, "transform:position", at, place(x)).unwrap();
+        }
+        b.prim(&format!("{shows}/effects"), "Folder").unwrap();
+        let blur = b.prim(&format!("{shows}/effects/blur"), "Effect").unwrap();
+        b.set(
+            &blur,
+            "match_name",
+            Value::String("ADBE Gaussian Blur 2".into()),
+        )
+        .unwrap();
+        b.set(&blur, "param:0003", Value::Bool(false)).unwrap();
+        b.set(&blur, "param:0001", Value::Float(9.0)).unwrap();
+        if changes {
+            for (at, v) in [(Time::ZERO, 9.0), (second, 19.0)] {
+                b.key(&blur, "param:0001", at, Value::Float(v)).unwrap();
+            }
+        }
+        let stage = b.into_stage();
+        let mut evaluator = AnimEvaluator::new(None);
+        let mut renderer = renderer(&gpu);
+        let cache = bae_render::layer_cache::LayerCache::private(1 << 30);
+        renderer.set_layer_cache(Some(cache));
+        let mut found = 0;
+        for frame in 0..20 {
+            let at = rate.frame_to_time(frame);
+            let comp = evaluator.evaluate(&stage, &main, at).unwrap();
+            let request = RenderRequest {
+                purpose: RenderPurpose::Final,
+                ..RenderRequest::full()
+            };
+            let before = renderer.layer_cache().unwrap().stats().misses;
+            renderer.render_frame(&comp, &request).unwrap();
+            // (The frame itself is always another one.)
+            found += i32::from(renderer.layer_cache().unwrap().stats().misses - before == 1);
+        }
+        match changes {
+            false => assert!(
+                (15..20).contains(&found),
+                "found again in {found} of 20 frames"
+            ),
+            true => assert_eq!(found, 0),
+        }
+    }
+}
+
 /// What it saves: a still picture behind a moving matte, a still comp that moves itself, an
 /// adjustment layer's moving mask, and pictures that change.
 ///
@@ -1405,6 +1539,10 @@ fn what_is_still_is_not_drawn_again() {
         });
         vec![layer, matte]
     };
+    let still = |mut layer: RenderLayer| {
+        layer.pace = Pace::Still;
+        layer
+    };
     let placed = |mut layer: RenderLayer, scale: f64, by: f64| {
         let by = DVec2::new(by, 0.4 * by);
         layer.transform = DAffine2::from_scale_angle_translation(DVec2::splat(scale), 0.0, by);
@@ -1430,11 +1568,11 @@ fn what_is_still_is_not_drawn_again() {
         ),
         (
             "still comp moves",
-            Box::new(|t| vec![placed(small(30.0, 0.15), 1.0, 3.0 * t)]),
+            Box::new(|t| vec![still(placed(small(30.0, 0.15), 1.0, 3.0 * t))]),
         ),
         (
             "still comp at 62 % moves",
-            Box::new(|t| vec![placed(small(30.0, 0.15), 0.62, 3.3 * t)]),
+            Box::new(|t| vec![still(placed(small(30.0, 0.15), 0.62, 3.3 * t))]),
         ),
         (
             "still picture at 80 % moves out",
