@@ -101,14 +101,26 @@ class Input(C.Structure):
 SHIFT, CTRL, INSERT, ENTER, ESC = 0x10, 0x11, 0x2D, 0x0D, 0x1B
 
 
+def key(vk, up=False):
+    extended = 1 if vk == INSERT else 0
+    one = Input(1, Key(vk, U.MapVirtualKeyW(vk, 0), (2 if up else 0) | extended, 0, 0))
+    assert U.SendInput(1, C.byref(one), C.sizeof(one)) == 1, C.get_last_error()
+
+
 def press(*keys):
     """All down one after the other, and up again."""
-    for flags, order in ((0, keys), (2, keys[::-1])):
+    for up, order in ((False, keys), (True, keys[::-1])):
         for vk in order:
-            extended = 1 if vk == INSERT else 0
-            one = Input(1, Key(vk, U.MapVirtualKeyW(vk, 0), flags | extended, 0, 0))
-            assert U.SendInput(1, C.byref(one), C.sizeof(one)) == 1, C.get_last_error()
+            key(vk, up)
             time.sleep(0.03)
+
+
+def tap(at):
+    """A click, and on at once."""
+    U.SetCursorPos(int(at[0]), int(at[1]))
+    time.sleep(0.05)
+    U.mouse_event(2, 0, 0, 0, 0)
+    U.mouse_event(4, 0, 0, 0, 0)
 
 
 def click(x, y, times=1):
