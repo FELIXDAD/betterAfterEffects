@@ -7,12 +7,15 @@
 //! [`PixelFormat::Rgba16Float`] for EXR). Callers cache decoded frames with
 //! [`FrameCache`](crate::FrameCache).
 
+use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Cursor, Read, Seek};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use half::f16;
+use parking_lot::Mutex;
 
 mod dpx;
 pub(crate) mod finite;
@@ -368,7 +371,106 @@ fn png_color(info: &png::Info<'_>) -> ColorInfo {
 }
 
 fn decode_png(path: &Path) -> Result<Decoded, MediaError> {
+    if let Some(written) = written(path) {
+        return Ok(written);
+    }
     decode_png_from(open_file(path)?, path)
+}
+
+/// A PNG that BAE wrote a moment ago, and its pixels.
+#[expect(
+    clippy::rc_buffer,
+    reason = "a frame has its pixels in a Vec, and this is one"
+)]
+struct Written {
+    source: u64,
+    size: [u32; 2],
+    pixels: Arc<Vec<u8>>,
+    until: Instant,
+}
+
+/// The oldest first.
+struct AllWritten {
+    pictures: VecDeque<Written>,
+    /// The thread is there that forgets them.
+    forgetting: bool,
+}
+
+static WRITTEN: Mutex<AllWritten> = Mutex::new(AllWritten {
+    pictures: VecDeque::new(),
+    forgetting: false,
+});
+
+/// How long they are kept: a picture is on the screen long before.
+const KEPT: Duration = Duration::from_secs(10);
+
+/// How many bytes of them, at most: the older ones are decoded from their files then.
+const MOST: usize = 512 << 20;
+
+/// BAE just wrote the PNG at `path`, and `pixels` (straight RGBA) are what is in it: for some
+/// seconds, whoever shows it gets them from here and does not decode the file.
+pub fn just_written(path: &Path, size: [u32; 2], pixels: Arc<Vec<u8>>) {
+    keep(Written {
+        source: crate::cache::source_id_for(path),
+        size,
+        pixels,
+        until: Instant::now() + KEPT,
+    });
+}
+
+fn keep(written: Written) {
+    let mut old = Vec::new();
+    let mut all = WRITTEN.lock();
+    all.pictures.push_back(written);
+    let mut bytes: usize = all.pictures.iter().map(|w| w.pixels.len()).sum();
+    while bytes > MOST
+        && let Some(first) = all.pictures.pop_front()
+    {
+        bytes -= first.pixels.len();
+        old.push(first);
+    }
+    if !std::mem::replace(&mut all.forgetting, true) {
+        let thread = std::thread::Builder::new().name("forget pictures".into());
+        if thread.spawn(forget).is_err() {
+            old.extend(all.pictures.drain(..));
+            all.forgetting = false;
+        }
+    }
+    // (Giving memory back takes Windows a while.)
+    drop(all);
+    drop(old);
+}
+
+/// Forgets each when its time is over; ends with the last.
+fn forget() {
+    loop {
+        let mut all = WRITTEN.lock();
+        let now = Instant::now();
+        let over = all.pictures.iter().take_while(|w| w.until <= now).count();
+        let old: Vec<_> = all.pictures.drain(..over).collect();
+        let next = all.pictures.front().map(|w| w.until);
+        all.forgetting = next.is_some();
+        drop(all);
+        drop(old);
+        let Some(next) = next else { return };
+        std::thread::sleep(next.saturating_duration_since(Instant::now()));
+    }
+}
+
+/// The pixels of the PNG at `path`, if it is as [`just_written`].
+fn written(path: &Path) -> Option<Decoded> {
+    // (Nearly always there are none, and the file is not looked at.)
+    if WRITTEN.lock().pictures.is_empty() {
+        return None;
+    }
+    let source = crate::cache::source_id_for(path);
+    let (size, pixels) = {
+        let all = WRITTEN.lock();
+        let found = all.pictures.iter().find(|w| w.source == source)?;
+        (found.size, found.pixels.clone())
+    };
+    let pixels = Arc::unwrap_or_clone(pixels);
+    Some((size[0], size[1], PixelFormat::Rgba8, pixels))
 }
 
 /// Decodes one PNG (a file, or a QuickTime `png ` sample of `path`) to RGBA,
@@ -1085,4 +1187,37 @@ pub(crate) fn formats() -> Vec<Arc<dyn MediaFormat>> {
         Arc::new(ExrFormat),
         Arc::new(HdrFormat),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One thread forgets all pictures, each at its time, and ends; more than fit are not kept.
+    #[test]
+    fn pictures_just_written_are_forgotten() {
+        let one = |source, ms, bytes| Written {
+            source,
+            size: [1, 1],
+            pixels: Arc::new(vec![0; bytes]),
+            until: Instant::now() + Duration::from_millis(ms),
+        };
+        let kept = || {
+            let all = WRITTEN.lock();
+            let sources = all.pictures.iter().map(|w| w.source).collect::<Vec<_>>();
+            (sources, all.forgetting)
+        };
+        (1..=300).for_each(|source| keep(one(source, 200, 4)));
+        keep(one(301, 1500, 4));
+        assert_eq!(kept().0.len(), 301);
+        std::thread::sleep(Duration::from_millis(700));
+        assert_eq!(kept(), (vec![301], true));
+        std::thread::sleep(Duration::from_millis(1500));
+        assert_eq!(kept(), (vec![], false));
+        keep(one(1, 60_000, MOST / 2));
+        keep(one(2, 60_000, MOST / 2));
+        keep(one(3, 0, 1));
+        assert_eq!(kept().0[0], 2);
+        WRITTEN.lock().pictures.clear();
+    }
 }
