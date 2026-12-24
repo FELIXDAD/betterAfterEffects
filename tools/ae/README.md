@@ -43,7 +43,13 @@ tools/ae/aectl stop                       # 不保存关闭工程并结束 AE
 
 ## 已知问题
 
-- **这台 Mac 上 aerender 用不了**（2026-11-20，AE 26.2.1）：独立启动的 `aerender` → `aerendercore` 卡在 Adobe 授权库的初始化里（主线程停在 `aelicensing::DoSetup → licensingglue::LicenseSetup → … → adobe::ngl::internal::DataStorageFs::GetInstance → std::mutex::lock`），CPU 占用为 0，一直不出帧。这是本机授权环境的问题。**不要去改任何授权相关的文件或设置。** 绕开的办法：在已经运行的 AE 里用渲染队列渲染（`app.project.renderQueue.render()`，通过 `aectl run`），示例见 `docs/test-reports/m4/scripts/ae_time.jsx`。用 `sample <aerendercore 的 pid>` 可以确认是不是这种情况，确认后用 `kill -9` 结束 aerender 和 aerendercore。
+- **aerender 又能用了，但要当心**（2026-12-24，AE 26.2.1，macOS 27；2026-11-20 时它卡在 Adobe 授权库里，所以那时改在运行着的 AE 里用渲染队列渲染，见 `docs/test-reports/m4/scripts/ae_time.jsx`）：
+  - 又卡在授权库里时，**不要去改任何授权相关的文件或设置**，用上面渲染队列的办法。
+  - 一打开 **H.264** 素材就卡住：CPU 一直满，停在 MainConcept 的 AVC 解码器里，几分钟也不出帧。文件是谁编的都一样（ffmpeg 的 x264 也是）。用 ProRes。
+  - 卡住时要自己结束：`aerender` 先结束，它带起来的 `aerendercore` 可能还在，两个都要 `kill -9`。只结束自己起的。
+  - 中文版的模板名是中文的，带 Alpha 的 TIFF 那个末尾有一个空格：`-RStemplate "最佳设置" -OMtemplate "带有 Alpha 的 TIFF 序列 "`。
+  - 它每秒才看一次渲染有没有完，计时要看最后一个文件的写入时间，不要看它什么时候退出。
+  - 它会读写 AE 的磁盘缓存，渲染设置选“只读”也一样：同一个工程第二次快几倍。计时用 `tools/ae-compare` 里的办法，每次换一份数值差一点点的 `.aep`。
 - **计时前要清 AE 的缓存**：AE 会复用内存和磁盘缓存里已经渲好的帧，同一个合成第二次渲染会明显变快。测速时每次先 `app.purge(PurgeTarget.ALL_CACHES)`。
 - **ExtendScript 里不要把 Error 对象直接和字符串拼接**：`"x" + e` 在 AE 里会再抛一个"Object of type Error found where a Number, Array, or Property is needed"，用 `e.message`。
 - **AE 的输出模块格式在脚本里是只读的**，本机也没有 PNG 输出模板（只有 `TIFF Sequence with Alpha` 等），要 PNG 只能用 `comp.saveFrameToPng`，而且它返回时文件还没写完，要用新的 `File` 对象轮询 `exists` 和 `length`。
@@ -129,19 +135,21 @@ AE 停在某个文件上时，报告里写的是那个文件；先单独跑一�
 ### 让 AE 画出来，和 BAE 比（aep_pictures）
 
 ```sh
-tools/ae/aep_pictures            # 每种图层画一帧，编译完约一分钟
+tools/ae/aep_pictures --aerender # 每种图层画一帧，编译完约一分钟；用 aerender 画，不碰开着的 AE
+tools/ae/aep_pictures            # 同样的，用 AE 的窗口画
 tools/ae/aep_pictures --all      # 同时列出每个合成差多少
 tools/ae/aep_pictures --again    # 不重新做工程，只让 AE 再画一遍上次的文件
 tools/ae/aep_pictures --compare  # 不用 AE，只比较上次的两组图
+tools/ae/aep_pictures --aerender --only 3d --all   # 只看三维的那个工程（工程照样都做）
 ```
 
 读回的数值全对，不等于画得出来：0.2.0 的形状图层在 AE 里读回来样样都对，画面是空的（#1761）。改了 `.aep` 的写法、加了新的图层类型或者新建图层的做法之后跑它。它做三件事：
 
-1. 编译并运行 `apps/bae/src/acceptance/ae_pictures.rs` 里的测试：用 BAE 的命令给每种图层各建一个合成（纯色、形状、文字、素材、预合成，各带蒙版、图层样式、效果、3D、缩放、关键帧；空对象、调整、摄像机、灯光、3D 网格、灯光照着的 3D 网格、遮罩、折叠的预合成），每种得到形状图层的做法也各一个（钢笔、菜单、复制、拆分、从文字、从矢量图层、脚本、预合成）。新工程做一遍，从 AE 来的工程里再做一遍，都存成 `.aep`，并留下 BAE 画的图。另有一个设了工作空间的工程（`managed.aep`），里面只有素材，看颜色换算得对不对。最后把新工程里几种图层的内容换掉再存一份（`z_changed.aep`）：AE 刚画过这些图层，要画出新内容，不能拿缓存里的旧画面。这个测试平时也跑：不用 AE，只查存了再打开画面变没变。
-2. AE 打开这两个文件，把这些合成一个一个画成 PNG（`saveFrameToPng`）。
+1. 编译并运行 `apps/bae/src/acceptance/ae_pictures.rs` 里的测试：用 BAE 的命令给每种图层各建一个合成（纯色、形状、文字、素材、预合成，各带蒙版、图层样式、效果、3D、缩放、关键帧；空对象、调整、摄像机、灯光、3D 网格、灯光照着的 3D 网格、遮罩、折叠的预合成），每种得到形状图层的做法也各一个（钢笔、菜单、复制、拆分、从文字、从矢量图层、脚本、预合成）。新工程做一遍，从 AE 来的工程里再做一遍，都存成 `.aep`，并留下 BAE 画的图。另有一个设了工作空间的工程（`managed.aep`），里面只有素材，看颜色换算得对不对。最后把新工程里几种图层的内容换掉再存一份（`z_changed.aep`）：AE 刚画过这些图层，要画出新内容，不能拿缓存里的旧画面。`in_3d.aep` 是三维的（`scenes_3d.js`，41 个合成）：摄像机、灯光、材质、阴影、景深、父子关系、三维预合成。摄像机和灯光朝向丢了（#2059）只有这样比画面才看得出来，读回来的数值和 BAE 自己再打开都是对的。这个测试平时也跑：不用 AE，只查存了再打开画面变没变。
+2. AE 打开这些文件，把这些合成一个一个画成 PNG（`saveFrameToPng`）。`--aerender` 时，每个工程里有一个合成 `frames`，每个合成占一帧，一次渲完；只结束自己启动的进程。AE 画过的图按文件内容存在 `~/Library/Caches/bae-aep-pictures`：工程文件一个字节没变，就用存着的，不再让 AE 画。
 3. 逐个比较。AE 一个像素都没画、画的是空图，或者和 BAE 明显不一样，就算错，退出码 1。比的是每 4×4 像素的平均值，边缘抗锯齿的细小差别不算。已经知道为什么不一样的，列在脚本的 `KNOWN` 里，写明原因，只要求 AE 画得出东西。现在有一个：表情符号 AE 用自带的字体，图案和系统的不一样。
 
-加新图层类型时，在那个测试的 `make` 里加一个合成就行。文件和图在 `target/aep-pictures`（`--out` 换地方）。AE 有人在用时停下，规则和 `aep_check` 一样。
+加新图层类型时，在那个测试的 `make` 里加一个合成就行，三维的加在 `scenes_3d.js`。发布前跑一次。文件和图在 `target/aep-pictures`（`--out` 换地方）。AE 有人在用时停下，规则和 `aep_check` 一样。
 
 ### AE 能不能另存（`--save-copy`）
 

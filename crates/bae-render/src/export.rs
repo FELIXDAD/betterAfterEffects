@@ -2585,6 +2585,14 @@ impl crate::graph::CompFrames for Ahead<'_> {
         self.inner.layer_curves(layer)
     }
 
+    fn comp_sound(
+        &self,
+        layer: &PrimPath,
+        known: Option<&Arc<crate::effect::CompSound>>,
+    ) -> Option<Arc<crate::effect::CompSound>> {
+        self.inner.comp_sound(layer, known)
+    }
+
     fn expressed(&mut self, layer: &PrimPath, attr: &str, time: Time) -> Option<bae_model::Value> {
         self.inner.expressed(layer, attr, time)
     }

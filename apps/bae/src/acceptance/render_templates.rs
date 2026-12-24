@@ -46,7 +46,7 @@ fn draft_and_lossless_alpha_render_a_half_size_transparent_animation_movie() {
     h.get_by_role_and_label(egui::accesskit::Role::Button, "Render")
         .click();
     settle(&mut h);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let deadline = std::time::Instant::now() + PATIENCE;
     while queue.lock().is_running() {
         assert!(std::time::Instant::now() < deadline, "render timed out");
         frame(&mut h);

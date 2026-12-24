@@ -100,7 +100,7 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 | `addBoxText(size[, text])` | 目前同 `addText` |
 | `addNull([duration])` | 空对象 |
 | `addShape()` | 形状图层 |
-| `addCamera(name)`、`addLight(name)` | 摄像机、灯光 |
+| `addCamera(name[, center])`、`addLight(name[, center])` | 摄像机、灯光。和 AE 26 一样，`center`（`[x, y]`）是目标点，位置在合成左上角（`[0, 0, -缩放]`，灯光是它的一半），通常接着设 `position`；不写 `center` 时放在合成中心前面 |
 | `add(item[, duration])` | 把合成（预合成）或素材加成图层 |
 | `byName(name)` | 按名称找图层 |
 

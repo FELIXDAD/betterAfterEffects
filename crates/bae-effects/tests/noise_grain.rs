@@ -1,6 +1,7 @@
 mod common;
+use bae_effects::Standalone;
 use bae_model::{ParamKind, Value};
-use bae_render::IRect;
+use bae_render::{EffectParams, GpuImage, IRect, RenderEffect};
 use common::*;
 
 #[test]
@@ -353,9 +354,248 @@ fn noise_variants_share_the_hls_phase_and_legacy_median() {
     }
 }
 
+/// The mean and spread, in 8-bit levels, of a channel of a part of a picture.
+fn moments(out: &Pixels, part: IRect, channel: usize) -> [f32; 2] {
+    let mut sums = [0f64; 2];
+    for y in part.y0..part.y1 {
+        for x in part.x0..part.x1 {
+            let v = f64::from(out.get(x, y)[channel]) * 255.;
+            sums = [sums[0] + v, sums[1] + v * v];
+        }
+    }
+    let count = f64::from((part.x1 - part.x0) * (part.y1 - part.y0));
+    let mean = sums[0] / count;
+    [
+        mean as f32,
+        (sums[1] / count - mean * mean).max(0.).sqrt() as f32,
+    ]
+}
+
+/// The points are other ones than AE's; how light they are on average, and how
+/// far apart, is the same.
+fn assert_moments(got: [f32; 2], ae: [f32; 2], what: &str) {
+    let off = [got[0] - ae[0], got[1] - ae[1]].map(f32::abs);
+    assert!(
+        off[0] < 2. + 0.02 * ae[1] && off[1] < 0.8 + 0.03 * ae[1],
+        "{what}: mean and spread {got:?}, AE {ae:?}"
+    );
+}
+
+#[test]
+fn noise_alpha_spreads_as_in_ae() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(320, 256);
+    // AE 26.2.1, 64 x 256 pixels of each of these opacities.
+    let opacities = [0., 32., 128., 224., 255.];
+    let input = Pixels::new(rect, |x, _| {
+        let a = opacities[(x / 64) as usize] / 255.;
+        [0.7 * a, 0.4 * a, 0.2 * a, a]
+    });
+    let draw = |name: &str, noise: i64, amount: f64, more: &[(u32, Value)]| {
+        let mut params = vec![(1, Value::Int(noise)), (2, Value::Float(amount))];
+        params.extend(more.iter().cloned());
+        run_depth(&gpu, F16, builtin(name), params, &input, rect, 1., false)
+    };
+    let ways = |alpha: i64, overflow: i64| [(3, Value::Int(alpha)), (4, Value::Int(overflow))];
+    let new = "ADBE Noise Alpha2";
+    // Noise, amount, original alpha, overflow: the mean and spread of each opacity.
+    type Case = (i64, f64, i64, i64, [[f32; 2]; 5]);
+    #[rustfmt::skip]
+    let cases: [Case; 15] = [
+        (1, 35., 1, 1, [[22.4, 28.8], [40.6, 40.2], [127.1, 51.1], [214., 40.3], [232.6, 28.9]]),
+        (1, 35., 2, 1, [[0., 0.], [31.4, 6.5], [127.3, 25.7], [216.4, 36.6], [232.6, 28.9]]),
+        (1, 35., 3, 1, [[0., 0.], [2.5, 3.4], [10.7, 14.1], [19.3, 25.1], [22.3, 28.7]]),
+        (1, 35., 4, 1, [[0., 0.], [31.4, 6.5], [127.3, 25.5], [223.5, 6.3], [255., 0.]]),
+        (1, 100., 1, 2, [[127.1, 73.8], [126.6, 73.9], [126.8, 74.4], [127.7, 74.], [127.7, 73.3]]),
+        (1, 100., 1, 3, [[127.9, 73.8], [127., 73.9], [128.1, 74.4], [126.6, 74.], [128., 73.3]]),
+        (1, 100., 2, 2, [[0., 0.], [31.3, 18.5], [127., 73.3], [141.1, 68.6], [127.7, 73.3]]),
+        (1, 100., 3, 2, [[0., 0.], [15., 9.3], [62.3, 37.], [111., 64.7], [126.8, 73.3]]),
+        (1, 35., 3, 3, [[0., 0.], [117.2, 122.5], [125.3, 107.1], [126.2, 92.1], [126.9, 87.6]]),
+        (1, 1000., 1, 2, [[128.7, 73.7], [128.3, 73.6], [127.6, 74.3], [127.1, 74.], [126.1, 73.8]]),
+        (1, 1000., 1, 3, [[127.8, 73.7], [126.9, 73.6], [127.1, 74.3], [126.5, 74.], [127.1, 73.8]]),
+        (2, 100., 1, 1, [[31.8, 50.9], [50.2, 58.5], [127.8, 72.3], [203.7, 59.6], [222.9, 51.]]),
+        (4, 100., 1, 1, [[54.5, 73.9], [72.2, 84.5], [128.3, 97.], [182.7, 84.6], [201., 73.8]]),
+        (4, 35., 4, 2, [[0., 0.], [31.6, 5.7], [127.7, 22.6], [223.4, 5.5], [255., 0.]]),
+        (5, 100., 1, 1, [[27.2, 43.3], [46.6, 52.6], [126.8, 64.7], [209.3, 51.7], [227.4, 43.4]]),
+    ];
+    for (noise, amount, alpha, overflow, ae) in cases {
+        let out = draw(new, noise, amount, &ways(alpha, overflow));
+        for (i, ae) in ae.into_iter().enumerate() {
+            let part = IRect::new(64 * i as i32, 0, 64 * i as i32 + 64, 256);
+            let what = format!(
+                "noise {noise} {amount} {alpha} {overflow}, {}",
+                opacities[i]
+            );
+            assert_moments(moments(&out, part, 3), ae, &what);
+        }
+    }
+
+    // The old effect's amount is a share of 1.
+    let old = draw("ADBE Noise Alpha", 1, 0.35, &ways(1, 1));
+    assert_eq!(old.data, draw(new, 1, 35., &ways(1, 1)).data);
+
+    // The control moves the animated noise bit by bit and starts over after the
+    // cycle; any other control is another picture of the random one.
+    let turned = |noise: i64, degrees: f64, cycle: bool| {
+        let more = [
+            (3, Value::Int(1)),
+            (5, Value::Float(degrees)),
+            (7, Value::Bool(cycle)),
+            (8, Value::Float(2.)),
+        ];
+        draw(new, noise, 35., &more)
+    };
+    let (start, small) = (turned(4, 30., true), 1. / 90. * 0.7 + 2e-3);
+    assert_close(&turned(4, 31., true), &start, rect, small, "one degree on");
+    assert_close(&turned(4, 750., true), &start, rect, 2e-3, "two turns on");
+    assert!(max_diff(&turned(4, 750., false), &start, rect).0 > 0.3);
+    assert!(max_diff(&turned(1, 31., false), &turned(1, 30., false), rect).0 > 0.5);
+}
+
+#[test]
+fn noise_hls_spreads_as_in_ae() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(512, 192);
+    // AE 26.2.1, 128 x 192 pixels of each of the first three of these colours.
+    let colors = [
+        [128., 128., 128.],
+        [200., 100., 50.],
+        [40., 120., 220.],
+        [30., 30., 30.],
+    ];
+    let input = Pixels::new(rect, |x, _| {
+        let [r, g, b] = colors[(x / 128) as usize].map(|v: f32| v / 255.);
+        [r, g, b, 1.]
+    });
+    let draw = |name: &str, params: Vec<(u32, Value)>, scale: f64| {
+        run_depth(&gpu, F16, builtin(name), params, &input, rect, scale, false)
+    };
+    let new = "ADBE Noise HLS2";
+    // Noise, the slider and its amount, the grain's size: each colour's means
+    // and spreads of red, green and blue.
+    type Case = (i64, u32, f64, f64, [[f32; 6]; 3]);
+    #[rustfmt::skip]
+    let cases: [Case; 10] = [
+        (1, 2, 35., 1., [[128., 128., 128., 0., 0., 0.], [173.1, 116.4, 86.7, 44.7, 65.7, 54.5], [78.9, 125.8, 184.2, 62., 79.9, 57.7]]),
+        (2, 2, 100., 1., [[128., 128., 128., 0., 0., 0.], [149.8, 119.5, 103.7, 62.5, 64.2, 63.3], [101.7, 126.8, 159., 75.6, 77.2, 75.5]]),
+        (1, 3, 35., 1., [[127., 127., 127., 41.8, 41.8, 41.8], [179.7, 106.1, 69.2, 45.3, 41.7, 42.8], [63.5, 122.1, 195.6, 46.7, 42.5, 43.9]]),
+        (2, 3, 35., 1., [[127.5, 127.5, 127.5, 24.3, 24.3, 24.3], [189.8, 102.9, 59.4, 27.2, 24.4, 25.3], [51.2, 120.9, 208., 28.1, 24.5, 25.3]]),
+        (3, 3, 35., 0.5, [[127., 127., 127., 22., 22., 22.], [190.1, 102.6, 58.8, 24.5, 21.8, 22.1], [50.9, 120.7, 208.2, 25.2, 22.3, 22.5]]),
+        (3, 3, 35., 1., [[126.9, 126.9, 126.9, 18.9, 18.9, 18.9], [191.7, 102.1, 57.2, 21.3, 18.6, 18.9], [48.7, 120.5, 210.3, 21.7, 19., 19.1]]),
+        (3, 3, 35., 2., [[126.8, 126.8, 126.8, 14.4, 14.4, 14.4], [193.9, 101.4, 55., 16.6, 14.3, 14.3], [46., 120.2, 213.1, 16.7, 14.3, 14.1]]),
+        (3, 3, 35., 4., [[126.6, 126.6, 126.6, 10.3, 10.3, 10.3], [196., 100.7, 52.9, 12., 9.9, 9.8], [43.4, 119.9, 215.6, 11.6, 9.8, 9.5]]),
+        (1, 4, 35., 1., [[136.6, 118.9, 118.9, 11.7, 12.1, 12.1], [199.7, 99.5, 49.2, 20.7, 6.9, 20.7], [39.7, 119.5, 219.4, 20.4, 2.3, 20.4]]),
+        (2, 4, 100., 1., [[140.9, 114.6, 114.6, 20.4, 20.7, 20.7], [198.3, 99.9, 50.7, 31.1, 10.4, 31.1], [42.5, 119.9, 216.7, 28.9, 3.2, 29.1]]),
+    ];
+    for (noise, slider, amount, size, ae) in cases {
+        let params = vec![
+            (1, Value::Int(noise)),
+            (slider, Value::Float(amount)),
+            (5, Value::Float(size)),
+        ];
+        let out = draw(new, params.clone(), 1.);
+        for (i, ae) in ae.into_iter().enumerate() {
+            let part = IRect::new(128 * i as i32, 0, 128 * i as i32 + 128, 192);
+            for channel in 0..3 {
+                let what = format!("noise {noise} {slider} {amount} {size}, {i} {channel}");
+                let ae = [ae[channel], ae[channel + 3]];
+                assert_moments(moments(&out, part, channel), ae, &what);
+            }
+        }
+        // The old effects' amounts are shares of 1.
+        for (old, new) in [
+            ("ADBE Noise HLS", new),
+            ("ADBE Noise HLS Auto", "ADBE Noise HLS Auto2"),
+        ] {
+            let mut share = params.clone();
+            share[1].1 = Value::Float(amount / 100.);
+            let new = draw(new, params.clone(), 1.);
+            assert_close(&draw(old, share, 1.), &new, rect, 1e-3, old);
+        }
+    }
+
+    // How alike neighbours 1 to 4 pixels apart are: a grain is as large in the
+    // picture whatever resolution it is drawn at.
+    let grain = |size: f64, scale: f64| {
+        let params = [
+            (1, Value::Int(3)),
+            (3, Value::Float(35.)),
+            (5, Value::Float(size)),
+        ];
+        let out = draw(new, params.to_vec(), scale);
+        let [mean, spread] = moments(&out, IRect::new(0, 0, 128, 192), 0).map(|v| v / 255.);
+        [1, 2, 3, 4].map(|away| {
+            let sum: f32 = (0..192)
+                .flat_map(|y| (0..128 - away).map(move |x| (x, y)))
+                .map(|(x, y)| (out.get(x, y)[0] - mean) * (out.get(x + away, y)[0] - mean))
+                .sum();
+            sum / (192 * (128 - away)) as f32 / (spread * spread)
+        })
+    };
+    for (size, scale, ae) in [
+        (1., 1., [0.669, 0.17, 0., 0.]),
+        (4., 1., [0.938, 0.802, 0.62, 0.433]),
+        (4., 0.25, [0.675, 0.17, 0., 0.]),
+    ] {
+        let got = grain(size, scale);
+        let near = got.iter().zip(ae).all(|(a, b)| (a - b).abs() < 0.08);
+        assert!(near, "{size} at {scale}: {got:?}, AE {ae:?}");
+    }
+}
+
 /// Without Clip Result Values the noise does not wrap around in 8 and 16 bpc
 /// (AE 26.2.1: the picture is the same as with it), that of the old Noise does;
 /// 32 bpc keeps what is past black and white.
+/// A blur before it makes the picture larger than the layer: the grain is as
+/// strong out there, and the same when only a part is drawn.
+#[test]
+fn grain_goes_on_where_a_blur_spreads() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(128, 512);
+    let image = Pixels::new(rect, |_, _| [0.5, 0.4, 0.3, 1.]).upload(&gpu, F16);
+    let blur = instance(
+        "ADBE Gaussian Blur 2",
+        vec![(1, Value::Float(60.)), (3, Value::Bool(false))],
+    );
+    let grain = instance(
+        "ADBE Noise HLS2",
+        vec![
+            (1, Value::Int(3)),
+            (3, Value::Float(35.)),
+            (5, Value::Float(4.)),
+        ],
+    );
+    let draw = |roi: IRect| {
+        let mut target = Standalone::new(gpu.clone(), F16);
+        let mut draw = |effect: &RenderEffect, input: &GpuImage, roi: IRect| {
+            let p = EffectParams {
+                layer_bounds: rect,
+                float: false,
+                ..EffectParams::new(effect)
+            };
+            builtin(&effect.effect)
+                .render(&mut target, &p, input, roi)
+                .unwrap()
+        };
+        let blurred = draw(&blur, &image, roi.inflate(8));
+        let out = draw(&grain, &blurred, roi);
+        target.finish().unwrap();
+        Pixels::download(&gpu, &out)
+    };
+    let whole = draw(rect.inflate(60));
+    let straight = Pixels::new(rect.inflate(60), |x, y| unpremultiply(whole.get(x, y)));
+    let inside = moments(&straight, IRect::new(56, 40, 72, 472), 0);
+    let outside = moments(&straight, IRect::new(136, 40, 152, 472), 0);
+    assert!(inside[1] > 8., "{inside:?}");
+    let apart = [0, 1].map(|i| (inside[i] - outside[i]).abs());
+    assert!(
+        apart[0] < 3. && apart[1] < 0.15 * inside[1],
+        "inside the layer {inside:?}, past its edge {outside:?}"
+    );
+    let part = IRect::new(120, 200, 160, 260);
+    assert_close(&draw(part), &whole, part, 1e-3, "a part");
+}
+
 #[test]
 fn noise_ends_at_black_and_white() {
     let Some(gpu) = context() else { return };

@@ -140,6 +140,9 @@ fn drawn_effects_have_the_bits_of_computed_ones() {
         let a = [1.0, 0.6, 0.0, grain][(x / 25 + y / 30) as usize % 4];
         [1.3 * u * a, v * a, (0.2 + 0.7 * grain) * a, a]
     });
+    // The virtual GPU of GitHub's Macs is up to a step of a half float off in a few
+    // pixels of the SkyBox effects.
+    let is_virtual = gpu.adapter_info().name.contains("Paravirtual");
     let (mut drawn, mut wrong) = (0, Vec::new());
     for format in [bae_gpu::wgpu::TextureFormat::Rgba16Float, F32] {
         let picture = picture.upload(&gpu, format);
@@ -174,7 +177,7 @@ fn drawn_effects_have_the_bits_of_computed_ones() {
                     .flat_map(|(a, b)| (0..4).map(move |k| (a[k] - b[k]).abs()))
                     .fold(0f32, f32::max);
                 let count = other.count();
-                if count > 0 {
+                if count > 0 && !(is_virtual && most < 1e-3) {
                     let name = &fx.info.match_name;
                     wrong.push(format!("{name} {format:?}: {count} pixels, {most:e}"));
                 }

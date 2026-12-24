@@ -93,6 +93,21 @@ struct Handle {
 }
 
 impl Curve {
+    /// What [`Self::new`] makes of `keyframes`, as far as it is needed at `t`: of the
+    /// keyframe before it, the one after it and those that rove between them. (A tracked
+    /// camera has hundreds.)
+    pub fn around(keyframes: &BTreeMap<Time, Keyframe>, kind: CurveKind, t: Time) -> Option<Curve> {
+        use std::ops::Bound::{Excluded, Unbounded};
+        let stays = |(at, k): (&Time, &Keyframe)| (!k.flags.roving).then_some(*at);
+        let first = keyframes.range(..=t).rev().find_map(stays);
+        let last = keyframes.range((Excluded(t), Unbounded)).find_map(stays);
+        let first = first.or(keyframes.keys().next().copied())?;
+        let last = last.or(keyframes.keys().next_back().copied())?;
+        let near = keyframes.range(first..=last);
+        let near = near.map(|(at, k)| (*at, k.clone())).collect();
+        Self::new(&near, kind)
+    }
+
     /// Compile keyframes. Returns `None` when there are none.
     ///
     /// `kind` only matters for `vec2`/`vec3` values; spatial curves need it to be
@@ -946,6 +961,66 @@ mod tests {
         .unwrap();
         assert_eq!(a.sample(secs(0.5)), Value::Vec3([50.0, 0.0, 0.0]));
         assert_eq!(a.sample(secs(0.1)), Value::Vec3([10.0, 0.0, 0.0]));
+    }
+
+    /// The keyframes around a time make what all of them make there.
+    #[test]
+    fn a_curve_around_a_time() {
+        let mut seed = 7u64;
+        let mut random = move |most: f64| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) as f64 / f64::from(1u32 << 31) * most
+        };
+        for kind in [CurveKind::PerDimension, CurveKind::Spatial, CurveKind::Turn] {
+            for round in 0..40 {
+                let count = 1 + round % 9;
+                let all = keys(
+                    (0..count)
+                        .map(|i| {
+                            let mut three = || std::array::from_fn(|_| random(200.0) - 100.0);
+                            let mut k = Keyframe::linear(Value::Vec3(three()));
+                            if kind == CurveKind::Spatial {
+                                (k.spatial_in, k.spatial_out) = (Some(three()), Some(three()));
+                            }
+                            let side = |random: &mut dyn FnMut(f64) -> f64| {
+                                let one = random(3.0);
+                                let eases = if kind == CurveKind::PerDimension {
+                                    3
+                                } else {
+                                    1
+                                };
+                                let ease = (0..eases).map(|_| Ease {
+                                    speed: random(300.0),
+                                    influence: 1.0 + random(80.0),
+                                });
+                                let interp = match one as u32 {
+                                    0 => Interpolation::Linear,
+                                    1 => Interpolation::Bezier,
+                                    _ => Interpolation::Hold,
+                                };
+                                (interp, ease.collect::<Vec<_>>())
+                            };
+                            (k.interp_in, k.ease_in) = side(&mut random);
+                            (k.interp_out, k.ease_out) = side(&mut random);
+                            k.flags.roving = kind == CurveKind::Spatial && random(3.0) > 2.0;
+                            (f64::from(i) * 0.4, k)
+                        })
+                        .collect(),
+                );
+                let whole = Curve::new(&all, kind).unwrap();
+                for step in -5..80 {
+                    let t = secs(f64::from(step) * 0.05);
+                    let near = Curve::around(&all, kind, t).unwrap();
+                    assert_eq!(
+                        near.sample(t),
+                        whole.sample(t),
+                        "{kind:?} {step} of {all:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

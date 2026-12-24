@@ -1195,12 +1195,26 @@ impl RunState<'_, '_, '_> {
             ("name", "name"),
             ("text", "text"),
             ("pixelAspect", "pixel_aspect"),
-            ("position", "position"),
             ("source", "source"),
         ] {
             if let Some(v) = args.get(from).filter(|v| !v.is_null()) {
                 params[to] = v.clone();
             }
+        }
+        // AE 26.2.1 has a camera or light of a script's look at `center` from the
+        // comp's upper left corner, a light from half as far.
+        if let Some(center) = args.get("center").and_then(Json::as_array) {
+            let at = |i: usize| center.get(i).and_then(Json::as_f64).unwrap_or(0.0);
+            let (width, aspect) = query::comp_info(self.stage(), &comp)
+                .map_or((1920, 1.0), |info| (info.width, info.pixel_aspect));
+            let zoom = bae_anim::default_camera_zoom(width, aspect);
+            let far = if params["kind"] == "light" {
+                zoom / 2.0
+            } else {
+                zoom
+            };
+            params["point_of_interest"] = json!([at(0), at(1), 0.0]);
+            params["position_3d"] = json!([0.0, 0.0, -far]);
         }
         if let Some(c) = args.get("color").and_then(Json::as_array) {
             let n: Vec<f64> = c.iter().filter_map(Json::as_f64).collect();
@@ -2228,7 +2242,8 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         ),
         "addLayer" => s.add_layer(args),
         "addComp" => {
-            let mut params = json!({});
+            // (AE 26.2.1; its Composition Settings start with -90.)
+            let mut params = json!({ "shutter_phase": 0.0 });
             for (from, to) in [("name", "name"), ("pixelAspect", "pixel_aspect"), ("frameRate", "fps"), ("parent", "parent")] {
                 if let Some(v) = args.get(from).filter(|v| !v.is_null()) {
                     params[to] = v.clone();

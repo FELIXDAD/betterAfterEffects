@@ -1,5 +1,6 @@
 //! Registration, geometry and GPU pixel contracts for blur, perspective and stylize effects.
 mod common;
+use bae_effects::Standalone;
 use bae_model::Value;
 use bae_render::{EffectParams, IRect};
 use common::*;
@@ -139,6 +140,139 @@ fn shadow_bounds_and_shifted_alpha() {
     assert_close(&got, &expected, out, 1e-6, "shadow only");
 }
 
+/// The shadow of a white picture as AE 26.2.1 draws it (Metal): where it lies and
+/// how far it is drawn at angles whose sines are whole or halves, and its edge,
+/// pixel by pixel outwards.
+#[test]
+fn a_shadow_ends_where_ae_s_does() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(40, 30);
+    let input = Pixels::new(rect, |_, _| [1.; 4]);
+    let fx = builtin("ADBE Drop Shadow");
+    let draw = |angle: f64, distance: f64, softness: f64, only: bool| {
+        let inst = instance(
+            &fx.info.match_name,
+            vec![
+                (2, Value::Float(255.)),
+                (3, Value::Float(angle)),
+                (4, Value::Float(distance)),
+                (5, Value::Float(softness)),
+                (6, Value::Bool(only)),
+            ],
+        );
+        let p = EffectParams {
+            float: true,
+            ..EffectParams::new(&inst)
+        };
+        let out = fx.effect().output_bounds(&p, rect);
+        let mut target = bae_effects::Standalone::new(gpu.clone(), F32);
+        let image = input.upload(&gpu, F32);
+        let got = fx.render(&mut target, &p, &image, out).unwrap();
+        target.finish().unwrap();
+        (out, Pixels::download(&gpu, &got))
+    };
+    for (angle, distance, at, drawn) in [
+        (0., 10., [0, -10], [-1, -10, 0, -10]),
+        (30., 10., [4, -8], [4, -9, 5, -8]),
+        (90., 10., [10, 0], [10, 0, 10, 0]),
+        (135., 2., [1, 1], [1, 1, 2, 2]),
+        (150., 2., [0, 1], [0, 1, 1, 2]),
+        (270., 75., [-75, 0], [-75, -1, -75, 0]),
+        (300., 10., [-8, -5], [-9, -5, -8, -5]),
+        (300., 2., [-1, 0], [-2, -1, -1, 0]),
+        (360., 10., [0, -10], [0, -10, 1, -10]),
+    ] {
+        let what = format!("{distance} at {angle}");
+        let (out, got) = draw(angle, distance, 0., true);
+        let [x0, y0, x1, y1] = drawn;
+        assert_eq!(out, IRect::new(x0, y0, 40 + x1, 30 + y1), "{what}");
+        let want = Pixels::new(out, |x, y| {
+            let in_it = (0..40).contains(&(x - at[0])) && (0..30).contains(&(y - at[1]));
+            [0., 0., 0., f32::from(u8::from(in_it))]
+        });
+        assert_close(&got, &want, out, 1e-6, &what);
+    }
+    // Under the layer the softness goes around both.
+    assert_eq!(draw(135., 6., 8., false).0, IRect::new(-4, -4, 49, 39));
+    for (softness, edge) in [
+        (0.5, &[0.1839][..]),
+        (2., &[0.3270]),
+        (3., &[0.3483, 0.1164]),
+        (5., &[0.3675, 0.1450, 0.0341]),
+        (8., &[0.4091, 0.2436, 0.1204, 0.0469]),
+    ] {
+        let (_, got) = draw(135., 0., softness, true);
+        for d in 0..8 {
+            let want = edge.get(d).copied().unwrap_or(0.);
+            let there = got.get(40 + d as i32, 15)[3];
+            assert!(
+                (there - want).abs() < 0.001,
+                "{softness}, {d}: {there}, {want}"
+            );
+        }
+    }
+}
+
+/// Not blurred, the shadow of an opaque picture is the blurred one's: whole, a
+/// part of it, and alone. It can change from one to the other between frames.
+#[test]
+fn shadow_of_an_opaque_picture_is_the_blurred_one() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::new(-9, 4, 131, 77);
+    let test = test_image(rect);
+    let input = Pixels::new(rect, |x, y| {
+        let [r, g, b, _] = test.get(x, y);
+        [r, g, b, 1.]
+    });
+    let fx = builtin("ADBE Drop Shadow");
+    // Whole numbers can end up on either side of a half. (And halves of floats
+    // do not hold them exactly.)
+    let level = 1.1 / 255.;
+    for (softness, distance, only, most) in [
+        (0., 7., false, 0.),
+        (3., 5., false, 1e-6),
+        (40., 12., false, 1e-6),
+        (40., 12., true, 1e-6),
+        (250., 60., false, 1e-4),
+        (3000., 100., true, 1e-4),
+    ] {
+        let inst = instance(
+            &fx.info.match_name,
+            vec![
+                (1, Value::Color([1., 0.5, 0.25, 1.])),
+                (2, Value::Float(200.)),
+                (3, Value::Float(120.)),
+                (4, Value::Float(distance)),
+                (5, Value::Float(softness)),
+                (6, Value::Bool(only)),
+            ],
+        );
+        for (format, float, most) in [(F32, true, most), (F16, false, level)] {
+            let render = |input_opaque: bool, part: Option<IRect>| {
+                let p = EffectParams {
+                    float,
+                    whole: !float,
+                    input_opaque,
+                    ..EffectParams::new(&inst)
+                };
+                let all = fx.effect().output_bounds(&p, rect);
+                let mut target = Standalone::new(gpu.clone(), format);
+                let image = input.upload(&gpu, format);
+                let out = fx.render(&mut target, &p, &image, part.unwrap_or(all));
+                target.finish().unwrap();
+                Pixels::download(&gpu, &out.unwrap())
+            };
+            let what = format!("softness {softness}, only: {only}, {format:?}");
+            let (got, blurred) = (render(true, None), render(false, None));
+            assert_eq!(got.rect, blurred.rect, "{what}");
+            assert_close(&got, &blurred, got.rect, most, &what);
+            let part = IRect::new(100, 20, 150, 90).intersect(&got.rect);
+            // (On Windows it is blurred, a part to the last bits.)
+            assert_close(&render(true, Some(part)), &got, part, most, &what);
+        }
+    }
+}
+
 #[test]
 fn mosaic_averages_premultiplied_rgba_and_posterize_preserves_alpha() {
     let Some(gpu) = context() else { return };
@@ -257,6 +391,46 @@ fn unsharp_retains_hdr_only_in_float_projects() {
         let bounded = run_depth(&gpu, format, fx, params, &input, rect, 1., false);
         assert!(hdr.get(16, 4)[0] > 1.2);
         assert!((bounded.get(16, 4)[0] - 0.8).abs() < 0.001);
+    }
+}
+
+/// It does not look for the colours under transparent pixels where there are none.
+#[test]
+fn unsharp_of_an_opaque_picture_has_the_same_bits() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(96, 40);
+    let test = test_image(rect);
+    let fx = builtin("ADBE Unsharp Mask2");
+    // (Layers drawn over an opaque one can leave the last bit out of a half: that is
+    // 255 in 8 bpc.)
+    for (format, float, alpha) in [(F16, false, 1.0), (F16, false, 0.9995), (F32, true, 1.0)] {
+        let input = Pixels::new(rect, |x, y| {
+            let [r, g, b, _] = test.get(x, y);
+            [1.3 * r, g, b, alpha]
+        });
+        for radius in [0.4, 1.0, 5.0, 60.0] {
+            let params = vec![(1, Value::Float(150.)), (2, Value::Float(radius))];
+            let inst = instance(&fx.info.match_name, params);
+            let render = |input_opaque: bool| {
+                let p = EffectParams {
+                    float,
+                    input_opaque,
+                    ..EffectParams::new(&inst)
+                };
+                let mut target = Standalone::new(gpu.clone(), format);
+                let image = input.upload(&gpu, format);
+                let out = fx.render(&mut target, &p, &image, rect).unwrap();
+                target.finish().unwrap();
+                Pixels::download(&gpu, &out).data
+            };
+            let bits = |data: Vec<[f32; 4]>| -> Vec<_> {
+                data.iter().map(|p| p.map(f32::to_bits)).collect()
+            };
+            assert!(
+                bits(render(true)) == bits(render(false)),
+                "{format:?} {alpha} {radius}"
+            );
+        }
     }
 }
 

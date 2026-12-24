@@ -47,11 +47,13 @@ impl Builder<'_, '_> {
             layer_out: layer.out_point,
             layer_adjustment: layer.adjustment,
             asked: None,
+            asked_then: None,
             layer_draft: layer.draft(),
             layer_pixel_aspect: layer.pixel_aspect,
             layer_duration: layer.duration,
             layer_3d: layer.matrix_3d.is_some(),
             first_of_solid: None,
+            input_opaque: false,
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
             scale: 1. / scale,
@@ -69,16 +71,18 @@ impl Builder<'_, '_> {
         };
         let params = frame.params(styles);
         let needed = effect.input_roi(&params, canvas);
-        let Some(mut source) = self.plan_layer(
-            comp,
-            index,
-            needed,
-            scale,
-            depth,
-            visiting,
-            LayerPass::BeforeStyles,
-        )?
-        else {
+        let source = self.gently(false, |b| {
+            b.plan_layer(
+                comp,
+                index,
+                needed,
+                scale,
+                depth,
+                visiting,
+                LayerPass::BeforeStyles,
+            )
+        });
+        let Some(mut source) = source? else {
             return Ok(());
         };
         let bounds = effect
@@ -203,6 +207,7 @@ impl Builder<'_, '_> {
                 masks: Vec::new(),
                 samples: None,
                 pictures: usize::MAX,
+                part: None,
             })),
             rect: output_rect,
             pixel_scale: scale,

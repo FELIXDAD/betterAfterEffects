@@ -182,7 +182,7 @@ pub(crate) fn look_along_in_comp(d: DVec3, parent: DMat4) -> AutoOrientRotation 
 }
 
 /// Yaw/pitch that turn local +z towards `d` without roll (AE-ANI-020/022).
-pub(crate) fn look_along(d: DVec3) -> AutoOrientRotation {
+pub fn look_along(d: DVec3) -> AutoOrientRotation {
     if d.length_squared() < 1e-24 {
         return AutoOrientRotation::None;
     }

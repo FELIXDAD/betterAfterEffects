@@ -49,7 +49,7 @@ mod pass_through_tests;
 mod shadow;
 pub(crate) mod shadowmap;
 mod steps;
-mod studio;
+pub(crate) mod studio;
 pub(crate) mod submitter;
 use submitter::Submitter;
 
@@ -284,6 +284,22 @@ pub(crate) struct Executed {
 struct PoolAllocator<'a> {
     pool: &'a mut TexturePool,
     device: &'a wgpu::Device,
+    /// For an effect: only what there is room for ([`TexturePool::room`]).
+    effect: bool,
+}
+
+impl PoolAllocator<'_> {
+    fn room(
+        &self,
+        rect: IRect,
+        pixel_scale: f64,
+        format: wgpu::TextureFormat,
+    ) -> Result<(), RenderError> {
+        match self.effect {
+            true => self.pool.room(format, rect, pixel_scale),
+            false => Ok(()),
+        }
+    }
 }
 
 impl ImageAllocator for PoolAllocator<'_> {
@@ -293,6 +309,7 @@ impl ImageAllocator for PoolAllocator<'_> {
         pixel_scale: f64,
         format: wgpu::TextureFormat,
     ) -> Result<GpuImage, RenderError> {
+        self.room(rect, pixel_scale, format)?;
         self.pool
             .acquire_written(self.device, format, rect, pixel_scale)
     }
@@ -303,6 +320,7 @@ impl ImageAllocator for PoolAllocator<'_> {
         pixel_scale: f64,
         format: wgpu::TextureFormat,
     ) -> Result<GpuImage, RenderError> {
+        self.room(rect, pixel_scale, format)?;
         self.pool
             .acquire_target(self.device, format, rect, pixel_scale)
     }
@@ -701,7 +719,11 @@ pub(crate) fn execute(
                 target
             }
             (NodeKind::Source(src), None) => {
-                let mut alloc = PoolAllocator { pool, device };
+                let mut alloc = PoolAllocator {
+                    pool,
+                    device,
+                    effect: false,
+                };
                 let mut ectx = EncodeContext {
                     gpu,
                     encoder: &mut encoder,
@@ -784,7 +806,17 @@ pub(crate) fn execute(
                         .cloned()
                 });
                 params.previous_frame = previous.as_ref();
-                let mut alloc = PoolAllocator { pool, device };
+                let before = fx.before().and_then(|id| outputs[id.index()].clone());
+                params.part = fx.part.map(|part| crate::effect::EffectPart {
+                    index: part.index,
+                    last: part.last,
+                    before: before.as_ref(),
+                });
+                let mut alloc = PoolAllocator {
+                    pool,
+                    device,
+                    effect: true,
+                };
                 let image_cache = tiles
                     .as_mut()
                     .filter(|c| {
@@ -827,6 +859,17 @@ pub(crate) fn execute(
                     Err(RenderError::Pipeline(why)) => {
                         let name = &fx.effect.def().name;
                         crate::effect::no_pipeline(&params.effect.path, name, &why);
+                        input
+                    }
+                    // Settings it cannot draw, as a colour profile BAE does not have: that
+                    // is no reason for an export to end.
+                    Err(RenderError::Other(why)) => {
+                        crate::effect::effect_failed(&fx.effect.def().name, &why);
+                        input
+                    }
+                    // Nor is a picture larger than there is room for.
+                    Err(e @ (RenderError::TooLarge { .. } | RenderError::TooMuch { .. })) => {
+                        crate::effect::effect_failed(&fx.effect.def().name, &e.to_string());
                         input
                     }
                     Err(e) => return Err(e),
@@ -1228,6 +1271,7 @@ pub(crate) fn execute(
         recorded += 1;
         let left = steps.len() - position - 1;
         let bytes = gpu.later_writes().waiting();
+        let passes = gpu.later_writes().pushed();
         // Textures given up for others are there until nothing refers to them
         // and the GPU has drawn with them.
         let gone = pool.take_dropped();
@@ -1235,8 +1279,11 @@ pub(crate) fn execute(
             ctx.pipelines.forget_textures();
             dropped += gone;
         }
-        let wait = may_wait && plan.parts && dropped > plan.budget && left > 0;
-        if wait || submitter.enough(recorded, left, bytes, paced) {
+        // A part of an effect is drawn before the next is recorded: what thousands of
+        // them read would be there at the same time all the same.
+        let part = matches!(&node.kind, NodeKind::Effect(fx) if fx.part.is_some_and(|p| !p.last));
+        let wait = may_wait && (part || plan.parts && dropped > plan.budget && left > 0);
+        if wait || part || submitter.enough(recorded, left, bytes, passes, paced) {
             let done = std::mem::replace(
                 &mut encoder,
                 device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1437,13 +1484,14 @@ fn effect_params<'a>(
     params.comp_layers = fx.comp_layers.as_deref().unwrap_or(&[]);
     params.comp = fx.comp_facts.as_deref();
     params.pictures = fx.pictures;
+    params.aside = fx.frame.comp_time != graph.time;
     params.sixteen_bpc = graph.depth == crate::BitDepth::Bpc16;
     if let Some(samples) = &fx.samples {
         params.parameter_samples = &samples.parameter_samples;
         params.tracks = &samples.tracks;
         params.mask_paths = &samples.paths;
         params.history = &samples.history;
-        params.history_worlds = &samples.history_worlds;
+        params.history_at = &samples.history_at;
         params.ahead = &samples.ahead;
         params.parameter_keys = &samples.parameter_keys;
         params.document = samples.document;
@@ -1497,6 +1545,9 @@ fn effect_part_readers(graph: &RenderGraph) -> Vec<bool> {
                 effects[fx.input.index()] = true;
                 let ids = fx.layers.iter().map(|(_, id)| id);
                 for id in ids.chain(fx.masks.iter().map(|(_, id)| id)) {
+                    others[id.index()] = true;
+                }
+                if let Some(id) = fx.before() {
                     others[id.index()] = true;
                 }
             }
@@ -2091,7 +2142,10 @@ impl ExecCtx<'_> {
             let variant = if op.motion.is_some() {
                 Variant::Motion
             } else if op.lighting.is_some() {
-                Variant::Lit
+                match crate::light::is_factor(&lighting[data.extra[3] as usize..]) {
+                    true => Variant::Tinted,
+                    false => Variant::Lit,
+                }
             } else {
                 Variant::Plain
             };
@@ -2497,6 +2551,19 @@ fn copies(node: &Node, op: &LayerOp) -> bool {
         && op.content.y1 >= f64::from(px.y1)
 }
 
+/// `content` as far as `image` has texels: beyond is only what its texture held before.
+fn ends_with(content: &crate::geom::Rect, image: &GpuImage) -> crate::geom::Rect {
+    let [w, h] = image.texel_size().map(f64::from);
+    let (x, y) = (f64::from(image.rect.x0), f64::from(image.rect.y0));
+    let (s, c) = (image.pixel_scale, content);
+    crate::geom::Rect::new(
+        c.x0.max(x),
+        c.y0.max(y),
+        c.x1.min(x + w * s),
+        c.y1.min(y + h * s),
+    )
+}
+
 /// A composite or fill node's region in space pixels (its `rect` is in texels
 /// of `pixel_scale` pixels; composite scales are whole numbers).
 fn node_pixels(node: &Node) -> IRect {
@@ -2569,8 +2636,10 @@ fn plan_op(
             let s = img.pixel_scale;
             let part = DVec2::new(f64::from(img.origin[0]), f64::from(img.origin[1]));
             // Coverage edges: the layer's content bounds (in input texels),
-            // which also keep the area filter inside a part.
-            let c = &op.content;
+            // which also keep the area filter inside a part. An image that ends before
+            // (cut to what shows, or of a shape's or text's ink and handed back by its
+            // effects as it was) has nothing there but what its texture held before.
+            let c = ends_with(&op.content, img);
             (
                 DAffine2::from_translation(origin)
                     * DAffine2::from_scale(DVec2::splat(s))

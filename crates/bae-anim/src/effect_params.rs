@@ -156,14 +156,25 @@ pub(crate) fn share(view: &PrimView<'_>, attr: &str) -> Option<Share> {
 /// its [`value_range`] and with what only the effect's definition tells
 /// ([`EffectParams::counts`]).
 pub fn curve_of(view: &PrimView<'_>, attr: &str, spec: &AttrSpec) -> Option<Curve> {
-    let mut curve = Curve::new(&spec.keyframes, crate::schema::curve_kind(attr, spec))?;
+    let curve = Curve::new(&spec.keyframes, crate::schema::curve_kind(attr, spec))?;
+    Some(as_told(view, attr, curve))
+}
+
+fn as_told(view: &PrimView<'_>, attr: &str, mut curve: Curve) -> Curve {
     if counts(view, attr) {
         curve = curve.counting();
     }
-    Some(match value_range(view, attr) {
+    match value_range(view, attr) {
         Some((min, max)) => curve.with_clamp(min, max),
         None => curve,
-    })
+    }
+}
+
+/// What [`curve_of`] is at `t`, for who asks once a frame ([`Curve::around`]).
+pub fn keyed_value(view: &PrimView<'_>, attr: &str, spec: &AttrSpec, t: Time) -> Option<Value> {
+    let kind = crate::schema::curve_kind(attr, spec);
+    let curve = Curve::around(&spec.keyframes, kind, t)?;
+    Some(as_told(view, attr, curve).sample(t))
 }
 
 /// Whether `attr` is a slider of whole numbers of the effect `view`.
