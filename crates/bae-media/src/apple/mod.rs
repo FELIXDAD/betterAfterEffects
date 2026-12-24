@@ -29,6 +29,7 @@
 mod audio_input;
 mod direct;
 mod encode;
+pub(crate) mod spare;
 mod timecode;
 mod trim;
 
