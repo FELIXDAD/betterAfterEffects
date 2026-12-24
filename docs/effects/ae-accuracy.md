@@ -400,7 +400,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Caustics | `APC Caustics` | Rust | 有实现，没对照 |
 | Foam | `APC Foam` | Rust | 有实现，没对照 |
 | Particle Playground | `ADBE Playgnd` | Rust | 有实现，没对照 |
-| Shatter | `APC Shatter` | Rust | 有实现，没对照 |
+| Shatter | `APC Shatter` | Rust | 照 AE 26.2.1 重写（12-24）：碎片有厚度，在空间里飞、翻、落。力的大小、半径和到达的先后，重力、粘度、大块和小块的差别、旋转，渐变阈值，随时间变化的参数，摄像机、灯光、三种面的模式，自定义碎片图，线框和作用力都量过。没有随机的设置平均差 0.1 到 1.6 级，差在碎片边缘的一像素上。和 AE 不同的：随机数（样子一样，每一片的方向不同）；“玻璃”的裂纹是 BAE 自己的，AE 那套是画出来的图；合成里没有动的碎片，半透明时 BAE 能看到它们之间的侧面。4K 一帧，不透明的 4.9 毫秒（默认，10 块宽）、9.5 毫秒（50 块宽），半透明的 13.6 毫秒（M6） |
 | Wave World | `APC Wave World` | Rust | 有实现，没对照 |
 
 ### Stylize

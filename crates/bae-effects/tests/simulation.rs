@@ -930,3 +930,248 @@ fn cards_close_up_and_show_what_is_behind_them() {
     assert_eq!(out.get(160, 90), [0., 1., 0., 1.]);
     assert_eq!(out.get(300, 90), [0., 1., 0., 1.]);
 }
+
+/// Shatter in squares of 64 pixels of a layer of 640 by 360, lit evenly, with nothing left
+/// to chance, `t` seconds after it began.
+fn shattered(
+    gpu: &std::sync::Arc<bae_gpu::GpuContext>,
+    layer: &Pixels,
+    t: f64,
+    more: &[(u32, Value)],
+) -> Pixels {
+    let (f, menu) = (Value::Float, Value::Int);
+    // View, Pattern; Rotation Speed, Tumble Axis, Randomness, Viscosity, Mass Variance,
+    // Gravity; Light Intensity, Ambient Light.
+    let mut params = vec![
+        (2, menu(1)),
+        (6, menu(18)),
+        (40, f(0.)),
+        (42, menu(2)),
+        (44, f(0.)),
+    ];
+    params.extend([
+        (46, f(0.)),
+        (48, f(0.)),
+        (50, f(0.)),
+        (100, f(0.)),
+        (110, f(1.)),
+    ]);
+    params.retain(|(id, _)| more.iter().all(|(other, _)| other != id));
+    params.extend(more.iter().cloned());
+    let inst = instance("APC Shatter", params);
+    let p = EffectParams {
+        time: Time::from_seconds(t),
+        ..EffectParams::new(&inst)
+    };
+    draw_shattered(gpu, layer, &p, None)
+}
+
+fn draw_shattered(
+    gpu: &std::sync::Arc<bae_gpu::GpuContext>,
+    layer: &Pixels,
+    p: &EffectParams<'_>,
+    map: Option<(&bae_model::PrimPath, &Pixels)>,
+) -> Pixels {
+    let fx = builtin("APC Shatter");
+    let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba32Float);
+    let input = layer.upload(gpu, TextureFormat::Rgba32Float);
+    if let Some((path, map)) = map {
+        let deps = fx.effect().layer_dependencies(p);
+        let dep = deps.into_iter().find(|d| d.layer == *path).unwrap();
+        let image = map.upload(gpu, TextureFormat::Rgba32Float);
+        target.set_effect_inputs(vec![(dep, image)], vec![]);
+    }
+    let out = fx.render(&mut target, p, &input, layer.rect).unwrap();
+    target.finish().unwrap();
+    Pixels::download(gpu, &out)
+}
+
+/// Where there is something along a line of pixels, from and to.
+fn covered(line: impl Iterator<Item = f32>) -> Vec<[usize; 2]> {
+    let mut all: Vec<[usize; 2]> = Vec::new();
+    let mut last = false;
+    for (i, a) in line.enumerate() {
+        let there = a > 1e-3;
+        if there && !last {
+            all.push([i, i]);
+        }
+        if there {
+            all.last_mut().unwrap()[1] = i + 1;
+        }
+        last = there;
+    }
+    all
+}
+
+/// The pieces of Shatter go where AE 26.2.1's went, whose pictures these numbers are from:
+/// blown off by a force behind the layer's middle; falling; turning.
+#[test]
+fn pieces_fly_fall_and_turn_as_far_as_in_ae() {
+    let Some(gpu) = context() else { return };
+    let r = IRect::from_size(640, 360);
+    let white = Pixels::new(r, |_, _| [1.; 4]);
+    let f = Value::Float;
+    let along = |p: &Pixels, y: usize| covered((0..640).map(|x| p.data[y * 640 + x][3]));
+    let down = |p: &Pixels, x: usize| covered((0..360).map(|y| p.data[y * 640 + x][3]));
+    let same = |is: Vec<[usize; 2]>, ae: &[[usize; 2]], what: &str| {
+        let near = |a: &[usize; 2], b: &[usize; 2]| (0..2).all(|i| a[i].abs_diff(b[i]) <= 1);
+        let all = is.len() == ae.len() && is.iter().zip(ae).all(|(a, b)| near(a, b));
+        assert!(all, "{what}: {is:?}, in AE {ae:?}");
+    };
+    // The default force: a radius of 0.4 of the layer's width, 0.1 behind it, strength 5.
+    let blown = shattered(&gpu, &white, 0.2, &[]);
+    let ae = [[0, 169], [175, 242], [286, 354], [398, 465], [471, 640]];
+    same(along(&blown, 180), &ae, "across");
+    let ae = [[0, 29], [35, 102], [146, 214], [258, 325], [331, 360]];
+    same(down(&blown, 320), &ae, "down");
+    // Not pushed, only let go, everywhere: Gravity 10.
+    let all = [(28, f(2.)), (30, f(0.)), (50, f(10.))];
+    same(
+        down(&shattered(&gpu, &white, 0.4, &all), 320),
+        &[[114, 360]],
+        "falling",
+    );
+    // Everything at rest is the layer itself.
+    let ramp = Pixels::new(r, |x, y| [x as f32 / 640., y as f32 / 360., 0.5, 1.]);
+    let whole = shattered(&gpu, &ramp, 0.4, &[(28, f(0.))]);
+    let (off, at, _) = common::max_diff(&whole, &ramp, r);
+    assert!(off < 2e-3, "{off} at {at:?}");
+    // By 26 degrees about X: the one above the middle is 0.9 as high, the middle one is not
+    // turned, and both are nearer.
+    let turned = [(28, f(2.)), (30, f(1.)), (40, f(0.25)), (42, Value::Int(3))];
+    let turned = down(&shattered(&gpu, &white, 0.4, &turned), 320);
+    let high = |r: [usize; 2]| r[1] - r[0];
+    assert!(
+        turned.iter().any(|r| high(*r).abs_diff(66) < 3),
+        "the middle one: {turned:?}"
+    );
+    assert!(
+        turned.iter().any(|r| high(*r).abs_diff(61) < 4),
+        "one above it: {turned:?}"
+    );
+}
+
+/// Two copies of a layer break the same way in AE, whatever they are called and wherever
+/// they are, and so does a comp of another frame rate.
+#[test]
+fn copies_of_a_layer_shatter_the_same_way() {
+    let Some(gpu) = context() else { return };
+    let r = IRect::from_size(320, 180);
+    let layer = test_image(r);
+    let draw = |path: &str, rate: f64| {
+        let mut inst = instance(
+            "APC Shatter",
+            vec![(2, Value::Int(1)), (44, Value::Float(1.))],
+        );
+        inst.path = bae_model::PrimPath::new(path).unwrap();
+        let p = EffectParams {
+            time: Time::from_seconds(0.5),
+            frame_rate: bae_model::FrameRate::from_fps(rate),
+            ..EffectParams::new(&inst)
+        };
+        draw_shattered(&gpu, &layer, &p, None).data
+    };
+    let one = draw("/comps/main/layers/a/effects/fx", 25.);
+    assert!(one.iter().any(|c| c[3] == 0.));
+    assert!(one == draw("/comps/main/layers/b/effects/fx", 25.));
+    assert!(one == draw("/comps/main/layers/a/effects/fx", 60.));
+}
+
+/// A force that grows reaches the pieces one after the other, and pushes each once.
+#[test]
+fn a_force_that_grows_lets_the_pieces_go_one_after_the_other() {
+    let Some(gpu) = context() else { return };
+    let r = IRect::from_size(640, 360);
+    let white = Pixels::new(r, |_, _| [1.; 4]);
+    let (f, menu) = (Value::Float, Value::Int);
+    let mut params = vec![(2, menu(1)), (6, menu(18)), (42, menu(2)), (28, f(0.4))];
+    params.extend([44, 46, 48, 50, 100].map(|id| (id, f(0.))));
+    let inst = instance("APC Shatter", params);
+    let gone = |radius: &dyn Fn(f64) -> f64| {
+        let p = EffectParams {
+            time: Time::from_seconds(0.4),
+            ..EffectParams::new(&inst)
+        };
+        let times = builtin("APC Shatter").effect().parameter_times(&p);
+        assert_eq!(times.len(), 13, "thirty steps a second");
+        let sample = |time: Time| bae_render::effect::ParameterSample {
+            values: vec![(28, f(radius(time.as_seconds())))],
+            time,
+        };
+        let samples: Vec<_> = times.into_iter().map(sample).collect();
+        let p = EffectParams {
+            parameter_samples: &samples,
+            ..p
+        };
+        let out = draw_shattered(&gpu, &white, &p, None);
+        out.data.iter().filter(|c| c[3] < 0.5).count()
+    };
+    let at_once = gone(&|_| 0.4);
+    let growing = gone(&|t| t);
+    let late = gone(&|t| if t < 0.39 { 0. } else { 0.4 });
+    assert!(3 * at_once > 5 * growing, "{at_once}, {growing}");
+    assert!(growing > 10 * late.max(1), "{growing}, {late}");
+    // Once it has had them all it does nothing more.
+    assert_eq!(gone(&|t| if t < 0.1 { 0.4 } else { 0. }), at_once);
+}
+
+/// What is not opaque shows what is behind it, and patches of a map are pieces, of which the
+/// white ones may stay.
+#[test]
+fn pieces_show_what_is_behind_them_and_follow_a_map() {
+    let Some(gpu) = context() else { return };
+    let r = IRect::from_size(640, 360);
+    let f = Value::Float;
+    let half = Pixels::new(r, |_, _| [0.5; 4]);
+    // Its front and its back.
+    let seen = shattered(&gpu, &half, 0., &[]).data[180 * 640 + 320][3];
+    assert!((seen - 0.75).abs() < 0.01, "{seen}");
+    let path = bae_model::PrimPath::new("/comps/main/layers/map").unwrap();
+    // A white layer with a black square in its middle.
+    let map = Pixels::new(r, |x, y| {
+        match (220..420).contains(&x) && (80..280).contains(&y) {
+            true => [0., 0., 0., 1.],
+            false => [1.; 4],
+        }
+    });
+    let white = Pixels::new(r, |_, _| [1.; 4]);
+    let draw = |stays: bool| {
+        let mut params = vec![
+            (2, Value::Int(1)),
+            (6, Value::Int(1)),
+            (8, Value::PrimRef(path.clone())),
+        ];
+        params.extend([44, 46, 48, 100, 40].map(|id| (id, f(0.))));
+        params.extend([
+            (144, Value::Bool(stays)),
+            (28, f(3.)),
+            (30, f(0.)),
+            (50, f(10.)),
+            (110, f(1.)),
+        ]);
+        let inst = instance("APC Shatter", params);
+        let p = EffectParams {
+            time: Time::from_seconds(0.4),
+            ..EffectParams::new(&inst)
+        };
+        let out = draw_shattered(&gpu, &white, &p, Some((&path, &map)));
+        [100, 300].map(|x| covered((0..360).map(|y| out.data[y * 640 + x][3])))
+    };
+    // Both fall by 115 pixels, or only the square does and leaves a hole.
+    let [beside, through] = draw(false);
+    assert!(
+        beside.len() == 1 && beside[0][0].abs_diff(115) < 3,
+        "{beside:?}"
+    );
+    assert!(
+        through.len() == 1 && through[0][0].abs_diff(115) < 3,
+        "{through:?}"
+    );
+    let [beside, through] = draw(true);
+    assert_eq!(beside, [[0, 360]]);
+    assert!(
+        through.len() == 2 && through[0][1].abs_diff(80) < 2,
+        "{through:?}"
+    );
+    assert!(through[1][0].abs_diff(195) < 3, "{through:?}");
+}

@@ -132,16 +132,16 @@ fn place(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) grou
     var spin = vec3f(0.0);
     // Of each force: whether it has had the piece; whether it was let, a step ago, and how
     // far before the piece it ended then.
-    var had = vec2<bool>(false);
-    var known = vec2<bool>(false);
-    var gap = vec2f(0.0);
+    var had = array<bool, 2>();
+    var known = array<bool, 2>();
+    var gap = array<f32, 2>();
     for (var k = 0u; k < u.modes.w; k++) {
         let step = steps[k];
         let long = step.more.x;
         // The lighter, the faster it goes, and the sooner it slows down.
         let ease = exp(step.push.w * piece.lighter);
         // When each gets there within the step: from where it is on in the first one.
-        var when = vec2f(1.0);
+        var when = array<f32, 2>(1.0, 1.0);
         for (var f = 0u; f < 2u; f++) {
             if step.more.w == 0.0 || had[f] { continue; }
             if step.more.y + light <= 1.0 {
@@ -164,7 +164,7 @@ fn place(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) grou
         var further = vec3f(0.0);
         var spun = vec2f(0.0);
         for (var i = 0u; i < 2u; i++) {
-            let f = select(0u, 1u, (when.y < when.x) == (i == 0u));
+            let f = select(0u, 1u, (when[1] < when[0]) == (i == 0u));
             if when[f] > long { continue; }
             // (AE has a piece that is on its way already where it is at the end of the step,
             // and the force where it is by now.)
@@ -229,28 +229,11 @@ struct Shown {
     @location(2) @interpolate(flat) normal: vec3f,
     @location(3) @interpolate(flat) face: u32,
 }
-struct Behind {
-    @builtin(position) @invariant at: vec4f,
-    @location(0) on: vec2f,
-    @location(1) p: vec3f,
-    @location(2) @interpolate(flat) normal: vec3f,
-    @location(3) @interpolate(flat) face: u32,
-    // How far away it is, in every sample.
-    @location(4) @interpolate(perspective, sample) far: f32,
-}
 fn turn(v: vec3f, by: vec4f) -> vec3f {
     return v + 2.0 * cross(by.xyz, cross(by.xyz, v) + by.w * v);
 }
 @vertex
 fn vertex(corner: Corner, @builtin(instance_index) number: u32) -> Shown {
-    return shown(corner, number);
-}
-@vertex
-fn vertex_behind(corner: Corner, @builtin(instance_index) number: u32) -> Behind {
-    let v = shown(corner, number);
-    return Behind(v.at, v.on, v.p, v.normal, v.face, v.at.w);
-}
-fn shown(corner: Corner, number: u32) -> Shown {
     let piece = pieces[number];
     let place = places[number];
     var out: Shown;
@@ -326,12 +309,25 @@ fn look(v: Shown) -> vec4f {
 fn nearest(v: Shown) -> @location(0) vec4f {
     return look(v);
 }
+struct Part {
+    @location(0) color: vec4f,
+    @builtin(sample_mask) samples: u32,
+}
+// Where the four samples of a pixel are, from its middle (the same on every device).
+const SAMPLES = array<vec2f, 4>(vec2f(-0.125, -0.375), vec2f(0.375, -0.125), vec2f(-0.375, 0.125), vec2f(0.125, 0.375));
 @fragment
-fn behind(v: Behind, @builtin(sample_index) part: u32) -> @location(0) vec4f {
-    let c = look(Shown(v.at, v.on, v.p, v.normal, v.face));
-    // (A hair less: it may be the very same one.)
-    if 1.0 / v.far >= 0.99999 * textureLoad(before, vec2i(v.at.xy), part) { discard; }
-    return c;
+fn behind(v: Shown) -> Part {
+    // (How near it is changes evenly from pixel to pixel.)
+    let slope = vec2f(dpdx(v.at.z), dpdy(v.at.z));
+    let c = look(v);
+    var samples = 0u;
+    for (var i = 0u; i < 4u; i++) {
+        let near = v.at.z + dot(slope, SAMPLES[i]);
+        // (A hair less: it may be the very same one.)
+        if near < 0.99999 * textureLoad(before, vec2i(v.at.xy), i) { samples |= 1u << i; }
+    }
+    if samples == 0u { discard; }
+    return Part(c, samples);
 }
 @fragment
 fn wire(v: Shown) -> @location(0) vec4f {

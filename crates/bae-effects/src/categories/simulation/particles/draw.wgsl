@@ -140,6 +140,8 @@ fn fragment(v: Vary) -> @location(0) vec4f {
             sample_color = straight(map_at(map0, 0u, uv));
         }
         case 3u: {sample_color = straight(map_at(map1,1u,uv));}
+        case 4u: {sample_color = straight(map_at(map2,2u,uv));}
+        case 5u: {sample_color = straight(map_at(map3,3u,uv));}
         default: {}
     }
     alpha = clamp(alpha * sample_color.a, 0., 1.);

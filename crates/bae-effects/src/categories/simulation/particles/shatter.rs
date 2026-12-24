@@ -26,7 +26,7 @@ const RATE: f64 = 30.;
 /// How often the picture is drawn, each time moved by a part of a pixel, with four samples.
 const TIMES: usize = 4;
 /// How many layers of pieces are seen through each other at most.
-const LAYERS: usize = 6;
+const LAYERS: usize = 4;
 /// Pixels drawn at once: some 100 MB of samples.
 const AT_ONCE: i32 = 2 << 20;
 
@@ -557,6 +557,13 @@ pub(super) fn render(
         true => 1,
         false => LAYERS,
     };
+    // (Eight samples are enough where the pixels are small and there is more to draw.)
+    let many = f64::from(roi.width()) * f64::from(roi.height()) > 3e6;
+    let times: &[usize] = if layers > 1 && many {
+        &[0, 3]
+    } else {
+        &[0, 1, 2, 3]
+    };
     let out = target.allocate_format(roi, input.pixel_scale, COLOR)?;
     let rows = (AT_ONCE / roi.width().max(1) as i32).clamp(16, roi.height().max(16) as i32);
     let samples = shatters.samples(device, [roi.width(), rows as u32]);
@@ -582,9 +589,10 @@ pub(super) fn render(
             target.flush_part(&pace)?;
             work = 0.;
         }
-        let drawings = (TIMES * layers) as f64;
+        let drawings = (times.len() * layers) as f64;
         work += drawings * (f64::from(rect.width()) * f64::from(rect.height()) + 20. * triangles);
-        for (i, whole) in samples.whole.iter().enumerate() {
+        for &i in times {
+            let whole = &samples.whole[i];
             // Sixteen places a pixel in all, none above or beside another.
             let aside = [
                 [-0.09375, -0.03125],
@@ -639,14 +647,15 @@ pub(super) fn render(
             entries: &[
                 entry(0, rt.uniform_binding(16)),
                 entry(1, view(&samples.whole[0])),
-                entry(2, view(&samples.whole[1])),
-                entry(3, view(&samples.whole[2])),
-                entry(4, view(&samples.whole[3])),
+                entry(2, view(&samples.whole[3])),
+                entry(3, view(&samples.whole[1])),
+                entry(4, view(&samples.whole[2])),
                 entry(5, view(&out.view)),
             ],
         });
         let mut join = UniformWriter::with_size(16);
-        join.i32s(0, &[y - roi.y0, roi.width() as i32, roi.height() as i32]);
+        let size = [roi.width() as i32, roi.height() as i32];
+        join.i32s(0, &[y - roi.y0, size[0], size[1], times.len() as i32]);
         let mut pass = target.encoder().begin_compute_pass(&Default::default());
         pass.set_pipeline(&drawn.join);
         pass.set_bind_group(0, &group, &[rt.uniform(&join.bytes)]);
@@ -780,11 +789,7 @@ fn pipelines(device: &wgpu::Device) -> Result<Drawn, String> {
             layout: Some(&pipeline_layout(groups)),
             vertex: wgpu::VertexState {
                 module: &main,
-                entry_point: Some(match entry {
-                    "guided" => "guide",
-                    "behind" => "vertex_behind",
-                    _ => "vertex",
-                }),
+                entry_point: Some(if guide { "guide" } else { "vertex" }),
                 compilation_options: Default::default(),
                 buffers: if guide { &[] } else { &corners },
             },
