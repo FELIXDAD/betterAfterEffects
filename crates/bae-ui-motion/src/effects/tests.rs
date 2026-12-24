@@ -829,6 +829,221 @@ fn drawn_texts(fx: &Fx, panel: &mut dyn Panel) -> Vec<String> {
     texts
 }
 
+/// CC Color Neutralizer, drawn by BAE: a color picked sets the region's sliders
+/// as in AE, at the time it was picked; other edits and effects set nothing.
+#[test]
+fn a_color_picked_for_color_neutralizer_sets_its_sliders() {
+    use bae_model::Time;
+    use bae_model::effect::param_attr;
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let effect = fx.apply(&layer, "CS Color Neutralizer");
+    let at = Time::from_seconds(0.5);
+    // What the app adds to the user's edit.
+    let follow = |fx: &mut Fx, id: u32, value: Value| {
+        let before = bae_aex::effect::dialog::before(&fx.stage);
+        let edit = json!({"path": effect, "attr": param_attr(id), "time": at, "value": value});
+        fx.run("attr.set_at", edit);
+        let edits = super::picked_colors(&fx.stage, before, &|_| at);
+        let count = edits.len();
+        if count > 0 {
+            fx.run("attr.set_many", json!({"edits": edits}));
+        }
+        count
+    };
+    let number = |fx: &Fx, id: u32, at: Time| {
+        let v = bae_motion::query::sample_attr(&fx.stage, &effect, &param_attr(id), at);
+        v.and_then(|v| v.as_f64()).unwrap_or(0.0)
+    };
+    let picked = Value::Color([0.2, 0.4, 0.8, 1.0]);
+    assert_eq!(follow(&mut fx, 7, picked.clone()), 3);
+    for (id, want) in [(9, 40.0), (10, 10.0), (11, -50.0), (3, 0.0)] {
+        let got = number(&fx, id, Time::ZERO);
+        assert!((got - want).abs() < 1e-9, "{id}: {got}");
+    }
+    assert_eq!(follow(&mut fx, 9, Value::Float(5.0)), 0);
+    // A slider with keyframes gets another where the color was picked.
+    let keyed = json!({"path": effect, "attr": param_attr(3), "animated": true, "time": 0});
+    fx.run("attr.set_animated", keyed);
+    assert_eq!(follow(&mut fx, 1, picked), 3);
+    let slider = [Time::ZERO, at].map(|t| number(&fx, 3, t));
+    assert!(
+        slider[0] == 0.0 && (slider[1] - 40.0).abs() < 1e-9,
+        "{slider:?}"
+    );
+    let tint = fx.apply(&layer, "ADBE Tint");
+    let before = bae_aex::effect::dialog::before(&fx.stage);
+    let black = json!({"path": tint, "attr": param_attr(1), "value": Value::Color([1.0; 4])});
+    fx.run("attr.set", black);
+    assert!(super::picked_colors(&fx.stage, before, &|_| at).is_empty());
+}
+
+/// Selective Color's four sliders show and edit the colour group its menu
+/// selects, as in AE: choosing another group, or setting a slider back to 0,
+/// loses nothing of any. What the sliders hold themselves (projects of 0.2.2)
+/// goes to their group first; a group's keyframes stay.
+#[test]
+fn selective_colors_sliders_are_the_selected_groups() {
+    use super::controls::{GroupEdit, group_edit};
+    use bae_model::Time;
+    use bae_model::effect::param_attr;
+    const NAME: &str = "ADBE SelectiveColor";
+    const MENU: u32 = 2;
+    const CYAN: u32 = 3;
+    const YELLOW: u32 = 5;
+    let number = |fx: &Fx, effect: &PrimPath, id: u32| {
+        let v = bae_motion::query::sample_attr(&fx.stage, effect, &param_attr(id), Time::ZERO);
+        let default = if id == MENU { 1.0 } else { 0.0 };
+        v.and_then(|v| v.as_f64()).unwrap_or(default)
+    };
+    let keyed = |fx: &Fx, effect: &PrimPath, id: u32| {
+        let spec = bae_motion::query::attr_spec(&fx.stage, effect, &param_attr(id));
+        spec.is_some_and(|s| s.is_animated() || s.expression.is_some())
+    };
+    // An edit in Effect Controls.
+    let set = |fx: &mut Fx, effect: &PrimPath, id: u32, value: Value| {
+        let edit = crate::common::Edit::Commit(value.clone());
+        let to = group_edit(NAME, id, &edit, &mut |id| number(fx, effect, id), &|id| {
+            keyed(fx, effect, id)
+        });
+        let values = match to {
+            None => vec![(id, value)],
+            Some(GroupEdit::Of(detail)) => vec![(detail, value)],
+            Some(GroupEdit::All(values)) => values,
+        };
+        let edits: Vec<_> = values
+            .into_iter()
+            .map(|(id, v)| json!({"path": effect, "attr": param_attr(id), "time": Time::ZERO, "value": v}))
+            .collect();
+        fx.run("attr.set_many", json!({"edits": edits}));
+    };
+    let drawn = |fx: &Fx, text: &str| {
+        let mut panel = crate::EffectControlsPanel::default();
+        fx.frame("effect_controls", &mut panel);
+        drawn_texts(fx, &mut panel)
+            .iter()
+            .any(|t| t.starts_with(text))
+    };
+    let menu = |group: i64| Value::Int(group);
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let effect = fx.apply(&layer, NAME);
+    assert!(!drawn(&fx, "41"));
+    set(&mut fx, &effect, CYAN, Value::Float(41.0));
+    assert_eq!(number(&fx, &effect, 9), 41.0);
+    assert_eq!(number(&fx, &effect, CYAN), 0.0);
+    assert!(drawn(&fx, "41"), "the slider shows its group's");
+    set(&mut fx, &effect, MENU, menu(2));
+    assert!(!drawn(&fx, "41"), "the yellows' is 0");
+    set(&mut fx, &effect, YELLOW, Value::Float(-23.0));
+    let kept = [9, 17].map(|id| number(&fx, &effect, id));
+    assert_eq!(kept, [41.0, -23.0]);
+    set(&mut fx, &effect, MENU, menu(1));
+    assert!(drawn(&fx, "41"));
+    set(&mut fx, &effect, CYAN, Value::Float(0.0));
+    let kept = [9, 17].map(|id| number(&fx, &effect, id));
+    assert_eq!(kept, [0.0, -23.0]);
+
+    // As 0.2.2 and scripts set them: the sliders' own.
+    let old = |fx: &mut Fx, effect: &PrimPath| {
+        for (id, v) in [
+            (MENU, menu(3)),
+            (CYAN, Value::Float(31.0)),
+            (YELLOW, Value::Float(-12.0)),
+        ] {
+            let attr = param_attr(id);
+            fx.run(
+                "attr.set",
+                json!({"path": effect, "attr": attr, "value": v}),
+            );
+        }
+    };
+    let state =
+        |fx: &Fx, effect: &PrimPath| [CYAN, YELLOW, 21, 23, MENU].map(|id| number(fx, effect, id));
+    for (id, to, want) in [
+        (MENU, menu(1), [0.0, 0.0, 31.0, -12.0, 1.0]),
+        (YELLOW, Value::Float(0.0), [0.0, 0.0, 31.0, 0.0, 3.0]),
+        (21, Value::Float(7.0), [0.0, 0.0, 7.0, -12.0, 3.0]),
+    ] {
+        let effect = fx.apply(&layer, NAME);
+        old(&mut fx, &effect);
+        assert_eq!(state(&fx, &effect), [31.0, -12.0, 0.0, 0.0, 3.0]);
+        set(&mut fx, &effect, id, to);
+        assert_eq!(state(&fx, &effect), want, "{id}");
+    }
+    let effect = fx.apply(&layer, NAME);
+    old(&mut fx, &effect);
+    let attr = param_attr(21);
+    let animated = json!({"path": effect, "attr": attr, "animated": true, "time": Time::ZERO});
+    fx.run("attr.set_animated", animated);
+    set(&mut fx, &effect, MENU, menu(1));
+    assert_eq!(state(&fx, &effect), [0.0, 0.0, 0.0, -12.0, 1.0]);
+
+    // Keyframes on a slider itself: nothing is moved, all of them stay.
+    let effect = fx.apply(&layer, NAME);
+    old(&mut fx, &effect);
+    let attr = param_attr(CYAN);
+    let animated = json!({"path": effect, "attr": attr, "animated": true, "time": Time::ZERO});
+    fx.run("attr.set_animated", animated);
+    let second = Time::from_seconds(1.0);
+    let key = json!({"path": effect, "attr": attr, "time": second, "value": Value::Float(5.0)});
+    fx.run("attr.set_at", key);
+    let keys = |fx: &Fx| {
+        let spec = bae_motion::query::attr_spec(&fx.stage, &effect, &attr).unwrap();
+        spec.keyframes.clone()
+    };
+    let before = keys(&fx);
+    assert_eq!(before.len(), 2);
+    set(&mut fx, &effect, MENU, menu(1));
+    assert_eq!(state(&fx, &effect), [31.0, -12.0, 0.0, 0.0, 1.0]);
+    set(&mut fx, &effect, YELLOW, Value::Float(3.0));
+    assert_eq!(state(&fx, &effect), [31.0, 3.0, 0.0, 0.0, 1.0]);
+    assert_eq!(keys(&fx), before);
+}
+
+/// The rows of those sliders are the selected group's: value, menu (Reset, Add
+/// Keyframe) and marks. As in AE they have no stopwatch; the group in Details
+/// has, and its keyframes are edited from the slider too.
+#[test]
+fn selective_colors_slider_rows_are_the_selected_groups() {
+    use super::controls::row_param;
+    use bae_model::Time;
+    use bae_model::effect::param_attr;
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let effect = fx.apply(&layer, "ADBE SelectiveColor");
+    let def = bae_effects::get("ADBE SelectiveColor")
+        .unwrap()
+        .registered_def();
+    let rows = |fx: &Fx, at: Time| {
+        let mut eval = crate::common::EvalCache::default();
+        [2, 3, 6, 9, 30].map(|id| row_param(&mut eval, &fx.stage, &effect, &def, id, at))
+    };
+    let set = |fx: &mut Fx, id: u32, v: Value| {
+        let attr = param_attr(id);
+        fx.run(
+            "attr.set",
+            json!({"path": effect, "attr": attr, "value": v}),
+        );
+    };
+    assert_eq!(rows(&fx, Time::ZERO), [2, 9, 12, 9, 30]);
+    set(&mut fx, 2, Value::Int(4));
+    assert_eq!(rows(&fx, Time::ZERO), [2, 27, 30, 9, 30]);
+    for id in 3..=6 {
+        assert!(def.param(id).unwrap().flags.cannot_animate, "{id}");
+    }
+    assert!(!def.param(27).unwrap().flags.cannot_animate);
+    // What the sliders hold themselves is what their rows show.
+    set(&mut fx, 5, Value::Float(8.0));
+    assert_eq!(rows(&fx, Time::ZERO), [2, 3, 6, 9, 30]);
+    set(&mut fx, 5, Value::Float(0.0));
+    // Also where keyframes of theirs pass 0.
+    let attr = param_attr(3);
+    let animated = json!({"path": effect, "attr": attr, "animated": true, "time": Time::ZERO});
+    fx.run("attr.set_animated", animated);
+    assert_eq!(rows(&fx, Time::ZERO), [2, 3, 6, 9, 30]);
+}
+
 /// Levels and Hue/Saturation with keyframes on their data (AE's Histogram and
 /// Channel Range): the controls show the data. Drawing them once waited for
 /// ever, on a session this very frame had locked. (On a thread of its own, so

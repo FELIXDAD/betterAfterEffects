@@ -122,6 +122,12 @@ pub(super) fn render(
     }
     u.u32(104, u32::from(stars))
         .f32(108, if stars { 1. } else { std::f32::consts::SQRT_2 });
+    if !stars {
+        let rows = crate::effects::comp_view::rows(p.p);
+        for (i, row) in rows.iter().flatten().enumerate() {
+            u.f32s(112 + 16 * i, row);
+        }
+    }
     let offset = rt.uniform(&u.bytes);
     let kernel = cells(&rt)?;
     let grid = [columns, rows];
@@ -145,5 +151,5 @@ pub(super) fn render(
     let area = (roi, input.pixel_scale);
     let across = 2. * radius * f64::from(scale);
     let what = (shape, columns * rows, across * across);
-    solids.draw(target, what, &u.bytes, &colors, area)
+    solids.draw(target, what, &u.bytes, [&colors; 2], area)
 }

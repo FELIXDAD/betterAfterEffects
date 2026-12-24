@@ -619,31 +619,12 @@ impl Scan {
     }
 }
 
-/// Effects BAE has of its own that do not look like AE's, and that AE's plug-ins
-/// draw in BAE as they do in AE: where AE is installed, those render them
-/// (`docs/effects/ae-accuracy.md` has the numbers and the times). Not here: CC
-/// Light Burst 2.5, CC Plastic, CC Blobbylize, CC Glass and Keylight, whose
-/// plug-ins take 60 to 300 ms for a frame of 1080p.
-const PLUGIN_FIRST: &[&str] = &[
-    "CC Bubbles",
-    "CC Burn Film",
-    "CC Drizzle",
-    "CC Environment",
-    "CC Glue Gun",
-    "CC Hair",
-    "CC PS Classic",
-    "CC PS LE Classic",
-    "CC Particle Systems II",
-    "CC Particle World",
-    "CC Rain",
-    "CC Scatterize",
-    "CC Snow",
-    "CS BlockLoad",
-    "CS Color Neutralizer",
-    "CS Threads",
-    "CSRainfall",
-    "CSSnowfall",
-];
+/// Effects BAE has of its own that AE's plug-in draws where AE is installed
+/// (`docs/effects/ae-accuracy.md` has the numbers and the times). CC Particle World's puts
+/// the particles near the camera over those farther away, which BAE's own does not yet do;
+/// once it does it can stand in for the plug-in ([`Effect::stand_in`]), whose Opacity Map
+/// it reads, and which is still needed for its controls.
+const PLUGIN_FIRST: &[&str] = &["CC Particle World"];
 
 /// Whether `effect` is one of the glows BAE draws itself, much faster: Plugin
 /// Everything's Deep Glow 2 and Deep Glow, in any version.
@@ -680,7 +661,7 @@ pub(crate) fn plugin_draws_too(effect: &AexEffect, ours: &Ours) {
     let draws = DRAWS_GLOWS.lock();
     let now = crate::effect::dialog::find(&effect.def.match_name);
     let known = now.is_some_and(|e| e.ours.as_ref().is_some_and(|ours| ours.plugin_too));
-    if *draws && !known {
+    if (*draws || !is_deep_glow(&effect.def)) && !known {
         effect.again(Some(Ours {
             plugin_too: true,
             ..ours.clone()

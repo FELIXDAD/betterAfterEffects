@@ -1380,6 +1380,23 @@ pub static SCHEMAS: &[PrimSchema] = &[
 /// Axis properties, at most 8 axes per layer).
 pub const TEXT_AXIS_PREFIX: &str = "animator:axis:";
 
+/// How a layer turns by itself: what its `auto_orient` says or, without one,
+/// what AE has a new layer of its kind do: a light or a camera (not a one-node
+/// one) looks at its point of interest. (Only spot and parallel lights turn for
+/// it.) `value`: what the layer says of an attribute itself. The picture, AE
+/// projects and scripts all go by it.
+pub fn auto_orient<'a>(value: impl Fn(&str) -> Option<&'a str>) -> &'a str {
+    let looks = || match value("kind") {
+        Some("camera") => value("camera:type") != Some("one_node"),
+        Some("light") => true,
+        _ => false,
+    };
+    value("auto_orient").unwrap_or_else(|| match looks() {
+        true => "towards_point_of_interest",
+        false => "off",
+    })
+}
+
 /// Schema of a built-in prim type.
 pub fn prim_schema(prim_type: &PrimType) -> Option<&'static PrimSchema> {
     SCHEMAS.iter().find(|s| &s.prim_type == prim_type)
