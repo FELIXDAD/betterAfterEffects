@@ -129,6 +129,16 @@ impl Outline {
         )
     }
 
+    /// What it measures for `roi`, if it `measures`, and where: a shadow grown before it is
+    /// blurred only where it comes from, which can be far from where it is drawn.
+    pub fn distances(&self, roi: IRect) -> Option<(bool, IRect)> {
+        let around = match self.technique {
+            1 => self.sample(roi).inflate(blur::tent_margin(self.blur)),
+            _ => roi.inflate(self.margin()),
+        };
+        self.measures().map(|half| (half, around))
+    }
+
     /// The blur of the plain layer it needs for `roi`, that other styles may
     /// need too.
     pub fn tent(&self, roi: IRect) -> Option<(f64, IRect)> {
@@ -152,8 +162,8 @@ impl Outline {
         let soften = self.bevel.soften;
         let grid = image_grid::grid_scale(params.p, source);
         let mut image = source.clone();
-        if let Some((width, _)) = self.tent(roi) {
-            image = tents.get(target, params, source, width)?;
+        if let Some((width, region)) = self.tent(roi) {
+            image = tents.get(target, params, source, width, region)?;
         } else if self.technique == 1 {
             let sample = self.sample(roi);
             if self.grow > 0. {
@@ -228,7 +238,73 @@ impl Outline {
     }
 }
 
-/// The plain layer's blurs, each once for all the styles that need it.
+/// Whether one image for both is no larger than one for each: not for a shadow far away and
+/// what is drawn at the layer.
+fn together(a: IRect, b: IRect) -> bool {
+    a.union(&b).area() <= a.area() + b.area()
+}
+
+/// What the distances are measured to ([`offsets`]), each once for all the styles that need
+/// it in much the same place.
+#[derive(Default)]
+pub(super) struct Distances(Vec<Measured>);
+
+struct Measured {
+    half: bool,
+    around: IRect,
+    reach: i32,
+    image: Option<GpuImage>,
+}
+
+impl Distances {
+    /// `style` is drawn in `roi`.
+    pub fn need(&mut self, style: &Outline, roi: IRect) {
+        let Some((half, around)) = style.distances(roi) else {
+            return;
+        };
+        let reach = style.reach();
+        let mut all = self.0.iter_mut();
+        match all.find(|m| m.half == half && together(m.around, around)) {
+            Some(m) => {
+                m.around = m.around.union(&around);
+                m.reach = m.reach.max(reach);
+            }
+            None => self.0.push(Measured {
+                half,
+                around,
+                reach,
+                image: None,
+            }),
+        }
+    }
+    /// Draws all that is needed.
+    pub fn draw(
+        &mut self,
+        target: &mut dyn EffectTarget,
+        params: Params<'_>,
+        source: &GpuImage,
+    ) -> Result<(), RenderError> {
+        for m in &mut self.0 {
+            let image = offsets(target, params, source, m.around, m.reach, m.half)?;
+            m.image = Some(image);
+        }
+        Ok(())
+    }
+    /// What `style` measures for `roi`.
+    pub fn of(&self, style: &Outline, roi: IRect) -> Option<&GpuImage> {
+        let (half, around) = style.distances(roi)?;
+        let mut all = self.0.iter();
+        all.find(|m| m.half == half && m.around.contains(&around))?
+            .image
+            .as_ref()
+    }
+    /// The first there is.
+    pub fn first(&self, half: bool) -> Option<&GpuImage> {
+        self.0.iter().find(|m| m.half == half)?.image.as_ref()
+    }
+}
+
+/// The plain layer's blurs, each once for all the styles that need it in much the same place.
 #[derive(Default)]
 pub(super) struct Tents(Vec<(f64, IRect, Option<GpuImage>)>);
 
@@ -244,20 +320,24 @@ pub(super) fn soft_coords(u: &mut UniformWriter, at: usize, image: &GpuImage, gr
 impl Tents {
     /// A style needs the layer under a tent `width` wide in `region`.
     pub fn need(&mut self, width: f64, region: IRect) {
-        match self.0.iter_mut().find(|(w, ..)| *w == width) {
+        let mut all = self.0.iter_mut();
+        match all.find(|(w, all, _)| *w == width && together(*all, region)) {
             Some((_, all, _)) => *all = all.union(&region),
             None => self.0.push((width, region, None)),
         }
     }
-    /// One of the blurs asked for with `need`.
+    /// One of the blurs asked for with `need`, with `region` in it.
     pub fn get(
         &mut self,
         target: &mut dyn EffectTarget,
         params: Params<'_>,
         source: &GpuImage,
         width: f64,
+        region: IRect,
     ) -> Result<GpuImage, RenderError> {
-        let Some((_, region, image)) = self.0.iter_mut().find(|(w, ..)| *w == width) else {
+        let mut all = self.0.iter_mut();
+        let Some((_, region, image)) = all.find(|(w, all, _)| *w == width && all.contains(&region))
+        else {
             return Ok(source.clone());
         };
         if let Some(image) = image {
@@ -329,7 +409,7 @@ fn tent(
 /// For every texel of `roi`, the offsets to the nearest one the layer covers
 /// some of and to the nearest it leaves some of free (`half`: more or less
 /// than half of), up to `reach` away.
-pub(super) fn offsets(
+fn offsets(
     target: &mut dyn EffectTarget,
     params: Params<'_>,
     source: &GpuImage,
