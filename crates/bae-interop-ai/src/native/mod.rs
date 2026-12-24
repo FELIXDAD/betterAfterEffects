@@ -11,6 +11,7 @@
 
 mod image;
 mod look;
+mod mesh;
 pub(crate) mod pattern;
 mod style;
 mod text;
@@ -768,6 +769,21 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                 }
                 continue;
             }
+            "/Mesh X!" => {
+                let mesh = lines.by_ref().map(bare).take_while(|l| *l != "/End X!");
+                let mesh = mesh::image(mesh, &setup);
+                add(&mut open, Kind::Other);
+                let Some(mut image) = mesh else {
+                    out.lack("a gradient mesh");
+                    continue;
+                };
+                image.hidden = look.hidden;
+                image.to_board = look.canvas_to_paths() * image.to_board;
+                let new = open.last_mut().and_then(|n| n.children.last_mut());
+                new.expect("just added").image = Some(image);
+                (unnamed, unpainted) = (true, true);
+                continue;
+            }
             "/SymbolInstance :" => {
                 let mut name = None;
                 let mut place = None;
@@ -1345,7 +1361,8 @@ fn items(node: &Node) -> Vec<AiItem> {
         Kind::Other => {
             let mut image = n.image.clone()?;
             image.name = n.name.clone().or(image.name);
-            if image.file.is_some() {
+            // (An embedded one has them already.)
+            if n.raw.is_none() {
                 (image.opacity, image.blend) = (n.opacity, n.blend);
             }
             Some(AiItem::Image(image))

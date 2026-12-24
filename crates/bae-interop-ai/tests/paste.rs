@@ -1127,6 +1127,49 @@ fn round_gradients_have_highlights() {
     );
 }
 
+/// A gradient mesh is an image: a patch with the colours of its corners, where the data have it.
+#[test]
+fn meshes_are_images() {
+    let corner = |rgb: &str, [x, y]: [i32; 2], [nx, ny]: [i32; 2], [bx, by]: [i32; 2]| {
+        format!("%_[{rgb} 1 {x} {y} {nx} {ny} 1 {bx} {by} 1] /N X#|")
+    };
+    let patch = [
+        corner("1 0 0", [100, 0], [100, 10], [110, 0]),
+        corner("0 1 0", [100, 30], [110, 30], [100, 20]),
+        corner("0 0 1", [130, 30], [130, 20], [120, 30]),
+        corner("1 1 1", [130, 0], [120, 0], [130, 10]),
+    ];
+    let mesh = format!(
+        "0 0 m|10 0 L|10 -10 L|f|/Mesh X!|%_2 /Version X#|%_/Cartesian /Type X#|%_[1 1] /Size X#|\
+         %_/Data X#|%_[0 0] /P X#|%_[0] /R X#|%_/DeviceRGB /CS X#|{}%_/E X#|/End X!|\
+         %_/XMLUID : (Sky) ; (AI10_ArtUID) ,|0 0.5 0 0 0 Xy|0 0 Xd|6 () XW",
+        patch.concat()
+    );
+    let copied = read_native(native("", &mesh).as_bytes()).unwrap();
+    let [AiItem::Image(sky), AiItem::Path(first)] = &copied.doc.artboards[0].layers[0].items[..]
+    else {
+        panic!("{:?}", copied.doc)
+    };
+    assert_eq!((sky.name.as_deref(), sky.opacity), (Some("Sky"), 0.5));
+    assert_eq!(sky.size, [60, 60]);
+    // Its upper left corner: 100 right of the path's first point, 30 above it.
+    let corner = sky.to_board * Point::ZERO;
+    let [x, y] = first.subpaths[0].vertices[0];
+    assert!(
+        (corner - Point::new(x + 100.0, y - 30.0)).hypot() < 1e-9,
+        "{corner:?}"
+    );
+    let pixels = sky.pixels.as_ref().unwrap();
+    let at =
+        |x: usize, y: usize| -> [u8; 4] { pixels[(y * 60 + x) * 4..][..4].try_into().unwrap() };
+    let near = |a: [u8; 4], b: [u8; 4]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) < 6);
+    assert!(near(at(0, 0), [0, 255, 0, 255]), "{:?}", at(0, 0));
+    assert!(near(at(59, 0), [0, 0, 255, 255]), "{:?}", at(59, 0));
+    assert!(near(at(0, 59), [255, 0, 0, 255]), "{:?}", at(0, 59));
+    assert!(near(at(59, 59), [255, 255, 255, 255]), "{:?}", at(59, 59));
+    assert!(near(at(30, 30), [128, 128, 128, 255]), "{:?}", at(30, 30));
+}
+
 /// A pattern can have pictures. The colour that a graphic style has under it, on the same shape,
 /// is drawn with it: what blends in the pattern blends with that.
 #[test]
