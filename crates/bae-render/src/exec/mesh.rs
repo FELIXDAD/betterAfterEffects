@@ -502,6 +502,8 @@ impl MeshPipelines {
                 bae_gpu::wgsl_str!(concat!(
                     include_str!("../gpu/mesh_material.wgsl"),
                     "\n",
+                    include_str!("../gpu/surface.wgsl"),
+                    "\n",
                     include_str!("../gpu/mesh.wgsl")
                 ))
                 .into(),
@@ -1121,11 +1123,12 @@ fn frame_uniform(
         out.extend(m.to_cols_array().map(|v| v as f32));
     }
     let eye: DVec3 = node.camera.eye();
-    // An environment light with a picture lights through its maps.
+    // An environment light lights through its picture's maps, or is the
+    // hidden light.
     let lights: Vec<_> = model
         .lights
         .iter()
-        .filter(|l| levels == 0 || l.environment.is_none())
+        .filter(|l| l.kind != LightKind::Environment)
         .take(MAX_LIGHTS)
         .collect();
     out.extend([
@@ -1158,7 +1161,8 @@ fn frame_uniform(
         }
         None => {
             out.extend(DMat4::IDENTITY.to_cols_array().map(|v| v as f32));
-            out.extend([0.0; 4]);
+            out.extend(crate::light::studio_tint(&model.lights));
+            out.push(0.0);
         }
     }
     for i in 0..MAX_LIGHTS {
@@ -1337,8 +1341,9 @@ pub(crate) fn encode(
             }
             _ => None,
         };
-        // As the shader has it: no lamp, and no light with a picture.
-        let studio = match (map.is_some(), model.lights.is_empty()) {
+        // As the shader has it: no light with a picture.
+        let lit = crate::light::studio_tint(&model.lights) != [0.0; 3];
+        let studio = match (map.is_some(), lit) {
             (false, true) => &*p
                 .studio
                 .get_or_insert_with(|| super::studio::upload(device, queue)),
