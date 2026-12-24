@@ -2302,10 +2302,8 @@ impl Builder<'_, '_> {
         };
         let mut ops = Vec::new();
         let region = self.adjusted_region(comp, first_layer, rect, scale);
-        // Nothing under this layer shows.
-        let lowest = self.covering(comp, first_layer, region, scale);
-        let hidden = |index: usize| lowest.is_some_and(|lowest| index > lowest);
-        if lowest.is_none()
+        let cover = self.cover(comp, first_layer, region, scale);
+        if !cover.all
             && let Some(sky) = self.sky_op(comp, region, scale, depth)?
         {
             ops.push(sky);
@@ -2314,56 +2312,35 @@ impl Builder<'_, '_> {
             // AE draws from the bottom of the stack (highest index) to the top;
             // contiguous 3D layers form groups drawn in depth order.
             for segment in crate::three_d::segments(&comp.layers[first_layer..]) {
-                let index = match segment {
-                    Segment::Group(mut indices) => {
-                        for index in &mut indices {
-                            *index += first_layer;
-                        }
-                        if indices.iter().any(|&index| hidden(index)) {
-                            self.keep_ready(comp, &indices, region, scale, depth);
-                            continue;
-                        }
-                        self.expose_group(comp, &indices, region, scale, depth, &mut ops)?;
-                        continue;
+                let (drawn, planned) = (ops.len(), self.nodes.len());
+                let (group, one);
+                let (grouped, indices): (bool, &[usize]) = match segment {
+                    Segment::Group(indices) => {
+                        group = Vec::from_iter(indices.iter().map(|i| i + first_layer));
+                        (true, &group)
                     }
-                    Segment::Layer(index) if hidden(first_layer + index) => {
-                        self.keep_ready(comp, &[first_layer + index], region, scale, depth);
-                        continue;
+                    Segment::Layer(index) => {
+                        one = [index + first_layer];
+                        (false, &one)
                     }
-                    Segment::Layer(index) => first_layer + index,
                 };
-                let layer = &comp.layers[index];
-                if layer.adjustment {
-                    ops = self.adjustment(comp, index, region, scale, depth, ops)?;
+                if indices.iter().any(|&index| cover.hidden[index]) {
+                    self.keep_ready(comp, indices, region, scale, depth);
                     continue;
                 }
-                let mut visiting = vec![index];
-                if let Some(styles) = &layer.layer_styles
-                    && styles.enabled
-                    && let Some(effect) = self.effects.get(&styles.effect).cloned()
-                {
-                    self.owned(comp, index, depth, |b| {
-                        b.styled_layer(
-                            comp,
-                            index,
-                            region,
-                            scale,
-                            depth,
-                            &mut visiting,
-                            effect,
-                            styles,
-                            &mut ops,
-                        )
-                    })?;
-                    continue;
+                if grouped {
+                    self.expose_group(comp, indices, region, scale, depth, &mut ops)?;
+                } else {
+                    self.plan_flat(comp, indices[0], region, scale, depth, &mut ops)?;
                 }
-                if let Some(op) = self.layer_op(comp, index, region, scale, depth, &mut visiting)? {
-                    ops.push(op);
-                } else if layer.blend_mode.is_stencil()
-                    && !matches!(layer.content, LayerContent::None)
-                {
-                    // A stencil with no coverage clears the accumulated layers.
-                    ops.clear();
+                // Now that it is known where they draw.
+                let hidden =
+                    |op: &LayerOp| !op.blend.is_stencil() && cover.hides(indices[0], &op.bounds);
+                let new = drawn.min(ops.len());
+                if ops[new..].iter().any(hidden) {
+                    let shown = ops.split_off(new).into_iter().filter(|op| !hidden(op));
+                    ops.extend(shown);
+                    self.ready_from(planned);
                 }
             }
         }
@@ -2400,6 +2377,50 @@ impl Builder<'_, '_> {
             key: h.finish(),
             cacheable,
         }))
+    }
+
+    /// Plans the 2D layer `index` of `comp` over `ops`.
+    fn plan_flat(
+        &mut self,
+        comp: &RenderComp,
+        index: usize,
+        region: IRect,
+        scale: f64,
+        depth: usize,
+        ops: &mut Vec<LayerOp>,
+    ) -> Result<(), RenderError> {
+        let layer = &comp.layers[index];
+        if layer.adjustment {
+            let below = std::mem::take(ops);
+            *ops = self.adjustment(comp, index, region, scale, depth, below)?;
+            return Ok(());
+        }
+        let mut visiting = vec![index];
+        if let Some(styles) = &layer.layer_styles
+            && styles.enabled
+            && let Some(effect) = self.effects.get(&styles.effect).cloned()
+        {
+            return self.owned(comp, index, depth, |b| {
+                b.styled_layer(
+                    comp,
+                    index,
+                    region,
+                    scale,
+                    depth,
+                    &mut visiting,
+                    effect,
+                    styles,
+                    ops,
+                )
+            });
+        }
+        if let Some(op) = self.layer_op(comp, index, region, scale, depth, &mut visiting)? {
+            ops.push(op);
+        } else if layer.blend_mode.is_stencil() && !matches!(layer.content, LayerContent::None) {
+            // A stencil with no coverage clears the accumulated layers.
+            ops.clear();
+        }
+        Ok(())
     }
 
     /// Plans the 3D group `indices` (bottom first) of `comp` into `ops`: every
