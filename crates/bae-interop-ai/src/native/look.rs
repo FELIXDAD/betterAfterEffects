@@ -179,6 +179,9 @@ fn ink(args: &str, op: &str, cmyk: bool) -> Option<Ink> {
     }
 }
 
+/// From y up to y down.
+const UP: Affine = Affine::scale_non_uniform(1.0, -1.0);
+
 /// Where the ruler of the document begins on its canvas; `text` is up to its layers.
 pub(super) fn ruler(text: &str) -> Option<Vec2> {
     let before = &text[..text.rfind(" /RulerOrigin ,")?];
@@ -191,12 +194,19 @@ pub(super) fn ruler(text: &str) -> Option<Vec2> {
 
 impl Look {
     /// For the drawing of a symbol or a pattern: its paths go down from an origin of their own,
-    /// but its gradients are on the canvas, which goes up. `ruler` is where the origin is there.
+    /// but its gradients, images and patterns are on the canvas, which goes up. `ruler` is where
+    /// the origin is there.
     pub fn on_canvas(ruler: Option<Vec2>) -> Self {
         Look {
             on_canvas: ruler,
             ..Look::default()
         }
+    }
+
+    /// What takes a thing that is placed on the canvas from where that puts it to its paths.
+    pub fn canvas_to_paths(&self) -> Affine {
+        let origin = self.on_canvas.map(|o| Affine::translate((o.x, -o.y)));
+        origin.map_or(Affine::IDENTITY, |origin| origin * UP)
     }
 
     /// Applies a line of the data. `false`: it says something this module does not know.
@@ -236,6 +246,7 @@ impl Look {
             }
             "BB" => self.gradients = [None, None],
             "Bg" | "Bm" | "Xm" | "Bh" => {
+                let to_page = self.canvas_to_paths() * UP;
                 let Some(placed) = &mut self.gradients[usize::from(self.on_stroke)] else {
                     return true;
                 };
@@ -249,10 +260,6 @@ impl Look {
                     "Bm" if placed.whole => {}
                     _ => {
                         placed.whole = op == "Xm";
-                        let to_page = match self.on_canvas {
-                            Some(origin) => Affine::translate((origin.x, -origin.y)),
-                            None => Affine::scale_non_uniform(1.0, -1.0),
-                        };
                         placed.to_page = list(args).map(|m| to_page * Affine::new(m));
                     }
                 }
