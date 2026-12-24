@@ -37,6 +37,14 @@ fn active_camera(frame: &FrameCall, t: Option<f64>) -> Option<&CompSlot> {
     })
 }
 
+/// Which layers are cameras, and on, BAE says with what else it says of layers: when it
+/// did not, the frame is drawn again with that.
+fn know_cameras(frame: &mut FrameCall) {
+    if frame.comp.iter().any(|s| s.facts.is_none()) {
+        frame.want_layers(LayerDetail::Facts);
+    }
+}
+
 /// The comp the frame is of.
 fn frame_comp(frame: &FrameCall) -> CompInfo {
     frame
@@ -154,6 +162,7 @@ pub(super) unsafe extern "C" fn effect_camera(
     let Some(frame) = call.frame.as_mut() else {
         return unsupported(call, "the camera outside a frame");
     };
+    know_cameras(frame);
     let at = other_time(&frame.when, t);
     let id = match active_camera(frame, at).map(|s| s.when.layer.id) {
         None if frame.when.layer.three_d => {
@@ -198,6 +207,7 @@ pub(super) unsafe extern "C" fn effect_camera_matrix(
     let Some(frame) = call.frame.as_mut() else {
         return unsupported(call, "the camera outside a frame");
     };
+    know_cameras(frame);
     let at = other_time(&frame.when, t);
     let comp = frame_comp(frame);
     let id = active_camera(frame, at).map(|s| s.when.layer.id);
@@ -463,6 +473,40 @@ mod tests {
             let err = unsafe { effect_camera(effect_ref, &t, &mut camera) };
             assert_eq!((err, camera.is_null()), (ok(), true));
         });
+    }
+
+    /// A plug-in that asks about nothing but the camera is not told that there is none (and
+    /// draws as without one) only because BAE did not say what the layers are.
+    #[test]
+    fn a_camera_bae_did_not_speak_of() {
+        let mut layers = comp(true);
+        for said in [false, true] {
+            if !said {
+                layers.iter_mut().for_each(|l| l.facts = None);
+            } else {
+                layers = comp(true);
+            }
+            let mut pixels = [0u8; 64];
+            let mut input = World {
+                width: 4,
+                height: 4,
+                depth: Depth::Eight,
+                origin: [0, 0],
+                pixels: &mut pixels,
+            };
+            Call::running_frame(when(), &mut input, &mut [], &layers, true, |call| {
+                let effect_ref: ae::PF_ProgPtr = std::ptr::from_mut(call).cast();
+                let t = ae::A_Time {
+                    value: 15,
+                    scale: 30,
+                };
+                let mut camera = std::ptr::null_mut();
+                // SAFETY: the running frame's call; the out value is a local.
+                assert_eq!(unsafe { effect_camera(effect_ref, &t, &mut camera) }, ok());
+                let wanted = call.frame.as_ref().unwrap().layers_wanted;
+                assert_eq!(wanted, (!said).then_some(LayerDetail::Facts));
+            });
+        }
     }
 
     /// The effect sees the comp's camera layer, or AE's default camera
