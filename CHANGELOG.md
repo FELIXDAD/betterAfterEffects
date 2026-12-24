@@ -46,9 +46,6 @@
 
 ### 新增
 
-- 不开窗口也能直接处理 AE 工程：`bae mcp`、`bae render`、`bae export-json`、`bae pack` 收 `.aep`，位深、工作灰度系数、工作空间、表达式引擎、时间显示都照这个工程的；以前要先导进一个新工程，这些设置就丢了。`bae mcp 新的.bae --create --from 工程.aep` 从一个 AE 工程开始，存成新的 `.bae`（#2216）。
-- 不开窗口时（`bae mcp`），脚本能打开、新建、保存、关闭工程了：`app.open()`、`app.newProject()`、`app.project.save()`、`app.project.close()`，`.aep`、`.bae`、`.baez` 都行；以前报“requires the application window”或“the app's commands are unavailable without its window”。用 `--no-autosave` 时，结束时还没存的改动会在标准错误里说一句，以前悄悄丢掉（#2216）。
-- 脚本能改 `app.project.workingGamma`（2.2 或 2.4），命令 `project.set_settings` 加了 `working_gamma`；写了不认识的参数会报错，以前悄悄忽略（#2216）。
 - 新效果“漩涡条纹”（Smear）和“改变形状”（Reshape），由 BAE 自己画，网格和算法照 AE 26.2.1，平均差 0.1 到 0.3 像素。4K 每帧约 2 毫秒。以前打开用了它们的 AE 工程，画面不变形（#2145）。
 - 新效果“HDR 压缩扩展器”和“HDR 高光压缩”（实用工具），由 BAE 自己画，和 AE 26.2.1 一样，差不到 2 级。以前打开用了它们的 AE 工程，画面里没有这两个效果（#2093）。
 - “颜色配置文件转换器”能用的配置文件从 19 个增加到 78 个：Apple RGB、ProPhoto、P3 系列、PQ 和 HLG 各档、ARRI LogC3 各个感光度、Canon Log 2 等。剩下 26 个是胶片和老摄影机的实测数据，没有公开公式，菜单里标“（不可用）”（#2131）。
@@ -67,12 +64,12 @@
 - 模型文件自带的动画能播放了（FBX、GLB、glTF）：时间轴里展开模型图层的“动画选项”，在“名称”里选一个（#2204）。默认不动，和 AE 一样。选了以后，图层变成和动画一样长，能裁剪、拉伸、启用时间重映射，和 AE 一样；还能把图层拉长，超出的部分停在最后一帧，或者从头循环。骨骼由显卡计算。选了哪个动画，存 `.aep` 和打开 AE 工程时都会带上。
 - 能导入 FBX 模型了，二进制和文本格式、新老版本都行（#2204）。单位按文件自己的换算，大小、朝向和 AE 26.2.1 一样，颜色也接近，反光强的面还差一点；多种材质、软硬边、两套 UV、顶点色、骨骼、形状键都读。贴图在文件里、在旁边、在常见的贴图文件夹里都能找到；找不到的，导入时会列出来，在项目面板右键模型，选“查找缺失的贴图...”，指一个文件夹就行。文件里的摄像机、灯光、曲线和 NURBS 先不导入，也会列出来。
 - 环境变量 `BAE_FONTS`：一个或几个文件夹，里面的字体不用安装就能用，窗口、`bae render`、`bae mcp` 都认，见[项目文件](docs/user/project-files.md#不安装也能用的字体bae_fonts)。
+- 不开窗口也能直接处理 AE 工程：`bae mcp`、`bae render`、`bae export-json`、`bae pack` 收 `.aep`，位深、工作灰度系数、工作空间、表达式引擎、时间显示都照这个工程的；以前要先导进一个新工程，这些设置就丢了。`bae mcp 新的.bae --create --from 工程.aep` 从一个 AE 工程开始，存成新的 `.bae`（#2216）。
+- 不开窗口时（`bae mcp`），脚本能打开、新建、保存、关闭工程了：`app.open()`、`app.newProject()`、`app.project.save()`、`app.project.close()`，`.aep`、`.bae`、`.baez` 都行；以前报“requires the application window”或“the app's commands are unavailable without its window”。用 `--no-autosave` 时，结束时还没存的改动会在标准错误里说一句，以前悄悄丢掉（#2216）。
+- 脚本能改 `app.project.workingGamma`（2.2 或 2.4），命令 `project.set_settings` 加了 `working_gamma`；写了不认识的参数会报错，以前悄悄忽略（#2216）。
 
 ### 修复
 
-- 往还是空的工程里导入 `.aep`，工程的设置也跟着它走；已经有内容的工程不改，导入报告里列出所有不同的设置，工作灰度系数、时间显示也在内，以前没有写（#2216）。
-- 给图层设了和素材一样的名字，替换素材后名字不变了，和 AE 一样；以前跟着新素材改名（#2216）。
-- `bae render` 不写 `--depth` 时用工程设置里的位深，以前一律按 8 位（#2216）。
 - 图层面板的“视图”选了哪个效果，它的位置点和 AE 插件自己画的手柄就在画面上，能直接拖，例如“梯度渐变”的起点终点、CC Particle World 的方块和网格（#2097）。
 - 三维图层转得再斜，蓝宝石这类插件的手柄也贴着画面，拖到哪里参数就是哪里；以前离图层中心越远偏得越多。图层有一部分在摄像机后面时，前面那部分的手柄也画出来（#2097）。
 - 已过时的 CC PS Classic 的 Star Light 和 Rain Drops、CC PS LE Classic 的 Star Light，大小跟着 Velocity 变，和 AE 一样；以前跟着 Turbulence 变，Velocity 是 0 时 AE 里什么都没有、BAE 里照画（#2151）。
@@ -143,6 +140,9 @@
 - `bae render` 和 `bae mcp` 打开 `.baez` 时，用上了包里带的字体；以前只有窗口认，命令行渲染出来是替代的字体。
 - 用脚本给路径、位置、文字这些属性每帧写一个关键帧时，工程文件不再按平方变大：60 个点的路径写 400 帧，以前 37 MB。改一个关键帧，历史里只多这一个，不再把整个属性的关键帧全部再写一遍；两个人同时改同一个属性的不同关键帧，两个人的都留下，以前可能丢掉一个人的（#2214）。
 - 粒子、毛发类效果的数量超过一次能画的上限（200 万个，“粒子运动场” 100 万个）时，效果名字旁边会有黄色三角，说多出来的没有画。以前悄悄不画。会提示的有 CC Particle World、CC Particle Systems II、CC PS Classic、CC PS LE Classic、CC Mr. Mercury、CC Hair 和“粒子运动场”（#2213）。
+- 往还是空的工程里导入 `.aep`，工程的设置也跟着它走；已经有内容的工程不改，导入报告里列出所有不同的设置，工作灰度系数、时间显示也在内，以前没有写（#2216）。
+- 给图层设了和素材一样的名字，替换素材后名字不变了，和 AE 一样；以前跟着新素材改名（#2216）。
+- `bae render` 不写 `--depth` 时用工程设置里的位深，以前一律按 8 位（#2216）。
 
 ### 性能
 
