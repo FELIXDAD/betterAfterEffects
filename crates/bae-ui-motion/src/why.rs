@@ -277,7 +277,9 @@ fn missing(
     let comp = common::active_comp(stage, session);
     let s = session.lock();
     if need == Need::Footage {
-        return s.selected_items.is_empty().then_some(NO_FOOTAGE);
+        let into_comp = inv.id == ids::ADD_FOOTAGE_TO_COMP && comp.is_none();
+        let none = s.selected_items.is_empty().then_some(NO_FOOTAGE);
+        return none.or(into_comp.then_some(NO_COMP));
     }
     if need == Need::Copied {
         let any = !s.selected_keys.is_empty()
