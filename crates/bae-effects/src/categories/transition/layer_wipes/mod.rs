@@ -198,6 +198,7 @@ impl TargetEffect for LayerWipe {
             let property = cc_map::Property {
                 index: v.popup(6) as u32,
                 surface: false,
+                whole: false,
             };
             let gradient = map.as_ref().or(own);
             map = gradient

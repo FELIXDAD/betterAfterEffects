@@ -617,6 +617,10 @@ impl Effect for Told {
         self.0.layer_dependencies(params)
     }
 
+    fn layers_at_once(&self, params: &EffectParams<'_>) -> Option<usize> {
+        self.0.layers_at_once(params)
+    }
+
     fn accepts_aligned_layer_roi(&self) -> bool {
         self.0.accepts_aligned_layer_roi()
     }

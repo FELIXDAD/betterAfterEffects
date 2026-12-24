@@ -84,7 +84,7 @@ pub(super) fn batches(kind: Kind, scene: &Scene<'_>) -> Vec<Batch> {
         Kind::Classic => (2, 3, 100.),
         Kind::ClassicLe => (5, 6, 100.),
         Kind::Drizzle => (1, 2, 16.),
-        Kind::Mercury => (6, 7, 48.),
+        Kind::Mercury => (6, 7, 100.),
         // The cannon keeps every particle (no lifetime). One slot per child of
         // Explode Particles: children are born within one birth of their parent.
         Kind::Playground => (103, 0, scene.playground_children()),

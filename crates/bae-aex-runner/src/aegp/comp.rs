@@ -322,7 +322,13 @@ unsafe extern "C" fn work_area_duration(comp: ae::AEGP_CompH, t: *mut ae::A_Time
 /// AEGP_GetCompDisplayStartTime.
 unsafe extern "C" fn display_start(comp: ae::AEGP_CompH, t: *mut ae::A_Time) -> ae::A_Err {
     // SAFETY: the plug-in's handle and out value.
-    unsafe { answer(comp, t, |c| time(c, c.display_start)) }
+    unsafe {
+        answer(comp, t, |c| match time(c, c.display_start) {
+            // (None is no time of the comp's in AE.)
+            ae::A_Time { value: 0, .. } => ae::A_Time { value: 0, scale: 1 },
+            t => t,
+        })
+    }
 }
 
 /// AEGP_GetCompFrameDuration: one frame, exactly.

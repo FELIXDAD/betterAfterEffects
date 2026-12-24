@@ -383,7 +383,7 @@ impl Scene<'_> {
                     },
                 ]
             }
-            Kind::Mercury => [0.06 * (f(14) + f(15)) * layer; 2],
+            Kind::Mercury => [0.09 * (f(14) + f(15)) * layer; 2],
             Kind::Foam => [0.044 * f(16) * layer * f(46) / f(48).max(0.1); 2],
             Kind::Playground => [2. * f(136).max(f(202)).max(f(231)); 2],
             _ => return u32::MAX,

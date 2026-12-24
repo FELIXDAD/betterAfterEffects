@@ -91,6 +91,9 @@ pub struct SceneLayer {
     /// The keyframes of its own properties, and its markers, for effects that ask
     /// ([`LayerDetail::Keys`]).
     pub curves: Option<Arc<LayerCurves>>,
+    /// What the comp it shows sounds like, for effects that listen
+    /// ([`Effect::listens`]).
+    pub comp_sound: Option<Arc<CompSound>>,
     /// Its prims and their properties, for effects that walk them
     /// ([`LayerDetail::Trees`]).
     pub tree: Option<Arc<TreeNode>>,
@@ -276,7 +279,7 @@ pub struct SourceFacts {
     pub comment: String,
 }
 
-pub use crate::source_sound::SourceSound;
+pub use crate::source_sound::{CompSound, SourceSound};
 
 /// The keyframes of a layer's own properties, and its markers, by layer time.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -702,6 +705,9 @@ pub struct EffectParams<'a> {
     pub layer_3d: bool,
     /// It gets one colour all over: a solid's, without masks or effects before it.
     pub layer_solid: bool,
+    /// Every pixel it gets has an alpha of 1, as the layer's source and the
+    /// effects before it promise ([`Effect::keeps_opaque`]). `false`: not known.
+    pub input_opaque: bool,
     /// What the effect's layer holds.
     pub layer_kind: LayerKind,
     /// The background colour of the comp the layer is in (straight RGBA).
@@ -776,6 +782,19 @@ pub struct EffectParams<'a> {
     /// has drawn. An effect whose settings ask for more makes do with these
     /// and says so ([`effect_short`]).
     pub pictures: usize,
+    /// It draws in parts, and this is one of them ([`Effect::layers_at_once`]).
+    pub part: Option<EffectPart<'a>>,
+}
+
+/// One of the parts an effect draws in ([`Effect::layers_at_once`]).
+#[derive(Clone, Copy, Debug)]
+pub struct EffectPart<'a> {
+    /// Which, from 0.
+    pub index: usize,
+    /// Its result is the effect's.
+    pub last: bool,
+    /// What the part before drew.
+    pub before: Option<&'a GpuImage>,
 }
 
 impl<'a> EffectParams<'a> {
@@ -790,6 +809,7 @@ impl<'a> EffectParams<'a> {
             effect,
             aligned_layer_roi: false,
             previous_frame: None,
+            part: None,
             translated_values: None,
             parameter_samples: &[],
             tracks: &[],
@@ -805,6 +825,7 @@ impl<'a> EffectParams<'a> {
             layer_duration: Time::ZERO,
             layer_3d: false,
             layer_solid: false,
+            input_opaque: false,
             layer_kind: LayerKind::Av,
             comp_background: [0.0, 0.0, 0.0, 1.0],
             mask_paths: &[],
@@ -1162,6 +1183,11 @@ pub trait Effect: Send + Sync {
         LayerDetail::Placement
     }
 
+    /// Reads what layers sound like ([`SceneLayer::comp_sound`]).
+    fn listens(&self) -> bool {
+        false
+    }
+
     /// Shades with the comp's lights (AE Lights): its scene carries them
     /// ([`EffectScene::lights`]); only asked when [`Self::uses_scene`].
     fn scene_lights(&self, _params: &EffectParams<'_>) -> bool {
@@ -1263,6 +1289,14 @@ pub trait Effect: Send + Sync {
     /// Other layers this instance reads (scheduled before it). Default: none.
     fn layer_dependencies(&self, _params: &EffectParams<'_>) -> Vec<LayerDependency> {
         Vec::new()
+    }
+
+    /// How many of its [`Self::layer_dependencies`] it draws with at a time. With more
+    /// of them it draws in parts, one after the other: each has that many, in their
+    /// order, and what the part before drew ([`EffectParams::part`]), so that no more
+    /// than these are in GPU memory at once. `None`: with all at once.
+    fn layers_at_once(&self, _params: &EffectParams<'_>) -> Option<usize> {
+        None
     }
 
     /// Frames of [`EffectParams::ahead`] it starts on while it renders this one:

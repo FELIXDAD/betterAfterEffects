@@ -45,6 +45,7 @@ mod footage_colors;
 mod legacy;
 mod paint;
 mod pard;
+mod path_names;
 mod puppet;
 mod settings;
 mod trackers;
@@ -59,7 +60,7 @@ pub use ffx::{
 pub use font_records::{FontRecord, FontRecords, plainly_named_texts, with_font_records};
 pub use pard::is_pseudo;
 pub use update::{mended, patch, save_aep};
-pub use verify::{Missing, missing};
+pub use verify::{Missing, ReadBack, missing};
 
 /// AE's internal blend modes (the SDK's `PF_TransferMode`), as interchange tokens.
 const BLEND_MODES: &[(u8, &str)] = &[
@@ -849,6 +850,13 @@ pub fn effect_definitions(bytes: &[u8]) -> Result<HashMap<String, bae_model::Eff
 }
 
 pub fn read_aep(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
+    let mut doc = read_as_named(bytes, file_name)?;
+    path_names::restore(&mut doc, bytes);
+    Ok(doc)
+}
+
+/// The project in `bytes` with its paths made from the names in it only.
+fn read_as_named(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
     if !is_aep(bytes) {
         return Err(format_error(
             "not an After Effects project (no RIFX/Egg! header)",
@@ -2784,6 +2792,9 @@ fn shape_item(
             }
             // Paths in shape layers are in the layer's pixels.
             "ADBE Vector Shape" if p.is_list(b"om-s") => {
+                if roto_bezier(p) {
+                    set(&mut spec, "ae:rotoBezier", Value::Bool(true));
+                }
                 let a = shape_property(p, (1.0, 1.0), cx.clock, cx.layer, &path, &m, report);
                 if let Some(a) = a {
                     spec.attrs.insert(names::encode_names(&[&m]), a);
@@ -2971,12 +2982,7 @@ fn mask_properties(
         let key = names::encode_names(&[&mn]);
         let attr = match mn.as_str() {
             "ADBE Mask Shape" if c.is_list(b"om-s") => {
-                let roto = c
-                    .list_child(b"tdbs")
-                    .and_then(|t| t.child(b"tdsb"))
-                    .and_then(|sb| Fields(sb.data).u32(0))
-                    .is_some_and(|f| f & 0x0100_0000 != 0);
-                set(spec, "ae:rotoBezier", Value::Bool(roto));
+                set(spec, "ae:rotoBezier", Value::Bool(roto_bezier(c)));
                 shape_property(c, units, clock, layer, path, &mn, report)
             }
             "ADBE Mask Feather" | "ADBE Mask Opacity" | "ADBE Mask Offset"
@@ -3000,6 +3006,15 @@ fn mask_properties(
             spec.attrs.insert(key, a);
         }
     }
+}
+
+/// Whether a path property (`om-s`, a mask's or a shape path's) is
+/// RotoBezier: its stream's `tdsb` bit 24.
+fn roto_bezier(oms: &Chunk<'_>) -> bool {
+    oms.list_child(b"tdbs")
+        .and_then(|t| t.child(b"tdsb"))
+        .and_then(|sb| Fields(sb.data).u32(0))
+        .is_some_and(|f| f & 0x0100_0000 != 0)
 }
 
 /// A path property (`om-s`): its keys' times and eases are in the `tdbs`,
