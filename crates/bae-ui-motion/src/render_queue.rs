@@ -3049,7 +3049,7 @@ impl RenderQueuePanel {
         }
         chrome::rule(ui);
         let started = current.as_ref().and_then(|c| c.1).map(crate::dates::moment);
-        // (As in AE, nothing while nothing renders.)
+        // (Nothing while nothing renders.)
         let ram = q.running.then(chrome::ram).flatten();
         chrome::footer(
             ui,
