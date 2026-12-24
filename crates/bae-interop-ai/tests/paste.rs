@@ -4,11 +4,15 @@
 
 use bae_interop_ai::{
     AiImage, AiItem, AiPath, Artwork, Board, Copied, Error, Fit, Pictures, Placing, artwork_layers,
-    read_clipboard, read_native,
+    read_clipboard,
 };
 use bae_model::{PrimTree, PrimType, Value};
 use bae_vector::kurbo::{Point, Rect};
 use bae_vector::{BlendMode, Brush, FillRule, GradientKind, LineCap, LineJoin, PaintKind};
+
+mod line_ends;
+
+use line_ends::read_native;
 
 fn layers_in(copied: &Copied, size: [f64; 2]) -> Result<Artwork, Error> {
     artwork_layers(copied, size, &Placing::default())
