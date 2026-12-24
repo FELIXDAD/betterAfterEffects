@@ -480,6 +480,7 @@ fn layers_within(
     let objects: usize = board.layers.iter().map(|l| l.items.len()).sum();
     // In a group's comp shapes next to each other are one layer.
     plan.own_layers = placing.flat || depth == 0 && objects <= OWN_LAYERS;
+    plan.in_comp = depth > 0;
     plan.recentre = placing.centered;
     let nest = !placing.flat && depth < MAX_COMPS;
     plan.nest = nest;

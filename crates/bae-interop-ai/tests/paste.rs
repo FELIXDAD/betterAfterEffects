@@ -1568,6 +1568,55 @@ fn mixed_groups_are_comps() {
     assert_eq!(art.layers.len(), 5);
 }
 
+/// What blends in a comp blends with all that is below it there, a picture too, also from a plain
+/// group in it.
+#[test]
+fn shapes_blend_with_pictures_in_comps() {
+    let image = "%AI5_BeginRaster|() 1 XG|[ 9 0 0 9 0 90 ] 0 0 1 1 1 1 8 3 1 0|%%BeginData: 6|XI|000\
+        |%%EndData|XH|%AI5_EndRaster|N";
+    let shape = |look: &str, x: i32| format!("{look} Xy|{x} 0 m|{x} 9 L|{} 9 L|f", x + 9);
+    let glass = format!(
+        "u|{}|{}|U|0 1 0 2 0 Xy|0 0 Xd|6 () XW",
+        shape("1 0.5 0 0 0", 0),
+        shape("1 0.5 0 0 0", 20)
+    );
+    let art = format!(
+        "u|{}|{image}|{}|{glass}|{}|U|%_/XMLUID : (Lamp) ; (AI10_ArtUID) ,|9 () XW",
+        shape("0 1 0 0 0", 40),
+        shape("0 1 0 0 0", 50),
+        shape("0 1 0 0 0", 60)
+    );
+    let copied = read_native(native("", &art).as_bytes()).unwrap();
+    let art = layers_in(&copied, [100.0, 100.0]).unwrap();
+    let [(_, lamp)] = art.comps.as_slice() else {
+        panic!("{:?}", art.comps)
+    };
+    let looks = lamp.artwork.layers.iter().map(|l| {
+        let of = |attr: &str| l.spec.attrs.get(attr).and_then(|a| a.value.clone());
+        (
+            of("kind").unwrap(),
+            of("blend_mode"),
+            of("transform:opacity"),
+        )
+    });
+    let looks: Vec<_> = looks.collect();
+    let plain = |kind: &str| (Value::Enum(kind.into()), None, None);
+    let glass = (
+        Value::Enum("shape".into()),
+        Some(Value::Enum("multiply".into())),
+        Some(Value::Float(50.0)),
+    );
+    let expected = [
+        plain("shape"),
+        glass.clone(),
+        glass,
+        plain("shape"),
+        plain("footage"),
+        plain("shape"),
+    ];
+    assert_eq!(looks, expected);
+}
+
 /// A group around nothing but a group that is a comp is no comp of its own, whichever of them has
 /// a look; one that is isolated keeps what blends in it from what is below.
 #[test]

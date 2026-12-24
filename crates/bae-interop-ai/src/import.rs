@@ -467,6 +467,8 @@ pub(crate) struct Planner<'s, 'o> {
     pub(crate) report: ImportReport,
     /// Every object of an Illustrator layer is a layer of its own.
     pub(crate) own_layers: bool,
+    /// What is made is the inside of a comp.
+    pub(crate) in_comp: bool,
     /// A shape layer's anchor point is the middle of its artwork.
     pub(crate) recentre: bool,
     pub(crate) place: Place,
@@ -543,6 +545,7 @@ impl<'s, 'o> Planner<'s, 'o> {
             options,
             report: ImportReport::default(),
             own_layers: false,
+            in_comp: false,
             recentre: false,
             place: Place::default(),
             images: Vec::new(),
@@ -750,7 +753,9 @@ impl<'s, 'o> Planner<'s, 'o> {
     ) -> Result<(), Error> {
         let mut shape_units = 0;
         let mut lifted_warned = false;
-        for unit in self.units(layer) {
+        let units = self.units(layer);
+        let last = units.len().saturating_sub(1);
+        for (n, unit) in units.into_iter().enumerate() {
             match unit {
                 Unit::Text(t, lifted) => {
                     if lifted && !lifted_warned {
@@ -766,13 +771,25 @@ impl<'s, 'o> Planner<'s, 'o> {
                 Unit::Nested(g) => self.nested_layer(layers, g, layer)?,
                 Unit::Picture(g) => self.picture(layers, g, layer, center)?,
                 Unit::Shapes(items) => {
-                    let each = if self.own_layers { 1 } else { items.len() };
-                    for items in items.chunks(each) {
+                    // What a shape layer has inside blends with the rest of it only: in a comp
+                    // with something below it what blends is a layer.
+                    let items = match self.in_comp && n < last {
+                        true => blending_apart(items),
+                        false => items,
+                    };
+                    let apart = self.in_comp
+                        && n < last
+                        && items.iter().filter(|i| blends(i).is_some()).count() <= MOST_APART;
+                    let own = self.own_layers;
+                    let together = |a: &&AiItem, b: &&AiItem| {
+                        !own && !(apart && (blends(a).is_some() || blends(b).is_some()))
+                    };
+                    for items in items.chunk_by(together) {
                         shape_units += 1;
                         let name = match items {
                             [AiItem::Group(AiGroup { name, .. })]
                             | [AiItem::Path(AiPath { name, .. })]
-                                if self.own_layers =>
+                                if own || apart && blends(items[0]).is_some() =>
                             {
                                 name.clone()
                             }
@@ -1850,6 +1867,39 @@ pub fn ae_gradient_colors(g: &Gradient) -> (Vec<f64>, usize) {
 
 fn round6(v: f64) -> f64 {
     (v * 1e6).round() / 1e6
+}
+
+/// More objects than this that blend stay in one layer: so many layers are slow.
+const MOST_APART: usize = 50;
+
+/// `items` with what is in groups that blend with what is below them, but do nothing else to it.
+fn blending_apart(items: Vec<&AiItem>) -> Vec<&AiItem> {
+    fn has(items: &[AiItem]) -> bool {
+        items.iter().any(|i| match i {
+            AiItem::Path(p) => p.blend != BlendMode::Normal,
+            AiItem::Group(g) => g.blend != BlendMode::Normal || is_open(g) && has(&g.items),
+            _ => false,
+        })
+    }
+    fn is_open(g: &AiGroup) -> bool {
+        (g.opacity, g.blend) == (1.0, BlendMode::Normal)
+            && g.clip.is_none()
+            && g.clips.is_empty()
+            && !g.isolated
+            && !g.hidden
+            && !g.is_picture()
+    }
+    fn open<'i>(item: &'i AiItem, out: &mut Vec<&'i AiItem>) {
+        match item {
+            AiItem::Group(g) if is_open(g) && has(&g.items) => {
+                g.items.iter().for_each(|i| open(i, out));
+            }
+            _ => out.push(item),
+        }
+    }
+    let mut out = Vec::with_capacity(items.len());
+    items.into_iter().for_each(|i| open(i, &mut out));
+    out
 }
 
 /// The opacity and blending mode of a shape or group that blends, and it without them.
