@@ -410,13 +410,15 @@ struct Footage {
 
 /// `sspc` 73 (0 straight, 1 premultiplied, 2 ignored, 3 a file without
 /// alpha) and 70 (the color it was multiplied with), when they are not as AE
-/// has them for a file named `file` at first.
+/// has them for a file named `file` without looking at it.
 fn alpha_mode(sspc: &Fields<'_>, file: &str) -> Option<(&'static str, [f64; 3])> {
     let mode = sspc.u8(73)?;
     let color = [70, 71, 72].map(|at| f64::from(sspc.u8(at).unwrap_or(0)) / 255.0);
     let usual = write::premultiplied(file);
     match mode {
-        0 if usual => Some(("straight", color)),
+        // (Said, for a file that may have none: it has alpha, and keeps it when it is
+        // written again.)
+        0 if usual || write::may_be_opaque(file) => Some(("straight", color)),
         1 if !usual || color != [0.0; 3] => Some(("premultiplied", color)),
         2 => Some(("ignore", color)),
         _ => None,

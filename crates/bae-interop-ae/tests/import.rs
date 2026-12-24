@@ -6564,7 +6564,10 @@ fn comments_and_footage_settings_go_both_ways() {
         let rows = rows.iter().map(|(a, b)| (a.to_string(), b.to_string()));
         rows.collect::<std::collections::BTreeMap<_, _>>()
     };
+    // (All of them are a picture that has alpha: it is said, or it would be written as one
+    // without, which AE shows opaque.)
     let theirs = rows(&[
+        ("As_it_is", "alpha_mode straight"),
         ("Ignore", "alpha_mode ignore"),
         (
             "Premultiplied",
@@ -6574,9 +6577,9 @@ fn comments_and_footage_settings_go_both_ways() {
             "Black",
             "alpha_mode premultiplied, premultiply_color [0.00, 0.00, 0.00]",
         ),
-        ("Inverted", "invert_alpha true"),
-        ("Loop_3", "loop 3, ae:comment 三遍"),
-        ("Loop_300", "loop 300"),
+        ("Inverted", "alpha_mode straight, invert_alpha true"),
+        ("Loop_3", "alpha_mode straight, loop 3, ae:comment 三遍"),
+        ("Loop_300", "alpha_mode straight, loop 300"),
         ("Folder", "ae:comment a folder"),
         ("Comp", "ae:comment a comp\nin two lines"),
         ("text", "comment 说明 £ \"x\""),
@@ -6621,13 +6624,17 @@ fn comments_and_footage_settings_go_both_ways() {
         })
         .unwrap();
     let mut expected = theirs;
-    for name in ["Premultiplied", "Inverted", "Camera", "project"] {
+    for name in ["Premultiplied", "Camera", "project"] {
         expected.remove(name);
     }
     expected.extend(rows(&[
         ("As_it_is", "alpha_mode ignore"),
-        ("Loop_300", "loop 257"),
-        ("Loop_3", "linear_light off, loop 3, ae:comment 三遍"),
+        ("Inverted", "alpha_mode straight"),
+        ("Loop_300", "alpha_mode straight, loop 257"),
+        (
+            "Loop_3",
+            "alpha_mode straight, linear_light off, loop 3, ae:comment 三遍",
+        ),
         (
             "Black",
             "alpha_mode premultiplied, premultiply_color [0.00, 0.00, 0.00], linear_light on",
