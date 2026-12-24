@@ -202,6 +202,12 @@ impl WorkingSpace {
         }
     }
 
+    /// Whether effects take colours to light with a power of 2.2, not 2.4: no
+    /// working space, and the working gamma of older projects.
+    pub fn effects_at_gamma_22(&self) -> bool {
+        self.space.is_none() && self.unmanaged_gamma == UnmanagedGamma::G22
+    }
+
     /// How blending treats buffer values.
     pub fn blend_space(&self) -> BlendSpace {
         let buffers_linear = self.buffer_space().is_some_and(|s| s.is_linear());

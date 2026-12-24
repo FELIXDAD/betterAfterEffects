@@ -416,6 +416,9 @@ pub struct RenderLayer {
     /// sample times ([`RenderComp::motion_blur`]); empty when the layer is not
     /// blurred (its switch or the comp's is off).
     pub motion_samples: Arc<[LayerSample]>,
+    /// What a blurred shape or text layer draws at those times, when its
+    /// contents or animators change it while the shutter is open; else empty.
+    pub content_samples: Arc<[LayerContent]>,
     /// Material Options of 3D layers (data only for now).
     pub material: Material,
     /// AE's Continuously Rasterize switch (`collapse_transformation`): vector
@@ -591,6 +594,7 @@ impl RenderLayer {
             matrix_3d: None,
             world_3d: None,
             motion_samples: Arc::new([]),
+            content_samples: Arc::new([]),
             material: Material::default(),
             continuous: false,
             read_precomps: Vec::new(),
@@ -669,6 +673,10 @@ impl RenderLayer {
         if let Some(m) = &self.matrix_3d {
             hash_mat4(m, h);
             self.material.hash_into(h);
+        }
+        self.content_samples.len().hash(h);
+        for content in self.content_samples.iter() {
+            content.hash_into(h, effects);
         }
         self.motion_samples.len().hash(h);
         for s in self.motion_samples.iter() {
@@ -786,7 +794,54 @@ pub struct ModelRef {
     /// The `Asset` prim.
     pub asset: PrimPath,
     /// The resolved file (`None` when missing: colour bars are drawn).
-    pub file: Option<PathBuf>,
+    pub file: Option<crate::model::ModelFile>,
+    /// The clip of the file the layer plays.
+    pub playing: Option<Playing>,
+}
+
+/// A clip of a model file at the layer's time.
+#[derive(Clone, Debug)]
+pub struct Playing {
+    pub clip: String,
+    /// Into the clip, in seconds.
+    pub seconds: f64,
+    /// Starts over at its end; otherwise its last picture stays.
+    pub repeats: bool,
+}
+
+impl Playing {
+    /// The model's pose; `None` when it has no such clip.
+    pub fn pose(
+        &self,
+        motion: &crate::model::motion::Motion,
+    ) -> Option<crate::model::motion::Pose> {
+        let index = motion.chosen(&self.clip)?;
+        let long = f64::from(motion.clips[index].seconds);
+        let at = if self.repeats && long > 0.0 {
+            self.seconds.rem_euclid(long)
+        } else {
+            self.seconds.clamp(0.0, long)
+        };
+        Some(motion.pose(Some(index), at as f32))
+    }
+
+    fn bits(&self) -> (&str, u64, bool) {
+        (&self.clip, self.seconds.to_bits(), self.repeats)
+    }
+}
+
+impl PartialEq for Playing {
+    fn eq(&self, other: &Self) -> bool {
+        self.bits() == other.bits()
+    }
+}
+
+impl Eq for Playing {}
+
+impl std::hash::Hash for Playing {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.bits().hash(state);
+    }
 }
 
 /// Provider ID of vector footage: Illustrator and PDF files imported as

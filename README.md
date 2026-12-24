@@ -96,7 +96,7 @@ AE 插件文件夹里的第三方效果插件直接能用；.jsx 脚本、Script
 
 ### 三维模型
 
-glTF、GLB、OBJ 直接当图层用，和文字、灯光在同一个合成里，前后互相遮挡。
+glTF、GLB、OBJ、FBX 直接当图层用，和文字、灯光在同一个合成里，前后互相遮挡。
 
 [文档 →](docs/releases/0.2.0.md#3d跟踪与视觉工具)
 
@@ -196,7 +196,7 @@ BAE 自带 MCP 接口。动图是 Claude 写的 MCP 调用从空工程一步步�
 - 视频　`.mov` `.mp4` `.m4v`（ProRes、H.264、HEVC、QuickTime Animation）；装上解码组件还能读 AV1、VP9、CineForm、DNxHD、MXF、WMV、GIF
 - 图片　`.png` `.jpg` `.tif` `.exr` `.dpx` `.psd` `.psb` `.webp`
 - 矢量　`.ai` `.pdf`
-- 三维模型　`.gltf` `.glb` `.obj`
+- 三维模型　`.gltf` `.glb` `.obj` `.fbx`
 - 声音　`.wav` `.aif` `.mp3` `.m4a` `.aac` `.flac`
 - 数据　`.json` `.csv`
 

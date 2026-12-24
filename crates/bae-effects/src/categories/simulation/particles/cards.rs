@@ -52,7 +52,7 @@ fn kernel(rt: &gpu::Runtime, entry: &'static str) -> Result<Arc<Kernel>, RenderE
         }
         Ok(KernelSource {
             label: LABEL,
-            wgsl: bae_gpu::wgsl!("cards.wgsl").into(),
+            wgsl: crate::wgsl!("cards.wgsl").into(),
             entry,
             bindings,
             workgroup: [8, 8, 1],
@@ -285,7 +285,7 @@ fn pipelines(device: &wgpu::Device) -> Result<Drawn, String> {
     let failed = device.push_error_scope(wgpu::ErrorFilter::Internal);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(LABEL),
-        source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("cards.wgsl").into()),
+        source: wgpu::ShaderSource::Wgsl(crate::wgsl!("cards.wgsl").into()),
     });
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some(LABEL),

@@ -368,6 +368,15 @@ pub(crate) fn wheel(ui: &Ui, m: Magnification) -> Wheel {
 /// ×9/8 and ×7/8, R1; Shift doubles it, Cmd/Ctrl halves it).
 pub(crate) const WHEEL_ZOOM_STEP: f32 = 1.0 / 8.0;
 
+/// The comp's own time and the project's revision when the render queue's picture of it
+/// came up, and whether the user did something with it since.
+#[derive(Clone, Copy)]
+struct Rendering {
+    time: Time,
+    revision: u64,
+    taken: bool,
+}
+
 #[derive(Default)]
 pub struct CompositionViewer {
     eval: EvalCache,
@@ -492,6 +501,8 @@ pub struct CompositionViewer {
     escape: bool,
     /// The current time and since when it has not changed (idle prefetch).
     idle: Option<(PrimPath, Time, u64, std::time::Instant)>,
+    /// The render queue's picture of the comp is shown.
+    rendering: Option<Rendering>,
     /// Pixel at primary press, before the pointer crosses the drag threshold.
     mask_start_color: Option<[u8; 4]>,
     /// A camera tool drag.
@@ -515,6 +526,11 @@ impl CompositionViewer {
         self.display.render()
     }
 
+    /// Whether the viewer asks for frames of its own.
+    pub(crate) fn asks_for_test(&self) -> bool {
+        self.gpu.as_ref().is_some_and(|gpu| gpu.playback.asks())
+    }
+
     /// Whether a frame was rendered on the window's thread.
     pub(crate) fn rendered_here_for_test(&self) -> bool {
         self.gpu.as_ref().is_some_and(GpuPreview::rendered_here)
@@ -522,6 +538,37 @@ impl CompositionViewer {
 }
 
 impl CompositionViewer {
+    /// AE: while the render queue renders this comp, the viewer shows each frame as it
+    /// renders and its time (the comp's own `time` stays). AE lets nobody work meanwhile;
+    /// here the viewer is the user's again once they move the time or change something,
+    /// until the queue is done.
+    fn queue_picture(
+        &mut self,
+        cx: &PanelContext<'_>,
+        session: &SharedSession,
+        comp: &PrimPath,
+        time: Time,
+    ) -> Option<crate::render_queue::RenderPreview> {
+        let Some(preview) = crate::render_queue::preview_of(cx.resources, comp) else {
+            self.rendering = None;
+            return None;
+        };
+        let revision = cx.stage.revision();
+        let shown = self.rendering.get_or_insert(Rendering {
+            time,
+            revision,
+            taken: false,
+        });
+        let works = {
+            let s = session.lock();
+            s.scrub.is_some() || s.playback.as_ref().is_some_and(|p| p.comp == *comp)
+        } || self.nudge.is_some()
+            || self.select.drag.is_some()
+            || self.type_tool.edited_layer().is_some();
+        shown.taken |= works || (shown.time, shown.revision) != (time, revision);
+        (!shown.taken).then_some(preview)
+    }
+
     fn has_3d_layers(&mut self, stage: &bae_model::Stage, path: &bae_model::PrimPath) -> bool {
         let revision = stage.revision();
         if let Some((comp, rev, result)) = &mut self.preview_3d
@@ -1264,9 +1311,7 @@ impl Panel for CompositionViewer {
                 .filter(|(p, _)| p == &info.path)
                 .map_or_else(|| s.time(&info.path), |(_, t)| *t)
         };
-        // AE: while the render queue renders this comp, the viewer shows each
-        // frame as it renders and its time (the comp's own time stays).
-        let render_preview = crate::render_queue::preview_of(cx.resources, &info.path);
+        let render_preview = self.queue_picture(cx, &session, &info.path, time);
         if render_preview.is_none()
             && let Some(g) = self.gpu.as_mut()
         {
@@ -1690,6 +1735,9 @@ impl Panel for CompositionViewer {
                 if let Some(pass) = playback.as_ref().and_then(|pb| pb.caching.clone()) {
                     session.lock().keep_caching(pass);
                 }
+            } else if render_preview.is_some() {
+                self.idle = None;
+                gpu.playback.rest(cx.resources);
             } else {
                 let range = playback.as_ref().map_or(
                     bae_model::TimeRange::new(
@@ -1772,6 +1820,7 @@ impl Panel for CompositionViewer {
                 if playback.is_none()
                     && !source_focused
                     && prefs.bool(bae_prefs::keys::CACHE_FRAMES_WHEN_IDLE)
+                    && !crate::render_queue::rendering(cx.resources)
                 {
                     let now = std::time::Instant::now();
                     let revision = cx.stage.revision();
@@ -2125,6 +2174,9 @@ impl Panel for CompositionViewer {
         };
         let image = if wireframe {
             None
+        } else if render_preview.is_some() {
+            // (Not kept: it goes with the export, and what was there before comes back.)
+            image
         } else {
             keep_picture(
                 &mut self.last_picture,

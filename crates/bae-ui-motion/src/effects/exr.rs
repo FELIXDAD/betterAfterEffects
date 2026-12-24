@@ -1,6 +1,7 @@
 //! Custom parameter rows populated from the displayed EXR frame.
 use crate::{common::Edit, session::SharedSession};
 use bae_effects::exr_controls::{self, CryptoSelection, IdChannel, Route, Routing};
+use bae_model::ColdSort as _;
 use bae_model::{PrimPath, Time, Value};
 use bae_ui::tr;
 use egui::{ComboBox, Ui};
@@ -127,7 +128,7 @@ pub(super) fn control(
                         }
                         for (name, mut names) in layers {
                             if ui.button(name).clicked() {
-                                names.sort_by_key(|s| {
+                                names.cold_sort_by_key(|s| {
                                     match s
                                         .rsplit('.')
                                         .next()

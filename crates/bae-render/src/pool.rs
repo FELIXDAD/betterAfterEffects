@@ -492,13 +492,16 @@ impl TexturePool {
     /// into them: final output, which reuses only the same size, keeps up to
     /// half of the GPU memory for that (`limit`: what BAE may use). So does a
     /// frame that cannot wait until what it gave up is free.
-    pub(crate) fn spare(&self, limit: u64, may_wait: bool) -> u64 {
+    ///
+    /// `shared`: a GPU without memory of its own takes it from everything else in the
+    /// machine, which has so much. An eighth of that is as fast there.
+    pub(crate) fn spare(&self, limit: u64, may_wait: bool, shared: Option<u64>) -> u64 {
         match (self.continuous, self.reuse_larger) {
             _ if !may_wait => limit / 2,
             (false, _) => 0,
             (true, true) => self.working_budget,
             (true, false) if self.working_budget == 0 => 0,
-            (true, false) => limit / 2,
+            (true, false) => shared.map_or(limit, |all| all / 4).min(limit) / 2,
         }
     }
 

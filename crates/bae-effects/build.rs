@@ -1,14 +1,7 @@
 //! Generate the typed control tables for the shipped simulation effects, and pack the
-//! effect packages (`src/packed.rs`).
+//! effect packages and the shaders (`src/packed.rs`).
 use serde_json::Value;
-use std::{
-    collections::HashMap,
-    env,
-    fmt::Write as _,
-    fs,
-    io::Write as _,
-    path::{Path, PathBuf},
-};
+use std::{collections::HashMap, env, fmt::Write as _, fs, path::PathBuf};
 
 fn checkbox(effect: &str, id: u32) -> bool {
     matches!(
@@ -113,58 +106,31 @@ fn control(
 }
 
 #[allow(dead_code, unused_macros)]
-#[path = "../bae-gpu/src/wgsl_text.rs"]
-mod wgsl_text;
-
-/// The files below `dir`, sorted.
-fn files(dir: &Path) -> Vec<PathBuf> {
-    let mut entries: Vec<_> = (fs::read_dir(dir).unwrap())
-        .map(|entry| entry.unwrap().path())
-        .collect();
-    entries.sort();
-    let below = |path: PathBuf| match path.is_dir() {
-        true => files(&path),
-        false => vec![path],
-    };
-    entries.into_iter().flat_map(below).collect()
-}
+#[path = "../bae-gpu/build_pack.rs"]
+mod build_pack;
 
 /// `src/packed.rs` reads it.
-fn pack() -> Vec<u8> {
-    let mut all = Vec::new();
-    let mut add = |name: &str, content: &[u8]| {
-        for part in [name.as_bytes(), content] {
-            all.extend((part.len() as u32).to_le_bytes());
-            all.extend(part);
-        }
-    };
-    println!("cargo:rerun-if-changed=packages");
-    println!("cargo:rerun-if-changed=../bae-gpu/src/wgsl_text.rs");
-    let packages = Path::new("packages");
-    for path in files(packages) {
-        // (Git may have given the texts carriage returns.)
-        let text = fs::read_to_string(&path).unwrap().replace('\r', "");
-        let name: Vec<_> = (path.strip_prefix(packages).unwrap().iter())
-            .map(|part| part.to_str().unwrap())
-            .collect();
-        match path.extension().is_some_and(|e| e == "wgsl") {
-            true => add(&name.join("/"), wgsl_text::minify_text(&text).as_bytes()),
-            false => add(&name.join("/"), text.as_bytes()),
-        }
-    }
+fn pack() {
+    let mut shaders = build_pack::Files::default();
+    shaders.add_texts("src", build_pack::is_wgsl);
+    shaders.write("shaders.deflate");
+    let mut all = build_pack::Files::default();
+    all.add_texts("packages", |_| true);
+    // (Any package may include these two.)
+    all.add_texts("src/shaders", |path| {
+        path.ends_with("channel_math.wgsl") || path.ends_with("generated_blend.wgsl")
+    });
     for table in ["secondary.bin", "vibrance.bin"] {
         let path = format!("src/effects/color/lumetri/{table}");
         println!("cargo:rerun-if-changed={path}");
-        add(table, &fs::read(path).unwrap());
+        all.add(table, &fs::read(path).unwrap());
     }
-    let mut deflate = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());
-    deflate.write_all(&all).unwrap();
-    deflate.finish().unwrap()
+    all.write("packages.deflate");
 }
 
 fn main() {
     let directory = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    fs::write(directory.join("packed.deflate"), pack()).unwrap();
+    pack();
     let paths = [
         "../../docs/reference/ae/effects/simulation.json",
         "../../docs/reference/ae/effects/obsolete-hidden.json",
@@ -219,8 +185,6 @@ fn main() {
         ) {
             continue;
         }
-        let mut slots = String::new();
-        let mut slot = 0;
         let mut rows = String::from("&[\n");
         for p in effect["properties"].as_array().unwrap() {
             let Some(id) = p["matchName"]
@@ -231,10 +195,6 @@ fn main() {
             else {
                 continue;
             };
-            if name == "ADBE Playgnd" {
-                writeln!(slots, "const P{id}:u32={slot}u;").unwrap();
-                slot += 1;
-            }
             let zh = p["name"].as_str().unwrap();
             let ae = english.get(&(name.to_owned(), id));
             let en = ae
@@ -244,9 +204,6 @@ fn main() {
             let kind = control(name, id, p, &option_names, ae.map_or(&[], |(_, o)| o));
             let varies = p["canVaryOverTime"].as_bool().unwrap();
             writeln!(rows, "Control {{ id: {id}, en: {en:?}, zh: {zh:?}, kind: ControlKind::{kind}, varies: {varies} }},").unwrap();
-        }
-        if name == "ADBE Playgnd" {
-            fs::write(directory.join("playground_slots.wgsl"), slots).unwrap();
         }
         rows.push_str("]\n");
         fs::write(directory.join(format!("{name}.rs")), rows).unwrap();

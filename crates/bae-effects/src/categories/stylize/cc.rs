@@ -18,9 +18,9 @@ fn layer(p: Params<'_>, roi: IRect) -> IRect {
 static SHADER: Shader = Shader {
     label: "bae.effects.stylize.cc",
     source: &[
-        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("../../effects/surface_lights.wgsl"),
-        bae_gpu::wgsl!("cc.wgsl"),
+        crate::wgsl!("../../effects/sampled.wgsl"),
+        crate::wgsl!("../../effects/surface_lights.wgsl"),
+        crate::wgsl!("cc.wgsl"),
     ],
 };
 

@@ -24,6 +24,7 @@ mod font;
 pub(crate) mod icc;
 mod lexer;
 
+use bae_model::ColdSort as _;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -303,7 +304,7 @@ impl OcLayers {
         }
         // Layers panel order: /Order first (topmost first), then the rest
         // topmost (last painted) first.
-        by_layer.sort_by_key(|(k, _)| {
+        by_layer.cold_sort_by_key(|(k, _)| {
             match k.and_then(|k| self.order.iter().position(|o| *o == k)) {
                 Some(i) => (0, i as i64),
                 None => (1, 0),

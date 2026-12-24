@@ -31,6 +31,7 @@
 //! module action handlers ([`crate::ActionHandler`]) → shell actions → model
 //! commands.
 
+use bae_model::ColdSort as _;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -518,7 +519,7 @@ impl Level {
     /// it (AE sorts its panel list, workspaces and effects by the localized name:
     /// alphabetically in English, by code point in Chinese).
     fn finish(mut self, localize: &dyn Fn(&str) -> String) -> Vec<MenuEntry> {
-        self.entries.sort_by_cached_key(|(pos, index, node)| {
+        self.entries.cold_sort_by_cached_key(|(pos, index, node)| {
             let title = match node {
                 Node::Item(_, spec) if pos.sorted => localize(&spec.title),
                 Node::Sub(title, _) if pos.sorted => localize(title),
@@ -595,7 +596,8 @@ pub fn build_menus_localized(
         .filter(|(_, e)| !e.item().path.is_empty())
         .map(|(i, e)| (i, e.id().as_ref(), e.item().clone()))
         .collect();
-    ranked.sort_by_key(|(i, _, spec)| (spec.workspace.as_deref() != Some(active_workspace), *i));
+    ranked
+        .cold_sort_by_key(|(i, _, spec)| (spec.workspace.as_deref() != Some(active_workspace), *i));
     let mut tree = MenuTree::default();
     let mut seen: HashMap<(&[String], &str), &str> = HashMap::new();
     let mut kept: Vec<(usize, &str, Arc<MenuItemSpec>)> = Vec::new();
@@ -613,7 +615,7 @@ pub fn build_menus_localized(
         seen.insert((spec.path.as_slice(), spec.title.as_str()), id);
         kept.push((i, id, spec.clone()));
     }
-    kept.sort_by_key(|(i, ..)| *i);
+    kept.cold_sort_by_key(|(i, ..)| *i);
     let mut tops: Vec<(String, Level)> = Vec::new();
     for (i, id, spec) in kept {
         let top = &spec.path[0];
@@ -629,7 +631,7 @@ pub fn build_menus_localized(
     let rank = |t: &str| MENU_ORDER.iter().position(|m| *m == t);
     // Known menus in AE order; unknown ones before Window/Help, in first use order.
     let window = rank("Window").unwrap_or(usize::MAX);
-    tops.sort_by_key(|(t, _)| rank(t).unwrap_or(window - 1));
+    tops.cold_sort_by_key(|(t, _)| rank(t).unwrap_or(window - 1));
     tree.menus = tops
         .into_iter()
         .map(|(title, level)| (title, level.finish(localize)))

@@ -28,6 +28,7 @@
 mod aep;
 pub(crate) use aep::AeRefused;
 mod links;
+use bae_model::ColdSort as _;
 use links::HowToLeave;
 pub use links::{NotPutAway, PuttingAway};
 #[cfg(test)]
@@ -279,7 +280,7 @@ impl Named {
                 .iter()
                 .map(|b| [b.id.to_string(), b.name.clone(), b.note.clone()]),
         );
-        named.sort();
+        named.cold_sort();
         Named(named)
     }
 }

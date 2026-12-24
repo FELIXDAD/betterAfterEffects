@@ -3,6 +3,7 @@
 //! encoded and written on any thread. A project of hundreds of megabytes
 //! takes seconds to write, more on a NAS; the editor goes on meanwhile.
 
+use crate::ColdSort as _;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -1106,7 +1107,7 @@ fn embedded_in_folder(dir: &Path, assets: &[BaezAsset]) -> Result<Vec<BaezAsset>
             }
         }
     }
-    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out.cold_sort_by(|a, b| a.name.cmp(&b.name));
     Ok(out)
 }
 

@@ -1,6 +1,7 @@
 //! Layer commands: `layer.create`, `layer.reorder`, `layer.duplicate`, `layer.split`,
 //! `layer.trim`, `layer.set_parent`, `layer.set_attr`.
 
+use bae_model::ColdSort as _;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use bae_anim::glam::DVec3;
@@ -440,6 +441,23 @@ impl Command for CreateLayer {
                         set(tx, &path, "transform:anchor_point", Value::Vec3(a))?;
                         position = [pos[0] + a[0], pos[1] + a[1], a[2]];
                     }
+                    // The file's only top node is the layer's own transform.
+                    let node = |tx: &Transaction<'_>, name: &str| {
+                        let item = tx.stage().prim(src)?;
+                        match query::static_value(&item, name) {
+                            Some(Value::Vec3(v)) => Some(v),
+                            _ => None,
+                        }
+                    };
+                    if let Some(p) = node(tx, "model:position") {
+                        position = [pos[0] + p[0], pos[1] + p[1], p[2]];
+                    }
+                    if let Some(s) = node(tx, "model:scale") {
+                        set(tx, &path, "transform:scale", Value::Vec3(s))?;
+                    }
+                    if let Some(o) = node(tx, "model:orientation") {
+                        set(tx, &path, "transform:orientation", Value::Vec3(o))?;
+                    }
                 }
                 if let Some(d) = duration {
                     let (first, end) = if matches!(kind, LayerKind::Footage | LayerKind::Audio) {
@@ -729,7 +747,7 @@ pub(crate) fn apply_order(
                 (rank, i, p)
             })
             .collect();
-        desired.sort();
+        desired.cold_sort();
         for (target, (_, _, p)) in desired.into_iter().enumerate() {
             let current = tx.stage().sublayer(&id).and_then(|s| s.child_index(&p));
             if current != Some(target) {
@@ -1721,7 +1739,7 @@ pub(crate) fn delete_prims(
     }
     // Deepest first, so deleting a folder and its contents together works.
     let mut sorted: Vec<PrimPath> = paths.to_vec();
-    sorted.sort_by_key(|p| std::cmp::Reverse(p.depth()));
+    sorted.cold_sort_by_key(|p| std::cmp::Reverse(p.depth()));
     for p in sorted {
         if !tx.stage().has_prim(&p) {
             continue;

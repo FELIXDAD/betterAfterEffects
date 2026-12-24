@@ -4,6 +4,7 @@
 //! published frame (no read-back): one pass bins the pixels, one draws the
 //! scope image the panel shows; graticules and labels are painted on top.
 
+use bae_model::ColdSort as _;
 use std::sync::Arc;
 
 use bae_gpu::GpuContext;
@@ -606,7 +607,7 @@ impl ScopesPanel {
                     self.state.shown.push(scope);
                     self.state
                         .shown
-                        .sort_by_key(|s| Scope::ALL.iter().position(|a| a == s));
+                        .cold_sort_by_key(|s| Scope::ALL.iter().position(|a| a == s));
                 } else {
                     self.state.shown.retain(|s| *s != scope);
                 }

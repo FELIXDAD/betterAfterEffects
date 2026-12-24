@@ -19,6 +19,7 @@
 //! `updates/<sublayer>/<client>.log` for the edits); such a folder opens and
 //! saves as before ([`ProjectContents::upgrade_folder`] makes it one file).
 
+use crate::ColdSort as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Write};
@@ -687,7 +688,7 @@ fn referenced_projects(stage: &Stage) -> Vec<String> {
             }
         }
     }
-    keys.sort();
+    keys.cold_sort();
     keys
 }
 

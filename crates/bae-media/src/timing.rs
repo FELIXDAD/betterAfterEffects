@@ -52,6 +52,20 @@ static WAIT_NANOS: AtomicU64 = AtomicU64::new(0);
 static WAIT_COUNT: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
+    static FOR_LATER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// What this thread decodes from now on is for frames that are drawn later: the log
+/// says so (`bae_media::frames`).
+pub(crate) fn for_later() {
+    FOR_LATER.set(true);
+}
+
+pub(crate) fn is_for_later() -> bool {
+    FOR_LATER.get()
+}
+
+thread_local! {
     static LOCAL: Cell<ThreadEvents> = Cell::default();
     static STEPS: Cell<Steps> = const { Cell::new(Steps::NONE) };
 }

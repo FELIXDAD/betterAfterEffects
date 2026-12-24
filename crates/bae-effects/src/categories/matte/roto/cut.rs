@@ -332,9 +332,9 @@ fn kernel(
             wgsl: [
                 image_grid::CHANNEL_MATH,
                 crate::common::STORED,
-                bae_gpu::wgsl!("../../../shaders/image_grid.wgsl"),
-                bae_gpu::wgsl!("../../../effects/temporal/flow_sampling.wgsl"),
-                bae_gpu::wgsl!("cut.wgsl"),
+                crate::wgsl!("../../../shaders/image_grid.wgsl"),
+                crate::wgsl!("../../../effects/temporal/flow_sampling.wgsl"),
+                crate::wgsl!("cut.wgsl"),
             ]
             .concat()
             .replace("WORKING_FORMAT", format_name),

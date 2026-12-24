@@ -27,6 +27,7 @@
 //! Reads never touch Loro: the sublayer keeps a path-indexed mirror of all specs that
 //! local ops update incrementally and remote imports rebuild.
 
+use crate::ColdSort as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -2363,7 +2364,7 @@ fn diff(old: &FxHashMap<TreeID, Arc<Node>>, new: &FxHashMap<TreeID, Arc<Node>>) 
         }
     }
     // Report only the topmost of nested moves (descendants move implicitly).
-    moves.sort_by_key(|(from, _)| from.depth());
+    moves.cold_sort_by_key(|(from, _)| from.depth());
     let mut reported: Vec<(PrimPath, PrimPath)> = Vec::new();
     for (from, to) in moves {
         let implied = reported

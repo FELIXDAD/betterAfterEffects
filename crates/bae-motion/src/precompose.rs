@@ -13,6 +13,7 @@
 //! Links that would cross the comps afterwards (parents, track mattes, layer
 //! references) are removed. One undo step.
 
+use bae_model::ColdSort as _;
 use std::collections::BTreeMap;
 
 use bae_model::commands::move_everywhere;
@@ -302,7 +303,7 @@ impl Command for Precompose {
             .iter()
             .filter_map(|l| all.iter().position(|a| a == l).map(|i| (i, l.clone())))
             .collect();
-        layers.sort();
+        layers.cold_sort();
         layers.dedup();
         let name = match p.name.as_deref().map(str::trim) {
             Some("") => return Err(fail("the comp name cannot be empty")),

@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use bae_model::cache_memory::{self, Kept, Searched};
 use fontique::{Blob, Collection, CollectionOptions, FontStyle, SourceCache, SourceKind};
 use parley::{FontContext, LayoutContext};
 use rustc_hash::FxHashMap;
@@ -144,10 +145,43 @@ pub fn reload_system_fonts(done: impl FnOnce() + Send + 'static) {
             bae_render::anim::fonts_changed();
             drop(guard);
             done();
+            read_font_names();
         });
     if let Err(error) = spawned {
         eprintln!("bae-text: could not rescan the fonts: {error}");
     }
+}
+
+/// Faces by their PostScript names in lower case.
+type Names = FxHashMap<String, FontFace>;
+
+/// The names of all installed fonts, and the scan they are of ([`SYSTEM_SCANS`]). A scan does not
+/// know them: they are in the files, and reading 350 of these takes a third of a second, seconds
+/// where Windows reads them for the first time. Locked meanwhile: whoever needs them waits, and does
+/// not read them, too.
+static INSTALLED: parking_lot::Mutex<Option<(usize, Arc<Names>)>> = parking_lot::Mutex::new(None);
+
+fn installed_names(scan: usize) -> Arc<Names> {
+    let mut installed = INSTALLED.lock();
+    if let Some((of, names)) = &*installed
+        && *of >= scan
+    {
+        return names.clone();
+    }
+    let mut fonts = FontSystem::new();
+    let families: Vec<String> = (fonts.fcx.collection.family_names())
+        .map(str::to_owned)
+        .collect();
+    let names = Arc::new(fonts.names_of(families));
+    *installed = Some((fonts.system_scan.unwrap_or(scan), names.clone()));
+    names
+}
+
+/// Reads the names of all installed fonts now, on any thread and without holding up who uses the
+/// fonts, instead of when a text has a font that is not installed (or goes by another name than its
+/// family). How many there are.
+pub fn read_font_names() -> usize {
+    installed_names(SYSTEM_SCANS.load(Ordering::Acquire)).len()
 }
 
 /// The process-wide system fonts, scanned once: the renderer's text provider
@@ -181,9 +215,10 @@ pub struct FontSystem {
     own: FxHashMap<String, OwnGlyphs>,
     /// Stored name → the font's file and its index there.
     files: FxHashMap<String, Option<(Blob<u8>, u32)>>,
-    /// Lowercase PostScript name → face, built on the first miss of the
-    /// family-name heuristic.
-    postscript_index: Option<FxHashMap<String, FontFace>>,
+    /// The families of the fonts that are not the system's, and the names of their
+    /// faces, read on the first miss of the family-name heuristic.
+    added: Vec<String>,
+    added_names: Option<Names>,
     /// How many of the project fonts are registered.
     project_fonts: usize,
     /// Per character: the family that draws it when its font is missing
@@ -193,15 +228,24 @@ pub struct FontSystem {
     system_scan: Option<usize>,
     /// Documents shaped for animated text ([`Self::shaped`]), by a hash of
     /// their text and font; dropped with the font resolutions.
-    shaped: FxHashMap<u64, Vec<(bae_model::TextDocument, bool, crate::TextLayout)>>,
-    shaped_len: usize,
+    shaped: FxHashMap<u64, Shaped>,
+    shaped_searched: Searched,
     /// How a font kerns a character with a space, by a hash of both
     /// (`before_space` of the layout).
     pub(crate) ends: FxHashMap<u64, f64>,
 }
 
-/// Documents [`FontSystem::shaped`] keeps before it starts over.
+/// Documents [`FontSystem::shaped`] keeps before it starts over. (With large ones
+/// it keeps less: [`cache_memory`].)
 const SHAPED_LIMIT: usize = 1024;
+
+/// A document, shaped.
+struct Shaped {
+    doc: bae_model::TextDocument,
+    individual_chars: bool,
+    layout: crate::TextLayout,
+    kept: Kept,
+}
 
 impl std::fmt::Debug for FontSystem {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -414,12 +458,13 @@ impl FontSystem {
             resolved: FxHashMap::default(),
             own: FxHashMap::default(),
             files: FxHashMap::default(),
-            postscript_index: None,
+            added: Vec::new(),
+            added_names: None,
             project_fonts: 0,
             substitutes: FxHashMap::default(),
             system_scan: None,
             shaped: FxHashMap::default(),
-            shaped_len: 0,
+            shaped_searched: Searched::default(),
             ends: FxHashMap::default(),
         }
     }
@@ -437,9 +482,10 @@ impl FontSystem {
             self.resolved.clear();
             self.own.clear();
             self.files.clear();
-            self.postscript_index = None;
+            self.added.clear();
+            self.added_names = None;
             self.substitutes.clear();
-            self.forget_shaped();
+            self.shaped.clear();
         }
         if PROJECT_FONT_COUNT.load(Ordering::Acquire) == self.project_fonts {
             return;
@@ -447,14 +493,13 @@ impl FontSystem {
         let fonts: Vec<_> = PROJECT_FONTS.lock()[self.project_fonts..].to_vec();
         self.project_fonts += fonts.len();
         for data in fonts {
-            self.fcx.collection.register_fonts(data, None);
+            self.add(data);
         }
         self.resolved.clear();
         self.own.clear();
         self.files.clear();
-        self.postscript_index = None;
         self.substitutes.clear();
-        self.forget_shaped();
+        self.shaped.clear();
     }
 
     /// [`crate::layout::shape_text`] of `doc`, kept: animated text, whose
@@ -472,28 +517,31 @@ impl FontSystem {
         doc.text.hash(&mut h);
         doc.style.font.hash(&mut h);
         individual_chars.hash(&mut h);
-        let key = h.finish();
-        if let Some((.., layout)) = self.shaped.get(&key).and_then(|kept| {
-            kept.iter()
-                .find(|(d, i, _)| *i == individual_chars && d == doc)
-        }) {
-            return layout.clone();
+        // Documents of the same text and font follow each other.
+        let same = |s: &Shaped| s.individual_chars == individual_chars && s.doc == *doc;
+        let key = (0..)
+            .map(|n| h.finish().wrapping_add(n))
+            .find(|key| self.shaped.get(key).is_none_or(same))
+            .expect("not all numbers are taken");
+        if let Some(shaped) = self.shaped.get_mut(&key) {
+            shaped.kept.touch();
+            return shaped.layout.clone();
         }
         let layout = crate::layout::shape_text(self, doc, individual_chars);
-        if self.shaped_len >= SHAPED_LIMIT {
-            self.forget_shaped();
+        if self.shaped.len() >= SHAPED_LIMIT {
+            self.shaped.clear();
         }
-        self.shaped
-            .entry(key)
-            .or_default()
-            .push((doc.clone(), individual_chars, layout.clone()));
-        self.shaped_len += 1;
+        let bytes = layout.bytes() + doc.text.len() as u64;
+        let searched = &mut self.shaped_searched;
+        cache_memory::make_room(&mut self.shaped, searched, bytes, |shaped| &shaped.kept);
+        let shaped = Shaped {
+            doc: doc.clone(),
+            individual_chars,
+            layout: layout.clone(),
+            kept: Kept::new(bytes),
+        };
+        self.shaped.insert(key, shaped);
         layout
-    }
-
-    fn forget_shaped(&mut self) {
-        self.shaped.clear();
-        self.shaped_len = 0;
     }
 
     /// The family that draws `ch` in place of a missing font: the system's
@@ -558,7 +606,18 @@ impl FontSystem {
     pub fn set_locale(&mut self, locale: &str) {
         self.locale = locale.to_owned();
         self.substitutes.clear();
-        self.forget_shaped();
+        self.shaped.clear();
+    }
+
+    fn add(&mut self, font: Blob<u8>) -> Vec<(fontique::FamilyId, Vec<fontique::FontInfo>)> {
+        let registered = self.fcx.collection.register_fonts(font, None);
+        for (family, _) in &registered {
+            if let Some(family) = self.fcx.collection.family(*family) {
+                self.added.push(family.name().to_owned());
+            }
+        }
+        self.added_names = None;
+        registered
     }
 
     /// Adds font files (TTF/OTF/TTC data); returns the faces they contain.
@@ -568,14 +627,12 @@ impl FontSystem {
         if !usable(&data) {
             return Vec::new();
         }
-        let blob = Blob::new(Arc::new(data));
-        let registered = self.fcx.collection.register_fonts(blob, None);
+        let registered = self.add(Blob::new(Arc::new(data)));
         self.resolved.clear();
         self.own.clear();
         self.files.clear();
-        self.postscript_index = None;
         self.substitutes.clear();
-        self.forget_shaped();
+        self.shaped.clear();
         let mut out = Vec::new();
         for (family_id, _) in registered {
             let Some(family) = self.fcx.collection.family(family_id) else {
@@ -623,6 +680,10 @@ impl FontSystem {
     /// The faces of one family with their PostScript names (reads the font files).
     pub fn faces(&mut self, family: &str) -> Vec<FontFace> {
         self.sync_fonts();
+        self.faces_known(family)
+    }
+
+    fn faces_known(&mut self, family: &str) -> Vec<FontFace> {
         let Some(info) = self.fcx.collection.family_by_name(family) else {
             return Vec::new();
         };
@@ -706,11 +767,17 @@ impl FontSystem {
                 return FontMatch::Found(face);
             }
         }
-        // 3. Every installed face (built once).
-        if self.postscript_index.is_none() {
-            self.postscript_index = Some(self.build_postscript_index());
+        // 3. Every face: of the fonts added here, then of those installed.
+        if self.added_names.is_none() {
+            let added = self.added.clone();
+            self.added_names = Some(self.names_of(added));
         }
-        if let Some(face) = self.postscript_index.as_ref().and_then(|i| i.get(&wanted)) {
+        if let Some(face) = self.added_names.as_ref().and_then(|n| n.get(&wanted)) {
+            return FontMatch::Found(face.clone());
+        }
+        if let Some(scan) = self.system_scan
+            && let Some(face) = installed_names(scan).get(&wanted)
+        {
             return FontMatch::Found(face.clone());
         }
         // 4. A variable font whose axes somebody set.
@@ -937,28 +1004,39 @@ impl FontSystem {
         axes_of(&f)
     }
 
-    fn build_postscript_index(&mut self) -> FxHashMap<String, FontFace> {
-        let mut index = FxHashMap::default();
-        let families: Vec<String> = self
-            .fcx
-            .collection
-            .family_names()
-            .map(str::to_owned)
-            .collect();
+    /// The faces of `families`. (Of two with one name, the first.)
+    fn names_of(&mut self, families: Vec<String>) -> Names {
+        let mut names = Names::default();
         for family in families {
-            for face in self.faces(&family) {
-                index
+            for face in self.faces_known(&family) {
+                names
                     .entry(face.postscript_name.to_lowercase())
                     .or_insert(face);
             }
         }
-        index
+        names
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Fonts go by names that are not their families', and those are read once for all.
+    #[test]
+    fn installed_fonts_are_found_by_the_names_in_their_files() {
+        assert!(read_font_names() > 0);
+        let names = installed_names(0);
+        let mut fonts = FontSystem::new();
+        for (name, face) in names.iter().take(25) {
+            let found = fonts.resolve(name);
+            assert!(matches!(found, FontMatch::Found(_)), "{name}: {face:?}");
+        }
+        assert_eq!(fonts.resolve("NoSuchFont-Regular"), FontMatch::Missing);
+        let mut sandboxed = FontSystem::without_system_fonts();
+        let (name, _) = names.iter().next().unwrap();
+        assert_eq!(sandboxed.resolve(name), FontMatch::Missing);
+    }
 
     /// After the OS said the fonts changed, a font system already in use
     /// takes the new scan the next time it resolves a font (and forgets what

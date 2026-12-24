@@ -215,7 +215,7 @@ pub(crate) fn studio_tint(lights: &[Light]) -> [f32; 3] {
 /// A 3D model layer casting shadows on a lit layer.
 #[derive(Clone, Debug)]
 pub struct ModelCaster {
-    pub model: Arc<crate::model::Model>,
+    pub model: crate::model::Shown,
     pub opacity: f32,
     pub metal: f32,
     /// Model space → comp space.
@@ -226,7 +226,7 @@ pub struct ModelCaster {
 
 impl PartialEq for ModelCaster {
     fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.model, &other.model)
+        self.model == other.model
             && self.matrix == other.matrix
             && self.opacity == other.opacity
             && self.metal == other.metal

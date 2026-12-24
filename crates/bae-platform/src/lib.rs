@@ -33,7 +33,6 @@ pub mod single_instance;
 mod stack;
 mod time;
 pub use awake::KeepAwake;
-pub use time::utc_label;
 
 pub use cli::{CliSubcommand, GlobalOptions, Invocation};
 pub use dirs::{AppDirs, PluginDir, PluginScope};

@@ -1059,7 +1059,7 @@ impl Resampler {
         let [dw, dh] = resize.size;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae-render.export.resample"),
-            source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("gpu/resample.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(crate::packed::wgsl!("gpu/resample.wgsl").into()),
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("bae-render.export.resample"),
@@ -2449,6 +2449,7 @@ fn render_frame(
     job: &ExportJob<'_>,
     comp: &RenderComp,
     index: usize,
+    cancel: Option<&Arc<AtomicBool>>,
 ) -> Result<RenderedFrame, RenderError> {
     let mut frames = Ahead {
         inner: crate::eval::EvaluatorFrames {
@@ -2461,7 +2462,19 @@ fn render_frame(
             .map(|(_, t)| *t)
             .collect(),
     };
-    complete_frame(|| renderer.render_frame_with(comp, job.request, Some(&mut frames)))
+    let mut draw = || renderer.render_frame_with(comp, job.request, Some(&mut frames));
+    let Some(cancel) = cancel.cloned() else {
+        return complete_frame(draw);
+    };
+    // What takes long asks whether to go on. A frame given up is none.
+    let flag = cancel.clone();
+    let wanted = move || !flag.load(std::sync::atomic::Ordering::Relaxed);
+    crate::effect::with_frame_wanted(Arc::new(wanted.clone()), || {
+        complete_frame(|| {
+            let frame = draw()?;
+            wanted().then_some(frame).ok_or(RenderError::Canceled)
+        })
+    })
 }
 
 /// Hands frames to the sink until at most `left` are pending; the ones the
@@ -2504,7 +2517,7 @@ fn redraw(
     run.stopped = false;
     for mut pending in std::mem::take(&mut run.pending) {
         pending.stopped = bae_gpu::stopped_submissions();
-        let rendered = render_frame(renderer, evaluator, job, &pending.comp, pending.index)?;
+        let rendered = render_frame(renderer, evaluator, job, &pending.comp, pending.index, None)?;
         let number = pending.frame.unwrap_or(pending.index as i64);
         run.note_bars(&rendered, number, job.settings)?;
         run.submit(renderer, &rendered, pending);
@@ -2646,20 +2659,32 @@ impl crate::graph::CompFrames for Ahead<'_> {
     }
 }
 
+/// Of `depth` frames under way, how many may be left when the next is drawn: while memory
+/// is tight and nothing else gives way (`bae_media::memory`), so many that there are two.
+fn left_under_way(depth: usize) -> usize {
+    #[cfg(feature = "media")]
+    if bae_media::memory::still_tight() {
+        return (depth - 1).min(1);
+    }
+    depth - 1
+}
+
 /// Exports `job`: evaluates and renders each frame, reads it back
 /// asynchronously ([`ExportReadback`], [`READBACK_DEPTH`] in flight) and hands
 /// it to the encoder on its own thread (bae-media's sequence writer compresses
 /// and writes on every core). `on_frame` is called, in order, as each frame
-/// is handed over. Setting `cancel` stops rendering new frames: the frames
-/// already rendered are still written and the report says `stopped` (AE keeps
-/// the frames rendered before Stop). On an error the files written so far
+/// is handed over. Setting `cancel` stops rendering new frames, and the one that
+/// is being rendered where an effect takes long
+/// ([`crate::effect::frame_wanted`]): the frames already rendered are still
+/// written and the report says `stopped` (AE keeps the frames rendered before
+/// Stop). On an error the files written so far
 /// are kept and the error names the frame (render errors) or the file (write
 /// errors).
 pub fn export_frames(
     renderer: &mut Renderer,
     evaluator: &mut dyn CompEvaluator,
     job: &ExportJob<'_>,
-    cancel: Option<&AtomicBool>,
+    cancel: Option<&Arc<AtomicBool>>,
     on_frame: &mut dyn FnMut(&ExportedFrame),
 ) -> Result<ExportReport, RenderError> {
     renderer.set_continuous(true);
@@ -2678,7 +2703,7 @@ fn export_continuous(
     renderer: &mut Renderer,
     evaluator: &mut dyn CompEvaluator,
     job: &ExportJob<'_>,
-    cancel: Option<&AtomicBool>,
+    cancel: Option<&Arc<AtomicBool>>,
     on_frame: &mut dyn FnMut(&ExportedFrame),
 ) -> Result<ExportReport, RenderError> {
     let started = Instant::now();
@@ -2686,7 +2711,7 @@ fn export_continuous(
     #[cfg(feature = "media")]
     if job.settings.format == ExportFormat::Wav {
         job.settings.validate(job.rate, job.request)?;
-        return export_wav(&*evaluator, job, cancel, on_frame);
+        return export_wav(&*evaluator, job, cancel.map(|c| &**c), on_frame);
     }
     // More than one frame, or one comp frame whose image file name has a `#`
     // run (AE numbers it too, #207); otherwise a single still image.
@@ -2785,10 +2810,16 @@ fn export_continuous(
             let eval = t0.elapsed();
             // Back-pressure belongs before submitting the next frame. A full
             // staging ring already represents the requested in-flight limit.
-            collect(&mut run, renderer, evaluator, job, depth - 1)?;
+            collect(&mut run, renderer, evaluator, job, left_under_way(depth))?;
             let t1 = Instant::now();
-            let stopped = bae_gpu::stopped_submissions();
-            let rendered = render_frame(renderer, evaluator, job, &rc, index).map_err(at)?;
+            let submissions = bae_gpu::stopped_submissions();
+            let rendered = match render_frame(renderer, evaluator, job, &rc, index, cancel) {
+                Err(RenderError::Canceled) => {
+                    stopped = true;
+                    break;
+                }
+                frame => frame.map_err(at)?,
+            };
             for f in &rendered.effect_failures {
                 failures
                     .entry(f.clone())
@@ -2857,7 +2888,7 @@ fn export_continuous(
             }
             let pending = Pending {
                 comp: rc,
-                stopped,
+                stopped: submissions,
                 index,
                 frame: *frame,
                 time: *time,

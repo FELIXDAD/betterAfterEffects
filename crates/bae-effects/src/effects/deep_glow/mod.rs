@@ -31,7 +31,7 @@ mod weights;
 
 use controls::{Control, Controls};
 
-const WGSL: &str = bae_gpu::wgsl!("glow.wgsl");
+const WGSL: bae_gpu::Wgsl = crate::wgsl!("glow.wgsl");
 const UNIFORM: u32 = 592;
 /// Places on each side a blur reads at most.
 const TAPS: usize = 24;
