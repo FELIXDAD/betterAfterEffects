@@ -1,10 +1,13 @@
 //! How many processes a plug-in that takes much memory gets, with one of BAE's own
 //! (`examples/takes_memory.rs`).
 
+#[path = "takes_memory/draw.rs"]
+mod draw;
 mod takes_memory;
 
 use bae_aex::effect::{FREE_ENV, RUNNERS_ENV};
 use bae_model::Time;
+use bae_plugin::Notices;
 use bae_render::EffectParams;
 use takes_memory::Installed;
 
@@ -18,7 +21,10 @@ fn processes_are_started_by_what_a_frame_takes() {
     };
     // Three gigabytes stay free: there is room for one more. Between two frames there
     // would be for another, but not once all three work.
-    let installed = Installed::new(&[(RUNNERS_ENV, "8"), (FREE_ENV, "4700")]);
+    let installed = Installed::new(
+        &[(RUNNERS_ENV, "8"), (FREE_ENV, "4700")],
+        &Notices::default(),
+    );
     let instance = installed.taking(1500);
     let ahead: Vec<Time> = (1..9)
         .map(|f| Time::from_seconds(f as f64 / 30.0))
@@ -28,7 +34,7 @@ fn processes_are_started_by_what_a_frame_takes() {
         ..EffectParams::new(&instance)
     };
     for _ in 0..12 {
-        installed.draw(&gpu, &params);
+        draw::draw(&installed, &gpu, &params);
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
     assert!(bae_render::effect::take_effect_failures().is_empty());

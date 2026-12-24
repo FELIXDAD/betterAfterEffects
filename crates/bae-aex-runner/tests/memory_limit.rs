@@ -1,6 +1,8 @@
 //! A plug-in that takes more and more memory is stopped before the computer stands still
 //! ([`bae_aex_host::memory`]), with one of BAE's own (`examples/takes_memory.rs`).
 
+#[path = "takes_memory/draw.rs"]
+mod draw;
 mod takes_memory;
 
 use std::path::Path;
@@ -12,9 +14,9 @@ use bae_aex_host::ipc::{
 };
 use bae_aex_host::params::ParamValue;
 use bae_model::Time;
-use bae_plugin::NoticeKind;
+use bae_plugin::{NoticeKind, Notices};
 use bae_render::EffectParams;
-use takes_memory::{Installed, RUNNER};
+use takes_memory::{Installed, PLUGIN, RUNNER};
 
 const WITHOUT_END: i64 = 1 << 19;
 
@@ -92,8 +94,9 @@ fn a_plug_in_that_takes_too_much_memory_is_not_asked_again() {
         return;
     };
     bae_aex_host::memory::limit_to(300 << 20);
-    let installed = Installed::new(&[]);
-    a_process_that_takes_ever_more_is_stopped(&installed.plugin);
+    let notices = Notices::default();
+    let installed = Installed::new(&[], &notices);
+    a_process_that_takes_ever_more_is_stopped(&installed.folder.join(PLUGIN));
 
     let drew = installed.drew().len();
     let instance = installed.taking(WITHOUT_END);
@@ -103,7 +106,7 @@ fn a_plug_in_that_takes_too_much_memory_is_not_asked_again() {
             time: Time::from_seconds(f64::from(second)),
             ..EffectParams::new(&instance)
         };
-        installed.draw(&gpu, &params);
+        draw::draw(&installed, &gpu, &params);
         told.extend(bae_render::effect::take_effect_failures());
     }
     // Every frame says that it lacks the effect; one of them drew.
@@ -111,7 +114,7 @@ fn a_plug_in_that_takes_too_much_memory_is_not_asked_again() {
     assert!(told.iter().all(|f| f == &told[0]), "{told:?}");
     let memory = bae_aex::effect::memory_taken(&told[0].message).unwrap();
     assert!(memory.ends_with(" GB"), "{memory}");
-    let notices = installed.notices.take();
+    let notices = notices.take();
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert_eq!(notices[0].kind, NoticeKind::TooMuchMemory);
     assert_eq!(
@@ -120,7 +123,7 @@ fn a_plug_in_that_takes_too_much_memory_is_not_asked_again() {
     );
 
     let instance = installed.taking(50);
-    installed.draw(&gpu, &EffectParams::new(&instance));
+    draw::draw(&installed, &gpu, &EffectParams::new(&instance));
     assert!(bae_render::effect::take_effect_failures().is_empty());
     assert_eq!(installed.drew().len(), drew + 2);
 }
