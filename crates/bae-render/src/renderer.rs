@@ -63,6 +63,8 @@ pub struct FrameStats {
     pub nodes: usize,
     /// Layer draws (ops) over all composites.
     pub draws: usize,
+    /// Texels of all the pictures its effects make, drawn anew or found again.
+    pub effect_texels: u64,
     /// GPU draw calls after batching.
     pub draw_calls: usize,
     /// Render passes.
@@ -1460,6 +1462,11 @@ impl Renderer {
         let image = executed.image;
         let incomplete = graph.incomplete || executed.incomplete;
         self.unfinished = executed.unfinished;
+        // The frame is to be found by the key it has from now on.
+        let root = match graph.later && !incomplete && root.is_some() {
+            true => self.content_key(comp, request, None)?.or(root),
+            false => root,
+        };
         if !graph.time_dependent
             && !incomplete
             && image.byte_size() <= self.frames.stats().budget
@@ -1481,6 +1488,7 @@ impl Renderer {
                 stats: FrameStats {
                     nodes: graph.nodes.len(),
                     draws: graph.draw_count(),
+                    effect_texels: graph.effect_texels(),
                     draw_calls: executed.draw_calls,
                     passes: executed.passes,
                     masks_drawn: self.mask_buffers.drawn,

@@ -92,6 +92,57 @@ impl CpuFrame {
         &self.data[start..start + bpp]
     }
 
+    /// Where there is anything, as `[left, top, right, bottom]`: all pixels outside have no
+    /// alpha and, unless it is `straight`, no colour. Zeros: nowhere. It looks from the
+    /// edges on, no further than to the first pixels with something.
+    pub fn ink(&self, straight: bool) -> [u32; 4] {
+        // What counts of 16 bytes: a whole number of pixels in every format.
+        let alpha: Vec<u8> = match self.format {
+            PixelFormat::Rgba8 | PixelFormat::Bgra8 => [0, 0, 0, 255].repeat(4),
+            PixelFormat::Rgba16 | PixelFormat::Rgba16Float => {
+                [0, 0, 0, 0, 0, 0, 255, 255].repeat(2)
+            }
+            PixelFormat::Rgba32Float => [[0; 12].as_slice(), &[255; 4]].concat(),
+        };
+        let counts = match straight {
+            true => u128::from_ne_bytes(alpha.try_into().expect("16 bytes")),
+            false => u128::MAX,
+        };
+        let any = |bytes: &[u8]| {
+            let (blocks, end) = bytes.as_chunks::<16>();
+            let seen = blocks
+                .iter()
+                .fold(0, |seen, block| seen | u128::from_ne_bytes(*block));
+            let mut rest = [0; 16];
+            rest[..end.len()].copy_from_slice(end);
+            (seen | u128::from_ne_bytes(rest)) & counts != 0
+        };
+        // (A kilobyte at a time: a row with something in it is not read to its end.)
+        let some = |bytes: &[u8]| bytes.chunks(1024).any(any);
+        let rows = || self.data.chunks_exact(self.bytes_per_row().max(1) as usize);
+        let Some(top) = rows().position(some) else {
+            return [0; 4];
+        };
+        let bottom = rows().rposition(some).map_or(top, |y| y + 1);
+        // Blocks of pixels from each side, then the pixels of the one with something.
+        let pixel = self.format.bytes_per_pixel() as usize;
+        let (mut left, mut right) = (self.width as usize, 0);
+        for row in rows().take(bottom).skip(top) {
+            if let Some(block) = row[..left * pixel].chunks(16).position(any) {
+                let found = row[block * 16..].chunks_exact(pixel).position(any);
+                left = left.min(block * 16 / pixel + found.unwrap_or(0));
+            }
+            let from = right * pixel / 16;
+            if let Some(block) = row[from * 16..].chunks(16).rposition(any) {
+                let block = (from + block) * 16;
+                let end = row.len().min(block + 16);
+                let found = row[block..end].chunks_exact(pixel).rposition(any);
+                right = right.max(block / pixel + found.map_or(0, |x| x + 1));
+            }
+        }
+        [left as u32, top as u32, right as u32, bottom as u32]
+    }
+
     /// Pixel (`x`, `y`) as normalized floats (for tests and thumbnails).
     pub fn pixel_f32(&self, x: u32, y: u32) -> [f32; 4] {
         let p = self.pixel(x, y);
@@ -166,6 +217,8 @@ pub struct GpuFrame {
     pub color: ColorInfo,
     /// Pixel aspect ratio of the source.
     pub pixel_aspect: PixelAspect,
+    /// Where the picture has anything, if that is known ([`CpuFrame::ink`]).
+    pub ink: Option<[u32; 4]>,
 }
 
 impl GpuFrame {
@@ -258,6 +311,60 @@ mod tests {
             alpha: AlphaMode::Straight,
             color: ColorInfo::default(),
             pixel_aspect: PixelAspect::SQUARE,
+        }
+    }
+
+    /// Every format, a picture as small as a pixel, one across it all, and none; colour
+    /// under transparent pixels counts unless the alpha is straight.
+    #[test]
+    fn where_a_picture_has_anything() {
+        let formats = [
+            (PixelFormat::Rgba8, 3..4),
+            (PixelFormat::Bgra8, 3..4),
+            (PixelFormat::Rgba16, 6..8),
+            (PixelFormat::Rgba16Float, 6..8),
+            (PixelFormat::Rgba32Float, 12..16),
+        ];
+        for (format, alpha) in formats {
+            let bytes = format.bytes_per_pixel() as usize;
+            for [width, height] in [[37, 11], [300, 5], [1, 1], [16, 2]] {
+                let none = CpuFrame {
+                    width,
+                    height,
+                    format,
+                    data: vec![0; (width * height) as usize * bytes],
+                    ..rgba8(&[])
+                };
+                assert_eq!(none.ink(true), [0; 4]);
+                assert_eq!(none.ink(false), [0; 4]);
+                let (w, h) = (width - 1, height - 1);
+                for spots in [
+                    vec![[0, 0]],
+                    vec![[w, h]],
+                    vec![[w / 2, h / 2]],
+                    vec![[w / 3, h], [w / 2, h / 2], [w - w / 4, h / 3]],
+                    vec![[0, h], [w, 0]],
+                ] {
+                    let mut frame = none.clone();
+                    let mut colored = none.clone();
+                    for &[x, y] in &spots {
+                        let at = (y * width + x) as usize * bytes;
+                        frame.data[at + alpha.start] = 1;
+                        colored.data[at] = 1;
+                    }
+                    let of = |i: usize| spots.iter().map(move |s| s[i]);
+                    let want = [
+                        of(0).min().unwrap(),
+                        of(1).min().unwrap(),
+                        of(0).max().unwrap() + 1,
+                        of(1).max().unwrap() + 1,
+                    ];
+                    assert_eq!(frame.ink(true), want, "{format:?} {width}x{height}");
+                    assert_eq!(frame.ink(false), want, "{format:?} {width}x{height}");
+                    assert_eq!(colored.ink(false), want, "{format:?} {width}x{height}");
+                    assert_eq!(colored.ink(true), [0; 4], "{format:?} {width}x{height}");
+                }
+            }
         }
     }
 

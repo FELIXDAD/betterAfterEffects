@@ -74,12 +74,22 @@ impl SequenceRead {
         pixels: &mut Vec<u8>,
     ) -> Result<GpuFrame, MediaError> {
         match self.member {
-            Member::Memory(bytes) => {
-                crate::still::decode_exr_gpu_from(path, Cursor::new(bytes), request, gpu, pixels)
-            }
-            Member::Stream(file) => {
-                crate::still::decode_exr_gpu_from(path, BufReader::new(file), request, gpu, pixels)
-            }
+            Member::Memory(bytes) => crate::still::decode_exr_gpu_from(
+                path,
+                Cursor::new(bytes),
+                request,
+                gpu,
+                pixels,
+                false,
+            ),
+            Member::Stream(file) => crate::still::decode_exr_gpu_from(
+                path,
+                BufReader::new(file),
+                request,
+                gpu,
+                pixels,
+                false,
+            ),
         }
     }
 }
@@ -519,7 +529,7 @@ impl ImageSequenceSource {
             ("jpeg", Some(input)) => gpu.upload(&input.jpeg(&path)?, &request),
             ("exr", Some(input)) => input.exr(&path, &request, gpu, pixels),
             ("jpeg", None) => gpu.upload(&crate::still::decode_jpeg(&path)?, &request),
-            ("exr", None) => crate::still::decode_exr_gpu(&path, &request, gpu),
+            ("exr", None) => crate::still::decode_exr_gpu(&path, &request, gpu, false),
             _ => self.format.open(&path)?.decode_gpu(&request, gpu),
         }
     }

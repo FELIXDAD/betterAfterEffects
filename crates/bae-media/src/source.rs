@@ -171,7 +171,10 @@ pub trait MediaSource: Send {
         gpu: &MediaGpu,
     ) -> Result<GpuFrame, MediaError> {
         let frame = self.decode_cpu(request)?;
-        gpu.upload(&frame, request)
+        match self.info().kind {
+            crate::MediaKind::Still => gpu.upload_still(&frame, request),
+            _ => gpu.upload(&frame, request),
+        }
     }
 
     /// A GPU delivery from a picture passed on a previous seek, without

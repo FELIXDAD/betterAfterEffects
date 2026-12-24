@@ -442,6 +442,17 @@ pub(crate) trait ImageAllocator {
     ) -> Result<GpuImage, RenderError>;
 }
 
+/// Where a picture has anything ([`LayerSource::ink`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ink {
+    /// Maybe everywhere.
+    Unknown,
+    /// Known once it was drawn.
+    Later,
+    /// Nothing is outside of this, in layer pixels, neither alpha nor colour.
+    Within(IRect),
+}
+
 /// Pixels of a layer (footage, shapes, text, generators).
 pub trait LayerSource: Send + Sync {
     /// Layer-space size in pixels: the source covers `[0, w) × [0, h)`.
@@ -484,6 +495,13 @@ pub trait LayerSource: Send + Sync {
     /// Every pixel within [`size`](Self::size) has an alpha of 1, at any time.
     fn opaque(&self) -> bool {
         false
+    }
+
+    /// Where the picture `request` asks for has anything. The answer may change once, from
+    /// [`Ink::Later`]. Default: not known.
+    fn ink(&self, request: &SourceRequest) -> Ink {
+        let _ = request;
+        Ink::Unknown
     }
 
     /// Produces an image covering at least `request.roi`. Implementations either

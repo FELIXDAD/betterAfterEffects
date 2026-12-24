@@ -70,6 +70,9 @@ struct Inner {
     budget: u64,
     hits: u64,
     misses: u64,
+    /// Of the first frames that were ever here ([`FrameCache::ink`]): a picture has no
+    /// other.
+    inks: HashMap<FrameKey, (Option<[u32; 4]>, [u32; 2])>,
 }
 
 impl Inner {
@@ -154,6 +157,12 @@ impl FrameCache {
         frame
     }
 
+    /// Where the picture of `key` has anything ([`GpuFrame::ink`]), and its size in texels.
+    /// `None`: it was not here yet. It stays known when the frame itself is dropped.
+    pub fn ink(&self, key: &FrameKey) -> Option<(Option<[u32; 4]>, [u32; 2])> {
+        self.inner.lock().inks.get(key).copied()
+    }
+
     /// `true` if `key` is cached (does not count as an access).
     pub fn contains(&self, key: &FrameKey) -> bool {
         self.inner.lock().entries.contains_key(key)
@@ -164,6 +173,10 @@ impl FrameCache {
     pub fn insert(&self, key: FrameKey, frame: GpuFrame) {
         let mut inner = self.inner.lock();
         inner.remove(&key);
+        if key.index == 0 {
+            let size = [frame.width(), frame.height()];
+            inner.inks.insert(key, (frame.ink, size));
+        }
         let size = frame.byte_size();
         if size > inner.budget {
             return;

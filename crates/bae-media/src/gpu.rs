@@ -666,6 +666,22 @@ impl MediaGpu {
         }))
     }
 
+    /// [`Self::upload`] of a picture that does not move: it is worth a look where it has
+    /// anything ([`GpuFrame::ink`]).
+    pub fn upload_still(
+        &self,
+        frame: &CpuFrame,
+        request: &FrameRequest,
+    ) -> Result<GpuFrame, MediaError> {
+        let mut uploaded = self.upload(frame, request)?;
+        let source_alpha = request.alpha_override.unwrap_or(frame.alpha);
+        let (pass, alpha) = AlphaPass::new(request, source_alpha);
+        // (Taking a colour out from under transparent pixels leaves some of it.)
+        let kept = alpha == AlphaMode::Premultiplied && pass.invert == 0 && pass.matte[3] == 0.0;
+        uploaded.ink = kept.then(|| frame.ink(source_alpha == AlphaMode::Straight));
+        Ok(uploaded)
+    }
+
     /// Uploads a CPU frame and converts it to the working format, honoring
     /// `request.alpha_override` and `request.alpha_output`.
     pub fn upload(&self, frame: &CpuFrame, request: &FrameRequest) -> Result<GpuFrame, MediaError> {
@@ -684,6 +700,7 @@ impl MediaGpu {
         let out = self.create_frame_texture(frame.width.div_ceil(d), frame.height.div_ceil(d))?;
         let gpu_frame = GpuFrame {
             channels: None,
+            ink: None,
             texture: out,
             alpha,
             color: frame.color.clone(),
@@ -769,6 +786,7 @@ impl MediaGpu {
         self.ctx.queue().submit([encoder.finish()]);
         Ok(GpuFrame {
             channels: None,
+            ink: None,
             texture,
             alpha,
             color: source.color.clone(),
@@ -1094,6 +1112,7 @@ impl MediaGpu {
         let submitted = self.ctx.queue().submit([encoder.finish()]);
         let frame = GpuFrame {
             channels: None,
+            ink: None,
             texture,
             alpha,
             color: ColorInfo {
@@ -1487,6 +1506,88 @@ mod tests {
             (alpha - a).abs() < 0.002 && (r - 1.0).abs() < 0.002,
             "{r} {alpha}"
         );
+    }
+
+    /// A frame says where it has anything, where its transparent pixels stay so.
+    #[test]
+    fn an_uploaded_frame_knows_its_margins() {
+        let Some(ctx) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let gpu = MediaGpu::new(ctx);
+        let mut frame = CpuFrame {
+            width: 9,
+            height: 7,
+            format: PixelFormat::Rgba8,
+            data: [40, 50, 60, 0].repeat(9 * 7),
+            alpha: AlphaMode::Straight,
+            color: ColorInfo::default(),
+            pixel_aspect: PixelAspect::SQUARE,
+        };
+        for [x, y] in [[3, 2], [5, 4]] {
+            frame.data[(y * 9 + x) * 4 + 3] = 200;
+        }
+        let ink = |frame: &CpuFrame, request: FrameRequest| {
+            gpu.upload_still(frame, &request).unwrap().ink
+        };
+        let plain = FrameRequest::new(0);
+        assert_eq!(ink(&frame, plain), Some([3, 2, 6, 5]));
+        let half = FrameRequest {
+            downscale: 2,
+            ..plain
+        };
+        assert_eq!(ink(&frame, half), Some([3, 2, 6, 5]));
+        let inverted = FrameRequest {
+            invert_alpha: true,
+            ..plain
+        };
+        assert_eq!(ink(&frame, inverted), None);
+        assert_eq!(ink(&frame, plain.straight()), None);
+        let taken_for = |alpha| FrameRequest {
+            alpha_override: Some(alpha),
+            ..plain
+        };
+        // (There is colour everywhere.)
+        let premultiplied = taken_for(AlphaMode::Premultiplied);
+        assert_eq!(ink(&frame, premultiplied), Some([0, 0, 9, 7]));
+        assert_eq!(ink(&frame, taken_for(AlphaMode::Ignore)), None);
+        let matted = FrameRequest {
+            matte: Some([65535; 3]),
+            ..premultiplied
+        };
+        assert_eq!(ink(&frame, matted), None);
+    }
+
+    /// Where a picture has anything is still known when its frame is dropped, also that
+    /// nobody looked.
+    #[test]
+    fn a_picture_s_margins_outlast_its_frame() {
+        let Some(ctx) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let gpu = MediaGpu::new(ctx);
+        let mut data = vec![0; 8 * 8 * 4];
+        data[(3 * 8 + 5) * 4 + 3] = 255;
+        let frame = CpuFrame {
+            width: 8,
+            height: 8,
+            format: PixelFormat::Rgba8,
+            data,
+            alpha: AlphaMode::Straight,
+            color: ColorInfo::default(),
+            pixel_aspect: PixelAspect::SQUARE,
+        };
+        let cache = crate::cache::FrameCache::new(1 << 20);
+        let request = FrameRequest::new(0);
+        let [picture, movie, other] =
+            [1, 2, 3].map(|source| crate::cache::FrameKey::new(source, &request));
+        cache.insert(picture, gpu.upload_still(&frame, &request).unwrap());
+        cache.insert(movie, gpu.upload(&frame, &request).unwrap());
+        cache.clear();
+        assert!(!cache.contains(&picture));
+        assert_eq!(cache.ink(&picture), Some((Some([5, 3, 6, 4]), [8, 8])));
+        assert_eq!(cache.ink(&movie), Some((None, [8, 8])));
+        assert_eq!(cache.ink(&other), None);
     }
 
     /// Interpret Footage ▸ Premultiplied – Matted With Color: half-covered

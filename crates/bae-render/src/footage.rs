@@ -201,7 +201,7 @@ mod imp {
     use crate::error::RenderError;
     use crate::geom::IRect;
     use crate::input::FootageColor;
-    use crate::source::{EncodeContext, GpuImage, ImageAlpha, LayerSource, SourceRequest};
+    use crate::source::{EncodeContext, GpuImage, ImageAlpha, Ink, LayerSource, SourceRequest};
 
     /// Frame cache of the library renderers share ([`shared_library`]): a
     /// twelfth of the memory the GPU has for BAE. 768 MiB is read-ahead for
@@ -224,6 +224,8 @@ mod imp {
         rate: Option<FrameRate>,
         /// Movies and image sequences can deliver smaller preview textures.
         scalable: bool,
+        /// A picture that does not move.
+        still: bool,
         /// Drawn for frames the decoder cannot read (AE's colour bars).
         bars: std::sync::OnceLock<crate::bars::ColorBars>,
         /// How frames enter the buffers, and its hash (part of the content).
@@ -304,6 +306,7 @@ mod imp {
                     info.kind,
                     bae_media::MediaKind::Movie | bae_media::MediaKind::ImageSequence
                 ),
+                still: info.kind == bae_media::MediaKind::Still,
                 source,
                 library,
                 gpu,
@@ -424,6 +427,22 @@ mod imp {
                     None => self.opaque,
                     Some(alpha) => alpha == AlphaMode::Ignore,
                 }
+        }
+
+        /// Of a picture that does not move. (Every frame of a sequence or a movie would be
+        /// planned otherwise once it is decoded, and drawn a second time for that.)
+        fn ink(&self, _: &SourceRequest) -> Ink {
+            if self.opaque || !self.still || self.bars.get().is_some() {
+                return Ink::Unknown;
+            }
+            match self.library.picture_ink(&self.source, &self.request) {
+                None => Ink::Later,
+                Some((Some(ink), size)) if size == self.size => {
+                    let [x0, y0, x1, y1] = ink.map(|v| v as i32);
+                    Ink::Within(IRect::new(x0, y0, x1, y1))
+                }
+                Some(_) => Ink::Unknown,
+            }
         }
 
         /// Its frames' colours are converted (known after the first).
