@@ -636,10 +636,16 @@ name = "bae-aex-runner"
 version = "0.2.2"
 dependencies = [
  "after-effects-sys",
+ "bae-aex",
  "bae-aex-host",
  "bae-anim",
+ "bae-app",
+ "bae-gpu",
  "bae-ipc",
  "bae-model",
+ "bae-plugin",
+ "bae-render",
+ "libc",
  "libloading",
  "objc2 0.6.5",
  "objc2-metal 0.3.2",
