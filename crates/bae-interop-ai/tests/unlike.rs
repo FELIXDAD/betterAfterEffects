@@ -1,10 +1,12 @@
 //! What Illustrator's own data have that is not here as it is there: said, with the object's
 //! name.
 
-use bae_interop_ai::{
-    AiDocument, AiItem, Artwork, Difference, Placing, Unlike, artwork_layers, read_native,
-};
+use bae_interop_ai::{AiDocument, AiItem, Artwork, Difference, Placing, Unlike, artwork_layers};
 use bae_vector::Brush;
+
+mod line_ends;
+
+use line_ends::read_native;
 
 /// A layer of Illustrator's own data that draws `art`; `setup` is before it.
 fn native(setup: &str, art: &str) -> Vec<u8> {

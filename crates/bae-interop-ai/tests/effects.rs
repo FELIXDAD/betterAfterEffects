@@ -2,17 +2,26 @@
 //! rectangles of 80 × 60, filled and with a stroke of 4, each with one effect; only the pictures
 //! it made of the effects are left out (one pixel is there of each).
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use bae_interop_ai::{
     AiDocument, AiEffect, AiGroup, AiImage, AiItem, AiLayer, AiLight, Artboard, Artwork, Copied,
-    Placing, artwork_layers, read_native,
+    Placing, artwork_layers,
 };
 use bae_model::{PrimTree, PrimType, Value};
 use bae_vector::BlendMode;
 use bae_vector::kurbo::Affine;
 
-const EFFECTS: &str = include_str!("data/effects.txt");
+mod line_ends;
+
+use line_ends::read_native;
+
+/// (A checkout on Windows can change the lines.)
+fn sample(text: &str) -> String {
+    text.replace("\r\n", "\n")
+}
+
+static EFFECTS: LazyLock<String> = LazyLock::new(|| sample(include_str!("data/effects.txt")));
 
 fn layers(data: &str) -> Artwork {
     let copied = read_native(data.as_bytes()).unwrap();
@@ -58,7 +67,7 @@ fn operators(layer: &PrimTree) -> Vec<&PrimTree> {
 /// left, but for a feather and an inner glow: Illustrator's own masks of these.
 #[test]
 fn objects_stay_what_they_are() {
-    let art = layers(EFFECTS);
+    let art = layers(&EFFECTS);
     assert_eq!(
         (art.layers.len(), art.images.len(), art.comps.len()),
         (12, 1, 1)
@@ -112,7 +121,7 @@ fn objects_stay_what_they_are() {
 /// Shadows and glows are layer styles, blurs effects, as strong and as wide as in Illustrator.
 #[test]
 fn shadows_glows_and_blurs() {
-    let art = layers(EFFECTS);
+    let art = layers(&EFFECTS);
     let styles = |name: &str| child(layer(&art, name), "layer_styles");
     let shadow = styles("Adobe Drop Shadow");
     assert_eq!(value(shadow, "param:0100"), &Value::Bool(true));
@@ -153,7 +162,7 @@ fn shadows_glows_and_blurs() {
 /// what has no equal, or gives another one, is what Illustrator draws, and it is said.
 #[test]
 fn outlines_change_as_in_illustrator() {
-    let art = layers(EFFECTS);
+    let art = layers(&EFFECTS);
     let only = |name: &str, token: &str| {
         let all = operators(layer(&art, name));
         assert_eq!(all.len(), 1, "{name}");
@@ -219,11 +228,12 @@ fn effects_stay_in_groups() {
 
 /// `data/effects_together.txt`: copies that turn and shrink, several effects on one object, on a
 /// group, on one object of a group, on a compound path; an object that also multiplies.
-const TOGETHER: &str = include_str!("data/effects_together.txt");
+static TOGETHER: LazyLock<String> =
+    LazyLock::new(|| sample(include_str!("data/effects_together.txt")));
 
 #[test]
 fn copies_turn_and_shrink_as_in_illustrator() {
-    let art = layers(TOGETHER);
+    let art = layers(&TOGETHER);
     let repeater = |art: &Artwork, name: &str| {
         let all = operators(layer(art, name));
         assert_eq!(all.len(), 1, "{name}");
@@ -262,7 +272,7 @@ fn copies_turn_and_shrink_as_in_illustrator() {
 
 #[test]
 fn effects_go_together() {
-    let art = layers(TOGETHER);
+    let art = layers(&TOGETHER);
     let shaded = |layer: &PrimTree| layer.children.iter().any(|c| c.name == "layer_styles");
     // The corners are round, then it throws a shadow.
     let round = layer(&art, "round then shadow");
@@ -416,8 +426,8 @@ fn gradients_in_looks() {
 /// seen through a circle. Each has its mask as a luma matte.
 #[test]
 fn opacity_masks_are_mattes() {
-    const MASKS: &str = include_str!("data/masks.txt");
-    let art = layers(MASKS);
+    let masks = sample(include_str!("data/masks.txt"));
+    let art = layers(&masks);
     assert_eq!(art.layers.len(), 4);
     for name in ["shown", "pair"] {
         let masked = layer(&art, name);
@@ -433,22 +443,22 @@ fn opacity_masks_are_mattes() {
         assert_eq!(at(matte).map(|i| i + 1), at(masked));
     }
     assert!(art.warnings.is_empty(), "{:?}", art.warnings);
-    let inverted = MASKS.replace("0 /Bool (Inverted) ,", "1 /Bool (Inverted) ,");
+    let inverted = masks.replace("0 /Bool (Inverted) ,", "1 /Bool (Inverted) ,");
     let art = layers(&inverted);
     let kind = value(layer(&art, "pair"), "track_matte");
     assert_eq!(kind, &Value::Enum("luma_inverted".into()));
     // Turned off it is not there.
-    let off = MASKS.replace("0 /Bool (Disabled) ,", "1 /Bool (Disabled) ,");
+    let off = masks.replace("0 /Bool (Disabled) ,", "1 /Bool (Disabled) ,");
     assert_eq!(layers(&off).layers.len(), 2);
     // One that lets through what is beside it has a white ground; inverted, only the PDF knows.
-    let open = MASKS.replace("1 /Bool (Clipping) ,", "0 /Bool (Clipping) ,");
+    let open = masks.replace("1 /Bool (Clipping) ,", "0 /Bool (Clipping) ,");
     fn paths(tree: &PrimTree) -> usize {
         let own = usize::from(tree.spec.attrs.contains_key("path"));
         own + tree.children.iter().map(paths).sum::<usize>()
     }
     let ground = |art: &Artwork, mask: &str| paths(layer(art, mask));
     for mask in ["pair mask", "shown mask"] {
-        let (open, clips) = (layers(&open), layers(MASKS));
+        let (open, clips) = (layers(&open), layers(&masks));
         assert_eq!(ground(&open, mask), ground(&clips, mask) + 1);
     }
     let open = open.replace("0 /Bool (Inverted) ,", "1 /Bool (Inverted) ,");
@@ -456,8 +466,8 @@ fn opacity_masks_are_mattes() {
     // Saved once more its settings come after what is drawn.
     let settings = "%_1 /Bool (Clipping) ,\n%_0 /Bool (Inverted) ,\n%_0 /Bool (Disabled) ,\n";
     let end = "%_; (AI9_Mask) ,";
-    let after = MASKS.replace(settings, "");
+    let after = masks.replace(settings, "");
     let after = after.replace(end, &format!("{settings}{end}"));
-    assert_eq!(layers(&after).layers, layers(MASKS).layers);
-    assert_ne!(after, MASKS);
+    assert_eq!(layers(&after).layers, layers(&masks).layers);
+    assert_ne!(after, masks);
 }
