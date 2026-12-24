@@ -15,8 +15,8 @@ string literal (`include_str!("../../../docs/ui/ae-commands.md")`, a test readin
 Reverse dependencies come from `cargo metadata --no-deps` (normal, dev and build
 dependencies between workspace members).
 
-It also says which jobs do the testing: one, or three when the whole workspace is tested,
-which takes one machine more than an hour. See docs/spec/ci.md.
+It also says which jobs do the testing: one, or three when the effects' tests are among
+them, which take one machine about an hour with the rest. See docs/spec/ci.md.
 """
 
 from __future__ import annotations
@@ -146,8 +146,9 @@ def downstream(direct: set[str], deps: dict[str, set[str]]) -> set[str]:
 def parts(mode: str, packages: list[str], effect_tests: list[str]) -> list[dict]:
     """The jobs: their names, the `cargo test` calls of each (one per line) and which of
     them runs clippy. `effect_tests`: the integration tests of the effects crate."""
-    if mode != "full" or not effect_tests:
-        everything = "--workspace" if mode == "full" else " ".join(f"-p {p}" for p in packages)
+    full = mode == "full"
+    if not effect_tests or not (full or EFFECTS in packages):
+        everything = "--workspace" if full else " ".join(f"-p {p}" for p in packages)
         return [{"name": PART, "tests": everything, "clippy": mode != "none"}]
     slow = [t for t in effect_tests if t in SLOW_EFFECT_TESTS]
     others = [t for t in effect_tests if t not in SLOW_EFFECT_TESTS]
@@ -159,8 +160,8 @@ def parts(mode: str, packages: list[str], effect_tests: list[str]) -> list[dict]
         {"name": f"{PART}, effects {i + 1} of 2", "tests": tests, "clippy": False}
         for i, tests in enumerate(effects)
     ]
-    rest = {"name": f"{PART}, the rest", "tests": f"--workspace --exclude {EFFECTS}", "clippy": True}
-    return done + [rest]
+    rest = f"--workspace --exclude {EFFECTS}" if full else " ".join(f"-p {p}" for p in packages if p != EFFECTS)
+    return done + [{"name": f"{PART}, the rest", "tests": rest, "clippy": True}]
 
 
 def workspace(root: Path) -> tuple[dict[str, str], dict[str, set[str]], list[str]]:
@@ -241,7 +242,8 @@ def main() -> int:
 
     if args.github:
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-            out.write(f"mode={mode}\nparts={json.dumps(jobs)}\n")
+            split = "true" if len(jobs) > 1 else "false"
+            out.write(f"mode={mode}\nparts={json.dumps(jobs)}\nsplit={split}\n")
         summary = os.environ.get("GITHUB_STEP_SUMMARY")
         if summary:
             with open(summary, "a", encoding="utf-8") as out:

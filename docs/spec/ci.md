@@ -24,7 +24,7 @@
    - `full`：改了根 `Cargo.toml`、`Cargo.lock`、`rust-toolchain.toml` 等根目录的配置，或者 `.github/`、`.cargo/`、`xtask/`、`vendor/`，或者 `crates/`、`apps/`、`services/` 下不属于现有成员的路径（新增、删除、改名 crate），就测整个工作区。
 2. 整个工作区的 `clippy --all-targets`、第 1 步算出的测试。测试不跑验收套件（`apps/bae/src/acceptance`，测试名以 `acceptance::` 开头，在 macOS runner 上约 3 分钟），验收套件在全量里跑。Windows 上测试不开 D3D12 调试层（全量里另有一遍开调试层的）。
 
-**测整个工作区时拆成三份同时跑。** 一台机器要跑 69 分钟（2026-12-23），超过 60 分钟的时限；其中 `bae-effects` 的测试占 34 分钟。三份是：效果测试里最慢的几个程序、其余的效果测试、别的所有 crate 加 `clippy`，约 40 分钟出结果。名单在 `tools/ci/affected.py` 的 `SLOW_EFFECT_TESTS`，不在名单里的归第二份，不会漏。三份的检查名后面带 “effects 1 of 2” 这类字样，都通过后由 `whole` 报出合并脚本等的 `fast / Windows x64`。别的 PR 还是一份。
+**测试里有 `bae-effects` 时拆成三份同时跑。** 一台机器跑完整个工作区要 69 分钟，只测受影响的 21 个 crate 也要 59 分钟（2026-12-23），时限是 60 分钟；其中 `bae-effects` 的测试占 34 分钟。三份是：效果测试里最慢的几个程序、其余的效果测试、别的要测的 crate 加整个工作区的 `clippy`。名单在 `tools/ci/affected.py` 的 `SLOW_EFFECT_TESTS`，不在名单里的归第二份，不会漏。三份的检查名后面带 “effects 1 of 2” 这类字样，都通过后由 `whole` 报出合并脚本等的 `fast / Windows x64`；有一份被取消（GitHub 没有机器）时 `whole` 不跑，合并脚本过 10 分钟会让检查重新开始。不测 `bae-effects` 的 PR 还是一份。
 
 **代码读的文档不算纯文档。** crate 源码里的字符串字面量提到的仓库路径（`include_str!("../../../../docs/reference/ae/menus.json")`、`concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/ui/ae-commands.md")`）改了，就当作那个 crate 改了。例如改 `docs/agent-guide/mcp-instructions/` 会测 `bae-agent` 和它的下游，改 `tools/size-budget/budget.toml` 会测 `xtask`。只认字符串里带 `/` 的路径，单独的 `"tools"`、`"docs"` 这种词不算。
 

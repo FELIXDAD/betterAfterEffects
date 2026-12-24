@@ -4,8 +4,8 @@
 # whole workspace, and the tests of the crates the PR changes plus everything that depends
 # on them (tools/ci/affected.py, from `cargo metadata`), without bae's acceptance suite.
 # Root manifests, the lockfile, the
-# toolchain, CI, xtask and vendored crates fall back to the whole workspace, in three jobs
-# at once (one took more than an hour); a PR that
+# toolchain, CI, xtask and vendored crates fall back to the whole workspace. With the
+# effects' tests it is three jobs at once (one took about an hour); a PR that
 # touches no crate (docs) builds nothing and still reports success. Target: about five
 # minutes. The full tier (ci.yml) runs the rest once the PR carries `merge-ready`.
 
@@ -36,6 +36,7 @@ jobs:
     outputs:
       mode: ${{ steps.affected.outputs.mode }}
       parts: ${{ steps.affected.outputs.parts }}
+      split: ${{ steps.affected.outputs.split }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -125,11 +126,12 @@ jobs:
             cargo test --locked $args -- --skip acceptance:: < /dev/null
           done <<< "$TESTS"
 
-  # The name merge-train waits for, when the work is in parts: all of them passed.
+  # The name merge-train waits for, when the work is in parts: all of them passed. With a
+  # part cancelled (GitHub had no runner) it is skipped, and merge-train starts CI again.
   whole:
-    name: fast / ${{ needs.changes.outputs.mode == 'full' && 'Windows x64' || 'whole' }}
+    name: fast / ${{ needs.changes.outputs.split == 'true' && 'Windows x64' || 'whole' }}
     needs: [changes, fast]
-    if: ${{ !cancelled() && needs.changes.outputs.mode == 'full' }}
+    if: ${{ !cancelled() && needs.changes.outputs.split == 'true' && needs.fast.result != 'cancelled' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

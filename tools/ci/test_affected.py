@@ -82,25 +82,32 @@ class Downstream(unittest.TestCase):
 class Parts(unittest.TestCase):
     TESTS = sorted([*SLOW_EFFECT_TESTS, "cc", "stack", "new_one"])
 
-    def test_one_job_unless_all_is_tested(self):
+    def test_one_job_without_the_effects(self):
         for mode, packages, tests in [
             ("none", [], ""),
-            ("crates", ["bae", "bae-effects"], "-p bae -p bae-effects"),
+            ("crates", ["bae", "bae-prefs"], "-p bae -p bae-prefs"),
         ]:
             jobs = parts(mode, packages, self.TESTS)
             self.assertEqual([j["name"] for j in jobs], ["Windows x64"])
             self.assertEqual((jobs[0]["tests"], jobs[0]["clippy"]), (tests, mode != "none"))
 
-    def test_the_whole_workspace_is_tested_once_in_three_jobs(self):
-        jobs = parts("full", [], self.TESTS)
-        self.assertEqual(len(jobs), 3)
-        # merge-train waits for that name: the job that comes after the three.
-        self.assertNotIn("Windows x64", [j["name"] for j in jobs])
-        self.assertEqual(sum(j["clippy"] for j in jobs), 1)
-        words = " ".join(j["tests"] for j in jobs).split()
-        named = [b for a, b in zip(words, words[1:]) if a == "--test"]
-        self.assertEqual(sorted(named), self.TESTS)
-        self.assertEqual([words.count(w) for w in ("--lib", "--doc", "--workspace", "--exclude")], [1] * 4)
+    def test_with_the_effects_all_is_tested_once_in_three_jobs(self):
+        for mode, packages, rest in [
+            ("full", [], "--workspace --exclude bae-effects"),
+            ("crates", ["bae", "bae-effects", "bae-render"], "-p bae -p bae-render"),
+        ]:
+            jobs = parts(mode, packages, self.TESTS)
+            self.assertEqual(len(jobs), 3)
+            # merge-train waits for that name: the job that comes after the three.
+            self.assertNotIn("Windows x64", [j["name"] for j in jobs])
+            self.assertEqual([j["clippy"] for j in jobs], [False, False, True])
+            self.assertEqual(jobs[2]["tests"], rest)
+            calls = "\n".join(j["tests"] for j in jobs[:2]).split("\n")
+            self.assertTrue(all(c.startswith("-p bae-effects --") for c in calls), calls)
+            words = " ".join(calls).split()
+            named = [b for a, b in zip(words, words[1:]) if a == "--test"]
+            self.assertEqual(sorted(named), self.TESTS)
+            self.assertEqual([words.count(w) for w in ("--lib", "--doc")], [1, 1])
 
     def test_without_the_effects_crate_one_job_does_it(self):
         self.assertEqual([j["tests"] for j in parts("full", [], [])], ["--workspace"])
