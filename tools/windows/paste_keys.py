@@ -29,7 +29,8 @@ U.SetClipboardData.argtypes = [W.UINT, C.c_void_p]
 U.SetClipboardData.restype = C.c_void_p
 U.DefWindowProcW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPARAM]
 U.DefWindowProcW.restype = C.c_ssize_t
-U.CreateWindowExW.restype = W.HWND
+U.CreateWindowExW.restype = U.FindWindowExW.restype = W.HWND
+U.FindWindowExW.argtypes = [W.HWND, W.HWND, W.LPCWSTR, W.LPCWSTR]
 CF_TEXT, CF_UNICODETEXT = 1, 13
 
 # A red square as Illustrator writes it, in a layer, and a page with one.
@@ -160,6 +161,10 @@ def click(x, y, times=1):
     time.sleep(0.3)
 
 
+HOME_OPEN_PROJECT = (0.0455, 0.206)
+HOME_NEW_PROJECT = (0.0444, 0.165)
+NEW_COMP = """var c = app.project.items.addComp("New", 640, 360, 1, 5, 30);
+c.layers.addSolid([0, 0, 1], "Solid", 100, 100, 1); c.name;"""
 OPEN_FIRST_COMP = """for (var i = 1; i <= app.project.numItems; i++) {
   var c = app.project.item(i); if (c instanceof CompItem) { c.openInViewer(); c.name; break; } }"""
 # Where in the window, in parts of its size: empty places of the panels in the default workspace.
@@ -213,6 +218,18 @@ class Bae:
 
         U.EnumWindows(C.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)(each), 0)
         return found[0] if found else None
+
+    def dialog(self):
+        """The system's window for choosing a file, once BAE shows it."""
+        window = None
+        while True:
+            window = U.FindWindowExW(None, window, "#32770", None)
+            if not window:
+                return None
+            pid = W.DWORD()
+            U.GetWindowThreadProcessId(window, C.byref(pid))
+            if pid.value == self.process.pid and U.IsWindowVisible(window):
+                return window
 
     def front(self):
         U.ShowWindow(self.window, 3)
@@ -317,7 +334,8 @@ def until(there, seconds, what):
             time.sleep(1)
             return found
         time.sleep(0.3)
-    print("RESULT BAD no", what, flush=True)
+    if what:
+        print("RESULT BAD no", what, flush=True)
     return None
 
 
@@ -341,20 +359,39 @@ def main():
     bae.front()
     bae.shot("start")
     failed = 0
-    # As a person opens a project: with the keys, in the system's window.
-    press(CTRL, ord("O"))
-    dialog = until(lambda: U.FindWindowW("#32770", None), 30, "window to open a project")
-    time.sleep(2)
-    write(project)
-    bae.shot("open")
-    press(ENTER)
-    comps = until(bae.comps, 60, "comp in the project")
-    time.sleep(4)
+    # As a person opens a project: from the welcome page, in the system's window. (The keys do
+    # nothing on that page.)
+    for start in (lambda: click(*bae.at(HOME_OPEN_PROJECT)), lambda: press(CTRL, ord("O"))):
+        start()
+        dialog = until(bae.dialog, 30, None)
+        if dialog:
+            time.sleep(2)
+            write(project)
+            time.sleep(1)
+            bae.shot("open")
+            press(ENTER)
+            break
+    else:
+        bae.shot("no_dialog")
+        print("no window to open a project; a new one instead")
+        click(*bae.at(HOME_NEW_PROJECT))
+        time.sleep(6)
+        print(bae.tool("script_run", source=NEW_COMP)[:200])
+    comps = until(bae.comps, 90, "comp in the project")
+    time.sleep(8)
+    bae.shot("opened")
+    # What it says of the project is read and closed.
+    for _ in range(2):
+        press(ESC)
+        time.sleep(2)
     bae.front()
-    print("comps:", comps)
+    print("comps:", comps, "layers:", len(bae.layers()))
     print("opened:", bae.tool("script_run", source=OPEN_FIRST_COMP)[:300])
-    time.sleep(6)
+    time.sleep(8)
     bae.shot("project")
+    if not comps:
+        bae.process.kill()
+        sys.exit("RESULT no project: nothing was measured")
 
     def case(name, copied, keys, comes, focus=None):
         """Presses `keys`; `comes`: how many layers there should be more, one undo takes them back."""
@@ -392,11 +429,11 @@ def main():
     press(CTRL, ord("A"))
     press(0x08)
     press(ENTER)
-    # With a Chinese keyboard and its input method, where this computer has one.
+    # With the Chinese keyboard, where this computer has it. (An input method is not tried.)
     if use_chinese(bae.window):
-        case("artwork, Chinese input method", "art+promised", paste, 1, lambda: click(*bae.at(PLACES["the composition"])))
+        case("artwork, Chinese keyboard", "art+promised", paste, 1, lambda: click(*bae.at(PLACES["the composition"])))
     else:
-        print("RESULT --  Chinese input method | not on this computer")
+        print("RESULT --  Chinese keyboard | not on this computer")
     # What is copied in BAE itself is pasted, too: the keys arrive, and it is the last copy.
     click(*bae.at(PLACES["the timeline"]))
     press(CTRL, ord("A"))
