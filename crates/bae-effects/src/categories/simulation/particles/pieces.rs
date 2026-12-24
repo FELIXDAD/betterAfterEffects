@@ -2,7 +2,7 @@
 use super::Scene;
 use super::solid::{BYTES, Shape, Solids};
 use crate::EffectTarget;
-use crate::gpu::{self, UniformWriter};
+use crate::gpu::UniformWriter;
 use bae_render::{GpuImage, IRect, RenderError};
 
 pub(super) fn render(
@@ -12,7 +12,6 @@ pub(super) fn render(
     roi: IRect,
     solids: &Solids,
 ) -> Result<GpuImage, RenderError> {
-    let rt = gpu::runtime(target.gpu());
     let p = scene.p;
     let scale = p.p.scale as f32;
     let [width, height] = scene.size.map(f64::from);
@@ -64,9 +63,10 @@ pub(super) fn render(
     .u32(80, columns)
     .u32(84, u32::from(triangles))
     .u32(88, u32::from(matches!(object, 1 | 4)));
-    let offset = rt.uniform(&u.bytes);
     // (The third is the line between the two kinds: nothing is drawn.)
     let count = if object == 3 { 0 } else { columns * rows };
     let area = (roi, input.pixel_scale);
-    solids.draw(target, (Shape::Piece, count), offset, input, area)
+    let across = 2. * half * f64::from(scale);
+    let what = (Shape::Piece, count, across * across);
+    solids.draw(target, what, &u.bytes, input, area)
 }

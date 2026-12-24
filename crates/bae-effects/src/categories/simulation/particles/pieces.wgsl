@@ -21,6 +21,8 @@ struct Pieces {
     triangles: u32,
     flat_color: u32,
 }
+// What is opaque: after a few blends of half floats that is a step or two below 1.
+const WHOLE = 0.9985;
 @group(0) @binding(0) var<uniform> u: Pieces;
 @group(0) @binding(1) var src: texture_2d<f32>;
 struct Piece {
@@ -108,7 +110,7 @@ fn drawn(b: Piece, rim: bool) -> vec4f {
     let shade = b.shape.x;
     c = vec4f(mix(c.rgb * min(1.0, 1.0 + shade), vec3f(c.a), max(shade, 0.0)), c.a) * cover;
     // The rims, and what is not opaque, go over what is behind them.
-    if c.a <= 0.0 || (c.a < 0.9999) != rim { discard; }
+    if c.a <= 0.0 || (c.a < WHOLE) != rim { discard; }
     return c;
 }
 @fragment

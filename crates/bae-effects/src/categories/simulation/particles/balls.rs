@@ -143,5 +143,7 @@ pub(super) fn render(
     drop(pass);
     let shape = if stars { Shape::Star } else { Shape::Ball };
     let area = (roi, input.pixel_scale);
-    solids.draw(target, (shape, columns * rows), offset, &colors, area)
+    let across = 2. * radius * f64::from(scale);
+    let what = (shape, columns * rows, across * across);
+    solids.draw(target, what, &u.bytes, &colors, area)
 }

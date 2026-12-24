@@ -441,3 +441,46 @@ fn pixels_are_what_the_plug_ins_draw() {
         }
     }
 }
+
+/// Half floats leave an opaque layer a step below 1 after a few blends. Its balls and
+/// pieces are there all the same, and the near ones in front.
+#[test]
+fn a_step_below_opaque_is_opaque() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(160, 90);
+    let picture = |alpha: f32| {
+        Pixels::new(rect, |x, y| {
+            [x as f32 / 160., y as f32 / 90., (x * y % 7) as f32 / 7., 1.].map(|v| v * alpha)
+        })
+    };
+    // Balls turned over each other, and pieces in the air.
+    let cases = [
+        (
+            "CC Ball Action",
+            vec![f(6, 5.), f(7, 150.), i(2, 7), f(3, 50.), f(1, 20.)],
+        ),
+        (
+            "CC Pixel Polly",
+            vec![f(7, 12.), f(10, -0.2), f(2, 0.2), f(3, 720.)],
+        ),
+    ];
+    for (name, params) in cases {
+        let draw = |alpha| {
+            run(
+                &gpu,
+                F32,
+                builtin(name),
+                params.clone(),
+                &picture(alpha),
+                rect,
+                1.,
+            )
+        };
+        let (whole, below) = (draw(1.), draw(0.9995));
+        let there = whole.data.iter().filter(|c| c[3] > 0.99).count();
+        assert!(there > 160 * 90 / 4, "{name}: {there} pixels");
+        let off = whole.data.iter().flatten().zip(below.data.iter().flatten());
+        let off = off.fold(0f32, |worst, (a, b)| worst.max((a - b).abs()));
+        assert!(off < 0.002, "{name}: {off}");
+    }
+}

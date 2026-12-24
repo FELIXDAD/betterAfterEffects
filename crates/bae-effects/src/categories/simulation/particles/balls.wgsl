@@ -28,6 +28,8 @@ struct Balls {
     // How wide the rims are, in pixels of the picture drawn.
     rim: f32,
 }
+// What is opaque: after a few blends of half floats that is a step or two below 1.
+const WHOLE = 0.9985;
 @group(0) @binding(0) var<uniform> u: Balls;
 // The layer for `cells`; for the balls what that writes, a pixel for each.
 @group(0) @binding(1) var src: texture_2d<f32>;
@@ -73,7 +75,7 @@ fn cells(@builtin(global_invocation_id) id: vec3u) {
     // (A ball's place and turn may come from it too.)
     if u.levels > 0.0 { mean = floor(mean * u.levels + 0.5) / u.levels; }
     // No ball where the picture is not whole.
-    if u.stars == 0u && mean.a < 0.9999 { mean = vec4f(0.0); }
+    if u.stars == 0u && mean.a < WHOLE { mean = vec4f(0.0); }
     textureStore(out, id.xy, mean);
 }
 fn random3(id: u32) -> vec3f {
@@ -190,7 +192,7 @@ fn drawn(b: Ball, rim: bool) -> Drawn {
     let full = reach - u.rim;
     let cover = saturate((reach * reach - far) / (reach * reach - full * abs(full)));
     // The rims, and what is not opaque, go over what is behind them, once that is drawn.
-    if cover <= 0.0 || (cover * b.color.a < 0.999) != rim { discard; }
+    if cover <= 0.0 || (cover * b.color.a < WHOLE) != rim { discard; }
     let r = min(1.0, far / (reach * reach));
     // Not round but a paraboloid, as deep as it looks wide.
     let near = b.body.x - b.body.y * (1.0 - r);
