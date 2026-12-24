@@ -428,7 +428,7 @@ pub(super) fn param_value(
                 three_d: ae::AEGP_ThreeDVal {
                     x: u.point3d_d.x_value / when.scale,
                     y: u.point3d_d.y_value / when.scale,
-                    z: u.point3d_d.z_value,
+                    z: u.point3d_d.z_value / when.scale,
                 },
             },
             _ => return None,
@@ -1938,6 +1938,24 @@ pub(super) mod tests {
                 assert!(!name.is_null());
                 dispose_stream(h);
             }
+        });
+    }
+
+    /// At half resolution a point is told in its pixels, and a stream says it in the
+    /// layer's: how deep it is, too.
+    #[test]
+    fn a_points_depth_is_in_full_pixels() {
+        with_frame(|frame| {
+            // SAFETY: all-zero is a valid PF_ParamDef.
+            let mut def: ae::PF_ParamDef = unsafe { std::mem::zeroed() };
+            def.param_type = ae::PF_Param_POINT_3D;
+            (def.u.point3d_d.x_value, def.u.point3d_d.y_value) = (80.0, 22.5);
+            def.u.point3d_d.z_value = 9.0;
+            frame.when.scale = 0.5;
+            let v = param_value(&def, &frame.when, None).unwrap();
+            // SAFETY: a point's value has three numbers.
+            let p = unsafe { v.three_d };
+            assert_eq!((p.x, p.y, p.z), (160.0, 45.0, 18.0));
         });
     }
 
