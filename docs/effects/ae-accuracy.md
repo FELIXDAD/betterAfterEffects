@@ -16,8 +16,8 @@
 | 状态 | 个数 |
 |---|---:|
 | 和 AE 对照过，一致（最大差 ≤ 2） | 74 |
-| 和 AE 对照过，还有偏差，或者是随机的、只能比统计 | 142 |
-| 有实现，没对照过 | 83 |
+| 和 AE 对照过，还有偏差，或者是随机的、只能比统计 | 145 |
+| 有实现，没对照过 | 80 |
 | BAE 没有 | 4 |
 
 ## 修复顺序
@@ -318,7 +318,7 @@ BAE 没有的 4 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Difference Matte | `ADBE Difference Matte2` | Rust | 有对照 36 组，平均差 ≤ 1.8（模糊 30 时） |
 | Extract | `ADBE Extract` | 声明式（逐像素） | 有对照 36 组，一致（最大差 1） |
 | Inner/Outer Key | `ADBE ATG Extract` | Rust | 有对照 119 组。抠像、单条路径、收缩、羽化、阈值、反转、混合 79 组：77 组每个像素最多差 1，另 2 组各有两个像素差 3。清理笔触 27 组：透明度最多差 4。图层有透明处 6 组：挨着全透明处的边有偏差（BAE 不留全透明像素的颜色）。纯杂色图 7 组：个别像素算确定还是不确定和 AE 不同，旁边的跟着变 |
-| Key Cleaner | `ADBE KeyCleaner` | Rust | 有实现，没对照 |
+| Key Cleaner | `ADBE KeyCleaner` | Rust | 照 AE 26.2.1 重写（12-24），规律见[遮罩](../../crates/bae-effects/tests/ae/categories/matte.md)。对照 35 组：抠过的仿真照片，发丝边缘上的像素平均差 1.1 级（半径 10）和 4.9 级（半径 30）；拿没有发丝的粗遮罩去找，边缘上差 12.7 级；半径 5 以内和 Alpha 对比度，整格平均差 1 级以内。和 AE 不同的：没有颜色可分的地方，半径 6 以上时 BAE 的软边比 AE 宽一倍左右（AE 会把它收窄，规则没找全） |
 | Keylight (1.2) | `Keylight 906` | Rust | 12-23 按 AE 26.2.1 的插件重做了颜色校正（两组）、屏幕增益、裁剪、替换方式和来源裁切：六种颜色 13 组参数 32 位逐像素一致；绿幕画面 47 组单独改一个参数，除裁剪回滚 4 级外平均差都在 2.6 以内（以前最多 15.7）。以前：有对照 29 组，最大差 115 / 平均差 4.70（有偏差：收缩/扩展的边缘像素；其余 0–23） |
 | Linear Color Key | `ADBE Linear Color Key2` | 声明式（逐像素） | 有对照 10 组，最大差 6 / 平均差 0.35（有偏差） |
 | Unmult | `ADBE Unmult` | 声明式（逐像素） | 有实现，没对照 |
@@ -328,8 +328,8 @@ BAE 没有的 4 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | 效果 | matchName | BAE 实现 | 状态 |
 |---|---|---|---|
 | Matte Choker | `ADBE Matte Choker` | Rust | 有对照 82 组（Alpha）：16 位最大差 2.8，8 位最大差 6；几何柔和度 ≥ 5.5 时离图层边 3 像素以内除外，最多差 23 |
-| Refine Hard Matte | `ADBE RefineRBMatte` | Rust | 有实现，没对照 |
-| Refine Soft Matte | `ADBE RefineMatte2` | Rust | 有实现，没对照 |
+| Refine Hard Matte | `ADBE RefineRBMatte` | Rust | 照 AE 26.2.1 重写（12-24），规律见[遮罩](../../crates/bae-effects/tests/ae/categories/matte.md)。对照 83 组静止的，中间值 0.02 级，78 组不到 1 级；羽化 100 以上时最多平均 8 级。减少震颤和运动模糊的 24 格，会动的平均差 1 级以内；运动由 BAE 自己的光流求，和 AE 的不完全一样 |
+| Refine Soft Matte | `ADBE RefineMatte2` | Rust | 照 AE 26.2.1 重写（12-24），规律见[遮罩](../../crates/bae-effects/tests/ae/categories/matte.md)。对照 α 138 组，中间值 0.26 级，123 组不到 1 级；仿真照片的发丝里，边缘区域内平均差半径 10 时 6 级、40 时 13 级（方程在杂色多的画面上本来就不稳，看上去一样）。净化颜色 56 组，中间值 1.15 级，离边远的地方颜色混得和 AE 不同。“更平滑”取前后几帧的中间值，AE 平均的是到边的距离；“更详细”没有 AE 那一点空间上的抹匀 |
 | Simple Choker | `ADBE Simple Choker` | Rust | 有对照 5 组，最大差 6 / 平均差 0.06（8 bpc 两组 5/6，16 bpc 柔边 1–4） |
 
 ### Noise & Grain
