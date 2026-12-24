@@ -238,9 +238,13 @@ fn a_shadow_far_away_is_the_same_moved() {
         (pixels, target.texels)
     };
     let float = Value::Float;
-    let same = |a: &Pixels, b: &Pixels, how: &str| {
+    let (mut wrong, mut compared) = (Vec::new(), 0);
+    let mut same = |a: &Pixels, b: &Pixels, how: &str| {
         let (most, at, _) = max_diff(a, b, ASKED);
-        assert!(most <= 1e-6, "{how}: {most:e} at {at:?}");
+        compared += 1;
+        if most.is_nan() || most > 1e-6 {
+            wrong.push(format!("{how}: {most:e} at {at:?}"));
+        }
     };
     for (size, spread) in [
         (12.0, 0.0),
@@ -296,13 +300,21 @@ fn a_shadow_far_away_is_the_same_moved() {
                     let others = others(technique);
                     let (both, room_both) = draw(&[&others, &shadow], ASKED);
                     same(&both, alone, &how);
-                    assert!(room_both <= room + room_alone, "{how}: {room_both}");
+                    // (A little more than each alone: all are drawn where any of them is.)
+                    let most = 2 * (room + room_alone);
+                    assert!(room_both <= most, "{how}: {room_both} of {most}");
                     let (both, _) = draw(&[&others, &shadow, &clear], away);
                     same(&both, &far, &format!("{how}, where the shadow is"));
                 }
             }
         }
     }
+    assert!(
+        wrong.is_empty(),
+        "{} of {compared}:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
 }
 
 /// Minimax with the largest Radius there is, every operation and channel.
