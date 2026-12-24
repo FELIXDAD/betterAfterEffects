@@ -8,10 +8,12 @@ pub fn particle_world_projection(size: DVec2, param: impl Fn(u32) -> f64) -> DMa
     let center = size * 0.5;
     let focal = center.x / (param(37).to_radians() * 0.5).tan().max(0.01);
     let camera = DMat4::from_rotation_z(param(36).to_radians())
-        * DMat4::from_rotation_y(-param(35).to_radians())
         * DMat4::from_rotation_x(param(34).to_radians())
+        * DMat4::from_rotation_y(param(35).to_radians())
         * DMat4::from_translation(-center.extend(0.));
-    let depth = focal * param(33).max(0.01);
+    // At Distance 1 the producer's plane is as large as the layer whatever the field of
+    // view; more goes back by layer widths (AE 26.2.1).
+    let depth = (focal + (param(33) - 1.) * size.x).max(0.01 * focal);
     // z carries the internal focal length for sprite sizing. A composition
     // camera sizes sprites using its projected layer-space x axis instead.
     DMat4::from_cols(

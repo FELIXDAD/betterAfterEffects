@@ -29,6 +29,7 @@
   - CC Threads：平均差 0.01 级以内，只有纹路的位置不同。4K 每帧约 4 毫秒，AE 的插件要 25 毫秒（#2032）。
   - CC Hair、CC Drizzle：样子和 AE 一样，每根头发、每滴水的位置会和以前不同；CC Hair 不再露出下面的原图。4K 每帧约 5 毫秒和 3 毫秒，AE 的插件要 370 毫秒和 99 毫秒（#2032）。
   - CC Particle Systems II、CC Rainfall、CC Snowfall，和已过时的 CC Rain、CC Snow：样子和 AE 一样，每个粒子的位置会和以前不同。以前 CC Particle Systems II 的粒子又少又慢，立方体、星星、透镜这些形状都不像；CC Snowfall 的雪花大了好几倍。4K 每帧约 2 毫秒，AE 的插件要 9 到 24 毫秒（#2043）。
+  - CC Particle World、CC Bubbles、CC Burn Film：样子和 AE 一样，每个粒子、每个泡、每个烧斑的位置会和以前不同。CC Particle World 在“不透明度贴图”里涂过的也由 BAE 自己画。4K 每帧约 2 毫秒、2 毫秒、6 毫秒，AE 的插件要 8 毫秒、5 毫秒、41 毫秒。CC Particle Systems II 的粒子比上一版多四分之一，边缘和 AE 对齐到半个像素（#2068）。
   - CC Light Burst 2.5：光线的长度、亮度、“Halo Alpha”“Set Color”都按 AE 的来，画面会长到图层外面（最多一成）。以前亮得多、长一倍（#1937）。
   - CC Glass、CC Blobbylize、CC Plastic：凹凸的位置、明暗和边缘和 AE 一样，玻璃下面的画面更柔和，边缘不再有透明的缺口（#1990）；“Using”选“AE Lights”而合成里没有灯光时，用效果自己的光，以前整个变黑；CC Plastic 的“Cut Min”“Cut Max”之外变透明，以前不起作用（#1937）。
   - CC Cross Blur：有一个半径是 0 时“Transfer Mode”也起作用了，透明的地方几种混合方式的不透明度也对了。以前最多和 AE 差 75 级（#2001）。

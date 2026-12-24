@@ -109,6 +109,7 @@ impl Engine {
             bae_gpu::wgsl!("classic.wgsl"),
             bae_gpu::wgsl!("systems.wgsl"),
             bae_gpu::wgsl!("weather.wgsl"),
+            bae_gpu::wgsl!("world.wgsl"),
             bae_gpu::wgsl!("draw.wgsl"),
             bae_gpu::wgsl!("shapes.wgsl"),
         ]
@@ -315,7 +316,7 @@ pub(super) fn render(
         _ => 3,
     };
     let mut batches = super::emission::batches(kind, scene);
-    if kind == Kind::Systems || (kind == Kind::Foam && p.popup(50) == 2) {
+    if matches!(kind, Kind::Systems | Kind::World) || (kind == Kind::Foam && p.popup(50) == 2) {
         batches.reverse();
     }
     let blend = match kind {
@@ -389,7 +390,7 @@ pub(super) fn render(
     // These emitters consume one inline birth interval per draw, including animated rates.
     let group_size = if matches!(
         kind,
-        Kind::Mercury | Kind::Playground | Kind::Foam | Kind::Systems
+        Kind::Mercury | Kind::Playground | Kind::Foam | Kind::Systems | Kind::World
     ) {
         1
     } else {
@@ -428,7 +429,9 @@ pub(super) fn render(
         let mut first = 0u32;
         // Once without a sprite, too: it clears `overlay`.
         loop {
-            let end = first.saturating_add(at_once).min(count);
+            // Few enough at a time that Apple's GPUs never run out of room for them within
+            // a pass: they go on in another then, and now and then a pixel is another one.
+            let end = first.saturating_add(at_once.min(8192)).min(count);
             if recorded > 0 && end - first > at_once - recorded {
                 target.flush_part(&pace)?;
                 recorded = 0;
