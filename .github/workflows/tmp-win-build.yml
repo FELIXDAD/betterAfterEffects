@@ -1,0 +1,31 @@
+name: tmp win build
+on: { push: { branches: ['tmp/win-build-*'] } }
+permissions: { contents: write }
+env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: 0, CARGO_PROFILE_TEST_DEBUG: line-tables-only, CARGO_PROFILE_DEV_DEBUG: line-tables-only }
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: say that it runs
+        run: |
+          cat > ../put.sh <<'P'
+          git config user.name tmp; git config user.email tmp@users.noreply.github.com
+          o=$(git hash-object -w --no-filters "$1"); t=$(printf '100644 blob %s\tresult.txt\n' "$o" | git mktree)
+          git push -q -f origin "$(git commit-tree "$t" -m result):refs/heads/tmp/result-pace4"
+          P
+          echo running > ../r.txt; bash ../put.sh ../r.txt
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: tmp-win-test, save-if: true }
+      - run: |
+          set -o pipefail
+          [ -z "-p bae-ui-motion" ] || cargo clippy --locked -p bae-ui-motion --all-targets -- -D warnings 2>&1 | tee ../all.txt
+          cargo test --locked --no-fail-fast -p bae-ui-motion --lib -- pace_log session:: playback:: --nocapture 2>&1 | tee -a ../all.txt
+      - if: always()
+        run: |
+          touch ../all.txt
+          { echo "finished ${{ job.status }}"; grep -aE 'error(\[|:)|-->|test result|panicked|FAILED|left:|right:|DBG|test .*(ok|FAILED)$' ../all.txt | cut -c1-400 | head -60; echo "-- end"; tail -5 ../all.txt | cut -c1-300; } > ../r.txt
+          bash ../put.sh ../r.txt
