@@ -4,7 +4,8 @@
 # whole workspace, and the tests of the crates the PR changes plus everything that depends
 # on them (tools/ci/affected.py, from `cargo metadata`), without bae's acceptance suite.
 # Root manifests, the lockfile, the
-# toolchain, CI, xtask and vendored crates fall back to the whole workspace; a PR that
+# toolchain, CI, xtask and vendored crates fall back to the whole workspace. With the
+# effects' tests it is three jobs at once (one took about an hour); a PR that
 # touches no crate (docs) builds nothing and still reports success. Target: about five
 # minutes. The full tier (ci.yml) runs the rest once the PR carries `merge-ready`.
 
@@ -34,7 +35,8 @@ jobs:
     timeout-minutes: 10
     outputs:
       mode: ${{ steps.affected.outputs.mode }}
-      packages: ${{ steps.affected.outputs.packages }}
+      parts: ${{ steps.affected.outputs.parts }}
+      split: ${{ steps.affected.outputs.split }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,28 +58,27 @@ jobs:
         run: python3 tools/ci/affected.py --github ${{ github.event_name != 'pull_request' && '--full' || '' }}
 
   fast:
-    name: fast / ${{ matrix.name }}
+    # One part, "Windows x64", or three (tools/ci/affected.py).
+    name: fast / ${{ matrix.part.name }}
     needs: changes
-    runs-on: ${{ matrix.os }}
+    # macOS runs only in the full tier (ci.yml): hosted macOS runners are scarce and
+    # the per-push queue blocked every merge (2026-11-24). Mac-side agents test
+    # locally on macOS before pushing.
+    runs-on: windows-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # macOS runs only in the full tier (ci.yml): hosted macOS runners are scarce and
-          # the per-push queue blocked every merge (2026-11-24). Mac-side agents test
-          # locally on macOS before pushing.
-          - name: Windows x64
-            os: windows-latest
-            target: x86_64-pc-windows-msvc
+        part: ${{ fromJSON(needs.changes.outputs.parts) }}
     defaults:
       run:
         shell: bash
     env:
       # Test programs run once more after the software GPU's known crash.
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER: python ${{ github.workspace }}/tools/ci/rerun_warp_crash.py
+      TARGET: x86_64-pc-windows-msvc
       MODE: ${{ needs.changes.outputs.mode }}
-      PACKAGES: ${{ needs.changes.outputs.packages }}
+      TESTS: ${{ matrix.part.tests }}
 
     steps:
       - name: Nothing to build
@@ -98,22 +99,18 @@ jobs:
         if: env.MODE != 'none'
         run: |
           host="$(rustc -vV | tr -d '\r' | sed -n 's/^host: //p')"
-          test "$host" = "${{ matrix.target }}"
+          test "$host" = "$TARGET"
 
       - uses: Swatinem/rust-cache@v2.9.3
         if: env.MODE != 'none'
         with:
           # The cache the full tier saves on main/dev pushes (same key, see ci.yml); the fast
           # tier never saves.
-          shared-key: ${{ matrix.target }}-build
+          shared-key: ${{ env.TARGET }}-build
           save-if: false
 
-      - name: Format
-        if: env.MODE != 'none' && runner.os == 'macOS'
-        run: cargo fmt --all --check
-
       - name: Clippy
-        if: env.MODE != 'none'
+        if: matrix.part.clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Test
@@ -122,13 +119,20 @@ jobs:
         # full tier also runs the debug-layer pass). The acceptance suite (bae's
         # `acceptance::` tests, about 3 minutes on the macOS runner) runs in the full tier.
         env:
-          BAE_GPU_VALIDATION: ${{ runner.os == 'Windows' && '0' || '' }}
+          BAE_GPU_VALIDATION: "0"
         run: |
-          if [ "$MODE" = full ]; then
-            cargo test --workspace --locked -- --skip acceptance::
-          else
-            args=()
-            for p in $PACKAGES; do args+=(-p "$p"); done
-            echo "Testing: $PACKAGES"
-            cargo test --locked "${args[@]}" -- --skip acceptance::
-          fi
+          while read -r args; do
+            echo "cargo test $args"
+            cargo test --locked $args -- --skip acceptance:: < /dev/null
+          done <<< "$TESTS"
+
+  # The name merge-train waits for, when the work is in parts: all of them passed. With a
+  # part cancelled (GitHub had no runner) it is skipped, and merge-train starts CI again.
+  whole:
+    name: fast / ${{ needs.changes.outputs.split == 'true' && 'Windows x64' || 'whole' }}
+    needs: [changes, fast]
+    if: ${{ !cancelled() && needs.changes.outputs.split == 'true' && needs.fast.result != 'cancelled' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "${{ needs.fast.result }}" = success

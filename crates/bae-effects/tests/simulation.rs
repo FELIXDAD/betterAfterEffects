@@ -250,6 +250,98 @@ fn particle_world_solids_light_and_fog_are_as_in_ae() {
     }
 }
 
+/// CC Particle World through the comp's camera, in After Effects 26.2.1: where its particles
+/// are that stand still off the middle, and how much of them there is.
+#[test]
+fn particle_world_is_seen_by_the_comps_camera_as_in_ae() {
+    use bae_render::camera::Camera;
+    use glam::{DAffine2, DMat3, DMat4, DVec2, DVec3};
+    let Some(gpu) = context() else { return };
+    let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba32Float);
+    let of_comp = Camera::default_for(640, 360, 1.);
+    let aside = Camera::from_transform(
+        DMat4::IDENTITY,
+        DVec3::new(620., 0., -700.),
+        Some(DVec3::new(320., 180., 0.)),
+        DVec3::ZERO,
+        DVec3::ZERO,
+        of_comp.zoom,
+    );
+    let params = [
+        (4, 2.),
+        (5, 1.),
+        (7, 0.08),
+        (8, -0.06),
+        (9, 0.6),
+        (10, 0.),
+        (11, 0.),
+        (12, 0.),
+        (16, 0.),
+        (18, 0.),
+        (24, 0.5),
+        (25, 0.5),
+        (26, 0.),
+        (27, 100.),
+        (41, 0.),
+    ];
+    let params = params.map(|(id, v)| (id, Value::Float(v))).into_iter();
+    let inst = instance(
+        "CC Particle World",
+        params.chain([(23, Value::Int(4))]).collect(),
+    );
+    // Half as large, the layer lies up and to the left of the comp's middle, which moves
+    // nothing in it. A 3D layer has AE's default camera when the comp has none.
+    for (camera, layer_3d, whole, [x, y, much]) in [
+        (None, false, true, [354.3, 154.4, 208.]),
+        (None, true, true, [355.8, 153.1, 231.]),
+        (Some(of_comp), false, true, [355.8, 153.1, 231.]),
+        (Some(aside), false, true, [480.6, 87.7, 312.]),
+        (None, false, false, [177.3, 77.3, 52.]),
+        (None, true, false, [181.1, 74.4, 78.]),
+        (Some(of_comp), false, false, [181.1, 74.4, 78.]),
+        (Some(aside), false, false, [253.8, 36.1, 104.]),
+    ] {
+        let ([w, h], corner) = match whole {
+            true => ([640, 360], DVec2::ZERO),
+            false => ([320, 180], DVec2::new(40., 30.)),
+        };
+        let rect = IRect::from_size(w, h);
+        let scene = bae_render::effect::EffectScene {
+            projection: DMat3::from_translation(corner),
+            light: None,
+            camera,
+            size: [640, 360],
+            placement: DAffine2::from_translation(corner),
+            layer_light: None,
+            world: DMat4::from_translation(corner.extend(0.)),
+            lights: Vec::new(),
+        };
+        let p = EffectParams {
+            time: Time::from_seconds(2.),
+            scene: Some(&scene),
+            layer_3d,
+            ..EffectParams::new(&inst)
+        };
+        let input = test_image(rect).upload(&gpu, TextureFormat::Rgba32Float);
+        let out = builtin(&inst.effect)
+            .render(&mut target, &p, &input, rect)
+            .unwrap();
+        target.finish().unwrap();
+        let a = Pixels::download(&gpu, &out);
+        let (mut sum, mut at) = (0., DVec2::ZERO);
+        for (px, py) in (0..h as i32).flat_map(|y| (0..w as i32).map(move |x| (x, y))) {
+            let here = f64::from(a.get(px, py)[3]);
+            sum += here;
+            at += here * DVec2::new(f64::from(px), f64::from(py));
+        }
+        let got = [at.x / sum, at.y / sum, sum];
+        assert!(
+            (got[0] - x).abs() < 0.5 && (got[1] - y).abs() < 0.5 && (sum / much - 1.).abs() < 0.07,
+            "{camera:?}, 3D {layer_3d}, {w} wide: {got:?}, in AE {x}, {y}, {much}"
+        );
+    }
+}
+
 /// What AE's plug-in keeps of CC Particle World with this Opacity Map.
 fn state(first: u8, map: fn(usize) -> f32) -> (u32, Value) {
     let mut state = vec![0; 92];
@@ -292,6 +384,8 @@ fn particle_world_takes_its_opacity_map_from_the_plug_ins_data() {
     let draws = |state| {
         let inst = instance("CC Particle World", vec![state]);
         let drawn = in_its_place.resolve_alias_by_keys(&inst, &mut |_| Vec::new());
+        // (As where no plug-in is: `ink::told`.)
+        assert!(drawn.iter().all(|(e, _)| e.draws_beyond_masks()));
         drawn.is_some()
     };
     assert!(draws(state(9, third)));

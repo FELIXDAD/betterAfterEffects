@@ -44,6 +44,9 @@ impl std::fmt::Debug for PreviewEffects {
     }
 }
 
+/// What a frame shows: its content, its time and its resolution.
+type FrameId = (u64, Time, [u32; 2]);
+
 /// What the viewer draws: an egui user texture covering `rect` (comp pixels).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct PreviewImage {
@@ -529,7 +532,7 @@ pub(crate) struct GpuPreview {
     /// The Edit ▸ Purge ▸ Snapshot generation last applied.
     snapshots_purged: u64,
     /// `(content hash, time, resolution)` of the published frame.
-    last: Option<(u64, Time, [u32; 2])>,
+    last: Option<FrameId>,
     rect: Option<IRect>,
     /// The published frame (the Info panel reads pixels from it) and the last
     /// pixel read: (texel, value).
@@ -539,6 +542,17 @@ pub(crate) struct GpuPreview {
     pending_pixel: Option<(PixelKey, bae_gpu::transfer::PendingReadback)>,
     /// A paint eyedropper reading: its first texel and size, the frame.
     pending_sample: Option<((u32, u32, u32, u64), bae_gpu::transfer::PendingReadback)>,
+    /// This thread never waits for a decoder: a frame whose footage is not
+    /// decoded comes from the live renderer's thread. Until it is there the
+    /// picture is an earlier one ([`Self::shown_time`]).
+    pub never_waits: bool,
+    /// The time plays on: the footage after it is decoded ahead.
+    pub plays: bool,
+    /// The time of the picture [`Self::frame`] returned last.
+    pub shown_time: Option<Time>,
+    /// The frame asked of the live renderer's thread because this one would
+    /// have waited, and whether it came.
+    awaited: Option<(FrameId, bool)>,
     /// How the viewer shows the frame (Show Channel, Exposure).
     pub display: bae_render::Display,
     /// Region of interest (comp pixels): only it is rendered.
@@ -593,6 +607,8 @@ pub(crate) struct GpuPreview {
     presence: Presence,
     /// What the last live request was made from.
     live_sent: Option<LiveRequest>,
+    /// The layers the last [`GpuPreview::frame_alone`] was of.
+    alone: Option<Vec<bae_anim::EvaluatedLayer>>,
     /// The viewer is editing (a drag, a nudge, text being typed): frames
     /// render on the live thread like value drags. `Some(true)`: this frame
     /// had input, so the edit may have changed. Set before each
@@ -704,6 +720,10 @@ impl GpuPreview {
             live_warmed: None,
             live_warm_frame: None,
             effects_prepared: PrepareKey::default(),
+            never_waits: false,
+            plays: false,
+            shown_time: None,
+            awaited: None,
             comp_effects: CompEffects::default(),
             may_wait: None,
             heavy: None,
@@ -711,6 +731,7 @@ impl GpuPreview {
             slower: std::time::Duration::ZERO,
             presence: Presence::default(),
             live_sent: None,
+            alone: None,
             live_edit: None,
             edit_overrides: Vec::new(),
             live_texture: None,
@@ -918,6 +939,22 @@ impl GpuPreview {
         )
     }
 
+    /// [`GpuPreview::frame`] of a layer on its own, made of a comp of `stage`: which
+    /// layer, with which effects, the project does not say.
+    pub(crate) fn frame_alone(
+        &mut self,
+        resources: &Resources,
+        stage: &Stage,
+        one: &EvaluatedComp,
+        resolution: [u32; 2],
+    ) -> Option<PreviewImage> {
+        if self.alone.as_ref() != Some(&one.layers) {
+            self.alone = Some(one.layers.clone());
+            self.live_sent = None;
+        }
+        self.frame(resources, stage, one, resolution, None, false)
+    }
+
     /// [`GpuPreview::frame`] of a shared evaluation: a frame rendered on the
     /// live renderer's thread takes it along without a copy.
     pub(crate) fn frame_shared(
@@ -995,6 +1032,7 @@ impl GpuPreview {
         // A value drag or a viewer edit: the newest state renders in the
         // background (converted there too).
         if let Some(overrides) = live {
+            self.awaited = None;
             let arrived = self.engine.renderer.poll_samples(&self.samples);
             self.waiting = arrived || self.samples.is_waiting();
             let request = LiveRequest {
@@ -1060,7 +1098,7 @@ impl GpuPreview {
         }
         let key = (self.engine.renderer.content_hash(&rc), rc.time, resolution);
         let view = (self.display, self.roi);
-        self.live_sent = None;
+        let sent = self.live_sent.take();
         if self.last != Some(key) || self.last_view != Some(view) {
             let shown = self.shown.filter(|_| self.last_view == Some(view));
             self.last_view = Some(view);
@@ -1068,16 +1106,23 @@ impl GpuPreview {
             let old_texture = self.target.as_ref().map(|t| t.view().texture().clone());
             self.starting_render();
             let started = std::time::Instant::now();
-            let rendered = match self.engine.render(
-                stage,
-                &rc,
-                resolution,
-                self.display,
-                self.roi,
-                self.target.take(),
-                shown,
-                None,
-            ) {
+            let render = || {
+                self.engine.render(
+                    stage,
+                    &rc,
+                    resolution,
+                    self.display,
+                    self.roi,
+                    self.target.take(),
+                    shown,
+                    None,
+                )
+            };
+            let reading = bae_render::footage::Reading {
+                decoded_only: self.never_waits,
+                plays: self.plays,
+            };
+            let rendered = match bae_render::footage::with_reading(reading, render) {
                 Ok(rendered) => rendered,
                 Err(e) => {
                     tracing_warn(&format!("preview: {e}"));
@@ -1108,8 +1153,44 @@ impl GpuPreview {
             let (target, source, _) = rendered;
             self.preparing = source.is_none();
             let Some(source) = source else {
-                return self.incomplete_frame(old_texture.as_ref(), target);
+                let image = self.incomplete_frame(old_texture.as_ref(), target);
+                if !self.never_waits {
+                    return image;
+                }
+                self.live_sent = sent;
+                let time = comp.get().time;
+                let request = LiveRequest {
+                    revision: stage.revision(),
+                    time,
+                    resolution,
+                    camera,
+                    view,
+                    overrides: Vec::new(),
+                };
+                // (The same request can be of another picture: the panel's own
+                // view of an effect is no edit.)
+                let another = self.awaited.is_none_or(|(id, _)| id != key);
+                if another {
+                    self.awaited = Some((key, false));
+                }
+                let image = self.live_frame(
+                    resources,
+                    stage,
+                    comp,
+                    (request, another),
+                    resolution,
+                    measure_layer_times,
+                    Vec::new(),
+                );
+                if self.awaited == Some((key, true)) {
+                    // It is there: nothing to draw until something changes.
+                    self.last = Some(key);
+                    self.awaited = None;
+                }
+                return image;
             };
+            // What the live renderer was asked for before is older than this.
+            self.live.forget();
             // Switching between SDR and HDR can replace the target at the same size.
             if (old_texture.as_ref() != Some(target.view().texture()) || !self.target_shown)
                 && let Err(e) = self.registry.publish_view(
@@ -1127,6 +1208,8 @@ impl GpuPreview {
                 session.lock().channel_frame = self.engine.channels.clone();
             }
             self.last = Some(key);
+            self.awaited = None;
+            self.shown_time = Some(key.1);
             self.shown = self.engine.content_key;
             self.rect = Some(target.rect());
             self.direct_source = Some(source);
@@ -1154,6 +1237,23 @@ impl GpuPreview {
         })
     }
 
+    /// Something else is shown from now on: no picture until its first one.
+    pub fn blank(&mut self) {
+        self.rect = None;
+        self.shown_time = None;
+        self.last = None;
+        self.live_sent = None;
+        self.live_texture = None;
+        self.target_shown = false;
+        self.awaited = None;
+        self.live.forget();
+    }
+
+    /// Whether the picture of [`Self::never_waits`] is still to come.
+    pub fn awaits_picture(&self) -> bool {
+        self.awaited.is_some()
+    }
+
     /// Whether `image` is this preview's own picture (rendered here, live or
     /// a snapshot), not a frame of the background renderer.
     pub(crate) fn owns(&self, image: &PreviewImage) -> bool {
@@ -1163,6 +1263,7 @@ impl GpuPreview {
     /// The frame to draw; back from a snapshot, the frame is shown again.
     fn image(&mut self) -> Option<PreviewImage> {
         if !self.target_shown
+            && self.live_texture.is_none()
             && let Some(t) = &self.target
             && self
                 .registry
@@ -1460,6 +1561,8 @@ impl GpuPreview {
             resolution,
             display: self.display,
             roi: self.roi,
+            keep_shown: false,
+            plays: false,
             measure: false,
             samples: None,
             render,
@@ -1608,6 +1711,8 @@ impl GpuPreview {
                     resolution,
                     display: self.display,
                     roi: self.roi,
+                    keep_shown: self.never_waits,
+                    plays: self.plays,
                     measure: false,
                     samples: Some(self.samples.clone()),
                     render: false,
@@ -1630,6 +1735,8 @@ impl GpuPreview {
                 resolution,
                 display: self.display,
                 roi: self.roi,
+                keep_shown: self.never_waits,
+                plays: self.plays,
                 measure: measure_layer_times,
                 samples: Some(self.samples.clone()),
                 render: true,
@@ -1652,6 +1759,10 @@ impl GpuPreview {
                 self.live_sent = None;
             }
             if let Some(source) = frame.source {
+                self.shown_time = Some(frame.time);
+                if let Some((_, came)) = &mut self.awaited {
+                    *came = frame.newest;
+                }
                 if self.live_texture.as_ref() != Some(frame.view.texture()) {
                     if let Err(e) = self.registry.publish_view(
                         self.id,

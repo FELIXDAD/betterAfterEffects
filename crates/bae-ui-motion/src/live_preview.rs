@@ -42,6 +42,11 @@ pub(crate) struct LiveJob {
     pub resolution: [u32; 2],
     pub display: bae_render::Display,
     pub roi: Option<IRect>,
+    /// Rendered into another texture than the one the window shows: that one
+    /// stays the frame of its time while the next is made.
+    pub keep_shown: bool,
+    /// The time plays on: the footage after it is decoded ahead.
+    pub plays: bool,
     pub measure: bool,
     /// The viewer's `sampleImage` cache: requests waiting in it are read back
     /// here (this thread may wait for the GPU), and other frames this job
@@ -62,9 +67,15 @@ const WARM_RETRY: Duration = Duration::from_millis(20);
 
 /// A finished live frame.
 pub(crate) struct LiveFrame {
+    pub time: bae_model::Time,
+    /// Which one it is of those asked for ([`State::asked`]).
+    pub asked: u64,
+    /// Nothing was asked for since.
+    pub newest: bool,
     pub rect: IRect,
     /// The target it is in. The next live frame renders into the same
-    /// texture: only complete frames ever land in it, in GPU order.
+    /// texture (but for [`LiveJob::keep_shown`]): only complete frames ever
+    /// land in it, in GPU order.
     pub view: wgpu::TextureView,
     pub size: [u32; 2],
     /// `None`: incomplete (something still warming up), the target is
@@ -78,6 +89,13 @@ pub(crate) struct LiveFrame {
 #[derive(Default)]
 struct State {
     pending: Option<LiveJob>,
+    /// How often [`LivePreview::submit`] was called.
+    asked: u64,
+    /// The texture of the whole frame handed out last.
+    shown: Option<wgpu::Texture>,
+    /// How often [`LivePreview::forget`] was called: a frame asked for before
+    /// the last time is not shown any more.
+    forgotten: u64,
     /// A frame to prepare ahead of the first drag ([`LiveJob::warm`]).
     warm: Option<LiveJob>,
     done: Option<LiveFrame>,
@@ -118,6 +136,7 @@ impl LivePreview {
         tracing::debug!("live preview: asked for a frame");
         let mut state = self.shared.state.lock().unwrap();
         state.pending = Some(job);
+        state.asked += 1;
         state.warm = None;
         drop(state);
         self.shared.wake.notify_one();
@@ -166,9 +185,27 @@ impl LivePreview {
         &self.shared.cost
     }
 
+    /// The viewer drew a newer frame itself: what was asked for before is not
+    /// shown any more.
+    pub(crate) fn forget(&self) {
+        let mut state = self.shared.state.lock().unwrap();
+        state.forgotten += 1;
+        state.done = None;
+        // (One that only reads samples is still needed.)
+        if state.pending.as_ref().is_some_and(|job| job.render) {
+            state.pending = None;
+        }
+    }
+
     /// The newest frame finished since the last call.
     pub(crate) fn take(&self) -> Option<LiveFrame> {
-        self.shared.state.lock().unwrap().done.take()
+        let mut state = self.shared.state.lock().unwrap();
+        let mut frame = state.done.take()?;
+        frame.newest = frame.asked == state.asked;
+        if frame.source.is_some() {
+            state.shown = Some(frame.view.texture().clone());
+        }
+        Some(frame)
     }
 }
 
@@ -186,19 +223,21 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
     // A worker: its frames never hold the UI's frames back on the GPU.
     engine.renderer.yield_to_ui(true);
     let mut scene: Option<(Arc<LiveScene>, Arc<Stage>)> = None;
-    let mut target: Option<OutputTarget> = None;
+    // One, but for frames that keep the one shown: that, the next one waiting
+    // for the window and the one being made.
+    let mut targets: Vec<OutputTarget> = Vec::new();
     loop {
-        let job = {
+        let (job, asked, forgotten) = {
             let mut state = shared.state.lock().unwrap();
             loop {
                 if state.shutdown {
                     return;
                 }
                 if let Some(job) = state.pending.take() {
-                    break Ok(job);
+                    break (Ok(job), state.asked, state.forgotten);
                 }
                 if let Some(warm) = state.warm.take() {
-                    break Err(warm);
+                    break (Err(warm), state.asked, state.forgotten);
                 }
                 state = shared.wake.wait(state).unwrap();
             }
@@ -252,17 +291,34 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
                 state.pending.is_none() && !state.shutdown
             })
         };
-        let rendered = bae_render::effect::with_frame_wanted(wanted, || {
+        let target = {
+            let state = shared.state.lock().unwrap();
+            let done = state.done.as_ref().map(|frame| frame.view.texture());
+            let in_use = |t: &OutputTarget| {
+                let texture = Some(t.view().texture());
+                job.keep_shown && (texture == state.shown.as_ref() || texture == done)
+            };
+            let free = targets.iter().position(|t| !in_use(t));
+            free.map(|i| targets.swap_remove(i))
+        };
+        let render = || {
             engine.render(
                 &stage,
                 &rc,
                 job.resolution,
                 job.display,
                 job.roi,
-                target.take(),
+                target,
                 None,
                 None,
             )
+        };
+        let reading = bae_render::footage::Reading {
+            decoded_only: false,
+            plays: job.plays,
+        };
+        let rendered = bae_render::effect::with_frame_wanted(wanted, || {
+            bae_render::footage::with_reading(reading, render)
         });
         let Ok((out, source, _)) = rendered else {
             continue;
@@ -281,7 +337,7 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
         );
         if let Some(tries) = job.warm {
             // Not shown; the first drag renders into the same target.
-            target = Some(out);
+            targets.push(out);
             if source.is_none() && tries < WARM_TRIES {
                 std::thread::sleep(WARM_RETRY);
                 let mut state = shared.state.lock().unwrap();
@@ -293,6 +349,9 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
             continue;
         }
         let frame = LiveFrame {
+            time: job.comp.time,
+            asked,
+            newest: false,
             rect: out.rect(),
             view: out.view().clone(),
             size: out.size(),
@@ -300,7 +359,7 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
             layer_times: engine.layer_times.take(),
             work: took.elapsed().saturating_sub(prepared),
         };
-        target = Some(out);
+        targets.push(out);
         // The next request starts once the GPU finished this frame: a slow
         // comp shows fewer values, it does not fall behind the pointer.
         if engine.renderer.wait_idle().is_err() {
@@ -309,7 +368,12 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
         if frame.source.is_some() {
             shared.cost.record(job.resolution, started.elapsed());
         }
-        shared.state.lock().unwrap().done = Some(frame);
+        let mut state = shared.state.lock().unwrap();
+        if state.forgotten != forgotten {
+            continue;
+        }
+        state.done = Some(frame);
+        drop(state);
         bae_gpu::warm_up::request_redraw();
     }
 }

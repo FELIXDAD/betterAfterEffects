@@ -130,9 +130,17 @@ struct OpenFile {
     /// The probed source, before any decoder surfaces have been allocated.
     unopened: Mutex<Option<Box<dyn MediaSource>>>,
     /// Deliveries recently requested by different layers of this movie.
-    variants: Mutex<Vec<FrameRequest>>,
+    variants: Mutex<Vec<Asked>>,
     /// After its last frame the first one is shown ([`MediaLibrary::looped`]).
     looped: AtomicBool,
+}
+
+/// A size (and alpha reading) a movie was asked for ([`OpenFile::observe`]).
+struct Asked {
+    request: FrameRequest,
+    at: Instant,
+    /// When the same was asked of another frame before.
+    before: Option<Instant>,
 }
 
 impl OpenFile {
@@ -190,28 +198,46 @@ impl OpenFile {
         if self.info.kind != MediaKind::Movie {
             return;
         }
+        let index = request.index;
+        let same = |v: &Asked| FrameRequest { index, ..v.request } == request;
         let mut variants = self.variants.lock();
-        variants.retain(|r| {
-            r.index.abs_diff(request.index) > READ_AHEAD_FRAMES
-                || FrameRequest {
-                    index: request.index,
-                    ..*r
-                } != request
+        let before = variants.iter().filter(|v| same(v)).filter_map(|v| {
+            if v.request.index == index {
+                v.before
+            } else {
+                Some(v.at)
+            }
         });
+        let asked = Asked {
+            request,
+            at: Instant::now(),
+            before: before.max(),
+        };
+        variants.retain(|v| v.request.index.abs_diff(index) > READ_AHEAD_FRAMES || !same(v));
         // Per-file metadata only. A movie can be shared by many viewers.
         variants.truncate(7);
-        variants.insert(0, request);
+        variants.insert(0, asked);
     }
 
     /// Leave the decoder's native picture available until each nearby layer
     /// can recover its requested size and alpha interpretation from the LRU.
-    /// This gate applies only to speculative advancement, never to a demand.
+    /// This gate applies only to speculative advancement, never to a demand, and
+    /// not for a size nobody asks for any more: a viewer at rest near the first
+    /// frames held up another one that starts to play there.
     fn can_read_past(&self, index: i64, cache: &FrameCache) -> bool {
-        self.variants
-            .lock()
-            .iter()
-            .filter(|r| self.step(r.index, index).unsigned_abs() <= READ_AHEAD_FRAMES)
-            .all(|r| cache.contains(&FrameKey::new(self.id, &FrameRequest { index, ..*r })))
+        let variants = self.variants.lock();
+        // Another size went on to its next frame without it. (Time alone does
+        // not tell: a comp can take longer than that for each frame.)
+        let left = |v: &Asked| {
+            v.at.elapsed() >= RESTED && variants.iter().any(|other| other.before > Some(v.at))
+        };
+        let near = |v: &&Asked| {
+            self.step(v.request.index, index).unsigned_abs() <= READ_AHEAD_FRAMES && !left(v)
+        };
+        variants.iter().filter(near).all(|v| {
+            let request = FrameRequest { index, ..v.request };
+            cache.contains(&FrameKey::new(self.id, &request))
+        })
     }
 }
 
@@ -504,6 +530,7 @@ impl FrameJob {
                 &self.source.options,
                 self.file.clone(),
                 self.request,
+                false,
                 &self.gpu,
             )?;
         }
@@ -1801,7 +1828,25 @@ impl MediaLibrary {
         self.whoever_interrupts(
             path,
             options,
-            || self.shared_frame_at_ahead(path, options, request, time, gpu),
+            || self.shared_frame_at_ahead(path, options, request, time, false, gpu),
+            |source| shown_at(source, request, time, gpu),
+        )
+    }
+
+    /// [`Self::frame_at_ahead`] of a frame that plays, which one frame alone
+    /// does not show: the next ones are decoded from the first one on.
+    pub fn frame_playing(
+        &self,
+        path: &Path,
+        options: &OpenOptions,
+        request: &FrameRequest,
+        time: Time,
+        gpu: &Arc<MediaGpu>,
+    ) -> Result<GpuFrame, MediaError> {
+        self.whoever_interrupts(
+            path,
+            options,
+            || self.shared_frame_at_ahead(path, options, request, time, true, gpu),
             |source| shown_at(source, request, time, gpu),
         )
     }
@@ -1812,6 +1857,7 @@ impl MediaLibrary {
         options: &OpenOptions,
         request: &FrameRequest,
         time: Time,
+        plays: bool,
         gpu: &Arc<MediaGpu>,
     ) -> Result<GpuFrame, MediaError> {
         let file = self.file(path, options)?;
@@ -1825,7 +1871,7 @@ impl MediaLibrary {
         {
             crate::timing::waited(started.elapsed());
         }
-        self.decode_playback(path, options, file, request, gpu)
+        self.decode_playback(path, options, file, request, plays, gpu)
     }
 
     fn decode_playback(
@@ -1834,6 +1880,7 @@ impl MediaLibrary {
         options: &OpenOptions,
         file: Arc<OpenFile>,
         request: FrameRequest,
+        plays: bool,
         gpu: &Arc<MediaGpu>,
     ) -> Result<GpuFrame, MediaError> {
         let index = request.index;
@@ -1869,8 +1916,22 @@ impl MediaLibrary {
         // clock (the decoder reads on through those).
         let forward =
             asked != NOT_ASKED && (1..=READ_AHEAD_SKIP).contains(&file.step(asked, index));
-        if forward
-            && file.info.kind == MediaKind::Movie
+        if forward || plays {
+            self.read_on(session, file, request, gpu);
+        }
+        Ok(frame)
+    }
+
+    /// Decodes the frames after `request` in the background, one job for each
+    /// decoder.
+    fn read_on(
+        &self,
+        session: Arc<Session>,
+        file: Arc<OpenFile>,
+        request: FrameRequest,
+        gpu: &Arc<MediaGpu>,
+    ) {
+        if file.info.kind == MediaKind::Movie
             && !session.reading_ahead.swap(true, Ordering::Relaxed)
         {
             let video = file.info.video.as_ref();
@@ -1887,8 +1948,9 @@ impl MediaLibrary {
             let count = (allowance / bytes).min(READ_AHEAD_FRAMES) as i64;
             if count == 0 {
                 session.reading_ahead.store(false, Ordering::Relaxed);
-                return Ok(frame);
+                return;
             }
+            let index = request.index;
             let (job, cache, gpu) = (session.clone(), self.cache.clone(), gpu.clone());
             let spawned = std::thread::Builder::new()
                 .name("bae-media-read-ahead".into())
@@ -1897,7 +1959,6 @@ impl MediaLibrary {
                 session.reading_ahead.store(false, Ordering::Relaxed);
             }
         }
-        Ok(frame)
     }
 
     /// `path` is footage that loops: from here on, reading ahead goes on with
@@ -1962,6 +2023,27 @@ impl MediaLibrary {
         if spawned.is_err() {
             session.prefetching.store(false, Ordering::Relaxed);
         }
+    }
+
+    /// Whether [`Self::frame_at_ahead`] finds the frame decoded: the caller
+    /// waits neither for a decoder nor for the file.
+    pub fn is_decoded(
+        &self,
+        path: &Path,
+        options: &OpenOptions,
+        request: &FrameRequest,
+        time: Time,
+    ) -> bool {
+        let key = SourceKey {
+            path: path.to_owned(),
+            options: *options,
+        };
+        let Some(file) = self.sources.lock().slots.get(&key).map(|s| s.file.clone()) else {
+            return false;
+        };
+        let index = clamp_index(&file.info, frame_at(&file.info, time));
+        let request = FrameRequest { index, ..*request };
+        self.cache.contains(&FrameKey::new(file.id, &request))
     }
 
     /// Look up the already decoded channel metadata for exactly this source frame.
@@ -2516,6 +2598,110 @@ fn read_ahead(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A movie two viewers show at different sizes.
+    #[cfg(any(target_vendor = "apple", target_os = "windows"))]
+    struct TwoSizes {
+        library: MediaLibrary,
+        path: PathBuf,
+        file: Arc<OpenFile>,
+        gpu: Arc<MediaGpu>,
+    }
+
+    #[cfg(any(target_vendor = "apple", target_os = "windows"))]
+    impl TwoSizes {
+        const FULL: u8 = 1;
+        const SMALL: u8 = 2;
+
+        fn new() -> Option<Self> {
+            let gpu = Arc::new(MediaGpu::new(bae_gpu::testing::shared_context()?));
+            let cache = Arc::new(FrameCache::new(1 << 26));
+            let library = MediaLibrary::new(MediaFormats::builtin(), cache);
+            let path = Path::new(env!("CARGO_MANIFEST_DIR"));
+            let path = path.join("tests/fixtures/h264-192x128.mp4");
+            let file = library.file(&path, &OpenOptions::default()).unwrap();
+            Some(Self {
+                library,
+                path,
+                file,
+                gpu,
+            })
+        }
+
+        /// A second goes by.
+        fn a_second_later(&self) {
+            const SECOND: Duration = Duration::from_secs(1);
+            for v in self.file.variants.lock().iter_mut() {
+                v.at -= SECOND;
+                v.before = v.before.map(|t| t - SECOND);
+            }
+        }
+
+        /// Asks for a frame. Returns the one the decoder read last, once it
+        /// has stopped reading ahead.
+        fn ask(&self, downscale: u8, index: i64, plays: bool) -> i64 {
+            let request = FrameRequest {
+                downscale,
+                ..FrameRequest::new(index)
+            };
+            let time = crate::FrameRate::FPS_29_97.frame_to_time(index);
+            let (library, path, open) = (&self.library, &self.path, OpenOptions::default());
+            match plays {
+                true => library.frame_playing(path, &open, &request, time, &self.gpu),
+                false => library.frame_at_ahead(path, &open, &request, time, &self.gpu),
+            }
+            .unwrap();
+            let sessions = self.file.sessions.lock().clone();
+            assert_eq!(sessions.len(), 1);
+            while sessions[0].reading_ahead.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let _decoder = sessions[0].decoder.lock();
+            sessions[0].decoded.load(Ordering::Relaxed)
+        }
+    }
+
+    /// Two layers show a movie at different sizes in a comp that takes a
+    /// second for each layer: the decoder stays at the frame both need until
+    /// the second one has it.
+    #[cfg(any(target_vendor = "apple", target_os = "windows"))]
+    #[test]
+    fn a_size_asked_for_by_turns_is_waited_for_however_slow_the_frames_are() {
+        let Some(movie) = TwoSizes::new() else { return };
+        for index in 20..26 {
+            for downscale in [TwoSizes::FULL, TwoSizes::SMALL] {
+                movie.a_second_later();
+                let read = movie.ask(downscale, index, false);
+                assert_eq!(read, index, "after 1/{downscale} of frame {index}");
+            }
+        }
+        // The small one is not shown any more: it could still come after the
+        // next frame, but not after two.
+        movie.a_second_later();
+        assert_eq!(movie.ask(TwoSizes::FULL, 26, false), 26);
+        movie.a_second_later();
+        assert!(movie.ask(TwoSizes::FULL, 27, false) > 27);
+    }
+
+    /// A viewer that showed the movie at another size and rests does not hold
+    /// the decoder back for one that plays.
+    #[cfg(any(target_vendor = "apple", target_os = "windows"))]
+    #[test]
+    fn reading_ahead_does_not_wait_for_a_size_nobody_asks_for() {
+        let Some(movie) = TwoSizes::new() else { return };
+        movie.ask(TwoSizes::SMALL, 20, false);
+        movie.ask(TwoSizes::FULL, 20, false);
+        movie.a_second_later();
+        assert!(movie.ask(TwoSizes::FULL, 21, true) > 21);
+    }
+
+    /// A frame that plays is enough to read on: no second one has to follow it.
+    #[cfg(any(target_vendor = "apple", target_os = "windows"))]
+    #[test]
+    fn reading_ahead_starts_with_the_first_frame_that_plays() {
+        let Some(movie) = TwoSizes::new() else { return };
+        assert!(movie.ask(TwoSizes::FULL, 20, true) > 20);
+    }
 
     #[test]
     fn decoder_budget_protects_visible_movies_and_reclaims_inactive_ones() {

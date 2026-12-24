@@ -71,7 +71,7 @@ pub use blur::Shape as BlurShape;
 pub use catalog::{EffectInfo, Form, box_label, category_zh, layer_stage_id};
 pub use categories::color::ocio::embed_color_file;
 pub use categories::controls::is_preset_control;
-pub use categories::simulation::{particle_scene_projection, particle_world_projection};
+pub use categories::simulation::{particle_world_projection, particle_world_scene_projection};
 pub use effects::blur::BLURRINESS_TO_SIGMA;
 pub use effects::color::colorama::{
     output_cycle as colorama_output_cycle, output_cycle_value as colorama_output_cycle_value,
@@ -278,7 +278,7 @@ impl Builtin {
     pub fn effect(&self) -> Arc<dyn Effect> {
         match &self.alias {
             Some(alias) => alias.clone(),
-            None => ink::told(self.plain(), false),
+            None => ink::told(self.plain(), None),
         }
     }
 

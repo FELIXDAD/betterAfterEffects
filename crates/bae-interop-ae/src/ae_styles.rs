@@ -58,7 +58,7 @@ pub(crate) fn retype(f: &Field, a: &mut AttrSpec) {
 /// `attrs`. `None` when `attrs` do not say whether the group is on: an
 /// interchange from before that was carried, whose AE properties stay as
 /// they were (a script export lists every style's, added or not).
-pub(crate) fn take_over(attrs: &mut BTreeMap<String, AttrSpec>) -> Option<TakenOver> {
+pub(crate) fn take_over(attrs: &mut bae_model::AttrMap) -> Option<TakenOver> {
     let root = names::encode_names(&[LAYER_STYLES]);
     let on = attrs.get(&root)?.value.as_ref().and_then(switch)?;
     attrs.remove(&root);
@@ -90,7 +90,7 @@ pub(crate) fn take_over(attrs: &mut BTreeMap<String, AttrSpec>) -> Option<TakenO
     let mut pattern = false;
     let ours: Vec<(String, Vec<Segment>)> = attrs
         .keys()
-        .filter_map(|k| Some((k.clone(), names::decode(k)?)))
+        .filter_map(|k| Some((k.to_string(), names::decode(k)?)))
         .filter(|(_, p)| p.first().is_some_and(|s| s.match_name == LAYER_STYLES))
         .collect();
     for (key, path) in ours {
