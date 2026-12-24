@@ -92,6 +92,8 @@ impl ItemAction {
 
 pub(super) struct RenderLog {
     file: Option<(PathBuf, BufWriter<std::fs::File>)>,
+    /// Why there is none, although one was asked for.
+    pub failed: Option<String>,
     previous: Instant,
 }
 
@@ -125,6 +127,7 @@ impl RenderLog {
     pub fn new(job: &Job) -> Self {
         let mut log = Self {
             file: None,
+            failed: None,
             previous: Instant::now(),
         };
         if job.log != LogMode::Errors {
@@ -149,7 +152,10 @@ impl RenderLog {
                     }
                     log.file = Some((path, out));
                 }
-                Err(e) => tracing::warn!("Could not create render log: {e}"),
+                Err(e) => {
+                    tracing::warn!("Could not create render log: {e}");
+                    log.failed = Some(e.to_string());
+                }
             }
         }
         log

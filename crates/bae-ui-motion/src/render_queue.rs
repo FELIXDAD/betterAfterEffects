@@ -2424,6 +2424,11 @@ pub(crate) fn run_worker(
             break;
         };
         let mut log = RenderLog::new(&job);
+        if let Some(error) = &log.failed {
+            // (The panel shows it; it renders all the same.)
+            let text = tr(crate::why::NO_LOG).replace("{error}", error);
+            queue.lock().error = Some(text);
+        }
         // The error as reported, for the render log when the status words it
         // differently (#302).
         let mut cause = None;
@@ -2591,6 +2596,7 @@ pub(crate) fn create_proxy(cx: &mut PanelContext<'_>, session: &crate::SharedSes
             .or_else(|| s.active_comp.clone())
     };
     let Some(info) = comp.and_then(|c| bae_motion::query::comp_info(cx.stage, &c)) else {
+        crate::why::say(cx, "Create Proxy", crate::why::NO_COMP);
         return;
     };
     let name = sanitize(&info.name);

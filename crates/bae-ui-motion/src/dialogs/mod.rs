@@ -55,6 +55,7 @@ pub use solid_settings::{SolidSettings, SolidSettingsMemory, Units};
 pub use transform_value::{Kind as TransformKind, TransformValue};
 
 use crate::session::SharedSession;
+use crate::why;
 
 /// The dialog that is open.
 #[derive(Clone, Debug)]
@@ -502,6 +503,11 @@ pub(crate) fn interpret_footage(cx: &PanelContext<'_>, session: &SharedSession, 
     let dialogs = shared(cx.resources);
     let mut d = dialogs.lock();
     let mut selected = session.lock().selected_items.clone();
+    let why = if proxy {
+        why::NO_PROXY
+    } else {
+        why::NO_FOOTAGE
+    };
     if proxy {
         // Interpret Footage > Proxy...: the selected items' proxies.
         selected = selected
@@ -509,10 +515,12 @@ pub(crate) fn interpret_footage(cx: &PanelContext<'_>, session: &SharedSession, 
             .filter_map(|item| bae_model::asset::proxy_of(cx.stage, item))
             .collect();
     }
-    if d.open.is_none()
-        && let Some(f) = interpret_footage::InterpretFootage::new(cx.stage, &selected)
-    {
-        d.open = Some(Dialog::InterpretFootage(Box::new(f)));
+    if d.open.is_some() {
+        return;
+    }
+    match interpret_footage::InterpretFootage::new(cx.stage, &selected) {
+        Some(f) => d.open = Some(Dialog::InterpretFootage(Box::new(f))),
+        None => why::say(cx, crate::actions::ids::INTERPRET_FOOTAGE, why),
     }
 }
 

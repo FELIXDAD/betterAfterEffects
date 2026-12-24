@@ -1011,7 +1011,7 @@ impl Workspace {
                 if let bae_ui::settings::Outcome::Ok(prefs) = outcome
                     && let Err(error) = self.prefs.set(prefs)
                 {
-                    tracing::warn!("could not save preferences: {error}");
+                    out.push(bae_ui::panel::settings_not_saved(&error));
                 }
                 bae_ui::settings::apply(&self.prefs.current());
                 ui.ctx().request_repaint();

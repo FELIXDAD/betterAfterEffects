@@ -20,6 +20,7 @@ use crate::render::{self, Affine, View};
 use crate::session::SharedSession;
 use crate::tools::cursor::{self, Hover};
 use crate::tools::{Tool, ViewRequest};
+use crate::why;
 
 mod adaptive;
 pub(crate) mod bar;
@@ -112,7 +113,12 @@ pub(crate) const COPY_FRAME: &str = "motion.viewer.copy_frame_to_clipboard";
 
 /// Put a read-back frame (premultiplied RGBA8) on the system clipboard as an
 /// image, on a thread of its own: the clipboard encodes it (PNG/TIFF).
-fn clipboard_image(image: bae_gpu::transfer::ImageData) {
+fn clipboard_image(image: bae_gpu::transfer::ImageData, actions: Option<bae_ui::Actions>) {
+    let failed = move |error: &dyn std::fmt::Display| {
+        let error = error.to_string();
+        why::tell(actions.as_ref(), COPY_FRAME, why::NOT_ON_CLIPBOARD, &error);
+    };
+    let not_started = failed.clone();
     let (width, height) = (image.width as usize, image.height as usize);
     let mut pixels = Vec::with_capacity(width * height * 4);
     for y in 0..image.height {
@@ -137,11 +143,11 @@ fn clipboard_image(image: bae_gpu::transfer::ImageData) {
             };
             let _alone = bae_platform::clipboard::alone();
             if let Err(e) = arboard::Clipboard::new().and_then(|mut c| c.set_image(image)) {
-                tracing::warn!("Copy Frame to Clipboard: {e}");
+                failed(&e);
             }
         });
     if let Err(e) = copied {
-        tracing::warn!("Copy Frame to Clipboard: {e}");
+        not_started(&e);
     }
 }
 
@@ -1473,9 +1479,13 @@ impl Panel for CompositionViewer {
             match pending.try_finish() {
                 Some(result) => {
                     self.copy_frame = None;
+                    let actions = cx.resources.get::<bae_ui::Actions>();
                     match result {
-                        Ok(image) => clipboard_image(image),
-                        Err(e) => tracing::warn!("Copy Frame to Clipboard: {e}"),
+                        Ok(image) => clipboard_image(image, actions.cloned()),
+                        Err(e) => {
+                            let error = e.to_string();
+                            why::tell(actions, COPY_FRAME, why::NOT_ON_CLIPBOARD, &error);
+                        }
                     }
                 }
                 None => ui.ctx().request_repaint(),
