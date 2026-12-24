@@ -1688,7 +1688,7 @@ fn aep_animator_defaults_and_index_selector_round_trip() {
     let index = |m: &str| bae_interop_ae::names::encode_names(&[m]);
     let mut after = before.clone();
     find(&mut after.prims, "Range").unwrap().spec.attrs.insert(
-        index("ADBE Text Index End"),
+        index("ADBE Text Index End").into(),
         bae_model::AttrSpec::with_value(Value::Float(4.0)),
     );
     let saved =
@@ -1795,6 +1795,25 @@ fn same_attr(a: &bae_model::AttrSpec, b: &bae_model::AttrSpec, roots: (&str, &st
             })
 }
 
+/// `attr` without what After Effects changes when it draws and saves, in its own
+/// files as well: a puppet's meshes, which it works out anew, and the corner
+/// angles of a mask's feather points.
+fn but_aes_own(attr: &bae_model::AttrSpec) -> bae_model::AttrSpec {
+    let mut attr = attr.clone();
+    let keys = attr.keyframes.values_mut().map(|k| &mut k.value);
+    for value in attr.value.iter_mut().chain(keys) {
+        match value {
+            Value::Bytes(b) if b.starts_with(b"fpms") => *value = Value::Int(b.len() as i64),
+            Value::Bezier(path) => {
+                let points = &mut std::sync::Arc::make_mut(path).feather;
+                points.iter_mut().for_each(|f| f.corner_angle = 0.0);
+            }
+            _ => {}
+        }
+    }
+    attr
+}
+
 /// `name` (tests/aep) imported, written as a new `.aep` (`aep::encode`, as
 /// "Save as AE project" writes a project not opened from one) and imported
 /// again: each comp, its layers and their contents come back the same.
@@ -1829,27 +1848,33 @@ fn assert_reads_back_as(name: &str, r: &Run, report: &ImportReport, file: &Path,
     let roots = (report.folder.as_str(), inner.as_str());
     let comp_name = |r: &Run, p: &PrimPath| r.value(p.as_str(), "name");
     let mut errors = vec![];
-    // Footage and solids, by name.
+    // Footage and solids, by name; of several with one name, the most alike.
     assert_eq!(report.assets.len(), again.assets.len(), "{again:#?}");
+    let mut left: Vec<&PrimPath> = again.assets.iter().collect();
     for asset in &report.assets {
-        let Some(other) = again
-            .assets
-            .iter()
-            .find(|c| comp_name(&back, c) == comp_name(r, asset))
-        else {
+        let ours = prims_below_as(r, asset, by_ae);
+        let differs = |other: &PrimPath| {
+            let theirs = prims_below_as(&back, other, by_ae);
+            let mut out = vec![];
+            for (k, a) in &ours[""] {
+                match theirs[""].iter().find(|(n, _)| n == k) {
+                    Some((_, b)) if same_attr(a, b, roots) => {}
+                    b => out.push(format!("{asset} {k}: {a:?} != {b:?}")),
+                }
+            }
+            out
+        };
+        let named = left.iter().enumerate();
+        let named = named.filter(|(_, c)| comp_name(&back, c) == comp_name(r, asset));
+        let best = named
+            .map(|(i, c)| (i, differs(c)))
+            .min_by_key(|(_, e)| e.len());
+        let Some((i, differs)) = best else {
             errors.push(format!("{asset}: not written"));
             continue;
         };
-        let (ours, theirs) = (
-            prims_below_as(r, asset, by_ae),
-            prims_below_as(&back, other, by_ae),
-        );
-        for (k, a) in &ours[""] {
-            match theirs[""].iter().find(|(n, _)| n == k) {
-                Some((_, b)) if same_attr(a, b, roots) => {}
-                b => errors.push(format!("{asset} {k}: {a:?} != {b:?}")),
-            }
-        }
+        left.remove(i);
+        errors.extend(differs);
     }
     for comp in &report.comps {
         let other = again
@@ -1898,6 +1923,8 @@ fn assert_reads_back_as(name: &str, r: &Run, report: &ImportReport, file: &Path,
             for (k, a) in attrs {
                 match t.iter().find(|(n, _)| n == k) {
                     Some((_, b)) if same_attr(a, b, roots) => {}
+                    Some((_, b)) if by_ae && same_attr(&but_aes_own(a), &but_aes_own(b), roots) => {
+                    }
                     Some((_, b))
                         if by_ae && placed(r, a).is_some_and(|p| Some(p) == placed(&back, b)) => {}
                     None if by_ae && at_default(k, a) => {}
@@ -1917,7 +1944,7 @@ fn assert_reads_back_as(name: &str, r: &Run, report: &ImportReport, file: &Path,
 /// Each fixture BAE can write, written as a new `.aep` (as
 /// `assert_fresh_aep_round_trip` writes it) into the folder in
 /// `BAE_NEW_AEP_OUT` as `<fixture>_bae.aep`, for After Effects to open and
-/// save (`tools/ae/aep_check --save-copy`). Without the variable it writes
+/// save (`tools/ae/aep_resave`). Without the variable it writes
 /// nothing.
 #[test]
 fn new_aep_files_for_after_effects_to_save() {
@@ -1953,8 +1980,8 @@ fn new_aep_files_for_after_effects_to_save() {
 }
 
 /// What After Effects saved after opening BAE's own `.aep` of each fixture
-/// (`new_aep_files_for_after_effects_to_save`, then `tools/ae/aep_check
-/// --save-copy <folder>`; the folder in `BAE_AE_SAVED_COPIES`) reads back
+/// (`new_aep_files_for_after_effects_to_save`, then `tools/ae/aep_resave
+/// <folder>`; the folder in `BAE_AE_SAVED_COPIES`) reads back
 /// as the fixture: AE saved the project and kept what BAE wrote. Effects go
 /// by their place (AE names one not renamed in its own language). Without
 /// the variable it checks nothing (the copies are AE's files, kept out of
@@ -2404,7 +2431,18 @@ fn what_cannot_be_written_yet_is_listed_with_its_place() {
     use bae_interop_ae::aep::{NotWritable, Unwritable};
     let not_writable = |name: &str| -> Vec<NotWritable> {
         let mut r = Run::new();
-        import_aep(&mut r, name);
+        let report = import_aep(&mut r, name);
+        // No mesh of AE's nor of BAE's.
+        let first = |of: String| r.stage.children(&PrimPath::new(&of).unwrap())[0].clone();
+        let layer = first(format!("{}/layers", report.comps[0]));
+        let effect = first(format!("{layer}/effects"));
+        let odd = bae_model::Op::SetValue {
+            path: effect,
+            attr: "param:0004".into(),
+            value: Some(Value::Bytes(vec![1, 2, 3])),
+        };
+        let author = r.author.clone();
+        (r.stage.transact(&author, "Mesh", |tx| tx.apply(odd))).unwrap();
         let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
         let defs = ae_defs(&fixture_bytes(name));
         let listed = bae_interop_ae::aep::unwritable(&doc, &defs);
@@ -2433,6 +2471,12 @@ fn what_cannot_be_written_yet_is_listed_with_its_place() {
             }
         )]
     );
+}
+
+/// Mesh Warp's mesh (mesh_warp) comes back from BAE's own `.aep`, as AE had it.
+#[test]
+fn mesh_warps_mesh_round_trips() {
+    assert_fresh_aep_round_trip("mesh_warp");
 }
 
 /// What a comp publishes and the values pre-comp layers give it come back
@@ -2989,9 +3033,10 @@ fn layer_styles_and_unknown_layer_content_are_listed_as_not_writable() {
         if t.spec.prim_type.as_ref().map(|p| p.as_str()) == Some("Layer") {
             let key =
                 bae_interop_ae::names::encode_names(&["ADBE Layer Styles", "dropShadow/enabled"]);
-            t.spec
-                .attrs
-                .insert(key, bae_model::AttrSpec::with_value(Value::Float(1.)));
+            t.spec.attrs.insert(
+                key.into(),
+                bae_model::AttrSpec::with_value(Value::Float(1.)),
+            );
             return Some(t.name.clone());
         }
         t.children.iter_mut().find_map(style)
@@ -3188,7 +3233,8 @@ fn bae_styles(params: &[(u32, Value)]) -> bae_model::PrimTree {
         ..Default::default()
     };
     let mut set = |k: String, v: Value| {
-        spec.attrs.insert(k, bae_model::AttrSpec::with_value(v));
+        spec.attrs
+            .insert(k.into(), bae_model::AttrSpec::with_value(v));
     };
     set("match_name".into(), Value::String(styles::RENDER_ID.into()));
     set("name".into(), Value::String("Layer Styles".into()));
@@ -3273,10 +3319,10 @@ fn layer_styles_and_footage_a_new_aep_cannot_carry_are_listed() {
         "patternFill/enabled",
         "patternFill/opacity",
     ]);
-    layer(4)
-        .spec
-        .attrs
-        .insert(pattern, bae_model::AttrSpec::with_value(Value::Float(50.)));
+    layer(4).spec.attrs.insert(
+        pattern.into(),
+        bae_model::AttrSpec::with_value(Value::Float(50.)),
+    );
     layer(5).children.push(bae_model::PrimTree {
         name: "mystery".into(),
         spec: bae_model::PrimSpec {
@@ -3520,7 +3566,7 @@ fn a_pattern_overlay_is_kept_as_ae_data_and_reported() {
         layer
             .spec
             .attrs
-            .insert(k, bae_model::AttrSpec::with_value(v));
+            .insert(k.into(), bae_model::AttrSpec::with_value(v));
     }
     let dir = tempdir();
     let file = dir.join("t27.aep");
@@ -4827,7 +4873,7 @@ fn puppets_made_in_bae_go_to_ae() {
             puppet(t, &|t| {
                 let mut set = |key: &str, v: Value| {
                     let v = bae_model::AttrSpec::with_value(v);
-                    t.spec.attrs.insert(key.to_owned(), v);
+                    t.spec.attrs.insert(key.to_owned().into(), v);
                 };
                 set("param:0001", Value::Float(engine));
                 set("param:0007", Value::Bytes(vec![]));
@@ -6564,7 +6610,10 @@ fn comments_and_footage_settings_go_both_ways() {
         let rows = rows.iter().map(|(a, b)| (a.to_string(), b.to_string()));
         rows.collect::<std::collections::BTreeMap<_, _>>()
     };
+    // (All of them are a picture that has alpha: it is said, or it would be written as one
+    // without, which AE shows opaque.)
     let theirs = rows(&[
+        ("As_it_is", "alpha_mode straight"),
         ("Ignore", "alpha_mode ignore"),
         (
             "Premultiplied",
@@ -6574,9 +6623,9 @@ fn comments_and_footage_settings_go_both_ways() {
             "Black",
             "alpha_mode premultiplied, premultiply_color [0.00, 0.00, 0.00]",
         ),
-        ("Inverted", "invert_alpha true"),
-        ("Loop_3", "loop 3, ae:comment 三遍"),
-        ("Loop_300", "loop 300"),
+        ("Inverted", "alpha_mode straight, invert_alpha true"),
+        ("Loop_3", "alpha_mode straight, loop 3, ae:comment 三遍"),
+        ("Loop_300", "alpha_mode straight, loop 300"),
         ("Folder", "ae:comment a folder"),
         ("Comp", "ae:comment a comp\nin two lines"),
         ("text", "comment 说明 £ \"x\""),
@@ -6621,13 +6670,17 @@ fn comments_and_footage_settings_go_both_ways() {
         })
         .unwrap();
     let mut expected = theirs;
-    for name in ["Premultiplied", "Inverted", "Camera", "project"] {
+    for name in ["Premultiplied", "Camera", "project"] {
         expected.remove(name);
     }
     expected.extend(rows(&[
         ("As_it_is", "alpha_mode ignore"),
-        ("Loop_300", "loop 257"),
-        ("Loop_3", "linear_light off, loop 3, ae:comment 三遍"),
+        ("Inverted", "alpha_mode straight"),
+        ("Loop_300", "alpha_mode straight, loop 257"),
+        (
+            "Loop_3",
+            "alpha_mode straight, linear_light off, loop 3, ae:comment 三遍",
+        ),
         (
             "Black",
             "alpha_mode premultiplied, premultiply_color [0.00, 0.00, 0.00], linear_light on",
@@ -6921,7 +6974,8 @@ fn what_the_controls_of_levels_and_hue_saturation_show_is_in_their_data() {
                     return;
                 }
                 let mut set = |id: u32, v: f64| {
-                    attrs.insert(param(id), bae_model::AttrSpec::with_value(Value::Float(v)));
+                    let v = bae_model::AttrSpec::with_value(Value::Float(v));
+                    attrs.insert(param(id).into(), v);
                 };
                 set(menu, choice as f64);
                 controls.iter().for_each(|&(id, v)| set(id, v));
@@ -6957,7 +7011,7 @@ fn what_the_controls_of_levels_and_hue_saturation_show_is_in_their_data() {
         each_effect(&mut after.prims, mn, &mut |t| {
             let mut a = bae_model::AttrSpec::with_value(Value::Float(0.5));
             a.expression = Some(bae_model::Expression::new("time"));
-            t.spec.attrs.insert(param(controls[0].0), a);
+            t.spec.attrs.insert(param(controls[0].0).into(), a);
         });
         let defs = ae_defs(&original);
         assert!(!aep::unwritable(&after, &defs).is_empty(), "{mn}");

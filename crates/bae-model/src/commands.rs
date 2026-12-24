@@ -665,7 +665,7 @@ pub fn move_opinions(
     let names: Vec<String> = match attr {
         Some(a) if spec.attrs.contains_key(a) => vec![a.to_owned()],
         Some(_) => Vec::new(),
-        None => spec.attrs.keys().cloned().collect(),
+        None => spec.attrs.keys().map(|n| n.to_string()).collect(),
     };
     for name in names {
         let a = spec.attrs[&name].clone();

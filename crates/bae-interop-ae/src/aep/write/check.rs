@@ -7,6 +7,7 @@ use super::effects::{self, EffectDefs};
 use super::layer_styles::{self, Problem};
 use super::{children, name, string};
 use crate::Interchange;
+use crate::aep::profiles;
 use bae_model::effect::{param_attr, param_id};
 use bae_model::{AttrSpec, EffectDef, PrimTree, Value};
 
@@ -26,9 +27,9 @@ pub enum Unwritable {
     /// A parameter of an effect: of a kind this writer does not know, one
     /// BAE's definition of one of AE's effects lacks, one only BAE has (set
     /// away from its default), data BAE keeps in its own form and does not lay
-    /// out as AE's yet (Mesh Warp's grid, a curve of Lumetri's with points,
-    /// Cryptomatte's and EXtractoR's settings), or data out of AE's range
-    /// (more than 16 curve points).
+    /// out as AE's yet (Liquify's mesh, Cryptomatte's and EXtractoR's
+    /// settings), or data out of AE's range (more than 16 curve points, 32 in
+    /// Lumetri).
     EffectParameter {
         /// The effect's name.
         effect: String,
@@ -198,6 +199,7 @@ pub(super) fn parameters_left_out(
     effect: &PrimTree,
     definition: &Definition<'_>,
 ) -> Result<Vec<u32>, effects::Problem> {
+    let effect = &*effects::as_ae_keeps(effect, definition.def.as_deref());
     let mn = string(effect, "match_name").unwrap_or("");
     if effects::unknown_layout(mn, definition) {
         return Err(effects::Problem::Layout);
@@ -207,7 +209,10 @@ pub(super) fn parameters_left_out(
         .filter(|(k, a)| {
             let p = param_id(k).and_then(|id| def?.param(id));
             crate::aep::shown::animated(mn, &effect.spec, k)
-                || p.is_some_and(|p| effects::own_choice(mn, p, a))
+                || p.is_some_and(|p| {
+                    effects::own_choice(mn, p, a)
+                        && profiles::choice(&effect.spec.attrs, mn, p).is_none()
+                })
                 || no_value_of_aes(mn, def, k, a)
         })
         .filter_map(|(k, _)| param_id(k))

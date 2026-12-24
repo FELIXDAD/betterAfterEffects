@@ -55,22 +55,30 @@ impl LumetriCurve {
 
     /// The same interpolation used for the GPU grading table.
     pub fn samples(self, points: &[[f64; 2]]) -> [f64; 256] {
-        super::curve_samples(&mut points.to_vec(), self.is_hue_axis())
+        let through = match self.is_hue_axis() {
+            true => super::Through::Around,
+            false => super::Through::Along,
+        };
+        super::curve_samples(&mut points.to_vec(), through)
     }
 
     /// Insert a center and two range points into the existing curve.
     /// The sample contains straight, encoded RGB, as shown in the color control.
     pub fn pick(self, rgb: [f64; 3], value: Option<&Value>) -> Value {
-        let [r, g, b] = rgb.map(|v| v.clamp(0., 1.).powf(2.4));
+        // Luma and colourfulness are of the encoded color, hue of its light.
+        let rgb = rgb.map(|v| v.clamp(0., 1.));
+        let luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+        let [r, g, b] = rgb.map(|v| v.powf(2.4));
         let hi = r.max(g).max(b);
         let lo = r.min(g).min(b);
         let delta = hi - lo;
         let x = match self.0 {
-            110 => 0.2126 * r + 0.7152 * g + 0.0722 * b,
+            110 => luma,
             _ if delta == 0. => 0.,
             112 => {
-                let denom = 1. - (hi + lo - 1.).abs();
-                if denom > 1e-6 { delta / denom } else { 0. }
+                // As the shader has it.
+                let (u, v) = (rgb[2] - luma, rgb[0] - luma);
+                (1.0116 * u * u + 0.0603 * u * v + 1.0899 * v * v).sqrt()
             }
             _ => {
                 let sector = if hi == r {

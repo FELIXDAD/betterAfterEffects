@@ -174,8 +174,8 @@ impl Definition {
             implementation: target.implementation.clone(),
             prepare: target.prepare,
             alias: Some(Arc::new(Alias {
+                target: crate::ink::told(target.plain(), Some(&self.def.match_name)),
                 def: self.def,
-                target: crate::ink::told(target.plain(), true),
                 map,
             })),
         }

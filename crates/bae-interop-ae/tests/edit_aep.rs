@@ -331,7 +331,8 @@ impl Project {
         // None of `layers`, `effects` …
         spec.prim_type = view.prim_type().cloned();
         for name in view.attr_names() {
-            spec.attrs.insert(name.to_owned(), view.attr(name)?.clone());
+            spec.attrs
+                .insert(name.to_owned().into(), view.attr(name)?.clone());
         }
         Some(PrimTree {
             name: path.name().to_owned(),
@@ -938,7 +939,7 @@ fn a_new_file_has_all_that_was_read() {
         let doc = aep::with_ids(project.export(), Some((&project.export(), &original)));
         let new = match aep::encode(&doc, &|m: &str| defs.get(m).cloned()) {
             Ok(new) => new,
-            // Mesh Warp's data has no place in a new file; it says so.
+            // Something has no place in a new file; it says so.
             Err(bae_interop_ae::Error::NotWritable(_)) => continue,
             Err(e) => panic!("{name}: {e}"),
         };

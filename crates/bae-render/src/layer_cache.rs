@@ -44,76 +44,74 @@ use crate::graph::{MixCoverage, NodeKind, RenderGraph};
 pub const LAYER_SHARE: f64 = 0.75;
 
 /// Content key of every node of `graph` (by node index), `None` where the
-/// pixels depend on something the key does not cover (a feedback effect's
-/// history, 3D model and lighting passes) and for whatever reads such a node.
+/// pixels depend on something the key does not cover (3D model and lighting
+/// passes) and for whatever reads such a node.
 /// `salt` covers what is the same for the whole graph (working format, bit
 /// depth, blending gamma, request). An effect drawn only where something of it
 /// shows has the key of all of its picture, and so has what reads it: they
 /// show the same ([`image_keys`]).
 pub(crate) fn content_keys(graph: &RenderGraph, salt: u64) -> Vec<Option<u64>> {
-    let tainted = crate::exec::feedback_taint(graph);
     let mut keys: Vec<Option<u64>> = Vec::with_capacity(graph.nodes.len());
     for (index, node) in graph.nodes.iter().enumerate() {
-        let key = (!tainted[index])
-            .then(|| {
-                let mut h = FxHasher::default();
-                salt.hash(&mut h);
-                let id = crate::graph::NodeId(index as u32);
-                graph.uncut.get(&id).unwrap_or(&node.rect).hash(&mut h);
-                node.pixel_scale.to_bits().hash(&mut h);
-                match &node.kind {
-                    // The builder's keys of these cover all they are made of.
-                    NodeKind::Source(_) | NodeKind::Mask(_) => {
-                        (node.kind.name(), node.key).hash(&mut h);
-                    }
-                    NodeKind::Fill(fill) => {
-                        "fill".hash(&mut h);
-                        fill.color.map(f32::to_bits).hash(&mut h);
-                        rect_bits(&fill.rect).hash(&mut h);
-                    }
-                    NodeKind::Effect(_) | NodeKind::Mix(_) => {
-                        // Their own settings, not the builder's key: that one
-                        // has the builder's keys of what they read in it,
-                        // which can change while the pixels stay the same.
-                        match &node.kind {
-                            NodeKind::Effect(e) => ("effect", e.settings).hash(&mut h),
-                            NodeKind::Mix(m) => {
-                                let weight = match m.coverage {
-                                    MixCoverage::Alpha(_) => None,
-                                    MixCoverage::Weight(w) => Some(w.to_bits()),
-                                };
-                                ("mix", weight).hash(&mut h);
-                            }
-                            _ => unreachable!(),
-                        }
-                        let mut complete = true;
-                        let add = |id: crate::graph::NodeId| match keys[id.index()] {
-                            Some(k) => k.hash(&mut h),
-                            None => complete = false,
-                        };
-                        match &node.kind {
-                            NodeKind::Effect(e) => e.for_each_pixel_input(add),
-                            kind => kind.for_each_input(add),
-                        }
-                        if !complete {
-                            return None;
-                        }
-                    }
-                    NodeKind::Composite(c) => {
-                        "composite".hash(&mut h);
-                        c.clamp.hash(&mut h);
-                        for op in &c.ops {
-                            op.hash_draw(|id| keys[id.index()], &mut h)?;
-                        }
-                    }
-                    NodeKind::DepthBlur(_)
-                    | NodeKind::Mesh(_)
-                    | NodeKind::Sky(_)
-                    | NodeKind::ShadowMap(_) => return None,
+        let key = || -> Option<u64> {
+            let mut h = FxHasher::default();
+            salt.hash(&mut h);
+            let id = crate::graph::NodeId(index as u32);
+            graph.uncut.get(&id).unwrap_or(&node.rect).hash(&mut h);
+            node.pixel_scale.to_bits().hash(&mut h);
+            match &node.kind {
+                // The builder's keys of these cover all they are made of.
+                NodeKind::Source(_) | NodeKind::Mask(_) => {
+                    (node.kind.name(), node.key).hash(&mut h);
                 }
-                Some(h.finish())
-            })
-            .flatten();
+                NodeKind::Fill(fill) => {
+                    "fill".hash(&mut h);
+                    fill.color.map(f32::to_bits).hash(&mut h);
+                    rect_bits(&fill.rect).hash(&mut h);
+                }
+                NodeKind::Effect(_) | NodeKind::Mix(_) => {
+                    // Their own settings, not the builder's key: that one
+                    // has the builder's keys of what they read in it,
+                    // which can change while the pixels stay the same.
+                    match &node.kind {
+                        NodeKind::Effect(e) => ("effect", e.settings).hash(&mut h),
+                        NodeKind::Mix(m) => {
+                            let weight = match m.coverage {
+                                MixCoverage::Alpha(_) => None,
+                                MixCoverage::Weight(w) => Some(w.to_bits()),
+                            };
+                            ("mix", weight).hash(&mut h);
+                        }
+                        _ => unreachable!(),
+                    }
+                    let mut complete = true;
+                    let add = |id: crate::graph::NodeId| match keys[id.index()] {
+                        Some(k) => k.hash(&mut h),
+                        None => complete = false,
+                    };
+                    match &node.kind {
+                        NodeKind::Effect(e) => e.for_each_pixel_input(add),
+                        kind => kind.for_each_input(add),
+                    }
+                    if !complete {
+                        return None;
+                    }
+                }
+                NodeKind::Composite(c) => {
+                    "composite".hash(&mut h);
+                    c.clamp.hash(&mut h);
+                    for op in &c.ops {
+                        op.hash_draw(|id| keys[id.index()], &mut h)?;
+                    }
+                }
+                NodeKind::DepthBlur(_)
+                | NodeKind::Mesh(_)
+                | NodeKind::Sky(_)
+                | NodeKind::ShadowMap(_) => return None,
+            }
+            Some(h.finish())
+        };
+        let key = key();
         keys.push(key);
     }
     keys

@@ -43,9 +43,11 @@ mod ffx;
 mod font_records;
 mod footage_colors;
 mod legacy;
+pub(crate) mod lumetri;
 mod paint;
 mod pard;
 mod path_names;
+pub(crate) mod profiles;
 mod puppet;
 mod settings;
 mod shown;
@@ -334,7 +336,7 @@ fn unlinked(tdbs: &Chunk<'_>) -> bool {
 
 fn set(spec: &mut PrimSpec, attr: &str, value: Value) {
     spec.attrs
-        .insert(attr.to_owned(), AttrSpec::with_value(value));
+        .insert(attr.to_owned().into(), AttrSpec::with_value(value));
 }
 
 fn container(name: &str, children: Vec<PrimTree>) -> PrimTree {
@@ -410,13 +412,15 @@ struct Footage {
 
 /// `sspc` 73 (0 straight, 1 premultiplied, 2 ignored, 3 a file without
 /// alpha) and 70 (the color it was multiplied with), when they are not as AE
-/// has them for a file named `file` at first.
+/// has them for a file named `file` without looking at it.
 fn alpha_mode(sspc: &Fields<'_>, file: &str) -> Option<(&'static str, [f64; 3])> {
     let mode = sspc.u8(73)?;
     let color = [70, 71, 72].map(|at| f64::from(sspc.u8(at).unwrap_or(0)) / 255.0);
     let usual = write::premultiplied(file);
     match mode {
-        0 if usual => Some(("straight", color)),
+        // (Said, for a file that may have none: it has alpha, and keeps it when it is
+        // written again.)
+        0 if usual || write::may_be_opaque(file) => Some(("straight", color)),
         1 if !usual || color != [0.0; 3] => Some(("premultiplied", color)),
         2 => Some(("ignore", color)),
         _ => None,
@@ -1546,7 +1550,7 @@ impl<'a> Reader<'a> {
                 }
                 "ADBE Time Remapping" if c.is_list(b"tdbs") => {
                     if remap_on && let Some(a) = cx.plain(&mn, c, report) {
-                        s.attrs.insert(names::encode_names(&[&mn]), a);
+                        s.attrs.insert(names::encode_names(&[&mn]).into(), a);
                     }
                 }
                 LAYER_STYLES if c.is_list(b"tdgp") => cx.layer_styles(c, s, report),
@@ -1594,7 +1598,7 @@ impl<'a> Reader<'a> {
             stored.unwrap_or_else(|| {
                 let zoom = comp.default_zoom();
                 s.attrs
-                    .insert(key, AttrSpec::with_value(Value::Float(zoom)));
+                    .insert(key.into(), AttrSpec::with_value(Value::Float(zoom)));
                 zoom
             })
         });
@@ -1607,7 +1611,7 @@ impl<'a> Reader<'a> {
             ] {
                 let key = names::encode_names(&["ADBE Camera Options Group", mn]);
                 s.attrs
-                    .entry(key)
+                    .entry(key.into())
                     .or_insert_with(|| AttrSpec::with_value(Value::Float(v)));
             }
         }
@@ -1646,7 +1650,7 @@ impl<'a> Reader<'a> {
                 }
             };
             if let Some(a) = attr {
-                s.attrs.insert(key, a);
+                s.attrs.insert(key.into(), a);
             }
         }
         if separated {
@@ -1666,7 +1670,7 @@ impl<'a> Reader<'a> {
             };
             let combined = Value::Vec3([part(0), part(1), part(2)]);
             s.attrs.insert(
-                names::encode_names(&["ADBE Transform Group", "ADBE Position"]),
+                names::encode_names(&["ADBE Transform Group", "ADBE Position"]).into(),
                 AttrSpec::with_value(combined),
             );
         }
@@ -1941,7 +1945,7 @@ impl PropContext<'_> {
                 );
             }
             if let Some(a) = self.plain(mn, c, report) {
-                spec.attrs.insert(names::encode_names(&at), a);
+                spec.attrs.insert(names::encode_names(&at).into(), a);
             }
         } else if c.is_list(b"tdgp") {
             self.group(c, &at, spec, report);
@@ -1969,7 +1973,7 @@ fn read_text(
             "ADBE Text Document" if c.is_list(b"btds") => {
                 if let Some(a) = source_text(c, clock, layer, path, report) {
                     let key = names::encode_names(&["ADBE Text Properties", &mn]);
-                    spec.attrs.insert(key, a);
+                    spec.attrs.insert(key.into(), a);
                 }
             }
             "ADBE Text Path Options" if c.is_list(b"tdgp") => {
@@ -1981,7 +1985,7 @@ fn read_text(
                             .then(|| cx.plain(&m, p, report))
                             .flatten()
                         {
-                            spec.attrs.insert(key, a);
+                            spec.attrs.insert(key.into(), a);
                         }
                         continue;
                     }
@@ -1999,7 +2003,7 @@ fn read_text(
                     match mask {
                         Some(m) => {
                             spec.attrs
-                                .insert(key, AttrSpec::with_value(Value::PrimRef(m)));
+                                .insert(key.into(), AttrSpec::with_value(Value::PrimRef(m)));
                         }
                         None => unsupported(report, path, Some(&m), NOT_READ_YET),
                     }
@@ -2610,7 +2614,7 @@ impl Reader<'_> {
             };
             match value {
                 Some(a) => {
-                    spec.attrs.insert(attr, a);
+                    spec.attrs.insert(attr.into(), a);
                 }
                 None => unsupported(report, cx.path, Some(&ctrl.name), NOT_READ_YET),
             }
@@ -2798,14 +2802,14 @@ fn shape_item(
                 }
                 let a = shape_property(p, (1.0, 1.0), cx.clock, cx.layer, &path, &m, report);
                 if let Some(a) = a {
-                    spec.attrs.insert(names::encode_names(&[&m]), a);
+                    spec.attrs.insert(names::encode_names(&[&m]).into(), a);
                 }
             }
             "ADBE Vector Grad Colors" if p.is_list(b"GCst") => {
                 if let Some((a, stops, opacity)) =
                     gradient_colors(p, cx.clock, cx.layer, &path, report)
                 {
-                    spec.attrs.insert(names::encode_names(&[&m]), a);
+                    spec.attrs.insert(names::encode_names(&[&m]).into(), a);
                     set(
                         &mut spec,
                         crate::export::GRAD_STOPS,
@@ -2829,7 +2833,7 @@ fn shape_item(
                     );
                 }
                 if let Some(a) = at.plain(&m, p, report) {
-                    spec.attrs.insert(names::encode_names(&[&m]), a);
+                    spec.attrs.insert(names::encode_names(&[&m]).into(), a);
                 }
             }
             // Dashes and gaps not added are hidden, whatever they hold.
@@ -3004,7 +3008,7 @@ fn mask_properties(
             }
         };
         if let Some(a) = attr {
-            spec.attrs.insert(key, a);
+            spec.attrs.insert(key.into(), a);
         }
     }
 }
@@ -3458,6 +3462,11 @@ impl Effects<'_> {
         }
         self.fill_unset(match_name, &written, &mut spec);
         shown::show(match_name, &mut spec);
+        if match_name == lumetri::EFFECT {
+            lumetri::read(&mut spec, &mut |param| {
+                unsupported(report, &path, Some(param), NOT_READ_YET);
+            });
+        }
         let mut children = Vec::new();
         let own = |effect: &str, mn: &str| {
             group
@@ -3515,7 +3524,7 @@ impl Effects<'_> {
                         .collect();
                     match self.keyed_custom(mn, tdbs, &blocks, path, report) {
                         Some((key, attr)) => {
-                            spec.attrs.insert(key, attr);
+                            spec.attrs.insert(key.into(), attr);
                         }
                         None => {
                             if let Some(data) = blocks.first() {
@@ -3617,7 +3626,10 @@ impl Effects<'_> {
                 }
             }
             "ADBE MESH WARP-0004" => match mesh_warp::grid(data) {
-                Some(grid) => set(spec, "param:0004", Value::Bytes(grid)),
+                Some(grid) => {
+                    set(spec, "param:0004", Value::Bytes(grid));
+                    set(spec, mesh_warp::AS_READ, Value::Bytes(data.to_vec()));
+                }
                 None => unsupported(report, path, Some(mn), NOT_READ_YET),
             },
             "ADBE CurvesCustom-0001" => match curve_points(data) {
@@ -3739,7 +3751,7 @@ impl Effects<'_> {
             }
         };
         if let Some(a) = attr {
-            spec.attrs.insert(key, a);
+            spec.attrs.insert(key.into(), a);
         }
     }
 
@@ -3783,7 +3795,7 @@ impl Effects<'_> {
                     .and_then(|(_, m)| reference(format!("{}/masks/{m}", self.layer_path))),
             };
             if let Some(value) = value {
-                spec.attrs.insert(key, AttrSpec::with_value(value));
+                spec.attrs.insert(key.into(), AttrSpec::with_value(value));
             }
         }
     }
@@ -3830,7 +3842,7 @@ impl Effects<'_> {
             match mask {
                 Some(mask) if !spec.attrs.contains_key(bae_model::effect::MASK_ATTR) => {
                     spec.attrs.insert(
-                        bae_model::effect::MASK_ATTR.to_owned(),
+                        bae_model::effect::MASK_ATTR.to_owned().into(),
                         AttrSpec::with_value(Value::PrimRef(mask)),
                     );
                 }
@@ -3867,7 +3879,7 @@ impl Effects<'_> {
             {
                 let a = raw_prop(c).into_attr(&mn, [1.0; 3], self.clock, self.layer, report, path);
                 if let Some(a) = a {
-                    spec.attrs.insert(compositing_attr(&mn), a);
+                    spec.attrs.insert(compositing_attr(&mn).into(), a);
                 }
             } else if c.is_list(b"tdgp") && mn == "ADBE Effect Mask Parade" {
                 self.effect_masks(c, spec, path, report);

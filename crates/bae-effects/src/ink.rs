@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use glam::DVec2;
 
-use bae_model::{EffectDef, PrimPath, Time};
+use bae_model::{EffectDef, Time};
 use bae_render::effect::{Colors, LayerDependency, MaskSelect, Range, Transparency};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError};
 
@@ -112,6 +112,8 @@ const FROM_INK: &[&str] = &[
     // Utility
     "ADBE Apply Color LUT2",
     "ADBE Cineon Converter2",
+    "ADBE Compander",
+    "ADBE HDR ToneMap",
     "CC Overbrights",
 ];
 
@@ -499,10 +501,47 @@ const GENTLE: &[&str] = &[
     "CC Composite",
 ];
 
-/// `effect` with what the lists above say of it, where they do. `obsolete`: it
-/// draws for one of AE's obsolete effects, none of which runs on the GPU.
-pub(crate) fn told(effect: Arc<dyn Effect>, obsolete: bool) -> Arc<dyn Effect> {
+/// Effects that draw beyond the box of a layer's masks
+/// ([`Effect::draws_beyond_masks`]): in AE 26.2.1 each made the same picture of a masked
+/// layer as of a comp with that layer in it. (Others need not: CC Kaleida, CC HexTile, CC
+/// Light Rays, CC Griddler, CC Star Burst and Fractal stay within it, as they do here.)
+const BEYOND_MASKS: &[&str] = &[
+    "ADBE Brush Strokes",
+    "ADBE Camera Lens Blur",
+    "ADBE Checkerboard",
+    "ADBE Circle",
+    "ADBE Eyedropper Fill",
+    "ADBE Grid",
+    "ADBE KeyCleaner",
+    "ADBE Lightning",
+    "ADBE Lightning 2",
+    "ADBE Magnify",
+    "ADBE Mosaic",
+    "ADBE Radial Blur",
+    "ADBE Radial Shadow",
+    "ADBE Solid Composite",
+    "ADBE Turbulent Displace",
+    "CC Bend It",
+    "CC Cylinder",
+    "CC Light Burst 2.5",
+    "CC PS Classic",
+    "CC PS LE Classic",
+    "CC Particle World",
+    "CC Power Pin",
+    "CC Radial Fast Blur",
+    "CC Rain",
+    "CC Scatterize",
+    "CC Snow",
+    "CC Split",
+    "CC Split 2",
+    "CC Vector Blur",
+];
+
+/// `effect` with what the lists above say of it, where they do. `draws_for`: the
+/// one of AE's obsolete effects it draws for, none of which runs on the GPU.
+pub(crate) fn told(effect: Arc<dyn Effect>, draws_for: Option<&str>) -> Arc<dyn Effect> {
     let name = effect.def().match_name.as_str();
+    let obsolete = draws_for.is_some();
     let ink = FROM_INK.contains(&name);
     let colors = match name {
         _ if ALPHA_ONLY.contains(&name) => Some(Colors::Kept),
@@ -517,16 +556,20 @@ pub(crate) fn told(effect: Arc<dyn Effect>, obsolete: bool) -> Arc<dyn Effect> {
     };
     let parts = !obsolete && !NOT_IN_PARTS.contains(&name);
     let gentle = GENTLE.contains(&name);
-    if !ink && !parts && !gentle && range == Range::default() && colors == Some(Colors::Lost) {
+    let beyond = BEYOND_MASKS.contains(&draws_for.unwrap_or(name));
+    let nothing = range == Range::default() && colors == Some(Colors::Lost);
+    if !ink && !parts && !gentle && !beyond && nothing {
         return effect;
     }
-    Arc::new(Told(effect, ink, colors, range, parts, gentle))
+    Arc::new(Told(effect, ink, colors, range, parts, gentle, beyond))
 }
 
 /// An effect, whether it is one of [`FROM_INK`], what it does to the colours
 /// under transparent pixels (`None`: its controls tell), what [`RANGES`]
-/// says, whether it is none of [`NOT_IN_PARTS`], and whether one of [`GENTLE`].
-struct Told(Arc<dyn Effect>, bool, Option<Colors>, Range, bool, bool);
+/// says, whether it is none of [`NOT_IN_PARTS`], one of [`GENTLE`], and one of
+/// [`BEYOND_MASKS`].
+#[rustfmt::skip]
+struct Told(Arc<dyn Effect>, bool, Option<Colors>, Range, bool, bool, bool);
 
 impl Effect for Told {
     fn range(&self) -> Range {
@@ -539,6 +582,10 @@ impl Effect for Told {
 
     fn is_gentle(&self) -> bool {
         self.5
+    }
+
+    fn draws_beyond_masks(&self) -> bool {
+        self.6
     }
 
     fn ink_output(&self, params: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
@@ -590,6 +637,22 @@ impl Effect for Told {
         self.0.resolve_alias_by_keys(instance, keys)
     }
 
+    fn stand_in(&self, plugin: &EffectDef) -> Option<Arc<dyn Effect>> {
+        self.0.stand_in(plugin)
+    }
+
+    fn listens(&self) -> bool {
+        self.0.listens()
+    }
+
+    fn gets_only_ink(&self) -> bool {
+        self.0.gets_only_ink()
+    }
+
+    fn beyond_seen(&self) -> f64 {
+        self.0.beyond_seen()
+    }
+
     fn variant(&self) -> u64 {
         self.0.variant()
     }
@@ -631,10 +694,6 @@ impl Effect for Told {
     fn integrated_parameters(&self) -> &'static [u32] {
         self.0.integrated_parameters()
     }
-    fn feedback_source(&self, p: &EffectParams<'_>, stack: &[RenderEffect]) -> Option<PrimPath> {
-        self.0.feedback_source(p, stack)
-    }
-
     fn full_surface(&self) -> bool {
         self.0.full_surface()
     }
@@ -704,5 +763,34 @@ impl Effect for Told {
             return crate::common::stored(ctx, &out, params.store());
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    /// The methods between `from` and the end of that block of a source file.
+    fn methods(source: &str, from: &str) -> BTreeSet<String> {
+        let block = source.lines().skip_while(|l| !l.starts_with(from));
+        let block = block.take_while(|l| *l != "}");
+        let names = block.filter_map(|l| l.strip_prefix("    fn "));
+        let end = |l: &str| l.find(['(', '<']).unwrap();
+        names.map(|l| l[..end(l)].to_owned()).collect()
+    }
+
+    /// A method of [`super::Effect`] that `Told` leaves out answers with the trait's default,
+    /// whatever the effect inside says, and nothing tells: CC Particle World no longer drew
+    /// in its plug-in's place that way.
+    #[test]
+    fn what_wraps_an_effect_passes_every_method_on() {
+        let all = methods(
+            include_str!("../../bae-render/src/effect.rs"),
+            "pub trait Effect:",
+        );
+        assert!(all.len() > 30 && all.contains("render"), "{all:?}");
+        let told = methods(include_str!("ink.rs"), "impl Effect for Told");
+        let left_out: Vec<_> = all.difference(&told).collect();
+        assert!(left_out.is_empty(), "not passed on: {left_out:?}");
     }
 }

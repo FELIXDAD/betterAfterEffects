@@ -248,7 +248,7 @@ pub fn plan_import(
             .attrs
             .iter()
             .filter(|(k, _)| crate::aep::is_kept(k));
-        definitions.extend(kept.filter_map(|(k, a)| Some((k.clone(), a.value.clone()?))));
+        definitions.extend(kept.filter_map(|(k, a)| Some((k.to_string(), a.value.clone()?))));
     }
     ctx.report.sort();
     Ok(ImportPlan {
@@ -390,7 +390,7 @@ fn folder_ref(t: &PrimTree) -> Option<PrimPath> {
     ["folder", "ae:parentFolder"].iter().find_map(|a| {
         t.spec
             .attrs
-            .get(*a)
+            .get(a)
             .and_then(|s| s.value.as_ref())
             .and_then(Value::as_prim_ref)
             .cloned()
@@ -399,7 +399,7 @@ fn folder_ref(t: &PrimTree) -> Option<PrimPath> {
 
 fn set(spec: &mut PrimSpec, attr: &str, value: Value) {
     spec.attrs
-        .insert(attr.to_owned(), AttrSpec::with_value(value));
+        .insert(attr.to_owned().into(), AttrSpec::with_value(value));
 }
 
 /// A valid prim name from `name` (the exporter's rules: letters, digits,
@@ -676,7 +676,7 @@ impl Importer<'_> {
         crumbs: &[String],
         clock: Option<&LayerClock>,
     ) {
-        let attrs = std::mem::take(&mut spec.attrs);
+        let mut attrs = std::mem::take(&mut spec.attrs);
         let prim_type = PrimType::new(ty.to_owned());
         let effect = (ty == "Effect")
             .then(|| {
@@ -688,6 +688,16 @@ impl Importer<'_> {
             })
             .flatten();
         let def = effect.as_ref().and_then(|m| self.effect_def_of(m, &attrs));
+        if let Some((m, def)) = effect.as_ref().zip(def.as_ref()) {
+            for profile in crate::aep::profiles::show(m, &mut attrs, def) {
+                self.report.add(
+                    EntryKind::Property,
+                    crumbs,
+                    &format!("{} ▸ {profile}", def.name),
+                    "color profile BAE does not have: the project's working space is used",
+                );
+            }
+        }
         if let Some(m) = &effect {
             self.report.counts.effects += 1;
             if def.is_none() && bae_model::effect::left_out(m).is_none() {
@@ -728,13 +738,13 @@ impl Importer<'_> {
                     .map(str::to_owned)
             })
             .flatten();
-        let mut out: BTreeMap<String, AttrSpec> = BTreeMap::new();
+        let mut out = bae_model::AttrMap::new();
         for (name, mut a) in attrs {
             if let Some(f) = style
                 && name == "target_attr"
             {
                 let attr = Value::String(bae_model::effect::param_attr(f.id));
-                out.insert(name, AttrSpec::with_value(attr));
+                out.insert(name.clone(), AttrSpec::with_value(attr));
                 continue;
             }
             // A published property's attribute: BAE's name for it.
@@ -751,7 +761,7 @@ impl Importer<'_> {
                     target_def.as_ref(),
                     crumbs,
                 );
-                out.insert(name, AttrSpec::with_value(Value::String(bae)));
+                out.insert(name.clone(), AttrSpec::with_value(Value::String(bae)));
                 continue;
             }
             // References follow the items.
@@ -782,17 +792,18 @@ impl Importer<'_> {
             {
                 if let Some(f) = crate::ae_styles::field_of(&ae) {
                     crate::ae_styles::retype(f, &mut a);
-                    out.insert(name, a);
+                    out.insert(name.clone(), a);
                     continue;
                 }
                 let target_type = PrimType::new(target_ty.clone());
                 let (_, a) =
                     self.map_attr(ae, a, &target_ty, &target_type, target_def.as_ref(), crumbs);
-                out.insert(name, a);
+                out.insert(name.clone(), a);
                 continue;
             }
-            let (name, a) = self.map_attr(name, a, ty, &prim_type, def.as_ref(), crumbs);
-            out.insert(name, a);
+            let (name, a) =
+                self.map_attr(name.to_string(), a, ty, &prim_type, def.as_ref(), crumbs);
+            out.insert(name.into(), a);
         }
         // AE keeps a camera's or light's Point of Interest where other layers
         // keep the anchor point.
@@ -814,6 +825,18 @@ impl Importer<'_> {
         }
         if ty == "ShapeOperator" {
             mapping::shape_operator(&mut out);
+        }
+        if effect.as_deref() == Some(crate::aep::lumetri::EFFECT)
+            && let Some(def) = &def
+        {
+            for lut in crate::aep::lumetri::choose_luts(&mut out, def) {
+                self.report.add(
+                    EntryKind::Property,
+                    crumbs,
+                    &format!("{} ▸ {lut}", def.name),
+                    "BAE does not come with this LUT: load its file in the effect to see it (kept for AE)",
+                );
+            }
         }
         if ty == "TextSelector" {
             if let Some(kind) = mapping::selector_type(&out) {
@@ -843,7 +866,7 @@ impl Importer<'_> {
     /// definition, from the file.
     fn essential_target(
         &mut self,
-        attrs: &BTreeMap<String, AttrSpec>,
+        attrs: &bae_model::AttrMap,
     ) -> Option<(String, Option<EffectDef>)> {
         let Some(Value::PrimRef(target)) = attrs.get("target").and_then(|a| a.value.as_ref())
         else {
@@ -966,11 +989,7 @@ impl Importer<'_> {
 
     /// An effect instance's definition: BAE's, else the one it carries (a
     /// pseudo effect's, from the file).
-    fn effect_def_of(
-        &mut self,
-        match_name: &str,
-        attrs: &BTreeMap<String, AttrSpec>,
-    ) -> Option<EffectDef> {
+    fn effect_def_of(&mut self, match_name: &str, attrs: &bae_model::AttrMap) -> Option<EffectDef> {
         self.effect_def(match_name).or_else(|| {
             let def = carried_definition(attrs).filter(|d| d.match_name == match_name)?;
             self.def_cache
@@ -1092,7 +1111,7 @@ impl Importer<'_> {
     fn project_settings(&mut self, project: &PrimTree, stage: &Stage) {
         if self.open {
             for attr in COMPARED_SETTINGS.iter().chain(&["time_display"]) {
-                if let Some(theirs) = project.spec.attrs.get(*attr).and_then(|s| s.value.as_ref()) {
+                if let Some(theirs) = project.spec.attrs.get(attr).and_then(|s| s.value.as_ref()) {
                     self.settings.push(((*attr).to_owned(), theirs.clone()));
                 }
             }
@@ -1102,7 +1121,7 @@ impl Importer<'_> {
                     .clone()
                     .filter(|_| crate::aep::is_kept_setting(attr))
                 {
-                    self.settings.push((attr.clone(), theirs));
+                    self.settings.push((attr.to_string(), theirs));
                 }
             }
             return;
@@ -1326,7 +1345,7 @@ pub fn param_value(kind: &ParamKind, v: &Value) -> Option<Value> {
 
 /// The definition an effect instance carries (`definition`: a pseudo
 /// effect's, as JSON).
-pub fn carried_definition(attrs: &BTreeMap<String, AttrSpec>) -> Option<EffectDef> {
+pub fn carried_definition(attrs: &bae_model::AttrMap) -> Option<EffectDef> {
     let json = attrs
         .get(bae_model::effect::DEFINITION_ATTR)?
         .value
