@@ -155,7 +155,19 @@ Besides the AE look there are BAE, VS Code, Codex, Claude Code, Dracula and Nord
 </tr>
 </table>
 
-<!-- Speed comparison with AE: add it here once the official benchmark is out. -->
+### How fast it renders
+
+Seconds to render every frame of the same project on the same Mac mini M6 (0.2.3 against AE 26.2.1, median of three rounds):
+
+| Scene | AE | BAE |
+|---|---:|---:|
+| 4K footage with color correction, 60 frames | 6.1 | 0.87 |
+| 4K picture with blur and drop shadow, 48 frames | 6.4 | 0.66 |
+| 100 layers with blending modes, 90 frames | 16.2 | 3.4 |
+| 24 3D layers with lights, 150 frames | 10.2 | 1.4 |
+| Sapphire S_Glow (the same plug-in in both), 120 frames | 8.8 | 2.1 |
+
+All eight scenes, how they were measured and what was not compared: [performance](docs/performance.md) (in Chinese).
 
 ### And also
 

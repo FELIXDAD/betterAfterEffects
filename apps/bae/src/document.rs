@@ -1832,6 +1832,7 @@ impl Document {
                 selection,
                 line,
                 branches: Some(&queue),
+                saves: None,
                 read_only,
             }),
         });
@@ -2722,6 +2723,16 @@ impl Document {
     /// written anew, keyframes that are not in it.
     pub fn take_save_notes(&mut self) -> Vec<String> {
         std::mem::take(&mut self.save_notes)
+    }
+
+    /// Has `note` told with them.
+    pub fn add_save_note(&mut self, note: String) {
+        self.save_notes.push(note);
+    }
+
+    /// What [`Self::take_save_notes`] will give.
+    pub fn save_notes(&self) -> &[String] {
+        &self.save_notes
     }
 
     /// What to tell the user about sharing since the last call.

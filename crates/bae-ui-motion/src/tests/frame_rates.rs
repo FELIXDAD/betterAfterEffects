@@ -51,9 +51,9 @@ pub(super) fn movie(path: &Path, rate: FrameRate) {
 pub(super) struct Scene {
     pub(super) h: Harness,
     pub(super) asset: PrimPath,
-    registry: Arc<ViewportTextureRegistry>,
+    pub(super) registry: Arc<ViewportTextureRegistry>,
     worker: PlaybackPreview,
-    gpu: Arc<bae_gpu::GpuContext>,
+    pub(super) gpu: Arc<bae_gpu::GpuContext>,
     /// The grey each footage frame comes out as.
     greys: Vec<i64>,
 }
@@ -158,6 +158,11 @@ impl Scene {
     /// The footage frame `comp` shows at its `frame`, by its grey.
     pub(super) fn shown(&mut self, comp: &PrimPath, rate: FrameRate, frame: i64) -> i64 {
         let value = self.grey_at(comp, rate, frame);
+        self.frame_of(value)
+    }
+
+    /// The footage frame that comes out as `value`.
+    pub(super) fn frame_of(&self, value: i64) -> i64 {
         let greys = self.greys.iter().map(|grey| (grey - value).abs());
         let (n, off) = greys.enumerate().min_by_key(|(_, off)| *off).unwrap();
         assert!(
@@ -196,8 +201,12 @@ impl Scene {
             patience.check(self.worker.debug_state(), format_args!("frame {frame}"));
             std::thread::sleep(Duration::from_millis(1));
         }
-        let texture = self.worker.shown_texture().unwrap().texture;
-        let image = bae_gpu::transfer::read_texture(&self.gpu, &texture).unwrap();
+        self.grey(&self.worker.shown_texture().unwrap().texture)
+    }
+
+    /// The grey in the middle of `texture`.
+    pub(super) fn grey(&self, texture: &bae_gpu::wgpu::Texture) -> i64 {
+        let image = bae_gpu::transfer::read_texture(&self.gpu, texture).unwrap();
         let bpp = (image.bytes_per_row / image.width) as usize;
         let at = (H / 2 * image.bytes_per_row) as usize + (W / 2) as usize * bpp;
         i64::from(image.data[at])

@@ -7,7 +7,7 @@ use bae_ui::{
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 const APPLY: &str = "motion.file.jsx_application";
@@ -29,12 +29,14 @@ enum Phase {
 pub struct Requests(Arc<Mutex<BTreeMap<u64, Phase>>>);
 
 impl Requests {
-    pub fn take_save(&self, id: u64) -> Option<Option<PathBuf>> {
+    /// The save the script of window `id` waits for.
+    pub fn take_save(&self, id: u64) -> Option<super::ScriptSave> {
         let mut map = self.0.lock().unwrap();
         if matches!(map.get(&id), Some(Phase::Save(_)))
             && let Some(Phase::Save(path)) = map.insert(id, Phase::Issued)
         {
-            return Some(path);
+            let to = super::SaveFor::Window(id, self.clone());
+            return Some(super::ScriptSave { path, to });
         }
         None
     }
@@ -222,16 +224,7 @@ impl Actions {
                 Ok(Some(Value::Null))
             }
             Some("save") => {
-                let path = args["path"]
-                    .as_str()
-                    .map(|s| self.desktop.output(Path::new(s)));
-                if let Some(p) = &path
-                    && !p.extension().and_then(|x| x.to_str()).is_some_and(|s| {
-                        s.eq_ignore_ascii_case("bae") || s.eq_ignore_ascii_case("baez")
-                    })
-                {
-                    return Err("save a BAE project with a .bae or .baez extension".into());
-                }
+                let path = self.desktop.save_target(args)?;
                 self.reqs.0.lock().unwrap().insert(w.id, Phase::Save(path));
                 cx.invoke_with(bae_ui::action::ids::SAVE, json!({"script_window":w.id}));
                 Ok(None)

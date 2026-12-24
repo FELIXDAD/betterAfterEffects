@@ -226,7 +226,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Corner Pin | `ADBE Corner Pin` | Rust | 有对照 4 组，最大差 8 / 平均差 0.29（有偏差） |
 | Detail-preserving Upscale | `ADBE Upscale` | Rust | 有实现，没对照 |
 | Displacement Map | `ADBE Displacement Map` | Rust | 有对照 6 组，最大差 0 / 平均差 0.00（一致） |
-| Liquify | `ADBE LIQUIFY` | Rust | 有实现，没对照 |
+| Liquify | `ADBE LIQUIFY` | Rust | “视图网格”和 aerender 的 30 帧比过，线的位置、粗细一样（aerender 一律画成灰色，BAE 按选的颜色）；推、捏这些笔刷没对照 |
 | Magnify | `ADBE Magnify` | Rust | 有对照 6 组，最大差 7 / 平均差 0.20（一致）。12-23 照 AE 26.2.1 实测改：羽化向边的里外各铺开同样多；“正常”模式下镜片里透明的地方露出原图 |
 | Mesh Warp | `ADBE MESH WARP` | Rust | 有实现，没对照 |
 | Mirror | `ADBE Mirror` | Rust | 有对照 5 组，最大差 2 / 平均差 0.06（一致） |
@@ -470,7 +470,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC Scale Wipe | `CC Scale Wipe` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.85，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.85，0.0%。1080p 每帧约 1 毫秒，插件约 4 毫秒 |
 | CC Twister | `CC Twister` | Rust | 有对照 30 组：平均差 ≤ 0.2，差得多的只有转到侧面的那一行 |
 | CC WarpoMatic | `CC WarpoMatic` | Rust | 149 组参数，平均差 ≤ 0.3；两个图层大小不同时按 AE 拉伸 |
-| Card Wipe | `APC CardWipeCam` | Rust | 照 AE 26.2.1 重写（12-23）：98 组平均差 1.4 以内，差在卡片边缘的一两像素上；随机时间、随机植入和抖动的随机数还是 BAE 自己的；抖动的幅度和快慢照 AE 实测改（每张卡片各自随机） |
+| Card Wipe | `APC CardWipeCam` | Rust | 照 AE 26.2.1 重写（12-23）：98 组平均差 1.4 以内，差在卡片边缘的一两像素上；随机时间、随机植入和抖动的随机数还是 BAE 自己的；抖动的幅度和快慢照 AE 实测改（每张卡片各自随机）。合成摄像机、合成灯光照 AE（12-24）：五种情况平均差 0.33 到 0.91 级；边角定位的视点由四个角反推，长焦配很斜的角时还有差 |
 | Gradient Wipe | `ADBE Gradient Wipe` | Rust | 有对照 6 组，最大差 5 / 平均差 0.50（有偏差） |
 | Iris Wipe | `ADBE IRIS_WIPE` | Rust | 有对照 86 组，羽化最大差 3；不羽化只有边缘像素的抗锯齿不同 |
 | Linear Wipe | `ADBE Linear Wipe` | Rust | 有对照 4 组，最大差 11 / 平均差 0.67（有偏差）；另有羽化 1–50 的 11 组，最大差 1–11 |
@@ -772,3 +772,12 @@ n 是 −1 到 1 的杂色，A 是数量 / 100，a 是原来的不透明度。
   - 杂色 HLS 自动：时间（秒）× 速度代替相位 / 90°。
   - 颗粒：把“统一”的那张横竖各平滑一次，再乘 1 + 0.2 × 大小。大小 3 以上时平滑的形状是二次 B 样条，宽 0.737 × 大小 + 1.08 像素；3 以下照实测的相邻像素权重：大小 1 是 0.506，大小 2 是 0.741、0.279。画面边缘只取画面里面的像素再归一，所以边上强一些；前面有模糊时，画面边缘是撑大以后的边缘，撑出来的一圈颗粒一样强。半分辨率时大小跟着减半。
 - **旧版**（`ADBE Noise Alpha`、`ADBE Noise HLS`、`ADBE Noise HLS Auto`）：数量是 0–1，乘 100 就是新版。
+
+## 旧版的亮度和对比度、颜色平衡、曝光度、快速模糊
+
+AE 26.2.1，Mac。v 是 0–1 的颜色（直通），结果停在 0 和 1；前两个在 32 位工程里也只算 16 位，超过 1 的先截掉。
+
+- **亮度和对比度**（`ADBE Brightness & Contrast`）：先对比度 k = 对比度 / 100，绕 0.5 转：k 大于 0 时斜率 1 / (1 − k)，小于 0 时 1 + k；再加亮度 / 100，中间不截。新版勾了“使用旧版”时亮度除以 255，不是 100。
+- **颜色平衡**（`ADBE Color Balance`）：每个通道加上平衡 / 100。
+- **曝光度**（`ADBE Exposure`）：和新版一样，v 的 2.4 次方 × 2 的曝光度次方 + 偏移，但灰度系数直接当指数（新版用它的倒数）。
+- **快速模糊（旧版）**（`ADBE Fast Blur`）：连着做三遍方框模糊，方框宽 1 + 0.7375 × 模糊度。模糊度 2.75 以上，一条硬边两边和 AE 最多差 0.1 级；2 以下 AE 只做两遍，1 以下一遍，按实测的宽度，最多差 2.4 级。

@@ -90,15 +90,22 @@ pub(super) fn frame(
     if let Some(view) = view
         && let Some(light) = view.layer_light
     {
-        let xy = view
-            .placement
-            .inverse()
-            .transform_point2(light.position().truncate());
+        // (From the layer's corner.)
+        let xy = match comp_view::first_light(scene.p.p) {
+            // For these the layer is in the comp's middle, as for the camera.
+            Some((at, _)) if matches!(kind, Kind::Cards | Kind::Shatter) => {
+                at.truncate() + size * 0.5
+            }
+            _ => {
+                let at = light.position().truncate();
+                view.placement.inverse().transform_point2(at) - origin
+            }
+        };
         u.f32s(
             176,
             &[
-                xy.x as f32 - scene.origin[0],
-                xy.y as f32 - scene.origin[1],
+                xy.x as f32,
+                xy.y as f32,
                 light.position().z as f32,
                 light.intensity * 0.01,
             ],
