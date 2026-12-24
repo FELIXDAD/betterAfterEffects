@@ -255,14 +255,25 @@ fn vertex(corner: Corner, @builtin(instance_index) number: u32) -> Shown {
     out.p = p;
     out.normal = normal;
     out.at = clip(p);
+    // Where two pieces touch, the side that faces the viewer is the nearer one, by less than
+    // tells two apart below. (Which of them it is would be a matter of rounding.)
+    if dot(normal, p - u.eye.xyz) > 0.0 { out.at.z = 1.0 - 3e-6; }
     return out;
 }
 fn clip(p: vec3f) -> vec4f {
     let v = vec4f(p, 1.0);
     let seen = vec3f(dot(u.seen_x, v), dot(u.seen_y, v), dot(u.far, v));
     let ndc = (seen.xy - u.view.xy * seen.z) / u.view.zw * 2.0 - seen.z;
+    var at = vec2f(ndc.x + u.aside.z * seen.z, u.aside.w * seen.z - ndc.y);
+    // A corner is on one of a pixel's 256 parts each way, where a GPU puts it anyway: the
+    // same one wherever the viewport is.
+    let half = 0.5 * u.view.zw * u.material.w;
+    let pixels = at / seen.z * half;
+    if seen.z > 0.0 && all(abs(pixels) < vec2f(16384.0)) {
+        at = round(pixels * 256.0) / 256.0 / half * seen.z;
+    }
     // What is nearest hides the rest.
-    return vec4f(ndc.x + u.aside.z * seen.z, u.aside.w * seen.z - ndc.y, 1.0, seen.z);
+    return vec4f(at, 1.0, seen.z);
 }
 
 fn picture(which: u32, at: vec2f) -> vec4f {
