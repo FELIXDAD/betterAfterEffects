@@ -2919,7 +2919,7 @@ fn memory_sample() -> MemorySample {
     });
     // Those being given back too: they are not other programs' memory.
     let ram = bae_media::memory::preview_ram();
-    let cached = ram.bytes() + ram::freeing();
+    let cached = ram.bytes() + bae_media::pictures::bytes() + ram::freeing();
     let s = MemorySample {
         cached,
         other_resident: bae_platform::memory::resident_bytes()

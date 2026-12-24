@@ -99,12 +99,16 @@ impl SharedBudget {
     /// Sets the budget (Preferences ▸ Memory & CPU ▸ GPU Preview Cache).
     pub fn set_budget(&self, budget: u64) {
         self.budget.store(budget, Ordering::Relaxed);
+        if self.system_ram {
+            crate::pictures::give_way();
+        }
     }
 
-    /// Effective budget for a cache in this memory domain.
+    /// Effective budget for a cache in this memory domain. In the system's memory, what
+    /// the decoded pictures leave ([`crate::pictures`]).
     pub fn limit(&self, budget: u64) -> u64 {
         if self.system_ram {
-            budget
+            budget.saturating_sub(crate::pictures::kept())
         } else {
             scaled(budget)
         }
@@ -119,11 +123,16 @@ impl SharedBudget {
     /// both spend the last available space.
     pub fn try_add(&self, bytes: u64) -> bool {
         let limit = self.limit(self.budget());
-        self.bytes
+        let added = self
+            .bytes
             .try_update(Ordering::AcqRel, Ordering::Relaxed, |used| {
                 used.checked_add(bytes).filter(|total| *total <= limit)
             })
-            .is_ok()
+            .is_ok();
+        if added && self.system_ram {
+            crate::pictures::give_way();
+        }
+        added
     }
 
     /// Bytes a cache gave back.
@@ -224,10 +233,26 @@ pub fn system_pressure() -> Pressure {
     system::pressure(system::available_bytes(), reserve)
 }
 
+/// [`gpu_memory`] at most a tenth of a second ago: asking takes as long as drawing a few
+/// layers.
+fn lately() -> Option<GpuMemory> {
+    static LAST: parking_lot::Mutex<Option<(Instant, Option<GpuMemory>)>> =
+        parking_lot::Mutex::new(None);
+    let mut last = LAST.lock();
+    if let Some((at, memory)) = *last
+        && at.elapsed() < Duration::from_millis(100)
+    {
+        return memory;
+    }
+    let memory = gpu_memory();
+    *last = Some((Instant::now(), memory));
+    memory
+}
+
 /// What may be on its way to the card at a time: a sixteenth of BAE's limit, enough for a
 /// few 4K frames.
 pub fn room_for_uploads() -> u64 {
-    let limit = gpu_memory().map_or(0, |card| card.limit());
+    let limit = lately().map_or(0, |card| card.limit());
     (limit / 16).clamp(256 << 20, 1 << 30)
 }
 
@@ -236,7 +261,7 @@ pub fn room_for_uploads() -> u64 {
 /// BAE and other programs leave. `uploading` bytes come and go. `None` where the platform
 /// does not tell.
 pub fn room_for_pictures(held: u64, uploading: u64) -> Option<u64> {
-    let mut card = gpu_memory().filter(|m| m.budget > 0)?;
+    let mut card = lately().filter(|m| m.budget > 0)?;
     card.used = card.used.saturating_sub(uploading) + room_for_uploads();
     let room = share_for_pictures(card, held);
     // Memory the card shares with the system: that has to have it, too.

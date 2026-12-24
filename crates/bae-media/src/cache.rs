@@ -79,7 +79,7 @@ struct Need {
 }
 
 /// A renderer that drew nothing for so long gives way to others.
-const RESTED: Duration = Duration::from_secs(10);
+pub(crate) const RESTED: Duration = Duration::from_secs(10);
 
 /// Besides what is needed there is room for 1 / this of the cache's own budget:
 /// for frames decoded ahead.
@@ -230,8 +230,13 @@ impl FrameCache {
     /// The frame this thread draws next reads `frames` (with their bytes): they stay
     /// until it calls this again, and the budget grows for them, up to `most`
     /// (`None`: nobody knows how much memory there is). Of more than that the first
-    /// ones stay, always the same ones, and [`Self::insert`] turns the others down.
-    pub fn needs(&self, frames: impl IntoIterator<Item = (FrameKey, u64)>, most: Option<u64>) {
+    /// ones stay, always the same ones, and [`Self::insert`] turns the others down: those
+    /// are returned.
+    pub fn needs(
+        &self,
+        frames: impl IntoIterator<Item = (FrameKey, u64)>,
+        most: Option<u64>,
+    ) -> HashSet<FrameKey> {
         let mut inner = self.inner.lock();
         let (by, now) = (std::thread::current().id(), Instant::now());
         inner
@@ -245,14 +250,31 @@ impl FrameCache {
             keys: HashSet::new(),
             bytes: 0,
         };
+        let mut others = HashSet::new();
         for (key, bytes) in frames {
-            if bytes <= left && !inner.is_needed(&key) && need.keys.insert(key) {
+            if inner.is_needed(&key) || need.keys.contains(&key) {
+                continue;
+            }
+            if bytes <= left {
                 left -= bytes;
                 need.bytes += bytes;
+                need.keys.insert(key);
+            } else {
+                others.insert(key);
             }
         }
         inner.needs.push(need);
         inner.budget = (inner.needed() + inner.own / AHEAD_SHARE).clamp(inner.own, most);
+        inner.evict();
+        others
+    }
+
+    /// Lets go of what renderers read that drew nothing for `rested`: they have all
+    /// their frames, and another program wants the card's memory.
+    pub(crate) fn release(&self, rested: Duration) {
+        let mut inner = self.inner.lock();
+        inner.needs.retain(|need| need.at.elapsed() < rested);
+        inner.budget = (inner.needed() + inner.own / AHEAD_SHARE).max(inner.own);
         inner.evict();
     }
 

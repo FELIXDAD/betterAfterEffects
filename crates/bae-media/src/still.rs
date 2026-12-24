@@ -103,6 +103,11 @@ impl MediaSource for StillSource {
         })
     }
 
+    fn decode_picture(&mut self) -> Option<Result<CpuFrame, MediaError>> {
+        let exr = matches!(self.codec, StillCodec::Exr);
+        (!exr).then(|| self.decode_cpu(&FrameRequest::new(0)))
+    }
+
     fn decode_gpu(
         &mut self,
         request: &FrameRequest,

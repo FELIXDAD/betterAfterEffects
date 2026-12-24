@@ -371,6 +371,9 @@ const EVICT_IDLE_MS: u64 = 1000;
 /// reopening a 4K decoder costs more than its memory). While the system is
 /// short of memory, those unused for [`EVICT_IDLE_MS`] ([`BY_MEMORY`]).
 const PRESSURE_IDLE_MS: u64 = 5000;
+/// And the pictures of a renderer that drew nothing for this long: all of its frames are
+/// in the preview's memory.
+const IDLE_UNDER_PRESSURE: Duration = Duration::from_secs(3);
 /// A playhead that no decoder continues to takes over (seeks) a decoder of
 /// its movie unused for this long instead of opening another: no playhead
 /// reads with it any more (a jump, a scrub, playback looping round), and
@@ -460,6 +463,14 @@ impl FrameJob {
                 .saturating_mul(u64::from(v.height.div_ceil(d)))
                 .saturating_mul(8)
         })
+    }
+
+    /// Bytes of a still picture as it is decoded.
+    fn picture_bytes(&self) -> Option<u64> {
+        let still = self.file.info.kind == MediaKind::Still;
+        let v = self.file.info.video.as_ref().filter(|_| still)?;
+        let pixel = if v.bit_depth <= 8 { 4 } else { 8 };
+        Some(u64::from(v.width) * u64::from(v.height) * pixel)
     }
 
     // A compressed frame is charged from the first read until upload.
@@ -933,7 +944,10 @@ impl DecodeQueue {
         let cache = &library.cache;
         let uploading = jobs.first().map_or(0, |job| job.gpu.uploads().0);
         let room = crate::memory::room_for_pictures(cache.stats().bytes, uploading);
-        cache.needs(jobs.iter().map(|j| (j.key(), j.output_bytes())), room);
+        let others = cache.needs(jobs.iter().map(|j| (j.key(), j.output_bytes())), room);
+        let others = jobs.iter().filter(|j| others.contains(&j.key()));
+        let others = others.filter_map(|j| Some((j.file.id, j.picture_bytes()?)));
+        crate::pictures::needs(others.collect());
         let mut state = self.state.lock();
         state.replace(jobs, &library.cache, playback);
         // Reuse workers across layers. Hardware decoders separately
@@ -1455,9 +1469,7 @@ impl MediaLibrary {
             variants: Mutex::default(),
             looped: AtomicBool::new(false),
         });
-        if movie {
-            self.start_janitor();
-        }
+        self.start_janitor();
         let mut sources = self.sources.lock();
         if self.generation.load(Ordering::Acquire) != generation {
             // A relink or a disk change superseded this open.
@@ -2149,6 +2161,7 @@ impl MediaLibrary {
                 }
             }
             self.cache.remove_source(slot.file.id);
+            crate::pictures::remove(slot.file.id);
         }
     }
 
@@ -2390,6 +2403,9 @@ impl CacheScale {
         if self.seen.swap(epoch, Ordering::Relaxed) != epoch {
             cache.set_budget(crate::memory::scaled(self.base));
         }
+        if crate::memory::under_pressure() {
+            cache.release(IDLE_UNDER_PRESSURE);
+        }
     }
 }
 
@@ -2554,6 +2570,22 @@ fn try_next(
     ok
 }
 
+/// The still picture of `source`, from memory ([`crate::pictures`]) or its file; `None`
+/// where only [`MediaSource::decode_gpu`] reads it.
+fn picture(
+    decoder: &mut dyn MediaSource,
+    source: u64,
+) -> Option<Result<Arc<CpuFrame>, MediaError>> {
+    if let Some(picture) = crate::pictures::get(source) {
+        return Some(Ok(picture));
+    }
+    let picture = decoder.decode_picture()?.map(Arc::new);
+    if let Ok(picture) = &picture {
+        crate::pictures::keep(source, picture);
+    }
+    Some(picture)
+}
+
 fn decode_locked(
     session: &Session,
     decoder: &mut dyn MediaSource,
@@ -2563,10 +2595,13 @@ fn decode_locked(
     gpu: &MediaGpu,
 ) -> Result<GpuFrame, MediaError> {
     session.decoded.store(NOT_ASKED, Ordering::Relaxed);
-    let frame = decoder.decode_gpu(request, gpu)?;
+    let still = decoder.info().kind == MediaKind::Still;
+    let frame = match still.then(|| picture(decoder, key.source)).flatten() {
+        Some(picture) => gpu.upload(&*picture?, request)?,
+        None => decoder.decode_gpu(request, gpu)?,
+    };
     session.decoded.store(request.index, Ordering::Relaxed);
-    let passes = decoder.info().kind != MediaKind::Still;
-    cache.insert(key, frame.clone(), passes);
+    cache.insert(key, frame.clone(), !still);
     Ok(frame)
 }
 
