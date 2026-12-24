@@ -6,6 +6,7 @@
 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::maxp_extended
 <&str as core::fmt::Display>::fmt
 <<alloc::io::buffered::bufwriter::BufWriter<_>>::flush_buf::BufGuard as core::ops::drop::Drop>::drop
+<<bae_model::attr::Keyframe as serde_core::de::Deserialize>::deserialize::__FieldVisitor as serde_core::de::Visitor>::visit_str::<serde_json::error::Error>
 <<bae_render::export::ExportReadback>::submit::{closure#6} as core::ops::function::FnOnce<(core::result::Result<(), wgpu::api::buffer::BufferAsyncError>,)>>::call_once::{shim:vtable#0}
 <<bae_ui::form::Form>::show<(), <bae_ui_motion::tracker::TrackerPanel as bae_ui::panel::Panel>::ui::{closure#0}>::{closure#0} as core::ops::function::FnOnce<(&mut egui::ui::Ui,)>>::call_once::{shim:vtable#0}
 <<bae_ui_motion::scopes::ScopesPanel as bae_ui::panel::Panel>::ui::{closure#1}::{closure#0} as core::ops::function::FnOnce<(&mut egui::ui::Ui,)>>::call_once::{shim:vtable#0}
@@ -16,6 +17,7 @@
 <<egui::ui::Ui>::put<<bae_ui_motion::project::ProjectPanel as bae_ui::panel::Panel>::ui::{closure#3}::{closure#0}>::{closure#0} as core::ops::function::FnOnce<(&mut egui::ui::Ui,)>>::call_once::{shim:vtable#0}
 <<harfrust::ot::lookup::gpos::PairPos1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
 <<harfrust::ot::lookup::gpos::PairPos2 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
+<[bae_extendscript::heap::Value] as core::slice::specialize::SpecFill<bae_extendscript::heap::Value>>::spec_fill
 <_ as block2::traits::IntoBlock<(_,), _>>::__get_invoke_stack_block::invoke::<core::ptr::non_null::NonNull<objc2::runtime::protocol_object::ProtocolObject<dyn objc2_metal::generated::__MTLCommandBuffer::MTLCommandBuffer>>, (), <wgpu_hal::metal::Queue as wgpu_hal::Queue>::submit::{closure#0}::{closure#1}>
 <ahash::random_state::DefaultRandomSource as ahash::random_state::RandomSource>::gen_hasher_seed
 <ahash::random_state::RandomState as core::hash::BuildHasher>::hash_one::<&alloc::string::String>
@@ -28,6 +30,8 @@
 <alloc::collections::btree::map::BTreeMap<_, _, _> as core::clone::Clone>::clone::clone_subtree::<alloc::string::String, serde_json::value::Value, alloc::alloc::Global>
 <alloc::collections::btree::map::BTreeMap<alloc::string::String, serde_json::value::Value> as core::ops::drop::Drop>::drop
 <alloc::collections::btree::map::BTreeMap<alloc::string::String, serde_json::value::Value>>::entry
+<alloc::collections::btree::map::BTreeMap<alloc::string::String, serde_json::value::Value>>::insert
+<alloc::collections::btree::map::BTreeMap<loro_fractional_index::FractionalIndex, alloc::collections::btree::set_val::SetValZST>>::insert
 <alloc::collections::btree::map::BTreeMap<u64, bae_media::cache::FrameKey>>::insert
 <alloc::collections::btree::map::IntoIter<alloc::string::String, serde_json::value::Value>>::dying_next
 <alloc::collections::btree::map::IntoIter<alloc::sync::Arc<[bae_anim::reads::ExprRead]>, alloc::collections::btree::set_val::SetValZST>>::dying_next
@@ -68,6 +72,7 @@
 <alloc::string::String as core::fmt::Write>::write_str.1413
 <alloc::string::String as core::fmt::Write>::write_str.9452
 <alloc::string::String as core::fmt::Write>::write_str.97
+<alloc::string::String as core::iter::traits::collect::Extend<char>>::extend::<core::iter::adapters::map::Map<core::char::decode::DecodeUtf16<core::iter::adapters::cloned::Cloned<core::slice::iter::Iter<u16>>>, <alloc::string::String>::from_utf16_lossy::{closure#0}>>
 <alloc::string::String as core::iter::traits::collect::Extend<char>>::extend::<read_fonts::tables::name::CharIter>
 <alloc::sync::Arc<[(alloc::string::String, alloc::string::String)]>>::drop_slow
 <alloc::sync::Arc<[bae_render::input::LayerContent]>>::drop_slow
@@ -95,14 +100,18 @@
 <alloc::sync::Arc<std::sync::poison::mutex::Mutex<bae_ui_motion::tracker::State>> as core::any::Any>::type_id
 <alloc::sync::Arc<std::thread::thread::Inner, std::alloc::System>>::drop_slow
 <alloc::sync::Arc<str> as core::hash::Hash>::hash::<rustc_hash::FxHasher>
+<alloc::sync::Arc<str> as core::slice::cmp::SliceContains>::slice_contains
 <alloc::sync::Arc<wgpu::backend::wgpu_core::CoreBindGroup>>::drop_slow
 <alloc::sync::Arc<wgpu::backend::wgpu_core::CoreRenderPipeline>>::drop_slow
 <alloc::sync::Arc<wgpu::backend::wgpu_core::CoreTextureView>>::drop_slow
 <alloc::sync::Arc<wgpu_core::binding_model::BindGroup>>::downgrade
 <alloc::sync::Arc<wgpu_core::binding_model::BindGroup>>::drop_slow
 <alloc::sync::Arc<wgpu_core::command::CommandEncoder>>::drop_slow
+<alloc::vec::Vec<(bae_motion::keys::KeyRef, emath::pos2::Pos2)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(bae_motion::keys::KeyRef, emath::pos2::Pos2), core::iter::adapters::flatten::FlatMap<core::slice::iter::Iter<(usize, bae_ui_motion::viewer::motion_path::Drawn)>, core::iter::adapters::cloned::Cloned<core::slice::iter::Iter<(bae_motion::keys::KeyRef, emath::pos2::Pos2)>>, bae_ui_motion::viewer::motion_path::frame::{closure#1}>>>::from_iter
 <alloc::vec::Vec<(usize, bae_ui_motion::viewer::motion_path::Drawn)> as core::ops::drop::Drop>::drop
 <alloc::vec::Vec<alloc::string::String> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<alloc::string::String, core::iter::adapters::map::Map<core::iter::adapters::map::Map<core::slice::iter::Iter<(bae_model::attr_map::AttrName, bae_model::attr::AttrSpec)>, <bae_model::attr_map::AttrMap>::keys::{closure#0}>, bae_agent::proposal::summarize::{closure#0}::{closure#0}>>>::from_iter
+<alloc::vec::Vec<bae_extendscript::heap::Prop> as core::ops::drop::Drop>::drop
+<alloc::vec::Vec<bae_extendscript::heap::Value>>::extend_with
 <alloc::vec::Vec<bae_model::compose::Opinion> as core::ops::drop::Drop>::drop
 <alloc::vec::Vec<bae_model::ids::SublayerId> as core::clone::Clone>::clone
 <alloc::vec::Vec<bae_model::path::PrimPath> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bae_model::path::PrimPath, core::iter::adapters::filter::Filter<core::iter::adapters::filter_map::FilterMap<core::slice::iter::Iter<alloc::string::String>, bae_ui_motion::viewer::select_tool::selected_shape_groups::{closure#0}>, bae_ui_motion::viewer::select_tool::selected_shape_groups::{closure#1}>>>::from_iter
@@ -136,7 +145,9 @@
 <bae_anim::eval::CompiledComp>::evaluate
 <bae_anim::eval::CompiledComp>::right_for
 <bae_anim::eval::CompiledComp>::world_matrix
+<bae_anim::eval::CompiledLayer>::for_each_expr::<<bae_anim::eval::CompiledLayer>::has_expressions::{closure#0}>::{closure#0}
 <bae_anim::eval::CompiledLayer>::text_path_at
+<bae_anim::eval::Evaluator>::evaluate_comp_shared
 <bae_anim::eval::Evaluator>::evaluate_layers
 <bae_anim::eval::Evaluator>::evaluate_precomps
 <bae_anim::eval::Prop>::sample
@@ -147,6 +158,7 @@
 <bae_anim::expr::fast::Fast>::build::{closure#0}
 <bae_anim::expr::fast::Run>::method
 <bae_anim::samples::ImageSamples>::has_requests
+<bae_app::resources::Resources>::get::<alloc::sync::Arc<bae_media::conform::ConformedAudio>>
 <bae_app::resources::Resources>::get::<alloc::sync::Arc<bae_ui_motion::import::auto_reload::FocusReload>>
 <bae_app::resources::Resources>::get::<bae_ui_motion::session::SharedSession>
 <bae_color::context::WorkingSpace as core::hash::Hash>::hash::<rustc_hash::FxHasher>
@@ -157,8 +169,25 @@
 <bae_effects::effects::blur::GaussianBlur as bae_render::effect::Effect>::render
 <bae_effects::effects::color::hue_saturation::HueSaturation as bae_render::effect::Effect>::parameter_ids
 <bae_effects::effects::spatial::Spatial as bae_effects::target::TargetEffect>::encode::{closure#0}
+<bae_effects::ink::Told as bae_render::effect::Effect>::gets_only_ink
 <bae_effects::ink::Told as bae_render::effect::Effect>::render
 <bae_effects::params::Params>::b
+<bae_extendscript::builtins::host_lib::install::{closure#9} as core::ops::function::FnOnce<(&mut bae_extendscript::vm::Vm, &bae_extendscript::vm::NativeCall)>>::call_once
+<bae_extendscript::heap::Atoms>::intern
+<bae_extendscript::heap::Atoms>::intern_str
+<bae_extendscript::heap::Heap>::alloc
+<bae_extendscript::heap::Heap>::get
+<bae_extendscript::heap::Props>::get
+<bae_extendscript::heap::Props>::set
+<bae_extendscript::vm::Vm>::enter
+<bae_extendscript::vm::Vm>::found
+<bae_extendscript::vm::Vm>::get
+<bae_extendscript::vm::Vm>::get_global
+<bae_extendscript::vm::Vm>::get_name
+<bae_extendscript::vm::Vm>::has_property
+<bae_extendscript::vm::Vm>::lookup_at
+<bae_extendscript::vm::Vm>::read_prop
+<bae_extendscript::vm::Vm>::step
 <bae_gpu::context::GpuContext>::flush_writes
 <bae_gpu::uniforms::Uniforms>::push
 <bae_gpu::writes::LaterWrites>::push
@@ -180,6 +209,7 @@
 <bae_media::library::MediaLibrary>::session
 <bae_media::library::MediaLibrary>::shared_frame_at_ahead
 <bae_media::library::QueueState>::replace
+<bae_media::mov_animation::AnimationFormat as bae_media::export::EncoderFormat>::priority
 <bae_media::timing::Timed as core::ops::drop::Drop>::drop
 <bae_model::asset::AssetFile>::from_prim
 <bae_model::attr_map::AttrMap>::get
@@ -187,22 +217,28 @@
 <bae_model::compose::PrimView>::value
 <bae_model::path::PrimPath as core::slice::cmp::SlicePartialEq<bae_model::path::PrimPath>>::equal_same_length
 <bae_model::path::PrimPath>::child_unchecked
+<bae_model::path::PrimPath>::new
+<bae_model::path::PrimPath>::parent
 <bae_model::psd::LayerImage>::from_asset
 <bae_model::schema::DefaultValue>::to_value
 <bae_model::stage::Stage>::has_prim
 <bae_model::stage::Stage>::holds_since::<<bae_ui_motion::project::ProjectPanel>::rows::{closure#1}>
 <bae_model::stage::Stage>::opinions
 <bae_model::stage::Stage>::prim
+<bae_model::stage::Stage>::require_prim
+<bae_model::stage::Stage>::type_of
 <bae_model::sublayer::Sublayer>::children
 <bae_model::sublayer::Sublayer>::mirror
 <bae_model::sublayer::Sublayer>::spec_at
 <bae_model::text::ParagraphStyle as core::cmp::PartialEq>::eq
+<bae_model::text::ParagraphStyle as core::cmp::PartialEq>::eq.1107
 <bae_model::text::TextDocument as core::cmp::PartialEq>::eq.1328
 <bae_model::text::TextStyle as core::cmp::PartialEq>::eq.1330
 <bae_model::time::FrameRate>::frame_to_time
 <bae_model::value::Value as core::clone::Clone>::clone.1069
 <bae_model::value::Value as core::clone::Clone>::clone.1337
 <bae_model::value::Value as core::cmp::PartialEq>::eq.3578
+<bae_model::value::Value as serde_core::de::Deserialize>::deserialize::<&mut serde_json::de::Deserializer<serde_json::read::StrRead>>
 <bae_package::resolve::AssetLocator>::embedded
 <bae_prefs::Preferences as core::default::Default>::default
 <bae_prefs::Preferences>::int
@@ -217,6 +253,7 @@
 <bae_render::bars::ColorBars as bae_render::source::LayerSource>::render
 <bae_render::effect::EffectLibrary>::get
 <bae_render::effect::EffectParams>::value
+<bae_render::exec::DrawBuffers>::new
 <bae_render::exec::ExecCtx>::composite
 <bae_render::exec::ExecCtx>::copies_whole
 <bae_render::exec::PoolAllocator as bae_render::source::ImageAllocator>::allocate
@@ -264,12 +301,14 @@
 <bae_render::renderer::Renderer>::with_config
 <bae_render::renderer::Resolver as bae_render::graph::SourceResolver>::footage
 <bae_render::source::GpuImage>::part
+<bae_render::source::SourceProviders>::get
 <bae_render::three_d::Homography>::visible
 <bae_script::sessions::Tasks>::next
 <bae_sync::history::History>::load::<&std::path::Path>
 <bae_text::fonts::FontFace as core::clone::Clone>::clone
 <bae_text::fonts::FontSystem>::faces
 <bae_text::fonts::FontSystem>::resolve
+<bae_text::render::TextProvider>::text_source
 <bae_text::render::TextSource as bae_render::source::LayerSource>::placed
 <bae_ui::a11y::EguiLabels as egui::plugin::Plugin>::output_hook
 <bae_ui::a11y::PressActsLikeClick as egui::plugin::Plugin>::on_begin_pass
@@ -318,6 +357,7 @@
 <bae_ui_motion::panels::preview_options::{closure#0} as core::ops::function::FnOnce<(&mut egui::ui::Ui,)>>::call_once::{shim:vtable#0}
 <bae_ui_motion::panels::properties::PropertiesPanel as bae_ui::panel::Panel>::tab
 <bae_ui_motion::playback::PlaybackPreview>::poll
+<bae_ui_motion::playback::lanes::Evaluate>::plan
 <bae_ui_motion::presets::PresetIndex>::refresh
 <bae_ui_motion::project::ProjectPanel as bae_ui::panel::Panel>::document_tabs
 <bae_ui_motion::project::ProjectPanel as bae_ui::panel::Panel>::ui
@@ -330,6 +370,7 @@
 <bae_ui_motion::timeline::TimelinePanel as bae_ui::panel::Panel>::tab
 <bae_ui_motion::timeline::TimelinePanel>::contents
 <bae_ui_motion::timeline::TimelinePanel>::header
+<bae_ui_motion::timeline::TimelinePanel>::is_folded
 <bae_ui_motion::timeline::TimelinePanel>::row_ui
 <bae_ui_motion::timeline::TimelinePanel>::switch_cell
 <bae_ui_motion::tools::Group>::members
@@ -341,6 +382,7 @@
 <bae_ui_motion::tools::toolbar::AeToolbar as bae_ui::toolbar::Toolbar>::save_state
 <bae_ui_motion::tools::toolbar::AeToolbar as bae_ui::toolbar::Toolbar>::ui
 <bae_ui_motion::tracker::Host as bae_ui::dialog::DialogHost>::ui
+<bae_ui_motion::viewer::CompositionViewer as bae_ui::panel::Panel>::tab
 <bae_ui_motion::viewer::CompositionViewer as bae_ui::panel::Panel>::ui
 <bae_ui_motion::viewer::CompositionViewer>::shown_comp
 <bae_ui_motion::viewer::outlines::Outlines>::paint
@@ -395,6 +437,7 @@
 <egui::containers::area::AreaState>::load
 <egui::containers::area::Prepared>::content_ui
 <egui::containers::frame::Frame>::begin
+<egui::containers::frame::Frame>::paint
 <egui::containers::popup::OpenKind>::is_open
 <egui::containers::popup::Popup>::context_menu
 <egui::containers::popup::Popup>::is_id_open
@@ -416,6 +459,7 @@
 <egui::context::Context>::read_response
 <egui::context::Context>::rect_contains_pointer
 <egui::context::Context>::register_accesskit_parent
+<egui::context::Context>::run_ui_dyn
 <egui::context::Context>::write::<alloc::sync::Arc<epaint::text::text_layout_types::Galley>, <egui::context::Context>::fonts_mut<alloc::sync::Arc<epaint::text::text_layout_types::Galley>, <egui::painter::Painter>::layout_job::{closure#0}>::{closure#0}>
 <egui::context::Context>::write::<alloc::sync::Arc<epaint::text::text_layout_types::Galley>, <egui::context::Context>::fonts_mut<alloc::sync::Arc<epaint::text::text_layout_types::Galley>, <egui::painter::Painter>::layout_no_wrap::{closure#0}>::{closure#0}>
 <egui::context::Context>::write::<bae_ui_motion::footage_status::FootageStatus, <egui::context::Context>::data_mut<bae_ui_motion::footage_status::FootageStatus, <bae_ui_motion::footage_status::FootageStatus>::shared::{closure#0}>::{closure#0}>
@@ -436,6 +480,7 @@
 <egui::input_state::InputState>::any_touches
 <egui::layers::GraphicLayers>::entry
 <egui::layout::Layout>::next_frame_ignore_wrap
+<egui::memory::Focus>::interested_in_focus
 <egui::memory::Memory>::areas_mut
 <egui::memory::Memory>::focus_mut
 <egui::memory::Memory>::gained_focus
@@ -452,6 +497,7 @@
 <egui::placer::Placer>::justify_and_align
 <egui::placer::Placer>::new
 <egui::placer::Placer>::next_space
+<egui::plugin::CallbackPlugin as core::any::Any>::type_id
 <egui::plugin::Plugins>::add
 <egui::plugin::Plugins>::get
 <egui::response::Response>::gained_focus
@@ -491,6 +537,8 @@
 <epaint::text::font::FontFace>::allocate_glyph
 <epaint::text::fonts::GalleyCache>::layout_internal
 <epaint::texture_atlas::TextureAtlas>::allocate
+<epaint::textures::TextureManager>::alloc
+<epaint::textures::TexturesDelta>::append
 <exr::block::writer::SequentialBlocksCompressor<exr::block::writer::OnProgressChunkWriter<exr::block::writer::ChunkWriter<&mut core::io::cursor::Cursor<alloc::vec::Vec<u8>>>, fn(f64)>>>::compress_block
 <exr::compression::Compression>::compress_image_section_to_le
 <f32 as core::fmt::Display>::fmt
@@ -526,14 +574,18 @@
 <harfrust::shaper_font::ShaperFont>::default_nominal_glyph
 <harfrust::shaper_font::ShaperFont>::new
 <hashbrown::map::HashMap<&str, (), core::hash::BuildHasherDefault<rustc_hash::FxHasher>>>::contains_key::<str>
+<hashbrown::map::HashMap<&str, (), core::hash::BuildHasherDefault<rustc_hash::FxHasher>>>::insert
 <hashbrown::map::HashMap<&str, (), std::hash::random::RandomState>>::contains_key::<str>
 <hashbrown::map::HashMap<&str, (), std::hash::random::RandomState>>::insert
 <hashbrown::map::HashMap<&str, naga::front::wgsl::lower::LoweredGlobalDecl, core::hash::BuildHasherDefault<rustc_hash::FxHasher>>>::get::<str>
+<hashbrown::map::HashMap<alloc::string::String, loro_common::value::LoroValue, rustc_hash::FxBuildHasher>>::insert
 <hashbrown::map::HashMap<bae_model::ids::SublayerId, bae_model::sublayer::Sublayer, rustc_hash::FxBuildHasher>>::get::<bae_model::ids::SublayerId>
+<hashbrown::map::HashMap<bae_model::path::PrimPath, (), rustc_hash::FxBuildHasher>>::insert
 <hashbrown::map::HashMap<bae_model::path::PrimPath, loro_common::TreeID, rustc_hash::FxBuildHasher>>::get::<bae_model::path::PrimPath>
 <hashbrown::map::HashMap<bae_render::graph::NodeId, bae_render::geom::IRect, rustc_hash::FxBuildHasher>>::insert
 <hashbrown::map::HashMap<egui::util::id_type_map::RawKey, egui::util::id_type_map::Element, core::hash::BuildHasherDefault<nohash_hasher::NoHashHasher<egui::util::id_type_map::RawKey>>>>::insert
 <hashbrown::map::HashMap<egui::util::id_type_map::RawKey, egui::util::id_type_map::Element, core::hash::BuildHasherDefault<nohash_hasher::NoHashHasher<egui::util::id_type_map::RawKey>>>>::rustc_entry
+<hashbrown::map::HashMap<loro_common::ContainerID, loro_internal::container::idx::ContainerIdx, rustc_hash::FxBuildHasher>>::get::<loro_common::ContainerID>
 <hashbrown::map::HashMap<loro_common::TreeID, loro_internal::state::tree_state::TreeStateNode, rustc_hash::FxBuildHasher>>::insert
 <hashbrown::map::HashMap<u64, (), rustc_hash::FxBuildHasher>>::insert
 <hashbrown::map::HashMap<vello::recording::ResourceId, (), std::hash::random::RandomState>>::insert
@@ -572,21 +624,34 @@
 <indexmap::map::IndexMap<naga::arena::handle::Handle<naga::ir::Expression>, (alloc::string::String, naga::span::Span), core::hash::BuildHasherDefault<rustc_hash::FxHasher>>>::insert_full
 <indexmap::map::IndexMap<naga::arena::handle::Handle<naga::ir::Expression>, alloc::string::String, core::hash::BuildHasherDefault<rustc_hash::FxHasher>>>::get::<naga::arena::handle::Handle<naga::ir::Expression>>
 <kurbo::bezpath::BezPath as kurbo::shape::Shape>::bounding_box
+<loro::LoroMap>::ensure_mergeable_map
+<loro_common::ContainerID as serde_core::de::Deserialize>::deserialize::<&mut postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>
 <loro_common::ContainerID>::is_mergeable
 <loro_common::internal_string::InternalStringData as core::ops::drop::Drop>::drop
 <loro_internal::LoroDoc>::commit_internal
 <loro_internal::LoroDoc>::ensure_root_container.4077
 <loro_internal::LoroDoc>::oplog_vv
 <loro_internal::arena::SharedArena>::get_container_id
+<loro_internal::arena::SharedArena>::idx_to_id
+<loro_internal::arena::SharedArena>::resolve_parent
+<loro_internal::handler::MapHandler>::insert_with_txn
+<loro_internal::op::content::InnerContent>::visit_created_children
+<loro_internal::oplog::OpLog>::new
 <loro_internal::state::DocState>::get_logical_child_index
+<loro_internal::state::container_store::ContainerStore>::map_get
+<loro_internal::state::container_store::container_wrapper::ContainerWrapper>::map_get
+<loro_internal::state::container_store::inner_store::InnerStore>::track_value_cache
+<loro_internal::state::map_state::MapState>::insert
 <loro_internal::state::tree_state::TreeState>::is_node_deleted
 <loro_internal::txn::Transaction>::apply_local_op
 <loro_kv_store::mem_store::MemKvStore>::set
 <loro_kv_store::sstable::SsTableIter>::next
+<memmap2::MmapOptions>::map::<&std::fs::File>
 <miniz_oxide::deflate::core::HuffmanOxide>::optimize_table
 <naga::arena::unique_arena::UniqueArena<naga::ir::Type>>::insert
 <naga::back::Level as core::fmt::Display>::fmt
 <naga::back::msl::Options>::resolve_local_binding
+<naga::back::msl::writer::ArraySizeMember as core::fmt::Display>::fmt
 <naga::back::msl::writer::ExpressionContext>::resolve_type
 <naga::back::msl::writer::Writer<alloc::string::String>>::put_block
 <naga::back::msl::writer::Writer<alloc::string::String>>::put_call_parameters_impl::<naga::back::msl::writer::ExpressionContext, <naga::back::msl::writer::Writer<alloc::string::String>>::put_call_parameters<core::iter::sources::once::Once<naga::arena::handle::Handle<naga::ir::Expression>>>::{closure#0}, core::iter::sources::once::Once<naga::arena::handle::Handle<naga::ir::Expression>>>
@@ -600,6 +665,7 @@
 <naga::front::Typifier>::grow
 <naga::front::wgsl::lower::ExpressionContext>::apply_load_rule
 <naga::front::wgsl::lower::ExpressionContext>::automatic_conversion_consensus::<core::slice::iter::Iter<naga::arena::handle::Handle<naga::ir::Expression>>>::{closure#0}
+<naga::front::wgsl::lower::ExpressionContext>::binary_op_splat
 <naga::front::wgsl::lower::ExpressionContext>::interrupt_emitter
 <naga::front::wgsl::lower::Lowerer>::block
 <naga::front::wgsl::lower::Lowerer>::call
@@ -666,9 +732,15 @@
 <read_fonts::tables::name::NameRecord>::string
 <read_fonts::tables::trak::TrackData as harfrust::aat::trak::TrackDataExt>::get_tracking
 <read_fonts::tables::variations::ItemVariationStore>::compute_delta_with_scalars
+<rustc_hash::FxBuildHasher as core::hash::BuildHasher>::hash_one::<&(bae_model::path::PrimPath, alloc::string::String)>
+<rustc_hash::FxBuildHasher as core::hash::BuildHasher>::hash_one::<&loro_common::internal_string::InternalString>
+<serde_json::de::Deserializer<serde_json::read::StrRead>>::end_seq
+<serde_json::de::Deserializer<serde_json::read::StrRead>>::parse_number
 <serde_json::ser::Compound<&mut alloc::vec::Vec<u8>, serde_json::ser::CompactFormatter> as serde_core::ser::SerializeMap>::serialize_entry::<str, f64>
+<serde_json::ser::PrettyFormatter as serde_json::ser::Formatter>::end_array::<&mut alloc::vec::Vec<u8>>
 <serde_json::value::Value as core::convert::From<&str>>::from
 <serde_json::value::Value as serde_core::de::Deserializer>::deserialize_struct::<<bae_ui_motion::source_view_menu::SourceView as serde_core::de::Deserialize>::deserialize::__Visitor>
+<serde_json::value::Value as serde_core::ser::Serialize>::serialize::<&mut serde_json::ser::Serializer<&mut alloc::vec::Vec<u8>, serde_json::ser::PrettyFormatter>>
 <serde_json::value::ser::SerializeMap as serde_core::ser::SerializeMap>::serialize_key::<str>
 <serde_json::value::ser::SerializeMap as serde_core::ser::SerializeStruct>::serialize_field::<core::option::Option<bae_model::path::PrimPath>>
 <serde_json::value::ser::Serializer as serde_core::ser::Serializer>::collect_seq::<&alloc::collections::btree::set::BTreeSet<alloc::string::String>>
@@ -676,6 +748,7 @@
 <skrifa::charmap::CodepointSubtable>::map_impl
 <skrifa::metrics::GlyphMetrics>::bounds
 <skrifa::metrics::GlyphMetrics>::new::<skrifa::instance::LocationRef>
+<skrifa::outline::OutlineGlyph>::draw_dyn
 <skrifa::outline::OutlineGlyphCollection>::get
 <skrifa::outline::autohint::context::FontRefContext as skrifa::outline::autohint::context::AutohintContext>::coords
 <skrifa::outline::autohint::context::FontRefContext as skrifa::outline::autohint::context::AutohintContext>::fill_outline
@@ -717,6 +790,7 @@
 <std::sync::mpmc::Sender<bae_render::export::Staging>>::send
 <std::sync::mpmc::array::Channel<core::result::Result<bae_render::export::prepare::Prepared, bae_render::error::RenderError>>>::recv::{closure#1}
 <std::sync::mpmc::waker::Waker>::disconnect.3940
+<std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<core::option::Option<alloc::string::String>>>::initialize<<std::sync::once_lock::OnceLock<core::option::Option<alloc::string::String>>>::get_or_init<<std::sync::once_lock::OnceLock<core::option::Option<alloc::string::String>>>::try_insert::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
 <std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<read_fonts::model::metrics::glyph::GlyphMetrics>>::initialize<<std::sync::once_lock::OnceLock<read_fonts::model::metrics::glyph::GlyphMetrics>>::get_or_init<<harfrust::shaper_font::ShaperFont>::glyph_metrics::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
 <std::sync::once_lock::OnceLock<core::option::Option<bae_effects::drawn::Pipeline>>>::initialize::<<std::sync::once_lock::OnceLock<core::option::Option<bae_effects::drawn::Pipeline>>>::get_or_init<<std::sync::once_lock::OnceLock<core::option::Option<bae_effects::drawn::Pipeline>>>::try_insert::{closure#0}>::{closure#0}, !>
 <std::sync::once_lock::OnceLock<read_fonts::model::font::cache::TableCache<read_fonts::model::charmap::SfntUnicodeCharmap>>>::initialize::<<std::sync::once_lock::OnceLock<read_fonts::model::font::cache::TableCache<read_fonts::model::charmap::SfntUnicodeCharmap>>>::get_or_init<<read_fonts::model::font::SharedFont>::unicode_charmap::{closure#0}>::{closure#0}, !>
@@ -743,6 +817,7 @@
 <vello_common::tile::CulledWindings>::new
 <vello_cpu::dispatch::single_threaded::SingleThreadedDispatcher>::bucket_and_rasterize::<fearless_simd::generated::neon::Neon, vello_cpu::fine::lowp::U8Kernel>
 <vello_cpu::fine::Fine<fearless_simd::generated::neon::Neon, vello_cpu::fine::lowp::U8Kernel>>::paint_fill
+<vello_cpu::render::RenderContext>::fill_path
 <vello_cpu::render::RenderContext>::new
 <vello_encoding::encoding::Encoding>::encode_shape::<kurbo::bezpath::BezPath>
 <vello_encoding::encoding::Encoding>::encode_shape::<kurbo::rect::Rect>
@@ -755,8 +830,10 @@
 <vello_encoding::path::PathEncoder>::move_to
 <vello_encoding::path::PathEncoder>::quad_to
 <vello_encoding::resolve::Resolver>::resolve_patches
+<wgpu::api::adapter::Adapter>::get_info
 <wgpu::api::buffer::Buffer>::unmap
 <wgpu::api::command_buffer_actions::DeferredCommandBufferActions>::append
+<wgpu::api::command_buffer_actions::DeferredCommandBufferActions>::execute
 <wgpu::api::command_encoder::CommandEncoder>::begin_render_pass
 <wgpu::api::command_encoder::CommandEncoder>::finish
 <wgpu::api::compute_pass::ComputePass>::set_pipeline
@@ -869,6 +946,7 @@
 <wgpu_hal::metal::Device>::load_shader
 <wgpu_hal::metal::Fence as wgpu_hal::dynamic::DynResource>::as_any
 <wgpu_hal::metal::Fence>::get_latest
+<wgpu_hal::metal::Instance as wgpu_hal::dynamic::instance::DynInstance>::enumerate_adapters
 <wgpu_hal::metal::PipelineLayout as core::any::Any>::type_id
 <wgpu_hal::metal::PipelineLayout as wgpu_hal::dynamic::DynResource>::as_any
 <wgpu_hal::metal::PipelineStageInfo>::assign_from
@@ -877,6 +955,8 @@
 <wgpu_hal::metal::TextureView as core::any::Any>::type_id
 <wgpu_hal::metal::command::Encoder>::set_buffer
 <wgpu_types::texture::format::TextureFormat>::block_copy_size
+<zlib_rs::inflate::writer::Writer>::copy_match_runtime_dispatch
+<zlib_rs::stable::Inflate>::decompress
 OUTLINED_FUNCTION_4
 __JS_FindAtom
 __divti3
@@ -893,8 +973,12 @@ bae::ui::publish_placeholder_comp
 bae::view_state::restore
 bae_aex_host::scan::installed_ae
 bae_agent::register_commands
+bae_agent::server::changed_paths
 bae_anim::curve::ease_1d
+bae_anim::eval::compile_layer
+bae_anim::eval::compile_layer_at
 bae_anim::eval::sample_transform
+bae_anim::eval::spec_of
 bae_effects::blur::box_level
 bae_effects::blur::kernel
 bae_effects::blur::plan_levels
@@ -917,11 +1001,13 @@ bae_model::effect::param_id
 bae_model::effect::registered_name
 bae_model::path::validate_name
 bae_model::schema::attr_def
+bae_model::sublayer::export_in_steps
 bae_model::sublayer::stored::read_maps
 bae_model::text::split::<bae_model::text::TextStyle>
 bae_motion::query::ancestor_of_type
 bae_motion::query::comp_info
 bae_motion::query::layer_kind
+bae_motion::query::layer_switch
 bae_motion::query::locked_layer_of
 bae_motion::query::static_value
 bae_motion::query::time
@@ -962,6 +1048,7 @@ bae_ui::i18n::tr
 bae_ui::icons::paint
 bae_ui::keylocks::caps_lock
 bae_ui::read_only::lockable::<egui::response::Response, <bae_ui::widgets::HotNumber as egui::widgets::Widget>::ui::{closure#0}>
+bae_ui::settings::label_color
 bae_ui::theme::active_skin
 bae_ui::theme::appearance
 bae_ui::theme::bold
@@ -975,6 +1062,8 @@ bae_ui_motion::catalog::ae_bindings
 bae_ui_motion::common::context_menu
 bae_ui_motion::common::popup_menu
 bae_ui_motion::dialogs::alert_ui
+bae_ui_motion::dialogs::comp_settings::fps_text
+bae_ui_motion::dialogs::delete_items::delete
 bae_ui_motion::footage_status::paint_icon
 bae_ui_motion::playback::render_worker
 bae_ui_motion::presence::others
@@ -982,6 +1071,7 @@ bae_ui_motion::project::is_search
 bae_ui_motion::project::item_kind
 bae_ui_motion::project::project_depth
 bae_ui_motion::project::type_name
+bae_ui_motion::render::quad
 bae_ui_motion::timeline::header::handle_caps
 bae_ui_motion::timeline::rows::switch_name
 bae_ui_motion::tools::toolbar::separator
@@ -1013,11 +1103,13 @@ core::ptr::drop_glue::<<loro_internal::state::container_store::inner_store::Inne
 core::ptr::drop_glue::<[(bae_sync::history::CheckpointId, bae_sync::history::auto::Cover)]>
 core::ptr::drop_glue::<[(core::option::Option<alloc::boxed::Box<dyn core::ops::function::FnOnce<(core::result::Result<(), wgpu_core::ray_tracing::BlasPrepareCompactError>,), Output = ()> + core::marker::Send>>, core::result::Result<(), wgpu_core::ray_tracing::BlasPrepareCompactError>)]>
 core::ptr::drop_glue::<[bae_anim::eval::AttrOverride]>
+core::ptr::drop_glue::<[bae_extendscript::heap::Value]>
 core::ptr::drop_glue::<[bae_render::graph::LayerOp]>
 core::ptr::drop_glue::<[wgpu_core::command::compute_command::ComputeCommand<wgpu_core::command::encoder_command::ArcReferences>]>
 core::ptr::drop_glue::<alloc::borrow::Cow<naga::ir::Module>>
 core::ptr::drop_glue::<alloc::boxed::Box<bae_model::text::TextDocument>>
 core::ptr::drop_glue::<alloc::collections::btree::map::BTreeMap<egui::viewport::ViewportId, egui::viewport::ViewportOutput>>
+core::ptr::drop_glue::<alloc::string::String>
 core::ptr::drop_glue::<alloc::sync::Arc<bae_ui_collab::hub::HubLogin>>
 core::ptr::drop_glue::<alloc::sync::Arc<bae_ui_motion::footage_status::Found>>
 core::ptr::drop_glue::<alloc::sync::Arc<std::sync::poison::mutex::Mutex<bae_ui_motion::tracker::State>>>
@@ -1033,6 +1125,7 @@ core::ptr::drop_glue::<bae_anim::evaluated::EvaluatedEffect>
 core::ptr::drop_glue::<bae_anim::evaluated::EvaluatedLayer>
 core::ptr::drop_glue::<bae_anim::expr::fast::Expr>
 core::ptr::drop_glue::<bae_app::registry::Entry<bae_ui::action::ActionInfo>>
+core::ptr::drop_glue::<bae_extendscript::heap::Kind>
 core::ptr::drop_glue::<bae_interop_ae::format::Interchange>
 core::ptr::drop_glue::<bae_model::command::Typed<bae_model::commands::CreatePrim>>
 core::ptr::drop_glue::<bae_model::compose::PrimView>
@@ -1047,6 +1140,7 @@ core::ptr::drop_glue::<bae_render::input::LayerContent>
 core::ptr::drop_glue::<bae_render::input::RenderComp>
 core::ptr::drop_glue::<bae_render::input::RenderLayer>
 core::ptr::drop_glue::<bae_render::renderer::RenderedFrame>
+core::ptr::drop_glue::<bae_render::renderer::Renderer>
 core::ptr::drop_glue::<bae_script::ScriptConsole>
 core::ptr::drop_glue::<bae_text::render::PlacedText>
 core::ptr::drop_glue::<bae_ui::dock::Frame>
@@ -1056,6 +1150,7 @@ core::ptr::drop_glue::<bae_ui_motion::tools::ToolOptions>
 core::ptr::drop_glue::<bae_vector::render::PlacedShape>
 core::ptr::drop_glue::<core::io::cursor::Cursor<alloc::vec::Vec<u8>>>
 core::ptr::drop_glue::<core::iter::adapters::enumerate::Enumerate<alloc::vec::into_iter::IntoIter<(alloc::sync::Arc<dyn bae_render::effect::Effect>, bae_render::input::RenderEffect)>>>
+core::ptr::drop_glue::<core::iter::adapters::flatten::FlatMap<core::iter::adapters::map::Map<core::iter::adapters::rev::Rev<core::slice::iter::Iter<bae_model::ids::SublayerId>>, <bae_model::stage::Stage>::stacked_children::{closure#0}::{closure#0}>, alloc::vec::Vec<bae_model::path::PrimPath>, <bae_model::stage::Stage>::stacked_children::{closure#2}>>
 core::ptr::drop_glue::<core::option::Option<(alloc::sync::Weak<bae_ui_motion::playback::ram::RamFrame>, alloc::sync::Weak<bae_ui_motion::playback::Picture>)>>
 core::ptr::drop_glue::<core::option::Option<(bae_model::path::PrimPath, alloc::vec::Vec<(bae_model::path::PrimPath, core::time::Duration)>)>>
 core::ptr::drop_glue::<core::option::Option<alloc::vec::Vec<(bae_model::path::PrimPath, alloc::vec::Vec<std::path::PathBuf>)>>>
@@ -1074,6 +1169,7 @@ core::ptr::drop_glue::<epaint::Primitive>
 core::ptr::drop_glue::<epaint::shapes::shape::Shape>
 core::ptr::drop_glue::<epaint::text::text_layout_types::LayoutJob>
 core::ptr::drop_glue::<fontique::source::SourceInfo>
+core::ptr::drop_glue::<loro_common::internal_string::InternalString>
 core::ptr::drop_glue::<loro_common::value::LoroValue>
 core::ptr::drop_glue::<loro_internal::configure::Configure>
 core::ptr::drop_glue::<loro_internal::op::content::RawOpContent>
@@ -1105,6 +1201,7 @@ core::slice::sort::shared::smallsort::sort4_stable::<(&str, serde_json::value::V
 core::slice::sort::stable::drift::sort::<(&str, serde_json::value::Value), <[(&str, serde_json::value::Value)]>::sort_by<<alloc::collections::btree::map::BTreeMap<&str, serde_json::value::Value> as core::iter::traits::collect::FromIterator<(&str, serde_json::value::Value)>>::from_iter<core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<&bae_prefs::schema::Pref>, <bae_prefs::Preferences as core::default::Default>::default::{closure#0}>, <bae_prefs::Preferences as core::default::Default>::default::{closure#1}>>::{closure#0}>::{closure#0}>
 core::slice::sort::stable::drift::sort::<usize, <[usize]>::sort_by_key<(u32, i32, &str, usize), bae_render::exec::steps::schedule::{closure#3}>::{closure#0}>
 core::slice::sort::stable::quicksort::quicksort::<(&str, serde_json::value::Value), <[(&str, serde_json::value::Value)]>::sort_by<<alloc::collections::btree::map::BTreeMap<&str, serde_json::value::Value> as core::iter::traits::collect::FromIterator<(&str, serde_json::value::Value)>>::from_iter<core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<&bae_prefs::schema::Pref>, <bae_prefs::Preferences as core::default::Default>::default::{closure#0}>, <bae_prefs::Preferences as core::default::Default>::default::{closure#1}>>::{closure#0}>::{closure#0}>
+core::slice::sort::unstable::quicksort::quicksort::<vello_common::tile::Tile, <vello_common::tile::Tile as core::cmp::PartialOrd>::lt>
 core::str::converts::from_utf8
 core::str::validations::next_code_point::<core::slice::iter::Iter<u8>>
 core::unicode::unicode_data::conversions::lookup
@@ -1144,8 +1241,11 @@ js_new_function_def
 js_parse_expr_binary
 js_parse_skip_parens_token
 js_realloc_rt
+loro_common::can_be_mergeable_parent
+loro_common::push_mergeable_escaped
 loro_common::validate_mergeable_payload
 loro_internal::oplog::change_store::block_encode::encode_block
+loro_kv_store::compress::decompress
 miniz_oxide::deflate::compress_to_vec_zlib
 miniz_oxide::deflate::core::flush_block
 naga::back::pipeline_constants::filter_emits_in_block
@@ -1167,12 +1267,15 @@ pollster::block_on::<core::pin::Pin<alloc::boxed::Box<dyn wgpu::dispatch::PopErr
 read_fonts::mem::with_scratch::<core::result::Result<i32, skrifa::outline::error::DrawError>, <skrifa::outline::OutlineGlyph>::draw_unscaled<&[font_types::fixed::F2Dot14], skrifa::outline::unscaled::UnscaledOutlineBuf<256>>::{closure#0}>::{closure#0}
 read_fonts::mem::with_scratch::<core::result::Result<i32, skrifa::outline::error::DrawError>, <skrifa::outline::OutlineGlyph>::draw_unscaled<skrifa::instance::LocationRef, skrifa::outline::autohint::outline::Outline>::{closure#0}>::{closure#0}
 read_fonts::mem::with_scratch::<core::result::Result<skrifa::outline::AdjustedMetrics, skrifa::outline::error::DrawError>, <skrifa::outline::OutlineGlyph>::draw_unhinted<skrifa::instance::LocationRef, skrifa::outline::ErasedPen>::{closure#0}>::{closure#0}
+read_fonts::mem::with_scratch_dyn::on_stack::<2048>
 read_fonts::model::font::store_scalars
 resolve_variables
+serde_json::ser::format_escaped_str_contents::<&mut alloc::vec::Vec<u8>, serde_json::ser::PrettyFormatter>
 simd_adler32::imp::neon::imp::update
 skrifa::outline::autohint::hint::hint_outline
 skrifa::outline::autohint::shape::sort_and_dedup
 skrifa::outline::autohint::topo::segments::compute_segments
+skrifa::outline::autohint::topo::segments::link_segments
 std::fs::write::inner
 std::io::stdio::_print
 std::sys::backtrace::__rust_begin_short_backtrace::<<bae_media::export::WriterPool>::new::{closure#0}::{closure#0}, ()>
@@ -1200,4 +1303,6 @@ wgpu_core::command::transfer::handle_buffer_init
 wgpu_core::command::transfer::validate_texture_copy_range::<alloc::sync::Arc<wgpu_core::resource::Texture>>
 wgpu_core::track::metadata::resize_bitvec::<usize>
 xxhash_rust::xxh32::xxh32
+zlib_rs::deflate::longest_match::longest_match
+zlib_rs::deflate::slide_hash::slide_hash_chain
 zlib_rs::inflate::inflate_fast_help

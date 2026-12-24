@@ -1,22 +1,11 @@
 # One line for each set of options to try: target|variant|name|passes|opt options|llc options
 # (A push that changes this file starts .github/workflows/tiny.yml.)
-mac|base|base|lto<O2>||
-mac|zl|z|lto<O2>||
-mac|zls|z-smallstd|lto<O2>||
-mac|zl|z-nooutline|lto<O2>||-enable-machine-outliner=never
-mac|zl|z-outline3|lto<O2>||-enable-machine-outliner=always -machine-outliner-reruns=2
-mac|zl|z-inline0|lto<O2>|-inline-threshold=0|
-mac|zl|z-inline25|lto<O2>|-inline-threshold=25|
-mac|zl|z-merge|lto<O2>,mergefunc||-enable-global-merge-func
-mac|zl|z-nosched|lto<O2>||-enable-misched=false -disable-post-ra -enable-machine-outliner=never
-mac|zl|z-noloh|lto<O2>||-aarch64-enable-collect-loh=false -enable-machine-outliner=never
-mac|zl|z-gvnhoist|lto<O2>|-enable-gvn-hoist -enable-gvn-sink|
-mac|zl|z-iroutline|lto<O2>,iroutliner|-ir-outlining-no-cost=false|
-win|base|base|lto<O2>||
-win|zl|z|lto<O2>||
-win|zls|z-smallstd|lto<O2>||
-win|zl|z-inline0|lto<O2>|-inline-threshold=0|
-win|zl|z-merge|lto<O2>,mergefunc||-enable-global-merge-func
-win|zl|z-outline|lto<O2>||-enable-machine-outliner=always
-win|zl|z-nosched|lto<O2>||-enable-misched=false -disable-post-ra
-win|zl|z-gvnhoist|lto<O2>|-enable-gvn-hoist -enable-gvn-sink|
+mac|p|p|lto<O2>||
+mac|p|p-hot|forceattrs,lto<O2>|@hot|
+mac|zp|zp|lto<O2>||
+mac|zp|zp-hot|forceattrs,lto<O2>|@hot|
+mac|zpt|zpt|lto<O2>||
+mac|zpm|zpm|lto<O2>||
+win|p|p-hot|forceattrs,lto<O2>|@hot|
+win|zp|zp|lto<O2>||
+win|zpt|zpt|lto<O2>||

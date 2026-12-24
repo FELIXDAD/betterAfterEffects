@@ -1,6 +1,7 @@
 # The size experiment (docs/experiments/tiny). Only on its own branch, when the list of what
 # to try changes. All on Linux machines: the last optimization step and the code generator do
-# not care which system they run on. The results go to the branch tmp/tiny-opus-results.
+# not care which system they run on. The results go to a branch
+# tmp/tiny-opus-<commit>.
 name: tiny
 
 on:
@@ -9,8 +10,8 @@ on:
     paths: ['tools/tiny/tries.txt']
 
 concurrency:
-  group: tiny-opus
-  cancel-in-progress: true
+  group: tiny-opus-${{ github.sha }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -138,4 +139,4 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -q --orphan results && git rm -rfq --cached . && git add -f results
           git commit -qm "tiny: results of ${GITHUB_SHA:0:9}" -- results
-          git push -f origin HEAD:refs/heads/tmp/tiny-opus-results
+          git push -f origin HEAD:refs/heads/tmp/tiny-opus-${GITHUB_SHA:0:9}
