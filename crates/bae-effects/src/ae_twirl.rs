@@ -43,6 +43,7 @@ static OPEN: &[(&str, &[u32])] = &[
     ("ADBE 3D Tracker", &[]),
     ("ADBE 4ColorGradient", &[11]),
     ("ADBE AIF Perlin Noise 3D", &[20]),
+    ("ADBE ATG Extract", &[]),
     ("ADBE AUX CHANNEL EXTRACT", &[]),
     ("ADBE Alpha Levels2", &[]),
     ("ADBE Alpha Levels3", &[]),
