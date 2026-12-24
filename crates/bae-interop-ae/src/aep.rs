@@ -2784,6 +2784,9 @@ fn shape_item(
             }
             // Paths in shape layers are in the layer's pixels.
             "ADBE Vector Shape" if p.is_list(b"om-s") => {
+                if roto_bezier(p) {
+                    set(&mut spec, "ae:rotoBezier", Value::Bool(true));
+                }
                 let a = shape_property(p, (1.0, 1.0), cx.clock, cx.layer, &path, &m, report);
                 if let Some(a) = a {
                     spec.attrs.insert(names::encode_names(&[&m]), a);
@@ -2971,12 +2974,7 @@ fn mask_properties(
         let key = names::encode_names(&[&mn]);
         let attr = match mn.as_str() {
             "ADBE Mask Shape" if c.is_list(b"om-s") => {
-                let roto = c
-                    .list_child(b"tdbs")
-                    .and_then(|t| t.child(b"tdsb"))
-                    .and_then(|sb| Fields(sb.data).u32(0))
-                    .is_some_and(|f| f & 0x0100_0000 != 0);
-                set(spec, "ae:rotoBezier", Value::Bool(roto));
+                set(spec, "ae:rotoBezier", Value::Bool(roto_bezier(c)));
                 shape_property(c, units, clock, layer, path, &mn, report)
             }
             "ADBE Mask Feather" | "ADBE Mask Opacity" | "ADBE Mask Offset"
@@ -3000,6 +2998,15 @@ fn mask_properties(
             spec.attrs.insert(key, a);
         }
     }
+}
+
+/// Whether a path property (`om-s`, a mask's or a shape path's) is
+/// RotoBezier: its stream's `tdsb` bit 24.
+fn roto_bezier(oms: &Chunk<'_>) -> bool {
+    oms.list_child(b"tdbs")
+        .and_then(|t| t.child(b"tdsb"))
+        .and_then(|sb| Fields(sb.data).u32(0))
+        .is_some_and(|f| f & 0x0100_0000 != 0)
 }
 
 /// A path property (`om-s`): its keys' times and eases are in the `tdbs`,

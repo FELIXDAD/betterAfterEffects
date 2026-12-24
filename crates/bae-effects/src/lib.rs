@@ -43,6 +43,7 @@ mod common;
 mod drawn;
 pub mod effects;
 pub use categories::matte::fill::content_aware_fill;
+mod finite_loops;
 mod gpu;
 mod ink;
 mod kept_colors;

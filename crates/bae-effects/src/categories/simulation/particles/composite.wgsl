@@ -9,6 +9,64 @@ struct Uniforms {
 fn store(xy: vec2i, c: vec4f) {
     textureStore(output_tex, xy, fx_stored(c, u.how));
 }
+// CC Mr. Mercury: how much of it is over a pixel of the overlay.
+const ENOUGH = 0.2;
+fn mercury_at(xy: vec2i) -> f32 {
+    return textureLoad(overlay, clamp(xy, vec2i(0), u.rect.zw - 1), 0).r;
+}
+// The mean of the layer's straight colours over the pixels within `side` of `p`. The end
+// past an edge of the layer is turned back, and the rest lies before it.
+fn mean(p: vec2f, side: vec2f) -> vec4f {
+    const TAPS = 16.0;
+    let size = u.metal.yz;
+    var lo = p - side;
+    lo = select(lo, 2.0 * size - lo - 4.0 * side, lo + 2.0 * side > size);
+    lo = select(lo, -lo, lo < vec2f(0.0));
+    let hi = lo + 2.0 * side;
+    let first = floor(lo);
+    let count = ceil(hi) - first;
+    let stride = max(vec2f(1.0), count / TAPS);
+    var sum = vec4f(0.0);
+    var all = 0.0;
+    for (var y = 0.0; y < min(count.y, TAPS); y += 1.0) {
+        let top = first.y + y * stride.y;
+        let high = min(hi.y, top + stride.y) - max(lo.y, top);
+        for (var x = 0.0; x < min(count.x, TAPS); x += 1.0) {
+            let left = first.x + x * stride.x;
+            let w = high * (min(hi.x, left + stride.x) - max(lo.x, left));
+            let q = clamp(floor(vec2f(left, top) + 0.5 * stride), vec2f(0.0), size - 1.0);
+            let c = textureLoad(input_tex, vec2i(q), 0);
+            sum += w * vec4f(c.rgb / max(c.a, 0.00001), c.a);
+            all += w;
+        }
+    }
+    return sum / all;
+}
+// Its surface leans as its influence falls away, seen from within: more towards the
+// rim, where nothing is left above ENOUGH. The layer shows in it moved that way by up
+// to an eighth of its width, and smeared half as far.
+fn mercury(xy: vec2i, src: vec2f) -> vec4f {
+    let here = mercury_at(xy);
+    let fall = vec2f(mercury_at(xy - vec2i(1, 0)), mercury_at(xy - vec2i(0, 1))) - here;
+    let above = here - ENOUGH;
+    let cover = saturate(0.5 + above / max(length(fall), 0.0001)) * f32(here > 0.0);
+    if cover <= 0.0 { return vec4f(0.0); }
+    let n = normalize(vec3f(4.17 * fall / max(above, 0.0001), 1.0));
+    let moved = n.xy * u.metal.y * 0.125;
+    let side = 0.25 * abs(moved);
+    let c = mean(src + moved + side, side + 0.5);
+    let up = clamp(u.ripple.w, -1.0, 1.0);
+    var way = vec3f(vec2f(sin(u.position.z), -cos(u.position.z)) * (1.0 - abs(up)), up);
+    if u.position.w == 2.0 { way = vec3f(u.position.xy - src, up * u.metal.y); }
+    let light = normalize(way);
+    let facing = dot(n, light);
+    let shine = pow(max(0.0, 2.0 * facing * n.z - light.z), 1.0 / max(0.0001, u.material.w));
+    let lit = u.ripple.z * u.light.rgb;
+    let color = c.rgb * (u.material.x + max(0.0, facing) * u.material.y * lit)
+        + mix(vec3f(1.0), c.rgb, u.metal.x) * shine * u.material.z * lit;
+    let alpha = min(1.0, cover * u.metal.w * c.a);
+    return vec4f(color * alpha, alpha);
+}
 @compute @workgroup_size(8, 8)
 fn composite(@builtin(global_invocation_id) tid: vec3u) {
     let xy = vec2i(tid.xy);
@@ -19,19 +77,9 @@ fn composite(@builtin(global_invocation_id) tid: vec3u) {
     let bg = textureLoad(input_tex, src, 0);
     let fg = textureLoad(overlay, xy, 0);
     var result = fg;
-    if u.kind==13u{
-        let field=fg.r;
-        let grad=vec2f(textureLoad(overlay,xy+vec2i(1,0),0).r-textureLoad(overlay,xy-vec2i(1,0),0).r,
-                       textureLoad(overlay,xy+vec2i(0,1),0).r-textureLoad(overlay,xy-vec2i(0,1),0).r);
-        let alpha=smoothstep(.22,.32,field)*u.metal.w;
-        let n=normalize(vec3f(-grad*12.,1.));
-        let direction=select(vec2f(sin(u.position.z),-cos(u.position.z)),normalize(u.position.xy-vec2f(src)+.0001),u.position.w==2.);
-        let light=normalize(vec3f(direction,u.ripple.w));
-        let reflection=textureLoad(input_tex,vec2i(clamp(vec2f(src)+n.xy*16.,vec2f(0.),u.metal.yz-1.)),0);
-        let base=mix(vec3f(.7),reflection.rgb/max(.001,reflection.a),u.metal.x);
-        let color=base*(u.material.x+u.material.y*max(0.,dot(n,light))*u.ripple.z*u.light.rgb)
-            +u.material.z*u.ripple.z*u.light.rgb*pow(max(0.,dot(n,normalize(light+vec3f(0.,0.,1.)))),1./max(.002,u.material.w));
-        store(xy,vec4f(color*alpha,alpha));return;
+    if u.kind == 13u {
+        store(xy, mercury(xy, vec2f(src) + 0.5));
+        return;
     }
     if u.kind == 5u {
         let slope = fg.rg * u.ripple.y;

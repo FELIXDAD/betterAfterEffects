@@ -46,17 +46,14 @@ fn relief(p:vec2f)->f32 {
     let high=max(value(6u),value(7u))*0.01;
     return log(max(min(cc_height(p),high)-low,0.004));
 }
-// What is between Cut Min and Cut Max stays, its edges smooth.
+// What is between Cut Min and Cut Max stays.
 fn uncut(p:vec2f)->f32 {
     let low=min(value(6u),value(7u))*0.01;
     let high=max(value(6u),value(7u))*0.01;
     if low<=0.0 && high>=1.0 { return 1.0; }
-    let right=vec2f(1,0);
-    let down=right.yx;
-    let grade=max(0.5*length(vec2f(cc_height(p+right)-cc_height(p-right),cc_height(p+down)-cc_height(p-down))),1e-4);
-    let corner=0.25*(cc_height(p)+cc_height(p-right)+cc_height(p-down)+cc_height(p-right-down));
-    let over=select(saturate(0.5+(corner-low)/grade),1.0,low<=0.0);
-    let under=select(saturate(0.5+(high-corner)/grade),1.0,high>=1.0);
+    let h=cc_heights(p);
+    let over=select(cc_over(h,low),1.0,low<=0.0);
+    let under=select(1.0-cc_over(h,high),1.0,high>=1.0);
     return over*under;
 }
 fn plastic(p:vec2f)->vec4f {
@@ -65,8 +62,8 @@ fn plastic(p:vec2f)->vec4f {
     c.a*=uncut(p);
     if c.a==0.0 { return vec4f(0); }
     // The bump arrives blurred by Softness; Height is how many pixels high white is.
-    let normal=normalize(vec3f(vec2f(relief(p-vec2f(1,0))-relief(p+vec2f(1,0)),
-        relief(p-vec2f(0,1))-relief(p+vec2f(0,1)))*value(5u)*u.scale*0.5,1.0));
+    let slope=relief(p)-vec2f(relief(p-vec2f(1,0)),relief(p-vec2f(0,1)));
+    let normal=normalize(vec3f(-slope*value(5u)*u.scale,1.0));
     let up=value(13u)*0.01;
     let angle=radians(value(15u));
     var toward=vec3f(vec2f(sin(angle),-cos(angle))*(1.0-abs(up)),up);

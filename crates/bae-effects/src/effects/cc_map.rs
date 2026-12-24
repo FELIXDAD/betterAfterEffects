@@ -1,13 +1,13 @@
 //! What the CC effects read of another layer: its Property, stretched to their own
 //! layer and softened.
 use bae_gpu::wgpu;
-use bae_render::{EffectParams, GpuImage, IRect, RenderError};
+use bae_render::{EffectParams, GpuImage, IRect, RenderError, effect::Store};
 
 use super::image_grid;
 use crate::gpu::{self, Kernel, Resource, Runtime, UniformWriter};
 use crate::{EffectTarget, blur, target::InFormat};
 
-const BYTES: u32 = 48;
+const BYTES: u32 = 64;
 /// Half floats have eight steps of a 16-bit picture near white: 256 colours or a hard
 /// edge picked by them would show it.
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
@@ -29,6 +29,8 @@ pub(crate) struct Property {
     /// The layer is a surface: Luminance and Lightness are its colours' own, however
     /// transparent they are.
     pub surface: bool,
+    /// Of an 8-bit picture Luminance and Lightness are cut to whole numbers.
+    pub whole: bool,
 }
 
 /// The layer's rectangle in render pixels.
@@ -60,7 +62,15 @@ pub(crate) fn cc_map(
     image_grid::image_coords(&mut u, 0, &map, map.pixel_scale);
     u.u32(32, width).u32(36, height);
     u.u32(40, property.index)
-        .u32(44, u32::from(property.surface));
+        .u32(44, u32::from(property.surface))
+        .f32(
+            48,
+            if property.whole && p.store() == Store::Whole8 {
+                255.
+            } else {
+                0.
+            },
+        );
     let rt = gpu::runtime(target.gpu());
     let kernel = kernel(&rt)?;
     let offset = gpu::push_uniform(&rt, &u);

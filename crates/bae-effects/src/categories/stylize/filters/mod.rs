@@ -28,6 +28,7 @@ static CC_GLASS: Shader = Shader {
         bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
         bae_gpu::wgsl!("../../../shaders/layer_sampling.wgsl"),
         bae_gpu::wgsl!("../../../effects/surface_lights.wgsl"),
+        bae_gpu::wgsl!("../../../effects/smeared.wgsl"),
         bae_gpu::wgsl!("cc_glass.wgsl"),
     ],
 };
@@ -70,6 +71,8 @@ fn repeat_input(v: crate::params::Params<'_>, roi: bae_render::IRect) -> bae_ren
 }
 
 fn glass_input(v: crate::params::Params<'_>, roi: bae_render::IRect) -> bae_render::IRect {
-    let most = v.f(6).abs() * v.f(5).abs() * 0.0125;
-    roi.inflate((most * v.p.scale).ceil() as i32 + 1)
+    // What is moved past the right or the lower edge folds back: twice as far as it is
+    // moved from there, and two pixels (`smeared`).
+    let most = v.f(6).abs() * v.f(5).abs() * 0.02;
+    roi.inflate((most * v.p.scale).ceil() as i32 + 2)
 }
