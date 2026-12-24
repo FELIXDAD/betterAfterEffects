@@ -25,6 +25,8 @@ exclude = [
     "vendor/epaint",
     "vendor/loro-common",
     "vendor/loro-internal",
+    "vendor/serde",
+    "vendor/serde_derive",
     "vendor/vello_common",
     "vendor/vello_shaders",
     "vendor/wgpu-core",
@@ -288,6 +290,11 @@ loro-common = { path = "vendor/loro-common" }
 # just-imported project in the background never holds up an edit on the UI thread.
 # Re-apply on upgrade: vendor/loro-internal/BAE-PATCH.md.
 loro-internal = { path = "vendor/loro-internal" }
+# serde and serde_derive 1.0.229 with the code of derived structs as tables and one loop for
+# all of them instead of a loop for each (size experiment). The same results, errors and
+# order: vendor/serde/BAE-PATCH.md.
+serde = { path = "vendor/serde" }
+serde_derive = { path = "vendor/serde_derive" }
 
 # ---------------------------------------------------------------------------
 # Profiles (ARCHITECTURE §11)
