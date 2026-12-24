@@ -129,10 +129,9 @@ mod tests {
         let bytes = pack(dir.path()).unwrap();
         let archive = Archive::parse(bytes).unwrap();
         assert!(archive.data_start > archive.index_end);
-        let offsets: std::collections::BTreeSet<_> = archive.bytes[HEADER..archive.index_end]
-            .chunks_exact(ROW)
-            .map(|r| number(&r[64..]))
-            .collect();
+        let (rows, _) = archive.bytes[HEADER..archive.index_end].as_chunks::<ROW>();
+        let offsets: std::collections::BTreeSet<_> =
+            rows.iter().map(|r| number(&r[64..])).collect();
         assert_eq!(offsets.len(), 64);
         for (key, body) in records.iter().rev() {
             assert_eq!(archive.get(key).as_ref(), Some(body));

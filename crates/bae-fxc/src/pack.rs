@@ -63,7 +63,8 @@ pub fn pack(records: &Path) -> io::Result<Vec<u8>> {
             return Err(Error::other("shader package too large"));
         }
     }
-    for (row, (key, record)) in bytes[HEADER..index_end].chunks_exact_mut(ROW).zip(&items) {
+    let (rows, _) = bytes[HEADER..index_end].as_chunks_mut::<ROW>();
+    for (row, (key, record)) in rows.iter_mut().zip(&items) {
         let (start, len) = frames[&record[32..]];
         row[..32].copy_from_slice(key);
         row[32..64].copy_from_slice(&record[..32]);
