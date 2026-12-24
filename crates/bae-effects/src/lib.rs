@@ -151,6 +151,31 @@ pub fn switch_stored_channel(
     Some((Some(data), values))
 }
 
+/// Selective Color's four sliders on top: they show the colour group its menu
+/// selects, and Details has every group's. A slider that is set stands for its
+/// group (as earlier versions kept it); with all four at 0 Details counts.
+#[derive(Clone, Copy, Debug)]
+pub struct GroupSliders;
+
+impl GroupSliders {
+    /// The menu of colour groups.
+    pub const MENU: u32 = 2;
+    /// The sliders on top.
+    pub const SLIDERS: [u32; 4] = [3, 4, 5, 6];
+
+    /// Those of effect `match_name`, if it has any.
+    pub fn of(match_name: &str) -> Option<Self> {
+        (match_name == "ADBE SelectiveColor").then_some(Self)
+    }
+
+    /// The parameters in Details the sliders show with item `group` (from 1)
+    /// of the menu.
+    pub fn details(self, group: f64) -> [u32; 4] {
+        let first = 9 + 6 * ((group as u32).clamp(1, 9) - 1);
+        [0, 1, 2, 3].map(|k| first + k)
+    }
+}
+
 /// Parameters of an effect as AE keeps what BAE keeps another way, for an AE
 /// project; `value`: what the effect has of a parameter, unkeyed.
 ///
@@ -173,13 +198,13 @@ pub fn as_ae_keeps(match_name: &str, value: &dyn Fn(u32) -> Option<Value>) -> Ve
             _ => Vec::new(),
         },
         "ADBE SelectiveColor" => {
-            let shown = [3, 4, 5, 6].map(|id| number(id).unwrap_or(0.0));
+            let shown = GroupSliders::SLIDERS.map(|id| number(id).unwrap_or(0.0));
             if shown == [0.0; 4] {
                 return Vec::new();
             }
-            let group = number(2).map_or(1, |v| v as u32).clamp(1, 9);
-            let first = 9 + 6 * (group - 1);
-            (first..).zip(shown.map(Value::Float)).collect()
+            let group = number(GroupSliders::MENU).unwrap_or(1.0);
+            let details = GroupSliders.details(group).into_iter();
+            details.zip(shown.map(Value::Float)).collect()
         }
         _ => Vec::new(),
     }

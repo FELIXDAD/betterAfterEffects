@@ -829,6 +829,108 @@ fn drawn_texts(fx: &Fx, panel: &mut dyn Panel) -> Vec<String> {
     texts
 }
 
+/// Selective Color's four sliders show and edit the colour group its menu
+/// selects, as in AE: choosing another group, or setting a slider back to 0,
+/// loses nothing of any. What the sliders hold themselves (projects of 0.2.2)
+/// goes to their group first; a group's keyframes stay.
+#[test]
+fn selective_colors_sliders_are_the_selected_groups() {
+    use super::controls::{GroupEdit, group_edit};
+    use bae_model::Time;
+    use bae_model::effect::param_attr;
+    const NAME: &str = "ADBE SelectiveColor";
+    const MENU: u32 = 2;
+    const CYAN: u32 = 3;
+    const YELLOW: u32 = 5;
+    let number = |fx: &Fx, effect: &PrimPath, id: u32| {
+        let v = bae_motion::query::sample_attr(&fx.stage, effect, &param_attr(id), Time::ZERO);
+        let default = if id == MENU { 1.0 } else { 0.0 };
+        v.and_then(|v| v.as_f64()).unwrap_or(default)
+    };
+    let keyed = |fx: &Fx, effect: &PrimPath, id: u32| {
+        let spec = bae_motion::query::attr_spec(&fx.stage, effect, &param_attr(id));
+        spec.is_some_and(|s| s.is_animated())
+    };
+    // An edit in Effect Controls.
+    let set = |fx: &mut Fx, effect: &PrimPath, id: u32, value: Value| {
+        let edit = crate::common::Edit::Commit(value.clone());
+        let to = group_edit(NAME, id, &edit, &mut |id| number(fx, effect, id), &|id| {
+            keyed(fx, effect, id)
+        });
+        let values = match to {
+            None => vec![(id, value)],
+            Some(GroupEdit::Of(detail)) => vec![(detail, value)],
+            Some(GroupEdit::All(values)) => values,
+        };
+        let edits: Vec<_> = values
+            .into_iter()
+            .map(|(id, v)| json!({"path": effect, "attr": param_attr(id), "time": Time::ZERO, "value": v}))
+            .collect();
+        fx.run("attr.set_many", json!({"edits": edits}));
+    };
+    let drawn = |fx: &Fx, text: &str| {
+        let mut panel = crate::EffectControlsPanel::default();
+        fx.frame("effect_controls", &mut panel);
+        drawn_texts(fx, &mut panel)
+            .iter()
+            .any(|t| t.starts_with(text))
+    };
+    let menu = |group: i64| Value::Int(group);
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let effect = fx.apply(&layer, NAME);
+    assert!(!drawn(&fx, "41"));
+    set(&mut fx, &effect, CYAN, Value::Float(41.0));
+    assert_eq!(number(&fx, &effect, 9), 41.0);
+    assert_eq!(number(&fx, &effect, CYAN), 0.0);
+    assert!(drawn(&fx, "41"), "the slider shows its group's");
+    set(&mut fx, &effect, MENU, menu(2));
+    assert!(!drawn(&fx, "41"), "the yellows' is 0");
+    set(&mut fx, &effect, YELLOW, Value::Float(-23.0));
+    let kept = [9, 17].map(|id| number(&fx, &effect, id));
+    assert_eq!(kept, [41.0, -23.0]);
+    set(&mut fx, &effect, MENU, menu(1));
+    assert!(drawn(&fx, "41"));
+    set(&mut fx, &effect, CYAN, Value::Float(0.0));
+    let kept = [9, 17].map(|id| number(&fx, &effect, id));
+    assert_eq!(kept, [0.0, -23.0]);
+
+    // As 0.2.2 and scripts set them: the sliders' own.
+    let old = |fx: &mut Fx, effect: &PrimPath| {
+        for (id, v) in [
+            (MENU, menu(3)),
+            (CYAN, Value::Float(31.0)),
+            (YELLOW, Value::Float(-12.0)),
+        ] {
+            let attr = param_attr(id);
+            fx.run(
+                "attr.set",
+                json!({"path": effect, "attr": attr, "value": v}),
+            );
+        }
+    };
+    let state =
+        |fx: &Fx, effect: &PrimPath| [CYAN, YELLOW, 21, 23, MENU].map(|id| number(fx, effect, id));
+    for (id, to, want) in [
+        (MENU, menu(1), [0.0, 0.0, 31.0, -12.0, 1.0]),
+        (YELLOW, Value::Float(0.0), [0.0, 0.0, 31.0, 0.0, 3.0]),
+        (21, Value::Float(7.0), [0.0, 0.0, 7.0, -12.0, 3.0]),
+    ] {
+        let effect = fx.apply(&layer, NAME);
+        old(&mut fx, &effect);
+        assert_eq!(state(&fx, &effect), [31.0, -12.0, 0.0, 0.0, 3.0]);
+        set(&mut fx, &effect, id, to);
+        assert_eq!(state(&fx, &effect), want, "{id}");
+    }
+    let effect = fx.apply(&layer, NAME);
+    old(&mut fx, &effect);
+    let attr = param_attr(21);
+    let animated = json!({"path": effect, "attr": attr, "animated": true, "time": Time::ZERO});
+    fx.run("attr.set_animated", animated);
+    set(&mut fx, &effect, MENU, menu(1));
+    assert_eq!(state(&fx, &effect), [0.0, 0.0, 0.0, -12.0, 1.0]);
+}
+
 /// Levels and Hue/Saturation with keyframes on their data (AE's Histogram and
 /// Channel Range): the controls show the data. Drawing them once waited for
 /// ever, on a session this very frame had locked. (On a thread of its own, so

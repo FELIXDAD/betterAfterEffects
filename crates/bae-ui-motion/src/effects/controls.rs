@@ -307,6 +307,59 @@ pub(crate) fn stored_edit(def: &EffectDef, stored: Stored, edit: &Edit) -> Optio
     Some((param_attr(data_id), edit))
 }
 
+/// What an edit of a parameter is where sliders show a group's in Details
+/// ([`bae_effects::GroupSliders`]).
+#[derive(Debug, PartialEq)]
+pub(crate) enum GroupEdit {
+    /// An edit of this parameter.
+    Of(u32),
+    /// These values, in one step.
+    All(Vec<(u32, Value)>),
+}
+
+/// As in AE: the sliders on top edit the selected group in Details, and what
+/// they hold themselves goes there first, so that choosing another group or
+/// setting one of them to 0 loses nothing. `value`: a parameter's; `keyed`:
+/// whether it has keyframes (it keeps those). `None`: the edit as it is.
+pub(crate) fn group_edit(
+    match_name: &str,
+    id: u32,
+    edit: &Edit,
+    value: &mut dyn FnMut(u32) -> f64,
+    keyed: &dyn Fn(u32) -> bool,
+) -> Option<GroupEdit> {
+    use bae_effects::GroupSliders;
+    let details = GroupSliders::of(match_name)?.details(value(GroupSliders::MENU));
+    let held = GroupSliders::SLIDERS.map(&mut *value);
+    let slider = GroupSliders::SLIDERS.iter().position(|s| *s == id);
+    let place = slider.or_else(|| details.iter().position(|d| *d == id));
+    if held == [0.0; 4] {
+        return slider.map(|k| GroupEdit::Of(details[k]));
+    }
+    let Edit::Commit(to) = edit else {
+        return None;
+    };
+    if place.is_none() && id != GroupSliders::MENU {
+        return None;
+    }
+    let mut all: Vec<_> = (details.into_iter().zip(held).enumerate())
+        .filter(|(k, (id, _))| place != Some(*k) && !keyed(*id))
+        .map(|(_, (id, v))| (id, Value::Float(v)))
+        .collect();
+    all.extend(GroupSliders::SLIDERS.map(|id| (id, Value::Float(0.0))));
+    all.push((place.map_or(id, |k| details[k]), to.clone()));
+    Some(GroupEdit::All(all))
+}
+
+/// The parameter in Details that slider `id` shows, unless the sliders hold
+/// values themselves.
+fn group_shown(match_name: &str, id: u32, value: &mut dyn FnMut(u32) -> f64) -> Option<u32> {
+    match group_edit(match_name, id, &Edit::None, value, &|_| false)? {
+        GroupEdit::Of(detail) => Some(detail),
+        GroupEdit::All(_) => None,
+    }
+}
+
 /// Hue/Saturation's Hue, Saturation and Lightness rows are named after the
 /// range Channel Control shows (AE: Master Hue, Red Hue … Magenta Hue).
 fn hue_saturation_label(def: &EffectDef, param: &EffectParamDef, channel: usize) -> Option<String> {
@@ -1116,6 +1169,15 @@ fn param_row(
             stored_shown(session, eval, stage, effect, def, param.id, now)
                 .map(|(.., values, k)| Value::Float(values[k]))
         })
+        .or_else(|| {
+            let mut number = |id| {
+                let v = common::current_value(eval.get(stage), stage, effect, &param_attr(id), now);
+                let v = v.or_else(|| def.param(id)?.default.clone());
+                v.and_then(|v| v.as_f64()).unwrap_or(0.0)
+            };
+            let detail = group_shown(&def.match_name, param.id, &mut number)?;
+            shown_value(session, eval, stage, effect, def, detail, now)
+        })
         .or_else(|| common::current_value(eval.get(cx.stage), stage, effect, &attr, now))
         .or_else(|| {
             let layer = super::layer_of(effect)?;
@@ -1730,6 +1792,29 @@ fn param_row(
             cx.invoke_with("attr.set_many", json!({"edits": edits}));
             return;
         }
+    }
+    let mut number = |id| {
+        let v = common::current_value(eval.get(stage), stage, effect, &param_attr(id), now);
+        let v = v.or_else(|| def.param(id)?.default.clone());
+        v.and_then(|v| v.as_f64()).unwrap_or(0.0)
+    };
+    let keyed = |id| data_keyed(stage, effect, id);
+    match group_edit(&def.match_name, param.id, &edit, &mut number, &keyed) {
+        Some(GroupEdit::Of(detail)) => {
+            common::apply_edit(cx, session, effect, &param_attr(detail), now, edit);
+            return;
+        }
+        Some(GroupEdit::All(values)) => {
+            session.lock().scrub = None;
+            let time = query::to_key_time(stage, effect, now);
+            let edits: Vec<_> = values
+                .into_iter()
+                .map(|(id, value)| json!({"path": effect, "attr": param_attr(id), "time": time, "value": value}))
+                .collect();
+            cx.invoke_with("attr.set_many", json!({"edits": edits}));
+            return;
+        }
+        None => {}
     }
     if let Some((data, edit)) = stored_shown(session, eval, stage, effect, def, param.id, now)
         .and_then(|stored| stored_edit(def, stored, &edit))
