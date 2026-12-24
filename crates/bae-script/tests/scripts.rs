@@ -2806,6 +2806,45 @@ fn properties_know_their_range_and_state() {
     );
 }
 
+/// A layer with sound has an Audio group, as in AE; one without has none.
+#[test]
+fn layers_with_sound_have_audio_levels() {
+    let mut fx = Fx::new();
+    let made = "var c = app.project.items.addComp('C', 100, 80, 1, 4, 24), \
+                s = c.layers.addSolid([1, 0, 0], 'S', 100, 80, 1);";
+    fx.ok(made);
+    let look = "var s = app.project.item(1).layer(1) || app.project.item(2).layer(1);";
+    assert_eq!(
+        fx.ok(&format!("{look} [s.property('ADBE Audio Group'), s.audio]")),
+        json!([null, null])
+    );
+    let layer = query::comps(&fx.stage)[0].child("layers").unwrap();
+    let layer = fx.stage.children(&layer)[0].clone();
+    let source = fx.stage.prim(&layer).unwrap().value("source").cloned();
+    let sound = bae_model::Op::SetValue {
+        path: source.unwrap().as_prim_ref().unwrap().clone(),
+        attr: "has_audio".into(),
+        value: Some(Value::Bool(true)),
+    };
+    let author = fx.author.clone();
+    fx.stage
+        .transact(&author, "sound", |tx| tx.apply(sound))
+        .unwrap();
+    let set = "var g = s.property('ADBE Audio Group'), p = g.property('ADBE Audio Levels'); \
+               p.setValue([-6, -3]); \
+               [g.name, p.name, p.value, s.audio.audioLevels.value, s.property('Audio Levels').value]";
+    assert_eq!(
+        fx.ok(&format!("{look} {set}")),
+        json!([
+            "Audio",
+            "Audio Levels",
+            [-6.0, -3.0],
+            [-6.0, -3.0],
+            [-6.0, -3.0]
+        ])
+    );
+}
+
 /// What is on now: `active` follows the time, the eye and the solo switches,
 /// and the top camera there is; a layer splits in two (AE 26.2.1).
 #[test]
