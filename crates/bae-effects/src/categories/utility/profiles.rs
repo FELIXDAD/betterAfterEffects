@@ -5,7 +5,7 @@ use std::borrow::Cow;
 
 use bae_color::{
     Affine, Chromaticities, ColorOp, ColorSpace, ColorSpaceKind, ColorTransform, Encoding, LogOp,
-    TransferFunction as T, builtin as b, primaries::white,
+    NegativeStyle, PowerOp, TransferFunction as T, builtin as b, primaries::white,
 };
 
 /// Profiles made by measuring film, prints and older cameras, and looks: tables without a
@@ -151,6 +151,17 @@ pub(super) fn space(label: &str, linear: bool) -> Option<ColorSpace> {
         let white = T::Hlg.decode(signal.parse::<f64>().ok()? / 100.0);
         let curve = vec![ColorOp::Decode(T::Hlg), scale(1.0 / white)];
         return Some(steps(plain(gamut), Encoding::Hdr, curve));
+    }
+    // HLG as light of a display of 1000 cd/m² (BT.2100: a gamma of 1.2), whose 1 is a
+    // white of so many cd/m².
+    if let Some(nits) = label.strip_prefix("Rec.2100 HLG W") {
+        let white: f64 = nits.parse().ok()?;
+        let display = ColorOp::Power(PowerOp {
+            exponent: [1.2; 3],
+            negative: NegativeStyle::Mirror,
+        });
+        let curve = vec![ColorOp::Decode(T::Hlg), display, scale(1000.0 / white)];
+        return Some(steps(plain(Chromaticities::REC2020), Encoding::Hdr, curve));
     }
     let found = match label {
         "Apple RGB" => rgb(APPLE, T::Gamma(1.8)),
@@ -310,6 +321,8 @@ mod tests {
             // 203 cd/m² are 58 % of PQ (BT.2408), 100 are 50.8 %.
             ("Rec.2100 PQ W203", 0.5806888),
             ("P3 D65 PQ W100", 0.5080784),
+            // BT.2408: 203 cd/m² are 75 % of HLG.
+            ("Rec.2100 HLG W203", 0.75),
             ("Rec.2100 HLG Scene W100", 1.0),
             ("Rec.2100 HLG Scene W75", 0.75),
             ("Rec.709 HLG Scene W63", 0.63),
