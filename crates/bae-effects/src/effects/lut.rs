@@ -9,7 +9,9 @@ use bae_gpu::{
     wgpu::{self, util::DeviceExt},
 };
 use bae_model::{EffectDef, ParamKind, Value};
-use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, Store};
+use bae_render::{
+    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError, Store,
+};
 use parking_lot::Mutex;
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -224,6 +226,9 @@ pub(crate) fn ocio_effect(
 impl Effect for ApplyLut {
     fn def(&self) -> &EffectDef {
         &self.def
+    }
+    fn keeps_opaque(&self, _: &RenderEffect) -> bool {
+        true
     }
     fn render(
         &self,

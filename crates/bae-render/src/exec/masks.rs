@@ -57,16 +57,18 @@ struct Place {
     size: [u32; 2],
 }
 
-/// Most texels of a page, unless one region has more. What a page is drawn
-/// through (coverage, resolve) takes three times its memory, and is made once
-/// for all pages.
-const MAX_PAGE_TEXELS: u64 = 4096 * 4096;
+/// Texels of a page, unless one region has more. What a page is drawn through
+/// (coverage, resolve) takes three times its memory, and is made once for all
+/// pages.
+pub(super) const PAGE_TEXELS: u64 = 4096 * 4096;
 
-/// [`MAX_PAGE_TEXELS`]; fewer in tests that draw small frames in parts.
-pub(super) fn page_texels() -> u64 {
-    crate::testing::frame_budget().map_or(MAX_PAGE_TEXELS, |bytes| {
-        (bytes / 24).clamp(256 * 256, MAX_PAGE_TEXELS)
-    })
+/// Texels of a page on a card with memory of its own, of which `room` bytes are free: a
+/// quarter of them, at most, for what it is drawn through. Every page is two or three
+/// passes and waits for the one before, so there should be few. (It doubles: frames that
+/// have a little more or less room than the last use the same textures.)
+pub(super) fn page_texels(room: u64) -> u64 {
+    let times = room / (4 * 6 * PAGE_TEXELS);
+    PAGE_TEXELS << times.max(1).ilog2()
 }
 
 /// Shelf packing (tallest first) with a one-texel gutter around every region.
@@ -204,8 +206,9 @@ pub(super) fn stay(graph: &RenderGraph, needed: &[bool]) -> bool {
 }
 
 /// Encodes the mask nodes `nodes` of `graph`: their images are then in
-/// [`ExecCtx::mask_outs`]. `stay`: they are all of the frame's, and kept for
-/// the next.
+/// [`ExecCtx::mask_outs`]. `page`: [`super::steps::mask_page`]. `stay`: they are all
+/// of the frame's, and kept for the next.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn encode(
     ctx: &mut ExecCtx<'_>,
     encoder: &mut wgpu::CommandEncoder,
@@ -213,6 +216,7 @@ pub(super) fn encode(
     buffers: &mut MaskBuffers,
     graph: &RenderGraph,
     nodes: impl Iterator<Item = usize>,
+    page: u64,
     stay: bool,
 ) -> Result<(), RenderError> {
     let nodes: Vec<(usize, &MaskNode)> = nodes
@@ -242,7 +246,7 @@ pub(super) fn encode(
         .iter()
         .map(|(_, r)| r.texels().map(|v| v.clamp(1, limit - 2)))
         .collect();
-    let (places, pages) = pack(&sizes, limit, page_texels());
+    let (places, pages) = pack(&sizes, limit, page);
     let page_image = |pool: &mut TexturePool, format, size: [u32; 2]| {
         pool.acquire_texels(
             device,
@@ -461,7 +465,7 @@ pub(super) fn encode(
             [x1 - x0, y1 - y0].map(|v| v.clamp(1, limit - 2))
         })
         .collect();
-    let (acc_places, acc_pages) = pack(&acc_sizes, limit, page_texels());
+    let (acc_places, acc_pages) = pack(&acc_sizes, limit, page);
     let acc_pages = if multi.is_empty() {
         Vec::new()
     } else {
@@ -1031,7 +1035,7 @@ mod tests {
     #[test]
     fn packing_keeps_gutters_and_spills_into_pages() {
         let sizes = [[100, 50], [30, 80], [100, 50], [10, 10]];
-        let (places, pages) = pack(&sizes, 8192, MAX_PAGE_TEXELS);
+        let (places, pages) = pack(&sizes, 8192, PAGE_TEXELS);
         assert_eq!(pages.len(), 1);
         for (i, a) in places.iter().enumerate() {
             assert!(a.origin[0] >= 1 && a.origin[1] >= 1);
@@ -1046,7 +1050,7 @@ mod tests {
                 assert!(apart, "{a:?} {b:?}");
             }
         }
-        let (places, pages) = pack(&[[200, 150]; 3], 320, MAX_PAGE_TEXELS);
+        let (places, pages) = pack(&[[200, 150]; 3], 320, PAGE_TEXELS);
         assert!(pages.len() >= 2, "{pages:?}");
         assert!(places.iter().all(|p| p.origin[1] + p.size[1] < 320));
         // Many: pages of as many texels, or as large as one that has more.
@@ -1055,5 +1059,16 @@ mod tests {
         assert!(pages.iter().all(|[w, h]| w * h <= 2 << 20), "{pages:?}");
         let (_, pages) = pack(&[[3000, 2000]; 2], 16384, 2 << 20);
         assert_eq!(pages, [[3002, 2002]; 2]);
+    }
+
+    #[test]
+    fn a_card_with_room_has_few_pages() {
+        const GIB: u64 = 1 << 30;
+        // Next to no room, some, an eighth of 28 GB.
+        let pages = [0, GIB / 2, GIB, 7 * GIB / 2].map(|room| page_texels(room) / PAGE_TEXELS);
+        assert_eq!(pages, [1, 1, 2, 8]);
+        // 200 masks that cover 2400 x 1400 of 4K layers each.
+        let count = |page| pack(&[[2400, 1400]; 200], 16384, page).1.len();
+        assert_eq!([count(PAGE_TEXELS), count(8 * PAGE_TEXELS)], [100, 7]);
     }
 }

@@ -6,7 +6,8 @@ use crate::params::Params;
 use crate::target::{EffectTarget, TargetEffect};
 use bae_model::{EffectDef, ParamKind};
 use bae_render::{
-    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::LayerDependency,
+    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError,
+    effect::LayerDependency,
 };
 
 pub(super) const UNIFORM_BYTES: usize = 112;
@@ -163,6 +164,9 @@ impl Effect for ShadowHighlight {
 
     fn def(&self) -> &EffectDef {
         &self.0
+    }
+    fn keeps_opaque(&self, _: &RenderEffect) -> bool {
+        true
     }
     fn input_roi(&self, p: &EffectParams<'_>, roi: IRect) -> IRect {
         let v = Params::new(&self.0, p);
