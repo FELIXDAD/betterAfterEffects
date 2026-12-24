@@ -73,11 +73,13 @@ pub fn pack(records: &Path) -> io::Result<Vec<u8>> {
         row[72..].copy_from_slice(&((record.len() - 32) as u32).to_le_bytes());
     }
     bytes.extend_from_slice(blake3::hash(&bytes).as_bytes());
-    let archive = Archive::parse(bytes).ok_or_else(|| Error::other("invalid shader package"))?;
+    let archive = Archive::parse(std::io::Cursor::new(&bytes))
+        .ok_or_else(|| Error::other("invalid shader package"))?;
     for (key, record) in items {
         if archive.get(&key.into()).as_deref() != Some(&record[32..]) {
             return Err(Error::other("shader package did not round trip"));
         }
     }
-    Ok(archive.bytes)
+    drop(archive);
+    Ok(bytes)
 }

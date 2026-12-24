@@ -3,7 +3,7 @@
 //! frame; all frames share a dictionary. Only the requested frame is decoded.
 
 use std::fs::File;
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -22,11 +22,17 @@ const HEADER: usize = 16;
 // Key, keyed checksum, frame start, frame length and uncompressed length.
 const ROW: usize = 32 + 32 + 4 + 4 + 4;
 
-pub struct Archive {
-    bytes: Vec<u8>,
-    index_end: usize,
+pub struct Archive<R = File> {
+    index: Vec<[u8; ROW]>,
     data_start: usize,
-    decoder: Mutex<FrameDecoder>,
+    data_end: usize,
+    reader: Mutex<Reader<R>>,
+}
+
+struct Reader<R> {
+    source: R,
+    frame: Vec<u8>,
+    decoder: FrameDecoder,
 }
 
 fn number(bytes: &[u8]) -> usize {
@@ -35,69 +41,98 @@ fn number(bytes: &[u8]) -> usize {
 
 impl Archive {
     pub fn open(path: &Path) -> Option<Self> {
-        let file = File::open(path).ok()?;
-        let size = usize::try_from(file.metadata().ok()?.len()).ok()?;
-        if size > LIMIT {
-            return None;
-        }
-        let mut bytes = vec![0; size];
-        file.take(LIMIT as u64).read_exact(&mut bytes).ok()?;
-        Self::parse(bytes)
+        Self::parse(File::open(path).ok()?)
     }
+}
 
-    fn parse(bytes: Vec<u8>) -> Option<Self> {
-        if !(HEADER + ROW + 32..=LIMIT).contains(&bytes.len()) || !bytes.starts_with(MAGIC) {
+impl<R: Read + Seek> Archive<R> {
+    fn parse(mut source: R) -> Option<Self> {
+        let size = usize::try_from(source.seek(SeekFrom::End(0)).ok()?).ok()?;
+        if !(HEADER + ROW + 32..=LIMIT).contains(&size) {
             return None;
         }
-        let data_end = bytes.len() - 32;
-        if blake3::hash(&bytes[..data_end]).as_bytes() != &bytes[data_end..] {
+        source.rewind().ok()?;
+        let mut header = [0; HEADER];
+        source.read_exact(&mut header).ok()?;
+        if !header.starts_with(MAGIC) {
             return None;
         }
-        let count = number(&bytes[8..]);
-        let dict_len = number(&bytes[12..]);
+        let data_end = size - 32;
+        let count = number(&header[8..]);
+        let dict_len = number(&header[12..]);
         if count == 0 || count > data_end / ROW || dict_len > DICTIONARY {
             return None;
         }
-        let index_end = HEADER + count * ROW;
-        let data_start = index_end + dict_len;
+        let data_start = HEADER + count * ROW + dict_len;
         if data_start >= data_end {
             return None;
         }
+
+        // Validate the same bytes as the packager, but keep only the index
+        // and dictionary. Requests read one compressed frame from the file.
+        let mut index = vec![[0; ROW]; count];
+        source.read_exact(index.as_flattened_mut()).ok()?;
+        let mut dictionary = vec![0; dict_len];
+        source.read_exact(&mut dictionary).ok()?;
+        let mut hash = blake3::Hasher::new();
+        hash.update(&header);
+        hash.update(index.as_flattened());
+        hash.update(&dictionary);
+        hash.update_reader(source.by_ref().take((data_end - data_start) as u64))
+            .ok()?;
+        let mut tag = [0; 32];
+        source.read_exact(&mut tag).ok()?;
+        if hash.finalize().as_bytes() != &tag {
+            return None;
+        }
+
         let mut decoder = FrameDecoder::new();
         decoder.set_max_window_size(MAX_ENTRY as u64);
         if dict_len != 0 {
-            let dict = Dictionary::decode_dict(&bytes[index_end..data_start]).ok()?;
-            decoder.add_dict(dict).ok()?;
+            decoder
+                .add_dict(Dictionary::decode_dict(&dictionary).ok()?)
+                .ok()?;
         }
         Some(Self {
-            bytes,
-            index_end,
+            index,
             data_start,
-            decoder: Mutex::new(decoder),
+            data_end,
+            reader: Mutex::new(Reader {
+                source,
+                frame: Vec::new(),
+                decoder,
+            }),
         })
     }
 
     pub fn get(&self, key: &blake3::Hash) -> Option<Vec<u8>> {
-        let (rows, _) = self.bytes[HEADER..self.index_end].as_chunks::<ROW>();
-        let i = rows
+        let i = self
+            .index
             .binary_search_by(|row| row[..32].cmp(key.as_bytes()))
             .ok()?;
-        let row = &rows[i];
-        let offset = number(&row[64..]);
+        let row = &self.index[i];
+        let start = self.data_start.checked_add(number(&row[64..]))?;
         let compressed = number(&row[68..]);
         let size = number(&row[72..]);
-        if !(4..=MAX_ENTRY).contains(&size) {
+        if !(4..=MAX_ENTRY).contains(&size)
+            || compressed == 0
+            || start.checked_add(compressed)? > self.data_end
+        {
             return None;
         }
-        let frames = &self.bytes[self.data_start..self.bytes.len() - 32];
-        let frame = frames.get(offset..offset.checked_add(compressed)?)?;
         let mut bytes = vec![0; size];
-        let written = self
-            .decoder
-            .lock()
-            .ok()?
-            .decode_all(frame, &mut bytes)
-            .ok()?;
+        let written = {
+            let mut reader = self.reader.lock().ok()?;
+            let Reader {
+                source,
+                frame,
+                decoder,
+            } = &mut *reader;
+            source.seek(SeekFrom::Start(start as u64)).ok()?;
+            frame.resize(compressed, 0);
+            source.read_exact(frame).ok()?;
+            decoder.decode_all(frame, &mut bytes).ok()?
+        };
         (written == size
             && bytes.starts_with(b"DXBC")
             && blake3::keyed_hash(key.as_bytes(), &bytes).as_bytes() == &row[32..64])
@@ -126,21 +161,31 @@ mod tests {
             std::fs::write(dir.path().join(format!("{key}.dxbc")), record).unwrap();
             records.push((key, body));
         }
-        let bytes = pack(dir.path()).unwrap();
-        let archive = Archive::parse(bytes).unwrap();
-        assert!(archive.data_start > archive.index_end);
-        let (rows, _) = archive.bytes[HEADER..archive.index_end].as_chunks::<ROW>();
+        let mut bytes = pack(dir.path()).unwrap();
+        let path = dir.path().join("shaders.fxc");
+        std::fs::write(&path, &bytes).unwrap();
+        let archive = Archive::open(&path).unwrap();
+        assert!(archive.data_start > HEADER + ROW * archive.index.len());
         let offsets: std::collections::BTreeSet<_> =
-            rows.iter().map(|r| number(&r[64..])).collect();
+            archive.index.iter().map(|r| number(&r[64..])).collect();
         assert_eq!(offsets.len(), 64);
-        for (key, body) in records.iter().rev() {
-            assert_eq!(archive.get(key).as_ref(), Some(body));
-        }
+        std::thread::scope(|scope| {
+            for subset in records.chunks(32) {
+                let archive = &archive;
+                scope.spawn(move || {
+                    for (key, body) in subset.iter().rev() {
+                        assert_eq!(archive.get(key).as_ref(), Some(body));
+                    }
+                });
+            }
+        });
         assert!(archive.get(&blake3::hash(b"missing")).is_none());
-        let mut bytes = archive.bytes;
+        File::create(&path).unwrap();
+        assert!(archive.get(&records[0].0).is_none());
+        drop(archive);
         bytes[HEADER + 12] ^= 1;
-        assert!(Archive::parse(bytes.clone()).is_none());
+        assert!(Archive::parse(std::io::Cursor::new(&bytes)).is_none());
         bytes.truncate(HEADER);
-        assert!(Archive::parse(bytes).is_none());
+        assert!(Archive::parse(std::io::Cursor::new(&bytes)).is_none());
     }
 }
