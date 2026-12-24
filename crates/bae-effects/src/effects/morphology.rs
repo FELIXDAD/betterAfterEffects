@@ -132,8 +132,121 @@ fn axis(steps: &mut Vec<Step>, want: i32, horizontal: bool, minimum: bool) {
     }
 }
 
-struct Setup {
+/// A minimum or a maximum over a window that reaches so far to each side.
+#[derive(Clone, Copy, Debug)]
+struct Extreme {
+    x: i32,
+    y: i32,
+    minimum: bool,
+}
+
+enum Work {
+    Extrema(Vec<Extreme>),
+    /// Simple Choker's, which reaches so far.
+    Blur(i32),
+}
+
+impl Work {
+    /// `most`: how far it is worth to reach across and down.
+    fn steps(&self, most: [i32; 2]) -> Vec<Step> {
+        let mut steps = Vec::new();
+        match self {
+            Self::Extrema(all) => {
+                for e in all {
+                    axis(&mut steps, e.x.min(most[0]), true, e.minimum);
+                    axis(&mut steps, e.y.min(most[1]), false, e.minimum);
+                }
+            }
+            Self::Blur(0) => {}
+            Self::Blur(r) => steps.extend([(*r, 0), (0, *r)].map(|(x, y)| Step {
+                x,
+                y,
+                minimum: false,
+            })),
+        }
+        steps
+    }
+
+    /// How far it is worth to reach for `roi` of a picture that is `domain`: from there on a
+    /// window has the same in it however large it gets.
+    ///
+    /// One that reaches as far as both are wide has all of the picture in it, and what is
+    /// beyond, on either side. Of a maximum and then a minimum half of that is enough: the
+    /// maximum grows, and with each of its windows ending in the picture on one side at most
+    /// there is one for each place to end at. (Not the other way round: a minimum does not
+    /// grow, and with repeated edges its windows end in the picture sooner than that.)
+    fn worth(&self, roi: IRect, domain: IRect) -> [i32; 2] {
+        let size = roi.union(&domain).size().map(|n| n as i32);
+        match self {
+            Self::Extrema(all) => match all[..] {
+                [first, second] if !first.minimum && second.minimum => size.map(|n| n / 2 + 1),
+                _ => size,
+            },
+            Self::Blur(_) => [i32::MAX; 2],
+        }
+    }
+}
+
+/// What the steps read and write, and the images between them.
+struct Plan {
     steps: Vec<Step>,
+    /// Where there is something for each step to read.
+    domains: Vec<IRect>,
+    /// What each step reads, and after the last what is asked for.
+    rects: Vec<IRect>,
+    /// How many steps in a row write to images of one place, and that place. (Not the last
+    /// step, which writes the result.)
+    images: Vec<(usize, IRect)>,
+}
+
+impl Plan {
+    fn new(steps: Vec<Step>, roi: IRect, domain: IRect) -> Self {
+        // What each step has to read: a maximum or a blur reaches past what it
+        // was given, for the steps after it too.
+        let mut domains = vec![domain; steps.len()];
+        for (i, step) in steps[..steps.len() - 1].iter().enumerate() {
+            domains[i + 1] = if step.minimum {
+                domains[i]
+            } else {
+                step.read(domains[i])
+            };
+        }
+        let mut rects = vec![roi; steps.len() + 1];
+        for (i, &step) in steps.iter().enumerate().rev() {
+            rects[i] = step.read(rects[i + 1]).intersect(&domains[i]);
+        }
+        let between = steps.len() - 1;
+        let all = rects[1..].iter().fold(roi, |all, r| all.union(r));
+        let mut images = Vec::new();
+        if between > 0 && all.area() <= 2 * roi.area().max(domain.area()) {
+            images.push((between, all));
+        } else {
+            // Steps across need little of the height and those down little of the width:
+            // one place for all would be as wide and as high as they reach.
+            let mut i = 0;
+            while i < between {
+                let across = steps[i].x > 0;
+                let same = steps[i..between].iter().take_while(|s| (s.x > 0) == across);
+                let n = same.count();
+                let place = rects[i + 1..=i + n].iter();
+                let place = place.fold(IRect::EMPTY, |all, r| all.union(r));
+                // (Nothing of the picture gets here: any place will do.)
+                let any = IRect::new(roi.x0, roi.y0, roi.x0 + 1, roi.y0 + 1);
+                images.push((n, if place.is_empty() { any } else { place }));
+                i += n;
+            }
+        }
+        Self {
+            steps,
+            domains,
+            rects,
+            images,
+        }
+    }
+}
+
+struct Setup {
+    work: Work,
     mask: u32,
     repeat: bool,
     view_matte: bool,
@@ -195,7 +308,6 @@ impl Morphology {
     fn setup(&self, params: &EffectParams<'_>) -> Setup {
         let p = Params::new(&self.def, params);
         let r = self.radius(params);
-        let mut steps = Vec::new();
         if self.choker {
             // A Gaussian on alpha, then a clipped linear remap around a
             // threshold (spreading mirrors it); see `choker_curve`.
@@ -207,20 +319,8 @@ impl Morphology {
                 1.0 - threshold - spread_offset
             };
             let (gain, bias) = (gain, 0.5 - gain * threshold);
-            if r > 0 {
-                steps.push(Step {
-                    x: r,
-                    y: 0,
-                    minimum: false,
-                });
-                steps.push(Step {
-                    x: 0,
-                    y: r,
-                    minimum: false,
-                });
-            }
             return Setup {
-                steps,
+                work: Work::Blur(r),
                 mask: 8,
                 repeat: false,
                 view_matte: p.popup(1) == 2,
@@ -236,14 +336,11 @@ impl Morphology {
             _ => &[false],
         };
         let direction = p.popup(4);
-        for &minimum in operations {
-            if direction != 3 {
-                axis(&mut steps, r, true, minimum);
-            }
-            if direction != 2 {
-                axis(&mut steps, r, false, minimum);
-            }
-        }
+        let extrema = operations.iter().map(|&minimum| Extreme {
+            x: if direction == 3 { 0 } else { r },
+            y: if direction == 2 { 0 } else { r },
+            minimum,
+        });
         let mask = match p.popup(3) {
             2 => 15,
             3 => 1,
@@ -253,7 +350,7 @@ impl Morphology {
             _ => 7,
         };
         Setup {
-            steps,
+            work: Work::Extrema(extrema.collect()),
             mask,
             repeat: p.b(5),
             view_matte: false,
@@ -296,8 +393,8 @@ impl Effect for Morphology {
     }
 
     fn input_roi(&self, params: &EffectParams<'_>, roi: IRect) -> IRect {
-        self.setup(params)
-            .steps
+        let work = self.setup(params).work;
+        work.steps([i32::MAX; 2])
             .iter()
             .rev()
             .fold(roi, |r, &s| s.read(r))
@@ -347,14 +444,13 @@ pub(crate) fn filter_alpha(
     roi: IRect,
     operations: &[Extremum],
 ) -> Result<GpuImage, RenderError> {
-    let mut steps = Vec::new();
-    for op in operations {
-        let minimum = matches!(op, Extremum::Min(_));
-        axis(&mut steps, op.radius(), true, minimum);
-        axis(&mut steps, op.radius(), false, minimum);
-    }
+    let extrema = operations.iter().map(|op| Extreme {
+        x: op.radius(),
+        y: op.radius(),
+        minimum: matches!(op, Extremum::Min(_)),
+    });
     Setup {
-        steps,
+        work: Work::Extrema(extrema.collect()),
         mask: 8,
         repeat: true,
         view_matte: false,
@@ -373,64 +469,82 @@ impl Setup {
         roi: IRect,
         choker: bool,
     ) -> Result<GpuImage, RenderError> {
-        let Self {
-            mut steps,
-            mask,
-            repeat,
-            view_matte,
-            sigma,
-            gain,
-            bias,
-        } = self;
-        if roi.is_empty() || (steps.is_empty() && !view_matte) {
+        if roi.is_empty() {
             return Ok(input.clone());
         }
+        let grid = image_grid::grid_scale(params, input);
+        let domain =
+            image_grid::layer_rect(params).union(&image_grid::pixel_rect(input.rect, 1.0 / grid));
+        let mut steps = self.work.steps(self.work.worth(roi, domain));
         if steps.is_empty() {
+            if !self.view_matte {
+                return Ok(input.clone());
+            }
             steps.push(Step {
                 x: 0,
                 y: 0,
                 minimum: false,
             });
         }
+        self.draw(target, params, input, choker, Plan::new(steps, roi, domain))
+    }
+
+    fn draw(
+        self,
+        target: &mut dyn EffectTarget,
+        params: &EffectParams<'_>,
+        input: &GpuImage,
+        choker: bool,
+        plan: Plan,
+    ) -> Result<GpuImage, RenderError> {
+        let Self {
+            mask,
+            repeat,
+            view_matte,
+            sigma,
+            gain,
+            bias,
+            ..
+        } = self;
+        let Plan {
+            steps,
+            domains,
+            rects,
+            images,
+        } = plan;
         let grid = image_grid::grid_scale(params, input);
-        let domain =
-            image_grid::layer_rect(params).union(&image_grid::pixel_rect(input.rect, 1.0 / grid));
-        // What each step has to read: a maximum or a blur reaches past what it
-        // was given, for the steps after it too.
-        let mut domains = vec![domain; steps.len()];
-        for (i, step) in steps[..steps.len() - 1].iter().enumerate() {
-            domains[i + 1] = if step.minimum {
-                domains[i]
-            } else {
-                step.read(domains[i])
-            };
-        }
-        let mut rects = vec![roi; steps.len() + 1];
-        for (i, &step) in steps.iter().enumerate().rev() {
-            rects[i] = step.read(rects[i + 1]).intersect(&domains[i]);
-        }
-        let work_roi = rects[1..].iter().fold(roi, |all, r| all.union(r));
-        let work_rect = image_grid::pixel_rect(work_roi, grid);
-        let work: Vec<_> = (0..(steps.len() - 1).min(2))
-            .map(|_| target.allocate(work_rect, grid))
-            .collect::<Result<_, _>>()?;
+        let roi = rects[steps.len()];
         let output = target.allocate(image_grid::pixel_rect(roi, grid), grid)?;
         let rt = gpu::runtime(target.gpu());
         let kernel = image_grid::kernel(&rt, target.format(), LABEL, SOURCE, UNIFORM_SIZE)?;
-        let pass = target.compute_pass();
+        let mut images = images.into_iter();
+        // The images the next steps write to by turns, for how many steps, and their place.
+        let (mut writes, mut left, mut place) = (Vec::new(), 0, roi);
+        let mut before: Option<GpuImage> = None;
         for (i, step) in steps.iter().enumerate() {
             let first = i == 0;
             let last = i == steps.len() - 1;
-            let src = if first { input } else { &work[(i - 1) % 2] };
-            let dst = if last { &output } else { &work[i % 2] };
+            if last {
+                (writes, place) = (vec![output.clone()], roi);
+            } else if left == 0 {
+                (left, place) = images.next().expect("one for every step but the last");
+                let rect = image_grid::pixel_rect(place, grid);
+                writes = (0..left.min(2))
+                    .map(|_| target.allocate(rect, grid))
+                    .collect::<Result<_, _>>()?;
+            }
+            left = left.saturating_sub(1);
+            // (The one the step before did not write to.)
+            writes.rotate_left(1);
+            let dst = writes[0].clone();
+            let src = before.as_ref().unwrap_or(input);
             let mut w = UniformWriter::with_size(UNIFORM_SIZE as usize);
             image_grid::image_coords(&mut w, 0, src, grid);
             image_grid::image_coords(&mut w, 32, input, grid);
-            let origin = if last { roi } else { work_roi };
             w.i32s(64, &image_grid::rect4(rects[i]))
                 .i32s(80, &image_grid::rect4(rects[i + 1]))
                 .i32s(96, &image_grid::rect4(domains[i]))
-                .i32s(112, &[step.x, step.y, origin.x0, origin.y0])
+                .i32s(112, &[step.x, step.y, place.x0, place.y0])
                 .f32(128, sigma)
                 .u32(132, mask)
                 .u32(
@@ -455,7 +569,9 @@ impl Setup {
                     Resource::View(&dst.view),
                 ],
             );
+            let pass = target.compute_pass();
             gpu::dispatch(pass, &kernel, &group, &[offset], rects[i + 1].size());
+            before = Some(dst);
         }
         Ok(output)
     }
@@ -477,5 +593,170 @@ mod tests {
             }
             assert_eq!(reach, r);
         }
+    }
+
+    /// What there is between the steps does not grow with the radius: a few times what is
+    /// asked for and what is there, also where one of them lies beside the other.
+    #[test]
+    fn huge_radii_take_no_more_room_than_the_picture() {
+        let domain = IRect::from_size(1920, 1080);
+        let away = IRect::new(2500, 300, 3100, 1300);
+        for operations in [&[true][..], &[false], &[true, false], &[false, true]] {
+            for roi in [domain, away, IRect::new(700, 400, 760, 440)] {
+                for r in [1, 30, 500, 2_000, 9_000, 32_000] {
+                    let all = operations.iter().map(|&minimum| Extreme {
+                        x: r,
+                        y: r,
+                        minimum,
+                    });
+                    let work = Work::Extrema(all.collect());
+                    let steps = work.steps(work.worth(roi, domain));
+                    let plan = Plan::new(steps, roi, domain);
+                    let written = plan.images.iter().map(|(n, _)| n).sum::<usize>();
+                    assert_eq!(written, plan.steps.len() - 1);
+                    let largest = plan.images.iter().map(|(_, r)| r.area()).max();
+                    let around = roi.union(&domain).area();
+                    let largest = largest.unwrap_or(0);
+                    assert!(
+                        largest <= 5 * around,
+                        "{operations:?} {roi:?} {r}: {largest} of {around}"
+                    );
+                    // Each step writes within its image.
+                    let mut step = 0;
+                    for &(n, place) in &plan.images {
+                        for rect in &plan.rects[step + 1..=step + n] {
+                            assert!(place.contains(rect), "{place:?} {rect:?}");
+                        }
+                        step += n;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Usual radii go as ever: two images that all steps write to.
+    #[test]
+    fn a_usual_radius_takes_two_images_in_one_place() {
+        let domain = IRect::from_size(1920, 1080);
+        for r in [2, 20, 100] {
+            let work = Work::Extrema(vec![Extreme {
+                x: r,
+                y: r,
+                minimum: false,
+            }]);
+            let plan = Plan::new(work.steps(work.worth(domain, domain)), domain, domain);
+            assert_eq!(plan.images.len(), 1, "{r}");
+        }
+    }
+
+    /// To the last bit what it was when every step reached as far as it was told and all
+    /// wrote to two images in one place, whatever the radius is to the size of the picture.
+    #[test]
+    fn the_picture_is_the_same_however_far_it_is_worth_to_reach() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let Some(minimax) = crate::get("ADBE Minimax") else {
+            unreachable!("built in")
+        };
+        let format = wgpu::TextureFormat::Rgba32Float;
+        let [w, h] = [19, 12];
+        let domain = IRect::from_size(w, h);
+        // Holes, edges that are not transparent, and more than white.
+        let pixels = (0..w * h).map(|i| {
+            let (x, y) = (i % w, i / w);
+            let a = [0.0, 0.25, 0.5, 1.0][(x * 7 + y * 5 + x * y) as usize % 4];
+            let v = |k: u32| ((x * k + y * 3) % 11) as f32 / 8.0;
+            [v(5) * a, v(7) * a, v(2) * a, a]
+        });
+        let data: Vec<u8> = pixels.flatten().flat_map(f32::to_le_bytes).collect();
+        let texture = bae_gpu::transfer::create_texture_with_data(
+            &gpu,
+            &wgpu::TextureDescriptor {
+                label: Some("morphology test"),
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: crate::IMAGE_USAGE,
+                view_formats: &[],
+            },
+            &data,
+        )
+        .unwrap();
+        let input = GpuImage::from_texture(texture, bae_render::ImageAlpha::Premultiplied);
+        let rois = [
+            domain,
+            IRect::new(4, 3, 9, 8),
+            // Past the edges, and beside the picture.
+            IRect::new(-9, -5, 30, 20),
+            IRect::new(26, 2, 33, 9),
+        ];
+        let path = bae_model::PrimPath::new("/a/effects/fx").unwrap();
+        let mut compared = 0;
+        for operation in 1..=4 {
+            for repeat in [false, true] {
+                for direction in 1..=3 {
+                    for radius in [1, 4, 6, 7, 10, 11, 12, 13, 18, 19, 20, 25, 39, 60] {
+                        let instance = bae_render::RenderEffect {
+                            path: path.clone(),
+                            effect: "ADBE Minimax".into(),
+                            enabled: true,
+                            params: vec![
+                                (1, bae_model::Value::Int(operation)),
+                                (2, bae_model::Value::Float(f64::from(radius))),
+                                (3, bae_model::Value::Int(2)),
+                                (4, bae_model::Value::Int(direction)),
+                                (5, bae_model::Value::Bool(repeat)),
+                            ],
+                        };
+                        let params = EffectParams {
+                            float: true,
+                            ..EffectParams::new(&instance)
+                        };
+                        let setup = || {
+                            let def = minimax.def().clone();
+                            Morphology { def, choker: false }.setup(&params)
+                        };
+                        // Not every radius with every part: they all take their turn.
+                        let roi = rois[(radius + operation as i32 + direction as i32) as usize % 4];
+                        let mut target = crate::Standalone::new(gpu.clone(), format);
+                        let new = setup().encode(&mut target, &params, &input, roi, false);
+                        let steps = setup().work.steps([i32::MAX; 2]);
+                        let before = Plan::new(steps, roi, domain);
+                        let all = before.rects[1..].iter().fold(roi, |all, r| all.union(r));
+                        let before = Plan {
+                            images: vec![(before.steps.len() - 1, all)]
+                                .into_iter()
+                                .filter(|(n, _)| *n > 0)
+                                .collect(),
+                            ..before
+                        };
+                        let old = setup().draw(&mut target, &params, &input, false, before);
+                        target.finish().unwrap();
+                        let [new, old] = [new, old].map(|image| {
+                            let pixels = bae_render::testing::read_pixels(&gpu, &image.unwrap());
+                            pixels
+                                .unwrap()
+                                .iter()
+                                .map(|p| p.map(f32::to_bits))
+                                .collect::<Vec<_>>()
+                        });
+                        assert!(
+                            new == old,
+                            "operation {operation}, repeat {repeat}, direction {direction}, \
+                             radius {radius}, {roi:?}"
+                        );
+                        compared += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(compared, 4 * 2 * 3 * 14);
     }
 }
