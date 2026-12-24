@@ -452,7 +452,8 @@ fn room_for_runner() -> bool {
 /// to [`warm_up_threads`] threads, while memory allows; a thread ends when
 /// the queue is empty, or when memory got short and others still run.
 fn warm_up_queued() {
-    let room = room_for_runner;
+    // (Later, when a frame needs it, it starts in any case.)
+    let room = || room_for_runner() && (!ONE_BY_ONE || card_has_room());
     loop {
         let next = {
             let mut queue = WARM_UP_QUEUE.lock();
@@ -523,6 +524,76 @@ fn card_left() -> Option<u64> {
 fn card_is_full() -> bool {
     card_left().is_some_and(|left| left < CARD_ROOM)
 }
+
+/// Runners that render ahead are started one after another, whichever plug-in's, each only
+/// while the graphics card has room ([`card_has_room`]), not all at once. Many plug-ins use the card
+/// without a word to BAE (Sapphire with CUDA), so every one of them is taken for such a
+/// plug-in. On Windows: the driver of a card of 24 GB, of which a renderer held 20, was
+/// reset when seven started at the same moment, and the computer stood still. (A Mac's
+/// graphics memory is the system's, which is looked at for each.)
+const ONE_BY_ONE: bool = cfg!(windows);
+
+/// How long after one was ready the next is started: by then it has rendered frames, and
+/// what it holds of the card can be seen.
+const SETTLED: Duration = Duration::from_millis(500);
+
+/// How long after the card had no room it is asked again.
+const CARD_WAIT: Duration = Duration::from_secs(10);
+
+/// Whether the graphics card has room for a runner no frame waits for: what BAE, other
+/// programs and the runners there leave of it. The first answer takes Windows 0.1 s: not
+/// for the render thread.
+fn card_has_room() -> bool {
+    let total = bae_render::effect::graphics_card_total();
+    let fits = |total| room_on_card(total, bae_platform::memory::graphics_card_used());
+    total.is_none_or(fits)
+}
+
+/// The same for a card of `total` bytes of which so many are `used`: a quarter of it stays
+/// free, and at least 4 GiB. One that has no memory of its own to speak of uses the
+/// system's; of a real one nobody can say anything about, none.
+fn room_on_card(total: u64, used: Option<u64>) -> bool {
+    let left = |used| total.saturating_sub(used);
+    total < 2 << 30 || used.is_some_and(|used| left(used) >= (total / 4).max(4 << 30))
+}
+
+/// Whose turn it is to start a runner rendering ahead ([`ONE_BY_ONE`]).
+#[derive(Default)]
+struct Starts(Mutex<(bool, Option<Instant>)>);
+
+static STARTS: Starts = Starts(Mutex::new((false, None)));
+
+/// The one start at a time. When it is over the next may follow after `then`.
+struct Turn<'a> {
+    starts: &'a Starts,
+    then: Duration,
+}
+
+impl Starts {
+    /// A turn at `now`, if nobody has one and the last one is long enough ago.
+    fn turn(&self, now: Instant) -> Option<Turn<'_>> {
+        let mut starts = self.0.lock();
+        let (taken, not_before) = &mut *starts;
+        if *taken || not_before.is_some_and(|t| now < t) {
+            return None;
+        }
+        *taken = true;
+        Some(Turn {
+            starts: self,
+            then: Duration::ZERO,
+        })
+    }
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        *self.starts.0.lock() = (false, Some(Instant::now() + self.then));
+    }
+}
+
+/// The graphics card is as good as full, as the reclaimer saw it last: runners that
+/// render ahead stop after their frame.
+static CARD_FULL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// How often [`reclaim_idle`] looks for idle runners.
 const RECLAIM_EVERY: Duration = Duration::from_secs(5);
@@ -644,13 +715,16 @@ fn start_reclaimer() {
 /// ([`Plugin::reclaim`]).
 fn reclaim_idle(now: Instant) {
     let room = room_for_runner();
+    let left = card_left();
+    let full = left.is_some_and(|left| left < CARD_ROOM);
+    CARD_FULL.store(full, std::sync::atomic::Ordering::Relaxed);
     // Dropped here, off the plug-ins' locks.
     drop(idle_runners(
         &plugins_open(),
         now,
         &AHEAD_SLOTS,
         room,
-        card_left(),
+        left,
         cfg!(windows),
     ));
 }
@@ -714,6 +788,15 @@ fn make_room(but: &Plugin) -> bool {
         }
     });
     any
+}
+
+/// Whether any of `plugins` but one has a runner that may be idle.
+fn others_run(plugins: &[Arc<Plugin>], but: &Plugin) -> bool {
+    let ahead = |p: &Plugin| p.ahead.try_lock().is_some_and(|ahead| ahead.runners > 0);
+    plugins
+        .iter()
+        .filter(|plugin| !std::ptr::eq(Arc::as_ptr(plugin), but))
+        .any(|p| p.last_used().is_some() || ahead(p))
 }
 
 /// The runners of `plugins` but one that nothing uses at the moment.
@@ -872,7 +955,8 @@ impl Plugin {
         let others = ahead.runners.saturating_sub(ahead.leaving.len());
         let too_much = held > ahead_budget() && others > few_runners();
         let short = |free| free < LEAVE_FREE || free < taken_again();
-        if too_much || free.is_some_and(short) {
+        let card = CARD_FULL.load(std::sync::atomic::Ordering::Relaxed);
+        if too_much || card || free.is_some_and(short) {
             tracing::debug!("{}: a runner leaves, memory is short", self.name);
             let (pid, order) = (runner.0.pid(), std::sync::atomic::Ordering::Relaxed);
             AHEAD_RUNNERS.lock().retain(|r| r.pid.load(order) != pid);
@@ -1077,7 +1161,9 @@ impl Plugin {
         if state.not_before.is_some_and(|t| started < t) {
             return Err(FULL_CARD.into());
         }
-        if card_is_full() {
+        // (Windows takes a while to answer the first time: only where there is something to
+        // stop for it.)
+        if others_run(&plugins_open(), self) && card_is_full() {
             make_room(self);
         }
         let mut runner = self.start_runner().map_err(|e| e.to_string())?;
@@ -1274,7 +1360,11 @@ impl Plugin {
             (_, true) => OWN_IDLE,
             _ => OWN_IDLE_SHORT,
         };
-        let ahead_idle = if room { AHEAD_IDLE } else { AHEAD_IDLE_SHORT };
+        let card = CARD_FULL.load(std::sync::atomic::Ordering::Relaxed);
+        let ahead_idle = match room && !card {
+            true => AHEAD_IDLE,
+            false => AHEAD_IDLE_SHORT,
+        };
         self.stop_idle(now, slots, own_idle, ahead_idle)
     }
 
@@ -1363,6 +1453,13 @@ impl Plugin {
         if ahead.off || pool <= ahead.runners + ahead.starting || !room_for_runner() {
             return;
         }
+        let (pool, mut turn) = match ONE_BY_ONE {
+            true => match STARTS.turn(Instant::now()) {
+                Some(turn) => (ahead.runners + ahead.starting + 1, Some(turn)),
+                None => return,
+            },
+            false => (pool, None),
+        };
         // Its own runner's first frame tells what one takes.
         let weighs = self.weighs.load(std::sync::atomic::Ordering::Relaxed);
         let charge = weighs.max(64 << 20);
@@ -1394,7 +1491,13 @@ impl Plugin {
             let process = pid.clone();
             let spawned = std::thread::Builder::new()
                 .name("bae-aex-runner-start".into())
-                .spawn(move || plugin.start_ahead_runner(&warm, &process));
+                .spawn({
+                    let turn = turn.take();
+                    move || {
+                        let room = || !ONE_BY_ONE || card_has_room();
+                        plugin.start_ahead_runner(&warm, &process, room, turn);
+                    }
+                });
             match spawned {
                 Ok(_) => ahead.starting += 1,
                 Err(e) => {
@@ -1413,9 +1516,33 @@ impl Plugin {
     /// waits among the idle ones. One that cannot start, or dies warming
     /// up, turns rendering ahead off for the plug-in (as a frame rendered
     /// ahead that fails does), so runners are not started over and over.
-    /// `process` is told which it is.
-    fn start_ahead_runner(&self, warm: &WarmUp, process: &std::sync::atomic::AtomicU32) {
+    /// `process` is told which it is. Without `room` for it on the graphics card
+    /// none is started for a while.
+    fn start_ahead_runner(
+        &self,
+        warm: &WarmUp,
+        process: &std::sync::atomic::AtomicU32,
+        room: impl Fn() -> bool,
+        mut turn: Option<Turn<'_>>,
+    ) {
         use std::sync::atomic::Ordering::Relaxed;
+        let mut then = |wait| {
+            if let Some(turn) = &mut turn {
+                turn.then = wait;
+            }
+        };
+        if !room() {
+            tracing::info!(
+                "{}: no other process, the graphics card has little left",
+                self.name
+            );
+            process.store(NO_PROCESS, Relaxed);
+            let mut ahead = self.ahead.lock();
+            Self::release_ahead(&mut ahead, &AHEAD_SLOTS);
+            ahead.starting -= 1;
+            then(CARD_WAIT);
+            return;
+        }
         let began = Instant::now();
         let started = self.start_runner().and_then(|mut r| {
             process.store(r.pid(), Relaxed);
@@ -1450,6 +1577,7 @@ impl Plugin {
         match runner {
             Some(runner) => {
                 ahead.starting -= 1;
+                then(SETTLED);
                 ahead.runners += 1;
                 ahead.idle.push(((runner, None), Instant::now()));
             }
@@ -4119,6 +4247,60 @@ mod tests {
     fn running(plugins: &[Arc<Plugin>]) -> Vec<bool> {
         let runs = |p: &Arc<Plugin>| p.state.lock().runner.is_some();
         plugins.iter().map(runs).collect()
+    }
+
+    /// The computer that stood still had a card of 24 GB, of which a renderer held 20:
+    /// not one more process then. Without other programs there is room.
+    #[test]
+    fn processes_no_frame_waits_for_leave_the_card_to_others() {
+        let gb = |gb: f64| (gb * f64::from(1 << 30)) as u64;
+        let room = |total, used| room_on_card(gb(total), Some(gb(used)));
+        assert_eq!(
+            [20., 18.5, 10., 3.].map(|u| room(24., u)),
+            [false, false, true, true]
+        );
+        assert_eq!([5., 3.].map(|u| room(8., u)), [false, true]);
+        assert_eq!([1., 0.5].map(|u| room(4., u)), [false, false]);
+        // Windows does not say.
+        assert!(!room_on_card(gb(24.), None));
+        // Graphics in the processor use the system's memory, which is looked at too.
+        assert!(room_on_card(128 << 20, Some(100 << 20)) && room_on_card(128 << 20, None));
+    }
+
+    /// One start at a time, whichever plug-in's, and a pause after it.
+    #[test]
+    fn runners_start_one_after_another() {
+        let starts = Starts::default();
+        let now = Instant::now();
+        let mut turn = starts.turn(now).unwrap();
+        assert!(starts.turn(now + SETTLED).is_none());
+        turn.then = SETTLED;
+        drop(turn);
+        assert!(starts.turn(now).is_none());
+        let turn = starts.turn(Instant::now() + SETTLED).unwrap();
+        // Nothing had to be started: the next may at once.
+        drop(turn);
+        assert!(starts.turn(Instant::now()).is_some());
+    }
+
+    /// Without room on the card nothing is started, and the plug-in may render ahead
+    /// later; one that cannot start does not.
+    #[test]
+    fn no_runner_starts_on_a_full_card() {
+        let starts = Starts::default();
+        let plugin = unstartable("Full");
+        let start = |room: bool| {
+            plugin.ahead.lock().starting = 1;
+            let process = std::sync::atomic::AtomicU32::new(0);
+            let turn = starts.turn(Instant::now() + 2 * CARD_WAIT);
+            plugin.start_ahead_runner(&default_warm_up(1), &process, || room, turn);
+            assert_eq!(process.into_inner(), NO_PROCESS);
+            let ahead = plugin.ahead.lock();
+            (ahead.starting, ahead.runners, ahead.off)
+        };
+        assert_eq!(start(false), (0, 0, false));
+        assert!(starts.turn(Instant::now() + CARD_WAIT / 2).is_none());
+        assert_eq!(start(true), (0, 0, true));
     }
 
     /// Of a card nearly full the runners unused for 10 s go, those used since and one
