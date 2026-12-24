@@ -635,6 +635,10 @@ impl Effect for Told {
         self.0.resolve_alias_by_keys(instance, keys)
     }
 
+    fn stand_in(&self, plugin: &EffectDef) -> Option<Arc<dyn Effect>> {
+        self.0.stand_in(plugin)
+    }
+
     fn variant(&self) -> u64 {
         self.0.variant()
     }
