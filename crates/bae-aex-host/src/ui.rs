@@ -1,5 +1,6 @@
 //! What a plug-in draws itself: controls in Effect Controls (`PF_PUI_CONTROL`),
-//! and handles over the picture in the Composition panel (`PF_CustomEFlag_COMP`).
+//! and handles over the picture in the Composition and the Layer panel
+//! (`PF_CustomEFlag_COMP`, `PF_CustomEFlag_LAYER`).
 //!
 //! AE sends such a plug-in `PF_Cmd_EVENT`: to draw them, and what the user does
 //! on them with the pointer. The plug-in draws with the Drawbot suites
@@ -17,11 +18,12 @@ pub struct UiEvent {
     pub param: u32,
     /// The panel it happens in: two may show the same effect.
     pub panel: u64,
-    /// The Composition panel, for the handles.
+    /// The panel with the picture, for the handles.
     pub over: Option<Over>,
     /// What it is.
     pub kind: UiEventKind,
     /// Where the control or the panel is, in points: left, top, right, bottom.
+    /// (A picture in the panel begins at 0, 0.)
     pub frame: [i32; 4],
     /// Pixels per point.
     pub scale: f32,
@@ -71,16 +73,29 @@ impl Interface {
 /// [`UiEvent::param`] of an effect's handles.
 pub const HANDLES: u32 = u32::MAX;
 
+/// The panels with a picture a plug-in draws handles over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Window {
+    /// The composition, with the layer in it.
+    Comp,
+    /// The layer on its own.
+    Layer,
+}
+
 /// How the panel shows the layer.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Over {
+    /// Which panel it is.
+    pub window: Window,
     /// From the effect's input to the composition, in pixels of each: for
     /// `[x, y, w]`, the row `[x, y, 1]` times this, it is `[x / w, y / w]`. (A
     /// 3D layer is seen through a camera.)
     pub to_comp: [[f64; 3]; 3],
-    /// The middle of the effect's input.
+    /// What the handles are around: the middle of the effect's input, if it is in
+    /// front of the camera.
     pub middle: [f64; 2],
-    /// From the composition to the panel, in points:
+    /// To the panel, in points, from its picture: the composition, or the effect's
+    /// input in the Layer panel:
     /// `[a x + c y + e, b x + d y + f]`.
     pub to_frame: [f64; 6],
 }

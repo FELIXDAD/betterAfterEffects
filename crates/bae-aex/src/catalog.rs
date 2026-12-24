@@ -325,7 +325,7 @@ fn register_with(
     let runner = stamp(runner_exe);
     let mut cache = match std::fs::read(&cache_file.path)
         .ok()
-        .and_then(|b| serde_json::from_slice::<Cache>(&b).ok())
+        .and_then(|b| bae_model::read_json::<Cache>(&b).ok())
     {
         Some(c) if c.runner == runner && c.format == DESCRIPTION_FORMAT => c,
         // Another BAE build: only what the last one could not read.

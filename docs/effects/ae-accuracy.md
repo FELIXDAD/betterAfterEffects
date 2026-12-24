@@ -233,10 +233,10 @@ BAE 没有的 8 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Offset | `ADBE Offset` | Rust | 有对照 4 组，最大差 2 / 平均差 0.05（一致） |
 | Optics Compensation | `ADBE Optics Compensation` | Rust | 有对照 23 组，最大差 2 / 平均差 0.15（一致） |
 | Polar Coordinates | `ADBE Polar Coordinates` | Rust | 有对照 12 组，最大差 2 / 平均差 0.07（一致） |
-| Reshape | `ADBE RESHAPE` | — | 没有 |
+| Reshape | `ADBE RESHAPE` | Rust | 有对照 21 组，比每个像素从哪里来：19 组平均差 0.27 像素（图层 256×192，最差的一组 1.09）；不选边界蒙版的看着一样，边上差几个像素；两个蒙版画的方向相反时 AE 缩成一点，BAE 缩成一条线。没有对应点的界面 |
 | Ripple | `ADBE Ripple` | Rust | 有对照 17 组，最大差 2 / 平均差 0.15（一致）；画到图层外的范围和 AE 差不到 1 像素 |
 | Rolling Shutter Repair | `ADBE Rolling Shutter` | Rust | 有实现，没对照 |
-| Smear | `ADBE SCHMEAR` | — | 没有 |
+| Smear | `ADBE SCHMEAR` | Rust | 有对照 59 组，比每个像素从哪里来：35 组平均差 0.10 像素，边界蒙版伸到图层外的 22 组 0.31；推到边界蒙版外面的 2 组看着一样，贴着边界处有差别 |
 | Spherize | `ADBE Spherize` | Rust | 有对照 4 组，最大差 2 / 平均差 0.10（一致）；画到图层外的范围和 AE 差不到 1 像素 |
 | Transform | `ADBE Geometry2` | Rust | 有对照 237 组（8 / 16 / 32 位，含快门模糊、双立方）：平均差的平均 0.12，最大差 18，在双立方加快门模糊的硬边上（基本一致） |
 | Turbulent Displace | `ADBE Turbulent Displace` | Rust | 统计上一致（图案不同，见文末统计对照）；逐像素的 12 组只作回归记录 |
@@ -728,7 +728,7 @@ AE 26.2.1 量出来的（16 位 coords 输入，四边形一个梯形、一个�
   - 合成里没有摄像机时：三维图层用 AE 的默认摄像机；二维图层插件只在信息面板里写一句提示，画面全透明，连贴图都不去取。
 - **CC PS LE Classic、CC PS Classic**
   - CC Particle Systems II 的前身，两个是同一套动画；前者从 Producer 出生，后者铺满整个图层，落得也快。每秒 Birth Rate × 7600（7500）条线，或 × 103（187.5）个别的粒子（Rain Drops 5，Star Light 80）；老的盖在上面，不透明度从 Max Opacity 直线降到 0；取图层颜色的几种不看 Max Opacity。D 是图层对角线。
-  - 前 13 种动画画线（一帧里走过的那一段），后面的各有各的样子：球、圆盘、泡、星、水滴、透镜，半径随年龄正比变大，也乘 Turbulence。
+  - 前 13 种动画画线（一帧里走过的那一段），后面的各有各的样子：球、圆盘、泡、星、水滴、透镜，半径随年龄正比变大，也乘 Turbulence；Star Light 和 Rain Drops 乘的是 Velocity，和 Turbulence 无关，Velocity 是 0 时什么都没有。
   - Turbulence 在每种动画里意思不同：Fire 是左右摆多宽（0.027 × D），Twirl 是每秒转 3.1 弧度，Fountain 是往上冲多快（0.48 × D），Viscouse 是阻力，Fractal 是各个方向差多少，Jet 是速度。
   - 落下 0.12 × Gravity × D × 秒²，Fire、Bonfire、Bally、Smokish、Bubbly 往上。
 - **CC Glue Gun**

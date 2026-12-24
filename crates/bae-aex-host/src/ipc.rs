@@ -2063,7 +2063,7 @@ impl Runner {
     /// A message read from the runner as its reply.
     fn reply(&mut self, message: io::Result<Vec<u8>>) -> Result<Reply, RunnerError> {
         let reply = match message {
-            Ok(bytes) => serde_json::from_slice::<Reply>(&bytes)
+            Ok(bytes) => bae_model::read_json::<Reply>(&bytes)
                 .map_err(|e| self.stop(format!("bad reply from the plug-in runner: {e}")))?,
             Err(_) => return Err(self.crashed()),
         };
