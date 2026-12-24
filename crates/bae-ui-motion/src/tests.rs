@@ -20,6 +20,7 @@ mod frame_rates;
 mod layer_cache;
 mod layer_panel;
 mod model_layers;
+mod model_placement;
 mod playback_4k;
 mod playback_expressions;
 mod playback_movies;

@@ -178,6 +178,8 @@ pub(super) fn load(path: &Path, pictures: Option<&Path>) -> Result<Model, String
         lights: Vec::new(),
         motion: None,
         left_out,
+        top: None,
+        placement: None,
     })
 }
 

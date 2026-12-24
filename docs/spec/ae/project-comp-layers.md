@@ -2167,11 +2167,15 @@ Conventions used below: "AE" means the current After Effects release (26.x/27.0,
 - **Owner:** bae-render (+ bae-media, bae-model)
 - **Notes:** Default label "3D Models" (Preferences > Labels). Lottie: unsupported.
 - **BAE:** reads GLB, glTF, OBJ and FBX (ufbx; binary and ASCII, any version). Measured in AE 26.2.1 with files made for it (`crates/bae-render/tests/models`):
-  - One metre is 512 pixels at 100 %. An FBX's unit is converted, its up axis is not: the same numbers in centimetres, metres and inches come out in their true sizes, and a file made with z up lies on its back. Transforms of parents apply.
-  - FBX colours are as they look (sRGB), also vertex colours (interpolated first); glTF's are linear. DiffuseFactor and shininess do nothing, a picture takes the diffuse colour's place, a missing one leaves the colour, TransparencyFactor makes it see-through, the emissive colour is made linear twice. Phong and Lambert look alike.
-  - No animation plays by default, and then bones and shape keys do nothing either: the mesh stands as it was modelled. The layer's Animation Options > Name (`ADBE ModelAnimOptionsSGrp`) chooses one of the file's animations.
-  - BAE plays the chosen one in layer time (trim, stretch, Time Remapping) and adds “At the End”: hold the last frame, or start over. Cameras, lights, curves and NURBS of an FBX are named in a message at import. AE drew no picture that is inside our test FBX; BAE draws it.
-  - A chosen animation is not written to an `.aep` (AE keeps it as a value scripts cannot read); the export report lists it.
+  - One metre is 512 pixels at 100 %. An FBX's unit and axes are converted: centimetres, metres and inches come out in their true sizes, and a file made with z up stands up (by the layer's Orientation of 270, 0, 0 where it has one top node). The unit is not in the layer's Scale.
+  - FBX colours are as they look (sRGB), also vertex colours (interpolated first); glTF's are linear. DiffuseFactor does nothing; a material of the old shadings shines like roughness 0.27 whatever its exponent (0.5 when the file has only `Shininess`, no `ShininessExponent`); a picture takes the diffuse colour's place, a missing one leaves the colour, TransparencyFactor makes it see-through, the emissive colour is made linear twice. Phong and Lambert look alike.
+  - No animation plays by default, and then bones and shape keys do nothing either: the mesh stands as it was modelled. Animation Options, the last group of the layer, is there when AE finds animations; its Name chooses one (`无`, then `Bend (0:00:02:00)` …).
+  - Choosing one makes the layer as long as the animation: its out point goes to the end, Time Remapping can be enabled, and after it the layer ends. BAE does the same and lets the layer be made longer; “At the End” then holds the last frame or starts over.
+  - In an `.aep` the choice is in the layer, after its guides: `mdla`, 256 bytes, the number of the animation as a little-endian u32 (1 is the first, 0 none), and `mdlv`, 8 bytes, the first 1 for an FBX, 0 for a glTF.
+  - Cameras, lights, curves and NURBS of an FBX are named in a message at import. Pictures inside an FBX are drawn, as in AE.
+  - A file with ONE top node: that node's transform is the new layer's own, and the model goes without it. Position = the middle of the comp + translation × 512 (y and z the other way), Scale = scale × 100, Orientation = rotation, Anchor Point 0, 0, 0.
+  - A file with SEVERAL top nodes: Anchor Point = the middle of the model's box, Position = the middle of the comp + the same, Scale 100.
+  - BAE does the same (`model:top_in_layer` of the item). Items of BAE projects from before 0.2.4 keep the node's transform in the model.
 
 ### AE-PRJ-346 · Data layer: JSON, mgJSON, CSV, TSV (数据图层)
 

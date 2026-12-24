@@ -1,8 +1,8 @@
 //! FBX (binary and ASCII, any version) through ufbx: the meshes with their
 //! nodes, materials and pictures, bones, shape keys and animation stacks,
-//! turned into the same [`Model`] as glTF. ufbx turns the file's unit into
-//! metres (one is [`super::UNIT_PIXELS`] pixels). Its axes stay: a model made
-//! with z up lies on its back, as in AE (both measured in AE 26.2.1).
+//! turned into the same [`Model`] as glTF. Units and axes are the file's own:
+//! ufbx turns them into metres, y up, as AE does (one metre is
+//! [`super::UNIT_PIXELS`] pixels, measured in AE 26.2.1).
 
 use std::path::{Path, PathBuf};
 
@@ -43,7 +43,10 @@ pub(super) fn load(path: &Path, pictures: Option<&Path>) -> Result<Model, String
         pictures: reader.missing,
     };
     let textures = reader.textures;
-    Ok(Model::moving(motion, materials, textures, left_out))
+    Ok(Model {
+        top: top_node(&scene),
+        ..Model::moving(motion, materials, textures, left_out)
+    })
 }
 
 fn open(path: &Path) -> Result<ufbx::SceneRoot, String> {
@@ -63,6 +66,7 @@ fn open(path: &Path) -> Result<ufbx::SceneRoot, String> {
     let options = ufbx::LoadOpts {
         temp_allocator: room(),
         result_allocator: room(),
+        target_axes: ufbx::CoordinateAxes::right_handed_y_up(),
         target_unit_meters: 1.0,
         space_conversion: ufbx::SpaceConversion::AdjustTransforms,
         // Nodes that do not pass their scale on get a helper node, so that
@@ -78,6 +82,16 @@ fn open(path: &Path) -> Result<ufbx::SceneRoot, String> {
         ufbx::ErrorType::UnrecognizedFileFormat => "FBX: not an FBX file".to_owned(),
         _ => format!("FBX: {}", &*e.description),
     })
+}
+
+/// The transform of the only node at the top, in metres and with y up; its
+/// scale is without the file's unit, as AE has it.
+fn top_node(scene: &ufbx::Scene) -> Option<Mat4> {
+    let top = &scene.root_node.children;
+    let one = top.first().filter(|_| top.len() == 1)?;
+    let unit = scene.settings.original_unit_meters as f32;
+    let unit = if unit > 0.0 { unit } else { 1.0 };
+    Some(matrix(&one.node_to_world) * Mat4::from_scale(Vec3::splat(1.0 / unit)))
 }
 
 fn vec3(v: ufbx::Vec3) -> Vec3 {
@@ -506,9 +520,12 @@ impl Reader<'_> {
         } else {
             0.0
         };
-        // The old shadings all shine alike, whatever their exponent says.
+        // The old shadings all shine alike, whatever their exponent says; the
+        // programs that write FBX today name it `ShininessExponent`.
         out.roughness = if m.features.pbr.enabled && pbr.roughness.has_value {
             (pbr.roughness.value_vec4.x as f32).clamp(0.0, 1.0)
+        } else if m.element.props.find_prop("ShininessExponent").is_some() {
+            0.27
         } else {
             0.5
         };

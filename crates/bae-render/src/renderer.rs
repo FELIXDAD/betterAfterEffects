@@ -794,11 +794,27 @@ impl Renderer {
         self.clear_layers();
     }
 
-    /// `comp` is what shows within a second of playback: its files are opened, and its
-    /// still pictures decoded, in the background.
+    /// `comp` is what playback shows `within` a second or less (`None`: it goes backwards),
+    /// drawn at `resolution`: its files are opened, and its still pictures and the first
+    /// frames of the movies that begin by then decoded, in the background.
     #[cfg(feature = "media")]
-    pub fn footage_ahead(&self, comp: &RenderComp) {
-        self.footage.ahead(comp);
+    pub fn footage_ahead(
+        &self,
+        comp: &RenderComp,
+        resolution: crate::Resolution,
+        within: Option<Time>,
+    ) {
+        self.footage.ahead(comp, resolution.scale(), within);
+    }
+
+    /// Has the footage of an export's frames, the first at `start`, ready before they are
+    /// drawn.
+    pub(crate) fn coming_footage(
+        &self,
+        resolution: crate::Resolution,
+        start: Time,
+    ) -> crate::footage::Coming {
+        self.footage.coming(resolution.scale(), start)
     }
 
     /// Shares a media library so footage frames are decoded and cached once for every consumer.

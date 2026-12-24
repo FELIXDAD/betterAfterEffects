@@ -437,7 +437,7 @@ pub fn remap_duration(stage: &Stage, layer: &PrimPath) -> Option<Time> {
         let playing = view.value("model:clip")?.as_str()?;
         let source = view.value("source")?.as_prim_ref()?;
         let clips = bae_model::asset::model_clips(&stage.prim(source)?);
-        let (_, seconds) = clips.into_iter().find(|(name, _)| name == playing)?;
+        let (_, seconds) = clips[bae_model::asset::model_clip(&clips, playing)?];
         (seconds > 0.0).then(|| Time::from_seconds(seconds))
     })
 }

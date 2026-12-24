@@ -807,7 +807,7 @@ impl Playing {
         &self,
         motion: &crate::model::motion::Motion,
     ) -> Option<crate::model::motion::Pose> {
-        let index = motion.clip(&self.clip)?;
+        let index = motion.chosen(&self.clip)?;
         let long = f64::from(motion.clips[index].seconds);
         let at = if self.repeats && long > 0.0 {
             self.seconds.rem_euclid(long)

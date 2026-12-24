@@ -213,6 +213,13 @@ impl Motion {
         self.clips.iter().position(|c| c.name == name)
     }
 
+    /// The clip a layer has chosen ([`bae_model::asset::model_clip`]).
+    pub fn chosen(&self, clip: &str) -> Option<usize> {
+        let clips = self.clips.iter();
+        let clips: Vec<_> = clips.map(|c| (c.name.clone(), 0.0)).collect();
+        bae_model::asset::model_clip(&clips, clip)
+    }
+
     /// Where every node is (file space) and every channel's weight.
     pub(super) fn stand(&self, clip: Option<&Clip>, seconds: f32) -> (Vec<Mat4>, Vec<f32>) {
         let mut weights = self.weights.clone();

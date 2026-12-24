@@ -113,6 +113,7 @@ pub(super) fn probe(path: &Path, pictures: Option<&Path>) -> Result<Option<Quick
         bounds,
         clips,
         missing,
+        top: top_node(&doc),
     }))
 }
 
@@ -121,6 +122,8 @@ pub(super) struct Quick {
     pub bounds: [[f32; 3]; 2],
     pub clips: Vec<(String, f64)>,
     pub missing: Vec<String>,
+    /// The transform of the only top node.
+    pub top: Option<Mat4>,
 }
 
 /// Names and lengths of the animations, the latter from the bounds of their
@@ -150,16 +153,29 @@ fn clip_name(animation: &Json, number: usize) -> String {
     }
 }
 
-/// The model's box from the POSITION accessors through the node hierarchy.
-fn quick_bounds(doc: &Json) -> Option<[[f32; 3]; 2]> {
+/// The nodes at the top of the scene shown.
+fn top_nodes(doc: &Json) -> Vec<usize> {
     let scene = index(doc, "scene").unwrap_or(0);
-    let roots: Vec<usize> = match arr(doc, "scenes").get(scene) {
+    match arr(doc, "scenes").get(scene) {
         Some(s) => arr(s, "nodes")
             .iter()
             .filter_map(|n| n.as_u64().map(|v| v as usize))
             .collect(),
         None => (0..arr(doc, "nodes").len()).collect(),
-    };
+    }
+}
+
+/// The transform of the only node at the top.
+fn top_node(doc: &Json) -> Option<Mat4> {
+    match top_nodes(doc)[..] {
+        [one] => arr(doc, "nodes").get(one).map(|n| local(n).matrix()),
+        _ => None,
+    }
+}
+
+/// The model's box from the POSITION accessors through the node hierarchy.
+fn quick_bounds(doc: &Json) -> Option<[[f32; 3]; 2]> {
+    let roots = top_nodes(doc);
     let mut lo = [f32::MAX; 3];
     let mut hi = [f32::MIN; 3];
     let mut stack: Vec<(usize, Mat4, usize)> =
@@ -518,14 +534,7 @@ impl<'a> Reader<'a> {
     fn model(&self) -> Result<Model, String> {
         let materials = self.materials();
         let default_material = materials.len() - 1;
-        let scene = index(self.doc, "scene").unwrap_or(0);
-        let roots: Vec<usize> = match arr(self.doc, "scenes").get(scene) {
-            Some(s) => arr(s, "nodes")
-                .iter()
-                .filter_map(|n| n.as_u64().map(|v| v as usize))
-                .collect(),
-            None => (0..arr(self.doc, "nodes").len()).collect(),
-        };
+        let roots = top_nodes(self.doc);
         let mut motion = Motion::default();
         // Where each node of the file is in `motion`.
         let mut place: Vec<Option<usize>> = vec![None; arr(self.doc, "nodes").len()];
@@ -662,6 +671,7 @@ impl<'a> Reader<'a> {
         let mut model = Model::moving(motion, materials, textures, left_out);
         model.cameras = cameras;
         model.lights = lights;
+        model.top = top_node(self.doc);
         Ok(model)
     }
 

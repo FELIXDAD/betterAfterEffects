@@ -34,6 +34,10 @@ use crate::Error;
 use crate::format::{Generator, Interchange, ReportItem, Source};
 
 mod write;
+/// The number of the animation a layer of a 3D model plays (1 is the first),
+/// in the interchange.
+pub(crate) const MODEL_ANIMATION: &str = "ae:modelAnimation";
+
 pub(crate) use write::is_model;
 pub use write::{
     EffectDefs, NotWritable, Unwritable, encode, encode_edits, missing_ae_params, unwritable,
@@ -1517,6 +1521,11 @@ impl<'a> Reader<'a> {
         let size = source.and_then(|s| s.size).or(size).unwrap_or(comp_size);
         if let Some(guides) = settings::guides(list, size) {
             set(s, "ae:guides", guides);
+        }
+        // Which animation of its file a 3D model plays, by its number.
+        let animation = list.child(b"mdla").and_then(|c| c.data.first_chunk::<4>());
+        if let Some(number) = animation.map(|b| u32::from_le_bytes(*b)).filter(|n| *n > 0) {
+            set(s, "model:clip", Value::String(format!("#{number}")));
         }
         let shape = (info.kind == "mesh").then(|| usize::from(info.light));
         if let Some(shape) = shape.and_then(|s| mesh::SHAPES.get(s)) {

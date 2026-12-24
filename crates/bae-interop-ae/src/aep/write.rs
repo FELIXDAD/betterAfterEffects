@@ -1317,6 +1317,20 @@ impl<'a> Index<'a> {
         root.0.extend(unknown.0);
         out.list(b"tdgp", root.end());
         out.list(b"Gide", guides(value(t, "ae:guides")));
+        if self.shows_model(t) {
+            // Which of the file's animations plays (0: none), and whether the
+            // file is an FBX.
+            let mut animation = [0; 256];
+            let number = number(t, super::MODEL_ANIMATION, 0.) as u32;
+            animation[..4].copy_from_slice(&number.to_le_bytes());
+            out.leaf(b"mdla", &animation);
+            let source = reference(t, "source").and_then(|p| self.trees.get(p));
+            let file = source
+                .and_then(|t| string(t, "file:original"))
+                .unwrap_or("");
+            let fbx = extension(split_path(file).1).is_some_and(|e| e.eq_ignore_ascii_case("fbx"));
+            out.leaf(b"mdlv", &[u8::from(fbx), 0, 0, 0, 0, 0, 0, 0]);
+        }
         out.comment(t);
         Ok(out)
     }

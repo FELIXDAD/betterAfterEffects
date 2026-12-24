@@ -211,6 +211,8 @@ pub fn mesh(m: &MeshState) -> Option<Model> {
         lights: Vec::new(),
         motion: None,
         left_out: Default::default(),
+        top: None,
+        placement: None,
     })
 }
 

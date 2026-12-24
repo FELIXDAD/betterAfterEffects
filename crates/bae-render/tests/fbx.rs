@@ -2,7 +2,7 @@
 //! error. The files are made by `models/make_models.py`.
 
 use bae_model::PrimPath;
-use bae_render::model::{self, Model};
+use bae_render::model::{self, Model, ModelFile, TopNode};
 use bae_render::{
     LayerContent, ModelRef, OutputAlpha, Playing, RenderComp, RenderLayer, RenderRequest, Renderer,
 };
@@ -15,8 +15,16 @@ fn file(name: &str) -> PathBuf {
         .join(name)
 }
 
+/// The model as new layers have it: without its only top node.
+fn in_layer(name: &str) -> ModelFile {
+    ModelFile {
+        top: TopNode::InLayer,
+        ..file(name).as_path().into()
+    }
+}
+
 fn read(name: &str) -> Model {
-    model::load(&file(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
+    model::load_file(&in_layer(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
 fn near(a: f32, b: f32) -> bool {
@@ -160,7 +168,11 @@ fn a_quick_look_tells_the_same() {
             .collect();
         assert_eq!(told, clips, "{name}");
         assert_eq!(quick.left_out, whole.left_out, "{name}");
-        let middle = whole.centre.map(|v| f64::from(v) * model::UNIT_PIXELS);
+        assert_eq!(quick.placement, whole.placement, "{name}");
+        let middle = match whole.placement {
+            Some(_) => [0.0; 3],
+            None => whole.centre.map(|v| f64::from(v) * model::UNIT_PIXELS),
+        };
         for (a, b) in quick.anchor.unwrap().iter().zip(middle) {
             assert!((a - b).abs() < 1e-3, "{name}: {a} {b}");
         }
@@ -277,17 +289,21 @@ fn scene(name: &str) -> RenderComp {
         path("/comps/main/layers/model"),
         LayerContent::Model(ModelRef {
             asset: path("/assets/model"),
-            file: Some(file(name).as_path().into()),
+            file: Some(in_layer(name)),
             playing: None,
         }),
     );
+    // Its Anchor Point and Position, as AE has them for a new layer; the
+    // scale and the turn are set.
+    let found = model::probe(&file(name), None).unwrap();
+    let anchor = DVec3::from_array(found.anchor.unwrap());
+    let place = found.placement.map_or(anchor, |p| p.position.into());
     layer.matrix_3d = Some(
-        DMat4::from_translation(DVec3::new(320.0, 240.0, 0.0))
+        DMat4::from_translation(DVec3::new(320.0, 240.0, 0.0) + place)
             * DMat4::from_rotation_x(20f64.to_radians())
             * DMat4::from_rotation_y(330f64.to_radians())
             * DMat4::from_scale(DVec3::splat(percent / 100.0))
-            // Its Anchor Point: the middle of the model's box.
-            * DMat4::from_translation(-DVec3::from_array(model::anchor_of(&file(name)).unwrap())),
+            * DMat4::from_translation(-anchor),
     );
     comp.layers.push(layer);
     comp
@@ -394,4 +410,59 @@ fn the_models_are_drawn() {
     let (glb, fbx) = (draw("box.glb"), draw("box_m.fbx"));
     let there = |p: &image::RgbaImage| p.pixels().filter(|p| p[3] > 0).count();
     assert!(there(&glb) > 1000 && there(&fbx) > 1000);
+}
+
+/// `BAE_FBX_PLACED=<folder of pictures> BAE_FBX_FILES=<folder of models>`:
+/// each model as a new layer in a comp of 1920 × 1080, to lay beside AE's.
+#[test]
+fn new_layers_are_drawn() {
+    let (Some(out), Some(files)) = (
+        std::env::var_os("BAE_FBX_PLACED").map(PathBuf::from),
+        std::env::var_os("BAE_FBX_FILES").map(PathBuf::from),
+    ) else {
+        return;
+    };
+    let mut renderer = Renderer::new(bae_gpu::testing::shared_context().unwrap());
+    let path = |s: &str| PrimPath::new(s).unwrap();
+    for entry in std::fs::read_dir(files).unwrap() {
+        let file = entry.unwrap().path();
+        if !model::is_model_file(&file) {
+            continue;
+        }
+        let found = model::probe(&file, None).unwrap();
+        let anchor = DVec3::from_array(found.anchor.unwrap());
+        let (at, scale, turn) = found
+            .placement
+            .map_or((anchor, DVec3::splat(100.0), DVec3::ZERO), |p| {
+                (p.position.into(), p.scale.into(), p.orientation.into())
+            });
+        let mut comp = RenderComp::new(path("/comps/main"), 1920, 1080);
+        let mut layer = RenderLayer::new(
+            path("/comps/main/layers/model"),
+            LayerContent::Model(ModelRef {
+                asset: path("/assets/model"),
+                file: Some(ModelFile {
+                    top: TopNode::InLayer,
+                    ..file.as_path().into()
+                }),
+                playing: None,
+            }),
+        );
+        layer.matrix_3d = Some(
+            DMat4::from_translation(DVec3::new(960.0, 540.0, 0.0) + at)
+                * DMat4::from_rotation_x(turn.x.to_radians())
+                * DMat4::from_rotation_y(turn.y.to_radians())
+                * DMat4::from_rotation_z(turn.z.to_radians())
+                * DMat4::from_scale(scale / 100.0)
+                * DMat4::from_translation(-anchor),
+        );
+        comp.layers.push(layer);
+        let frame = renderer
+            .render_frame(&comp, &RenderRequest::full())
+            .unwrap();
+        let picture = renderer.read_rgba8(&frame, OutputAlpha::Straight).unwrap();
+        let picture = image::RgbaImage::from_raw(1920, 1080, picture.data).unwrap();
+        let name = file.file_name().unwrap().to_string_lossy();
+        picture.save(out.join(format!("d_{name}.png"))).unwrap();
+    }
 }

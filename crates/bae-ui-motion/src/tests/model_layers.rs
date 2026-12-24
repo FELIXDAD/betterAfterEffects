@@ -6,6 +6,7 @@ use bae_render::{CompEvaluator, LayerContent, model};
 use serde_json::json;
 
 use super::*;
+use crate::actions::ids;
 
 /// The models of the renderer's tests (made by a script there).
 fn file(name: &str) -> std::path::PathBuf {
@@ -44,8 +45,9 @@ fn a_model_plays_the_animation_chosen_in_layer_time() {
         let clips = crate::model_layers::clips(&h.stage, &layer);
         assert_eq!(clips, Some(vec!["Bend".to_owned()]), "{name}");
         let groups = labels(&crate::props::layer_tree(&h.stage, &layer));
-        assert!(
-            groups.contains(&"Animation Options".to_owned()),
+        assert_eq!(
+            groups.last().map(String::as_str),
+            Some("Animation Options"),
             "{name}: {groups:?}"
         );
         let playing = |h: &Harness, seconds: f64| {
@@ -62,13 +64,29 @@ fn a_model_plays_the_animation_chosen_in_layer_time() {
             None,
             "{name}: none plays at first, as in AE"
         );
-        let mut set = |h: &mut Harness, attr: &str, kind: &str, value: &str| {
+        let set = |h: &mut Harness, attr: &str, kind: &str, value: &str| {
             h.run(
                 "layer.set_attr",
                 json!({"layers": [layer], "attr": attr, "value": {"type": kind, "value": value}}),
             );
         };
-        set(&mut h, "model:clip", "string", "Bend");
+        // Chosen, the layer is as long as the animation (AE).
+        h.run(
+            "layer.set_model_clip",
+            json!({"layers": [layer], "clip": "Bend"}),
+        );
+        let end = bae_motion::query::layer_timing(&h.stage, &layer).out_point;
+        assert!((end.as_seconds() - 2.0).abs() < 1e-6, "{end}");
+        assert_eq!(
+            crate::model_layers::playing(&h.stage, &layer).as_deref(),
+            Some("Bend")
+        );
+        // AE's file has its number.
+        set(&mut h, "model:clip", "string", "#1");
+        assert_eq!(
+            crate::model_layers::playing(&h.stage, &layer).as_deref(),
+            Some("Bend")
+        );
         assert_eq!(playing(&h, 1.0), Some((1.0, false)));
         set(&mut h, "model:after_end", "enum", "loop");
         assert_eq!(playing(&h, 1.0), Some((1.0, true)));
