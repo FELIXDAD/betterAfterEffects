@@ -4,7 +4,8 @@ fn advance_emitter(@builtin(global_invocation_id) tid: vec3u) {
         return;
     }
     // The oldest last, over the others.
-    let slot = select(tid.x, frame.count - 1u - tid.x, cfg.kind == SYSTEMS || cfg.kind == WORLD);
+    let slot = select(tid.x, frame.count - 1u - tid.x, cfg.kind == SYSTEMS || cfg.kind == WORLD
+        || cfg.kind == CLASSIC || cfg.kind == CLASSIC_LE);
     let particle_birth = birth_at(slot);
     let id = particle_birth.id;
     let birth = particle_birth.time;
@@ -84,6 +85,7 @@ fn fragment(v: Vary) -> @location(0) vec4f {
     let kind = u32(v.brush.x);
     if kind == u32(SHAPE_LINE) || kind == u32(SHAPE_BAR) || kind == u32(SHAPE_WEDGE) { return streak(v, kind); }
     if kind == u32(SHAPE_DROP) || kind == u32(SHAPE_CLEAR_DROP) { return drop_(v, kind); }
+    if kind == u32(SHAPE_TEAR) { return tear(v); }
     if kind > u32(SHAPE_LINE) { return shape(v, kind); }
     let r = length(v.local);
     if alpha <= 0. {

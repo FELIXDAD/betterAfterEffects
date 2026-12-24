@@ -70,7 +70,7 @@
 
 Checkbox Control（960）和 Slider Control（342）只有参数，已一致。
 
-之后：IDentifier（AE 的选择记录要在界面里选一次才能知道格式）→ CycoreFX 其余效果 → 文档里写着近似的 CC PS Classic、CC Rain、CC Snow → 其余有偏差和没对照过的效果。
+之后：IDentifier（AE 的选择记录要在界面里选一次才能知道格式）→ CycoreFX 其余效果 → 其余有偏差和没对照过的效果。
 
 BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓；其余 7 个按常用程度依次补上：Camera-Shake Deblur、PS Arbitrary Map、Reshape、Smear、Inner/Outer Key、HDR Compander、HDR Highlight Compression。
 
@@ -168,7 +168,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Black & White | `ADBE Black&White` | 声明式（逐像素） | 有对照 2 组，最大差 2 / 平均差 0.50（一致） |
 | Brightness & Contrast | `ADBE Brightness & Contrast 2` | 声明式（逐像素） | 有对照 5 组，最大差 1 / 平均差 0.03 |
 | Broadcast Colors | `ADBE Broadcast Colors` | 声明式（逐像素） | 有对照 16 组，最大差 255 / 平均差 0.19（有偏差） |
-| CC Color Neutralizer | `CS Color Neutralizer` | WGSL（装了 AE 时控件用 AE 的插件，画面由 BAE 画） | 和 AE 的插件平均差 0.1 级，最多 0.4 级（按 0 到 255 算）。每帧 4K 1.9 毫秒（插件 7.2）（M6）。没装 AE 时，挑“Unbalance”颜色不会自动去改滑块，滑块是 0 时直接按挑的颜色算。以前平均差 7.52 级 |
+| CC Color Neutralizer | `CS Color Neutralizer` | 声明式（逐像素） | 20 组随机参数和 AE 的插件比：8、16、32 位平均差都在 0.03 级以内。“View”的两种图示，曲线的位置差不到 1 像素。以前没装 AE 时平均差 7.52 |
 | CC Color Offset | `CC Color Offset` | 声明式（逐像素） | 20 组参数和 AE 的插件比：32 位一样；8 位平均差最多 2.3 级，差在颜色绕回 0 的那一点上。每帧 1080p 5.2 毫秒（插件 7.2），4K 7.1 毫秒（插件 15.0）（M6）。以前两组随机参数差 36、0 级 |
 | CC Kernel | `CS Kernel` | 声明式（计算） | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
 | CC Toner | `CC Toner` | 声明式（逐像素） | 两组参数各比一帧：平均差 0.79，0.0% 的像素差超过 16 级 |
@@ -388,6 +388,8 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC Hair | `CC Hair` | Rust | 每根头发长在哪里是随机的，和 AE 不同；根数、长短、粗细、被贴图压倒的方向、下垂、颜色、高光都按 AE 的插件量出来，21 种设置对过图：盖住的面积相差 5 个百分点以内，平均颜色相差一般 2 级以内（高光多的最多 13 级）。每帧 4K 5 毫秒（插件 369 到 468），1080p 4 毫秒（插件 113）（M6）。以前没有长满头发，原图还露在下面，平均差 114.17 级 |
 | CC Mr. Mercury | `CC Mr. Mercury` | Rust | 随机数和 AE 不同，每滴的位置不一样；大小、数量、速度、重力、阻力、怎么连成一片、折射和光照都按 AE 的插件量出来，12 种动画逐个对过图。盖住的面积：默认参数 AE 21.9%，我们 20.6%；另外 6 组相差 0.1 到 3 个百分点。第 2 秒时每帧 4K 12 毫秒（插件 1400）（M6）。生产点移动时的 Jet 没有对过 |
 | CC Particle Systems II | `CC Particle Systems II` | Rust | 随机数和 AE 不同，每个粒子的位置不一样；9 种动画、17 种粒子、大小、不透明度和颜色的变化、重力、阻力都按 AE 的插件量出来，30 多种设置对过图。盖住的面积一般相差 3 个百分点以内。第 2 秒时每帧 4K 2.4 毫秒（插件 18 到 24）（M6）。以前平均差 131.81 级 |
+| CC PS Classic（已过时） | `CC PS Classic` | Rust | 随机数和 AE 不同，每个粒子的位置不一样；17 种动画逐个和 AE 的插件对过图，盖住的面积相差 13% 以内（Rain Drops 按 8 个时刻平均）。每帧 4K 4.5 毫秒（插件 118）（M6） |
+| CC PS LE Classic（已过时） | `CC PS LE Classic` | Rust | 同上，21 种动画；盖住的面积相差 13% 以内。每帧 4K 3.3 毫秒（插件 14）（M6） |
 | CC Particle World | `CC Particle World` | Rust（装了 AE 时控件用 AE 的插件，画面由 BAE 画） | 随机数和 AE 不同，每个粒子的位置不一样；11 种动画、22 种粒子、贴图、重力、阻力、地面、镜头、雾、光、不透明度贴图都按 AE 的插件量出来，60 多种设置对过图。盖住的面积和亮度一般相差一成以内，立体粒子的大小和明暗相差 1% 以内。每帧 4K 2.4 毫秒（插件 8.4）（M6）。以前平均差 50.06 级 |
 | CC Pixel Polly | `CC Pixel Polly` | Rust | 碎片的格子、重力、爆开的速度、旋转快慢、明暗和取色都按 AE 的插件量出来，11 种设置对过图；随机数和 AE 不同，每一片飞的方向、转法不一样。没有随机的部分（只有重力）和插件平均差 0.05 到 0.4 级。爆开时每帧 4K 3.8 毫秒（插件 243），1080p 1.5 毫秒（插件 63）（M6）。以前碎片只有一半大，重力只有四分之一，平均差 48.16 级 |
 | CC Rainfall | `CSRainfall` | Rust | 随机数和 AE 不同，每一滴的位置不一样；多少、远近、长短、粗细、风、扩散、地面、颜色都按 AE 的插件量出来，15 种设置对过图。雨很淡时（默认设置）整体比 AE 亮 0.5 级。每帧 4K 2 毫秒（插件 13）（M6）。以前平均差 5.45 级 |
@@ -718,6 +720,11 @@ AE 26.2.1 量出来的（16 位 coords 输入，四边形一个梯形、一个�
 - **CC Burn Film**
   - 中心的洞半径 0.0108 × Burn% × 对角线，最多挡掉一半；它扩到的地方，烧斑开始变黑。
   - 透过的光 x = 洞 × 各个烧斑的 e^(−快慢 × 已经烧了多久)，看见的是 (x − 0.2) / 0.8；低于 0.075 时开始变透明，到 0 时完全透明。
+- **CC PS LE Classic、CC PS Classic**
+  - CC Particle Systems II 的前身，两个是同一套动画；前者从 Producer 出生，后者铺满整个图层，落得也快。每秒 Birth Rate × 7600（7500）条线，或 × 103（187.5）个别的粒子（Rain Drops 5，Star Light 80）；老的盖在上面，不透明度从 Max Opacity 直线降到 0；取图层颜色的几种不看 Max Opacity。D 是图层对角线。
+  - 前 13 种动画画线（一帧里走过的那一段），后面的各有各的样子：球、圆盘、泡、星、水滴、透镜，半径随年龄正比变大，也乘 Turbulence。
+  - Turbulence 在每种动画里意思不同：Fire 是左右摆多宽（0.027 × D），Twirl 是每秒转 3.1 弧度，Fountain 是往上冲多快（0.48 × D），Viscouse 是阻力，Fractal 是各个方向差多少，Jet 是速度。
+  - 落下 0.12 × Gravity × D × 秒²，Fire、Bonfire、Bally、Smokish、Bubbly 往上。
 - **CC Glue Gun**
   - 和 CC Mr. Mercury 一样的一团一团。一团的影响是 (1 − (距离 / B)²)²，B = 0.002 × 对角线 × Stroke Width，再乘 Strength；加起来超过 0.25 的地方是胶。
   - 从图层第一帧起，每一帧从上一个位置直线走到下一个：分成 ⌊距离 × Density / 100⌋ 段（至少一段），每段开头一团，位置取整；第一帧多一团。Time Span 不是 0 时只要这么多秒以内的帧。
@@ -726,9 +733,10 @@ AE 26.2.1 量出来的（16 位 coords 输入，四边形一个梯形、一个�
   - Scans 是 N 时共 N 遍，块的边长从 2^(N−1) 减半到 1，颜色是块左上角那个像素。每一排块花的时间一样：到 Completion 时一共画了 ⌈总排数 × Completion⌉ 排。
   - 不从空白开始时，底下先是边长 2^N 的块。Bilinear 在四个块的左上角之间直线过渡。
 - **CC Color Neutralizer**
-  - 每个区（暗、中、亮）给颜色加上 滑块/2 − 三个滑块之和/6（滑块 100 算 1），不改变平均值。区的比重按颜色的平均值 x 走 smoothstep：Black Point 到 0.5 从暗到中，0.5 到 White Point 从中到亮。
-  - Pinning：再乘 Φ(x / p) × Φ((1 − x) / p)，Φ(t) = 1 −（1 − t）³，t 到 1 为止，p 是 Pinning%。另两种 View 画的是 0.5 加上从黑到白每一处加了多少。
-  - 三个 Unbalance 颜色本身不影响画面：在 AE 里挑颜色时，插件去改滑块。
+  - 每个区（暗、中、亮）给颜色加上 滑块/2 − 三个滑块之和/6（滑块 100 算 1），不改变平均值。区的比重按颜色的平均值 x 走 smoothstep：Black Point 到正中从暗到中，正中到 White Point 从中到亮；正中是 Black Point 和 White Point 的一半。x 按 768 格的表取。
+  - Pinning：再乘 Φ(x / 正中 / 2p) × Φ((1 − x) /（1 − 正中）/ 2p)，Φ(t) = 1 −（1 − t）³，t 到 1 为止，p 是 Pinning%。8 位时先取整再加，舍去小数。
+  - 另两种 View 从上到下：从黑到白的渐变、校正后的渐变、校正后的中灰（各占六分之一），下半是曲线。
+  - 三个 Unbalance 颜色本身不影响画面：挑颜色时滑块设成（平均 − 这个通道）× 150，BAE 也这样设。
 - **CC Scatterize**
   - 每个像素是空间里的一点，绕图层的水平中线转：角度从左边的 Left Twist 直线变到右边的 Right Twist；眼睛离图层一个图层宽。
   - 一点落在四个像素之间，各占一份 w，不透明度是 w ×（1 − w/4），后画的盖住先画的，所以会有纹路。Scatter 把落点在横竖方向各移最多 2 × Scatter 个像素。

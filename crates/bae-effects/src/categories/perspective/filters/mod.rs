@@ -1,6 +1,6 @@
 //! Layer-space GPU filters and their AE parameter mappings.
 mod definitions;
-use crate::effects::sampled::{Sampled, Shader, unchanged};
+use crate::effects::sampled::{Sampled, Shader, Viewed, unchanged};
 use crate::{Builtin, gpu, rust_builtin};
 use bae_gpu::wgpu;
 use bae_render::RenderError;
