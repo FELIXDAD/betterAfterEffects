@@ -1938,6 +1938,8 @@ fn in_place(composite: &str) -> String {
     ];
     let mut wgsl = format!("var<private> under: vec4<f32>;\n{composite}");
     for (from, to) in changes {
+        let from = bae_gpu::wgsl_text::minify_text(from);
+        let from = from.trim_end();
         assert!(wgsl.contains(from), "composite.wgsl has no `{from}`");
         wgsl = wgsl.replace(from, to);
     }

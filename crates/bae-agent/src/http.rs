@@ -506,7 +506,7 @@ fn is_initialize(msg: &Json) -> bool {
 }
 
 fn post(shared: &Shared, req: &Request, session_id: Option<String>) -> Response {
-    let msg: Json = match serde_json::from_slice(&req.body) {
+    let msg: Json = match bae_model::read_json(&req.body) {
         Ok(m) => m,
         Err(e) => {
             return Response::json(&serde_json::json!({
