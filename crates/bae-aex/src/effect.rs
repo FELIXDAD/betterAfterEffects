@@ -2732,7 +2732,6 @@ impl AexEffect {
             }
             (result, _) => {
                 ahead.discarded += 1;
-<<<<<<< HEAD
                 // What it asked about layers for the first time the next ones get.
                 let asks = result.as_ref().err().and_then(|e| {
                     let all = [LayerDetail::Facts, LayerDetail::Keys, LayerDetail::Trees];
@@ -2746,10 +2745,7 @@ impl AexEffect {
                 if let Some(what) = asks {
                     self.plugin.asks_for(what);
                 }
-                ahead.off |= result.is_err() && asks.is_none();
-=======
-                ahead.off |= result.is_err() && excess.is_none();
->>>>>>> origin/aex/memory-limit
+                ahead.off |= result.is_err() && asks.is_none() && excess.is_none();
                 tracing::debug!(
                     "{}: frame at {at} s rendered ahead discarded, {why} ({} used, {} discarded)",
                     self.def.name,

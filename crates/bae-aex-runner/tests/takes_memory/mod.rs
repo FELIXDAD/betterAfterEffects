@@ -1,3 +1,5 @@
+// (No test uses all of it.)
+#![allow(dead_code)]
 //! BAE's own test plug-in (`examples/takes_memory.rs`), installed as AE plug-ins are.
 
 use std::path::{Path, PathBuf};
@@ -16,6 +18,7 @@ pub struct Installed {
     pub plugin: PathBuf,
     pub effect: Arc<dyn Effect>,
     pub notices: Notices,
+    pub registries: AppEffectRegistries,
     megabytes: u32,
     log: PathBuf,
 }
@@ -26,7 +29,7 @@ impl Installed {
         let name = format!("bae-takes-memory-{}", std::process::id());
         let folder = std::env::temp_dir().join(name);
         let _ = std::fs::remove_dir_all(&folder);
-        let plugin = install(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
         let log = folder.join("log");
         std::fs::write(&log, "").unwrap();
         // SAFETY: nothing else reads them yet.
@@ -36,6 +39,18 @@ impl Installed {
                 std::env::set_var(name, value);
             }
         }
+        Self::in_folder(folder, log)
+    }
+
+    /// Once more, where nothing is known of it.
+    pub fn again(&self) -> Self {
+        let folder = self.folder.with_extension("again");
+        let _ = std::fs::remove_dir_all(&folder);
+        Self::in_folder(folder, self.log.clone())
+    }
+
+    fn in_folder(folder: PathBuf, log: PathBuf) -> Self {
+        let plugin = install(&folder);
         let registries = AppEffectRegistries {
             definitions: Arc::new(bae_app::Registry::default()),
             effects: Arc::new(bae_app::Registry::default()),
@@ -58,6 +73,7 @@ impl Installed {
             folder,
             plugin,
             notices,
+            registries,
             log,
         }
     }

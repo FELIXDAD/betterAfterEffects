@@ -1,7 +1,8 @@
-//! An AE effect for tests (`tests/memory*.rs`): it copies its input, and takes as much
-//! memory for a frame as its slider says, whatever the size of the picture, or ever more.
-//! Every process that draws writes a line into the file `BAE_TAKES_MEMORY_LOG` names. No
-//! code of Adobe's.
+//! An AE effect for tests (`tests/memory*.rs`, `tests/several.rs`): it copies its input, and
+//! takes as much memory for a frame as its slider says, whatever the size of the picture, or
+//! ever more. Every process that draws writes a line into the file `BAE_TAKES_MEMORY_LOG`
+//! names; while there is a file `BAE_TAKES_MEMORY_CARD` names, one draws at a time, as if all
+//! needed the graphics card. No code of Adobe's.
 
 // (The bindings' constants are signed on Windows.)
 #![allow(clippy::unnecessary_cast)]
@@ -102,7 +103,12 @@ unsafe fn draw(from: &ae::PF_LayerDef, to: &ae::PF_LayerDef, megabytes: i32) {
         }
         return;
     }
+    let card = std::env::var_os("BAE_TAKES_MEMORY_CARD").and_then(|f| std::fs::File::open(f).ok());
+    if let Some(card) = &card {
+        let _ = card.lock();
+    }
     take(megabytes.max(0) as usize * (1 << 20));
+    drop(card);
     let (rows, row) = (from.height.min(to.height), from.width.min(to.width) * 4);
     for y in 0..rows as isize {
         // SAFETY: inside both worlds.
