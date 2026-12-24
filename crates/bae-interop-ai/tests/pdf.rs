@@ -585,22 +585,19 @@ fn real_illustrator_files() {
         assert_eq!(p.len(), 8);
         // Topmost first: CMYK, grey, spot, rotated linear, elliptical radial,
         // gradient stroke, screen, overlay.
-        // (The file was saved without its profile: CMYK by the plain formula.)
-        assert_eq!(
-            p[0].paints[0].brush,
-            Brush::Solid([1.0, 0.4, 0.0, 1.0]),
-            "CMYK 0/60/100/0"
-        );
-        assert_eq!(
-            p[1].paints[0].brush,
-            Brush::Solid([0.7, 0.7, 0.7, 1.0]),
-            "30 % grey"
-        );
-        assert_eq!(
-            p[2].paints[0].brush,
-            Brush::Solid([1.0, 0.8, 0.6, 1.0]),
-            "40 % spot"
-        );
+        // (The file was saved without its profile. Beside each what Illustrator says of the inks.)
+        for (i, inks, shown) in [
+            (0, "0/60/100/0", [240, 131, 0]),
+            (1, "30 % grey", [201, 202, 202]),
+            (2, "40 % of the spot 0/50/100/0", [252, 215, 161]),
+        ] {
+            let Brush::Solid([rgb @ .., 1.0]) = p[i].paints[0].brush else {
+                panic!("{:?}", p[i].paints[0])
+            };
+            let rgb = rgb.map(|v| (v * 255.0).round() as i32);
+            let off = rgb.iter().zip(shown).map(|(a, b)| (a - b).abs()).max();
+            assert!(off < Some(12), "{inks}: {rgb:?}, not {shown:?}");
+        }
         let gradient = |i: usize| match &p[i].paints[0].brush {
             Brush::Gradient(g) => g,
             b => panic!("{b:?}"),
