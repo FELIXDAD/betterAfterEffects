@@ -775,3 +775,43 @@ fn cineon_converts_as_ae() {
         &[17, 41, 72, 89, 109, 152, 201, 255],
     );
 }
+
+/// Color Profile Converter: a picture goes through every profile of the menu and comes back.
+#[test]
+fn every_colour_profile_is_drawn_and_goes_back() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::new(0, 0, 24, 8);
+    let ramp = |x: i32, step: i32| ((x * step) % 24) as f32 / 24.0 * 0.9 + 0.05;
+    let input = Pixels::new(rect, |x, _| [ramp(x, 1), ramp(x, 5), ramp(x, 7), 1.0]);
+    let fx = builtin("ADBE ProfileToProfile");
+    let def = fx.def();
+    let menu = |id: u32| match &def.param(id).unwrap().kind {
+        ParamKind::Popup { options } => options.clone(),
+        other => panic!("{other:?}"),
+    };
+    let (inputs, outputs) = (menu(1), menu(3));
+    let place = |menu: &[String], name: &str| menu.iter().position(|o| o == name).unwrap() as i64;
+    let srgb = "sRGB IEC61966-2.1";
+    let convert = |from: i64, to: i64, image: &Pixels| {
+        let choice = |id, i| (id, Value::Int(i + 1));
+        let params = vec![choice(1, from), choice(3, to)];
+        run(&gpu, Rgba32Float, fx, params, image, rect, 1.0)
+    };
+    let mut drawn = 0;
+    for (to, name) in outputs.iter().enumerate() {
+        let from = inputs.iter().position(|o| o == name);
+        let same = ["(-", "Project Working Space", "Embedded"].contains(&name.as_str())
+            || name.starts_with("sRGB")
+            || name == "* wsRGB";
+        if same || name.ends_with("(not available)") {
+            continue;
+        }
+        let Some(from) = from else { continue };
+        let there = convert(place(&inputs, srgb), to as i64, &input);
+        assert!(max_diff(&there, &input, rect).0 > 0.004, "{name}: nothing");
+        let back = convert(from as i64, place(&outputs, srgb), &there);
+        assert_close(&back, &input, rect, 0.002 * tolerance_scale(&gpu), name);
+        drawn += 1;
+    }
+    assert!(drawn > 70, "{drawn}");
+}

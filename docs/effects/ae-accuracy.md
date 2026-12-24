@@ -15,8 +15,8 @@
 | 状态 | 个数 |
 |---|---:|
 | 有对照，一致（最大差 ≤ 2） | 59 |
-| 有对照，有偏差 | 53 |
-| 有实现，没对照过 | 179 |
+| 有对照，有偏差 | 54 |
+| 有实现，没对照过 | 178 |
 | BAE 没有 | 8 |
 
 ## 修复顺序
@@ -484,7 +484,7 @@ BAE 没有的 8 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Apply Color LUT | `ADBE Apply Color LUT2` | Rust | 有对照 3 组，最大差 2 / 平均差 0.17（一致） |
 | CC Overbrights | `CC Overbrights` | 声明式（逐像素） | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
 | Cineon Converter | `ADBE Cineon Converter2` | Rust | 有对照 43 组，平均差 ≤ 1.0，多数最大差 1（高光滤除较大时白场附近差 7–16） |
-| Color Profile Converter | `ADBE ProfileToProfile` | Rust | 有实现，没对照 |
+| Color Profile Converter | `ADBE ProfileToProfile` | Rust | 有对照：76 个配置文件，进、出各一次，每次 24 种颜色。152 次里 114 次最大差 ≤ 0.6；其余差在比白还亮的颜色上，最大差多在 8 以内（写成 HLG W1000 42.6，写成 e-sRGB 15）。胶片和老摄影机的 26 个没有公开公式，BAE 没有 |
 | Grow Bounds | `ADBE GROW BOUNDS` | Rust | 有实现，没对照 |
 | HDR Compander | `ADBE Compander` | 声明式（逐像素） | 有对照 154 组（8、32 bpc），每组 38 种颜色，最大差 1.0 / 平均差 0.09（一致） |
 | HDR Highlight Compression | `ADBE HDR ToneMap` | 声明式（逐像素） | 有对照 186 组（8、32 bpc），每组 38 种颜色，最亮到白的 64 倍，最大差 1.3 / 平均差 0.11（一致）；线性工作空间没对照 |
