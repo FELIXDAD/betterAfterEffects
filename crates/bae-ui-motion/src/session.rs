@@ -643,6 +643,9 @@ pub struct Session {
     pub(crate) controls_views: std::collections::BTreeMap<String, Option<PrimPath>>,
     /// Latest request to re-evaluate a generated source without editing project data.
     pub(crate) solid_reload: Option<(u64, PrimPath)>,
+    /// Which of the projects open in this window one after another this is:
+    /// two can have the same paths.
+    pub(crate) project: u64,
     /// Edit ▸ Purge generation: viewers drop their rendered frames when it
     /// changes.
     pub(crate) purge: u64,
@@ -865,6 +868,7 @@ impl SharedSession {
             retry_audio_after: s.retry_audio_after.take(),
             opening_audio: s.opening_audio,
             preview: s.preview.clone(),
+            project: s.project + 1,
             ..Session::default()
         };
         *s = fresh;

@@ -150,7 +150,8 @@ fn prim(name: &str, ty: PrimType, attrs: Vec<(&str, Value)>, children: Vec<PrimT
             attrs: attrs
                 .into_iter()
                 .map(|(k, v)| (k.to_owned(), AttrSpec::with_value(v)))
-                .collect::<BTreeMap<_, _>>(),
+                .collect::<BTreeMap<_, _>>()
+                .into(),
             references: Vec::new(),
         },
         children,
