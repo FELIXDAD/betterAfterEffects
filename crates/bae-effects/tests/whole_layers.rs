@@ -14,7 +14,7 @@ use bae_gpu::GpuContext;
 use bae_model::{BezierPath, PrimPath, Time, Value};
 use bae_render::anim::SHAPE_PROVIDER;
 use bae_render::input::TrackMatte;
-use bae_render::source::{SourceProvider, SourceRequest};
+use bae_render::source::{Ink, SourceProvider, SourceRequest};
 use bae_render::{
     BitDepth, BlendMode, CompMotionBlur, CustomContent, EncodeContext, GpuImage, IRect,
     LayerContent, LayerSample, LayerSource, MaskMode, RenderComp, RenderError, RenderLayer,
@@ -60,6 +60,17 @@ impl LayerSource for Drawn {
 
     fn content_hash(&self, _: Time) -> u64 {
         self.0.seed
+    }
+
+    /// Of a picture, as a decoded one with transparent margins says it.
+    fn ink(&self, _: &SourceRequest) -> Ink {
+        let r = self.0.rect.to_rect();
+        let [x, y] = [(r.x1 - r.x0) / 6.0, (r.y1 - r.y0) / 6.0];
+        let ellipse = bae_render::Rect::new(r.x0 + x, r.y0 + y, r.x1 - x, r.y1 - y);
+        match self.0.shape {
+            true => Ink::Unknown,
+            false => Ink::Within(ellipse.round_out()),
+        }
     }
 
     fn render(
@@ -2161,5 +2172,112 @@ fn a_masked_layer_is_worked_on_where_the_masks_leave_it() {
             !less || part < 0.4,
             "{effects:?} works on {part:.2} of the layer"
         );
+    }
+}
+
+/// A picture file with transparent margins, `size` as a whole, `ink` of it opaque stripes.
+fn picture_file(dir: &std::path::Path, size: [u32; 2], ink: [u32; 4]) -> LayerContent {
+    let mut data = vec![0; (size[0] * size[1]) as usize * 4];
+    for y in ink[1]..ink[3] {
+        for x in ink[0]..ink[2] {
+            let at = ((y * size[0] + x) * 4) as usize;
+            let stripe = |by: u32| {
+                if ((x + by * y) / 5).is_multiple_of(2) {
+                    230
+                } else {
+                    40
+                }
+            };
+            data[at..at + 4].copy_from_slice(&[stripe(0), stripe(1), stripe(3), 255]);
+        }
+    }
+    let file = dir.join(format!("{}x{} {ink:?}.png", size[0], size[1]));
+    let image = bae_gpu::transfer::ImageData {
+        width: size[0],
+        height: size[1],
+        format: bae_gpu::wgpu::TextureFormat::Rgba8Unorm,
+        bytes_per_row: size[0] * 4,
+        data,
+    };
+    bae_render::png_out::write_rgba8(&file, &image).unwrap();
+    LayerContent::Footage(bae_render::FootageRef {
+        asset: PrimPath::new("/assets/picture").unwrap(),
+        name: "picture".into(),
+        file: Some(file),
+        size: Some(size),
+        source_time: Time::ZERO,
+        sequence: None,
+        alphabetical: false,
+        range: None,
+        file_revision: 0,
+        psd_layer: None,
+        blend: None,
+        pass: None,
+        proxy_of: None,
+        color: Arc::default(),
+    })
+}
+
+/// Once a picture file is decoded its effects work only where it has anything, in a preview.
+/// The first frame, which does not know yet, is the same.
+#[test]
+fn a_picture_with_margins_is_worked_on_where_it_has_anything() {
+    let Some(gpu) = context() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let main = PrimPath::new("/comps/main").unwrap();
+    let size = [960, 540];
+    let picture = picture_file(dir.path(), size, [410, 280, 470, 330]);
+    for resolution in [Resolution::Full, Resolution::Half, Resolution::Quarter] {
+        for (scale, at) in [(1.0, [0.0, 0.0]), (0.6, [120.5, 70.25])] {
+            let mut renderer = renderer(&gpu);
+            renderer.set_layer_cache(Some(bae_render::layer_cache::LayerCache::private(1 << 28)));
+            let mut draw = |blur: f64, whole_layers| {
+                let mut layer = RenderLayer::new(main.child("a").unwrap(), picture.clone());
+                layer.transform = DAffine2::from_scale_angle_translation(
+                    DVec2::splat(scale),
+                    0.0,
+                    DVec2::from(at),
+                );
+                let blur = ("ADBE Gaussian Blur 2", vec![(1, Value::Float(blur))]);
+                let mut comp = RenderComp::new(main.clone(), size[0], size[1]);
+                comp.layers = vec![with_effects(layer, &[blur, ("ADBE Tint", Vec::new())])];
+                let request = RenderRequest {
+                    whole_layers,
+                    resolution,
+                    purpose: RenderPurpose::Preview,
+                    depth: BitDepth::Bpc16,
+                    ..RenderRequest::full()
+                };
+                let frame = loop {
+                    let frame = renderer.render_frame(&comp, &request).unwrap();
+                    if !frame.incomplete {
+                        break frame;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                };
+                let mut image = frame.image.clone();
+                let [w, h] = image.texel_size();
+                image.rect = IRect::from_size(w, h);
+                let texels = frame.stats.effect_texels;
+                (Pixels::download(&gpu, &image), texels, frame.content_key)
+            };
+            let what = format!("{resolution:?} at {scale}");
+            let (first, _, before) = draw(9.0, false);
+            let (part, worked, _) = draw(9.5, false);
+            let (whole, all, _) = draw(9.5, true);
+            let (again, _, after) = draw(9.0, false);
+            // (By it a frame drawn earlier is found again.)
+            assert!(before.is_some() && before == after, "{what}: another key");
+            let most = 0.5 / 255.0 * common::tolerance_scale(&gpu);
+            for (a, b) in [(&part, &whole), (&again, &first)] {
+                let (off, at, _) = common::max_diff(a, b, b.rect);
+                assert!(off <= most, "{what}: {off} at {at:?}");
+            }
+            assert!(
+                part.data.iter().any(|p| p[3] > 0.5),
+                "{what}: nothing there"
+            );
+            assert!(worked * 4 < all, "{what}: {worked} of {all}");
+        }
     }
 }

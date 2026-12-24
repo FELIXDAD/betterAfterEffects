@@ -80,7 +80,7 @@ use crate::light::Lighting;
 use crate::mask::MaskStack;
 pub use crate::mask::{Expansion, MaskEdge, MaskNode, MaskRaster};
 use crate::request::RenderRequest;
-use crate::source::{LayerSource, SourceRequest};
+use crate::source::{Ink, LayerSource, SourceRequest};
 pub use crate::three_d::Homography;
 use crate::three_d::{Plate, Segment, depth_order, points_bounds};
 
@@ -123,6 +123,9 @@ pub struct RenderGraph {
     pub traced: bool,
     /// A layer source was still warming up and is missing (not frame-cached).
     pub incomplete: bool,
+    /// Once this was drawn a picture says where it has anything ([`Ink::Later`]), and the
+    /// same frame is planned otherwise, with other keys.
+    pub later: bool,
     /// The top-level layer each node was planned for, by node index (`None`:
     /// the comp itself). Per-layer render times add up their nodes.
     pub owners: Vec<Option<PrimPath>>,
@@ -178,6 +181,12 @@ impl RenderGraph {
             node.kind.for_each_input(|id| counts[id.index()] += 1);
         }
         counts
+    }
+
+    /// Texels of the pictures the effects make.
+    pub fn effect_texels(&self) -> u64 {
+        let effects = (self.nodes.iter()).filter(|n| matches!(n.kind, NodeKind::Effect(_)));
+        effects.map(|n| n.rect.area()).sum()
     }
 
     /// Number of layer draws over all composites.
@@ -2096,6 +2105,8 @@ struct Builder<'a, 'f> {
     time_dependent: bool,
     traced: bool,
     incomplete: bool,
+    /// [`RenderGraph::later`].
+    later: bool,
     /// The top-level layer being planned (owner of the nodes pushed now).
     owner: Option<PrimPath>,
     owners: Vec<Option<PrimPath>>,
@@ -2217,6 +2228,7 @@ impl<'a, 'f> Builder<'a, 'f> {
             time_dependent: false,
             traced: false,
             incomplete: false,
+            later: false,
             owner: None,
             owners: Vec::new(),
             time: comp.time,
@@ -2241,6 +2253,7 @@ impl<'a, 'f> Builder<'a, 'f> {
             time_dependent: self.time_dependent,
             traced: self.traced,
             incomplete: self.incomplete,
+            later: self.later,
             owners: self.owners,
             ready: self.ready,
             uncut: self.uncut,
@@ -4272,6 +4285,33 @@ impl Builder<'_, '_> {
                 if f.proxy_of.is_none()
                     && s.size().iter().all(|&s| f64::from(s) % scale == 0.0)
                     && s.opaque());
+        // Where a picture with transparent margins has anything, once it is decoded. (An
+        // export does not go by what was decoded before: in 16 bits a blur has a last bit
+        // even where it does not get to.)
+        let known = self.purpose != crate::RenderPurpose::Final;
+        let picture = match &content {
+            Content::Source(source, time)
+                if known
+                    && !on_the_comp
+                    && placed_source.is_none()
+                    && !self.whole_layers
+                    && !self.entire =>
+            {
+                let request = SourceRequest {
+                    roi: roi_px,
+                    scale: density,
+                    time: *time,
+                };
+                match source.ink(&request) {
+                    Ink::Within(r) => Some(units(&r.to_rect(), scale)),
+                    ink => {
+                        self.later |= ink == Ink::Later;
+                        None
+                    }
+                }
+            }
+            _ => None,
+        };
         let mut input = match content {
             Content::Solid { color, rect } => OpInput::Solid { color, rect },
             // The masked layer-space composite draws the solid itself.
@@ -4345,7 +4385,7 @@ impl Builder<'_, '_> {
             OpInput::Image(node) if nested && !self.whole_layers && !self.entire => {
                 self.drawn.get(node).copied()
             }
-            _ => None,
+            _ => picture,
         };
         let ink = ink.map(|ink| ink.inflate(1).intersect(&bounds_chain[0]));
         let whole = rois.clone();

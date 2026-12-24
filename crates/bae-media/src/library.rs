@@ -2046,6 +2046,16 @@ impl MediaLibrary {
         self.cache.contains(&FrameKey::new(file.id, &request))
     }
 
+    /// Where the picture `source` has anything ([`CpuFrame::ink`]; `None`: nobody looked),
+    /// and its size. `None`: it was not decoded yet.
+    pub fn picture_ink(
+        &self,
+        source: &SourceInfo,
+        request: &FrameRequest,
+    ) -> Option<(Option<[u32; 4]>, [u32; 2])> {
+        self.cache.ink(&FrameKey::new(source.id, request))
+    }
+
     /// Look up the already decoded channel metadata for exactly this source frame.
     pub fn cached_channels(
         &self,
