@@ -140,7 +140,7 @@ pub fn take_footage_failures() -> Vec<FootageFailure> {
     FAILURES.with(|f| std::mem::take(&mut *f.borrow_mut()))
 }
 #[cfg(feature = "media")]
-pub use imp::{FootageSource, shared_media_library};
+pub use imp::{FootageSource, share_library, shared_media_library};
 
 #[cfg(not(feature = "media"))]
 mod imp {
@@ -664,6 +664,22 @@ mod imp {
             Arc::downgrade(&media),
         ));
         (library, media)
+    }
+
+    /// Tests: renderers made on `gpu` from now on share `library`, for as long as it
+    /// and what this returns are there.
+    #[doc(hidden)]
+    pub fn share_library(gpu: &Arc<GpuContext>, library: &Arc<MediaLibrary>) -> Arc<MediaGpu> {
+        let media = Arc::new(MediaGpu::new(gpu.clone()));
+        SHARED.lock().unwrap().insert(
+            0,
+            (
+                Arc::downgrade(gpu),
+                Arc::downgrade(library),
+                Arc::downgrade(&media),
+            ),
+        );
+        media
     }
 
     impl FootageCache {

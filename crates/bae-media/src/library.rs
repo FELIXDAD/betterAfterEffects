@@ -1165,7 +1165,10 @@ impl DecodeQueue {
 /// ([`MediaLibrary::prepare_pictures`]).
 #[derive(Default)]
 struct Ahead {
-    list: Vec<(PathBuf, OpenOptions, FrameRequest)>,
+    /// What shows at a later time each, the nearest first.
+    sets: VecDeque<Vec<(PathBuf, OpenOptions, FrameRequest)>>,
+    /// The still pictures of the set before, with their bytes.
+    before: Vec<(FrameKey, u64)>,
     running: bool,
 }
 
@@ -1846,16 +1849,18 @@ impl MediaLibrary {
 
     /// `pictures` show within a second of playback: opens their files and decodes the
     /// still ones, in the background, so that the frame a shot of many begins with does
-    /// not wait for them. Takes the place of those of an earlier call that it did not
-    /// come to.
+    /// not wait for them. Those of the last two calls stay until they are shown.
     pub fn prepare_pictures(
         self: &Arc<Self>,
         gpu: &Arc<MediaGpu>,
         pictures: Vec<(PathBuf, OpenOptions, FrameRequest)>,
     ) {
         let mut ahead = self.ahead.lock();
-        ahead.list = pictures;
-        if ahead.running || ahead.list.is_empty() {
+        ahead.sets.push_back(pictures);
+        if ahead.sets.len() > 2 {
+            ahead.sets.pop_front();
+        }
+        if ahead.running {
             return;
         }
         let (library, gpu) = (Arc::downgrade(self), gpu.clone());
@@ -1863,23 +1868,24 @@ impl MediaLibrary {
             .name("bae-pictures-ahead".into())
             .spawn(move || {
                 while let Some(library) = library.upgrade() {
-                    let list = {
+                    let set = {
                         let mut ahead = library.ahead.lock();
-                        ahead.running = !ahead.list.is_empty();
-                        if !ahead.running {
-                            return;
-                        }
-                        std::mem::take(&mut ahead.list)
+                        let set = ahead.sets.pop_front();
+                        ahead.running = set.is_some();
+                        set
                     };
-                    library.have_ready(&gpu, list);
+                    let Some(set) = set else {
+                        return;
+                    };
+                    library.have_ready(&gpu, set);
                 }
             });
         ahead.running = spawned.is_ok();
     }
 
-    fn have_ready(&self, gpu: &MediaGpu, list: Vec<(PathBuf, OpenOptions, FrameRequest)>) {
+    fn have_ready(&self, gpu: &MediaGpu, set: Vec<(PathBuf, OpenOptions, FrameRequest)>) {
         // (An error comes again with the frame itself.)
-        let pictures: Vec<_> = (list.into_iter())
+        let pictures: Vec<_> = (set.into_iter())
             .filter_map(|(path, options, request)| {
                 let file = self.file(&path, &options).ok()?;
                 let still = file.info.kind == MediaKind::Still;
@@ -1891,11 +1897,12 @@ impl MediaLibrary {
                 still.then_some((path, options, request, file, key))
             })
             .collect();
-        let sizes = pictures
-            .iter()
-            .map(|(.., r, f, key)| (*key, f.frame_bytes(r)));
+        let sizes: Vec<_> = (pictures.iter())
+            .map(|(.., request, file, key)| (*key, file.frame_bytes(request)))
+            .collect();
+        let before = std::mem::replace(&mut self.ahead.lock().before, sizes.clone());
         let room = crate::memory::room_for_pictures(self.cache.stats().bytes, gpu.uploads().0);
-        let others = self.cache.needs_ahead(sizes, room);
+        let others = (self.cache).needs_ahead(before.into_iter().chain(sizes), room);
         let next = std::sync::atomic::AtomicUsize::new(0);
         let decode = || {
             while let Some((path, options, request, file, key)) =

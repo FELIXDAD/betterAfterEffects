@@ -73,6 +73,44 @@ impl Throttle {
     }
 }
 
+/// The later times of a version of the project whose pictures were made ready.
+#[derive(Default)]
+pub(super) struct Looked {
+    /// The project's revision and the comp.
+    version: (u64, u64),
+    times: VecDeque<Time>,
+    /// When the first of them was looked at.
+    since: Option<Instant>,
+}
+
+impl Looked {
+    /// Whether nobody looked at `time` yet: whoever asks does now. While edits follow
+    /// one another each is a version of its own, and one in half a second is enough.
+    fn first(&mut self, version: (u64, u64), time: Time) -> bool {
+        if self.version != version || self.since.is_none() {
+            let edits = self
+                .since
+                .is_some_and(|at| at.elapsed() < Duration::from_millis(500));
+            if edits {
+                return false;
+            }
+            *self = Self {
+                version,
+                times: VecDeque::new(),
+                since: Some(Instant::now()),
+            };
+        }
+        let first = !self.times.contains(&time);
+        if first {
+            self.times.push_back(time);
+            if self.times.len() > 8 {
+                self.times.pop_front();
+            }
+        }
+        first
+    }
+}
+
 /// One version of the project, for the frames drawn from it.
 #[derive(Clone)]
 struct Version {
@@ -293,18 +331,9 @@ impl Evaluate {
     /// times is looked at once, by whichever lane comes to it first.
     fn look_ahead(&mut self, stage: &Stage, soon: &[Time], shared: &Shared) {
         for &time in soon {
-            let mark = (self.scene.key.revision, time);
-            {
-                let mut looked = shared.looked.lock().unwrap();
-                if looked.contains(&mark) {
-                    continue;
-                }
-                looked.push_back(mark);
-                if looked.len() > 8 {
-                    looked.pop_front();
-                }
-            }
-            if let Ok((_, comp, _)) = self.evaluate(stage, time) {
+            let version = (self.scene.key.revision, comp_id(&self.scene.key.path));
+            let first = shared.looked.lock().unwrap().first(version, time);
+            if first && let Ok((_, comp, _)) = self.evaluate(stage, time) {
                 self.engine.renderer.footage_ahead(&comp);
             }
         }
