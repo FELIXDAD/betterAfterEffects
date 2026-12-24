@@ -43,7 +43,7 @@ fn cameras_and_lights_aim_at_a_point() {
         (&one_node, false),
         (&off, false),
         (&spot, true),
-        (&point, false),
+        (&point, true),
     ] {
         let says = if aimed {
             "towards_point_of_interest"

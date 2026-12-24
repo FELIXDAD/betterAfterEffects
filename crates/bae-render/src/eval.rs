@@ -1098,8 +1098,6 @@ pub fn layer_tree(stage: &Stage, layer: &PrimPath, time: Time) -> Option<crate::
     node(stage, layer, local)
 }
 
-const TOWARDS: &str = "towards_point_of_interest";
-
 /// Layer `layer`'s name, switches and source as AE's Layer and Item suites
 /// report them (their static values).
 pub fn layer_facts(stage: &Stage, layer: &PrimPath) -> Option<crate::effect::LayerFacts> {
@@ -1158,17 +1156,7 @@ pub fn layer_facts(stage: &Stage, layer: &PrimPath) -> Option<crate::effect::Lay
         time_remap: on("time_remap_enabled", false),
         null: kind == "null",
         frame_blending: token("frame_blending", "off"),
-        auto_orient: match (view.value("auto_orient"), kind.as_str()) {
-            (Some(v), _) => v.as_str().unwrap_or("off").to_owned(),
-            // Two-node cameras, spot and parallel lights aim at their point of interest.
-            (None, "camera") if token("camera:type", "two_node") != "one_node" => TOWARDS.into(),
-            (None, "light")
-                if ["spot", "parallel"].contains(&token("light:type", "spot").as_str()) =>
-            {
-                TOWARDS.into()
-            }
-            _ => "off".into(),
-        },
+        auto_orient: bae_model::schema::auto_orient(|a| view.value(a)?.as_str()).to_owned(),
         quality: token("quality", "best"),
         bicubic: token("sampling", "bilinear") == "bicubic",
         source,

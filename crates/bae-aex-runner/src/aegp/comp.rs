@@ -130,7 +130,7 @@ unsafe extern "C" fn comp_from_item(item: ae::AEGP_ItemH, comp: *mut ae::AEGP_Co
                 ok()
             }
             // The comps the layers show come with the layers' properties.
-            None if frame.comp.iter().any(|s| !s.tree.is_empty()) => bad(),
+            None if frame.comp.iter().any(|s| s.tree.is_sent()) => bad(),
             None => {
                 frame.want_layers(LayerDetail::Trees);
                 crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err)

@@ -920,8 +920,8 @@
           },
           addNull: function (d) { return add({ kind: "null", duration: d }); },
           addShape: function () { return add({ kind: "shape" }); },
-          addCamera: function (name) { return add({ kind: "camera", name: name }); },
-          addLight: function (name, center) { return add({ kind: "light", name: name, position: center }); },
+          addCamera: function (name, center) { return add({ kind: "camera", name: name, center: center }); },
+          addLight: function (name, center) { return add({ kind: "light", name: name, center: center }); },
           add: function (item, d) {
             var type = (reads().itemRows.get(item._p) || itemInfo(item._p)).type;
             return add({ kind: type === "comp" ? "pre_comp" : "footage", source: item._p, duration: d });

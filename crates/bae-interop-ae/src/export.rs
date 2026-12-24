@@ -745,7 +745,6 @@ impl Exporter {
                 Some("camera" | "light")
             );
         let layout = layout_of(tree);
-        let mut camera_type = None;
         // A layer's unset attributes are at their default (see
         // `bae_model::schema`): AE gets them written out, as AE wrote them.
         let defaults = if prim_type == "Layer" {
@@ -809,36 +808,20 @@ impl Exporter {
             let name = match (aims, name.as_str()) {
                 (true, "transform:anchor_point") => continue,
                 (true, "transform:point_of_interest") => "transform:anchor_point",
-                // How the camera is aimed: AE's auto-orient (below).
-                (true, "camera:type") => {
-                    camera_type = spec.value.as_ref().and_then(Value::as_str);
-                    continue;
-                }
+                // AE has the auto-orient for it (below).
+                (true, "camera:type") => continue,
                 _ => name,
             };
             if let Some((name, spec)) = self.attr(prim_type, name, spec, path, layout, &ctx) {
                 attrs.insert(name, spec);
             }
         }
-        // A one-node camera has no auto-orient; a two-node one looks at its
-        // point of interest (unless it follows its path).
-        if let Some(ty) = camera_type {
-            let orient = attrs
-                .get("auto_orient")
-                .and_then(|a| a.value.as_ref())
-                .and_then(Value::as_str);
-            let aimed = match (ty, orient) {
-                ("one_node", Some("towards_point_of_interest")) => Some("off"),
-                ("two_node", Some("along_path")) => None,
-                ("two_node", _) => Some("towards_point_of_interest"),
-                _ => None,
-            };
-            if let Some(o) = aimed {
-                attrs.insert(
-                    "auto_orient".into(),
-                    AttrSpec::with_value(Value::Enum(o.into())),
-                );
-            }
+        // How it is drawn, whether it says so or not.
+        if aims {
+            let said = |a: &str| static_value(tree, a).and_then(Value::as_str);
+            let orient = bae_model::schema::auto_orient(said).to_owned();
+            let orient = AttrSpec::with_value(Value::Enum(orient));
+            attrs.insert("auto_orient".into(), orient);
         }
         if container {
             attrs.clear();

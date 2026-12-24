@@ -140,7 +140,7 @@ fn default_camera(frame: &FrameCall) -> CompSlot {
             quality: "best".into(),
             ..LayerFacts::default()
         }),
-        tree: Vec::new(),
+        tree: crate::host::tree::Tree::untouched(),
         text_outlines: Vec::new(),
         nested: None,
     }
@@ -398,6 +398,7 @@ mod tests {
             tree: None,
             text_outlines: Vec::new(),
             nested: None,
+            definitions: Vec::new(),
             keys: None,
         };
         let zoom = LayerStream {
