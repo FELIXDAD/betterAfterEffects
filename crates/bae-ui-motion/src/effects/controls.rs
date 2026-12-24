@@ -1394,6 +1394,19 @@ fn param_row(
             }
             return;
         }
+        if def.match_name == "ADBE PS Arbitrary Map"
+            && matches!(param.kind, ParamKind::ArbitraryData)
+        {
+            // AE's link beside the effect's name: a map or a curve file.
+            if ui.button(tr("Options...")).clicked() {
+                let time = query::to_key_time(stage, effect, now);
+                cx.invoke_with(
+                    "motion.effect.curves_open",
+                    json!({"path": effect, "attr": param_attr(param.id), "time": time}),
+                );
+            }
+            return;
+        }
         if def.match_name.starts_with("ADBE OCIO ") {
             if param.id == 1 && matches!(param.kind, ParamKind::Button) {
                 let is_cdl = def.match_name == "ADBE OCIO CDL Transform";
