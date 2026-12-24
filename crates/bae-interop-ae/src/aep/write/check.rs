@@ -7,6 +7,7 @@ use super::effects::{self, EffectDefs};
 use super::layer_styles::{self, Problem};
 use super::{children, name, string};
 use crate::Interchange;
+use crate::aep::profiles;
 use bae_model::effect::{param_attr, param_id};
 use bae_model::{AttrSpec, EffectDef, PrimTree, Value};
 
@@ -207,7 +208,10 @@ pub(super) fn parameters_left_out(
         .filter(|(k, a)| {
             let p = param_id(k).and_then(|id| def?.param(id));
             crate::aep::shown::animated(mn, &effect.spec, k)
-                || p.is_some_and(|p| effects::own_choice(mn, p, a))
+                || p.is_some_and(|p| {
+                    effects::own_choice(mn, p, a)
+                        && profiles::choice(&effect.spec.attrs, mn, p).is_none()
+                })
                 || no_value_of_aes(mn, def, k, a)
         })
         .filter_map(|(k, _)| param_id(k))

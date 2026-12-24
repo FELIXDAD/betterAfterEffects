@@ -252,6 +252,34 @@ pub struct CdlOp {
     pub inverse: bool,
 }
 
+/// A gamma of the luminance, which keeps the ratio of the channels: the system gamma of
+/// BT.2100 HLG, from light of the scene to that of a display.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LuminanceGammaOp {
+    /// Weights of red, green and blue in the luminance.
+    pub weights: [f64; 3],
+    /// Every channel times luminance ^ (`gamma` - 1).
+    pub gamma: f64,
+}
+
+impl LuminanceGammaOp {
+    /// CPU evaluation. No luminance, or less: black.
+    pub fn apply(&self, rgb: [f64; 3]) -> [f64; 3] {
+        let w = self.weights;
+        let y = rgb[0] * w[0] + rgb[1] * w[1] + rgb[2] * w[2];
+        match y > 0.0 {
+            true => rgb.map(|v| v * y.powf(self.gamma - 1.0)),
+            false => [0.0; 3],
+        }
+    }
+
+    /// The other direction.
+    pub fn inverse(&self) -> LuminanceGammaOp {
+        let gamma = 1.0 / self.gamma;
+        LuminanceGammaOp { gamma, ..*self }
+    }
+}
+
 /// Rec.709 luma weights used by the ASC CDL saturation.
 pub const CDL_LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
 
