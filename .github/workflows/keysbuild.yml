@@ -1,0 +1,59 @@
+name: keys pressed in a build
+on:
+  push:
+    branches: ['tmp/keysbuild*']
+permissions:
+  contents: write
+  actions: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_RELEASE_LTO: 'false'
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+  CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+jobs:
+  keys:
+    name: ${{ matrix.layout }}
+    runs-on: windows-latest
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { layout: pinyin }
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: "tools/windows\ncrates/bae-interop-ae/tests/aep", sparse-checkout-cone-mode: false }
+      - uses: actions/download-artifact@v4
+        with: { name: bae, path: bae, run-id: 51612370896, github-token: '${{ github.token }}' }
+      - name: Chinese input
+        if: matrix.layout == 'pinyin'
+        shell: powershell
+        run: |
+          try { Add-WindowsCapability -Online -Name 'Language.Basic~~~zh-CN~0.0.1.0' | Out-String } catch { "capability: $_" }
+          $l = New-WinUserLanguageList en-US; $l.Add('zh-Hans-CN'); Set-WinUserLanguageList $l -Force
+      - shell: pwsh
+        run: |
+          $exe = (Get-ChildItem bae -Recurse -Filter bae.exe)[0].FullName; $exe
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          pip install pillow comtypes --quiet
+          $env:PYTHONUTF8 = '1'
+          mkdir out/press_keys | Out-Null
+          python -c "import gzip; open('sample.aep','wb').write(gzip.open('crates/bae-interop-ae/tests/aep/eyes.aep.gz').read())"
+          python -u tools/windows/press_keys.py $exe out/press_keys sample.aep --ime --focus timeline,composition --only '=,-,;,\,Space,Pad0,U U,M M' *> out/press_keys/out.txt
+          "ended with $LASTEXITCODE"
+          exit 0
+      - name: What came out
+        if: always()
+        shell: bash
+        run: |
+          mkdir r; cp out/press_keys/*.txt r/ || true
+          python -c "
+          import glob, os
+          from PIL import Image
+          for f in glob.glob('out/press_keys/*.png'):
+              Image.open(f).convert('RGB').resize((1280, 720)).save('r/' + os.path.basename(f)[:-4] + '.jpg', quality=55)
+          "
+          cd r; git init -q; git config user.name keys; git config user.email keys@localhost
+          git add .; git commit -qm "what came out"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" HEAD:refs/heads/tmp/keysout-last-${{ matrix.layout }}
