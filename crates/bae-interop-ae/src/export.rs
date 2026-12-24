@@ -306,6 +306,9 @@ fn kept_out_of_ae(prim_type: &str, attr: &str) -> bool {
             // What BAE read of a PSD's layer, which AE reads from the file:
             // whether to show its styles, and a type layer's text.
             | ("Asset", "psd:ignore_styles" | "psd:text" | "psd:text_origin")
+            // Where the middle of a 3D model is: a layer of it has it as its
+            // Anchor Point.
+            | ("Asset", "model:anchor")
             // The plug-in providing an effect: AE finds it by the effect's
             // matchName. And which controls it shows, which AE asks it.
             | (

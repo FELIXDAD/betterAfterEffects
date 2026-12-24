@@ -26,9 +26,8 @@ pub enum Unwritable {
     LayerKind(String),
     /// A parameter of an effect: of a kind this writer does not know, one
     /// BAE's definition of one of AE's effects lacks, one only BAE has (set
-    /// away from its default), data BAE keeps in its own form and does not lay
-    /// out as AE's yet (Cryptomatte's and EXtractoR's settings), or data out of
-    /// AE's range (more than 16 curve points, 32 in Lumetri).
+    /// away from its default), or data out of AE's range (more than 16 curve
+    /// points, 32 in Lumetri).
     EffectParameter {
         /// The effect's name.
         effect: String,

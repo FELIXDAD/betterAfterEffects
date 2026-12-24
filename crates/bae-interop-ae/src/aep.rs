@@ -34,6 +34,7 @@ use crate::Error;
 use crate::format::{Generator, Interchange, ReportItem, Source};
 
 mod write;
+pub(crate) use write::is_model;
 pub use write::{
     EffectDefs, NotWritable, Unwritable, encode, encode_edits, missing_ae_params, unwritable,
     with_ids, without_unwritable,
@@ -3473,6 +3474,7 @@ impl Effects<'_> {
         }
         self.fill_unset(match_name, &written, &mut spec);
         shown::show(match_name, &mut spec);
+        old_text::read(match_name, &mut spec);
         if match_name == lumetri::EFFECT {
             lumetri::read(&mut spec, &mut |param| {
                 unsupported(report, &path, Some(param), NOT_READ_YET);
@@ -3910,6 +3912,7 @@ impl Effects<'_> {
 
 mod exr_effects;
 mod mesh_warp;
+mod old_text;
 
 /// Curves' data: a header, five 256-entry tables (AE's computed curve for
 /// RGB, red, green, blue, alpha), then per channel up to 16 points as u16

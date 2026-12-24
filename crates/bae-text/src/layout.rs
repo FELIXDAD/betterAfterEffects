@@ -537,7 +537,7 @@ impl TextLayout {
 
     /// Where the outlines of character `index` start and end from left to
     /// right, from its origin.
-    pub(crate) fn ink_span(&self, index: usize) -> Option<(f64, f64)> {
+    pub fn ink_span(&self, index: usize) -> Option<(f64, f64)> {
         self.runs
             .iter()
             .filter(|run| run.glyphs.iter().any(|g| g.char_index == index))

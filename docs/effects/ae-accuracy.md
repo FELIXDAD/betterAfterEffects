@@ -353,12 +353,12 @@ BAE 没有的 8 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | 效果 | matchName | BAE 实现 | 状态 |
 |---|---|---|---|
 | Basic 3D | `ADBE Basic 3D` | Rust | 有实现，没对照 |
-| Basic Text | `ADBE Basic Text2` | Rust | 有实现，没对照 |
+| Basic Text | `ADBE Basic Text2` | Rust | 参数和 AE 一样；字的位置对过 18 种（字号、对齐、方向、行距、字距、描边），差不到 1 像素 |
 | Color Key | `ADBE Color Key` | Rust | 有对照 38 组，一致（最大差 2） |
 | Gaussian Blur (Legacy) | `ADBE Gaussian Blur` | Rust | 有对照 1 组，最大差 5 / 平均差 1.53（有偏差） |
 | Lightning | `ADBE Lightning` | Rust | 有实现，没对照 |
 | Luma Key | `ADBE Luma Key` | Rust | 有对照 57 组，一致（最大差 2） |
-| Path Text | `ADBE Path Text` | Rust | 有实现，没对照 |
+| Path Text | `ADBE Path Text` | Rust | 参数和 AE 一样；字的位置对过 19 种（曲线、圆、直线、对齐、边距、缩放、切变、旋转、可视字符），差不到 1 像素。直书字、字偶间距值、差值模式、抖动还没有 |
 | Reduce Interlace Flicker | `ADBE Reduce Interlace Flicker` | Rust | 有实现，没对照 |
 | Spill Suppressor | `ADBE Spill Suppressor` | 声明式（逐像素） | 有对照 24 组，一致（最大差 1） |
 | mocha shape | `ISL MochaShapeImporter` | — | 没有 |

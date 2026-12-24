@@ -79,6 +79,7 @@ impl Document {
             let fonts = bae_text::system_fonts();
             let mut fonts = fonts.lock();
             let fonts = fonts.get_or_insert_with(bae_text::FontSystem::new);
+            name_effects_fonts(&mut model.prims, fonts);
             name_fonts_for_ae(&mut model, source, fonts)
         };
         let luts = aep::place_luts(&mut model, path);
@@ -271,6 +272,38 @@ fn name_fonts_for_ae(
         });
     }
     unknown.into_iter().collect()
+}
+
+/// Basic Text and Path Text have one font for all of their text, by its PostScript
+/// name: where it lacks a character (Chinese in Arial), the font BAE shows that
+/// one with. After Effects 26.2.1 reads the bytes of such a text as the font's
+/// language, so Chinese in Arial is other letters there.
+fn name_effects_fonts(trees: &mut [bae_model::PrimTree], fonts: &mut bae_text::FontSystem) {
+    use bae_model::Value;
+    use bae_model::effect::param_attr;
+    // Their parameters in BAE, which AE has not.
+    let (text, font) = (param_attr(101), param_attr(102));
+    for tree in trees {
+        name_effects_fonts(&mut tree.children, fonts);
+        let string = |attr: &str| tree.spec.attrs.get(attr)?.value.as_ref()?.as_str();
+        if !matches!(
+            string("match_name"),
+            Some("ADBE Basic Text2" | "ADBE Path Text")
+        ) {
+            continue;
+        }
+        let (Some(text), Some(named)) = (string(&text), string(&font)) else {
+            continue;
+        };
+        let mut doc = bae_model::TextDocument::new(text, named, 40.);
+        bae_text::name_fonts(fonts, &mut doc, |_| {});
+        let other = doc.runs.iter().map(|r| &r.style.font);
+        let other = other.into_iter().find(|f| **f != doc.style.font);
+        let name = other.unwrap_or(&doc.style.font).clone();
+        if let Some(attr) = tree.spec.attrs.get_mut(&font) {
+            attr.value = Some(Value::String(name));
+        }
+    }
 }
 
 /// What AE's records say of the installed font `name`.
@@ -616,7 +649,7 @@ mod tests {
 
     /// Each effect BAE has can be saved in an AE project as it is when it is
     /// added: every parameter at its default, as the exporter hands them over.
-    /// Not the six whose data nobody has seen AE write (AE 26.2.1 ends at BAE's
+    /// Not the four whose data nobody has seen AE write (AE 26.2.1 ends at BAE's
     /// parameters in its place): they are named, and left out whole.
     #[test]
     fn every_effect_can_be_saved_as_ae_at_its_defaults() {
@@ -676,10 +709,8 @@ mod tests {
             [
                 "Apply Color LUT",
                 "Apply Color LUT",
-                "Basic Text",
                 "Numbers",
                 "Object Matte",
-                "Path Text",
             ]
             .map(|e| format!("comp › layer: the effect {e}, which AE keeps its own way"))
         );
@@ -843,10 +874,9 @@ mod tests {
         assert_eq!(
             refused,
             [
-                // Six AE does not open as BAE has them.
+                // Four AE does not open as BAE has them.
                 "ADBE Apply Color LUT",
                 "ADBE Apply Color LUT2",
-                "ADBE Basic Text2",
                 // The rest: menus of what is on this computer (Lumetri's second item is a LUT of
                 // one's own).
                 "ADBE Lumetri 25",
@@ -858,7 +888,6 @@ mod tests {
                 "ADBE OCIO Display Transform 2",
                 "ADBE OCIO Look Transform 1",
                 "ADBE OCIO Look Transform 3",
-                "ADBE Path Text",
                 "ADBE ProfileToProfile 1",
                 "ADBE ProfileToProfile 3",
                 "ADBE Samurai",
@@ -1037,6 +1066,44 @@ mod tests {
                     "layer {i}, {id}: {own:02x?}\nnot {data:02x?}"
                 );
             }
+        }
+    }
+
+    /// The font a Basic Text goes to After Effects with has its characters: Chinese
+    /// in Arial goes with the font BAE shows it in, by its PostScript name.
+    #[test]
+    fn a_text_effect_has_a_font_for_its_text() {
+        use bae_model::{AttrSpec, PrimSpec, PrimTree, Value};
+        let mut fonts = bae_text::FontSystem::new();
+        let Some(arial) = fonts.postscript_name("Arial") else {
+            return;
+        };
+        let mut named = |text: &str, font: &str| {
+            let mut spec = PrimSpec::default();
+            for (attr, v) in [
+                ("match_name", "ADBE Basic Text2"),
+                ("param:0101", text),
+                ("param:0102", font),
+            ] {
+                let v = AttrSpec::with_value(Value::String(v.into()));
+                spec.attrs.insert(attr.into(), v);
+            }
+            let effect = PrimTree {
+                name: "text".into(),
+                spec,
+                children: Vec::new(),
+            };
+            let mut trees = [effect];
+            name_effects_fonts(&mut trees, &mut fonts);
+            let font = trees[0].spec.attrs["param:0102"].value.clone();
+            font.unwrap().as_str().unwrap().to_owned()
+        };
+        assert_eq!(named("Ag 1", "Arial"), arial);
+        // One that needs no other for it. (No font here has it: Arial stays.)
+        let chinese = named("Ag中文", "Arial");
+        assert_eq!(named("Ag中文", &chinese), chinese);
+        if cfg!(target_os = "macos") {
+            assert_ne!(chinese, arial);
         }
     }
 

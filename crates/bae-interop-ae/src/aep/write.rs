@@ -834,8 +834,14 @@ impl<'a> Index<'a> {
         // Drop-frame timecode.
         out.leaf(b"cdrp", &[u8::from(flag(t, "ae:dropFrame", false))]);
         out.leaf(b"comr", &[0]);
-        out.list(b"PRin", renderer(string(t, "renderer")));
-        for l in children(&t.children, "layers") {
+        let layers = children(&t.children, "layers");
+        // AE draws 3D models with this one only.
+        let drawn_by = match layers.iter().any(|l| self.shows_model(l)) {
+            true => Some("advanced_3d"),
+            false => string(t, "renderer"),
+        };
+        out.list(b"PRin", renderer(drawn_by));
+        for l in layers {
             let id = self.ids[&format!("{path}/layers/{}", l.name)];
             let zoom = super::default_zoom(w.into(), number(t, "pixel_aspect", 1.));
             let comp = (path, (w, h));
@@ -928,6 +934,13 @@ impl<'a> Index<'a> {
             .copied()
             .filter(|_| !inside.contains('/'))
     }
+    /// Whether layer `t` shows a 3D model's file.
+    fn shows_model(&self, t: &PrimTree) -> bool {
+        let source = reference(t, "source").and_then(|p| self.trees.get(p));
+        let file = source.and_then(|t| string(t, "file:original"));
+        file.is_some_and(|f| is_model(split_path(f).1))
+    }
+
     /// One layer; `zoom`: the comp's default camera zoom; `comp`, `comp_size`:
     /// the comp's path and size.
     fn layer(
@@ -1110,6 +1123,8 @@ impl<'a> Index<'a> {
             "text" => 3,
             "shape" => 4,
             "mesh" => 7,
+            // (Without it AE shows a model as a flat picture.)
+            "footage" if self.shows_model(t) => 5,
             _ => 0,
         };
         if always_continuous(&ld) {
@@ -1520,6 +1535,12 @@ fn wave_format(path: &str) -> Result<(u32, u16)> {
 pub(super) fn may_be_opaque(file: &str) -> bool {
     let ext = extension(file).unwrap_or("").to_ascii_lowercase();
     Importer::of(&ext).is_some_and(|i| i.alpha == 3)
+}
+
+/// Whether a file named `file` is a 3D model to AE.
+pub(crate) fn is_model(file: &str) -> bool {
+    let ext = extension(file).unwrap_or("").to_ascii_lowercase();
+    Importer::of(&ext).is_some_and(|i| i.code == *b"LDOM")
 }
 
 /// Whether AE takes a file named `file` for premultiplied at first.

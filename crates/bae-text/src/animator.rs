@@ -30,7 +30,7 @@ pub struct CharacterStyle {
 
 impl CharacterStyle {
     /// A character no animator changes.
-    pub(crate) fn plain(paint: TextPaint) -> Self {
+    pub fn plain(paint: TextPaint) -> Self {
         Self {
             transform: Affine::IDENTITY,
             paint,

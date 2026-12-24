@@ -2523,6 +2523,122 @@ fn liquifys_mesh_round_trips() {
     assert_fresh_aep_round_trip("liquify");
 }
 
+/// Basic Text's and Path Text's text, font, direction and alignment, which AE asks
+/// for in a window (old_text_basic, old_text_path; AE saved them on a Chinese Mac),
+/// are BAE's parameters, and come back from BAE's own `.aep`.
+#[test]
+fn the_obsolete_texts_round_trip() {
+    let read = |name: &str| {
+        let mut r = Run::new();
+        let report = import_aep(&mut r, name);
+        let layers = PrimPath::new(&format!("{}/layers", report.comps[0])).unwrap();
+        let effects: Vec<PrimPath> = (r.stage.children(&layers).iter())
+            .map(|l| PrimPath::new(&format!("{l}/effects")).unwrap())
+            .map(|e| r.stage.children(&e)[0].clone())
+            .collect();
+        let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+        let defs = ae_defs(&fixture_bytes(name));
+        assert_eq!(bae_interop_ae::aep::unwritable(&doc, &defs), []);
+        assert_fresh_aep_round_trip(name);
+        (r, effects)
+    };
+    let text = |s: &str| Some(Value::String(s.into()));
+    let (r, effects) = read("old_text_basic");
+    let of = |k: usize, id: u32| r.value(effects[k].as_str(), &format!("param:{id:04}"));
+    let number = |k, id| of(k, id).and_then(|v| v.as_f64());
+    // Text, font, direction, alignment; size.
+    assert_eq!(of(0, 101), text("中文A\r第二行"));
+    assert_eq!(of(0, 102), text("ArialMT"));
+    assert_eq!((number(0, 103), number(0, 104)), (Some(1.), Some(3.)));
+    assert_eq!(number(0, 1), Some(48.));
+    assert_eq!(of(1, 101), text("Up"));
+    assert_eq!((number(1, 103), number(1, 104)), (Some(2.), Some(1.)));
+    assert_eq!((number(2, 103), number(2, 104)), (Some(3.), Some(2.)));
+    let (r, effects) = read("old_text_path");
+    let of = |id: u32| r.value(effects[0].as_str(), &format!("param:{id:04}"));
+    assert_eq!(of(101), text("沿着圆 Text"));
+    assert_eq!(of(21).and_then(|v| v.as_f64()), Some(2.));
+    assert_eq!(of(103), None);
+}
+
+/// A layer of a 3D model's file (model_layer: a GLB After Effects imported) is one
+/// of a model, and stays one in BAE's own `.aep`: AE shows it as a flat picture where
+/// its record does not say so. What BAE notes of the model is no loss.
+#[test]
+fn layers_of_3d_models_round_trip() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "model_layer");
+    let model = report
+        .assets
+        .iter()
+        .find(|a| r.value(a.as_str(), "kind") == Some(Value::Enum("model".into())))
+        .expect("a model")
+        .clone();
+    let author = r.author.clone();
+    let anchor = bae_model::Op::SetValue {
+        path: model,
+        attr: "model:anchor".into(),
+        value: Some(Value::Vec3([1., 2., 3.])),
+    };
+    r.stage
+        .transact(&author, "test", |tx| tx.apply(anchor))
+        .unwrap();
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let lost = |a: &bae_interop_ae::format::ReportItem| a.attr.as_deref() == Some("model:anchor");
+    assert!(!doc.report.unsupported.iter().any(lost));
+    let defs = ae_defs(&fixture_bytes("model_layer"));
+    assert_eq!(bae_interop_ae::aep::unwritable(&doc, &defs), []);
+    let ours = bae_interop_ae::aep::encode(&doc, &defs).unwrap();
+    // (The kind of the first layer's record, `ldta`.)
+    let kind = |file: &[u8]| {
+        let at = file
+            .windows(8)
+            .position(|w| w == b"ldta\0\0\0\xa4")
+            .unwrap();
+        file[at + 8 + 131]
+    };
+    assert_eq!((kind(&fixture_bytes("model_layer")), kind(&ours)), (5, 5));
+    assert_fresh_aep_round_trip("model_layer");
+}
+
+/// EXtractoR's four channels and Cryptomatte's pass and objects (exr_effects) come
+/// back from BAE's own `.aep`.
+#[test]
+fn exr_settings_round_trip() {
+    use bae_model::effect::exr::{self, CryptoSelection, Route, Routing};
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "exr_effects");
+    let effects = |comp: &str| -> Vec<PrimPath> {
+        let named = |c: &&PrimPath| r.value(c.as_str(), "name") == Some(Value::String(comp.into()));
+        let comp = report.comps.iter().find(named).unwrap();
+        let layers = PrimPath::new(&format!("{comp}/layers")).unwrap();
+        (r.stage.children(&layers).iter())
+            .map(|l| PrimPath::new(&format!("{l}/effects")).unwrap())
+            .map(|e| r.stage.children(&e)[0].clone())
+            .collect()
+    };
+    let extractors = effects("EXtractoR");
+    let value = r.value(extractors[2].as_str(), "param:0013");
+    let routing: Routing = exr::read(value.as_ref());
+    assert_eq!(
+        routing.channels,
+        [
+            Route::Channel("一层.R".into()),
+            Route::Copy,
+            Route::Channel("Pass.X".into()),
+            Route::Channel("Pass.Y".into())
+        ]
+    );
+    let value = r.value(effects("Cryptomatte")[1].as_str(), "param:0001");
+    let selection: CryptoSelection = exr::read(value.as_ref());
+    assert_eq!(selection.layer, "CryptoObject");
+    assert_eq!(selection.objects, [0x1385_1a76, 0xb4a1_dd1b].into());
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let defs = ae_defs(&fixture_bytes("exr_effects"));
+    assert_eq!(bae_interop_ae::aep::unwritable(&doc, &defs), []);
+    assert_fresh_aep_round_trip("exr_effects");
+}
+
 /// What a comp publishes and the values pre-comp layers give it come back
 /// from BAE's own `.aep`: AE's projects, with keys, expressions, texts, text
 /// animators, points of every kind of layer and replaced media.

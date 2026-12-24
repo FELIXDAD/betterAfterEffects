@@ -9,7 +9,7 @@
 //! defaults. Like AE, only the parameters that are set get a stream (and
 //! the group and button rows, always); AE takes the others' defaults.
 
-use super::super::{Fields, lumetri, mesh_warp, paint, profiles, puppet, shown};
+use super::super::{Fields, lumetri, mesh_warp, old_text, paint, profiles, puppet, shown};
 use super::ae_params::{AE_PARAMS, KINDS};
 use super::definitions::{Definition, Definitions};
 use super::streams::mask_id;
@@ -193,9 +193,7 @@ pub(super) fn misfit(effect: &PrimTree, mn: &str, def: &EffectDef) -> Option<u32
 const UNKNOWN_LAYOUT: &[&str] = &[
     "ADBE Apply Color LUT",
     "ADBE Apply Color LUT2",
-    "ADBE Basic Text2",
     "ADBE Numbers2",
-    "ADBE Path Text",
     "ADBE Samurai",
 ];
 
@@ -214,6 +212,7 @@ pub(super) fn unknown_layout(mn: &str, definition: &Definition<'_>) -> bool {
 const FIXED_POINT: &[(&str, &[u32])] = &[
     ("ADBE Alpha Levels2", &[1, 2, 4, 5]),
     ("ADBE Alpha Levels3", &[]),
+    ("ADBE Basic Text2", &[]),
     ("ADBE Box Blur", &[2]),
     ("ADBE Brightness & Contrast", &[]),
     ("ADBE Cineon Converter", &[2, 4, 7]),
@@ -228,6 +227,7 @@ const FIXED_POINT: &[(&str, &[u32])] = &[
     ("ADBE PSL Inner Glow", &[]),
     ("ADBE PSL Inner Shadow", &[]),
     ("ADBE PSL Outer Glow", &[]),
+    ("ADBE Path Text", &[]),
     ("ADBE RefineMatte", &[9]),
     ("ADBE Unsharp Mask", &[]),
     ("CC PS Classic", &[]),
@@ -277,6 +277,8 @@ pub(super) fn as_ae_keeps<'a>(effect: &'a PrimTree, def: Option<&EffectDef>) -> 
     match string(effect, "match_name") {
         Some(lumetri::EFFECT) => lumetri::as_ae_keeps(effect, def),
         Some(mesh_warp::EFFECT) => mesh_warp::as_ae_keeps(effect),
+        Some(profiles::EFFECT) => profiles::as_ae_keeps(effect, def),
+        Some(kind @ (old_text::BASIC | old_text::PATH)) => old_text::as_ae_keeps(effect, kind),
         _ => Cow::Borrowed(effect),
     }
 }
@@ -343,7 +345,7 @@ pub(super) fn plan<'a>(
         if let Some(id) = misfit(effect, mn, def) {
             return Err(Problem::Parameter(id));
         }
-        for p in &def.params {
+        for p in def.params.iter().filter(|p| !old_text::is_own(mn, p.id)) {
             if let Some(kind) = kind_in(mn, p) {
                 out.push(Param {
                     id: p.id,

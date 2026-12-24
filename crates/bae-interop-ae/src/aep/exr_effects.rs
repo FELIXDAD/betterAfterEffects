@@ -89,6 +89,50 @@ pub(super) fn decode(name: &str, data: &[u8]) -> Option<Value> {
     }
 }
 
+/// AE's record of the settings BAE keeps as `value`; `None` when they are none, or a
+/// name is too long for it.
+pub(super) fn encode(name: &str, value: &Value) -> Option<Vec<u8>> {
+    // A text of at most `room` bytes with the 0 after it.
+    let put = |out: &mut [u8], text: &str| {
+        let fits = text.len() < out.len();
+        fits.then(|| out[..text.len()].copy_from_slice(text.as_bytes()))
+    };
+    if name == "Cryptomatte-0001" {
+        let selection: CryptoSelection = exr::read(Some(value));
+        if exr::value(&selection) != *value {
+            return None;
+        }
+        let mut out = vec![0; 96];
+        out[..4].copy_from_slice(b"cry1");
+        put(&mut out[32..], &selection.layer)?;
+        // The names are in the picture (its manifest): AE finds them there.
+        let ids = selection.objects.iter().map(|id| format!("<{id:08x}>"));
+        let list = ids.collect::<Vec<_>>().join(", ");
+        let texts = ["", &list].map(|text| [text.as_bytes(), &[0]].concat());
+        for text in &texts {
+            out.extend((text.len() as u32).to_le_bytes());
+            out.extend(exr::murmur3(text).to_le_bytes());
+        }
+        out.extend(texts.concat());
+        Some(out)
+    } else {
+        let routing: Routing = exr::read(Some(value));
+        if exr::value(&routing) != *value {
+            return None;
+        }
+        let mut out = vec![0; 688];
+        for (route, record) in (routing.channels.iter()).zip(out[32..].as_chunks_mut::<164>().0) {
+            let (action, name) = match route {
+                Route::Channel(name) => (1, name.as_str()),
+                Route::Copy => (2, "(copy)"),
+            };
+            record[0] = action;
+            put(&mut record[35..], name)?;
+        }
+        Some(out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,5 +206,34 @@ mod tests {
                 Route::Channel("Pass.A".into())
             ]
         );
+    }
+
+    /// What BAE writes is what it reads: four channels, one of them copied; a
+    /// selection by its IDs. (AE 26.2.1 draws both as BAE's settings say.)
+    #[test]
+    fn settings_come_back_from_aes_records() {
+        let mut routing = Routing::default();
+        routing.channels[0] = Route::Channel("一层.R".into());
+        routing.channels[1] = Route::Copy;
+        let selection = CryptoSelection {
+            layer: "CryptoObject".into(),
+            objects: [0x1385_1a76, 0xb4a1_dd1b].into(),
+        };
+        for (name, value) in [
+            ("EXtractoR-0013", exr::value(&routing)),
+            ("Cryptomatte-0001", exr::value(&selection)),
+            ("Cryptomatte-0001", exr::value(&CryptoSelection::default())),
+        ] {
+            let record = encode(name, &value).unwrap();
+            assert_eq!(decode(name, &record), Some(value));
+        }
+        // A new Cryptomatte's, byte for byte.
+        let new = encode("Cryptomatte-0001", &exr::value(&CryptoSelection::default()));
+        let new = new.unwrap();
+        let texts = [1, 0, 0, 0, 0xb7, 0x28, 0x4e, 0x51];
+        assert_eq!((new.len(), &new[96..104]), (114, &texts[..]));
+        routing.channels[2] = Route::Channel("x".repeat(200));
+        assert_eq!(encode("EXtractoR-0013", &exr::value(&routing)), None);
+        assert_eq!(encode("Cryptomatte-0001", &Value::Bytes(vec![1, 2])), None);
     }
 }
