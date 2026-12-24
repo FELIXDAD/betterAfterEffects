@@ -89,7 +89,11 @@ fn fragment(v: Vary) -> @location(0) vec4f {
     if alpha <= 0. {
         discard;
     }
-    if kind==u32(MERCURY_FIELD){let weight=max(0.,1.-r*r);return vec4f(weight*weight*weight*alpha);}
+    if kind == u32(MERCURY_FIELD) {
+        // (Red is nothing for CC Glue Gun, whose blobs are fuller.)
+        let weight = max(0., 1. - r * r);
+        return vec4f(weight * weight * mix(1., weight, c.r) * alpha);
+    }
     let aa = clamp(dot(abs(v.local) / max(.001, r), fwidth(v.local)), .02, .65);
     if kind == u32(TRIANGLE) && v.local.x + v.local.y>0. {
         discard;

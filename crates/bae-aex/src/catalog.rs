@@ -20,7 +20,7 @@ use bae_render::effect::registry_id;
 use parking_lot::{Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
 
-use crate::effect::{AexEffect, Ours, Plugin};
+use crate::effect::{AexEffect, Instead, Ours, Plugin};
 
 /// Owner and plug-in id of every AE effect in the registries.
 pub const OWNER: &str = bae_aex_host::model::COMPAT_PLUGIN_ID;
@@ -628,14 +628,15 @@ impl Scan {
 /// plug-ins take 60 to 300 ms for a frame of 1080p.
 const PLUGIN_FIRST: &[&str] = &[
     "CC Environment",
-    "CC Glue Gun",
     "CC PS Classic",
     "CC PS LE Classic",
     "CC Particle World",
-    "CC Scatterize",
-    "CS BlockLoad",
     "CS Color Neutralizer",
 ];
+
+/// Of those the ones BAE draws all the same: the plug-in is there for its controls alone
+/// (picking one of CC Color Neutralizer's colours moves its sliders).
+const FOR_ITS_CONTROLS: &[&str] = &["CS Color Neutralizer"];
 
 /// Whether `effect` is one of the glows BAE draws itself, much faster: Plugin
 /// Everything's Deep Glow 2 and Deep Glow, in any version.
@@ -729,7 +730,11 @@ fn register(
         learned.clone(),
     ));
     let in_its_place = own.as_ref().and_then(|own| {
-        let effect = own.effect.item().stand_in(&def)?;
+        let ours = own.effect.item();
+        let effect = match FOR_ITS_CONTROLS.contains(&name) {
+            true => Arc::new(Instead(ours.clone())) as _,
+            false => ours.stand_in(&def)?,
+        };
         Some(Ours {
             effect,
             plugin_too: false,

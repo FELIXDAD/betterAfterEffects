@@ -83,23 +83,39 @@ fn plastic(p:vec2f)->vec4f {
     let dust=0.5*(1.0-dot(normal,light))*value(21u)*0.01;
     return output(c.rgb*(ambient+lit*lambert*value(20u)*0.01)+lit*(dust+spec*mix(vec3f(1),c.rgb,value(24u)*0.01)),c.a);
 }
-fn block_load(p:vec2f)->vec4f {
-    let scans=clamp(round(value(2u)),1.0,16.0);
-    let scan=value(1u)*0.01*(scans+f32(enabled(3u)))+f32(!enabled(3u));
-    let local=p-vec2f(u.layer.xy);
-    let extent=vec2f(u.layer.zw-u.layer.xy);
-    let completed_scan=floor(scan)+f32(local.y/extent.y<fract(scan));
-    if completed_scan==0.0 { return vec4f(0); }
-    let step_size=exp2(min(scans+1.0-completed_scan,ceil(log2(max(extent.x,extent.y)))));
-    let grid=(local-0.5)/step_size;
-    let pos=floor(grid)*step_size+vec2f(u.layer.xy)+0.5;
-    let hi=vec2f(u.layer.zw)-0.5;
-    let a=fx_sample(input_tex,u.images[0],pos,false);
-    if !enabled(4u) || step_size<=1.0 { return a; }
-    let b=fx_sample(input_tex,u.images[0],min(pos+vec2f(step_size,0),hi),false);
-    let c=fx_sample(input_tex,u.images[0],min(pos+vec2f(0,step_size),hi),false);
-    let d=fx_sample(input_tex,u.images[0],min(pos+step_size,hi),false);
-    return mix(mix(a,b,fract(grid.x)),mix(c,d,fract(grid.x)),fract(grid.y));
+// As AE's plug-in (26.2.1): scan after scan, each of blocks half as large as the one before
+// down to a pixel, and each block a pixel of the layer, its top left one. A row of blocks takes
+// as long as any other.
+fn block_load(p: vec2f) -> vec4f {
+    let extent = vec2f(u.layer.zw - u.layer.xy) / u.scale;
+    let local = floor((p - vec2f(u.layer.xy)) / u.scale);
+    let scans = u32(clamp(round(value(2u)), 1.0, 16.0));
+    var rows = 0.0;
+    for (var i = 0u; i < scans; i++) { rows += ceil(extent.y / exp2(f32(i))); }
+    var done = ceil(rows * value(1u) * 0.01 - 0.0001);
+    // Before the first there is nothing, or it is all of blocks twice as large.
+    var size = exp2(f32(scans));
+    var there = !enabled(3u);
+    for (var i = scans; i > 0u; i--) {
+        let next = exp2(f32(i - 1u));
+        if floor(local.y / next) >= done { break; }
+        size = next;
+        there = true;
+        done -= ceil(extent.y / next);
+    }
+    if !there { return vec4f(0.0); }
+    let grid = local / size;
+    let from_ = floor(grid) * size;
+    let last = extent - 1.0;
+    let at = array<vec2f, 4>(from_, from_ + vec2f(size, 0.0), from_ + vec2f(0.0, size), from_ + size);
+    var c: array<vec4f, 4>;
+    for (var i = 0u; i < 4u; i++) {
+        let place = (min(at[i], last) + 0.5) * u.scale + vec2f(u.layer.xy);
+        c[i] = fx_sample(input_tex, u.images[0], place, false);
+        if !enabled(4u) || size <= 1.0 { return c[i]; }
+    }
+    let part = fract(grid);
+    return mix(mix(c[0], c[1], part.x), mix(c[2], c[3], part.x), part.y);
 }
 // As AE's plug-in: a lens loses light with the fourth power of the cosine, Angle of
 // View being as wide as the layer. Pinned highlights keep theirs.
