@@ -115,6 +115,53 @@ fn a_large_drawing_arrives_whole() {
     assert_eq!(query::comp_layers(&h.stage, &comp).len(), 2, "one step");
 }
 
+/// Objects with opacity masks have these as mattes: also where a drawing comes in many commands
+/// each is the layer above, and stays turned off.
+#[test]
+fn opacity_masks_are_the_layers_above() {
+    use std::fmt::Write as _;
+    let mut art = String::from("%!PS-Adobe-3.0\r%AI5_BeginLayer\r(L) Ln\r0 0 0 0 1 0 0 Xa\r");
+    for i in 0..49 {
+        // (An open zigzag, for a layer that comes in parts; and now and then a small one.)
+        let points = if i % 3 == 0 { 2 } else { 40 };
+        write!(art, "u\r").unwrap();
+        for k in 0..points {
+            write!(art, "{k} 0 m\r{k} 9 L\r{} 9 L\rf\r", k + 1).unwrap();
+        }
+        write!(
+            art,
+            "U\r%_/ArtDictionary :\r%_/XMLUID : (N{i}) ; (AI10_ArtUID) ,\r%_/Mask :\r\
+             %_1 /Bool (Clipping) ,\r%_0 /Bool (Inverted) ,\r%_0 /Bool (Disabled) ,\r%_X=\r\
+             %_0 0 m\r%_0 9 L\r%_9 9 L\r%_f\r%_X+\r%_ (Art) ,\r%_; (AI9_Mask) ,\r%_;\r%_\r\
+             9 () XW\r"
+        )
+        .unwrap();
+    }
+    art += "LB\r%AI5_EndLayer--\r";
+    let copied = bae_interop_ai::read_native(art.as_bytes());
+    let mut h = Harness::new();
+    let (comp, ..) = h.comp_with_layers();
+    let target = Target::of(&h.stage, &h.session()).unwrap();
+    let mut placement = None;
+    Job::new(Default::default()).place(copied, target, |p| placement = Some(p));
+    place(&mut h, placement.unwrap());
+    let layers = query::comp_layers(&h.stage, &comp);
+    let set = |layer: &PrimPath, attr: &str| {
+        query::attr_spec(&h.stage, layer, attr).and_then(|s| s.value.clone())
+    };
+    let mut masked = 0;
+    for (at, layer) in layers.iter().enumerate() {
+        let Some(matte) = set(layer, "track_matte_layer") else {
+            continue;
+        };
+        masked += 1;
+        assert_eq!(matte, Value::PrimRef(layers[at - 1].clone()));
+        assert_eq!(set(&layers[at - 1], "enabled"), Some(Value::Bool(false)));
+        assert_eq!(set(layer, "enabled"), None);
+    }
+    assert_eq!(masked, 49);
+}
+
 /// A text on a path still runs along it when it is in the comp: along the mask of its own layer.
 /// And its font is said to be missing.
 #[test]
@@ -158,13 +205,23 @@ fn a_text_keeps_its_path() {
 /// Texts that are to be shapes are shapes only: no text is left, and one step takes them back.
 #[test]
 fn texts_become_shapes_where_that_is_asked_for() {
-    use bae_interop_ai::{AiDocument, AiItem, AiLayer, AiText, Artboard, Copied, Placing};
+    use bae_interop_ai::{
+        AiDocument, AiGroup, AiItem, AiLayer, AiMask, AiText, Artboard, Copied, Placing,
+    };
     let mut layer = AiLayer::new("Layer");
+    // The one below multiplies, and is seen through a third one.
     for (text, y) in [("Ab", 20.0), ("c", 60.0)] {
         let mut text = AiText::new(text, "ArialMT", 24.0);
         text.position = [10.0, y];
         layer.items.push(AiItem::Text(text));
     }
+    let mut masked = AiGroup::new(Some("c".into()));
+    masked.items.extend(layer.items.pop());
+    masked.blend = bae_vector::BlendMode::Multiply;
+    let mask = AiItem::Text(AiText::new("m", "ArialMT", 24.0));
+    let (inverted, items) = (true, vec![mask]);
+    masked.mask = Some(Box::new(AiMask { inverted, items }));
+    layer.items.push(AiItem::Group(masked));
     let mut board = Artboard::new("", [100.0, 100.0]);
     board.layers.push(layer);
     let copied = Copied {
@@ -185,15 +242,23 @@ fn texts_become_shapes_where_that_is_asked_for() {
     Job::new(placing).place(Ok(copied), target, |p| placement = Some(p));
     place(&mut h, placement.unwrap());
     let layers = query::comp_layers(&h.stage, &comp);
-    assert_eq!(layers.len(), 4);
-    for layer in &layers[..2] {
-        let kind = query::attr_spec(&h.stage, layer, "kind").and_then(|s| s.value.clone());
-        assert_eq!(
-            kind,
-            Some(bae_model::Value::Enum("shape".into())),
-            "{layer}"
-        );
+    assert_eq!(layers.len(), 5);
+    let set = |layer: &PrimPath, attr: &str| {
+        query::attr_spec(&h.stage, layer, attr).and_then(|s| s.value.clone())
+    };
+    let token = |v: &str| Some(Value::Enum(v.into()));
+    for layer in &layers[..3] {
+        assert_eq!(set(layer, "kind"), token("shape"), "{layer}");
     }
+    let [_, matte, masked, ..] = &layers[..] else {
+        unreachable!()
+    };
+    assert_eq!(set(masked, "blend_mode"), token("multiply"));
+    assert_eq!(set(masked, "track_matte"), token("luma_inverted"));
+    let above = Some(Value::PrimRef(matte.clone()));
+    assert_eq!(set(masked, "track_matte_layer"), above);
+    assert_eq!(set(matte, "enabled"), Some(Value::Bool(false)));
+    assert_eq!(set(&layers[0], "blend_mode"), None);
     h.stage.undo(&h.author).unwrap();
     assert_eq!(query::comp_layers(&h.stage, &comp).len(), 2, "one step");
 }

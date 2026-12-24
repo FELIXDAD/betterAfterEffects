@@ -91,7 +91,7 @@ fn masks_beside_images_and_grey_images_with_a_color() {
     };
     let masked = format!(
         "{RED}|{SQUARE}|f|%_/ArtDictionary :|%_/XMLUID : (Photo) ; (AI10_ArtUID) ,|%_/Mask :|\
-         %_1 /Bool (Clipping) ,|%_0 /Bool (Inverted) ,|%_0 /Bool (Disabled) ,|%_X=|%_0 0 m|\
+         %_0 /Bool (Clipping) ,|%_1 /Bool (Inverted) ,|%_0 /Bool (Disabled) ,|%_X=|%_0 0 m|\
          %_5 5 L|%_f|%_X+|%_ (Art) ,|%_; (AI9_Mask) ,|%_;"
     );
     let (doc, art) = read("", &format!("{}|{masked}", image("1 0 0.2 /DeviceRGB XC")));

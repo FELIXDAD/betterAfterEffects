@@ -133,6 +133,11 @@ const BLENDS: [BlendMode; 16] = [
     BlendMode::Luminosity,
 ];
 
+/// The blending mode with the number `n`.
+pub(super) fn blend(n: usize) -> Option<BlendMode> {
+    BLENDS.get(n).copied()
+}
+
 pub(super) fn numbers(args: &str) -> impl Iterator<Item = f64> {
     args.split(' ').filter_map(|a| a.parse().ok())
 }

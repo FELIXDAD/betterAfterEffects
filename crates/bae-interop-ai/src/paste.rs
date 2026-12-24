@@ -527,6 +527,9 @@ pub(crate) fn needs_comp(item: &AiItem) -> bool {
         let mut shapes = false;
         for item in visible {
             match item {
+                // A mask is a layer, too.
+                AiItem::Group(g) if g.mask.is_some() => count += 2,
+                AiItem::Group(g) if g.is_picture() => count += 1,
                 AiItem::Group(g) if contains(&g.items, &special) || g.clip.is_some() => {
                     count += layers(&g.items);
                 }
@@ -542,18 +545,20 @@ pub(crate) fn needs_comp(item: &AiItem) -> bool {
 /// What a shape layer cannot have in it.
 fn special(item: &AiItem) -> bool {
     match item {
-        AiItem::Group(g) => g.clip.is_some(),
+        AiItem::Group(g) => g.clip.is_some() || g.is_picture(),
         AiItem::Text(_) | AiItem::Image(_) => true,
         AiItem::Path(_) => false,
     }
 }
 
 /// The objects of a group that cannot be one shape layer, for a clip in it or a text: each is
-/// a layer then, in the same order, and has the group's opacity, blending mode and clip.
+/// a layer then, in the same order, and has the group's opacity, blending mode and clip. What
+/// has effects or a mask as a whole stays one.
 ///
 /// `all`: and those of every other group.
-fn apart(item: AiItem, all: bool) -> Vec<AiItem> {
+pub(crate) fn apart(item: AiItem, all: bool) -> Vec<AiItem> {
     let group = match item {
+        AiItem::Group(g) if g.is_picture() => return vec![AiItem::Group(g)],
         AiItem::Group(g) if (all && !is_clipped_path(&g)) || contains(&g.items, &special) => g,
         item => return vec![item],
     };

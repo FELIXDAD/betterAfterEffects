@@ -522,7 +522,7 @@ fn groups_are_read_without_the_pdf() {
          %_/XMLUID : (Plain) ; (AI10_ArtUID) ,|9 () XW|\
          u|{SQUARE}|f|U|%_/XMLUID : (Half) ; (AI10_ArtUID) ,|0 0.5 0 2 0 Xy|0 0 Xd|6 () XW|\
          u|0 1 0 0 0 Xy|{SQUARE}|f|U|%_/XMLUID : (Fx_0) ; (AI10_ArtUID) ,|0 0 Xd|6 () XW|%_{SQUARE}|%_n|\
-         %_/XMLUID : (Fx) ; (AI10_ArtUID) ,|1 (Anon a) XW|\
+         %_/ArtDictionary :|%_/XMLUID : (Fx) ; (AI10_ArtUID) ,|%_;|%_|1 (Anon a) XW|\
          q|{SQUARE}|f|10 10 m|10 20 L|20 20 L|h|W|n|Q|9 () XW|\
          *u|{SQUARE}|b|20 20 m|20 40 L|40 40 L|b|*U|%_/XMLUID : (Ring) ; (AI10_ArtUID) ,|\
          1 Xw|{SQUARE}|f|%_/XMLUID : (Gone) ; (AI10_ArtUID) ,|0 Xw|{SQUARE}|n|%_/XMLUID : (None) ; (AI10_ArtUID) ,|\
@@ -576,8 +576,8 @@ fn what_only_the_pdf_has_is_said() {
     assert_eq!(why("1 2 Xz|0 0 m|5 5 L|f"), "Xz");
     let masked = |off: u8| {
         format!(
-            "0 0 m|5 0 L|5 5 L|f|%_/ArtDictionary :|%_/Mask :|%_1 /Bool (Clipping) ,|\
-             %_0 /Bool (Inverted) ,|%_{off} /Bool (Disabled) ,|%_X=|%_0 0 m|%_5 5 L|%_f|%_X+|\
+            "0 0 m|5 0 L|5 5 L|f|%_/ArtDictionary :|%_/Mask :|%_0 /Bool (Clipping) ,|\
+             %_1 /Bool (Inverted) ,|%_{off} /Bool (Disabled) ,|%_X=|%_0 0 m|%_5 5 L|%_f|%_X+|\
              %_ (Art) ,|%_; (AI9_Mask) ,|%_;"
         )
     };
@@ -1150,17 +1150,26 @@ fn gradients_in_symbols_and_patterns_are_on_their_shapes() {
     assert_eq!(drawn, 1);
 }
 
-/// So are its images: those of a shadow in a symbol, too.
+/// So are its images: those of a shadow in a symbol, too, and of a mask there.
 #[test]
 fn images_in_symbols_are_on_their_shapes() {
-    let symbol = "%_/AI11TextDocument : ,|%_1000 2000 /RulerOrigin ,|%AI14_BeginSymbol|(Badge)|0 A|\
-        0 Xw|u|0 0 0 0 1 0 0 Xa|-10 -20 m|-10 20 L|10 20 L|10 -20 L|f|%AI5_BeginRaster|() 1 XG|\
-        [ 5 0 0 10 -1010 2020 ] 0 0 4 4 4 4 8 1 0 0|%%BeginData: 19|XI|0000111122223333|%%EndData|XH|\
-        %AI5_EndRaster|N|U|9 () XW|%AI10_EndSymbol";
+    let image = |c: &str| {
+        format!(
+            "{c}%AI5_BeginRaster|{c}() 1 XG|{c}[ 5 0 0 10 -1010 2020 ] 0 0 4 4 4 4 8 1 0 0|\
+             {c}%%BeginData: 19|XI|0000111122223333|{c}%%EndData|{c}XH|{c}%AI5_EndRaster|{c}N"
+        )
+    };
+    let mask = format!("%_X=|{}|%_X+|%_ (Art) ,|%_; (AI9_Mask) ,|%_;", image("%_"));
+    let symbol = format!(
+        "%_/AI11TextDocument : ,|%_1000 2000 /RulerOrigin ,|%AI14_BeginSymbol|(Badge)|0 A|0 Xw|u|\
+         0 0 0 0 1 0 0 Xa|-10 -20 m|-10 20 L|10 20 L|10 -20 L|f|{}|U|\
+         %_/ArtDictionary :|%_/Mask :|{mask}|9 () XW|%AI10_EndSymbol",
+        image("")
+    );
     let used = |matrix: &str| {
         let used =
             format!("/SymbolInstance :|(Badge)  /SymbolRef ,|{matrix} /RTransformMatrix|,|;");
-        read_native(native(symbol, &used).as_bytes()).unwrap()
+        read_native(native(&symbol, &used).as_bytes()).unwrap()
     };
     // As symbols are placed, upright, and turned by a quarter.
     for matrix in ["2 0 0 -2 100 50", "0 2 2 0 100 50"] {
@@ -1174,6 +1183,11 @@ fn images_in_symbols_are_on_their_shapes() {
         let [AiItem::Image(image), AiItem::Path(shape)] = &drawing.items[..] else {
             panic!("{drawing:?}")
         };
+        let mask = drawing.mask.as_ref().or(badge.mask.as_ref()).unwrap();
+        let [AiItem::Image(same)] = &mask.items[..] else {
+            panic!("{mask:?}")
+        };
+        assert_eq!(same.to_board, image.to_board);
         // Its first pixel is where the shape has its upper left corner: the first point.
         let first = image.to_board * Point::ZERO;
         let [x, y] = shape.subpaths[0].vertices[0];
@@ -1253,16 +1267,19 @@ fn lines_without_a_length_are_dots() {
     assert_eq!(line(1, "50 50 m|50 80 L|S").2, 30.0);
 }
 
-/// What cannot be read in a symbol, or a mask there, matters only where the symbol is used.
+/// What cannot be read in a symbol matters only where the symbol is used. A mask can be.
 #[test]
 fn symbols_that_nothing_shows_do_not_matter() {
+    fn has_mask(item: &AiItem) -> bool {
+        matches!(item, AiItem::Group(g) if g.mask.is_some() || g.items.iter().any(has_mask))
+    }
     let mask = "%_/Mask :|%_1 /Bool (Clipping) ,|%_0 /Bool (Inverted) ,|%_0 /Bool (Disabled) ,|%_X=|\
         %_X+|%_; (AI9_Mask) ,";
     let of_all = format!("U|{mask}");
     for (odd, why) in [
-        ("1 2 Xz|U", "Xz"),
-        (&format!("{mask}|U"), "an opacity mask"),
-        (&of_all, "an opacity mask"),
+        ("1 2 Xz|U", Some("Xz")),
+        (&format!("u|{SQUARE}|f|U|{mask}|U"), None),
+        (&of_all, None),
     ] {
         let symbol = format!(
             "%AI14_BeginSymbol|(Arrow)|0 A|0 Xw|u|0 0 0 0 1 0 0 Xa|0 0 m|0 10 L|20 0 L|f|{odd}|\
@@ -1272,7 +1289,13 @@ fn symbols_that_nothing_shows_do_not_matter() {
         let unused = native(&symbol, "0 0 m|0 10 L|20 0 L|f");
         assert_eq!(paths(&read_native(unused.as_bytes()).unwrap()).len(), 1);
         let used = native(&symbol, used);
-        assert_eq!(read_native(used.as_bytes()).unwrap_err(), why);
+        match (read_native(used.as_bytes()), why) {
+            (read, Some(why)) => assert_eq!(read.unwrap_err(), why),
+            (read, None) => {
+                let doc = read.unwrap().doc;
+                assert!(doc.artboards[0].layers[0].items.iter().any(has_mask));
+            }
+        }
     }
 }
 
