@@ -1627,6 +1627,28 @@ pub fn pictures_used(effect: &PrimPath) -> Option<usize> {
     last.get(effect).copied()
 }
 
+/// [`most_drawn`].
+static CROWDED: std::sync::Mutex<std::collections::BTreeMap<PrimPath, u64>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// The effect of `p` draws `most` things (particles, hairs) at once and no more; its settings
+/// ask for `asked` in this frame. An effect that may leave some out says it at every frame:
+/// that there was room for all ends the warning in Effect Controls.
+pub fn draws_at_most(p: &EffectParams<'_>, most: u64, asked: u64) {
+    let mut last = CROWDED.lock().unwrap_or_else(|e| e.into_inner());
+    if asked > most {
+        last.insert(p.effect.path.clone(), most);
+    } else {
+        last.remove(&p.effect.path);
+    }
+}
+
+/// How many things `effect` drew when it last rendered, if it had to leave some out.
+pub fn most_drawn(effect: &PrimPath) -> Option<u64> {
+    let last = CROWDED.lock().unwrap_or_else(|e| e.into_inner());
+    last.get(effect).copied()
+}
+
 /// How many pictures of `bytes` an effect may ask for at once: a quarter of
 /// the GPU memory BAE may use, at least one.
 pub(crate) fn pictures_that_fit(bytes: u64) -> usize {

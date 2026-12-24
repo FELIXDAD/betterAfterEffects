@@ -37,6 +37,31 @@ use bae_render::{
 };
 use std::sync::Arc;
 
+/// The most particles or hairs of an effect in one frame. Of more the last to appear are
+/// drawn, and Effect Controls says so ([`things_asked`]). (Particle Playground has its own:
+/// `play::MOST`.)
+const MOST_AT_ONCE: u32 = 2_000_000;
+
+/// How many things (particles, hairs) these settings of effect `match_name` ask for at once in
+/// the long run (`value`: a parameter's value now); `None` for an effect that leaves none out
+/// ([`bae_render::effect::draws_at_most`]).
+pub fn things_asked(match_name: &str, value: impl Fn(u32) -> Option<f64>) -> Option<f64> {
+    let kind = match match_name {
+        "CC PS Classic" => Kind::Classic,
+        "CC PS LE Classic" => Kind::ClassicLe,
+        "CC Particle World" => Kind::World,
+        "CC Particle Systems II" => Kind::Systems,
+        "CC Mr. Mercury" => Kind::Mercury,
+        // (Its particles stay for ever, and how many a layer makes goes by its size.)
+        "ADBE Playgnd" => return Some(f64::INFINITY),
+        "CC Hair" => return Some(value(5)?.max(0.).powi(2)),
+        _ => return None,
+    };
+    let (rate, life, density) =
+        emission::births(kind, |id| value(id).map_or(1, |v| v.round() as i64))?;
+    Some(value(rate)?.max(0.) * value(life)?.max(0.) * density)
+}
+
 #[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -541,7 +566,7 @@ impl<'a> Scene<'a> {
         (1. / (1. / 1_048_576. + pixels / PIXELS)).ceil() as u32
     }
 
-    fn count(&self, k: Kind) -> u32 {
+    fn count(&self, k: Kind) -> u64 {
         let f = |id| self.p.f(id);
         let n = match k {
             Kind::Glue
@@ -557,7 +582,7 @@ impl<'a> Scene<'a> {
             Kind::Rain | Kind::Snow => f(1),
             Kind::Bubbles => f(1),
         };
-        n.ceil() as u32
+        n.ceil() as u64
     }
 }
 
