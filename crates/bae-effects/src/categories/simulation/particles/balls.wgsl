@@ -27,6 +27,12 @@ struct Balls {
     stars: u32,
     // How wide the rims are, in pixels of the picture drawn.
     rim: f32,
+    // The comp's camera (`comp_view.rs`): right, down and away, each with how far along that
+    // axis of the comp it stands; its zoom, 0 when there is none.
+    view_right: vec4f,
+    view_down: vec4f,
+    view_away: vec4f,
+    zoom: vec4f,
 }
 // What is opaque: after a few blends of half floats that is a step or two below 1.
 const WHOLE = 0.9985;
@@ -153,8 +159,14 @@ fn vertex(@builtin(vertex_index) corner: u32, @builtin(instance_index) id: u32) 
         p += u.size.x / 320.0 * u.scatter * thrown;
     }
     p = turned(p, u.turn + u.twist * (1.0 - w));
-    let away = camera() + p.z;
-    let near = camera() / max(away, 1.0);
+    var away = camera() + p.z;
+    var near = camera() / max(away, 1.0);
+    if u.zoom.x > 0.0 {
+        let way = p - vec3f(u.view_right.w, u.view_down.w, u.view_away.w);
+        away = dot(way, u.view_away.xyz);
+        near = u.zoom.x / max(away, 1.0);
+        p = vec3f(dot(way, u.view_right.xyz), dot(way, u.view_down.xyz), away);
+    }
     let reach = u.radius * near * u.scale;
     let off = (vec2f(f32(corner & 1u), f32(corner >> 1u)) * 2.0 - 1.0) * reach;
     let seen = p.xy * near + 0.5 * u.size + 0.5 + off / u.scale;
