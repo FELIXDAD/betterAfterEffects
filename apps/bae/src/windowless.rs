@@ -163,10 +163,14 @@ impl Projects {
         let file = ae.as_ref().map(AepSource::path).or(location);
         self.desktop.project_file().set(file.map(Path::to_owned));
         self.frames.set_project(project);
-        *self.open.lock().unwrap() = Open {
-            ae,
-            saved: versions(&project.stage),
-        };
+        self.open.lock().unwrap().ae = ae;
+        self.is_saved(&project.stage);
+    }
+
+    /// `stage`, the open project, is in its file as it is now.
+    fn is_saved(&self, stage: &Stage) {
+        self.open.lock().unwrap().saved = versions(stage);
+        self.desktop.project_file().set_dirty(false);
     }
 
     /// Whether `stage`, the open project, has changes that are in no file.
@@ -226,7 +230,8 @@ impl Projects {
         let mut open = self.open.lock().unwrap();
         let lacks = crate::document::save_ae(ws.project, &mut open.ae, &target)
             .map_err(|error| files::save_error(&target, &error))?;
-        open.saved = versions(&ws.project.stage);
+        drop(open);
+        self.is_saved(&ws.project.stage);
         file.set(Some(target));
         Ok(lacks.join("\n"))
     }
@@ -247,10 +252,8 @@ impl Projects {
             self.frames.set_project(ws.project);
         }
         self.desktop.project_file().set(place);
-        *self.open.lock().unwrap() = Open {
-            ae: None,
-            saved: versions(&ws.project.stage),
-        };
+        self.open.lock().unwrap().ae = None;
+        self.is_saved(&ws.project.stage);
         // (Only a project that carries its footage can lack some.)
         let carries = target.extension().is_some_and(|e| e == "baez");
         Ok(match carries && !left_out.is_empty() {
@@ -295,6 +298,11 @@ impl ScriptHost for Projects {
     }
 
     fn saved(&self, ws: &WorkspaceMut<'_>) {
-        self.open.lock().unwrap().saved = versions(&ws.project.stage);
+        self.is_saved(&ws.project.stage);
+    }
+
+    fn changed(&self, ws: &WorkspaceMut<'_>) {
+        let unsaved = self.unsaved(&ws.project.stage);
+        self.desktop.project_file().set_dirty(unsaved);
     }
 }

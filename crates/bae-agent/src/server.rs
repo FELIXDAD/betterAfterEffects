@@ -124,6 +124,8 @@ pub trait ScriptHost: Send + Sync {
     fn dismiss(&self) -> bool;
     /// The project was saved as it is now.
     fn saved(&self, ws: &WorkspaceMut<'_>);
+    /// A call changed the project, and it was not saved after it.
+    fn changed(&self, ws: &WorkspaceMut<'_>);
 }
 
 /// What [`ScriptHost::serve`] did.
@@ -1081,14 +1083,15 @@ impl BaeMcpServer {
 
     /// Save after an edit if configured; returns a status for the reply.
     fn autosave(&self, ws: &mut WorkspaceMut<'_>) -> Option<Json> {
-        if !self.options.autosave || ws.project.location().is_none() {
-            return None;
+        let result = (self.options.autosave && ws.project.location().is_some())
+            .then(|| bae_package::embed::save(ws.project));
+        if let Some(scripts) = &self.scripts {
+            match &result {
+                Some(Ok(_)) => scripts.saved(ws),
+                _ => scripts.changed(ws),
+            }
         }
-        let result = bae_package::embed::save(ws.project);
-        if let Some(scripts) = self.scripts.as_ref().filter(|_| result.is_ok()) {
-            scripts.saved(ws);
-        }
-        Some(match result {
+        Some(match result? {
             Ok(left_out) if left_out.missing.is_empty() => json!(true),
             Ok(left_out) => {
                 let names: Vec<&str> = left_out.missing.iter().map(|(n, _)| &**n).collect();

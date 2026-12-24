@@ -299,7 +299,10 @@ fn unsaved_work_is_said() {
 
     let mut mcp = start(args(&["--no-autosave"]));
     mcp.call("comp_create", json!({"name": "Saved"})).unwrap();
-    mcp.script("app.project.save()");
+    let dirty = |mcp: &mut Mcp| mcp.script("app.project.dirty")["result"].clone();
+    assert_eq!(dirty(&mut mcp), true);
+    mcp.script("if (app.project.dirty) app.project.save();");
+    assert_eq!(dirty(&mut mcp), false);
     mcp.call("comp_create", json!({"name": "Lost"})).unwrap();
     let said = mcp.end();
     assert!(said.contains(LOST), "{said}");
