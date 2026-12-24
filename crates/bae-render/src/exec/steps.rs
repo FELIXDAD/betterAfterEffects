@@ -730,22 +730,25 @@ pub(super) fn gpu_limit() -> u64 {
     gpu_memory()[0]
 }
 
-/// What an export's textures for the next frame may take of a machine whose GPU has no
-/// memory of its own; `None`: it has.
-pub(super) fn shared_spare(gpu: &bae_gpu::GpuContext) -> Option<u64> {
+/// The memory of a machine whose GPU has none of its own; `None`: it has.
+pub(super) fn shared_memory(gpu: &bae_gpu::GpuContext) -> Option<u64> {
     let own = gpu.adapter_info().device_type == wgpu::DeviceType::DiscreteGpu;
-    let all = bae_platform::memory::total_bytes().filter(|_| !own)?;
-    let [_, used, beside] = gpu_memory();
-    Some(spare_of(all, used + beside))
+    bae_platform::memory::total_bytes().filter(|_| !own)
 }
 
-/// An eighth of `all` memory, less by what BAE has `in_use` over three eighths of it, but
-/// some always: on a Mac of 16 GB 50 frames of a 4K60 project of 80 layers took 5.5 s with
-/// 4.7 and with 2 GB, 5.8 s with 1 GB, 6.7 s with a half.
-fn spare_of(all: u64, in_use: u64) -> u64 {
-    let eighth = all / 8;
-    let over = in_use.saturating_sub(3 * eighth);
-    eighth.saturating_sub(over).max(eighth / 4)
+/// What of `spare` an export keeps on a machine with `all` memory for everything: a frame
+/// takes `need` of the pool, which has `pool` bytes now.
+pub(super) fn spare_now(spare: u64, all: u64, pool: u64, need: u64) -> u64 {
+    let [_, used, beside] = gpu_memory();
+    spare_beside(spare, all, (used + beside).saturating_sub(pool) + need)
+}
+
+/// `spare`, as far as it stays within seven sixteenths of `all` memory with the `rest` BAE
+/// needs, but some always: on a Mac of 16 GB 50 frames of a 4K60 project of 80 layers took
+/// 5.5 s with 4.7 and with 2 GB, 5.8 s with 1 GB, 6.7 s with a half.
+fn spare_beside(spare: u64, all: u64, rest: u64) -> u64 {
+    let room = (all / 16 * 7).saturating_sub(rest);
+    spare.min(room.max(all / 32))
 }
 
 /// Bytes of GPU memory BAE may use (less while other programs need theirs), those it
@@ -800,10 +803,11 @@ mod tests {
     #[test]
     fn an_export_keeps_less_the_more_it_uses_of_a_shared_memory() {
         let gib = 1024 * MIB;
-        for (in_use, spare) in [(0, 2048), (6 * gib, 2048), (7 * gib, 1024), (9 * gib, 512)] {
-            assert_eq!(spare_of(16 * gib, in_use), spare * MIB, "{in_use}");
+        for (rest, spare) in [(0, 2048), (5 * gib, 2048), (6 * gib, 1024), (9 * gib, 512)] {
+            assert_eq!(spare_beside(2 * gib, 16 * gib, rest), spare * MIB, "{rest}");
         }
-        assert_eq!(spare_of(64 * gib, 20 * gib), 8 * gib);
+        assert_eq!(spare_beside(8 * gib, 64 * gib, 20 * gib), 8 * gib);
+        assert_eq!(spare_beside(0, 16 * gib, 0), 0);
     }
 
     #[test]
