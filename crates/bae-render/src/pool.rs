@@ -493,10 +493,8 @@ impl TexturePool {
     /// half of the GPU memory for that (`limit`: what BAE may use). So does a
     /// frame that cannot wait until what it gave up is free.
     ///
-    /// `shared`: a GPU without memory of its own takes it from everything else in
-    /// the machine, which has so much. An eighth of that is as fast there: on one
-    /// of 16 GB 50 frames of a 4K60 project of 80 layers took 5.5 s with 4.7 and
-    /// with 2 GB, 5.8 s with 1 GB, 6.7 s with a half.
+    /// `shared`: a GPU without memory of its own takes it from everything else in the
+    /// machine, which has so much. An eighth of that is as fast there.
     pub(crate) fn spare(&self, limit: u64, may_wait: bool, shared: Option<u64>) -> u64 {
         match (self.continuous, self.reuse_larger) {
             _ if !may_wait => limit / 2,

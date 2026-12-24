@@ -1470,6 +1470,13 @@ impl RenderQueue {
             .clone()
             .filter(|p| p.comp == *comp && self.running)
     }
+
+    /// As while it renders `preview`; `None`: as when it is done.
+    #[cfg(test)]
+    pub(crate) fn render_for_test(&mut self, preview: Option<RenderPreview>) {
+        self.running = preview.is_some();
+        self.preview = preview;
+    }
 }
 
 /// Desktop feedback for a single render batch (including when the window is minimized).
@@ -1489,6 +1496,13 @@ pub(crate) fn preview_of(resources: &Resources, comp: &PrimPath) -> Option<Rende
         .get::<SharedRenderQueue>()?
         .lock()
         .preview_of(comp)
+}
+
+/// Whether the render queue renders now.
+pub(crate) fn rendering(resources: &Resources) -> bool {
+    resources
+        .get::<SharedRenderQueue>()
+        .is_some_and(|queue| queue.lock().is_running())
 }
 
 /// The active frame counter for the Info and Flowchart panels.
