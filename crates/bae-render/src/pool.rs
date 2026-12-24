@@ -537,6 +537,28 @@ impl TexturePool {
         }
     }
 
+    // TEMP
+    pub fn histogram(&self) -> String {
+        let mut by: std::collections::BTreeMap<(bool, u64, [u32; 2], String), (u32, u64)> = Default::default();
+        for s in &self.slots {
+            let ago = (self.frame - s.last_used).min(3);
+            let e = by.entry((s.is_free(), ago, s.size, format!("{:?}", s.format))).or_default();
+            e.0 += 1;
+            e.1 += s.bytes;
+        }
+        let mut ages: std::collections::BTreeMap<(bool, u64), (u32, u64)> = Default::default();
+        for (k, v) in &by {
+            let e = ages.entry((k.0, k.1)).or_default();
+            e.0 += v.0;
+            e.1 += v.1;
+        }
+        let mut big: Vec<_> = by.into_iter().collect();
+        big.sort_by_key(|(_, v)| std::cmp::Reverse(v.1));
+        let ages: Vec<String> = ages.iter().map(|((free, ago), (n, b))| format!("{}{}:{}x{}MB", if *free { "free" } else { "used" }, ago, n, b >> 20)).collect();
+        let big: Vec<String> = big.iter().take(14).map(|((free, ago, size, f), (n, b))| format!("{}{} {}x{} {} n{} {}MB", if *free { "f" } else { "u" }, ago, size[0], size[1], f, n, b >> 20)).collect();
+        format!("{} | {}", ages.join(" "), big.join("; "))
+    }
+
     /// Drops every free texture.
     pub fn trim(&mut self) {
         self.slots.retain(|s| !s.is_free());

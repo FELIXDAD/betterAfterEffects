@@ -831,6 +831,7 @@ impl<T> SourceCache<T> {
             self.map.retain(|_, entry| std::mem::take(&mut entry.used));
             self.limit = (2 * self.map.len()).max(CACHE_ENTRIES);
         }
+        cache_memory::seen(std::any::type_name::<T>(), hash);
         cache_memory::make_room(&mut self.map, &mut self.searched, bytes, |entry| {
             &entry.kept
         });

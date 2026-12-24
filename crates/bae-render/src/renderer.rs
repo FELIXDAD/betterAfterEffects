@@ -1485,6 +1485,17 @@ impl Renderer {
         self.pool.end_frame();
         self.shadow_maps.end_frame();
         bae_model::cache_memory::next_frame();
+        if std::env::var_os("BAE_MEMLOG").is_some() {
+            let p = self.pool.stats();
+            if (comp.time.as_seconds() * comp.frame_rate.as_f64()).round() as i64 % 10 == 0 {
+                eprintln!("POOL {}", self.pool.histogram());
+            }
+            let m = bae_media::memory::gpu_memory();
+            eprintln!("MEM frame {:.0} pool {} MB, caches {} MB, gpu {} MB, beside {} MB, limit {} MB, short {}",
+                comp.time.as_seconds() * comp.frame_rate.as_f64(), p.bytes >> 20, bae_model::cache_memory::total() >> 20,
+                m.map_or(0, |m| m.used) >> 20, m.and_then(|m| m.beside).unwrap_or(0) >> 20, m.map_or(0, |m| m.limit()) >> 20,
+                bae_media::memory::under_pressure());
+        }
 
         let output = executed.output;
         let image = executed.image;

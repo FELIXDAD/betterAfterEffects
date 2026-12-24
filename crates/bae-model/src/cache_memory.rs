@@ -99,6 +99,23 @@ pub fn make_room<K, V, S>(
     searched.0 = Some(frame);
 }
 
+// TEMP
+pub fn seen(cache: &'static str, key: u64) {
+    type Seen = std::collections::HashMap<&'static str, (std::collections::HashSet<u64>, u64)>;
+    static SEEN: std::sync::Mutex<Option<Seen>> = std::sync::Mutex::new(None);
+    let mut all = SEEN.lock().unwrap();
+    let one = all.get_or_insert_default().entry(cache).or_default();
+    if !one.0.insert(key) {
+        one.1 += 1;
+        if one.1.is_power_of_two() || one.1 % 50 == 0 {
+            eprintln!("AGAIN {cache}: {} of {}", one.1, one.0.len());
+        }
+    }
+}
+pub fn total() -> u64 {
+    BYTES.load(Relaxed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -557,6 +557,10 @@ pub(crate) fn execute(
             None => spare,
         }
     });
+    if std::env::var_os("BAE_MEMLOG").is_some() {
+        let now = pool.stats();
+        eprintln!("PLAN parts {} steps {} most {} budget {} in_use {} pool {} spare {} limit {:?}", plan.parts, plan.steps.len(), plan.most >> 20, plan.budget >> 20, now.bytes_in_use >> 20, now.bytes >> 20, spare >> 20, most.map(|m| m >> 20));
+    }
     pool.set_most(None);
     pool.take_dropped();
     let mut dropped = 0;

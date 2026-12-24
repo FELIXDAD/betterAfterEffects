@@ -532,6 +532,7 @@ impl FontSystem {
             self.shaped.clear();
         }
         let bytes = layout.bytes() + doc.text.len() as u64;
+        cache_memory::seen("shaped", key);
         let searched = &mut self.shaped_searched;
         cache_memory::make_room(&mut self.shaped, searched, bytes, |shaped| &shaped.kept);
         let shaped = Shaped {
