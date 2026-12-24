@@ -190,7 +190,9 @@ fn let_go(doc: &LoroDoc, steps: usize) {
 #[test]
 fn letting_go_of_what_is_encoded_changes_nothing() {
     let docs = [LoroDoc::new(), LoroDoc::new()];
-    docs.each_ref().map(|d| d.set_peer_id(7).unwrap());
+    for doc in &docs {
+        doc.set_peer_id(7).unwrap();
+    }
     let mut nodes: [Vec<TreeID>; 2] = Default::default();
     // Somebody else, who gets everything now and then.
     let other = LoroDoc::new();
@@ -228,7 +230,9 @@ fn letting_go_of_what_is_encoded_changes_nothing() {
             let news = other
                 .export(ExportMode::updates(&docs[0].oplog_vv()))
                 .unwrap();
-            docs.each_ref().map(|d| _ = d.import(&news).unwrap());
+            for doc in &docs {
+                doc.import(&news).unwrap();
+            }
         }
         if step % 700 == 699 {
             for mode in [ExportMode::Snapshot, ExportMode::all_updates()] {
