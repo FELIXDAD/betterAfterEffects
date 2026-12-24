@@ -1271,6 +1271,7 @@ pub(crate) fn execute(
         recorded += 1;
         let left = steps.len() - position - 1;
         let bytes = gpu.later_writes().waiting();
+        let passes = gpu.later_writes().pushed();
         // Textures given up for others are there until nothing refers to them
         // and the GPU has drawn with them.
         let gone = pool.take_dropped();
@@ -1282,7 +1283,7 @@ pub(crate) fn execute(
         // them read would be there at the same time all the same.
         let part = matches!(&node.kind, NodeKind::Effect(fx) if fx.part.is_some_and(|p| !p.last));
         let wait = may_wait && (part || plan.parts && dropped > plan.budget && left > 0);
-        if wait || part || submitter.enough(recorded, left, bytes, paced) {
+        if wait || part || submitter.enough(recorded, left, bytes, passes, paced) {
             let done = std::mem::replace(
                 &mut encoder,
                 device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
