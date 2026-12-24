@@ -274,6 +274,7 @@ const ZH: &[(&str, &str)] = &[
     ("No agent activity yet.", "还没有 Agent 活动。"),
     ("Only Errors", "只显示错误"),
     ("Allow Agents to Connect (MCP)", "允许 Agent 连接（MCP）"),
+    (crate::panel::SETTINGS_NOT_SAVED, "设置没有保存：{error}"),
     ("MCP On", "MCP 已开启"),
     ("MCP Off", "MCP 已关闭"),
     ("MCP could not start", "MCP 无法启动"),

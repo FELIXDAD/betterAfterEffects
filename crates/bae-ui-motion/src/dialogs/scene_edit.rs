@@ -20,6 +20,8 @@ use bae_ui::{PanelContext, tr};
 use egui::Id;
 use serde_json::json;
 
+use crate::why;
+
 pub(crate) const ACTION: &str = "motion.layer.scene_edit_detection";
 
 const TIME_REMAP: &str = "Scene Edit Detection cannot be used on layers with Time Remapping enabled. Please disable Time Remapping for the selected layers and try again.";
@@ -216,10 +218,12 @@ pub(crate) fn video_layers(stage: &Stage, layers: &[PrimPath]) -> Vec<PrimPath> 
 pub(crate) fn open(cx: &PanelContext<'_>) {
     let session = crate::common::session(cx.resources);
     let Some(info) = crate::common::active_comp(cx.stage, &session) else {
+        why::say(cx, ACTION, why::NO_COMP);
         return;
     };
     let layers = video_layers(cx.stage, &session.lock().selected_layers);
     if layers.is_empty() {
+        why::say(cx, ACTION, why::NO_VIDEO);
         return;
     }
     let title = tr("Scene Edit Detection");

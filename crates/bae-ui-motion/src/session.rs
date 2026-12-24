@@ -671,6 +671,8 @@ pub struct Session {
     audio_mapping: (bool, bool),
     pub(crate) master_db: f32,
     retry_audio_after: Option<Instant>,
+    /// That no device is there was said to somebody who played sound.
+    no_sound_said: bool,
     opening_audio: bool,
     audio_clock: bool,
     mute_slow_preview: bool,
@@ -868,6 +870,7 @@ impl Session {
             master_db,
             retry_audio_after,
             opening_audio,
+            no_sound_said,
             mute_slow_preview,
             // How the user works, whichever project is open.
             preview,
@@ -1002,6 +1005,7 @@ impl Session {
             master_db,
             retry_audio_after,
             opening_audio,
+            no_sound_said,
             mute_slow_preview,
             preview,
             mini_flow_options,
@@ -1109,7 +1113,7 @@ impl SharedSession {
         }
         s.opening_audio = true;
         drop(s);
-        self.spawn_audio_worker();
+        self.spawn_audio_worker(None);
     }
 
     /// Refresh the device picker when opened after a device was plugged in.
@@ -1142,6 +1146,12 @@ impl SharedSession {
     /// Opens the output device on its own thread (OS negotiation may block). It
     /// needs no GPU. Does nothing while a device is open or opening.
     pub(crate) fn start_audio(&self) {
+        self.start_audio_for(None);
+    }
+
+    /// [`Self::start_audio`] for somebody who plays sound: `heard` is told when there is no
+    /// device for it.
+    fn start_audio_for(&self, heard: Option<bae_ui::Actions>) {
         {
             let mut s = self.lock();
             if s.opening_audio
@@ -1153,16 +1163,25 @@ impl SharedSession {
             }
             s.opening_audio = true;
         }
-        self.spawn_audio_worker();
+        self.spawn_audio_worker(heard);
     }
 
-    fn spawn_audio_worker(&self) {
+    fn spawn_audio_worker(&self, heard: Option<bae_ui::Actions>) {
         let session = self.downgrade();
         if let Err(error) = std::thread::Builder::new()
             .name("bae-audio-device".into())
             .spawn(move || {
                 if let Err(error) = Self::open_audio(&session) {
                     tracing::warn!(%error, "Audio output unavailable");
+                    let once = || {
+                        let shared = session.upgrade()?;
+                        let said = std::mem::replace(&mut shared.lock().no_sound_said, true);
+                        (!said).then_some(())
+                    };
+                    if let Some(heard) = heard.filter(|_| once().is_some()) {
+                        let why = crate::why::NO_SOUND_DEVICE;
+                        crate::why::tell(Some(&heard), "Play", why, &error);
+                    }
                 }
             })
         {
@@ -1171,8 +1190,30 @@ impl SharedSession {
         }
     }
 
+    /// [`Self::retry_audio`] as `info`'s preview begins: with sound in it, a device that is
+    /// not there is said, once while BAE runs.
+    pub(crate) fn retry_audio_for(&self, cx: &bae_ui::PanelContext<'_>, info: &CompInfo) {
+        let silent = {
+            let s = self.lock();
+            s.is_playing() || s.no_sound_said || s.output.is_some() || !s.preview_options().audio
+        };
+        let heard = cx.resources.get::<bae_ui::Actions>().filter(|_| !silent);
+        let files = crate::footage_status::found(cx.resources);
+        let heard = heard.filter(|_| {
+            let mix = bae_media::mix::AudioMix::with_files(cx.stage, &info.path, &|asset| {
+                files.file(asset)
+            });
+            !mix.is_empty()
+        });
+        self.retry_audio_with(heard.cloned());
+    }
+
     /// A user can connect a device after starting the application.
     pub(crate) fn retry_audio(&self) {
+        self.retry_audio_with(None);
+    }
+
+    fn retry_audio_with(&self, heard: Option<bae_ui::Actions>) {
         let needed = {
             let s = self.lock();
             match s.retry_audio_after {
@@ -1185,7 +1226,7 @@ impl SharedSession {
             }
         };
         if needed {
-            self.start_audio();
+            self.start_audio_for(heard);
         }
     }
 }
@@ -3035,7 +3076,7 @@ mod tests {
             s.audio_mapping = (true, true);
             s.master_db = -12.0;
             s.retry_audio_after = Some(Instant::now());
-            s.mute_slow_preview = true;
+            (s.mute_slow_preview, s.no_sound_said) = (true, true);
             // The user's.
             s.preview.favor_active_camera = false;
             s.mini_flow_options.left_to_right ^= true;
@@ -3097,6 +3138,7 @@ mod tests {
             "audio_mapping",
             "master_db",
             "retry_audio_after",
+            "no_sound_said",
             "mute_slow_preview",
             "preview",
             "mini_flow_options",

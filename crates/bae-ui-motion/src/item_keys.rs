@@ -12,6 +12,7 @@ use crate::actions::{self, ids};
 use crate::common;
 use crate::project::{ItemKind, item_kind};
 use crate::session::{Pending, SharedSession};
+use crate::why;
 
 /// Panels in front of which AE's commands of layers do nothing.
 pub(crate) const WITHOUT_LAYERS: &[&str] = &["project", "render_queue", "flowchart"];
@@ -121,6 +122,16 @@ fn solid(stage: &Stage, items: &[PrimPath]) -> Option<PrimPath> {
     is.then(|| item.clone())
 }
 
+/// Says that nothing is done for `action`, a command of layers, in front of this panel. False: it
+/// is none.
+pub(crate) fn refuse(cx: &PanelContext<'_>, action: &str) -> bool {
+    let refused = is_of_layers(action);
+    if refused && !why::is_quiet(action) {
+        why::say(cx, action, why::OF_LAYERS);
+    }
+    refused
+}
+
 /// Runs `action` on the selected items; `all`: those Select All selects. True for the commands
 /// of layers, too: nothing is done for them here.
 pub(crate) fn run(
@@ -140,6 +151,11 @@ pub(crate) fn run(
         let before = items(stage);
         session.lock().expect(Pending::NewItems { before });
     };
+    let on_selected = [ids::DUPLICATE, ids::COPY, ids::CUT, ids::LABEL];
+    if selected.is_empty() && on_selected.contains(&id) {
+        why::say(cx, id, why::NO_ITEM);
+        return true;
+    }
     match id {
         ids::DUPLICATE => {
             if !selected.is_empty() {
@@ -168,6 +184,10 @@ pub(crate) fn run(
                 };
                 cx.invoke_with("item.paste", json!({"items": copied, "folder": folder}));
                 copies();
+            } else if session.lock().has_copied() {
+                why::say(cx, id, why::DOES_NOT_FIT);
+            } else {
+                crate::artwork::paste_nothing(cx);
             }
         }
         ids::SELECT_ALL => session.lock().selected_items = all(),
@@ -187,7 +207,7 @@ pub(crate) fn run(
                 crate::dialogs::layer_settings(cx, session, &item);
             }
         }
-        _ => return is_of_layers(id),
+        _ => return refuse(cx, id),
     }
     true
 }

@@ -529,7 +529,8 @@ impl Workbench {
     fn commit_shortcut_editor(&mut self) {
         if let Some(mut s) = self.editor.session.take() {
             if let Err(e) = s.presets.apply() {
-                tracing::warn!("cannot write the keyboard shortcut presets: {e}");
+                let notice = crate::panel::settings_not_saved(&e);
+                self.requests.invocations.push(notice);
             }
             let overrides = if s.preset == DEFAULT_PRESET {
                 self.state.shortcut_presets.remove(&s.keymap_id);
