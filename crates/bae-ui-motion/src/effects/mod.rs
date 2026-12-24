@@ -379,6 +379,47 @@ pub(crate) fn param_label(match_name: &str, param: &EffectParamDef) -> String {
     i18n::tr(&param.name).to_owned()
 }
 
+/// The edits (`attr.set_many`) that follow the user's since revision `before`
+/// ([`bae_aex::effect::dialog::before`]), as in AE: a color picked for an effect
+/// BAE draws sets the sliders it stands for ([`bae_effects::picked_sliders`]).
+/// `now`: the time of an effect's composition.
+pub fn picked_colors(
+    stage: &bae_model::Stage,
+    before: u64,
+    now: &dyn Fn(&bae_model::PrimPath) -> bae_model::Time,
+) -> Vec<serde_json::Value> {
+    let events = stage.changes_since(before).into_iter().flatten();
+    let mut edits = Vec::new();
+    for change in events.flat_map(|event| &event.changes) {
+        let bae_model::Change::AttrChanged { path, attr, .. } = change else {
+            continue;
+        };
+        let sliders = || {
+            let id = bae_model::effect::param_id(attr)?;
+            let name = stage.prim(path)?.value("match_name")?.as_str()?.to_owned();
+            bae_effects::picked_sliders(&name, id, [0.0; 4])?;
+            if bae_aex::effect::dialog::renders(&name) {
+                return None;
+            }
+            let eval = &mut bae_anim::Evaluator::new();
+            let picked = crate::common::current_value(eval, stage, path, attr, now(path))?;
+            let bae_model::Value::Color(picked) = picked else {
+                return None;
+            };
+            bae_effects::picked_sliders(&name, id, picked)
+        };
+        let Some(sliders) = sliders() else {
+            continue;
+        };
+        let time = bae_motion::query::to_key_time(stage, path, now(path));
+        edits.extend(sliders.map(|(id, v)| {
+            let attr = bae_model::effect::param_attr(id);
+            serde_json::json!({"path": path, "attr": attr, "time": time, "value": bae_model::Value::Float(v)})
+        }));
+    }
+    edits
+}
+
 /// Localized label of parameter `id` of the effect at `effect` (the
 /// timeline's property names); `None` when the effect is unknown.
 pub fn param_label_of(match_name: &str, id: u32) -> Option<String> {

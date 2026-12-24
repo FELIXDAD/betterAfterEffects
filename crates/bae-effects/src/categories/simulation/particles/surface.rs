@@ -1,6 +1,7 @@
-use super::{Kind, Scene};
+use super::{Kind, Scene, projection};
 use crate::{
     EffectTarget,
+    effects::comp_view,
     gpu::{self, Binding, KernelKey, KernelSource, Resource, UniformWriter},
 };
 use bae_render::{GpuImage, IRect, RenderError, Store};
@@ -60,26 +61,25 @@ pub(super) fn frame(
         u.f32s(272 + 16 * i, &select.texel_size().map(|v| v as f32));
     }
     let origin = glam::DVec2::from_array(scene.origin.map(f64::from));
+    let size = glam::DVec2::from_array(scene.size.map(f64::from));
     let view = scene.p.p.scene;
-    let projection = view
-        .and_then(|s| {
-            s.camera.map(|camera| {
-                super::projection::particle_scene_projection(
-                    camera,
-                    glam::DVec2::from_array(s.size.map(f64::from)),
-                    s.placement,
-                    origin,
-                )
-            })
+    let comp = view.map_or(size, |s| glam::DVec2::from_array(s.size.map(f64::from)));
+    let projection = if kind == Kind::World {
+        Some(match comp_view::camera(scene.p.p) {
+            Some(camera) => projection::particle_world_scene_projection(camera, comp, origin, size),
+            None => projection::particle_world_projection(size, |id| scene.p.f(id)),
         })
-        .or_else(|| {
-            (kind == Kind::World).then(|| {
-                super::projection::particle_world_projection(
-                    glam::DVec2::from_array(scene.size.map(f64::from)),
-                    |id| scene.p.f(id),
-                )
-            })
-        });
+    } else {
+        view.and_then(|s| {
+            let camera = s.camera?;
+            Some(projection::particle_scene_projection(
+                camera,
+                comp,
+                s.placement,
+                origin,
+            ))
+        })
+    };
     if let Some(projection) = projection {
         u.f32s(112, &projection.as_mat4().to_cols_array());
         u.f32(8, 1.);

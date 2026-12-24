@@ -541,7 +541,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "bae"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "bae-aex",
@@ -597,7 +597,7 @@ dependencies = [
 
 [[package]]
 name = "bae-aex"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "bae-aex-host",
  "bae-app",
@@ -621,7 +621,7 @@ dependencies = [
 
 [[package]]
 name = "bae-aex-host"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "bae-ipc",
  "bae-model",
@@ -633,7 +633,7 @@ dependencies = [
 
 [[package]]
 name = "bae-aex-runner"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "after-effects-sys",
  "bae-aex",
@@ -655,7 +655,7 @@ dependencies = [
 
 [[package]]
 name = "bae-agent"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "bae-anim",
  "bae-model",
@@ -676,7 +676,7 @@ dependencies = [
 
 [[package]]
 name = "bae-anim"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "bae-model",
  "flate2",
@@ -691,7 +691,7 @@ dependencies = [
 
 [[package]]
 name = "bae-app"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "arc-swap",
  "indexmap",
@@ -701,7 +701,7 @@ dependencies = [
 
 [[package]]
 name = "bae-cep"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "flate2",
  "md5",
@@ -715,7 +715,7 @@ dependencies = [
 
 [[package]]
 name = "bae-color"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "bae-gpu",
  "bae-media",
@@ -728,7 +728,7 @@ dependencies = [
 
 [[package]]
 name = "bae-dep-probe"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "egui",
  "egui-wgpu",
@@ -743,7 +743,7 @@ dependencies = [
 
 [[package]]
 name = "bae-effects"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "bae-anim",
  "bae-app",
@@ -777,7 +777,7 @@ dependencies = [
 
 [[package]]
 name = "bae-extendscript"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "libc",
  "rquickjs-sys",
@@ -786,7 +786,7 @@ dependencies = [
 
 [[package]]
 name = "bae-gpu"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "bae-app",
  "bae-platform",
@@ -810,7 +810,7 @@ dependencies = [
 
 [[package]]
 name = "bae-hub"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "bae-model",
@@ -830,7 +830,7 @@ dependencies = [
 
 [[package]]
 name = "bae-interop-ae"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "bae-anim",
  "bae-color",
@@ -849,7 +849,7 @@ dependencies = [
 
 [[package]]
 name = "bae-interop-ai"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "bae-anim",
  "bae-color",
@@ -874,7 +874,7 @@ dependencies = [
 
 [[package]]
 name = "bae-interop-psd"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "bae-model",
  "effectcraft-psd",
@@ -885,7 +885,7 @@ dependencies = [
 
 [[package]]
 name = "bae-ipc"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "libc",
  "memmap2",
@@ -898,7 +898,7 @@ dependencies = [
 
 [[package]]
 name = "bae-media"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "bae-anim",
  "bae-app",
@@ -941,7 +941,7 @@ dependencies = [
 
 [[package]]
 name = "bae-model"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "blake3",
  "indexmap",
@@ -961,7 +961,7 @@ dependencies = [
 
 [[package]]
 name = "bae-motion"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "bae-anim",
  "bae-app",
@@ -981,7 +981,7 @@ dependencies = [
 
 [[package]]
 name = "bae-package"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "bae-anim",
  "bae-model",
@@ -995,7 +995,7 @@ dependencies = [
 
 [[package]]
 name = "bae-platform"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "bae-app",
@@ -1016,7 +1016,7 @@ dependencies = [
 
 [[package]]
 name = "bae-plugin"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "bae-app",
@@ -1053,11 +1053,11 @@ dependencies = [
 
 [[package]]
 name = "bae-plugin-sdk"
-version = "0.2.2"
+version = "0.2.3"
 
 [[package]]
 name = "bae-prefs"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "bae-platform",
  "serde",
@@ -1068,7 +1068,7 @@ dependencies = [
 
 [[package]]
 name = "bae-render"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "bae-anim",
@@ -1096,7 +1096,7 @@ dependencies = [
 
 [[package]]
 name = "bae-script"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "bae-anim",
  "bae-app",
@@ -1116,7 +1116,7 @@ dependencies = [
 
 [[package]]
 name = "bae-sync"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "bae-model",
  "blake3",
@@ -1133,7 +1133,7 @@ dependencies = [
 
 [[package]]
 name = "bae-text"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "bae-anim",
  "bae-gpu",
@@ -1159,7 +1159,7 @@ dependencies = [
 
 [[package]]
 name = "bae-ui"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "bae-app",
  "bae-model",
@@ -1179,7 +1179,7 @@ dependencies = [
 
 [[package]]
 name = "bae-ui-collab"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "bae-app",
  "bae-model",
@@ -1193,7 +1193,7 @@ dependencies = [
 
 [[package]]
 name = "bae-ui-motion"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "arboard",
  "bae-aex",
@@ -1236,7 +1236,7 @@ dependencies = [
 
 [[package]]
 name = "bae-vector"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "bae-anim",
  "bae-effects",
@@ -1258,7 +1258,7 @@ dependencies = [
 
 [[package]]
 name = "bae-vision"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "bae-model",
 ]
@@ -7643,7 +7643,7 @@ checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
 
 [[package]]
 name = "xtask"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "png",

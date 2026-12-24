@@ -24,8 +24,20 @@ pub fn particle_world_projection(size: DVec2, param: impl Fn(u32) -> f64) -> DMa
     ) * camera
 }
 
+/// The same through the comp's camera, for which the layer's middle is where the comp's is,
+/// wherever the layer lies (AE 26.2.1). `origin`: of the content bound, of size `size`.
+pub fn particle_world_scene_projection(
+    camera: Camera,
+    comp_size: DVec2,
+    origin: DVec2,
+    size: DVec2,
+) -> DMat4 {
+    let placement = DAffine2::from_translation((comp_size - size) * 0.5 - origin);
+    particle_scene_projection(camera, comp_size, placement, origin)
+}
+
 /// Projects particles through the active composition camera into layer pixels.
-pub fn particle_scene_projection(
+pub(crate) fn particle_scene_projection(
     camera: Camera,
     comp_size: DVec2,
     placement: DAffine2,
