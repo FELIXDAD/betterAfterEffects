@@ -6,6 +6,12 @@
         still = app.project.importFile(new ImportOptions(new File(FOLDER + '/still.png'))),
         HD = [1920, 1080], UHD = [3840, 2160], FPS = 30;
 
+    // Values with this much less are found again in scenes.aep by run.py, which changes them a little for every
+    // rendering: After Effects keeps what it drew on the disk, and would only have to copy it the next time.
+    function nearly(value) {
+        return value - 0.0123456789;
+    }
+
     function comp(name, size, frames) {
         return app.project.items.addComp(name, size[0], size[1], 1, frames / FPS, FPS);
     }
@@ -60,7 +66,7 @@
         var c = comp('video-4k', UHD, 60), l = c.layers.add(movie), fx = effect(l, 'ADBE Easy Levels2');
         fx.property('ADBE Easy Levels2-0003').setValue(0.05);
         fx.property('ADBE Easy Levels2-0004').setValue(0.92);
-        fx.property('ADBE Easy Levels2-0005').setValue(1.15);
+        fx.property('ADBE Easy Levels2-0005').setValue(nearly(1.15));
         fx = effect(l, 'ADBE Brightness & Contrast 2');
         fx.property(1).setValue(8);
         fx.property(2).setValue(15);
@@ -76,11 +82,11 @@
         l = c.layers.add(still);
         move(l, 'ADBE Scale', [60, 60], [80, 80]);
         fx = effect(l, 'ADBE Gaussian Blur 2');
-        animate(fx.property(1), c, 2, 60);
+        animate(fx.property(1), c, nearly(2), nearly(60));
         fx = effect(l, 'ADBE Drop Shadow');
         fx.property(2).setValue(140);
         fx.property(4).setValue(60);
-        fx.property(5).setValue(80);
+        fx.property(5).setValue(nearly(80));
     }());
 
     // 3. 50 shape layers and 10 texts.
@@ -123,7 +129,7 @@
             m = shape(c, i, 420);
             move(m, 'ADBE Position', [300 + 420 * i, 250 + 180 * (i % 3)], [1500 - 380 * i, 800 - 160 * (i % 3)]);
             fx = effect(m, 'ADBE Gaussian Blur 2');
-            fx.property(1).setValue(8 + 12 * i);
+            fx.property(1).setValue(nearly(8 + 12 * i));
             l.trackMatteType = i % 2 ? TrackMatteType.LUMA : TrackMatteType.ALPHA;
         }
     }());
@@ -175,7 +181,22 @@
         set(l, 'ADBE Scale', [50, 50]);
         if (l.property('ADBE Effect Parade').canAddProperty('S_Glow')) {
             fx = effect(l, 'S_Glow');
-            animate(fx.property('S_Glow-0050'), c, 1, 2);
+            animate(fx.property('S_Glow-0050'), c, nearly(1), nearly(2));
+        }
+    }());
+
+    // Every layer that is drawn.
+    (function () {
+        var i, k, c, l, p;
+        for (i = 1; i <= app.project.numItems; i += 1) {
+            c = app.project.item(i);
+            for (k = 1; c instanceof CompItem && k <= c.numLayers; k += 1) {
+                l = c.layer(k);
+                if (!(l instanceof CameraLayer || l instanceof LightLayer)) {
+                    p = l.property('ADBE Transform Group').property('ADBE Opacity');
+                    p.setValue(nearly(p.value));
+                }
+            }
         }
     }());
     return app.project.numItems;

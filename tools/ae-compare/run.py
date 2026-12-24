@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """How long BAE and After Effects take for the same scenes.
 
-    run.py --bae 0.2.2=/path/to/bae --bae 0.2.3=/path/to/bae          # everything, macOS
+    run.py --bae 0.2.2=/path/to/bae --bae 0.2.3=/path/to/bae          # After Effects' numbers are those of ae.json
+    run.py --bae 0.2.3=/path/to/bae --with-ae                         # measures After Effects too, and writes ae.json
     run.py --bae 0.2.3=/path/to/bae --only video-4k --rounds 1 --no-preview
 
 Final rendering: aerender and `bae render` render the same project (scenes.aep and scenes.bae, which are one) to
@@ -16,10 +17,12 @@ import json
 import os
 import pathlib
 import platform
+import random
 import re
 import shutil
 import signal
 import statistics
+import struct
 import subprocess
 import sys
 import threading
@@ -39,6 +42,8 @@ SCENES = {  # name: (what it is, width, height, frames)
     "s-glow": ("Sapphire S_Glow, the same plug-in in both", 1920, 1080, 120),
 }
 FPS = 30
+# What After Effects took, measured once.
+AE_RESULT = HERE / "ae.json"
 AE = "/Applications/Adobe After Effects 2026"
 # What After Effects calls "TIFF Sequence with Alpha", by the language of its settings.
 # (The Chinese name ends with a space.)
@@ -149,46 +154,117 @@ class Gpu:
         return round(sum(self.most.values()) / 1e9, 2) if sys.platform == "darwin" else None
 
 
+# `nearly` in scenes.js: the values of effects and the opacities (After Effects writes those as parts of 1).
+NEARLY, EFFECTS, OPACITIES = 0.0123456789, [1, 1.15, 2, 8, 20, 32, 44, 60, 80], [40, 50, 60, 70, 80, 90, 100]
+
+
+def fresh_aep():
+    """scenes.aep with all layers and effects changed by less than anyone sees: After Effects draws it anew, and does not
+    take the frames it kept on the disk (aerender does, whatever the render settings say)."""
+    data = (WORK / "scenes.aep").read_bytes()
+    for form, part, values in ((">d", 1, EFFECTS[:1] + EFFECTS[2:]), (">f", 1, [1.15]), (">d", 100, OPACITIES)):
+        for value in values:
+            old = struct.pack(form, (value - NEARLY) / part)
+            if old not in data:
+                raise SystemExit(f"scenes.aep has no {value - NEARLY}: it is not of this scenes.js")
+            data = data.replace(old, struct.pack(form, (value - random.uniform(0.002, 0.02)) / part))
+    (WORK / "fresh.aep").write_bytes(data)
+
+
+class MemoryDisk:
+    """Both write their files here: how fast the disk of this machine is, and how full, is no matter then. (macOS;
+    elsewhere they go into the work folder.) APFS: HFS+ knows when a file was written to the second only."""
+
+    def __init__(self, megabytes=1536):
+        self.at, self.device, self.megabytes = WORK, None, megabytes
+
+    def __enter__(self):
+        if sys.platform == "darwin":
+            self.device = sh("/usr/bin/hdiutil", "attach", "-nomount", f"ram://{self.megabytes * 2048}")
+            if not self.device.startswith("/dev/disk"):
+                raise SystemExit("no memory disk")
+            said = sh("/usr/sbin/diskutil", "erasevolume", "APFS", "bae-compare-ram", self.device)
+            self.at = pathlib.Path(re.search(r"/Volumes/[^\n]*bae-compare-ram[^\n ]*", said + "\n" + sh("/sbin/mount")).group())
+        return self
+
+    def __exit__(self, *_):
+        if self.device:
+            sh("/usr/bin/hdiutil", "detach", self.device, "-force")
+
+
+def swapped_out():
+    """How many MB the system has moved out of memory since it started."""
+    if sys.platform != "darwin":
+        return 0
+    pages = re.search(r"Swapouts:\s+(\d+)", sh("/usr/bin/vm_stat"))
+    return int(pages.group(1)) * os.sysconf("SC_PAGE_SIZE") >> 20
+
+
 def started_by(pid):
     """The processes that `pid` started, and those they did."""
     found = [int(p) for p in sh("/usr/bin/pgrep", "-P", str(pid)).split()]
     return found + [p for child in found for p in started_by(child)]
 
 
-def timed(command, out, frames, env=None):
-    """Seconds from the start of `command` until the last of its `frames` files in `out` is written. (Not to its end:
-    aerender looks only once a second whether After Effects is done.) Ended when no frame came for PATIENCE."""
+def timed(command, out, frames, size, env=None):
+    """Seconds from the start of `command` until the last of its `frames` files is written into `out`, and the last file.
+    (Not to its end: aerender looks only once a second whether After Effects is done.) Files that are complete, `size`
+    bytes of pixels, go at once but for the last few, so that `out` need not hold all of them. The command is ended when no
+    frame came for PATIENCE."""
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
+    done, last, own = set(), None, set()
+
+    def look(all_of_them=False):
+        nonlocal last
+        now, there = time.time(), []
+        for f in out.iterdir():
+            try:
+                about = f.stat()
+            except FileNotFoundError:
+                continue
+            if f.suffix.lower().startswith(".tif") and about.st_size >= size and (all_of_them or now - about.st_mtime > 0.3):
+                there.append((about.st_mtime, f))
+        for written, f in there:
+            done.add(f.name)
+            last = max(last or (0, None), (written, f))
+        for _, f in sorted(there)[:-4]:
+            f.unlink()
+
     with open(WORK / "said.txt", "w+") as said:
         began = time.time()
         program = subprocess.Popen(command, env=env, stdout=said, stderr=said)
-        count, since, own = 0, began, set()
+        count, since = 0, began
         while program.poll() is None:
             time.sleep(0.05)
-            now = time.time()
-            if now - since < 5:
-                continue
-            # Rarely: looking takes time, too.
-            own.update(started_by(program.pid))
-            there = len(list(out.iterdir()))
-            if there > count:
-                count, since = there, now
-            elif now - since > PATIENCE:
-                for pid in [program.pid, *own]:
+            look()
+            if len(done) > count:
+                count, since = len(done), time.time()
+            waited = time.time() - since
+            # What it started, before it is too late to ask; rarely, as looking takes time, too.
+            if waited > 5 and int(waited * 20) % 100 == 0:
+                own.update(started_by(program.pid))
+            if waited > PATIENCE:
+                for pid in [program.pid, *own, *started_by(program.pid)]:
                     try:
                         os.kill(pid, signal.SIGKILL)
                     except ProcessLookupError:
                         pass
                 program.wait()
                 raise SystemExit(f"{' '.join(command)}\nno frame for {PATIENCE} s, ended")
-            time.sleep(1)
+        look(True)
         said.seek(0)
         words = said.read()
-    files = [f for f in out.iterdir() if f.suffix.lower().startswith(".tif")]
-    if len(files) != frames:
-        raise SystemExit(f"{' '.join(command)}\n{len(files)} of {frames} files\n{words[-2000:]}")
-    return max(f.stat().st_mtime for f in files) - began, files
+    # (`bae render` ends with 2 when footage was missing or an effect left out.)
+    if len(done) != frames or program.returncode:
+        raise SystemExit(f"{' '.join(command)}\n{len(done)} of {frames} files, exit code {program.returncode}\n{words[-2000:]}")
+    return last[0] - began, last[1]
+
+
+def pixels(comp):
+    """The bytes of a frame of `comp`, uncompressed."""
+    _, width, height, _ = SCENES[comp]
+    return width * height * 4
 
 
 class AfterEffects:
@@ -202,7 +278,7 @@ class AfterEffects:
 
     def command(self, comp, first, last, out, templates):
         # Several frames at once, as After Effects does by itself.
-        return [str(self.program), "-project", str(WORK / "scenes.aep"), "-comp", comp, "-RStemplate", templates[0],
+        return [str(self.program), "-project", str(WORK / "fresh.aep"), "-comp", comp, "-RStemplate", templates[0],
                 "-OMtemplate", templates[1], "-output", str(out / "f_[####].tif"), "-s", str(first), "-e", str(last),
                 "-mfr", "ON", "100", "-close", "DO_NOT_SAVE_CHANGES"]
 
@@ -210,8 +286,9 @@ class AfterEffects:
         frames, problems = last - first + 1, []
         # Now and then aerender ends without a word and without a frame: it gets a second try, which is written down.
         for templates in [self.templates] * 2 if self.templates else zip(BEST_TEMPLATES, TIFF_TEMPLATES):
+            fresh_aep()
             try:
-                result = timed(self.command(comp, first, last, out, templates), out, frames)
+                result = timed(self.command(comp, first, last, out, templates), out, frames, pixels(comp))
                 self.templates = templates
                 return result
             except SystemExit as e:
@@ -227,7 +304,7 @@ class BaeExport:
     def render(self, comp, first, last, out):
         command = self.bae.render(WORK / "scenes.bae", comp, f"{first}-{last}", out / "f_####.tif", "--depth", "8",
                                   "--alpha", "premultiplied")
-        return timed(command, out, last - first + 1, self.bae.env())
+        return timed(command, out, last - first + 1, pixels(comp), self.bae.env())
 
 
 def difference(a, b):
@@ -243,21 +320,26 @@ def difference(a, b):
     return round(float(off.mean()), 3), round(float(off.max()), 1)
 
 
-def check(programs, scenes):
-    """One frame of each scene from After Effects next to the one of each BAE."""
+def check(programs, scenes, disk):
+    """One frame of each scene from After Effects next to the one of each BAE. After Effects' stay in the work folder."""
     found = {}
     for scene in scenes:
-        middle = SCENES[scene][3] // 2
-        pictures = []
-        for i, program in enumerate(programs):
-            _, files = program.render(scene, middle, middle, WORK / "check" / f"{scene}-{i}")
-            pictures.append(files[0])
-        found[scene] = {p.name: difference(pictures[0], f) for p, f in zip(programs[1:], pictures[1:])}
-        print(scene, "differs from After Effects (mean, most, of 255):", found[scene], flush=True)
+        middle, kept, off = SCENES[scene][3] // 2, WORK / "ae-frames" / f"{scene}.tif", {}
+        for program in programs:
+            frame = program.render(scene, middle, middle, disk / "check")[1]
+            if isinstance(program, AfterEffects):
+                kept.parent.mkdir(exist_ok=True)
+                shutil.copy(frame, kept)
+            elif kept.exists():
+                off[program.name] = dict(zip(("mean", "most"), difference(kept, frame)))
+        shutil.rmtree(disk / "check")
+        if off:
+            found[scene] = off
+            print(scene, "differs from After Effects (of 255):", off, flush=True)
     return found
 
 
-def export(programs, scenes, rounds):
+def export(programs, scenes, rounds, disk):
     results = {scene: {p.name: {"total_s": [], "one_frame_s": []} for p in programs} for scene in scenes}
     for scene in scenes:
         frames = SCENES[scene][3]
@@ -265,13 +347,16 @@ def export(programs, scenes, rounds):
             # Nobody is always first.
             for program in programs[turn % len(programs):] + programs[: turn % len(programs)]:
                 times = results[scene][program.name]
+                swapped = swapped_out()
                 with Gpu("aerendercore", "After Effects", "bae") as gpu:
-                    times["total_s"].append(round(program.render(scene, 0, frames - 1, WORK / "out")[0], 3))
-                    shutil.rmtree(WORK / "out")
+                    times["total_s"].append(round(program.render(scene, 0, frames - 1, disk / "out")[0], 3))
                 times.setdefault("gpu_s", []).append(gpu.seconds())
-                times["one_frame_s"].append(round(program.render(scene, 0, 0, WORK / "out")[0], 3))
-        shutil.rmtree(WORK / "out", ignore_errors=True)
+                times.setdefault("swapped_out_mb", []).append(swapped_out() - swapped)
+                times["one_frame_s"].append(round(program.render(scene, 0, 0, disk / "out")[0], 3))
+        shutil.rmtree(disk / "out", ignore_errors=True)
         for name, times in results[scene].items():
+            # (Two of three far apart: somebody else was busy.)
+            times["spread"] = round(max(times["total_s"]) / min(times["total_s"]) - 1, 2)
             total, one = (statistics.median(times[k]) for k in ("total_s", "one_frame_s"))
             times["median_total_s"], times["median_one_frame_s"] = total, one
             times["ms_per_frame"] = round(1000 * total / frames, 1)
@@ -334,6 +419,21 @@ def machine():
     return {"chip": platform.processor(), "cores": os.cpu_count(), "system": platform.platform()}
 
 
+def add_after_effects(result):
+    """After Effects' times from ae.json: they do not change from one BAE to the next."""
+    if not AE_RESULT.exists():
+        return
+    known = json.loads(AE_RESULT.read_text())
+    if known["machine"]["chip"] != result["machine"]["chip"]:
+        print(f"ae.json is of another machine ({known['machine']['chip']}): left out")
+        return
+    result["after_effects"] = {k: v for k, v in known.items() if k != "scenes"}
+    for name, scene in result["scenes"].items():
+        times = known["scenes"].get(name)
+        if times and times["frames"] == scene["frames"] and "export" in scene:
+            scene["export"] = {"ae": times, **scene["export"]}
+
+
 def gpu_setting(aep):
     """What File > Project Settings > Video Rendering and Effects is set to in the .aep."""
     known = {b"6ed1497e-17ad-4a5b-846f-52bb81e20104": "Mercury GPU Acceleration (Metal)",
@@ -346,7 +446,8 @@ def gpu_setting(aep):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--bae", action="append", required=True, metavar="NAME=PROGRAM", help="a BAE, more than once")
-    parser.add_argument("--ae", default=AE, help="After Effects' folder; '' leaves it out")
+    parser.add_argument("--with-ae", action="store_true", help="measure After Effects as well, once and for all: into ae.json")
+    parser.add_argument("--ae", default=AE, help="After Effects' folder")
     parser.add_argument("--only", action="append", choices=SCENES, help="these scenes only")
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--no-preview", action="store_true")
@@ -359,24 +460,30 @@ def main():
     # The oldest makes the project: every one can open it.
     prepare(baes[0])
     scenes = args.only or list(SCENES)
-    ae = [AfterEffects(args.ae)] if args.ae else []
-    programs = ae + [BaeExport(b) for b in baes]
+    ae, bae = AfterEffects(args.ae) if args.with_ae else None, [BaeExport(b) for b in baes]
     result = {
         "date": datetime.date.today().isoformat(),
         "machine": machine(),
-        "after_effects": {"version": ae[0].version(), "video_rendering_and_effects": gpu_setting(WORK / "scenes.aep"),
-                          "multi_frame_rendering": True} if ae else None,
         "bae": {b.name: b.version() for b in baes},
-        "output": "TIFF sequence, 8 bit, RGB with alpha, uncompressed",
+        "output": "TIFF sequence, 8 bit, RGB with alpha, uncompressed, into memory",
         "rounds": args.rounds,
         "scenes": {s: dict(zip(("what", "width", "height", "frames"), SCENES[s])) for s in scenes},
     }
-    if ae:
-        for scene, off in check(programs, scenes).items():
-            result["scenes"][scene]["difference_from_ae"] = {k: {"mean": m, "most": x} for k, (m, x) in off.items()}
-    if not args.check and not args.no_export:
-        for scene, times in export(programs, scenes, args.rounds).items():
-            result["scenes"][scene]["export"] = times
+    with MemoryDisk() as disk:
+        for scene, off in check(([ae] if ae else []) + bae, scenes, disk.at).items():
+            result["scenes"][scene]["difference_from_ae"] = off
+        if not args.check and not args.no_export:
+            measured = export(([ae] if ae else []) + bae, scenes, args.rounds, disk.at)
+            for scene, times in measured.items():
+                result["scenes"][scene]["export"] = times
+            if ae:
+                AE_RESULT.write_text(json.dumps({
+                    "date": result["date"], "machine": result["machine"], "after_effects": ae.version(),
+                    "video_rendering_and_effects": gpu_setting(WORK / "scenes.aep"), "multi_frame_rendering": True,
+                    "output": result["output"], "rounds": args.rounds, "starts_without_a_frame": ae.failed,
+                    "scenes": {s: {"frames": SCENES[s][3], **times.pop("ae")} for s, times in measured.items()},
+                }, indent=2, ensure_ascii=False) + "\n")
+    add_after_effects(result)
     if not args.check and not args.no_preview:
         for scene in scenes:
             plays = {b.name: [] for b in baes}
@@ -387,8 +494,6 @@ def main():
                 name: {"ms_per_frame": [ms for ms, _ in runs], "median_ms_per_frame": statistics.median(ms for ms, _ in runs),
                        "frames": [n for _, n in runs]} for name, runs in plays.items()}
             print(f"{scene:15} preview", {k: v["median_ms_per_frame"] for k, v in result["scenes"][scene]["preview"].items()}, flush=True)
-    if ae:
-        result["after_effects"]["starts_without_a_frame"] = ae[0].failed
     args.out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
     print(args.out)
 

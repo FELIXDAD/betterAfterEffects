@@ -1,12 +1,14 @@
 # 同样的场景，BAE 和 After Effects 各要多久
 
-一条命令：做素材和场景，和 AE 比一帧画面，再量渲染和预览，结果写成一个 JSON。
+一条命令：做素材和场景，量几个版本的 BAE 渲染和预览要多久，和存着的 AE 数字放在一起，写成一个 JSON。
 
 ```sh
 python3 tools/ae-compare/run.py --bae 0.2.2=/path/to/bae --bae 0.2.3=/path/to/bae --out result.json
 ```
 
-需要：macOS，装了 After Effects 2026，Python 3，`numpy` 和 `Pillow`（比画面用）。`bae` 是应用里的可执行文件（`BAE.app/Contents/MacOS/bae`）。`--only` 只跑某几个场景，`--rounds` 几遍（默认 3），`--check` 只比画面，`--no-preview`、`--no-export` 少量一半，`--ae ''` 不用 AE。
+需要：macOS，Python 3，`numpy` 和 `Pillow`（比画面用）。`bae` 是应用里的可执行文件（`BAE.app/Contents/MacOS/bae`）。`--only` 只跑某几个场景，`--rounds` 几遍（默认 3），`--check` 只比画面，`--no-preview`、`--no-export` 少量一半。
+
+**AE 只量一次**：它的数字不会随 BAE 的版本变，存在 `ae.json` 里（AE 版本、机器、日期都写着），平时直接用，不跑 AE。换了机器、AE 版本或场景才重新量：加 `--with-ae`，会覆盖 `ae.json`。机器型号不同时，`ae.json` 不会混进结果。和 AE 比画面用的那几帧留在 `/private/tmp/bae-compare/ae-frames`，那里没有就不比。
 
 量的时候别的程序都关掉。AE 的窗口不用开：脚本用的是 `aerender`。
 
@@ -32,15 +34,20 @@ python3 tools/ae-compare/run.py --bae 0.2.2=/path/to/bae --bae 0.2.3=/path/to/ba
 
 **渲染**：`aerender` 和 `bae render` 轮流渲同一个场景的全部帧，输出一样：TIFF 序列，8 位，带 Alpha（预乘），不压缩。每一轮换一个先跑的。
 
+两边的文件都写到内存盘（macOS 自带的 `hdiutil` 建，1.5 GB，量完弹出），这样量到的是渲染，不是硬盘。写完整的文件马上删掉，只留最后几个，所以不用放下全部帧。
+
 - `total_s`：从启动程序到最后一个文件写完，每一轮的秒数。（不算到程序结束：`aerender` 每秒才看一次 AE 有没有做完。）`median_total_s` 是中位数，`ms_per_frame` 是它除以帧数。
+- `spread`：最慢的一遍比最快的慢多少（0.1 就是一成）。
 - `one_frame_s`：同样的命令只渲第 1 帧要多久，也就是启动程序、打开工程再加一帧。
 - `ms_per_further_frame`：去掉上面这一段以后，每多一帧要多少毫秒。
 - `gpu_s`：这次渲染里程序用了多少秒显卡时间（macOS 的统计，每半秒读一次，短的渲染会少记）。AE 的不是 0，说明它在用显卡；工程里的设置写在 `after_effects.video_rendering_and_effects`。
+- `swapped_out_mb`：这次渲染时系统把多少内存换到了硬盘上。几百 MB 以上说明内存不够，这个数字不能用。
 - AE 开着多帧渲染，可以用全部处理器。
+- AE 会把渲过的帧存在磁盘上，下次同样的工程直接拿来用（`aerender` 也是，渲染设置里选“只读”也一样）。所以每渲一次都换一份新的 `.aep`：所有图层的不透明度和效果的参数各差百分之一左右，看不出来，但 AE 要从头渲。BAE 不存这种帧，用的是同一份工程。
 
 **预览**（只有 BAE）：用应用本身打开工程，从空的缓存开始播放一遍，看日志里第一帧到最后一帧画好的时间。`ms_per_frame` 是平均每帧。应用不会画得比屏幕刷新还快，所以 120 Hz 的屏幕上 8.3 毫秒就到头了，轻的场景都会停在这里。查看器按窗口大小显示，不一定是全分辨率。
 
-**画面**：`difference_from_ae` 是中间那一帧和 AE 的平均差和最大差，满分 255。平均超过 2 的场景不应该拿来比速度。
+**画面**：`difference_from_ae` 是中间那一帧和 AE 的平均差（`mean`）和最大差（`most`），满分 255。平均超过 2 的场景不应该拿来比速度。
 
 ## 改场景以后
 
