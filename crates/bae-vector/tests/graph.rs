@@ -193,7 +193,7 @@ fn masks_of_placed_shapes_keep_sharp_edges() {
     layer.transform = DAffine2::from_translation(glam::DVec2::new(60.25, 50.0));
     // The square's left part, x from -60 to 0.5 (layer pixels): an edge off
     // the layer's pixel grid, which a layer-space raster moved by a quarter
-    // pixel spreads over two pixels (159 and 32 instead of 191 and 0).
+    // pixel spreads over two pixels (instead of 207 and 0).
     let half = bae_model::BezierPath {
         vertices: vec![[-60.0, -60.0], [0.5, -60.0], [0.5, 60.0], [-60.0, 60.0]],
         in_tangents: vec![[0.0, 0.0]; 4],
@@ -220,8 +220,9 @@ fn masks_of_placed_shapes_keep_sharp_edges() {
     let image = renderer
         .read_rgba8(&frame, OutputAlpha::Premultiplied)
         .unwrap();
-    // Shape edge at 10.25, mask edge at 60.75.
-    for (x, alpha) in [(9, 0), (10, 191), (11, 255), (59, 255), (60, 191), (61, 0)] {
+    // Shape edge at 10.25, mask edge at 60.75: of a mask's 16 cells across a pixel the
+    // one its edge is on counts too, as in AE (13 of 16 are 207).
+    for (x, alpha) in [(9, 0), (10, 191), (11, 255), (59, 255), (60, 207), (61, 0)] {
         let got = image.pixel(x, 50)[3];
         assert!(got.abs_diff(alpha) <= 1, "pixel {x}: {got}, want {alpha}");
     }

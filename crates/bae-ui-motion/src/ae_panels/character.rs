@@ -69,6 +69,34 @@ pub fn installed_fonts_changed() {
     });
 }
 
+/// The font index, once it has the faces of all fonts, those of opened
+/// projects too: a package brings its own, and they are indexed when it opens.
+pub(crate) fn whole_catalog() -> Option<std::sync::Arc<font_menu::Catalog>> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    /// The project fonts an index was made for last.
+    static ASKED: AtomicUsize = AtomicUsize::new(0);
+    let catalog = font_menu::catalog().filter(|c| c.indexed())?;
+    if catalog.has_project_fonts() {
+        return Some(catalog);
+    }
+    let count = bae_text::project_font_count();
+    if ASKED.swap(count, Ordering::Relaxed) != count
+        && let Some(fonts) = FONTS.get()
+    {
+        // It goes on drawing the menu's sample pages.
+        let spawned = std::thread::Builder::new()
+            .name("bae-font-menu".into())
+            .spawn(move || {
+                bae_gpu::warm_up::lower_priority();
+                font_menu::index(fonts);
+            });
+        if let Err(error) = spawned {
+            tracing::warn!(%error, "could not index the project's fonts");
+        }
+    }
+    None
+}
+
 /// Use the warmed font collection for a pointer hit without waiting for a font scan.
 pub(crate) fn hit_layout(doc: &TextDocument) -> Option<bae_text::TextLayout> {
     // The viewer asks every frame (bounds, hit tests, the vertical preview):

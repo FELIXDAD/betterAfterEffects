@@ -358,7 +358,7 @@ pub(crate) fn handle(
             let masks = masks();
             let e = edits(stage, &masks, now, "path", |m| {
                 let layer = query::owning_layer(stage, m).unwrap_or_else(|| m.clone());
-                Value::Bezier(rect_path(layer_box(stage, comp, &layer, now)))
+                Value::Bezier(rect_path(layer_box(stage, comp, &layer, now)).into())
             });
             set_many(cx, e);
         }

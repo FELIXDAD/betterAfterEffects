@@ -61,6 +61,8 @@ struct Params {
     // Alpha lost for every pixel between one and its giver (`Givers` in blur.rs).
     giver_step: f32,
     args: array<vec4<f32>, 5>,
+    // How the step writes (`fx_stored`).
+    store: u32,
 }
 
 fn premultiplied(c: vec4<f32>, alpha: u32) -> vec4<f32> {
@@ -123,21 +125,10 @@ fn inside_weight(p: vec2<i32>, r: i32) -> f32 {
 }
 
 fn store_dst(p: vec2<i32>, c: vec4<f32>) {
-    // In linear light the kernel's negative lobe stops at black in 8 and 16
-    // bpc; in 32 bpc (`store_gamma` below 0) AE writes the negative numbers.
-    // Next to hard edges the lobe overshoots too: no colour above white there,
-    // and no alpha outside 0 to 1.
-    var v = c;
-    let limited = u.store_gamma > 0.0 && u.store_gamma != 1.0;
-    if (limited) {
-        v = vec4<f32>(max(c.rgb, vec3<f32>(0.0)), c.a);
-    }
-    v = regamma(v, abs(u.store_gamma));
-    if (limited) {
-        let a = saturate(v.a);
-        v = vec4<f32>(min(v.rgb, vec3<f32>(a)), a);
-    }
-    textureStore(dst, p - u.dst_origin, last(p, v));
+    // The Gaussian's negative lobe goes below black, and next to hard edges
+    // above white and full alpha: what 8 and 16 bpc cut off, AE keeps in 32.
+    let v = last(p, regamma(c, u.store_gamma));
+    textureStore(dst, p - u.dst_origin, fx_stored(v, u.store));
 }
 
 fn axis_step() -> vec2<i32> {

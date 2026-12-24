@@ -252,6 +252,8 @@ pub enum EffectImplementation {
 pub enum EffectFlag {
     /// Output pixel depends only on the same input pixel.
     PixelIndependent,
+    /// The alpha stays as it is, whatever the parameters.
+    KeepsAlpha,
     /// Result may exceed the input extent.
     ExpandsBuffer,
     /// Result may be smaller than the input.
@@ -841,7 +843,7 @@ pub struct PassDecl {
     /// `output` or a texture name.
     pub writes: String,
     /// The pass runs only while this expression is true: for passes that draw
-    /// the same output in different ways.
+    /// the same output in different ways, and those that prepare their textures.
     #[serde(default)]
     pub when: Option<String>,
     /// `var<workgroup>` is zero when a workgroup starts, as WGSL has it. A
@@ -849,6 +851,10 @@ pub struct PassDecl {
     /// shader compiler takes a minute to clear some thousand words.
     #[serde(default = "yes")]
     pub zero_workgroup_memory: bool,
+    /// The host may run it as a fragment shader, where that is faster and it
+    /// writes each invocation's own pixel. The last bits can differ.
+    #[serde(default = "yes")]
+    pub drawable: bool,
 }
 
 /// `[[effect.migration]]` (spec §6.5).
@@ -1606,9 +1612,13 @@ impl Validator {
                     if w != "output" && !names.contains(w) {
                         self.err(format!("pass {n} writes unknown target `{w}`"));
                     } else if w != "output" && pass.when.is_some() {
-                        self.err(format!(
-                            "pass {n}: only a pass that writes `output` may have `when`"
-                        ));
+                        let mut readers =
+                            e.passes.iter().filter(|p| p.reads.iter().any(|r| r == w));
+                        if readers.any(|reader| reader.when != pass.when) {
+                            self.err(format!(
+                                "pass {n}: the passes that read `{w}` need the same `when`"
+                            ));
+                        }
                     }
                     written.insert(w);
                 }

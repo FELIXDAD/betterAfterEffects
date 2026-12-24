@@ -99,7 +99,7 @@ pub(super) fn overrides(
         time: query::to_key_time(stage, &path, time),
         path,
         attr: "path".into(),
-        value: Value::Bezier(value),
+        value: Value::Bezier(value.into()),
     }));
     edits.retain(|e| stage.has_prim(&e.path));
     bae_motion::keys::specs_with_edits(stage, edits, auto_key)

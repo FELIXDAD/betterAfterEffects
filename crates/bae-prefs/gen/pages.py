@@ -87,6 +87,19 @@ BAE_GROUPS = {
                 "项目文件夹里每个协作者有自己的日志。别人的日志里已经有它的全部内容时才删；离开的人回来照样能接上。",
         },
     ),
+    # Plug-ins BAE draws itself where they are installed (bae-aex `DRAWN_BY_BAE`).
+    "previews": (
+        'Item::Group("Plug-ins", &['
+        'Item::P(b("previews.deep_glow_by_bae", "Draw Deep Glow with BAE\'s Algorithm (Faster)", true)), '
+        'Item::Info("For previews and exports. Effects that use Lens Iris, Lens Dirt, Clamp Chroma or a '
+        'mask layer are still drawn by the plug-in.", "")])',
+        {
+            "Plug-ins": "插件",
+            "Draw Deep Glow with BAE's Algorithm (Faster)": "Deep Glow 用 BAE 的算法（更快）",
+            "For previews and exports. Effects that use Lens Iris, Lens Dirt, Clamp Chroma or a mask layer are still drawn by the plug-in.":
+                "预览和导出都用它。用到 Lens Iris、Lens Dirt、Clamp Chroma 或遮罩图层的效果，仍由原插件绘制。",
+        },
+    ),
     "memory_cpu": (
         'Item::Group("GPU Memory", &['
         'Item::P(int("memory_cpu.max_gpu_memory_percent", "Maximum GPU Memory Usage:", 80, 20, 95)'

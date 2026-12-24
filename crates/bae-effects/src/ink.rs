@@ -7,7 +7,7 @@ use std::sync::Arc;
 use glam::DVec2;
 
 use bae_model::{EffectDef, PrimPath, Time};
-use bae_render::effect::{Colors, LayerDependency, MaskSelect, Transparency};
+use bae_render::effect::{Colors, LayerDependency, MaskSelect, Range, Transparency};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError};
 
 use crate::categories::distort;
@@ -264,24 +264,97 @@ const ALPHA_ONLY: &[&str] = &[
     "CS LineSweep",
 ];
 
-/// Effects that After Effects runs on the GPU without limiting what they make:
-/// in 8 and 16 bpc, values outside black and white pass from one of these to
-/// the next, and nowhere else (26.2.1, GPU acceleration on as it is by
-/// default; each effect between two Exposures, 153 effects).
-const KEEPS_RANGE: &[&str] = &[
-    "ADBE Drop Shadow",
-    "ADBE Exposure2",
-    "ADBE GROW BOUNDS",
-    "ADBE Linear Wipe",
-    "ADBE Minimax",
-    "ADBE Posterize",
-    "ADBE Roughen Edges",
-    "ADBE Set Channels",
-    "ADBE Set Matte3",
-    "ADBE Shift Channels",
-    "ADBE Tritone",
-    "ADBE Venetian Blinds",
+/// What passes between two effects in 8 and 16 bpc ([`Range`]), for those that
+/// After Effects 26.2.1 runs on the GPU (GPU acceleration on, as it is by
+/// default). All others read and write whole numbers from black to white.
+/// Measured with 218 effects: docs/effects/value-range.md.
+const RANGES: &[(Range, &[&str])] = &[
+    (
+        Range {
+            gpu: true,
+            takes: true,
+            gives: true,
+        },
+        &[
+            "ADBE Box Blur2",
+            "ADBE Cineon Converter2",
+            "ADBE Drop Shadow",
+            "ADBE Exposure2",
+            "ADBE Fill",
+            "ADBE GROW BOUNDS",
+            "ADBE Linear Wipe",
+            "ADBE Minimax",
+            "ADBE Noise2",
+            "ADBE OCIO Color Space Transform",
+            "ADBE OCIO Display Transform",
+            "ADBE OCIO FILE Transform",
+            "ADBE OCIO Look Transform",
+            "ADBE Posterize",
+            "ADBE Ramp",
+            "ADBE Roughen Edges",
+            "ADBE Set Channels",
+            "ADBE Set Matte3",
+            "ADBE Shift Channels",
+            "ADBE Tritone",
+            "ADBE Venetian Blinds",
+            "Mettle SkyBox Blur",
+            "Mettle SkyBox Chromatic Aberrat",
+            "Mettle SkyBox Color Gradients",
+            "Mettle SkyBox Converter",
+            "Mettle SkyBox Denoise",
+            "Mettle SkyBox Digital Glitch",
+            "Mettle SkyBox Fractal Noise",
+            "Mettle SkyBox Glow",
+            "Mettle SkyBox Project 2D",
+            "Mettle SkyBox Rotate Sphere",
+            "Mettle SkyBox Sharpen",
+            "Mettle SkyBox Viewer",
+        ],
+    ),
+    // Their result is cut off.
+    (
+        Range {
+            gpu: true,
+            takes: true,
+            gives: false,
+        },
+        &[
+            "ADBE Brightness & Contrast 2",
+            "ADBE Easy Levels2",
+            "ADBE Fractal Noise",
+            "ADBE Gaussian Blur 2",
+            "ADBE HUE SATURATION",
+            "ADBE Invert",
+            "ADBE Lumetri",
+            "ADBE Motion Blur",
+            "ADBE Pro Levels2",
+            "ADBE Sharpen",
+        ],
+    ),
+    // So is what they read, but nothing is rounded.
+    (
+        Range {
+            gpu: true,
+            takes: false,
+            gives: false,
+        },
+        &[
+            "ADBE Change Color",
+            "ADBE Channel Combiner",
+            "ADBE Color Balance (HLS)",
+            "ADBE DigitalVideoLimiter",
+            "ADBE Find Edges",
+            "ADBE Geometry2",
+            "ADBE Glo2",
+            "ADBE Offset",
+        ],
+    ),
 ];
+
+fn range(name: &str) -> Range {
+    let of = RANGES.iter().find(|(_, names)| names.contains(&name));
+    of.map(|(range, _)| *range).unwrap_or_default()
+}
 
 /// Those whose controls tell what they do to alpha and colours.
 const BY_CONTROLS: &[&str] = &[
@@ -332,9 +405,141 @@ fn transparency(def: &EffectDef, params: &EffectParams<'_>) -> Transparency {
     }
 }
 
-/// `effect` with what the lists above say of it, where they do.
-pub(crate) fn told(effect: Arc<dyn Effect>) -> Arc<dyn Effect> {
+/// Effects that do not draw a part of their picture exactly as that part of the whole:
+/// they go through half-size copies, add up along rows, scatter things, or need what only a
+/// frame has (`tests/ink.rs` has the others draw both and compares every bit).
+const NOT_IN_PARTS: &[&str] = &[
+    "ADBE Basic Text2",
+    "ADBE Bilateral",
+    "ADBE Block Dissolve",
+    "ADBE Box Blur",
+    "ADBE Box Blur2",
+    "ADBE Drop Shadow",
+    "ADBE Echo",
+    "ADBE Fast Blur",
+    "ADBE Geometry2",
+    "ADBE IRIS_WIPE",
+    "ADBE KeyCleaner",
+    "ADBE Linear Wipe",
+    "ADBE Matte Choker",
+    "ADBE Motion Blur",
+    "ADBE OFMotionBlur",
+    "ADBE PSL Drop Shadow",
+    "ADBE PSL Inner Shadow",
+    "ADBE Path Text",
+    "ADBE Playgnd",
+    "ADBE ProfileToProfile",
+    "ADBE Radial Wipe",
+    "ADBE RefineMatte",
+    "ADBE RefineMatte2",
+    "ADBE RefineRBMatte",
+    "ADBE Smart Blur",
+    "ADBE Three-Way Color Corrector",
+    "ADBE Tile",
+    "ADBE Time Displacement",
+    "ADBE Timewarp",
+    "ADBE Venetian Blinds",
+    "APC Foam",
+    "APC Radio Waves",
+    "APC Shatter",
+    "CC Ball Action",
+    "CC Bubbles",
+    "CC Drizzle",
+    "CC Glass",
+    "CC Glue Gun",
+    "CC Grid Wipe",
+    "CC Hair",
+    "CC Light Burst 2.5",
+    "CC Mr. Mercury",
+    "CC Overbrights",
+    "CC PS Classic",
+    "CC PS LE Classic",
+    "CC Particle Systems II",
+    "CC Particle World",
+    "CC Radial Blur",
+    "CC Rain",
+    "CC Ripple Pulse",
+    "CC Simple Wire Removal",
+    "CC Snow",
+    "CC Star Burst",
+    "CC Vector Blur",
+    "CC WarpoMatic",
+    "CS CrossBlur",
+    "CS LineSweep",
+    "CSRainfall",
+    "CSSnowfall",
+    "Keylight 906",
+    "Mettle SkyBox Blur",
+    "Mettle SkyBox Glow",
+    "VISINF Grain Implant",
+    "VISINF Grain Removal",
+];
+
+/// Effects that blur, move and mix: what differs by a hair before them differs by no more
+/// after ([`Effect::is_gentle`]). Not what draws a line somewhere (thresholds, keys,
+/// contours), makes differences greater (levels, exposure, glows, sharpening), measures the
+/// picture or moves pixels by another's values.
+const GENTLE: &[&str] = &[
+    "ADBE Box Blur2",
+    "ADBE Channel Blur",
+    "ADBE Corner Pin",
+    "ADBE Drop Shadow",
+    "ADBE Fill",
+    "ADBE Gaussian Blur 2",
+    "ADBE Geometry2",
+    "ADBE Invert",
+    "ADBE Mirror",
+    "ADBE Motion Blur",
+    "ADBE Noise2",
+    "ADBE Offset",
+    "ADBE PhotoFilterPS",
+    "ADBE Radial Blur",
+    "ADBE Ramp",
+    "ADBE Tint",
+    "CC Composite",
+];
+
+/// Effects that draw beyond the box of a layer's masks
+/// ([`Effect::draws_beyond_masks`]): in AE 26.2.1 each made the same picture of a masked
+/// layer as of a comp with that layer in it. (Others need not: CC Kaleida, CC HexTile, CC
+/// Light Rays, CC Griddler, CC Star Burst and Fractal stay within it, as they do here.)
+const BEYOND_MASKS: &[&str] = &[
+    "ADBE Brush Strokes",
+    "ADBE Camera Lens Blur",
+    "ADBE Checkerboard",
+    "ADBE Circle",
+    "ADBE Eyedropper Fill",
+    "ADBE Grid",
+    "ADBE KeyCleaner",
+    "ADBE Lightning",
+    "ADBE Lightning 2",
+    "ADBE Magnify",
+    "ADBE Mosaic",
+    "ADBE Radial Blur",
+    "ADBE Radial Shadow",
+    "ADBE Solid Composite",
+    "ADBE Turbulent Displace",
+    "CC Bend It",
+    "CC Cylinder",
+    "CC Light Burst 2.5",
+    "CC PS Classic",
+    "CC PS LE Classic",
+    "CC Particle World",
+    "CC Power Pin",
+    "CC Radial Fast Blur",
+    "CC Rain",
+    "CC Scatterize",
+    "CC Snow",
+    "CC Split",
+    "CC Split 2",
+    "CC Vector Blur",
+];
+
+/// `effect` with what the lists above say of it, where they do. `draws_for`: the
+/// one of AE's obsolete effects it draws for, none of which runs on the GPU.
+pub(crate) fn told(effect: Arc<dyn Effect>, draws_for: Option<&str>) -> Arc<dyn Effect> {
     let name = effect.def().match_name.as_str();
+    let obsolete = draws_for.is_some();
     let ink = FROM_INK.contains(&name);
     let colors = match name {
         _ if ALPHA_ONLY.contains(&name) => Some(Colors::Kept),
@@ -342,21 +547,43 @@ pub(crate) fn told(effect: Arc<dyn Effect>) -> Arc<dyn Effect> {
         _ if BY_CONTROLS.contains(&name) => None,
         _ => Some(Colors::Lost),
     };
-    let range = KEEPS_RANGE.contains(&name);
-    if !ink && !range && colors == Some(Colors::Lost) {
+    let range = if obsolete {
+        Range::default()
+    } else {
+        range(name)
+    };
+    let parts = !obsolete && !NOT_IN_PARTS.contains(&name);
+    let gentle = GENTLE.contains(&name);
+    let beyond = BEYOND_MASKS.contains(&draws_for.unwrap_or(name));
+    let nothing = range == Range::default() && colors == Some(Colors::Lost);
+    if !ink && !parts && !gentle && !beyond && nothing {
         return effect;
     }
-    Arc::new(Told(effect, ink, colors, range))
+    Arc::new(Told(effect, ink, colors, range, parts, gentle, beyond))
 }
 
 /// An effect, whether it is one of [`FROM_INK`], what it does to the colours
-/// under transparent pixels (`None`: its controls tell), and whether it is one
-/// of [`KEEPS_RANGE`].
-struct Told(Arc<dyn Effect>, bool, Option<Colors>, bool);
+/// under transparent pixels (`None`: its controls tell), what [`RANGES`]
+/// says, whether it is none of [`NOT_IN_PARTS`], one of [`GENTLE`], and one of
+/// [`BEYOND_MASKS`].
+#[rustfmt::skip]
+struct Told(Arc<dyn Effect>, bool, Option<Colors>, Range, bool, bool, bool);
 
 impl Effect for Told {
-    fn keeps_range(&self) -> bool {
+    fn range(&self) -> Range {
         self.3
+    }
+
+    fn same_in_parts(&self) -> bool {
+        self.4
+    }
+
+    fn is_gentle(&self) -> bool {
+        self.5
+    }
+
+    fn draws_beyond_masks(&self) -> bool {
+        self.6
     }
 
     fn ink_output(&self, params: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
@@ -398,6 +625,18 @@ impl Effect for Told {
 
     fn resolve_alias(&self, instance: &RenderEffect) -> Option<(Arc<dyn Effect>, RenderEffect)> {
         self.0.resolve_alias(instance)
+    }
+
+    fn resolve_alias_by_keys(
+        &self,
+        instance: &RenderEffect,
+        keys: &mut dyn FnMut(&[u32]) -> Vec<bae_render::effect::ParameterKeys>,
+    ) -> Option<(Arc<dyn Effect>, RenderEffect)> {
+        self.0.resolve_alias_by_keys(instance, keys)
+    }
+
+    fn variant(&self) -> u64 {
+        self.0.variant()
     }
 
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
@@ -453,6 +692,10 @@ impl Effect for Told {
         self.0.layer_dependencies(params)
     }
 
+    fn layers_at_once(&self, params: &EffectParams<'_>) -> Option<usize> {
+        self.0.layers_at_once(params)
+    }
+
     fn accepts_aligned_layer_roi(&self) -> bool {
         self.0.accepts_aligned_layer_roi()
     }
@@ -463,6 +706,10 @@ impl Effect for Told {
 
     fn path_dependencies(&self, params: &EffectParams<'_>) -> Option<MaskSelect> {
         self.0.path_dependencies(params)
+    }
+
+    fn keeps_opaque(&self, instance: &RenderEffect) -> bool {
+        self.0.keeps_opaque(instance)
     }
 
     fn premultiplies_input(&self, params: &EffectParams<'_>, input: &GpuImage) -> bool {
@@ -498,8 +745,8 @@ impl Effect for Told {
     ) -> Result<GpuImage, RenderError> {
         let out = self.0.render(ctx, params, input, output_roi)?;
         // Settings that change nothing hand the input on as it is.
-        if params.open_input && !params.float && out.texture == input.texture {
-            return crate::common::in_range(ctx, &out);
+        if out.texture == input.texture && !params.input.is(params.store()) {
+            return crate::common::stored(ctx, &out, params.store());
         }
         Ok(out)
     }

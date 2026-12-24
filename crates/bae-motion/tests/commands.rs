@@ -2292,6 +2292,72 @@ fn update_markers_from_source_replaces_layer_markers() {
     );
 }
 
+/// As AE 26.2.1: a layer goes no further than a source that ends, at either end
+/// and at any speed; with Time Remap, or of a picture that does not, it does.
+#[test]
+fn in_and_out_points_stop_at_the_source() {
+    let mut fx = Fx::new();
+    let main = fx.comp();
+    let inner = fx.comp();
+    let layer = fx.layer(&main, "pre_comp", json!({"source": inner}));
+    let times = |fx: &Fx, layer: &PrimPath| {
+        let t = query::layer_timing(&fx.stage, layer);
+        (t.in_point.0 / SEC, t.out_point.0 / SEC)
+    };
+    let trim = |fx: &mut Fx, layer: &PrimPath, a: Option<i64>, b: Option<i64>| {
+        fx.run(
+            "layer.trim",
+            json!({"layers": [layer], "in_point": a.map(|a| a * SEC), "out_point": b.map(|b| b * SEC)}),
+        );
+        times(fx, layer)
+    };
+    assert_eq!(trim(&mut fx, &layer, None, Some(25)), (0, 10));
+    assert_eq!(trim(&mut fx, &layer, Some(-4), Some(6)), (0, 6));
+    fx.run("layer.shift_time", json!({"layers": [layer], "delta": SEC}));
+    assert_eq!(trim(&mut fx, &layer, Some(-4), Some(25)), (1, 11));
+    let set = |fx: &mut Fx, layer: &PrimPath, attr: &str, value: Value| {
+        fx.run(
+            "attr.set",
+            json!({"path": layer, "attr": attr, "value": value}),
+        );
+    };
+    set(&mut fx, &layer, "stretch", Value::Float(200.0));
+    assert_eq!(trim(&mut fx, &layer, None, Some(99)), (1, 21));
+    // What an older project has past it stays, until that end is set.
+    set(&mut fx, &layer, "out_point", Value::Time(Time(40 * SEC)));
+    assert_eq!(trim(&mut fx, &layer, Some(3), None), (3, 40));
+    assert_eq!(trim(&mut fx, &layer, None, Some(35)), (3, 21));
+    fx.run(
+        "layer.time_remap",
+        json!({"layers": [layer], "enabled": true}),
+    );
+    assert_eq!(trim(&mut fx, &layer, Some(-2), Some(50)), (-2, 50));
+
+    let solid = fx.layer(&main, "solid", json!({}));
+    assert_eq!(trim(&mut fx, &solid, Some(-3), Some(30)), (-3, 30));
+    // A still picture, with the length new layers of it get; and a movie.
+    for (rate, ends) in [(None, (-1, 30)), (Some(FrameRate::FPS_24), (0, 2))] {
+        let file = std::env::temp_dir().join(format!("bae-ends-{}.png", std::process::id()));
+        std::fs::write(&file, b"x").unwrap();
+        let mut attrs = json!({
+            "has_audio": {"type": "bool", "value": false},
+            "duration": {"type": "time", "value": 2 * SEC},
+        });
+        if let Some(rate) = rate {
+            attrs["frame_rate"] = json!(Value::FrameRate(rate));
+        }
+        let made = fx.run(
+            "item.import",
+            json!({"files": [{"path": file, "attrs": attrs}]}),
+        );
+        let item = p(made["items"][0].as_str().unwrap());
+        let layer = fx.layer(&main, "footage", json!({"source": item}));
+        assert_eq!(times(&fx, &layer), (0, 2));
+        assert_eq!(trim(&mut fx, &layer, Some(-1), Some(30)), ends);
+        let _ = std::fs::remove_file(file);
+    }
+}
+
 #[test]
 fn slip_edit_moves_the_source_inside_fixed_in_and_out_points() {
     let mut fx = Fx::new();
@@ -3756,7 +3822,7 @@ fn preset_contents_paste_into_each_layer_and_references_follow() {
     };
     spec.attrs.insert(
         "path".into(),
-        bae_model::AttrSpec::with_value(Value::Bezier(square)),
+        bae_model::AttrSpec::with_value(Value::Bezier(square.into())),
     );
     let mask = PrimTree {
         name: "Circle".into(),

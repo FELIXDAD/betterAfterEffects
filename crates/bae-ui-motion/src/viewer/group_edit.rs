@@ -368,10 +368,10 @@ impl GroupDrag {
             }
             let mut item = items[i].clone();
             let (p, s, r) = d.now;
-            let attrs = std::sync::Arc::make_mut(&mut item.attrs);
-            attrs.insert("transform:position".into(), Value::Vec2(p.to_array()));
-            attrs.insert("transform:scale".into(), Value::Vec2(s.to_array()));
-            attrs.insert("transform:rotation".into(), Value::Float(r));
+            let attrs = &mut item.attrs;
+            attrs.insert("transform:position", Value::Vec2(p.to_array()));
+            attrs.insert("transform:scale", Value::Vec2(s.to_array()));
+            attrs.insert("transform:rotation", Value::Float(r));
             if copy {
                 let mut all = items.to_vec();
                 all.insert(i, item);

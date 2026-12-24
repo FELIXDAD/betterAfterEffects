@@ -3,7 +3,7 @@ use crate::{
     Builtin, EffectTarget, TargetEffect,
     effects::{
         image_grid,
-        sampled::Shader,
+        sampled::{STORE, Shader},
         temporal::{before_effect, flow},
     },
     gpu,
@@ -126,6 +126,7 @@ impl TargetEffect for Rolling {
                         neighbor(p).1,
                     ],
                 );
+                w.u32(STORE, p.store() as u32);
             },
         )
     }

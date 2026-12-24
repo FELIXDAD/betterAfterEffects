@@ -4,6 +4,8 @@
 
 pub mod blur;
 pub(crate) mod cc_map;
+pub(crate) mod comp_view;
+pub mod deep_glow;
 pub(crate) mod image_grid;
 pub(crate) mod layer_input;
 pub(crate) mod lut;

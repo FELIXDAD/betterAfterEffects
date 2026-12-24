@@ -71,8 +71,12 @@ const LAYER: LayerInfo = LayerInfo {
     in_point: 0.0,
     out_point: 10.0,
     stretch: 1.0,
+    draft: false,
+    pixel_aspect: 1.0,
+    duration: 10.0,
     adjustment: false,
     three_d: false,
+    solid: false,
     bounds: [0.0, 0.0, 64.0, 64.0],
     comp_background: [0.0, 0.0, 0.0],
     to_world: Some(IDENTITY),
@@ -85,6 +89,7 @@ const WHEN: When = When {
     scale: 1.0,
     layer: LAYER,
     linear: false,
+    asked: None,
 };
 
 #[test]
@@ -156,6 +161,7 @@ fn simplest_renders_in_the_runner_process() {
             scale: 1.0,
             origin: [0, 0],
             output: Rect::sized(4, 2),
+            asked: None,
             layer: LAYER,
             linear: false,
         };

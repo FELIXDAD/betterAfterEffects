@@ -415,6 +415,7 @@ fn group(comp: &mut RenderComp, i: usize) -> RenderComp {
         lights,
         motion_blur,
         working_space: comp.working_space.clone(),
+        software: comp.software,
         placed: true,
         merged: Vec::new(),
     }

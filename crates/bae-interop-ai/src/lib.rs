@@ -20,32 +20,48 @@
 //! reader (`pdf/`, no external PDF library). The bridge JSON written by
 //! `bridges/ai/bae-ai-export.jsx` in Illustrator (layer, group and artboard
 //! names, locks, symbols: what the PDF does not carry) is read by
-//! [`read_bridge`] (`bridge.rs`). Exports (PDF, SVG, the Illustrator rebuild
-//! script) and clipboard paste come after the importers.
+//! [`read_bridge`] (`bridge.rs`). What Illustrator copied is read by
+//! [`read_clipboard`] and pasted as layers ([`artwork_layers`]). Exports (PDF, SVG,
+//! the Illustrator rebuild script) come later.
 //!
 //! No GPU, window or platform dependencies.
 
 mod batch;
 mod bridge;
+mod clip;
 mod command;
 mod doc;
 mod error;
 mod import;
+mod inks;
+mod native;
+mod paste;
 mod pdf;
 #[cfg(feature = "render")]
 pub mod render;
+mod unlike;
 
 use std::path::Path;
 
 pub use batch::{BatchStep, CommandBatch};
 pub use bridge::{BRIDGE_FORMAT, BridgeOptions, read_bridge, read_bridge_with};
 pub use command::{ImportAi, ImportAiParams, register_commands};
-pub use doc::{AiDocument, AiGroup, AiItem, AiLayer, AiPath, AiText, Artboard, SourceFormat};
+pub use doc::{
+    AiDocument, AiGroup, AiImage, AiItem, AiLayer, AiPath, AiText, AiTextPath, AiTile, Artboard,
+    SourceFormat,
+};
 pub use error::Error;
 pub use import::{
     ARTBOARDS_FOLDER, ATTR_ARTBOARD, COMPS_FOLDER, ImportOptions, ImportPlan, ImportReport,
     TextMode, ae_gradient_colors, blend_token, plan_import, write_vector_contents,
 };
+pub use native::Board;
+
+pub use paste::{
+    Artwork, Copied, Fit, LAYERS_OF_ARTWORK, NestedComp, Pictures, Piece, Placing, artwork_layers,
+    read_clipboard, read_native,
+};
+pub use unlike::{Difference, Unlike};
 
 /// What a file looks like, from its first bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

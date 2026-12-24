@@ -1,7 +1,10 @@
 use super::Kind;
 use crate::{
     EffectTarget,
-    effects::{layer_input, sampled::Shader},
+    effects::{
+        layer_input,
+        sampled::{STORE, Shader},
+    },
     gpu,
     params::Params,
 };
@@ -70,7 +73,7 @@ pub(super) fn render(
     };
     if kind == Kind::Wave {
         let ground = map(36, false);
-        return WAVE.dispatch(target, v, roi, input, [ground.as_ref()], [0, 0]);
+        return WAVE.dispatch_last(target, v, roi, input, [ground.as_ref()], [0, 0]);
     }
     let bottom = map(2, true);
     let surface = map(10, false);
@@ -92,6 +95,7 @@ pub(super) fn render(
         [bottom.as_ref(), surface.as_ref(), sky.as_ref()],
         [0, 0],
         |u, header| {
+            u.u32(STORE, v.p.store() as u32);
             let Some((scene, light)) = light else {
                 return;
             };

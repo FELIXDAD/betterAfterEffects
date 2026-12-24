@@ -393,11 +393,11 @@ fn another(v: &Value, options: &[&str], rng: &mut Rng) -> Option<Value> {
             Value::Color([c[0], c[1], c[2], 1.0])
         }
         Value::Bezier(p) => {
-            let mut p = p.clone();
+            let mut p = bae_model::BezierPath::clone(p);
             for v in &mut p.vertices {
                 *v = v.map(|x| near(x, rng));
             }
-            Value::Bezier(p)
+            Value::Bezier(p.into())
         }
         Value::Enum(_) => Value::Enum(rng.of(options)?.to_owned()),
         Value::Time(t) => Value::Time(Time::from_seconds(

@@ -8,11 +8,13 @@ pub(super) const SAMPLE: Pass = Pass {
     label: "bae.effects.eyedropper.sample",
     shader: bae_gpu::wgsl!("eyedropper_sample.wgsl"),
     bytes: 112,
+    filtered: false,
 };
 pub(super) const FILL: Pass = Pass {
     label: "bae.effects.eyedropper.fill",
     shader: bae_gpu::wgsl!("eyedropper_fill.wgsl"),
     bytes: 96,
+    filtered: false,
 };
 
 impl Effect for EyedropperFill {
@@ -86,7 +88,7 @@ impl TargetEffect for EyedropperFill {
         u.f32(80, v.f(5) as f32)
             .u32(84, u32::from(v.b(4)))
             .u32(88, v.popup(3) as u32)
-            .u32(92, u32::from(p.float));
+            .u32(92, p.store() as u32);
         FILL.encode(target, p, [input, &mean], roi, u)
     }
 }

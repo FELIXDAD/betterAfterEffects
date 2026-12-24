@@ -395,6 +395,21 @@
     for (var k in this._v) o[k] = this[k];
     return o;
   };
+  // For the ranges of a text (text_ranges.js): what checks a value, and the
+  // text as it stands, everything written so far in it.
+  __lib.text = {
+    fields: Object.assign({}, CHARACTER_FIELDS, PARAGRAPH_FIELDS),
+    become: function (doc, v) {
+      doc._doc = v._doc;
+      delete v._doc;
+      doc._v = v;
+      doc._set = {};
+    },
+    now: function (doc) {
+      if (Object.keys(doc._set).length) __lib.text.become(doc, H("textWrite", toHost(doc)));
+      return doc._doc;
+    },
+  };
   // A mask path's feather points, a list for each of what they have.
   var FEATHER = ["featherSegLocs", "featherRelSegLocs", "featherRadii", "featherInterps", "featherTensions",
     "featherTypes", "featherRelCornerAngles"];
@@ -442,9 +457,8 @@
     if (v && Array.isArray(v.vertices)) return Object.assign(new Shape(), v);
     if (v && typeof v === "object" && !Array.isArray(v) && typeof v.text === "string") {
       var d = new TextDocument();
-      d._doc = v._doc;
-      delete v._doc;
-      d._v = v;
+      __lib.text.become(d, v);
+      hide(d, "_read", d._doc);
       return d;
     }
     return v;
@@ -906,8 +920,8 @@
           },
           addNull: function (d) { return add({ kind: "null", duration: d }); },
           addShape: function () { return add({ kind: "shape" }); },
-          addCamera: function (name) { return add({ kind: "camera", name: name }); },
-          addLight: function (name, center) { return add({ kind: "light", name: name, position: center }); },
+          addCamera: function (name, center) { return add({ kind: "camera", name: name, center: center }); },
+          addLight: function (name, center) { return add({ kind: "light", name: name, center: center }); },
           add: function (item, d) {
             var type = (reads().itemRows.get(item._p) || itemInfo(item._p)).type;
             return add({ kind: type === "comp" ? "pre_comp" : "footage", source: item._p, duration: d });
@@ -1038,15 +1052,33 @@
     get enabled() { return true; },
     get value() { return fromHost(H("sample", { path: this._p, attr: this._a })); },
     valueAtTime: function (t, preExpression) { return fromHost(H("sample", { path: this._p, attr: this._a, time: t, preExpression: !!preExpression })); },
-    setValue: function (v) { H("set", { path: this._p, attr: this._a, value: toHost(v) }); },
-    setValueAtTime: function (t, v) {
+    setValue: function (v) { this._write(g.__within(this, "setValue", 1, v)); },
+    _write: function (v) { H("set", { path: this._p, attr: this._a, value: toHost(v) }); },
+    _writeAt: function (t, v) {
       H("set", { path: this._p, attr: this._a, value: toHost(v), time: t, key: true });
     },
-    setValuesAtTimes: function (times, values) {
-      if (times.length !== values.length) throw new RangeError("expected one value per time");
-      for (var i = 0; i < times.length; i++) this.setValueAtTime(times[i], values[i]);
+    setValueAtTime: function (t, v) {
+      try { v = g.__within(this, "setValueAtTime", 2, v); }
+      catch (e) {
+        // AE has set the key before it looks at the value: it stays, with
+        // the value there was.
+        this.addKey(t);
+        throw e;
+      }
+      this._writeAt(t, v);
     },
-    setValueAtKey: function (i, v) { this.setValueAtTime(this.keyTime(i), v); },
+    // One after the other, up to one that is refused (AE).
+    setValuesAtTimes: function (times, values) {
+      if (times.length !== values.length)
+        g.__refuse("setValuesAtTimes", 2, "Value array does not have " + times.length + " elements.");
+      for (var i = 0; i < times.length; i++)
+        this._writeAt(times[i], g.__within(this, "setValuesAtTimes", 2, values[i]));
+    },
+    setValueAtKey: function (i, v) {
+      var count = this.numKeys;
+      if (!(i >= 1 && i <= count)) g.__refuse("setValueAtKey", 1, "Value " + i + " out of range 1 to " + count + ".");
+      this._writeAt(this.keyTime(i), g.__within(this, "setValueAtKey", 2, v));
+    },
     get numKeys() { return keyTimes(this).length; },
     get isTimeVarying() { return keyTimes(this).length > 0 || this.expressionEnabled; },
     keyTime: function (i) {
@@ -1431,8 +1463,66 @@
     return g0;
   }
 
+  // AE keeps a camera's or light's point of interest where others have the anchor point.
+  var AIMED_TRANSFORM = [
+    ["Point of Interest", "ADBE Anchor Point", "transform:point_of_interest", "pointOfInterest", ["anchor point", "adbe point of interest"]],
+  ].concat(TRANSFORM.slice(1, -1));
+
   function transformGroup(layer) {
-    return namedProperties(layer, "Transform", "ADBE Transform Group", TRANSFORM);
+    var aimed = layer instanceof CameraLayer || layer instanceof LightLayer;
+    return namedProperties(layer, "Transform", "ADBE Transform Group", aimed ? AIMED_TRANSFORM : TRANSFORM);
+  }
+
+  var CAMERA_OPTIONS = [
+    ["Zoom", "ADBE Camera Zoom", "camera:zoom", "zoom"],
+    ["Depth of Field", "ADBE Camera Depth of Field", "camera:depth_of_field", "depthOfField"],
+    ["Focus Distance", "ADBE Camera Focus Distance", "camera:focus_distance", "focusDistance"],
+    ["Aperture", "ADBE Camera Aperture", "camera:aperture", "aperture"],
+    ["Blur Level", "ADBE Camera Blur Level", "camera:blur_level", "blurLevel"],
+    ["Iris Shape", "ADBE Iris Shape", "camera:iris_shape", "irisShape"],
+    ["Iris Rotation", "ADBE Iris Rotation", "camera:iris_rotation", "irisRotation"],
+    ["Iris Roundness", "ADBE Iris Roundness", "camera:iris_roundness", "irisRoundness"],
+    ["Iris Aspect Ratio", "ADBE Iris Aspect Ratio", "camera:iris_aspect_ratio", "irisAspectRatio"],
+    ["Iris Diffraction Fringe", "ADBE Iris Diffraction Fringe", "camera:iris_diffraction_fringe", "irisDiffractionFringe"],
+    ["Highlight Gain", "ADBE Iris Highlight Gain", "camera:highlight_gain", "highlightGain"],
+    ["Highlight Threshold", "ADBE Iris Highlight Threshold", "camera:highlight_threshold", "highlightThreshold"],
+    // (Spelt so in AE.)
+    ["Highlight Saturation", "ADBE Iris Hightlight Saturation", "camera:highlight_saturation", "highlightSaturation"],
+  ];
+
+  function cameraGroup(layer) {
+    return namedProperties(layer, "Camera Options", "ADBE Camera Options Group", CAMERA_OPTIONS);
+  }
+
+  var MATERIAL_OPTIONS = [
+    ["Casts Shadows", "ADBE Casts Shadows", "material:casts_shadows", "castsShadows"],
+    ["Light Transmission", "ADBE Light Transmission", "material:light_transmission", "lightTransmission"],
+    ["Accepts Shadows", "ADBE Accepts Shadows", "material:accepts_shadows", "acceptsShadows"],
+    ["Accepts Lights", "ADBE Accepts Lights", "material:accepts_lights", "acceptsLights"],
+    ["Shadow Color", "ADBE Shadow Color", "material:shadow_color", "shadowColor"],
+    ["Appears in Reflections", "ADBE Appears in Reflections", "material:appears_in_reflections", "appearsInReflections"],
+    ["Ambient", "ADBE Ambient Coefficient", "material:ambient", "ambient"],
+    ["Diffuse", "ADBE Diffuse Coefficient", "material:diffuse", "diffuse"],
+    ["Specular Intensity", "ADBE Specular Coefficient", "material:specular_intensity", "specularIntensity"],
+    ["Specular Shininess", "ADBE Shininess Coefficient", "material:specular_shininess", "specularShininess"],
+    ["Metal", "ADBE Metal Coefficient", "material:metal", "metal"],
+    ["Reflection Intensity", "ADBE Reflection Coefficient", "material:reflection_intensity", "reflectionIntensity"],
+    ["Reflection Sharpness", "ADBE Glossiness Coefficient", "material:reflection_sharpness", "reflectionSharpness"],
+    ["Reflection Rolloff", "ADBE Fresnel Coefficient", "material:reflection_rolloff", "reflectionRolloff"],
+    ["Transparency", "ADBE Transparency Coefficient", "material:transparency", "transparency"],
+    ["Transparency Rolloff", "ADBE Transp Rolloff", "material:transparency_rolloff", "transparencyRolloff"],
+    ["Index of Refraction", "ADBE Index of Refraction", "material:index_of_refraction", "indexOfRefraction"],
+  ];
+
+  function materialGroup(layer) {
+    return namedProperties(layer, "Material Options", "ADBE Material Options Group", MATERIAL_OPTIONS);
+  }
+
+  // Of layers with sound.
+  function audioGroup(layer) {
+    return namedProperties(layer, "Audio", "ADBE Audio Group", [
+      ["Audio Levels", "ADBE Audio Levels", "audio:levels", "audioLevels"],
+    ]);
   }
 
   var effectGroup = function (layer, e, parent) {
@@ -1440,6 +1530,9 @@
       return effectInfo(e.path).params.map(function (p) {
         var made = new Property(e.path, p.attr, p.name, p.matchName, eg);
         hide(made, "_range", p.range);
+        // A Dropdown Menu Control's own items count.
+        if (e.matchName === "ADBE Dropdown Control" && p.attr === "param:0001")
+          Object.defineProperty(made, "_range", { get: function () { return Object.assign({}, p.range, { max: made.propertyParameters.length }); } });
         hide(made, "_menu", p.menu);
         return made;
       });
@@ -1849,7 +1942,7 @@
       var p = new Property(layer._p + "/layer_styles", f.attr, f.name, f.matchName, parent);
       Object.defineProperties(p, {
         value: { get: function () { return H("layerStyleField", { layer: layer._p, attr: f.attr }); } },
-        setValue: { value: function (v) { H("setLayerStyleField", { layer: layer._p, attr: f.attr, value: v }); } },
+        _write: { value: function (v) { H("setLayerStyleField", { layer: layer._p, attr: f.attr, value: v }); } },
       });
       return p;
     };
@@ -2004,7 +2097,10 @@
       if (kind === "shape") out.push(vectorsGroup(this._p + "/contents", this._p, this, "ADBE Root Vectors Group"));
       out.push(this.mask, this.effect, this.transform);
       if (kind === "light") out.push(this.lightOption);
+      if (kind === "camera") out.push(this.cameraOption);
       if (kind !== "camera" && kind !== "light" && kind !== "null") out.push(layerStylesGroup(this));
+      if (this.materialOption) out.push(this.materialOption);
+      if (this.hasAudio) out.push(this.audio);
       if (kind === "pre_comp") out.push(__lib.essentialGroup(this));
       out.push(this.marker);
       if (this._i().timeRemapEnabled) out.push(timeRemap(this));
@@ -2028,6 +2124,7 @@
       return null;
     },
     get transform() { return transformGroup(this); },
+    get audio() { return this.hasAudio ? audioGroup(this) : null; },
     get marker() { return markerProperty(this); },
     get selectedProperties() {
       var self = this._p;
@@ -2080,8 +2177,10 @@
   var setMatte = function (layer, type, source) {
     H("invoke", { id: "layer.set_track_matte", params: { layers: [layer._p], matte: matteName(type), source: source } });
   };
+  var WITH_MATERIAL = ["shape", "text", "solid", "footage", "adjustment", "pre_comp", "mesh"];
   AVLayer.prototype = derive(Layer.prototype, {
     constructor: { value: AVLayer },
+    materialOption: { get: function () { return WITH_MATERIAL.indexOf(this._i().kind) >= 0 ? materialGroup(this) : null; } },
     trackMatteType: {
       get: function () { return MATTES[H("trackMatte", { path: this._p }).type || "none"]; },
       set: function (v) { setMatte(this, v, null); },
@@ -2166,7 +2265,15 @@
   function ShapeLayer(path) { return once(this, path, AVLayer); }
   ShapeLayer.prototype = derive(AVLayer.prototype, { constructor: { value: ShapeLayer } });
   function CameraLayer(path) { return once(this, path, Layer); }
-  CameraLayer.prototype = derive(Layer.prototype, { constructor: { value: CameraLayer } });
+  CameraLayer.prototype = derive(Layer.prototype, {
+    constructor: { value: CameraLayer },
+    cameraOption: { get: function () { return cameraGroup(this); } },
+  });
+  CAMERA_OPTIONS.forEach(function (d) {
+    Object.defineProperty(CameraLayer.prototype, d[3], {
+      get: function () { return this.cameraOption[d[3]]; },
+    });
+  });
   function LightLayer(path) { return once(this, path, Layer); }
   var LIGHT_OPTIONS = [
     ["Source", "ADBE Light Env Atom", "light:source", "source"],
@@ -2307,6 +2414,12 @@
     set expressionEngine(v) {
       if (v !== "extendscript" && v !== "javascript-1.0") badValue("expressionEngine", "No engine exists for match name " + v + ".");
       H("setProjectSettings", { expressionEngine: v === "extendscript" ? v : "javascript" });
+    },
+    // Software, or the GPU this computer has.
+    get gpuAccelType() { return H("projectSettings").gpu ? app.availableGPUAccelTypes[0] : 1816; },
+    set gpuAccelType(v) {
+      if ([1812, 1813, 1814, 1815, 1816].indexOf(v) < 0) badValue("gpuAccelType", NOT_AN_ENUM);
+      H("setProjectSettings", { gpu: v !== 1816 });
     },
     importFile: function () { unsupported("Project.importFile"); },
     // AE: the project closes after the script (an empty untitled one stays);

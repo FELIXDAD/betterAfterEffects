@@ -763,7 +763,7 @@ impl RelayThread {
         );
         let started = Instant::now();
         let mut store_notes = StoreNotes::default();
-        match self.load(&mut relay, store_handle) {
+        match self.load(&mut relay, store_handle, LOAD_TIMEOUT) {
             Load::Done => {
                 tracing::info!(
                     project = %self.id,
@@ -790,9 +790,12 @@ impl RelayThread {
     }
 
     /// Pump until the project directory has delivered everything it holds (its
-    /// `Hello` comes after all of its records).
-    fn load(&self, relay: &mut Relay, store: PeerHandle) -> Load {
-        let deadline = Instant::now() + LOAD_TIMEOUT;
+    /// `Hello` comes after all of its records), for at most `timeout`. A log
+    /// that another program keeps open all that time fails it: clients would
+    /// get the project without the edits in it, and think it is all there. They
+    /// try again by themselves.
+    fn load(&self, relay: &mut Relay, store: PeerHandle, timeout: Duration) -> Load {
+        let deadline = Instant::now() + timeout;
         loop {
             self.waker.pending.store(false, Ordering::Release);
             let out = relay.pump();
@@ -807,7 +810,17 @@ impl RelayThread {
                 return Load::Done;
             }
             if Instant::now() >= deadline {
-                return Load::TimedOut;
+                let unread = relay.peer_notes(store).map(|(_, n)| n.unread);
+                return match unread.unwrap_or_default().first() {
+                    Some(doc) => Load::StoreFailed(SyncError::Io {
+                        path: self.dir.join("updates").join(doc.as_str()),
+                        source: std::io::Error::other(
+                            "another program keeps the hub's log open, so the project cannot be \
+                             read whole",
+                        ),
+                    }),
+                    None => Load::TimedOut,
+                };
             }
             match self.rx.recv_timeout(Duration::from_millis(50)) {
                 Ok(Event::Shutdown) | Err(RecvTimeoutError::Disconnected) => return Load::Shutdown,
@@ -1784,6 +1797,32 @@ mod tests {
             self.set(|n| *n = notes);
             error.map_or(Ok(()), Err)
         }
+    }
+
+    /// The hub's log of a document cannot be read for as long as the project
+    /// may take to load: nobody gets the project without what is in it. One
+    /// that only takes its time is served meanwhile, as before.
+    #[test]
+    fn a_project_with_a_log_it_cannot_read_is_not_served() {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = HubConfig::new(tmp.path());
+        let id = ProjectId::new("film").unwrap();
+        let (thread, _events, _) = RelayThread::new(id, tmp.path().join("film"), &config);
+        let mut relay = Relay::new(hub_client());
+        let notes = ScriptedNotes::default();
+        let link = store_config(&relay, Duration::ZERO);
+        let store = relay.connect_with(Box::new(notes.clone()), link);
+        let wait = Duration::from_millis(50);
+        assert!(matches!(
+            thread.load(&mut relay, store, wait),
+            Load::TimedOut
+        ));
+        notes.set(|n| n.unread = vec![DocKey::parse("root").unwrap()]);
+        let Load::StoreFailed(e) = thread.load(&mut relay, store, wait) else {
+            panic!("served without the log");
+        };
+        assert!(e.to_string().contains("keeps the hub's log open"), "{e}");
+        assert!(e.to_string().contains("root"), "{e}");
     }
 
     /// A store's close error for edits it did not write

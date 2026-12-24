@@ -114,6 +114,9 @@ pub struct AnimEvaluator {
     customs: rustc_hash::FxHashMap<PrimPath, (CustomContent, bool)>,
     /// [`font_revision`] when `customs` were made.
     fonts: u64,
+    /// The layer that goes on outside its in and out points
+    /// ([`CompEvaluator::evaluate_beyond`]).
+    beyond: Option<PrimPath>,
 }
 
 /// Bumped when the fonts text can use change ([`fonts_changed`]).
@@ -127,6 +130,13 @@ pub fn fonts_changed() {
 
 fn assumed_rate(stage: &Stage, item: &PrimPath) -> Option<bae_model::asset::AssumedRate> {
     bae_model::asset::AssumedRate::of(&stage.prim(item)?)
+}
+
+/// How long `comp` is in whole frames, as AE's comps are.
+fn whole_frames(comp: &EvaluatedComp) -> Time {
+    let rate = comp.frame_rate;
+    let half = Time(rate.frame_duration().0 / 2);
+    rate.snap(comp.duration.saturating_add(half))
 }
 
 fn font_revision() -> u64 {
@@ -155,6 +165,7 @@ impl AnimEvaluator {
             warnings: Vec::new(),
             customs: rustc_hash::FxHashMap::default(),
             fonts: font_revision(),
+            beyond: None,
         }
     }
 
@@ -397,6 +408,7 @@ impl AnimEvaluator {
             lights: comp_lights(ec).to_vec(),
             motion_blur: None,
             working_space: crate::input::project_working_space(stage),
+            software: crate::input::project_software(stage),
             placed: false,
             merged: Vec::new(),
         };
@@ -553,13 +565,10 @@ impl AnimEvaluator {
         let mut lights = Vec::with_capacity(times.len());
         for &t in &times {
             // Each child samples its own shutter when converted.
-            let at = match &mut self.frame_reads {
-                Some(reads) => self
-                    .inner
-                    .evaluate_local_traced(stage, &ec.path, t, instance, reads),
-                None => self.inner.evaluate_local(stage, &ec.path, t, instance),
-            }
-            .map_err(|e| RenderError::Other(format!("{}: {e}", ec.path)))?;
+            let reads = self.frame_reads.as_mut();
+            let at = (self.inner)
+                .evaluate_shutter(stage, &ec.path, (t, ec.time), instance, reads)
+                .map_err(|e| RenderError::Other(format!("{}: {e}", ec.path)))?;
             if at.layers.len() != ec.layers.len() {
                 self.warn(format!(
                     "{}: layers changed between motion-blur samples",
@@ -665,6 +674,30 @@ impl AnimEvaluator {
             RenderPurpose::Final => bae_anim::LayerQuality::Best,
             _ => inherited.quality.min(l.switches.quality),
         };
+        out.pixel_aspect = match &l.source {
+            bae_anim::LayerSource::Asset { info, .. } => info.pixel_aspect,
+            bae_anim::LayerSource::Comp {
+                nested: Some(nested),
+                ..
+            } => nested.pixel_aspect,
+            _ => ec.pixel_aspect,
+        };
+        let remapped = || stage.prim(&l.path)?.value("time_remap_enabled")?.as_bool();
+        out.duration = match &l.source {
+            bae_anim::LayerSource::Asset {
+                info:
+                    bae_anim::AssetInfo {
+                        duration: Some(duration),
+                        ..
+                    },
+                ..
+            } if remapped() != Some(true) => *duration,
+            bae_anim::LayerSource::Comp {
+                nested: Some(nested),
+                ..
+            } if remapped() != Some(true) => whole_frames(nested),
+            _ => whole_frames(ec),
+        };
         out.bicubic = l.switches.bicubic;
         out.continuous = l.switches.collapse_transformation;
         out.time = l.layer_time;
@@ -672,7 +705,7 @@ impl AnimEvaluator {
         out.time_scale = l.timing.stretch_percent() / 100.;
         out.in_point = l.timing.in_point.min(l.timing.out_point);
         out.out_point = l.timing.out_point;
-        out.active = l.active && guide_ok;
+        out.active = (l.active || self.beyond.as_ref() == Some(&l.path)) && guide_ok;
         out.visible = l.visible;
         out.adjustment = l.switches.adjustment || l.kind == LayerKind::Adjustment;
         out.transform = transform_2d(l);
@@ -835,7 +868,7 @@ impl AnimEvaluator {
         {
             fx.params.push((
                 crate::effect::AUDIO_VISUAL_PATH,
-                Value::Bezier(mask.shape.clone()),
+                Value::Bezier(mask.shape.clone().into()),
             ));
         }
         let n = |id, default| fx.param(id).and_then(Value::as_f64).unwrap_or(default);
@@ -1185,6 +1218,19 @@ impl CompEvaluator for AnimEvaluator {
         self.eval(stage, comp, time, 0)
     }
 
+    fn evaluate_beyond(
+        &mut self,
+        stage: &Stage,
+        comp: &PrimPath,
+        time: Time,
+        layer: &PrimPath,
+    ) -> Result<RenderComp, RenderError> {
+        self.beyond = Some(layer.clone());
+        let out = self.eval(stage, comp, time, 0);
+        self.beyond = None;
+        out
+    }
+
     fn attribute(
         &mut self,
         stage: &Stage,
@@ -1472,7 +1518,8 @@ fn light(ec: &EvaluatedComp, index: usize, l: &EvaluatedLayer, s: &LightState) -
         },
         radius: s.radius as f32,
         falloff_distance: s.falloff_distance as f32,
-        casts_shadows: s.casts_shadows,
+        // (A point light casts none in Advanced 3D, AE 26.2.1.)
+        casts_shadows: s.casts_shadows && !(ec.advanced_3d && s.light_type == LightType::Point),
         shadow_darkness: s.shadow_darkness as f32,
         shadow_diffusion: s.shadow_diffusion as f32,
         scope_below: l.switches.adjustment.then_some(index),
@@ -1523,6 +1570,7 @@ fn material(m: &bae_anim::MaterialState, advanced_3d: bool) -> Material {
         } else {
             [0.0; 3]
         },
+        advanced: advanced_3d,
     }
 }
 

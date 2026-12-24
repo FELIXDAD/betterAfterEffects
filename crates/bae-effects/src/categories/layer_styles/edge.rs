@@ -1,7 +1,10 @@
 use crate::{
     EffectTarget,
     blur::{self, Edge},
-    effects::{image_grid, sampled::Shader},
+    effects::{
+        image_grid,
+        sampled::{STORE, Shader},
+    },
     params::Params,
 };
 use bae_render::{GpuImage, IRect, RenderError};
@@ -178,6 +181,7 @@ impl Shading {
             [Some(&soft)],
             [self.kind as u32, 0],
             |u, header| {
+                u.u32(STORE, params.p.store() as u32);
                 // These slots follow the definition's parameters in the shared uniform.
                 for (i, value) in self.values().iter().enumerate() {
                     u.f32s(header + (200 + i) * 16, value);

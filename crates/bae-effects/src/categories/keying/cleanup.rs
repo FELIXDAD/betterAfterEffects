@@ -262,9 +262,9 @@ impl TargetEffect for Cleanup {
                 };
                 let plate = common::feathered(target, map, v.f(6))?;
                 let source = common::feathered(target, input, v.f(6))?;
-                KEY.dispatch(target, v, roi, input, [Some(&plate), Some(&source)], [0, 0])
+                KEY.dispatch_last(target, v, roi, input, [Some(&plate), Some(&source)], [0, 0])
             }
-            Method::Wire => WIRE.dispatch(target, v, roi, input, [map.as_ref()], [0, 0]),
+            Method::Wire => WIRE.dispatch_last(target, v, roi, input, [map.as_ref()], [0, 0]),
         }
     }
 }

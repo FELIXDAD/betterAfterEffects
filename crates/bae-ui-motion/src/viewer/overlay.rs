@@ -4,7 +4,6 @@ use bae_anim::EvaluatedComp;
 use bae_anim::glam::{DMat4, DVec2, DVec3};
 use bae_model::{BezierPath, PrimPath, Stage, Value};
 use bae_motion::query;
-use egui::epaint::CubicBezierShape;
 use egui::{Color32, Painter, Pos2, Shape, Stroke};
 
 use crate::render::View;
@@ -53,31 +52,73 @@ pub(super) fn to_screen(view: &View, m: &DMat4, p: [f64; 2]) -> Pos2 {
     view.to_screen(DVec2::new(w.x, w.y))
 }
 
-/// The segments of `path` (in the space `m` maps to comp space) as screen shapes.
+/// `path` (in the space `m` maps to comp space) as lines on the screen: as few as can be, and
+/// straight where the path is, for every selected layer has its paths drawn in every frame.
 pub(crate) fn path_shapes(path: &BezierPath, m: &DMat4, view: &View, stroke: Stroke) -> Vec<Shape> {
     let n = path.vertices.len();
     if n == 0 || !path.is_consistent() {
         return Vec::new();
     }
     let segments = if path.closed { n } else { n - 1 };
-    let add = |a: [f64; 2], b: [f64; 2]| [a[0] + b[0], a[1] + b[1]];
-    (0..segments)
-        .map(|i| {
-            let j = (i + 1) % n;
-            let pts = [
-                to_screen(view, m, path.vertices[i]),
-                to_screen(view, m, add(path.vertices[i], path.out_tangents[i])),
-                to_screen(view, m, add(path.vertices[j], path.in_tangents[j])),
-                to_screen(view, m, path.vertices[j]),
-            ];
-            Shape::CubicBezier(CubicBezierShape::from_points_stroke(
-                pts,
-                false,
-                Color32::TRANSPARENT,
-                stroke,
-            ))
-        })
+    let mut points = Vec::with_capacity(n);
+    let mut from = to_screen(view, m, path.vertices[0]);
+    points.push(from);
+    for i in 0..segments {
+        let j = (i + 1) % n;
+        let to = to_screen(view, m, path.vertices[j]);
+        let (out, back) = (path.out_tangents[i], path.in_tangents[j]);
+        if out != [0.0; 2] || back != [0.0; 2] {
+            let add = |a: [f64; 2], b: [f64; 2]| [a[0] + b[0], a[1] + b[1]];
+            let c = to_screen(view, m, add(path.vertices[i], out));
+            let d = to_screen(view, m, add(path.vertices[j], back));
+            flatten([from, c, d, to], &mut points);
+        }
+        points.push(to);
+        from = to;
+    }
+    if path.closed {
+        points.pop();
+    }
+    // The corners of a line are pointed, and the point of a sharp one is far off: a line ends
+    // there and another begins.
+    let n = points.len();
+    let sharp = |&k: &usize| {
+        let [a, b, c] = [k + n - 1, k, k + 1].map(|k| points[k % n]);
+        (b - a).dot(c - b) < 0.0
+    };
+    let mut ends: Vec<usize> = match path.closed {
+        true => (0..n).filter(sharp).collect(),
+        false => (1..n.max(2) - 1).filter(sharp).collect(),
+    };
+    match (path.closed, ends.first().copied()) {
+        (true, None) => return vec![Shape::closed_line(points, stroke)],
+        (false, None) => return vec![Shape::line(points, stroke)],
+        // Around to where the first begins.
+        (true, Some(first)) => ends.push(first + n),
+        (false, Some(_)) => {
+            ends.insert(0, 0);
+            ends.push(n - 1);
+        }
+    }
+    let line = |from: usize, to: usize| (from..=to).map(|k| points[k % n]).collect();
+    (ends.windows(2))
+        .map(|e| Shape::line(line(e[0], e[1]), stroke))
         .collect()
+}
+
+/// Points between the ends of a curve, close enough that a line through them is nowhere more than
+/// a tenth of a pixel off.
+fn flatten(curve: [Pos2; 4], out: &mut Vec<Pos2>) {
+    let [a, b, c, d] = curve.map(Pos2::to_vec2);
+    let bend = (a - 2.0 * b + c).length().max((b - 2.0 * c + d).length());
+    // (Half the second derivative, 6 * `bend` at most, over 4 n^2.)
+    let steps = (0.75 * bend / 0.1).sqrt().ceil().clamp(1.0, 200.0);
+    for i in 1..steps as usize {
+        let t = i as f32 / steps;
+        let u = 1.0 - t;
+        let at = u * u * u * a + 3.0 * u * u * t * b + 3.0 * u * t * t * c + t * t * t * d;
+        out.push(at.to_pos2());
+    }
 }
 
 /// A mask's outline color (its `color` attribute).
@@ -118,8 +159,8 @@ pub(crate) fn apply_path_preview(comp: &mut EvaluatedComp, prim: &PrimPath, path
         if item.path != *prim {
             return patch(&mut item.children, prim, path);
         }
-        std::sync::Arc::make_mut(&mut item.attrs)
-            .insert("path".into(), Value::Bezier(path.clone()));
+        item.attrs
+            .insert("path", Value::Bezier(path.clone().into()));
         true
     }
     for layer in &mut comp.layers {
@@ -262,7 +303,7 @@ pub(super) fn shape_paths(
                 if let Some(Value::Bezier(b)) = item.get("path") {
                     out.push(EditablePath {
                         prim: item.path.clone(),
-                        path: b.clone(),
+                        path: BezierPath::clone(b),
                         to_comp: *m,
                         color,
                     });
@@ -364,4 +405,29 @@ pub(crate) fn hit(paths: &[EditablePath], view: &View, pos: Pos2) -> Option<Path
         }
     }
     best.map(|(_, h)| h)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_curve_is_followed_closely() {
+        // A quarter of a circle, to within 0.03 %.
+        let (r, k) = (500.0, 500.0 * 0.552_284_7);
+        let ends = [Pos2::new(r, 0.0), Pos2::new(0.0, r)];
+        let curve = [ends[0], Pos2::new(r, k), Pos2::new(k, r), ends[1]];
+        let mut points = vec![ends[0]];
+        flatten(curve, &mut points);
+        points.push(ends[1]);
+        assert!(points.len() < 60, "{}", points.len());
+        for pair in points.windows(2) {
+            let middle = pair[0] + (pair[1] - pair[0]) / 2.0;
+            assert!((middle.to_vec2().length() - r).abs() < 0.25, "{middle:?}");
+        }
+        let mut straight = Vec::new();
+        let [a, d] = ends;
+        flatten([a, a + (d - a) / 3.0, a + (d - a) / 1.5, d], &mut straight);
+        assert!(straight.is_empty());
+    }
 }

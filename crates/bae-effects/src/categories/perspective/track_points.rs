@@ -89,7 +89,7 @@ impl TargetEffect for TrackPoints {
         if n == 0 {
             return Ok(input.clone());
         }
-        u.u32(40, n as u32);
+        u.u32(40, n as u32).u32(44, p.store() as u32);
         let rt = gpu::runtime(t.gpu());
         let pipeline = kernel(&rt, t.format())?;
         let out = t.allocate(image_grid::pixel_rect(roi, grid), grid)?;

@@ -1,7 +1,7 @@
 use crate::{
     Builtin, Registry,
     catalog::DefBuilder,
-    effects::sampled::{Bumped, Sampled, Shader, unchanged},
+    effects::sampled::{Bumped, STORE, Sampled, Shader, unchanged},
     gpu,
     ink::Area,
     rust_builtin,
@@ -16,19 +16,20 @@ use bae_render::{
 use glam::DVec2;
 use std::sync::Arc;
 
-/// CC Ripple Pulse: the Pulse Level over the last Time Span, asked for at 64
-/// delays (newest first) through `parameter_times`, fills the uniform slots
-/// the shader reads the ripple from.
+/// CC Ripple Pulse: the Pulse Level over the last Time Span, asked for at
+/// [`PULSES`] delays (newest first) through `parameter_times`, fills the uniform
+/// slots the shader reads the ripple from.
 struct RipplePulse(Sampled);
 
-/// The slots of the pulse history (the shader's `value(169u + i)`).
-const PULSE_SLOTS: std::ops::Range<usize> = 169..233;
+const PULSES: usize = 256;
+/// The first slot of the levels, four in each (the shader's `pulse_at`).
+const PULSE_SLOT: usize = 169;
 
 impl RipplePulse {
     fn delays(&self, p: &EffectParams<'_>) -> impl Iterator<Item = Time> {
         let span = Params::new(&self.0.def, p).f(3).max(0.);
-        let (now, n) = (p.time, PULSE_SLOTS.len() - 1);
-        (0..=n).map(move |i| now - Time::from_seconds(span * i as f64 / n as f64))
+        let (now, last) = (p.time, (PULSES - 1) as f64);
+        (0..PULSES).map(move |i| now - Time::from_seconds(span * i as f64 / last))
     }
 }
 
@@ -90,19 +91,19 @@ impl TargetEffect for RipplePulse {
             [],
             [s.mode, 0],
             |u, header| {
-                // A static level has no history: no ripple (zeros).
-                if p.parameter_samples.is_empty() {
-                    return;
-                }
-                for (slot, t) in PULSE_SLOTS.zip(self.delays(p)) {
-                    let at = p
+                u.u32(STORE, p.store() as u32);
+                // (A level that does not change has no samples.)
+                for (i, t) in self.delays(p).enumerate() {
+                    let sample = p
                         .parameter_samples
-                        .iter()
-                        .find(|sample| sample.time == t)
+                        .get(i)
+                        .filter(|sample| sample.time == t)
+                        .or_else(|| p.parameter_samples.iter().find(|s| s.time == t));
+                    let at = sample
                         .and_then(|sample| sample.values.iter().find(|(id, _)| *id == 2))
                         .and_then(|(_, value)| value.as_f64())
                         .unwrap_or(level);
-                    u.f32(header + slot * 16, at as f32);
+                    u.f32(header + PULSE_SLOT * 16 + i * 4, at as f32);
                 }
             },
         )
@@ -195,6 +196,7 @@ static SHADER: Shader = Shader {
     source: &[
         bae_gpu::wgsl!("../../effects/sampled.wgsl"),
         bae_gpu::wgsl!("../../effects/surface_lights.wgsl"),
+        bae_gpu::wgsl!("../../effects/smeared.wgsl"),
         bae_gpu::wgsl!("cc.wgsl"),
     ],
 };
@@ -412,15 +414,18 @@ fn cc_blobbylize() -> Builtin {
     let (def, labels) = b.reference_points().build();
     rust_builtin(
         (
-            Arc::new(Bumped(Sampled {
-                lights: Some(22),
-                def,
-                shader: &SHADER,
-                mode: 1,
-                inputs: &[(2, true)],
-                read: layer,
-                bounds: unchanged,
-            })),
+            Arc::new(Bumped(
+                Sampled {
+                    lights: Some(22),
+                    def,
+                    shader: &SHADER,
+                    mode: 1,
+                    inputs: &[(2, true)],
+                    read: layer,
+                    bounds: unchanged,
+                },
+                false,
+            )),
             labels,
         ),
         "cc-blobbylize",

@@ -114,6 +114,11 @@ const MODE_SILHOUETTE_LUMA: u32 = 35u;
 const MODE_ALPHA_ADD: u32 = 36u;
 const MODE_LUMINESCENT_PREMUL: u32 = 37u;
 
+// The mode of a pipeline that blends in one; those for any read it from the
+// draw. (The compiler leaves the others out: most of the shader.)
+const ANY_MODE: u32 = 255u;
+override MODE: u32 = 255u;
+
 const FLAG_DRAFT: u32 = 4096u;
 const FLAG_WIREFRAME: u32 = 8192u;
 const FLAG_TEXTURE: u32 = 1u;
@@ -175,8 +180,11 @@ fn bicubic(u: vec2<f32>, rect: vec4<f32>) -> vec4<f32> {
 // Lighting records (light.rs `Lighting::pack`): P(u) = r0 u.x + r1 u.y + r2,
 // normal + light count, eye + comp-space pixel size (> 0: per unit distance,
 // < 0: constant), material (ambient, diffuse, specular, shininess), (metal,
-// caster count, caster block offset), then 5 vec4s per light: position + kind
-// (0 ambient, 1 parallel, 2 point, 3 spot), direction + falloff (0 none,
+// caster count, caster block offset); r0.w: the renderer (1: Advanced 3D, 2: the
+// same of linear colours; its material's shininess is the roughness), r1.w: where
+// its hidden light is (`mirrored_studio`; 0: none), r2.w: where that is one
+// factor (`gain_at`; 0: it is not). Then 5 vec4s per light:
+// position + kind (0 ambient, 1 parallel, 2 point, 3 spot), direction + falloff (0 none,
 // 1 smooth, 2 inverse square), colour · intensity + radius, (cos outer,
 // cos inner, falloff distance), (shadow darkness, diffusion); then 8 vec4s per
 // shadow caster: plane, world -> layer px rows (2), rect, solid colour, atlas
@@ -196,24 +204,34 @@ struct VsOut {
     @location(0) @interpolate(flat) draw: u32,
 }
 
-@vertex
-fn vs_main(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VsOut {
-    let d = draws[ii];
-    // Two triangles over the corners (x0, y0) (x1, y0) (x0, y1) | (x0, y1) (x1, y0) (x1, y1).
+// Corner `vi` of the quad of `d`, in texels of its input: two triangles over the
+// corners (x0, y0) (x1, y0) (x0, y1) | (x0, y1) (x1, y0) (x1, y1).
+fn corner(d: Draw, vi: u32) -> vec2<f32> {
     let cx = vi == 1u || vi == 4u || vi == 5u;
     let cy = vi == 2u || vi == 3u || vi == 5u;
-    let p = vec3<f32>(select(d.quad.x, d.quad.z, cx), select(d.quad.y, d.quad.w, cy), 1.0);
+    return vec2<f32>(select(d.quad.x, d.quad.z, cx), select(d.quad.y, d.quad.w, cy));
+}
+
+fn corner_place(d: Draw, vi: u32) -> vec4<f32> {
+    let p = vec3<f32>(corner(d, vi), 1.0);
     // Homogeneous target position (w = 1 for affine draws).
     var t = vec2<f32>(dot(d.fwd_x.xyz, p), dot(d.fwd_y.xyz, p));
     var w = dot(d.fwd_w.xyz, p);
     if d.mode.x == MODE_STENCIL_ALPHA || d.mode.x == MODE_STENCIL_LUMA {
         // Outside the source a stencil clears the entire underlying composite.
+        let cx = vi == 1u || vi == 4u || vi == 5u;
+        let cy = vi == 2u || vi == 3u || vi == 5u;
         t = vec2<f32>(select(0.0, d.tgt.x, cx), select(0.0, d.tgt.y, cy));
         w = 1.0;
     }
-    var out: VsOut;
     // z = (w - near) / 2 keeps 0 <= z <= w only in front of the near plane.
-    out.pos = vec4<f32>(t.x / d.tgt.x * 2.0 - w, w - t.y / d.tgt.y * 2.0, 0.5 * (w - d.fwd_w.w), w);
+    return vec4<f32>(t.x / d.tgt.x * 2.0 - w, w - t.y / d.tgt.y * 2.0, 0.5 * (w - d.fwd_w.w), w);
+}
+
+@vertex
+fn vs_main(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VsOut {
+    var out: VsOut;
+    out.pos = corner_place(draws[ii], vi);
     out.draw = ii;
     return out;
 }
@@ -402,7 +420,48 @@ fn mask_area(m: vec2<f32>, w: vec2<f32>, region: vec4<f32>) -> f32 {
     return dot(rows, vec3<f32>(first.y, next.y, last.y)) / (w.x * w.y);
 }
 
+// Advanced 3D's hidden light as the layer of the record at `o` mirrors it in
+// direction `r`: from its block at `h` (its strength by channel and what a matt
+// layer gets; six soft lights: where and how narrow; how strong they are).
+fn mirrored_studio(h: u32, r: vec3<f32>) -> f32 {
+    var sum = 0.0;
+    for (var i = 0u; i < 6u; i++) {
+        let l = lighting[h + 1u + i];
+        sum += lighting[h + 7u + i / 4u][i % 4u] * exp(l.w * (dot(r, l.xyz) - 1.0));
+    }
+    return sum;
+}
+
+// Vec4s of `mirrored_studio` and `gain_at` in an Advanced 3D record.
+const ADVANCED_VEC4S: u32 = 13u;
+
+// The factor of Advanced 3D's hidden light at `p` of a layer (-1 to 1), by its
+// rows (light.rs `Lighting::smooth_gain`).
+fn gain_at(p: vec2<f32>, a: vec4<f32>, b: vec4<f32>, c: vec4<f32>) -> vec3<f32> {
+    let xx = p.x * p.x;
+    let yy = p.y * p.y;
+    let green = a.x + a.y * p.x + a.z * p.y + a.w * xx + b.x * p.x * p.y + b.y * yy
+        + (b.z * p.x + b.w * p.y) * xx + (c.x * p.x + c.y * p.y) * yy;
+    return green * vec3<f32>(c.z, 1.0, c.w);
+}
+
+// Color `c` by that factor. Of display values, sRGB's curve there and back is a
+// factor, too, but for its straight part next to black.
+fn tinted(c: vec3<f32>, gain: vec3<f32>, linear: bool) -> vec3<f32> {
+    if linear { return c * gain; }
+    let curved = (c + 0.055) * gain - 0.055;
+    // (gain to the power of 2.4, near enough for the darkest colors.)
+    let straight = c * gain * gain * sqrt(max(gain, vec3<f32>(0.0)));
+    return max(select(max(curved, straight), min(curved, straight), gain > vec3<f32>(1.0)), vec3<f32>(0.0));
+}
+
 fn shade(o: u32, u: vec2<f32>, c: vec3<f32>) -> Shaded {
+    if lighting[o + 2u].w > 0.0 {
+        let h = o + u32(lighting[o + 2u].w);
+        let at = (u - lighting[h].xy) * lighting[h].zw;
+        let gain = gain_at(at, lighting[h + 1u], lighting[h + 2u], lighting[h + 3u]);
+        return Shaded(tinted(c, gain, lighting[o].w > 1.0), 0.0);
+    }
     let p = lighting[o].xyz * u.x + lighting[o + 1u].xyz * u.y + lighting[o + 2u].xyz;
     let header = lighting[o + 3u];
     let eye = lighting[o + 4u];
@@ -417,6 +476,8 @@ fn shade(o: u32, u: vec2<f32>, c: vec3<f32>) -> Shaded {
     var free = 0.0;
     var kept = 0.0;
     let count = u32(header.w);
+    let renderer = lighting[o].w;
+    let rough2 = mat.w * mat.w;
     for (var i = 0u; i < count; i++) {
         let b = o + 7u + 5u * i;
         let l0 = lighting[b];
@@ -425,8 +486,9 @@ fn shade(o: u32, u: vec2<f32>, c: vec3<f32>) -> Shaded {
         let l3 = lighting[b + 3u];
         let l4 = lighting[b + 4u];
         let kind = u32(l0.w);
+        if kind == 4u { continue; }
         if kind == 0u {
-            amb += l2.rgb;
+            amb += select(l2.rgb, lamp(l2.rgb * mat.x), renderer > 0.0);
             continue;
         }
         var to_light: vec3<f32>;
@@ -468,9 +530,33 @@ fn shade(o: u32, u: vec2<f32>, c: vec3<f32>) -> Shaded {
             free += full;
             kept += dot(k * nl, vec3<f32>(0.2126, 0.7152, 0.0722));
         }
-        diff += k * nl;
         let nh = max(dot(n, normalize(to_light + v)), 1e-8);
+        if renderer > 0.0 {
+            let got = from_lamp(k * nl, nh, rough2 * rough2, rough2);
+            diff += got.matte;
+            spec += got.mirrored;
+            continue;
+        }
+        diff += k * nl;
         spec += k * select(pow(nh, mat.w), 1.0, mat.w <= 0.0);
+    }
+    if renderer > 0.0 {
+        let h = u32(lighting[o + 1u].w);
+        if h > 0u {
+            let got = from_studio(lighting[o + h].w, mirrored_studio(o + h, reflect(-v, n)), rough2);
+            diff += lighting[o + h].rgb * got.matte;
+            spec += lighting[o + h].rgb * got.mirrored;
+        }
+        let base = select(c, from_display(c), renderer < 2.0);
+        let metal = lighting[o + 6u].x;
+        let rest = 1.0 - metal;
+        let front = mirror_front(base, metal, 0.04, mat.z, rough2);
+        let mirror = mirror_at(front, rough2, max(dot(n, v), 1e-4));
+        let light = base * (amb + (1.0 - mirror) * rest * mat.y * diff) + mirror * spec;
+        var out: Shaded;
+        out.color = select(light, to_display(light), renderer < 2.0);
+        out.shadow = select(0.0, clamp(1.0 - kept / free, 0.0, 1.0), free > 0.0);
+        return out;
     }
     let spec_color = mix(vec3<f32>(1.0), c, lighting[o + 6u].x);
     var out: Shaded;
@@ -578,6 +664,13 @@ fn area_value(acc: vec4<f32>, w: vec2<f32>, a: vec2<f32>, b: vec2<f32>, straight
     return acc / area;
 }
 
+// What opaque texels cover whole is opaque. GPUs filter textures to about
+// 1/8192: between opaque texels Apple's return an alpha of 0.9999, which
+// would let what is below through, and be stored as a half float below 1.
+fn whole(a: f32) -> f32 {
+    return select(a, 1.0, a > 0.9997);
+}
+
 // `d` is draw `di`, loaded once by the caller (motion blur calls this per
 // sample); `k_affine` are the edge scales of an affine placement; `lit` turns
 // on lighting (a constant at each call site, so plain draws compile without).
@@ -616,7 +709,7 @@ fn layer_px(d: Draw, di: u32, p: vec2<f32>, ix: vec4<f32>, iy: vec4<f32>, iw: ve
     let dl = (u - d.rect.xy) * kxy / footprint;
     let dr = (d.rect.zw - u) * kxy / footprint;
     let cov2 = clamp(min(dl, vec2<f32>(0.5)) + min(dr, vec2<f32>(0.5)), vec2<f32>(0.0), vec2<f32>(1.0));
-    var k = cov2.x * cov2.y;
+    var k = whole(cov2.x * cov2.y);
     if k <= 0.0 { return out; }
 
     var src: vec4<f32>;
@@ -648,6 +741,7 @@ fn layer_px(d: Draw, di: u32, p: vec2<f32>, ix: vec4<f32>, iy: vec4<f32>, iw: ve
             // The box already weighs the layer's edge.
             k = 1.0;
         }
+        src.a = whole(src.a);
         light = src.rgb;
         if (flags & FLAG_STRAIGHT) != 0u {
             src = vec4<f32>(src.rgb * src.a, src.a);
@@ -717,6 +811,52 @@ fn fs_lit(in: VsOut) -> @location(0) vec4<f32> {
     return finish(d, in.pos.xy, px.src, px.light, px.k);
 }
 
+// Those whose light is one factor (their own pipeline: it is a short one, and
+// its vertices bring the factor along).
+struct TintedVertex {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) @interpolate(flat) draw: u32,
+    // Where it is on the layer, from -1 to 1.
+    @location(1) place: vec2<f32>,
+    // Rows of the factor (`gain_at`).
+    @location(2) @interpolate(flat) a: vec4<f32>,
+    @location(3) @interpolate(flat) b: vec4<f32>,
+    @location(4) @interpolate(flat) c: vec4<f32>,
+    // Of linear colors.
+    @location(5) @interpolate(flat) linear: u32,
+}
+
+@vertex
+fn vs_tinted(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> TintedVertex {
+    let d = draws[ii];
+    let o = d.extra.w;
+    let h = o + u32(lighting[o + 2u].w);
+    var out: TintedVertex;
+    out.pos = corner_place(d, vi);
+    out.draw = ii;
+    out.place = (corner(d, vi) - lighting[h].xy) * lighting[h].zw;
+    out.a = lighting[h + 1u];
+    out.b = lighting[h + 2u];
+    out.c = lighting[h + 3u];
+    out.linear = u32(lighting[o].w > 1.0);
+    return out;
+}
+
+@fragment
+fn fs_tinted(in: TintedVertex) -> @location(0) vec4<f32> {
+    let d = draws[in.draw];
+    let projective = (d.mode.y & FLAG_PROJECTIVE) != 0u;
+    let px = layer_px(d, in.draw, in.pos.xy, d.inv_x, d.inv_y, d.inv_w, projective, d.src.zw, false, 0u);
+    var src = px.src;
+    var light = px.light;
+    if src.a > 0.0 {
+        light = tinted(src.rgb / src.a, gain_at(in.place, in.a, in.b, in.c), in.linear == 1u);
+        if (d.mode.y & FLAG_CLAMP) != 0u { light = min(light, vec3<f32>(1.0)); }
+        src = vec4<f32>(light * src.a, src.a);
+    }
+    return finish(d, in.pos.xy, src, light, px.k);
+}
+
 // Motion-blurred draws (their own pipeline, so the sample loop costs plain
 // draws nothing): the equal-weight average of the layer at every sample
 // placement, premultiplied, before opacity and matte (AE-CMP-064).
@@ -736,6 +876,7 @@ fn fs_motion(in: VsOut) -> @location(0) vec4<f32> {
         let o = d.extra.w;
         let nl = u32(lighting[o + 3u].w);
         stride = 7u + 5u * nl + (9u + nl) * u32(lighting[o + 6u].y) + 1u + 64u * nl;
+        if lighting[o].w > 0.0 { stride += ADVANCED_VEC4S; }
     }
     for (var i = 0u; i < n; i++) {
         let s = samples[d.extra.y + i];
@@ -797,7 +938,8 @@ fn over_backdrop(d: Draw, p: vec2<f32>, src_in: vec4<f32>, light: vec3<f32>, k: 
     var backdrop = textureLoad(t_dst, vec2<i32>(floor(p)), 0);
     // Blend Colors Using 1.0 Gamma: blend in linear light. One call of the
     // blend below (it is inlined: a second call would double the shader).
-    let gamma = d.mask_val.z;
+    // (A pipeline of one mode blends the stored values.)
+    let gamma = select(0.0, d.mask_val.z, MODE == ANY_MODE);
     var lit = light;
     if gamma != 0.0 {
         src = regamma(src, gamma);
@@ -825,7 +967,7 @@ fn blend_px(d: Draw, p: vec2<f32>, src_in: vec4<f32>, b: vec4<f32>, light: vec3<
     let flags = d.mode.y;
     var src = src_in;
     // Generic blend (AE-CMP-012) / preserve underlying transparency (AE-CMP-032).
-    let mode = d.mode.x;
+    let mode = select(MODE, d.mode.x, MODE == ANY_MODE);
     if mode >= MODE_STENCIL_ALPHA && mode <= MODE_SILHOUETTE_LUMA {
         var m = saturate(select(src.a, luma(src.rgb), mode == MODE_STENCIL_LUMA || mode == MODE_SILHOUETTE_LUMA));
         if mode >= MODE_SILHOUETTE_ALPHA { m = 1.0 - m; }

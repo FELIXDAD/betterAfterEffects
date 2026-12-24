@@ -1350,3 +1350,162 @@ fn universe_unmult_renders_through_unmult() {
     near(out.get(0, 0), [0.; 4]);
     near(out.get(1, 0), [1., 0.5, 0., 1.]);
 }
+
+/// Keylight's gain, clips, replacement, corrections and crops on six colours, as AE
+/// 26.2.1's plug-in draws them at 32 bpc: straight colour and alpha.
+#[test]
+fn keylight_corrects_and_replaces_as_ae_does() {
+    let Some(gpu) = context() else { return };
+    let colours = [
+        [43, 158, 54],
+        [200, 150, 120],
+        [90, 150, 70],
+        [120, 130, 200],
+        [30, 60, 40],
+        [230, 240, 60],
+    ];
+    let rect = IRect::from_size(96, 12);
+    let input = Pixels::new(rect, |x, _| {
+        let c = colours[x as usize / 16].map(|v| v as f32 / 255.);
+        [c[0], c[1], c[2], 1.]
+    });
+    let key = (4, vec![43. / 255., 158. / 255., 54. / 255.]);
+    let edge = (73, vec![0.44, 0.72, 0.05]);
+    let set = |id: u32, v: f64| (id, vec![v]);
+    let cases = [
+        (
+            vec![key.clone(), set(5, 80.)],
+            [
+                [0.242, 0.491, 0.265, 0.361],
+                [0.509, 0.516, 0.339, 0.591],
+                [1., 0.671, 0.162, 0.831],
+            ],
+        ),
+        (
+            vec![key.clone(), set(5, 130.)],
+            [[0.; 4], [1., 0., 0.12, 0.13], [1., 0.216, 0., 0.599]],
+        ),
+        (
+            vec![key.clone(), set(13, 75.), set(19, 1.)],
+            [
+                [0.; 4],
+                [0.509, 0.399, 0.289, 0.482],
+                [0.756, 0.404, 0.052, 1.],
+            ],
+        ),
+        (
+            vec![key.clone(), set(13, 75.), set(19, 2.)],
+            [
+                [0.; 4],
+                [0.551, 0.554, 0.342, 0.482],
+                [0.902, 0.941, 0.235, 1.],
+            ],
+        ),
+        (
+            vec![key.clone(), set(13, 75.)],
+            [
+                [0.; 4],
+                [0.562, 0.452, 0.342, 0.482],
+                [0.826, 0.474, 0.122, 1.],
+            ],
+        ),
+        (
+            vec![key.clone(), set(12, 57.), set(13, 40.)],
+            [
+                [0.333, 0.333, 0.333, 1.],
+                [0.381, 0.328, 0.275, 1.],
+                [0.; 4],
+            ],
+        ),
+        (
+            vec![set(36, 1.), set(39, 20.)],
+            [
+                [0.335, 0.695, 0.369, 1.],
+                [0.482, 0.67, 0.42, 1.],
+                [0.921, 0.953, 0.388, 1.],
+            ],
+        ),
+        (
+            vec![set(36, 1.), set(39, -20.), set(38, 40.)],
+            [
+                [0., 0.492, 0., 1.],
+                [0.137, 0.451, 0.033, 1.],
+                [0.869, 0.921, 0., 1.],
+            ],
+        ),
+        (
+            vec![set(36, 1.), set(38, -40.), set(37, 60.)],
+            [
+                [0.341, 0.503, 0.356, 1.],
+                [0.424, 0.509, 0.396, 1.],
+                [0.691, 0.705, 0.451, 1.],
+            ],
+        ),
+        (
+            vec![set(36, 1.), set(41, 3.), set(42, 30.), set(43, 80.)],
+            [
+                [0.169, 0.283, 0.212, 1.],
+                [0.353, 0.356, 0.274, 1.],
+                [0.902, 0.536, 0.235, 1.],
+            ],
+        ),
+        (
+            vec![set(36, 1.), set(46, 75.), set(47, 10.)],
+            [
+                [0.231, 0.719, 0.049, 1.],
+                [0.415, 0.688, 0.112, 1.],
+                [0.964, 1.041, 0.073, 1.],
+            ],
+        ),
+        // Right of the crop the edge colour is keyed like the layer.
+        (
+            vec![key.clone(), set(76, 50.), edge.clone()],
+            [
+                [0.; 4],
+                [0.678, 0.532, 0.385, 0.361],
+                [1., 0.137, 0., 0.253],
+            ],
+        ),
+        // Rolling back what is not clipped is nothing.
+        (
+            vec![key.clone(), set(76, 50.), edge.clone(), set(14, 2.)],
+            [
+                [0.; 4],
+                [0.678, 0.532, 0.385, 0.361],
+                [1., 0.137, 0., 0.253],
+            ],
+        ),
+        // With a softened matte the edge colour's grey is the matte there.
+        (
+            vec![key, set(76, 50.), edge, set(16, 2.)],
+            [
+                [0.; 4],
+                [0.678, 0.532, 0.385, 0.361],
+                [0.743, 0.2, 0.114, 0.403],
+            ],
+        ),
+    ];
+    let fx = builtin("Keylight 906");
+    for (params, want) in cases {
+        let said = format!("{params:?}");
+        let params = params.into_iter().map(|(id, v)| {
+            let value = match (&v[..], &fx.def().param(id).unwrap().kind) {
+                (&[r, g, b], _) => Value::Color([r, g, b, 1.]),
+                (&[v], ParamKind::Checkbox) => Value::Bool(v != 0.),
+                (&[v], ParamKind::Popup { .. }) => Value::Int(v as i64),
+                (v, _) => Value::Float(v[0]),
+            };
+            (id, value)
+        });
+        let got = run(&gpu, Rgba32Float, fx, params.collect(), &input, rect, 1.);
+        for (colour, want) in [0, 2, 5].into_iter().zip(want) {
+            let c = got.get(colour * 16 + 8, 6);
+            let premultiplied = [0, 1, 2].map(|k| want[k] * want[3]);
+            for k in 0..4 {
+                let want = if k == 3 { want[3] } else { premultiplied[k] };
+                let off = (c[k] - want).abs();
+                assert!(off < 0.004, "{said}, colour {colour}: {c:?}, AE {want:?}");
+            }
+        }
+    }
+}

@@ -50,7 +50,7 @@ name = "Gamma/Pedestal/Gain"
 category = "Color Correction"
 implementation = "wgsl"
 ae_match_names = ["ADBE Gamma/Pedestal/Gain2"]
-flags = ["pixel-independent"]
+flags = ["pixel-independent", "keeps-alpha"]
 shader = "shaders/gamma_pedestal_gain.wgsl"
 
 [[effect.param]]
@@ -139,7 +139,7 @@ name = "Leave Color"
 category = "Color Correction"
 implementation = "wgsl"
 ae_match_names = ["ADBE Leave Color"]
-flags = ["pixel-independent"]
+flags = ["pixel-independent", "keeps-alpha"]
 shader = "shaders/leave_color.wgsl"
 
 [[effect.param]]
@@ -187,7 +187,7 @@ name = "Selective Color"
 category = "Color Correction"
 implementation = "wgsl"
 ae_match_names = ["ADBE SelectiveColor"]
-flags = ["pixel-independent"]
+flags = ["pixel-independent", "keeps-alpha"]
 shader = "shaders/selective_color.wgsl"
 
 [[effect.param]]
@@ -652,6 +652,7 @@ name = "Video Limiter"
 category = "Color Correction"
 implementation = "wgsl"
 ae_match_names = ["ADBE DigitalVideoLimiter"]
+flags = ["keeps-alpha"]
 shader = "shaders/video_limiter.wgsl"
 includes = ["shaders/signal_limit.wgsl"]
 

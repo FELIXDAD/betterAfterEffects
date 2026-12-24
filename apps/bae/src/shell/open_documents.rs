@@ -14,9 +14,10 @@ use std::ffi::{CStr, c_char};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
 use objc2::sel;
-use objc2_foundation::{NSArray, NSURL};
+use objc2_foundation::{NSArray, NSURL, NSURLContentTypeKey};
 
 /// winit 0.30's `NSApplicationDelegate` subclass (`platform_impl/macos/app_state.rs`).
 const WINIT_DELEGATE: &CStr = c"WinitApplicationDelegate";
@@ -69,16 +70,35 @@ pub fn pointer_in_view(window: &winit::window::Window) -> Option<egui::Pos2> {
     }
 }
 
+/// A project for the system recent-documents list (Dock): [`recent`].
+#[derive(Debug)]
+pub struct Recent(Retained<NSURL>);
+
+// SAFETY: a URL does not change, and Foundation lets any thread use one.
+unsafe impl Send for Recent {}
+
+/// The project at `path`, if it is there, for [`note_recent`]. macOS wants its
+/// type, which it reads from the project (a package's `Contents/PkgInfo`). Read
+/// here, the URL keeps it, so [`note_recent`] reads nothing: this belongs on a
+/// thread that may wait for a NAS that stopped answering.
+pub fn recent(path: &std::path::Path) -> Option<Recent> {
+    objc2::rc::autoreleasepool(|_| {
+        let url = NSURL::from_file_path(path)?;
+        let mut kind = None;
+        // SAFETY: an existing key, whose value (a `UTType`) is not looked at.
+        unsafe { url.getResourceValue_forKey_error(&mut kind, NSURLContentTypeKey) }.ok()?;
+        Some(Recent(url))
+    })
+}
+
 /// Publish a successful open or save to the system recent-documents list (Dock).
-pub fn note_recent(path: &std::path::Path) {
+pub fn note_recent(project: &Recent) {
     use objc2::{class, msg_send};
-    if let Some(url) = NSURL::from_file_path(path) {
-        // SAFETY: the desktop shell calls this on the main thread with a live file URL.
-        unsafe {
-            let controller: *mut AnyObject =
-                msg_send![class!(NSDocumentController), sharedDocumentController];
-            let (): () = msg_send![controller, noteNewRecentDocumentURL: &*url];
-        }
+    // SAFETY: the desktop shell calls this on the main thread with a live file URL.
+    unsafe {
+        let controller: *mut AnyObject =
+            msg_send![class!(NSDocumentController), sharedDocumentController];
+        let (): () = msg_send![controller, noteNewRecentDocumentURL: &*project.0];
     }
 }
 
@@ -141,12 +161,22 @@ fn file_paths(urls: &NSArray<NSURL>) -> Vec<PathBuf> {
 mod tests {
     use std::sync::mpsc;
 
-    use objc2::rc::Retained;
     use objc2::runtime::{ClassBuilder, NSObject};
     use objc2::{ClassType as _, msg_send};
     use objc2_foundation::NSString;
 
     use super::*;
+
+    /// A project in macOS's recent list is read before the UI thread notes it,
+    /// and one that is not there is not noted.
+    #[test]
+    fn a_recent_project_has_to_be_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Film.bae");
+        assert!(recent(&path).is_none());
+        std::fs::create_dir(&path).unwrap();
+        assert!(recent(&path).is_some());
+    }
 
     /// The added method receives Finder's URL array and hands the file paths (with
     /// spaces and non-ASCII characters intact) to the sink.

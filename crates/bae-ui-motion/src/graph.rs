@@ -1297,7 +1297,8 @@ impl GraphEditor {
                                     self.picked(k, j)
                                 };
                                 if move_it {
-                                    *cj += dv;
+                                    let (min, max) = p.clamp.unwrap_or((f64::MIN, f64::MAX));
+                                    *cj = (*cj + dv).clamp(min, max);
                                 }
                             }
                             e.value = Some(recompose(&kf.value, &c));

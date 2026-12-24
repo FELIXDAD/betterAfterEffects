@@ -42,7 +42,7 @@ struct BaeFrame {
   pixel_aspect: f32,
   shutter_angle: f32,       // 度
   shutter_phase: f32,
-  flags: u32,               // BAE_FRAME_LINEAR | BAE_FRAME_FINAL | BAE_FRAME_HIGH_QUALITY | BAE_FRAME_FLOAT | BAE_FRAME_16_BPC | BAE_FRAME_INPUT_STRAIGHT | BAE_FRAME_INPUT_OPAQUE
+  flags: u32,               // BAE_FRAME_LINEAR | BAE_FRAME_FINAL | BAE_FRAME_HIGH_QUALITY | BAE_FRAME_FLOAT | BAE_FRAME_16_BPC | BAE_FRAME_WHOLE | BAE_FRAME_INPUT_STRAIGHT | BAE_FRAME_INPUT_OPAQUE
   seed: u32,                // 每个效果实例固定的随机种子
   frame_index: i32,
   pass_index: u32,
@@ -67,6 +67,8 @@ var<uniform> params: BaeParams;   // 没有数值参数时不存在
 | `point3d` | `vec3<f32>` | 渲染像素 |
 
 `BAE_FRAME_16_BPC` 表示 16 bpc 整数工程，满白为 32768。
+
+`BAE_FRAME_WHOLE`：这一步写的是效果的结果，而且 AE 在这里存的是整数（8 bpc 为 255 级，16 bpc 为 32768 级）。宿主截断时顺便按非预乘颜色取整；计算式调用 `bae_depth_clamp` 时一样。
 
 `BAE_FRAME_FLOAT`：工程是 32 bpc（浮点）。没有这个标志时（8 / 16 bpc，AE 的默认），像素式效果的返回值由宿主截断到 `[0, 1]`（非预乘值），和 AE 整数缓冲的行为一致；AE 里"32 bpc 颜色时关闭"这类选项也按它判断。
 

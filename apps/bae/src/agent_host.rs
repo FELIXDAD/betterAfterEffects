@@ -228,17 +228,23 @@ fn app_options() -> McpOptions {
 
 /// Write `info` to a new file only the current user can read (mode 0600; on
 /// Windows a protected DACL that grants only the user's SID).
-fn write_private(path: &Path, info: &EndpointFile) -> io::Result<()> {
+pub(crate) fn write_private(path: &Path, info: &EndpointFile) -> io::Result<()> {
     let _ = std::fs::remove_file(path);
+    let mut file = create_private(path)?;
+    file.write_all(&serde_json::to_vec_pretty(info)?)?;
+    bae_model::durable::sync_file(&file)
+}
+
+/// A new, empty file only the current user can read.
+pub(crate) fn create_private(path: &Path) -> io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = options.open(path)?;
+    let file = options.open(path)?;
     #[cfg(windows)]
     windows_acl::current_user_only(path)?;
-    file.write_all(&serde_json::to_vec_pretty(info)?)?;
-    bae_model::durable::sync_file(&file)
+    Ok(file)
 }
 
 /// Read the endpoint file of a running BAE.

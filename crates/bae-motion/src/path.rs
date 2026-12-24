@@ -317,7 +317,7 @@ fn edit_all(
         .ok_or_else(|| fail(format!("{path} has no path yet")))?;
     let apply = |v: &mut Value| -> Result<(), CommandError> {
         if let Value::Bezier(b) = v {
-            *b = f(b)?;
+            *b = f(b)?.into();
         }
         Ok(())
     };
@@ -445,7 +445,7 @@ impl Command for SetVertices {
                 path: p.path,
                 attr: PATH_ATTR.into(),
                 time: p.time.unwrap_or(Time::ZERO),
-                value: Value::Bezier(shape),
+                value: Value::Bezier(shape.into()),
             },
         )?;
         if closes {

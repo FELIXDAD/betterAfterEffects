@@ -489,7 +489,7 @@ impl TargetEffect for Fractal {
             .f32(80, octaves.moves as f32)
             .f32(84, (self.number(p, opacity) * 0.01) as f32)
             .u32(88, octaves.list.len() as u32)
-            .u32(92, u32::from(params.float))
+            .u32(92, params.store() as u32)
             .f32s(96, &octaves.step.to_cols_array().map(|v| v as f32))
             .f32s(112, &octaves.level.map(|v| v as f32));
         let shape = shape(kind);
@@ -749,6 +749,7 @@ fn pixel_kernel(
             label: "fractal noise",
             wgsl: [
                 image_grid::CHANNEL_MATH,
+                crate::common::STORED,
                 bae_gpu::wgsl!("../../../shaders/image_grid.wgsl"),
                 &blend,
                 LATTICE,

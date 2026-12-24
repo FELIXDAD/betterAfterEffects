@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::binary::read_plugin;
+use crate::binary::{read_plugin, registers_itself};
 use crate::pipl::{CodeArch, PluginDescriptor, PluginKind};
 
 /// The architecture BAE runs on.
@@ -37,24 +37,39 @@ pub struct Installed {
     pub in_ae: bool,
 }
 
-/// Where AE keeps plug-ins on this machine: the shared MediaCore folder and
-/// the newest After Effects' own Plug-ins folder.
+/// An After Effects on this machine.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct AfterEffects {
+    /// The year in its name: 2026.
+    year: u32,
+    /// Its application folder.
+    app: PathBuf,
+}
+
+/// Where AE keeps plug-ins on this machine: the shared MediaCore folder, on macOS
+/// the user's own too, and the newest After Effects' own Plug-ins folder.
 pub fn ae_folders() -> Vec<PathBuf> {
-    let (common, inner) = if cfg!(windows) {
-        (
-            program_files().join(r"Adobe\Common\Plug-ins\7.0\MediaCore"),
-            r"Support Files\Plug-ins",
-        )
+    let mut folders = if cfg!(windows) {
+        vec![registry::common_plug_ins().unwrap_or_else(|| program_files().join(COMMON))]
     } else {
-        (
-            PathBuf::from("/Library/Application Support/Adobe/Common/Plug-ins/7.0/MediaCore"),
-            "Plug-ins",
-        )
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        std::iter::once(PathBuf::from("/"))
+            .chain(home)
+            .map(|root| root.join(COMMON))
+            .collect()
     };
-    let mut folders = vec![common];
-    folders.extend(newest_ae().map(|app| app.join(inner)));
+    folders.extend(newest_ae().map(|app| app.join(INNER).join("Plug-ins")));
     folders
 }
+
+const COMMON: &str = if cfg!(windows) {
+    r"Adobe\Common\Plug-ins\7.0\MediaCore"
+} else {
+    "Library/Application Support/Adobe/Common/Plug-ins/7.0/MediaCore"
+};
+
+/// What of an application folder holds the program, its plug-ins and its presets.
+const INNER: &str = if cfg!(windows) { "Support Files" } else { "" };
 
 fn program_files() -> PathBuf {
     std::env::var_os("ProgramFiles").map_or(PathBuf::from(r"C:\Program Files"), PathBuf::from)
@@ -62,53 +77,111 @@ fn program_files() -> PathBuf {
 
 /// The newest After Effects' application folder.
 pub fn newest_ae() -> Option<PathBuf> {
-    ae_apps(&apps()).pop()
+    installed_ae().pop().map(|ae| ae.app)
 }
 
-/// Where applications are installed.
-fn apps() -> PathBuf {
-    if cfg!(windows) {
+/// The After Effects of this machine, oldest first: in the folder applications are
+/// installed in, and, on Windows, wherever its installer says it put one.
+fn installed_ae() -> Vec<AfterEffects> {
+    let apps = if cfg!(windows) {
         program_files().join("Adobe")
     } else {
         PathBuf::from("/Applications")
-    }
+    };
+    let mut found = ae_in(&apps);
+    found.extend(registry::installed_ae());
+    found.sort();
+    found.dedup();
+    found
 }
 
-/// The After Effects application folders in `apps`, oldest first.
-fn ae_apps(apps: &Path) -> Vec<PathBuf> {
-    let mut found: Vec<PathBuf> = std::fs::read_dir(apps)
+/// The After Effects in the folder `apps`, oldest first.
+fn ae_in(apps: &Path) -> Vec<AfterEffects> {
+    let mut found: Vec<_> = std::fs::read_dir(apps)
         .into_iter()
         .flatten()
         .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with("Adobe After Effects 20"))
+        .filter_map(|e| {
+            let app = e.path();
+            let year = app.file_name()?.to_str()?.strip_prefix(NAMED)?;
+            let year = year.get(..4)?.parse().ok()?;
+            Some(AfterEffects { year, app })
         })
         .collect();
     found.sort();
     found
 }
 
+/// How an After Effects' application folder is named, before the year.
+const NAMED: &str = "Adobe After Effects ";
+
+/// What After Effects' installer wrote down on Windows.
+mod registry {
+    use std::path::PathBuf;
+
+    use bae_platform::registry;
+
+    use super::{AfterEffects, year_of};
+
+    const KEY: &str = r"SOFTWARE\Adobe\After Effects";
+
+    /// The folder a value of an After Effects' key holds, if it is there.
+    fn folder(version: &str, value: &str) -> Option<PathBuf> {
+        let folder = PathBuf::from(registry::text(&format!(r"{KEY}\{version}"), value)?);
+        folder.is_dir().then_some(folder)
+    }
+
+    /// The versions that have a key (26 of "26.0"), oldest first.
+    fn versions() -> Vec<(u32, String)> {
+        let keys = registry::keys(KEY).into_iter();
+        let mut found: Vec<_> = keys
+            .filter_map(|key| Some((key.split('.').next()?.parse().ok()?, key)))
+            .collect();
+        found.sort();
+        found
+    }
+
+    pub fn installed_ae() -> Vec<AfterEffects> {
+        let there = versions().into_iter().filter_map(|(major, version)| {
+            // Of the program: `…\Support Files\`.
+            let program = folder(&version, "InstallPath")?;
+            Some(AfterEffects {
+                year: year_of(major),
+                app: program.parent()?.to_owned(),
+            })
+        });
+        there.collect()
+    }
+
+    /// The folder of plug-ins for all of Adobe's programs.
+    pub fn common_plug_ins() -> Option<PathBuf> {
+        let mut versions = versions().into_iter().rev();
+        versions.find_map(|(_, version)| folder(&version, "CommonPluginInstallPath"))
+    }
+}
+
+/// The year in the name of version `major`: 26 is After Effects 2026, 18 was 2021.
+fn year_of(major: u32) -> u32 {
+    if major >= 22 {
+        2000 + major
+    } else {
+        2003 + major
+    }
+}
+
 /// The animation presets that come with the newest After Effects that has
 /// any (an uninstalled one can leave its folder behind): its name ("After
 /// Effects 2026") and its Presets folder.
 pub fn ae_presets() -> Option<(String, PathBuf)> {
-    ae_presets_in(&apps())
+    presets_of(installed_ae())
 }
 
-fn ae_presets_in(apps: &Path) -> Option<(String, PathBuf)> {
-    let inner = if cfg!(windows) {
-        r"Support Files\Presets"
-    } else {
-        "Presets"
-    };
-    ae_apps(apps).into_iter().rev().find_map(|app| {
-        let name = app.file_name()?.to_str()?;
-        let name = name.strip_prefix("Adobe ").unwrap_or(name).to_owned();
-        let folder = app.join(inner);
-        folder.is_dir().then_some((name, folder))
+fn presets_of(installed: Vec<AfterEffects>) -> Option<(String, PathBuf)> {
+    installed.into_iter().rev().find_map(|ae| {
+        let folder = ae.app.join(INNER).join("Presets");
+        folder
+            .is_dir()
+            .then(|| (format!("After Effects {}", ae.year), folder))
     })
 }
 
@@ -151,21 +224,44 @@ fn is_cineware(path: &Path) -> bool {
         .is_some_and(|n| n.to_ascii_lowercase().starts_with("cineware_ae_"))
 }
 
-/// Every effect in `folders` that BAE can offer, and why others are not
-/// (for the log).
-pub fn scan(folders: &[PathBuf]) -> (Vec<Installed>, Vec<String>) {
+/// What [`scan`] finds in AE's plug-in folders.
+#[derive(Debug, Default)]
+pub struct Found {
+    /// Every effect that BAE can offer, by its PiPL.
+    pub effects: Vec<Installed>,
+    /// Why others are not offered, for the log.
+    pub skipped: Vec<String>,
+    /// Files without a PiPL that can be read, which say themselves what they are
+    /// when they are asked ([`crate::binary::registers_itself`]); and whether each
+    /// is in an After Effects application folder.
+    pub unread: Vec<(PathBuf, bool)>,
+}
+
+impl From<Vec<Installed>> for Found {
+    fn from(effects: Vec<Installed>) -> Self {
+        Found {
+            effects,
+            ..Found::default()
+        }
+    }
+}
+
+/// The effects in `folders`, without running any.
+pub fn scan(folders: &[PathBuf]) -> Found {
     let mut files = Vec::new();
     for folder in folders {
         walk(folder, 0, &mut files);
     }
+    let newest = newest_ae();
     let adobe = |path: &Path| {
-        path.components().any(|c| {
-            c.as_os_str()
-                .to_string_lossy()
-                .starts_with("Adobe After Effects 20")
-        })
+        newest.as_ref().is_some_and(|app| path.starts_with(app))
+            || path.components().any(|c| {
+                c.as_os_str()
+                    .to_string_lossy()
+                    .starts_with("Adobe After Effects 20")
+            })
     };
-    let mut skipped = Vec::new();
+    let (mut skipped, mut unread) = (Vec::new(), Vec::new());
     let mut by_name: BTreeMap<String, Installed> = BTreeMap::new();
     for path in files {
         if is_cineware(&path) {
@@ -174,10 +270,18 @@ pub fn scan(folders: &[PathBuf]) -> (Vec<Installed>, Vec<String>) {
         }
         let file = match read_plugin(&path) {
             Ok(f) if f.effects.is_empty() && !adobe(&path) => {
-                skipped.push(format!("{}: no PiPL", path.display()));
+                match registers_itself(&path) {
+                    Some(_) => unread.push((path, false)),
+                    None => skipped.push(format!("{}: no PiPL", path.display())),
+                }
                 continue;
             }
             Ok(f) => f,
+            Err(_) if registers_itself(&path).is_some() => {
+                let in_ae = adobe(&path);
+                unread.push((path, in_ae));
+                continue;
+            }
             Err(e) => {
                 skipped.push(e);
                 continue;
@@ -209,7 +313,11 @@ pub fn scan(folders: &[PathBuf]) -> (Vec<Installed>, Vec<String>) {
             }
         }
     }
-    (by_name.into_values().collect(), skipped)
+    Found {
+        effects: by_name.into_values().collect(),
+        skipped,
+        unread,
+    }
 }
 
 #[cfg(test)]
@@ -223,7 +331,7 @@ mod preset_tests {
         let root = std::env::temp_dir().join(format!("bae-ae-presets-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
-        assert_eq!(ae_presets_in(&root), None);
+        assert_eq!(presets_of(ae_in(&root)), None);
         let inner = if cfg!(windows) {
             r"Support Files\Presets"
         } else {
@@ -234,13 +342,29 @@ mod preset_tests {
             std::fs::create_dir_all(if presets { app.join(inner) } else { app }).unwrap();
         }
         assert_eq!(
-            ae_presets_in(&root),
+            presets_of(ae_in(&root)),
             Some((
                 "After Effects 2026".to_owned(),
                 root.join("Adobe After Effects 2026").join(inner)
             ))
         );
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Installed elsewhere its folder can have any name; the version says the year.
+    #[test]
+    fn the_newest_after_effects_is_that_of_the_newest_year() {
+        let ae = |year, app: &str| AfterEffects {
+            year,
+            app: app.into(),
+        };
+        let mut all = [
+            ae(year_of(26), "/d/ae"),
+            ae(2025, "/z/Adobe After Effects 2025"),
+        ];
+        all.sort();
+        assert_eq!(all[1].app, Path::new("/d/ae"));
+        assert_eq!([17, 18, 22, 25].map(year_of), [2020, 2021, 2022, 2025]);
     }
 }
 
@@ -310,7 +434,11 @@ mod tests {
             &root.join("Vendor/Cineware Look.plugin"),
             &effect("Vendor Look", 1),
         );
-        let (found, skipped) = scan(std::slice::from_ref(&root));
+        let Found {
+            effects: found,
+            skipped,
+            ..
+        } = scan(std::slice::from_ref(&root));
         let names: Vec<_> = found
             .iter()
             .map(|f| {
