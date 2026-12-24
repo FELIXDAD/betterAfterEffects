@@ -180,13 +180,20 @@ fn levels(target: &Builtin, individual: bool) -> Builtin {
 }
 
 fn map_levels(p: Params<'_>) -> Translation<'_> {
-    let id = if p.def.match_name == "ADBE Pro Levels" {
-        38
-    } else {
-        8
-    };
     let clip = |i| Some(Value::Int(if p.b(i) { 1 } else { 2 }));
-    Translation::patch(p, [(2, None), (id, clip(id)), (id + 1, clip(id + 1))])
+    if p.def.match_name == "ADBE Pro Levels" {
+        // Its data is only the histogram.
+        Translation::patch(p, [(2, None), (38, clip(38)), (39, clip(39))])
+    } else {
+        // Every channel's settings, as the new one's; not what does not start
+        // as they do in AE.
+        let ours = match p.value(2) {
+            Some(Value::Bytes(b)) => b.starts_with(&[0, 0x0f, 0x10, 0xa7]),
+            _ => true,
+        };
+        let data = p.value(2).filter(|_| ours).cloned();
+        Translation::patch(p, [(2, data), (8, clip(8)), (9, clip(9))])
+    }
 }
 
 fn alpha_levels(target: &Builtin, old: &str, id: &str, white: f64) -> Builtin {
