@@ -3,10 +3,10 @@
 
 use std::sync::Arc;
 
-use bae_anim::{AttrOverride, EvaluatedComp, Evaluator};
+use bae_anim::{AttrOverride, EvaluatedComp, Evaluator, Pace};
 use bae_model::{
-    AttrSpec, AuthorId, Expression, Keyframe, Op, PrimPath, PrimType, Stage, StageEvent,
-    TextDocument, Time, Transaction, Value,
+    AttrSpec, AuthorId, Expression, Keyframe, ModelError, Op, PrimPath, PrimType, Stage,
+    StageEvent, Sublayer, TextDocument, Time, Transaction, Value,
 };
 
 fn p(s: &str) -> PrimPath {
@@ -217,6 +217,9 @@ fn values(c: &EvaluatedComp) -> String {
 
 /// What a new evaluator gives at `time` with `overrides`.
 fn fresh(stage: &Stage, time: Time, overrides: &[AttrOverride]) -> String {
+    // (Of a stage of its own: what others compiled of this one, it would use.)
+    let layers = stage.sublayers().map(|l| Sublayer::from_mirror(l.mirror()));
+    let stage = &Stage::from_sublayers(layers.collect()).unwrap();
     let mut ev = Evaluator::new();
     ev.set_overrides(overrides.to_vec());
     values(&ev.evaluate_comp(stage, &p(MAIN), time).unwrap())
@@ -654,5 +657,136 @@ fn contents_that_change_a_little_are_what_they_are() {
             }
         }
         check(&mut ev, &stage, &[], "the end".into());
+    }
+}
+
+/// The viewer, playback and a panel look at one comp and hear of an edit at different times:
+/// whoever comes first compiles it for the others, and each gets what a new one gives, bit for
+/// bit. A comp in it, shape layers, a parent, a matte and a source that all change. The last
+/// one follows the project in a copy, as playback does. Now and then a step fails after somebody
+/// looked at the comp in the middle of it.
+#[test]
+fn several_evaluators_share_what_they_compile() {
+    let mut stage = Stage::new();
+    let path = |i: usize| format!("{MAIN}/layers/shape/contents/g{}/path{}", i % 4, i % 3);
+    let corner = |x: f64| -> Value {
+        let path = bae_model::BezierPath {
+            vertices: vec![[x, 0.0], [50.0, x], [0.0, 50.0]],
+            in_tangents: vec![[0.0; 2]; 3],
+            out_tangents: vec![[1.0, x]; 3],
+            closed: true,
+            feather: Vec::new(),
+        };
+        Value::Bezier(path.into())
+    };
+    edit(&mut stage, |b| {
+        b.prim("/comps", PrimType::FOLDER)
+            .comp(MAIN)
+            .comp("/comps/in");
+        b.layer("/comps/in", "a", "solid");
+        for name in ["top", "matte", "parent"] {
+            b.layer(MAIN, name, "solid");
+        }
+        let nested = b.layer(MAIN, "nested", "pre_comp");
+        b.set(&nested, "source", Value::PrimRef(p("/comps/in")));
+        let shape = b.layer(MAIN, "shape", "shape");
+        b.set(&shape, "parent", Value::PrimRef(p(&layer("parent"))));
+        b.set(&shape, "track_matte", Value::Enum("alpha".into()));
+        b.set(
+            &shape,
+            "track_matte_layer",
+            Value::PrimRef(p(&layer("matte"))),
+        );
+        b.prim(&format!("{shape}/contents"), PrimType::FOLDER);
+        for g in 0..4 {
+            b.prim(&format!("{shape}/contents/g{g}"), PrimType::SHAPE_GROUP);
+        }
+        for i in 0..12 {
+            b.prim(&path(i), PrimType::PATH)
+                .set(&path(i), "path", corner(i as f64));
+        }
+    });
+    let mut dice = 11_u32;
+    let mut roll = |n: usize| {
+        dice = dice.wrapping_mul(1_103_515_245).wrapping_add(12_345) % (1 << 31);
+        (dice / 65_536) as usize % n
+    };
+    let mut evaluators: [(Evaluator, Vec<StageEvent>); 3] = Default::default();
+    let mut copy = stage.reading_copy();
+    let mut added = 0;
+    for step in 0..400 {
+        let x = step as f64;
+        let event = edit(&mut stage, |b| match roll(9) {
+            0..=2 => _ = b.set(&path(roll(12)), "path", corner(x)),
+            3 => _ = b.set(&layer("parent"), "transform:position", [x, 3.0]),
+            4 => _ = b.set("/comps/in/layers/a", "transform:rotation", x),
+            5 => {
+                added += 1;
+                b.layer(MAIN, &format!("more{added}"), "solid");
+            }
+            6 if added > 0 => {
+                b.remove(&layer(&format!("more{added}")));
+                added -= 1;
+            }
+            7 => {
+                let keys = vec![(0.0, 0.0.into()), (2.0, x.into())];
+                b.keys(&layer("matte"), "transform:rotation", keys);
+            }
+            _ => _ = b.set(MAIN, "width", Value::Int(100 + step)),
+        });
+        for (_, waiting) in &mut evaluators[..2] {
+            waiting.push(event.clone());
+        }
+        if roll(5) == 0 {
+            let author = AuthorId::new("user:test").unwrap();
+            let failed = stage.transact(&author, "fails", |tx| {
+                B(tx).set(&path(roll(12)), "path", corner(-x));
+                let within = Evaluator::new().evaluate_comp(tx.stage(), &p(MAIN), secs(0.0));
+                assert_eq!(values(&within.unwrap()), fresh(tx.stage(), secs(0.0), &[]));
+                Err::<(), _>(ModelError::RootNotEditable)
+            });
+            assert!(failed.is_err());
+        }
+        for _ in 0..roll(4) {
+            let which = roll(3);
+            let (evaluator, waiting) = &mut evaluators[which];
+            let mut stage = &stage;
+            if which == 2 {
+                for layer in stage.sublayers() {
+                    waiting.push(copy.set_mirror(layer.mirror()).unwrap());
+                }
+                copy.is_copy_of(stage.revision());
+                stage = &copy;
+            }
+            waiting.drain(..).for_each(|e| evaluator.invalidate(&e));
+            // Now and then one drags something, in the shape or the layer itself: nobody else
+            // sees that, and what is dragged is not the same at every time.
+            let drag = |prim: String, attr: &str, value: Value| AttrOverride {
+                prim: p(&prim),
+                attr: attr.into(),
+                spec: AttrSpec::with_value(value),
+            };
+            let dragged = match roll(6) {
+                0 => vec![drag(path(roll(12)), "path", corner(-x))],
+                1 => vec![drag(layer("shape"), "transform:position", [x, 7.0].into())],
+                _ => Vec::new(),
+            };
+            evaluator.set_overrides(dragged.clone());
+            let time = secs(roll(4) as f64 / 2.0);
+            let out = match roll(2) {
+                0 => evaluator.evaluate_comp(stage, &p(MAIN), time).unwrap(),
+                _ => (*evaluator
+                    .evaluate_comp_shared(stage, &p(MAIN), time)
+                    .unwrap())
+                .clone(),
+            };
+            assert_eq!(values(&out), fresh(stage, time, &dragged), "step {step}");
+            let shape = out.layers.iter().find(|l| *l.name == *"shape").unwrap();
+            let expected = match dragged.first() {
+                Some(d) if d.attr == "path" => Pace::Unknown,
+                _ => Pace::Still,
+            };
+            assert_eq!(shape.pace, expected, "step {step}");
+        }
     }
 }
