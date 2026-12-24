@@ -436,6 +436,8 @@ struct DisplayCache {
     /// The frames of what no viewer shows, against the same budget (tests:
     /// this viewer's own).
     kept: Arc<Kept>,
+    /// The memory to leave to others, as [`ram_budget_now`] takes it.
+    reserve: (i64, bool),
     /// Requested frames that could be displayed but could not be cached in RAM.
     uncached: Vec<Time>,
     scene: Option<SceneKey>,
@@ -471,6 +473,7 @@ impl Default for DisplayCache {
             ram: FrameCache::shared_in(0, ram_budget),
             ram_budget,
             kept,
+            reserve: (0, false),
             uncached: Vec::new(),
             scene: None,
             revision: 1,
@@ -488,20 +491,7 @@ impl DisplayCache {
     fn sync(&mut self, stage: &Stage, key: &SceneKey, gpu_budget: u64, ram_budget: u64) -> bool {
         // GPU Preview Cache is what all viewers' frames share together.
         bae_media::memory::rendered().set_budget(gpu_budget);
-        self.ram_budget.set_budget(ram_budget);
-        let old_budget = self.ram.stats().budget;
-        if old_budget != ram_budget {
-            // A smaller one (the system has less free: an AE plug-in's
-            // runners rendering ahead): the frames beyond it go in `tidy`.
-            self.ram.resize(ram_budget);
-            tracing::debug!(
-                "preview RAM budget {} → {} MiB",
-                old_budget >> 20,
-                ram_budget >> 20
-            );
-            self.uncached.clear();
-            self.revision += 1;
-        }
+        self.resize_ram(ram_budget);
         let budget = gpu_budget.min(64 << 20);
         if self.frames.stats().budget != budget {
             self.frames.set_budget(budget);
@@ -559,6 +549,20 @@ impl DisplayCache {
         let _ = stage.changes_since(stage.revision());
         self.revision += 1;
         self.is_untidy()
+    }
+
+    /// With a smaller budget (the system has less free: an AE plug-in's runners
+    /// rendering ahead) the frames beyond it go in [`DisplayCache::tidy`].
+    fn resize_ram(&mut self, budget: u64) {
+        self.ram_budget.set_budget(budget);
+        let old = self.ram.stats().budget;
+        if old == budget {
+            return;
+        }
+        self.ram.resize(budget);
+        tracing::debug!("preview RAM budget {} → {} MiB", old >> 20, budget >> 20);
+        self.uncached.clear();
+        self.revision += 1;
     }
 
     /// Whether there is work for [`DisplayCache::tidy`] or [`Kept::check`].
@@ -1615,7 +1619,8 @@ impl PlaybackPreview {
             state.cache.revision += 1;
         }
         let gpu_budget = (budget_mib.max(0) as u64) << 20;
-        let ram_budget = ram_budget_now(&self.shared, reserved_gb, explicit);
+        state.cache.reserve = (reserved_gb, explicit);
+        let ram_budget = ram_budget_now(&self.shared, state.cache.reserve);
         if state.cache.sync(stage, &key, gpu_budget, ram_budget) {
             self.shared.changed.notify_all();
         }
@@ -1980,6 +1985,9 @@ struct Job {
     reads: FrameReads,
 }
 
+/// How often the memory the system has is looked at while no frame is asked for.
+const LOOK_AGAIN: Duration = Duration::from_secs(1);
+
 /// Between two parts of a long job on the cache, for whoever waits for it.
 const BETWEEN: Duration = Duration::from_micros(100);
 
@@ -2013,8 +2021,22 @@ fn upload_worker(
                 kept.check(AT_ONCE);
                 std::thread::sleep(BETWEEN);
                 shared.state.lock().unwrap()
-            } else {
+            } else if state.cache.ram_budget.bytes() == 0 {
                 shared.changed.wait(state).unwrap()
+            } else {
+                let (state, rested) = shared.changed.wait_timeout(state, LOOK_AGAIN).unwrap();
+                if !rested.timed_out() {
+                    state
+                } else {
+                    // The interface rests, or BAE is behind another program:
+                    // that one may need the memory.
+                    let reserve = state.cache.reserve;
+                    drop(state);
+                    let budget = ram_budget_now(shared, reserve);
+                    let mut state = shared.state.lock().unwrap();
+                    state.cache.resize_ram(budget);
+                    state
+                }
             };
             continue;
         };
@@ -2999,7 +3021,7 @@ fn preview_ram_budget(
 
 /// The RAM preview's budget now: [`preview_ram_budget`] held steady by the
 /// process's [`RamGovernor`] (or what a test set).
-fn ram_budget_now(shared: &Shared, reserved_gb: i64, explicit: bool) -> u64 {
+fn ram_budget_now(shared: &Shared, (reserved_gb, explicit): (i64, bool)) -> u64 {
     #[cfg(test)]
     {
         let set = shared

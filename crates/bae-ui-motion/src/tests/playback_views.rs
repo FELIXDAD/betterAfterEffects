@@ -448,6 +448,48 @@ fn what_is_not_on_screen_makes_room() {
     shrink(4, 4, 0);
 }
 
+/// BAE is behind another program that takes the memory: nobody asks for a
+/// frame, and what is not on screen goes all the same.
+#[test]
+fn memory_goes_back_while_the_interface_rests() {
+    const GIB: u64 = 1 << 30;
+    let Some(mut v) = Viewer::new() else {
+        return;
+    };
+    let (a, _) = v.comp("A", [1., 0., 0., 1.]);
+    let memory = |v: &Viewer, free: u64, short, at| {
+        let at = Duration::from_secs(at);
+        v.worker.simulate_memory(16 * GIB, free, short, at);
+    };
+    v.worker.set_ram_budget(0);
+    memory(&v, 9 * GIB, false, 0);
+    // Three GiB at each resolution, as the budget counts them.
+    let half = |v: &Viewer| {
+        let times = (0..FRAMES).map(|i| RATE.frame_to_time(i));
+        v.worker
+            .stuff(times, 1, 3 * GIB / FRAMES as u64, |_| vec![]);
+    };
+    for resolution in [1, 2] {
+        v.poll((&a, resolution), 0);
+        half(&v);
+    }
+    let all = v.worker.ram_bytes_of_all();
+    assert_eq!(all, 6 * GIB);
+
+    // Half a GiB is left: it gives a GiB and a half back, at once when it sees
+    // that.
+    memory(&v, GIB / 2, true, 9);
+    let since = std::time::Instant::now();
+    let mut patience = super::Patience::new(0);
+    while v.worker.ram_bytes_of_all() > all - 3 * GIB / 2 {
+        patience.check(v.worker.ram_bytes_of_all(), "the memory back");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    println!("given back after {:?}", since.elapsed());
+    assert_eq!(v.worker.ram_bytes(), 3 * GIB, "what is on screen stays");
+    assert_eq!(v.worker.kept_views()[0].2, FRAMES as usize / 2);
+}
+
 /// How long the interface waits for the cache with an hour of frames in it:
 /// leaving a resolution and coming back, an edit, a smaller budget while it
 /// plays and at rest, a purge.
