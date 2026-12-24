@@ -31,3 +31,64 @@ key = "clip_color"
 type = "color"
 name = "Clip Color"
 default = [1, 0, 0, 1]
+
+[[effect]]
+id = "hdr-compander"
+name = "HDR Compander"
+category = "Utility"
+implementation = "wgsl"
+ae_match_names = ["ADBE Compander"]
+keywords = ["hdr", "range", "compress", "expand"]
+flags = ["pixel-independent", "keeps-alpha"]
+shader = "shaders/hdr_compander.wgsl"
+identity_when = "params.gain == 1 && params.gamma == 1"
+
+[[effect.param]]
+id = 1
+key = "mode"
+type = "popup"
+name = "Mode:"
+default = 1
+choices = ["Compress Range", "Expand Range"]
+
+[[effect.param]]
+id = 2
+key = "gain"
+type = "float"
+name = "Gain"
+default = 1.0
+range = [0.01, 100.0]
+slider = [1.0, 10.0]
+precision = 2
+
+[[effect.param]]
+id = 3
+key = "gamma"
+type = "float"
+name = "Gamma"
+default = 1.0
+range = [0.1, 10.0]
+slider = [0.1, 5.0]
+precision = 2
+
+[[effect]]
+id = "hdr-highlight-compression"
+name = "HDR Highlight Compression"
+category = "Utility"
+implementation = "wgsl"
+ae_match_names = ["ADBE HDR ToneMap"]
+keywords = ["hdr", "tone", "highlights"]
+flags = ["pixel-independent", "keeps-alpha"]
+shader = "shaders/hdr_highlight_compression.wgsl"
+identity_when = "params.amount == 0"
+
+[[effect.param]]
+id = 1
+key = "amount"
+type = "float"
+name = "Amount"
+default = 100.0
+range = [0.0, 100.0]
+slider = [0.0, 100.0]
+precision = 1
+display = "percent"
