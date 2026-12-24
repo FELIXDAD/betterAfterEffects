@@ -2,6 +2,9 @@
 //! memory for a frame as its slider says, whatever the size of the picture. Every process
 //! that draws writes a line into the file `BAE_TAKES_MEMORY_LOG` names. No code of Adobe's.
 
+// (The bindings' constants are signed on Windows.)
+#![allow(clippy::unnecessary_cast)]
+
 use std::ffi::{c_char, c_void};
 use std::io::Write as _;
 

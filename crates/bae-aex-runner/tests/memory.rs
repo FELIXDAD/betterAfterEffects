@@ -64,7 +64,8 @@ fn processes_are_started_by_what_a_frame_takes() {
     let megabytes = registries.definitions.get(&id).unwrap().params[0].id;
 
     let rect = IRect::new(0, 0, 64, 64);
-    let input = testing::upload(&gpu, rect, 1.0, &[[0.2, 0.4, 0.6, 1.0]; 64 * 64]).unwrap();
+    let pixels = vec![[0.2, 0.4, 0.6, 1.0]; 64 * 64];
+    let input = testing::upload(&gpu, rect, 1.0, &pixels).unwrap();
     let instance = RenderEffect {
         path: PrimPath::new("/comp/layers/solid/effects/memory").unwrap(),
         effect: "BAE Takes Memory".into(),
