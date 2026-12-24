@@ -1,0 +1,10 @@
+#!/bin/bash
+# Git hook: nothing private goes to GitHub (see prepush-check.sh beside it). Install once per clone; all its worktrees use it:
+#
+#   cp tools/git/pre-push tools/git/prepush-check.sh "$(git rev-parse --git-common-dir)/hooks/"
+#
+check="$(dirname "$0")/prepush-check.sh"; [ -f "$check" ] || exit 0
+while read -r _ sha ref _; do
+  [ "$sha" = 0000000000000000000000000000000000000000 ] && continue
+  bash "$check" --sha "$sha" "${ref#refs/heads/}" >&2 || exit 1
+done

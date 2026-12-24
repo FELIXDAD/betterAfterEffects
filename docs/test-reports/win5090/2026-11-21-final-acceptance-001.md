@@ -199,7 +199,7 @@ BAE EXR（参考，1 次，#12 同机先前构建）：约 **3.0 s** / 300 帧�
 | # | 检查 | 结果 | 证据 |
 |---|---|---|---|
 | 前置 | 新建合成 + 矩形 | **通过** | 菜单 UIA 可点；标题带 `*` |
-| Ctrl+M | 入队 | **通过** | 左栏 RQ：Comp 1 **Queued**，Format PNG，Output `C:\Users\king\Movies\Comp 1\Comp 1_[####].png`，Frames **0–299** |
+| Ctrl+M | 入队 | **通过** | 左栏 RQ：Comp 1 **Queued**，Format PNG，Output `C:\Users\<user>\Movies\Comp 1\Comp 1_[####].png`，Frames **0–299** |
 | 1 | PNG 实渲（文件数=工作区帧） | **未闭环** | egui「Render」按钮 Win32/orca 点击不稳定（DPI 感知后窗口 2182×1286/1316 漂移）；未能稳定写出序列 |
 | 2 | 不压缩 TIFF | **未闭环** | 同上（依赖 Render） |
 | 3 | EXR | **未闭环** | 同上 |
