@@ -1051,6 +1051,58 @@ fn smaller_copies_of_a_part_have_the_cells_of_the_whole() {
     }
 }
 
+/// An effect that goes by where its input ends (it wraps around, repeats the edges, moves
+/// what is there) gets all of it, also after one that draws only where a comp has anything.
+#[test]
+fn what_goes_by_the_edges_of_its_input_gets_all_of_it() {
+    let Some(gpu) = context() else { return };
+    let mut renderer = renderer(&gpu);
+    let main = PrimPath::new("/comps/main").unwrap();
+    let float = Value::Float;
+    let after = [
+        ("ADBE Offset", vec![(1, Value::Vec2([33.0, 90.0]))]),
+        ("ADBE Offset", vec![(2, float(0.3))]),
+        (
+            "ADBE Gaussian Blur 2",
+            vec![(1, float(30.0)), (3, Value::Bool(true))],
+        ),
+        (
+            "ADBE Box Blur2",
+            vec![(1, float(9.0)), (4, Value::Bool(true))],
+        ),
+        ("ADBE Mirror", vec![(1, Value::Vec2([90.0, 60.0]))]),
+        ("ADBE Mosaic", Vec::new()),
+        ("ADBE Polar Coordinates", vec![(1, float(0.6))]),
+        ("ADBE Twirl", vec![(1, float(80.0)), (2, float(60.0))]),
+        ("ADBE Turbulent Displace", vec![(2, float(30.0))]),
+        ("ADBE Bulge", vec![(4, float(1.5))]),
+        ("ADBE Spherize", vec![(1, float(70.0))]),
+        ("CC RepeTile", vec![(1, float(40.0)), (2, float(30.0))]),
+        ("CC Kaleida", Vec::new()),
+        ("ADBE Ramp", Vec::new()),
+    ];
+    for (name, params) in after {
+        let effects = [("ADBE Tint", Vec::new()), (name, params)];
+        let layer = nested(&main.child("a").unwrap(), Some([60.0, 40.0]));
+        let mut comp = RenderComp::new(main.clone(), SIZE[0], SIZE[1]);
+        comp.layers = vec![with_effects(layer, &effects)];
+        for resolution in [Resolution::Full, Resolution::Half] {
+            let request = RenderRequest {
+                depth: BitDepth::Bpc16,
+                resolution,
+                purpose: RenderPurpose::Final,
+                ..RenderRequest::full()
+            };
+            let how = differs(&gpu, &mut renderer, &comp, request, true);
+            assert!(
+                how.is_none(),
+                "{effects:?}, {resolution:?}: {}",
+                how.unwrap()
+            );
+        }
+    }
+}
+
 /// Comps in comps, each scaled and blurred, one behind a matte that is one too: only one
 /// of them is cut between its texels, so that what they differ by does not add up.
 #[test]
