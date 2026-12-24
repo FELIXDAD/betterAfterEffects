@@ -28,8 +28,9 @@ const TIMES: usize = 4;
 /// How many layers of pieces are seen through each other at most.
 const LAYERS: usize = 4;
 /// Pixels drawn at once: 80 MB of samples, or 32 where a GPU keeps those that nothing reads
-/// in its tiles.
+/// in its tiles; twice that for so many pieces that drawing them again costs more.
 const AT_ONCE: i32 = 1 << 20;
+const MANY_TRIANGLES: f64 = 4e5;
 /// Steps at most: by then every piece is long gone, or lies where it is.
 const MOST_STEPS: usize = 20 * 60 * 30;
 
@@ -582,7 +583,16 @@ pub(super) fn render(
         &[0, 1, 2, 3]
     };
     let out = target.allocate_format(roi, input.pixel_scale, COLOR)?;
-    let rows = (AT_ONCE / roi.width().max(1) as i32).clamp(16, roi.height().max(16) as i32);
+    let triangles = broken
+        .draws
+        .iter()
+        .map(|d| (d.triangles.len() / 3) as f64 * d.pieces.len() as f64);
+    let triangles = triangles.sum::<f64>();
+    let at_once = match triangles > MANY_TRIANGLES {
+        true => 2 * AT_ONCE,
+        false => AT_ONCE,
+    };
+    let rows = (at_once / roi.width().max(1) as i32).clamp(16, roi.height().max(16) as i32);
     let samples = shatters.samples(device, [roi.width(), rows as u32], layers > 1);
     let mut before = Vec::new();
     for depth in samples.depths.iter().filter(|_| layers > 1) {
@@ -596,11 +606,6 @@ pub(super) fn render(
         }));
     }
     let pace = bae_gpu::Pace::default();
-    let triangles = broken
-        .draws
-        .iter()
-        .map(|d| (d.triangles.len() / 3) as f64 * d.pieces.len() as f64);
-    let triangles = triangles.sum::<f64>();
     let mut work = 0.;
     for y in (roi.y0..roi.y1).step_by(rows as usize) {
         let rect = IRect::new(roi.x0, y, roi.x1, y + rows);
