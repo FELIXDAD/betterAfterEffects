@@ -2287,11 +2287,11 @@ unsafe extern "C" fn set_data(
     size: ae::A_u_long,
     data: *const c_void,
 ) -> ae::A_Err {
-    if data.is_null() {
+    if data.is_null() && size > 0 {
         return bad();
     }
-    // SAFETY: `data` holds `size` bytes.
-    let v = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), size as usize) }.to_vec();
+    // SAFETY: `data` holds `size` bytes. (A handle of nothing has no address.)
+    let v = unsafe { crate::host::bytes_at(data, size as usize) }.to_vec();
     set(section, value_key, v)
 }
 

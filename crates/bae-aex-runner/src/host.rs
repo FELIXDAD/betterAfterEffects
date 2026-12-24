@@ -258,6 +258,34 @@ struct HandleBlock {
     size: usize,
 }
 
+impl HandleBlock {
+    /// Its bytes (none have no address: [`into_data`]).
+    fn bytes(&self) -> &[u8] {
+        // SAFETY: the block holds `size` bytes.
+        unsafe { bytes_at(self.data, self.size) }
+    }
+
+    fn bytes_mut(&mut self) -> &mut [u8] {
+        if self.data.is_null() {
+            return &mut [];
+        }
+        // SAFETY: the block holds `size` bytes.
+        unsafe { std::slice::from_raw_parts_mut(self.data.cast::<u8>(), self.size) }
+    }
+}
+
+/// `size` bytes at `data`; none where that is null.
+///
+/// # Safety
+/// `data` is null or `size` readable bytes, for as long as they are used.
+pub(crate) unsafe fn bytes_at<'a>(data: *const c_void, size: usize) -> &'a [u8] {
+    if data.is_null() {
+        return &[];
+    }
+    // SAFETY: as the caller accepts.
+    unsafe { std::slice::from_raw_parts(data.cast::<u8>(), size) }
+}
+
 /// `size` zeroed bytes; `None` when there is no such room.
 fn zeroed(size: usize) -> Option<Box<[u8]>> {
     let mut data = Vec::new();
@@ -308,8 +336,7 @@ pub(crate) fn handle_with(bytes: &[u8]) -> ae::PF_Handle {
     let h = new_handle(bytes.len());
     // SAFETY: a new handle of that size.
     if let Some(b) = unsafe { block(h) } {
-        // SAFETY: the handle holds `bytes.len()` bytes.
-        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), b.data.cast::<u8>(), bytes.len()) };
+        b.bytes_mut().copy_from_slice(bytes);
     }
     h
 }
@@ -358,13 +385,9 @@ unsafe extern "C" fn host_resize_handle(size: u64, h: *mut ae::PF_Handle) -> ae:
         return ae::PF_Err_OUT_OF_MEMORY as ae::PF_Err;
     };
     let keep = b.size.min(bytes.len());
-    // SAFETY: `b.data` holds `b.size` bytes, and its box is replaced below.
-    unsafe {
-        if keep > 0 {
-            std::ptr::copy_nonoverlapping(b.data.cast::<u8>(), bytes.as_mut_ptr(), keep);
-        }
-        free_data(b.data, b.size);
-    }
+    bytes[..keep].copy_from_slice(&b.bytes()[..keep]);
+    // SAFETY: its own data, which is replaced below.
+    unsafe { free_data(b.data, b.size) };
     b.data = into_data(bytes);
     b.size = size as usize;
     ae::PF_Err_NONE as ae::PF_Err

@@ -153,10 +153,7 @@ impl Module {
         }
         let bytes = |flat| {
             // SAFETY: a handle of the runner's.
-            unsafe { block(flat) }.map(|b| {
-                // SAFETY: the block's own bytes.
-                unsafe { std::slice::from_raw_parts(b.data.cast::<u8>(), b.size) }.to_vec()
-            })
+            unsafe { block(flat) }.map(|b| b.bytes().to_vec())
         };
         let (when, input) = instance.made_on;
         let flat = self.pack(&when, input, instance.sequence)?;
@@ -209,8 +206,7 @@ fn packed(data: &[u8]) -> ae::PF_Handle {
     let handle = new_handle(data.len());
     // SAFETY: a new handle of that size.
     if let Some(b) = unsafe { block(handle) } {
-        // SAFETY: as above.
-        unsafe { std::slice::from_raw_parts_mut(b.data.cast(), data.len()) }.copy_from_slice(data);
+        b.bytes_mut().copy_from_slice(data);
     }
     handle
 }
@@ -240,8 +236,7 @@ mod tests {
         unsafe {
             let (i, o) = (&mut *in_data, &mut *out_data);
             let has = |h: ae::PF_Handle, kind: u8| {
-                let b = block(h).unwrap();
-                let b = std::slice::from_raw_parts_mut(b.data.cast::<u8>(), b.size);
+                let b = block(h).unwrap().bytes_mut();
                 assert!(b.len() == 2 && b[0] == kind, "{b:?}");
                 &mut b[1]
             };
@@ -392,6 +387,104 @@ mod tests {
             };
         }
         0
+    }
+
+    /// An effect that keeps a handle of nothing, and has a parameter with data of
+    /// nothing. AE gives such handles no address.
+    unsafe extern "C" fn nothing(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        out_data: *mut ae::PF_OutData,
+        _: ae::PF_ParamList,
+        _: *mut ae::PF_LayerDef,
+        extra: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: the host's structs of each command, and handles of the runner's.
+        unsafe {
+            let (i, o) = (&mut *in_data, &mut *out_data);
+            let empty = |h: ae::PF_Handle| assert!(!h.is_null() && host_lock_handle(h).is_null());
+            match cmd as u32 {
+                c if c == ae::PF_Cmd_GLOBAL_SETUP as u32 => {
+                    o.out_flags = ae::PF_OutFlag_SEQUENCE_DATA_NEEDS_FLATTENING as _;
+                    o.out_flags2 = ae::PF_OutFlag2_SUPPORTS_GET_FLATTENED_SEQUENCE_DATA as _;
+                }
+                c if c == ae::PF_Cmd_PARAMS_SETUP as u32 => {
+                    let mut def: ae::PF_ParamDef = std::mem::zeroed();
+                    def.param_type = ae::PF_Param_ARBITRARY_DATA;
+                    def.u.arb_d.dephault = new_handle(0).cast();
+                    i.inter.add_param.unwrap()(i.effect_ref, -1, &mut def);
+                    o.num_params = 2;
+                }
+                c if c == ae::PF_Cmd_SEQUENCE_SETUP as u32
+                    || c == ae::PF_Cmd_GET_FLATTENED_SEQUENCE_DATA as u32 =>
+                {
+                    o.sequence_data = new_handle(0);
+                }
+                c if c == ae::PF_Cmd_SEQUENCE_RESETUP as u32 => empty(i.sequence_data),
+                c if c == ae::PF_Cmd_SEQUENCE_SETDOWN as u32 => {
+                    host_dispose_handle(i.sequence_data);
+                }
+                c if c == ae::PF_Cmd_ARBITRARY_CALLBACK as u32 => {
+                    let e = &mut *extra.cast::<ae::PF_ArbParamsExtra>();
+                    match e.which_function as u32 {
+                        f if f == ae::PF_Arbitrary_FLAT_SIZE_FUNC as u32 => {
+                            let of = &e.u.flat_size_func_params;
+                            empty(of.arbH.cast());
+                            *of.flat_data_sizePLu = 0;
+                        }
+                        f if f == ae::PF_Arbitrary_FLATTEN_FUNC as u32 => {
+                            assert_eq!(e.u.flatten_func_params.buf_sizeLu, 0);
+                        }
+                        f if f == ae::PF_Arbitrary_UNFLATTEN_FUNC as u32 => {
+                            let from = &e.u.unflatten_func_params;
+                            assert_eq!(from.buf_sizeLu, 0);
+                            *from.arbPH = new_handle(0).cast();
+                        }
+                        f if f == ae::PF_Arbitrary_DISPOSE_FUNC as u32 => {
+                            host_dispose_handle(e.u.dispose_func_params.arbH.cast());
+                        }
+                        _ => return ae::PF_Err_BAD_CALLBACK_PARAM as _,
+                    }
+                }
+                _ => {}
+            }
+        }
+        0
+    }
+
+    /// Data of nothing is saved, comes back, and is the plug-in's to change.
+    #[test]
+    fn data_of_nothing_is_kept() {
+        let module = set_up("Nothing", nothing);
+        let when = crate::host::tests::still_frame();
+        let mut instance = module.instance(1, &when, [4, 2], &Kept::default()).unwrap();
+        let saved = module.flattened(&mut instance).unwrap();
+        assert_eq!(saved.as_deref(), Some(&[][..]));
+        module.forget(instance);
+        let kept = Kept::new(saved.unwrap());
+        let mut again = module.instance(2, &when, [4, 2], &kept).unwrap();
+        // SAFETY: the instance's handle.
+        let its = unsafe { block(again.sequence) }.unwrap();
+        assert!(its.bytes().is_empty() && its.bytes_mut().is_empty());
+        // It grows, and shrinks to nothing.
+        // SAFETY: as above.
+        unsafe {
+            assert_eq!(host_resize_handle(3, &mut again.sequence), 0);
+            block(again.sequence)
+                .unwrap()
+                .bytes_mut()
+                .copy_from_slice(b"abc");
+            assert_eq!(block(again.sequence).unwrap().bytes(), b"abc");
+            assert_eq!(host_resize_handle(0, &mut again.sequence), 0);
+        }
+        assert_eq!(
+            module.flattened(&mut again).unwrap().as_deref(),
+            Some(&[][..])
+        );
+        module.forget(again);
+        let made = module.unflatten(1, &[]).unwrap();
+        assert_eq!(module.flatten(1, made).unwrap(), Vec::<u8>::new());
+        module.dispose_arbitrary(vec![(1, made)]);
     }
 
     thread_local! {
