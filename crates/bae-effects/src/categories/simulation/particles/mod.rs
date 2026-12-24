@@ -143,9 +143,14 @@ impl Simulation {
 }
 
 impl Effect for Simulation {
-    /// It reads the time itself.
-    fn varies_with_time(&self, _params: &bae_render::EffectParams<'_>) -> bool {
-        true
+    /// Most read the time themselves. The others are kept while nothing else changes.
+    fn varies_with_time(&self, params: &bae_render::EffectParams<'_>) -> bool {
+        match self.kind {
+            Kind::Ball | Kind::Hair | Kind::Cards | Kind::Scatter | Kind::Caustics => false,
+            // Its balls only come nearer with Speed.
+            Kind::Stars => Params::new(&self.def, params).f(2) != 0.,
+            _ => true,
+        }
     }
 
     fn def(&self) -> &EffectDef {
