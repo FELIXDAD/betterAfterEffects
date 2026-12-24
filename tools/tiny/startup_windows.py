@@ -29,10 +29,10 @@ def physical(path):
     return (high.value << 32) | low
 
 
-def first_window(exe, home):
+def first_window(exe, home, *, log=subprocess.DEVNULL, observe=None):
     start = time.perf_counter()
     proc = subprocess.Popen([exe], env=dict(os.environ, BAE_HOME=str(home)),
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                            stdout=log, stderr=log)
     parent = psutil.Process(proc.pid)
     processes = [parent]
     windows = []
@@ -59,6 +59,8 @@ def first_window(exe, home):
             if not windows:
                 time.sleep(.002)
         elapsed = (time.perf_counter() - start) * 1000
+        if observe:
+            observe(proc, start)
         time.sleep(1)
         rss = sum(p.memory_info().rss for p in [parent] + parent.children(recursive=True))
         user.PostMessageW(windows[0], 0x0010, 0, 0)
