@@ -18,6 +18,7 @@ SAMPLES = os.path.join(HERE, "..", "..", "crates", "bae-interop-ae", "tests", "a
 TESTS = [
     ("paste_keys", "eyes", 15, []),
     ("press_keys", "eyes", 15, ["--often"]),
+    ("use_mouse", "eyes", 15, ["--often"]),
 ]
 
 
