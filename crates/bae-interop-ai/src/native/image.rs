@@ -11,7 +11,8 @@ use super::look::{Setup, list, numbers};
 use crate::doc::AiImage;
 
 /// The text of `data`, and the pixels of each image in it. An image's header stays in the text,
-/// up to its pixels.
+/// up to its pixels. Of one in comments (an object as it was before an effect) nothing stays
+/// but its first and last line.
 pub(super) fn split(data: &[u8]) -> (String, Vec<&[u8]>) {
     let mut text = Vec::with_capacity(data.len().min(1 << 20));
     let mut images = Vec::new();
@@ -29,7 +30,13 @@ pub(super) fn split(data: &[u8]) -> (String, Vec<&[u8]>) {
         };
         // The pixels hold any bytes at all: past them by their length.
         let mut upto = at;
-        if end.ends_with(b"Raster") {
+        if data[..at].ends_with(b"%_") {
+            // (`Begin` is two letters longer than `End`.)
+            text.extend_from_slice(&data[from..at + end.len() + 2]);
+            let close = find(data, at, end).unwrap_or(data.len());
+            let pixels = pixels(data, at).filter(|(start, _)| *start < close);
+            upto = pixels.map_or(at, |(_, colors)| colors);
+        } else if end.ends_with(b"Raster") {
             let Some(pixels) = pixels(data, at) else {
                 break;
             };

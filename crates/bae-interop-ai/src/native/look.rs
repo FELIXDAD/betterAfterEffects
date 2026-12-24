@@ -159,7 +159,7 @@ fn ink(args: &str, op: &str, cmyk: bool) -> Option<Ink> {
             let tint = numbers(rest.rsplit_once(')')?.1).next()?;
             Some(spot(tint, Ink::Cmyk(list(color)?)))
         }
-        "Xk" => {
+        "Xk" | "Xx" => {
             let (color, rest) = args.split_once('(')?;
             let mut rest = numbers(rest.rsplit_once(')')?.1);
             let (tint, kind) = (rest.next()?, rest.next()?);
@@ -175,14 +175,14 @@ impl Look {
     pub fn line(&mut self, args: &str, op: &str, setup: &Setup) -> bool {
         let args = args.trim();
         match op {
-            "g" | "k" | "Xa" | "x" | "Xk" => {
+            "g" | "k" | "Xa" | "x" | "Xk" | "Xx" => {
                 self.fill = ink(args, op, setup.cmyk);
                 return self.fill.is_some();
             }
-            "G" | "K" | "XA" | "X" | "XK" => {
+            "G" | "K" | "XA" | "X" | "XK" | "XX" => {
                 let fill = match op {
                     "XA" => "Xa",
-                    "XK" => "Xk",
+                    "XK" | "XX" => "Xk",
                     "G" => "g",
                     "K" => "k",
                     _ => "x",
