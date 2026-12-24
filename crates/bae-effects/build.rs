@@ -245,9 +245,6 @@ fn main() {
             let varies = p["canVaryOverTime"].as_bool().unwrap();
             writeln!(rows, "Control {{ id: {id}, en: {en:?}, zh: {zh:?}, kind: ControlKind::{kind}, varies: {varies} }},").unwrap();
         }
-        if name == "ADBE Playgnd" {
-            fs::write(directory.join("playground_slots.wgsl"), slots).unwrap();
-        }
         rows.push_str("]\n");
         fs::write(directory.join(format!("{name}.rs")), rows).unwrap();
     }

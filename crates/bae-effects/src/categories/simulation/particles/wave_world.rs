@@ -1,7 +1,7 @@
 //! Wave World: water that two producers press on, seen from above as grey or as a wire frame
 //! in space. ([`super::waves`] has how it moves.)
 use super::Scene;
-use super::grey::Greys;
+use super::pictures::Pictures;
 use super::solid::COLOR;
 use super::waves::{Grid, Level, Producer, RATE, Waters, Weather};
 use crate::effects::sampled::{STORE, Shader};
@@ -44,7 +44,7 @@ pub(super) static PICTURE: Shader = Shader {
 #[derive(Default)]
 pub(crate) struct Waves {
     waters: Waters,
-    ground: Greys,
+    ground: Pictures,
     wire: OnceLock<Result<wgpu::RenderPipeline, String>>,
 }
 
@@ -134,7 +134,7 @@ pub(super) fn render(
     let grey = ground
         .map(|map| {
             let nodes = [grid.columns as u32, grid.rows as u32];
-            waves.ground.of(target, map, nodes, [1. / 3.; 3])
+            waves.ground.of(target, map, nodes)
         })
         .transpose()?;
     // (The spare nodes have the ground beside them.)
@@ -143,7 +143,8 @@ pub(super) fn render(
         let shown = |k: usize, spare: bool, n: usize| k.saturating_sub(spare.into()).min(n - 1);
         let at = |i: usize| {
             let x = shown(i % nx, grid.open[0], grid.columns);
-            grey[shown(i / nx, grid.open[1], grid.rows) * grid.columns + x]
+            let [r, g, b, _] = grey[shown(i / nx, grid.open[1], grid.rows) * grid.columns + x];
+            ((r + g + b) / 3.).clamp(0., 1.)
         };
         (0..nx * ny).map(at).collect::<Vec<_>>()
     });

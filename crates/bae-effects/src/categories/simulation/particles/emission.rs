@@ -94,9 +94,6 @@ pub(super) fn batches(kind: Kind, scene: &Scene<'_>) -> Vec<Batch> {
         Kind::ClassicLe => (5, 6, 103.),
         Kind::Drizzle => (1, 2, 25.),
         Kind::Mercury => (6, 7, 100.),
-        // The cannon keeps every particle (no lifetime). One slot per child of
-        // Explode Particles: children are born within one birth of their parent.
-        Kind::Playground => (103, 0, scene.playground_children()),
         _ => {
             return vec![Batch {
                 count: scene.count(kind),
@@ -174,21 +171,6 @@ pub(super) fn batches(kind: Kind, scene: &Scene<'_>) -> Vec<Batch> {
             life: l0,
             life_slope: (l1 - l0) / (b - a),
         });
-    }
-    if kind == Kind::Playground {
-        // Grid and exploded-layer particles come first; cannon IDs follow them.
-        let fixed = scene.count(kind);
-        batches.retain(|b| b.count > 0);
-        for b in &mut batches {
-            b.first += u64::from(fixed);
-        }
-        batches.insert(
-            0,
-            Batch {
-                count: fixed,
-                ..Default::default()
-            },
-        );
     }
     if batches.is_empty() {
         batches.push(Batch::default());

@@ -44,6 +44,110 @@ fn playground_grid_emits_with_the_cannon_off() {
     assert_eq!(pixels.get(32, 24), [0.; 4]);
 }
 
+/// Particle Playground as `set` has it at `t`, on a layer of 640 by 360 in a comp of 25 frames
+/// a second, with `map` on the layers that it asks for.
+fn playground(t: f64, set: Vec<(u32, Value)>, map: Option<Pixels>) -> Option<Pixels> {
+    let gpu = context()?;
+    let rect = IRect::from_size(640, 360);
+    let format = TextureFormat::Rgba16Float;
+    let input = test_image(rect).upload(&gpu, format);
+    let emit = instance("ADBE Playgnd", set);
+    let p = EffectParams {
+        time: Time::from_seconds(t),
+        layer_bounds: rect,
+        frame_rate: bae_model::FrameRate::FPS_25,
+        ..EffectParams::new(&emit)
+    };
+    let fx = builtin(&emit.effect);
+    let mut target = Standalone::new(gpu.clone(), format);
+    let below = |dep| Some((dep, map.as_ref()?.upload(&gpu, format)));
+    let inputs = fx.effect().layer_dependencies(&p).into_iter();
+    target.set_effect_inputs(inputs.filter_map(below).collect(), vec![]);
+    let out = fx.render(&mut target, &p, &input, rect).unwrap();
+    target.finish().unwrap();
+    Some(Pixels::download(&gpu, &out))
+}
+
+/// How much of the pixels the dots cover, and which is over which, with AE 26.2.1's levels.
+#[test]
+fn playground_draws_as_in_ae() {
+    let off = |id| (id, Value::Float(0.));
+    let falling = vec![
+        off(103),
+        (132, Value::Float(400.)),
+        (133, Value::Float(20.)),
+        (134, Value::Float(5.)),
+        (135, Value::Float(1.)),
+    ];
+    for (t, ae) in [
+        (0.001, [206, 255, 255, 255, 49, 0, 0, 0]),
+        (0.041, [227, 255, 255, 255, 168, 0, 0, 0]),
+        (0.081, [227, 255, 255, 255, 255, 39, 0, 0]),
+    ] {
+        let Some(out) = playground(t, falling.clone(), None) else {
+            return;
+        };
+        for (y, ae) in (178..).zip(ae) {
+            let ours = 255. * out.get(320, y)[3];
+            assert!(
+                (ours - ae as f32).abs() < 1.5,
+                "{t} {y}: AE {ae}, this {ours}"
+            );
+        }
+    }
+
+    // The cannon's red is over the grid's green, and older dots over newer ones.
+    let green = Value::Color([0., 1., 0., 1.]);
+    let still = vec![
+        (103, Value::Float(25.)),
+        off(106),
+        off(107),
+        off(108),
+        off(331),
+        (110, Value::Float(20.)),
+        (131, Value::Vec2([335., 190.])),
+        (134, Value::Float(1.)),
+        (135, Value::Float(1.)),
+        (136, Value::Float(20.)),
+        (137, green),
+    ];
+    let out = playground(0.5, still, None).unwrap();
+    assert_eq!(out.get(330, 185), [1., 0., 0., 1.]);
+    assert_eq!(out.get(350, 205), [0., 1., 0., 1.]);
+    assert_eq!(out.get(360, 215), [0.; 4]);
+
+    // Every dot is a copy of a layer in its own size, as opaque as another says.
+    let layer = |id: &str| {
+        Value::PrimRef(bae_model::PrimPath::new(&format!("/comps/main/layers/{id}")).unwrap())
+    };
+    let copies = vec![
+        off(103),
+        off(331),
+        (132, Value::Float(640.)),
+        (133, Value::Float(360.)),
+        (134, Value::Float(8.)),
+        (135, Value::Float(5.)),
+        (281, layer("small")),
+        (303, layer("small")),
+    ];
+    let half = Pixels::new(IRect::from_size(40, 24), |_, _| [0.5, 0.5, 0.5, 1.]);
+    let out = playground(0., copies, Some(half)).unwrap();
+    let mut seen = 0;
+    for y in 0..360 {
+        for x in 0..640 {
+            let c = out.get(x, y);
+            if c[3] > 0. {
+                assert!(
+                    (c[3] - 0.5).abs() < 0.01 && (c[0] - 0.25).abs() < 0.01,
+                    "{c:?}"
+                );
+                seen += 1;
+            }
+        }
+    }
+    assert_eq!(seen, 8 * 5 * 40 * 24);
+}
+
 #[test]
 fn foam_draft_shows_the_selected_flow_map_before_emission() {
     let Some(gpu) = context() else { return };

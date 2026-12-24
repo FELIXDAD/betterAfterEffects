@@ -1,23 +1,25 @@
 //! Foam: bubbles that a producer lets out, as circles or as pictures of bubbles.
 //! ([`super::bubbles`] has where they are.)
 use super::bubbles::{Bubble, Flow, Foams, RATE, SPEED, Weather, steps};
-use super::grey::Greys;
-use super::solid::COLOR;
+use super::flat::{Drawn, Flat, Look};
+use super::pictures::Pictures;
 use super::{Kind, Scene, surface, water};
-use crate::gpu::{self, UniformWriter};
+use crate::gpu::UniformWriter;
 use crate::params::Params;
 use crate::{EffectTarget, common};
-use bae_gpu::wgpu;
 use bae_model::Time;
 use bae_render::effect::Store;
 use bae_render::{GpuImage, IRect, RenderError};
-use std::sync::OnceLock;
 
-const LABEL: &str = "bae.effects.foam";
-/// `Foam` in the shader.
-const BYTES: u64 = 64;
-/// Numbers of a sprite, and what they are in the shader.
-const NUMBERS: usize = 7;
+/// How bubbles are drawn: `Foam` in the shader, and the numbers of a sprite.
+pub(super) static LOOK: Look = Look {
+    label: "bae.effects.foam",
+    wgsl: || bae_gpu::wgsl!("foam.wgsl").into(),
+    bytes: 64,
+    numbers: &[4, 3],
+    through: true,
+};
+/// What a sprite is.
 const RING: f32 = 0.;
 const PRODUCER: f32 = 1.;
 const UNIVERSE: f32 = 2.;
@@ -29,21 +31,12 @@ pub(super) const OVER_TIME: &[u32] = &[
     4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 66,
 ];
 
-struct Pipelines {
-    layout: wgpu::BindGroupLayout,
-    /// One over another.
-    over: wgpu::RenderPipeline,
-    /// All of them as if none were the nearest, and what puts that together.
-    through: wgpu::RenderPipeline,
-    mix: wgpu::RenderPipeline,
-}
-
 /// The bubbles, and what draws them.
 #[derive(Default)]
 pub(crate) struct Foam {
     foams: Foams,
-    flow: Greys,
-    pipelines: OnceLock<Result<Pipelines, String>>,
+    flow: Pictures,
+    pub(super) flat: Flat,
 }
 
 fn step_time(k: usize) -> Time {
@@ -128,14 +121,15 @@ pub(super) fn render(
             let [w, h] = scene.size;
             let fine = CELLS / w.max(h).max(1.);
             let cells = [w, h].map(|v| (v * fine).round().max(2.) as u32);
+            let light = foam.flow.of(target, map, cells)?;
             // (Blue does not count.)
-            let light = foam.flow.of(target, map, cells, [0.5, 0.5, 0.])?;
+            let light: Vec<f32> = light.iter().map(|c| 0.5 * (c[0] + c[1])).collect();
             Ok::<_, RenderError>((cells, light))
         })
         .transpose()?;
     let flow = light.as_ref().map(|(cells, light)| Flow {
         size: cells.map(|n| n as usize),
-        light,
+        light: light.as_slice(),
     });
     let changes = !p.p.parameter_samples.is_empty();
     let of = |step: u32| {
@@ -205,7 +199,7 @@ pub(super) fn render(
         _ => crowd.bubbles.iter().filter(shown).for_each(&mut each),
     }
 
-    let mut u = UniformWriter::with_size(BYTES as usize);
+    let mut u = UniformWriter::with_size(LOOK.bytes);
     let size = |image: Option<&GpuImage>| image.unwrap_or(input).rect.size().map(|v| v as f32);
     u.f32s(0, &roi.size().map(|v| v as f32))
         .f32s(
@@ -227,17 +221,18 @@ pub(super) fn render(
         .transpose()?;
     let pictures = [own, sky].map(|image| image.unwrap_or_else(|| input.clone()));
     let through = what == BUBBLE && p.popup(50) == 1;
-    let count = sprites.0.len() / NUMBERS;
+    let count = sprites.0.len() / LOOK.size();
     let pixels = 4. * large / count.max(1) as f64;
-    let out = foam.draw(
-        target,
-        &sprites,
+    let drawn = Drawn {
+        sprites: &sprites.0,
         pixels,
-        &u,
-        &pictures,
-        (roi, input.pixel_scale),
+        uniforms: &u,
+        pictures: &pictures,
         through,
-    )?;
+    };
+    let out = foam
+        .flat
+        .draw(&LOOK, target, &drawn, (roi, input.pixel_scale))?;
     if let (2, Some(map)) = (p.popup(2), map) {
         let below = water::flow_background(target, p, input, map, roi)?;
         return surface::composite(Kind::Foam, target, scene, &below, &out);
@@ -245,246 +240,5 @@ pub(super) fn render(
     match p.p.store() {
         Store::All => Ok(out),
         how => common::stored(target, &out, how),
-    }
-}
-
-impl Foam {
-    pub(super) fn prewarm(&self, rt: &gpu::Runtime) -> Result<(), RenderError> {
-        self.pipelines(&rt.device).map(|_| ())
-    }
-
-    fn pipelines(&self, device: &wgpu::Device) -> Result<&Pipelines, RenderError> {
-        let made = self.pipelines.get_or_init(|| pipelines(device));
-        (made.as_ref()).map_err(|e| RenderError::Other(e.clone()))
-    }
-
-    /// `sprites` of about `pixels` each; `through`: none of them is the nearest.
-    #[allow(clippy::too_many_arguments)]
-    fn draw(
-        &self,
-        target: &mut dyn EffectTarget,
-        sprites: &Sprites,
-        pixels: f64,
-        uniforms: &UniformWriter,
-        pictures: &[GpuImage; 2],
-        (roi, pixel_scale): (IRect, f64),
-        through: bool,
-    ) -> Result<GpuImage, RenderError> {
-        use wgpu::util::DeviceExt;
-        let rt = gpu::runtime(target.gpu());
-        let made = self.pipelines(&rt.device)?;
-        let bytes: Vec<u8> = sprites.0.iter().flat_map(|v| v.to_ne_bytes()).collect();
-        let buffer = (rt.device).create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some(LABEL),
-            contents: if bytes.is_empty() {
-                &[0; 4 * NUMBERS]
-            } else {
-                &bytes
-            },
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        let count = (sprites.0.len() / NUMBERS) as u32;
-        let out = target.allocate_drawn(roi, pixel_scale, COLOR)?;
-        let sums = match through {
-            true => Some([
-                target.allocate_drawn(roi, pixel_scale, COLOR)?,
-                target.allocate_drawn(roi, pixel_scale, COLOR)?,
-            ]),
-            false => None,
-        };
-        let group = |[one, other]: [&wgpu::TextureView; 2]| {
-            let picture = |binding, view| wgpu::BindGroupEntry {
-                binding,
-                resource: wgpu::BindingResource::TextureView(view),
-            };
-            rt.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(LABEL),
-                layout: &made.layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: rt.uniform_binding(BYTES),
-                    },
-                    picture(1, one),
-                    picture(2, other),
-                ],
-            })
-        };
-        let bind = group([&pictures[0].view, &pictures[1].view]);
-        // As the other sprites: no submission takes a slow GPU so long that Windows resets
-        // it, and in no pass an Apple GPU runs out of room for them.
-        let [width, height] = roi.size().map(f64::from);
-        let most = (1. / (1. / 1_048_576. + pixels.min(width * height) / 600e6)).ceil() as u32;
-        let pace = bae_gpu::Pace::default();
-        let (mut first, mut recorded) = (0, 0);
-        loop {
-            let end = (first + most.min(8192)).min(count);
-            if recorded > 0 && recorded + end - first > most {
-                target.flush_part(&pace)?;
-                recorded = 0;
-            }
-            recorded += end - first;
-            let offset = gpu::push_uniform(&rt, uniforms);
-            let begin = |view, clear| {
-                Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: match first {
-                            0 => wgpu::LoadOp::Clear(clear),
-                            _ => wgpu::LoadOp::Load,
-                        },
-                        store: wgpu::StoreOp::Store,
-                    },
-                })
-            };
-            let (none, all) = (wgpu::Color::TRANSPARENT, wgpu::Color::WHITE);
-            let attachments = match &sums {
-                Some([sum, left]) => vec![begin(&sum.view, none), begin(&left.view, all)],
-                None => vec![begin(&out.view, none)],
-            };
-            let mut pass = (target.encoder()).begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some(LABEL),
-                color_attachments: &attachments,
-                ..Default::default()
-            });
-            pass.set_viewport(0., 0., width as f32, height as f32, 0., 1.);
-            pass.set_pipeline(if through { &made.through } else { &made.over });
-            pass.set_bind_group(0, &bind, &[offset]);
-            pass.set_vertex_buffer(0, buffer.slice(..));
-            pass.draw(0..4, first..end);
-            first = end;
-            if first >= count {
-                break;
-            }
-        }
-        if let Some([sum, left]) = &sums {
-            let bind = group([&sum.view, &left.view]);
-            let offset = gpu::push_uniform(&rt, uniforms);
-            let mut pass = (target.encoder()).begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some(LABEL),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &out.view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                ..Default::default()
-            });
-            pass.set_viewport(0., 0., width as f32, height as f32, 0., 1.);
-            pass.set_pipeline(&made.mix);
-            pass.set_bind_group(0, &bind, &[offset]);
-            pass.draw(0..3, 0..1);
-        }
-        Ok(out)
-    }
-}
-
-fn pipelines(device: &wgpu::Device) -> Result<Pipelines, String> {
-    let invalid = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let failed = device.push_error_scope(wgpu::ErrorFilter::Internal);
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some(LABEL),
-        source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("foam.wgsl").into()),
-    });
-    let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-        ty,
-        count: None,
-    };
-    let picture = wgpu::BindingType::Texture {
-        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-        view_dimension: wgpu::TextureViewDimension::D2,
-        multisampled: false,
-    };
-    let uniform = wgpu::BindingType::Buffer {
-        ty: wgpu::BufferBindingType::Uniform,
-        has_dynamic_offset: true,
-        min_binding_size: std::num::NonZeroU64::new(BYTES),
-    };
-    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some(LABEL),
-        entries: &[entry(0, uniform), entry(1, picture), entry(2, picture)],
-    });
-    let all = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some(LABEL),
-        bind_group_layouts: &[Some(&layout)],
-        immediate_size: 0,
-    });
-    let to = |blend| {
-        Some(wgpu::ColorTargetState {
-            format: COLOR,
-            blend,
-            write_mask: wgpu::ColorWrites::ALL,
-        })
-    };
-    let attributes = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x3];
-    let make = |vertex, fragment, targets: &[Option<wgpu::ColorTargetState>]| {
-        let buffers = [Some(wgpu::VertexBufferLayout {
-            array_stride: 4 * NUMBERS as u64,
-            step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &attributes,
-        })];
-        let sprites = vertex == "corner";
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(LABEL),
-            layout: Some(&all),
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some(vertex),
-                compilation_options: Default::default(),
-                buffers: if sprites { &buffers } else { &[] },
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: match sprites {
-                    true => wgpu::PrimitiveTopology::TriangleStrip,
-                    false => wgpu::PrimitiveTopology::TriangleList,
-                },
-                ..Default::default()
-            },
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some(fragment),
-                compilation_options: Default::default(),
-                targets,
-            }),
-            multiview_mask: None,
-            cache: None,
-        })
-    };
-    let blend = |src_factor, dst_factor| {
-        let component = wgpu::BlendComponent {
-            src_factor,
-            dst_factor,
-            operation: wgpu::BlendOperation::Add,
-        };
-        Some(wgpu::BlendState {
-            color: component,
-            alpha: component,
-        })
-    };
-    use wgpu::BlendFactor::{One, OneMinusSrc, Zero};
-    let over = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
-    let made = Pipelines {
-        over: make("corner", "near", &[to(over)]),
-        through: make(
-            "corner",
-            "clear",
-            &[to(blend(One, One)), to(blend(Zero, OneMinusSrc))],
-        ),
-        mix: make("everywhere", "together", &[to(None)]),
-        layout,
-    };
-    let failed = pollster::block_on(failed.pop());
-    match pollster::block_on(invalid.pop()).or(failed) {
-        Some(e) => Err(format!("{LABEL}: {e}")),
-        None => Ok(made),
     }
 }

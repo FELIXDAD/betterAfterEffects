@@ -4,6 +4,7 @@
 //! what it swims in, and pushed by those that it touches. Lengths are in widths of the layer,
 //! from its middle, before Zoom.
 use super::history::{Course, History, hash};
+use super::near::Places;
 
 /// Steps a second, whatever the comp's frames are.
 pub(super) const RATE: f64 = 30.;
@@ -201,103 +202,6 @@ struct Push {
     draws: [f32; 2],
 }
 
-/// Where the bubbles are, in squares as wide as they are or up to twice that.
-#[derive(Default)]
-struct Places {
-    /// How wide the squares of each are: `2^n`.
-    levels: Vec<i32>,
-    cells: Vec<[i32; 2]>,
-    first: Vec<u32>,
-    next: Vec<u32>,
-    /// Which widths there are, from the widest.
-    used: u32,
-    widest: i32,
-}
-
-const NONE: u32 = u32::MAX;
-/// How much finer than the widest the squares get.
-const FINER: i32 = 5;
-
-impl Places {
-    fn slot(&self, level: i32, [x, y]: [i32; 2]) -> usize {
-        let h = (x as u32).wrapping_mul(0x9e37_79b9) ^ (y as u32).wrapping_mul(0x85eb_ca6b);
-        let h = (h ^ (level as u32).wrapping_mul(0xc2b2_ae35)).wrapping_mul(0x27d4_eb2f);
-        (h >> 8) as usize & (self.first.len() - 1)
-    }
-
-    fn cell(at: [f32; 2], level: i32) -> [i32; 2] {
-        at.map(|v| (v * (-level as f32).exp2()).floor() as i32)
-    }
-
-    fn fill(&mut self, bubbles: &[Bubble]) {
-        let level = |b: &Bubble| (2. * b.half).max(1e-6).log2().ceil() as i32;
-        self.widest = bubbles.iter().map(level).max().unwrap_or(0);
-        self.used = 0;
-        self.first.clear();
-        let slots = (2 * bubbles.len()).next_power_of_two();
-        self.first.resize(slots, NONE);
-        self.levels.clear();
-        self.cells.clear();
-        self.next.clear();
-        for (i, b) in bubbles.iter().enumerate() {
-            let level = level(b).max(self.widest - FINER);
-            let cell = Self::cell(b.at, level);
-            let slot = self.slot(level, cell);
-            self.levels.push(level);
-            self.cells.push(cell);
-            self.next.push(self.first[slot]);
-            self.first[slot] = i as u32;
-            self.used |= 1 << (self.widest - level);
-        }
-    }
-
-    /// Every pair that may touch, once.
-    fn pairs(&self, bubbles: &[Bubble], mut each: impl FnMut(usize, usize)) {
-        for (i, b) in bubbles.iter().enumerate() {
-            for up in 0..=self.widest - self.levels[i] {
-                let level = self.widest - up;
-                if self.used & (1 << up) == 0 {
-                    continue;
-                }
-                let [x, y] = Self::cell(b.at, level);
-                for k in 0..9 {
-                    let cell = [x + k % 3 - 1, y + k / 3 - 1];
-                    let mut j = self.first[self.slot(level, cell)];
-                    while j != NONE {
-                        let other = j as usize;
-                        let once = level != self.levels[i] || other > i;
-                        if once && self.levels[other] == level && self.cells[other] == cell {
-                            each(i, other);
-                        }
-                        j = self.next[other];
-                    }
-                }
-            }
-        }
-    }
-
-    /// Those that `b` may touch.
-    fn beside(&self, b: &Bubble, mut each: impl FnMut(usize)) {
-        for up in (0..32).filter(|up| self.used & (1 << up) != 0) {
-            let level = self.widest - up;
-            let far = b.half + 0.5 * (level as f32).exp2();
-            let [low, high] = [-far, far].map(|d| Self::cell(b.at.map(|v| v + d), level));
-            for y in low[1]..=high[1] {
-                for x in low[0]..=high[0] {
-                    let mut j = self.first[self.slot(level, [x, y])];
-                    while j != NONE {
-                        let other = j as usize;
-                        if self.levels[other] == level && self.cells[other] == [x, y] {
-                            each(other);
-                        }
-                        j = self.next[other];
-                    }
-                }
-            }
-        }
-    }
-}
-
 /// How strongly two that touch push and slow each other.
 struct Touch {
     push: f32,
@@ -362,8 +266,8 @@ impl Water<'_> {
         let touch = Touch::of(w);
         let draws = POP * w.pop as f32;
         let pushes = &mut self.pushes;
-        self.places.fill(bubbles);
-        self.places.pairs(bubbles, |i, j| {
+        self.places.fill(bubbles.iter().map(|b| (b.at, b.half)));
+        self.places.pairs(|i, j| {
             let (a, b) = (&bubbles[i], &bubbles[j]);
             match (a.popped, b.popped) {
                 (false, false) => {
@@ -403,7 +307,7 @@ impl Water<'_> {
             bubbles[i].popped = true;
             if w.repulsion > 0. {
                 let b = bubbles[i];
-                self.places.beside(&b, |j| {
+                self.places.beside(b.at, b.half, |j| {
                     if j != i && !bubbles[j].popped {
                         touch.add(&mut self.pushes[j], &bubbles[j], &b, -1.);
                     }

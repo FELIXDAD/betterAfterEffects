@@ -184,9 +184,3 @@ fn fragment(v: Vary) -> @location(0) vec4f {
 fn advance_mercury(@builtin(global_invocation_id) tid:vec3u) {
     if tid.x < frame.count { sprites[tid.x] = mercury(birth_at(tid.x), frame.timing.x); }
 }
-
-
-@compute @workgroup_size(128)
-fn advance_playground(@builtin(global_invocation_id) tid:vec3u) {
-    if tid.x < frame.count { sprites[tid.x] = playground(birth_at(tid.x), frame.timing.x); }
-}

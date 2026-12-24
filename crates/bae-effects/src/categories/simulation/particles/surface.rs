@@ -8,7 +8,7 @@ use bae_render::{GpuImage, IRect, RenderError, Store, camera::Projection};
 use std::sync::Arc;
 
 /// `Frame` in `shared.wgsl`.
-pub(super) const FRAME_BYTES: usize = 352;
+pub(super) const FRAME_BYTES: usize = 272;
 
 pub(super) fn frame(
     kind: Kind,
@@ -53,12 +53,6 @@ pub(super) fn frame(
             48 + 16 * i,
             &[time as f32, 0., r.width() as f32, r.height() as f32],
         );
-    }
-    let side = maps.get(4).and_then(Option::as_ref).unwrap_or(input).rect;
-    u.f32s(208, &[side.width() as f32, side.height() as f32]);
-    for i in 0..5 {
-        let select = maps.get(5 + i).and_then(Option::as_ref).unwrap_or(input);
-        u.f32s(272 + 16 * i, &select.texel_size().map(|v| v as f32));
     }
     let origin = glam::DVec2::from_array(scene.origin.map(f64::from));
     let size = glam::DVec2::from_array(scene.size.map(f64::from));

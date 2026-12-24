@@ -1,4 +1,4 @@
-//! How light a layer is on a grid, for the simulations that go by it.
+//! Pictures of layers on a grid, for the simulations that go by them.
 use crate::gpu::{self, Binding, Kernel, KernelKey, KernelSource, Resource, UniformWriter};
 use crate::{EffectTarget, common};
 use bae_gpu::transfer::{PendingReadback, TextureReadback};
@@ -6,26 +6,21 @@ use bae_gpu::wgpu;
 use bae_render::{GpuImage, RenderError};
 use std::sync::{Arc, Mutex};
 
-const LABEL: &str = "bae.effects.grey";
+const LABEL: &str = "bae.effects.pictures";
+/// How many are kept.
+const MOST: usize = 12;
 
-/// A picture, the grid, and how much each channel counts.
-type Of = (Option<u64>, [u32; 2], [u32; 3]);
+/// Which picture, and the grid.
+type Of = (Option<u64>, [u32; 2]);
 
-struct Known {
-    of: Of,
-    grey: Arc<[f32]>,
-}
+/// The mean of what every node covers: premultiplied, row by row.
+pub(super) type Cells = Arc<[[f32; 4]]>;
 
-struct Reading {
-    of: Of,
-    read: PendingReadback,
-}
-
-/// The last one.
+/// The last ones, and those on their way.
 #[derive(Default)]
-pub(super) struct Greys {
-    known: Mutex<Option<Known>>,
-    reading: Mutex<Option<Reading>>,
+pub(super) struct Pictures {
+    known: Mutex<Vec<(Of, Cells)>>,
+    reading: Mutex<Vec<(Of, PendingReadback)>>,
 }
 
 fn kernel(rt: &gpu::Runtime) -> Result<Arc<Kernel>, RenderError> {
@@ -37,12 +32,12 @@ fn kernel(rt: &gpu::Runtime) -> Result<Arc<Kernel>, RenderError> {
     rt.kernel(&key, || {
         Ok(KernelSource {
             label: LABEL,
-            wgsl: bae_gpu::wgsl!("grey.wgsl").into(),
+            wgsl: bae_gpu::wgsl!("pictures.wgsl").into(),
             entry: "mean",
             bindings: vec![
-                (0, Binding::Uniform(32)),
+                (0, Binding::Uniform(16)),
                 (1, Binding::Texture),
-                (2, Binding::Storage(wgpu::TextureFormat::R32Float)),
+                (2, Binding::Storage(wgpu::TextureFormat::Rgba32Float)),
             ],
             workgroup: [8, 8, 1],
         })
@@ -58,7 +53,6 @@ fn read(
     target: &mut dyn EffectTarget,
     map: &GpuImage,
     size: [u32; 2],
-    counts: [f32; 3],
 ) -> Result<PendingReadback, RenderError> {
     let map = common::premultiplied(target, map)?;
     let rt = gpu::runtime(target.gpu());
@@ -72,7 +66,7 @@ fn read(
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::R32Float,
+        format: wgpu::TextureFormat::Rgba32Float,
         usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
@@ -85,9 +79,8 @@ fn read(
     ];
     let group = rt.bind_group(&kernel, &resources);
     let [w, h] = map.rect.size();
-    let mut u = UniformWriter::with_size(32);
+    let mut u = UniformWriter::with_size(16);
     u.u32(0, w).u32(4, h).u32(8, size[0]).u32(12, size[1]);
-    u.f32s(16, &counts);
     let offset = rt.uniform(&u.bytes);
     let mut pass = target.encoder().begin_compute_pass(&Default::default());
     gpu::dispatch(&mut pass, &kernel, &group, &[offset], size);
@@ -96,52 +89,57 @@ fn read(
     TextureReadback::start(target.gpu(), &texture).map_err(|e| RenderError::Other(e.to_string()))
 }
 
-impl Greys {
-    /// How light `map` is on every node of a grid of `size`; an error of its own where
-    /// nothing may wait for the GPU.
+impl Pictures {
+    /// `map` on a grid of `size`; an error of its own where nothing may wait for the GPU.
     pub fn of(
         &self,
         target: &mut dyn EffectTarget,
         map: &GpuImage,
         size: [u32; 2],
-        counts: [f32; 3],
-    ) -> Result<Arc<[f32]>, RenderError> {
-        let of = (map.content_key(), size, counts.map(f32::to_bits));
-        if let Some(known) = &*self.known.lock().unwrap()
-            && of.0.is_some()
-            && known.of == of
+    ) -> Result<Cells, RenderError> {
+        let of = (map.content_key(), size);
+        let known = self.known.lock().unwrap();
+        if of.0.is_some()
+            && let Some((_, cells)) = known.iter().find(|(known, _)| *known == of)
         {
-            return Ok(known.grey.clone());
+            return Ok(cells.clone());
         }
+        drop(known);
         let failed = |e: bae_gpu::GpuError| RenderError::Other(e.to_string());
         let gpu = target.gpu().clone();
-        let waits = !bae_render::is_interactive_thread();
-        let mut reading = self.reading.lock().unwrap();
-        if reading.as_ref().is_none_or(|r| r.of != of) || waits {
-            let read = read(target, map, size, counts)?;
-            *reading = Some(Reading { of, read });
-        }
-        let read = if waits {
-            reading.take().unwrap().read.wait(&gpu)
-        } else {
+        let read = if bae_render::is_interactive_thread() {
+            let mut reading = self.reading.lock().unwrap();
+            let there = reading.iter().position(|(reading, _)| *reading == of);
+            let i = match there {
+                Some(i) => i,
+                None => {
+                    if reading.len() >= MOST {
+                        reading.remove(0);
+                    }
+                    reading.push((of, read(target, map, size)?));
+                    reading.len() - 1
+                }
+            };
             let _ = gpu.device().poll(wgpu::PollType::Poll);
-            match reading.as_ref().unwrap().read.try_finish() {
-                Some(read) => read,
-                None => return Err(bae_render::warming_up("a map of a simulation")),
-            }
+            let Some(read) = reading[i].1.try_finish() else {
+                return Err(bae_render::warming_up("a map of a simulation"));
+            };
+            reading.remove(i);
+            read
+        } else {
+            read(target, map, size)?.wait(&gpu)
         };
-        *reading = None;
         let data = read.map_err(failed)?.data;
-        let grey = data
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|b| f32::from_ne_bytes(*b));
-        let grey: Arc<[f32]> = grey.collect();
-        *self.known.lock().unwrap() = Some(Known {
-            of,
-            grey: grey.clone(),
-        });
-        Ok(grey)
+        let number = |b: &[u8]| f32::from_ne_bytes([b[0], b[1], b[2], b[3]]);
+        let cells = data.as_chunks::<16>().0.iter();
+        let cells: Cells = cells
+            .map(|b| [0, 4, 8, 12].map(|i| number(&b[i..i + 4])))
+            .collect();
+        let mut known = self.known.lock().unwrap();
+        if known.len() >= MOST {
+            known.remove(0);
+        }
+        known.push((of, cells.clone()));
+        Ok(cells)
     }
 }
