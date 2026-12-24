@@ -245,8 +245,11 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
     let mut setup = Setup::default();
     let mut look = Look::default();
     let mut texts = Texts::default();
-    let mut symbols: HashMap<String, Node> = HashMap::new();
-    let mut symbol = None;
+    // With what is lacking in its drawing: that counts where it is used. Documents have symbols
+    // that nothing in them shows.
+    let mut symbols: HashMap<String, (Node, Option<String>)> = HashMap::new();
+    // The one being read, and what was lacking before it.
+    let mut symbol: Option<(String, Option<String>)> = None;
     let mut patterns: HashMap<String, Arc<Pattern>> = HashMap::new();
     // Why not.
     let mut unread: HashMap<String, String> = HashMap::new();
@@ -297,15 +300,18 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                 "AI14_BeginSymbol" if open.len() == 1 => {
                     setup.read_profile(&text);
                     look = Look::default();
-                    symbol = lines.next().and_then(quoted);
+                    let name = lines.next().and_then(quoted).unwrap_or_default();
+                    symbol = Some((name, out.lacks.take()));
                     open.push(Node::default());
                 }
                 "AI10_EndSymbol" => {
                     while open.len() > 1 {
                         close(&mut open);
                     }
-                    if let (Some(name), Some(drawing)) = (symbol.take(), open[0].children.pop()) {
-                        symbols.insert(name, drawing);
+                    let drawing = open[0].children.pop();
+                    if let Some((name, lacks)) = symbol.take() {
+                        let why = std::mem::replace(&mut out.lacks, lacks);
+                        symbols.extend(drawing.map(|d| (name, (d, why))));
                     }
                 }
                 // (`E`, the end of its drawing, comes before it.)
@@ -354,17 +360,20 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                     let end = format!("%AI5_End{}", &rest[9..]);
                     let header = lines.by_ref().take_while(|l| *l != end);
                     let image = match rest {
+                        // (In a pattern's drawing, which is in comments: not read.)
+                        _ if reading.is_some() => None,
                         "AI5_BeginRaster" => {
                             let pixels = pixels.next().unwrap_or_default();
                             image::embedded(header, pixels, &setup)
                         }
                         _ => image::linked(header),
                     };
-                    add(&mut open, Kind::Other);
-                    (unnamed, unpainted) = (true, false);
+                    // (Of a brush, before the first layer.)
                     if open.len() == 1 {
                         continue;
                     }
+                    add(&mut open, Kind::Other);
+                    (unnamed, unpainted) = (true, false);
                     let Some(mut image) = image else {
                         out.lack("an image of another kind");
                         continue;
@@ -451,11 +460,14 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                         place = look::list(m).map(image::to_page);
                     }
                 }
-                let Some((drawing, place)) = drawing.zip(place) else {
+                let Some(((drawing, why), place)) = drawing.zip(place) else {
                     add(&mut open, Kind::Other);
                     out.lack("a symbol");
                     continue;
                 };
+                if let Some(why) = why {
+                    out.lack(why);
+                }
                 add(&mut open, Kind::Group);
                 let new = open.last_mut().and_then(|n| n.children.last_mut());
                 let new = new.expect("just added");
