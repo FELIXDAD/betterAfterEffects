@@ -2747,8 +2747,21 @@ impl Panel for RenderQueuePanel {
         if self.panel_key(inv, cx) {
             return true;
         }
+        // Edit ▸ Duplicate: the selected render items (AE).
+        if inv.id == crate::actions::ids::DUPLICATE {
+            let selected: Vec<u64> = {
+                let of = |(id, v): (&u64, &ItemView)| v.selected.then_some(*id);
+                self.views.iter().filter_map(of).collect()
+            };
+            let queue = shared(cx.resources);
+            for id in selected {
+                queue.lock().duplicate(id, false);
+            }
+            return true;
+        }
         if inv.id != CHOOSE_OUTPUT {
-            return false;
+            // The commands of layers have none here (AE).
+            return crate::item_keys::is_of_layers(&inv.id);
         }
         let (Some(id), Some(index)) = (
             inv.params["item"].as_u64(),

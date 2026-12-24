@@ -323,6 +323,7 @@ struct Builder {
 
 impl Builder {
     fn push(&mut self, id: String, spec: MenuItemSpec) {
+        let spec = within_reach(spec);
         // Run-time list placeholders repeat (AE's installed scripts); one is enough.
         if self.ids.insert(id.clone()) {
             self.out.push((id, spec));
@@ -397,6 +398,15 @@ impl Builder {
     }
 }
 
+/// `spec`, greyed while a panel is in front in which commands of layers do nothing (AE).
+pub(crate) fn within_reach(spec: MenuItemSpec) -> MenuItemSpec {
+    if !crate::item_keys::is_of_layers(&spec.action) {
+        return spec;
+    }
+    let action = spec.action.clone();
+    spec.and_when(move |cx| !crate::item_keys::is_out_of_reach(cx.focused, &action))
+}
+
 /// The menu item of a catalog entry.
 fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpec {
     let mut spec = MenuItemSpec::new(path, catalog::shown_title(item.title), item.action)
@@ -425,7 +435,11 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
     }
     let need = need(path, item);
     if need != Need::Nothing {
-        spec = spec.enabled_when(move |cx| Facts::of(cx).meets(need));
+        let action = item.action;
+        spec = spec.enabled_when(move |cx| {
+            let on_items = crate::item_keys::enabled(cx, action);
+            on_items.unwrap_or_else(|| Facts::of(cx).meets(need))
+        });
     }
     // Add Output Module works on the render items selected in the Render
     // Queue panel (AE greys it without one).
@@ -441,8 +455,10 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
     // camera, light) or a solid item in the Project panel.
     if item.action == actions::ids::LAYER_SETTINGS {
         spec = spec.enabled_when(|cx| {
-            let session = common::session(cx.resources);
-            actions::layer_settings_target(cx.stage, &session, true).is_some()
+            crate::item_keys::enabled(cx, actions::ids::LAYER_SETTINGS).unwrap_or_else(|| {
+                let session = common::session(cx.resources);
+                actions::layer_settings_target(cx.stage, &session, true).is_some()
+            })
         });
     }
     let id_param = || {

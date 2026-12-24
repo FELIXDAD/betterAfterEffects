@@ -2,75 +2,19 @@
 //! `comp.set_work_area`, `comp.trim_to_work_area`, `folder.create`.
 
 use bae_model::{
-    AttrSpec, Command, CommandError, FrameRate, Place, PrimPath, PrimType, Stage, Time,
-    Transaction, Value,
+    AttrSpec, Command, CommandError, FrameRate, PrimPath, PrimType, Stage, Time, Transaction, Value,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::items::is_item;
 use crate::query::{self, COMPS_FOLDER};
-use crate::util::{
-    child, composed_tree, create, ensure_folder, fail, insert, retarget_refs, set, write_attr,
-};
+use crate::util::{child, create, ensure_folder, fail, set, write_attr};
 
 /// The frame rates a composition can have, as in AE 26: 1 to 999 fps.
 /// New Composition, Composition Settings, `comp.create`,
 /// `comp.set_settings` and so scripts and agents all hold to it.
 pub const FRAME_RATE_RANGE: std::ops::RangeInclusive<f64> = 1.0..=999.0;
-
-/// Edit > Duplicate on project items (comps, footage).
-pub struct DuplicateItems;
-
-#[derive(Deserialize, JsonSchema)]
-pub struct DuplicateItemsParams {
-    pub items: Vec<PrimPath>,
-}
-
-#[derive(Serialize, JsonSchema)]
-pub struct DuplicateItemsOutput {
-    /// The copies, in the order of `items`.
-    pub items: Vec<PrimPath>,
-}
-
-impl Command for DuplicateItems {
-    type Params = DuplicateItemsParams;
-    type Output = DuplicateItemsOutput;
-    const ID: &'static str = "item.duplicate";
-    const TITLE: &'static str = "Duplicate";
-    const DESCRIPTION: &'static str = "Duplicate comps and footage items as AE's Edit > Duplicate does in the Project panel: each copy right after its item, numbered like AE (Comp 1 → Comp 2).";
-
-    fn run(
-        &self,
-        tx: &mut Transaction<'_>,
-        p: Self::Params,
-    ) -> Result<DuplicateItemsOutput, CommandError> {
-        let mut out = Vec::new();
-        for item in &p.items {
-            let stage = tx.stage();
-            let view = stage
-                .prim(item)
-                .ok_or_else(|| fail(format!("{item} does not exist")))?;
-            if !view.is_a(&PrimType::COMP) && !view.is_a(&PrimType::ASSET) {
-                return Err(fail(format!("{item} is not a comp or footage item")));
-            }
-            let folder = item
-                .parent()
-                .ok_or_else(|| fail(format!("{item} is not in the project")))?;
-            let name = crate::layer::duplicate_name(stage, &folder, &query::display_name(&view));
-            let path = child(&folder, &query::unique_child_name(stage, &folder, &name))?;
-            let mut tree = composed_tree(stage, item);
-            retarget_refs(&mut tree, item, &path);
-            let index = stage
-                .sublayer(tx.target())
-                .and_then(|s| s.child_index(item))
-                .map(|i| i + 1);
-            insert(tx, &path, tree, index, Place::Below(item))?;
-            set(tx, &path, "name", Value::String(name))?;
-            out.push(path);
-        }
-        Ok(DuplicateItemsOutput { items: out })
-    }
-}
 
 /// Output of commands that create a comp.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -889,12 +833,6 @@ pub struct MoveItemsParams {
 pub struct MoveItemsOutput {
     /// Where each item is now, in order.
     pub paths: Vec<PrimPath>,
-}
-
-fn is_item(stage: &bae_model::Stage, p: &PrimPath) -> bool {
-    stage.prim(p).is_some_and(|v| {
-        v.is_a(&PrimType::FOLDER) || v.is_a(&PrimType::COMP) || v.is_a(&PrimType::ASSET)
-    })
 }
 
 /// Points every reference to `from` (or inside it) at `to` instead: layer

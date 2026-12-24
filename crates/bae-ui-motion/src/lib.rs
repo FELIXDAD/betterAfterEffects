@@ -52,6 +52,7 @@ mod graph;
 mod i18n;
 pub mod import;
 mod interop;
+mod item_keys;
 mod layer_panel;
 mod layer_styles;
 mod live_preview;

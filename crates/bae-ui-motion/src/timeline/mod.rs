@@ -1592,6 +1592,11 @@ impl Panel for TimelinePanel {
             .resources
             .get::<std::sync::Arc<bae_media::conform::ConformedAudio>>()
             .cloned();
+        let front = std::mem::take(&mut common::session(cx.resources).lock().timeline_front);
+        let before = cx.focused_panel.map(|p| p.kind());
+        if front && before.is_some_and(|p| crate::item_keys::WITHOUT_LAYERS.contains(&p)) {
+            cx.open_panel("timeline");
+        }
         // F4 / Shift+F4 pressed with another panel in front.
         let toggles = std::mem::take(&mut common::session(cx.resources).lock().timeline_toggles);
         for id in toggles {

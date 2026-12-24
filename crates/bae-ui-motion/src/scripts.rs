@@ -82,6 +82,7 @@ impl bae_script::ScriptView for crate::SharedSession {
         session.expression_clipboard.clear();
         session.content_clipboard.clear();
         session.layer_clipboard.clear();
+        session.item_clipboard.clear();
         match clipboard {
             bae_script::ScriptClipboard::Empty => {}
             bae_script::ScriptClipboard::Content(items) => session.content_clipboard = items,
