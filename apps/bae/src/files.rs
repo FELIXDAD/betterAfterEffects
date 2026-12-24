@@ -2041,8 +2041,8 @@ mod tests {
         aep_fixture("t2", &source);
         doc.open(&source).unwrap();
         let comps = bae_motion::query::comps(doc.stage());
-        // What BAE knows of a 3D model besides its file: AE's own files have
-        // no place for it.
+        // Where a clip that was packed trimmed starts: AE's own files have no
+        // place for it.
         let layer = bae_motion::query::comp_layers(doc.stage(), &comps[0])
             .into_iter()
             .find_map(|l| {
@@ -2053,10 +2053,10 @@ mod tests {
                     .cloned()
             });
         let item = layer.expect("a layer with a source");
-        let anchor = bae_model::Value::Vec3([1.0, 2.0, 3.0]);
+        let start = bae_model::Value::Time(bae_model::Time::from_seconds(1.0));
         let set = Invocation::with_params(
             "attr.set",
-            serde_json::json!({"path": item, "attr": "model:anchor", "value": anchor}),
+            serde_json::json!({"path": item, "attr": "file:trim_start", "value": start}),
         );
         let done = doc.run(&set);
         assert!(
@@ -2076,7 +2076,7 @@ mod tests {
             panic!("one alert: {alerts:?}")
         };
         let message = &question.alert.message;
-        assert!(message.contains("model:anchor"), "{message}");
+        assert!(message.contains("file:trim_start"), "{message}");
         let buttons = &question.alert.buttons;
         assert!(buttons[1].default && buttons[1].cancel && !buttons[0].default);
         assert!(question.then[1].is_none());
@@ -2088,7 +2088,7 @@ mod tests {
         // The open project keeps it; the file does not have it.
         let is_set = |doc: &Document| {
             let item = doc.stage().prim(&item).unwrap();
-            item.value("model:anchor") == Some(&anchor)
+            item.value("file:trim_start") == Some(&start)
         };
         assert!(is_set(&doc));
         let mut back = Document::new(None);

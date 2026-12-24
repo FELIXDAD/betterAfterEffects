@@ -1,5 +1,7 @@
 //! AE property streams with data outside cdat (markers, paths and effect metadata).
-use super::super::{MASK_FALLOFF, MASK_MODES, MASK_MOTION_BLUR, lumetri, mesh_warp};
+use super::super::{
+    MASK_FALLOFF, MASK_MODES, MASK_MOTION_BLUR, exr_effects, liquify, lumetri, mesh_warp,
+};
 use super::*;
 use crate::export::{GRAD_COLORS, GRAD_OPACITY_STOPS, GRAD_STOPS};
 use bae_model::gradient::GradientColors;
@@ -52,8 +54,7 @@ fn mask_ids(t: &PrimTree) -> Vec<u32> {
 /// Hue/Saturation's Channel Range is AE's 45 integers; Levels' and Curves'
 /// settings are laid out again as AE's (`levels_data`, `curves_data`); a
 /// plug-in's data is kept as it was. Mesh Warp's is AE's by now
-/// (`mesh_warp::as_ae_keeps`). Cryptomatte and EXtractoR become BAE's own
-/// parameters when read; writing them back is not done.
+/// (`mesh_warp::as_ae_keeps`).
 pub(super) fn custom_data(param: &str, v: &Value) -> Result<Vec<u8>> {
     let data = match (param, v) {
         ("ADBE HUE SATURATION-0003", Value::FloatList(n)) if n.len() == 45 => Some(
@@ -68,8 +69,9 @@ pub(super) fn custom_data(param: &str, v: &Value) -> Result<Vec<u8>> {
         }
         // As BAE 0.2.0 kept a palette.
         ("APC Colorama-0012", Value::Bytes(b)) if b.first() == Some(&b'[') => colorama_data(b),
+        (liquify::PARAM, Value::FloatList(n)) => liquify::data(n),
         ("ADBE MESH WARP-0004", Value::Bytes(b)) => mesh_warp::is_aes(b).then(|| b.clone()),
-        ("Cryptomatte-0001" | "EXtractoR-0013", _) => None,
+        ("Cryptomatte-0001" | "EXtractoR-0013", v) => exr_effects::encode(param, v),
         (_, Value::Bytes(b)) => Some(b.clone()),
         _ => None,
     };
@@ -421,8 +423,22 @@ impl Chunks {
         timing: Timing,
         stops: (usize, usize),
     ) -> Result<()> {
+        let parse = |list: &[f64]| GradientColors::parse(list, stops.0, stops.1);
+        self.gradient(GRAD_COLORS, a, timing, parse)
+    }
+    /// The gradient of a layer style (its property `mn`), as a shape's.
+    pub(super) fn style_gradient(&mut self, mn: &str, a: &AttrSpec, timing: Timing) -> Result<()> {
+        self.gradient(mn, a, timing, GradientColors::from_style)
+    }
+    fn gradient(
+        &mut self,
+        mn: &str,
+        a: &AttrSpec,
+        timing: Timing,
+        parse: impl Fn(&[f64]) -> GradientColors,
+    ) -> Result<()> {
         let parse = |v: &Value| match v {
-            Value::FloatList(list) => Ok(GradientColors::parse(list, stops.0, stops.1)),
+            Value::FloatList(list) => Ok(parse(list)),
             _ => Err(format_error("expected gradient colors")),
         };
         let mut table = Self::default();
@@ -444,7 +460,7 @@ impl Chunks {
         let mut stream = Self::default();
         stream.list(b"tdbs", tdbs);
         stream.list(b"GCky", table);
-        self.match_name(GRAD_COLORS);
+        self.match_name(mn);
         self.list(b"GCst", stream);
         Ok(())
     }

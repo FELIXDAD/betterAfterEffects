@@ -403,7 +403,7 @@ fn ae_presets_turn_layer_styles_on_with_their_values() {
     );
     let none = |_: &str| -> Option<Arc<EffectDef>> { None };
     let preset = read_preset(&bytes, &none).unwrap();
-    let [style] = preset.styles.as_slice() else {
+    let [style, pattern] = preset.styles.as_slice() else {
         panic!("{preset:?}")
     };
     assert_eq!(style.style, "dropShadow");
@@ -418,8 +418,9 @@ fn ae_presets_turn_layer_styles_on_with_their_values() {
         .into_iter()
         .collect()
     );
-    // BAE has no Pattern Overlay.
-    assert_eq!(preset.skipped, ["Pattern Overlay"]);
+    // At its defaults.
+    assert_eq!(pattern.style, "patternFill");
+    assert!(pattern.values.is_empty() && preset.skipped.is_empty());
 }
 
 #[test]

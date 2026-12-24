@@ -9,13 +9,21 @@ use crate::{
     params::Params,
     rust_builtin,
 };
-use bae_gpu::wgpu;
+use bae_gpu::{
+    GpuContext,
+    wgpu::{self, util::DeviceExt},
+};
 use bae_model::{
     EffectDef, Value,
-    layer_styles::{Control, GROUPS, Group, RENDER_ID, SOURCE_BLEND_RANGES},
+    layer_styles::{
+        Control, GROUPS, Group, PATTERN_TILE, Pattern, RENDER_ID, SOURCE_BLEND_RANGES,
+        STROKE_GRADIENT,
+    },
 };
 use bae_render::graph::layer_styles as graph;
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, ImageAlpha, RenderError};
+use parking_lot::Mutex;
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 #[cfg(test)]
@@ -36,9 +44,9 @@ pub(super) static SHADER: Shader = Shader {
 
 /// `stack.wgsl`: the images it reads, its uniform block, and how far from a
 /// pixel it finds the outline itself (texels).
-const STACK_IMAGES: usize = 15;
+const STACK_IMAGES: usize = 18;
 const STACK_SOFT: usize = 6;
-const STACK_RAMPS: usize = 3;
+const STACK_RAMPS: usize = 4;
 const STACK_OPS: usize = 12;
 const OPS_AT: usize = 544;
 const OP_BYTES: usize = 112;
@@ -106,14 +114,145 @@ pub(super) fn stack_kernel(
 pub(super) fn builtin() -> Builtin {
     let (def, names) = DefBuilder::new(RENDER_ID, "Layer Styles", "Layer Styles").build();
     rust_builtin(
-        (Arc::new(Stack(def)), names),
+        (Arc::new(Stack(def, Mutex::default())), names),
         "layer-styles",
         "图层样式",
         &["Layer Styles", "图层样式"],
     )
 }
 
-struct Stack(EffectDef);
+/// Its definition, and the tiles drawn last.
+struct Stack(EffectDef, Mutex<VecDeque<Arc<Tile>>>);
+
+/// The tile of a Pattern Overlay, halved `halvings` times.
+struct Tile {
+    device: wgpu::Device,
+    pattern: Vec<u8>,
+    halvings: u32,
+    size: [u32; 2],
+    view: wgpu::TextureView,
+}
+
+impl Stack {
+    /// Adds Pattern Overlay to `steps`. Without its picture (an AE project's
+    /// Photoshop file is not here) there is nothing to draw.
+    fn pattern(&self, target: &dyn EffectTarget, steps: &mut Steps, s: Style<'_>) {
+        let Some(value) = s.p.value(PATTERN_TILE) else {
+            return;
+        };
+        let (Value::Bytes(bytes), Some(pattern)) = (value, Pattern::from_value(value)) else {
+            return;
+        };
+        let scale = (s.n("scale") * 0.01).max(0.01) * s.p.p.scale;
+        // AE goes on between the texels of a tile halved as often as it still is
+        // not smaller than what is drawn.
+        let halvings = (1. / scale).log2().max(0.).floor() as u32;
+        let gpu = target.gpu().clone();
+        let mut seen = self.1.lock();
+        let same = |t: &Arc<Tile>| {
+            t.halvings == halvings && t.device == *gpu.device() && t.pattern == *bytes
+        };
+        let tile = match seen.iter().position(same) {
+            Some(i) => seen.remove(i).expect("just found"),
+            None => Arc::new(Tile::new(&gpu, bytes.clone(), &pattern, halvings)),
+        };
+        seen.push_front(tile.clone());
+        seen.truncate(8);
+        drop(seen);
+        let [phase_x, phase_y] = match s.val("phase") {
+            Some(Value::Vec2(v)) => v.map(|v| v * s.p.p.scale),
+            _ => [0.; 2],
+        };
+        let origin = match s.p.p.layer_bounds.is_empty() || s.n("align") == 0. {
+            true => [0.; 2],
+            false => {
+                let rect = image_grid::layer_rect(s.p.p);
+                [rect.x0, rect.y0].map(f64::from)
+            }
+        };
+        let turn = f64::from(pattern.angle).to_radians();
+        let mut op = Op {
+            kind: PATTERN,
+            mode: blend(s.n("mode2")),
+            ramp: NO_RAMP,
+            ..Op::default()
+        };
+        let texel = f64::from(tile.size[0]) / f64::from(pattern.size[0]) / scale;
+        op.values[2] = [
+            (origin[0] + phase_x) as f32,
+            (origin[1] + phase_y) as f32,
+            texel as f32,
+            0.,
+        ];
+        let [w, h] = tile.size.map(|v| v as f32);
+        op.values[3] = [turn.cos() as f32, turn.sin() as f32, w, h];
+        op.values[4][0] = (s.n("opacity") * 0.01) as f32;
+        steps.ops.push(op);
+        steps.tile = Some(tile);
+    }
+}
+
+impl Tile {
+    fn new(gpu: &GpuContext, bytes: Vec<u8>, pattern: &Pattern<'_>, halvings: u32) -> Self {
+        let mut size = pattern.size;
+        // Premultiplied, so that what is transparent has no colour.
+        let mut pixels: Vec<[f32; 4]> = (pattern.pixels.as_chunks::<4>().0.iter())
+            .map(|c| {
+                let [r, g, b, a] = c.map(|v| f32::from(v) / 255.);
+                [r * a, g * a, b * a, a]
+            })
+            .collect();
+        for _ in 0..halvings {
+            if size == [1, 1] {
+                break;
+            }
+            let half = size.map(|v| v.div_ceil(2));
+            let at = |x: u32, y: u32| pixels[(y % size[1] * size[0] + x % size[0]) as usize];
+            let mut smaller = Vec::with_capacity((half[0] * half[1]) as usize);
+            for y in 0..half[1] {
+                for x in 0..half[0] {
+                    let four =
+                        [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(i, j)| at(2 * x + i, 2 * y + j));
+                    smaller.push(std::array::from_fn(|k| {
+                        four.iter().map(|c| c[k]).sum::<f32>() / 4.
+                    }));
+                }
+            }
+            (pixels, size) = (smaller, half);
+        }
+        let texels: Vec<u8> = pixels
+            .iter()
+            .flat_map(|c| c.map(|v| half::f16::from_f32(v).to_le_bytes()))
+            .flatten()
+            .collect();
+        let texture = gpu.device().create_texture_with_data(
+            gpu.queue(),
+            &wgpu::TextureDescriptor {
+                label: Some("bae.effects/pattern"),
+                size: wgpu::Extent3d {
+                    width: size[0],
+                    height: size[1],
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba16Float,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &texels,
+        );
+        Self {
+            device: gpu.device().clone(),
+            pattern: bytes,
+            halvings,
+            size,
+            view: texture.create_view(&Default::default()),
+        }
+    }
+}
 
 /// One step of `stack.wgsl` (its `Op`): what is laid on the pixels so far.
 #[derive(Default)]
@@ -136,6 +275,7 @@ const STROKE: u32 = 8;
 const FILL: u32 = 9;
 const GROUP: u32 = 10;
 const GROUP_END: u32 = 11;
+const PATTERN: u32 = 12;
 
 /// The steps of a layer's styles and the images they read.
 #[derive(Default)]
@@ -144,6 +284,10 @@ struct Steps {
     soft: Vec<GpuImage>,
     ramps: Vec<GpuImage>,
     tents: Tents,
+    /// The corners of what is at least half covered, once a gradient asks.
+    corners: Option<GpuImage>,
+    /// A Pattern Overlay's.
+    tile: Option<Arc<Tile>>,
 }
 
 /// `LIGHT_SHADOW` and `LIGHT_COLOR` of `stack.wgsl`.
@@ -172,7 +316,9 @@ impl Steps {
             all => (0, all),
         };
         let (stroke, rest) = match rest {
-            [rest @ .., last] if last.kind == STROKE => (LIGHT_STROKE, rest),
+            [rest @ .., last] if last.kind == STROKE && last.ramp == NO_RAMP => {
+                (LIGHT_STROKE, rest)
+            }
             all => (0, all),
         };
         match rest {
@@ -194,6 +340,7 @@ impl Steps {
             let edge = op.kind <= Kind::Bevel as u32;
             matches!(op.mode, NORMAL | MULTIPLY | SCREEN)
                 && op.ramp == NO_RAMP
+                && op.kind != PATTERN
                 && (!edge || (options[2] == 1. && paint[0] == 0.))
                 && (op.kind != Kind::Bevel as u32
                     || (options[1] != 5.
@@ -260,6 +407,13 @@ impl<'a> Style<'a> {
     }
     fn length(self, key: &str) -> f64 {
         self.n(key) * self.p.p.scale
+    }
+    /// Its gradient's stops; none for AE's own.
+    fn stops(self) -> &'a [f64] {
+        match self.val("gradient") {
+            Some(Value::FloatList(v)) => v,
+            _ => &[],
+        }
     }
     fn angle(self) -> f64 {
         if self.n("useGlobalAngle") != 0. {
@@ -432,6 +586,17 @@ impl Stack {
             };
             result = result.union(&r.inflate(extra.ceil() as i32));
         }
+        // What a gradient spans depends on all of the layer in the comp.
+        let overlay = Style::new(params, 8);
+        let spans = |g: GradientFill<'_>| g.align;
+        if read
+            && (overlay.on() && spans(GradientFill::overlay(overlay))
+                || stroke.on() && GradientFill::stroke(params).is_some_and(spans))
+        {
+            // (The graph asks before it knows the comp's size apart.)
+            let comp = comp_rect(params).unwrap_or_else(|| image_grid::layer_rect(p));
+            result = result.union(&comp);
+        }
         result
     }
 }
@@ -457,17 +622,67 @@ impl Effect for Stack {
     }
 }
 
+/// A gradient that fills something: the overlay's, or a stroke's from a
+/// Photoshop file.
+struct GradientFill<'a> {
+    stops: &'a [f64],
+    smooth: f64,
+    /// In degrees.
+    angle: f64,
+    kind: f64,
+    reverse: f64,
+    /// It spans the layer, not the comp.
+    align: bool,
+    scale: f64,
+    /// Percentages of what it spans.
+    offset: [f64; 2],
+}
+impl<'a> GradientFill<'a> {
+    fn overlay(s: Style<'a>) -> Self {
+        Self {
+            stops: s.stops(),
+            smooth: s.n("gradientSmoothness"),
+            angle: s.n("angle"),
+            kind: s.n("type"),
+            reverse: s.n("reverse"),
+            align: s.n("align") != 0.,
+            scale: s.n("scale"),
+            offset: match s.val("offset") {
+                Some(Value::Vec2(v)) => *v,
+                _ => [0.; 2],
+            },
+        }
+    }
+    /// [`STROKE_GRADIENT`].
+    fn stroke(p: Params<'a>) -> Option<Self> {
+        let Some(Value::FloatList(v)) = p.value(STROKE_GRADIENT) else {
+            return None;
+        };
+        let (&[angle, kind, reverse, align, scale, x, y, smooth], stops) =
+            v.split_first_chunk::<8>()?;
+        Some(Self {
+            stops,
+            smooth,
+            angle,
+            kind,
+            reverse,
+            align: align != 0.,
+            scale,
+            offset: [x, y],
+        })
+    }
+}
+
 /// Upload authored stops in overlapping pages. GPU threads interpolate the
 /// ramp once, shared by every shaded pixel regardless of the stop count.
 fn gradient_lut(
     target: &mut dyn EffectTarget,
-    style: Style<'_>,
+    p: Params<'_>,
+    stops: &[f64],
+    smooth: f64,
     source: &GpuImage,
 ) -> Result<GpuImage, RenderError> {
-    let mut stops = match style.val("gradient") {
-        Some(Value::FloatList(v)) => v.as_chunks::<5>().0.to_vec(),
-        _ => Vec::new(),
-    };
+    let mut stops = stops.as_chunks::<5>().0.to_vec();
     if stops.is_empty() {
         stops.extend([[0., 0., 0., 0., 1.], [1., 1., 1., 1., 1.]]);
     }
@@ -480,14 +695,14 @@ fn gradient_lut(
         let image = SHADER.dispatch_at(
             "raw_values",
             target,
-            style.p,
+            p,
             IRect::from_size(1024, 1),
             source,
             [previous.as_ref()],
             [10, page.len() as u32],
             |w, h| {
                 // At 100 % AE is half way from straight to smooth.
-                w.f32(h + 200 * 16, (style.n("gradientSmoothness") * 0.005) as f32);
+                w.f32(h + 200 * 16, (smooth * 0.005) as f32);
                 for (i, stop) in page.iter().enumerate() {
                     w.f32s(
                         h + (2 * i) * 16,
@@ -508,6 +723,60 @@ fn gradient_lut(
         previous = Some(image);
         start = end - 1;
     }
+}
+
+/// The corners of what `source` covers at least half, in the comp (which is
+/// all AE looks at): its lowest and its highest texel, one below the other.
+fn corners(
+    target: &mut dyn EffectTarget,
+    p: Params<'_>,
+    source: &GpuImage,
+) -> Result<GpuImage, RenderError> {
+    let grid = image_grid::grid_scale(p.p, source);
+    let mut region = image_grid::pixel_rect(source.rect, 1. / grid);
+    if let Some(comp) = comp_rect(p) {
+        region = region.intersect(&comp);
+    }
+    let pass = |target: &mut dyn EffectTarget,
+                before: Option<&GpuImage>,
+                size: [u32; 2],
+                stage,
+                values: [f32; 4]| {
+        SHADER.dispatch_at(
+            "corners",
+            target,
+            p,
+            IRect::from_size(size[0], size[1]),
+            source,
+            [before],
+            [stage, 0],
+            |w, h| {
+                w.f32s(h, &values);
+            },
+        )
+    };
+    // Where the 64 parts of each row are covered, then the corners of 8 by 8 of
+    // what the image before has.
+    let whole = image_grid::rect4(region).map(|v| v as f32);
+    let mut size = [64, region.height().max(1)];
+    let mut image = pass(target, None, size, 12, whole)?;
+    let mut stage = 13;
+    while stage == 13 || size != [1, 1] {
+        let before = [size[0] as f32, size[1] as f32, 0., whole[1]];
+        size = size.map(|v| v.div_ceil(8));
+        image = pass(target, Some(&image), [size[0], 2 * size[1]], stage, before)?;
+        stage = 14;
+    }
+    Ok(image)
+}
+
+/// The comp's frame at the render's scale, where it is known.
+fn comp_rect(p: Params<'_>) -> Option<IRect> {
+    let Some(Value::Vec2(size)) = p.value(graph::COMP_SIZE) else {
+        return None;
+    };
+    let [w, h] = size.map(|v| (v * p.p.scale).ceil() as u32);
+    Some(IRect::from_size(w, h))
 }
 
 impl TargetEffect for Stack {
@@ -604,6 +873,10 @@ impl TargetEffect for Stack {
             ..Op::default()
         };
         steps.ops.push(layer(if group { GROUP } else { FILL }));
+        let pattern = Style::new(params, 10);
+        if pattern.on() {
+            self.pattern(target, &mut steps, pattern);
+        }
         for (index, kind) in [(8, GRADIENT_OVERLAY), (7, COLOR_OVERLAY), (6, SATIN)] {
             let s = Style::new(params, index);
             if s.on() {
@@ -704,10 +977,16 @@ impl TargetEffect for Stack {
         for (i, image) in steps.ramps.iter().enumerate() {
             views[4 + STACK_SOFT + i] = &image.view;
         }
+        if let Some(tile) = &steps.tile {
+            views[4 + STACK_SOFT + STACK_RAMPS] = &tile.view;
+        }
+        if let Some(corners) = &steps.corners {
+            views[STACK_IMAGES - 1] = &corners.view;
+        }
         for (i, image) in measured.iter().enumerate() {
             if let Some(image) = image {
                 image_grid::image_coords(&mut u, OFFSETS_AT + i * 32, image, grid);
-                views[4 + STACK_SOFT + STACK_RAMPS + i] = &image.view;
+                views[5 + STACK_SOFT + STACK_RAMPS + i] = &image.view;
             }
         }
         flags |= light.unwrap_or(0)
@@ -812,7 +1091,8 @@ fn edge(
     roi: IRect,
 ) -> Result<(), RenderError> {
     let ramp = if s.n("AEColorChoice") == 2. {
-        steps.ramp(gradient_lut(target, s, source)?)
+        let (stops, smooth) = (s.stops(), s.n("gradientSmoothness"));
+        steps.ramp(gradient_lut(target, s.p, stops, smooth, source)?)
     } else {
         NO_RAMP
     };
@@ -899,36 +1179,14 @@ fn coating(
     op.values[4][0] = (s.n("opacity") * 0.01) as f32;
     match kind {
         GRADIENT_OVERLAY => {
-            op.ramp = steps.ramp(gradient_lut(target, s, source)?);
-            let rect = match (s.n("align") != 0., s.p.value(graph::COMP_SIZE)) {
-                (false, Some(Value::Vec2(size))) => IRect::from_size(
-                    (size[0] * s.p.p.scale).ceil() as u32,
-                    (size[1] * s.p.p.scale).ceil() as u32,
-                ),
-                _ if s.p.p.layer_bounds.is_empty() => {
-                    image_grid::pixel_rect(source.rect, 1. / image_grid::grid_scale(s.p.p, source))
-                }
-                _ => image_grid::layer_rect(s.p.p),
-            };
-            let [width, height] = rect.size().map(|v| v as f32);
-            // AE 26.2.1 (measured): Offset is a percentage of the layer's size,
-            // and the colours end where a line at Angle through the middle
-            // leaves the layer; from there they run back.
-            let offset = match s.val("offset") {
-                Some(Value::Vec2(v)) => v.map(|x| (x * 0.01) as f32),
-                _ => [0.; 2],
-            };
-            let angle = s.n("angle").to_radians();
-            let [cos, sin] = [angle.cos() as f32, angle.sin() as f32];
-            let across = |size: f32, along: f32| size / along.abs().max(1e-6);
-            let length = across(width, cos).min(across(height, sin));
-            op.values[2] = [
-                rect.x0 as f32 + width * (0.5 + offset[0]),
-                rect.y0 as f32 + height * (0.5 + offset[1]),
-                length * (s.n("scale") * 0.01) as f32,
-                0.,
-            ];
-            op.values[3] = [cos, -sin, s.n("reverse") as f32, s.n("type") as f32];
+            fill(
+                target,
+                steps,
+                &mut op,
+                &GradientFill::overlay(s),
+                source,
+                s.p,
+            )?;
         }
         SATIN => {
             let alpha = steps.tents.get(target, s.p, source, satin_blur(s))?;
@@ -937,10 +1195,58 @@ fn coating(
             op.values[2] = [x, y, s.n("invert") as f32, 0.];
         }
         STROKE => {
-            op.values[2] = [s.length("size") as f32, s.n("style") as f32, 0., 0.];
+            let (size, position) = (s.length("size") as f32, s.n("style"));
+            op.values[2] = [size, position as f32, 0., 0.];
+            if let Some(gradient) = GradientFill::stroke(s.p) {
+                fill(target, steps, &mut op, &gradient, source, s.p)?;
+                // It spans the stroke too; AE takes a pixel around for an inside one.
+                op.values[1][3] = match position as u32 {
+                    2 => s.p.p.scale as f32,
+                    3 => size * 0.5,
+                    _ => size,
+                };
+            }
         }
         _ => {}
     }
     steps.ops.push(op);
+    Ok(())
+}
+
+/// Gives `op` the colours of `gradient` and where they are (`gradient_at` in
+/// `stack.wgsl`).
+fn fill(
+    target: &mut dyn EffectTarget,
+    steps: &mut Steps,
+    op: &mut Op,
+    gradient: &GradientFill<'_>,
+    source: &GpuImage,
+    p: Params<'_>,
+) -> Result<(), RenderError> {
+    if gradient.align && steps.corners.is_none() {
+        steps.corners = Some(corners(target, p, source)?);
+    }
+    let ramp = gradient_lut(target, p, gradient.stops, gradient.smooth, source)?;
+    // Where nothing of the layer is half covered, or it spans the comp.
+    let rect = match comp_rect(p) {
+        Some(comp) if !gradient.align => comp,
+        _ if p.p.layer_bounds.is_empty() => {
+            image_grid::pixel_rect(source.rect, 1. / image_grid::grid_scale(p.p, source))
+        }
+        _ => image_grid::layer_rect(p.p),
+    };
+    let [width, height] = rect.size().map(|v| v as f32);
+    let [x, y] = gradient.offset.map(|v| (v * 0.01) as f32);
+    let angle = gradient.angle.to_radians();
+    op.values[0] = [rect.x0 as f32, rect.y0 as f32, width, height];
+    op.values[1] = [x, y, (gradient.scale * 0.01) as f32, 0.];
+    op.values[3] = [
+        angle.cos() as f32,
+        -angle.sin() as f32,
+        gradient.reverse as f32,
+        gradient.kind as f32,
+    ];
+    op.values[5][0] = f32::from(u8::from(gradient.align));
+    op.ramp = steps.ramp(ramp);
     Ok(())
 }

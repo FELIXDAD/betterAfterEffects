@@ -48,11 +48,9 @@ struct Names<'d, 'a> {
 const NOT_NUMBERED: &[&str] = &[
     "ADBE Apply Color LUT",
     "ADBE Apply Color LUT2",
-    "ADBE Basic Text2",
     "ADBE FreePin3",
     "ADBE Numbers2",
     "ADBE Paint",
-    "ADBE Path Text",
     "ADBE RefineMatte",
     "ADBE Samurai",
 ];
@@ -202,7 +200,10 @@ fn places(mn: &str, defs: &dyn EffectDefs) -> Places {
         // Those the table does not have: the controls AE's presets come with
         // (Drift Over Time), effects it no longer offers.
         None if mn.starts_with("ADBE ") && !NOT_NUMBERED.contains(&mn) => {
-            let listed = |p: &&EffectParamDef| p.match_name.is_some() || !p.flags.hidden;
+            let listed = |p: &&EffectParamDef| {
+                (p.match_name.is_some() || !p.flags.hidden)
+                    && !crate::aep::old_text::is_own(mn, p.id)
+            };
             Some(def.params.iter().filter(listed).map(|p| p.id).collect())
         }
         None => None,

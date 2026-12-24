@@ -4710,6 +4710,52 @@ fn a_circle_of_parents_can_be_deleted() {
     assert_eq!(fx.value(&child, "parent"), None);
 }
 
+/// Liquify pushed at one second, with a keyframe at 0 where nothing was: it goes from
+/// one to the other, as in AE. (Without a mesh there the first stayed to the end.)
+#[test]
+fn liquify_moves_from_where_nothing_was_pushed() {
+    let mut fx = Fx::new();
+    let defs = std::sync::Arc::new(bae_app::Registry::<bae_model::EffectDef>::new());
+    let mesh = bae_model::EffectParamDef {
+        id: 14,
+        name: "Distortion Mesh".into(),
+        match_name: None,
+        kind: bae_model::ParamKind::CurvePoints,
+        default: Some(Value::FloatList(Vec::new())),
+        flags: Default::default(),
+    };
+    let def = bae_model::EffectDef {
+        match_name: "ADBE LIQUIFY".into(),
+        name: "Liquify".into(),
+        category: String::new(),
+        plugin: None,
+        params: vec![mesh],
+        thread_safe: true,
+        gpu: false,
+    };
+    let owner = bae_app::Owner::plugin("test");
+    defs.register(owner, "liquify".to_owned(), def).unwrap();
+    bae_motion::effect::register_effect_commands(&mut fx.reg, defs);
+    let comp = fx.comp();
+    let layer = fx.layer(&comp, "solid", json!({}));
+    let made = fx.run(
+        "effect.apply",
+        json!({"layers": [layer], "match_name": "ADBE LIQUIFY"}),
+    );
+    let effect = p(made["effects"][0].as_str().unwrap());
+    let attr = "param:0014";
+    let on = json!({"path": effect, "attr": attr, "animated": true, "time": 0});
+    fx.run("attr.set_animated", on);
+    let pushed = [2., 1., 8., 0., 0., 4., -6., 0., 2.];
+    let push = json!({"path": effect, "attr": attr, "time": SEC, "value": Value::FloatList(pushed.to_vec())});
+    fx.run("attr.set_at", push);
+    let at = |time| query::sample_attr(&fx.stage, &effect, attr, Time::from_flicks(time));
+    let half = [2., 1., 8., 0., 0., 2., -3., 0., 1.];
+    assert_eq!(at(SEC / 2), Some(Value::FloatList(half.to_vec())));
+    let still = [2., 1., 8., 0., 0., 0., 0., 0., 0.];
+    assert_eq!(at(0), Some(Value::FloatList(still.to_vec())));
+}
+
 /// Keylight's Screen Balance follows the Screen Colour: 95 for blue, 50 for the
 /// others, whatever it was (AE 26.2.1), in the same undo step.
 #[test]

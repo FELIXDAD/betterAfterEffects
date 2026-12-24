@@ -22,7 +22,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
-use bae_model::effect::{EffectDef, ParamKind, param_id};
+use bae_model::effect::{EffectDef, ParamKind, param_attr, param_id};
 use bae_model::schema;
 use bae_model::{
     AttrSpec, FrameRate, Keyframe, Op, PrimPath, PrimSpec, PrimTree, PrimType, Specifier, Stage,
@@ -107,6 +107,9 @@ pub fn plan_import(
     };
     let mut ctx = Importer {
         doc,
+        file,
+        psd_layers: HashMap::new(),
+        psd: None,
         effects,
         report: ImportReport::new(folder.clone()),
         moved: Vec::new(),
@@ -196,7 +199,22 @@ pub fn plan_import(
         .filter(|(_, _, kind)| *kind == "asset")
         .map(|(old, tree, _)| (old, *tree))
         .collect();
-    let mut files = search.find_all(&assets).into_iter();
+    let files = search.find_all(&assets);
+    for ((old, tree), file) in assets.iter().zip(&files) {
+        let key = tree.spec.attrs.get(bae_model::psd::LayerImage::KEY);
+        if let Some(Value::Int(key)) = key.and_then(|a| a.value.as_ref())
+            && let Some(file) = file
+        {
+            use bae_model::psd::LayerKey;
+            let id = u32::try_from(*key).map(LayerKey::Id);
+            let layer = id.or_else(|_| u32::try_from(!*key).map(LayerKey::Index));
+            if let Ok(layer) = layer {
+                let at = std::path::PathBuf::from(&file.original);
+                ctx.psd_layers.insert((*old).clone(), (at, layer));
+            }
+        }
+    }
+    let mut files = files.into_iter();
     for (old, tree, kind) in &items {
         let new = &placed[old];
         let mut t = (*tree).clone();
@@ -467,6 +485,12 @@ impl LayerClock {
 
 struct Importer<'a> {
     doc: &'a Interchange,
+    /// The file it is from.
+    file: &'a Path,
+    /// The footage items that are a layer of a PSD: its file here, and which.
+    psd_layers: HashMap<PrimPath, (std::path::PathBuf, bae_model::psd::LayerKey)>,
+    /// The last PSD looked into (`None`: it cannot be read).
+    psd: Option<(std::path::PathBuf, Option<bae_interop_psd::format::PsdFile>)>,
     effects: EffectLookup<'a>,
     report: ImportReport,
     /// Old item path → new path.
@@ -565,23 +589,47 @@ impl Importer<'_> {
         self.report.counts.comps += 1;
     }
 
+    /// What AE takes from a PSD for the styles of a layer that shows a layer of it:
+    /// the pattern, a stroke's gradient and Blend If are not in its project.
+    fn styles_of_psd(&mut self, layer: &PrimTree, styles: &mut PrimTree) {
+        use bae_model::layer_styles as ids;
+        let on = |id: u32| styles.spec.attrs.contains_key(&param_attr(id));
+        let group = |token: &str| ids::group(token).is_some_and(|g| on(g.enabled));
+        let source = layer.spec.attrs.get("source");
+        let Some(Value::PrimRef(source)) = source.and_then(|a| a.value.as_ref()) else {
+            return;
+        };
+        let Some((path, key)) = self.psd_layers.get(source).cloned() else {
+            return;
+        };
+        if self.psd.as_ref().is_none_or(|(p, _)| *p != path) {
+            let file = std::fs::read(&path).ok();
+            let file = file.and_then(|b| bae_interop_psd::format::PsdFile::from_bytes(&b).ok());
+            self.psd = Some((path, file));
+        }
+        let Some((_, Some(file))) = &self.psd else {
+            return;
+        };
+        let of_file = bae_interop_psd::import::styles(file, key);
+        let pattern = group("patternFill").then_some(ids::PATTERN_TILE);
+        let stroke = group("frameFX").then_some(ids::STROKE_GRADIENT);
+        let wanted = pattern.into_iter().chain(stroke);
+        for id in wanted.chain([ids::SOURCE_BLEND_RANGES]) {
+            if let Some(v) = of_file.get(&id) {
+                let v = AttrSpec::with_value(v.clone());
+                styles.spec.attrs.insert(param_attr(id).into(), v);
+            }
+        }
+    }
+
     fn layer(&mut self, t: &mut PrimTree, ae: FrameRate, bae: FrameRate, crumbs: &[String]) {
         // AE's layer styles become BAE's own (timed with the layer below, as
         // its effects are).
-        if let Some(taken) = crate::ae_styles::take_over(&mut t.spec.attrs) {
-            if taken.pattern {
-                let mut at = crumbs.to_vec();
-                at.push(display_name(t));
-                self.report.add(
-                    EntryKind::Property,
-                    &at,
-                    "ADBE Layer Styles ▸ patternFill/enabled",
-                    "Pattern Overlay: BAE has no such layer style; kept as AE data",
-                );
-            }
+        if let Some(mut styles) = crate::ae_styles::take_over(&mut t.spec.attrs) {
+            self.styles_of_psd(t, &mut styles);
             t.children
                 .retain(|c| c.name != bae_model::layer_styles::PRIM);
-            t.children.push(taken.styles);
+            t.children.push(styles);
         }
         for attr in LAYER_TIMES {
             convert_time(&mut t.spec, attr, |v| import_time(v, ae, bae));
@@ -829,7 +877,7 @@ impl Importer<'_> {
         if effect.as_deref() == Some(crate::aep::lumetri::EFFECT)
             && let Some(def) = &def
         {
-            for lut in crate::aep::lumetri::choose_luts(&mut out, def) {
+            for lut in crate::aep::lumetri::choose_luts(&mut out, def, self.file) {
                 self.report.add(
                     EntryKind::Property,
                     crumbs,

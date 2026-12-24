@@ -18,6 +18,8 @@ pub(super) struct Definitions<'a> {
     kept: HashMap<String, pard::Kept>,
     /// What the project's expressions have between quotes.
     quoted: HashSet<&'a str>,
+    /// The footage items that are one layer of a PSD file (their paths).
+    psd_layers: HashSet<String>,
 }
 
 /// An effect's definition, and its parameter list (`parT`) where the AE
@@ -43,7 +45,21 @@ impl<'a> Definitions<'a> {
             .collect();
         let mut quoted = HashSet::new();
         doc.prims.iter().for_each(|t| quotes(t, &mut quoted));
-        Definitions { app, kept, quoted }
+        let mut psd_layers = HashSet::new();
+        for t in &doc.prims {
+            psd(t, "", &mut psd_layers);
+        }
+        Definitions {
+            app,
+            kept,
+            quoted,
+            psd_layers,
+        }
+    }
+
+    /// Whether `layer` shows one layer of a PSD file.
+    pub(super) fn is_of_psd(&self, layer: &PrimTree) -> bool {
+        reference(layer, "source").is_some_and(|s| self.psd_layers.contains(s))
     }
 
     /// What effect `mn` has besides its parameters when it is new: an installed
@@ -93,6 +109,19 @@ impl<'a> Definitions<'a> {
     /// between quotes, whichever effect it means.
     pub(super) fn is_quoted(&self, name: &str) -> bool {
         self.quoted.contains(name)
+    }
+}
+
+/// The paths of the footage in `tree` (in `folder`) that is a layer of a PSD.
+fn psd(tree: &PrimTree, folder: &str, out: &mut HashSet<String>) {
+    let path = format!("{folder}/{}", tree.name);
+    tree.children.iter().for_each(|c| psd(c, &path, out));
+    if tree
+        .spec
+        .attrs
+        .contains_key(bae_model::psd::LayerImage::KEY)
+    {
+        out.insert(path);
     }
 }
 

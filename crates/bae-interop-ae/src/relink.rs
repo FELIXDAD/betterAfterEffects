@@ -255,16 +255,19 @@ pub(crate) fn relink(
 
 /// Illustrator and PDF footage becomes vector footage (kind `vector`, as
 /// BAE's own import makes it): drawn as vectors, not decoded as media, which
-/// drew colour bars. AE's project and its export call it footage.
+/// drew colour bars; a 3D model's file a model (`model`). AE's project and its
+/// export call both footage.
 pub(crate) fn mark_vector_footage(t: &mut PrimTree) {
-    let vector = string(t, "kind").as_deref() == Some("footage")
-        && string(t, ORIGINAL).is_some_and(|f| is_vector_file(&f));
-    if vector {
-        t.spec.attrs.insert(
-            "kind".to_owned().into(),
-            AttrSpec::with_value(Value::Enum("vector".into())),
-        );
+    if string(t, "kind").as_deref() != Some("footage") {
+        return;
     }
+    let kind = match string(t, ORIGINAL) {
+        Some(file) if is_vector_file(&file) => "vector",
+        Some(file) if crate::aep::is_model(file_name(&file)) => "model",
+        _ => return,
+    };
+    let kind = AttrSpec::with_value(Value::Enum(kind.into()));
+    t.spec.attrs.insert("kind".into(), kind);
 }
 
 /// An Illustrator or PDF file (by its extension; the path may be Windows').

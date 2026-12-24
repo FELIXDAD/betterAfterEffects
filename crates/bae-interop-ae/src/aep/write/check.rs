@@ -26,10 +26,8 @@ pub enum Unwritable {
     LayerKind(String),
     /// A parameter of an effect: of a kind this writer does not know, one
     /// BAE's definition of one of AE's effects lacks, one only BAE has (set
-    /// away from its default), data BAE keeps in its own form and does not lay
-    /// out as AE's yet (Liquify's mesh, Cryptomatte's and EXtractoR's
-    /// settings), or data out of AE's range (more than 16 curve points, 32 in
-    /// Lumetri).
+    /// away from its default), or data out of AE's range (more than 16 curve
+    /// points, 32 in Lumetri).
     EffectParameter {
         /// The effect's name.
         effect: String,
@@ -56,13 +54,8 @@ pub enum Unwritable {
     /// as they were): BAE does not take them over as its own yet, so they
     /// are not written back.
     LayerStyles,
-    /// Pattern Overlay, a layer style BAE does not have (read from an AE
-    /// file).
-    PatternOverlay,
-    /// The gradient of a layer style (its English name) where it shows:
-    /// how AE keeps one could not be measured (AE's scripts cannot set it).
-    StyleGradient(String),
-    /// Blend If ranges a layer's styles took from a PSD file.
+    /// Blend If ranges a layer's styles took from a PSD file the layer does not
+    /// show any more: AE has them from the file only.
     BlendIf,
     /// A layer style parameter BAE's styles do not have, or of a type its
     /// field does not take (the style's English name).
@@ -86,8 +79,6 @@ impl std::fmt::Display for NotWritable {
             Unwritable::WorkingSpace(s) => format!("the working space {s}"),
             Unwritable::EssentialGraphics => "its Essential Graphics".to_owned(),
             Unwritable::LayerStyles => "its layer styles, read from an AE project".to_owned(),
-            Unwritable::PatternOverlay => "its Pattern Overlay layer style".to_owned(),
-            Unwritable::StyleGradient(s) => format!("the gradient of its {s} layer style"),
             Unwritable::BlendIf => "the Blend If ranges of its layer styles".to_owned(),
             Unwritable::StyleParameter(s) => format!("a parameter of its {s} layer style"),
             Unwritable::LayerContent(g) => format!("its content of kind {g}"),
@@ -151,7 +142,8 @@ pub(super) fn kept_styles(attr: &str) -> bool {
     path.first().is_some_and(|s| s.match_name == LAYER_STYLES)
 }
 
-fn pattern_overlay(attr: &str) -> bool {
+/// A property of the Pattern Overlay a layer has from an AE project.
+pub(super) fn pattern_overlay(attr: &str) -> bool {
     let path = crate::names::decode(attr).unwrap_or_default();
     let pattern = path.get(1);
     kept_styles(attr) && pattern.is_some_and(|s| s.match_name == "patternFill/enabled")
@@ -275,8 +267,8 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &Definition
                 push(&here, Unwritable::LayerKind(kind.to_owned()));
             }
             // AE's styles BAE has taken over as its own are in its styles prim;
-            // what is left as AE's properties is Pattern Overlay's (below), or
-            // from an interchange that does not say which styles are added.
+            // what is left as AE's properties is Pattern Overlay's, or from an
+            // interchange that does not say which styles are added.
             if t.spec
                 .attrs
                 .keys()
@@ -284,14 +276,10 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &Definition
             {
                 push(&here, Unwritable::LayerStyles);
             }
-            if t.spec.attrs.keys().any(|k| pattern_overlay(k)) {
-                push(&here, Unwritable::PatternOverlay);
-            }
             if let Some(styles) = layer_styles::of(t) {
                 let mut seen = Vec::new();
-                for (problem, style, _) in layer_styles::not_written(styles) {
+                for (problem, style, _) in layer_styles::not_written(styles, defs.is_of_psd(t)) {
                     let what = match problem {
-                        Problem::Gradient => Unwritable::StyleGradient(style.to_owned()),
                         Problem::BlendIf => Unwritable::BlendIf,
                         Problem::Parameter => Unwritable::StyleParameter(style.to_owned()),
                     };
