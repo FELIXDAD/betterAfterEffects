@@ -17,10 +17,10 @@ const BAKE_RATE: f64 = 30.0;
 
 pub(super) fn load(path: &Path, pictures: Option<&Path>) -> Result<Model, String> {
     let scene = open(path)?;
+    let pictures_read = pictures_of(&scene, path, pictures);
     let mut reader = Reader {
         scene: &scene,
-        path,
-        pictures,
+        pictures: pictures_read,
         textures: Vec::new(),
         read: FxHashMap::default(),
         missing: Vec::new(),
@@ -470,8 +470,8 @@ fn second_uvs(scene: &ufbx::Scene) -> Vec<String> {
 
 struct Reader<'a> {
     scene: &'a ufbx::Scene,
-    path: &'a Path,
-    pictures: Option<&'a Path>,
+    /// The pictures of the file, by its element; none: not found.
+    pictures: FxHashMap<u32, Option<Texture>>,
     textures: Vec<Texture>,
     /// Pictures read so far, by the element of the file.
     read: FxHashMap<u32, Option<usize>>,
@@ -624,11 +624,7 @@ impl Reader<'_> {
     /// The picture of a slot, read once.
     fn map(&mut self, slot: &ufbx::MaterialMap) -> Option<TextureMap> {
         let texture = slot.texture.as_deref().filter(|_| slot.texture_enabled)?;
-        // Layered pictures and shaders: the first picture in them.
-        let file = match texture.type_ {
-            ufbx::TextureType::File => texture,
-            _ => &**texture.file_textures.first()?,
-        };
+        let file = file_of(slot)?;
         let id = file.element.element_id;
         let index = match self.read.get(&id) {
             Some(index) => *index,
@@ -655,26 +651,9 @@ impl Reader<'_> {
         Some(map)
     }
 
-    /// The picture `file` means, wherever it is now.
-    fn beside(&self, file: &ufbx::Texture) -> Option<PathBuf> {
-        let folder = self.path.parent().unwrap_or(Path::new("."));
-        let model = self.path.file_stem().unwrap_or_default().to_string_lossy();
-        let names = names(file);
-        let mut names = names.iter().filter(|n| !n.is_empty());
-        names.find_map(|n| super::find_picture(folder, self.pictures, &model, n))
-    }
-
-    /// Reads a picture: inside the file, or beside it.
+    /// Takes a picture among the textures.
     fn picture(&mut self, file: &ufbx::Texture) -> Option<usize> {
-        let inside = [Some(&file.content), file.video.as_ref().map(|v| &v.content)]
-            .into_iter()
-            .flatten()
-            .find(|b| !b.is_empty());
-        let bytes = match inside {
-            Some(bytes) => Some(bytes.to_vec()),
-            None => self.beside(file).and_then(|p| std::fs::read(p).ok()),
-        };
-        let texture = bytes.and_then(|b| super::decode_texture(&b).ok());
+        let texture = self.pictures.remove(&file.element.element_id).flatten();
         let Some(texture) = texture else {
             let name = names(file).into_iter().find(|n| !n.is_empty());
             let name = name.map_or_else(|| file.element.name.to_string(), |n| last(&n).to_owned());
@@ -686,6 +665,83 @@ impl Reader<'_> {
         self.textures.push(texture);
         Some(self.textures.len() - 1)
     }
+}
+
+/// The picture of a slot: that of a file, or the first in layers and shaders.
+fn file_of(slot: &ufbx::MaterialMap) -> Option<&ufbx::Texture> {
+    let texture = slot.texture.as_deref().filter(|_| slot.texture_enabled)?;
+    match texture.type_ {
+        ufbx::TextureType::File => Some(texture),
+        _ => Some(&**texture.file_textures.first()?),
+    }
+}
+
+/// Reads the pictures the materials use, inside the file or beside it, all at
+/// once on the processor's cores.
+fn pictures_of(
+    scene: &ufbx::Scene,
+    path: &Path,
+    pictures: Option<&Path>,
+) -> FxHashMap<u32, Option<Texture>> {
+    let folder = path.parent().unwrap_or(Path::new("."));
+    let model = path.file_stem().unwrap_or_default().to_string_lossy();
+    // By element: the bytes in the file, or where the picture is.
+    let mut found: Vec<(u32, Option<&[u8]>, Option<PathBuf>)> = Vec::new();
+    for m in &scene.materials {
+        let (p, f) = (&m.pbr, &m.fbx);
+        let slots = [
+            &p.base_color,
+            &p.metalness,
+            &p.roughness,
+            &p.glossiness,
+            &p.normal_map,
+            &p.emission_color,
+            &p.ambient_occlusion,
+            &p.opacity,
+            &f.transparency_color,
+        ];
+        for file in slots.into_iter().filter_map(file_of) {
+            let id = file.element.element_id;
+            if found.iter().any(|(known, ..)| *known == id) {
+                continue;
+            }
+            let own = [Some(&file.content), file.video.as_ref().map(|v| &v.content)];
+            let own = own.into_iter().flatten().find(|b| !b.is_empty());
+            let names = names(file);
+            let mut names = names.iter().filter(|n| own.is_none() && !n.is_empty());
+            let beside = names.find_map(|n| super::find_picture(folder, pictures, &model, n));
+            found.push((id, own.map(|b| &**b), beside));
+        }
+    }
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let read = || {
+        let mut out = Vec::new();
+        loop {
+            let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let Some((id, own, beside)) = found.get(k) else {
+                return out;
+            };
+            let picture = match (own, beside) {
+                (Some(bytes), _) => super::decode_texture(bytes).ok(),
+                (None, Some(path)) => {
+                    (std::fs::read(path).ok()).and_then(|bytes| super::decode_texture(&bytes).ok())
+                }
+                (None, None) => None,
+            };
+            out.push((*id, picture));
+        }
+    };
+    std::thread::scope(|scope| {
+        let threads: Vec<_> = (1..cores.min(found.len()))
+            .map(|_| scope.spawn(read))
+            .collect();
+        let mut all: FxHashMap<_, _> = read().into_iter().collect();
+        for thread in threads {
+            all.extend(thread.join().expect("a picture's thread"));
+        }
+        all
+    })
 }
 
 /// How the file names a picture, the most useful first.

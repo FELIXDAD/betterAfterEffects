@@ -76,7 +76,9 @@ fn compression(doc: &Json) -> Result<(), &'static str> {
     Ok(())
 }
 
-pub(super) fn probe(path: &Path) -> Result<Option<[[f32; 3]; 2]>, &'static str> {
+/// What an import wants to know, from the file's description alone; `None`
+/// when that does not tell.
+pub(super) fn probe(path: &Path, pictures: Option<&Path>) -> Result<Option<Quick>, &'static str> {
     let Ok(bytes) = std::fs::read(path) else {
         return Ok(None);
     };
@@ -92,17 +94,64 @@ pub(super) fn probe(path: &Path) -> Result<Option<[[f32; 3]; 2]>, &'static str> 
         return Ok(None);
     };
     compression(&doc)?;
-    Ok(quick_bounds(&doc))
+    let (Some(bounds), Some(clips)) = (quick_bounds(&doc), quick_clips(&doc)) else {
+        return Ok(None);
+    };
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let own = path.file_stem().unwrap_or_default().to_string_lossy();
+    let mut missing = Vec::new();
+    for uri in arr(&doc, "images").iter().filter_map(|i| i["uri"].as_str()) {
+        let name = uri.replace("%20", " ");
+        if !uri.starts_with("data:")
+            && super::find_picture(dir, pictures, &own, &name).is_none()
+            && !missing.contains(&name)
+        {
+            missing.push(name);
+        }
+    }
+    Ok(Some(Quick {
+        bounds,
+        clips,
+        missing,
+    }))
 }
 
-/// The model's box from the POSITION accessors through the node hierarchy;
-/// `None` for a file with animations or pictures of its own beside it, of
-/// which more is to be known.
-fn quick_bounds(doc: &Json) -> Option<[[f32; 3]; 2]> {
-    let beside = |i: &Json| i["uri"].as_str().is_some_and(|u| !u.starts_with("data:"));
-    if !arr(doc, "animations").is_empty() || arr(doc, "images").iter().any(beside) {
-        return None;
+/// See [`probe`].
+pub(super) struct Quick {
+    pub bounds: [[f32; 3]; 2],
+    pub clips: Vec<(String, f64)>,
+    pub missing: Vec<String>,
+}
+
+/// Names and lengths of the animations, the latter from the bounds of their
+/// times.
+fn quick_clips(doc: &Json) -> Option<Vec<(String, f64)>> {
+    let mut out: Vec<(String, f64)> = Vec::new();
+    for (i, animation) in arr(doc, "animations").iter().enumerate() {
+        if arr(animation, "channels").is_empty() {
+            continue;
+        }
+        let mut seconds = 0.0f64;
+        for sampler in arr(animation, "samplers") {
+            let times = arr(doc, "accessors").get(index(sampler, "input")?)?;
+            seconds = seconds.max(times["max"][0].as_f64()?);
+        }
+        let name = clip_name(animation, i);
+        let name = super::motion::own_name(name, |n| out.iter().any(|(o, _)| o == n));
+        out.push((name, seconds));
     }
+    Some(out)
+}
+
+fn clip_name(animation: &Json, number: usize) -> String {
+    match animation["name"].as_str() {
+        Some(name) if !name.is_empty() => name.to_owned(),
+        _ => format!("Animation {}", number + 1),
+    }
+}
+
+/// The model's box from the POSITION accessors through the node hierarchy.
+fn quick_bounds(doc: &Json) -> Option<[[f32; 3]; 2]> {
     let scene = index(doc, "scene").unwrap_or(0);
     let roots: Vec<usize> = match arr(doc, "scenes").get(scene) {
         Some(s) => arr(s, "nodes")
@@ -748,10 +797,7 @@ impl<'a> Reader<'a> {
     ) -> Result<Clip, String> {
         let samplers = arr(animation, "samplers");
         let mut clip = Clip {
-            name: match animation["name"].as_str() {
-                Some(name) if !name.is_empty() => name.to_owned(),
-                _ => format!("Animation {}", number + 1),
-            },
+            name: clip_name(animation, number),
             ..Clip::default()
         };
         for channel in arr(animation, "channels") {
