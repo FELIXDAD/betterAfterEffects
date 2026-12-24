@@ -267,19 +267,20 @@ impl Water<'_> {
         let draws = POP * w.pop as f32;
         let pushes = &mut self.pushes;
         self.places.fill(bubbles.iter().map(|b| (b.at, b.half)));
+        let times = self.places.times();
         self.places.pairs(|i, j| {
             let (a, b) = (&bubbles[i], &bubbles[j]);
             match (a.popped, b.popped) {
                 (false, false) => {
-                    touch.add(&mut pushes[i], a, b, 1.);
-                    touch.add(&mut pushes[j], b, a, 1.);
+                    touch.add(&mut pushes[i], a, b, times);
+                    touch.add(&mut pushes[j], b, a, times);
                 }
                 (true, true) => {}
                 (gone, _) => {
                     let (to, a, b) = if gone { (j, b, a) } else { (i, a, b) };
                     if let Some((away, _, touch)) = Touch::between(a, b) {
                         for k in 0..2 {
-                            pushes[to].draws[k] -= draws * away[k] / touch;
+                            pushes[to].draws[k] -= times * draws * away[k] / touch;
                         }
                     }
                 }
@@ -306,10 +307,10 @@ impl Water<'_> {
             }
             bubbles[i].popped = true;
             if w.repulsion > 0. {
-                let b = bubbles[i];
-                self.places.beside(b.at, b.half, |j| {
+                let (b, times) = (bubbles[i], self.places.times());
+                self.places.beside(i, b.at, b.half, |j| {
                     if j != i && !bubbles[j].popped {
-                        touch.add(&mut self.pushes[j], &bubbles[j], &b, -1.);
+                        touch.add(&mut self.pushes[j], &bubbles[j], &b, -times);
                     }
                 });
             }

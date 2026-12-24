@@ -533,12 +533,14 @@ impl Field {
         let repelled: Vec<f32> = (all.iter())
             .map(|p| self.weight(&rules.repelled, self.repelled.as_ref(), p, k))
             .collect();
+        let (repel, most) = (repel * places.times(), (reach + largest).powi(2));
         places.pairs(|i, j| {
             let away = [0, 1].map(|k| all[i].at[k] - all[j].at[k]);
-            let far = away[0].hypot(away[1]);
-            if far <= 0. {
+            let square = away[0] * away[0] + away[1] * away[1];
+            if square <= 0. || square >= most {
                 return;
             }
+            let far = square.sqrt();
             for (to, by, sign) in [(i, j, 1.), (j, i, -1.)] {
                 let near = 1. - far / (reach + all[by].radius);
                 if near > 0. {
@@ -1060,6 +1062,16 @@ mod tests {
             let there = places(at(&swarms, steps, true).unwrap());
             assert!(steps != 230 || there == once);
         }
+        // Where the frame is given up it ends at once, and goes on from there later.
+        let left = Swarms::default();
+        let asked = std::sync::atomic::AtomicU32::new(0);
+        let wanted = move || asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 100;
+        let given_up = || at(&left, 230, true).is_none();
+        assert!(bae_render::effect::with_frame_wanted(
+            std::sync::Arc::new(wanted),
+            given_up
+        ));
+        assert!(places(at(&left, 230, true).unwrap()) == once);
         let hasty = Swarms::default();
         let asked = std::iter::repeat_with(|| at(&hasty, 230, false));
         assert!(places(asked.take(10_000).flatten().next().unwrap()) == once);

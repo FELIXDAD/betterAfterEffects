@@ -324,6 +324,112 @@ fn an_export_lists_the_effects_short_of_pictures() {
     assert!(report.warnings.contains(&short.warning()));
 }
 
+/// Works on a frame for as long as somebody waits for it.
+struct Endless {
+    def: EffectDef,
+    works: Arc<AtomicBool>,
+}
+
+impl Effect for Endless {
+    fn def(&self) -> &EffectDef {
+        &self.def
+    }
+
+    fn varies_with_time(&self, _params: &EffectParams<'_>) -> bool {
+        true
+    }
+
+    fn render(
+        &self,
+        _ctx: &mut EncodeContext<'_>,
+        params: &EffectParams<'_>,
+        input: &GpuImage,
+        _roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        if params.time < bae_model::FrameRate::FPS_30.frame_to_time(2) {
+            return Ok(input.clone());
+        }
+        self.works.store(true, Ordering::Relaxed);
+        let wanted = bae_render::effect::frame_wanted().expect("an export that can be stopped");
+        let started = std::time::Instant::now();
+        while wanted() {
+            assert!(started.elapsed().as_secs() < 60, "nobody stopped it");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        Err(bae_render::warming_up("it was given up"))
+    }
+}
+
+/// Stopping an export stops the effect that works on a frame, too. That frame is not written;
+/// those before it are.
+#[test]
+fn a_stopped_export_does_not_wait_for_its_frame() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let rate = bae_model::FrameRate::FPS_30;
+    let mut scene = SceneBuilder::new();
+    let end = rate.frame_to_time(5);
+    let comp = scene.comp("long", 16, 16, rate, end).unwrap();
+    let layer = scene
+        .solid_layer(&comp, "l", [1.0, 0.0, 0.0, 1.0], [16, 16], [0.0, 0.0])
+        .unwrap();
+    let effects = format!("{layer}/effects");
+    scene.prim(&effects, "Folder").unwrap();
+    let fx = scene.prim(&format!("{effects}/endless"), "Effect").unwrap();
+    let name = Value::String("test.endless".into());
+    scene.set(&fx, "match_name", name).unwrap();
+    scene.set(&fx, "enabled", Value::Bool(true)).unwrap();
+
+    let mut r = Renderer::new(gpu);
+    let works = Arc::new(AtomicBool::new(false));
+    r.effects_mut().register(Arc::new(Endless {
+        def: EffectDef {
+            match_name: "test.endless".into(),
+            name: "Endless".into(),
+            category: String::new(),
+            plugin: None,
+            params: Vec::new(),
+            thread_safe: true,
+            gpu: true,
+        },
+        works: works.clone(),
+    }));
+    let cancel = Arc::new(AtomicBool::new(false));
+    let stops = std::thread::spawn({
+        let cancel = cancel.clone();
+        move || {
+            while !works.load(Ordering::Relaxed) {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            cancel.store(true, Ordering::Relaxed);
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let times: Vec<_> = (0..5).map(|f| (Some(f), rate.frame_to_time(f))).collect();
+    let report = export_frames(
+        &mut r,
+        &mut AnimEvaluator::new(None),
+        &ExportJob {
+            stage: scene.stage(),
+            comp: &comp,
+            times: &times,
+            rate,
+            request: &RenderRequest::default(),
+            settings: &ExportSettings::new(ExportFormat::Png, dir.path().join("f_####.png")),
+            encoders: None,
+            preview: None,
+        },
+        Some(&cancel),
+        &mut |_| {},
+    )
+    .unwrap();
+    stops.join().unwrap();
+    assert!(report.stopped);
+    assert_eq!(report.frames.len(), 2);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+}
+
 /// The export's warning for an effect left out of frames names it, the
 /// frames (runs as ranges) and why.
 #[test]

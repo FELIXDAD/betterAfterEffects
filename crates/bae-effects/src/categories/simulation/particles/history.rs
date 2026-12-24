@@ -49,7 +49,8 @@ pub(super) struct Course<'a> {
 }
 
 impl<S: Clone> History<S> {
-    /// The state after `steps` steps, each made by `advance`; `None`: there is more to do.
+    /// The state after `steps` steps, each made by `advance`; `None`: there is more to do, or
+    /// nobody waits for it any more.
     pub fn at(
         &self,
         course: &Course<'_>,
@@ -87,7 +88,12 @@ impl<S: Clone> History<S> {
             };
             self.keep(kept, course.milestone);
         };
+        let wanted = bae_render::effect::frame_wanted();
         while step < steps {
+            if wanted.as_ref().is_some_and(|wanted| !wanted()) {
+                keep(step, &state);
+                return None;
+            }
             advance(&mut state, step);
             step += 1;
             if step.is_multiple_of(course.milestone) {
