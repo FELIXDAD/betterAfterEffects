@@ -308,20 +308,9 @@ static DEVICE: std::sync::Mutex<CachedDevice> = std::sync::Mutex::new(None);
 /// Windows gives it (DXGI; covers wgpu's D3D12 and the decoders' D3D11
 /// allocations). `None` before the GPU is known.
 pub(crate) fn video_memory() -> Option<crate::GpuMemory> {
-    let device = DEVICE
-        .lock()
-        .unwrap()
-        .as_ref()
-        .map(|(device, _)| device.clone());
+    let adapter = rendering_adapter()?;
     // SAFETY: plain DXGI queries on live, reference-counted objects.
     unsafe {
-        let adapter: IDXGIAdapter = match device {
-            Some(device) => device.cast::<IDXGIDevice>().ok()?.GetAdapter().ok()?,
-            None => {
-                let (vendor, device) = (*ADAPTER.lock().unwrap())?;
-                find_adapter(vendor, device)?
-            }
-        };
         let mut info = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
         adapter
             .cast::<IDXGIAdapter3>()
@@ -337,6 +326,34 @@ pub(crate) fn video_memory() -> Option<crate::GpuMemory> {
             total: total.max(info.Budget),
         })
     }
+}
+
+fn rendering_adapter() -> Option<IDXGIAdapter> {
+    let device = DEVICE
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|(device, _)| device.clone());
+    // SAFETY: plain DXGI queries on live, reference-counted objects.
+    unsafe {
+        match device {
+            Some(device) => device.cast::<IDXGIDevice>().ok()?.GetAdapter().ok(),
+            None => {
+                let (vendor, device) = (*ADAPTER.lock().unwrap())?;
+                find_adapter(vendor, device)
+            }
+        }
+    }
+}
+
+/// What all programs together leave of the rendering GPU's own memory. Takes some
+/// milliseconds.
+pub(crate) fn free_on_the_card() -> Option<u64> {
+    // SAFETY: a plain DXGI query on a live, reference-counted object.
+    let desc = unsafe { rendering_adapter()?.GetDesc().ok()? };
+    let luid = (desc.AdapterLuid.HighPart, desc.AdapterLuid.LowPart);
+    let used = bae_platform::memory::graphics_memory_used_on(luid)?;
+    (desc.DedicatedVideoMemory as u64).checked_sub(used)
 }
 
 /// The memory of its own of the graphics card that has most of it.

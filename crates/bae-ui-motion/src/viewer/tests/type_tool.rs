@@ -490,10 +490,11 @@ fn kerning_is_set_between_two_characters() {
         assert!(h.viewer.on_action(&Invocation::new(id), &mut cx), "{id}");
         requests
     };
-    let own = crate::ae_panels::character::with_fonts(|fonts| {
-        bae_text::pair_kerning(fonts, &h.doc(&layer), 0)
-    })
-    .unwrap();
+    let own = shared_fonts(|| {
+        crate::ae_panels::character::with_fonts(|fonts| {
+            bae_text::pair_kerning(fonts, &h.doc(&layer), 0)
+        })
+    });
     for (id, by) in [
         ("motion.tool.text_increase_kerning", 20.0),
         ("motion.tool.text_increase_kerning_a_lot", 120.0),

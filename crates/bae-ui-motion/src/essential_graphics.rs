@@ -20,6 +20,7 @@ use serde_json::json;
 use crate::common::{self, EvalCache};
 use crate::drag_feedback::{self, Ghost};
 use crate::session::{Reveal, SharedSession};
+use crate::why;
 
 /// The panel id.
 pub(crate) const ID: &str = "essential_graphics";
@@ -631,6 +632,7 @@ impl ActionHandler for Actions {
     fn handle(&self, inv: &Invocation, cx: &mut PanelContext<'_>) -> bool {
         let session = common::session(cx.resources);
         let Some(comp) = session.lock().active_comp.clone() else {
+            why::say(cx, &inv.id, why::NO_COMP);
             return true;
         };
         match inv.id.as_str() {
@@ -640,11 +642,20 @@ impl ActionHandler for Actions {
             }
             ADD => {
                 let props = session.lock().selected_props.clone();
+                let none = props.is_empty();
                 let stage = cx.stage;
                 let addable: Vec<(PrimPath, String)> = props
                     .into_iter()
                     .filter(|(p, a)| can_add(stage, &comp, p, a))
                     .collect();
+                if addable.is_empty() {
+                    let why = if none {
+                        why::NO_PROPERTY
+                    } else {
+                        why::NOT_ESSENTIAL
+                    };
+                    why::say(cx, ADD, why);
+                }
                 for (path, attr) in &addable {
                     let ty = stage.prim(path).and_then(|v| v.prim_type().cloned());
                     let label = common::attr_label(ty.as_ref(), attr, false);

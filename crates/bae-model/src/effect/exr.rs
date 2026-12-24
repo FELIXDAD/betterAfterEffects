@@ -43,7 +43,8 @@ pub fn name_id(name: &str) -> u32 {
     encoded_id(murmur3(name.as_bytes()))
 }
 
-fn murmur3(data: &[u8]) -> u32 {
+/// MurmurHash3 (32 bits, seed 0), Cryptomatte's.
+pub fn murmur3(data: &[u8]) -> u32 {
     const C1: u32 = 0xcc9e_2d51;
     const C2: u32 = 0x1b87_3593;
     let mix = |k: u32| k.wrapping_mul(C1).rotate_left(15).wrapping_mul(C2);

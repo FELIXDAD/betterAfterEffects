@@ -79,22 +79,28 @@ fn home_new_file_starts_a_project() {
     app_works(&mut h);
 }
 
+/// Home covers the panels: a click on it reaches nothing behind, and the keys that change a
+/// project do nothing. Those that start or open something work, and Home goes (AE 26.2.1).
 #[test]
 fn home_takes_clicks_and_shortcuts() {
-    // Home covers the panels: a click on it reaches nothing behind, and
-    // AE-style shortcuts do not change the project.
     let mut h = first_launch();
     click_at(&mut h, pos2(600.0, 650.0));
-    assert!(welcome_open(&h));
+    for (mods, k) in [
+        (Modifiers::NONE, Key::P),
+        (Modifiers::NONE, Key::Space),
+        (Modifiers::NONE, Key::Delete),
+        (Modifiers::COMMAND, Key::D),
+        (Modifiers::COMMAND, Key::Z),
+    ] {
+        key(&mut h, mods, k);
+        assert!(welcome_open(&h), "{mods:?} {k:?}");
+    }
     key(&mut h, Modifiers::COMMAND, Key::N);
-    assert!(
-        !dialog_open(&h),
-        "Cmd+N behind Home opened Composition Settings"
-    );
-    assert!(
-        h.state().active_comp().is_none(),
-        "Cmd+N behind Home created a comp"
-    );
+    assert!(!welcome_open(&h), "Cmd+N did not close Home");
+    assert!(dialog_open(&h), "Cmd+N did not ask about the composition");
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(!dialog_open(&h) && h.state().active_comp().is_none());
+    app_works(&mut h);
 }
 
 #[test]

@@ -671,14 +671,14 @@ impl Shot {
                 .iter()
                 .filter_map(|&(f, xy)| Some((cameras[f as usize]?, xy)));
             if *method == Method::Tripod {
-                return rays.next().map(|(c, xy)| c.ray(xy));
+                return rays.next().map(|(c, xy)| ray(c, xy));
             }
             let rays: Vec<_> = rays.collect();
             if rays.len() < 2 {
                 return None;
             }
             let (first, last) = (rays[0], rays[rays.len() - 1]);
-            let wide = |a: (Pose, DVec2), b: (Pose, DVec2)| a.0.ray(a.1).dot(b.0.ray(b.1)) < near;
+            let wide = |a: (Pose, DVec2), b: (Pose, DVec2)| ray(a.0, a.1).dot(ray(b.0, b.1)) < near;
             if degrees > 0.
                 && !wide(first, last)
                 && !wide(first, rays[rays.len() / 2])
@@ -857,9 +857,7 @@ pub(super) fn median(values: impl IntoIterator<Item = f64>) -> f64 {
     *values.select_nth_unstable_by(mid, f64::total_cmp).1
 }
 
-impl Pose {
-    /// Direction in the world of a pixel relative to the optical centre.
-    fn ray(self, xy: DVec2) -> DVec3 {
-        (self.quat() * xy.extend(self.zoom)).normalize()
-    }
+/// Direction in the world of a pixel relative to the optical centre.
+fn ray(pose: Pose, xy: DVec2) -> DVec3 {
+    (pose.quat() * xy.extend(pose.zoom)).normalize()
 }

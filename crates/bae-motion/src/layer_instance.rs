@@ -98,7 +98,7 @@ impl Command for Create3dInstance {
             set(tx, &fx, &param_attr(4), Value::PrimRef(layer.clone()))?;
             set(tx, &fx, &param_attr(2), Value::Int(1))?;
             set(tx, &fx, &param_attr(3), Value::Bool(false))?;
-            set(tx, layer, "enabled", Value::Bool(false))?;
+            crate::layer::hide(tx, layer)?;
             solids.push(solid);
         }
         Ok(LayersOutput { paths: solids })

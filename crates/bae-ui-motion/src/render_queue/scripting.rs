@@ -93,6 +93,20 @@ const PROXIES: [(ProxyUse, i64); 4] = [
     (ProxyUse::Current, 2),
     (ProxyUse::CompsOnly, 3),
 ];
+const SWITCHES: [(SwitchUse, i64); 3] = [
+    (SwitchUse::Off, 0),
+    (SwitchUse::Checked, 1),
+    (SwitchUse::Current, 2),
+];
+
+const QUALITY_NUMBERS: [(Option<LayerQuality>, i64); 4] = [
+    (None, -1),
+    (Some(LayerQuality::Wireframe), 0),
+    (Some(LayerQuality::Draft), 1),
+    (Some(LayerQuality::Best), 2),
+];
+/// Solo Switches and Guide Layers.
+const LAYERS: [(bool, i64); 2] = [(false, 0), (true, 2)];
 
 fn number_of<T: PartialEq>(table: &[(T, i64)], v: &T) -> i64 {
     table.iter().find(|(x, _)| x == v).map_or(0, |(_, n)| *n)
@@ -106,17 +120,17 @@ fn render_settings(item: &QueueItem, comp: Option<&CompInfo>) -> Value {
         "3:2 Pulldown": 0,
         "Color Depth": -1,
         "Disk Cache": 0,
-        "Effects": 2,
+        "Effects": number_of(&SWITCHES, &item.layers.effects),
         "Field Render": 0,
-        "Frame Blending": 1,
+        "Frame Blending": number_of(&SWITCHES, &item.frame_blending),
         "Frame Rate": i32::from(item.frame_rate.is_some()),
-        "Guide Layers": 0,
-        "Motion Blur": 1,
+        "Guide Layers": number_of(&LAYERS, &item.layers.guides),
+        "Motion Blur": number_of(&SWITCHES, &item.motion_blur),
         "Proxy Use": number_of(&PROXIES, &item.proxy_use),
-        "Quality": 2,
+        "Quality": number_of(&QUALITY_NUMBERS, &item.layers.quality),
         "Resolution": {"x": step, "y": step},
         "Skip Existing Files": item.skip_existing,
-        "Solo Switches": 2,
+        "Solo Switches": number_of(&LAYERS, &item.layers.solo),
         "Time Span": match item.time_span() {
             Span::Composition => 0,
             Span::WorkArea => 1,
@@ -337,6 +351,27 @@ fn set_item(
         "Proxy Use" => {
             let proxies = PROXIES.iter().find(|(_, n)| *n == number());
             item.proxy_use = proxies.ok_or_else(|| not_yet(name, value))?.0;
+        }
+        "Motion Blur" | "Frame Blending" | "Effects" => {
+            let set = SWITCHES.iter().find(|(_, n)| *n == number());
+            let set = set.ok_or_else(|| not_yet(name, value))?.0;
+            match name {
+                "Motion Blur" => item.motion_blur = set,
+                "Effects" => item.layers.effects = set,
+                _ => item.frame_blending = set,
+            }
+        }
+        "Quality" => {
+            let set = QUALITY_NUMBERS.iter().find(|(_, n)| *n == number());
+            item.layers.quality = set.ok_or_else(|| not_yet(name, value))?.0;
+        }
+        "Solo Switches" | "Guide Layers" => {
+            let set = LAYERS.iter().find(|(_, n)| *n == number());
+            let set = set.ok_or_else(|| not_yet(name, value))?.0;
+            match name {
+                "Guide Layers" => item.layers.guides = set,
+                _ => item.layers.solo = set,
+            }
         }
         "Skip Existing Files" => item.skip_existing = value == true,
         "Frame Rate" => item.frame_rate = (number() == 1).then_some(item.other_rate),

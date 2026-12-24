@@ -874,6 +874,7 @@
   - An adjustment layer at the bottom of the stack (nothing below) has no visible result; layers above it are unaffected.
   - Opacity acts as an effect-strength control (`A` scales the mix); Preserve Underlying Transparency on an adjustment layer: UNVERIFIED (no visible meaning).
   - Effects' spatial parameters (points, layer-space coordinates) are interpreted in the adjustment layer's layer space, which for an untransformed comp-sized adjustment solid equals comp space (UNVERIFIED for transformed adjustment layers).
+  - With its eye, its fx switch or all of its effects off it changes nothing, whatever its opacity. A text or shape adjusts where its glyphs or shapes are, a pre-comp (collapsed or not) where its picture is; a null nowhere (AE 26.2.1).
   - Any AV layer can be switched to an adjustment layer (Adjustment Layer switch); its pixel colours are then ignored and only its alpha is used as `A`. Switching it off makes it a normal layer again.
   - Layer > New > Adjustment Layer (Ctrl+Alt+Y / Cmd+Option+Y) creates a white comp-size solid named "Adjustment Layer N" with the switch on (solid stored in the Solids folder).
   - Blend modes on adjustment layers are honoured (classic "glow" trick: adjustment layer with a blur set to Screen/Add).
@@ -931,7 +932,7 @@
   - Nested comp background colour is never rendered (always transparent).
   - The precomp layer's own blend mode: in the full-collapse case the nested layers keep their own modes and P's mode is ignored (AE 26.2.1).
   - Without the switch: the nested comp is rendered to an image of the nested comp's size (cropped at its frame), using the nested comp's own camera (or default camera) for its 3D layers, and treated as a 2D or 3D footage layer.
-  - Quality switch and motion blur of P propagate to the nested layers as per "Switches Affect Nested Comps" (AE-CMP-057).
+  - The quality switch of P propagates to the nested layers as per "Switches Affect Nested Comps" (AE-CMP-057); the nested comp's own Enable Motion Blur, Enable Frame Blending and shutter count.
   - Collapse Transformations is also the Continuously Rasterize switch position for vector layers (AE-CMP-052) — same switch column, different icon/meaning.
 - **Priority:** P0
 - **Owner:** bae-render (+ bae-anim)
@@ -958,9 +959,9 @@
   - Bounds: collapsed/continuously rasterized content is not cropped to the nested comp frame or vector artboard; layer bounds become the transformed content bounds, clipped only by the outer comp's render region (AE-CMP-063 Layer bounds).
   - 3D (AE 26.2.1): the nested 3D layers join the outer 3D scene (outer camera, lights, shadows, intersections) whether the precomp layer's 3D switch is on or not. With it off they are placed by its 2D transform on the z = 0 plane (z scale 1). A 3D precomp layer with an effect, mask or track matte is seen through the outer camera too, on its own.
   - The nested 2D layers stay 2D, also when the precomp layer is 3D: no camera, no lights, and only the precomp layer's position x and y, Z Rotation, scale and anchor point place them, exactly like 2D children of a 3D parent (AE-ANI-016).
-  - Motion blur (AE 26.2.1): each nested layer's own switch decides, and the precomp layer's motion counts; the precomp layer's own switch does not.
+  - Motion blur and frame blending (AE 26.2.1): Enable Motion Blur, Enable Frame Blending and the shutter are the outer comp's, not the nested one's; each nested layer's own switch decides, and the precomp layer's motion counts; the precomp layer's own switches do not.
   - The 3D switch of a continuously rasterized vector layer works as for any layer.
-  - Quality and frame blending switches on a collapsed layer: propagate into the nested layers (AE-CMP-057 Switches Affect Nested Comps).
+  - The quality switch on a collapsed layer: propagates into the nested layers (AE-CMP-057 Switches Affect Nested Comps).
   - Track matte with a collapsed precomp (either side): it is rendered on its own (AE 26.2.1), as with an effect or a mask.
 - **Priority:** P1
 - **Owner:** bae-render
@@ -989,7 +990,7 @@
   - Recursion: nesting depth is unbounded; a comp cannot contain itself directly or indirectly (AE refuses the operation).
 - **Priority:** P0
 - **Owner:** bae-render (+ bae-anim)
-- **Notes:** Lottie: precomp layer `ty: 0`, `refId` → `assets[].layers`, `w`/`h` (clip size), `tm` (time remap, seconds); `sr` stretch, `st` start time. Implementation hint: a nested comp is a sub-graph rendered into a cached texture keyed by (comp id, nested time, resolution, switch-propagation state, content hash) — see AE-CMP-058.
+- **Notes:** Lottie: precomp layer `ty: 0`, `refId` → `assets[].layers`, `w`/`h` (clip size), `tm` (time remap, seconds); `sr` stretch, `st` start time. Implementation hint: a nested comp is a sub-graph rendered into a cached texture keyed by (comp id, nested time, resolution, content hash) — see AE-CMP-058.
 
 ### AE-CMP-055 · Preserve Resolution When Nested (嵌套时保留分辨率)
 
@@ -1016,30 +1017,29 @@
 
 ### AE-CMP-057 · Switches Affect Nested Comps (开关影响嵌套合成)
 
-- **What it does:** A preference that makes the Quality, Effects (fx), Frame Blending and Motion Blur switches of a precomp layer propagate recursively into the layers of the nested comp.
+- **What it does:** A preference about setting switches: with it on, setting Quality on a precomp layer, or Enable Motion Blur / Enable Frame Blending in a comp, writes the value into the nested comps as well. Nothing is handed down when a frame is drawn.
 - **Exact semantics:**
-  - Preference location: Preferences > Composition in current AE (Adobe help, Precomposing and Preferences pages: "Quality, effects, frame blending, and motion blur switches affect nested compositions recursively"); older help pages place it under General / Appearance. Default on (UNVERIFIED: default not stated by Adobe; long-standing AE default is checked).
-  - When on, for every layer N rendered inside a nested comp reached through precomp layer P (recursively):
-    - Quality: `N.quality = min(N.quality, P.quality)` in order Wireframe < Draft < Best (UNVERIFIED: P = Draft forces nested layers to Draft; P = Best leaves them as set).
-    - Effects switch: P's fx switch off disables effects on nested layers (the preference text lists "effects" among the propagated switches; exact rule UNVERIFIED: assumed `N.effects_on = N.effects_on && P.effects_on`).
-    - Motion Blur: nested comps obey the containing comp's Enable Motion Blur comp switch (Adobe help, Motion blur: "nested compositions obey the setting for the compositions in which they're contained"); nested layers blur only if their own MB switch is on and P's MB switch is on (UNVERIFIED for the layer-switch AND); shutter settings come from the outer (rendering) comp (UNVERIFIED).
-    - Frame Blending: frame blending cannot be applied to a precomp layer itself (Adobe help, Frame blending), so propagation concerns the comp-level Enable Frame Blending switch: nested footage layers frame-blend only if the containing (rendering) comp's switch is on (UNVERIFIED by analogy with motion blur).
-  - When off, nested layers use only their own switches and the nested comp's own comp switches.
-  - Draft 3D and comp-level switches: UNVERIFIED propagation.
+  - Preference location: Preferences > Composition in current AE (Adobe help, Precomposing and Preferences pages: "Quality, effects, frame blending, and motion blur switches affect nested compositions recursively"); older help pages place it under General / Appearance. On in a new installation.
+  - Drawing (AE 26.2.1, every case with the preference on and off): a layer in a nested comp goes by its own Quality, Effects and Motion Blur switches. A precomp layer's Quality is about its own picture: Draft draws it with the nearest pixels while what is in it stays smooth, Wireframe draws the box; collapsed it does nothing. A precomp layer's Effects switch is about the effects on that layer.
+  - With the preference on:
+    - Quality set by click or menu on a precomp layer: written to every layer in it, at any depth, except cameras and lights; the sampling is not. A script sets the one layer.
+    - Effects, Collapse, 3D, Shy, Video and Motion Blur of a precomp layer: that layer alone.
+    - Enable Motion Blur, Enable Frame Blending (AE 26.2.1): the picture of a nested comp goes by its own switches and shutter, whatever the comps around it, the precomp layer and this preference say. When somebody sets one of the two in a comp while the preference is on, AE writes the value to every comp nested in it, at any depth, those of hidden, locked, guide and collapsed layers too, as part of the same undo step; a comp that has the value already is passed through. Setting a switch to the value it has writes nothing. The nested comps can be set otherwise afterwards. Hide Shy Layers is not written; no switch of the precomp layer is.
+  - Draft 3D (AE 26.2.1): not written to nested comps, and the comps nested in the one in the viewer are drawn in full whether they have it on or not (AE-CMP-409).
 - **Priority:** P1
 - **Owner:** bae-render (+ bae-model)
-- **Notes:** Preferences dialog: ui-preview-render-io.md, Preferences. Golden test: nested comp with a fast-moving MB-enabled layer, toggle the precomp layer's MB switch with the preference on/off.
+- **Notes:** Preferences dialog: ui-preview-render-io.md, Preferences. Tests: `comp_switches.rs` (bae-render), `layer_switches.rs` (bae-motion).
 
 ### AE-CMP-058 · Nested comp frame caching (嵌套合成帧缓存（译名待核）)
 
 - **What it does:** A nested comp frame that is needed several times for the same outer frame (or several outer frames mapping to the same nested time) is rendered once and reused.
 - **Exact semantics:**
-  - Cache key: (nested comp id, nested time `t_n` in flicks, resolution factor, propagated switch state (quality, MB, frame blending, fx), downstream ROI, project bit depth/colour settings, content version of the nested sub-tree).
+  - Cache key: (nested comp id, nested time `t_n` in flicks, resolution factor, the comp's switches, downstream ROI, project bit depth/colour settings, content version of the nested sub-tree).
   - Reuse cases: the same precomp used by several layers at the same time; held frames (time remap holds, PFR quantisation, stretch < 1 producing repeated nested frames); motion-blur sub-samples of the precomp layer's own transform (the nested content is rendered once when only the outer transform moves within the shutter — UNVERIFIED that AE does this; AE re-renders nested comps per sub-sample when the nested content itself animates).
   - Invalidation: any change inside the nested sub-tree (via StageEvents) invalidates entries with that comp id.
 - **Priority:** P1
 - **Owner:** bae-render
-- **Notes:** BAE decision: cache keys per ARCHITECTURE 5 are (Prim, time, parameter hash); the nested comp's parameter hash includes the propagated switches. Implementation hint: GPU texture cache with LRU eviction under a VRAM budget; RAM-preview cache sits on top (see compositing-3d-color.md, Preview).
+- **Notes:** BAE decision: cache keys per ARCHITECTURE 5 are (Prim, time, parameter hash). Implementation hint: GPU texture cache with LRU eviction under a VRAM budget; RAM-preview cache sits on top (see compositing-3d-color.md, Preview).
 
 ## Quality and sampling
 
@@ -1054,10 +1054,12 @@
   | Draft (草图) | `DRAFT` | no anti-aliasing, no subpixel positioning (positions snapped to whole pixels), nearest-neighbour resampling, effects told `PF_Quality_LO` and may compute approximately |
   | Wireframe (线框) | `WIREFRAME` | layer drawn only as its bounding-box outline; contents not rendered |
 
-  - Clicking the Quality switch cycles Best (Bilinear) → Draft → Best (Bicubic) (Adobe help); Layer > Quality offers all options including Wireframe.
+  - Clicking the Quality switch goes Best (Bilinear) → Best (Bicubic) → Draft → Best (Bilinear) (AE 26.2.1); Layer > Quality offers all options including Wireframe.
   - Duplicated or split layers keep the setting. Quality also affects the precision of the layer when used as a control layer for compound effects and in motion tracking.
   - Draft nearest-neighbour: UNVERIFIED exact rounding (pixel centre lands on `floor(x + 0.5)`).
-  - Wireframe in final render: UNVERIFIED (AE renders the box outline in the layer's label colour? Best understanding: wireframe layers render nothing in final output).
+  - Draft edges (AE 26.2.1): alpha is 0 or 255 everywhere, for masks, text, scaled and 3D layers as well.
+  - Wireframe (AE 26.2.1): a white line of one pixel around the layer's box and along both diagonals, always white, opaque and in Normal mode whatever the layer's colour, opacity and blending mode; a 3D layer has the outline without the diagonals, a masked layer the box of what is masked, text and shapes their own bounds. A wireframe layer that is a track matte still mattes as before; an adjustment layer draws its box and adjusts nothing.
+  - Render Settings: Quality at Best (Best Settings) draws every layer at Best, nested ones and wireframes too; at Current Settings every layer goes by its own switch, the lines of wireframes are in the output.
   - Propagation into nested comps: AE-CMP-057.
 - **Priority:** P0 (Best and Draft); Wireframe P2.
 - **Owner:** bae-render (+ bae-model, bae-effects)
@@ -1122,6 +1124,7 @@
 ### AE-CMP-064 · Motion blur rendering (运动模糊)
 
 - **What it does:** For layers with the Motion Blur switch on (and the comp's Enable Motion Blur switch on for previews, or Render Settings motion blur on for output), the layer is rendered at several sub-frame times within the shutter interval and the results are averaged.
+- **Render Settings (AE 26.2.1):** Motion Blur and Frame Blending are each On for Checked Layers (Best, DV and Multi-Machine Settings: as if the comp switch were on in every comp), Off for All Layers (Draft Settings) or Current Settings (the comps' switches). A render with Best Settings blurs although Enable Motion Blur is off.
 - **Exact semantics:**
   ```
   if comp.mb_enabled and layer.mb_switch (with nested-switch rules AE-CMP-057):
@@ -1176,9 +1179,9 @@
 - **Exact semantics:**
   - Layer fx switch off: step 3 of AE-CMP-007 (and step 4 of AE-CMP-008) is skipped entirely; masks, transform, styles, matte and blend still apply. For an adjustment layer it disables the adjustment (result = composite below, unchanged).
   - Effect enable off: that effect is removed from the chain; the next effect receives the previous effect's output.
-  - Disabled effects are not evaluated (no rendering cost); their expressions are still evaluated when referenced elsewhere (UNVERIFIED).
+  - Disabled effects are not evaluated (no rendering cost); their expressions are still evaluated when referenced elsewhere (AE 26.2.1).
   - Render Settings "Effects: Current Settings / All On / All Off" overrides for output (see ui-preview-render-io.md, Render Queue).
-  - Nested propagation of the fx switch: AE-CMP-057.
+  - A precomp layer's fx switch is about its own effects, never those inside, whatever the preference of AE-CMP-057 says (AE 26.2.1).
 - **Priority:** P0
 - **Owner:** bae-render (+ bae-model)
 - **Notes:** Scripting `AVLayer.effectsActive`; per effect `PropertyBase.enabled`. Lottie: effects carry `en` (enabled) flags; lottie-web supports only a few effect types.
@@ -1361,12 +1364,12 @@
 - **What it does:** A comp-level preview switch that makes 3D interaction fast; it never affects final renders.
 - **Exact semantics:**
   - Toggle: Draft 3D button (Composition panel toolbar in current AE; historically at the top of the Timeline panel); applies to all views of the comp. Scripting `CompItem.draft3d` (Boolean, read/write).
-  - Classic semantics (documented in the Previews help, still valid as the minimum contract): disables all lights (3D layers render unlit, as if no light existed), all shadows, and camera depth-of-field blur.
-  - Since AE 18.0 (2021-03, "3D Design Space") Draft 3D additionally switches the viewer to the GPU real-time draft engine (today the Advanced 3D engine, "only intended for draft quality") and enables the 3D Ground Plane and Extended Viewer buttons (AE-CMP-411). This real-time draft preview replaced the old OpenGL "Fast Draft" Fast Previews mode (AE-CMP-467). Help note: with Draft 3D on, some effects may not render on precomps. UNVERIFIED: whether the real-time draft engine still omits lights/shadows/DOF or now previews them approximately.
+  - AE 26.2.1, Classic 3D, a spot light, an ambient light and a camera with depth of field: no shadows and no depth of field; the lights stay, with their cones and shading (the Previews help still says that Draft 3D disables lights). Only the comp in the viewer; the button is shown where the comp has a 3D layer. Not measured: Advanced 3D, environment lights.
+  - Since AE 18.0 (2021-03, "3D Design Space") Draft 3D additionally switches the viewer to the GPU real-time draft engine (today the Advanced 3D engine, "only intended for draft quality") and enables the 3D Ground Plane and Extended Viewer buttons (AE-CMP-411). This real-time draft preview replaced the old OpenGL "Fast Draft" Fast Previews mode (AE-CMP-467). Help note: with Draft 3D on, some effects may not render on precomps.
   - Render Queue / headless output always renders at full quality regardless of Draft 3D.
 - **Priority:** P1
 - **Owner:** bae-render (+ bae-ui-motion, bae-model)
-- **Notes:** Stored per comp. Sources: https://helpx.adobe.com/after-effects/using/previewing.html (Preview modes: "Draft 3D … Disables lights, shadows, and depth-of-field blur for cameras"), real-time-engine help page "What is Draft 3D Preview", CG Channel on AE 18.0 (real-time 3D Draft preview replaces the OpenGL Fast Draft mode). BAE decision: implement the classic contract (no lights/shadows/DOF) on the normal renderer; BAE's renderer is already GPU real-time. Fast Previews menu: AE-CMP-467.
+- **Notes:** Stored per comp. Sources: https://helpx.adobe.com/after-effects/using/previewing.html (Preview modes: "Draft 3D … Disables lights, shadows, and depth-of-field blur for cameras"), real-time-engine help page "What is Draft 3D Preview", CG Channel on AE 18.0 (real-time 3D Draft preview replaces the OpenGL Fast Draft mode). BAE decision: no shadows and no depth of field, on the normal renderer; BAE's renderer is already GPU real-time. Fast Previews menu: AE-CMP-467.
 
 ### AE-CMP-410 · 3D views (3D 视图)
 

@@ -395,3 +395,53 @@ fn nested_remapped_motion_blur_keeps_only_unaffected_frames() {
         );
     }
 }
+
+/// Enable Motion Blur reaches the comps in the comp: their frames are drawn again at once, those
+/// that do not show such a comp stay in the cache.
+#[test]
+fn a_comp_switch_drops_only_the_frames_that_show_it() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut h = super::Harness::new();
+    let made = |h: &mut super::Harness, id: &str, params| -> PrimPath {
+        serde_json::from_value(h.run(id, params)["path"].clone()).unwrap()
+    };
+    let [outer, inner, apart] = ["Outer", "Inner", "Apart"].map(|name| {
+        let comp = json!({"width":64,"height":64,"fps":30,"name":name});
+        made(&mut h, "comp.create", comp)
+    });
+    let within = json!({"comp":outer,"kind":"pre_comp","source":inner});
+    made(&mut h, "layer.create", within);
+    for comp in [&inner, &apart] {
+        let bar = json!({"comp":comp,"kind":"solid","size":[12,12],"color":[1.,0.,0.,1.]});
+        let bar = made(&mut h, "layer.create", bar);
+        h.run(
+            "attr.set",
+            json!({"path":bar,"attr":"motion_blur","value":Value::Bool(true)}),
+        );
+        let source = "[10 + 300 * time, 32]";
+        h.run(
+            "attr.set_expression",
+            json!({"path":bar,"attr":"transform:position","source":source}),
+        );
+    }
+    let registry = Arc::new(ViewportTextureRegistry::new());
+    let mut worker = PlaybackPreview::new(gpu.clone(), registry.clone());
+    let switch = |h: &mut super::Harness, comp: &PrimPath, on: bool| {
+        h.run(
+            "comp.set_switch",
+            json!({"comp":comp,"switch":"motion_blur","on":on,"nested":true}),
+        );
+    };
+    let sharp = pixels(&gpu, &registry, &mut worker, &h, &outer, 3);
+    switch(&mut h, &apart, true);
+    let same = pixels(&gpu, &registry, &mut worker, &h, &outer, 3);
+    assert_eq!(same.0, sharp.0, "the frame in the cache");
+    switch(&mut h, &outer, true);
+    let blurred = pixels(&gpu, &registry, &mut worker, &h, &outer, 3);
+    assert!(blurred.1 != sharp.1, "the nested layer blurs");
+    h.stage.undo(&h.author).unwrap();
+    let back = pixels(&gpu, &registry, &mut worker, &h, &outer, 3);
+    assert!(back.1 == sharp.1, "undone");
+}

@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use bae_gpu::GpuError;
 
+use crate::compact::Compact;
 use crate::frame::{CpuFrame, FrameRequest, GpuFrame};
 use crate::gpu::MediaGpu;
 use crate::meta::{MediaInfo, MediaKind};
@@ -171,7 +172,16 @@ pub trait MediaSource: Send {
         gpu: &MediaGpu,
     ) -> Result<GpuFrame, MediaError> {
         let frame = self.decode_cpu(request)?;
-        gpu.upload(&frame, request)
+        match self.info().kind {
+            crate::MediaKind::Still => gpu.upload_compact(&Compact::of(frame, request), request),
+            _ => gpu.upload(&frame, request),
+        }
+    }
+
+    /// The still picture as [`MediaGpu::upload`] takes it, for a source whose
+    /// [`Self::decode_gpu`] does just that: it can be uploaded again without decoding it.
+    fn decode_picture(&mut self) -> Option<Result<CpuFrame, MediaError>> {
+        None
     }
 
     /// A GPU delivery from a picture passed on a previous seek, without

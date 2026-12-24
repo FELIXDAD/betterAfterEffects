@@ -71,6 +71,13 @@ pub(crate) fn source<P: Any + Send + Sync>(
     payload: impl FnOnce() -> P,
 ) {
     if resp.drag_started() {
+        // Typing in a field ends, as with a click elsewhere: Ctrl+Z is to take back what
+        // was dropped, not what was typed to find it.
+        if resp.ctx.text_edit_focused()
+            && let Some(field) = resp.ctx.memory(|memory| memory.focused())
+        {
+            (resp.ctx).memory_mut(|memory| memory.surrender_focus(field));
+        }
         resp.ctx.add_plugin(Feedback);
         egui::DragAndDrop::set_payload(&resp.ctx, payload());
         let ghost = ghost();

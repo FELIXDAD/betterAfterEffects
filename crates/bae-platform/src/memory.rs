@@ -32,6 +32,17 @@ pub fn graphics_card_used() -> Option<u64> {
     None
 }
 
+/// [`graphics_card_used`] of the card with this LUID (DXGI's, its high and low part).
+pub fn graphics_memory_used_on(luid: (i32, u32)) -> Option<u64> {
+    #[cfg(windows)]
+    return platform::graphics_memory_used_on(luid);
+    #[cfg(not(windows))]
+    {
+        let _ = luid;
+        None
+    }
+}
+
 /// [`crate::process::graphics_memory`].
 #[cfg(windows)]
 pub(crate) fn graphics_memory_of(pid: u32) -> Option<[u64; 2]> {
@@ -189,6 +200,11 @@ mod platform {
 
     pub(super) fn graphics_card_used() -> Option<u64> {
         counters(&["\\GPU Adapter Memory(*)\\Dedicated Usage"])?[0].1
+    }
+
+    pub(super) fn graphics_memory_used_on((high, low): (i32, u32)) -> Option<u64> {
+        let card = format!("luid_0x{high:08X}_0x{low:08X}_phys_0");
+        counters(&[&format!("\\GPU Adapter Memory({card})\\Dedicated Usage")])?[0].1
     }
 
     pub(super) fn graphics_memory_of(pid: u32) -> Option<[u64; 2]> {

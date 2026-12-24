@@ -141,12 +141,35 @@ fn render_settings_by_name() {
              "enums-reverse": {"0": "Use No Proxies", "1": "Use All Proxies", "2": "Current Settings", "3": "Use Comp Proxies Only"},
              "range": [0, 3]}]),
     );
+    // What becomes of the layers' switches (AE 26.2.1's numbers).
+    let got = run(
+        &mut app,
+        r#"var r = [], K = ["Quality", "Effects", "Solo Switches", "Guide Layers"];
+           function all() { var w = q.getSettings(), n = q.getSettings(F.NUMBER), a = []; for (var i = 0; i < 4; i++) a.push(w[K[i]] + " " + n[K[i]]); r.push(a.join(", ")); }
+           var F = GetSettingsFormat; all();
+           q.setSettings({Quality: "Wireframe", Effects: "All On", "Solo Switches": "All Off", "Guide Layers": "Current Settings"}); all();
+           q.setSettings({Quality: -1, Effects: 0, "Solo Switches": 2, "Guide Layers": 0}); all();
+           q.applyTemplate("Current Settings"); all(); q.applyTemplate("Draft Settings"); all(); q.applyTemplate("Best Settings"); all();
+           r"#,
+    );
+    let best = "Best 2, Current Settings 2, Current Settings 2, All Off 0";
+    check(
+        &got,
+        &json!([
+            best,
+            "Wireframe 0, All On 1, All Off 0, Current Settings 2",
+            "Current Settings -1, All Off 0, Current Settings 2, All Off 0",
+            "Current Settings -1, Current Settings 2, Current Settings 2, Current Settings 2",
+            "Draft 1, Current Settings 2, Current Settings 2, All Off 0",
+            best,
+        ]),
+    );
     // What is wrong, and what BAE does not have; nothing of a call that is
     // refused is set.
     let got = run(
         &mut app,
         r#"function S(o) { return no(function () { q.setSettings(o); }); }
-           [S({nosuch: 1}), S({Quality: "x"}), S({Quality: 9}), S({"Use comp's frame rate": 5}), S({Resolution: "Half", Quality: "Draft"}),
+           [S({nosuch: 1}), S({Quality: "x"}), S({Quality: 9}), S({"Use comp's frame rate": 5}), S({Resolution: "Half", "Field Render": "Upper Field First"}),
             S({Resolution: "2,3"}), q.getSettings().Resolution, no(function () { q.getSetting("nosuch"); })]"#,
     );
     check(
@@ -156,7 +179,7 @@ fn render_settings_by_name() {
             "Invalid Value: <x> for key: <Quality>",
             "Invalid Value: <9> for key: <Quality>",
             "Invalid Value for key: <Use comp's frame rate>.  Property is read-only",
-            "Setting “Quality” to 1 is not supported by BAE scripting yet",
+            "Setting “Field Render” to 1 is not supported by BAE scripting yet",
             "Setting “Resolution” to {\"x\":2,\"y\":3} is not supported by BAE scripting yet",
             "Full",
             "Invalid Key: <nosuch>"

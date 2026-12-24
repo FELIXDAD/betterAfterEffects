@@ -52,6 +52,7 @@ mod graph;
 mod i18n;
 pub mod import;
 mod interop;
+mod item_keys;
 mod layer_panel;
 mod layer_styles;
 mod live_preview;
@@ -60,6 +61,7 @@ mod media_browser;
 mod media_library;
 pub mod menus;
 pub mod origin;
+mod pace_log;
 mod paint_panels;
 mod panel_columns;
 mod panels;
@@ -95,6 +97,7 @@ pub use tracker::prepare_distribution;
 pub use tracker::project_opened as end_tracking;
 mod viewer;
 mod vr_editor;
+pub mod why;
 mod workspaces;
 
 use bae_app::{AppBuilder, AppModule};
@@ -211,6 +214,7 @@ impl AppModule for MotionUiModule {
         bae_ui::i18n::register(dialogs::auto_trace::ZH);
         bae_ui::i18n::register(dialogs::photoshop_layers::ZH);
         bae_ui::i18n::register(data_layers::ZH);
+        bae_ui::i18n::register(why::ZH);
         // A shared project's other people: marks in the panels, Window ▸
         // Collaborators.
         bae_ui::i18n::register(presence::ZH);

@@ -95,7 +95,7 @@ impl Stage {
 
     /// Whether a prim may have references. Without any a prim is what its
     /// specs in the stack say, and nothing else is looked for.
-    pub(crate) fn may_refer(&self) -> bool {
+    pub fn may_refer(&self) -> bool {
         self.sublayers().any(Sublayer::may_refer)
     }
 
@@ -254,6 +254,28 @@ impl Stage {
         let mut out = self.children(path);
         out.retain(|c| self.type_of(c) == Some(t));
         out
+    }
+
+    /// The place of `path` among the children of its parent ([`Stage::child_at`]).
+    /// `None` when that takes composing them: ask [`Stage::children`] then.
+    pub fn child_place(&self, path: &PrimPath) -> Option<usize> {
+        self.only_order_of(&path.parent()?)?.child_index(path)
+    }
+
+    /// The child of `parent` at `place`, which may be one without a `def`.
+    pub fn child_at(&self, parent: &PrimPath, place: usize) -> Option<&PrimPath> {
+        self.only_order_of(parent)?.child_at(parent, place)
+    }
+
+    /// The sublayer whose order the children of `parent` have, if it is that
+    /// of one alone.
+    fn only_order_of(&self, parent: &PrimPath) -> Option<&Sublayer> {
+        match &self.stack[..] {
+            [only] if !self.may_refer() => {
+                Some(&self.sublayers[only]).filter(|layer| !layer.orders.has(parent))
+            }
+            _ => None,
+        }
     }
 
     /// The strongest type opinion about `path`.

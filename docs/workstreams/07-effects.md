@@ -133,7 +133,7 @@ Particle World 和 Particle Systems II 共用 GPU 粒子引擎。出生率的时
 
 ### 图层样式按 AE 26.2.1 重做（2026-12-22）
 
-除图案叠加外的九种样式按 AE 26.2.1 单项实测的公式画：241 组单项设置（大小、扩展、范围、技术、方向、深度、角度、软化、杂色）逐像素比，194 组最大差不到满量程的 2%，其余是随机杂色或不到 2% 的像素。规则写在 `crates/bae-effects/src/categories/layer_styles/outline.rs` 开头，`tests/layer_styles.rs` 用 AE 的数值守着。
+图案叠加以外的九种样式按 AE 26.2.1 单项实测的公式画（图案叠加、渐变铺的范围和 PSD 描边的渐变，后来用一个 27 个图层的 PSD 另外量过）：241 组单项设置（大小、扩展、范围、技术、方向、深度、角度、软化、杂色）逐像素比，194 组最大差不到满量程的 2%，其余是随机杂色或不到 2% 的像素。规则写在 `crates/bae-effects/src/categories/layer_styles/outline.rs` 开头，`tests/layer_styles.rs` 用 AE 的数值守着。
 
 - 模糊是两次方框滤波叠加，不是高斯；“扩展/阻塞”先按 AE 的倒角距离长大，再模糊剩下的部分；发光再除以“范围”。
 - 渐变叠加的方向和 Photoshop 相反；从 PSD 读入时把“反向”取反，画面不变。
@@ -200,6 +200,19 @@ Particle World 和 Particle Systems II 共用 GPU 粒子引擎。出生率的时
 ### 3D 摄像机跟踪器
 
 [#767](https://github.com/FELIXDAD/betterAfterEffects/pull/767) 在后台跟踪素材特征，解算逐帧摄像机和焦距。[#772](https://github.com/FELIXDAD/betterAfterEffects/pull/772) 在查看器中显示跟踪点，支持框选、设置地平面和原点，以及从选点创建图层和摄像机。一次撤销可移除该次创建的图层和关键帧。两项功能排在 0.1.0 发布后评审。
+
+工程里这样存（0.2.4 起，代码在 `bae-anim` 的 `camera_points.rs`）：
+
+| 属性 | 内容 |
+| --- | --- |
+| `tracker:solution` | JSON：每帧的摄像机、三维点、误差。写法和 0.2.0–0.2.3 一样，只是每帧的 `samples` 是空的，所以旧版照样能创建摄像机，也不会自己重新分析 |
+| `tracker:measured:<编号>` | 每帧测到的点，逐位无损：编号按差值，坐标按浮点位和前两帧外推值的差，按字节分组，再用 zlib 压缩。编号是这段数据的长度和 CRC-32，读的时候核对。重新求解、删点都不重写它 |
+| `tracker:points` | JSON：上面两样怎么对上（各自的长度和 CRC-32）、每帧的时间、当时图层的起点和伸缩、之后删掉的点 |
+
+- 画点用的位置、大小、颜色打开时在后台线程算，不存。求值时 `param:9001` 只是一个记号，画面要用时才换成点。
+- 旧版点了“分析”会改写 `tracker:solution`，`tracker:points` 就和它对不上：这时按旧格式读（点在 `tracker:solution` 里，画点用 `param:9001` 的关键帧）。
+- 打开旧工程不转换，下次分析才写新格式。删点只在 `tracker:points` 里记一笔，随后的重新求解才写新的摄像机。
+- `tracker:measured:…` 不在或者坏了：摄像机照常，没有点，效果控件里提示重新分析。
 
 
 ### 多层 EXR 的 Cryptomatte 与 EXtractoR

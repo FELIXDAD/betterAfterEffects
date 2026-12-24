@@ -99,12 +99,16 @@ impl SharedBudget {
     /// Sets the budget (Preferences ▸ Memory & CPU ▸ GPU Preview Cache).
     pub fn set_budget(&self, budget: u64) {
         self.budget.store(budget, Ordering::Relaxed);
+        if self.system_ram {
+            crate::pictures::give_way();
+        }
     }
 
-    /// Effective budget for a cache in this memory domain.
+    /// Effective budget for a cache in this memory domain. In the system's memory, what
+    /// the decoded pictures leave ([`crate::pictures`]).
     pub fn limit(&self, budget: u64) -> u64 {
         if self.system_ram {
-            budget
+            budget.saturating_sub(crate::pictures::kept())
         } else {
             scaled(budget)
         }
@@ -119,11 +123,16 @@ impl SharedBudget {
     /// both spend the last available space.
     pub fn try_add(&self, bytes: u64) -> bool {
         let limit = self.limit(self.budget());
-        self.bytes
+        let added = self
+            .bytes
             .try_update(Ordering::AcqRel, Ordering::Relaxed, |used| {
                 used.checked_add(bytes).filter(|total| *total <= limit)
             })
-            .is_ok()
+            .is_ok();
+        if added && self.system_ram {
+            crate::pictures::give_way();
+        }
+        added
     }
 
     /// Bytes a cache gave back.
@@ -222,6 +231,78 @@ pub fn under_pressure() -> bool {
 pub fn system_pressure() -> Pressure {
     let reserve = system::reserve(system::total_bytes(), 0);
     system::pressure(system::available_bytes(), reserve)
+}
+
+/// [`gpu_memory`] at most a tenth of a second ago: asking takes as long as drawing a few
+/// layers.
+fn lately() -> Option<GpuMemory> {
+    static LAST: parking_lot::Mutex<Option<(Instant, Option<GpuMemory>)>> =
+        parking_lot::Mutex::new(None);
+    let mut last = LAST.lock();
+    if let Some((at, memory)) = *last
+        && at.elapsed() < Duration::from_millis(100)
+    {
+        return memory;
+    }
+    let memory = gpu_memory();
+    *last = Some((Instant::now(), memory));
+    memory
+}
+
+/// What may be on its way to the card at a time: a sixteenth of BAE's limit, enough for a
+/// few 4K frames.
+pub fn room_for_uploads() -> u64 {
+    let limit = lately().map_or(0, |card| card.limit());
+    (limit / 16).clamp(256 << 20, 1 << 30)
+}
+
+/// What the decoded frames may take, of which there are `held` bytes, for all the
+/// pictures of one frame to stay: up to half of BAE's limit, and only what the rest of
+/// BAE and other programs leave. `uploading` bytes come and go. `None` where the platform
+/// does not tell.
+pub fn room_for_pictures(held: u64, uploading: u64) -> Option<u64> {
+    let mut card = lately().filter(|m| m.budget > 0)?;
+    card.used = card.used.saturating_sub(uploading) + room_for_uploads();
+    let room = share_for_pictures(card, held);
+    // Memory the card shares with the system: that has to have it, too.
+    let system = system::available_bytes().filter(|_| cfg!(target_vendor = "apple"));
+    let reserve = system::reserve(system::total_bytes(), 0);
+    Some(system.map_or(room, |free| room.min(held + free.saturating_sub(reserve))))
+}
+
+/// What decoded frames may take that nobody needs just now, but might again (the time
+/// is dragged back, playback starts over), of which there are `held` bytes. A graphics
+/// card with its own memory has more of it than the `least` a cache starts with. Takes
+/// some milliseconds: once a second.
+pub(crate) fn room_for_old_frames(least: u64, held: u64) -> u64 {
+    // (On a Mac it is the system's memory.)
+    #[cfg(windows)]
+    if let Some(card) = lately().filter(|m| m.budget > 0) {
+        let free = crate::media_foundation::free_on_the_card();
+        return share_for_old_frames(card, free, least, held);
+    }
+    let _ = held;
+    least
+}
+
+/// A quarter of BAE's limit and 6 GiB at most. An eighth of the limit stays free, so
+/// what the rest of BAE needs is given back before the use gets there, and a sixteenth
+/// of the card: `free` is what all programs leave of it, which Windows' budget does not
+/// tell.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn share_for_old_frames(card: GpuMemory, free: Option<u64>, least: u64, held: u64) -> u64 {
+    let limit = card.limit();
+    let most = (limit / 4).min(6 << 30);
+    let ours = (limit - limit / 8 + held).saturating_sub(card.used);
+    let everybodys = free.map_or(0, |free| (free + held).saturating_sub(card.total / 16));
+    let least = least.min(most.max(768 << 20));
+    most.min(ours).min(everybodys).max(least)
+}
+
+/// Over the limit, less than is `held`.
+fn share_for_pictures(card: GpuMemory, held: u64) -> u64 {
+    let limit = card.limit();
+    (limit / 2).min((limit + held).saturating_sub(card.used))
 }
 
 /// Whether there is memory for another decoder of a movie that has one: with
@@ -402,6 +483,56 @@ mod tests {
         // What the preview holds counts, but not before it is given back.
         assert!(room(3 * gib, 2 * gib, 3 * gib));
         assert!(!room(3 * gib - 1, 4 * gib, 3 * gib));
+    }
+
+    #[test]
+    fn old_frames_get_a_quarter_of_the_limit_while_there_is_room() {
+        let gib = 1u64 << 30;
+        let card = |used, budget| GpuMemory {
+            used,
+            budget,
+            total: 24 * gib,
+        };
+        let limit = card(0, 24 * gib).limit();
+        let share = |used, held, free| {
+            share_for_old_frames(card(used, 24 * gib), Some(free), 2 * gib, held)
+        };
+        assert_eq!(share(8 * gib, gib, 12 * gib), limit / 4);
+        // The rest of BAE takes more: an eighth of the limit stays free, but for what
+        // the cache had to begin with.
+        let rest = limit - limit / 8 - 3 * gib;
+        assert_eq!(share(rest + 4 * gib, 4 * gib, 6 * gib), 3 * gib);
+        assert_eq!(share(limit, 4 * gib, 4 * gib), 2 * gib);
+        // Another program does: 1.5 GiB of the card stays free, and nobody knows.
+        assert_eq!(share(8 * gib, 4 * gib, gib / 2), 3 * gib);
+        assert_eq!(share(8 * gib, 4 * gib, 0), 5 * gib / 2);
+        let unknown = share_for_old_frames(card(8 * gib, 24 * gib), None, 2 * gib, 4 * gib);
+        assert_eq!(unknown, 2 * gib);
+        // A large card, and one of which BAE may use little.
+        let all = |budget, least| share_for_old_frames(card(0, budget), Some(budget), least, 0);
+        assert_eq!(all(48 * gib, 3 * gib), 6 * gib);
+        assert_eq!(all(4 * gib, 2 * gib), card(0, 4 * gib).limit() / 4);
+    }
+
+    #[test]
+    fn pictures_get_half_of_the_limit_and_give_way_over_it() {
+        let gib = 1u64 << 30;
+        let card = |used, budget| GpuMemory {
+            used,
+            budget,
+            total: 24 * gib,
+        };
+        let limit = |budget| card(0, budget).limit();
+        // Most of the card is free: half of the limit.
+        let room = share_for_pictures(card(4 * gib, 23 * gib), 2 * gib);
+        assert_eq!(room, limit(23 * gib) / 2);
+        // Little is left: that, and what is there already.
+        let used = limit(12 * gib) - gib;
+        assert_eq!(share_for_pictures(card(used, 12 * gib), 2 * gib), 3 * gib);
+        // Another program took the rest: some have to go.
+        let used = limit(12 * gib) + gib;
+        assert_eq!(share_for_pictures(card(used, 12 * gib), 3 * gib), 2 * gib);
+        assert_eq!(share_for_pictures(card(20 * gib, 12 * gib), 3 * gib), 0);
     }
 
     /// One test touches the process-wide state.

@@ -99,14 +99,14 @@ impl LayerSource for MotionFrame {
             scale: 1.0,
             time: self.first,
         };
-        let first = self.source.render(ctx, &request)?;
-        let next = self.source.render(
-            ctx,
-            &SourceRequest {
-                time: self.next.time,
-                ..request
-            },
-        )?;
+        let next = SourceRequest {
+            time: self.next.time,
+            ..request
+        };
+        let (first, next) = ctx.for_anybody(|ctx| {
+            let first = self.source.render(ctx, &request)?;
+            Ok::<_, RenderError>((first, self.source.render(ctx, &next)?))
+        })?;
         let inputs = [(self.next.clone(), next)];
         let mut ctx = ctx.nested(&inputs, &[]);
         self.effect.render(

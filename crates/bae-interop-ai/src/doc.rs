@@ -22,7 +22,8 @@ use std::sync::Arc;
 use bae_model::{BezierPath, TextDocument};
 use bae_vector::kurbo::Affine;
 use bae_vector::{
-    BlendMode, Composite, GroupTransform, Paint, PathItem, PathSource, ShapeGroup, ShapeItem,
+    BlendMode, Composite, GroupTransform, Operator, Paint, PathItem, PathSource, Repeater,
+    ShapeGroup, ShapeItem,
 };
 
 use crate::unlike::Unlike;
@@ -160,8 +161,69 @@ pub struct AiGroup {
     pub clips: Vec<Vec<BezierPath>>,
     /// What is in it blends only with what is in it (Transparency ▸ Isolate Blending).
     pub isolated: bool,
+    /// What is done to all of it as one picture, the first one first. The opacity and the
+    /// blending mode come after them.
+    pub effects: Vec<AiEffect>,
+    /// An opacity mask on all of that.
+    pub mask: Option<Box<AiMask>>,
     /// Topmost item first.
     pub items: Vec<AiItem>,
+}
+
+/// An opacity mask: what has it is there as much as this is light. Where this is nothing it is
+/// dark.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AiMask {
+    /// As much as it is dark.
+    pub inverted: bool,
+    /// Topmost first.
+    pub items: Vec<AiItem>,
+}
+
+/// A live effect of Illustrator's that something of After Effects does as well. Lengths are in
+/// points; a blur is said by its standard deviation.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AiEffect {
+    Shadow {
+        offset: [f64; 2],
+        blur: f64,
+        light: AiLight,
+    },
+    OuterGlow {
+        blur: f64,
+        light: AiLight,
+    },
+    Blur {
+        blur: f64,
+    },
+}
+
+/// How a shadow or a glow is drawn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AiLight {
+    pub color: [f32; 3],
+    /// `[0, 1]`.
+    pub opacity: f64,
+    pub blend: BlendMode,
+}
+
+impl AiEffect {
+    /// How far it reaches beyond what it is applied to: left, top, right, bottom.
+    pub fn reach(&self) -> [f64; 4] {
+        match self {
+            AiEffect::Shadow { offset, blur, .. } => {
+                let [x, y] = *offset;
+                [
+                    3.0 * blur - x,
+                    3.0 * blur - y,
+                    3.0 * blur + x,
+                    3.0 * blur + y,
+                ]
+                .map(|v| v.max(0.0))
+            }
+            AiEffect::OuterGlow { blur, .. } | AiEffect::Blur { blur } => [3.0 * blur; 4],
+        }
+    }
 }
 
 impl AiGroup {
@@ -175,8 +237,15 @@ impl AiGroup {
             clip: None,
             clips: Vec::new(),
             isolated: false,
+            effects: Vec::new(),
+            mask: None,
             items: Vec::new(),
         }
+    }
+
+    /// Whether what is in it is one picture before it is part of anything else.
+    pub(crate) fn is_picture(&self) -> bool {
+        !self.effects.is_empty() || self.mask.is_some()
     }
 }
 
@@ -186,10 +255,14 @@ pub struct AiPath {
     pub name: Option<String>,
     /// One entry for a simple path, several for a compound path.
     pub subpaths: Vec<BezierPath>,
+    /// What changes the outline before it is painted, the first one first.
+    pub operators: Vec<Operator>,
     /// Fills and strokes, topmost first (Appearance panel order). Illustrator's
     /// default appearance is `[stroke, fill]`. Composite is always
     /// [`Composite::Below`], AE's default.
     pub paints: Vec<Paint>,
+    /// All of it again, painted, below itself.
+    pub repeater: Option<Repeater>,
     /// `[0, 1]`.
     pub opacity: f64,
     pub blend: BlendMode,
@@ -202,7 +275,9 @@ impl AiPath {
         Self {
             name: None,
             subpaths,
+            operators: Vec::new(),
             paints: Vec::new(),
+            repeater: None,
             opacity: 1.0,
             blend: BlendMode::Normal,
             hidden: false,
@@ -357,9 +432,9 @@ fn items_to_shapes(items: &[AiItem], out: &mut Vec<ShapeItem>) {
     }
 }
 
-/// The group a path becomes: its sub-paths, then its paints (AE's layout for
-/// "Create Shapes from Vector Layer").
-fn path_group(p: &AiPath) -> ShapeGroup {
+/// The group a path becomes: its sub-paths, what changes them, then its paints (AE's layout
+/// for "Create Shapes from Vector Layer").
+pub(crate) fn path_group(p: &AiPath) -> ShapeGroup {
     let mut group = ShapeGroup {
         transform: GroupTransform {
             opacity: p.opacity * 100.0,
@@ -374,11 +449,15 @@ fn path_group(p: &AiPath) -> ShapeGroup {
             direction: bae_vector::Direction::Normal,
         }));
     }
+    let operators = p.operators.iter().cloned();
+    group.items.extend(operators.map(ShapeItem::Operator));
     for paint in &p.paints {
         group.items.push(ShapeItem::Paint(Paint {
             composite: Composite::Below,
             ..paint.clone()
         }));
     }
+    let repeater = p.repeater.map(Operator::Repeater);
+    group.items.extend(repeater.map(ShapeItem::Operator));
     group
 }

@@ -15,6 +15,8 @@
 
 5. `ContainerID::new_mergeable` 造出新名字时顺手把第 4 条里的两项记下：新名字的载荷就是父容器的载荷（或父容器的基段）加一个转义过的键，所以它有效当且仅当父容器能当 mergeable 父容器（`can_be_mergeable_parent`，按父容器名记忆），解析回来就是 `(parent, key)`。读入工程时几乎每个名字都是刚造出来的，原来第一次用时要整段校验、解析一遍（还要 `format!` 父容器名并驻留）。debug 构建里每次都和真正校验、解析的结果比较。
 
+6. 两个新函数，给 loro-internal 直接读存着的 map 用（`vendor/loro-internal/BAE-PATCH.md` 第 11 条）：`mergeable_map_path` 从名字里读出最外层的容器和一路上的键，不造中间各级的 `ContainerID`；`LiveMaps` 判断父 map 里的一个标记是不是一个还在的子 map，和 `parse_mergeable_marker` 的结论相同，父容器的那段 CRC 只算一次。`mergeable_marker_crc24` 的最后几步挪成了两边共用的 `marker_digest`，值不变。
+
 另外加了一个单元测试 `crc32_table_matches_bitwise`（本目录不在工作区里，CI 不跑它；跑法：把本目录拷到仓库外，在拷贝的 `Cargo.toml` 的 `[dependencies.serde]` 加上 `features = ["derive"]`（工作区里由别的 crate 打开），再 `cargo test --lib crc32`）。
 
 ## 为什么

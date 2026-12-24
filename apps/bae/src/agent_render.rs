@@ -190,11 +190,6 @@ impl GpuFrames {
             ..
         } = self.cached(&mut slot, gpu, stage.revision());
         renderer.sync_effects(&self.effects);
-        evaluator.set_nested_switches(
-            self.prefs
-                .as_ref()
-                .is_none_or(|p| p.current().bool("composition.switches_affect_nested_comps")),
-        );
         // The smallest AE resolution at least as large as the asked size; the
         // rest is scaled on the CPU.
         let factor = (info.width / req.width.max(1))

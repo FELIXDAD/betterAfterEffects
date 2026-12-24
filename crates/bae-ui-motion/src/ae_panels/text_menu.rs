@@ -267,7 +267,7 @@ fn set_english_names(cx: &PanelContext<'_>, on: bool) {
         let mut prefs = (*store.current()).clone();
         prefs.set(bae_prefs::keys::SHOW_ENGLISH_FONT_NAMES, on);
         if let Err(error) = store.set(prefs) {
-            tracing::warn!(%error, "could not save Show Font Names in English");
+            cx.settings_not_saved(&error);
         }
     }
 }

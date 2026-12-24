@@ -1,6 +1,6 @@
 //! CC Hair: hairs that lean where a map falls, and hang by their weight.
-use super::Scene;
 use super::solid::{BYTES, Shape, Solids};
+use super::{Kind, Scene};
 use crate::EffectTarget;
 use crate::effects::cc_map::{self, Property};
 use crate::gpu::UniformWriter;
@@ -66,7 +66,7 @@ pub(super) fn render(
             p.f(7) as f32,
         ],
     )
-    .u32(60, p.p.seed as u32);
+    .u32(60, Kind::Hair.seed());
     // Density is how many go along the layer's longer side, whatever its size.
     let along = p.f(5).max(0.).round();
     let count = along * (along * width.min(height) / width.max(height)).floor();

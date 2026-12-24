@@ -209,6 +209,11 @@ impl DefBuilder {
         self
     }
 
+    /// The last parameter.
+    pub(crate) fn last(&mut self) -> &mut EffectParamDef {
+        self.def.params.last_mut().expect("one was added")
+    }
+
     /// Hides the last parameter from Effect Controls (data the effect keeps).
     pub(crate) fn hide_last(&mut self) {
         self.def.params.last_mut().unwrap().flags.hidden = true;

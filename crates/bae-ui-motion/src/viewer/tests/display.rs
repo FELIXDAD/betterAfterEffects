@@ -161,8 +161,8 @@ fn fast_previews_modes_and_show_layer_controls() {
     h.action_with(FAST_PREVIEWS, json!({"mode": "wireframe"}));
     assert_eq!(h.viewer.display.fast, Fast::Wireframe);
     // Draft 3D (Cmd/Ctrl+Alt+4) is the comp's switch, not a viewer mode: the
-    // comp's previews draw without lights (so no shadows) or depth of field,
-    // its renders keep them.
+    // comp's previews draw without shadows or depth of field (the lights stay, as in
+    // AE), its renders keep them.
     h.layer("light");
     let r = h.action_with(FAST_PREVIEWS, json!({"mode": "draft_3d"}));
     h.apply(&r);
@@ -175,11 +175,9 @@ fn fast_previews_modes_and_show_layer_controls() {
             .convert(&h.stage, &ec, 0)
             .unwrap()
     };
-    assert!(
-        convert(bae_render::RenderPurpose::Preview)
-            .lights
-            .is_empty()
-    );
+    let draft = convert(bae_render::RenderPurpose::Preview).lights;
+    assert_eq!(draft.len(), 1);
+    assert!(!draft[0].casts_shadows);
     assert_eq!(convert(bae_render::RenderPurpose::Final).lights.len(), 1);
     h.action_with(FAST_PREVIEWS, json!({"mode": "adaptive_resolution"}));
     assert_eq!(h.viewer.display.fast, Fast::Adaptive);

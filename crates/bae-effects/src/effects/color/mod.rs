@@ -1,4 +1,5 @@
 //! Per-channel curves and spatial tone correction.
+pub(crate) mod arbitrary_map;
 pub(crate) mod auto;
 pub(crate) mod colorama;
 pub(crate) mod colorama_definition;

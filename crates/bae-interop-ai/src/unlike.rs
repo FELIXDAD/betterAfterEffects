@@ -42,6 +42,8 @@ macro_rules! differences {
 }
 
 differences! {
+    /// Of the whole document. Illustrator does so with artboards larger than 16383 points.
+    LargeCanvas: "Illustrator keeps documents with very large artboards at a tenth of their size, and so it is here. At a scale of 1000 % it has its full size.",
     OpacityMask: "An opacity mask is missing (feathers and inner glows are made with one, too): all of the object is shown.",
     GroupBlending: "Its blending mode reaches only what is in the same group.",
     Knockout: "The knockout group is an ordinary group.",

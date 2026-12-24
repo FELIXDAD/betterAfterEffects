@@ -250,7 +250,10 @@ impl Widget for HotNumber<'_> {
                         let mut keep = i.pointer.any_pressed();
                         for e in &i.events {
                             match e {
-                                egui::Event::Text(_) | egui::Event::Paste(_) => replace = true,
+                                // (Pasting what has no text leaves the value.)
+                                egui::Event::Text(s) | egui::Event::Paste(s) => {
+                                    replace |= !s.is_empty();
+                                }
                                 egui::Event::Key {
                                     key, pressed: true, ..
                                 } => match key {
@@ -1642,6 +1645,27 @@ mod tests {
         h.get_by_label("Multiply").click();
         h.run();
         assert_eq!(*h.state(), 2);
+    }
+
+    /// Typing and pasting replace an opened value; a paste of something without text (artwork)
+    /// leaves it.
+    #[test]
+    fn a_paste_without_text_leaves_the_value() {
+        for (pasted, value) in [("", 25.), ("40", 40.)] {
+            let mut h = egui_kittest::Harness::new_ui_state(
+                |ui, (value, edit): &mut (f64, bool)| {
+                    let edit = std::mem::take(edit);
+                    ui.add(HotNumber::new(value).edit_now(edit));
+                },
+                (25., true),
+            );
+            h.run();
+            h.event(egui::Event::Paste(pasted.into()));
+            h.run();
+            h.key_press(Key::Enter);
+            h.run();
+            assert_eq!(h.state().0, value, "{pasted:?}");
+        }
     }
 
     #[test]

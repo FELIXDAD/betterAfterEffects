@@ -23,6 +23,7 @@ use serde_json::json;
 
 use crate::common;
 use crate::render::View;
+use crate::why;
 
 /// Ruler thickness (points).
 pub(super) const RULER: f32 = 16.0;
@@ -72,6 +73,17 @@ impl Default for ViewOptions {
             axes: true,
             display_color_management: true,
             simulate_output: Default::default(),
+        }
+    }
+}
+
+impl ViewOptions {
+    /// The user's, whichever project is open, but for the output that is simulated: that
+    /// changes the picture, for what the project is made for.
+    pub(crate) fn for_another_project(self) -> Self {
+        Self {
+            simulate_output: Default::default(),
+            ..self
         }
     }
 }
@@ -208,7 +220,8 @@ fn export_guides(cx: &PanelContext<'_>, item: &PrimPath) {
     let text =
         serde_json::to_string_pretty(&guides_json(&guides_of(cx.stage, item))).unwrap_or_default();
     if let Err(error) = std::fs::write(&path, text) {
-        tracing::warn!("could not write {}: {error}", path.display());
+        let (actions, id) = (cx.resources.get(), "motion.view.export_guides");
+        why::tell(actions, id, why::NOT_WRITTEN, &error.to_string());
     }
 }
 
@@ -234,7 +247,7 @@ fn import_guides(cx: &mut PanelContext<'_>, item: &PrimPath) {
         .ok()
         .and_then(|t| parse_guides(&t, size))
     else {
-        tracing::warn!("{} is not a guide file", path.display());
+        why::say(cx, "motion.view.import_guides", why::NO_GUIDES);
         return;
     };
     let mut guides = guides_of(cx.stage, item);
@@ -287,6 +300,9 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>) -> bool {
     };
     match inv.id.as_str() {
         "motion.view.import_guides" | "motion.view.export_guides" => {
+            if item.is_none() {
+                why::say(cx, &inv.id, why::NO_COMP);
+            }
             if let Some(item) = item {
                 if inv.id == "motion.view.export_guides" {
                     export_guides(cx, &item);

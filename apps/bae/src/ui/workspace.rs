@@ -35,12 +35,30 @@ pub struct StatusInfo {
     pub notice_action: Option<NoticeAction>,
 }
 
+impl StatusInfo {
+    /// Shows `notice` for its few seconds. False: it is what shows already (a key that
+    /// repeats), and only stays longer.
+    pub fn say(&mut self, notice: String) -> bool {
+        let shows = |at: std::time::Instant| at.elapsed().as_secs_f32() <= NOTICE_SECONDS;
+        let new = self.notice != notice || !self.notice_at.is_some_and(shows);
+        self.notice_at = (!notice.is_empty()).then(std::time::Instant::now);
+        self.notice = notice;
+        self.notice_action = None;
+        new
+    }
+}
+
 /// What a notice offers to do about it: a link after its text.
 #[derive(Debug, Clone)]
 pub struct NoticeAction {
     pub label: String,
     pub invocation: Invocation,
 }
+
+/// Nothing took a command that something in BAE takes.
+const NOTHING_TO_DO: &str = "There is nothing here for “{name}” to do.";
+/// Nothing in BAE takes a command.
+const NOT_POSSIBLE: &str = "BAE cannot do “{name}” yet.";
 
 /// How long a notice stays up.
 const NOTICE_SECONDS: f32 = 6.0;
@@ -594,6 +612,21 @@ impl Workspace {
         self.dismiss_home();
     }
 
+    /// Whether the shortcut of `id` works while Home shows.
+    fn works_over_home(id: &str) -> bool {
+        use bae_ui::action::ids;
+        use bae_ui_motion::actions::ids as motion;
+        Self::opens_project(id)
+            || matches!(
+                id,
+                ids::OPEN_RECENT
+                    | ids::KEYBOARD_SHORTCUTS
+                    | ids::QUIT
+                    | motion::NEW_COMP
+                    | motion::PROJECT_SETTINGS
+            )
+    }
+
     /// Whether `id` opens, starts or imports a project ([`Self::project_opening`]).
     fn opens_project(id: &str) -> bool {
         use bae_ui_motion::actions::ids as motion;
@@ -853,17 +886,31 @@ impl Workspace {
         }
         self.workbench.set_external_modal(
             self.settings.is_open()
-                || self.home
                 || !self.alerts.is_empty()
                 || self.crash_repair.is_some()
                 || self.clear_cache.is_some(),
         );
+        // AE 26.2.1: Home covers the panels, and the keys that open, start or
+        // import something still work; it goes.
+        let mut over_home = Vec::new();
+        if self.home {
+            if !self.workbench.modal_open(resources) {
+                let takes = &Self::works_over_home;
+                over_home = (self.workbench).shortcuts_over_a_page(ui.ctx(), resources, takes);
+            }
+            if over_home.is_empty() {
+                self.workbench.set_external_modal(true);
+            } else {
+                self.dismiss_home();
+            }
+        }
         self.workbench
             .set_notice_clickable(status.notice_action.is_some());
         let mut clicked = None;
         let mut out = self
             .workbench
             .ui(ui, &cx, |ui| clicked = status_bar(ui, status));
+        out.extend(over_home);
         out.extend(clicked);
         if let Some(dialog) = &self.crash_repair {
             use super::crash_repair::Choice;
@@ -964,7 +1011,7 @@ impl Workspace {
                 if let bae_ui::settings::Outcome::Ok(prefs) = outcome
                     && let Err(error) = self.prefs.set(prefs)
                 {
-                    tracing::warn!("could not save preferences: {error}");
+                    out.push(bae_ui::panel::settings_not_saved(&error));
                 }
                 bae_ui::settings::apply(&self.prefs.current());
                 ui.ctx().request_repaint();
@@ -1046,6 +1093,25 @@ impl Workspace {
             }
             _ => Default::default(),
         }
+    }
+
+    /// What to say when nothing took `inv`; None: that is no surprise. In the UI language, and
+    /// for the log.
+    pub fn not_taken(&self, app: &App, inv: &Invocation) -> Option<(String, String)> {
+        if bae_ui_motion::why::is_quiet(&inv.id) {
+            return None;
+        }
+        let info = app.get_registry::<bae_ui::ActionInfo>();
+        let info = info.and_then(|r| r.snapshot().get(&inv.id).map(|i| i.title.clone()));
+        let why = if info.is_some() || self.handled_actions(app).contains(&inv.id) {
+            NOTHING_TO_DO
+        } else {
+            NOT_POSSIBLE
+        };
+        let title = info.unwrap_or_else(|| inv.id.clone());
+        let name = tr(&title).trim_end_matches(['.', '…']);
+        let log = why.replace("{name}", &inv.id);
+        Some((tr(why).replace("{name}", name), log))
     }
 
     /// Gives the panel `kind` the keyboard focus (tests: the shortcut sweep).

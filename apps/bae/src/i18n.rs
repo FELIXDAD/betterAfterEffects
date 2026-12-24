@@ -281,6 +281,11 @@ const ZH: &[(&str, &str)] = &[
     ("Other projects it refers to:", "引用的其他项目："),
     ("Save canceled.", "已取消保存。"),
     (
+        "There is nothing here for “{name}” to do.",
+        "“{name}”在这里没有可以做的。",
+    ),
+    ("BAE cannot do “{name}” yet.", "BAE 还不能执行“{name}”。"),
+    (
         crate::files::FILES_GONE,
         "“{file}”被移走或删除了，里面有这个项目的素材。请把它放回原处再保存，或者用“另存为”保存一份没有这些素材的项目。",
     ),
@@ -488,6 +493,7 @@ const ZH: &[(&str, &str)] = &[
     ),
     (crate::unlike_illustrator::MORE, "{objects}，还有 {n} 处"),
     (crate::unlike_illustrator::UNNAMED, "没有名字的对象"),
+    (crate::unlike_illustrator::ALL, "整个文档"),
     (
         crate::unlike_illustrator::FONTS,
         "缺少这些字体，先用别的字体显示。",
@@ -505,6 +511,10 @@ const ZH: &[(&str, &str)] = &[
         "挖空组显示成了普通的组。",
     ),
     ("The pattern is grey.", "图案显示成了灰色。"),
+    (
+        "Illustrator keeps documents with very large artboards at a tenth of their size, and so it is here. At a scale of 1000 % it has its full size.",
+        "画板特别大的文档，Illustrator 自己按十分之一的大小存，这里也是十分之一大。缩放到 1000% 就是原来的大小。",
+    ),
     (
         "The blending modes in the pattern reach only what is in the pattern.",
         "图案里的混合模式只在图案里起作用，和下面的画面不混合。",
@@ -646,14 +656,6 @@ const ZH: &[(&str, &str)] = &[
     (
         "layer styles read from an AE project (BAE does not take them over yet)",
         "从 AE 项目读进来的图层样式（BAE 还不能转成自己的）",
-    ),
-    (
-        "the layer style Pattern Overlay, which BAE does not have",
-        "图层样式“图案叠加”（BAE 没有这种样式）",
-    ),
-    (
-        "the gradient of the layer style “{style}”",
-        "图层样式“{style}”的渐变",
     ),
     (
         "the Blend If ranges of the layer styles (from a PSD file)",
@@ -849,6 +851,7 @@ mod tests {
                 u::INTRO,
                 u::MORE,
                 u::UNNAMED,
+                u::ALL,
                 u::FONTS,
             ];
             strings.extend(texts.map(String::from));

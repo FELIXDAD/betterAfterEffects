@@ -887,3 +887,38 @@ fn every_colour_profile_is_drawn_and_goes_back() {
     }
     assert!(drawn > 70, "{drawn}");
 }
+
+/// PS Arbitrary Map as After Effects 26.2.1 draws it: every channel's own map, then the one of
+/// all three colours, at the level the phase brings.
+#[test]
+fn ps_arbitrary_map_turns_and_changes_levels_as_ae_does() {
+    let Some(gpu) = context() else {
+        return;
+    };
+    let mut amp: Vec<u8> = (0..5).flat_map(|_| 0..=255).collect();
+    for level in 0..256_usize {
+        amp[level] = 255 - level as u8;
+        amp[256 + level] = (level * level / 255) as u8;
+        amp[4 * 256 + level] = (level + 60).min(255) as u8;
+    }
+    let maps = bae_effects::CurveSettings::from_amp(&amp).unwrap();
+    let rect = IRect::new(0, 0, 4, 1);
+    let levels = [0., 100., 224., 255.].map(|v| v / 255.);
+    let input = Pixels::new(rect, |x, _| {
+        let v = levels[x as usize];
+        [v, v, v, 1.]
+    });
+    let draw = |params: Vec<(u32, Value)>| {
+        let fx = builtin("ADBE PS Arbitrary Map");
+        let out = run_depth(&gpu, F16, fx, params, &input, rect, 1., false);
+        [0, 1, 2, 3].map(|x| out.get(x, 0).map(|v| (v * 255.).round() as i32))
+    };
+    // Only the phase, below zero too.
+    let [a, b, c, d] = draw(vec![(1, Value::Float(45.))]);
+    assert_eq!([a[0], b[0], c[0], d[0]], [32, 132, 0, 31]);
+    let [a, b, ..] = draw(vec![(1, Value::Float(-30.))]);
+    assert_eq!([a[0], b[0]], [235, 78]);
+    // Red has a map of its own, all three have one, and so has alpha.
+    let all = draw(vec![(1, Value::Float(45.)), (3, maps.to_value())]);
+    assert_eq!(all[1], [187, 123, 123, 255]);
+}

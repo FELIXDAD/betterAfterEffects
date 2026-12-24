@@ -10,7 +10,9 @@ struct Params {
     // From a texel of the input to that of `colors`, and how many it has.
     offset: vec2<i32>,
     colors_size: vec2<i32>,
-    unused: vec2<i32>,
+    // 1: all colours there are, opaque, for effects that change them where they are hidden.
+    opaque: i32,
+    unused: i32,
 }
 
 // The alpha that carries a colour through a premultiplied image: far less than
@@ -30,6 +32,9 @@ fn with_colors(@builtin(global_invocation_id) id: vec3<u32>) {
         if (k.a > 0.0) {
             c = vec4<f32>(k.rgb / k.a, 1.0) * TRACE;
         }
+    }
+    if (u.opaque != 0 && c.a > 0.0) {
+        c = vec4<f32>(c.rgb / c.a, 1.0);
     }
     textureStore(dst, t, c);
 }
