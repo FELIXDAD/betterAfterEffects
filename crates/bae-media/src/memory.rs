@@ -270,6 +270,26 @@ pub fn room_for_pictures(held: u64, uploading: u64) -> Option<u64> {
     Some(system.map_or(room, |free| room.min(held + free.saturating_sub(reserve))))
 }
 
+/// What decoded frames may take that nobody needs just now, but might again (the time
+/// is dragged back, playback starts over), of which there are `held` bytes. A graphics
+/// card with its own memory has more of it than the `least` a cache starts with.
+pub(crate) fn room_for_old_frames(least: u64, held: u64) -> u64 {
+    match lately().filter(|m| m.budget > 0 && cfg!(not(target_vendor = "apple"))) {
+        Some(card) => share_for_old_frames(card, least, held),
+        None => least,
+    }
+}
+
+/// A quarter of BAE's limit and 6 GiB at most, and an eighth of the limit stays free:
+/// what the rest of BAE needs is given back before the use gets to the limit.
+fn share_for_old_frames(card: GpuMemory, least: u64, held: u64) -> u64 {
+    let limit = card.limit();
+    let most = (limit / 4).min(6 << 30);
+    let free = (limit - limit / 8 + held).saturating_sub(card.used);
+    let least = least.min(most.max(768 << 20));
+    most.min(free).max(least)
+}
+
 /// Over the limit, less than is `held`.
 fn share_for_pictures(card: GpuMemory, held: u64) -> u64 {
     let limit = card.limit();
@@ -454,6 +474,28 @@ mod tests {
         // What the preview holds counts, but not before it is given back.
         assert!(room(3 * gib, 2 * gib, 3 * gib));
         assert!(!room(3 * gib - 1, 4 * gib, 3 * gib));
+    }
+
+    #[test]
+    fn old_frames_get_a_quarter_of_the_limit_while_there_is_room() {
+        let gib = 1u64 << 30;
+        let card = |used, budget| GpuMemory {
+            used,
+            budget,
+            total: 24 * gib,
+        };
+        let limit = card(0, 24 * gib).limit();
+        let share = |used, held| share_for_old_frames(card(used, 24 * gib), 2 * gib, held);
+        assert_eq!(share(8 * gib, gib), limit / 4);
+        // The rest of BAE takes more: an eighth of the limit stays free, but for what
+        // the cache had to begin with.
+        let others = limit - limit / 8 - 3 * gib;
+        assert_eq!(share(others + 4 * gib, 4 * gib), 3 * gib);
+        assert_eq!(share(limit, 4 * gib), 2 * gib);
+        // A large card, and one of which BAE may use little.
+        assert_eq!(share_for_old_frames(card(0, 48 * gib), 3 * gib, 0), 6 * gib);
+        let little = card(0, 4 * gib);
+        assert_eq!(share_for_old_frames(little, 2 * gib, 0), little.limit() / 4);
     }
 
     #[test]

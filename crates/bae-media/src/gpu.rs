@@ -28,6 +28,7 @@ use crate::compact::Compact;
 use crate::frame::{AlphaOutput, CpuFrame, FrameRequest, GpuFrame, PixelFormat, WORKING_FORMAT};
 use crate::meta::{AlphaMode, ColorInfo, PixelAspect};
 use crate::source::MediaError;
+use crate::staging::{Pixels, Staging, stride};
 use crate::timing::{self, Stage};
 use crate::yuv::{YuvLayout, YuvTransform};
 
@@ -288,6 +289,16 @@ impl AlphaPass {
     }
 }
 
+/// For a source with `source` alpha: whether nobody sees the colours of transparent pixels
+/// in what `request` gets, and whether that is made of the means of the source's pixels
+/// just the same (by their alpha, if the first).
+pub(crate) fn alpha_in(request: &FrameRequest, source: AlphaMode) -> (bool, bool) {
+    let (pass, _) = AlphaPass::new(request, request.alpha_override.unwrap_or(source));
+    let plain = pass.invert == 0 && pass.matte[3] == 0.0;
+    let covers = plain && pass.op == AlphaOp::Premultiply;
+    (covers, plain && pass.op != AlphaOp::Unpremultiply)
+}
+
 /// Where `frame` has anything ([`CpuFrame::ink`]) once it is as `request` wants it, if
 /// what is transparent in it is so then.
 pub(crate) fn ink_of(frame: &CpuFrame, request: &FrameRequest) -> Option<[u32; 4]> {
@@ -421,6 +432,7 @@ impl Uploading {
 pub struct MediaGpu {
     ctx: Arc<GpuContext>,
     uploads: Arc<Uploads>,
+    staging: Arc<Staging>,
     float_layout: wgpu::BindGroupLayout,
     uint_layout: wgpu::BindGroupLayout,
     float_pipeline: wgpu::ComputePipeline,
@@ -530,6 +542,7 @@ impl MediaGpu {
         MediaGpu {
             ctx,
             uploads: Arc::default(),
+            staging: Staging::new(),
             float_layout,
             uint_layout,
             float_pipeline,
@@ -797,6 +810,86 @@ impl MediaGpu {
             alpha: frame.alpha,
             color: frame.color.clone(),
             pixel_aspect: frame.pixel_aspect,
+        })
+    }
+
+    /// Memory for pictures to upload.
+    pub(crate) fn staging(&self) -> &Arc<Staging> {
+        &self.staging
+    }
+
+    /// [`Self::upload`] of 16-bit RGBA `pixels` of `video`, `width` × `height` of them in
+    /// rows [`stride`] apart, which `request` makes smaller.
+    pub(crate) fn upload_pixels(
+        &self,
+        pixels: Pixels,
+        [width, height]: [u32; 2],
+        video: &crate::VideoInfo,
+        orientation: Orientation,
+        request: &FrameRequest,
+    ) -> Result<GpuFrame, MediaError> {
+        let _timed = timing::Timed::new(Stage::Convert);
+        let source_alpha = request.alpha_override.unwrap_or(video.alpha);
+        let (pass, alpha) = AlphaPass::new(request, source_alpha);
+        let d = downscale_of(request);
+        let shown = orientation.size(width, height);
+        let texture = self.create_frame_texture(shown.0.div_ceil(d), shown.1.div_ceil(d))?;
+        let format = wgpu::TextureFormat::Rgba16Uint;
+        pixels.upload(self, [(0, format, width, height)], |[view]| {
+            let mut encoder = (self.ctx.device()).create_command_encoder(&Default::default());
+            let picture = (width, height, d, orientation);
+            self.record_convert(&mut encoder, view, format, picture, &texture, pass)?;
+            self.ctx.queue().submit([encoder.finish()]);
+            Ok(())
+        })?;
+        Ok(GpuFrame {
+            channels: None,
+            ink: None,
+            part: None,
+            texture,
+            alpha,
+            color: video.color.clone(),
+            pixel_aspect: orientation.aspect(video.pixel_aspect),
+        })
+    }
+
+    /// The planes (Y, Cb, Cr: 16-bit code values, rows [`stride`] apart, one after the
+    /// other) of a picture of `video` that was written into `pixels`, converted; `sub`:
+    /// pixels to a chroma sample across and down.
+    pub(crate) fn upload_pixel_planes(
+        &self,
+        pixels: Pixels,
+        video: &crate::VideoInfo,
+        sub: [u32; 2],
+        orientation: Orientation,
+        request: &FrameRequest,
+    ) -> Result<GpuFrame, MediaError> {
+        let format = wgpu::TextureFormat::R16Uint;
+        let (width, height) = (video.width, video.height);
+        let chroma = [width.div_ceil(sub[0]), height.div_ceil(sub[1])];
+        let bytes = |[w, h]: [u32; 2]| u64::from(stride(2 * w)) * u64::from(h);
+        let (luma, one) = (bytes([width, height]), bytes(chroma));
+        let [cw, ch] = chroma;
+        let planes = [
+            (0, format, width, height),
+            (luma, format, cw, ch),
+            (luma + one, format, cw, ch),
+        ];
+        pixels.upload(self, planes, |[y, cb, cr]| {
+            let source = YuvTextures {
+                orientation,
+                luma: y,
+                chroma: cb,
+                format,
+                bits: 16,
+                width,
+                height,
+                color: video.color.clone(),
+                pixel_aspect: video.pixel_aspect,
+            };
+            Ok(self
+                .convert_planes(&source, request, Some(cr), sub, None)?
+                .0)
         })
     }
 

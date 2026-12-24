@@ -57,6 +57,7 @@ use crate::frame::{CpuFrame, FrameRequest, GpuFrame};
 use crate::gpu::MediaGpu;
 use crate::meta::{MediaInfo, MediaKind};
 use crate::sequence::{SequencePlayback, SequenceRead};
+use crate::share::Due;
 use crate::source::{MediaError, MediaFormats, MediaSource, OpenOptions, frame_at};
 use crate::time::Time;
 
@@ -257,7 +258,7 @@ struct Session {
     /// The frame last asked of it ([`NOT_ASKED`] before the first), kept
     /// outside the decoder's lock so choosing a decoder never waits for a
     /// decode.
-    asked: AtomicI64,
+    asked: Arc<AtomicI64>,
     /// Physical cursor of the last successful read, including speculative reads.
     decoded: AtomicI64,
     prefetching: AtomicBool,
@@ -286,7 +287,7 @@ impl Session {
             crate::timing::note(crate::timing::Event::Open);
         }
         Arc::new(Session {
-            asked: AtomicI64::new(NOT_ASKED),
+            asked: Arc::new(AtomicI64::new(NOT_ASKED)),
             decoded: AtomicI64::new(NOT_ASKED),
             prefetching: AtomicBool::new(false),
             used: AtomicU64::new(now),
@@ -2544,25 +2545,43 @@ fn least_recently_used(
         .map(|(_, f, s)| (f, s))
 }
 
-/// A frame cache's own budget, applied times [`crate::memory::cache_scale`]
-/// whenever that changes.
+/// A frame cache's own budget: what it was made with, or more while the graphics card has
+/// room ([`crate::memory::room_for_old_frames`]), times [`crate::memory::cache_scale`].
 struct CacheScale {
     base: u64,
     seen: AtomicU64,
+    /// Before the scale.
+    now: AtomicU64,
 }
 
 impl CacheScale {
     fn new(cache: &FrameCache) -> Arc<Self> {
+        let base = cache.stats().budget;
         Arc::new(CacheScale {
-            base: cache.stats().budget,
+            base,
             seen: AtomicU64::new(crate::memory::epoch()),
+            now: AtomicU64::new(base),
         })
+    }
+
+    /// Once a second: looks how much room there is.
+    fn look(&self, cache: &FrameCache) {
+        // (Small ones are of tests.)
+        let before = self.now.load(Ordering::Relaxed);
+        let own = match self.base < 768 << 20 {
+            true => self.base,
+            false => crate::memory::room_for_old_frames(self.base, cache.stats().bytes),
+        };
+        if own.abs_diff(before) >= before / 16 && own != before {
+            self.now.store(own, Ordering::Relaxed);
+            cache.set_budget(crate::memory::scaled(own));
+        }
     }
 
     fn apply(&self, cache: &FrameCache) {
         let epoch = crate::memory::epoch();
         if self.seen.swap(epoch, Ordering::Relaxed) != epoch {
-            cache.set_budget(crate::memory::scaled(self.base));
+            cache.set_budget(crate::memory::scaled(self.now.load(Ordering::Relaxed)));
         }
         if crate::memory::under_pressure() {
             cache.release(IDLE_UNDER_PRESSURE);
@@ -2601,6 +2620,8 @@ impl Janitor {
             let now = self.created.elapsed().as_millis() as u64;
             let visible = self.queue.state.lock().visible_movies.clone();
             let mut closed = sweep(&files, &visible, now, &self.limits);
+            self.scale.look(&self.cache);
+            crate::staging::sweep();
             self.scale.apply(&self.cache);
             let low = crate::memory::under_pressure();
             let system = match BY_MEMORY {
@@ -2694,7 +2715,17 @@ fn decode(
     {
         flag.store(true, Ordering::Relaxed);
     }
+    let started = Instant::now();
     let mut decoder = session.decoder.lock();
+    if started.elapsed() > Duration::from_micros(500) {
+        tracing::trace!(
+            target: "bae_media::frames",
+            "wanted: movie {} frame {} waited {:.1} ms for its decoder",
+            key.source,
+            request.index,
+            started.elapsed().as_secs_f64() * 1e3,
+        );
+    }
     // Its read-ahead job may have decoded the frame while this waited (not
     // a second miss in the statistics when it has not).
     if cache.contains(&key)
@@ -2759,11 +2790,34 @@ fn decode_locked(
 ) -> Result<GpuFrame, MediaError> {
     session.decoded.store(NOT_ASKED, Ordering::Relaxed);
     let still = decoder.info().kind == MediaKind::Still;
+    let _ = crate::timing::Steps::take();
+    let started = Instant::now();
     let frame = match still.then(|| picture(decoder, &key, request)).flatten() {
         Some(picture) => gpu.upload_compact(&*picture?, request)?,
-        None => decoder.decode_gpu(request, gpu)?,
+        None => Due {
+            asked: session.asked.clone(),
+            index: request.index,
+        }
+        .during(|| decoder.decode_gpu(request, gpu))?,
     };
     session.decoded.store(request.index, Ordering::Relaxed);
+    let steps = crate::timing::Steps::take();
+    let ms = |time: Duration| time.as_secs_f64() * 1e3;
+    tracing::trace!(
+        target: "bae_media::frames",
+        "made: movie {} frame {} at 1/{}, {}, read {:.1}, decode {:.1} on {} threads, upload {:.1}, convert {:.1}, in all {:.1} ms, {}",
+        key.source,
+        request.index,
+        request.downscale.max(1),
+        if session.speculative.load(Ordering::Relaxed) == request.index { "ahead" } else { "wanted" },
+        ms(steps.read),
+        ms(steps.stages[0]),
+        steps.threads,
+        ms(steps.stages[2]),
+        ms(steps.stages[3]),
+        ms(started.elapsed()),
+        decoder.info().path.file_name().unwrap_or_default().to_string_lossy(),
+    );
     cache.insert(key, frame.clone(), !still);
     Ok(frame)
 }
