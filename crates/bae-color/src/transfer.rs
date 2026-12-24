@@ -40,6 +40,8 @@ pub enum TransferFunction {
     /// Pure power law `linear = encoded^γ` (γ = 2.2, 2.4 = BT.1886 with zero
     /// black, 1.8, Adobe RGB's 563/256 …).
     Gamma(f64),
+    /// ROMM RGB (ISO 22028-2): γ = 1.8 with a straight toe.
+    Romm,
     /// SMPTE ST 2084 perceptual quantizer (linear 1.0 = 100 cd/m²).
     Pq,
     /// ARIB STD-B67 / BT.2100 hybrid log-gamma OETF.
@@ -60,6 +62,8 @@ pub enum TransferFunction {
     /// Canon Log 3 (v1.2 constants, reflection scaled by 0.9 as in the Canon
     /// ACES IDT).
     CanonLog3,
+    /// Canon Log 2.
+    CanonLog2,
 }
 
 impl Eq for TransferFunction {}
@@ -80,6 +84,9 @@ pub(crate) mod k {
 
     pub const REC709_A: f64 = 1.099_296_826_809_44;
     pub const REC709_B: f64 = 0.018_053_968_510_807;
+
+    /// Linear light below which ROMM's curve is straight, 16 times as steep.
+    pub const ROMM_CUT: f64 = 0.001_953_125;
 
     pub const PQ_M1: f64 = 2610.0 / 16384.0;
     pub const PQ_M2: f64 = 2523.0 / 4096.0 * 128.0;
@@ -141,7 +148,12 @@ pub(crate) mod k {
     /// the same point.
     pub const CLOG3_LIN_CUT_POS: f64 = (CLOG3_CUT_POS - CLOG3_LIN_OFF) / CLOG3_LIN_SLOPE;
     pub const CLOG3_LIN_CUT_NEG: f64 = (CLOG3_CUT_NEG - CLOG3_LIN_OFF) / CLOG3_LIN_SLOPE;
+    /// Canon's reflections are 0.9 of its linear values.
     pub const CLOG3_REFLECTION: f64 = 0.9;
+
+    pub const CLOG2_SLOPE: f64 = 0.241_360_77;
+    pub const CLOG2_SCALE: f64 = 87.099_375;
+    pub const CLOG2_OFF: f64 = 0.092_864_125;
 }
 
 #[inline]
@@ -151,13 +163,14 @@ fn mirror(v: f64, f: impl Fn(f64) -> f64) -> f64 {
 
 impl TransferFunction {
     /// Every parameterless curve plus the common gammas (tests, UI lists).
-    pub const ALL: [TransferFunction; 15] = [
+    pub const ALL: [TransferFunction; 17] = [
         TransferFunction::Linear,
         TransferFunction::Srgb,
         TransferFunction::Rec709,
         TransferFunction::Gamma(2.2),
         TransferFunction::Gamma(2.4),
         TransferFunction::Gamma(1.8),
+        TransferFunction::Romm,
         TransferFunction::Pq,
         TransferFunction::Hlg,
         TransferFunction::AcesCc,
@@ -167,6 +180,7 @@ impl TransferFunction {
         TransferFunction::LogC4,
         TransferFunction::VLog,
         TransferFunction::CanonLog3,
+        TransferFunction::CanonLog2,
     ];
 
     /// Stable identifier (project files, WGSL helper names).
@@ -176,6 +190,7 @@ impl TransferFunction {
             TransferFunction::Srgb => "srgb",
             TransferFunction::Rec709 => "rec709",
             TransferFunction::Gamma(_) => "gamma",
+            TransferFunction::Romm => "romm",
             TransferFunction::Pq => "pq",
             TransferFunction::Hlg => "hlg",
             TransferFunction::AcesCc => "acescc",
@@ -185,6 +200,7 @@ impl TransferFunction {
             TransferFunction::LogC4 => "logc4",
             TransferFunction::VLog => "vlog",
             TransferFunction::CanonLog3 => "clog3",
+            TransferFunction::CanonLog2 => "clog2",
         }
     }
 
@@ -263,6 +279,13 @@ impl TransferFunction {
                 }
             }),
             TransferFunction::Gamma(g) => mirror(v, |v| v.powf(g)),
+            TransferFunction::Romm => mirror(v, |v| {
+                if v < 16.0 * ROMM_CUT {
+                    v / 16.0
+                } else {
+                    v.powf(1.8)
+                }
+            }),
             TransferFunction::Pq => mirror(v, |v| {
                 let e = v.powf(1.0 / PQ_M2);
                 // The denominator reaches 0 at code value ≈ 1.99 (beyond 10000
@@ -332,6 +355,9 @@ impl TransferFunction {
                 };
                 x * CLOG3_REFLECTION
             }
+            TransferFunction::CanonLog2 => mirror(v - CLOG2_OFF, |c| {
+                (10f64.powf(c / CLOG2_SLOPE) - 1.0) / CLOG2_SCALE * CLOG3_REFLECTION
+            }),
         }
     }
 
@@ -355,6 +381,13 @@ impl TransferFunction {
                 }
             }),
             TransferFunction::Gamma(g) => mirror(l, |l| l.powf(1.0 / g)),
+            TransferFunction::Romm => mirror(l, |l| {
+                if l < ROMM_CUT {
+                    l * 16.0
+                } else {
+                    l.powf(1.0 / 1.8)
+                }
+            }),
             TransferFunction::Pq => mirror(l, |l| {
                 let y = (l / PQ_SCALE).powf(PQ_M1);
                 ((PQ_C1 + PQ_C2 * y) / (1.0 + PQ_C3 * y)).powf(PQ_M2)
@@ -420,6 +453,10 @@ impl TransferFunction {
                 } else {
                     CLOG3_SLOPE * (x * CLOG3_SCALE + 1.0).log10() + CLOG3_OFF_POS
                 }
+            }
+            TransferFunction::CanonLog2 => {
+                let code = |x: f64| CLOG2_SLOPE * (x * CLOG2_SCALE + 1.0).log10();
+                mirror(l / CLOG3_REFLECTION, code) + CLOG2_OFF
             }
         }
     }

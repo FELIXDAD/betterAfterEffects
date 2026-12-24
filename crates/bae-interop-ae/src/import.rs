@@ -676,7 +676,7 @@ impl Importer<'_> {
         crumbs: &[String],
         clock: Option<&LayerClock>,
     ) {
-        let attrs = std::mem::take(&mut spec.attrs);
+        let mut attrs = std::mem::take(&mut spec.attrs);
         let prim_type = PrimType::new(ty.to_owned());
         let effect = (ty == "Effect")
             .then(|| {
@@ -688,6 +688,16 @@ impl Importer<'_> {
             })
             .flatten();
         let def = effect.as_ref().and_then(|m| self.effect_def_of(m, &attrs));
+        if let Some((m, def)) = effect.as_ref().zip(def.as_ref()) {
+            for profile in crate::aep::profiles::show(m, &mut attrs, def) {
+                self.report.add(
+                    EntryKind::Property,
+                    crumbs,
+                    &format!("{} ▸ {profile}", def.name),
+                    "color profile BAE does not have: the project's working space is used",
+                );
+            }
+        }
         if let Some(m) = &effect {
             self.report.counts.effects += 1;
             if def.is_none() && bae_model::effect::left_out(m).is_none() {
@@ -815,6 +825,18 @@ impl Importer<'_> {
         }
         if ty == "ShapeOperator" {
             mapping::shape_operator(&mut out);
+        }
+        if effect.as_deref() == Some(crate::aep::lumetri::EFFECT)
+            && let Some(def) = &def
+        {
+            for lut in crate::aep::lumetri::choose_luts(&mut out, def) {
+                self.report.add(
+                    EntryKind::Property,
+                    crumbs,
+                    &format!("{} ▸ {lut}", def.name),
+                    "BAE does not come with this LUT: load its file in the effect to see it (kept for AE)",
+                );
+            }
         }
         if ty == "TextSelector" {
             if let Some(kind) = mapping::selector_type(&out) {
