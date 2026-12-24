@@ -8,7 +8,7 @@ const LABEL: &str = "bae.effects.particles";
 
 pub(crate) struct Engine {
     advance: [wgpu::ComputePipeline; 6],
-    draw: [wgpu::RenderPipeline; 5],
+    draw: [wgpu::RenderPipeline; 4],
     scratch: wgpu::Buffer,
     unused_intervals: wgpu::Buffer,
     pub(super) solids: super::solid::Solids,
@@ -107,7 +107,10 @@ impl Engine {
             bae_gpu::wgsl!("playground.wgsl"),
             bae_gpu::wgsl!("surfaces.wgsl"),
             bae_gpu::wgsl!("classic.wgsl"),
+            bae_gpu::wgsl!("systems.wgsl"),
+            bae_gpu::wgsl!("weather.wgsl"),
             bae_gpu::wgsl!("draw.wgsl"),
+            bae_gpu::wgsl!("shapes.wgsl"),
         ]
         .concat();
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -181,10 +184,6 @@ impl Engine {
             dst_factor: wgpu::BlendFactor::OneMinusSrc,
             ..add
         };
-        let lighten = wgpu::BlendComponent {
-            operation: wgpu::BlendOperation::Max,
-            ..add
-        };
         let draw = [
             over,
             wgpu::BlendState {
@@ -198,10 +197,6 @@ impl Engine {
             wgpu::BlendState {
                 color: add,
                 alpha: add,
-            },
-            wgpu::BlendState {
-                color: lighten,
-                alpha: over.alpha,
             },
         ]
         .map(|blend| {
@@ -320,7 +315,7 @@ pub(super) fn render(
         _ => 3,
     };
     let mut batches = super::emission::batches(kind, scene);
-    if kind == Kind::Foam && p.popup(50) == 2 {
+    if kind == Kind::Systems || (kind == Kind::Foam && p.popup(50) == 2) {
         batches.reverse();
     }
     let blend = match kind {
@@ -339,11 +334,9 @@ pub(super) fn render(
             }
         }
         Kind::Mercury | Kind::Drizzle => 4,
-        Kind::Rain if p.popup(15) == 2 => 5,
-        Kind::Snow if p.popup(25) == 2 => 5,
         _ => 1,
     }
-    .clamp(1, 5) as usize
+    .clamp(1, 4) as usize
         - 1;
     let engine = Engine::get(&rt)?;
     let advance = engine.advance[advance].clone();
@@ -394,7 +387,10 @@ pub(super) fn render(
         &entries,
     );
     // These emitters consume one inline birth interval per draw, including animated rates.
-    let group_size = if matches!(kind, Kind::Mercury | Kind::Playground | Kind::Foam) {
+    let group_size = if matches!(
+        kind,
+        Kind::Mercury | Kind::Playground | Kind::Foam | Kind::Systems
+    ) {
         1
     } else {
         usize::MAX
