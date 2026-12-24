@@ -110,7 +110,6 @@ fn put(
     tx: &mut Transaction<'_>,
     copied: Vec<(CopiedItem, PrimPath, bool)>,
 ) -> Result<Vec<PrimPath>, CommandError> {
-    tx.keep_ae_ids();
     let mut names = Names::of(tx.stage());
     let mut out = Vec::new();
     let mut moved: Vec<(PrimPath, PrimPath)> = Vec::new();

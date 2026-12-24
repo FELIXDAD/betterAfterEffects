@@ -909,6 +909,11 @@ impl AnimationSource {
             Codec::Rle => (depth == 32, 8),
             Codec::Png | Codec::ProRes => {
                 let &(at, size) = samples.first().ok_or_else(|| bad("no frames"))?;
+                // (A frame can have 20 MB, and a project a hundred movies on a server.)
+                let size = match codec {
+                    Codec::ProRes => size.min(1 << 10),
+                    _ => size,
+                };
                 let sample = read_sample(&mut file, path, at, size, Vec::new())?;
                 if codec == Codec::Png {
                     let info = png::Decoder::new(std::io::Cursor::new(&sample))

@@ -4,23 +4,81 @@
 
 mod common;
 
+use std::sync::Arc;
+
 use bae_effects::{Builtin, Standalone};
+use bae_gpu::GpuContext;
 use bae_model::effect::PointDefaultSpace;
 use bae_model::{ParamKind, Time, Value};
-use bae_render::{EffectParams, IRect};
-use common::{F32, Pixels, Rng, builtin, context, instance, test_image, values};
+use bae_render::{EffectParams, GpuImage, IRect};
+use common::{F32, Pixels, Rng, builtin, context, instance, software, test_image, values};
 
-/// Not of the shape the defaults are for.
-const LAYER: IRect = IRect {
-    x0: 0,
-    y0: 0,
-    x1: 210,
-    y1: 160,
-};
+/// What the effects are drawn on.
+struct Layer {
+    gpu: Arc<GpuContext>,
+    /// Not of the shape the defaults are for.
+    rect: IRect,
+    /// The picture; a map layer is as large, and the same.
+    image: GpuImage,
+}
 
-/// The points of `fx` that are somewhere on the layer when nobody set them, and where.
-fn relative_points(fx: &Builtin) -> Vec<(u32, Value)> {
-    let size = LAYER.size().map(f64::from);
+impl Layer {
+    fn new(gpu: &Arc<GpuContext>, width: i32, height: i32) -> Self {
+        let rect = IRect::new(0, 0, width, height);
+        Self {
+            gpu: gpu.clone(),
+            rect,
+            image: test_image(rect).upload(gpu, F32),
+        }
+    }
+
+    fn size(&self) -> [f64; 2] {
+        self.rect.size().map(f64::from)
+    }
+
+    fn pixels(&self) -> impl Iterator<Item = (i32, i32)> + use<> {
+        let r = self.rect;
+        (r.y0..r.y1).flat_map(move |y| (r.x0..r.x1).map(move |x| (x, y)))
+    }
+
+    /// `output` of what `fx` makes of `input`.
+    fn draw(
+        &self,
+        fx: &Builtin,
+        params: Vec<(u32, Value)>,
+        input: &GpuImage,
+        output: IRect,
+    ) -> Pixels {
+        let instance = instance(&fx.info.match_name, params);
+        let params = EffectParams {
+            layer_bounds: self.rect,
+            time: Time::from_seconds(1.0),
+            comp_time: Time::from_seconds(1.0),
+            ..EffectParams::new(&instance)
+        };
+        let mut target = Standalone::new(self.gpu.clone(), F32);
+        let layers = fx.effect().layer_dependencies(&params).into_iter();
+        let maps = layers.map(|dep| (dep, self.image.clone()));
+        target.set_effect_inputs(maps.collect(), Vec::new());
+        let out = fx.render(&mut target, &params, input, output);
+        let out = out.unwrap_or_else(|e| panic!("{}: {e}", fx.info.match_name));
+        target.finish().unwrap();
+        Pixels::download(&self.gpu, &out)
+    }
+
+    /// How many pixels of the layer differ enough to see.
+    fn different(&self, a: &Pixels, b: &Pixels) -> usize {
+        let differs = |x, y| {
+            let mut pairs = a.get(x, y).into_iter().zip(b.get(x, y));
+            pairs.any(|(a, b)| a != b && ((a - b).abs() > 0.02 || (a - b).is_nan()))
+        };
+        self.pixels().filter(|&(x, y)| differs(x, y)).count()
+    }
+}
+
+/// The points of `fx` that are somewhere on the layer when nobody set them, and where on one
+/// of `size`.
+fn relative_points(fx: &Builtin, size: [f64; 2]) -> Vec<(u32, Value)> {
     let place = |p: &bae_model::EffectParamDef| {
         let space = p.flags.point_default_space();
         let point = matches!(p.kind, ParamKind::Point | ParamKind::Point3d);
@@ -40,66 +98,55 @@ fn relative_points(fx: &Builtin) -> Vec<(u32, Value)> {
     fx.def().params.iter().filter_map(place).collect()
 }
 
-fn draw(fx: &Builtin, params: Vec<(u32, Value)>, input: &Pixels, output: IRect) -> Pixels {
-    let gpu = context().unwrap();
-    let instance = instance(&fx.info.match_name, params);
-    let params = EffectParams {
-        layer_bounds: LAYER,
-        time: Time::from_seconds(1.0),
-        comp_time: Time::from_seconds(1.0),
-        ..EffectParams::new(&instance)
-    };
-    let mut target = Standalone::new(gpu.clone(), F32);
-    // A map layer is as large as the layer.
-    let map = test_image(LAYER).upload(&gpu, F32);
-    let layers = fx.effect().layer_dependencies(&params).into_iter();
-    target.set_effect_inputs(layers.map(|dep| (dep, map.clone())).collect(), Vec::new());
-    let image = input.upload(&gpu, F32);
-    let out = fx.render(&mut target, &params, &image, output);
-    let out = out.unwrap_or_else(|e| panic!("{}: {e}", fx.info.match_name));
-    target.finish().unwrap();
-    Pixels::download(&gpu, &out)
-}
-
-/// How many pixels of the layer differ enough to see.
-fn different(a: &Pixels, b: &Pixels) -> usize {
-    let differs = |x, y| {
-        let mut pairs = a.get(x, y).into_iter().zip(b.get(x, y));
-        pairs.any(|(a, b)| a != b && ((a - b).abs() > 0.02 || (a - b).is_nan()))
-    };
-    let all = (LAYER.y0..LAYER.y1).flat_map(|y| (LAYER.x0..LAYER.x1).map(move |x| (x, y)));
-    all.filter(|&(x, y)| differs(x, y)).count()
-}
-
-/// `part` of three: they run beside each other.
-fn check(part: usize) {
-    if context().is_none() {
-        return;
+/// Controls of `fx` by chance.
+fn by_chance(fx: &Builtin, size: [f64; 2]) -> Vec<(u32, Value)> {
+    let name = &fx.info.match_name;
+    let mut all = values(fx, &mut Rng::of(name), size);
+    if name == "APC Wave World" {
+        // Its water is worked out on the processor, 90 steps a second: a grid of a thousand
+        // columns after some seconds of pre-roll took four minutes here, all other effects
+        // together ten seconds.
+        for (id, value) in &mut all {
+            match (*id, value) {
+                (24, Value::Float(seconds)) => *seconds = seconds.min(0.3),
+                (26, Value::Float(columns)) => *columns = columns.min(40.0),
+                _ => {}
+            }
+        }
     }
-    let input = test_image(LAYER);
+    all
+}
+
+/// `part` of three: they run beside each other. Every effect is compared as it comes; with a
+/// graphics card also with other controls (without one that takes too long).
+fn check(part: usize) {
+    let Some(gpu) = context() else { return };
+    let slow = software(&gpu);
+    let layer = match slow {
+        true => Layer::new(&gpu, 105, 80),
+        false => Layer::new(&gpu, 210, 160),
+    };
+    let size = layer.size();
     let (mut wrong, mut checked) = (Vec::new(), 0);
-    let with_points = |fx: &&Builtin| !relative_points(fx).is_empty();
+    let with_points = |fx: &&Builtin| !relative_points(fx, size).is_empty();
     for fx in (bae_effects::builtins().iter().filter(with_points))
         .skip(part)
         .step_by(3)
     {
-        let points = relative_points(fx);
-        let mut rng = Rng::of(&fx.info.match_name);
+        let points = relative_points(fx, size);
         checked += 1;
-        for round in 0..3 {
-            // First as it comes, then with other controls, but for these points.
-            let mut unset = match round {
-                0 => Vec::new(),
-                _ => values(fx, &mut rng, LAYER.size().map(f64::from)),
-            };
+        let mut rounds = vec![Vec::new()];
+        if !slow {
+            rounds.push(by_chance(fx, size));
+        }
+        for mut unset in rounds {
             unset.retain(|(id, _)| points.iter().all(|(point, _)| point != id));
             let set = [unset.clone(), points.clone()].concat();
-            let n = different(
-                &draw(fx, unset.clone(), &input, LAYER),
-                &draw(fx, set, &input, LAYER),
-            );
+            let [unset_draws, set_draws] =
+                [unset.clone(), set].map(|p| layer.draw(fx, p, &layer.image, layer.rect));
+            let n = layer.different(&unset_draws, &set_draws);
             // (On the edge between two pixels rounding decides.)
-            if n > 60 {
+            if n as u64 > layer.rect.area() / 560 {
                 wrong.push(format!("{}: {n} pixels, {unset:?}", fx.info.match_name));
                 break;
             }
@@ -133,36 +180,31 @@ fn an_unset_point_is_where_its_default_is_on_the_layer_3() {
 /// the middle of the layer, and what it says it reaches is all it reaches.
 #[test]
 fn an_unset_center_of_radial_blur_is_the_middle_in_parts_too() {
-    if context().is_none() {
-        return;
-    }
+    let Some(gpu) = context() else { return };
+    let layer = Layer::new(&gpu, 210, 160);
     let fx = builtin("ADBE Radial Blur");
-    let input = test_image(LAYER);
-    let middle = Value::Vec2(LAYER.size().map(|n| f64::from(n) * 0.5));
+    let input = test_image(layer.rect);
+    let middle = Value::Vec2(layer.size().map(|n| n * 0.5));
     // Something small, away from the middle and from the corner.
     let small = IRect::new(130, 40, 146, 52);
-    let alone = Pixels::new(LAYER, |x, y| {
+    let alone = Pixels::new(layer.rect, |x, y| {
         let there = (small.x0..small.x1).contains(&x) && (small.y0..small.y1).contains(&y);
         [f32::from(u8::from(there)); 4]
     });
+    let alone = alone.upload(&gpu, F32);
     // Spin, and zoom.
     for kind in [1, 2] {
         let unset = vec![(1, Value::Float(25.0)), (3, Value::Int(kind))];
         let set = [unset.clone(), vec![(2, middle.clone())]].concat();
-        let whole = draw(fx, unset.clone(), &input, LAYER);
-        assert_eq!(
-            different(&whole, &draw(fx, set, &input, LAYER)),
-            0,
-            "{kind}"
-        );
-        assert!(
-            different(&whole, &input) > 1000,
-            "{kind}: nothing is blurred"
-        );
+        let [whole, around_middle] =
+            [unset.clone(), set].map(|p| layer.draw(fx, p, &layer.image, layer.rect));
+        assert_eq!(layer.different(&whole, &around_middle), 0, "{kind}");
+        let blurred = layer.different(&whole, &input);
+        assert!(blurred > 1000, "{kind}: nothing is blurred");
         let instance = instance("ADBE Radial Blur", unset.clone());
         let params = EffectParams {
-            layer_bounds: LAYER,
-            input_all: Some(LAYER),
+            layer_bounds: layer.rect,
+            input_all: Some(layer.rect),
             ..EffectParams::new(&instance)
         };
         for part in [
@@ -170,16 +212,15 @@ fn an_unset_center_of_radial_blur_is_the_middle_in_parts_too() {
             IRect::new(90, 60, 125, 100),
             IRect::new(150, 110, 210, 160),
         ] {
-            let read = fx.effect().required_input(&params, part, LAYER);
-            let crop = Pixels::new(read, |x, y| input.get(x, y));
-            let got = draw(fx, unset.clone(), &crop, part);
+            let read = fx.effect().required_input(&params, part, layer.rect);
+            let crop = Pixels::new(read, |x, y| input.get(x, y)).upload(&gpu, F32);
+            let got = layer.draw(fx, unset.clone(), &crop, part);
             common::assert_close(&got, &whole, part, 0.002, &format!("{kind}, {part:?}"));
         }
-        let reach = fx.effect().ink_in_room(&params, small, LAYER);
-        let reach = reach.unwrap_or(LAYER).inflate(1);
-        let blurred = draw(fx, unset, &alone, LAYER);
-        let beyond = (LAYER.y0..LAYER.y1).flat_map(|y| (LAYER.x0..LAYER.x1).map(move |x| (x, y)));
-        for (x, y) in beyond {
+        let reach = fx.effect().ink_in_room(&params, small, layer.rect);
+        let reach = reach.unwrap_or(layer.rect).inflate(1);
+        let blurred = layer.draw(fx, unset, &alone, layer.rect);
+        for (x, y) in layer.pixels() {
             let inside = reach.contains(&IRect::new(x, y, x + 1, y + 1));
             let there = blurred.get(x, y)[3];
             assert!(

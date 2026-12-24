@@ -19,6 +19,7 @@ mod verify;
 pub use decoder::DecoderDialog;
 pub(crate) use verify::FrameChecks;
 
+use crate::actions::ids;
 use bae_media::sequence::{ScannedItem, scan_directory};
 use bae_media::{MediaFormats, OpenOptions, SequenceInfo, SequenceMode};
 use bae_model::PrimPath;
@@ -28,6 +29,7 @@ use bae_ui::{PanelContext, tr};
 use serde_json::json;
 
 use crate::session::SharedSession;
+use crate::why;
 
 pub(crate) fn formats() -> &'static MediaFormats {
     static FORMATS: OnceLock<MediaFormats> = OnceLock::new();
@@ -973,7 +975,11 @@ fn apply_reloads(cx: &mut PanelContext<'_>, items: Vec<bae_motion::ReloadItem>, 
 pub(crate) fn reload_footage(cx: &mut PanelContext<'_>, session: &SharedSession) {
     let defaults = ImportDefaults::of(&crate::prefs::current(cx.resources));
     let mut reloads = Vec::new();
-    for item in selected_footage(cx, session) {
+    let footage = selected_footage(cx, session);
+    if footage.is_empty() {
+        why::say(cx, ids::RELOAD_FOOTAGE, why::NO_FOOTAGE);
+    }
+    for item in footage {
         let Some(path) = footage_file(cx.stage, &item) else {
             continue;
         };
@@ -1000,15 +1006,26 @@ pub(crate) fn reload_footage(cx: &mut PanelContext<'_>, session: &SharedSession)
 /// File / Layer ▸ Reveal in Explorer (Finder on macOS): the file of the
 /// selected footage item, else of the selected layer's source.
 pub(crate) fn reveal_footage(cx: &PanelContext<'_>, session: &SharedSession) {
-    if let Some(path) = replace_target(cx, session).and_then(|i| footage_file(cx.stage, &i)) {
+    if let Some(path) = its_file(cx, session, ids::REVEAL_IN_EXPLORER) {
         bae_platform::reveal(&path);
     }
+}
+
+/// The file of the footage `command` is for; without one, why there is none is said.
+fn its_file(cx: &PanelContext<'_>, session: &SharedSession, command: &str) -> Option<PathBuf> {
+    let item = replace_target(cx, session);
+    let path = item.as_ref().and_then(|i| footage_file(cx.stage, i));
+    if path.is_none() {
+        let why = item.map_or(why::NO_FOOTAGE, |_| why::NO_ITEM_FILE);
+        why::say(cx, command, why);
+    }
+    path
 }
 
 /// Edit > Edit Original (Cmd/Ctrl+E): the footage file in the application the
 /// system opens it with.
 pub(crate) fn edit_original(cx: &PanelContext<'_>, session: &SharedSession) {
-    if let Some(path) = replace_target(cx, session).and_then(|i| footage_file(cx.stage, &i)) {
+    if let Some(path) = its_file(cx, session, ids::EDIT_ORIGINAL) {
         bae_platform::open(&path);
     }
 }
@@ -1036,6 +1053,7 @@ pub(crate) fn proxy_targets(cx: &PanelContext<'_>, session: &SharedSession) -> V
 pub(crate) fn set_proxy_file(cx: &mut PanelContext<'_>, session: &SharedSession) {
     let items = proxy_targets(cx, session);
     if items.is_empty() {
+        why::say(cx, ids::SET_PROXY_FILE, why::NO_FOOTAGE);
         return;
     }
     let request = OpenRequest {
@@ -1051,10 +1069,11 @@ pub(crate) fn set_proxy_file(cx: &mut PanelContext<'_>, session: &SharedSession)
         return;
     };
     let defaults = ImportDefaults::of(&crate::prefs::current(cx.resources));
-    let probed = probe(&[path], &defaults);
-    if let Some(file) = probed.files.into_iter().next() {
+    let mut probed = probe(&[path], &defaults);
+    if let Some(file) = probed.files.pop() {
         cx.invoke_with("item.set_proxy", json!({"items": items, "file": file}));
     }
+    verify::report(cx, tr("Set Proxy File"), probed);
 }
 
 /// `file` (probed as for import) becomes `item`'s proxy and is used (the
@@ -1116,6 +1135,7 @@ pub(crate) fn import_rendered(
 /// File > Replace Footage > File… (Cmd/Ctrl+H): the item takes another file.
 pub(crate) fn replace_footage(cx: &mut PanelContext<'_>, session: &SharedSession) {
     let Some(item) = replace_target(cx, session) else {
+        why::say(cx, ids::REPLACE_FOOTAGE, why::NO_FOOTAGE);
         return;
     };
     choose_replacement(cx, item);

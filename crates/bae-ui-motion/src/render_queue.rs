@@ -2424,6 +2424,11 @@ pub(crate) fn run_worker(
             break;
         };
         let mut log = RenderLog::new(&job);
+        if let Some(error) = &log.failed {
+            // (The panel shows it; it renders all the same.)
+            let text = tr(crate::why::NO_LOG).replace("{error}", error);
+            queue.lock().error = Some(text);
+        }
         // The error as reported, for the render log when the status words it
         // differently (#302).
         let mut cause = None;
@@ -2591,6 +2596,7 @@ pub(crate) fn create_proxy(cx: &mut PanelContext<'_>, session: &crate::SharedSes
             .or_else(|| s.active_comp.clone())
     };
     let Some(info) = comp.and_then(|c| bae_motion::query::comp_info(cx.stage, &c)) else {
+        crate::why::say(cx, "Create Proxy", crate::why::NO_COMP);
         return;
     };
     let name = sanitize(&info.name);
@@ -2753,6 +2759,9 @@ impl Panel for RenderQueuePanel {
                 let of = |(id, v): (&u64, &ItemView)| v.selected.then_some(*id);
                 self.views.iter().filter_map(of).collect()
             };
+            if selected.is_empty() {
+                crate::why::say(cx, &inv.id, crate::why::NO_RENDER_ITEM);
+            }
             let queue = shared(cx.resources);
             for id in selected {
                 queue.lock().duplicate(id, false);
@@ -2761,7 +2770,7 @@ impl Panel for RenderQueuePanel {
         }
         if inv.id != CHOOSE_OUTPUT {
             // The commands of layers have none here (AE).
-            return crate::item_keys::is_of_layers(&inv.id);
+            return crate::item_keys::refuse(cx, &inv.id);
         }
         let (Some(id), Some(index)) = (
             inv.params["item"].as_u64(),

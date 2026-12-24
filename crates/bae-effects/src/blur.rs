@@ -528,7 +528,7 @@ fn kernel(
         };
         let sampled = match entry {
             "halve_filtered" => true,
-            _ => entry == "enlarge" && rt.filterable(read),
+            _ => entry == "enlarge" && samples(rt, read),
         };
         wgsl += match sampled {
             true => ENLARGED_SAMPLED,
@@ -1801,9 +1801,16 @@ fn rect4(r: IRect) -> [i32; 4] {
     [r.x0, r.y0, r.x1, r.y1]
 }
 
+/// Whether the levels are read between their texels. Along an axis that is not halved that
+/// is on a texel's centre, the last one's too, and the next one is none of the image
+/// (`GpuContext::loads_edge_texels`).
+fn samples(rt: &Runtime, format: wgpu::TextureFormat) -> bool {
+    rt.filterable(format) && !rt.load_edge_texels
+}
+
 /// The kernel that halves an image of `format` whose texels are blurred as they are.
 fn halve_plain(rt: &Runtime, format: wgpu::TextureFormat) -> &'static str {
-    match rt.filterable(format) {
+    match samples(rt, format) {
         true => "halve_filtered",
         false => "halve",
     }

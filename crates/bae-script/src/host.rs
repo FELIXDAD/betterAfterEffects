@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use bae_model::effect::param_attr;
 use bae_model::layer_styles;
-use bae_model::{Change, PrimPath, PrimType, PrimView, Stage, Time, Transaction, Value};
+use bae_model::{AttrSpec, Change, PrimPath, PrimType, PrimView, Stage, Time, Transaction, Value};
 use bae_motion::query;
 use serde_json::{Value as Json, json};
 
@@ -50,6 +50,8 @@ pub(crate) struct RunState<'a, 'e, 't> {
     pub opened: Option<PrimPath>,
     /// Version of the project and selection visible to this run.
     pub generation: u32,
+    /// The lists of layers and items the script counts in.
+    pub lists: crate::lists::Lists,
     pub playheads: std::collections::BTreeMap<PrimPath, Time>,
     pub evaluator: bae_anim::Evaluator,
     /// The run's changes as evaluators see them.
@@ -65,7 +67,35 @@ pub(crate) struct RunState<'a, 'e, 't> {
     pub file: Option<String>,
 }
 
+/// What the script keeps of the project until it changes.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Versions {
+    /// Of the project and the selection.
+    pub project: u32,
+    /// Of the lists ([`crate::lists::Lists::version`]).
+    pub lists: u32,
+}
+
 impl RunState<'_, '_, '_> {
+    pub fn versions(&self) -> Versions {
+        Versions {
+            project: self.generation,
+            lists: self.lists.version,
+        }
+    }
+
+    /// The lists scripts count in, as the project is now.
+    fn lists(&mut self) -> (&mut crate::lists::Lists, &Stage) {
+        self.lists.follow(self.tx);
+        (&mut self.lists, self.tx.stage())
+    }
+
+    /// Goes on after a pause in which anything may have changed.
+    pub fn resume(&mut self, before: Versions) {
+        self.generation = before.project.wrapping_add(1);
+        self.lists.version = before.lists.wrapping_add(1);
+    }
+
     /// How long the run may take; `None`: until the user stops it.
     pub fn limit(&self) -> Option<std::time::Duration> {
         let told = self.env.time_limit;
@@ -165,7 +195,7 @@ fn flicks(seconds: f64) -> Time {
     Time::from_seconds(seconds)
 }
 
-fn bool_attr(view: &PrimView<'_>, attr: &str, default: bool) -> bool {
+pub(crate) fn bool_attr(view: &PrimView<'_>, attr: &str, default: bool) -> bool {
     query::static_value(view, attr)
         .and_then(|v| v.as_bool())
         .unwrap_or(default)
@@ -177,7 +207,7 @@ fn prim_ref(view: &PrimView<'_>, attr: &str) -> Json {
         .map_or(Json::Null, |p| json!(p.as_str()))
 }
 
-fn view<'s>(stage: &'s Stage, path: &PrimPath) -> Result<PrimView<'s>, String> {
+pub(crate) fn view<'s>(stage: &'s Stage, path: &PrimPath) -> Result<PrimView<'s>, String> {
     stage
         .prim(path)
         .ok_or_else(|| format!("{path} does not exist (it may have been deleted)"))
@@ -185,7 +215,7 @@ fn view<'s>(stage: &'s Stage, path: &PrimPath) -> Result<PrimView<'s>, String> {
 
 /// Project panel item type (`comp`, `folder`, `footage`), `None` for everything
 /// else (layers, effects, the folders inside comps and layers).
-fn item_type(stage: &Stage, path: &PrimPath) -> Option<&'static str> {
+pub(crate) fn item_type(stage: &Stage, path: &PrimPath) -> Option<&'static str> {
     let ty = item_kind(&stage.prim(path)?)?;
     let mut up = path.parent();
     while let Some(p) = up {
@@ -200,7 +230,7 @@ fn item_type(stage: &Stage, path: &PrimPath) -> Option<&'static str> {
     Some(ty)
 }
 
-fn item_kind(v: &PrimView<'_>) -> Option<&'static str> {
+pub(crate) fn item_kind(v: &PrimView<'_>) -> Option<&'static str> {
     if v.is_a(&PrimType::COMP) {
         Some("comp")
     } else if v.is_a(&PrimType::FOLDER) {
@@ -214,44 +244,14 @@ fn item_kind(v: &PrimView<'_>) -> Option<&'static str> {
 
 /// The top-level folders the model keeps comps and footage in: no project
 /// items (the Project panel shows their contents at the top level).
-fn is_container(path: &PrimPath) -> bool {
+pub(crate) fn is_container(path: &PrimPath) -> bool {
     path.parent().is_some_and(|p| p.is_root()) && matches!(path.name(), "comps" | "assets")
 }
 
-fn items(stage: &Stage) -> Vec<Json> {
-    let mut rows = Vec::new();
-    let mut stack: Vec<_> = stage
-        .children(&PrimPath::root())
-        .into_iter()
-        .rev()
-        .map(|p| (p, None::<PrimPath>))
-        .collect();
-    while let Some((path, parent)) = stack.pop() {
-        let Some(v) = stage.prim(&path) else { continue };
-        let kind = item_kind(&v);
-        let container = is_container(&path);
-        if let Some(kind) = kind.filter(|_| !container) {
-            rows.push(json!({ "path": path, "type": kind, "name": query::display_name(&v), "parent": parent }));
-        }
-        if kind == Some("comp") || v.is_a(&PrimType::LAYER) {
-            continue;
-        }
-        let folder = (kind == Some("folder") && !container).then_some(&path);
-        stack.extend(
-            stage
-                .children(&path)
-                .into_iter()
-                .rev()
-                .map(|p| (p, folder.cloned())),
-        );
-    }
-    rows
-}
-
-fn parent_folder(stage: &Stage, path: &PrimPath) -> Json {
+/// The folder of the project `path` is right in, if it is in one.
+pub(crate) fn parent_folder(stage: &Stage, path: &PrimPath) -> Option<PrimPath> {
     path.parent()
         .filter(|p| item_type(stage, p) == Some("folder") && !is_container(p))
-        .map_or(Json::Null, |p| json!(p.as_str()))
 }
 
 fn item(stage: &Stage, path: &PrimPath) -> R {
@@ -271,10 +271,6 @@ fn item(stage: &Stage, path: &PrimPath) -> R {
     match ty {
         "comp" => {
             let c = query::comp_info(stage, path).ok_or("not a comp")?;
-            let layers: Vec<_> = query::comp_layers(stage, path).into_iter().map(|p| {
-                json!({ "path": p, "kind": query::layer_kind(stage, &p),
-                    "name": query::display_name(&stage.prim(&p).expect("comp_layers returned a layer")) })
-            }).collect();
             let o = json!({
                 "width": c.width,
                 "height": c.height,
@@ -286,7 +282,6 @@ fn item(stage: &Stage, path: &PrimPath) -> R {
                 "workAreaDuration": secs(c.work_area.end - c.work_area.start),
                 "displayStartTime": secs(c.display_start),
                 "bgColor": [c.bg_color[0], c.bg_color[1], c.bg_color[2]],
-                "layers": layers,
             });
             merge(&mut out, o);
             let at = |a: &str| query::static_value(&v, a);
@@ -495,50 +490,63 @@ fn to_script(stage: &Stage, path: &PrimPath, attr: &str, v: &Value) -> Json {
     }
 }
 
-/// AE's shape contents, text animators and selectors: the items under
-/// `parent` with their AE matchNames and the attributes they have.
-fn ae_items(stage: &Stage, parent: &PrimPath) -> Vec<Json> {
-    stage
-        .children(parent)
-        .into_iter()
-        .filter_map(|c| {
-            let v = stage.prim(&c)?;
-            let ty = v.prim_type()?.as_str().to_owned();
-            let own = v
-                .value("match_name")
-                .and_then(|m| m.as_str().map(str::to_owned));
-            let token =
-                |a: &str| query::static_value(&v, a).and_then(|x| x.as_str().map(str::to_owned));
-            let match_name = own.or_else(|| bae_interop_ae::export::ae_match_name(&ty, token))?;
-            Some(json!({
-                "path": c.as_str(),
-                "type": ty,
-                "name": query::display_name(&v),
-                "matchName": match_name,
-                "attrs": v.attr_names(),
-            }))
-        })
-        .collect()
+fn marker(stage: &Stage, owner: &PrimPath, path: &PrimPath, time: Time) -> Json {
+    let Some(v) = stage.prim(path) else {
+        return Json::Null;
+    };
+    let mut value = json!({});
+    for (js, attr) in MARKER_FIELDS {
+        if let Some(field) = query::static_value(&v, attr) {
+            value[js] = to_js(&field);
+        }
+    }
+    let event = v.value(bae_motion::markers::EVENT_CUE_POINT);
+    value["eventCuePoint"] = json!(event.and_then(Value::as_bool) == Some(true));
+    value["parameters"] = marker_parameters(&v);
+    let time = secs(query::to_comp_time(stage, owner, time));
+    json!({"path": path, "time": time, "value": value})
 }
 
-fn children_of_type(stage: &Stage, parent: &PrimPath, folder: &str, ty: &PrimType) -> Vec<Json> {
-    let Ok(f) = parent.child(folder) else {
-        return Vec::new();
+/// AE's matchName of a shape item, text animator or selector.
+fn ae_item_name(stage: &Stage, path: &PrimPath) -> Option<String> {
+    let v = stage.prim(path)?;
+    let own = v.value("match_name").and_then(Value::as_str);
+    let token = |a: &str| query::static_value(&v, a).and_then(|x| x.as_str().map(str::to_owned));
+    own.map(str::to_owned)
+        .or_else(|| bae_interop_ae::export::ae_match_name(v.prim_type()?.as_str(), token))
+}
+
+/// With the attributes it has.
+fn ae_item(stage: &Stage, path: &PrimPath) -> Json {
+    let Some(v) = stage.prim(path) else {
+        return Json::Null;
     };
-    stage
-        .children(&f)
-        .into_iter()
-        .filter_map(|c| {
-            let v = stage.prim(&c)?;
-            v.is_a(ty).then(|| {
-                json!({
-                    "path": c.as_str(),
-                    "name": query::display_name(&v),
-                    "matchName": v.value("match_name").and_then(|m| m.as_str().map(str::to_owned)),
-                })
-            })
-        })
-        .collect()
+    json!({
+        "path": path,
+        "type": v.prim_type().map(PrimType::as_str),
+        "name": query::display_name(&v),
+        "matchName": ae_item_name(stage, path),
+        "attrs": v.attr_names(),
+    })
+}
+
+/// The members of `all` that the script asks for: some from `at` on, or from the one at the path
+/// `member` on (`place`: where that is).
+fn parts<T>(
+    args: &Json,
+    all: &[T],
+    path: impl Fn(&T) -> &PrimPath,
+    row: impl Fn(&T) -> Json,
+) -> Json {
+    let mut asked = asked(args);
+    let member = args["member"].as_str();
+    let place = member.map(|m| all.iter().position(|one| path(one).as_str() == m));
+    match place {
+        Some(Some(place)) => asked.at = place,
+        Some(None) => asked.count = 0,
+        None => {}
+    }
+    crate::lists::some(all, &asked, row)
 }
 
 impl RunState<'_, '_, '_> {
@@ -878,7 +886,42 @@ impl RunState<'_, '_, '_> {
             .unwrap_or_default()
     }
 
-    fn prop(&self, path: &PrimPath, attr: &str) -> R {
+    /// The keyframes of `attr` (`spec`) that the script asks for; null when it has none.
+    fn keyframes(
+        &self,
+        path: &PrimPath,
+        attr: &str,
+        spec: Option<&AttrSpec>,
+        asked: &crate::lists::Asked,
+    ) -> Json {
+        let stage = self.stage();
+        let Some(spec) = spec.filter(|s| !s.keyframes.is_empty()) else {
+            return Json::Null;
+        };
+        let all: Vec<_> = spec.keyframes.iter().collect();
+        crate::lists::some(&all, asked, |(t, k)| {
+            let selected = (self.selected_keys.iter())
+                .any(|key| key.path == *path && key.attr == attr && key.time == **t);
+            let f = k.flags;
+            json!({
+                "selected": selected,
+                "temporal_continuous": f.temporal_continuous,
+                "temporal_auto_bezier": f.temporal_auto_bezier,
+                "spatial_continuous": f.spatial_continuous,
+                "spatial_auto_bezier": f.spatial_auto_bezier,
+                "roving": f.roving,
+                "spatial_in": k.spatial_in, "spatial_out": k.spatial_out,
+                "label": k.label,
+                "time": secs(query::to_comp_time(stage, path, **t)),
+                "value": to_script(stage, path, attr, &k.value),
+                "interp_in": k.interp_in, "interp_out": k.interp_out,
+                "ease_in": k.ease_in, "ease_out": k.ease_out,
+                "dimensions": query::ease_dimensions(attr, spec, &k.value),
+            })
+        })
+    }
+
+    fn prop(&self, path: &PrimPath, attr: &str, asked: &crate::lists::Asked) -> R {
         let stage = self.stage();
         // A layer's style values before it has styles: AE's are there all
         // the same, unanimated.
@@ -887,35 +930,7 @@ impl RunState<'_, '_, '_> {
             view(stage, path)?;
         }
         let spec = query::attr_spec(stage, path, attr);
-        let keys: Vec<Json> = spec
-            .map(|s| {
-                s.keyframes
-                    .iter()
-                    .map(|(t, k)| {
-                        let selected = self
-                            .selected_keys
-                            .iter()
-                            .any(|key| key.path == *path && key.attr == attr && key.time == *t);
-                        let f = k.flags;
-                        json!({
-                            "selected": selected,
-                            "temporal_continuous": f.temporal_continuous,
-                            "temporal_auto_bezier": f.temporal_auto_bezier,
-                            "spatial_continuous": f.spatial_continuous,
-                            "spatial_auto_bezier": f.spatial_auto_bezier,
-                            "roving": f.roving,
-                            "spatial_in": k.spatial_in, "spatial_out": k.spatial_out,
-                            "label": k.label,
-                            "time": secs(query::to_comp_time(stage, path, *t)),
-                            "value": to_script(stage, path, attr, &k.value),
-                            "interp_in": k.interp_in, "interp_out": k.interp_out,
-                            "ease_in": k.ease_in, "ease_out": k.ease_out,
-                            "dimensions": query::ease_dimensions(attr, s, &k.value),
-                        })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let keys = self.keyframes(path, attr, spec, asked);
         let expr = spec.and_then(|s| s.expression.as_ref());
         let selected = self
             .selected_props
@@ -945,15 +960,17 @@ impl RunState<'_, '_, '_> {
             Some(Value::PrimRef(_)) => ("LAYER_INDEX", false),
             Some(_) => ("CUSTOM_VALUE", false),
         };
-        Ok(json!({
-            "keys": keys,
+        let mut info = json!({
             "selected": selected,
             "spatial": spatial,
             "valueType": value_type,
             "interpolates": interpolates,
             "expression": expr.map_or("", |e| e.source.as_str()),
             "expressionEnabled": expr.is_some_and(|e| e.enabled),
-        }))
+        });
+        // (`json!` would copy them.)
+        info["keys"] = keys;
+        Ok(info)
     }
 
     /// `setValue` (`key` false) or `setValueAtTime` (`key` true).
@@ -1493,7 +1510,7 @@ pub(crate) struct Seen {
 /// Identifies the run, kept in its transaction: a layer stack edit drops it
 /// (that edit changes the project without changes), and the run counts as a
 /// new one whose evaluators start over.
-struct RunMark(u64);
+pub(crate) struct RunMark(pub(crate) u64);
 
 impl Default for RunMark {
     fn default() -> Self {
@@ -1628,26 +1645,22 @@ fn prim_id(stage: &Stage, path: &PrimPath) -> u64 {
     stage.persistent_id(path) as u64
 }
 
-/// The effective track matte of a layer (`track_matte_layer`, else the layer
-/// above), when its type is not `none`.
-fn matte_of(stage: &Stage, layers: &[PrimPath], layer: &PrimPath) -> Option<PrimPath> {
-    let v = stage.prim(layer)?;
-    if query::static_value(&v, "track_matte").and_then(|t| t.as_str().map(|t| t == "none"))
-        != Some(false)
-    {
-        return None;
+fn asked(args: &Json) -> crate::lists::Asked {
+    let number = |key: &str| args[key].as_u64().map_or(0, |n| n as usize);
+    crate::lists::Asked {
+        at: number("at"),
+        count: number("count"),
     }
-    v.value("track_matte_layer")
-        .and_then(Value::as_prim_ref)
-        .cloned()
-        .or_else(|| {
-            let i = layers.iter().position(|l| l == layer)?;
-            layers.get(i.checked_sub(1)?).cloned()
-        })
 }
 
 /// Answers one `__host(method, args)` call.
 pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
+    let out = answer(s, method, args);
+    s.lists.follow(s.tx);
+    out
+}
+
+fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
     let forwarded = forward_moves(s, args);
     let args = forwarded.as_ref().unwrap_or(args);
     if s.access == crate::ProjectAccess::None
@@ -1809,12 +1822,39 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             s.undo.depth = s.undo.depth.saturating_sub(1);
             Ok(Json::Null)
         }
-        "items" => Ok(Json::Array(items(s.stage()))),
+        #[cfg(test)]
+        "allAnew" => Ok(crate::lists::tests::all_anew(s.stage())),
+        #[cfg(test)]
+        "pathNow" => Ok(args["path"].clone()),
+        // The members from `at` on of a list the script counts in ([`crate::lists`]).
+        "items" => {
+            let folder = args["of"].is_string().then(|| path(args, "of"));
+            let (folder, asked) = (folder.transpose()?, asked(args));
+            let (lists, stage) = s.lists();
+            Ok(lists.items(stage, folder.as_ref(), &asked))
+        }
+        "layers" => {
+            let asked = asked(args);
+            let (lists, stage) = s.lists();
+            if args["layer"].is_string() {
+                return lists.layers_from(stage, &path(args, "layer")?, asked.count);
+            }
+            let comp = path(args, "of")?;
+            match args["named"].as_str() {
+                Some(name) => lists.layer_named(stage, &comp, name),
+                None => lists.layers(stage, &comp, &asked),
+            }
+        }
         "item" => item(s.stage(), &path(args, "path")?),
         "primId" => Ok(json!(prim_id(s.stage(), &path(args, "path")?))),
         "primById" => {
             let id = args["id"].as_u64().ok_or("expected an id")?;
             let stage = s.stage();
+            // (Those that BAE numbered. Others have one made of what they are.)
+            let numbered = stage.ae_ids();
+            if let Some((path, _)) = numbered.iter().find(|(_, of)| **of as u64 == id) {
+                return Ok(json!(path));
+            }
             Ok(stage
                 .traverse()
                 .into_iter()
@@ -1845,14 +1885,37 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         // `trackMatteType`, `trackMatteLayer`, `isTrackMatte` (AE 2023+).
         "trackMatte" => {
             let layer = path(args, "path")?;
-            let v = view(s.stage(), &layer)?;
-            let comp = query::owning_comp(s.stage(), &layer).ok_or("the layer is not in a comp")?;
-            let layers = query::comp_layers(s.stage(), &comp);
+            let (lists, stage) = s.lists();
+            let v = view(stage, &layer)?;
+            let comp = query::owning_comp(stage, &layer).ok_or("the layer is not in a comp")?;
+            let (own, is_one) = lists.mattes(stage, &comp, &layer)?;
             Ok(json!({
                 "type": query::static_value(&v, "track_matte").and_then(|t| t.as_str().map(str::to_owned)),
-                "layer": matte_of(s.stage(), &layers, &layer),
-                "isMatte": layers.iter().any(|l| matte_of(s.stage(), &layers, l).as_ref() == Some(&layer)),
+                "layer": own,
+                "isMatte": is_one,
             }))
+        }
+        "soloed" => {
+            let moves = s.tx.memo::<Moves>().list.clone();
+            let (lists, stage) = s.lists();
+            let now = |path: &PrimPath| moved(stage, &moves, path.as_str());
+            lists.soloed(stage, &path(args, "path")?, &now)
+        }
+        "cameras" => {
+            let (lists, stage) = s.lists();
+            lists.cameras(stage, &path(args, "path")?)
+        }
+        "usedIn" => {
+            let (lists, stage) = s.lists();
+            lists.used_in(stage, &path(args, "path")?)
+        }
+        "hasAudio" => {
+            let moves = s.tx.memo::<Moves>().list.clone();
+            let (lists, stage) = s.lists();
+            let now = |path: &PrimPath| moved(stage, &moves, path.as_str());
+            let item = path(args, "path")?;
+            let has = lists.has_audio(stage, &item, &now, &mut Default::default());
+            has.map(Json::Bool)
         }
         // `app.project.bitsPerChannel` …
         "projectSettings" => {
@@ -1986,7 +2049,17 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             Ok(out["paths"].clone())
         }
         "layer" => layer(s.stage(), &path(args, "path")?),
-        "prop" => s.prop(&path(args, "path")?, &string(args, "attr")?),
+        // (With a few keyframes of a long list, where the script was or the first.)
+        "prop" => {
+            let mut asked = asked(args);
+            asked.count = 4;
+            s.prop(&path(args, "path")?, &string(args, "attr")?, &asked)
+        }
+        "keys" => {
+            let (path, attr) = (path(args, "path")?, string(args, "attr")?);
+            let spec = query::attr_spec(s.stage(), &path, &attr);
+            Ok(s.keyframes(&path, &attr, spec, &asked(args)))
+        }
         "selectProp" => {
             let (p, attr) = (path(args, "path")?, string(args, "attr")?);
             s.generation += 1;
@@ -2111,21 +2184,33 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                 None => Json::Null,
             })
         }
-        "effects" => Ok(Json::Array(children_of_type(
-            s.stage(),
-            &path(args, "layer")?,
-            "effects",
-            &PrimType::EFFECT,
-        ))),
-        "masks" => Ok(Json::Array(children_of_type(
-            s.stage(),
-            &path(args, "layer")?,
-            "masks",
-            &PrimType::MASK,
-        ))),
+        // (The members asked for: [`parts`].)
+        "effects" | "masks" => {
+            let ty = match method {
+                "effects" => PrimType::EFFECT,
+                _ => PrimType::MASK,
+            };
+            let folder = path(args, "path")?.child(method).map_err(|e| e.to_string())?;
+            let stage = s.stage();
+            let all = stage.children_of_type(&folder, &ty);
+            Ok(parts(args, &all, |p| p, |p| {
+                let v = stage.prim(p);
+                let match_name = v.as_ref().and_then(|v| v.value("match_name")?.as_str());
+                json!({
+                    "path": p,
+                    "name": v.as_ref().map(query::display_name),
+                    "matchName": match_name,
+                })
+            }))
+        }
         "effect" => s.effect(&path(args, "path")?),
         "set" => s.set(args),
-        "aeItems" => Ok(Json::Array(ae_items(s.stage(), &path(args, "path")?))),
+        "aeItems" => {
+            let (stage, folder) = (s.stage(), path(args, "path")?);
+            let mut all = stage.children(&folder);
+            all.retain(|p| ae_item_name(stage, p).is_some());
+            Ok(parts(args, &all, |p| p, |p| ae_item(stage, p)))
+        }
         // `app.effects`: AE's list of installed effects.
         "effectList" => Ok(Json::Array(s.effect_defs.as_ref().map_or_else(Vec::new, |defs| {
             defs.snapshot()
@@ -2183,21 +2268,9 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             s.invoke("key.edit", json!({"edits": [edit]}))
         }
         "markers" => {
-            let owner = path(args, "path")?;
-            let rows = bae_motion::markers::markers_of(s.stage(), &owner).into_iter().map(|(p,t)| {
-                let v = view(s.stage(), &p)?;
-                let mut value = json!({});
-                for (js, attr) in MARKER_FIELDS {
-                    if let Some(field) = query::static_value(&v, attr) {
-                        value[js] = to_js(&field);
-                    }
-                }
-                let event = v.value(bae_motion::markers::EVENT_CUE_POINT);
-                value["eventCuePoint"] = json!(event.and_then(Value::as_bool) == Some(true));
-                value["parameters"] = marker_parameters(&v);
-                Ok(json!({"path": p, "time": secs(query::to_comp_time(s.stage(), &owner, t)), "value": value}))
-            }).collect::<Result<Vec<_>, String>>()?;
-            Ok(json!(rows))
+            let (stage, owner) = (s.stage(), path(args, "path")?);
+            let all = bae_motion::markers::markers_of(stage, &owner);
+            Ok(parts(args, &all, |(p, _)| p, |(p, t)| marker(stage, &owner, p, *t)))
         }
         "setMarker" => {
             let owner = path(args, "path")?;

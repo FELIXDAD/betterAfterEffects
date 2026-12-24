@@ -94,7 +94,9 @@ pub use compact::Part;
 pub use frame::{AlphaOutput, CpuFrame, FrameRequest, GpuFrame, PixelFormat, WORKING_FORMAT};
 pub use gpu::{MediaGpu, SourceTexture, YuvTextures};
 pub use item_sound::ItemSound;
-pub use library::{DEFAULT_OPEN_LIMIT, DecoderLimits, MediaLibrary, MediaLocation, SourceInfo};
+pub use library::{
+    DEFAULT_OPEN_LIMIT, DecoderLimits, MediaLibrary, MediaLocation, Soon, SourceInfo,
+};
 pub use memory::{GpuMemory, gpu_memory};
 pub use meta::{
     AlphaMode, AudioInfo, Chromaticities, ColorInfo, ColorPrimaries, ColorRange,

@@ -232,7 +232,7 @@ impl Session {
                 Request::Done(result) => return result,
                 Request::Host(method, args, reply) => {
                     let result = host::call(state, &method, &args);
-                    reply.send((result, state.generation)).map_err(|_| ENDED)?;
+                    reply.send((result, state.versions())).map_err(|_| ENDED)?;
                 }
                 // Sessions have no ScriptUI windows (the engine refuses them).
                 Request::Display(_) => {}

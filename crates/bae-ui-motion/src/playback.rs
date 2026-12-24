@@ -2453,6 +2453,7 @@ fn render_worker(
                 })
             })
         };
+        let drawing = crate::pace_log::Drawing::begin();
         let result = match &same {
             Some((slot, _)) => Ok(Some((slot.clone(), false))),
             None => render()
@@ -2527,6 +2528,9 @@ fn render_worker(
                     started.elapsed().as_secs_f64() * 1e3,
                     shared.state.lock().unwrap().epoch
                 );
+                if let Some(drawing) = drawing {
+                    drawing.end(&scene.key.path, time);
+                }
                 let reads = if temporal {
                     Arc::new(FrameReads::untracked())
                 } else {
@@ -2591,6 +2595,7 @@ fn render_worker(
                                 );
                                 state.cache.frames.set_reads(&scene.key.frame(time), reads);
                             }
+                            crate::pace_log::ready(&scene.key.path, time);
                             publish(&shared, state, Ready { slot, current }, false);
                         }
                     };

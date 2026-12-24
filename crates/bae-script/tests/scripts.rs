@@ -124,7 +124,7 @@ impl Fx {
 }
 
 #[test]
-fn collection_loops_read_each_snapshot_once_and_refresh_after_edits() {
+fn collection_loops_ask_the_host_a_few_times_and_refresh_after_edits() {
     let mut fx = Fx::new();
     fx.ok(r#"
         var f = app.project.items.addFolder("Examples");
@@ -154,7 +154,7 @@ fn collection_loops_read_each_snapshot_once_and_refresh_after_edits() {
         var p = layers[1].position, total = 0;
         for (var k = 1; k <= p.numKeys; k++) total += p.keyTime(k) + p.keyValue(k)[0];
         p.keyValue(1)[0] = 99;
-        var initial = [calls.items, calls.item, calls.layer || 0, calls.prop,
+        var initial = [calls.items, calls.layers, calls.item || 0, calls.layer || 0, calls.prop,
                        children.length, children[1].id === comp.id, indices, total, p.keyValue(1)[0]];
         var held = layers[1], added = layers.addText("New");
         var afterAdd = [layers.length, layers[1] instanceof TextLayer, held.index];
@@ -166,7 +166,7 @@ fn collection_loops_read_each_snapshot_once_and_refresh_after_edits() {
     assert_eq!(
         out,
         norm(json!([
-            [1, 1, 0, 1, 1, true, 36, 35, 0],
+            [2, 1, 0, 0, 1, 1, true, 36, 35, 0],
             [9, true, 2],
             8,
             1,
@@ -987,6 +987,55 @@ fn effect_loops_read_each_snapshot_once() {
     assert_eq!(out, norm(json!([true, 2, true])));
 }
 
+/// What a script reads of the layers it has once they moved or are gone, and
+/// what the lists answer to places and names that are not there.
+#[test]
+fn held_layers_and_missing_members_read_as_before() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var P = app.project, c = P.items.addComp("Film", 64, 64, 1, 4, 24), out = [];
+        for (var i = 5; i > 0; i--) c.layers.addNull().name = "n" + i;
+        c.layer(4).name = "n2";
+        function told(f) { try { var v = f(); return v === undefined ? "undefined" : v; } catch (e) { return e.message; } }
+        function all() { var names = []; for (var i = 1; i <= c.numLayers; i++) names.push(c.layer(i).name); return names.join(" "); }
+        function of(l) { return [told(function () { return l.name; }), told(function () { return l.index; }), told(function () { return l.containingComp.name; })]; }
+        var a = c.layer(1), b = c.layer("n2"), e = c.layer(5);
+        out.push(all(), b.index, c.layer("n4"));
+        out.push(told(function () { return c.layer(0); }), told(function () { return c.layer(6); }), told(function () { return c.layer(-1); }), told(function () { return c.layer(1.5); }), told(function () { return c.layer("1"); }), told(function () { return c.layer(); }), told(function () { return c.layers[6]; }), told(function () { return c.layers[0]; }));
+        a.moveToEnd(); out.push(all(), of(a), of(b), of(e));
+        e.moveBefore(b); out.push(all(), of(e), a.index);
+        b.name = "n3"; out.push(all(), c.layer("n3") === b, c.layer("n2").index, of(b));
+        a.remove(); out.push(all(), of(a), told(function () { a.moveToEnd(); }), told(function () { a.name = "x"; }), told(function () { a.duplicate(); }));
+        var d = b.duplicate(); out.push(all(), d.index, b.index, c.layer(1) === d);
+        var into = c.layers.precompose([b.index, e.index], "In", true); out.push(all(), of(b), of(e), into.numLayers, into.layer(1).name);
+        c.name = "Other"; out.push(c.name, P.item(1).name, P.numItems);
+        var f = P.items.addFolder("Folder"), g = P.items.addFolder("G"); c.parentFolder = f; f.parentFolder = g;
+        out.push(c.primPath, c.numLayers, c.layer(1).primPath, of(d), f.numItems, g.numItems, P.rootFolder.numItems, told(function () { return P.item(99); }), told(function () { return P.item(0); }));
+        f.remove(); out.push(of(d), told(function () { return c.numLayers; }), told(function () { return c.layer(1); }), told(function () { return c.layer("n1"); }), told(function () { return c.layers.length; }), told(function () { return c.name; }), told(function () { return f.numItems; }), told(function () { return f.name; }), g.numItems);
+        out
+    "#);
+    // (Written down from the code that made every list anew.)
+    let gone = "does not exist (it may have been deleted)";
+    let expected = r#"
+        "n1 n2 n3 n2 n5",2.0,null,null,null,null,null,null,null,"undefined","undefined",
+        "n2 n3 n2 n5 n1",["n1",5.0,"Film"],["n2",1.0,"Film"],["n5",4.0,"Film"],"n5 n2 n3 n2 n1",
+        ["n5",1.0,"Film"],5.0,"n5 n3 n3 n2 n1",true,4.0,["n3",2.0,"Film"],"n5 n3 n3 n2",
+        ["/comps/Film/layers/Null_1_5 GONE","/comps/Film/layers/Null_1_5 GONE","/comps/Film/layers/Null_1_5 GONE"],
+        "/comps/Film/layers/Null_1_5 GONE","/comps/Film/layers/Null_1_5 GONE",
+        "/comps/Film/layers/Null_1_5 is not a layer","n5 n3 2 n3 n3 n2",2.0,3.0,false,
+        "In n3 2 n3 n2",
+        ["/comps/Film/layers/Null_1_4 GONE","/comps/Film/layers/Null_1_4 GONE","/comps/Film/layers/Null_1_4 GONE"],
+        ["/comps/Film/layers/Null_1 GONE","/comps/Film/layers/Null_1 GONE","/comps/Film/layers/Null_1 GONE"],
+        2.0,"n5","Other","Other",8.0,"/G/Folder/Film",4.0,"/G/Folder/Film/layers/In",
+        ["n3 2",2.0,"Other"],1.0,1.0,3.0,"undefined","undefined",
+        ["/G/Folder/Film/layers/n3_2 GONE","/G/Folder/Film/layers/n3_2 GONE","/G/Folder/Film/layers/n3_2 GONE"],
+        "/G/Folder/Film GONE","/G/Folder/Film GONE","/G/Folder/Film GONE","/G/Folder/Film GONE",
+        "/G/Folder/Film GONE",0.0,"/G/Folder GONE",0.0
+    "#;
+    let expected = expected.replace("\n        ", "").replace("GONE", gone);
+    assert_eq!(out.to_string(), format!("[{}]", expected.trim()));
+}
+
 /// Generic attribute commands cannot write an Asset's file reference: a
 /// script could otherwise point footage at any file outside the folder the
 /// user granted it.
@@ -1365,7 +1414,7 @@ fn layer_styles_come_from_presets_and_switch_on_and_off() {
     assert_eq!(
         out,
         norm(json!([
-            [false, 10, "ADBE Blend Options Group", "Drop Shadow", false],
+            [false, 11, "ADBE Blend Options Group", "Drop Shadow", false],
             true,
             [true, true, 25, 0],
             [40, 1, false, 60],
@@ -3035,6 +3084,31 @@ fn layers_and_comps_know_what_is_active() {
                 36.0
             ]
         ])
+    );
+}
+
+/// A layer on solo leaves out the others of its kind only, with several kinds on solo as well
+/// (AE 26.2.1): pictures, lights and cameras each count for themselves.
+#[test]
+fn a_solo_leaves_out_its_own_kind_only() {
+    let out = Fx::new().ok(
+        r#"
+        var c = app.project.items.addComp("C", 100, 80, 1, 4, 24);
+        var a = c.layers.addSolid([1, 0, 0], "A", 10, 10, 1), b = c.layers.addSolid([1, 0, 0], "B", 10, 10, 1);
+        var l = c.layers.addLight("L", [1, 1]), m = c.layers.addLight("M", [1, 1]), k = c.layers.addCamera("K", [1, 1]);
+        function on() { var all = [a, b, l, m, k], s = ""; for (var i = 0; i < 5; i++) s += all[i].active ? all[i].name : "-"; return s; }
+        var out = [on()];
+        a.solo = true; out.push(on());
+        l.solo = true; out.push(on());
+        k.solo = true; out.push(on());
+        a.solo = false; out.push(on());
+        l.solo = false; out.push(on());
+        out
+    "#,
+    );
+    assert_eq!(
+        out,
+        json!(["ABLMK", "A-LMK", "A-L-K", "A-L-K", "ABL-K", "ABLMK"])
     );
 }
 

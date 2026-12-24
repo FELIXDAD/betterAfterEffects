@@ -115,7 +115,7 @@ pub(crate) struct Runtime {
     uniforms: Arc<bae_gpu::Uniforms>,
     later: Arc<bae_gpu::LaterWrites>,
     /// [`GpuContext::loads_edge_texels`].
-    load_edge_texels: bool,
+    pub load_edge_texels: bool,
     /// [`bae_gpu::GpuCapabilities::r16f_storage`].
     pub writes_r16f: bool,
     /// [`bae_gpu::draws::pays`].

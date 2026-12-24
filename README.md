@@ -6,6 +6,8 @@
   <!-- 星标和下载量等数字好看了再加回来：shields.io 的 github/stars 和 github/downloads/total。 -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-3B6BFF?style=flat&labelColor=24292f" alt="许可证 Apache-2.0"></a>
   <img src="https://img.shields.io/badge/macOS%20%7C%20Windows-3B6BFF?style=flat" alt="支持 macOS 和 Windows">
+  <a href="https://space.bilibili.com/18607843"><img src="https://img.shields.io/badge/B%20%E7%AB%99-%E7%88%B1%E5%AD%A6%E4%B9%A0%E7%9A%84LLLL-3B6BFF?style=flat&labelColor=24292f&logo=bilibili&logoColor=white" alt="作者的 B 站主页"></a>
+  <a href="https://rimlight.studio/"><img src="https://img.shields.io/badge/%E4%B8%AA%E4%BA%BA%E4%B8%BB%E9%A1%B5-rimlight.studio-3B6BFF?style=flat&labelColor=24292f&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSIyIj48Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSIxMCIvPjxwYXRoIGQ9Ik0yIDEyaDIwTTEyIDJjMyAzIDQgNi41IDQgMTBzLTEgNy00IDEwYy0zLTMtNC02LjUtNC0xMHMxLTcgNC0xMHoiLz48L3N2Zz4%3D&logoColor=white" alt="作者的个人主页 rimlight.studio"></a>
 </p>
 
 <p align="center"><sub>中文 · <a href="README.en.md">English</a></sub></p>
@@ -23,6 +25,17 @@
 <p align="center">
   <img src="docs/images/bae-hero.jpg" alt="BAE 的主界面：蓝色动效工程的合成、时间轴和属性面板；右下是 Claude 通过 MCP 搭这个工程时的真实调用记录" width="960">
 </p>
+
+## 同一个工程，AE 渲染用时是 BAE 的 4 到 13 倍
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/speed-zh-dark.svg">
+  <img src="docs/images/speed-zh-light.svg" alt="BAE 和 After Effects 渲染同一个工程用的秒数，八个场景：形状和文字 0.54 对 6.9，模糊加投影 0.66 对 6.4，预合成套四层 0.89 对 8.2，三维图层加灯光 1.4 对 10.2，影片调色 0.87 对 6.1，模糊过的轨道遮罩 1.2 对 7.1，混合模式 3.4 对 16.2，蓝宝石 S_Glow 2.1 对 8.8" width="960">
+</picture>
+
+同一台 Mac mini M6、同一个工程，从启动程序算到最后一帧写完，各渲三遍取中间那一遍；画面和 AE 平均差最多 0.44 级（满分 255）。BAE 0.2.3，2026-12-24 量的，换一台电脑数字会不同。
+
+预览播放、Windows 上的数字、比上一版变慢的地方、哪些没比，都在[性能对比](docs/performance.md)；脚本和场景也公开，[可以自己量](tools/ae-compare/README.md)。
 
 ## 能做什么
 
@@ -155,20 +168,6 @@ BAE 自带 MCP 接口。动图是 Claude 写的 MCP 调用从空工程一步步�
 </tr>
 </table>
 
-### 渲染快多少
-
-同一台 Mac mini M6，同一个工程，渲完全部帧要几秒（0.2.3 对 AE 26.2.1，中间一遍）：
-
-| 场景 | AE | BAE |
-|---|---:|---:|
-| 4K 影片调色，60 帧 | 6.1 | 0.87 |
-| 4K 图片加模糊和投影，48 帧 | 6.4 | 0.66 |
-| 100 个图层混合模式，90 帧 | 16.2 | 3.4 |
-| 24 个三维图层加灯光，150 帧 | 10.2 | 1.4 |
-| 蓝宝石 S_Glow（两边同一个插件），120 帧 | 8.8 | 2.1 |
-
-八个场景的全部数字、怎么量的、哪些没比，见[性能对比](docs/performance.md)。
-
 ### 还有这些
 
 - **AE 动画预设**：装了 AE，它自带的 621 个 `.ffx` 预设会自动列出来，双击就能用。
@@ -218,7 +217,7 @@ Windows 上如果出现“Windows 已保护你的电脑”，点“更多信息�
 
 ## 还不行的
 
-- 存回 `.aep` 只在 AE 2026 上验证过：159 个真实工程由 BAE 重新写出，全部能打开。网格变形的数据、导入的 3D 模型和图层样式里的渐变还写不进去，保存之前会列出来。
+- 存回 `.aep` 只在 AE 2026 上验证过：159 个真实工程由 BAE 重新写出，全部能打开。还写不进去的不多：在 BAE 里新加的编号、应用颜色 LUT、旧版对象遮罩这三个效果，OCIO 的颜色空间，胶片和对数的颜色配置文件，`.spi1d`、`.spi3d` 格式的 LUT。保存之前会列出来。
 - 不支持 Cineware 和 mocha shape，其他第三方插件还在一款一款地试。
 - `wiggle()` 和 `random()` 晃动的幅度、快慢和 AE 一样，但同一帧的具体数值不同。
 - 浮动面板在 Windows 上还画在主窗口里，独立窗口目前只有 Mac 版。

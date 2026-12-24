@@ -281,6 +281,11 @@ const ZH: &[(&str, &str)] = &[
     ("Other projects it refers to:", "引用的其他项目："),
     ("Save canceled.", "已取消保存。"),
     (
+        "There is nothing here for “{name}” to do.",
+        "“{name}”在这里没有可以做的。",
+    ),
+    ("BAE cannot do “{name}” yet.", "BAE 还不能执行“{name}”。"),
+    (
         crate::files::FILES_GONE,
         "“{file}”被移走或删除了，里面有这个项目的素材。请把它放回原处再保存，或者用“另存为”保存一份没有这些素材的项目。",
     ),
