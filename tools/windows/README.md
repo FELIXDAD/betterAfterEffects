@@ -11,14 +11,15 @@ python tools/windows/run_all.py path/to/bae.exe out            # 全部
 python tools/windows/run_all.py path/to/bae.exe out paste_keys # 只跑一个
 ```
 
-要 `pip install pillow` 才有截图；`press_keys.py` 还要 `comtypes`（用系统的辅助功能接口读面板上显示了什么）。每个测试的输出、BAE 的日志和截图在 `out/<名字>/`。有一项不对，退出码是 1。
+要 `pip install pillow` 才有截图；`press_keys.py` 和 `use_mouse.py` 还要 `comtypes`（用系统的辅助功能接口读面板上显示了什么）。每个测试的输出、BAE 的日志和截图在 `out/<名字>/`。有一项不对，退出码是 1。
 
-发布包（`ci.yml` 的 `packages_only` 和版本标签）出来以后，CI 自动拿包里的 `bae.exe` 跑一遍。
+发布包（`ci.yml` 的 `packages_only` 和版本标签）出来以后，CI 自动拿包里的 `bae.exe` 跑一遍，每个测试一台机器，同时跑，约 10 分钟。加了测试，也要加进 `ci.yml` 里 `window` 的 `matrix`。
 
 | 文件 | 测什么 |
 | --- | --- |
 | `paste_keys.py` | 从欢迎页打开 `.aep`，粘贴 Illustrator 复制的图形：焦点在各个面板、剪贴板里有没有文字、文字框里、读不出来的 |
 | `press_keys.py` | 快捷键按下去，工程或界面变得对不对，Ctrl+Z 能不能退回。总入口只按最常用的 25 个（`--often`，焦点在时间轴，约 10 分钟）。全部 63 个在时间轴和合成面板各按一遍要 35 分钟，手动运行 `window-full.yml` |
+| `use_mouse.py` | 鼠标做的事：拖素材、图层条、关键帧、图层次序、工作区、数值、效果、画面里的图层，双击文字改字，点色块，右键菜单，滚轮，按住空格和中键平移，菜单里新建。看工程或界面对不对，Ctrl+Z 一次能不能退回。总入口只做最常用的 23 件（`--often`，约 5 分钟）；全部 49 件约 10 分钟，直接运行这个文件，不加 `--often` |
 | `bae_window.py` | 公用部分，不是测试 |
 | `run_all.py` | 总入口 |
 
@@ -35,5 +36,8 @@ python tools/windows/run_all.py path/to/bae.exe out paste_keys # 只跑一个
 - 取焦点点面板的标签（`press_keys.py` 的 `Desk.tab`），不要点面板的空白处：机器慢的时候那一下点击比脚本晚到，把刚选中的图层又清掉了。
 - 播放的时候不要向 BAE 提问，没有显卡的机器上它顾不上回答。看画面有没有动。
 - 开着中文输入法按一遍：`press_keys.py … --ime`，先在系统里加上微软拼音（`Add-WindowsCapability -Online -Name 'Language.Basic~~~zh-CN~0.0.1.0'`，再把 `zh-Hans-CN` 加进 `Set-WinUserLanguageList`）。
+- 先等 BAE 开机后的预热做完（`bae.prepared()`）。有人动鼠标它就停下来让路，边测边等的话，没有显卡的机器上画面会一直落后好几分钟，每件事也慢一倍。
+- 用鼠标的，按下、移动、松开之间要等窗口跟上（`use_mouse.py` 的 `Hand.frame`，开头量一次）。没有显卡的机器画一次要好几秒，截图里看到的是几秒前的样子，先问 BAE 三次再看（`Mouse.settle`）。
+- 菜单栏是系统的菜单，菜单里的菜单是另一个窗口（`Mouse.menus`）。
 - 找系统对话框要认进程（`bae.dialog`）：桌面上有别的隐藏窗口，类名一样。
 - 改完看一遍截图。
