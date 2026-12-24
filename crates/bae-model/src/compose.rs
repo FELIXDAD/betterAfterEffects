@@ -95,7 +95,7 @@ impl Stage {
 
     /// Whether a prim may have references. Without any a prim is what its
     /// specs in the stack say, and nothing else is looked for.
-    pub(crate) fn may_refer(&self) -> bool {
+    pub fn may_refer(&self) -> bool {
         self.sublayers().any(Sublayer::may_refer)
     }
 
