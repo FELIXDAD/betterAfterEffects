@@ -295,13 +295,17 @@ fn unset_layer_defaults(tree: &PrimTree, layout: Layout) -> Vec<(bae_model::Attr
 
 /// What BAE keeps for its own viewers and panels that has no place in an
 /// AE file: the comp's and a layer's marker lock, the comp's poster frame, a
-/// layer's Hide Locked Masks. Left out without a report, which would stop
+/// layer's Hide Locked Masks, notes on a PSD's layer. Left out without a report, which would stop
 /// "Save as AE project".
 fn kept_out_of_ae(prim_type: &str, attr: &str) -> bool {
     matches!(
         (prim_type, attr),
         ("Comp", "markers_locked" | "poster_time")
-            | ("Layer", "markers_locked" | "hide_locked_masks")
+            // (A layer showing its footage's styles gets a copy, `prim_in`.)
+            | ("Layer", "markers_locked" | "hide_locked_masks" | bae_model::layer_styles::USE_SOURCE)
+            // What BAE read of a PSD's layer, which AE reads from the file:
+            // whether to show its styles, and a type layer's text.
+            | ("Asset", "psd:ignore_styles" | "psd:text" | "psd:text_origin")
             // The plug-in providing an effect: AE finds it by the effect's
             // matchName. And which controls it shows, which AE asks it.
             | (

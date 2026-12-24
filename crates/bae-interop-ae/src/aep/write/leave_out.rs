@@ -55,11 +55,14 @@ fn comp(t: &mut PrimTree, defs: &Definitions<'_>) {
 }
 
 fn layer(t: &mut PrimTree, defs: &Definitions<'_>) {
-    t.spec.attrs.retain(|k, _| !check::kept_styles(k));
+    t.spec
+        .attrs
+        .retain(|k, _| !check::kept_styles(k) || check::pattern_overlay(k));
+    let of_psd = defs.is_of_psd(t);
     t.children.retain(|g| !check::unknown_content(g));
     for g in &mut t.children {
         if g.name == bae_model::layer_styles::PRIM {
-            for (.., id) in layer_styles::not_written(g) {
+            for (.., id) in layer_styles::not_written(g, of_psd) {
                 g.spec.attrs.remove(&bae_model::effect::param_attr(id));
             }
         }

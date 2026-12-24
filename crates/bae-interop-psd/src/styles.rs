@@ -5,6 +5,7 @@ use crate::format::{
 };
 use bae_model::{
     Value,
+    gradient::GradientColors,
     layer_styles::{Control, Field, GROUPS},
 };
 use std::collections::BTreeMap;
@@ -233,8 +234,7 @@ fn field_value(f: &Field, d: &Descriptor) -> Option<Value> {
         Control::Number(..) | Control::Angle(_) => Value::Float(num(v)?),
         Control::Switch(_) => {
             let D::Boolean(b) = v else { return None };
-            // AE runs a gradient the other way than Photoshop.
-            Value::Bool(*b != (name == "reverse"))
+            Value::Bool(*b)
         }
         Control::Color(_) => Value::Color(rgb(obj(v)?)?),
         Control::Menu(_, items) => {
@@ -261,55 +261,32 @@ fn gradient(d: &Descriptor) -> Option<Vec<f64>> {
         Some(D::List(v)) => Some(v.iter().filter_map(obj)),
         _ => None,
     };
+    // Each stop with the midpoint of the gap before it.
+    let place = |s: &Descriptor| {
+        let mid = number(s, "Mdpn").map_or(0.5, |m| m / 100.);
+        Some((number(s, "Lctn")? / 4096., mid))
+    };
     let mut colors = stops("Clrs")?
-        .filter_map(|s| Some((number(s, "Lctn")? / 4096., rgb(obj(s.get("Clr ")?)?)?)))
+        .filter_map(|s| {
+            let [r, g, b, _] = rgb(obj(s.get("Clr ")?)?)?;
+            Some((place(s)?, [r, g, b]))
+        })
         .collect::<Vec<_>>();
-    let mut alpha = stops("Trns")
+    let mut alphas = stops("Trns")
         .into_iter()
         .flatten()
-        .filter_map(|s| Some((number(s, "Lctn")? / 4096., number(s, "Opct")? / 100.)))
+        .filter_map(|s| Some((place(s)?, number(s, "Opct")? / 100.)))
         .collect::<Vec<_>>();
-    colors.sort_by(|a, b| a.0.total_cmp(&b.0));
-    alpha.sort_by(|a, b| a.0.total_cmp(&b.0));
     if colors.is_empty() {
         return None;
     }
-    let mut positions: Vec<_> = colors
-        .iter()
-        .map(|s| s.0)
-        .chain(alpha.iter().map(|s| s.0))
-        .collect();
-    positions.sort_by(f64::total_cmp);
-    positions.dedup();
-    fn interpolate(stops: &[(f64, f64)], x: f64) -> f64 {
-        if stops.is_empty() {
-            return 1.;
-        }
-        let i = stops.partition_point(|s| s.0 < x);
-        if i == 0 {
-            return stops[0].1;
-        }
-        if i == stops.len() {
-            return stops[i - 1].1;
-        }
-        let (a, l) = stops[i - 1];
-        let (b, r) = stops[i];
-        l + (r - l) * (x - a) / (b - a)
-    }
-    let rgb: [Vec<_>; 3] =
-        std::array::from_fn(|i| colors.iter().map(|(x, c)| (*x, c[i])).collect());
-    Some(
-        positions
-            .into_iter()
-            .flat_map(|x| {
-                [
-                    x,
-                    interpolate(&rgb[0], x),
-                    interpolate(&rgb[1], x),
-                    interpolate(&rgb[2], x),
-                    interpolate(&alpha, x),
-                ]
-            })
-            .collect(),
-    )
+    colors.sort_by(|a, b| a.0.0.total_cmp(&b.0.0));
+    alphas.sort_by(|a, b| a.0.0.total_cmp(&b.0.0));
+    let colors = GradientColors {
+        color_mids: colors.iter().skip(1).map(|s| s.0.1).collect(),
+        alpha_mids: alphas.iter().skip(1).map(|s| s.0.1).collect(),
+        colors: colors.into_iter().map(|(at, c)| (at.0, c)).collect(),
+        alphas: alphas.into_iter().map(|(at, a)| (at.0, a)).collect(),
+    };
+    Some(colors.to_style())
 }

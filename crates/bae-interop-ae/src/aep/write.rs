@@ -1263,9 +1263,10 @@ impl<'a> Index<'a> {
         // (hidden when the layer has no styles).
         if layer_styles::has_group(kind) {
             let aspect = f64::from(fx_size.0) / f64::from(fx_size.1);
-            let styles = layer_styles::of(t);
+            let of_psd = self.defs.is_of_psd(t);
+            let styles = (layer_styles::of(t), attrs("ae:ADBE_Layer_Styles"), of_psd);
             self.or_mark(&mut root, "ADBE Layer Styles", &styles, |root| {
-                root.layer_styles(styles, timing, aspect)
+                root.layer_styles(t, timing, aspect, of_psd)
             })?;
         }
         let mut groups = OPTION_GROUPS.to_vec();

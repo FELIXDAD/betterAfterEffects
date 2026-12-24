@@ -648,14 +648,6 @@ const ZH: &[(&str, &str)] = &[
         "从 AE 项目读进来的图层样式（BAE 还不能转成自己的）",
     ),
     (
-        "the layer style Pattern Overlay, which BAE does not have",
-        "图层样式“图案叠加”（BAE 没有这种样式）",
-    ),
-    (
-        "the gradient of the layer style “{style}”",
-        "图层样式“{style}”的渐变",
-    ),
-    (
         "the Blend If ranges of the layer styles (from a PSD file)",
         "图层样式的混合颜色带（来自 PSD 文件）",
     ),

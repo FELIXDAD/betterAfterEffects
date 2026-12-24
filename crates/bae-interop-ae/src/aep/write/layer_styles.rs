@@ -8,8 +8,8 @@ use super::*;
 use bae_model::effect::param_attr;
 use bae_model::layer_styles::{self as styles, Control, Field, GROUPS, Group};
 
-/// AE's styles in the order AE keeps them. BAE has no Pattern Overlay; it is
-/// written as not added.
+/// AE's styles in the order AE keeps them. BAE has no Pattern Overlay; one from
+/// an AE project is written as it was read.
 const AE_STYLES: [&str; 10] = [
     "dropShadow",
     "innerShadow",
@@ -55,11 +55,14 @@ fn on(v: &Value) -> bool {
     v.as_bool().or_else(|| v.as_f64().map(|n| n != 0.)) != Some(false)
 }
 
+/// A stream's kind and a slider's range.
+type Kind = (u8, Option<(f64, f64)>);
+
 /// How AE lays out `f`'s stream: its kind (`super::effects` or
 /// `super::property`) and a slider's range. The ranges are AE's slider
 /// ranges: the valid range up to 100, but Bevel and Emboss' Depth and
 /// Size and Gradient Overlay's Scale go to their maximum.
-pub(super) fn kind(f: &Field) -> (u8, Option<(f64, f64)>) {
+pub(super) fn kind(f: &Field) -> Kind {
     let blending = f.id < 100;
     match f.kind {
         Control::Number(_, min, max) => {
@@ -80,7 +83,7 @@ pub(super) fn kind(f: &Field) -> (u8, Option<(f64, f64)>) {
         Control::Switch(_) | Control::Menu(..) => (effects::POPUP, None),
         Control::Color(_) => (effects::COLOR, None),
         Control::Point => (effects::POINT, None),
-        // Never written (`Chunks::layer_styles`).
+        // Laid out as a shape's (`Chunks::style_gradient`).
         Control::Gradient => (effects::NO_DATA, None),
     }
 }
@@ -128,29 +131,13 @@ fn same(a: &Value, b: &Value) -> bool {
     }
 }
 
-/// Whether a style's gradient shows: always in Gradient Overlay; in the
-/// glows when their Color is Gradient (keyed: assumed to).
-pub(super) fn gradient_shows(t: &PrimTree, g: &Group) -> bool {
-    let Some(choice) = g
-        .fields
-        .iter()
-        .find(|f| f.match_name.ends_with("/AEColorChoice"))
-    else {
-        return true;
-    };
-    t.spec.attrs.get(&param_attr(choice.id)).is_some_and(|a| {
-        !a.keyframes.is_empty() || a.value.as_ref().and_then(Value::as_f64) != Some(1.)
-    })
-}
-
 /// What in `t` (a `layer_styles` prim) the writer leaves out or cannot lay
-/// out as AE's: a gradient that shows and is not BAE's default (AE's way of
-/// keeping one could not be measured: scripts cannot set it), Blend If
-/// ranges from a PSD in use (Use Source's Blend Ranges on), a style turned
-/// on and off by keys (AE cannot), and parameters BAE's styles do not have
-/// or of a type their field does not take. Each with the style's English
-/// name and the parameter's id.
-pub(super) fn not_written(t: &PrimTree) -> Vec<(Problem, &'static str, u32)> {
+/// out as AE's: Blend If ranges in use (Use Source's Blend Ranges on) on a layer
+/// that does not show the PSD layer they are of (`of_psd`: it does, and AE takes
+/// them from that file itself), a style turned on and off by keys (AE cannot),
+/// and parameters BAE's styles do not have or of a type their field does not
+/// take. Each with the style's English name and the parameter's id.
+pub(super) fn not_written(t: &PrimTree, of_psd: bool) -> Vec<(Problem, &'static str, u32)> {
     let mut out = Vec::new();
     let value = |id: u32| {
         t.spec
@@ -168,7 +155,7 @@ pub(super) fn not_written(t: &PrimTree) -> Vec<(Problem, &'static str, u32)> {
                 .fields
                 .iter()
                 .find(|f| f.match_name == "ADBE Blend Ranges");
-            if ranges.is_none_or(|f| value(f.id).is_none_or(on)) {
+            if !of_psd && ranges.is_none_or(|f| value(f.id).is_none_or(on)) {
                 out.push((Problem::BlendIf, GROUPS[0].name, id));
             }
             continue;
@@ -196,21 +183,52 @@ pub(super) fn not_written(t: &PrimTree) -> Vec<(Problem, &'static str, u32)> {
         });
         if !typed {
             out.push((Problem::Parameter, g.name, id));
-        } else if matches!(field.kind, Control::Gradient)
-            && added(t, g).is_some()
-            && !at_default(field, a)
-            && gradient_shows(t, g)
-        {
-            out.push((Problem::Gradient, g.name, id));
         }
     }
     out
 }
 
+const PATTERN: &str = "patternFill";
+/// Pattern Overlay's properties, in AE's order, as [`kind`] has the others'.
+/// (The pattern itself is not in a project: AE takes it from the PSD file.)
+const PATTERN_FIELDS: [(&str, Kind); 5] = [
+    ("patternFill/mode2", (effects::POPUP, None)),
+    (
+        "patternFill/opacity",
+        (effects::FLOAT_SLIDER, Some((0., 100.))),
+    ),
+    ("patternFill/align", (effects::POPUP, None)),
+    (
+        "patternFill/scale",
+        (effects::FLOAT_SLIDER, Some((1., 1000.))),
+    ),
+    ("patternFill/phase", (effects::POINT, None)),
+];
+
+/// A layer's Pattern Overlay as it was read from an AE project.
+struct Pattern<'a> {
+    layer: &'a PrimTree,
+    on: bool,
+}
+
+impl<'a> Pattern<'a> {
+    fn of(layer: &'a PrimTree) -> Option<Self> {
+        let mut names = layer.spec.attrs.keys();
+        names.any(|k| check::pattern_overlay(k)).then_some(())?;
+        let group = names::encode_names(&["ADBE Layer Styles", "patternFill/enabled"]);
+        let on = value(layer, &group).is_none_or(on);
+        Some(Pattern { layer, on })
+    }
+
+    fn value(&self, mn: &str) -> Option<&'a AttrSpec> {
+        let path = ["ADBE Layer Styles", "patternFill/enabled", mn];
+        self.layer.spec.attrs.get(&names::encode_names(&path))
+    }
+}
+
 /// What `not_written` finds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Problem {
-    Gradient,
     BlendIf,
     Parameter,
 }
@@ -218,15 +236,18 @@ pub(super) enum Problem {
 impl Chunks {
     /// AE's Layer Styles group for a layer with `styles` (BAE's prim), or
     /// none (the group AE keeps hidden on every layer without styles).
-    /// `aspect`: the layer's width / height (kept with a point).
+    /// `aspect`: the layer's width / height (kept with a point); `of_psd`: see
+    /// [`not_written`].
     pub(super) fn layer_styles(
         &mut self,
-        styles: Option<&PrimTree>,
+        layer: &PrimTree,
         timing: Timing,
         aspect: f64,
+        of_psd: bool,
     ) -> Result<()> {
+        let styles = of(layer);
         if let Some(t) = styles
-            && let Some((problem, style, _)) = not_written(t).first()
+            && let Some((problem, style, _)) = not_written(t, of_psd).first()
         {
             return Err(format_error(format!(
                 "layer style {style}: {problem:?} cannot be written"
@@ -234,6 +255,8 @@ impl Chunks {
         }
         let shown = |t: &&PrimTree| {
             GROUPS[1..].iter().any(|g| added(t, g).is_some())
+                // (Hidden, AE does not look for them in the PSD either.)
+                || t.spec.attrs.contains_key(&param_attr(styles::SOURCE_BLEND_RANGES))
                 || GROUPS[0].fields.iter().any(|f| {
                     t.spec
                         .attrs
@@ -241,7 +264,8 @@ impl Chunks {
                         .is_some_and(|a| !at_default(f, a))
                 })
         };
-        let styles = styles.filter(shown);
+        let pattern = Pattern::of(layer);
+        let styles = styles.filter(|t| pattern.is_some() || shown(t));
         let hidden = if styles.is_some() { 0 } else { HIDDEN };
         let mut root = Self::group("-_0_/-");
         root.0[11] = hidden | u8::from(styles.is_none_or(|t| flag(t, "enabled", true)));
@@ -274,14 +298,20 @@ impl Chunks {
                 None => HIDDEN,
                 Some((_, on)) => u8::from(on),
             };
+            if let Some(pattern) = pattern.as_ref().filter(|_| token == PATTERN) {
+                group.0[11] = u8::from(pattern.on);
+                for (mn, kind) in PATTERN_FIELDS {
+                    if let Some(a) = pattern.value(mn) {
+                        group.style_value(mn, a, timing, kind, aspect)?;
+                    }
+                }
+            }
             if let Some((g, _)) = style {
                 for f in g.fields {
-                    // A gradient at BAE's default, or one that does not show
-                    // (`not_written`): AE's default.
+                    let Some(a) = written(f) else { continue };
                     if matches!(f.kind, Control::Gradient) {
-                        continue;
-                    }
-                    if let Some(a) = written(f) {
+                        group.style_gradient(f.match_name, a, timing)?;
+                    } else {
                         group.style_value(f.match_name, a, timing, kind(f), aspect)?;
                     }
                 }

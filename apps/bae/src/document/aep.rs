@@ -549,12 +549,6 @@ fn unwritable_text(what: &aep::Unwritable) -> String {
         Unwritable::LayerStyles => {
             tr("layer styles read from an AE project (BAE does not take them over yet)").to_owned()
         }
-        Unwritable::PatternOverlay => {
-            tr("the layer style Pattern Overlay, which BAE does not have").to_owned()
-        }
-        Unwritable::StyleGradient(s) => {
-            tr("the gradient of the layer style “{style}”").replace("{style}", &style_name(s))
-        }
         Unwritable::BlendIf => {
             tr("the Blend If ranges of the layer styles (from a PSD file)").to_owned()
         }

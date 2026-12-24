@@ -220,6 +220,82 @@ impl GradientColors {
         sample(&self.alphas, &self.alpha_mids, t, mix).unwrap_or(1.0)
     }
 
+    /// The gradient run from its end to its start.
+    fn mirrored(&self) -> Self {
+        fn back<T: Copy>(stops: &[(f64, T)]) -> Vec<(f64, T)> {
+            stops.iter().rev().map(|(t, v)| (1.0 - t, *v)).collect()
+        }
+        let mids = |mids: &[f64]| mids.iter().rev().map(|m| 1.0 - m).collect();
+        GradientColors {
+            colors: back(&self.colors),
+            alphas: back(&self.alphas),
+            color_mids: mids(&self.color_mids),
+            alpha_mids: mids(&self.alpha_mids),
+        }
+    }
+
+    /// The colors of a layer style's gradient: `[location, r, g, b, alpha]` per
+    /// stop, one for each stop of either kind, and inside a gap whose midpoint
+    /// is not half way a few more on the blend curve. A style's list runs the
+    /// other way than AE's and Photoshop's gradient: at 1 is what they have at
+    /// the angle's start, and at a glow's strongest (AE 26.2.1).
+    pub fn to_style(&self) -> Vec<f64> {
+        let g = self.mirrored();
+        let at = |t: f64| {
+            let [red, green, blue] = g.color_at(t);
+            [red, green, blue, g.alpha_at(t)]
+        };
+        let mut out = Vec::new();
+        for t in g.ramp_positions(3) {
+            out.push(t);
+            out.extend(at(t));
+            // Two stops at one place: a hard edge.
+            let after = at(t + 1e-9);
+            if t < 1.0 && at(t).iter().zip(after).any(|(a, b)| (a - b).abs() > 1e-5) {
+                out.push(t);
+                out.extend(after);
+            }
+        }
+        out
+    }
+
+    /// From a layer style's gradient, without the stops that lie on the way
+    /// between their neighbours.
+    pub fn from_style(list: &[f64]) -> Self {
+        fn needed<const N: usize>(stops: Vec<(f64, [f64; N])>) -> Vec<(f64, [f64; N])> {
+            let mut out: Vec<(f64, [f64; N])> = Vec::new();
+            for (i, s) in stops.iter().enumerate() {
+                if let (Some(a), Some(b)) = (out.last(), stops.get(i + 1))
+                    && b.0 > a.0
+                {
+                    let u = (s.0 - a.0) / (b.0 - a.0);
+                    if (0..N).all(|k| (mix(a.1[k], b.1[k], u) - s.1[k]).abs() < 1e-4) {
+                        continue;
+                    }
+                }
+                out.push(*s);
+            }
+            if let [only] = out[..] {
+                out.push((1.0, only.1));
+            }
+            out
+        }
+        let mut stops = list.as_chunks::<5>().0.to_vec();
+        if stops.is_empty() {
+            return Self::default();
+        }
+        stops.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let colors = needed(stops.iter().map(|s| (s[0], [s[1], s[2], s[3]])).collect());
+        let alphas = needed(stops.iter().map(|s| (s[0], [s[4]])).collect());
+        GradientColors {
+            color_mids: vec![0.5; colors.len() - 1],
+            alpha_mids: vec![0.5; alphas.len() - 1],
+            colors,
+            alphas: alphas.into_iter().map(|(t, [a])| (t, a)).collect(),
+        }
+        .mirrored()
+    }
+
     /// Locations where the gradient is drawn exactly when it is straight
     /// between them: every stop, and inside a gap whose midpoint is not half
     /// way `curve` more on the blend curve.
@@ -249,6 +325,61 @@ impl GradientColors {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_layer_styles_list_has_every_stop_of_either_kind() {
+        let g = GradientColors {
+            colors: vec![
+                (0.0, [1.0, 0.0, 0.0]),
+                (0.4, [0.0, 1.0, 0.0]),
+                (1.0, [0.0, 0.0, 1.0]),
+            ],
+            alphas: vec![(0.0, 1.0), (0.7, 0.5), (1.0, 1.0)],
+            color_mids: vec![0.5; 2],
+            alpha_mids: vec![0.5; 2],
+        };
+        let list = g.to_style();
+        assert_eq!(list.len(), 4 * 5);
+        // From its end.
+        assert_eq!(list[..5], [0.0, 0.0, 0.0, 1.0, 1.0]);
+        assert_eq!(list[15..], [1.0, 1.0, 0.0, 0.0, 1.0]);
+        let back = GradientColors::from_style(&list);
+        let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-9, "{back:?}");
+        assert_eq!((back.colors.len(), back.alphas.len()), (3, 3));
+        for (a, b) in back.colors.iter().zip(&g.colors) {
+            near(a.0, b.0);
+            (0..3).for_each(|k| near(a.1[k], b.1[k]));
+        }
+        for (a, b) in back.alphas.iter().zip(&g.alphas) {
+            near(a.0, b.0);
+            near(a.1, b.1);
+        }
+        // A hard edge stays one.
+        let hard = GradientColors {
+            colors: vec![
+                (0.0, [1.0; 3]),
+                (0.5, [1.0; 3]),
+                (0.5, [0.0; 3]),
+                (1.0, [0.0; 3]),
+            ],
+            alphas: vec![(0.0, 1.0), (1.0, 1.0)],
+            color_mids: vec![0.5; 3],
+            alpha_mids: vec![0.5],
+        };
+        assert_eq!(
+            GradientColors::from_style(&hard.to_style()).colors,
+            hard.colors
+        );
+        // A midpoint: half way there.
+        let skewed = GradientColors {
+            colors: vec![(0.0, [0.0; 3]), (1.0, [1.0; 3])],
+            alphas: vec![(0.0, 1.0), (1.0, 1.0)],
+            color_mids: vec![0.25],
+            alpha_mids: vec![0.5],
+        };
+        let baked = GradientColors::from_style(&skewed.to_style());
+        assert!((baked.color_at(0.25)[0] - 0.5).abs() < 1e-3);
+    }
 
     #[test]
     fn old_lists_have_even_midpoints_and_new_ones_keep_them() {
