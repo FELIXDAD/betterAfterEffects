@@ -1,0 +1,32 @@
+name: tmp win memory
+on:
+  push:
+    branches: ['tmp/win-memory-*']
+permissions: { contents: read }
+env:
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: 1
+  CARGO_INCREMENTAL: 0
+  BAE_GPU_VALIDATION: '0'
+  CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER: python ${{ github.workspace }}/tools/ci/rerun_warp_crash.py
+jobs:
+  clippy:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: x86_64-pc-windows-msvc-build, save-if: false }
+      - run: cargo clippy --locked -p bae-platform -p bae-ui-motion --all-targets -- -D warnings
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: x86_64-pc-windows-msvc-build, save-if: false }
+      - run: cargo test --locked --no-fail-fast -p bae-platform -p bae-ui-motion --lib -- memory ram_budget the_cache_leaves default_cache_holds leaves_the_preview room warm budget
