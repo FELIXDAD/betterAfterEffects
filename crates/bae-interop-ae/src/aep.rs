@@ -34,11 +34,11 @@ use crate::Error;
 use crate::format::{Generator, Interchange, ReportItem, Source};
 
 mod write;
-pub(crate) use write::is_model;
 pub use write::{
     EffectDefs, NotWritable, Unwritable, encode, encode_edits, missing_ae_params, unwritable,
     with_ids, without_unwritable,
 };
+pub(crate) use write::{is_alembic, is_model};
 pub(crate) mod arbitrary_map;
 mod color;
 mod ffx;

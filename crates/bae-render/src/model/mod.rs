@@ -8,6 +8,7 @@
 //! Files load on a background thread ([`get`]); a viewer frame waits for
 //! nothing (it is incomplete until the model is there).
 
+pub mod abc;
 pub mod extrude;
 pub(crate) mod fbx;
 mod gltf;
@@ -45,6 +46,8 @@ pub struct Model {
     /// What its clips move (none: a still model). [`Self::parts`] show it as
     /// the file left it.
     pub motion: Option<motion::Motion>,
+    /// Its vertices are read from the file for every frame (Alembic).
+    pub film: Option<Arc<abc::Film>>,
     pub left_out: LeftOut,
 }
 
@@ -55,6 +58,8 @@ pub struct LeftOut {
     pub lights: usize,
     /// Curves and NURBS surfaces.
     pub curves: usize,
+    /// Clouds of points.
+    pub points: usize,
     /// The names of pictures that were not found or could not be read.
     pub pictures: Vec<String>,
 }
@@ -109,12 +114,25 @@ impl Model {
 }
 
 impl Model {
+    /// Its animations: names and lengths in seconds. The samples of an
+    /// Alembic file are one.
+    pub fn clips(&self) -> Vec<(String, f64)> {
+        let film = self
+            .film
+            .iter()
+            .map(|f| (abc::CLIP.to_owned(), f.seconds()));
+        let clips = self.motion.iter().flat_map(|m| &m.clips);
+        let clips = clips.map(|c| (c.name.clone(), f64::from(c.seconds)));
+        film.chain(clips).collect()
+    }
+
     /// Memory its triangles and textures take.
     pub fn byte_size(&self) -> u64 {
         let parts: usize = self.parts.iter().map(Part::byte_size).sum();
         let textures: usize = self.textures.iter().map(|t| t.rgba.len()).sum();
         let motion = self.motion.as_ref().map_or(0, motion::Motion::byte_size);
-        (parts + textures + motion) as u64
+        let film = self.film.as_ref().map_or(0, |f| f.byte_size());
+        (parts + textures + motion + film) as u64
     }
 
     /// The box around its triangles (model space): min and max corners.
@@ -152,12 +170,24 @@ impl Model {
             parts,
             materials,
             textures,
+            motion: motion.moves().then_some(motion),
+            ..Self::still(Vec::new(), Vec::new(), left_out)
+        }
+    }
+
+    /// A model that is only its parts.
+    fn still(parts: Vec<Part>, materials: Vec<Material>, left_out: LeftOut) -> Self {
+        Self {
+            parts,
+            materials,
+            textures: Vec::new(),
             bounds_cache: Default::default(),
             centre: [0.0; 3],
             size: 1.0,
             cameras: Vec::new(),
             lights: Vec::new(),
-            motion: motion.moves().then_some(motion),
+            motion: None,
+            film: None,
             left_out,
         }
     }
@@ -169,11 +199,17 @@ pub struct Shown {
     pub model: Arc<Model>,
     /// Where a clip has it; none: as the file left it.
     pub pose: Option<Arc<motion::Pose>>,
+    /// Its vertices at the moment, read from the file.
+    pub frame: Option<Arc<abc::Frame>>,
 }
 
 impl From<Arc<Model>> for Shown {
     fn from(model: Arc<Model>) -> Self {
-        Self { model, pose: None }
+        Self {
+            model,
+            pose: None,
+            frame: None,
+        }
     }
 }
 
@@ -195,15 +231,15 @@ impl Shown {
     /// The model in memory and the moment.
     pub fn key(&self) -> (usize, Option<u64>) {
         let model = Arc::as_ptr(&self.model) as usize;
-        (model, self.pose.as_ref().map(|p| p.key))
+        let pose = self.pose.as_ref().map(|p| p.key);
+        (model, pose.or(self.frame.as_ref().map(|f| f.key)))
     }
 
     /// The 8 corners of the box around it, in comp space by `matrix`.
     pub fn corners(&self, matrix: &glam::DMat4) -> [glam::DVec3; 8] {
-        let bounds = self
-            .pose
-            .as_ref()
-            .map_or_else(|| self.model.bounds(), |p| p.bounds);
+        let pose = self.pose.as_ref().map(|p| p.bounds);
+        let frame = self.frame.as_ref().map(|f| f.bounds);
+        let bounds = pose.or(frame).unwrap_or_else(|| self.model.bounds());
         corners(bounds, matrix)
     }
 }
@@ -409,8 +445,8 @@ pub struct Probe {
 
 /// Looks into the model file at `path`, which is about to be used: a changed
 /// one will be read again. `pictures`: see [`ModelFile::pictures`]. The error
-/// is the name of a codec BAE does not have.
-pub fn probe(path: &Path, pictures: Option<&Path>) -> Result<Probe, &'static str> {
+/// says why it cannot be read.
+pub fn probe(path: &Path, pictures: Option<&Path>) -> Result<Probe, String> {
     refresh(path);
     let ext = path
         .extension()
@@ -429,7 +465,7 @@ pub fn probe(path: &Path, pictures: Option<&Path>) -> Result<Probe, &'static str
             ..Probe::default()
         });
     }
-    if !matches!(ext.as_deref(), Some("glb" | "gltf" | "fbx")) {
+    if !matches!(ext.as_deref(), Some("glb" | "gltf" | "fbx" | "abc")) {
         return Ok(Probe::default());
     }
     // The whole file has to be read for it; it is drawn right after.
@@ -437,16 +473,15 @@ pub fn probe(path: &Path, pictures: Option<&Path>) -> Result<Probe, &'static str
         pictures: pictures.map(Path::to_owned),
         ..path.into()
     };
-    Ok(match get_file(&file, true) {
-        State::Ready(m) => Probe {
+    match get_file(&file, true) {
+        State::Ready(m) => Ok(Probe {
             anchor: at(m.centre.map(f64::from)),
-            clips: (m.motion.iter().flat_map(|m| &m.clips))
-                .map(|c| (c.name.clone(), f64::from(c.seconds)))
-                .collect(),
+            clips: m.clips(),
             left_out: m.left_out.clone(),
-        },
-        _ => Probe::default(),
-    })
+        }),
+        State::Failed(e) => Err(e),
+        State::Loading => Ok(Probe::default()),
+    }
 }
 
 /// Whether `path` names a model file this module reads.
@@ -456,7 +491,7 @@ pub fn is_model_file(path: &Path) -> bool {
             .and_then(|e| e.to_str())
             .map(str::to_ascii_lowercase)
             .as_deref(),
-        Some("glb" | "gltf" | "obj" | "fbx")
+        Some("glb" | "gltf" | "obj" | "fbx" | "abc")
     )
 }
 
@@ -477,6 +512,7 @@ pub fn load_with(path: &Path, pictures: Option<&Path>) -> Result<Model, String> 
         "glb" | "gltf" => gltf::load(path, pictures)?,
         "obj" => obj::load(path, pictures)?,
         "fbx" => fbx::load(path, pictures)?,
+        "abc" => abc::load(path)?,
         _ => return Err(format!("{}: not a 3D model", path.display())),
     };
     model.normalize();
@@ -522,11 +558,15 @@ impl Model {
                 *p = [0, 1, 2].map(|k| (p[k] - centre[k]) / size);
             }
         }
+        use glam::{Mat4, Vec3};
+        let to_model = Mat4::from_scale(Vec3::splat(1.0 / size))
+            * Mat4::from_translation(-Vec3::from(centre))
+            * Mat4::from_scale(Vec3::new(1.0, -1.0, -1.0));
         if let Some(motion) = &mut self.motion {
-            use glam::{Mat4, Vec3};
-            motion.to_model = Mat4::from_scale(Vec3::splat(1.0 / size))
-                * Mat4::from_translation(-Vec3::from(centre))
-                * Mat4::from_scale(Vec3::new(1.0, -1.0, -1.0));
+            motion.to_model = to_model;
+        }
+        if let Some(film) = self.film.as_mut().and_then(Arc::get_mut) {
+            film.to_model = to_model;
         }
     }
 }

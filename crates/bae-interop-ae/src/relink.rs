@@ -263,7 +263,9 @@ pub(crate) fn mark_vector_footage(t: &mut PrimTree) {
     }
     let kind = match string(t, ORIGINAL) {
         Some(file) if is_vector_file(&file) => "vector",
-        Some(file) if crate::aep::is_model(file_name(&file)) => "model",
+        Some(file) if crate::aep::is_model(file_name(&file)) || crate::aep::is_alembic(&file) => {
+            "model"
+        }
         _ => return,
     };
     let kind = AttrSpec::with_value(Value::Enum(kind.into()));

@@ -28,6 +28,15 @@ pub(super) fn moving(part: &Part) -> Vec<f32> {
     out
 }
 
+/// A buffer of [`moving`] numbers.
+pub(super) fn vertices(device: &wgpu::Device, moving: &[f32]) -> wgpu::Buffer {
+    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("bae-render.pose.vertices"),
+        contents: bytemuck::cast_slice(moving),
+        usage: wgpu::BufferUsages::VERTEX,
+    })
+}
+
 #[derive(Clone)]
 pub(super) struct PosePipelines {
     layout: wgpu::BindGroupLayout,
@@ -57,7 +66,7 @@ pub(super) struct GpuPose {
     pub used: u64,
 }
 
-fn storage(device: &wgpu::Device, label: &str, contents: &[u8]) -> wgpu::Buffer {
+pub(super) fn storage(device: &wgpu::Device, label: &str, contents: &[u8]) -> wgpu::Buffer {
     device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some(label),
         contents,
@@ -181,11 +190,7 @@ impl PosePipelines {
                 } else {
                     // More than the graphics card reads at once.
                     let part = body.bent(&pose.joints, &pose.shapes);
-                    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("bae-render.pose.vertices"),
-                        contents: bytemuck::cast_slice(&moving(&part)),
-                        usage: wgpu::BufferUsages::VERTEX,
-                    })
+                    vertices(device, &moving(&part))
                 }
             })
             .collect()
@@ -273,7 +278,7 @@ fn entry(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
 }
 
 /// The rows of a joint's matrix, and of what turns the normals with it.
-fn rows(joint: &Mat4) -> [[f32; 4]; 6] {
+pub(super) fn rows(joint: &Mat4) -> [[f32; 4]; 6] {
     let turn = crate::model::motion::turn(joint);
     let across = joint.transpose();
     let turn = turn.transpose();

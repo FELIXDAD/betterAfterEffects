@@ -13,6 +13,7 @@ use glam::{DMat4, DVec3};
 use rustc_hash::FxHashMap;
 
 use super::env::{self, EnvPipelines};
+use super::film::{FilmPipeline, GpuFilm};
 use super::pose::{self, GpuBody, GpuPose, MOVING_FLOATS, PosePipelines};
 use crate::camera::Projection;
 use crate::graph::{MeshModel, MeshNode, SkyNode};
@@ -103,6 +104,8 @@ struct GpuModel {
     materials: Vec<GpuMaterial>,
     /// What moves in it, uploaded with its first pose.
     bodies: Option<Vec<GpuBody>>,
+    /// Of an Alembic file, uploaded with its first frame.
+    film: Option<GpuFilm>,
 }
 
 /// What to draw a model with: its data, and its pose's place in
@@ -185,6 +188,7 @@ pub(crate) struct MeshPipelines {
     white: Option<wgpu::TextureView>,
     models: FxHashMap<usize, GpuModel>,
     pose: Option<PosePipelines>,
+    film: Option<FilmPipeline>,
     /// The poses of this frame and the last.
     poses: Vec<GpuPose>,
     attachments: Option<Attachments>,
@@ -221,6 +225,8 @@ pub(crate) enum Need {
     Shadows,
     /// Models a clip of their file moves.
     Poses,
+    /// Models whose vertices come from the file for every frame.
+    Films,
 }
 
 /// Whether `node` draws with [`Need::SeeThrough`]; `true` also where only a
@@ -693,6 +699,7 @@ impl MeshPipelines {
             white: None,
             models: FxHashMap::default(),
             pose: None,
+            film: None,
             poses: Vec::new(),
             attachments: None,
             env: EnvPipelines::new(device),
@@ -759,6 +766,12 @@ impl MeshPipelines {
                 let made = PosePipelines::new(device);
                 with(&mut |p| {
                     p.pose.get_or_insert_with(|| made.clone());
+                });
+            }
+            Need::Films => {
+                let made = FilmPipeline::new(device);
+                with(&mut |p| {
+                    p.film.get_or_insert_with(|| made.clone());
                 });
             }
             Need::Opaque(format) => {
@@ -1063,6 +1076,7 @@ impl MeshPipelines {
                 parts,
                 materials,
                 bodies: None,
+                film: None,
             },
         );
         key
@@ -1079,25 +1093,39 @@ impl MeshPipelines {
         model: &Shown,
     ) -> Drawn {
         let key = self.upload(device, queue, &model.model);
-        let (Some(motion), Some(pose)) = (&model.motion, &model.pose) else {
+        let Some(moment) = model.key().1 else {
             return (key, None);
         };
-        let wanted = (owner, key, pose.key);
+        let wanted = (owner, key, moment);
         let held = |p: &GpuPose| (p.owner, p.model, p.key) == wanted;
         if let Some(there) = self.poses.iter().position(held) {
             self.poses[there].used = self.frame;
             return (key, Some(there));
         }
-        let gpu = self.models.get_mut(&key).expect("uploaded above");
-        let bodies = &*(gpu.bodies).get_or_insert_with(|| GpuBody::of(device, motion));
-        let parts = self
-            .pose
-            .get_or_insert_with(|| PosePipelines::new(device))
-            .encode(device, encoder, motion, bodies, pose);
+        let parts = match (&model.motion, &model.pose, &model.frame) {
+            (Some(motion), Some(pose), _) => {
+                let gpu = self.models.get_mut(&key).expect("uploaded above");
+                let bodies = &*(gpu.bodies).get_or_insert_with(|| GpuBody::of(device, motion));
+                self.pose
+                    .get_or_insert_with(|| PosePipelines::new(device))
+                    .encode(device, encoder, motion, bodies, pose)
+            }
+            (_, _, Some(frame)) => {
+                let Some(film) = &model.film else {
+                    return (key, None);
+                };
+                let gpu = self.models.get_mut(&key).expect("uploaded above");
+                let own = gpu.film.get_or_insert_with(|| GpuFilm::of(device, film));
+                self.film
+                    .get_or_insert_with(|| FilmPipeline::new(device))
+                    .encode(device, encoder, &model.model, film, own, frame)
+            }
+            _ => return (key, None),
+        };
         self.poses.push(GpuPose {
             owner,
             model: key,
-            key: pose.key,
+            key: moment,
             parts,
             used: self.frame,
         });

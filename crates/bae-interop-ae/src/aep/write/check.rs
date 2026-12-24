@@ -63,6 +63,8 @@ pub enum Unwritable {
     /// Content under a layer of a kind this writer does not know (the
     /// group's name).
     LayerContent(String),
+    /// A 3D model AE cannot read (Alembic): it is there as missing footage.
+    ModelFile,
 }
 
 impl std::fmt::Display for NotWritable {
@@ -82,6 +84,7 @@ impl std::fmt::Display for NotWritable {
             Unwritable::BlendIf => "the Blend If ranges of its layer styles".to_owned(),
             Unwritable::StyleParameter(s) => format!("a parameter of its {s} layer style"),
             Unwritable::LayerContent(g) => format!("its content of kind {g}"),
+            Unwritable::ModelFile => "an Alembic model, which AE cannot read".to_owned(),
         };
         write!(f, "{}: {what}", self.place)
     }
@@ -264,6 +267,9 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &Definition
                 let name = string(t, "working_space").unwrap_or_default();
                 push(&here, Unwritable::WorkingSpace(name.to_owned()));
             }
+        }
+        "Asset" if string(t, "file:original").is_some_and(super::is_alembic) => {
+            push(name(t), Unwritable::ModelFile);
         }
         "Layer" => {
             let kind = string(t, "kind").unwrap_or("solid");

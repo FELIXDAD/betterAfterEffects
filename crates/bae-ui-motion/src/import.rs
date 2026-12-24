@@ -180,8 +180,9 @@ fn probe_file(
         }
         let found = match bae_render::model::probe(path, defaults.model_pictures.as_deref()) {
             Ok(found) => found,
-            Err(codec) => {
-                out.failed.push(format!("{} — {codec}", file_name(path)));
+            Err(why) => {
+                let why = tr(&why).to_owned();
+                out.failed.push(format!("{} — {why}", file_name(path)));
                 return;
             }
         };

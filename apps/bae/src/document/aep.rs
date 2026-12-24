@@ -606,6 +606,10 @@ fn unwritable_text(what: &aep::Unwritable) -> String {
             tr("a parameter of the layer style “{style}”").replace("{style}", &style_name(s))
         }
         Unwritable::LayerContent(g) => tr("content of kind {kind}").replace("{kind}", g),
+        Unwritable::ModelFile => {
+            tr("an Alembic model (After Effects cannot read it and shows missing footage)")
+                .to_owned()
+        }
     }
 }
 

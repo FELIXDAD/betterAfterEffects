@@ -2,7 +2,7 @@
 //! its clip costs, against the same model standing still.
 //!
 //! `cargo bench -p bae-render --bench models`. Without `BAE_BENCH_MODEL` (a
-//! glTF, GLB or FBX file) it makes one: a cloth of half a million faces pulled
+//! glTF, GLB, FBX or Alembic file) it makes one: a cloth of half a million faces pulled
 //! by 40 bones, 4 to a vertex. `BAE_BENCH_FRAMES` (default 120).
 
 use std::path::{Path, PathBuf};
@@ -138,7 +138,7 @@ fn main() {
         }
     };
     println!("{}", gpu.summary());
-    let clip = (loaded.motion.as_ref()).map(|m| (m.clips[0].name.clone(), m.clips[0].seconds));
+    let clip = loaded.clips().into_iter().next();
     let mut renderer = Renderer::with_config(
         gpu,
         RendererConfig {
@@ -198,7 +198,7 @@ fn main() {
         run("its clip, turning", &|f| {
             let playing = Playing {
                 clip: clip.clone(),
-                seconds: f64::from(seconds) * f as f64 / frames as f64,
+                seconds: seconds * f as f64 / frames as f64,
                 repeats: true,
             };
             scene(turned(f), Some(playing))

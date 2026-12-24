@@ -41,6 +41,7 @@ pub(crate) mod dof;
 #[cfg(test)]
 mod dof_tests;
 pub(crate) mod env;
+mod film;
 mod masks;
 pub(crate) mod mesh;
 mod mips;

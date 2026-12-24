@@ -210,6 +210,7 @@ pub fn mesh(m: &MeshState) -> Option<Model> {
         cameras: Vec::new(),
         lights: Vec::new(),
         motion: None,
+        film: None,
         left_out: Default::default(),
     })
 }

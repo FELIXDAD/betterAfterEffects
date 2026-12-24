@@ -47,6 +47,7 @@ pub fn extrude(outlines: &Outlines, depth: f64, bevel: Option<Bevel>) -> Option<
         cameras: Vec::new(),
         lights: Vec::new(),
         motion: None,
+        film: None,
         left_out: Default::default(),
     })
 }

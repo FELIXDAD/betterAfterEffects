@@ -177,6 +177,7 @@ pub(super) fn load(path: &Path, pictures: Option<&Path>) -> Result<Model, String
         cameras: Vec::new(),
         lights: Vec::new(),
         motion: None,
+        film: None,
         left_out,
     })
 }

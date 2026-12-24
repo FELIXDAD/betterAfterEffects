@@ -584,6 +584,7 @@ enum Part {
     ModelsSeeThrough(wgpu::TextureFormat),
     ModelShadows,
     ModelPoses,
+    ModelFilms,
     /// Lit layers' shadow maps.
     ShadowMap,
     /// Images drawn at less than half their size.
@@ -620,6 +621,9 @@ impl Part {
                     }
                     if m.models.iter().any(|m| m.model.pose.is_some()) {
                         f(Part::ModelPoses);
+                    }
+                    if m.models.iter().any(|m| m.model.frame.is_some()) {
+                        f(Part::ModelFilms);
                     }
                 }
                 NodeKind::ShadowMap(m) => {
@@ -974,6 +978,9 @@ impl Shared {
             }
             Part::ModelPoses => {
                 mesh::MeshPipelines::compile(&self.mesh, device, mesh::Need::Poses);
+            }
+            Part::ModelFilms => {
+                mesh::MeshPipelines::compile(&self.mesh, device, mesh::Need::Films);
             }
         }
         tracing::debug!(

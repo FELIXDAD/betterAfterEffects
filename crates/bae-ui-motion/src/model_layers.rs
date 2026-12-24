@@ -12,6 +12,10 @@ pub(crate) const CLIP: &str = "model:clip";
 pub(crate) const FIND_PICTURES: &str = "Find Missing Pictures...";
 
 pub(crate) const ZH: &[(&str, &str)] = &[
+    (
+        model::abc::OLD,
+        "这是旧格式（HDF5）的 Alembic，BAE 读不了。请在导出它的软件里重新导出，格式选 Ogawa。",
+    ),
     (FIND_PICTURES, "查找缺失的贴图..."),
     ("Animation Options", "动画选项"),
     ("Animation Name", "名称"),
@@ -60,9 +64,7 @@ pub(crate) fn clips(stage: &Stage, layer: &PrimPath) -> Option<Vec<String>> {
         None => {
             let file = crate::import::footage_file(stage, &source)?;
             match model::get_file(&model::ModelFile::of(&item, file), false) {
-                model::State::Ready(m) => (m.motion.iter().flat_map(|m| &m.clips))
-                    .map(|c| c.name.clone())
-                    .collect(),
+                model::State::Ready(m) => m.clips().into_iter().map(|(name, _)| name).collect(),
                 _ => Vec::new(),
             }
         }
@@ -90,6 +92,7 @@ pub(crate) fn notice(name: &str, left: &model::LeftOut) -> Option<String> {
         (left.cameras, "{n} camera(s)"),
         (left.lights, "{n} light(s)"),
         (left.curves, "{n} curve(s) or NURBS surface(s)"),
+        (left.points, "{n} point cloud(s)"),
     ] {
         if count > 0 {
             parts.push(tr(what).replace("{n}", &count.to_string()));

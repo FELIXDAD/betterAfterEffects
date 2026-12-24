@@ -41,6 +41,7 @@ pub(super) fn load(path: &Path, pictures: Option<&Path>) -> Result<Model, String
             + scene.nurbs_surfaces.len()
             + scene.nurbs_trim_surfaces.len(),
         pictures: reader.missing,
+        ..LeftOut::default()
     };
     let textures = reader.textures;
     Ok(Model::moving(motion, materials, textures, left_out))

@@ -808,13 +808,17 @@ impl Playing {
         motion: &crate::model::motion::Motion,
     ) -> Option<crate::model::motion::Pose> {
         let index = motion.clip(&self.clip)?;
-        let long = f64::from(motion.clips[index].seconds);
-        let at = if self.repeats && long > 0.0 {
+        let at = self.within(f64::from(motion.clips[index].seconds));
+        Some(motion.pose(Some(index), at as f32))
+    }
+
+    /// The time in an animation of `long` seconds.
+    pub fn within(&self, long: f64) -> f64 {
+        if self.repeats && long > 0.0 {
             self.seconds.rem_euclid(long)
         } else {
             self.seconds.clamp(0.0, long)
-        };
-        Some(motion.pose(Some(index), at as f32))
+        }
     }
 
     fn bits(&self) -> (&str, u64, bool) {

@@ -654,6 +654,10 @@ const ZH: &[(&str, &str)] = &[
     ("the working space {name}", "工作空间“{name}”"),
     ("content of kind {kind}", "{kind} 类型的内容"),
     (
+        "an Alembic model (After Effects cannot read it and shows missing footage)",
+        "Alembic 模型（AE 读不了，会显示成缺失的素材）",
+    ),
+    (
         "layer styles read from an AE project (BAE does not take them over yet)",
         "从 AE 项目读进来的图层样式（BAE 还不能转成自己的）",
     ),

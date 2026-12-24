@@ -1547,6 +1547,11 @@ pub(crate) fn is_model(file: &str) -> bool {
     Importer::of(&ext).is_some_and(|i| i.code == *b"LDOM")
 }
 
+/// Whether `file` is an Alembic model: BAE reads them, AE does not.
+pub(crate) fn is_alembic(file: &str) -> bool {
+    extension(split_path(file).1).is_some_and(|e| e.eq_ignore_ascii_case("abc"))
+}
+
 /// Whether AE takes a file named `file` for premultiplied at first.
 pub(super) fn premultiplied(file: &str) -> bool {
     let ext = extension(file).unwrap_or("").to_ascii_lowercase();

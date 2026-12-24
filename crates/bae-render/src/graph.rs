@@ -3345,13 +3345,34 @@ impl Builder<'_, '_> {
                 return Ok(None);
             }
         };
-        let matrix = model_matrix(layer, &mesh);
-        let pose = mesh.motion.as_ref().zip(model.playing.as_ref());
-        let pose = pose.and_then(|(motion, playing)| playing.pose(motion));
-        let shown = crate::model::Shown {
-            pose: pose.map(Arc::new),
-            model: mesh,
+        let shown = if let Some(film) = &mesh.film {
+            let playing = model.playing.as_ref();
+            let seconds = playing.map_or(0.0, |p| p.within(film.seconds()));
+            use crate::model::abc::Showing;
+            match film.at(seconds, !crate::is_interactive_thread()) {
+                Some(Ok(Showing::Frame(frame))) => crate::model::Shown {
+                    frame: Some(frame),
+                    ..mesh.into()
+                },
+                Some(Ok(Showing::Model(other))) => other.into(),
+                Some(Err(e)) => {
+                    self.warn(format!("{}: {e}", layer.path));
+                    return Ok(None);
+                }
+                None => {
+                    self.incomplete = true;
+                    return Ok(None);
+                }
+            }
+        } else {
+            let pose = mesh.motion.as_ref().zip(model.playing.as_ref());
+            let pose = pose.and_then(|(motion, playing)| playing.pose(motion));
+            crate::model::Shown {
+                pose: pose.map(Arc::new),
+                ..mesh.into()
+            }
         };
+        let matrix = model_matrix(layer, &shown);
         self.plan_mesh(
             comp,
             index,
