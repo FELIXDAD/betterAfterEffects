@@ -323,12 +323,16 @@ impl Evaluate {
     /// Has the pictures of the next second made ready ([`Demand::soon`]): a shot that
     /// begins with many held playback up until they were all decoded. Each of those
     /// times is looked at once, by whichever lane comes to it first.
-    fn look_ahead(&mut self, stage: &Stage, soon: &[Time], shared: &Shared) {
+    fn look_ahead(&mut self, stage: &Stage, now: Time, soon: &[Time], shared: &Shared) {
         for &time in soon {
             let version = (self.scene.key.revision, comp_id(&self.scene.key.path));
             let first = shared.looked.lock().unwrap().first(version, time);
             if first && let Ok((_, comp, _)) = self.evaluate(stage, time) {
-                self.engine.renderer.footage_ahead(&comp);
+                let [x, y] = self.scene.key.resolution;
+                let resolution = bae_render::Resolution::Custom(x.min(y));
+                // (Backwards, or once around.)
+                let within = (time > now).then(|| time - now);
+                (self.engine.renderer).footage_ahead(&comp, resolution, within);
             }
         }
     }
@@ -683,7 +687,7 @@ fn run_lane(
                         started.elapsed().as_secs_f64() * 1e3
                     );
                     let _ = result.send(planned);
-                    local.look_ahead(&stage, &soon, shared);
+                    local.look_ahead(&stage, time, &soon, shared);
                 }
                 Ok(None) => {}
                 Err(error) => failed(shared, epoch, &scene, time, &error),

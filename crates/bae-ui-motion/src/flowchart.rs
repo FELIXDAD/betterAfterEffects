@@ -547,7 +547,7 @@ impl Panel for FlowchartPanel {
             }
         }
         // The commands of layers have none here (AE).
-        crate::item_keys::is_of_layers(&action.id) || crate::actions::handle(action, cx, &session)
+        crate::item_keys::refuse(cx, &action.id) || crate::actions::handle(action, cx, &session)
     }
 
     fn menu(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {

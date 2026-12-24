@@ -146,6 +146,13 @@ impl AttrMap {
         self.0.binary_search_by(|(n, _)| n.as_str().cmp(name))
     }
 
+    /// Of attributes in the order of their names, each once.
+    pub(crate) fn of_sorted(mut attrs: Vec<(AttrName, AttrSpec)>) -> Self {
+        debug_assert!(attrs.is_sorted_by(|a, b| a.0 < b.0));
+        attrs.shrink_to_fit();
+        Self(attrs)
+    }
+
     pub fn len(&self) -> usize {
         self.0.len()
     }

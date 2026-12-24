@@ -2,6 +2,7 @@
 //! prims of the types a project itself is made of, and the AE ids. When
 //! somebody pastes a thousand layers they come in over dozens of steps, and
 //! each of them looked at all the others several times.
+use std::borrow::Borrow;
 use std::collections::BTreeSet;
 use std::sync::{Arc, MutexGuard, PoisonError};
 
@@ -16,23 +17,37 @@ use crate::value::Value;
 /// The types [`Stage::prims_of`] keeps: few prims in a project of many layers.
 const TYPES: [PrimType; 3] = [PrimType::PROJECT, PrimType::COMP, PrimType::ASSET];
 
+/// What was found of a stage.
 #[derive(Default)]
 pub(crate) struct Kept {
-    /// The `structure` of the stage it is of.
+    /// The `settled` of the stage it is of.
     at: u64,
+    /// How many changes of the step under way (`Stage::step`) it has in it.
+    ahead: usize,
     prims: Option<Prims>,
     ids: Option<Ids>,
 }
 
 impl Stage {
+    /// What is kept, of the stage as it is now, also in the middle of a step: it
+    /// follows what changed.
     fn kept(&self) -> MutexGuard<'_, Kept> {
         let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
-        if kept.at != self.structure {
-            *kept = Kept {
-                at: self.structure,
-                ..Kept::default()
-            };
+        let newer = self
+            .step
+            .get(kept.ahead..)
+            .filter(|_| kept.at == self.settled);
+        match newer {
+            Some([]) => {}
+            Some(newer) if !self.may_refer() => kept.follow(self, newer),
+            // (What a prim refers to shows under it, too: from the start then.)
+            _ => *kept = Kept::default(),
         }
+        #[cfg(test)]
+        if self.looks_anew {
+            *kept = Kept::default();
+        }
+        (kept.at, kept.ahead) = (self.settled, self.step.len());
         kept
     }
 
@@ -55,55 +70,91 @@ impl Stage {
     /// the ids after the largest, in that order: the same on every
     /// machine, with no edit.
     pub fn ae_ids(&self) -> AeIds {
+        self.ask_ids(|ids| ids.shown.clone())
+    }
+
+    pub(crate) fn ask_ids<R>(&self, ask: impl FnOnce(&Ids) -> R) -> R {
         let mut kept = self.kept();
-        let ids = kept.ids.get_or_insert_with(|| Ids::find(self));
-        ids.shown.clone()
+        ask(kept.ids.get_or_insert_with(|| Ids::find(self)))
     }
 
-    /// [`Stage::ae_ids`] in the middle of a step, when what is there changes
-    /// with every edit.
-    pub(crate) fn resolve_ae_ids(&self) -> AeIds {
-        Ids::find(self).shown
+    /// The step under way changed `changes`.
+    pub(crate) fn note_change(&mut self, changes: &[Change]) {
+        self.step.extend(of_numbers(changes).into_iter().cloned());
     }
 
-    /// [`Stage::ae_ids`] as they were before the step under way, where they are kept.
-    pub(crate) fn settled_ae_ids(&self) -> Option<AeIds> {
-        let kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
-        let ids = kept.ids.as_ref().filter(|_| kept.at == self.settled);
-        ids.map(|ids| ids.shown.clone())
-    }
-
-    /// The step that changed `changes` is done: what is kept now is of the
-    /// stage as it is.
+    /// The step that changed `changes`, or took them back, is done.
     pub(crate) fn keep_up(&mut self, changes: &[Change]) {
-        self.structure += 1;
-        let settled = std::mem::replace(&mut self.settled, self.structure);
+        self.step.clear();
+        self.settled += 1;
         let kept = self.kept.get_mut().unwrap_or_else(PoisonError::into_inner);
         let mut kept = std::mem::take(kept);
-        // What a prim refers to shows under it, too: from the start then.
-        if kept.at != settled || self.may_refer() {
+        if kept.at + 1 != self.settled || self.may_refer() {
             return;
         }
-        let made = changes.iter().filter_map(|c| match c {
-            Change::PrimCreated { path } => Some(path.as_str()),
-            _ => None,
-        });
-        let made: FxHashSet<&str> = made.collect();
-        // (Looked at with the prim it is in.)
-        let with_its_parent = |c: &Change| {
-            matches!(c, Change::PrimCreated { path }
-                if path.self_and_ancestors().nth(1).is_some_and(|p| made.contains(p)))
-        };
-        let changes: Vec<&Change> = (changes.iter())
-            .filter(|c| changes_numbers(c) && !with_its_parent(c))
-            .collect();
-        kept.prims = kept.prims.filter(|prims| prims.hold(self, &changes));
-        if let Some(ids) = &mut kept.ids {
-            ids.follow(self, &changes);
-        }
-        kept.at = self.structure;
+        // (With what it has of them already it is the same again.)
+        kept.follow(self, &of_numbers(changes));
+        (kept.at, kept.ahead) = (self.settled, 0);
         self.kept = kept.into();
     }
+
+    /// The prims with a number at or below `tops`, none of which is in another, in
+    /// [`Stage::traverse`]'s order.
+    pub(crate) fn numbered_under(&self, tops: &[&PrimPath]) -> Vec<PrimPath> {
+        let mut out = Vec::new();
+        self.numbered_below(&PrimPath::root(), tops, &mut out);
+        out
+    }
+
+    /// [`Self::numbered_under`] for `tops` that are all below `parent`.
+    fn numbered_below(&self, parent: &PrimPath, tops: &[&PrimPath], out: &mut Vec<PrimPath>) {
+        let mut within: FxHashMap<PrimPath, Vec<&PrimPath>> = FxHashMap::default();
+        for top in tops {
+            if let Some(child) = top.child_of_holding(parent) {
+                within.entry(child).or_default().push(top);
+            }
+        }
+        // Which comes first is asked only where they part.
+        let children = match within.len() {
+            0 | 1 => within.keys().cloned().collect(),
+            _ => self.children(parent),
+        };
+        for child in children {
+            match within.get(&child).map(Vec::as_slice) {
+                Some([top]) => out.extend(self.numbered_in(top)),
+                Some(tops) => self.numbered_below(&child, tops, out),
+                None => {}
+            }
+        }
+    }
+}
+
+impl Kept {
+    fn follow<C: Borrow<Change>>(&mut self, stage: &Stage, changes: &[C]) {
+        if let Some(prims) = &mut self.prims {
+            prims.follow(stage, changes);
+        }
+        if let Some(ids) = &mut self.ids {
+            ids.follow(stage, changes);
+        }
+    }
+}
+
+/// Those of `changes` that may change what is kept.
+fn of_numbers(changes: &[Change]) -> Vec<&Change> {
+    let made = changes.iter().filter_map(|c| match c {
+        Change::PrimCreated { path } => Some(path.as_str()),
+        _ => None,
+    });
+    let made: FxHashSet<&str> = made.collect();
+    // (Looked at with the prim it is in.)
+    let with_its_parent = |c: &Change| {
+        matches!(c, Change::PrimCreated { path }
+            if path.self_and_ancestors().nth(1).is_some_and(|p| made.contains(p)))
+    };
+    (changes.iter())
+        .filter(|c| changes_numbers(c) && !with_its_parent(c))
+        .collect()
 }
 
 struct Prims {
@@ -115,44 +166,71 @@ struct Prims {
 
 impl Prims {
     fn find(stage: &Stage) -> Self {
-        let mut of = TYPES.map(|_| Vec::new());
-        let mut within = FxHashSet::default();
-        for path in stage.traverse() {
-            let is = stage.type_of(&path);
-            let Some(i) = TYPES.iter().position(|t| Some(t) == is) else {
-                continue;
-            };
-            for above in std::iter::once(path.clone()).chain(path.ancestors()) {
-                if !within.insert(above) {
-                    break;
-                }
-            }
-            of[i].push(path);
+        let mut prims = Self {
+            of: TYPES.map(|_| Arc::default()),
+            within: FxHashSet::default(),
+        };
+        if prims.add(stage, &PrimPath::root()) {
+            prims.list(stage);
         }
-        Self {
-            of: of.map(Into::into),
-            within,
-        }
+        prims
     }
 
-    /// Whether they are the same after `changes`: none of them was where
-    /// something changed, and none is there now.
-    fn hold(&self, stage: &Stage, changes: &[&Change]) -> bool {
-        changes.iter().all(|change| {
-            if matches!(change, Change::AttrChanged { .. }) {
-                return true;
-            }
+    fn follow<C: Borrow<Change>>(&mut self, stage: &Stage, changes: &[C]) {
+        let mut others = false;
+        for change in changes.iter().map(Borrow::borrow) {
             let was = match change {
+                Change::AttrChanged { .. } => continue,
                 Change::PrimMoved { from, .. } => from,
                 _ => change.path(),
             };
-            !self.within.contains(was)
-                && !self.within.contains(change.path())
-                && stage.subtree(change.path()).iter().all(|p| {
-                    let is = stage.type_of(p);
-                    !TYPES.iter().any(|t| Some(t) == is)
-                })
-        })
+            if self.within.contains(was) {
+                others = true;
+                self.within.retain(|p| !was.is_prefix_of(p));
+            }
+            others |= self.add(stage, change.path());
+        }
+        if others {
+            self.list(stage);
+        }
+    }
+
+    /// Whether there are any at or below `path`.
+    fn add(&mut self, stage: &Stage, path: &PrimPath) -> bool {
+        let mut any = false;
+        for path in stage.subtree(path) {
+            let is = stage.type_of(&path);
+            if !TYPES.iter().any(|t| Some(t) == is) {
+                continue;
+            }
+            any = true;
+            for above in std::iter::once(path.clone()).chain(path.ancestors()) {
+                if !self.within.insert(above) {
+                    break;
+                }
+            }
+        }
+        any
+    }
+
+    /// Lists them again, without a look at what holds none. A list that is the
+    /// same stays the one it was.
+    fn list(&mut self, stage: &Stage) {
+        let mut of = TYPES.map(|_| Vec::new());
+        let mut next = vec![PrimPath::root()];
+        while let Some(path) = next.pop() {
+            let children = stage.children(&path).into_iter().rev();
+            next.extend(children.filter(|c| self.within.contains(c)));
+            let is = stage.type_of(&path);
+            if let Some(i) = TYPES.iter().position(|t| Some(t) == is) {
+                of[i].push(path);
+            }
+        }
+        for (list, now) in self.of.iter_mut().zip(of) {
+            if **list != *now {
+                *list = now.into();
+            }
+        }
     }
 }
 
@@ -161,7 +239,7 @@ impl Prims {
 type Stored = (i64, (i32, u64), PrimPath);
 
 #[derive(Default)]
-struct Ids {
+pub(crate) struct Ids {
     by_id: BTreeSet<Stored>,
     by_path: FxHashMap<PrimPath, (i64, (i32, u64))>,
     /// Ids more than one prim has.
@@ -181,25 +259,55 @@ impl Ids {
         ids
     }
 
-    fn follow(&mut self, stage: &Stage, changes: &[&Change]) {
+    /// The largest there is.
+    pub(crate) fn last(&self) -> i64 {
+        self.by_id.last().map_or(0, |s| s.0) + self.again.len() as i64
+    }
+
+    /// The largest there was without `new`.
+    pub(crate) fn last_without(&self, new: &FxHashSet<&PrimPath>) -> i64 {
+        let old = |s: &Stored| !new.contains(&s.2);
+        let last = self.by_id.iter().rev().find(|s| old(s)).map_or(0, |s| s.0);
+        let again = self.again.iter().filter(|p| {
+            let mut before = self.with(self.by_path[*p].0).take_while(|s| s.2 != **p);
+            !new.contains(*p) && before.any(old)
+        });
+        last + again.count() as i64
+    }
+
+    /// Whether another prim than `new` has the id `id`.
+    pub(crate) fn others_have(&self, id: i64, new: &FxHashSet<&PrimPath>) -> bool {
+        self.with(id).any(|s| !new.contains(&s.2))
+    }
+
+    fn follow<C: Borrow<Change>>(&mut self, stage: &Stage, changes: &[C]) {
+        let changes = || changes.iter().map(Borrow::borrow);
         // Everything at and below these was, or may have been, something else.
-        let mut gone: FxHashSet<&str> = FxHashSet::default();
-        for change in changes {
+        let mut gone: Vec<&PrimPath> = Vec::new();
+        for change in changes() {
             match change {
                 Change::PrimCreated { .. } | Change::AttrChanged { .. } => {}
-                Change::PrimMoved { from, to } => gone.extend([from.as_str(), to.as_str()]),
-                other => _ = gone.insert(other.path().as_str()),
+                Change::PrimMoved { from, to } => gone.extend([from, to]),
+                other => gone.push(other.path()),
             }
         }
         if !gone.is_empty() {
-            let root = gone.contains(PrimPath::root().as_str());
-            let is_gone = |p: &&PrimPath| root || p.self_and_ancestors().any(|a| gone.contains(a));
+            // (Many are looked up, few are compared: that costs less than a path's ancestors.)
+            let many: FxHashSet<&str> = match gone.len() {
+                0..=8 => FxHashSet::default(),
+                _ => gone.iter().map(|p| p.as_str()).collect(),
+            };
+            let root = gone.iter().any(|p| p.is_root());
+            let is_gone = |p: &&PrimPath| match many.is_empty() {
+                true => gone.iter().any(|g| g.is_prefix_of(p)),
+                false => root || p.self_and_ancestors().any(|a| many.contains(a)),
+            };
             let paths: Vec<PrimPath> = self.by_path.keys().filter(is_gone).cloned().collect();
             for path in paths {
                 self.remove(&path);
             }
         }
-        for change in changes {
+        for change in changes() {
             match change {
                 Change::AttrChanged { path, .. } => {
                     self.remove(path);
@@ -339,6 +447,9 @@ mod tests {
         stage
     }
 
+    /// Kinds of [`step`]; the last two are undo and redo.
+    const STEPS: usize = 18;
+
     /// A random step of `author`; it may well be refused.
     fn step(stage: &mut Stage, author: &AuthorId, dice: &mut Dice, made: &mut usize) {
         let all = stage.traverse();
@@ -350,7 +461,7 @@ mod tests {
         let mut ops = Vec::new();
         *made += 1;
         let n = *made;
-        match dice.below(16) {
+        match dice.below(STEPS) {
             0..=4 => {
                 let Some(comp) = dice.of(&comps) else { return };
                 for i in 0..=dice.below(4) {
@@ -413,7 +524,42 @@ mod tests {
                     specifier: [Specifier::Over, Specifier::Def][dice.below(2)],
                 });
             }
-            14 => return drop(stage.undo(author)),
+            // A copy with the ids of what it is of, layer or comp.
+            14 => {
+                let Some(any) = dice.of(&[&comps[..], &layers[..]].concat()).cloned() else {
+                    return;
+                };
+                let Some(mut tree) = stage.sublayers().find_map(|s| s.subtree(&any)) else {
+                    return;
+                };
+                tree.name = format!("copy{n}");
+                let path = any.parent().unwrap().child(&tree.name).unwrap();
+                let index = Some(dice.below(3));
+                ops.push(Op::RestorePrim { path, tree, index });
+            }
+            // Some of everything at once.
+            15 => {
+                for (i, comp) in comps.iter().enumerate().rev() {
+                    ops.push(create(&format!("{comp}/layers/m{n}_{i}"), &PrimType::LAYER));
+                }
+                ops.push(create(&format!("/assets/m{n}"), &PrimType::ASSET));
+                if let Some(l) = dice.of(&layers) {
+                    ops.insert(0, Op::DeletePrim { path: l.clone() });
+                    ops.push(create(l.as_str(), &PrimType::LAYER));
+                }
+                if let Some(comp) = dice.of(&comps) {
+                    ops.push(Op::MovePrim {
+                        from: comp.clone(),
+                        to: p(&format!("/comps/m{n}")),
+                        index: Some(0),
+                    });
+                    ops.push(create(
+                        &format!("/comps/m{n}/layers/last"),
+                        &PrimType::LAYER,
+                    ));
+                }
+            }
+            16 => return drop(stage.undo(author)),
             _ => return drop(stage.redo(author)),
         }
         let fails = dice.below(12) == 0;
@@ -468,6 +614,36 @@ mod tests {
         }
     }
 
+    /// `stage` opened from a file.
+    fn again(stage: &Stage) -> Stage {
+        let copy = |id: &SublayerId| {
+            let bytes = stage.sublayer(id).unwrap().export_snapshot().unwrap();
+            Sublayer::from_snapshot(id.clone(), &bytes).unwrap()
+        };
+        let mut again = Stage::from_sublayers(stage.stack.iter().map(copy).collect()).unwrap();
+        again.set_edit_target(stage.edit_target()).unwrap();
+        again
+    }
+
+    /// A step, and the same one with a look at the whole project for each number: the same ids.
+    fn same_step(stage: &mut Stage, author: &AuthorId, dice: &mut Dice, made: &mut usize) {
+        let mut fresh = again(stage);
+        fresh.looks_anew = true;
+        let (mut dice_again, mut made_again) = (Dice(dice.0), *made);
+        let undoes = Dice(dice.0).below(STEPS) >= STEPS - 2;
+        step(stage, author, dice, made);
+        if undoes {
+            return;
+        }
+        step(&mut fresh, author, &mut dice_again, &mut made_again);
+        let ids = |s: &Stage| -> Vec<_> {
+            let id = |p: &PrimPath| s.prim(p)?.value(AE_ID).cloned();
+            let all = s.traverse().into_iter();
+            all.map(|p| (id(&p), p)).collect()
+        };
+        assert_eq!(ids(stage), ids(&fresh));
+    }
+
     fn send(from: &Stage, to: &mut Stage, id: &SublayerId) {
         let has = to.sublayer(id).unwrap().version();
         let update = from.sublayer(id).unwrap().export_updates(&has).unwrap();
@@ -484,12 +660,7 @@ mod tests {
             let mut dice = Dice(seed * 7919 + 1);
             let mut a = project();
             a.create_sublayer(over.clone(), 0).unwrap();
-            let copy = |id: &SublayerId, a: &Stage| {
-                let bytes = a.sublayer(id).unwrap().export_snapshot().unwrap();
-                Sublayer::from_snapshot(id.clone(), &bytes).unwrap()
-            };
-            let layers = vec![copy(&over, &a), copy(&root, &a)];
-            let mut b = Stage::from_sublayers(layers).unwrap();
+            let mut b = again(&a);
             let me = AuthorId::new("user:a").unwrap();
             let other = AuthorId::new("user:bob").unwrap();
             let mut made = 0;
@@ -499,23 +670,12 @@ mod tests {
                     .unwrap();
                 match dice.below(5) {
                     0 | 1 => {
-                        // The same step where nothing is known from before gives the same ids.
-                        let target = a.edit_target().clone();
-                        let mut fresh =
-                            Stage::from_sublayers(vec![copy(&over, &a), copy(&root, &a)]).unwrap();
-                        fresh.set_edit_target(&target).unwrap();
-                        let (mut again, mut made_again) = (Dice(dice.0), made);
-                        let undoes = Dice(dice.0).below(16) >= 14;
-                        step(&mut a, &me, &mut dice, &mut made);
-                        if !undoes {
-                            step(&mut fresh, &me, &mut again, &mut made_again);
-                            let ids = |s: &Stage| -> Vec<_> {
-                                let id = |p: &PrimPath| s.prim(p)?.value(AE_ID).cloned();
-                                let all = s.traverse().into_iter();
-                                all.map(|p| (id(&p), p)).collect()
-                            };
-                            assert_eq!(ids(&a), ids(&fresh));
+                        if dice.below(3) == 0 {
+                            // The first step after a project was opened.
+                            a.kept = Kept::default().into();
+                            a.settled += 1;
                         }
+                        same_step(&mut a, &me, &mut dice, &mut made);
                     }
                     2 | 3 => step(&mut b, &other, &mut dice, &mut made),
                     _ => {
@@ -542,8 +702,10 @@ mod tests {
             });
             if refers.is_ok() {
                 assert!(a.may_refer());
-                check(&a);
-                step(&mut a, &me, &mut dice, &mut made);
+                for _ in 0..3 {
+                    check(&a);
+                    same_step(&mut a, &me, &mut dice, &mut made);
+                }
                 check(&a);
             }
         }

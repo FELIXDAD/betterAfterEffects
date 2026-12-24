@@ -12,8 +12,12 @@
 //! BAE does this in the command that renames (`attr.set` on `name`), so the
 //! rename and the expressions it fixes are one undo step.
 
+use std::collections::BTreeSet;
+
 use bae_model::commands::{RenameFollower, set_rename_follower};
-use bae_model::{CommandError, Expression, Op, PrimPath, Stage, Time, Transaction};
+use bae_model::{
+    Change, CommandError, Expression, Op, PrimPath, PrimView, Stage, Time, Transaction,
+};
 
 use crate::Evaluator;
 
@@ -72,8 +76,13 @@ pub fn fix_expressions(tx: &mut Transaction<'_>, old: &str, new: &str) -> Vec<(P
     if old.is_empty() || old == new {
         return Vec::new();
     }
-    let mut candidates = Vec::new();
-    collect(tx.stage(), &PrimPath::root(), old, &mut candidates);
+    let mut known = std::mem::take(tx.memo::<WithExpressions>());
+    known.follow(tx.stage(), tx.changes());
+    let candidates = known.that_say(tx.stage(), old);
+    *tx.memo() = known;
+    if candidates.is_empty() {
+        return Vec::new();
+    }
     let mut evaluator = Evaluator::new();
     let broken: Vec<_> = candidates
         .into_iter()
@@ -111,24 +120,75 @@ pub fn fix_expressions(tx: &mut Transaction<'_>, old: &str, new: &str) -> Vec<(P
     fixed
 }
 
-/// Every enabled expression under `path` with a literal of `old`.
-fn collect(stage: &Stage, path: &PrimPath, old: &str, out: &mut Vec<(PrimPath, String, String)>) {
-    if let Some(view) = stage.prim(path) {
-        for attr in view.attr_names() {
-            let Some(e) = view.attr(attr).and_then(|s| s.expression.as_ref()) else {
-                continue;
-            };
-            if e.enabled
-                && ['"', '\'']
-                    .iter()
-                    .any(|&q| e.source.contains(&quoted(old, q)))
-            {
-                out.push((path.clone(), attr.to_owned(), e.source.clone()));
+fn expression<'a>(view: &PrimView<'a>, attr: &str) -> Option<&'a Expression> {
+    view.attr(attr)?.expression.as_ref()
+}
+
+/// The prims with an expression, and maybe some that had one: a script that renames 300 layers
+/// goes through the project once.
+#[derive(Default)]
+struct WithExpressions {
+    /// As of that many of the transaction's changes (0: not looked for yet).
+    seen: usize,
+    prims: BTreeSet<PrimPath>,
+}
+
+impl WithExpressions {
+    fn follow(&mut self, stage: &Stage, changes: &[Change]) {
+        // (What a prim refers to shows in it without a change of its own.)
+        if self.seen == 0 || stage.may_refer() {
+            self.prims.clear();
+            self.find(stage, &PrimPath::root());
+        } else {
+            for change in &changes[self.seen..] {
+                if let Change::AttrChanged { path, attr, .. } = change {
+                    let view = stage.prim(path);
+                    if view.is_some_and(|v| expression(&v, attr).is_some()) {
+                        self.prims.insert(path.clone());
+                    }
+                    continue;
+                }
+                // (Also where one went: a weaker sublayer may have another there.)
+                if let Change::PrimMoved { from, .. } = change {
+                    self.find(stage, from);
+                }
+                self.find(stage, change.path());
             }
         }
+        self.seen = changes.len();
     }
-    for child in stage.children(path) {
-        collect(stage, &child, old, out);
+
+    /// Those at and below `path`.
+    fn find(&mut self, stage: &Stage, path: &PrimPath) {
+        if let Some(view) = stage.prim(path) {
+            let mut attrs = view.attr_names().into_iter();
+            if attrs.any(|attr| expression(&view, attr).is_some()) {
+                self.prims.insert(path.clone());
+            }
+        }
+        for child in stage.children(path) {
+            self.find(stage, &child);
+        }
+    }
+
+    /// Every enabled expression with a literal of `old`: its prim, attribute and source.
+    fn that_say(&self, stage: &Stage, old: &str) -> Vec<(PrimPath, String, String)> {
+        let literals = ['"', '\''].map(|q| quoted(old, q));
+        let mut out = Vec::new();
+        for path in &self.prims {
+            let Some(view) = stage.prim(path) else {
+                continue;
+            };
+            for attr in view.attr_names() {
+                if let Some(e) = expression(&view, attr)
+                    && e.enabled
+                    && literals.iter().any(|name| e.source.contains(name))
+                {
+                    out.push((path.clone(), attr.to_owned(), e.source.clone()));
+                }
+            }
+        }
+        out
     }
 }
 

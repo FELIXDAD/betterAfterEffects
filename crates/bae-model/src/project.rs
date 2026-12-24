@@ -613,7 +613,6 @@ fn open_inner(
     let mut sublayers = Vec::with_capacity(manifest.layer_stack.len());
     let mut skipped = Vec::new();
     let mut keys = BTreeSet::new();
-    let mirrors = mirror_cache();
     for id in &manifest.layer_stack {
         if !keys.insert(id.file_key()) {
             skipped.push(id.clone());
@@ -622,18 +621,7 @@ fn open_inner(
         let bytes = blobs
             .get(id)
             .ok_or_else(|| ProjectError::MissingSublayer(id.clone()))?;
-        let Some(dir) = &mirrors else {
-            sublayers.push(Sublayer::from_snapshot(id.clone(), bytes)?);
-            continue;
-        };
-        let file = dir.join(mirror_name(path, id));
-        let cached = fs::read(&file).ok();
-        let (layer, used) =
-            Sublayer::from_snapshot_with_mirror(id.clone(), bytes, cached.as_deref())?;
-        if !used {
-            write_mirror(dir.clone(), file, layer.export_mirror());
-        }
-        sublayers.push(layer);
+        sublayers.push(Sublayer::from_snapshot(id.clone(), bytes)?);
     }
     let mut project = Project {
         stage: Stage::from_sublayers(sublayers)?,
@@ -667,75 +655,6 @@ fn open_inner(
         chain.pop();
     }
     Ok(project)
-}
-
-static MIRROR_CACHE: std::sync::RwLock<Option<PathBuf>> = std::sync::RwLock::new(None);
-
-/// Where opened projects keep each sublayer's mirror (a machine-local cache
-/// folder, never the project: projects are shared). With one set, opening a
-/// project whose sublayer has not changed since it was last opened on this
-/// machine takes the mirror from there instead of reading every Loro container
-/// (`Sublayer::from_snapshot_with_mirror`); otherwise the mirror is read from
-/// Loro and written back. `None` (the default) caches nothing.
-pub fn set_mirror_cache(dir: Option<PathBuf>) {
-    *MIRROR_CACHE.write().unwrap_or_else(|e| e.into_inner()) = dir;
-}
-
-fn mirror_cache() -> Option<PathBuf> {
-    MIRROR_CACHE
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
-}
-
-/// Mirrors kept at most (the least recently written go first).
-const MIRRORS_KEPT: usize = 64;
-
-/// One file per project and sublayer; it holds the version it shows.
-fn mirror_name(project: &Path, sublayer: &SublayerId) -> String {
-    let project = fs::canonicalize(project).unwrap_or_else(|_| project.to_owned());
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(project.to_string_lossy().as_bytes());
-    hasher.update(b"\0");
-    hasher.update(sublayer.as_str().as_bytes());
-    format!("{}.json", &hasher.finalize().to_hex()[..32])
-}
-
-/// Writes `mirror` to `file` on a thread of its own (the open does not wait),
-/// through a temporary file so a reader never sees half of it, then drops the
-/// oldest mirrors beyond [`MIRRORS_KEPT`].
-fn write_mirror(dir: PathBuf, file: PathBuf, mirror: Vec<u8>) {
-    let write = move || {
-        if fs::create_dir_all(&dir).is_err() {
-            return;
-        }
-        let temp = file.with_extension(format!("{}.tmp", std::process::id()));
-        if fs::write(&temp, &mirror).is_err() || fs::rename(&temp, &file).is_err() {
-            let _ = fs::remove_file(&temp);
-            return;
-        }
-        let Ok(entries) = fs::read_dir(&dir) else {
-            return;
-        };
-        let mut mirrors: Vec<(std::time::SystemTime, PathBuf)> = entries
-            .filter_map(|e| {
-                let e = e.ok()?;
-                let path = e.path();
-                (path.extension()? == "json").then_some(())?;
-                Some((e.metadata().ok()?.modified().ok()?, path))
-            })
-            .collect();
-        if mirrors.len() > MIRRORS_KEPT {
-            mirrors.sort();
-            for (_, old) in &mirrors[..mirrors.len() - MIRRORS_KEPT] {
-                let _ = fs::remove_file(old);
-            }
-        }
-    };
-    // Without a thread the mirror is just not written (read from Loro again).
-    let _ = std::thread::Builder::new()
-        .name("bae-model-mirror".into())
-        .spawn(write);
 }
 
 /// A `.bae` folder being turned into a file ([`ProjectContents::upgrade_folder`])

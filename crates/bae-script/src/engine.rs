@@ -10,7 +10,7 @@ use rquickjs::context::EvalOptions;
 use rquickjs::{CatchResultExt, CaughtError, Context, Ctx, Function, Module, Runtime};
 use serde_json::Value as Json;
 
-use crate::host::{self, RunState};
+use crate::host::{self, RunState, Versions};
 
 /// The AE object model (host code, shared with the native engine):
 /// prelude.js, scriptui.js and project_services.js, kept deflated in the
@@ -114,7 +114,13 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     ctx.globals().set(
         "__generation",
         Function::new(ctx.clone(), || {
-            with_state(|s| s.generation).unwrap_or_default()
+            with_state(|s| s.versions().project).unwrap_or_default()
+        })?,
+    )?;
+    ctx.globals().set(
+        "__lists",
+        Function::new(ctx.clone(), || {
+            with_state(|s| s.versions().lists).unwrap_or_default()
         })?,
     )
 }
@@ -349,16 +355,16 @@ pub(crate) fn interactive_file(
     let stop = endpoint.stop.clone();
     let context = Context::full(&rt).map_err(|e| e.to_string())?;
     context.with(|ctx| {
-        let generation = std::rc::Rc::new(Cell::new(0_u64));
+        let version = std::rc::Rc::new(Version::default());
         let run = || -> rquickjs::Result<Json> {
-            host_bridge(&ctx, endpoint.requests.clone(), generation.clone())?;
+            host_bridge(&ctx, endpoint.requests.clone(), version.clone())?;
             ctx.globals().set("__uiWait", Function::new(ctx.clone(), move |ctx: Ctx<'_>, tree: String| {
                 let tree = serde_json::from_str(&tree).map_err(|e| rquickjs::Exception::throw_message(&ctx, &format!("{e}")))?;
                 endpoint.stop.store(false, Ordering::Relaxed);
                 if endpoint.requests.send(Request::Display(tree)).is_err() {return throw(&ctx, "script closed");}
                 let event = endpoint.events.recv().map_err(|_| rquickjs::Exception::throw_message(&ctx, "script closed"))?;
                 *deadline.lock().unwrap() = until(event.limit);
-                generation.set((generation.get() & !0xffff_ffff) + (1 << 32));
+                version.next_run();
                 Ok(event.value.to_string())
             })?)?;
             let host = host_code().map_err(|e| rquickjs::Exception::throw_message(&ctx, &e))?;
@@ -385,19 +391,40 @@ pub(crate) fn interactive_file(
     })
 }
 
-/// `__generation` and `__host` of a script running on its own thread: host
-/// calls go to the thread serving its command ([`crate::interactive::Request`]).
+/// Runs and UI events, and the host's versions as of its last answer.
+#[derive(Default)]
+struct Version(Cell<u64>, Cell<Versions>);
+
+impl Version {
+    /// The prelude's caches start over.
+    fn next_run(&self) {
+        self.0.set(self.0.get() + 1);
+    }
+
+    fn of(&self, version: impl Fn(Versions) -> u32) -> u64 {
+        (self.0.get() << 32) | u64::from(version(self.1.get()))
+    }
+}
+
+/// `__generation`, `__lists` and `__host` of a script running on its own
+/// thread: host calls go to the thread serving its command
+/// ([`crate::interactive::Request`]).
 fn host_bridge<'js>(
     ctx: &Ctx<'js>,
     requests: std::sync::mpsc::SyncSender<crate::interactive::Request>,
-    generation: std::rc::Rc<Cell<u64>>,
+    version: std::rc::Rc<Version>,
 ) -> rquickjs::Result<()> {
     use crate::interactive::Request;
     use std::sync::mpsc;
-    let epoch = generation.clone();
+    let project = version.clone();
     ctx.globals().set(
         "__generation",
-        Function::new(ctx.clone(), move || epoch.get())?,
+        Function::new(ctx.clone(), move || project.of(|v| v.project))?,
+    )?;
+    let lists = version.clone();
+    ctx.globals().set(
+        "__lists",
+        Function::new(ctx.clone(), move || lists.of(|v| v.lists))?,
     )?;
     ctx.globals().set(
         "__host",
@@ -412,7 +439,7 @@ fn host_bridge<'js>(
                 }
                 match receive.recv() {
                     Ok((result, n)) => {
-                        generation.set((generation.get() & !0xffff_ffff) | u64::from(n));
+                        version.1.set(n);
                         result
                             .map(|v| v.to_string())
                             .map_err(|e| rquickjs::Exception::throw_message(&ctx, &e))
@@ -456,9 +483,9 @@ pub(crate) fn session(
         Err(e) => return fail(e.to_string()),
     };
     context.with(|ctx| {
-        let generation = std::rc::Rc::new(Cell::new(0_u64));
+        let version = std::rc::Rc::new(Version::default());
         let setup = || -> rquickjs::Result<&'static HostCode> {
-            host_bridge(&ctx, requests.clone(), generation.clone())?;
+            host_bridge(&ctx, requests.clone(), version.clone())?;
             // A session (a CEP page's `evalScript`) has no ScriptUI windows,
             // but the system's file and folder dialogs open, as in AE: the
             // thread waiting for the session shows them (`desktopDialog`).
@@ -509,7 +536,7 @@ pub(crate) fn session(
         for source in code {
             *deadline.lock().unwrap() = Instant::now() + limit;
             // A new run: the prelude's caches start over.
-            generation.set((generation.get() & !0xffff_ffff) + (1 << 32));
+            version.next_run();
             let run = || -> rquickjs::Result<Json> {
                 let result = Program::File(&source).eval(&ctx, host)?;
                 if result.is_object() {

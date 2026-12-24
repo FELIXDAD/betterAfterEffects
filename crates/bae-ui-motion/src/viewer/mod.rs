@@ -20,6 +20,7 @@ use crate::render::{self, Affine, View};
 use crate::session::SharedSession;
 use crate::tools::cursor::{self, Hover};
 use crate::tools::{Tool, ViewRequest};
+use crate::why;
 
 mod adaptive;
 pub(crate) mod bar;
@@ -112,7 +113,12 @@ pub(crate) const COPY_FRAME: &str = "motion.viewer.copy_frame_to_clipboard";
 
 /// Put a read-back frame (premultiplied RGBA8) on the system clipboard as an
 /// image, on a thread of its own: the clipboard encodes it (PNG/TIFF).
-fn clipboard_image(image: bae_gpu::transfer::ImageData) {
+fn clipboard_image(image: bae_gpu::transfer::ImageData, actions: Option<bae_ui::Actions>) {
+    let failed = move |error: &dyn std::fmt::Display| {
+        let error = error.to_string();
+        why::tell(actions.as_ref(), COPY_FRAME, why::NOT_ON_CLIPBOARD, &error);
+    };
+    let not_started = failed.clone();
     let (width, height) = (image.width as usize, image.height as usize);
     let mut pixels = Vec::with_capacity(width * height * 4);
     for y in 0..image.height {
@@ -137,11 +143,11 @@ fn clipboard_image(image: bae_gpu::transfer::ImageData) {
             };
             let _alone = bae_platform::clipboard::alone();
             if let Err(e) = arboard::Clipboard::new().and_then(|mut c| c.set_image(image)) {
-                tracing::warn!("Copy Frame to Clipboard: {e}");
+                failed(&e);
             }
         });
     if let Err(e) = copied {
-        tracing::warn!("Copy Frame to Clipboard: {e}");
+        not_started(&e);
     }
 }
 
@@ -369,6 +375,7 @@ pub struct CompositionViewer {
     followers: follow::Followers,
     #[cfg(test)]
     pub(crate) last_comp: Option<std::sync::Arc<EvaluatedComp>>,
+    outlines: outlines::Outlines,
     /// CC Particle World producer paths (expressions evaluated once per time).
     particle_paths: particle_guides::PathCache,
     preview_3d: Option<(PrimPath, u64, bool)>,
@@ -1473,9 +1480,13 @@ impl Panel for CompositionViewer {
             match pending.try_finish() {
                 Some(result) => {
                     self.copy_frame = None;
+                    let actions = cx.resources.get::<bae_ui::Actions>();
                     match result {
-                        Ok(image) => clipboard_image(image),
-                        Err(e) => tracing::warn!("Copy Frame to Clipboard: {e}"),
+                        Ok(image) => clipboard_image(image, actions.cloned()),
+                        Err(e) => {
+                            let error = e.to_string();
+                            why::tell(actions, COPY_FRAME, why::NOT_ON_CLIPBOARD, &error);
+                        }
                     }
                 }
                 None => ui.ctx().request_repaint(),
@@ -2356,14 +2367,11 @@ impl Panel for CompositionViewer {
         // the other 3D views, which show no comp frame).
         if view_camera.is_none() && opts.layer_controls {
             let prefs = self.prefs;
-            outlines::paint_outlines(
-                &painter,
-                &comp,
-                &view,
-                render::comp_rect(&view, info.width, info.height),
-                &selected,
-                |l| prefs.handle_color(layer_label_color(cx.stage, l)),
-            );
+            let frame = render::comp_rect(&view, info.width, info.height);
+            (self.outlines).paint(&painter, cx.stage, &comp, &view, frame, &prefs);
+            outlines::paint_selected_outside(&painter, &comp, &view, frame, &selected, |l| {
+                prefs.handle_color(layer_label_color(cx.stage, l))
+            });
             // AE 26: the layer whose Timeline row the pointer is on shows its
             // corners, as under the pointer here, unless it is selected,
             // locked or hidden (Alt does not hide them there).
@@ -3306,12 +3314,15 @@ pub(super) fn paint_anchor_point(painter: &egui::Painter, ap: Pos2, c: egui::Col
 
 /// A layer's label color (Label 8 when it has none).
 pub(crate) fn layer_label_color(stage: &bae_model::Stage, layer: &PrimPath) -> egui::Color32 {
-    let label = stage
+    theme::label_color(layer_label(stage, layer))
+}
+
+fn layer_label(stage: &bae_model::Stage, layer: &PrimPath) -> usize {
+    stage
         .prim(layer)
         .and_then(|v| query::static_value(&v, "label"))
         .and_then(|v| v.as_f64())
-        .map_or(8, |v| v as usize);
-    theme::label_color(label)
+        .map_or(8, |v| v as usize)
 }
 
 mod zh;

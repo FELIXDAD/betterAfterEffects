@@ -356,11 +356,7 @@ pub(crate) const NOT_PASTED: &str = "The artwork was not pasted: {why}";
 
 /// Says in the window, and in the log, why Paste did nothing.
 fn say(cx: &PanelContext<'_>, why: &'static str) {
-    tracing::info!("Paste: {why}");
-    if let Some(actions) = cx.resources.get::<Actions>() {
-        let text = bae_ui::i18n::tr(why);
-        actions.send(Invocation::with_params(NOTICE, json!({ "text": text })));
-    }
+    crate::why::say(cx, crate::actions::ids::PASTE, why);
 }
 
 /// Edit ▸ Paste, where neither BAE nor another program has something for it.
