@@ -197,12 +197,12 @@ Conventions for every effect item in this part: "bpc" and "GPU" come from the do
   | 4 | Roundness (圆度) | UNVERIFIED `-0004` | float | 0 % | 0…100 | % | — |
   | 5 | Aspect Ratio (长宽比) | UNVERIFIED `-0005` | float | 1 | 0.01…100 (UNVERIFIED) | ratio | — |
   | 6 | Rotation (旋转) | UNVERIFIED `-0006` | angle | 0° | any | degrees | — |
-  | 7 | Diffraction Fringe (衍射条纹) | UNVERIFIED `-0007` | float | 0 (UNVERIFIED) | 0…500 (Adobe help: 100 = natural ring, 500 = all blur energy pushed into the ring) | — | — |
+  | 7 | Diffraction Fringe (衍射条纹) | `-0007` | float | 100 | 0…500 (Adobe help: 100 = natural ring, 500 = all blur energy pushed into the ring) | — | — |
   | 8 | Blur Map (模糊图) | group | group | — | — | — | — |
   | 9 | Layer (图层) | UNVERIFIED `-0010` | layer | None | — | — | Depth/blur map. |
   | 10 | Channel (通道) | `ADBE Camera Lens Blur-0011` | popup | Luminance (1) | Luminance, Red, Green, Blue, Alpha | — | — |
   | 11 | Placement (位置) | `ADBE Camera Lens Blur-0012` | popup | Center Map (1) | Center Map, Stretch Map to Fit | — | — |
-  | 12 | Blur Focal Distance (模糊焦距) | UNVERIFIED | float | 0 | 0…255 | map value | Map value that stays sharp. |
+  | 12 | Blur Focal Distance (模糊焦距) | `-0013` | float | 0 | 0…1 | map value | Map value that stays sharp. |
   | 13 | Invert Blur Map (反转模糊图) | UNVERIFIED | checkbox | off | — | — | — |
   | 14 | Highlight (高光) | group | group | — | — | — | — |
   | 15 | Gain (增益) | UNVERIFIED | float | 0 | 0…100 | — | — |
@@ -211,7 +211,19 @@ Conventions for every effect item in this part: "bpc" and "GPU" come from the do
   | 18 | Edge Behavior: Repeat Edge Pixels (边缘行为：重复边缘像素) | UNVERIFIED | checkbox | off | — | — | — |
   | 19 | Use "Linear" Working Space (使用"线性"工作空间) | UNVERIFIED | checkbox | off | — | — | Blurs in linear light. |
 
-  - Algorithm: per pixel, radius = Blur Radius × |map(p) − focal| / 255 (or constant without a map); scatter/gather convolution with a polygon iris kernel (Shape, Roundness, Aspect Ratio, Rotation), highlights above Threshold boosted by Gain. UNVERIFIED in detail.
+  - Algorithm, measured in AE 26.2.1 (`tests/ae/cases-blur.json`): each pixel is the mean over the iris around it, every pixel by the part of it inside.
+  ```
+  R = Blur Radius + 0.54 px
+  outline(angle) = R * mix(edge of a regular polygon with a corner straight down, 1, Roundness)      // corners at R
+  then x * Aspect Ratio, then turned by Rotation, clockwise
+  Diffraction Fringe f: the rim, beyond 0.91 of the way out, is brighter than the rest by
+      (0.4 + 36 / area in pixels) / (1 - 0.91^2) * f / (585 - f) * 0.17
+  Blur Map: the size is that of the pixel that is drawn (nothing spreads into a pixel in focus):
+      R(p) = floor(8 R d) / 8,  d = |map(p) - focal| / max(focal, 1 - focal)
+  Highlights: rgb + 0.05 Gain max(0, luma - Threshold) mix(white, rgb / luma, Saturation)            // before the blur
+  Use "Linear" Working Space: rgb^2.2 before, ^(1/2.2) after
+  Repeat Edge Pixels off: transparent around the layer
+  ```
 - **Priority:** P2 — heavy, rarely needed for basic motion graphics.
 - **Owner:** bae-effects
 - **Notes:** Chinese labels in this table are best-effort（译名待核）. Adobe help: Camera Lens Blur replaces the older Lens Blur effect, with a larger maximum radius (500) and faster rendering; the camera layer's Camera Options use the same property definitions (UNVERIFIED: introduced in AE CC 12.0, 2013). Cross-ref compositing-3d-color.md, Cameras (DOF) for the 3D camera depth-of-field, which is separate.
@@ -222,7 +234,7 @@ Conventions for every effect item in this part: "bpc" and "GPU" come from the do
 - **Exact semantics:**
   - matchName `ADBE Bilateral`; category Blur & Sharpen; 32 bpc; GPU —; expands bounds: no.
   - Parameters: 1 Radius (半径) float default 0 (UNVERIFIED), slider 0…20 px; 2 Threshold (阈值) float default 10 (UNVERIFIED), 0…100; 3 Colorize (着色) checkbox default on (UNVERIFIED). Param matchNames `ADBE Bilateral-0001…0003` (UNVERIFIED order).
-  - Algorithm: bilateral filter, spatial weight Gaussian(radius), range weight Gaussian(Threshold) on luminance; Colorize off → operates on luminance only and outputs monochrome; on → per channel (Adobe help).
+  - Algorithm, measured in AE 26.2.1: a bilateral filter in CIELAB (sRGB, D65). What pixels count to each other goes by how far apart they are and by their lightness L alone, so colours of the same lightness run into each other. Deviations: 0.475 Radius px, and 0.059 + 0.0046 Threshold of L (0 to 1). AE takes a coarse grid of place and lightness for it (cells of Radius / 2.355 px, blurred by 1 4 6 4 1, read back linearly), so its results bend at the cells; BAE goes along the lines and then the columns. Colorize off: the same on 0.386 R + 0.498 G + 0.111 B as it is, shown in grey.
 - **Priority:** P2
 - **Owner:** bae-effects
 - **Notes:** —
@@ -242,7 +254,7 @@ Conventions for every effect item in this part: "bpc" and "GPU" come from the do
   | 5 | Edge Behavior: Repeat Edge Pixels (边缘特性：重复边缘像素) | `ADBE Channel Blur-0005` | checkbox | on (1) | 0/1 | — | — |
   | 6 | Blur Dimensions (模糊方向) | `ADBE Channel Blur-0006` | popup | Horizontal and Vertical (1) | Horizontal and Vertical / Horizontal / Vertical | — | — |
 
-  - Algorithm: per channel Gaussian (same sigma mapping as AE-FX-300) on straight (unpremultiplied) channels, then re-premultiply (UNVERIFIED).
+  - Algorithm, measured in AE 26.2.1: not a Gaussian but AE's old blur, three boxes over each other along each axis, each reaching Blurriness / 2.71 px to a side (the edge pixels go on outside for each box anew). The alpha first; then each colour, laid over the new alpha (straight colour * new alpha), by its own blur; no colour is more than the alpha. So a colour that is blurred past an edge is lost there, and one that is not blurred keeps its straight value.
 - **Priority:** P2
 - **Owner:** bae-effects
 - **Notes:** —
@@ -264,7 +276,7 @@ Conventions for every effect item in this part: "bpc" and "GPU" come from the do
 - **Exact semantics:**
   - matchName `ADBE Smart Blur`; 16 bpc; GPU —; expands bounds: no.
   - Parameters: 1 Radius (半径) float default 3 (UNVERIFIED), 0.1…100; 2 Threshold (阈值) float default 25 (UNVERIFIED), 0.1…100; 3 Mode (模式) popup `ADBE Smart Blur-0003`: 1 Normal (正常), 2 Edge Only (仅限边缘), 3 Overlay Edge (叠加边缘), default Normal.
-  - Algorithm: neighbourhood average restricted to pixels whose value differs from the centre by less than Threshold; Edge Only draws black/white edges, Overlay Edge draws white edges over the image (Adobe help).
+  - Algorithm, measured in AE 26.2.1: a diffusion that a steep step stops. Two neighbours are such a step when any of their colours differs by more than 1.6 Threshold / sqrt(Radius) levels of 255. Everything lower is flattened as by a blur with a deviation of about 1.2 + 1.05 ln(Radius) px (2.3 at 3, 3.7 at 10, 5.3 at 50); nothing goes past a step. Edge Only: white at the pixel left of or above a step, one pixel wide, black elsewhere (AE leaves the last row and column as they are). Overlay Edge: the blurred picture with those pixels white. AE's diffusion runs through the picture from the top left, so it spreads a little further right and down; BAE's does not.
 - **Priority:** P2
 - **Owner:** bae-effects
 - **Notes:** Adobe zh-CN help heading says "特殊模糊", body says "智能模糊"（译名待核）.
