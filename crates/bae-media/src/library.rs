@@ -3470,6 +3470,46 @@ mod tests {
         assert_eq!(library.kept.load(Ordering::Relaxed), 0);
     }
 
+    /// The picture kept for a later layer is the decoder's, to the bit, at full
+    /// size and at half.
+    #[cfg(target_vendor = "apple")]
+    #[test]
+    fn a_kept_picture_is_the_one_decoded() {
+        let Some(ctx) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let gpu = Arc::new(MediaGpu::new(ctx));
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/h264-192x128.mp4");
+        let open = OpenOptions::default();
+        // Three frames: the later layer finds none of the first one's there.
+        let cache = Arc::new(FrameCache::new(3 * 192 * 128 * 8));
+        let library = Arc::new(MediaLibrary::new(MediaFormats::builtin(), cache));
+        let mut reference = MediaFormats::builtin().open(&path, &open).unwrap();
+        let rate = crate::FrameRate::FPS_29_97;
+        let mut kept = 0;
+        for frame in 10..40 {
+            for index in [frame, frame - 8] {
+                for downscale in [1, 2] {
+                    let request = FrameRequest {
+                        downscale,
+                        ..FrameRequest::new(index)
+                    };
+                    let time = rate.frame_to_time(index);
+                    kept += (frame > index)
+                        .then(|| library.file(&path, &open).unwrap().trail.lock().has(index))
+                        .map_or(0, u32::from);
+                    let got = library
+                        .frame_at_ahead(&path, &open, &request, time, &gpu)
+                        .unwrap();
+                    let wanted = reference.decode_gpu(&request, &gpu).unwrap();
+                    let bits = |frame| gpu.read_back(frame).unwrap().data;
+                    assert!(bits(&got) == bits(&wanted), "{index} at 1/{downscale}");
+                }
+            }
+        }
+        assert!(kept >= 30, "{kept}");
+    }
+
     fn clip_info(path: &Path, frames: u64) -> MediaInfo {
         MediaInfo {
             path: path.into(),
