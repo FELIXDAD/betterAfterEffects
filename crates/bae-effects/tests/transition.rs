@@ -50,9 +50,82 @@ fn blinds_repeat_the_same_edge_coverage_on_both_sides_of_the_center() {
     );
     // At 40% completion, the two edges of each opening are eight pixels
     // apart. The middle pair in the AE reference has alpha 143 and 112.
-    let alpha = |x| (out.get(x, 0)[3] * 255.).round() as u8;
+    let alpha = |x| (out.get(x, 0)[3] * 255.).round() as i32;
+    assert_eq!([alpha(128), alpha(128 + 8)], [143, 112]);
+    // The others are a little off, as AE counts slats in steps of 1/65536 per
+    // pixel (below): two levels here, at the ends.
     for x in (8..248).step_by(20) {
-        assert_eq!([alpha(x), alpha(x + 8)], [143, 112], "edge at {x}");
+        assert!((alpha(x) - 143).abs() <= 2, "edge at {x}: {}", alpha(x));
+        assert_eq!(alpha(x) + alpha(x + 8), 255, "edge at {x}");
+    }
+}
+
+/// Venetian Blinds in AE 26.2.1 (`saveFrameToPng`, 8 bpc, a white solid): the
+/// slats drift from the width asked for, and slanted edges cover what they
+/// cover of each pixel.
+#[test]
+fn slats_drift_and_slant_as_in_after_effects() {
+    let Some(gpu) = context() else { return };
+    let row = |completion: f64, direction: f64, width: f64, y: i32, from: std::ops::Range<i32>| {
+        let rect = IRect::from_size(600, 300);
+        let white = Pixels::new(rect, |_, _| [1.; 4]);
+        let out = run(
+            &gpu,
+            F32,
+            builtin("ADBE Venetian Blinds"),
+            vec![
+                (1, Value::Float(completion)),
+                (2, Value::Float(direction)),
+                (3, Value::Float(width)),
+            ],
+            &white,
+            rect,
+            1.,
+        );
+        let alpha = |x| (out.get(x, y)[3] * 255.).round() as i32;
+        from.map(alpha).collect::<Vec<_>>()
+    };
+    // Completion, direction, width, row, the first pixel, what AE has.
+    type Scene = (f64, f64, f64, i32, i32, &'static [i32]);
+    let scenes: &[Scene] = &[
+        (
+            90.,
+            0.,
+            80.,
+            30,
+            52,
+            &[128, 255, 255, 255, 255, 255, 255, 255, 128, 0],
+        ),
+        (
+            90.,
+            0.,
+            80.,
+            30,
+            532,
+            &[97, 255, 255, 255, 255, 255, 255, 255, 158, 0],
+        ),
+        (90., 0., 40., 30, 574, &[0, 0, 96, 255, 255, 255, 160, 0]),
+        (97., 0., 30., 150, 27, &[0, 0, 71, 158, 0, 0]),
+        (97., 0., 30., 150, 567, &[0, 0, 101, 129, 0, 0]),
+        (98., 40., 53., 150, 21, &[0, 155, 193, 4, 0]),
+        (98., 40., 53., 150, 297, &[0, 6, 197, 150, 0]),
+        (98., 40., 53., 150, 574, &[0, 22, 228, 104, 0]),
+        (
+            50.,
+            40.,
+            10.5,
+            150,
+            292,
+            &[0, 73, 252, 255, 255, 255, 255, 255, 147, 0],
+        ),
+    ];
+    for &(completion, direction, width, y, x, ae) in scenes {
+        let has = row(completion, direction, width, y, x..x + ae.len() as i32);
+        let near = has.iter().zip(ae).all(|(a, b)| (a - b).abs() <= 6);
+        assert!(
+            near,
+            "{completion} % {direction}° {width} px at {x}: {has:?}, AE {ae:?}"
+        );
     }
 }
 

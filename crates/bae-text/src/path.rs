@@ -203,6 +203,8 @@ pub fn place_on_path(
         if chars.is_empty() {
             continue;
         }
+        // A character turns about the middle of its own width: its tracking
+        // comes after it (AE 26.2).
         let centers: Vec<f64> = layout.chars[chars.clone()]
             .iter()
             .map(|c| {
@@ -211,10 +213,10 @@ pub fn place_on_path(
                         + if c.combined_em.is_some() {
                             0.
                         } else {
-                            c.advance / 2.
+                            (c.advance - c.tracking) / 2.
                         }
                 } else {
-                    c.origin.x + c.advance / 2.
+                    c.origin.x + (c.advance - c.tracking) / 2.
                 }
             })
             .collect();
@@ -368,6 +370,36 @@ mod tests {
         place_on_path(&mut layout, &line_path(500.0), &options(), "left");
         let at = layout.source_rect().unwrap();
         assert!(below > 20.0 && (at.y1 - below).abs() < 0.5, "{at:?}");
+    }
+
+    /// AE 26.2.1 stands a character on the path with the middle of its own
+    /// width; the tracking after it does not count.
+    #[test]
+    fn a_tracked_character_stands_on_its_own_middle() {
+        let mut fonts = crate::FontSystem::new();
+        let mut doc = bae_model::TextDocument::new("HILTE", "ArialMT", 60.0);
+        doc.style.tracking = 600.0;
+        let mut layout = crate::layout_text(&mut fonts, &doc);
+        if layout.is_empty() {
+            return; // no font here
+        }
+        let (r, k) = (140.0, 140.0 * 0.5523);
+        let circle = BezierPath {
+            vertices: vec![[0.0, -r], [r, 0.0], [0.0, r], [-r, 0.0]],
+            in_tangents: vec![[-k, 0.0], [0.0, -k], [k, 0.0], [0.0, k]],
+            out_tangents: vec![[k, 0.0], [0.0, k], [-k, 0.0], [0.0, -k]],
+            closed: true,
+            feather: vec![],
+        };
+        let baseline = layout.lines[0].baseline;
+        place_on_path(&mut layout, &circle, &options(), "left");
+        for (c, style) in layout.chars.iter().zip(&layout.styles) {
+            let own = (c.advance - c.tracking) / 2.0;
+            assert!(c.tracking > 30.0 && own < 30.0);
+            // (18 px beside its middle the circle is 1.2 px further away.)
+            let middle = style.transform * Point::new(c.origin.x + own, baseline);
+            assert!((middle.to_vec2().hypot() - r).abs() < 0.2, "{middle:?}");
+        }
     }
 
     fn options() -> TextPathOptions {

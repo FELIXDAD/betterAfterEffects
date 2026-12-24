@@ -148,6 +148,48 @@ fn stroke_and_faux_bold_add_ink() {
     assert!(px.iter().any(|p| is(*p, [1.0, 0.0, 0.0, 1.0])));
 }
 
+/// The characters' own scale makes letters larger, not their stroke: an "I"
+/// at a Vertical Scale of 300 % with an 8 px stroke is 137 px high in AE
+/// 26.2.1 (51 at 100 %) and 31 with its full stop wide at both.
+#[test]
+fn a_stroke_is_as_wide_on_a_stretched_character() {
+    let Some(gpu) = gpu() else { return };
+    let mut fonts = FontSystem::new();
+    if fonts.resolve("ArialMT") == FontMatch::Missing {
+        eprintln!("skipping: no Arial");
+        return;
+    }
+    for (vertical, high) in [(100., 51), (300., 137)] {
+        let mut doc = TextDocument::new("I.", "ArialMT", 60.);
+        doc.style.fill_color = [1.; 4];
+        doc.style.stroke_color = Some([1., 0., 0., 1.]);
+        doc.style.stroke_width = 8.;
+        doc.style.stroke_over_fill = true;
+        doc.style.vertical_scale = vertical;
+        let source = TextSource::new(Arc::new(layout_text(&mut fonts, &doc)));
+        let bounds = source.bounds();
+        let (px, width) = render(&gpu, &source, bounds);
+        let lit = |rows: bool| {
+            let on = (px.iter().enumerate())
+                .filter(|(_, p)| p[3] > 0.5)
+                .map(|(i, _)| match rows {
+                    true => i / width as usize,
+                    false => i % width as usize,
+                });
+            on.clone().max().unwrap() - on.min().unwrap() + 1
+        };
+        let (wide, tall) = (lit(false), lit(true));
+        assert!(
+            tall.abs_diff(high) <= 1 && wide.abs_diff(31) <= 1,
+            "{wide} x {tall}, AE 31 x {high}"
+        );
+        // Nothing of it is outside its bounds.
+        let row = |y: u32| &px[(y * width) as usize..((y + 1) * width) as usize];
+        assert!(row(0).iter().all(|p| p[3] == 0.));
+        assert!(bounds.height() as usize - tall <= 6, "{bounds:?}");
+    }
+}
+
 /// How much larger faux bold makes the letters as AE 26.2.1 draws them, in
 /// pixels (`saveFrameToPng`, 300 px, white): half of what it says of their box.
 #[test]

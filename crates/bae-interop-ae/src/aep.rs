@@ -3371,6 +3371,9 @@ struct Effects<'r> {
 
 /// An effect parameter's type (the SDK's `PF_ParamType`, from `pard`).
 const PARAM_LAYER: u8 = 0;
+/// How much of its layer a layer parameter reads: the entry of BAE's menu
+/// (Source, Masks, Effects & Masks) and what AE 26.2 keeps (`tdps`).
+const STAGES: [(i64, i32); 3] = [(1, 0), (2, -2), (3, -1)];
 const PARAM_COLOR: u8 = 5;
 const PARAM_POINT: u8 = 6;
 const PARAM_POINT_3D: u8 = 18;
@@ -3718,6 +3721,15 @@ impl Effects<'_> {
         };
         if id == 0 {
             return;
+        }
+        if ty == Some(PARAM_LAYER)
+            && let Some(ae) = tdbs.child(b"tdps").and_then(|c| Fields(c.data).i32(0))
+            && let Some((menu, _)) = STAGES[1..].iter().find(|(_, n)| *n == ae)
+        {
+            let stage = bae_model::effect::layer_stage_id(id as u32);
+            let attr = AttrSpec::with_value(Value::Int(*menu));
+            spec.attrs
+                .insert(bae_model::effect::param_attr(stage).into(), attr);
         }
         let attr = match ty {
             // None is said where the parameter starts on the effect's own

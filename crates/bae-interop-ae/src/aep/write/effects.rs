@@ -18,7 +18,7 @@ use super::streams::mask_id;
 use super::*;
 use bae_model::EffectDef;
 use bae_model::effect::{
-    EffectParamDef, OWN_LAYER, ParamKind, PointDefaultSpace, ae_name, param_id,
+    EffectParamDef, OWN_LAYER, ParamKind, PointDefaultSpace, ae_name, layer_stage_id, param_id,
 };
 use std::borrow::Cow;
 
@@ -358,6 +358,11 @@ pub(super) fn plan<'a>(
                 });
             }
         }
+    }
+    // Written with their layer (`tdps`).
+    let stages = out.iter().filter(|p| p.kind == LAYER);
+    for id in stages.map(|p| layer_stage_id(p.id)).collect::<Vec<_>>() {
+        held.remove(&id);
     }
     for (id, a) in held {
         if !at_default(a, def.and_then(|d| d.param(id)), [0.; 2]) {
@@ -861,6 +866,14 @@ impl Chunks {
         src.number(b"tdps", 0);
         props.match_name(&source);
         props.list(b"tdbs", src);
+        // How much of layer parameter `id` is read (`super::super::STAGES`).
+        let stage = |id: u32| {
+            let attr = bae_model::effect::param_attr(layer_stage_id(id));
+            match effect.spec.attrs.get(attr.as_str())?.value.as_ref()? {
+                Value::Int(n) => super::super::STAGES.iter().find(|(menu, _)| menu == n),
+                _ => None,
+            }
+        };
         for p in &params {
             let param = param_name(mn, p.id);
             table.match_name(&param);
@@ -908,7 +921,8 @@ impl Chunks {
                         (LAYER, _) => (b"tdpi", None),
                         _ => (b"tdli", None),
                     };
-                    props.reference(&param, timing, tag, id.unwrap_or(0));
+                    let stage = stage(p.id).map_or(0, |(_, ae)| *ae);
+                    props.reference_at(&param, timing, tag, id.unwrap_or(0), stage);
                 }
                 ARBITRARY => {
                     // A plug-in's always has a stream, at its default too:

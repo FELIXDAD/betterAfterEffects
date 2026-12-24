@@ -48,6 +48,17 @@ pub fn blur_sigma(v: f64) -> f64 {
     0.3712 * v + 0.45 * v.clamp(0.0, 1.0)
 }
 
+/// The Blur whose deviation is `v`'s over `scale`: what a character that its
+/// 3D matrix makes `scale` times larger is blurred with before (AE blurs it
+/// in its plane at its size there).
+pub(crate) fn blur_before(v: f32, scale: f64) -> f32 {
+    let sigma = blur_sigma(f64::from(v)) / scale.max(1e-9);
+    (match sigma > blur_sigma(1.0) {
+        true => (sigma - 0.45) / 0.3712,
+        false => sigma / blur_sigma(1.0),
+    }) as f32
+}
+
 struct Adjustment {
     anchor: Vec2,
     position: Vec2,

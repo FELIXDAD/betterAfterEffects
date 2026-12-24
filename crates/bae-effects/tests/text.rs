@@ -221,7 +221,7 @@ fn characters_in_3d_stay_there_with_effects_and_mattes() {
         .unwrap();
     let mut r = Renderer::new(gpu.clone());
     bae_effects::register(&mut bae_model::EffectRegistry::new(), r.effects_mut());
-    let provider = std::sync::Arc::new(bae_text::TextProvider::new());
+    let provider = std::sync::Arc::new(bae_text::render::TextProvider::new());
     r.providers_mut().register(provider);
     let mut draw = |change: &dyn Fn(&mut RenderComp)| {
         let mut scene = scene.clone();
