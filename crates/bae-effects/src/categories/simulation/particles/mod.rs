@@ -2,6 +2,7 @@
 mod balls;
 mod cards;
 mod catalog;
+mod caustics;
 mod custom;
 mod emission;
 mod engine;
@@ -167,7 +168,7 @@ impl Simulation {
             return self
                 .sources()
                 .iter()
-                .map(|&id| water::dependency(p, id, id == 2))
+                .map(|&id| caustics::dependency(p, id, id == 2))
                 .collect();
         }
         if self.kind == Kind::World {
@@ -627,7 +628,7 @@ impl Simulation {
         }
         let p = Params::new(&self.def, params);
         if self.kind == Kind::Caustics {
-            return water::render(target, p, input, roi);
+            return caustics::render(target, p, input, roi);
         }
         if self.kind == Kind::Scatter {
             return scatter::render(target, &p, input, roi);
