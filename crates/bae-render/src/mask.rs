@@ -839,7 +839,7 @@ pub fn flatten(
 /// pixel of its raster: a curve is halved until its control points lie within
 /// 0.07 pixels of the thirds of its chord (measured; the longer way plus half
 /// the shorter). Closed, no point twice.
-fn polygons(path: &BezPath, unit: f64) -> Vec<Vec<Point>> {
+pub fn polygons(path: &BezPath, unit: f64) -> Vec<Vec<Point>> {
     /// Curves so long are out of all bounds ([`bae_model::drawable`]).
     const HALVINGS: u32 = 12;
     let flat = 0.07 * unit;

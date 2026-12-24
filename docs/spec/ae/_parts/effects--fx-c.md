@@ -996,6 +996,25 @@ Common rule (applies to AE-FX-617…621): every Transition effect except Iris Wi
   | Color Key (颜色键) | `ADBE Color Key` | 16 | — | Obsolete category: Key Color, Color Tolerance, Edge Thin, Edge Feather. |
   | Luma Key (亮度键) | `ADBE Luma Key` | 16 | — | Obsolete category: Key Type {Key Out Brighter, Key Out Darker, Key Out Similar, Key Out Dissimilar}, Threshold, Tolerance, Edge Thin, Edge Feather (matchNames `ADBE Luma Key-0001…0005` obs.). |
 
+  Inner/Outer Key (AE 26.2.1, measured; `crates/bae-effects/src/categories/keying/inner_outer/`):
+
+  ```
+  inside   = the pixels Foreground (Inside) holds, xor those of Foreground 2-10 ; outside = not (Background (Outside) xor Background 2-10)
+  paths on one side only: uncertain is what a round brush (d < round(Single Mask Highlight Radius)) covers that is set down on the
+             path every third of its radius, anew from each vertex ; the rest is certain by the path
+  no uncertain pixel, or one side empty: the layer as it is
+  F, B     = for every pixel the colour of the certain pixel on that side which two sweeps bring there (3x3, 1 to the side, 1.4 across a corner;
+             the 2 outermost pixels of the layer keep their own), then the feather of Color Key with 3
+  a        = inside 1, outside 0, else (c - B).(F - B) / |F - B|², 0 to 1 ; 0 where F = B
+  rgb      = certain c, else F + max(2a - 1, 0) (c - F)
+  Invert Extraction swaps the two sides, clean-ups too
+  alpha    = a * the layer's own, then Edge Thin and Edge Feather as in Color Key's square and feather (a part of a pixel: a part of the way
+             to one more, along each axis), with Edge Threshold t > 0 between them: a / (1 + exp(25.5 (t - a))) for 0 < a < 1
+  Cleanup  : set down every third of Brush Radius r: Foreground adds Brush Pressure * 10^-(d²/r²), Background takes it away, foreground first,
+             in a square of 1.5 r each way ; where a foreground brush was, rgb = c
+  Blend With Original is by premultiplied colour
+  ```
+
   Color Key and Luma Key (AE 26.2.1; colours from 0 to 255). Colours, the key colour too, are rounded to whole steps, 255 at 8 bpc and 32768 at 16 and 32 bpc; the limits are not, so that at 16 bpc a colour can be just beside a limit that it is on at 8:
 
   ```

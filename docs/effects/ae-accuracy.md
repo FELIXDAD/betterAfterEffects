@@ -15,9 +15,9 @@
 | 状态 | 个数 |
 |---|---:|
 | 有对照，一致（最大差 ≤ 2） | 59 |
-| 有对照，有偏差 | 54 |
+| 有对照，有偏差 | 55 |
 | 有实现，没对照过 | 178 |
-| BAE 没有 | 8 |
+| BAE 没有 | 7 |
 
 ## 修复顺序
 
@@ -72,7 +72,7 @@ Checkbox Control（960）和 Slider Control（342）只有参数，已一致。
 
 之后：IDentifier（AE 的选择记录要在界面里选一次才能知道格式）→ CycoreFX 其余效果 → 其余有偏差和没对照过的效果。
 
-BAE 没有的 8 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓；其余 5 个按常用程度依次补上：Camera-Shake Deblur、PS Arbitrary Map、Reshape、Smear、Inner/Outer Key。
+BAE 没有的 7 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓；其余 4 个按常用程度依次补上：Camera-Shake Deblur、PS Arbitrary Map、Reshape、Smear。
 
 ## 清单
 
@@ -316,7 +316,7 @@ BAE 没有的 8 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Color Range | `ADBE Color Range` | 声明式（逐像素） | 有对照 168 组：8 位 132 组，99.8% 的像素最多差 1；差得多的是 Lab 里正好压在界限上的颜色（Lab 级数 97.7% 和 AE 相同，其余差 1） |
 | Difference Matte | `ADBE Difference Matte2` | Rust | 有对照 36 组，平均差 ≤ 1.8（模糊 30 时） |
 | Extract | `ADBE Extract` | 声明式（逐像素） | 有对照 36 组，一致（最大差 1） |
-| Inner/Outer Key | `ADBE ATG Extract` | — | 没有 |
+| Inner/Outer Key | `ADBE ATG Extract` | Rust | 有对照 119 组。抠像、单条路径、收缩、羽化、阈值、反转、混合 79 组：77 组每个像素最多差 1，另 2 组各有两个像素差 3。清理笔触 27 组：透明度最多差 4。图层有透明处 6 组：挨着全透明处的边有偏差（BAE 不留全透明像素的颜色）。纯杂色图 7 组：个别像素算确定还是不确定和 AE 不同，旁边的跟着变 |
 | Key Cleaner | `ADBE KeyCleaner` | Rust | 有实现，没对照 |
 | Keylight (1.2) | `Keylight 906` | Rust | 12-23 按 AE 26.2.1 的插件重做了颜色校正（两组）、屏幕增益、裁剪、替换方式和来源裁切：六种颜色 13 组参数 32 位逐像素一致；绿幕画面 47 组单独改一个参数，除裁剪回滚 4 级外平均差都在 2.6 以内（以前最多 15.7）。以前：有对照 29 组，最大差 115 / 平均差 4.70（有偏差：收缩/扩展的边缘像素；其余 0–23） |
 | Linear Color Key | `ADBE Linear Color Key2` | 声明式（逐像素） | 有对照 10 组，最大差 6 / 平均差 0.35（有偏差） |
