@@ -1709,7 +1709,7 @@ fn spec_diff(a: &PrimSpec, b: &PrimSpec) -> (Vec<String>, Vec<&'static str>) {
     let attrs = listed(
         names
             .into_iter()
-            .filter(|n| a.attrs.get(*n) != b.attrs.get(*n)),
+            .filter(|n| a.attrs.get(n) != b.attrs.get(n)),
     );
     let mut fields = Vec::new();
     if a.prim_type != b.prim_type {
