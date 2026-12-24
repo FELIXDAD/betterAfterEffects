@@ -18,7 +18,7 @@ use std::ops::Range;
 use bae_gpu::wgpu;
 use rustc_hash::FxHashMap;
 
-use super::masks::{largest_texels, page_texels, texels_of};
+use super::masks::{PAGE_TEXELS, largest_texels, page_texels, texels_of};
 use crate::graph::{CompositeNode, NodeId, NodeKind, OpInput, RenderGraph};
 use crate::pool::bucket;
 
@@ -176,8 +176,9 @@ struct Planner<'a> {
     /// Whether a composite's layer needs a copy of what is below it.
     backdrop: &'a dyn Fn(&CompositeNode, usize) -> bool,
     texel: u64,
-    /// Masks are drawn with what reads them, not before the first step.
-    masks: bool,
+    /// Masks are drawn with what reads them, not before the first step: the texels of a
+    /// page of them ([`mask_page`]).
+    masks: Option<u64>,
     budget: u64,
     /// Position in [`schedule`], by node.
     place: Vec<usize>,
@@ -188,15 +189,15 @@ struct Planner<'a> {
 }
 
 /// The steps of `graph`'s frame. `needed` nodes are drawn or, without
-/// `drawn`, taken from a cache. `masks`: they are drawn as any other node (else
-/// they are there already).
+/// `drawn`, taken from a cache. `masks`: they are drawn as any other node, in pages of so
+/// many texels (else they are there already).
 pub(super) fn plan(
     graph: &RenderGraph,
     needed: &[bool],
     drawn: &[bool],
     format: wgpu::TextureFormat,
     budget: Budget,
-    masks: bool,
+    masks: Option<u64>,
     backdrop: &dyn Fn(&CompositeNode, usize) -> bool,
 ) -> Plan {
     let nodes = graph.nodes.len();
@@ -278,7 +279,7 @@ impl Planner<'_> {
         let of = match &n.kind {
             NodeKind::Composite(_) | NodeKind::Fill(_) => Use::Target,
             NodeKind::Source(s) if !s.source.takes_texture() => return None,
-            NodeKind::Mask(m) if self.masks && !m.rasters.is_empty() => {
+            NodeKind::Mask(m) if self.masks.is_some() && !m.rasters.is_empty() => {
                 return Some((Use::Mask, in_rows(texels_of(m))));
             }
             NodeKind::Mask(_) | NodeKind::ShadowMap(_) => return None,
@@ -361,7 +362,8 @@ impl Planner<'_> {
             (NodeKind::Effect(_), Some(kind)) => Some(kind),
             // Its page is drawn with others in it.
             (NodeKind::Mask(m), Some(_)) => {
-                Some((Use::Through, in_rows(page_texels().max(largest_texels(m)))))
+                let page = self.masks.unwrap_or(PAGE_TEXELS);
+                Some((Use::Through, in_rows(page.max(largest_texels(m)))))
             }
             _ => None,
         };
@@ -684,24 +686,45 @@ fn set_budget(value: &str) -> Option<u64> {
     }
 }
 
-/// Bytes of GPU memory BAE may use. Asking the system takes as long as drawing
-/// a few layers, so it is asked once a second.
+/// Bytes of GPU memory BAE may use.
 pub(super) fn gpu_limit() -> u64 {
+    gpu_memory()[0]
+}
+
+/// Bytes of GPU memory BAE may use (less while other programs need theirs), and those it
+/// uses. Asking the system takes as long as drawing a few layers, so it is asked once a
+/// second.
+fn gpu_memory() -> [u64; 2] {
     use std::time::{Duration, Instant};
-    static LAST: parking_lot::Mutex<Option<(Instant, u64)>> = parking_lot::Mutex::new(None);
+    static LAST: parking_lot::Mutex<Option<(Instant, [u64; 2])>> = parking_lot::Mutex::new(None);
     let mut last = LAST.lock();
-    if let Some((at, limit)) = *last
+    if let Some((at, memory)) = *last
         && at.elapsed() < Duration::from_secs(1)
     {
-        return limit;
+        return memory;
     }
     #[cfg(feature = "media")]
-    let limit = bae_media::memory::gpu_memory().map(|memory| memory.limit());
+    let memory = bae_media::memory::gpu_memory().map(|memory| [memory.limit(), memory.used]);
     #[cfg(not(feature = "media"))]
-    let limit = None;
-    let limit = limit.unwrap_or(4 << 30);
-    *last = Some((Instant::now(), limit));
-    limit
+    let memory = None;
+    let memory = memory.unwrap_or([4 << 30, 0]);
+    *last = Some((Instant::now(), memory));
+    memory
+}
+
+/// Texels of a page of masks. More on a card with memory of its own, as far as it has
+/// room now: what BAE may use and does not, and the `idle` bytes it has ready for textures;
+/// an eighth of all at most, as a frame ([`Budget::of`]).
+pub(super) fn mask_page(gpu: &bae_gpu::GpuContext, idle: u64) -> u64 {
+    // (Tests draw small frames in parts.)
+    if let Some(bytes) = crate::testing::frame_budget() {
+        return (bytes / 24).clamp(256 * 256, PAGE_TEXELS);
+    }
+    if gpu.adapter_info().device_type != wgpu::DeviceType::DiscreteGpu {
+        return PAGE_TEXELS;
+    }
+    let [limit, used] = gpu_memory();
+    page_texels((limit + idle).saturating_sub(used).min(limit / 8))
 }
 
 #[cfg(test)]

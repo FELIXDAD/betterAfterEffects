@@ -103,7 +103,8 @@ fn srgb(c: f32) -> f32 {
     }
 }
 
-type P = [f64; 2];
+/// A corner of a polygon.
+pub type P = [f64; 2];
 
 fn area(c: &[P]) -> f64 {
     let n = c.len();
@@ -193,7 +194,7 @@ fn dedup(c: &[P]) -> Vec<P> {
 /// One simple polygon of `outer` with `holes` spliced in through bridges
 /// (Eberly's method: each hole, rightmost first, joins a visible outer
 /// vertex to the right of it).
-fn bridge(outer: &[P], holes: &[Vec<P>]) -> Vec<P> {
+pub fn bridge(outer: &[P], holes: &[Vec<P>]) -> Vec<P> {
     let mut poly = outer.to_vec();
     let mut holes: Vec<&Vec<P>> = holes.iter().collect();
     holes.sort_by(|a, b| {
@@ -268,7 +269,7 @@ fn triangle_contains(t: [P; 3], p: P) -> bool {
 
 /// Triangles (indices into `poly`, counter-clockwise like it) by ear
 /// clipping.
-pub(crate) fn triangulate(poly: &[P]) -> Vec<[usize; 3]> {
+pub fn triangulate(poly: &[P]) -> Vec<[usize; 3]> {
     let mut idx: Vec<usize> = (0..poly.len()).collect();
     let mut out = Vec::with_capacity(poly.len().saturating_sub(2));
     let mut guard = 0;

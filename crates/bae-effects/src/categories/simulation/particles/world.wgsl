@@ -219,6 +219,9 @@ fn piece_of(whole: vec2f, square: bool) -> vec2f {
     return min(whole, vec2f(min(side, select(1e9, min(whole.x, whole.y), square)))) / whole;
 }
 
+// Whether `world_particle` is nearer than `frame.focal`.
+var<private> in_front: bool;
+
 fn world_particle(id: u32, t: f32, s: State, lifespan: f32) -> Sprite {
     let age = t - s.birth;
     let a = clamp(age / max(.000001, lifespan), 0., 1.);
@@ -253,6 +256,8 @@ fn world_particle(id: u32, t: f32, s: State, lifespan: f32) -> Sprite {
     }
     let point = frame.projection * vec4f(pos, 1.);
     let along = max(.001, point.w);
+    // (One just there is not.)
+    in_front = point.w < frame.focal * .999999;
     // (AE counts places from the middle of the first pixel.)
     let seen = point.xy / along + .5;
     there = there && point.w > select(.001, 1., point.z > 0.);

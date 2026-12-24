@@ -139,14 +139,5 @@ fn composite(@builtin(global_invocation_id) tid: vec3u) {
             }
         }
     }
-    if u.kind == 9u && u.ripple.w > 0. {
-        let guides=array<vec4f,2>(u.ripple,u.material);
-        for(var i=0u;i<2u;i++){
-            let guide=guides[i];
-            let distance_from_edge=abs(length(vec2f(xy)+.5-guide.xy)-guide.z);
-            let line=select(0.,1.-smoothstep(.4,1.4,distance_from_edge),guide.z>0.);
-            result=mix(result,vec4f(1.,.65,.22,1.),line);
-        }
-    }
     store(xy, result);
 }
