@@ -566,6 +566,21 @@ fn what_only_the_pdf_has_is_said() {
     assert_eq!(why("/AI11Text :|0 /FreeUndo ,|;"), "a text");
     assert_eq!(why("/SymbolInstance :|(Star)  /SymbolRef ,|;"), "a symbol");
     assert_eq!(why("1 2 Xz|0 0 m|5 5 L|f"), "Xz");
+    let masked = |off: u8| {
+        format!(
+            "0 0 m|5 0 L|5 5 L|f|%_/ArtDictionary :|%_/Mask :|%_1 /Bool (Clipping) ,|\
+             %_0 /Bool (Inverted) ,|%_{off} /Bool (Disabled) ,|%_X=|%_0 0 m|%_5 5 L|%_f|%_X+|\
+             %_ (Art) ,|%_; (AI9_Mask) ,|%_;"
+        )
+    };
+    assert_eq!(why(&masked(0)), "an opacity mask");
+    read_native(native("", &masked(1)).as_bytes()).unwrap();
+    // The PDF would lose an image.
+    let image = "%AI5_BeginRaster|() 1 XG|[ 1 0 0 1 0 0 ] 0 0 1 1 1 1 8 3 1 0|%%BeginData: 6|XI|000\
+        |%%EndData|XH|%AI5_EndRaster|N";
+    let both = read_native(native("", &format!("{image}|{}", masked(0))).as_bytes()).unwrap();
+    assert_eq!(both.doc.artboards[0].layers[0].items.len(), 2);
+    assert!(both.doc.warnings.iter().any(|w| w.contains("opacity mask")));
     assert_eq!(read_native(b"%PDF-1.6").unwrap_err(), "another format");
     // CMYK without the document's profile would be another colour.
     let cmyk = native("%AI9_ColorModel: 2", "1 0 0 0 k|0 0 m|5 5 L|f");
@@ -996,16 +1011,27 @@ fn symbols_are_read_without_the_pdf() {
     assert_eq!(points[2][0] - points[0][0], 40.0);
 }
 
-/// What cannot be read in a symbol matters only where the symbol is used.
+/// What cannot be read in a symbol, or a mask there, matters only where the symbol is used.
 #[test]
 fn symbols_that_nothing_shows_do_not_matter() {
-    let symbol = "%AI14_BeginSymbol|(Arrow)|0 A|0 Xw|u|0 0 0 0 1 0 0 Xa|0 0 m|0 10 L|20 0 L|f|\
-        1 2 Xz|U|9 () XW|%AI10_EndSymbol";
-    let unused = native(symbol, "0 0 m|0 10 L|20 0 L|f");
-    assert_eq!(paths(&read_native(unused.as_bytes()).unwrap()).len(), 1);
-    let used = "/SymbolInstance :|(Arrow)  /SymbolRef ,|1 0 0 1 0 0 /RTransformMatrix|,|;";
-    let used = native(symbol, used);
-    assert_eq!(read_native(used.as_bytes()).unwrap_err(), "Xz");
+    let mask = "%_/Mask :|%_1 /Bool (Clipping) ,|%_0 /Bool (Inverted) ,|%_0 /Bool (Disabled) ,|%_X=|\
+        %_X+|%_; (AI9_Mask) ,";
+    let of_all = format!("U|{mask}");
+    for (odd, why) in [
+        ("1 2 Xz|U", "Xz"),
+        (&format!("{mask}|U"), "an opacity mask"),
+        (&of_all, "an opacity mask"),
+    ] {
+        let symbol = format!(
+            "%AI14_BeginSymbol|(Arrow)|0 A|0 Xw|u|0 0 0 0 1 0 0 Xa|0 0 m|0 10 L|20 0 L|f|{odd}|\
+             9 () XW|%AI10_EndSymbol"
+        );
+        let used = "/SymbolInstance :|(Arrow)  /SymbolRef ,|1 0 0 1 0 0 /RTransformMatrix|,|;";
+        let unused = native(&symbol, "0 0 m|0 10 L|20 0 L|f");
+        assert_eq!(paths(&read_native(unused.as_bytes()).unwrap()).len(), 1);
+        let used = native(&symbol, used);
+        assert_eq!(read_native(used.as_bytes()).unwrap_err(), why);
+    }
 }
 
 /// An image with an effect: what that draws comes first, then in comments the image itself,
