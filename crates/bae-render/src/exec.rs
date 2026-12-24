@@ -456,11 +456,7 @@ pub(crate) fn execute(
     // Work the sources share (vector rasters drawn in one pass), before the
     // first of them renders.
     let mut batches = crate::source::FrameBatches::new(gpu.clone());
-    for (node, _) in graph.nodes.iter().zip(&needed).filter(|(_, n)| **n) {
-        if let NodeKind::Source(src) = &node.kind {
-            src.source.batch(&mut batches, &src.request);
-        }
-    }
+    batch_sources(graph, &needed, &mut batches);
     // Last: what is drawn comes first.
     for id in graph.ready.iter().filter(|id| !needed[id.index()]) {
         if let NodeKind::Source(src) = &graph.nodes[id.index()].kind {
@@ -1412,6 +1408,58 @@ fn passed_on(graph: &RenderGraph, candidates: &[bool]) -> Vec<Option<usize>> {
         }
     }
     passed
+}
+
+/// The sources' shared work ([`crate::LayerSource::batch`]). What goes into one picture for a
+/// plug-in's effect is a group of its own: vector rasters drawn beside others come out a step
+/// apart in a pixel or two, and a plug-in may make a brush stroke of that. So its frame is
+/// the same whether others are drawn ahead with it or not, and whatever else the comp has.
+fn batch_sources(graph: &RenderGraph, needed: &[bool], batches: &mut crate::source::FrameBatches) {
+    let mut done: Vec<bool> = needed.iter().map(|needed| !needed).collect();
+    let batch = |i: usize, batches: &mut crate::source::FrameBatches| {
+        if let NodeKind::Source(src) = &graph.nodes[i].kind {
+            src.source.batch(batches, &src.request);
+        }
+    };
+    let mut group = Vec::new();
+    let mut open = Vec::new();
+    let mut ends = Vec::new();
+    // (What an effect reads comes before it: the innermost first.)
+    for node in &graph.nodes {
+        let NodeKind::Effect(e) = &node.kind else {
+            continue;
+        };
+        if e.effect.def().plugin.is_none() {
+            continue;
+        }
+        // Its layer now, and any other picture: the layer when a frame drawn ahead has it.
+        node.kind.for_each_input(|picture| {
+            open.push(picture);
+            let from = group.len();
+            while let Some(id) = open.pop() {
+                if std::mem::replace(&mut done[id.index()], true) {
+                    continue;
+                }
+                match &graph.nodes[id.index()].kind {
+                    NodeKind::Source(_) => group.push(id.index()),
+                    kind => kind.for_each_input(|id| open.push(id)),
+                }
+            }
+            group[from..].sort_unstable();
+            ends.push(group.len());
+        });
+    }
+    let mut from = 0;
+    for end in ends {
+        if from < end {
+            group[from..end].iter().for_each(|i| batch(*i, batches));
+            batches.end_group();
+        }
+        from = end;
+    }
+    for i in (0..done.len()).filter(|i| !done[*i]) {
+        batch(i, batches);
+    }
 }
 
 /// Nodes whose only reader in the graph is one effect reading them as a
