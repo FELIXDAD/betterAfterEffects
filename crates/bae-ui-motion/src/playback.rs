@@ -2716,8 +2716,7 @@ fn memory_sample() -> MemorySample {
     let cached = ram.bytes() + ram::freeing();
     let s = MemorySample {
         cached,
-        other_resident: bae_platform::memory::resident_bytes()
-            .map(|rss| rss.saturating_sub(cached)),
+        other_resident: held_by_bae().map(|held| held.saturating_sub(cached)),
         available: bae_platform::memory::available_bytes()
             .map(|a| less_helpers(a, bae_platform::memory::helpers().unused())),
     };
@@ -2742,6 +2741,17 @@ fn memory_sample() -> MemorySample {
         *logged = s;
     }
     s
+}
+
+/// What the process holds. On macOS its footprint: frames the system
+/// compressed are no longer resident, and the resident memory was less than
+/// the cache alone.
+fn held_by_bae() -> Option<u64> {
+    if cfg!(target_os = "macos") {
+        bae_platform::process::memory_of_pid(std::process::id())
+    } else {
+        bae_platform::memory::resident_bytes()
+    }
 }
 
 /// What is free without the part of the AE plug-in runners' share they do not

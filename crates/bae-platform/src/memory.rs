@@ -227,8 +227,8 @@ mod platform {
         (result == 0 && size == size_of::<u64>()).then_some(bytes)
     }
 
-    /// Memory the system can give out without swapping: free pages plus the
-    /// ones it reclaims first (inactive, purgeable, speculative).
+    /// Memory the system can give out without compressing or swapping anything
+    /// ([`available_pages`]).
     pub fn available_bytes() -> Option<u64> {
         let mut stats = MaybeUninit::<libc::vm_statistics64>::uninit();
         let mut count = libc::HOST_VM_INFO64_COUNT;
@@ -251,11 +251,20 @@ mod platform {
         let stats = unsafe { stats.assume_init() };
         // SAFETY: vm_page_size is set by the system before main.
         let page = unsafe { libc::vm_page_size } as u64;
-        let pages = u64::from(stats.free_count)
-            + u64::from(stats.inactive_count)
-            + u64::from(stats.purgeable_count)
-            + u64::from(stats.speculative_count);
-        Some(pages * page)
+        Some(available_pages(&stats) * page)
+    }
+
+    /// Free pages, those that hold files and those their programs let go
+    /// (purgeable). Not the inactive ones: they are programs' own memory too,
+    /// BAE's cached frames after a while. Speculative pages (files read ahead)
+    /// are in `free_count`, as Apple's header says, and in the file-backed ones:
+    /// file-backed and anonymous pages are together just the active, inactive
+    /// and speculative ones.
+    pub(super) fn available_pages(stats: &libc::vm_statistics64) -> u64 {
+        let files = stats
+            .external_page_count
+            .saturating_sub(stats.speculative_count);
+        u64::from(stats.free_count) + u64::from(files) + u64::from(stats.purgeable_count)
     }
 
     /// Whether the system says memory is short: its memory pressure level
@@ -368,6 +377,32 @@ mod tests {
         );
         // Asking does not fail (a normal machine is not short).
         let _ = super::under_pressure();
+    }
+
+    /// What a Mac with 16 GB said, and the same with GiBs of a program's memory
+    /// that went inactive.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn files_read_ahead_count_once_and_programs_memory_not_at_all() {
+        // SAFETY: a structure of numbers.
+        let mut stats: libc::vm_statistics64 = unsafe { std::mem::zeroed() };
+        stats.speculative_count = 55_218;
+        stats.free_count = 102_203 + stats.speculative_count;
+        stats.active_count = 313_812;
+        stats.inactive_count = 257_931;
+        stats.external_page_count = 332_127;
+        stats.internal_page_count = 294_834;
+        stats.purgeable_count = 6_110;
+        assert_eq!(
+            stats.external_page_count + stats.internal_page_count,
+            stats.active_count + stats.inactive_count + stats.speculative_count
+        );
+        let available = super::platform::available_pages(&stats);
+        assert_eq!(available, 102_203 + 332_127 + 6_110);
+
+        stats.internal_page_count += 500_000;
+        stats.inactive_count += 500_000;
+        assert_eq!(super::platform::available_pages(&stats), available);
     }
 
     #[test]
