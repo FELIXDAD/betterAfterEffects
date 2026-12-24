@@ -74,52 +74,64 @@ def access():
 
 def run_window(mode, iteration):
     from startup_windows import first_window
-    select(mode)
+    if mode == "baseline":
+        exe = ROOT / "base" / "bae.exe"
+    else:
+        select(mode)
+        exe = DIR / "bae.exe"
     home = ROOT / f"{mode}-{iteration}"
     logfile = home.with_suffix(".log")
     warmed = None
+    early_rss = None
     peak = 0
 
     def wait(proc, start):
-        nonlocal warmed, peak
+        nonlocal warmed, early_rss, peak
         import psutil
+        visible = time.perf_counter()
         child = psutil.Process(proc.pid)
         with logfile.open("rb") as stream:
             tail = b""
             while proc.poll() is None and time.perf_counter() - start < 300:
-                peak = max(peak, child.memory_info().peak_wset)
+                memory = child.memory_info()
+                peak = max(peak, memory.peak_wset)
+                if early_rss is None and time.perf_counter() - visible >= 1:
+                    early_rss = memory.rss
                 tail += stream.read()
-                if b"warm-up done" in tail:
+                if warmed is None and b"warm-up done" in tail:
                     warmed = 1000 * (time.perf_counter() - start)
+                if warmed is not None and early_rss is not None:
                     return
                 tail = tail[-32:]
                 time.sleep(.025)
 
     with logfile.open("wb") as log:
-        window, rss = first_window(DIR / "bae.exe", home, log=log, observe=wait)
+        window, rss = first_window(exe, home, log=log, observe=wait)
     data = logfile.read_bytes()
     opens = re.findall(rb"FXC_OPEN_US (\d+)", data)
     hits = re.findall(rb"FXC_FIRST_US (\d+)", data)
-    if len(opens) != 1 or len(hits) != 1:
+    if mode != "baseline" and (len(opens) != 1 or len(hits) != 1):
         raise ValueError(f"{mode}: expected exactly one open and at least one hit")
     cache = sum(f.stat().st_size for f in home.rglob("*.dxbc"))
-    return (window, warmed, rss, peak, int(opens[0]), int(hits[0]), cache)
+    if mode == "baseline":
+        return (window, warmed, early_rss, rss, peak, None, None, cache)
+    return (window, warmed, early_rss, rss, peak, int(opens[0]), int(hits[0]), cache)
 
 
 def windows():
     os.environ["BAE_LOG"] = "info"
     values = defaultdict(list)
-    print("FXC_COLUMNS window_ms prepared_ms rss_B peak_B open_us first_us cache_B")
+    print("FXC_COLUMNS window_ms prepared_ms early_rss_B rss_B peak_B open_us first_us cache_B")
     for i in range(3):
-        for mode in MODES[i:] + MODES[:i]:
+        for mode in ("baseline",) + MODES[i:] + MODES[:i]:
             row = run_window(mode, i)
             print("FXC_SAMPLE", mode, i, *row, flush=True)
             values[mode].append(row)
-    for mode in MODES:
+            if row[1] is None or row[2] is None:
+                raise ValueError(f"{mode}: incomplete warm-up or memory sample")
+    for mode in values:
         row = [statistics.median(c) if None not in c else None for c in zip(*values[mode])]
         print("FXC_MEDIAN", mode, *row)
-    if any(row[1] is None for rows in values.values() for row in rows):
-        raise ValueError("warm-up did not complete on every launch")
 
 
 if __name__ == "__main__":
