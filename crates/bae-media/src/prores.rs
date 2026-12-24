@@ -235,6 +235,7 @@ unsafe impl Send for Rows<'_> {}
 
 impl Rows<'_> {
     /// Pixels of row `y`, from byte `x` on.
+    #[inline(always)]
     fn write(&mut self, x: usize, y: usize, pixels: &[u8]) {
         let from = y * self.1 + x;
         self.0
@@ -376,6 +377,7 @@ type Block = [f32; 64];
 /// Buffers one slice decodes into (kept per thread).
 #[derive(Default)]
 struct Scratch {
+    /// All 0 between two slices: most blocks have few coefficients or none.
     blocks: Vec<Block>,
     /// Blocks with more than their DC coefficient.
     ac: Vec<bool>,
@@ -441,7 +443,44 @@ impl<'a> Parts<'a> {
     }
 }
 
+/// Decodes a slice into `band`.
 fn decode_slice(
+    slice: &[u8],
+    header: &Header,
+    place: Place,
+    colors: &Colors,
+    band: &mut Band<'_>,
+    s: &mut Scratch,
+) -> Result<(), Bad> {
+    #[cfg(target_arch = "x86_64")]
+    {
+        /// [`any_slice`], compiled for processors since 2013: the same result, with
+        /// longer vectors and shifts that take one step.
+        #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt")]
+        fn wide(
+            slice: &[u8],
+            header: &Header,
+            place: Place,
+            colors: &Colors,
+            band: &mut Band<'_>,
+            s: &mut Scratch,
+        ) -> Result<(), Bad> {
+            any_slice(slice, header, place, colors, band, s)
+        }
+        if is_x86_feature_detected!("avx2")
+            && is_x86_feature_detected!("bmi1")
+            && is_x86_feature_detected!("bmi2")
+            && is_x86_feature_detected!("lzcnt")
+        {
+            // SAFETY: the processor has all of it.
+            return unsafe { wide(slice, header, place, colors, band, s) };
+        }
+    }
+    any_slice(slice, header, place, colors, band, s)
+}
+
+#[inline(always)]
+fn any_slice(
     slice: &[u8],
     header: &Header,
     Place { mb_x, mbs, rows }: Place,
@@ -510,6 +549,7 @@ fn decode_slice(
     let [luma, cb, cr] = &s.planes;
     let (mut u, mut v) = ([0.0; WIDEST], [0.0; WIDEST]);
     let mut alpha = [u16::MAX; WIDEST];
+    let mut row = [0; WIDEST * 8];
     for y in 0..rows {
         for (plane, out) in [(cb, &mut u), (cr, &mut v)] {
             let row = &plane[y * chroma_width..(y + 1) * chroma_width];
@@ -532,7 +572,6 @@ fn decode_slice(
         if header.alpha != 0 {
             alpha[..luma_width].copy_from_slice(&s.alpha[values.clone()]);
         }
-        let mut row = [0; WIDEST * 8];
         colors.convert(&luma[values], &u, &v, &alpha, &mut row);
         band.write(8 * x0, y, &row[..columns * 8]);
     }
@@ -540,6 +579,7 @@ fn decode_slice(
 }
 
 /// The macroblocks (a bit each) whose `alpha` is 0 everywhere.
+#[inline(always)]
 fn clear_macroblocks(alpha: &[u16], mbs: usize) -> u8 {
     let mut seen = [0_u16; 8];
     for row in alpha.chunks_exact(16 * mbs) {
@@ -552,6 +592,7 @@ fn clear_macroblocks(alpha: &[u16], mbs: usize) -> u8 {
 
 /// The samples of a slice into `planes`: `side` (8 or, at half size, 4) by each block.
 /// Those of `clear` macroblocks (a bit each) are not looked at: 0.
+#[inline(always)]
 fn reconstruct(
     parts: &Parts<'_>,
     header: &Header,
@@ -563,11 +604,13 @@ fn reconstruct(
 ) -> Result<(), Bad> {
     let chroma_blocks = if header.chroma444 { 4 } else { 2 };
     let all = (4 + 2 * chroma_blocks) * mbs;
-    out.clear();
-    out.resize(all, [0.0; 64]);
+    if out.len() < all {
+        out.resize(all, [0.0; 64]);
+    }
+    let out = &mut out[..all];
     ac.clear();
     ac.resize(all, false);
-    {
+    let read = {
         let (y, chroma) = out.split_at_mut(4 * mbs);
         let (cb, cr) = chroma.split_at_mut(chroma_blocks * mbs);
         let (y_ac, chroma) = ac.split_at_mut(4 * mbs);
@@ -577,21 +620,29 @@ fn reconstruct(
             let scale = scales(weights, parts.q_scale);
             Lane::new(data, header.interlace != 0, scale, out, ac)
         };
-        coefficients([
-            lane(y_data, &header.luma_weights, y, y_ac)?,
-            lane(cb_data, &header.chroma_weights, cb, cb_ac)?,
-            lane(cr_data, &header.chroma_weights, cr, cr_ac)?,
-        ])?;
+        let lanes = [
+            lane(y_data, &header.luma_weights, y, y_ac),
+            lane(cb_data, &header.chroma_weights, cb, cb_ac),
+            lane(cr_data, &header.chroma_weights, cr, cr_ac),
+        ];
+        match lanes {
+            [Ok(y), Ok(cb), Ok(cr)] => coefficients([y, cb, cr]),
+            [y, cb, cr] => y.and(cb).and(cr).map(|_| ()),
+        }
+    };
+    if read.is_err() {
+        out.fill([0.0; 64]);
+        return read;
     }
-    let (mut out, mut ac) = (out.as_slice(), ac.as_slice());
+    let (mut out, mut ac) = (out, ac.as_slice());
     for (plane, samples) in planes.iter_mut().enumerate() {
         let blocks = if plane == 0 { 4 } else { chroma_blocks };
         let width = blocks / 2 * side * mbs;
         samples.resize(width * 2 * side, 0.0);
-        let (now, rest) = out.split_at(blocks * mbs);
+        let (now, rest) = out.split_at_mut(blocks * mbs);
         let (now_ac, rest_ac) = ac.split_at(blocks * mbs);
         (out, ac) = (rest, rest_ac);
-        for (k, (block, &ac)) in now.iter().zip(now_ac).enumerate() {
+        for (k, (block, &ac)) in now.iter_mut().zip(now_ac).enumerate() {
             // Block k: macroblock k / blocks, block k % blocks (Figures 6–8).
             let (m, b) = (k / blocks, k % blocks);
             let (bx, by) = match (plane, blocks) {
@@ -612,6 +663,10 @@ fn reconstruct(
                     row[..side].fill(value);
                 }
             }
+            match ac {
+                true => block.fill(0.0),
+                false => block[0] = 0.0,
+            }
         }
     }
     Ok(())
@@ -621,6 +676,7 @@ fn reconstruct(
 /// The transform goes to half the size directly: that is exactly the mean of each four
 /// samples. The mean of four colours by their alpha is only the same as long as the
 /// alpha is, so a slice that has it otherwise is decoded whole.
+#[inline(always)]
 fn halve(
     parts: &Parts<'_>,
     header: &Header,
@@ -679,8 +735,8 @@ fn halve(
     let side = if same { 4 } else { 8 };
     reconstruct(parts, header, (mbs, clear), side, blocks, ac, planes)?;
     let [luma, cb, cr] = &*planes;
+    let mut row = [0; WIDEST * 8];
     for y in 0..rows / 2 {
-        let mut row = [0; WIDEST * 8];
         if same {
             let (u, v) = (row_of(cb, y, wide), row_of(cr, y, wide));
             colors.convert(&luma[y * wide..][..wide], &u, &v, &means[y], &mut row);
@@ -718,6 +774,7 @@ fn halve(
 
 /// The mean colour of two pixels and the two below, by their alpha; `alpha` is the mean
 /// of that.
+#[inline(always)]
 fn by_alpha(upper: &[u8; 16], lower: &[u8; 16], alpha: u16) -> [u8; 8] {
     let mut sums = [0.0_f32; 4];
     for pixel in [upper, lower]
@@ -735,11 +792,13 @@ fn by_alpha(upper: &[u8; 16], lower: &[u8; 16], alpha: u16) -> [u8; 8] {
     pixel.to_ne_bytes()
 }
 
+#[inline(always)]
 fn u64_channels(pixel: u64) -> [f32; 4] {
     std::array::from_fn(|i| f32::from((pixel >> (16 * i)) as u16))
 }
 
 /// Reconstructed samples as 16-bit code values, (v + 256) / 512 of 65536.
+#[inline(always)]
 fn code_values(from: &[f32], to: &mut [u8]) {
     for (&v, to) in from.iter().zip(to.as_chunks_mut::<2>().0) {
         let value = ((v + 256.0) * 128.0).clamp(0.0, 65535.0) + 0.5;
@@ -781,6 +840,7 @@ impl Colors {
     }
 
     /// One row into `out`, 8 bytes each.
+    #[inline(always)]
     fn convert(
         &self,
         y: &[f32],
@@ -859,11 +919,13 @@ struct Bits<'a> {
 }
 
 impl Bits<'_> {
+    #[inline(always)]
     fn left(&self) -> usize {
         (self.data.len() * 8).saturating_sub(self.pos)
     }
 
     /// The next 57 bits at least, in the top of the word.
+    #[inline(always)]
     fn peek(&self) -> u64 {
         let at = self.pos / 8;
         let word = match self.data.get(at..at + 8) {
@@ -882,6 +944,7 @@ impl Bits<'_> {
     }
 
     /// `n` (≤ 56) bits.
+    #[inline(always)]
     fn read(&mut self, n: u32) -> u64 {
         if n == 0 {
             return 0;
@@ -892,11 +955,13 @@ impl Bits<'_> {
     }
 
     /// endOfData(): 31 bits or fewer left, all zero.
+    #[inline(always)]
     fn at_end(&self) -> bool {
         let left = self.left();
         left <= 31 && self.peek() >> (64 - left.max(1)) == 0
     }
 
+    #[inline(always)]
     fn code(&mut self, (last_rice_q, k_rice, k_exp): Code) -> Result<u32, Bad> {
         // The longest code is 3 + 24 + 1 + 24 + 3 bits: one look has it all.
         let word = self.peek();
@@ -979,6 +1044,7 @@ static LEVELS: [Prefixes; 16] = {
 };
 
 /// The inverse of S(n) (Table 8).
+#[inline(always)]
 fn signed(symbol: u32) -> i32 {
     if symbol.is_multiple_of(2) {
         (symbol / 2) as i32
@@ -1041,6 +1107,7 @@ struct Lane<'a> {
 
 impl<'a> Lane<'a> {
     /// With the first coefficients.
+    #[inline(always)]
     fn new(
         data: &'a [u8],
         interlaced: bool,
@@ -1129,27 +1196,38 @@ impl<'a> Lane<'a> {
 }
 
 /// Reads the lanes together: the processor does something for one while it waits for the
-/// bits of another.
+/// bits of another. Two at a time; all three where there are registers enough for them.
+#[inline(always)]
 fn coefficients(mut lanes: [Lane<'_>; 3]) -> Result<(), Bad> {
-    let mut done = 0;
-    while done == 0 {
-        for (i, lane) in lanes.iter_mut().enumerate() {
-            done |= usize::from(!lane.step()?) << i;
+    let mut going = [true; 3];
+    if cfg!(target_arch = "aarch64") {
+        while going == [true; 3] {
+            for (going, lane) in going.iter_mut().zip(&mut lanes) {
+                *going = lane.step()?;
+            }
         }
     }
-    let mut left = (lanes.iter_mut().enumerate())
-        .filter(|(i, _)| done >> i & 1 == 0)
-        .map(|(_, lane)| lane);
-    if let (Some(one), Some(other)) = (left.next(), left.next()) {
-        while one.step()? && other.step()? {}
+    let mut left = (lanes.into_iter().zip(going)).filter_map(|(lane, going)| going.then_some(lane));
+    let Some(mut one) = left.next() else {
+        return Ok(());
+    };
+    for mut other in left {
+        loop {
+            if !one.step()? {
+                one = other;
+                break;
+            }
+            if !other.step()? {
+                break;
+            }
+        }
     }
-    for lane in &mut lanes {
-        while lane.step()? {}
-    }
+    while one.step()? {}
     Ok(())
 }
 
 /// scanned_alpha(): the slice's raster-scanned alpha values, 16 bits deep.
+#[inline(always)]
 fn alpha(data: &[u8], kind: u8, out: &mut [u16]) {
     let mut bits = Bits { data, pos: 0 };
     let (mask, small, escape, deep) = if kind == 1 {
@@ -1191,6 +1269,7 @@ fn alpha(data: &[u8], kind: u8, out: &mut [u16]) {
 
 /// What each coefficient is multiplied by, transposed: its weight and the
 /// slice's scale (§7.3), and the factors [`idct`] leaves to its input.
+#[inline(always)]
 fn scales(weights: &[u8; 64], q_scale: i32) -> Block {
     // cos(k π / 16) · √2, the first 1.
     const FACTORS: [f32; 8] = [
@@ -1238,6 +1317,7 @@ fn idct_1d(r: &mut [[f32; 8]; 8]) {
 
 /// The inverse transform of `block` ([`scales`]) into the first 8 columns of
 /// the first 8 rows of `out`, each `width` long.
+#[inline(always)]
 fn idct(block: &Block, out: &mut [f32], width: usize) {
     let mut r: [[f32; 8]; 8] = std::array::from_fn(|u| std::array::from_fn(|v| block[u * 8 + v]));
     idct_1d(&mut r);
@@ -1252,6 +1332,7 @@ fn idct(block: &Block, out: &mut [f32], width: usize) {
 /// means of each 2 × 2 of its samples. Those have half as many frequencies: 8 − k looks
 /// like k in them, but for the sign, and nothing is left of 4. ([`scales`]'s factors,
 /// cos(k π / 16) · √2, are just what taking the mean leaves of each.)
+#[inline(always)]
 fn idct_half(block: &Block, out: &mut [f32], width: usize) {
     // cos(π / 8), cos(π / 4), cos(3 π / 8).
     const C: [f32; 3] = [0.923_879_5, std::f32::consts::FRAC_1_SQRT_2, 0.382_683_43];
