@@ -1491,8 +1491,7 @@ fn effect_params<'a>(
         params.tracks = &samples.tracks;
         params.mask_paths = &samples.paths;
         params.history = &samples.history;
-        params.history_worlds = &samples.history_worlds;
-        params.history_asked = &samples.history_asked;
+        params.history_at = &samples.history_at;
         params.ahead = &samples.ahead;
         params.parameter_keys = &samples.parameter_keys;
         params.document = samples.document;
