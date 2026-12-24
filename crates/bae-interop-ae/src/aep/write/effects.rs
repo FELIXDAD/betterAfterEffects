@@ -1330,10 +1330,7 @@ mod tests {
         let tree = |name: &str, attrs: &[(&str, AttrSpec)], children| PrimTree {
             name: name.into(),
             spec: PrimSpec {
-                attrs: attrs
-                    .iter()
-                    .map(|(n, a)| ((*n).into(), a.clone()))
-                    .collect(),
+                attrs: attrs.iter().map(|(n, a)| (*n, a.clone())).collect(),
                 ..PrimSpec::default()
             },
             children,
