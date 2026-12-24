@@ -1031,6 +1031,65 @@ fn symbols_are_read_without_the_pdf() {
     assert_eq!(points[2][0] - points[0][0], 40.0);
 }
 
+/// The highlight of a round gradient: as far from the middle as the data say, and turned and
+/// squeezed with its ellipse; also in a symbol. The numbers are Illustrator's, for a circle of 70
+/// with a highlight at (35, -20), made half as high and turned by 30 degrees.
+#[test]
+fn round_gradients_have_highlights() {
+    let list = "%AI5_BeginGradient: (Ball)|(Ball) 1 2 Bd|[|1 0 1 6 50 0 %_BS|0 0 1 6 50 100 %_BS|BD|\
+        %AI5_EndGradient";
+    let shape = |light: &str| {
+        format!(
+            "200 20 m|200 160 L|340 160 L|340 20 L|200 20 L|Bb|{light} Bh|1 (Ball) 0 0 0 1 1 0 0 1 0 0 1 Bg|\
+             60.621777176857 -35 17.5 30.3108885884285 270 90 Bm|f|0 BB"
+        )
+    };
+    let light = "25.3108874316923 -26.1602523391139 29.7448806762695 0.575875520706177";
+    let gradient = |copied: &Copied| match &paths(copied)[0].paints[0].brush {
+        Brush::Gradient(g) => g.clone(),
+        other => panic!("{other:?}"),
+    };
+    // Where the first colour is, on the page.
+    let focus = |g: &bae_vector::Gradient| {
+        let GradientKind::Radial {
+            highlight_length,
+            highlight_angle,
+        } = g.kind
+        else {
+            panic!("{g:?}")
+        };
+        let turn = bae_vector::kurbo::Affine::rotate(highlight_angle.to_radians());
+        let light = turn * ((g.end - g.start) * (highlight_length / 100.0)).to_point();
+        (
+            highlight_length,
+            g.transform * (g.start + light.to_vec2()) - g.transform * g.start,
+        )
+    };
+    let direct = read_native(native(list, &shape(light)).as_bytes()).unwrap();
+    let (length, off) = focus(&gradient(&direct));
+    assert!((length - 57.588).abs() < 0.01, "{length}");
+    // (The page has y down.)
+    assert!(
+        (off.x - 25.311).abs() < 0.01 && (off.y - 26.160).abs() < 0.01,
+        "{off:?}"
+    );
+    let without = read_native(native(list, &shape("0 0 0 0")).as_bytes()).unwrap();
+    assert_eq!(focus(&gradient(&without)).0, 0.0);
+    let symbol = format!(
+        "{list}|%_/AI11TextDocument : ,|%_0 0 /RulerOrigin ,|%AI14_BeginSymbol|(Ball)|0 A|0 Xw|{}|\
+         %AI10_EndSymbol",
+        shape(light)
+    );
+    let used = "/SymbolInstance :|(Ball)  /SymbolRef ,|2 0 0 -2 0 0 /RTransformMatrix|,|;";
+    let shown = read_native(native(&symbol, used).as_bytes()).unwrap();
+    let (length, twice) = focus(&gradient(&shown));
+    assert!((length - 57.588).abs() < 0.01, "{length}");
+    assert!(
+        (twice - off * 2.0).hypot() < 0.02,
+        "{twice:?}, not twice {off:?}"
+    );
+}
+
 /// The gradients in a symbol or a pattern are placed on the canvas, its paths from an origin of
 /// their own, y the other way: the gradient runs along the shape, from one corner to the other.
 #[test]
