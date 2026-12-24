@@ -169,7 +169,10 @@ fn mixed(v: vec4<f32>) -> vec4<f32> {
 }
 
 fn texel(p: vec2<i32>, kept: Kept) -> vec4<f32> {
-    if !KEPT { return textureLoad(t_src, p, 0); }
+    if !KEPT {
+        let own = textureLoad(t_src, p, 0);
+        return select(own, vec4<f32>(own.rgb * own.a, own.a), kept.straight);
+    }
     let q = p - kept.at;
     if any(q < vec2<i32>(0)) || any(q >= vec2<i32>(textureDimensions(t_src))) {
         return vec4<f32>(0.0);
@@ -644,21 +647,25 @@ override LOAD_EDGE_TEXELS: bool = false;
 // Bilinear interpolation of the layer's image at `q`, in texels, at most half
 // a texel within `end`, where its content ends. With `LOAD_EDGE_TEXELS` a
 // lookup that reached the texel beyond, if with weight 0, loads its texels,
-// weighted in the 1/256 steps of the filter.
+// weighted in the 1/256 steps of the filter. So does every lookup in a `straight`
+// image (Vello's shapes and text): mixed before they are multiplied, the transparent
+// texels around a letter would darken its edge.
 fn src_linear(q: vec2<f32>, end: vec2<f32>, inv_size: vec2<f32>, kept: Kept) -> vec4<f32> {
     let last = ceil(end) - 1.0;
     // (The coordinates of 16384 texels are good to 1/200.)
-    if !KEPT && (!LOAD_EDGE_TEXELS || all(q < last + (0.5 - 1.0 / 64.0))) {
+    if !KEPT && !kept.straight && (!LOAD_EDGE_TEXELS || all(q < last + (0.5 - 1.0 / 64.0))) {
         return textureSampleLevel(t_src, s_linear, q * inv_size, 0.0);
     }
     if KEPT { return kept_linear(q, inv_size, kept); }
     let first = floor(q - 0.5);
     let f = round((q - 0.5 - first) * 256.0) / 256.0;
     let a = vec2<i32>(first);
+    // (On whole pixels: most of what is flat.)
+    if kept.straight && all(f == vec2<f32>(0.0)) { return texel(a, kept); }
     let b = vec2<i32>(min(first + 1.0, last));
     return mix(
-        mix(textureLoad(t_src, a, 0), textureLoad(t_src, vec2<i32>(b.x, a.y), 0), f.x),
-        mix(textureLoad(t_src, vec2<i32>(a.x, b.y), 0), textureLoad(t_src, b, 0), f.x),
+        mix(texel(a, kept), texel(vec2<i32>(b.x, a.y), kept), f.x),
+        mix(texel(vec2<i32>(a.x, b.y), kept), texel(b, kept), f.x),
         f.y,
     );
 }
@@ -696,10 +703,8 @@ fn kept_linear(q: vec2<f32>, inv_size: vec2<f32>, kept: Kept) -> vec4<f32> {
 // as transparent, so the result carries the layer's edge coverage (one texel
 // wide, the box is bilinear interpolation with a transparent border). Two
 // neighbouring texels are read with one bilinear lookup at the point that
-// weights them as the box does: 3 × 3 lookups at 25 %. A `straight` source's
-// colour is the average over the part inside (it is premultiplied after).
+// weights them as the box does: 3 × 3 lookups at 25 %.
 fn area_sample(u: vec2<f32>, widths: vec2<f32>, rect: vec4<f32>, inv_size: vec2<f32>, kept: Kept, reduced: bool) -> vec4<f32> {
-    let straight = kept.straight && !KEPT;
     let w = max(widths, vec2<f32>(1.0));
     let a = max(u - 0.5 * w, rect.xy);
     let b = min(u + 0.5 * w, rect.zw);
@@ -708,7 +713,7 @@ fn area_sample(u: vec2<f32>, widths: vec2<f32>, rect: vec4<f32>, inv_size: vec2<
     }
     let extent = b - a;
     if reduced && extent.x * extent.y > 4096.0 {
-        return area_value(large_area(a, b, rect), w, a, b, straight);
+        return large_area(a, b, rect) / (w.x * w.y);
     }
     let first = floor(a);
     let count = vec2<i32>(ceil(b) - first);
@@ -726,16 +731,7 @@ fn area_sample(u: vec2<f32>, widths: vec2<f32>, rect: vec4<f32>, inv_size: vec2<
             acc += src_linear(vec2<f32>(px, py), rect.zw, inv_size, kept) * ((wx0 + wx1) * (wy0 + wy1));
         }
     }
-    return area_value(acc, w, a, b, straight);
-}
-
-fn area_value(acc: vec4<f32>, w: vec2<f32>, a: vec2<f32>, b: vec2<f32>, straight: bool) -> vec4<f32> {
-    let area = w.x * w.y;
-    if straight {
-        let inside = (b.x - a.x) * (b.y - a.y);
-        return vec4<f32>(acc.rgb / inside, acc.a / area);
-    }
-    return acc / area;
+    return acc / (w.x * w.y);
 }
 
 // What opaque texels cover whole is opaque. GPUs filter textures to about
@@ -743,6 +739,11 @@ fn area_value(acc: vec4<f32>, w: vec2<f32>, a: vec2<f32>, b: vec2<f32>, straight
 // would let what is below through, and be stored as a half float below 1.
 fn whole(a: f32) -> f32 {
     return select(a, 1.0, a > 0.9997);
+}
+
+// The colour of `src`, premultiplied, as its image has it (Luminescent Premul).
+fn raw_color(src: vec4<f32>, kept: Kept) -> vec3<f32> {
+    return select(src.rgb, src.rgb / max(src.a, 1e-6), kept.straight && !KEPT);
 }
 
 // `d` is draw `di`, loaded once by the caller (motion blur calls this per
@@ -833,10 +834,7 @@ fn layer_px(d: Draw, di: u32, p: vec2<f32>, ix: vec4<f32>, iy: vec4<f32>, iw: ve
             k = 1.0;
         }
         src.a = whole(src.a);
-        light = src.rgb;
-        if (flags & FLAG_STRAIGHT) != 0u && !KEPT {
-            src = vec4<f32>(src.rgb * src.a, src.a);
-        }
+        light = raw_color(src, kept);
         if (flags & FLAG_OPAQUE) != 0u {
             src.a = 1.0;
         }

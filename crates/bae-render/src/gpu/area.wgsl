@@ -6,19 +6,25 @@ struct Source {
     // Of a picture as it is kept (composite.wgsl `texel`): the pixel of it that is
     // its first texel.
     at: vec2<i32>,
-    // 1: it is one, 2: with straight colour.
+    // 1: it is one.
     kept: u32,
+    // 1: its colour is not multiplied with alpha yet.
+    straight: u32,
 }
 @group(0) @binding(2) var<uniform> params: Source;
 
 fn texel(p: vec2<i32>) -> vec4<f32> {
-    if params.kept == 0u { return textureLoad(src, p, 0); }
+    let straight = params.straight != 0u;
+    if params.kept == 0u {
+        let own = textureLoad(src, p, 0);
+        return select(own, vec4<f32>(own.rgb * own.a, own.a), straight);
+    }
     let q = p - params.at;
     if any(q < vec2<i32>(0)) || any(q >= vec2<i32>(textureDimensions(src))) {
         return vec4<f32>(0.0);
     }
     let c = textureLoad(src, q, 0);
-    let v = select(c, vec4<f32>(c.rgb * c.a, c.a), params.kept == 2u);
+    let v = select(c, vec4<f32>(c.rgb * c.a, c.a), straight);
     let cut = bitcast<vec4<f32>>(bitcast<vec4<u32>>(v) & vec4<u32>(0xffffe000u));
     let small = trunc(v * 16777216.0) / 16777216.0;
     return select(cut, small, abs(v) < vec4<f32>(0.00006103515625));

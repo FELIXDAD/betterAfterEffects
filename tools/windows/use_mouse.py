@@ -886,8 +886,8 @@ def main():
             if now != was:
                 for i in range(1, 7):
                     press("Ctrl+Z")
-                    time.sleep(1)
-                    if d.project() == was:
+                    # (A slow machine is given time: a second press would count as a step.)
+                    if until(lambda: d.project() == was, 5, None):
                         break
                 same = d.project() == was
                 back = f"{i} undo" if same else "undo does not bring it back"

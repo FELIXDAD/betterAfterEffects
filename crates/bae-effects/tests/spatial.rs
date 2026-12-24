@@ -233,7 +233,8 @@ fn shadow_of_an_opaque_picture_is_the_blurred_one() {
         (3., 5., false, 1e-6),
         (40., 12., false, 1e-6),
         (40., 12., true, 1e-6),
-        (250., 60., false, 1e-4),
+        // (A wide blur runs on a smaller image: a quarter of a level off here.)
+        (250., 60., false, 1e-3),
         (3000., 100., true, 1e-4),
     ] {
         let inst = instance(
