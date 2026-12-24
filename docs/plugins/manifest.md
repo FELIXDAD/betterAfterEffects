@@ -75,6 +75,7 @@ cost = "2 * params.samples"           # 只有很重的效果要写：每个 pas
 |---|---|
 | `pixel-independent` | 输出像素只取决于同位置的输入像素（像素式效果自动具有） |
 | `keeps-alpha` | 不管参数怎么设，Alpha 都原样输出。这样的图层铺满画面、本来不透明时，下面的图层就不用画了 |
+| `keeps-opaque` | 不管参数怎么设，Alpha 是 1 的像素都还是 1，别的 Alpha 可以变。好处和 `keeps-alpha` 一样 |
 | `expands-buffer` | 结果可能超出输入范围（`grows = true` 时自动具有） |
 | `shrinks-buffer` | 结果可能小于输入范围 |
 | `non-param-vary` | 参数不变时结果也随时间变化（例如按时间变化的噪波） |

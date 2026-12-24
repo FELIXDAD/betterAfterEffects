@@ -10,7 +10,8 @@ use crate::{Builtin, EffectTarget, TargetEffect, params::Params, rust_builtin};
 use crate::{blur, common};
 use bae_model::EffectDef;
 use bae_render::{
-    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::LayerDependency,
+    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError,
+    effect::LayerDependency,
 };
 use glam::DVec2;
 use std::sync::Arc;
@@ -194,6 +195,9 @@ impl Optics {
 impl Effect for Optics {
     fn def(&self) -> &EffectDef {
         &self.def
+    }
+    fn keeps_opaque(&self, _: &RenderEffect) -> bool {
+        matches!(self.mode, Mode::Bilateral | Mode::Smart)
     }
     fn layer_dependencies(&self, p: &EffectParams<'_>) -> Vec<LayerDependency> {
         self.dependency(p).into_iter().collect()
