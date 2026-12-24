@@ -55,21 +55,20 @@ impl Parts {
     fn spec(mut self) -> (String, PrimSpec) {
         let (name, mut spec, has_attrs) = self.prim.unwrap_or_default();
         if has_attrs {
+            self.attrs.sort_unstable_by(|a, b| a.0.cmp(&b.0));
             for (name, keys) in self.keys {
-                let attr = self.attrs.iter_mut().find(|a| a.0 == name && a.2);
-                if let Some((_, attr, _)) = attr {
+                let at = self.attrs.binary_search_by(|a| a.0.cmp(&name));
+                if let Some((_, attr, true)) = at.ok().map(|at| &mut self.attrs[at]) {
                     attr.keyframes = keys;
                 }
             }
             self.live.sort_unstable();
             let live = |name: &AttrName| self.live.binary_search(name).is_ok();
             let attrs = self.attrs.into_iter();
-            let mut attrs: Vec<_> = attrs
+            let attrs = attrs
                 .filter(|(name, attr, _)| !attr.is_empty() && live(name))
-                .map(|(name, attr, _)| (name, attr))
-                .collect();
-            attrs.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-            spec.attrs = AttrMap::of_sorted(attrs);
+                .map(|(name, attr, _)| (name, attr));
+            spec.attrs = AttrMap::of_sorted(attrs.collect());
         }
         (name, spec)
     }
