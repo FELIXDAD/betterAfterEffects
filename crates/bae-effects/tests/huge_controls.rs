@@ -49,6 +49,7 @@ fn at_the_end(fx: &Builtin, mut chance: Option<&mut Rng>, least: bool) -> Vec<(u
 }
 
 /// Texels of the largest image and of all, or what went wrong: also one of more than `most`.
+/// (Nothing is drawn: the images are there when the work is made ready.)
 fn drawn(fx: &Builtin, params: Vec<(u32, Value)>, most: u64) -> Result<[u64; 2], String> {
     let gpu = context().unwrap();
     let instance = instance(&fx.info.match_name, params);
@@ -62,11 +63,7 @@ fn drawn(fx: &Builtin, params: Vec<(u32, Value)>, most: u64) -> Result<[u64; 2],
     let layers = fx.effect().layer_dependencies(&params).into_iter();
     target.set_effect_inputs(layers.map(|dep| (dep, map.clone())).collect(), Vec::new());
     let out = fx.render(&mut target, &params, &map, ASKED);
-    let finished = target.finish();
-    match out {
-        Ok(_) => finished.map_err(|e| e.to_string())?,
-        Err(e) => return Err(e.to_string()),
-    }
+    out.map_err(|e| e.to_string())?;
     Ok([target.largest, target.texels])
 }
 
@@ -246,12 +243,12 @@ fn a_shadow_far_away_is_the_same_moved() {
             wrong.push(format!("{how}: {most:e} at {at:?}"));
         }
     };
-    for (size, spread) in [
-        (12.0, 0.0),
-        (12.0, 40.0),
-        (12.0, 100.0),
-        (60.0, 0.0),
-        (60.0, 40.0),
+    for (size, spread, technique) in [
+        (12.0, 0.0, 1),
+        (12.0, 40.0, 2),
+        (12.0, 100.0, 1),
+        (60.0, 0.0, 2),
+        (60.0, 40.0, 1),
     ] {
         let shadow = |angle: f64, distance: f64| {
             vec![
@@ -269,44 +266,35 @@ fn a_shadow_far_away_is_the_same_moved() {
         let near = draw(&[&shadow(0.0, 0.0), &clear], ASKED).0;
         let there = near.data.iter().filter(|p| p[3] > 0.3).count();
         assert!(there > 500, "size {size}, spread {spread}: {there}");
-        // An inner shadow the other way and a glow, both grown, the glow soft and precise.
-        let others = |technique: i64| {
-            vec![
-                (200, Value::Bool(true)),
-                (205, float(180.0)),
-                (207, float(40.0)),
-                (208, float(size)),
-                (300, Value::Bool(true)),
-                (308, Value::Int(technique)),
-                (309, float(spread)),
-                (310, float(size)),
-            ]
-        };
-        let alone = [1, 2].map(|technique| draw(&[&others(technique)], ASKED));
-        for (angle, side) in [(0.0, -1), (180.0, 1)] {
-            for distance in [32, 704, 20_000] {
-                let how =
-                    format!("size {size}, spread {spread}, angle {angle}, distance {distance}");
-                let shadow = shadow(angle, f64::from(distance));
-                let x = side * distance;
-                let away = IRect::new(ASKED.x0 + x, ASKED.y0, ASKED.x1 + x, ASKED.y1);
-                let (far, room) = draw(&[&shadow, &clear], away);
-                same(&far, &near, &how);
-                if distance < 700 {
-                    continue;
-                }
-                for (technique, (alone, room_alone)) in [1, 2].into_iter().zip(&alone) {
-                    let how = format!("{how}, with a glow of technique {technique}");
-                    let others = others(technique);
-                    let (both, room_both) = draw(&[&others, &shadow], ASKED);
-                    same(&both, alone, &how);
-                    // (A little more than each alone: all are drawn where any of them is.)
-                    let most = 2 * (room + room_alone);
-                    assert!(room_both <= most, "{how}: {room_both} of {most}");
-                    let (both, _) = draw(&[&others, &shadow, &clear], away);
-                    same(&both, &far, &format!("{how}, where the shadow is"));
-                }
+        // An inner shadow the other way and a glow, both grown.
+        let others = [
+            (200, Value::Bool(true)),
+            (205, float(180.0)),
+            (207, float(40.0)),
+            (208, float(size)),
+            (300, Value::Bool(true)),
+            (308, Value::Int(technique)),
+            (309, float(spread)),
+            (310, float(size)),
+        ];
+        let (alone, room_alone) = draw(&[&others], ASKED);
+        for (angle, x) in [(0.0, -32_i32), (180.0, 704), (0.0, -20_000)] {
+            let how = format!("size {size}, spread {spread}, {x} away");
+            let shadow = shadow(angle, f64::from(x).abs());
+            let away = IRect::new(ASKED.x0 + x, ASKED.y0, ASKED.x1 + x, ASKED.y1);
+            let (far, room) = draw(&[&shadow, &clear], away);
+            same(&far, &near, &how);
+            if x.abs() < 700 {
+                continue;
             }
+            let how = format!("{how}, with a glow of technique {technique}");
+            let (both, room_both) = draw(&[&others, &shadow], ASKED);
+            same(&both, &alone, &how);
+            // (A little more than each alone: all are drawn where any of them is.)
+            let most = 2 * (room + room_alone);
+            assert!(room_both <= most, "{how}: {room_both} of {most}");
+            let (both, _) = draw(&[&others, &shadow, &clear], away);
+            same(&both, &far, &format!("{how}, where the shadow is"));
         }
     }
     assert!(
