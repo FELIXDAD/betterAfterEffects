@@ -20,7 +20,7 @@ use bae_render::effect::registry_id;
 use parking_lot::{Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
 
-use crate::effect::{AexEffect, Ours, Plugin};
+use crate::effect::{AexEffect, Instead, Ours, Plugin};
 
 /// Owner and plug-in id of every AE effect in the registries.
 pub const OWNER: &str = bae_aex_host::model::COMPAT_PLUGIN_ID;
@@ -621,21 +621,22 @@ impl Scan {
 
 /// Effects BAE has of its own that do not look like AE's, and that AE's plug-ins
 /// draw in BAE as they do in AE: where AE is installed, those render them
-/// (`docs/effects/ae-accuracy.md` has the numbers and the times). Not here: CC
+/// (`docs/effects/ae-accuracy.md` has the numbers and the times). BAE draws CC Particle
+/// World itself all the same ([`Effect::stand_in`]): the plug-in is there for its controls,
+/// which have the Opacity Map to draw. Not here: CC
 /// Light Burst 2.5, CC Plastic, CC Blobbylize, CC Glass and Keylight, whose
 /// plug-ins take 60 to 300 ms for a frame of 1080p.
 const PLUGIN_FIRST: &[&str] = &[
-    "CC Bubbles",
-    "CC Burn Film",
     "CC Environment",
-    "CC Glue Gun",
     "CC PS Classic",
     "CC PS LE Classic",
     "CC Particle World",
-    "CC Scatterize",
-    "CS BlockLoad",
     "CS Color Neutralizer",
 ];
+
+/// Of those the ones BAE draws all the same: the plug-in is there for its controls alone
+/// (picking one of CC Color Neutralizer's colours moves its sliders).
+const FOR_ITS_CONTROLS: &[&str] = &["CS Color Neutralizer"];
 
 /// Whether `effect` is one of the glows BAE draws itself, much faster: Plugin
 /// Everything's Deep Glow 2 and Deep Glow, in any version.
@@ -672,7 +673,7 @@ pub(crate) fn plugin_draws_too(effect: &AexEffect, ours: &Ours) {
     let draws = DRAWS_GLOWS.lock();
     let now = crate::effect::dialog::find(&effect.def.match_name);
     let known = now.is_some_and(|e| e.ours.as_ref().is_some_and(|ours| ours.plugin_too));
-    if *draws && !known {
+    if (*draws || !is_deep_glow(&effect.def)) && !known {
         effect.again(Some(Ours {
             plugin_too: true,
             ..ours.clone()
@@ -728,13 +729,24 @@ fn register(
         name.to_owned(),
         learned.clone(),
     ));
+    let in_its_place = own.as_ref().and_then(|own| {
+        let ours = own.effect.item();
+        let effect = match FOR_ITS_CONTROLS.contains(&name) {
+            true => Arc::new(Instead(ours.clone())) as _,
+            false => ours.stand_in(&def)?,
+        };
+        Some(Ours {
+            effect,
+            plugin_too: false,
+        })
+    });
     let mut effect = AexEffect::new(def.clone(), plugin, info.params.clone(), info.caps);
     effect.options_button = info.options_button.clone();
     effect.own = own;
     effect.registries = Some(registries.clone());
     // (Not changed until it is registered.)
     let draws = DRAWS_GLOWS.lock();
-    effect.ours = drawn_by_bae(registries, &def, *draws);
+    effect.ours = in_its_place.or_else(|| drawn_by_bae(registries, &def, *draws));
     let effect = Arc::new(effect);
     AexEffect::track(&effect);
     let owner = Owner::plugin(OWNER);

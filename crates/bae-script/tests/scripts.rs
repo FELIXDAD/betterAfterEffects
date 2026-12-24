@@ -246,6 +246,56 @@ fn ids_are_given_when_made() {
     assert_eq!(later, json!("Null 1"));
 }
 
+/// A camera and a light a script adds, their options and a layer's material: names, values
+/// and order as AE 26.2.1 has them.
+#[test]
+fn cameras_lights_and_materials_like_ae() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("Stage", 320, 180, 1, 2, 25);
+        var cam = c.layers.addCamera("Cam", [160, 90]), light = c.layers.addLight("Key", [60, 20]);
+        function round(v) { var r = [], i; for (i = 0; i < v.length; i += 1) r.push(Math.round(v[i] * 1e4) / 1e4); return r; }
+        var t = cam.property("ADBE Transform Group"), o = cam.property("ADBE Camera Options Group"), names = [], i;
+        for (i = 1; i <= o.numProperties; i += 1) names.push(o.property(i).matchName);
+        var stand = [round(t.property("ADBE Position").value), round(t.property("ADBE Anchor Point").value),
+            t.property(1).name, round(light.transform.position.value), round(light.transform.pointOfInterest.value)];
+        t.property("ADBE Anchor Point").setValue([10, 20, 30]);
+        o.property("ADBE Camera Zoom").setValueAtTime(0, 200);
+        o.property("ADBE Camera Zoom").setValueAtTime(1, 400);
+        cam.cameraOption.depthOfField.setValue(true);
+        cam.irisShape.setValue(6);
+        var read = [cam.zoom.valueAtTime(0.5, false), Number(o.property("Depth of Field").value), cam.cameraOption.irisShape.value,
+            round(cam.pointOfInterest.value)];
+        var solid = c.layers.addSolid([1, 0, 0], "s", 10, 10, 1), m = solid.property("ADBE Material Options Group");
+        solid.threeDLayer = true;
+        m.property("ADBE Casts Shadows").setValue(1);
+        solid.materialOption.specularShininess.setValue(80);
+        [stand, names.length, names[0], names[12], read, m.numProperties, m.property(1).value,
+            m.property("ADBE Shininess Coefficient").value, m.property("Ambient").value, cam.materialOption === undefined]
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            [
+                [0, 0, -444.4444],
+                [160, 90, 0],
+                "Point of Interest",
+                [0, 0, -222.2222],
+                [60, 20, 0]
+            ],
+            13,
+            "ADBE Camera Zoom",
+            "ADBE Iris Hightlight Saturation",
+            [300, 1, 6, [10, 20, 30]],
+            17,
+            1,
+            80,
+            100,
+            true
+        ]))
+    );
+}
+
 /// AE's comp render settings read and set as in AE (what AEGP's Comp suite
 /// setters go through).
 #[test]
@@ -277,7 +327,7 @@ fn comp_render_settings_like_ae() {
     assert_eq!(
         out,
         norm(json!([
-            [[1, 1], 180, -90, 16, 128, false, false, false, 0, 10],
+            [[1, 1], 180, 0, 16, 128, false, false, false, 0, 10],
             [
                 [2, 2],
                 90,
@@ -1764,7 +1814,7 @@ fn light_options_use_ae_names_and_animate() {
             true,
             "Sky",
             true,
-            [64, 50],
+            [0, 0],
             90,
             [0.25, 0.5, 1, 1],
             27,
@@ -1778,6 +1828,38 @@ fn light_options_use_ae_names_and_animate() {
             1,
             75,
             15
+        ]))
+    );
+}
+
+/// AE 26.2.1's of a comp 320 wide: the point given is where a new camera or light
+/// looks, from the comp's upper left corner; every one says so but a one-node camera.
+#[test]
+fn new_cameras_and_lights_look_at_the_point_given() {
+    let got = Fx::new().ok(r#"
+        var c = app.project.items.addComp("Aim", 320, 180, 1, 4, 24), out = [];
+        function say(l) {
+            var z = l.position.value[2];
+            out.push([l.position.value.slice(0, 2), Math.round(z * 1000) / 1000, l.pointOfInterest.value,
+                l.autoOrient === AutoOrientType.CAMERA_OR_POINT_OF_INTEREST]);
+        }
+        say(c.layers.addCamera("Cam", [160, 90]));
+        say(c.layers.addLight("Key", [64, 50]));
+        c.layer("Key").lightType = LightType.AMBIENT;
+        out.push(c.layer("Key").autoOrient === AutoOrientType.CAMERA_OR_POINT_OF_INTEREST);
+        c.layer("Cam").autoOrient = AutoOrientType.NO_AUTO_ORIENT;
+        out.push(c.layer("Cam").autoOrient === AutoOrientType.NO_AUTO_ORIENT);
+        out.push(c.layers.addSolid([1, 0, 0], "S", 9, 9, 1).autoOrient === AutoOrientType.NO_AUTO_ORIENT);
+        out
+    "#);
+    assert_eq!(
+        got,
+        norm(json!([
+            [[0, 0], -444.444, [160, 90, 0], true],
+            [[0, 0], -222.222, [64, 50, 0], true],
+            true,
+            true,
+            true
         ]))
     );
 }

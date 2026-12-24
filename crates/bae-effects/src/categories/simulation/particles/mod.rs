@@ -3,6 +3,7 @@ mod balls;
 mod catalog;
 mod emission;
 mod engine;
+pub(crate) mod glue;
 mod hair;
 mod pieces;
 pub(crate) mod projection;
@@ -14,11 +15,12 @@ mod water;
 
 use crate::effects::layer_input;
 use crate::{Builtin, EffectTarget, TargetEffect, common, gpu::UniformWriter, params::Params};
-use bae_model::{EffectDef, Value};
+use bae_model::{EffectDef, Value, effect::STATE_PARAM};
 use bae_render::{
-    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, Store,
-    effect::LayerDependency,
+    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError, Store,
+    effect::{LayerDependency, ParameterKeys},
 };
+use std::sync::Arc;
 
 #[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +46,8 @@ pub(crate) enum Kind {
     // `classic.wgsl` names these two.
     Classic = 18,
     ClassicLe = 19,
+    // CC Glue Gun (`glue.rs`).
+    Glue = 20,
 }
 
 pub(crate) fn builtin(kind: Kind) -> Builtin {
@@ -53,6 +57,62 @@ pub(crate) fn builtin(kind: Kind) -> Builtin {
 struct Simulation {
     def: EffectDef,
     kind: Kind,
+}
+
+/// CC Particle World's Opacity Map: how opaque a particle is at each 256th of its life. It
+/// is no parameter: AE's plug-in keeps it with what it draws its controls from
+/// ([`STATE_PARAM`]), as it stands there from the 92nd byte on. `None`: that is of a form
+/// not known here.
+fn opacity_map(state: Option<&Value>) -> Option<[f32; 257]> {
+    let mut map = [0.; 257];
+    let Some(Value::Bytes(state)) = state else {
+        // As a new one has it.
+        for (i, v) in map.iter_mut().enumerate() {
+            let near_end = i.min(256 - i) as f32 / 256.;
+            *v = 1. - (1. - (3. * near_end).min(1.)).powi(3);
+        }
+        return Some(map);
+    };
+    let numbers = state.get(92..92 + 4 * map.len())?;
+    if state.get(..4)? != [9, 0, 0, 0] {
+        return None;
+    }
+    for (v, bytes) in map.iter_mut().zip(numbers.as_chunks::<4>().0) {
+        *v = f32::from_le_bytes(*bytes);
+        if !(0. ..=1.).contains(v) {
+            return None;
+        }
+    }
+    Some(map)
+}
+
+/// CC Particle World in the place of AE's plug-in, whose controls draw the Opacity Map.
+struct World(Arc<Simulation>);
+
+impl Effect for World {
+    fn def(&self) -> &EffectDef {
+        &self.0.def
+    }
+
+    fn resolve_alias_by_keys(
+        &self,
+        instance: &RenderEffect,
+        _: &mut dyn FnMut(&[u32]) -> Vec<ParameterKeys>,
+    ) -> Option<(Arc<dyn Effect>, RenderEffect)> {
+        let state = instance.params.iter().find(|(id, _)| *id == STATE_PARAM);
+        opacity_map(state.map(|(_, v)| v))?;
+        Some((self.0.clone(), instance.clone()))
+    }
+
+    fn render(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        params: &EffectParams<'_>,
+        input: &GpuImage,
+        roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        self.0.render(ctx, params, input, roi)
+    }
 }
 
 // Every birth stays in one fixed layer-time bucket throughout the particle's
@@ -157,6 +217,15 @@ impl Effect for Simulation {
         &self.def
     }
 
+    fn stand_in(&self, _: &EffectDef) -> Option<Arc<dyn Effect>> {
+        (self.kind == Kind::World).then(|| {
+            Arc::new(World(Arc::new(Simulation {
+                def: self.def.clone(),
+                kind: self.kind,
+            }))) as _
+        })
+    }
+
     fn input_roi(&self, _: &EffectParams<'_>, out: IRect) -> IRect {
         if out.is_empty() {
             out
@@ -249,6 +318,8 @@ impl Effect for Simulation {
 }
 
 const CONTROL_COUNT: usize = 145;
+/// `Config` in `shared.wgsl`.
+const CONFIG_BYTES: usize = 32 + CONTROL_COUNT * 16 + 16 + (64 + 65) * 16;
 
 // Points are passed to the GPU in normalized layer coordinates, including AE's
 // size-relative defaults (the reference composition measures 640 x 360).
@@ -258,10 +329,23 @@ struct Scene<'a> {
     origin: [f32; 2],
 }
 
-impl Scene<'_> {
+impl<'a> Scene<'a> {
+    fn of(p: Params<'a>, input: &GpuImage) -> Self {
+        let (bounds, s) = if p.p.layer_bounds.is_empty() {
+            (input.rect, p.p.scale as f32)
+        } else {
+            (p.p.layer_bounds, 1.)
+        };
+        Scene {
+            p,
+            size: [bounds.width() as f32 / s, bounds.height() as f32 / s],
+            origin: [bounds.x0 as f32 / s, bounds.y0 as f32 / s],
+        }
+    }
+
     fn controls(&self, kind: Kind, seed: u32) -> UniformWriter {
         let history_offset = 32 + CONTROL_COUNT * 16;
-        let mut u = UniformWriter::with_size(history_offset + 16 + 64 * 16);
+        let mut u = UniformWriter::with_size(CONFIG_BYTES);
         u.u32(0, kind as u32)
             .u32(4, u32::from(!self.p.p.float))
             .u32(8, seed)
@@ -314,6 +398,10 @@ impl Scene<'_> {
                     u.f32(offset, self.p.f(c.id) as f32);
                 }
             }
+        }
+        if kind == Kind::World {
+            let map = opacity_map(self.p.p.value(STATE_PARAM)).or_else(|| opacity_map(None));
+            u.f32s(history_offset + 16 + 64 * 16, &map.unwrap_or([1.; 257]));
         }
         let samples = self.p.p.parameter_samples;
         u.u32(history_offset, samples.len().min(64) as u32);
@@ -411,7 +499,8 @@ impl Scene<'_> {
                 * (self.size[1] as f64 / spacing.max(1.)).ceil()
         };
         let n = match k {
-            Kind::World
+            Kind::Glue
+            | Kind::World
             | Kind::Systems
             | Kind::Classic
             | Kind::ClassicLe
@@ -505,16 +594,7 @@ impl Simulation {
         if self.kind == Kind::Polly && params.time.as_seconds() <= p.f(10) {
             return Ok(input.clone());
         }
-        let (bounds, s) = if params.layer_bounds.is_empty() {
-            (input.rect, params.scale as f32)
-        } else {
-            (params.layer_bounds, 1.)
-        };
-        let scene = Scene {
-            p,
-            size: [bounds.width() as f32 / s, bounds.height() as f32 / s],
-            origin: [bounds.x0 as f32 / s, bounds.y0 as f32 / s],
-        };
+        let scene = Scene::of(p, input);
         let input = common::premultiplied(target, input)?;
         let mut maps: Vec<_> = self
             .inputs(params)

@@ -920,8 +920,8 @@
           },
           addNull: function (d) { return add({ kind: "null", duration: d }); },
           addShape: function () { return add({ kind: "shape" }); },
-          addCamera: function (name) { return add({ kind: "camera", name: name }); },
-          addLight: function (name, center) { return add({ kind: "light", name: name, position: center }); },
+          addCamera: function (name, center) { return add({ kind: "camera", name: name, center: center }); },
+          addLight: function (name, center) { return add({ kind: "light", name: name, center: center }); },
           add: function (item, d) {
             var type = (reads().itemRows.get(item._p) || itemInfo(item._p)).type;
             return add({ kind: type === "comp" ? "pre_comp" : "footage", source: item._p, duration: d });
@@ -1463,8 +1463,59 @@
     return g0;
   }
 
+  // AE keeps a camera's or light's point of interest where others have the anchor point.
+  var AIMED_TRANSFORM = [
+    ["Point of Interest", "ADBE Anchor Point", "transform:point_of_interest", "pointOfInterest", ["anchor point", "adbe point of interest"]],
+  ].concat(TRANSFORM.slice(1, -1));
+
   function transformGroup(layer) {
-    return namedProperties(layer, "Transform", "ADBE Transform Group", TRANSFORM);
+    var aimed = layer instanceof CameraLayer || layer instanceof LightLayer;
+    return namedProperties(layer, "Transform", "ADBE Transform Group", aimed ? AIMED_TRANSFORM : TRANSFORM);
+  }
+
+  var CAMERA_OPTIONS = [
+    ["Zoom", "ADBE Camera Zoom", "camera:zoom", "zoom"],
+    ["Depth of Field", "ADBE Camera Depth of Field", "camera:depth_of_field", "depthOfField"],
+    ["Focus Distance", "ADBE Camera Focus Distance", "camera:focus_distance", "focusDistance"],
+    ["Aperture", "ADBE Camera Aperture", "camera:aperture", "aperture"],
+    ["Blur Level", "ADBE Camera Blur Level", "camera:blur_level", "blurLevel"],
+    ["Iris Shape", "ADBE Iris Shape", "camera:iris_shape", "irisShape"],
+    ["Iris Rotation", "ADBE Iris Rotation", "camera:iris_rotation", "irisRotation"],
+    ["Iris Roundness", "ADBE Iris Roundness", "camera:iris_roundness", "irisRoundness"],
+    ["Iris Aspect Ratio", "ADBE Iris Aspect Ratio", "camera:iris_aspect_ratio", "irisAspectRatio"],
+    ["Iris Diffraction Fringe", "ADBE Iris Diffraction Fringe", "camera:iris_diffraction_fringe", "irisDiffractionFringe"],
+    ["Highlight Gain", "ADBE Iris Highlight Gain", "camera:highlight_gain", "highlightGain"],
+    ["Highlight Threshold", "ADBE Iris Highlight Threshold", "camera:highlight_threshold", "highlightThreshold"],
+    // (Spelt so in AE.)
+    ["Highlight Saturation", "ADBE Iris Hightlight Saturation", "camera:highlight_saturation", "highlightSaturation"],
+  ];
+
+  function cameraGroup(layer) {
+    return namedProperties(layer, "Camera Options", "ADBE Camera Options Group", CAMERA_OPTIONS);
+  }
+
+  var MATERIAL_OPTIONS = [
+    ["Casts Shadows", "ADBE Casts Shadows", "material:casts_shadows", "castsShadows"],
+    ["Light Transmission", "ADBE Light Transmission", "material:light_transmission", "lightTransmission"],
+    ["Accepts Shadows", "ADBE Accepts Shadows", "material:accepts_shadows", "acceptsShadows"],
+    ["Accepts Lights", "ADBE Accepts Lights", "material:accepts_lights", "acceptsLights"],
+    ["Shadow Color", "ADBE Shadow Color", "material:shadow_color", "shadowColor"],
+    ["Appears in Reflections", "ADBE Appears in Reflections", "material:appears_in_reflections", "appearsInReflections"],
+    ["Ambient", "ADBE Ambient Coefficient", "material:ambient", "ambient"],
+    ["Diffuse", "ADBE Diffuse Coefficient", "material:diffuse", "diffuse"],
+    ["Specular Intensity", "ADBE Specular Coefficient", "material:specular_intensity", "specularIntensity"],
+    ["Specular Shininess", "ADBE Shininess Coefficient", "material:specular_shininess", "specularShininess"],
+    ["Metal", "ADBE Metal Coefficient", "material:metal", "metal"],
+    ["Reflection Intensity", "ADBE Reflection Coefficient", "material:reflection_intensity", "reflectionIntensity"],
+    ["Reflection Sharpness", "ADBE Glossiness Coefficient", "material:reflection_sharpness", "reflectionSharpness"],
+    ["Reflection Rolloff", "ADBE Fresnel Coefficient", "material:reflection_rolloff", "reflectionRolloff"],
+    ["Transparency", "ADBE Transparency Coefficient", "material:transparency", "transparency"],
+    ["Transparency Rolloff", "ADBE Transp Rolloff", "material:transparency_rolloff", "transparencyRolloff"],
+    ["Index of Refraction", "ADBE Index of Refraction", "material:index_of_refraction", "indexOfRefraction"],
+  ];
+
+  function materialGroup(layer) {
+    return namedProperties(layer, "Material Options", "ADBE Material Options Group", MATERIAL_OPTIONS);
   }
 
   // Of layers with sound.
@@ -2046,7 +2097,9 @@
       if (kind === "shape") out.push(vectorsGroup(this._p + "/contents", this._p, this, "ADBE Root Vectors Group"));
       out.push(this.mask, this.effect, this.transform);
       if (kind === "light") out.push(this.lightOption);
+      if (kind === "camera") out.push(this.cameraOption);
       if (kind !== "camera" && kind !== "light" && kind !== "null") out.push(layerStylesGroup(this));
+      if (this.materialOption) out.push(this.materialOption);
       if (this.hasAudio) out.push(this.audio);
       if (kind === "pre_comp") out.push(__lib.essentialGroup(this));
       out.push(this.marker);
@@ -2124,8 +2177,10 @@
   var setMatte = function (layer, type, source) {
     H("invoke", { id: "layer.set_track_matte", params: { layers: [layer._p], matte: matteName(type), source: source } });
   };
+  var WITH_MATERIAL = ["shape", "text", "solid", "footage", "adjustment", "pre_comp", "mesh"];
   AVLayer.prototype = derive(Layer.prototype, {
     constructor: { value: AVLayer },
+    materialOption: { get: function () { return WITH_MATERIAL.indexOf(this._i().kind) >= 0 ? materialGroup(this) : null; } },
     trackMatteType: {
       get: function () { return MATTES[H("trackMatte", { path: this._p }).type || "none"]; },
       set: function (v) { setMatte(this, v, null); },
@@ -2210,7 +2265,15 @@
   function ShapeLayer(path) { return once(this, path, AVLayer); }
   ShapeLayer.prototype = derive(AVLayer.prototype, { constructor: { value: ShapeLayer } });
   function CameraLayer(path) { return once(this, path, Layer); }
-  CameraLayer.prototype = derive(Layer.prototype, { constructor: { value: CameraLayer } });
+  CameraLayer.prototype = derive(Layer.prototype, {
+    constructor: { value: CameraLayer },
+    cameraOption: { get: function () { return cameraGroup(this); } },
+  });
+  CAMERA_OPTIONS.forEach(function (d) {
+    Object.defineProperty(CameraLayer.prototype, d[3], {
+      get: function () { return this.cameraOption[d[3]]; },
+    });
+  });
   function LightLayer(path) { return once(this, path, Layer); }
   var LIGHT_OPTIONS = [
     ["Source", "ADBE Light Env Atom", "light:source", "source"],

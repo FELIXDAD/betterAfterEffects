@@ -719,12 +719,9 @@ pub struct EffectParams<'a> {
     pub comp_layers: &'a [SceneLayer],
     /// Evaluated parameters requested through [`Effect::parameter_sample_times`].
     pub history: &'a [(Time, RenderEffect)],
-    /// The layer's placement (its pixels to comp pixels) at each
-    /// [`Self::history`] time, for an effect with a scene
+    /// What is otherwise than now at each [`Self::history`] time, for an effect with a scene
     /// ([`Effect::uses_scene`]); empty otherwise.
-    pub history_worlds: &'a [glam::DMat4],
-    /// [`Self::asked`] at those times.
-    pub history_asked: &'a [Option<IRect>],
+    pub history_at: &'a [AtTime],
     /// The frame is not the rendered comp's own at its time: another one reads it, as an
     /// Echo after the effect does at earlier times.
     pub aside: bool,
@@ -791,6 +788,20 @@ pub struct EffectParams<'a> {
     pub part: Option<EffectPart<'a>>,
 }
 
+/// The comp at another time, as an effect sees it ([`EffectParams::history_at`]).
+#[derive(Clone, Debug)]
+pub struct AtTime {
+    /// The layer's placement (its pixels to comp pixels).
+    pub world: glam::DMat4,
+    /// [`EffectParams::asked`].
+    pub asked: Option<IRect>,
+    /// [`EffectParams::comp_layers`], for a frame to start ahead of an effect that asks what
+    /// they are ([`LayerDetail::Facts`]).
+    pub layers: Option<Arc<[SceneLayer]>>,
+    /// [`EffectParams::mask_paths`], for a frame to start ahead.
+    pub masks: Vec<RenderMask>,
+}
+
 /// One of the parts an effect draws in ([`Effect::layers_at_once`]).
 #[derive(Clone, Copy, Debug)]
 pub struct EffectPart<'a> {
@@ -836,8 +847,7 @@ impl<'a> EffectParams<'a> {
             mask_paths: &[],
             comp_layers: &[],
             history: &[],
-            history_worlds: &[],
-            history_asked: &[],
+            history_at: &[],
             aside: false,
             ahead: &[],
             layer_time_scale: 1.0,
@@ -1266,6 +1276,13 @@ pub trait Effect: Send + Sync {
     /// Asked for a part of its picture, it draws the same to the last bit as that part of
     /// the whole: only what shows of it is drawn then (behind a track matte).
     fn same_in_parts(&self) -> bool {
+        false
+    }
+
+    /// What differs by a hair in its input differs by no more in its picture: a blur, a
+    /// tint; not a threshold, nor more contrast. A layer it is made of may be read between
+    /// its texels from a part of its picture then, which rounds a little otherwise.
+    fn is_gentle(&self) -> bool {
         false
     }
 

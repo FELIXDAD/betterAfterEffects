@@ -422,43 +422,74 @@ fn generated_sets_weave_and_brush_respond_to_controls() {
     }
 }
 
+/// CC Glue Gun in After Effects 26.2.1: where a stroke ends, and what a blob shows.
 #[test]
-fn glue_gun_connects_historical_brush_positions() {
+fn glue_gun_follows_its_brush_as_in_ae() {
     use bae_effects::Standalone;
     use bae_render::EffectParams;
+    use bae_render::effect::ParameterSample;
     let Some(gpu) = context() else { return };
-    let r = IRect::from_size(40, 16);
-    let input = Pixels::new(r, |_, _| [0.; 4]).upload(&gpu, F32);
+    let r = IRect::from_size(640, 360);
+    // Where a pixel is from is seen in its red.
+    let input = Pixels::new(r, |x, _| [x as f32 / 1024., 0.5, 0.5, 1.]);
+    let input = input.upload(&gpu, F32);
     let fx = builtin("CC Glue Gun");
-    let brush = |x| {
-        instance(
-            "CC Glue Gun",
-            vec![(1, Value::Vec2([x, 8.])), (4, Value::Float(0.5))],
-        )
-    };
-    let now = brush(32.);
-    let p = EffectParams {
-        comp_time: Time::from_seconds(3.),
-        ..EffectParams::new(&now)
-    };
-    let times = fx.effect().parameter_sample_times(&p);
-    assert!(times.len() > 1 && times.len() <= 64);
-    assert!(
-        times
-            .iter()
-            .all(|t| t.as_seconds() >= 2.5 && t.as_seconds() <= 3.)
-    );
-    let history = [(times[0], brush(8.))];
     let mut target = Standalone::new(gpu.clone(), F32);
-    for (samples, expected) in [(&history[..], 1.), (&[][..], 0.)] {
-        let frame = EffectParams {
-            history: samples,
-            ..p
-        };
-        let out = fx.render(&mut target, &frame, &input, r).unwrap();
+    let mut draw = |params: Vec<(u32, Value)>, seconds: f64, at: fn(f64) -> f64| {
+        // Lit all round.
+        let light = [(22, 100.), (23, 0.), (24, 0.)].map(|(id, v)| (id, Value::Float(v)));
+        let inst = instance("CC Glue Gun", params.into_iter().chain(light).collect());
+        let mut p = EffectParams::new(&inst);
+        p.time = Time::from_seconds(seconds);
+        p.frame_rate = bae_model::FrameRate { num: 25, den: 1 };
+        let samples: Vec<_> = fx
+            .effect()
+            .parameter_times(&p)
+            .into_iter()
+            .map(|time| ParameterSample {
+                time,
+                values: vec![(1, Value::Vec2([at(time.as_seconds()), 180.]))],
+            })
+            .collect();
+        p.parameter_samples = &samples;
+        let out = fx.render(&mut target, &p, &input, r).unwrap();
         target.finish().unwrap();
-        let a = Pixels::download(&gpu, &out).get(20, 8)[3];
-        assert!((a - expected).abs() < 0.001, "stroke alpha {a}");
+        (samples.len(), Pixels::download(&gpu, &out))
+    };
+    // It goes 16 pixels a frame. (The width, and how far back it goes.)
+    let goes = |t: f64| 100. + 400. * t;
+    let width = (2, Value::Float(20.));
+    for (span, seconds, frames, from, to) in [
+        (0., 1., 26, 77, 518),
+        (0., 0.5, 13, 77, 310),
+        (0.2, 1., 6, 399, 518),
+        (0.2, 0.9, 6, 351, 470),
+    ] {
+        let span = (4, Value::Float(span));
+        let (asked, a) = draw(vec![width.clone(), span], seconds, goes);
+        assert_eq!(asked, frames);
+        let seen: Vec<i32> = (0..640).filter(|&x| a.get(x, 180)[3] > 0.5).collect();
+        let ends = [seen[0], seen[seen.len() - 1]];
+        assert!(
+            (ends[0] - from).abs() <= 1 && (ends[1] - to).abs() <= 1,
+            "{ends:?}"
+        );
+        assert_eq!(seen.len() as i32, ends[1] - ends[0] + 1);
+    }
+    let (_, blob) = draw(vec![(2, Value::Float(40.))], 0., |_| 320.);
+    assert!((blob.get(279, 180)[3] - 0.54).abs() < 0.02);
+    for (x, moved) in [
+        (296, -9.3),
+        (308, -3.6),
+        (332, 5.7),
+        (344, 15.1),
+        (350, 24.7),
+    ] {
+        let from = blob.get(x, 180)[0] * 1024. - x as f32;
+        assert!(
+            (from - moved).abs() < 0.1 * moved.abs() + 0.5,
+            "{x}: {from}, in AE {moved}"
+        );
     }
 }
 
