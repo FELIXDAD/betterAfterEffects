@@ -1556,6 +1556,17 @@ impl PlaybackPreview {
             state.failed.clear();
             self.shown = None;
             self.shared.changed.notify_all();
+            drop(state);
+            self.went_elsewhere();
+        }
+    }
+
+    /// Playback does not come to what it was about to show: the pictures made ready
+    /// for that ([`lanes`]) go, and those of the new place are looked for.
+    fn went_elsewhere(&self) {
+        *self.shared.looked.lock().unwrap() = Default::default();
+        if let Some(library) = bae_render::footage::shared_media_library(&self.gpu) {
+            library.forget_ahead();
         }
     }
 
@@ -1688,6 +1699,7 @@ impl PlaybackPreview {
                                 },
                             )))
             });
+        let mut elsewhere = false;
         if through && state.followed {
             if !retained {
                 self.shown = None;
@@ -1724,6 +1736,7 @@ impl PlaybackPreview {
             (d.fill_index, d.passed, d.settled) = (0, None, false);
             self.shared.changed.notify_all();
         } else if replaced {
+            elsewhere = true;
             tracing::debug!(
                 "playback: new scene at {:.3} s ({})",
                 time.as_seconds(),
@@ -1840,6 +1853,7 @@ impl PlaybackPreview {
             d.display_times = d.times.len();
             let times = d.times.clone();
             if discontinuity {
+                elsewhere = true;
                 tracing::debug!(
                     "playback: jump to {:.3} s (range {:.3}–{:.3} s, looping {looping})",
                     time.as_seconds(),
@@ -1935,6 +1949,9 @@ impl PlaybackPreview {
             );
         }
         drop(state);
+        if elsewhere {
+            self.went_elsewhere();
+        }
         if registering {
             repaint.request_repaint();
         }

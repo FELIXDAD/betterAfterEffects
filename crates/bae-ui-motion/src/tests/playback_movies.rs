@@ -394,6 +394,24 @@ fn the_pictures_of_a_shot_are_ready_before_it_plays() {
     }
     let drawn = |play: &Play| play.worker.saved_in_ram(RATE.frame_to_time(SHOT));
     assert!(!drawn(&play), "the shot was drawn already");
+    // The playhead jumps back: the room is free at once, and later they come again.
+    let ready = |play: &Play| play.library.cache().stats().needed >= STILLS as u64 * 160 * 160 * 8;
+    assert!(ready(&play));
+    play.shows(3, 1);
+    assert!(!ready(&play));
+    for frame in 3..=20 {
+        while !play.shows(frame, 1) {
+            assert!(Instant::now() < deadline, "frame {frame}");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    while !ready(&play) {
+        assert!(Instant::now() < deadline, "not looked for again");
+        play.shows(20, 1);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    play.worker.stop();
+    assert!(!ready(&play));
     for frame in 21..SHOT + 10 {
         while !play.shows(frame, 1) {
             assert!(Instant::now() < deadline, "frame {frame}");

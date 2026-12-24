@@ -76,6 +76,8 @@ struct Need {
     at: Instant,
     /// With their bytes.
     keys: HashMap<FrameKey, u64>,
+    /// Those of [`By::Ahead`] as they were asked for: the last go first.
+    order: Vec<FrameKey>,
 }
 
 /// Who needs frames.
@@ -131,6 +133,25 @@ impl Inner {
 
     fn is_needed(&self, key: &FrameKey) -> bool {
         self.needs.iter().any(|need| need.keys.contains_key(key))
+    }
+
+    /// Lets go of what is only to be ready later, from the end, until all that is
+    /// needed takes `most` bytes.
+    fn trim_ahead(&mut self, most: u64) {
+        while self.needed > most {
+            let ahead = self.needs.iter_mut().find(|need| need.by == By::Ahead);
+            let Some(key) = ahead.and_then(|need| {
+                let key = need.order.pop()?;
+                need.keys.remove(&key);
+                Some(key)
+            }) else {
+                return;
+            };
+            // (A renderer may read it now.)
+            if !self.is_needed(&key) {
+                self.keep_needs(|_| true);
+            }
+        }
     }
 
     /// Drops the needs that are not to `stay`.
@@ -264,7 +285,8 @@ impl FrameCache {
     }
 
     /// [`Self::needs`] of the shot that plays next: its pictures stay beside those of
-    /// the frames drawn meanwhile, where there is room for both.
+    /// the frames drawn meanwhile, as many as there is room for, and give way as soon
+    /// as a renderer needs more.
     pub(crate) fn needs_ahead(
         &self,
         frames: impl IntoIterator<Item = (FrameKey, u64)>,
@@ -283,25 +305,46 @@ impl FrameCache {
         let now = Instant::now();
         inner.keep_needs(|need| need.by != by && now - need.at < RESTED);
         let most = most.unwrap_or(4 * inner.own).min(self.most).max(inner.own);
-        let mut left = most.saturating_sub(inner.needed);
-        let mut keys = HashMap::new();
+        // What is only to be ready later takes no room from what is drawn now.
+        let before: HashMap<FrameKey, u64> = (inner.needs.iter())
+            .filter(|need| need.by != By::Ahead)
+            .flat_map(|need| need.keys.iter().map(|(key, bytes)| (*key, *bytes)))
+            .collect();
+        let mut left = most.saturating_sub(before.values().sum());
+        let (mut keys, mut order) = (HashMap::new(), Vec::new());
         let mut others = HashSet::new();
         for (key, bytes) in frames {
-            if inner.is_needed(&key) || keys.contains_key(&key) {
+            if before.contains_key(&key) || keys.contains_key(&key) {
                 // (Whoever has it, too, may let go of it first.)
-                keys.insert(key, bytes);
             } else if bytes <= left {
                 left -= bytes;
-                keys.insert(key, bytes);
             } else {
                 others.insert(key);
+                continue;
+            }
+            if keys.insert(key, bytes).is_none() && by == By::Ahead {
+                order.push(key);
             }
         }
-        inner.needs.push(Need { by, at: now, keys });
+        inner.needs.push(Need {
+            by,
+            at: now,
+            keys,
+            order,
+        });
         inner.keep_needs(|_| true);
+        inner.trim_ahead(most);
         inner.budget = (inner.needed + inner.own / AHEAD_SHARE).clamp(inner.own, most);
         inner.evict();
         others
+    }
+
+    /// Nothing comes after all ([`Self::needs_ahead`]).
+    pub(crate) fn forget_ahead(&self) {
+        let mut inner = self.inner.lock();
+        inner.keep_needs(|need| need.by != By::Ahead);
+        inner.budget = (inner.needed + inner.own / AHEAD_SHARE).max(inner.own);
+        inner.evict();
     }
 
     /// Lets go of what renderers read that drew nothing for `rested`: they have all
@@ -481,6 +524,56 @@ mod tests {
         let stats = cache.stats();
         assert_eq!((stats.budget, stats.needed), (10 * SIZE, 4 * SIZE));
         assert!(stats.bytes <= 10 * SIZE, "{stats:?}");
+    }
+
+    /// What a shot that comes needs never takes the place of what is drawn now, before
+    /// (another shot, a smaller card) or after.
+    #[test]
+    fn pictures_made_ready_give_way_to_those_being_drawn() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let cache = FrameCache::new(4 * SIZE);
+        let keys = |from: u64, to: u64| {
+            let key = |source| FrameKey::new(source, &FrameRequest::new(0));
+            (from..to).map(key).collect::<Vec<_>>()
+        };
+        let sizes = |keys: &[FrameKey]| keys.iter().map(|k| (*k, SIZE)).collect::<Vec<_>>();
+        let there = |keys: &[FrameKey]| keys.iter().filter(|k| cache.contains(k)).count();
+        let (coming, drawn) = (keys(0, 20), keys(100, 112));
+        // They fill all there is.
+        assert!(
+            cache
+                .needs_ahead(sizes(&coming), Some(20 * SIZE))
+                .is_empty()
+        );
+        for key in &coming {
+            cache.insert(*key, picture(&gpu), false);
+        }
+        assert_eq!(there(&coming), 20);
+        // The playhead jumped: the frame there keeps all of its pictures at once.
+        for _ in 0..3 {
+            assert!(cache.needs(sizes(&drawn), Some(20 * SIZE)).is_empty());
+            for key in &drawn {
+                if cache.get(key).is_none() {
+                    cache.insert(*key, picture(&gpu), false);
+                }
+            }
+            assert_eq!((there(&drawn), there(&coming)), (12, 8));
+            assert!(coming[..8].iter().all(|k| cache.contains(k)));
+        }
+        // And asked for again, those that come get what is left.
+        let others = cache.needs_ahead(sizes(&coming), Some(20 * SIZE));
+        assert_eq!(others.len(), 12);
+        for key in &coming {
+            cache.insert(*key, picture(&gpu), false);
+        }
+        assert_eq!((there(&drawn), there(&coming)), (12, 8));
+        // A picture of both counts once, and stays with the frame that is drawn.
+        let both = [&drawn[..], &coming[..8]].concat();
+        assert!(cache.needs(sizes(&both), Some(20 * SIZE)).is_empty());
+        cache.needs_ahead([], Some(20 * SIZE));
+        assert_eq!((there(&both), cache.stats().needed), (20, 20 * SIZE));
     }
 
     #[test]

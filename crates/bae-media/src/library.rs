@@ -1170,6 +1170,8 @@ struct Ahead {
     /// The still pictures of the set before, with their bytes.
     before: Vec<(FrameKey, u64)>,
     running: bool,
+    /// Playback went elsewhere so many times ([`MediaLibrary::forget_ahead`]).
+    turns: u64,
 }
 
 /// Opened footage shared by everyone who draws frames.
@@ -1868,22 +1870,38 @@ impl MediaLibrary {
             .name("bae-pictures-ahead".into())
             .spawn(move || {
                 while let Some(library) = library.upgrade() {
-                    let set = {
+                    let (set, turns) = {
                         let mut ahead = library.ahead.lock();
                         let set = ahead.sets.pop_front();
                         ahead.running = set.is_some();
-                        set
+                        (set, ahead.turns)
                     };
                     let Some(set) = set else {
                         return;
                     };
-                    library.have_ready(&gpu, set);
+                    library.have_ready(&gpu, set, turns);
                 }
             });
         ahead.running = spawned.is_ok();
     }
 
-    fn have_ready(&self, gpu: &MediaGpu, set: Vec<(PathBuf, OpenOptions, FrameRequest)>) {
+    /// Playback stopped or jumped: what it was about to show gives its room back at once.
+    pub fn forget_ahead(&self) {
+        let mut ahead = self.ahead.lock();
+        ahead.turns += 1;
+        if !ahead.sets.is_empty() || !ahead.before.is_empty() {
+            ahead.sets.clear();
+            ahead.before.clear();
+            self.cache.forget_ahead();
+        }
+    }
+
+    fn have_ready(
+        &self,
+        gpu: &MediaGpu,
+        set: Vec<(PathBuf, OpenOptions, FrameRequest)>,
+        turns: u64,
+    ) {
         // (An error comes again with the frame itself.)
         let pictures: Vec<_> = (set.into_iter())
             .filter_map(|(path, options, request)| {
@@ -1900,14 +1918,23 @@ impl MediaLibrary {
         let sizes: Vec<_> = (pictures.iter())
             .map(|(.., request, file, key)| (*key, file.frame_bytes(request)))
             .collect();
-        let before = std::mem::replace(&mut self.ahead.lock().before, sizes.clone());
         let room = crate::memory::room_for_pictures(self.cache.stats().bytes, gpu.uploads().0);
-        let others = (self.cache).needs_ahead(before.into_iter().chain(sizes), room);
+        let others = {
+            let mut ahead = self.ahead.lock();
+            if ahead.turns != turns {
+                return;
+            }
+            let before = std::mem::replace(&mut ahead.before, sizes.clone());
+            (self.cache).needs_ahead(before.into_iter().chain(sizes), room)
+        };
         let next = std::sync::atomic::AtomicUsize::new(0);
         let decode = || {
             while let Some((path, options, request, file, key)) =
                 pictures.get(next.fetch_add(1, Ordering::Relaxed))
             {
+                if self.ahead.lock().turns != turns {
+                    return;
+                }
                 if others.contains(key) || self.cache.contains(key) {
                     continue;
                 }
