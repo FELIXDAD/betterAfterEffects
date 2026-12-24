@@ -982,7 +982,7 @@ fn models_receive_model_shadows() {
             p(&format!("/comps/main/layers/{name}")),
             LayerContent::Model(bae_render::ModelRef {
                 asset: p(&format!("/assets/{name}")),
-                file: Some(bae_render::model::ModelFile::from(&*file)),
+                file: Some(bae_render::model::ModelFile::from(file)),
                 playing: None,
             }),
         );
