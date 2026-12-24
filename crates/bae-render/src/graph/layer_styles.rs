@@ -62,6 +62,7 @@ impl Builder<'_, '_> {
             frame_rate: comp.frame_rate,
             time_step: comp.frame_rate.frame_duration(),
             linear: self.linear,
+            gamma_22: self.gamma_22,
             purpose: self.purpose,
             float: !self.clamp,
             input: crate::Store::Cut,

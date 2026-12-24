@@ -9,6 +9,7 @@
 //! that reads slowly does not make the relay queue the project again for each
 //! of its `Hello`s.
 
+use bae_model::ColdSort as _;
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
@@ -313,7 +314,7 @@ impl Relay {
                     }
                 }
             }
-            failed.sort_by_key(|(h, _)| *h);
+            failed.cold_sort_by_key(|(h, _)| *h);
             failed.dedup_by_key(|(h, _)| *h);
             // A failed peer's last messages were imported before its error (see
             // `SyncSession::pump_at`) but are not counted in `received`: go round

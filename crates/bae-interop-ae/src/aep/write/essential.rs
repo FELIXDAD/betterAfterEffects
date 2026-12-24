@@ -8,6 +8,7 @@
 use super::effects;
 use super::property::{components, is_spatial};
 use super::*;
+use bae_model::ColdSort as _;
 use bae_model::effect::{EffectParamDef, ParamKind};
 use bae_model::essential::OVERRIDE_PREFIX;
 use bae_model::layer_styles::{Control, Field};
@@ -692,7 +693,7 @@ impl Index<'_> {
         let mut out: Vec<(String, Chunks)> = Vec::new();
         let mut layers: Vec<&String> = self.trees.keys().collect();
         layers.retain(|p| p.contains("/layers/"));
-        layers.sort();
+        layers.cold_sort();
         for effect in layers
             .into_iter()
             .flat_map(|p| children(&self.trees[p].children, "effects"))
@@ -706,7 +707,7 @@ impl Index<'_> {
         }
         let mut comps: Vec<&String> = self.trees.keys().collect();
         comps.retain(|p| p.starts_with("/comps/") && !p.contains("/layers/"));
-        comps.sort();
+        comps.cold_sort();
         for path in comps {
             for c in self.controllers(path)? {
                 let on = c.published.on;

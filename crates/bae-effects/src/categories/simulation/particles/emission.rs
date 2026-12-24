@@ -75,8 +75,8 @@ impl Control<'_> {
     }
 }
 
-/// The controls that say how many particles a kind makes a second and how long each lives
-/// (0: for ever), and what the first counts in; `popup` tells what is chosen in one.
+/// The controls that say how many particles a kind makes a second and how long each
+/// lives, and what the first counts in; `popup` tells what is chosen in one.
 pub(super) fn births(kind: Kind, popup: impl Fn(u32) -> i64) -> Option<(u32, u32, f64)> {
     Some(match kind {
         Kind::World if popup(23) == 1 => (4, 5, 4000.),
@@ -94,9 +94,6 @@ pub(super) fn births(kind: Kind, popup: impl Fn(u32) -> i64) -> Option<(u32, u32
         Kind::ClassicLe => (5, 6, 103.),
         Kind::Drizzle => (1, 2, 25.),
         Kind::Mercury => (6, 7, 100.),
-        // The cannon keeps every particle.
-        Kind::Playground => (103, 0, 1.),
-        Kind::Foam => (14, 20, 18.),
         _ => return None,
     })
 }
@@ -105,7 +102,7 @@ pub(super) fn births(kind: Kind, popup: impl Fn(u32) -> i64) -> Option<(u32, u32
 /// keep an absolute birth ID across edits in rate, changes of lifetime and seeks.
 /// And how many particles there are in all: of more than [`MOST_AT_ONCE`] the last are drawn.
 pub(super) fn batches(kind: Kind, scene: &Scene<'_>) -> (Vec<Batch>, u64) {
-    let Some((rate_id, life_id, mut density)) = births(kind, |id| scene.p.popup(id)) else {
+    let Some((rate_id, life_id, density)) = births(kind, |id| scene.p.popup(id)) else {
         let count = scene.count(kind);
         let batch = Batch {
             count: count.min(u64::from(MOST_AT_ONCE)) as u32,
@@ -113,11 +110,6 @@ pub(super) fn batches(kind: Kind, scene: &Scene<'_>) -> (Vec<Batch>, u64) {
         };
         return (vec![batch], count);
     };
-    if kind == Kind::Playground {
-        // One slot per child of Explode Particles: children are born within one birth of
-        // their parent.
-        density = scene.playground_children();
-    }
     let control = |id| Control {
         track: scene
             .p
@@ -129,14 +121,7 @@ pub(super) fn batches(kind: Kind, scene: &Scene<'_>) -> (Vec<Batch>, u64) {
         value: scene.p.f(id).max(0.),
     };
     let mut rate = control(rate_id);
-    let life = if life_id == 0 {
-        Control {
-            track: None,
-            value: 1e9,
-        }
-    } else {
-        control(life_id)
-    };
+    let life = control(life_id);
     if kind == Kind::Drizzle {
         // Three drops are always there.
         rate.value = rate.value.max(3. / (density * life.value.max(0.001)));
@@ -152,7 +137,7 @@ pub(super) fn batches(kind: Kind, scene: &Scene<'_>) -> (Vec<Batch>, u64) {
     let births = |area: f64| (area * density + 0.5).floor() as u64;
     let born = births(rate.at(end).1);
     let earliest = born.saturating_sub(u64::from(MOST_AT_ONCE));
-    let mut all = born - births(rate.at(start).1).min(born);
+    let all = born - births(rate.at(start).1).min(born);
     let mut batches = Vec::new();
     if kind == Kind::Drizzle && end < life.at(0.).0 {
         // It has rained before the layer begins.
@@ -190,23 +175,6 @@ pub(super) fn batches(kind: Kind, scene: &Scene<'_>) -> (Vec<Batch>, u64) {
             life: l0,
             life_slope: (l1 - l0) / (b - a),
         });
-    }
-    if kind == Kind::Playground {
-        // Grid and exploded-layer particles come first; cannon IDs follow them.
-        let there = scene.count(kind);
-        let fixed = there.min(u64::from(MOST_AT_ONCE)) as u32;
-        all += there;
-        batches.retain(|b| b.count > 0);
-        for b in &mut batches {
-            b.first += u64::from(fixed);
-        }
-        batches.insert(
-            0,
-            Batch {
-                count: fixed,
-                ..Default::default()
-            },
-        );
     }
     if batches.is_empty() {
         batches.push(Batch::default());

@@ -23,9 +23,7 @@ struct Frame {
     light_color: vec4f,
     // order: one of those below. focal: how far from the eye CC Particle World's particles
     // are as large as they say.
-    side_size: vec4f, count: u32, interval_count: u32, order: u32, focal: f32, first_interval: BirthInterval,
-    // Texels of the selection maps, in binding order (`selection`).
-    select_sizes: array<vec4f, 5>,
+    nothing: vec4f, count: u32, interval_count: u32, order: u32, focal: f32, first_interval: BirthInterval,
 }
 
 // Which of the emitters' sprites are drawn over which (`Order` in engine.rs).
@@ -42,21 +40,13 @@ const IN_FRONT = 4u;
 @group(0) @binding(7) var map1: texture_2d<f32>;
 @group(0) @binding(8) var map2: texture_2d<f32>;
 @group(0) @binding(9) var map3: texture_2d<f32>;
-@group(0) @binding(10) var side_map: texture_2d<f32>;
-@group(0) @binding(11) var select_explosion:texture_2d<f32>;
-@group(0) @binding(12) var select_sprite:texture_2d<f32>;
-@group(0) @binding(13) var select_gravity:texture_2d<f32>;
-@group(0) @binding(14) var select_repeller:texture_2d<f32>;
-@group(0) @binding(15) var select_repelled:texture_2d<f32>;
 const WORLD = 0u;
 const SYSTEMS = 1u;
 const RAIN = 2u;
 const SNOW = 3u;
 const BUBBLES = 4u;
-const FOAM=15u;
 const DRIZZLE = 5u;
 const CARDS = 10u;
-const PLAYGROUND=11u;
 const MERCURY=13u;
 const MERCURY_FIELD=12.;
 const TAU = 6.28318530718;

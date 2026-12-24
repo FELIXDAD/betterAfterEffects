@@ -49,12 +49,9 @@ impl Embedded {
             .with_file("bae-plugin.toml", text("bae-plugin.toml"))
             .with_file(
                 "shaders/channel_math.wgsl",
-                bae_gpu::wgsl!("../shaders/channel_math.wgsl"),
+                packed::text("channel_math.wgsl"),
             )
-            .with_file(
-                "shaders/blend.wgsl",
-                bae_gpu::wgsl!("../shaders/generated_blend.wgsl"),
-            );
+            .with_file("shaders/blend.wgsl", packed::text("generated_blend.wgsl"));
         for file in self.files {
             source = source.with_file(*file, text(file));
         }

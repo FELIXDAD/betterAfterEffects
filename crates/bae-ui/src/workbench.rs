@@ -17,6 +17,7 @@
 mod shortcuts;
 mod workspaces;
 
+use bae_model::ColdSort as _;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -311,7 +312,7 @@ impl Workbench {
             .enumerate()
             .map(|(i, e)| (i, e.item().clone()))
             .collect();
-        v.sort_by_key(|(i, h)| (h.workspace() != Some(self.active.as_str()), *i));
+        v.cold_sort_by_key(|(i, h)| (h.workspace() != Some(self.active.as_str()), *i));
         v.into_iter().map(|(_, h)| h).collect()
     }
 
@@ -682,7 +683,9 @@ impl Workbench {
             .filter(|(_, e)| e.item().keymap == id)
             .map(|(i, e)| (i, e.id().to_string(), e.item().clone()))
             .collect();
-        ext.sort_by_key(|(i, _, k)| (k.workspace.as_deref() != Some(self.active.as_str()), *i));
+        ext.cold_sort_by_key(|(i, _, k)| {
+            (k.workspace.as_deref() != Some(self.active.as_str()), *i)
+        });
         ext
     }
 

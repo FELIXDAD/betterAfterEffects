@@ -18,7 +18,8 @@ fn circle(input_color: vec4<f32>, px: BaePixel) -> vec4<f32> {
     let width = 1.5+2.0*feather;
     let out_t = (outer-0.75-distance)/width.x+0.5;
     let in_t = (distance-inner+0.75)/width.y+0.5;
-    let coverage = smoothstep(0.0,1.0,out_t) * select(1.0,smoothstep(0.0,1.0,in_t),inner>0.0);
+    // AE feathers the inner edge even where there is no hole left.
+    let coverage = smoothstep(0.0,1.0,out_t) * select(1.0,smoothstep(0.0,1.0,in_t),params.edge>=2u);
     let alpha = select(coverage,1.0-coverage,params.invert_circle!=0u)*params.opacity*0.01;
     if params.blending_mode == 3u { return c*alpha; }
     return generated_blend(c,params.color.rgb,alpha,select(params.blending_mode,params.blending_mode-1u,params.blending_mode>3u));

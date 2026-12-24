@@ -18,8 +18,10 @@ if git rev-parse -q --verify "refs/remotes/origin/$branch" >/dev/null; then not=
 commits=$(git rev-list HEAD "${not[@]}")
 fi
 [ -n "$commits" ] || { echo "prepush-check: nothing new for $branch"; exit 0; }
-me=$(id -un); host=$(scutil --get LocalHostName 2>/dev/null || hostname -s)
-words="/Users/[a-z0-9._-]+/|C:\\\\+Users\\\\+[a-z0-9._-]+|$me|$host|[a-z0-9._%+-]+@(gmail|qq|163|126|icloud|outlook|hotmail|foxmail)\.com"
+me=$(id -un); host=$(scutil --get LocalHostName 2>/dev/null || hostname | cut -d. -f1)
+# (An empty name would match everything.)
+mine=; for w in "$me" "$host"; do [ ${#w} -lt 4 ] || mine="$mine|$w"; done
+words="/Users/[a-z0-9._-]+/|C:\\\\+Users\\\\+[a-z0-9._-]+$mine|[a-z0-9._%+-]+@(gmail|qq|163|126|icloud|outlook|hotmail|foxmail)\.com"
 # (Made-up people of our tests and examples, and folders everybody has.)
 fine="(/Users/(me|test|you|somebody|someone|user|name|shared|Shared|runner)/|Users.+(RUNNER|Public|<user>))"
 bad=0

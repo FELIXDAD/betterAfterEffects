@@ -194,10 +194,10 @@ pub(crate) fn reach(v: Params<'_>, ink: IRect) -> Option<IRect> {
 static SHADER: Shader = Shader {
     label: "bae.effects.distort.cc",
     source: &[
-        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("../../effects/surface_lights.wgsl"),
-        bae_gpu::wgsl!("../../effects/smeared.wgsl"),
-        bae_gpu::wgsl!("cc.wgsl"),
+        crate::wgsl!("../../effects/sampled.wgsl"),
+        crate::wgsl!("../../effects/surface_lights.wgsl"),
+        crate::wgsl!("../../effects/smeared.wgsl"),
+        crate::wgsl!("cc.wgsl"),
     ],
 };
 

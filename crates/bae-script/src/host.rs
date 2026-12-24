@@ -413,7 +413,7 @@ fn layer(stage: &Stage, path: &PrimPath) -> R {
         "environmentLayer": bool_attr(&v, "environment_layer", false),
         "threeDPerChar": bae_motion::text_outlines::per_character_3d(stage, path),
         "timeRemapEnabled": query::is_remapped(stage, path),
-        "canTimeRemap": query::source_duration(stage, path).is_some(),
+        "canTimeRemap": query::remap_duration(stage, path).is_some(),
         "parent": prim_ref(&v, "parent"),
         "source": prim_ref(&v, "source"),
     }))

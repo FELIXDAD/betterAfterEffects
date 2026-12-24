@@ -10,6 +10,7 @@
 //! Logs of clients that left are deleted once another log holds everything in
 //! them (§4.7, [`DirTransport`]'s cleanup section below).
 
+use bae_model::ColdSort as _;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 #[cfg(not(feature = "test-nas"))]
 use std::fs::{self, File, OpenOptions};
@@ -1055,7 +1056,7 @@ impl DirTransport {
             .chain(behind)
             .chain(same_files)
             .collect();
-        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out.cold_sort_by(|a, b| a.0.cmp(&b.0));
         out
     }
 
@@ -1739,7 +1740,7 @@ impl DirTransport {
                         .is_some_and(|n| n.eq_ignore_ascii_case(&name))
             })
             .collect();
-        logs.sort_by_key(|(_, s)| std::cmp::Reverse(s.seen.and_then(|(_, written)| written)));
+        logs.cold_sort_by_key(|(_, s)| std::cmp::Reverse(s.seen.and_then(|(_, written)| written)));
         for (path, s) in logs.into_iter().take(4) {
             if let Ok(file) = open_log_to_read(path) {
                 live.log(path, file, s.offset);

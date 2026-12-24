@@ -10,7 +10,7 @@ fn kernel(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<Arc<gpu::Ker
         rt,
         format,
         "bae.effects.scatterize",
-        bae_gpu::wgsl!("scatter.wgsl"),
+        crate::wgsl!("scatter.wgsl"),
         96,
         1,
     )

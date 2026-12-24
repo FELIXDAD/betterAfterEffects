@@ -1,4 +1,5 @@
 //! Lumetri secondary curve controls in the Effect Controls panel.
+use bae_model::ColdSort as _;
 use std::sync::Arc;
 
 use crate::common::Edit;
@@ -152,7 +153,7 @@ pub(super) fn graph(
             let t = at - k as f64;
             let on_curve = samples[k] * (1. - t) + samples[(k + 1).min(255)] * t;
             points.push([axis_x, on_curve]);
-            points.sort_by(|a, b| a[0].total_cmp(&b[0]));
+            points.cold_sort_by(|a, b| a[0].total_cmp(&b[0]));
         }
         return Edit::Commit(LumetriCurve::value(&points));
     }

@@ -7,6 +7,7 @@
 //! handler queues `motion.file.script_report` right after `script.run`, and that
 //! reads the report `script.run` left in [`ScriptConsole`].
 
+use bae_model::ColdSort as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -221,7 +222,7 @@ pub fn installed_scripts(dir: &Path) -> Vec<PathBuf> {
         .map(|e| e.path())
         .filter(|p| p.is_file() && is_script(p))
         .collect();
-    out.sort();
+    out.cold_sort();
     out
 }
 

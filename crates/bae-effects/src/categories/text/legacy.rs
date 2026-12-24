@@ -11,6 +11,7 @@ use crate::{
 };
 use bae_anim::TextPathOptions;
 use bae_gpu::wgpu;
+use bae_model::cache_memory::{self, Kept};
 use bae_model::{AutoKern, BezierPath, EffectDef, ParamKind, PrimPath, TextDocument, Value};
 use bae_render::{
     Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::MaskSelect,
@@ -28,13 +29,15 @@ use std::{collections::VecDeque, sync::Arc};
 static COMPOSE: Shader = Shader {
     label: "bae.effects.text.overlay",
     source: &[
-        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        "
+        crate::wgsl!("../../effects/sampled.wgsl"),
+        bae_gpu::Wgsl::plain(
+            "
 fn evaluate(p:vec2f)->vec4f {
     let base=fx_sample(input_tex,u.images[0],p,false)*u.values[231].y;
     let txt=fx_bilinear(map_a,u.images[1],p,false)*u.values[231].x;
     return txt+base*(1.-txt.a);
 }",
+        ),
     ],
 };
 
@@ -360,6 +363,7 @@ enum Place {
 struct Entry {
     text: Text,
     source: Arc<TextSource>,
+    kept: Kept,
 }
 struct TextFx {
     def: EffectDef,
@@ -609,7 +613,7 @@ impl Text {
                     first_margin: *first,
                     last_margin: 0.,
                 };
-                bae_text::path::place_on_path(&mut layout, shape, &options, "left");
+                bae_text::path::place_on_path(&mut layout, shape, &options, "left", [0.; 2]);
             }
         }
         Ok(layout)
@@ -731,16 +735,24 @@ impl TextFx {
     }
     fn source(&self, text: Text) -> Result<Arc<TextSource>, RenderError> {
         let mut cache = self.cache.lock();
-        if let Some(entry) = cache.iter().find(|e| e.text == text) {
+        if let Some(entry) = cache.iter_mut().find(|e| e.text == text) {
+            entry.kept.touch();
             return Ok(entry.source.clone());
         }
         let source = Arc::new(TextSource::new(Arc::new(text.layout()?)));
         if cache.len() >= 16 {
             cache.pop_front();
         }
+        let bytes = source.layout().bytes();
+        while !cache_memory::fits(bytes)
+            && let Some(old) = cache.iter().position(|e| e.kept.is_old())
+        {
+            cache.remove(old);
+        }
         cache.push_back(Entry {
             text,
             source: source.clone(),
+            kept: Kept::new(bytes),
         });
         Ok(source)
     }

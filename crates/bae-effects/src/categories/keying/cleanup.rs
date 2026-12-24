@@ -17,15 +17,15 @@ use std::sync::Arc;
 static KEY: Shader = Shader {
     label: "bae.effects.difference_matte",
     source: &[
-        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("difference.wgsl"),
+        crate::wgsl!("../../effects/sampled.wgsl"),
+        crate::wgsl!("difference.wgsl"),
     ],
 };
 static WIRE: Shader = Shader {
     label: "bae.effects.wire_removal",
     source: &[
-        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("wire.wgsl"),
+        crate::wgsl!("../../effects/sampled.wgsl"),
+        crate::wgsl!("wire.wgsl"),
     ],
 };
 

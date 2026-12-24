@@ -12,7 +12,7 @@ use crate::effects::image_grid;
 use crate::gpu::{self, Binding, KernelKey, KernelSource, Resource, UniformWriter};
 use crate::target::{EffectTarget, in_texel_space, texel_aligned};
 
-const SOURCE: &str = bae_gpu::wgsl!("shaders/kept_colors.wgsl");
+const SOURCE: bae_gpu::Wgsl = crate::wgsl!("shaders/kept_colors.wgsl");
 
 /// The effect that does it; the colours are the image of the layer it names as
 /// its own path.

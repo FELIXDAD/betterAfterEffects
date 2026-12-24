@@ -46,6 +46,7 @@ pub(crate) mod mesh;
 mod mips;
 #[cfg(test)]
 mod pass_through_tests;
+mod pose;
 mod shadow;
 pub(crate) mod shadowmap;
 mod steps;
@@ -534,7 +535,8 @@ pub(crate) fn execute(
     // Only a worker's frames and an export's may wait for the GPU: others are
     // drawn on the UI thread.
     let may_wait = paced || pool.is_output();
-    let spare = pool.spare(steps::gpu_limit(), may_wait);
+    let shared = steps::shared_memory(gpu);
+    let spare = pool.spare(steps::gpu_limit(), may_wait, shared);
     let budget = steps::budget(gpu, spare);
     let plan = steps::plan(
         graph,
@@ -547,7 +549,14 @@ pub(crate) fn execute(
     );
     let steps = &plan.steps;
     // Besides what is in use already: caches, vectors, masks that stay.
-    let most = (plan.parts).then(|| pool.stats().bytes_in_use + plan.most.max(plan.budget) + spare);
+    let most = (plan.parts).then(|| {
+        let (now, frame) = (pool.stats(), plan.most.max(plan.budget));
+        let need = now.bytes_in_use + frame;
+        need + match shared.filter(|_| pool.is_output()) {
+            Some(all) => steps::spare_now(spare, all, now.bytes, need),
+            None => spare,
+        }
+    });
     pool.set_most(None);
     pool.take_dropped();
     let mut dropped = 0;
@@ -973,6 +982,7 @@ pub(crate) fn execute(
                     device,
                     gpu.queue(),
                     &mut encoder,
+                    ctx.pipelines.owner,
                     format,
                     mesh,
                     &environments,
@@ -1113,6 +1123,7 @@ pub(crate) fn execute(
                             device,
                             gpu.queue(),
                             &mut encoder,
+                            ctx.pipelines.owner,
                             l,
                             &drawn,
                             [w, h],
@@ -1881,6 +1892,13 @@ fn passes_copies_through() -> bool {
     }
 }
 
+/// Whether `c` is pictures added up by their share of the whole (frame blending, a layer at
+/// the times of the shutter): what is below one never fills the pixel with it.
+fn is_average(c: &CompositeNode) -> bool {
+    let plain = |op: &LayerOp| op.blend == BlendMode::AlphaAdd && !op.preserve_transparency;
+    c.ops.iter().all(plain) && c.ops.iter().map(|op| op.opacity).sum::<f32>() <= 1.0 + 1e-3
+}
+
 impl ExecCtx<'_> {
     /// The image a composite would only copy, texel for texel, onto
     /// transparency: its one op draws a premultiplied image of exactly the
@@ -1933,6 +1951,9 @@ impl ExecCtx<'_> {
 
     fn blend_kind(&self, c: &CompositeNode, op: &LayerOp) -> BlendKind {
         let blendable = self.blendable && self.blend_gamma == 0.0;
+        if blendable && op.blend == BlendMode::AlphaAdd && is_average(c) {
+            return BlendKind::Sum;
+        }
         match BlendKind::for_mode(op.blend, c.clamp, op.preserve_transparency, blendable) {
             BlendKind::Replace
                 if self.pipelines.reads_in_place() && backdrops() == Backdrops::InPlace =>
@@ -2246,7 +2267,7 @@ impl ExecCtx<'_> {
                     BlendKind::Normal | BlendKind::Screen => true,
                     // A stencil also draws outside its image.
                     BlendKind::InPlace => !op.blend.is_stencil(),
-                    BlendKind::Add | BlendKind::Replace => false,
+                    BlendKind::Add | BlendKind::Sum | BlendKind::Replace => false,
                 }
                 && data.mode[1]
                     & !(flags::STRAIGHT | flags::CLAMP | flags::DST | flags::PRESERVE)

@@ -5,6 +5,7 @@
 //! Re-implemented here because `bae-media` depends on the GPU crate and packaging
 //! must stay headless.
 
+use bae_model::ColdSort as _;
 use std::path::{Path, PathBuf};
 
 /// A file name split around its frame number.
@@ -108,7 +109,7 @@ pub(crate) fn members_on_disk(file: &Path, pattern: Option<&str>) -> std::io::Re
     if frames.is_empty() {
         return Ok(vec![file.to_owned()]);
     }
-    frames.sort();
+    frames.cold_sort();
     Ok(frames.into_iter().map(|(_, p)| p).collect())
 }
 
@@ -132,7 +133,7 @@ pub(crate) fn members_in<'a>(
             })
             .map(str::to_owned)
             .collect();
-        members.sort();
+        members.cold_sort();
         return members;
     }
     let Some(reference) = reference(name, pattern) else {
@@ -153,7 +154,7 @@ pub(crate) fn members_in<'a>(
     if frames.is_empty() {
         return vec![entry.to_owned()];
     }
-    frames.sort();
+    frames.cold_sort();
     frames.into_iter().map(|(_, n)| n).collect()
 }
 

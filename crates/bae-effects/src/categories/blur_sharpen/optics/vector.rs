@@ -10,7 +10,7 @@ const LINE_BYTES: u32 = 96;
 const TAPS: f64 = 96.;
 
 fn way_kernel(rt: &Runtime, format: wgpu::TextureFormat) -> Result<Arc<Kernel>, RenderError> {
-    let source = bae_gpu::wgsl!("vector_way.wgsl");
+    let source = crate::wgsl!("vector_way.wgsl");
     image_grid::kernel(rt, format, "bae.effects.vector-way", source, WAY_BYTES)
 }
 
@@ -18,7 +18,7 @@ fn line_kernel(
     rt: &Runtime,
     format: wgpu::TextureFormat,
 ) -> Result<(Arc<Kernel>, bool), RenderError> {
-    let source = bae_gpu::wgsl!("vector_line.wgsl");
+    let source = crate::wgsl!("vector_line.wgsl");
     image_grid::kernel_filtered(rt, format, "bae.effects.vector-line", source, LINE_BYTES)
 }
 

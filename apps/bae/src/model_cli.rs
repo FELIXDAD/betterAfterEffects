@@ -3,7 +3,7 @@
 //! Lives in the app because `bae-model` must not depend on `bae-platform` (where the
 //! CLI registry is); the logic itself is `bae_model::export_*`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use bae_app::{AppBuilder, AppModule};
@@ -96,7 +96,7 @@ impl AppModule for ModelCliModule {
         let effects = app.registry::<bae_model::EffectDef>();
         app.insert_resource(bae_render::ProjectOpener(std::sync::Arc::new(
             move |path| {
-                let mut project = Project::open(path)?;
+                let mut project = open_with_fonts(path)?;
                 crate::collab::read_shared(path, &mut project.stage, None)?;
                 bae_motion::renumber::renumber(&mut project.stage, &effects)?;
                 Ok(project)
@@ -112,4 +112,12 @@ impl AppModule for ModelCliModule {
             tracing::warn!("export-json not registered: {error}");
         }
     }
+}
+
+/// Opens a project for a command without a window. The fonts in its package go before installed
+/// ones, as in the window.
+pub(crate) fn open_with_fonts(path: &Path) -> Result<Project, bae_package::PackageError> {
+    let opened = bae_package::open_project(path)?;
+    bae_text::add_project_fonts(opened.font_data());
+    Ok(opened.project)
 }

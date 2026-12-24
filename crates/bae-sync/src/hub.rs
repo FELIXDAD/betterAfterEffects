@@ -5,6 +5,7 @@
 //! wait; still, wrap it in a [`crate::ThreadedTransport`] so connecting and large
 //! transfers stay off the stage thread.
 
+use bae_model::ColdSort as _;
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
@@ -237,7 +238,7 @@ fn connect_any(addrs: &[SocketAddr], timeout: Duration) -> io::Result<TcpStream>
         }
     }
     let mut addrs = unique;
-    addrs.sort_by_key(SocketAddr::is_ipv6);
+    addrs.cold_sort_by_key(SocketAddr::is_ipv6);
     let deadline = Instant::now() + timeout;
     let mut last = None;
     for (i, addr) in addrs.iter().enumerate() {

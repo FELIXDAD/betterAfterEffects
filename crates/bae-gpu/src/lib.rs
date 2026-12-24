@@ -38,6 +38,7 @@ pub mod transfer;
 mod uniforms;
 pub mod viewport;
 pub mod warm_up;
+pub mod wgsl_pack;
 pub mod wgsl_text;
 mod writes;
 
@@ -62,4 +63,5 @@ pub use warm_up::WarmUp;
 pub use wgpu;
 #[cfg(windows)]
 pub use wgpu_hal::dx12::{bake_fxc_into, set_fxc_cache_directory};
+pub use wgsl_pack::{Pack, Wgsl};
 pub use writes::{LaterWrites, Writes};

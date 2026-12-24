@@ -18,8 +18,8 @@ use std::sync::Arc;
 static SHADER: Shader = Shader {
     label: "bae.effects.perspective.cc",
     source: &[
-        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("cc.wgsl"),
+        crate::wgsl!("../../effects/sampled.wgsl"),
+        crate::wgsl!("cc.wgsl"),
     ],
 };
 

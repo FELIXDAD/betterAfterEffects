@@ -25,7 +25,7 @@ pub(crate) struct Shader {
     /// The WGSL in parts, joined when the kernel is first built: shared files
     /// (`sampled.wgsl`, `generated_blend.wgsl`, …) are then embedded once
     /// instead of once per shader that `concat!`s them.
-    pub source: &'static [&'static str],
+    pub source: &'static [bae_gpu::Wgsl],
 }
 
 impl Shader {

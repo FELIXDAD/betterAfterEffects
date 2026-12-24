@@ -22,9 +22,9 @@ mod definition;
 static SHADER: Shader = Shader {
     label: "bae.effects/rolling-shutter",
     source: &[
-        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("../../effects/temporal/flow_sampling.wgsl"),
-        bae_gpu::wgsl!("rolling.wgsl"),
+        crate::wgsl!("../../effects/sampled.wgsl"),
+        crate::wgsl!("../../effects/temporal/flow_sampling.wgsl"),
+        crate::wgsl!("rolling.wgsl"),
     ],
 };
 pub(super) fn prewarm(rt: &gpu::Runtime, fmt: wgpu::TextureFormat) -> Result<(), RenderError> {

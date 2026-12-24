@@ -2,6 +2,7 @@
 //! selection, playback) and turn into `bae-motion` commands. Every motion panel
 //! forwards its `on_action` here, so the shortcuts work whichever of them has focus.
 
+use bae_model::ColdSort as _;
 use std::time::{Duration, Instant};
 
 use bae_model::{LayerKind, PrimPath, Time};
@@ -114,6 +115,9 @@ pub mod ids {
     pub const REPLACE_FOOTAGE: &str = "motion.file.replace_footage_file";
     /// File > Reload Footage (Cmd/Ctrl+Alt+L).
     pub const RELOAD_FOOTAGE: &str = "motion.file.reload_footage";
+    /// Project panel, on a 3D model: a folder is looked through for the
+    /// pictures it does not find.
+    pub const FIND_MODEL_PICTURES: &str = "motion.file.find_model_pictures";
     /// Every footage item whose file changed on disk is read again (AE's
     /// Cmd/Ctrl+Alt+Shift+Q, no menu item).
     pub const SCAN_CHANGED_FOOTAGE: &str = "motion.file.scan_for_changed_footage";
@@ -931,6 +935,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::NEW_COMP_FROM_SELECTION, "New Comp from Selection..."),
     (ids::REPLACE_FOOTAGE, "Replace Footage File"),
     (ids::RELOAD_FOOTAGE, "Reload Footage"),
+    (ids::FIND_MODEL_PICTURES, crate::model_layers::FIND_PICTURES),
     (ids::SCAN_CHANGED_FOOTAGE, "Scan for Changed Footage"),
     (
         ids::SHOW_FRAME_FILE_NAME,
@@ -2534,7 +2539,8 @@ pub(crate) fn model_layers(
                 return None;
             }
             let file = crate::import::footage_file(stage, &source)?;
-            match bae_render::model::get(&file, false) {
+            let file = bae_render::model::ModelFile::of(&view, file);
+            match bae_render::model::get_file(&file, false) {
                 bae_render::model::State::Ready(m) => Some((l, m)),
                 _ => None,
             }
@@ -3620,6 +3626,10 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
         }
         ids::RELOAD_FOOTAGE => {
             crate::import::reload_footage(cx, session);
+            return true;
+        }
+        ids::FIND_MODEL_PICTURES => {
+            crate::import::find_model_pictures(cx, session);
             return true;
         }
         ids::SCAN_CHANGED_FOOTAGE => {
@@ -5097,7 +5107,7 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
                             query::layer_kind(stage, l).as_deref(),
                             Some("footage" | "pre_comp" | "audio")
                         )
-                        && query::source_duration(stage, l).is_some()
+                        && query::remap_duration(stage, l).is_some()
                 })
                 .cloned()
                 .collect();
@@ -5283,7 +5293,7 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
                     from.push(l);
                 }
             }
-            from.sort_by_key(|l| {
+            from.cold_sort_by_key(|l| {
                 l.as_ref()
                     .and_then(|l| s.selected_layers.iter().position(|x| x == l))
                     .unwrap_or(usize::MAX)
