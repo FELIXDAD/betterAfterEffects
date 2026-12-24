@@ -1624,7 +1624,7 @@ fn a_loop_longer_than_ram_is_not_all_drawn_again() {
         let mut p = Playing::new(&gpu, FrameRate::FPS_60, FRAMES);
         p.resolution = [8; 2];
         let range = TimeRange::new(Time::ZERO, p.rate.frame_to_time(FRAMES));
-        let mut pass = |p: &mut Playing| {
+        let pass = |p: &mut Playing| {
             let before = p.worker.frames_rendered();
             for f in 0..FRAMES {
                 p.settles(if reverse { FRAMES - 1 - f } else { f }, range);
