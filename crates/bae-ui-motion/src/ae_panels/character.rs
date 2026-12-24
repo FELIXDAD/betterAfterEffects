@@ -40,6 +40,8 @@ pub(crate) fn prewarm() {
             .name("bae-font-menu".into())
             .spawn(move || {
                 bae_gpu::warm_up::lower_priority();
+                // (Before the fonts are locked for the index: texts are measured with them.)
+                bae_text::find_unlisted_fonts();
                 font_menu::index(fonts);
             });
         if let Err(error) = spawned {
