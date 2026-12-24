@@ -808,6 +808,25 @@ fn texts_are_read_without_the_pdf() {
     // From the ruler's origin: (30, 40) and the middle of the box, (200, 100).
     let ([ax, ay], [bx, by]) = (position(up), position(boxed));
     assert_eq!([bx - ax, by - ay], [170.0, 60.0]);
+    // In a symbol they are where it was drawn, beside its paths: an instance that is where that
+    // was shows the same.
+    for n in 0..4 {
+        let text = format!("/AI11Text :|{n} /StoryIndex ,|;|0 () XW");
+        let symbol = format!("{setup}|%AI14_BeginSymbol|(Note)|0 A|0 Xw|{text}|%AI10_EndSymbol");
+        let art = format!(
+            "{text}|/SymbolInstance :|(Note)  /SymbolRef ,|1 0 0 -1 -1000 2000 /RTransformMatrix|,|;"
+        );
+        let copied = read_native(native(&symbol, &art).as_bytes()).unwrap();
+        let [AiItem::Group(note), AiItem::Text(direct)] =
+            &copied.doc.artboards[0].layers[0].items[..]
+        else {
+            panic!("{copied:?}")
+        };
+        let [AiItem::Text(shown)] = &note.items[..] else {
+            panic!("{note:?}")
+        };
+        assert_eq!(shown, direct, "{n}");
+    }
 }
 
 /// Images: pixels between the lines, whatever is in them; a linked file; and in a clip group.
@@ -1088,6 +1107,44 @@ fn round_gradients_have_highlights() {
         (twice - off * 2.0).hypot() < 0.02,
         "{twice:?}, not twice {off:?}"
     );
+}
+
+/// A symbol can show another one, which the data may have after it; one that is not there, or
+/// shows itself, is what the PDF has.
+#[test]
+fn symbols_can_show_symbols() {
+    let ruler = "%_/AI11TextDocument : ,|%_1000 2000 /RulerOrigin ,";
+    // Drawn at (-990, 1970) of the canvas, twice as large: 10 to the right, 30 down.
+    let outer = "%AI14_BeginSymbol|(Outer)|0 A|0 Xw|u|/SymbolInstance :|(Inner)  /SymbolRef ,|\
+        2 0 0 -2 -990 1970 /RTransformMatrix|,|;|0 1 0 0 0 Xy|0 0 Xd|6 () XW|U|9 () XW|\
+        %AI10_EndSymbol";
+    let inner = "%AI14_BeginSymbol|(Inner)|0 A|0 Xw|0 0 0 0 1 0 0 Xa|0 0 m|0 5 L|20 0 L|f|\
+        %AI10_EndSymbol";
+    let art = "0 0 0 0 0 1 0 Xa|0 0 m|0 -50 L|60 -50 L|f|\
+        /SymbolInstance :|(Outer)  /SymbolRef ,|1 0 0 -1 0 0 /RTransformMatrix|,|;";
+    for symbols in [format!("{outer}|{inner}"), format!("{inner}|{outer}")] {
+        let copied = read_native(native(&format!("{ruler}|{symbols}"), art).as_bytes()).unwrap();
+        let drawn = paths(&copied);
+        let shown = drawn
+            .iter()
+            .find(|p| p.paints[0].brush == Brush::Solid([1.0, 0.0, 0.0, 1.0]));
+        assert_eq!(
+            shown.unwrap().subpaths[0].vertices,
+            [[10.0, 30.0], [10.0, 40.0], [50.0, 30.0]]
+        );
+    }
+    for symbols in [
+        outer.to_owned(),
+        format!(
+            "{outer}|{}",
+            outer
+                .replace("Inner", "Outer")
+                .replacen("Outer", "Inner", 1)
+        ),
+    ] {
+        let copied = read_native(native(&format!("{ruler}|{symbols}"), art).as_bytes());
+        assert_eq!(copied.unwrap_err(), "a symbol");
+    }
 }
 
 /// The gradients in a symbol or a pattern are placed on the canvas, its paths from an origin of

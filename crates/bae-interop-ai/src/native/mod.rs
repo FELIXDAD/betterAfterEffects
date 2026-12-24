@@ -75,6 +75,9 @@ struct Node {
     image: Option<AiImage>,
     /// Which of the data's images has its pixels.
     raw: Option<usize>,
+    /// The symbol it is an instance of, and where that puts it; in a symbol, which may be there
+    /// before the one it shows.
+    symbol: Option<(String, Affine)>,
     /// A clip group's path.
     clip: Vec<BezierPath>,
     /// Of the even-odd rule.
@@ -102,6 +105,40 @@ enum Kind {
     Text,
     /// An image, a symbol: whatever the PDF makes of it.
     Other,
+}
+
+/// The drawings of the symbols, each with what is lacking in it: that counts where it is used.
+/// Documents have symbols that nothing in them shows.
+#[derive(Default)]
+struct Symbols(HashMap<String, (Node, Option<String>)>);
+
+impl Symbols {
+    /// Puts the drawing of its symbol into `instance`, those of the symbols in that, too: up to
+    /// `deep` in one another. `Err`: what is lacking.
+    fn show(&self, instance: &mut Node, deep: usize) -> Result<(), String> {
+        let missing = || "a symbol".to_owned();
+        let (name, place) = instance.symbol.take().ok_or_else(missing)?;
+        let (drawing, lacks) = self.0.get(&name).filter(|_| deep > 0).ok_or_else(missing)?;
+        if let Some(why) = lacks {
+            return Err(why.clone());
+        }
+        instance.unlike.clone_from(&drawing.unlike);
+        instance.children.clone_from(&drawing.children);
+        for child in &mut instance.children {
+            child.place(place);
+            self.fill(child, deep - 1)?;
+        }
+        Ok(())
+    }
+
+    fn fill(&self, node: &mut Node, deep: usize) -> Result<(), String> {
+        if node.symbol.is_some() {
+            return self.show(node, deep);
+        }
+        let mask = node.mask.iter_mut().map(|(drawn, _)| &mut **drawn);
+        let mut all = node.children.iter_mut().chain(mask);
+        all.try_for_each(|n| self.fill(n, deep))
+    }
 }
 
 /// While an object is read that has a look from the Appearance panel, after what it draws.
@@ -247,6 +284,7 @@ impl Default for Node {
             text: None,
             image: None,
             raw: None,
+            symbol: None,
             clip: Vec::new(),
             even_odd: false,
             opacity: 1.0,
@@ -307,6 +345,9 @@ impl Node {
         for tiling in self.tilings.iter_mut().flatten() {
             tiling.to_page = by * tiling.to_page;
         }
+        if let Some((_, place)) = &mut self.symbol {
+            *place = by * *place;
+        }
         if let Some((mask, _)) = &mut self.mask {
             mask.place(by);
         }
@@ -331,10 +372,8 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
     let mut boards = Boards::default();
     let mut setup = Setup::default();
     let mut look = Look::default();
-    let mut texts = Texts::default();
-    // With what is lacking in its drawing: that counts where it is used. Documents have symbols
-    // that nothing in them shows.
-    let mut symbols: HashMap<String, (Node, Option<String>)> = HashMap::new();
+    let mut texts = None;
+    let mut symbols = Symbols::default();
     // The one being read, and what was lacking before it.
     let mut symbol: Option<(String, Option<String>)> = None;
     let mut patterns: HashMap<String, Arc<Pattern>> = HashMap::new();
@@ -478,7 +517,6 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                 "AI5_BeginLayer" => {
                     if open.len() == 1 && open[0].children.is_empty() {
                         setup.read_profile(&text);
-                        texts = Texts::read(&text, &setup);
                     }
                     open.push(Node::default());
                 }
@@ -498,7 +536,7 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                     let drawing = open[0].children.pop();
                     if let Some((name, lacks)) = symbol.take() {
                         let why = std::mem::replace(&mut out.lacks, lacks);
-                        symbols.extend(drawing.map(|d| (name, (d, why))));
+                        symbols.0.extend(drawing.map(|d| (name, (d, why))));
                     }
                 }
                 // (`E`, the end of its drawing, comes before it.)
@@ -689,12 +727,16 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                         look.line(args, op, &setup);
                     }
                 }
+                let texts = texts.get_or_insert_with(|| Texts::read(&text, &setup));
                 match texts.of(block.into_iter()) {
                     Ok((mut text, unlike)) => {
                         text.hidden = hidden;
                         let new = open.last_mut().and_then(|n| n.children.last_mut());
                         let new = new.expect("just added");
                         (new.text, new.unlike) = (Some(text), unlike);
+                        if symbol.is_some() {
+                            new.place(look.canvas_to_paths());
+                        }
                         if framed {
                             new.unlike.push(Difference::TextFrame);
                         }
@@ -705,30 +747,29 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                 continue;
             }
             "/SymbolInstance :" => {
-                let mut drawing = None;
+                let mut name = None;
                 let mut place = None;
                 for line in lines.by_ref().map(bare).take_while(|l| *l != ";") {
-                    if let Some(name) = line.strip_suffix(" /SymbolRef ,") {
-                        drawing = quoted(name).and_then(|n| symbols.get(&n));
+                    if let Some(shown) = line.strip_suffix(" /SymbolRef ,") {
+                        name = quoted(shown);
                     } else if let Some(m) = line.strip_suffix(" /RTransformMatrix") {
                         place = look::list(m).map(image::to_page);
                     }
-                }
-                let Some(((drawing, why), place)) = drawing.zip(place) else {
-                    add(&mut open, Kind::Other);
-                    out.lack("a symbol");
-                    continue;
-                };
-                if let Some(why) = why {
-                    out.lack(why);
                 }
                 add(&mut open, Kind::Group);
                 let new = open.last_mut().and_then(|n| n.children.last_mut());
                 let new = new.expect("just added");
                 new.hidden = look.hidden;
-                new.unlike.clone_from(&drawing.unlike);
-                new.children.clone_from(&drawing.children);
-                new.children.iter_mut().for_each(|c| c.place(place));
+                new.symbol = name
+                    .zip(place)
+                    .map(|(name, place)| (name, look.canvas_to_paths() * place));
+                // (In a symbol: where that is used.)
+                if symbol.is_none() {
+                    let lacks = symbols.show(new, MAX_DEPTH);
+                    if let Err(why) = lacks {
+                        out.lack(&why);
+                    }
+                }
                 (unnamed, unpainted) = (true, true);
                 continue;
             }
