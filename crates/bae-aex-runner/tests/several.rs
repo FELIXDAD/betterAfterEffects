@@ -4,6 +4,7 @@
 mod takes_memory;
 
 use bae_model::{PrimPath, Time};
+use bae_plugin::Notices;
 use bae_render::graph::CompFrames;
 use bae_render::{
     LayerContent, RenderComp, RenderEffect, RenderError, RenderLayer, RenderRequest, Renderer,
@@ -66,11 +67,14 @@ fn several_processes_are_for_plug_ins_they_make_faster() {
     }
     let card = std::env::temp_dir().join(format!("bae-card-{}", std::process::id()));
     std::fs::write(&card, "").unwrap();
-    let first = Installed::new(&[
+    let notices = Notices::default();
+    let more = [
         ("BAE_TAKES_MEMORY_CARD", card.to_str().unwrap()),
         (bae_aex::effect::FREE_ENV, "16000"),
-    ]);
-    let second = first.again();
+    ];
+    let first = Installed::new(&more, &notices);
+    let folder = first.folder.with_extension("again");
+    let second = Installed::in_folder(folder, first.log.clone(), &notices);
     for (installed, at_once) in [(&first, "One"), (&second, "Many")] {
         if at_once == "Many" {
             std::fs::remove_file(&card).unwrap();
@@ -107,5 +111,6 @@ fn several_processes_are_for_plug_ins_they_make_faster() {
             assert_eq!(processes(&drew[drew.len() - 6..]), 1, "{drew:?}");
         }
         assert!(bae_render::effect::take_effect_failures().is_empty());
+        assert!(notices.take().is_empty());
     }
 }

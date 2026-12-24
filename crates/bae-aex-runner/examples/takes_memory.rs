@@ -92,7 +92,8 @@ pub unsafe extern "C" fn EffectMain(
 unsafe fn draw(from: &ae::PF_LayerDef, to: &ae::PF_LayerDef, megabytes: i32) {
     let log = std::env::var_os("BAE_TAKES_MEMORY_LOG");
     if let Some(file) = log.and_then(|f| std::fs::File::options().append(true).open(f).ok()) {
-        let _ = writeln!(&file, "{}", std::process::id());
+        // (In one piece: others write into it at the same time.)
+        let _ = (&file).write_all(format!("{}\n", std::process::id()).as_bytes());
     }
     if megabytes >= WITHOUT_END {
         let mut taken = Vec::new();
