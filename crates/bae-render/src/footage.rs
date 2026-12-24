@@ -205,9 +205,10 @@ mod imp {
         EncodeContext, GpuImage, ImageAlpha, Ink, LayerSource, Reader, SourceRequest,
     };
 
-    /// Frame cache of the library renderers share ([`shared_library`]): a
-    /// twelfth of the memory the GPU has for BAE. 768 MiB is read-ahead for
-    /// four 4K playheads at Half; 16 decode workers on 4K images take 2 GiB.
+    /// What the frame cache of the library renderers share ([`shared_library`]) starts
+    /// with: a twelfth of the memory the GPU has for BAE. 768 MiB is read-ahead for
+    /// four 4K playheads at Half; 16 decode workers on 4K images take 2 GiB. (It grows
+    /// on a graphics card with room: `bae_media::memory`.)
     fn own_cache_bytes() -> u64 {
         let budget = bae_media::memory::gpu_memory().map_or(0, |m| m.budget);
         (budget / 12).clamp(768 << 20, 3 << 30)

@@ -2545,25 +2545,43 @@ fn least_recently_used(
         .map(|(_, f, s)| (f, s))
 }
 
-/// A frame cache's own budget, applied times [`crate::memory::cache_scale`]
-/// whenever that changes.
+/// A frame cache's own budget: what it was made with, or more while the graphics card has
+/// room ([`crate::memory::room_for_old_frames`]), times [`crate::memory::cache_scale`].
 struct CacheScale {
     base: u64,
     seen: AtomicU64,
+    /// Before the scale.
+    now: AtomicU64,
 }
 
 impl CacheScale {
     fn new(cache: &FrameCache) -> Arc<Self> {
+        let base = cache.stats().budget;
         Arc::new(CacheScale {
-            base: cache.stats().budget,
+            base,
             seen: AtomicU64::new(crate::memory::epoch()),
+            now: AtomicU64::new(base),
         })
+    }
+
+    /// Once a second: looks how much room there is.
+    fn look(&self, cache: &FrameCache) {
+        // (Small ones are of tests.)
+        let before = self.now.load(Ordering::Relaxed);
+        let own = match self.base < 768 << 20 {
+            true => self.base,
+            false => crate::memory::room_for_old_frames(self.base, cache.stats().bytes),
+        };
+        if own.abs_diff(before) >= before / 16 && own != before {
+            self.now.store(own, Ordering::Relaxed);
+            cache.set_budget(crate::memory::scaled(own));
+        }
     }
 
     fn apply(&self, cache: &FrameCache) {
         let epoch = crate::memory::epoch();
         if self.seen.swap(epoch, Ordering::Relaxed) != epoch {
-            cache.set_budget(crate::memory::scaled(self.base));
+            cache.set_budget(crate::memory::scaled(self.now.load(Ordering::Relaxed)));
         }
         if crate::memory::under_pressure() {
             cache.release(IDLE_UNDER_PRESSURE);
@@ -2602,6 +2620,7 @@ impl Janitor {
             let now = self.created.elapsed().as_millis() as u64;
             let visible = self.queue.state.lock().visible_movies.clone();
             let mut closed = sweep(&files, &visible, now, &self.limits);
+            self.scale.look(&self.cache);
             self.scale.apply(&self.cache);
             let low = crate::memory::under_pressure();
             let system = match BY_MEMORY {
