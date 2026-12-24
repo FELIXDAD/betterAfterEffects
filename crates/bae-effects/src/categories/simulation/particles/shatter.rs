@@ -498,17 +498,26 @@ pub(super) fn render(
         let force = [at.x, at.y, p.f(id + 2) * size.x, p.f(id + 4) * size.x];
         u.f32s(288 + 16 * i, &force.map(|v| v as f32));
     }
-    let part = |u: &mut UniformWriter, rect: IRect, aside: [f32; 2]| {
+    // The whole layer's picture is what is projected, whichever part of it is drawn: every
+    // part has the same corners in the same places, and only the viewport is moved, by whole
+    // pixels. (With a projection of its own a part's edges round another way.)
+    let frame = input.rect;
+    let place = |pass: &mut wgpu::RenderPass<'_>, rect: IRect| {
+        let [width, height] = area(frame);
+        let [x, y] = [frame.x0 - rect.x0, frame.y0 - rect.y0].map(|v| v as f32);
+        pass.set_viewport(x, y, width, height, 0., 1.);
+    };
+    let part = |u: &mut UniformWriter, aside: [f32; 2]| {
         let corner = |at: i32, i: usize| {
             f64::from(at) / scale - f64::from(scene.origin[i]) - f64::from(scene.size[i]) * 0.5
         };
         let view = [
-            corner(rect.x0, 0),
-            corner(rect.y0, 1),
-            f64::from(rect.width()) / scale,
-            f64::from(rect.height()) / scale,
+            corner(frame.x0, 0),
+            corner(frame.y0, 1),
+            f64::from(frame.width()) / scale,
+            f64::from(frame.height()) / scale,
         ];
-        let [width, height] = area(rect);
+        let [width, height] = area(frame);
         u.f32s(0, &view.map(|v| v as f32)).f32s(
             272,
             &[
@@ -537,7 +546,7 @@ pub(super) fn render(
     if wires {
         let out = target.allocate_drawn(roi, input.pixel_scale, COLOR)?;
         // (A line between two pixels is in the one after it.)
-        let offset = part(&mut u, roi, [0.25; 2]);
+        let offset = part(&mut u, [0.25; 2]);
         let mut pass = target
             .encoder()
             .begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -553,8 +562,7 @@ pub(super) fn render(
                 })],
                 ..Default::default()
             });
-        let [width, height] = area(roi);
-        pass.set_viewport(0., 0., width, height, 0., 1.);
+        place(&mut pass, roi);
         draw(&mut pass, 2, 0, offset);
         draw(&mut pass, 2, 1, offset);
         if p.popup(2) > 3 {
@@ -592,7 +600,9 @@ pub(super) fn render(
         true => 2 * AT_ONCE,
         false => AT_ONCE,
     };
+    // (Even: how something changes from pixel to pixel is worked out in twos.)
     let rows = (at_once / roi.width().max(1) as i32).clamp(16, roi.height().max(16) as i32);
+    let rows = rows + rows % 2;
     let samples = shatters.samples(device, [roi.width(), rows as u32], layers > 1);
     let mut before = Vec::new();
     for depth in samples.depths.iter().filter(|_| layers > 1) {
@@ -625,7 +635,7 @@ pub(super) fn render(
                 [-0.03125, 0.09375],
                 [0.09375, 0.03125],
             ][i];
-            let offset = part(&mut u, rect, aside);
+            let offset = part(&mut u, aside);
             for layer in 0..layers {
                 let (color, last) = (layer == 0, layer + 1 == layers);
                 let mut pass = target
@@ -663,6 +673,7 @@ pub(super) fn render(
                 if layer > 0 {
                     pass.set_bind_group(1, &before[(layer + 1) % 2], &[]);
                 }
+                place(&mut pass, rect);
                 draw(&mut pass, usize::from(layer > 0), 0, offset);
             }
         }

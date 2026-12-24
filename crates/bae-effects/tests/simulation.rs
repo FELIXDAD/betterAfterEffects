@@ -1318,7 +1318,7 @@ fn strips_of_a_large_shatter_fit_together() {
             let rows: Vec<usize> = (inner.y0..inner.y1).map(apart).collect();
             let (all, most) = (rows.iter().sum::<usize>(), rows.iter().max().unwrap());
             assert!(
-                all < 192 * 14 && *most < 140,
+                all < 192 * 2 && *most < 16,
                 "{alpha}: {all}, {most} in a row"
             );
         }
