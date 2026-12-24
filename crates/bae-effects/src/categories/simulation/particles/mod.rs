@@ -236,7 +236,7 @@ impl Effect for Simulation {
     fn uses_scene(&self, p: &EffectParams<'_>) -> bool {
         let p = Params::new(&self.def, p);
         match self.kind {
-            Kind::World => true,
+            Kind::World | Kind::Ball => true,
             Kind::Mercury => p.popup(31) == 2,
             Kind::Caustics => p.popup(38) == 3,
             Kind::Cards => p.popup(66) == 3 || p.popup(102) == 3,
