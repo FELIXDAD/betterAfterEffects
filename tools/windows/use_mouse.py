@@ -806,7 +806,7 @@ def main():
     # (Without a graphics card it would draw frames for the memory for minutes, whenever nothing happens.)
     bae = Bae(os.path.abspath(a.exe), out, {"previews.cache_frames_when_idle": False}, "info,bae::clicks=debug,bae::viewer::input=debug")
     until(bae.endpoint, 60, "endpoint")
-    time.sleep(6)
+    bae.prepared()
     bae.front()
     d = Mouse(bae, picture)
     print("comps:", d.open(os.path.abspath(a.project)))

@@ -36,6 +36,7 @@ python tools/windows/run_all.py path/to/bae.exe out paste_keys # 只跑一个
 - 取焦点点面板的标签（`press_keys.py` 的 `Desk.tab`），不要点面板的空白处：机器慢的时候那一下点击比脚本晚到，把刚选中的图层又清掉了。
 - 播放的时候不要向 BAE 提问，没有显卡的机器上它顾不上回答。看画面有没有动。
 - 开着中文输入法按一遍：`press_keys.py … --ime`，先在系统里加上微软拼音（`Add-WindowsCapability -Online -Name 'Language.Basic~~~zh-CN~0.0.1.0'`，再把 `zh-Hans-CN` 加进 `Set-WinUserLanguageList`）。
+- 先等 BAE 开机后的预热做完（`bae.prepared()`）。有人动鼠标它就停下来让路，边测边等的话，没有显卡的机器上画面会一直落后好几分钟，每件事也慢一倍。
 - 用鼠标的，按下、移动、松开之间要等窗口跟上（`use_mouse.py` 的 `Hand.frame`，开头量一次）。没有显卡的机器画一次要好几秒，截图里看到的是几秒前的样子，先问 BAE 三次再看（`Mouse.settle`）。
 - 菜单栏是系统的菜单，菜单里的菜单是另一个窗口（`Mouse.menus`）。
 - 找系统对话框要认进程（`bae.dialog`）：桌面上有别的隐藏窗口，类名一样。
