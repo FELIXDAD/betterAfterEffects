@@ -2384,6 +2384,15 @@ fn encode_index(doc: &Interchange, mut index: Index<'_>) -> Result<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    /// After Effects 26.2.1 has the same record for an FBX as for a GLB.
+    #[test]
+    fn files_of_3d_models_are_models() {
+        for file in ["a.glb", "a.gltf", "a.obj", "b/Walk.FBX"] {
+            assert!(super::is_model(file), "{file}");
+        }
+        assert!(!super::is_model("a.png"));
+    }
+
     #[test]
     fn pixel_aspect_is_a_fraction_as_in_ae() {
         for (x, f) in [

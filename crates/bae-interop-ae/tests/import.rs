@@ -2598,6 +2598,25 @@ fn layers_of_3d_models_round_trip() {
         file[at + 8 + 131]
     };
     assert_eq!((kind(&fixture_bytes("model_layer")), kind(&ours)), (5, 5));
+    // The animation a layer plays, AE keeps where no script can read it: the
+    // report says that it is left out.
+    let layers = PrimPath::new(&format!("{}/layers", report.comps[0])).unwrap();
+    let layer = r.stage.children(&layers)[0].clone();
+    let clip = bae_model::Op::SetValue {
+        path: layer,
+        attr: "model:clip".into(),
+        value: Some(Value::String("Walk".into())),
+    };
+    r.stage
+        .transact(&author, "test", |tx| tx.apply(clip))
+        .unwrap();
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let said = |a: &bae_interop_ae::format::ReportItem| a.attr.as_deref() == Some("model:clip");
+    assert!(
+        doc.report.unsupported.iter().any(said),
+        "{:?}",
+        doc.report.unsupported
+    );
     assert_fresh_aep_round_trip("model_layer");
 }
 
