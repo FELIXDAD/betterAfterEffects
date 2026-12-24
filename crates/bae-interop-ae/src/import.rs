@@ -390,7 +390,7 @@ fn folder_ref(t: &PrimTree) -> Option<PrimPath> {
     ["folder", "ae:parentFolder"].iter().find_map(|a| {
         t.spec
             .attrs
-            .get(*a)
+            .get(a)
             .and_then(|s| s.value.as_ref())
             .and_then(Value::as_prim_ref)
             .cloned()
@@ -837,7 +837,7 @@ impl Importer<'_> {
             });
             out.extend(orient.map(|own| ("auto_orient".to_owned(), own)));
         }
-        spec.attrs = out.into();
+        spec.attrs = out;
     }
 
     /// A published property's target prim type and (for an effect) its
@@ -1089,7 +1089,7 @@ impl Importer<'_> {
     fn project_settings(&mut self, project: &PrimTree, stage: &Stage) {
         if self.open {
             for attr in COMPARED_SETTINGS.iter().chain(&["time_display"]) {
-                if let Some(theirs) = project.spec.attrs.get(*attr).and_then(|s| s.value.as_ref()) {
+                if let Some(theirs) = project.spec.attrs.get(attr).and_then(|s| s.value.as_ref()) {
                     self.settings.push(((*attr).to_owned(), theirs.clone()));
                 }
             }

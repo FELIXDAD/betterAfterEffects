@@ -419,7 +419,7 @@ fn untab(ffx: &mut Ffx) {
             if attr == "name"
                 && let Some(Value::String(n)) = &mut spec.value
             {
-                *n = untabbed(&n);
+                *n = untabbed(n);
             }
             expression(spec);
         }
