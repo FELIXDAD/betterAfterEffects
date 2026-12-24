@@ -23,6 +23,10 @@ struct Balls {
     displace_by: u32,
     // The steps of a whole number's picture, or 0.
     levels: f32,
+    // CC Star Burst.
+    stars: u32,
+    // How wide the rims are, in pixels of the picture drawn.
+    rim: f32,
 }
 @group(0) @binding(0) var<uniform> u: Balls;
 // The layer for `cells`; for the balls what that writes, a pixel for each.
@@ -69,7 +73,7 @@ fn cells(@builtin(global_invocation_id) id: vec3u) {
     // (A ball's place and turn may come from it too.)
     if u.levels > 0.0 { mean = floor(mean * u.levels + 0.5) / u.levels; }
     // No ball where the picture is not whole.
-    if mean.a < 0.9999 { mean = vec4f(0.0); }
+    if u.stars == 0u && mean.a < 0.9999 { mean = vec4f(0.0); }
     textureStore(out, id.xy, mean);
 }
 fn random3(id: u32) -> vec3f {
@@ -157,6 +161,25 @@ fn vertex(@builtin(vertex_index) corner: u32, @builtin(instance_index) id: u32) 
     let gone = away <= 1.0 || whole.a <= 0.0 || reach <= 0.0;
     return Ball(vec4f(ndc.x, -ndc.y, 0.0, select(1.0, 0.0, gone)), off, whole, vec3f(away, u.radius * near, reach));
 }
+// CC Star Burst: the same balls, thrown about. They come from more than twice as far as
+// the camera is, to a third of that far, again and again.
+@vertex
+fn star(@builtin(vertex_index) corner: u32, @builtin(instance_index) id: u32) -> Ball {
+    let place = vec2u(id % u.columns, id / u.columns);
+    let color = textureLoad(src, vec2i(place), 0);
+    let thrown = random3(id ^ 0x2545f491u) - random3(id ^ 0x71c9f3a7u);
+    let p = middle_of(place) - 0.5 - 0.5 * u.size + u.scatter * thrown.xy;
+    let away = 1.0 / 3.0 + 2.0 * fract(1.0 / 3.0 - u.turn + 0.5 * u.scatter * thrown.z / camera());
+    let near = 1.0 / away;
+    let reach = u.radius * near * u.scale;
+    let off = (vec2f(f32(corner & 1u), f32(corner >> 1u)) * 2.0 - 1.0) * reach;
+    let seen = p * near + 0.5 * u.size + 0.5 + off / u.scale;
+    let ndc = (seen - u.view.xy) / u.view.zw * 2.0 - 1.0;
+    // It fades in as it comes, and away before it goes past.
+    let there = saturate(7.5 * min(away - 1.0 / 3.0, 7.0 / 3.0 - away));
+    let gone = there * color.a <= 0.0 || reach <= 0.0;
+    return Ball(vec4f(ndc.x, -ndc.y, 0.0, select(1.0, 0.0, gone)), off, color * there, vec3f(away * camera(), u.radius * near, reach));
+}
 struct Drawn {
     @location(0) color: vec4f,
     @builtin(frag_depth) depth: f32,
@@ -164,11 +187,10 @@ struct Drawn {
 fn drawn(b: Ball, rim: bool) -> Drawn {
     let far = dot(b.off, b.off);
     let reach = b.body.z;
-    // The rim is 1.4 pixels wide.
-    let full = reach - 1.41421356;
+    let full = reach - u.rim;
     let cover = saturate((reach * reach - far) / (reach * reach - full * abs(full)));
-    // The rims go over what is behind them, once that is drawn.
-    if cover <= 0.0 || (cover < 1.0) != rim { discard; }
+    // The rims, and what is not opaque, go over what is behind them, once that is drawn.
+    if cover <= 0.0 || (cover * b.color.a < 0.999) != rim { discard; }
     let r = min(1.0, far / (reach * reach));
     // Not round but a paraboloid, as deep as it looks wide.
     let near = b.body.x - b.body.y * (1.0 - r);

@@ -25,6 +25,7 @@
   - CC Mr. Mercury：样子和 AE 一样，每一滴的位置会和以前不同。4K 每帧约 12 毫秒，AE 的插件要一秒多（#1994）。
   - CC Vector Blur：平均差 1 级以内，4K 每帧约 6 毫秒，AE 的插件要 0.8 秒。“Type”选“Direction”、“Ridge Smoothness”又不是 1 时，方向还和 AE 不同（#1994）。
   - CC Ball Action：平均差一般 1 级以内；Scatter 和随机扭转时每个球的位置和 AE 不同。4K 每帧约 7 毫秒，AE 的插件要 114 毫秒（#2020）。
+  - CC Pixel Polly、CC Star Burst：样子和 AE 一样，每一片、每个球的位置会和以前不同。CC Pixel Polly 的碎片比以前大一倍，落得更快。4K 每帧约 4 毫秒和 1 毫秒，AE 的插件要 243 毫秒和 19 毫秒（#PRNUM）。
   - CC Light Burst 2.5：光线的长度、亮度、“Halo Alpha”“Set Color”都按 AE 的来，画面会长到图层外面（最多一成）。以前亮得多、长一倍（#1937）。
   - CC Glass、CC Blobbylize、CC Plastic：凹凸的位置、明暗和边缘和 AE 一样，玻璃下面的画面更柔和，边缘不再有透明的缺口（#1990）；“Using”选“AE Lights”而合成里没有灯光时，用效果自己的光，以前整个变黑；CC Plastic 的“Cut Min”“Cut Max”之外变透明，以前不起作用（#1937）。
   - CC Cross Blur：有一个半径是 0 时“Transfer Mode”也起作用了，透明的地方几种混合方式的不透明度也对了。以前最多和 AE 差 75 级（#2001）。

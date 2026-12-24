@@ -3,9 +3,11 @@ mod balls;
 mod catalog;
 mod emission;
 mod engine;
+mod pieces;
 pub(crate) mod projection;
 pub(crate) use engine::{Engine, prewarm};
 mod scatter;
+mod solid;
 mod surface;
 mod water;
 
@@ -13,7 +15,8 @@ use crate::effects::layer_input;
 use crate::{Builtin, EffectTarget, TargetEffect, common, gpu::UniformWriter, params::Params};
 use bae_model::{EffectDef, Value};
 use bae_render::{
-    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::LayerDependency,
+    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, Store,
+    effect::LayerDependency,
 };
 
 #[repr(u32)]
@@ -413,7 +416,8 @@ impl Scene<'_> {
             | Kind::Drizzle
             | Kind::Scatter => 0.,
 
-            Kind::Mercury | Kind::Wave | Kind::Foam | Kind::Caustics | Kind::Ball => 0.,
+            Kind::Mercury | Kind::Wave | Kind::Foam | Kind::Caustics => 0.,
+            Kind::Ball | Kind::Stars | Kind::Polly => 0.,
             Kind::Hair => 4. * (f(5) * self.size[0] as f64 * self.size[1] as f64 / 10000.).ceil(),
             // The grid and the exploded layer; the cannon's births are intervals.
             Kind::Playground => {
@@ -427,8 +431,6 @@ impl Scene<'_> {
             }
             Kind::Rain | Kind::Snow => f(1),
             Kind::Bubbles => f(1),
-            Kind::Stars => tiles(f(4)),
-            Kind::Polly => tiles(f(7)) * if f(8) <= 2. { 2. } else { 1. },
             Kind::Shatter => {
                 let spacing = self.size[0] as f64 / f(10).max(1.);
                 let columns = f(10).ceil() + if f(6) == 3. { 1. } else { 0. };
@@ -527,10 +529,21 @@ impl Simulation {
                     .cloned(),
             );
         }
-        if self.kind == Kind::Ball {
+        if matches!(self.kind, Kind::Ball | Kind::Stars | Kind::Polly) {
             let rt = crate::gpu::runtime(target.gpu());
-            let balls = &engine::Engine::get(&rt)?.balls;
-            return balls::render(target, &scene, &input, out, balls);
+            let solids = &engine::Engine::get(&rt)?.solids;
+            let stars = self.kind == Kind::Stars;
+            let drawn = match self.kind {
+                Kind::Polly => pieces::render(target, &scene, &input, out, solids)?,
+                _ => balls::render(target, &scene, &input, out, solids, stars)?,
+            };
+            return match params.store() {
+                _ if stars && p.f(6) > 0. => {
+                    surface::composite(self.kind, target, &scene, &input, &drawn)
+                }
+                Store::All => Ok(drawn),
+                how => common::stored(target, &drawn, how),
+            };
         }
         engine::render(self.kind, target, &scene, &input, out, &maps)
     }
