@@ -115,6 +115,7 @@ struct Unfinished {
     report: crate::ScriptReport,
     output_bytes: usize,
     versions: Versions,
+    gone: Vec<crate::lists::Left>,
     at: Instant,
 }
 
@@ -391,7 +392,7 @@ impl ScriptWindows {
                 state.report = before.report;
                 state.output_bytes = before.output_bytes;
                 // The host code's caches start over.
-                state.resume(before.versions);
+                state.resume(before.versions, before.gone);
             }
             None => script.window.since = start,
         }
@@ -417,6 +418,7 @@ impl ScriptWindows {
                     report: std::mem::take(&mut state.report),
                     output_bytes: state.output_bytes,
                     versions: state.versions(),
+                    gone: std::mem::take(&mut state.lists.gone),
                     at: Instant::now(),
                 });
                 state.report.name = name;

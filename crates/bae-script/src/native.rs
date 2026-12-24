@@ -219,6 +219,11 @@ fn lists(vm: &mut Vm, _: &NativeCall) -> Result<Value, Value> {
     Ok(version(vm, |versions| versions.lists))
 }
 
+/// `__gone()`: how many paths items and layers left; with each run anew.
+fn gone(vm: &mut Vm, _: &NativeCall) -> Result<Value, Value> {
+    Ok(version(vm, |versions| versions.gone))
+}
+
 /// Low half: the version of what the host has; high half: runs and UI events.
 fn version(vm: &mut Vm, of: impl Fn(Versions) -> u32) -> Value {
     let (runs, versions) = match bridge(vm) {
@@ -335,6 +340,7 @@ fn new_engine(bridge: Bridge, interrupt: Arc<AtomicBool>) -> Result<Engine, Stri
     e.define_function("__hostValue", 2, host_value_function);
     e.define_function("__generation", 0, generation);
     e.define_function("__lists", 0, lists);
+    e.define_function("__gone", 0, gone);
     if channel {
         e.define_function("__uiWait", 1, ui_wait);
     }

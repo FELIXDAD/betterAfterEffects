@@ -8,9 +8,12 @@
   "use strict";
   // The native engine passes values as they are (`__hostValue`); QuickJS
   // through JSON text.
+  // (`asked`: it was called since `learnGone`, so something may be gone.)
+  var asked = true;
   var H = typeof __hostValue === "function"
-    ? function (method, args) { return __hostValue(method, args === undefined ? null : args); }
+    ? function (method, args) { asked = true; return __hostValue(method, args === undefined ? null : args); }
     : function (method, args) {
+      asked = true;
       return JSON.parse(__host(method, JSON.stringify(args === undefined ? null : args)));
     };
   __lib.host = H;
@@ -279,7 +282,7 @@
     return out;
   }
   var hide = function (obj, key, value) {
-    Object.defineProperty(obj, key, { value: value, enumerable: false, writable: true });
+    Object.defineProperty(obj, key, { value: value, enumerable: false, writable: true, configurable: true });
   };
   // A class's members, open to members.js; a class on `base` with such.
   function open(members) {
@@ -608,11 +611,66 @@
   // comp`): each class makes one wrapper per path.
   var wrappers = new Map();
   function once(obj, path, base) {
+    if (asked) learnGone();
     var known = wrappers.get(path);
+    if (known && removals && isGone(known, path)) bury(known, path), known = null;
     if (known && known.constructor === obj.constructor) return known;
     base.call(obj, path);
+    if (removals) hide(obj, "_since", removals);
     wrappers.set(path, obj);
     return obj;
+  }
+  // The object of an item or a layer that was removed, or of a layer that is in another
+  // comp now, stays invalid, as AE's does, also when another one comes to its path: that
+  // one has an object of its own.
+  var learned = 0;
+  function learnGone() {
+    var now = __gone(), more;
+    asked = false;
+    if (now === learned) return;
+    // (The host counts anew with each run: the high half.)
+    more = Math.min(now - learned, now % 4294967296);
+    learned = now;
+    if (more) H("gone", { last: more }).forEach(function (left) {
+      if (left.to) return repath(left.at, left.to);
+      var obj = wrappers.get(left.at);
+      wrappers.delete(left.at);
+      if (obj) bury(obj, left.at);
+      if (!left.in_comp) gone.set(left.at, ++removals);
+    });
+    asked = false;
+  }
+  // The items removed, each with the number of its removal. What was in them has gone, too: that
+  // is seen when something else comes to its path. (Looking for it among all objects would make
+  // a script that removes many items slow.)
+  var gone = new Map(), removals = 0;
+  function isGone(obj, path) {
+    var since = obj._since || 0;
+    if (since === removals) return false;
+    for (; path; path = path.slice(0, path.lastIndexOf("/"))) if (gone.get(path) > since) return true;
+    hide(obj, "_since", removals);
+    return false;
+  }
+  function bury(obj, path) {
+    delete obj._id;
+    hide(obj, "_was", path);
+    Object.defineProperty(obj, "_p", {
+      get: function () { throw new Error(path + " does not exist (it may have been deleted)"); }
+    });
+  }
+  // In a script's result: one that is gone (what a precompose script ends with, say) is told by
+  // the path it had, with a null name.
+  function told(obj) {
+    if (obj._was) return [obj._was, null];
+    return [obj._p, obj._p === "/" ? "Root" : H("nameOf", { path: obj._p })];
+  }
+  // `obj` is that of the item or layer at `path` now.
+  function place(obj, path) {
+    var before = wrappers.get(path);
+    if (before && before !== obj) bury(before, path);
+    obj._p = path;
+    hide(obj, "_since", removals);
+    wrappers.set(path, obj);
   }
   // An item moved from `from` to `to`: its object and those of everything in
   // it keep working at the new path, as AE's do (the host forwards paths of
@@ -622,18 +680,22 @@
     wrappers.forEach(function (obj, path) {
       if (path === from || path.indexOf(from + "/") === 0) moved.push([path, obj]);
     });
+    moved.forEach(function (m) { wrappers.delete(m[0]); });
     moved.forEach(function (m) {
-      var path = to + m[0].slice(from.length);
-      wrappers.delete(m[0]);
-      m[1]._p = path;
-      wrappers.set(path, m[1]);
+      if (isGone(m[1], m[0])) bury(m[1], m[0]);
+      else place(m[1], to + m[0].slice(from.length));
     });
   }
 
   // AE's id of an item or layer: an integer that stays through renames and
-  // moves (the prim's identity in the project).
+  // moves (the prim's identity in the project). Asked anew in each run: between two,
+  // the user may have put another layer in its place.
   function primId(o) {
-    if (o._id === undefined) hide(o, "_id", H("primId", { path: o._p }));
+    var run = Math.floor(__gone() / 4294967296);
+    if (o._id === undefined || o._idIn !== run) {
+      hide(o, "_id", H("primId", { path: o._p }));
+      hide(o, "_idIn", run);
+    }
     return o._id;
   }
   function byId(what, id) {
@@ -666,7 +728,8 @@
     // items by path, so this object follows the item to its new path.
     set parentFolder(folder) {
       var to = folder && folder._p !== "/" ? folder._p : null;
-      repath(this._p, H("invoke", { id: "item.move", params: { items: [this._p], folder: to } }).paths[0]);
+      H("invoke", { id: "item.move", params: { items: [this._p], folder: to } });
+      learnGone();
     },
     // In the Project panel.
     get selected() { return selectedItems().has(this._p); },
@@ -675,8 +738,8 @@
     set comment(v) { setComment(this, v); },
     get label() { return this._i().label || 0; },
     set label(v) { setLabel(this, v); },
-    remove: function () { H("deleteItem", { path: this._p }); },
-    toJSON: function () { return { item: this._p, name: this._p === "/" ? "Root" : H("nameOf", { path: this._p }) }; },
+    remove: function () { H("deleteItem", { path: this._p }); learnGone(); },
+    toJSON: function () { var is = told(this); return { item: is[0], name: is[1] }; },
     toString: function () { return "[object " + this.constructor.name + "]"; },
   };
 
@@ -856,10 +919,12 @@
     var call = kind === "solid" ? "replaceWithSolid" : "replaceWithPlaceholder";
     inRange(call, kind === "solid" ? 3 : 2, width, kind === "solid" ? 1 : 4, 30000);
     inRange(call, kind === "solid" ? 4 : 3, height, kind === "solid" ? 1 : 4, 30000);
-    var label = item.label, comment = item.comment;
-    more.replace = item._p;
-    var to = newItem(kind, name, width, height, more);
-    repath(item._p, to);
+    var label = item.label, comment = item.comment, at = item._p;
+    more.replace = at;
+    // (To the project it is another one, and this one is removed.)
+    learnGone();
+    wrappers.delete(at);
+    try { at = newItem(kind, name, width, height, more); learnGone(); } finally { place(item, at); }
     setLabel(item, label);
     if (comment) setComment(item, comment);
   }
@@ -1042,7 +1107,10 @@
       },
     },
     layer: {
-      value: function (which) {
+      // By number, by name, or so many layers below another one (above: below 0).
+      value: function (which, below) {
+        if (which instanceof Layer && below !== undefined)
+          which = which.containingComp === this ? which.index + Number(below) : 0;
         var row = typeof which === "number" ? member(layersOf(this._p), which - 1) :
           layerNamed(this._p, String(which));
         return row ? layerFromRow(row) : null;
@@ -2139,7 +2207,7 @@
       later.selected = true;
       return later;
     },
-    remove: function () { H("deleteLayer", { path: this._p }); },
+    remove: function () { H("deleteLayer", { path: this._p }); learnGone(); },
     duplicate: function () { return mkLayer(H("duplicateLayer", { path: this._p })); },
     moveToBeginning: function () { H("moveLayer", { path: this._p, index: 0 }); },
     moveToEnd: function () { H("moveLayer", { path: this._p, index: 1e9 }); },
@@ -2197,9 +2265,7 @@
       H("applyPreset", { layer: this._p, path: String(file.fsName || file) });
     },
     copyToComp: function (comp) { H("copyLayersToComp", { layers: [this._p], comp: comp._p, keepNames: true }); },
-    // A layer moved or deleted later in the script (the completion value of
-    // a precompose script) is reported by path, with a null name.
-    toJSON: function () { return { layer: this._p, name: H("nameOf", { path: this._p }) }; },
+    toJSON: function () { var is = told(this); return { layer: is[0], name: is[1] }; },
     toString: function () { return "[object " + this.constructor.name + "]"; },
   };
   // Transform properties directly on the layer (`layer.position`), as AE allows.
@@ -2723,7 +2789,11 @@
     commands: {
       // Runs any registered BAE command (the same ones MCP tools and menus run).
       // Locks hold, as they do there.
-      invoke: function (id, params) { return H("invoke", { id: String(id), params: params || {}, own: true }); },
+      invoke: function (id, params) {
+        var out = H("invoke", { id: String(id), params: params || {}, own: true });
+        learnGone();
+        return out;
+      },
     },
   };
 })(globalThis);

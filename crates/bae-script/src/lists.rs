@@ -42,6 +42,20 @@ pub(crate) struct Lists {
     /// By the folder of a comp's layers.
     layers: FxHashMap<PrimPath, List>,
     items: Option<List>,
+    /// The paths that items and layers left since the script began, oldest first (`__gone()`: how
+    /// many).
+    pub gone: Vec<Left>,
+}
+
+/// A path that an item or a layer left.
+#[derive(serde::Serialize)]
+pub(crate) struct Left {
+    at: PrimPath,
+    /// Where an item went: the script's object of it goes along. None: it was removed, or it is a
+    /// layer that is in another comp now. What comes to its path has another object.
+    to: Option<PrimPath>,
+    /// It was in a comp that is still there, so no items or layers were in it.
+    in_comp: bool,
 }
 
 /// Which members a script asks for.
@@ -58,6 +72,11 @@ impl Lists {
         if (self.run, self.seen) == (run, changes.len()) {
             return;
         }
+        // (Those of a new run are all new.)
+        let since = if run == self.run { self.seen } else { 0 };
+        let newest = changes.get(since..).unwrap_or_default();
+        let left = (0..newest.len()).filter_map(|i| left(stage, &newest[i..]));
+        self.gone.extend(left);
         // What a prim refers to shows in it, too, without a change of its own.
         let newer = changes
             .get(self.seen..)
@@ -344,6 +363,32 @@ pub(crate) fn some<T>(all: &[T], asked: &Asked, row: impl Fn(&T) -> Json) -> Jso
     let mut out = json!({ "length": all.len(), "at": at });
     out["rows"] = rows.into();
     out
+}
+
+/// The path that an item or a layer left with the first of `changes`.
+fn left(stage: &Stage, changes: &[Change]) -> Option<Left> {
+    let (at, to) = match changes.first()? {
+        Change::PrimRemoved { path } => (path, None),
+        Change::PrimMoved { from, to } if from != to => (from, Some(to)),
+        _ => return None,
+    };
+    // Another sublayer may still have it, if nothing else came there.
+    let comes = |c: &Change| matches!(c, Change::PrimCreated { path } | Change::PrimMoved { to: path, .. } if path == at);
+    if stage.has_prim(at) && !changes.iter().any(comes) {
+        return None;
+    }
+    // (What is in a layer, and what is in a comp and is none, has no object that is kept.)
+    let above = at.parent()?;
+    let in_comp = query::owning_comp(stage, &above).is_some();
+    let to = to.filter(|to| !query::is_layer(stage, to));
+    if query::owning_layer(stage, &above).is_some() || in_comp && to.is_some() {
+        return None;
+    }
+    Some(Left {
+        at: at.clone(),
+        to: to.cloned(),
+        in_comp,
+    })
 }
 
 fn layer_row(stage: &Stage, path: &PrimPath) -> Json {

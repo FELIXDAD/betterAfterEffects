@@ -122,6 +122,12 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
         Function::new(ctx.clone(), || {
             with_state(|s| s.versions().lists).unwrap_or_default()
         })?,
+    )?;
+    ctx.globals().set(
+        "__gone",
+        Function::new(ctx.clone(), || {
+            with_state(|s| s.versions().gone).unwrap_or_default()
+        })?,
     )
 }
 
@@ -406,7 +412,7 @@ impl Version {
     }
 }
 
-/// `__generation`, `__lists` and `__host` of a script running on its own
+/// `__generation`, `__lists`, `__gone` and `__host` of a script running on its own
 /// thread: host calls go to the thread serving its command
 /// ([`crate::interactive::Request`]).
 fn host_bridge<'js>(
@@ -425,6 +431,11 @@ fn host_bridge<'js>(
     ctx.globals().set(
         "__lists",
         Function::new(ctx.clone(), move || lists.of(|v| v.lists))?,
+    )?;
+    let gone = version.clone();
+    ctx.globals().set(
+        "__gone",
+        Function::new(ctx.clone(), move || gone.of(|v| v.gone))?,
     )?;
     ctx.globals().set(
         "__host",

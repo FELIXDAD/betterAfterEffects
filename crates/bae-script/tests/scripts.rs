@@ -964,7 +964,7 @@ fn held_layers_and_missing_members_read_as_before() {
         f.remove(); out.push(of(d), told(function () { return c.numLayers; }), told(function () { return c.layer(1); }), told(function () { return c.layer("n1"); }), told(function () { return c.layers.length; }), told(function () { return c.name; }), told(function () { return f.numItems; }), told(function () { return f.name; }), g.numItems);
         out
     "#);
-    // (Written down from the code that made every list anew.)
+    // (Written down from the code that made every list anew. What is gone tells so everywhere.)
     let gone = "does not exist (it may have been deleted)";
     let expected = r#"
         "n1 n2 n3 n2 n5",2.0,null,null,null,null,null,null,null,"undefined","undefined",
@@ -972,7 +972,7 @@ fn held_layers_and_missing_members_read_as_before() {
         ["n5",1.0,"Film"],5.0,"n5 n3 n3 n2 n1",true,4.0,["n3",2.0,"Film"],"n5 n3 n3 n2",
         ["/comps/Film/layers/Null_1_5 GONE","/comps/Film/layers/Null_1_5 GONE","/comps/Film/layers/Null_1_5 GONE"],
         "/comps/Film/layers/Null_1_5 GONE","/comps/Film/layers/Null_1_5 GONE",
-        "/comps/Film/layers/Null_1_5 is not a layer","n5 n3 2 n3 n3 n2",2.0,3.0,false,
+        "/comps/Film/layers/Null_1_5 GONE","n5 n3 2 n3 n3 n2",2.0,3.0,false,
         "In n3 2 n3 n2",
         ["/comps/Film/layers/Null_1_4 GONE","/comps/Film/layers/Null_1_4 GONE","/comps/Film/layers/Null_1_4 GONE"],
         ["/comps/Film/layers/Null_1 GONE","/comps/Film/layers/Null_1 GONE","/comps/Film/layers/Null_1 GONE"],
@@ -980,10 +980,143 @@ fn held_layers_and_missing_members_read_as_before() {
         ["n3 2",2.0,"Other"],1.0,1.0,3.0,"undefined","undefined",
         ["/G/Folder/Film/layers/n3_2 GONE","/G/Folder/Film/layers/n3_2 GONE","/G/Folder/Film/layers/n3_2 GONE"],
         "/G/Folder/Film GONE","/G/Folder/Film GONE","/G/Folder/Film GONE","/G/Folder/Film GONE",
-        "/G/Folder/Film GONE",0.0,"/G/Folder GONE",0.0
+        "/G/Folder/Film GONE","/G/Folder GONE","/G/Folder GONE",0.0
     "#;
     let expected = expected.replace("\n        ", "").replace("GONE", gone);
     assert_eq!(out.to_string(), format!("[{}]", expected.trim()));
+}
+
+/// The object of a layer or an item that was removed stays invalid when another one comes to its
+/// path: that one has an object and an id of its own.
+#[test]
+fn removed_objects_stay_removed() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var P = app.project, out = {};
+        function read(o) { try { return o.name; } catch (e) { return /does not exist/.test(e.message) ? "gone" : e.message; } }
+        function comp() { return P.items.addComp("Film", 64, 64, 1, 4, 24); }
+        // A layer.
+        var c = comp(), a = c.layers.addNull(), id = a.id, was = a.primPath;
+        a.remove();
+        var b = c.layers.addNull(), again;
+        try { a.remove(); again = "removed another"; } catch (e) { again = c.numLayers; }
+        out.layer = [b.primPath === was, a !== b, c.layer(1) === b, b.id !== id, P.layerByID(b.id) === b, read(a), read(b) !== "gone", again];
+        // A layer that went to another comp.
+        was = b.primPath;
+        c.layers.precompose([1], "In", true);
+        c.layer(1).remove();
+        var d = c.layers.addNull();
+        out.moved = [d.primPath === was, d !== b, read(b), c.layer(1) === d];
+        // A comp with its layers, by a command.
+        var wasComp = c.primPath; was = d.primPath;
+        bae.commands.invoke("item.delete", { paths: [wasComp] });
+        var c2 = comp(), d2 = c2.layers.addNull();
+        out.comp = [c2.primPath === wasComp, d2.primPath === was, c2 !== c, d2 !== d, read(c), read(d), read(c2), c2.layer(1) === d2, d2.containingComp === c2];
+        // An item that moves to where another one was, with its layers.
+        var f = P.items.addFolder("F");
+        c2.parentFolder = f; was = d2.primPath; c2.remove();
+        var c3 = comp(), d3 = c3.layers.addNull();
+        c3.parentFolder = f;
+        out.folder = [d3.primPath === was, read(c2), read(d2), read(c3), f.item(1) === c3, c3.layer(1) === d3, read(d3) !== "gone"];
+        // A comp that a command moves, and another one where it was.
+        var c4 = comp(), d4 = c4.layers.addNull();
+        wasComp = c4.primPath;
+        bae.commands.invoke("prim.move", { from: wasComp, to: "/elsewhere" });
+        var c5 = comp(), d5 = c5.layers.addNull();
+        out.away = [c5.primPath === wasComp, c5 !== c4, d5 !== d4, c4.primPath, d4.containingComp === c4, d5.containingComp === c5];
+        // Footage that is replaced stays the same.
+        var s = P.importPlaceholder("S", 64, 64, 24, 1);
+        s.replaceWithPlaceholder("S", 32, 32, 24, 1);
+        s.replaceWithPlaceholder("T", 16, 16, 24, 1);
+        out.footage = [read(s), s.width];
+        out
+    "#);
+    let expected = norm(json!({
+        "layer": [true, true, true, true, true, "gone", true, 1],
+        "moved": [true, true, "gone", true],
+        "comp": [true, true, true, true, "gone", "gone", "Film", true, true],
+        "away": [true, true, true, "/elsewhere", true, true],
+        "folder": [true, "gone", "gone", "Film", true, true, true],
+        "footage": ["T", 16],
+    }));
+    assert_eq!(out, expected);
+
+    // The result of a script tells one that is gone by the path it had.
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("Last", 64, 64, 1, 4, 24), a = c.layers.addNull();
+        a.remove(); c.layers.addNull(); a
+    "#);
+    assert_eq!(
+        out,
+        json!({"layer": "/comps/Last/layers/Null_1", "name": null})
+    );
+}
+
+/// Between two runs of a session the user may put another layer in a layer's place.
+#[test]
+fn a_session_tells_the_id_of_the_layer_there_is_now() {
+    let mut fx = Fx::new();
+    let run = |fx: &mut Fx, session: &str, source: &str| {
+        let r = fx.script(source, json!({ "session": session }));
+        assert_eq!(r.error, None, "{source}: {:?}", r.log);
+        norm(r.result)
+    };
+    let make = r#"var c = app.project.items.addComp("Film", 64, 64, 1, 4, 24), a = c.layers.addNull(); a.primPath + " " + a.id"#;
+    let first = run(&mut fx, "main", make);
+    let other = r#"var c = app.project.item(1); c.layer(1).remove(); var b = c.layers.addNull(); b.primPath + " " + b.id"#;
+    let other = run(&mut fx, "panel", other);
+    let at = |told: &Json| told.as_str().unwrap().split(' ').next().unwrap().to_owned();
+    assert_eq!(at(&first), at(&other));
+    assert_ne!(first, other);
+    let now = "c.layer(1).primPath + ' ' + c.layer(1).id";
+    assert_eq!(run(&mut fx, "main", now), other);
+    // What a run removed is known in the next.
+    run(&mut fx, "main", "var old = c.layer(1); old.remove(); 1");
+    let next = "var next = c.layers.addNull(); next.primPath + ' ' + (next === old)";
+    let next = run(&mut fx, "main", next);
+    assert_eq!(next, json!(format!("{} false", at(&other))));
+}
+
+/// What a script reads as a copy's id right after it copied is the id the copy keeps, also when
+/// the script goes on to add layers.
+#[test]
+fn a_copy_has_its_id_at_once() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var P = app.project, c = P.items.addComp("Film", 64, 64, 1, 4, 24), a = c.layers.addNull(), was = a.id;
+        var b = a.duplicate(), id = b.id, n = c.layers.addNull(), d = c.duplicate(), inside = d.layer(1).id, m = c.layers.addNull();
+        [a.id === was, id !== was, P.layerByID(id) === b, P.layerByID(n.id) === n, P.layerByID(inside) === d.layer(1), P.layerByID(m.id) === m,
+            id, b.primPath, inside, d.layer(1).primPath, d.id, d.primPath]
+    "#);
+    let all = out.as_array().unwrap();
+    assert!(all[..6].iter().all(|is| *is == json!(true)), "{out}");
+    let now = format!(
+        "var P = app.project; [P.layerByID({}).primPath, P.layerByID({}).primPath, P.itemByID({}).primPath]",
+        all[6], all[8], all[10]
+    );
+    assert_eq!(fx.ok(&now), json!([all[7], all[9], all[11]]));
+}
+
+/// `comp.layer(otherLayer, relIndex)`: so many layers below that one.
+#[test]
+fn layers_are_found_from_another_one() {
+    let out = Fx::new().ok(r#"
+        var P = app.project, c = P.items.addComp("C", 64, 64, 1, 4, 24), d = P.items.addComp("D", 64, 64, 1, 4, 24);
+        for (var i = 5; i > 0; i--) c.layers.addNull().name = "n" + i;
+        d.layers.addNull();
+        var l = c.layer(3);
+        function at(n) { var found = c.layer(l, n); return found && found.name; }
+        var before = [at(1), at(-1), at(0), c.layer(l, 0) === l, at(2), at(3), at(-2), at(-3), at(0.5), c.layer(d.layer(1), 0)];
+        l.moveToBeginning();
+        [before, at(1), at(-1), c.layer("n4", 1).name]
+    "#);
+    let expected = norm(json!([
+        ["n4", "n2", "n3", true, "n5", null, "n1", null, null, null],
+        "n1",
+        null,
+        "n4"
+    ]));
+    assert_eq!(out, expected);
 }
 
 /// Generic attribute commands cannot write an Asset's file reference: a

@@ -661,13 +661,14 @@ impl Stage {
             restoring: false,
             existed: Vec::new(),
             next_ae_id: None,
+            numbered: 0,
             transfers: Default::default(),
         };
         let done = f(&mut tx).and_then(|r| {
             // The step's own work, also on a locked layer it made.
             tx.allow_locked(|tx| {
                 std::mem::take(&mut tx.transfers).finish(tx)?;
-                tx.number_new()
+                tx.number_new(0)
             })?;
             Ok(r)
         });
@@ -1056,6 +1057,8 @@ pub struct Transaction<'s> {
     /// The AE id the next prim made in this step gets (read from the
     /// project when the step makes its first).
     next_ae_id: Option<i64>,
+    /// [`Transaction::number_so_far`] looked at this many of the changes.
+    numbered: usize,
     /// A person's step: their edits of attributes an agent's proposal
     /// decides take those attributes over ([`Transaction::apply`]).
     takes_over: bool,
@@ -1195,13 +1198,14 @@ impl Transaction<'_> {
     /// [`AE_ID`], or with one another has (a copy), gets the next one,
     /// counted over the project's layers and items as AE counts them. An id
     /// stays with its prim.
-    fn number_new(&mut self) -> Result<()> {
+    ///
+    /// Of what the changes from `from` on made.
+    fn number_new(&mut self, from: usize) -> Result<()> {
         let restored = |p: &PrimPath| self.restored.iter().any(|r| r == p || r.is_ancestor_of(p));
         // What came into the project in this step: a spec for a prim it
         // already had (an `over` for a new child's parents, in an agent's
         // proposal say) is not new, and neither is anything under it (#1249).
-        let created: Vec<PrimPath> = self
-            .changes
+        let created: Vec<PrimPath> = self.changes[from..]
             .iter()
             .filter_map(|c| match c {
                 Change::PrimCreated { path } if !restored(path) && !self.existed.contains(path) => {
@@ -1265,7 +1269,20 @@ impl Transaction<'_> {
                 _ => {}
             }
         }
+        // (What the step makes later comes after these: [`Self::number_so_far`].)
+        let last = next + assign.len() as i64;
+        self.next_ae_id = self.next_ae_id.map(|id| id.max(last + 1));
         self.number(assign.into_iter().zip(next + 1..).collect())
+    }
+
+    /// The copies this step made so far get the ids they keep now, not when it ends: a script
+    /// reads them right after it copied. (A command of its own waits: it may copy a layer and
+    /// then remove the one it copied, and the copy keeps the id.)
+    pub fn number_so_far(&mut self) -> Result<()> {
+        let from = self.numbered;
+        self.allow_locked(|tx| tx.number_new(from))?;
+        self.numbered = self.changes.len();
+        Ok(())
     }
 
     fn number(&mut self, assign: Vec<(PrimPath, i64)>) -> Result<()> {

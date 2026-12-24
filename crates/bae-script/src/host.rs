@@ -74,6 +74,8 @@ pub(crate) struct Versions {
     pub project: u32,
     /// Of the lists ([`crate::lists::Lists::version`]).
     pub lists: u32,
+    /// How many paths were left ([`crate::lists::Lists::gone`]).
+    pub gone: u32,
 }
 
 impl RunState<'_, '_, '_> {
@@ -81,6 +83,7 @@ impl RunState<'_, '_, '_> {
         Versions {
             project: self.generation,
             lists: self.lists.version,
+            gone: self.lists.gone.len() as u32,
         }
     }
 
@@ -91,9 +94,10 @@ impl RunState<'_, '_, '_> {
     }
 
     /// Goes on after a pause in which anything may have changed.
-    pub fn resume(&mut self, before: Versions) {
+    pub fn resume(&mut self, before: Versions, gone: Vec<crate::lists::Left>) {
         self.generation = before.project.wrapping_add(1);
         self.lists.version = before.lists.wrapping_add(1);
+        self.lists.gone = gone;
     }
 
     /// How long the run may take; `None`: until the user stops it.
@@ -589,6 +593,8 @@ impl RunState<'_, '_, '_> {
         } else {
             cmd.run_json(self.tx, params)
         };
+        // The copies it made have the ids they keep: the script may ask for them now.
+        self.tx.number_so_far().map_err(|e| e.to_string())?;
         out.map_err(|e| e.to_string())
     }
 
@@ -1607,11 +1613,14 @@ fn prim_id(stage: &Stage, path: &PrimPath) -> u64 {
     stage.persistent_id(path) as u64
 }
 
+fn asked_number(args: &Json, key: &str) -> usize {
+    args[key].as_u64().map_or(0, |n| n as usize)
+}
+
 fn asked(args: &Json) -> crate::lists::Asked {
-    let number = |key: &str| args[key].as_u64().map_or(0, |n| n as usize);
     crate::lists::Asked {
-        at: number("at"),
-        count: number("count"),
+        at: asked_number(args, "at"),
+        count: asked_number(args, "count"),
     }
 }
 
@@ -1806,6 +1815,12 @@ fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
                 Some(name) => lists.layer_named(stage, &comp, name),
                 None => lists.layers(stage, &comp, &asked),
             }
+        }
+        // The `last` paths that items and layers left ([`crate::lists::Left`]).
+        "gone" => {
+            let gone = &s.lists.gone;
+            let last = asked_number(args, "last").min(gone.len());
+            Ok(json!(gone[gone.len() - last..]))
         }
         "item" => item(s.stage(), &path(args, "path")?),
         "primId" => Ok(json!(prim_id(s.stage(), &path(args, "path")?))),

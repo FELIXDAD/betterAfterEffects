@@ -86,13 +86,14 @@ fn all_items(stage: &Stage) -> Vec<Json> {
 const SCRIPT: &str = r#"
     var host = typeof __hostValue === "function" ? __hostValue
         : function (method, args) { return JSON.parse(__host(method, JSON.stringify(args))); };
-    var P = app.project, seed = SEED, made = 0, did = "", refused = 0, held = [];
+    var P = app.project, seed = SEED, made = 0, did = "", refused = 0, runs = 0, held = [];
     var NAMES = ["a", "b", "Null 1", "1", "Film", ""];
     var KINDS = { text: TextLayer, shape: ShapeLayer, camera: CameraLayer, light: LightLayer };
     function dice(n) { seed = (seed * 16807) % 2147483647; return seed % n; }
     function one(list) { return list[dice(list.length)]; }
     function run(id, params) { return bae.commands.invoke(id, params); }
-    function hold(layer) { if (layer) held.push(layer); }
+    function idOf(layer) { return host("primId", { path: layer.primPath }); }
+    function hold(layer) { if (layer) held.push({ layer: layer, id: idOf(layer), run: runs }); }
     function told(f) { try { return f(); } catch (e) { return e.message; } }
     function same(what, got, want) {
         if (got !== want) throw new Error("WRONG: " + what + " is " + got + ", not " + want + ", after steps" + did);
@@ -184,7 +185,12 @@ const SCRIPT: &str = r#"
         }
         // What the script still has of a layer that moved or is gone.
         for (k = 0; k < 4 && held.length; k++) {
-            var layer = one(held), path = { path: layer.primPath }, info = told(function () { return host("layer", path); });
+            var had = one(held), layer = had.layer, at = told(function () { return layer.primPath; });
+            // (Another one came to where it was.)
+            if (/does not exist/.test(at)) { same("a layer that is gone", told(function () { return layer.name; }), at); continue; }
+            var path = { path: at }, info = told(function () { return host("layer", path); });
+            // It never becomes another one. (Between two runs anything may change.)
+            if (info.comp && had.run === runs) same("the id of a held layer", idOf(layer), had.id);
             var place = function () {
                 var now = host("pathNow", path);
                 for (var c = 0; c < all.comps.length; c++) if (all.comps[c].path === info.comp) return placeOf(all.comps[c].layers, now) + 1;
@@ -256,6 +262,7 @@ const SCRIPT: &str = r#"
     }
     function go(steps) {
         held = held.slice(-12);
+        runs++;
         look();
         for (var i = 0; i < steps; i++) {
             // (Some are refused.)
