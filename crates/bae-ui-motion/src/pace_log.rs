@@ -193,8 +193,9 @@ impl PaceLog {
     }
 
     fn summary(&mut self) -> Option<String> {
-        let run = std::mem::replace(self, PaceLog::default());
-        let (comp, rate) = run.comp.as_ref().filter(|_| !run.frames.is_empty())?;
+        // (Without `comp` there is nothing left to say when `run` is dropped.)
+        let mut run = std::mem::take(self);
+        let (comp, rate) = run.comp.take().filter(|_| !run.frames.is_empty())?;
         let last = run.frames.last().map_or(run.first, |(frame, _)| *frame);
         let all: f64 = run.frames.iter().map(|(_, ms)| ms).sum();
         let list = |frames: &[(i64, f64)]| {
@@ -205,8 +206,8 @@ impl PaceLog {
         Some(format!(
             "{comp} played from frame {} to {}: {} frames, {:.1} ms from one to the next \
              ({:.1} planned), {} late: {}; frame:ms of the first {listed}: {}",
-            name(run.first, *rate),
-            name(last, *rate),
+            name(run.first, rate),
+            name(last, rate),
             run.frames.len() + 1,
             all / run.frames.len() as f64,
             run.planned,
