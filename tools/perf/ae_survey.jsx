@@ -203,9 +203,16 @@
                 for (var c = 1; c <= comp.numLayers; c++) comp.layer(c).selected = false;
                 l.selected = true;
                 // Menu command ids (the names are localized): 9000 Drop Shadow, 9008 Stroke.
+                // Looking one up brings the menu up to date; without that they do nothing.
+                app.findMenuCommandId("Copy");
                 app.executeCommand(9000);
+                app.findMenuCommandId("Copy");
                 app.executeCommand(9008);
                 l.selected = false;
+                var styles = l.property("ADBE Layer Styles");
+                if (!styles.property("dropShadow/enabled").canSetEnabled || !styles.property("frameFX/enabled").canSetEnabled) {
+                    throw new Error("the layer styles were not added");
+                }
             }
         }
     } else if (scene === "effects") {
