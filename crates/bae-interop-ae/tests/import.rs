@@ -2404,7 +2404,18 @@ fn what_cannot_be_written_yet_is_listed_with_its_place() {
     use bae_interop_ae::aep::{NotWritable, Unwritable};
     let not_writable = |name: &str| -> Vec<NotWritable> {
         let mut r = Run::new();
-        import_aep(&mut r, name);
+        let report = import_aep(&mut r, name);
+        // No mesh of AE's nor of BAE's.
+        let first = |of: String| r.stage.children(&PrimPath::new(&of).unwrap())[0].clone();
+        let layer = first(format!("{}/layers", report.comps[0]));
+        let effect = first(format!("{layer}/effects"));
+        let odd = bae_model::Op::SetValue {
+            path: effect,
+            attr: "param:0004".into(),
+            value: Some(Value::Bytes(vec![1, 2, 3])),
+        };
+        let author = r.author.clone();
+        (r.stage.transact(&author, "Mesh", |tx| tx.apply(odd))).unwrap();
         let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
         let defs = ae_defs(&fixture_bytes(name));
         let listed = bae_interop_ae::aep::unwritable(&doc, &defs);
@@ -2433,6 +2444,12 @@ fn what_cannot_be_written_yet_is_listed_with_its_place() {
             }
         )]
     );
+}
+
+/// Mesh Warp's mesh (mesh_warp) comes back from BAE's own `.aep`, as AE had it.
+#[test]
+fn mesh_warps_mesh_round_trips() {
+    assert_fresh_aep_round_trip("mesh_warp");
 }
 
 /// What a comp publishes and the values pre-comp layers give it come back
