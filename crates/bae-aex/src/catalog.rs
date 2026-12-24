@@ -631,15 +631,10 @@ const PLUGIN_FIRST: &[&str] = &[
     "CC Glue Gun",
     "CC PS Classic",
     "CC PS LE Classic",
-    "CC Particle Systems II",
     "CC Particle World",
-    "CC Rain",
     "CC Scatterize",
-    "CC Snow",
     "CS BlockLoad",
     "CS Color Neutralizer",
-    "CSRainfall",
-    "CSSnowfall",
 ];
 
 /// Whether `effect` is one of the glows BAE draws itself, much faster: Plugin

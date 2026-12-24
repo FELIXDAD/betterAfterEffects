@@ -2,7 +2,8 @@
 struct Config {
     // limited: 8 and 16 bpc, which hold nothing above white.
     kind: u32, limited: u32, seed: u32, padding1: u32,
-    size: vec2f, padding2: vec2u, control: array<vec4f, 145>,
+    // How long a frame is, in seconds.
+    size: vec2f, moment: f32, padding2: u32, control: array<vec4f, 145>,
     history: vec4u, trajectory: array<vec4f, 64>,
 }
 
