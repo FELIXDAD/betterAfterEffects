@@ -21,10 +21,19 @@ struct Frame {
     projection: mat4x4f,
     light: vec4f,
     light_color: vec4f,
-    side_size: vec4f, count: u32, interval_count: u32, padding: vec2u, first_interval: BirthInterval,
+    // order: one of those below. focal: how far from the eye CC Particle World's particles
+    // are as large as they say.
+    side_size: vec4f, count: u32, interval_count: u32, order: u32, focal: f32, first_interval: BirthInterval,
     // Texels of the selection maps, in binding order (`selection`).
     select_sizes: array<vec4f, 5>,
 }
+
+// Which of the emitters' sprites are drawn over which (`Order` in engine.rs).
+const NEW_LAST = 0u;
+const OLD_LAST = 1u;
+const BOTH_SIDES = 2u;
+const BEHIND = 3u;
+const IN_FRONT = 4u;
 
 @group(0) @binding(0) var<uniform> cfg: Config;
 @group(0) @binding(4) var<uniform> frame: Frame;

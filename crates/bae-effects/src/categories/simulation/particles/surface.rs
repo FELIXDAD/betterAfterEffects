@@ -4,7 +4,7 @@ use crate::{
     effects::comp_view,
     gpu::{self, Binding, KernelKey, KernelSource, Resource, UniformWriter},
 };
-use bae_render::{GpuImage, IRect, RenderError, Store};
+use bae_render::{GpuImage, IRect, RenderError, Store, camera::Projection};
 use std::sync::Arc;
 
 /// `Frame` in `shared.wgsl`.
@@ -66,10 +66,21 @@ pub(super) fn frame(
     let comp = view.map_or(size, |s| glam::DVec2::from_array(s.size.map(f64::from)));
     let through = |camera| projection::particle_world_scene_projection(camera, comp, origin, size);
     let projection = if kind == Kind::World {
-        Some(match comp_view::camera(scene.p.p) {
-            Some(camera) => through(camera),
-            None => projection::particle_world_projection(size, |id| scene.p.f(id)),
-        })
+        let (projection, focal) = match comp_view::camera(scene.p.p) {
+            Some(camera) => (
+                through(camera),
+                match camera.projection {
+                    Projection::Perspective => camera.zoom,
+                    Projection::Orthographic { .. } => 0.,
+                },
+            ),
+            None => {
+                let own = projection::particle_world_projection(size, |id| scene.p.f(id));
+                (own, own.w_axis.z)
+            }
+        };
+        u.f32(236, focal as f32);
+        Some(projection)
     } else {
         view.and_then(|s| {
             let camera = s.camera?;
@@ -177,7 +188,7 @@ pub(super) fn composite(
     u.u32(16, kind as u32)
         .u32(20, mode as u32)
         .f32(24, original)
-        .u32(28, p.p.store() as u32);
+        .u32(28, super::store(kind, p.p) as u32);
     if matches!(kind, Kind::Mercury | Kind::Glue) {
         // Their controls, and what makes a blob of theirs.
         let glue = kind == Kind::Glue;
