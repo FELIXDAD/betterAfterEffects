@@ -178,7 +178,7 @@ fn crash_message(path: &Path, why: Option<&str>, times: u32) -> String {
 }
 
 /// Size and modification time (ns) of a plug-in file or bundle.
-fn stamp(path: &Path) -> (u64, u64) {
+pub(crate) fn stamp(path: &Path) -> (u64, u64) {
     let meta = std::fs::metadata(path).ok();
     let modified = meta
         .as_ref()
