@@ -5,13 +5,14 @@
 
 use std::borrow::Borrow;
 use std::cell::RefCell;
+use std::hash::Hash;
 
-use bae_model::{Change, PrimPath, PrimType, Stage, Transaction};
+use bae_model::{Change, PrimPath, PrimType, Stage, Transaction, Value};
 use bae_motion::query;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::{Value as Json, json};
 
-use crate::host::{RunMark, item_kind, item_type, parent_folder, view};
+use crate::host::{RunMark, bool_attr, item_kind, item_type, parent_folder, view};
 
 /// A list with more changes than this is made anew.
 const FEW: usize = 8;
@@ -19,6 +20,16 @@ const FEW: usize = 8;
 /// A list of no more members than this is told whole: asking twice costs a script more.
 /// (The tests' lists are short; they are to be told in parts, too.)
 const SMALL: usize = if cfg!(test) { 3 } else { 16 };
+
+/// What a list's indexes are made of.
+const INDEXED: [&str; 6] = [
+    "name",
+    "kind",
+    "solo",
+    "source",
+    "track_matte",
+    "track_matte_layer",
+];
 
 /// The lists of a run.
 #[derive(Default)]
@@ -71,8 +82,8 @@ impl Lists {
     fn note(&mut self, stage: &Stage, change: &Change) {
         match change {
             Change::AttrChanged { path, attr, .. } => {
-                if attr == "name" || attr == "kind" {
-                    self.renamed(stage, path);
+                if INDEXED.contains(&attr.as_str()) {
+                    self.touched(stage, path, attr == "name" || attr == "kind");
                 }
             }
             Change::PrimMoved { from, to } => {
@@ -83,17 +94,18 @@ impl Lists {
         }
     }
 
-    /// `path` has another name, or is of another kind.
-    fn renamed(&mut self, stage: &Stage, path: &PrimPath) {
+    /// An [`INDEXED`] attribute of `path` is another; `told`: one that scripts are told with the
+    /// member.
+    fn touched(&mut self, stage: &Stage, path: &PrimPath, told: bool) {
         let Some(parent) = path.parent() else { return };
         let shown = match self.layers.get_mut(&parent) {
             Some(layers) => {
-                layers.renamed.push(path.clone());
+                layers.touched.push(path.clone());
                 true
             }
-            None => self.items.is_some() && query::owning_comp(stage, &parent).is_none(),
+            None => told && self.items.is_some() && query::owning_comp(stage, &parent).is_none(),
         };
-        self.version = self.version.wrapping_add(shown.into());
+        self.version = self.version.wrapping_add((told && shown).into());
     }
 
     /// `path` came, went, moved or became something else.
@@ -179,13 +191,18 @@ impl Lists {
         Ok(out)
     }
 
-    /// Items of the project by their places in the Project panel's order; with `folder` (`/`:
-    /// those in none) the items right in it.
-    pub fn items(&mut self, stage: &Stage, folder: Option<&PrimPath>, asked: &Asked) -> Json {
+    fn items_of(&mut self, stage: &Stage) -> &mut List {
         let list = self
             .items
             .get_or_insert_with(|| List::new(stage, Of::Items));
         list.catch_up(stage);
+        list
+    }
+
+    /// Items of the project by their places in the Project panel's order; with `folder` (`/`:
+    /// those in none) the items right in it.
+    pub fn items(&mut self, stage: &Stage, folder: Option<&PrimPath>, asked: &Asked) -> Json {
+        let list = self.items_of(stage);
         // (Most are in the same folder as the one before.)
         let last = RefCell::new((String::new(), Json::Null));
         let row = |item: &PrimPath| {
@@ -222,6 +239,96 @@ impl Lists {
             Vec::new()
         };
         some(&inside, asked, row)
+    }
+
+    /// Whether a layer of `comp` is on solo.
+    pub fn soloed(&mut self, stage: &Stage, comp: &PrimPath) -> Result<bool, String> {
+        let list = self.layers_of(stage, comp)?;
+        let solo = index(&mut list.solo, stage, &list.all, is_solo);
+        Ok(!solo.of.is_empty())
+    }
+
+    /// The cameras of `comp`, topmost first.
+    pub fn cameras(&mut self, stage: &Stage, comp: &PrimPath) -> Result<Json, String> {
+        let list = self.layers_of(stage, comp)?;
+        let cameras = index(&mut list.picked, stage, &list.all, is_camera);
+        let rows = cameras.members(&list.all).map(|l| layer_row(stage, l));
+        Ok(rows.collect())
+    }
+
+    /// The comps with a layer of `item`, in the project's order.
+    pub fn used_in(&mut self, stage: &Stage, item: &PrimPath) -> Result<Json, String> {
+        let items = self.items_of(stage);
+        let comps = index(&mut items.picked, stage, &items.all, is_comp);
+        let comps: Vec<PrimPath> = comps.members(&items.all).cloned().collect();
+        let mut rows = Vec::new();
+        for comp in comps {
+            let list = self.layers_of(stage, &comp)?;
+            let sources = index(&mut list.sources, stage, &list.all, source);
+            if sources.with.contains_key(item) {
+                rows.push(item_row(stage, &comp, json!(parent_folder(stage, &comp))));
+            }
+        }
+        Ok(rows.into())
+    }
+
+    /// Whether footage has sound, or a layer of a comp that is on. `now`: where something is that
+    /// a command moved away; `seen`: items not to look at again (two people may put two comps into
+    /// each other).
+    pub fn has_audio(
+        &mut self,
+        stage: &Stage,
+        item: &PrimPath,
+        now: &dyn Fn(&PrimPath) -> Option<PrimPath>,
+        seen: &mut FxHashSet<PrimPath>,
+    ) -> Result<bool, String> {
+        let moved = now(item);
+        let item = moved.as_ref().unwrap_or(item);
+        let prim = view(stage, item)?;
+        if item_type(stage, item) == Some("footage") {
+            return Ok(bool_attr(&prim, "has_audio", false));
+        }
+        seen.insert(item.clone());
+        let mut of = Vec::new();
+        {
+            let list = self.layers_of(stage, item)?;
+            let sources = index(&mut list.sources, stage, &list.all, source);
+            let mut asked = FxHashSet::default();
+            for layer in &list.all {
+                if let Some(source) = sources.of.get(layer)
+                    && !asked.contains(source)
+                    && !seen.contains(source)
+                    && (stage.prim(layer)).is_some_and(|v| bool_attr(&v, "audio_enabled", true))
+                {
+                    asked.insert(source);
+                    of.push(source.clone());
+                }
+            }
+        }
+        for source in of {
+            if !seen.contains(&source) && self.has_audio(stage, &source, now, seen)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The layer that is the track matte of `layer` in `comp`, and whether `layer` is one.
+    pub fn mattes(
+        &mut self,
+        stage: &Stage,
+        comp: &PrimPath,
+        layer: &PrimPath,
+    ) -> Result<(Option<PrimPath>, bool), String> {
+        let list = self.layers_of(stage, comp)?;
+        let mattes = index(&mut list.mattes, stage, &list.all, matte);
+        let place = list.all.iter().position(|l| l == layer);
+        let above = || list.all.get(place?.checked_sub(1)?).cloned();
+        let own = matte(stage, layer).and_then(|chosen| chosen.or_else(above));
+        let below = place.and_then(|place| list.all.get(place + 1));
+        let is_one = mattes.with.contains_key(&Some(layer.clone()))
+            || below.is_some_and(|below| mattes.of.get(below) == Some(&None));
+        Ok((own, is_one))
     }
 }
 
@@ -269,9 +376,16 @@ struct List {
     all: Vec<PrimPath>,
     /// They, or something they are in, came, went or moved since `all` was right.
     changed: Vec<PrimPath>,
-    names: Option<Names>,
-    /// They have other names since `names` was right.
-    renamed: Vec<PrimPath>,
+    /// Something [`INDEXED`] of them is another since the indexes were right.
+    touched: Vec<PrimPath>,
+    names: Option<Index<String>>,
+    solo: Option<Index<()>>,
+    /// The cameras of a comp, the comps of the project.
+    picked: Option<Index<()>>,
+    /// What the layers are of.
+    sources: Option<Index<PrimPath>>,
+    /// The layers with a track matte: a chosen one, or the layer above.
+    mattes: Option<Index<Option<PrimPath>>>,
 }
 
 impl List {
@@ -280,8 +394,12 @@ impl List {
             all: of.members(stage),
             of,
             changed: Vec::new(),
+            touched: Vec::new(),
             names: None,
-            renamed: Vec::new(),
+            solo: None,
+            picked: None,
+            sources: None,
+            mattes: None,
         }
     }
 
@@ -292,11 +410,17 @@ impl List {
         if changed.len() > FEW || !self.put_right(stage, &changed) {
             self.all = self.of.members(stage);
         }
-        let renamed = std::mem::take(&mut self.renamed);
-        if let Some(names) = &mut self.names {
-            for path in changed.iter().chain(&renamed) {
-                names.read(stage, path);
-            }
+        if matches!(self.of, Of::Items) && !changed.is_empty() {
+            // (Of a folder that moved only the folder is in `changed`.)
+            self.picked = None;
+        }
+        changed.append(&mut self.touched);
+        for path in &changed {
+            read(&mut self.names, stage, path);
+            read(&mut self.solo, stage, path);
+            read(&mut self.picked, stage, path);
+            read(&mut self.sources, stage, path);
+            read(&mut self.mattes, stage, path);
         }
     }
 
@@ -355,13 +479,10 @@ impl List {
     }
 
     fn first_named(&mut self, stage: &Stage, name: &str) -> Option<usize> {
-        let names = self.names.get_or_insert_with(|| {
-            let mut names = Names::default();
-            self.all.iter().for_each(|path| names.read(stage, path));
-            names
+        let names = index(&mut self.names, stage, &self.all, |stage, path| {
+            stage.prim(path).map(|v| query::display_name(&v))
         });
         match names.with.get(name)?.as_slice() {
-            [] => None,
             [only] => self.all.iter().position(|path| path == only),
             _ => (self.all.iter()).position(|path| names.of.get(path).is_some_and(|of| of == name)),
         }
@@ -403,30 +524,88 @@ fn items_in(stage: &Stage, mut paths: Vec<PrimPath>) -> Vec<PrimPath> {
     items
 }
 
-/// The names of a list's members.
-#[derive(Default)]
-struct Names {
-    of: FxHashMap<PrimPath, String>,
-    with: FxHashMap<String, Vec<PrimPath>>,
+fn is_solo(stage: &Stage, layer: &PrimPath) -> Option<()> {
+    bool_attr(&stage.prim(layer)?, "solo", false).then_some(())
 }
 
-impl Names {
-    /// The name `path` has now, if it is there.
+fn is_camera(stage: &Stage, layer: &PrimPath) -> Option<()> {
+    (query::layer_kind(stage, layer)? == "camera").then_some(())
+}
+
+fn is_comp(stage: &Stage, item: &PrimPath) -> Option<()> {
+    (item_kind(&stage.prim(item)?)? == "comp").then_some(())
+}
+
+fn source(stage: &Stage, layer: &PrimPath) -> Option<PrimPath> {
+    stage.prim(layer)?.value("source")?.as_prim_ref().cloned()
+}
+
+/// The layer chosen as `layer`'s track matte (`None`: the one above it), if it has one.
+#[allow(clippy::option_option)]
+fn matte(stage: &Stage, layer: &PrimPath) -> Option<Option<PrimPath>> {
+    let v = stage.prim(layer)?;
+    let kind = query::static_value(&v, "track_matte")?;
+    if kind.as_str()? == "none" {
+        return None;
+    }
+    let chosen = v.value("track_matte_layer").and_then(Value::as_prim_ref);
+    Some(chosen.cloned())
+}
+
+/// What members have (those that have it), and who has it.
+struct Index<K> {
+    of: FxHashMap<PrimPath, K>,
+    with: FxHashMap<K, Vec<PrimPath>>,
+    key: fn(&Stage, &PrimPath) -> Option<K>,
+}
+
+/// The index `kept`; made of `all` the first time.
+fn index<'a, K: Hash + Eq + Clone>(
+    kept: &'a mut Option<Index<K>>,
+    stage: &Stage,
+    all: &[PrimPath],
+    key: fn(&Stage, &PrimPath) -> Option<K>,
+) -> &'a Index<K> {
+    kept.get_or_insert_with(|| {
+        let (of, with) = Default::default();
+        let mut index = Index { of, with, key };
+        all.iter().for_each(|path| index.read(stage, path));
+        index
+    })
+}
+
+fn read<K: Hash + Eq + Clone>(kept: &mut Option<Index<K>>, stage: &Stage, path: &PrimPath) {
+    if let Some(index) = kept {
+        index.read(stage, path);
+    }
+}
+
+impl<K: Hash + Eq + Clone> Index<K> {
+    /// What `path` has now.
     fn read(&mut self, stage: &Stage, path: &PrimPath) {
-        let name = stage.prim(path).map(|v| query::display_name(&v));
-        if self.of.get(path) == name.as_ref() {
+        let has = (self.key)(stage, path);
+        if self.of.get(path) == has.as_ref() {
             return;
         }
-        let was = match &name {
-            Some(name) => self.of.insert(path.clone(), name.clone()),
-            None => self.of.remove(path),
-        };
-        if let Some(with) = was.and_then(|was| self.with.get_mut(&was)) {
+        if let Some(had) = self.of.remove(path)
+            && let Some(with) = self.with.get_mut(&had)
+        {
             with.retain(|p| p != path);
+            if with.is_empty() {
+                self.with.remove(&had);
+            }
         }
-        if let Some(name) = name {
-            self.with.entry(name).or_default().push(path.clone());
+        if let Some(has) = has {
+            self.of.insert(path.clone(), has.clone());
+            self.with.entry(has).or_default().push(path.clone());
         }
+    }
+
+    /// Those of `all` that have it.
+    fn members<'a>(&'a self, all: &'a [PrimPath]) -> impl Iterator<Item = &'a PrimPath> {
+        let some = !self.of.is_empty();
+        let all = all.iter().filter(move |_| some);
+        all.filter(|path| self.of.contains_key(*path))
     }
 }
 

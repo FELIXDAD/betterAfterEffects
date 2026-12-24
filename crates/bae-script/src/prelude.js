@@ -21,7 +21,8 @@
       version = current;
       snapshot = {
         items: new Map(), layers: new Map(), properties: new Map(), effects: new Map(),
-        effectInfo: new Map(), masks: new Map(), markers: new Map(), aeItems: new Map()
+        effectInfo: new Map(), masks: new Map(), markers: new Map(), aeItems: new Map(),
+        soloed: new Map(), cameras: new Map(), audio: new Map(), mattes: new Map()
       };
     }
     return snapshot;
@@ -677,10 +678,7 @@
     // The comps with a layer of it, in the project's order.
     usedIn: {
       get: function () {
-        var item = this._p;
-        return members(itemsOf(null)).filter(function (row) {
-          return row.type === "comp" && members(layersOf(row.path)).some(function (l) { return layerInfo(l.path).source === item; });
-        }).map(itemFromRow);
+        return H("usedIn", { path: this._p }).map(itemFromRow);
       },
     },
     // Viewer guides: horizontal (0) or vertical (1), at a pixel.
@@ -1045,9 +1043,8 @@
     // The top camera there is at the comp's time.
     activeCamera: {
       get: function () {
-        var rows = members(layersOf(this._p));
+        var rows = cachedRead("cameras", this._p, "cameras", { path: this._p });
         for (var i = 0; i < rows.length; i++) {
-          if (rows[i].kind !== "camera") continue;
           var camera = layerFromRow(rows[i]);
           if (camera.active) return camera;
         }
@@ -2225,14 +2222,11 @@
   function shownAt(layer, t) {
     var i = layer._i();
     if (!(t >= i.inPoint && t < i.outPoint)) return false;
-    return i.solo || !members(layersOf(i.comp)).some(function (l) { return layerInfo(l.path).solo; });
+    return i.solo || !cachedRead("soloed", i.comp, "soloed", { path: i.comp });
   }
   function itemHasAudio(item) {
     if (item instanceof FootageItem) return item._i().hasAudio;
-    return members(layersOf(item._p)).some(function (l) {
-      var i = layerInfo(l.path);
-      return i.audioEnabled && !!i.source && itemHasAudio(mkItem(i.source));
-    });
+    return cachedRead("audio", item._p, "hasAudio", { path: item._p });
   }
   function timeRemap(layer) { return new Property(layer._p, "time_remap", "Time Remap", "ADBE Time Remapping", layer); }
   function AVLayer(path) { return once(this, path, Layer); }
@@ -2241,6 +2235,7 @@
     for (var k in MATTES) if (MATTES[k] === type) return k;
     throw new Error("After Effects error: Unable to set \u201ctrackMatteType\u201d. The enum is of the incorrect type.");
   };
+  function matteOf(layer) { return cachedRead("mattes", layer._p, "trackMatte", { path: layer._p }); }
   var setMatte = function (layer, type, source) {
     H("invoke", { id: "layer.set_track_matte", params: { layers: [layer._p], matte: matteName(type), source: source } });
   };
@@ -2249,13 +2244,13 @@
     constructor: { value: AVLayer },
     materialOption: { get: function () { return WITH_MATERIAL.indexOf(this._i().kind) >= 0 ? materialGroup(this) : null; } },
     trackMatteType: {
-      get: function () { return MATTES[H("trackMatte", { path: this._p }).type || "none"]; },
+      get: function () { return MATTES[matteOf(this).type || "none"]; },
       set: function (v) { setMatte(this, v, null); },
     },
-    hasTrackMatte: { get: function () { return H("trackMatte", { path: this._p }).layer !== null; } },
-    isTrackMatte: { get: function () { return H("trackMatte", { path: this._p }).isMatte; } },
+    hasTrackMatte: { get: function () { return matteOf(this).layer !== null; } },
+    isTrackMatte: { get: function () { return matteOf(this).isMatte; } },
     trackMatteLayer: {
-      get: function () { var l = H("trackMatte", { path: this._p }).layer; return l ? mkLayer(l) : null; },
+      get: function () { var l = matteOf(this).layer; return l ? mkLayer(l) : null; },
     },
     setTrackMatte: { value: function (layer, type) { setMatte(this, type, layer._p); } },
     removeTrackMatte: { value: function () { setMatte(this, MATTES.none, null); } },

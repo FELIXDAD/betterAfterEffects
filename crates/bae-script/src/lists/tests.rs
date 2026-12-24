@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use bae_app::Registry;
-use bae_model::{AuthorId, CommandRegistry, EffectDef, Stage, Sublayer, SublayerId};
+use bae_model::{AuthorId, CommandRegistry, EffectDef, Op, Stage, Sublayer, SublayerId};
 
 use super::*;
 use crate::callbacks::COLLECTING;
@@ -16,17 +16,38 @@ pub(crate) fn all_anew(stage: &Stage) -> Json {
         .filter(|item| item["type"] == "comp")
         .map(|item| {
             let comp = PrimPath::new(item["path"].as_str().unwrap()).unwrap();
-            let layers: Vec<Json> = query::comp_layers(stage, &comp)
-                .into_iter()
+            let layers = query::comp_layers(stage, &comp);
+            let layers: Vec<Json> = (layers.iter())
                 .map(|p| {
-                    json!({ "path": p, "kind": query::layer_kind(stage, &p),
-                        "name": query::display_name(&stage.prim(&p).unwrap()) })
+                    let v = stage.prim(p).unwrap();
+                    let source = v.value("source").and_then(Value::as_prim_ref);
+                    json!({ "path": p, "kind": query::layer_kind(stage, p), "name": query::display_name(&v),
+                        "solo": bool_attr(&v, "solo", false), "audio": bool_attr(&v, "audio_enabled", true),
+                        "source": source, "matte": matte_of(stage, &layers, p) })
                 })
                 .collect();
             json!({ "path": comp, "layers": layers })
         })
         .collect();
     json!({ "items": items, "comps": comps })
+}
+
+/// The effective track matte of a layer (`track_matte_layer`, else the layer
+/// above), when its type is not `none`.
+fn matte_of(stage: &Stage, layers: &[PrimPath], layer: &PrimPath) -> Option<PrimPath> {
+    let v = stage.prim(layer)?;
+    if query::static_value(&v, "track_matte").and_then(|t| t.as_str().map(|t| t == "none"))
+        != Some(false)
+    {
+        return None;
+    }
+    v.value("track_matte_layer")
+        .and_then(Value::as_prim_ref)
+        .cloned()
+        .or_else(|| {
+            let i = layers.iter().position(|l| l == layer)?;
+            layers.get(i.checked_sub(1)?).cloned()
+        })
 }
 
 fn all_items(stage: &Stage) -> Vec<Json> {
@@ -42,7 +63,8 @@ fn all_items(stage: &Stage) -> Vec<Json> {
         let kind = item_kind(&v);
         let container = crate::host::is_container(&path);
         if let Some(kind) = kind.filter(|_| !container) {
-            rows.push(json!({ "path": path, "type": kind, "name": query::display_name(&v), "parent": parent }));
+            rows.push(json!({ "path": path, "type": kind, "name": query::display_name(&v), "parent": parent,
+                "audio": bool_attr(&v, "has_audio", false) }));
         }
         if kind == Some("comp") || v.is_a(&PrimType::LAYER) {
             continue;
@@ -85,6 +107,15 @@ const SCRIPT: &str = r#"
         for (var i = 0; i < rows.length; i++) if (rows[i].path === path) return i;
         return -1;
     }
+    function heard(all, path) {
+        path = host("pathNow", { path: path });
+        var item = all.items[placeOf(all.items, path)];
+        if (!item) return host("item", { path: path });
+        if (item.type !== "comp") return item.audio;
+        var rows = those(all.comps, function (row) { return row.path === path; })[0].layers;
+        for (var i = 0; i < rows.length; i++) if (rows[i].audio && rows[i].source && heard(all, rows[i].source)) return true;
+        return false;
+    }
     function compAt(all, path) { return P.item(placeOf(all.items, path) + 1); }
 
     function sameLayer(what, layer, row) {
@@ -107,7 +138,7 @@ const SCRIPT: &str = r#"
         for (k = 0; k < 3 && all.comps.length; k++) {
             var of = one(all.comps), rows = of.layers, comp = compAt(all, of.path);
             n = rows.length;
-            switch (dice(6)) {
+            switch (dice(10)) {
                 case 0: same("numLayers", comp.numLayers, n); break;
                 case 1: i = dice(n + 3) - 1; sameLayer("layer " + i, comp.layer(i), rows[i - 1]); break;
                 case 2:
@@ -119,8 +150,37 @@ const SCRIPT: &str = r#"
                     break;
                 case 3: for (i = 1; i <= comp.layers.length; i++) sameLayer("layers " + i, comp.layers[i], rows[i - 1]); same("their number", i - 1, n); break;
                 case 4: for (i = comp.numLayers; i >= 1; i--) { sameLayer("layer back " + i, comp.layer(i), rows[i - 1]); same("index", comp.layer(i).index, i); } break;
+                case 6: same("hasAudio of " + of.path, told(function () { return comp.hasAudio; }), told(function () { return heard(all, of.path); })); break;
+                case 7:
+                    var solo = those(rows, function (row) { return row.solo; }).length > 0, t = dice(3), camera = null;
+                    for (i = 0; i < n; i++) {
+                        var layer = comp.layer(i + 1), shown = layer.enabled && t >= layer.inPoint && t < layer.outPoint && (rows[i].solo || !solo);
+                        same("layer " + (i + 1) + " active", layer.activeAtTime(t), shown);
+                        if (!camera && rows[i].kind === "camera" && layer.active) camera = rows[i].path;
+                    }
+                    same("activeCamera", (comp.activeCamera || { primPath: null }).primPath, camera);
+                    break;
+                case 8: case 9:
+                    if (!n) break;
+                    i = dice(n); layer = comp.layer(i + 1);
+                    if (!(layer instanceof AVLayer)) break;
+                    // (The chosen one may be gone.)
+                    same("the matte of " + rows[i].path, told(function () { var matte = layer.trackMatteLayer; return matte && matte.primPath; }),
+                        told(function () { if (rows[i].matte) host("layer", { path: rows[i].matte }); return rows[i].matte; }));
+                    same(rows[i].path + " is a matte", layer.isTrackMatte, those(rows, function (row) { return row.matte === rows[i].path; }).length > 0);
+                    same("layerByID", P.layerByID(host("primId", { path: rows[i].path })).primPath, rows[i].path);
+                    break;
                 case 5: i = 1 + dice(n + 1); sameLayer("one of the layers", comp.layer(i), rows[i - 1]); sameLayer("the next", comp.layer(i + 1), rows[i]); break;
             }
+        }
+        if (all.items.length) {
+            var item = one(all.items), users = [];
+            for (k = 0; k < all.comps.length; k++) if (those(all.comps[k].layers, function (row) { return row.source === item.path; }).length) users.push(all.comps[k].path);
+            var got = item.type === "folder" ? [] : P.item(placeOf(all.items, item.path) + 1).usedIn;
+            for (k = 0; k < got.length; k++) got[k] = got[k].primPath;
+            same("usedIn of " + item.path, got.join(), users.join());
+            var id = host("primId", { path: item.path });
+            same("itemByID", P.itemByID(id).primPath, item.path);
         }
         // What the script still has of a layer that moved or is gone.
         for (k = 0; k < 4 && held.length; k++) {
@@ -147,13 +207,14 @@ const SCRIPT: &str = r#"
     }
 
     function step() {
-        var all = host("allAnew", {}), kind = dice(26), n = ++made;
+        var all = host("allAnew", {}), kind = dice(33), n = ++made;
         did += " " + kind;
         var of = all.comps.length ? one(all.comps) : null, comp = of && compAt(all, of.path);
+        if (kind > 25) kind = -kind;
         if (!comp && kind < 16) kind = 16;
         var layers = comp ? comp.layers : null, count = comp ? comp.numLayers : 0;
         var layer = count ? comp.layer(1 + dice(count)) : null;
-        if (!layer && kind > 3 && kind < 16) kind = 0;
+        if (!layer && (kind < 0 || kind > 3 && kind < 16)) kind = 0;
         var folders = those(all.items, isFolder);
         switch (kind) {
             case 0: layers.addNull(); break;
@@ -168,6 +229,15 @@ const SCRIPT: &str = r#"
             case 11: layer.property("Masks").addProperty("Mask"); break;
             case 12: hold(layer); var at = [1 + dice(count)]; if (count > 1 && at[0] > 1) at.push(at[0] - 1); layers.precompose(at, one(NAMES) || "pre", at.length > 1 || !!dice(2)); break;
             case 13: layer.splitLayer((layer.inPoint + layer.outPoint) / 2); break;
+            case -26: layer.solo = !layer.solo; break;
+            case -27: layer.enabled = !layer.enabled; layer.inPoint = dice(2); break;
+            case -28: layer.audioEnabled = !layer.audioEnabled; break;
+            case -29: case -30: if (count > 1 && dice(4)) layer.setTrackMatte(comp.layer(1 + dice(count)), TrackMatteType.LUMA); else layer.trackMatteType = one([TrackMatteType.ALPHA, TrackMatteType.NO_TRACK_MATTE]); break;
+            case -31: hold(layers.add(P.item(1 + dice(all.items.length)))); break;
+            case -32:
+                var footage = those(all.items, function (row) { return row.type === "footage"; });
+                if (footage.length) run("attr.set", { path: one(footage).path, attr: "has_audio", value: { type: "bool", value: !!dice(3) } });
+                break;
             // One of them is not there: part of it may be done.
             case 14: run("layer.delete", { layers: [layer.primPath, comp.primPath + "/layers/none"] }); break;
             case 15: run("prim.create", { path: comp.primPath + "/layers/raw" + n, prim_type: one(["Layer", "Folder"]), index: dice(3) }); break;
@@ -314,4 +384,33 @@ fn members_follow_undo_and_what_others_do() {
         }
         script.windows.dismiss(window.id);
     }
+}
+
+/// Two people can each put one of two comps into the other.
+#[test]
+fn comps_in_each_other_have_an_end() {
+    let _turn = COLLECTING.read().unwrap_or_else(|e| e.into_inner());
+    let script = Script::new();
+    let mut stage = Stage::new();
+    let run = |stage: &mut Stage, source| script.run(stage, json!({ "source": source }));
+    let made = "var P = app.project, a = P.items.addComp('a', 64, 64, 1, 2, 25), \
+                b = P.items.addComp('b', 64, 64, 1, 2, 25), s = [1, 0, 0]; a.layers.add(b); \
+                [a.primPath, b.layers.addSolid(s, 's', 64, 64, 1).primPath, b.layers.addNull().primPath]";
+    let made = run(&mut stage, made);
+    let path = |i: usize| PrimPath::new(made[i].as_str().unwrap()).unwrap();
+    let source = stage.prim(&path(1)).unwrap().value("source").cloned();
+    let solid = source.unwrap().as_prim_ref().unwrap().clone();
+    let set = |stage: &mut Stage, path: PrimPath, attr: &str, value| {
+        let (attr, value) = (attr.to_owned(), Some(value));
+        let op = Op::SetValue { path, attr, value };
+        let done = stage.transact(&script.author, "set", |tx| tx.apply(op));
+        done.unwrap();
+    };
+    set(&mut stage, path(2), "kind", Value::Enum("pre_comp".into()));
+    set(&mut stage, path(2), "source", Value::PrimRef(path(0)));
+    let look = "var P = app.project, out = []; for (var i = 1; i <= P.numItems; i++) { \
+                var c = P.item(i); if (c instanceof CompItem) out.push(c.hasAudio, c.usedIn.length); } out";
+    assert_eq!(run(&mut stage, look), json!([false, 1, false, 1]));
+    set(&mut stage, solid, "has_audio", Value::Bool(true));
+    assert_eq!(run(&mut stage, look), json!([true, 1, true, 1]));
 }
