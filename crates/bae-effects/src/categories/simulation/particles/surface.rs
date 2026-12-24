@@ -64,10 +64,11 @@ pub(super) fn frame(
     let size = glam::DVec2::from_array(scene.size.map(f64::from));
     let view = scene.p.p.scene;
     let comp = view.map_or(size, |s| glam::DVec2::from_array(s.size.map(f64::from)));
+    let through = |camera| projection::particle_world_scene_projection(camera, comp, origin, size);
     let projection = if kind == Kind::World {
         let (projection, focal) = match comp_view::camera(scene.p.p) {
             Some(camera) => (
-                projection::particle_world_scene_projection(camera, comp, origin, size),
+                through(camera),
                 match camera.projection {
                     Projection::Perspective => camera.zoom,
                     Projection::Orthographic { .. } => 0.,
@@ -80,6 +81,8 @@ pub(super) fn frame(
         };
         u.f32(236, focal as f32);
         Some(projection)
+    } else if matches!(kind, Kind::Cards | Kind::Shatter) {
+        comp_view::camera(scene.p.p).map(through)
     } else {
         view.and_then(|s| {
             let camera = s.camera?;
@@ -98,15 +101,22 @@ pub(super) fn frame(
     if let Some(view) = view
         && let Some(light) = view.layer_light
     {
-        let xy = view
-            .placement
-            .inverse()
-            .transform_point2(light.position().truncate());
+        // (From the layer's corner.)
+        let xy = match comp_view::first_light(scene.p.p) {
+            // For these the layer is in the comp's middle, as for the camera.
+            Some((at, _)) if matches!(kind, Kind::Cards | Kind::Shatter) => {
+                at.truncate() + size * 0.5
+            }
+            _ => {
+                let at = light.position().truncate();
+                view.placement.inverse().transform_point2(at) - origin
+            }
+        };
         u.f32s(
             176,
             &[
-                xy.x as f32 - scene.origin[0],
-                xy.y as f32 - scene.origin[1],
+                xy.x as f32,
+                xy.y as f32,
                 light.position().z as f32,
                 light.intensity * 0.01,
             ],
