@@ -626,12 +626,7 @@ impl Scan {
 /// which have the Opacity Map to draw. Not here: CC
 /// Light Burst 2.5, CC Plastic, CC Blobbylize, CC Glass and Keylight, whose
 /// plug-ins take 60 to 300 ms for a frame of 1080p.
-const PLUGIN_FIRST: &[&str] = &[
-    "CC Environment",
-    "CC PS Classic",
-    "CC PS LE Classic",
-    "CC Particle World",
-];
+const PLUGIN_FIRST: &[&str] = &["CC Environment", "CC Particle World"];
 
 /// Whether `effect` is one of the glows BAE draws itself, much faster: Plugin
 /// Everything's Deep Glow 2 and Deep Glow, in any version.
