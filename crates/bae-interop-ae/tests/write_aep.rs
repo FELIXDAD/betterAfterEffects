@@ -496,6 +496,45 @@ fn movie_uses_a_rational_duration_and_fixed_point_rate() {
     );
 }
 
+/// Footage with alpha is said to have it, as in AE's own projects: with the record of a
+/// file without, AE 26.2.1 shows it opaque. (BAE knows by `alpha_mode`, which only a file
+/// with alpha has.)
+#[test]
+fn footage_with_alpha_is_not_written_as_opaque() {
+    let record = |file: &str, alpha: Option<&str>| {
+        let mut doc = example();
+        let asset = &mut doc.prims[0].children[0];
+        asset.spec.attrs.remove("solid_color");
+        let mut attrs = vec![
+            ("kind", Value::Enum("footage".into())),
+            ("file:original", Value::String(format!("/tmp/{file}"))),
+        ];
+        attrs.extend(alpha.map(|a| ("alpha_mode", Value::Enum(a.into()))));
+        for (key, value) in attrs {
+            let spec = AttrSpec::with_value(value);
+            asset.spec.attrs.insert(key.into(), spec);
+        }
+        let bytes = aep::encode(&doc, &CONTROLS).unwrap();
+        let at = bytes.windows(4).position(|w| w == b"sspc").unwrap() + 8;
+        let back = aep::read_aep(&bytes, "p.aep").unwrap();
+        let attrs = &back.root("assets").unwrap().children[0].spec.attrs;
+        let read = attrs.get("alpha_mode").and_then(|a| a.value.clone());
+        let read = read.map(|v| v.as_str().unwrap().to_owned());
+        // How deep it is, and how its alpha is taken: 0 straight, 1 premultiplied, 2
+        // ignored, 3 there is none.
+        (bytes[at + 63], bytes[at + 73], read)
+    };
+    for file in ["a.png", "a.tif", "a.tga", "a.psd", "a.webp", "a.mov"] {
+        for (alpha, mode) in [("straight", 0), ("premultiplied", 1), ("ignore", 2)] {
+            let (depth, written, read) = record(file, Some(alpha));
+            assert_eq!((written, read.as_deref()), (mode, Some(alpha)), "{file}");
+            assert!(depth == 32 || depth == 64, "{file}: {depth}");
+        }
+        let (_, written, read) = record(file, None);
+        assert_eq!((written, read), (3, None), "{file}");
+    }
+}
+
 /// What [`rewrite`] does to a chunk: given its id (for a list, its type)
 /// and body, the new body, or `None` to leave the chunk out.
 type ChunkEdit = dyn Fn(&[u8; 4], &[u8]) -> Option<Vec<u8>>;
