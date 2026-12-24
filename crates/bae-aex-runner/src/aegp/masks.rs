@@ -114,14 +114,12 @@ unsafe extern "C" fn num_masks(layer: ae::AEGP_LayerH, count: *mut ae::A_long) -
 /// property tree (`None` until BAE has sent it: it comes with the frame drawn
 /// again).
 pub(super) fn of(frame: &mut crate::host::FrameCall, layer: u32) -> Option<usize> {
-    let tree = &frame.slot(layer)?.tree;
-    if tree.is_empty() {
+    let slot = frame.slot(layer)?;
+    if !slot.tree.is_sent() {
         frame.want_layers(bae_aex_host::ipc::LayerDetail::Trees);
         return None;
     }
-    let group = tree
-        .iter()
-        .find(|e| e.node.match_name == "ADBE Mask Parade");
+    let group = (slot.entries().iter()).find(|e| e.match_name == "ADBE Mask Parade");
     Some(group.map_or(0, |g| g.children.len()))
 }
 

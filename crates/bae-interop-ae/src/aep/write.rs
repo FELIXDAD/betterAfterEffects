@@ -26,8 +26,8 @@ mod text;
 use definitions::Definitions;
 
 pub use check::{NotWritable, Unwritable, unwritable};
-pub(super) use effects::new_state;
 pub use effects::{EffectDefs, missing_ae_params};
+pub(super) use effects::{new_state, on_own_layer, with_aes_kind};
 pub use leave_out::without_unwritable;
 pub(super) use text::fingerprint;
 type Result<T> = std::result::Result<T, Error>;
@@ -69,6 +69,13 @@ const OPTION_GROUPS: [&str; 6] = [
 /// can turn it off in AE, which draws no shape layer without it.
 pub(super) fn always_continuous(ldta: &[u8]) -> bool {
     matches!(ldta.get(131), Some(3 | 4 | 7))
+}
+
+/// Whether the record `ldta` is of a light as BAE wrote it until 0.2.2: not
+/// turned to its point of interest, as BAE draws it and every new light of AE's
+/// is. AE has every camera and light in 3D (byte 38, bit 2), which BAE left out.
+pub(super) fn light_not_aimed(ldta: &[u8]) -> bool {
+    ldta.get(131) == Some(&1) && ldta[38] & 0b0100_0101 == 0
 }
 
 /// The double at `ldta` byte 152 of every camera AE 26.2.1 writes, whatever
@@ -998,6 +1005,10 @@ impl<'a> Index<'a> {
             // Towards the camera; a camera or light: its point of interest.
             Some("towards_point_of_interest") => ld[38] |= if av { 32 } else { 64 },
             _ => {}
+        }
+        if !av {
+            // In 3D, as every camera and light of AE's.
+            ld[38] |= 4;
         }
         if av {
             ld[37] |= 1;

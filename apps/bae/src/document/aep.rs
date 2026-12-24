@@ -300,6 +300,16 @@ impl<F: Fn(&str) -> Option<bae_model::EffectDef>> aep::EffectDefs for AppEffects
         self.def(match_name)?;
         bae_aex::effect::dialog::new_state(match_name)
     }
+    fn as_ae_keeps(
+        &self,
+        match_name: &str,
+        effect: &bae_model::PrimSpec,
+    ) -> Vec<(u32, bae_model::Value)> {
+        bae_effects::as_ae_keeps(match_name, &|id| {
+            let a = effect.attrs.get(&bae_model::effect::param_attr(id))?;
+            a.value.clone().filter(|_| a.keyframes.is_empty())
+        })
+    }
 }
 
 /// Asks the plug-ins of the effects that have nothing of their plug-in's own
@@ -490,15 +500,24 @@ fn unwritable_text(what: &aep::Unwritable) -> String {
     use aep::Unwritable;
     match what {
         Unwritable::LayerKind(k) => tr("a layer of kind {kind}").replace("{kind}", k),
-        Unwritable::EffectData(e) => {
-            tr("the data of the effect “{effect}” (Mesh Warp, Cryptomatte or EXtractoR)")
-                .replace("{effect}", e)
-        }
-        Unwritable::EffectParameter(e) => {
-            tr("a parameter of the effect “{effect}”").replace("{effect}", e)
+        Unwritable::EffectParameter {
+            effect,
+            match_name,
+            id,
+            name,
+        } => {
+            let shown = bae_ui_motion::effects::param_label_of(match_name, *id);
+            let shown = shown.filter(|n| !n.trim().is_empty());
+            tr("“{parameter}” of the effect “{effect}”")
+                .replace("{effect}", effect)
+                .replace("{parameter}", shown.as_deref().unwrap_or(name))
         }
         Unwritable::UnknownEffect(e) => {
             tr("the effect “{effect}”, which BAE does not know yet").replace("{effect}", e)
+        }
+        Unwritable::UnknownLayout(e) => {
+            tr("the effect “{effect}” (After Effects keeps it in a form BAE cannot write yet)")
+                .replace("{effect}", e)
         }
         Unwritable::NoPlugIn(e) => {
             tr("the effect “{effect}” (its plug-in is not on this computer, so its parameters cannot be saved)")
@@ -546,8 +565,7 @@ mod tests {
 
     /// Each of AE's own effects BAE has can be written as AE's: BAE's
     /// definition has each parameter AE has, of a kind that carries AE's
-    /// (`aep::missing_ae_params`). OCIO CDL Transform's Direction is a popup
-    /// in AE and a number in BAE.
+    /// (`aep::missing_ae_params`).
     #[test]
     fn bae_defines_every_parameter_of_aes_own_effects() {
         let mut missing: Vec<(String, Vec<u32>)> = bae_effects::builtins()
@@ -562,10 +580,77 @@ mod tests {
             .filter(|(_, m)| !m.is_empty())
             .collect();
         missing.sort();
+        assert_eq!(missing, [], "{missing:?}");
+    }
+
+    /// Each effect BAE has can be saved in an AE project as it is when it is
+    /// added: every parameter at its default, as the exporter hands them over.
+    /// Not the six whose data nobody has seen AE write (AE 26.2.1 ends at BAE's
+    /// parameters in its place): they are named, and left out whole.
+    #[test]
+    fn every_effect_can_be_saved_as_ae_at_its_defaults() {
+        use bae_model::{AttrSpec, PrimSpec, PrimTree, PrimType, Value};
+        let node = |ty: Option<PrimType>, attrs: Vec<(String, Value)>, name: &str, children| {
+            let mut spec = ty.map_or_else(PrimSpec::default, PrimSpec::def);
+            for (k, v) in attrs {
+                spec.attrs.insert(k, AttrSpec::with_value(v));
+            }
+            PrimTree {
+                name: name.into(),
+                spec,
+                children,
+            }
+        };
+        let text = |s: &str| Value::String(s.into());
+        let defs = |m: &str| bae_effects::get(m).map(|b| b.registered_def());
+        let mut left_out = Vec::new();
+        for def in bae_effects::builtins().iter().map(|b| b.registered_def()) {
+            let mut attrs = vec![
+                ("match_name".to_owned(), text(&def.match_name)),
+                ("name".to_owned(), text(&def.name)),
+            ];
+            for p in &def.params {
+                // A checkbox and a menu travel as AE's numbers.
+                let v = match p.default.clone() {
+                    Some(Value::Bool(on)) => Value::Float(f64::from(u8::from(on))),
+                    Some(Value::Int(i)) => Value::Float(i as f64),
+                    Some(v) => v,
+                    None => continue,
+                };
+                attrs.push((bae_model::effect::param_attr(p.id), v));
+            }
+            let effect = node(Some(PrimType::EFFECT), attrs, "effect", vec![]);
+            let effects = node(None, vec![], "effects", vec![effect]);
+            let kind = vec![("kind".to_owned(), Value::Enum("shape".into()))];
+            let layer = node(Some(PrimType::LAYER), kind, "layer", vec![effects]);
+            let layers = node(None, vec![], "layers", vec![layer]);
+            let comp = node(Some(PrimType::COMP), vec![], "comp", vec![layers]);
+            let mut doc = Interchange::new(bae_interop_ae::format::Generator {
+                name: "test".into(),
+                version: "1".into(),
+            });
+            doc.prims = vec![node(None, vec![], "comps", vec![comp])];
+            let items = aep::unwritable(&doc, &defs);
+            if items.is_empty() {
+                // (AE 26.2.1 ends at an empty one: Colorama's Output Cycle.)
+                let bytes = aep::encode(&doc, &defs).unwrap();
+                let empty = bytes.windows(8).any(|w| w == b"aRbp\0\0\0\0");
+                assert!(!empty, "{}: data without any", def.match_name);
+            }
+            left_out.extend(items.iter().map(|i| i.to_string()));
+        }
+        left_out.sort();
         assert_eq!(
-            missing,
-            [("ADBE OCIO CDL Transform".to_owned(), vec![2])],
-            "{missing:?}"
+            left_out,
+            [
+                "Apply Color LUT",
+                "Apply Color LUT",
+                "Basic Text",
+                "Numbers",
+                "Object Matte",
+                "Path Text",
+            ]
+            .map(|e| format!("comp › layer: the effect {e}, which AE keeps its own way"))
         );
     }
 
@@ -596,7 +681,7 @@ mod tests {
         // A checkbox and a menu travel as AE's numbers.
         let number = |v: &Value| v.as_f64().or(v.as_bool().map(|b| f64::from(u8::from(b))));
         let defs = |m: &str| bae_effects::get(m).map(|b| b.registered_def());
-        let (mut lost, mut refused, mut values) = (Vec::new(), Vec::new(), 0);
+        let (mut lost, mut refused, mut values, mut on_layers) = (Vec::new(), Vec::new(), 0, 0);
         for def in bae_effects::builtins().iter().map(|b| b.registered_def()) {
             let mut set: Attrs = Vec::new();
             for p in &def.params {
@@ -651,12 +736,55 @@ mod tests {
                 version: "1".into(),
             });
             doc.prims = vec![node(None, vec![], "comps", vec![comp])];
-            let Ok(bytes) = aep::encode(&doc, &defs) else {
-                refused.push(def.match_name.clone());
+            // What the user is told of, and AE does not get.
+            for item in aep::unwritable(&doc, &defs) {
+                match item.what {
+                    aep::Unwritable::EffectParameter { match_name, id, .. } => {
+                        set.retain(|(k, _)| *k != param_attr(id));
+                        refused.push(format!("{match_name} {id}"));
+                    }
+                    _ => refused.push(def.match_name.clone()),
+                }
+            }
+            let rest = aep::without_unwritable(&doc, &defs);
+            let bytes = aep::encode(&rest, &defs).unwrap();
+            let back = aep::read_aep(&bytes, "test.aep").unwrap();
+            let Some(read) = effect(&back.prims) else {
+                assert_eq!(refused.last(), Some(&def.match_name));
                 continue;
             };
-            let back = aep::read_aep(&bytes, "test.aep").unwrap();
-            let read = effect(&back.prims).unwrap();
+            // A layer parameter nobody touched is said too: without it AE has none, and
+            // Displacement Map moves nothing.
+            let said = |name: &str| {
+                let find = |from: &[u8], id: &[u8]| from.windows(id.len()).position(|w| w == id);
+                let name = [name.as_bytes(), b"\0"].concat();
+                let mut rest = &bytes[..];
+                while let Some(at) = find(rest, &name) {
+                    // (Its name in 40 bytes, then its stream; in a definition a `pard`.)
+                    let stream = &rest[at + 40..];
+                    if stream.starts_with(b"LIST") {
+                        let id = find(stream, b"tdpi").map(|i| &stream[i + 8..i + 12]);
+                        return id.map(<[u8]>::to_vec);
+                    }
+                    rest = stream;
+                }
+                None
+            };
+            let ae = bae_model::effect::ae_name(&def.match_name);
+            let own = said(&format!("{ae}-0000"));
+            for p in def.params.iter().filter(|p| p.id < 1000) {
+                if p.kind == ParamKind::Layer {
+                    let starts_on = match p.flags.default_ref {
+                        bae_model::effect::OWN_LAYER => own.clone(),
+                        _ => Some(vec![0; 4]),
+                    };
+                    let name = (p.match_name.clone()).unwrap_or(format!("{ae}-{:04}", p.id));
+                    on_layers += 1;
+                    if said(&name) != starts_on || starts_on.is_none() {
+                        lost.push(format!("{name}: {:?}, not {starts_on:?}", said(&name)));
+                    }
+                }
+            }
             values += set.len();
             for (k, v) in &set {
                 let got = read.spec.attrs.get(k).and_then(|a| a.value.as_ref());
@@ -679,8 +807,32 @@ mod tests {
             }
         }
         assert!(lost.is_empty(), "{lost:#?}");
-        assert!(values > 2000, "{values}");
-        assert_eq!(refused, ["ADBE OCIO CDL Transform"]);
+        assert!(values > 2000 && on_layers > 60, "{values} {on_layers}");
+        refused.sort();
+        assert_eq!(
+            refused,
+            [
+                // Six AE does not open as BAE has them.
+                "ADBE Apply Color LUT",
+                "ADBE Apply Color LUT2",
+                "ADBE Basic Text2",
+                // The rest: menus of what is on this computer.
+                "ADBE Lumetri 130",
+                "ADBE Lumetri 25",
+                "ADBE Lumetri 5",
+                "ADBE Numbers2",
+                "ADBE OCIO Color Space Transform 1",
+                "ADBE OCIO Color Space Transform 2",
+                "ADBE OCIO Display Transform 1",
+                "ADBE OCIO Display Transform 2",
+                "ADBE OCIO Look Transform 1",
+                "ADBE OCIO Look Transform 3",
+                "ADBE Path Text",
+                "ADBE ProfileToProfile 1",
+                "ADBE ProfileToProfile 3",
+                "ADBE Samurai",
+            ]
+        );
     }
 
     /// The same content in many places is one line naming three of them; at

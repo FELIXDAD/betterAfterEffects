@@ -2,7 +2,7 @@
 //! lists it), for a user who saves it all the same.
 
 use super::definitions::Definitions;
-use super::effects::{self, EffectDefs, Problem};
+use super::effects::EffectDefs;
 use super::{check, essential, layer_styles, string};
 use crate::Interchange;
 use bae_model::PrimTree;
@@ -71,21 +71,11 @@ fn layer(t: &mut PrimTree, defs: &Definitions<'_>) {
 
 /// `t` without the parameters that cannot be written; whether the rest can.
 fn effect(t: &mut PrimTree, defs: &Definitions<'_>) -> bool {
-    let mn = string(t, "match_name").unwrap_or("").to_owned();
-    let whole = t.clone();
-    t.spec
-        .attrs
-        .retain(|k, a| check::parameter_problem(&whole, &mn, k, a).is_none());
-    loop {
-        let def = defs.of(t).def.map(std::borrow::Cow::into_owned);
-        let id = match effects::plan(t, &mn, def.as_ref()) {
-            Ok(_) => return true,
-            Err(Problem::NoDefinition) => return false,
-            Err(Problem::Parameter(id)) => id,
-        };
-        let set = t.spec.attrs.remove(&bae_model::effect::param_attr(id));
-        if set.is_none() {
-            return false;
-        }
+    let Ok(ids) = check::parameters_left_out(t, &defs.of(t)) else {
+        return false;
+    };
+    for id in ids {
+        t.spec.attrs.remove(&bae_model::effect::param_attr(id));
     }
+    true
 }

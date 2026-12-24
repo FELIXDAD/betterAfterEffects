@@ -539,6 +539,7 @@ mod tests {
             tree: None,
             text_outlines: Vec::new(),
             nested: None,
+            definitions: Vec::new(),
             keys: Some(KeySet {
                 id: 90_000 + u64::from(id),
                 streams: Some(keys.into()),

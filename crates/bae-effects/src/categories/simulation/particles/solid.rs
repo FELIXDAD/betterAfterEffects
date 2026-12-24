@@ -1,5 +1,6 @@
 //! What is drawn with a depth, so that one can cut into another: the balls of
-//! CC Ball Action and CC Star Burst, and the pieces of CC Pixel Polly.
+//! CC Ball Action and CC Star Burst, and the pieces of CC Pixel Polly. CC Hair's hairs
+//! only go over each other.
 use crate::EffectTarget;
 use crate::gpu;
 use bae_gpu::wgpu;
@@ -8,30 +9,33 @@ use std::sync::{Mutex, OnceLock};
 
 const LABEL: &str = "bae.effects.solid";
 /// Of the uniform struct each shader has.
-pub(super) const BYTES: u64 = 112;
+pub(super) const BYTES: u64 = 176;
 pub(super) const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// In how many parts a hair bends (`PARTS` there).
+const HAIR_PARTS: u32 = 12;
 
 #[derive(Clone, Copy)]
 pub(super) enum Shape {
     Ball,
     Star,
     Piece,
+    Hair,
 }
 
-/// First what is whole, then the rims that go over it.
-type Pipelines = [wgpu::RenderPipeline; 2];
+/// First what is whole, then the rims that go over it (all there is of a hair).
+type Pipelines = Vec<wgpu::RenderPipeline>;
 
 /// Their pipelines, and the depth of the last picture's size.
 #[derive(Default)]
 pub(super) struct Solids {
-    made: [OnceLock<Result<Pipelines, String>>; 3],
+    made: [OnceLock<Result<Pipelines, String>>; 4],
     depth: Mutex<Option<wgpu::Texture>>,
 }
 
 impl Solids {
     pub fn prewarm(&self, device: &wgpu::Device) -> Result<(), RenderError> {
-        for shape in [Shape::Ball, Shape::Star, Shape::Piece] {
+        for shape in [Shape::Ball, Shape::Star, Shape::Piece, Shape::Hair] {
             self.pipelines(device, shape)?;
         }
         Ok(())
@@ -43,8 +47,9 @@ impl Solids {
                 Shape::Ball => (bae_gpu::wgsl!("balls.wgsl"), "vertex"),
                 Shape::Star => (bae_gpu::wgsl!("balls.wgsl"), "star"),
                 Shape::Piece => (bae_gpu::wgsl!("pieces.wgsl"), "vertex"),
+                Shape::Hair => (bae_gpu::wgsl!("hair.wgsl"), "vertex"),
             };
-            pipelines(device, wgsl, vertex)
+            pipelines(device, wgsl, vertex, matches!(shape, Shape::Hair))
         });
         (made.as_ref()).map_err(|e| RenderError::Other(e.clone()))
     }
@@ -58,13 +63,13 @@ impl Solids {
     }
 
     /// `count` of them, of about `pixels` each of the picture drawn, with `uniforms`
-    /// and `picture` to read from.
+    /// and `pictures` to read from.
     pub fn draw(
         &self,
         target: &mut dyn EffectTarget,
         (shape, count, pixels): (Shape, u32, f64),
         uniforms: &[u8],
-        picture: &GpuImage,
+        pictures: [&GpuImage; 2],
         (roi, pixel_scale): (IRect, f64),
     ) -> Result<GpuImage, RenderError> {
         let rt = gpu::runtime(target.gpu());
@@ -72,8 +77,11 @@ impl Solids {
         let made = self.pipelines(&rt.device, shape)?;
         let [width, height] = roi.size().map(f64::from);
         // As the sprites: no submission takes a slow GPU so long that Windows resets it.
-        let at_once = 1. / (1. / 1_048_576. + pixels.min(width * height) / 600e6);
-        let at_once = at_once.ceil() as u32;
+        let (corners, most) = match shape {
+            Shape::Hair => (2 * (HAIR_PARTS + 1), 65_536.),
+            _ => (4, 1_048_576.),
+        };
+        let at_once = (1. / (1. / most + pixels.min(width * height) / 600e6)).ceil() as u32;
         let steps: Vec<_> = (0..made.len())
             .flat_map(|k| {
                 (0..count.max(1))
@@ -97,7 +105,11 @@ impl Solids {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&picture.view),
+                    resource: wgpu::BindingResource::TextureView(&pictures[0].view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&pictures[1].view),
                 },
             ],
         });
@@ -147,7 +159,7 @@ impl Solids {
             pass.set_bind_group(0, &group, &[offset]);
             for &(pipeline, from) in part {
                 pass.set_pipeline(&made[pipeline]);
-                pass.draw(0..4, from..from.saturating_add(at_once).min(count));
+                pass.draw(0..corners, from..from.saturating_add(at_once).min(count));
             }
             first = false;
         }
@@ -168,7 +180,12 @@ fn new_depth(device: &wgpu::Device, like: &wgpu::Texture) -> wgpu::Texture {
     })
 }
 
-fn pipelines(device: &wgpu::Device, wgsl: &str, vertex: &str) -> Result<Pipelines, String> {
+fn pipelines(
+    device: &wgpu::Device,
+    wgsl: &str,
+    vertex: &str,
+    only_rims: bool,
+) -> Result<Pipelines, String> {
     let invalid = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let failed = device.push_error_scope(wgpu::ErrorFilter::Internal);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -199,6 +216,16 @@ fn pipelines(device: &wgpu::Device, wgsl: &str, vertex: &str) -> Result<Pipeline
                 },
                 count: None,
             },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: both,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
         ],
     });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -208,7 +235,8 @@ fn pipelines(device: &wgpu::Device, wgsl: &str, vertex: &str) -> Result<Pipeline
     });
     let rim = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
     let passes = [("inside", None), ("rim", rim)];
-    let made = passes.map(|(entry, blend)| {
+    let made = passes.into_iter().skip(usize::from(only_rims));
+    let made = made.map(|(entry, blend)| {
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(LABEL),
             layout: Some(&layout),
@@ -245,6 +273,7 @@ fn pipelines(device: &wgpu::Device, wgsl: &str, vertex: &str) -> Result<Pipeline
             cache: None,
         })
     });
+    let made: Vec<_> = made.collect();
     let failed = pollster::block_on(failed.pop());
     match pollster::block_on(invalid.pop()).or(failed) {
         Some(e) => Err(format!("{LABEL}: {e}")),

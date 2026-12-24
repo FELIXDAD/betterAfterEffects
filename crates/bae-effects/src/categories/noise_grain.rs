@@ -14,6 +14,7 @@ pub(crate) fn register(registry: &mut Registry) {
             embedded!(
                 "noise-variants",
                 [
+                    "shaders/random.wgsl",
                     "shaders/noise_alpha.wgsl",
                     "shaders/hls.wgsl",
                     "shaders/noise_hls.wgsl",
