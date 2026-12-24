@@ -16,7 +16,7 @@ fn ae_names(tree: &bae_model::PrimTree, out: &mut Vec<String>) {
             .attrs
             .keys()
             .filter(|a| a.starts_with("ae:"))
-            .cloned(),
+            .map(|a| a.to_string()),
     );
     for c in &tree.children {
         ae_names(c, out);
