@@ -184,7 +184,11 @@ pub(super) fn load(path: &Path) -> Result<Model> {
     if span.0 < span.1 {
         (film.begins, film.ends) = span;
     }
-    let (parts, cuts, rounds) = film.cut(film.begins, !film.changes)?;
+    let Pieces {
+        parts,
+        cuts,
+        rounds,
+    } = film.cut(film.begins, !film.changes)?;
     // Colours are light (Houdini's `Cd`); Blender writes them as they look
     // (4.5, measured).
     let material = Material {
@@ -606,10 +610,10 @@ impl Film {
     /// The meshes at `time` cut into parts by their face sets, in the file's
     /// space, and what later frames of the same faces are made with.
     /// `all`: hidden ones too (they may show later).
-    fn cut(&self, time: f64, all: bool) -> Result<(Vec<Part>, Vec<Cut>, Vec<Option<Round>>)> {
+    fn cut(&self, time: f64, all: bool) -> Result<Pieces> {
         let names = self.names();
         let worlds = self.worlds(time)?;
-        let (mut parts, mut cuts, mut rounds) = (Vec::new(), Vec::new(), Vec::new());
+        let mut out = Pieces::default();
         for (m, mesh) in self.meshes.iter().enumerate() {
             let sample = self.nearest(&mesh.points, time);
             let points = self.triples(&mesh.points, sample)?;
@@ -747,13 +751,22 @@ impl Film {
                 if !shown && !all {
                     part.indices.clear();
                 }
-                parts.push(part);
-                cuts.push(cut);
+                out.parts.push(part);
+                out.cuts.push(cut);
             }
-            rounds.push(round);
+            out.rounds.push(round);
         }
-        Ok((parts, cuts, rounds))
+        Ok(out)
     }
+}
+
+/// The meshes at a moment, cut into parts.
+#[derive(Default)]
+struct Pieces {
+    parts: Vec<Part>,
+    cuts: Vec<Cut>,
+    /// One per mesh.
+    rounds: Vec<Option<Round>>,
 }
 
 /// A sample read from the file.
@@ -969,7 +982,7 @@ impl Film {
 
     fn show(&self, time: f64) -> Result<Showing> {
         if self.changes {
-            let (parts, ..) = self.cut(time, false)?;
+            let parts = self.cut(time, false)?.parts;
             let mut model = Model::still(parts, self.materials.clone(), LeftOut::default());
             model.normalize(glam::Mat4::IDENTITY);
             return Ok(Showing::Model(Arc::new(model)));

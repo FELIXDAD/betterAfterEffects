@@ -94,17 +94,14 @@ fn points_move_and_hide_and_have_normals() {
     let shown = frame(&model, 0.25);
     let (film, now) = (film(&model), &shown.parts[0]);
     assert!(!frame(&model, 0.8).parts[0].shown);
-    for v in now
-        .vertices(&film.cuts[0], film.rounds[0].as_ref())
-        .chunks_exact(10)
-    {
+    let vertices = now.vertices(&film.cuts[0], film.rounds[0].as_ref());
+    for v in vertices.as_chunks::<10>().0 {
         let (p, n) = (Vec3::new(v[0], v[1], v[2]), Vec3::new(v[3], v[4], v[5]));
         assert!((n.length() - 1.0).abs() < 1e-4);
         assert!(p.dot(n) > 0.0, "{p} {n}");
     }
-    let triangles = model.parts[0].indices.chunks_exact(3);
-    for t in triangles {
-        let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(model.parts[0].positions[t[k] as usize]));
+    for t in model.parts[0].indices.as_chunks::<3>().0 {
+        let [a, b, c] = t.map(|k| Vec3::from(model.parts[0].positions[k as usize]));
         assert!(
             (b - a).cross(c - a).dot(a + b + c) > 0.0,
             "its front outside"
@@ -274,7 +271,7 @@ fn a_frame_is_drawn_where_its_points_are() {
         let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
         for (part, cut) in now.parts.iter().zip(&film.cuts) {
             let round = film.rounds[cut.mesh].as_ref();
-            for v in part.vertices(cut, round).chunks_exact(10) {
+            for v in part.vertices(cut, round).as_chunks::<10>().0 {
                 let p = Vec3::new(v[0], v[1], v[2]).as_dvec3();
                 let p = matrix.transform_point3(p);
                 let p = comp
