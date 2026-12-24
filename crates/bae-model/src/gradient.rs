@@ -260,38 +260,76 @@ impl GradientColors {
     }
 
     /// From a layer style's gradient, without the stops that lie on the way
-    /// between their neighbours.
+    /// between their neighbours: a gap [`Self::to_style`] drew along the blend
+    /// curve has its midpoint again.
     pub fn from_style(list: &[f64]) -> Self {
-        fn needed<const N: usize>(stops: Vec<(f64, [f64; N])>) -> Vec<(f64, [f64; N])> {
-            let mut out: Vec<(f64, [f64; N])> = Vec::new();
-            for (i, s) in stops.iter().enumerate() {
-                if let (Some(a), Some(b)) = (out.last(), stops.get(i + 1))
-                    && b.0 > a.0
-                {
-                    let u = (s.0 - a.0) / (b.0 - a.0);
-                    if (0..N).all(|k| (mix(a.1[k], b.1[k], u) - s.1[k]).abs() < 1e-4) {
-                        continue;
-                    }
-                }
-                out.push(*s);
+        /// The midpoint between the first and the last of `run` when all the
+        /// others lie on the way from one to the other.
+        fn midpoint<const N: usize>(run: &[(f64, [f64; N])]) -> Option<f64> {
+            let [a, on_the_way @ .., b] = run else {
+                return None;
+            };
+            let gap = b.0 - a.0;
+            if gap <= 0.0 {
+                return None;
+            }
+            let fits = |mid: f64| {
+                on_the_way.iter().all(|s| {
+                    let u = blend((s.0 - a.0) / gap, mid);
+                    (0..N).all(|k| (mix(a.1[k], b.1[k], u) - s.1[k]).abs() < 1e-4)
+                })
+            };
+            if fits(0.5) {
+                return Some(0.5);
+            }
+            // On the curve, `to_style` leaves a stop at each quarter.
+            let at = |u: f64| (on_the_way.iter()).find(|s| ((s.0 - a.0) / gap - u).abs() < 1e-6);
+            let (_, half, _) = (at(0.25)?, at(0.5)?, at(0.75)?);
+            let far = |k: usize| (b.1[k] - a.1[k]).abs();
+            let k = (0..N).max_by(|x, y| far(*x).total_cmp(&far(*y)))?;
+            let gone = (half.1[k] - a.1[k]) / (b.1[k] - a.1[k]);
+            if !(1e-6..=1.0 - 1e-6).contains(&gone) {
+                return None;
+            }
+            // [`blend`] half way across the gap, solved for the midpoint.
+            let from = |rest: f64| (0.5f64.ln().powi(2) / rest.ln()).exp();
+            let mid = if gone > 0.5 {
+                1.0 - from(1.0 - gone)
+            } else {
+                from(gone)
+            };
+            fits(mid).then(|| mid.clamp(MIDPOINT_RANGE.0, MIDPOINT_RANGE.1))
+        }
+        fn needed<const N: usize>(stops: &[(f64, [f64; N])]) -> (Vec<(f64, [f64; N])>, Vec<f64>) {
+            let (mut out, mut mids, mut i) = (vec![stops[0]], Vec::new(), 0);
+            while i + 1 < stops.len() {
+                let (j, mid) = (i + 2..stops.len())
+                    .rev()
+                    .find_map(|j| Some((j, midpoint(&stops[i..=j])?)))
+                    .unwrap_or((i + 1, 0.5));
+                out.push(stops[j]);
+                mids.push(mid);
+                i = j;
             }
             if let [only] = out[..] {
                 out.push((1.0, only.1));
+                mids.push(0.5);
             }
-            out
+            (out, mids)
         }
         let mut stops = list.as_chunks::<5>().0.to_vec();
         if stops.is_empty() {
             return Self::default();
         }
         stops.sort_by(|a, b| a[0].total_cmp(&b[0]));
-        let colors = needed(stops.iter().map(|s| (s[0], [s[1], s[2], s[3]])).collect());
-        let alphas = needed(stops.iter().map(|s| (s[0], [s[4]])).collect());
+        let colors: Vec<_> = stops.iter().map(|s| (s[0], [s[1], s[2], s[3]])).collect();
+        let alphas: Vec<_> = stops.iter().map(|s| (s[0], [s[4]])).collect();
+        let ((colors, color_mids), (alphas, alpha_mids)) = (needed(&colors), needed(&alphas));
         GradientColors {
-            color_mids: vec![0.5; colors.len() - 1],
-            alpha_mids: vec![0.5; alphas.len() - 1],
             colors,
             alphas: alphas.into_iter().map(|(t, [a])| (t, a)).collect(),
+            color_mids,
+            alpha_mids,
         }
         .mirrored()
     }
@@ -379,6 +417,38 @@ mod tests {
         };
         let baked = GradientColors::from_style(&skewed.to_style());
         assert!((baked.color_at(0.25)[0] - 0.5).abs() < 1e-3);
+    }
+
+    /// Midpoints of both kinds come back from a style's list, whatever stops of
+    /// the other kind lie between; the list made of them again is the same. A stop
+    /// of the user's own on the way stays one.
+    #[test]
+    fn a_layer_style_keeps_its_midpoints() {
+        let g = GradientColors {
+            colors: vec![
+                (0.0, [1.0, 0.0, 0.2]),
+                (0.35, [0.0, 0.8, 0.2]),
+                (1.0, [0.1, 0.0, 1.0]),
+            ],
+            alphas: vec![(0.0, 0.2), (0.6, 1.0), (1.0, 0.0)],
+            color_mids: vec![0.3, 0.8],
+            alpha_mids: vec![0.5, 0.05],
+        };
+        let list = g.to_style();
+        let back = GradientColors::from_style(&list);
+        assert_eq!((back.colors.len(), back.alphas.len()), (3, 3), "{back:?}");
+        let mids = |g: &GradientColors| [g.color_mids.clone(), g.alpha_mids.clone()].concat();
+        for (a, b) in mids(&back).iter().zip(mids(&g)) {
+            assert!((a - b).abs() < 1e-6, "{back:?}");
+        }
+        let again = back.to_style();
+        assert_eq!(again.len(), list.len());
+        assert!(again.iter().zip(&list).all(|(a, b)| (a - b).abs() < 1e-6));
+
+        let own = [
+            0.0, 0.0, 0.0, 0.0, 1.0, 0.5, 0.2, 0.2, 0.2, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+        ];
+        assert_eq!(GradientColors::from_style(&own).colors.len(), 3);
     }
 
     #[test]
