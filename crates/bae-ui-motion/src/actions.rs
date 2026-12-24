@@ -3419,6 +3419,9 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
                 } else {
                     bae_effects::CurveSettings::from_acv(&bytes)
                 };
+                // PS Arbitrary Map has maps only.
+                let maps = inv.params["maps"].as_bool() == Some(true);
+                let settings = settings.map(|s| if maps { s.to_pencil() } else { s });
                 match settings {
                     Some(s) => cx.invoke_with(
                         "attr.set_at",

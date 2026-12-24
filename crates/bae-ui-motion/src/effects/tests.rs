@@ -1388,6 +1388,58 @@ fn browse_lumetri_look_commits_both_ae_selectors_and_owned_cube_in_one_edit() {
     );
 }
 
+/// PS Arbitrary Map's Options… takes Photoshop's curves too, as the maps it keeps.
+#[test]
+fn a_curve_file_becomes_the_maps_of_ps_arbitrary_map() {
+    use bae_ui::files::{FilePicker, OpenRequest, SharedFilePicker};
+    use std::path::PathBuf;
+    struct Picker(PathBuf);
+    impl FilePicker for Picker {
+        fn open(&self, _: &OpenRequest) -> Vec<PathBuf> {
+            vec![self.0.clone()]
+        }
+    }
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    fx.run(
+        "effect.apply",
+        json!({"match_name":"ADBE PS Arbitrary Map","layers":[layer]}),
+    );
+    let target = bae_motion::effect::effects_of(&fx.stage, &layer)
+        .pop()
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("darker.acv");
+    // Of all three colours: from white to half.
+    let curve = bae_effects::CurveSettings::from_value(Some(&Value::FloatList(vec![
+        0.0, 0.0, 0.0, 0.0, 1.0, 0.5,
+    ])));
+    std::fs::write(&file, curve.to_acv()).unwrap();
+    fx.resources.insert(SharedFilePicker::new(Picker(file)));
+    let attr = bae_model::effect::param_attr(3);
+    let mut requests = PanelRequests::default();
+    let id = PanelId::new("effects");
+    let mut cx = PanelContext::new(
+        &id,
+        "Effects",
+        &fx.stage,
+        &fx.author,
+        &fx.resources,
+        &mut requests,
+    );
+    let open = Invocation::with_params(
+        "motion.effect.curves_open",
+        json!({"path": target, "attr": attr, "time": 0, "maps": true}),
+    );
+    let session = crate::common::session(&fx.resources);
+    assert!(crate::actions::handle(&open, &mut cx, &session));
+    fx.exec_all(requests);
+    let value = fx.stage.prim(&target).unwrap().value(&attr).cloned();
+    let maps = bae_effects::CurveSettings::from_value(value.as_ref());
+    assert!(maps.is_pencil());
+    assert_eq!(maps.to_amp()[255], 128);
+}
+
 #[test]
 fn animation_presets_save_and_apply_effects_with_their_values() {
     let mut fx = Fx::new();

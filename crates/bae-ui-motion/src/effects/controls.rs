@@ -1402,7 +1402,7 @@ fn param_row(
                 let time = query::to_key_time(stage, effect, now);
                 cx.invoke_with(
                     "motion.effect.curves_open",
-                    json!({"path": effect, "attr": param_attr(param.id), "time": time}),
+                    json!({"path": effect, "attr": param_attr(param.id), "time": time, "maps": true}),
                 );
             }
             return;

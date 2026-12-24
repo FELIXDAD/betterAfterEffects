@@ -31,9 +31,9 @@ pub(crate) fn show(match_name: &str, attrs: &mut AttrMap) {
     if state.len() != TABLES * LEVELS || *state == unchanged() {
         return;
     }
-    let tables = state.chunks_exact(LEVELS).zip(0_u8..);
+    let tables = state.as_chunks::<LEVELS>().0.iter().zip(0..=u8::MAX);
     let points = tables.flat_map(|(table, number)| {
-        let values = table.iter().zip(0_u8..);
+        let values = table.iter().zip(0..=u8::MAX);
         values.flat_map(move |(&value, level)| {
             let share = |v: u8| f64::from(v) / 255.0;
             [FIRST + f64::from(number), share(level), share(value)]

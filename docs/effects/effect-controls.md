@@ -4,7 +4,7 @@
 
 ## 现状
 
-AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Numbers 等没有导出），BAE 没有的 7 个，有差异的 10 个。
+AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Numbers 等没有导出），BAE 没有的 6 个，有差异的 10 个。
 
 | 项 | 参数个数 | 效果个数 |
 |---|---:|---:|
@@ -106,7 +106,7 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 | Color Correction | OCIO Display Transform | `ADBE OCIO Display Transform` |  |  |  |  | 1 |  |  |  |  |  |
 | Color Correction | OCIO File Transform | `ADBE OCIO FILE Transform` |  |  |  |  |  |  |  |  |  |  |
 | Color Correction | OCIO Look Transform | `ADBE OCIO Look Transform` |  |  |  |  | 2 |  |  |  |  |  |
-| Color Correction | PS Arbitrary Map | `ADBE PS Arbitrary Map` | BAE 没有 | | | | | | | | | |
+| Color Correction | PS Arbitrary Map | `ADBE PS Arbitrary Map` |  |  |  |  |  |  |  |  |  |  |
 | Color Correction | Photo Filter | `ADBE PhotoFilterPS` |  |  |  |  |  |  |  |  |  |  |
 | Color Correction | Selective Color | `ADBE SelectiveColor` |  |  |  |  |  |  |  |  |  |  |
 | Color Correction | Shadow/Highlight | `ADBE ShadowHighlight` |  |  |  |  |  |  |  |  |  |  |

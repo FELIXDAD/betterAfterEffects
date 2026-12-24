@@ -171,6 +171,7 @@ static OPEN: &[(&str, &[u32])] = &[
     ("ADBE OFMotionBlur", &[]),
     ("ADBE Offset", &[]),
     ("ADBE Optics Compensation", &[]),
+    ("ADBE PS Arbitrary Map", &[1]),
     ("ADBE PS Median", &[]),
     ("ADBE PSL Bevel Emboss", &[2]),
     ("ADBE PSL Drop Shadow", &[2]),

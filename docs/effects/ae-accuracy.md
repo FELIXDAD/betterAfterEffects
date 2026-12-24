@@ -14,10 +14,10 @@
 
 | 状态 | 个数 |
 |---|---:|
-| 有对照，一致（最大差 ≤ 2） | 59 |
+| 有对照，一致（最大差 ≤ 2） | 60 |
 | 有对照，有偏差 | 53 |
 | 有实现，没对照过 | 179 |
-| BAE 没有 | 8 |
+| BAE 没有 | 7 |
 
 ## 修复顺序
 
@@ -72,7 +72,7 @@ Checkbox Control（960）和 Slider Control（342）只有参数，已一致。
 
 之后：IDentifier（AE 的选择记录要在界面里选一次才能知道格式）→ CycoreFX 其余效果 → 其余有偏差和没对照过的效果。
 
-BAE 没有的 8 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓；其余 5 个按常用程度依次补上：Camera-Shake Deblur、PS Arbitrary Map、Reshape、Smear、Inner/Outer Key。
+BAE 没有的 7 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓；其余 4 个按常用程度依次补上：Camera-Shake Deblur、Reshape、Smear、Inner/Outer Key。
 
 ## 清单
 
@@ -194,7 +194,7 @@ BAE 没有的 8 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | OCIO Display Transform | `ADBE OCIO Display Transform` | Rust | 在 BAE 里新加、没选过色彩空间时不改画面；从 .aep 打开时平均差 3.0（AE 默认存第 3 个色彩空间，但没有 OCIO 配置就不转换） |
 | OCIO File Transform | `ADBE OCIO FILE Transform` | Rust | 有实现，没对照 |
 | OCIO Look Transform | `ADBE OCIO Look Transform` | Rust | 没有 OCIO 配置、没选过色彩空间时和 AE 一样不改画面；其余没对照 |
-| PS Arbitrary Map | `ADBE PS Arbitrary Map` | — | 没有 |
+| PS Arbitrary Map | `ADBE PS Arbitrary Map` | Rust | 有对照 29 组（相位、五张映射表、是否带上 Alpha），每组 256 个色阶都比：8 位逐像素一致；16 位工程里 AE 降到 8 位时加了杂色，千分之四的像素差 1 到 3。素材里本来全透明的像素被 Alpha 的表变得看得见时，AE 有它的颜色，BAE 是黑的 |
 | Photo Filter | `ADBE PhotoFilterPS` | 声明式（逐像素） | 有对照 3 组，最大差 8 / 平均差 0.85（有偏差） |
 | Selective Color | `ADBE SelectiveColor` | 声明式（逐像素） | 有对照 22 组，最大差 2 / 平均差 0.45（一致） |
 | Shadow/Highlight | `ADBE ShadowHighlight` | Rust | 有对照 32 组：算法照 AE 量出来的，平均差多在 1–2，最大差 4–28；修剪开到 12% / 20% 时溢出的颜色差得多；瞬时平滑的走法和 AE 一样，但每一帧用自己的自动数量：AE 把别的帧都当成最大的 65，静止的画面一开平滑就变得最亮，这一点没有照做 |
