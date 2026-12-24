@@ -170,6 +170,9 @@ pub(crate) fn prewarm(rt: &Runtime, format: wgpu::TextureFormat) -> Result<(), R
     ] {
         blur::prewarm_between(rt, format, pixels, steps)?;
     }
+    if rt.metal {
+        super::rect_shadow::prewarm(rt, format)?;
+    }
     super::spread::prewarm(rt)
 }
 

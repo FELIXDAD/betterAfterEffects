@@ -3,6 +3,7 @@
 pub(crate) mod choker;
 pub(crate) mod definitions;
 mod pass;
+mod rect_shadow;
 mod spread;
 pub(crate) mod stylize;
 
@@ -475,6 +476,17 @@ impl Spatial {
             Kind::Shadow => {
                 // Whole pixels: the shadow's texels lie on the layer's.
                 let d = offset(p);
+                // (Not on Windows before it is measured there.)
+                if params.input_opaque && crate::gpu::runtime(target.gpu()).metal {
+                    let [r, g, b, _] = color(p, 1);
+                    let shadow = rect_shadow::Shadow {
+                        radius: shadow_radius(p),
+                        offset: d,
+                        color: [r, g, b, p.f(2) as f32 / 255.],
+                        only: p.b(6),
+                    };
+                    return rect_shadow::encode(target, &input, &shadow, out, how);
+                }
                 let region = translated(out, d.map(|x| -x));
                 let mut image = blur::plan_box(
                     input.rect,

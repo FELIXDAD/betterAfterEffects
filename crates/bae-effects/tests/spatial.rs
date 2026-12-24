@@ -213,6 +213,66 @@ fn a_shadow_ends_where_ae_s_does() {
     }
 }
 
+/// Not blurred, the shadow of an opaque picture is the blurred one's: whole, a
+/// part of it, and alone. It can change from one to the other between frames.
+#[test]
+fn shadow_of_an_opaque_picture_is_the_blurred_one() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::new(-9, 4, 131, 77);
+    let test = test_image(rect);
+    let input = Pixels::new(rect, |x, y| {
+        let [r, g, b, _] = test.get(x, y);
+        [r, g, b, 1.]
+    });
+    let fx = builtin("ADBE Drop Shadow");
+    // Whole numbers can end up on either side of a half. (And halves of floats
+    // do not hold them exactly.)
+    let level = 1.1 / 255.;
+    for (softness, distance, only, most) in [
+        (0., 7., false, 0.),
+        (3., 5., false, 1e-6),
+        (40., 12., false, 1e-6),
+        (40., 12., true, 1e-6),
+        (250., 60., false, 1e-4),
+        (3000., 100., true, 1e-4),
+    ] {
+        let inst = instance(
+            &fx.info.match_name,
+            vec![
+                (1, Value::Color([1., 0.5, 0.25, 1.])),
+                (2, Value::Float(200.)),
+                (3, Value::Float(120.)),
+                (4, Value::Float(distance)),
+                (5, Value::Float(softness)),
+                (6, Value::Bool(only)),
+            ],
+        );
+        for (format, float, most) in [(F32, true, most), (F16, false, level)] {
+            let render = |input_opaque: bool, part: Option<IRect>| {
+                let p = EffectParams {
+                    float,
+                    whole: !float,
+                    input_opaque,
+                    ..EffectParams::new(&inst)
+                };
+                let all = fx.effect().output_bounds(&p, rect);
+                let mut target = Standalone::new(gpu.clone(), format);
+                let image = input.upload(&gpu, format);
+                let out = fx.render(&mut target, &p, &image, part.unwrap_or(all));
+                target.finish().unwrap();
+                Pixels::download(&gpu, &out.unwrap())
+            };
+            let what = format!("softness {softness}, only: {only}, {format:?}");
+            let (got, blurred) = (render(true, None), render(false, None));
+            assert_eq!(got.rect, blurred.rect, "{what}");
+            assert_close(&got, &blurred, got.rect, most, &what);
+            let part = IRect::new(100, 20, 150, 90).intersect(&got.rect);
+            // (On Windows it is blurred, a part to the last bits.)
+            assert_close(&render(true, Some(part)), &got, part, most, &what);
+        }
+    }
+}
+
 #[test]
 fn mosaic_averages_premultiplied_rgba_and_posterize_preserves_alpha() {
     let Some(gpu) = context() else { return };
