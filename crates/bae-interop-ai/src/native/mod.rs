@@ -456,6 +456,14 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                 continue;
             }
             "U" | "*U" | "Q" => {
+                // (A compound shape can be of texts, too.)
+                if line == "*U"
+                    && open
+                        .last()
+                        .is_some_and(|n| n.children.iter().any(is_not_path))
+                {
+                    out.lack("a compound path of other things");
+                }
                 unnamed = close(&mut open);
                 unpainted = unnamed && line != "*U";
                 continue;
@@ -578,8 +586,8 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                     }
                     known
                 });
-                let compound = open.last_mut().filter(|n| n.kind == Kind::Compound);
-                let Some(top) = compound else {
+                // (Also in groups in it: letters made outlines are in one each.)
+                let Some(top) = open.iter_mut().find(|n| n.kind == Kind::Compound) else {
                     add(&mut open, Kind::Path);
                     let new = open.last_mut().and_then(|n| n.children.last_mut());
                     let new = new.expect("just added");
@@ -679,6 +687,8 @@ fn close(open: &mut Vec<Node>) -> bool {
     let mut node = open.pop().expect("two are open");
     if node.kind == Kind::Compound {
         node.kind = Kind::Path;
+        // (What is left of the groups in it.)
+        node.children.clear();
         // (Of a clipping path nothing is left.)
         if node.bounds.is_none() {
             return false;
@@ -686,6 +696,11 @@ fn close(open: &mut Vec<Node>) -> bool {
     }
     open.last_mut().expect("one is open").children.push(node);
     true
+}
+
+/// Whether there is something else than groups in `node`.
+fn is_not_path(node: &Node) -> bool {
+    node.kind != Kind::Group || node.children.iter().any(is_not_path)
 }
 
 fn bounds(points: &[[f64; 2]]) -> Option<Rect> {
