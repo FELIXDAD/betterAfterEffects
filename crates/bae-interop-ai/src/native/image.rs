@@ -40,7 +40,12 @@ pub(super) fn split(data: &[u8]) -> (String, Vec<&[u8]>) {
             let close = find(data, pixels.1, b"%%EndData")
                 .or_else(|| find(data, pixels.1, end))
                 .unwrap_or(data.len());
-            images.push(&data[pixels.0..close]);
+            // What is between them and the mark: the end of the line, and `%_`. (Opacities come
+            // after the colours whose length is known; tiny images have fewer than that.)
+            let read = &data[..close];
+            let read = read.strip_suffix(b"%_").unwrap_or(read);
+            let read = read.strip_suffix(b"\r").unwrap_or(read);
+            images.push(&data[pixels.0..read.len().max(pixels.0)]);
             upto = close;
         } else {
             // (A preview follows the header.)

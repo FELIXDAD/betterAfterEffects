@@ -1127,6 +1127,44 @@ fn round_gradients_have_highlights() {
     );
 }
 
+/// A pattern can have pictures. The colour that a graphic style has under it, on the same shape,
+/// is drawn with it: what blends in the pattern blends with that.
+#[test]
+fn patterns_have_pictures_and_a_ground() {
+    let piece = "%AI3_BeginPattern: (Photo)|(Photo) 0 0 20 20|%_u|%_%AI5_BeginRaster|%_() 1 XG|\
+        %_[ 5 0 0 5 0 20 ] 0 0 2 1 2 1 8 3 1 0|%_%%BeginData: 9|XI|000~~~|%_%%EndData|%_XH|\
+        %_%AI5_EndRaster|%_N|%_1 1 0 0 0 Xy|%_0 0 0 0 0 0 1 Xa|%_5 5 m|%_5 15 L|%_15 15 L|%_f|%_U|E|\
+        %AI3_EndPattern";
+    let pattern = "(Photo) 0 0 1 1 0 0 0 0 0 [1 0 0 1 0 0] p|0 1 0 0 0 Xy";
+    let pieces = |under: &str| {
+        let art = format!("u|{under}|{pattern}|{SQUARE}|f|U|9 () XW");
+        let mut copied = read_native(native(piece, &art).as_bytes()).unwrap();
+        let mut found = None;
+        copied.fill_patterns(&mut |alone, [w, h]| {
+            let items = &alone.doc.artboards[0].layers[0].items;
+            let [AiItem::Group(drawing)] = items.as_slice() else {
+                panic!("{items:?}")
+            };
+            found = Some(drawing.items.clone());
+            Some(vec![0; (w * h * 4) as usize])
+        });
+        found.unwrap()
+    };
+    let items = pieces("0 0 0 0 0 1 0 Xa|50 50 m|60 60 L|f");
+    let [AiItem::Path(_), AiItem::Image(photo)] = &items[..] else {
+        panic!("{items:?}")
+    };
+    assert_eq!(photo.pixels.as_ref().unwrap()[..4], [48, 48, 48, 255]);
+    let items = pieces(&format!("0 0 0 0 0 1 0 Xa|{SQUARE}|f"));
+    let [AiItem::Path(_), AiItem::Image(_), AiItem::Path(ground)] = &items[..] else {
+        panic!("{items:?}")
+    };
+    assert_eq!(ground.paints[0].brush, Brush::Solid([0.0, 1.0, 0.0, 1.0]));
+    // Another pattern under it is no colour.
+    let items = pieces(&format!("{pattern}|{SQUARE}|f"));
+    assert_eq!(items.len(), 2, "{items:?}");
+}
+
 /// A symbol can show another one, which the data may have after it; one that is not there, or
 /// shows itself, is what the PDF has.
 #[test]

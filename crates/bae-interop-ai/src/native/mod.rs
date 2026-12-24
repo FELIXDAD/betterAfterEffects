@@ -93,6 +93,7 @@ struct Node {
     /// The opacity mask on that, and its settings.
     mask: Option<(Box<Node>, MaskSettings)>,
     children: Vec<Node>,
+    layer: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -295,6 +296,7 @@ impl Default for Node {
             effects: Vec::new(),
             mask: None,
             children: Vec::new(),
+            layer: false,
         }
     }
 }
@@ -527,7 +529,10 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                     if open.len() == 1 && open[0].children.is_empty() {
                         setup.read_profile(&text);
                     }
-                    open.push(Node::default());
+                    open.push(Node {
+                        layer: true,
+                        ..Node::default()
+                    });
                 }
                 // What a symbol looks like, in the same operators.
                 "AI14_BeginSymbol" if open.len() == 1 => {
@@ -554,9 +559,13 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                     while open.len() > 1 {
                         close(&mut open);
                     }
-                    if let (Some((name, area, before)), Some(drawing)) =
+                    if let (Some((name, area, before)), Some(mut drawing)) =
                         (reading.take(), open[0].children.pop())
                     {
+                        // (It is drawn before the others are there.)
+                        drawing.images(&mut |at: usize, image: &mut AiImage| {
+                            image.pixels = Some(Arc::new(image::decoded(&raw[at], &setup)));
+                        });
                         match std::mem::replace(&mut out.lacks, before) {
                             None => {
                                 let read = Pattern {
@@ -597,8 +606,6 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                     let end = format!("%AI5_End{kind}");
                     let header = lines.by_ref().map(bare).take_while(|l| *l != end);
                     let image = match kind {
-                        // (In a pattern's drawing, which is in comments: not read.)
-                        _ if reading.is_some() => None,
                         "Raster" => {
                             let pixels = number.parse().ok().and_then(|n: usize| pixels.get(n));
                             let pixels = pixels.copied().unwrap_or_default();
@@ -1315,7 +1322,7 @@ fn seen_through(node: &Node, mut items: Vec<AiItem>) -> Vec<AiItem> {
 
 /// What is in `node`, topmost first.
 fn items(node: &Node) -> Vec<AiItem> {
-    let plain = |n: &Node| match n.kind {
+    let plain = |n: &Node, below: Option<&Node>| match n.kind {
         Kind::Group | Kind::Clip => {
             let mut group = AiGroup::new(n.name.clone());
             group.opacity = n.opacity;
@@ -1348,22 +1355,31 @@ fn items(node: &Node) -> Vec<AiItem> {
             path.name.clone_from(&n.name);
             Some(match &n.tilings {
                 [None, None] => AiItem::Path(path),
-                _ => pattern::filled(path, &n.tilings),
+                _ => {
+                    let ground = below.and_then(|b| ground(b, &path));
+                    pattern::filled(path, &n.tilings, ground)
+                }
             })
         }
     };
     // With effects or a mask: a group of it alone that has them.
-    let item = |n: &Node| {
+    let item = |(i, n): (usize, &Node)| {
+        // (What lies in a layer is an object of its own.)
+        let below = i.checked_sub(1).filter(|_| !node.layer);
+        let below = below.map(|i| &node.children[i]);
         if n.effects.is_empty() && n.mask.is_none() {
-            return plain(n).map(unwrapped);
+            return plain(n, below).map(unwrapped);
         }
-        let inside = plain(&Node {
-            opacity: 1.0,
-            blend: BlendMode::Normal,
-            effects: Vec::new(),
-            mask: None,
-            ..n.clone()
-        })?;
+        let inside = plain(
+            &Node {
+                opacity: 1.0,
+                blend: BlendMode::Normal,
+                effects: Vec::new(),
+                mask: None,
+                ..n.clone()
+            },
+            below,
+        )?;
         let mut group = AiGroup::new(n.name.clone());
         (group.opacity, group.blend) = (n.opacity, n.blend);
         group.hidden = n.hidden;
@@ -1375,14 +1391,38 @@ fn items(node: &Node) -> Vec<AiItem> {
                 items: items(drawn),
             };
             if !set.clipping && !drawn.is_one_image() {
+                let all = extent(&AiItem::Group(group.clone()), true);
                 mask.items
-                    .extend(extent(&AiItem::Group(group.clone()), true).map(light));
+                    .extend(all.map(|area| AiItem::Path(sheet(area, [1.0; 4]))));
             }
             group.mask = Some(Box::new(mask));
         }
         Some(AiItem::Group(group))
     };
-    node.children.iter().rev().filter_map(item).collect()
+    let all = node.children.iter().enumerate();
+    all.rev().filter_map(item).collect()
+}
+
+/// The colour under the pattern `path`, where `below` is that shape filled with one: graphic
+/// styles have such a pair. What blends in the pattern blends with that.
+fn ground(below: &Node, path: &AiPath) -> Option<[f32; 4]> {
+    let plain = |p: &AiPath| p.opacity == 1.0 && p.blend == BlendMode::Normal && !p.hidden;
+    let other = below.path.as_ref().filter(|p| plain(p) && plain(path))?;
+    let whole = below.effects.is_empty() && below.mask.is_none() && below.kind == Kind::Path;
+    // (Another pattern is no colour.)
+    let whole = whole && below.tilings.iter().all(Option::is_none);
+    match other.paints.as_slice() {
+        [
+            Paint {
+                kind: PaintKind::Fill(_),
+                brush: Brush::Solid(color),
+                opacity: 1.0,
+                blend: BlendMode::Normal,
+                ..
+            },
+        ] if whole && color[3] == 1.0 && other.subpaths == path.subpaths => Some(*color),
+        _ => None,
+    }
 }
 
 /// `item` without the groups in it that are around one thing only and do nothing to it: around
@@ -1419,18 +1459,18 @@ fn unwrapped(item: AiItem) -> AiItem {
     }
 }
 
-/// All of `area` in white.
-fn light(area: Rect) -> AiItem {
+/// All of `area`, and a little around it, in `color`.
+fn sheet(area: Rect, color: [f32; 4]) -> AiPath {
     let outline = bae_vector::path::from_bez_path(&area.inflate(1.0, 1.0).to_path(0.1));
     let mut path = AiPath::new(outline);
     path.paints.push(Paint {
         kind: PaintKind::Fill(FillRule::NonZero),
-        brush: Brush::Solid([1.0; 4]),
+        brush: Brush::Solid(color),
         opacity: 1.0,
         blend: BlendMode::Normal,
         composite: Composite::Below,
     });
-    AiItem::Path(path)
+    path
 }
 
 /// A line of an object that is in comments, or one that is not.

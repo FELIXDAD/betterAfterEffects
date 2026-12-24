@@ -149,8 +149,11 @@ fn blending_inside_patterns() {
     let ground =
         "%_0 1 0 1 1 1 1 Xa|%_0 1 0 0 0 Xy|%_0 0 m|%_0 20 L|%_20 20 L|%_20 0 L|%_0 0 L|%_f|";
     assert_eq!(art(ground, &below), []);
-    // A colour under it in the same object, as graphic styles have.
-    assert_eq!(art("", &format!("u|{below}")), told);
+    // A colour under it in the same object, as graphic styles have, becomes a part of it; not
+    // another shape.
+    assert_eq!(art("", &format!("u|{below}")), []);
+    let other = below.replace("100 100 L", "100 90 L");
+    assert_eq!(art("", &format!("u|{other}")), told);
 }
 
 fn ascii85(data: &[u8]) -> String {
