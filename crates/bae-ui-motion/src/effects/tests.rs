@@ -2283,40 +2283,44 @@ fn eight_bpc_effects_are_marked_in_deeper_projects() {
     assert!(!below_project_depth(&fx.stage, "ADBE Lens Flare"));
 }
 
-/// Echo with more echoes than GPU memory has room for says so by its name,
-/// until its settings ask for no more than it had.
+/// Time Displacement with more frames than GPU memory has room for says so by its
+/// name, until its settings ask for no more than it had. (Echo draws in parts: it
+/// never makes do with fewer.)
 #[test]
 fn an_effect_short_of_memory_is_marked() {
     let mut fx = Fx::new();
     let layer = fx.comp_with_layer();
-    let echo = fx.apply(&layer, "ADBE Echo");
-    let count = bae_model::effect::param_attr(2);
+    let effect = fx.apply(&layer, "ADBE Time Displacement");
+    let param = bae_model::effect::param_attr;
+    // A second either way, at so many frames each that it is `n` in all.
     let mut set = |n: i64| {
-        fx.run(
-            "attr.set",
-            json!({"path": echo, "attr": count, "value": {"type": "int", "value": n}}),
-        );
-        let def = global().unwrap().def("ADBE Echo").unwrap();
+        for (id, value) in [(2, 1.0), (3, (n - 2) as f64 / 2.0)] {
+            fx.run(
+                "attr.set",
+                json!({"path": effect, "attr": param(id), "value": {"type": "float", "value": value}}),
+            );
+        }
+        let def = global().unwrap().def("ADBE Time Displacement").unwrap();
         let session = fx.resources.get::<SharedSession>().unwrap().clone();
         let mut eval = Default::default();
         controls::short_of_memory(
             &session,
             &mut eval,
             &fx.stage,
-            &echo,
+            &effect,
             &def,
             bae_model::Time::ZERO,
         )
     };
     assert_eq!(set(60), None);
     let instance = bae_render::RenderEffect {
-        path: echo.clone(),
-        effect: "ADBE Echo".into(),
+        path: effect.clone(),
+        effect: "ADBE Time Displacement".into(),
         enabled: true,
         params: Vec::new(),
     };
     let p = bae_render::EffectParams::new(&instance);
-    bae_render::effect::effect_short(&p, "Echo", 40, 60);
+    bae_render::effect::effect_short(&p, "Time Displacement", 40, 60);
     assert!(set(60).unwrap().contains("40"));
     assert_eq!(set(40), None);
 }

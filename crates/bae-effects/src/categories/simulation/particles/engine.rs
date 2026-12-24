@@ -7,10 +7,11 @@ const SPRITE_BYTES: u64 = 64;
 const LABEL: &str = "bae.effects.particles";
 
 pub(crate) struct Engine {
-    advance: [wgpu::ComputePipeline; 8],
+    advance: [wgpu::ComputePipeline; 7],
     draw: [wgpu::RenderPipeline; 5],
     scratch: wgpu::Buffer,
     unused_intervals: wgpu::Buffer,
+    pub(super) solids: super::solid::Solids,
 }
 
 fn buffer_entry(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
@@ -79,7 +80,7 @@ fn layout(
 }
 
 impl Engine {
-    fn get(rt: &gpu::Runtime) -> Result<&Self, RenderError> {
+    pub(super) fn get(rt: &gpu::Runtime) -> Result<&Self, RenderError> {
         // Interactive frames may arrive before the registered warm-up has run.
         let result = if bae_render::is_interactive_thread() {
             rt.particles
@@ -151,7 +152,6 @@ impl Engine {
             "advance_weather",
             "advance_drizzle",
             "advance_tiles",
-            "advance_ball",
             "advance_hair",
             "advance_mercury",
             "advance_playground",
@@ -253,6 +253,7 @@ impl Engine {
                 usage: wgpu::BufferUsages::STORAGE,
                 mapped_at_creation: false,
             }),
+            solids: Default::default(),
             scratch: storage(
                 device,
                 (device.limits().max_storage_buffer_binding_size / SPRITE_BYTES)
@@ -284,7 +285,8 @@ fn dispatch(
 }
 
 pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
-    Engine::get(rt)?;
+    Engine::get(rt)?.solids.prewarm(&rt.device)?;
+    super::balls::cells(rt)?;
     surface::composite_kernel(rt, format)?;
     super::scatter::prewarm(rt, format)?;
     super::water::prewarm(rt, format)?;
@@ -314,10 +316,9 @@ pub(super) fn render(
         Kind::World | Kind::Systems | Kind::Classic | Kind::ClassicLe => 0,
         Kind::Rain | Kind::Snow | Kind::Bubbles => 1,
         Kind::Drizzle | Kind::Foam => 2,
-        Kind::Ball => 4,
-        Kind::Hair => 5,
-        Kind::Mercury => 6,
-        Kind::Playground => 7,
+        Kind::Hair => 4,
+        Kind::Mercury => 5,
+        Kind::Playground => 6,
         _ => 3,
     };
     let mut batches = super::emission::batches(kind, scene);
@@ -374,7 +375,7 @@ pub(super) fn render(
     let at_once = scene.sprites_at_once(kind, roi);
     // Sprites that only depend on their number: a page of them can start
     // anywhere. Births at a rate are the same to the bit in whole pages only.
-    let max = if matches!(kind, Kind::Hair | Kind::Ball) {
+    let max = if kind == Kind::Hair {
         room.min(at_once)
     } else {
         room

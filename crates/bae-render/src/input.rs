@@ -601,7 +601,7 @@ impl RenderLayer {
         h.finish()
     }
 
-    fn hash_content(&self, h: &mut impl Hasher, effects: Option<&crate::EffectLibrary>) {
+    pub(crate) fn hash_content(&self, h: &mut impl Hasher, effects: Option<&crate::EffectLibrary>) {
         self.in_point.hash(h);
         self.content.hash_into(h, effects);
         self.masks.len().hash(h);

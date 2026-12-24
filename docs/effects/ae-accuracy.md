@@ -382,18 +382,18 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 
 | 效果 | matchName | BAE 实现 | 状态 |
 |---|---|---|---|
-| CC Ball Action | `CC Ball Action` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 104.93，94.7% 的像素差超过 16 级；插件平均差 0.93，0.0%。1080p 每帧：插件约 199 毫秒，Rust 2 毫秒 |
+| CC Ball Action | `CC Ball Action` | Rust | 90 组参数（5 种图层比例）和 AE 的插件比：32 位平均差 1.6 级以内，多数 0.5 级上下，8 位 2.6 级以内；差在球和球相切的那一条线上。Scatter 和按随机数扭转时，每个球的位置和 AE 不同，散开的范围一样。每帧 4K 7.4 毫秒（插件 114），1080p 2.4 毫秒（插件 67）（M6）。以前平均差 104.93 级 |
 | CC Bubbles | `CC Bubbles` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 166.27，99.6% 的像素差超过 16 级；插件平均差 0.27，0.0%。1080p 每帧：插件约 176 毫秒，Rust 9 毫秒 |
 | CC Drizzle | `CC Drizzle` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 46.03，72.9% 的像素差超过 16 级；插件平均差 1.14，0.4%。1080p 每帧：插件约 135 毫秒，Rust 3 毫秒 |
 | CC Hair | `CC Hair` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 114.17，99.5% 的像素差超过 16 级；插件平均差 1.7，0.5%。1080p 每帧：插件约 102 毫秒，Rust 42 毫秒 |
 | CC Mr. Mercury | `CC Mr. Mercury` | Rust | 随机数和 AE 不同，每滴的位置不一样；大小、数量、速度、重力、阻力、怎么连成一片、折射和光照都按 AE 的插件量出来，12 种动画逐个对过图。盖住的面积：默认参数 AE 21.9%，我们 20.6%；另外 6 组相差 0.1 到 3 个百分点。第 2 秒时每帧 4K 12 毫秒（插件 1400）（M6）。生产点移动时的 Jet 没有对过 |
 | CC Particle Systems II | `CC Particle Systems II` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 131.81，92.6% 的像素差超过 16 级；插件平均差 0.04，0.0%。1080p 每帧：插件约 113 毫秒，Rust 3 毫秒 |
 | CC Particle World | `CC Particle World` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 50.06，31.7% 的像素差超过 16 级；插件平均差 0.03，0.0%。1080p 每帧：插件约 103 毫秒，Rust 3 毫秒 |
-| CC Pixel Polly | `CC Pixel Polly` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 48.16，27.2% 的像素差超过 16 级；插件平均差 0.09，0.1%。1080p 每帧：插件约 216 毫秒，Rust 2 毫秒 |
+| CC Pixel Polly | `CC Pixel Polly` | Rust | 碎片的格子、重力、爆开的速度、旋转快慢、明暗和取色都按 AE 的插件量出来，11 种设置对过图；随机数和 AE 不同，每一片飞的方向、转法不一样。没有随机的部分（只有重力）和插件平均差 0.05 到 0.4 级。爆开时每帧 4K 3.8 毫秒（插件 243），1080p 1.5 毫秒（插件 63）（M6）。以前碎片只有一半大，重力只有四分之一，平均差 48.16 级 |
 | CC Rainfall | `CSRainfall` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 5.45，8.1% 的像素差超过 16 级；插件平均差 0.99，0.0%。1080p 每帧：插件约 7 毫秒，Rust 2 毫秒 |
 | CC Scatterize | `CC Scatterize` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 115.61，92.8% 的像素差超过 16 级；插件平均差 0.85，0.0%。1080p 每帧：插件约 4 毫秒，Rust 2 毫秒 |
 | CC Snowfall | `CSSnowfall` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 17.89，28.0% 的像素差超过 16 级；插件平均差 0.89，0.0%。1080p 每帧：插件约 6 毫秒，Rust 2 毫秒 |
-| CC Star Burst | `CC Star Burst` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 86.32，67.1% 的像素差超过 16 级；插件平均差 0.12，0.0%。1080p 每帧：插件约 157 毫秒，Rust 2 毫秒 |
+| CC Star Burst | `CC Star Burst` | Rust | 球的大小、远近、速度、循环、淡入淡出、明暗都按 AE 的插件量出来；Scatter 是 0 时和插件平均差 0.4 级以内。有 Scatter 时每个球的位置和 AE 不同，散开的范围和盖住的面积一样。每帧 4K 1.2 毫秒（插件 19 到 27）（M6）。以前平均差 86.32 级 |
 | Card Dance | `APC CardDanceCam` | Rust | 有实现，没对照 |
 | Caustics | `APC Caustics` | Rust | 有实现，没对照 |
 | Foam | `APC Foam` | Rust | 有实现，没对照 |
@@ -670,6 +670,21 @@ AE 26.2.1 量出来的（16 位 coords 输入，四边形一个梯形、一个�
   - 每秒 100 × Birth Rate 滴。D 是图层对角线：生产点附近半径 Radius% × D / 2 的圆盘里均匀出生；速度在半径 0.2 × D × Velocity 的圆盘里均匀；重力每秒 0.296 × D；阻力系数 6.1 × Resistance。
   - 一滴的影响是 (1 − (距离 / B)²)³，B = 0.1 × D × 大小 × (0.5 到 1)，沿运动方向拉长；加起来超过 0.2 的地方是水银。
   - 法线 (4.17 × 影响的斜率 /（影响 − 0.2）, 1) 归一，折射最多移动图层宽的八分之一，取样和 CC Glass Wipe 一样。
+- **CC Ball Action**
+  - Grid Spacing 取整后记作 g，球心隔 2(g + 1) 个像素，第一个在第 g + 1 个。半径 = 0.02 × Ball Size% ×（g + 1）。取色：Crisp 是球心那个像素，Medium、Smooth 是球心周围边长 g + 2、2g + 3 的平均；取色的范围里有一点透明就没有这个球。
+  - 屏幕上半径 R、离球心 d：明暗乘 1 − 0.5 × Shading% × (d / R)²；深度是抛物面 R(1 − (d / R)²)，不是球面；边缘 (R² − d²) /（R² − (R − √2)²），约 1.4 个像素宽。
+  - 摄像机离图层 1.2071 × 图层宽。先位移、散开，再绕图层中心转：X、Y、Z 依次；第 8、9 种轴的 Z 转 15 倍。转角 = Rotation + Twist Angle ×（1 − 属性值）。
+  - Displace 的单位是图层宽的 1/640。R、G、B 按 1 − 2c 前后移动（8 位时中点是 128），Brightness、Saturation 是两倍，RGB 同时移 x、y、z。Spherize 按经纬度贴到半径为半个图层高的球上，Displace 是混合的百分比。
+  - Scatter 每个方向是两个随机数的差 × 2 × Scatter（也按图层宽的 1/640）。
+- **CC Star Burst**
+  - Grid Spacing 取整后记作 g，球心隔 2g 个像素，第一个在第 g 个；颜色和不透明度是那个像素的。半径 = g × Size%，明暗和 CC Ball Action 一样，边缘 1 个像素宽。
+  - 离摄像机多远（摄像机到图层的距离是 1）：1/3 + 2 × frac(1/3 − Phase/360 − Speed × 秒/2 + 散开的一半)，所以两秒一循环，从 7/3 走到 1/3；两头各在 0.13 的距离里淡出。
+  - Scatter 每个方向是两个随机数的差 × Scatter% × 2 × 图层宽。
+- **CC Pixel Polly**
+  - Grid Spacing 取整后记作 g。方块边长 2g，第一块的中心在图层左上角；三角形高 2g、底 2g，隔 g 一个，一正一反。Object 的第三项是分隔线，什么都不画。
+  - 时间从 Start Time 算起，到那之前是原图。落下 0.5 × 图层对角线 × Gravity × |Gravity| × 秒²；飞出 0.25 × 对角线 × Force% × 秒，方向从 Force Center 向外，前后方向加一个 ±图层宽/4 的随机数。
+  - Direction Randomness 把方向混到 ±图层宽/4 的随机方向；Speed Randomness 为 s 时速度在 min(1, 2 − 2s) 到 1 + 2.1s 倍之间。
+  - 三个方向各转两个随机数的差 × Spinning × 秒。越斜越亮（混到白）或越暗（混到黑），最多 0.37。
 - **CC Glass Wipe**
   - 边框是硬边做两遍方框模糊，半径是柔和度和它的四分之三；图层边缘的像素一直延伸到外面。
   - 斜面的法线 n = (14.25 × 斜率, 1) 归一。取源上一块矩形的平均：从位移 n × 置换量处开始，长是位移的一半。

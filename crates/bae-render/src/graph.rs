@@ -128,6 +128,9 @@ pub struct RenderGraph {
     /// ([`CompFrames::shown_soon`]): decoded, and not drawn unless another
     /// node reads them.
     pub ready: Vec<NodeId>,
+    /// What the effect nodes would cover that are cut to what shows of them: their pictures
+    /// are parts of the same ones.
+    pub(crate) uncut: FxHashMap<NodeId, IRect>,
 }
 
 impl RenderGraph {
@@ -678,7 +681,8 @@ pub struct EffectNode {
     pub effect: Arc<dyn Effect>,
     /// Evaluated parameters.
     pub instance: RenderEffect,
-    /// Hash of all that shapes its pixels but the images it reads.
+    /// Hash of all that shapes its pixels but the images it reads and which part of its
+    /// picture they are.
     pub(crate) settings: u64,
     /// Composition scene when requested.
     pub scene: Option<Box<crate::effect::EffectScene>>,
@@ -1224,6 +1228,13 @@ pub trait SourceResolver {
     /// when its provider draws it as one.
     fn planes(&mut self, _content: &CustomContent) -> Option<Arc<[crate::source::ContentPlane]>> {
         None
+    }
+
+    /// Whether the picture of `layer`, made of `content` and seen through `shown`, was the
+    /// same in the frame before, and what shows of it moves: drawn whole, it is kept from
+    /// then on. A matter of speed alone.
+    fn is_still(&mut self, _layer: &PrimPath, _content: u64, _shown: IRect) -> bool {
+        false
     }
 }
 
@@ -2025,6 +2036,8 @@ struct Builder<'a, 'f> {
     soon: Option<Option<ShownSoon>>,
     /// [`RenderGraph::ready`].
     ready: Vec<NodeId>,
+    /// [`RenderGraph::uncut`].
+    uncut: FxHashMap<NodeId, IRect>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -2115,6 +2128,7 @@ impl<'a, 'f> Builder<'a, 'f> {
             ahead: None,
             soon: None,
             ready: Vec::new(),
+            uncut: FxHashMap::default(),
         }
     }
 
@@ -2130,6 +2144,7 @@ impl<'a, 'f> Builder<'a, 'f> {
             incomplete: self.incomplete,
             owners: self.owners,
             ready: self.ready,
+            uncut: self.uncut,
         }
     }
 }
@@ -4014,11 +4029,18 @@ impl Builder<'_, '_> {
             roi = effect.required_input(&params, roi, bounds_chain[i]);
             rois[i] = roi;
         }
+        let whole = rois.clone();
         // (Where all of it is drawn after all, all of it has to be there.)
         if shown != bounds
             && !self.sizes_picture
             && let Placement::Affine(t) = &placement
             && let Some(by) = whole_texels(t, scale)
+            && !self.is_still(layer, &effects, &frame, scale, shown, |h, effects| {
+                layer.hash_content(h, Some(effects));
+                // (On a surface as large as the comp it is drawn where it lies.)
+                let placed = on_the_comp.then(|| layer.transform.to_cols_array());
+                placed.map(|t| t.map(f64::to_bits)).hash(h);
+            })
         {
             // The effects draw no more than shows. What they are given stays the same.
             let [x, y] = by;
@@ -4181,7 +4203,7 @@ impl Builder<'_, '_> {
                 depth,
             );
             input = OpInput::Image(match node {
-                Ok(node) => node,
+                Ok(node) => self.cut_from(node, whole[i + 1]),
                 Err(e) => {
                     self.resolving.pop();
                     return Err(e);
@@ -4704,6 +4726,38 @@ impl Builder<'_, '_> {
         }
     }
 
+    /// Whether the picture `layer` has after `effects`, which is made of `content`, stays
+    /// the same while what shows of it moves ([`SourceResolver::is_still`]).
+    fn is_still(
+        &mut self,
+        layer: &RenderLayer,
+        effects: &[(Arc<dyn Effect>, RenderEffect)],
+        frame: &EffectFrame,
+        scale: f64,
+        shown: IRect,
+        content: impl FnOnce(&mut FxHasher, &EffectLibrary),
+    ) -> bool {
+        if effects.is_empty() {
+            return false;
+        }
+        let mut h = FxHasher::default();
+        content(&mut h, self.effects);
+        scale.to_bits().hash(&mut h);
+        let varies = |(e, i): &(Arc<dyn Effect>, _)| e.varies_with_time(&frame.params(i));
+        if effects.iter().any(varies) {
+            frame.comp_time.hash(&mut h);
+        }
+        self.sources.is_still(&layer.path, h.finish(), shown)
+    }
+
+    /// Effect node `node`, which would cover `whole` if it were not cut.
+    fn cut_from(&mut self, node: NodeId, whole: IRect) -> NodeId {
+        if self.nodes[node.index()].rect != whole {
+            self.uncut.insert(node, whole);
+        }
+        node
+    }
+
     /// Where a layer behind matte `m` can show at all; `None`: anywhere.
     fn shows_through(&self, m: MatteRef) -> Option<IRect> {
         (!self.whole_layers && !m.mode.is_inverted()).then(|| self.nodes[m.node.index()].rect)
@@ -4875,6 +4929,7 @@ impl Builder<'_, '_> {
 
         let domain = units(&comp.rect(), scale);
         let (frame, mut rois) = self.adjustment_regions(comp, layer, &effects, canvas, scale);
+        let whole = rois.clone();
         // Only where it covers anything is what its effects make of the backdrop seen.
         if !self.whole_layers
             && let Some(op) = &coverage
@@ -4884,7 +4939,14 @@ impl Builder<'_, '_> {
                 return Ok(below);
             }
             let inputs = vec![domain; effects.len()];
-            self.only_what_shows(comp, layer, &effects, &frame, &inputs, shown, &mut rois);
+            if !self.is_still(layer, &effects, &frame, scale, shown, |h, effects| {
+                for below in &comp.layers[index + 1..] {
+                    below.hash_composite(h, Some(effects));
+                }
+                layer.effects.iter().for_each(|e| e.hash_into(h));
+            }) {
+                self.only_what_shows(comp, layer, &effects, &frame, &inputs, shown, &mut rois);
+            }
         }
         let base_rect = rois[0].union(&canvas).intersect(&domain);
 
@@ -4931,6 +4993,7 @@ impl Builder<'_, '_> {
                 scale,
                 depth,
             )?;
+            self.cut_from(over, whole[i + 1]);
         }
         let out = match coverage {
             None => over,
@@ -5062,16 +5125,17 @@ impl Builder<'_, '_> {
         scale: f64,
     ) -> NodeId {
         let rect = self.nodes[input.index()].rect;
-        let settings = hash_of(&("kept colours", rect, scale.to_bits()));
+        let whole = self.uncut.get(&input).copied().unwrap_or(rect);
+        let settings = hash_of(&("kept colours", whole, scale.to_bits()));
         let node = |id: NodeId| self.nodes[id.index()].key;
-        let key = hash_of(&(settings, node(input), node(colors)));
+        let key = hash_of(&(settings, rect, node(input), node(colors)));
         let instance = RenderEffect {
             path: layer.path.clone(),
             effect: put_back.def().match_name.clone(),
             enabled: true,
             params: Vec::new(),
         };
-        self.push(Node {
+        let node = self.push(Node {
             kind: NodeKind::Effect(Box::new(EffectNode {
                 settings,
                 aligned_layer_roi: false,
@@ -5097,7 +5161,8 @@ impl Builder<'_, '_> {
             pixel_scale: scale,
             key,
             cacheable: false,
-        })
+        });
+        self.cut_from(node, whole)
     }
 
     /// One effect of `layer` applied to `input`, covering `rect`, with the
@@ -5132,7 +5197,6 @@ impl Builder<'_, '_> {
             id.hash(&mut h);
             crate::input::hash_value(value, &mut h);
         }
-        rect.hash(&mut h);
         frame.layer_bounds.hash(&mut h);
         // Where all of the layer is asked for the effect makes the same picture
         // wherever the layer goes.
@@ -5291,7 +5355,7 @@ impl Builder<'_, '_> {
                 };
                 let settings = hash_of(&("part", h.clone().finish(), this.index));
                 let mut key = FxHasher::default();
-                settings.hash(&mut key);
+                (settings, rect).hash(&mut key);
                 let node = |id: NodeId| self.nodes[id.index()].key;
                 let read = layers.iter().map(|(_, id): &(_, NodeId)| *id);
                 for id in [input].into_iter().chain(part).chain(read) {
@@ -5431,6 +5495,7 @@ impl Builder<'_, '_> {
                 ..mask.clone()
             });
         let settings = h.finish();
+        rect.hash(&mut h);
         let read = layers[..read].iter().map(|(_, n)| n);
         for id in [input]
             .iter()
