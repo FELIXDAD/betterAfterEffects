@@ -12,7 +12,7 @@ use egui::{Align2, Rect, Sense, Ui, pos2, vec2};
 use serde_json::json;
 
 pub(crate) mod audio;
-mod properties;
+pub(crate) mod properties;
 
 pub use properties::PropertiesPanel;
 

@@ -720,6 +720,18 @@ pub(crate) fn gradient_editor(cx: &PanelContext<'_>, items: &[PrimPath], now: ba
     }
 }
 
+/// Open the Gradient Editor for the fill (or the stroke) of the shapes drawn next.
+pub(crate) fn tool_gradient_editor(cx: &PanelContext<'_>, stroke: bool) {
+    let options = crate::tools::shared(cx.resources).lock().options.clone();
+    let paint = if stroke { options.stroke } else { options.fill };
+    let dialogs = shared(cx.resources);
+    let mut d = dialogs.lock();
+    if d.open.is_none() {
+        let editor = gradient_editor::GradientEditor::of_tool(&paint, stroke);
+        d.open = Some(Dialog::GradientEditor(Box::new(editor)));
+    }
+}
+
 /// Open the Gradient Editor for the gradient `attr` of the layer styles `items`
 /// at comp time `now`.
 pub(crate) fn style_gradient_editor(

@@ -824,7 +824,7 @@ fn count(stage: &Stage, item: &PrimPath, attr: &str, default: usize) -> usize {
 }
 
 /// A gradient's colors left to right, along its midpoints' curves.
-fn paint_gradient(p: &egui::Painter, r: Rect, g: &GradientColors) {
+pub(crate) fn paint_gradient(p: &egui::Painter, r: Rect, g: &GradientColors) {
     // The gradient's own colors, whatever the skin.
     let mut mesh = theme::true_color_mesh(p.ctx());
     let mut ts = g.ramp_positions(15);

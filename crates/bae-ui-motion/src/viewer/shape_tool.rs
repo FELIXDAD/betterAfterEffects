@@ -355,8 +355,13 @@ impl ShapeDrag {
     }
 }
 
-fn paint_json(p: &crate::tools::Paint) -> Option<serde_json::Value> {
-    (p.kind != PaintKind::None).then(|| json!({"color": p.color, "opacity": p.opacity}))
+pub(crate) fn paint_json(p: &crate::tools::Paint) -> Option<serde_json::Value> {
+    let gradient = p.kind.is_gradient().then(|| {
+        json!({"radial": p.kind == PaintKind::RadialGradient, "colors": p.gradient,
+               "color_stops": p.gradient_stops.0, "opacity_stops": p.gradient_stops.1})
+    });
+    (p.kind != PaintKind::None)
+        .then(|| json!({"color": p.color, "opacity": p.opacity, "gradient": gradient}))
 }
 
 /// Create the shape or mask `g` (target space) for `target`; new shape layers are

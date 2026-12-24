@@ -2780,6 +2780,49 @@ fn gradient_editor_previews_and_commits_in_one_step() {
     );
 }
 
+/// The gradient of the shapes drawn next: edited without any item, and what a new
+/// shape gets.
+#[test]
+fn a_new_shape_gets_the_toolbars_gradient() {
+    use crate::dialogs::Dialog;
+    use crate::dialogs::gradient_editor::GradientEditor;
+    use crate::tools::PaintKind;
+    let mut h = Harness::new();
+    h.resources.insert(crate::tools::SharedTools::default());
+    let tools = crate::tools::shared(&h.resources);
+    let mut ed = GradientEditor::of_tool(&tools.lock().options.stroke, true);
+    ed.add(true, 0.5);
+    ed.g.colors[1].1 = [1.0, 0.0, 0.0];
+    ed.radial = true;
+    h.dialogs().lock().open = Some(Dialog::GradientEditor(Box::new(ed)));
+    assert!(h.answer_dialog(egui::Key::Enter).invocations.is_empty());
+    let options = tools.lock().options.clone();
+    assert_eq!(options.fill.kind, PaintKind::Solid);
+    assert_eq!(options.stroke.kind, PaintKind::RadialGradient);
+    assert_eq!(options.stroke.gradient().colors.len(), 3);
+
+    let comp = h.run("comp.create", json!({"width": 640, "height": 360}))["path"].clone();
+    let paint = |p| crate::viewer::shape_tool::paint_json(p);
+    let out = h.run(
+        "shape.add",
+        json!({"comp": comp, "kind": "rect", "position": [0.0, 0.0], "size": [200.0, 100.0],
+               "fill": paint(&options.fill), "stroke": paint(&options.stroke)}),
+    );
+    let contents = PrimPath::new(out["group"].as_str().unwrap())
+        .unwrap()
+        .child("contents")
+        .unwrap();
+    let items = h.stage.children(&contents);
+    let kinds: Vec<_> = items
+        .iter()
+        .filter_map(|i| bae_motion::shape_paint::paint_of(&h.stage, i))
+        .collect();
+    use bae_motion::shape_paint::Paint::{RadialGradient, Solid};
+    assert_eq!(kinds, [RadialGradient, Solid]);
+    let g = crate::dialogs::gradient_editor::colors_of(&h.stage, &items[1], Time::ZERO);
+    assert_eq!(g, options.stroke.gradient());
+}
+
 /// A layer style's Colors open in the same editor, with the midpoints they were
 /// given; OK is one step on every layer selected.
 #[test]

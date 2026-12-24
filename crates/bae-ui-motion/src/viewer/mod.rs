@@ -53,7 +53,7 @@ pub(crate) mod prefs;
 pub(crate) mod puppet_tool;
 mod scene_icons;
 mod select_tool;
-mod shape_tool;
+pub(crate) mod shape_tool;
 pub(crate) mod start;
 mod target_drag;
 #[cfg(test)]

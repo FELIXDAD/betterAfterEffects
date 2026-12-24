@@ -134,11 +134,47 @@ impl Geometry {
     }
 }
 
+/// The gradient of a new shape's fill or stroke, as a Gradient Fill has it.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
+pub struct GradientParams {
+    #[serde(default)]
+    pub radial: bool,
+    /// The stops, as in the `colors` attribute ([`bae_model::gradient`]).
+    pub colors: Vec<f64>,
+    pub color_stops: usize,
+    /// 0: everything after the color stops is an opacity stop.
+    #[serde(default)]
+    pub opacity_stops: usize,
+}
+
+impl GradientParams {
+    /// Writes it to `item`, a Gradient Fill or Gradient Stroke.
+    fn set(
+        &self,
+        tx: &mut bae_model::Transaction<'_>,
+        item: &PrimPath,
+    ) -> Result<(), CommandError> {
+        let kind = if self.radial { "radial" } else { "linear" };
+        set(tx, item, "gradient_type", Value::Enum(kind.into()))?;
+        set(tx, item, "colors", Value::FloatList(self.colors.clone()))?;
+        for (attr, count) in [
+            ("color_stops", self.color_stops),
+            ("opacity_stops", self.opacity_stops),
+        ] {
+            set(tx, item, attr, Value::Int(count as i64))?;
+        }
+        Ok(())
+    }
+}
+
 /// A fill for a new shape.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 pub struct FillParams {
     /// Straight RGBA 0–1.
     pub color: [f64; 4],
+    /// Makes it a Gradient Fill, in place of the color.
+    #[serde(default)]
+    pub gradient: Option<GradientParams>,
     /// Percent (default 100).
     #[serde(default)]
     pub opacity: Option<f64>,
@@ -149,6 +185,9 @@ pub struct FillParams {
 pub struct StrokeParams {
     /// Straight RGBA 0–1.
     pub color: [f64; 4],
+    /// Makes it a Gradient Stroke, in place of the color.
+    #[serde(default)]
+    pub gradient: Option<GradientParams>,
     /// Pixels (default 2).
     #[serde(default)]
     pub width: Option<f64>,
@@ -411,22 +450,42 @@ impl Command for AddShape {
             set(tx, &shape, "path", Value::Bezier(outline.into()))?;
         }
         if let Some(stroke) = &p.stroke {
-            let name = format!("{} 1", names.stroke.as_deref().unwrap_or(local("Stroke")));
+            let (base, ty) = match stroke.gradient {
+                Some(_) => (local("Gradient Stroke"), PrimType::GRADIENT_STROKE),
+                None => (
+                    names.stroke.as_deref().unwrap_or(local("Stroke")),
+                    PrimType::STROKE,
+                ),
+            };
+            let name = format!("{base} 1");
             let s = child(&inner, &query::sanitize_name(&name))?;
-            create(tx, &s, PrimType::STROKE, None)?;
+            create(tx, &s, ty, None)?;
             set(tx, &s, "name", Value::String(name))?;
-            set(tx, &s, "color", Value::Color(stroke.color))?;
+            match &stroke.gradient {
+                Some(gradient) => gradient.set(tx, &s)?,
+                None => set(tx, &s, "color", Value::Color(stroke.color))?,
+            }
             set(tx, &s, "width", Value::Float(stroke.width.unwrap_or(2.0)))?;
             if let Some(o) = stroke.opacity {
                 set(tx, &s, "opacity", Value::Float(o))?;
             }
         }
         if let Some(fill) = &p.fill {
-            let name = format!("{} 1", names.fill.as_deref().unwrap_or(local("Fill")));
+            let (base, ty) = match fill.gradient {
+                Some(_) => (local("Gradient Fill"), PrimType::GRADIENT_FILL),
+                None => (
+                    names.fill.as_deref().unwrap_or(local("Fill")),
+                    PrimType::FILL,
+                ),
+            };
+            let name = format!("{base} 1");
             let f = child(&inner, &query::sanitize_name(&name))?;
-            create(tx, &f, PrimType::FILL, None)?;
+            create(tx, &f, ty, None)?;
             set(tx, &f, "name", Value::String(name))?;
-            set(tx, &f, "color", Value::Color(fill.color))?;
+            match &fill.gradient {
+                Some(gradient) => gradient.set(tx, &f)?,
+                None => set(tx, &f, "color", Value::Color(fill.color))?,
+            }
             if let Some(o) = fill.opacity {
                 set(tx, &f, "opacity", Value::Float(o))?;
             }

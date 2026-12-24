@@ -1,7 +1,8 @@
 //! AE's Gradient Editor: a Gradient Fill's or Gradient Stroke's Colors, opened
 //! by "Edit Gradient..." in the Timeline or the gradient swatch in the
-//! Properties panel; and those of a layer style (Gradient Overlay, the glows),
-//! which has no Linear / Radial here: its Style is a property of its own.
+//! Properties panel; the one new shapes get, by the toolbar's swatches; and
+//! those of a layer style (Gradient Overlay, the glows), which has no Linear /
+//! Radial here: its Style is a property of its own.
 //!
 //! Opacity stops sit over the ramp, color stops under it. Click over or under
 //! the ramp to add one, drag one to move it, drag it away from the ramp or
@@ -51,6 +52,8 @@ struct Drag {
 pub struct GradientEditor {
     /// Target gradient items and their key times.
     targets: Vec<(PrimPath, Time)>,
+    /// No item: the fill (or, `true`, the stroke) of the shapes drawn next.
+    tool: Option<bool>,
     /// The attribute of a layer style's gradient the targets are, if they are.
     style: Option<String>,
     /// The gradient, stops in location order.
@@ -206,6 +209,7 @@ impl GradientEditor {
         }
         Some(GradientEditor {
             targets,
+            tool: None,
             style: None,
             g,
             radial,
@@ -215,6 +219,22 @@ impl GradientEditor {
             drag: None,
             previewed: None,
         })
+    }
+
+    /// The editor for the gradient of the shapes drawn next.
+    pub(crate) fn of_tool(paint: &crate::tools::Paint, stroke: bool) -> Self {
+        GradientEditor {
+            targets: Vec::new(),
+            tool: Some(stroke),
+            style: None,
+            g: paint.gradient(),
+            radial: paint.kind == crate::tools::PaintKind::RadialGradient,
+            sel: Sel::Color(0),
+            with_midpoints: true,
+            preview: false,
+            drag: None,
+            previewed: None,
+        }
     }
 
     /// The editor for the gradient `attr` of the layer styles `items` at comp
@@ -239,6 +259,7 @@ impl GradientEditor {
             g: GradientColors::from_style(&list),
             targets,
             style: Some(attr.to_owned()),
+            tool: None,
             radial: false,
             sel: Sel::Color(0),
             with_midpoints: true,
@@ -345,6 +366,16 @@ impl GradientEditor {
         });
         let session = crate::common::session(cx.resources);
         match shown {
+            Some(Outcome::Ok) if self.tool.is_some() => {
+                let tools = crate::tools::shared(cx.resources);
+                let options = &mut tools.lock().options;
+                let paint = match self.tool {
+                    Some(true) => &mut options.stroke,
+                    _ => &mut options.fill,
+                };
+                paint.set_gradient(&self.g, self.radial);
+                false
+            }
             Some(Outcome::Ok) => {
                 let edits = self.edits(cx.stage);
                 if edits.is_empty() {
@@ -481,7 +512,10 @@ impl GradientEditor {
         ui.scope_builder(
             egui::UiBuilder::new().max_rect(place(426.0, 172.0, 64.0, 22.0)),
             |ui| {
-                bae_ui::widgets::checkbox(ui, &mut self.preview, tr("Preview"));
+                // Nothing is drawn yet with a tool's.
+                if self.tool.is_none() {
+                    bae_ui::widgets::checkbox(ui, &mut self.preview, tr("Preview"));
+                }
             },
         );
 
@@ -955,6 +989,7 @@ mod tests {
     fn editor(g: GradientColors) -> GradientEditor {
         GradientEditor {
             targets: Vec::new(),
+            tool: None,
             g,
             radial: false,
             sel: Sel::Color(0),

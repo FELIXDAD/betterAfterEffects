@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use bae_model::gradient::GradientColors;
 use bae_ui::icons::Icon;
 use bae_ui::{ActionHandler, Binding, Invocation, KeymapBindings, PanelContext};
 use serde::{Deserialize, Serialize};
@@ -819,6 +820,12 @@ pub enum PaintKind {
     RadialGradient,
 }
 
+impl PaintKind {
+    pub(crate) fn is_gradient(self) -> bool {
+        matches!(self, PaintKind::LinearGradient | PaintKind::RadialGradient)
+    }
+}
+
 /// Fill or stroke settings for new shapes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -830,6 +837,10 @@ pub struct Paint {
     pub opacity: f64,
     /// Blend mode id (`normal`, `multiply` …).
     pub blend_mode: String,
+    /// The colors of the gradient kinds, as [`bae_model::gradient`] lists them,
+    /// and how many color and opacity stops there are.
+    pub gradient: Vec<f64>,
+    pub gradient_stops: (usize, usize),
 }
 
 impl Default for Paint {
@@ -839,7 +850,26 @@ impl Default for Paint {
             color: [1.0, 1.0, 1.0, 1.0],
             opacity: 100.0,
             blend_mode: "normal".into(),
+            gradient: GradientColors::default().flat(),
+            gradient_stops: (2, 0),
         }
+    }
+}
+
+impl Paint {
+    pub(crate) fn gradient(&self) -> GradientColors {
+        GradientColors::parse(&self.gradient, self.gradient_stops.0, self.gradient_stops.1)
+    }
+
+    pub(crate) fn set_gradient(&mut self, g: &GradientColors, radial: bool) {
+        self.kind = if radial {
+            PaintKind::RadialGradient
+        } else {
+            PaintKind::LinearGradient
+        };
+        let (list, opacity_stops) = g.to_list();
+        self.gradient = list;
+        self.gradient_stops = (g.colors.len(), opacity_stops);
     }
 }
 

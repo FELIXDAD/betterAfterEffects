@@ -14,7 +14,7 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
-use bae_model::{PrimPath, Value};
+use bae_model::{PrimPath, PrimType, Time, Value};
 use bae_motion::query;
 use bae_ui::Accessible as _;
 use bae_ui::color_picker::{self, ColorEdit};
@@ -355,6 +355,8 @@ impl AeToolbar {
             && query::layer_kind(cx.stage, &selected[0]).as_deref() == Some("shape");
         let facts = self.selection_facts(cx.stage, &selected);
         let paint = facts.paint;
+        // The swatch of a gradient for new shapes was clicked: the stroke's or not.
+        let mut gradient = None;
         match tool.group() {
             Group::Selection
             | Group::Rotation
@@ -419,7 +421,7 @@ impl AeToolbar {
                 let shape_target = selected.is_empty() || (one_shape_layer && !o.creates_mask);
                 ui.add_enabled_ui(shape_target, |ui| {
                     if paint.is_empty() {
-                        paint_controls(ui, &mut o, Mixed::default());
+                        gradient = paint_controls(ui, &mut o, Mixed::default());
                     } else {
                         selection_paint_controls(ui, cx, &o, &paint);
                     }
@@ -442,6 +444,9 @@ impl AeToolbar {
         }
         if o != before {
             self.tools.lock().options = o;
+        }
+        if let Some(stroke) = gradient {
+            crate::dialogs::tool_gradient_editor(cx, stroke);
         }
     }
 }
@@ -858,10 +863,11 @@ struct Mixed {
     width: bool,
 }
 
-/// Fill: [swatch] Stroke: [swatch] [width] px.
-fn paint_controls(ui: &mut Ui, o: &mut ToolOptions, mixed: Mixed) {
-    paint_control(ui, &mut o.fill, false, mixed.fill);
-    paint_control(ui, &mut o.stroke, true, mixed.stroke);
+/// Fill: [swatch] Stroke: [swatch] [width] px. `Some`: the swatch of a gradient
+/// was clicked, the stroke's or not: it opens the Gradient Editor.
+fn paint_controls(ui: &mut Ui, o: &mut ToolOptions, mixed: Mixed) -> Option<bool> {
+    let fill = paint_control(ui, &mut o.fill, false, mixed.fill);
+    let stroke = paint_control(ui, &mut o.stroke, true, mixed.stroke);
     let mut w = egui::DragValue::new(&mut o.stroke_width)
         .range(0.0..=1000.0)
         .speed(0.25)
@@ -873,6 +879,11 @@ fn paint_controls(ui: &mut Ui, o: &mut ToolOptions, mixed: Mixed) {
     ui.add_enabled(mixed.width || o.stroke.kind != PaintKind::None, w)
         .labeled(egui::WidgetType::DragValue, tr("Stroke Width"))
         .on_hover_text(tr("Stroke Width"));
+    match (fill, stroke) {
+        (true, _) => Some(false),
+        (_, true) => Some(true),
+        _ => None,
+    }
 }
 
 /// The Fill and Stroke items of the selected shape layers: while one is
@@ -883,11 +894,11 @@ struct SelectedPaint {
     any: bool,
     fills: Vec<PrimPath>,
     strokes: Vec<PrimPath>,
-    /// The colour all `fills` have, all `strokes` have, and the stroke width
+    /// The paint all `fills` have, all `strokes` have, and the stroke width
     /// they all have (`None`: they differ), worked out with the rest: not
     /// every item looked up each frame.
-    fill_color: Option<[f64; 4]>,
-    stroke_color: Option<[f64; 4]>,
+    fill: Option<Paint>,
+    stroke: Option<Paint>,
     stroke_width: Option<f64>,
 }
 
@@ -907,17 +918,17 @@ impl SelectedPaint {
                 continue;
             };
             match prim.prim_type() {
-                Some(t) if *t == bae_model::PrimType::FILL => out.fills.push(path),
-                Some(t) if *t == bae_model::PrimType::STROKE => out.strokes.push(path),
+                Some(t) if [PrimType::FILL, PrimType::GRADIENT_FILL].contains(t) => {
+                    out.fills.push(path);
+                }
+                Some(t) if [PrimType::STROKE, PrimType::GRADIENT_STROKE].contains(t) => {
+                    out.strokes.push(path);
+                }
                 _ => stack.extend(prim.children().into_iter().rev()),
             }
         }
-        let color = |items: &[PrimPath]| match Self::common(stage, items, "color") {
-            Some(Value::Color(c)) => Some(c),
-            _ => None,
-        };
-        out.fill_color = color(&out.fills);
-        out.stroke_color = color(&out.strokes);
+        out.fill = Self::paint(stage, &out.fills);
+        out.stroke = Self::paint(stage, &out.strokes);
         out.stroke_width = match Self::common(stage, &out.strokes, "width") {
             Some(Value::Float(w)) => Some(w),
             // The default of a Stroke item without a width opinion.
@@ -940,6 +951,31 @@ impl SelectedPaint {
         !self.any
     }
 
+    /// What paints every item in `items`, if they agree.
+    fn paint(stage: &bae_model::Stage, items: &[PrimPath]) -> Option<Paint> {
+        use bae_motion::shape_paint::{Paint as Kind, paint_of};
+        let of = |item: &PrimPath| {
+            let mut paint = Paint {
+                kind: match paint_of(stage, item)? {
+                    Kind::None => PaintKind::None,
+                    Kind::Solid => PaintKind::Solid,
+                    Kind::LinearGradient => PaintKind::LinearGradient,
+                    Kind::RadialGradient => PaintKind::RadialGradient,
+                },
+                ..Paint::default()
+            };
+            if paint.kind.is_gradient() {
+                let g = crate::dialogs::gradient_editor::colors_of(stage, item, Time::ZERO);
+                paint.set_gradient(&g, paint.kind == PaintKind::RadialGradient);
+            } else if let Some(Value::Color(c)) = stage.prim(item)?.value("color") {
+                paint.color = *c;
+            }
+            Some(paint)
+        };
+        let first = of(items.first()?)?;
+        (items[1..].iter().all(|i| of(i).as_ref() == Some(&first))).then_some(first)
+    }
+
     /// The value every item in `items` has for `attr`, if they agree.
     fn common(stage: &bae_model::Stage, items: &[PrimPath], attr: &str) -> Option<Value> {
         let mut values = items
@@ -959,18 +995,20 @@ fn selection_paint_controls(
     o: &ToolOptions,
     paint: &SelectedPaint,
 ) {
-    let (fill, stroke, width) = (paint.fill_color, paint.stroke_color, paint.stroke_width);
+    let (fill, stroke, width) = (&paint.fill, &paint.stroke, paint.stroke_width);
     let mut shown = o.clone();
-    let solid = |c: Option<[f64; 4]>, base: &Paint| Paint {
-        kind: PaintKind::Solid,
-        color: c.unwrap_or(base.color),
-        ..base.clone()
+    let of = |paint: &Option<Paint>, base: &Paint| Paint {
+        opacity: base.opacity,
+        ..paint.clone().unwrap_or(Paint {
+            kind: PaintKind::Solid,
+            ..base.clone()
+        })
     };
-    shown.fill = solid(fill, &o.fill);
-    shown.stroke = solid(stroke, &o.stroke);
+    shown.fill = of(fill, &o.fill);
+    shown.stroke = of(stroke, &o.stroke);
     shown.stroke_width = width.unwrap_or(o.stroke_width);
     let before = shown.clone();
-    paint_controls(
+    let gradient = paint_controls(
         ui,
         &mut shown,
         Mixed {
@@ -979,8 +1017,13 @@ fn selection_paint_controls(
             width: width.is_none(),
         },
     );
-    let mut edits = Vec::new();
     let time = common::session(cx.resources).lock().active_time();
+    if let Some(stroke) = gradient {
+        let items = if stroke { &paint.strokes } else { &paint.fills };
+        crate::dialogs::gradient_editor(cx, items, time);
+        return;
+    }
+    let mut edits = Vec::new();
     let mut edit = |items: &[PrimPath], attr: &str, value: Value| {
         for p in items {
             edits.push(json!({
@@ -1000,8 +1043,24 @@ fn selection_paint_controls(
     if shown.stroke_width != before.stroke_width {
         edit(&paint.strokes, "width", Value::Float(shown.stroke_width));
     }
+    // A color picked for what was off: the color, then on again; one step.
+    let group = bae_model::UndoGroup::new();
     if !edits.is_empty() {
-        cx.invoke_with("attr.set_many", json!({ "edits": edits }));
+        cx.invoke_with(
+            "attr.set_many",
+            json!({ "edits": edits, "undo_group": group }),
+        );
+    }
+    for (items, kind, was) in [
+        (&paint.fills, shown.fill.kind, before.fill.kind),
+        (&paint.strokes, shown.stroke.kind, before.stroke.kind),
+    ] {
+        if kind != was && !items.is_empty() {
+            cx.invoke_with(
+                "shape.set_paint",
+                json!({ "items": items, "paint": kind, "undo_group": group }),
+            );
+        }
     }
 }
 
@@ -1023,7 +1082,8 @@ fn auto_open(ui: &mut Ui, cx: &mut PanelContext<'_>, o: &mut ToolOptions) {
         .on_hover_text(tr("Automatically open the utility panel for this tool."));
 }
 
-fn paint_control(ui: &mut Ui, paint: &mut Paint, stroke: bool, mixed: bool) {
+/// Whether the swatch of a gradient was clicked.
+fn paint_control(ui: &mut Ui, paint: &mut Paint, stroke: bool, mixed: bool) -> bool {
     let (id, label, options, color_name) = if stroke {
         ("stroke", "Stroke:", "Stroke Options", "Stroke Color")
     } else {
@@ -1034,17 +1094,15 @@ fn paint_control(ui: &mut Ui, paint: &mut Paint, stroke: bool, mixed: bool) {
     common::popup_menu(&lr, &mut |ui| {
         ui.set_min_width(180.0);
         ui.label(egui::RichText::new(tr(options)).strong());
-        for (kind, name, available) in [
-            (PaintKind::None, "None", true),
-            (PaintKind::Solid, "Solid Color", true),
-            (PaintKind::LinearGradient, "Linear Gradient", false),
-            (PaintKind::RadialGradient, "Radial Gradient", false),
+        for (kind, name) in [
+            (PaintKind::None, "None"),
+            (PaintKind::Solid, "Solid Color"),
+            (PaintKind::LinearGradient, "Linear Gradient"),
+            (PaintKind::RadialGradient, "Radial Gradient"),
         ] {
-            ui.add_enabled_ui(available, |ui| {
-                if ui.radio(paint.kind == kind, tr(name)).clicked() {
-                    paint.kind = kind;
-                }
-            });
+            if ui.radio(!mixed && paint.kind == kind, tr(name)).clicked() {
+                paint.kind = kind;
+            }
         }
         ui.horizontal(|ui| {
             ui.label(tr("Opacity"));
@@ -1068,7 +1126,12 @@ fn paint_control(ui: &mut Ui, paint: &mut Paint, stroke: bool, mixed: bool) {
         format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b())
     };
     // Several different values: AE shows "?".
-    let value = if mixed { "?" } else { hex.as_str() };
+    let value = match paint.kind {
+        _ if mixed => "?",
+        PaintKind::LinearGradient => tr("Linear Gradient"),
+        PaintKind::RadialGradient => tr("Radial Gradient"),
+        _ => hex.as_str(),
+    };
     let resp = resp
         .labeled_value(egui::WidgetType::ColorButton, tr(color_name), value)
         .on_hover_text(tr(color_name));
@@ -1077,9 +1140,14 @@ fn paint_control(ui: &mut Ui, paint: &mut Paint, stroke: bool, mixed: bool) {
     if resp.clicked() && alt {
         paint.kind = match paint.kind {
             PaintKind::None => PaintKind::Solid,
-            _ => PaintKind::None,
+            PaintKind::Solid => PaintKind::LinearGradient,
+            PaintKind::LinearGradient => PaintKind::RadialGradient,
+            PaintKind::RadialGradient => PaintKind::None,
         };
-        return;
+        return false;
+    }
+    if !mixed && paint.kind.is_gradient() {
+        return resp.clicked();
     }
     let mut rgba = paint.color;
     let picker = Id::new(("paint_color", id));
@@ -1092,6 +1160,7 @@ fn paint_control(ui: &mut Ui, paint: &mut Paint, stroke: bool, mixed: bool) {
             paint.kind = PaintKind::Solid;
         }
     }
+    false
 }
 
 fn paint_swatch(ui: &Ui, rect: Rect, paint: &Paint, stroke: bool, mixed: bool, hovered: bool) {
@@ -1115,6 +1184,12 @@ fn paint_swatch(ui: &Ui, rect: Rect, paint: &Paint, stroke: bool, mixed: bool, h
                 [rect.left_bottom(), rect.right_top()],
                 Stroke::new(1.5, Color32::from_rgb(220, 30, 30)),
             );
+        }
+        PaintKind::LinearGradient | PaintKind::RadialGradient => {
+            crate::panels::properties::paint_gradient(p, rect, &paint.gradient());
+            if stroke {
+                p.rect_filled(rect.shrink(4.0), 0.0, color::PANEL);
+            }
         }
         _ if stroke => {
             p.rect_filled(rect, 1.0, c);
