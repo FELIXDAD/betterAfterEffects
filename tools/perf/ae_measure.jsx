@@ -7,6 +7,8 @@
 //   MEASURE_FORMAT  "tiff" (uncompressed, default) | "prores" (422 HQ)
 //   MEASURE_SPAN    "next": each round renders other frames (default) | "same": from the start
 //   MEASURE_DIR     default /private/tmp/bae-perf/ae
+//   MEASURE_OUT     folder for the rendered files (default MEASURE_DIR/out); a disk in
+//                   memory keeps the speed of the SSD out of the numbers
 // The written files are deleted; with MEASURE_KEEP those of the last round stay.
 
 (function () {
@@ -39,7 +41,7 @@
         }
         if (!name) throw new Error("no output template for " + format + ": " + om.templates.join(", "));
         om.applyTemplate(name);
-        var out = new Folder(dir + "/out");
+        var out = new Folder(given("MEASURE_OUT", dir + "/out"));
         if (out.exists) remove(out);
         if (!out.create()) throw new Error("cannot create " + out.fsName);
         om.file = new File(out.fsName + (format === "prores" ? "/movie.mov" : "/[#####].tif"));
