@@ -112,6 +112,8 @@ const FROM_INK: &[&str] = &[
     // Utility
     "ADBE Apply Color LUT2",
     "ADBE Cineon Converter2",
+    "ADBE Compander",
+    "ADBE HDR ToneMap",
     "CC Overbrights",
 ];
 
