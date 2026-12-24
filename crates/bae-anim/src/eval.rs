@@ -10,7 +10,7 @@ use bae_model::{
     AttrSpec, BezierPath, FrameRate, LayerKind, PrimPath, PrimType, PrimView, Stage, StageEvent,
     Time, Value,
 };
-use glam::{DMat4, DVec3};
+use glam::{DMat4, DVec3, DVec4};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use rquickjs::Ctx;
@@ -2562,12 +2562,30 @@ impl CompiledComp {
         };
         out[i].transform = tf;
         out[i].local_matrix = local;
-        out[i].world_matrix = m;
+        // (What is parented to it follows the sheared one.)
+        out[i].world_matrix = match self.advanced_3d && three_d && !camera {
+            true => unsheared(m),
+            false => m,
+        };
         out[i].flat_matrix = flat;
         world[i] = Some(m);
         visiting.pop();
         m
     }
+}
+
+/// `m` as the Advanced 3D renderer places a layer (AE 26.2.1): one turned under a
+/// parent of uneven Scale is not sheared. Its x axis stays, y keeps what is across
+/// x, and z what is across both.
+fn unsheared(m: DMat4) -> DMat4 {
+    let [x, y, z] = [m.x_axis, m.y_axis, m.z_axis].map(DVec4::truncate);
+    let across = |v: DVec3, axis: DVec3| match axis.try_normalize() {
+        Some(axis) => v - axis * v.dot(axis),
+        None => v,
+    };
+    let y = across(y, x);
+    let z = across(across(z, x), y);
+    DMat4::from_cols(m.x_axis, y.extend(0.0), z.extend(0.0), m.w_axis)
 }
 
 fn sample_transform(layer: &CompiledLayer, cx: &Cx<'_, '_>) -> Transform {

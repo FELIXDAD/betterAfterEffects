@@ -1518,7 +1518,8 @@ fn light(ec: &EvaluatedComp, index: usize, l: &EvaluatedLayer, s: &LightState) -
         },
         radius: s.radius as f32,
         falloff_distance: s.falloff_distance as f32,
-        casts_shadows: s.casts_shadows,
+        // (A point light casts none in Advanced 3D, AE 26.2.1.)
+        casts_shadows: s.casts_shadows && !(ec.advanced_3d && s.light_type == LightType::Point),
         shadow_darkness: s.shadow_darkness as f32,
         shadow_diffusion: s.shadow_diffusion as f32,
         scope_below: l.switches.adjustment.then_some(index),
@@ -1569,6 +1570,7 @@ fn material(m: &bae_anim::MaterialState, advanced_3d: bool) -> Material {
         } else {
             [0.0; 3]
         },
+        advanced: advanced_3d,
     }
 }
 

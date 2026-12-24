@@ -6,10 +6,6 @@ use crate::Registry;
 use crate::effects::spatial;
 
 pub(crate) fn register(registry: &mut Registry) {
-    super::packages(
-        registry,
-        &[embedded!("stylize", ["shaders/cc_burn_film.wgsl"])],
-    );
     cc::register(registry);
     registry.native(filters::prewarm, filters::entries());
     // (It stands in for a plug-in's effect and is none of the built-in ones.)

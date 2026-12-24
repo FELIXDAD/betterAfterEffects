@@ -2,7 +2,7 @@ mod common;
 
 use bae_effects::Standalone;
 use bae_gpu::wgpu::TextureFormat;
-use bae_model::{Time, Value};
+use bae_model::{Time, Value, effect::STATE_PARAM};
 use bae_render::{EffectParams, IRect, RenderComp, Renderer};
 use common::{Pixels, builtin, context, instance, test_image};
 
@@ -158,6 +158,238 @@ fn particle_world_seek_reproduces_pixels_and_cropped_tiles() {
     common::assert_close(&render(74, tile), &a, tile, 0.004, "particle tile");
 }
 
+/// CC Particle World in After Effects 26.2.1, its particles standing still at the middle.
+#[test]
+fn particle_world_solids_light_and_fog_are_as_in_ae() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(640, 360);
+    let input = test_image(rect).upload(&gpu, TextureFormat::Rgba32Float);
+    let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba32Float);
+    let mut draw = |more: Vec<(u32, Value)>| {
+        let color = Value::Color([0.5, 0., 1., 1.]);
+        let mut params: Vec<_> = [(16, 0.), (18, 0.), (4, 0.05), (5, 3.), (26, 0.), (27, 100.)]
+            .into_iter()
+            .chain([
+                (10, 0.),
+                (11, 0.),
+                (12, 0.),
+                (42, 0.),
+                (43, 0.),
+                (87, 0.),
+                (88, 0.),
+            ])
+            .chain([(89, 1.)])
+            .map(|(id, v)| (id, Value::Float(v)))
+            .chain([(29, color.clone()), (30, color)])
+            .collect();
+        params.retain(|(id, _)| more.iter().all(|(other, _)| other != id));
+        params.extend(more);
+        let inst = instance("CC Particle World", params);
+        let p = EffectParams {
+            time: Time::from_seconds(3.),
+            ..EffectParams::new(&inst)
+        };
+        let out = builtin(&inst.effect)
+            .render(&mut target, &p, &input, rect)
+            .unwrap();
+        target.finish().unwrap();
+        Pixels::download(&gpu, &out)
+    };
+    let near = |got: f32, want: f32, by: f32, what: &str| {
+        assert!((got - want).abs() <= by, "{what}: {got}, in AE {want}");
+    };
+    let wide = |a: &Pixels, y: i32| (0..640).filter(|&x| a.get(x, y)[3] > 0.5).count() as f32;
+    let sized = |kind, size| {
+        vec![
+            (23, Value::Int(kind)),
+            (24, Value::Float(size)),
+            (25, Value::Float(size)),
+        ]
+    };
+    // QuadPolygon and Cube, straight on: how large, and lit from in front.
+    for (kind, width) in [(12, 99.), (16, 100.)] {
+        let a = draw(sized(kind, 2.));
+        near(wide(&a, 180), width, 1., "width");
+        let [r, g, b, _] = a.get(320, 180);
+        near(r, 0.689, 0.004, "red");
+        near(g, 0.375, 0.004, "green");
+        near(b, 1., 0.001, "blue");
+        // From behind.
+        let mut from_behind = sized(kind, 2.);
+        from_behind.push((89, Value::Float(-1.)));
+        let [r, g, b, _] = draw(from_behind).get(320, 180);
+        near(r, 0.314, 0.004, "red");
+        near(g, 0., 0.001, "green");
+        near(b, 0.625, 0.004, "blue");
+    }
+    // A cube turned by the camera shows its right side in its own light.
+    let mut turned = sized(16, 2.);
+    turned.extend([(35, Value::Float(30.)), (87, Value::Float(1.))]);
+    turned.push((89, Value::Float(0.)));
+    near(draw(turned).get(375, 180)[2], 0.625, 0.004, "right side");
+    // Tetrahedron: a square on its corner.
+    let a = draw(sized(15, 4.));
+    near(wide(&a, 180), 198., 3., "width");
+    near(wide(&a, 131), 99., 4., "width halfway up");
+    near(a.get(320, 160)[1], 0.168, 0.004, "green");
+    // The depth cue, its fog green.
+    for (z, distance, left) in [
+        (-0.5, 2., 0.713),
+        (0., 2., 0.347),
+        (1., 4., 0.423),
+        (2., 4., 0.102),
+    ] {
+        let mut fog = sized(4, 2.);
+        fog.extend([
+            (9, Value::Float(z)),
+            (82, Value::Int(3)),
+            (83, Value::Float(distance)),
+            (84, Value::Color([0., 1., 0., 1.])),
+        ]);
+        near(draw(fog).get(320, 180)[2], left, 0.01, "in the fog");
+    }
+}
+
+/// CC Particle World through the comp's camera, in After Effects 26.2.1: where its particles
+/// are that stand still off the middle, and how much of them there is.
+#[test]
+fn particle_world_is_seen_by_the_comps_camera_as_in_ae() {
+    use bae_render::camera::Camera;
+    use glam::{DAffine2, DMat3, DMat4, DVec2, DVec3};
+    let Some(gpu) = context() else { return };
+    let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba32Float);
+    let of_comp = Camera::default_for(640, 360, 1.);
+    let aside = Camera::from_transform(
+        DMat4::IDENTITY,
+        DVec3::new(620., 0., -700.),
+        Some(DVec3::new(320., 180., 0.)),
+        DVec3::ZERO,
+        DVec3::ZERO,
+        of_comp.zoom,
+    );
+    let params = [
+        (4, 2.),
+        (5, 1.),
+        (7, 0.08),
+        (8, -0.06),
+        (9, 0.6),
+        (10, 0.),
+        (11, 0.),
+        (12, 0.),
+        (16, 0.),
+        (18, 0.),
+        (24, 0.5),
+        (25, 0.5),
+        (26, 0.),
+        (27, 100.),
+        (41, 0.),
+    ];
+    let params = params.map(|(id, v)| (id, Value::Float(v))).into_iter();
+    let inst = instance(
+        "CC Particle World",
+        params.chain([(23, Value::Int(4))]).collect(),
+    );
+    // Half as large, the layer lies up and to the left of the comp's middle, which moves
+    // nothing in it. A 3D layer has AE's default camera when the comp has none.
+    for (camera, layer_3d, whole, [x, y, much]) in [
+        (None, false, true, [354.3, 154.4, 208.]),
+        (None, true, true, [355.8, 153.1, 231.]),
+        (Some(of_comp), false, true, [355.8, 153.1, 231.]),
+        (Some(aside), false, true, [480.6, 87.7, 312.]),
+        (None, false, false, [177.3, 77.3, 52.]),
+        (None, true, false, [181.1, 74.4, 78.]),
+        (Some(of_comp), false, false, [181.1, 74.4, 78.]),
+        (Some(aside), false, false, [253.8, 36.1, 104.]),
+    ] {
+        let ([w, h], corner) = match whole {
+            true => ([640, 360], DVec2::ZERO),
+            false => ([320, 180], DVec2::new(40., 30.)),
+        };
+        let rect = IRect::from_size(w, h);
+        let scene = bae_render::effect::EffectScene {
+            projection: DMat3::from_translation(corner),
+            light: None,
+            camera,
+            size: [640, 360],
+            placement: DAffine2::from_translation(corner),
+            layer_light: None,
+            world: DMat4::from_translation(corner.extend(0.)),
+            lights: Vec::new(),
+        };
+        let p = EffectParams {
+            time: Time::from_seconds(2.),
+            scene: Some(&scene),
+            layer_3d,
+            ..EffectParams::new(&inst)
+        };
+        let input = test_image(rect).upload(&gpu, TextureFormat::Rgba32Float);
+        let out = builtin(&inst.effect)
+            .render(&mut target, &p, &input, rect)
+            .unwrap();
+        target.finish().unwrap();
+        let a = Pixels::download(&gpu, &out);
+        let (mut sum, mut at) = (0., DVec2::ZERO);
+        for (px, py) in (0..h as i32).flat_map(|y| (0..w as i32).map(move |x| (x, y))) {
+            let here = f64::from(a.get(px, py)[3]);
+            sum += here;
+            at += here * DVec2::new(f64::from(px), f64::from(py));
+        }
+        let got = [at.x / sum, at.y / sum, sum];
+        assert!(
+            (got[0] - x).abs() < 0.5 && (got[1] - y).abs() < 0.5 && (sum / much - 1.).abs() < 0.07,
+            "{camera:?}, 3D {layer_3d}, {w} wide: {got:?}, in AE {x}, {y}, {much}"
+        );
+    }
+}
+
+/// What AE's plug-in keeps of CC Particle World with this Opacity Map.
+fn state(first: u8, map: fn(usize) -> f32) -> (u32, Value) {
+    let mut state = vec![0; 92];
+    state[0] = first;
+    state.extend((0..257).flat_map(|i| map(i).to_le_bytes()));
+    state.extend([0; 300]);
+    (STATE_PARAM, Value::Bytes(state))
+}
+
+/// Its Opacity Map is in what AE's plug-in keeps of it, not in its parameters.
+#[test]
+fn particle_world_takes_its_opacity_map_from_the_plug_ins_data() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(128, 96);
+    let input = test_image(rect).upload(&gpu, TextureFormat::Rgba16Float);
+    let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba16Float);
+    let mut seen = |state: Option<(u32, Value)>| {
+        let inst = instance("CC Particle World", state.into_iter().collect());
+        let p = EffectParams {
+            time: Time::from_seconds(1.5),
+            ..EffectParams::new(&inst)
+        };
+        let out = builtin(&inst.effect)
+            .render(&mut target, &p, &input, rect)
+            .unwrap();
+        target.finish().unwrap();
+        let data = Pixels::download(&gpu, &out).data;
+        data.iter().map(|p| p[3]).sum::<f32>()
+    };
+    let new = seen(None);
+    let third = |i: usize| 1. - (1. - (3. * i.min(256 - i) as f32 / 256.).min(1.)).powi(3);
+    assert_eq!(seen(Some(state(9, third))), new);
+    assert_eq!(seen(Some(state(9, |_| 0.))), 0.);
+    let late = seen(Some(state(9, |i| f32::from(u8::from(i > 128)))));
+    assert!(late > 0.2 * new && late < 0.95 * new, "{late} of {new}");
+
+    // Where the plug-in is installed BAE draws in its place, unless it cannot read that.
+    let own = builtin("CC Particle World").effect();
+    let in_its_place = own.stand_in(own.def()).unwrap();
+    let draws = |state| {
+        let inst = instance("CC Particle World", vec![state]);
+        let drawn = in_its_place.resolve_alias_by_keys(&inst, &mut |_| Vec::new());
+        drawn.is_some()
+    };
+    assert!(draws(state(9, third)));
+    assert!(!draws(state(8, third)) && !draws(state(9, |_| 7.)));
+}
+
 #[test]
 fn long_lived_floor_particles_match_after_a_backward_seek() {
     let Some(gpu) = context() else { return };
@@ -309,7 +541,7 @@ fn particle_texture_clocks_match_in_playback_and_after_a_seek() {
             emitter.time = t;
             // Exactly one particle, born at 0.5 s, stationary for its whole life.
             let mut params = vec![
-                (4, Value::Float(0.001)),
+                (4, Value::Float(0.008)),
                 (23, Value::Int(24)),
                 (24, Value::Float(4.)),
                 (25, Value::Float(4.)),
@@ -319,6 +551,8 @@ fn particle_texture_clocks_match_in_playback_and_after_a_seek() {
                 (47, Value::Int(mode)),
             ];
             params.extend([10, 11, 12, 16, 18, 26, 42, 43].map(|id| (id, Value::Float(0.))));
+            // It does not fade in, nor out.
+            params.push(state(9, |_| 1.));
             emitter
                 .effects
                 .push(effect("particles", "CC Particle World", params));
