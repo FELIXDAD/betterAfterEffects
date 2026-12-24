@@ -21,8 +21,8 @@ use bae_motion::query::CompInfo;
 use bae_platform::disk::WriteProblem;
 use bae_render::{
     AnimEvaluator, ExportAlpha, ExportFormat, ExportJob, ExportSettings, ProxyUse, RenderError,
-    RenderPurpose, RenderRequest, Renderer, RendererConfig, SourceProvider, existing_files,
-    export_frames,
+    RenderPurpose, RenderRequest, Renderer, RendererConfig, SourceProvider, SwitchUse,
+    existing_files, export_frames,
 };
 use bae_ui::Accessible as _;
 use bae_ui::theme::color;
@@ -66,20 +66,40 @@ pub const FORMATS: &[ExportFormat] = &[
 
 /// Available render presets use the composition's work area. Field rendering
 /// and multi-machine output require export modes the renderer does not provide.
-const RS_TEMPLATES: [(&str, Option<QueueResolution>, ProxyUse); 5] = [
-    ("Best Settings", Some(QueueResolution::Full), ProxyUse::None),
-    ("DV Settings", None, ProxyUse::None),
-    ("Multi-Machine Settings", None, ProxyUse::None),
+/// The last: Motion Blur and Frame Blending, the same in each (AE 26.2.1).
+const RS_TEMPLATES: [(&str, Option<QueueResolution>, ProxyUse, SwitchUse); 5] = [
+    (
+        "Best Settings",
+        Some(QueueResolution::Full),
+        ProxyUse::None,
+        SwitchUse::Checked,
+    ),
+    ("DV Settings", None, ProxyUse::None, SwitchUse::Checked),
+    (
+        "Multi-Machine Settings",
+        None,
+        ProxyUse::None,
+        SwitchUse::Checked,
+    ),
     (
         "Current Settings",
         Some(QueueResolution::Current),
         ProxyUse::Current,
+        SwitchUse::Current,
     ),
     (
         "Draft Settings",
         Some(QueueResolution::Half),
         ProxyUse::Current,
+        SwitchUse::Off,
     ),
+];
+
+/// Render Settings ▸ Motion Blur and Frame Blending, in AE's menu order.
+pub(crate) const SWITCH_USES: [(SwitchUse, &str); 3] = [
+    (SwitchUse::Current, "Current Settings"),
+    (SwitchUse::Checked, "On for Checked Layers"),
+    (SwitchUse::Off, "Off for All Layers"),
 ];
 
 /// Render Settings ▸ Proxy Use, in AE's menu order.
@@ -560,6 +580,10 @@ pub struct QueueItem {
     pub(crate) resolution: QueueResolution,
     /// Render Settings ▸ Proxy Use (Best Settings: none).
     pub(crate) proxy_use: ProxyUse,
+    /// Render Settings ▸ Motion Blur (Best Settings: On for Checked Layers).
+    pub(crate) motion_blur: SwitchUse,
+    /// Render Settings ▸ Frame Blending, the same.
+    pub(crate) frame_blending: SwitchUse,
     /// Output Module ▸ Post-Render Action, run once the item is Done (File
     /// ▸ Create Proxy: Set Proxy; Composition ▸ Pre-render…: Import &
     /// Replace Usage).
@@ -1090,6 +1114,8 @@ impl RenderQueue {
             span: (Span::WorkArea, (start, end)),
             resolution: QueueResolution::Full,
             proxy_use: ProxyUse::None,
+            motion_blur: SwitchUse::Checked,
+            frame_blending: SwitchUse::Checked,
             post_render: PostRender::None,
             status: ItemStatus::Queued,
             render: true,
@@ -1154,9 +1180,11 @@ impl RenderQueue {
             if still.is_none() {
                 item.set_time_span(Span::Composition, comp);
             }
-            // Draft Settings: half resolution, Current Settings proxies.
+            // Draft Settings: half resolution, Current Settings proxies, no
+            // motion blur or frame blending.
             item.resolution = QueueResolution::Half;
             item.proxy_use = ProxyUse::Current;
+            (item.motion_blur, item.frame_blending) = (SwitchUse::Off, SwitchUse::Off);
             item.post_render = PostRender::SetProxy(comp.path.clone());
             let module = &mut item.outputs[0];
             module.set_picked(&output);
@@ -1379,6 +1407,8 @@ impl RenderQueue {
             end: item.end,
             resolution: item.resolution,
             proxy_use: item.proxy_use,
+            motion_blur: item.motion_blur,
+            frame_blending: item.frame_blending,
             cancel: item.cancel.clone(),
         })
     }
@@ -1569,6 +1599,8 @@ pub(crate) struct Job {
     end: i64,
     resolution: QueueResolution,
     proxy_use: ProxyUse,
+    motion_blur: SwitchUse,
+    frame_blending: SwitchUse,
     cancel: Arc<AtomicBool>,
 }
 
@@ -1787,6 +1819,8 @@ pub(crate) fn render_job(
 ) -> Result<ItemStatus, RenderError> {
     let started = Instant::now();
     evaluator.set_proxy_use(job.proxy_use);
+    evaluator.set_motion_blur(job.motion_blur);
+    evaluator.set_frame_blending(job.frame_blending);
     let info = bae_motion::query::comp_info(stage, &job.comp)
         .ok_or_else(|| RenderError::Other(tr("The composition no longer exists.").to_owned()))?;
     // AE limits the range to the comp.
@@ -3316,7 +3350,7 @@ fn item_ui(
             let render = comp.map(|_| templates::Render::capture(item));
             let mut rs: Vec<_> = RS_TEMPLATES
                 .iter()
-                .map(|(label, resolution, _)| (tr(label), resolution.is_some() && comp.is_some()))
+                .map(|(label, resolution, ..)| (tr(label), resolution.is_some() && comp.is_some()))
                 .collect();
             if let Some(lib) = library {
                 rs.extend(lib.render.keys().map(|n| (n.as_str(), comp.is_some())));
@@ -3371,6 +3405,13 @@ fn item_ui(
             indent,
             &format!("{} {} – {}", tr("Time Span:"), item.start, item.end),
         );
+        for (title, set) in [
+            ("Motion Blur:", item.motion_blur),
+            ("Frame Blending:", item.frame_blending),
+        ] {
+            let set = SWITCH_USES.iter().find(|(u, _)| *u == set).unwrap().1;
+            details(ui, indent, &format!("{} {}", tr(title), tr(set)));
+        }
         if let Some(rate) = item.frame_rate {
             let rate = crate::dialogs::fields::trimmed(rate.as_f64(), 2);
             details(ui, indent, &format!("{} {rate}", tr("Frame Rate:")));

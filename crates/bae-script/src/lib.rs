@@ -184,6 +184,11 @@ pub trait ScriptApplication: Send + Sync {
     /// The current UI language, including changes between script runs.
     fn locale(&self) -> &'static str;
 
+    /// The preference Switches Affect Nested Comps (AE's default: on).
+    fn switches_affect_nested_comps(&self) -> bool {
+        true
+    }
+
     /// `scope`: the run, to let go of what the script opens when it ends.
     fn call(
         &self,

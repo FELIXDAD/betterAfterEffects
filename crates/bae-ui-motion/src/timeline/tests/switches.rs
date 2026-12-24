@@ -759,3 +759,56 @@ fn scale_chain_toggles_and_alt_click_matches_dimensions() {
     h.apply(&r);
     assert_eq!(scale(&h), Some(Value::Vec3([50.0, 50.0, 50.0])));
 }
+
+/// The Motion Blur and Frame Blending buttons (and their entries in the panel's menu) set the comps
+/// in the comp as well, as AE does with the preference Switches Affect Nested Comps on; the frame
+/// is another at once, and one undo takes all of it back.
+#[test]
+fn the_comp_switches_reach_nested_comps() {
+    let mut h = H::new();
+    let prefs = std::sync::Arc::new(bae_prefs::PrefsStore::new(bae_prefs::Preferences::default()));
+    h.resources.insert(prefs.clone());
+    let comp = h.comp.clone();
+    let made = h.run(
+        "comp.create",
+        json!({"width": 64, "height": 64, "fps": 30, "name": "In"}),
+    );
+    let inner = path(&made["path"]);
+    h.run(
+        "layer.create",
+        json!({"comp": comp, "kind": "pre_comp", "source": inner}),
+    );
+    let on = |h: &H, attr: &str| {
+        [&comp, &inner].map(|c| {
+            let v = query::static_value(&h.stage.prim(c).unwrap(), attr);
+            v.and_then(|v| v.as_bool()).unwrap_or(false)
+        })
+    };
+    let mut tl = h.bars();
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    for (slot, attr, nests) in [
+        (1.0, "motion_blur", true),
+        (2.0, "frame_blending", true),
+        (3.0, "hide_shy_layers", false),
+    ] {
+        let button = pos2(tl.last_axis.unwrap().left - 23.5 - 24.0 * slot, 13.0);
+        for preference in [true, false] {
+            let mut p = (*prefs.current()).clone();
+            p.set("composition.switches_affect_nested_comps", preference);
+            prefs.set(p).unwrap();
+            assert_eq!(on(&h, attr), [false; 2], "{attr}");
+            let r = h.click(&mut tl, button, Modifiers::NONE);
+            h.apply(&r);
+            assert_eq!(
+                on(&h, attr),
+                [true, nests && preference],
+                "{attr}, {preference}"
+            );
+            h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+            let r = h.click(&mut tl, button, Modifiers::NONE);
+            h.apply(&r);
+            assert_eq!(on(&h, attr), [false; 2], "{attr}, {preference}");
+            h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+        }
+    }
+}

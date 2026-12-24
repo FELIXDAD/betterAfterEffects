@@ -4,6 +4,8 @@
 //!
 //! Nothing here writes to the stage.
 
+use std::collections::HashSet;
+
 use bae_anim::LayerTiming;
 use bae_model::schema::attr_def;
 use bae_model::{AttrSpec, FrameRate, PrimPath, PrimType, PrimView, Stage, Time, TimeRange, Value};
@@ -195,6 +197,21 @@ pub fn layers_folder(comp: &PrimPath) -> PrimPath {
 /// Layers of a comp, topmost first (AE index 1 first).
 pub fn comp_layers(stage: &Stage, comp: &PrimPath) -> Vec<PrimPath> {
     stage.children_of_type(&layers_folder(comp), &PrimType::LAYER)
+}
+
+/// `comp` and every comp nested in it, at any depth, each once.
+pub fn with_nested_comps(stage: &Stage, comp: &PrimPath) -> Vec<PrimPath> {
+    let mut all = vec![comp.clone()];
+    let mut seen: HashSet<PrimPath> = all.iter().cloned().collect();
+    let mut next = 0;
+    while let Some(comp) = all.get(next) {
+        next += 1;
+        let layers = comp_layers(stage, comp);
+        let nested = layers.iter().filter_map(|l| precomp_source(stage, l));
+        let new: Vec<_> = nested.filter(|c| seen.insert(c.clone())).collect();
+        all.extend(new);
+    }
+    all
 }
 
 /// The composition opened by double-clicking this pre-comp layer.

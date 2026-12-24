@@ -93,6 +93,11 @@ const PROXIES: [(ProxyUse, i64); 4] = [
     (ProxyUse::Current, 2),
     (ProxyUse::CompsOnly, 3),
 ];
+const SWITCHES: [(SwitchUse, i64); 3] = [
+    (SwitchUse::Off, 0),
+    (SwitchUse::Checked, 1),
+    (SwitchUse::Current, 2),
+];
 
 fn number_of<T: PartialEq>(table: &[(T, i64)], v: &T) -> i64 {
     table.iter().find(|(x, _)| x == v).map_or(0, |(_, n)| *n)
@@ -108,10 +113,10 @@ fn render_settings(item: &QueueItem, comp: Option<&CompInfo>) -> Value {
         "Disk Cache": 0,
         "Effects": 2,
         "Field Render": 0,
-        "Frame Blending": 1,
+        "Frame Blending": number_of(&SWITCHES, &item.frame_blending),
         "Frame Rate": i32::from(item.frame_rate.is_some()),
         "Guide Layers": 0,
-        "Motion Blur": 1,
+        "Motion Blur": number_of(&SWITCHES, &item.motion_blur),
         "Proxy Use": number_of(&PROXIES, &item.proxy_use),
         "Quality": 2,
         "Resolution": {"x": step, "y": step},
@@ -337,6 +342,14 @@ fn set_item(
         "Proxy Use" => {
             let proxies = PROXIES.iter().find(|(_, n)| *n == number());
             item.proxy_use = proxies.ok_or_else(|| not_yet(name, value))?.0;
+        }
+        "Motion Blur" | "Frame Blending" => {
+            let set = SWITCHES.iter().find(|(_, n)| *n == number());
+            let set = set.ok_or_else(|| not_yet(name, value))?.0;
+            match name {
+                "Motion Blur" => item.motion_blur = set,
+                _ => item.frame_blending = set,
+            }
         }
         "Skip Existing Files" => item.skip_existing = value == true,
         "Frame Rate" => item.frame_rate = (number() == 1).then_some(item.other_rate),

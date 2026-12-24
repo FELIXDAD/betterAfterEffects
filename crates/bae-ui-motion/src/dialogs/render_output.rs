@@ -9,7 +9,7 @@
 
 use bae_model::{PrimPath, Stage};
 use bae_motion::query::{self, CompInfo};
-use bae_render::ExportFormat;
+use bae_render::{ExportFormat, SwitchUse};
 use bae_ui::dialog::{self, Choice, GroupTitle, Outcome};
 use bae_ui::{PanelContext, tr};
 use egui::{Id, Ui};
@@ -39,6 +39,17 @@ fn fixed_menu(ui: &mut Ui, id: &str, entries: &[&'static str], selected: usize, 
         .collect();
     let mut index = entries[..selected].iter().filter(|e| **e != "---").count();
     dialog::dropdown(ui, id, &mut index, &choices, width);
+}
+
+/// The menu of Motion Blur and Frame Blending.
+fn switch_menu(ui: &mut Ui, id: &str, set: &mut SwitchUse) {
+    let uses = render_queue::SWITCH_USES;
+    let mut choices: Vec<Choice<'_>> = vec![Choice::Item(tr(uses[0].1)), Choice::Separator];
+    choices.extend(uses[1..].iter().map(|(_, l)| Choice::Item(tr(l))));
+    let mut i = uses.iter().position(|(u, _)| u == set).unwrap_or(1);
+    if dialog::dropdown(ui, id, &mut i, &choices, 219.0).changed() {
+        *set = uses[i].0;
+    }
 }
 
 /// A "Label: [menu]" row of Render Settings, the label ending at `label_x`
@@ -77,6 +88,8 @@ pub struct RenderSettings {
     span: Span,
     resolution: QueueResolution,
     proxy_use: bae_render::ProxyUse,
+    motion_blur: SwitchUse,
+    frame_blending: SwitchUse,
     /// Use this frame rate, not the comp's.
     other_rate: bool,
     skip_existing: bool,
@@ -106,6 +119,8 @@ impl RenderSettings {
             title: it.comp_name.clone(),
             resolution: it.resolution,
             proxy_use: it.proxy_use,
+            motion_blur: it.motion_blur,
+            frame_blending: it.frame_blending,
             other_rate: it.frame_rate.is_some(),
             skip_existing: it.skip_existing,
             rate: it.frame_rate.unwrap_or(it.other_rate).as_f64(),
@@ -155,6 +170,8 @@ impl RenderSettings {
                     it.set_time_span(span, &info);
                     it.resolution = self.resolution;
                     it.proxy_use = self.proxy_use;
+                    it.motion_blur = self.motion_blur;
+                    it.frame_blending = self.frame_blending;
                     it.skip_existing = self.skip_existing;
                     it.other_rate = bae_model::FrameRate::from_fps(self.rate);
                     it.frame_rate = self.other_rate.then_some(it.other_rate);
@@ -264,20 +281,13 @@ impl RenderSettings {
         let (s, e) = self.range(info);
         dialog::group_box(ui, GroupTitle::Text(tr("Time Sampling")), |ui| {
             let left = column(ui, 0.0, 310.0, |ui| {
-                for (i, (label, id, entries, selected)) in [
-                    ("Frame Blending:", "rs-blending", BLENDING, 2),
-                    ("Field Render:", "rs-field", FIELD_RENDER, 0),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    if i > 0 {
-                        ui.add_space(12.0);
-                    }
-                    settings_row(ui, 80.0, tr(label), |ui| {
-                        fixed_menu(ui, id, entries, selected, 219.0);
-                    });
-                }
+                settings_row(ui, 80.0, tr("Frame Blending:"), |ui| {
+                    switch_menu(ui, "rs-blending", &mut self.frame_blending);
+                });
+                ui.add_space(12.0);
+                settings_row(ui, 80.0, tr("Field Render:"), |ui| {
+                    fixed_menu(ui, "rs-field", FIELD_RENDER, 0, 219.0);
+                });
                 ui.add_space(12.0);
                 // AE greys it while Field Render is off.
                 dialog::enabled_ui(ui, false, |ui| {
@@ -287,7 +297,7 @@ impl RenderSettings {
                 });
                 ui.add_space(12.0);
                 settings_row(ui, 80.0, tr("Motion Blur:"), |ui| {
-                    fixed_menu(ui, "rs-motion-blur", BLENDING, 2, 219.0);
+                    switch_menu(ui, "rs-motion-blur", &mut self.motion_blur);
                 });
                 ui.add_space(12.0);
                 settings_row(ui, 80.0, tr("Time Span:"), |ui| {
@@ -416,12 +426,6 @@ const DEPTH: &[&str] = &[
     "8 bits per channel",
     "16 bits per channel",
     "32 bits per channel",
-];
-const BLENDING: &[&str] = &[
-    "Current Settings",
-    "---",
-    "On for Checked Layers",
-    "Off for All Layers",
 ];
 const FIELD_RENDER: &[&str] = &["Off", "Upper Field First", "Lower Field First"];
 
