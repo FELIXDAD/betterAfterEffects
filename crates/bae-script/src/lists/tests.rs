@@ -156,10 +156,10 @@ const SCRIPT: &str = r#"
                     var kindOf = function (row) { return row.kind === "camera" || row.kind === "light" ? row.kind : "picture"; };
                     var sounds = function (row) { return row.audio && !!row.source && heard(all, row.source); };
                     var solo = {}, t = dice(3), camera = null;
-                    those(rows, function (row) { return row.solo; }).forEach(function (row) {
-                        if (row.enabled) solo[kindOf(row)] = true;
-                        if (told(function () { return sounds(row); }) === true) solo.audio = true;
-                    });
+                    for (i = 0; i < n; i++) if (rows[i].solo) {
+                        if (rows[i].enabled) solo[kindOf(rows[i])] = true;
+                        if (told(function () { return sounds(rows[i]); }) === true) solo.audio = true;
+                    }
                     for (i = 0; i < n; i++) {
                         var layer = comp.layer(i + 1), within = t >= layer.inPoint && t < layer.outPoint;
                         var shown = rows[i].kind !== "audio" && layer.enabled && within && (rows[i].solo || !solo[kindOf(rows[i])]);

@@ -3049,7 +3049,7 @@ fn a_solo_leaves_out_its_own_kind_only() {
         var c = app.project.items.addComp("C", 100, 80, 1, 4, 24);
         var a = c.layers.addSolid([1, 0, 0], "A", 10, 10, 1), b = c.layers.addSolid([1, 0, 0], "B", 10, 10, 1);
         var l = c.layers.addLight("L", [1, 1]), m = c.layers.addLight("M", [1, 1]), k = c.layers.addCamera("K", [1, 1]);
-        function on() { return [a, b, l, m, k].map(function (x) { return x.active ? x.name : "-"; }).join(""); }
+        function on() { var all = [a, b, l, m, k], s = ""; for (var i = 0; i < 5; i++) s += all[i].active ? all[i].name : "-"; return s; }
         var out = [on()];
         a.solo = true; out.push(on());
         l.solo = true; out.push(on());
