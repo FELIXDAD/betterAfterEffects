@@ -622,3 +622,57 @@ fn classic_emitters_render_births_with_the_selected_animation_and_opacity() {
         assert!(draw(1, 0.).iter().all(|p| p[3] == 0.), "{name} opacity");
     }
 }
+
+/// Two copies of a layer have the same rain, snow and particles, as in AE 26.2.1, where each
+/// of these made the same picture on another layer, in another comp, after another effect.
+/// Their own Random Seed tells them apart.
+#[test]
+fn copies_of_a_layer_have_the_same_particles() {
+    let Some(gpu) = context() else { return };
+    let r = IRect::from_size(160, 90);
+    let input = test_image(r).upload(&gpu, TextureFormat::Rgba16Float);
+    let draw = |effect: &str, path: &str, more: Vec<(u32, Value)>| {
+        let mut inst = instance(effect, more);
+        inst.path = bae_model::PrimPath::new(path).unwrap();
+        let p = EffectParams {
+            time: Time::from_seconds(1.2),
+            ..EffectParams::new(&inst)
+        };
+        let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba16Float);
+        let out = builtin(effect).render(&mut target, &p, &input, r).unwrap();
+        target.finish().unwrap();
+        Pixels::download(&gpu, &out).data
+    };
+    let [one, other] = [
+        "/comps/a/layers/one/effects/fx",
+        "/comps/b/layers/two/effects/fx",
+    ];
+    for effect in [
+        "CSRainfall",
+        "CSSnowfall",
+        "CC Bubbles",
+        "CC Drizzle",
+        "CC Mr. Mercury",
+        "CC Particle Systems II",
+        "CC Particle World",
+        "CC Ball Action",
+        "APC Foam",
+        "ADBE Playgnd",
+        "APC Shatter",
+        "CC Scatterize",
+        "CC Star Burst",
+        "CC Glue Gun",
+        "CC Pixel Polly",
+        "CC Hair",
+        "CC PS Classic",
+        "CC PS LE Classic",
+    ] {
+        let first = draw(effect, one, Vec::new());
+        assert!(first == draw(effect, other, Vec::new()), "{effect}");
+    }
+    for (effect, seed) in [("CSRainfall", 22), ("CSSnowfall", 31)] {
+        let first = draw(effect, one, Vec::new());
+        let another = draw(effect, one, vec![(seed, Value::Float(7.))]);
+        assert!(first != another, "{effect}: Random Seed");
+    }
+}

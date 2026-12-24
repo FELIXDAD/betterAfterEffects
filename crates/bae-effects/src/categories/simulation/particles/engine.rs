@@ -298,7 +298,7 @@ pub(super) fn render(
 ) -> Result<GpuImage, RenderError> {
     let rt = gpu::runtime(target.gpu());
     let p = scene.p;
-    let seed = p.p.seed as u32
+    let seed = kind.seed()
         ^ match kind {
             Kind::Foam => p.f(72) as u32,
             Kind::World => p.f(104) as u32,

@@ -50,6 +50,15 @@ pub(crate) enum Kind {
     Glue = 20,
 }
 
+impl Kind {
+    /// What chance begins with, besides the effect's own Random Seed. The same for every
+    /// copy: in AE 26.2.1 all of these make the same picture on another layer, in another
+    /// comp and after other effects.
+    fn seed(self) -> u32 {
+        (self as u32 + 1).wrapping_mul(0x85eb_ca69)
+    }
+}
+
 pub(crate) fn builtin(kind: Kind) -> Builtin {
     catalog::builtin(kind)
 }
