@@ -1204,6 +1204,14 @@ impl bae_gpu::WarmUp for WeakSession {
 const PENDING_FRAMES: u32 = 30;
 
 impl Session {
+    /// Whether something copied in BAE is there to paste.
+    pub(crate) fn has_copied(&self) -> bool {
+        self.clipboard.is_some()
+            || !self.layer_clipboard.is_empty()
+            || !self.content_clipboard.is_empty()
+            || !self.expression_clipboard.is_empty()
+    }
+
     /// Puts expressions on the clipboard; the other clipboards empty, so Paste
     /// pastes them (the last copy wins).
     pub(crate) fn set_expression_clipboard(&mut self, clip: Vec<crate::expr::CopiedExpression>) {

@@ -5,6 +5,12 @@
 
 pub(crate) const ZH: &[(&str, &str)] = &[
     (
+        crate::artwork::NO_COMP,
+        "先打开一个合成，再粘贴复制的图形。",
+    ),
+    (crate::artwork::NOTHING, "剪贴板里没有能粘贴到这里的内容。"),
+    (crate::artwork::NOT_PASTED, "图形没有粘贴进来：{why}"),
+    (
         "What was copied could not be read as artwork",
         "复制的内容不能作为矢量图读取",
     ),

@@ -2882,8 +2882,14 @@ fn go_to(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) {
 
 pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> bool {
     let id = inv.id.as_str();
-    if id == ids::PASTE && crate::artwork::paste(cx, session) {
-        return true;
+    if id == ids::PASTE {
+        if crate::artwork::paste(cx, session) {
+            return true;
+        }
+        if !session.lock().has_copied() {
+            crate::artwork::paste_nothing(cx);
+            return true;
+        }
     }
     let done = act(inv, cx, session);
     if done

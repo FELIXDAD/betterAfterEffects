@@ -1070,6 +1070,59 @@ fn select(h: &Ui, layers: &[PrimPath]) {
     s.selected_keys.clear();
 }
 
+/// What another program copied can be pasted in every project opened in the window, by its menu and
+/// its keys; what was copied in BAE stays with its project.
+#[test]
+fn artwork_can_be_pasted_after_another_project_is_opened() {
+    struct Artwork(bool);
+    impl bae_ui_motion::artwork::Source for Artwork {
+        fn sequence(&self) -> Option<u64> {
+            Some(1)
+        }
+        fn glance(&self) -> (Option<u64>, bool) {
+            (Some(1), self.0)
+        }
+        fn native(&self) -> Option<Vec<u8>> {
+            None
+        }
+        fn pdf(&self) -> Option<Vec<u8>> {
+            None
+        }
+        fn text(&self) -> Option<String> {
+            None
+        }
+    }
+    for artwork in [true, false] {
+        let mut h = three_layers();
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("Saved.bae");
+        h.state().session().lock().artwork.source = Some(std::sync::Arc::new(Artwork(artwork)));
+        assert_eq!(item_enabled(&h, "edit.paste"), artwork);
+        h.state_mut().dialogs.save.push_back(Some(file.clone()));
+        h.state_mut().dispatch(Invocation::new(ids::SAVE_AS));
+        if !artwork {
+            let layers = h.state().layers();
+            select(&h, &layers);
+            key(&mut h, Modifiers::COMMAND, Key::C);
+            assert!(item_enabled(&h, "edit.paste"));
+        }
+        h.state_mut().dispatch(Invocation::new(ids::NEW_PROJECT));
+        new_comp(&mut h);
+        assert_eq!(item_enabled(&h, "edit.paste"), artwork, "a new project");
+        let other = folder.path().join("Other.bae");
+        h.state_mut().dialogs.save.push_back(Some(other));
+        h.state_mut().dispatch(Invocation::new(ids::SAVE_AS));
+        let open = Invocation::with_params(ids::OPEN_PROJECT, serde_json::json!({ "path": file }));
+        h.state_mut().dispatch(open);
+        settle(&mut h);
+        assert_eq!(h.state().doc.location(), Some(file.as_path()));
+        let comp = bae_motion::query::comps(h.state().stage())[0].clone();
+        h.state().session().lock().open_comp(&comp);
+        settle(&mut h);
+        assert_eq!(item_enabled(&h, "edit.paste"), artwork, "an opened project");
+    }
+}
+
 #[test]
 fn layers_copy_cut_and_paste_like_ae() {
     let mut h = three_layers();
