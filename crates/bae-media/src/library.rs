@@ -57,6 +57,7 @@ use crate::frame::{CpuFrame, FrameRequest, GpuFrame};
 use crate::gpu::MediaGpu;
 use crate::meta::{MediaInfo, MediaKind};
 use crate::sequence::{SequencePlayback, SequenceRead};
+use crate::share::Due;
 use crate::source::{MediaError, MediaFormats, MediaSource, OpenOptions, frame_at};
 use crate::time::Time;
 
@@ -257,7 +258,7 @@ struct Session {
     /// The frame last asked of it ([`NOT_ASKED`] before the first), kept
     /// outside the decoder's lock so choosing a decoder never waits for a
     /// decode.
-    asked: AtomicI64,
+    asked: Arc<AtomicI64>,
     /// Physical cursor of the last successful read, including speculative reads.
     decoded: AtomicI64,
     prefetching: AtomicBool,
@@ -286,7 +287,7 @@ impl Session {
             crate::timing::note(crate::timing::Event::Open);
         }
         Arc::new(Session {
-            asked: AtomicI64::new(NOT_ASKED),
+            asked: Arc::new(AtomicI64::new(NOT_ASKED)),
             decoded: AtomicI64::new(NOT_ASKED),
             prefetching: AtomicBool::new(false),
             used: AtomicU64::new(now),
@@ -2773,7 +2774,11 @@ fn decode_locked(
     let started = Instant::now();
     let frame = match still.then(|| picture(decoder, &key, request)).flatten() {
         Some(picture) => gpu.upload_compact(&*picture?, request)?,
-        None => decoder.decode_gpu(request, gpu)?,
+        None => Due {
+            asked: session.asked.clone(),
+            index: request.index,
+        }
+        .during(|| decoder.decode_gpu(request, gpu))?,
     };
     session.decoded.store(request.index, Ordering::Relaxed);
     let steps = crate::timing::Steps::take();

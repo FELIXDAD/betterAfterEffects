@@ -6,8 +6,8 @@
 //! each straight to full-range RGBA, 16 bit.
 
 use crate::MatrixCoefficients;
+use crate::share::Turn;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// What a frame header says (RDD 36 §5.1.1).
 #[derive(Clone, Debug, PartialEq)]
@@ -229,13 +229,23 @@ fn decode_picture(
     let work = Mutex::new(bands.into_iter().zip(rows_of_slices).enumerate());
     let failed = Mutex::new(None);
     let picture_rows = rows;
-    let decode_rows = || {
+    let turn = Turn::new(threads.min(height_mb).saturating_sub(1), threads);
+    // Where `helps`, until another picture needs this thread more; else `more` can get
+    // it help.
+    let decode_rows = |helps: bool, more: &dyn Fn(usize)| {
         let mut scratch = Scratch::default();
         loop {
-            let next = work.lock().unwrap().next();
-            let Some((i, (mut band, spans))) = next else {
+            if helps && turn.leaves() {
                 return;
+            }
+            let (next, left) = {
+                let mut work = work.lock().unwrap();
+                (work.next(), work.len())
             };
+            let Some((i, (mut band, spans))) = next else {
+                break;
+            };
+            more(left);
             let valid = (picture_rows - 16 * i).min(16);
             let mut mb_x = 0;
             for (slice, &mbs) in spans.into_iter().zip(&slices) {
@@ -247,49 +257,33 @@ fn decode_picture(
                 let decoded = decode_slice(slice, header, place, colors, &mut band, &mut scratch);
                 if let Err(e) = decoded {
                     *failed.lock().unwrap() = Some(e);
-                    return;
+                    break;
                 }
                 mb_x += mbs;
             }
         }
-    };
-    let helpers = Helpers::take(threads.min(height_mb).saturating_sub(1), threads);
-    crate::timing::Steps::note(|steps| steps.threads = helpers.0 + 1);
-    std::thread::scope(|scope| {
-        for _ in 0..helpers.0 {
-            let thread = std::thread::Builder::new().name("bae-prores".into());
-            // Without a thread the others decode its rows.
-            let _ = thread.spawn_scoped(scope, decode_rows);
+        if helps {
+            turn.ended();
         }
-        decode_rows();
+    };
+    let help = || decode_rows(true, &|_| ());
+    std::thread::scope(|scope| {
+        decode_rows(false, &|left| {
+            while turn.joins(left) {
+                let thread = std::thread::Builder::new().name("bae-prores".into());
+                // Without a thread the others decode its rows.
+                if thread.spawn_scoped(scope, help).is_err() {
+                    turn.ended();
+                    break;
+                }
+            }
+        });
     });
-    drop(helpers);
+    crate::timing::Steps::note(|steps| steps.threads = turn.threads());
+    drop(turn);
     match failed.into_inner().unwrap() {
         Some(e) => Err(e),
         None => Ok(size),
-    }
-}
-
-/// Threads that help the ones asking for a frame. Several movies at once
-/// share as many as there are cores.
-struct Helpers(usize);
-
-static HELPING: AtomicUsize = AtomicUsize::new(0);
-
-impl Helpers {
-    fn take(wanted: usize, most: usize) -> Self {
-        let mut got = 0;
-        let _ = HELPING.try_update(Ordering::Relaxed, Ordering::Relaxed, |busy| {
-            got = wanted.min(most.saturating_sub(busy));
-            Some(busy + got)
-        });
-        Helpers(got)
-    }
-}
-
-impl Drop for Helpers {
-    fn drop(&mut self) {
-        HELPING.fetch_sub(self.0, Ordering::Relaxed);
     }
 }
 

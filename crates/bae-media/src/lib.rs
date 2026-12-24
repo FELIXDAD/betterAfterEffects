@@ -73,6 +73,7 @@ mod prores;
 pub mod psd;
 pub mod quicktime;
 pub mod sequence;
+mod share;
 mod source;
 pub mod still;
 pub mod time;
