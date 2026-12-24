@@ -843,6 +843,181 @@ impl WeakSession {
     }
 }
 
+impl Session {
+    /// This session with another project open. What the application set up once and what
+    /// the user chose for themselves stays; what is of the project goes.
+    ///
+    /// Every field is named: a new one does not compile until somebody decided. One that
+    /// is set when the application starts, or follows a preference, has to stay. Left
+    /// out, it was at its default from the first project opened on, and nobody was told.
+    fn for_another_project(self) -> Session {
+        let Session {
+            // The sound device, and what the preferences say of it.
+            output,
+            output_config,
+            output_devices,
+            refreshing_devices,
+            audio_mapping,
+            master_db,
+            retry_audio_after,
+            opening_audio,
+            mute_slow_preview,
+            // How the user works, whichever project is open.
+            preview,
+            mini_flow_options,
+            last_effect,
+            view_options,
+            view_shortcuts,
+            layer_controls,
+            panel_background,
+            remembered_interpretation,
+            text_defaults,
+            straight_quotes,
+            // What was copied, but for layers: their sources are in the project they are from.
+            clipboard,
+            content_clipboard,
+            expression_clipboard,
+            text_format_clipboard,
+            artwork,
+            // Counted on: a viewer compares them with those it saw last.
+            project,
+            purge,
+            snapshot_purge,
+            solid_reload,
+            // The project's.
+            footage_project_dir: _,
+            locating: _,
+            loading_lut: _,
+            auto_key: _,
+            held_viewer_time: _,
+            follow_view: _,
+            my_pointer: _,
+            channel_frame: _,
+            timing_column_frame: _,
+            layer_times: _,
+            histogram_wanted: _,
+            histogram: _,
+            histogram_stamp: _,
+            frame_render_time: _,
+            active_comp: _,
+            last_comp: _,
+            open_comps: _,
+            comp_flow: _,
+            mini_flow: _,
+            times: _,
+            selected_layers: _,
+            selected_keys: _,
+            selected_props: _,
+            hidden_rows: _,
+            essential_comp: _,
+            vertex_path: _,
+            viewer_pins: _,
+            vertex_indices: _,
+            vertex_request: _,
+            selected_groups: _,
+            reveal_tracker: _,
+            selected_effects: _,
+            effect_anchor: _,
+            effect_lead: _,
+            group_anchor: _,
+            point_pick: _,
+            controls_views: _,
+            graph_set: _,
+            graph_editor: _,
+            key_dialog: _,
+            selected_items: _,
+            playback: _,
+            playback_stats: _,
+            audio_clock: _,
+            last_scrub: _,
+            mix_revision: _,
+            mix_has_audio: _,
+            footage_sound: _,
+            next_options: _,
+            fixed_resolution: _,
+            source_views: _,
+            views3d: _,
+            roi: _,
+            roi_cropped: _,
+            layer_panel: _,
+            open_liquify: _,
+            liquify_tool: _,
+            focus_expression: _,
+            rename_item: _,
+            reveal_in_project: _,
+            browse_presets: _,
+            project_search: _,
+            cached_preview: _,
+            reveal: _,
+            validated: _,
+            reveal_style_groups: _,
+            scrub: _,
+            moving_layers: _,
+            remote_drags: _,
+            editing_now: _,
+            timeline_hover: _,
+            key_preview: _,
+            layer_clipboard: _,
+            pending: _,
+            queue_comps: _,
+            reserved: _,
+            last_u: _,
+            last_l: _,
+            last_m: _,
+            last_e: _,
+            last_f: _,
+            last_s: _,
+            layer_number: _,
+            motion_sketch: _,
+            info: _,
+            timeline_toggles: _,
+            scope_frame: _,
+            scope_source: _,
+            text_selection: _,
+            text_caret: _,
+            text_paste: _,
+            footage_view: _,
+            flowchart_root: _,
+            flowchart_reveal: _,
+            expr_errors: _,
+        } = self;
+        let copied_here = clipboard.is_some()
+            || !content_clipboard.is_empty()
+            || !expression_clipboard.is_empty();
+        Session {
+            output,
+            output_config,
+            output_devices,
+            refreshing_devices,
+            audio_mapping,
+            master_db,
+            retry_audio_after,
+            opening_audio,
+            mute_slow_preview,
+            preview,
+            mini_flow_options,
+            last_effect,
+            view_shortcuts,
+            layer_controls,
+            panel_background,
+            remembered_interpretation,
+            text_defaults,
+            straight_quotes,
+            clipboard,
+            content_clipboard,
+            expression_clipboard,
+            text_format_clipboard,
+            purge,
+            snapshot_purge,
+            solid_reload,
+            view_options: view_options.for_another_project(),
+            artwork: artwork.for_another_project(copied_here),
+            project: project + 1,
+            ..Session::default()
+        }
+    }
+}
+
 impl SharedSession {
     pub fn downgrade(&self) -> WeakSession {
         WeakSession(Arc::downgrade(&self.0))
@@ -852,26 +1027,14 @@ impl SharedSession {
         self.0.lock().unwrap()
     }
 
-    /// A new or opened project in the same window: fresh view state on this
-    /// same session. Panels, the script host and the audio warm-up all reach
-    /// the session through it, so the audio output (an application device)
-    /// stays open; the loop setting is the user's, not the project's.
+    /// A new or opened project in the same window: this same session, which panels, the
+    /// script host and the audio warm-up reach it through, with fresh view state
+    /// ([`Session::for_another_project`]).
     pub fn replace_project(&self) {
         let mut s = self.lock();
         s.stop();
-        let fresh = Session {
-            output: s.output.take(),
-            output_config: std::mem::take(&mut s.output_config),
-            output_devices: std::mem::take(&mut s.output_devices),
-            refreshing_devices: s.refreshing_devices,
-            audio_mapping: s.audio_mapping,
-            retry_audio_after: s.retry_audio_after.take(),
-            opening_audio: s.opening_audio,
-            preview: s.preview.clone(),
-            project: s.project + 1,
-            ..Session::default()
-        };
-        *s = fresh;
+        let next = std::mem::take(&mut *s).for_another_project();
+        *s = next;
     }
 
     /// Called on a background thread. Device negotiation may block in the OS
@@ -1043,6 +1206,14 @@ impl bae_gpu::WarmUp for WeakSession {
 const PENDING_FRAMES: u32 = 30;
 
 impl Session {
+    /// Whether something copied in BAE is there to paste.
+    pub(crate) fn has_copied(&self) -> bool {
+        self.clipboard.is_some()
+            || !self.layer_clipboard.is_empty()
+            || !self.content_clipboard.is_empty()
+            || !self.expression_clipboard.is_empty()
+    }
+
     /// Puts expressions on the clipboard; the other clipboards empty, so Paste
     /// pastes them (the last copy wins).
     pub(crate) fn set_expression_clipboard(&mut self, clip: Vec<crate::expr::CopiedExpression>) {
@@ -2763,6 +2934,176 @@ mod tests {
             );
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
+    }
+
+    /// A session's fields as text, by name.
+    fn fields(session: &Session) -> std::collections::BTreeMap<String, String> {
+        let mut fields = std::collections::BTreeMap::new();
+        let mut name = String::new();
+        for line in format!("{session:#?}").lines() {
+            // (Those of the session itself are indented once.)
+            let own = line
+                .strip_prefix("    ")
+                .filter(|l| !l.starts_with([' ', '}', ']', ')']));
+            let new = own.and_then(|l| l.split_once(": "));
+            if let Some((field, value)) = new {
+                name = field.to_owned();
+                fields.insert(name.clone(), value.to_owned());
+            } else if let Some(value) = fields.get_mut(&name) {
+                value.push_str(line);
+            }
+        }
+        fields
+    }
+
+    /// Everything that is set once, when the application starts or by the user for
+    /// themselves, is there in the next project; nothing else is.
+    #[test]
+    fn another_project_keeps_what_is_not_the_last_ones() {
+        struct Copied;
+        impl crate::artwork::Source for Copied {
+            fn sequence(&self) -> Option<u64> {
+                Some(7)
+            }
+            fn glance(&self) -> (Option<u64>, bool) {
+                (Some(7), true)
+            }
+            fn native(&self) -> Option<Vec<u8>> {
+                None
+            }
+            fn pdf(&self) -> Option<Vec<u8>> {
+                None
+            }
+            fn text(&self) -> Option<String> {
+                None
+            }
+        }
+        let comp = PrimPath::new("/comps/a").unwrap();
+        let tree = bae_model::PrimTree {
+            name: "a".into(),
+            spec: Default::default(),
+            children: vec![],
+        };
+        let shared = SharedSession::default();
+        let blank = fields(&shared.lock());
+        {
+            let mut s = shared.lock();
+            // The sound.
+            s.output_config.latency_ms = 50;
+            s.output_devices = Arc::new(bae_media::playback::OutputDevices {
+                default_name: "Speakers".into(),
+                ..Default::default()
+            });
+            (s.refreshing_devices, s.opening_audio) = (true, true);
+            s.audio_mapping = (true, true);
+            s.master_db = -12.0;
+            s.retry_audio_after = Some(Instant::now());
+            s.mute_slow_preview = true;
+            // The user's.
+            s.preview.favor_active_camera = false;
+            s.mini_flow_options.left_to_right ^= true;
+            s.last_effect = Some("ADBE Fill".into());
+            s.view_options.rulers = true;
+            s.view_shortcuts.0.swap(0, 2);
+            s.layer_controls.handles = false;
+            s.panel_background.custom = [1, 2, 3];
+            s.remembered_interpretation = Some(serde_json::json!({"fps": 24}));
+            let text = bae_model::TextDocument::new("", "Arial", 40.0);
+            s.text_defaults = Some(text.clone());
+            s.straight_quotes = true;
+            // Copied.
+            s.clipboard = Some(KeyClipboard {
+                props: vec![],
+                values: true,
+            });
+            s.content_clipboard = vec![bae_motion::CopiedContent {
+                path: comp.clone(),
+                tree: tree.clone(),
+            }];
+            s.expression_clipboard = vec![crate::expr::CopiedExpression {
+                rel: String::new(),
+                attr: "transform:opacity".into(),
+                source: "time".into(),
+            }];
+            s.text_format_clipboard = Some((text.style, text.paragraph));
+            s.artwork.source = Some(Arc::new(Copied));
+            s.artwork.copied_here();
+            // Counted.
+            (s.project, s.purge, s.snapshot_purge) = (3, 4, 5);
+            s.solid_reload = Some((6, comp.clone()));
+            // The project's.
+            s.open_comp(&comp);
+            s.selected_layers = vec![comp.clone()];
+            s.layer_clipboard = vec![bae_motion::CopiedLayer {
+                path: comp.clone(),
+                tree,
+                parent: None,
+            }];
+            s.auto_key = true;
+            s.fixed_resolution = true;
+        }
+        let before = fields(&shared.lock());
+        shared.replace_project();
+        let after = fields(&shared.lock());
+        assert!(shared.lock().artwork.source.is_some());
+
+        let stays = [
+            "output_config",
+            "output_devices",
+            "refreshing_devices",
+            "opening_audio",
+            "audio_mapping",
+            "master_db",
+            "retry_audio_after",
+            "mute_slow_preview",
+            "preview",
+            "mini_flow_options",
+            "last_effect",
+            "view_options",
+            "view_shortcuts",
+            "layer_controls",
+            "panel_background",
+            "remembered_interpretation",
+            "text_defaults",
+            "straight_quotes",
+            "clipboard",
+            "content_clipboard",
+            "expression_clipboard",
+            "text_format_clipboard",
+            "artwork",
+            "purge",
+            "snapshot_purge",
+            "solid_reload",
+        ];
+        assert_eq!(before.len(), blank.len());
+        for (name, was) in &before {
+            let now = &after[name];
+            if name == "project" {
+                assert_eq!((was.as_str(), now.as_str()), ("3,", "4,"));
+            } else if stays.contains(&name.as_str()) {
+                assert_ne!(was, &blank[name], "{name} was not set by this test");
+                assert_eq!(now, was, "{name} is lost with another project");
+            } else {
+                assert_eq!(now, &blank[name], "{name} is the last project's");
+            }
+        }
+    }
+
+    /// Output simulation belongs to what a project is made for, and with nothing of
+    /// BAE's own to paste, Paste takes what another program copied before.
+    #[test]
+    fn another_project_shows_its_own_output_and_pastes_what_there_is() {
+        let shared = SharedSession::default();
+        {
+            let mut s = shared.lock();
+            s.view_options.grid = true;
+            s.view_options.simulate_output = crate::display_color::SimulateOutput::Rec709;
+            s.layer_clipboard = vec![];
+        }
+        shared.replace_project();
+        let s = shared.lock();
+        assert!(s.view_options.grid);
+        assert_eq!(s.view_options.simulate_output, Default::default());
     }
 
     #[test]

@@ -110,9 +110,65 @@ pub fn restore_altgr(
     }
 }
 
+/// Ctrl+V reaches BAE also where the clipboard has no text, as after a copy in Illustrator:
+/// egui-winit looks for text there and, if there is none, drops the press. A held key does not
+/// paste again and again. (macOS: the menu has the shortcut.)
+pub fn restore_paste(
+    events: &mut Vec<egui::Event>,
+    before: usize,
+    mods: egui::Modifiers,
+    key: (&winit::keyboard::Key, winit::keyboard::PhysicalKey),
+    repeat: bool,
+) {
+    use winit::keyboard::{Key, KeyCode, NamedKey};
+    // (Which key it is, as egui-winit has it: a letter egui does not know goes by its place.)
+    let known = match key.0 {
+        Key::Character(c) => egui::Key::from_name(c),
+        _ => None,
+    };
+    let pastes = match key.0 {
+        Key::Named(NamedKey::Paste) => true,
+        Key::Named(NamedKey::Insert) => mods.shift,
+        _ if known.is_some() => mods.command && known == Some(egui::Key::V),
+        _ => mods.command && key.1 == KeyCode::KeyV,
+    };
+    if pastes && !repeat && events.len() == before {
+        events.push(egui::Event::Paste(String::new()));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A copy in Illustrator leaves no text: egui-winit gives no event for Ctrl+V then.
+    #[test]
+    fn ctrl_v_pastes_without_text_on_the_clipboard() {
+        use egui::{Event, Modifiers};
+        use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
+        let v = Key::Character("v".into());
+        let ctrl = Modifiers::CTRL | Modifiers::COMMAND;
+        let got = |mut events: Vec<Event>, mods, key: &Key, repeat| {
+            let key = (key, PhysicalKey::Code(KeyCode::KeyV));
+            restore_paste(&mut events, 0, mods, key, repeat);
+            events
+        };
+        assert_eq!(got(vec![], ctrl, &v, false), [Event::Paste(String::new())]);
+        // With Caps Lock, on a Russian keyboard, with an input method.
+        let others = ["V", "м"].map(|c| Key::Character(c.into()));
+        for key in others.iter().chain([&Key::Named(NamedKey::Process)]) {
+            assert_eq!(got(vec![], ctrl, key, false).len(), 1, "{key:?}");
+        }
+        let paste = Key::Named(NamedKey::Paste);
+        assert_eq!(got(vec![], Modifiers::NONE, &paste, false).len(), 1);
+        // With text it is there already; held down it goes on with that alone.
+        let text = vec![Event::Paste("a".into())];
+        assert_eq!(got(text.clone(), ctrl, &v, false), text);
+        assert_eq!(got(vec![], ctrl, &v, true), []);
+        // Typing.
+        assert_eq!(got(vec![], Modifiers::NONE, &v, false), []);
+        assert_eq!(got(vec![], ctrl, &Key::Character("b".into()), false), []);
+    }
 
     #[cfg(windows)]
     #[test]

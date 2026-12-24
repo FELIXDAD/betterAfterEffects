@@ -359,4 +359,28 @@ fn paste_takes_what_was_copied_last() {
     clip.1.store(true, std::sync::atomic::Ordering::Relaxed);
     assert_eq!(run(&mut h, &mut tl, ids::PASTE).len(), 6);
     assert_eq!(*said.lock().unwrap(), 2);
+    // Another project in the window: other programs' copies are pasted as before.
+    clip.1.store(false, std::sync::atomic::Ordering::Relaxed);
+    clip.copy(Some(two_squares()));
+    let shared = h.session();
+    shared.replace_project();
+    assert!(is_last(&h));
+    shared.lock().open_comp(&comp);
+    assert_eq!(run(&mut h, &mut tl, ids::PASTE).len(), 8);
+    // What was copied in BAE went with its project; that there is nothing is said.
+    h.session().lock().selected_layers = vec![solid.clone()];
+    run(&mut h, &mut tl, ids::COPY);
+    shared.replace_project();
+    shared.lock().open_comp(&comp);
+    clip.copy(None);
+    assert_eq!(run(&mut h, &mut tl, ids::PASTE).len(), 8);
+    assert_eq!(*said.lock().unwrap(), 3);
+    // And that no comp is open to paste it into.
+    clip.1.store(false, std::sync::atomic::Ordering::Relaxed);
+    clip.copy(Some(two_squares()));
+    h.session().lock().close_comp(&comp);
+    h.action(&mut tl, Invocation::new(ids::PASTE));
+    assert_eq!(*said.lock().unwrap(), 4);
+    assert!(placements.try_recv().is_err());
+    assert_eq!(query::comp_layers(&h.stage, &comp).len(), 8);
 }
