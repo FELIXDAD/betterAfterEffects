@@ -14,6 +14,7 @@ mod look;
 pub(crate) mod pattern;
 mod text;
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -245,7 +246,10 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
     let data = unpack(data)?;
     let (text, pixels) = image::split(&data);
     let mut pixels = pixels.into_iter();
-    let mut lines = text.split(['\r', '\n']).map(str::trim_end);
+    // How many of its lines draw something, and how many of these are read below.
+    let (drawn, mut seen) = (Cell::new(0), 0);
+    let count = |line: &&str| drawn.set(drawn.get() + usize::from(draws(line)));
+    let mut lines = text.split(['\r', '\n']).map(str::trim_end).inspect(count);
     let mut out = Native::default();
     let mut boards = Boards::default();
     let mut setup = Setup::default();
@@ -262,8 +266,13 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
     // The one being read, and what was lacking before it.
     let mut reading: Option<(String, Rect, Option<String>)> = None;
     // Every document has a few that nothing in it is filled with.
-    let art = ["%AI14_BeginSymbol", "%AI5_BeginLayer"];
-    let art = art.iter().filter_map(|mark| text.find(mark)).min();
+    let layers = text.find("%AI5_BeginLayer");
+    let art = text
+        .find("%AI14_BeginSymbol")
+        .into_iter()
+        .chain(layers)
+        .min();
+    let ruler = layers.and_then(|at| look::ruler(&text[..at]));
     let is_used = |name: &str| {
         let art = art.map_or("", |at| &text[at..]);
         art.contains(&format!("({name}) "))
@@ -277,6 +286,7 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
     // The object that ended last: may have its name still to come, and, a group, its opacity.
     let (mut unnamed, mut unpainted) = (false, false);
     while let Some(mut line) = lines.next() {
+        seen += usize::from(draws(line));
         if reading.is_some() {
             // Its drawing is in comments; so are the dictionaries of what is in it.
             line = line.strip_prefix("%_").unwrap_or(line);
@@ -288,7 +298,7 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                 while depth > 0
                     && let Some(line) = lines.next()
                 {
-                    depth += i32::from(line.ends_with(" :")) - i32::from(line == "%_;");
+                    depth += dictionaries(line);
                 }
                 continue;
             }
@@ -305,12 +315,13 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                 // What a symbol looks like, in the same operators.
                 "AI14_BeginSymbol" if open.len() == 1 => {
                     setup.read_profile(&text);
-                    look = Look::default();
+                    look = Look::on_canvas(ruler);
                     let name = lines.next().and_then(quoted).unwrap_or_default();
                     symbol = Some((name, out.lacks.take()));
                     open.push(Node::default());
                 }
                 "AI10_EndSymbol" => {
+                    look = Look::default();
                     while open.len() > 1 {
                         close(&mut open);
                     }
@@ -322,6 +333,7 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                 }
                 // (`E`, the end of its drawing, comes before it.)
                 "AI3_EndPattern" => {
+                    look = Look::default();
                     while open.len() > 1 {
                         close(&mut open);
                     }
@@ -350,7 +362,7 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                     match name.zip(area).filter(|(name, _)| is_used(name)) {
                         Some((name, area)) => {
                             setup.read_profile(&text);
-                            look = Look::default();
+                            look = Look::on_canvas(ruler);
                             reading = Some((name, area, out.lacks.take()));
                             open.push(Node::default());
                         }
@@ -471,6 +483,7 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
             "/AI11Text :" => {
                 add(&mut open, Kind::Text);
                 let block: Vec<&str> = lines.by_ref().take_while(|l| *l != ";").collect();
+                seen += block.iter().filter(|l| draws(l)).count();
                 let hidden = look.hidden;
                 // Its frame is drawn in there, in the same operators; what they say of colours
                 // is so for what comes after the text, too.
@@ -655,6 +668,10 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
             }
         }
     }
+    // Something above took more for its own than it should have.
+    if drawn.get() != seen || reading.is_some() || symbol.is_some() {
+        out.lack("a part that was passed over");
+    }
     while open.len() > 1 {
         close(&mut open);
     }
@@ -696,6 +713,30 @@ fn close(open: &mut Vec<Node>) -> bool {
     }
     open.last_mut().expect("one is open").children.push(node);
     true
+}
+
+/// Whether an object is drawn with this line.
+fn draws(line: &str) -> bool {
+    let object = [
+        "/AI11Text :",
+        "/SymbolInstance :",
+        "%AI5_BeginRaster",
+        "%AI5_BeginPlace",
+    ];
+    match line.len() {
+        0 => false,
+        1 => matches!(line, "f" | "F" | "s" | "S" | "b" | "B" | "n" | "N"),
+        _ => line.len() > 10 && object.contains(&line),
+    }
+}
+
+/// How many dictionaries begin in this line of one, less those that end. Those in it end with
+/// their names: `; (ai::LiveShape) ,`.
+fn dictionaries(line: &str) -> i32 {
+    let line = line.strip_prefix("%_").unwrap_or(line);
+    // (`/Dictionary : /NotRecorded ,` begins one, `/XMLUID : (a) ; (AI10_ArtUID) ,` is whole.)
+    let begins = line.ends_with(" :") || line.contains(" : ") && !line.contains(" ; ");
+    i32::from(line.starts_with('/') && begins) - i32::from(line.starts_with(';'))
 }
 
 /// Whether there is something else than groups in `node`.

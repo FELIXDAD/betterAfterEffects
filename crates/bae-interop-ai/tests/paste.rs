@@ -905,6 +905,15 @@ fn patterns_are_images_of_their_piece() {
         %_/ArtDictionary :|%_/XMLUID : (a) ; (AI10_ArtUID) ,|%_/Dictionary : /More :|%_;|%_;|%_|E|\
         %AI3_EndPattern";
     let square = "0 0 m|100 0 L|100 100 L|0 100 L|0 0 L|";
+    // With what Illustrator notes of a rectangle that is still one.
+    let live = "%_/Dictionary :|%_(ai::Rectangle) /UnicodeString (ai::LiveShape::HandlerName) ,|\
+        %_/Dictionary :|%_0 /Real (ai::Rectangle::Angle) ,|%_; (ai::LiveShape::Params) ,|\
+        %_; (ai::LiveShape) ,|%_/Dictionary : /NotRecorded ,|%_1 0 0 -1 0 16384 /RealMatrix|\
+        %_ (CAIGradientTformMatrix) ,|%_; (Adobe_AI9_ArtStyle_Dictionary) ,|%_1 /Int (Kind) ,|";
+    let piece = &piece.replace(
+        "%_/Dictionary : /More :|",
+        &format!("{live}%_/Dictionary : /More :|"),
+    );
     // As it is, then turned by 90 degrees.
     for (matrix, down) in [("1 0 0 1 0 0", false), ("0 1 -1 0 0 0", true)] {
         let art = format!(
@@ -1009,6 +1018,90 @@ fn symbols_are_read_without_the_pdf() {
         [0.0, 20.0]
     );
     assert_eq!(points[2][0] - points[0][0], 40.0);
+}
+
+/// The gradients in a symbol or a pattern are placed on the canvas, its paths from an origin of
+/// their own, y the other way: the gradient runs along the shape, from one corner to the other.
+#[test]
+fn gradients_in_symbols_and_patterns_are_on_their_shapes() {
+    let list = "%AI5_BeginGradient: (Fade)|(Fade) 0 2 Bd|[|0 0 0 0 1 0 0 2 1 6 50 0 %_BS|\
+        0 0 0 0 0 0 1 2 0 6 50 100 %_BS|BD|%AI5_EndGradient";
+    let ruler = "%_/AI11TextDocument : ,|%_1000 2000 /RulerOrigin ,";
+    let shape = |left: f64, [high, x, y]: [f64; 3], c: &str| {
+        let right = left + 20.0;
+        format!(
+            "{c}{left} 20 m|{c}{left} 30 L|{c}{right} 30 L|{c}{right} 20 L|{c}Bb|\
+             {c}1 (Fade) 0 0 0 1 1 0 0 1 0 0 1 Bg|{c}20 0 0 {high} {x} {y} Xm|{c}f|{c}0 BB"
+        )
+    };
+    let runs_along = |copied: &Copied| {
+        let [path] = paths(copied)[..] else {
+            panic!("{:?}", copied.doc)
+        };
+        let x = path.subpaths[0].vertices.iter().map(|p| p[0]);
+        let (left, right) = (
+            x.clone().fold(f64::MAX, f64::min),
+            x.fold(f64::MIN, f64::max),
+        );
+        let Brush::Gradient(g) = &path.paints[0].brush else {
+            panic!("{path:?}")
+        };
+        assert_eq!((g.start.x, g.end.x), (left, right));
+        let y = path.subpaths[0].vertices.iter().map(|p| p[1]);
+        assert_eq!(g.start.y, y.fold(f64::MIN, f64::max));
+    };
+    let symbol = format!(
+        "{list}|{ruler}|%AI14_BeginSymbol|(Arrow)|0 A|0 Xw|u|{}|U|9 () XW|%AI10_EndSymbol",
+        shape(-5.0, [-10.0, -1005.0, 1980.0], "")
+    );
+    let used = "/SymbolInstance :|(Arrow)  /SymbolRef ,|2 0 0 2 100 50 /RTransformMatrix|,|;";
+    let copied = read_native(native(&symbol, used).as_bytes()).unwrap();
+    runs_along(&copied);
+    // Of what is in the layer it is where it says.
+    let art = format!("{used}|{}", shape(0.0, [10.0, 0.0, 20.0], ""));
+    let both = read_native(native(&symbol, &art).as_bytes()).unwrap();
+    let Brush::Gradient(g) = &paths(&both)[1].paints[0].brush else {
+        panic!("{:?}", both.doc)
+    };
+    assert_eq!(g.end.x - g.start.x, 20.0);
+    assert_eq!(g.start.x, paths(&both)[1].subpaths[0].vertices[0][0]);
+    let pattern = format!(
+        "{list}|{ruler}|%AI3_BeginPattern: (Bars)|(Bars) 10 20 30 50|{}|E|%AI3_EndPattern",
+        shape(10.0, [-10.0, -990.0, 1980.0], "%_")
+    );
+    let art = format!("(Bars) 0 0 1 1 0 0 0 0 0 [1 0 0 1 0 0] p|{SQUARE}|f");
+    let mut copied = read_native(native(&pattern, &art).as_bytes()).unwrap();
+    let mut drawn = 0;
+    copied.fill_patterns(&mut |alone, [w, h]| {
+        drawn += 1;
+        runs_along(alone);
+        Some(vec![0; (w * h * 4) as usize])
+    });
+    assert_eq!(drawn, 1);
+}
+
+/// Data in which something never ends: what follows would be a part of that, and nobody would know.
+/// The PDF has all of it.
+#[test]
+fn what_is_passed_over_is_missed() {
+    let pattern = |note: &str, end: &str| {
+        format!(
+            "%AI3_BeginPattern: (Bars)|(Bars) 0 0 20 20|%_0 0 m|%_0 9 L|%_9 9 L|%_f|\
+             %_/ArtDictionary :|{note}%_;|%_|E|{end}"
+        )
+    };
+    let art = format!("(Bars) 0 0 1 1 0 0 0 0 0 [1 0 0 1 0 0] p|{SQUARE}|f");
+    let read = |setup: &str| read_native(native(setup, &art).as_bytes());
+    let end = "%AI3_EndPattern";
+    assert!(read(&pattern("", end)).is_ok());
+    let missed = "a part that was passed over";
+    assert_eq!(read(&pattern("%_/Another :|", end)).unwrap_err(), missed);
+    assert_eq!(read(&pattern("", "")).unwrap_err(), missed);
+    let symbol = "%AI14_BeginSymbol|(Arrow)|0 0 m|0 9 L|9 9 L|f";
+    assert_eq!(read(symbol).unwrap_err(), missed);
+    // A text that does not end takes what is after it.
+    let text = format!("{SQUARE}|f|/AI11Text :|0 /StoryIndex ,|{SQUARE}|f");
+    assert!(read_native(native("", &text).as_bytes()).is_err());
 }
 
 /// What cannot be read in a symbol, or a mask there, matters only where the symbol is used.
