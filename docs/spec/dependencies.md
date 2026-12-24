@@ -184,7 +184,7 @@ wgpu v30.0.2
 |---|---|---|---|---|
 | image | 0.25.10 | 无默认 | 08、17 | 最新 |
 | ufbx | 0.11.8 | 无（没有可选功能） | 04（bae-render 读 FBX） | 最新。单个 C 文件，构建时用已有的 `cc`；MIT 或公有领域，许可证在 `assets/licenses/ufbx.txt`，随安装包发。release 用 opt-level s |
-| exr | 1.74.3 | 无默认 | 08 | 最新 |
+| exr | 1.74.3 | 无默认 | 08 | 最新。用根 `Cargo.toml` 的 `[patch.crates-io]` 换成 `vendor/exr`：B44 的两张表（256 KB）改成用到时现算，结果逐个相同（`vendor/exr/BAE-PATCH.md`） |
 | png | 0.18.1 | 默认 | 08、17（`render.frame` 返回 PNG） | 最新；= vello 0.12.0 用的版本 |
 | zune-jpeg | 0.5.15 | 默认 | 08 | 最新 |
 | symphonia | 0.6.1 | 无默认 | 08 | 最新 |
