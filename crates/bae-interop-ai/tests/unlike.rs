@@ -44,6 +44,23 @@ fn plain_artwork_is_as_it_is() {
     assert!(doc.unlike.is_empty() && art.unlike.is_empty());
 }
 
+/// Illustrator says in every document how much smaller than drawn it is kept.
+#[test]
+fn documents_kept_at_a_tenth() {
+    let art = format!("{RED}|{SQUARE}|f|{}", named("Square"));
+    let of = |scale: &str| {
+        let (doc, art) = read(&format!("%AI24_LargeCanvasScale: {scale}"), &art);
+        assert_eq!(doc.unlike, art.unlike);
+        doc.unlike
+    };
+    assert!(of("1").is_empty());
+    let whole = Unlike {
+        what: Difference::LargeCanvas,
+        object: None,
+    };
+    assert_eq!(of("10"), [whole]);
+}
+
 /// Blending in a group reaches what is below the group only in Illustrator; where nothing is
 /// there, or the group is isolated, it is the same.
 #[test]

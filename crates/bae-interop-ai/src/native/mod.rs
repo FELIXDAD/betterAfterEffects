@@ -41,6 +41,8 @@ pub(crate) struct Native {
     layers: Vec<Node>,
     /// The first thing whose look the data do not say (or this module does not read).
     lacks: Option<String>,
+    /// Whether it is kept at a tenth of its size.
+    large: bool,
     /// Why a pattern is shown as a plain grey.
     pattern: Option<String>,
     /// What of the looks in the Appearance panel is there only as what it draws.
@@ -641,6 +643,7 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                 }
                 _ if open.len() == 1 => {
                     setup.comment(rest);
+                    out.large = setup.large;
                     boards.line(rest, &mut out.boards);
                 }
                 "_/Mask :" => {
@@ -1221,6 +1224,9 @@ impl Native {
             node.children.iter().rev().for_each(|c| all(c, name, out));
         }
         let mut out = Vec::new();
+        if self.large {
+            out.push(Unlike::new(Difference::LargeCanvas, None));
+        }
         for layer in self.layers.iter().rev() {
             all(layer, None, &mut out);
         }

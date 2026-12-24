@@ -47,6 +47,8 @@ pub(super) struct Setup {
     /// A CMYK document's profile.
     profile: Option<Cmyk>,
     cmyk: bool,
+    /// Whether all of it is kept at a tenth of its size.
+    pub large: bool,
     ramps: HashMap<String, Option<Ramp>>,
     reading: Option<(String, Option<Ramp>)>,
 }
@@ -470,6 +472,8 @@ impl Setup {
             }
         } else if line == "AI9_ColorModel: 2" {
             self.cmyk = true;
+        } else if let Some(scale) = line.strip_prefix("AI24_LargeCanvasScale: ") {
+            self.large = scale.trim() != "1";
         }
     }
 

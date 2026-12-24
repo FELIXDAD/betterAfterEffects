@@ -488,6 +488,7 @@ const ZH: &[(&str, &str)] = &[
     ),
     (crate::unlike_illustrator::MORE, "{objects}，还有 {n} 处"),
     (crate::unlike_illustrator::UNNAMED, "没有名字的对象"),
+    (crate::unlike_illustrator::ALL, "整个文档"),
     (
         crate::unlike_illustrator::FONTS,
         "缺少这些字体，先用别的字体显示。",
@@ -505,6 +506,10 @@ const ZH: &[(&str, &str)] = &[
         "挖空组显示成了普通的组。",
     ),
     ("The pattern is grey.", "图案显示成了灰色。"),
+    (
+        "Illustrator keeps documents with very large artboards at a tenth of their size, and so it is here. At a scale of 1000 % it has its full size.",
+        "画板特别大的文档，Illustrator 自己按十分之一的大小存，这里也是十分之一大。缩放到 1000% 就是原来的大小。",
+    ),
     (
         "The blending modes in the pattern reach only what is in the pattern.",
         "图案里的混合模式只在图案里起作用，和下面的画面不混合。",
@@ -844,6 +849,7 @@ mod tests {
                 u::INTRO,
                 u::MORE,
                 u::UNNAMED,
+                u::ALL,
                 u::FONTS,
             ];
             strings.extend(texts.map(String::from));
