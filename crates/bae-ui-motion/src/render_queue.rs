@@ -3048,13 +3048,13 @@ impl RenderQueuePanel {
             ui.add_space(rest - chrome::FOOTER_H - 1.0);
         }
         chrome::rule(ui);
-        let started = current
-            .as_ref()
-            .and_then(|c| c.1)
-            .map(bae_platform::utc_label);
+        let started = current.as_ref().and_then(|c| c.1).map(crate::dates::moment);
+        // (As in AE, nothing while nothing renders.)
+        let ram = q.running.then(chrome::ram).flatten();
         chrome::footer(
             ui,
             if q.running { tr("Rendering") } else { "" },
+            ram.as_deref(),
             started.as_deref(),
             current.as_ref().map(|c| c.2.2),
         );
@@ -3314,7 +3314,7 @@ fn item_ui(
             },
             "Started" => item
                 .started
-                .map(bae_platform::utc_label)
+                .map(crate::dates::moment)
                 .unwrap_or_else(|| "-".to_owned()),
             "Render Time" => {
                 let secs = match item.status {
@@ -3761,6 +3761,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Message:", "消息:"),
     ("Elapsed:", "已用时间:"),
     ("Remaining:", "剩余时间:"),
+    ("{used}% used of {total} GB", "已使用 {total} GB 的 {used}%"),
     ("Renders Started:", "渲染已开始:"),
     ("Total Time Elapsed:", "已用总时间:"),
     ("Output To:", "输出到:"),
