@@ -45,6 +45,7 @@ mod footage_colors;
 mod legacy;
 mod paint;
 mod pard;
+mod path_names;
 mod puppet;
 mod settings;
 mod trackers;
@@ -59,7 +60,7 @@ pub use ffx::{
 pub use font_records::{FontRecord, FontRecords, plainly_named_texts, with_font_records};
 pub use pard::is_pseudo;
 pub use update::{mended, patch, save_aep};
-pub use verify::{Missing, missing};
+pub use verify::{Missing, ReadBack, missing};
 
 /// AE's internal blend modes (the SDK's `PF_TransferMode`), as interchange tokens.
 const BLEND_MODES: &[(u8, &str)] = &[
@@ -849,6 +850,13 @@ pub fn effect_definitions(bytes: &[u8]) -> Result<HashMap<String, bae_model::Eff
 }
 
 pub fn read_aep(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
+    let mut doc = read_as_named(bytes, file_name)?;
+    path_names::restore(&mut doc, bytes);
+    Ok(doc)
+}
+
+/// The project in `bytes` with its paths made from the names in it only.
+fn read_as_named(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
     if !is_aep(bytes) {
         return Err(format_error(
             "not an After Effects project (no RIFX/Egg! header)",
