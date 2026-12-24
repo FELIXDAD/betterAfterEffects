@@ -669,7 +669,7 @@ struct Starts(
     EffectDef,
     Arc<std::sync::Mutex<(u32, Vec<Time>)>>,
     std::sync::Mutex<Vec<(Time, Option<IRect>)>>,
-    /// Its layer is a matte.
+    /// Its layer is the matte of one that moves.
     bool,
 );
 

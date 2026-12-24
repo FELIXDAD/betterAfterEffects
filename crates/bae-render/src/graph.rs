@@ -1897,11 +1897,13 @@ fn larger_than(rect: &IRect, comp: &IRect, times: f64) -> bool {
 /// What a plug-in will be asked for at another time ([`EffectParams::history_asked`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AskedThen {
-    /// What of the comp is drawn then.
+    /// What of the comp is drawn.
     canvas: IRect,
     /// How much of the comp around it is asked for, in the layer's pixels
     /// ([`asked_for`]); `None`: the layer's pixels are the comp's.
     beyond: Option<f64>,
+    /// The layer it is a matte of: only what that covers is drawn.
+    cuts: Option<usize>,
 }
 
 impl AskedThen {
@@ -1910,6 +1912,26 @@ impl AskedThen {
             Some(beyond) => asked_for(comp, &layer.transform, self.canvas, scale, beyond),
             None => Some(self.canvas),
         }
+    }
+
+    /// In `then`, `comp` at another time. Where a layer that moves will be is not worked
+    /// out: a tenth of the comp more, then.
+    fn at(
+        mut self,
+        comp: &RenderComp,
+        then: &RenderComp,
+        layer: &RenderLayer,
+        scale: f64,
+    ) -> Option<IRect> {
+        let place = |comp: &RenderComp| {
+            let cut = comp.layers.get(self.cuts?)?;
+            Some((cut.path.clone(), layer_world(cut)))
+        };
+        if place(comp) != place(then) {
+            let around = 0.1 * f64::from(comp.width.max(comp.height)) / scale;
+            self.canvas = self.canvas.inflate(around as i32);
+        }
+        self.of(comp, layer, scale)
     }
 }
 
@@ -3781,22 +3803,18 @@ impl Builder<'_, '_> {
         let asks = beyond > 0.0 && pass == LayerPass::Composite;
         let asked_then = (asks && (on_the_comp || layer.matrix_3d.is_none())).then(|| {
             let beyond = (!on_the_comp).then_some(beyond);
-            AskedThen { canvas, beyond }
+            // (Planned for a matte, the layers it is for come first.)
+            let cuts = visiting.iter().rev().find(|i| **i != index).copied();
+            AskedThen {
+                canvas,
+                beyond,
+                cuts,
+            }
         });
         let asked = match asked_then {
             Some(asked) => asked.of(comp, layer, scale),
             None => asks.then(|| asked_for_in_3d(&content_rect, scale)),
         };
-        // A matte is drawn where the layer it cuts is, which may move until then.
-        let is_matte = visiting.first().is_some_and(|first| *first != index);
-        let asked_then = asked_then.map(|asked| {
-            let Rect { x0, y0, x1, y1 } = comp.rect();
-            let around = 0.1 * (x1 - x0).max(y1 - y0) / scale;
-            AskedThen {
-                canvas: canvas.inflate(if is_matte { around as i32 } else { 0 }),
-                ..asked
-            }
-        });
         // Effects: bounds forward in the filter input grid.
         let frame = EffectFrame {
             time: layer.time,
@@ -5414,7 +5432,9 @@ impl Builder<'_, '_> {
                             }),
                             then.map(|l| {
                                 let asked = match frame.asked_then {
-                                    Some(then) => then.of(comp, l, scale),
+                                    Some(asked) => {
+                                        at.as_ref().and_then(|c| asked.at(comp, c, l, scale))
+                                    }
                                     None => frame.asked,
                                 };
                                 (layer_world(l), asked)
