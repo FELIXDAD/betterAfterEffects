@@ -4427,7 +4427,8 @@ impl Builder<'_, '_> {
                     .filter(|l| l.scope_below.is_none_or(|light| index > light))
                     .copied()
                     .collect();
-                (!lights.is_empty()).then(|| {
+                let lit = !lights.is_empty() || layer.material.advanced;
+                lit.then(|| {
                     let camera = comp.view_camera();
                     // Motion blur: the layer, its lights and the eye at every
                     // sample.
@@ -4461,6 +4462,7 @@ impl Builder<'_, '_> {
                         rect: content_rect,
                         shadow_map: None,
                         models: Arc::new([]),
+                        linear: self.linear,
                     })
                 })
             });

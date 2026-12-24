@@ -210,6 +210,26 @@ pub fn as_ae_keeps(match_name: &str, value: &dyn Fn(u32) -> Option<Value>) -> Ve
     }
 }
 
+/// The sliders AE sets when the user picks a color for parameter `id` of effect
+/// `match_name`: CC Color Neutralizer's red, green and blue of a region, which
+/// alone change the picture.
+pub fn picked_sliders(
+    match_name: &str,
+    id: u32,
+    [r, g, b, _]: [f64; 4],
+) -> Option<[(u32, f64); 3]> {
+    if match_name != "CS Color Neutralizer" || !matches!(id, 1 | 7 | 13) {
+        return None;
+    }
+    let mean = (r + g + b) / 3.0;
+    let slider = |channel: f64| ((mean - channel) * 150.0).clamp(-100.0, 100.0);
+    Some([
+        (id + 2, slider(r)),
+        (id + 3, slider(g)),
+        (id + 4, slider(b)),
+    ])
+}
+
 pub use effects::color::lumetri::{
     LumetriCurve, LumetriLut, lumetri_key_edits, lumetri_rgb_points, lumetri_rgb_samples,
     lumetri_rgb_with, prepare_lumetri_lut,
