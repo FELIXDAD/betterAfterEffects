@@ -243,7 +243,50 @@ pub fn fonts_may_come_later() {
     LATER.store(true, Ordering::Release);
 }
 
-/// Whether a font that is not found is not there; `false`: that is not known yet.
+/// Whether a font that is not found is missing. `false`: in the window, that is not known yet
+/// ([`fonts_may_come_later`]); who says of a font that it is missing asks this before.
+pub fn fonts_are_known() -> bool {
+    KNOWN.load(Ordering::Acquire) || !LATER.load(Ordering::Acquire)
+}
+
+/// All fonts are read, and no font system says any more what it guessed before.
+static KNOWN: AtomicBool = AtomicBool::new(false);
+
+/// Waits until [`fonts_are_known`]; not on the window's thread, which goes on without.
+pub fn wait_for_fonts() {
+    #[cfg(feature = "render")]
+    if bae_render::is_interactive_thread() {
+        return;
+    }
+    if !fonts_are_known() {
+        read_font_names();
+    }
+}
+
+/// What `ask` finds in the installed fonts. Where that is nothing, and not all of them are known
+/// yet, it is asked again when they are ([`wait_for_fonts`]).
+pub fn ask_fonts<T>(ask: impl Fn(&mut FontSystem) -> Option<T>) -> Option<T> {
+    let now = || {
+        let fonts = system_fonts();
+        let mut fonts = fonts.lock();
+        ask(fonts.get_or_insert_with(FontSystem::new))
+    };
+    let found = now();
+    if found.is_some() || fonts_are_known() {
+        return found;
+    }
+    wait_for_fonts();
+    now()
+}
+
+/// Has whoever reads the names of the fonts wait as long as it is there (tests).
+#[doc(hidden)]
+pub fn hold_font_names() -> impl Sized {
+    INSTALLED.lock()
+}
+
+/// Whether a font system can say that a font is missing. Where it cannot, it is told when it can,
+/// by another scan.
 fn is_known() -> bool {
     if ALL_READ.load(Ordering::Acquire) || !LATER.load(Ordering::Acquire) {
         return true;
@@ -256,6 +299,9 @@ fn is_known() -> bool {
 /// Finds the fonts whose files the system does not list, and reads the names of all installed
 /// ones; on any thread, without holding up who uses the fonts. How many there are.
 pub fn read_font_names() -> usize {
+    // (Who comes second returns when all is done, too.)
+    static ONE: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    let _one = ONE.lock();
     find_unlisted_fonts();
     let names = installed_names(SYSTEM_SCANS.load(Ordering::Acquire));
     ALL_READ.store(true, Ordering::SeqCst);
@@ -266,6 +312,7 @@ pub fn read_font_names() -> usize {
         let fonts = SYSTEM_SCAN.lock().clone().unwrap_or_else(listed_fonts);
         publish(fonts, names);
     }
+    KNOWN.store(true, Ordering::Release);
     names.len()
 }
 
