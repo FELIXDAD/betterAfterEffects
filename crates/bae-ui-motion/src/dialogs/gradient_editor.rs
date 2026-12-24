@@ -1,6 +1,7 @@
 //! AE's Gradient Editor: a Gradient Fill's or Gradient Stroke's Colors, opened
 //! by "Edit Gradient..." in the Timeline or the gradient swatch in the
-//! Properties panel.
+//! Properties panel; and those of a layer style (Gradient Overlay, the glows),
+//! which has no Linear / Radial here: its Style is a property of its own.
 //!
 //! Opacity stops sit over the ramp, color stops under it. Click over or under
 //! the ramp to add one, drag one to move it, drag it away from the ramp or
@@ -50,6 +51,8 @@ struct Drag {
 pub struct GradientEditor {
     /// Target gradient items and their key times.
     targets: Vec<(PrimPath, Time)>,
+    /// The attribute of a layer style's gradient the targets are, if they are.
+    style: Option<String>,
     /// The gradient, stops in location order.
     pub(crate) g: GradientColors,
     pub(crate) radial: bool,
@@ -203,10 +206,42 @@ impl GradientEditor {
         }
         Some(GradientEditor {
             targets,
+            style: None,
             g,
             radial,
             sel: Sel::Color(0),
             with_midpoints,
+            preview: true,
+            drag: None,
+            previewed: None,
+        })
+    }
+
+    /// The editor for the gradient `attr` of the layer styles `items` at comp
+    /// time `now`, showing the first one's.
+    pub(crate) fn of_style(
+        stage: &Stage,
+        items: &[PrimPath],
+        attr: &str,
+        now: Time,
+    ) -> Option<Self> {
+        let targets: Vec<_> = items
+            .iter()
+            .map(|p| (p.clone(), query::to_key_time(stage, p, now)))
+            .collect();
+        let (first, t) = targets.first()?;
+        let list = match query::sample_attr(stage, first, attr, *t) {
+            Some(Value::FloatList(list)) => list,
+            // Never changed: AE's white to black.
+            _ => Vec::new(),
+        };
+        Some(GradientEditor {
+            g: GradientColors::from_style(&list),
+            targets,
+            style: Some(attr.to_owned()),
+            radial: false,
+            sel: Sel::Color(0),
+            with_midpoints: true,
             preview: true,
             drag: None,
             previewed: None,
@@ -228,9 +263,12 @@ impl GradientEditor {
     }
 
     /// The values OK sets on every target.
-    fn values(&self) -> [(&'static str, Value); 4] {
+    fn values(&self) -> Vec<(&str, Value)> {
+        if let Some(attr) = &self.style {
+            return vec![(attr.as_str(), Value::FloatList(self.g.to_style()))];
+        }
         let (list, opacity_stops) = self.list();
-        [
+        vec![
             ("colors", Value::FloatList(list)),
             ("color_stops", Value::Int(self.g.colors.len() as i64)),
             ("opacity_stops", Value::Int(opacity_stops as i64)),
@@ -247,7 +285,7 @@ impl GradientEditor {
                 continue;
             };
             for (attr, value) in &values {
-                let old = if *attr == "colors" {
+                let old = if *attr == "colors" || self.style.is_some() {
                     query::sample_attr(stage, path, attr, *time)
                 } else {
                     query::static_value(&view, attr)
@@ -351,6 +389,9 @@ impl GradientEditor {
 
         // Linear / Radial and the type's name.
         for (i, radial) in [false, true].into_iter().enumerate() {
+            if self.style.is_some() {
+                break;
+            }
             let r = place(i as f32 * 36.0, 0.0, 22.0, 22.0);
             let name = if radial {
                 "Radial Gradient"
@@ -370,13 +411,19 @@ impl GradientEditor {
             }
             type_button(ui, r, radial, self.radial == radial, resp.hovered());
         }
-        let name = if self.radial {
-            "Radial Gradient"
-        } else {
-            "Linear Gradient"
+        let name = match (&self.style, self.radial) {
+            (Some(_), _) => "Gradient",
+            (_, true) => "Radial Gradient",
+            _ => "Linear Gradient",
         };
         ui.painter().text(
-            place(71.0, 0.0, 0.0, 22.0).left_center(),
+            place(
+                if self.style.is_some() { 0.0 } else { 71.0 },
+                0.0,
+                0.0,
+                22.0,
+            )
+            .left_center(),
             egui::Align2::LEFT_CENTER,
             tr(name),
             theme::body(),
@@ -912,6 +959,7 @@ mod tests {
             radial: false,
             sel: Sel::Color(0),
             with_midpoints: false,
+            style: None,
             preview: true,
             drag: None,
             previewed: None,

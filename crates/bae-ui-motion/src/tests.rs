@@ -2779,6 +2779,64 @@ fn gradient_editor_previews_and_commits_in_one_step() {
     );
 }
 
+/// A layer style's Colors open in the same editor, with the midpoints they were
+/// given; OK is one step on every layer selected.
+#[test]
+fn a_layer_styles_gradient_opens_in_the_gradient_editor() {
+    use crate::dialogs::Dialog;
+    use crate::dialogs::gradient_editor::{GradientEditor, Sel};
+    let mut h = Harness::new();
+    let comp = PrimPath::new(
+        h.run("comp.create", json!({"width": 640, "height": 360}))["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let mut layers = Vec::new();
+    for name in ["A", "B"] {
+        let out = h.run(
+            "shape.add",
+            json!({"comp": comp, "kind": "rect", "name": name, "position": [0.0, 0.0],
+                   "size": [200.0, 100.0], "fill": {"color": [1.0, 0.0, 0.0, 1.0]}}),
+        );
+        layers.push(PrimPath::new(out["layer"].as_str().unwrap()).unwrap());
+    }
+    h.run(
+        "layer.styles",
+        json!({"layers": layers, "operation": "add", "style": "gradientFill"}),
+    );
+    let styles: Vec<_> = (layers.iter())
+        .map(|l| l.child(bae_model::layer_styles::PRIM).unwrap())
+        .collect();
+    let attr = bae_model::effect::param_attr(803);
+    assert!(crate::layer_styles::is_gradient(&styles[0], &attr));
+    let open = |h: &Harness| {
+        GradientEditor::of_style(&h.stage, &styles, &attr, Time::ZERO).expect("a gradient")
+    };
+    let before = open(&h).g;
+    let mut ed = open(&h);
+    ed.add(true, 0.5);
+    ed.g.colors[1].1 = [1.0, 0.0, 0.0];
+    ed.sel = Sel::ColorMid(0);
+    ed.set_location(0.25);
+    let wanted = ed.g.clone();
+    h.dialogs().lock().open = Some(Dialog::GradientEditor(Box::new(ed)));
+    let r = h.answer_dialog(egui::Key::Enter);
+    assert_eq!(r.invocations.len(), 1);
+    assert_eq!(r.invocations[0].id, "attr.set_many");
+    h.apply(r);
+    for style in &styles {
+        let ed = GradientEditor::of_style(&h.stage, std::slice::from_ref(style), &attr, Time::ZERO);
+        let g = ed.unwrap().g;
+        assert_eq!(g.colors.len(), 3, "{g:?}");
+        let near = |a: &[f64], b: &[f64]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-6);
+        assert!(near(&g.color_mids, &wanted.color_mids), "{g:?}");
+        assert!(near(&g.colors[1].1, &[1.0, 0.0, 0.0]), "{g:?}");
+    }
+    h.stage.undo(&h.author).unwrap();
+    assert_eq!(open(&h).g, before, "one step");
+}
+
 #[test]
 fn dialog_strings_have_chinese() {
     let missing: Vec<_> = crate::dialogs::strings()

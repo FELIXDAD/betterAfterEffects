@@ -720,6 +720,24 @@ pub(crate) fn gradient_editor(cx: &PanelContext<'_>, items: &[PrimPath], now: ba
     }
 }
 
+/// Open the Gradient Editor for the gradient `attr` of the layer styles `items`
+/// at comp time `now`.
+pub(crate) fn style_gradient_editor(
+    cx: &PanelContext<'_>,
+    items: &[PrimPath],
+    attr: &str,
+    now: bae_model::Time,
+) {
+    let dialogs = shared(cx.resources);
+    let mut d = dialogs.lock();
+    if d.open.is_some() {
+        return;
+    }
+    if let Some(v) = gradient_editor::GradientEditor::of_style(cx.stage, items, attr, now) {
+        d.open = Some(Dialog::GradientEditor(Box::new(v)));
+    }
+}
+
 /// AE's initial New Solid color (tests).
 #[cfg(test)]
 pub(crate) fn solid_settings_default_color() -> [f64; 4] {

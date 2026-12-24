@@ -1431,7 +1431,7 @@ impl TimelinePanel {
                     .id_salt(id.with("val")),
             );
             common::clone_source_picker(&mut child, cx, path, id.with("source"));
-        } else if attr == "colors" {
+        } else if attr == "colors" || crate::layer_styles::is_gradient(path, attr) {
             // A gradient's Colors: AE's "Edit Gradient..." opens the editor.
             let vr = Rect::from_min_max(
                 pos2(l + cols.x(Column::Switches), rect.top()),
@@ -1448,7 +1448,14 @@ impl TimelinePanel {
                 .clicked()
                 && query::locked_layer_of(stage, path).is_none()
             {
-                crate::dialogs::gradient_editor(cx, std::slice::from_ref(path), now);
+                if attr == "colors" {
+                    crate::dialogs::gradient_editor(cx, std::slice::from_ref(path), now);
+                } else {
+                    // On every layer selected with this one, as its other values.
+                    let mut items = common::edit_peers(stage, session, path, attr);
+                    items.insert(0, path.clone());
+                    crate::dialogs::style_gradient_editor(cx, &items, attr, now);
+                }
             }
         } else if let Some(value) = value {
             // AE: Scale's and Size's chain opens the Switches column, the

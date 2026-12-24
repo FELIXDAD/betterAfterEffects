@@ -291,62 +291,16 @@ pub(super) fn edit(
                 Edit::None
             })
         }
-        (Control::Gradient, Value::FloatList(stops)) => Some(gradient(ui, stops)),
         _ => None,
     }
 }
 
-fn gradient(ui: &mut Ui, stops: &[f64]) -> Edit {
-    let mut points = stops.to_vec();
-    let mut edit = Edit::None;
-    bae_ui::widgets::menu_button(ui, tr("Edit Gradient"), |ui| {
-        let mut changed = false;
-        let mut dragging = false;
-        let mut ended = false;
-        let n = points.len() / 5;
-        let mut remove = None;
-        for (i, stop) in points.as_chunks_mut::<5>().0.iter_mut().enumerate() {
-            ui.horizontal(|ui| {
-                let r = ui.add(
-                    egui::DragValue::new(&mut stop[0])
-                        .range(0.0..=1.0)
-                        .speed(0.005),
-                );
-                changed |= r.changed();
-                dragging |= r.dragged();
-                ended |= r.drag_stopped();
-                let mut rgba = [
-                    stop[1] as f32,
-                    stop[2] as f32,
-                    stop[3] as f32,
-                    stop[4] as f32,
-                ];
-                if ui.color_edit_button_rgba_unmultiplied(&mut rgba).changed() {
-                    stop[1..].copy_from_slice(&rgba.map(f64::from));
-                    changed = true;
-                }
-                if ui.add_enabled(n > 2, egui::Button::new("−")).clicked() {
-                    remove = Some(i);
-                }
-            });
-        }
-        if let Some(i) = remove {
-            points.drain(i * 5..i * 5 + 5);
-            changed = true;
-        }
-        if ui.button(tr("Add Color Stop")).clicked() {
-            points.extend_from_slice(&[0.5, 0.5, 0.5, 0.5, 1.]);
-            changed = true;
-        }
-        if ended || changed {
-            edit = if dragging {
-                Edit::Live(Value::FloatList(points.clone()))
-            } else {
-                Edit::Commit(Value::FloatList(points.clone()))
-            };
-        }
-    });
-    edit
+/// Is `attr` of `path` the gradient of a layer style?
+pub(crate) fn is_gradient(path: &PrimPath, attr: &str) -> bool {
+    path.name() == styles::PRIM
+        && param_id(attr)
+            .and_then(styles::field_by_id)
+            .is_some_and(|f| matches!(f.kind, Control::Gradient))
 }
 
 pub(super) fn register_i18n() {
@@ -357,8 +311,6 @@ pub(super) fn register_i18n() {
         ("Remove All", "全部移除"),
         ("Convert to Editable Styles", "转换为可编辑样式"),
         ("Advanced Blending", "高级混合"),
-        ("Edit Gradient", "编辑渐变"),
-        ("Add Color Stop", "添加色标"),
         ("Single Color", "单色"),
         ("Gradient", "渐变"),
         ("Softer", "柔和"),
