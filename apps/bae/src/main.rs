@@ -82,11 +82,32 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    fonts_from_folders();
     // Where footage is on this computer, which projects do not say.
     bae_model::asset::keep_in(&dirs.state.join("footage-places"));
     let mut builder = AppBuilder::new();
     builder.insert_resource(dirs.clone());
     startup::run(assemble_modules(builder).build(), dirs)
+}
+
+/// Fonts that are not installed: the files in the folders the variable `BAE_FONTS` names (`;`
+/// between them on Windows, `:` on macOS), for the window, `bae render` and `bae mcp` alike.
+fn fonts_from_folders() {
+    let Some(folders) = std::env::var_os("BAE_FONTS") else {
+        return;
+    };
+    let is_font = |file: &std::path::PathBuf| {
+        let extension = file.extension().and_then(|e| e.to_str()).unwrap_or("");
+        ["ttf", "otf", "ttc", "otc"]
+            .iter()
+            .any(|e| extension.eq_ignore_ascii_case(e))
+    };
+    let files = std::env::split_paths(&folders)
+        .filter_map(|folder| std::fs::read_dir(folder).ok())
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(is_font);
+    bae_text::add_project_fonts(files.filter_map(|file| std::fs::read(file).ok()));
 }
 
 /// Packaging runs the same shader generators and FXC path as the desktop app. One
