@@ -219,8 +219,6 @@ fn main() {
         ) {
             continue;
         }
-        let mut slots = String::new();
-        let mut slot = 0;
         let mut rows = String::from("&[\n");
         for p in effect["properties"].as_array().unwrap() {
             let Some(id) = p["matchName"]
@@ -231,10 +229,6 @@ fn main() {
             else {
                 continue;
             };
-            if name == "ADBE Playgnd" {
-                writeln!(slots, "const P{id}:u32={slot}u;").unwrap();
-                slot += 1;
-            }
             let zh = p["name"].as_str().unwrap();
             let ae = english.get(&(name.to_owned(), id));
             let en = ae

@@ -112,14 +112,7 @@ pub(super) fn batches(kind: Kind, scene: &Scene<'_>) -> Vec<Batch> {
         value: scene.p.f(id).max(0.),
     };
     let mut rate = control(rate_id);
-    let life = if life_id == 0 {
-        Control {
-            track: None,
-            value: 1e9,
-        }
-    } else {
-        control(life_id)
-    };
+    let life = control(life_id);
     if kind == Kind::Drizzle {
         // Three drops are always there.
         rate.value = rate.value.max(3. / (density * life.value.max(0.001)));
