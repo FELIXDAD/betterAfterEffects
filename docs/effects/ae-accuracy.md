@@ -15,9 +15,9 @@
 | 状态 | 个数 |
 |---|---:|
 | 有对照，一致（最大差 ≤ 2） | 57 |
-| 有对照，有偏差 | 53 |
+| 有对照，有偏差 | 55 |
 | 有实现，没对照过 | 179 |
-| BAE 没有 | 10 |
+| BAE 没有 | 8 |
 
 ## 修复顺序
 
@@ -72,7 +72,7 @@ Checkbox Control（960）和 Slider Control（342）只有参数，已一致。
 
 之后：IDentifier（AE 的选择记录要在界面里选一次才能知道格式）→ CycoreFX 其余效果 → 其余有偏差和没对照过的效果。
 
-BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓；其余 7 个按常用程度依次补上：Camera-Shake Deblur、PS Arbitrary Map、Reshape、Smear、Inner/Outer Key、HDR Compander、HDR Highlight Compression。
+BAE 没有的 8 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓；其余 5 个按常用程度依次补上：Camera-Shake Deblur、PS Arbitrary Map、Inner/Outer Key、HDR Compander、HDR Highlight Compression。
 
 ## 清单
 
@@ -233,10 +233,10 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Offset | `ADBE Offset` | Rust | 有对照 4 组，最大差 2 / 平均差 0.05（一致） |
 | Optics Compensation | `ADBE Optics Compensation` | Rust | 有对照 23 组，最大差 2 / 平均差 0.15（一致） |
 | Polar Coordinates | `ADBE Polar Coordinates` | Rust | 有对照 12 组，最大差 2 / 平均差 0.07（一致） |
-| Reshape | `ADBE RESHAPE` | — | 没有 |
+| Reshape | `ADBE RESHAPE` | Rust | 有对照 21 组，比每个像素从哪里来：19 组平均差 0.27 像素（图层 256×192，最差的一组 1.09）；不选边界蒙版的看着一样，边上差几个像素；两个蒙版画的方向相反时 AE 缩成一点，BAE 缩成一条线。没有对应点的界面 |
 | Ripple | `ADBE Ripple` | Rust | 有对照 17 组，最大差 2 / 平均差 0.15（一致）；画到图层外的范围和 AE 差不到 1 像素 |
 | Rolling Shutter Repair | `ADBE Rolling Shutter` | Rust | 有实现，没对照 |
-| Smear | `ADBE SCHMEAR` | — | 没有 |
+| Smear | `ADBE SCHMEAR` | Rust | 有对照 59 组，比每个像素从哪里来：35 组平均差 0.10 像素，边界蒙版伸到图层外的 22 组 0.31；推到边界蒙版外面的 2 组看着一样，贴着边界处有差别 |
 | Spherize | `ADBE Spherize` | Rust | 有对照 4 组，最大差 2 / 平均差 0.10（一致）；画到图层外的范围和 AE 差不到 1 像素 |
 | Transform | `ADBE Geometry2` | Rust | 有对照 237 组（8 / 16 / 32 位，含快门模糊、双立方）：平均差的平均 0.12，最大差 18，在双立方加快门模糊的硬边上（基本一致） |
 | Turbulent Displace | `ADBE Turbulent Displace` | Rust | 统计上一致（图案不同，见文末统计对照）；逐像素的 12 组只作回归记录 |
