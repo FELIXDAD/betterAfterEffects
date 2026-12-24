@@ -20,6 +20,7 @@ python tools/windows/run_all.py path/to/bae.exe out paste_keys # 只跑一个
 | `paste_keys.py` | 从欢迎页打开 `.aep`，粘贴 Illustrator 复制的图形：焦点在各个面板、剪贴板里有没有文字、文字框里、读不出来的 |
 | `press_keys.py` | 快捷键按下去，工程或界面变得对不对，Ctrl+Z 能不能退回。总入口只按最常用的 25 个（`--often`，焦点在时间轴，约 10 分钟）。全部 63 个在时间轴和合成面板各按一遍要 35 分钟，手动运行 `window-full.yml` |
 | `use_mouse.py` | 鼠标做的事：拖素材、图层条、关键帧、图层次序、工作区、数值、效果、画面里的图层，双击文字改字，点色块，右键菜单，滚轮，按住空格和中键平移，菜单里新建。看工程或界面对不对，Ctrl+Z 一次能不能退回。总入口只做最常用的 23 件（`--often`，约 5 分钟）；全部 49 件约 10 分钟，直接运行这个文件，不加 `--often` |
+| `fetch_ahead.py` | Illustrator 现算数据要很久时：窗口到前面就先取好，取到一半按 Ctrl+V 接着等同一份，路过不取 |
 | `bae_window.py` | 公用部分，不是测试 |
 | `run_all.py` | 总入口 |
 
