@@ -424,6 +424,8 @@ pub struct CompositionViewer {
     /// renders (playback starting or looping back, a seek, a resolution
     /// change, an edit), so the viewer never flashes its background.
     last_picture: LastPicture,
+    /// The project ([`crate::session::Session::project`]) and comp it shows.
+    pictured: Option<(u64, PrimPath)>,
     /// Space is held over the viewer (temporary Hand tool): whether the comp was
     /// playing and its time when Space went down, so a Space-drag that pans does
     /// not leave the playback Space started behind.
@@ -487,6 +489,29 @@ pub struct CompositionViewer {
     mask_start_color: Option<[u8; 4]>,
     /// A camera tool drag.
     camera_drag: Option<camera_tool::CameraDrag>,
+}
+
+#[cfg(test)]
+impl CompositionViewer {
+    /// The picture in the window, if there is one.
+    pub(crate) fn shown_for_test(
+        &self,
+        registry: &bae_gpu::viewport::ViewportTextureRegistry,
+    ) -> Option<bae_gpu::wgpu::Texture> {
+        let (_, image, _) = self.last_picture.as_ref().filter(|_| self.on_gpu)?;
+        Some(registry.get(image.viewport)?.view.texture().clone())
+    }
+
+    /// Show Channel (0: RGB, 1: red) and Exposure.
+    pub(crate) fn display_for_test(&mut self, channel: u32, exposure: f32) -> bae_render::Display {
+        (self.display.channel, self.display.exposure) = (channel, exposure);
+        self.display.render()
+    }
+
+    /// Whether a frame was rendered on the window's thread.
+    pub(crate) fn rendered_here_for_test(&self) -> bool {
+        self.gpu.as_ref().is_some_and(GpuPreview::rendered_here)
+    }
 }
 
 impl CompositionViewer {
@@ -1423,6 +1448,20 @@ impl Panel for CompositionViewer {
             self.gpu_tried = false;
             self.last_picture = None;
         }
+        // Another comp, or another project's with the same name: none of the last
+        // one's pictures.
+        let pictured = Some((session.lock().project, info.path.clone()));
+        if self.pictured != pictured {
+            self.pictured = pictured;
+            self.last_picture = None;
+            for g in self
+                .gpu
+                .iter_mut()
+                .chain(self.extra_gpu.iter_mut().flatten())
+            {
+                g.blank();
+            }
+        }
         if self.gpu.is_none() && !self.gpu_tried {
             self.gpu_tried = true;
             self.gpu = GpuPreview::new(cx.resources, ui.ctx());
@@ -1760,6 +1799,13 @@ impl Panel for CompositionViewer {
             session.lock().finish_cache(&info, false);
         }
         if playback.is_some() && self.gpu.is_some() && !editing {
+            // (What was drawn here before is older from now on.)
+            if completed.is_some()
+                && let Some(g) = self.gpu.as_mut()
+                && let Some(frame) = g.playback.shown_texture()
+            {
+                g.show_cached(frame);
+            }
             let completed = keep_picture(
                 &mut self.last_picture,
                 self.gpu.as_ref(),
@@ -1971,6 +2017,9 @@ impl Panel for CompositionViewer {
         if let Some(g) = self.gpu.as_mut() {
             g.display = self.display.render();
             g.roi = self.display.roi();
+            // Footage that is not decoded yet: the picture stays until the live
+            // thread has made the next one.
+            g.never_waits = true;
             // Edits render on the live thread, never on this one.
             g.live_edit = editing.then(|| ui.input(|i| !i.raw.events.is_empty()));
             g.edit_overrides = if follow { edits } else { Vec::new() };
@@ -1992,8 +2041,6 @@ impl Panel for CompositionViewer {
         // column (it times this render), Show Channel / Exposure and a region
         // of interest render here; otherwise the frame comes from the
         // background renderer and its cache. Wireframe draws no picture.
-        // Effect Controls shows an effect's input histogram (AE's Levels):
-        // drawn here while it is not of this time and edit.
         let (histogram_wanted, histogram_stamp) = {
             let s = session.lock();
             (
@@ -2004,17 +2051,10 @@ impl Panel for CompositionViewer {
                 s.histogram_stamp.clone(),
             )
         };
-        let histogram_now = histogram_wanted
-            .clone()
-            .map(|effect| (effect, comp.time, cx.stage.revision()));
-        let probing = histogram_now.is_some() && histogram_now != histogram_stamp;
-        if let Some(g) = self.gpu.as_mut() {
-            g.set_histogram_probe(histogram_wanted.clone());
-        }
+        let histogram_now = histogram_wanted.map(|effect| (effect, comp.time, cx.stage.revision()));
         let direct = editing
             || view_camera.is_some()
             || measure
-            || probing
             || self.display.render() != bae_render::Display::default()
             || self.display.roi().is_some();
         // Frames that stopped following one another (playback through this
@@ -2025,6 +2065,14 @@ impl Panel for CompositionViewer {
         }
         // AE: Caps Lock stops the viewer refreshing; the last picture stays.
         let frozen = bae_ui::keylocks::caps_lock(cx.resources);
+        // Effect Controls shows an effect's input histogram (AE's Levels): the
+        // live thread takes it while it is not of this time and edit.
+        if let Some(now) = histogram_now.filter(|now| Some(now) != histogram_stamp.as_ref())
+            && !(editing || wireframe || frozen || render_preview.is_some())
+            && let Some(g) = self.gpu.as_mut()
+        {
+            g.ask_histogram(cx.resources, cx.stage, &comp, now, resolution, view_camera);
+        }
         let image = if wireframe || frozen {
             None
         } else if let Some(preview) = &render_preview {
@@ -2088,13 +2136,11 @@ impl Panel for CompositionViewer {
             _ => image,
         };
         self.on_gpu = image.is_some();
-        if let Some(g) = self.gpu.as_ref() {
+        if let Some((of, histogram)) = self.gpu.as_mut().and_then(GpuPreview::take_histogram) {
             let mut s = session.lock();
-            if probing && g.histogram_taken() {
-                s.histogram_stamp = histogram_now;
-            }
-            if let Some(h) = g.histogram() {
-                s.histogram = Some(h);
+            s.histogram_stamp = Some(of);
+            if histogram.is_some() {
+                s.histogram = histogram;
             }
         }
         if self
@@ -2220,7 +2266,8 @@ impl Panel for CompositionViewer {
             .gpu
             .as_ref()
             .is_some_and(|g| g.preparing || g.playback.preparing());
-        if !(preparing && !self.on_gpu) {
+        let awaited = self.gpu.as_ref().is_some_and(GpuPreview::awaits_picture);
+        if self.on_gpu || !(preparing || awaited) {
             let mut shapes = Vec::new();
             let to_screen = |p: DVec2| view.to_screen(p);
             if draw_vector {

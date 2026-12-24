@@ -12,13 +12,13 @@ use bae_motion::{query, tracker};
 use serde_json::json;
 use std::time::Duration;
 
-const RATE: FrameRate = FrameRate::FPS_30;
+pub(super) const RATE: FrameRate = FrameRate::FPS_30;
 /// Back and forth: the decoder is never at the next one.
-const JUMPS: [i64; 6] = [20, 4, 16, 1, 22, 9];
+pub(super) const JUMPS: [i64; 6] = [20, 4, 16, 1, 22, 9];
 
 /// A scene that knows the greys of a movie, and one with another copy of the
 /// movie: nothing of it is decoded yet.
-fn scenes(dir: &tempfile::TempDir) -> Option<(Scene, Scene)> {
+pub(super) fn scenes(dir: &tempfile::TempDir) -> Option<(Scene, Scene)> {
     let gpu = bae_gpu::testing::shared_context()?;
     let known = dir.path().join("known.mp4");
     movie(&known, RATE);
@@ -30,7 +30,7 @@ fn scenes(dir: &tempfile::TempDir) -> Option<(Scene, Scene)> {
 }
 
 /// As the window does after each of its frames.
-fn register(scene: &Scene) {
+pub(super) fn register(scene: &Scene) {
     for e in scene.registry.snapshot() {
         if e.texture.is_some() {
             scene.registry.set_display_handle(e.id, Some(e.id.raw()));
@@ -51,6 +51,7 @@ fn a_movie_shows_the_frame_of_its_time_without_waiting() {
     s.h.resources.insert(s.registry.clone());
     let mut preview = GpuPreview::new(&s.h.resources, &s.h.ctx).unwrap();
     preview.never_waits = true;
+    preview.keep_shown = true;
     let draw = |s: &Scene, preview: &mut GpuPreview, frame| {
         register(s);
         let (resources, stage) = (&s.h.resources, &s.h.stage);

@@ -1673,7 +1673,11 @@ fn param_row(
             let histogram = {
                 let mut s = session.lock();
                 s.histogram_wanted = Some((effect.clone(), frame));
-                s.histogram.clone().filter(|h| h.effect == *effect)
+                // (One asked for before can still come.)
+                let of = (effect.clone(), now, stage.revision());
+                let newest = s.histogram_stamp.as_ref() == Some(&of);
+                let taken = s.histogram.clone().filter(|_| newest);
+                taken.filter(|h| h.effect == *effect)
             };
             match histogram {
                 Some(h) => {
