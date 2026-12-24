@@ -2746,7 +2746,7 @@ mod tests {
     #[test]
     fn an_attribute_written_whole_adds_only_what_changed() {
         let mut layer = Sublayer::new(SublayerId::root());
-        let path = p("/a");
+        let path = PrimPath::new("/a").unwrap();
         let make = Op::CreatePrim {
             path: path.clone(),
             specifier: Specifier::Def,
