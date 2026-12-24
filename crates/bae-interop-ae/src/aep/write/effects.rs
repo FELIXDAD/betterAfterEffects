@@ -15,7 +15,9 @@ use super::definitions::{Definition, Definitions};
 use super::streams::mask_id;
 use super::*;
 use bae_model::EffectDef;
-use bae_model::effect::{EffectParamDef, ParamKind, PointDefaultSpace, ae_name, param_id};
+use bae_model::effect::{
+    EffectParamDef, OWN_LAYER, ParamKind, PointDefaultSpace, ae_name, param_id,
+};
 
 // `PF_Param_*`.
 pub(super) const LAYER: u8 = 0;
@@ -856,14 +858,21 @@ impl Chunks {
             });
             match p.kind {
                 NO_DATA | GROUP_START | GROUP_END | BUTTON => props.row(&param, timing),
-                // A path with no value is written as none where AE would
-                // start it on a mask (Stroke's Path: the first).
+                // A layer is always there, the one it starts on too: without, AE has
+                // none (and Displacement Map moves nothing). A path with no value is
+                // written as none where AE would start it on a mask (Stroke's Path:
+                // the first).
                 LAYER | PATH
-                    if p.attr.is_some()
-                        || p.kind == PATH && p.def.is_some_and(|p| p.flags.default_ref != 0) =>
+                    if p.kind == LAYER
+                        || p.attr.is_some()
+                        || p.def.is_some_and(|p| p.flags.default_ref != 0) =>
                 {
+                    let starts = p.def.map_or(0, |p| p.flags.default_ref);
                     let (tag, id) = match (p.kind, value) {
                         (LAYER, Some(Value::PrimRef(r))) => (b"tdpi", layer_id(r.as_str())),
+                        (LAYER, _) if p.attr.is_none() && starts == OWN_LAYER => {
+                            (b"tdpi", Some(layer))
+                        }
                         (_, Some(Value::PrimRef(r))) => (b"tdli", mask_id(t, r.as_str())),
                         (LAYER, _) => (b"tdpi", None),
                         _ => (b"tdli", None),
@@ -880,7 +889,7 @@ impl Chunks {
                         props.custom(&param, &AttrSpec::with_value(v.clone()), timing)?;
                     }
                 }
-                LAYER | PATH => {}
+                PATH => {}
                 kind => {
                     // Like AE: no stream for a value at its default,
                     // nor for one shown from the effect's data
@@ -1191,13 +1200,13 @@ mod tests {
 
     /// Path and layer parameters say what they are on where AE would start
     /// them on something else: a path with no mask is written as none where
-    /// AE starts it on one (Stroke's Path: the first), a layer set to None as
-    /// no layer; one that has a mask is written with that mask's id, one
-    /// left at AE's start is left out.
+    /// AE starts it on one (Stroke's Path: the first); one that has a mask is
+    /// written with that mask's id, one left at AE's start is left out. A layer
+    /// is always written, as in AE's own files: the effect's own too, which a
+    /// parameter nobody touched starts on.
     #[test]
     fn references_are_written_where_ae_would_start_elsewhere() {
         use crate::aep::{Chunk, Fields, parse_chunks};
-        use bae_model::effect::OWN_LAYER;
         use bae_model::{PrimPath, PrimSpec};
         let on = |id, name, kind, default_ref| {
             let mut p = param(id, name, kind, Value::Bool(false));
@@ -1216,6 +1225,7 @@ mod tests {
                 on(3, "Third Path", ParamKind::Path, 0),
                 on(4, "Map", ParamKind::Layer, OWN_LAYER),
                 on(5, "Other Map", ParamKind::Layer, OWN_LAYER),
+                on(6, "No Map", ParamKind::Layer, 0),
             ],
             thread_safe: true,
             gpu: false,
@@ -1304,7 +1314,9 @@ mod tests {
             [
                 ("X Along Path-0001".to_owned(), Some(0)),
                 ("X Along Path-0002".to_owned(), Some(2)),
+                ("X Along Path-0004".to_owned(), Some(1)),
                 ("X Along Path-0005".to_owned(), Some(0)),
+                ("X Along Path-0006".to_owned(), Some(0)),
             ]
         );
     }
