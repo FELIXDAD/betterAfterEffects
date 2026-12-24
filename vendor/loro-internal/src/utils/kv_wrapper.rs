@@ -93,6 +93,27 @@ impl KvWrapper {
         kv.scan(Bound::Unbounded, Bound::Unbounded).collect()
     }
 
+    /// BAE patch.
+    pub(crate) fn size(&self) -> usize {
+        self.kv.lock().size()
+    }
+
+    /// BAE patch: calls `f` with all entries, `size` at a time, until it returns `false`.
+    pub(crate) fn scan_in_steps(
+        &self,
+        size: usize,
+        mut f: impl FnMut(Vec<(Bytes, Bytes)>) -> bool,
+    ) {
+        let kv = self.kv.lock();
+        let mut all = kv.scan(Bound::Unbounded, Bound::Unbounded);
+        loop {
+            let next: Vec<_> = all.by_ref().take(size).collect();
+            if next.is_empty() || !f(next) {
+                return;
+            }
+        }
+    }
+
     /// Snapshot the entries whose keys are in `[lower, upper)` while holding
     /// only the KV lock. See [`Self::scan_all_entries`] for the lock-ordering
     /// rationale.

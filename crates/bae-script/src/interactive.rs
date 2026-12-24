@@ -1,6 +1,6 @@
 //! A suspended JSX file owns its QuickJS thread, never a stage transaction.
 //! Each user event resumes it against the transaction of that event.
-use crate::host::{self, RunState, UndoRun};
+use crate::host::{self, RunState, UndoRun, Versions};
 use bae_model::UndoGroup;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 type Reply = Result<Value, String>;
 
 pub(crate) enum Request {
-    Host(String, Value, mpsc::SyncSender<(Reply, u32)>),
+    Host(String, Value, mpsc::SyncSender<(Reply, Versions)>),
     Display(Value),
     Done(Reply),
 }
@@ -114,7 +114,8 @@ struct Waiting {
 struct Unfinished {
     report: crate::ScriptReport,
     output_bytes: usize,
-    generation: u32,
+    versions: Versions,
+    gone: Vec<crate::lists::Left>,
     at: Instant,
 }
 
@@ -391,7 +392,7 @@ impl ScriptWindows {
                 state.report = before.report;
                 state.output_bytes = before.output_bytes;
                 // The host code's caches start over.
-                state.generation = before.generation.wrapping_add(1);
+                state.resume(before.versions, before.gone);
             }
             None => script.window.since = start,
         }
@@ -416,7 +417,8 @@ impl ScriptWindows {
                 script.unfinished = Some(Unfinished {
                     report: std::mem::take(&mut state.report),
                     output_bytes: state.output_bytes,
-                    generation: state.generation,
+                    versions: state.versions(),
+                    gone: std::mem::take(&mut state.lists.gone),
                     at: Instant::now(),
                 });
                 state.report.name = name;
@@ -431,7 +433,7 @@ impl ScriptWindows {
                 Request::Host(method, args, reply) => {
                     let result = host::call(state, &method, &args);
                     reply
-                        .send((result, state.generation))
+                        .send((result, state.versions()))
                         .map_err(|_| "script has ended")?;
                 }
                 Request::Display(mut tree) => {

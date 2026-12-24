@@ -14,7 +14,7 @@ use bae_extendscript::{Engine, ErrorKind, NativeCall, ScriptError, Value, Vm};
 use serde_json::Value as Json;
 
 use crate::engine::{Current, host_js, with_state};
-use crate::host::{self, RunState};
+use crate::host::{self, RunState, Versions};
 use crate::interactive::{Endpoint, Event, Request, STOPPED};
 use crate::panel_program::InteractiveSource;
 
@@ -32,9 +32,10 @@ enum Bridge {
     /// The thread serving the run's command, over a channel.
     Channel {
         requests: SyncSender<Request>,
-        /// Low half: the host's project version; high half: runs and UI
-        /// events (the host code's caches start over when it changes).
-        generation: u64,
+        /// Runs and UI events: the host code's caches start over with each.
+        runs: u64,
+        /// The host's, as of its last answer in this run.
+        versions: Versions,
         /// ScriptUI events (interactive runs only).
         events: Option<Receiver<Event>>,
         /// How long this run, or this event of it, may take.
@@ -65,9 +66,7 @@ fn send(vm: &mut Vm, method: &str, args: Json) -> Result<Json, String> {
         Bridge::Direct { .. } => with_state(|s| host::call(s, method, &args))
             .unwrap_or_else(|| Err("no script is running".into())),
         Bridge::Channel {
-            requests,
-            generation,
-            ..
+            requests, versions, ..
         } => {
             let (reply, receive) = sync_channel(0);
             let request = Request::Host(method.to_owned(), args, reply);
@@ -77,7 +76,7 @@ fn send(vm: &mut Vm, method: &str, args: Json) -> Result<Json, String> {
                 vm.interrupt.store(true, Ordering::Relaxed);
                 return Err("script closed".into());
             };
-            *generation = (*generation & !0xffff_ffff) | u64::from(n);
+            *versions = n;
             result
         }
     }
@@ -209,14 +208,29 @@ fn from_json(vm: &mut Vm, j: &Json) -> Value {
     }
 }
 
+/// `__generation()`: another number once the project or the selection is
+/// another.
 fn generation(vm: &mut Vm, _: &NativeCall) -> Result<Value, Value> {
-    let g = match bridge(vm) {
-        Bridge::Direct { runs } => {
-            (*runs << 32) | u64::from(with_state(|s| s.generation).unwrap_or_default())
-        }
-        Bridge::Channel { generation, .. } => *generation,
+    Ok(version(vm, |versions| versions.project))
+}
+
+/// `__lists()`: another number once a list the script counts in is another.
+fn lists(vm: &mut Vm, _: &NativeCall) -> Result<Value, Value> {
+    Ok(version(vm, |versions| versions.lists))
+}
+
+/// `__gone()`: how many paths items and layers left; with each run anew.
+fn gone(vm: &mut Vm, _: &NativeCall) -> Result<Value, Value> {
+    Ok(version(vm, |versions| versions.gone))
+}
+
+/// Low half: the version of what the host has; high half: runs and UI events.
+fn version(vm: &mut Vm, of: impl Fn(Versions) -> u32) -> Value {
+    let (runs, versions) = match bridge(vm) {
+        Bridge::Direct { runs } => (*runs, with_state(|s| s.versions()).unwrap_or_default()),
+        Bridge::Channel { runs, versions, .. } => (*runs, *versions),
     };
-    Ok(Value::Number(g as f64))
+    Value::Number(((runs << 32) | u64::from(of(versions))) as f64)
 }
 
 /// Shows a ScriptUI tree and waits for its next event (interactive runs).
@@ -241,7 +255,8 @@ fn ui_wait(vm: &mut Vm, c: &NativeCall) -> Result<Value, Value> {
     }
     let Bridge::Channel {
         requests,
-        generation,
+        runs,
+        versions,
         events,
         limit,
     } = bridge(vm)
@@ -273,7 +288,7 @@ fn ui_wait(vm: &mut Vm, c: &NativeCall) -> Result<Value, Value> {
     } else {
         None
     };
-    *generation = (*generation & !0xffff_ffff) + (1 << 32);
+    (*runs, *versions) = (*runs + 1, Versions::default());
     let Some(event) = event else {
         vm.interrupt.store(true, Ordering::Relaxed);
         return vm.halt();
@@ -324,6 +339,8 @@ fn new_engine(bridge: Bridge, interrupt: Arc<AtomicBool>) -> Result<Engine, Stri
     e.define_function("__host", 2, host_function);
     e.define_function("__hostValue", 2, host_value_function);
     e.define_function("__generation", 0, generation);
+    e.define_function("__lists", 0, lists);
+    e.define_function("__gone", 0, gone);
     if channel {
         e.define_function("__uiWait", 1, ui_wait);
     }
@@ -431,7 +448,8 @@ pub(crate) fn interactive(
     } = endpoint;
     let bridge = Bridge::Channel {
         requests,
-        generation: 0,
+        runs: 0,
+        versions: Versions::default(),
         events: Some(events),
         limit,
     };
@@ -480,7 +498,8 @@ pub(crate) fn interactive(
 pub(crate) fn session(code: Receiver<String>, requests: SyncSender<Request>, limit: Duration) {
     let bridge = Bridge::Channel {
         requests: requests.clone(),
-        generation: 0,
+        runs: 0,
+        versions: Versions::default(),
         events: None,
         limit: Some(limit),
     };
@@ -493,9 +512,9 @@ pub(crate) fn session(code: Receiver<String>, requests: SyncSender<Request>, lim
     };
     for source in code {
         e.vm.begin(Some(Instant::now() + limit));
-        // A new run: the host code's caches start over.
-        if let Bridge::Channel { generation, .. } = self::bridge(&mut e.vm) {
-            *generation = (*generation & !0xffff_ffff) + (1 << 32);
+        // A new run: the host code's caches start over, and the host counts anew.
+        if let Bridge::Channel { runs, versions, .. } = self::bridge(&mut e.vm) {
+            (*runs, *versions) = (*runs + 1, Versions::default());
         }
         let result = refresh_locale(&mut e.vm).and_then(|()| {
             let r = e.run(&source, "script");
