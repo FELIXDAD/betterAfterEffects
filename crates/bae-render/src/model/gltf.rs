@@ -602,6 +602,12 @@ impl<'a> Reader<'a> {
                 motion.add_clip(clip);
             }
         }
+        // Without normals its faces are flat, says glTF.
+        for body in &mut motion.bodies {
+            if body.mesh.normals.is_empty() {
+                body.flatten();
+            }
+        }
         let mut left_out = LeftOut::default();
         let textures = self.textures(&mut left_out.pictures);
         let mut model = Model::moving(motion, materials, textures, left_out);

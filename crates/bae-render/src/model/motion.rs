@@ -471,6 +471,53 @@ impl Body {
         }
     }
 
+    /// Gives every triangle corners of its own, and one normal.
+    pub(super) fn flatten(&mut self) {
+        let from = std::mem::take(&mut self.mesh.indices);
+        fn pick<T: Copy>(list: &mut Vec<T>, from: &[u32]) {
+            if !list.is_empty() {
+                *list = from.iter().map(|&v| list[v as usize]).collect();
+            }
+        }
+        // The new vertices of each old one.
+        let mut made = vec![Vec::new(); self.mesh.positions.len()];
+        for (new, &old) in from.iter().enumerate() {
+            made[old as usize].push(new as u32);
+        }
+        for shape in &mut self.shapes {
+            let old = std::mem::take(&mut shape.vertices);
+            let mut places = Vec::new();
+            for (k, v) in old.iter().enumerate() {
+                for &new in &made[*v as usize] {
+                    shape.vertices.push(new);
+                    places.push(k as u32);
+                }
+            }
+            pick(&mut shape.positions, &places);
+            pick(&mut shape.normals, &places);
+        }
+        if !self.first.is_empty() {
+            let (mut first, mut pulls) = (vec![0], Vec::new());
+            for &v in &from {
+                pulls.extend_from_slice(self.pulls_of(v as usize));
+                first.push(pulls.len() as u32);
+            }
+            (self.first, self.pulls) = (first, pulls);
+        }
+        let mesh = &mut self.mesh;
+        pick(&mut mesh.positions, &from);
+        pick(&mut mesh.uvs, &from);
+        pick(&mut mesh.uvs1, &from);
+        pick(&mut mesh.colors, &from);
+        pick(&mut mesh.tangents, &from);
+        for corners in mesh.positions.as_chunks::<3>().0 {
+            let [a, b, c] = corners.map(Vec3::from);
+            let normal = (b - a).cross(c - a).normalize_or_zero().to_array();
+            mesh.normals.extend([normal; 3]);
+        }
+        mesh.indices = (0..from.len() as u32 / 3 * 3).collect();
+    }
+
     fn pulls_of(&self, vertex: usize) -> &[Pull] {
         const ONE: [Pull; 1] = [Pull {
             joint: 0,

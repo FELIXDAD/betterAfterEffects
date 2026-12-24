@@ -243,7 +243,7 @@ fn scene(name: &str) -> RenderComp {
     let percent = match name {
         "box.glb" | "box_m.fbx" => 20.0,
         "box_inch.fbx" => 800.0,
-        "tree.fbx" | "skin.fbx" => 1000.0,
+        "tree.fbx" | "tree_even.fbx" | "skin.fbx" => 1000.0,
         "clips.fbx" | "shape_key.fbx" => 1200.0,
         n if n.starts_with("skin") || n.starts_with("shape_key") => 1000.0,
         "grey.fbx" | "half_diffuse.fbx" | "see_through.fbx" | "glowing.fbx" => 1000.0,
@@ -264,7 +264,9 @@ fn scene(name: &str) -> RenderComp {
         DMat4::from_translation(DVec3::new(320.0, 240.0, 0.0))
             * DMat4::from_rotation_x(20f64.to_radians())
             * DMat4::from_rotation_y(330f64.to_radians())
-            * DMat4::from_scale(DVec3::splat(percent / 100.0)),
+            * DMat4::from_scale(DVec3::splat(percent / 100.0))
+            // Its Anchor Point: the middle of the model's box.
+            * DMat4::from_translation(-DVec3::from_array(model::anchor_of(&file(name)).unwrap())),
     );
     comp.layers.push(layer);
     comp

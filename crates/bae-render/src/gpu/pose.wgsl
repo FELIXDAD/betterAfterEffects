@@ -40,10 +40,10 @@ fn cs_shape(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_i
     if i >= job.count {
         return;
     }
-    let from = i * 7u;
-    let to = lists[from] * WIDTH;
+    let entry = i * 7u;
+    let vertex = lists[entry] * WIDTH;
     for (var k = 0u; k < 6u; k++) {
-        moved[to + k] += bitcast<f32>(lists[from + 1u + k]) * job.amount;
+        moved[vertex + k] += bitcast<f32>(lists[entry + 1u + k]) * job.amount;
     }
 }
 

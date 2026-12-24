@@ -26,16 +26,23 @@ fn coord(slot: u32, uv: vec4<f32>) -> vec2<f32> {
     return vec2<f32>(dot(t.x.xyz,p),dot(t.y.xyz,p));
 }
 
+fn from_srgb(color: vec4<f32>) -> vec4<f32> {
+    let c = max(color.rgb, vec3<f32>(0.0));
+    let curved = pow((c + 0.055) / 1.055, vec3<f32>(2.4));
+    return vec4<f32>(select(curved, c / 12.92, c <= vec3<f32>(0.04045)), color.a);
+}
+
+// After Effects 26.2.1 blends the texels, and an FBX's vertex colours, as they
+// look and makes the result linear.
 fn albedo(uv: vec4<f32>, color: vec4<f32>) -> vec4<f32> {
-    var tint = color;
+    var base = m.base;
     if m.surface.w > 0.5 {
-        let c = max(color.rgb, vec3<f32>(0.0));
-        let curved = pow((c + 0.055) / 1.055, vec3<f32>(2.4));
-        tint = vec4<f32>(select(curved, c / 12.92, c <= vec3<f32>(0.04045)), color.a);
+        base *= from_srgb(color);
+    } else {
+        base *= color;
     }
-    var base = m.base * tint;
     if m.maps[0].y.w > 0.5 {
-        base *= textureSample(t_base, s_mat, coord(0u,uv));
+        base *= from_srgb(textureSample(t_base, s_mat, coord(0u,uv)));
     }
     return base;
 }

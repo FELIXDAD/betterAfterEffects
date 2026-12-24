@@ -3120,7 +3120,7 @@ impl Builder<'_, '_> {
         "shadow map".hash(&mut h);
         lighting.hash_shadows(|id| Some(self.nodes[id.index()].key), &mut h);
         for m in lighting.models.iter() {
-            (Arc::as_ptr(&m.model) as usize).hash(&mut h);
+            m.model.key().hash(&mut h);
             m.matrix.to_cols_array().map(f64::to_bits).hash(&mut h);
             m.shadow_color.map(f32::to_bits).hash(&mut h);
             m.opacity.to_bits().hash(&mut h);

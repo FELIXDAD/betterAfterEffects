@@ -1,8 +1,8 @@
 //! FBX (binary and ASCII, any version) through ufbx: the meshes with their
 //! nodes, materials and pictures, bones, shape keys and animation stacks,
-//! turned into the same [`Model`] as glTF. Units and axes are the file's own:
-//! ufbx turns them into metres, y up, as AE does (one metre is
-//! [`super::UNIT_PIXELS`] pixels, measured in AE 26.2.1).
+//! turned into the same [`Model`] as glTF. ufbx turns the file's unit into
+//! metres (one is [`super::UNIT_PIXELS`] pixels). Its axes stay: a model made
+//! with z up lies on its back, as in AE (both measured in AE 26.2.1).
 
 use std::path::{Path, PathBuf};
 
@@ -63,13 +63,11 @@ fn open(path: &Path) -> Result<ufbx::SceneRoot, String> {
     let options = ufbx::LoadOpts {
         temp_allocator: room(),
         result_allocator: room(),
-        target_axes: ufbx::CoordinateAxes::right_handed_y_up(),
         target_unit_meters: 1.0,
         space_conversion: ufbx::SpaceConversion::AdjustTransforms,
         // Nodes that do not pass their scale on get a helper node, so that
         // every world matrix is its parent's times its own.
         inherit_mode_handling: ufbx::InheritModeHandling::HelperNodes,
-        generate_missing_normals: true,
         normalize_normals: true,
         clean_skin_weights: true,
         use_blender_pbr_material: true,
@@ -239,6 +237,10 @@ impl Corners {
         self.last.clear();
         self.last.resize(count, NONE);
         let uv1 = mesh.uv_sets.get(1).map(|s| &s.vertex_uv);
+        let smooth = match mesh.vertex_normal.exists {
+            true => Vec::new(),
+            false => smooth(mesh),
+        };
         let mut triangles = vec![0u32; mesh.max_face_triangles * 3];
         // The file's own order of materials; a mesh without any has one part.
         for part in &mesh.material_parts {
@@ -274,7 +276,7 @@ impl Corners {
                     let normal = if mesh.vertex_normal.exists {
                         finite(vec3(mesh.vertex_normal[c]).to_array())
                     } else {
-                        [0.0; 3]
+                        smooth[v as usize]
                     };
                     let flip = |uv: &ufbx::VertexVec2| {
                         let p = uv[c];
@@ -384,6 +386,29 @@ impl Corners {
     }
 }
 
+/// Normals of a mesh without: smooth over all its edges, as AE has it.
+fn smooth(mesh: &ufbx::Mesh) -> Vec<[f32; 3]> {
+    let mut out = vec![Vec3::ZERO; mesh.num_vertices];
+    for face in &mesh.faces {
+        let from = face.index_begin as usize;
+        let corners = mesh
+            .vertex_indices
+            .get(from..from + face.num_indices as usize);
+        let corners = corners.unwrap_or(&[]);
+        let point = |v: u32| vec3(mesh.vertices[v as usize]);
+        // The sum over the corners is twice the face's area along its normal.
+        let mut normal = Vec3::ZERO;
+        for (k, &v) in corners.iter().enumerate() {
+            normal += point(v).cross(point(corners[(k + 1) % corners.len()]));
+        }
+        for &v in corners {
+            out[v as usize] += normal;
+        }
+    }
+    let up = |n: Vec3| finite(n.try_normalize().unwrap_or(Vec3::Y).to_array());
+    out.into_iter().map(up).collect()
+}
+
 /// Which bones pull the vertices of a part (`from`: the mesh's vertex each
 /// comes from). Vertices without a bone stay with the mesh's node (`here`).
 fn pulls(body: &mut Body, skin: &ufbx::SkinDeformer, from: &[u32], here: Joint, place: &[usize]) {
@@ -481,12 +506,11 @@ impl Reader<'_> {
         } else {
             0.0
         };
-        out.roughness = if pbr.roughness.has_value {
+        // The old shadings all shine alike, whatever their exponent says.
+        out.roughness = if m.features.pbr.enabled && pbr.roughness.has_value {
             (pbr.roughness.value_vec4.x as f32).clamp(0.0, 1.0)
-        } else if m.features.pbr.enabled {
-            0.5
         } else {
-            1.0
+            0.5
         };
         out.normal_texture = self.map(&pbr.normal_map);
         out.emissive_texture = self.map(&pbr.emission_color);

@@ -256,7 +256,7 @@ def glb_doc(path, doc, streams):
     """A GLB of `doc` and its streams: (values, kind, component, target)."""
     data, views, accessors = b"", [], []
     for values, kind, comp in streams:
-        n = {"SCALAR": 1, "VEC3": 3, "VEC4": 4, "MAT4": 16}[kind]
+        n = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}[kind]
         raw = struct.pack(f"<{len(values)}{ {5126: 'f', 5123: 'H', 5121: 'B'}[comp]}", *values)
         views.append({"buffer": 0, "byteOffset": len(data), "byteLength": len(raw)})
         a = {"bufferView": len(views) - 1, "componentType": comp, "type": kind, "count": len(values) // n}
@@ -313,6 +313,17 @@ def glb_tall(path, weight):
         [([v / 100 for p in points for v in p], "VEC3", 5126), (more, "VEC3", 5126), (tri, "SCALAR", 5123), ([0.0, 1.0, 2.0], "SCALAR", 5126), ([0.0, 1.0, 0.0], "SCALAR", 5126)])
 
 
+def glb_card(path, picture):
+    """The card of the picture_*.fbx as glTF, a hundredth in size, its picture beside it."""
+    points = [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)]
+    glb_doc(path, {
+        "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0, "name": "Card"}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3, "material": 0}]}],
+        "images": [{"uri": picture}], "textures": [{"source": 0}],
+        "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0, "roughnessFactor": 0.5}}]},
+        [([v / 100 for p in points for v in p], "VEC3", 5126), ([0.0, 0.0, 1.0] * 4, "VEC3", 5126), ([v for u, w in SQUARE for v in (float(u), 1.0 - w)], "VEC2", 5126), ([0, 1, 2, 0, 2, 3], "SCALAR", 5123)])
+
+
 def png(w, h, at):
     raw = b"".join(b"\0" + b"".join(bytes(at(x, y)) for x in range(w)) for y in range(h))
     part = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
@@ -336,6 +347,12 @@ def main(folder):
     top = s.model("Top", kind="Null", at=(1, 0, 0), turn=(0, 0, 30), scale=(1, 2, 1))
     painted(s, s.model("Box", top, at=(0, 3, 0)), (1, 1, 1))
     s.save(out("tree"))
+    # The same, scaled alike in all directions, one more node in between.
+    s = Scene()
+    top = s.model("Top", kind="Null", at=(1, 0, 0), turn=(0, 0, 30), scale=(2, 2, 2))
+    arm = s.model("Arm", top, kind="Null", at=(0, 1, 0), turn=(0, 40, 0))
+    painted(s, s.model("Box", arm, at=(1, 0, 0)), (1, 1, 1))
+    s.save(out("tree_even"))
     # Clips: one moves, one turns.
     s = Scene()
     m = s.model("Box")
@@ -384,6 +401,7 @@ def main(folder):
     picture = png(32, 32, quarters)
     with open(os.path.join(folder, "quarters.png"), "wb") as f:
         f.write(picture)
+    glb_card(os.path.join(folder, "picture_beside.glb"), "quarters.png")
     for name, file, inside in [("picture_inside", "inside.png", picture), ("picture_beside", "quarters.png", None), ("picture_missing", "gone.png", None)]:
         s = Scene()
         m = s.model("Card")

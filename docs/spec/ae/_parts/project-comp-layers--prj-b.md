@@ -766,7 +766,7 @@
 - **Owner:** bae-render (+ bae-media, bae-model)
 - **Notes:** Default label "3D Models" (Preferences > Labels). Lottie: unsupported.
 - **BAE:** reads GLB, glTF, OBJ and FBX (ufbx; binary and ASCII, any version). Measured in AE 26.2.1 with files made for it (`crates/bae-render/tests/models`):
-  - One metre is 512 pixels at 100 %. An FBX's unit and axes are converted: the same box in centimetres, metres, inches and z up looks the same as its GLB. Transforms of parents apply.
+  - One metre is 512 pixels at 100 %. An FBX's unit is converted, its up axis is not: the same numbers in centimetres, metres and inches come out in their true sizes, and a file made with z up lies on its back. Transforms of parents apply.
   - FBX colours are as they look (sRGB), also vertex colours (interpolated first); glTF's are linear. DiffuseFactor and shininess do nothing, a picture takes the diffuse colour's place, a missing one leaves the colour, TransparencyFactor makes it see-through, the emissive colour is made linear twice. Phong and Lambert look alike.
   - No animation plays by default, and then bones and shape keys do nothing either: the mesh stands as it was modelled. The layer's Animation Options > Name (`ADBE ModelAnimOptionsSGrp`) chooses one of the file's animations.
   - BAE plays the chosen one in layer time (trim, stretch, Time Remapping) and adds “At the End”: hold the last frame, or start over. Cameras, lights, curves and NURBS of an FBX are named in a message at import. AE drew no picture that is inside our test FBX; BAE draws it.

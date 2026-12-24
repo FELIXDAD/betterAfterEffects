@@ -906,7 +906,8 @@ impl MeshPipelines {
             .get_or_insert_with(|| texture(device, queue, 1, 1, &[255; 4]))
             .clone();
         // Two views of the same image: hardware decodes sRGB before
-        // interpolation on colour slots. Packed scalar data stays linear.
+        // interpolation of what glows; the base colour's is decoded after it
+        // (`albedo`), packed scalar data is linear.
         let mips = self
             .mips
             .get_or_insert_with(|| super::mips::Mips::new(device));
@@ -979,7 +980,7 @@ impl MeshPipelines {
                     if let Some(t) = map
                         && let Some((linear, color)) = textures.get(t.index)
                     {
-                        view = if matches!(i, 0 | 3) { color } else { linear };
+                        view = if i == 3 { color } else { linear };
                         data.extend(t.transform[0]);
                         data.push(f32::from(t.uv1));
                         data.extend(t.transform[1]);
