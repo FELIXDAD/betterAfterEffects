@@ -784,6 +784,12 @@ pub(crate) fn execute(
                         .cloned()
                 });
                 params.previous_frame = previous.as_ref();
+                let before = fx.before().and_then(|id| outputs[id.index()].clone());
+                params.part = fx.part.map(|part| crate::effect::EffectPart {
+                    index: part.index,
+                    last: part.last,
+                    before: before.as_ref(),
+                });
                 let mut alloc = PoolAllocator { pool, device };
                 let image_cache = tiles
                     .as_mut()
@@ -1235,8 +1241,11 @@ pub(crate) fn execute(
             ctx.pipelines.forget_textures();
             dropped += gone;
         }
-        let wait = may_wait && plan.parts && dropped > plan.budget && left > 0;
-        if wait || submitter.enough(recorded, left, bytes, paced) {
+        // A part of an effect is drawn before the next is recorded: what thousands of
+        // them read would be there at the same time all the same.
+        let part = matches!(&node.kind, NodeKind::Effect(fx) if fx.part.is_some_and(|p| !p.last));
+        let wait = may_wait && (part || plan.parts && dropped > plan.budget && left > 0);
+        if wait || part || submitter.enough(recorded, left, bytes, paced) {
             let done = std::mem::replace(
                 &mut encoder,
                 device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1497,6 +1506,9 @@ fn effect_part_readers(graph: &RenderGraph) -> Vec<bool> {
                 effects[fx.input.index()] = true;
                 let ids = fx.layers.iter().map(|(_, id)| id);
                 for id in ids.chain(fx.masks.iter().map(|(_, id)| id)) {
+                    others[id.index()] = true;
+                }
+                if let Some(id) = fx.before() {
                     others[id.index()] = true;
                 }
             }
@@ -2497,6 +2509,19 @@ fn copies(node: &Node, op: &LayerOp) -> bool {
         && op.content.y1 >= f64::from(px.y1)
 }
 
+/// `content` as far as `image` has texels: beyond is only what its texture held before.
+fn ends_with(content: &crate::geom::Rect, image: &GpuImage) -> crate::geom::Rect {
+    let [w, h] = image.texel_size().map(f64::from);
+    let (x, y) = (f64::from(image.rect.x0), f64::from(image.rect.y0));
+    let (s, c) = (image.pixel_scale, content);
+    crate::geom::Rect::new(
+        c.x0.max(x),
+        c.y0.max(y),
+        c.x1.min(x + w * s),
+        c.y1.min(y + h * s),
+    )
+}
+
 /// A composite or fill node's region in space pixels (its `rect` is in texels
 /// of `pixel_scale` pixels; composite scales are whole numbers).
 fn node_pixels(node: &Node) -> IRect {
@@ -2569,8 +2594,10 @@ fn plan_op(
             let s = img.pixel_scale;
             let part = DVec2::new(f64::from(img.origin[0]), f64::from(img.origin[1]));
             // Coverage edges: the layer's content bounds (in input texels),
-            // which also keep the area filter inside a part.
-            let c = &op.content;
+            // which also keep the area filter inside a part. An image that ends before
+            // (cut to what shows, or of a shape's or text's ink and handed back by its
+            // effects as it was) has nothing there but what its texture held before.
+            let c = ends_with(&op.content, img);
             (
                 DAffine2::from_translation(origin)
                     * DAffine2::from_scale(DVec2::splat(s))

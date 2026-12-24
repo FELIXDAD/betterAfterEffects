@@ -779,6 +779,19 @@ pub struct EffectParams<'a> {
     /// has drawn. An effect whose settings ask for more makes do with these
     /// and says so ([`effect_short`]).
     pub pictures: usize,
+    /// It draws in parts, and this is one of them ([`Effect::layers_at_once`]).
+    pub part: Option<EffectPart<'a>>,
+}
+
+/// One of the parts an effect draws in ([`Effect::layers_at_once`]).
+#[derive(Clone, Copy, Debug)]
+pub struct EffectPart<'a> {
+    /// Which, from 0.
+    pub index: usize,
+    /// Its result is the effect's.
+    pub last: bool,
+    /// What the part before drew.
+    pub before: Option<&'a GpuImage>,
 }
 
 impl<'a> EffectParams<'a> {
@@ -793,6 +806,7 @@ impl<'a> EffectParams<'a> {
             effect,
             aligned_layer_roi: false,
             previous_frame: None,
+            part: None,
             translated_values: None,
             parameter_samples: &[],
             tracks: &[],
@@ -1271,6 +1285,14 @@ pub trait Effect: Send + Sync {
     /// Other layers this instance reads (scheduled before it). Default: none.
     fn layer_dependencies(&self, _params: &EffectParams<'_>) -> Vec<LayerDependency> {
         Vec::new()
+    }
+
+    /// How many of its [`Self::layer_dependencies`] it draws with at a time. With more
+    /// of them it draws in parts, one after the other: each has that many, in their
+    /// order, and what the part before drew ([`EffectParams::part`]), so that no more
+    /// than these are in GPU memory at once. `None`: with all at once.
+    fn layers_at_once(&self, _params: &EffectParams<'_>) -> Option<usize> {
+        None
     }
 
     /// Frames of [`EffectParams::ahead`] it starts on while it renders this one:
