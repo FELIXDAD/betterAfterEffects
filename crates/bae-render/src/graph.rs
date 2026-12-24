@@ -2070,6 +2070,9 @@ struct Builder<'a, 'f> {
     tile: bool,
     /// The layers planned now are drawn whole, whatever of them shows.
     entire: bool,
+    /// While planning a comp whose image is as large as what its layers say they draw
+    /// ([`Self::composite_drawn`]), by which effects on it go.
+    measured: bool,
     /// What the layers planned since would cover if they were drawn whole: how large the
     /// picture of them is does not depend on what shows of them.
     reach: IRect,
@@ -2197,6 +2200,7 @@ impl<'a, 'f> Builder<'a, 'f> {
             whole_layers: request.whole_layers,
             tile: request.roi.is_some(),
             entire: false,
+            measured: false,
             reach: IRect::EMPTY,
             gentle: true,
             drawn: FxHashMap::default(),
@@ -2400,11 +2404,11 @@ impl Builder<'_, '_> {
         cacheable: bool,
         drawn_only: bool,
     ) -> Result<NodeId, RenderError> {
-        let (entire, reach) = (self.entire, self.reach);
-        (self.entire, self.reach) = (false, IRect::EMPTY);
+        let (entire, reach, measured) = (self.entire, self.reach, self.measured);
+        (self.entire, self.reach, self.measured) = (false, IRect::EMPTY, drawn_only);
         let node =
             self.plan_composite(comp, first_layer, rect, scale, depth, cacheable, drawn_only);
-        (self.entire, self.reach) = (entire, reach);
+        (self.entire, self.reach, self.measured) = (entire, reach, measured);
         node
     }
 
@@ -5315,34 +5319,55 @@ impl Builder<'_, '_> {
         let domain = units(&comp.rect(), scale);
         let (frame, mut rois) = self.adjustment_regions(comp, layer, &effects, canvas, scale);
         let whole = rois.clone();
-        // Only where it covers anything is what its effects make of the backdrop seen.
-        if !self.whole_layers
-            && let Some(op) = &coverage
-        {
-            let shown = op.bounds.intersect(&canvas);
+        let mut base_rect = rois[0].union(&canvas).intersect(&domain);
+        let allowed = in_parts(&effects).is_some_and(|exact| {
+            let preview = self.purpose != crate::RenderPurpose::Final;
+            exact || self.clamp && self.gentle && preview
+        });
+        // Only where it covers anything is what its effects make of the backdrop seen, and
+        // where that has nothing, neither have most effects.
+        if !self.whole_layers {
+            let shown = match &coverage {
+                Some(op) => op.bounds.intersect(&canvas),
+                None => canvas,
+            };
             if shown.is_empty() {
                 return Ok(below);
             }
-            let inputs = vec![domain; effects.len()];
-            let inputs = [&inputs[..]; 2];
-            let allowed = in_parts(&effects).is_some_and(|exact| {
-                let preview = self.purpose != crate::RenderPurpose::Final;
-                exact || self.clamp && self.gentle && preview
-            });
-            if allowed
-                && !self.is_still(layer, &effects, &frame, scale, shown, |h, effects| {
-                    for below in &comp.layers[index + 1..] {
-                        below.hash_composite(h, Some(effects));
-                    }
-                    layer.effects.iter().for_each(|e| e.hash_into(h));
-                })
-            {
-                self.cut_effects(
-                    comp, layer, &effects, &frame, inputs, shown, None, &mut rois,
+            if allowed {
+                let all = coverage.is_none()
+                    || self.is_still(layer, &effects, &frame, scale, shown, |h, effects| {
+                        for below in &comp.layers[index + 1..] {
+                            below.hash_composite(h, Some(effects));
+                        }
+                        layer.effects.iter().for_each(|e| e.hash_into(h));
+                    });
+                let needed = if all { canvas } else { shown };
+                let drawn = (below.iter()).fold(IRect::EMPTY, |r, op| r.union(&op.bounds));
+                let drawn = drawn.inflate(1).intersect(&domain);
+                let less = !self.entire && !self.measured && !drawn.is_empty();
+                let ink = less.then_some(drawn);
+                let inputs = vec![domain; effects.len()];
+                let inputs = [&inputs[..]; 2];
+                let (ink, _) = self.cut_effects(
+                    comp, layer, &effects, &frame, inputs, needed, ink, &mut rois,
                 );
+                let some = on_grid(drawn, 64).intersect(&base_rect);
+                if ink.is_some() && !some.is_empty() {
+                    base_rect = some;
+                }
             }
         }
-        let base_rect = rois[0].union(&canvas).intersect(&domain);
+        // What it makes, and what it leaves as it was.
+        let made = rois[effects.len()].intersect(&canvas);
+        let left = match &coverage {
+            _ if self.measured => canvas,
+            Some(_) => made.union(&base_rect.intersect(&canvas)),
+            None => made,
+        };
+        if left.is_empty() {
+            return Ok(Vec::new());
+        }
 
         let mut h = FxHasher::default();
         "adjustment base".hash(&mut h);
@@ -5407,7 +5432,7 @@ impl Builder<'_, '_> {
                 "adjustment coverage".hash(&mut h);
                 comp.hash_content(&mut h, Some(self.effects));
                 index.hash(&mut h);
-                canvas.hash(&mut h);
+                left.hash(&mut h);
                 scale.to_bits().hash(&mut h);
                 let cover = self.push(Node {
                     kind: NodeKind::Composite(CompositeNode {
@@ -5416,7 +5441,7 @@ impl Builder<'_, '_> {
                         ops: vec![op],
                         clamp: self.clamp,
                     }),
-                    rect: canvas,
+                    rect: left,
                     pixel_scale: scale,
                     key: h.finish(),
                     cacheable: false,
@@ -5426,7 +5451,7 @@ impl Builder<'_, '_> {
                     self.nodes[base.index()].key,
                     self.nodes[over.index()].key,
                     self.nodes[cover.index()].key,
-                    canvas,
+                    left,
                 ));
                 self.push(Node {
                     kind: NodeKind::Mix(MixNode {
@@ -5435,19 +5460,14 @@ impl Builder<'_, '_> {
                         over,
                         coverage: MixCoverage::Alpha(cover),
                     }),
-                    rect: canvas,
+                    rect: left,
                     pixel_scale: scale,
                     key,
                     cacheable: false,
                 })
             }
         };
-        Ok(vec![LayerOp::canvas(
-            layer.path.clone(),
-            out,
-            canvas,
-            scale,
-        )])
+        Ok(vec![LayerOp::canvas(layer.path.clone(), out, left, scale)])
     }
 
     /// A solid as an image of `roi`.

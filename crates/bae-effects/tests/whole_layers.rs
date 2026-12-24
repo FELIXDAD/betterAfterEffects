@@ -2327,3 +2327,113 @@ fn a_comp_keeps_the_colours_under_its_transparent_pixels() {
         assert_eq!(plain, seeing);
     }
 }
+
+/// An adjustment layer over a comp with little in it: its effects work where that is and
+/// where they carry it, whether the layer covers all or a part, and the picture is the same.
+#[test]
+fn an_adjustment_layer_is_worked_on_where_something_is_below() {
+    let Some(gpu) = context() else { return };
+    let mut renderer = renderer(&gpu);
+    let library = {
+        let mut library = bae_render::EffectLibrary::new();
+        bae_effects::register(&mut bae_model::EffectRegistry::new(), &mut library);
+        library
+    };
+    let main = PrimPath::new("/comps/main").unwrap();
+    let float = Value::Float;
+    // The effects, and whether one of them draws where nothing is.
+    let stacks = [
+        (vec![("ADBE Gaussian Blur 2", vec![(1, float(4.0))])], false),
+        (vec![("ADBE Box Blur2", vec![(1, float(2.0))])], false),
+        (
+            vec![
+                ("ADBE Tint", Vec::new()),
+                ("ADBE Gaussian Blur 2", vec![(1, float(3.0))]),
+                ("ADBE Pro Levels2", vec![(5, float(0.6))]),
+            ],
+            false,
+        ),
+        (vec![("ADBE Drop Shadow", vec![(5, float(6.0))])], false),
+        (vec![("ADBE Grid", Vec::new())], true),
+        (
+            vec![(
+                "CC Threshold",
+                vec![(2, Value::Int(4)), (3, Value::Bool(true))],
+            )],
+            true,
+        ),
+        (
+            vec![("ADBE Offset", vec![(1, Value::Vec2([33.0, 90.0]))])],
+            true,
+        ),
+    ];
+    let small = |name: &str, at: [f64; 2]| {
+        let content = LayerContent::Solid {
+            color: [0.9, 0.5, 0.2, 0.8],
+            width: 31,
+            height: 23,
+        };
+        let mut small = RenderLayer::new(main.child(name).unwrap(), content);
+        small.transform = DAffine2::from_translation(DVec2::from(at));
+        small
+    };
+    // What is below, and which part of the comp the adjustment layer covers.
+    let below: [(&str, Vec<RenderLayer>); 4] = [
+        ("one", vec![small("a", [20.0, 15.0])]),
+        (
+            "two",
+            vec![small("a", [18.0, 12.0]), small("b", [25.0, 30.0])],
+        ),
+        ("at the edge", vec![small("a", [-12.0, 40.0])]),
+        ("nothing", Vec::new()),
+    ];
+    let mut turn = 0;
+    for (effects, everywhere) in &stacks {
+        for (what, below) in &below {
+            for covers in [SIZE, [60, 120], [40, 20]] {
+                let path = main.child("over").unwrap();
+                let content = LayerContent::Solid {
+                    color: [1.0; 4],
+                    width: covers[0],
+                    height: covers[1],
+                };
+                let mut over = with_effects(RenderLayer::new(path, content), effects);
+                over.adjustment = true;
+                let mut comp = RenderComp::new(main.clone(), SIZE[0], SIZE[1]);
+                comp.layers = [vec![over], below.clone()].concat();
+                let how = format!("{effects:?} over {what}, {covers:?}");
+                // (One of them in turn.)
+                let (depth, purpose) = [
+                    (BitDepth::Bpc8, RenderPurpose::Final),
+                    (BitDepth::Bpc16, RenderPurpose::Preview),
+                    (BitDepth::Float32, RenderPurpose::Final),
+                    (BitDepth::Bpc8, RenderPurpose::Preview),
+                ][turn % 4];
+                turn += 1;
+                let request = RenderRequest {
+                    depth,
+                    purpose,
+                    ..RenderRequest::full()
+                };
+                let differs = differs(&gpu, &mut renderer, &comp, request, false);
+                assert!(differs.is_none(), "{how}, {depth:?}: {}", differs.unwrap());
+                // (Fast Box Blur draws all where it gets to an edge.)
+                let edge = effects[0].0 == "ADBE Box Blur2" && *what == "at the edge";
+                if *everywhere || below.is_empty() || edge {
+                    continue;
+                }
+                let request = RenderRequest {
+                    depth: BitDepth::Bpc16,
+                    purpose: RenderPurpose::Preview,
+                    ..RenderRequest::full()
+                };
+                let mut none = bae_render::graph::NoSources;
+                let graph = bae_render::graph::build(&comp, &request, &mut none, &library).unwrap();
+                let effects = (graph.nodes.iter())
+                    .filter(|n| matches!(n.kind, bae_render::graph::NodeKind::Effect(_)));
+                let most = effects.map(|n| n.rect.area()).max().unwrap_or(0);
+                assert!(most * 2 < u64::from(SIZE[0] * SIZE[1]), "{how}: {most}");
+            }
+        }
+    }
+}
