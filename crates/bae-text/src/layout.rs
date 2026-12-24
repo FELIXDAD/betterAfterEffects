@@ -2274,7 +2274,7 @@ mod tests {
         if layout.is_empty() {
             return; // no font here
         }
-        let mut style = CharacterStyle::plain(layout.paint);
+        let mut style = crate::animator::CharacterStyle::plain(layout.paint);
         style.blur = [8.0, 194.0];
         let turned = DMat4::from_rotation_x(std::f64::consts::FRAC_PI_2);
         style.matrix_3d = Some(turned * DMat4::from_scale(DVec3::new(1.0, 20.0, 1.0)));
