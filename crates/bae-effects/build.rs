@@ -219,8 +219,6 @@ fn main() {
         ) {
             continue;
         }
-        let mut slots = String::new();
-        let mut slot = 0;
         let mut rows = String::from("&[\n");
         for p in effect["properties"].as_array().unwrap() {
             let Some(id) = p["matchName"]
@@ -231,10 +229,6 @@ fn main() {
             else {
                 continue;
             };
-            if name == "ADBE Playgnd" {
-                writeln!(slots, "const P{id}:u32={slot}u;").unwrap();
-                slot += 1;
-            }
             let zh = p["name"].as_str().unwrap();
             let ae = english.get(&(name.to_owned(), id));
             let en = ae
@@ -244,9 +238,6 @@ fn main() {
             let kind = control(name, id, p, &option_names, ae.map_or(&[], |(_, o)| o));
             let varies = p["canVaryOverTime"].as_bool().unwrap();
             writeln!(rows, "Control {{ id: {id}, en: {en:?}, zh: {zh:?}, kind: ControlKind::{kind}, varies: {varies} }},").unwrap();
-        }
-        if name == "ADBE Playgnd" {
-            fs::write(directory.join("playground_slots.wgsl"), slots).unwrap();
         }
         rows.push_str("]\n");
         fs::write(directory.join(format!("{name}.rs")), rows).unwrap();

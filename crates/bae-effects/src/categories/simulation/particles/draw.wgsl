@@ -84,9 +84,7 @@ fn advance_drizzle(@builtin(global_invocation_id) tid: vec3u) {
     if tid.x >= frame.count {
         return;
     }
-    let order=select(tid.x,frame.count-1u-tid.x,cfg.kind==FOAM && f(50)==2.);
-    let birth=birth_at(order);
-    if cfg.kind==FOAM {sprites[tid.x]=foam(birth,frame.timing.x);return;}
+    let birth = birth_at(tid.x);
     let at = noise3(hash(birth.id)).xy * cfg.size;
     let age = (frame.timing.x-birth.time) / max(.000001,birth.life);
     let there = age > 0. && age < 1.;
@@ -137,21 +135,14 @@ fn fragment(v: Vary) -> @location(0) vec4f {
         if kind == u32(SOFT) {
             alpha *= max(0., 1.-r * r);
         }
-        if kind == u32(SPHERE) || kind == u32(BUBBLE) {
+        if kind == u32(SPHERE) {
             let n = vec3f(v.local, sqrt(max(0., 1.-r * r)));
             var light = normalize(vec3f(-.45, -.65, 1.));
             if cfg.kind == WORLD {
                 light = normalize(vec3f(f(87), -f(88), f(89)) + .00001);
             }
             let spec = pow(max(0., dot(n, light)), 20.);
-            if kind == u32(BUBBLE) {
-                let rim = pow(min(r, 1.), 4.);
-                var shade = .14 + .86 * rim;
-                alpha *= clamp(shade + spec, 0., 1.);
-                c = vec4f(c.rgb * (.6 + .4 * rim) + spec, c.a);
-            } else {
-                c = vec4f(c.rgb * (.3 + .7 * max(0., dot(n, light))) + spec * .28, c.a);
-            }
+            c = vec4f(c.rgb * (.3 + .7 * max(0., dot(n, light))) + spec * .28, c.a);
         }
         if kind == 11u {
             // The slope of a height that runs out with the ring, a wave every 31 pixels,
@@ -192,10 +183,4 @@ fn fragment(v: Vary) -> @location(0) vec4f {
 @compute @workgroup_size(128)
 fn advance_mercury(@builtin(global_invocation_id) tid:vec3u) {
     if tid.x < frame.count { sprites[tid.x] = mercury(birth_at(tid.x), frame.timing.x); }
-}
-
-
-@compute @workgroup_size(128)
-fn advance_playground(@builtin(global_invocation_id) tid:vec3u) {
-    if tid.x < frame.count { sprites[tid.x] = playground(birth_at(tid.x), frame.timing.x); }
 }

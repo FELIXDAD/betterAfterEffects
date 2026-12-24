@@ -1,18 +1,18 @@
 //! Wave World: water that two producers press on, seen from above as grey or as a wire frame
 //! in space. ([`super::waves`] has how it moves.)
 use super::Scene;
+use super::pictures::Pictures;
 use super::solid::COLOR;
 use super::waves::{Grid, Level, Producer, RATE, Waters, Weather};
 use crate::effects::sampled::{STORE, Shader};
-use crate::gpu::{self, Binding, Kernel, KernelKey, KernelSource, Resource, UniformWriter};
+use crate::gpu;
 use crate::params::Params;
 use crate::{EffectTarget, common};
-use bae_gpu::transfer::{PendingReadback, TextureReadback};
 use bae_gpu::wgpu;
 use bae_model::Time;
 use bae_render::source::ImageAlpha;
 use bae_render::{GpuImage, IRect, RenderError};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::OnceLock;
 
 const LABEL: &str = "bae.effects.wave_world";
 /// How often a second what is animated is looked at.
@@ -44,20 +44,8 @@ pub(super) static PICTURE: Shader = Shader {
 #[derive(Default)]
 pub(crate) struct Waves {
     waters: Waters,
-    ground: Mutex<Option<Ground>>,
-    reading: Mutex<Option<Reading>>,
+    ground: Pictures,
     wire: OnceLock<Result<wgpu::RenderPipeline, String>>,
-}
-
-/// How light a layer is on every node of the grid.
-struct Ground {
-    of: (Option<u64>, [u32; 2]),
-    grey: Arc<[f32]>,
-}
-
-struct Reading {
-    of: (Option<u64>, [u32; 2]),
-    read: PendingReadback,
 }
 
 fn look_time(k: usize) -> Time {
@@ -106,121 +94,11 @@ fn weather(scene: &Scene<'_>, p: Params<'_>, grid: Grid) -> Weather {
     }
 }
 
-fn kernel(rt: &gpu::Runtime) -> Result<Arc<Kernel>, RenderError> {
-    let key = KernelKey {
-        owner: Arc::from(LABEL),
-        entry: Arc::from("mean"),
-        variant: 0,
-    };
-    rt.kernel(&key, || {
-        Ok(KernelSource {
-            label: "bae.effects.wave_ground",
-            wgsl: bae_gpu::wgsl!("wave_ground.wgsl").into(),
-            entry: "mean",
-            bindings: vec![
-                (0, Binding::Uniform(16)),
-                (1, Binding::Texture),
-                (2, Binding::Storage(wgpu::TextureFormat::R32Float)),
-            ],
-            workgroup: [8, 8, 1],
-        })
-    })
-}
-
 pub(super) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
-    PICTURE.kernel(rt, format)?;
-    kernel(rt).map(|_| ())
-}
-
-/// The mean of `map`'s pixels on every node, on its way back.
-fn read(
-    target: &mut dyn EffectTarget,
-    map: &GpuImage,
-    size: [u32; 2],
-) -> Result<PendingReadback, RenderError> {
-    let map = common::premultiplied(target, map)?;
-    let rt = gpu::runtime(target.gpu());
-    let texture = rt.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("bae.effects.wave_ground"),
-        size: wgpu::Extent3d {
-            width: size[0],
-            height: size[1],
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::R32Float,
-        usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    let kernel = kernel(&rt)?;
-    let view = texture.create_view(&Default::default());
-    let resources = [
-        Resource::Uniform,
-        Resource::View(&map.view),
-        Resource::View(&view),
-    ];
-    let group = rt.bind_group(&kernel, &resources);
-    let [w, h] = map.rect.size();
-    let mut u = UniformWriter::with_size(16);
-    u.u32(0, w).u32(4, h).u32(8, size[0]).u32(12, size[1]);
-    let offset = rt.uniform(&u.bytes);
-    let mut pass = target.encoder().begin_compute_pass(&Default::default());
-    gpu::dispatch(&mut pass, &kernel, &group, &[offset], size);
-    drop(pass);
-    target.flush();
-    TextureReadback::start(target.gpu(), &texture).map_err(|e| RenderError::Other(e.to_string()))
+    PICTURE.kernel(rt, format).map(|_| ())
 }
 
 impl Waves {
-    /// How light `map` is on the shown nodes of `grid`.
-    fn grey(
-        &self,
-        target: &mut dyn EffectTarget,
-        map: &GpuImage,
-        grid: Grid,
-    ) -> Result<Arc<[f32]>, RenderError> {
-        let size = [grid.columns as u32, grid.rows as u32];
-        let of = (map.content_key(), size);
-        if let Some(known) = &*self.ground.lock().unwrap()
-            && of.0.is_some()
-            && known.of == of
-        {
-            return Ok(known.grey.clone());
-        }
-        let failed = |e: bae_gpu::GpuError| RenderError::Other(e.to_string());
-        let gpu = target.gpu().clone();
-        let waits = !bae_render::is_interactive_thread();
-        let mut reading = self.reading.lock().unwrap();
-        if reading.as_ref().is_none_or(|r| r.of != of) || waits {
-            let read = read(target, map, size)?;
-            *reading = Some(Reading { of, read });
-        }
-        let read = if waits {
-            reading.take().unwrap().read.wait(&gpu)
-        } else {
-            let _ = gpu.device().poll(wgpu::PollType::Poll);
-            match reading.as_ref().unwrap().read.try_finish() {
-                Some(read) => read,
-                None => return Err(bae_render::warming_up("the ground of the waves")),
-            }
-        };
-        *reading = None;
-        let data = read.map_err(failed)?.data;
-        let grey = data
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|b| f32::from_ne_bytes(*b));
-        let grey: Arc<[f32]> = grey.collect();
-        *self.ground.lock().unwrap() = Some(Ground {
-            of,
-            grey: grey.clone(),
-        });
-        Ok(grey)
-    }
-
     fn pipeline(&self, device: &wgpu::Device) -> Result<&wgpu::RenderPipeline, RenderError> {
         let made = self.wire.get_or_init(|| pipeline(device));
         (made.as_ref()).map_err(|e| RenderError::Other(e.clone()))
@@ -254,7 +132,10 @@ pub(super) fn render(
     let p = scene.p;
     let grid = grid(scene);
     let grey = ground
-        .map(|map| waves.grey(target, map, grid))
+        .map(|map| {
+            let nodes = [grid.columns as u32, grid.rows as u32];
+            waves.ground.of(target, map, nodes)
+        })
         .transpose()?;
     // (The spare nodes have the ground beside them.)
     let grey = grey.map(|grey| {
@@ -262,7 +143,8 @@ pub(super) fn render(
         let shown = |k: usize, spare: bool, n: usize| k.saturating_sub(spare.into()).min(n - 1);
         let at = |i: usize| {
             let x = shown(i % nx, grid.open[0], grid.columns);
-            grey[shown(i / nx, grid.open[1], grid.rows) * grid.columns + x]
+            let [r, g, b, _] = grey[shown(i / nx, grid.open[1], grid.rows) * grid.columns + x];
+            ((r + g + b) / 3.).clamp(0., 1.)
         };
         (0..nx * ny).map(at).collect::<Vec<_>>()
     });
