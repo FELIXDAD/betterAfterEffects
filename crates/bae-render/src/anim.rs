@@ -1490,7 +1490,7 @@ fn comp_lights(ec: &EvaluatedComp) -> Arc<[Light]> {
     ec.layers
         .iter()
         .enumerate()
-        .filter(|(_, l)| l.switches.enabled && l.active)
+        .filter(|(_, l)| l.visible)
         .filter_map(|(i, l)| Some(light(ec, i, l, l.light.as_ref()?)))
         .collect()
 }

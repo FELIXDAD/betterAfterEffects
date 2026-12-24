@@ -25,8 +25,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bae_model::{
-    AttrSpec, FrameRate, Interpolation, PrimPath, PrimType, PrimView, Stage, StageEvent, Time,
-    Value, schema,
+    AttrSpec, FrameRate, Interpolation, PrimPath, PrimType, PrimView, SoloGroup, Stage, StageEvent,
+    Time, Value, schema,
 };
 use glam::{DAffine2, DVec2};
 
@@ -420,9 +420,17 @@ impl<'a> MockPass<'a> {
 
         let layer_paths = layer_paths(stage, path);
         let views: Vec<PrimView<'a>> = layer_paths.iter().filter_map(|p| stage.prim(p)).collect();
-        let any_solo = views
+        let group = |l: &PrimView<'_>| match string(l, "kind", time).as_deref() {
+            Some("camera") => SoloGroup::Camera,
+            Some("light") => SoloGroup::Light,
+            Some("audio") => SoloGroup::Sound,
+            _ => SoloGroup::Picture,
+        };
+        let soloed: Vec<SoloGroup> = views
             .iter()
-            .any(|l| boolean(l, "solo", time).unwrap_or(false));
+            .filter(|l| boolean(l, "solo", time).unwrap_or(false))
+            .map(group)
+            .collect();
         for (index, layer) in views.iter().enumerate() {
             let start = sample(layer, "start_time", time)
                 .and_then(|v| v.as_time())
@@ -435,7 +443,8 @@ impl<'a> MockPass<'a> {
             let out_point = sample(layer, "out_point", time)
                 .and_then(|v| v.as_time())
                 .unwrap_or(duration);
-            let solo_ok = !any_solo || boolean(layer, "solo", time).unwrap_or(false);
+            let solo_ok = boolean(layer, "solo", time).unwrap_or(false)
+                || !soloed.contains(&group(layer));
             let guide = boolean(layer, "guide", time).unwrap_or(false);
             let guide_ok = !guide || (depth == 0 && self.purpose == RenderPurpose::Preview);
             let kind = string(layer, "kind", local).unwrap_or_else(|| "solid".to_owned());
