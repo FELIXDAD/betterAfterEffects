@@ -194,8 +194,6 @@ fn an_effect_handing_its_input_back_gives_the_same_frame() {
 /// wider, 24 fps, the shutter open for half a frame (`saveFrameToPng`).
 #[test]
 fn a_shape_that_grows_is_blurred() {
-    use bae_model::FrameRate;
-    use bae_render::fixture::SceneBuilder;
     use bae_render::{CompEvaluator as _, OutputAlpha};
     let Some(gpu) = gpu() else { return };
     let fps = FrameRate::FPS_24;
