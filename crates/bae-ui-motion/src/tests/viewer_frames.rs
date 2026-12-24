@@ -151,6 +151,52 @@ fn another_comp_or_project_does_not_show_the_picture_of_the_last_one() {
     reach((&s, &greys), &mut viewer, 9, &[], true);
 }
 
+/// While the render queue renders the comp shown its picture is in the window, and the
+/// viewer draws none of those frames a second time.
+#[test]
+fn the_viewer_draws_nothing_while_the_queue_renders_its_comp() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some((greys, mut s)) = scenes(&dir) else {
+        return;
+    };
+    let [comp, _] = open(&mut s, "Shown");
+    let queue = crate::render_queue::SharedRenderQueue::default();
+    s.h.resources.insert(queue.clone());
+    let mut viewer = CompositionViewer::new(None);
+    reach((&s, &greys), &mut viewer, 2, &[], true);
+    assert!(viewer.asks_for_test());
+    let size = wgpu::Extent3d {
+        width: 16,
+        height: 16,
+        depth_or_array_layers: 1,
+    };
+    let rendered = s.gpu.device().create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    for frame in JUMPS {
+        let preview = crate::render_queue::RenderPreview {
+            comp: comp.clone(),
+            time: RATE.frame_to_time(frame),
+            view: rendered.create_view(&wgpu::TextureViewDescriptor::default()),
+            size: [16, 16],
+            rect: bae_render::IRect::new(0, 0, 16, 16),
+        };
+        queue.lock().render_for_test(Some(preview));
+        window(&s, &mut viewer, 2);
+        assert!(!viewer.asks_for_test(), "frame {frame}");
+    }
+    // Then what was there before is, until the next one is drawn.
+    queue.lock().render_for_test(None);
+    reach((&s, &greys), &mut viewer, 4, &[2], false);
+}
+
 /// The histogram of what reaches an effect is of the time shown, and the window
 /// draws no frame for it.
 #[test]

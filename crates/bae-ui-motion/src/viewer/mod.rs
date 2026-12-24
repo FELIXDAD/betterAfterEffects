@@ -515,6 +515,11 @@ impl CompositionViewer {
         self.display.render()
     }
 
+    /// Whether the viewer asks for frames of its own.
+    pub(crate) fn asks_for_test(&self) -> bool {
+        self.gpu.as_ref().is_some_and(|gpu| gpu.playback.asks())
+    }
+
     /// Whether a frame was rendered on the window's thread.
     pub(crate) fn rendered_here_for_test(&self) -> bool {
         self.gpu.as_ref().is_some_and(GpuPreview::rendered_here)
@@ -1690,6 +1695,9 @@ impl Panel for CompositionViewer {
                 if let Some(pass) = playback.as_ref().and_then(|pb| pb.caching.clone()) {
                     session.lock().keep_caching(pass);
                 }
+            } else if render_preview.is_some() && playback.is_none() {
+                self.idle = None;
+                gpu.playback.rest(cx.resources);
             } else {
                 let range = playback.as_ref().map_or(
                     bae_model::TimeRange::new(
@@ -1772,6 +1780,7 @@ impl Panel for CompositionViewer {
                 if playback.is_none()
                     && !source_focused
                     && prefs.bool(bae_prefs::keys::CACHE_FRAMES_WHEN_IDLE)
+                    && !crate::render_queue::rendering(cx.resources)
                 {
                     let now = std::time::Instant::now();
                     let revision = cx.stage.revision();
@@ -2125,6 +2134,9 @@ impl Panel for CompositionViewer {
         };
         let image = if wireframe {
             None
+        } else if render_preview.is_some() {
+            // (Not kept: it goes with the export, and what was there before comes back.)
+            image
         } else {
             keep_picture(
                 &mut self.last_picture,
