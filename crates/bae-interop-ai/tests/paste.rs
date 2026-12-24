@@ -721,7 +721,11 @@ fn texts_are_read_without_the_pdf() {
     );
     add(" /1 << /0 [ << /0 1 >> ] >> >>");
     add(" << /0 << /0 {Along\r} >> /1 << /0 [ << /0 2 >> ] >> >>");
-    add(" << /0 << /0 {Lean\r} >> /1 << /0 [ << /0 3 >> ] >> >> ] >>");
+    // (Without a fill.)
+    add(
+        " << /0 << /0 {Lean\r} /6 << /0 [ << /0 << /0 << /5 0 /6 << /56 false >> >> >> /1 5 >> ] >>",
+    );
+    add(" >> /1 << /0 [ << /0 3 >> ] >> >> ] >>");
     let setup = format!(
         "%_/AI11TextDocument : /ASCII85Decode ,|{}|1000 2000 /RulerOrigin ,",
         ascii85(&data)
@@ -808,6 +812,20 @@ fn texts_are_read_without_the_pdf() {
     // From the ruler's origin: (30, 40) and the middle of the box, (200, 100).
     let ([ax, ay], [bx, by]) = (position(up), position(boxed));
     assert_eq!([bx - ax, by - ay], [170.0, 60.0]);
+    // One that clips is what its group is seen through: white, and still a text.
+    let art = "q|0 0 m|0 50 L|50 50 L|f|H|/AI11Text :|3 /StoryIndex ,|;|0 () XW|Q|\
+        %_/XMLUID : (Cut) ; (AI10_ArtUID) ,|9 () XW";
+    let copied = read_native(native(&setup, art).as_bytes()).unwrap();
+    let AiItem::Group(cut) = &copied.doc.artboards[0].layers[0].items[0] else {
+        panic!("{copied:?}")
+    };
+    let mask = cut.mask.as_ref().unwrap();
+    let [AiItem::Text(text)] = &mask.items[..] else {
+        panic!("{mask:?}")
+    };
+    assert_eq!((cut.name.as_deref(), mask.inverted), (Some("Cut"), false));
+    let style = &text.document.as_ref().unwrap().style;
+    assert_eq!((text.text.as_str(), style.fill_color), ("Lean", [1.0; 4]));
     // In a symbol they are where it was drawn, beside its paths: an instance that is where that
     // was shows the same.
     for n in 0..4 {
@@ -1354,6 +1372,17 @@ fn symbols_that_nothing_shows_do_not_matter() {
             }
         }
     }
+}
+
+/// An open path clips as a closed one does.
+#[test]
+fn open_paths_clip() {
+    let art = format!("q|{SQUARE}|f|10 10 m|10 30 L|30 30 L|H|W|N|Q|9 () XW");
+    let copied = read_native(native("", &art).as_bytes()).unwrap();
+    let AiItem::Group(cut) = &copied.doc.artboards[0].layers[0].items[0] else {
+        panic!("{:?}", copied.doc)
+    };
+    assert_eq!(cut.clip.as_ref().unwrap()[0].vertices.len(), 3);
 }
 
 /// An image with an effect: what that draws comes first, then in comments the image itself,

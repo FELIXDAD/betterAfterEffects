@@ -403,6 +403,8 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
     let mut open = vec![Node::default()];
     let mut pen = Pen::default();
     let mut clipping = false;
+    // Whether what comes next clips the group it is in: a text, or an open path (with `W`).
+    let mut outlined = false;
     // How many groups are open beyond MAX_DEPTH.
     let mut deeper = 0;
     // The object that ended last: may have its name still to come, and, a group, its opacity.
@@ -422,6 +424,13 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                 let last = open.last_mut().and_then(|n| n.children.last_mut());
                 match last.filter(|_| known && whole) {
                     _ if m.set.disabled => {}
+                    // (Seen through a text already: this one is on a group around that.)
+                    Some(last) if last.mask.is_some() => {
+                        let inside = std::mem::take(last);
+                        (last.name, last.hidden) = (inside.name.clone(), inside.hidden);
+                        last.children.push(inside);
+                        last.mask = Some((Box::new(drawn), m.set));
+                    }
                     Some(last) => last.mask = Some((Box::new(drawn), m.set)),
                     None => last_one(&mut open).unlike.push(Difference::OpacityMask),
                 }
@@ -744,6 +753,12 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                     Err(what) => out.lack(what),
                 }
                 (unnamed, unpainted) = (true, true);
+                if std::mem::take(&mut outlined) {
+                    if !clipped_by_text(open.last_mut().expect("the layer at least")) {
+                        out.lack("a clipping text with a look");
+                    }
+                    (unnamed, unpainted) = (false, false);
+                }
                 continue;
             }
             "/SymbolInstance :" => {
@@ -774,7 +789,11 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                 continue;
             }
             "W" | "W*" => {
-                clipping = true;
+                (clipping, outlined) = (true, false);
+                continue;
+            }
+            "H" => {
+                outlined = true;
                 continue;
             }
             _ => {}
@@ -1011,6 +1030,38 @@ fn close(open: &mut Vec<Node>) -> bool {
         };
     }
     open.last_mut().expect("one is open").children.push(node);
+    true
+}
+
+/// Makes the text at the end of the clip group `group` its mask: what is in the group is seen
+/// through the letters. `false`: here it cannot be, for it is drawn as well, or beside a path.
+fn clipped_by_text(group: &mut Node) -> bool {
+    if group.kind != Kind::Clip && group.mask.is_none() || !group.clip.is_empty() {
+        return false;
+    }
+    let Some(mut text) = group.children.pop() else {
+        return false;
+    };
+    let Some(document) = text.text.as_mut().and_then(|t| t.document.as_mut()) else {
+        return false;
+    };
+    let runs = document.runs.iter_mut().map(|r| &mut r.style);
+    for style in runs.chain([&mut document.style]) {
+        if style.fill_color[3] > 0.0 || style.stroke_color.is_some() {
+            return false;
+        }
+        style.fill_color = [1.0; 4];
+    }
+    group.unlike.append(&mut text.unlike);
+    group.kind = Kind::Group;
+    let set = MaskSettings {
+        clipping: true,
+        ..MaskSettings::default()
+    };
+    let (mask, _) = group
+        .mask
+        .get_or_insert_with(|| (Box::new(Node::default()), set));
+    mask.children.push(text);
     true
 }
 
