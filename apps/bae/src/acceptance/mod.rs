@@ -1098,6 +1098,11 @@ fn visit_painted_text<State>(
     }
 }
 
+/// How long a test waits for a picture, a render or a script that draws. The
+/// tests share one GPU: Windows' software adapter prepares a large shader for
+/// half a minute the first time, and who draws meanwhile waits as long.
+pub(crate) const PATIENCE: std::time::Duration = std::time::Duration::from_secs(180);
+
 /// The process-wide GPU for tests (`None` without an adapter), shared with every
 /// other GPU test in this binary (#154).
 pub(crate) fn gpu() -> Option<Arc<bae_gpu::GpuContext>> {

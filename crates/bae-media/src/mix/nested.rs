@@ -19,6 +19,10 @@ pub(super) struct Nested {
 }
 
 impl Nested {
+    pub fn duration(&self) -> Time {
+        self.duration
+    }
+
     pub fn new(mix: AudioMix, duration: Time) -> Self {
         Self {
             mix,

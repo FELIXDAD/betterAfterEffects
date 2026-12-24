@@ -431,6 +431,13 @@ impl bae_render::graph::CompFrames for SampledFrames<'_> {
     fn layer_curves(&self, layer: &bae_model::PrimPath) -> Option<bae_render::effect::LayerCurves> {
         self.inner.layer_curves(layer)
     }
+    fn comp_sound(
+        &self,
+        layer: &bae_model::PrimPath,
+        known: Option<&Arc<bae_render::effect::CompSound>>,
+    ) -> Option<Arc<bae_render::effect::CompSound>> {
+        self.inner.comp_sound(layer, known)
+    }
     fn expressed(
         &mut self,
         layer: &bae_model::PrimPath,

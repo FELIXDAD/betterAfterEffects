@@ -911,7 +911,7 @@ impl Plugin {
                 Err(RunnerError::NeedsLayers(what).to_string())
             }
             // Nor is this one: its runner knows of them now.
-            Err(e @ RunnerError::NeedsTimes) => Err(e.to_string()),
+            Err(e @ (RunnerError::NeedsTimes | RunnerError::NeedsSounds(_))) => Err(e.to_string()),
             // No fault: FMT Metallic Paint does until its idle hook has made
             // the layer it needs. The frame is without the effect all the same.
             Err(e @ RunnerError::Cancelled) => Err(e.to_string()),
@@ -1351,6 +1351,10 @@ pub struct AexEffect {
     read_times: std::sync::atomic::AtomicBool,
     /// The sounds it asked for.
     listening: Mutex<crate::sound::Listening>,
+    /// It asked for one ([`Effect::listens`]).
+    listens: std::sync::atomic::AtomicBool,
+    /// The frames that were planned again for what a comp sounds like.
+    asked_comps: Mutex<std::collections::HashSet<(PrimPath, Time)>>,
     /// It was tried for them once ([`Self::try_values`]).
     values_tried: std::sync::atomic::AtomicBool,
 }
@@ -1453,6 +1457,8 @@ impl AexEffect {
             values_again: Mutex::default(),
             read_times: Default::default(),
             listening: Default::default(),
+            listens: Default::default(),
+            asked_comps: Default::default(),
             values_tried: Default::default(),
         }
     }
@@ -1788,10 +1794,19 @@ impl AexEffect {
         params: &EffectParams<'_>,
         asks: &[SoundAsk],
     ) -> Result<Vec<Sound>, RunnerError> {
-        crate::sound::listen(params, asks, |index| {
+        let layer_of = |index| {
             let p = self.params.iter().find(|p| p.index == index)?;
             params.value(p.disk_id.0)?.as_prim_ref().cloned()
-        })
+        };
+        // Once for each frame.
+        let again = || {
+            let mut asked = self.asked_comps.lock();
+            if asked.len() >= 1024 {
+                asked.clear();
+            }
+            asked.insert((params.effect.path.clone(), params.comp_time))
+        };
+        crate::sound::listen(params, asks, layer_of, again)
     }
 
     fn param_layers(&self, params: &EffectParams<'_>) -> Vec<(u32, LayerDependency)> {
@@ -2661,9 +2676,12 @@ impl AexEffect {
                 let RunnerError::NeedsSounds(asks) = &e else {
                     return Err(e);
                 };
+                self.listens
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
                 rounds += 1;
                 if rounds > crate::sound::MOST_ROUNDS {
-                    return Err(e);
+                    let why = "the plug-in asks for ever more sounds";
+                    return Err(RunnerError::Failed(why.into()));
                 }
                 self.listening.lock().note(&params.effect.path, asks, now);
                 context.sounds.extend(self.listen(params, asks)?);
@@ -3064,7 +3082,11 @@ const MORE_VALUES: &str = "the plug-in asks for an animated parameter at more ti
 /// Whether the frame failed (`e`) only for what BAE did not say of its
 /// `layers`, and can, or because CUDA crashed: planned again, it comes.
 fn asked_more(e: &str, layers: &[bae_render::effect::SceneLayer]) -> bool {
-    let again = [RunnerError::NeedsTimes, RunnerError::CudaCrashed];
+    let again = [
+        RunnerError::NeedsTimes,
+        RunnerError::CudaCrashed,
+        RunnerError::NeedsSounds(Vec::new()),
+    ];
     if e == ONCE_MORE || e == MORE_VALUES || again.iter().any(|a| e == a.to_string()) {
         return true;
     }
@@ -3294,6 +3316,10 @@ impl Effect for AexEffect {
         } else {
             Detail::Placement
         }
+    }
+
+    fn listens(&self) -> bool {
+        self.listens.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Plug-ins may read keyframes and ask whether their inputs changed

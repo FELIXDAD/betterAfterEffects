@@ -1467,6 +1467,13 @@
     return namedProperties(layer, "Transform", "ADBE Transform Group", TRANSFORM);
   }
 
+  // Of layers with sound.
+  function audioGroup(layer) {
+    return namedProperties(layer, "Audio", "ADBE Audio Group", [
+      ["Audio Levels", "ADBE Audio Levels", "audio:levels", "audioLevels"],
+    ]);
+  }
+
   var effectGroup = function (layer, e, parent) {
     var eg = group(e.name, e.matchName, parent, function () {
       return effectInfo(e.path).params.map(function (p) {
@@ -2040,6 +2047,7 @@
       out.push(this.mask, this.effect, this.transform);
       if (kind === "light") out.push(this.lightOption);
       if (kind !== "camera" && kind !== "light" && kind !== "null") out.push(layerStylesGroup(this));
+      if (this.hasAudio) out.push(this.audio);
       if (kind === "pre_comp") out.push(__lib.essentialGroup(this));
       out.push(this.marker);
       if (this._i().timeRemapEnabled) out.push(timeRemap(this));
@@ -2063,6 +2071,7 @@
       return null;
     },
     get transform() { return transformGroup(this); },
+    get audio() { return this.hasAudio ? audioGroup(this) : null; },
     get marker() { return markerProperty(this); },
     get selectedProperties() {
       var self = this._p;
