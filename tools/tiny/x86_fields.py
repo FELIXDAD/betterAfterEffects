@@ -49,7 +49,7 @@ def choose(data, width, channel):
     return method, variants[method]
 
 
-def pack(data, start, length):
+def pack(data, start, length, transform=choose):
     code = data[start:start + length]
     skeleton = bytearray(code)
     streams = defaultdict(bytearray)
@@ -62,7 +62,7 @@ def pack(data, start, length):
     header = bytearray(struct.pack("<IIB", start, length, len(streams)))
     payload = bytearray()
     for (channel, width), raw in sorted(streams.items()):
-        method, blob = choose(raw, width, channel)
+        method, blob = transform(raw, width, channel)
         header.extend(struct.pack("<BBBI", channel, width, method, len(blob)))
         payload.extend(blob)
     return header + payload + data[:start] + skeleton + data[start + length:]
