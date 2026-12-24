@@ -1,10 +1,13 @@
-//! Enable Motion Blur and Enable Frame Blending through nested comps, against AE 26.2.1: its
+//! Enable Motion Blur, Enable Frame Blending and Draft 3D through nested comps, against AE 26.2.1: its
 //! render queue drew each case in comps of its own (setting a comp's switch there also writes it to
 //! the comps in it, so one comp changed back and forth says something else).
 
 use bae_model::{FrameRate, PrimPath, Time, Value};
 use bae_render::fixture::{SceneBuilder, rect_path};
-use bae_render::{AnimEvaluator, CompEvaluator, OutputAlpha, RenderRequest, Renderer, SwitchUse};
+use bae_render::{
+    AnimEvaluator, CompEvaluator, LayerContent, OutputAlpha, RenderComp, RenderPurpose,
+    RenderRequest, Renderer, SwitchUse,
+};
 
 const FPS: FrameRate = FrameRate::FPS_30;
 const USES: [SwitchUse; 3] = [SwitchUse::Checked, SwitchUse::Off, SwitchUse::Current];
@@ -246,6 +249,81 @@ fn frame_blending_through_nested_comps_is_as_in_ae() {
                      layers {p} {q}, {set:?}: {got}, AE {ae}"
                 );
             }
+        }
+    }
+}
+
+/// Draft 3D (AE 26.2.1, Classic 3D): previews of the comp have no shadows and no depth of field,
+/// its lights stay; a comp nested in it is drawn in full whether it has the switch on or not, and
+/// renders never change.
+#[test]
+fn draft_3d_is_about_the_comp_in_the_viewer() {
+    let mut n = Nest::new([100, 100]);
+    for comp in [n.outer.clone(), n.inner.clone()] {
+        let lamp = n.b.layer(&comp, "lamp", "light", None).unwrap();
+        n.b.set(&lamp, "light:type", Value::Enum("spot".into()))
+            .unwrap();
+        n.b.set(&lamp, "light:casts_shadows", Value::Bool(true))
+            .unwrap();
+        let camera = n.b.layer(&comp, "cam", "camera", None).unwrap();
+        n.b.set(&camera, "camera:depth_of_field", Value::Bool(true))
+            .unwrap();
+        let card =
+            n.b.solid_layer(
+                &comp,
+                &format!("card_{}", comp.name()),
+                [1.0; 4],
+                [20, 20],
+                [0.0, 0.0],
+            )
+            .unwrap();
+        for (path, attr) in [
+            (&card, "three_d"),
+            (&card, "motion_blur"),
+            (&comp, "motion_blur"),
+        ] {
+            n.b.set(path, attr, Value::Bool(true)).unwrap();
+        }
+    }
+    // Whether a comp has shadows and depth of field, in the frame and through its shutter.
+    let full = |rc: &RenderComp| {
+        let blur = rc.motion_blur.as_ref().expect("a card that blurs");
+        assert_eq!(rc.lights.len(), 1, "the light stays");
+        let mut all = vec![(
+            rc.lights[0].casts_shadows,
+            rc.camera.unwrap().depth_of_field,
+        )];
+        all.extend((blur.lights.iter().zip(&blur.cameras)).map(|(l, c)| {
+            assert_eq!(l.len(), 1, "the light stays");
+            (l[0].casts_shadows, c.unwrap().depth_of_field)
+        }));
+        assert!(
+            all.iter().all(|x| *x == all[0]) && all[0].0 == all[0].1,
+            "{all:?}"
+        );
+        all[0].0
+    };
+    fn within(rc: &RenderComp) -> &RenderComp {
+        let nested = rc.layers.iter().find_map(|l| match &l.content {
+            LayerContent::Comp(nested) => Some(nested.as_ref()),
+            _ => None,
+        });
+        nested.expect("a pre-comp")
+    }
+    for (outer, inner) in [(false, false), (false, true), (true, false), (true, true)] {
+        n.b.set(&n.outer, "draft_3d", Value::Bool(outer)).unwrap();
+        n.b.set(&n.inner, "draft_3d", Value::Bool(inner)).unwrap();
+        for (purpose, draft) in [
+            (RenderPurpose::Preview, outer),
+            (RenderPurpose::Final, false),
+        ] {
+            let mut eval = AnimEvaluator::new(None).with_purpose(purpose);
+            let rc = eval.evaluate(n.b.stage(), &n.outer, Time::ZERO).unwrap();
+            assert_eq!(full(&rc), !draft, "{purpose:?} {outer} {inner}");
+            assert!(
+                full(within(within(&rc))),
+                "nested, {purpose:?} {outer} {inner}"
+            );
         }
     }
 }

@@ -496,15 +496,6 @@ impl AnimEvaluator {
             placed: false,
             merged: Vec::new(),
         };
-        // AE's Draft 3D (AE-CMP-409): previews of a comp with the switch on
-        // draw its 3D layers unlit, without shadows or depth of field; renders
-        // never change.
-        if self.purpose == RenderPurpose::Preview && draft_3d(stage, &ec.path) {
-            rc.lights.clear();
-            if let Some(camera) = rc.camera.as_mut() {
-                camera.depth_of_field = false;
-            }
-        }
         let is_joined = joined.is_some();
         let switches = joined.unwrap_or_else(|| self.switches_of(ec));
         let moving = self.motion_samples(stage, ec, instance, switches.shutter.as_deref())?;
@@ -516,6 +507,11 @@ impl AnimEvaluator {
             }
             None => Vec::new(),
         };
+        // AE's Draft 3D (AE-CMP-409) is about the comp in the viewer: comps
+        // nested in it are drawn in full, and renders never change.
+        if depth == 0 && self.purpose == RenderPurpose::Preview && draft_3d(stage, &ec.path) {
+            draw_as_draft(&mut rc);
+        }
         for (i, layer) in ec.layers.iter().enumerate() {
             // What a collapsed pre-comp has of this one's switches.
             let passed = CompSwitches {
@@ -1545,6 +1541,25 @@ fn carries_blur(l: &EvaluatedLayer) -> bool {
     l.active
         && collapsed(l)
             .is_some_and(|comp| comp.layers.iter().any(|l| blurred(l) || carries_blur(l)))
+}
+
+/// Without shadows and depth of field; the lights stay (AE 26.2.1, Classic 3D).
+fn draw_as_draft(comp: &mut RenderComp) {
+    let dark = |lights: &mut [Light]| lights.iter_mut().for_each(|l| l.casts_shadows = false);
+    let sharp = |camera: &mut Option<Camera>| {
+        if let Some(camera) = camera {
+            camera.depth_of_field = false;
+        }
+    };
+    dark(&mut comp.lights);
+    sharp(&mut comp.camera);
+    if let Some(blur) = &mut comp.motion_blur {
+        let blur = Arc::make_mut(blur);
+        blur.cameras.iter_mut().for_each(sharp);
+        for lights in &mut blur.lights {
+            dark(Arc::make_mut(lights));
+        }
+    }
 }
 
 /// The comp of a pre-comp layer with Collapse Transformations on.
