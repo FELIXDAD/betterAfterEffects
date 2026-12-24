@@ -47,6 +47,7 @@ impl Builder<'_, '_> {
             layer_out: layer.out_point,
             layer_adjustment: layer.adjustment,
             asked: None,
+            asked_around: None,
             layer_draft: layer.draft(),
             layer_pixel_aspect: layer.pixel_aspect,
             layer_duration: layer.duration,

@@ -1453,6 +1453,7 @@ fn effect_params<'a>(
         params.mask_paths = &samples.paths;
         params.history = &samples.history;
         params.history_worlds = &samples.history_worlds;
+        params.history_asked = &samples.history_asked;
         params.ahead = &samples.ahead;
         params.parameter_keys = &samples.parameter_keys;
         params.document = samples.document;

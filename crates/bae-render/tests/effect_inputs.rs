@@ -662,12 +662,25 @@ fn a_plug_in_is_told_where_the_comp_is_on_its_layer() {
 }
 
 /// Starts on the frames that come next, as an AE plug-in in several processes;
-/// counts the frames it renders and the ones it started.
-struct Starts(EffectDef, Arc<std::sync::Mutex<(u32, Vec<Time>)>>);
+/// counts the frames it renders and the ones it started, and notes what those will be
+/// asked for.
+struct Starts(
+    EffectDef,
+    Arc<std::sync::Mutex<(u32, Vec<Time>)>>,
+    std::sync::Mutex<Vec<(Time, Option<IRect>)>>,
+);
 
 impl Effect for Starts {
     fn def(&self) -> &EffectDef {
         &self.0
+    }
+
+    fn beyond_seen(&self) -> f64 {
+        0.1
+    }
+
+    fn uses_scene(&self, _params: &EffectParams<'_>) -> bool {
+        true
     }
 
     fn starts_ahead(&self, params: &EffectParams<'_>) -> Vec<(Time, LayerDependency)> {
@@ -689,8 +702,13 @@ impl Effect for Starts {
     ) -> Result<GpuImage, RenderError> {
         let mut seen = self.1.lock().unwrap();
         seen.0 += 1;
+        let mut asked = self.2.lock().unwrap();
+        for (_, then) in asked.iter().filter(|(t, _)| *t == params.comp_time) {
+            assert!(then.is_some() && *then == params.asked, "{then:?}");
+        }
         for (time, before) in self.starts_ahead(params) {
-            assert!(params.history.iter().any(|(t, _)| *t == time));
+            let i = params.history.iter().position(|(t, _)| *t == time);
+            asked.push((time, params.history_asked[i.unwrap()]));
             if ctx.effect_layer(&before).is_some() {
                 seen.1.push(time);
             }
@@ -699,7 +717,7 @@ impl Effect for Starts {
     }
 }
 
-/// A layer that stands still, or changes its colour in every frame.
+/// A layer that stands still, or changes its colour and moves in every frame.
 struct Coming {
     changes: bool,
     next: Vec<Time>,
@@ -719,6 +737,10 @@ impl Coming {
         };
         let mut comp = scene(RED, effect);
         comp.layers[0].content = solid("b", [0.0, 0.0, blue, 1.0]).content;
+        if self.changes {
+            let moves = glam::DVec2::new(3.0 * time.as_seconds(), 1.0);
+            comp.layers[0].transform = glam::DAffine2::from_translation(moves);
+        }
         comp.time = time;
         comp
     }
@@ -736,7 +758,8 @@ impl CompFrames for Coming {
 
 /// What an effect starts for the frames that come next is not part of this
 /// frame's picture: on a layer that stands still the effect renders once, and
-/// starts nothing for the frames that show the same.
+/// starts nothing for the frames that show the same. Of a layer that moves they ask what
+/// they are asked for at their own time.
 #[test]
 fn frames_started_ahead_are_not_part_of_the_picture() {
     let Some(gpu) = gpu() else { return };
@@ -744,7 +767,7 @@ fn frames_started_ahead_are_not_part_of_the_picture() {
     for (changes, rendered) in [(false, 1), (true, 3)] {
         let mut r = renderer(Arc::clone(&gpu));
         let seen = Arc::default();
-        let starts = Starts(def("test.starts"), Arc::clone(&seen));
+        let starts = Starts(def("test.starts"), Arc::clone(&seen), Default::default());
         r.effects_mut().register(Arc::new(starts));
         for n in 1..=3 {
             let mut coming = Coming {

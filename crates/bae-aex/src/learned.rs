@@ -1,10 +1,9 @@
 //! What BAE learns about AE plug-ins while they render, kept across
 //! sessions next to the describe cache: the plug-ins that ask about other
 //! layers or walk their property trees (their frames come with that from
-//! the start, not after a frame that asked for it), and the memory a plug-in takes
-//! whatever the size of the picture.
+//! the start, not after a frame that asked for it).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use bae_aex_host::ipc::LayerDetail;
@@ -19,9 +18,6 @@ struct Stored {
     walks_layers: BTreeSet<String>,
     #[serde(default)]
     asks_keys: BTreeSet<String>,
-    /// MB.
-    #[serde(default)]
-    small: BTreeMap<String, u64>,
 }
 
 impl Stored {
@@ -61,33 +57,10 @@ impl Learned {
     /// Effect `match_name` asks for this about layers.
     pub fn learn_layers(&self, match_name: &str, what: LayerDetail) {
         let mut stored = self.stored.lock();
-        if stored.of(what).insert(match_name.to_owned()) {
-            self.write(&stored);
-        }
-    }
-
-    /// The memory the process of effect `match_name` took for its first small frame, 0
-    /// when nobody has seen one.
-    pub fn small(&self, match_name: &str) -> u64 {
-        let stored = self.stored.lock();
-        stored.small.get(match_name).map_or(0, |mb| mb << 20)
-    }
-
-    /// The process of effect `match_name` took so many `bytes` for it.
-    pub fn learn_small(&self, match_name: &str, bytes: u64) {
-        let mb = (bytes >> 20).max(1);
-        let mut stored = self.stored.lock();
-        let known = stored.small.get(match_name).copied();
-        // It is never the same to the byte.
-        if known.is_some_and(|known| mb.abs_diff(known) <= known / 4) {
+        if !stored.of(what).insert(match_name.to_owned()) {
             return;
         }
-        stored.small.insert(match_name.to_owned(), mb);
-        self.write(&stored);
-    }
-
-    fn write(&self, stored: &Stored) {
-        let Ok(bytes) = serde_json::to_vec(stored) else {
+        let Ok(bytes) = serde_json::to_vec(&*stored) else {
             return;
         };
         if let Some(dir) = self.path.parent() {
@@ -118,11 +91,6 @@ mod tests {
         let next = Learned::load(path.clone());
         assert!(next.layers("com.swarm.builder", trees));
         assert!(next.layers("PEDG2", facts) && !next.layers("PEDG2", trees));
-        // What it takes, too.
-        assert_eq!(next.small("PEDG2"), 0);
-        next.learn_small("PEDG2", 3300 << 20);
-        next.learn_small("PEDG2", 3400 << 20);
-        assert_eq!(Learned::load(path.clone()).small("PEDG2"), 3300 << 20);
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 }

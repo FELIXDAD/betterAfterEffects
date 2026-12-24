@@ -76,9 +76,6 @@ pub struct Plugin {
     rests: std::sync::atomic::AtomicU64,
     /// The most any runner of its held.
     peak: Arc<std::sync::atomic::AtomicU64>,
-    /// What one took for its first small frame ([`WarmUp`]; 0: not known), also in
-    /// earlier sessions.
-    small: std::sync::atomic::AtomicU64,
     /// The most a runner of its held in a frame, with the frame's pixels, which
     /// BAE holds for it (0: none has rendered one).
     weighs: std::sync::atomic::AtomicU64,
@@ -394,19 +391,12 @@ struct WarmUpQueue {
     plugins: Vec<(std::sync::Weak<Plugin>, WarmUp)>,
     /// Threads warming up ([`warm_up_threads`]).
     running: usize,
-    /// What the plug-ins they warm up take ([`Plugin::warm_up_takes`]).
-    taking: u64,
 }
 
 static WARM_UP_QUEUE: Mutex<WarmUpQueue> = Mutex::new(WarmUpQueue {
     plugins: Vec::new(),
     running: 0,
-    taking: 0,
 });
-
-/// What a plug-in whose first small frame nobody has seen yet may take for it: S_UltraGlow
-/// takes 3.3 GB for one of any size. It warms up by itself where there is no room for that.
-const UNKNOWN_TAKES: u64 = 4 << 30;
 
 /// Plug-ins warmed up at once with memory to spare ([`warm_up_threads`]).
 /// Ten Sapphire effects one after another took about 5 s, the user's
@@ -426,42 +416,31 @@ fn warm_up_threads(available: Option<u64>) -> usize {
 /// The system has [`WARM_UP_ROOM`] free for another runner (or does not
 /// tell).
 fn room_for_runner() -> bool {
-    warm_up_room(0)
-}
-
-/// The same with `takes` more.
-fn warm_up_room(takes: u64) -> bool {
-    free_memory().is_none_or(|free| free >= WARM_UP_ROOM + takes)
+    bae_platform::memory::available_bytes().is_none_or(|free| free >= WARM_UP_ROOM)
 }
 
 /// Warms the queued plug-ins' runners up, one after another on each of up
 /// to [`warm_up_threads`] threads, while memory allows; a thread ends when
 /// the queue is empty, or when memory got short and others still run.
 fn warm_up_queued() {
+    let room = room_for_runner;
     loop {
-        let (plugin, warm, takes) = {
+        let next = {
             let mut queue = WARM_UP_QUEUE.lock();
-            let allowed = warm_up_threads(free_memory());
-            let next = queue.plugins.first().map(|(p, _)| p.upgrade());
-            let takes = next.map(|p| p.map_or(0, |p| p.warm_up_takes()));
-            // Beside others only with room for what all of them take.
-            let fits = |takes| queue.taking == 0 || warm_up_room(queue.taking + takes);
-            let Some(takes) = takes.filter(|t| queue.running <= allowed && fits(*t)) else {
+            let allowed = warm_up_threads(bae_platform::memory::available_bytes());
+            if queue.plugins.is_empty() || queue.running > allowed {
                 queue.running -= 1;
                 return;
-            };
-            queue.taking += takes;
-            let (plugin, warm) = queue.plugins.remove(0);
-            (plugin, warm, takes)
+            }
+            queue.plugins.remove(0)
         };
+        let (plugin, warm) = next;
         if let Some(plugin) = plugin.upgrade() {
-            let small = plugin.small.load(std::sync::atomic::Ordering::Relaxed);
-            plugin.warm_own(&warm, || warm_up_room(small));
+            plugin.warm_own(&warm, room);
             plugin
                 .queued
                 .store(false, std::sync::atomic::Ordering::Release);
         }
-        WARM_UP_QUEUE.lock().taking -= takes;
     }
 }
 
@@ -773,8 +752,8 @@ struct AheadRunner {
 const NO_PROCESS: u32 = u32::MAX;
 
 /// What all runners take for their next frames beside what they hold now: between two
-/// frames S_UltraGlow's hold 0.6 GB of 3.3. Those that render ahead all work at once,
-/// effects' own ones one after another.
+/// frames some give most of it back. Those that render ahead all work at once, effects'
+/// own ones one after another.
 fn taken_again() -> u64 {
     use std::sync::atomic::Ordering::Relaxed;
     let own = |p: &Arc<Plugin>| p.holds.load(Relaxed).saturating_sub(p.rests.load(Relaxed));
@@ -842,7 +821,7 @@ impl Plugin {
         let free = free_memory().map(|free| free + gone);
         let others = ahead.runners.saturating_sub(ahead.leaving.len());
         let too_much = held > ahead_budget() && others > few_runners();
-        let short = |free| free < LEAVE_FREE || free < taken_again() + LEFT_AT_WORK;
+        let short = |free| free < LEAVE_FREE || free < taken_again();
         if too_much || free.is_some_and(short) {
             tracing::debug!("{}: a runner leaves, memory is short", self.name);
             let (pid, order) = (runner.0.pid(), std::sync::atomic::Ordering::Relaxed);
@@ -871,7 +850,6 @@ impl Plugin {
             notices,
             state: Mutex::default(),
             ahead: Mutex::default(),
-            small: learned.small(&match_name).into(),
             asks_layers: learned.layers(&match_name, LayerDetail::Facts).into(),
             walks_layers: learned.layers(&match_name, LayerDetail::Trees).into(),
             asks_keys: learned.layers(&match_name, LayerDetail::Keys).into(),
@@ -1022,14 +1000,6 @@ impl Plugin {
         self.rests.store(holds(memory), Relaxed);
     }
 
-    /// What it takes to warm it up.
-    fn warm_up_takes(&self) -> u64 {
-        match self.small.load(std::sync::atomic::Ordering::Relaxed) {
-            0 => UNKNOWN_TAKES,
-            known => known,
-        }
-    }
-
     /// Starts and loads the effect's own runner when it has none alive. A
     /// plug-in that does not load is disabled (the user is told).
     fn start_own(&self, state: &mut State) -> Result<(), String> {
@@ -1104,7 +1074,8 @@ impl Plugin {
         }
         let mut queue = WARM_UP_QUEUE.lock();
         queue.plugins.push((Arc::downgrade(self), warm()));
-        let threads = warm_up_threads(free_memory()).min(queue.running + queue.plugins.len());
+        let threads = warm_up_threads(bae_platform::memory::available_bytes())
+            .min(queue.running + queue.plugins.len());
         while queue.running < threads {
             match std::thread::Builder::new()
                 .name("bae-aex-warm-up".into())
@@ -1147,12 +1118,7 @@ impl Plugin {
         let loaded = Instant::now();
         if let Some(runner) = state.runner.as_mut() {
             warm.run(runner);
-            if let Some(most) = runner.measure(bae_platform::process::most_memory) {
-                self.small.store(most, std::sync::atomic::Ordering::Relaxed);
-                self.learned.learn_small(&self.match_name, most);
-            }
         }
-        self.note_memory(state.runner.as_ref());
         state.note_use(Instant::now());
         start_reclaimer();
         timing!(
@@ -1368,11 +1334,7 @@ impl Plugin {
         let runner = match started {
             Ok(mut runner) => {
                 let loaded = Instant::now();
-                // (Where the small frame takes as much as a real one, that comes first.)
-                let [small, peak] = [self.small.load(Relaxed), self.peak.load(Relaxed)];
-                if peak < 1 << 30 || small < peak / 2 {
-                    warm.run(&mut runner);
-                }
+                warm.run(&mut runner);
                 timing!(
                     "{}: runner to render ahead started and loaded in {}, warmed up in {}",
                     self.name,
@@ -2299,6 +2261,7 @@ impl AexEffect {
                 time: Time::from_flicks(params.time.flicks() + step.round() as i64),
                 comp_time: t,
                 scene: scene.as_ref(),
+                asked: params.history_asked.get(i).copied().flatten(),
                 ..*params
             };
             let s = image.pixel_scale;
@@ -2316,12 +2279,13 @@ impl AexEffect {
                             && pre.renders.is_empty()
                             && pre.values_at.is_empty() =>
                     {
-                        IRect::new(
-                            pre.bounds.left,
-                            pre.bounds.top,
-                            pre.bounds.right,
-                            pre.bounds.bottom,
-                        )
+                        let b = pre.bounds;
+                        let all = IRect::new(b.left, b.top, b.right, b.bottom);
+                        let asked = p.asked.map(|a| roi_at_input_scale(a, params.scale, s));
+                        match ahead_output(all, asked, input, self.caps.smart_render) {
+                            Some(out) => out,
+                            None => continue,
+                        }
                     }
                     _ => continue,
                 }
@@ -2455,7 +2419,6 @@ impl AexEffect {
             .unwrap_or_else(|_| (None, Err("its thread panicked".into())));
         let expected = Frame {
             output: f.frame.output,
-            asked: f.frame.asked,
             ..*frame
         };
         let why = match &result {
@@ -3301,6 +3264,20 @@ fn roi_at_input_scale(roi: IRect, render_scale: f64, s: f64) -> IRect {
     )
 }
 
+/// What of `all` its effect covers a frame rendered ahead gets, as the frame's own time
+/// asks for it: S_UltraGlow's glow of a layer of 200 by 120 pixels is 25900 by 19500, 3 GB
+/// and a second a frame. A plug-in that draws no `part` of it draws all, and none does
+/// ahead (`None`) when nobody says how much of more than its `input` is needed.
+fn ahead_output(all: IRect, asked: Option<IRect>, input: IRect, part: bool) -> Option<IRect> {
+    let out = match asked {
+        _ if !part => all,
+        Some(asked) => all.intersect(&asked),
+        None if input.contains(&all) => all,
+        None => return None,
+    };
+    (!out.is_empty()).then_some(out)
+}
+
 fn space_rect(out: IRect, s: f64) -> IRect {
     IRect::new(
         (f64::from(out.x0) * s).round() as i32,
@@ -3726,6 +3703,22 @@ mod tests {
         assert!(ahead_budget() > 0);
     }
 
+    /// A frame rendered ahead gets what its time asks for, from a plug-in that can draw a
+    /// part.
+    #[test]
+    fn a_frame_ahead_gets_no_more_than_it_is_asked_for() {
+        let input = IRect::new(0, 0, 200, 120);
+        let glow = IRect::new(-12850, -9700, 13050, 9800);
+        let comp = IRect::new(-20, -12, 220, 132);
+        assert_eq!(ahead_output(glow, Some(comp), input, true), Some(comp));
+        assert_eq!(ahead_output(glow, Some(comp), input, false), Some(glow));
+        assert_eq!(ahead_output(input, Some(comp), input, true), Some(input));
+        assert_eq!(ahead_output(glow, None, input, true), None);
+        assert_eq!(ahead_output(input, None, input, true), Some(input));
+        let away = IRect::new(500, 0, 700, 120);
+        assert_eq!(ahead_output(input, Some(away), input, true), None);
+    }
+
     /// More runners only as long as 3 GB stay free, and all together hold no
     /// more than their share.
     #[test]
@@ -3746,7 +3739,7 @@ mod tests {
         let few_of = |each, free| room_for(each, Some(free), each, 2 * gb, 2);
         let few = |free| few_of(1170 * mb, free);
         assert_eq!([few(8 * gb), few(5 * gb), few(4 * gb)], [2, 1, 0]);
-        // S_UltraGlow's hold 0.6 GB between two frames and 3.3 GB in one. With its own and
+        // Runners that hold 0.6 GB between two frames and 3.3 GB in one: with its own and
         // one more there is no room for a third, though 6.4 GB are free then.
         let work = |free, others: u64| room_at_work(3300 * mb, Some(free), others * (2700 * mb));
         assert_eq!([work(7 * gb, 1), work(6400 * mb, 2)], [1, 0]);

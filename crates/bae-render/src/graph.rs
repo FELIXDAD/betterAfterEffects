@@ -720,6 +720,7 @@ pub(crate) struct EffectSamples {
     pub paths: Vec<RenderMask>,
     pub history: Vec<(Time, RenderEffect)>,
     pub history_worlds: Vec<DMat4>,
+    pub history_asked: Vec<Option<IRect>>,
     pub ahead: Vec<Time>,
     /// How many of the node's layers, the last ones, it only starts coming
     /// frames with ([`Effect::starts_ahead`]).
@@ -780,6 +781,9 @@ pub struct EffectFrame {
     pub comp_background: [f32; 4],
     /// [`EffectParams::asked`].
     pub asked: Option<IRect>,
+    /// What of the comp is drawn and how much around it, where that follows the layer's
+    /// transform ([`asked_for`]).
+    pub asked_around: Option<(IRect, f64)>,
     /// Comp-time seconds per layer-time second.
     pub layer_time_scale: f64,
     /// Resolution scale.
@@ -3755,17 +3759,15 @@ impl Builder<'_, '_> {
         }
         let beyond = (effects.iter().map(|(e, _)| e.beyond_seen())).fold(0.0, f64::max);
         let on_the_comp = surface || vector || compact;
-        let asked = (beyond > 0.0 && pass == LayerPass::Composite)
-            .then(|| {
-                if on_the_comp {
-                    Some(canvas)
-                } else if layer.matrix_3d.is_some() {
-                    Some(asked_for_in_3d(&content_rect, scale))
-                } else {
-                    asked_for(comp, &layer.transform, canvas, scale, beyond)
-                }
-            })
-            .flatten();
+        let asks = beyond > 0.0 && pass == LayerPass::Composite;
+        let asked_around =
+            (asks && !on_the_comp && layer.matrix_3d.is_none()).then_some((canvas, beyond));
+        let asked = match asked_around {
+            Some((canvas, beyond)) => asked_for(comp, &layer.transform, canvas, scale, beyond),
+            None if !asks => None,
+            None if on_the_comp => Some(canvas),
+            None => Some(asked_for_in_3d(&content_rect, scale)),
+        };
         // Effects: bounds forward in the filter input grid.
         let frame = EffectFrame {
             time: layer.time,
@@ -3776,6 +3778,7 @@ impl Builder<'_, '_> {
             layer_out: layer.out_point,
             layer_adjustment: layer.adjustment,
             asked,
+            asked_around,
             layer_draft: layer.draft(),
             layer_pixel_aspect: layer.pixel_aspect,
             layer_duration: layer.duration,
@@ -4764,6 +4767,7 @@ impl Builder<'_, '_> {
             layer_out: layer.out_point,
             layer_adjustment: layer.adjustment,
             asked: Some(canvas.intersect(&domain)),
+            asked_around: None,
             layer_draft: layer.draft(),
             layer_pixel_aspect: layer.pixel_aspect,
             layer_duration: layer.duration,
@@ -5318,6 +5322,7 @@ impl Builder<'_, '_> {
         // With a scene, where the layer is at each time too (from the same
         // evaluation of the comp).
         let mut history_worlds = Vec::new();
+        let mut history_asked = Vec::new();
         let starts = effect.starts_ahead(&with_scene);
         let read = layers.len();
         let mut next = Vec::new();
@@ -5334,8 +5339,9 @@ impl Builder<'_, '_> {
         let samples = effect.parameter_sample_times(&params).into_iter();
         let samples = samples.map(|t| (t, true));
         for (time, counts) in samples.chain(next.into_iter().map(|t| (t, false))) {
-            let (sample, world) = if time == comp.time {
-                (Some(instance.clone()), scene.as_ref().map(|s| s.world))
+            let (sample, place) = if time == comp.time {
+                let world = scene.as_ref().map(|s| s.world);
+                (Some(instance.clone()), world.map(|w| (w, frame.asked)))
             } else {
                 self.time_dependent |= counts;
                 match self.frames.as_mut() {
@@ -5351,7 +5357,15 @@ impl Builder<'_, '_> {
                                     .find(|fx| fx.path == instance.path)
                                     .cloned()
                             }),
-                            then.map(layer_world),
+                            then.map(|l| {
+                                let asked = match frame.asked_around {
+                                    Some((canvas, beyond)) => {
+                                        asked_for(comp, &l.transform, canvas, scale, beyond)
+                                    }
+                                    None => frame.asked,
+                                };
+                                (layer_world(l), asked)
+                            }),
                         )
                     }
                     Some(frames) => (
@@ -5367,11 +5381,12 @@ impl Builder<'_, '_> {
                     sample.hash_into(&mut h);
                 }
                 history.push((time, sample));
-                if let Some(world) = world {
+                if let Some((world, asked)) = place {
                     if counts {
                         world.to_cols_array().map(f64::to_bits).hash(&mut h);
                     }
                     history_worlds.push(world);
+                    history_asked.push(asked);
                 }
             }
         }
@@ -5387,6 +5402,7 @@ impl Builder<'_, '_> {
                     paths,
                     history,
                     history_worlds,
+                    history_asked,
                     parameter_samples,
                     parameter_keys,
                     document,
@@ -5698,6 +5714,7 @@ impl Builder<'_, '_> {
                 layer_out: layer.out_point,
                 layer_adjustment: layer.adjustment,
                 asked: None,
+                asked_around: None,
                 layer_draft: layer.draft(),
                 layer_pixel_aspect: layer.pixel_aspect,
                 layer_duration: layer.duration,
