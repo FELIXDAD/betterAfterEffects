@@ -125,6 +125,18 @@ ZPAQ 比分列后 XZ 9e 还多 217,895 B。其整包还原要两分多钟，不�
 
 1 MiB 组比脚本的独立帧加字典方案省 448,160 字节，代价是读一遍全部记录要解近 700 MB。保留独立帧。若常驻解出的组，还要另外计算内存。
 
+### 每条最多引用一条相似的着色器
+
+按对齐的 16 字节片段抽样，为每条取六个相似项，实际压缩后选出净收益最大的参考项。参考项自己必须能独立解开。其余记录可借用共用字典和一份参考字节码。每次请求单独解所需的记录，不保留之前的结果。以下是 Python 数据实验，含索引、参考编号、字典、整包校验，三轮均核对 681 条键和值。
+
+|字典 B|引用另一条的独立帧数|归档 B|逐键读取累计解压 B|还原中位 ms|
+|---:|---:|---:|---:|---:|
+|0|526|1,031,862|16,394,908|23.66|
+|32,768|467|913,615|15,795,732|30.08|
+|112,640|458|940,809|15,748,728|27.07|
+
+最小的一组比 A05 实包少 340,145 B。取完全部记录需要多解约 6 MB，还需在读取器中支持动态字典，缺少参考帧会影响多条记录。未接入程序。
+
 ### 程序内的 WGSL 文字
 
 另查了基线 `.rdata` 节。在仓库的 WGSL 文件原文、换行变体和去除注释空白的版本中，找到 195 段不重叠的完整匹配，共 610,286 B。其中效果 498,012 B，渲染 70,917 B，动效界面 33,608 B，视觉 7,749 B。动态拼接的片段不能据此完整计量。
@@ -150,9 +162,23 @@ A05 用基线和候选交替启动三对。每次使用新设置目录。采样�
 
 [打包器实测](https://github.com/FELIXDAD/betterAfterEffects/actions/runs/51652503250)在 Linux 构建机上用 `xtask` 的 Windows ZIP 写入函数重新打包固定基线。程序内容保持不变。主程序压缩后从 24,595,236 到 23,897,482 B，插件助手从 1,006,865 到 969,700 B。完整 ZIP 为 **27,087,941 B**，少 734,919 B（2.64%）。独立读取 698 个条目，顺序、文件名、压缩方式、权限和解开后的字节均一致，未比较时间戳。重打包测试用时 148.63 秒，未测旧打包器耗时。该作业另有序列化差异及着色器打包器的 Clippy 报错，ZIP 结果只表明以上逐项检查通过。
 
+### 缩短压包时间
+
+再用同一台机器、相同两个输入试不同强度。每次对两个程序各编码一次，解开三次并核对全部字节。下表只替换相应载荷的长度，保留原来的 ZIP 头、文件名、目录、着色器和说明。这些估计没有经过发布打包器，也没有算入解压到磁盘的时间。
+
+|编码器|估计 ZIP 字节|两个程序合计编码秒|主程序解开中位 ms|助手解开中位 ms|
+|---|---:|---:|---:|---:|
+|libdeflate 9|27,687,638|1.28|111.93|4.84|
+|libdeflate 11|27,098,749|4.17|117.16|5.06|
+|libdeflate 12|27,097,699|4.85|114.95|5.27|
+|Zopfli 一次|27,146,716|55.81|118.38|4.96|
+|Zopfli 五次|27,089,977|73.35|118.27|5.14|
+
+libdeflate 11 与同机的 Zopfli 五次相差 8,772 B，编码节省约 69 秒。现有打包库直接提供 Zopfli 选项，换用 libdeflate 需引入原生构建依赖及独立的 ZIP 写入接口。此处不做这个改动。
+
 ## 复现
 
-使用 Python 3.14。脚本分别需要 `pefile`、`rust-demangler`、`Brotli`、`pyppmd`、`iced-x86`、`zopfli` 和 `blake3`。压缩脚本只按数据读取程序。把可执行文件与对应的 PDB 放在一起。
+使用 Python 3.14。脚本分别需要 `pefile`、`rust-demangler`、`Brotli`、`pyppmd`、`iced-x86`、`zopfli`、`deflate` 和 `blake3`。压缩脚本只按数据读取程序。把可执行文件与对应的 PDB 放在一起。
 
 ```text
 python tools/tiny/profile_windows.py bae.exe
@@ -165,6 +191,7 @@ python tools/tiny/pe_tables.py bae.exe
 python tools/tiny/wgsl_size.py bae.exe
 python tools/tiny/shaders_bench.py base.zip
 python tools/tiny/shader_groups.py base.zip
-python tools/tiny/zip_bench.py base.zip
+python tools/tiny/shader_delta.py base.zip
+python tools/tiny/zip_bench.py base.zip --encoder libdeflate-9 libdeflate-11 libdeflate-12 zopfli-1 zopfli-5
 python tools/tiny/check_fxc.py base.zip candidate.zip
 ```

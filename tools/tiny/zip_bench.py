@@ -1,16 +1,25 @@
-"""Estimate the ZIP length with the same entries and headers, using Zopfli."""
+"""Estimate the ZIP length with the same entries, headers and compression method."""
+import argparse
 from pathlib import Path
 import statistics
-import sys
 import time
 from zipfile import ZipFile, ZIP_DEFLATED
 import zlib
 
-import zopfli.zlib
+
+def compress(data, encoder):
+    library, level = encoder.split("-")
+    if library == "libdeflate":
+        import deflate
+        return deflate.deflate_compress(data, int(level))
+    import zopfli.zlib
+    # Strip the zlib header and Adler checksum. ZIP stores raw DEFLATE.
+    return zopfli.zlib.compress(data, numiterations=int(level))[2:-4]
 
 
-def estimate(archive):
+def estimate(archive, encoder):
     size = archive.stat().st_size
+    print("Encoder", encoder, flush=True)
     with ZipFile(archive) as z:
         for name in ["bae-aex-runner.exe", "bae.exe"]:
             f = z.getinfo(name)
@@ -18,8 +27,7 @@ def estimate(archive):
                 raise ValueError("not an ordinary deflated executable")
             data = z.read(f)
             start = time.monotonic()
-            # Strip the zlib header and Adler checksum. ZIP stores raw DEFLATE.
-            raw = zopfli.zlib.compress(data, numiterations=5)[2:-4]
+            raw = compress(data, encoder)
             elapsed = time.monotonic() - start
             restore = []
             for _ in range(3):
@@ -36,4 +44,11 @@ def estimate(archive):
 
 
 if __name__ == "__main__":
-    estimate(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("--encoder", nargs="+", default=["zopfli-5"],
+                        choices=["zopfli-1", "zopfli-5", "libdeflate-9",
+                                 "libdeflate-11", "libdeflate-12"])
+    args = parser.parse_args()
+    for encoder in args.encoder:
+        estimate(args.archive, encoder)
