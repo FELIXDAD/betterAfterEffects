@@ -324,7 +324,7 @@ impl Job {
         for file in self.scraps.lock().drain(..) {
             let _ = std::fs::remove_file(file);
         }
-        self.packed.lock().clear();
+        *self.packed.lock() = Packed::default();
         let mut progress = self.progress.lock();
         match result {
             Ok(count) => progress.layers = Some(count),

@@ -9,7 +9,7 @@ use bae_interop_ai::{Copied, read_native};
 use parking_lot::{Condvar, Mutex};
 
 use super::Source;
-use super::pictures::{Packed, packed};
+use super::pictures::Packed;
 
 /// The window is in front this long before anything is fetched: it may only be passed on the way to
 /// another one (Alt+Tab).
@@ -188,7 +188,7 @@ impl Ahead {
         let reading = Reading(self);
         let began = Instant::now();
         let copied = read_native(&fetched.data);
-        let packed = copied.as_ref().map(packed).unwrap_or_default();
+        let packed = copied.as_ref().map(Packed::of).unwrap_or_default();
         let ms = began.elapsed().as_millis();
         tracing::info!("read what Illustrator copied before it is pasted: {ms} ms");
         {
