@@ -144,6 +144,13 @@ class Desk:
         U.GetWindowRect(self.bae.window, C.byref(r))
         return named
 
+    def bars(self):
+        """Where the layers' bars begin and how wide they are."""
+        return {n: (left, right - left) for n, left, _, right, _ in self.panels.read() if n.endswith("Duration Bar")}
+
+    def time(self):
+        return json.loads(self.selection())["time_seconds"]
+
     def place(self, name):
         """The middle of what is called `name`, on the screen."""
         for n, left, top, right, bottom in self.panels.read():
@@ -284,10 +291,10 @@ CASES = [
     ("Ctrl+N", "asks about the new comp", SOLID, 1.2, "dialog"),
     ("F9", "eases the keyframes", KEYS, 1.2, "project"),
     ("F3", "the effect controls", SOLID, 1.2, "panels"),
-    ("=", "zooms the time in", SOLID, 1.2, "picture"),
-    ("-", "zooms the time out", SOLID, 1.2, "picture"),
-    (";", "zooms to frames and back", SOLID, 1.2, "picture"),
-    ("\\", "between timeline and viewer", SOLID, 1.2, "picture"),
+    ("=", "zooms the time in", SOLID, 1.2, "zoom:wider"),
+    ("-", "zooms the time out", SOLID, 1.2, "zoom:narrower"),
+    (";", "zooms to frames and back", SOLID, 1.2, "zoom"),
+    ("\\", "between timeline and viewer", SOLID, 1.2, "other"),
     ("Ctrl+Alt+Home", "centres the anchor point", WORDS, 1.2, "project"),
     ("Ctrl+Alt+F", "fits the layer to the comp", OTHER, 1.2, "project"),
     ("Ctrl+Alt+Shift+T", "a new text layer", "", 1.2, "project"),
@@ -402,23 +409,41 @@ def main():
                 time.sleep(0.5)
             was, picked = desk.project(), desk.selection()
             if want == "plays":
-                # (It is not asked anything meanwhile: it has no time to answer.)
-                still = desk.view()
+                # The playhead has moved when it is stopped again. (The picture says nothing: without a graphics card
+                # it comes long after; and asked while it plays, BAE has no time to answer.)
                 press(keys)
-                moved = until(lambda: changed(still, desk.view()), 40, None)
-                bae.shot(re.sub(r"\W+", "_", does))
+                time.sleep(5)
+                now = at
                 for _ in range(6):
                     press("Space")
-                    time.sleep(6)
-                    one = desk.view()
-                    time.sleep(6)
-                    if not changed(one, desk.view()):
+                    time.sleep(3)
+                    one = desk.time()
+                    time.sleep(2)
+                    now = desk.time()
+                    if one == now:
                         break
-                good = bool(moved) and desk.project() == home
-                results.add(good, f"{keys} ({does}) in the {where} | {moved or 'nothing moves'} | -")
+                bae.shot(re.sub(r"\W+", "_", does))
+                good = abs(now - at) > 0.03 and desk.project() == home
+                results.add(good, f"{keys} ({does}) in the {where} | the playhead from {at} to {now:.2f} s | -")
+                continue
+            if want in ("zoom", "other"):
+                bars, rows = desk.bars(), desk.rows()
+                for one in [keys] + (["="] if want == "other" else []):
+                    press(one)
+                    time.sleep(1.5)
+                time.sleep(1.5)
+                now = desk.bars()
+                wide = [now[n][1] - bars[n][1] for n in bars if n in now]
+                other = names(rows, desk.rows())
+                if want == "other":  # `=` was for the other panel.
+                    good = bool(bars) and (focus == "timeline") == (now == bars)
+                else:
+                    good = now != bars and (not word or any(w > 1 if word == "wider" else w < -1 for w in wide))
+                still = abs(desk.time() - at) < 0.001 and desk.project() == home
+                bae.shot(re.sub(r"\W+", "_", does))
+                results.add(good and still, f"{keys} ({does}) in the {where} | bars wider by {wide[:4]} {other[:4]} | -")
                 continue
             rows = desk.rows() if want in ("panels", "dialog") else []
-            shown = picture() if want == "picture" else None
             for one in keys.split("|"):
                 press(one)
                 if "|" in keys:
@@ -428,7 +453,7 @@ def main():
                 now, picks = desk.project(), desk.selection()
                 if now != was or (want == "selection" and picks != picked) or time.time() > end:
                     break
-                if want in ("panels", "dialog", "picture") and time.time() > end - 3:
+                if want in ("panels", "dialog") and time.time() > end - 3:
                     break
                 time.sleep(0.2)
             time.sleep(0.4)
@@ -436,11 +461,9 @@ def main():
             of = {"project": lines(was, now), "selection": lines(picked, picks)}
             if want in ("panels", "dialog"):
                 of["panels"] = names(rows, desk.rows())
-            if want == "picture":
-                of["picture"] = [x for x in [changed(shown, picture())] if x]
             seen = {"undo": "project", "dialog": "panels"}.get(want, want)
             good = bool(of[seen]) and (not word or any(word in x and x[0] == "+" for x in of[seen]))
-            if want in ("panels", "selection", "picture", "dialog") and of["project"]:
+            if want in ("panels", "selection", "dialog") and of["project"]:
                 good = False
             if want == "undo":
                 good = now == home
