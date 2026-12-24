@@ -1,4 +1,5 @@
 # One line for each set of options to try: target|variant|name|passes|opt options|llc options
+# (A push that changes this file starts .github/workflows/tiny.yml.)
 mac|base|base|lto<O2>||
 mac|zl|z|lto<O2>||
 mac|zls|z-smallstd|lto<O2>||
