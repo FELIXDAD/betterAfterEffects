@@ -57,7 +57,8 @@ fn effect_point_crosshairs_drag_with_the_selection_tool() {
 /// handles of AE plug-ins, which get the way there as a matrix.
 #[test]
 fn points_of_a_3d_layer_are_seen_through_the_camera() {
-    use crate::viewer::{effect_points::in_comp, plugin_handles::seen};
+    use crate::viewer::effect_points::in_comp;
+    use crate::viewer::plugin_handles::{Window, over, seen};
     use bae_anim::glam::{DVec2, DVec3};
     let mut h = H::new();
     let mut app = bae_app::AppBuilder::new();
@@ -112,6 +113,22 @@ fn points_of_a_3d_layer_are_seen_through_the_camera() {
         let off = (DVec2::new(a / w, b / w) - at(x, y)).length();
         assert!(off < 1e-6, "{x} {y}: {off}");
     }
+    // In the Layer panel they are on the layer as it is.
+    let (one, min) = crate::layer_panel::isolated(&comp, &solid, usize::MAX, true).unwrap();
+    let flat = crate::render::View {
+        camera: None,
+        ..view
+    };
+    let corner = egui::vec2(0.5, 0.25);
+    let on = over(&one, &one.layers[0], &flat, Window::Layer, corner).unwrap();
+    assert_eq!(on.to_comp[0], [1.0, 0.0, 0.0]);
+    let [a, b, c, d, e, f] = on.to_frame;
+    let there = pos2(
+        (40.0 * a + 50.0 * c + e) as f32,
+        (40.0 * b + 50.0 * d + f) as f32,
+    );
+    let shown = flat.to_screen(DVec2::new(40.0, 50.0) - min) - flat.origin + corner;
+    assert!((there.to_vec2() - shown).length() < 1e-3);
 
     let (from, to) = (at(40.0, 50.0), at(90.0, 70.0));
     h.drag_to((from.x, from.y), (to.x, to.y), Modifiers::NONE);

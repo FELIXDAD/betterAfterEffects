@@ -3,7 +3,8 @@
 //! opens its composition instead); Window ▸ Layer opens the selected layer.
 //! The View popup chooses what the panel shows and edits: nothing, the masks,
 //! or one effect. With Render on, the picture includes the effects up to the
-//! chosen one; paint is drawn on the Paint effect. The time ruler under the
+//! chosen one, and its points and handles are there to drag; paint is drawn on
+//! the Paint effect. The time ruler under the
 //! picture is the layer's: its in and out points (drag an end to trim the
 //! layer; the { and } buttons set them to the current time) and the current
 //! time, with AE's In, Out and Duration readouts. The picture zooms and pans
@@ -86,6 +87,9 @@ pub struct LayerPanel {
     stroke: Option<Drawn>,
     /// Puppet tools: pins added, selected and dragged here too (AE).
     puppet: crate::viewer::puppet_tool::PuppetState,
+    /// The points and the handles of the effect it shows.
+    effect_points: crate::viewer::effect_points::EffectPoints,
+    plugin_handles: crate::viewer::plugin_handles::PluginHandles,
     /// Clone Stamp: the source point (Alt/Option-click), effect input pixels.
     clone_point: Option<DVec2>,
     /// The stroke being painted continues the previous one (Shift-drag).
@@ -595,6 +599,10 @@ impl Panel for LayerPanel {
                     ui, cx, &session, area, &view, min, &comp, evaluated, fx, time,
                 );
             }
+            if !roto_tool {
+                let busy = panning || guide_busy;
+                self.controls(ui, cx, &session, area, &view, &comp, evaluated, time, busy);
+            }
         }
         self.liquify.update(ui, cx, &session);
         let in_out = (evaluated.timing.in_point, evaluated.timing.out_point);
@@ -936,6 +944,88 @@ impl LayerPanel {
             std::slice::from_ref(layer),
         );
         true
+    }
+
+    /// The controls of the effect the panel shows, as in the Composition
+    /// viewer: its points, and what an AE plug-in draws itself. The Selection
+    /// tool drags them.
+    #[allow(clippy::too_many_arguments)]
+    fn controls(
+        &mut self,
+        ui: &Ui,
+        cx: &mut PanelContext<'_>,
+        session: &SharedSession,
+        area: Rect,
+        view: &View,
+        comp: &EvaluatedComp,
+        layer: &bae_anim::EvaluatedLayer,
+        time: Time,
+        busy: bool,
+    ) {
+        use crate::tools::Tool;
+        use crate::viewer::{effect_points, plugin_handles};
+        let Show::Effect(index) = self.show else {
+            return;
+        };
+        // (Liquify brushes instead.)
+        let shown = layer.effects.get(index);
+        let Some(effect) =
+            shown.filter(|e| e.match_name != bae_effects::effects::liquify::MATCH_NAME)
+        else {
+            return;
+        };
+        // The layer as the picture shows it, with all its effects.
+        let Some((one, _)) = isolated(comp, &layer.path, usize::MAX, true) else {
+            return;
+        };
+        let tool = match crate::tools::shared(cx.resources).lock().current() {
+            Tool::Selection if busy => Tool::Hand,
+            tool => tool,
+        };
+        let sense = match tool {
+            Tool::Selection => Sense::click_and_drag(),
+            _ => Sense::hover(),
+        };
+        let resp = ui.interact(area, ui.id().with("effect_controls"), sense);
+        let painter = ui.painter_at(area);
+        let shown = effect_points::Shown {
+            layers: vec![layer.path.clone()],
+            effects: vec![effect.path.clone()],
+        };
+        let points = effect_points::frame(
+            &mut self.effect_points,
+            ui,
+            &resp,
+            cx,
+            session,
+            &shown,
+            &one,
+            view,
+            tool,
+            &painter,
+            &crate::viewer::prefs::ViewerPrefs::current(cx.resources),
+            time,
+        );
+        let handles = plugin_handles::frame(
+            &mut self.plugin_handles,
+            ui,
+            &resp,
+            area,
+            cx,
+            session,
+            (&shown, plugin_handles::Window::Layer),
+            &one,
+            view,
+            tool,
+            &painter,
+            time,
+            points.owns || points.cursor.is_some(),
+        );
+        if let Some(cursor) = points.cursor.or(handles.cursor)
+            && resp.contains_pointer()
+        {
+            ui.ctx().set_cursor_icon(cursor);
+        }
     }
 
     /// The paint tools: drag to paint a stroke; Alt/Option-click with the
