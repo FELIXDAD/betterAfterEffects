@@ -546,6 +546,8 @@ pub enum Pending {
         parents: Vec<PrimPath>,
         before: Vec<PrimPath>,
     },
+    /// Select the project items a command adds: those not in `before`.
+    NewItems { before: Vec<PrimPath> },
     /// Keep these keys selected although they do not exist yet: the selection
     /// already names where a queued command (a keyframe drag) puts them, and
     /// panels drawn before it runs must not drop them (#551).
@@ -758,6 +760,11 @@ pub struct Session {
     /// Layers on the clipboard (Edit > Copy with layers selected); the last
     /// copy wins over [`Session::clipboard`].
     pub layer_clipboard: Vec<bae_motion::CopiedLayer>,
+    /// Copied Project panel items, which only the Project panel pastes (AE).
+    pub(crate) item_clipboard: Vec<bae_motion::items::CopiedItem>,
+    /// A comp was opened or a layer added for the user: the Timeline comes in front of the
+    /// Project panel, so that the next key is for that.
+    pub(crate) timeline_front: bool,
     /// Layer contents on the clipboard (Copy with groups selected); the last copy
     /// wins over the other clipboards.
     pub content_clipboard: Vec<bae_motion::CopiedContent>,
@@ -958,6 +965,8 @@ impl Session {
             timeline_hover: _,
             key_preview: _,
             layer_clipboard: _,
+            item_clipboard: _,
+            timeline_front: _,
             pending: _,
             queue_comps: _,
             reserved: _,
@@ -1222,6 +1231,13 @@ impl Session {
         self.clipboard = None;
         self.layer_clipboard.clear();
         self.content_clipboard.clear();
+        self.item_clipboard.clear();
+    }
+
+    /// Puts project items on the clipboard; the other clipboards empty.
+    pub(crate) fn copied_items(&mut self, items: Vec<bae_motion::items::CopiedItem>) {
+        self.set_expression_clipboard(Vec::new());
+        self.item_clipboard = items;
     }
 
     /// Select effects the way AE does from Effect Controls, the Flowchart or
@@ -1568,9 +1584,23 @@ impl Session {
                     .collect();
                 if let Some(first) = added.first() {
                     self.open_comp(first);
+                    self.timeline_front = !*queue;
                     if *queue {
                         self.queue_comps.extend(added);
                     }
+                } else if age < PENDING_FRAMES {
+                    self.pending.push((what, age + 1));
+                }
+                continue;
+            }
+            if let Pending::NewItems { before } = &what {
+                let mut added = bae_motion::items::items(stage);
+                added.retain(|i| !before.contains(i));
+                // (Not what is in an added folder.)
+                let all = added.clone();
+                added.retain(|i| !i.ancestors().any(|a| a != *i && all.contains(&a)));
+                if !added.is_empty() {
+                    self.selected_items = added;
                 } else if age < PENDING_FRAMES {
                     self.pending.push((what, age + 1));
                 }
@@ -1660,14 +1690,19 @@ impl Session {
                 | Pending::NewGroup { .. }
                 | Pending::NewContent { .. }
                 | Pending::Keys(_)
+                | Pending::NewItems { .. }
                 | Pending::NewComps { .. } => {
                     unreachable!("handled above")
                 }
             };
             if stage.has_prim(path) {
                 match what {
-                    Pending::Comp(c) => self.open_comp(&c),
+                    Pending::Comp(c) => {
+                        self.open_comp(&c);
+                        self.timeline_front = true;
+                    }
                     Pending::Layer(l) => {
+                        self.timeline_front = true;
                         if let Some(c) = query::owning_comp(stage, &l) {
                             self.open_comp(&c);
                         }
@@ -1680,6 +1715,7 @@ impl Session {
                     | Pending::NewGroup { .. }
                     | Pending::NewContent { .. }
                     | Pending::Keys(_)
+                    | Pending::NewItems { .. }
                     | Pending::NewComps { .. } => {}
                 }
             } else if age < PENDING_FRAMES {
@@ -1698,6 +1734,7 @@ impl Session {
                 | Pending::NewGroup { .. }
                 | Pending::NewContent { .. }
                 | Pending::Keys(_)
+                | Pending::NewItems { .. }
                 | Pending::NewComps { .. } => None,
             })
             .collect();
@@ -3034,6 +3071,11 @@ mod tests {
             // The project's.
             s.open_comp(&comp);
             s.selected_layers = vec![comp.clone()];
+            s.item_clipboard = vec![bae_motion::items::CopiedItem {
+                path: comp.clone(),
+                tree: tree.clone(),
+            }];
+            s.timeline_front = true;
             s.layer_clipboard = vec![bae_motion::CopiedLayer {
                 path: comp.clone(),
                 tree,

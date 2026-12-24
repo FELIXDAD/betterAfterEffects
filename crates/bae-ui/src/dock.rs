@@ -1579,7 +1579,13 @@ impl Dock {
         let pressed_inside = ui.input(|i| {
             i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| rect.contains(p))
         }) || crate::a11y::pressed_in(ui.ctx(), rect);
-        if pressed_inside && self.focused != Some(frame.id) {
+        // Where something is dropped is where one goes on.
+        let dropped = egui::DragAndDrop::has_any_payload(ui.ctx())
+            && ui.input(|i| {
+                i.pointer.any_released()
+                    && i.pointer.interact_pos().is_some_and(|p| rect.contains(p))
+            });
+        if (pressed_inside || dropped) && self.focused != Some(frame.id) {
             self.actions.push(Action::Focus(frame.id));
         }
 

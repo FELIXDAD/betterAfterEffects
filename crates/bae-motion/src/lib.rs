@@ -96,6 +96,7 @@ pub mod expressions;
 pub mod fill;
 pub mod import;
 pub mod interpret;
+pub mod items;
 pub mod keys;
 pub mod layer;
 pub mod layer_instance;
@@ -203,7 +204,8 @@ pub fn register_commands(r: &mut CommandRegistry) {
     bae_anim::follow_renames();
     let results = [
         r.register(CreateComp),
-        r.register(comp::DuplicateItems),
+        r.register(items::DuplicateItems),
+        r.register(items::PasteItems),
         r.register(essential::AddProperty),
         r.register(essential::AddGroup),
         r.register(essential::AddComment),

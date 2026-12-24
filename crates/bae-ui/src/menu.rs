@@ -69,6 +69,8 @@ pub struct MenuContext<'a> {
     pub workspace: &'a str,
     /// Panels open in the dock (AE checks the Window items of open panels).
     pub open_panels: &'a [PanelId],
+    /// The kind of the panel in front, which has the keyboard; `None` = unknown.
+    pub focused: Option<&'a str>,
     /// Changes with every menu update, so checks can share one snapshot of the
     /// state per update instead of each item recomputing it; 0 = no sharing.
     pub generation: u64,
@@ -84,6 +86,7 @@ impl<'a> MenuContext<'a> {
             resources,
             workspace,
             open_panels: &[],
+            focused: None,
             generation: 0,
             actions: None,
         }
@@ -103,6 +106,12 @@ impl<'a> MenuContext<'a> {
     /// The panels open in the dock.
     pub fn with_open_panels(mut self, open_panels: &'a [PanelId]) -> Self {
         self.open_panels = open_panels;
+        self
+    }
+
+    /// The kind of the panel in front.
+    pub fn with_focused(mut self, focused: Option<&'a str>) -> Self {
+        self.focused = focused;
         self
     }
 
@@ -293,6 +302,18 @@ impl MenuItemSpec {
         f: impl Fn(&MenuContext<'_>) -> bool + Send + Sync + 'static,
     ) -> Self {
         self.enabled = Some(Arc::new(f));
+        self
+    }
+
+    /// Enabled only while `f` says so, too.
+    pub fn and_when(
+        mut self,
+        f: impl Fn(&MenuContext<'_>) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        self.enabled = Some(match self.enabled.take() {
+            Some(before) => Arc::new(move |cx: &MenuContext<'_>| before(cx) && f(cx)),
+            None => Arc::new(f),
+        });
         self
     }
 

@@ -2925,7 +2925,9 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             ids::COPY | ids::COPY_WITH_LINKS | ids::COPY_WITH_RELATIVE_LINKS
         )
     {
-        session.lock().artwork.copied_here();
+        let mut s = session.lock();
+        s.artwork.copied_here();
+        s.item_clipboard.clear();
     }
     done
 }

@@ -3684,11 +3684,13 @@ impl Shell {
             #[cfg(windows)]
             menu.sync_theme(&view.window);
             let open = workspace.open_panels();
+            let focused = workspace.focused_kind();
             let cx = bae_ui::menu::MenuContext::new(
                 document.stage(),
                 resources,
                 workspace.active_workspace(),
             )
+            .with_focused(focused.as_deref())
             .with_open_panels(&open);
             // A text field in a floating window counts too.
             let float_typing = self.floats.borrow_mut().focused().is_some_and(|f| f.typing);

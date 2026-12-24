@@ -789,11 +789,6 @@ impl Command for ReorderLayers {
 
 // ---------------------------------------------------------------------------
 
-/// AE duplicate naming: a trailing number is incremented, else " 2" is appended.
-pub(crate) fn duplicate_name(stage: &Stage, folder: &PrimPath, name: &str) -> String {
-    CopyNames::new(folder).numbered(stage, name)
-}
-
 /// Names for the copies one command puts into a comp's folder of layers: each as
 /// if those before it were there, without looking through all layers for each.
 pub(crate) struct CopyNames {
@@ -869,6 +864,7 @@ impl CopyNames {
         })
     }
 
+    /// AE duplicate naming: a trailing number is incremented, else " 2" is appended.
     fn numbered(&mut self, stage: &Stage, name: &str) -> String {
         let base = match name.rsplit_once(' ') {
             Some((base, n)) if n.parse::<u32>().is_ok() => base,
