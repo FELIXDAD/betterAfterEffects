@@ -17,6 +17,8 @@ SAMPLES = os.path.join(HERE, "..", "..", "crates", "bae-interop-ae", "tests", "a
 # Its name, the sample project it opens, how many minutes it may take, further arguments.
 TESTS = [
     ("paste_keys", "eyes", 15, []),
+    ("press_keys", "eyes", 15, ["--often"]),
+    ("use_mouse", "eyes", 15, ["--often"]),
 ]
 
 

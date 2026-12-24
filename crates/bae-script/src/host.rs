@@ -1198,10 +1198,33 @@ impl RunState<'_, '_, '_> {
                 self.selected.retain(|l| *l != path);
                 if value.as_bool() == Some(true) {
                     self.selected.push(path);
+                } else {
+                    // What is selected in it goes along (AE 26.2.1).
+                    let out = |p: &PrimPath| !path.is_prefix_of(p);
+                    self.selected_groups.retain(|p| out(p));
+                    self.selected_props.retain(|(p, _)| out(p));
+                    self.selected_keys.retain(|k| out(&k.path));
                 }
                 Ok(Json::Null)
             }
             other => Err(format!("layer.{other} cannot be set from a script")),
+        }
+    }
+
+    /// AE 26.2.1: with what is selected in it a layer is selected, too, and with a
+    /// value of an effect that effect.
+    fn select_around(&mut self, path: &PrimPath, value: bool) {
+        let stage = self.tx.stage();
+        let effect = stage
+            .prim(path)
+            .is_some_and(|v| v.is_a(&PrimType::EFFECT) && value);
+        if let Some(layer) = query::owning_layer(stage, path)
+            && !self.selected.contains(&layer)
+        {
+            self.selected.push(layer);
+        }
+        if effect && !self.selected_groups.contains(path) {
+            self.selected_groups.push(path.clone());
         }
     }
 
@@ -2043,6 +2066,7 @@ fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
             s.selection_changed = true;
             s.selected_props.retain(|(q, a)| *q != p || *a != attr);
             if args["value"].as_bool() == Some(true) {
+                s.select_around(&p, true);
                 s.selected_props.push((p, attr));
             }
             Ok(Json::Null)
@@ -2053,6 +2077,7 @@ fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
             s.selection_changed = true;
             s.selected_groups.retain(|q| *q != p);
             if args["value"].as_bool() == Some(true) {
+                s.select_around(&p, false);
                 s.selected_groups.push(p);
             }
             Ok(Json::Null)
@@ -2074,6 +2099,7 @@ fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
             s.selection_changed = true;
             s.selected_keys.retain(|k| *k != key);
             if args["value"].as_bool() == Some(true) {
+                s.select_around(&key.path, false);
                 s.selected_keys.push(key);
             }
             Ok(Json::Null)
