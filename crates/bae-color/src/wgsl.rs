@@ -395,6 +395,14 @@ impl Gen<'_> {
                 let args: Vec<String> = (0..7).map(|j| format!("p.v[{}].xyz", i + j)).collect();
                 let _ = writeln!(self.body, "    c = {f}(c, {});", args.join(", "));
             }
+            ColorOp::LuminanceGamma(l) => {
+                let i = self.slots(&[v4(l.weights, l.gamma - 1.0)]);
+                let f = self.helper("luminance_gamma", |n| {
+                    let body = "    let y = dot(v, q.rgb);\n    return select(vec3<f32>(0.0), v * pow(max(y, 1e-30), q.a), y > 0.0);\n";
+                    format!("fn {n}(v: vec3<f32>, q: vec4<f32>) -> vec3<f32> {{\n{body}}}\n")
+                });
+                let _ = writeln!(self.body, "    c = {f}(c, p.v[{i}]);");
+            }
             ColorOp::Cdl(cdl) => {
                 let (power, sat) = if cdl.inverse {
                     (cdl.power.map(|p| 1.0 / p), 1.0 / cdl.saturation)
@@ -562,6 +570,14 @@ fn curve_fn(name: &str, tf: TransferFunction, decode: bool) -> String {
         (T::Gamma(_), _) => format!(
             "fn {name}(v: vec3<f32>, e: f32) -> vec3<f32> {{\n    return sign(v) * pow(abs(v), vec3<f32>(e));\n}}\n"
         ),
+        (T::Romm, true) => mirrored(format!(
+            "    let r = select(pow(a, vec3<f32>(1.8)), a / 16.0, a < {});\n",
+            v3(16.0 * k::ROMM_CUT)
+        )),
+        (T::Romm, false) => mirrored(format!(
+            "    let r = select(pow(a, vec3<f32>(1.0 / 1.8)), a * 16.0, a < {});\n",
+            v3(k::ROMM_CUT)
+        )),
         (T::Pq, true) => mirrored(format!(
             "    let e = pow(a, vec3<f32>({inv_m2}));\n    let r = pow(max(e - {c1}, vec3<f32>(0.0)) / max({c2} - {c3} * e, vec3<f32>(1e-6)), vec3<f32>({inv_m1})) * {scale};\n",
             inv_m2 = l(1.0 / k::PQ_M2),
@@ -715,6 +731,18 @@ fn curve_fn(name: &str, tf: TransferFunction, decode: bool) -> String {
             nlc = v3(k::CLOG3_LIN_CUT_NEG),
             refl = l(k::CLOG3_REFLECTION),
             log10_2 = l(std::f64::consts::LOG10_2)
+        )),
+        (T::CanonLog2, true) => plain(format!(
+            "    let c = v - {o};\n    return sign(c) * (exp2(abs(c) * {s}) - 1.0) * {sc};\n",
+            o = l(k::CLOG2_OFF),
+            s = l(std::f64::consts::LOG2_10 / k::CLOG2_SLOPE),
+            sc = l(k::CLOG3_REFLECTION / k::CLOG2_SCALE)
+        )),
+        (T::CanonLog2, false) => plain(format!(
+            "    return sign(v) * log2(abs(v) * {sc} + 1.0) * {s} + {o};\n",
+            o = l(k::CLOG2_OFF),
+            s = l(std::f64::consts::LOG10_2 * k::CLOG2_SLOPE),
+            sc = l(k::CLOG2_SCALE / k::CLOG3_REFLECTION)
         )),
     }
 }
