@@ -17,8 +17,9 @@ use parking_lot::Mutex;
 
 use crate::learned::{AtOnce, Found};
 
-/// Frames of less are over before another process would help.
-pub(crate) const CHEAP: Duration = Duration::from_millis(5);
+/// Frames of less are over before another process would help (at 6 ms it still does:
+/// FMT Glyph Flow on 4K, 4.5 ms a frame for 9.5).
+pub(crate) const CHEAP: Duration = Duration::from_millis(2);
 
 /// Two at once are worth their memory from this many times the frames of one.
 const WORTH: f64 = 1.1;
@@ -52,6 +53,17 @@ pub(crate) struct Of {
     pub size: u32,
 }
 
+/// Which of every `of` frames the one at `now` is, `next` coming after it. Whether one is
+/// rendered beside the next goes by this alone: a preview plans several frames while those
+/// before them are still rendered.
+pub(crate) fn place(now: Time, next: Time, of: i64) -> i64 {
+    let step = next.flicks() - now.flicks();
+    match step {
+        0 => 0,
+        _ => ((now.flicks() as f64 / step as f64).round() as i64).rem_euclid(of),
+    }
+}
+
 /// Frames up to four times as large are one size; 960×540, 1920×1080 and
 /// 3840×2160 are each in the middle of theirs.
 pub(crate) fn size_of(pixels: u64) -> u32 {
@@ -64,8 +76,8 @@ pub(crate) static TRIAL: Mutex<Trial> = Mutex::new(Trial::new());
 
 pub(crate) struct Trial {
     of: Option<Of>,
-    /// The last frame, rendered alone: its comp time and how long it took.
-    alone: Option<(Time, Duration)>,
+    /// How long the last frame took that was rendered alone.
+    alone: Option<Duration>,
     /// The frame rendered beside one ahead.
     beside: Option<Span>,
     /// How long one took alone before two at once, and when these were rendered.
@@ -136,23 +148,19 @@ impl Trial {
     }
 
     /// Whether the frame of `of` at `now` is to be rendered beside the one at
-    /// `next`: the one before it was rendered alone.
+    /// `next`: of three one is alone, and the next two are rendered at once.
     pub(crate) fn wants_two(&self, of: &Of, now: Time, next: Time) -> bool {
-        let step = next.flicks() - now.flicks();
-        let before = self
-            .alone
-            .is_some_and(|(t, _)| t.flicks() + step == now.flicks());
-        self.is(of) && before && self.two.is_none()
+        self.is(of) && place(now, next, 3) == 1
     }
 
-    /// The frame of `of` at `time` was rendered with no other of its at the same
-    /// time: what was found out with it.
-    pub(crate) fn alone(&mut self, of: &Of, time: Time, span: Span) -> Option<Found> {
+    /// A frame of `of` was rendered with no other of its at the same time: what was
+    /// found out with it.
+    pub(crate) fn alone(&mut self, of: &Of, span: Span) -> Option<Found> {
         if !self.is(of) {
             return None;
         }
         let took = span.1 - span.0;
-        self.alone = Some((time, took));
+        self.alone = Some(took);
         self.beside = None;
         let (before, spans) = self.two.take()?;
         self.tried += 1;
@@ -194,7 +202,7 @@ impl Trial {
         }
         let (alone, beside) = (self.alone.take(), self.beside.take());
         self.two = match (alone, beside, span) {
-            (Some((_, before)), Some(beside), Some(ahead)) => Some((before, [beside, ahead])),
+            (Some(before), Some(beside), Some(ahead)) => Some((before, [beside, ahead])),
             _ => None,
         };
     }
@@ -261,7 +269,7 @@ mod tests {
         while i < 200 {
             trial.frame(&of, false);
             if !trial.wants_two(&of, time(i), time(i + 1)) {
-                if let Some(found) = trial.alone(&of, time(i), (at(0.0), at(cost(i)))) {
+                if let Some(found) = trial.alone(&of, (at(0.0), at(cost(i)))) {
                     return Some((found, i));
                 }
                 i += 1;
@@ -324,10 +332,10 @@ mod tests {
         let now = Instant::now();
         let span = (now, now + Duration::from_millis(9));
         trial.frame(&of, false);
-        trial.alone(&of, Time::from_flicks(0), span);
+        trial.alone(&of, span);
         trial.beside(&of, span);
         trial.ahead(&of, None);
-        assert_eq!(trial.alone(&of, Time::from_flicks(2), span), None);
+        assert_eq!(trial.alone(&of, span), None);
         assert_eq!(trial.tried, 0);
     }
 
@@ -372,6 +380,18 @@ mod tests {
             trial.frame(&c, true);
         }
         assert!(!trial.has_other(&c) && !trial.has_other(&a));
+    }
+
+    /// By its number, forward, backward and at a rate of 29.97.
+    #[test]
+    fn a_frame_has_its_place_whenever_it_is_planned() {
+        let time = |i: i64| Time::from_flicks(i * 23_543_520);
+        let places =
+            |step: i64, of| [-2, -1, 0, 1, 2, 3].map(|i| place(time(i), time(i + step), of));
+        assert_eq!(places(1, 3), [1, 2, 0, 1, 2, 0]);
+        assert_eq!(places(-1, 3), [2, 1, 0, 2, 1, 0]);
+        assert_eq!(places(1, 2), [0, 1, 0, 1, 0, 1]);
+        assert_eq!(place(time(5), time(5), 3), 0);
     }
 
     /// Much dearer frames, several in a row, are tried again.

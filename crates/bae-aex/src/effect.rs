@@ -32,7 +32,7 @@ use parking_lot::Mutex;
 
 use crate::gpu_frame::{FrameBuffers, FramePasses};
 use crate::learned::{AtOnce, Found};
-use crate::several::{CHEAP, Dearer, Of, Span, TRIAL, size_of};
+use crate::several::{CHEAP, Dearer, Of, Span, TRIAL, place, size_of};
 
 pub mod dialog;
 pub mod drawn;
@@ -2243,10 +2243,13 @@ impl AexEffect {
         }
         let (of, now) = (self.of(params), params.comp_time);
         let two = |next: &Time| TRIAL.lock().wants_two(&of, now, *next);
-        let turn = match self.at_once(params) {
-            Some(AtOnce::Many) => None,
-            Some(_) => Some(true),
-            None => Some(params.ahead.first().is_some_and(two)),
+        // (By the frame's number: a preview plans frames before those ahead of them are
+        // rendered.)
+        let every_other = |next: &Time| place(now, *next, 2) == 0;
+        let turn = match (self.at_once(params), params.ahead.first()) {
+            (Some(AtOnce::Many), _) => None,
+            (Some(_), next) => Some(next.is_some_and(every_other)),
+            (None, next) => Some(next.is_some_and(two)),
         };
         let ahead = self.plugin.ahead.lock();
         if ahead.off {
@@ -2254,14 +2257,11 @@ impl AexEffect {
         }
         // As many as there are runners for: the others would be drawn up to
         // this effect for nothing.
+        let runners = (ahead.runners + ahead.starting).saturating_sub(ahead.leaving.len());
         let runners = match turn {
-            None => (ahead.runners + ahead.starting).saturating_sub(ahead.leaving.len()),
-            // One beside this frame, unless this one is there already.
-            Some(turn) => {
-                let this = |f: &AheadFrame| f.effect == of.effect && f.time == now;
-                let there = ahead.frames.iter().any(this);
-                usize::from(turn && !there && !ahead.idle.is_empty())
-            }
+            None => runners,
+            // One beside this frame, or none.
+            Some(turn) => runners.min(usize::from(turn)),
         };
         params
             .ahead
@@ -2343,7 +2343,7 @@ impl AexEffect {
                 let mut trial = TRIAL.lock();
                 if beside {
                     trial.beside(&of, span);
-                } else if let Some(found) = trial.alone(&of, params.comp_time, span) {
+                } else if let Some(found) = trial.alone(&of, span) {
                     tracing::info!(
                         "{}: frames rendered at once from now on: {:?} (two are {:.2} times the \
                          frames of one, which takes {:.1} ms)",
