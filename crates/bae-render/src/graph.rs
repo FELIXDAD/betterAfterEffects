@@ -675,8 +675,6 @@ impl std::fmt::Debug for SourceNode {
 
 /// An effect invocation.
 pub struct EffectNode {
-    /// Effect whose previous output supplies temporal feedback.
-    pub feedback: Option<PrimPath>,
     /// The layer.
     pub layer: PrimPath,
     /// The implementation.
@@ -5503,7 +5501,6 @@ impl Builder<'_, '_> {
             kind: NodeKind::Effect(Box::new(EffectNode {
                 settings,
                 aligned_layer_roi: false,
-                feedback: None,
                 layer: layer.path.clone(),
                 effect: put_back,
                 instance,
@@ -5584,8 +5581,6 @@ impl Builder<'_, '_> {
             document,
             ..frame.params(&instance)
         };
-        let feedback = effect.feedback_source(&params, &layer.effects);
-        self.time_dependent |= feedback.is_some();
         self.traced |= effect.traces_inputs();
         let comp_layers = effect
             .uses_comp_layers()
@@ -5728,7 +5723,6 @@ impl Builder<'_, '_> {
                 part = Some(self.push(Node {
                     kind: NodeKind::Effect(Box::new(EffectNode {
                         settings,
-                        feedback: None,
                         scene: None,
                         comp_layers: None,
                         comp_facts: None,
@@ -5895,7 +5889,6 @@ impl Builder<'_, '_> {
         let node = self.push(Node {
             kind: NodeKind::Effect(Box::new(EffectNode {
                 settings,
-                feedback,
                 scene,
                 comp_layers,
                 comp_facts,

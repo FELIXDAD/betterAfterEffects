@@ -596,3 +596,44 @@ fn a_paint_strokes_row_switches_mixes_and_drags() {
     }
     assert!(!shown.contains(&"color".to_owned()), "{shown:?}");
 }
+
+/// The marker bin lies over the end of the comp, where the work area ends at first: that end
+/// is beside the bin then, and goes alone from there, too.
+#[test]
+fn the_end_of_the_work_area_is_not_under_the_marker_bin() {
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let duration = query::comp_info(&h.stage, &comp).unwrap().duration;
+    let start = Time(2 * SEC);
+    for off in [-5.0, 0.0, 4.0] {
+        h.run(
+            "comp.set_work_area",
+            json!({"comp": comp, "start": start, "end": duration}),
+        );
+        let mut tl = h.bars();
+        h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+        let second = x_of(&tl, 1.0) - x_of(&tl, 0.0);
+        let (bar, bin) = (tl.last_work_area.unwrap(), tl.last_marker_bin.unwrap());
+        assert!(bar.right() + 6.0 <= bin.left(), "{bar:?} {bin:?}");
+        let from = pos2(bar.right() + off, bar.center().y);
+        h.frame(&mut tl, vec![Event::PointerMoved(from)], Modifiers::NONE);
+        h.frame(
+            &mut tl,
+            vec![button(from, true, Modifiers::NONE)],
+            Modifiers::NONE,
+        );
+        for i in 1..=20 {
+            let at = from - vec2(second * i as f32 / 20.0, 0.0);
+            h.frame(&mut tl, vec![Event::PointerMoved(at)], Modifiers::NONE);
+        }
+        let end = from - vec2(second, 0.0);
+        let r = h.frame(
+            &mut tl,
+            vec![button(end, false, Modifiers::NONE)],
+            Modifiers::NONE,
+        );
+        h.apply(&r);
+        let wa = query::comp_info(&h.stage, &comp).unwrap().work_area;
+        assert_eq!((wa.start, wa.end), (start, duration - Time(SEC)), "{off}");
+    }
+}
