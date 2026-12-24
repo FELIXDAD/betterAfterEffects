@@ -981,7 +981,9 @@ impl Session {
             flowchart_reveal: _,
             expr_errors: _,
         } = self;
-        let copied_here = clipboard.is_some() || !content_clipboard.is_empty();
+        let copied_here = clipboard.is_some()
+            || !content_clipboard.is_empty()
+            || !expression_clipboard.is_empty();
         Session {
             output,
             output_config,
