@@ -2219,6 +2219,10 @@ impl AexEffect {
         depth: Depth,
         output_roi: IRect,
     ) -> Result<(), String> {
+        if params.aside {
+            // (The rendered comp's own frames say which are wanted.)
+            return Ok(());
+        }
         let mut window = params.ahead.to_vec();
         window.push(params.comp_time);
         self.plugin.drop_unwanted(&params.effect.path, &window);
