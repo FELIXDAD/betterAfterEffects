@@ -131,26 +131,6 @@ impl Editor {
         }
     }
 
-    /// Grid lines are local to the layer viewer.
-    pub(super) fn preview_overlay(effect: &mut EvaluatedEffect) {
-        if effect.match_name != lq::MATCH_NAME {
-            return;
-        }
-        let number = |id, default| effect.param(id).and_then(Value::as_f64).unwrap_or(default);
-        let stride = if effect.param(10).and_then(Value::as_bool).unwrap_or(false) {
-            1 << (number(11, 2.) as u32).clamp(1, 3)
-        } else {
-            0
-        };
-        let color = (number(12, 7.) as u32).clamp(1, 7) - 1;
-        if stride != 0 {
-            std::sync::Arc::make_mut(&mut effect.params).insert(
-                lq::VIEW_GRID.to_string(),
-                Value::Int(i64::from(stride * 8 + color)),
-            );
-        }
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(super) fn show(
         &mut self,

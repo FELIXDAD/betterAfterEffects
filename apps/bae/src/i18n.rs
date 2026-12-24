@@ -599,6 +599,10 @@ const ZH: &[(&str, &str)] = &[
         "This project cannot be saved as an AE project yet. Not supported:",
         "这个项目暂时不能另存为 AE 项目。以下内容还不支持：",
     ),
+    (
+        "Saved. An AE project has no place for these, they are only in the open project:",
+        "已保存。AE 项目里没有地方放以下内容，它们只在打开的项目里：",
+    ),
     ("a layer of kind {kind}", "{kind} 类型的图层"),
     (
         "Not all of the project would be in the AE file, so it was not saved ({what}). Save it as a .bae project.",

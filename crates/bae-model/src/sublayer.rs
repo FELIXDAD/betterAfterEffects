@@ -964,7 +964,7 @@ impl Sublayer {
             }
             let op = Op::SetAttr {
                 path: into.clone(),
-                attr,
+                attr: attr.into(),
                 spec: Some(spec),
             };
             if let Ok(applied) = self.apply(&op) {
@@ -1175,7 +1175,7 @@ impl Sublayer {
                     _ => None,
                 });
                 let was = match &now {
-                    Some(now) => node.spec.attrs.insert(name.clone(), now.clone()),
+                    Some(now) => node.spec.attrs.insert(name.as_str().into(), now.clone()),
                     None => node.spec.attrs.remove(&name),
                 };
                 // (One that has another place is compared as a whole below.)
@@ -1967,7 +1967,7 @@ impl Sublayer {
         let attrs = &mut Arc::make_mut(self.nodes.get_mut(&id).expect("mirror"))
             .spec
             .attrs;
-        let a = attrs.entry(attr.to_owned()).or_default();
+        let a = attrs.entry(attr.into()).or_default();
         let r = f(a);
         if a.is_empty() {
             attrs.remove(attr);
