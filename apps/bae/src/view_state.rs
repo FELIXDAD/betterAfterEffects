@@ -239,55 +239,29 @@ fn file_command(
     let prefs = app
         .resource::<std::sync::Arc<bae_prefs::PrefsStore>>()
         .map(|store| store.current());
-    let script = inv
-        .params
-        .get("script_window")
-        .and_then(|v| v.as_u64())
-        .filter(|_| inv.id == bae_ui::action::ids::SAVE)
-        .and_then(|id| {
-            let requests = app.resource::<bae_ui_motion::script_services::Requests>()?;
-            Some((id, requests.clone(), requests.take_save(id)?))
-        });
-    let mut outcome = if let Some((_, _, Some(target))) = &script {
-        if files::save_target(target) != *target {
-            Some(FileOutcome::Failed)
-        } else {
-            // A script's save replaces an existing file without asking (AE's
-            // `Project.save(file)`): nobody is there to answer an alert.
-            Some(files::save_picked(doc, dialogs, target.clone(), true))
+    let outcome = match script_save(app, inv) {
+        Some(save) => {
+            let (outcome, text) =
+                files::save_for_script(doc, dialogs, save.path.as_deref(), save.user_waits());
+            let result = match outcome {
+                FileOutcome::Saved => Ok(text),
+                _ => Err(text),
+            };
+            // Nobody waits for it: the user hears why it was not saved.
+            if let Some(Err(error)) = save.tell(result)
+                && outcome == FileOutcome::Failed
+            {
+                dialogs.error(&error);
+            }
+            Some(outcome)
         }
-    } else {
-        files::run(
+        None => files::run(
             doc,
             dialogs,
             inv,
             prefs.as_deref().and_then(files::template_path),
-        )
+        ),
     };
-    if script.is_some() && outcome == Some(FileOutcome::Saving) {
-        // The script goes on once the file is there.
-        let saved = std::iter::from_fn(|| doc.wait_save()).last();
-        outcome = Some(match saved {
-            Some(done) => match done.result {
-                Ok(()) => FileOutcome::Saved,
-                Err(error) => {
-                    dialogs.error(&files::save_error(&done.target, &error));
-                    FileOutcome::Failed
-                }
-            },
-            None => FileOutcome::Failed,
-        });
-    }
-    if let Some((id, requests, _)) = script {
-        requests.finish(
-            id,
-            match &outcome {
-                Some(FileOutcome::Saved) => Ok(serde_json::Value::Null),
-                Some(FileOutcome::Cancelled) => Err("save cancelled".into()),
-                _ => Err("could not save the project".into()),
-            },
-        );
-    }
     if let Some(location) = app.resource::<bae_ui::files::ProjectFile>() {
         location.set(doc.location().map(std::path::Path::to_owned));
     }
@@ -295,6 +269,19 @@ fn file_command(
         project_opened(app, doc, workspace);
     }
     outcome
+}
+
+/// The save a script asked for with `inv`.
+fn script_save(app: &App, inv: &Invocation) -> Option<bae_ui_motion::script_services::ScriptSave> {
+    use bae_ui_motion::script_services::{Desktop, Requests};
+    if inv.id != bae_ui::action::ids::SAVE {
+        return None;
+    }
+    if let Some(id) = inv.params.get("script_window").and_then(|v| v.as_u64()) {
+        return app.resource::<Requests>()?.take_save(id);
+    }
+    inv.params.get("after_script")?;
+    app.resource::<Desktop>()?.take_save()
 }
 
 /// Another project is open now: Home goes away, the project's view and
