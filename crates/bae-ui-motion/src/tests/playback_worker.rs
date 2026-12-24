@@ -1637,6 +1637,7 @@ fn a_loop_longer_than_ram_is_not_all_drawn_again() {
         let frame = p.worker.ram_bytes() / FRAMES as u64;
         p.worker.set_ram_budget(frame * HELD + frame / 2);
         let drawn = [pass(&mut p), pass(&mut p), pass(&mut p)];
+        println!("reverse {reverse}: {again}, then {drawn:?} of {FRAMES} drawn again");
         if p.colors.len() == 1 {
             assert_eq!(again, 0, "reverse {reverse}");
             let missing = FRAMES - HELD as i64;
