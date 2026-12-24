@@ -694,6 +694,13 @@ fn file_of(slot: &ufbx::MaterialMap) -> Option<&ufbx::Texture> {
     }
 }
 
+/// Where a picture is.
+enum Found<'a> {
+    Inside(&'a [u8]),
+    Beside(PathBuf),
+    Nowhere,
+}
+
 /// Reads the pictures the materials use, inside the file or beside it, all at
 /// once on the processor's cores.
 fn pictures_of(
@@ -703,8 +710,8 @@ fn pictures_of(
 ) -> FxHashMap<u32, Option<Texture>> {
     let folder = path.parent().unwrap_or(Path::new("."));
     let model = path.file_stem().unwrap_or_default().to_string_lossy();
-    // By element: the bytes in the file, or where the picture is.
-    let mut found: Vec<(u32, Option<&[u8]>, Option<PathBuf>)> = Vec::new();
+    // By element.
+    let mut found: Vec<(u32, Found<'_>)> = Vec::new();
     for m in &scene.materials {
         let (p, f) = (&m.pbr, &m.fbx);
         let slots = [
@@ -725,10 +732,16 @@ fn pictures_of(
             }
             let own = [Some(&file.content), file.video.as_ref().map(|v| &v.content)];
             let own = own.into_iter().flatten().find(|b| !b.is_empty());
-            let names = names(file);
-            let mut names = names.iter().filter(|n| own.is_none() && !n.is_empty());
-            let beside = names.find_map(|n| super::find_picture(folder, pictures, &model, n));
-            found.push((id, own.map(|b| &**b), beside));
+            let beside = || {
+                let names = names(file);
+                let mut names = names.iter().filter(|n| !n.is_empty());
+                names.find_map(|n| super::find_picture(folder, pictures, &model, n))
+            };
+            let place = match own {
+                Some(bytes) => Found::Inside(bytes),
+                None => beside().map_or(Found::Nowhere, Found::Beside),
+            };
+            found.push((id, place));
         }
     }
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
@@ -737,15 +750,15 @@ fn pictures_of(
         let mut out = Vec::new();
         loop {
             let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let Some((id, own, beside)) = found.get(k) else {
+            let Some((id, place)) = found.get(k) else {
                 return out;
             };
-            let picture = match (own, beside) {
-                (Some(bytes), _) => super::decode_texture(bytes).ok(),
-                (None, Some(path)) => {
+            let picture = match place {
+                Found::Inside(bytes) => super::decode_texture(bytes).ok(),
+                Found::Beside(path) => {
                     (std::fs::read(path).ok()).and_then(|bytes| super::decode_texture(&bytes).ok())
                 }
-                (None, None) => None,
+                Found::Nowhere => None,
             };
             out.push((*id, picture));
         }
