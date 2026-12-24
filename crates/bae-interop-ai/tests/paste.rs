@@ -291,13 +291,14 @@ fn what_is_no_pdf_is_an_error() {
 }
 
 /// Illustrator's own data for the page of `named_groups`, as Illustrator 30 writes them but not
-/// packed: two artboards side by side, a layer with a guide, a group, a clip group and a text.
+/// packed: two artboards side by side (what is said of one comes in any order), a layer with a
+/// guide, a group, a clip group and a text.
 const NATIVE: &str = "%!PS-Adobe-3.0\r%%BeginSetup\r\
     %_100 -100 /RealPointRelToROrigin\r%_ (PositionPoint2) ,\r%_0 0 /RealPointRelToROrigin\r\
     %_ (PositionPoint1) ,\r%_(Page) /UnicodeString (Name) ,\r%_0 /Bool (IsArtboardLocked) ,\r\
     %_; ,\r%_; (ArtboardArray) ,\r\
-    %_400 -200 /RealPointRelToROrigin\r%_ (PositionPoint2) ,\r%_0 0 /RealPointRelToROrigin\r\
-    %_ (PositionPoint1) ,\r%_(Poster) /UnicodeString (Name) ,\r%_0 /Bool (IsArtboardLocked) ,\r\
+    %_0 /Bool (IsArtboardLocked) ,\r%_400 -200 /RealPointRelToROrigin\r%_ (PositionPoint2) ,\r\
+    %_0 0 /RealPointRelToROrigin\r%_ (PositionPoint1) ,\r%_(Poster) /UnicodeString (Name) ,\r\
     %_; ,\r%_900 -200 /RealPointRelToROrigin\r%_ (PositionPoint2) ,\r\
     %_500 0 /RealPointRelToROrigin\r%_ (PositionPoint1) ,\r%_(Badge) /UnicodeString (Name) ,\r\
     %_0 /Bool (IsArtboardLocked) ,\r%_; ,\r%_; (ArtboardArray) ,\r%%EndSetup\r\

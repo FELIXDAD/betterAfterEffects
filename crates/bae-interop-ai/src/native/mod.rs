@@ -1207,10 +1207,12 @@ impl Boards {
             self.corners[1] = self.pair.take();
         } else if let Some(name) = line.strip_suffix(" /UnicodeString (Name) ,") {
             self.name = quoted(name);
-        } else if line == "(IsArtboardLocked) ," || line.ends_with("(IsArtboardLocked) ,") {
+        } else if line == "; ," {
+            // An artboard's own list ends here; what it says comes in any order.
+            let name = self.name.take();
             if let [Some(a), Some(b)] = std::mem::take(&mut self.corners) {
                 self.found.push(Board {
-                    name: self.name.take().unwrap_or_default(),
+                    name: name.unwrap_or_default(),
                     rect: Rect::new(a[0], a[1], b[0], b[1]).abs(),
                 });
             }
