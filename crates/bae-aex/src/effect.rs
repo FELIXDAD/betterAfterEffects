@@ -2210,12 +2210,14 @@ impl AexEffect {
 
     /// Starts the frames to render ahead ([`Self::ahead_times`]) in runners
     /// of their own: the layer before this effect at each time (BAE
-    /// rendered it first) with the parameters there.
+    /// rendered it first) with the parameters there. `output_roi`: what is needed of this
+    /// one.
     fn render_ahead(
         &self,
         ctx: &mut EncodeContext<'_>,
         params: &EffectParams<'_>,
         depth: Depth,
+        output_roi: IRect,
     ) -> Result<(), String> {
         let mut window = params.ahead.to_vec();
         window.push(params.comp_time);
@@ -2281,8 +2283,9 @@ impl AexEffect {
                     {
                         let b = pre.bounds;
                         let all = IRect::new(b.left, b.top, b.right, b.bottom);
-                        let asked = p.asked.map(|a| roi_at_input_scale(a, params.scale, s));
-                        match ahead_output(all, asked, input, self.caps.smart_render) {
+                        let at_input = |r| roi_at_input_scale(r, params.scale, s);
+                        let (asked, now) = (p.asked.map(at_input), at_input(output_roi));
+                        match ahead_output(all, asked, now, self.caps.smart_render) {
                             Some(out) => out,
                             None => continue,
                         }
@@ -2419,6 +2422,8 @@ impl AexEffect {
             .unwrap_or_else(|_| (None, Err("its thread panicked".into())));
         let expected = Frame {
             output: f.frame.output,
+            // (A matte is asked for where the layer it cuts is: that one may move.)
+            asked: f.frame.asked,
             ..*frame
         };
         let why = match &result {
@@ -2540,7 +2545,7 @@ impl AexEffect {
         }
         let depth = self.depth(params);
         let began = Instant::now();
-        if let Err(e) = self.render_ahead(ctx, params, depth) {
+        if let Err(e) = self.render_ahead(ctx, params, depth, output_roi) {
             tracing::debug!("{}: rendering ahead: {e}", self.def.name);
         }
         let ahead_done = Instant::now();
@@ -3266,15 +3271,15 @@ fn roi_at_input_scale(roi: IRect, render_scale: f64, s: f64) -> IRect {
 
 /// What of `all` its effect covers a frame rendered ahead gets, as the frame's own time
 /// asks for it: S_UltraGlow's glow of a layer of 200 by 120 pixels is 25900 by 19500, 3 GB
-/// and a second a frame. A plug-in that draws no `part` of it draws all, and none does
-/// ahead (`None`) when nobody says how much of more than its `input` is needed.
-fn ahead_output(all: IRect, asked: Option<IRect>, input: IRect, part: bool) -> Option<IRect> {
-    let out = match asked {
-        _ if !part => all,
-        Some(asked) => all.intersect(&asked),
-        None if input.contains(&all) => all,
-        None => return None,
-    };
+/// and a second a frame. Where nobody says what will be `asked` for, it is what is needed
+/// `now` and a tenth around it. A plug-in that draws no `part` of it draws all.
+fn ahead_output(all: IRect, asked: Option<IRect>, now: IRect, part: bool) -> Option<IRect> {
+    if !part {
+        return Some(all);
+    }
+    let [w, h] = [now.width(), now.height()].map(|n| n as i32 / 10);
+    let around = IRect::new(now.x0 - w, now.y0 - h, now.x1 + w, now.y1 + h);
+    let out = all.intersect(&asked.unwrap_or(around));
     (!out.is_empty()).then_some(out)
 }
 
@@ -3707,16 +3712,17 @@ mod tests {
     /// part.
     #[test]
     fn a_frame_ahead_gets_no_more_than_it_is_asked_for() {
-        let input = IRect::new(0, 0, 200, 120);
         let glow = IRect::new(-12850, -9700, 13050, 9800);
         let comp = IRect::new(-20, -12, 220, 132);
-        assert_eq!(ahead_output(glow, Some(comp), input, true), Some(comp));
-        assert_eq!(ahead_output(glow, Some(comp), input, false), Some(glow));
-        assert_eq!(ahead_output(input, Some(comp), input, true), Some(input));
-        assert_eq!(ahead_output(glow, None, input, true), None);
-        assert_eq!(ahead_output(input, None, input, true), Some(input));
+        let now = IRect::new(0, 0, 200, 120);
+        assert_eq!(ahead_output(glow, Some(comp), now, true), Some(comp));
+        assert_eq!(ahead_output(now, Some(comp), now, true), Some(now));
+        // Nobody says.
+        assert_eq!(ahead_output(glow, None, now, true), Some(comp));
+        // It draws all or nothing.
+        assert_eq!(ahead_output(glow, Some(comp), now, false), Some(glow));
         let away = IRect::new(500, 0, 700, 120);
-        assert_eq!(ahead_output(input, Some(away), input, true), None);
+        assert_eq!(ahead_output(now, Some(away), now, true), None);
     }
 
     /// More runners only as long as 3 GB stay free, and all together hold no
