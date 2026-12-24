@@ -380,7 +380,7 @@ pub(crate) fn param_label(match_name: &str, param: &EffectParamDef) -> String {
 
 /// Localized label of parameter `id` of the effect at `effect` (the
 /// timeline's property names); `None` when the effect is unknown.
-pub(crate) fn param_label_of(match_name: &str, id: u32) -> Option<String> {
+pub fn param_label_of(match_name: &str, id: u32) -> Option<String> {
     let def = global()?.def(match_name)?;
     let param = def.param(id)?;
     Some(param_label(match_name, param))

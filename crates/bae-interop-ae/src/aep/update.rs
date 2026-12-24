@@ -173,6 +173,10 @@ fn controllers_as_theirs(out: &mut [u8], files: Files<'_>) {
 /// Shapes drawn in BAE 0.2.0 are without a switch AE draws none without.
 /// The paragraphs of a text are one in it ([`crate::aep_text::with_paragraphs`]).
 /// The footage has a solid's colors until 0.2.1 ([`footage_colors::mended`]).
+/// Until 0.2.2 the sliders of AE's obsolete effects are of a kind AE does not
+/// have them in, for which it resets the effect
+/// ([`super::write::with_aes_kind`]), and an effect's data can be empty: AE
+/// ends at Colorama's.
 /// `None` when there is nothing to mend, as in every file of AE's.
 pub fn mended(file: &[u8]) -> Option<Vec<u8>> {
     let chunks = body(file).ok()?;
@@ -230,6 +234,8 @@ fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize, defines:
     let (mut at, mut mended, mut name) = (0, false, &[][..]);
     // The text last written to `out`: AE knows it by the numbers after it.
     let mut text = 0..0;
+    // Where the last name (`tdmn`) is in `out`.
+    let mut named = 0;
     while depth < 64
         && let Some(len) = Fields(raw).u32(at + 4)
         && let start = at + 8
@@ -248,6 +254,12 @@ fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize, defines:
             let size = (whole.len() + 4) as u32;
             out[from + 4..from + 8].copy_from_slice(&size.to_be_bytes());
             mended = true;
+        } else if id == b"LIST" && data.strip_prefix(b"aRbs").is_some_and(has_no_data) {
+            // Without its value AE has a new effect's.
+            out.truncate(named);
+            mended = true;
+            at = end;
+            continue;
         } else if id == b"LIST" && data.get(..4).is_some_and(|kind| kind != b"btdk") {
             let (kind, inside) = data.split_at(4);
             out.extend_from_slice(kind);
@@ -287,7 +299,14 @@ fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize, defines:
         } else {
             out.extend_from_slice(data);
             if id == b"tdmn" {
-                name = data;
+                (name, named) = (data, from);
+            }
+            if id == b"pard"
+                && let Some(own) =
+                    super::write::with_aes_kind(&Fields(name).cstr(0, name.len()), data)
+            {
+                out[from + 8..].copy_from_slice(&own);
+                mended = true;
             }
             if id == b"ldta" && super::write::always_continuous(data) && data[39] & 0x80 == 0 {
                 out[from + 8 + 39] |= 0x80;
@@ -361,6 +380,13 @@ fn with_its_data(name: &[u8], sspc: &[u8]) -> Option<Vec<u8>> {
     let (before, rest) = sspc.split_at_checked(after?)?;
     let len = (state.len() as u32).to_be_bytes();
     Some([before, b"sdat", &len, &state, rest].concat())
+}
+
+/// Whether the one value of an effect's data (`aRbs`) has nothing in it.
+fn has_no_data(list: &[u8]) -> bool {
+    let chunks = parse_chunks(list, 0).unwrap_or_default();
+    let mut values = chunks.iter().filter(|c| c.is(b"aRbp"));
+    values.next().is_some_and(|c| c.data.is_empty()) && values.next().is_none()
 }
 
 /// The names (`tdmn`) of an effect's parameters that are sliders, by its
