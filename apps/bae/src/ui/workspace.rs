@@ -222,6 +222,10 @@ pub fn plugin_notice_template(kind: bae_plugin::NoticeKind) -> &'static str {
         K::Disabled => {
             "Plugin {plugin} stopped working and was disabled for this session: {detail}"
         }
+        K::TooMuchMemory => {
+            "{plugin} took {detail} of memory and was stopped before the computer ran out: try \
+             smaller settings."
+        }
     }
 }
 

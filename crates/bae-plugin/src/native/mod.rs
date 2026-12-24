@@ -123,6 +123,9 @@ pub enum NoticeKind {
     Crashed,
     /// The plugin was disabled for this session.
     Disabled,
+    /// The plugin process took more memory than there is room for and was stopped; the
+    /// detail says how much.
+    TooMuchMemory,
 }
 
 /// A message about a plugin for the user.
@@ -144,6 +147,7 @@ impl Notice {
             NoticeKind::RenderFailed => "failed to render a frame",
             NoticeKind::Crashed => "crashed and will be restarted",
             NoticeKind::Disabled => "stopped working and was disabled for this session",
+            NoticeKind::TooMuchMemory => "took too much memory and was stopped",
         };
         format!("Plugin {} {what}: {}", self.plugin, self.detail)
     }
