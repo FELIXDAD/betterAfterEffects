@@ -237,6 +237,8 @@ pub(crate) struct Gui {
     pub doc: Document,
     pub dialogs: Script,
     pending: Vec<Invocation>,
+    /// What modules sent through [`bae_ui::Actions`], as the shell's event loop gets it.
+    sent: Arc<std::sync::Mutex<Vec<Invocation>>>,
     gate: CommitGate,
     passes: u64,
     status: StatusInfo,
@@ -285,6 +287,11 @@ impl Gui {
                 desktop.use_file_picker(picker);
             }
         }
+        let sent = Arc::<std::sync::Mutex<Vec<Invocation>>>::default();
+        let queue = sent.clone();
+        app.insert_resource(bae_ui::Actions::new(move |inv| {
+            queue.lock().unwrap().push(inv);
+        }));
         let mut workspace = Workspace::new(&mut app, WorkbenchState::default());
         workspace.set_extra_commands(doc.command_titles());
         Gui {
@@ -296,6 +303,7 @@ impl Gui {
             doc,
             dialogs: Script::default(),
             pending: Vec::new(),
+            sent,
             gate: CommitGate::default(),
             passes: 0,
             status: StatusInfo::default(),
@@ -348,6 +356,18 @@ impl Gui {
             .workspace
             .ui(ui, &self.status, &self.doc, self.app.resources());
         self.pending.extend(invocations);
+        for inv in std::mem::take(&mut *self.sent.lock().unwrap()) {
+            // (Said at once: `dispatched` holds what the user's input ran.)
+            match inv.params["text"]
+                .as_str()
+                .filter(|_| inv.id == ids::NOTICE)
+            {
+                Some(text) => {
+                    self.status.say(text.to_owned());
+                }
+                None => self.pending.push(inv),
+            }
+        }
         let queue = self.app.resource::<bae_ui_motion::SharedRenderQueue>();
         if let Some(result) = self.autosave.tick(
             std::time::Instant::now(),

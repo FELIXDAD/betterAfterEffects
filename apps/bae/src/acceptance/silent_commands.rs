@@ -133,6 +133,8 @@ fn survey(state: &str, prepare: fn(&mut Ui)) {
         h.state_mut()
             .workspace
             .focus_panel(panel.as_deref().unwrap_or("timeline"));
+        // (What the last one said would hide that this one says it, too.)
+        h.state_mut().status.say(String::new());
         settle(&mut h);
         let before = look(&h);
         settle(&mut h);
