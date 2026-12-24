@@ -35,6 +35,8 @@ use super::*;
 
 /// A step that takes this long hangs.
 const HANGS: Duration = Duration::from_secs(60);
+/// A frame that is in no cache by then is not going to be.
+const UNKEPT: Duration = Duration::from_secs(15);
 /// Pictures may be this far apart (of 255): both sides round.
 const NEAR: u8 = 3;
 
@@ -708,15 +710,14 @@ impl Maker {
     /// What the viewer shows of `comp` at `seconds`, once it stays: premultiplied.
     fn shown(&mut self, comp: &PrimPath, seconds: f64) -> Option<(u32, u32, Vec<u8>)> {
         let info = bae_motion::query::comp_info(self.h.state().stage(), comp)?;
+        let rate = info.frame_rate;
+        let time = rate.frame_to_time(rate.time_to_frame(Time::from_seconds(seconds + 1e-4)));
         {
             let session = self.h.state().session();
             let mut session = session.lock();
             session.open_comp(comp);
             session.fixed_resolution = true;
-            let frame = info
-                .frame_rate
-                .time_to_frame(Time::from_seconds(seconds + 1e-4));
-            session.set_time(&info, info.frame_rate.frame_to_time(frame));
+            session.set_time(&info, time);
         }
         let began = Instant::now();
         let mut last: Option<Vec<u8>> = None;
@@ -732,7 +733,10 @@ impl Maker {
             if [w, h] != [info.width, info.height] {
                 continue;
             }
-            same = if last.as_ref() == Some(&pixels) {
+            // (The frame of before stays until this one is there: a slow plug-in takes
+            // seconds. Of one that is not kept nothing says so.)
+            let drawn = began.elapsed() > UNKEPT || self.is_drawn(comp, time);
+            same = if drawn && last.as_ref() == Some(&pixels) {
                 same + 1
             } else {
                 0
@@ -743,6 +747,15 @@ impl Maker {
             }
         }
         panic!("the viewer shows no picture that stays of {comp} at {seconds} s");
+    }
+
+    /// Whether the frame of `comp` at `time` is in the preview's cache.
+    fn is_drawn(&self, comp: &PrimPath, time: Time) -> bool {
+        let revision = self.h.state().stage().revision();
+        let session = self.h.state().session();
+        let session = session.lock();
+        let kept = session.cached_frames(comp, revision);
+        kept.iter().any(|span| span.contains(time))
     }
 
     /// The preview is played for a while, and stopped.
