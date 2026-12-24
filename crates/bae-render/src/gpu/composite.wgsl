@@ -32,7 +32,8 @@ struct Draw {
     rect: vec4<f32>,
     // Drawn quad in input texels (the rectangle grown by the anti-aliasing margin).
     quad: vec4<f32>,
-    // Solid colour, straight RGBA.
+    // Solid colour, straight RGBA. Of a picture as it is kept: the pixel of it its
+    // first texel is (x, y).
     color: vec4<f32>,
     // 1 / texture width, 1 / texture height, perpendicular AA scale along input x, y.
     src: vec4<f32>,
@@ -140,6 +141,51 @@ const FLAG_LIT_SAMPLES: u32 = 2048u;
 const FLAG_OCCLUDE: u32 = 16384u;
 const FLAG_BICUBIC: u32 = 32768u;
 const FLAG_AREA: u32 = 65536u;
+const FLAG_HARD_MASK: u32 = 131072u;
+
+// The layer's image is a picture as it is kept (`GpuImage::kept`).
+override KEPT: bool = false;
+
+struct Kept {
+    // The pixel of the picture its first texel is: what is missing is transparent.
+    at: vec2<i32>,
+    // Its colour is not multiplied with alpha yet, as it has to be before texels
+    // are mixed.
+    straight: bool,
+}
+
+// As it was in a texture of half floats: Metal and Direct3D cut off what those
+// have no room for. (`quantizeToF16` may round it.)
+fn half_float(v: vec4<f32>) -> vec4<f32> {
+    return bitcast<vec4<f32>>(bitcast<vec4<u32>>(v) & vec4<u32>(0xffffe000u));
+}
+
+// The texture units of Apple's GPUs mix half floats to a half float, the nearest.
+override MIXES_TO_HALF: bool = false;
+
+fn mixed(v: vec4<f32>) -> vec4<f32> {
+    if !MIXES_TO_HALF { return v; }
+    return half_float(bitcast<vec4<f32>>(bitcast<vec4<u32>>(v) + 0x1000u));
+}
+
+fn texel(p: vec2<i32>, kept: Kept) -> vec4<f32> {
+    if !KEPT { return textureLoad(t_src, p, 0); }
+    let q = p - kept.at;
+    if any(q < vec2<i32>(0)) || any(q >= vec2<i32>(textureDimensions(t_src))) {
+        return vec4<f32>(0.0);
+    }
+    let c = textureLoad(t_src, q, 0);
+    return half_float(select(c, vec4<f32>(c.rgb * c.a, c.a), kept.straight));
+}
+
+// Whether nothing of a picture as it is kept is near `u`: `widths` source texels
+// per target pixel.
+fn nothing_near(u: vec2<f32>, widths: vec2<f32>, kept: Kept) -> bool {
+    let far = 0.5 * max(widths, vec2<f32>(1.0)) + 2.0;
+    let at = vec2<f32>(kept.at);
+    return KEPT && (any(u < at - far)
+        || any(u > at + vec2<f32>(textureDimensions(t_src)) + far));
+}
 
 // AE's bicubic layer sampling: Keys' cubic convolution with a = -0.75
 // (matched to AE 26.2.1 renders of a magnified step).
@@ -157,7 +203,7 @@ fn keys_weight(x: f32) -> f32 {
 
 // The 4x4 texels around `u` (texel units of the bound source page), clamped
 // to the content `rect` (x0, y0, x1, y1).
-fn bicubic(u: vec2<f32>, rect: vec4<f32>) -> vec4<f32> {
+fn bicubic(u: vec2<f32>, rect: vec4<f32>, kept: Kept) -> vec4<f32> {
     let c = u - 0.5;
     let i0 = floor(c);
     let f = c - i0;
@@ -169,7 +215,7 @@ fn bicubic(u: vec2<f32>, rect: vec4<f32>) -> vec4<f32> {
         for (var i = -1; i <= 2; i++) {
             let wx = keys_weight(f.x - f32(i));
             let p = clamp(vec2<i32>(i0) + vec2<i32>(i, j), lo, hi);
-            acc += wx * wy * textureLoad(t_src, p, 0);
+            acc += wx * wy * texel(p, kept);
         }
     }
     return acc;
@@ -599,12 +645,13 @@ override LOAD_EDGE_TEXELS: bool = false;
 // a texel within `end`, where its content ends. With `LOAD_EDGE_TEXELS` a
 // lookup that reached the texel beyond, if with weight 0, loads its texels,
 // weighted in the 1/256 steps of the filter.
-fn src_linear(q: vec2<f32>, end: vec2<f32>, inv_size: vec2<f32>) -> vec4<f32> {
+fn src_linear(q: vec2<f32>, end: vec2<f32>, inv_size: vec2<f32>, kept: Kept) -> vec4<f32> {
     let last = ceil(end) - 1.0;
     // (The coordinates of 16384 texels are good to 1/200.)
-    if !LOAD_EDGE_TEXELS || all(q < last + (0.5 - 1.0 / 64.0)) {
+    if !KEPT && (!LOAD_EDGE_TEXELS || all(q < last + (0.5 - 1.0 / 64.0))) {
         return textureSampleLevel(t_src, s_linear, q * inv_size, 0.0);
     }
+    if KEPT { return kept_linear(q, inv_size, kept); }
     let first = floor(q - 0.5);
     let f = round((q - 0.5 - first) * 256.0) / 256.0;
     let a = vec2<i32>(first);
@@ -616,6 +663,32 @@ fn src_linear(q: vec2<f32>, end: vec2<f32>, inv_size: vec2<f32>) -> vec4<f32> {
     );
 }
 
+// The same of a picture as it is kept: the texels are not what is mixed.
+fn kept_linear(q: vec2<f32>, inv_size: vec2<f32>, kept: Kept) -> vec4<f32> {
+    // Rounded as the texture units round it.
+    let at = (q * inv_size) * round(1.0 / inv_size) - 0.5;
+    let first = floor(at);
+    let f = round((at - first) * 256.0) / 256.0;
+    let corner = first - vec2<f32>(kept.at) + 1.0;
+    let size = vec2<f32>(textureDimensions(t_src));
+    // (Beyond its ends are transparent texels, or those that weigh nothing.)
+    if all(f == vec2<f32>(0.0)) {
+        // Drawn as large as it is, on whole pixels: most of them.
+        let c = textureSampleLevel(t_src, s_linear, (corner - 0.5) / size, 0.0);
+        return half_float(select(c, vec4<f32>(c.rgb * c.a, c.a), kept.straight));
+    }
+    let uv = corner / size;
+    let a = textureGather(3, t_src, s_linear, uv);
+    let m = select(vec4<f32>(1.0), a, kept.straight);
+    let w = vec4<f32>(1.0 - f.x, f.x, f.x, 1.0 - f.x) * vec4<f32>(f.y, f.y, 1.0 - f.y, 1.0 - f.y);
+    return mixed(vec4<f32>(
+        dot(half_float(textureGather(0, t_src, s_linear, uv) * m), w),
+        dot(half_float(textureGather(1, t_src, s_linear, uv) * m), w),
+        dot(half_float(textureGather(2, t_src, s_linear, uv) * m), w),
+        dot(half_float(a), w),
+    ));
+}
+
 // AE's Best-quality minification (measured in AE 26.2.1 at 10 to 80 %,
 // rotated, anisotropic, off the pixel grid): every source texel under a box
 // `widths` texels wide along the source axes, centred on the pixel, weighted
@@ -625,7 +698,8 @@ fn src_linear(q: vec2<f32>, end: vec2<f32>, inv_size: vec2<f32>) -> vec4<f32> {
 // neighbouring texels are read with one bilinear lookup at the point that
 // weights them as the box does: 3 × 3 lookups at 25 %. A `straight` source's
 // colour is the average over the part inside (it is premultiplied after).
-fn area_sample(u: vec2<f32>, widths: vec2<f32>, rect: vec4<f32>, inv_size: vec2<f32>, straight: bool, reduced: bool) -> vec4<f32> {
+fn area_sample(u: vec2<f32>, widths: vec2<f32>, rect: vec4<f32>, inv_size: vec2<f32>, kept: Kept, reduced: bool) -> vec4<f32> {
+    let straight = kept.straight && !KEPT;
     let w = max(widths, vec2<f32>(1.0));
     let a = max(u - 0.5 * w, rect.xy);
     let b = min(u + 0.5 * w, rect.zw);
@@ -649,7 +723,7 @@ fn area_sample(u: vec2<f32>, widths: vec2<f32>, rect: vec4<f32>, inv_size: vec2<
             let wx0 = min(b.x, x + 1.0) - max(a.x, x);
             let wx1 = select(0.0, min(b.x, x + 2.0) - (x + 1.0), gx + 1 < count.x);
             let px = x + 0.5 + wx1 / (wx0 + wx1);
-            acc += src_linear(vec2<f32>(px, py), rect.zw, inv_size) * ((wx0 + wx1) * (wy0 + wy1));
+            acc += src_linear(vec2<f32>(px, py), rect.zw, inv_size, kept) * ((wx0 + wx1) * (wy0 + wy1));
         }
     }
     return area_value(acc, w, a, b, straight);
@@ -710,13 +784,28 @@ fn layer_px(d: Draw, di: u32, p: vec2<f32>, ix: vec4<f32>, iy: vec4<f32>, iw: ve
     let dr = (d.rect.zw - u) * kxy / footprint;
     let cov2 = clamp(min(dl, vec2<f32>(0.5)) + min(dr, vec2<f32>(0.5)), vec2<f32>(0.0), vec2<f32>(1.0));
     var k = whole(cov2.x * cov2.y);
+    // Draft quality has no soft edges, wireframes neither (AE 26.2.1).
+    if (flags & (FLAG_DRAFT | FLAG_WIREFRAME)) != 0u { k = step(0.5, k); }
     if k <= 0.0 { return out; }
 
     var src: vec4<f32>;
     var light: vec3<f32>;
     if (flags & FLAG_WIREFRAME) != 0u {
-        let edge = min((u - d.rect.xy) * kxy, (d.rect.zw - u) * kxy);
-        k *= clamp(1.5 - min(edge.x, edge.y), 0.0, 1.0);
+        // A white line one pixel wide around the layer, and in 2D its diagonals:
+        // one pixel of each column, or each row of a steep one.
+        let step_u = max(abs(du_dx), abs(du_dy));
+        let edge = min(u - d.rect.xy, d.rect.zw - u) / step_u;
+        var on = min(edge.x, edge.y) < 1.0;
+        if !projective {
+            let size = d.rect.zw - d.rect.xy;
+            let at = (u - d.rect.xy) / size;
+            let gx = du_dx / size;
+            let gy = du_dy / size;
+            let down = max(abs(gx.x - gx.y), abs(gy.x - gy.y));
+            let up = max(abs(gx.x + gx.y), abs(gy.x + gy.y));
+            on = on || abs(at.x - at.y) < 0.5 * down || abs(at.x + at.y - 1.0) < 0.5 * up;
+        }
+        k = select(0.0, k, on);
         src = vec4<f32>(1.0);
         light = src.rgb;
     } else if (flags & FLAG_TEXTURE) != 0u {
@@ -730,20 +819,22 @@ fn layer_px(d: Draw, di: u32, p: vec2<f32>, ix: vec4<f32>, iy: vec4<f32>, iw: ve
         // Source texels per target pixel along each source axis.
         let widths = 1.0 / kxy;
         let minified = any(widths > vec2<f32>(1.0));
+        let kept = Kept(vec2<i32>(d.color.xy), (flags & FLAG_STRAIGHT) != 0u);
+        if nothing_near(u, widths, kept) { return out; }
         if (flags & FLAG_DRAFT) != 0u {
-            src = textureLoad(t_src, vec2<i32>(floor(clamp(u, lo, hi))), 0);
+            src = texel(vec2<i32>(floor(clamp(u, lo, hi))), kept);
         } else if !minified && (flags & FLAG_BICUBIC) != 0u {
-            src = max(bicubic(clamp(u, lo, hi), d.rect), vec4<f32>(0.0));
+            src = max(bicubic(clamp(u, lo, hi), d.rect, kept), vec4<f32>(0.0));
         } else if !minified {
-            src = src_linear(clamp(u, lo, hi), d.rect.zw, d.src.xy);
+            src = src_linear(clamp(u, lo, hi), d.rect.zw, d.src.xy, kept);
         } else {
-            src = area_sample(u, widths, d.rect, d.src.xy, (flags & FLAG_STRAIGHT) != 0u, (flags & FLAG_AREA) != 0u);
+            src = area_sample(u, widths, d.rect, d.src.xy, kept, (flags & FLAG_AREA) != 0u);
             // The box already weighs the layer's edge.
             k = 1.0;
         }
         src.a = whole(src.a);
         light = src.rgb;
-        if (flags & FLAG_STRAIGHT) != 0u {
+        if (flags & FLAG_STRAIGHT) != 0u && !KEPT {
             src = vec4<f32>(src.rgb * src.a, src.a);
         }
         if (flags & FLAG_OPAQUE) != 0u {
@@ -779,6 +870,8 @@ fn layer_px(d: Draw, di: u32, p: vec2<f32>, ix: vec4<f32>, iy: vec4<f32>, iw: ve
         } else {
             mv = mask_sample(m, d.mask_clip);
         }
+        // (AE 26.2.1: all of a pixel the mask reaches into.)
+        if (flags & FLAG_HARD_MASK) != 0u { mv = step(0.03, mv); }
         k = k * clamp(d.mask_val.x + d.mask_val.y * mv, 0.0, 1.0);
     }
     // Pieces of 3D layers cut at intersections (AE-CMP-405): the piece drawn

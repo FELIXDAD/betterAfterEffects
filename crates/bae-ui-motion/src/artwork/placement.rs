@@ -90,6 +90,12 @@ pub const COMPS: &str = "Vector Bridge/合成";
 const NESTED_COMPS: &str = "Vector Bridge/预合成";
 const PICTURES: &str = "Vector Bridge/图片素材";
 
+/// Which layer is a layer's matte.
+const MATTE: &str = "track_matte_layer";
+
+/// What shapes made of a text do not have from it, beside that.
+const KEPT: [&str; 3] = ["blend_mode", "track_matte", "enabled"];
+
 /// About how many prims one command makes: a millisecond or two.
 const PART: usize = 100;
 
@@ -106,8 +112,11 @@ struct Sheet {
     parts: VecDeque<(usize, Vec<String>, Json)>,
     /// The layers that are pasted without all that is in them, hidden.
     hidden: Vec<usize>,
-    /// The texts that become shapes, once they are there.
-    texts: Vec<usize>,
+    /// The texts that become shapes, once they are there, each with what the shapes do not take
+    /// over from it.
+    texts: Vec<(usize, Vec<(String, Json)>)>,
+    /// Layers and the ones that are their mattes, where one of the two is such a text.
+    mattes: Vec<(usize, usize)>,
     /// The layers that show another sheet, made before this one.
     shows: BTreeMap<usize, usize>,
     paths: BTreeMap<usize, PrimPath>,
@@ -238,15 +247,32 @@ impl Placement {
             let show: Vec<_> = hidden.iter().filter_map(|i| sheet.paths.get(i)).collect();
             let show = json!({ "show": show });
             self.run("layer.add_artwork", show, run)?;
-        } else if let Some(text) = sheet.texts.pop() {
+        } else if let Some((text, kept)) = sheet.texts.pop() {
             let layers = json!({ "layers": [sheet.paths.get(&text)] });
             let made = self.run("text.create_shapes", layers.clone(), run)?;
+            let shapes = read_paths(&made["layers"])?;
+            for path in &shapes {
+                for (attr, value) in &kept {
+                    let set = json!({"path": path, "attr": attr, "value": value});
+                    self.run("attr.set", set, run)?;
+                }
+            }
             // (A text of spaces alone has none, and goes, too.)
             self.run("layer.delete", layers, run)?;
-            let paths = read_paths(&made["layers"])?.into_iter().map(|p| (text, p));
             let sheet = &mut self.sheets[self.at];
             sheet.paths.remove(&text);
-            sheet.paths.extend(paths);
+            sheet.paths.extend(shapes.into_iter().map(|p| (text, p)));
+            let of = |(layer, matte): &(usize, usize)| {
+                let here = *layer == text || *matte == text;
+                let paths = sheet.paths.get(layer).zip(sheet.paths.get(matte));
+                paths.filter(|_| here).map(|(l, m)| (l.clone(), m.clone()))
+            };
+            let mattes: Vec<_> = sheet.mattes.iter().filter_map(of).collect();
+            for (layer, matte) in mattes {
+                let matte = json!(Value::PrimRef(matte));
+                let set = json!({"path": layer, "attr": MATTE, "value": matte});
+                self.run("attr.set", set, run)?;
+            }
         }
         while self.sheets.get(self.at).is_some_and(Sheet::is_done) {
             self.at += 1;
@@ -370,8 +396,28 @@ fn sheet(
     }
     let is_text = |l: &CopiedLayer| l.tree.spec.attrs.contains_key("text:source");
     if job.placing.outlines {
+        let kept = |l: &CopiedLayer| {
+            let attrs = KEPT.iter().filter_map(|attr| {
+                let value = l.tree.spec.attrs.get(attr)?.value.as_ref()?;
+                Some(((*attr).to_owned(), json!(value)))
+            });
+            attrs.collect()
+        };
         let texts = layers.iter().enumerate().filter(|(_, l)| is_text(l));
-        sheet.texts = texts.map(|(i, _)| i).collect();
+        sheet.texts = texts.map(|(i, l)| (i, kept(l))).collect();
+        let mattes = layers.iter().enumerate().filter_map(|(i, l)| {
+            let matte = l
+                .tree
+                .spec
+                .attrs
+                .get(MATTE)?
+                .value
+                .as_ref()?
+                .as_prim_ref()?;
+            let matte = layers.iter().position(|l| l.path == *matte)?;
+            (is_text(l) || is_text(&layers[matte])).then_some((i, matte))
+        });
+        sheet.mattes = mattes.collect();
     }
     for (i, layer) in layers.iter_mut().enumerate() {
         let rest = bae_motion::split_tree(&mut layer.tree, PART);
@@ -391,10 +437,13 @@ fn sheet(
     let mut end = layers.len();
     while end > 0 {
         let mut start = end;
-        let mut prims = 0;
-        while start > 0 && (prims == 0 || prims < PART) {
+        let (mut prims, mut alone) = (0, true);
+        while start > 0 && (prims == 0 || prims < PART || !alone) {
             start -= 1;
             prims += size(&layers[start].tree);
+            // Only among layers pasted together does one find its matte, which is right above it.
+            let attrs = &layers[start].tree.spec.attrs;
+            alone = !attrs.contains_key(MATTE);
         }
         let here = pictures.iter().filter(|(l, _)| (start..end).contains(l));
         let shown: Vec<_> = (here.clone().enumerate())

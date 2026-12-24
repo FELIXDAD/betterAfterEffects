@@ -67,11 +67,13 @@ fn items() -> impl Iterator<Item = Item> {
         style: "",
     })
     .into_iter()
-    .chain(styles::GROUPS.iter().map(|g| Item {
-        title: g.name,
-        operation: "add",
-        style: g.token,
-    }))
+    .chain(
+        (styles::GROUPS.iter().filter(|g| !g.from_photoshop())).map(|g| Item {
+            title: g.name,
+            operation: "add",
+            style: g.token,
+        }),
+    )
 }
 
 pub(super) fn menu(levels: &[MenuPos]) -> Vec<(String, MenuItemSpec)> {

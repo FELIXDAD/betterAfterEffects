@@ -165,10 +165,11 @@ fn stretched_footage_switches_boundaries_and_png_export() {
     assert_eq!(bae_render::png_out::read_rgba8(&path).unwrap().2, mixed);
 }
 
-/// Frame blending through a pre-comp, as measured in AE 26.2: the footage in
-/// it blends when the comp above enables frame blending or the pre-comp
-/// layer's switch is on (also with that comp's switch off); the nested comp's
-/// own switch does not count, and the footage needs its own switch. The
+/// Frame blending through a pre-comp, as measured in AE 26.2.1 with comps of
+/// its own for each case: the footage in it blends by its own comp's switch and
+/// its own; the comp above and the pre-comp layer do not count. (Measured in one
+/// comp that was switched back and forth it looked otherwise: AE writes the
+/// outer comp's switch to the inner one, `comp.set_switch`.) The
 /// footage is a box that jumps from left to right between its two frames,
 /// stretched to 200%, so frame 1 is half way.
 #[test]
@@ -247,9 +248,9 @@ fn precomp_switches_blend_the_footage_inside() {
         // inner comp, footage, main comp, pre-comp layer
         ([true, true, true, true], true),
         ([true, true, true, false], true),
-        ([true, true, false, false], false),
+        ([true, true, false, false], true),
         ([true, true, false, true], true),
-        ([false, true, true, true], true),
+        ([false, true, true, true], false),
         ([true, false, true, true], false),
         ([false, false, true, true], false),
     ] {

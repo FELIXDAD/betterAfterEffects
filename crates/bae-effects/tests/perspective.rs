@@ -291,6 +291,62 @@ fn basic_3d_back_face_mirrors_the_layer_without_losing_alpha() {
     }
 }
 
+/// Where the corners of a box are after swivel 50° and tilt 30° in AE 26.2.1.
+#[test]
+fn basic_3d_turns_a_layer_as_ae_does() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(640, 360);
+    let input = Pixels::new(rect, |x, y| {
+        let there = (220..420).contains(&x) && (120..240).contains(&y);
+        [0., 0., 0., f32::from(u8::from(there))]
+    });
+    let params = vec![(1, Value::Float(50.)), (2, Value::Float(30.))];
+    let fx = builtin("ADBE Basic 3D");
+    let turned = run(&gpu, F32, fx, params, &input, rect, 1.);
+    let corners = [[240., 132.], [368., 119.], [415., 236.], [283., 223.]];
+    let middle = [320., 180.];
+    for [x, y] in corners {
+        let at = |by: f32| {
+            let [dx, dy] = [x - middle[0], y - middle[1]];
+            let long = f32::hypot(dx, dy);
+            let [x, y] = [x + dx / long * by, y + dy / long * by];
+            turned.get(x.round() as i32, y.round() as i32)[3]
+        };
+        assert!(at(-4.) > 0.9, "inside {x} {y}: {}", at(-4.));
+        assert!(at(4.) < 0.1, "outside {x} {y}: {}", at(4.));
+    }
+    // Past the layer's own edges too: a layer of 320×180 with swivel 50° goes from 34 to
+    // 325 in the middle of 360 rows.
+    let layer = IRect::new(160, 90, 480, 270);
+    let effect = instance("ADBE Basic 3D", vec![(1, Value::Float(50.))]);
+    let params = bae_render::EffectParams {
+        layer_bounds: layer,
+        ..bae_render::EffectParams::new(&effect)
+    };
+    let drawn = fx.effect().output_bounds(&params, layer);
+    for (is, want) in [
+        (drawn.x0, 246),
+        (drawn.y0, 34),
+        (drawn.x1, 486),
+        (drawn.y1, 325),
+    ] {
+        assert!((is - want).abs() <= 2, "{drawn:?}");
+    }
+    // Nothing shows at the horizon of a layer that goes behind the eye.
+    let steep = vec![(1, Value::Float(-70.)), (2, Value::Float(60.))];
+    let all = Pixels::new(rect, |_, _| [0., 0., 0., 1.]);
+    let steep = run(&gpu, F32, fx, steep, &all, rect, 1.);
+    let beyond = (510..640).flat_map(|x| (0..360).map(move |y| (x, y)));
+    assert!(beyond.into_iter().all(|(x, y)| steep.get(x, y)[3] == 0.0));
+    // Three times as far away it is a third as large, in the middle.
+    let small = vec![(3, Value::Float(200.))];
+    let small = run(&gpu, F32, fx, small, &all, rect, 1.);
+    let row = (0..640).filter(|x| small.get(*x, 180)[3] > 0.5).count();
+    let column = (0..360).filter(|y| small.get(320, *y)[3] > 0.5).count();
+    assert!((212..=214).contains(&row), "{row}");
+    assert!((119..=121).contains(&column), "{column}");
+}
+
 #[test]
 fn camera_points_render_the_selected_observations_into_the_image() {
     let Some(gpu) = context() else {

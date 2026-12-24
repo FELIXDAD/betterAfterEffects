@@ -771,7 +771,7 @@ fn effect(
 }
 
 /// A style group (`dropShadow/enabled`) as BAE's style and its values; `None`
-/// for one BAE does not have (Pattern Overlay) or with keys or expressions.
+/// for one BAE does not have or with keys or expressions.
 fn style(
     group: &str,
     part: &Chunk<'_>,

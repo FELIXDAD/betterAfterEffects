@@ -102,6 +102,16 @@ impl Clipboard {
         }
     }
 
+    /// Another project is open: Paste goes on reading what other programs copy. The last
+    /// copy is one of BAE's only if there is still one (`copied_here`).
+    pub(crate) fn for_another_project(self, copied_here: bool) -> Self {
+        Self {
+            source: self.source,
+            own: self.own.filter(|_| copied_here),
+            ..Self::default()
+        }
+    }
+
     /// Something was copied in BAE: Paste pastes that until another program copies.
     pub(crate) fn copied_here(&mut self) {
         self.own = self.source.as_ref().and_then(|s| s.sequence());
@@ -189,6 +199,17 @@ impl Progress {
 /// Why nothing was pasted after [`Job::cancel`].
 pub const CANCELLED: &str = "cancelled";
 
+/// `copied` with the variable fonts of its texts named by their places on their axes.
+fn on_axes(mut copied: Copied) -> Copied {
+    copied.place_on_axes(&mut |font, values| {
+        let system = bae_text::system_fonts();
+        let mut system = system.lock();
+        let system = system.get_or_insert_with(FontSystem::new);
+        system.name_on_axes(font, values)
+    });
+    copied
+}
+
 impl Job {
     pub fn new(placing: Placing) -> Arc<Self> {
         Arc::new(Job {
@@ -270,7 +291,7 @@ impl Job {
         let alone = native.as_deref().map(read_native);
         self.step("read");
         match alone {
-            Some(Ok(copied)) => return Ok(copied),
+            Some(Ok(copied)) => return Ok(on_axes(copied)),
             Some(Err(why)) => tracing::info!("pasting artwork: the PDF is needed for {why}"),
             None => {}
         }
@@ -323,18 +344,36 @@ impl Job {
     }
 }
 
+/// A paste that takes longer is not waited for to say how it went.
+const LONGEST: Duration = Duration::from_secs(600);
+
 /// Of a thread that reads artwork: groups can be nested deeply.
 pub const STACK: usize = 16 << 20;
 
-/// Edit ▸ Paste. False: another program's artwork is not what was copied last, or there is
-/// nothing in it.
-pub(crate) fn paste(cx: &PanelContext<'_>, session: &SharedSession) -> bool {
-    if session.lock().artwork.is_lost()
-        && let Some(actions) = cx.resources.get::<Actions>()
-    {
-        let text = "Another program interrupted Illustrator's copy. Copy once more in Illustrator.";
-        let text = bae_ui::i18n::tr(text);
+pub(crate) const NO_COMP: &str = "Open a composition to paste the copied artwork into.";
+pub(crate) const NOTHING: &str = "There is nothing on the clipboard that can be pasted here.";
+pub(crate) const NOT_PASTED: &str = "The artwork was not pasted: {why}";
+
+/// Says in the window, and in the log, why Paste did nothing.
+fn say(cx: &PanelContext<'_>, why: &'static str) {
+    tracing::info!("Paste: {why}");
+    if let Some(actions) = cx.resources.get::<Actions>() {
+        let text = bae_ui::i18n::tr(why);
         actions.send(Invocation::with_params(NOTICE, json!({ "text": text })));
+    }
+}
+
+/// Edit ▸ Paste, where neither BAE nor another program has something for it.
+pub(crate) fn paste_nothing(cx: &PanelContext<'_>) {
+    say(cx, NOTHING);
+}
+
+/// Edit ▸ Paste. False: another program's artwork is not what was copied last. Whatever else
+/// keeps it from the comp is said.
+pub(crate) fn paste(cx: &PanelContext<'_>, session: &SharedSession) -> bool {
+    if session.lock().artwork.is_lost() {
+        let text = "Another program interrupted Illustrator's copy. Copy once more in Illustrator.";
+        say(cx, text);
         return true;
     }
     let source = {
@@ -343,10 +382,21 @@ pub(crate) fn paste(cx: &PanelContext<'_>, session: &SharedSession) -> bool {
         source.filter(|_| s.artwork.is_last())
     };
     let Some(source) = source else {
+        let s = session.lock();
+        let (now, artwork) = s
+            .artwork
+            .source
+            .as_ref()
+            .map_or((None, false), |s| s.glance());
+        let own = s.artwork.own;
+        tracing::info!(
+            "Paste: artwork on the clipboard: {artwork}, its number {now:?}, at BAE's copy {own:?}"
+        );
         return false;
     };
     let Some(target) = Target::of(cx.stage, session) else {
-        return false;
+        say(cx, NO_COMP);
+        return true;
     };
     let job = Job::new(Placing::default());
     let resources = cx.resources;
@@ -364,21 +414,26 @@ pub(crate) fn paste(cx: &PanelContext<'_>, session: &SharedSession) -> bool {
             desktop.draw(stage, comp)
         };
         let copied = job.read(&*source);
+        let read = copied.is_ok();
         let copied = copied.map(|c| job.with_patterns(c, &target, &draw));
         job.place(copied, target, |p| paster.paste(p));
-        let progress = job.progress();
+        // (The layers are made on the document's thread, and may be refused there.)
+        let progress = job.wait(LONGEST);
         // (With other differences to Illustrator the window says the fonts, too, once the layers
         // are there.)
         if progress.failed.is_none() && !progress.unlike.is_empty() {
             return;
         }
-        let text = match progress.missing_fonts.as_slice() {
-            _ if progress.failed.is_some() => {
+        let text = match (&progress.failed, progress.missing_fonts.as_slice()) {
+            (Some(_), _) if !read => {
                 bae_ui::tr("What was copied could not be read as artwork").to_owned()
             }
-            [] => return,
-            missing => bae_ui::tr("Fonts not installed: {fonts}. Others are shown in their place.")
-                .replace("{fonts}", &missing.join(", ")),
+            (Some(why), _) => bae_ui::tr(NOT_PASTED).replace("{why}", bae_ui::tr(why)),
+            (None, []) => return,
+            (None, missing) => {
+                bae_ui::tr("Fonts not installed: {fonts}. Others are shown in their place.")
+                    .replace("{fonts}", &missing.join(", "))
+            }
         };
         actions.send(Invocation::with_params(NOTICE, json!({ "text": text })));
     };

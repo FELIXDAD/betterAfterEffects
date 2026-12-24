@@ -1400,7 +1400,18 @@ impl Panel for ProjectPanel {
             crate::dialogs::delete_items::delete(cx, items, !clear);
             return true;
         }
-        crate::actions::handle(action, cx, &session)
+        let stage = cx.stage;
+        let effects = crate::effects::registries(cx.resources);
+        // Select All: in closed folders, too, but only what a search shows (AE).
+        let all = || match self.search.trim() {
+            "" => bae_motion::items::items(stage),
+            _ => {
+                let rows = self.rows(stage, effects.as_ref()).into_iter();
+                rows.map(|r| r.path).collect()
+            }
+        };
+        crate::item_keys::run(action, cx, &session, all)
+            || crate::actions::handle(action, cx, &session)
     }
 }
 

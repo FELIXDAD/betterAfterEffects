@@ -711,6 +711,7 @@ impl AppMenu {
         self.generation += 1;
         let cx = MenuContext::new(cx.stage, cx.resources, cx.workspace)
             .with_open_panels(cx.open_panels)
+            .with_focused(cx.focused)
             .with_generation(self.generation)
             .with_actions(&self.actions);
         let undo = self.undo_state.0.is_some();

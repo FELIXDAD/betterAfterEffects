@@ -53,11 +53,100 @@ pub(crate) struct Render {
     /// Proxy Use; templates saved before it was stored use none.
     #[serde(default, with = "proxy_use")]
     pub proxy_use: ProxyUse,
+    /// Motion Blur; templates saved before it was stored have it on, as the
+    /// window showed.
+    #[serde(default = "checked", with = "switch_use")]
+    pub motion_blur: SwitchUse,
+    /// Frame Blending, the same.
+    #[serde(default = "checked", with = "switch_use")]
+    pub frame_blending: SwitchUse,
+    /// Quality, Effects, Solo Switches and Guide Layers; older templates: Best
+    /// Settings.
+    #[serde(default = "best", with = "layer_uses")]
+    pub layers: LayerSwitchUse,
     /// Use this frame rate; `None`: the comp's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame_rate: Option<FrameRate>,
     #[serde(default)]
     pub skip_existing: bool,
+}
+
+fn checked() -> SwitchUse {
+    SwitchUse::Checked
+}
+
+fn best() -> LayerSwitchUse {
+    LayerSwitchUse::BEST
+}
+
+/// [`LayerSwitchUse`] in template files, in the words of [`SwitchUse`]'s.
+mod layer_uses {
+    use super::LayerSwitchUse;
+    use bae_anim::LayerQuality;
+    use bae_render::SwitchUse;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    struct Saved {
+        quality: String,
+        #[serde(with = "super::switch_use")]
+        effects: SwitchUse,
+        solo: bool,
+        guides: bool,
+    }
+
+    pub fn serialize<S: Serializer>(v: &LayerSwitchUse, s: S) -> Result<S::Ok, S::Error> {
+        let saved = Saved {
+            quality: v.quality.map_or("current", LayerQuality::as_str).into(),
+            effects: v.effects,
+            solo: v.solo,
+            guides: v.guides,
+        };
+        saved.serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<LayerSwitchUse, D::Error> {
+        let saved = Saved::deserialize(d)?;
+        let quality = saved.quality.as_str();
+        Ok(LayerSwitchUse {
+            quality: (quality != "current").then(|| LayerQuality::from_token(Some(quality))),
+            effects: saved.effects,
+            solo: saved.solo,
+            guides: saved.guides,
+        })
+    }
+}
+
+/// What a built-in template has where its motion blur and frame blending are
+/// `switches` (AE 26.2.1).
+fn layers_of(switches: SwitchUse) -> LayerSwitchUse {
+    match switches {
+        SwitchUse::Current => LayerSwitchUse::CURRENT,
+        SwitchUse::Checked => LayerSwitchUse::BEST,
+        SwitchUse::Off => LayerSwitchUse::DRAFT,
+    }
+}
+
+/// [`SwitchUse`] in template files: `current`, `checked`, `off`.
+mod switch_use {
+    use super::SwitchUse;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(v: &SwitchUse, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(match v {
+            SwitchUse::Current => "current",
+            SwitchUse::Checked => "checked",
+            SwitchUse::Off => "off",
+        })
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<SwitchUse, D::Error> {
+        Ok(match String::deserialize(d)?.as_str() {
+            "current" => SwitchUse::Current,
+            "off" => SwitchUse::Off,
+            _ => SwitchUse::Checked,
+        })
+    }
 }
 
 /// [`ProxyUse`] in template files: `none`, `comps`, `all`, `current`.
@@ -95,6 +184,9 @@ impl Render {
             span: item.time_span(),
             resolution: item.resolution,
             proxy_use: item.proxy_use,
+            motion_blur: item.motion_blur,
+            frame_blending: item.frame_blending,
+            layers: item.layers,
             frame_rate: item.frame_rate,
             skip_existing: item.skip_existing,
         }
@@ -104,6 +196,9 @@ impl Render {
         item.set_time_span(self.span.clone(), comp);
         item.resolution = self.resolution;
         item.proxy_use = self.proxy_use;
+        item.motion_blur = self.motion_blur;
+        item.frame_blending = self.frame_blending;
+        item.layers = self.layers;
         item.frame_rate = self.frame_rate;
         item.skip_existing = self.skip_existing;
     }
@@ -329,7 +424,7 @@ fn is(name: &str, built_in: &'static str) -> bool {
 
 /// The Render Settings templates [`apply_render`] takes.
 pub(super) fn render_names(library: Option<&Library>) -> Vec<&str> {
-    let built_in = RS_TEMPLATES.iter().filter(|(_, r, _)| r.is_some());
+    let built_in = RS_TEMPLATES.iter().filter(|(_, r, ..)| r.is_some());
     let saved = library.iter().flat_map(|l| l.render.keys());
     built_in
         .map(|(name, ..)| tr(name))
@@ -362,14 +457,18 @@ pub(super) fn render_name<'a>(
             .is_some_and(|s| s == settings)
     });
     saved.or_else(|| {
-        RS_TEMPLATES.iter().find_map(|(name, resolution, proxies)| {
-            (settings.span == Span::WorkArea
-                && settings.frame_rate.is_none()
-                && !settings.skip_existing
-                && *resolution == Some(settings.resolution)
-                && *proxies == settings.proxy_use)
+        RS_TEMPLATES
+            .iter()
+            .find_map(|(name, resolution, proxies, switches)| {
+                (settings.span == Span::WorkArea
+                    && settings.frame_rate.is_none()
+                    && !settings.skip_existing
+                    && *resolution == Some(settings.resolution)
+                    && *proxies == settings.proxy_use
+                    && [settings.motion_blur, settings.frame_blending] == [*switches; 2]
+                    && settings.layers == layers_of(*switches))
                 .then(|| tr(name))
-        })
+            })
     })
 }
 
@@ -401,14 +500,17 @@ pub(super) fn apply_render(
     }
     let built_in = RS_TEMPLATES
         .iter()
-        .find_map(|(label, r, proxies)| is(name, label).then(|| r.map(|r| (r, *proxies)))?);
-    let Some((resolution, proxy_use)) = built_in else {
+        .find(|(label, r, ..)| r.is_some() && is(name, label));
+    let Some(&(_, Some(resolution), proxy_use, switches)) = built_in else {
         return false;
     };
     Render {
         span: Span::WorkArea,
         resolution,
         proxy_use,
+        motion_blur: switches,
+        frame_blending: switches,
+        layers: layers_of(switches),
         frame_rate: None,
         skip_existing: false,
     }

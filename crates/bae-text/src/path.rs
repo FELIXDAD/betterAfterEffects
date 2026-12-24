@@ -22,6 +22,9 @@ struct Measured {
     points: Vec<Point>,
     /// Arc length at each point.
     lengths: Vec<f64>,
+    /// The path's direction at its start and end. (The first and last steps of a
+    /// tight curve are turned from it.)
+    ends: [Vec2; 2],
     closed: bool,
 }
 
@@ -35,6 +38,7 @@ impl Measured {
         let tan = |t: &[[f64; 2]], i: usize| t.get(i).map_or(Vec2::ZERO, |t| Vec2::new(t[0], t[1]));
         let segments = if shape.closed { n } else { n - 1 };
         let mut points = vec![v(0)];
+        let mut ends = [Vec2::ZERO; 2];
         for s in 0..segments {
             let (a, b) = (s, (s + 1) % n);
             let p0 = v(a);
@@ -42,12 +46,22 @@ impl Measured {
             let p3 = v(b);
             let p2 = p3 + tan(&shape.in_tangents, b);
             let cubic = kurbo::CubicBez::new(p0, p1, p2, p3);
+            // Along the first handle that is not in its vertex.
+            let toward = |all: [Vec2; 3]| {
+                let there = all.into_iter().find(|d| d.hypot() > 1e-6);
+                there.map_or(Vec2::new(1.0, 0.0), Vec2::normalize)
+            };
+            if s == 0 {
+                ends[0] = toward([p1 - p0, p2 - p0, p3 - p0]);
+            }
+            ends[1] = toward([p3 - p2, p3 - p1, p3 - p0]);
             for k in 1..=STEPS {
                 points.push(kurbo::ParamCurve::eval(&cubic, k as f64 / STEPS as f64));
             }
         }
         if reverse {
             points.reverse();
+            ends = [-ends[1], -ends[0]];
         }
         let mut lengths = Vec::with_capacity(points.len());
         let mut total = 0.0;
@@ -60,6 +74,7 @@ impl Measured {
         (total > 1e-9).then_some(Measured {
             points,
             lengths,
+            ends,
             closed: shape.closed,
         })
     }
@@ -84,11 +99,11 @@ impl Measured {
             }
         };
         if s <= 0.0 {
-            let d = dir(seg(0));
+            let d = self.ends[0];
             return (self.points[0] + d * s, d);
         }
         if s >= len {
-            let d = dir(seg(n - 2));
+            let d = self.ends[1];
             return (self.points[n - 1] + d * (s - len), d);
         }
         let i = self.lengths.partition_point(|&l| l <= s).clamp(1, n - 1) - 1;
@@ -140,6 +155,11 @@ fn spread(
         at[k] = first + (centers[k] - from) + gap * (place as f64 - a as f64);
     }
     Some(at)
+}
+
+/// How long `shape` is.
+pub fn length(shape: &BezierPath) -> f64 {
+    Measured::new(shape, false).map_or(0., |path| path.length())
 }
 
 /// Puts `layout`'s characters on `shape` (layer space) as AE's Path Options

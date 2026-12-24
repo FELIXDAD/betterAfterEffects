@@ -24,6 +24,7 @@ mod a11y_focus;
 mod ae_import;
 mod ae_moves;
 mod ae_pictures;
+mod another_project;
 mod appearance_colors;
 mod appearance_preferences;
 mod audio_preferences;
@@ -69,6 +70,7 @@ mod preference_controls;
 mod preview_preferences;
 mod preview_properties;
 mod preview_switches;
+mod project_keys;
 mod project_playback;
 mod project_preferences;
 mod random_projects;
@@ -559,6 +561,7 @@ impl Gui {
     pub fn menu_items(&self) -> Vec<MenuItemView> {
         let tree = self.workspace.contributed_menus(&self.app);
         let open = self.workspace.open_panels();
+        let focused = self.workspace.focused_kind();
         let actions = self.workspace.handled_actions(&self.app);
         let cx = bae_ui::menu::MenuContext::new(
             self.doc.stage(),
@@ -566,6 +569,7 @@ impl Gui {
             self.workspace.active_workspace(),
         )
         .with_open_panels(&open)
+        .with_focused(focused.as_deref())
         .with_actions(&actions);
         tree.items()
             .into_iter()

@@ -48,7 +48,7 @@ pub(super) fn reduce(
     device: &wgpu::Device,
     encoder: &mut wgpu::CommandEncoder,
     pipe: &wgpu::ComputePipeline,
-    src: &wgpu::TextureView,
+    src: &crate::GpuImage,
     rect: [f32; 4],
 ) -> (wgpu::TextureView, usize) {
     // The base sums 4x4 texels. Pad with zeros so odd edges survive every
@@ -75,14 +75,22 @@ pub(super) fn reduce(
         view_formats: &[],
     });
     let layout = pipe.get_bind_group_layout(0);
-    let mut input = src.clone();
+    let kept = src.kept.map_or([0; 4], |part| {
+        let straight = src.alpha == crate::ImageAlpha::Straight;
+        let at = [part.x0 - src.rect.x0, part.y0 - src.rect.y0];
+        [at[0] as u32, at[1] as u32, 1 + u32::from(straight), 0]
+    });
+    let mut input = src.view.clone();
     for level in 0..levels {
         let view = pyramid.create_view(&wgpu::TextureViewDescriptor {
             base_mip_level: level,
             mip_level_count: Some(1),
             ..Default::default()
         });
-        let params = if level == 0 { rect } else { [0.0; 4] };
+        let params = match level {
+            0 => [rect.map(f32::to_bits), kept],
+            _ => [[0; 4]; 2],
+        };
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("bae-render.area.rect"),
             contents: bytemuck::bytes_of(&params),

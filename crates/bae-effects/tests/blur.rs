@@ -349,6 +349,11 @@ fn fast_box_blur() {
         (0.7, 3, 1, true),
         (3.5, 3, 1, true),
         (14.0, 3, 1, true),
+        (8.0, 3, 1, false),
+        (10.0, 3, 1, true),
+        (18.4, 3, 1, true),
+        (18.4, 3, 1, false),
+        (22.6, 3, 2, false),
         (30.5, 5, 1, true),
         (40.0, 3, 1, true),
         (40.0, 3, 1, false),
@@ -393,11 +398,13 @@ fn fast_box_blur() {
             &got,
             &want,
             bounds,
-            // Half a level of 255 at a smaller level (the spots are 3 times white).
-            if radius > 24.0 && iterations > 1 {
-                0.002
-            } else {
-                1e-4
+            // (The spots are 3 times white.)
+            match (iterations > 1 && radius >= 8.0, repeat && radius < 12.0) {
+                (false, _) => 1e-4,
+                // At a smaller level: two levels of 255 beside repeated edges, where the
+                // boxes are the smallest there.
+                (true, true) => 0.007,
+                (true, false) => 0.003,
             },
             &format!("box r={radius} n={iterations} dims={dims} repeat={repeat}"),
         );

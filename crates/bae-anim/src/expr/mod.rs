@@ -2745,7 +2745,7 @@ fn find_animator<'a>(
 
 /// An item of `items` by its name or 1-based index, and its index.
 fn find_named<'a>(
-    items: &'a [crate::eval::CompiledPrim],
+    items: &'a [Arc<crate::eval::CompiledPrim>],
     which: fast::Which<'_>,
 ) -> Option<(&'a crate::eval::CompiledPrim, usize)> {
     let index = match which {
@@ -2783,8 +2783,15 @@ fn find_effect<'a>(
 /// (`effect("Speed")("Slider")`, `effect(1)(3)`), and the attribute each is.
 /// Looked up once: the names are in the app's effect definitions, and an
 /// expression control is read by hundreds of expressions every frame.
+/// (A copy looks them up itself.)
 #[derive(Debug, Default)]
 pub(crate) struct ParamNames(std::sync::RwLock<Vec<(ParamName, fast::Attr)>>);
+
+impl Clone for ParamNames {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
 
 #[derive(Debug)]
 enum ParamName {
@@ -2916,7 +2923,7 @@ fn find_content<'a>(
     parent: &str,
     which: fast::Which<'_>,
 ) -> Option<(&'a crate::eval::CompiledPrim, usize)> {
-    let items: &[crate::eval::CompiledPrim] = if parent.is_empty() {
+    let items: &[Arc<crate::eval::CompiledPrim>] = if parent.is_empty() {
         &layer.contents
     } else {
         layer
@@ -2965,7 +2972,7 @@ fn track_points(t: &crate::eval::CompiledPrim) -> Vec<&crate::eval::CompiledPrim
         })
         .collect();
     points.sort_by_key(|(at, _)| *at);
-    points.into_iter().map(|(_, p)| p).collect()
+    points.into_iter().map(|(_, p)| &**p).collect()
 }
 
 fn content_name(p: &crate::eval::CompiledPrim) -> String {
@@ -3184,7 +3191,7 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 let o = Object::new(ctx.clone())?;
                 o.set("legacy", legacy_puppet(e))?;
                 let pins = Array::new(ctx.clone())?;
-                let of_type = |p: &&crate::eval::CompiledPrim| {
+                let of_type = |p: &&Arc<crate::eval::CompiledPrim>| {
                     p.prim_type.as_ref() == Some(&bae_model::PrimType::PUPPET_PIN)
                 };
                 for (i, p) in e.children.iter().filter(of_type).enumerate() {

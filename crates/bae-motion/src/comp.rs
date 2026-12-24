@@ -1,75 +1,20 @@
-//! Comp and project-panel commands: `comp.create`, `comp.set_settings`,
+//! Comp and project-panel commands: `comp.create`, `comp.set_settings`, `comp.set_switch`,
 //! `comp.set_work_area`, `comp.trim_to_work_area`, `folder.create`.
 
 use bae_model::{
-    AttrSpec, Command, CommandError, FrameRate, Place, PrimPath, PrimType, Time, Transaction, Value,
+    AttrSpec, Command, CommandError, FrameRate, PrimPath, PrimType, Stage, Time, Transaction, Value,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::items::is_item;
 use crate::query::{self, COMPS_FOLDER};
-use crate::util::{
-    child, composed_tree, create, ensure_folder, fail, insert, retarget_refs, set, write_attr,
-};
+use crate::util::{child, create, ensure_folder, fail, set, write_attr};
 
 /// The frame rates a composition can have, as in AE 26: 1 to 999 fps.
 /// New Composition, Composition Settings, `comp.create`,
 /// `comp.set_settings` and so scripts and agents all hold to it.
 pub const FRAME_RATE_RANGE: std::ops::RangeInclusive<f64> = 1.0..=999.0;
-
-/// Edit > Duplicate on project items (comps, footage).
-pub struct DuplicateItems;
-
-#[derive(Deserialize, JsonSchema)]
-pub struct DuplicateItemsParams {
-    pub items: Vec<PrimPath>,
-}
-
-#[derive(Serialize, JsonSchema)]
-pub struct DuplicateItemsOutput {
-    /// The copies, in the order of `items`.
-    pub items: Vec<PrimPath>,
-}
-
-impl Command for DuplicateItems {
-    type Params = DuplicateItemsParams;
-    type Output = DuplicateItemsOutput;
-    const ID: &'static str = "item.duplicate";
-    const TITLE: &'static str = "Duplicate";
-    const DESCRIPTION: &'static str = "Duplicate comps and footage items as AE's Edit > Duplicate does in the Project panel: each copy right after its item, numbered like AE (Comp 1 → Comp 2).";
-
-    fn run(
-        &self,
-        tx: &mut Transaction<'_>,
-        p: Self::Params,
-    ) -> Result<DuplicateItemsOutput, CommandError> {
-        let mut out = Vec::new();
-        for item in &p.items {
-            let stage = tx.stage();
-            let view = stage
-                .prim(item)
-                .ok_or_else(|| fail(format!("{item} does not exist")))?;
-            if !view.is_a(&PrimType::COMP) && !view.is_a(&PrimType::ASSET) {
-                return Err(fail(format!("{item} is not a comp or footage item")));
-            }
-            let folder = item
-                .parent()
-                .ok_or_else(|| fail(format!("{item} is not in the project")))?;
-            let name = crate::layer::duplicate_name(stage, &folder, &query::display_name(&view));
-            let path = child(&folder, &query::unique_child_name(stage, &folder, &name))?;
-            let mut tree = composed_tree(stage, item);
-            retarget_refs(&mut tree, item, &path);
-            let index = stage
-                .sublayer(tx.target())
-                .and_then(|s| s.child_index(item))
-                .map(|i| i + 1);
-            insert(tx, &path, tree, index, Place::Below(item))?;
-            set(tx, &path, "name", Value::String(name))?;
-            out.push(path);
-        }
-        Ok(DuplicateItemsOutput { items: out })
-    }
-}
 
 /// Output of commands that create a comp.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -566,6 +511,85 @@ impl Command for SetCompSettings {
 
 // ---------------------------------------------------------------------------
 
+/// The switches of a composition in the Timeline panel.
+pub struct SetCompSwitch;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CompSwitch {
+    /// Enable Motion Blur.
+    MotionBlur,
+    /// Enable Frame Blending.
+    FrameBlending,
+    HideShyLayers,
+    #[serde(rename = "draft_3d")]
+    Draft3d,
+}
+
+impl CompSwitch {
+    fn attr(self) -> &'static str {
+        match self {
+            Self::MotionBlur => "motion_blur",
+            Self::FrameBlending => "frame_blending",
+            Self::HideShyLayers => "hide_shy_layers",
+            Self::Draft3d => "draft_3d",
+        }
+    }
+
+    /// Whether AE gives it to the comps in the comp, too.
+    fn nests(self) -> bool {
+        matches!(self, Self::MotionBlur | Self::FrameBlending)
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct SetCompSwitchParams {
+    pub comp: PrimPath,
+    pub switch: CompSwitch,
+    pub on: bool,
+    /// AE's preference Switches Affect Nested Comps: Enable Motion Blur and Enable Frame
+    /// Blending are set in every comp nested in this one, too.
+    #[serde(default)]
+    pub nested: bool,
+}
+
+impl Command for SetCompSwitch {
+    type Params = SetCompSwitchParams;
+    type Output = ();
+    const ID: &'static str = "comp.set_switch";
+    const TITLE: &'static str = "Composition Switch";
+    const DESCRIPTION: &'static str = "Turn a comp's Enable Motion Blur, Enable Frame Blending, Hide Shy Layers or Draft 3D on or off. With `nested`, motion blur and frame blending are set in all comps nested in it as well, at any depth (AE with the preference Switches Affect Nested Comps on). A nested comp's layers blur by that comp's own switch.";
+
+    /// Measured in AE 26.2.1: the value is written to the comps of all pre-comp layers, the
+    /// hidden, locked and guide layers' too, and on through those that have it already. A
+    /// switch that is as asked for is not set again, and nothing below it changes.
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        let attr = p.switch.attr();
+        let has = |stage: &Stage, comp: &PrimPath| {
+            let view = stage.prim(comp).filter(|v| v.is_a(&PrimType::COMP))?;
+            Some(view.value(attr).and_then(|v| v.as_bool()).unwrap_or(false))
+        };
+        match has(tx.stage(), &p.comp) {
+            None => return Err(fail(format!("{} is not a comp", p.comp))),
+            Some(on) if on == p.on => return Ok(()),
+            Some(_) => {}
+        }
+        let comps = if p.nested && p.switch.nests() {
+            query::with_nested_comps(tx.stage(), &p.comp)
+        } else {
+            vec![p.comp]
+        };
+        for comp in comps {
+            if has(tx.stage(), &comp) != Some(p.on) {
+                set(tx, &comp, attr, Value::Bool(p.on))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------
+
 pub struct SetWorkArea;
 
 #[derive(Deserialize, JsonSchema)]
@@ -809,12 +833,6 @@ pub struct MoveItemsParams {
 pub struct MoveItemsOutput {
     /// Where each item is now, in order.
     pub paths: Vec<PrimPath>,
-}
-
-fn is_item(stage: &bae_model::Stage, p: &PrimPath) -> bool {
-    stage.prim(p).is_some_and(|v| {
-        v.is_a(&PrimType::FOLDER) || v.is_a(&PrimType::COMP) || v.is_a(&PrimType::ASSET)
-    })
 }
 
 /// Points every reference to `from` (or inside it) at `to` instead: layer

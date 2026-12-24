@@ -956,6 +956,7 @@ pub(crate) fn publish_plugin_menu(
                     registries(cx.resources).is_some_and(|r| r.def(&check).is_some())
                         && has_layers(cx)
                 });
+            let spec = crate::menus::within_reach(spec);
             (format!("{PLUGIN_ITEM}{}", registry_id(&match_name)), spec)
         })
         .collect();

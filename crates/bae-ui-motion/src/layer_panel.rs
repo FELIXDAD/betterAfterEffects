@@ -695,7 +695,7 @@ impl LayerPanel {
 
     /// Whether the picture shown is that of the current time.
     fn ready(&self) -> bool {
-        let late = |g: &GpuPreview| g.preparing || g.waiting_for_samples();
+        let late = |g: &GpuPreview| g.preparing || g.waiting_for_samples() || g.awaits_picture();
         !self.gpu.as_ref().is_some_and(late)
     }
 
@@ -850,6 +850,7 @@ impl LayerPanel {
         }
         let g = self.gpu.as_mut()?;
         g.never_waits = true;
+        g.keep_shown = true;
         g.plays = common::session(cx.resources).lock().is_playing();
         let image = g.frame_alone(cx.resources, cx.stage, one, [1; 2]);
         if g.waiting_for_samples() {

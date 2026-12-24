@@ -61,6 +61,7 @@ impl Analysis<'_> {
                             let center = pos.as_ivec2().to_array();
                             Region {
                                 reference: previous.texture(),
+                                picture: None,
                                 field: 0,
                                 center,
                                 search_center: (pos + previous.origin - image.origin)

@@ -8,7 +8,7 @@ use crate::{
 use bae_model::BezierPath;
 use kurbo::{
     Affine, BezPath, Cap, CubicBez, Join, ParamCurve, ParamCurveArclen, ParamCurveDeriv, Point,
-    Stroke, Vec2,
+    Shape as _, Stroke, Vec2,
 };
 use linesweeper::{BinaryOp, FillRule, binary_op};
 
@@ -132,6 +132,24 @@ fn boolean(a: &BezPath, b: &BezPath, op: BinaryOp) -> BezPath {
         }
     }
     result
+}
+
+/// The outline `path` as others that do not cross themselves and show the same by either fill
+/// rule; `even_odd`: the one it is filled by. `None`: it does already.
+pub fn uncrossed(path: &BezPath, even_odd: bool) -> Option<BezPath> {
+    let filled = |rule: FillRule| {
+        let contours = binary_op(path, &BezPath::new(), rule, BinaryOp::Union).ok()?;
+        let mut out = BezPath::new();
+        for contour in contours.contours() {
+            out.extend(contour.path.iter());
+        }
+        Some(out)
+    };
+    let (once, twice) = (filled(FillRule::EvenOdd)?, filled(FillRule::NonZero)?);
+    // (Holes run the other way round.)
+    let more = twice.area().abs() - once.area().abs();
+    let whole = path.bounding_box().area();
+    (more > whole * 1e-6).then_some(if even_odd { once } else { twice })
 }
 
 pub(crate) fn merge(paths: &[BezPath], mode: MergeMode) -> BezPath {

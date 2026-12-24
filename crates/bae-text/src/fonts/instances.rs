@@ -3,6 +3,7 @@
 //! (`Skia_2.500wght_1.100wdth`), by the names After Effects 26.2.1 gives them
 //! (Adobe Technical Note 5902).
 
+use skrifa::raw::{TableProvider as _, tables::stat::AxisValue};
 use skrifa::{FontRef, MetadataProvider, string::StringId};
 
 /// Values of axes, by their tags.
@@ -137,4 +138,60 @@ pub(super) fn by_axes(font: &FontRef<'_>, name: &str) -> Option<Instance> {
         variation,
         prefix,
     })
+}
+
+/// Where the font is on axes that only its family has, as an italic in a file of its own: After
+/// Effects says that in the names, too.
+fn fixed_axes(font: &FontRef<'_>) -> Values {
+    let Ok(stat) = font.stat() else {
+        return Vec::new();
+    };
+    let all = stat.offset_to_axis_values().and_then(Result::ok);
+    let all = all.iter().flat_map(|v| v.axis_values().iter());
+    let all: Vec<(u16, f32)> = all
+        .filter_map(|v| match v.ok()? {
+            AxisValue::Format1(v) => Some((v.axis_index(), v.value().to_f32())),
+            AxisValue::Format3(v) => Some((v.axis_index(), v.value().to_f32())),
+            _ => None,
+        })
+        .collect();
+    let axes = stat.design_axes().unwrap_or_default().iter().enumerate();
+    let own = |tag| font.axes().iter().any(|a| a.tag() == tag);
+    axes.filter(|(_, axis)| !own(axis.axis_tag()))
+        .filter_map(|(i, axis)| {
+            let mut here = all.iter().filter(|(of, _)| usize::from(*of) == i);
+            let only = here.next().filter(|_| here.next().is_none())?;
+            Some((axis.axis_tag().to_be_bytes(), only.1))
+        })
+        .collect()
+}
+
+/// What the font (its own name is `own`) is called at `values` on its axes, which are in its
+/// order: the name of an instance it has there, or one that says the values.
+pub(super) fn name_at(font: &FontRef<'_>, own: &str, values: &[f32]) -> Option<String> {
+    let axes = defaults(font);
+    if axes.is_empty() || axes.len() != values.len() {
+        return None;
+    }
+    let there = |i: &Instance| {
+        let mut pairs = i.variation.iter().zip(values);
+        pairs.all(|((_, a), b)| (a - b).abs() < 1e-2)
+    };
+    if let Some(named) = named(font, own).into_iter().find(there) {
+        return Some(named.postscript_name);
+    }
+    let mut name = prefix(font)?;
+    let set = axes
+        .iter()
+        .zip(values)
+        .map(|((tag, _), value)| (*tag, *value));
+    for (tag, value) in set.chain(fixed_axes(font)) {
+        let tag = std::str::from_utf8(&tag).ok()?;
+        name += &if value == 0.0 {
+            format!("_0{tag}")
+        } else {
+            format!("_{value:.3}{tag}")
+        };
+    }
+    Some(name)
 }

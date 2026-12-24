@@ -83,7 +83,7 @@ fn native_stroke_and_overlay_follow_the_transformed_silhouette() {
 
 use bae_effects::get;
 use bae_render::IRect;
-use common::{F32, Pixels, context, run};
+use common::{F16, F32, Pixels, context, run};
 
 #[test]
 fn photoshop_styles_follow_the_alpha_edge() {
@@ -356,6 +356,180 @@ fn styles_fall_off_from_the_outline_as_in_ae() {
     let radial = [("gradientSmoothness", 0.), ("angle", 0.), ("type", 2.)];
     let ramp = [7, 63, 118, 168, 203, 187, 141];
     check("gradientFill", 0.5, &radial, 62, 9, &ramp);
+}
+
+/// AE 26.2.1: a gradient spans what the layer covers at least half (or the comp,
+/// not aligned with the layer), a stroke's the stroke around it too. A layer
+/// from (37, 21) to (127, 85) of a 200 × 120 comp, black to white; the numbers are
+/// AE's, a row's from `x` on or a column's.
+#[test]
+fn gradients_span_what_is_there_as_in_ae() {
+    use bae_model::{
+        Value,
+        layer_styles::{RENDER_ID, STROKE_GRADIENT},
+    };
+    use bae_render::graph::layer_styles::COMP_SIZE;
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(200, 120);
+    let fx = get(RENDER_ID).unwrap();
+    let black_to_white = [0., 1., 1., 1., 1., 1., 0., 0., 0., 1.];
+    let layer = |edge: fn(i32) -> i32| {
+        Pixels::new(rect, |x, y| {
+            let inside = (37..127).contains(&x) && (21..85).contains(&y);
+            let alpha = if inside {
+                edge(x - 37) as f32 / 255.
+            } else {
+                0.
+            };
+            [0., 0., 0., alpha]
+        })
+    };
+    let full = layer(|_| 255);
+    let check = |name: &str, shape: &Pixels, params: &[(u32, Value)], ae: &[([i32; 2], u8)]| {
+        let size = (COMP_SIZE, Value::Vec2([200., 120.]));
+        let params = [params, &[size]].concat();
+        for format in [F32, F16] {
+            let out = run(&gpu, format, fx, params.clone(), shape, rect, 1.);
+            for ([x, y], want) in ae {
+                let got = out.get(*x, *y);
+                let got = got[0] / got[3].max(1e-6) * 255.;
+                let off = (got - f32::from(*want)).abs();
+                assert!(off < 1.6, "{name} at {x}, {y}: {got} for {want}");
+            }
+        }
+    };
+    let row = |y: i32, ae: &[(i32, u8)]| -> Vec<([i32; 2], u8)> {
+        ae.iter().map(|(x, v)| ([*x, y], *v)).collect()
+    };
+    let overlay = |angle: f64, kind: i64, align: bool, scale: f64, offset: [f64; 2]| {
+        vec![
+            (800, Value::Bool(true)),
+            (803, Value::FloatList(black_to_white.to_vec())),
+            (804, Value::Float(0.)),
+            (805, Value::Float(angle)),
+            (806, Value::Int(kind)),
+            (808, Value::Bool(align)),
+            (809, Value::Float(scale)),
+            (810, Value::Vec2(offset)),
+        ]
+    };
+    let plain = overlay(0., 1, true, 100., [0.; 2]);
+    let ends = [(38, 3), (60, 65), (82, 128), (100, 178), (126, 252)];
+    check("overlay", &full, &plain, &row(50, &ends));
+    let soft = layer(|x| if x < 40 { x } else { 255 });
+    check(
+        "half covered",
+        &soft,
+        &plain,
+        &row(50, &[(82, 26), (126, 250)]),
+    );
+    let exact = layer(|x| if x < 60 { 100 + x } else { 255 });
+    let ends = [(100, 144), (110, 185), (120, 226), (126, 251)];
+    check("half covered", &exact, &plain, &row(50, &ends));
+    let moved = overlay(0., 1, true, 50., [10., -20.]);
+    let ends = [(60, 0), (82, 75), (100, 180), (126, 255)];
+    check("offset", &full, &moved, &row(50, &ends));
+    let ends = [(37, 47), (82, 105), (126, 161)];
+    let comp = overlay(0., 1, false, 100., [0.; 2]);
+    check("not aligned", &full, &comp, &row(50, &ends));
+    let comp = overlay(0., 2, false, 100., [0.; 2]);
+    let ends = [([37, 50], 163), ([100, 50], 25), ([82, 21], 110)];
+    check("not aligned, radial", &full, &comp, &ends);
+    // Size, position; angle, type, reverse, align, scale, offset.
+    let stroke = |size: f64, position: i64, gradient: [f64; 7]| {
+        let gradient = [&gradient[..], &[0.], &black_to_white].concat();
+        vec![
+            (900, Value::Bool(true)),
+            (903, Value::Float(size)),
+            (905, Value::Int(position)),
+            (STROKE_GRADIENT, Value::FloatList(gradient)),
+        ]
+    };
+    let plain = [0., 1., 0., 1., 100., 0., 0.];
+    let ends = [(33, 5), (60, 73), (82, 128), (130, 248)];
+    check("stroke", &full, &stroke(6., 1, plain), &row(18, &ends));
+    let ends = [(38, 6), (60, 67), (100, 177), (126, 249)];
+    check("inside", &full, &stroke(10., 2, plain), &row(25, &ends));
+    let ends = [(33, 3), (60, 71), (100, 173), (130, 250)];
+    check(
+        "on both sides",
+        &full,
+        &stroke(10., 3, plain),
+        &row(19, &ends),
+    );
+    let moved = [0., 1., 0., 1., 100., 10., -20.];
+    let ends = [(60, 48), (82, 102), (130, 223)];
+    check("moved", &full, &stroke(6., 1, moved), &row(18, &ends));
+    let comp = [0., 1., 0., 0., 100., 0., 0.];
+    let ends = [(33, 47), (82, 106), (130, 164)];
+    check("comp", &full, &stroke(6., 1, comp), &row(18, &ends));
+    let turned = [0., 1., 1., 1., 100., 0., 0.];
+    let ends = [(33, 250), (60, 182), (130, 7)];
+    check("reversed", &full, &stroke(6., 1, turned), &row(18, &ends));
+    let ends = [([32, 53], 35 + 197), ([60, 16], 200), ([82, 16], 172)];
+    let radial = [0., 2., 0., 1., 100., 0., 0.];
+    check("radial", &full, &stroke(10., 1, radial), &ends);
+}
+
+/// AE 26.2.1's Pattern Overlay, a tile of 8 × 8 whose red says the column and
+/// green the row, from (37, 21) on: it starts at the picture's corner, moved by
+/// the offset; larger, AE goes on between the texels, smaller, between those of the
+/// tile halved.
+#[test]
+fn a_pattern_repeats_as_in_ae() {
+    use bae_model::{
+        Value,
+        layer_styles::{PATTERN_TILE, Pattern, RENDER_ID},
+    };
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(200, 120);
+    let fx = get(RENDER_ID).unwrap();
+    let shape = Pixels::new(rect, |x, y| {
+        let inside = (37..127).contains(&x) && (21..85).contains(&y);
+        [0., 0., 0., f32::from(u8::from(inside))]
+    });
+    let pixels: Vec<u8> = (0..64)
+        .flat_map(|i| [i % 8 * 32, i / 8 * 32, 128, 255])
+        .collect();
+    let tile = Pattern {
+        size: [8, 8],
+        angle: 0.,
+        pixels: &pixels,
+    };
+    for (scale, offset, row, down) in [
+        (100., [0., 0.], &[160, 192, 224, 0, 32][..], &[160, 192][..]),
+        (100., [3., 5.], &[64, 96, 128], &[0, 32, 64]),
+        (
+            150.,
+            [0., 0.],
+            &[21, 43, 64, 85, 107, 128, 149, 171, 192, 213, 150, 0, 21],
+            &[],
+        ),
+        (75., [0., 0.], &[43, 85, 128, 171, 213, 0, 43], &[128, 171]),
+        (50., [0., 0.], &[80, 144, 208, 16, 80], &[80, 144]),
+        (
+            300.,
+            [3., 5.],
+            &[107, 117, 128, 139, 149, 160],
+            &[171, 181, 192, 203, 213, 224, 150, 75, 0],
+        ),
+    ] {
+        let params = vec![
+            (1000, Value::Bool(true)),
+            (1004, Value::Float(scale)),
+            (1005, Value::Vec2(offset)),
+            (PATTERN_TILE, tile.to_value()),
+        ];
+        let out = run(&gpu, F32, fx, params, &shape, rect, 1.);
+        let across = row.iter().enumerate().map(|(i, v)| (i as i32, 0, 0, *v));
+        let below = down.iter().enumerate().map(|(i, v)| (0, i as i32, 1, *v));
+        for (x, y, channel, want) in across.chain(below) {
+            let got = out.get(37 + x, 21 + y)[channel] * 255.;
+            let off = (got - want as f32).abs();
+            assert!(off < 1.2, "{scale} % at {x}, {y}: {got} for {want}");
+        }
+        assert_eq!(out.get(36, 21)[3], 0.);
+    }
 }
 
 /// AE 26.2.1: a channel switched off keeps what is below it, not lightened by

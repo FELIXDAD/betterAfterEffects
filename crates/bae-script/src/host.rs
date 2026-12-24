@@ -1359,16 +1359,17 @@ impl RunState<'_, '_, '_> {
                 );
             }
             "motionBlur" | "frameBlending" | "draft3d" | "hideShyLayers" => {
-                let attr = match field.as_str() {
+                let switch = match field.as_str() {
                     "motionBlur" => "motion_blur",
                     "frameBlending" => "frame_blending",
                     "draft3d" => "draft_3d",
                     _ => "hide_shy_layers",
                 };
                 let on = value.as_bool().ok_or("expected a boolean")?;
+                let nested = (self.application).is_none_or(|a| a.switches_affect_nested_comps());
                 return self.invoke(
-                    "attr.set",
-                    json!({ "path": comp, "attr": attr, "value": Value::Bool(on) }),
+                    "comp.set_switch",
+                    json!({ "comp": comp, "switch": switch, "on": on, "nested": nested }),
                 );
             }
             other => return Err(format!("comp.{other} cannot be set from a script")),

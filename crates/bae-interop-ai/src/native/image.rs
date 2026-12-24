@@ -2,7 +2,6 @@
 //! are: `%%BeginData: length`, `XI`, the colours, then the opacities.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use bae_vector::BlendMode;
 use bae_vector::kurbo::Affine;
@@ -11,9 +10,18 @@ use super::look::{Ink, Setup, list, numbers};
 use crate::doc::AiImage;
 
 /// The text of `data`, and the pixels of each image in it. An image's header stays in the text,
-/// up to its pixels. Of one in comments (an object as it was before an effect) nothing stays
-/// but its first and last line.
+/// up to its pixels; after `%AI5_BeginRaster` it says which of them it has.
+///
+/// The lines of the text end with one character. Illustrator ends them with CR on a Mac and with
+/// CR LF on Windows; there `XI` has LF alone after it, although the length counts two, and nothing is
+/// between the pixels and `%%EndData`.
 pub(super) fn split(data: &[u8]) -> (String, Vec<&[u8]>) {
+    let first = data.iter().position(|b| matches!(b, b'\r' | b'\n'));
+    let line_end = match first.map(|at| &data[at..]) {
+        Some([b'\r', b'\n', ..]) => b"\r\n".as_slice(),
+        Some([b'\n', ..]) => b"\n",
+        _ => b"\r",
+    };
     let mut text = Vec::with_capacity(data.len().min(1 << 20));
     let mut images = Vec::new();
     let mut from = 0;
@@ -28,23 +36,26 @@ pub(super) fn split(data: &[u8]) -> (String, Vec<&[u8]>) {
             from = at + 10;
             continue;
         };
-        // The pixels hold any bytes at all: past them by their length.
         let mut upto = at;
-        if data[..at].ends_with(b"%_") {
-            // (`Begin` is two letters longer than `End`.)
-            text.extend_from_slice(&data[from..at + end.len() + 2]);
-            let close = find(data, at, end).unwrap_or(data.len());
-            let pixels = pixels(data, at).filter(|(start, _)| *start < close);
-            upto = pixels.map_or(at, |(_, colors)| colors);
-        } else if end.ends_with(b"Raster") {
-            let Some(pixels) = pixels(data, at) else {
+        if end.ends_with(b"Raster") {
+            let Some(pixels) = pixels(data, at, line_end) else {
                 break;
             };
-            text.extend_from_slice(&data[from..pixels.0]);
+            // (`Begin` is two letters longer than `End`.)
+            let header = at + end.len() + 2;
+            text.extend_from_slice(&data[from..header]);
+            text.extend_from_slice(format!(" {}", images.len()).as_bytes());
+            text.extend_from_slice(&data[header.min(pixels.0)..pixels.0]);
+            // The pixels hold any bytes at all: past them by their length.
             let close = find(data, pixels.1, b"%%EndData")
                 .or_else(|| find(data, pixels.1, end))
                 .unwrap_or(data.len());
-            images.push(&data[pixels.0..close]);
+            // What is between them and the mark: the end of the line, and `%_`. (Opacities come
+            // after the colours whose length is known; tiny images have fewer than that.)
+            let read = &data[..close];
+            let read = read.strip_suffix(b"%_").unwrap_or(read);
+            let read = read.strip_suffix(line_end).unwrap_or(read);
+            images.push(&data[pixels.0..read.len().max(pixels.0)]);
             upto = close;
         } else {
             // (A preview follows the header.)
@@ -53,27 +64,41 @@ pub(super) fn split(data: &[u8]) -> (String, Vec<&[u8]>) {
         }
         from = find(data, upto, end).unwrap_or(data.len());
         text.extend_from_slice(b"\r");
+        // An object as it was before an effect is in comments.
+        if data[..at].ends_with(b"%_") {
+            text.extend_from_slice(b"%_");
+        }
     }
     text.extend_from_slice(&data[from..]);
     let text = match String::from_utf8(text) {
         Ok(text) => text,
         Err(e) => String::from_utf8_lossy(e.as_bytes()).into_owned(),
     };
+    // Whoever reads the line after another one does not find an empty one there.
+    let text = match text.contains("\r\n") {
+        true => text.replace("\r\n", "\r"),
+        false => text,
+    };
     (text, images)
 }
 
-/// Where the pixels of the image at `at` start, and where its colours end.
-fn pixels(data: &[u8], at: usize) -> Option<(usize, usize)> {
+/// Where the pixels of the image at `at` start, and where its colours end, in data whose lines end
+/// with `line_end`.
+fn pixels(data: &[u8], at: usize, line_end: &[u8]) -> Option<(usize, usize)> {
     let mark = find(data, at, b"%%BeginData:")?;
     let line = data[mark..]
         .iter()
         .position(|b| matches!(b, b'\r' | b'\n'))?;
     let length = std::str::from_utf8(&data[mark + 12..mark + line]).ok()?;
     let length: usize = numbers(length.trim()).next()? as usize;
-    // The operator is part of it: `XI`, and one byte.
+    // The operator is part of it: `XI`, and the end of its line. (Where that should be two bytes
+    // it is one, and the length says too much.)
     let operator = find(data, mark + line, b"XI")?;
-    let end = operator.checked_add(length)?;
-    (length >= 3 && end <= data.len()).then_some((operator + 3, end))
+    let whole = line_end.len() == 1 || data[operator + 2..].starts_with(line_end);
+    let counted = 2 + line_end.len();
+    let start = operator + if whole { counted } else { 3 };
+    let end = start.checked_add(length.checked_sub(counted)?)?;
+    (end <= data.len()).then_some((start, end))
 }
 
 fn find(data: &[u8], from: usize, what: &[u8]) -> Option<usize> {
@@ -92,12 +117,23 @@ pub(super) fn to_page([a, b, c, d, x, y]: [f64; 6]) -> Affine {
     Affine::new([a, -b, -c, d, x, -y])
 }
 
-/// The image that the header `lines` and the data `pixels` make.
-pub(super) fn embedded<'t>(
+/// The pixels of an embedded image, as they are in the data.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Raw<'d> {
+    colors: &'d [u8],
+    opacities: Option<&'d [u8]>,
+    channels: usize,
+    width: usize,
+    /// What a grey image is printed with; white stays white.
+    black: Ink,
+}
+
+/// The image that the header `lines` make, and its pixels, which are among the data `pixels`.
+pub(super) fn embedded<'t, 'd>(
     lines: impl Iterator<Item = &'t str>,
-    pixels: &[u8],
+    pixels: &'d [u8],
     setup: &Setup,
-) -> Option<AiImage> {
+) -> Option<(AiImage, Raw<'d>)> {
     let mut name = None;
     let mut format = None;
     // What a grey image is printed with; white stays white.
@@ -129,7 +165,40 @@ pub(super) fn embedded<'t>(
         return None;
     }
     let colors = pixels.get(..count.checked_mul(channels)?)?;
-    let opacities = pixels.get(colors.len()..colors.len() + count);
+    let raw = Raw {
+        colors,
+        opacities: pixels.get(colors.len()..colors.len() + count),
+        channels,
+        width: w,
+        black,
+    };
+    let image = AiImage {
+        name,
+        size: [w as u32, h as u32],
+        pixels: None,
+        file: None,
+        to_board: to_page(m),
+        opacity: 1.0,
+        blend: BlendMode::Normal,
+        hidden: false,
+        clips: Vec::new(),
+        tile: None,
+        blends: false,
+    };
+    Some((image, raw))
+}
+
+/// The pixels as an [`AiImage`] has them.
+pub(super) fn decoded(raw: &Raw<'_>, setup: &Setup) -> Vec<u8> {
+    let Raw {
+        colors,
+        opacities,
+        channels,
+        width: w,
+        black,
+    } = *raw;
+    let count = colors.len() / channels;
+    let h = count / w;
     let greys: Vec<[u8; 3]> = match channels {
         1 => (0..=255)
             .map(|v| setup.tint(black, f64::from(v) / 255.0))
@@ -168,19 +237,7 @@ pub(super) fn embedded<'t>(
             });
         }
     });
-    Some(AiImage {
-        name,
-        size: [w as u32, h as u32],
-        pixels: Some(Arc::new(out)),
-        file: None,
-        to_board: to_page(m),
-        opacity: 1.0,
-        blend: BlendMode::Normal,
-        hidden: false,
-        clips: Vec::new(),
-        tile: None,
-        blends: false,
-    })
+    out
 }
 
 /// A linked file: `[a b c d x y] x0 y0 x1 y1 … (path)`, the corners in the numbers of the

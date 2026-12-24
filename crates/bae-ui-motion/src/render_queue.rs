@@ -14,15 +14,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
+use bae_anim::LayerQuality;
 use bae_app::{Registry, Resources};
 use bae_gpu::GpuContext;
 use bae_model::{FrameRate, PrimPath, Stage, Time};
 use bae_motion::query::CompInfo;
 use bae_platform::disk::WriteProblem;
 use bae_render::{
-    AnimEvaluator, ExportAlpha, ExportFormat, ExportJob, ExportSettings, ProxyUse, RenderError,
-    RenderPurpose, RenderRequest, Renderer, RendererConfig, SourceProvider, existing_files,
-    export_frames,
+    AnimEvaluator, ExportAlpha, ExportFormat, ExportJob, ExportSettings, LayerSwitchUse, ProxyUse,
+    RenderError, RenderPurpose, RenderRequest, Renderer, RendererConfig, SourceProvider, SwitchUse,
+    existing_files, export_frames,
 };
 use bae_ui::Accessible as _;
 use bae_ui::theme::color;
@@ -66,21 +67,64 @@ pub const FORMATS: &[ExportFormat] = &[
 
 /// Available render presets use the composition's work area. Field rendering
 /// and multi-machine output require export modes the renderer does not provide.
-const RS_TEMPLATES: [(&str, Option<QueueResolution>, ProxyUse); 5] = [
-    ("Best Settings", Some(QueueResolution::Full), ProxyUse::None),
-    ("DV Settings", None, ProxyUse::None),
-    ("Multi-Machine Settings", None, ProxyUse::None),
+/// The last: Motion Blur and Frame Blending, the same in each (AE 26.2.1).
+const RS_TEMPLATES: [(&str, Option<QueueResolution>, ProxyUse, SwitchUse); 5] = [
+    (
+        "Best Settings",
+        Some(QueueResolution::Full),
+        ProxyUse::None,
+        SwitchUse::Checked,
+    ),
+    ("DV Settings", None, ProxyUse::None, SwitchUse::Checked),
+    (
+        "Multi-Machine Settings",
+        None,
+        ProxyUse::None,
+        SwitchUse::Checked,
+    ),
     (
         "Current Settings",
         Some(QueueResolution::Current),
         ProxyUse::Current,
+        SwitchUse::Current,
     ),
     (
         "Draft Settings",
         Some(QueueResolution::Half),
         ProxyUse::Current,
+        SwitchUse::Off,
     ),
 ];
+
+/// Render Settings ▸ Motion Blur and Frame Blending, in AE's menu order.
+pub(crate) const SWITCH_USES: [(SwitchUse, &str); 3] = [
+    (SwitchUse::Current, "Current Settings"),
+    (SwitchUse::Checked, "On for Checked Layers"),
+    (SwitchUse::Off, "Off for All Layers"),
+];
+
+/// The menu entry of `v`.
+fn label_of<T: PartialEq>(entries: &[(T, &'static str)], v: &T) -> &'static str {
+    entries.iter().find(|(e, _)| e == v).map_or("", |(_, l)| l)
+}
+
+/// Render Settings ▸ Quality, in AE's menu order.
+pub(crate) const QUALITIES: [(Option<LayerQuality>, &str); 4] = [
+    (None, "Current Settings"),
+    (Some(LayerQuality::Best), "Best"),
+    (Some(LayerQuality::Draft), "Draft"),
+    (Some(LayerQuality::Wireframe), "Wireframe"),
+];
+
+/// Render Settings ▸ Effects, the same.
+pub(crate) const EFFECT_USES: [(SwitchUse, &str); 3] = [
+    (SwitchUse::Current, "Current Settings"),
+    (SwitchUse::Checked, "All On"),
+    (SwitchUse::Off, "All Off"),
+];
+
+/// Render Settings ▸ Solo Switches and Guide Layers.
+pub(crate) const LAYER_USES: [(bool, &str); 2] = [(true, "Current Settings"), (false, "All Off")];
 
 /// Render Settings ▸ Proxy Use, in AE's menu order.
 pub(crate) const PROXY_USES: [(ProxyUse, &str); 4] = [
@@ -560,6 +604,12 @@ pub struct QueueItem {
     pub(crate) resolution: QueueResolution,
     /// Render Settings ▸ Proxy Use (Best Settings: none).
     pub(crate) proxy_use: ProxyUse,
+    /// Render Settings ▸ Motion Blur (Best Settings: On for Checked Layers).
+    pub(crate) motion_blur: SwitchUse,
+    /// Render Settings ▸ Frame Blending, the same.
+    pub(crate) frame_blending: SwitchUse,
+    /// Render Settings ▸ Quality, Effects, Solo Switches, Guide Layers.
+    pub(crate) layers: LayerSwitchUse,
     /// Output Module ▸ Post-Render Action, run once the item is Done (File
     /// ▸ Create Proxy: Set Proxy; Composition ▸ Pre-render…: Import &
     /// Replace Usage).
@@ -1090,6 +1140,9 @@ impl RenderQueue {
             span: (Span::WorkArea, (start, end)),
             resolution: QueueResolution::Full,
             proxy_use: ProxyUse::None,
+            motion_blur: SwitchUse::Checked,
+            frame_blending: SwitchUse::Checked,
+            layers: LayerSwitchUse::BEST,
             post_render: PostRender::None,
             status: ItemStatus::Queued,
             render: true,
@@ -1154,9 +1207,12 @@ impl RenderQueue {
             if still.is_none() {
                 item.set_time_span(Span::Composition, comp);
             }
-            // Draft Settings: half resolution, Current Settings proxies.
+            // Draft Settings: half resolution, Current Settings proxies, draft
+            // quality, no motion blur or frame blending.
             item.resolution = QueueResolution::Half;
             item.proxy_use = ProxyUse::Current;
+            (item.motion_blur, item.frame_blending) = (SwitchUse::Off, SwitchUse::Off);
+            item.layers = LayerSwitchUse::DRAFT;
             item.post_render = PostRender::SetProxy(comp.path.clone());
             let module = &mut item.outputs[0];
             module.set_picked(&output);
@@ -1379,6 +1435,9 @@ impl RenderQueue {
             end: item.end,
             resolution: item.resolution,
             proxy_use: item.proxy_use,
+            motion_blur: item.motion_blur,
+            frame_blending: item.frame_blending,
+            layers: item.layers,
             cancel: item.cancel.clone(),
         })
     }
@@ -1569,6 +1628,9 @@ pub(crate) struct Job {
     end: i64,
     resolution: QueueResolution,
     proxy_use: ProxyUse,
+    motion_blur: SwitchUse,
+    frame_blending: SwitchUse,
+    layers: LayerSwitchUse,
     cancel: Arc<AtomicBool>,
 }
 
@@ -1787,6 +1849,9 @@ pub(crate) fn render_job(
 ) -> Result<ItemStatus, RenderError> {
     let started = Instant::now();
     evaluator.set_proxy_use(job.proxy_use);
+    evaluator.set_motion_blur(job.motion_blur);
+    evaluator.set_frame_blending(job.frame_blending);
+    evaluator.set_layer_switches(job.layers);
     let info = bae_motion::query::comp_info(stage, &job.comp)
         .ok_or_else(|| RenderError::Other(tr("The composition no longer exists.").to_owned()))?;
     // AE limits the range to the comp.
@@ -1960,7 +2025,7 @@ pub(crate) fn render_job(
                 for w in report
                     .failed_effects
                     .iter()
-                    .map(bae_render::FailedEffect::warning)
+                    .map(failed_effect)
                     .chain(
                         report
                             .failed_footage
@@ -2007,6 +2072,17 @@ pub(crate) fn failed_footage(stage: &Stage, failed: &bae_render::FailedFootage) 
 const BARS_MISSING: &str =
     "The file of “{file}” is missing: colour bars were rendered (layer {layers}, frames {frames})";
 const BARS_UNREADABLE: &str = "“{file}” could not be read: colour bars were rendered (layer {layers}, frames {frames}): {why}";
+
+/// The warning for an effect left out of frames.
+fn failed_effect(failed: &bae_render::FailedEffect) -> String {
+    let Some(memory) = bae_aex::effect::memory_taken(&failed.message) else {
+        return failed.warning();
+    };
+    tr("Effect “{effect}” took {memory} of memory and was stopped before the computer ran out. Frames {frames} were rendered without it: try smaller settings")
+        .replace("{effect}", &failed.effect)
+        .replace("{memory}", memory)
+        .replace("{frames}", &bae_render::frame_spans(&failed.frames))
+}
 
 /// The warning for an effect that drew frames with fewer pictures than its
 /// settings ask for.
@@ -2233,7 +2309,6 @@ pub fn start(
         .unwrap_or_default();
     let effects = resources.get::<PreviewEffects>().map(|e| e.0.clone());
     let prefs = crate::prefs::current(resources);
-    let nested_switches = prefs.bool("composition.switches_affect_nested_comps");
     {
         let mut queue = queue.lock();
         queue.follow(stage);
@@ -2266,9 +2341,8 @@ pub fn start(
     let worker = std::thread::Builder::new()
         .name("bae-render-queue".into())
         .spawn(move || {
-            let mut evaluator = AnimEvaluator::new(None)
+            let evaluator = AnimEvaluator::new(None)
                 .with_assets(bae_render::AssetFiles::open(project.as_deref()));
-            evaluator.set_nested_switches(nested_switches);
             run_worker(
                 &worker_queue,
                 &snapshot,
@@ -2673,8 +2747,21 @@ impl Panel for RenderQueuePanel {
         if self.panel_key(inv, cx) {
             return true;
         }
+        // Edit ▸ Duplicate: the selected render items (AE).
+        if inv.id == crate::actions::ids::DUPLICATE {
+            let selected: Vec<u64> = {
+                let of = |(id, v): (&u64, &ItemView)| v.selected.then_some(*id);
+                self.views.iter().filter_map(of).collect()
+            };
+            let queue = shared(cx.resources);
+            for id in selected {
+                queue.lock().duplicate(id, false);
+            }
+            return true;
+        }
         if inv.id != CHOOSE_OUTPUT {
-            return false;
+            // The commands of layers have none here (AE).
+            return crate::item_keys::is_of_layers(&inv.id);
         }
         let (Some(id), Some(index)) = (
             inv.params["item"].as_u64(),
@@ -3316,7 +3403,7 @@ fn item_ui(
             let render = comp.map(|_| templates::Render::capture(item));
             let mut rs: Vec<_> = RS_TEMPLATES
                 .iter()
-                .map(|(label, resolution, _)| (tr(label), resolution.is_some() && comp.is_some()))
+                .map(|(label, resolution, ..)| (tr(label), resolution.is_some() && comp.is_some()))
                 .collect();
             if let Some(lib) = library {
                 rs.extend(lib.render.keys().map(|n| (n.as_str(), comp.is_some())));
@@ -3371,6 +3458,18 @@ fn item_ui(
             indent,
             &format!("{} {} – {}", tr("Time Span:"), item.start, item.end),
         );
+        let layers = item.layers;
+        let of = |set: SwitchUse| label_of(&SWITCH_USES, &set);
+        for (title, set) in [
+            ("Quality:", label_of(&QUALITIES, &layers.quality)),
+            ("Effects:", label_of(&EFFECT_USES, &layers.effects)),
+            ("Solo Switches:", label_of(&LAYER_USES, &layers.solo)),
+            ("Guide Layers:", label_of(&LAYER_USES, &layers.guides)),
+            ("Motion Blur:", of(item.motion_blur)),
+            ("Frame Blending:", of(item.frame_blending)),
+        ] {
+            details(ui, indent, &format!("{} {}", tr(title), tr(set)));
+        }
         if let Some(rate) = item.frame_rate {
             let rate = crate::dialogs::fields::trimmed(rate.as_f64(), 2);
             details(ui, indent, &format!("{} {rate}", tr("Frame Rate:")));
@@ -3725,6 +3824,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     (
         "Effect “{effect}” used {used} of the {asked} pictures its settings ask for (frames {frames}): GPU memory has no room for more",
         "效果“{effect}”需要 {asked} 幅画面，显存放不下，只用了 {used} 幅（第 {frames} 帧）",
+    ),
+    (
+        "Effect “{effect}” took {memory} of memory and was stopped before the computer ran out. Frames {frames} were rendered without it: try smaller settings",
+        "效果“{effect}”占了 {memory} 内存，为了不拖垮电脑已被结束。第 {frames} 帧没有这个效果，请把参数改小再试",
     ),
     ("Failed", "失败"),
     (

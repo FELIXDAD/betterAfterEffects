@@ -222,6 +222,10 @@ pub fn plugin_notice_template(kind: bae_plugin::NoticeKind) -> &'static str {
         K::Disabled => {
             "Plugin {plugin} stopped working and was disabled for this session: {detail}"
         }
+        K::TooMuchMemory => {
+            "{plugin} took {detail} of memory and was stopped before the computer ran out: try \
+             smaller settings."
+        }
     }
 }
 
@@ -590,6 +594,21 @@ impl Workspace {
         self.dismiss_home();
     }
 
+    /// Whether the shortcut of `id` works while Home shows.
+    fn works_over_home(id: &str) -> bool {
+        use bae_ui::action::ids;
+        use bae_ui_motion::actions::ids as motion;
+        Self::opens_project(id)
+            || matches!(
+                id,
+                ids::OPEN_RECENT
+                    | ids::KEYBOARD_SHORTCUTS
+                    | ids::QUIT
+                    | motion::NEW_COMP
+                    | motion::PROJECT_SETTINGS
+            )
+    }
+
     /// Whether `id` opens, starts or imports a project ([`Self::project_opening`]).
     fn opens_project(id: &str) -> bool {
         use bae_ui_motion::actions::ids as motion;
@@ -849,17 +868,31 @@ impl Workspace {
         }
         self.workbench.set_external_modal(
             self.settings.is_open()
-                || self.home
                 || !self.alerts.is_empty()
                 || self.crash_repair.is_some()
                 || self.clear_cache.is_some(),
         );
+        // AE 26.2.1: Home covers the panels, and the keys that open, start or
+        // import something still work; it goes.
+        let mut over_home = Vec::new();
+        if self.home {
+            if !self.workbench.modal_open(resources) {
+                let takes = &Self::works_over_home;
+                over_home = (self.workbench).shortcuts_over_a_page(ui.ctx(), resources, takes);
+            }
+            if over_home.is_empty() {
+                self.workbench.set_external_modal(true);
+            } else {
+                self.dismiss_home();
+            }
+        }
         self.workbench
             .set_notice_clickable(status.notice_action.is_some());
         let mut clicked = None;
         let mut out = self
             .workbench
             .ui(ui, &cx, |ui| clicked = status_bar(ui, status));
+        out.extend(over_home);
         out.extend(clicked);
         if let Some(dialog) = &self.crash_repair {
             use super::crash_repair::Choice;
