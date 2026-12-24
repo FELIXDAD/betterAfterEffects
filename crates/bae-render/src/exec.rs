@@ -1973,6 +1973,9 @@ impl ExecCtx<'_> {
                 bae_anim::LayerQuality::Draft => flags::DRAFT,
                 bae_anim::LayerQuality::Wireframe => flags::WIREFRAME,
             };
+            if op.hard_mask {
+                fl |= flags::HARD_MASK;
+            }
             if op.preserve_transparency {
                 fl |= flags::PRESERVE;
             }

@@ -1019,9 +1019,6 @@ impl GpuPreview {
         let wait = !histogram && (heavy || self.comp_may_wait(resources, stage, path));
         let live =
             (!overrides.is_empty() || live_edit.is_some() || wait).then(|| overrides.clone());
-        self.engine.anim.set_nested_switches(
-            crate::prefs::current(resources).bool("composition.switches_affect_nested_comps"),
-        );
         self.engine.anim.set_overrides(overrides);
         if self.changes.sync(stage, |event| match event {
             Some(event) => bae_render::CompEvaluator::invalidate(&mut self.engine.anim, event),
@@ -1471,17 +1468,12 @@ impl GpuPreview {
             sources.map(|s| s.0.generation()),
             self.effects_version(resources, stage),
         );
-        let nested_switches =
-            crate::prefs::current(resources).bool("composition.switches_affect_nested_comps");
         match &self.live_scene {
-            Some(scene) if scene.key == scene_key && scene.nested_switches == nested_switches => {
-                scene.clone()
-            }
+            Some(scene) if scene.key == scene_key => scene.clone(),
             _ => {
                 let scene = Arc::new(crate::live_preview::LiveScene {
                     key: scene_key,
                     files: self.files.clone(),
-                    nested_switches,
                     snapshot: crate::preview_snapshot::PreviewSnapshot::take(stage),
                     sources: sources.cloned(),
                     effects: effects.cloned(),

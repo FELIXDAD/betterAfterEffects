@@ -443,8 +443,8 @@ impl<'a> MockPass<'a> {
             let out_point = sample(layer, "out_point", time)
                 .and_then(|v| v.as_time())
                 .unwrap_or(duration);
-            let solo_ok = boolean(layer, "solo", time).unwrap_or(false)
-                || !soloed.contains(&group(layer));
+            let solo_ok =
+                boolean(layer, "solo", time).unwrap_or(false) || !soloed.contains(&group(layer));
             let guide = boolean(layer, "guide", time).unwrap_or(false);
             let guide_ok = !guide || (depth == 0 && self.purpose == RenderPurpose::Preview);
             let kind = string(layer, "kind", local).unwrap_or_else(|| "solid".to_owned());

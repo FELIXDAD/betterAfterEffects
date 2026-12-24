@@ -140,6 +140,7 @@ const FLAG_LIT_SAMPLES: u32 = 2048u;
 const FLAG_OCCLUDE: u32 = 16384u;
 const FLAG_BICUBIC: u32 = 32768u;
 const FLAG_AREA: u32 = 65536u;
+const FLAG_HARD_MASK: u32 = 131072u;
 
 // AE's bicubic layer sampling: Keys' cubic convolution with a = -0.75
 // (matched to AE 26.2.1 renders of a magnified step).
@@ -710,13 +711,28 @@ fn layer_px(d: Draw, di: u32, p: vec2<f32>, ix: vec4<f32>, iy: vec4<f32>, iw: ve
     let dr = (d.rect.zw - u) * kxy / footprint;
     let cov2 = clamp(min(dl, vec2<f32>(0.5)) + min(dr, vec2<f32>(0.5)), vec2<f32>(0.0), vec2<f32>(1.0));
     var k = whole(cov2.x * cov2.y);
+    // Draft quality has no soft edges, wireframes neither (AE 26.2.1).
+    if (flags & (FLAG_DRAFT | FLAG_WIREFRAME)) != 0u { k = step(0.5, k); }
     if k <= 0.0 { return out; }
 
     var src: vec4<f32>;
     var light: vec3<f32>;
     if (flags & FLAG_WIREFRAME) != 0u {
-        let edge = min((u - d.rect.xy) * kxy, (d.rect.zw - u) * kxy);
-        k *= clamp(1.5 - min(edge.x, edge.y), 0.0, 1.0);
+        // A white line one pixel wide around the layer, and in 2D its diagonals:
+        // one pixel of each column, or each row of a steep one.
+        let step_u = max(abs(du_dx), abs(du_dy));
+        let edge = min(u - d.rect.xy, d.rect.zw - u) / step_u;
+        var on = min(edge.x, edge.y) < 1.0;
+        if !projective {
+            let size = d.rect.zw - d.rect.xy;
+            let at = (u - d.rect.xy) / size;
+            let gx = du_dx / size;
+            let gy = du_dy / size;
+            let down = max(abs(gx.x - gx.y), abs(gy.x - gy.y));
+            let up = max(abs(gx.x + gx.y), abs(gy.x + gy.y));
+            on = on || abs(at.x - at.y) < 0.5 * down || abs(at.x + at.y - 1.0) < 0.5 * up;
+        }
+        k = select(0.0, k, on);
         src = vec4<f32>(1.0);
         light = src.rgb;
     } else if (flags & FLAG_TEXTURE) != 0u {
@@ -779,6 +795,8 @@ fn layer_px(d: Draw, di: u32, p: vec2<f32>, ix: vec4<f32>, iy: vec4<f32>, iw: ve
         } else {
             mv = mask_sample(m, d.mask_clip);
         }
+        // (AE 26.2.1: all of a pixel the mask reaches into.)
+        if (flags & FLAG_HARD_MASK) != 0u { mv = step(0.03, mv); }
         k = k * clamp(d.mask_val.x + d.mask_val.y * mv, 0.0, 1.0);
     }
     // Pieces of 3D layers cut at intersections (AE-CMP-405): the piece drawn

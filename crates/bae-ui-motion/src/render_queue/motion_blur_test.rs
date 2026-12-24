@@ -12,18 +12,8 @@ fn alpha(rgba: &[u8]) -> Vec<u8> {
 }
 
 fn export_alpha(gpu: &Arc<GpuContext>, stage: &Stage, comp: &PrimPath, frame: i64) -> Vec<u8> {
-    export_with_switches(gpu, stage, comp, frame, true)
-}
-
-fn export_with_switches(
-    gpu: &Arc<GpuContext>,
-    stage: &Stage,
-    comp: &PrimPath,
-    frame: i64,
-    nested_switches: bool,
-) -> Vec<u8> {
     // As the viewer shows it.
-    export_as(gpu, stage, comp, frame, nested_switches, |item| {
+    export_as(gpu, stage, comp, frame, |item| {
         assert!(super::templates::apply_render(
             item,
             &bae_motion::query::comp_info(stage, comp).unwrap(),
@@ -38,7 +28,6 @@ fn export_as(
     stage: &Stage,
     comp: &PrimPath,
     frame: i64,
-    nested_switches: bool,
     set: impl FnOnce(&mut QueueItem),
 ) -> Vec<u8> {
     let dir = tempfile::tempdir().unwrap();
@@ -58,8 +47,7 @@ fn export_as(
         (item.start, item.end) = (frame, frame);
         assert!(q.begin());
     }
-    let mut evaluator = bae_render::AnimEvaluator::new(None);
-    evaluator.set_nested_switches(nested_switches);
+    let evaluator = bae_render::AnimEvaluator::new(None);
     run_worker(
         &queue,
         &crate::preview_snapshot::PreviewSnapshot::take(stage),
@@ -240,10 +228,7 @@ fn nested_layers_blur_whatever_the_pre_comp_layer_has() {
         let pixels = bae_gpu::transfer::read_texture(&gpu, published.view.texture()).unwrap();
         let shown = alpha(&pixels.data);
         assert!(shown.iter().any(|&a| (1..255).contains(&a)));
-        assert_eq!(
-            shown,
-            export_with_switches(&gpu, &stage, &outer, 1, enabled)
-        );
+        assert_eq!(shown, export_alpha(&gpu, &stage, &outer, 1));
     }
 }
 
@@ -279,7 +264,7 @@ fn the_render_settings_say_whether_layers_blur() {
         let stage = scene.stage();
         let info = bae_motion::query::comp_info(stage, &comp).unwrap();
         let blurs = |set: &dyn Fn(&mut QueueItem)| {
-            let shown = export_as(&gpu, stage, &comp, 1, true, set);
+            let shown = export_as(&gpu, stage, &comp, 1, set);
             shown.iter().any(|a| (1..255).contains(a))
         };
         assert!(blurs(&|_| {}), "a new item, comps {comp_on}");

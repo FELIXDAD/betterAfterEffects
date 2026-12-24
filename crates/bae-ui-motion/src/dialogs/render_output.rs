@@ -9,7 +9,7 @@
 
 use bae_model::{PrimPath, Stage};
 use bae_motion::query::{self, CompInfo};
-use bae_render::{ExportFormat, SwitchUse};
+use bae_render::{ExportFormat, LayerSwitchUse, SwitchUse};
 use bae_ui::dialog::{self, Choice, GroupTitle, Outcome};
 use bae_ui::{PanelContext, tr};
 use egui::{Id, Ui};
@@ -41,13 +41,18 @@ fn fixed_menu(ui: &mut Ui, id: &str, entries: &[&'static str], selected: usize, 
     dialog::dropdown(ui, id, &mut index, &choices, width);
 }
 
-/// The menu of Motion Blur and Frame Blending.
-fn switch_menu(ui: &mut Ui, id: &str, set: &mut SwitchUse) {
-    let uses = render_queue::SWITCH_USES;
+/// A menu of `uses`, Current Settings first and apart.
+fn use_menu<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    id: &str,
+    uses: &[(T, &'static str)],
+    set: &mut T,
+    width: f32,
+) {
     let mut choices: Vec<Choice<'_>> = vec![Choice::Item(tr(uses[0].1)), Choice::Separator];
     choices.extend(uses[1..].iter().map(|(_, l)| Choice::Item(tr(l))));
     let mut i = uses.iter().position(|(u, _)| u == set).unwrap_or(1);
-    if dialog::dropdown(ui, id, &mut i, &choices, 219.0).changed() {
+    if dialog::dropdown(ui, id, &mut i, &choices, width).changed() {
         *set = uses[i].0;
     }
 }
@@ -90,6 +95,7 @@ pub struct RenderSettings {
     proxy_use: bae_render::ProxyUse,
     motion_blur: SwitchUse,
     frame_blending: SwitchUse,
+    layers: LayerSwitchUse,
     /// Use this frame rate, not the comp's.
     other_rate: bool,
     skip_existing: bool,
@@ -121,6 +127,7 @@ impl RenderSettings {
             proxy_use: it.proxy_use,
             motion_blur: it.motion_blur,
             frame_blending: it.frame_blending,
+            layers: it.layers,
             other_rate: it.frame_rate.is_some(),
             skip_existing: it.skip_existing,
             rate: it.frame_rate.unwrap_or(it.other_rate).as_f64(),
@@ -172,6 +179,7 @@ impl RenderSettings {
                     it.proxy_use = self.proxy_use;
                     it.motion_blur = self.motion_blur;
                     it.frame_blending = self.frame_blending;
+                    it.layers = self.layers;
                     it.skip_existing = self.skip_existing;
                     it.other_rate = bae_model::FrameRate::from_fps(self.rate);
                     it.frame_rate = self.other_rate.then_some(it.other_rate);
@@ -216,7 +224,8 @@ impl RenderSettings {
                 .scaled_size(info.width, info.height);
             let left = column(ui, 0.0, 300.0, |ui| {
                 settings_row(ui, 80.0, tr("Quality:"), |ui| {
-                    fixed_menu(ui, "rs-quality", QUALITY, 2, 200.0);
+                    let uses = &render_queue::QUALITIES;
+                    use_menu(ui, "rs-quality", uses, &mut self.layers.quality, 200.0);
                 });
                 ui.add_space(12.0);
                 settings_row(ui, 80.0, tr("Resolution:"), |ui| {
@@ -260,17 +269,24 @@ impl RenderSettings {
                         self.proxy_use = uses[i].0;
                     }
                 });
-                for (label, id, entries, selected) in [
-                    ("Effects:", "rs-effects", EFFECTS, 0),
-                    ("Solo Switches:", "rs-solo", SOLO, 0),
-                    ("Guide Layers:", "rs-guides", GUIDES, 2),
-                    ("Color Depth:", "rs-depth", DEPTH, 0),
+                ui.add_space(12.0);
+                settings_row(ui, 99.0, tr("Effects:"), |ui| {
+                    let uses = &render_queue::EFFECT_USES;
+                    use_menu(ui, "rs-effects", uses, &mut self.layers.effects, 173.0);
+                });
+                for (label, id, set) in [
+                    ("Solo Switches:", "rs-solo", &mut self.layers.solo),
+                    ("Guide Layers:", "rs-guides", &mut self.layers.guides),
                 ] {
                     ui.add_space(12.0);
                     settings_row(ui, 99.0, tr(label), |ui| {
-                        fixed_menu(ui, id, entries, selected, 173.0);
+                        use_menu(ui, id, &render_queue::LAYER_USES, set, 173.0);
                     });
                 }
+                ui.add_space(12.0);
+                settings_row(ui, 99.0, tr("Color Depth:"), |ui| {
+                    fixed_menu(ui, "rs-depth", DEPTH, 0, 173.0);
+                });
             });
             ui.advance_cursor_after_rect(egui::Rect::from_min_max(
                 ui.cursor().min,
@@ -282,7 +298,8 @@ impl RenderSettings {
         dialog::group_box(ui, GroupTitle::Text(tr("Time Sampling")), |ui| {
             let left = column(ui, 0.0, 310.0, |ui| {
                 settings_row(ui, 80.0, tr("Frame Blending:"), |ui| {
-                    switch_menu(ui, "rs-blending", &mut self.frame_blending);
+                    let uses = &render_queue::SWITCH_USES;
+                    use_menu(ui, "rs-blending", uses, &mut self.frame_blending, 219.0);
                 });
                 ui.add_space(12.0);
                 settings_row(ui, 80.0, tr("Field Render:"), |ui| {
@@ -297,7 +314,8 @@ impl RenderSettings {
                 });
                 ui.add_space(12.0);
                 settings_row(ui, 80.0, tr("Motion Blur:"), |ui| {
-                    switch_menu(ui, "rs-motion-blur", &mut self.motion_blur);
+                    let uses = &render_queue::SWITCH_USES;
+                    use_menu(ui, "rs-motion-blur", uses, &mut self.motion_blur, 219.0);
                 });
                 ui.add_space(12.0);
                 settings_row(ui, 80.0, tr("Time Span:"), |ui| {
@@ -415,11 +433,7 @@ impl RenderSettings {
 
 /// AE's Render Settings menus ("---": a separator) and, in `fixed_menu`
 /// calls, the entry BAE renders with.
-const QUALITY: &[&str] = &["Current Settings", "---", "Best", "Draft", "Wireframe"];
 const DISK_CACHE: &[&str] = &["Current Settings", "---", "Read Only"];
-const EFFECTS: &[&str] = &["Current Settings", "---", "All On", "All Off"];
-const SOLO: &[&str] = &["Current Settings", "---", "All Off"];
-const GUIDES: &[&str] = &["Current Settings", "---", "All Off"];
 const DEPTH: &[&str] = &[
     "Current Settings",
     "---",

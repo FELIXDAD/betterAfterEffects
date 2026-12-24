@@ -239,6 +239,14 @@ impl LayerQuality {
             _ => Self::Best,
         }
     }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Wireframe => "wireframe",
+            Self::Draft => "draft",
+            Self::Best => "best",
+        }
+    }
 }
 
 /// A layer's Frame Blending switch.

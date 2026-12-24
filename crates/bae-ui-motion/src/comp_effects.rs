@@ -94,8 +94,7 @@ impl LayerEffects {
         Some(Self {
             enabled: on(&view, "enabled", true),
             // (A camera's or light's hides none of the others.)
-            solo: on(&view, "solo", false)
-                && !matches!(kind, Some("camera" | "light" | "audio")),
+            solo: on(&view, "solo", false) && !matches!(kind, Some("camera" | "light" | "audio")),
             guide: on(&view, "guide", false),
             matte: item("track_matte_layer"),
             shows,

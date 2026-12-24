@@ -641,12 +641,28 @@ pub(crate) fn set_layer_switch(
     attr: &str,
     value: bae_model::Value,
 ) {
+    set_layer_switches(cx, layers, attr, value, None);
+}
+
+/// [`set_layer_switch`], with the `sampling` a click on the quality switch sets as well.
+pub(crate) fn set_layer_switches(
+    cx: &mut PanelContext<'_>,
+    layers: impl serde::Serialize,
+    attr: &str,
+    value: bae_model::Value,
+    sampling: Option<&str>,
+) {
     let mut params = json!({"layers": layers, "attr": attr, "value": value});
+    if let Some(sampling) = sampling {
+        params["sampling"] = json!(sampling);
+    }
+    let prefs = crate::prefs::current(cx.resources);
     if matches!(attr, "frame_blending" | "motion_blur") {
-        params["enable_comp_switch"] = json!(
-            crate::prefs::current(cx.resources)
-                .bool("previews.auto_enable_frame_blending_motion_blur")
-        );
+        params["enable_comp_switch"] =
+            json!(prefs.bool("previews.auto_enable_frame_blending_motion_blur"));
+    }
+    if matches!(attr, "frame_blending" | "motion_blur" | "quality") {
+        params["nested"] = json!(prefs.bool("composition.switches_affect_nested_comps"));
     }
     cx.invoke_with("layer.set_attr", params);
 }
@@ -5060,21 +5076,22 @@ fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> 
             } else {
                 layers.clone()
             };
+            // (One that has it already may show a comp whose layers do not.)
+            let inside = crate::prefs::current(cx.resources)
+                .bool("composition.switches_affect_nested_comps");
             let targets: Vec<PrimPath> = pool
                 .iter()
                 .filter(|l| {
-                    quality_of(stage, l) != quality
-                        && !query::is_locked(stage, l)
+                    (quality_of(stage, l) != quality
+                        || inside && query::precomp_source(stage, l).is_some())
                         && query::layer_kind(stage, l)
                             .is_some_and(|k| !matches!(k.as_str(), "camera" | "light" | "audio"))
                 })
                 .cloned()
                 .collect();
             if !targets.is_empty() {
-                cx.invoke_with(
-                    "layer.set_attr",
-                    json!({"layers": targets, "attr": "quality", "value": {"type": "enum", "value": quality}}),
-                );
+                let quality = bae_model::Value::Enum(quality.to_owned());
+                set_layer_switch(cx, targets, "quality", quality);
             }
         }
         // Layer ▸ Quality ▸ Bilinear / Bicubic (Alt+B / Alt+Shift+B).
