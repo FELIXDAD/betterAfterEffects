@@ -483,6 +483,7 @@ const NOT_IN_PARTS: &[&str] = &[
     "APC Foam",
     "APC Radio Waves",
     "APC Shatter",
+    "APC Wave World",
     "CC Ball Action",
     "CC Bubbles",
     "CC Drizzle",

@@ -140,9 +140,20 @@ fn what_repeats_the_edges_draws_the_same_from_a_part() {
     let edge = IRect::new(0, 0, INK.x1 - dx, INK.y1 - dy);
     let (mut wrong, mut parts) = (Vec::new(), [0; 2]);
     for (name, repeat, most) in [
-        // (In linear light: near black the last bit is 256 times as much.)
-        ("ADBE Gaussian Blur 2", 3, hair / 4.0),
-        ("ADBE Box Blur2", 4, hair),
+        // (In linear light: near black the last bit is 256 times as much. A processor that
+        // draws reads the smaller image of a wide blur a hair beside where a GPU does.)
+        (
+            "ADBE Gaussian Blur 2",
+            3,
+            if common::software(&gpu) {
+                1e-3
+            } else {
+                hair / 4.0
+            },
+        ),
+        // (Half a level of 8 bits: a wide one runs on a smaller image, whose pixels are not the
+        // same ones when its input is cropped.)
+        ("ADBE Box Blur2", 4, hair.max(0.5 / 255.0)),
     ] {
         for (size, way) in [(1.5, 1), (4.0, 2), (9.0, 3), (13.7, 1), (60.0, 1)] {
             for scale in [1.0, 0.5] {
@@ -333,8 +344,9 @@ fn check_parts(first: usize) {
             } else {
                 0.0
             };
+            // (Half a level of 8 bits.)
             let hair = if common::software(&gpu) {
-                near.max(1e-3)
+                near.max(2e-3)
             } else {
                 near
             };
