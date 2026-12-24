@@ -3,10 +3,11 @@
 //! glyphs of a fallback font without Unicode, one page as large as the selection).
 
 use bae_interop_ai::{
-    AiImage, AiItem, AiPath, Artwork, Copied, Error, Fit, Pictures, Placing, artwork_layers,
+    AiImage, AiItem, AiPath, Artwork, Board, Copied, Error, Fit, Pictures, Placing, artwork_layers,
     read_clipboard, read_native,
 };
 use bae_model::{PrimTree, PrimType, Value};
+use bae_vector::kurbo::Rect;
 use bae_vector::{BlendMode, Brush, FillRule, GradientKind, LineCap, LineJoin, PaintKind};
 
 fn layers_in(copied: &Copied, size: [f64; 2]) -> Result<Artwork, Error> {
@@ -1229,6 +1230,54 @@ fn mixed_groups_are_comps() {
     assert_eq!(art.layers.len(), 5);
 }
 
+/// A clipping path with a fill and a stroke, as a picture in a frame has it: the fill is below the
+/// picture, the stroke above it, and neither is cut. The picture is there: nothing asks the PDF.
+#[test]
+fn clipping_paths_can_be_painted() {
+    let image = "%AI5_BeginRaster|() 1 XG|[ 1 0 0 1 0 100 ] 0 0 1 1 1 1 8 3 1 0|%%BeginData: 6|XI|000\
+        |%%EndData|XH|%AI5_EndRaster|N";
+    let framed = |op: &str| {
+        let art = format!(
+            "q|{image}|0 0 0 0 1 1 0 Xa|0 0 0 0 0 0 1 XA|3 w|{SQUARE}|h|W|{op}|Q|\
+             %_/XMLUID : (Photo) ; (AI10_ArtUID) ,|0 0.5 0 2 0 Xy|0 0 Xd|6 () XW|{SQUARE}|f"
+        );
+        let copied = read_native(native("", &art).as_bytes()).unwrap();
+        let [AiItem::Path(_), AiItem::Group(photo)] = &copied.doc.artboards[0].layers[0].items[..]
+        else {
+            panic!("{:?}", copied.doc)
+        };
+        assert_eq!((photo.name.as_deref(), photo.opacity), (Some("Photo"), 0.5));
+        photo.clone()
+    };
+    let is_cut = |item: &AiItem| {
+        let AiItem::Group(cut) = item else {
+            panic!("{item:?}")
+        };
+        assert_eq!(cut.clip.as_ref().map(Vec::len), Some(1));
+        assert!(matches!(cut.items[..], [AiItem::Image(_)]));
+    };
+    let both = framed("b");
+    let [AiItem::Path(line), cut, AiItem::Path(ground)] = &both.items[..] else {
+        panic!("{both:?}")
+    };
+    is_cut(cut);
+    assert!(both.clip.is_none());
+    assert!(matches!(line.paints[..], [ref p] if matches!(p.kind, PaintKind::Stroke(_))));
+    assert_eq!(ground.paints.len(), 1);
+    assert_eq!(ground.paints[0].brush, Brush::Solid([1.0, 1.0, 0.0, 1.0]));
+    let line = framed("s");
+    assert!(matches!(line.items[..], [AiItem::Path(_), ref cut] if { is_cut(cut); true }));
+    let ground = framed("f");
+    assert!(matches!(ground.items[..], [ref cut, AiItem::Path(_)] if { is_cut(cut); true }));
+    let plain = framed("n");
+    is_cut(&AiItem::Group(plain));
+    // Of a compound path all parts are painted.
+    let art = format!("q|{SQUARE}|f|*u|{SQUARE}|h|W|b|20 20 m|20 40 L|40 40 L|h|W|b|*U|Q|9 () XW");
+    let copied = read_native(native("", &art).as_bytes()).unwrap();
+    let parts: Vec<usize> = paths(&copied).iter().map(|p| p.subpaths.len()).collect();
+    assert_eq!(parts, [2, 1, 2]);
+}
+
 /// A compound path of groups, as letters made outlines are, has the paths of all of them, however
 /// deep: made of letters, of a group and a shape, of compound paths; in a clip, as a clip, with
 /// an effect.
@@ -1293,6 +1342,40 @@ fn compound_paths_of_groups_are_whole() {
     let clip = format!("q|{SQUARE}|f|{SQUARE}|h|W|n|Q|9 () XW|{one}");
     let why = read(&compound(&clip)).unwrap_err();
     assert_eq!(why, "a compound path of other things");
+}
+
+/// The pixels of such a comp are pixels of the comp it is in, wherever the group is, and it has
+/// all of the group.
+#[test]
+fn comps_of_groups_are_on_whole_pixels() {
+    let art = format!(
+        "0 0 0 0 1 0 0 Xa|{SQUARE}|f|u|q|{SQUARE}|f|10.3 10.7 m|10.3 30.2 L|30.9 30.2 L|\
+         30.9 10.7 L|h|W|n|Q|9 () XW|12.4 12 m|12.4 40.5 L|15 40.5 L|f|U|9 () XW"
+    );
+    let copied = read_native(native("", &art).as_bytes()).unwrap();
+    // Alone in the comp, and with an artboard that is made one and a half times as large.
+    let rect = copied.doc.artboards[0].size.map(|v| v.max(100.0));
+    let board = Board {
+        name: String::new(),
+        rect: Rect::new(0.0, 0.0, rect[0], rect[1]),
+    };
+    let on_a_board = Copied {
+        boards: vec![board],
+        ..copied.clone()
+    };
+    let larger = rect.map(|v| v * 1.5);
+    for (copied, size, scale) in [(copied, [200.0; 2], 1.0), (on_a_board, larger, 1.5)] {
+        let art = layers_in(&copied, size).unwrap();
+        let (name, comp) = &art.comps[0];
+        let layer = art.layers.iter().find(|l| l.name == *name).unwrap();
+        let [width, height] = comp.size.map(f64::from);
+        let [x, y] = position(layer);
+        let (left, top) = (x - width / 2.0, y - height / 2.0);
+        assert!((left - left.round()).abs() < 1e-6 && (top - top.round()).abs() < 1e-6);
+        // 10.3 to 30.9 across, 10.7 to 40.5 down.
+        assert!(width >= 20.6 * scale && width <= 20.6 * scale + 2.0);
+        assert!(height >= 29.8 * scale && height <= 29.8 * scale + 2.0);
+    }
 }
 
 /// The opacity and the blending mode of a layer: each object has them where they lie beside each

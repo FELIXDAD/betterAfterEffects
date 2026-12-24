@@ -61,7 +61,7 @@ struct Node {
     name: Option<String>,
     /// Of a path's points; of a clip group's path.
     bounds: Option<Rect>,
-    /// A path with its look.
+    /// A path with its look; a clip group's path while the group is open, where that is painted.
     path: Option<AiPath>,
     /// The path's stroke and fill, where these are patterns.
     tilings: [Option<Tiling>; 2],
@@ -559,7 +559,10 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                 let bounds = bounds(&path.vertices);
                 let shown = bounds.is_some() && !matches!(op, "n" | "N");
                 if clips {
-                    if shown {
+                    let plain = look.patterns(op).iter().all(Option::is_none);
+                    let painted = look.paint(vec![path.clone()], op, &setup);
+                    let painted = painted.filter(|_| shown && plain);
+                    if shown && painted.is_none() {
                         out.lack("a painted clipping path");
                     }
                     if deeper > 0 {
@@ -571,6 +574,11 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                         clip.bounds = union(clip.bounds, bounds);
                         clip.clip.push(path);
                         clip.even_odd |= look.even_odd;
+                        if let Some(mut painted) = painted {
+                            let before = clip.path.take().map_or(Vec::new(), |p| p.subpaths);
+                            painted.subpaths.splice(0..0, before);
+                            clip.path = Some(painted);
+                        }
                     }
                     continue;
                 }
@@ -710,6 +718,26 @@ fn close(open: &mut Vec<Node>) -> bool {
         if node.bounds.is_none() {
             return false;
         }
+    }
+    // A clipping path with a fill and a stroke: that is below all it cuts, this above, uncut.
+    if let Some(path) = node.path.take_if(|_| node.kind == Kind::Clip) {
+        let part = |fill: bool| {
+            let mut path = path.clone();
+            path.paints
+                .retain(|p| matches!(p.kind, PaintKind::Fill(_)) == fill);
+            Some(Node {
+                kind: Kind::Path,
+                bounds: node.bounds,
+                path: (!path.paints.is_empty()).then_some(path),
+                ..Node::default()
+            })
+            .filter(|n| n.path.is_some())
+        };
+        let (below, above) = (part(true), part(false));
+        node = Node {
+            children: below.into_iter().chain([node]).chain(above).collect(),
+            ..Node::default()
+        };
     }
     open.last_mut().expect("one is open").children.push(node);
     true

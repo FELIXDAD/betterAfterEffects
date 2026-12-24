@@ -1228,6 +1228,7 @@ mod tests {
             tree: None,
             text_outlines: Vec::new(),
             nested: None,
+            definitions: Vec::new(),
             keys: None,
         };
         let base = LayerFacts {

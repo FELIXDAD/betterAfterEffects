@@ -1308,26 +1308,14 @@ fn compile_layer(
     )
     .then(|| Prop::read(v, ty, l::AUDIO_LEVELS, Value::Vec2([0.0; 2])));
 
-    // Only an authored opinion counts here: without one, AE's per-kind default applies.
-    let auto_orient = match v.value(l::AUTO_ORIENT).and_then(Value::as_str) {
-        Some("along_path") => AutoOrient::AlongPath,
-        Some("towards_point_of_interest") => AutoOrient::Towards,
-        Some(_) => AutoOrient::Off,
-        // No opinion: two-node cameras and spot/parallel lights aim at their POI.
-        None => match kind {
-            LayerKind::Camera if setting_str(v, lt, cam::TYPE).as_deref() != Some("one_node") => {
-                AutoOrient::Towards
-            }
-            LayerKind::Light
-                if matches!(
-                    setting_str(v, lt, li::TYPE).as_deref(),
-                    Some("spot") | Some("parallel") | None
-                ) =>
-            {
-                AutoOrient::Towards
-            }
-            _ => AutoOrient::Off,
-        },
+    let said = |attr: &str| v.value(attr).and_then(Value::as_str);
+    // A light that shines all round does not turn, nor what is parented to it.
+    let turns =
+        kind != LayerKind::Light || matches!(said(li::TYPE), None | Some("spot" | "parallel"));
+    let auto_orient = match bae_model::schema::auto_orient(said) {
+        "along_path" => AutoOrient::AlongPath,
+        "towards_point_of_interest" if turns => AutoOrient::Towards,
+        _ => AutoOrient::Off,
     };
 
     let p = |attr: &str, fallback: Value| Prop::read(v, ty, attr, fallback);
@@ -2088,13 +2076,15 @@ impl CompiledComp {
 pub(crate) type Reuse = Vec<Option<EvaluatedLayer>>;
 
 impl CompiledComp {
-    /// Evaluates the comp at `time`. With `reuse`, the layers it does not
+    /// Evaluates the comp at `time`; `frame`: the time that says which layers
+    /// are on, another one for a shutter sample. With `reuse`, the layers it does not
     /// sample again are taken as they are, except what depends on other
     /// layers (visibility under solo, matrices, camera and light state),
     /// which is worked out for every layer as without it.
     pub(crate) fn evaluate(
         &self,
         time: Time,
+        frame: Time,
         comp_id: usize,
         js: Option<&Ctx<'_>>,
         reuse: Option<Reuse>,
@@ -2173,7 +2163,7 @@ impl CompiledComp {
                     lt,
                     js,
                 };
-                let active = layer.timing.is_active(time);
+                let active = layer.timing.is_active(frame);
                 let visible =
                     layer.switches.enabled && active && (!video_solo || layer.switches.solo);
                 let tf = sample_transform(layer, &cx);
@@ -3004,24 +2994,31 @@ impl Evaluator {
         result.map(|out| (out, reads))
     }
 
-    /// Append one shutter sample to a frame's expression trace. Its time
-    /// and overrides belong to this instance of the nested composition.
-    pub fn evaluate_local_traced(
+    /// [`Self::evaluate_local`] at `time`, a shutter sample of the frame at
+    /// `frame`: things are where they are at the sample, and the cameras, lights
+    /// and layers are on that are at the frame, also where one starts or ends
+    /// within the shutter (AE 26.2.1). Appended to the frame's expression trace
+    /// `reads`; its time and overrides belong to this instance of the nested
+    /// composition.
+    pub fn evaluate_shutter(
         &mut self,
         stage: &Stage,
         comp: &PrimPath,
-        time: Time,
+        (time, frame): (Time, Time),
         instance: &[(&PrimPath, Time)],
-        reads: &mut crate::FrameReads,
+        reads: Option<&mut crate::FrameReads>,
     ) -> Result<EvaluatedComp, EvalError> {
+        let Some(reads) = reads else {
+            return self.evaluate_layers(stage, comp, (time, frame), instance);
+        };
         self.frame_reads = Some(std::mem::take(reads));
-        let result = self.evaluate_local(stage, comp, time, instance);
+        let result = self.evaluate_layers(stage, comp, (time, frame), instance);
         *reads = self.frame_reads.take().expect("trace installed");
         result
     }
 
-    /// Evaluate this composition's layers, cameras, lights and masks at a
-    /// shutter sample. Expressions and instance overrides still apply. The
+    /// Evaluate this composition's layers, cameras, lights and masks at
+    /// `time`. Expressions and instance overrides still apply. The
     /// renderer samples the child layers' motion in their own compositions,
     /// so a pre-comp source here carries its mapped time and no nested frame.
     /// `instance`: the pre-comp layers showing `comp` with their layer times,
@@ -3035,13 +3032,23 @@ impl Evaluator {
         time: Time,
         instance: &[(&PrimPath, Time)],
     ) -> Result<EvaluatedComp, EvalError> {
+        self.evaluate_layers(stage, comp, (time, time), instance)
+    }
+
+    fn evaluate_layers(
+        &mut self,
+        stage: &Stage,
+        comp: &PrimPath,
+        (time, frame): (Time, Time),
+        instance: &[(&PrimPath, Time)],
+    ) -> Result<EvaluatedComp, EvalError> {
         let compiled = if instance.is_empty() {
             self.compiled(stage, comp)?
         } else {
             self.instance(stage, comp, instance)?
         };
         let begin = self.frame_reads.as_ref().map_or(0, |r| r.samples.len());
-        let out = self.evaluate_compiled(stage, &compiled, time, None);
+        let out = self.evaluate_compiled(stage, &compiled, (time, frame), None);
         if !instance.is_empty()
             && let Some(frame) = &mut self.frame_reads
         {
@@ -3159,7 +3166,7 @@ impl Evaluator {
                 }
                 reuse
             });
-        let mut out = self.evaluate_compiled(stage, &compiled, time, reuse);
+        let mut out = self.evaluate_compiled(stage, &compiled, (time, time), reuse);
         self.evaluate_precomps(stage, comp, &mut out, &mut Vec::new());
         let out = Arc::new(out);
         if self.last.len() == KEPT_EVALUATIONS {
@@ -3181,13 +3188,13 @@ impl Evaluator {
         &mut self,
         stage: &Stage,
         compiled: &Arc<CompiledComp>,
-        time: Time,
+        (time, frame): (Time, Time),
         reuse: Option<Reuse>,
     ) -> EvaluatedComp {
         if compiled.has_expressions {
-            self.evaluate_with_expressions(stage, compiled, time, reuse)
+            self.evaluate_with_expressions(stage, compiled, (time, frame), reuse)
         } else {
-            compiled.evaluate(time, 0, None, reuse)
+            compiled.evaluate(time, frame, 0, None, reuse)
         }
     }
 
@@ -3524,7 +3531,7 @@ impl Evaluator {
         &mut self,
         stage: &Stage,
         compiled: &Arc<CompiledComp>,
-        time: Time,
+        (time, frame): (Time, Time),
         reuse: Option<Reuse>,
     ) -> EvaluatedComp {
         let (scope, id) = self.expression_scope(stage, compiled);
@@ -3534,7 +3541,7 @@ impl Evaluator {
             scope
         };
         let (mut out, result) = expr::with_scope(scope, || {
-            expr::with_js(|ctx| compiled.evaluate(time, id, Some(ctx), reuse))
+            expr::with_js(|ctx| compiled.evaluate(time, frame, id, Some(ctx), reuse))
         });
         if let Some(r) = result {
             if let Some(frame) = &mut self.frame_reads {
