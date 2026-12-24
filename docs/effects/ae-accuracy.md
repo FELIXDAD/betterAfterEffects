@@ -168,7 +168,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Black & White | `ADBE Black&White` | 声明式（逐像素） | 有对照 2 组，最大差 2 / 平均差 0.50（一致） |
 | Brightness & Contrast | `ADBE Brightness & Contrast 2` | 声明式（逐像素） | 有对照 5 组，最大差 1 / 平均差 0.03 |
 | Broadcast Colors | `ADBE Broadcast Colors` | 声明式（逐像素） | 有对照 16 组，最大差 255 / 平均差 0.19（有偏差） |
-| CC Color Neutralizer | `CS Color Neutralizer` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 7.52，13.6% 的像素差超过 16 级；插件平均差 0.85，0.0%。1080p 每帧：插件约 4 毫秒，Rust 11 毫秒 |
+| CC Color Neutralizer | `CS Color Neutralizer` | WGSL（装了 AE 时控件用 AE 的插件，画面由 BAE 画） | 和 AE 的插件平均差 0.1 级，最多 0.4 级（按 0 到 255 算）。每帧 4K 1.9 毫秒（插件 7.2）（M6）。没装 AE 时，挑“Unbalance”颜色不会自动去改滑块，滑块是 0 时直接按挑的颜色算。以前平均差 7.52 级 |
 | CC Color Offset | `CC Color Offset` | 声明式（逐像素） | 20 组参数和 AE 的插件比：32 位一样；8 位平均差最多 2.3 级，差在颜色绕回 0 的那一点上。每帧 1080p 5.2 毫秒（插件 7.2），4K 7.1 毫秒（插件 15.0）（M6）。以前两组随机参数差 36、0 级 |
 | CC Kernel | `CS Kernel` | 声明式（计算） | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
 | CC Toner | `CC Toner` | 声明式（逐像素） | 两组参数各比一帧：平均差 0.79，0.0% 的像素差超过 16 级 |
@@ -267,7 +267,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Audio Spectrum | `ADBE AudSpect` | Rust | 有实现，没对照 |
 | Audio Waveform | `ADBE AudWave` | Rust | 有实现，没对照 |
 | Beam | `ADBE Laser` | 声明式（逐像素） | 有实现，没对照 |
-| CC Glue Gun | `CC Glue Gun` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 198.22，100.0% 的像素差超过 16 级；插件平均差 0.04，0.0%。1080p 每帧：插件约 262 毫秒，Rust 4 毫秒 |
+| CC Glue Gun | `CC Glue Gun` | Rust | 16 种设置和 AE 的插件比，平均差 0.4 到 1.4 级，差在边缘和折射最厉害的一圈；“Wobbly”的晃动是随机的，每一团的位置和 AE 不同。每帧 4K 5 毫秒（插件 209）（M6）。Brush Position 有拐弯的曲线时，两帧之间按直线走，和 AE 一样。以前平均差 198.22 级 |
 | CC Light Burst 2.5 | `CC Light Burst 2.5` | Rust | 照 AE 26.2.1 重写（12-23）：每个像素是朝光源那一段的平均，长度是距离的 Ray Length / 200，隔 1.4 像素取一点；再乘 1 + Intensity / 100 ÷ (80 / Ray Length + 12.8 × 距离 / 图层对角线)。和 AE 比（默认加两组随机参数，8 位、32 位）平均差 0.1–0.4；和 AE 的插件比 16 组参数，工作空间里平均差都在 0.6 以内。长的分两遍取，4K 耗时和以前差不多；AE 的插件 1080p 要 180–310 毫秒 |
 | CC Light Rays | `CC Light Rays` | Rust | 按 AE 插件读到的位置和亮度重写（2026-12-22）：两组参数各比一帧，平均差 1.06，0.0% 的像素差超过 16 级。1080p 每帧约 1 毫秒，插件约 171 毫秒 |
 | CC Light Sweep | `CC Light Sweep` | 声明式（计算） | 已对照 |
@@ -391,7 +391,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC Particle World | `CC Particle World` | Rust（装了 AE 时控件用 AE 的插件，画面由 BAE 画） | 随机数和 AE 不同，每个粒子的位置不一样；11 种动画、22 种粒子、贴图、重力、阻力、地面、镜头、雾、光、不透明度贴图都按 AE 的插件量出来，60 多种设置对过图。盖住的面积和亮度一般相差一成以内，立体粒子的大小和明暗相差 1% 以内。每帧 4K 2.4 毫秒（插件 8.4）（M6）。以前平均差 50.06 级 |
 | CC Pixel Polly | `CC Pixel Polly` | Rust | 碎片的格子、重力、爆开的速度、旋转快慢、明暗和取色都按 AE 的插件量出来，11 种设置对过图；随机数和 AE 不同，每一片飞的方向、转法不一样。没有随机的部分（只有重力）和插件平均差 0.05 到 0.4 级。爆开时每帧 4K 3.8 毫秒（插件 243），1080p 1.5 毫秒（插件 63）（M6）。以前碎片只有一半大，重力只有四分之一，平均差 48.16 级 |
 | CC Rainfall | `CSRainfall` | Rust | 随机数和 AE 不同，每一滴的位置不一样；多少、远近、长短、粗细、风、扩散、地面、颜色都按 AE 的插件量出来，15 种设置对过图。雨很淡时（默认设置）整体比 AE 亮 0.5 级。每帧 4K 2 毫秒（插件 13）（M6）。以前平均差 5.45 级 |
-| CC Scatterize | `CC Scatterize` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 115.61，92.8% 的像素差超过 16 级；插件平均差 0.85，0.0%。1080p 每帧：插件约 4 毫秒，Rust 2 毫秒 |
+| CC Scatterize | `CC Scatterize` | Rust | 只有 Twist 时，和 AE 的插件平均差 2.5 级（60 度）到 11 级（转一圈多），平均不透明度相差 2 个百分点以内，连纹路都一样。有 Scatter 时每个点飞到哪里是随机的，散开的范围和疏密一样。每帧 4K：只散开 18 毫秒（插件 478），又散又扭 47 毫秒（插件 664）（M6）。左右都是 90 度、整层只剩一条线时不画。以前平均差 115.61 级 |
 | CC Snowfall | `CSSnowfall` | Rust | 和 CC Rainfall 同一套画法，12 种设置对过图，整体亮度和 AE 相差 0.2 级以内。摆动（Wiggle）没有逐项量过。每帧 4K 2 毫秒（插件 9）（M6）。以前平均差 17.89 级 |
 | CC Star Burst | `CC Star Burst` | Rust | 球的大小、远近、速度、循环、淡入淡出、明暗都按 AE 的插件量出来；Scatter 是 0 时和插件平均差 0.4 级以内。有 Scatter 时每个球的位置和 AE 不同，散开的范围和盖住的面积一样。每帧 4K 1.2 毫秒（插件 19 到 27）（M6）。以前平均差 86.32 级 |
 | Card Dance | `APC CardDanceCam` | Rust | 有实现，没对照 |
@@ -406,7 +406,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | 效果 | matchName | BAE 实现 | 状态 |
 |---|---|---|---|
 | Brush Strokes | `ADBE Brush Strokes` | 声明式（计算） | 有实现，没对照 |
-| CC Block Load | `CS BlockLoad` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 25.32，27.5% 的像素差超过 16 级；插件平均差 0.86，0.0%。1080p 每帧：插件约 8 毫秒，Rust 1 毫秒 |
+| CC Block Load | `CS BlockLoad` | Rust | 和 AE 的插件逐像素相同；“Completion”正好落在一排的交界时差一排。每帧 4K 2.8 毫秒（插件 6.8）（M6）。以前平均差 25.32 级 |
 | CC Burn Film | `CC Burn Film` | Rust | 每个烧斑在哪里、多大是随机的，和 AE 不同；中心的洞、烧斑从中心向外依次出现、变黑再变透明的过程按 AE 的插件量出来，9 种设置对过图。整个图层的平均亮度：20% 到 60% 之间和 AE（8 个种子平均）相差 4 个百分点以内。每帧 4K 6 毫秒（插件 41）（M6）。以前平均差 19.38 级 |
 | CC Glass | `CC Glass` | Rust | 13 种设置和 AE 的插件比，平均差 1.1 级以内，没有像素差超过 16 级（以前默认 5.5）。每帧 1080p 4–8 毫秒（插件 28–61），4K 9–18 毫秒（插件 92–251）（M6） |
 | CC HexTile | `CS HexTile` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.87，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.87，0.0%。1080p 每帧约 1 毫秒，插件约 131 毫秒 |
@@ -718,6 +718,20 @@ AE 26.2.1 量出来的（16 位 coords 输入，四边形一个梯形、一个�
 - **CC Burn Film**
   - 中心的洞半径 0.0108 × Burn% × 对角线，最多挡掉一半；它扩到的地方，烧斑开始变黑。
   - 透过的光 x = 洞 × 各个烧斑的 e^(−快慢 × 已经烧了多久)，看见的是 (x − 0.2) / 0.8；低于 0.075 时开始变透明，到 0 时完全透明。
+- **CC Glue Gun**
+  - 和 CC Mr. Mercury 一样的一团一团。一团的影响是 (1 − (距离 / B)²)²，B = 0.002 × 对角线 × Stroke Width，再乘 Strength；加起来超过 0.25 的地方是胶。
+  - 从图层第一帧起，每一帧从上一个位置直线走到下一个：分成 ⌊距离 × Density / 100⌋ 段（至少一段），每段开头一团，位置取整；第一帧多一团。Time Span 不是 0 时只要这么多秒以内的帧。
+  - 法线 (2.95 × 影响的斜率 /（影响 − 0.25）, 1) 归一，折射最多移动图层宽的八分之一 × Reflection，取样和光照同 CC Mr. Mercury。Wobbly 的每一团横竖各自来回摆，幅度到 1.77 × Wobble Width（Height），单位和 Stroke Width 一样，Speed 100 时每秒 1.25 弧度。
+- **CC Block Load**
+  - Scans 是 N 时共 N 遍，块的边长从 2^(N−1) 减半到 1，颜色是块左上角那个像素。每一排块花的时间一样：到 Completion 时一共画了 ⌈总排数 × Completion⌉ 排。
+  - 不从空白开始时，底下先是边长 2^N 的块。Bilinear 在四个块的左上角之间直线过渡。
+- **CC Color Neutralizer**
+  - 每个区（暗、中、亮）给颜色加上 滑块/2 − 三个滑块之和/6（滑块 100 算 1），不改变平均值。区的比重按颜色的平均值 x 走 smoothstep：Black Point 到 0.5 从暗到中，0.5 到 White Point 从中到亮。
+  - Pinning：再乘 Φ(x / p) × Φ((1 − x) / p)，Φ(t) = 1 −（1 − t）³，t 到 1 为止，p 是 Pinning%。另两种 View 画的是 0.5 加上从黑到白每一处加了多少。
+  - 三个 Unbalance 颜色本身不影响画面：在 AE 里挑颜色时，插件去改滑块。
+- **CC Scatterize**
+  - 每个像素是空间里的一点，绕图层的水平中线转：角度从左边的 Left Twist 直线变到右边的 Right Twist；眼睛离图层一个图层宽。
+  - 一点落在四个像素之间，各占一份 w，不透明度是 w ×（1 − w/4），后画的盖住先画的，所以会有纹路。Scatter 把落点在横竖方向各移最多 2 × Scatter 个像素。
 - **CC Rainfall、CC Snowfall**
   - 雨雪均匀地在图层后面的一个箱子里，深 Scene Depth，眼睛离图层一个图层宽 W；离得越远越小，倍数 W /（W + 深度）。箱子的宽高刚好盖住最远处；从下面掉出去的从上面回来。
   - 每一滴画的是一帧里走过的那一段，半径 Size × 倍数，透明度 1 −（距离/半径）²；半径不到一个像素时画一个像素、按比例变淡。
