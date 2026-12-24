@@ -193,7 +193,7 @@ pub(super) fn deserialize_generated(
                         _serde::#private::small::Key(&__NAMES, 0),
                     )?;
                     // SAFETY: a place in the list, and the enum has them all in that order.
-                    #[allow(unsafe_code, clippy::undocumented_unsafe_blocks)]
+                    #[allow(clippy::undocumented_unsafe_blocks)]
                     _serde::#private::Ok(unsafe { _serde::#private::small::transmute_place::<__Field>(__place) })
                 }
             }

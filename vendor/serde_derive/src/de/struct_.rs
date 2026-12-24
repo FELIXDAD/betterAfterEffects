@@ -371,7 +371,7 @@ fn deserialize_small(
         struct __Visitor;
 
         #[automatically_derived]
-        #[allow(unsafe_code, clippy::undocumented_unsafe_blocks)]
+        #[allow(clippy::undocumented_unsafe_blocks)]
         impl<'de> _serde::de::Visitor<'de> for __Visitor {
             type Value = #this_type;
 

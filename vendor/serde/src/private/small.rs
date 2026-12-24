@@ -247,46 +247,43 @@ unsafe fn drop_marked(info: &Struct, marks: &Marks, out: Place) {
 /// place of the field it is about returned with it.
 #[inline(never)]
 unsafe fn fill(info: &Struct, marks: &mut Marks, out: Place, seq: bool) -> Result<(), (usize, Lost)> {
-    let mut lost = Ok(());
-    let mut from_struct = false;
-    for (i, field) in info.fields.iter().enumerate() {
-        if marks.has(i) {
-            continue;
-        }
-        match field.empty {
-            Empty::Default(write) => write(out.add(field.offset)),
-            Empty::Missing(_) if seq => lost = Err((i, Lost::Field)),
-            Empty::Missing(write) => {
-                let name = info.names.names[field.name as usize];
-                if let Err(e) = write(name, out.add(field.offset)) {
-                    lost = Err((i, e));
-                }
-            }
-            Empty::Struct => {
-                from_struct = true;
-                continue;
-            }
-        }
-        if lost.is_err() {
-            drop_marked(info, marks, out);
-            return lost;
-        }
-        marks.set(i);
-    }
-    if let (true, Some(default)) = (from_struct, info.default) {
-        // The struct's default is made apart: the fields that are missing move over from it,
-        // the others of it are dropped. (u128: aligned for any field.)
-        let mut whole: Vec<u128> = Vec::with_capacity(info.size / 16 + 1);
-        let whole = whole.as_mut_ptr().cast::<u8>();
-        default(whole);
+    // The struct's default, if it has one, is made apart, whether something is missing or
+    // not (as it always was: it may count or draw a number). The fields that are missing
+    // move over from it, the others of it are dropped. (u128: aligned for any field.)
+    let mut whole: Vec<u128> = Vec::new();
+    if let Some(default) = info.default {
+        whole.reserve_exact(info.size / 16 + 1);
+        default(whole.as_mut_ptr().cast());
         for (i, field) in info.fields.iter().enumerate() {
-            let from = whole.add(field.offset);
-            if !marks.has(i) {
+            let from = whole.as_mut_ptr().cast::<u8>().add(field.offset);
+            if let (false, Empty::Struct) = (marks.has(i), &field.empty) {
                 ptr::copy_nonoverlapping(from, out.add(field.offset), field.size);
+                marks.set(i);
             } else if let Some(drop) = field.drop {
                 drop(from);
             }
         }
+    }
+    for (i, field) in info.fields.iter().enumerate() {
+        if marks.has(i) {
+            continue;
+        }
+        let lost = match field.empty {
+            Empty::Default(write) => {
+                write(out.add(field.offset));
+                Ok(())
+            }
+            Empty::Missing(write) if !seq => {
+                let name = info.names.names[field.name as usize];
+                write(name, out.add(field.offset))
+            }
+            Empty::Missing(_) | Empty::Struct => Err(Lost::Field),
+        };
+        if let Err(lost) = lost {
+            drop_marked(info, marks, out);
+            return Err((i, lost));
+        }
+        marks.set(i);
     }
     Ok(())
 }

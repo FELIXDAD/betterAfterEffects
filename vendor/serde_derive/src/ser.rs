@@ -420,7 +420,7 @@ fn serialize_struct_small(
     Some(quote_block! {
         #[allow(clippy::undocumented_unsafe_blocks)]
         static __OUT: &[_serde::#private::small::Out] = &[#(#rows),*];
-        #[allow(unsafe_code, clippy::undocumented_unsafe_blocks)]
+        #[allow(clippy::undocumented_unsafe_blocks)]
         {
             let __from = (#self_var as *const Self).cast::<u8>();
             let mut __serde_state = _serde::Serializer::serialize_struct(__serializer, #type_name, #len)?;
