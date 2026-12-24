@@ -546,6 +546,8 @@ fn live_preview_prepares_ahead_of_the_first_drag() {
             resolution: [1; 2],
             display: bae_render::Display::default(),
             roi: None,
+            keep_shown: false,
+            plays: false,
             measure: false,
             samples: None,
             render: true,

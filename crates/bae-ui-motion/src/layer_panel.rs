@@ -29,7 +29,7 @@ use bae_ui::{Panel, PanelContext, TabInfo, tr, widgets};
 use egui::{Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::common::{self, EvalCache};
-use crate::gpu_preview::GpuPreview;
+use crate::gpu_preview::{GpuPreview, PreviewImage};
 use crate::render::{self, Affine, View};
 use crate::session::SharedSession;
 
@@ -113,6 +113,8 @@ pub struct LayerPanel {
     trim: Option<(bool, Time)>,
     /// Rulers, guides and their drags (Choose Grid and Guide Options).
     rulers: crate::viewer::guides::Rulers,
+    /// The layer the picture is of, and its project ([`crate::session::Session::project`]).
+    pictured: Option<(u64, PrimPath)>,
     /// Magnification (1 = 100 %); `None` = Fit up to 100 %.
     pub(crate) zoom: Option<f32>,
     /// Legacy magnification: the part of a wheel notch not yet stepped.
@@ -446,17 +448,9 @@ impl Panel for LayerPanel {
             crate::viewer::start::show(ui, full, cx, &session);
             return;
         };
+        crate::tracker::follow(cx);
         let time = session.lock().time(&info.path);
-
-        let eval = crate::viewer::live_evaluator(&mut self.eval, cx, &session);
-        if let Some(g) = &self.gpu
-            && !eval
-                .image_samples()
-                .is_some_and(|s| std::sync::Arc::ptr_eq(s, g.samples()))
-        {
-            eval.set_image_samples(Some(g.samples().clone()));
-        }
-        let Ok(comp) = eval.evaluate_comp(cx.stage, &info.path, time) else {
+        let Some(comp) = self.evaluate(cx, &session, &info.path, time) else {
             return;
         };
         let Some(evaluated) = comp.layer(&layer) else {
@@ -515,28 +509,45 @@ impl Panel for LayerPanel {
                 group,
                 Group::Brush | Group::CloneStamp | Group::Eraser | Group::Roto | Group::Puppet
             );
-        if let Some((mut one, min)) = isolated(&comp, &layer, effects, effect_view) {
-            if let (Show::Effect(index), true) = (self.show, self.render)
-                && let Some(e) = one.layers[0].effects.get_mut(index)
-            {
-                liquify::Editor::preview_overlay(e);
+        // Object Matte shown: the panel's matte view.
+        let matte = roto_index.filter(
+            |i| matches!((self.show, self.render), (Show::Effect(shown), true) if shown == *i),
+        );
+        let subject = |panel: &Self, comp: &EvaluatedComp| {
+            let (mut one, min) = isolated(comp, &layer, effects, effect_view)?;
+            if let Some(e) = matte.and_then(|i| one.layers[0].effects.get_mut(i)) {
+                panel.roto.view.apply(e);
             }
-            // Object Matte shown: the panel's matte view (Alpha shows the
-            // alpha channel).
-            let matte_shown = matches!((self.show, self.render), (Show::Effect(i), true) if Some(i) == roto_index);
-            if matte_shown
-                && let Some(e) = roto_index.and_then(|i| one.layers[0].effects.get_mut(i))
-            {
-                self.roto.view.apply(e);
-            }
+            Some((one, min))
+        };
+        let mut late = false;
+        if let Some((mut one, mut min)) = subject(self, &comp) {
             if let Some(g) = self.gpu.as_mut() {
-                g.display.channel = if matte_shown && self.roto.view.mode == roto::MatteMode::Alpha
-                {
-                    4
-                } else {
-                    0
-                };
+                // (Alpha shows the alpha channel.)
+                let alpha = matte.is_some() && self.roto.view.mode == roto::MatteMode::Alpha;
+                g.display.channel = if alpha { 4 } else { 0 };
             }
+            let pictured = Some((session.lock().project, layer.clone()));
+            if self.pictured != pictured {
+                self.pictured = pictured;
+                if let Some(g) = &mut self.gpu {
+                    g.blank();
+                }
+            }
+            let image = self.render_picture(ui, cx, &one);
+            // While its frame is being decoded the last picture stays, and
+            // everything drawn over it belongs to that picture's time.
+            let earlier = self.gpu.as_ref().and_then(|g| g.shown_time);
+            let (mut comp, mut at) = (comp.clone(), time);
+            if let Some(shown) = earlier.filter(|shown| image.is_some() && *shown != one.time)
+                && let Some(then) = self.evaluate(cx, &session, &info.path, shown)
+                && let Some(subject) = subject(self, &then)
+            {
+                ((one, min), comp, at, late) = (subject, then, shown, true);
+            }
+            let Some(evaluated) = comp.layer(&layer) else {
+                return;
+            };
             let source = cx
                 .stage
                 .prim(&evaluated.path)
@@ -554,8 +565,20 @@ impl Panel for LayerPanel {
             } else {
                 self.roto.cancel_stroke();
             }
-            self.picture(ui, cx, area, &one, min, evaluated, &view, panning);
-            session.lock().drew_layer(&info.path, time, self.ready());
+            self.picture(
+                ui,
+                cx,
+                area,
+                &one,
+                min,
+                evaluated,
+                (image, at),
+                &view,
+                panning,
+            );
+            // (A late picture is a whole one, of its own time.)
+            let ready = late || self.ready();
+            session.lock().drew_layer(&info.path, at, ready);
             let frame = render::comp_rect(&view, one.width, one.height);
             let clip = ui.painter_at(area);
             crate::viewer::guides::paint_overlays(
@@ -634,7 +657,7 @@ impl Panel for LayerPanel {
                 &evaluated.effects[i],
                 &info,
                 time,
-                self.ready(),
+                self.ready() && !late,
             );
         } else {
             self.roto.stop();
@@ -666,6 +689,18 @@ impl LayerPanel {
     fn ready(&self) -> bool {
         let late = |g: &GpuPreview| g.preparing || g.waiting_for_samples();
         !self.gpu.as_ref().is_some_and(late)
+    }
+
+    /// The picture in the window, if there is one, and where the first track
+    /// point is drawn over it.
+    #[cfg(test)]
+    pub(crate) fn shown_for_test(
+        &self,
+        registry: &bae_gpu::viewport::ViewportTextureRegistry,
+    ) -> Option<(bae_gpu::wgpu::Texture, Option<DVec2>)> {
+        self.picture_drawn?;
+        let shown = registry.get(self.gpu.as_ref()?.viewport())?;
+        Some((shown.view.texture().clone(), self.tracks.drawn))
     }
 
     pub fn new(state: Option<&serde_json::Value>) -> Self {
@@ -774,6 +809,47 @@ impl LayerPanel {
         space
     }
 
+    /// The comp at `time`, sampled images included.
+    fn evaluate(
+        &mut self,
+        cx: &PanelContext<'_>,
+        session: &SharedSession,
+        comp: &PrimPath,
+        time: Time,
+    ) -> Option<std::sync::Arc<EvaluatedComp>> {
+        let eval = crate::viewer::live_evaluator(&mut self.eval, cx, session);
+        if let Some(g) = &self.gpu
+            && !eval
+                .image_samples()
+                .is_some_and(|s| std::sync::Arc::ptr_eq(s, g.samples()))
+        {
+            eval.set_image_samples(Some(g.samples().clone()));
+        }
+        let comp = eval.evaluate_comp(cx.stage, comp, time).ok()?;
+        Some(std::sync::Arc::new(comp))
+    }
+
+    /// The picture of `one`: the last whole one while a frame is being decoded.
+    fn render_picture(
+        &mut self,
+        ui: &Ui,
+        cx: &PanelContext<'_>,
+        one: &EvaluatedComp,
+    ) -> Option<PreviewImage> {
+        if self.gpu.is_none() && !self.gpu_tried {
+            self.gpu_tried = true;
+            self.gpu = GpuPreview::new(cx.resources, ui.ctx());
+        }
+        let g = self.gpu.as_mut()?;
+        g.never_waits = true;
+        g.plays = common::session(cx.resources).lock().is_playing();
+        let image = g.frame_alone(cx.resources, cx.stage, one, [1; 2]);
+        if g.waiting_for_samples() {
+            ui.ctx().request_repaint();
+        }
+        image
+    }
+
     /// The layer's picture, fitted in `area`, and the masks in Masks view.
     #[allow(clippy::too_many_arguments)]
     fn picture(
@@ -784,6 +860,8 @@ impl LayerPanel {
         one: &EvaluatedComp,
         min: DVec2,
         layer: &bae_anim::EvaluatedLayer,
+        // And its time: the points and masks over it are of that time too.
+        (image, time): (Option<PreviewImage>, Time),
         view: &View,
         panning: bool,
     ) {
@@ -791,21 +869,6 @@ impl LayerPanel {
         let painter = ui.painter_at(area);
         if self.display.grid {
             crate::viewer::checkerboard(&painter, frame.intersect(area), cx.resources);
-        }
-        if self.gpu.is_none() && !self.gpu_tried {
-            self.gpu_tried = true;
-            self.gpu = GpuPreview::new(cx.resources, ui.ctx());
-        }
-        let image = self
-            .gpu
-            .as_mut()
-            .and_then(|g| g.frame_alone(cx.resources, cx.stage, one, [1; 2]));
-        if self
-            .gpu
-            .as_ref()
-            .is_some_and(GpuPreview::waiting_for_samples)
-        {
-            ui.ctx().request_repaint();
         }
         self.picture_drawn = None;
         if let Some(img) = image {
@@ -819,7 +882,7 @@ impl LayerPanel {
                 Color32::WHITE,
             );
             self.picture_drawn = Some((egui::TextureId::User(img.handle), rect));
-        } else {
+        } else if !self.gpu.as_ref().is_some_and(GpuPreview::awaits_picture) {
             let mut shapes = Vec::new();
             let to_screen = |p: DVec2| view.to_screen(p);
             render::paint_comp(
@@ -848,6 +911,7 @@ impl LayerPanel {
             view,
             min,
             &layer.path,
+            time,
             busy,
             |painter, lens, source, scale| {
                 let to_screen = |v: DVec2| {

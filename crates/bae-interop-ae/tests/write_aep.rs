@@ -114,11 +114,11 @@ fn example() -> Interchange {
         Keyframe::linear(Value::Vec3([260., 90., 0.])),
     );
     layer.spec.attrs.insert(
-        names::encode_names(&["ADBE Transform Group", "ADBE Position"]),
+        names::encode_names(&["ADBE Transform Group", "ADBE Position"]).into(),
         attr,
     );
     layer.spec.attrs.insert(
-        names::encode_names(&["ADBE Transform Group", "ADBE Anchor Point"]),
+        names::encode_names(&["ADBE Transform Group", "ADBE Anchor Point"]).into(),
         AttrSpec::with_value(Value::Vec3([32., 15., 0.])),
     );
     comp.children.push(group("layers", layer));

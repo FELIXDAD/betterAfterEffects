@@ -489,7 +489,14 @@
     if (!changes || typeof __uiWait !== "function") return closeAfter.call(project, options);
     return desktop("replaceProject", {how:"close", changes:changes}) !== false;
   };
-  project.save = function (file) { desktop("save",{path:file ? file.fsName : null}); };
+  project.save = function (file) {
+    var args = {path:file ? file.fsName : null};
+    // Without a window to wait in, the project is saved after the script.
+    if (typeof __uiWait !== "function") { host("post", {op:"save", args:args}); return; }
+    // What an After Effects project has no place for.
+    var lacks = desktop("save", args);
+    if (lacks) $.writeln(lacks);
+  };
   g.app.settings = {
     haveSetting:function(s,k) {return host("setting",{section:String(s),key:String(k)}) !== null;},
     getSetting:function(s,k) {var v=host("setting",{section:String(s),key:String(k)});if(v === null) throw Error("unknown setting");return v;},

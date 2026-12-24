@@ -94,7 +94,7 @@ pub(super) fn show(match_name: &str, spec: &mut PrimSpec) {
         .collect();
     for (id, v) in c.ids.zip(shown) {
         let value = AttrSpec::with_value(Value::Float(v));
-        spec.attrs.insert(param_attr(id), value);
+        spec.attrs.insert(param_attr(id).into(), value);
     }
 }
 
