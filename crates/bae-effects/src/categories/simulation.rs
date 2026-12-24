@@ -1,6 +1,6 @@
 use crate::Registry;
 mod particles;
-pub(crate) use particles::Engine;
+pub(crate) use particles::{Engine, glue};
 use particles::{Kind, builtin, prewarm};
 
 pub(crate) fn register(registry: &mut Registry) {

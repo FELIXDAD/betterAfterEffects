@@ -16,7 +16,7 @@ use bae_motion::{CopiedLayer, ImportFile, query};
 use bae_ui::Invocation;
 use serde_json::{Value as Json, json};
 
-use super::{CANCELLED, Job};
+use super::{CANCELLED, Job, Progress};
 use crate::common;
 use crate::session::SharedSession;
 
@@ -259,6 +259,11 @@ impl Placement {
         self.turns.0 == 0
     }
 
+    /// What has become of it.
+    pub fn progress(&self) -> Progress {
+        self.job.progress()
+    }
+
     /// Another project was opened before it was whole.
     pub fn give_up(&self) {
         self.job.finish(Err("another project was opened".into()));
@@ -336,6 +341,7 @@ fn sheet(
     for warning in &artwork.warnings {
         tracing::info!(%warning, "pasting artwork");
     }
+    job.differs(&artwork.unlike);
     let mut files = super::pictures::files(job, &artwork.images, &target.pictures)?;
     if target.filed {
         for file in &mut files {

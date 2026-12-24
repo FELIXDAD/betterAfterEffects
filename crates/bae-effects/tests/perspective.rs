@@ -56,6 +56,61 @@ fn environment_tracks_the_comp_camera() {
     assert!((out.get(32, 16)[0] - 0.75).abs() < 0.02);
 }
 
+/// The comp's camera sees what these two draw, wherever the layer lies: a 200 × 120 solid in
+/// a 640 × 360 comp, its edges in the middle and near the bottom. AE's plug-ins 26.2.1.
+#[test]
+fn cylinders_and_balls_are_seen_by_the_comp_s_camera() {
+    use bae_effects::Standalone;
+    use bae_render::camera::Camera;
+    use bae_render::{EffectParams, effect::EffectScene};
+    let Some(gpu) = context() else { return };
+    let layer = IRect::from_size(200, 120);
+    let image = Pixels::new(layer, |_, _| [1., 0.6, 0.2, 1.]).upload(&gpu, F32);
+    let default = Camera::default_for(640, 360, 1.0);
+    let camera = Camera::from_transform(
+        glam::DMat4::IDENTITY,
+        glam::DVec3::new(200., 80., -700.),
+        Some(glam::DVec3::new(360., 200., 40.)),
+        glam::DVec3::ZERO,
+        glam::DVec3::ZERO,
+        default.zoom,
+    );
+    for (name, camera, middle, low) in [
+        ("CC Cylinder", None, [69, 131], [69, 131]),
+        ("CC Cylinder", Some(camera), [23, 101], [24, 101]),
+        ("CC Ball Action", None, [0, 196], [0, 197]),
+        ("CC Ball Action", Some(camera), [0, 178], [0, 174]),
+    ] {
+        let scene = EffectScene {
+            projection: glam::DMat3::IDENTITY,
+            light: None,
+            camera,
+            size: [640, 360],
+            placement: glam::DAffine2::from_translation(glam::DVec2::new(380., 220.)),
+            layer_light: None,
+            world: glam::DMat4::IDENTITY,
+            lights: Vec::new(),
+        };
+        let inst = instance(name, vec![]);
+        let p = EffectParams {
+            scene: Some(&scene),
+            ..EffectParams::new(&inst)
+        };
+        let mut target = Standalone::new(gpu.clone(), F32);
+        let fx = builtin(name);
+        assert!(fx.effect().uses_scene(&p), "{name}");
+        let out = fx.render(&mut target, &p, &image, layer).unwrap();
+        target.finish().unwrap();
+        let out = Pixels::download(&gpu, &out);
+        for (row, edges) in [(60, middle), (115, low)] {
+            let there: Vec<i32> = (0..200).filter(|x| out.get(*x, row)[3] > 0.5).collect();
+            let found = [there[0], there[there.len() - 1]];
+            let near = (0..2).all(|i| (found[i] - edges[i]).abs() <= 1);
+            assert!(near, "{name} row {row}: {found:?}, not {edges:?}");
+        }
+    }
+}
+
 #[test]
 fn projection_silhouettes_and_spotlight() {
     let Some(gpu) = context() else { return };
@@ -192,6 +247,56 @@ fn camera_points_render_the_selected_observations_into_the_image() {
     assert!(marked(&source, 10, 10) && marked(&solved, 22, 16));
     assert_eq!(source.get(8, 8), plate.get(8, 8));
     assert_eq!(source.get(22, 16), plate.get(22, 16));
+}
+
+/// Marks that lie over each other are drawn in the points' order, the last one
+/// on top, so every picture of a frame is the same.
+#[test]
+fn camera_points_over_each_other_keep_their_order() {
+    use bae_model::effect::camera_tracks::{DISPLAY_POINTS, Shot, TrackPoint, color};
+    let Some(gpu) = context() else {
+        return;
+    };
+    let rect = IRect::from_size(48, 48);
+    let plate = Pixels::new(rect, |_, _| [0., 0., 0., 1.]);
+    let mut rows = Vec::new();
+    Shot {
+        zoom: 40.,
+        near: 100.,
+    }
+    .append(&mut rows);
+    const LAST: u32 = 299;
+    for id in 0..=LAST {
+        let at = [20.5 + (id % 7) as f32, 20.5 + (id % 5) as f32];
+        TrackPoint {
+            id,
+            source: at,
+            projected: at,
+            depth: 100.,
+        }
+        .append(&mut rows);
+    }
+    let picture = run(
+        &gpu,
+        F32,
+        builtin("ADBE 3D Tracker"),
+        vec![
+            (DISPLAY_POINTS, Value::Bytes(rows)),
+            (406, Value::Bool(true)),
+            (405, Value::Int(1)),
+        ],
+        &plate,
+        rect,
+        1.,
+    );
+    // In the middle of the last mark's bars.
+    let (x, y) = (20 + (LAST % 7) as i32, 20 + (LAST % 5) as i32);
+    let last = color(LAST).map(|c| f32::from(c) / 255.);
+    for (dx, dy) in [(6, 6), (-6, 6), (6, -6), (-6, -6)] {
+        let got = picture.get(x + dx, y + dy);
+        let far = (0..3).map(|i| (got[i] - last[i]).abs()).fold(0., f32::max);
+        assert!(far < 0.01, "{dx} {dy}: {got:?}, not {last:?}");
+    }
 }
 
 /// 3D Glasses with this layer as both views: Red Blue LR puts the views'

@@ -2,7 +2,7 @@ mod common;
 
 use bae_effects::Standalone;
 use bae_gpu::wgpu::TextureFormat;
-use bae_model::{Time, Value};
+use bae_model::{Time, Value, effect::STATE_PARAM};
 use bae_render::{EffectParams, IRect, RenderComp, Renderer};
 use common::{Pixels, builtin, context, instance, test_image};
 
@@ -158,6 +158,146 @@ fn particle_world_seek_reproduces_pixels_and_cropped_tiles() {
     common::assert_close(&render(74, tile), &a, tile, 0.004, "particle tile");
 }
 
+/// CC Particle World in After Effects 26.2.1, its particles standing still at the middle.
+#[test]
+fn particle_world_solids_light_and_fog_are_as_in_ae() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(640, 360);
+    let input = test_image(rect).upload(&gpu, TextureFormat::Rgba32Float);
+    let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba32Float);
+    let mut draw = |more: Vec<(u32, Value)>| {
+        let color = Value::Color([0.5, 0., 1., 1.]);
+        let mut params: Vec<_> = [(16, 0.), (18, 0.), (4, 0.05), (5, 3.), (26, 0.), (27, 100.)]
+            .into_iter()
+            .chain([
+                (10, 0.),
+                (11, 0.),
+                (12, 0.),
+                (42, 0.),
+                (43, 0.),
+                (87, 0.),
+                (88, 0.),
+            ])
+            .chain([(89, 1.)])
+            .map(|(id, v)| (id, Value::Float(v)))
+            .chain([(29, color.clone()), (30, color)])
+            .collect();
+        params.retain(|(id, _)| more.iter().all(|(other, _)| other != id));
+        params.extend(more);
+        let inst = instance("CC Particle World", params);
+        let p = EffectParams {
+            time: Time::from_seconds(3.),
+            ..EffectParams::new(&inst)
+        };
+        let out = builtin(&inst.effect)
+            .render(&mut target, &p, &input, rect)
+            .unwrap();
+        target.finish().unwrap();
+        Pixels::download(&gpu, &out)
+    };
+    let near = |got: f32, want: f32, by: f32, what: &str| {
+        assert!((got - want).abs() <= by, "{what}: {got}, in AE {want}");
+    };
+    let wide = |a: &Pixels, y: i32| (0..640).filter(|&x| a.get(x, y)[3] > 0.5).count() as f32;
+    let sized = |kind, size| {
+        vec![
+            (23, Value::Int(kind)),
+            (24, Value::Float(size)),
+            (25, Value::Float(size)),
+        ]
+    };
+    // QuadPolygon and Cube, straight on: how large, and lit from in front.
+    for (kind, width) in [(12, 99.), (16, 100.)] {
+        let a = draw(sized(kind, 2.));
+        near(wide(&a, 180), width, 1., "width");
+        let [r, g, b, _] = a.get(320, 180);
+        near(r, 0.689, 0.004, "red");
+        near(g, 0.375, 0.004, "green");
+        near(b, 1., 0.001, "blue");
+        // From behind.
+        let mut from_behind = sized(kind, 2.);
+        from_behind.push((89, Value::Float(-1.)));
+        let [r, g, b, _] = draw(from_behind).get(320, 180);
+        near(r, 0.314, 0.004, "red");
+        near(g, 0., 0.001, "green");
+        near(b, 0.625, 0.004, "blue");
+    }
+    // A cube turned by the camera shows its right side in its own light.
+    let mut turned = sized(16, 2.);
+    turned.extend([(35, Value::Float(30.)), (87, Value::Float(1.))]);
+    turned.push((89, Value::Float(0.)));
+    near(draw(turned).get(375, 180)[2], 0.625, 0.004, "right side");
+    // Tetrahedron: a square on its corner.
+    let a = draw(sized(15, 4.));
+    near(wide(&a, 180), 198., 3., "width");
+    near(wide(&a, 131), 99., 4., "width halfway up");
+    near(a.get(320, 160)[1], 0.168, 0.004, "green");
+    // The depth cue, its fog green.
+    for (z, distance, left) in [
+        (-0.5, 2., 0.713),
+        (0., 2., 0.347),
+        (1., 4., 0.423),
+        (2., 4., 0.102),
+    ] {
+        let mut fog = sized(4, 2.);
+        fog.extend([
+            (9, Value::Float(z)),
+            (82, Value::Int(3)),
+            (83, Value::Float(distance)),
+            (84, Value::Color([0., 1., 0., 1.])),
+        ]);
+        near(draw(fog).get(320, 180)[2], left, 0.01, "in the fog");
+    }
+}
+
+/// What AE's plug-in keeps of CC Particle World with this Opacity Map.
+fn state(first: u8, map: fn(usize) -> f32) -> (u32, Value) {
+    let mut state = vec![0; 92];
+    state[0] = first;
+    state.extend((0..257).flat_map(|i| map(i).to_le_bytes()));
+    state.extend([0; 300]);
+    (STATE_PARAM, Value::Bytes(state))
+}
+
+/// Its Opacity Map is in what AE's plug-in keeps of it, not in its parameters.
+#[test]
+fn particle_world_takes_its_opacity_map_from_the_plug_ins_data() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(128, 96);
+    let input = test_image(rect).upload(&gpu, TextureFormat::Rgba16Float);
+    let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba16Float);
+    let mut seen = |state: Option<(u32, Value)>| {
+        let inst = instance("CC Particle World", state.into_iter().collect());
+        let p = EffectParams {
+            time: Time::from_seconds(1.5),
+            ..EffectParams::new(&inst)
+        };
+        let out = builtin(&inst.effect)
+            .render(&mut target, &p, &input, rect)
+            .unwrap();
+        target.finish().unwrap();
+        let data = Pixels::download(&gpu, &out).data;
+        data.iter().map(|p| p[3]).sum::<f32>()
+    };
+    let new = seen(None);
+    let third = |i: usize| 1. - (1. - (3. * i.min(256 - i) as f32 / 256.).min(1.)).powi(3);
+    assert_eq!(seen(Some(state(9, third))), new);
+    assert_eq!(seen(Some(state(9, |_| 0.))), 0.);
+    let late = seen(Some(state(9, |i| f32::from(u8::from(i > 128)))));
+    assert!(late > 0.2 * new && late < 0.95 * new, "{late} of {new}");
+
+    // Where the plug-in is installed BAE draws in its place, unless it cannot read that.
+    let own = builtin("CC Particle World").effect();
+    let in_its_place = own.stand_in(own.def()).unwrap();
+    let draws = |state| {
+        let inst = instance("CC Particle World", vec![state]);
+        let drawn = in_its_place.resolve_alias_by_keys(&inst, &mut |_| Vec::new());
+        drawn.is_some()
+    };
+    assert!(draws(state(9, third)));
+    assert!(!draws(state(8, third)) && !draws(state(9, |_| 7.)));
+}
+
 #[test]
 fn long_lived_floor_particles_match_after_a_backward_seek() {
     let Some(gpu) = context() else { return };
@@ -200,6 +340,9 @@ fn simulation_presets_render_finite_pixels_in_both_working_formats() {
     let rect = IRect::from_size(80, 64);
     for format in [TextureFormat::Rgba16Float, TextureFormat::Rgba32Float] {
         let input = test_image(rect).upload(&gpu, format);
+        // Where the picture is not whole there is no ball, as in AE.
+        let whole = Pixels::new(rect, |x, y| [x as f32 / 80., y as f32 / 64., 0.5, 1.]);
+        let whole = whole.upload(&gpu, format);
         let mut target = Standalone::new(gpu.clone(), format);
         for info in bae_effects::builtins()
             .iter()
@@ -216,8 +359,13 @@ fn simulation_presets_render_finite_pixels_in_both_working_formats() {
                 time: Time::from_seconds(0.375),
                 ..EffectParams::new(&inst)
             };
+            let input = if info.match_name == "CC Ball Action" {
+                &whole
+            } else {
+                &input
+            };
             let out = builtin(&inst.effect)
-                .render(&mut target, &p, &input, rect)
+                .render(&mut target, &p, input, rect)
                 .unwrap();
             target.finish().unwrap();
             let image = Pixels::download(&gpu, &out);
@@ -229,6 +377,61 @@ fn simulation_presets_render_finite_pixels_in_both_working_formats() {
             assert!(image.data.iter().any(|p| p[3] > 0.), "{}", inst.effect);
         }
     }
+}
+
+/// What says it does not read the time is kept from frame to frame, so it has to be
+/// the same at any time.
+#[test]
+fn what_stays_the_same_says_so() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(80, 64);
+    let whole = Pixels::new(rect, |x, y| [x as f32 / 80., y as f32 / 64., 0.5, 1.]);
+    let input = whole.upload(&gpu, TextureFormat::Rgba16Float);
+    let mut still = Vec::new();
+    for info in bae_effects::builtins().iter().map(|b| &b.info) {
+        if info.category != "Simulation" {
+            continue;
+        }
+        // CC Star Burst with Speed at 0.
+        let stopped = info.match_name == "CC Star Burst";
+        let params = if stopped {
+            vec![(2, Value::Float(0.))]
+        } else {
+            vec![]
+        };
+        let inst = instance(&info.match_name, params);
+        let varies = |p: &EffectParams<'_>| builtin(&inst.effect).effect().varies_with_time(p);
+        if varies(&EffectParams::new(&inst)) {
+            continue;
+        }
+        still.push(info.match_name.as_str());
+        let mut target = Standalone::new(gpu.clone(), TextureFormat::Rgba16Float);
+        let mut draw = |seconds| {
+            let p = EffectParams {
+                time: Time::from_seconds(seconds),
+                ..EffectParams::new(&inst)
+            };
+            let out = builtin(&inst.effect)
+                .render(&mut target, &p, &input, rect)
+                .unwrap();
+            target.finish().unwrap();
+            Pixels::download(&gpu, &out).data
+        };
+        assert_eq!(draw(0.3), draw(2.), "{}", inst.effect);
+    }
+    still.sort_unstable();
+    let known = [
+        "APC CardDanceCam",
+        "APC Caustics",
+        "CC Ball Action",
+        "CC Hair",
+        "CC Scatterize",
+        "CC Star Burst",
+    ];
+    assert_eq!(still, known);
+    let moving = instance("CC Star Burst", vec![]);
+    let varies = builtin(&moving.effect).effect();
+    assert!(varies.varies_with_time(&EffectParams::new(&moving)));
 }
 
 #[path = "common/time_scene.rs"]
@@ -246,7 +449,7 @@ fn particle_texture_clocks_match_in_playback_and_after_a_seek() {
             emitter.time = t;
             // Exactly one particle, born at 0.5 s, stationary for its whole life.
             let mut params = vec![
-                (4, Value::Float(0.001)),
+                (4, Value::Float(0.008)),
                 (23, Value::Int(24)),
                 (24, Value::Float(4.)),
                 (25, Value::Float(4.)),
@@ -256,6 +459,8 @@ fn particle_texture_clocks_match_in_playback_and_after_a_seek() {
                 (47, Value::Int(mode)),
             ];
             params.extend([10, 11, 12, 16, 18, 26, 42, 43].map(|id| (id, Value::Float(0.))));
+            // It does not fade in, nor out.
+            params.push(state(9, |_| 1.));
             emitter
                 .effects
                 .push(effect("particles", "CC Particle World", params));

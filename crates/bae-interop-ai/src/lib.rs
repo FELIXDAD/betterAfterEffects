@@ -38,6 +38,7 @@ mod paste;
 mod pdf;
 #[cfg(feature = "render")]
 pub mod render;
+mod unlike;
 
 use std::path::Path;
 
@@ -59,6 +60,7 @@ pub use paste::{
     Artwork, Copied, Fit, LAYERS_OF_ARTWORK, NestedComp, Pictures, Piece, Placing, artwork_layers,
     read_clipboard, read_native,
 };
+pub use unlike::{Difference, Unlike};
 
 /// What a file looks like, from its first bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

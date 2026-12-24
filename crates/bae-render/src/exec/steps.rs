@@ -78,15 +78,30 @@ pub(super) fn uses(graph: &RenderGraph, drawn: &[bool]) -> Vec<u32> {
 /// follow one another (the fills of every layer, the effects of many layers,
 /// the composites of many precomps) and the GPU does not wait for one to
 /// finish before starting the next, as it must for a pass that reads the one
-/// before. Inputs always come first: graphs are built inputs first.
+/// before. Inputs always come first: graphs are built inputs first. What a part of an
+/// effect reads ([`crate::graph::NodePart`]) comes after the part before, whose
+/// pictures are free again then.
 fn schedule(graph: &RenderGraph) -> Vec<usize> {
     let mut level = vec![0u32; graph.nodes.len()];
+    // The least a node's level can be, and that of outside each effect's parts.
+    let (mut least, mut outside) = (0, Vec::new());
     for (index, node) in graph.nodes.iter().enumerate() {
         let mut deepest = None;
         node.kind.for_each_input(|id| {
             deepest = deepest.max(Some(level[id.index()]));
         });
-        level[index] = deepest.map_or(0, |l| l + 1);
+        level[index] = deepest.map_or(0, |l| l + 1).max(least);
+        if let NodeKind::Effect(fx) = &node.kind
+            && let Some(part) = fx.part
+        {
+            if part.before.is_none() {
+                outside.push(least);
+            }
+            least = match part.last {
+                true => outside.pop().unwrap_or(0),
+                false => level[index] + 1,
+            };
+        }
     }
     let rank = |kind: &NodeKind| match kind {
         NodeKind::Mask(_) => 0,
