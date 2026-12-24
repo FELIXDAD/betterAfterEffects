@@ -49,7 +49,7 @@ mod pass_through_tests;
 mod shadow;
 pub(crate) mod shadowmap;
 mod steps;
-mod studio;
+pub(crate) mod studio;
 pub(crate) mod submitter;
 use submitter::Submitter;
 
@@ -1491,8 +1491,7 @@ fn effect_params<'a>(
         params.tracks = &samples.tracks;
         params.mask_paths = &samples.paths;
         params.history = &samples.history;
-        params.history_worlds = &samples.history_worlds;
-        params.history_asked = &samples.history_asked;
+        params.history_at = &samples.history_at;
         params.ahead = &samples.ahead;
         params.parameter_keys = &samples.parameter_keys;
         params.document = samples.document;
@@ -2143,7 +2142,10 @@ impl ExecCtx<'_> {
             let variant = if op.motion.is_some() {
                 Variant::Motion
             } else if op.lighting.is_some() {
-                Variant::Lit
+                match crate::light::is_factor(&lighting[data.extra[3] as usize..]) {
+                    true => Variant::Tinted,
+                    false => Variant::Lit,
+                }
             } else {
                 Variant::Plain
             };
