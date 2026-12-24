@@ -506,6 +506,10 @@ const ZH: &[(&str, &str)] = &[
     ),
     ("The pattern is grey.", "图案显示成了灰色。"),
     (
+        "The blending modes in the pattern reach only what is in the pattern.",
+        "图案里的混合模式只在图案里起作用，和下面的画面不混合。",
+    ),
+    (
         "The gradient mesh or freeform gradient is a single color.",
         "网格渐变或任意形状渐变只剩一种颜色。",
     ),

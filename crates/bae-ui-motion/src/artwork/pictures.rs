@@ -177,6 +177,7 @@ impl Job {
                 hidden: false,
                 clips: Vec::new(),
                 tile: None,
+                blends: false,
             });
         }
         self.step("draw");

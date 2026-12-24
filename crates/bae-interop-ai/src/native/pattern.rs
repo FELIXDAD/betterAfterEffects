@@ -76,9 +76,13 @@ pub(super) fn filled(mut path: AiPath, tilings: &[Option<Tiling>; 2]) -> AiItem 
         };
         let mut rest = path.clone();
         rest.paints.push(paint);
-        let image = tiling
+        let mut image = tiling
             .as_ref()
             .and_then(|t| image(t, &rest, rule.is_none()));
+        // (Without a name the object has the pattern's.)
+        if let (Some(image), Some(own)) = (&mut image, &whole.name) {
+            image.name = Some(own.clone());
+        }
         whole.items.push(match (image, rule) {
             (None, _) => AiItem::Path(rest),
             // (A line's outline crosses itself at every corner: no shape for masks.)
@@ -102,7 +106,6 @@ pub(super) fn filled(mut path: AiPath, tilings: &[Option<Tiling>; 2]) -> AiItem 
         }
         [AiItem::Image(image)] => {
             (image.opacity, image.blend, image.hidden) = (whole.opacity, whole.blend, whole.hidden);
-            image.name = whole.name.take().or_else(|| image.name.take());
             whole.items.remove(0)
         }
         _ => AiItem::Group(whole),
@@ -149,6 +152,7 @@ fn image(tiling: &Tiling, path: &AiPath, within: bool) -> Option<AiImage> {
         }
         false => Vec::new(),
     };
+    let items = items(&page);
     Some(AiImage {
         name: Some(name.clone()),
         size: size.map(|v| v as u32),
@@ -159,9 +163,10 @@ fn image(tiling: &Tiling, path: &AiPath, within: bool) -> Option<AiImage> {
         blend: BlendMode::Normal,
         hidden: false,
         clips: Vec::new(),
+        blends: crate::unlike::blends(&items),
         tile: Some(Arc::new(AiTile {
             size: pixels.map(|v| v as u32),
-            items: items(&page),
+            items,
             to_image: to_board.inverse() * from_tile,
             within,
         })),
