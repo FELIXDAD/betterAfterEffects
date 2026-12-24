@@ -4009,7 +4009,7 @@ impl Builder<'_, '_> {
 
         let matte = match layer.track_matte.filter(|_| pass == LayerPass::Composite) {
             None => None,
-            Some(tm) => match {
+            Some(tm) => {
                 self.cut = (!surface && vector_transform.is_none()).then_some(Cut {
                     index,
                     content: content_rect,
@@ -4019,16 +4019,16 @@ impl Builder<'_, '_> {
                 });
                 let matte = self.matte(comp, tm.layer, bounds, scale, depth, visiting);
                 self.cut = None;
-                matte?
-            } {
-                Some(node) => Some(MatteRef {
-                    node,
-                    mode: tm.mode,
-                }),
-                // An empty matte hides the layer, an empty inverted matte keeps all of it.
-                None if tm.mode.is_inverted() => None,
-                None => return Ok(None),
-            },
+                match matte? {
+                    Some(node) => Some(MatteRef {
+                        node,
+                        mode: tm.mode,
+                    }),
+                    // An empty matte hides the layer, an empty inverted matte keeps all of it.
+                    None if tm.mode.is_inverted() => None,
+                    None => return Ok(None),
+                }
+            }
         };
 
         // Nothing of it shows outside its matte.

@@ -20,7 +20,10 @@ fn install(folder: &Path) {
         folder.join("TakesMemory.plugin/Contents/MacOS/TakesMemory")
     };
     std::fs::create_dir_all(to.parent().unwrap()).unwrap();
-    std::fs::copy(&library, &to).unwrap_or_else(|e| panic!("{}: {e}", library.display()));
+    std::fs::copy(&library, &to).unwrap_or_else(|e| {
+        let build = "`cargo test -p bae-aex-runner` builds it, `--test memory` does not";
+        panic!("{}: {e} ({build})", library.display())
+    });
 }
 
 /// A plug-in that takes one and a half gigabytes for a frame of 64 pixels, and gives them
