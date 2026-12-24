@@ -8,12 +8,10 @@ fn prim(ty: PrimType, attrs: &[(&str, Value)]) -> EvaluatedPrim {
     EvaluatedPrim {
         path: PrimPath::new("/test").unwrap(),
         prim_type: Some(ty),
-        attrs: std::sync::Arc::new(
-            attrs
-                .iter()
-                .map(|(k, v)| (k.to_string(), v.clone()))
-                .collect(),
-        ),
+        attrs: attrs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.clone()))
+            .collect(),
         children: Vec::new().into(),
     }
 }

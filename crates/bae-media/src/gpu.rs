@@ -17,7 +17,7 @@
 //! the mean of `downscale × downscale` source pixels, so reduced-resolution
 //! preview moves and caches a quarter of the pixels at Half.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use bae_gpu::wgpu::util::DeviceExt as _;
 use bae_gpu::{GpuContext, GpuError, transfer, wgpu};
@@ -149,7 +149,6 @@ struct Yuv {
 };
 
 @group(0) @binding(0) var luma_tex: texture_2d<TEXEL>;
-@group(0) @binding(1) var dst: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(2) var<uniform> p: Yuv;
 @group(0) @binding(3) var chroma_tex: texture_2d<TEXEL>;
 
@@ -172,25 +171,25 @@ fn chroma(q: vec2<i32>) -> vec2<f32> {
     return vec2<f32>(uv.rg) * p.to_code;
 }
 
-@compute @workgroup_size(8, 8)
-fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-    let size = textureDimensions(dst);
-    let out_xy = display_xy(id.xy, size, p.orientation);
-    if (any(out_xy >= size)) { return; }
-    let d = p.downscale;
+// Texel `id` of the picture as it is coded, from `d` × `d` luma samples.
+fn converted(id: vec2<u32>, d: u32) -> vec4<f32> {
     var y = 0.0;
-    var n = 0.0;
-    for (var j = 0u; j < d; j++) {
-        for (var i = 0u; i < d; i++) {
-            let q = id.xy * d + vec2<u32>(i, j);
-            if (q.x < p.width && q.y < p.height) {
-                y += luma(q);
-                n += 1.0;
+    if (d == 1u) {
+        y = luma(id);
+    } else {
+        var n = 0.0;
+        for (var j = 0u; j < d; j++) {
+            for (var i = 0u; i < d; i++) {
+                let q = id * d + vec2<u32>(i, j);
+                if (q.x < p.width && q.y < p.height) {
+                    y += luma(q);
+                    n += 1.0;
+                }
             }
         }
+        y /= max(n, 1.0);
     }
-    y /= max(n, 1.0);
-    let centre = vec2<f32>(id.xy * d) + vec2<f32>(f32(d - 1u) * 0.5);
+    let centre = vec2<f32>(id * d) + vec2<f32>(f32(d - 1u) * 0.5);
     // Chroma column i at luma column 2i, chroma row j at luma row 2j + 1/4:
     // where After Effects reads 4:2:0 (measured, #1138).
     let step = vec2<u32>(p.sub_x, p.sub_y);
@@ -205,9 +204,40 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let c = (mix(top, bottom, f.y) - vec2<f32>(p.c_offset)) * p.c_scale;
     let v = vec3<f32>((y - p.y_offset) * p.y_scale, c);
     let rgb = vec3<f32>(dot(p.row_r.xyz, v), dot(p.row_g.xyz, v), dot(p.row_b.xyz, v));
-    textureStore(dst, out_xy, vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0));
+    return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
 }
 ";
+
+/// [`YUV_SHADER`] into a storage texture.
+const YUV_COMPUTE: &str = r"
+@group(0) @binding(1) var dst: texture_storage_2d<rgba16float, write>;
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+    let size = textureDimensions(dst);
+    let out_xy = display_xy(id.xy, size, p.orientation);
+    if (any(out_xy >= size)) { return; }
+    textureStore(dst, out_xy, converted(id.xy, p.downscale));
+}
+";
+
+/// [`YUV_SHADER`] as a draw, for pictures that need no turning. Apple's GPUs
+/// compress what they draw, which halves the time, and again a third of that of
+/// the pass that reads it. (`SCALE` is the downscale.)
+const YUV_DRAW: &str = r"
+@vertex
+fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(f32(i & 1u) * 4.0 - 1.0, 1.0 - f32(i & 2u) * 2.0, 0.0, 1.0);
+}
+
+@fragment
+fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    return converted(vec2<u32>(at.xy), SCALEu);
+}
+";
+
+/// The downscales (Full, Half, Quarter) that have a pipeline of [`YUV_DRAW`].
+const YUV_DRAW_SCALES: [u32; 3] = [1, 2, 4];
 
 /// Alpha operation of the conversion pass.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -311,9 +341,9 @@ fn downscale_of(request: &FrameRequest) -> u32 {
 }
 
 #[derive(Debug)]
-struct YuvPipeline {
+struct YuvPipeline<P> {
     layout: wgpu::BindGroupLayout,
-    pipeline: wgpu::ComputePipeline,
+    pipeline: P,
 }
 
 /// A frame on the GPU, a hardware decoder's output (NV12, P010) as two plane
@@ -351,7 +381,9 @@ pub struct MediaGpu {
     uint_pipeline: wgpu::ComputePipeline,
     /// 4:2:0 conversion for unorm and uint planes, created on first use (on
     /// a decoder thread).
-    yuv_pipelines: [std::sync::OnceLock<YuvPipeline>; 2],
+    yuv_pipelines: [OnceLock<YuvPipeline<wgpu::ComputePipeline>>; 2],
+    /// The same as draws, for each of [`YUV_DRAW_SCALES`].
+    yuv_draws: [[OnceLock<YuvPipeline<wgpu::RenderPipeline>>; YUV_DRAW_SCALES.len()]; 2],
 }
 
 /// Description of a texture to convert with [`MediaGpu::convert_texture`].
@@ -455,75 +487,21 @@ impl MediaGpu {
             uint_layout,
             float_pipeline,
             uint_pipeline,
-            yuv_pipelines: [std::sync::OnceLock::new(), std::sync::OnceLock::new()],
+            yuv_pipelines: Default::default(),
+            yuv_draws: Default::default(),
         }
     }
 
     /// The 4:2:0 pipeline for unorm (`uint == false`) or uint planes.
-    fn yuv_pipeline(&self, uint: bool) -> &YuvPipeline {
+    fn yuv_pipeline(&self, uint: bool) -> &YuvPipeline<wgpu::ComputePipeline> {
         self.yuv_pipelines[usize::from(uint)].get_or_init(|| {
-            let device = self.ctx.device();
             let label = if uint {
                 "bae.media.yuv.uint"
             } else {
                 "bae.media.yuv.float"
             };
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(label),
-                source: wgpu::ShaderSource::Wgsl(
-                    format!("{DISPLAY}{YUV_SHADER}")
-                        .replace("TEXEL", if uint { "u32" } else { "f32" })
-                        .into(),
-                ),
-            });
-            let sample_type = if uint {
-                wgpu::TextureSampleType::Uint
-            } else {
-                wgpu::TextureSampleType::Float { filterable: false }
-            };
-            let plane = |binding| wgpu::BindGroupLayoutEntry {
-                binding,
-                visibility: wgpu::ShaderStages::COMPUTE,
-                ty: wgpu::BindingType::Texture {
-                    sample_type,
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            };
-            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some(label),
-                entries: &[
-                    plane(0),
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::COMPUTE,
-                        ty: wgpu::BindingType::StorageTexture {
-                            access: wgpu::StorageTextureAccess::WriteOnly,
-                            format: WORKING_FORMAT,
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 2,
-                        visibility: wgpu::ShaderStages::COMPUTE,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                    plane(3),
-                    plane(4),
-                ],
-            });
-            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(label),
-                bind_group_layouts: &[Some(&layout)],
-                immediate_size: 0,
-            });
+            let (layout, module, pipeline_layout) = self.yuv_shader(label, YUV_COMPUTE, uint);
+            let device = self.ctx.device();
             let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipeline_layout),
@@ -536,6 +514,112 @@ impl MediaGpu {
         })
     }
 
+    /// [`YUV_DRAW`] for the downscale at `scale` of [`YUV_DRAW_SCALES`].
+    fn yuv_draw(&self, uint: bool, scale: usize) -> &YuvPipeline<wgpu::RenderPipeline> {
+        self.yuv_draws[usize::from(uint)][scale].get_or_init(|| {
+            let label = "bae.media.yuv.draw";
+            let entries = YUV_DRAW.replace("SCALE", &YUV_DRAW_SCALES[scale].to_string());
+            let (layout, module, pipeline_layout) = self.yuv_shader(label, &entries, uint);
+            let device = self.ctx.device();
+            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("vs"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("fs"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(WORKING_FORMAT.into())],
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            });
+            YuvPipeline { layout, pipeline }
+        })
+    }
+
+    /// [`YUV_SHADER`] with the entry points `entries`, and what it binds.
+    fn yuv_shader(
+        &self,
+        label: &str,
+        entries: &str,
+        uint: bool,
+    ) -> (
+        wgpu::BindGroupLayout,
+        wgpu::ShaderModule,
+        wgpu::PipelineLayout,
+    ) {
+        let device = self.ctx.device();
+        let draws = !entries.contains("@compute");
+        let mut code = format!("{DISPLAY}{YUV_SHADER}{entries}")
+            .replace("TEXEL", if uint { "u32" } else { "f32" });
+        if draws {
+            // Only two planes are drawn.
+            code = code.replace("p.packing", "0u");
+        }
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some(label),
+            source: wgpu::ShaderSource::Wgsl(code.into()),
+        });
+        let sample_type = if uint {
+            wgpu::TextureSampleType::Uint
+        } else {
+            wgpu::TextureSampleType::Float { filterable: false }
+        };
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: if draws {
+                wgpu::ShaderStages::FRAGMENT
+            } else {
+                wgpu::ShaderStages::COMPUTE
+            },
+            ty,
+            count: None,
+        };
+        let plane = wgpu::BindingType::Texture {
+            sample_type,
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        };
+        let params = wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        };
+        let mut layout = vec![
+            entry(0, plane),
+            entry(2, params),
+            entry(3, plane),
+            entry(4, plane),
+        ];
+        if !draws {
+            let dst = wgpu::BindingType::StorageTexture {
+                access: wgpu::StorageTextureAccess::WriteOnly,
+                format: WORKING_FORMAT,
+                view_dimension: wgpu::TextureViewDimension::D2,
+            };
+            layout.push(entry(1, dst));
+        }
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some(label),
+            entries: &layout,
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some(label),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        (layout, module, pipeline_layout)
+    }
+
     /// The shared GPU context.
     pub fn context(&self) -> &Arc<GpuContext> {
         &self.ctx
@@ -546,6 +630,16 @@ impl MediaGpu {
         &self,
         width: u32,
         height: u32,
+    ) -> Result<wgpu::Texture, MediaError> {
+        self.frame_texture(width, height, wgpu::TextureUsages::STORAGE_BINDING)
+    }
+
+    /// One that is written as `target`.
+    fn frame_texture(
+        &self,
+        width: u32,
+        height: u32,
+        target: wgpu::TextureUsages,
     ) -> Result<wgpu::Texture, MediaError> {
         let max = self.ctx.limits().max_texture_dimension_2d;
         if width == 0 || height == 0 || width > max || height > max {
@@ -564,8 +658,8 @@ impl MediaGpu {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: WORKING_FORMAT,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::STORAGE_BINDING
+            usage: target
+                | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC
                 | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
@@ -902,7 +996,22 @@ impl MediaGpu {
         );
         let d = downscale_of(request);
         let (w, h) = source.orientation.size(source.width, source.height);
-        let texture = self.create_frame_texture(w.div_ceil(d), h.div_ceil(d))?;
+        let packed = source.format == wgpu::TextureFormat::Rgba16Uint;
+        // (Measured on Apple's GPUs only.)
+        let draws = self.ctx.adapter_info().backend == wgpu::Backend::Metal;
+        #[cfg(test)]
+        let draws = draws && !tests::COMPUTE.get();
+        let draws =
+            draws && source.orientation == Orientation::default() && cr.is_none() && !packed;
+        let draw = YUV_DRAW_SCALES
+            .iter()
+            .position(|&scale| draws && scale == d)
+            .map(|scale| self.yuv_draw(uint, scale));
+        let target = match draw {
+            Some(_) => wgpu::TextureUsages::RENDER_ATTACHMENT,
+            None => wgpu::TextureUsages::STORAGE_BINDING,
+        };
+        let texture = self.frame_texture(w.div_ceil(d), h.div_ceil(d), target)?;
         let transform = YuvTransform::new(&source.color, source.bits, source.width, source.height);
         let row = |r: [f32; 3]| [r[0], r[1], r[2], 0.0];
         let params = YuvParams {
@@ -916,15 +1025,10 @@ impl MediaGpu {
             width: source.width,
             height: source.height,
             orientation: source.orientation.0,
-            packing: if source.format == wgpu::TextureFormat::Rgba16Uint {
-                2
-            } else {
-                u32::from(cr.is_some())
-            },
+            packing: if packed { 2 } else { u32::from(cr.is_some()) },
             sub_x: sub[0],
             sub_y: sub[1],
         };
-        let YuvPipeline { layout, pipeline } = self.yuv_pipeline(uint);
         let device = self.ctx.device();
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("bae.media.yuv.params"),
@@ -932,42 +1036,55 @@ impl MediaGpu {
             usage: wgpu::BufferUsages::UNIFORM,
         });
         let dst = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("bae.media.yuv"),
-            layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(source.luma),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&dst),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: uniform.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(source.chroma),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::TextureView(cr.unwrap_or(source.chroma)),
-                },
-            ],
-        });
+        let group = |layout, target: Option<&wgpu::TextureView>| {
+            let planes = [
+                (0, source.luma),
+                (3, source.chroma),
+                (4, cr.unwrap_or(source.chroma)),
+            ];
+            let mut entries = vec![wgpu::BindGroupEntry {
+                binding: 2,
+                resource: uniform.as_entire_binding(),
+            }];
+            let views = planes.into_iter().chain(target.map(|view| (1, view)));
+            entries.extend(views.map(|(binding, view)| wgpu::BindGroupEntry {
+                binding,
+                resource: wgpu::BindingResource::TextureView(view),
+            }));
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("bae.media.yuv"),
+                layout,
+                entries: &entries,
+            })
+        };
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("bae.media.yuv"),
         });
-        {
+        if let Some(YuvPipeline { layout, pipeline }) = draw {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("bae.media.yuv"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &dst,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &group(layout, None), &[]);
+            pass.draw(0..3, 0..1);
+        } else {
+            let YuvPipeline { layout, pipeline } = self.yuv_pipeline(uint);
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("bae.media.yuv"),
                 timestamp_writes: None,
             });
             pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, &bind_group, &[]);
+            pass.set_bind_group(0, &group(layout, Some(&dst)), &[]);
             pass.dispatch_workgroups(
                 source.width.div_ceil(d * 8),
                 source.height.div_ceil(d * 8),
@@ -1202,6 +1319,92 @@ mod tests {
                 )
                 .unwrap();
             assert_eq!((small.width(), small.height()), (4, 3));
+        }
+    }
+
+    thread_local! {
+        /// Converts 4:2:0 in compute passes, whatever the GPU.
+        pub(super) static COMPUTE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    /// Drawing a picture gives the bits of the compute pass: 8 bits and 10, as
+    /// numbers and as unorm, every chroma layout, at Full, Half and Quarter,
+    /// coded larger than it is.
+    #[test]
+    fn drawn_pictures_have_the_bits_of_computed_ones() {
+        let Some(ctx) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let gpu = MediaGpu::new(ctx.clone());
+        use wgpu::TextureFormat::{R8Uint, R8Unorm, R16Uint, Rg8Uint, Rg8Unorm, Rg16Uint};
+        let mut seed = 1u32;
+        let mut noise = |bytes: usize| -> Vec<u8> {
+            let next = || {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (seed >> 24) as u8
+            };
+            std::iter::repeat_with(next).take(bytes).collect()
+        };
+        let (width, height) = (64, 40);
+        for (luma, chroma, bits) in [
+            (R8Uint, Rg8Uint, 8),
+            (R8Unorm, Rg8Unorm, 8),
+            (R16Uint, Rg16Uint, 10),
+        ] {
+            for (sub, d) in [[2, 2], [2, 1], [1, 1]]
+                .into_iter()
+                .flat_map(|sub| [1, 2, 4].map(|d| (sub, d)))
+            {
+                let mut plane = |format: wgpu::TextureFormat, sub: [u32; 2]| {
+                    let (width, height) = (width / sub[0], height / sub[1]);
+                    let bytes = format.block_copy_size(None).unwrap() * width * height;
+                    let desc = wgpu::TextureDescriptor {
+                        label: None,
+                        size: wgpu::Extent3d {
+                            width,
+                            height,
+                            depth_or_array_layers: 1,
+                        },
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format,
+                        usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                        view_formats: &[],
+                    };
+                    transfer::create_texture_with_data(&ctx, &desc, &noise(bytes as usize))
+                        .unwrap()
+                        .create_view(&wgpu::TextureViewDescriptor::default())
+                };
+                let source = YuvTextures {
+                    orientation: Orientation::default(),
+                    luma: &plane(luma, [1, 1]),
+                    chroma: &plane(chroma, sub),
+                    format: luma,
+                    bits,
+                    width: 61,
+                    height: 37,
+                    color: ColorInfo::default(),
+                    pixel_aspect: PixelAspect::SQUARE,
+                };
+                let request = FrameRequest {
+                    downscale: d,
+                    ..FrameRequest::new(0)
+                };
+                let [computed, drawn] = [true, false].map(|compute| {
+                    COMPUTE.set(compute);
+                    let (frame, _) = gpu
+                        .convert_planes(&source, &request, None, sub, None)
+                        .unwrap();
+                    COMPUTE.set(false);
+                    gpu.read_back(&frame).unwrap()
+                });
+                assert_eq!(
+                    (computed.width, computed.height),
+                    (drawn.width, drawn.height)
+                );
+                assert!(computed.data == drawn.data, "{luma:?} {sub:?} 1/{d}");
+            }
         }
     }
 

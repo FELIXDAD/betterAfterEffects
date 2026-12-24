@@ -301,3 +301,81 @@ fn smart_blur_edge_only_keeps_full_resolution_edges_at_wide_radii() {
     };
     assert_close(&edges(24.), &edges(15.), rect, 0.001, "edge only");
 }
+
+/// CC Cross Blur over 48 x 32 pixels, each of its own color, the lower half half there:
+/// what its plug-in draws in AE 26.2.1, premultiplied, 8 bits. (Mode, Radius X and Y,
+/// Repeat Edge Pixels.)
+#[test]
+fn cross_blur_lays_one_blur_over_the_other_as_in_ae() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(48, 32);
+    let input = Pixels::new(rect, |x, y| {
+        let alpha = if y < 16 { 1. } else { 128. / 255. };
+        let [r, g, b] = [x * 5 % 256, y * 7 % 256, (x + y) * 3 % 256].map(|v| v as f32 / 255.);
+        [r * alpha, g * alpha, b * alpha, alpha]
+    });
+    let points = [(5, 4), (24, 9), (40, 15), (24, 16), (11, 27)];
+    #[rustfmt::skip]
+    let cases = [
+        (1, 12., 5., true, [[26, 28, 28, 255], [120, 63, 99, 255], [179, 92, 147, 229], [73, 66, 72, 155], [28, 95, 57, 128]]),
+        (1, 12., 0., true, [[26, 28, 28, 255], [120, 63, 99, 255], [200, 105, 165, 255], [60, 56, 60, 128], [28, 95, 57, 128]]),
+        (2, 6., 4., true, [[50, 56, 54, 255], [240, 126, 198, 255], [255, 185, 255, 255], [145, 133, 144, 218], [55, 190, 114, 192]]),
+        (3, 0., 9., true, [[48, 55, 52, 255], [182, 109, 158, 255], [233, 150, 209, 255], [127, 115, 125, 220], [52, 154, 102, 192]]),
+        (4, 0., 9., true, [[2, 3, 3, 255], [58, 16, 39, 255], [167, 55, 118, 255], [80, 70, 79, 220], [31, 129, 69, 192]]),
+        (5, 14., 0., false, [[32, 28, 31, 255], [120, 63, 99, 255], [200, 105, 165, 255], [90, 84, 90, 192], [42, 142, 86, 191]]),
+        (6, 5., 8., false, [[25, 28, 27, 255], [120, 62, 99, 255], [200, 100, 163, 255], [104, 91, 101, 220], [40, 135, 82, 185]]),
+    ];
+    for (mode, x, y, repeat, want) in cases {
+        let params = vec![
+            (1, Value::Float(x)),
+            (2, Value::Float(y)),
+            (3, Value::Int(mode)),
+            (4, Value::Bool(repeat)),
+        ];
+        let fx = builtin("CS CrossBlur");
+        let got = run_depth(&gpu, F32, fx, params, &input, rect, 1., false);
+        for ((px, py), want) in points.into_iter().zip(want) {
+            let c = got.get(px, py).map(|v| v * 255.);
+            assert!(
+                c.iter().zip(want).all(|(a, b)| (a - b as f32).abs() < 2.1),
+                "mode {mode}, {x} x {y}, at {px}, {py}: {c:?}, AE {want:?}"
+            );
+        }
+    }
+}
+
+/// A blur of 30000 pixels spreads its layer over sixty thousand. An effect that has to see
+/// all of that gets the layer without it, instead of taking tens of gigabytes.
+#[test]
+fn a_picture_without_room_leaves_the_effect_out() {
+    use bae_render::{LayerContent, RenderComp, RenderLayer, RenderRequest, Renderer};
+    let Some(gpu) = context() else { return };
+    let mut renderer = Renderer::new(gpu.clone());
+    bae_effects::register(
+        &mut bae_model::EffectRegistry::new(),
+        renderer.effects_mut(),
+    );
+    let main = bae_model::PrimPath::new("/comps/room").unwrap();
+    let mut comp = RenderComp::new(main.clone(), 64, 64);
+    let solid = LayerContent::Solid {
+        color: [1.0, 0.5, 0.2, 1.0],
+        width: 64,
+        height: 64,
+    };
+    let mut layer = RenderLayer::new(main.child("a").unwrap(), solid);
+    let wide = vec![(1, Value::Float(30000.0)), (3, Value::Bool(false))];
+    layer.effects = vec![
+        instance("ADBE Gaussian Blur 2", wide),
+        instance("ADBE AutoContrast", Vec::new()),
+    ];
+    comp.layers = vec![layer];
+    let request = RenderRequest {
+        purpose: bae_render::RenderPurpose::Final,
+        ..RenderRequest::full()
+    };
+    let frame = renderer.render_frame(&comp, &request).unwrap();
+    let left_out: Vec<_> = (frame.effect_failures.iter())
+        .map(|f| f.effect.as_str())
+        .collect();
+    assert_eq!(left_out, ["Gaussian Blur"]);
+}

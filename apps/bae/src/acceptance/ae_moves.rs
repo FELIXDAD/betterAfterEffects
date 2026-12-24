@@ -255,8 +255,9 @@ fn pre_composed_layers_keep_what_ae_wrote() {
 
 /// The first of two layers of one name goes into another comp. In the file the
 /// second one is the only one of that name, so its path is another one when it
-/// is opened. Its child, the layer it is the matte of and the expressions that
-/// read it still mean this layer.
+/// is opened without the names BAE keeps there (as from AE, had it dropped them).
+/// Its child, the layer it is the matte of and the expressions that read it still
+/// mean this layer, at either path.
 #[test]
 fn what_refers_to_a_layer_finds_it_under_another_path() {
     use serde_json::{Value as Json, json};
@@ -333,6 +334,16 @@ fn what_refers_to_a_layer_finds_it_under_another_path() {
     let file = dir.path().join("same.aep");
     h.state_mut().doc.save_a_copy(&file).unwrap();
     let back = open(&file);
+    assert_eq!(was, meant(back.state().stage()));
+    assert!(looks_different(h.state().stage(), back.state().stage()).is_empty());
+
+    let mut bytes = std::fs::read(&file).unwrap();
+    let names = b"bae:paths>";
+    let at = bytes.windows(names.len()).position(|w| w == names).unwrap();
+    bytes[at + 4] = b'x';
+    let bare = dir.path().join("bare.aep");
+    std::fs::write(&bare, bytes).unwrap();
+    let back = open(&bare);
     let is = meant(back.state().stage());
     assert_ne!(was, is, "the same path: nothing was tried here");
     assert!(looks_different(h.state().stage(), back.state().stage()).is_empty());

@@ -12,6 +12,7 @@ use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderErr
 
 use crate::blur::{self, Edge};
 use crate::catalog::DefBuilder;
+use crate::common::STORED;
 use crate::effects::image_grid;
 use crate::gpu::{self, Binding, Kernel, KernelKey, KernelSource, Resource, UniformWriter};
 use crate::params::Params;
@@ -19,7 +20,7 @@ use crate::target::{EffectTarget, TargetEffect};
 use crate::{Builtin, rust_builtin};
 
 const LABEL: &str = "bae.effects.block_dissolve";
-const UNIFORM_SIZE: usize = 80;
+const UNIFORM_SIZE: usize = 96;
 /// Larger grids repeat the order of this many rows and columns: a list of all
 /// of theirs takes long to make, and more than a GPU binds.
 const MOST: u32 = 4094;
@@ -265,7 +266,8 @@ impl BlockDissolve {
                 .i32s(48, &[layer.x0, layer.y0, pixel[0], pixel[1]])
                 .i32s(64, &grid.map(|g| g as i32))
                 .u32(72, gone as u32 + 1)
-                .u32(76, u32::from(p.b(5)));
+                .u32(76, u32::from(p.b(5)))
+                .u32(80, params.store() as u32);
             let kernel = kernel(&rt, target.format(), entry)?;
             let offset = gpu::push_uniform(&rt, &u);
             let group = rt.bind_group(
@@ -316,7 +318,8 @@ fn kernel(
     rt.kernel(&key, || {
         Ok(KernelSource {
             label: LABEL,
-            wgsl: bae_gpu::wgsl!("block_dissolve.wgsl")
+            wgsl: [STORED, bae_gpu::wgsl!("block_dissolve.wgsl")]
+                .concat()
                 .replace("WORKING_FORMAT", blur::format_name(format)?),
             entry,
             bindings: vec![

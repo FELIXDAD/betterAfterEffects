@@ -16,6 +16,7 @@ use bae_gpu::GpuContext;
 use bae_gpu::viewport::{ViewportTextureId, ViewportTextureRegistry};
 use bae_gpu::wgpu;
 use bae_model::{Stage, Time};
+use bae_render::graph::{Layers, ShownSoon, Upcoming};
 use bae_render::{
     AnimEvaluator, IRect, OutputAlpha, OutputTarget, RenderPurpose, RenderRequest, Renderer,
     RendererConfig, Resolution, SourceProvider,
@@ -148,6 +149,10 @@ pub(super) struct RenderEngine {
     /// The comp times rendered after this frame, in order (RAM preview,
     /// idle caching): effects may start on them now.
     pub(super) ahead: Vec<Time>,
+    /// Times playback gets to within a second, and what shows then: hidden
+    /// layers that will show go on being decoded.
+    pub(super) soon: Vec<Time>,
+    upcoming: Upcoming,
 }
 
 impl RenderEngine {
@@ -171,6 +176,8 @@ impl RenderEngine {
             content_key: None,
             color: 0,
             ahead: Vec::new(),
+            soon: Vec::new(),
+            upcoming: Upcoming::default(),
         }
     }
 
@@ -208,6 +215,7 @@ impl RenderEngine {
                 evaluator: &mut self.anim,
             },
             ahead: &ahead,
+            soon: Some((&rc.path, &self.soon, &mut self.upcoming)),
         };
         let frame = self
             .renderer
@@ -283,6 +291,7 @@ impl RenderEngine {
                 evaluator: &mut self.anim,
             },
             ahead: &self.ahead,
+            soon: Some((&rc.path, &self.soon, &mut self.upcoming)),
         };
         let (frame, target) = if let Some(prepared) = prepared {
             frames.sampled = prepared.temporal;
@@ -366,6 +375,7 @@ impl RenderEngine {
                 evaluator: &mut self.anim,
             },
             ahead: &self.ahead,
+            soon: None,
         };
         self.renderer
             .content_key(rc, &request, Some(&mut frames))
@@ -382,6 +392,8 @@ struct SampledFrames<'a> {
     /// Times rendered next: frames read there ahead of time do not make
     /// this frame depend on them.
     ahead: &'a [Time],
+    /// The rendered comp, [`RenderEngine::soon`] and what is known of it.
+    soon: Option<(&'a bae_model::PrimPath, &'a [Time], &'a mut Upcoming)>,
 }
 
 impl bae_render::graph::CompFrames for SampledFrames<'_> {
@@ -416,6 +428,24 @@ impl bae_render::graph::CompFrames for SampledFrames<'_> {
     fn layer_facts(&self, layer: &bae_model::PrimPath) -> Option<bae_render::effect::LayerFacts> {
         self.inner.layer_facts(layer)
     }
+    fn layer_curves(&self, layer: &bae_model::PrimPath) -> Option<bae_render::effect::LayerCurves> {
+        self.inner.layer_curves(layer)
+    }
+    fn comp_sound(
+        &self,
+        layer: &bae_model::PrimPath,
+        known: Option<&Arc<bae_render::effect::CompSound>>,
+    ) -> Option<Arc<bae_render::effect::CompSound>> {
+        self.inner.comp_sound(layer, known)
+    }
+    fn expressed(
+        &mut self,
+        layer: &bae_model::PrimPath,
+        attr: &str,
+        time: Time,
+    ) -> Option<bae_model::Value> {
+        self.inner.expressed(layer, attr, time)
+    }
     fn layer_tree(
         &self,
         layer: &bae_model::PrimPath,
@@ -448,8 +478,29 @@ impl bae_render::graph::CompFrames for SampledFrames<'_> {
         self.sampled |= !self.ahead.contains(&t);
         self.inner.comp_at(path, t)
     }
+    fn comp_beyond(
+        &mut self,
+        path: &bae_model::PrimPath,
+        t: Time,
+        layer: &bae_model::PrimPath,
+    ) -> Result<Option<bae_render::RenderComp>, bae_render::RenderError> {
+        self.sampled |= !self.ahead.contains(&t);
+        self.inner.comp_beyond(path, t, layer)
+    }
     fn next_times(&self) -> &[Time] {
         self.ahead
+    }
+    fn shown_soon(
+        &mut self,
+        look: &mut dyn FnMut(&bae_render::RenderComp) -> Layers,
+    ) -> Option<ShownSoon> {
+        let (comp, times, upcoming) = self.soon.as_mut().filter(|s| !s.1.is_empty())?;
+        let document = self.inner.document();
+        Some(upcoming.at(document, comp, times, |time| {
+            // (A comp that cannot be evaluated then shows nothing.)
+            let then = self.inner.comp_at(comp, time).ok().flatten();
+            Some(then.map(|comp| look(&comp)).unwrap_or_default())
+        }))
     }
 }
 
@@ -542,6 +593,8 @@ pub(crate) struct GpuPreview {
     presence: Presence,
     /// What the last live request was made from.
     live_sent: Option<LiveRequest>,
+    /// The layers the last [`GpuPreview::frame_alone`] was of.
+    alone: Option<Vec<bae_anim::EvaluatedLayer>>,
     /// The viewer is editing (a drag, a nudge, text being typed): frames
     /// render on the live thread like value drags. `Some(true)`: this frame
     /// had input, so the edit may have changed. Set before each
@@ -660,6 +713,7 @@ impl GpuPreview {
             slower: std::time::Duration::ZERO,
             presence: Presence::default(),
             live_sent: None,
+            alone: None,
             live_edit: None,
             edit_overrides: Vec::new(),
             live_texture: None,
@@ -865,6 +919,22 @@ impl GpuPreview {
             camera,
             measure_layer_times,
         )
+    }
+
+    /// [`GpuPreview::frame`] of a layer on its own, made of a comp of `stage`: which
+    /// layer, with which effects, the project does not say.
+    pub(crate) fn frame_alone(
+        &mut self,
+        resources: &Resources,
+        stage: &Stage,
+        one: &EvaluatedComp,
+        resolution: [u32; 2],
+    ) -> Option<PreviewImage> {
+        if self.alone.as_ref() != Some(&one.layers) {
+            self.alone = Some(one.layers.clone());
+            self.live_sent = None;
+        }
+        self.frame(resources, stage, one, resolution, None, false)
     }
 
     /// [`GpuPreview::frame`] of a shared evaluation: a frame rendered on the
@@ -2181,6 +2251,7 @@ mod frames_tests {
             },
             sampled: false,
             ahead: &[],
+            soon: None,
         };
         let told = bae_render::graph::scene_layers(
             &rc,

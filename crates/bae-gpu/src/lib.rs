@@ -25,6 +25,7 @@
 pub mod caps;
 pub mod channels;
 mod context;
+pub mod draws;
 pub mod external;
 mod module;
 pub mod native;
@@ -34,6 +35,7 @@ pub mod surface;
 pub mod testing;
 pub mod timer;
 pub mod transfer;
+mod uniforms;
 pub mod viewport;
 pub mod warm_up;
 pub mod wgsl_text;
@@ -54,6 +56,7 @@ pub use surface::{
     PresentModePreference, SurfaceColorInfo, SurfaceColorPreference, SurfaceFrame, SurfaceOptions,
     WindowSurface,
 };
+pub use uniforms::{RING_SIZE, Uniforms};
 pub use viewport::{ViewportTextureId, ViewportTextureRegistry};
 pub use warm_up::WarmUp;
 pub use wgpu;

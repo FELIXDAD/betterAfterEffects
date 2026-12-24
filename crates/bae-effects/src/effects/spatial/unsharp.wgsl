@@ -12,5 +12,5 @@ fn last(p: vec2<i32>, blurred: vec4<f32>) -> vec4<f32> {
     let c = original_at(p);
     let detail = u.args[0].x*(straight(c)-blurred.rgb);
     let more = sign(detail)*max(abs(detail)-u.args[0].y,vec3<f32>(0));
-    return in_range(vec4<f32>(c.rgb+more*c.a,c.a),u.args[2].x != 0.0);
+    return vec4<f32>(c.rgb+more*c.a,c.a);
 }

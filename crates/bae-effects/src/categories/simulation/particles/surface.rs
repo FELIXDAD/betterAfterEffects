@@ -1,9 +1,10 @@
-use super::{Kind, Scene};
+use super::{Kind, Scene, projection};
 use crate::{
     EffectTarget,
+    effects::comp_view,
     gpu::{self, Binding, KernelKey, KernelSource, Resource, UniformWriter},
 };
-use bae_render::{GpuImage, IRect, RenderError};
+use bae_render::{GpuImage, IRect, RenderError, Store};
 use std::sync::Arc;
 
 /// `Frame` in `shared.wgsl`.
@@ -60,26 +61,25 @@ pub(super) fn frame(
         u.f32s(272 + 16 * i, &select.texel_size().map(|v| v as f32));
     }
     let origin = glam::DVec2::from_array(scene.origin.map(f64::from));
+    let size = glam::DVec2::from_array(scene.size.map(f64::from));
     let view = scene.p.p.scene;
-    let projection = view
-        .and_then(|s| {
-            s.camera.map(|camera| {
-                super::projection::particle_scene_projection(
-                    camera,
-                    glam::DVec2::from_array(s.size.map(f64::from)),
-                    s.placement,
-                    origin,
-                )
-            })
+    let comp = view.map_or(size, |s| glam::DVec2::from_array(s.size.map(f64::from)));
+    let projection = if kind == Kind::World {
+        Some(match comp_view::camera(scene.p.p) {
+            Some(camera) => projection::particle_world_scene_projection(camera, comp, origin, size),
+            None => projection::particle_world_projection(size, |id| scene.p.f(id)),
         })
-        .or_else(|| {
-            (kind == Kind::World).then(|| {
-                super::projection::particle_world_projection(
-                    glam::DVec2::from_array(scene.size.map(f64::from)),
-                    |id| scene.p.f(id),
-                )
-            })
-        });
+    } else {
+        view.and_then(|s| {
+            let camera = s.camera?;
+            Some(projection::particle_scene_projection(
+                camera,
+                comp,
+                s.placement,
+                origin,
+            ))
+        })
+    };
     if let Some(projection) = projection {
         u.f32s(112, &projection.as_mat4().to_cols_array());
         u.f32(8, 1.);
@@ -120,7 +120,8 @@ pub(super) fn composite_kernel(
             Ok(KernelSource {
                 label: "bae.effects.particle_composite",
                 entry: "composite",
-                wgsl: bae_gpu::wgsl!("composite.wgsl")
+                wgsl: [crate::common::STORED, bae_gpu::wgsl!("composite.wgsl")]
+                    .concat()
                     .replace("WORKING_FORMAT", crate::blur::format_name(format)?),
                 bindings: vec![
                     (0, Binding::Uniform(128)),
@@ -148,15 +149,17 @@ pub(super) fn composite(
         Kind::Snow => (p.f(26) as f32, if p.popup(25) == 2 { 5 } else { 1 }),
         Kind::Rain => (p.f(16) as f32, if p.popup(15) == 2 { 5 } else { 1 }),
         Kind::Hair => (1., 1),
-        Kind::Mercury => (0., 4),
+        Kind::Mercury | Kind::Glue => (0., 4),
         Kind::Foam if p.popup(2) == 2 => (1., 1),
         Kind::Stars => (p.f(6) as f32, 1),
-        Kind::Bubbles | Kind::Drizzle => (1., 1),
+        Kind::Drizzle => (1., 1),
         _ => (0., 1),
     };
     let format = target.format();
     let force_guides = kind == Kind::Shatter && p.popup(2) >= 4;
-    if original == 0. && mode == 1 && overlay.texture.format() == format && !force_guides {
+    // (In 8 and 16 bpc the result is whole levels.)
+    let as_it_is = overlay.texture.format() == format && p.p.store() == Store::All;
+    if original == 0. && mode == 1 && as_it_is && !force_guides {
         return Ok(overlay.clone());
     }
     let rt = gpu::runtime(target.gpu());
@@ -175,10 +178,23 @@ pub(super) fn composite(
     u.u32(16, kind as u32)
         .u32(20, mode as u32)
         .f32(24, original)
-        .u32(28, u32::from(!p.p.float));
-    if kind == Kind::Mercury {
+        .u32(28, p.p.store() as u32);
+    if matches!(kind, Kind::Mercury | Kind::Glue) {
+        // Their controls, and what makes a blob of theirs.
+        let glue = kind == Kind::Glue;
+        // Intensity, Color, Type, Height, Position, Direction, Ambient, Diffuse, Specular,
+        // Roughness, Metal, Using.
+        let ids = match glue {
+            true => [14, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26, 28],
+            false => [17, 18, 19, 20, 21, 22, 25, 26, 27, 28, 29, 31],
+        };
+        let (blobs, opacity) = match glue {
+            true => ([0.25, 2.95, p.f(5) as f32 * 0.01, 1.], 1.),
+            false => ([0.2, 4.17, 1., 0.], p.f(32) as f32 * 0.01),
+        };
+        u.f32s(112, &blobs);
         let mut light = p
-            .value(18)
+            .value(ids[1])
             .and_then(|v| {
                 if let bae_model::Value::Color(c) = v {
                     Some([c[0] as f32, c[1] as f32, c[2] as f32])
@@ -187,13 +203,13 @@ pub(super) fn composite(
                 }
             })
             .unwrap_or([1.; 3]);
-        let mut intensity = p.f(17) as f32 * 0.01;
-        let mut height = p.f(20) as f32 * 0.01;
+        let mut intensity = p.f(ids[0]) as f32 * 0.01;
+        let mut height = p.f(ids[3]) as f32 * 0.01;
         let mut pos =
-            p.p.point(21)
+            p.p.point(ids[4])
                 .unwrap_or([scene.size[0] as f64 * 0.25, scene.size[1] as f64 * 0.25]);
-        let mut point = p.popup(19) == 2;
-        if p.popup(31) == 2
+        let mut point = p.popup(ids[2]) == 2;
+        if p.popup(ids[11]) == 2
             && let Some(view) = p.p.scene
             && let Some(l) = view.layer_light
         {
@@ -211,10 +227,10 @@ pub(super) fn composite(
             .f32s(
                 48,
                 &[
-                    p.f(25) as f32 * 0.01,
-                    p.f(26) as f32 * 0.01,
-                    p.f(27) as f32 * 0.01,
-                    p.f(28) as f32,
+                    p.f(ids[6]) as f32 * 0.01,
+                    p.f(ids[7]) as f32 * 0.01,
+                    p.f(ids[8]) as f32 * 0.01,
+                    p.f(ids[9]) as f32,
                 ],
             )
             .f32s(64, &light)
@@ -223,17 +239,17 @@ pub(super) fn composite(
                 &[
                     (pos[0] * p.p.scale) as f32 - input.rect.x0 as f32,
                     (pos[1] * p.p.scale) as f32 - input.rect.y0 as f32,
-                    (p.f(22) as f32).to_radians(),
+                    (p.f(ids[5]) as f32).to_radians(),
                     if point { 2. } else { 1. },
                 ],
             )
             .f32s(
                 96,
                 &[
-                    p.f(29) as f32 * 0.01,
+                    p.f(ids[10]) as f32 * 0.01,
                     input.rect.width() as f32,
                     input.rect.height() as f32,
-                    p.f(32) as f32 * 0.01,
+                    opacity,
                 ],
             );
     }

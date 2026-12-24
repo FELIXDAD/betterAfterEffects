@@ -24,15 +24,16 @@
 use std::sync::Arc;
 
 use bae_gpu::wgpu;
-use bae_render::{GpuImage, IRect, ImageAlpha, RenderError};
+use bae_render::{GpuImage, IRect, ImageAlpha, RenderError, Store};
 
+use crate::drawn;
 use crate::gpu::{
     self, Binding, Kernel, KernelKey, KernelSource, Resource, Runtime, UniformWriter,
 };
 use crate::target::EffectTarget;
 
 const SOURCE: &str = bae_gpu::wgsl!("shaders/blur.wgsl");
-const PARAMS_SIZE: u32 = 96 + 27 * 16 + 48 + ARGS * 16;
+const PARAMS_SIZE: u32 = 96 + 27 * 16 + 48 + ARGS * 16 + 16;
 /// `args` of [`Pixels`].
 const ARGS: u32 = 5;
 /// Direct (full-resolution) passes up to this σ, pyramid above.
@@ -267,7 +268,28 @@ pub(crate) struct Pixels {
     pub name: &'static str,
     /// Whether it has a `first` of its own.
     pub first: bool,
+    /// Whether it can blur the alpha alone (`ALONE`): what `first` makes and
+    /// `last` gets is that, in the red channel.
+    pub alone: bool,
     pub wgsl: &'static [&'static str],
+}
+
+/// Whether [`Pixels::alone`] is used: the steps in between read and write a
+/// quarter of the memory. Only on Metal, where it was timed.
+fn alone(rt: &Runtime) -> bool {
+    #[cfg(test)]
+    if WHOLE_COLOR.with(std::cell::Cell::get) {
+        return false;
+    }
+    rt.metal && rt.writes_r16f
+}
+
+/// An image of a number at the precision of `format`.
+fn number(format: wgpu::TextureFormat) -> wgpu::TextureFormat {
+    match format {
+        wgpu::TextureFormat::Rgba16Float => COVERAGE,
+        _ => wgpu::TextureFormat::R32Float,
+    }
 }
 
 /// Which pixel of a source each of its pixels has its colour from, and what is
@@ -307,11 +329,13 @@ struct Ends<'a> {
     last: bool,
     /// Whether a first step reads through [`Givers`].
     given: bool,
+    /// Whether the blur is of the alpha alone.
+    alone: bool,
 }
 
 #[cfg(test)]
 thread_local! {
-    /// [`Plan::encode_coverage`] is not used on this thread.
+    /// Neither [`Plan::encode_coverage`] nor [`Pixels::alone`] on this thread.
     pub(crate) static WHOLE_COLOR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -334,18 +358,23 @@ fn uncached(c: Cached) -> vec4<f32> { return c; }
 const EVEN: bool = false;
 fn even_bits(c: Cached) -> u32 { return 0u; }
 ";
-/// An image of coverage alone: a number each.
-const COVERAGE_CACHE: &str = "
+/// An image of a number alone.
+const NUMBER_CACHE: &str = "
 alias Cached = f32;
-fn cached(c: vec4<f32>) -> Cached { return c.x; }
 fn uncached(c: Cached) -> vec4<f32> { return vec4(c, 0.0, 0.0, 1.0); }
 fn even_bits(c: Cached) -> u32 { return bitcast<u32>(c); }
 ";
+/// What it keeps of a number: as it is, and between the rounds of boxes what an
+/// RGBA16F image's `Cached` does.
+const NUMBER: &str = "fn cached(c: vec4<f32>) -> Cached { return c.x; }\n";
+const HALF_NUMBER: &str = "
+fn cached(c: vec4<f32>) -> Cached { return unpack2x16float(pack2x16float(vec2(c.x, 0.0))).x; }
+";
 /// Lines across a `conv_line` tile: what fits WebGPU's 16 KiB of workgroup
 /// memory.
-fn lines(format: wgpu::TextureFormat) -> u32 {
+fn lines(format: wgpu::TextureFormat, alone: bool) -> u32 {
     match format {
-        COVERAGE => 16,
+        _ if alone => 16,
         wgpu::TextureFormat::Rgba16Float => 8,
         _ => 4,
     }
@@ -356,17 +385,12 @@ const PLAIN: &str = "
 fn first(c: vec4<f32>) -> vec4<f32> { return c; }
 fn last(p: vec2<i32>, c: vec4<f32>) -> vec4<f32> { return c; }
 ";
-/// The blur's input, for `last`, and what it returns below 32 bpc.
+/// The blur's input, for `last`.
 const ORIGINAL: &str = "
 @group(0) @binding(3) var original: texture_2d<f32>;
 fn original_at(p: vec2<i32>) -> vec4<f32> {
     if any(p < u.original_rect.xy) || any(p >= u.original_rect.zw) { return vec4<f32>(0.0); }
     return premultiplied(textureLoad(original, p - u.original_origin, 0), u.original_alpha);
-}
-fn in_range(c: vec4<f32>, float: bool) -> vec4<f32> {
-    if float { return c; }
-    let a = saturate(c.a);
-    return vec4<f32>(clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(a)), a);
 }
 ";
 
@@ -378,12 +402,15 @@ fn kernel(
 ) -> Result<Arc<Kernel>, RenderError> {
     let ends = ends
         .map(|ends| Ends {
-            first: ends.first && ends.pixels.first,
+            first: ends.first && (ends.pixels.first || ends.alone),
             given: ends.first && ends.given,
             ..ends
         })
         .filter(|ends| ends.first || ends.last);
     let fmt = format_name(format)?;
+    // Numbers in: from the step before, or from `first`.
+    let single = matches!(format, COVERAGE | wgpu::TextureFormat::R32Float);
+    let alone = single || ends.is_some_and(|ends| ends.alone);
     let key = KernelKey {
         owner: Arc::from(match ends {
             Some(ends) => ends.pixels.name,
@@ -391,29 +418,34 @@ fn kernel(
         }),
         entry: Arc::from(entry),
         variant: match ends {
-            Some(ends) => gpu::hash_key(&(format, ends.first, ends.last, ends.given)),
+            Some(ends) => gpu::hash_key(&(format, ends.first, ends.last, ends.given, ends.alone)),
             None => gpu::format_key(format),
         },
     };
+    let lines = lines(format, alone);
     let workgroup = match entry {
-        "conv_line" => [TILE_ALONG / 8, lines(format), 1],
-        "box_rounds" | "box_level" => [64, lines(format) / 4, 1],
+        "conv_line" => [TILE_ALONG / 8, lines, 1],
+        "box_rounds" | "box_level" => [64, lines / 4, 1],
         "box_line" => [64, 1, 1],
         _ => [8, 8, 1],
     };
     rt.kernel(&key, || {
-        let mut wgsl = SOURCE.replace("WORKING_FORMAT", fmt);
-        let lines = lines(format);
+        let mut wgsl = SOURCE.replace("WORKING_FORMAT", fmt) + crate::common::STORED;
         wgsl += &format!(
             "const LINES: i32 = {lines};\nconst BOX_LINES: i32 = {};\n",
             lines / 4
         );
-        wgsl += match format {
-            wgpu::TextureFormat::Rgba16Float => HALF_CACHE,
-            COVERAGE => COVERAGE_CACHE,
-            _ => FULL_CACHE,
+        let half = matches!(format, COVERAGE | wgpu::TextureFormat::Rgba16Float);
+        wgsl += match (alone, half) {
+            (true, _) => NUMBER_CACHE,
+            (false, true) => HALF_CACHE,
+            (false, false) => FULL_CACHE,
         };
-        if format == COVERAGE {
+        if alone {
+            wgsl += match half && entry.starts_with("box_") {
+                true => HALF_NUMBER,
+                false => NUMBER,
+            };
             let even = ends.is_some_and(|ends| ends.pixels.name == EVEN_COVERAGE.name);
             wgsl += &format!("const EVEN: bool = {even};\n");
         }
@@ -429,9 +461,12 @@ fn kernel(
                 pixels,
                 first,
                 last,
+                alone,
                 ..
             }) => {
-                wgsl += &format!("const FIRST: bool = {first};\nconst LAST: bool = {last};\n");
+                wgsl += &format!(
+                    "const FIRST: bool = {first};\nconst LAST: bool = {last};\nconst ALONE: bool = {alone};\n"
+                );
                 wgsl += ORIGINAL;
                 pixels.wgsl.iter().for_each(|part| wgsl += part);
                 bindings.push((3, Binding::Texture));
@@ -644,6 +679,8 @@ pub struct Plan {
     pub output: IRect,
     /// Input region read (before clamping to the input rect).
     pub read: IRect,
+    /// How the output is written ([`Self::stored`]).
+    store: Store,
 }
 
 fn inflate_xy(r: IRect, x: i32, y: i32) -> IRect {
@@ -710,14 +747,26 @@ fn plan_levels(
     let r = lsigma.map(|s| shape.radius(s));
     let [fx, fy] = factor;
     let (base, level_out) = level_grid(factor, output);
-    let level_tmp = inflate_xy(level_out, 0, r[1]);
-    let level_down = inflate_xy(level_out, r[0], r[1]);
+    let [rx, ry] = r;
+    let all = inflate_xy(level_out, rx, ry);
     let read = IRect::new(
-        base[0] + level_down.x0 * fx,
-        base[1] + level_down.y0 * fy,
-        base[0] + level_down.x1 * fx,
-        base[1] + level_down.y1 * fy,
+        base[0] + all.x0 * fx,
+        base[1] + all.y0 * fy,
+        base[0] + all.x1 * fx,
+        base[1] + all.y1 * fy,
     );
+    // Each blur reads its source along its own axis, beyond which it goes on by
+    // itself: with nothing, or with the outermost texel. The upsample does not,
+    // so what is not blurred along an axis covers all it reads.
+    let held = held_at_level(input, base, factor, clamp);
+    let source = |from: i32, to: i32, r: i32, held: [i32; 2]| match r {
+        0 => [from, to],
+        _ => shared([from - r, to + r], held),
+    };
+    let [x0, x1] = source(level_out.x0, level_out.x1, rx, [held.x0, held.x1]);
+    let [y0, y1] = source(level_out.y0, level_out.y1, ry, [held.y0, held.y1]);
+    let level_down = IRect::new(x0, y0, x1, y1);
+    let level_tmp = IRect::new(level_out.x0, y0, level_out.x1, y1);
     let mut images: Vec<IRect> = Vec::new();
     let mut steps = Vec::new();
     for (stage, region) in downsamples(factor, level_down) {
@@ -741,18 +790,18 @@ fn plan_levels(
     if r[0] > 0 {
         images.push(level_tmp);
         let dst = Some(images.len() - 1);
-        steps.push(Step::conv(
-            shape, cur_src, dst, cur_rect, level_tmp, 0, lsigma[0],
-        ));
+        let mut s = Step::conv(shape, cur_src, dst, cur_rect, level_tmp, 0, lsigma[0]);
+        s.clamp = clamp;
+        steps.push(s);
         cur_src = images.len();
         cur_rect = level_tmp;
     }
     if r[1] > 0 {
         images.push(level_out);
         let dst = Some(images.len() - 1);
-        steps.push(Step::conv(
-            shape, cur_src, dst, cur_rect, level_out, 1, lsigma[1],
-        ));
+        let mut s = Step::conv(shape, cur_src, dst, cur_rect, level_out, 1, lsigma[1]);
+        s.clamp = clamp;
+        steps.push(s);
         cur_src = images.len();
         cur_rect = level_out;
     }
@@ -765,6 +814,7 @@ fn plan_levels(
         steps,
         output,
         read,
+        store: Store::All,
     }
 }
 
@@ -784,6 +834,25 @@ fn level_grid(factor: [i32; 2], output: IRect) -> ([i32; 2], IRect) {
         lo(output.y1 - 1, base[1], fy) + 2,
     );
     (base, read)
+}
+
+/// The texels of a level with something of `input` in them. With repeated edges
+/// one more around: that has the edge pixels' values, also where a block lies
+/// across the edge.
+fn held_at_level(input: IRect, base: [i32; 2], factor: [i32; 2], repeat: bool) -> IRect {
+    let held = IRect::new(
+        floor_div(input.x0 - base[0], factor[0]),
+        floor_div(input.y0 - base[1], factor[1]),
+        -floor_div(base[0] - input.x1, factor[0]),
+        -floor_div(base[1] - input.y1, factor[1]),
+    );
+    if repeat { held.inflate(1) } else { held }
+}
+
+/// What two spans share, or all of the first when that is nothing.
+fn shared(a: [i32; 2], b: [i32; 2]) -> [i32; 2] {
+    let both = [a[0].max(b[0]), a[1].min(b[1])];
+    if both[0] < both[1] { both } else { a }
 }
 
 /// The stages of a downsample by `factor` to `region` of the level, at most 8×
@@ -830,6 +899,7 @@ pub(crate) fn reduce_level(
         steps: vec![step],
         output,
         read: r,
+        store: Store::All,
     }
     .encode(target, input)
 }
@@ -866,6 +936,7 @@ fn plan_direct(shape: Shape, input: IRect, sigma: [f64; 2], clamp: bool, output:
         steps,
         output,
         read,
+        store: Store::All,
     }
 }
 
@@ -974,19 +1045,8 @@ fn plan_box_level(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, output
     let clamp = edge == Edge::Repeat;
     let level = r.map(|r| box_level(r, iterations));
     let factor = level.map(|(factor, _)| factor);
-    let [fx, fy] = factor;
     let (base, level_out) = level_grid(factor, output);
-    // The source at the level. With repeated edges a texel more around it:
-    // that has the edge pixels' values, also where a block lies across.
-    let mut held = IRect::new(
-        floor_div(input.x0 - base[0], fx),
-        floor_div(input.y0 - base[1], fy),
-        -floor_div(base[0] - input.x1, fx),
-        -floor_div(base[1] - input.y1, fy),
-    );
-    if clamp {
-        held = held.inflate(1);
-    }
+    let mut held = held_at_level(input, base, factor, clamp);
     let ends = |a: usize| {
         let (from, to) = if a == 0 {
             (input.x0, input.x1)
@@ -1083,6 +1143,7 @@ fn plan_box_level(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, output
         steps,
         output,
         read: inflate_xy(output, x, y),
+        store: Store::All,
     }
 }
 
@@ -1182,6 +1243,7 @@ fn plan_box_passes(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, outpu
         steps,
         output,
         read,
+        store: Store::All,
     }
 }
 
@@ -1201,18 +1263,26 @@ impl Plan {
 
     /// Filters in linear light: what the plan reads from the input is raised
     /// to `gamma` (straight colour), its output to `1 / gamma`. No extra passes.
-    /// `float`: the kernel's negative lobe stays below black (32 bpc, measured
-    /// in AE 26.2.1) instead of stopping there.
+    /// The kernel's negative lobe stays below black (32 bpc, measured in AE
+    /// 26.2.1), or stops there: [`Self::stored`].
     #[must_use]
-    pub fn in_linear_light(mut self, gamma: f64, float: bool) -> Self {
+    pub fn in_linear_light(mut self, gamma: f64) -> Self {
         for s in &mut self.steps {
             if s.src == 0 {
                 s.load_gamma = gamma as f32;
             }
             if s.dst.is_none() {
-                s.store_gamma = (1.0 / gamma) as f32 * if float { -1.0 } else { 1.0 };
+                s.store_gamma = (1.0 / gamma) as f32;
             }
         }
+        self
+    }
+
+    /// Its output is an effect's result ([`bae_render::EffectParams::store`]);
+    /// otherwise it is written as it is.
+    #[must_use]
+    pub fn stored(mut self, how: Store) -> Self {
+        self.store = how;
         self
     }
 
@@ -1225,7 +1295,20 @@ impl Plan {
         input: &GpuImage,
     ) -> Result<GpuImage, RenderError> {
         let format = target.format();
+        if self.steps.is_empty() {
+            let copy = self.clone().or_copy(input);
+            return copy.encode_steps(target, input, None, None, format);
+        }
         self.encode_steps(target, input, None, None, format)
+    }
+
+    /// What a plan with nothing to blur (σ below a third of a texel) writes: its input.
+    fn or_copy(mut self, input: &GpuImage) -> Self {
+        if self.steps.is_empty() {
+            let still = Step::new("still", 0, None, input.rect, self.output);
+            self.steps.push(still);
+        }
+        self
     }
 
     /// [`Self::encode`] of `input`'s alpha alone: the same values, in the red
@@ -1267,19 +1350,16 @@ impl Plan {
     /// [`Self::encode_between`] of the colours `givers` gives the pixels of
     /// `input` (`last` reads their own).
     pub(crate) fn encode_given(
-        mut self,
+        self,
         target: &mut dyn EffectTarget,
         input: &GpuImage,
         givers: Option<&Givers>,
         pixels: &Pixels,
         args: &[[f32; 4]],
     ) -> Result<GpuImage, RenderError> {
-        if self.steps.is_empty() {
-            let still = Step::new("still", 0, None, input.rect, self.output);
-            self.steps.push(still);
-        }
         let format = target.format();
-        self.encode_steps(target, input, givers, Some((pixels, args)), format)
+        let plan = self.or_copy(input);
+        plan.encode_steps(target, input, givers, Some((pixels, args)), format)
     }
 
     fn encode_steps(
@@ -1292,24 +1372,48 @@ impl Plan {
     ) -> Result<GpuImage, RenderError> {
         let rt = gpu::runtime(target.gpu());
         let scale = input.pixel_scale;
-        // Intermediate rects are already in level texels: one texel each
-        // (a pixel scale of `k` would allocate 1/k of the texels and leave the
-        // rest of the level unwritten).
-        let mut images = Vec::with_capacity(self.images.len());
-        for rect in &self.images {
-            images.push(target.allocate_format(*rect, 1.0, format)?);
-        }
-        let output = target.allocate_format(self.output, scale, format)?;
+        // At half resolution an image has half as many texels as pixels: a plan over its
+        // pixels reads beyond its end ([`crate::common::whole`]).
+        debug_assert!(scale == 1.0, "a blur is planned in texels, not in pixels");
         let args = ends.map_or(&[][..], |(_, args)| args);
-        let mut prepared = Vec::with_capacity(self.steps.len());
-        for s in &self.steps {
-            let ends = ends.map(|(pixels, _)| Ends {
+        let alone = ends.is_some_and(|(pixels, _)| pixels.alone) && alone(&rt);
+        let ends = |s: &Step| {
+            ends.map(|(pixels, _)| Ends {
                 pixels,
                 first: s.src == 0,
                 last: s.dst.is_none(),
                 given: givers.is_some(),
-            });
-            let k = kernel(&rt, format, s.entry, ends)?;
+                alone,
+            })
+        };
+        let format_of = |dst: Option<usize>| match dst {
+            Some(_) if alone => number(format),
+            _ => format,
+        };
+        let kernels: Vec<_> = (self.steps.iter())
+            .map(|s| kernel(&rt, format_of(s.dst), s.entry, ends(s)))
+            .collect::<Result<_, _>>()?;
+        let timed = crate::profile::PROFILER.lock().is_some();
+        // Each image is written by one step.
+        let mut allocate = |rect: IRect, scale: f64, dst: Option<usize>| {
+            let writer = (self.steps.iter().zip(&kernels)).find(|(s, _)| s.dst == dst);
+            let format = format_of(dst);
+            match writer {
+                Some((s, k)) if s.dst_rect == rect && !timed => {
+                    drawn::output_format(target, k, rect, scale, format)
+                }
+                _ => target.allocate_format(rect, scale, format),
+            }
+        };
+        // Intermediate rects are already in level texels: one texel each
+        // (a pixel scale of `k` would allocate 1/k of the texels and leave the
+        // rest of the level unwritten).
+        let mut images = Vec::with_capacity(self.images.len());
+        for (i, rect) in self.images.iter().enumerate() {
+            images.push(allocate(*rect, 1.0, Some(i))?);
+        }
+        let output = allocate(self.output, scale, None)?;
+        for (s, k) in self.steps.iter().zip(&kernels) {
             let src = if s.src == 0 {
                 input
             } else {
@@ -1346,7 +1450,8 @@ impl Plan {
                 .f32(560, s.ends[0])
                 .f32(564, s.ends[1])
                 .u32(568, s.ends_from)
-                .f32(572, givers.map_or(0.0, |givers| givers.step));
+                .f32(572, givers.map_or(0.0, |givers| givers.step))
+                .u32(656, s.dst.map_or(self.store, |_| Store::All) as u32);
             for (i, row) in args.iter().enumerate() {
                 for (j, v) in row.iter().enumerate() {
                     w.f32(576 + i * 16 + j * 4, *v);
@@ -1360,20 +1465,17 @@ impl Plan {
                 Resource::View(&input.view),
             ];
             resources.extend(givers.map(|givers| Resource::Buffer(&givers.buffer)));
-            let group = rt.bind_group(&k, &resources[..k.bindings.len()]);
+            let resources = &resources[..k.bindings.len()];
             let [w, h] = s.dst_rect.size();
             let groups = match s.entry {
                 "conv_line" => {
                     let (along, across) = if s.axis == 0 { (w, h) } else { (h, w) };
-                    [
-                        along.div_ceil(TILE_ALONG),
-                        across.div_ceil(lines(format)),
-                        1,
-                    ]
+                    let lines = k.workgroup[1];
+                    [along.div_ceil(TILE_ALONG), across.div_ceil(lines), 1]
                 }
                 "box_rounds" | "box_level" => {
                     let (along, across) = if s.axis == 0 { (w, h) } else { (h, w) };
-                    let lines = lines(format) / 4;
+                    let lines = k.workgroup[1];
                     [along.div_ceil(s.seg as u32), across.div_ceil(lines), 1]
                 }
                 "box_line" => {
@@ -1382,35 +1484,33 @@ impl Plan {
                 }
                 _ => k.groups([w, h]),
             };
-            prepared.push((k, group, offset, groups));
-        }
-        let mut profiler = crate::profile::PROFILER.lock();
-        if let Some(timer) = profiler.as_mut() {
-            let encoder = target.encoder();
-            // Profiling: one pass per step, each with timestamps.
-            for ((k, group, offset, groups), s) in prepared.iter().zip(&self.steps) {
-                let [w, h] = s.dst_rect.size();
-                let label = format!("{} r{} {}x{}", s.entry, s.radius, w, h);
-                let scope = timer.scope(label);
-                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("bae.effects.blur"),
-                    timestamp_writes: scope.map(|sc| timer.compute_pass_writes(sc)),
-                });
-                pass.set_pipeline(&k.pipeline);
-                pass.set_bind_group(0, group, &[*offset]);
-                pass.dispatch_workgroups(groups[0], groups[1], groups[2]);
-            }
-            return Ok(output);
-        }
-        drop(profiler);
-        let pass = target.compute_pass();
-        for (k, group, offset, groups) in &prepared {
             if groups.contains(&0) {
                 continue;
             }
-            pass.set_pipeline(&k.pipeline);
-            pass.set_bind_group(0, group, &[*offset]);
-            pass.dispatch_workgroups(groups[0], groups[1], groups[2]);
+            if k.workgroup == [8, 8, 1] && !timed {
+                drawn::run(target, k, resources, offset, dst, [w, h]);
+                continue;
+            }
+            let group = rt.bind_group(k, resources);
+            let encode = |pass: &mut wgpu::ComputePass<'_>| {
+                pass.set_pipeline(&k.pipeline);
+                pass.set_bind_group(0, &group, &[offset]);
+                pass.dispatch_workgroups(groups[0], groups[1], groups[2]);
+            };
+            let mut profiler = timed.then(|| crate::profile::PROFILER.lock());
+            let Some(timer) = profiler.as_mut().and_then(|timer| timer.as_mut()) else {
+                encode(target.compute_pass());
+                continue;
+            };
+            // Profiling: one pass per step, each with timestamps.
+            let scope = timer.scope(format!("{} r{} {w}x{h}", s.entry, s.radius));
+            let encoder = target.encoder();
+            encode(
+                &mut encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("bae.effects.blur"),
+                    timestamp_writes: scope.map(|sc| timer.compute_pass_writes(sc)),
+                }),
+            );
         }
         Ok(output)
     }
@@ -1454,6 +1554,7 @@ pub(crate) fn prewarm_smooth(rt: &Runtime, format: wgpu::TextureFormat) -> Resul
 const COVERAGE_ALONE: Pixels = Pixels {
     name: "bae.effects/blur-coverage",
     first: true,
+    alone: false,
     wgsl: &["
 fn first(c: vec4<f32>) -> vec4<f32> {
     if FIRST { return vec4<f32>(c.a, 0.0, 0.0, 1.0); }
@@ -1488,6 +1589,7 @@ pub(crate) fn prewarm_coverage(rt: &Runtime) -> Result<(), RenderError> {
                 first,
                 last,
                 given: false,
+                alone: false,
             };
             kernel(rt, COVERAGE, entry, Some(ends))?;
         }
@@ -1497,20 +1599,33 @@ pub(crate) fn prewarm_coverage(rt: &Runtime) -> Result<(), RenderError> {
 
 /// Prewarms the kernels with `pixels` around the blur: each step that is its
 /// first, its last or both, and whether that first reads through [`Givers`].
+/// Where those between them hold the alpha alone, all of their kernels too.
 pub(crate) fn prewarm_between(
     rt: &Runtime,
     format: wgpu::TextureFormat,
     pixels: &Pixels,
     steps: &[(&'static str, (bool, bool), bool)],
 ) -> Result<(), RenderError> {
+    let alone = pixels.alone && alone(rt);
     for &(entry, (first, last), given) in steps {
         let ends = Ends {
             pixels,
             first,
             last,
             given,
+            alone,
+        };
+        let format = if alone && !last {
+            number(format)
+        } else {
+            format
         };
         kernel(rt, format, entry, Some(ends))?;
+    }
+    if alone {
+        for entry in ["downsample", "box_level"] {
+            kernel(rt, number(format), entry, None)?;
+        }
     }
     Ok(())
 }
@@ -1543,6 +1658,86 @@ mod tests {
         }
     }
 
+    /// The bits effect `name` makes of a picture with soft edges (an effect
+    /// before it blurred it) in and around it.
+    fn made(
+        gpu: &Arc<bae_gpu::GpuContext>,
+        format: wgpu::TextureFormat,
+        name: &str,
+        params: &[(u32, bae_model::Value)],
+    ) -> Vec<[u32; 4]> {
+        let rect = IRect::new(-9, 4, 151, 104);
+        let mut seed = 7u32;
+        let mut random = || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 16) as f32 / 65536.0
+        };
+        let pixels: Vec<[f32; 4]> = (0..160 * 100)
+            .map(|i| match (i % 160 / 40 + i / 160 / 30) % 3 {
+                0 => [0.0; 4],
+                1 => [random(), random(), random(), 1.0],
+                _ => [random(); 4],
+            })
+            .collect();
+        let input = bae_render::testing::upload(gpu, rect, 1.0, &pixels).unwrap();
+        let effect = bae_render::RenderEffect {
+            path: bae_model::PrimPath::new("/comps/main/layers/a/effects/fx").unwrap(),
+            effect: name.into(),
+            enabled: true,
+            params: params.to_vec(),
+        };
+        let params = bae_render::EffectParams {
+            float: format == wgpu::TextureFormat::Rgba32Float,
+            ..bae_render::EffectParams::new(&effect)
+        };
+        let mut target = crate::Standalone::new(gpu.clone(), format);
+        let soft = crate::common::blurred(&mut target, &input, 3.0).unwrap();
+        let effect = crate::get(name).unwrap();
+        let out = (effect.render(&mut target, &params, &soft, rect.inflate(50))).unwrap();
+        target.finish().unwrap();
+        let pixels = bae_render::testing::read_pixels(gpu, &out).unwrap();
+        pixels.iter().map(|p| p.map(f32::to_bits)).collect()
+    }
+
+    const FORMATS: [wgpu::TextureFormat; 2] = [
+        wgpu::TextureFormat::Rgba16Float,
+        wgpu::TextureFormat::Rgba32Float,
+    ];
+
+    /// Drop Shadow blurs its alpha alone ([`Pixels::alone`]): the same bits as
+    /// with the colour along, with each kind of plan.
+    #[test]
+    fn a_shadow_of_the_alpha_alone_is_the_same() {
+        use bae_model::Value;
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        if !alone(&gpu::runtime(&gpu)) {
+            return;
+        }
+        for format in FORMATS {
+            for softness in [0.0, 3.0, 20.0, 60.0, 129.0, 135.0, 2200.0] {
+                for only in [false, true] {
+                    let shadow = |whole: bool| {
+                        WHOLE_COLOR.set(whole);
+                        let params = [
+                            (4, Value::Float(12.0)),
+                            (5, Value::Float(softness)),
+                            (6, Value::Bool(only)),
+                        ];
+                        let bits = made(&gpu, format, "ADBE Drop Shadow", &params);
+                        WHOLE_COLOR.set(false);
+                        bits
+                    };
+                    assert!(
+                        shadow(false) == shadow(true),
+                        "{format:?}, softness {softness}, only {only}"
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn levels() {
         assert_eq!(level_factor(5.9), 1);
@@ -1554,6 +1749,25 @@ mod tests {
             let f = level_factor(s);
             let ls = Shape::Gaussian.level_sigma(s, f);
             assert!((2.5..6.5).contains(&ls), "sigma {s}: level sigma {ls}");
+        }
+    }
+
+    #[test]
+    fn levels_hold_no_more_than_the_picture() {
+        let input = IRect::new(-7, 5, 1913, 1085);
+        let shapes = [Shape::AeGaussianBlur, Shape::Gaussian];
+        for (shape, sigma) in shapes.into_iter().flat_map(|s| [(s, 40.0), (s, 8640.0)]) {
+            for edge in [Edge::Repeat, Edge::Transparent] {
+                let plan = plan_shape(shape, input, [sigma; 2], edge, input);
+                let [w, h] = plan.images[0].size().map(|n| n as i32);
+                // Blocks of the level: what the picture lies across, and one around.
+                let f = level_factor(sigma);
+                let most = |n: i32| (n / f + 4) * f / 8;
+                assert!(
+                    w <= most(1920) && h <= most(1080),
+                    "{shape:?} {sigma}: {w} x {h}"
+                );
+            }
         }
     }
 

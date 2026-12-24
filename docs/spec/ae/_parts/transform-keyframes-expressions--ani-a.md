@@ -1658,7 +1658,7 @@ Conventions used in this file (apply to every item unless an item says otherwise
 - **What it does:** Time behaviour of layers without a time-varying source.
 - **Exact semantics:**
   - Still images, solids, shape, text, null, camera, light and adjustment layers have no source time; their properties are still evaluated at layer time (keyframes and expressions animate them). Their duration is set by the Still Footage preference / comp duration (project-comp-layers.md).
-  - Footage layers cannot be trimmed beyond the source duration unless Time Remap is enabled or the footage is looped; precomp layers likewise up to the inner comp duration.
+  - Footage layers cannot be trimmed beyond the source duration unless Time Remap is enabled or the footage is looped; precomp layers likewise up to the inner comp duration. Verified in AE 26.2.1 (2026-12-23) with a movie, a sound, a pre-comp and a placeholder of 2 s, at 100, 200 and -100 %: neither the In point goes before the source starts nor the Out point after it ends; stills, solids and text go anywhere. AE keeps what a script asked for and reads it back limited; BAE limits what is set and leaves what older projects have.
   - Image sequences with missing frames: missing frames show as missing-footage colour bars? (project-comp-layers.md, Missing footage).
 - **Priority:** P0
 - **Owner:** bae-anim (+ bae-model)

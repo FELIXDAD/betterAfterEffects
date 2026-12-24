@@ -72,6 +72,7 @@ mod renderer;
 pub mod request;
 mod sample;
 pub mod source;
+mod source_sound;
 pub mod testing;
 pub mod three_d;
 
@@ -83,7 +84,7 @@ pub use bars::{
 pub use blend::{BlendMode, MaskMode, TrackMatteMode};
 pub use cache::{CacheStats, FrameCache, FrameKey};
 pub use camera::Camera;
-pub use effect::{Effect, EffectLibrary, EffectParams};
+pub use effect::{Effect, EffectLibrary, EffectParams, Store};
 pub use error::RenderError;
 pub use eval::{CompEvaluator, MockEvaluator};
 pub use export::{
@@ -107,8 +108,8 @@ pub use module::{OpenProject, ProjectOpener, RenderModule, ZH};
 pub use motion::{CompMotionBlur, LayerSample};
 pub use pool::PoolStats;
 pub use renderer::{
-    Display, DisplayGrid, FrameStats, OutputAlpha, OutputTarget, PreparedFrame, RenderedFrame,
-    Renderer, RendererConfig,
+    Display, DisplayGrid, FILE_IS_MISSING, FrameStats, OutputAlpha, OutputTarget, PreparedFrame,
+    RenderedFrame, Renderer, RendererConfig,
 };
 pub use request::{BitDepth, RenderPurpose, RenderRequest, Resolution, WorkFormat};
 pub use source::{

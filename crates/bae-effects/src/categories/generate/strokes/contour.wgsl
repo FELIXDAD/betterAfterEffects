@@ -17,7 +17,7 @@ struct TraceParams {
     selected: u32,
     seed: u32,
     blocks: u32,
-    padding: u32,
+    store: u32,
     output_origin: vec2i,
 }
 @group(0) @binding(0) var<uniform> u: TraceParams;
@@ -509,8 +509,5 @@ fn composite(@builtin(global_invocation_id) gid: vec3u) {
         default: {
         }
     }
-    if (u.flags & 8u) == 0u {
-        result = saturate(result);
-    }
-    textureStore(dst, xy - u.output_origin, result);
+    textureStore(dst, xy - u.output_origin, fx_stored(result, u.store));
 }

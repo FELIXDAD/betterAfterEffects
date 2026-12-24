@@ -88,6 +88,12 @@ pub struct SceneLayer {
     /// Its name, switches and source ([`crate::graph::CompFrames::layer_facts`]),
     /// for effects that ask ([`LayerDetail::Facts`]).
     pub facts: Option<Arc<LayerFacts>>,
+    /// The keyframes of its own properties, and its markers, for effects that ask
+    /// ([`LayerDetail::Keys`]).
+    pub curves: Option<Arc<LayerCurves>>,
+    /// What the comp it shows sounds like, for effects that listen
+    /// ([`Effect::listens`]).
+    pub comp_sound: Option<Arc<CompSound>>,
     /// Its prims and their properties, for effects that walk them
     /// ([`LayerDetail::Trees`]).
     pub tree: Option<Arc<TreeNode>>,
@@ -107,6 +113,10 @@ pub enum LayerDetail {
     /// Their names, switches and sources too ([`SceneLayer::facts`]): AE
     /// plug-ins that ask AEGP's Layer suite.
     Facts,
+    /// And the keyframes of their own properties and their markers
+    /// ([`SceneLayer::curves`]): AE plug-ins that ask AEGP's Keyframe suite, or for a
+    /// moving layer's place at another time.
+    Keys,
     /// And their prims and properties ([`SceneLayer::tree`]), those of nested
     /// comps as well: AE plug-ins that walk them (the Dynamic Stream suite).
     Trees,
@@ -169,6 +179,8 @@ pub struct LayerFacts {
     pub parent: Option<PrimPath>,
     /// Label colour, 0 none.
     pub label: i64,
+    /// The video switch (the eye).
+    pub enabled: bool,
     pub audio: bool,
     /// The effects switch (fx).
     pub effects: bool,
@@ -202,6 +214,7 @@ impl LayerFacts {
         use std::hash::Hash;
         (&self.name, &self.kind, &self.parent, self.label).hash(h);
         (
+            self.enabled,
             self.audio,
             self.effects,
             self.solo,
@@ -236,6 +249,9 @@ impl LayerFacts {
                 s.has_audio,
             )
                 .hash(h);
+            if let Some(sound) = &s.sound {
+                sound.hash_into(h);
+            }
         }
     }
 }
@@ -256,6 +272,73 @@ pub struct SourceFacts {
     pub pixel_aspect: f64,
     pub has_video: bool,
     pub has_audio: bool,
+    /// What it sounds like, footage with sound.
+    pub sound: Option<SourceSound>,
+    /// Label colour, 0 none.
+    pub label: i64,
+    pub comment: String,
+}
+
+pub use crate::source_sound::{CompSound, SourceSound};
+
+/// The keyframes of a layer's own properties, and its markers, by layer time.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LayerCurves {
+    pub curves: Vec<LayerCurve>,
+    pub markers: Vec<Time>,
+    /// Of all of it: effect caches key on it.
+    pub(crate) hash: u64,
+    /// What effects make of it ([`Self::made`]).
+    pub(crate) made: Made,
+}
+
+/// What was made of something, as long as that is there.
+#[derive(Default)]
+pub(crate) struct Made(std::sync::OnceLock<Arc<dyn std::any::Any + Send + Sync>>);
+
+impl std::fmt::Debug for Made {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.get().is_some() {
+            "made"
+        } else {
+            "not made"
+        })
+    }
+}
+
+impl Clone for Made {
+    fn clone(&self) -> Self {
+        Made(self.0.clone())
+    }
+}
+
+impl PartialEq for Made {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl LayerCurves {
+    /// A number for what is in it.
+    pub fn hash(&self) -> u64 {
+        self.hash
+    }
+
+    /// What `make` makes of it: made once, and gone with it. `None` when something else
+    /// was made of it.
+    pub fn made<T: Send + Sync + 'static>(&self, make: impl FnOnce() -> T) -> Option<Arc<T>> {
+        let made = self.made.0.get_or_init(|| Arc::new(make()));
+        made.clone().downcast().ok()
+    }
+}
+
+/// A keyframed property of a layer, as [`LayerProperty::attr`] names it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LayerCurve {
+    pub attr: &'static str,
+    pub keys: Vec<(Time, bae_model::Keyframe)>,
+    /// Interpolated along a spatial path (`bae_anim::CurveKind::Spatial`).
+    pub spatial: bool,
 }
 
 /// A layer property at the frame's time, before expressions (what AE's
@@ -267,6 +350,17 @@ pub struct LayerProperty {
     pub value: Value,
     /// It is keyframed or has an expression.
     pub animated: bool,
+    /// It has an expression that is on.
+    pub expression: Option<LayerExpression>,
+}
+
+/// The expression of a [`LayerProperty`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct LayerExpression {
+    pub source: Arc<str>,
+    /// What it gives at the frame's time, for effects that ask ([`LayerDetail::Keys`]);
+    /// nothing when it fails.
+    pub value: Option<Value>,
 }
 
 /// Composition projection and lighting for effects with an internal 3D scene.
@@ -506,6 +600,11 @@ pub struct CompFacts {
     pub hide_shy_layers: bool,
     /// Preserve resolution when nested.
     pub preserve_resolution: bool,
+    /// Preserve frame rate when nested or in the render queue.
+    pub preserve_frame_rate: bool,
+    /// Label colour, 0 none.
+    pub label: i64,
+    pub comment: String,
 }
 
 impl NestedScene {
@@ -591,8 +690,24 @@ pub struct EffectParams<'a> {
     pub layer_out: Time,
     /// The effect's layer is an adjustment layer.
     pub layer_adjustment: bool,
+    /// What the effect is asked for: what the comp shows of the layer and some of it
+    /// around ([`Effect::beyond_seen`]), in the layer's pixels at the render scale; the
+    /// layer need not reach that far. `None`: just what is needed of its output.
+    pub asked: Option<IRect>,
+    /// The layer's Quality switch is at Draft (or Wireframe).
+    pub layer_draft: bool,
+    /// How wide the layer's pixels are to their height (its source's; the
+    /// comp's without one).
+    pub layer_pixel_aspect: f64,
+    /// How long the layer's source is, in layer time; zero: not known.
+    pub layer_duration: Time,
     /// The effect's layer is 3D.
     pub layer_3d: bool,
+    /// It gets one colour all over: a solid's, without masks or effects before it.
+    pub layer_solid: bool,
+    /// Every pixel it gets has an alpha of 1, as the layer's source and the
+    /// effects before it promise ([`Effect::keeps_opaque`]). `false`: not known.
+    pub input_opaque: bool,
     /// What the effect's layer holds.
     pub layer_kind: LayerKind,
     /// The background colour of the comp the layer is in (straight RGBA).
@@ -604,10 +719,12 @@ pub struct EffectParams<'a> {
     pub comp_layers: &'a [SceneLayer],
     /// Evaluated parameters requested through [`Effect::parameter_sample_times`].
     pub history: &'a [(Time, RenderEffect)],
-    /// The layer's placement (its pixels to comp pixels) at each
-    /// [`Self::history`] time, for an effect with a scene
+    /// What is otherwise than now at each [`Self::history`] time, for an effect with a scene
     /// ([`Effect::uses_scene`]); empty otherwise.
-    pub history_worlds: &'a [glam::DMat4],
+    pub history_at: &'a [AtTime],
+    /// The frame is not the rendered comp's own at its time: another one reads it, as an
+    /// Echo after the effect does at earlier times.
+    pub aside: bool,
     /// Comp times rendered next, in order (export, RAM preview), when the
     /// effect is in the rendered comp at its time: an effect may start on
     /// them now ([`crate::graph::CompFrames::next_times`]).
@@ -635,9 +752,11 @@ pub struct EffectParams<'a> {
     /// clamped like AE's integer buffers, and AE options such as Levels' "Off
     /// for 32 bpc Color" clip.
     pub float: bool,
-    /// `input` can hold values outside `[0, 1]` though `float` is off: the
-    /// effect before left them ([`Effect::keeps_range`]).
-    pub open_input: bool,
+    /// How the effect before wrote `input`.
+    pub input: Store,
+    /// The result is whole numbers in After Effects, 0 to 255 or 32768
+    /// ([`Self::store`]): not between two effects it runs on the GPU.
+    pub whole: bool,
     /// 16-bpc integer project (AE uses 32768 for white).
     pub sixteen_bpc: bool,
     /// Comp shutter angle in degrees (AE default 180).
@@ -665,6 +784,33 @@ pub struct EffectParams<'a> {
     /// has drawn. An effect whose settings ask for more makes do with these
     /// and says so ([`effect_short`]).
     pub pictures: usize,
+    /// It draws in parts, and this is one of them ([`Effect::layers_at_once`]).
+    pub part: Option<EffectPart<'a>>,
+}
+
+/// The comp at another time, as an effect sees it ([`EffectParams::history_at`]).
+#[derive(Clone, Debug)]
+pub struct AtTime {
+    /// The layer's placement (its pixels to comp pixels).
+    pub world: glam::DMat4,
+    /// [`EffectParams::asked`].
+    pub asked: Option<IRect>,
+    /// [`EffectParams::comp_layers`], for a frame to start ahead of an effect that asks what
+    /// they are ([`LayerDetail::Facts`]).
+    pub layers: Option<Arc<[SceneLayer]>>,
+    /// [`EffectParams::mask_paths`], for a frame to start ahead.
+    pub masks: Vec<RenderMask>,
+}
+
+/// One of the parts an effect draws in ([`Effect::layers_at_once`]).
+#[derive(Clone, Copy, Debug)]
+pub struct EffectPart<'a> {
+    /// Which, from 0.
+    pub index: usize,
+    /// Its result is the effect's.
+    pub last: bool,
+    /// What the part before drew.
+    pub before: Option<&'a GpuImage>,
 }
 
 impl<'a> EffectParams<'a> {
@@ -679,6 +825,7 @@ impl<'a> EffectParams<'a> {
             effect,
             aligned_layer_roi: false,
             previous_frame: None,
+            part: None,
             translated_values: None,
             parameter_samples: &[],
             tracks: &[],
@@ -688,13 +835,20 @@ impl<'a> EffectParams<'a> {
             layer_in: Time::ZERO,
             layer_out: Time::MAX,
             layer_adjustment: false,
+            asked: None,
+            layer_draft: false,
+            layer_pixel_aspect: 1.0,
+            layer_duration: Time::ZERO,
             layer_3d: false,
+            layer_solid: false,
+            input_opaque: false,
             layer_kind: LayerKind::Av,
             comp_background: [0.0, 0.0, 0.0, 1.0],
             mask_paths: &[],
             comp_layers: &[],
             history: &[],
-            history_worlds: &[],
+            history_at: &[],
+            aside: false,
             ahead: &[],
             layer_time_scale: 1.0,
             scale: 1.0,
@@ -704,7 +858,8 @@ impl<'a> EffectParams<'a> {
             linear: false,
             purpose: RenderPurpose::Preview,
             float: false,
-            open_input: false,
+            input: Store::Cut,
+            whole: false,
             sixteen_bpc: false,
             shutter_angle: 180.0,
             shutter_phase: -90.0,
@@ -718,7 +873,70 @@ impl<'a> EffectParams<'a> {
     }
 }
 
+/// How After Effects hands pictures from one effect to the next in 8 and 16
+/// bpc, with GPU acceleration on (its default): effects on the GPU work with
+/// floats and leave them to the next one there; everything else reads and
+/// writes whole numbers from black to white, and so do layers, compositions
+/// and adjustment layers after the last effect.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Range {
+    /// After Effects runs it on the GPU: nothing is rounded between two of
+    /// these.
+    pub gpu: bool,
+    /// Works with the values outside `[0, 1]` that the effect before left.
+    pub takes: bool,
+    /// Leaves such values to the next effect, where that one takes them.
+    pub gives: bool,
+}
+
+/// How a shader writes an effect's result (`fx_stored` in WGSL).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Store {
+    /// Cut off below black and above white.
+    #[default]
+    Cut = 0,
+    /// As it is.
+    All = 1,
+    /// Cut off and rounded to 255 steps.
+    Whole8 = 2,
+    /// Cut off and rounded to 32768 steps.
+    Whole16 = 3,
+}
+
+impl Store {
+    pub(crate) fn of(float: bool, whole: bool, sixteen_bpc: bool) -> Self {
+        match (float, whole, sixteen_bpc) {
+            (true, ..) => Self::All,
+            (_, false, _) => Self::Cut,
+            (_, _, false) => Self::Whole8,
+            (_, _, true) => Self::Whole16,
+        }
+    }
+
+    /// Whether a picture written like this is one written as `how` too.
+    pub fn is(self, how: Self) -> bool {
+        match how {
+            Self::All => true,
+            Self::Cut => self != Self::All,
+            Self::Whole8 | Self::Whole16 => self == how,
+        }
+    }
+}
+
 impl EffectParams<'_> {
+    /// How the result is written.
+    pub fn store(&self) -> Store {
+        Store::of(self.float, self.whole, self.sixteen_bpc)
+    }
+
+    /// How a step on the way to the result is written.
+    pub fn step(&self) -> Store {
+        match self.float {
+            true => Store::All,
+            false => Store::Cut,
+        }
+    }
+
     /// Raw value of parameter `id`.
     pub fn value(&self, id: u32) -> Option<&Value> {
         match self.translated_values {
@@ -789,6 +1007,19 @@ impl LayerDependency {
             layer,
             time,
             stage: LayerStage::Source,
+        }
+    }
+
+    /// The comp `path` at the dependency's time, as an effect that reads this layer has
+    /// it: its own layer goes on outside its in and out points.
+    pub(crate) fn comp_from(
+        &self,
+        frames: &mut (dyn crate::graph::CompFrames + '_),
+        path: &PrimPath,
+    ) -> Result<Option<crate::input::RenderComp>, crate::error::RenderError> {
+        match self.stage {
+            LayerStage::BeforeEffect { .. } => frames.comp_beyond(path, self.time, &self.layer),
+            _ => frames.comp_at(path, self.time),
         }
     }
 
@@ -891,12 +1122,10 @@ pub trait Effect: Send + Sync {
     /// The parameter definition (same object as in `bae_model::EffectRegistry`).
     fn def(&self) -> &EffectDef;
 
-    /// In 8 and 16 bpc, whether what it makes below black and above white
-    /// reaches the next effect, where that one says so too: AE's effects that
-    /// run on the GPU without limiting themselves. Every other result is cut
-    /// off, and so is that of a layer's last effect.
-    fn keeps_range(&self) -> bool {
-        false
+    /// What becomes of values outside black and white, and of fractions of a
+    /// level, next to this effect in 8 and 16 bpc.
+    fn range(&self) -> Range {
+        Range::default()
     }
 
     /// Whether this effect contributes a render node. Parameter-only controls
@@ -910,6 +1139,32 @@ pub trait Effect: Send + Sync {
     /// the returned effect and instance in its place. Default: not an alias.
     fn resolve_alias(&self, _instance: &RenderEffect) -> Option<(Arc<dyn Effect>, RenderEffect)> {
         None
+    }
+
+    /// [`Self::resolve_alias`] for an effect that also has to know what its controls
+    /// do at other times (so that one part of a layer is not drawn by another effect
+    /// than the rest): `keys` gives the keyframes and expressions of those of the
+    /// controls it names that have any. Default: it does not.
+    fn resolve_alias_by_keys(
+        &self,
+        instance: &RenderEffect,
+        _keys: &mut dyn FnMut(&[u32]) -> Vec<ParameterKeys>,
+    ) -> Option<(Arc<dyn Effect>, RenderEffect)> {
+        self.resolve_alias(instance)
+    }
+
+    /// This effect with the controls of `plugin`, an installed plug-in's effect, to draw
+    /// it in the plug-in's place as far as [`Self::resolve_alias_by_keys`] of what is
+    /// returned says. Default: it draws no plug-in's.
+    fn stand_in(&self, _plugin: &EffectDef) -> Option<Arc<dyn Effect>> {
+        None
+    }
+
+    /// Another number where the same settings make another picture than they did (an
+    /// effect drawn another way): frames kept of that, also on disk, are not this
+    /// one's. Default: 0.
+    fn variant(&self) -> u64 {
+        0
     }
 
     /// Output bounds for input bounds (layer pixels at the request scale).
@@ -943,6 +1198,11 @@ pub trait Effect: Send + Sync {
     /// [`Effect::uses_comp_layers`].
     fn layer_detail(&self) -> LayerDetail {
         LayerDetail::Placement
+    }
+
+    /// Reads what layers sound like ([`SceneLayer::comp_sound`]).
+    fn listens(&self) -> bool {
+        false
     }
 
     /// Shades with the comp's lights (AE Lights): its scene carries them
@@ -1006,6 +1266,32 @@ pub trait Effect: Send + Sync {
             .then(|| self.output_bounds(params, ink))
     }
 
+    /// On a masked layer the effect draws where it does on a comp with that layer in it: all
+    /// over the layer. `false`: only in the box of what the masks can leave.
+    fn draws_beyond_masks(&self) -> bool {
+        false
+    }
+
+    /// On a shape or text the effect gets where that has pixels and nothing around it,
+    /// whatever its picture is then: an AE plug-in, as in AE. ([`Self::ink_output`] is
+    /// for those whose picture is the same either way.)
+    fn gets_only_ink(&self) -> bool {
+        false
+    }
+
+    /// Asked for a part of its picture, it draws the same to the last bit as that part of
+    /// the whole: only what shows of it is drawn then (behind a track matte).
+    fn same_in_parts(&self) -> bool {
+        false
+    }
+
+    /// What differs by a hair in its input differs by no more in its picture: a blur, a
+    /// tint; not a threshold, nor more contrast. A layer it is made of may be read between
+    /// its texels from a part of its picture then, which rounds a little otherwise.
+    fn is_gentle(&self) -> bool {
+        false
+    }
+
     /// Whether drawing this effect needs the whole output surface at once.
     fn full_surface(&self) -> bool {
         false
@@ -1033,6 +1319,14 @@ pub trait Effect: Send + Sync {
     /// Other layers this instance reads (scheduled before it). Default: none.
     fn layer_dependencies(&self, _params: &EffectParams<'_>) -> Vec<LayerDependency> {
         Vec::new()
+    }
+
+    /// How many of its [`Self::layer_dependencies`] it draws with at a time. With more
+    /// of them it draws in parts, one after the other: each has that many, in their
+    /// order, and what the part before drew ([`EffectParams::part`]), so that no more
+    /// than these are in GPU memory at once. `None`: with all at once.
+    fn layers_at_once(&self, _params: &EffectParams<'_>) -> Option<usize> {
+        None
     }
 
     /// Frames of [`EffectParams::ahead`] it starts on while it renders this one:
@@ -1074,6 +1368,12 @@ pub trait Effect: Send + Sync {
     /// moving vector layer's raster where it sits in the frame's atlas
     /// ([`GpuImage::part`]) instead of copying it out first. Default: no.
     fn premultiplies_input(&self, _params: &EffectParams<'_>, _input: &GpuImage) -> bool {
+        false
+    }
+
+    /// Leaves the alpha of an opaque picture at 1, with the settings of
+    /// `instance`: nothing under such a layer shows. Default: not promised.
+    fn keeps_opaque(&self, _instance: &RenderEffect) -> bool {
         false
     }
 
@@ -1311,12 +1611,25 @@ fn pictures_room() -> u64 {
     UNKNOWN
 }
 
+/// The memory of the machine's largest graphics card, where the system tells.
+pub fn graphics_card_total() -> Option<u64> {
+    #[cfg(feature = "media")]
+    {
+        static TOTAL: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+        *TOTAL.get_or_init(bae_media::memory::graphics_card_total)
+    }
+    #[cfg(not(feature = "media"))]
+    None
+}
+
 /// The id of effect `match_name` in the app registries
 /// (`Registry<bae_model::EffectDef>`, `Registry<dyn Effect>`): registry ids
 /// have no whitespace, AE matchNames do (`ADBE Gaussian Blur 2`), so
 /// whitespace becomes `%20` and `%` becomes `%25`. Names without either
-/// (plugin effects, `<plugin-id>/<effect>`) are their own id.
+/// (plugin effects, `<plugin-id>/<effect>`) are their own id. A longer name than AE
+/// has room for is found by what AE knows it by ([`bae_model::effect::registered_name`]).
 pub fn registry_id(match_name: &str) -> std::borrow::Cow<'_, str> {
+    let match_name = bae_model::effect::registered_name(match_name);
     if !match_name.contains(|c: char| c == '%' || c.is_whitespace()) {
         return std::borrow::Cow::Borrowed(match_name);
     }
@@ -1339,6 +1652,10 @@ pub fn registry_id(match_name: &str) -> std::borrow::Cow<'_, str> {
 /// Implementation-only registry entry for the two-frame Pixel Motion interpolator.
 pub const FRAME_INTERPOLATOR_ID: &str = "bae.render/frame-interpolator";
 
+/// Registry id of what BAE draws for Plugin Everything's Deep Glow and Deep Glow 2
+/// where one is installed ([`Effect::stand_in`]); not an effect of its own.
+pub const DEEP_GLOW_ID: &str = "bae.effects/deep-glow";
+
 /// Effect implementations by effect ID (match name).
 #[derive(Default)]
 pub struct EffectLibrary {
@@ -1359,12 +1676,14 @@ impl EffectLibrary {
 
     /// Registers (or replaces) an implementation; returns the previous one.
     pub fn register(&mut self, effect: Arc<dyn Effect>) -> Option<Arc<dyn Effect>> {
-        self.effects.insert(effect.def().match_name.clone(), effect)
+        let name = bae_model::effect::registered_name(&effect.def().match_name).to_owned();
+        self.effects.insert(name, effect)
     }
 
     /// Removes an implementation.
     pub fn unregister(&mut self, match_name: &str) -> Option<Arc<dyn Effect>> {
-        self.effects.remove(match_name)
+        self.effects
+            .remove(bae_model::effect::registered_name(match_name))
     }
 
     /// Sets the frame interpolator for a manually built library.
@@ -1379,7 +1698,8 @@ impl EffectLibrary {
 
     /// The implementation of `match_name`.
     pub fn get(&self, match_name: &str) -> Option<&Arc<dyn Effect>> {
-        self.effects.get(match_name)
+        self.effects
+            .get(bae_model::effect::registered_name(match_name))
     }
 
     /// Number of registered effects.
@@ -1410,7 +1730,7 @@ impl EffectLibrary {
             if entry.id().as_ref() == FRAME_INTERPOLATOR_ID {
                 self.interpolator = Some(effect);
             } else {
-                self.effects.insert(effect.def().match_name.clone(), effect);
+                self.register(effect);
             }
         }
         true
@@ -1476,5 +1796,10 @@ mod tests {
         );
         assert_eq!(registry_id("a%b c"), "a%25b%20c");
         assert_ne!(registry_id("a b"), registry_id("a%20b"));
+        // AE's room for a name; `<plug-in>/<effect>` is nobody's match name.
+        let long = "Universe_Transitions_Inside_Cube";
+        assert_eq!(registry_id(long), &long[..31]);
+        let ours = "com.example.a-rather-long-plugin/effect";
+        assert_eq!(registry_id(ours), ours);
     }
 }

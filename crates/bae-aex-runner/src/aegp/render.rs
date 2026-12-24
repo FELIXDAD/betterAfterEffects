@@ -96,7 +96,7 @@ fn options(when: &When, input: &ae::PF_EffectWorld, layer: u32, effects: u32) ->
         effects,
         time: when.time(when.comp_seconds()),
         step: ae::A_Time {
-            value: when.at.step,
+            value: when.comp_step(),
             scale: when.at.scale,
         },
         world: world_type(world_format(input)),
@@ -160,7 +160,7 @@ unsafe extern "C" fn new_from_effect<const DOWN: bool>(
     };
     if !DOWN
         && call.dialog.is_some()
-        && std::ptr::eq(call, effect.cast())
+        && std::ptr::eq(call, crate::host::resolve(effect.cast()))
         && let Some(f) = call.frame.as_ref()
     {
         let mut upstream = options(&f.when, &f.input, f.when.layer.id, 0);
@@ -802,8 +802,12 @@ mod tests {
             in_point: 0.0,
             out_point: 5.0,
             stretch: 1.0,
+            draft: false,
+            pixel_aspect: 1.0,
+            duration: 5.0,
             adjustment: false,
             three_d: false,
+            solid: false,
             bounds: [0.0, 0.0, 2.0, 1.0],
             comp_background: [0.0; 3],
             to_world: Some(IDENTITY),
@@ -811,6 +815,7 @@ mod tests {
             id: 7,
         },
         linear: false,
+        asked: None,
     };
 
     fn layer(id: u32, effects: &[&str]) -> CompLayer {
@@ -830,6 +835,8 @@ mod tests {
             tree: None,
             text_outlines: Vec::new(),
             nested: None,
+            definitions: Vec::new(),
+            keys: None,
         }
     }
 
@@ -967,6 +974,17 @@ mod tests {
                 );
                 assert_eq!(*layer.u.ld.data.cast::<u8>().add(1), 60);
                 assert_eq!(crate::host::checkin_param(effect.cast(), &mut layer), 0);
+                // The effect as the plug-in knows it: by what it was handed.
+                let handed = crate::host::handed_for(effect);
+                let mine: ae::AEGP_EffectRefH = (&raw const *handed).cast_mut().cast();
+                let mut upstream = std::ptr::null_mut();
+                assert_eq!(new_from_effect::<false>(0, mine, &mut upstream), ok());
+                assert_eq!(
+                    render_layer_v4(upstream, 0, None, std::ptr::null_mut(), &mut receipt),
+                    ok()
+                );
+                assert_eq!(checkin(receipt), ok());
+                dispose(upstream);
             }
         });
     }

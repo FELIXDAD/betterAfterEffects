@@ -15,7 +15,7 @@ name = "Vibrance"
 category = "Color Correction"
 implementation = "wgsl"
 ae_match_names = ["ADBE Vibrance"]
-flags = ["pixel-independent"]
+flags = ["pixel-independent", "keeps-alpha"]
 shader = "shaders/vibrance.wgsl"
 includes = ["shaders/channel_math.wgsl"]
 

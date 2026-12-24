@@ -388,6 +388,7 @@ pub struct Renderer {
     frames: FrameCache<GpuImage>,
     /// The layered cache this renderer shares with the others on its GPU.
     layers: Option<LayerCache>,
+    stills: crate::layer_cache::Stills,
     /// Content key of each frame in `frames` as drawn ([`crate::layer_cache`]):
     /// an edit that changed nothing drawn finds the frame again.
     roots: rustc_hash::FxHashMap<FrameKey, u64>,
@@ -459,6 +460,19 @@ pub struct PreparedFrame {
     plan: Built,
 }
 
+/// How much of the GPU's memory an image an effect asks for may take: a third of what BAE
+/// may use of the card's own, a gigabyte at least. (Not of what the system lets it use
+/// now, which gets less as other programs take theirs.)
+fn largest_image() -> Option<u64> {
+    #[cfg(feature = "media")]
+    {
+        use bae_media::memory::{gpu_memory, max_percent};
+        gpu_memory().map(|m| (m.total / 300 * u64::from(max_percent())).max(1 << 30))
+    }
+    #[cfg(not(feature = "media"))]
+    None
+}
+
 /// How much of the GPU's memory textures of the last few frames may take while
 /// frames are rendered one after another ([`TexturePool::set_working_budget`]):
 /// an eighth of BAE's limit, nothing while it is over it.
@@ -495,6 +509,8 @@ struct Resolver<'a> {
     placeholders: &'a mut Placeholders,
     providers: &'a SourceProviders,
     warnings: Vec<String>,
+    /// Where the pictures of layers are kept.
+    stills: Option<&'a mut crate::layer_cache::Stills>,
 }
 
 impl Resolver<'_> {
@@ -538,6 +554,9 @@ impl Resolver<'_> {
     }
 }
 
+/// Why footage without a file is colour bars ([`crate::FailedFootage`]).
+pub const FILE_IS_MISSING: &str = "the file is missing";
+
 impl SourceResolver for Resolver<'_> {
     fn footage(
         &mut self,
@@ -548,7 +567,7 @@ impl SourceResolver for Resolver<'_> {
                 "{}: the file of {} is missing; colour bars are drawn",
                 footage.asset, footage.name
             ));
-            crate::footage::footage_missing(&footage.name, "the file is missing");
+            crate::footage::footage_missing(&footage.name, FILE_IS_MISSING);
             return self.placeholder(footage).map(Some);
         };
         let clips = self.clips && !footage.color.whole;
@@ -587,6 +606,10 @@ impl SourceResolver for Resolver<'_> {
     fn planes(&mut self, content: &CustomContent) -> Option<Arc<[crate::source::ContentPlane]>> {
         self.providers.get(&content.provider)?.planes(content)
     }
+
+    fn is_still(&mut self, layer: &PrimPath, content: u64, shown: crate::IRect) -> bool {
+        (self.stills.as_mut()).is_some_and(|stills| stills.is_still(layer, content, shown))
+    }
 }
 
 impl Renderer {
@@ -613,6 +636,7 @@ impl Renderer {
             mask_buffers: MaskBuffers::default(),
             frames: FrameCache::shared(config.frame_cache_bytes),
             layers: config.layer_cache.then(|| LayerCache::shared(&gpu)),
+            stills: Default::default(),
             roots: Default::default(),
             unfinished: false,
             last_frame: None,
@@ -653,7 +677,7 @@ impl Renderer {
     /// hold at once. Only textures of the bucketed size are reused: a frame
     /// renders the same bytes whatever the pool holds.
     pub fn set_continuous(&mut self, on: bool) {
-        self.pool.set_working_budget(working_budget());
+        self.budget_pool();
         self.pool.set_continuous(on);
         self.pool.set_reuse_larger(false);
         if !on {
@@ -674,7 +698,7 @@ impl Renderer {
     /// frame to frame (a moving layer and its effects) would never be found
     /// again, and would hold textures and the GPU budget the pool then lacks.
     pub fn set_continuous_preview(&mut self, on: bool) {
-        self.pool.set_working_budget(working_budget());
+        self.budget_pool();
         self.pool.set_continuous(on);
         self.pool.set_reuse_larger(on);
         if !on {
@@ -936,6 +960,7 @@ impl Renderer {
             placeholders: &mut self.placeholders,
             providers: &self.providers,
             warnings: Vec::new(),
+            stills: None,
         };
         let graph = graph::build_with(comp, request, &mut resolver, &self.effects, frames)?;
         if graph.incomplete {
@@ -982,6 +1007,20 @@ impl Renderer {
         self.histogram.lock().clone()
     }
 
+    /// The most bytes an image an effect asks for may take (else it follows the GPU's
+    /// memory): for tests.
+    #[doc(hidden)]
+    pub fn set_effect_room(&mut self, bytes: u64) {
+        self.pool.set_largest(bytes);
+    }
+
+    fn budget_pool(&mut self) {
+        self.pool.set_working_budget(working_budget());
+        if let Some(bytes) = largest_image() {
+            self.pool.set_largest(bytes);
+        }
+    }
+
     /// While GPU memory is over BAE's limit the frame cache and the idle
     /// textures shrink (`bae_media::memory::cache_scale`), and grow back
     /// with it.
@@ -1000,7 +1039,7 @@ impl Renderer {
             }
             self.pool
                 .set_idle_budget(bae_media::memory::scaled(self.pool_idle_bytes));
-            self.pool.set_working_budget(working_budget());
+            self.budget_pool();
             if bae_media::memory::under_pressure() {
                 self.mask_buffers.release();
                 self.pool.trim();
@@ -1015,6 +1054,7 @@ impl Renderer {
         frames: Option<&mut dyn graph::CompFrames>,
     ) -> Result<Built, RenderError> {
         let started = Instant::now();
+        self.stills.next_frame();
         // Failures of this frame's footage only.
         let _ = crate::footage::take_footage_failures();
         let mut resolver = Resolver {
@@ -1023,6 +1063,7 @@ impl Renderer {
             placeholders: &mut self.placeholders,
             providers: &self.providers,
             warnings: Vec::new(),
+            stills: self.layers.is_some().then_some(&mut self.stills),
         };
         let graph = graph::build_with(comp, request, &mut resolver, &self.effects, frames)?;
         let mut warnings = resolver.warnings;
@@ -1057,6 +1098,7 @@ impl Renderer {
             placeholders: &mut self.placeholders,
             providers: &self.providers,
             warnings: Vec::new(),
+            stills: None,
         };
         let Some(graph) = graph::build_layer_image(
             comp,
@@ -1195,6 +1237,7 @@ impl Renderer {
         shown: Option<u64>,
     ) -> Result<(RenderedFrame, Option<OutputTarget>), RenderError> {
         self.unfinished = false;
+        (self.pipelines).begin_frame(request.purpose == crate::RenderPurpose::Final);
         self.forget_stopped();
         self.follow_gpu_memory();
         let lookup =
@@ -1258,6 +1301,7 @@ impl Renderer {
         let keys =
             (self.layers.is_some() || lookup.is_some()).then(|| self.content_keys(&graph, request));
         let root = keys.as_ref().and_then(|k| k[graph.output.index()]);
+        let images = (keys.as_ref()).map(|keys| crate::layer_cache::image_keys(&graph, keys));
         // The probed effect's node, when its histogram is not of this input.
         let probe = self.probe.as_ref().and_then(|(effect, taken)| {
             let node = graph.nodes.iter().position(|n| {
@@ -1368,7 +1412,7 @@ impl Renderer {
             self.layers
                 .as_ref()
                 .filter(|_| probe.is_none())
-                .zip(keys.as_deref())
+                .zip(images.as_deref())
                 .map(|(cache, keys)| crate::layer_cache::LayerLookup {
                     cache,
                     keys,
@@ -1402,7 +1446,7 @@ impl Renderer {
                 self.gpu_times = times;
             }
         }
-        if let (Some(before), Some(keys)) = (&mut self.drawn_before, &keys) {
+        if let (Some(before), Some(keys)) = (&mut self.drawn_before, &images) {
             before.clear();
             before.extend(keys.iter().flatten());
         }
@@ -1598,6 +1642,7 @@ impl Renderer {
                         placeholders: &mut self.placeholders,
                         providers: &self.providers,
                         warnings: Vec::new(),
+                        stills: None,
                     };
                     graph::build_sampled_image(
                         at,

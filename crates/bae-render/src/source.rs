@@ -404,6 +404,17 @@ impl EncodeContext<'_> {
     ) -> Result<GpuImage, RenderError> {
         self.allocator.allocate(rect, pixel_scale, format)
     }
+
+    /// [`Self::allocate_format`] for an image that render passes alone write:
+    /// no storage texture, which Apple's GPUs then keep compressed.
+    pub fn allocate_drawn(
+        &mut self,
+        rect: IRect,
+        pixel_scale: f64,
+        format: wgpu::TextureFormat,
+    ) -> Result<GpuImage, RenderError> {
+        self.allocator.allocate_drawn(rect, pixel_scale, format)
+    }
 }
 
 impl fmt::Debug for EncodeContext<'_> {
@@ -417,6 +428,13 @@ impl fmt::Debug for EncodeContext<'_> {
 /// Hands out pooled working images (implemented by the renderer).
 pub(crate) trait ImageAllocator {
     fn allocate(
+        &mut self,
+        rect: IRect,
+        pixel_scale: f64,
+        format: wgpu::TextureFormat,
+    ) -> Result<GpuImage, RenderError>;
+    /// One that is only drawn into.
+    fn allocate_drawn(
         &mut self,
         rect: IRect,
         pixel_scale: f64,
@@ -463,6 +481,11 @@ pub trait LayerSource: Send + Sync {
         None
     }
 
+    /// Every pixel within [`size`](Self::size) has an alpha of 1, at any time.
+    fn opaque(&self) -> bool {
+        false
+    }
+
     /// Produces an image covering at least `request.roi`. Implementations either
     /// return a texture they own (decoded footage: zero copy) or draw into an
     /// image from [`EncodeContext::allocate`].
@@ -493,6 +516,14 @@ pub trait LayerSource: Send + Sync {
     /// together in one pass); `render` then finds it done. Called after
     /// [`prefetch`](Self::prefetch) for every source the frame needs.
     fn batch(&self, batches: &mut FrameBatches, request: &SourceRequest) {
+        let _ = (batches, request);
+    }
+
+    /// The frame does not draw `request`, but one within a second draws what
+    /// follows it: a video goes on being decoded, so that it need not be
+    /// looked up in its file then. Called like [`batch`](Self::batch), after
+    /// it. Default: nothing to keep ready.
+    fn keep_ready(&self, batches: &mut FrameBatches, request: &SourceRequest) {
         let _ = (batches, request);
     }
 }
@@ -616,6 +647,10 @@ impl LayerSource for ScaledSource {
             ..*request
         };
         self.inner.batch(batches, &full);
+    }
+
+    fn keep_ready(&self, batches: &mut FrameBatches, request: &SourceRequest) {
+        self.inner.keep_ready(batches, request);
     }
 
     fn render(

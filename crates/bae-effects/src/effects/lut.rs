@@ -1,5 +1,6 @@
 //! Apply an embedded LUT with the reader, WGSL and texture data from bae-color.
 use super::image_grid;
+use crate::drawn;
 use crate::gpu::{self, Binding, Kernel, KernelKey, KernelSource, Resource, UniformWriter};
 use crate::{Builtin, EffectTarget, TargetEffect, catalog::DefBuilder, rust_builtin};
 use bae_color::LutDimension;
@@ -8,7 +9,7 @@ use bae_gpu::{
     wgpu::{self, util::DeviceExt},
 };
 use bae_model::{EffectDef, ParamKind, Value};
-use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
+use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, Store};
 use parking_lot::Mutex;
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -130,6 +131,7 @@ impl Pass {
             ];
             let mut source = [
                 image_grid::CHANNEL_MATH,
+                crate::common::STORED,
                 bae_gpu::wgsl!("../shaders/image_grid.wgsl"),
                 &snippet.wgsl,
             ]
@@ -250,7 +252,8 @@ impl TargetEffect for ApplyLut {
             Some(op) => LutSource::Ocio(data, (op, op.selection(&self.def, p))),
             None => LutSource::File(data),
         };
-        self.cache.apply(target, p, input, roi, source, 1.)
+        self.cache
+            .apply(target, p, input, roi, source, 1., p.store())
     }
 }
 
@@ -298,6 +301,7 @@ impl LutCache {
         Ok(entry)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn apply(
         &self,
         target: &mut dyn EffectTarget,
@@ -306,6 +310,7 @@ impl LutCache {
         roi: IRect,
         source: LutSource<'_>,
         intensity: f32,
+        how: Store,
     ) -> Result<GpuImage, RenderError> {
         let (data, processor) = match source {
             LutSource::File(data) => (data, None),
@@ -321,14 +326,19 @@ impl LutCache {
         };
         let values = &pass.values;
         let grid = image_grid::grid_scale(p, input);
-        let out = target.allocate(image_grid::pixel_rect(roi, grid), grid)?;
+        let out = drawn::output(
+            target,
+            &pass.kernel,
+            image_grid::pixel_rect(roi, grid),
+            grid,
+        )?;
         let rt = gpu::runtime(target.gpu());
         let mut w = UniformWriter::with_size(64 + values.len());
         image_grid::image_coords(&mut w, 0, input, grid);
         w.i32s(32, &[roi.x0, roi.y0])
             .u32(40, roi.width())
             .u32(44, roi.height())
-            .u32(48, u32::from(p.float))
+            .u32(48, how as u32)
             .f32(52, intensity);
         w.bytes[64..].copy_from_slice(values);
         let mut resources = vec![
@@ -337,11 +347,8 @@ impl LutCache {
             Resource::View(&out.view),
         ];
         resources.extend(pass.views.iter().map(Resource::View));
-        let group = rt.bind_group(&pass.kernel, &resources);
         let offset = gpu::push_uniform(&rt, &w);
-        let mut compute = target.encoder().begin_compute_pass(&Default::default());
-        gpu::dispatch(&mut compute, &pass.kernel, &group, &[offset], roi.size());
-        drop(compute);
+        drawn::run(target, &pass.kernel, &resources, offset, &out, roi.size());
         Ok(out)
     }
 }

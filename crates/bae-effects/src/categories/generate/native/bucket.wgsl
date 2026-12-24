@@ -110,6 +110,5 @@ fn paint(@builtin(global_invocation_id) id:vec3u){
     let alpha=coverage*u.opacity*u.color.a;
     var result=generated_blend(src,u.color.rgb,alpha,select(u.blend,u.blend-1u,u.blend>3u));
     if u.blend==3u {result=src*alpha;}
-    if (u.flags&4u)==0u {result=vec4f(clamp(result.rgb,vec3f(0),vec3f(saturate(result.a))),saturate(result.a));}
-    textureStore(out,vec2i(id.xy),result);
+    textureStore(out,vec2i(id.xy),fx_stored(result,u.flags>>4u));
 }

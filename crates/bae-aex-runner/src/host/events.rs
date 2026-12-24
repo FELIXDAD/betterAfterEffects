@@ -839,6 +839,59 @@ pub(super) mod tests {
         }
     }
 
+    /// The part that shows, in what a plug-in draws in, as AE 26.2.1 says it: a comp
+    /// panel's and a control's, then twice as large and moved by 5, 3; and back.
+    #[test]
+    fn clip_bounds_are_of_what_is_drawn_in() {
+        let _canvas = canvas();
+        let on = &crate::drawbot::SURFACE_SUITE;
+        let none = std::ptr::null_mut::<ae::_DRAWBOT_SurfaceRef>;
+        let twice = ae::DRAWBOT_MatrixF32 {
+            mat: [[2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [5.0, 3.0, 1.0]],
+        };
+        // SAFETY: the runner's own suite, values and out pointers of our own.
+        unsafe {
+            let shows = || {
+                let mut r: ae::DRAWBOT_Rect32 = std::mem::zeroed();
+                let mut scale = 0.0;
+                assert_eq!(on.GetClipBounds.unwrap()(none(), &mut r), 0);
+                let of = on.GetTransformToScreenScale.unwrap();
+                assert_eq!(of(none(), &mut scale), 0);
+                ([r.left, r.top, r.width, r.height], scale)
+            };
+            let transform = || assert_eq!(on.Transform.unwrap()(none(), &twice), 0);
+            for (frame, first, then) in [
+                (
+                    [-279, -150, 600, 330],
+                    [-279, -150, 879, 480],
+                    [-142, -77, 440, 241],
+                ),
+                ([52, 324, 289, 366], [52, 324, 237, 42], [23, 160, 119, 22]),
+            ] {
+                crate::drawbot::begin(frame, 1.0);
+                assert_eq!(shows(), (first, 1.0));
+                assert_eq!(on.PushStateStack.unwrap()(none()), 0);
+                transform();
+                assert_eq!(shows(), (then, 2.0));
+                assert_eq!(on.PopStateStack.unwrap()(none()), 0);
+                assert_eq!(shows(), (first, 1.0));
+            }
+            // What is clipped while it is twice as large is as large as it says.
+            crate::drawbot::begin([0, 0, 100, 100], 1.0);
+            transform();
+            let part = ae::DRAWBOT_Rect32 {
+                left: 4,
+                top: 0,
+                width: 10,
+                height: 10,
+            };
+            let clip = on.Clip.unwrap();
+            assert_eq!(clip(none(), std::ptr::null_mut(), &part), 0);
+            assert_eq!(shows().0, [4, 0, 10, 10]);
+            crate::drawbot::end();
+        }
+    }
+
     #[test]
     fn a_plugin_draws_its_control_and_follows_the_pointer() {
         let _canvas = canvas();
@@ -902,7 +955,7 @@ pub(super) mod tests {
         else {
             panic!("{:?}", &ui.drawing[3..]);
         };
-        assert!(matches!(shadow, DrawCmd::Fill { color, .. } if color[0] == 0.0));
+        assert!(matches!(shadow, DrawCmd::Fill { color, .. } if *color == [0.3, 0.3, 0.3, 0.75]));
         assert!(matches!(handle, DrawCmd::Fill { color, path, .. }
             if color[0] > 0.5 && path[0] == PathEl::Move([6.5, 6.5])));
         // It is drawn with what the click changed.

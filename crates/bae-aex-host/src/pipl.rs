@@ -31,11 +31,13 @@ impl MatchName {
 
     /// Validate and wrap. Match names are compared byte-for-byte; no case
     /// folding or Unicode normalisation is applied (AE treats them as opaque).
+    /// Of a longer name AE knows the first 31 bytes, and so does this.
     pub fn new(s: impl Into<String>) -> Result<MatchName> {
-        let s = s.into();
+        let mut s = s.into();
         if s.is_empty() || s.len() > Self::MAX_BYTES || s.contains('\0') {
             return Err(HostError::OutOfRange { what: "match name" });
         }
+        s.truncate(bae_model::effect::ae_name(&s).len());
         Ok(MatchName(s))
     }
 
@@ -176,6 +178,33 @@ pub struct PluginDescriptor {
     pub source: DescriptorSource,
 }
 
+impl PluginDescriptor {
+    /// An effect that a plug-in file says itself it has, for this machine: only
+    /// its match name so far.
+    pub fn registered(match_name: MatchName) -> Self {
+        PluginDescriptor {
+            kind: PluginKind::Effect,
+            name: String::new(),
+            category: String::new(),
+            match_name,
+            version: EffectVersion {
+                major: 0,
+                minor: 0,
+                bug: 0,
+                stage: VersionStage::Release,
+                build: 0,
+            },
+            spec_version: SpecVersion { major: 0, minor: 0 },
+            entry_points: Vec::new(),
+            declared_flags: RawOutFlags::default(),
+            support_url: None,
+            search_keywords_json: None,
+            description: None,
+            source: DescriptorSource::RegistrationCallback,
+        }
+    }
+}
+
 /// On-disk packaging of a plug-in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PluginPackage {
@@ -242,6 +271,9 @@ mod tests {
             MatchName::new("VENDOR Fancy Glow").unwrap().as_str(),
             "VENDOR Fancy Glow"
         );
+        // What AE knows of a longer one.
+        let long = MatchName::new("Universe_Transitions_Knoll_Light_Transition").unwrap();
+        assert_eq!(long.as_str(), "Universe_Transitions_Knoll_Ligh");
     }
 
     #[test]

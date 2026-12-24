@@ -71,6 +71,7 @@ mod preview_properties;
 mod preview_switches;
 mod project_playback;
 mod project_preferences;
+mod random_projects;
 #[cfg(target_os = "macos")]
 mod release_001;
 mod render_autosave;
@@ -440,6 +441,11 @@ impl Gui {
                             opened,
                             report.map(|(source, _)| source),
                         ),
+                        Err(error)
+                            if crate::view_state::script_opens_nothing(
+                                app,
+                                &files::open_error(&path, &error),
+                            ) => {}
                         Err(error) if self.alerts => workspace.alert(crate::ui::PendingAlert::new(
                             bae_ui::dialog::Alert::ok(
                                 bae_ui::dialog::AlertKind::Error,
@@ -1092,6 +1098,11 @@ fn visit_painted_text<State>(
         walk(&clipped.shape, clipped.clip_rect, &mut visit);
     }
 }
+
+/// How long a test waits for a picture, a render or a script that draws. The
+/// tests share one GPU: Windows' software adapter prepares a large shader for
+/// half a minute the first time, and who draws meanwhile waits as long.
+pub(crate) const PATIENCE: std::time::Duration = std::time::Duration::from_secs(180);
 
 /// The process-wide GPU for tests (`None` without an adapter), shared with every
 /// other GPU test in this binary (#154).

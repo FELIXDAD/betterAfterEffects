@@ -121,6 +121,9 @@ pub struct RenderRequest {
     pub format: WorkFormat,
     /// Preview or final.
     pub purpose: RenderPurpose,
+    /// Every layer is worked on whole, also where nothing of it can show: the same
+    /// picture, slower. Only for the tests that compare the two.
+    pub whole_layers: bool,
 }
 
 impl RenderRequest {
@@ -137,6 +140,7 @@ impl RenderRequest {
         self.depth.hash(&mut h);
         self.format.hash(&mut h);
         self.purpose.hash(&mut h);
+        self.whole_layers.hash(&mut h);
         h.finish()
     }
 }

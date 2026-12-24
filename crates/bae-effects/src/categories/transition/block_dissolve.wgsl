@@ -13,6 +13,7 @@ struct Blocks {
     // The blocks gone so far.
     gone: u32,
     soft: u32,
+    store: u32,
 }
 
 @group(0) @binding(0) var<uniform> u: Blocks;
@@ -55,7 +56,7 @@ fn source(p: vec2<i32>) -> vec4<f32> {
 fn hard(@builtin(global_invocation_id) id: vec3<u32>) {
     let p = u.out.xy + vec2<i32>(id.xy);
     if any(p >= u.out.zw) { return; }
-    textureStore(dst, vec2<i32>(id.xy), source(p) * blocks(p));
+    textureStore(dst, vec2<i32>(id.xy), fx_stored(source(p) * blocks(p), u.store));
 }
 
 @compute @workgroup_size(8, 8)
@@ -63,5 +64,5 @@ fn feathered(@builtin(global_invocation_id) id: vec3<u32>) {
     let p = u.out.xy + vec2<i32>(id.xy);
     if any(p >= u.out.zw) { return; }
     let q = clamp(p, u.mask.xy, u.mask.zw - 1) - u.mask.xy;
-    textureStore(dst, vec2<i32>(id.xy), source(p) * textureLoad(mask, q, 0).a);
+    textureStore(dst, vec2<i32>(id.xy), fx_stored(source(p) * textureLoad(mask, q, 0).a, u.store));
 }

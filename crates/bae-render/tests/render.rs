@@ -858,6 +858,8 @@ fn renderers_on_one_gpu_share_footage_decoders() {
                     color: Default::default(),
                 }),
             ));
+            // Each shows through the one above it, or it would not be read.
+            comp.layers[i].opacity = 0.5;
         }
         comp
     };
@@ -1645,4 +1647,132 @@ fn collapsed_2d_precomps_show_what_lies_outside_them() {
             );
         }
     }
+}
+
+/// What lies under a layer that fills the picture with opaque pixels is not
+/// drawn, and the picture is the same to the last bit: covers of every kind at
+/// random places and resolutions, against the same one with an effect nobody
+/// knows, which covers nothing.
+#[cfg(feature = "media")]
+#[test]
+fn leaving_out_covered_layers_changes_no_pixel() {
+    let Some(gpu) = gpu() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let footage = |[width, height]: [u32; 2]| {
+        let path = dir.path().join(format!("{width}.jpg"));
+        let picture = image::RgbImage::from_fn(width, height, |x, y| {
+            image::Rgb([(x * 7) as u8, (y * 11) as u8, ((x ^ y) * 5) as u8])
+        });
+        picture.save(&path).unwrap();
+        LayerContent::Footage(bae_render::FootageRef {
+            asset: p(&format!("/assets/a{width}")),
+            range: None,
+            pass: None,
+            name: "img".into(),
+            psd_layer: None,
+            file_revision: 0,
+            file: Some(path),
+            size: None,
+            alphabetical: false,
+            source_time: Time::ZERO,
+            sequence: None,
+            blend: None,
+            proxy_of: None,
+            color: Default::default(),
+        })
+    };
+    let sizes = [[64, 36], [128, 72], [32, 18], [61, 47]];
+    let files = sizes.map(footage);
+    let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+    let mut random = move |n: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 20) % n
+    };
+    let effect = |name: &str| bae_render::RenderEffect {
+        path: p("/comps/main/layers/x/effects/e"),
+        effect: name.into(),
+        enabled: true,
+        params: Vec::new(),
+    };
+    let mut r = Renderer::new(gpu.clone());
+    let mut left_out = [0; 3];
+    for case in 0..400 {
+        let kind = random(3) as usize;
+        let which = random(4) as usize;
+        let size @ [w, h] = sizes[which];
+        let colour = [0.2, 0.7, 0.4, 1.0];
+        let mut cover = solid("cover", colour, size, [0., 0.]);
+        match kind {
+            0 => {}
+            1 => cover.content = files[which].clone(),
+            _ => {
+                let mut inner = RenderComp::new(p("/comps/inner"), w, h);
+                inner.layers = vec![
+                    solid("a", colour, size, [0., 0.]),
+                    solid("b", [1.; 4], [9, 9], [3., 3.]),
+                ];
+                cover.content = LayerContent::Comp(Arc::new(inner));
+            }
+        }
+        // Around the size that just fills the frame.
+        let fit = [64. / f64::from(w), 36. / f64::from(h)];
+        let scale = [0, 1].map(|axis| match random(4) {
+            0 => fit[axis],
+            1 => fit[axis].max(1.),
+            _ => fit[axis] * (0.98 + random(8) as f64 * 0.02),
+        });
+        let at = [0, 1].map(|axis| {
+            let over = [64., 36.][axis] - f64::from(size[axis]) * scale[axis];
+            over * [0., 0.5, 1., 0.3][random(4) as usize]
+        });
+        cover.transform =
+            DAffine2::from_translation(DVec2::from(at)) * DAffine2::from_scale(DVec2::from(scale));
+        let mut below = solid("below", [3., 0.1, 0.5, 0.8], [40, 60], [20., -9.]);
+        below.effects = vec![effect("Unknown")];
+        let above = solid("above", [0.3, 0.1, 0.9, 0.5], [30, 13], [8.3, 4.]);
+        let mut comp = RenderComp::new(p("/comps/main"), 64, 36);
+        comp.layers = vec![
+            above,
+            cover,
+            below,
+            solid("floor", [1.; 4], [50, 30], [2., 2.]),
+        ];
+        let float = random(2) == 1;
+        let request = RenderRequest {
+            resolution: [
+                Resolution::Full,
+                Resolution::Half,
+                Resolution::Custom(3),
+                Resolution::Quarter,
+            ][random(4) as usize],
+            roi: (random(3) == 0).then(|| IRect::new(5, 3, 60, 30)),
+            depth: [BitDepth::Bpc8, BitDepth::Float32][usize::from(float)],
+            format: [
+                bae_render::WorkFormat::Rgba16Float,
+                bae_render::WorkFormat::Rgba32Float,
+            ][usize::from(float)],
+            ..Default::default()
+        };
+        let mut draw = |comp: &RenderComp| {
+            let frame = r.render_frame(comp, &request).unwrap();
+            let pixels = bae_render::testing::read_pixels(&gpu, &frame.image).unwrap();
+            // (The layer below says that nobody knows its effect.)
+            (pixels, frame.warnings.is_empty())
+        };
+        let (pixels, covered) = draw(&comp);
+        comp.layers[1].effects = vec![effect("CINEMA 4D Effect")];
+        let (whole, nothing_left_out) = draw(&comp);
+        assert!(!nothing_left_out);
+        let off = pixels.iter().zip(&whole).position(|(a, b)| a != b);
+        assert!(
+            off.is_none(),
+            "case {case}, kind {kind}: {size:?} {scale:?} {at:?} {request:?}: {off:?} {:?} {:?}",
+            pixels[off.unwrap()],
+            whole[off.unwrap()],
+        );
+        left_out[kind] += usize::from(covered);
+    }
+    assert!(left_out.iter().all(|&n| n > 20), "{left_out:?}");
 }

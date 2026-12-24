@@ -297,12 +297,9 @@ fn draw_run(
     }
 }
 
-/// Integer layer-pixel bounds of a layout (stroke and one pixel of
-/// anti-aliasing included); empty when nothing is drawn.
-pub fn pixel_bounds(text: &TextLayout) -> IRect {
-    // Blurred characters spread 3σ.
-    let pad = text
-        .styles
+/// How far blurred characters spread beyond their outlines (3σ).
+fn blur_reach(text: &TextLayout) -> [f64; 2] {
+    text.styles
         .iter()
         .fold([0.0f64; 2], |m, s| {
             [
@@ -310,7 +307,13 @@ pub fn pixel_bounds(text: &TextLayout) -> IRect {
                 m[1].max(f64::from(s.blur[1])),
             ]
         })
-        .map(|b| (3.0 * crate::animator::blur_sigma(b)).ceil());
+        .map(|b| (3.0 * crate::animator::blur_sigma(b)).ceil())
+}
+
+/// Integer layer-pixel bounds of a layout (stroke and one pixel of
+/// anti-aliasing included); empty when nothing is drawn.
+pub fn pixel_bounds(text: &TextLayout) -> IRect {
+    let pad = blur_reach(text);
     match text.bounds(true).map(|r| r.inflate(pad[0], pad[1])) {
         Some(r) if r.is_finite() => {
             let clamp = |v: f64| v.clamp(-f64::from(1 << 24), f64::from(1 << 24));
@@ -774,6 +777,11 @@ impl LayerSource for TextSource {
             let b = self.bounds.to_rect();
             matrix.transform_rect_bbox(kurbo::Rect::new(b.x0, b.y0, b.x1, b.y1))
         });
+        let [x, y] = blur_reach(&self.layout);
+        let blur = matrix
+            .with_translation(kurbo::Vec2::ZERO)
+            .transform_rect_bbox(kurbo::Rect::new(-x, -y, x, y));
+        let r = r.inflate(blur.x1, blur.y1);
         bae_render::Rect::new(r.x0, r.y0, r.x1, r.y1)
     }
 

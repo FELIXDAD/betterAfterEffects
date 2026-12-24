@@ -68,7 +68,7 @@ fn remove_main(
     }
     workgroupBarrier();
     let xy=u.roi.xy+vec2i(id.xy);
-    if all(xy<u.roi.zw) {textureStore(out_tex,vec2i(id.xy),evaluate(vec2f(xy)+0.5));}
+    if all(xy<u.roi.zw) {textureStore(out_tex,vec2i(id.xy),fx_stored(evaluate(vec2f(xy)+0.5),max(u.store,1u)));}
 }
 
 fn process(p:vec2f,c:vec4f,sigma:vec3f)->vec3f {

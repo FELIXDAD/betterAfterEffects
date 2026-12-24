@@ -10,13 +10,11 @@ fn prim(ty: PrimType, params: &[(&str, Value)]) -> EvaluatedPrim {
     EvaluatedPrim {
         prim_type: Some(ty),
         path: PrimPath::new("/probe").unwrap(),
-        attrs: std::sync::Arc::new(
-            params
-                .iter()
-                .cloned()
-                .map(|(k, v)| (k.to_owned(), v))
-                .collect(),
-        ),
+        attrs: params
+            .iter()
+            .cloned()
+            .map(|(k, v)| (k.to_owned(), v))
+            .collect(),
         children: Vec::new().into(),
     }
 }
@@ -30,7 +28,7 @@ fn op(name: &str, params: &[(&str, f64)]) -> EvaluatedPrim {
         )],
     );
     for (k, v) in params {
-        std::sync::Arc::make_mut(&mut op.attrs).insert(
+        op.attrs.insert(
             parameter_attr(&format!("ADBE Vector {k}")),
             Value::Float(*v),
         );
@@ -152,7 +150,7 @@ fn ae_operator_frames() {
         ("Anchor", [4.0, 2.0]),
         ("Scale", [110.0, 80.0]),
     ] {
-        std::sync::Arc::make_mut(&mut repeat.attrs).insert(
+        repeat.attrs.insert(
             parameter_attr(&format!("ADBE Vector Repeater {prop}")),
             Value::Vec2(v),
         );
@@ -271,7 +269,7 @@ fn repeater_instances_paints_but_supplies_compound_geometry_to_later_paints() {
             ("Repeater Opacity 2", 75.0),
         ],
     );
-    std::sync::Arc::make_mut(&mut repeater.attrs).insert(
+    repeater.attrs.insert(
         parameter_attr("ADBE Vector Repeater Position"),
         Value::Vec2([60.0, 0.0]),
     );
@@ -304,7 +302,7 @@ fn negative_repeater_scale_reflects_alternate_copies_with_fractional_offset() {
         "Repeater",
         &[("Repeater Copies", 2.0), ("Repeater Offset", 0.5)],
     );
-    std::sync::Arc::make_mut(&mut repeat.attrs).insert(
+    repeat.attrs.insert(
         parameter_attr("ADBE Vector Repeater Scale"),
         Value::Vec2([-50.0, 100.0]),
     );
@@ -328,7 +326,7 @@ fn negative_repeater_scale_reflects_alternate_copies_with_fractional_offset() {
 #[test]
 fn wiggle_transform_goes_where_aes_does() {
     let set = |mut p: EvaluatedPrim, name: &str, v: [f64; 2]| {
-        std::sync::Arc::make_mut(&mut p.attrs).insert(parameter_attr(name), Value::Vec2(v));
+        p.attrs.insert(parameter_attr(name), Value::Vec2(v));
         p
     };
     let wiggle = |params: &[(&str, f64)], properties: &[(&str, [f64; 2])]| {
@@ -485,12 +483,12 @@ fn wiggle_transform_counts_every_item() {
         "Wiggler",
         &[("Random Seed", 1.0), ("Xform Temporal Freq", 0.0)],
     );
-    std::sync::Arc::make_mut(&mut wiggle.attrs).insert(
+    wiggle.attrs.insert(
         parameter_attr("ADBE Vector Wiggler Position"),
         Value::Vec2([200.0, 100.0]),
     );
     let mut off = rect(0.0);
-    std::sync::Arc::make_mut(&mut off.attrs).insert("enabled".into(), Value::Bool(false));
+    off.attrs.insert("enabled", Value::Bool(false));
     let fill = prim(PrimType::FILL, &[]);
     let merge = op("Merge", &[]);
     for items in [
@@ -509,7 +507,7 @@ fn wiggle_transform_counts_every_item() {
 #[test]
 fn operators_work_in_the_paths_own_space() {
     let vec2 = |mut p: EvaluatedPrim, name: &str, v: [f64; 2]| {
-        std::sync::Arc::make_mut(&mut p.attrs).insert(parameter_attr(name), Value::Vec2(v));
+        p.attrs.insert(parameter_attr(name), Value::Vec2(v));
         p
     };
     let path = || {

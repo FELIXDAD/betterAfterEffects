@@ -46,7 +46,5 @@ fn main(@builtin(global_invocation_id) id:vec3u){
     if u.flags.y!=2u {ink=over(ink,u.fill,fill);}
     if u.flags.y==4u {ink=over(ink,u.outline,stroke);}
     ink*=u.style.x;
-    var result=ink+src*(1.0-ink.a);
-    if u.flags.w==0u {result=vec4f(clamp(result.rgb,vec3f(0),vec3f(saturate(result.a))),saturate(result.a));}
-    textureStore(out,vec2i(id.xy),result);
+    textureStore(out,vec2i(id.xy),fx_stored(ink+src*(1.0-ink.a),u.flags.w));
 }

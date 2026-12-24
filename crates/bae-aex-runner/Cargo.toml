@@ -25,8 +25,16 @@ serde_json.workspace = true
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",
+    "Win32_Graphics_Gdi",
     "Win32_Graphics_GdiPlus",
+    "Win32_Security",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Environment",
+    "Win32_System_JobObjects",
     "Win32_System_LibraryLoader",
+    "Win32_System_StationsAndDesktops",
+    "Win32_System_Threading",
     "Win32_UI_WindowsAndMessaging",
 ] }
 
@@ -42,7 +50,21 @@ objc2-metal = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+# BAE's side, which starts the runner (`tests/memory.rs`).
+bae-aex.workspace = true
 bae-aex-host = { workspace = true, features = ["testing"] }
+bae-app.workspace = true
+bae-gpu.workspace = true
+bae-plugin.workspace = true
+bae-render.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+libc.workspace = true
+
+# A plug-in for the tests.
+[[example]]
+name = "takes_memory"
+crate-type = ["cdylib"]
 
 [lints]
 workspace = true

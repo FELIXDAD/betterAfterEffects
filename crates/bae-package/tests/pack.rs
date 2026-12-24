@@ -123,6 +123,18 @@ impl Fixture {
         }
     }
 
+    fn empty() -> Self {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut registry = CommandRegistry::with_builtins();
+        bae_package::commands::register(&mut registry);
+        Self {
+            root: tmp.path().canonicalize().unwrap(),
+            _tmp: tmp,
+            project: Project::new(),
+            registry,
+        }
+    }
+
     /// Asset files: a (next to the project), b (another folder), seq (third
     /// folder, 3 frames + an unrelated file), c (unused), d (missing), a solid.
     fn new() -> (Self, Originals) {
@@ -845,6 +857,144 @@ fn nearby_project_and_share_paths_require_one_unambiguous_source() {
         .unwrap();
         assert_eq!(replacement.relinks.len(), 1);
         assert!(replacement.mapping.is_none());
+    }
+}
+
+/// A computer the footage was not imported on does not know where it was: a
+/// project next to it only says so from itself, a `.baez` names the file.
+#[test]
+fn others_are_found_where_only_names_or_relative_paths_are_known() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (old, new) = (root.join("job/footage"), root.join("disk/moved"));
+    let files = [("a.png", 10), ("b.png", 20), ("sub/c.png", 30)];
+    for (name, size) in files {
+        write(&new.join(name), &bytes(size, size as usize));
+    }
+    let location = root.join("job/Film.bae");
+    let locator = AssetLocator::new(Some(location.clone()), Vec::new());
+    let plan = |relative: bool, chosen: &str, size: i64| {
+        let mut fx = Fixture::empty();
+        for (name, size) in files {
+            let path = format!("/{}", &name[name.len() - 5..name.len() - 4]);
+            fx.asset(&path, "footage", None);
+            let file = name.rsplit('/').next().unwrap();
+            let original = format!("local:{size:016x}/{file}");
+            fx.set(
+                &path,
+                "file:original",
+                json!({"type":"string","value":original}),
+            );
+            fx.set(&path, "file:size", json!({"type":"int","value":size}));
+            if relative {
+                let relative = format!("../footage/{name}");
+                fx.set(
+                    &path,
+                    "file:relative",
+                    json!({"type":"string","value":relative}),
+                );
+            }
+        }
+        fx.set("/a", "file:size", json!({"type":"int","value":size}));
+        let stage = &fx.project.stage;
+        let (a, chosen) = (p("/a"), new.join(chosen));
+        let plan = match chosen.ends_with("a.png") {
+            true => bae_package::plan_relink(stage, &locator, &a, &chosen, true),
+            false => {
+                bae_package::resolve::plan_others(stage, &locator, &a, &chosen, None, || false)
+            }
+        }
+        .unwrap();
+        assert_eq!(plan.still_missing, []);
+        let found: Vec<String> = plan.relinks.iter().map(|r| r.path.to_string()).collect();
+        (found, plan.replaced, plan.mapping.is_some())
+    };
+    assert!(!old.exists());
+    let all = ["/a", "/b", "/c"].map(str::to_owned).to_vec();
+    assert_eq!(plan(true, "a.png", 10), (all.clone(), false, true));
+    assert_eq!(plan(false, "a.png", 10), (all.clone(), false, false));
+    // Exported again since: another file, but the rest is there.
+    assert_eq!(plan(true, "a.png", 11), (all.clone(), true, false));
+    // Renamed as well: only the others are relinked, it is replaced.
+    fs::rename(new.join("a.png"), new.join("a final.png")).unwrap();
+    assert_eq!(
+        plan(true, "a final.png", 10),
+        (all[1..].to_vec(), true, false)
+    );
+    assert_eq!(
+        plan(false, "a final.png", 10),
+        (all[1..].to_vec(), true, false)
+    );
+    // Files of other sizes are others.
+    write(&new.join("b.png"), b"other");
+    write(&new.join("sub/c.png"), b"other");
+    let mut fx = Fixture::empty();
+    for (path, name) in [("/a", "a.png"), ("/b", "b.png")] {
+        fx.asset(path, "footage", None);
+        let original = bae_model::asset::to_slash(&old.join(name));
+        fx.set(
+            path,
+            "file:original",
+            json!({"type":"string","value":original}),
+        );
+        fx.set(path, "file:size", json!({"type":"int","value":10}));
+    }
+    let chosen = new.join("a final.png");
+    let plan = bae_package::resolve::plan_others(
+        &fx.project.stage,
+        &locator,
+        &p("/a"),
+        &chosen,
+        None,
+        || false,
+    )
+    .unwrap();
+    assert_eq!((plan.relinks.len(), plan.still_missing), (0, vec![p("/b")]));
+}
+
+/// Files of one name and size in two folders: the one not touched since, or
+/// none.
+#[test]
+fn of_several_files_with_the_name_only_a_certain_one_is_taken() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    write(&root.join("a.png"), b"aa");
+    write(&root.join("one/b.png"), b"bb");
+    write(&root.join("two/b.png"), b"bb");
+    let old = fs::File::options()
+        .write(true)
+        .open(root.join("two/b.png"))
+        .unwrap();
+    old.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000))
+        .unwrap();
+    let locator = AssetLocator::new(None, Vec::new());
+    for (time, found) in [
+        (Some(1_000_000_000i64), true),
+        (Some(5), false),
+        (None, false),
+    ] {
+        let mut fx = Fixture::empty();
+        for (path, name) in [("/a", "local:1/a.png"), ("/b", "local:2/b.png")] {
+            fx.asset(path, "footage", None);
+            fx.set(path, "file:original", json!({"type":"string","value":name}));
+            fx.set(path, "file:size", json!({"type":"int","value":2}));
+        }
+        if let Some(time) = time {
+            fx.set("/b", "file:mtime", json!({"type":"int","value":time}));
+        }
+        let a = root.join("a.png");
+        let plan = bae_package::plan_relink(&fx.project.stage, &locator, &p("/a"), &a, true);
+        let plan = plan.unwrap();
+        let b = plan.relinks.iter().find(|r| r.path == p("/b"));
+        assert_eq!(b.is_some(), found, "{time:?}");
+        assert_eq!(plan.still_missing.is_empty(), found);
+        if let Some(b) = b {
+            assert!(
+                b.file.original.ends_with("two/b.png"),
+                "{}",
+                b.file.original
+            );
+        }
     }
 }
 

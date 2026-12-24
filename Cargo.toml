@@ -32,7 +32,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.2.2"
+version = "0.2.3"
 edition = "2024"
 rust-version = "1.100"
 license = "Apache-2.0"
@@ -112,6 +112,8 @@ vello_cpu = { version = "0.1.0", default-features = false, features = ["std", "u
 peniko = "0.6.1"
 kurbo = "0.13.1"
 parley = { version = "0.13.0", default-features = false, features = ["std", "system"] }
+# The shaper parley uses: vertical kerning, which parley does not shape.
+harfrust = { version = "0.15.0", default-features = false, features = ["std"] }
 fontique = { version = "0.13.0", default-features = false, features = ["std", "system"] }
 # 0.49 (not 0.50): the version vello 0.12 and parley 0.13 both use.
 skrifa = "0.49.0"
@@ -146,7 +148,7 @@ rquickjs-sys = "0.14.0"
 unicode-normalization = "0.1.26"
 
 # ---- serialization, errors, logging, CLI ----
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.229", features = ["derive", "rc"] }
 serde_json = "1.0.154"
 schemars = "1.2.3"
 toml = "1.2.1"
@@ -222,6 +224,8 @@ rustix = { version = "1.1.6", features = ["net", "shm"] }
 # ---- plugins, packaging, hashing ----
 cbindgen = { version = "0.29.4", default-features = false }
 zip = { version = "9.8.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# Decoder only: what Illustrator 2024 and later packs its own data with.
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 # The zlib-rs backend zip already uses (bae-interop-ai: PDF streams); no new code.
 flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
 blake3 = "1.8.7"
@@ -438,6 +442,28 @@ opt-level = "s"
 [profile.release.package.uuid]
 opt-level = "s"
 [profile.release.package.anyhow]
+opt-level = "s"
+# The command registry and its glue, WebP (stills at import), window events, the list of the
+# system's fonts at the start, XML of SVG files, the local bridges' HTTP and WebSocket, file
+# dialogs, shader error texts: none of it per frame. (2026-12-24: bae.exe
+# was 27 KB over its budget.)
+[profile.release.package.bae-app]
+opt-level = "s"
+[profile.release.package.image-webp]
+opt-level = "s"
+[profile.release.package.egui-winit]
+opt-level = "s"
+[profile.release.package.fontique]
+opt-level = "s"
+[profile.release.package.roxmltree]
+opt-level = "s"
+[profile.release.package.http]
+opt-level = "s"
+[profile.release.package.tungstenite]
+opt-level = "s"
+[profile.release.package.rfd]
+opt-level = "s"
+[profile.release.package.codespan-reporting]
 opt-level = "s"
 [profile.release.package.image]
 opt-level = "s"

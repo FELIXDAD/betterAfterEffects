@@ -1,5 +1,6 @@
 use super::*;
 use bae_motion::query;
+use egui_kittest::kittest::Queryable as _;
 use serde_json::json;
 
 #[test]
@@ -71,10 +72,14 @@ fn run(h: &mut Ui, source: &str) {
     run_with(h, json!({"source":source,"interactive":true}));
 }
 
-fn run_with(h: &mut Ui, params: serde_json::Value) {
+fn run_with(h: &mut Ui, mut params: serde_json::Value) {
+    let limits = params.as_object_mut().expect("script.run's parameters");
+    limits
+        .entry("time_limit")
+        .or_insert(json!(PATIENCE.as_secs()));
     h.state_mut()
         .dispatch(Invocation::with_params(bae_script::RUN_SCRIPT, params));
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let deadline = std::time::Instant::now() + PATIENCE;
     loop {
         frame(h);
         if h.state()
@@ -262,8 +267,8 @@ fn scripts_save_frames_sample_past_the_layer_and_quit() {
 
 /// FMT's shape merge: `executeCommand` Copy and Paste of selected shape
 /// groups inside the run (the result read at once); a shape layer's pixels
-/// for `sampleImage`; `project.close(DO_NOT_SAVE_CHANGES)` then `app.quit()`
-/// run in that order after the script.
+/// for `sampleImage`; `project.close(DO_NOT_SAVE_CHANGES)` closes at once, so
+/// that the `app.quit()` after it, which runs after the script, asks nothing.
 #[test]
 fn scripts_copy_paste_groups_sample_shapes_and_close_before_quitting() {
     let Some(gpu) = gpu() else {
@@ -311,22 +316,19 @@ fn scripts_copy_paste_groups_sample_shapes_and_close_before_quitting() {
         if (got.text !== "shape") throw Error("sampled " + got.text);
         if (got.autoKernType !== AutoKernType.METRIC_KERN) throw Error("kerning " + got.autoKernType);
         app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES);
+        if (app.project.numItems !== 0) throw Error("not closed");
         app.quit();
         "#,
     );
     assert_eq!(
         *posted.lock().unwrap(),
-        vec![
-            (
-                bae_ui::action::ids::CLOSE_PROJECT.to_owned(),
-                json!({"changes": "discard"})
-            ),
-            (
-                bae_ui::action::ids::QUIT.to_owned(),
-                serde_json::Value::Null
-            ),
-        ]
+        vec![(
+            bae_ui::action::ids::QUIT.to_owned(),
+            serde_json::Value::Null
+        )]
     );
+    assert!(query::comps(h.state().doc.stage()).is_empty());
+    assert!(!h.state().doc.is_dirty());
 }
 
 #[test]
@@ -427,6 +429,164 @@ fn jsx_render_waits_for_all_output_modules() {
     for name in ["first_0000.png", "second_0000.png"] {
         let image = std::fs::read(dir.path().join(name)).unwrap();
         assert!(image.starts_with(b"\x89PNG\r\n\x1a\n"));
+    }
+}
+
+/// The scripts that run or wait.
+fn scripts(h: &Ui) -> Vec<bae_script::ScriptWindow> {
+    let all = h.state().app.resource::<bae_script::ScriptWindows>();
+    all.unwrap().windows()
+}
+
+/// Draws until the script the user started is `there`.
+fn until_script(h: &mut Ui, what: &str, there: impl Fn(&[bae_script::ScriptWindow]) -> bool) {
+    let begun = std::time::Instant::now();
+    while !there(&scripts(h)) {
+        assert!(begun.elapsed() < PATIENCE, "{what}: {:?}", scripts(h));
+        frame(h);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+fn comp_names(h: &Ui) -> Vec<String> {
+    let stage = h.state().doc.stage();
+    let comps = query::comps(stage);
+    let name = |comp| query::display_name_of(stage, comp);
+    comps.iter().map(name).collect()
+}
+
+/// File ▸ Scripts: a script that takes long says that it runs, unless Show
+/// Scripts Progress Dialog is off; nothing else can be used meanwhile. Esc stops
+/// it, and what it did is one undo step.
+#[test]
+fn a_script_of_the_user_says_that_it_runs_and_escape_stops_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    let file = dir.path().join("Endless.jsx");
+    let source = "var n = 0; while (true) { try { \
+        if (++n < 4) app.project.items.addComp('C' + n, 64, 64, 1, 1, 24); $.sleep(20); \
+        } catch (e) {} }";
+    std::fs::write(&file, source).unwrap();
+    for shows in [true, false] {
+        let prefs = h.state().app.resource::<Arc<bae_prefs::PrefsStore>>();
+        let prefs = prefs.unwrap().clone();
+        let mut p = (*prefs.current()).clone();
+        p.set("scripting_expressions.show_scripts_progress_dialog", shows);
+        prefs.set(p).unwrap();
+        let run =
+            Invocation::with_params(bae_ui_motion::scripts::RUN_INSTALLED, json!({"path": file}));
+        h.state_mut().dispatch(run);
+        until_script(&mut h, "no script", |all| {
+            all.first().is_some_and(|w| w.is_running())
+        });
+        settle(&mut h);
+        assert_eq!(h.query_by_label("Endless.jsx").is_some(), shows);
+        let title = h.query_all_by_label("Running Script").next();
+        assert_eq!(title.is_some(), shows);
+        assert!(bae_ui::modal_open(&h.ctx));
+        key(&mut h, Modifiers::NONE, Key::Escape);
+        until_script(&mut h, "it goes on", |all| all.is_empty());
+        settle(&mut h);
+        assert!(!bae_ui::modal_open(&h.ctx));
+        assert_eq!(comp_names(&h), ["C1", "C2", "C3"]);
+        let undo = Invocation::new(bae_ui::action::ids::UNDO);
+        h.state_mut().dispatch(undo);
+        settle(&mut h);
+        assert_eq!(comp_names(&h), Vec::<String>::new());
+    }
+}
+
+/// `renderQueue.render()` in a script without a time limit: it goes on when the
+/// render has ended. Esc ends both, also a script that would go on.
+#[test]
+fn a_script_of_the_user_renders_and_escape_stops_both() {
+    use bae_ui_motion::render_queue::{RenderEvent, RenderFeedback};
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    h.state_mut().app.insert_resource(gpu);
+    // The long render stands still after three pictures until Escape was
+    // pressed (or the test failed): it keeps the GPU from nobody.
+    let (escaped, hold) = std::sync::mpsc::channel::<()>();
+    let hold = std::sync::Mutex::new(hold);
+    let feedback = move |event| {
+        if matches!(event, RenderEvent::Progress(3)) {
+            let _ = hold.lock().unwrap().recv();
+        }
+    };
+    (h.state_mut().app).insert_resource(RenderFeedback(Arc::new(feedback)));
+    let mut escaped = Some(escaped);
+    let queue = |h: &Ui| {
+        let queue = h.state().app.resource::<bae_ui_motion::SharedRenderQueue>();
+        queue.unwrap().clone()
+    };
+    let pictures = || {
+        let files = std::fs::read_dir(dir.path()).unwrap();
+        let name = |file: std::io::Result<std::fs::DirEntry>| file.unwrap().file_name();
+        let frames = files.map(name).filter(|name| {
+            let name = name.to_string_lossy();
+            name.starts_with("frames_") && name.ends_with(".png")
+        });
+        frames.count()
+    };
+    for (seconds, after) in [(0.2, vec!["Render", "After"]), (4.0, vec!["Render"])] {
+        let begin = format!(
+            "var comp = app.project.items.addComp('Render', 32, 18, 1, {seconds}, 25); \
+             comp.layers.addSolid([1, 0, 0], 'S', 32, 18, 1); \
+             app.project.renderQueue.items.add(comp);"
+        );
+        run(&mut h, &begin);
+        {
+            let queue = queue(&h);
+            let mut queue = queue.lock();
+            let id = queue.items().last().unwrap().id;
+            let module = &mut queue.item_mut(id).unwrap().outputs[0];
+            module.set_format(bae_render::ExportFormat::Png);
+        }
+        let source = "var all = app.project.renderQueue, item = all.item(all.numItems); \
+            item.outputModule(1).file = new File('frames_####.png'); \
+            try { all.render(); } catch (e) {} \
+            app.project.items.addComp('After', 64, 64, 1, 1, 24);";
+        let params = json!({"source": source, "interactive": true, "by_user": true,
+            "name": "Render all.jsx"});
+        let run = Invocation::with_params(bae_script::RUN_SCRIPT, params);
+        h.state_mut().dispatch(run);
+        if seconds > 1.0 {
+            until_script(&mut h, "no render", |all| {
+                all.first().is_some_and(|w| {
+                    w.tree["op"] == "render" && w.since.elapsed().as_millis() > 1200
+                })
+            });
+            assert!(queue(&h).lock().is_running());
+            settle(&mut h);
+            assert!(h.query_by_label("Render all.jsx").is_some());
+            // The Render Queue can be used.
+            assert!(!bae_ui::modal_open(&h.ctx));
+            let pressed = std::time::Instant::now();
+            key(&mut h, Modifiers::NONE, Key::Escape);
+            drop(escaped.take());
+            until_script(&mut h, "the script goes on", |all| all.is_empty());
+            let took = pressed.elapsed();
+            println!("{} pictures, over {took:?} after Escape", pictures());
+        }
+        until_script(&mut h, "the script goes on", |all| all.is_empty());
+        settle(&mut h);
+        assert!(!queue(&h).lock().is_running());
+        // Escape stopped it, it did not come to its end before.
+        let (drawn, all) = (pictures(), (seconds * 25.0) as usize);
+        assert_eq!(drawn == all, seconds < 1.0, "{drawn} of {all} pictures");
+        assert!(drawn > 0);
+        assert_eq!(comp_names(&h), after);
+        let report = h.state().app.resource::<bae_script::ScriptConsole>();
+        assert_eq!(report.unwrap().take().and_then(|r| r.error), None);
+        for _ in 0..2 {
+            let undo = Invocation::new(bae_ui::action::ids::UNDO);
+            h.state_mut().dispatch(undo);
+            settle(&mut h);
+        }
+        assert_eq!(comp_names(&h), Vec::<String>::new());
     }
 }
 
@@ -565,6 +725,43 @@ fn scheduled_tasks_call_the_functions_of_their_script() {
     let ok = click(&dialog.tree["children"][1]["children"][0]);
     start(&mut h, json!({"window": dialog.id, "event": ok}));
     until(&mut h, &["Alone 1", "Palette 1", "Palette 2"]);
+}
+
+/// `app.setTimeout` runs a function once, with what it closes over;
+/// `app.cancelTimeout` stops it.
+#[test]
+fn timeouts_run_functions_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    run(
+        &mut h,
+        r#"(function () {
+            var made = [];
+            function make(name) { made.push(app.project.items.addComp(name, 64, 64, 1, 1, 24).name); }
+            var late = app.setTimeout(function () { make("Cancelled"); }, 30);
+            if (typeof late !== "number") throw Error("no id");
+            app.setTimeout(function () {
+                make("First");
+                app.setTimeout(function () { make("Second after " + made.join()); });
+            }, 10);
+            app.cancelTimeout(late);
+        })();"#,
+    );
+    // The script has ended; its functions run as the time comes.
+    let begun = std::time::Instant::now();
+    while query::comps(h.state().doc.stage()).len() < 2 {
+        assert!(begun.elapsed() < std::time::Duration::from_secs(20));
+        frame(&mut h);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    for _ in 0..20 {
+        frame(&mut h);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let stage = h.state().doc.stage();
+    let comps = query::comps(stage);
+    let names = comps.iter().map(|c| query::display_name_of(stage, c));
+    assert_eq!(names.collect::<Vec<_>>(), ["First", "Second after First"]);
 }
 
 #[test]
@@ -955,4 +1152,126 @@ fn windows_script_native_paths_and_uris() {
         check(new Folder(Folder.system + "/tools").parent.fsName, Folder.system.fsName);
         "#,
     );
+}
+
+/// `app.newProject`, `app.open` and `project.close` put another project in the
+/// open one's place, and the script goes on with that (AE 26.2.1).
+#[test]
+fn a_script_goes_on_in_the_project_it_opens() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    let told = || std::fs::read_to_string(dir.path().join("told.txt")).unwrap_or_default();
+    let tell = r#"function tell(x) {
+            var f = new File("told.txt"); f.open("a"); f.write(x + "|"); f.close();
+        }
+        function names() {
+            var out = [], i;
+            for (i = 1; i <= app.project.numItems; i++) out.push(app.project.item(i).name);
+            return out.join(",");
+        }
+        "#;
+    run(
+        &mut h,
+        &format!(
+            r#"{tell}
+            app.project.items.addComp("First", 100, 80, 1, 2, 25);
+            app.project.save(new File("first.bae"));
+            tell(app.newProject() === app.project);
+            tell(names() + " " + app.project.file);
+            var c = app.project.items.addComp("Second", 320, 240, 1, 2, 25);
+            c.layers.addSolid([1, 0, 0], "Red", 320, 240, 1);
+            tell(names().indexOf("Second") >= 0);
+            app.project.save(new File("second.bae"));
+            tell(app.open(new File("first.bae")) === app.project);
+            tell(names() + " " + app.project.file.name + " " + app.project.dirty);
+            app.project.item(1).name = "First again";
+            tell(app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES));
+            tell(names() + " " + app.project.file);
+            app.openFast(new File("second.bae"));
+            tell(app.project.file.name + " " + app.project.dirty);
+            app.project.item(1).comment = "kept";
+            tell(app.project.close(CloseOptions.SAVE_CHANGES));
+            app.open(new File("second.bae"));
+            tell(app.project.item(1).comment);
+            try {{ app.open(new File("none.bae")); }} catch (e) {{ tell(e.message.indexOf("not valid") > 0); }}
+            try {{ app.open("second.bae"); }} catch (e) {{ tell(e.message.indexOf("File or Folder") > 0); }}
+            var broken = new File("broken.bae"); broken.open("w"); broken.write("no project"); broken.close();
+            try {{ app.open(broken); tell("opened"); }} catch (e) {{ tell("refused"); }}
+            tell(app.project.file.name);
+            "#
+        ),
+    );
+    assert_eq!(
+        told().split('|').collect::<Vec<_>>(),
+        [
+            "true",
+            " null",
+            "true",
+            "true",
+            "First first.bae false",
+            "true",
+            " null",
+            "second.bae false",
+            "true",
+            "kept",
+            "true",
+            "true",
+            "refused",
+            "second.bae",
+            ""
+        ]
+    );
+    assert!(h.state().dialogs.unexpected.is_empty() && h.state().dialogs.errors.is_empty());
+    assert_eq!(query::comps(h.state().doc.stage()).len(), 1);
+    // After Effects' projects too. (This one has a font of the Mac's: elsewhere
+    // the warning opens, as soon as the computer's fonts are listed.)
+    let mut prefs = (*h.state().prefs.current()).clone();
+    prefs.set("type.do_not_warn_missing_fonts", true);
+    h.state().prefs.set(prefs).unwrap();
+    ae_pictures::from_ae("eyes", dir.path());
+    run(
+        &mut h,
+        r#"app.open(new File("eyes.aep"));
+        if (!app.project.numItems || app.project.item(1).name === "Second") throw Error("not opened");"#,
+    );
+    // Undo goes back in the project that is open now.
+    run(
+        &mut h,
+        r#"app.newProject(); app.project.items.addComp("Third", 10, 10, 1, 1, 25);"#,
+    );
+    h.state_mut()
+        .invoke(Invocation::new(bae_ui::action::ids::UNDO));
+    settle(&mut h);
+    assert!(query::comps(h.state().doc.stage()).is_empty());
+}
+
+/// Unsaved changes: the user is asked as with the menu's commands, and Cancel
+/// gives the script null and the project it had.
+#[test]
+fn a_script_that_replaces_a_changed_project_asks() {
+    for (key_, told) in [(Key::Escape, "null 1"), (Key::D, "true 0")] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut h = desktop(dir.path());
+        h.state_mut().alerts = true;
+        let source = r#"app.project.items.addComp("Mine", 100, 80, 1, 2, 25);
+            var p = app.newProject();
+            var f = new File("told.txt"); f.open("w");
+            f.write((p === null ? "null" : p === app.project) + " " + app.project.numItems); f.close();"#;
+        let args = json!({"source": source, "interactive": true});
+        h.state_mut()
+            .dispatch(Invocation::with_params(bae_script::RUN_SCRIPT, args));
+        for _ in 0..20 {
+            frame(&mut h);
+        }
+        assert!(h.state().workspace.current_alert().is_some(), "{key_:?}");
+        assert!(!dir.path().join("told.txt").exists());
+        key(&mut h, Modifiers::NONE, key_);
+        for _ in 0..20 {
+            frame(&mut h);
+        }
+        settle(&mut h);
+        let text = std::fs::read_to_string(dir.path().join("told.txt")).unwrap();
+        assert_eq!(text, told, "{key_:?}");
+        assert!(h.state().workspace.current_alert().is_none());
+    }
 }

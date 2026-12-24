@@ -9,6 +9,7 @@ struct Params {
     rows: u32,
     stride: u32,
     color_index: u32,
+    store: u32,
 }
 
 @group(0) @binding(0) var<uniform> u: Params;
@@ -56,5 +57,5 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             color = mix(color, vec4f(palette[u.color_index],1.),a);
         }
     }
-    textureStore(dst, vec2i(id.xy), color);
+    textureStore(dst, vec2i(id.xy), fx_stored(color, u.store));
 }

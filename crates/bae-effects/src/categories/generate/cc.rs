@@ -1,9 +1,6 @@
-use crate::{
-    Builtin, EffectTarget, Registry, TargetEffect, catalog::DefBuilder, effects::sampled::Shader,
-    gpu, rust_builtin,
-};
+use crate::categories::simulation::glue;
+use crate::{Builtin, EffectTarget, Registry, TargetEffect, catalog::DefBuilder, rust_builtin};
 use crate::{effects::image_grid, params::Params};
-use bae_gpu::wgpu;
 use bae_model::{EffectDef, ParamKind, Time, Value};
 use bae_render::RenderError;
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect};
@@ -13,22 +10,9 @@ fn layer(p: Params<'_>, roi: IRect) -> IRect {
     roi.union(&image_grid::layer_rect(p.p))
 }
 
-static SHADER: Shader = Shader {
-    label: "bae.effects.generate.cc",
-    source: &[
-        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("../../effects/surface_lights.wgsl"),
-        bae_gpu::wgsl!("cc.wgsl"),
-    ],
-};
-
 pub(super) fn register(registry: &mut Registry) {
-    registry.native(prewarm, [cc_glue_gun()]);
-}
-
-fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
-    SHADER.kernel(rt, format)?;
-    Ok(())
+    // (The particles' engine, which it draws with, has its own warm-up.)
+    registry.native(|_, _| Ok(()), [cc_glue_gun()]);
 }
 
 fn cc_glue_gun() -> Builtin {
@@ -235,9 +219,6 @@ fn cc_glue_gun() -> Builtin {
     )
 }
 
-const MAX_SAMPLES: usize = 64;
-const SAMPLE_BASE: usize = 169;
-
 struct GlueGun(EffectDef);
 
 impl Effect for GlueGun {
@@ -257,7 +238,7 @@ impl Effect for GlueGun {
         layer(Params::new(&self.0, p), roi)
     }
 
-    /// AE Lights: comp lights shade the beads (and key the frame cache).
+    /// AE Lights: comp lights shade the stroke (and key the frame cache).
     fn uses_scene(&self, p: &EffectParams<'_>) -> bool {
         self.scene_lights(p)
     }
@@ -266,33 +247,13 @@ impl Effect for GlueGun {
         Params::new(&self.0, p).popup(28) == 2
     }
 
-    fn parameter_sample_times(&self, p: &EffectParams<'_>) -> Vec<Time> {
-        let v = Params::new(&self.0, p);
-        let density = v.f(3);
-        let elapsed = p.comp_time.saturating_sub(p.layer_in).as_seconds();
-        if density <= 0.0 || elapsed <= 0.0 {
-            return Vec::new();
-        }
-        let stretch = p.layer_time_scale.abs().max(1e-6);
-        let step = stretch / density;
-        let last = (elapsed / step).floor();
-        let span = v.f(4) * stretch;
-        let first = if span > 0.0 {
-            ((elapsed - span) / step).ceil().max(0.0)
-        } else {
-            0.0
-        };
-        if first > last {
-            return Vec::new();
-        }
-        let count = ((last - first + 1.0) as usize).min(MAX_SAMPLES);
-        (0..count)
-            .map(|i| {
-                // Start from the latest bead. Decimate long strokes across their visible length.
-                let t = i as f64 / count.saturating_sub(1).max(1) as f64;
-                p.layer_in + Time::from_seconds((last - ((last - first) * t).round()) * step)
-            })
-            .collect()
+    /// Brush Position, at every frame so far.
+    fn parameter_ids(&self) -> &'static [u32] {
+        &[1]
+    }
+
+    fn parameter_times(&self, p: &EffectParams<'_>) -> Vec<Time> {
+        glue::times(p, Params::new(&self.0, p).f(4))
     }
 
     fn render(
@@ -317,31 +278,6 @@ impl TargetEffect for GlueGun {
         if roi.is_empty() {
             return Ok(input.clone());
         }
-        SHADER.dispatch_at(
-            "main",
-            target,
-            Params::new(&self.0, p),
-            roi,
-            input,
-            [],
-            [0, 0],
-            |uniform, header| {
-                let mut previous = p.point(1);
-                let mut count = 0;
-                for (_, sample) in p.history.iter().take(MAX_SAMPLES) {
-                    if let Some(xy) = EffectParams::new(sample).point(1)
-                        && previous != Some(xy)
-                    {
-                        uniform.f32s(
-                            header + (SAMPLE_BASE + count) * 16,
-                            &xy.map(|v| (v * p.scale) as f32),
-                        );
-                        previous = Some(xy);
-                        count += 1;
-                    }
-                }
-                uniform.f32(header + (SAMPLE_BASE - 1) * 16, count as f32);
-            },
-        )
+        glue::render(&self.0, target, p, input, roi)
     }
 }

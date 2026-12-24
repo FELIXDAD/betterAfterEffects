@@ -15,6 +15,7 @@ name = "Posterize"
 category = "Stylize"
 implementation = "wgsl"
 ae_match_names = ["ADBE Posterize"]
+flags = ["keeps-alpha"]
 keywords = ["posterize"]
 shader = "shaders/posterize.wgsl"
 

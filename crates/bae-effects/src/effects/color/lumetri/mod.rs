@@ -8,6 +8,7 @@ pub use secondary_curve::LumetriCurve;
 pub use key::lumetri_key_edits;
 
 use crate::blur::{self, Edge, Shape};
+use crate::drawn;
 use crate::effects::{
     image_grid,
     lut::{LutCache, LutSource},
@@ -495,17 +496,14 @@ fn render_pass(
     u.i32s(32, &[roi.x0, roi.y0]);
     let rt = gpu::runtime(target.gpu());
     let kernel = kernel(&rt, target.format(), basic)?;
-    let out = target.allocate(image_grid::pixel_rect(roi, grid), grid)?;
+    let out = drawn::output(target, &kernel, image_grid::pixel_rect(roi, grid), grid)?;
     let mut resources = vec![Resource::Uniform, Resource::View(&source.view)];
     if !basic {
         resources.push(Resource::View(&mask.unwrap_or(source).view));
     }
     resources.push(Resource::View(&out.view));
-    let bg = rt.bind_group(&kernel, &resources);
     let offset = gpu::push_uniform(&rt, &u);
-    let mut pass = target.encoder().begin_compute_pass(&Default::default());
-    gpu::dispatch(&mut pass, &kernel, &bg, &[offset], roi.size());
-    drop(pass);
+    drawn::run(target, &kernel, &resources, offset, &out, roi.size());
     Ok(out)
 }
 
@@ -535,18 +533,44 @@ impl TargetEffect for Lumetri {
         let mut image = input.clone();
         let hdr = v.b(62);
         let white = |id| if hdr { (v.f(id) * 0.01) as f32 } else { 1. };
-        if v.b(3) {
-            if let Some(data) = LumetriLut::Input.bytes(p) {
-                image = LUTS.apply(target, p, &image, read, LutSource::File(data), 1.)?;
-            }
-            if [7, 8, 11, 12, 13, 14, 15, 16]
+        let creative = v.b(23)
+            && ([28, 29, 30].iter().any(|&id| v.f(id) != 0.)
+                || v.f(31) != 100.
+                || [1001, 1002].iter().any(|&id| color(v, id) != [0.5; 3]));
+        let wheels = v.b(46)
+            && [1003, 1004, 1005]
+                .iter()
+                .any(|&id| color(v, id) != [0.5; 3] || v.f(id + 10) != 0.);
+        let key = v.b(68)
+            && (v.b(74)
+                || v.f(86) != 0.
+                || v.f(87) != 0.
+                || v.f(88) != 0.
+                || v.f(90) != 100.
+                || v.f(89) != 0.
+                || color(v, 1016) != [0.5; 3]);
+        let vignette = v.b(50) && v.f(51) != 0.;
+        let has_curves = v.b(37)
+            && CURVES.iter().any(|&(id, enabled, _, _)| {
+                v.b(enabled) && matches!(v.value(id),Some(Value::FloatList(p)) if !p.is_empty())
+            });
+        let graded = creative || wheels || key || vignette || has_curves;
+        let look = LumetriLut::Look.bytes(p).filter(|_| v.b(23));
+        let basic = v.b(3)
+            && ([7, 8, 11, 12, 13, 14, 15, 16]
                 .iter()
                 .any(|&id| v.f(id) != 0.)
                 || v.f(20) != 100.
-                || (hdr && v.f(64) != 0.)
-            {
+                || (hdr && v.f(64) != 0.));
+        let how = |last| if last { p.store() } else { p.step() };
+        if v.b(3) {
+            if let Some(data) = LumetriLut::Input.bytes(p) {
+                let how = how(!basic && look.is_none() && !graded);
+                image = LUTS.apply(target, p, &image, read, LutSource::File(data), 1., how)?;
+            }
+            if basic {
                 let mut u = UniformWriter::with_size(BASIC_BYTES);
-                u.u32(40, u32::from(p.float))
+                u.u32(40, how(look.is_none() && !graded) as u32)
                     .f32s(64, &white_balance(v.f(7), v.f(8)))
                     .f32(92, white(63))
                     .f32(
@@ -572,9 +596,7 @@ impl TargetEffect for Lumetri {
                 image = render_pass(target, &image, read, grid, true, u, None)?;
             }
         }
-        if v.b(23)
-            && let Some(data) = LumetriLut::Look.bytes(p)
-        {
+        if let Some(data) = look {
             image = LUTS.apply(
                 target,
                 p,
@@ -582,30 +604,10 @@ impl TargetEffect for Lumetri {
                 read,
                 LutSource::File(data),
                 (v.f(26) * 0.01) as f32,
+                how(!graded),
             )?;
         }
-        let creative = v.b(23)
-            && ([28, 29, 30].iter().any(|&id| v.f(id) != 0.)
-                || v.f(31) != 100.
-                || [1001, 1002].iter().any(|&id| color(v, id) != [0.5; 3]));
-        let wheels = v.b(46)
-            && [1003, 1004, 1005]
-                .iter()
-                .any(|&id| color(v, id) != [0.5; 3] || v.f(id + 10) != 0.);
-        let key = v.b(68)
-            && (v.b(74)
-                || v.f(86) != 0.
-                || v.f(87) != 0.
-                || v.f(88) != 0.
-                || v.f(90) != 100.
-                || v.f(89) != 0.
-                || color(v, 1016) != [0.5; 3]);
-        let vignette = v.b(50) && v.f(51) != 0.;
-        let has_curves = v.b(37)
-            && CURVES.iter().any(|&(id, enabled, _, _)| {
-                v.b(enabled) && matches!(v.value(id),Some(Value::FloatList(p)) if !p.is_empty())
-            });
-        if !creative && !wheels && !key && !vignette && !has_curves {
+        if !graded {
             return Ok(image);
         }
         let mut u = UniformWriter::with_size(GRADING_BYTES);
@@ -634,7 +636,7 @@ impl TargetEffect for Lumetri {
             | u32::from(wheels) << 1
             | u32::from(key) << 2
             | u32::from(vignette) << 3;
-        u.u32(40, u32::from(p.float))
+        u.u32(40, p.store() as u32)
             .u32(44, flags)
             .i32s(48, &image_grid::rect4(bounds));
         u.f32s(64, &[28, 29, 30, 31].map(|id| (v.f(id) * 0.01) as f32));

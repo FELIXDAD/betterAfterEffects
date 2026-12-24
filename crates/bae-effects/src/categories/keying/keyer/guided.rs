@@ -48,14 +48,14 @@ pub(super) fn encode(
     let shader = shader!("refine");
     let radius = radius(kind, v);
     if radius <= 0. {
-        return shader.dispatch(target, v, roi, input, [previous, None, None], [mode, 7]);
+        return shader.dispatch_last(target, v, roi, input, [previous, None, None], [mode, 7]);
     }
     let grid = image_grid::grid_scale(v.p, input);
     let bounds = image_grid::pixel_rect(input.rect, 1. / grid);
     let halo = radius.ceil() as i32;
     let coeff_roi = roi.inflate(halo).intersect(&bounds);
     if coeff_roi.is_empty() {
-        return shader.dispatch(target, v, roi, input, [previous, None, None], [mode, 7]);
+        return shader.dispatch_last(target, v, roi, input, [previous, None, None], [mode, 7]);
     }
     let stats_roi = coeff_roi.inflate(halo).intersect(&bounds);
     let mut moments = |index| {
@@ -88,7 +88,7 @@ pub(super) fn encode(
     } else {
         None
     };
-    shader.dispatch(
+    shader.dispatch_last(
         target,
         v,
         roi,

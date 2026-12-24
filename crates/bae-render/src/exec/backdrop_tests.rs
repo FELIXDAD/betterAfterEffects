@@ -9,11 +9,19 @@ use bae_model::{EffectDef, PrimPath};
 use glam::{DAffine2, DVec2};
 
 use super::Backdrops;
+use crate::gpu::{MODE_PIPELINES, MODE_PIPELINES_LATE, MODES_DRAWN, ModePipelines, Shared};
 use crate::{
-    BlendMode, Effect, EffectParams, EncodeContext, GpuImage, IRect, LayerContent, RenderComp,
-    RenderEffect, RenderError, RenderLayer, RenderRequest, Renderer, RendererConfig, TrackMatte,
-    TrackMatteMode,
+    BitDepth, BlendMode, Effect, EffectParams, EncodeContext, GpuImage, IRect, LayerContent,
+    RenderComp, RenderEffect, RenderError, RenderLayer, RenderPurpose, RenderRequest, Renderer,
+    RendererConfig, TrackMatte, TrackMatteMode, WorkFormat,
 };
+
+thread_local! {
+    /// 32 bits per channel instead of 8.
+    static FLOAT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static PURPOSE: std::cell::Cell<RenderPurpose> =
+        const { std::cell::Cell::new(RenderPurpose::Preview) };
+}
 
 fn p(s: &str) -> PrimPath {
     PrimPath::new(s).unwrap()
@@ -102,7 +110,14 @@ fn render(
         thread_safe: true,
         gpu: true,
     })));
-    let frame = r.render_frame(comp, &RenderRequest::default()).unwrap();
+    let mut request = RenderRequest {
+        purpose: PURPOSE.with(std::cell::Cell::get),
+        ..Default::default()
+    };
+    if FLOAT.with(std::cell::Cell::get) {
+        (request.depth, request.format) = (BitDepth::Float32, WorkFormat::Rgba32Float);
+    }
+    let frame = r.render_frame(comp, &request).unwrap();
     super::BACKDROPS.with(|c| c.set(Backdrops::InPlace));
     let pixels = crate::testing::read_pixels(gpu, &frame.image).unwrap();
     (pixels, frame.stats.passes)
@@ -130,13 +145,8 @@ fn compare(comp: &RenderComp, what: &str) -> Option<(usize, usize)> {
     Some((shared_passes, split_passes))
 }
 
-/// Pre-comps, which have a shader of their own where they read the backdrop as
-/// they draw: every mode, preserving transparency, and enlarged and turned.
-#[test]
-fn images_blend_in_place_as_over_a_copy() {
-    let Some(gpu) = bae_gpu::testing::shared_context() else {
-        return;
-    };
+/// A pre-comp of two solids, one see-through.
+fn inner() -> Arc<RenderComp> {
     let mut inner = RenderComp::new(p("/comps/inner"), 60, 50);
     inner.layers = vec![
         solid(
@@ -154,7 +164,167 @@ fn images_blend_in_place_as_over_a_copy() {
             BlendMode::Normal,
         ),
     ];
-    let inner = Arc::new(inner);
+    Arc::new(inner)
+}
+
+/// The pipelines for one blend mode draw what the ones for any do, but for the
+/// last bit of the arithmetic, which a half float cuts off almost everywhere:
+/// solids and images, preserving transparency, over what is see-through, of 8
+/// bits (clamped) and 32.
+#[test]
+fn a_pipeline_of_one_mode_draws_the_same() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    if !Shared::uses_modes(&gpu) {
+        return;
+    }
+    let mut took = std::time::Duration::ZERO;
+    for mode in BlendMode::ALL {
+        let image = |name: &str, x: f64, preserve| {
+            let mut l = RenderLayer::new(
+                p(&format!("/comps/main/layers/{name}")),
+                LayerContent::Comp(inner()),
+            );
+            l.transform = DAffine2::from_translation(DVec2::new(x, 60.0))
+                * DAffine2::from_scale_angle_translation(DVec2::splat(1.2), 0.2, DVec2::ZERO);
+            l.blend_mode = mode;
+            l.opacity = 0.7;
+            l.preserve_transparency = preserve;
+            l
+        };
+        let color = [0.8, 0.35, 0.15, 0.75];
+        let mut comp = comp(vec![
+            image("i", 5.0, false),
+            solid("s", color, [90, 50], [30.0, 10.0], mode),
+            image("j", 90.0, true),
+        ]);
+        comp.layers.last_mut().unwrap().opacity = 0.6;
+        comp.layers.last_mut().unwrap().transform =
+            DAffine2::from_translation(DVec2::new(-45.0, -20.0));
+        for float in [false, true] {
+            FLOAT.with(|f| f.set(float));
+            let render = |pipelines| {
+                MODE_PIPELINES.with(|c| c.set(pipelines));
+                let (pixels, _) = render(&gpu, &comp, Backdrops::InPlace);
+                MODE_PIPELINES.with(|c| c.set(ModePipelines::Compiled));
+                pixels
+            };
+            let any = render(ModePipelines::Never);
+            let start = std::time::Instant::now();
+            let one = render(ModePipelines::Always);
+            took += start.elapsed();
+            FLOAT.with(|f| f.set(false));
+            let most = (one.iter().zip(&any))
+                .flat_map(|(a, b)| (0..4).map(move |k| (a[k] - b[k]).abs()))
+                .fold(0f32, f32::max);
+            // The last bit of a half float below 1, and a few of a float's.
+            let last = if float { 1e-6 } else { 1.0 / 2048.0 };
+            assert!(most <= last, "{mode:?}, float {float}: {most:e}");
+        }
+    }
+    println!("compiled and drawn in {took:.1?}");
+}
+
+/// A final render waits for the pipelines of one mode, so that it is the same
+/// every time: the ones for any draw most of these pixels differently.
+#[test]
+fn a_final_render_waits_for_the_pipelines_of_its_modes() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    if !Shared::uses_modes(&gpu) {
+        return;
+    }
+    let layers = (0..40u32).map(|i| {
+        let color = [(i % 7) as f32 / 7.0, (i % 5) as f32 / 5.0, 0.4, 0.6];
+        let at = [f64::from(i * 13 % 90), f64::from(i * 7 % 60)];
+        solid(
+            &format!("l{i}"),
+            color,
+            [60, 50],
+            at,
+            BlendMode::LinearLight,
+        )
+    });
+    let comp = comp(layers.collect());
+    let bits = |pipelines, purpose| {
+        FLOAT.with(|f| f.set(true));
+        PURPOSE.with(|p| p.set(purpose));
+        MODE_PIPELINES.with(|c| c.set(pipelines));
+        let (pixels, _) = render(&gpu, &comp, Backdrops::InPlace);
+        MODE_PIPELINES.with(|c| c.set(ModePipelines::Compiled));
+        PURPOSE.with(|p| p.set(RenderPurpose::Preview));
+        FLOAT.with(|f| f.set(false));
+        let bits = pixels.iter().map(|p| p.map(f32::to_bits));
+        bits.collect::<Vec<_>>()
+    };
+    let first = bits(ModePipelines::Compiled, RenderPurpose::Final);
+    let again = bits(ModePipelines::Compiled, RenderPurpose::Final);
+    assert!(first == again);
+    assert!(first == bits(ModePipelines::Always, RenderPurpose::Preview));
+}
+
+/// A preview has the pipelines of its modes once they are compiled: when that is
+/// in the middle of a frame, this one goes on without them, whichever of its
+/// parts it draws. Else those after it would differ in the last bit.
+#[test]
+fn a_frame_in_parts_keeps_to_the_pipelines_it_began_with() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    if !Shared::uses_modes(&gpu) {
+        return;
+    }
+    let layers = (0..24u32).map(|i| {
+        let at = [f64::from(i * 13 % 90), f64::from(i * 7 % 60)];
+        let color = [(i % 7) as f32 / 7.0, (i % 5) as f32 / 5.0, 0.4, 0.6];
+        let name = format!("l{i}");
+        if i % 4 < 3 {
+            return solid(&name, color, [60, 50], at, BlendMode::LinearLight);
+        }
+        // An image: what makes a part.
+        let mut l = solid(&name, color, [60, 50], at, BlendMode::Normal);
+        l.content = LayerContent::Comp(inner());
+        l
+    });
+    let comp = comp(layers.collect());
+    // What it draws, and with which pipelines each time one is asked for.
+    let drawn = |pipelines, late| {
+        FLOAT.with(|f| f.set(true));
+        MODE_PIPELINES.with(|c| c.set(pipelines));
+        MODE_PIPELINES_LATE.set(late);
+        MODES_DRAWN.take();
+        let (pixels, _) =
+            crate::testing::with_frame_budget(0, || render(&gpu, &comp, Backdrops::InPlace));
+        MODE_PIPELINES_LATE.set(0);
+        MODE_PIPELINES.with(|c| c.set(ModePipelines::Compiled));
+        FLOAT.with(|f| f.set(false));
+        let bits: Vec<_> = pixels.iter().map(|p| p.map(f32::to_bits)).collect();
+        (bits, MODES_DRAWN.take())
+    };
+    let (without, asked) = drawn(ModePipelines::Never, 0);
+    let parts = crate::testing::last_frame_plan().parts;
+    assert!(parts > 3, "{parts} parts");
+    assert!(asked.len() > 3 && asked.iter().all(|&(_, one)| !one));
+    let (_, with) = drawn(ModePipelines::Always, 0);
+    assert!(with.len() > 3 && with.iter().all(|&(_, one)| one));
+    for late in [1, 2, 9] {
+        // (On some GPUs both draw the same bits: those do not tell which it was.)
+        let (bits, with) = drawn(ModePipelines::Always, late);
+        assert!(with.iter().all(|&(_, one)| !one), "{late}: {with:?}");
+        assert!(bits == without, "{late}");
+    }
+}
+
+/// Pre-comps, which have a shader of their own where they read the backdrop as
+/// they draw: every mode, preserving transparency, and enlarged and turned.
+#[test]
+fn images_blend_in_place_as_over_a_copy() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let inner = inner();
     let image = |mode, transform| {
         let content = LayerContent::Comp(inner.clone());
         let mut l = RenderLayer::new(p("/comps/main/layers/image"), content);

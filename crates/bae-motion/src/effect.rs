@@ -54,9 +54,10 @@ pub fn layer_of_effect(effect: &PrimPath) -> Option<PrimPath> {
 
 /// The definition of `match_name` in `defs`.
 pub(crate) fn find_def(defs: &Registry<EffectDef>, match_name: &str) -> Option<Arc<EffectDef>> {
+    let name = bae_model::effect::registered_name(match_name);
     defs.snapshot()
         .iter()
-        .find(|e| e.item().match_name == match_name)
+        .find(|e| e.item().match_name == name)
         .map(|e| e.item().clone())
 }
 
@@ -585,7 +586,7 @@ impl bae_model::Command for ApplyPreset {
 fn move_paths(tree: &mut bae_model::PrimTree, by: [f64; 2]) {
     let shift = |v: &mut Value| {
         if let Value::Bezier(b) = v {
-            for p in &mut b.vertices {
+            for p in &mut std::sync::Arc::make_mut(b).vertices {
                 *p = [p[0] + by[0], p[1] + by[1]];
             }
         }
@@ -623,8 +624,9 @@ pub fn instance_default(
     match (&param.default, layer_size(stage, layer)) {
         (Some(Value::Vec2(xy)), Some(s)) => Some(Value::Vec2(space.layer_pixels(*xy, s))),
         (Some(Value::Vec3([x, y, z])), Some(s)) if space == PointDefaultSpace::LayerFraction => {
+            // (AE: z of the height.)
             let [x, y] = space.layer_pixels([*x, *y], s);
-            Some(Value::Vec3([x, y, *z]))
+            Some(Value::Vec3([x, y, z * s[1]]))
         }
         _ => param.default.clone(),
     }

@@ -65,12 +65,24 @@ pub struct RenderComp {
     /// decoded into them, effects get [`crate::EffectParams::linear`]); with
     /// Blend Colors Using 1.0 Gamma only layer blending is linear.
     pub working_space: bae_color::WorkingSpace,
+    /// The project uses Mercury Software Only (Project Settings ▸ Video
+    /// Rendering and Effects): effects hand whole numbers from black to white
+    /// on in 8 and 16 bpc, whatever they are ([`crate::effect::Range`]).
+    pub software: bool,
     /// Its layers are placed in the comp around it: a collapsed pre-comp drawn
     /// on its own (`collapse`). `path` is still the pre-comp's.
     pub placed: bool,
     /// The collapsed pre-comp layers whose layers are among `layers` instead of
     /// them, and their comps.
     pub merged: Vec<Dependency>,
+}
+
+/// Whether the project was set to do without GPU acceleration in After
+/// Effects ([`RenderComp::software`]).
+pub fn project_software(stage: &bae_model::Stage) -> bool {
+    let project = PrimPath::new("/project").ok().and_then(|p| stage.prim(&p));
+    let value = project.as_ref().and_then(|v| v.value("ae:gpuAccelType"));
+    matches!(value, Some(Value::String(s) | Value::Enum(s)) if s == "software")
 }
 
 /// The project's colour settings (AE Project Settings ▸ Color: Working Space,
@@ -117,6 +129,7 @@ impl RenderComp {
             lights: Vec::new(),
             motion_blur: None,
             working_space: bae_color::WorkingSpace::unmanaged(),
+            software: false,
             placed: false,
             merged: Vec::new(),
         }
@@ -181,6 +194,7 @@ impl RenderComp {
         self.height.hash(h);
         self.pixel_aspect.to_bits().hash(h);
         self.working_space.hash(h);
+        self.software.hash(h);
         self.layers.len().hash(h);
         let mut scene_used = false;
         let has_scene = self.camera.is_some() || !self.lights.is_empty();
@@ -341,6 +355,12 @@ pub struct RenderLayer {
     pub blend_mode: BlendMode,
     /// Layer sampling quality after any nested quality limit.
     pub quality: bae_anim::LayerQuality,
+    /// How wide its source's pixels are to their height; the comp's without a
+    /// source.
+    pub pixel_aspect: f64,
+    /// How long its source is; its comp for one that has no end (a still, a
+    /// solid, text) or a time remap.
+    pub duration: Time,
     /// Layer > Quality > Sampling > Bicubic (`false`: Bilinear, AE's default).
     pub bicubic: bool,
     /// Advanced 3D Extrusion Depth of a 3D text or shape layer, in layer
@@ -406,6 +426,11 @@ pub struct RenderLayer {
 }
 
 impl RenderLayer {
+    /// Its Quality switch is at Draft (or Wireframe).
+    pub fn draft(&self) -> bool {
+        self.quality != bae_anim::LayerQuality::Best
+    }
+
     pub(crate) fn resolve_photoshop_group(
         &mut self,
         stage: &bae_model::Stage,
@@ -488,7 +513,7 @@ impl RenderLayer {
                 };
                 self.masks.push(RenderMask {
                     path: path.clone(),
-                    shape: shape.clone(),
+                    shape: BezierPath::clone(shape),
                     mode: mask
                         .value("mode")
                         .and_then(Value::as_str)
@@ -544,6 +569,8 @@ impl RenderLayer {
             opacity: 1.0,
             blend_mode: BlendMode::Normal,
             quality: bae_anim::LayerQuality::Best,
+            pixel_aspect: 1.0,
+            duration: Time::ZERO,
             bicubic: false,
             extrusion: 0.0,
             bevel: None,
@@ -574,7 +601,7 @@ impl RenderLayer {
         h.finish()
     }
 
-    fn hash_content(&self, h: &mut impl Hasher, effects: Option<&crate::EffectLibrary>) {
+    pub(crate) fn hash_content(&self, h: &mut impl Hasher, effects: Option<&crate::EffectLibrary>) {
         self.in_point.hash(h);
         self.content.hash_into(h, effects);
         self.masks.len().hash(h);
@@ -592,6 +619,9 @@ impl RenderLayer {
             if let Some(plugin) = effect.and_then(|e| e.def().plugin.as_ref()) {
                 plugin.id.hash(h);
                 plugin.version.hash(h);
+            }
+            if let Some(variant) = effect.map(|e| e.variant()).filter(|v| *v != 0) {
+                variant.hash(h);
             }
         }
         for (effect, mask) in &self.effect_masks {
@@ -617,6 +647,8 @@ impl RenderLayer {
         self.opacity.to_bits().hash(h);
         self.blend_mode.hash(h);
         self.quality.hash(h);
+        self.pixel_aspect.to_bits().hash(h);
+        self.duration.hash(h);
         self.bicubic.hash(h);
         // Collapse Transformations / Continuously Rasterize changes how it draws.
         self.continuous.hash(h);
