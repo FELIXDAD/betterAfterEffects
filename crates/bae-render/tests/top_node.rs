@@ -15,10 +15,13 @@ fn file(name: &str) -> PathBuf {
         .join(name)
 }
 
+/// File, Position, Scale, Orientation.
+type Row = (&'static str, [f64; 3], [f64; 3], [f64; 3]);
+
 /// Where After Effects 26.2.1 puts a new layer of each (read from the layer in
 /// a comp of 1920 × 1080): Position from the middle, Scale, Orientation; the
 /// Anchor Point is 0, 0, 0.
-const AE: [(&str, [f64; 3], [f64; 3], [f64; 3]); 4] = [
+const AE: [Row; 4] = [
     ("alone.glb", [0.0; 3], [100.0; 3], [0.0; 3]),
     (
         "parent_even.glb",
