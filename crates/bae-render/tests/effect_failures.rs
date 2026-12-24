@@ -34,7 +34,7 @@ impl Effect for Flaky {
 
     fn render(
         &self,
-        _ctx: &mut EncodeContext<'_>,
+        ctx: &mut EncodeContext<'_>,
         params: &EffectParams<'_>,
         input: &GpuImage,
         _roi: IRect,
@@ -47,6 +47,9 @@ impl Effect for Flaky {
         }
         if fail && self.def.match_name == "test.no-profile" {
             return Err(RenderError::Other("no such profile".into()));
+        }
+        if fail && self.def.match_name == "test.no-room" {
+            return ctx.allocate(IRect::from_size(1 << 20, 8), 1.0);
         }
         if fail {
             effect_failed("Flaky", "SMART_RENDER failed (515)");
@@ -180,15 +183,26 @@ fn an_effect_without_a_pipeline_leaves_the_layer() {
 /// An effect whose settings it cannot draw is left out, and said: the export goes on.
 #[test]
 fn an_effect_that_cannot_be_drawn_does_not_end_the_export() {
+    left_out("no-profile", "no such profile");
+}
+
+/// So is one that needs a picture larger than there is room for.
+#[test]
+fn an_effect_without_room_does_not_end_the_export() {
+    left_out("no-room", "image of 1048576×8 exceeds");
+}
+
+/// The effect `test.<name>` fails with `message` and leaves the layer as it was.
+fn left_out(name: &str, message: &str) {
     let Some(gpu) = bae_gpu::testing::shared_context() else {
         return;
     };
     let mut r = Renderer::new(gpu.clone());
     let mut effect = flaky(Arc::new(AtomicBool::new(true)));
-    Arc::get_mut(&mut effect).unwrap().def.match_name = "test.no-profile".into();
+    Arc::get_mut(&mut effect).unwrap().def.match_name = format!("test.{name}");
     r.effects_mut().register(effect);
     let mut layer = RenderLayer::new(
-        PrimPath::new("/comps/no-profile/layers/l").unwrap(),
+        PrimPath::new(&format!("/comps/{name}/layers/l")).unwrap(),
         LayerContent::Solid {
             color: [1.0, 0.0, 0.0, 1.0],
             width: 16,
@@ -196,16 +210,17 @@ fn an_effect_that_cannot_be_drawn_does_not_end_the_export() {
         },
     );
     layer.effects = vec![RenderEffect {
-        path: PrimPath::new("/comps/no-profile/layers/l/effects/x").unwrap(),
-        effect: "test.no-profile".into(),
+        path: PrimPath::new(&format!("/comps/{name}/layers/l/effects/x")).unwrap(),
+        effect: format!("test.{name}"),
         enabled: true,
         params: Vec::new(),
     }];
-    let mut comp = RenderComp::new(PrimPath::new("/comps/no-profile").unwrap(), 16, 16);
+    let mut comp = RenderComp::new(PrimPath::new(&format!("/comps/{name}")).unwrap(), 16, 16);
     comp.layers = vec![layer];
     let frame = r.render_frame(&comp, &RenderRequest::default()).unwrap();
     assert_eq!(frame.effect_failures.len(), 1);
-    assert_eq!(frame.effect_failures[0].message, "no such profile");
+    let why = &frame.effect_failures[0].message;
+    assert!(why.starts_with(message), "{why}");
     let raw = bae_gpu::transfer::read_texture(&gpu, &frame.image.texture).unwrap();
     let red = half::f16::from_le_bytes(raw.pixel(8, 8)[..2].try_into().unwrap());
     assert_eq!(red.to_f32(), 1.0);

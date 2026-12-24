@@ -841,6 +841,11 @@ pub(crate) fn execute(
                         crate::effect::effect_failed(&fx.effect.def().name, &why);
                         input
                     }
+                    // Nor is a picture larger than there is room for.
+                    Err(e @ (RenderError::TooLarge { .. } | RenderError::TooMuch { .. })) => {
+                        crate::effect::effect_failed(&fx.effect.def().name, &e.to_string());
+                        input
+                    }
                     Err(e) => return Err(e),
                 };
                 // An input it may overwrite can come back changed: what it
