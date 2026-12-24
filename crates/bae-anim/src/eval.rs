@@ -2216,7 +2216,6 @@ impl CompiledComp {
                 if let Some(mut l) = kept[i].take() {
                     // (Others may have come above it.)
                     l.index = i;
-                    l.pace = layer.pace(None);
                     l.parent = layer.parent;
                     l.track_matte = layer.track_matte;
                     l.track_matte_layer = layer.track_matte_layer;
@@ -2247,7 +2246,8 @@ impl CompiledComp {
                     layer.switches.enabled && active && (!video_solo || layer.switches.solo);
                 let tf = sample_transform(layer, &cx);
                 EvaluatedLayer {
-                    pace: layer.pace(None),
+                    pace: Pace::Unknown,
+                    stays: None,
                     path: layer.path.clone(),
                     name: layer.name.clone(),
                     kind: layer.kind,
@@ -2331,16 +2331,6 @@ impl CompiledComp {
                     &cx,
                     text.as_deref().unwrap_or(""),
                 );
-            }
-        }
-
-        // Their expressions were evaluated by now.
-        let epoch = js.map(|_| self.epoch);
-        if epoch.is_some() {
-            for (l, layer) in out.iter_mut().zip(&self.layers) {
-                if layer.steady.0 == Steady::Settles {
-                    l.pace = layer.pace(epoch);
-                }
             }
         }
 
@@ -2531,14 +2521,26 @@ impl CompiledComp {
             }
         }
 
-        let stays = |l: &CompiledLayer| {
-            let t = &l.timing;
+        // Their expressions were evaluated by now (or an evaluation before, which said so).
+        let epoch = js.map(|_| self.epoch);
+        let mut all_stay = true;
+        for (l, layer) in out.iter_mut().zip(&self.layers) {
+            let (draws, lies) = l.stays.unwrap_or_else(|| {
+                let (draws, lies) = layer.steady;
+                (
+                    draws.holds(epoch, |f| layer.for_each_content(f)),
+                    lies.holds(epoch, |f| layer.for_each_place(f)),
+                )
+            });
+            l.stays = Some((draws, lies));
+            l.pace = layer.pace(draws);
+            let t = &layer.timing;
             let always = t.in_point.min(t.out_point) <= Time::ZERO
                 && t.in_point.max(t.out_point) >= self.duration;
-            always && l.steady.1.holds(epoch, |f| l.for_each_place(f))
-        };
+            all_stay = all_stay && always && lies;
+        }
         EvaluatedComp {
-            pace: match self.layers.iter().all(|l| stays(l)) {
+            pace: match all_stay {
                 true => Pace::Still,
                 false => Pace::Unknown,
             },
@@ -4147,9 +4149,9 @@ impl CompiledLayer {
                 .any(CompiledPrim::has_selector_expressions)
     }
 
-    /// [`Pace`] of what it draws itself, now that it was evaluated (the comp it shows is not
-    /// yet; `epoch`: [`Steady::holds`]).
-    fn pace(&self, epoch: Option<u64>) -> Pace {
+    /// [`Pace`] of what it draws itself, but for the comp it shows. `stays`: its properties
+    /// are the same at every time.
+    fn pace(&self, stays: bool) -> Pace {
         if let CompiledSource::Asset(_, info) = &self.source
             && info.duration.is_some()
         {
@@ -4158,7 +4160,7 @@ impl CompiledLayer {
                 false => Pace::Unknown,
             };
         }
-        match self.steady.0.holds(epoch, |f| self.for_each_content(f)) {
+        match stays {
             true => Pace::Still,
             false => Pace::Unknown,
         }

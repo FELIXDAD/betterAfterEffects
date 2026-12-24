@@ -94,6 +94,11 @@ pub struct EvaluatedLayer {
     /// strongly it shows.
     #[serde(skip)]
     pub pace: Pace,
+    /// Whether what it draws itself, and whether where it is and how strongly it shows, is
+    /// the same at every time. Goes with the layer where a later evaluation takes it as it is:
+    /// its expressions are not evaluated again then, and could not tell.
+    #[serde(skip)]
+    pub(crate) stays: Option<(bool, bool)>,
     pub path: PrimPath,
     /// Display name (`name` attribute, falling back to the prim name).
     pub name: Arc<str>,
