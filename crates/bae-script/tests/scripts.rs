@@ -1567,6 +1567,53 @@ fn selected_groups_are_selected_properties() {
     assert_eq!(out, norm(json!([1, "Group 2", 1, false, true, 0, false])));
 }
 
+/// AE 26.2.1: an effect, a mask, a property or a keyframe selected by a script selects its layer
+/// as well, and a value of an effect the effect; a layer that is deselected takes them along. (So
+/// `effect.selected = true` and then Copy copies the effect.)
+#[test]
+fn what_is_selected_in_a_layer_selects_the_layer() {
+    let out = Fx::new().ok(
+        r#"
+        var c = app.project.items.addComp("C", 200, 200, 1, 2, 25);
+        var l = c.layers.addSolid([1, 0, 0], "S", 50, 50, 1), other = c.layers.addSolid([1, 0, 0], "T", 50, 50, 1);
+        var fx = l.property("ADBE Effect Parade").addProperty("ADBE Fill"), mask = l.property("ADBE Mask Parade").addProperty("ADBE Mask Atom");
+        var p = l.property("ADBE Transform Group").property("ADBE Position"); p.setValueAtTime(0, [1, 1]); p.setValueAtTime(1, [9, 9]);
+        function none() { for (var i = 1; i <= c.numLayers; i++) c.layer(i).selected = false; }
+        var r = [];
+        function look() {
+            var o = [], s = c.selectedLayers, i;
+            for (i = 0; i < s.length; i++) o.push(s[i].name);
+            s = c.selectedProperties;
+            for (i = 0; i < s.length; i++) o.push(s[i].matchName);
+            r.push(o.join(" "));
+        }
+        none(); fx.selected = true; look();
+        none(); look();
+        mask.selected = true; look();
+        none(); p.selected = true; look();
+        none(); fx.property(3).selected = true; look();
+        none(); other.selected = true; fx.selected = true; look();
+        l.selected = false; look();
+        none(); p.setSelectedAtKey(1, true); r.push(l.selected + " " + p.keySelected(1)); none(); r.push(l.selected + " " + p.keySelected(1));
+        r
+    "#,
+    );
+    assert_eq!(
+        out,
+        json!([
+            "S ADBE Fill",
+            "",
+            "S ADBE Mask Atom",
+            "S ADBE Position",
+            "S ADBE Fill ADBE Fill-0002",
+            "T S ADBE Fill",
+            "T",
+            "true true",
+            "false false"
+        ])
+    );
+}
+
 /// Scripts select the layer they add, and only it (AE 26.2.1, each with A and
 /// B selected first): `addSolid`, `addNull`, `addText`, `addBoxText`,
 /// `addShape`, `addCamera`, `addLight`, `add` of a comp or a footage item, and

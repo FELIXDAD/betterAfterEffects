@@ -361,11 +361,17 @@ jobs:
   window:
     # The packages are what people get: the keys are pressed in the very program
     # (tools/windows/README.md). A hosted machine has a desktop and a pointer of its own.
-    name: window / Windows x64
+    name: window / ${{ matrix.name }}
     needs: full
     if: ${{ !cancelled() && (inputs.packages_only || github.ref_type == 'tag') }}
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows x64, test: paste_keys }
+          - { name: 'Windows x64, keys', test: press_keys }
     steps:
       - uses: actions/checkout@v4
 
@@ -380,14 +386,14 @@ jobs:
           $zip = (Get-ChildItem package -Recurse -Filter 'BAE-*-x86_64-windows.zip')[0].FullName
           Expand-Archive -LiteralPath $zip -DestinationPath program
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
-          pip install pillow --quiet
-          python tools/windows/run_all.py program/bae.exe out
+          pip install pillow comtypes --quiet
+          python tools/windows/run_all.py program/bae.exe out ${{ matrix.test }}
           exit $LASTEXITCODE
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: window-tests
+          name: window-tests-${{ matrix.test }}
           path: |
             out/**/*.png
             out/**/*.txt

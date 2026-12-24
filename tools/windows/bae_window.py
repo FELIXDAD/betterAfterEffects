@@ -320,8 +320,8 @@ def open_project(bae, project):
     """`project` in BAE and its first comp in the viewer. False: no window to choose a file came, and
     a new project is there instead. Ends the test where that does not work either."""
     project = os.path.abspath(project)
-    # As a person opens a project: from the welcome page, in the system's window. (The keys do
-    # nothing on that page.)
+    # As a person opens a project: from the welcome page, in the system's window. (Ctrl+O there
+    # is press_keys.py's.)
     opened = False
     for ask in (lambda: click(*bae.at(HOME_OPEN_PROJECT)), lambda: press(CTRL, ord("O"))):
         ask()
