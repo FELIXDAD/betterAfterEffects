@@ -124,7 +124,15 @@ const ATTRS: &[&str] = &[
     "model:anchor",
     "model:clips",
     "model:pictures",
+    "model:position",
+    "model:scale",
+    "model:orientation",
+    TOP_IN_LAYER,
 ];
+
+/// Whether the layers of a 3D model have the transform of its file's only top
+/// node (AE), which the model then goes without.
+const TOP_IN_LAYER: &str = "model:top_in_layer";
 
 /// What a reload keeps of what the user set. (A folder of pictures given with
 /// the reload is the user's newest.)
@@ -578,6 +586,24 @@ impl Command for ReplaceFile {
         let mut attrs = p.file.attrs;
         // An item's label belongs to the project. Imported labels only initialize new items.
         attrs.remove("label");
+        // Its layers stay as they were made: with the transform of the file's
+        // top node or without.
+        if kind == "model" && view.value(TOP_IN_LAYER).is_none() {
+            for new in [
+                TOP_IN_LAYER,
+                "model:position",
+                "model:scale",
+                "model:orientation",
+            ] {
+                attrs.remove(new);
+            }
+            match view.value("model:anchor").cloned() {
+                Some(anchor) if p.keep_interpretation => {
+                    attrs.insert("model:anchor".into(), anchor);
+                }
+                _ => {}
+            }
+        }
         let original_rate = attrs.get("frame_rate").cloned();
         let mut stored_file_rate = None;
         if p.keep_interpretation {

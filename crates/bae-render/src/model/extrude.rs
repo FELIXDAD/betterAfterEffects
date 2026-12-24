@@ -49,6 +49,8 @@ pub fn extrude(outlines: &Outlines, depth: f64, bevel: Option<Bevel>) -> Option<
         motion: None,
         film: None,
         left_out: Default::default(),
+        top: None,
+        placement: None,
     })
 }
 

@@ -440,6 +440,23 @@ impl Command for CreateLayer {
                         set(tx, &path, "transform:anchor_point", Value::Vec3(a))?;
                         position = [pos[0] + a[0], pos[1] + a[1], a[2]];
                     }
+                    // The file's only top node is the layer's own transform.
+                    let node = |tx: &Transaction<'_>, name: &str| {
+                        let item = tx.stage().prim(src)?;
+                        match query::static_value(&item, name) {
+                            Some(Value::Vec3(v)) => Some(v),
+                            _ => None,
+                        }
+                    };
+                    if let Some(p) = node(tx, "model:position") {
+                        position = [pos[0] + p[0], pos[1] + p[1], p[2]];
+                    }
+                    if let Some(s) = node(tx, "model:scale") {
+                        set(tx, &path, "transform:scale", Value::Vec3(s))?;
+                    }
+                    if let Some(o) = node(tx, "model:orientation") {
+                        set(tx, &path, "transform:orientation", Value::Vec3(o))?;
+                    }
                     // The samples of an Alembic file play at once: it has
                     // nothing else to show. (Animations of other models are
                     // chosen, as in AE.)
@@ -447,10 +464,14 @@ impl Command for CreateLayer {
                         let file = bae_model::AssetFile::from_prim(&v)?;
                         let alembic = file.file_name().to_ascii_lowercase().ends_with(".abc");
                         let mut clips = bae_model::asset::model_clips(&v);
-                        (alembic && !clips.is_empty()).then(|| clips.swap_remove(0).0)
+                        (alembic && !clips.is_empty()).then(|| clips.swap_remove(0))
                     });
-                    if let Some(name) = samples {
+                    if let Some((name, seconds)) = samples {
                         set(tx, &path, "model:clip", Value::String(name))?;
+                        let end = start + Time::from_seconds(seconds);
+                        if end > start {
+                            set(tx, &path, "out_point", Value::Time(end))?;
+                        }
                     }
                 }
                 if let Some(d) = duration {

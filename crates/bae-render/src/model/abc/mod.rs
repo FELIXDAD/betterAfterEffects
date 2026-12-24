@@ -965,7 +965,7 @@ impl Film {
         if self.changes {
             let (parts, ..) = self.cut(time, false)?;
             let mut model = Model::still(parts, self.materials.clone(), LeftOut::default());
-            model.normalize();
+            model.normalize(glam::Mat4::IDENTITY);
             return Ok(Showing::Model(Arc::new(model)));
         }
         Ok(Showing::Frame(Arc::new(self.frame(time)?)))

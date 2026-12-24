@@ -436,6 +436,8 @@ enum Pick {
     Any,
     /// Else, for a movie, a new one for this playhead.
     Open,
+    /// Else a new one if there is room for it: its frame shows soon.
+    Ahead,
 }
 
 struct Slot {
@@ -1163,15 +1165,28 @@ impl DecodeQueue {
     }
 }
 
+/// Footage that shows soon ([`MediaLibrary::prepare_pictures`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Soon {
+    pub path: PathBuf,
+    pub options: OpenOptions,
+    /// How it is asked for then (whatever frame it says).
+    pub request: FrameRequest,
+    /// The time in it that shows first, where that is known.
+    pub first: Option<Time>,
+}
+
 /// Pictures to have ready before their frame is drawn
 /// ([`MediaLibrary::prepare_pictures`]).
 #[derive(Default)]
 struct Ahead {
     /// What shows at a later time each, the nearest first.
-    sets: VecDeque<Vec<(PathBuf, OpenOptions, FrameRequest)>>,
+    sets: VecDeque<Vec<Soon>>,
     /// The still pictures of the set before, with their bytes.
     before: Vec<(FrameKey, u64)>,
     running: bool,
+    /// Nobody plays meanwhile: an export waits for them.
+    export: bool,
     /// Playback went elsewhere so many times ([`MediaLibrary::forget_ahead`]).
     turns: u64,
 }
@@ -1582,6 +1597,8 @@ impl MediaLibrary {
             let found = match (continuing, oldest) {
                 (Some((_, s)), _) => Found::Use(take(s)),
                 _ if pick == Pick::Continuing => Found::Nothing,
+                // Not one that shows something else until then.
+                (None, Some(_)) if pick == Pick::Ahead => Found::Nothing,
                 // A forward jump on a single idle MF playhead can seek on
                 // its warm decoder. Keep distinct readers for concurrent
                 // work and for a second playhead returning to earlier time.
@@ -1625,7 +1642,7 @@ impl MediaLibrary {
             Found::Nothing => return Ok(None),
             Found::Open(shared) => shared,
         };
-        if !self.admit(file, shared.is_none()) {
+        if !self.admit(file, shared.is_none() && pick != Pick::Ahead) {
             return Ok(shared.as_ref().map(take));
         }
         let decoder = match file.unopened.lock().take() {
@@ -1852,18 +1869,35 @@ impl MediaLibrary {
     }
 
     /// `pictures` show within a second of playback: opens their files and decodes the
-    /// still ones, in the background, so that the frame a shot of many begins with does
-    /// not wait for them. Those of the last two calls stay until they are shown.
-    pub fn prepare_pictures(
-        self: &Arc<Self>,
-        gpu: &Arc<MediaGpu>,
-        pictures: Vec<(PathBuf, OpenOptions, FrameRequest)>,
-    ) {
+    /// still ones, and the first frames of movies that begin then, in the background, so
+    /// that the frame a shot of many begins with does not wait for them. Those of the last
+    /// two calls stay until they are shown.
+    pub fn prepare_pictures(self: &Arc<Self>, gpu: &Arc<MediaGpu>, pictures: Vec<Soon>) {
         let mut ahead = self.ahead.lock();
         ahead.sets.push_back(pictures);
         if ahead.sets.len() > 2 {
             ahead.sets.pop_front();
         }
+        ahead.export = false;
+        self.start_ahead(ahead, gpu);
+    }
+
+    /// [`Self::prepare_pictures`] for an export: `pictures` are all that the coming frames
+    /// show, the nearest first.
+    pub fn prepare_export(self: &Arc<Self>, gpu: &Arc<MediaGpu>, pictures: Vec<Soon>) {
+        let mut ahead = self.ahead.lock();
+        ahead.sets.clear();
+        ahead.before.clear();
+        ahead.sets.push_back(pictures);
+        ahead.export = true;
+        self.start_ahead(ahead, gpu);
+    }
+
+    fn start_ahead(
+        self: &Arc<Self>,
+        mut ahead: parking_lot::MutexGuard<'_, Ahead>,
+        gpu: &Arc<MediaGpu>,
+    ) {
         if ahead.running {
             return;
         }
@@ -1872,16 +1906,16 @@ impl MediaLibrary {
             .name("bae-pictures-ahead".into())
             .spawn(move || {
                 while let Some(library) = library.upgrade() {
-                    let (set, turns) = {
+                    let (set, export, turns) = {
                         let mut ahead = library.ahead.lock();
                         let set = ahead.sets.pop_front();
                         ahead.running = set.is_some();
-                        (set, ahead.turns)
+                        (set, ahead.export, ahead.turns)
                     };
                     let Some(set) = set else {
                         return;
                     };
-                    library.have_ready(&gpu, set, turns);
+                    library.have_ready(&gpu, set, export, turns);
                 }
             });
         ahead.running = spawned.is_ok();
@@ -1898,27 +1932,70 @@ impl MediaLibrary {
         }
     }
 
-    fn have_ready(
-        &self,
-        gpu: &MediaGpu,
-        set: Vec<(PathBuf, OpenOptions, FrameRequest)>,
-        turns: u64,
-    ) {
+    fn have_ready(&self, gpu: &Arc<MediaGpu>, set: Vec<Soon>, export: bool, turns: u64) {
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        // The frames that play meanwhile need the processor, too.
+        let cores = std::thread::available_parallelism().map_or(1, usize::from);
+        let threads = match export {
+            true => (cores / 2).clamp(1, 8),
+            false => (cores / 4).clamp(1, 4),
+        };
+        let at_once = |work: &(dyn Fn() + Sync)| {
+            std::thread::scope(|s| {
+                for _ in 1..threads {
+                    s.spawn(work);
+                }
+                work();
+            });
+        };
         // (An error comes again with the frame itself.)
-        let pictures: Vec<_> = (set.into_iter())
-            .filter_map(|(path, options, request)| {
-                let file = self.file(&path, &options).ok()?;
+        let opened = Mutex::new(vec![None; set.len()]);
+        at_once(&|| {
+            loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some(soon) = set.get(i) else {
+                    return;
+                };
+                if self.ahead.lock().turns != turns {
+                    return;
+                }
+                let file = self.file(&soon.path, &soon.options).ok();
+                opened.lock()[i] = file;
+            }
+        });
+        let pictures: Vec<_> = (set.into_iter().zip(opened.into_inner()))
+            .filter_map(|(soon, file)| {
+                let file = file?;
+                let (index, request) = match file.info.kind {
+                    MediaKind::Still => (0, soon.request),
+                    MediaKind::Movie => {
+                        let index = clamp_index(&file.info, frame_at(&file.info, soon.first?));
+                        let compact = false;
+                        (
+                            index,
+                            FrameRequest {
+                                compact,
+                                ..soon.request
+                            },
+                        )
+                    }
+                    MediaKind::ImageSequence | MediaKind::Audio => return None,
+                };
                 let still = file.info.kind == MediaKind::Still;
+                let downscale = if still { 1 } else { request.downscale };
                 let request = FrameRequest {
-                    index: 0,
+                    index,
+                    downscale,
                     ..request
                 };
                 let key = FrameKey::new(file.id, &request);
-                still.then_some((path, options, request, file, key))
+                Some((soon, request, file, key))
             })
             .collect();
+        let still = |file: &OpenFile| file.info.kind == MediaKind::Still;
         let sizes: Vec<_> = (pictures.iter())
-            .map(|(.., request, file, key)| (*key, file.frame_bytes(request)))
+            .filter(|(.., file, _)| still(file))
+            .map(|(_, request, file, key)| (*key, file.frame_bytes(request)))
             .collect();
         let room = crate::memory::room_for_pictures(self.cache.stats().bytes, gpu.uploads().0);
         let others = {
@@ -1929,9 +2006,9 @@ impl MediaLibrary {
             let before = std::mem::replace(&mut ahead.before, sizes.clone());
             (self.cache).needs_ahead(before.into_iter().chain(sizes), room)
         };
-        let next = std::sync::atomic::AtomicUsize::new(0);
-        let decode = || {
-            while let Some((path, options, request, file, key)) =
+        next.store(0, Ordering::Relaxed);
+        at_once(&|| {
+            while let Some((soon, request, file, key)) =
                 pictures.get(next.fetch_add(1, Ordering::Relaxed))
             {
                 if self.ahead.lock().turns != turns {
@@ -1940,18 +2017,24 @@ impl MediaLibrary {
                 if others.contains(key) || self.cache.contains(key) {
                     continue;
                 }
-                if let Ok(Some((session, _))) = self.session(file, path, options, 0, Pick::Any) {
-                    let _ = decode(&session, &self.cache, *key, request, gpu);
+                // One that shows already reads on by itself.
+                let pick = match still(file) {
+                    true => Pick::Any,
+                    false if file.sessions.lock().is_empty() => Pick::Ahead,
+                    false => continue,
+                };
+                let session = self.session(file, &soon.path, &soon.options, request.index, pick);
+                let Ok(Some((session, _))) = session else {
+                    continue;
+                };
+                if pick == Pick::Ahead {
+                    file.observe(*request);
+                }
+                let decoded = decode(&session, &self.cache, *key, request, gpu).is_ok();
+                if decoded && pick == Pick::Ahead {
+                    self.read_on(session, file.clone(), *request, gpu);
                 }
             }
-        };
-        // The frames that play meanwhile need the processor, too.
-        let cores = std::thread::available_parallelism().map_or(1, usize::from);
-        std::thread::scope(|s| {
-            for _ in 1..(cores / 4).clamp(1, 4) {
-                s.spawn(decode);
-            }
-            decode();
         });
     }
 

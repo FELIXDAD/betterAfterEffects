@@ -434,16 +434,6 @@ pub(crate) fn layer_tree(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
     {
         out.push(prop(stage, layer, "time_remap", three_d));
     }
-    // A 3D model with animations: which one plays (AE: before Masks).
-    if crate::model_layers::clips(stage, layer).is_some() {
-        out.push(Node::Group {
-            id: format!("{layer}#animation_options"),
-            label: tr("Animation Options").to_owned(),
-            children: ["model:clip", "model:after_end"]
-                .map(|a| prop(stage, layer, a, three_d))
-                .into(),
-        });
-    }
     if let Ok(masks) = layer.child("masks") {
         let children: Vec<Node> = stage
             .children(&masks)
@@ -618,6 +608,16 @@ pub(crate) fn layer_tree(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
                 .into_iter()
                 .map(|a| prop(stage, layer, a, three_d))
                 .collect(),
+        });
+    }
+    // A 3D model with animations: which one plays (AE: the last group).
+    if crate::model_layers::clips(stage, layer).is_some() {
+        out.push(Node::Group {
+            id: format!("{layer}#animation_options"),
+            label: tr("Animation Options").to_owned(),
+            children: ["model:clip", "model:after_end"]
+                .map(|a| prop(stage, layer, a, three_d))
+                .into(),
         });
     }
     out

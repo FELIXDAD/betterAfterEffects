@@ -268,6 +268,11 @@ pub(crate) fn mark_vector_footage(t: &mut PrimTree) {
         }
         _ => return,
     };
+    if kind == "model" {
+        // AE's layers have the transform of the file's only top node.
+        let top = AttrSpec::with_value(Value::Bool(true));
+        t.spec.attrs.insert("model:top_in_layer".into(), top);
+    }
     let kind = AttrSpec::with_value(Value::Enum(kind.into()));
     t.spec.attrs.insert("kind".into(), kind);
 }

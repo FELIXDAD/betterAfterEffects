@@ -212,6 +212,8 @@ pub fn mesh(m: &MeshState) -> Option<Model> {
         motion: None,
         film: None,
         left_out: Default::default(),
+        top: None,
+        placement: None,
     })
 }
 

@@ -85,6 +85,11 @@ pub fn export_mapped(
             {
                 ex.source_styles.insert(path.clone(), styles.clone());
             }
+            let clips = static_value(t, bae_model::asset::MODEL_CLIPS);
+            if let Some(clips) = clips.and_then(Value::as_str) {
+                let clips = bae_model::asset::parse_model_clips(clips);
+                ex.model_clips.insert(path.clone(), clips);
+            }
             index(&t.children, &path, ex);
         }
     }
@@ -215,6 +220,8 @@ struct Exporter {
     /// show unless they have their own (a PSD layer's,
     /// `bae_model::layer_styles::source_styles`).
     source_styles: HashMap<String, PrimTree>,
+    /// 3D models (BAE path) → the animations in their files.
+    model_clips: HashMap<String, Vec<(String, f64)>>,
 }
 
 /// What a prim's times are relative to.
@@ -225,6 +232,9 @@ struct Ctx {
     /// The layer the prim belongs to: start time and stretch (key times are
     /// layer time in BAE).
     layer: Option<(Time, f64)>,
+    /// The number of the animation the layer plays, of a 3D model (1 is the
+    /// first).
+    model_animation: Option<i64>,
 }
 
 impl Ctx {
@@ -307,9 +317,19 @@ fn kept_out_of_ae(prim_type: &str, attr: &str) -> bool {
             // whether to show its styles, and a type layer's text.
             | ("Asset", "psd:ignore_styles" | "psd:text" | "psd:text_origin")
             // Where the middle of a 3D model is: a layer of it has it as its
-            // Anchor Point. Its animations, which AE finds in the file, and
-            // where BAE looks for its pictures.
-            | ("Asset", "model:anchor" | "model:clips" | "model:pictures")
+            // Anchor Point. Where its only top node is: the layers have it. Its
+            // animations, which AE finds in the file, and where BAE looks for
+            // its pictures.
+            | (
+                "Asset",
+                "model:anchor"
+                    | "model:position"
+                    | "model:scale"
+                    | "model:orientation"
+                    | "model:top_in_layer"
+                    | "model:clips"
+                    | "model:pictures"
+            )
             // The plug-in providing an effect: AE finds it by the effect's
             // matchName. And which controls it shows, which AE asks it.
             | (
@@ -737,6 +757,13 @@ impl Exporter {
                 .and_then(Value::as_f64)
                 .unwrap_or(100.0);
             ctx.layer = Some((start, stretch));
+            let source = static_value(tree, "source").and_then(Value::as_prim_ref);
+            let clips = source.and_then(|s| self.model_clips.get(s.as_str()));
+            let chosen = static_value(tree, "model:clip").and_then(Value::as_str);
+            ctx.model_animation = clips
+                .zip(chosen)
+                .and_then(|(clips, chosen)| bae_model::asset::model_clip(clips, chosen))
+                .map(|i| i as i64 + 1);
             self.stats[1] += 1;
         } else if prim_type == "Comp" {
             self.stats[0] += 1;
@@ -1013,6 +1040,23 @@ impl Exporter {
         }
         if kept_out_of_ae(prim_type, name) {
             return None;
+        }
+        // The animation a 3D model plays: AE has its number.
+        if prim_type == "Layer" && name == "model:clip" {
+            let chosen = spec.value.as_ref().and_then(Value::as_str).unwrap_or("");
+            if chosen.is_empty() {
+                return None;
+            }
+            if let Some(number) = ctx.model_animation {
+                let number = AttrSpec::with_value(Value::Int(number));
+                return Some((crate::aep::MODEL_ANIMATION.to_owned(), number));
+            }
+        }
+        if prim_type == "Layer" && name == "model:after_end" {
+            // Nothing to say of the last frame that stays: AE's layer ends.
+            if spec.value.as_ref().and_then(Value::as_str) != Some("loop") {
+                return None;
+            }
         }
         // The mask an effect keeps to (its Compositing Options).
         if prim_type == "Effect" && name == bae_model::effect::MASK_ATTR {

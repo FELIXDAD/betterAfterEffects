@@ -2,7 +2,7 @@
 //! error. The files are made by `models/make_models.py`.
 
 use bae_model::PrimPath;
-use bae_render::model::{self, Model};
+use bae_render::model::{self, Model, ModelFile, TopNode};
 use bae_render::{
     LayerContent, ModelRef, OutputAlpha, Playing, RenderComp, RenderLayer, RenderRequest, Renderer,
 };
@@ -15,8 +15,16 @@ fn file(name: &str) -> PathBuf {
         .join(name)
 }
 
+/// The model as new layers have it: without its only top node.
+fn in_layer(name: &str) -> ModelFile {
+    ModelFile {
+        top: TopNode::InLayer,
+        ..file(name).as_path().into()
+    }
+}
+
 fn read(name: &str) -> Model {
-    model::load(&file(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
+    model::load_file(&in_layer(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
 fn near(a: f32, b: f32) -> bool {
@@ -160,7 +168,11 @@ fn a_quick_look_tells_the_same() {
             .collect();
         assert_eq!(told, clips, "{name}");
         assert_eq!(quick.left_out, whole.left_out, "{name}");
-        let middle = whole.centre.map(|v| f64::from(v) * model::UNIT_PIXELS);
+        assert_eq!(quick.placement, whole.placement, "{name}");
+        let middle = match whole.placement {
+            Some(_) => [0.0; 3],
+            None => whole.centre.map(|v| f64::from(v) * model::UNIT_PIXELS),
+        };
         for (a, b) in quick.anchor.unwrap().iter().zip(middle) {
             assert!((a - b).abs() < 1e-3, "{name}: {a} {b}");
         }
@@ -277,17 +289,21 @@ fn scene(name: &str) -> RenderComp {
         path("/comps/main/layers/model"),
         LayerContent::Model(ModelRef {
             asset: path("/assets/model"),
-            file: Some(file(name).as_path().into()),
+            file: Some(in_layer(name)),
             playing: None,
         }),
     );
+    // Its Anchor Point and Position, as AE has them for a new layer; the
+    // scale and the turn are set.
+    let found = model::probe(&file(name), None).unwrap();
+    let anchor = DVec3::from_array(found.anchor.unwrap());
+    let place = found.placement.map_or(anchor, |p| p.position.into());
     layer.matrix_3d = Some(
-        DMat4::from_translation(DVec3::new(320.0, 240.0, 0.0))
+        DMat4::from_translation(DVec3::new(320.0, 240.0, 0.0) + place)
             * DMat4::from_rotation_x(20f64.to_radians())
             * DMat4::from_rotation_y(330f64.to_radians())
             * DMat4::from_scale(DVec3::splat(percent / 100.0))
-            // Its Anchor Point: the middle of the model's box.
-            * DMat4::from_translation(-DVec3::from_array(model::anchor_of(&file(name)).unwrap())),
+            * DMat4::from_translation(-anchor),
     );
     comp.layers.push(layer);
     comp

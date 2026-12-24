@@ -78,11 +78,15 @@ pub(crate) fn clips(stage: &Stage, layer: &PrimPath) -> Option<Vec<String>> {
     (!names.is_empty()).then_some(names)
 }
 
-/// The animation `layer` plays.
-fn playing(stage: &Stage, layer: &PrimPath) -> Option<String> {
+/// The name of the animation `layer` plays.
+pub(crate) fn playing(stage: &Stage, layer: &PrimPath) -> Option<String> {
     let view = stage.prim(layer)?;
     let clip = view.value(CLIP).and_then(Value::as_str)?;
-    (!clip.is_empty()).then(|| clip.to_owned())
+    let source = view.value("source")?.as_prim_ref()?;
+    let clips = asset::model_clips(&stage.prim(source)?);
+    // (AE has the number of it.)
+    let name = asset::model_clip(&clips, clip).map(|i| clips[i].0.clone());
+    name.or_else(|| (!clip.is_empty()).then(|| clip.to_owned()))
 }
 
 /// What of a 3D model file is not in the project, in a sentence.

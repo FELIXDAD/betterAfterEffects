@@ -179,6 +179,8 @@ pub(super) fn load(path: &Path, pictures: Option<&Path>) -> Result<Model, String
         motion: None,
         film: None,
         left_out,
+        top: None,
+        placement: None,
     })
 }
 

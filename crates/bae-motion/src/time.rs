@@ -87,6 +87,46 @@ impl Command for SetTimeRemap {
 
 // ---------------------------------------------------------------------------
 
+pub struct SetModelClip;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct SetModelClipParams {
+    /// Layers of 3D models with animations.
+    pub layers: Vec<PrimPath>,
+    /// The animation's name in the file (`model:clips` of the item), or empty
+    /// for none.
+    pub clip: String,
+}
+
+impl Command for SetModelClip {
+    type Params = SetModelClipParams;
+    type Output = ();
+    const ID: &'static str = "layer.set_model_clip";
+    const TITLE: &'static str = "Choose Model Animation";
+    const DESCRIPTION: &'static str = "Choose which animation of its file a 3D model layer plays (AE: Animation Options > Name). As in AE the layer then ends where the animation does; made longer, it holds the last frame or starts over (model:after_end).";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        ensure_unlocked(tx.stage(), &p.layers)?;
+        for l in &p.layers {
+            set(tx, l, "model:clip", Value::String(p.clip.clone()))?;
+            if p.clip.is_empty() || query::is_remapped(tx.stage(), l) {
+                continue;
+            }
+            let Some(length) = query::remap_duration(tx.stage(), l) else {
+                continue;
+            };
+            let t = query::layer_timing(tx.stage(), l);
+            let (a, b) = (t.comp_time(Time::ZERO), t.comp_time(length));
+            if a.max(b) > t.in_point {
+                set(tx, l, "out_point", Value::Time(a.max(b)))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------
+
 /// The point a time stretch keeps in place (AE Time Stretch > Hold in Place).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

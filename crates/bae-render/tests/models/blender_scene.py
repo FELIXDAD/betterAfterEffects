@@ -111,7 +111,7 @@ for o in (cam, lamp):
     scene.collection.objects.link(o)
 
 scene.frame_set(1)
-bpy.ops.export_scene.gltf(filepath=os.path.join(out, "blender.glb"), export_format="GLB", export_animation_mode="SCENE", export_cameras=True, export_lights=True)
+bpy.ops.export_scene.gltf(filepath=os.path.join(out, "blender.glb"), export_format="GLB", export_animation_mode="SCENE", export_anim_scene_split_object=False, export_anim_slide_to_zero=True, export_cameras=True, export_lights=True)
 bpy.ops.export_scene.fbx(filepath=os.path.join(out, "blender.fbx"), path_mode="COPY", embed_textures=True, bake_anim_use_all_actions=False, bake_anim_use_nla_strips=False)
 bpy.ops.wm.alembic_export(filepath=os.path.join(out, "blender.abc"), start=1, end=25, as_background_job=False, uvs=True, normals=True, face_sets=True, vcolors=True)
 # The number of vertices changes from frame to frame.

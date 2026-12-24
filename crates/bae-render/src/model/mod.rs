@@ -49,6 +49,12 @@ pub struct Model {
     /// Its vertices are read from the file for every frame (Alembic).
     pub film: Option<Arc<abc::Film>>,
     pub left_out: LeftOut,
+    /// Where the file's top node stands, if it has only one (without the
+    /// file's unit in its scale).
+    pub(crate) top: Option<glam::Mat4>,
+    /// The same as layer properties, once it is out of the model
+    /// ([`TopNode::InLayer`]).
+    pub placement: Option<Placement>,
 }
 
 /// What a file has that is not in its picture.
@@ -62,6 +68,66 @@ pub struct LeftOut {
     pub points: usize,
     /// The names of pictures that were not found or could not be read.
     pub pictures: Vec<String>,
+}
+
+/// Who has the transform of a file's only top node (its position, rotation
+/// and scale). AE gives it to the layer of the model and leaves it out of the
+/// model (measured in AE 26.2.1); BAE up to 0.2.3 had it in the model.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TopNode {
+    #[default]
+    InModel,
+    InLayer,
+}
+
+impl TopNode {
+    /// As the layers of the item `asset` were made.
+    pub fn of(asset: &bae_model::PrimView<'_>) -> Self {
+        match asset.value("model:top_in_layer").and_then(|v| v.as_bool()) {
+            Some(true) => Self::InLayer,
+            _ => Self::InModel,
+        }
+    }
+}
+
+/// Where AE puts a new layer of a model: the file's only top node, as layer
+/// properties.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placement {
+    /// From the middle of the comp, in pixels.
+    pub position: [f64; 3],
+    /// Percent.
+    pub scale: [f64; 3],
+    /// Degrees, 0–360.
+    pub orientation: [f64; 3],
+}
+
+impl Placement {
+    /// Of a top node that stands at `top`; `None` where nothing is left of
+    /// the model (a scale of 0).
+    fn of(top: glam::Mat4) -> Option<Self> {
+        let top = top.as_dmat4();
+        if !top.is_finite() || top.determinant().abs() < 1e-18 {
+            return None;
+        }
+        // The layer's axes: y down, z away.
+        let turn = glam::DMat4::from_scale(glam::DVec3::new(1.0, -1.0, -1.0));
+        let (scale, rotation, at) = (turn * top * turn).to_scale_rotation_translation();
+        let (x, y, z) = rotation.to_euler(glam::EulerRot::XYZ);
+        Some(Self {
+            position: (at * UNIT_PIXELS + 0.0).to_array(),
+            scale: (scale * 100.0).to_array(),
+            orientation: [x, y, z].map(|a| {
+                let a = a.to_degrees().rem_euclid(360.0);
+                // Not 359.99999 for nothing.
+                if (360.0 - a).abs() < 1e-4 || a < 1e-4 {
+                    0.0
+                } else {
+                    a
+                }
+            }),
+        })
+    }
 }
 
 /// A glTF camera node.
@@ -189,6 +255,8 @@ impl Model {
             motion: None,
             film: None,
             left_out,
+            top: None,
+            placement: None,
         }
     }
 }
@@ -292,6 +360,28 @@ impl Part {
             && let Some(map) = materials[self.material].normal_texture
         {
             self.tangents = gltf::tangents(self, map);
+        }
+    }
+
+    /// Moves it by `matrix`.
+    fn placed(&mut self, matrix: &glam::Mat4) {
+        let turn = motion::turn(matrix);
+        let mirrored = matrix.determinant() < 0.0;
+        for p in &mut self.positions {
+            *p = matrix.transform_point3((*p).into()).to_array();
+        }
+        for n in &mut self.normals {
+            *n = (turn * glam::Vec3::from(*n)).normalize_or_zero().to_array();
+        }
+        for t in &mut self.tangents {
+            let along = glam::Vec3::new(t[0], t[1], t[2]);
+            let along = matrix.transform_vector3(along).normalize_or_zero();
+            *t = along.extend(if mirrored { -t[3] } else { t[3] }).to_array();
+        }
+        if mirrored {
+            for t in self.indices.as_chunks_mut::<3>().0 {
+                t.swap(1, 2);
+            }
         }
     }
 
@@ -425,10 +515,7 @@ impl Texture {
     }
 }
 
-/// The Anchor Point AE gives a new layer of the model at `path`: its box
-/// centre in the layer's space ([`Model::layer_point`]), read cheaply where it
-/// can be (glTF without bones: the JSON's accessor bounds; OBJ: its vertices,
-/// files up to 64 MB).
+/// The Anchor Point AE gives a new layer of the model at `path`.
 pub fn anchor_of(path: &Path) -> Option<[f64; 3]> {
     probe(path, None).ok()?.anchor
 }
@@ -436,15 +523,19 @@ pub fn anchor_of(path: &Path) -> Option<[f64; 3]> {
 /// What an import wants to know of a model file.
 #[derive(Clone, Debug, Default)]
 pub struct Probe {
-    /// See [`anchor_of`].
+    /// The Anchor Point: the middle of its box in the layer's space
+    /// ([`Model::layer_point`]), or the origin of the file's only top node.
     pub anchor: Option<[f64; 3]>,
+    /// That node's transform, which goes to the layer.
+    pub placement: Option<Placement>,
     /// Its animations: names and lengths in seconds.
     pub clips: Vec<(String, f64)>,
     pub left_out: LeftOut,
 }
 
 /// Looks into the model file at `path`, which is about to be used: a changed
-/// one will be read again. `pictures`: see [`ModelFile::pictures`]. The error
+/// one will be read again. Of a glTF the JSON is enough, of an OBJ its
+/// vertices (files up to 64 MB). `pictures`: see [`ModelFile::pictures`]. The error
 /// says why it cannot be read.
 pub fn probe(path: &Path, pictures: Option<&Path>) -> Result<Probe, String> {
     refresh(path);
@@ -459,14 +550,20 @@ pub fn probe(path: &Path, pictures: Option<&Path>) -> Result<Probe, String> {
             bounds,
             clips: Vec::new(),
             missing: Vec::new(),
+            top: None,
         }),
         _ => None,
     };
     if let Some(quick) = quick {
         let [lo, hi] = quick.bounds;
         let c = [0, 1, 2].map(|k| f64::from((lo[k] + hi[k]) / 2.0));
+        let placement = quick.top.and_then(Placement::of);
         return Ok(Probe {
-            anchor: at([c[0], -c[1], -c[2]]),
+            anchor: match placement {
+                Some(_) => Some([0.0; 3]),
+                None => at([c[0], -c[1], -c[2]]),
+            },
+            placement,
             clips: quick.clips,
             left_out: LeftOut {
                 pictures: quick.missing,
@@ -480,11 +577,16 @@ pub fn probe(path: &Path, pictures: Option<&Path>) -> Result<Probe, String> {
     // The whole file has to be read for it; it is drawn right after.
     let file = ModelFile {
         pictures: pictures.map(Path::to_owned),
+        top: TopNode::InLayer,
         ..path.into()
     };
     match get_file(&file, true) {
         State::Ready(m) => Ok(Probe {
-            anchor: at(m.centre.map(f64::from)),
+            anchor: match m.placement {
+                Some(_) => Some([0.0; 3]),
+                None => at(m.centre.map(f64::from)),
+            },
+            placement: m.placement,
             clips: m.clips(),
             left_out: m.left_out.clone(),
         }),
@@ -506,12 +608,12 @@ pub fn is_model_file(path: &Path) -> bool {
 
 /// Reads a model file (blocking).
 pub fn load(path: &Path) -> Result<Model, String> {
-    load_with(path, None)
+    load_file(&path.into())
 }
 
-/// [`load`], pictures that are not where the file says also looked for by
-/// name in the folder `pictures`.
-pub fn load_with(path: &Path, pictures: Option<&Path>) -> Result<Model, String> {
+/// [`load`] for a file of a project.
+pub fn load_file(file: &ModelFile) -> Result<Model, String> {
+    let (path, pictures) = (file.path.as_path(), file.pictures.as_deref());
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -524,15 +626,39 @@ pub fn load_with(path: &Path, pictures: Option<&Path>) -> Result<Model, String> 
         "abc" => abc::load(path)?,
         _ => return Err(format!("{}: not a 3D model", path.display())),
     };
-    model.normalize();
+    let back = match file.top {
+        TopNode::InLayer => model.leave_top_out(),
+        TopNode::InModel => glam::Mat4::IDENTITY,
+    };
+    model.normalize(back);
     Ok(model)
 }
 
 impl Model {
+    /// Takes the transform of the file's only top node out of it. Returns what
+    /// that did to all of it.
+    fn leave_top_out(&mut self) -> glam::Mat4 {
+        self.placement = self.top.and_then(Placement::of);
+        let top = self.top.filter(|_| self.placement.is_some());
+        let Some(back) = top.map(|t| t.inverse()) else {
+            return glam::Mat4::IDENTITY;
+        };
+        for part in &mut self.parts {
+            part.placed(&back);
+        }
+        for world in (self.cameras.iter_mut().map(|c| &mut c.world))
+            .chain(self.lights.iter_mut().map(|l| &mut l.world))
+        {
+            *world = back * *world;
+        }
+        back
+    }
+
     /// AE's axes (glTF and OBJ are y-up with z toward the viewer: a half turn
     /// about x), centred on the bounding box and scaled to a largest side of
     /// 1; normals filled in where the file has none.
-    fn normalize(&mut self) {
+    /// `back`: what [`Self::leave_top_out`] did.
+    fn normalize(&mut self, back: glam::Mat4) {
         let mut lo = [f32::MAX; 3];
         let mut hi = [f32::MIN; 3];
         for part in &mut self.parts {
@@ -572,10 +698,10 @@ impl Model {
             * Mat4::from_translation(-Vec3::from(centre))
             * Mat4::from_scale(Vec3::new(1.0, -1.0, -1.0));
         if let Some(motion) = &mut self.motion {
-            motion.to_model = to_model;
+            motion.to_model = to_model * back;
         }
         if let Some(film) = self.film.as_mut().and_then(Arc::get_mut) {
-            film.to_model = to_model;
+            film.to_model = to_model * back;
         }
     }
 }
@@ -669,6 +795,8 @@ pub struct ModelFile {
     /// How often the project had it replaced or reloaded
     /// ([`bae_model::asset::file_revision`]): each time it is read again.
     pub revision: i64,
+    /// Whether the file's only top node is in the model.
+    pub top: TopNode,
 }
 
 impl ModelFile {
@@ -679,6 +807,7 @@ impl ModelFile {
             path,
             pictures: folder.filter(|f| !f.is_empty()).map(PathBuf::from),
             revision: bae_model::asset::file_revision(asset),
+            top: TopNode::of(asset),
         }
     }
 }
@@ -689,6 +818,7 @@ impl From<&Path> for ModelFile {
             path: path.to_owned(),
             pictures: None,
             revision: 0,
+            top: TopNode::default(),
         }
     }
 }
@@ -707,7 +837,7 @@ struct Held {
     stamp: Stamp,
 }
 
-type Key = (PathBuf, Option<PathBuf>);
+type Key = (PathBuf, Option<PathBuf>, TopNode);
 
 #[derive(Default)]
 struct Cache {
@@ -730,7 +860,7 @@ pub fn get(path: &Path, wait: bool) -> State {
 /// [`get`] for a file of a project.
 pub fn get_file(file: &ModelFile, wait: bool) -> State {
     let shared = cache();
-    let key: Key = (file.path.clone(), file.pictures.clone());
+    let key: Key = (file.path.clone(), file.pictures.clone(), file.top);
     let mut models = shared.models.lock().unwrap();
     // Two projects can have it, each with a count of its own.
     let old = |held: &Held| {
@@ -785,7 +915,7 @@ fn refresh(path: &Path) {
     let now = stamp(path);
     let same = |held: &Held| held.stamp == now || matches!(held.state, State::Loading);
     let mut models = cache().models.lock().unwrap();
-    models.retain(|(p, _), held| p != path || same(held));
+    models.retain(|(p, ..), held| p != path || same(held));
 }
 
 /// Edit > Purge > All 3D Cache: forgets the models read from files and the
@@ -818,8 +948,14 @@ pub fn cache_bytes() -> u64 {
     models + extrude::bytes()
 }
 
-fn read((path, pictures): &Key) -> State {
-    match load_with(path, pictures.as_deref()) {
+fn read((path, pictures, top): &Key) -> State {
+    let file = ModelFile {
+        path: path.clone(),
+        pictures: pictures.clone(),
+        revision: 0,
+        top: *top,
+    };
+    match load_file(&file) {
         Ok(model) => State::Ready(Arc::new(model)),
         Err(e) => State::Failed(e),
     }

@@ -807,7 +807,7 @@ impl Playing {
         &self,
         motion: &crate::model::motion::Motion,
     ) -> Option<crate::model::motion::Pose> {
-        let index = motion.clip(&self.clip)?;
+        let index = motion.chosen(&self.clip)?;
         let at = self.within(f64::from(motion.clips[index].seconds));
         Some(motion.pose(Some(index), at as f32))
     }
