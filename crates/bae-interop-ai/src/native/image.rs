@@ -7,7 +7,7 @@ use std::sync::Arc;
 use bae_vector::BlendMode;
 use bae_vector::kurbo::Affine;
 
-use super::look::{Setup, list, numbers};
+use super::look::{Ink, Setup, list, numbers};
 use crate::doc::AiImage;
 
 /// The text of `data`, and the pixels of each image in it. An image's header stays in the text,
@@ -100,16 +100,16 @@ pub(super) fn embedded<'t>(
 ) -> Option<AiImage> {
     let mut name = None;
     let mut format = None;
-    // What is black in a grey image; white stays white.
-    let mut black = [0.0; 3];
+    // What a grey image is printed with; white stays white.
+    let mut black = setup.black();
     for line in lines {
         if let Some(file) = line.strip_suffix(" 1 XG") {
             name = file_name(file);
         } else if let Some(color) = line.strip_suffix(" XC") {
             black = match color.rsplit_once(' ')? {
-                (rgb, "/DeviceRGB") => list(rgb)?,
-                (inks, "/DeviceCMYK") => setup.cmyk(list(inks)?),
-                (grey, "/DeviceGray") => list(grey).map(|[v]: [f64; 1]| [v; 3])?,
+                (rgb, "/DeviceRGB") => Ink::Rgb(list(rgb)?),
+                (inks, "/DeviceCMYK") => Ink::Cmyk(list(inks)?),
+                (grey, "/DeviceGray") => list(grey).map(|[v]: [f64; 1]| Ink::Rgb([v; 3]))?,
                 _ => return None,
             };
         } else if line.starts_with('[')
@@ -130,6 +130,13 @@ pub(super) fn embedded<'t>(
     }
     let colors = pixels.get(..count.checked_mul(channels)?)?;
     let opacities = pixels.get(colors.len()..colors.len() + count);
+    let greys: Vec<[u8; 3]> = match channels {
+        1 => (0..=255)
+            .map(|v| setup.tint(black, f64::from(v) / 255.0))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let greys = greys.as_slice();
     let mut out = vec![255; count * 4];
     // Rows on every core: converting inks takes a while.
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
@@ -143,10 +150,7 @@ pub(super) fn embedded<'t>(
                 let mut last = None;
                 for (i, color) in colors.chunks_exact(channels).enumerate() {
                     let [r, g, b] = match *color {
-                        [v] => black.map(|b| {
-                            let light = f64::from(v) / 255.0;
-                            ((b + (1.0 - b) * light) * 255.0).round() as u8
-                        }),
+                        [v] => greys[usize::from(v)],
                         [r, g, b] => [r, g, b],
                         [c, m, y, k] => match last {
                             Some((inks, rgb)) if inks == [c, m, y, k] => rgb,

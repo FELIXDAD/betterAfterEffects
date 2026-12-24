@@ -184,6 +184,24 @@ fn settings_of_texts() {
         ("Listed", 0, "/1 20.0", "/36 0"),
         ("Boxed", 1, "/1 20.0", ""),
         ("Columns", 2, "/1 20.0", ""),
+        (
+            "Dotted",
+            0,
+            "/53 << /5 {Dots} /0 << /0 0 /1 [ 1.0 0.0 ] >> >>",
+            "",
+        ),
+        (
+            "Black",
+            0,
+            "/53 << /5 {Ink} /0 << /0 0 /1 [ 1.0 0.0 ] >> >>",
+            "",
+        ),
+        (
+            "Grey",
+            0,
+            "/53 << /5 {Dots} /0 << /0 0 /1 [ 1.0 0.5 ] >> >>",
+            "",
+        ),
         ("Round", 3, "/1 20.0", ""),
     ];
     let mut data = String::from(
@@ -205,7 +223,10 @@ fn settings_of_texts() {
     }
     data += " ] >>";
     let setup = format!(
-        "%_/AI11TextDocument : /ASCII85Decode ,|{}|0 0 /RulerOrigin ,",
+        "/KnownStyle :|(Dots) /Name ,|/SimpleStyle :|0 O|\
+         (Bars) 0 0 1 1 0 0 0 0 0 [1 0 0 1 0 0] p|0 1 Xd|/Paint ;| /Def ;|\
+         /KnownStyle :|(Ink) /Name ,|/SimpleStyle :|0 O|0 g|0 1 Xd|/Paint ;| /Def ;|\
+         %_/AI11TextDocument : /ASCII85Decode ,|{}|0 0 /RulerOrigin ,",
         ascii85(&engine(&data))
     );
     let art: Vec<String> = (0..texts.len())
@@ -222,6 +243,7 @@ fn settings_of_texts() {
         unlike(TextTabs, "Tab\tbed"),
         unlike(TextList, "Listed"),
         unlike(TextColumns, "Columns"),
+        unlike(TextPattern, "Dotted"),
         unlike(TextShape, "Round"),
     ];
     expected.sort();

@@ -561,6 +561,10 @@ const ZH: &[(&str, &str)] = &[
         "The variable font has its default weight and width.",
         "可变字体用的是默认的粗细和宽窄。",
     ),
+    (
+        "The pattern on the text is black.",
+        "文字的图案变成了黑色。",
+    ),
     // Status bar: plugin problems (bae-plugin notices)
     (
         "Plugin {plugin} could not be loaded and is disabled: {detail}",
