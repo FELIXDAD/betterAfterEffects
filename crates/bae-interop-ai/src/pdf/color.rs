@@ -1,11 +1,12 @@
 //! Colour spaces (§8.6) and functions (§7.10), enough for Illustrator output:
 //! device, ICC-based, indexed, separation / DeviceN (spot colours) and Lab
-//! colours become straight RGB without colour management; sampled,
+//! colours become straight RGB without colour management (inks as prints of them look); sampled,
 //! exponential, stitching and PostScript calculator functions drive gradients
 //! and tint transforms.
 
 use super::file::PdfFile;
 use super::lexer::{Dict, Lexer, Obj, Token};
+use crate::inks::{printed, with_black};
 
 const MAX_DEPTH: usize = 16;
 
@@ -15,6 +16,8 @@ pub(crate) enum ColorSpace {
     Gray,
     Rgb,
     Cmyk,
+    /// With the profile it is printed by.
+    Print(super::icc::Cmyk),
     Lab,
     Indexed {
         base: Box<ColorSpace>,
@@ -37,7 +40,7 @@ impl ColorSpace {
         match self {
             ColorSpace::Gray | ColorSpace::Indexed { .. } => 1,
             ColorSpace::Rgb | ColorSpace::Lab => 3,
-            ColorSpace::Cmyk => 4,
+            ColorSpace::Cmyk | ColorSpace::Print(_) => 4,
             ColorSpace::Tint { n, .. } => *n,
             ColorSpace::Pattern => 0,
         }
@@ -46,7 +49,7 @@ impl ColorSpace {
     /// The initial colour (black, tint 1, index 0).
     pub fn initial(&self) -> Vec<f64> {
         match self {
-            ColorSpace::Cmyk => vec![0.0, 0.0, 0.0, 1.0],
+            ColorSpace::Cmyk | ColorSpace::Print(_) => vec![0.0, 0.0, 0.0, 1.0],
             ColorSpace::Tint { n, .. } => vec![1.0; *n],
             ColorSpace::Lab => vec![0.0, 0.0, 0.0],
             other => vec![0.0; other.components()],
@@ -59,10 +62,8 @@ impl ColorSpace {
         match self {
             ColorSpace::Gray => [at(0); 3],
             ColorSpace::Rgb => [at(0), at(1), at(2)],
-            ColorSpace::Cmyk => {
-                let k = 1.0 - at(3);
-                [(1.0 - at(0)) * k, (1.0 - at(1)) * k, (1.0 - at(2)) * k]
-            }
+            ColorSpace::Cmyk => with_black([at(0), at(1), at(2), at(3)], printed),
+            ColorSpace::Print(profile) => profile.to_rgb([at(0), at(1), at(2), at(3)]),
             ColorSpace::Lab => lab_to_rgb(
                 c.first().copied().unwrap_or(0.0),
                 c.get(1).copied().unwrap_or(0.0),
@@ -114,10 +115,16 @@ fn parse_cs(pdf: &PdfFile<'_>, obj: &Obj, warnings: &mut Vec<String>, depth: usi
         b"ICCBased" => {
             let stream = args.first().map(|o| pdf.resolve(o));
             let dict = stream.as_ref().and_then(Obj::as_dict);
+            let n = dict.and_then(|d| d.get(b"N")).and_then(Obj::as_i64);
+            if n == Some(4)
+                && let Some(profile) = args.first().and_then(|o| pdf.cmyk_profile(o))
+            {
+                return ColorSpace::Print(profile);
+            }
             if let Some(alt) = dict.and_then(|d| d.get(b"Alternate")) {
                 return parse_cs(pdf, alt, warnings, depth + 1);
             }
-            match dict.and_then(|d| d.get(b"N")).and_then(Obj::as_i64) {
+            match n {
                 Some(1) => ColorSpace::Gray,
                 Some(4) => ColorSpace::Cmyk,
                 _ => ColorSpace::Rgb,
@@ -711,16 +718,45 @@ fn run_ps(code: &[PsOp], st: &mut Vec<f64>, depth: usize) {
     }
 }
 
+/// Adds to `out` the places between `ends` where `color` is not on the line between theirs.
+pub(crate) fn bend(
+    color: &dyn Fn(f64) -> [f32; 4],
+    ends: [f64; 2],
+    depth: usize,
+    out: &mut Vec<f64>,
+) {
+    let middle = (ends[0] + ends[1]) / 2.0;
+    let (a, b, c) = (color(ends[0]), color(ends[1]), color(middle));
+    let off = (0..4).map(|i| ((a[i] + b[i]) / 2.0 - c[i]).abs());
+    if depth == 0 || off.fold(0.0, f32::max) < 0.012 {
+        return;
+    }
+    out.push(middle);
+    bend(color, [ends[0], middle], depth - 1, out);
+    bend(color, [middle, ends[1]], depth - 1, out);
+}
+
+/// How much of the second colour Illustrator has at `t` between two stops, with the colours
+/// half and half at `middle`.
+pub(crate) fn midway(t: f64, middle: f64) -> f64 {
+    let middle = middle.clamp(0.01, 0.99);
+    if middle <= 0.5 {
+        1.0 - (1.0 - t).powf(0.5f64.ln() / (1.0 - middle).ln())
+    } else {
+        t.powf(0.5f64.ln() / middle.ln())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn cmyk_and_gray() {
-        assert_eq!(
-            ColorSpace::Cmyk.to_rgb(&[0.0, 1.0, 1.0, 0.0]),
-            [1.0, 0.0, 0.0]
-        );
+        // As printed on paper: a red that is a little darker than a screen's, but black.
+        let red = ColorSpace::Cmyk.to_rgb(&[0.0, 1.0, 1.0, 0.0]);
+        assert!(red[0] > 0.85 && red[1] < 0.1 && red[2] < 0.1, "{red:?}");
+        assert_eq!(ColorSpace::Cmyk.to_rgb(&[0.0, 0.0, 0.0, 1.0]), [0.0; 3]);
         assert_eq!(ColorSpace::Gray.to_rgb(&[0.25]), [0.25; 3]);
         let white = ColorSpace::Lab.to_rgb(&[100.0, 0.0, 0.0]);
         assert!(white.iter().all(|v| (v - 1.0).abs() < 0.02), "{white:?}");

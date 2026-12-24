@@ -331,7 +331,8 @@ impl Project {
         // None of `layers`, `effects` …
         spec.prim_type = view.prim_type().cloned();
         for name in view.attr_names() {
-            spec.attrs.insert(name.to_owned(), view.attr(name)?.clone());
+            spec.attrs
+                .insert(name.to_owned().into(), view.attr(name)?.clone());
         }
         Some(PrimTree {
             name: path.name().to_owned(),
@@ -393,11 +394,11 @@ fn another(v: &Value, options: &[&str], rng: &mut Rng) -> Option<Value> {
             Value::Color([c[0], c[1], c[2], 1.0])
         }
         Value::Bezier(p) => {
-            let mut p = p.clone();
+            let mut p = bae_model::BezierPath::clone(p);
             for v in &mut p.vertices {
                 *v = v.map(|x| near(x, rng));
             }
-            Value::Bezier(p)
+            Value::Bezier(p.into())
         }
         Value::Enum(_) => Value::Enum(rng.of(options)?.to_owned()),
         Value::Time(t) => Value::Time(Time::from_seconds(
@@ -938,7 +939,7 @@ fn a_new_file_has_all_that_was_read() {
         let doc = aep::with_ids(project.export(), Some((&project.export(), &original)));
         let new = match aep::encode(&doc, &|m: &str| defs.get(m).cloned()) {
             Ok(new) => new,
-            // Mesh Warp's data has no place in a new file; it says so.
+            // Something has no place in a new file; it says so.
             Err(bae_interop_ae::Error::NotWritable(_)) => continue,
             Err(e) => panic!("{name}: {e}"),
         };

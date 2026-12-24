@@ -75,10 +75,15 @@ impl CompInfo {
     }
 }
 
-/// Static value of `attr` on `view`, falling back to the schema default.
+/// Static value of `attr` on `view`, falling back to the schema default (for
+/// `auto_orient`, that of the layer's kind).
 /// Ignores keyframes (see [`attr_spec`] for animation).
 pub fn static_value(view: &PrimView<'_>, attr: &str) -> Option<Value> {
     view.value(attr).cloned().or_else(|| {
+        if attr == "auto_orient" && view.is_a(&PrimType::LAYER) {
+            let orient = bae_model::schema::auto_orient(|a| view.value(a)?.as_str());
+            return Some(Value::Enum(orient.to_owned()));
+        }
         view.prim_type()
             .and_then(|t| attr_def(t, attr))
             .and_then(|d| d.default.to_value())
@@ -315,6 +320,9 @@ pub fn source_duration(stage: &Stage, layer: &PrimPath) -> Option<Time> {
         .and_then(|v| v.as_prim_ref())
         .cloned()?;
     let src = stage.prim(&source)?;
+    if bae_model::asset::is_still(&src) {
+        return None;
+    }
     let d = match time(&src, "duration")? {
         d if src.is_a(&PrimType::ASSET) => bae_model::asset::item_duration(&src).unwrap_or(d),
         d => d,

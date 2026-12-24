@@ -9,13 +9,16 @@
 //! defaults. Like AE, only the parameters that are set get a stream (and
 //! the group and button rows, always); AE takes the others' defaults.
 
-use super::super::{paint, puppet};
+use super::super::{Fields, lumetri, mesh_warp, paint, profiles, puppet, shown};
 use super::ae_params::{AE_PARAMS, KINDS};
 use super::definitions::{Definition, Definitions};
 use super::streams::mask_id;
 use super::*;
 use bae_model::EffectDef;
-use bae_model::effect::{EffectParamDef, ParamKind, PointDefaultSpace, param_id};
+use bae_model::effect::{
+    EffectParamDef, OWN_LAYER, ParamKind, PointDefaultSpace, ae_name, param_id,
+};
+use std::borrow::Cow;
 
 // `PF_Param_*`.
 pub(super) const LAYER: u8 = 0;
@@ -43,6 +46,17 @@ pub(super) const POINT_3D: u8 = 18;
 pub trait EffectDefs {
     fn def(&self, match_name: &str) -> Option<EffectDef>;
     fn default_names(&self, _match_name: &str) -> Vec<String> {
+        Vec::new()
+    }
+    /// What the plug-in of an effect keeps of a new one besides its
+    /// parameters.
+    fn new_state(&self, _match_name: &str) -> Option<Vec<u8>> {
+        None
+    }
+    /// Parameters of an effect as AE keeps what BAE keeps another way (a
+    /// palette BAE has the number of, AE the colours): written instead of its
+    /// own.
+    fn as_ae_keeps(&self, _match_name: &str, _effect: &bae_model::PrimSpec) -> Vec<(u32, Value)> {
         Vec::new()
     }
 }
@@ -141,6 +155,8 @@ pub(super) struct Param<'a> {
 pub(super) enum Problem {
     /// One of AE's own effects BAE has no definition of.
     NoDefinition,
+    /// One of [`UNKNOWN_LAYOUT`].
+    Layout,
     /// A parameter AE has that the definition lacks, a value of a kind AE
     /// has no parameter for, or a value set on a parameter only BAE has.
     Parameter(u32),
@@ -168,6 +184,101 @@ pub(super) fn misfit(effect: &PrimTree, mn: &str, def: &EffectDef) -> Option<u32
         };
         (!fits).then_some(id)
     })
+}
+
+/// AE's effects that keep data of their own nobody has seen AE write: most open
+/// a dialog when a script adds them. With BAE's parameters in its place AE
+/// 26.2.1 ends, or calls the effect damaged and draws nothing of the project.
+/// (All other effects of BAE's were opened and drawn there.)
+const UNKNOWN_LAYOUT: &[&str] = &[
+    "ADBE Apply Color LUT",
+    "ADBE Apply Color LUT2",
+    "ADBE Basic Text2",
+    "ADBE Numbers2",
+    "ADBE Path Text",
+    "ADBE Samurai",
+];
+
+/// Whether effect `mn` cannot be written as `definition` has it. One from an
+/// AE project can: that has AE's own list of its parameters.
+pub(super) fn unknown_layout(mn: &str, definition: &Definition<'_>) -> bool {
+    definition.part.is_none() && UNKNOWN_LAYOUT.contains(&mn)
+}
+
+/// AE's obsolete effects (its Effect menu does not have them, nor does
+/// [`super::ae_params`]) whose sliders are not what BAE's definitions make of
+/// them: all are fixed-point (`FIX_SLIDER`) but the ones named, whole numbers.
+/// Of another kind AE 26.2.1 sets every control of the effect back to its
+/// default ("effect controls conversion"). Found by drawing projects with each
+/// kind in AE and reading the values it has there.
+const FIXED_POINT: &[(&str, &[u32])] = &[
+    ("ADBE Alpha Levels2", &[1, 2, 4, 5]),
+    ("ADBE Alpha Levels3", &[]),
+    ("ADBE Box Blur", &[2]),
+    ("ADBE Brightness & Contrast", &[]),
+    ("ADBE Cineon Converter", &[2, 4, 7]),
+    ("ADBE Color Balance", &[]),
+    ("ADBE Fast Blur", &[]),
+    ("ADBE Geometry", &[]),
+    ("ADBE Noise Alpha", &[8]),
+    ("ADBE Noise HLS", &[]),
+    ("ADBE Noise HLS Auto", &[]),
+    ("ADBE PSL Bevel Emboss", &[]),
+    ("ADBE PSL Drop Shadow", &[]),
+    ("ADBE PSL Inner Glow", &[]),
+    ("ADBE PSL Inner Shadow", &[]),
+    ("ADBE PSL Outer Glow", &[]),
+    ("ADBE RefineMatte", &[9]),
+    ("ADBE Unsharp Mask", &[]),
+    ("CC PS Classic", &[]),
+    ("CC PS LE Classic", &[]),
+    ("CC Rain", &[]),
+    ("CC Snow", &[]),
+];
+
+/// Menus of what is on a computer (colour spaces, profiles, LUTs): AE knows a
+/// choice by numbers of its own, and starts at the default with BAE's.
+const MENUS_OF_FILES: &[(&str, &[u32])] = &[
+    ("ADBE Lumetri", &[5, 25, 130]),
+    ("ADBE OCIO Color Space Transform", &[1, 2]),
+    ("ADBE OCIO Display Transform", &[1, 2, 3]),
+    ("ADBE OCIO Look Transform", &[1, 2, 3]),
+    ("ADBE ProfileToProfile", &[1, 3]),
+];
+
+/// Whether `a` is an item of BAE's list of such a menu, another than the
+/// default. (A number of AE's own, from an AE project, is none of them.)
+pub(super) fn own_choice(mn: &str, p: &EffectParamDef, a: &AttrSpec) -> bool {
+    let menu = |(m, ids): &&(&str, &[u32])| *m == mn && ids.contains(&p.id);
+    let ParamKind::Popup { options } = &p.kind else {
+        return false;
+    };
+    MENUS_OF_FILES.iter().any(|m| menu(&m))
+        && !at_default(a, Some(p), [0.; 2])
+        && (a.value.iter().chain(a.keyframes.values().map(|k| &k.value)))
+            .filter_map(Value::as_f64)
+            .any(|v| (1.0..=options.len() as f64).contains(&v))
+}
+
+/// [`kind_of`] parameter `p` of effect `mn`, one that is not in AE's table.
+fn kind_in(mn: &str, p: &EffectParamDef) -> Option<u8> {
+    // (AE's own list says what they are.)
+    let whole = FIXED_POINT.iter().find(|(m, _)| *m == mn).map(|(_, w)| *w);
+    let whole = whole.filter(|_| p.flags.ae_type.is_none());
+    match (&p.kind, whole) {
+        (ParamKind::Slider { .. }, Some(whole)) if whole.contains(&p.id) => Some(SLIDER),
+        (ParamKind::Slider { .. }, Some(_)) => Some(FIX_SLIDER),
+        _ => kind_of(p),
+    }
+}
+
+/// `effect` with what BAE keeps in a form of its own as AE's data.
+pub(super) fn as_ae_keeps<'a>(effect: &'a PrimTree, def: Option<&EffectDef>) -> Cow<'a, PrimTree> {
+    match string(effect, "match_name") {
+        Some(lumetri::EFFECT) => lumetri::as_ae_keeps(effect, def),
+        Some(mesh_warp::EFFECT) => mesh_warp::as_ae_keeps(effect),
+        _ => Cow::Borrowed(effect),
+    }
 }
 
 /// The parameters of `effect` (matchName `mn`, definition `def`) to write,
@@ -233,7 +344,7 @@ pub(super) fn plan<'a>(
             return Err(Problem::Parameter(id));
         }
         for p in &def.params {
-            if let Some(kind) = kind_of(p) {
+            if let Some(kind) = kind_in(mn, p) {
                 out.push(Param {
                     id: p.id,
                     kind,
@@ -264,19 +375,6 @@ pub(super) fn param_name(mn: &str, id: u32) -> String {
     }
 }
 
-/// Controls that show the effect's data: Hue/Saturation's Hue, Saturation
-/// and Lightness (the slot Channel Control selects) and Levels' Input,
-/// Gamma and Output (the channel Channel selects). AE keeps the values in
-/// the data and counts a stream for them as set
-/// (`super::super::hue_saturation_shown`, `levels_shown`).
-pub(super) fn shown(mn: &str, id: u32) -> bool {
-    match mn {
-        "ADBE HUE SATURATION" => (4..=6).contains(&id),
-        "ADBE Easy Levels2" => (3..=7).contains(&id),
-        _ => false,
-    }
-}
-
 /// A value at its definition's default, unkeyed and without expression
 /// (AE writes no stream for it, and counts one it finds as set). A point
 /// is in layer pixels (`size`: the layer's), as BAE sets a new effect's.
@@ -302,11 +400,31 @@ fn at_default(a: &AttrSpec, p: Option<&EffectParamDef>, size: [f64; 2]) -> bool 
         }
 }
 
-/// Whether BAE's kind `p` can stand for AE's `kind`: popups, colors and
-/// points need their own; any number does for the rest.
+/// Whether `a` is an effect's data as it is in a new effect, in a form AE has
+/// not: none at all (AE 26.2.1 ends at an empty one of Colorama's), or BAE's
+/// own of a curve without points or a mesh nobody pushed. AE has a new
+/// effect's without being told, so nothing is written for it.
+pub(super) fn no_data_yet(param: &str, a: &AttrSpec, p: Option<&EffectParamDef>) -> bool {
+    match &a.value {
+        Some(Value::Bytes(b)) => b.is_empty() && a.keyframes.is_empty(),
+        Some(v @ Value::FloatList(_)) => {
+            at_default(a, p, [0.; 2])
+                && (param.starts_with(lumetri::EFFECT)
+                    || super::streams::custom_data(param, v).is_err())
+        }
+        _ => false,
+    }
+}
+
+/// Whether BAE's kind `p` can stand for AE's `kind`: popups (or a whole number:
+/// which of the items), colors and points need their own; any number does for
+/// the rest.
 fn fits(kind: u8, p: &ParamKind) -> bool {
     match kind {
-        POPUP => matches!(p, ParamKind::Popup { .. }),
+        POPUP => matches!(
+            p,
+            ParamKind::Popup { .. } | ParamKind::Slider { integer: true, .. }
+        ),
         COLOR => matches!(p, ParamKind::Color),
         POINT => matches!(p, ParamKind::Point),
         POINT_3D => matches!(p, ParamKind::Point3d),
@@ -357,7 +475,12 @@ pub fn missing_ae_params(match_name: &str, def: &EffectDef) -> Vec<u32> {
 
 /// Equal values, numbers of either type alike.
 fn same(a: &Value, b: &Value) -> bool {
-    match (a.as_f64(), b.as_f64()) {
+    // A checkbox travels as AE's number.
+    let number = |v: &Value| match v {
+        Value::Bool(on) => Some(f64::from(u8::from(*on))),
+        v => v.as_f64(),
+    };
+    match (number(a), number(b)) {
         (Some(x), Some(y)) => x == y,
         _ => a == b,
     }
@@ -436,6 +559,59 @@ fn fix(v: f64) -> u32 {
     (v * 65536.).round() as i32 as u32
 }
 
+/// A slider's default, ranges (valid, then the slider's), decimals and unit in
+/// its definition (`pard`), of `kind`.
+fn put_slider(d: &mut [u8; 148], kind: u8, dflt: f64, range: [f64; 4], decimals: u16, unit: u16) {
+    d[15] = kind;
+    if kind == FLOAT_SLIDER {
+        double(d, 56, dflt);
+        for (at, v) in (104..).step_by(4).zip(range.into_iter().chain([dflt])) {
+            put(d, at, (v as f32).to_be_bytes());
+        }
+        put(d, 124, decimals.to_be_bytes());
+        put(d, 126, unit.to_be_bytes());
+        return;
+    }
+    let number = |v| match kind {
+        SLIDER => v as i32 as u32,
+        _ => fix(v),
+    };
+    word(d, 56, number(dflt));
+    for (at, v) in (124..).step_by(4).zip(range.into_iter().chain([dflt])) {
+        word(d, at, number(v));
+    }
+    if kind == FIX_SLIDER {
+        put(d, 144, decimals.to_be_bytes());
+        put(d, 146, unit.to_be_bytes());
+    }
+}
+
+/// The definition (`pard`) of parameter `name` (`tdmn`) with the kind of slider
+/// AE has, where BAE up to 0.2.2 wrote a floating-point one for an obsolete
+/// effect's ([`FIXED_POINT`]).
+pub(in crate::aep) fn with_aes_kind(name: &str, pard: &[u8]) -> Option<[u8; 148]> {
+    let (mn, id) = name.rsplit_once('-')?;
+    let (_, whole) = FIXED_POINT.iter().find(|(m, _)| *m == mn)?;
+    let mut d: [u8; 148] = pard.try_into().ok()?;
+    if d[15] != FLOAT_SLIDER {
+        return None;
+    }
+    let whole = whole.contains(&id.parse().ok()?);
+    let f = Fields(pard);
+    let range = [104, 108, 112, 116].map(|at| f.f32(at).map_or(0., f64::from));
+    let short = |at: usize| u16::from_be_bytes([pard[at], pard[at + 1]]);
+    let (dflt, decimals, unit) = (f.f64(56)?, short(124), short(126));
+    d[56..].fill(0);
+    let kind = if whole { SLIDER } else { FIX_SLIDER };
+    put_slider(&mut d, kind, dflt, range, decimals, unit);
+    Some(d)
+}
+
+/// Whether effect `mn` is one of AE's obsolete ones [`FIXED_POINT`] lists.
+pub(super) fn is_obsolete(mn: &str) -> bool {
+    FIXED_POINT.iter().any(|(m, _)| *m == mn)
+}
+
 /// A parameter's definition as AE writes it (`pard`, the SDK's
 /// `PF_ParamDef`; read back by `super::super::pard`), and the string after
 /// it (`pdnm`: a popup's items, a checkbox's caption). `size`: the layer's,
@@ -463,30 +639,9 @@ fn pard(kind: u8, p: Option<&EffectParamDef>, size: [f64; 2]) -> ([u8; 148], Opt
     let dflt = default_number(p);
     let mut text = None;
     match kind {
-        SLIDER => {
-            let ([lo, hi, slo, shi], _, _) = slider(p).unwrap_or(([0.; 4], 0, 0));
-            word(&mut d, 56, dflt as i32 as u32);
-            for (at, v) in [(124, lo), (128, hi), (132, slo), (136, shi), (140, dflt)] {
-                word(&mut d, at, v as i32 as u32);
-            }
-        }
-        FIX_SLIDER => {
-            let ([lo, hi, slo, shi], decimals, unit) = slider(p).unwrap_or(([0.; 4], 0, 0));
-            word(&mut d, 56, fix(dflt));
-            for (at, v) in [(124, lo), (128, hi), (132, slo), (136, shi), (140, dflt)] {
-                word(&mut d, at, fix(v));
-            }
-            put(&mut d, 144, decimals.to_be_bytes());
-            put(&mut d, 146, unit.to_be_bytes());
-        }
-        FLOAT_SLIDER => {
-            let ([lo, hi, slo, shi], decimals, unit) = slider(p).unwrap_or(([0.; 4], 0, 0));
-            double(&mut d, 56, dflt);
-            for (at, v) in [(104, lo), (108, hi), (112, slo), (116, shi), (120, dflt)] {
-                put(&mut d, at, (v as f32).to_be_bytes());
-            }
-            put(&mut d, 124, decimals.to_be_bytes());
-            put(&mut d, 126, unit.to_be_bytes());
+        SLIDER | FIX_SLIDER | FLOAT_SLIDER => {
+            let (range, decimals, unit) = slider(p).unwrap_or(([0.; 4], 0, 0));
+            put_slider(&mut d, kind, dflt, range, decimals, unit);
         }
         ANGLE => {
             word(&mut d, 56, fix(dflt));
@@ -616,10 +771,43 @@ impl Chunks {
         defaults: bool,
     ) -> Result<(&'e str, Self)> {
         let mn = string(effect, "match_name")
+            .map(ae_name)
             .ok_or_else(|| format_error("missing effect match name"))?;
-        let Definition { def, part } = defs.of(effect);
-        let params = plan(effect, mn, def.as_deref())
+        let kept = defs.as_ae_keeps(mn, &effect.spec);
+        let mut own = std::borrow::Cow::Borrowed(effect);
+        for (id, value) in kept {
+            let attr = bae_model::effect::param_attr(id);
+            let value = AttrSpec::with_value(value);
+            own.to_mut().spec.attrs.insert(attr.into(), value);
+        }
+        let definition = defs.of(&own);
+        let own = as_ae_keeps(&own, definition.def.as_deref());
+        let effect = &*own;
+        if unknown_layout(mn, &definition) {
+            return Err(format_error(format!("effect {mn}: {:?}", Problem::Layout)));
+        }
+        let Definition { def, part } = definition;
+        // Its data has the chosen profiles; its menus say nothing.
+        let chosen = def.as_deref().map_or(&[][..], |d| &d.params);
+        let chosen = (chosen.iter())
+            .filter(|p| profiles::choice(&effect.spec.attrs, mn, p).is_some())
+            .map(|p| p.id);
+        let mut plain = std::borrow::Cow::Borrowed(effect);
+        for id in chosen.collect::<Vec<_>>() {
+            let nothing = AttrSpec::with_value(Value::Int(0));
+            let attrs = &mut plain.to_mut().spec.attrs;
+            attrs.insert(bae_model::effect::param_attr(id).into(), nothing);
+        }
+        let state = (def.as_deref()).and_then(|d| profiles::data(mn, &effect.spec.attrs, d));
+        let effect = &*plain;
+        let mut params = plan(effect, mn, def.as_deref())
             .map_err(|e| format_error(format!("effect {mn}: {e:?}")))?;
+        let data = (def.as_deref()).and_then(|def| shown::data(mn, &effect.spec, def));
+        if let (Some(data), Some(c)) = (&data, shown::controls(mn))
+            && let Some(p) = params.iter_mut().find(|p| p.id == c.data)
+        {
+            p.attr = Some(data);
+        }
         // Not renamed: AE shows the effect's name in its own language; AE
         // keeps the name it showed in `fnam`. One an expression names is
         // written as a name of its own: AE 26.2.1 in Chinese turns off
@@ -670,9 +858,6 @@ impl Chunks {
         props.list(b"tdbs", src);
         for p in &params {
             let param = param_name(mn, p.id);
-            if param.len() >= 40 {
-                return Err(format_error("effect match name too long"));
-            }
             table.match_name(&param);
             let (definition, text) = pard(p.kind, p.def, [size[0], size[1]]);
             table.leaf(b"pard", &definition);
@@ -699,14 +884,21 @@ impl Chunks {
             });
             match p.kind {
                 NO_DATA | GROUP_START | GROUP_END | BUTTON => props.row(&param, timing),
-                // A path with no value is written as none where AE would
-                // start it on a mask (Stroke's Path: the first).
+                // A layer is always there, the one it starts on too: without, AE has
+                // none (and Displacement Map moves nothing). A path with no value is
+                // written as none where AE would start it on a mask (Stroke's Path:
+                // the first).
                 LAYER | PATH
-                    if p.attr.is_some()
-                        || p.kind == PATH && p.def.is_some_and(|p| p.flags.default_ref != 0) =>
+                    if p.kind == LAYER
+                        || p.attr.is_some()
+                        || p.def.is_some_and(|p| p.flags.default_ref != 0) =>
                 {
+                    let starts = p.def.map_or(0, |p| p.flags.default_ref);
                     let (tag, id) = match (p.kind, value) {
                         (LAYER, Some(Value::PrimRef(r))) => (b"tdpi", layer_id(r.as_str())),
+                        (LAYER, _) if p.attr.is_none() && starts == OWN_LAYER => {
+                            (b"tdpi", Some(layer))
+                        }
                         (_, Some(Value::PrimRef(r))) => (b"tdli", mask_id(t, r.as_str())),
                         (LAYER, _) => (b"tdpi", None),
                         _ => (b"tdli", None),
@@ -716,20 +908,22 @@ impl Chunks {
                 ARBITRARY => {
                     // A plug-in's always has a stream, at its default too:
                     // AE does not open a file without.
-                    if let Some(a) = p.attr {
+                    let said = p.attr.filter(|a| !no_data_yet(&param, a, p.def));
+                    if let Some(a) = said {
                         props.custom(&param, a, timing)?;
                     } else if let Some(v) = own {
                         props.custom(&param, &AttrSpec::with_value(v.clone()), timing)?;
                     }
                 }
-                LAYER | PATH => {}
+                PATH => {}
                 kind => {
                     // Like AE: no stream for a value at its default,
-                    // nor for one shown from the effect's data.
+                    // nor for one shown from the effect's data
+                    // (`shown::data` has it).
                     if let Some(a) = p
                         .attr
                         .filter(|a| defaults || !at_default(a, p.def, [size[0], size[1]]))
-                        .filter(|_| !shown(mn, p.id))
+                        .filter(|_| !shown::is_shown(mn, p.id))
                     {
                         let a = as_kind(a, kind, p.def);
                         // The slider's, not the valid one.
@@ -778,9 +972,9 @@ impl Chunks {
         stream.list(b"parT", part.map_or(table, |p| Chunks(p.to_vec())));
         stream.list(b"tdgp", props.end());
         match value(effect, bae_model::effect::STATE_ATTR) {
-            Some(Value::Bytes(state)) => stream.leaf(b"sdat", state),
+            Some(Value::Bytes(kept)) => stream.leaf(b"sdat", state.as_ref().unwrap_or(kept)),
             _ => {
-                if let Some(state) = new_state(mn) {
+                if let Some(state) = defs.new_state(mn) {
                     stream.leaf(b"sdat", &state);
                 }
             }
@@ -822,7 +1016,8 @@ impl Chunks {
                 // defaults than BAE's.
                 marks,
             );
-            let (mn, stream) = match (written, string(effect, "match_name")) {
+            let name = string(effect, "match_name").map(ae_name);
+            let (mn, stream) = match (written, name) {
                 (Err(_), Some(mn)) if marks => {
                     parade.mark(mn, b"sspc", effect);
                     continue;
@@ -839,6 +1034,24 @@ impl Chunks {
         self.subgroup("ADBE Effect Parade", parade);
         Ok(())
     }
+}
+
+/// Parameter `name` on the layer its effect is on, as AE writes it, with its name
+/// (`tdmn`); `own`: the stream (`tdbs`) of the effect's first parameter, that layer.
+pub(in crate::aep) fn on_own_layer(name: &str, own: &[u8]) -> Option<Vec<u8>> {
+    let chunks = crate::aep::parse_chunks(own, 0).ok()?;
+    let field = |id: &[u8; 4], at| {
+        let chunk = chunks.iter().find(|c| c.is(id))?;
+        crate::aep::Fields(chunk.data).u32(at)
+    };
+    let timing = Timing {
+        base: field(b"tdb4", 12)?,
+        start: 0.,
+        stretch: 1.,
+    };
+    let mut out = Chunks(Vec::new());
+    out.reference(name, timing, b"tdpi", field(b"tdpi", 0)?);
+    Some(out.0)
 }
 
 /// What some of AE's own effects have besides their parameters when they are
@@ -888,6 +1101,22 @@ mod tests {
             integer,
             display: display.into(),
         }
+    }
+
+    /// The sliders of an obsolete effect are fixed-point, but the whole-number
+    /// ones; as AE's own list has them where there is one.
+    #[test]
+    fn sliders_of_obsolete_effects_are_of_aes_kinds() {
+        let slider = |id| {
+            let kind = slider(0., 100., false, "none");
+            param(id, "Slider", kind, Value::Float(0.))
+        };
+        assert_eq!(kind_in("ADBE Box Blur", &slider(1)), Some(FIX_SLIDER));
+        assert_eq!(kind_in("ADBE Box Blur", &slider(2)), Some(SLIDER));
+        assert_eq!(kind_in("ADBE Exposure", &slider(3)), Some(FLOAT_SLIDER));
+        let mut known = slider(1);
+        known.flags.ae_type = Some(FLOAT_SLIDER);
+        assert_eq!(kind_in("ADBE Box Blur", &known), Some(FLOAT_SLIDER));
     }
 
     /// What the writer puts in `pard` reads back (`super::super::pard`) as
@@ -1015,13 +1244,13 @@ mod tests {
 
     /// Path and layer parameters say what they are on where AE would start
     /// them on something else: a path with no mask is written as none where
-    /// AE starts it on one (Stroke's Path: the first), a layer set to None as
-    /// no layer; one that has a mask is written with that mask's id, one
-    /// left at AE's start is left out.
+    /// AE starts it on one (Stroke's Path: the first); one that has a mask is
+    /// written with that mask's id, one left at AE's start is left out. A layer
+    /// is always written, as in AE's own files: the effect's own too, which a
+    /// parameter nobody touched starts on.
     #[test]
     fn references_are_written_where_ae_would_start_elsewhere() {
         use crate::aep::{Chunk, Fields, parse_chunks};
-        use bae_model::effect::OWN_LAYER;
         use bae_model::{PrimPath, PrimSpec};
         let on = |id, name, kind, default_ref| {
             let mut p = param(id, name, kind, Value::Bool(false));
@@ -1040,6 +1269,7 @@ mod tests {
                 on(3, "Third Path", ParamKind::Path, 0),
                 on(4, "Map", ParamKind::Layer, OWN_LAYER),
                 on(5, "Other Map", ParamKind::Layer, OWN_LAYER),
+                on(6, "No Map", ParamKind::Layer, 0),
             ],
             thread_safe: true,
             gpu: false,
@@ -1128,7 +1358,9 @@ mod tests {
             [
                 ("X Along Path-0001".to_owned(), Some(0)),
                 ("X Along Path-0002".to_owned(), Some(2)),
+                ("X Along Path-0004".to_owned(), Some(1)),
                 ("X Along Path-0005".to_owned(), Some(0)),
+                ("X Along Path-0006".to_owned(), Some(0)),
             ]
         );
     }
@@ -1154,10 +1386,7 @@ mod tests {
         let tree = |name: &str, attrs: &[(&str, AttrSpec)], children| PrimTree {
             name: name.into(),
             spec: PrimSpec {
-                attrs: attrs
-                    .iter()
-                    .map(|(n, a)| ((*n).into(), a.clone()))
-                    .collect(),
+                attrs: attrs.iter().map(|(n, a)| (*n, a.clone())).collect(),
                 ..PrimSpec::default()
             },
             children,
@@ -1216,6 +1445,73 @@ mod tests {
         assert_eq!(written(mine, r#"effect("Knob Control 2")(1)"#), "-_0_/-");
         assert_eq!(written(mine, "effect(1)(1) // Knob Control"), "-_0_/-");
         assert_eq!(written("Knob Control 2", "1"), "Knob Control 2");
+    }
+
+    /// AE does not open a project with a longer match name than it has room for, so
+    /// an effect and its parameters are written by what AE keeps of it.
+    #[test]
+    fn a_long_match_name_is_written_as_ae_knows_it() {
+        use crate::aep::{Chunk, Fields, parse_chunks};
+        use bae_model::PrimSpec;
+        let whole = "Universe_Transitions_Inside_Cube";
+        let known = "Universe_Transitions_Inside_Cub";
+        let def = EffectDef {
+            match_name: known.into(),
+            name: "Inside Cube".into(),
+            category: String::new(),
+            plugin: None,
+            params: vec![param(
+                9_999_990,
+                "Seed",
+                ParamKind::Checkbox,
+                Value::Bool(false),
+            )],
+            thread_safe: true,
+            gpu: false,
+        };
+        let tree = |name: &str, children| PrimTree {
+            name: name.into(),
+            spec: PrimSpec::default(),
+            children,
+        };
+        // As a project of an earlier BAE has it, and as one of today's.
+        for name in [whole, known] {
+            let mut effect = tree("Cube", vec![]);
+            let attrs = &mut effect.spec.attrs;
+            let set = |v| AttrSpec::with_value(v);
+            attrs.insert("match_name".into(), set(Value::String(name.into())));
+            attrs.insert("param:9999990".into(), set(Value::Bool(true)));
+            let layer = tree("L", vec![tree("effects", vec![effect])]);
+            let defs = |m: &str| (bae_model::effect::ae_name(m) == known).then(|| def.clone());
+            let nothing = Interchange::new(crate::format::Generator {
+                name: "test".into(),
+                version: String::new(),
+            });
+            let timing = Timing {
+                base: 24,
+                start: 0.,
+                stretch: 1.,
+            };
+            let mut out = Chunks(Vec::new());
+            let defs = Definitions::new(&nothing, &defs);
+            let size = ([100.; 3], true);
+            out.effects(&layer, timing, 1, size, &|_| None, &defs, false)
+                .unwrap();
+            fn names(chunks: &[Chunk<'_>], out: &mut Vec<String>) {
+                for c in chunks {
+                    if c.is(b"tdmn") {
+                        out.push(Fields(c.data).cstr(0, c.data.len()));
+                    }
+                    names(&c.children, out);
+                }
+            }
+            let mut found = Vec::new();
+            names(&parse_chunks(&out.0, 0).unwrap(), &mut found);
+            assert!(found.iter().any(|n| n == known), "{found:?}");
+            let seed = "Universe_Transitions_Inside_Cub-9999990";
+            assert!(found.iter().any(|n| n == seed), "{found:?}");
+            assert!(!found.iter().any(|n| n.starts_with(whole)), "{found:?}");
+        }
     }
 
     /// AE's parameters in AE's order; BAE's own parameters are left out when

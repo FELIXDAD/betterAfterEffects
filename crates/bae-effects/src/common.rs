@@ -2,12 +2,15 @@
 
 use std::sync::Arc;
 
-use bae_render::{GpuImage, IRect, ImageAlpha, RenderError};
+use bae_render::{GpuImage, IRect, ImageAlpha, RenderError, Store};
 
+use crate::drawn;
 use crate::gpu::{self, Binding, KernelKey, KernelSource, Resource, UniformWriter};
 use crate::target::EffectTarget;
 
 const SOURCE: &str = bae_gpu::wgsl!("shaders/common.wgsl");
+/// `fx_stored`: a result as 8, 16 or 32 bpc hold it ([`Store`]).
+pub(crate) const STORED: &str = bae_gpu::wgsl!("shaders/stored.wgsl");
 
 /// `input` as a premultiplied image: returned as is when it already is one,
 /// converted on the GPU when it is straight or opaque (read where it sits in
@@ -22,21 +25,23 @@ pub(crate) fn premultiplied(
         ImageAlpha::Straight => 0,
         ImageAlpha::Opaque => 1,
     };
-    convert(target, input, mode)
+    convert(target, input, mode, Store::All)
 }
 
-/// A premultiplied `input` without what 8 and 16 bpc cannot hold.
-pub(crate) fn in_range(
+/// A premultiplied `input` as `how` says.
+pub(crate) fn stored(
     target: &mut dyn EffectTarget,
     input: &GpuImage,
+    how: Store,
 ) -> Result<GpuImage, RenderError> {
-    convert(target, input, 2)
+    convert(target, input, 2, how)
 }
 
 fn convert(
     target: &mut dyn EffectTarget,
     input: &GpuImage,
     mode: u32,
+    how: Store,
 ) -> Result<GpuImage, RenderError> {
     let rt = gpu::runtime(target.gpu());
     let format = target.format();
@@ -49,7 +54,7 @@ fn convert(
     let kernel = rt.kernel(&key, || {
         Ok(KernelSource {
             label: "bae.effects.common",
-            wgsl: SOURCE.replace("WORKING_FORMAT", fmt),
+            wgsl: [STORED, SOURCE].concat().replace("WORKING_FORMAT", fmt),
             entry: "to_premultiplied",
             bindings: vec![
                 (0, Binding::Uniform(32)),
@@ -59,25 +64,22 @@ fn convert(
             workgroup: [8, 8, 1],
         })
     })?;
-    let out = target.allocate(input.rect, input.pixel_scale)?;
+    let out = drawn::output(target, &kernel, input.rect, input.pixel_scale)?;
     let mut w = UniformWriter::with_size(32);
     let [width, height] = input.texel_size();
     let r = IRect::from_size(width, height);
     w.i32s(0, &[r.x0, r.y0, r.x1, r.y1])
         .u32(16, mode)
+        .u32(20, how as u32)
         .u32(24, input.origin[0])
         .u32(28, input.origin[1]);
     let offset = gpu::push_uniform(&rt, &w);
-    let group = rt.bind_group(
-        &kernel,
-        &[
-            Resource::Uniform,
-            Resource::View(&input.view),
-            Resource::View(&out.view),
-        ],
-    );
-    let pass = target.compute_pass();
-    gpu::dispatch(pass, &kernel, &group, &[offset], r.size());
+    let resources = [
+        Resource::Uniform,
+        Resource::View(&input.view),
+        Resource::View(&out.view),
+    ];
+    drawn::run(target, &kernel, &resources, offset, &out, r.size());
     Ok(out)
 }
 

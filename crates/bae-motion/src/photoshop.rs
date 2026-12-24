@@ -228,7 +228,7 @@ fn footage(
                 v[0] -= f64::from(origin[0]);
                 v[1] -= f64::from(origin[1]);
             }
-            set(tx, &path, "path", Value::Bezier(shape))?;
+            set(tx, &path, "path", Value::Bezier(shape.into()))?;
             set(tx, &path, "mode", Value::Enum(mask.mode.clone()))?;
             set(tx, &path, "inverted", Value::Bool(mask.inverted))?;
         }

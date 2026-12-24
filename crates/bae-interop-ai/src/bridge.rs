@@ -512,6 +512,7 @@ impl<'o> Reader<'o> {
             source: SourceFormat::Bridge,
             artboards,
             warnings,
+            unlike: Vec::new(),
         }
     }
 
@@ -981,6 +982,7 @@ mod tests {
                     AiItem::Path(p) => p.name.clone().unwrap(),
                     AiItem::Group(g) => g.name.clone().unwrap(),
                     AiItem::Text(_) => "text".into(),
+                    AiItem::Image(_) => "image".into(),
                 })
                 .collect()
         };

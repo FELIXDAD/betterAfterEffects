@@ -48,6 +48,8 @@ macro_rules! missing {
     }};
 }
 
+#[rustfmt::skip]
+mod ae_suites;
 mod aegp;
 mod color;
 mod crash;
@@ -57,13 +59,21 @@ mod gaps;
 pub mod gdiplus;
 mod gpu;
 pub mod host;
+#[cfg(test)]
+mod interface;
+mod lens;
+mod masking;
+mod opengl;
 mod param_utils;
 mod paths;
+mod sample;
 mod spy;
 #[rustfmt::skip]
 mod suite_table;
 mod trace;
+#[cfg(debug_assertions)]
+pub mod using;
 
-pub use aegp::{Script, discover, discovered, has_idle_hooks, idle, set_idle_stamp};
-pub use crash::report_crashes;
+pub use aegp::{Script, discover, discovered, has_idle_hooks, idle, set_idle_stamp, with_scripts};
+pub use crash::{ending, report_crashes};
 pub use trace::timing_on;

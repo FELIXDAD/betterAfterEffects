@@ -5,7 +5,7 @@ mod footage_tests;
 mod sockets;
 #[cfg(test)]
 pub(crate) mod test_app;
-pub use actions::Requests;
+pub use actions::{Requests, keep_project};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -45,7 +45,7 @@ fn load_settings(file: Option<&Path>) -> Settings {
         return Settings::default();
     };
     let error = match std::fs::read(file) {
-        Ok(bytes) => match serde_json::from_slice(&bytes) {
+        Ok(bytes) => match bae_model::read_json(&bytes) {
             Ok(settings) => return settings,
             Err(e) => e.to_string(),
         },
@@ -295,6 +295,46 @@ struct State {
     /// window (`use_actions`): `app.quit()`, `project.close()`, a session's
     /// menu commands.
     actions: Mutex<Option<RunAction>>,
+    /// The saves scripts without a window asked for: the app does them after
+    /// the run ([`Desktop::take_save`]).
+    saves: Mutex<std::collections::VecDeque<ScriptSave>>,
+}
+
+/// A save a script asked for (`project.save()`): nobody is asked about it.
+pub struct ScriptSave {
+    /// `None`: where the project is.
+    pub path: Option<PathBuf>,
+    to: SaveFor,
+}
+
+/// Who hears how a [`ScriptSave`] went.
+enum SaveFor {
+    /// The script waiting in its window.
+    Window(u64, Requests),
+    /// An agent, whose script is over ([`Desktop::await_saves`]).
+    Agent(SaveResult),
+    /// Nobody: the script is over (a panel's).
+    Nobody,
+}
+
+type SaveResult = std::sync::mpsc::Sender<Result<String>>;
+
+impl ScriptSave {
+    /// Whether the user is there to say where an untitled project goes.
+    pub fn user_waits(&self) -> bool {
+        !matches!(self.to, SaveFor::Agent(_))
+    }
+
+    /// Tells whoever wanted it what the file lacks (empty: nothing), or why it
+    /// was not saved. Gives `result` back when nobody waits for it.
+    pub fn tell(self, result: Result<String>) -> Option<Result<String>> {
+        match self.to {
+            SaveFor::Window(id, requests) => requests.finish(id, result.map(|text| json!(text))),
+            SaveFor::Agent(agent) => drop(agent.send(result)),
+            SaveFor::Nobody => return Some(result),
+        }
+        None
+    }
 }
 
 pub(crate) fn install(app: &mut bae_app::AppBuilder) {
@@ -345,6 +385,7 @@ impl Desktop {
             sources: Mutex::default(),
             effects: Mutex::default(),
             actions: Mutex::default(),
+            saves: Mutex::default(),
         }))
     }
 
@@ -422,6 +463,15 @@ impl Desktop {
         f(engine).map_err(|e| e.to_string())
     }
 
+    /// Draws the first frame of a comp of `stage`, any stage; on any thread.
+    pub fn draw(&self, stage: &Stage, comp: &PrimPath) -> Result<crate::artwork::Drawn> {
+        let image = self.frame(stage, comp, bae_model::Time::ZERO)?;
+        Ok(crate::artwork::Drawn {
+            size: [image.width, image.height],
+            pixels: image.data,
+        })
+    }
+
     /// `comp.saveFrameToPng(time, file)`: the frame's working values as an
     /// 8-bit PNG, without the output module's colour conversion (AE).
     fn save_frame(&self, stage: &Stage, args: &Value) -> Result<Value> {
@@ -429,20 +479,33 @@ impl Desktop {
             .map_err(|e| e.to_string())?;
         let time = bae_model::Time::from_seconds(args["time"].as_f64().ok_or("expected a time")?);
         let path = self.output(Path::new(args["path"].as_str().ok_or("expected a file")?));
+        let image = self.frame(stage, &comp, time)?;
+        bae_render::png_out::write_rgba8(&path, &image).map_err(|e| e.to_string())?;
+        Ok(Value::Null)
+    }
+
+    /// A frame's working values, straight RGBA with 8 bits a channel.
+    fn frame(
+        &self,
+        stage: &Stage,
+        comp: &PrimPath,
+        time: bae_model::Time,
+    ) -> Result<bae_gpu::transfer::ImageData> {
         let samples = Arc::new(bae_anim::ImageSamples::new());
+        let mut drawn = None;
         self.with_engine(stage, None, |engine| {
             use bae_render::CompEvaluator;
             engine.anim.set_image_samples(Some(samples.clone()));
             let image = bae_gpu::drawn_whole(|| {
                 samples.clear();
-                let mut rc = engine.anim.evaluate(stage, &comp, time)?;
+                let mut rc = engine.anim.evaluate(stage, comp, time)?;
                 for _ in 0..bae_anim::SAMPLE_ROUNDS {
                     if !samples.has_requests() {
                         break;
                     }
                     engine.read_samples(stage, &rc, &samples)?;
                     engine.renderer.wait_samples(&samples)?;
-                    rc = engine.anim.evaluate(stage, &comp, time)?;
+                    rc = engine.anim.evaluate(stage, comp, time)?;
                 }
                 let request = bae_render::RenderRequest {
                     purpose: bae_render::RenderPurpose::Final,
@@ -460,15 +523,49 @@ impl Desktop {
                     .renderer
                     .read_rgba8(&frame, bae_render::OutputAlpha::Straight)
             })?;
-            bae_render::png_out::write_rgba8(&path, &image)
+            drawn = Some(image);
+            Ok(())
         })?;
-        Ok(Value::Null)
+        drawn.ok_or_else(|| "nothing was drawn".to_owned())
     }
 
     /// How scripts run the app's actions after their run (`app.quit()`,
     /// `project.close()`, a session's menu commands).
     pub fn use_actions(&self, run: impl Fn(bae_ui::Invocation) + Send + Sync + 'static) {
         *self.0.actions.lock().unwrap() = Some(Arc::new(run));
+    }
+
+    /// The file `project.save(file)` names, if it does.
+    fn save_target(&self, args: &Value) -> Result<Option<PathBuf>> {
+        let Some(path) = args["path"].as_str().map(|p| self.output(Path::new(p))) else {
+            return Ok(None);
+        };
+        let kinds = ["bae", "baez", bae_interop_ae::AEP_EXTENSION];
+        let kind = path.extension().and_then(|e| e.to_str());
+        if kind.is_some_and(|e| kinds.iter().any(|k| e.eq_ignore_ascii_case(k))) {
+            Ok(Some(path))
+        } else {
+            Err("save a project with a .bae, .baez or .aep extension".into())
+        }
+    }
+
+    /// The next save a script without a window asked for.
+    pub fn take_save(&self) -> Option<ScriptSave> {
+        self.0.saves.lock().unwrap().pop_front()
+    }
+
+    /// Hears how the saves go that the last run asked for (`None`: none). The
+    /// channel closes after the last one.
+    pub fn await_saves(&self) -> Option<std::sync::mpsc::Receiver<Result<String>>> {
+        let (send, results) = std::sync::mpsc::channel();
+        let mut any = false;
+        for save in self.0.saves.lock().unwrap().iter_mut() {
+            if matches!(save.to, SaveFor::Nobody) {
+                save.to = SaveFor::Agent(send.clone());
+                any = true;
+            }
+        }
+        any.then_some(results)
     }
 
     fn post(&self, invocation: bae_ui::Invocation) -> Result<Value> {
@@ -961,9 +1058,16 @@ impl bae_script::ScriptApplication for Desktop {
                 self.0.sockets.call(Some(scope), op, args)
             }
             "dispatchEvent" => {
-                let kind = args["type"].as_str().filter(|s| !s.is_empty()).ok_or("missing event type")?;
+                let kind = args["type"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .ok_or("missing event type")?;
                 let data = args["data"].as_str().ok_or("missing event data")?;
-                self.0.events.lock().unwrap().push((kind.to_owned(),data.to_owned()));
+                self.0
+                    .events
+                    .lock()
+                    .unwrap()
+                    .push((kind.to_owned(), data.to_owned()));
                 Ok(Value::Null)
             }
             "setting" | "saveSetting" => self.setting(op, args),
@@ -980,16 +1084,19 @@ impl bae_script::ScriptApplication for Desktop {
             )),
             "menuItem" => {
                 let id = args["id"].as_u64().ok_or("expected a menu command id")?;
-                Ok(menu_command(id)
-                    .map_or(Value::Null, |i| json!({"action": i.action, "params": i.params})))
+                Ok(menu_command(id).map_or(
+                    Value::Null,
+                    |i| json!({"action": i.action, "params": i.params}),
+                ))
             }
             // A script session's Save, Render or menu command (no window to
             // run it in now): the app runs it right after the run.
             "post" => match args["op"].as_str() {
                 Some("menu") => {
-                    let id = args["args"]["id"].as_u64().ok_or("expected a menu command id")?;
-                    let item = menu_command(id)
-                        .ok_or("unknown menu command")?;
+                    let id = args["args"]["id"]
+                        .as_u64()
+                        .ok_or("expected a menu command id")?;
+                    let item = menu_command(id).ok_or("unknown menu command")?;
                     let params = if item.params.is_empty() {
                         Value::Null
                     } else {
@@ -997,10 +1104,20 @@ impl bae_script::ScriptApplication for Desktop {
                     };
                     self.post(bae_ui::Invocation::with_params(item.action, params))
                 }
-                Some("save") if args["args"]["path"].is_string() => {
-                    Err("a script session saves the project where it is (project.save() without a file)".into())
+                Some("save") => {
+                    let path = self.save_target(&args["args"])?;
+                    let to = SaveFor::Nobody;
+                    self.0
+                        .saves
+                        .lock()
+                        .unwrap()
+                        .push_back(ScriptSave { path, to });
+                    self.post(bae_ui::Invocation::with_params(
+                        bae_ui::action::ids::SAVE,
+                        json!({"after_script": true}),
+                    ))
+                    .inspect_err(|_| drop(self.0.saves.lock().unwrap().pop_back()))
                 }
-                Some("save") => self.post(bae_ui::Invocation::new(bae_ui::action::ids::SAVE)),
                 Some("openLayer") => self.post(bae_ui::Invocation::with_params(
                     crate::actions::ids::OPEN_LAYER,
                     json!({"layer": args["args"]["layer"]}),
@@ -1018,7 +1135,9 @@ impl bae_script::ScriptApplication for Desktop {
                     "motion.edit.purge",
                     json!({"what": "all_memory"}),
                 )),
-                Some("render") => self.post(bae_ui::Invocation::new(crate::render_queue::keys::START)),
+                Some("render") => {
+                    self.post(bae_ui::Invocation::new(crate::render_queue::keys::START))
+                }
                 _ => Err("unknown command".into()),
             },
             // From a session (`desktopDialog`); interactive runs show them
@@ -1073,7 +1192,8 @@ impl bae_script::ScriptApplication for Desktop {
                 })
             }
             "photoshop" => {
-                let kind = serde_json::from_value(args["kind"].clone()).map_err(|e| e.to_string())?;
+                let kind =
+                    serde_json::from_value(args["kind"].clone()).map_err(|e| e.to_string())?;
                 crate::dialogs::photoshop::script_photoshop(&self.path(args)?, kind)
             }
             "import" => {
@@ -1087,9 +1207,8 @@ impl bae_script::ScriptApplication for Desktop {
                 // Read again, a part of a sequence is that part.
                 let item = args["item"].as_str().and_then(|p| PrimPath::new(p).ok());
                 let part = item.filter(|_| args["keep"] == true);
-                let part = part.and_then(|item| {
-                    bae_model::asset::sequence_part(&stage.prim(&item)?)
-                });
+                let part =
+                    part.and_then(|item| bae_model::asset::sequence_part(&stage.prim(&item)?));
                 let file = crate::import::script_footage(
                     &path,
                     *sequence == true,

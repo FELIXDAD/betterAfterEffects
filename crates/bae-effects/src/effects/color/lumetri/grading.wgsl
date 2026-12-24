@@ -1,5 +1,5 @@
 struct Grading {
-    image:FxImage, origin:vec2i, floating:u32, flags:u32, bounds:vec4i,
+    image:FxImage, origin:vec2i, store:u32, flags:u32, bounds:vec4i,
     creative:vec4f, shadows:vec3f, balance:f32, highlights:vec3f, curve_mask:u32,
     lift:vec4f, midtone:vec3f, curve_white:f32, gain:vec3f, wheel_white:f32,
     key_color:vec3f, has_key:u32, range:vec4f,
@@ -253,26 +253,35 @@ fn main(@builtin(global_invocation_id) id:vec3u) {
         c=u.curve_white*vec3f(curve(1u,c.r),curve(2u,c.g),curve(3u,c.b));
     }
     if (u.curve_mask & 496u) != 0u {
-        // Every secondary curve selects from the same post-RGB input.
+        // Every secondary curve selects from the same post-RGB input; the
+        // saturations come first, then the hue, then the luma.
         let input_light = linear(c);
-        let input_hsl = fx_hsl(input_light);
-        let input_luma = dot(input_light,luma);
-        var light = input_light;
-        if (u.curve_mask & 16u) != 0u {
-            light = input_luma + (light-input_luma) * max(0.,1.+curve(4u,input_hsl.x));
+        let hue = fx_hsl(input_light).x;
+        let input_luma = dot(c,luma);
+        let chroma = c.br-input_luma;
+        var factor = 1.;
+        if (u.curve_mask & 16u) != 0u { factor *= max(0.,1.+curve(4u,hue)); }
+        if (u.curve_mask & 128u) != 0u { factor *= max(0.,1.+curve(7u,input_luma)); }
+        if (u.curve_mask & 256u) != 0u {
+            let squares = vec3f(chroma.x*chroma.x,chroma.x*chroma.y,chroma.y*chroma.y);
+            factor *= max(0.,1.+curve(8u,sqrt(max(0.,dot(squares,vec3f(1.0116,.0603,1.0899))))));
+        }
+        if factor != 1. {
+            let y = dot(input_light,luma);
+            c = max(vec3f(0.),encoded(y+(input_light-y)*factor));
         }
         if (u.curve_mask & 32u) != 0u {
-            let hsl = fx_hsl(encoded(light));
-            light = linear(fx_rgb(vec3f(fract(hsl.x + curve(5u,input_hsl.x)),hsl.yz)));
+            // Around the grey axis, half a turn at 1; the luma stays.
+            let turn = 3.14159265*curve(5u,hue);
+            let turned = cos(turn)*c-sin(turn)*.57735027*(c.brg-c.gbr);
+            c = max(vec3f(0.),turned+dot(c-turned,luma));
         }
         if (u.curve_mask & 64u) != 0u {
-            light *= exp2(curve(6u,input_hsl.x));
+            // Less for what has next to no colour.
+            let y = dot(c,luma);
+            let colour = length((c.br-y)/vec2f(1.8556,1.5748));
+            c += curve(6u,hue)*y*min(1.,10.*colour);
         }
-        let y = dot(light,luma);
-        var factor = 1.;
-        if (u.curve_mask & 128u) != 0u { factor *= max(0.,1.+curve(7u,input_luma)); }
-        if (u.curve_mask & 256u) != 0u { factor *= max(0.,1.+curve(8u,input_hsl.y)); }
-        c = encoded(select(y + (light-y)*factor, light, factor == 1.));
     }
     if (u.flags&2u)!=0u {
         c/=u.wheel_white;
@@ -296,5 +305,5 @@ fn main(@builtin(global_invocation_id) id:vec3u) {
         }
     }
     if (u.flags&8u)!=0u {c=vignette(c,pos);}
-    textureStore(dst,id.xy,fx_output(c,src_color.a,u.floating!=0u));
+    textureStore(dst,id.xy,fx_output(c,src_color.a,u.store));
 }

@@ -1,5 +1,6 @@
 //! Generators with image dependencies, temporal parameters or multiple GPU passes.
 mod bucket;
+mod burst;
 mod definitions;
 mod eyedropper;
 mod rays;
@@ -15,6 +16,7 @@ use bae_gpu::wgpu;
 use bae_model::{EffectDef, Value};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
 use bucket::PaintBucket;
+use burst::LightBurst;
 pub(crate) use definitions::{
     cc_light_burst_2_5, cc_light_rays, eyedropper_fill, paint_bucket, radio_waves,
 };
@@ -38,14 +40,20 @@ struct Pass {
     label: &'static str,
     shader: &'static str,
     bytes: u32,
+    /// It reads its first image with `fx_filtered`.
+    filtered: bool,
 }
 impl Pass {
     fn kernel(
         &self,
         rt: &gpu::Runtime,
         format: wgpu::TextureFormat,
-    ) -> Result<std::sync::Arc<gpu::Kernel>, RenderError> {
-        image_grid::kernel(rt, format, self.label, self.shader, self.bytes)
+    ) -> Result<(std::sync::Arc<gpu::Kernel>, bool), RenderError> {
+        let (label, shader, bytes) = (self.label, self.shader, self.bytes);
+        if self.filtered {
+            return image_grid::kernel_filtered(rt, format, label, shader, bytes);
+        }
+        Ok((image_grid::kernel(rt, format, label, shader, bytes)?, false))
     }
     fn encode(
         &self,
@@ -75,16 +83,15 @@ impl Pass {
         }
         u.i32s(64, &image_grid::rect4(roi));
         let rt = gpu::runtime(target.gpu());
-        let kernel = self.kernel(&rt, target.format())?;
-        let group = rt.bind_group(
-            &kernel,
-            &[
-                Resource::Uniform,
-                Resource::View(&images[0].view),
-                Resource::View(&images[1].view),
-                Resource::View(&out.view),
-            ],
-        );
+        let (kernel, sampler) = self.kernel(&rt, target.format())?;
+        let bound = [
+            Resource::Uniform,
+            Resource::View(&images[0].view),
+            Resource::View(&images[1].view),
+            Resource::View(&out.view),
+            Resource::LinearSampler,
+        ];
+        let group = rt.bind_group(&kernel, &bound[..if sampler { 5 } else { 4 }]);
         let mut pass = target
             .encoder()
             .begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -102,6 +109,7 @@ impl Pass {
     }
 }
 pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
+    burst::PASS.kernel(rt, format)?;
     rays::PASS.kernel(rt, format)?;
     waves::PASS.kernel(rt, format)?;
     eyedropper::SAMPLE.kernel(rt, format)?;

@@ -18,14 +18,17 @@ use std::path::{Path, PathBuf};
 use std::process::ChildStdin as RunnerInput;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bae_ipc::shm::{Shm, ShmSpec};
 use bae_ipc::{read_message, write_message};
 use serde::{Deserialize, Serialize};
 
+use crate::answers::{Answers, Question};
 use crate::caps::EffectCaps;
+use crate::definitions::{Definition, Told};
+use crate::keys::{KeySet, KeysHeld};
 use crate::params::{ParamDescriptor, ParamValue};
 use crate::turns::{Turn, Turns};
 use crate::ui::{Rgba, UiAnswer, UiEvent, UiEventKind};
@@ -120,7 +123,21 @@ impl Depth {
             Depth::Float => 16,
         }
     }
+
+    /// Bytes from one row of a world `width` pixels wide to the next.
+    pub fn row_bytes(self, width: u32) -> usize {
+        (width as usize * self.pixel_bytes()).next_multiple_of(ROW_ALIGN)
+    }
+
+    /// Bytes of a world of `width` × `height` pixels.
+    pub fn world_bytes(self, width: u32, height: u32) -> usize {
+        self.row_bytes(width) * height as usize
+    }
 }
+
+/// AE's worlds have rows of whole multiples of this many bytes, and begin at
+/// one.
+pub const ROW_ALIGN: usize = 64;
 
 /// When a frame is: `time / scale` seconds, frames `step` apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -180,10 +197,20 @@ pub struct LayerInfo {
     pub out_point: f64,
     /// Comp seconds per layer second (time stretch).
     pub stretch: f64,
+    /// Its Quality switch is at Draft (or Wireframe).
+    pub draft: bool,
+    /// How wide its pixels are to their height.
+    pub pixel_aspect: f64,
+    /// How long its source is, in layer seconds (its comp for one without an
+    /// end of its own).
+    pub duration: f64,
     /// An adjustment layer.
     pub adjustment: bool,
     /// A 3D layer.
     pub three_d: bool,
+    /// The effect gets one colour all over: a solid's, without masks or other effects
+    /// before it.
+    pub solid: bool,
     /// Its content's bounds in its pixels at full resolution (left, top,
     /// right, bottom), before effects.
     pub bounds: [f64; 4],
@@ -198,6 +225,40 @@ pub struct LayerInfo {
     /// AE's layer id: the same for the layer in every frame, different for
     /// other layers.
     pub id: u32,
+}
+
+/// A layer played backwards is asked for this much before (AE 26.2.1), in
+/// layer seconds: at an edge, the frame that ends there.
+pub const BACKWARDS: f64 = 1.0 / 3000.0;
+
+impl LayerInfo {
+    fn back(&self) -> f64 {
+        if self.stretch < 0.0 { BACKWARDS } else { 0.0 }
+    }
+
+    /// The comp time of layer time `t`, seconds.
+    pub fn to_comp(&self, t: f64) -> f64 {
+        self.start + (t + self.back()) * self.stretch
+    }
+
+    /// The layer time at comp time `t`, seconds.
+    pub fn to_layer(&self, t: f64) -> f64 {
+        (t - self.start) / self.stretch - self.back()
+    }
+
+    /// The layer time it begins at and how long it lasts, layer seconds: one
+    /// played backwards begins at its comp out point.
+    pub fn span(&self) -> [f64; 2] {
+        let first = if self.stretch < 0.0 {
+            self.out_point
+        } else {
+            self.in_point
+        };
+        [
+            (first - self.start) / self.stretch,
+            (self.out_point - self.in_point) / self.stretch.abs(),
+        ]
+    }
 }
 
 /// What a layer holds (AE's layer object types).
@@ -286,7 +347,7 @@ impl OtherFrame {
 
     /// Bytes of its pixels at `depth`.
     pub fn len(&self, depth: Depth) -> usize {
-        self.width as usize * self.height as usize * depth.pixel_bytes()
+        depth.world_bytes(self.width, self.height)
     }
 }
 
@@ -308,6 +369,90 @@ pub struct FrameContext {
     /// What the plug-in keeps of the effect besides its parameters.
     #[serde(default)]
     pub kept: Kept,
+    /// The comp's shutter angle and phase in degrees when the layer is motion
+    /// blurred: a plug-in that blurs its own motion goes by them.
+    #[serde(default)]
+    pub shutter: Option<[f64; 2]>,
+    /// What its layers sound like, as far as the plug-in asked before.
+    #[serde(default)]
+    pub sounds: Vec<Sound>,
+    /// The frame is rendered ahead: the comp's layers are as in an earlier one. A
+    /// plug-in that asks what they are at this one's time gets no frame
+    /// ([`Reply::NeedsTimes`]): it is rendered when its time comes.
+    #[serde(default)]
+    pub ahead: bool,
+}
+
+impl FrameContext {
+    /// All of it but the sounds.
+    pub fn silent(&self) -> Self {
+        FrameContext {
+            animation: self.animation.clone(),
+            comp: self.comp.clone(),
+            masks: self.masks.clone(),
+            same: self.same.clone(),
+            kept: self.kept.clone(),
+            shutter: self.shutter,
+            sounds: Vec::new(),
+            ahead: self.ahead,
+        }
+    }
+}
+
+/// A stretch of a layer's sound that a plug-in asks for (PF_CHECKOUT_LAYER_AUDIO).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SoundAsk {
+    /// The layer parameter (0: the effect's own layer).
+    pub param: u32,
+    /// From when, in the effect's layer's time: `start` / `scale` seconds.
+    pub start: i64,
+    /// How long, over the same `scale`.
+    pub duration: i64,
+    /// Parts of a second.
+    pub scale: u32,
+    /// Samples a second.
+    pub rate: u32,
+}
+
+impl SoundAsk {
+    /// How many samples that is (AE cuts a part of one).
+    pub fn samples(&self) -> i64 {
+        let all = self.duration.max(0) as u128 * u128::from(self.rate);
+        (all / u128::from(self.scale.max(1))) as i64
+    }
+}
+
+/// [`SoundAsk`]'s sound: stereo samples at its rate, -1 to 1.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Sound {
+    /// What was asked for.
+    pub ask: SoundAsk,
+    /// How many samples there are: what was asked for by the layer's stretch, below 0
+    /// for one that is played backwards.
+    pub samples: i64,
+    /// Left, right, left, right …; silence follows when there are fewer.
+    pub pcm: Pcm,
+}
+
+/// The samples of [`Sound`], sent as bytes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pcm(pub Vec<f32>);
+
+#[derive(Serialize, Deserialize)]
+struct PcmBytes(#[serde(with = "bae_model::base64_bytes")] Vec<u8>);
+
+impl Serialize for Pcm {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        PcmBytes(self.0.iter().flat_map(|v| v.to_le_bytes()).collect()).serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for Pcm {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let bytes = PcmBytes::deserialize(d)?.0;
+        let (each, _) = bytes.as_chunks::<4>();
+        Ok(Pcm(each.iter().map(|b| f32::from_le_bytes(*b)).collect()))
+    }
 }
 
 /// What a plug-in keeps of one use of its effect besides the parameters (AE's
@@ -414,8 +559,16 @@ pub struct CompInfo {
     pub hide_shy_layers: bool,
     /// Preserve resolution when nested.
     pub preserve_resolution: bool,
+    /// Preserve frame rate when nested or in the render queue.
+    pub preserve_frame_rate: bool,
     /// The render's resolution as AE's downsample factor (1 full, 2 half).
     pub downsample: u32,
+    /// Its label colour, 0 none.
+    #[serde(default)]
+    pub label: i32,
+    /// Its comment in the Project panel.
+    #[serde(default)]
+    pub comment: String,
 }
 
 /// What the effect's parameters do over time, for AE's Param Utils suite:
@@ -504,8 +657,11 @@ pub struct CompLayer {
     pub facts: Option<LayerFacts>,
     /// Its property tree (AE's Dynamic Stream suite), for plug-ins that walk
     /// layers' properties.
-    #[serde(default)]
-    pub tree: Option<StreamNode>,
+    #[serde(default, with = "shared_tree")]
+    pub tree: Option<Arc<StreamNode>>,
+    /// The effects in the tree ([`StreamNode::definition`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub definitions: Vec<Definition>,
     /// A text layer's character contours in its pixels (AE's text
     /// outlines; mode, opacity and feathers unused), sent with the tree.
     #[serde(default)]
@@ -513,6 +669,27 @@ pub struct CompLayer {
     /// The comp it shows, sent with the tree.
     #[serde(default)]
     pub nested: Option<NestedComp>,
+    /// The keyframes of its own properties, and its markers, for a plug-in that asks for
+    /// them ([`LayerDetail::Keys`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keys: Option<KeySet>,
+}
+
+mod shared_tree {
+    use super::*;
+
+    pub fn serialize<S: serde::Serializer>(
+        v: &Option<Arc<StreamNode>>,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        v.as_deref().serialize(s)
+    }
+
+    pub fn deserialize<'de, D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> Result<Option<Arc<StreamNode>>, D::Error> {
+        Ok(Option::<StreamNode>::deserialize(d)?.map(Arc::new))
+    }
 }
 
 /// A comp in the effect's comp, for plug-ins that walk into it.
@@ -546,6 +723,9 @@ pub struct StreamNode {
     pub text: Option<String>,
     /// Keyframed or driven by an expression.
     pub animated: bool,
+    /// Of an effect: which it is, one of [`CompLayer::definitions`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub definition: Option<u64>,
     /// A group's members, in order.
     pub children: Vec<StreamNode>,
 }
@@ -584,6 +764,14 @@ pub enum StreamKind {
     Path,
     /// A text document.
     Text,
+    /// Markers.
+    Marker,
+    /// A mask of the layer's, by its number.
+    Mask,
+    /// A layer, by its id (0: none).
+    Layer,
+    /// Data of an effect's own.
+    Data,
 }
 
 /// A layer's name, switches, compositing and source, as AE's Layer suite
@@ -666,11 +854,17 @@ pub struct SourceItem {
     pub has_video: bool,
     /// It has audio.
     pub has_audio: bool,
+    /// Its label colour, 0 none.
+    #[serde(default)]
+    pub label: i32,
+    /// Its comment in the Project panel.
+    #[serde(default)]
+    pub comment: String,
 }
 
 /// A layer stream's value (AEGP_LayerStream `which`), its components in
 /// AE's units (colours alpha first), and whether it is animated.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LayerStream {
     /// The AEGP_LayerStream.
     pub which: i32,
@@ -678,6 +872,41 @@ pub struct LayerStream {
     pub value: [f64; 4],
     /// Keyframed or driven by an expression.
     pub animated: bool,
+    /// It has an expression that is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expression: Option<StreamExpression>,
+}
+
+/// A layer stream's expression.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StreamExpression {
+    /// As it was written.
+    pub source: String,
+    /// What it gives now, for a plug-in that asks ([`LayerDetail::Keys`]).
+    pub value: Option<[f64; 4]>,
+}
+
+/// A layer property's value as its layer stream has it, in AE's units; `None` for what
+/// is no stream's.
+pub fn stream_numbers(value: &bae_model::Value) -> Option<[f64; 4]> {
+    use bae_model::Value;
+    Some(match value {
+        Value::Float(v) => [*v, 0.0, 0.0, 0.0],
+        Value::Int(v) => [*v as f64, 0.0, 0.0, 0.0],
+        Value::Bool(v) => [f64::from(u8::from(*v)), 0.0, 0.0, 0.0],
+        Value::Vec2([x, y]) => [*x, *y, 0.0, 0.0],
+        Value::Vec3([x, y, z]) => [*x, *y, *z, 0.0],
+        // AEGP_ColorVal: alpha first.
+        Value::Color([r, g, b, a]) => [*a, *r, *g, *b],
+        Value::Time(t) => [t.as_seconds(), 0.0, 0.0, 0.0],
+        // The falloff's place in AE's menu.
+        Value::Enum(v) => {
+            let menu = ["none", "smooth", "inverse_square_clamped"];
+            let place = menu.iter().position(|m| m == v)?;
+            [place as f64 + 1.0, 0.0, 0.0, 0.0]
+        }
+        _ => return None,
+    })
 }
 
 /// A layer rendered for a plug-in through AEGP's layer render options: the
@@ -731,6 +960,10 @@ pub struct Frame {
     pub scale: f64,
     /// The output: it may reach outside the input (a glow).
     pub output: Rect,
+    /// What the plug-in is asked for, wherever its layer ends: AE asks for the same
+    /// all through a frame. `None`: for the output.
+    #[serde(default)]
+    pub asked: Option<Rect>,
     /// Where the effect's layer is in its comp.
     pub layer: LayerInfo,
     /// The working colour space is linear (else gamma-encoded).
@@ -740,12 +973,13 @@ pub struct Frame {
 impl Frame {
     /// Bytes of input pixels.
     pub fn input_len(&self) -> usize {
-        self.width as usize * self.height as usize * self.depth.pixel_bytes()
+        self.depth.world_bytes(self.width, self.height)
     }
 
     /// Bytes of output pixels.
     pub fn output_len(&self) -> usize {
-        self.output.width() as usize * self.output.height() as usize * self.depth.pixel_bytes()
+        self.depth
+            .world_bytes(self.output.width(), self.output.height())
     }
 }
 
@@ -754,11 +988,19 @@ impl Frame {
 /// region (and wrap it as a buffer of its own).
 pub const REGION_ALIGN: usize = 16384;
 
+/// Bytes after every world's pixels that are still its memory. AE 26.2.1
+/// leaves at least this many after the last row of every world it gives or
+/// makes (4 KiB more than the pixels, then rounded up by the allocator: measured
+/// on macOS): a plug-in that writes a little past the end (a vector's width) does
+/// no harm there.
+pub const WORLD_SLACK: usize = 4096;
+
 /// Bytes of frame memory that stay when later frames need less.
 const KEPT_FRAME_MEMORY: usize = 512 << 20;
 
 /// Where a frame's pixels are in the frame memory: the input, the other
-/// frames in their order, the output; each region aligned.
+/// frames in their order, the output; each region aligned, with at least
+/// [`WORLD_SLACK`] bytes after it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FrameLayout {
     /// The input.
@@ -777,7 +1019,7 @@ impl FrameLayout {
         let mut at = 0;
         let mut region = |len: usize| {
             let start = at;
-            at = (start + len).next_multiple_of(REGION_ALIGN);
+            at = (start + len + WORLD_SLACK).next_multiple_of(REGION_ALIGN);
             start..start + len
         };
         let input = region(frame.input_len());
@@ -845,6 +1087,9 @@ pub enum DialogAction {
     /// Only PF_Cmd_UPDATE_PARAMS_UI: which controls it shows with the values
     /// there are.
     Update,
+    /// Nothing but its sequence setup: what the plug-in keeps of a new one is in
+    /// [`DialogResult::kept`].
+    New,
     /// PF_Cmd_EVENT on a control the plug-in draws itself.
     Event(UiEvent),
     /// PF_Cmd_DO_DIALOG.
@@ -859,7 +1104,10 @@ impl DialogAction {
     pub fn is_quiet(self) -> bool {
         matches!(
             self,
-            DialogAction::Changed(_) | DialogAction::Update | DialogAction::Event(_)
+            DialogAction::Changed(_)
+                | DialogAction::Update
+                | DialogAction::New
+                | DialogAction::Event(_)
         )
     }
 }
@@ -868,7 +1116,7 @@ impl DialogAction {
     /// The user may do something in a window of the plug-in's until it answers.
     fn may_take_long(self) -> bool {
         match self {
-            DialogAction::Update => false,
+            DialogAction::Update | DialogAction::New => false,
             DialogAction::Event(event) => event.kind == UiEventKind::Click,
             // (It may say something about the value.)
             DialogAction::Changed(_) => true,
@@ -938,6 +1186,9 @@ pub struct DialogResult {
 /// Asks the user for a colour, with this title and starting from this one
 /// (PF_AppColorPickerDialog): `None` if they cancel.
 pub type PickColor<'a> = &'a mut dyn FnMut(&str, Rgba) -> Option<Rgba>;
+
+/// Runs a script a plug-in asks for while the user uses it ([`Reply::Script`]).
+pub type RunScript<'a> = &'a mut dyn FnMut(&str) -> ScriptOutcome;
 
 /// A request to the runner.
 #[derive(Debug, Serialize, Deserialize)]
@@ -1056,9 +1307,10 @@ pub enum Reply {
     Dialog(DialogResult),
     /// The output is in the shared memory.
     Rendered,
-    /// [`Self::Rendered`], but the plug-in asked for values BAE did not send, at
-    /// these times ([`PreRendered::values_at`]): it got the nearest ones.
-    RenderedAsking(Vec<f64>),
+    /// [`Self::Rendered`], but the plug-in asked for values BAE did not send, and got the
+    /// nearest ones: all times it asked at ([`PreRendered::values_at`]). Or it did not
+    /// ask for these of the sounds it was sent ([`FrameContext::sounds`]).
+    RenderedAsking(Vec<f64>, Vec<SoundAsk>),
     /// [`Request::Bounds`].
     Bounds(PreRendered),
     /// Done.
@@ -1068,6 +1320,12 @@ pub enum Reply {
     /// The plug-in asked more about the comp's layers than BAE sent (no
     /// [`CompLayer::facts`] or [`CompLayer::tree`]): render again with it.
     NeedsLayers(LayerDetail),
+    /// The plug-in asked for a layer at another time only when it rendered: from now
+    /// on [`Request::Bounds`] says so before. Render again.
+    NeedsTimes,
+    /// The plug-in asked for sounds BAE did not send ([`FrameContext::sounds`]).
+    /// Render again with them.
+    NeedsSounds(Vec<SoundAsk>),
     /// The plug-in cancelled the frame (`PF_Interrupt_CANCEL`) and gave no
     /// reason.
     Cancelled,
@@ -1085,6 +1343,9 @@ pub enum Reply {
 pub enum LayerDetail {
     /// Their names, switches and sources ([`CompLayer::facts`]).
     Facts,
+    /// The keyframes of their own properties, and their markers ([`CompLayer::keys`]), and
+    /// what their expressions give ([`StreamExpression::value`]).
+    Keys,
     /// Their properties too ([`CompLayer::tree`]), and nested comps.
     Trees,
 }
@@ -1102,8 +1363,18 @@ pub enum RunnerError {
     /// The plug-in asked more about layers than BAE sent
     /// ([`Reply::NeedsLayers`]).
     NeedsLayers(LayerDetail),
+    /// The plug-in asked for layers at other times than BAE knew of
+    /// ([`Reply::NeedsTimes`]).
+    NeedsTimes,
+    /// The plug-in asked for these sounds ([`Reply::NeedsSounds`]).
+    NeedsSounds(Vec<SoundAsk>),
     /// The plug-in cancelled the frame ([`Reply::Cancelled`]).
     Cancelled,
+    /// NVIDIA's CUDA driver crashed under the plug-in, as it does when the
+    /// graphics card has no memory left: the plug-in's runners start without CUDA
+    /// from now on ([`Runner::start_for`]), and it renders on the processor. Try
+    /// again.
+    CudaCrashed,
     /// The frame was no longer wanted past [`Patience::min`]
     /// ([`Runner::set_wanted`]): the runner was stopped. Not the plug-in's
     /// fault.
@@ -1118,10 +1389,23 @@ impl std::fmt::Display for RunnerError {
             RunnerError::NeedsLayers(LayerDetail::Facts) => {
                 write!(f, "the plug-in asks about layers what BAE did not send")
             }
+            RunnerError::NeedsLayers(LayerDetail::Keys) => {
+                write!(f, "the plug-in asks for layers' keyframes BAE did not send")
+            }
             RunnerError::NeedsLayers(LayerDetail::Trees) => {
                 write!(f, "the plug-in walks layers' properties BAE did not send")
             }
+            RunnerError::NeedsSounds(_) => write!(f, "the plug-in asks what a layer sounds like"),
+            RunnerError::NeedsTimes => {
+                write!(f, "the plug-in asks for a layer at a time BAE did not send")
+            }
             RunnerError::Cancelled => write!(f, "the plug-in cancelled the frame"),
+            RunnerError::CudaCrashed => {
+                write!(
+                    f,
+                    "CUDA crashed under the plug-in, which starts again without it"
+                )
+            }
             RunnerError::Abandoned => write!(
                 f,
                 "the frame was no longer wanted; the plug-in working on it was stopped"
@@ -1232,14 +1516,16 @@ pub fn signal_name(signal: i32) -> Option<&'static str> {
 /// the rest (the plug-in's own messages, `BAE_AEX_TRACE` and
 /// `BAE_AEX_TIMING` lines) as info. Without this it went to BAE's own error
 /// output, which is no log file (none at all for the Windows app).
-fn log_runner_output(output: impl io::Read, pid: u32) {
+/// Whether the runner said it crashed in CUDA's driver.
+fn log_runner_output(output: impl io::Read, pid: u32) -> bool {
     use std::io::BufRead;
     let mut output = io::BufReader::new(output);
     let mut line = Vec::new();
+    let mut cuda = false;
     loop {
         line.clear();
         match output.read_until(b'\n', &mut line) {
-            Ok(0) | Err(_) => break,
+            Ok(0) | Err(_) => break cuda,
             Ok(_) => {}
         }
         let text = String::from_utf8_lossy(&line);
@@ -1248,6 +1534,7 @@ fn log_runner_output(output: impl io::Read, pid: u32) {
             continue;
         }
         let said = text.strip_prefix("bae-aex-runner: ").unwrap_or(text);
+        cuda |= said.starts_with("crashed") && said.contains(" at nvcuda");
         match runner_line_level(text) {
             tracing::Level::WARN => tracing::warn!(target: "bae_aex_runner", pid, "{said}"),
             tracing::Level::DEBUG => tracing::debug!(target: "bae_aex_runner", pid, "{said}"),
@@ -1282,6 +1569,10 @@ fn runner_line_level(line: &str) -> tracing::Level {
 /// runner starts without it, or every frame would stop one.
 static LEFT_OUT: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
 
+/// The plug-in files CUDA's driver crashed under ([`RunnerError::CudaCrashed`]).
+/// Others keep it: the driver's Direct3D side needs it itself.
+static WITHOUT_CUDA: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
 /// How long a runner whose output ended is given to finish exiting, so the
 /// crash message can say how it ended.
 const CRASH_WAIT: Duration = Duration::from_secs(1);
@@ -1312,6 +1603,8 @@ pub struct Runner {
     wanted: Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>,
     /// [`Runner::take_asked`].
     asked: Vec<f64>,
+    /// [`Runner::take_unheard`].
+    unheard: Vec<SoundAsk>,
     /// How long a plug-in may take to load.
     load_timeout: Duration,
     /// [`Runner::starts_alone`], until it has started.
@@ -1319,10 +1612,19 @@ pub struct Runner {
     /// The [`Kept::id`] it has of each instance: the data is sent once, not
     /// with every frame.
     kept: std::collections::HashMap<u64, u64>,
+    /// The layers' keyframes it has.
+    keys: KeysHeld,
+    /// The effects it was told of.
+    told: Told,
     /// The plug-in and which of its effects.
     serves: String,
     /// The [`Kept::id`] sent with the request it works on.
     restores: Option<u64>,
+    /// What it said to [`Runner::bounds`].
+    answers: Answers,
+    /// The plug-in file, and what [`log_runner_output`] found once its error output
+    /// ended; none for a runner without CUDA.
+    cuda_crashed: Option<(PathBuf, Receiver<bool>)>,
 }
 
 /// [`Runner::serves`].
@@ -1333,8 +1635,24 @@ fn serves(plugin: &Path, effect: u32) -> String {
 impl Runner {
     /// Starts `program` (the runner executable).
     pub fn start(program: &Path) -> Result<Runner, RunnerError> {
+        Self::started(program, None)
+    }
+
+    /// [`Runner::start`] for the plug-in file `plugin`: without CUDA when that
+    /// crashed under it before.
+    pub fn start_for(program: &Path, plugin: &Path) -> Result<Runner, RunnerError> {
+        Self::started(program, Some(plugin))
+    }
+
+    fn started(program: &Path, plugin: Option<&Path>) -> Result<Runner, RunnerError> {
         let mut cmd = Command::new(program);
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+        let without = WITHOUT_CUDA.lock().unwrap_or_else(PoisonError::into_inner);
+        let cuda = plugin.filter(|p| !without.iter().any(|w| w == p));
+        drop(without);
+        if plugin.is_some() && cuda.is_none() {
+            cmd.env("CUDA_VISIBLE_DEVICES", "-1");
+        }
         #[cfg(unix)]
         let stdin = {
             use std::os::fd::OwnedFd;
@@ -1359,9 +1677,10 @@ impl Runner {
         let pid = child.id();
         // Read until the runner ends, or it would block once the pipe is
         // full.
+        let (said, cuda_crashed) = channel();
         if let Err(e) = std::thread::Builder::new()
             .name("bae-aex-runner-log".into())
-            .spawn(move || log_runner_output(stderr, pid))
+            .spawn(move || said.send(log_runner_output(stderr, pid)))
         {
             let _ = child.kill();
             let _ = child.wait();
@@ -1393,11 +1712,16 @@ impl Runner {
             answer_within: Duration::from_secs(60),
             wanted: None,
             asked: Vec::new(),
+            unheard: Vec::new(),
             load_timeout: LOAD_TIMEOUT,
             alone: None,
             kept: Default::default(),
+            keys: KeysHeld::default(),
+            told: Told::default(),
             serves: String::new(),
             restores: None,
+            answers: Answers::default(),
+            cuda_crashed: cuda.map(|plugin| (plugin.to_owned(), cuda_crashed)),
         })
     }
 
@@ -1460,6 +1784,14 @@ impl Runner {
         measure(&self.child).filter(|_| self.alive)
     }
 
+    /// `comp` as a message has it: what the runner has is left out.
+    fn told_layers(&mut self, comp: &[CompLayer]) -> Vec<CompLayer> {
+        let mut comp = comp.to_vec();
+        self.keys.leave_out(&mut comp);
+        self.told.tell(&mut comp);
+        comp
+    }
+
     /// Waits for frames with `patience` instead of [`Patience::FRAME`].
     pub fn set_patience(&mut self, patience: Patience) {
         self.patience = patience;
@@ -1475,6 +1807,7 @@ impl Runner {
         mut dialog: Dialog,
         mut input: impl FnMut(LayerTime, u32) -> Option<([u32; 2], Vec<u8>)>,
         pick: PickColor<'_>,
+        script: RunScript<'_>,
     ) -> Result<DialogResult, RunnerError> {
         let within = (!dialog.action.may_take_long()).then_some(self.answer_within);
         let _turn = within.map(|_| self.turn());
@@ -1482,6 +1815,7 @@ impl Runner {
         self.serves = serves(&plugin, effect);
         let left_out = self.leaves_out(&dialog.context.kept);
         dialog.context = self.told(instance, &dialog.context);
+        dialog.comp = self.told_layers(&dialog.comp);
         self.send(&Request::Dialog {
             plugin,
             effect,
@@ -1509,6 +1843,10 @@ impl Runner {
                 Reply::PickColor { title, color } => {
                     let picked = pick(&title, color);
                     self.send(&Request::Picked(picked))?;
+                }
+                Reply::Script { source } => {
+                    let (result, stamp) = script(&source);
+                    self.send(&Request::ScriptDone { result, stamp })?;
                 }
                 Reply::DialogFrame(at, scale) => {
                     let (size, shm) = if let Some((size, pixels)) = input(at, scale) {
@@ -1557,6 +1895,19 @@ impl Runner {
             Some(status) => format!("the plug-in crashed ({})", ending(status)),
             None => "the plug-in crashed".into(),
         };
+        if let Some((plugin, said)) = self.cuda_crashed.take()
+            && said.recv_timeout(CRASH_WAIT) == Ok(true)
+        {
+            tracing::warn!(
+                "{}: {why} in CUDA's driver; it runs without CUDA from now on",
+                plugin.display()
+            );
+            let mut all = WITHOUT_CUDA.lock().unwrap_or_else(PoisonError::into_inner);
+            all.push(plugin);
+            drop(all);
+            self.stop(why);
+            return RunnerError::CudaCrashed;
+        }
         self.stop(why)
     }
 
@@ -1588,6 +1939,11 @@ impl Runner {
             return Err(RunnerError::Crashed(
                 "the plug-in runner has stopped".into(),
             ));
+        }
+        match request {
+            Request::Bounds { .. } => {}
+            Request::Render { instance, at, .. } => self.answers.drawn(*instance, *at),
+            _ => self.answers.clear(),
         }
         let stdin = self.stdin.as_mut().expect("open until dropped");
         if let Err(e) = write_message(stdin, request) {
@@ -1659,7 +2015,7 @@ impl Runner {
     /// A message read from the runner as its reply.
     fn reply(&mut self, message: io::Result<Vec<u8>>) -> Result<Reply, RunnerError> {
         let reply = match message {
-            Ok(bytes) => serde_json::from_slice::<Reply>(&bytes)
+            Ok(bytes) => bae_model::read_json::<Reply>(&bytes)
                 .map_err(|e| self.stop(format!("bad reply from the plug-in runner: {e}")))?,
             Err(_) => return Err(self.crashed()),
         };
@@ -1717,16 +2073,30 @@ impl Runner {
         comp: &[CompLayer],
         context: &FrameContext,
     ) -> Result<PreRendered, RunnerError> {
+        let question = Question {
+            instance,
+            at,
+            values,
+            frame,
+            comp,
+            context,
+        };
+        if let Some(said) = self.answers.to(&question) {
+            return Ok(said);
+        }
         let request = Request::Bounds {
             instance,
             at,
             values: values.to_vec(),
             frame,
-            comp: comp.to_vec(),
+            comp: self.told_layers(comp),
             context: self.told(instance, context),
         };
         match self.exchange_frame(&request)? {
-            Reply::Bounds(p) => Ok(p),
+            Reply::Bounds(said) => {
+                self.answers.keep(&question, &said);
+                Ok(said)
+            }
             Reply::NeedsLayers(what) => Err(RunnerError::NeedsLayers(what)),
             other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
         }
@@ -1792,7 +2162,7 @@ impl Runner {
             frame,
             others: others.to_vec(),
             shm: (!self.mapped).then(|| shm.spec()),
-            comp: comp.to_vec(),
+            comp: self.told_layers(comp),
             context,
         };
         match self.exchange_frame(&request)? {
@@ -1800,23 +2170,37 @@ impl Runner {
                 self.mapped = true;
                 Ok(())
             }
-            Reply::RenderedAsking(times) => {
+            Reply::RenderedAsking(times, unheard) => {
                 self.mapped = true;
-                self.asked = times;
+                (self.asked, self.unheard) = (times, unheard);
                 Ok(())
             }
             Reply::NeedsLayers(what) => {
                 self.mapped = true;
                 Err(RunnerError::NeedsLayers(what))
             }
+            Reply::NeedsTimes => {
+                self.mapped = true;
+                Err(RunnerError::NeedsTimes)
+            }
+            Reply::NeedsSounds(asks) => {
+                self.mapped = true;
+                Err(RunnerError::NeedsSounds(asks))
+            }
             other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
         }
     }
 
-    /// The times the last frame asked for values at that it did not get
+    /// The times the last frame asked for values at, if it did not get one of them
     /// ([`Reply::RenderedAsking`]).
     pub fn take_asked(&mut self) -> Vec<f64> {
         std::mem::take(&mut self.asked)
+    }
+
+    /// The sounds the last frame was sent and did not ask for
+    /// ([`Reply::RenderedAsking`]).
+    pub fn take_unheard(&mut self) -> Vec<SoundAsk> {
+        std::mem::take(&mut self.unheard)
     }
 
     /// Renders `input` (`frame.input_len()` bytes) and `others` for
@@ -2006,9 +2390,110 @@ mod ending_tests {
     }
 }
 
+/// A layer about which nothing is said.
+#[cfg(test)]
+pub(crate) fn layer_of(id: u32) -> CompLayer {
+    CompLayer {
+        id,
+        start: 0.0,
+        in_point: 0.0,
+        out_point: 1.0,
+        stretch: 1.0,
+        adjustment: false,
+        three_d: false,
+        kind: LayerKind::Av,
+        to_world: None,
+        effects: Vec::new(),
+        streams: Vec::new(),
+        facts: None,
+        tree: None,
+        text_outlines: Vec::new(),
+        nested: None,
+        keys: None,
+        definitions: Vec::new(),
+    }
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    /// What a frame's sound costs on its way: a fifth of a second. `cargo test
+    /// -p bae-aex-host --lib sound_cost -- --ignored --nocapture`, optimized.
+    #[test]
+    #[ignore = "a measurement"]
+    fn sound_cost() {
+        let ask = SoundAsk {
+            param: 1,
+            start: 0,
+            duration: 5,
+            scale: 25,
+            rate: 44_100,
+        };
+        let sound = Sound {
+            ask,
+            samples: ask.samples(),
+            pcm: Pcm((0..8820 * 2).map(|i| (i as f32 * 0.01).sin()).collect()),
+        };
+        let began = std::time::Instant::now();
+        for _ in 0..100 {
+            let bytes = serde_json::to_vec(&sound).unwrap();
+            let read: Sound = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(read.samples, 8820);
+        }
+        println!("{:.3} ms", began.elapsed().as_secs_f64() * 10.0);
+    }
+
+    /// Every region of a frame's memory has room after it, as AE's worlds
+    /// have: also one exactly as long as the alignment (64 × 64, 8 bits).
+    #[test]
+    fn frame_regions_have_room_after_them() {
+        let frame = Frame {
+            width: 64,
+            height: 64,
+            origin: [0; 2],
+            depth: Depth::Eight,
+            scale: 1.0,
+            output: Rect {
+                left: 0,
+                top: 0,
+                right: 64,
+                bottom: 64,
+            },
+            asked: None,
+            layer: layer(),
+            linear: false,
+        };
+        let layout = FrameLayout::new(&frame, &[]);
+        assert_eq!(layout.input, 0..16384);
+        assert!(layout.output.start >= layout.input.end + WORLD_SLACK);
+        assert_eq!(layout.output.start % REGION_ALIGN, 0);
+        assert!(layout.len >= layout.output.end + WORLD_SLACK);
+    }
+
+    /// A crash in CUDA's driver is not the plug-in's: its next runners have no CUDA,
+    /// those of others keep it.
+    #[test]
+    fn after_a_crash_in_cuda_a_plug_in_does_without() {
+        let (glow, blur) = (Path::new("Glow.aex"), Path::new("Blur.aex"));
+        let end = |name: &str, at: &str, plugin: &Path| {
+            let body = format!(
+                "head -c 1 >/dev/null; echo \"cuda '$CUDA_VISIBLE_DEVICES'\" >&2; echo \
+                 'bae-aex-runner: crashed during PARAMS_SETUP: access violation (0xC0000005) \
+                 writing 0x293c at {at}+0x46' >&2; [ \"$CUDA_VISIBLE_DEVICES\" = -1 ] && exit 7; exit 5"
+            );
+            let program = script_at(name, &body);
+            let mut runner = Runner::start_for(&program, plugin).unwrap();
+            runner.describe(plugin).unwrap_err().to_string()
+        };
+        let own = |code: i32| format!("the plug-in crashed (exit code {code})");
+        assert_eq!(end("other", "Glow.aex", glow), own(5));
+        let cuda = RunnerError::CudaCrashed.to_string();
+        assert_eq!(end("cuda", "nvcuda64.dll", glow), cuda);
+        // Without it now, and what crashes then is the plug-in's.
+        assert_eq!(end("again", "nvcuda64.dll", glow), own(7));
+        assert_eq!(end("blur", "Blur.aex", blur), own(5));
+    }
 
     /// A runner that writes much more than a pipe holds to its error output
     /// is not held up by it: the output is read as it comes.
@@ -2076,7 +2561,14 @@ mod tests {
             };
             let mut slow = script("quiet-hang", "sleep 1; exit 3");
             slow.answer_within = Duration::from_millis(200);
-            let done = slow.dialog("x.plugin".into(), 0, dialog, |_, _| None, &mut |_, _| None);
+            let done = slow.dialog(
+                "x.plugin".into(),
+                0,
+                dialog,
+                |_, _| None,
+                &mut |_, _| None,
+                &mut |_| (Err("no scripts".into()), 0),
+            );
             assert!(!slow.alive());
             done.unwrap_err()
         };
@@ -2135,6 +2627,7 @@ done"#;
             depth: Depth::Eight,
             scale: 1.0,
             output: Rect::default(),
+            asked: None,
             layer: layer(),
             linear: false,
         };
@@ -2188,8 +2681,12 @@ done"#;
             in_point: 0.0,
             out_point: 1.0,
             stretch: 1.0,
+            draft: false,
+            pixel_aspect: 1.0,
+            duration: 1.0,
             adjustment: false,
             three_d: false,
+            solid: false,
             bounds: [0.0, 0.0, 8.0, 8.0],
             comp_background: [0.0; 3],
             to_world: None,
@@ -2200,13 +2697,17 @@ done"#;
 
     /// A runner that is a Bash script with `body`.
     fn script(name: &str, body: &str) -> Runner {
+        Runner::start(&script_at(name, body)).unwrap()
+    }
+
+    fn script_at(name: &str, body: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("bae-aex-host-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(name);
         std::fs::write(&path, format!("#!/bin/bash\n{body}\n")).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        Runner::start(&path).unwrap()
+        path
     }
 
     /// [`Patience::FRAME`] in tenths of seconds.

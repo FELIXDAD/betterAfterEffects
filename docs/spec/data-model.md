@@ -213,7 +213,7 @@ Op（JSON 里 `"op"` 字段区分）：`create_prim`、`delete_prim`、`restore_
 
 ## 10. Prim schema 与约定（PR D）
 
-每种内置 Prim 类型的属性（名字、值类型、默认值、能否加关键帧、枚举选项）在 `crates/bae-model/src/schema.rs`，`bae_model::schema::to_json()` 可以导出全部（给 Agent、属性面板、文档用）。`attr.set`、`key.set`、`attr.set_expression` 会按 schema 检查：类型不对报 `TypeMismatch`（`float` 属性接受 `int`），枚举值必须在选项里，不能加关键帧的属性报 `NotAnimatable`。schema 里没有的属性（自定义属性、`ae:` 开头的、插件类型的属性）不检查，原样保存。
+每种内置 Prim 类型的属性（名字、值类型、默认值、能否加关键帧、枚举选项、最小和最大值）在 `crates/bae-model/src/schema.rs`，`bae_model::schema::to_json()` 可以导出全部（给 Agent、属性面板、文档用）。`attr.set`、`key.set`、`attr.set_expression` 会按 schema 检查：类型不对报 `TypeMismatch`（`float` 属性接受 `int`），枚举值必须在选项里，不能加关键帧的属性报 `NotAnimatable`。最小、最大值（`AttrDef::range`）照 AE：表达式和带过冲的关键帧算出的值夹在里面，写入时不检查。schema 里没有的属性（自定义属性、`ae:` 开头的、插件类型的属性）不检查，原样保存。
 
 约定（回复 15 的请求）：
 

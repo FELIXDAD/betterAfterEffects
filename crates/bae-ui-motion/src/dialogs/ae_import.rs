@@ -119,7 +119,8 @@ pub fn ae_effect_lookup(
     move |name| {
         let effects = effects.as_ref()?;
         let def = effects.def(name).or_else(|| {
-            pending.as_ref()?.resolve(name);
+            let known = bae_model::effect::registered_name(name);
+            pending.as_ref()?.resolve(known);
             effects.def(name)
         })?;
         Some((*def).clone())
@@ -132,22 +133,22 @@ const NAMED_EFFECTS: usize = 5;
 /// AE's warnings when a project opens with footage or effects missing
 /// (`$$$/AE/Egg/Dialog/Progress/ProjectLoad/…`, `$$$/AE/BEE/LStr/0273–0290`).
 fn open_warnings(report: &ImportReport) -> Option<String> {
-    let files = report.of(EntryKind::Footage).count();
+    let files: Vec<&str> = report
+        .of(EntryKind::Footage)
+        .map(|e| e.what.as_str())
+        .collect();
     let mut effects: Vec<&str> = Vec::new();
     for e in report.of(EntryKind::Effect) {
         if !effects.contains(&e.what.as_str()) {
             effects.push(&e.what);
         }
     }
-    if files == 0 && effects.is_empty() {
+    if files.is_empty() && effects.is_empty() {
         return None;
     }
-    let mut lines = vec![tr("Warnings were encountered while opening the project.").to_owned()];
-    if files > 0 {
-        lines.push(
-            tr("{n} file(s) missing since the project was last saved.")
-                .replace("{n}", &files.to_string()),
-        );
+    let mut lines = vec![tr(super::missing_footage::WARNINGS).to_owned()];
+    if !files.is_empty() {
+        lines.push(super::missing_footage::text(&files));
     }
     if !effects.is_empty() {
         let key = match (effects.len(), effects.len() > NAMED_EFFECTS) {
@@ -327,14 +328,6 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "已打开 {comps} 个合成、{layers} 个图层、{keys} 个关键帧、{expressions} 个表达式和 {effects} 个效果。",
     ),
     (
-        "Warnings were encountered while opening the project.",
-        "打开项目时遇到警告。",
-    ),
-    (
-        "{n} file(s) missing since the project was last saved.",
-        "上次保存此项目之后，{n} 个文件丢失。",
-    ),
-    (
         "This project contains {n} reference to a missing effect. Please install the following effect to restore this reference. ({names})",
         "此项目包含 {n} 个丢失效果的参考。请安装以下效果以恢复此参考。({names})",
     ),
@@ -394,8 +387,16 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "关键帧没有导入：BAE 不能给这个设置做动画（用第一个值）",
     ),
     (
+        "BAE does not come with this LUT: load its file in the effect to see it (kept for AE)",
+        "BAE 不带这个 LUT：在效果里加载它的文件才看得到（已为 AE 保留）",
+    ),
+    (
         "value BAE does not support; kept as AE data",
         "BAE 不支持这个值；作为 AE 数据保留",
+    ),
+    (
+        "color profile BAE does not have: the project's working space is used",
+        "BAE 没有这个颜色配置文件：改用项目工作空间",
     ),
     (
         "text animator property BAE does not apply yet: kept as AE data",

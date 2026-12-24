@@ -88,11 +88,12 @@ unsafe extern "C" fn new_outlines(
     let Some(frame) = call.frame.as_mut() else {
         return unsupported(call, "text outlines outside a render");
     };
+    frame.tells_of_now();
     let layer_time = ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode;
     let found = match frame.slot(when.layer.id) {
         None => return bad(),
         Some(s) if s.when.layer.kind != LayerKind::Text => Found::NotText,
-        Some(s) if s.tree.is_empty() => Found::NotSent,
+        Some(s) if !s.tree.is_sent() => Found::NotSent,
         Some(s) => {
             if !is_now(&s.when, layer_time, t) {
                 crate::gaps::as_now("a text's outlines");
@@ -235,20 +236,24 @@ mod tests {
             effects: Vec::new(),
             streams: Vec::new(),
             facts: None,
-            tree: sent.then(|| StreamNode {
-                match_name: "ADBE Text Layer".into(),
-                group: StreamGroup::Named,
-                kind: StreamKind::NoData,
-                children: vec![StreamNode {
-                    match_name: "ADBE Text Document".into(),
-                    kind: StreamKind::Text,
-                    text: Some("Hi".into()),
+            tree: sent.then(|| {
+                std::sync::Arc::new(StreamNode {
+                    match_name: "ADBE Text Layer".into(),
+                    group: StreamGroup::Named,
+                    kind: StreamKind::NoData,
+                    children: vec![StreamNode {
+                        match_name: "ADBE Text Document".into(),
+                        kind: StreamKind::Text,
+                        text: Some("Hi".into()),
+                        ..StreamNode::default()
+                    }],
                     ..StreamNode::default()
-                }],
-                ..StreamNode::default()
+                })
             }),
             text_outlines: if sent { vec![triangle] } else { Vec::new() },
             nested: None,
+            definitions: Vec::new(),
+            keys: None,
         }
     }
 
@@ -269,8 +274,12 @@ mod tests {
                 in_point: 0.0,
                 out_point: 10.0,
                 stretch: 1.0,
+                draft: false,
+                pixel_aspect: 1.0,
+                duration: 10.0,
                 adjustment: false,
                 three_d: false,
+                solid: false,
                 bounds: [0.0, 0.0, 4.0, 4.0],
                 comp_background: [0.0; 3],
                 to_world: Some(IDENTITY),
@@ -278,6 +287,7 @@ mod tests {
                 id: 1,
             },
             linear: false,
+            asked: None,
         };
         let mut pixels = [0u8; 64];
         let mut input = World {
@@ -322,7 +332,7 @@ mod tests {
             use super::super::streams::{StreamRef, source_text};
             assert!(matches!(
                 source_text(frame, 1),
-                Ok(Some(StreamRef::Tree { layer: 1, index: 1 }))
+                Ok(Some(StreamRef::Tree { layer: 1, index: 3 }))
             ));
             assert!(source_text(frame, 2).is_err());
         });

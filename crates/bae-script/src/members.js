@@ -132,7 +132,7 @@
     "Application.exitAfterLaunchAndEval": true, "Application.exitCode": 0,
     "Application.reportErrorOnMissingFrame": false, "Application.saveProjectOnCrash": true,
     "Project.feetFramesFilmType": 2413, "Project.footageTimecodeDisplayStartType": 2212,
-    "Project.framesCountType": 2612, "Project.framesUseFeetFrames": false, "Project.gpuAccelType": 1816, "Project.toolType": 9012,
+    "Project.framesCountType": 2612, "Project.framesUseFeetFrames": false, "Project.toolType": 9012,
     "Project.transparencyGridThumbnails": false, "Project.xmpPacket": undefined,
     "CompItem.counters": false,
     "RenderQueue.queueNotify": false, "OutputModule.includeSourceXMP": false,

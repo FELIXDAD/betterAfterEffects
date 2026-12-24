@@ -53,7 +53,11 @@ fn rotate_order(v: vec3f, a: vec3f, order: u32) -> vec3f {
 }
 
 fn camera(v: vec3f, base: u32) -> vec2f {
-    if f(base) == 3. && frame.timing.z > 0. {
+    if f(base) == 3. {
+        // (Nothing shows of a 2D layer in a comp without a camera, as in AE 26.2.1.)
+        if frame.timing.z <= 0. {
+            return vec2f(-1e6);
+        }
         let q = frame.projection * vec4f(v, 1.);
         return q.xy / max(.001, q.w);
     }
@@ -141,12 +145,6 @@ fn fracture_distance(uv:vec2f,owner:vec2f)->f32 {
 fn tiles(id: u32, t: f32) -> Sprite {
     var spacing = 1.;
     switch cfg.kind {
-        case STARS: {
-            spacing = max(1., f(4));
-        }
-        case POLLY: {
-            spacing = max(1., f(7));
-        }
         case SHATTER: {
             spacing = cfg.size.x / max(1., f(10));
         }
@@ -159,7 +157,7 @@ fn tiles(id: u32, t: f32) -> Sprite {
         let cols = select(max(1., round(rows * cfg.size.x / cfg.size.y)), max(1., round(f(6))), f(2) == 1.);
         step = cfg.size / vec2f(cols, rows);
     }
-    let split = (cfg.kind == POLLY && f(8) <= 2.) || (cfg.kind == SHATTER && f(6) >= 19.);
+    let split = cfg.kind == SHATTER && f(6) >= 19.;
     let cell = select(id, id / 2u, split);
     let mirror = select(1., -1., split && id%2u == 1u);
     let brick = cfg.kind == SHATTER && f(6) == 3.;
@@ -202,32 +200,7 @@ fn tiles(id: u32, t: f32) -> Sprite {
         tex = select(1., 4., back && f(8)>0.);
         return Sprite(vec4f(pos, ex), vec4f(ey, uv), vec4f(half / cfg.size, style, tex), color);
     }
-    if cfg.kind == STARS {
-        let radial = origin-cfg.size * .5;
-        let phase = fract(q.z + t * f(2) * .2 + f(3) / 360.);
-        let spread = f(1) * .01;
-        pos += radial * spread * (1./max(.03, 1.-phase)-1.);
-        edges *= f(5) * .01 * (1.+phase * spread);
-        style = DISC;
-        color = straight(source_at(origin));
-        tex = 0.;
-        color = vec4f(color.rgb * (1.-f(7) * .01 * (1.-phase)), color.a);
-    } else if cfg.kind == POLLY {
-        let dt = max(0., t-f(10));
-        let radial = origin-pt(4);
-        let direction = normalize(radial + vec2f(.0001));
-        let velocity = rot(direction, (q.x-.5) * TAU * f(5)) * f(1) * (1.+(q.y-.5) * f(6) * 2.);
-        pos += velocity * dt + vec2f(0., .24 * cfg.size.y * f(2) * dt * dt);
-        angle = (q.z * 2.-1.) * radians(f(3)) * dt;
-        edges.x *= cos(angle * .7);
-        if f(8) <= 2. {
-            style = TRIANGLE;
-        }
-        if f(8) == 1. || f(8) == 4. {
-            color = straight(source_at(origin));
-            tex = 0.;
-        }
-    } else if cfg.kind == SHATTER {
+    if cfg.kind == SHATTER {
         let pattern = u32(f(6));
         var v = vec3f(0.);
         var released = false;

@@ -259,7 +259,7 @@ impl SceneBuilder {
             self.create(&folder, "Folder")?;
         }
         let mask = self.create(&format!("{folder}/{name}"), "Mask")?;
-        self.set(&mask, "path", Value::Bezier(shape))?;
+        self.set(&mask, "path", Value::Bezier(shape.into()))?;
         self.set(&mask, "mode", Value::Enum(mode.into()))?;
         Ok(mask)
     }

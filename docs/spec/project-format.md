@@ -90,19 +90,21 @@ MyFilm.bae                           一个 zip
 
 | 属性 | 类型 | 说明 |
 |---|---|---|
-| `file:relative` | string | 相对工程基准目录的路径，`/` 分隔；`assets/…` 是工程文件里的条目。`.baez` 里只有后一种；`.bae` 在素材不在同一卷上、隔了 4 层以上或要经过用户文件夹时没有 |
+| `file:relative` | string | 相对工程基准目录的路径，`/` 分隔；`assets/…` 是工程文件里的条目。`.baez` 里只有后一种；`.bae` 在素材不在同一卷上或要经过用户文件夹时没有 |
 | `file:original` | string | 导入时的绝对路径，`/` 分隔，保留 Windows 盘符（`Z:/footage/a.mov`）；多数情况下写成 `local:<代号>/<文件名>`，见下 |
 | `file:size` | int | 字节数 |
 | `file:mtime` | int | 修改时间，Unix 毫秒 |
 | `file:hash` | string | 内容的 BLAKE3（可选，大文件较慢） |
 
-`file:original` 不写这台电脑的路径（`bae_model::asset::places`）：`.baez` 里一律写 `local:<代号>/<文件名>`，`.bae` 里有 `file:relative` 时也这样写，只有相对路径说不清时才写绝对路径。代号对应的路径记在这台电脑的状态目录里（`footage-places`，应用和 MCP 共用），别的电脑只看得到文件名。命令写引用时就这样写，所以编辑历史里也没有路径。`AssetFile::from_prim` 把认得的代号换回路径；直接读属性的代码用 `asset::known`，给人看的用 `asset::shown`。没有这份清单的进程（测试、只读工具）按原样写。
+`file:original` 不写这台电脑的路径（`bae_model::asset::places`）：`.baez` 里一律写 `local:<代号>/<文件名>`，`.bae` 里有 `file:relative` 时也这样写；没有时，或者要往上走 4 层以上时，才写绝对路径（往上走得远的两样都写：同一个 NAS 在 Mac 上是 `/Volumes/NAS`，在 Windows 上是 `Z:`，绝对路径只有一边认得）。代号对应的路径记在这台电脑的状态目录里（`footage-places`，应用和 MCP 共用），别的电脑只看得到文件名。命令写引用时就这样写，所以编辑历史里也没有路径。`AssetFile::from_prim` 把认得的代号换回路径；直接读属性的代码用 `asset::known`，给人看的用 `asset::shown`。没有这份清单的进程（测试、只读工具）按原样写。
 
 先看工程文件里有没有副本（`bae_package::AssetLocator::locate`）：`file:relative` 指着文件里的 `assets/…` 时，来源还在这台电脑上并且大小和修改时间都没变就直接用来源，否则用副本。
 
 都没有时的查找顺序（`AssetResolver::resolve`）：相对路径 → 原始绝对路径 → 依次套用路径映射 → 在工程目录（`.baez` 所在的目录、`.bae` 旧格式的目录）和搜索目录里按文件名 + 指纹查找（大小一致；有哈希时哈希也要一致；默认深度 4 层，最多看 2 万个条目）→ 缺失。
 
-重新链接：用户找到一个缺失素材后，`asset::infer_mapping(原路径, 新路径)` 取两条路径相同的尾部，得到前缀映射（如 `Z:/` → `/Volumes/NAS/`），用它可以自动找回同一批搬走的其他素材。`asset.set_file` 命令写入新的引用。
+重新链接（`bae_package::resolve::plan_relink_nearby`、`plan_others`）：用户给一个缺失素材选了文件以后，其他缺失的素材一起找。工程里记的位置（`file:original`；这台电脑认不出代号时，用 `file:relative` 从工程算出来）和选中的文件相比，`asset::infer_mapping` 取两条路径相同的尾部，得到前缀映射（如 `Z:/` → `/Volumes/NAS/`），其他素材先套用它；再看选中的文件夹、工程旁边有没有末尾几级目录相同的文件；最后在选中的文件夹里按文件名 + 大小找一遍（范围和上面的查找一样；同名同大小的有几个时，只认修改时间也一致的那个）。选中的文件改过名或者重新导出过（大小不同）时，它按“替换素材”处理，其他素材照样找，但必须大小一致。`asset.set_files` 命令写入新的引用。
+
+界面每 4 秒看一次缺的素材回来没有（`footage_status`）。前几步每次都看；最后一步用 `asset::FolderLook`：所有缺的素材一起找，记下翻过的每个文件夹的修改时间，都没变就不再翻（协作用的隐藏文件夹不算）；每次翻过之后，下一次再翻一遍，因为紧跟着放进来的文件可能不改变文件夹的修改时间（Windows 的时钟约 16 毫秒走一格，有的盘只记到 2 秒）。打不开的文件夹也记着（没有修改时间），盘断开后再连上就会重翻。工程在网络盘上时，30 秒才看一次修改时间。不用系统的变动通知：网络盘上别的电脑放进来的文件，系统不一定通知。
 
 ## 6. `bae export-json`
 

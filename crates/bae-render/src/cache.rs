@@ -13,6 +13,7 @@
 //!   between its neighbouring keyframes.
 //! * Structural changes (create / remove / move / type / references / resync)
 //!   drop every frame that depends on anything at, above or below the path.
+//! * The project's settings are part of every frame.
 //!
 //! The cache is generic over the stored value so it can be tested without a GPU;
 //! the renderer stores frame textures in it.
@@ -78,7 +79,6 @@ pub struct FrameKey {
 struct Entry<T> {
     reads: Option<Arc<bae_anim::FrameReads>>,
     value: T,
-    history: bool,
     bytes: u64,
     /// The prims of the frame's [`Dependency`] list, shared with the frames
     /// around it, and the time of each.
@@ -353,19 +353,6 @@ impl<T> FrameCache<T> {
         deps: Vec<Dependency>,
         content_hash: u64,
     ) {
-        self.insert_surface(key, value, bytes, deps, content_hash, false);
-    }
-
-    /// Feedback surfaces carry dependencies across earlier frames.
-    pub(crate) fn insert_surface(
-        &mut self,
-        key: FrameKey,
-        value: T,
-        bytes: u64,
-        deps: Vec<Dependency>,
-        content_hash: u64,
-        history: bool,
-    ) {
         let limit = self.limit();
         if bytes > limit {
             return;
@@ -373,9 +360,6 @@ impl<T> FrameCache<T> {
         self.clock += 1;
         if let Some(old) = self.entries.remove(&key) {
             self.stats.bytes -= old.bytes;
-        }
-        if history {
-            self.trim_history(&key.comp);
         }
         self.evict_to(limit - bytes);
         self.account();
@@ -393,7 +377,6 @@ impl<T> FrameCache<T> {
             key,
             Entry {
                 reads: None,
-                history,
                 value,
                 bytes,
                 paths,
@@ -424,30 +407,6 @@ impl<T> FrameCache<T> {
         self.paths.push_front(list.clone());
         self.paths.truncate(LISTS);
         list
-    }
-
-    /// A feedback effect's earlier surfaces: only the newest are worth keeping
-    /// (the next frame reads the previous one, a step back the one before), so
-    /// a playing feedback effect does not push every other entry out of the
-    /// cache with a full-resolution surface per frame.
-    fn trim_history(&mut self, comp: &PrimPath) {
-        const KEEP: usize = 1;
-        let mut older: Vec<_> = self
-            .entries
-            .iter()
-            .filter(|(k, e)| e.history && k.comp == *comp)
-            .map(|(k, e)| (e.last_used, k.clone()))
-            .collect();
-        if older.len() <= KEEP {
-            return;
-        }
-        older.sort_unstable_by_key(|(used, _)| std::cmp::Reverse(*used));
-        for (_, key) in older.drain(KEEP..) {
-            if let Some(e) = self.entries.remove(&key) {
-                self.stats.bytes -= e.bytes;
-                self.stats.evicted += 1;
-            }
-        }
     }
 
     fn evict_to(&mut self, limit: u64) {
@@ -595,6 +554,15 @@ impl<T> FrameCache<T> {
         if event.changes.is_empty() {
             return Vec::new();
         }
+        // The project's settings (color depth, working space, Mercury Software
+        // Only) say how every frame is drawn.
+        if event
+            .changes
+            .iter()
+            .any(|c| c.path().as_str() == "/project")
+        {
+            return self.entries.keys().cloned().collect();
+        }
         let created: Vec<(&PrimPath, PrimPath, TimeRange)> = event
             .changes
             .iter()
@@ -625,7 +593,6 @@ impl<T> FrameCache<T> {
                         },
                         range: *range,
                         switch: false,
-                        history: None,
                     },
                     None => match &index {
                         Some(index) => Touch::looked_up(c, index),
@@ -641,7 +608,7 @@ impl<T> FrameCache<T> {
             let touches = lists
                 .entry(entry.paths.as_ptr())
                 .or_insert_with(|| touches(&entry.paths));
-            let touched = |touch: &Touch| touch.hits(&entry.times, entry.history);
+            let touched = |touch: &Touch| touch.hits(&entry.times);
             if touches.iter().any(touched) || event.changes.iter().any(reads) {
                 hit.push(key.clone());
             }
@@ -679,13 +646,11 @@ enum Touch {
     All(bool),
     /// Those with the time of one of `deps` (places in the list) in `range`.
     /// A prim that does not show in the frame counts only if the change is to
-    /// one of the `switch`es that could make it show. `history`: whether
-    /// frames that carry earlier ones change, at whatever time.
+    /// one of the `switch`es that could make it show.
     At {
         deps: Vec<u32>,
         range: TimeRange,
         switch: bool,
-        history: Option<bool>,
     },
     /// Those in which one of the prims at these places shows.
     Shown(Vec<u32>),
@@ -705,7 +670,6 @@ impl Touch {
                     deps,
                     range: *range,
                     switch: itself && Dependency::SWITCHES.contains(&attr.as_str()),
-                    history: Some(paths.iter().any(|p| related(p, path))),
                 }
             }
             Change::PrimMoved { from, to } => {
@@ -729,7 +693,6 @@ impl Touch {
                     deps: covering.map(|(_, deps)| deps.to_vec()).unwrap_or_default(),
                     range: *range,
                     switch: itself && Dependency::SWITCHES.contains(&attr.as_str()),
-                    history: Some(paths.related(path)),
                 }
             }
             Change::PrimMoved { from, to } => Touch::All(paths.related(from) || paths.related(to)),
@@ -740,21 +703,15 @@ impl Touch {
         }
     }
 
-    /// Whether the frame sampled at `times` can look different; `carries`
-    /// earlier frames (a feedback effect's).
-    fn hits(&self, times: &[Time], carries: bool) -> bool {
+    /// Whether the frame sampled at `times` can look different.
+    fn hits(&self, times: &[Time]) -> bool {
         let time = |i: &u32| times[*i as usize];
         match self {
             Touch::All(all) => *all,
             Touch::At {
-                history: Some(changed),
-                ..
-            } if carries => *changed,
-            Touch::At {
                 deps,
                 range,
                 switch,
-                ..
             } => deps.iter().any(|i| match time(i) {
                 Dependency::INACTIVE => *switch,
                 time => range.contains(time),
@@ -922,7 +879,7 @@ mod tests {
     fn affects(change: &Change, deps: &[Dependency]) -> bool {
         let paths: Vec<PrimPath> = deps.iter().map(|d| d.path.clone()).collect();
         let times: Vec<Time> = deps.iter().map(|d| d.time).collect();
-        Touch::of(change, &paths).hits(&times, false)
+        Touch::of(change, &paths).hits(&times)
     }
 
     /// Many changes at once are looked up, a few compared: the same comes out.
@@ -1150,6 +1107,17 @@ mod tests {
     }
 
     #[test]
+    fn a_project_setting_is_in_every_frame() {
+        let mut cache = filled();
+        let n = cache.invalidate(&event(vec![Change::AttrChanged {
+            path: p("/project"),
+            attr: "bit_depth".into(),
+            range: TimeRange::ALL,
+        }]));
+        assert_eq!((n, cache.stats().entries), (5, 0));
+    }
+
+    #[test]
     fn comp_attr_change_uses_comp_time_and_unrelated_changes_keep_frames() {
         let mut cache = filled();
         assert_eq!(
@@ -1172,37 +1140,6 @@ mod tests {
         }]));
         assert_eq!(n, 4);
         assert_eq!(cache.stats().entries, 0);
-    }
-
-    #[test]
-    fn a_feedback_effect_keeps_only_its_newest_surfaces() {
-        let mut cache = FrameCache::<u32>::new(1000);
-        let at = |flicks| FrameKey {
-            comp: p("/comps/main/layers/a/effects/blend"),
-            time: Time::from_flicks(flicks),
-            request: 0,
-        };
-        for t in 0..5 {
-            cache.insert_surface(at(t), t as u32, 10, Vec::new(), 0, true);
-        }
-        // The newest and the one before it: 2 of 5.
-        assert_eq!(cache.stats().entries, 2);
-        assert!(cache.contains(&at(4)) && cache.contains(&at(3)));
-        assert_eq!(cache.stats().bytes, 20);
-    }
-
-    #[test]
-    fn editing_a_previous_keyframe_drops_accumulated_surfaces() {
-        let mut cache = filled();
-        cache.insert_surface(key(400), 400, 10, deps(400), 0, true);
-        let change = Change::AttrChanged {
-            path: p("/comps/main/layers/a"),
-            attr: "transform:opacity".into(),
-            range: TimeRange::new(Time::ZERO, Time::from_flicks(50)),
-        };
-        assert_eq!(cache.invalidate(&event(vec![change])), 2);
-        assert!(!cache.contains(&key(400)));
-        assert!(cache.contains(&key(300)));
     }
 
     #[test]

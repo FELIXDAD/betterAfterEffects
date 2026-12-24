@@ -386,7 +386,7 @@ fn motion_record(msg: &Message, limit: usize) -> Option<Vec<u8>> {
     else {
         return None;
     };
-    let p = serde_json::from_slice::<crate::PresenceState>(bytes).ok()?;
+    let p = bae_model::read_json::<crate::PresenceState>(bytes).ok()?;
     let small = crate::PresenceState {
         user: p.user,
         name: p.name,
@@ -413,7 +413,7 @@ fn previews(msg: &Message) -> bool {
     else {
         return false;
     };
-    serde_json::from_slice::<crate::PresenceState>(state)
+    bae_model::read_json::<crate::PresenceState>(state)
         .is_ok_and(|s| s.extra.contains_key("preview"))
 }
 
@@ -851,7 +851,7 @@ impl Writer {
             {
                 let mut next = state
                     .as_ref()
-                    .and_then(|s| serde_json::from_slice::<crate::PresenceState>(s).ok());
+                    .and_then(|s| bae_model::read_json::<crate::PresenceState>(s).ok());
                 let playhead = next.as_mut().and_then(|p| {
                     p.extra.remove("preview");
                     p.pointer = None;

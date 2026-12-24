@@ -2,7 +2,7 @@
 
 BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模型沿用 AE 脚本的名字（`app.project`、`CompItem`、`layers`、`property()`、`setValue`、`setValueAtTime`……），大部分常用的 AE 脚本稍作修改就能运行。
 
-- 脚本引擎是 QuickJS，和表达式用的是同一个引擎，没有引入新的运行时。
+- 脚本由 BAE 自己的 ExtendScript 引擎运行（`crates/bae-extendscript`），语言规则照 AE 用的 ExtendScript，`.jsxbin` 也能直接运行。
 - 脚本对工程的**每一次修改都是一个 BAE 命令**（`layer.create`、`attr.set_at`、`attr.set_animated`、`key.delete`、`effect.apply`……），和菜单、快捷键、MCP 工具执行的是同一批命令。
 - **一次运行 = 一个撤销步骤**：脚本做了多少修改，“编辑 ▸ 撤销”一次全部撤回。
 
@@ -39,7 +39,12 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 - 从「文件 ▸ 脚本」运行的 JSX 文件和 ScriptUI 面板例外：`confirm`、`prompt` 和对话框的 `show()` 会停下来等用户回答，保存、渲染、选择文件时也会等应用完成。等待前后的修改仍是同一个撤销步骤（中间没有做别的操作时）。浮动窗口和面板里每次点击是一个撤销步骤；回调里 `app.beginUndoGroup` 之后还没有 `app.endUndoGroup` 时，之后的点击并入同一步。回调出错时弹窗显示错误，面板继续可用。
 - ScriptUI 的编辑框输入时触发 `onChanging`，按回车或失去焦点时才触发 `onChange`；滑块拖动时触发 `onChanging`，松手时触发 `onChange`。
 - `$.writeln()`、`$.write()`、`console.log()` 写入日志（日志文件里的 `script` 目标），MCP 的返回结果里也有。
-- 限制：每次运行最多 30 秒（死循环会被停下，之前的修改保留）、128 MiB 内存。脚本不参与逐帧渲染。
+- **运行多久**：你自己运行的脚本（「文件 ▸ 脚本」、脚本编辑器、ScriptUI 面板和窗口里的按钮）没有时间限制，和 AE 一样。运行超过约 1 秒，BAE 弹出“正在运行脚本”的小窗口，写着脚本的名字；按 Esc 或“取消”停下，脚本自己的 `try … catch` 拦不住。停下之前的修改保留，算一个撤销步骤；脚本开着的窗口和面板也留着。等渲染队列时小窗口不挡住别的面板，按 Esc 会把渲染和脚本一起停下。
+  - 小窗口可以在「首选项 ▸ 脚本和表达式 ▸ 显示脚本进度对话框」里关掉，Esc 照样有效。
+  - 脚本运行时，窗口大约每 0.2–0.5 秒刷新一次；一步就要很久的操作（例如导入一个很大的文件）做完了才停得下来。
+  - 其余的仍有时限，默认 30 秒，到了就停下，之前的修改保留：`app.scheduleTask`、`app.setTimeout` 安排的任务，MCP 的 `script.run`（可以用 `time_limit` 改），`bae --headless`，插件里的脚本。
+- **内存**：一个脚本最多用 2 GB，超过时停下并说明原因。
+- 脚本不参与逐帧渲染。
 
 ## API 参考
 
@@ -52,6 +57,7 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 | `app.project` | 当前工程 |
 | `app.activeItem` | 当前活动项目 |
 | `app.findMenuCommandId(name)`、`app.executeCommand(id)` | 按菜单标题查询 AE 脚本命令编号，或用已知编号执行 BAE 对应菜单动作 |
+| `app.setTimeout(函数, 毫秒)`、`app.cancelTimeout(编号)`、`app.scheduleTask(代码, 毫秒, 重复)`、`app.cancelTask(编号)` | 过一会儿再运行：前者跑一次函数，后者跑一段代码，可以重复。脚本结束后照样运行；对话框开着、渲染队列在渲染时先等着 |
 | `app.settings.haveSetting(section, key)`、`getSetting`、`saveSetting` | 按分组读写字符串；设置随当前用户保存。单个值最多 1 MiB，全部设置合计最多 4 MiB；设置文件损坏时改名为 `jsx-settings.json.corrupt` 保留，脚本从空设置开始 |
 | `app.version`、`app.buildName` | BAE 版本 |
 | `app.beginUndoGroup(name)`、`app.endUndoGroup()` | 见“撤销” |
@@ -70,7 +76,8 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 | `items.addComp(name, width, height, pixelAspect, duration, frameRate)` | 新建合成（`comp.create`） |
 | `items.addFolder(name)` | 新建文件夹（`folder.create`） |
 | `importFile(new ImportOptions(file))` | 导入素材，返回 `FootageItem`，支持 `sequence` |
-| `file`、`save([file])` | 读取当前工程路径，保存当前工程或另存为 `.bae` / `.baez` |
+| `file`、`save([file])` | 读取当前工程路径，保存当前工程或另存为 `.bae` / `.baez` / `.aep`。存成 `.aep` 时不弹窗问：AE 工程里放不下的内容不写进去，照样保存，这些内容（“图层 › 参数”）写进脚本日志，状态栏也会说；会让 AE 打不开或缺图层的工程仍然不存，脚本得到带原因的错误。CEP 面板和 MCP 里在脚本结束后才保存 |
+| `app.newProject()`、`app.open([file])`、`app.openFast(file)`、`close(CloseOptions…)` | 换成新的空工程、打开的 `.bae` / `.baez` / `.aep`，或关掉当前工程；脚本接着在换上的工程里运行，和 AE 一样。当前工程有没保存的修改时先问用户，用户点取消就返回 `null`（`close` 返回 `false`），工程不变；`close` 用 `DO_NOT_SAVE_CHANGES`、`SAVE_CHANGES` 时不问。换之前拿到的合成、图层对象不能再用。只在从「文件 ▸ 脚本」运行的脚本和 ScriptUI 面板里能用；CEP 面板和 MCP 里 `close` 在脚本结束后才关，另外三个会报错 |
 | `renderQueue` | 用 `items.add(comp)` 把合成加入队列。`item(i).render` 控制勾选状态，`item(i).numOutputModules` 给出输出模块数。用 `outputModule(j).file` 设置第 j 个输出路径（从 1 开始）。`render()` 等待本批所有输出完成后返回。 |
 
 ### Item、FolderItem、FootageItem、CompItem
@@ -93,7 +100,7 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 | `addBoxText(size[, text])` | 目前同 `addText` |
 | `addNull([duration])` | 空对象 |
 | `addShape()` | 形状图层 |
-| `addCamera(name)`、`addLight(name)` | 摄像机、灯光 |
+| `addCamera(name[, center])`、`addLight(name[, center])` | 摄像机、灯光。和 AE 26 一样，`center`（`[x, y]`）是目标点，位置在合成左上角（`[0, 0, -缩放]`，灯光是它的一半），通常接着设 `position`；不写 `center` 时放在合成中心前面 |
 | `add(item[, duration])` | 把合成（预合成）或素材加成图层 |
 | `byName(name)` | 按名称找图层 |
 
@@ -151,6 +158,22 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 
 源文本的值是 `TextDocument`：`text`、`font`、`fontSize`、`fillColor`、`strokeColor`、`strokeWidth`。`setValue("新文字")` 只改字符；`setValue(doc)` 可以同时改字号、颜色等。`new TextDocument("文字")` 可以新建。
 
+只改一部分文字时，用 AE 24.3 起的三种范围（规则按 AE 26.2.1 实测）：
+
+```js
+var p = layer.sourceText, d = p.value;
+d.characterRange(0, 5).fillColor = [1, 0, 0];      // 前 5 个字变红
+d.characterRange(6, -1).text = "world";            // -1 是文字末尾
+d.paragraphRange(1, 2).characterRange().justification = ParagraphJustification.CENTER_JUSTIFY;
+p.setValue(d);                                     // 到这里才写进工程
+```
+
+- `characterRange(开始, 结束)`：能读写所有字符属性和段落属性、`text`，还有 `pasteFrom(另一个范围)`、`resetCharStyle()`、`resetParagraphStyle()`。范围里不一致的属性读到 `undefined`；自动的字偶间距和行距也是 `undefined`。段落属性写到范围碰到的每一段。
+- `paragraphRange`、`composedLineRange`：按段、按排好的行取，只有 `characterStart`、`characterEnd`、`isRangeValid` 和 `characterRange()`。行是读出文字那一刻排的，`composedLineCount` 也是。
+- `paragraphCharacterIndexesAt(第几个字)`、`composedLineCharacterIndexesAt(第几个字)`：这个字所在的段、行的开始和结束。
+- 范围记的是位置，文字变长变短它不跟着动；位置超出文字时 `isRangeValid` 是 `false`，读写都报错。位置按 JavaScript 字符串算，一个表情符号占 2。
+- 各段不一致的段落属性，`TextDocument` 自己也读到 `undefined`（`justification` 是 `MULTIPLE_JUSTIFICATIONS`）。
+
 字偶间距和文本框也能读写，规则和 AE 26.2.1 一样：
 
 - `kerning` 是 −1000 到 1000 的整数；写了它，`autoKernType` 就变成 `NO_AUTO_KERN`，反过来写 `autoKernType`，`kerning` 回到 0。
@@ -201,6 +224,8 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 | `time` | 当前时间（秒） |
 
 返回：`log`（日志）、`alerts`（提示）、`error`（出错时的错误和行号）、`result`（脚本最后一个表达式的值，图层和项目会转成 `{"layer": 路径, "name": 名称}`）。
+
+脚本调用了 `app.project.save()` 时（BAE 应用里的 MCP），脚本结束后保存，存完才返回，返回里多一项 `saved`：`true`，或者 `.aep` 里放不下、没有写进去的内容，或者没存成的原因。
 
 脚本和 MCP 工具用的是同一套命令：脚本里能做的事，Agent 用单个工具也能做；反过来，任何命令都可以在脚本里用 `bae.commands.invoke` 调用。
 

@@ -21,20 +21,34 @@ use bae_aex_host::geometry::Fixed;
 use bae_aex_host::ipc::{
     Animation, CompInfo, CompLayer, Depth, FrameContext, FrameTime, LayerDetail, LayerInfo,
     LayerKind, LayerRender, LayerTime, MaskPath, NOT_PROVIDED, ParamKey, ParamKeys, PreRendered,
-    Rect,
+    ROW_ALIGN, Rect, Sound, SoundAsk, WORLD_SLACK,
 };
 use bae_aex_host::params::{
     DiskId, ParamDescriptor, ParamFlags, ParamKind, ParamName, ParamUiFlags, ParamValue,
     ValueDisplay, parse_popup_choices,
 };
-use bae_aex_host::pipl::PluginDescriptor;
+use bae_aex_host::pipl::{
+    EntryPoint as Entry, MatchName, PluginDescriptor, PluginKind, SpecVersion,
+};
 use bae_aex_host::scan::ARCH;
 
+use crate::sample::{Pixel, Source};
 use crate::trace::{self, trace};
 
+mod blur;
+#[cfg(test)]
+mod copy_test;
 pub(crate) mod dialog;
 pub(crate) mod events;
 mod kept;
+pub(crate) mod keys;
+pub(crate) mod tree;
+pub use keys::receive_keys;
+pub use tree::receive_effects;
+mod sound;
+mod times;
+#[cfg(test)]
+mod transfer_test;
 
 pub use dialog::{Asks, Frames, Pick};
 pub use events::Editors;
@@ -54,6 +68,10 @@ pub enum Error {
     Lacks { why: Box<Error>, suites: String },
     /// The plug-in asked more about the comp's layers than BAE sent.
     NeedsLayers(LayerDetail),
+    /// The plug-in asked for a layer at another time only when it rendered.
+    NeedsTimes,
+    /// The plug-in asked for sounds BAE did not send.
+    NeedsSounds(Vec<SoundAsk>),
 }
 
 impl fmt::Display for Error {
@@ -73,6 +91,8 @@ impl fmt::Display for Error {
             }
             Error::Lacks { why, suites } => write!(f, "{why}; {NOT_PROVIDED}{suites}"),
             Error::NeedsLayers(_) => write!(f, "the plug-in asks about the comp's layers"),
+            Error::NeedsTimes => write!(f, "the plug-in asks for a layer at another time"),
+            Error::NeedsSounds(_) => write!(f, "the plug-in asks what a layer sounds like"),
         }
     }
 }
@@ -117,9 +137,118 @@ unsafe fn open_library(path: &Path) -> Result<libloading::Library, Error> {
     })
 }
 
-/// Reads a `.plugin` bundle or an `.aex` without running it.
+/// Reads a `.plugin` bundle or an `.aex` without running it; one whose PiPL cannot
+/// be read, or that has none, is asked itself.
 pub fn read_plugin(path: &Path) -> Result<PluginFile, Error> {
-    binary::read_plugin(path).map_err(Error::Load)
+    match binary::read_plugin(path) {
+        Ok(file) if !file.effects.is_empty() => Ok(file),
+        read => match binary::registers_itself(path) {
+            Some(library) => registered(library),
+            None => read.map_err(Error::Load),
+        },
+    }
+}
+
+/// The effects that plug-in library `library` says it has
+/// ([`binary::REGISTRATIONS`]).
+fn registered(library: PathBuf) -> Result<PluginFile, Error> {
+    type Register<T> = unsafe extern "C" fn(
+        ae::PF_PluginDataPtr,
+        T,
+        *mut ae::SPBasicSuite,
+        *const c_char,
+        *const c_char,
+    ) -> ae::PF_Err;
+    // SAFETY: loading a plug-in runs its initialisers; that is what this process is
+    // for. It stays loaded: the effect is loaded from it next.
+    let code = std::mem::ManuallyDrop::new(unsafe { open_library(&library) }?);
+    let mut effects: Vec<PluginDescriptor> = Vec::new();
+    let to = (&raw mut effects).cast();
+    let suites = (&raw const BASIC_SUITE).cast_mut();
+    let (host, version) = (c"After Effects".as_ptr(), c"26.2".as_ptr());
+    let [second, first] = binary::REGISTRATIONS;
+    // SAFETY: the SDK's signatures of the two functions; `effects` outlives the call.
+    let err = unsafe {
+        if let Ok(ask) = code.get::<Register<ae::PF_PluginDataCB2>>(second.as_bytes()) {
+            ask(to, Some(has_effect), suites, host, version)
+        } else {
+            let ask = code
+                .get::<Register<ae::PF_PluginDataCB>>(first.as_bytes())
+                .map_err(load_error)?;
+            ask(to, Some(has_effect_first), suites, host, version)
+        }
+    };
+    match err {
+        0 => Ok(PluginFile { library, effects }),
+        e => Err(load_error(format!(
+            "{}: {second} failed ({e})",
+            library.display()
+        ))),
+    }
+}
+
+/// What a plug-in calls for each effect it has (PF_PluginDataCB2).
+#[allow(clippy::too_many_arguments)]
+unsafe extern "C" fn has_effect(
+    to: ae::PF_PluginDataPtr,
+    name: *const ae::A_u_char,
+    match_name: *const ae::A_u_char,
+    category: *const ae::A_u_char,
+    entry: *const ae::A_u_char,
+    kind: ae::A_long,
+    major: ae::A_long,
+    minor: ae::A_long,
+    _reserved: ae::A_long,
+    support_url: *const ae::A_u_char,
+) -> ae::A_Err {
+    let text = |p: *const ae::A_u_char| {
+        // SAFETY: the plug-in's text, or null.
+        (!p.is_null()).then(|| from_platform_text(unsafe { CStr::from_ptr(p.cast()) }.to_bytes()))
+    };
+    // SAFETY: the list `registered` gave the plug-in.
+    let to = unsafe { &mut *to.cast::<Vec<PluginDescriptor>>() };
+    let named = text(match_name).or_else(|| text(name)).unwrap_or_default();
+    let (Ok(match_name), Some(symbol)) = (MatchName::new(named), text(entry)) else {
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err);
+    };
+    to.push(PluginDescriptor {
+        kind: match &kind.to_be_bytes() {
+            b"eFKT" => PluginKind::Effect,
+            other => PluginKind::Other(String::from_utf8_lossy(other).into_owned()),
+        },
+        name: text(name).unwrap_or_default(),
+        category: text(category).unwrap_or_default(),
+        spec_version: SpecVersion {
+            major: major as u16,
+            minor: minor as u16,
+        },
+        entry_points: vec![Entry { arch: ARCH, symbol }],
+        support_url: text(support_url).filter(|t| !t.is_empty()),
+        ..PluginDescriptor::registered(match_name)
+    });
+    ae::A_Err_NONE as ae::A_Err
+}
+
+/// PF_PluginDataCB: the same without a support address.
+#[allow(clippy::too_many_arguments)]
+unsafe extern "C" fn has_effect_first(
+    to: ae::PF_PluginDataPtr,
+    name: *const ae::A_u_char,
+    match_name: *const ae::A_u_char,
+    category: *const ae::A_u_char,
+    entry: *const ae::A_u_char,
+    kind: ae::A_long,
+    major: ae::A_long,
+    minor: ae::A_long,
+    reserved: ae::A_long,
+) -> ae::A_Err {
+    let none = std::ptr::null();
+    // SAFETY: passed on as the plug-in gave them.
+    unsafe {
+        has_effect(
+            to, name, match_name, category, entry, kind, major, minor, reserved, none,
+        )
+    }
 }
 
 // ---------------------------------------------------------------- handles
@@ -131,10 +260,66 @@ struct HandleBlock {
     size: usize,
 }
 
+impl HandleBlock {
+    /// Its bytes (none have no address: [`into_data`]).
+    fn bytes(&self) -> &[u8] {
+        // SAFETY: the block holds `size` bytes.
+        unsafe { bytes_at(self.data, self.size) }
+    }
+
+    fn bytes_mut(&mut self) -> &mut [u8] {
+        if self.data.is_null() {
+            return &mut [];
+        }
+        // SAFETY: the block holds `size` bytes.
+        unsafe { std::slice::from_raw_parts_mut(self.data.cast::<u8>(), self.size) }
+    }
+}
+
+/// `size` bytes at `data`; none where that is null.
+///
+/// # Safety
+/// `data` is null or `size` readable bytes, for as long as they are used.
+pub(crate) unsafe fn bytes_at<'a>(data: *const c_void, size: usize) -> &'a [u8] {
+    if data.is_null() {
+        return &[];
+    }
+    // SAFETY: as the caller accepts.
+    unsafe { std::slice::from_raw_parts(data.cast::<u8>(), size) }
+}
+
+/// `size` zeroed bytes; `None` when there is no such room.
+fn zeroed(size: usize) -> Option<Box<[u8]>> {
+    let mut data = Vec::new();
+    data.try_reserve_exact(size).ok()?;
+    data.resize(size, 0);
+    Some(data.into_boxed_slice())
+}
+
+/// A handle's bytes; none have no address, as in AE (a plug-in may look at that).
+fn into_data(bytes: Box<[u8]>) -> *mut c_void {
+    if bytes.is_empty() {
+        return std::ptr::null_mut();
+    }
+    Box::into_raw(bytes).cast()
+}
+
+/// # Safety
+/// `data` and `size` are a block's, of [`into_data`], not used afterwards.
+unsafe fn free_data(data: *mut c_void, size: usize) {
+    if !data.is_null() {
+        // SAFETY: a boxed slice of that size, as the caller accepts.
+        drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(data.cast::<u8>(), size)) });
+    }
+}
+
+/// Null when there is no room for it.
 fn new_handle(size: usize) -> ae::PF_Handle {
-    let data = vec![0u8; size].into_boxed_slice();
+    let Some(data) = zeroed(size) else {
+        return std::ptr::null_mut();
+    };
     let block = Box::new(HandleBlock {
-        data: Box::into_raw(data).cast(),
+        data: into_data(data),
         size,
     });
     Box::into_raw(block).cast()
@@ -147,9 +332,20 @@ unsafe fn block<'a>(h: ae::PF_Handle) -> Option<&'a mut HandleBlock> {
     unsafe { h.cast::<HandleBlock>().as_mut() }
 }
 
+/// A handle holding `bytes` (tests).
+#[cfg(test)]
+pub(crate) fn handle_with(bytes: &[u8]) -> ae::PF_Handle {
+    let h = new_handle(bytes.len());
+    // SAFETY: a new handle of that size.
+    if let Some(b) = unsafe { block(h) } {
+        b.bytes_mut().copy_from_slice(bytes);
+    }
+    h
+}
+
 /// # Safety
 /// `h` is null or came from [`new_handle`] and is not used afterwards.
-unsafe fn dispose_handle(h: ae::PF_Handle) {
+pub(crate) unsafe fn dispose_handle(h: ae::PF_Handle) {
     if h.is_null() {
         return;
     }
@@ -157,10 +353,7 @@ unsafe fn dispose_handle(h: ae::PF_Handle) {
     // `size` bytes.
     unsafe {
         let b = Box::from_raw(h.cast::<HandleBlock>());
-        drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(
-            b.data.cast::<u8>(),
-            b.size,
-        )));
+        free_data(b.data, b.size);
     }
 }
 
@@ -190,17 +383,14 @@ unsafe extern "C" fn host_resize_handle(size: u64, h: *mut ae::PF_Handle) -> ae:
     let Some(b) = (unsafe { h.as_ref() }).and_then(|h| unsafe { block(*h) }) else {
         return ae::PF_Err_INVALID_CALLBACK as ae::PF_Err;
     };
-    let mut bytes = vec![0u8; size as usize];
+    let Some(mut bytes) = zeroed(size as usize) else {
+        return ae::PF_Err_OUT_OF_MEMORY as ae::PF_Err;
+    };
     let keep = b.size.min(bytes.len());
-    // SAFETY: `b.data` holds `b.size` bytes, and its box is replaced below.
-    unsafe {
-        std::ptr::copy_nonoverlapping(b.data.cast::<u8>(), bytes.as_mut_ptr(), keep);
-        drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(
-            b.data.cast::<u8>(),
-            b.size,
-        )));
-    }
-    b.data = Box::into_raw(bytes.into_boxed_slice()).cast();
+    bytes[..keep].copy_from_slice(&b.bytes()[..keep]);
+    // SAFETY: its own data, which is replaced below.
+    unsafe { free_data(b.data, b.size) };
+    b.data = into_data(bytes);
     b.size = size as usize;
     ae::PF_Err_NONE as ae::PF_Err
 }
@@ -239,21 +429,46 @@ pub(crate) fn world_format(w: &ae::PF_EffectWorld) -> u32 {
     }
 }
 
+/// A world's pixels, zeroed, as aligned as AE's: from a page for a world of a
+/// page or more, else from 128 bytes (AE 26.2.1 on macOS). Plug-ins load
+/// them with vector instructions that need it, and the system's allocator
+/// gives 16 bytes on Windows. As in AE, [`WORLD_SLACK`] more bytes follow them.
+struct Pixels {
+    data: std::ptr::NonNull<u8>,
+    layout: std::alloc::Layout,
+}
+
+impl Pixels {
+    fn new(len: usize) -> Pixels {
+        let align = if len >= 4096 { 4096 } else { 128 };
+        let layout = std::alloc::Layout::from_size_align(len + WORLD_SLACK, align)
+            .unwrap_or_else(|_| std::alloc::Layout::new::<u8>());
+        // SAFETY: the layout is not empty (the slack).
+        let data = unsafe { std::alloc::alloc_zeroed(layout) };
+        let data =
+            std::ptr::NonNull::new(data).unwrap_or_else(|| std::alloc::handle_alloc_error(layout));
+        Pixels { data, layout }
+    }
+}
+
+impl Drop for Pixels {
+    fn drop(&mut self) {
+        // SAFETY: allocated in `new` with this layout.
+        unsafe { std::alloc::dealloc(self.data.as_ptr(), self.layout) };
+    }
+}
+
 /// Fills `world` with new (zeroed) pixels; its memory hangs off `reserved0`.
 pub(crate) fn make_world(width: i32, height: i32, format: u32, world: &mut ae::PF_EffectWorld) {
     let (w, h) = (width.max(0) as usize, height.max(0) as usize);
-    let rowbytes = w * pixel_bytes(format);
-    let mut pixels = vec![0u8; rowbytes * h].into_boxed_slice();
+    let rowbytes = (w * pixel_bytes(format)).next_multiple_of(ROW_ALIGN);
+    let pixels = Pixels::new(rowbytes * h);
     // SAFETY: all-zero is a valid PF_EffectWorld.
     *world = unsafe { std::mem::zeroed() };
-    world.data = pixels.as_mut_ptr().cast();
+    world.data = pixels.data.as_ptr().cast();
     world.reserved0 = Box::into_raw(Box::new(pixels)).cast();
     world.reserved_long1 = format as _;
-    world.world_flags = if format == ARGB64 {
-        ae::PF_WorldFlag_DEEP as _
-    } else {
-        0
-    };
+    world.world_flags = world_flags(format);
     world.rowbytes = rowbytes as _;
     world.width = width;
     world.height = height;
@@ -263,7 +478,39 @@ pub(crate) fn make_world(width: i32, height: i32, format: u32, world: &mut ae::P
         right: width,
         bottom: height,
     };
-    world.pix_aspect_ratio = ae::PF_RationalScale { num: 1, den: 1 };
+}
+
+/// What a world of `format` says of its pixels (AE 26.2.1): the reserved flags
+/// too, as nothing else tells a float world.
+fn world_flags(format: u32) -> ae::PF_WorldFlags {
+    (match format {
+        ARGB64 => ae::PF_WorldFlag_DEEP | ae::PF_WorldFlag_RESERVED0,
+        ARGB128 => ae::PF_WorldFlag_RESERVED1,
+        _ => 0,
+    }) as _
+}
+
+/// [`make_world`] for a plug-in: AE makes none without pixels or with a side
+/// of more than 30000.
+fn give_world(
+    width: ae::A_long,
+    height: ae::A_long,
+    format: u32,
+    world: &mut ae::PF_EffectWorld,
+) -> ae::PF_Err {
+    const SIDES: std::ops::RangeInclusive<i32> = 1..=30000;
+    if ![ARGB32, ARGB64, ARGB128].contains(&format) {
+        // SAFETY: all-zero is a valid PF_EffectWorld.
+        *world = unsafe { std::mem::zeroed() };
+        return crate::gaps::refused(ae::A_Err_PARAMETER as ae::PF_Err);
+    }
+    if !SIDES.contains(&width) || !SIDES.contains(&height) {
+        // SAFETY: as above.
+        *world = unsafe { std::mem::zeroed() };
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
+    }
+    make_world(width, height, format, world);
+    ae::PF_Err_NONE as ae::PF_Err
 }
 
 /// # Safety
@@ -275,9 +522,9 @@ pub(crate) unsafe fn free_world(world: *mut ae::PF_EffectWorld) -> ae::PF_Err {
     };
     if !w.reserved0.is_null() {
         // SAFETY: `reserved0` holds the world's boxed pixels.
-        drop(unsafe { Box::from_raw(w.reserved0.cast::<Box<[u8]>>()) });
-        w.reserved0 = std::ptr::null_mut();
-        w.data = std::ptr::null_mut();
+        drop(unsafe { Box::from_raw(w.reserved0.cast::<Pixels>()) });
+        // SAFETY: all-zero is a valid PF_EffectWorld.
+        *w = unsafe { std::mem::zeroed() };
     }
     ae::PF_Err_NONE as ae::PF_Err
 }
@@ -294,8 +541,7 @@ unsafe extern "C" fn suite_new_world(
     let Some(world) = (unsafe { world.as_mut() }) else {
         return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
-    make_world(width, height, format as u32, world);
-    ae::PF_Err_NONE as ae::PF_Err
+    give_world(width, height, format as u32, world)
 }
 
 unsafe extern "C" fn suite_dispose_world(
@@ -342,15 +588,6 @@ static EFFECT_UI_SUITE: ae::PF_EffectUISuite1 = ae::PF_EffectUISuite1 {
 static WORLD_SUITE1: ae::PF_WorldSuite1 = ae::PF_WorldSuite1 {
     new_world: Some(util_new_world),
     dispose_world: Some(util_dispose_world),
-};
-
-/// PF_SetNoCacheOnLoad: BAE keeps no plug-in cache, nothing to change.
-unsafe extern "C" fn no_cache_on_load(_: ae::PF_ProgPtr, _: ae::A_long) -> ae::PF_Err {
-    ae::PF_Err_NONE as ae::PF_Err
-}
-
-static CACHE_ON_LOAD_SUITE1: ae::PF_CacheOnLoadSuite1 = ae::PF_CacheOnLoadSuite1 {
-    PF_SetNoCacheOnLoad: Some(no_cache_on_load),
 };
 
 /// PF_MoveTimeStep, PF_MoveTimeStepActiveItem, PF_TouchActiveItem and
@@ -422,8 +659,7 @@ unsafe extern "C" fn util_new_world(
     };
     let deep = flags as u32 & ae::PF_NewWorldFlag_DEEP_PIXELS as u32 != 0;
     let format = if deep { ARGB64 } else { ARGB32 };
-    make_world(width, height, format, world);
-    ae::PF_Err_NONE as ae::PF_Err
+    give_world(width, height, format, world)
 }
 
 unsafe extern "C" fn util_dispose_world(
@@ -436,17 +672,17 @@ unsafe extern "C" fn util_dispose_world(
 
 // ---------------------------------------------------------------- suites
 
-/// `kSPSuiteNotFoundError` ('S!Su'): no such suite.
-const SUITE_NOT_FOUND: ae::SPErr = i32::from_be_bytes(*b"S!Su");
+/// AE's answer for a suite it does not have, or not at that version (AE
+/// 26.2.1).
+const SUITE_NOT_FOUND: ae::SPErr = i32::from_be_bytes(*b"S!Fd");
 
-unsafe extern "C" fn acquire_suite(
-    name: *const c_char,
-    version: i32,
-    suite: *mut *const c_void,
-) -> ae::SPErr {
-    // SAFETY: suite names are NUL-terminated strings.
-    let name = unsafe { CStr::from_ptr(name) }.to_bytes_with_nul();
+/// The table of suite `name` (with its NUL) at `version`, if there is one.
+pub(crate) fn given(name: &[u8], version: i32) -> Option<*const c_void> {
+    if !crate::aegp::there_is(name, version) {
+        return None;
+    }
     let found: Option<*const c_void> = match name {
+        n if n == ae::kSPBasicSuite => Some((&raw const BASIC_SUITE).cast()),
         n if n == ae::kPFHandleSuite => Some((&raw const HANDLE_SUITE).cast()),
         n if n == ae::kPFWorldSuite && version == ae::kPFWorldSuiteVersion1 as i32 => {
             Some((&raw const WORLD_SUITE1).cast())
@@ -474,9 +710,6 @@ unsafe extern "C" fn acquire_suite(
         }
         n if n == ae::kPFAngleParamSuite && version == ae::kPFAngleParamSuiteVersion1 as i32 => {
             Some((&raw const crate::param_utils::ANGLE_PARAM_SUITE1).cast())
-        }
-        n if n == ae::kPFCacheOnLoadSuite && version == ae::kPFCacheOnLoadSuiteVersion1 as i32 => {
-            Some((&raw const CACHE_ON_LOAD_SUITE1).cast())
         }
         n if n == ae::kPFAdvItemSuite && version == ae::kPFAdvItemSuiteVersion1 as i32 => {
             Some((&raw const ADV_ITEM_SUITE1).cast())
@@ -510,6 +743,9 @@ unsafe extern "C" fn acquire_suite(
         n if n == ae::kPFPathDataSuite && version == ae::kPFPathDataSuiteVersion1 as i32 => {
             Some((&raw const crate::paths::PATH_DATA_SUITE).cast())
         }
+        n if n == ae::kPF_MaskSuite && version == ae::kPF_MaskSuiteVersion1 as i32 => {
+            Some((&raw const crate::masking::MASK_SUITE).cast())
+        }
         n if n == ae::kPFBatchSamplingSuite
             && version == ae::kPFBatchSamplingSuiteVersion1 as i32 =>
         {
@@ -542,8 +778,17 @@ unsafe extern "C" fn acquire_suite(
         }
         _ => None,
     };
-    let found = found.or_else(|| crate::aegp::suite(name, version));
-    match found {
+    found.or_else(|| crate::aegp::suite(name, version))
+}
+
+unsafe extern "C" fn acquire_suite(
+    name: *const c_char,
+    version: i32,
+    suite: *mut *const c_void,
+) -> ae::SPErr {
+    // SAFETY: suite names are NUL-terminated strings.
+    let name = unsafe { CStr::from_ptr(name) }.to_bytes_with_nul();
+    match given(name, version) {
         Some(p) => {
             // SAFETY: `suite` is the plug-in's out pointer.
             unsafe { *suite = crate::spy::suite(name, version, p) };
@@ -643,6 +888,8 @@ pub(crate) struct Call {
     pub(crate) frame: Option<FrameCall>,
     /// What the plug-in asked for that BAE does not give yet.
     unsupported: Option<String>,
+    /// It stands for no command: the plug-in asked between commands.
+    outside: bool,
 }
 
 /// A float parameter's curve with keyframes `(seconds, value, hold)`.
@@ -684,12 +931,14 @@ impl Call {
         let _one = ONE_CALL.lock().unwrap_or_else(|e| e.into_inner());
         let mut call = Call {
             frame: Some(FrameCall {
+                module: std::ptr::null(),
                 when,
                 instance: 0,
                 animation: Animation::default(),
                 curves: std::sync::OnceLock::new(),
                 values: Vec::new(),
                 comp_info: None,
+                shutter: None,
                 masks: Vec::new(),
                 defs: Vec::new(),
                 input: input.layer(),
@@ -697,6 +946,8 @@ impl Call {
                 output: unsafe { std::mem::zeroed() },
                 checkouts: Vec::new(),
                 parts: Vec::new(),
+                then: Vec::new(),
+                whole: None,
                 others: Vec::new(),
                 layer_ids: Vec::new(),
                 input_asked: None,
@@ -704,12 +955,21 @@ impl Call {
                 asked_values: std::sync::Mutex::default(),
                 arbitrary: Vec::new(),
                 comp: comp.iter().map(|l| comp_slot(&when, l)).collect(),
+                default_camera: None,
                 other_effects: Vec::new(),
                 renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
                 renders_wanted: Vec::new(),
+                sounds: Vec::new(),
+                heard: Vec::new(),
+                handed: Vec::new(),
+                sounds_wanted: Vec::new(),
                 layers_wanted: None,
+                ahead: false,
+                told_old: false,
                 rendering,
                 rehearsing: false,
+                read: Vec::new(),
+                late: false,
             }),
             ..Call::default()
         };
@@ -736,6 +996,7 @@ impl Default for Call {
             setup_layer: None,
             frame: None,
             unsupported: None,
+            outside: false,
         }
     }
 }
@@ -746,15 +1007,69 @@ impl Default for Call {
 /// input's, and not downsampled).
 fn layer_in_data(in_data: &mut ae::PF_InData, when: &When, smart: bool, input: [i32; 2]) {
     let at = when.at;
+    in_data.quality = match when.layer.draft {
+        true => ae::PF_Quality_LO as _,
+        false => ae::PF_Quality_HI as _,
+    };
+    if when.layer.draft && !crate::spy::on() {
+        in_data.utils = draft_callbacks();
+    }
+    in_data.pixel_aspect_ratio = aspect_ratio(when.layer.pixel_aspect);
     in_data.time_step = at.step;
     in_data.local_time_step = at.step;
     in_data.time_scale = at.scale;
-    in_data.total_time =
-        ((when.layer.out_point - when.layer.in_point) * f64::from(at.scale)).round() as ae::A_long;
+    in_data.total_time = (when.layer.duration * f64::from(at.scale)).round() as ae::A_long;
     let vector = smart
         && !when.layer.three_d
         && matches!(when.layer.kind, LayerKind::Text | LayerKind::Shape);
     [in_data.width, in_data.height] = layer_size(when.layer.bounds, vector, input, when.scale);
+}
+
+/// Half resolution is 1/2, a third 1/3 (AE 26.2.1).
+fn downsample(scale: f64) -> ae::PF_RationalScale {
+    let part = (1.0 / scale).round();
+    if (part * scale - 1.0).abs() < 1e-6 {
+        return ae::PF_RationalScale {
+            num: 1,
+            den: part as _,
+        };
+    }
+    ae::PF_RationalScale {
+        num: (scale * 65536.0).round() as i32,
+        den: 65536,
+    }
+}
+
+/// A pixel aspect ratio as AE gives it: its presets by the numbers they have in
+/// its projects, others as the simplest fraction.
+pub(crate) fn aspect_ratio(aspect: f64) -> ae::PF_RationalScale {
+    const PRESETS: [(i32, i32); 7] = [
+        (10, 11),
+        (768, 702),
+        (40, 33),
+        (1024, 702),
+        (4, 3),
+        (3, 2),
+        (2, 1),
+    ];
+    let near = |(num, den): &(i32, i32)| (f64::from(*num) / f64::from(*den) - aspect).abs() < 1e-4;
+    let simplest = |den: i32| ((aspect * f64::from(den)).round() as i32, den);
+    let (num, den) = PRESETS
+        .into_iter()
+        .chain((1..=1000).map(simplest))
+        .find(near)
+        .unwrap_or(simplest(1000));
+    ae::PF_RationalScale { num, den: den as _ }
+}
+
+/// The commands before there is a layer, and SEQUENCE_SETDOWN, say nothing of
+/// one (AE 26.2.1).
+fn no_layer(in_data: &mut ae::PF_InData) {
+    (in_data.quality, in_data.time_scale) = (0, 0);
+    (in_data.time_step, in_data.local_time_step) = (0, 0);
+    let none = ae::PF_RationalScale { num: 0, den: 0 };
+    (in_data.downsample_x, in_data.downsample_y) = (none, none);
+    in_data.pixel_aspect_ratio = none;
 }
 
 fn layer_size(
@@ -826,12 +1141,32 @@ pub struct When {
     pub layer: LayerInfo,
     /// The working colour space is linear.
     pub linear: bool,
+    /// What of the layer AE would ask for ([`bae_aex_host::ipc::Frame::asked`]).
+    pub asked: Option<Rect>,
 }
 
 impl When {
+    /// What to ask the plug-in for when `needed` is needed.
+    fn request(&self, needed: Option<Rect>) -> Option<Rect> {
+        match (self.asked, needed) {
+            (Some(a), Some(b)) => Some(Rect {
+                left: a.left.min(b.left),
+                top: a.top.min(b.top),
+                right: a.right.max(b.right),
+                bottom: a.bottom.max(b.bottom),
+            }),
+            (a, b) => a.or(b),
+        }
+    }
+
     /// The frame's comp time, in seconds.
     pub(crate) fn comp_seconds(&self) -> f64 {
-        self.layer.start + f64::from(self.at.time) / f64::from(self.at.scale) * self.layer.stretch
+        (self.layer).to_comp(f64::from(self.at.time) / f64::from(self.at.scale))
+    }
+
+    /// How long a frame of the comp is, in the frame's time scale.
+    pub(crate) fn comp_step(&self) -> i32 {
+        ((f64::from(self.at.step) * self.layer.stretch).round() as i32).max(1)
     }
 
     /// `seconds` of comp time in the frame's time scale.
@@ -845,6 +1180,8 @@ impl When {
 
 /// A frame being rendered: what the checkout callbacks hand out.
 pub(crate) struct FrameCall {
+    /// Whose frame it is.
+    module: *const Module,
     pub(crate) when: When,
     /// BAE's id for the instance (`Instance::id`).
     pub(crate) instance: u64,
@@ -857,6 +1194,8 @@ pub(crate) struct FrameCall {
     pub(crate) values: Vec<ParamValue>,
     /// The effect's comp, as BAE sent it.
     pub(crate) comp_info: Option<CompInfo>,
+    /// See [`FrameContext::shutter`].
+    shutter: Option<[f64; 2]>,
     /// The masks of the effect's layer.
     pub(crate) masks: Vec<MaskPath>,
     /// Parameter definitions with the frame's values, the input layer first.
@@ -867,6 +1206,10 @@ pub(crate) struct FrameCall {
     checkouts: Vec<LayerCheckout>,
     /// The pictures of the checkouts of a part of a layer, by checkout id.
     parts: Vec<(ae::A_long, Part)>,
+    /// Pictures made of layers at other times ([`Self::layer_then`]).
+    then: Vec<Part>,
+    /// The input as large as its layer ([`Self::whole_input`]).
+    whole: Option<Part>,
     /// The layer at other times BAE sent.
     /// The other layers BAE sent: whose (0 the effect's own, else the layer
     /// parameter), when, and the pixels.
@@ -879,13 +1222,16 @@ pub(crate) struct FrameCall {
     /// parameter (0: the effect's own layer) and when.
     wanted: Vec<(u32, LayerTime)>,
     /// The layer times (seconds) it asked for the value of a parameter with an
-    /// expression at, that BAE did not send.
-    asked_values: std::sync::Mutex<Vec<f64>>,
+    /// expression at, in order, and whether BAE did not send one of them.
+    asked_values: std::sync::Mutex<(Vec<f64>, bool)>,
     /// Arbitrary data made for this frame: the parameter, its handle.
     arbitrary: Vec<(usize, ae::PF_ArbitraryH)>,
     /// The comp's layers, top first (none for an effect rendered on its
     /// own). The effect's own layer's handle is `when`, not its slot's.
     pub(crate) comp: Vec<CompSlot>,
+    /// The camera of a comp without one, once a plug-in asked for it (boxed: its
+    /// handle stays).
+    pub(crate) default_camera: Option<Box<CompSlot>>,
     /// Handles to other layers' effects handed out (boxed: the handles
     /// stay valid while more are added).
     #[allow(clippy::vec_box)]
@@ -894,14 +1240,29 @@ pub(crate) struct FrameCall {
     pub(crate) renders: Vec<(LayerRender, ae::PF_EffectWorld)>,
     /// Layer renders asked for that BAE did not send.
     pub(crate) renders_wanted: Vec<LayerRender>,
+    /// The sounds BAE sent, and what the plug-in asked for besides.
+    pub(crate) sounds: Vec<Sound>,
+    /// Which of them it asked for.
+    pub(crate) heard: Vec<bool>,
+    /// The ones it has and did not give back (BCC+ effects never do).
+    pub(crate) handed: Vec<sound::Given>,
+    pub(crate) sounds_wanted: Vec<SoundAsk>,
     /// What the plug-in asked about the comp's layers and BAE did not send.
     pub(crate) layers_wanted: Option<LayerDetail>,
+    /// The comp's layers are as in an earlier frame ([`FrameContext::ahead`]).
+    pub(crate) ahead: bool,
+    /// The plug-in was told what changes from frame to frame of them all the same.
+    pub(crate) told_old: bool,
     /// The frame is rendered, not only asked about (SMART_PRE_RENDER for
     /// its bounds).
     pub(crate) rendering: bool,
     /// The plug-in renders empty pixels, for what it asks for then
     /// ([`Module::rehearse`]).
     rehearsing: bool,
+    /// The layers at other times it read while it drew ([`times::TimesRead`]).
+    read: Vec<times::AtTime>,
+    /// It asked for a layer at a time BAE did not send, too late to get it.
+    late: bool,
 }
 
 /// A layer of the comp: AEGP layer handles point to its `when`.
@@ -911,15 +1272,24 @@ pub(crate) struct CompSlot {
     pub(crate) effects: Vec<String>,
     /// Its layer streams now.
     pub(crate) streams: Vec<bae_aex_host::ipc::LayerStream>,
+    /// The keyframes of its own data, once BAE sent them.
+    pub(crate) keys: Option<std::sync::Arc<keys::Keyed>>,
     /// What BAE said it is besides its pixels.
     pub(crate) facts: Option<bae_aex_host::ipc::LayerFacts>,
-    /// Its property tree, flattened (the root first; empty when BAE sent
-    /// none).
-    pub(crate) tree: Vec<TreeEntry>,
+    /// Its property tree.
+    pub(crate) tree: tree::Tree,
     /// A text layer's character contours (sent with the tree).
     pub(crate) text_outlines: Vec<MaskPath>,
     /// The comp it shows (sent with the tree), whose AEGP handle this is.
     pub(crate) nested: Option<Box<NestedSlots>>,
+}
+
+impl CompSlot {
+    /// Its property tree, the layer itself first; empty when BAE sent none.
+    pub(crate) fn entries(&self) -> &[tree::TreeEntry] {
+        let layer = &self.when.layer;
+        self.tree.entries(layer.id, layer.kind, &self.streams)
+    }
 }
 
 /// A comp in the effect's comp and its layers.
@@ -958,43 +1328,6 @@ fn find_nested<'a>(
     })
 }
 
-/// A node of a layer's property tree: the node (its members left out),
-/// its group's index and its members' indices in the flattened tree.
-pub(crate) struct TreeEntry {
-    pub(crate) node: bae_aex_host::ipc::StreamNode,
-    pub(crate) parent: Option<u32>,
-    pub(crate) children: Vec<u32>,
-}
-
-/// `root` and everything under it, the root first.
-fn flatten(root: &bae_aex_host::ipc::StreamNode) -> Vec<TreeEntry> {
-    fn add(
-        out: &mut Vec<TreeEntry>,
-        node: &bae_aex_host::ipc::StreamNode,
-        parent: Option<u32>,
-    ) -> u32 {
-        let at = out.len() as u32;
-        out.push(TreeEntry {
-            node: bae_aex_host::ipc::StreamNode {
-                children: Vec::new(),
-                ..node.clone()
-            },
-            parent,
-            children: Vec::new(),
-        });
-        let children = node
-            .children
-            .iter()
-            .map(|c| add(out, c, Some(at)))
-            .collect();
-        out[at as usize].children = children;
-        at
-    }
-    let mut out = Vec::new();
-    add(&mut out, root, None);
-    out
-}
-
 /// An effect of a layer by its place in the stack (AEGP_GetLayerEffectByIndex).
 pub(crate) struct OtherEffect {
     pub(crate) layer: u32,
@@ -1009,32 +1342,38 @@ fn comp_slot(frame: &When, layer: &CompLayer) -> CompSlot {
 
 /// [`comp_slot`] of a layer of a comp that is at `comp_seconds`.
 fn comp_slot_at(frame: &When, comp_seconds: f64, layer: &CompLayer) -> CompSlot {
-    let seconds = (comp_seconds - layer.start) / layer.stretch;
+    let info = LayerInfo {
+        start: layer.start,
+        in_point: layer.in_point,
+        out_point: layer.out_point,
+        stretch: layer.stretch,
+        draft: false,
+        pixel_aspect: 1.0,
+        duration: (layer.out_point - layer.in_point) / layer.stretch.abs(),
+        adjustment: layer.adjustment,
+        three_d: layer.three_d,
+        solid: false,
+        bounds: [f64::NAN; 4],
+        comp_background: frame.layer.comp_background,
+        to_world: layer.to_world,
+        kind: layer.kind,
+        id: layer.id,
+    };
+    let seconds = info.to_layer(comp_seconds);
     CompSlot {
         when: When {
             at: FrameTime {
                 time: (seconds * f64::from(frame.at.scale)).round() as i32,
                 ..frame.at
             },
-            layer: LayerInfo {
-                start: layer.start,
-                in_point: layer.in_point,
-                out_point: layer.out_point,
-                stretch: layer.stretch,
-                adjustment: layer.adjustment,
-                three_d: layer.three_d,
-                bounds: [f64::NAN; 4],
-                comp_background: frame.layer.comp_background,
-                to_world: layer.to_world,
-                kind: layer.kind,
-                id: layer.id,
-            },
+            layer: info,
             ..*frame
         },
         effects: layer.effects.clone(),
         streams: layer.streams.clone(),
+        keys: layer.keys.as_ref().and_then(keys::keyed),
         facts: layer.facts.clone(),
-        tree: layer.tree.as_ref().map(flatten).unwrap_or_default(),
+        tree: tree::Tree::of(layer),
         text_outlines: layer.text_outlines.clone(),
         nested: layer.nested.as_ref().map(|n| {
             Box::new(NestedSlots {
@@ -1044,6 +1383,15 @@ fn comp_slot_at(frame: &When, comp_seconds: f64, layer: &CompLayer) -> CompSlot 
                     .collect(),
             })
         }),
+    }
+}
+
+/// How far `t` is from keyframe `i` to the next, 0 to 1, eased as they say.
+fn between(keys: &ParamKeys, i: usize, t: f64) -> f64 {
+    let (a, b) = (keys.keys[i].time, keys.keys[i + 1].time);
+    match keys.curve.as_ref().and_then(|c| c.keys.get(i..i + 2)) {
+        Some([(_, left), (_, right)]) => bae_anim::progress(left, right, b - a, t - a),
+        _ => ((t - a) / (b - a)).clamp(0.0, 1.0),
     }
 }
 
@@ -1099,7 +1447,7 @@ impl FrameCall {
 
     /// `def`, a parameter driven by an expression, at layer seconds `t`: BAE
     /// evaluated it at the times the plug-in asked for before. Another time
-    /// is noted for the next frame and gets the nearest value there is.
+    /// is noted and gets the nearest value there is: BAE renders the frame again.
     fn expression_at(&self, def: ae::PF_ParamDef, k: &ParamKeys, t: f64) -> ae::PF_ParamDef {
         self.ask_values(t);
         let now = self.now();
@@ -1113,12 +1461,24 @@ impl FrameCall {
         }
     }
 
+    /// Arbitrary data `index` at layer seconds `t`, if it is animated.
+    pub(crate) fn data_at(&self, index: usize, t: f64) -> Option<ae::PF_ArbitraryH> {
+        let mut keys = self.animation.params.iter();
+        let keys = keys.find(|k| k.param as usize + 1 == index)?;
+        let Some(ParamValue::Arbitrary(now)) = self.values.get(index - 1) else {
+            return None;
+        };
+        // SAFETY: null, or the module that made this and outlives it.
+        let module = unsafe { self.module.as_ref() }?;
+        module.data_at(index, Some(keys), t, now).ok()
+    }
+
     /// The frame's layer seconds.
     fn now(&self) -> f64 {
         f64::from(self.when.at.time) / f64::from(self.when.at.scale.max(1))
     }
 
-    /// Notes that the plug-in asked for a parameter at layer seconds `t`, unless
+    /// Notes that the plug-in asked for a parameter at layer seconds `t`, and whether
     /// BAE sent the values of those with expressions then.
     fn ask_values(&self, t: f64) {
         // Times go through BAE's own unit, some nanoseconds.
@@ -1131,18 +1491,24 @@ impl FrameCall {
         else {
             return;
         };
-        if there(self.now()) || nearest_sample(&k.samples, t).is_some_and(|s| there(s.0)) {
+        if there(self.now()) {
             return;
         }
+        let sent = nearest_sample(&k.samples, t).is_some_and(|s| there(s.0));
         let mut asked = self.asked_values.lock().unwrap_or_else(|e| e.into_inner());
-        if !asked.iter().rev().any(|a| there(*a)) {
-            asked.push(t);
+        let (times, missing) = &mut *asked;
+        *missing |= !sent;
+        let i = times.partition_point(|a| *a < t - 1e-6);
+        if !times.get(i).is_some_and(|a| there(*a)) {
+            times.insert(i, t);
         }
     }
 
-    /// The times [`Self::ask_values`] noted.
+    /// The times [`Self::ask_values`] noted, all of them if BAE did not send one.
     pub(crate) fn take_asked_values(&self) -> Vec<f64> {
-        std::mem::take(&mut self.asked_values.lock().unwrap_or_else(|e| e.into_inner()))
+        let mut asked = self.asked_values.lock().unwrap_or_else(|e| e.into_inner());
+        let (times, missing) = std::mem::take(&mut *asked);
+        if missing { times } else { Vec::new() }
     }
 
     fn curves(&self) -> &[(u32, bae_anim::Curve)] {
@@ -1206,8 +1572,17 @@ impl FrameCall {
         self.slot(id).map(|s| (&raw const s.when).cast_mut().cast())
     }
 
+    /// Whether `id` is AE's hidden default camera, which the comp does not have.
+    pub(crate) fn is_default_camera(&self, id: u32) -> bool {
+        let hidden = self.default_camera.as_deref();
+        hidden.is_some_and(|c| c.when.layer.id == id)
+    }
+
     /// Layer `id` of the comp, or of one it shows.
     pub(crate) fn slot(&self, id: u32) -> Option<&CompSlot> {
+        if self.is_default_camera(id) {
+            return self.default_camera.as_deref();
+        }
         let (_, slot) = find_slot(&self.comp, id, None)?;
         // SAFETY: a slot of `self`'s.
         Some(unsafe { &*slot })
@@ -1216,6 +1591,13 @@ impl FrameCall {
     /// The plug-in asks about the comp's layers what BAE did not send.
     pub(crate) fn want_layers(&mut self, what: LayerDetail) {
         self.layers_wanted = self.layers_wanted.max(Some(what));
+    }
+
+    /// The plug-in is told what may be otherwise in the next frame: where a layer or the
+    /// camera is, the value of something that moves. In a frame rendered ahead that is an
+    /// earlier frame's, so there is none.
+    pub(crate) fn tells_of_now(&mut self) {
+        self.told_old |= self.ahead;
     }
 
     /// The comp layer `id` is in, when that is not the effect's.
@@ -1248,6 +1630,14 @@ impl FrameCall {
     /// Layer `id`'s effects (match names), when BAE sent the comp.
     pub(crate) fn layer_effects(&self, id: u32) -> Option<&[String]> {
         self.slot(id).map(|s| s.effects.as_slice())
+    }
+
+    /// The match name, name and category of the effect.
+    pub(crate) fn names(&self) -> Option<[String; 3]> {
+        // SAFETY: the module outlives its frames (null in tests).
+        let d = &unsafe { self.module.as_ref() }?.descriptor;
+        let match_name = d.match_name.as_str().to_owned();
+        Some([match_name, d.name.clone(), d.category.clone()])
     }
 
     /// The pixels BAE sent for layer render `r`.
@@ -1288,6 +1678,64 @@ impl FrameCall {
     }
 }
 
+impl FrameCall {
+    /// The pixels of layer parameter `index` (0: the effect's own layer) at `t`, not
+    /// the frame's time, as PF_CHECKOUT_PARAM gives them. As in AE there are pixels
+    /// before its layer starts too, empty ones, and none when it is set to none. Of a
+    /// time BAE did not send it is what the frame has, and the frame is drawn again.
+    fn layer_then(&mut self, index: usize, t: LayerTime) -> ae::PF_LayerDef {
+        let own = self.own_layer(index);
+        let got = if own || self.layer_id(index).is_some() {
+            let whose = if own { 0 } else { index as u32 };
+            if self.rendering && !self.read.contains(&(whose, t)) {
+                self.read.push((whose, t));
+            }
+            self.at_another_time(whose, t)
+        } else {
+            Checkout::Nothing
+        };
+        match got {
+            Checkout::Other(i) => {
+                let mut world = self.others[i].2;
+                let whole = self.whole_of(&world);
+                if own && !same_rect(&whole, &world_rect(&world)) {
+                    // All of its layer, as the frame's.
+                    let all = Part::inside(whole, &world);
+                    world = *all.0;
+                    self.then.push(all);
+                }
+                (world.origin_x, world.origin_y) = (0, 0);
+                world
+            }
+            Checkout::Nothing => {
+                // SAFETY: all-zero is a layer without pixels; a layer definition's
+                // member is `ld`.
+                let (mut world, now): (ae::PF_LayerDef, _) =
+                    unsafe { (std::mem::zeroed(), self.defs[index].u.ld) };
+                if own || self.layer_id(index).is_some() {
+                    let whole = self.whole_rect();
+                    let size = if own || now.width == 0 {
+                        lrect(whole.right - whole.left, whole.bottom - whole.top)
+                    } else {
+                        lrect(now.width, now.height)
+                    };
+                    let mut blank = Part::empty(size, world_format(&self.input));
+                    blank.0.pix_aspect_ratio = self.input.pix_aspect_ratio;
+                    world = *blank.0;
+                    self.then.push(blank);
+                }
+                world
+            }
+            Checkout::Missing | Checkout::Input => {
+                self.late |= self.rendering;
+                let whole = if own { self.whole_input() } else { None };
+                // SAFETY: a layer definition's member is `ld`.
+                whole.unwrap_or_else(|| unsafe { self.defs[index].u.ld })
+            }
+        }
+    }
+}
+
 /// What a SmartFX layer checkout gets.
 #[derive(Clone, Copy, PartialEq)]
 enum Checkout {
@@ -1306,39 +1754,65 @@ enum Checkout {
 /// A SmartFX layer checkout: its id, what it is, and what of it.
 type LayerCheckout = (ae::A_long, Checkout, ae::PF_LRect);
 
-/// A part of a layer's picture, its own rows: as in AE, which gives a plug-in
-/// what it asked for, not the whole layer.
+/// A layer's picture, or a part of it, as one checkout has it: what the plug-in
+/// asked for, in the rows of the whole (AE 26.2.1).
 struct Part(Box<ae::PF_EffectWorld>);
 
 impl Part {
-    /// `rect` of `of`, inside it.
-    fn of(of: &ae::PF_EffectWorld, rect: ae::PF_LRect) -> Self {
-        let format = world_format(of);
-        // SAFETY: all-zero is a valid PF_EffectWorld.
-        let mut part: Box<ae::PF_EffectWorld> = Box::new(unsafe { std::mem::zeroed() });
-        let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
-        if of.data.is_null() {
-            // Only its place is known yet.
-            (*part, part.reserved0) = (*of, std::ptr::null_mut());
-            (part.width, part.height) = (w, h);
-            (part.extent_hint.right, part.extent_hint.bottom) = (w, h);
+    /// What of `world`'s pixels (none when it has none yet) is in `whole`, at its place;
+    /// empty around it.
+    fn inside(whole: ae::PF_LRect, world: &ae::PF_EffectWorld) -> Self {
+        let mut all = Part::empty(whole, world_format(world));
+        let seen = intersect(world_rect(world), whole);
+        let px = pixel_bytes(world_format(world));
+        let rows = if world.data.is_null() {
+            seen.top..seen.top
         } else {
-            make_world(w, h, format, &mut part);
+            seen.top..seen.bottom
+        };
+        for y in rows {
+            // SAFETY: a row's pixels that are in both worlds.
+            unsafe {
+                let at = |w: &ae::PF_EffectWorld| {
+                    let row = (y - w.origin_y) as usize * w.rowbytes as usize;
+                    w.data
+                        .cast::<u8>()
+                        .add(row + (seen.left - w.origin_x) as usize * px)
+                };
+                let wide = (seen.right - seen.left) as usize * px;
+                std::ptr::copy_nonoverlapping(at(world), at(&all.0), wide);
+            }
         }
-        (part.origin_x, part.origin_y) = (rect.left, rect.top);
-        part.pix_aspect_ratio = of.pix_aspect_ratio;
-        if !of.data.is_null() {
-            let x = (rect.left - of.origin_x) as usize * pixel_bytes(format);
-            for y in 0..h as usize {
-                let from = (y + (rect.top - of.origin_y) as usize) * of.rowbytes as usize + x;
-                // SAFETY: a row of `rect`, which is inside `of`, and the part's.
-                unsafe {
-                    std::ptr::copy_nonoverlapping(
-                        of.data.cast::<u8>().add(from),
-                        part.data.cast::<u8>().add(y * part.rowbytes as usize),
-                        part.rowbytes as usize,
-                    );
-                }
+        all.0.pix_aspect_ratio = world.pix_aspect_ratio;
+        all
+    }
+
+    /// `rect` with nothing in it.
+    fn empty(rect: ae::PF_LRect, format: u32) -> Self {
+        // SAFETY: all-zero is a valid PF_EffectWorld.
+        let mut world: Box<ae::PF_EffectWorld> = Box::new(unsafe { std::mem::zeroed() });
+        let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+        make_world(w, h, format, &mut world);
+        (world.origin_x, world.origin_y) = (rect.left, rect.top);
+        Part(world)
+    }
+
+    /// `rect` of `of`, inside it; its pixels are `of`'s.
+    fn of(of: &ae::PF_EffectWorld, rect: ae::PF_LRect) -> Self {
+        let mut part = Box::new(*of);
+        part.reserved0 = std::ptr::null_mut();
+        let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+        (part.width, part.height) = (w, h);
+        (part.extent_hint.right, part.extent_hint.bottom) = (w, h);
+        // (Nothing of the layer is asked for with a rect that need not be on it.)
+        if w > 0 && h > 0 {
+            (part.origin_x, part.origin_y) = (rect.left, rect.top);
+            let [x, y] = [rect.left - of.origin_x, rect.top - of.origin_y].map(|d| d as usize);
+            // (Where only its place is known yet, there are no pixels.)
+            if !of.data.is_null() && [x, y] != [0, 0] {
+                let first = y * of.rowbytes as usize + x * pixel_bytes(world_format(of));
+                // SAFETY: a pixel of `rect`, which is inside `of`.
+                part.data = unsafe { of.data.cast::<u8>().add(first) }.cast();
             }
         }
         Part(part)
@@ -1347,9 +1821,20 @@ impl Part {
 
 impl Drop for Part {
     fn drop(&mut self) {
-        // SAFETY: made by `make_world`, or a GPU world, which has no pixels
-        // of its own to free here.
+        // SAFETY: one with pixels of its own has them of `make_world`; no other has any
+        // to free here.
         unsafe { free_world(&raw mut *self.0) };
+    }
+}
+
+/// [`world_rect`] in BAE's words.
+fn rect(w: &ae::PF_EffectWorld) -> Rect {
+    let r = world_rect(w);
+    Rect {
+        left: r.left,
+        top: r.top,
+        right: r.right,
+        bottom: r.bottom,
     }
 }
 
@@ -1368,6 +1853,46 @@ fn same_rect(a: &ae::PF_LRect, b: &ae::PF_LRect) -> bool {
 }
 
 impl FrameCall {
+    /// The layer, of which the input is what masks leave (or more, after effects that
+    /// made it larger). A shape or text is as large as its comp, whatever reaches out.
+    fn whole_rect(&self) -> ae::PF_LRect {
+        self.whole_of(&self.input)
+    }
+
+    /// How large the layer is, at full resolution.
+    fn layer_size(&self) -> [i32; 2] {
+        let [x0, y0, x1, y1] = self.when.layer.bounds;
+        [x1 - x0, y1 - y0].map(|v| v.max(0.0).ceil() as i32)
+    }
+
+    /// The same for its layer at another time, `world`.
+    fn whole_of(&self, world: &ae::PF_EffectWorld) -> ae::PF_LRect {
+        let (input, scale) = (world_rect(world), self.when.scale);
+        let [x0, y0, x1, y1] = self.when.layer.bounds;
+        let side = |v: f64| (v.max(0.0) * scale).ceil() as i32;
+        let layer = lrect(side(x1 - x0), side(y1 - y0));
+        let inside = input.left >= 0
+            && input.top >= 0
+            && input.right <= layer.right
+            && input.bottom <= layer.bottom;
+        let as_comp = matches!(self.when.layer.kind, LayerKind::Text | LayerKind::Shape);
+        if inside || as_comp { layer } else { input }
+    }
+
+    /// The input with nothing where masks took it away, as large as the layer; nothing
+    /// in all of it before its pixels are known. `None` where the input is all of it.
+    fn whole_input(&mut self) -> Option<ae::PF_LayerDef> {
+        let whole = self.whole_rect();
+        let unknown = self.input.data.is_null();
+        if !unknown && same_rect(&whole, &world_rect(&self.input)) {
+            return None;
+        }
+        let part = self
+            .whole
+            .get_or_insert_with(|| Part::inside(whole, &self.input));
+        Some(*part.0)
+    }
+
     /// The picture `checkout` is of.
     fn checked_out(&self, checkout: Checkout) -> Option<&ae::PF_EffectWorld> {
         match checkout {
@@ -1388,6 +1913,11 @@ impl FrameCall {
 /// Notes what the plug-in asked for that BAE does not give yet, and fails
 /// the callback.
 pub(crate) fn unsupported(call: &mut Call, what: &str) -> ae::PF_Err {
+    // Asked between commands: AE 26.2.1 answers PF_CHECKOUT_PARAM so (the
+    // probe, from a thread of its own after SMART_RENDER).
+    if call.outside {
+        return crate::gaps::refused(ae::PF_Err_INTERNAL_STRUCT_DAMAGED as ae::PF_Err);
+    }
     call.unsupported.get_or_insert_with(|| what.to_owned());
     crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err)
 }
@@ -1424,6 +1954,85 @@ pub(crate) unsafe fn running<'a>() -> Option<&'a mut Call> {
     unsafe { call.as_mut() }
 }
 
+/// What a plug-in is handed for its commands, at the same addresses for an
+/// instance from command to command and frame to frame, as AE 26.2.1 does:
+/// in_data, out_data, the extra of SMART_PRE_RENDER and SMART_RENDER (one
+/// place for both), what it points to, and the effect_ref, which stands for
+/// the call running (the probe: also between SMART_PRE_RENDER and
+/// SMART_RENDER). Plug-ins keep these addresses. BAE's own structs are
+/// copied in before a command and back after it.
+#[repr(C)]
+pub(crate) struct Handed {
+    /// [`HANDED`]: tells an effect_ref that is one of these from a `Call`.
+    tag: u64,
+    /// The call it stands for while a command runs.
+    call: AtomicPtr<Call>,
+    /// A command uses it (one inside another gets BAE's own structs).
+    busy: bool,
+    in_data: std::mem::MaybeUninit<ae::PF_InData>,
+    out_data: std::mem::MaybeUninit<ae::PF_OutData>,
+    extra: ExtraRoom,
+    pre_input: std::mem::MaybeUninit<ae::PF_PreRenderInput>,
+    pre_output: std::mem::MaybeUninit<ae::PF_PreRenderOutput>,
+    pre_cb: std::mem::MaybeUninit<ae::PF_PreRenderCallbacks>,
+    smart_input: std::mem::MaybeUninit<ae::PF_SmartRenderInput>,
+    smart_cb: std::mem::MaybeUninit<ae::PF_SmartRenderCallbacks>,
+}
+
+/// Room for either extra.
+#[repr(C, align(16))]
+struct ExtraRoom([u8; 64]);
+
+const _: () = assert!(size_of::<ae::PF_PreRenderExtra>() <= 64);
+const _: () = assert!(size_of::<ae::PF_SmartRenderExtra>() <= 64);
+
+/// Not the first bytes of a `Call` (a `Vec`'s pointer, length or capacity).
+const HANDED: u64 = u64::from_le_bytes(*b"BAE hand");
+
+impl Handed {
+    fn new() -> Box<Handed> {
+        Box::new(Handed {
+            tag: HANDED,
+            call: AtomicPtr::new(std::ptr::null_mut()),
+            busy: false,
+            in_data: std::mem::MaybeUninit::uninit(),
+            out_data: std::mem::MaybeUninit::uninit(),
+            extra: ExtraRoom([0; 64]),
+            pre_input: std::mem::MaybeUninit::uninit(),
+            pre_output: std::mem::MaybeUninit::uninit(),
+            pre_cb: std::mem::MaybeUninit::uninit(),
+            smart_input: std::mem::MaybeUninit::uninit(),
+            smart_cb: std::mem::MaybeUninit::uninit(),
+        })
+    }
+}
+
+/// What a plug-in is handed for `call` (tests).
+#[cfg(test)]
+pub(crate) fn handed_for(call: *mut Call) -> Box<Handed> {
+    let handed = Handed::new();
+    handed.call.store(call, Ordering::Relaxed);
+    handed
+}
+
+/// The call an effect_ref stands for: one of [`Handed`], or a `Call` itself
+/// (BAE's own calls into its callbacks).
+pub(crate) fn resolve(effect_ref: ae::PF_ProgPtr) -> *mut Call {
+    if effect_ref.is_null() {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: an effect_ref is a `Handed` or a `Call`; both are at least 8
+    // bytes, aligned.
+    match unsafe { *effect_ref.cast::<u64>() } {
+        HANDED => {
+            // SAFETY: as just seen.
+            let handed = unsafe { &*effect_ref.cast::<Handed>() };
+            handed.call.load(Ordering::Relaxed)
+        }
+        _ => effect_ref.cast(),
+    }
+}
+
 /// The call `effect_ref` is; for null, which AE takes too (Swarm Builder's
 /// `transform_world`), the one running.
 ///
@@ -1432,11 +2041,33 @@ pub(crate) unsafe fn running<'a>() -> Option<&'a mut Call> {
 /// while the plug-in runs a command.
 pub(crate) unsafe fn call<'a>(effect_ref: ae::PF_ProgPtr) -> &'a mut Call {
     // SAFETY: we put a `*mut Call` there for the duration of the command.
-    match unsafe { effect_ref.cast::<Call>().as_mut() } {
+    match unsafe { resolve(effect_ref).as_mut() } {
         Some(call) => call,
         // SAFETY: as the caller accepts.
-        None => unsafe { running() }.expect("a command runs"),
+        None => unsafe { running() }.unwrap_or_else(no_command),
     }
+}
+
+/// The call of a plug-in that calls the host while none of its commands runs
+/// (from a thread of its own, after the command): one with no frame, which
+/// the callbacks answer with an error, and not a panic.
+fn no_command<'a>() -> &'a mut Call {
+    thread_local! {
+        static NONE: std::cell::Cell<*mut Call> = const { std::cell::Cell::new(std::ptr::null_mut()) };
+    }
+    crate::gaps::once(crate::gaps::Key::Text("outside a command".into()), || {
+        "the plug-in called the host while no command ran".to_owned()
+    });
+    NONE.with(|none| {
+        if none.get().is_null() {
+            none.set(Box::into_raw(Box::new(Call::default())));
+        }
+        // SAFETY: a call of this thread's, never freed, with nothing in it.
+        let call = unsafe { &mut *none.get() };
+        call.frame = None;
+        call.outside = true;
+        call
+    })
 }
 
 unsafe extern "C" fn add_param(
@@ -1448,6 +2079,10 @@ unsafe extern "C" fn add_param(
     let mut def = unsafe { *def };
     // SAFETY: `effect_ref` is this command's `Call`.
     let call = unsafe { call(effect_ref) };
+    if call.frame.is_some() {
+        // Only while it sets its parameters up.
+        return crate::gaps::refused(ae::PF_Err_INVALID_CALLBACK as ae::PF_Err);
+    }
     // SAFETY: the member read is the one of the definition's type.
     let label = unsafe {
         match def.param_type {
@@ -1513,13 +2148,60 @@ pub(crate) unsafe extern "C" fn checkout_param(
     effect_ref: ae::PF_ProgPtr,
     index: ae::PF_ParamIndex,
     what_time: ae::A_long,
+    time_step: ae::A_long,
+    time_scale: ae::A_u_long,
+    param: *mut ae::PF_ParamDef,
+) -> ae::PF_Err {
+    // SAFETY: as the plug-in's call.
+    let err = unsafe { checkout(effect_ref, index, what_time, time_step, time_scale, param) };
+    if err != ae::PF_Err_NONE as ae::PF_Err {
+        if trace::on() {
+            // SAFETY: called while the plug-in runs a command.
+            let defs = unsafe { running() }
+                .and_then(|c| c.frame.as_ref())
+                .map(|f| f.defs.len());
+            trace!(
+                "checkout_param {index} at {what_time}/{time_scale} refused ({err}), definitions {defs:?}"
+            );
+        }
+        // A definition the host did not fill is empty: plug-ins keep and free
+        // what they find there (Red Giant Universe).
+        // SAFETY: the plug-in's definition, or null; all-zero is a valid one.
+        if let Some(param) = unsafe { param.as_mut() } {
+            // SAFETY: all-zero is a valid PF_ParamDef.
+            *param = unsafe { std::mem::zeroed() };
+        }
+    }
+    err
+}
+
+/// What AE checks out for parameter `index` of an effect that has `count`
+/// (the input layer one of them) and not that one: all zero, but for the one
+/// right after them, which has no data.
+fn no_parameter(index: ae::PF_ParamIndex, count: usize) -> ae::PF_ParamDef {
+    // SAFETY: all-zero is a valid PF_ParamDef.
+    let mut def: ae::PF_ParamDef = unsafe { std::mem::zeroed() };
+    if usize::try_from(index).is_ok_and(|i| i == count) {
+        def.param_type = ae::PF_Param_NO_DATA;
+    }
+    def
+}
+
+/// PF_CHECKOUT_PARAM's answer; what it fails leaves `param` to the caller.
+///
+/// # Safety
+/// As `checkout_param`.
+unsafe fn checkout(
+    effect_ref: ae::PF_ProgPtr,
+    index: ae::PF_ParamIndex,
+    what_time: ae::A_long,
     _time_step: ae::A_long,
     time_scale: ae::A_u_long,
     param: *mut ae::PF_ParamDef,
 ) -> ae::PF_Err {
     // The native editor may request its own input from a worker thread.
     // SAFETY: the call and the input definition live for the entire command.
-    let current = unsafe { &*effect_ref.cast::<Call>() };
+    let current: &Call = unsafe { call(effect_ref) };
     if index == 0
         && let Some(dialog) = &current.dialog
         && let Some(frame) = &current.frame
@@ -1539,9 +2221,20 @@ pub(crate) unsafe extern "C" fn checkout_param(
     }
     // SAFETY: ordinary callbacks run on the command thread.
     let call = unsafe { call(effect_ref) };
-    let Some(frame) = call.frame.as_ref() else {
+    let Some(frame) = call.frame.as_mut() else {
         return unsupported(call, "parameters outside a render");
     };
+    // A parameter the effect does not have is checked out all the same, empty;
+    // the one right after its own has no data (AE 26.2.1, at every command:
+    // Red Giant Universe asks for it).
+    if usize::try_from(index).map_or(true, |i| i >= frame.defs.len()) {
+        // SAFETY: the plug-in's out definition, or null.
+        let Some(out) = (unsafe { param.as_mut() }) else {
+            return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
+        };
+        *out = no_parameter(index, frame.defs.len());
+        return ae::PF_Err_NONE as ae::PF_Err;
+    }
     let index = index as usize;
     let def = if frame.is_now(what_time, time_scale) {
         frame.defs.get(index).copied()
@@ -1549,11 +2242,36 @@ pub(crate) unsafe extern "C" fn checkout_param(
         let Some(&now) = frame.defs.get(index) else {
             return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
         };
-        // A layer parameter's definition holds its pixels now.
         if now.param_type == ae::PF_Param_LAYER {
-            return unsupported(call, "a layer parameter at another time");
+            // SAFETY: `param` is the plug-in's out definition.
+            let Some(out) = (unsafe { param.as_mut() }) else {
+                return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
+            };
+            *out = as_checked_out(&now);
+            out.u.ld = frame.layer_then(
+                index,
+                LayerTime {
+                    time: what_time,
+                    scale: time_scale.max(1),
+                },
+            );
+            return ae::PF_Err_NONE as ae::PF_Err;
         }
         let scale = f64::from(time_scale.max(1));
+        if now.param_type == ae::PF_Param_ARBITRARY_DATA {
+            let made = frame.data_at(index, f64::from(what_time) / scale);
+            let mut def = now;
+            if let (Some(handle), Some(frame)) = (made, call.frame.as_mut()) {
+                def.u.arb_d.value = handle;
+                frame.arbitrary.push((index, handle));
+            }
+            // SAFETY: `param` is the plug-in's out definition.
+            let Some(out) = (unsafe { param.as_mut() }) else {
+                return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
+            };
+            *out = def;
+            return ae::PF_Err_NONE as ae::PF_Err;
+        }
         match frame.def_at(index, f64::from(what_time) / scale, 0.5 / scale) {
             Some(def) => Some(def),
             None => return unsupported(call, "a parameter's value at another time"),
@@ -1562,7 +2280,12 @@ pub(crate) unsafe extern "C" fn checkout_param(
     // SAFETY: `param` is the plug-in's out definition.
     match (def, unsafe { param.as_mut() }) {
         (Some(def), Some(out)) => {
-            *out = def;
+            *out = as_checked_out(&def);
+            if index == 0
+                && let Some(whole) = frame.whole_input()
+            {
+                out.u.ld = whole;
+            }
             ae::PF_Err_NONE as ae::PF_Err
         }
         _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
@@ -1578,7 +2301,7 @@ pub(crate) unsafe extern "C" fn checkin_param(
         && def.param_type == ae::PF_Param_LAYER
     {
         // SAFETY: the callback and checked layer belong to this command.
-        let (call, data) = unsafe { (&*effect_ref.cast::<Call>(), def.u.ld.data) };
+        let (call, data): (&Call, _) = unsafe { (call(effect_ref), def.u.ld.data) };
         if let Some(dialog) = &call.dialog {
             dialog.checkin(data as usize);
         }
@@ -1636,6 +2359,69 @@ fn rendered_rect(pre: &ae::PF_PreRenderOutput, wanted: ae::PF_LRect) -> ae::PF_L
     } else {
         intersect(pre.result_rect, wanted)
     }
+}
+
+/// AE's largest layer and buffer, on each side: past it a plug-in gets no memory.
+const MOST_SIDE: i32 = 30_000;
+
+/// Runs `draw`, which makes the picture at `rect` of its layer, for the frame's output:
+/// where that is another rect it gets a world of its own, and what of it is in the
+/// output is copied there; the rest of the output is transparent. Nothing is drawn when
+/// none of it is.
+fn drawn_at(
+    frame: *mut FrameCall,
+    rect: ae::PF_LRect,
+    draw: impl FnOnce() -> Result<(), Error>,
+) -> Result<(), Error> {
+    // SAFETY: `frame` is the live call's frame.
+    let target = unsafe { (*frame).output };
+    let wanted = world_rect(&target);
+    if same_rect(&rect, &wanted) {
+        return draw();
+    }
+    let len = target.rowbytes as usize * target.height as usize;
+    // SAFETY: `target` is the output frame.
+    unsafe { std::ptr::write_bytes(target.data.cast::<u8>(), 0, len) };
+    let shown = intersect(rect, wanted);
+    if shown.right <= shown.left {
+        return Ok(());
+    }
+    let format = world_format(&target);
+    // SAFETY: all-zero is a valid PF_EffectWorld.
+    let mut own: ae::PF_EffectWorld = unsafe { std::mem::zeroed() };
+    make_world(
+        rect.right - rect.left,
+        rect.bottom - rect.top,
+        format,
+        &mut own,
+    );
+    (own.origin_x, own.origin_y) = (rect.left, rect.top);
+    own.pix_aspect_ratio = target.pix_aspect_ratio;
+    // SAFETY: `frame` is the live call's frame.
+    unsafe { (*frame).output = own };
+    let drawn = draw();
+    // SAFETY: the frame's output is the world made above; `shown` is inside it and
+    // inside `target`.
+    unsafe {
+        let mut own = (*frame).output;
+        (*frame).output = target;
+        let px = pixel_bytes(format);
+        let at = |w: &ae::PF_EffectWorld, y: i32| {
+            w.data.cast::<u8>().add(
+                (y - w.origin_y) as usize * w.rowbytes as usize
+                    + (shown.left - w.origin_x) as usize * px,
+            )
+        };
+        for y in shown.top..shown.bottom {
+            std::ptr::copy_nonoverlapping(
+                at(&own, y),
+                at(&target, y),
+                (shown.right - shown.left) as usize * px,
+            );
+        }
+        free_world(&mut own);
+    }
+    drawn
 }
 
 /// Lets the plug-in delete its pre-render data.
@@ -1758,6 +2544,15 @@ unsafe extern "C" fn checkout_layer(
     let Some(result) = (unsafe { result.as_mut() }) else {
         return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
+    // The input, or a layer parameter: AE refuses others.
+    let of_a_layer = index == 0
+        || usize::try_from(index)
+            .ok()
+            .and_then(|i| frame.defs.get(i))
+            .is_some_and(|def| def.param_type == ae::PF_Param_LAYER);
+    if !of_a_layer {
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
+    }
     let asked_time = LayerTime {
         time: what_time,
         scale: time_scale,
@@ -1807,9 +2602,27 @@ unsafe extern "C" fn checkout_layer(
     // What it asked for of the layer (AE), the picture it gets.
     result.result_rect = asked;
     result.max_result_rect = bounds;
-    result.par = ae::PF_RationalScale { num: 1, den: 1 };
-    result.ref_width = bounds.right - bounds.left;
-    result.ref_height = bounds.bottom - bounds.top;
+    // (Nothing: 0/0, as the picture there is not.)
+    result.par = match checkout {
+        Checkout::Input | Checkout::Missing => frame.input.pix_aspect_ratio,
+        Checkout::Other(i) => frame.others[i].2.pix_aspect_ratio,
+        Checkout::Nothing => ae::PF_RationalScale { num: 0, den: 0 },
+    };
+    // The layer, whatever masks leave of it, and at full resolution at any.
+    [result.ref_width, result.ref_height] = match checkout {
+        Checkout::Other(i) if frame.others[i].0 != 0 => {
+            let full = |side: i32| (f64::from(side) / frame.when.scale).round() as i32;
+            [full(bounds.right), full(bounds.bottom)]
+        }
+        Checkout::Nothing => [0, 0],
+        _ => frame.layer_size(),
+    };
+    let own = match checkout {
+        Checkout::Input | Checkout::Missing => true,
+        Checkout::Other(i) => frame.others[i].0 == 0,
+        Checkout::Nothing => false,
+    };
+    result.solid = (own && frame.when.layer.solid).into();
     frame.checkouts.push((checkout_id, checkout, asked));
     ae::PF_Err_NONE as ae::PF_Err
 }
@@ -1820,6 +2633,14 @@ unsafe extern "C" fn guid_mix_in(
     _: *const c_void,
 ) -> ae::PF_Err {
     ae::PF_Err_NONE as ae::PF_Err
+}
+
+unsafe extern "C" fn guid_mix_in_undeclared(
+    _: ae::PF_ProgPtr,
+    _: ae::A_u_long,
+    _: *const c_void,
+) -> ae::PF_Err {
+    crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err)
 }
 
 unsafe extern "C" fn checkout_layer_pixels(
@@ -1838,18 +2659,16 @@ unsafe extern "C" fn checkout_layer_pixels(
         return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     if !frame.parts.iter().any(|(id, _)| *id == checkout_id)
-        && let Some(rect) = frame.part_of(&asked)
         && let Some(whole) = frame.checked_out(asked.1)
     {
+        let rect = frame.part_of(&asked).unwrap_or(world_rect(whole));
         let part = Part::of(whole, rect);
         frame.parts.push((checkout_id, part));
     }
     let part = frame.parts.iter_mut().find(|(id, _)| *id == checkout_id);
     *out = match asked.1 {
         _ if let Some((_, part)) = part => &raw mut *part.0,
-        Checkout::Input => &raw mut frame.input,
-        Checkout::Other(i) => &raw mut frame.others[i].2,
-        Checkout::Nothing => std::ptr::null_mut(),
+        Checkout::Input | Checkout::Other(_) | Checkout::Nothing => std::ptr::null_mut(),
         // Noted: BAE sends it with the frame.
         Checkout::Missing if frame.rehearsing => std::ptr::null_mut(),
         Checkout::Missing => return unsupported(call, "the layer at a time it was not rendered"),
@@ -1931,8 +2750,12 @@ unsafe fn iterate_world<P>(
     pix: unsafe extern "C" fn(*mut c_void, ae::A_long, ae::A_long, *mut P, *mut P) -> ae::PF_Err,
     dst: *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
-    // SAFETY: the caller guarantees valid worlds.
-    let (dst, src) = unsafe { (&*dst, src.as_ref().unwrap_or(&*dst)) };
+    // SAFETY: the caller guarantees valid worlds, or null.
+    let Some(dst) = (unsafe { dst.as_ref() }) else {
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
+    };
+    // SAFETY: as above.
+    let src = unsafe { src.as_ref() }.unwrap_or(dst);
     // SAFETY: `area` is null or a rect.
     let (left, top, right, bottom) = match unsafe { area.as_ref() } {
         Some(r) => (r.left, r.top, r.right, r.bottom),
@@ -2131,8 +2954,106 @@ fn whole(world: &ae::PF_EffectWorld) -> ae::PF_Rect {
     }
 }
 
-/// PF_COPY / copy_hq: `src_r` of `src` into `dst_r` of `dst` (whole worlds
-/// when null), scaled to fit (nearest pixel, or bilinear when `smooth`).
+/// The channels of pixel (`x`, `y`) of `world`, ARGB, as the numbers they are
+/// kept as.
+///
+/// # Safety
+/// The pixel is inside the world.
+unsafe fn channels(world: &ae::PF_EffectWorld, x: i32, y: i32) -> [f64; 4] {
+    let format = world_format(world);
+    let at = y as usize * world.rowbytes as usize + x as usize * pixel_bytes(format);
+    // SAFETY: the caller keeps (x, y) inside the world.
+    unsafe {
+        let p = world.data.cast::<u8>().add(at);
+        match format {
+            ARGB128 => std::array::from_fn(|k| p.cast::<f32>().add(k).read_unaligned().into()),
+            ARGB64 => std::array::from_fn(|k| p.cast::<u16>().add(k).read_unaligned().into()),
+            _ => std::array::from_fn(|k| (*p.add(k)).into()),
+        }
+    }
+}
+
+/// What a full channel of `world` is kept as.
+fn full(world: &ae::PF_EffectWorld) -> f64 {
+    match world_format(world) {
+        ARGB128 => 1.0,
+        ARGB64 => 32768.0,
+        _ => 255.0,
+    }
+}
+
+/// Sets pixel (`x`, `y`) of `world` to the ARGB numbers `v`, rounded for whole
+/// ones.
+///
+/// # Safety
+/// The pixel is inside the world.
+unsafe fn set_channels(world: &ae::PF_EffectWorld, x: i32, y: i32, v: [f64; 4]) {
+    let format = world_format(world);
+    let at = y as usize * world.rowbytes as usize + x as usize * pixel_bytes(format);
+    // SAFETY: the caller keeps (x, y) inside the world.
+    unsafe {
+        let p = world.data.cast::<u8>().add(at);
+        for (k, v) in v.into_iter().enumerate() {
+            match format {
+                ARGB128 => p.cast::<f32>().add(k).write_unaligned(v as f32),
+                ARGB64 => {
+                    let v = v.clamp(0.0, 32768.0).round() as u16;
+                    p.cast::<u16>().add(k).write_unaligned(v);
+                }
+                _ => *p.add(k) = v.clamp(0.0, 255.0).round() as u8,
+            }
+        }
+    }
+}
+
+/// Along one axis, for each pixel of `to` that is inside a world of `size`: the
+/// source pixels under it and how much of it each covers, of a source `of` long
+/// where `from` is stretched over `to`. A pixel that is smaller than the source's
+/// counts as one of those, so that a larger picture is a soft one. In 1/65536 as
+/// AE has it, which is not quite the ratio.
+fn shares(from: [i32; 2], of: i32, to: [i32; 2], size: i32) -> Vec<Vec<(i32, f64)>> {
+    const ONE: i64 = 1 << 16;
+    let ratio = i64::from(from[1] - from[0]) * ONE / i64::from(to[1] - to[0]);
+    let wide = ratio.max(ONE);
+    (to[0].max(0)..to[1].min(size))
+        .map(|at| {
+            let middle = i64::from(from[0]) * ONE + i64::from(at - to[0]) * ratio + ratio / 2;
+            // Twice as fine: the half of an odd width is a whole number.
+            let (first, last) = (2 * middle - wide, 2 * middle + wide);
+            let pixels = first.div_euclid(2 * ONE)..=(last - 1).div_euclid(2 * ONE);
+            pixels
+                .filter(|p| (0..i64::from(of)).contains(p))
+                .map(|p| {
+                    let covered = last.min(2 * ONE * (p + 1)) - first.max(2 * ONE * p);
+                    (p as i32, covered as f64 / (2 * wide) as f64)
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Along one axis, for each pixel of `to` that is inside a world of `size`: the
+/// source pixel it takes of `from`. AE cuts `to` off at the world's edges first,
+/// and `from` with it, then each takes the last one it reaches into.
+fn nearest(from: [i32; 2], to: [i32; 2], size: i32) -> Vec<i32> {
+    let (long, over) = (from[1] - from[0], to[1] - to[0]);
+    let (first, last) = (to[0].max(0), to[1].min(size));
+    if first >= last {
+        return Vec::new();
+    }
+    let start = from[0] + (first - to[0]) * long / over;
+    let end = from[1] - (to[1] - last) * long / over;
+    let (long, over) = (end - start, last - first);
+    (1..=over)
+        .map(|i| start + (i * long + over - 1) / over - 1)
+        .collect()
+}
+
+/// PF_COPY / copy_hq: `src_r` of `src` into `dst_r` of `dst` (whole worlds when
+/// null), scaled to fit. One of the same size goes pixel by pixel, and nothing is
+/// written where the source has none. Another takes the nearest pixel, or when
+/// `smooth` the average of what is under each, weighed by alpha: also what lies
+/// outside `src_r`, and past the source's edges nothing, as in AE.
 ///
 /// # Safety
 /// The worlds are valid; the rects null or rects.
@@ -2154,12 +3075,6 @@ unsafe fn copy_world(
             dst_r.as_ref().copied().unwrap_or(whole(dst)),
         )
     };
-    let s = ae::PF_Rect {
-        left: s.left.max(0),
-        top: s.top.max(0),
-        right: s.right.min(src.width),
-        bottom: s.bottom.min(src.height),
-    };
     let (sw, sh, dw, dh) = (
         s.right - s.left,
         s.bottom - s.top,
@@ -2169,20 +3084,23 @@ unsafe fn copy_world(
     if sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0 {
         return ae::PF_Err_NONE as ae::PF_Err;
     }
-    let (x0, x1) = (d.left.max(0), d.right.min(dst.width));
-    let (y0, y1) = (d.top.max(0), d.bottom.min(dst.height));
-    let format = world_format(src);
-    if (sw, sh) == (dw, dh) && format == world_format(dst) {
-        let px = pixel_bytes(format);
+    let (x0, y0) = (d.left.max(0), d.top.max(0));
+    let same_format = world_format(src) == world_format(dst);
+    if (sw, sh) == (dw, dh) && same_format {
+        let px = pixel_bytes(world_format(src));
+        let (by_x, by_y) = (s.left - d.left, s.top - d.top);
+        let (x0, y0) = (x0.max(-by_x), y0.max(-by_y));
+        let (x1, y1) = (
+            d.right.min(dst.width).min(src.width - by_x),
+            d.bottom.min(dst.height).min(src.height - by_y),
+        );
         for y in y0..y1 {
-            let sy = s.top + y - d.top;
-            let sx = s.left + x0 - d.left;
             // SAFETY: both spans are inside their worlds; `copy` allows overlap.
             unsafe {
                 std::ptr::copy(
-                    src.data
-                        .cast::<u8>()
-                        .add(sy as usize * src.rowbytes as usize + sx as usize * px),
+                    src.data.cast::<u8>().add(
+                        (y + by_y) as usize * src.rowbytes as usize + (x0 + by_x) as usize * px,
+                    ),
                     dst.data
                         .cast::<u8>()
                         .add(y as usize * dst.rowbytes as usize + x0 as usize * px),
@@ -2192,37 +3110,68 @@ unsafe fn copy_world(
         }
         return ae::PF_Err_NONE as ae::PF_Err;
     }
-    let (fx, fy) = (sw as f32 / dw as f32, sh as f32 / dh as f32);
-    for y in y0..y1 {
-        let v = s.top as f32 + (y - d.top) as f32 * fy + 0.5 * fy - 0.5;
-        for x in x0..x1 {
-            let u = s.left as f32 + (x - d.left) as f32 * fx + 0.5 * fx - 0.5;
-            let clamp_x = |x: f32| (x as i32).clamp(s.left, s.right - 1);
-            let clamp_y = |y: f32| (y as i32).clamp(s.top, s.bottom - 1);
-            // SAFETY: every sampled pixel is clamped into `s`, inside `src`;
-            // (x, y) is inside `dst`.
-            unsafe {
-                let p = if smooth {
-                    let (u0, v0) = (u.floor(), v.floor());
-                    let (tx, ty) = (u - u0, v - v0);
-                    let c = |du: f32, dv: f32| load_pixel(src, clamp_x(u0 + du), clamp_y(v0 + dv));
-                    let (a, b, c0, c1) = (c(0.0, 0.0), c(1.0, 0.0), c(0.0, 1.0), c(1.0, 1.0));
-                    std::array::from_fn(|k| {
-                        let top = a[k] + (b[k] - a[k]) * tx;
-                        let bottom = c0[k] + (c1[k] - c0[k]) * tx;
-                        top + (bottom - top) * ty
-                    })
-                } else {
-                    load_pixel(src, clamp_x(u.round()), clamp_y(v.round()))
-                };
-                store_pixel(dst, x, y, p);
+    let scale = full(dst) / full(src);
+    let (sp, dp) = (
+        Shared(std::ptr::from_ref(src)),
+        Shared(std::ptr::from_ref(dst)),
+    );
+    if (sw, sh) == (dw, dh) || !smooth {
+        let columns = nearest([s.left, s.right], [d.left, d.right], dst.width);
+        let lines = nearest([s.top, s.bottom], [d.top, d.bottom], dst.height);
+        let rows = |ya: i32, yb: i32| {
+            // SAFETY: the worlds outlive the call; each band writes its rows.
+            let (src, dst) = unsafe { (&*sp.get(), &*dp.get()) };
+            for y in ya..yb {
+                let v = lines[(y - y0) as usize];
+                for (x, &u) in (x0..).zip(&columns) {
+                    if (0..src.width).contains(&u) && (0..src.height).contains(&v) {
+                        // SAFETY: (u, v) is inside `src`, (x, y) inside `dst`.
+                        unsafe {
+                            set_channels(dst, x, y, channels(src, u, v).map(|c| c * scale));
+                        }
+                    }
+                }
+            }
+        };
+        in_bands(y0, y0 + lines.len() as i32, &rows);
+        return ae::PF_Err_NONE as ae::PF_Err;
+    }
+    let columns = shares([s.left, s.right], src.width, [d.left, d.right], dst.width);
+    let lines = shares([s.top, s.bottom], src.height, [d.top, d.bottom], dst.height);
+    let rows = |ya: i32, yb: i32| {
+        // SAFETY: the worlds outlive the call; each band writes its rows.
+        let (src, dst) = unsafe { (&*sp.get(), &*dp.get()) };
+        for y in ya..yb {
+            for (x, across) in (x0..).zip(&columns) {
+                let mut sum = [0.0; 4];
+                for &(v, down) in &lines[(y - y0) as usize] {
+                    for &(u, part) in across {
+                        // SAFETY: `shares` keeps (u, v) inside `src`.
+                        let [a, r, g, b] = unsafe { channels(src, u, v) };
+                        let a = a * part * down;
+                        for (sum, c) in sum.iter_mut().zip([1.0, r, g, b]) {
+                            *sum += c * a;
+                        }
+                    }
+                }
+                // SAFETY: (x, y) is inside `dst`; bands do not overlap.
+                unsafe { set_channels(dst, x, y, over_alpha(sum).map(|c| c * scale)) };
             }
         }
-    }
+    };
+    in_bands(y0, y0 + lines.len() as i32, &rows);
     ae::PF_Err_NONE as ae::PF_Err
 }
 
-unsafe extern "C" fn copy(
+/// Alpha, and the colours that were summed times theirs; black where there is none.
+fn over_alpha([a, r, g, b]: [f64; 4]) -> [f64; 4] {
+    match a {
+        0.0 => [0.0; 4],
+        _ => [a, r / a, g / a, b / a],
+    }
+}
+
+pub(crate) unsafe extern "C" fn copy(
     _: ae::PF_ProgPtr,
     src: *mut ae::PF_EffectWorld,
     dst: *mut ae::PF_EffectWorld,
@@ -2240,7 +3189,7 @@ unsafe extern "C" fn copy(
     unsafe { copy_world(src, dst, src_r, dst_r, false) }
 }
 
-unsafe extern "C" fn copy_hq(
+pub(crate) unsafe extern "C" fn copy_hq(
     _: ae::PF_ProgPtr,
     src: *mut ae::PF_EffectWorld,
     dst: *mut ae::PF_EffectWorld,
@@ -2258,7 +3207,8 @@ unsafe extern "C" fn copy_hq(
     unsafe { copy_world(src, dst, src_r, dst_r, true) }
 }
 
-/// Fills `rect` of `world` (all of it when null) with ARGB `color`.
+/// Fills `rect` of `world` (all of it when null) with ARGB `color`. One whose
+/// sides are the wrong way round is the same rect, as in AE.
 ///
 /// # Safety
 /// `world` is valid, `rect` null or a rect.
@@ -2273,8 +3223,10 @@ unsafe fn fill_world(
     };
     // SAFETY: as above.
     let r = unsafe { rect.as_ref() }.copied().unwrap_or(whole(world));
-    for y in r.top.max(0)..r.bottom.min(world.height) {
-        for x in r.left.max(0)..r.right.min(world.width) {
+    let (left, right) = (r.left.min(r.right), r.left.max(r.right));
+    let (top, bottom) = (r.top.min(r.bottom), r.top.max(r.bottom));
+    for y in top.max(0)..bottom.min(world.height) {
+        for x in left.max(0)..right.min(world.width) {
             // SAFETY: (x, y) is inside the world.
             unsafe { store_pixel(world, x, y, color) };
         }
@@ -2358,30 +3310,81 @@ unsafe extern "C" fn fill_float(
     }
 }
 
-/// A transfer mode's blend of straight colour `s` over `d` (AE's layer
-/// modes, separable); `None` for modes not given yet.
+/// The transfer modes' numbers.
+mod xfer {
+    use after_effects_sys as ae;
+
+    pub const ADD: i32 = ae::PF_Xfer_ADD as i32;
+    pub const ADDITIVE_PREMUL: i32 = ae::PF_Xfer_ADDITIVE_PREMUL as i32;
+    pub const ALPHA_ADD: i32 = ae::PF_Xfer_ALPHA_ADD as i32;
+    pub const BEHIND: i32 = ae::PF_Xfer_BEHIND as i32;
+    pub const COLOR: i32 = ae::PF_Xfer_COLOR as i32;
+    pub const COLOR_BURN: i32 = ae::PF_Xfer_COLOR_BURN as i32;
+    pub const COLOR_BURN2: i32 = ae::PF_Xfer_COLOR_BURN2 as i32;
+    pub const COLOR_DODGE: i32 = ae::PF_Xfer_COLOR_DODGE as i32;
+    pub const COLOR_DODGE2: i32 = ae::PF_Xfer_COLOR_DODGE2 as i32;
+    pub const COPY: i32 = ae::PF_Xfer_COPY as i32;
+    pub const DARKEN: i32 = ae::PF_Xfer_DARKEN as i32;
+    pub const DARKER_COLOR: i32 = ae::PF_Xfer_DARKER_COLOR as i32;
+    pub const DIFFERENCE: i32 = ae::PF_Xfer_DIFFERENCE as i32;
+    pub const DIFFERENCE2: i32 = ae::PF_Xfer_DIFFERENCE2 as i32;
+    pub const DISSOLVE: i32 = ae::PF_Xfer_DISSOLVE as i32;
+    pub const DIVIDE: i32 = ae::PF_Xfer_DIVIDE as i32;
+    pub const EXCLUSION: i32 = ae::PF_Xfer_EXCLUSION as i32;
+    pub const HARD_LIGHT: i32 = ae::PF_Xfer_HARD_LIGHT as i32;
+    pub const HARD_MIX: i32 = ae::PF_Xfer_HARD_MIX as i32;
+    pub const HUE: i32 = ae::PF_Xfer_HUE as i32;
+    pub const IN_FRONT: i32 = ae::PF_Xfer_IN_FRONT as i32;
+    pub const LIGHTEN: i32 = ae::PF_Xfer_LIGHTEN as i32;
+    pub const LIGHTER_COLOR: i32 = ae::PF_Xfer_LIGHTER_COLOR as i32;
+    pub const LINEAR_BURN: i32 = ae::PF_Xfer_LINEAR_BURN as i32;
+    pub const LINEAR_DODGE: i32 = ae::PF_Xfer_LINEAR_DODGE as i32;
+    pub const LINEAR_LIGHT: i32 = ae::PF_Xfer_LINEAR_LIGHT as i32;
+    pub const LUMINOSITY: i32 = ae::PF_Xfer_LUMINOSITY as i32;
+    pub const MULTIPLY: i32 = ae::PF_Xfer_MULTIPLY as i32;
+    pub const MULTIPLY_ALPHA: i32 = ae::PF_Xfer_MULTIPLY_ALPHA as i32;
+    pub const MULTIPLY_ALPHA_LUMA: i32 = ae::PF_Xfer_MULTIPLY_ALPHA_LUMA as i32;
+    pub const MULTIPLY_NOT_ALPHA: i32 = ae::PF_Xfer_MULTIPLY_NOT_ALPHA as i32;
+    pub const MULTIPLY_NOT_ALPHA_LUMA: i32 = ae::PF_Xfer_MULTIPLY_NOT_ALPHA_LUMA as i32;
+    pub const OVERLAY: i32 = ae::PF_Xfer_OVERLAY as i32;
+    pub const PIN_LIGHT: i32 = ae::PF_Xfer_PIN_LIGHT as i32;
+    pub const SATURATION: i32 = ae::PF_Xfer_SATURATION as i32;
+    pub const SCREEN: i32 = ae::PF_Xfer_SCREEN as i32;
+    pub const SOFT_LIGHT: i32 = ae::PF_Xfer_SOFT_LIGHT as i32;
+    pub const SUBTRACT: i32 = ae::PF_Xfer_SUBTRACT as i32;
+    pub const VIVID_LIGHT: i32 = ae::PF_Xfer_VIVID_LIGHT as i32;
+}
+
+/// The colour where source `s` and destination `d` overlap in a transfer mode
+/// that takes each channel on its own; `None` for the others ([`Compositing`]).
 fn blend_fn(mode: ae::PF_TransferMode) -> Option<fn(f32, f32) -> f32> {
-    let m = mode as i32;
-    let f: fn(f32, f32) -> f32 = match m {
-        x if x == ae::PF_Xfer_IN_FRONT as i32 || x == ae::PF_Xfer_COPY as i32 => |s, _| s,
-        x if x == ae::PF_Xfer_ADD as i32 || x == ae::PF_Xfer_LINEAR_DODGE as i32 => |s, d| s + d,
-        x if x == ae::PF_Xfer_MULTIPLY as i32 => |s, d| s * d,
-        x if x == ae::PF_Xfer_SCREEN as i32 => |s, d| s + d - s * d,
-        x if x == ae::PF_Xfer_OVERLAY as i32 => |s, d| {
-            if d <= 0.5 {
-                2.0 * s * d
-            } else {
-                1.0 - 2.0 * (1.0 - s) * (1.0 - d)
-            }
-        },
-        x if x == ae::PF_Xfer_HARD_LIGHT as i32 => |s, d| {
-            if s <= 0.5 {
-                2.0 * s * d
-            } else {
-                1.0 - 2.0 * (1.0 - s) * (1.0 - d)
-            }
-        },
-        x if x == ae::PF_Xfer_SOFT_LIGHT as i32 => |s, d| {
+    fn burn(s: f32, d: f32) -> f32 {
+        if d >= 1.0 {
+            1.0
+        } else if s <= 0.0 {
+            0.0
+        } else {
+            1.0 - ((1.0 - d) / s).min(1.0)
+        }
+    }
+    fn dodge(s: f32, d: f32) -> f32 {
+        1.0 - burn(1.0 - s, 1.0 - d)
+    }
+    fn hard_light(s: f32, d: f32) -> f32 {
+        if s <= 0.5 {
+            2.0 * s * d
+        } else {
+            1.0 - 2.0 * (1.0 - s) * (1.0 - d)
+        }
+    }
+    Some(match mode as i32 {
+        xfer::IN_FRONT => |s, _| s,
+        xfer::ADD | xfer::LINEAR_DODGE => |s, d| s + d,
+        xfer::MULTIPLY => |s, d| s * d,
+        xfer::SCREEN => |s, d| s + d - s * d,
+        xfer::OVERLAY => |s, d| hard_light(d, s),
+        xfer::HARD_LIGHT => hard_light,
+        xfer::SOFT_LIGHT => |s, d| {
             if s <= 0.5 {
                 d - (1.0 - 2.0 * s) * d * (1.0 - d)
             } else {
@@ -2393,102 +3396,126 @@ fn blend_fn(mode: ae::PF_TransferMode) -> Option<fn(f32, f32) -> f32> {
                 d + (2.0 * s - 1.0) * (g - d)
             }
         },
-        x if x == ae::PF_Xfer_DARKEN as i32 => f32::min,
-        x if x == ae::PF_Xfer_LIGHTEN as i32 => f32::max,
-        x if x == ae::PF_Xfer_DIFFERENCE as i32 || x == ae::PF_Xfer_DIFFERENCE2 as i32 => {
-            |s, d| (s - d).abs()
-        }
-        x if x == ae::PF_Xfer_EXCLUSION as i32 => |s, d| s + d - 2.0 * s * d,
-        x if x == ae::PF_Xfer_COLOR_DODGE as i32 || x == ae::PF_Xfer_COLOR_DODGE2 as i32 => {
-            |s, d| {
-                if d <= 0.0 {
-                    0.0
-                } else if s >= 1.0 {
-                    1.0
-                } else {
-                    (d / (1.0 - s)).min(1.0)
-                }
-            }
-        }
-        x if x == ae::PF_Xfer_COLOR_BURN as i32 || x == ae::PF_Xfer_COLOR_BURN2 as i32 => |s, d| {
-            if d >= 1.0 {
-                1.0
-            } else if s <= 0.0 {
-                0.0
+        xfer::DARKEN => f32::min,
+        xfer::LIGHTEN => f32::max,
+        xfer::DIFFERENCE2 => |s, d| (s - d).abs(),
+        xfer::EXCLUSION => |s, d| s + d - 2.0 * s * d,
+        xfer::COLOR_DODGE2 => dodge,
+        xfer::COLOR_BURN2 => burn,
+        xfer::LINEAR_BURN => |s, d| (s + d - 1.0).max(0.0),
+        xfer::LINEAR_LIGHT => |s, d| d + 2.0 * s - 1.0,
+        xfer::VIVID_LIGHT => |s, d| {
+            if s <= 0.5 {
+                burn(2.0 * s, d)
             } else {
-                1.0 - ((1.0 - d) / s).min(1.0)
+                dodge(2.0 * s - 1.0, d)
             }
         },
-        x if x == ae::PF_Xfer_LINEAR_BURN as i32 => |s, d| (s + d - 1.0).max(0.0),
-        x if x == ae::PF_Xfer_LINEAR_LIGHT as i32 => |s, d| d + 2.0 * s - 1.0,
-        x if x == ae::PF_Xfer_PIN_LIGHT as i32 => |s, d| {
+        xfer::PIN_LIGHT => |s, d| {
             if s <= 0.5 {
                 d.min(2.0 * s)
             } else {
                 d.max(2.0 * s - 1.0)
             }
         },
-        x if x == ae::PF_Xfer_SUBTRACT as i32 => |s, d| d - s,
-        x if x == ae::PF_Xfer_DIVIDE as i32 => |s, d| if s <= 0.0 { 1.0 } else { d / s },
+        xfer::HARD_MIX => |s, d| if s + d >= 1.0 { 1.0 } else { 0.0 },
+        xfer::SUBTRACT => |s, d| d - s,
+        xfer::DIVIDE => |s, d| if s <= 0.0 { 1.0 } else { d / s },
         _ => return None,
+    })
+}
+
+fn luma([r, g, b]: [f32; 3]) -> f32 {
+    0.299 * r + 0.587 * g + 0.114 * b
+}
+
+/// The least and the most of a colour's channels.
+fn ends(c: [f32; 3]) -> [f32; 2] {
+    [c[0].min(c[1]).min(c[2]), c[0].max(c[1]).max(c[2])]
+}
+
+/// `c` with how far its channels are apart those of `like`.
+fn with_saturation(c: [f32; 3], like: [f32; 3]) -> [f32; 3] {
+    let ([low, high], [a, b]) = (ends(c), ends(like));
+    match high - low {
+        0.0 => [0.0; 3],
+        apart => c.map(|v| (v - low) * (b - a) / apart),
+    }
+}
+
+/// `c` as light as `like`, drawn towards grey as far as it takes to stay a colour.
+fn with_light(c: [f32; 3], like: [f32; 3]) -> [f32; 3] {
+    let light = luma(like);
+    let more = light - luma(c);
+    let c = c.map(|v| v + more);
+    let [low, high] = ends(c);
+    let c = match low < 0.0 && light > low {
+        true => c.map(|v| light + (v - light) * light / (light - low)),
+        false => c,
     };
-    Some(f)
+    let c = match high > 1.0 && high > light {
+        true => c.map(|v| light + (v - light) * (1.0 - light) / (high - light)),
+        false => c,
+    };
+    c.map(|v| v.clamp(0.0, 1.0))
+}
+
+/// 0 to 1, a different one for each pixel.
+fn noise(x: i32, y: i32, seed: i32) -> f32 {
+    let mut h =
+        seed as u32 ^ (x as u32).wrapping_mul(0x9e37_79b9) ^ (y as u32).wrapping_mul(0x85eb_ca6b);
+    h = (h ^ (h >> 16)).wrapping_mul(0x7feb_352d);
+    h = (h ^ (h >> 15)).wrapping_mul(0x846c_a68b);
+    ((h ^ (h >> 16)) >> 8) as f32 / 16_777_216.0
 }
 
 /// How a source pixel lands on a destination pixel (PF_CompositeMode): the
-/// transfer mode, the opacity, straight or premultiplied sources, and
-/// whether only RGB changes.
+/// transfer mode, the opacity, and whether only RGB changes. Worlds hold straight
+/// colour, and so AE takes them, whatever the call's PF_ModeFlags say.
 #[derive(Clone, Copy)]
 struct Compositing {
-    blend: Option<fn(f32, f32) -> f32>,
-    behind: bool,
-    copy: bool,
-    premul_add: bool,
-    /// Sums past white count until the pixel is done: Add, not Linear Dodge.
-    past_white: bool,
+    xfer: i32,
+    blend: fn(f32, f32) -> f32,
     opacity: f32,
-    straight: bool,
     rgb_only: bool,
-    float: bool,
+    seed: i32,
+    /// What a full channel counts, 0 in float.
+    levels: f32,
 }
 
 impl Compositing {
-    /// `mode` onto `dst`; `None` for transfer modes not given yet.
-    fn new(mode: &ae::PF_CompositeMode, straight: bool, dst: &ae::PF_EffectWorld) -> Option<Self> {
-        let xfer = mode.xfer as i32;
-        let blend = blend_fn(mode.xfer);
-        let behind = xfer == ae::PF_Xfer_BEHIND as i32;
-        let premul_add = xfer == ae::PF_Xfer_ADDITIVE_PREMUL as i32;
-        if blend.is_none() && !behind && !premul_add {
-            return None;
-        }
-        let deep = world_format(dst) == ARGB64;
-        Some(Compositing {
-            blend,
-            behind,
-            copy: xfer == ae::PF_Xfer_COPY as i32,
-            premul_add,
-            past_white: xfer == ae::PF_Xfer_ADD as i32,
-            opacity: if deep && mode.opacitySu > 0 {
-                f32::from(mode.opacitySu) / 32768.0
-            } else {
-                f32::from(mode.opacity) / 255.0
+    /// `mode` onto `dst`; `None` for a number that is no transfer mode.
+    fn new(mode: &ae::PF_CompositeMode, dst: &ae::PF_EffectWorld) -> Option<Self> {
+        let known = xfer::COPY..=xfer::DIVIDE;
+        let format = world_format(dst);
+        known.contains(&(mode.xfer as i32)).then(|| Compositing {
+            xfer: mode.xfer as i32,
+            blend: blend_fn(mode.xfer).unwrap_or(|s, _| s),
+            // The finer of the two is for finer worlds, and only between none and
+            // all of it.
+            opacity: match (mode.opacity, mode.opacitySu) {
+                (1..=254, fine @ 1..) if format != ARGB32 => f32::from(fine) / 32768.0,
+                (opacity, _) => f32::from(opacity) / 255.0,
             },
-            straight,
             rgb_only: mode.rgb_only != 0,
-            float: world_format(dst) == ARGB128,
+            seed: mode.rand_seed as i32,
+            levels: match format {
+                ARGB128 => 0.0,
+                ARGB64 => 32768.0,
+                _ => 255.0,
+            },
         })
     }
 
-    /// The mask's opacity at destination pixel (`x`, `y`): its alpha or
-    /// luminance, maybe inverted; 0 outside it.
+    /// The mask's opacity at destination pixel (`x`, `y`): its alpha, or as light
+    /// as it is seen, maybe inverted; 0 outside it.
     fn mask_at(mask: &ae::PF_MaskWorld, x: i32, y: i32) -> f32 {
         let (mx, my) = (x - mask.offset.h, y - mask.offset.v);
         let mut v = if (0..mask.mask.width).contains(&mx) && (0..mask.mask.height).contains(&my) {
             // SAFETY: (mx, my) is inside the mask.
             let p = unsafe { load_pixel(&mask.mask, mx, my) };
             if mask.what_is_mask as i32 & ae::PF_MaskFlag_LUMINANCE as i32 != 0 {
-                0.299 * p[1] + 0.587 * p[2] + 0.114 * p[3]
+                p[0] * luma([p[1], p[2], p[3]])
             } else {
                 p[0]
             }
@@ -2501,71 +3528,119 @@ impl Compositing {
         v
     }
 
-    /// Source pixel `s` (ARGB) at extra opacity `o` over destination `d`,
-    /// which holds straight colour as AE's worlds do; so does the result.
-    fn apply(&self, s: [f32; 4], o: f32, d: [f32; 4]) -> [f32; 4] {
+    /// Source pixel `s` (ARGB) at extra opacity `o` over destination `d`, at
+    /// (`x`, `y`) of it: all straight colour. The formulas are what AE 26.2.1
+    /// answers (transfer_test.rs).
+    fn apply(&self, s: [f32; 4], o: f32, d: [f32; 4], x: i32, y: i32) -> [f32; 4] {
         let o = o * self.opacity;
-        let sa = s[0] * o;
-        // Premultiplied source colour at this opacity.
-        let sc: [f32; 3] = std::array::from_fn(|k| {
-            if self.straight {
-                s[k + 1] * s[0] * o
-            } else {
-                s[k + 1] * o
-            }
-        });
-        let [da, dr, dg, db] = premultiplied(d);
-        let dc = [dr, dg, db];
-        let out: [f32; 4] = if self.copy {
-            [sa, sc[0], sc[1], sc[2]]
-        } else if self.behind {
-            let k = 1.0 - da;
-            [
-                da + sa * k,
-                dc[0] + sc[0] * k,
-                dc[1] + sc[1] * k,
-                dc[2] + sc[2] * k,
-            ]
-        } else if self.premul_add {
-            [da + sa, dc[0] + sc[0], dc[1] + sc[1], dc[2] + sc[2]]
-        } else {
-            let b = self.blend.unwrap_or(|s, _| s);
-            let a = sa + da - sa * da;
-            let c = |k: usize| {
-                let cs = if sa > 0.0 { sc[k] / sa } else { 0.0 };
-                let mut v = b(cs, d[k + 1]);
-                if !self.float && !self.past_white {
+        let (a, b) = (s[0] * o, d[0]);
+        let ([_, r, g, bl], [_, dr, dg, db]) = (s, d);
+        let (sc, dc) = ([r, g, bl], [dr, dg, db]);
+        // Where both are.
+        let either = a + b - a * b;
+        let each = |f: &dyn Fn(f32, f32) -> f32| [f(r, dr), f(g, dg), f(bl, db)];
+        // A colour that was summed times alpha. What is not seen stays what it was.
+        let mixed = |alpha: f32, c: [f32; 3]| match alpha > 0.0 {
+            true => (alpha, c.map(|v| v / alpha)),
+            false => (0.0, dc),
+        };
+        // `f`: the colour where they overlap, from the source's and the other.
+        let over = |f: &dyn Fn(f32, f32) -> f32| {
+            let c = each(&|s, d| {
+                let mut v = f(s, d);
+                // (Add goes on past white until the pixel is done.)
+                if self.levels > 0.0 && self.xfer != xfer::ADD {
                     v = v.clamp(0.0, 1.0);
                 }
-                sc[k] * (1.0 - da) + dc[k] * (1.0 - sa) + sa * da * v
-            };
-            [a, c(0), c(1), c(2)]
+                s * a * (1.0 - b) + d * b * (1.0 - a) + a * b * v
+            });
+            mixed(either, c)
         };
-        let out = straight(out);
-        if self.rgb_only {
-            [d[0], out[1], out[2], out[3]]
-        } else {
-            out
-        }
+        // Those of a colour as a whole go from what is behind the source to it.
+        let component = |f: &dyn Fn([f32; 3], [f32; 3]) -> [f32; 3]| {
+            if either <= 0.0 {
+                return (0.0, dc);
+            }
+            let base = each(&|s, d| (d * b + s * a * (1.0 - b)) / either);
+            let to = f(sc, base);
+            let c = std::array::from_fn(|k| base[k] + (to[k] - base[k]) * a);
+            (either, c)
+        };
+        // How light AE finds a colour: a whole number where channels are.
+        let tone = |c: [f32; 3]| match self.levels {
+            0.0 => luma(c),
+            levels => (luma(c) * levels).round(),
+        };
+        let (alpha, c) = match self.xfer {
+            xfer::COPY => (a, sc),
+            xfer::BEHIND => {
+                let c = each(&|s, d| d * b + s * a * (1.0 - b));
+                mixed(either, c)
+            }
+            xfer::DISSOLVE => match noise(x, y, self.seed) < a {
+                true => (1.0, sc),
+                false => (b, dc),
+            },
+            // The destination, as much of it as the source leaves: its alpha
+            // changes with only RGB too.
+            xfer::MULTIPLY_ALPHA => return [b * a, dr, dg, db],
+            xfer::MULTIPLY_ALPHA_LUMA => return [b * a * luma(sc), dr, dg, db],
+            xfer::MULTIPLY_NOT_ALPHA => return [b * (1.0 - a), dr, dg, db],
+            xfer::MULTIPLY_NOT_ALPHA_LUMA => {
+                return [b * (1.0 - a * luma(sc)), dr, dg, db];
+            }
+            // Its source is light, as much as there is whatever the alpha.
+            xfer::ADDITIVE_PREMUL => mixed(either, each(&|s, d| d * b * (1.0 - a) + s * o)),
+            xfer::ALPHA_ADD => {
+                let left = b.min(1.0 - a);
+                mixed((a + b).min(1.0), each(&|s, d| s * a + d * left))
+            }
+            // The older three work on colours times alpha.
+            xfer::DIFFERENCE => mixed(either, each(&|s, d| (s * a - d * b).abs())),
+            xfer::COLOR_DODGE => {
+                let c = each(&|s, d| match 1.0 - s * a {
+                    left if left > 0.0 => d * b / left,
+                    _ if d * b > 0.0 => 1.0,
+                    _ => 0.0,
+                });
+                mixed(either, c.map(|v| v.min(either)))
+            }
+            xfer::COLOR_BURN => mixed(
+                either,
+                each(&|s, d| match s * a + 1.0 - a {
+                    lit if lit > 0.0 => either - (b - d * b) / lit,
+                    _ => 0.0,
+                }),
+            ),
+            xfer::HUE => component(&|s, d| with_light(with_saturation(s, d), d)),
+            xfer::SATURATION => component(&|s, d| with_light(with_saturation(d, s), d)),
+            xfer::COLOR => component(&|s, d| with_light(s, d)),
+            xfer::LUMINOSITY => component(&|s, d| with_light(d, s)),
+            xfer::LIGHTER_COLOR if tone(sc) > tone(dc) => over(&|s, _| s),
+            xfer::DARKER_COLOR if tone(sc) < tone(dc) => over(&|s, _| s),
+            xfer::LIGHTER_COLOR | xfer::DARKER_COLOR => over(&|_, d| d),
+            _ => over(&self.blend),
+        };
+        [if self.rgb_only { b } else { alpha }, c[0], c[1], c[2]]
     }
 }
 
 /// PF_TRANSFER_RECT / composite_rect: `src_rect` of `src` (all of it when
 /// null) composited onto `dst` with its corner at (`dx`, `dy`) as `mode`
-/// says, times the mask's opacity.
+/// says, times the mask's opacity: every line, or those of one field.
 ///
 /// # Safety
 /// The worlds are valid; the rect and mask null or valid.
 #[allow(clippy::too_many_arguments)]
 unsafe fn transfer(
     call: &mut Call,
-    straight: bool,
     src_rect: *const ae::PF_Rect,
     src: *const ae::PF_EffectWorld,
     mode: &ae::PF_CompositeMode,
     mask: *const ae::PF_MaskWorld,
     dx: i32,
     dy: i32,
+    field: ae::PF_Field,
     dst: *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
     // SAFETY: the caller guarantees the pointers.
@@ -2579,7 +3654,7 @@ unsafe fn transfer(
             mask.as_ref(),
         )
     };
-    let Some(how) = Compositing::new(mode, straight, dst) else {
+    let Some(how) = Compositing::new(mode, dst) else {
         return unsupported(call, &format!("transfer mode {}", mode.xfer));
     };
     // Where the source's pixels land in the destination, clipped to both.
@@ -2604,14 +3679,18 @@ unsafe fn transfer(
     let rows = |ya: i32, yb: i32| {
         // SAFETY: the worlds outlive the call; each band writes its rows.
         let (src, dst, mask) = unsafe { (&*sp.get(), &*dp.get(), mp.get().as_ref()) };
-        for y in ya..yb {
+        for y in (ya..yb).filter(|y| match field as i32 {
+            f if f == ae::PF_Field_UPPER as i32 => y % 2 == 0,
+            f if f == ae::PF_Field_LOWER as i32 => y % 2 == 1,
+            _ => true,
+        }) {
             for x in x0..x1 {
                 let (sx, sy) = (x - dx + r.left, y - dy + r.top);
                 // SAFETY: (sx, sy) is inside `src` and (x, y) inside `dst`.
                 let (s, d) = unsafe { (load_pixel(src, sx, sy), load_pixel(dst, x, y)) };
                 let o = mask.map_or(1.0, |m| Compositing::mask_at(m, x, y));
                 // SAFETY: (x, y) is inside `dst`; bands do not overlap.
-                unsafe { store_pixel(dst, x, y, how.apply(s, o, d)) };
+                unsafe { store_pixel(dst, x, y, how.apply(s, o, d, x, y)) };
             }
         }
     };
@@ -2705,9 +3784,8 @@ unsafe extern "C" fn transform_world(
         // A matrix that flattens the source: nothing lands.
         return ae::PF_Err_NONE as ae::PF_Err;
     };
-    let straight_src = m_flags as i32 & ae::PF_MF_Alpha_STRAIGHT as i32 != 0;
     // The source is sampled into premultiplied colour.
-    let Some(how) = Compositing::new(mode, false, dst) else {
+    let Some(how) = Compositing::new(mode, dst) else {
         return unsupported(call, &format!("transfer mode {}", mode.xfer));
     };
     let smooth = quality as i32 != ae::PF_Quality_LO as i32;
@@ -2733,7 +3811,7 @@ unsafe extern "C" fn transform_world(
                 let mut s = [0.0f32; 4];
                 for m in &to_src {
                     let [u, v] = through(m, f64::from(x) + 0.5, f64::from(y) + 0.5);
-                    let p = sample_world(src, u - 0.5, v - 0.5, smooth, !straight_src);
+                    let p = sample_world(src, u - 0.5, v - 0.5, smooth);
                     for k in 0..4 {
                         s[k] += p[k] / n;
                     }
@@ -2742,7 +3820,7 @@ unsafe extern "C" fn transform_world(
                 let d = unsafe { load_pixel(dst, x, y) };
                 let o = mask.map_or(1.0, |m| Compositing::mask_at(m, x, y));
                 // SAFETY: (x, y) is inside `dst`; bands do not overlap.
-                unsafe { store_pixel(dst, x, y, how.apply(s, o, d)) };
+                unsafe { store_pixel(dst, x, y, how.apply(straight(s), o, d, x, y)) };
             }
         }
     };
@@ -2750,7 +3828,8 @@ unsafe extern "C" fn transform_world(
     ae::PF_Err_NONE as ae::PF_Err
 }
 
-/// PF_BLEND: `src1` and `src2` mixed, `ratio` (0–1 fixed) of the second.
+/// PF_BLEND: `src1` and `src2` mixed, `ratio` (0–1 fixed) of the second, each
+/// colour as much as it is seen. Two of different sizes are an error, as in AE.
 ///
 /// # Safety
 /// The worlds are valid.
@@ -2775,9 +3854,12 @@ unsafe extern "C" fn blend(
     else {
         return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
-    let t = (f64::from(ratio) / 65536.0) as f32;
-    let w = dst.width.min(a.width).min(b.width);
-    let h = dst.height.min(a.height).min(b.height);
+    if (a.width, a.height) != (b.width, b.height) {
+        return crate::gaps::refused(ae::A_Err_PARAMETER as ae::PF_Err);
+    }
+    let t = (f64::from(ratio) / 65536.0).clamp(0.0, 1.0);
+    let (w, h) = (dst.width.min(a.width), dst.height.min(a.height));
+    let (from_a, from_b) = (full(dst) / full(a), full(dst) / full(b));
     let (ap, bp, dp) = (
         Shared(std::ptr::from_ref(a)),
         Shared(std::ptr::from_ref(b)),
@@ -2790,8 +3872,21 @@ unsafe extern "C" fn blend(
             for x in 0..w {
                 // SAFETY: (x, y) is inside all three worlds.
                 unsafe {
-                    let (p, q) = (load_pixel(a, x, y), load_pixel(b, x, y));
-                    store_pixel(dst, x, y, std::array::from_fn(|k| p[k] + (q[k] - p[k]) * t));
+                    let p = channels(a, x, y).map(|c| c * from_a);
+                    let q = channels(b, x, y).map(|c| c * from_b);
+                    let (pa, qa) = (p[0] * (1.0 - t), q[0] * t);
+                    let sum: [f64; 4] = std::array::from_fn(|k| match k {
+                        0 => pa + qa,
+                        _ => p[k] * pa + q[k] * qa,
+                    });
+                    // (What is not seen has a colour too: the second's, or the
+                    // first's when that is all there is.)
+                    let mixed = match sum[0] {
+                        _ if t == 0.0 => p,
+                        0.0 => q,
+                        _ => over_alpha(sum),
+                    };
+                    set_channels(dst, x, y, mixed);
                 }
             }
         }
@@ -2950,11 +4045,11 @@ unsafe extern "C" fn convolve(
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe extern "C" fn transfer_rect(
+pub(crate) unsafe extern "C" fn transfer_rect(
     effect_ref: ae::PF_ProgPtr,
     _quality: ae::PF_Quality,
     m_flags: ae::PF_ModeFlags,
-    _field: ae::PF_Field,
+    field: ae::PF_Field,
     src_rect: *const ae::PF_Rect,
     src: *const ae::PF_EffectWorld,
     comp_mode: *const ae::PF_CompositeMode,
@@ -2978,16 +4073,15 @@ unsafe extern "C" fn transfer_rect(
         let Some(mode) = comp_mode.as_ref() else {
             return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
         };
-        let straight = m_flags as i32 & ae::PF_MF_Alpha_STRAIGHT as i32 != 0;
         transfer(
             call(effect_ref),
-            straight,
             src_rect,
             src,
             mode,
             mask,
             dest_x,
             dest_y,
+            field,
             dst,
         )
     }
@@ -3001,7 +4095,7 @@ unsafe extern "C" fn composite_rect(
     src: *mut ae::PF_EffectWorld,
     dest_x: ae::A_long,
     dest_y: ae::A_long,
-    _field: ae::PF_Field,
+    field: ae::PF_Field,
     xfer: ae::PF_XferMode,
     dst: *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
@@ -3023,13 +4117,13 @@ unsafe extern "C" fn composite_rect(
     unsafe {
         transfer(
             call(effect_ref),
-            false,
             src_rect,
             src,
             &mode,
             std::ptr::null(),
             dest_x,
             dest_y,
+            field,
             dst,
         )
     }
@@ -3102,13 +4196,14 @@ static FILL_MATTE_SUITE: std::sync::LazyLock<ae::PF_FillMatteSuite2> =
         premultiply_color_float: Some(premultiply_color_float),
     });
 
-/// The point's offset, `[0, 0]` when null.
+/// What of the source goes to the destination's (0, 0): `origin` is where the
+/// source's corner is in the destination (AE 26.2.1); null: at (0, 0).
 ///
 /// # Safety
 /// `origin` is null or a point.
 unsafe fn offset(origin: *const ae::PF_Point) -> [i32; 2] {
     // SAFETY: the caller guarantees the pointer.
-    unsafe { origin.as_ref() }.map_or([0, 0], |o| [o.h, o.v])
+    unsafe { origin.as_ref() }.map_or([0, 0], |o| [-o.h, -o.v])
 }
 
 macro_rules! iterate_origin {
@@ -3205,12 +4300,17 @@ unsafe extern "C" fn iterate_lut(
     unsafe { iterate_world(src, area, [0, 0], Outside::Skip, refcon, through, dst) }
 }
 
-type GenericFn =
+pub(crate) type GenericFn =
     unsafe extern "C" fn(*mut c_void, ae::A_long, ae::A_long, ae::A_long) -> ae::PF_Err;
+
+/// How many threads the work of a plug-in is shared out over.
+pub(crate) fn iteration_threads() -> i32 {
+    std::thread::available_parallelism().map_or(1, |n| n.get()) as i32
+}
 
 /// PF_Iterate_Generic: `f` for each of `iterations` (once, on this thread,
 /// for one per processor).
-unsafe extern "C" fn iterate_generic(
+pub(crate) unsafe extern "C" fn iterate_generic(
     iterations: ae::A_long,
     refcon: *mut c_void,
     f: Option<GenericFn>,
@@ -3219,7 +4319,7 @@ unsafe extern "C" fn iterate_generic(
     let Some(f) = f else {
         return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()) as i32;
+    let threads = iteration_threads();
     // Once per processor: each thread calls it once, with its index.
     let n = if iterations == ae::PF_Iterations_ONCE_PER_PROCESSOR {
         threads
@@ -3259,26 +4359,14 @@ unsafe extern "C" fn iterate_generic(
 
 /// `world` at (`x`, `y`), pixel centres on whole numbers: the nearest
 /// pixel, or the four around it blended by their alpha; outside is
-/// transparent. Premultiplied colour, from a world of straight colour
-/// unless `premultiplied`.
-fn sample_world(
-    world: &ae::PF_EffectWorld,
-    x: f64,
-    y: f64,
-    smooth: bool,
-    premultiplied_world: bool,
-) -> [f32; 4] {
+/// transparent. Premultiplied colour, from a world of straight colour.
+fn sample_world(world: &ae::PF_EffectWorld, x: f64, y: f64, smooth: bool) -> [f32; 4] {
     let at = |px: i32, py: i32| {
         if px < 0 || py < 0 || px >= world.width || py >= world.height {
             [0.0; 4]
         } else {
             // SAFETY: (px, py) is inside the world.
-            let p = unsafe { load_pixel(world, px, py) };
-            if premultiplied_world {
-                p
-            } else {
-                premultiplied(p)
-            }
+            premultiplied(unsafe { load_pixel(world, px, py) })
         }
     };
     if !smooth {
@@ -3300,97 +4388,59 @@ fn sample_world(
     })
 }
 
-/// The pixels of `world` (straight colour) within `rx`, `ry` of (`x`, `y`)
-/// averaged by their alpha (the nearest one when that box holds none);
-/// outside counts as transparent. Premultiplied colour.
-fn area_world(world: &ae::PF_EffectWorld, x: f64, y: f64, rx: f64, ry: f64) -> [f32; 4] {
-    let (x0, x1) = ((x - rx).ceil() as i32, (x + rx).floor() as i32);
-    let (y0, y1) = ((y - ry).ceil() as i32, (y + ry).floor() as i32);
-    if x1 < x0 || y1 < y0 {
-        return sample_world(world, x, y, false, false);
-    }
-    let mut sum = [0.0f32; 4];
-    for py in y0..=y1 {
-        for px in x0..=x1 {
-            let p = sample_world(world, f64::from(px), f64::from(py), false, false);
-            for k in 0..4 {
-                sum[k] += p[k];
-            }
-        }
-    }
-    let n = ((x1 - x0 + 1) * (y1 - y0 + 1)) as f32;
-    sum.map(|v| v / n)
-}
-
 #[derive(Clone, Copy)]
 enum Sampling {
     Nearest,
     Bilinear,
     Area,
+    /// The same of premultiplied colour.
+    BilinearPremul,
+    AreaPremul,
 }
+
+type Sampler<P> = unsafe extern "C" fn(
+    ae::PF_ProgPtr,
+    ae::PF_Fixed,
+    ae::PF_Fixed,
+    *const ae::PF_SampPB,
+    *mut P,
+) -> ae::PF_Err;
+type Sample8 = Sampler<ae::PF_Pixel>;
+type Sample16 = Sampler<ae::PF_Pixel16>;
 
 /// A sample of `params.src` at fixed-point (`x`, `y`) into `out`.
 ///
 /// # Safety
 /// `params` points to sampling parameters with a valid source world, `out`
 /// to a pixel.
-unsafe fn sample_into<P>(
+#[inline(always)]
+unsafe fn sample_into<P: Pixel>(
     x: ae::PF_Fixed,
     y: ae::PF_Fixed,
     params: *const ae::PF_SampPB,
     out: *mut P,
     how: Sampling,
-    pixel: fn([f32; 4]) -> P,
 ) -> ae::PF_Err {
     // SAFETY: the caller guarantees the pointers.
     let (Some(p), Some(out)) = (unsafe { params.as_ref() }, unsafe { out.as_mut() }) else {
         return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     // SAFETY: as above.
-    let Some(world) = (unsafe { p.src.as_ref() }) else {
+    let Some(source) = (unsafe { p.src.as_ref() }).and_then(Source::<P>::of) else {
         return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
-    let (x, y) = (unfixed(x), unfixed(y));
-    let v = match how {
-        Sampling::Nearest => sample_world(world, x, y, false, false),
-        Sampling::Bilinear => sample_world(world, x, y, true, false),
-        Sampling::Area => area_world(world, x, y, unfixed(p.x_radius), unfixed(p.y_radius)),
+    *out = match how {
+        Sampling::Nearest => source.nearest(x, y),
+        Sampling::Bilinear => source.between(x, y),
+        Sampling::Area => source.within(x, y, [p.x_radius, p.y_radius]),
+        Sampling::BilinearPremul => source.between_premul(x, y),
+        Sampling::AreaPremul => source.within_premul(x, y, [p.x_radius, p.y_radius], p.area),
     };
-    *out = pixel(straight(v));
     ae::PF_Err_NONE as ae::PF_Err
 }
 
-fn pixel8(v: [f32; 4]) -> ae::PF_Pixel {
-    let c = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
-    ae::PF_Pixel {
-        alpha: c(v[0]),
-        red: c(v[1]),
-        green: c(v[2]),
-        blue: c(v[3]),
-    }
-}
-
-fn pixel16(v: [f32; 4]) -> ae::PF_Pixel16 {
-    let c = |x: f32| (x.clamp(0.0, 1.0) * 32768.0).round() as u16;
-    ae::PF_Pixel16 {
-        alpha: c(v[0]),
-        red: c(v[1]),
-        green: c(v[2]),
-        blue: c(v[3]),
-    }
-}
-
-fn pixel_float(v: [f32; 4]) -> ae::PF_PixelFloat {
-    ae::PF_PixelFloat {
-        alpha: v[0],
-        red: v[1],
-        green: v[2],
-        blue: v[3],
-    }
-}
-
 macro_rules! sampler {
-    ($name:ident, $pixel:ty, $how:expr, $convert:expr) => {
+    ($name:ident, $pixel:ty, $how:expr) => {
         unsafe extern "C" fn $name(
             _: ae::PF_ProgPtr,
             x: ae::PF_Fixed,
@@ -3399,40 +4449,33 @@ macro_rules! sampler {
             out: *mut $pixel,
         ) -> ae::PF_Err {
             // SAFETY: the plug-in passes its sampling parameters and pixel.
-            unsafe { sample_into(x, y, params, out, $how, $convert) }
+            unsafe { sample_into(x, y, params, out, $how) }
         }
     };
 }
 
-sampler!(nn_sample8, ae::PF_Pixel, Sampling::Nearest, pixel8);
-sampler!(subpixel_sample8, ae::PF_Pixel, Sampling::Bilinear, pixel8);
-sampler!(area_sample8, ae::PF_Pixel, Sampling::Area, pixel8);
-sampler!(nn_sample16, ae::PF_Pixel16, Sampling::Nearest, pixel16);
+sampler!(nn_sample8, ae::PF_Pixel, Sampling::Nearest);
+sampler!(subpixel_sample8, ae::PF_Pixel, Sampling::Bilinear);
+sampler!(area_sample8, ae::PF_Pixel, Sampling::Area);
+sampler!(nn_sample16, ae::PF_Pixel16, Sampling::Nearest);
+sampler!(subpixel_sample16, ae::PF_Pixel16, Sampling::Bilinear);
+sampler!(area_sample16, ae::PF_Pixel16, Sampling::Area);
+sampler!(nn_sample_float, ae::PF_PixelFloat, Sampling::Nearest);
+sampler!(subpixel_sample_float, ae::PF_PixelFloat, Sampling::Bilinear);
+sampler!(area_sample_float, ae::PF_PixelFloat, Sampling::Area);
+
 sampler!(
-    subpixel_sample16,
+    subpixel_sample_premul8,
+    ae::PF_Pixel,
+    Sampling::BilinearPremul
+);
+sampler!(area_sample_premul8, ae::PF_Pixel, Sampling::AreaPremul);
+sampler!(
+    subpixel_sample_premul16,
     ae::PF_Pixel16,
-    Sampling::Bilinear,
-    pixel16
+    Sampling::BilinearPremul
 );
-sampler!(area_sample16, ae::PF_Pixel16, Sampling::Area, pixel16);
-sampler!(
-    nn_sample_float,
-    ae::PF_PixelFloat,
-    Sampling::Nearest,
-    pixel_float
-);
-sampler!(
-    subpixel_sample_float,
-    ae::PF_PixelFloat,
-    Sampling::Bilinear,
-    pixel_float
-);
-sampler!(
-    area_sample_float,
-    ae::PF_PixelFloat,
-    Sampling::Area,
-    pixel_float
-);
+sampler!(area_sample_premul16, ae::PF_Pixel16, Sampling::AreaPremul);
 
 /// PF_BEGIN_SAMPLING / PF_END_SAMPLING: nothing to set up.
 unsafe extern "C" fn sampling_bracket(
@@ -3889,6 +4932,25 @@ static ANSI_SUITE: ae::PF_ANSICallbacksSuite1 = ae::PF_ANSICallbacksSuite1 {
     acos: Some(acos),
 };
 
+/// The utility callbacks on a draft layer: they take the nearest pixel (AE 26.2.1).
+fn draft_callbacks() -> *mut ae::_PF_UtilCallbacks {
+    struct Table(ae::_PF_UtilCallbacks);
+    // SAFETY: functions, and nothing that changes.
+    unsafe impl Send for Table {}
+    // SAFETY: as above.
+    unsafe impl Sync for Table {}
+    static DRAFT: std::sync::LazyLock<Table> = std::sync::LazyLock::new(|| {
+        let mut u = util_callbacks();
+        u.subpixel_sample = Some(nn_sample8);
+        u.area_sample = Some(nn_sample8);
+        u.subpixel_sample16 = Some(nn_sample16);
+        u.area_sample16 = Some(nn_sample16);
+        u.copy = Some(copy);
+        Table(u)
+    });
+    (&raw const DRAFT.0).cast_mut()
+}
+
 fn util_callbacks() -> ae::_PF_UtilCallbacks {
     // SAFETY: an all-null callback table is a valid value; every slot is
     // filled in below.
@@ -3900,7 +4962,8 @@ fn util_callbacks() -> ae::_PF_UtilCallbacks {
     u.composite_rect = Some(composite_rect);
     u.blend = Some(blend);
     u.convolve = Some(convolve);
-    u.copy = Some(copy);
+    // As the layer's quality is, in AE; BAE draws every layer at its best.
+    u.copy = Some(copy_hq);
     u.fill = Some(fill8);
     u.gaussian_kernel = missing!(gaussian_kernel);
     u.premultiply = Some(premultiply);
@@ -3956,13 +5019,16 @@ fn util_callbacks() -> ae::_PF_UtilCallbacks {
     u
 }
 
+/// The number of [`blur::blur`] in `get_callback_addr`.
+const AE_BLUR: i32 = -2;
+
 /// get_callback_addr: the utility callback `which`, the same function as
 /// in the plug-in's callback table at every quality (the table's samplers
 /// do not change with it either).
 unsafe extern "C" fn get_callback_addr(
     _: ae::PF_ProgPtr,
-    _: ae::PF_Quality,
-    _: ae::PF_ModeFlags,
+    quality: ae::PF_Quality,
+    mode: ae::PF_ModeFlags,
     which: ae::PF_CallbackID,
     out: *mut ae::PF_CallbackFunc,
 ) -> ae::PF_Err {
@@ -3972,11 +5038,38 @@ unsafe extern "C" fn get_callback_addr(
             $f.map(|f| f as ae::PF_CallbackFunc)
         };
     }
+    // The samplers go by the quality, and by whether the plug-in's colour is
+    // premultiplied (AE 26.2.1).
+    let draft = quality as i32 == ae::PF_Quality_LO as i32;
+    let straight = mode as i32 & ae::PF_MF_Alpha_STRAIGHT as i32 != 0;
+    let (subpixel, area) = match (draft, straight) {
+        (true, _) => (
+            at!(Some(nn_sample8 as Sample8)),
+            at!(Some(nn_sample8 as Sample8)),
+        ),
+        (_, true) => (at!(u.subpixel_sample), at!(u.area_sample)),
+        _ => (
+            at!(Some(subpixel_sample_premul8 as Sample8)),
+            at!(Some(area_sample_premul8 as Sample8)),
+        ),
+    };
+    let (subpixel16, area16) = match (draft, straight) {
+        (true, _) => (
+            at!(Some(nn_sample16 as Sample16)),
+            at!(Some(nn_sample16 as Sample16)),
+        ),
+        (_, true) => (at!(u.subpixel_sample16), at!(u.area_sample16)),
+        _ => (
+            at!(Some(subpixel_sample_premul16 as Sample16)),
+            at!(Some(area_sample_premul16 as Sample16)),
+        ),
+    };
     let c = &u.colorCB;
     let table = [
+        (AE_BLUR as _, at!(Some(blur::blur as blur::Blur))),
         (ae::PF_Callback_BEGIN_SAMPLING, at!(u.begin_sampling)),
-        (ae::PF_Callback_SUBPIXEL_SAMPLE, at!(u.subpixel_sample)),
-        (ae::PF_Callback_AREA_SAMPLE, at!(u.area_sample)),
+        (ae::PF_Callback_SUBPIXEL_SAMPLE, subpixel),
+        (ae::PF_Callback_AREA_SAMPLE, area),
         (ae::PF_Callback_END_SAMPLING, at!(u.end_sampling)),
         (ae::PF_Callback_COMPOSITE_RECT, at!(u.composite_rect)),
         (ae::PF_Callback_BLEND, at!(u.blend)),
@@ -4006,8 +5099,8 @@ unsafe extern "C" fn get_callback_addr(
             at!(u.iterate_origin_non_clip_src),
         ),
         (ae::PF_Callback_ITERATE_GENERIC, at!(u.iterate_generic)),
-        (ae::PF_Callback_SUBPIXEL_SAMPLE16, at!(u.subpixel_sample16)),
-        (ae::PF_Callback_AREA_SAMPLE16, at!(u.area_sample16)),
+        (ae::PF_Callback_SUBPIXEL_SAMPLE16, subpixel16),
+        (ae::PF_Callback_AREA_SAMPLE16, area16),
         (ae::PF_Callback_FILL16, at!(u.fill16)),
         (ae::PF_Callback_PREMUL_COLOR16, at!(u.premultiply_color16)),
         (ae::PF_Callback_ITERATE16, at!(u.iterate16)),
@@ -4046,12 +5139,18 @@ unsafe extern "C" fn get_callback_addr(
         .find(|(id, _)| *id as ae::PF_CallbackID == which)
         .and_then(|(_, f)| *f);
     // SAFETY: the plug-in's out value.
-    match (found, unsafe { out.as_mut() }) {
-        (Some(f), Some(out)) => {
-            *out = f;
-            ae::PF_Err_NONE as ae::PF_Err
+    let mut out = unsafe { out.as_mut() };
+    if let Some(out) = &mut out {
+        **out = found.unwrap_or(std::ptr::null_mut());
+    }
+    match (found, out) {
+        (Some(_), Some(_)) => ae::PF_Err_NONE as ae::PF_Err,
+        _ => {
+            crate::gaps::once(crate::gaps::Key::Text(format!("callback {which}")), || {
+                format!("no utility callback {which}")
+            });
+            crate::gaps::refused(ae::PF_Err_INVALID_CALLBACK as ae::PF_Err)
         }
-        _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
     }
 }
 
@@ -4086,6 +5185,9 @@ pub struct Module {
     ui_events: i32,
     /// Its global setup succeeded: only then is there one to set down.
     set_up: bool,
+    /// What each instance is handed (0: commands of none), kept while the
+    /// module is: a plug-in may hold on to the addresses.
+    handed: std::sync::Mutex<Vec<(u64, Box<Handed>)>>,
     /// Never unloaded: the exit handlers of its libraries call into each
     /// other's, some of which are gone by then (Sapphire). The process ends
     /// without them.
@@ -4148,6 +5250,7 @@ impl Module {
             gpu: std::sync::OnceLock::new(),
             ui_events: 0,
             set_up: false,
+            handed: std::sync::Mutex::new(Vec::new()),
             _library: std::mem::ManuallyDrop::new(library),
         };
         let lacks = |why| match crate::gaps::take_missed() {
@@ -4323,6 +5426,64 @@ impl Module {
         Ok(handle)
     }
 
+    /// Parameter `index`'s data at layer seconds `t`, in a new handle: between
+    /// two keyframes what the plug-in makes of them, as in AE, which knows
+    /// nothing of what is in it; else theirs, or `now` where it has none.
+    fn data_at(
+        &self,
+        index: usize,
+        keys: Option<&ParamKeys>,
+        t: f64,
+        now: &[u8],
+    ) -> Result<ae::PF_ArbitraryH, Error> {
+        let Some(keys) = keys.filter(|k| k.expression.is_none() && !k.keys.is_empty()) else {
+            return self.unflatten(index, now);
+        };
+        let next = keys.keys.partition_point(|k| k.time <= t);
+        let flat = |i: usize| match &keys.keys.get(i)?.value {
+            ParamValue::Arbitrary(flat) => Some(flat.as_slice()),
+            _ => None,
+        };
+        let before = flat(next.saturating_sub(1)).unwrap_or(now);
+        let cannot = self.params[index].flags & ae::PF_ParamFlag_CANNOT_INTERP as i32 != 0;
+        let after = flat(next).filter(|_| next > 0 && !cannot && !keys.keys[next - 1].hold);
+        let Some(after) = after else {
+            return self.unflatten(index, before);
+        };
+        let left = self.unflatten(index, before)?;
+        let right = match self.unflatten(index, after) {
+            Ok(right) => right,
+            Err(e) => {
+                self.dispose_arbitrary(vec![(index, left)]);
+                return Err(e);
+            }
+        };
+        let mut made: ae::PF_ArbitraryH = std::ptr::null_mut();
+        let done = self.arbitrary(index, ae::PF_Arbitrary_INTERP_FUNC as u32, |e, refcon| {
+            e.u.interp_func_params.refconPV = refcon;
+            e.u.interp_func_params.left_arbH = left;
+            e.u.interp_func_params.right_arbH = right;
+            e.u.interp_func_params.tF = between(keys, next - 1, t);
+            e.u.interp_func_params.interpPH = &mut made;
+        });
+        // One that cannot has the first until the second.
+        let (kept, over) = match done.is_ok() && !made.is_null() {
+            true => (made, vec![(index, left), (index, right)]),
+            false => (left, vec![(index, right)]),
+        };
+        self.dispose_arbitrary(over);
+        Ok(kept)
+    }
+
+    /// Parameter `index`'s data `flat`, unpacked by the plug-in and packed up again.
+    #[cfg(debug_assertions)]
+    pub(crate) fn packed_again(&self, index: usize, flat: &[u8]) -> Result<Vec<u8>, Error> {
+        let handle = self.unflatten(index, flat)?;
+        let again = self.flatten(index, handle);
+        self.dispose_arbitrary(vec![(index, handle)]);
+        again
+    }
+
     /// Lets the plug-in dispose the data the frame made.
     fn dispose_arbitrary(&self, made: Vec<(usize, ae::PF_ArbitraryH)>) {
         for (index, handle) in made {
@@ -4347,9 +5508,9 @@ impl Module {
         d.inter.checkout_param = Some(checkout_param);
         d.inter.checkin_param = Some(checkin_param);
         d.inter.register_ui = Some(register_ui);
-        d.inter.checkout_layer_audio = missing!(inter.checkout_layer_audio);
-        d.inter.checkin_layer_audio = missing!(inter.checkin_layer_audio);
-        d.inter.get_audio_data = missing!(inter.get_audio_data);
+        d.inter.checkout_layer_audio = Some(sound::checkout);
+        d.inter.checkin_layer_audio = Some(sound::checkin);
+        d.inter.get_audio_data = Some(sound::data);
         d.utils = (&raw const *self.utils).cast_mut();
         if crate::spy::on() {
             // SAFETY: both are pointers only (and a reserved zero).
@@ -4368,7 +5529,9 @@ impl Module {
             minor: ae::PF_PLUG_IN_SUBVERS as _,
         };
         d.appl_id = i32::from_be_bytes(*b"FXTC");
-        d.num_params = self.params.len().max(1) as _;
+        // (`num_params` stays 0, as in AE 26.2.1 at every command but PARAMS_SETUP.)
+        d.serial_num = i32::MIN;
+        d.what_cpu = 3;
         d.time_scale = 1;
         d.time_step = 1;
         d.local_time_step = 1;
@@ -4387,6 +5550,12 @@ impl Module {
         call: &mut Call,
     ) -> Result<ae::PF_OutData, Error> {
         let mut in_data = self.in_data(call);
+        if cmd == ae::PF_Cmd_PARAMS_SETUP as u32 {
+            in_data.num_params = 1;
+        }
+        if [ae::PF_Cmd_GLOBAL_SETUP, ae::PF_Cmd_PARAMS_SETUP].contains(&(cmd as _)) {
+            no_layer(&mut in_data);
+        }
         self.run(
             cmd,
             name,
@@ -4407,7 +5576,36 @@ impl Module {
         extra: *mut c_void,
     ) -> Result<ae::PF_OutData, Error> {
         // SAFETY: all-zero is a valid PF_OutData.
-        let mut out: ae::PF_OutData = unsafe { std::mem::zeroed() };
+        let out: ae::PF_OutData = unsafe { std::mem::zeroed() };
+        self.run_with(cmd, name, in_data, params, output, extra, out)
+    }
+
+    /// `out`: what the plug-in finds in its `out_data`.
+    #[allow(clippy::too_many_arguments)]
+    fn run_with(
+        &self,
+        cmd: u32,
+        name: &'static str,
+        in_data: &mut ae::PF_InData,
+        params: ae::PF_ParamList,
+        output: *mut ae::PF_LayerDef,
+        extra: *mut c_void,
+        mut out: ae::PF_OutData,
+    ) -> Result<ae::PF_OutData, Error> {
+        let caps = self.caps();
+        if [
+            ae::PF_Cmd_SMART_PRE_RENDER,
+            ae::PF_Cmd_SMART_RENDER,
+            ae::PF_Cmd_SMART_RENDER_GPU,
+        ]
+        .contains(&(cmd as _))
+            && caps.threaded_rendering
+            && !caps.mutable_render_sequence_data
+        {
+            // AE (26.2.1): what renders on several threads at once finds its data
+            // through PF_GetConstSequenceData only.
+            in_data.sequence_data = std::ptr::null_mut();
+        }
         // One that leaves it as it is keeps it; one that has no more says so.
         out.sequence_data = in_data.sequence_data;
         // AE (26.2.1) has it there in every command, and plug-ins read it there.
@@ -4417,12 +5615,13 @@ impl Module {
             trace::in_data(in_data),
             trace::world(output)
         );
-        let outer = now_running(in_data.effect_ref.cast());
+        let call = resolve(in_data.effect_ref);
+        let outer = now_running(call);
+        crate::opengl::before(cmd);
         let doing = crate::crash::doing(name);
         let began = trace::timing_on().then(std::time::Instant::now);
         // SAFETY: the protocol call; every pointer is valid for its duration.
-        let code =
-            unsafe { (self.entry)(cmd as ae::PF_Cmd, in_data, &mut out, params, output, extra) };
+        let code = unsafe { self.hand(cmd, call, in_data, &mut out, params, output, extra) };
         if let Some(began) = began {
             eprintln!(
                 "bae-aex-runner timing: {name} {:.2} ms",
@@ -4449,6 +5648,108 @@ impl Module {
         Ok(out)
     }
 
+    /// Runs command `cmd` with what the instance of `call` is handed
+    /// ([`Handed`]): `in_data`, `out` and `extra` are copied there before
+    /// and back after.
+    ///
+    /// # Safety
+    /// The protocol call's pointers, valid for its duration.
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn hand(
+        &self,
+        cmd: u32,
+        call: *mut Call,
+        in_data: &mut ae::PF_InData,
+        out: &mut ae::PF_OutData,
+        params: ae::PF_ParamList,
+        output: *mut ae::PF_LayerDef,
+        extra: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: `call` is null or the running command's.
+        let key = unsafe { call.as_ref() }
+            .and_then(|c| c.frame.as_ref())
+            .map_or(0, |f| f.instance);
+        let slot: *mut Handed = {
+            let mut all = self.handed.lock().unwrap_or_else(|e| e.into_inner());
+            match all.iter_mut().find(|(k, _)| *k == key) {
+                Some((_, h)) => &raw mut **h,
+                None => {
+                    all.push((key, Handed::new()));
+                    &raw mut *all.last_mut().unwrap().1
+                }
+            }
+        };
+        let pre = cmd == ae::PF_Cmd_SMART_PRE_RENDER as u32 && !extra.is_null();
+        let smart = (cmd == ae::PF_Cmd_SMART_RENDER as u32
+            || cmd == ae::PF_Cmd_SMART_RENDER_GPU as u32)
+            && !extra.is_null();
+        // SAFETY: the slot is boxed and kept; commands run on one thread, and
+        // one inside another for the same instance gets BAE's own structs.
+        unsafe {
+            let h = &mut *slot;
+            if h.busy {
+                return (self.entry)(cmd as ae::PF_Cmd, in_data, out, params, output, extra);
+            }
+            h.busy = true;
+            h.call.store(call, Ordering::Relaxed);
+            let given = in_data.effect_ref;
+            h.in_data.write(ae::PF_InData {
+                effect_ref: slot.cast(),
+                ..*in_data
+            });
+            h.out_data.write(*out);
+            let handed_extra: *mut c_void = if pre {
+                let e = &*extra.cast::<ae::PF_PreRenderExtra>();
+                h.pre_input.write(*e.input);
+                h.pre_output.write(*e.output);
+                h.pre_cb.write(*e.cb);
+                let x = (&raw mut h.extra).cast::<ae::PF_PreRenderExtra>();
+                x.write(ae::PF_PreRenderExtra {
+                    input: h.pre_input.as_mut_ptr(),
+                    output: h.pre_output.as_mut_ptr(),
+                    cb: h.pre_cb.as_mut_ptr(),
+                });
+                x.cast()
+            } else if smart {
+                let e = &*extra.cast::<ae::PF_SmartRenderExtra>();
+                h.smart_input.write(*e.input);
+                h.smart_cb.write(*e.cb);
+                let x = (&raw mut h.extra).cast::<ae::PF_SmartRenderExtra>();
+                x.write(ae::PF_SmartRenderExtra {
+                    input: h.smart_input.as_mut_ptr(),
+                    cb: h.smart_cb.as_mut_ptr(),
+                });
+                x.cast()
+            } else {
+                extra
+            };
+            let code = (self.entry)(
+                cmd as ae::PF_Cmd,
+                h.in_data.as_mut_ptr(),
+                h.out_data.as_mut_ptr(),
+                params,
+                output,
+                handed_extra,
+            );
+            *in_data = ae::PF_InData {
+                effect_ref: given,
+                ..h.in_data.assume_init_read()
+            };
+            *out = h.out_data.assume_init_read();
+            if pre {
+                let e = &*extra.cast::<ae::PF_PreRenderExtra>();
+                *e.output = h.pre_output.assume_init_read();
+            } else if smart {
+                let e = &*extra.cast::<ae::PF_SmartRenderExtra>();
+                *e.input = h.smart_input.assume_init_read();
+            }
+            // What the plug-in asks with it between commands has no call.
+            h.call.store(std::ptr::null_mut(), Ordering::Relaxed);
+            h.busy = false;
+            code
+        }
+    }
+
     /// The call and in-data of a frame of `instance` with the parameter
     /// `values` (one per parameter, the input layer left out).
     #[allow(clippy::too_many_arguments)]
@@ -4464,8 +5765,14 @@ impl Module {
         context: &FrameContext,
         output: &mut World<'_>,
     ) -> Result<Call, Error> {
-        let mut defs = self.params.clone();
-        defs[0].u.ld = input.layer();
+        let mut defs: Vec<_> = self.params.iter().map(as_given).collect();
+        // The layer's own pictures have its pixels' shape.
+        let aspect = aspect_ratio(when.layer.pixel_aspect);
+        let own_picture = |w: &mut World<'_>| ae::PF_LayerDef {
+            pix_aspect_ratio: aspect,
+            ..w.layer()
+        };
+        defs[0].u.ld = own_picture(input);
         let mut arbitrary = Vec::new();
         let mut layer_ids = Vec::new();
         for ((i, def), value) in defs.iter_mut().enumerate().skip(1).zip(values) {
@@ -4481,7 +5788,10 @@ impl Module {
                     }
                 }
                 ParamValue::Arbitrary(flat) if def.param_type == ae::PF_Param_ARBITRARY_DATA => {
-                    match self.unflatten(i, flat) {
+                    let mut keys = context.animation.params.iter();
+                    let keys = keys.find(|k| k.param as usize + 1 == i);
+                    let t = f64::from(when.at.time) / f64::from(when.at.scale.max(1));
+                    match self.data_at(i, keys, t, flat) {
                         Ok(handle) => {
                             def.u.arb_d.value = handle;
                             arbitrary.push((i, handle));
@@ -4510,7 +5820,11 @@ impl Module {
                 }
             };
             if own {
-                def.u.ld = input.layer();
+                // (Its default stays: that is what says whose picture it is.)
+                // SAFETY: a layer definition's member is `ld`.
+                let dephault = unsafe { def.u.ld.dephault };
+                def.u.ld = own_picture(input);
+                def.u.ld.dephault = dephault;
             }
         }
         // Arbitrary data the frame does not set is the plug-in's default.
@@ -4527,22 +5841,29 @@ impl Module {
         Ok(Call {
             sequence: instance.sequence,
             frame: Some(FrameCall {
+                module: self,
                 when,
                 instance: instance.id,
                 animation: context.animation.clone(),
                 curves: std::sync::OnceLock::new(),
                 values: values.to_vec(),
                 comp_info: context.comp.clone(),
+                shutter: context.shutter,
                 masks: context.masks.clone(),
                 defs,
-                input: input.layer(),
-                output: output.layer(),
+                input: own_picture(input),
+                output: own_picture(output),
                 checkouts: Vec::new(),
                 parts: Vec::new(),
+                then: Vec::new(),
+                whole: None,
                 others: {
                     let mut all: Vec<_> = others
                         .iter_mut()
-                        .map(|(p, t, w)| (*p, *t, w.layer()))
+                        .map(|(p, t, w)| {
+                            let picture = if *p == 0 { own_picture(w) } else { w.layer() };
+                            (*p, *t, picture)
+                        })
                         .collect();
                     all.extend(
                         context
@@ -4562,12 +5883,21 @@ impl Module {
                 asked_values: std::sync::Mutex::default(),
                 arbitrary,
                 comp: comp.iter().map(|l| comp_slot(&when, l)).collect(),
+                default_camera: None,
                 other_effects: Vec::new(),
                 renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
                 renders_wanted: Vec::new(),
+                sounds: context.sounds.clone(),
+                heard: vec![false; context.sounds.len()],
+                handed: Vec::new(),
+                sounds_wanted: Vec::new(),
                 layers_wanted: None,
+                ahead: context.ahead,
+                told_old: false,
                 rendering: false,
                 rehearsing: false,
+                read: Vec::new(),
+                late: false,
             }),
             ..Call::default()
         })
@@ -4577,7 +5907,7 @@ impl Module {
     /// plug-in asked for that BAE does not give.
     fn end_frame<T>(&self, call: *mut Call, result: Result<T, Error>) -> Result<T, Error> {
         // SAFETY: the frame's commands are over; `call` is live.
-        let (made, unsupported, layers) = unsafe {
+        let (made, unsupported, layers, told_old) = unsafe {
             (
                 (*call)
                     .frame
@@ -4586,11 +5916,15 @@ impl Module {
                     .unwrap_or_default(),
                 (*call).unsupported.take(),
                 (*call).frame.as_ref().and_then(|f| f.layers_wanted),
+                (*call).frame.as_ref().is_some_and(|f| f.told_old),
             )
         };
         self.dispose_arbitrary(made);
         if let Some(what) = layers {
             return Err(Error::NeedsLayers(what));
+        }
+        if told_old {
+            return Err(Error::NeedsTimes);
         }
         finish(result, unsupported)
     }
@@ -4599,7 +5933,10 @@ impl Module {
         let (at, scale) = (when.at, when.scale);
         let mut in_data = self.in_data(call);
         // SAFETY: the caller's call has its frame.
-        let input = unsafe { (*call).frame.as_ref().unwrap().input };
+        let (input, shutter) = unsafe {
+            let frame = (*call).frame.as_ref().unwrap();
+            (frame.input, frame.shutter)
+        };
         layer_in_data(
             &mut in_data,
             &when,
@@ -4607,21 +5944,17 @@ impl Module {
             [input.width, input.height],
         );
         in_data.current_time = at.time;
-        let downsample = ae::PF_RationalScale {
-            num: (scale * 65536.0).round() as i32,
-            den: 65536,
-        };
-        in_data.downsample_x = downsample;
-        in_data.downsample_y = downsample;
-        // Where the layer's corner is in the input.
-        in_data.pre_effect_source_origin_x = -input.origin_x;
-        in_data.pre_effect_source_origin_y = -input.origin_y;
-        in_data.extent_hint = ae::PF_Rect {
-            left: 0,
-            top: 0,
-            right: input.width,
-            bottom: input.height,
-        };
+        in_data.downsample_x = downsample(scale);
+        in_data.downsample_y = downsample(scale);
+        // Parts of a turn, and of a frame; nothing without motion blur (AE's
+        // plug-in guide, and AE 26.2.1).
+        if let Some([angle, phase]) = shutter {
+            let part = |degrees: f64| (degrees / 360.0 * 65536.0).round() as ae::PF_Fixed;
+            (in_data.shutter_angle, in_data.shutter_phase) = (part(angle), part(phase));
+        }
+        // Where the layer's corner is in an input that effects before made larger.
+        in_data.pre_effect_source_origin_x = (-input.origin_x).max(0);
+        in_data.pre_effect_source_origin_y = (-input.origin_y).max(0);
         in_data
     }
 
@@ -4645,16 +5978,16 @@ impl Module {
         comp: &[CompLayer],
         context: &FrameContext,
     ) -> Result<PreRendered, Error> {
-        if !self.smart() {
+        if !self.smart() && !self.sizes() {
             return Ok(PreRendered {
                 bounds: input,
-                times: Vec::new(),
+                times: instance.times.of(when.at),
                 input: Some(input),
                 renders: Vec::new(),
                 values_at: Vec::new(),
             });
         }
-        let r = asked.unwrap_or(input);
+        let r = when.request(asked).unwrap_or(input);
         let key = PreRenderKey {
             when: *when,
             values: values.to_vec(),
@@ -4688,6 +6021,35 @@ impl Module {
         )?;
         let call = &raw mut call;
         let mut in_data = self.frame_in_data(call, *when);
+        if !self.smart() {
+            // SAFETY: the frame was set above; `call` outlives the commands.
+            let frame = unsafe { (*call).frame.as_mut().unwrap() as *mut FrameCall };
+            let made = self.frame_setup(&mut in_data, frame).and_then(|made| {
+                self.frame_setdown(&mut in_data, frame)?;
+                Ok(made)
+            });
+            let made = self.end_frame(call, made)?;
+            let rendered = PreRendered {
+                bounds: Rect {
+                    left: made.left,
+                    top: made.top,
+                    right: made.right,
+                    bottom: made.bottom,
+                },
+                times: instance.times.of(when.at),
+                input: Some(input),
+                renders: Vec::new(),
+                values_at: Vec::new(),
+            };
+            instance.keep_pre_render(LastPreRender {
+                key,
+                rendered: rendered.clone(),
+                // SAFETY: all-zero is a valid PF_PreRenderOutput, with nothing to delete.
+                output: unsafe { std::mem::zeroed() },
+                checkouts: None,
+            });
+            return Ok(rendered);
+        }
         let request = ae::PF_LRect {
             left: r.left,
             top: r.top,
@@ -4704,6 +6066,8 @@ impl Module {
             _ => false,
         };
         // SAFETY: the pre-render is over; `call` is live.
+        let deaf = unsafe { (*call).frame.as_ref() }.is_some_and(|f| !f.sounds_wanted.is_empty());
+        // SAFETY: as above.
         let (times, asked, renders, checkouts, values_at) = unsafe { (*call).frame.as_mut() }
             .map(|f| {
                 (
@@ -4722,7 +6086,7 @@ impl Module {
         } else {
             pre.result_rect
         };
-        let rendered = PreRendered {
+        let mut rendered = PreRendered {
             bounds: Rect {
                 left: r.left,
                 top: r.top,
@@ -4739,6 +6103,7 @@ impl Module {
             renders,
             values_at,
         };
+        // (Those it reads only when it draws are no checkouts of this.)
         let own = !rehearsed
             && rendered.times.is_empty()
             && rendered.values_at.is_empty()
@@ -4746,12 +6111,21 @@ impl Module {
             && checkouts
                 .iter()
                 .all(|(_, c, _)| matches!(c, Checkout::Input | Checkout::Nothing));
+        for read in instance.times.of(when.at) {
+            if !rendered.times.contains(&read) {
+                rendered.times.push(read);
+            }
+        }
         instance.keep_pre_render(LastPreRender {
             key,
             rendered: rendered.clone(),
             output: pre,
             checkouts: own.then_some(checkouts),
         });
+        if deaf {
+            // The frame's pre-render hears what BAE sends then.
+            instance.forget_pre_renders(when.at, values);
+        }
         Ok(rendered)
     }
 
@@ -4783,9 +6157,9 @@ impl Module {
         let kept = instance.take_pre_render(&PreRenderKey {
             when: *when,
             values: values.to_vec(),
-            context: context.clone(),
+            context: context.silent(),
             input: world_rect(input),
-            request: world_rect(output),
+            request: when.request(Some(world_rect(output))).unwrap(),
             depth: input.depth,
             comp: comp.to_vec(),
         });
@@ -4832,8 +6206,157 @@ impl Module {
             );
         }
         // SAFETY: `frame` is the live call's frame.
-        instance.asked_values = unsafe { (*frame).take_asked_values() };
-        self.end_frame(call, rendered)
+        let (read, late, sounds) = unsafe {
+            instance.asked_values = (*frame).take_asked_values();
+            let sounds = std::mem::take(&mut (*frame).sounds_wanted);
+            let sent = (*frame).sounds.iter().zip(&(*frame).heard);
+            instance.unheard = sent.filter(|s| !s.1).map(|s| s.0.ask).collect();
+            // (Those of the frame before go now.)
+            instance.handed = std::mem::take(&mut (*frame).handed);
+            (std::mem::take(&mut (*frame).read), (*frame).late, sounds)
+        };
+        let ended = self.end_frame(call, rendered);
+        if instance.times.drawn(when.at, read, late) {
+            // What was said of this frame before is without them.
+            instance.forget_pre_renders(when.at, values);
+            return Err(Error::NeedsTimes);
+        }
+        if !sounds.is_empty() && !matches!(ended, Err(Error::NeedsLayers(_))) {
+            // It drew with silence.
+            instance.forget_pre_renders(when.at, values);
+            return Err(Error::NeedsSounds(sounds));
+        }
+        if late {
+            crate::gaps::as_now("a layer");
+        }
+        ended
+    }
+
+    /// Whether a plug-in without SmartFX may say at FRAME_SETUP that its picture is
+    /// larger or smaller than its input.
+    fn sizes(&self) -> bool {
+        let flags = ae::PF_OutFlag_I_EXPAND_BUFFER | ae::PF_OutFlag_I_SHRINK_BUFFER;
+        self.out_flags & flags as u32 != 0
+    }
+
+    /// A command of a non-SmartFX render, with the frame's definitions and output.
+    /// Its worlds begin at (0, 0), the input is all of the layer with what masks leave as
+    /// its extent; at FRAME_SETUP and FRAME_SETDOWN they have no pixels. (AE 26.2.1.)
+    fn frame_command(
+        &self,
+        cmd: u32,
+        name: &'static str,
+        in_data: &mut ae::PF_InData,
+        frame: *mut FrameCall,
+    ) -> Result<ae::PF_OutData, Error> {
+        // SAFETY: `frame` is the live call's frame.
+        let frame = unsafe { &mut *frame };
+        // SAFETY: all-zero is a valid PF_OutData, and a valid world.
+        let (mut out, nothing): (ae::PF_OutData, ae::PF_EffectWorld) =
+            unsafe { (std::mem::zeroed(), std::mem::zeroed()) };
+        let (input, output) = (frame.input, frame.output);
+        let whole = frame.whole_rect();
+        let mut shown = frame.whole_input().unwrap_or(input);
+        shown.extent_hint = ae::PF_UnionableRect {
+            left: input.origin_x - whole.left,
+            top: input.origin_y - whole.top,
+            right: input.origin_x - whole.left + input.width,
+            bottom: input.origin_y - whole.top + input.height,
+        };
+        let mut drawn = output;
+        // In the input's pixels, as the hint of what there is to draw.
+        let (x, y) = (-in_data.output_origin_x, -in_data.output_origin_y);
+        drawn.extent_hint = ae::PF_UnionableRect {
+            left: x,
+            top: y,
+            right: x + drawn.width,
+            bottom: y + drawn.height,
+        };
+        if cmd != ae::PF_Cmd_RENDER as u32 {
+            (shown.data, shown.rowbytes) = (std::ptr::null_mut(), 0);
+            drawn = nothing;
+        }
+        if cmd == ae::PF_Cmd_FRAME_SETUP as u32 {
+            // A picture as large as its input, unless it says otherwise.
+            (out.width, out.height) = (shown.width, shown.height);
+            drawn.extent_hint = lrect(shown.width, shown.height);
+        }
+        for world in [&mut shown, &mut drawn] {
+            (world.origin_x, world.origin_y) = (0, 0);
+        }
+        frame.defs[0].u.ld = shown;
+        frame.output = drawn;
+        let mut list: Vec<*mut ae::PF_ParamDef> = (frame.defs.iter_mut())
+            .map(|d| d as *mut _)
+            .chain([std::ptr::null_mut()])
+            .collect();
+        let to = &raw mut frame.output;
+        let ran = self.run_with(
+            cmd,
+            name,
+            in_data,
+            list.as_mut_ptr(),
+            to,
+            std::ptr::null_mut(),
+            out,
+        );
+        frame.defs[0].u.ld = input;
+        frame.output = output;
+        ran
+    }
+
+    /// FRAME_SETUP: where the picture is that the plug-in will make, in its input's
+    /// pixels.
+    fn frame_setup(
+        &self,
+        in_data: &mut ae::PF_InData,
+        frame: *mut FrameCall,
+    ) -> Result<ae::PF_LRect, Error> {
+        let setup =
+            self.frame_command(ae::PF_Cmd_FRAME_SETUP as u32, "FRAME_SETUP", in_data, frame)?;
+        in_data.frame_data = setup.frame_data;
+        // SAFETY: `frame` is the live call's frame.
+        let input = unsafe { (*frame).whole_rect() };
+        if !self.sizes() || setup.width <= 0 || setup.height <= 0 {
+            return Ok(input);
+        }
+        // Where its input's corner is in its picture.
+        let corner = setup.origin;
+        let place = |from: i32, by: i32, size: i32| {
+            let start = from.checked_sub(by)?;
+            (size <= MOST_SIDE).then_some((start, start.checked_add(size)?))
+        };
+        let (Some((left, right)), Some((top, bottom))) = (
+            place(input.left, corner.h, setup.width),
+            place(input.top, corner.v, setup.height),
+        ) else {
+            return Err(Error::Plugin {
+                command: "FRAME_SETUP",
+                code: ae::PF_Err_OUT_OF_MEMORY as ae::PF_Err,
+                message: format!(
+                    "it asked for a picture of {} x {} at {}, {}",
+                    setup.width, setup.height, corner.h, corner.v
+                ),
+            });
+        };
+        (in_data.output_origin_x, in_data.output_origin_y) = (corner.h, corner.v);
+        Ok(ae::PF_LRect {
+            left,
+            top,
+            right,
+            bottom,
+        })
+    }
+
+    fn frame_setdown(
+        &self,
+        in_data: &mut ae::PF_InData,
+        frame: *mut FrameCall,
+    ) -> Result<(), Error> {
+        let cmd = ae::PF_Cmd_FRAME_SETDOWN as u32;
+        (in_data.output_origin_x, in_data.output_origin_y) = (0, 0);
+        self.frame_command(cmd, "FRAME_SETDOWN", in_data, frame)
+            .map(drop)
     }
 
     /// A non-SmartFX render: FRAME_SETUP, RENDER, FRAME_SETDOWN.
@@ -4842,41 +6365,29 @@ impl Module {
         in_data: &mut ae::PF_InData,
         frame: *mut FrameCall,
     ) -> Result<(), Error> {
-        // SAFETY: `frame` is the live call's frame.
-        let (mut list, output) = unsafe {
-            let list: Vec<*mut ae::PF_ParamDef> = (*frame)
-                .defs
-                .iter_mut()
-                .map(|d| d as *mut _)
-                .chain([std::ptr::null_mut()])
-                .collect();
-            (list, &raw mut (*frame).output)
-        };
-        let run = |cmd: u32, name, in_data: &mut ae::PF_InData, list: &mut Vec<_>| {
-            self.run(
-                cmd,
-                name,
-                in_data,
-                list.as_mut_ptr(),
-                output,
-                std::ptr::null_mut(),
-            )
-        };
-        let setup = run(
-            ae::PF_Cmd_FRAME_SETUP as u32,
-            "FRAME_SETUP",
-            in_data,
-            &mut list,
-        )?;
-        in_data.frame_data = setup.frame_data;
-        let render = run(ae::PF_Cmd_RENDER as u32, "RENDER", in_data, &mut list);
-        run(
-            ae::PF_Cmd_FRAME_SETDOWN as u32,
-            "FRAME_SETDOWN",
-            in_data,
-            &mut list,
-        )?;
-        render.map(drop)
+        let made = self.frame_setup(in_data, frame)?;
+        let render = drawn_at(frame, made, || {
+            // What there is of both pictures; the other commands have none (AE
+            // 26.2.1).
+            // SAFETY: `frame` is the live call's frame.
+            let (input, output, whole) =
+                unsafe { (&(*frame).input, &(*frame).output, (*frame).whole_rect()) };
+            let (left, top) = (input.origin_x - whole.left, input.origin_y - whole.top);
+            // In the input's pixels: its corner may lie outside of the output.
+            let (x, y) = (-in_data.output_origin_x, -in_data.output_origin_y);
+            let (across, down) = (x + output.width, y + output.height);
+            in_data.extent_hint = ae::PF_Rect {
+                left: left.max(x).min(across),
+                top: top.max(y).min(down),
+                right: (left + input.width).max(x).min(across),
+                bottom: (top + input.height).max(y).min(down),
+            };
+            self.frame_command(ae::PF_Cmd_RENDER as u32, "RENDER", in_data, frame)
+                .map(drop)
+        });
+        in_data.extent_hint = lrect(0, 0);
+        self.frame_setdown(in_data, frame)?;
+        render
     }
 
     /// SMART_PRE_RENDER for `rect`: what the plug-in will render, with its
@@ -4899,7 +6410,11 @@ impl Module {
         let mut output: ae::PF_PreRenderOutput = unsafe { std::mem::zeroed() };
         let mut callbacks = ae::PF_PreRenderCallbacks {
             checkout_layer: Some(checkout_layer),
-            GuidMixInPtr: Some(guid_mix_in),
+            GuidMixInPtr: Some(match self.caps().mix_guid_dependencies {
+                true => guid_mix_in,
+                // (AE: only for those that said they would.)
+                false => guid_mix_in_undeclared,
+            }),
         };
         // SAFETY: two functions.
         callbacks = unsafe {
@@ -4957,13 +6472,13 @@ impl Module {
         kept: Option<LastPreRender>,
     ) -> Result<(), Error> {
         // SAFETY: `frame` is the live call's frame.
-        let target = unsafe { (*frame).output };
-        let wanted = ae::PF_LRect {
-            left: target.origin_x,
-            top: target.origin_y,
-            right: target.origin_x + target.width,
-            bottom: target.origin_y + target.height,
-        };
+        let wanted = unsafe { (*frame).when.request(Some(rect(&(*frame).output))) };
+        let wanted = wanted.map_or(lrect(0, 0), |r| ae::PF_LRect {
+            left: r.left,
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+        });
         let pre = match kept {
             Some(LastPreRender {
                 output,
@@ -4985,59 +6500,15 @@ impl Module {
         let gpu = gpu
             .filter(|_| pre.flags as u32 & ae::PF_RenderOutputFlag_GPU_RENDER_POSSIBLE as u32 != 0);
         let result = rendered_rect(&pre, wanted);
-        let shown = intersect(result, wanted);
-        // Another world than the output is rendered, then copied in.
-        let part = (result.left, result.top, result.right, result.bottom)
-            != (wanted.left, wanted.top, wanted.right, wanted.bottom);
-        if part {
-            let len = target.rowbytes as usize * target.height as usize;
-            // SAFETY: `target` is the output frame.
-            unsafe { std::ptr::write_bytes(target.data.cast::<u8>(), 0, len) };
-        }
-        if shown.right <= shown.left {
-            delete_pre_render(&pre);
-            return Ok(());
-        }
-        if part {
-            // SAFETY: all-zero is a valid PF_EffectWorld.
-            let mut own: ae::PF_EffectWorld = unsafe { std::mem::zeroed() };
-            make_world(
-                result.right - result.left,
-                result.bottom - result.top,
-                world_format(&target),
-                &mut own,
-            );
-            own.origin_x = result.left;
-            own.origin_y = result.top;
-            // SAFETY: `frame` is the live call's frame.
-            unsafe { (*frame).output = own };
-        }
-        let rendered = self.run_smart_render(in_data, frame, &pre, wanted, depth, gpu);
+        let rendered = drawn_at(frame, result, || {
+            self.run_smart_render(in_data, frame, &pre, wanted, depth, gpu)
+        });
+        // The plug-in deletes it between commands: what it asks then is of
+        // this frame's call.
+        let outer = now_running(resolve(in_data.effect_ref));
         delete_pre_render(&pre);
-        if part {
-            // SAFETY: `frame` is the live call's frame; its output is the
-            // world made above; `shown` is inside it and inside `target`.
-            unsafe {
-                let mut own = (*frame).output;
-                (*frame).output = target;
-                let px = depth.pixel_bytes();
-                let at = |w: &ae::PF_EffectWorld, y: i32| {
-                    w.data.cast::<u8>().add(
-                        (y - w.origin_y) as usize * w.rowbytes as usize
-                            + (shown.left - w.origin_x) as usize * px,
-                    )
-                };
-                for y in shown.top..shown.bottom {
-                    std::ptr::copy_nonoverlapping(
-                        at(&own, y),
-                        at(&target, y),
-                        (shown.right - shown.left) as usize * px,
-                    );
-                }
-                free_world(&mut own);
-            }
-        }
-        rendered.map(drop)
+        now_running(outer);
+        rendered
     }
 
     /// SMART_RENDER (or SMART_RENDER_GPU) after `pre`, into the frame's output.
@@ -5117,11 +6588,14 @@ impl Module {
         if intersect(result, wanted).right <= intersect(result, wanted).left {
             return false;
         }
+        // SAFETY: as the caller accepts.
+        let aspect = unsafe { (*frame).input.pix_aspect_ratio };
         let empty = |[left, top, right, bottom]: [i32; 4], format| {
             // SAFETY: all-zero is a valid PF_EffectWorld.
             let mut world: ae::PF_EffectWorld = unsafe { std::mem::zeroed() };
             make_world(right - left, bottom - top, format, &mut world);
             (world.origin_x, world.origin_y) = (left, top);
+            world.pix_aspect_ratio = aspect;
             world
         };
         // SAFETY: as the caller accepts; `run` reaches the frame through `call`
@@ -5329,6 +6803,7 @@ impl Module {
         for sequence in std::iter::once(instance.sequence).chain(first) {
             let mut call = Call::default();
             let mut in_data = self.in_data(&mut call);
+            no_layer(&mut in_data);
             in_data.sequence_data = sequence;
             let _ = self.run(
                 ae::PF_Cmd_SEQUENCE_SETDOWN as u32,
@@ -5487,8 +6962,8 @@ fn ansi(bytes: &[u8]) -> String {
     String::from_utf16_lossy(&wide[..got.max(0) as usize])
 }
 
-/// Pixels the plug-in reads or writes: rows of ARGB without padding (`u8`,
-/// or `u16` in AE's 0–32768 range).
+/// Pixels the plug-in reads or writes: rows of ARGB (`u8`, or `u16` in AE's
+/// 0–32768 range), each of an even share of `pixels`.
 pub struct World<'a> {
     pub width: u32,
     pub height: u32,
@@ -5500,7 +6975,11 @@ pub struct World<'a> {
 
 impl World<'_> {
     fn rowbytes(&self) -> i32 {
-        (self.width as usize * self.depth.pixel_bytes()) as i32
+        match self.pixels.len() / self.height.max(1) as usize {
+            // (Only its size is known.)
+            0 => self.depth.row_bytes(self.width) as i32,
+            row => row as i32,
+        }
     }
 
     pub(crate) fn layer(&mut self) -> ae::PF_LayerDef {
@@ -5511,13 +6990,12 @@ impl World<'_> {
             Depth::Sixteen => ARGB64,
             Depth::Float => ARGB128,
         };
-        l.world_flags = if format == ARGB64 {
-            ae::PF_WorldFlag_DEEP as _
-        } else {
-            0
-        };
+        l.world_flags = world_flags(format);
         l.reserved_long1 = format as _;
-        l.data = self.pixels.as_mut_ptr().cast();
+        // (Only its place is known yet: no pixels.)
+        if !self.pixels.is_empty() {
+            l.data = self.pixels.as_mut_ptr().cast();
+        }
         l.rowbytes = self.rowbytes();
         l.width = self.width as i32;
         l.height = self.height as i32;
@@ -5553,6 +7031,12 @@ pub struct Instance {
     pre_renders: Vec<LastPreRender>,
     /// [`Self::take_asked_values`].
     asked_values: Vec<f64>,
+    /// [`Self::take_unheard`].
+    unheard: Vec<SoundAsk>,
+    /// Sounds the last frame did not give back.
+    handed: Vec<sound::Given>,
+    /// The layers at other times it reads when it draws.
+    times: times::TimesRead,
 }
 
 /// Pre-renders an instance keeps.
@@ -5565,6 +7049,11 @@ impl Instance {
         std::mem::take(&mut self.asked_values)
     }
 
+    /// The sounds of the last frame rendered that it did not ask for.
+    pub fn take_unheard(&mut self) -> Vec<SoundAsk> {
+        std::mem::take(&mut self.unheard)
+    }
+
     fn keep_pre_render(&mut self, last: LastPreRender) {
         if self.pre_renders.len() == KEPT_PRE_RENDERS {
             delete_pre_render(&self.pre_renders.remove(0).output);
@@ -5573,6 +7062,17 @@ impl Instance {
     }
 
     /// The kept pre-render a render with `key` may use as is.
+    /// Lets go of what was said of the frame `at` with `values`.
+    fn forget_pre_renders(&mut self, at: FrameTime, values: &[ParamValue]) {
+        self.pre_renders.retain(|p| {
+            let other = p.key.when.at != at || p.key.values != values;
+            if !other {
+                delete_pre_render(&p.output);
+            }
+            other
+        });
+    }
+
     fn take_pre_render(&mut self, key: &PreRenderKey) -> Option<LastPreRender> {
         let i = self
             .pre_renders
@@ -5611,7 +7111,8 @@ fn fixed(v: f64) -> ae::PF_Fixed {
     (v * 65536.0).round() as ae::PF_Fixed
 }
 
-fn unfixed(v: ae::PF_Fixed) -> f64 {
+#[inline]
+pub(crate) fn unfixed(v: ae::PF_Fixed) -> f64 {
     f64::from(v) / 65536.0
 }
 
@@ -5641,6 +7142,8 @@ pub(crate) fn set_value(def: &mut ae::PF_ParamDef, value: &ParamValue) {
                 def.u.point3d_d.z_value = p[2];
             }
             ParamValue::Choice(v) if t == ae::PF_Param_POPUP => def.u.pd.value = *v as _,
+            // The id the PF Path suites know the mask by.
+            ParamValue::Mask(id) if t == ae::PF_Param_PATH => def.u.path_d.path_id = *id as _,
             _ => {}
         }
     }
@@ -5742,6 +7245,67 @@ fn tell_apart(params: &mut [ParamDescriptor]) {
     }
 }
 
+/// A definition as commands get it (AE 26.2.1): nothing changed so far, where its id
+/// was, and what AE makes of its flags.
+fn as_given(def: &ae::PF_ParamDef) -> ae::PF_ParamDef {
+    let mut def = *def;
+    def.uu.change_flags = 0;
+    // Two flags have no name: a value of steps, and one with every value that stays.
+    const STEPS: i32 = 0x800;
+    const STAYS: i32 = 0x8 | ae::PF_ParamFlag_CANNOT_TIME_VARY as i32;
+    def.flags |= match def.param_type {
+        t if t == ae::PF_Param_CHECKBOX || t == ae::PF_Param_POPUP => STEPS,
+        t if t == ae::PF_Param_BUTTON => STAYS | STEPS,
+        t if [
+            ae::PF_Param_LAYER,
+            ae::PF_Param_PATH,
+            ae::PF_Param_NO_DATA,
+            ae::PF_Param_GROUP_START,
+            ae::PF_Param_GROUP_END,
+        ]
+        .contains(&t) =>
+        {
+            STAYS
+        }
+        _ => 0,
+    };
+    if def.param_type == ae::PF_Param_GROUP_END {
+        def.ui_flags |= ae::PF_PUI_NO_ECW_UI as i32;
+    }
+    def
+}
+
+/// `def` as `checkout_param` gives it (AE 26.2.1): only its kind and value where it is
+/// a layer or a group, nothing where it has no value.
+fn as_checked_out(def: &ae::PF_ParamDef) -> ae::PF_ParamDef {
+    // SAFETY: all-zero is a valid PF_ParamDef.
+    let mut out: ae::PF_ParamDef = unsafe { std::mem::zeroed() };
+    match def.param_type {
+        t if t == ae::PF_Param_BUTTON || t == ae::PF_Param_NO_DATA => {}
+        t if [
+            ae::PF_Param_LAYER,
+            ae::PF_Param_GROUP_START,
+            ae::PF_Param_GROUP_END,
+        ]
+        .contains(&t) =>
+        {
+            (out.param_type, out.u) = (def.param_type, def.u);
+        }
+        _ => out = *def,
+    }
+    out
+}
+
+/// A slider's number as BAE is told it: one without end is the largest there is (some
+/// plug-ins say so of a range with no limit), and what is not a number is 0. The
+/// messages have neither.
+fn number(v: f32) -> f64 {
+    if v.is_nan() {
+        return 0.0;
+    }
+    f64::from(v.clamp(f32::MIN, f32::MAX))
+}
+
 /// A parameter definition in BAE's words.
 fn descriptor(index: u32, def: &ae::PF_ParamDef) -> ParamDescriptor {
     let t = def.param_type;
@@ -5770,13 +7334,13 @@ fn descriptor(index: u32, def: &ae::PF_ParamDef) -> ParamDescriptor {
                 display: display(u.fd.display_flags),
             },
             x if x == ae::PF_Param_FLOAT_SLIDER => ParamKind::FloatSlider {
-                valid: (f64::from(u.fs_d.valid_min), f64::from(u.fs_d.valid_max)),
-                slider: (f64::from(u.fs_d.slider_min), f64::from(u.fs_d.slider_max)),
-                default: f64::from(u.fs_d.dephault),
+                valid: (number(u.fs_d.valid_min), number(u.fs_d.valid_max)),
+                slider: (number(u.fs_d.slider_min), number(u.fs_d.slider_max)),
+                default: number(u.fs_d.dephault),
                 precision: u.fs_d.precision as u16,
                 display: display(u.fs_d.display_flags),
                 want_phase: u.fs_d.fs_flags as i32 & ae::PF_FSliderFlag_WANT_PHASE as i32 != 0,
-                curve_tolerance: u.fs_d.curve_tolerance,
+                curve_tolerance: number(u.fs_d.curve_tolerance) as f32,
             },
             x if x == ae::PF_Param_ANGLE => ParamKind::Angle {
                 default: Fixed(u.ad.dephault),
@@ -5874,6 +7438,14 @@ pub(crate) mod tests {
     /// says which id BAE gave it before; ids that nobody repeats stay, and so
     /// does one a parameter has of its own.
     #[test]
+    fn a_slider_without_end_has_numbers() {
+        assert_eq!(number(0.25), 0.25);
+        assert_eq!(number(f32::INFINITY), f64::from(f32::MAX));
+        assert_eq!(number(f32::NEG_INFINITY), f64::from(f32::MIN));
+        assert_eq!(number(f32::NAN), 0.0);
+    }
+
+    #[test]
     fn a_repeated_id_is_told_apart_as_ae_does() {
         let numbered = |ids: &[u32]| {
             // SAFETY: an all-zero definition is a layer parameter.
@@ -5917,6 +7489,8 @@ pub(crate) mod tests {
 
     /// A suite of `name` at `version`, as a plug-in acquires it.
     fn acquired(name: &[u8], version: u32) -> Option<*const c_void> {
+        // (One it does not get is missed by whoever looks at the list.)
+        let _alone = crate::gaps::alone();
         let mut suite = std::ptr::null();
         // SAFETY: a NUL-terminated name and an out pointer.
         let err = unsafe { acquire_suite(name.as_ptr().cast(), version as i32, &mut suite) };
@@ -5959,6 +7533,7 @@ pub(crate) mod tests {
     /// it did not get.
     #[test]
     fn an_effect_that_did_not_start_is_not_set_down() {
+        let _alone = crate::gaps::alone();
         let dir = std::env::temp_dir().join(format!("bae-aex-setup-{}", std::process::id()));
         let path = dir.join("Movie.plugin");
         bae_aex_host::testing::effect_bundle(&path, "Movie", "Movie", 1);
@@ -6003,8 +7578,12 @@ pub(crate) mod tests {
                 in_point: 0.0,
                 out_point: 5.0,
                 stretch: 1.0,
+                draft: false,
+                pixel_aspect: 1.0,
+                duration: 5.0,
                 adjustment: false,
                 three_d: false,
+                solid: false,
                 bounds: [0.0, 0.0, 4.0, 2.0],
                 comp_background: [0.0; 3],
                 to_world: Some(bae_aex_host::ipc::IDENTITY),
@@ -6012,7 +7591,507 @@ pub(crate) mod tests {
                 id: 1,
             },
             linear: false,
+            asked: None,
         }
+    }
+
+    /// The shutter an effect is told, in 1/65536 of a turn and of a frame.
+    static SHUTTER: std::sync::Mutex<[i32; 2]> = std::sync::Mutex::new([1; 2]);
+
+    unsafe extern "C" fn blurs(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        out_data: *mut ae::PF_OutData,
+        _: ae::PF_ParamList,
+        _: *mut ae::PF_LayerDef,
+        _: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: the host's structs of each command.
+        let (i, o) = unsafe { (&*in_data, &mut *out_data) };
+        if cmd as u32 == ae::PF_Cmd_GLOBAL_SETUP as u32 {
+            o.out_flags2 = ae::PF_OutFlag2_SUPPORTS_SMART_RENDER as _;
+        }
+        if cmd as u32 == ae::PF_Cmd_SMART_PRE_RENDER as u32 {
+            *SHUTTER.lock().unwrap() = [i.shutter_angle, i.shutter_phase];
+        }
+        0
+    }
+
+    /// Nothing without motion blur. With it S_WarpTransform, S_Grid and others
+    /// draw as in AE 26.2.1 by these numbers.
+    #[test]
+    fn an_effect_is_told_the_shutter_of_a_blurred_layer() {
+        let module = super::dialog::tests::set_up("Blurs", blurs);
+        let when = still_frame();
+        let kept = bae_aex_host::ipc::Kept::default();
+        let mut instance = module.instance(1, &when, [4, 2], &kept).unwrap();
+        let mut told = |shutter| {
+            let context = FrameContext {
+                shutter,
+                ..Default::default()
+            };
+            let (all, eight) = (Rect::sized(4, 2), Depth::Eight);
+            let asked = module.bounds(&mut instance, &when, &[], all, None, eight, &[], &context);
+            asked.unwrap();
+            *SHUTTER.lock().unwrap()
+        };
+        assert_eq!(told(None), [0, 0]);
+        assert_eq!(told(Some([180.0, -90.0])), [32768, -16384]);
+        assert_eq!(told(Some([720.0, 360.0])), [131072, 65536]);
+        module.forget(instance);
+    }
+
+    /// What [`own_data`] saw: its data now and a second later; then how many
+    /// handles it made and gave back.
+    static DATA: std::sync::Mutex<([f64; 2], [i32; 2])> = std::sync::Mutex::new(([0.0; 2], [0; 2]));
+
+    /// An effect with one number of its own that only it can read: arbitrary
+    /// data, a handle at the number, kept as its bytes.
+    unsafe extern "C" fn own_data(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        out_data: *mut ae::PF_OutData,
+        _: ae::PF_ParamList,
+        _: *mut ae::PF_LayerDef,
+        extra: *mut c_void,
+    ) -> ae::PF_Err {
+        fn made(value: f64) -> ae::PF_ArbitraryH {
+            DATA.lock().unwrap().1[0] += 1;
+            Box::into_raw(Box::new(value)).cast()
+        }
+        // SAFETY: the host's structs of each command, and this effect's data.
+        unsafe {
+            let (i, o) = (&mut *in_data, &mut *out_data);
+            let of = |h: ae::PF_ArbitraryH| *h.cast::<f64>();
+            match cmd as u32 {
+                c if c == ae::PF_Cmd_GLOBAL_SETUP as u32 => {
+                    o.out_flags2 = ae::PF_OutFlag2_SUPPORTS_SMART_RENDER as _;
+                }
+                c if c == ae::PF_Cmd_PARAMS_SETUP as u32 => {
+                    let mut def: ae::PF_ParamDef = std::mem::zeroed();
+                    def.param_type = ae::PF_Param_ARBITRARY_DATA;
+                    def.u.arb_d.dephault = made(1.0);
+                    i.inter.add_param.unwrap()(i.effect_ref, -1, &mut def);
+                    o.num_params = 2;
+                }
+                c if c == ae::PF_Cmd_ARBITRARY_CALLBACK as u32 => {
+                    let e = &mut *extra.cast::<ae::PF_ArbParamsExtra>();
+                    match e.which_function as u32 {
+                        f if f == ae::PF_Arbitrary_FLAT_SIZE_FUNC as u32 => {
+                            *e.u.flat_size_func_params.flat_data_sizePLu = 8;
+                        }
+                        f if f == ae::PF_Arbitrary_FLATTEN_FUNC as u32 => {
+                            let to = &e.u.flatten_func_params;
+                            to.flat_dataPV.cast::<f64>().write_unaligned(of(to.arbH));
+                        }
+                        f if f == ae::PF_Arbitrary_UNFLATTEN_FUNC as u32 => {
+                            let from = &e.u.unflatten_func_params;
+                            *from.arbPH = made(from.flat_dataPV.cast::<f64>().read_unaligned());
+                        }
+                        f if f == ae::PF_Arbitrary_INTERP_FUNC as u32 => {
+                            let p = &e.u.interp_func_params;
+                            let (a, b) = (of(p.left_arbH), of(p.right_arbH));
+                            *p.interpPH = made(a + (b - a) * p.tF);
+                        }
+                        f if f == ae::PF_Arbitrary_DISPOSE_FUNC as u32 => {
+                            drop(Box::from_raw(e.u.dispose_func_params.arbH.cast::<f64>()));
+                            DATA.lock().unwrap().1[1] += 1;
+                        }
+                        _ => return ae::PF_Err_BAD_CALLBACK_PARAM as _,
+                    }
+                }
+                c if c == ae::PF_Cmd_SMART_PRE_RENDER as u32 => {
+                    let checkout = i.inter.checkout_param.unwrap();
+                    let seen = [0, 30].map(|later| {
+                        let mut def: ae::PF_ParamDef = std::mem::zeroed();
+                        let time = i.current_time + later;
+                        checkout(i.effect_ref, 1, time, 1, i.time_scale, &mut def);
+                        let value = of(def.u.arb_d.value);
+                        i.inter.checkin_param.unwrap()(i.effect_ref, &mut def);
+                        value
+                    });
+                    DATA.lock().unwrap().0 = seen;
+                }
+                _ => {}
+            }
+        }
+        0
+    }
+
+    /// Between two keyframes of data BAE cannot read, the plug-in says what it
+    /// is, eased as the keyframes are; at them, before, after and on hold it is
+    /// theirs. The same for a time it asks for. It gets back all it made.
+    #[test]
+    fn a_plugin_says_what_its_data_is_between_keyframes() {
+        use bae_model::{Interpolation, Keyframe, Time, Value};
+        let module = super::dialog::tests::set_up("OwnData", own_data);
+        let flat = |v: f64| v.to_ne_bytes().to_vec();
+        let key = |time: i64, v: f64, hold: bool| {
+            let mut key = Keyframe::linear(Value::Bytes(flat(v)));
+            if hold {
+                key.interp_out = Interpolation::Hold;
+            }
+            let of = ParamKey {
+                time: time as f64,
+                value: ParamValue::Arbitrary(flat(v)),
+                hold,
+            };
+            (of, (Time::from_seconds(time as f64), key))
+        };
+        let (keys, curve): (Vec<_>, Vec<_>) =
+            [key(1, 10.0, false), key(3, 20.0, true), key(5, 90.0, false)]
+                .into_iter()
+                .unzip();
+        let context = FrameContext {
+            animation: Animation {
+                document: 1,
+                params: vec![ParamKeys {
+                    param: 0,
+                    keys,
+                    expression: None,
+                    samples: Vec::new(),
+                    curve: Some(bae_aex_host::ipc::ParamCurve {
+                        keys: curve,
+                        spatial: false,
+                        s: 1.0,
+                    }),
+                }],
+            },
+            ..FrameContext::default()
+        };
+        let kept = bae_aex_host::ipc::Kept::default();
+        let mut instance = module.instance(1, &still_frame(), [4, 2], &kept).unwrap();
+        let mut told = |time: i32| {
+            let mut when = still_frame();
+            when.at.time = time;
+            // BAE's own value: the last keyframe's, held.
+            let values = [ParamValue::Arbitrary(flat(10.0))];
+            let (all, eight) = (Rect::sized(4, 2), Depth::Eight);
+            let asked = module.bounds(
+                &mut instance,
+                &when,
+                &values,
+                all,
+                None,
+                eight,
+                &[],
+                &context,
+            );
+            asked.unwrap();
+            DATA.lock().unwrap().0
+        };
+        let near = |a: [f64; 2], b: [f64; 2]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-6);
+        for (time, want) in [
+            (0, [10.0, 10.0]),
+            (30, [10.0, 15.0]),
+            (45, [12.5, 17.5]),
+            (90, [20.0, 20.0]),
+            (150, [90.0, 90.0]),
+        ] {
+            let got = told(time);
+            assert!(near(got, want), "at frame {time}: {got:?}, not {want:?}");
+        }
+        let [made, back] = DATA.lock().unwrap().1;
+        assert_eq!(made - back, 1, "all but the default, of {made}");
+        module.forget(instance);
+    }
+
+    /// The addresses each SmartFX command was handed: in_data, out_data,
+    /// extra, its input, its callbacks, the effect_ref.
+    static HANDED_AT: std::sync::Mutex<Vec<(u32, [usize; 6])>> = std::sync::Mutex::new(Vec::new());
+
+    /// A SmartFX effect that copies its input and notes where its structs are.
+    unsafe extern "C" fn notes_addresses(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        out_data: *mut ae::PF_OutData,
+        _: ae::PF_ParamList,
+        _: *mut ae::PF_LayerDef,
+        extra: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: the host's structs of each command.
+        unsafe {
+            let (i, o) = (&*in_data, &mut *out_data);
+            match cmd as u32 {
+                c if c == ae::PF_Cmd_GLOBAL_SETUP as u32 => {
+                    o.out_flags2 = ae::PF_OutFlag2_SUPPORTS_SMART_RENDER as _;
+                }
+                c if c == ae::PF_Cmd_SMART_PRE_RENDER as u32 => {
+                    let x = &*extra.cast::<ae::PF_PreRenderExtra>();
+                    let mut result = std::mem::zeroed();
+                    let request = &(*x.input).output_request;
+                    let (t, step, scale) = (i.current_time, i.time_step, i.time_scale);
+                    let checkout = (*x.cb).checkout_layer.unwrap();
+                    checkout(i.effect_ref, 0, 0, request, t, step, scale, &mut result);
+                    (*x.output).result_rect = result.result_rect;
+                    (*x.output).max_result_rect = result.max_result_rect;
+                    let at = [
+                        in_data,
+                        out_data.cast(),
+                        extra.cast(),
+                        x.input.cast(),
+                        x.cb.cast(),
+                    ];
+                    let at = at.map(|p| p as usize);
+                    let all = [at[0], at[1], at[2], at[3], at[4], i.effect_ref as usize];
+                    HANDED_AT.lock().unwrap().push((c, all));
+                }
+                c if c == ae::PF_Cmd_SMART_RENDER as u32 => {
+                    let x = &*extra.cast::<ae::PF_SmartRenderExtra>();
+                    let (mut input, mut output) = (std::ptr::null_mut(), std::ptr::null_mut());
+                    // The callbacks know the effect by the address it was handed.
+                    assert_eq!(
+                        (*x.cb).checkout_layer_pixels.unwrap()(i.effect_ref, 0, &mut input),
+                        0
+                    );
+                    assert_eq!(
+                        (*x.cb).checkout_output.unwrap()(i.effect_ref, &mut output),
+                        0
+                    );
+                    assert!(!input.is_null() && !output.is_null());
+                    let at = [
+                        in_data,
+                        out_data.cast(),
+                        extra.cast(),
+                        x.input.cast(),
+                        x.cb.cast(),
+                    ];
+                    let at = at.map(|p| p as usize);
+                    let all = [at[0], at[1], at[2], at[3], at[4], i.effect_ref as usize];
+                    HANDED_AT.lock().unwrap().push((c, all));
+                }
+                _ => {}
+            }
+        }
+        0
+    }
+
+    /// AE 26.2.1 hands an instance's commands in_data, out_data, the extra (one
+    /// place for SMART_PRE_RENDER and SMART_RENDER), what it points to and the
+    /// effect_ref at the same addresses, frame after frame (the probe).
+    #[test]
+    fn an_instance_is_handed_the_same_structs() {
+        let module = super::dialog::tests::set_up("Notes", notes_addresses);
+        let when = still_frame();
+        let kept = bae_aex_host::ipc::Kept::default();
+        let mut instance = module.instance(1, &when, [4, 2], &kept).unwrap();
+        let context = FrameContext::default();
+        for _ in 0..2 {
+            let all = Rect::sized(4, 2);
+            module
+                .bounds(
+                    &mut instance,
+                    &when,
+                    &[],
+                    all,
+                    None,
+                    Depth::Eight,
+                    &[],
+                    &context,
+                )
+                .unwrap();
+            let mut input = [1u8; 4 * 2 * 4];
+            let mut out = [0u8; 4 * 2 * 4];
+            let world = |pixels| World {
+                width: 4,
+                height: 2,
+                depth: Depth::Eight,
+                origin: [0, 0],
+                pixels,
+            };
+            module
+                .render(
+                    &mut instance,
+                    &when,
+                    &[],
+                    &mut world(&mut input[..]),
+                    &mut [],
+                    &mut [],
+                    &[],
+                    &context,
+                    &mut world(&mut out[..]),
+                )
+                .unwrap();
+        }
+        module.forget(instance);
+        let seen = std::mem::take(&mut *HANDED_AT.lock().unwrap());
+        let pre = ae::PF_Cmd_SMART_PRE_RENDER as u32;
+        let of = |pre_render: bool| {
+            let mut v: Vec<_> = seen
+                .iter()
+                .filter(|(c, _)| (*c == pre) == pre_render)
+                .collect();
+            v.dedup_by(|a, b| a.1 == b.1);
+            v.into_iter().map(|(_, at)| *at).collect::<Vec<_>>()
+        };
+        let (pres, renders) = (of(true), of(false));
+        assert!(seen.len() >= 4, "{seen:?}");
+        assert_eq!(pres.len(), 1, "one place for every pre-render: {seen:?}");
+        assert_eq!(renders.len(), 1, "one place for every render: {seen:?}");
+        let (p, r) = (pres[0], renders[0]);
+        // in_data, out_data, extra and the effect_ref are the same for both.
+        assert_eq!([p[0], p[1], p[2], p[5]], [r[0], r[1], r[2], r[5]]);
+    }
+
+    /// Between commands what an instance was handed stands for no call: a
+    /// plug-in asking with it then (from a thread of its own) gets an error,
+    /// for PF_CHECKOUT_PARAM the one AE 26.2.1 gives (the probe).
+    #[test]
+    fn handed_between_commands_answers_with_errors() {
+        let _one = ONE_CALL.lock().unwrap_or_else(|e| e.into_inner());
+        let handed = handed_for(std::ptr::null_mut());
+        let effect: ae::PF_ProgPtr = (&raw const *handed).cast_mut().cast();
+        // SAFETY: a definition of ours; no command runs on this thread.
+        unsafe {
+            let mut def: ae::PF_ParamDef = std::mem::zeroed();
+            let damaged = ae::PF_Err_INTERNAL_STRUCT_DAMAGED as ae::PF_Err;
+            assert_eq!(checkout_param(effect, 1, 0, 1, 30, &mut def), damaged);
+            let mut out = std::ptr::null_mut();
+            assert_ne!(checkout_output(effect, &mut out), 0);
+            assert!(out.is_null());
+        }
+    }
+
+    /// What each command said of its layer: quality, time scale, both steps, total
+    /// time, resolution, pixel shape.
+    type Told = [i32; 9];
+    static OF_LAYER: std::sync::Mutex<Vec<(u32, Told)>> = std::sync::Mutex::new(Vec::new());
+
+    unsafe extern "C" fn listens(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        out_data: *mut ae::PF_OutData,
+        _: ae::PF_ParamList,
+        _: *mut ae::PF_LayerDef,
+        _: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: the host's structs of each command.
+        let (i, o) = unsafe { (&*in_data, &mut *out_data) };
+        if cmd as u32 == ae::PF_Cmd_GLOBAL_SETUP as u32 {
+            o.out_flags2 = ae::PF_OutFlag2_SUPPORTS_SMART_RENDER as _;
+        }
+        let (down, shape) = (i.downsample_y, i.pixel_aspect_ratio);
+        let told = [
+            i.quality as i32,
+            i.time_scale as i32,
+            i.time_step,
+            i.local_time_step,
+            i.total_time,
+            down.num,
+            down.den as i32,
+            shape.num,
+            shape.den as i32,
+        ];
+        assert_eq!((i.extent_hint.right, i.extent_hint.bottom), (0, 0));
+        OF_LAYER.lock().unwrap().push((cmd as u32, told));
+        0
+    }
+
+    /// Of a draft layer of wide pixels played backwards, at half resolution.
+    #[test]
+    fn an_effect_is_told_of_its_layer_as_ae_does() {
+        let module = super::dialog::tests::set_up("Listens", listens);
+        let mut when = still_frame();
+        when.at = FrameTime {
+            time: 2048,
+            step: -1024,
+            scale: 25600,
+        };
+        when.scale = 0.5;
+        (when.layer.draft, when.layer.pixel_aspect) = (true, 2.0);
+        (when.layer.stretch, when.layer.duration) = (-1.0, 4.0);
+        let kept = bae_aex_host::ipc::Kept::default();
+        let mut instance = module.instance(1, &when, [4, 2], &kept).unwrap();
+        let (all, eight) = (Rect::sized(4, 2), Depth::Eight);
+        let context = FrameContext::default();
+        module
+            .bounds(&mut instance, &when, &[], all, None, eight, &[], &context)
+            .unwrap();
+        module.forget(instance);
+        let told = std::mem::take(&mut *OF_LAYER.lock().unwrap());
+        let of = |cmd: u32| told.iter().find(|(c, _)| *c == cmd).unwrap().1;
+        let nothing = [0; 9];
+        assert_eq!(of(ae::PF_Cmd_GLOBAL_SETUP as u32), nothing);
+        assert_eq!(of(ae::PF_Cmd_PARAMS_SETUP as u32), nothing);
+        // (It is set up at full resolution, whatever it is drawn at.)
+        let layer = [0, 25600, -1024, -1024, 102_400, 1, 1, 2, 1];
+        assert_eq!(of(ae::PF_Cmd_SEQUENCE_SETUP as u32), layer);
+        let frame = [0, 25600, -1024, -1024, 102_400, 1, 2, 2, 1];
+        assert_eq!(of(ae::PF_Cmd_SMART_PRE_RENDER as u32), frame);
+        assert_eq!(of(ae::PF_Cmd_SEQUENCE_SETDOWN as u32), nothing);
+    }
+
+    /// How large the layer of [`its_own`]'s parameter is.
+    static OF_ITSELF: std::sync::Mutex<[i32; 2]> = std::sync::Mutex::new([0; 2]);
+
+    /// An effect with a layer parameter that is its own layer unless set to another.
+    unsafe extern "C" fn its_own(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        out_data: *mut ae::PF_OutData,
+        _: ae::PF_ParamList,
+        _: *mut ae::PF_LayerDef,
+        extra: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: the host's structs of each command.
+        unsafe {
+            let (i, o) = (&mut *in_data, &mut *out_data);
+            if cmd as u32 == ae::PF_Cmd_GLOBAL_SETUP as u32 {
+                o.out_flags2 = ae::PF_OutFlag2_SUPPORTS_SMART_RENDER as _;
+            }
+            if cmd as u32 == ae::PF_Cmd_PARAMS_SETUP as u32 {
+                let mut def: ae::PF_ParamDef = std::mem::zeroed();
+                def.param_type = ae::PF_Param_LAYER;
+                def.u.ld.dephault = ae::PF_LayerDefault_MYSELF as _;
+                i.inter.add_param.unwrap()(i.effect_ref, -1, &mut def);
+                o.num_params = 2;
+            }
+            if cmd as u32 == ae::PF_Cmd_SMART_PRE_RENDER as u32 {
+                let extra = &mut *extra.cast::<ae::PF_PreRenderExtra>();
+                let nothing: ae::PF_RenderRequest = std::mem::zeroed();
+                let mut result: ae::PF_CheckoutResult = std::mem::zeroed();
+                let checkout = (*extra.cb).checkout_layer.unwrap();
+                let (at, step, scale) = (i.current_time, i.time_step, i.time_scale);
+                let e = checkout(i.effect_ref, 1, 1, &nothing, at, step, scale, &mut result);
+                let all = result.max_result_rect;
+                *OF_ITSELF.lock().unwrap() = [all.right - all.left, all.bottom - all.top];
+                return e;
+            }
+            0
+        }
+    }
+
+    /// Deep Glow 2 asks how large its Iris Layer is, which it has not been set: AE gives
+    /// it the effect's own.
+    #[test]
+    fn a_layer_parameter_is_the_effects_own_layer_until_it_is_set() {
+        let module = super::dialog::tests::set_up("ItsOwn", its_own);
+        let kept = bae_aex_host::ipc::Kept::default();
+        let when = still_frame();
+        let mut instance = module.instance(1, &when, [4, 2], &kept).unwrap();
+        let context = FrameContext::default();
+        let (all, eight) = (Rect::sized(4, 2), Depth::Eight);
+        for (value, size) in [
+            (ParamValue::None, [4, 2]),
+            (ParamValue::Layer(when.layer.id), [4, 2]),
+            // Set to none.
+            (ParamValue::Layer(0), [0, 0]),
+        ] {
+            module
+                .bounds(
+                    &mut instance,
+                    &when,
+                    &[value],
+                    all,
+                    None,
+                    eight,
+                    &[],
+                    &context,
+                )
+                .unwrap();
+            assert_eq!(*OF_ITSELF.lock().unwrap(), size);
+        }
+        module.forget(instance);
     }
 
     /// An 8-bit SmartFX effect that works like a simulation: parameter 1's
@@ -6079,6 +8158,362 @@ pub(crate) mod tests {
             }
         }
         0
+    }
+
+    /// A SmartFX echo that asks for its layer one step before only when it renders: 10
+    /// times its red then, and its red now.
+    unsafe extern "C" fn late_echo(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        out_data: *mut ae::PF_OutData,
+        _: ae::PF_ParamList,
+        _: *mut ae::PF_LayerDef,
+        extra: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: the host's structs of each command.
+        unsafe {
+            let (i, o) = (&mut *in_data, &mut *out_data);
+            let (now, step, scale) = (i.current_time, i.time_step, i.time_scale);
+            match cmd as u32 {
+                c if c == ae::PF_Cmd_GLOBAL_SETUP as u32 => {
+                    o.out_flags2 = ae::PF_OutFlag2_SUPPORTS_SMART_RENDER as _;
+                }
+                c if c == ae::PF_Cmd_SMART_PRE_RENDER as u32 => {
+                    let x = &mut *extra.cast::<ae::PF_PreRenderExtra>();
+                    let request = (*x.input).output_request;
+                    let mut result: ae::PF_CheckoutResult = std::mem::zeroed();
+                    let checkout = (*x.cb).checkout_layer.unwrap();
+                    checkout(i.effect_ref, 0, 0, &request, now, step, scale, &mut result);
+                    (*x.output).result_rect = result.result_rect;
+                    (*x.output).max_result_rect = result.max_result_rect;
+                }
+                c if c == ae::PF_Cmd_SMART_RENDER as u32 => {
+                    let cb = &*(*extra.cast::<ae::PF_SmartRenderExtra>()).cb;
+                    let (mut input, mut output) = (std::ptr::null_mut(), std::ptr::null_mut());
+                    cb.checkout_layer_pixels.unwrap()(i.effect_ref, 0, &mut input);
+                    cb.checkout_output.unwrap()(i.effect_ref, &mut output);
+                    let mut def: ae::PF_ParamDef = std::mem::zeroed();
+                    let checkout = i.inter.checkout_param.unwrap();
+                    let e = checkout(i.effect_ref, 0, now - step, step, scale, &mut def);
+                    if e != 0 {
+                        return e;
+                    }
+                    let red = |w: &ae::PF_LayerDef| (*w.data).red;
+                    (*(*output).data).red = 10 * red(&def.u.ld) + red(&*input);
+                }
+                _ => {}
+            }
+        }
+        0
+    }
+
+    /// BorisFX's plug-ins ask so: the first frame is drawn again with the layer at that
+    /// time, and later ones have it from the start.
+    #[test]
+    fn a_layer_at_another_time_asked_for_when_rendering() {
+        let module = super::dialog::tests::set_up("Late", late_echo);
+        let (at, depth) = (still_frame().at, Depth::Eight);
+        let when = |time| When {
+            at: FrameTime { time, ..at },
+            ..still_frame()
+        };
+        let mut instance = module
+            .instance(1, &when(9), [4, 2], &Default::default())
+            .unwrap();
+        let context = FrameContext::default();
+        let bounds = |instance: &mut Instance, time| {
+            let (input, when) = (Rect::sized(4, 2), when(time));
+            let pre = module.bounds(instance, &when, &[], input, None, depth, &[], &context);
+            pre.unwrap().times
+        };
+        let before = |time| LayerTime {
+            time: time - 1,
+            scale: at.scale,
+        };
+        let render = |instance: &mut Instance, time, sent: bool| {
+            let layer = |red: u8| [255, red, 0, 0].repeat(8);
+            let (mut now, mut then, mut out) = (layer(1), layer(2), layer(0));
+            fn world(pixels: &mut [u8]) -> World<'_> {
+                World {
+                    width: 4,
+                    height: 2,
+                    depth: Depth::Eight,
+                    origin: [0, 0],
+                    pixels,
+                }
+            }
+            let mut others = match sent {
+                true => vec![(0, before(time), world(&mut then))],
+                false => Vec::new(),
+            };
+            let drawn = module.render(
+                instance,
+                &when(time),
+                &[],
+                &mut world(&mut now),
+                &mut others,
+                &mut [],
+                &[],
+                &context,
+                &mut world(&mut out),
+            );
+            drawn.map(|()| out[1])
+        };
+        assert_eq!(bounds(&mut instance, 9), []);
+        let first = render(&mut instance, 9, false);
+        assert!(matches!(first, Err(Error::NeedsTimes)), "{first:?}");
+        assert_eq!(bounds(&mut instance, 9), [(0, before(9))]);
+        assert_eq!(render(&mut instance, 9, true).unwrap(), 21);
+        assert_eq!(bounds(&mut instance, 10), [(0, before(10))]);
+        assert_eq!(render(&mut instance, 10, true).unwrap(), 21);
+        // Never sent: not drawn again for ever, but with the frame's own.
+        let again = (0..9).filter(|_| render(&mut instance, 11, false).is_err());
+        assert_eq!(again.count(), 4);
+        assert_eq!(render(&mut instance, 11, false).unwrap(), 11);
+        module.forget(instance);
+    }
+
+    /// An 8-bit echo without SmartFX: of the red of its layer now, of its layer one
+    /// step before and of its layer parameter's then, two bits each (3: no pixels, or
+    /// not as many as now).
+    /// With its slider at 0 it reads only its layer now.
+    unsafe extern "C" fn echoes(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        out_data: *mut ae::PF_OutData,
+        params: ae::PF_ParamList,
+        output: *mut ae::PF_LayerDef,
+        _: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: the host's structs of each command.
+        unsafe {
+            let (i, o) = (&mut *in_data, &mut *out_data);
+            match cmd as u32 {
+                c if c == ae::PF_Cmd_GLOBAL_SETUP as u32 => {
+                    o.out_flags = ae::PF_OutFlag_WIDE_TIME_INPUT as _;
+                }
+                c if c == ae::PF_Cmd_PARAMS_SETUP as u32 => {
+                    for kind in [ae::PF_Param_LAYER, ae::PF_Param_SLIDER] {
+                        let mut def: ae::PF_ParamDef = std::mem::zeroed();
+                        def.param_type = kind;
+                        i.inter.add_param.unwrap()(i.effect_ref, -1, &mut def);
+                    }
+                    o.num_params = 3;
+                }
+                c if c == ae::PF_Cmd_RENDER as u32 => {
+                    let red = |w: &ae::PF_LayerDef| match (w.data.is_null(), w.width) {
+                        (false, 4) => (*w.data).red,
+                        _ => 3,
+                    };
+                    let mut sum = red(&(**params).u.ld);
+                    for index in 0..2 {
+                        if (**params.add(2)).u.sd.value == 0 {
+                            continue;
+                        }
+                        let mut def: ae::PF_ParamDef = std::mem::zeroed();
+                        let time = i.current_time - i.time_step;
+                        let checkout = i.inter.checkout_param.unwrap();
+                        let (step, scale) = (i.time_step, i.time_scale);
+                        let e = checkout(i.effect_ref, index, time, step, scale, &mut def);
+                        if e != 0 {
+                            return e;
+                        }
+                        sum += red(&def.u.ld) << (2 * (index + 1));
+                        i.inter.checkin_param.unwrap()(i.effect_ref, &mut def);
+                    }
+                    (*(*output).data).red = sum;
+                }
+                _ => {}
+            }
+        }
+        0
+    }
+
+    /// A plug-in without SmartFX gets its layers at other times (PF_CHECKOUT_PARAM), as
+    /// in AE: the first frame is drawn again with them, the next ones have them.
+    #[test]
+    fn layers_at_other_times_without_smartfx() {
+        let module = super::dialog::tests::set_up("Echoes", echoes);
+        let frame = |time| When {
+            at: FrameTime {
+                time,
+                step: 1,
+                scale: 30,
+            },
+            ..still_frame()
+        };
+        let when = frame(9);
+        let mut instance = module
+            .instance(1, &when, [4, 2], &Default::default())
+            .unwrap();
+        let before = |time| LayerTime {
+            time: time - 1,
+            scale: 30,
+        };
+        let context = FrameContext::default();
+        let bounds = |instance: &mut Instance, slider: i32, time: i32| {
+            let values = [ParamValue::Layer(9), ParamValue::Int(slider)];
+            let (input, when) = (Rect::sized(4, 2), frame(time));
+            let depth = Depth::Eight;
+            let pre = module
+                .bounds(instance, &when, &values, input, None, depth, &[], &context)
+                .unwrap();
+            assert_eq!(pre.bounds, input);
+            pre.times
+        };
+        let both = |time| vec![(0, before(time)), (1, before(time))];
+        assert_eq!(bounds(&mut instance, 1, 9), []);
+
+        let layer = |red: u8| [255, red, 0, 0].repeat(8);
+        let (mut now, mut own, mut other) = (layer(1), layer(2), layer(1));
+        let mut none = [];
+        let mut out = layer(0);
+        fn world(size: u32, pixels: &mut [u8]) -> World<'_> {
+            World {
+                width: 4 * size,
+                height: 2 * size,
+                depth: Depth::Eight,
+                origin: [0, 0],
+                pixels,
+            }
+        }
+        let mut render = |instance: &mut Instance, slider: i32, starts_later: bool, sent: usize| {
+            let then = match starts_later {
+                true => world(0, &mut none),
+                false => world(1, &mut own),
+            };
+            let mut others = vec![(0, before(9), then), (1, before(9), world(1, &mut other))];
+            others.truncate(sent);
+            let drawn = module.render(
+                instance,
+                &when,
+                &[ParamValue::Layer(9), ParamValue::Int(slider)],
+                &mut world(1, &mut now),
+                &mut others,
+                &mut [],
+                &[],
+                &context,
+                &mut world(1, &mut out),
+            );
+            drawn.map(|()| out[1])
+        };
+        let first = render(&mut instance, 1, false, 0);
+        assert!(matches!(first, Err(Error::NeedsTimes)), "{first:?}");
+        assert_eq!(bounds(&mut instance, 1, 9), both(9));
+        let all = 1 + (2 << 2) + (1 << 4);
+        assert_eq!(render(&mut instance, 1, false, 2).unwrap(), all);
+        let empty = render(&mut instance, 1, true, 2).unwrap();
+        assert_eq!(empty, 1 + (1 << 4), "empty before it starts");
+        assert_eq!(bounds(&mut instance, 1, 10), both(10));
+        // With the slider at 0 it reads none: nor are they made for the next frame.
+        assert_eq!(render(&mut instance, 0, false, 2).unwrap(), 1);
+        assert_eq!(bounds(&mut instance, 0, 11), []);
+        module.forget(instance);
+    }
+
+    /// Its first pixel's red says how many points the mask has that its path parameter is
+    /// set to; 99: none is chosen. Its alpha is the mask, drawn by the host.
+    unsafe extern "C" fn along(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        out_data: *mut ae::PF_OutData,
+        _: ae::PF_ParamList,
+        output: *mut ae::PF_LayerDef,
+        _: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: the host's structs of each command and its suites.
+        unsafe {
+            let (i, o) = (&mut *in_data, &mut *out_data);
+            let mut def: ae::PF_ParamDef = std::mem::zeroed();
+            if cmd == ae::PF_Cmd_PARAMS_SETUP as ae::PF_Cmd {
+                def.param_type = ae::PF_Param_PATH;
+                i.inter.add_param.unwrap()(i.effect_ref, -1, &mut def);
+                o.num_params = 2;
+            } else if cmd == ae::PF_Cmd_RENDER as ae::PF_Cmd {
+                let (now, step, scale) = (i.current_time, i.time_step, i.time_scale);
+                let me = i.effect_ref;
+                i.inter.checkout_param.unwrap()(me, 1, now, step, scale, &mut def);
+                let id = def.u.path_d.path_id;
+                let mut points = 99;
+                if id != 0 {
+                    let query: &ae::PF_PathQuerySuite1 = taken(i, ae::kPFPathQuerySuite, 1);
+                    let data: &ae::PF_PathDataSuite1 = taken(i, ae::kPFPathDataSuite, 1);
+                    let mut path = std::ptr::null_mut();
+                    let out = query.PF_CheckoutPath.unwrap();
+                    assert_eq!(out(me, id, now, step, scale, &mut path), 0);
+                    data.PF_PathNumSegments.unwrap()(me, path, &mut points);
+                    let mask: &ae::PF_MaskSuite1 = taken(i, ae::kPF_MaskSuite, 1);
+                    let draw = mask.PF_MaskWorldWithPath.unwrap();
+                    (*output).data.write_bytes(255, 4);
+                    let (best, none) = (ae::PF_Quality_HI as _, std::ptr::null_mut());
+                    let err = draw(me, &mut path, 0.0, 0.0, 0, 0.5, best, output, none);
+                    assert_eq!(err, 0);
+                    query.PF_CheckinPath.unwrap()(me, id, 0, path);
+                }
+                (*(*output).data).red = points as u8;
+            }
+        }
+        0
+    }
+
+    /// The user chooses a mask in a path parameter (Sapphire's effects have one): the
+    /// plug-in gets the id it asks the PF Path suites for it by.
+    #[test]
+    fn a_chosen_mask_reaches_the_plugin() {
+        let module = super::dialog::tests::set_up("Along", along);
+        let when = still_frame();
+        let mask = |id: u32, points: usize| MaskPath {
+            id,
+            name: format!("Mask {id}"),
+            closed: true,
+            inverted: false,
+            mode: 1,
+            vertices: [[0, 0], [2, 0], [2, 9], [0, 9], [0, 1]][..points]
+                .iter()
+                .map(|[x, y]| [f64::from(*x), f64::from(*y), 0.0, 0.0, 0.0, 0.0])
+                .collect(),
+            opacity: 100.0,
+            feather: [0.0; 2],
+            expansion: 0.0,
+            linear_falloff: false,
+            feathers: Vec::new(),
+        };
+        let context = FrameContext {
+            masks: vec![mask(70, 3), mask(31, 5)],
+            ..FrameContext::default()
+        };
+        let mut instance = module
+            .instance(1, &when, [4, 2], &Default::default())
+            .unwrap();
+        for (chosen, points) in [(0, 99), (70, 3), (31, 5)] {
+            let (mut pixels, mut out) = ([255u8; 128], [0u8; 128]);
+            let world = |pixels| World {
+                width: 4,
+                height: 2,
+                depth: Depth::Eight,
+                origin: [0, 0],
+                pixels,
+            };
+            module
+                .render(
+                    &mut instance,
+                    &when,
+                    &[ParamValue::Mask(chosen)],
+                    &mut world(&mut pixels[..]),
+                    &mut [],
+                    &mut [],
+                    &[],
+                    &context,
+                    &mut world(&mut out[..]),
+                )
+                .unwrap();
+            assert_eq!(out[1], points, "mask {chosen}");
+            if chosen == 31 {
+                let alpha = [0, 4, 12].map(|at| out[at]);
+                assert_eq!(alpha, [128, 128, 0], "half as opaque inside it");
+            }
+        }
+        module.forget(instance);
     }
 
     /// The `T` a plug-in gets for suite `name` at `version`.
@@ -6268,6 +8703,8 @@ pub(crate) mod tests {
             tree: None,
             text_outlines: Vec::new(),
             nested: None,
+            definitions: Vec::new(),
+            keys: None,
         });
         let context = |document| FrameContext {
             animation: Animation {
@@ -6353,6 +8790,235 @@ pub(crate) mod tests {
             assert_eq!(bytes.cast(), world.data);
             free_world(&mut world);
         }
+    }
+
+    /// A world's memory goes on after its last row, as AE's does: what a
+    /// plug-in writes a little past it is nobody else's.
+    #[test]
+    fn worlds_have_room_after_them() {
+        for (w, h, format) in [(64, 64, ARGB32), (3, 2, ARGB64), (0, 5, ARGB128)] {
+            // SAFETY: all-zero is a valid PF_EffectWorld.
+            let mut world: ae::PF_EffectWorld = unsafe { std::mem::zeroed() };
+            make_world(w, h, format, &mut world);
+            // SAFETY: `make_world` hangs the pixels off `reserved0`.
+            let pixels = unsafe { &*world.reserved0.cast::<Pixels>() };
+            let used = world.rowbytes as usize * world.height as usize;
+            assert!(pixels.layout.size() >= used + WORLD_SLACK);
+            // SAFETY: inside the memory just measured.
+            unsafe {
+                let end = world.data.cast::<u8>().add(used);
+                std::ptr::write_bytes(end, 0xAB, WORLD_SLACK);
+                free_world(&mut world);
+            }
+        }
+    }
+
+    /// Without SmartFX: a picture 1 wider on the left and 2 on the right, 1 higher at
+    /// the bottom, all of it 9 but for the input's pixels, where the host says they are.
+    unsafe extern "C" fn larger(
+        cmd: ae::PF_Cmd,
+        i: *mut ae::PF_InData,
+        o: *mut ae::PF_OutData,
+        params: ae::PF_ParamList,
+        output: *mut ae::PF_LayerDef,
+        _: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: the structs of the runner's calls, 8 bits a channel.
+        unsafe {
+            if cmd == ae::PF_Cmd_GLOBAL_SETUP as ae::PF_Cmd {
+                (*o).out_flags = ae::PF_OutFlag_I_EXPAND_BUFFER as _;
+            } else if cmd == ae::PF_Cmd_FRAME_SETUP as ae::PF_Cmd {
+                // As large as its input it is without a word, and there are no pixels yet.
+                let from = (**params).u.ld;
+                assert!(from.data.is_null() && (*output).data.is_null());
+                assert_eq!([(*o).width, (*o).height], [from.width, from.height]);
+                ((*o).width, (*o).height) = (from.width + 3, from.height + 1);
+                (*o).origin.h = 1;
+            } else if cmd == ae::PF_Cmd_RENDER as ae::PF_Cmd {
+                let (from, to) = ((**params).u.ld, *output);
+                assert_eq!([from.origin_x, to.origin_x], [0, 0]);
+                let bytes = (to.rowbytes * to.height) as usize;
+                std::ptr::write_bytes(to.data.cast::<u8>(), 9, bytes);
+                for y in 0..from.height {
+                    let row = |w: &ae::PF_LayerDef, x: i32, y: i32| {
+                        w.data.cast::<u8>().add((y * w.rowbytes + 4 * x) as usize)
+                    };
+                    let (ox, oy) = ((*i).output_origin_x, (*i).output_origin_y);
+                    let at = row(&to, ox, y + oy);
+                    std::ptr::copy_nonoverlapping(row(&from, 0, y), at, 4 * from.width as usize);
+                }
+            }
+        }
+        0
+    }
+
+    #[test]
+    fn a_picture_larger_than_its_input_without_smartfx() {
+        let dir = std::env::temp_dir().join(format!("bae-aex-larger-{}", std::process::id()));
+        let path = dir.join("Larger.plugin");
+        bae_aex_host::testing::effect_bundle(&path, "Larger", "Larger", 1);
+        let descriptor = read_plugin(&path).unwrap().effects[0].clone();
+        std::fs::remove_dir_all(dir).unwrap();
+        #[cfg(unix)]
+        let this = libloading::os::unix::Library::this();
+        #[cfg(windows)]
+        let this = libloading::os::windows::Library::this().unwrap();
+        let module = Module::set_up(larger, descriptor, this.into()).unwrap();
+        let when = still_frame();
+        let mut instance = module
+            .instance(1, &when, [4, 2], &Default::default())
+            .unwrap();
+        let context = FrameContext::default();
+        let pre = module.bounds(
+            &mut instance,
+            &when,
+            &[],
+            Rect::sized(4, 2),
+            None,
+            Depth::Eight,
+            &[],
+            &context,
+        );
+        let all = Rect {
+            left: -1,
+            top: 0,
+            right: 6,
+            bottom: 3,
+        };
+        assert_eq!(pre.unwrap().bounds, all);
+        let mut render = |r: Rect| {
+            let mut input = [1u8; 4 * 2 * 4];
+            let mut out = vec![5u8; (4 * r.width() * r.height()) as usize];
+            let world = |pixels, origin: [i32; 2], width, height| World {
+                width,
+                height,
+                depth: Depth::Eight,
+                origin,
+                pixels,
+            };
+            let drawn = module.render(
+                &mut instance,
+                &when,
+                &[],
+                &mut world(&mut input[..], [0, 0], 4, 2),
+                &mut [],
+                &mut [],
+                &[],
+                &context,
+                &mut world(&mut out[..], [r.left, r.top], r.width(), r.height()),
+            );
+            drawn.unwrap();
+            out.chunks(4).map(|p| p[1]).collect::<Vec<_>>()
+        };
+        let whole = [9, 1, 1, 1, 1, 9, 9].repeat(2);
+        assert_eq!(render(all), [whole, vec![9; 7]].concat());
+        // A part of it, and what is beyond it.
+        let part = Rect {
+            left: 3,
+            top: 1,
+            right: 8,
+            bottom: 3,
+        };
+        assert_eq!(render(part), [1, 9, 9, 0, 0, 9, 9, 9, 0, 0]);
+        // Masks leave a part of the layer; the plug-in gets all of it.
+        let mut left = [1u8; 2 * 4];
+        let mut out = [5u8; 7 * 3 * 4];
+        let world = |pixels, origin: [i32; 2], width, height| World {
+            width,
+            height,
+            depth: Depth::Eight,
+            origin,
+            pixels,
+        };
+        let drawn = module.render(
+            &mut instance,
+            &when,
+            &[],
+            &mut world(&mut left[..], [1, 1], 2, 1),
+            &mut [],
+            &mut [],
+            &[],
+            &context,
+            &mut world(&mut out[..], [all.left, all.top], 7, 3),
+        );
+        drawn.unwrap();
+        let red: Vec<_> = out.chunks(4).map(|p| p[1]).collect();
+        let rows = [[9, 0, 0, 0, 0, 9, 9], [9, 0, 1, 1, 0, 9, 9], [9; 7]];
+        assert_eq!(red, rows.concat());
+        module.forget(instance);
+    }
+
+    /// Without SmartFX: a picture without its input's first column, drawn where the
+    /// host says there is something to draw, as the input's pixels are counted.
+    unsafe extern "C" fn inner(
+        cmd: ae::PF_Cmd,
+        i: *mut ae::PF_InData,
+        o: *mut ae::PF_OutData,
+        params: ae::PF_ParamList,
+        output: *mut ae::PF_LayerDef,
+        _: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: the structs of the runner's calls, 8 bits a channel.
+        unsafe {
+            if cmd == ae::PF_Cmd_GLOBAL_SETUP as ae::PF_Cmd {
+                (*o).out_flags = ae::PF_OutFlag_I_EXPAND_BUFFER as _;
+            } else if cmd == ae::PF_Cmd_FRAME_SETUP as ae::PF_Cmd {
+                (*o).width = (**params).u.ld.width - 1;
+                (*o).origin.h = -1;
+            } else if cmd == ae::PF_Cmd_RENDER as ae::PF_Cmd {
+                let (area, to) = ((*i).extent_hint, *output);
+                let all = to.extent_hint;
+                assert_eq!([all.left, all.top, all.right, all.bottom], [1, 0, 4, 2]);
+                for y in area.top..area.bottom {
+                    for x in area.left..area.right {
+                        let at = y * to.rowbytes + 4 * (x + (*i).output_origin_x);
+                        to.data.cast::<u8>().add(at as usize + 1).write(7);
+                    }
+                }
+            }
+        }
+        0
+    }
+
+    #[test]
+    fn what_there_is_to_draw_is_told_in_the_inputs_pixels() {
+        let dir = std::env::temp_dir().join(format!("bae-aex-inner-{}", std::process::id()));
+        let path = dir.join("Inner.plugin");
+        bae_aex_host::testing::effect_bundle(&path, "Inner", "Inner", 1);
+        let descriptor = read_plugin(&path).unwrap().effects[0].clone();
+        std::fs::remove_dir_all(dir).unwrap();
+        #[cfg(unix)]
+        let this = libloading::os::unix::Library::this();
+        #[cfg(windows)]
+        let this = libloading::os::windows::Library::this().unwrap();
+        let module = Module::set_up(inner, descriptor, this.into()).unwrap();
+        let when = still_frame();
+        let mut instance = module
+            .instance(1, &when, [4, 2], &Default::default())
+            .unwrap();
+        let (mut input, mut out) = ([1u8; 4 * 2 * 4], [0u8; 3 * 2 * 4]);
+        let world = |pixels, origin: [i32; 2], width| World {
+            width,
+            height: 2,
+            depth: Depth::Eight,
+            origin,
+            pixels,
+        };
+        let drawn = module.render(
+            &mut instance,
+            &when,
+            &[],
+            &mut world(&mut input[..], [0, 0], 4),
+            &mut [],
+            &mut [],
+            &[],
+            &FrameContext::default(),
+            &mut world(&mut out[..], [1, 0], 3),
+        );
+        drawn.unwrap();
+        // The last column too.
+        assert_eq!(out.chunks(4).map(|p| p[1]).collect::<Vec<_>>(), [7; 6]);
+        module.forget(instance);
     }
 
     /// A simulation reads the layer of a layer parameter at every step up to
@@ -6470,6 +9136,8 @@ pub(crate) mod tests {
             &[],
             false,
             |call| {
+                // SAFETY: all-zero is a valid PF_ParamDef: a layer.
+                call.frame.as_mut().unwrap().defs = vec![unsafe { std::mem::zeroed() }; 5];
                 let frame = call.frame.as_mut().unwrap();
                 frame.others.push((0, at(-1), empty.layer()));
                 frame.layer_ids.push((3, 9));
@@ -6514,6 +9182,247 @@ pub(crate) mod tests {
         );
     }
 
+    /// AE 26.2.1 refuses to check out what is not a layer.
+    #[test]
+    fn only_layers_are_checked_out() {
+        let mut pixels = [0u8; 4 * 2 * 4];
+        let mut input = World {
+            width: 4,
+            height: 2,
+            depth: Depth::Eight,
+            origin: [0, 0],
+            pixels: &mut pixels[..],
+        };
+        // SAFETY: all-zero is a valid PF_ParamDef: a layer.
+        let mut defs: [ae::PF_ParamDef; 3] = unsafe { std::mem::zeroed() };
+        defs[2].param_type = ae::PF_Param_FLOAT_SLIDER;
+        Call::running_frame(still_frame(), &mut input, &mut [], &[], false, |call| {
+            call.frame.as_mut().unwrap().defs = defs.to_vec();
+            let effect: ae::PF_ProgPtr = (&raw mut *call).cast();
+            let checkout = |index| {
+                // SAFETY: all-zero is a valid request and result; a running frame.
+                unsafe {
+                    let request: ae::PF_RenderRequest = std::mem::zeroed();
+                    let mut result: ae::PF_CheckoutResult = std::mem::zeroed();
+                    result.ref_width = 77;
+                    let err = checkout_layer(effect, index, 5, &request, 0, 1, 30, &mut result);
+                    (err, result.ref_width, result.par.num)
+                }
+            };
+            let refused = ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+            assert_eq!(checkout(0), (0, 4, 1));
+            // A layer parameter without a layer: there, and nothing.
+            assert_eq!(checkout(1), (0, 0, 0));
+            assert_eq!(checkout(2), (refused, 77, 0));
+            assert_eq!(checkout(9), (refused, 77, 0));
+        });
+    }
+
+    /// A picture AE has no buffers for is an error, not that much memory.
+    #[test]
+    fn a_picture_past_the_largest_is_refused() {
+        static VAST: std::sync::Mutex<[i32; 3]> = std::sync::Mutex::new([0; 3]);
+        unsafe extern "C" fn vast(
+            cmd: ae::PF_Cmd,
+            _: *mut ae::PF_InData,
+            o: *mut ae::PF_OutData,
+            _: ae::PF_ParamList,
+            _: *mut ae::PF_LayerDef,
+            _: *mut c_void,
+        ) -> ae::PF_Err {
+            // SAFETY: the runner's own struct.
+            let o = unsafe { &mut *o };
+            if cmd == ae::PF_Cmd_GLOBAL_SETUP as ae::PF_Cmd {
+                o.out_flags = ae::PF_OutFlag_I_EXPAND_BUFFER as _;
+            } else if cmd == ae::PF_Cmd_FRAME_SETUP as ae::PF_Cmd {
+                [o.width, o.height, o.origin.h] = *VAST.lock().unwrap();
+            }
+            0
+        }
+        let dir = std::env::temp_dir().join(format!("bae-aex-vast-{}", std::process::id()));
+        let path = dir.join("Vast.plugin");
+        bae_aex_host::testing::effect_bundle(&path, "Vast", "Vast", 1);
+        let descriptor = read_plugin(&path).unwrap().effects[0].clone();
+        std::fs::remove_dir_all(dir).unwrap();
+        #[cfg(unix)]
+        let this = libloading::os::unix::Library::this();
+        #[cfg(windows)]
+        let this = libloading::os::windows::Library::this().unwrap();
+        let module = Module::set_up(vast, descriptor, this.into()).unwrap();
+        let size = |said: [i32; 3]| {
+            *VAST.lock().unwrap() = said;
+            let when = still_frame();
+            let mut instance = module
+                .instance(1, &when, [4, 2], &Default::default())
+                .unwrap();
+            let (all, depth) = (Rect::sized(4, 2), Depth::Eight);
+            let context = FrameContext::default();
+            let pre = module.bounds(&mut instance, &when, &[], all, None, depth, &[], &context);
+            module.forget(instance);
+            pre.map(|p| p.bounds.width())
+        };
+        assert_eq!(size([30_000, 2, 0]).unwrap(), 30_000);
+        for said in [
+            [30_001, 2, 0],
+            [4, i32::MAX, 0],
+            [30_000, 2, i32::MIN],
+            [30_000, 2, -i32::MAX],
+        ] {
+            let why = size(said).unwrap_err().to_string();
+            assert!(why.contains("it asked for a picture"), "{why}");
+        }
+    }
+
+    /// Masks leave a part of the layer: the layer is as large as before.
+    #[test]
+    fn a_masked_layer_is_as_large_as_its_layer() {
+        let mut pixels = [7u8; 2 * 4];
+        let mut input = World {
+            width: 2,
+            height: 1,
+            depth: Depth::Eight,
+            origin: [1, 1],
+            pixels: &mut pixels[..],
+        };
+        // (The layer of `still_frame` is 4 x 2.)
+        Call::running_frame(still_frame(), &mut input, &mut [], &[], false, |call| {
+            // SAFETY: all-zero is a valid PF_ParamDef: a layer.
+            call.frame.as_mut().unwrap().defs = vec![unsafe { std::mem::zeroed() }];
+            let effect: ae::PF_ProgPtr = (&raw mut *call).cast();
+            // SAFETY: all-zero structs are valid; a running frame's call; the world's rows.
+            unsafe {
+                let mut result: ae::PF_CheckoutResult = std::mem::zeroed();
+                let whole = ae::PF_RenderRequest {
+                    rect: lrect(9, 9),
+                    ..std::mem::zeroed()
+                };
+                assert_eq!(
+                    checkout_layer(effect, 0, 1, &whole, 0, 1, 30, &mut result),
+                    0
+                );
+                let r = result.result_rect;
+                assert_eq!([r.left, r.top, r.right, r.bottom], [1, 1, 3, 2]);
+                assert_eq!([result.ref_width, result.ref_height], [4, 2]);
+                assert_eq!(result.solid, 0);
+                // At half resolution the layer is as large as ever.
+                let frame = call.frame.as_mut().unwrap();
+                (frame.when.scale, frame.when.layer.solid) = (0.5, true);
+                let effect: ae::PF_ProgPtr = (&raw mut *call).cast();
+                let err = checkout_layer(effect, 0, 2, &whole, 0, 1, 30, &mut result);
+                let size = [result.ref_width, result.ref_height];
+                assert_eq!((err, size, result.solid), (0, [4, 2], 1));
+                call.frame.as_mut().unwrap().when.scale = 1.0;
+                let effect: ae::PF_ProgPtr = (&raw mut *call).cast();
+                let mut def: ae::PF_ParamDef = std::mem::zeroed();
+                assert_eq!(checkout_param(effect, 0, 0, 1, 30, &mut def), 0);
+                let world = def.u.ld;
+                assert_eq!([world.width, world.height, world.origin_x], [4, 2, 0]);
+                let red = |x: i32, y: i32| {
+                    *world
+                        .data
+                        .cast::<u8>()
+                        .add((y * world.rowbytes + 4 * x + 1) as usize)
+                };
+                let rows = [0, 1].map(|y| [0, 1, 2, 3].map(|x| red(x, y)));
+                assert_eq!(rows, [[0; 4], [0, 7, 7, 0]]);
+            }
+        });
+    }
+
+    /// Parameters an effect does not have, as AE 26.2.1 checks them out (the
+    /// probe, every command and depth): no error, an empty definition, and
+    /// one without data right after the effect's own. What the plug-in had
+    /// there is gone (Red Giant Universe kept and freed it).
+    #[test]
+    fn parameters_there_are_not() {
+        let mut pixels = [0u8; 32];
+        let mut input = World {
+            width: 4,
+            height: 2,
+            depth: Depth::Eight,
+            origin: [0, 0],
+            pixels: &mut pixels,
+        };
+        Call::running_frame(still_frame(), &mut input, &mut [], &[], false, |call| {
+            let count = call.frame.as_ref().unwrap().defs.len() as ae::PF_ParamIndex;
+            let effect: ae::PF_ProgPtr = (&raw mut *call).cast();
+            for (index, kind) in [
+                (count, ae::PF_Param_NO_DATA),
+                (count + 1, 0),
+                (1000, 0),
+                (-1, 0),
+            ] {
+                // SAFETY: a definition of ours, painted; a running frame's call.
+                unsafe {
+                    let mut def: ae::PF_ParamDef = std::mem::zeroed();
+                    std::ptr::write_bytes(&raw mut def, 0xCD, 1);
+                    assert_eq!(checkout_param(effect, index, 0, 1, 30, &mut def), 0);
+                    assert_eq!(def.param_type, kind as ae::PF_ParamType, "{index}");
+                    def.param_type = 0;
+                    let bytes = std::slice::from_raw_parts(
+                        (&raw const def).cast::<u8>(),
+                        size_of::<ae::PF_ParamDef>(),
+                    );
+                    assert!(bytes.iter().all(|b| *b == 0), "{index}");
+                    assert_eq!(checkin_param(effect, &mut def), 0);
+                }
+            }
+        });
+    }
+
+    /// What AE 26.2.1 makes of definitions before it hands them out.
+    #[test]
+    fn definitions_are_given_as_ae_does() {
+        let of = |kind: i64, flags: i64| {
+            // SAFETY: all-zero is a valid PF_ParamDef.
+            let mut def: ae::PF_ParamDef = unsafe { std::mem::zeroed() };
+            (def.uu.id, def.param_type, def.flags) = (5, kind as _, flags as _);
+            def.name_do_not_use_directly[0] = b'N' as _;
+            let given = as_given(&def);
+            let out = as_checked_out(&given);
+            // SAFETY: a number either way.
+            let id = unsafe { given.uu.id };
+            let name = |d: &ae::PF_ParamDef| d.name_do_not_use_directly[0] != 0;
+            assert!(name(&given));
+            (
+                [id, given.flags, given.ui_flags],
+                (out.param_type as i64, out.flags, name(&out)),
+            )
+        };
+        let supervise = ae::PF_ParamFlag_SUPERVISE as i64;
+        let cases = [
+            (
+                ae::PF_Param_FLOAT_SLIDER as i64,
+                0,
+                [0, 0, 0],
+                (10, 0, true),
+            ),
+            (
+                ae::PF_Param_CHECKBOX as i64,
+                0,
+                [0, 0x800, 0],
+                (4, 0x800, true),
+            ),
+            (ae::PF_Param_LAYER as i64, 0, [0, 0xa, 0], (0, 0, false)),
+            (
+                ae::PF_Param_GROUP_END as i64,
+                0,
+                [0, 0xa, 8],
+                (14, 0, false),
+            ),
+            (ae::PF_Param_PATH as i64, 0, [0, 0xa, 0], (12, 0xa, true)),
+            (
+                ae::PF_Param_BUTTON as i64,
+                supervise,
+                [0, 0x84a, 0],
+                (0, 0, false),
+            ),
+        ];
+        for (kind, flags, given, out) in cases {
+            assert_eq!(of(kind, flags), (given, out), "kind {kind}");
+        }
+    }
+
     /// AE 26.2.1: a plug-in gets the part of its layer it asks for, as big as
     /// that and at its place, and hears how big the layer is. Pixel Sorter 4
     /// takes its input and its output for equally big: with a layer larger
@@ -6528,7 +9437,8 @@ pub(crate) mod tests {
             origin: [0, 0],
             pixels: &mut pixels[..],
         };
-        let when = still_frame();
+        let mut when = still_frame();
+        when.layer.bounds = [0.0, 0.0, 4.0, 3.0];
         Call::running_frame(when, &mut input, &mut [], &[], false, |call| {
             let effect: ae::PF_ProgPtr = (&raw mut *call).cast();
             let checkout = |id: i32, [left, top, right, bottom]: [i32; 4]| {
@@ -6570,7 +9480,8 @@ pub(crate) mod tests {
                 )
             };
             let (rect, place, rowbytes, rows) = checkout(1, [1, 1, 3, 9]);
-            assert_eq!((rect, place, rowbytes), ([1, 1, 3, 3], [1, 1, 2, 2], 8));
+            // In the rows of the whole (AE 26.2.1).
+            assert_eq!((rect, place, rowbytes), ([1, 1, 3, 3], [1, 1, 2, 2], 16));
             assert_eq!(rows[0], (20..28).collect::<Vec<u8>>());
             assert_eq!(rows[1], (36..44).collect::<Vec<u8>>());
             let (rect, place, rowbytes, _) = checkout(2, [-9, -9, 9, 9]);
@@ -6579,6 +9490,139 @@ pub(crate) mod tests {
             let (rect, place, ..) = checkout(3, [5, 0, 9, 3]);
             assert_eq!((rect, place), ([0; 4], [0; 4]));
         });
+    }
+
+    /// As AE 26.2.1 makes them, at every depth.
+    #[test]
+    fn a_new_world_has_ae_s_rows_flags_and_limits() {
+        // SAFETY: all-zero is a valid PF_EffectWorld; the suite's functions
+        // with a world of our own.
+        unsafe {
+            // A kind of pixels it does not make.
+            let mut w: ae::PF_EffectWorld = std::mem::zeroed();
+            let bgra = ae::PF_PixelFormat_BGRA32 as _;
+            assert_eq!(
+                suite_new_world(std::ptr::null_mut(), 5, 3, 1, bgra, &mut w),
+                3
+            );
+            assert!(w.data.is_null());
+            for (format, flags, rows) in [
+                (
+                    ARGB32,
+                    0,
+                    [(1, 64), (17, 128), (33, 192), (100, 448), (1921, 7744)],
+                ),
+                (
+                    ARGB64,
+                    0x1000001,
+                    [(1, 64), (17, 192), (33, 320), (100, 832), (1921, 15424)],
+                ),
+                (
+                    ARGB128,
+                    0x2000000,
+                    [(1, 64), (17, 320), (33, 576), (100, 1600), (1921, 30784)],
+                ),
+            ] {
+                let null = std::ptr::null_mut();
+                for (width, row) in rows {
+                    let mut w: ae::PF_EffectWorld = std::mem::zeroed();
+                    assert_eq!(suite_new_world(null, width, 2, 1, format as _, &mut w), 0);
+                    assert_eq!((w.rowbytes, w.world_flags as u32), (row, flags));
+                    assert_eq!([w.width, w.height], [width, 2]);
+                    assert_eq!(w.data as usize % 64, 0);
+                    assert_eq!(world_format(&w), format);
+                    assert_eq!(suite_dispose_world(null, &mut w), 0);
+                    assert!(w.data.is_null());
+                    assert_eq!([w.width, w.height, w.rowbytes], [0; 3]);
+                }
+                for (width, height) in [(0, 5), (5, 0), (-1, 5), (30001, 1)] {
+                    let mut w: ae::PF_EffectWorld = std::mem::zeroed();
+                    let err = suite_new_world(null, width, height, 1, format as _, &mut w);
+                    assert_eq!(err, ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
+                    assert!(w.data.is_null());
+                    // AE looks at the format first.
+                    let err = suite_new_world(null, width, height, 1, 7, &mut w);
+                    assert_eq!(err, ae::A_Err_PARAMETER as ae::PF_Err);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn resolutions_and_pixel_shapes_are_ae_s_fractions() {
+        let of = |r: ae::PF_RationalScale| (r.num, r.den as i32);
+        assert_eq!(of(downsample(1.0)), (1, 1));
+        assert_eq!(of(downsample(0.5)), (1, 2));
+        assert_eq!(of(downsample(1.0 / 3.0)), (1, 3));
+        assert_eq!(of(downsample(0.25)), (1, 4));
+        assert_eq!(of(aspect_ratio(1.0)), (1, 1));
+        assert_eq!(of(aspect_ratio(2.0)), (2, 1));
+        assert_eq!(of(aspect_ratio(1.0940170940171)), (768, 702));
+        assert_eq!(of(aspect_ratio(10.0 / 11.0)), (10, 11));
+        assert_eq!(of(aspect_ratio(1.25)), (5, 4));
+    }
+
+    /// Nothing of a layer that does not begin at 0: a world without pixels.
+    #[test]
+    fn an_empty_part_of_a_layer_has_no_pixels() {
+        let mut pixels = [9u8; 4 * 3 * 4];
+        let mut input = World {
+            width: 4,
+            height: 3,
+            depth: Depth::Eight,
+            origin: [19, 7],
+            pixels: &mut pixels[..],
+        };
+        Call::running_frame(still_frame(), &mut input, &mut [], &[], false, |call| {
+            let effect: ae::PF_ProgPtr = (&raw mut *call).cast();
+            // SAFETY: all-zero is a valid request (of nothing) and result; a
+            // running frame's call and out structs.
+            unsafe {
+                let request: ae::PF_RenderRequest = std::mem::zeroed();
+                let mut result: ae::PF_CheckoutResult = std::mem::zeroed();
+                assert_eq!(
+                    checkout_layer(effect, 0, 1, &request, 0, 1, 30, &mut result),
+                    0
+                );
+                let mut world = std::ptr::null_mut();
+                assert_eq!(checkout_layer_pixels(effect, 1, &mut world), 0);
+                assert_eq!([(*world).width, (*world).height], [0, 0]);
+            }
+        });
+    }
+
+    /// What a plug-in may get wrong is an error, not the end of the runner.
+    #[test]
+    fn iterating_into_nothing_and_handles_without_room_are_errors() {
+        unsafe extern "C" fn never(
+            _: *mut c_void,
+            _: ae::A_long,
+            _: ae::A_long,
+            _: *mut ae::PF_Pixel,
+            _: *mut ae::PF_Pixel,
+        ) -> ae::PF_Err {
+            panic!("there is no pixel")
+        }
+        let null = std::ptr::null_mut::<c_void>();
+        // SAFETY: null worlds are errors; handles of our own.
+        unsafe {
+            let err = iterate8(
+                null.cast(),
+                0,
+                0,
+                null.cast(),
+                null.cast(),
+                null,
+                Some(never),
+                null.cast(),
+            );
+            assert_ne!(err, 0);
+            assert!(host_new_handle(u64::MAX / 2).is_null());
+            let mut h = host_new_handle(3);
+            assert_ne!(host_resize_handle(u64::MAX / 2, &mut h), 0);
+            assert_eq!(host_get_handle_size(h), 3);
+            host_dispose_handle(h);
+        }
     }
 
     /// PF World Suite v1's new_world takes flags (v2's a clear flag and a
@@ -6626,7 +9670,6 @@ pub(crate) mod tests {
             ),
             (ae::kPFPointParamSuite, ae::kPFPointParamSuiteVersion1),
             (ae::kPFAngleParamSuite, ae::kPFAngleParamSuiteVersion1),
-            (ae::kPFCacheOnLoadSuite, ae::kPFCacheOnLoadSuiteVersion1),
             (ae::kPFAdvItemSuite, ae::kPFAdvItemSuiteVersion1),
         ] {
             assert!(
@@ -6698,6 +9741,22 @@ pub(crate) mod tests {
         assert_eq!(instance as isize, expected);
     }
 
+    /// A handle of nothing has no address, and grows and goes like others.
+    #[test]
+    fn a_handle_of_nothing_points_nowhere() {
+        let mut h = new_handle(0);
+        // SAFETY: a handle of ours.
+        unsafe {
+            assert!(!h.is_null() && host_lock_handle(h).is_null());
+            assert_eq!(host_resize_handle(8, &mut h), 0);
+            assert!(!host_lock_handle(h).is_null());
+            assert_eq!(host_resize_handle(0, &mut h), 0);
+            assert!(host_lock_handle(h).is_null());
+            assert_eq!(host_get_handle_size(h), 0);
+            dispose_handle(h);
+        }
+    }
+
     /// get_callback_addr gives the callback table's functions by id, and
     /// fails for ids that name none.
     #[test]
@@ -6724,9 +9783,13 @@ pub(crate) mod tests {
             get(ae::PF_Callback_ITERATE16_NO_MAX_THREADS as u32),
             (0, iterate16)
         );
-        let bad = crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
-        assert_eq!(get(ae::PF_Callback_NONE as u32).0, bad);
-        assert_eq!(get(ae::PF_Callback_OBSOLETE0 as u32).0, bad);
+        // (AE 26.2.1: this error, and no address.)
+        let none = (
+            ae::PF_Err_INVALID_CALLBACK as ae::PF_Err,
+            std::ptr::null_mut(),
+        );
+        assert_eq!(get(ae::PF_Callback_NONE as u32), none);
+        assert_eq!(get(-7_i32 as u32), none);
     }
 
     #[test]
@@ -6799,13 +9862,217 @@ pub(crate) mod tests {
         w
     }
 
+    /// The picture of the questions AE 26.2.1 was asked.
+    fn asked_picture(width: i32, height: i32, format: u32) -> ae::PF_EffectWorld {
+        // SAFETY: all-zero is a valid PF_EffectWorld.
+        let mut w: ae::PF_EffectWorld = unsafe { std::mem::zeroed() };
+        make_world(width, height, format, &mut w);
+        for (y, x) in (0..height).flat_map(|y| (0..width).map(move |x| (y, x))) {
+            let part = |v: i32| v.rem_euclid(256) as f32 / 255.0;
+            let alpha = [1.0, 0.4, 1.0, 0.0, 0.8][((x + 2 * y) % 5) as usize];
+            let (green, blue) = (y * 53 + x * 7 + 90, 200 - x * 31 - y * 17);
+            let pixel = [alpha, part(x * 61 + 20), part(green), part(blue)];
+            // SAFETY: (x, y) is inside the world.
+            unsafe { store_pixel(&w, x, y, pixel) };
+        }
+        w
+    }
+
+    #[test]
+    fn samples_are_as_ae_takes_them() {
+        let mut w = asked_picture(5, 4, ARGB64);
+        // SAFETY: all-zero is valid sampling parameters; the source is set.
+        let mut params: ae::PF_SampPB = unsafe { std::mem::zeroed() };
+        params.src = &raw mut w;
+        let took = |out: ae::PF_Pixel16| [out.alpha, out.red, out.green, out.blue];
+        // SAFETY: all-zero is a pixel; the parameters have a valid world.
+        unsafe {
+            for (x, y, ae) in [
+                // (Half a pixel before the first one is still that one.)
+                (-0.5, -0.5, [32768, 2570, 11565, 25700]),
+                (0.0, 0.0, [32768, 2570, 11565, 25700]),
+                (0.5, 0.5, [0, 10409, 19275, 19532]),
+                (1.25, 2.75, [32768, 10409, 0, 15163]),
+                (4.5, 3.5, [0; 4]),
+            ] {
+                let mut out = std::mem::zeroed();
+                nn_sample16(std::ptr::null_mut(), fixed(x), fixed(y), &params, &mut out);
+                assert_eq!(took(out), ae, "nearest {x},{y}");
+            }
+            for ([rx, ry, x, y], ae) in [
+                ([1.0, 1.0, 2.0, 2.0], [20480, 18874, 20591, 13220]),
+                ([1.0, 1.0, 0.0, 0.0], [13926, 3492, 13674, 24589]),
+                ([1.5, 1.0, 2.25, 1.0], [20343, 19374, 21101, 13888]),
+                ([2.0, 1.25, 1.5, 1.5], [23429, 14465, 21195, 16340]),
+                ([0.5, 0.5, -0.5, 1.0], [16384, 2570, 18376, 23516]),
+                ([0.25, 0.25, 2.25, 1.0], [27853, 20553, 20439, 14377]),
+                ([1.0, 3.0, 4.5, 3.5], [3823, 1028, 8206, 4461]),
+                ([0.0, 0.0, 2.0, 2.0], [0; 4]),
+            ] {
+                (params.x_radius, params.y_radius) = (fixed(rx), fixed(ry));
+                let mut out = std::mem::zeroed();
+                area_sample16(std::ptr::null_mut(), fixed(x), fixed(y), &params, &mut out);
+                assert_eq!(took(out), ae, "{rx},{ry} around {x},{y}");
+            }
+            free_world(&mut w);
+        }
+    }
+
+    /// What get_callback_addr gives for a quality and a kind of alpha, and what a draft
+    /// layer's own callbacks do: AE 26.2.1's samples at three places.
+    #[test]
+    fn samplers_by_number_go_by_quality_and_alpha() {
+        let mut w = asked_picture(5, 4, ARGB32);
+        // SAFETY: all-zero is valid sampling parameters; the source is set.
+        let mut params: ae::PF_SampPB = unsafe { std::mem::zeroed() };
+        params.src = &raw mut w;
+        (params.x_radius, params.y_radius) = (fixed(1.0), fixed(1.0));
+        let took = |f: Sample8, params: &ae::PF_SampPB| {
+            [(0.5, 0.5), (1.25, 2.75), (0.0, 0.0)].map(|(x, y)| {
+                // SAFETY: all-zero is a pixel; the parameters have a valid world.
+                let out = unsafe {
+                    let mut out = std::mem::zeroed();
+                    f(std::ptr::null_mut(), fixed(x), fixed(y), params, &mut out);
+                    out
+                };
+                [out.alpha, out.red, out.green, out.blue]
+            })
+        };
+        let given = |quality: i32, mode: u32, which: i32| {
+            let mut f: ae::PF_CallbackFunc = std::ptr::null_mut();
+            let (null, mode) = (std::ptr::null_mut(), mode as ae::PF_ModeFlags);
+            // SAFETY: the out value is a local; the number is a sampler's.
+            unsafe {
+                let e = get_callback_addr(null, quality as _, mode, which as _, &mut f);
+                assert_eq!(e, 0);
+                std::mem::transmute::<ae::PF_CallbackFunc, Sample8>(f)
+            }
+        };
+        let (low, high) = (ae::PF_Quality_LO as i32, ae::PF_Quality_HI as i32);
+        let premul = ae::PF_MF_Alpha_PREMUL as u32;
+        let straight = ae::PF_MF_Alpha_STRAIGHT as u32;
+        let subpixel = ae::PF_Callback_SUBPIXEL_SAMPLE as i32;
+        let area = ae::PF_Callback_AREA_SAMPLE as i32;
+        let nearest = [[0, 81, 150, 152], [255, 81, 0, 118], [255, 20, 90, 200]];
+        for (which, mode) in [(subpixel, premul), (subpixel, straight), (area, straight)] {
+            assert_eq!(took(given(low, mode, which), &params), nearest);
+        }
+        assert_eq!(
+            took(given(high, straight, subpixel), &params),
+            [[153, 30, 113, 188], [198, 83, 56, 122], [255, 20, 90, 200]]
+        );
+        assert_eq!(
+            took(given(high, premul, subpixel), &params),
+            [[153, 51, 120, 176], [198, 96, 53, 115], [255, 20, 90, 200]]
+        );
+        assert_eq!(
+            took(given(high, straight, area), &params),
+            [
+                [153, 30, 113, 188],
+                [142, 80, 114, 127],
+                [108, 27, 106, 191]
+            ]
+        );
+        // The premultiplied one divides by the area it is told.
+        assert_eq!(took(given(high, premul, area), &params), [[0; 4]; 3]);
+        params.area = fixed(4.0);
+        assert_eq!(
+            took(given(high, premul, area), &params),
+            [[153, 51, 120, 176], [142, 84, 94, 103], [108, 23, 62, 104]]
+        );
+        // SAFETY: all-zero is a valid PF_InData; the table given is one of functions.
+        unsafe {
+            let mut in_data: ae::PF_InData = std::mem::zeroed();
+            let mut when = still_frame();
+            when.layer.draft = true;
+            layer_in_data(&mut in_data, &when, true, [5, 4]);
+            let utils = &*in_data.utils;
+            for f in [utils.subpixel_sample, utils.area_sample] {
+                assert_eq!(took(f.unwrap(), &params), nearest);
+            }
+            free_world(&mut w);
+        }
+    }
+
+    /// The source's corner goes to the origin, in the destination's pixels (AE
+    /// 26.2.1, with a source of 3 x 2 and a destination of 5 x 4).
+    #[test]
+    fn iterate_origin_is_where_the_source_goes() {
+        type Seen = std::sync::Mutex<Vec<(i32, i32, u8)>>;
+        unsafe extern "C" fn look(
+            refcon: *mut c_void,
+            x: ae::A_long,
+            y: ae::A_long,
+            from: *mut ae::PF_Pixel,
+            _: *mut ae::PF_Pixel,
+        ) -> ae::PF_Err {
+            // SAFETY: the refcon is the list; `from` is a pixel.
+            unsafe {
+                (*refcon.cast::<Seen>())
+                    .lock()
+                    .unwrap()
+                    .push((x, y, (*from).blue))
+            };
+            0
+        }
+        let (mut src, mut dst) = (asked_picture(3, 2, ARGB32), asked_picture(5, 4, ARGB32));
+        let mut seen = |h: i32, v: i32, all: bool| {
+            let list = Seen::default();
+            let f = if all {
+                iterate_origin_non_clip8
+            } else {
+                iterate_origin8
+            };
+            let origin = ae::PF_Point { h, v };
+            let refcon = std::ptr::from_ref(&list).cast_mut().cast();
+            // SAFETY: valid worlds, a point and the list.
+            unsafe {
+                let (null, area) = (std::ptr::null_mut(), std::ptr::null());
+                f(
+                    null,
+                    0,
+                    4,
+                    &mut src,
+                    area,
+                    &origin,
+                    refcon,
+                    Some(look),
+                    &mut dst,
+                );
+            }
+            let mut list = list.into_inner().unwrap();
+            list.sort_by_key(|(x, y, _)| (*y, *x));
+            list
+        };
+        let ae = [
+            (1, 1, 200),
+            (2, 1, 169),
+            (3, 1, 138),
+            (1, 2, 183),
+            (2, 2, 152),
+            (3, 2, 121),
+        ];
+        assert_eq!(seen(1, 1, false), ae);
+        let ae = [(0, 0, 169), (1, 0, 138), (0, 1, 152), (1, 1, 121)];
+        assert_eq!(seen(-1, 0, false), ae);
+        // Every pixel, nothing where the source is not.
+        let every = seen(1, 1, true);
+        assert_eq!(every.len(), 20);
+        assert_eq!((every[0], every[6]), ((0, 0, 0), (1, 1, 200)));
+        // SAFETY: made by `make_world`.
+        unsafe {
+            free_world(&mut src);
+            free_world(&mut dst);
+        }
+    }
+
     #[test]
     fn samples_blend_between_pixel_centres_and_fade_outside() {
         let mut w = black_white();
         // SAFETY: all-zero is valid sampling parameters; the source is set.
         let mut params: ae::PF_SampPB = unsafe { std::mem::zeroed() };
         params.src = &raw mut w;
-        params.x_radius = fixed(1.0);
+        (params.x_radius, params.y_radius) = (fixed(1.0), fixed(0.5));
         let sample = |f: unsafe extern "C" fn(
             ae::PF_ProgPtr,
             ae::PF_Fixed,
@@ -6829,7 +10096,7 @@ pub(crate) mod tests {
         // Fading out, white stays white (straight colour, weighed by alpha).
         assert_eq!(sample(subpixel_sample8, 1.5), (128, 255));
         assert_eq!(sample(nn_sample8, 0.4), (255, 0));
-        // Pixels 0 and 1 are within 1 of 0.5.
+        // Half of what is within 1 of 0.5 is pixel 0, half pixel 1.
         assert_eq!(sample(area_sample8, 0.5), (255, 128));
         // SAFETY: `w` was made by `make_world`.
         unsafe { free_world(&mut w) };
@@ -6879,19 +10146,19 @@ pub(crate) mod tests {
             store_pixel(&src, 0, 0, [0.5, 0.0, 0.0, 0.5]);
             let over = mode(ae::PF_Xfer_IN_FRONT as _, 255);
             let (null, no_mask) = (std::ptr::null(), std::ptr::null());
-            transfer(&mut call, false, null, &src, &over, no_mask, 0, 0, &mut dst);
-            assert_eq!(load_pixel(&dst, 0, 0), [1.0, 0.5, 0.0, 0.5]);
+            let all = ae::PF_Field_FRAME as ae::PF_Field;
+            transfer(&mut call, null, &src, &over, no_mask, 0, 0, all, &mut dst);
+            assert_eq!(load_pixel(&dst, 0, 0), [1.0, 0.5, 0.0, 0.25]);
             let half = mode(ae::PF_Xfer_IN_FRONT as _, 128);
-            transfer(&mut call, false, null, &src, &half, no_mask, 1, 0, &mut dst);
+            transfer(&mut call, null, &src, &half, no_mask, 1, 0, all, &mut dst);
             let [a, _, _, blue] = load_pixel(&dst, 1, 0);
             assert!((a - 0.5 * 128.0 / 255.0).abs() < 1e-6, "{a}");
-            // The world holds straight colour: the premultiplied source's
-            // blue at full strength.
-            assert!((blue - 1.0).abs() < 1e-6, "{blue}");
+            // Both worlds hold straight colour.
+            assert!((blue - 0.5).abs() < 1e-6, "{blue}");
             store_pixel(&dst, 0, 0, [1.0, 0.25, 0.25, 0.25]);
             store_pixel(&src, 0, 0, [1.0, 0.5, 0.5, 0.5]);
             let add = mode(ae::PF_Xfer_ADD as _, 255);
-            transfer(&mut call, false, null, &src, &add, no_mask, 0, 0, &mut dst);
+            transfer(&mut call, null, &src, &add, no_mask, 0, 0, all, &mut dst);
             assert_eq!(load_pixel(&dst, 0, 0), [1.0, 0.75, 0.75, 0.75]);
             free_world(&mut dst);
             free_world(&mut src);
@@ -6905,7 +10172,7 @@ pub(crate) mod tests {
             for (xfer, sum) in [(ae::PF_Xfer_ADD, 0.76), (ae::PF_Xfer_LINEAR_DODGE, 0.68)] {
                 store_pixel(&dst, 0, 0, [1.0, 0.6, 0.6, 0.6]);
                 let mode = mode(xfer as _, 255);
-                transfer(&mut call, true, null, &src, &mode, no_mask, 0, 0, &mut dst);
+                transfer(&mut call, null, &src, &mode, no_mask, 0, 0, all, &mut dst);
                 let [_, red, ..] = load_pixel(&dst, 0, 0);
                 assert!((red - sum).abs() < 0.005, "{red} {sum}");
             }
@@ -6999,6 +10266,33 @@ pub(crate) mod tests {
             for world in [&mut a, &mut b, &mut d] {
                 free_world(world);
             }
+        }
+    }
+
+    /// Worlds' pixels are as aligned as AE's (vector loads need it, and
+    /// Windows' allocator gives 16 bytes): a page for a page or more, else
+    /// 128 bytes; zeroed, and freed with the world.
+    #[test]
+    fn world_pixels_are_aligned_as_in_after_effects() {
+        for (w, h, format, align) in [
+            (1, 1, ARGB32, 128),
+            (17, 9, ARGB64, 128),
+            (16, 64, ARGB32, 4096),
+            (194, 120, ARGB128, 4096),
+            (0, 0, ARGB32, 128),
+        ] {
+            // SAFETY: all-zero is a valid world; `make_world` fills it.
+            let mut world: ae::PF_EffectWorld = unsafe { std::mem::zeroed() };
+            make_world(w, h, format, &mut world);
+            let at = world.data as usize;
+            assert_eq!(at % align, 0, "{w}x{h}: {at:#x}");
+            let len = world.rowbytes as usize * h as usize;
+            // SAFETY: the world's pixels hold `len` bytes.
+            let bytes = unsafe { std::slice::from_raw_parts(world.data.cast::<u8>(), len) };
+            assert!(bytes.iter().all(|b| *b == 0));
+            // SAFETY: a world `make_world` filled.
+            assert_eq!(unsafe { free_world(&mut world) }, 0);
+            assert!(world.data.is_null());
         }
     }
 

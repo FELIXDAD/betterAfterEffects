@@ -6,10 +6,11 @@ use crate::params::Params;
 use crate::target::{EffectTarget, TargetEffect};
 use bae_model::{EffectDef, ParamKind};
 use bae_render::{
-    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::LayerDependency,
+    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError,
+    effect::LayerDependency,
 };
 
-pub(super) const UNIFORM_BYTES: usize = 96;
+pub(super) const UNIFORM_BYTES: usize = 112;
 
 /// The brightness around a pixel is looked up in a picture this many times
 /// smaller.
@@ -164,6 +165,9 @@ impl Effect for ShadowHighlight {
     fn def(&self) -> &EffectDef {
         &self.0
     }
+    fn keeps_opaque(&self, _: &RenderEffect) -> bool {
+        true
+    }
     fn input_roi(&self, p: &EffectParams<'_>, roi: IRect) -> IRect {
         let v = Params::new(&self.0, p);
         if roi.is_empty() || v.f(16) >= 100. {
@@ -221,7 +225,7 @@ impl ShadowHighlight {
             return Ok(input.clone());
         }
         let input = crate::common::premultiplied(target, input)?;
-        let out = target.allocate(roi, input.pixel_scale)?;
+        let out = super::output(target, "shadow_highlight", roi, input.pixel_scale)?;
         let size = input.texel_size();
         let stride = (STRIDE * p.scale).round().max(1.);
         let small = size.map(|n| n.div_ceil(stride as u32));
@@ -272,6 +276,7 @@ impl ShadowHighlight {
         let smooths = v.b(1) && v.f(4) > 0.;
         u.u32(88, u32::from(counted) + u32::from(smooths));
         u.u32(92, u32::from(v.f(8) == v.f(10)));
+        u.u32(96, p.store() as u32);
         let stats = if smooths {
             let own = statistics(target, &u, &input, 258)?;
             let levels = |of: &GpuImage| Levels {

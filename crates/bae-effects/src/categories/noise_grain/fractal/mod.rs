@@ -11,8 +11,8 @@ mod definitions;
 use std::sync::Arc;
 
 use bae_gpu::wgpu;
-use bae_model::EffectDef;
-use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
+use bae_model::{EffectDef, Value};
+use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError};
 use glam::{DMat2, DVec2};
 
 pub(crate) use definitions::options_zh;
@@ -482,9 +482,22 @@ impl Octaves {
     }
 }
 
+impl Fractal {
+    /// The ids of its Opacity and Blending Mode.
+    fn blending(&self) -> (u32, u32) {
+        if self.turbulent { (25, 26) } else { (29, 30) }
+    }
+}
+
 impl Effect for Fractal {
     fn def(&self) -> &EffectDef {
         &self.def
+    }
+
+    /// Unless it takes the layer's place.
+    fn keeps_opaque(&self, instance: &RenderEffect) -> bool {
+        let (_, mode) = self.blending();
+        !matches!(instance.param(mode), Some(Value::Int(1)))
     }
 
     fn render(
@@ -528,7 +541,7 @@ impl TargetEffect for Fractal {
         image_grid::image_coords(&mut w, 0, input, grid);
         w.i32s(32, &image_grid::rect4(roi));
         self.write_evolution(p, &mut w, 48);
-        let (opacity, mode) = if self.turbulent { (25, 26) } else { (29, 30) };
+        let (opacity, mode) = self.blending();
         let noise = p.popup(2);
         w.u32(64, noise as u32)
             .u32(68, match kind {
@@ -545,7 +558,7 @@ impl TargetEffect for Fractal {
             .f32(80, octaves.moves as f32)
             .f32(84, (self.number(p, opacity) * 0.01) as f32)
             .u32(88, octaves.list.len() as u32)
-            .u32(92, u32::from(params.float))
+            .u32(92, params.store() as u32)
             .f32s(96, &octaves.step.to_cols_array().map(|v| v as f32))
             .f32s(112, &octaves.level.map(|v| v as f32));
         let shape = shape(kind);
@@ -853,6 +866,7 @@ fn pixel_kernel(
             label: "fractal noise",
             wgsl: [
                 image_grid::CHANNEL_MATH,
+                crate::common::STORED,
                 bae_gpu::wgsl!("../../../shaders/image_grid.wgsl"),
                 &blend,
                 LATTICE,

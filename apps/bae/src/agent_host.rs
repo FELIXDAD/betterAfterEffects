@@ -211,9 +211,18 @@ fn stop(state: &mut State) {
     state.error = None;
 }
 
+/// Has the calls run on `ws` wait for the saves their scripts ask for, which
+/// the app does after them.
+pub fn await_saves(ws: &mut bae_agent::WorkspaceMut<'_>, app: &bae_app::App) {
+    let desktop = app.resource::<bae_ui_motion::script_services::Desktop>();
+    if let (Some(user), Some(desktop)) = (&mut ws.user, desktop.cloned()) {
+        user.saves = Some(Box::new(move || desktop.await_saves()));
+    }
+}
+
 /// Agents in the app act as the user: anything in the project, on the user's
 /// undo stack; the user saves.
-fn app_options() -> McpOptions {
+pub(crate) fn app_options() -> McpOptions {
     McpOptions {
         permission: Permission::AnyLayer,
         autosave: false,
@@ -228,23 +237,29 @@ fn app_options() -> McpOptions {
 
 /// Write `info` to a new file only the current user can read (mode 0600; on
 /// Windows a protected DACL that grants only the user's SID).
-fn write_private(path: &Path, info: &EndpointFile) -> io::Result<()> {
+pub(crate) fn write_private(path: &Path, info: &EndpointFile) -> io::Result<()> {
     let _ = std::fs::remove_file(path);
+    let mut file = create_private(path)?;
+    file.write_all(&serde_json::to_vec_pretty(info)?)?;
+    bae_model::durable::sync_file(&file)
+}
+
+/// A new, empty file only the current user can read.
+pub(crate) fn create_private(path: &Path) -> io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = options.open(path)?;
+    let file = options.open(path)?;
     #[cfg(windows)]
     windows_acl::current_user_only(path)?;
-    file.write_all(&serde_json::to_vec_pretty(info)?)?;
-    bae_model::durable::sync_file(&file)
+    Ok(file)
 }
 
 /// Read the endpoint file of a running BAE.
 pub fn read_endpoint_file(state_dir: &Path) -> io::Result<EndpointFile> {
     let bytes = std::fs::read(state_dir.join(ENDPOINT_FILE))?;
-    serde_json::from_slice(&bytes).map_err(io::Error::other)
+    bae_model::read_json(&bytes).map_err(io::Error::other)
 }
 
 #[cfg(windows)]

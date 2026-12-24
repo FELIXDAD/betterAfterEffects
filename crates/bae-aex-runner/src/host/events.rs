@@ -1,5 +1,5 @@
 //! `PF_Cmd_EVENT`: the controls a plug-in draws itself in Effect Controls, and
-//! its handles in the Composition panel.
+//! its handles in the Composition and the Layer panel.
 //!
 //! AE has a context for each effect shown in each of them, which lives, with the
 //! effect's sequence data, from one event to the next: a plug-in may keep in it what is
@@ -7,8 +7,10 @@
 
 use super::dialog::{Asks, ui};
 use super::*;
+use crate::lens::{self, Matrix, affine, inverse, place, without_camera};
 use bae_aex_host::ipc::{Dialog, DialogResult, Kept};
-use bae_aex_host::ui::{Over, UiAnswer, UiEvent, UiEventKind};
+use bae_aex_host::ui::{Over, UiAnswer, UiEvent, UiEventKind, Window};
+use std::cell::Cell;
 
 /// AE's context of one effect in Effect Controls.
 struct Context {
@@ -31,7 +33,12 @@ struct Editor {
 
 /// The effects whose own controls are shown, the last used one at the end.
 #[derive(Default)]
-pub struct Editors(Vec<Editor>);
+pub struct Editors {
+    all: Vec<Editor>,
+    /// The plug-in places its handles with the matrix that knows no camera
+    /// ([`crate::lens`]), as it did when it last drew them.
+    flat: bool,
+}
 
 /// How many of them are kept.
 const EDITORS: usize = 8;
@@ -41,13 +48,14 @@ const EDITORS: usize = 8;
 unsafe impl Send for Editors {}
 
 impl Editor {
-    fn new(id: u64, instance: Instance, over: bool) -> Self {
+    fn new(id: u64, instance: Instance, over: Option<Window>) -> Self {
         // SAFETY: numbers and pointers, for which all-zero is valid.
         let mut record: ae::PF_Context = unsafe { std::mem::zeroed() };
         record.magic = ae::PF_CONTEXT_MAGIC as _;
         record.w_type = match over {
-            true => ae::PF_Window_COMP as _,
-            false => ae::PF_Window_EFFECT as _,
+            Some(Window::Comp) => ae::PF_Window_COMP as _,
+            Some(Window::Layer) => ae::PF_Window_LAYER as _,
+            None => ae::PF_Window_EFFECT as _,
         };
         let mut context = Box::new(Context {
             record,
@@ -117,7 +125,12 @@ impl Module {
     ) -> Result<DialogResult, Error> {
         #[cfg(windows)]
         dialog::OWNER.store(dialog.owner, Ordering::Relaxed);
-        if event.over.is_some() && self.ui_events & ae::PF_CustomEFlag_COMP as i32 == 0 {
+        let hears = match event.over.map(|o| o.window) {
+            Some(Window::Comp) => self.ui_events & ae::PF_CustomEFlag_COMP as i32 != 0,
+            Some(Window::Layer) => self.ui_events & ae::PF_CustomEFlag_LAYER as i32 != 0,
+            None => true,
+        };
+        if !hears {
             let never = UiAnswer {
                 never: true,
                 ..UiAnswer::default()
@@ -129,7 +142,7 @@ impl Module {
         }
         crate::aegp::set_interface(event.interface);
         let (when, size) = Self::when_of(&dialog);
-        let all = &mut editors.0;
+        let Editors { all, flat } = editors;
         let kept = &dialog.context.kept;
         let mut editor = all
             .iter()
@@ -144,7 +157,7 @@ impl Module {
             Some(editor) => editor,
             None => {
                 let instance = self.instance(1, &when, size, kept)?;
-                Editor::new(dialog.instance, instance, event.over.is_some())
+                Editor::new(dialog.instance, instance, event.over.map(|o| o.window))
             }
         };
         if event.kind == UiEventKind::Click {
@@ -153,7 +166,7 @@ impl Module {
         let mut done = self
             .interactive_call(&editor.instance, when, size, &dialog, asks)
             .and_then(|mut call| {
-                let result = self.run_event(&mut call, when, event, &mut editor);
+                let result = self.run_event(&mut call, when, event, &mut editor, flat);
                 self.end_frame(&mut call, result)
             });
         if let Ok(DialogResult {
@@ -181,7 +194,7 @@ impl Module {
 
     /// None of the controls is shown any more.
     pub fn close_all(&self, editors: Editors) {
-        for editor in editors.0 {
+        for editor in editors.all {
             self.close(editor);
         }
     }
@@ -237,6 +250,7 @@ impl Module {
         when: When,
         event: UiEvent,
         editor: &mut Editor,
+        flat: &mut bool,
     ) -> Result<DialogResult, Error> {
         let mut data = self.frame_in_data(call, when);
         let frame = call.frame.as_mut().unwrap();
@@ -248,10 +262,22 @@ impl Module {
             Some(false) => (event.param, ae::PF_EA_PARAM_TITLE),
             None => return Err(load_error("the parameter has no control of its own")),
         };
-        let mut over = event.over;
-        let over = over
-            .as_mut()
-            .map_or(std::ptr::null_mut(), |o| (&raw mut *o).cast());
+        let picture = event.over.map(|over| Picture {
+            over,
+            took_matrix: Cell::new(false),
+            took_points: Cell::new(false),
+        });
+        let refcon = picture
+            .as_ref()
+            .map_or(std::ptr::null_mut(), |p| (&raw const *p).cast_mut().cast());
+        let lens = event
+            .over
+            .filter(|o| o.window == Window::Comp)
+            .and_then(|o| lens::lens(&o.to_comp, o.middle, &affine(o.to_frame)));
+        let pointer = match &lens {
+            Some(lens) if *flat => lens::pointer(event.point, lens),
+            _ => event.point,
+        };
         let before: Vec<_> = frame.defs.iter().map(ui).collect();
         let mut list: Vec<_> = frame
             .defs
@@ -259,15 +285,23 @@ impl Module {
             .map(|d| d as *mut _)
             .chain([std::ptr::null_mut()])
             .collect();
-        let place = |mut extra: ae::PF_EventExtra| {
-            let [left, top, right, bottom] = event.frame;
-            let rect = ae::PF_Rect {
-                left,
-                top,
-                right,
-                bottom,
-            };
-            extra.cbs.refcon = over;
+        let [left, top, right, bottom] = event.frame;
+        let rect = ae::PF_Rect {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let at = |mut extra: ae::PF_EventExtra| {
+            extra.cbs.refcon = refcon;
+            if event.over.is_some() {
+                // In a panel with a picture AE 26.2.1 has a PF_ItemWindowInfo in
+                // the same place.
+                let port: *mut ae::PF_ItemWindowInfo = (&raw mut extra.effect_win).cast();
+                // SAFETY: a rectangle, in the larger one of the SDK's union.
+                unsafe { (*port).port_rect = rect };
+                return extra;
+            }
             extra.effect_win.index = index as _;
             extra.effect_win.area = area as _;
             extra.effect_win.current_frame = rect;
@@ -281,15 +315,15 @@ impl Module {
         if !editor.begun {
             editor.begun = true;
             // (One that knows no such event may say so.)
-            let new = place(extra(ae::PF_Event_NEW_CONTEXT as _, editor));
+            let new = at(extra(ae::PF_Event_NEW_CONTEXT as _, editor));
             let _ = self.send(&mut data, &mut list, new, editor);
         }
         let mut result = DialogResult::default();
         let mut answer = UiAnswer::default();
         if event.kind == UiEventKind::Hover {
-            let mut hover = place(extra(ae::PF_Event_ADJUST_CURSOR as _, editor));
+            let mut hover = at(extra(ae::PF_Event_ADJUST_CURSOR as _, editor));
             hover.u.adjust_cursor = ae::PF_AdjustCursorEventInfo {
-                screen_point: point(event.point),
+                screen_point: point(pointer),
                 modifiers: modifiers(event.modifiers),
                 set_cursor: ae::PF_Cursor_NONE as _,
             };
@@ -311,11 +345,11 @@ impl Module {
             UiEventKind::Drag { last } => Some((ae::PF_Event_DRAG, last)),
         };
         if let Some((kind, last_time)) = pressed {
-            let mut press = place(extra(kind as _, editor));
+            let mut press = at(extra(kind as _, editor));
             let click = kind == ae::PF_Event_DO_CLICK;
             press.u.do_click = ae::PF_DoClickEventInfo {
                 when: ticks(),
-                screen_point: point(event.point),
+                screen_point: point(pointer),
                 num_clicks: event.clicks.max(1) as _,
                 modifiers: modifiers(event.modifiers),
                 continue_refcon: match click {
@@ -339,14 +373,23 @@ impl Module {
             result.controls = Self::changed_controls(call, &before);
         }
         crate::drawbot::begin(event.frame, event.scale);
-        let mut draw = place(extra(ae::PF_Event_DRAW as _, editor));
+        let mut draw = at(extra(ae::PF_Event_DRAW as _, editor));
         draw.u.draw = ae::PF_DrawEventInfo {
-            update_rect: draw.effect_win.current_frame,
+            update_rect: rect,
             depth: 32,
         };
         let drawn = self.send(&mut data, &mut list, draw, editor);
         answer.drawing = crate::drawbot::end();
         drawn?;
+        if let Some(picture) = &picture
+            && (picture.took_matrix.get() || picture.took_points.get())
+        {
+            // (What it asked for point by point is where the camera shows it.)
+            *flat = !picture.took_points.get();
+        }
+        if let Some(lens) = lens.filter(|_| *flat) {
+            answer.drawing = lens::through(answer.drawing, &lens);
+        }
         result.ui = Some(answer);
         Ok(result)
     }
@@ -383,40 +426,32 @@ fn extra(kind: ae::PF_EventType, editor: &mut Editor) -> ae::PF_EventExtra {
 // Between a point of the effect's input, of the composition and of the panel. In
 // Effect Controls there is nothing between them.
 
-/// A point is a row before it, as everywhere in AE.
-type Matrix = [[f64; 3]; 3];
-
-fn affine([a, b, c, d, e, f]: [f64; 6]) -> Matrix {
-    [[a, b, 0.0], [c, d, 0.0], [e, f, 1.0]]
+/// What the callbacks of an event over a picture go by.
+struct Picture {
+    over: Over,
+    /// The plug-in asked for the way from the layer to the composition (or back)
+    /// as a matrix,
+    took_matrix: Cell<bool>,
+    /// or for points of it.
+    took_points: Cell<bool>,
 }
 
-fn inverse(m: Matrix) -> Matrix {
-    // The cofactors: rows and columns go round.
-    let part = |i: usize, j: usize| {
-        let at = |i: usize, j: usize| m[i % 3][j % 3];
-        at(i + 1, j + 1) * at(i + 2, j + 2) - at(i + 1, j + 2) * at(i + 2, j + 1)
-    };
-    let det: f64 = (0..3).map(|j| m[0][j] * part(0, j)).sum();
-    if det.abs() < 1e-12 {
-        return affine([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
-    }
-    std::array::from_fn(|i| std::array::from_fn(|j| part(j, i) / det))
-}
-
-/// The matrix nearest to `m` around the point `at` that needs no division:
-/// Sapphire multiplies by the ones it gets as if there were no camera.
-fn without_camera(m: Matrix, at: [f64; 2]) -> Matrix {
-    let [x, y, w] = [0, 1, 2].map(|i| at[0] * m[0][i] + at[1] * m[1][i] + m[2][i]);
-    let there = [x / w, y / w];
-    let along = |row: usize| [0, 1].map(|i| (m[row][i] - there[i] * m[row][2]) / w);
-    let ([a, b], [c, d]) = (along(0), along(1));
-    let from = |i: usize| there[i] - at[0] * [a, b][i] - at[1] * [c, d][i];
-    affine([a, b, c, d, from(0), from(1)])
-}
-
-fn over<'a>(refcon: *mut c_void) -> Option<&'a Over> {
+/// `None` in Effect Controls.
+fn picture<'a>(refcon: *mut c_void) -> Option<&'a Picture> {
     // SAFETY: null, or the one of this event (`run_event`).
-    unsafe { refcon.cast::<Over>().as_ref() }
+    unsafe { refcon.cast::<Picture>().as_ref() }
+}
+
+fn point_to_comp(refcon: *mut c_void) -> Option<Matrix> {
+    let picture = picture(refcon)?;
+    picture.took_points.set(true);
+    Some(picture.over.to_comp)
+}
+
+fn matrix_to_comp(refcon: *mut c_void) -> Option<Matrix> {
+    let picture = picture(refcon)?;
+    picture.took_matrix.set(true);
+    Some(without_camera(&picture.over.to_comp, picture.over.middle))
 }
 
 fn move_point(at: *mut ae::PF_FixedPoint, by: Option<Matrix>) -> ae::PF_Err {
@@ -425,11 +460,9 @@ fn move_point(at: *mut ae::PF_FixedPoint, by: Option<Matrix>) -> ae::PF_Err {
         return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     if let Some(m) = by {
-        let (x, y) = (unfixed(at.x), unfixed(at.y));
-        let [x, y, w] = [0, 1, 2].map(|i| x * m[0][i] + y * m[1][i] + m[2][i]);
+        let there = place([unfixed(at.x), unfixed(at.y)], &m);
         // (Clamped by the cast.)
-        let fixed = |v: f64| (v * 65536.0).round() as ae::PF_Fixed;
-        (at.x, at.y) = (fixed(x / w), fixed(y / w));
+        [at.x, at.y] = there.map(|v| (v * 65536.0).round() as ae::PF_Fixed);
     }
     ae::PF_Err_NONE as ae::PF_Err
 }
@@ -441,7 +474,7 @@ unsafe extern "C" fn layer_to_comp(
     _: ae::A_long,
     at: *mut ae::PF_FixedPoint,
 ) -> ae::PF_Err {
-    move_point(at, over(refcon).map(|o| o.to_comp))
+    move_point(at, point_to_comp(refcon))
 }
 
 unsafe extern "C" fn comp_to_layer(
@@ -451,7 +484,7 @@ unsafe extern "C" fn comp_to_layer(
     _: ae::A_long,
     at: *mut ae::PF_FixedPoint,
 ) -> ae::PF_Err {
-    move_point(at, over(refcon).map(|o| inverse(o.to_comp)))
+    move_point(at, point_to_comp(refcon).map(|m| inverse(&m)))
 }
 
 unsafe extern "C" fn source_to_frame(
@@ -459,7 +492,7 @@ unsafe extern "C" fn source_to_frame(
     _: ae::PF_ContextH,
     at: *mut ae::PF_FixedPoint,
 ) -> ae::PF_Err {
-    move_point(at, over(refcon).map(|o| affine(o.to_frame)))
+    move_point(at, picture(refcon).map(|p| affine(p.over.to_frame)))
 }
 
 unsafe extern "C" fn frame_to_source(
@@ -467,7 +500,10 @@ unsafe extern "C" fn frame_to_source(
     _: ae::PF_ContextH,
     at: *mut ae::PF_FixedPoint,
 ) -> ae::PF_Err {
-    move_point(at, over(refcon).map(|o| inverse(affine(o.to_frame))))
+    move_point(
+        at,
+        picture(refcon).map(|p| inverse(&affine(p.over.to_frame))),
+    )
 }
 
 fn give_matrix(out: *mut ae::PF_FloatMatrix, by: Option<Matrix>) -> ae::PF_Err {
@@ -491,8 +527,7 @@ unsafe extern "C" fn comp_to_layer_matrix(
         // SAFETY: the plug-in's out number.
         unsafe { exists.write(1) };
     }
-    let by = over(refcon).map(|o| inverse(without_camera(o.to_comp, o.middle)));
-    give_matrix(out, by)
+    give_matrix(out, matrix_to_comp(refcon).map(|m| inverse(&m)))
 }
 
 unsafe extern "C" fn layer_to_comp_matrix(
@@ -502,8 +537,7 @@ unsafe extern "C" fn layer_to_comp_matrix(
     _: ae::A_long,
     out: *mut ae::PF_FloatMatrix,
 ) -> ae::PF_Err {
-    let by = over(refcon).map(|o| without_camera(o.to_comp, o.middle));
-    give_matrix(out, by)
+    give_matrix(out, matrix_to_comp(refcon))
 }
 
 unsafe extern "C" fn info_color(_: *mut c_void, _: ae::PF_Pixel) -> ae::PF_Err {
@@ -820,6 +854,146 @@ pub(super) mod tests {
         }
     }
 
+    /// An effect with a handle at 10, 20 of its layer, in the panels with a
+    /// picture: it multiplies by the matrix it gets and divides by nothing, as
+    /// Sapphire does. A click sets its value to where the pointer is.
+    unsafe extern "C" fn mark(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        out_data: *mut ae::PF_OutData,
+        params: ae::PF_ParamList,
+        _: *mut ae::PF_LayerDef,
+        extra: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: the host's structs of each command.
+        unsafe {
+            let (i, o) = (&mut *in_data, &mut *out_data);
+            if cmd as u32 == ae::PF_Cmd_GLOBAL_SETUP as u32 {
+                o.out_flags = ae::PF_OutFlag_CUSTOM_UI as _;
+            } else if cmd as u32 == ae::PF_Cmd_PARAMS_SETUP as u32 {
+                let mut value: ae::PF_ParamDef = std::mem::zeroed();
+                value.param_type = ae::PF_Param_FLOAT_SLIDER;
+                i.inter.add_param.unwrap()(i.effect_ref, -1, &mut value);
+                let mut ui: ae::PF_CustomUIInfo = std::mem::zeroed();
+                ui.events = (ae::PF_CustomEFlag_COMP | ae::PF_CustomEFlag_LAYER) as _;
+                i.inter.register_ui.unwrap()(i.effect_ref, &mut ui);
+                o.num_params = 2;
+            } else if cmd as u32 == ae::PF_Cmd_EVENT as u32 {
+                let e = &mut *extra.cast::<ae::PF_EventExtra>();
+                let window = (**e.contextH).w_type;
+                if e.e_type as i64 == ae::PF_Event_DO_CLICK as i64 {
+                    let value = &mut **params.add(1);
+                    value.u.fs_d.value = f64::from(e.u.do_click.screen_point.h);
+                    value.uu.change_flags = ae::PF_ChangeFlag_CHANGED_VALUE as _;
+                } else if e.e_type as i64 == ae::PF_Event_DRAW as i64 {
+                    let (cbs, context) = (e.cbs, e.contextH);
+                    let fixed = |v: f64| (v * 65536.0) as ae::PF_Fixed;
+                    let (mut x, mut y) = (10.0, 20.0);
+                    if window == ae::PF_Window_COMP as ae::PF_WindowType {
+                        let mut m: ae::PF_FloatMatrix = std::mem::zeroed();
+                        let get = cbs.get_layer2comp_xform.unwrap();
+                        assert_eq!(get(cbs.refcon, context, 0, 30, &mut m), 0);
+                        let m = m.mat;
+                        let to = |i: usize| x * m[0][i] + y * m[1][i] + m[2][i];
+                        (x, y) = (to(0), to(1));
+                    } else {
+                        assert_eq!(window, ae::PF_Window_LAYER as ae::PF_WindowType);
+                    }
+                    let (x, y) = (fixed(x), fixed(y));
+                    let mut at = ae::PF_FixedPoint { x, y };
+                    let to_frame = cbs.source_to_frame.unwrap();
+                    assert_eq!(to_frame(cbs.refcon, context, &mut at), 0);
+                    // The panel is where AE has it.
+                    let port: *const ae::PF_ItemWindowInfo = (&raw const e.effect_win).cast();
+                    let port = (*port).port_rect;
+                    assert_eq!([port.left, port.top, port.right], [-30, -20, 610]);
+
+                    let null: *mut c_void = std::ptr::null_mut();
+                    let ui: &ae::PF_EffectCustomUISuite1 = suite(i, ae::kPFEffectCustomUISuite, 1);
+                    let bot: &ae::DRAWBOT_DrawbotSuite1 = suite(i, ae::kDRAWBOT_DrawSuite, 1);
+                    let on: &ae::DRAWBOT_SurfaceSuite1 = suite(i, ae::kDRAWBOT_SurfaceSuite, 2);
+                    let (mut drawing, mut canvas) = (null.cast(), null.cast());
+                    assert_eq!(ui.PF_GetDrawingReference.unwrap()(context, &mut drawing), 0);
+                    assert_eq!(bot.GetSurface.unwrap()(drawing, &mut canvas), 0);
+                    let color: ae::DRAWBOT_ColorRGBA = std::mem::zeroed();
+                    let spot = ae::DRAWBOT_RectF32 {
+                        left: unfixed(at.x) as f32,
+                        top: unfixed(at.y) as f32,
+                        width: 1.0,
+                        height: 1.0,
+                    };
+                    assert_eq!(on.PaintRect.unwrap()(canvas, &color, &spot), 0);
+                }
+            }
+        }
+        0
+    }
+
+    /// A handle is where the picture shows its point of the layer, in the
+    /// Composition panel also far from the middle of a layer that is turned away
+    /// from the camera, and a press there is one on it.
+    #[test]
+    fn a_handle_is_where_the_layer_is_seen() {
+        let _canvas = canvas();
+        let module = set_up("Mark", mark);
+        let mut editors = Editors::default();
+        let turned = [[0.92, 0.155, 0.0017], [0.0, 1.0, 0.0], [13.0, -24.8, 0.724]];
+        let to_frame = [2.0, 0.0, 0.0, 2.0, 0.5, 0.25];
+        let mut ask = |window, kind, at: [f64; 2]| {
+            let to_comp = match window {
+                Window::Comp => turned,
+                Window::Layer => affine([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
+            };
+            let over = Over {
+                window,
+                to_comp,
+                middle: [160.0, 90.0],
+                to_frame,
+            };
+            let event = UiEvent {
+                over: Some(over),
+                panel: u64::from(window == Window::Layer),
+                frame: [-30, -20, 610, 340],
+                point: at.map(|v| v.round() as i32),
+                ..event(kind, 0, 1)
+            };
+            let question = dialog(DialogAction::Event(event), vec![ParamValue::Float(0.0)]);
+            let question = Dialog {
+                instance: 1 + event.panel,
+                ..question
+            };
+            let done = module.event(&mut editors, question, event, Asks::none());
+            let done = done.unwrap();
+            let Some(DrawCmd::Fill { path, .. }) = done.ui.unwrap().drawing.pop() else {
+                panic!("nothing drawn");
+            };
+            let (PathEl::Move(drawn) | PathEl::Line(drawn)) = path[0] else {
+                panic!("{path:?}");
+            };
+            (drawn.map(f64::from), done.values)
+        };
+        let [x, y, w] = [0, 1, 2].map(|i| 10.0 * turned[0][i] + 20.0 * turned[1][i] + turned[2][i]);
+        let there = [x / w * 2.0 + 0.5, y / w * 2.0 + 0.25];
+        for (window, there) in [(Window::Comp, there), (Window::Layer, [20.5, 40.25])] {
+            let (drawn, _) = ask(window, UiEventKind::Draw, [0.0; 2]);
+            let off = (drawn[0] - there[0]).hypot(drawn[1] - there[1]);
+            assert!(off < 0.05, "{window:?}: {drawn:?}, not {there:?}");
+        }
+        // The plug-in hears that the pointer is on what it drew.
+        ask(Window::Comp, UiEventKind::Draw, [0.0; 2]);
+        let flat = lens::without_camera(&turned, [160.0, 90.0]);
+        let own = place([10.0, 20.0], &flat)[0] * 2.0 + 0.5;
+        let (_, values) = ask(Window::Comp, UiEventKind::Click, there);
+        let [(1, Value::Float(at))] = values[..] else {
+            panic!("{values:?}");
+        };
+        assert!(
+            (at - own).abs() < 2.0 && (own - there[0]).abs() > 4.0,
+            "{at} {own} {there:?}"
+        );
+        module.close_all(editors);
+    }
+
     pub(in crate::host) fn event(kind: UiEventKind, x: i32, clicks: u32) -> UiEvent {
         UiEvent {
             param: 1,
@@ -836,6 +1010,59 @@ pub(super) mod tests {
             point: [x, 10],
             clicks,
             modifiers: Default::default(),
+        }
+    }
+
+    /// The part that shows, in what a plug-in draws in, as AE 26.2.1 says it: a comp
+    /// panel's and a control's, then twice as large and moved by 5, 3; and back.
+    #[test]
+    fn clip_bounds_are_of_what_is_drawn_in() {
+        let _canvas = canvas();
+        let on = &crate::drawbot::SURFACE_SUITE;
+        let none = std::ptr::null_mut::<ae::_DRAWBOT_SurfaceRef>;
+        let twice = ae::DRAWBOT_MatrixF32 {
+            mat: [[2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [5.0, 3.0, 1.0]],
+        };
+        // SAFETY: the runner's own suite, values and out pointers of our own.
+        unsafe {
+            let shows = || {
+                let mut r: ae::DRAWBOT_Rect32 = std::mem::zeroed();
+                let mut scale = 0.0;
+                assert_eq!(on.GetClipBounds.unwrap()(none(), &mut r), 0);
+                let of = on.GetTransformToScreenScale.unwrap();
+                assert_eq!(of(none(), &mut scale), 0);
+                ([r.left, r.top, r.width, r.height], scale)
+            };
+            let transform = || assert_eq!(on.Transform.unwrap()(none(), &twice), 0);
+            for (frame, first, then) in [
+                (
+                    [-279, -150, 600, 330],
+                    [-279, -150, 879, 480],
+                    [-142, -77, 440, 241],
+                ),
+                ([52, 324, 289, 366], [52, 324, 237, 42], [23, 160, 119, 22]),
+            ] {
+                crate::drawbot::begin(frame, 1.0);
+                assert_eq!(shows(), (first, 1.0));
+                assert_eq!(on.PushStateStack.unwrap()(none()), 0);
+                transform();
+                assert_eq!(shows(), (then, 2.0));
+                assert_eq!(on.PopStateStack.unwrap()(none()), 0);
+                assert_eq!(shows(), (first, 1.0));
+            }
+            // What is clipped while it is twice as large is as large as it says.
+            crate::drawbot::begin([0, 0, 100, 100], 1.0);
+            transform();
+            let part = ae::DRAWBOT_Rect32 {
+                left: 4,
+                top: 0,
+                width: 10,
+                height: 10,
+            };
+            let clip = on.Clip.unwrap();
+            assert_eq!(clip(none(), std::ptr::null_mut(), &part), 0);
+            assert_eq!(shows().0, [4, 0, 10, 10]);
+            crate::drawbot::end();
         }
     }
 
@@ -902,7 +1129,7 @@ pub(super) mod tests {
         else {
             panic!("{:?}", &ui.drawing[3..]);
         };
-        assert!(matches!(shadow, DrawCmd::Fill { color, .. } if color[0] == 0.0));
+        assert!(matches!(shadow, DrawCmd::Fill { color, .. } if *color == [0.3, 0.3, 0.3, 0.75]));
         assert!(matches!(handle, DrawCmd::Fill { color, path, .. }
             if color[0] > 0.5 && path[0] == PathEl::Move([6.5, 6.5])));
         // It is drawn with what the click changed.
@@ -930,13 +1157,19 @@ pub(super) mod tests {
     /// the composition to the panel, and back; in Effect Controls nowhere.
     #[test]
     fn points_go_between_the_layer_and_the_panel() {
-        let mut over = Over {
+        let over = Over {
+            window: Window::Comp,
             // A quarter turn, twice as large, moved.
             to_comp: affine([0.0, 2.0, -2.0, 0.0, 100.0, 50.0]),
             middle: [100.0, 50.0],
             to_frame: [0.5, 0.0, 0.0, 0.5, 10.0, 20.0],
         };
-        let refcon: *mut c_void = (&raw mut over).cast();
+        let mut picture = Picture {
+            over,
+            took_matrix: Cell::new(false),
+            took_points: Cell::new(false),
+        };
+        let refcon: *mut c_void = (&raw mut picture).cast();
         let fixed = |v: f64| (v * 65536.0) as ae::PF_Fixed;
         let mut at = ae::PF_FixedPoint {
             x: fixed(10.0),
@@ -964,8 +1197,8 @@ pub(super) mod tests {
             let to = |i: usize| 90.0 * m[0][i] + 70.0 * m[1][i] + m[2][i];
             assert_eq!([to(0), to(1), to(2)], [10.0, 5.0, 1.0]);
             // Further right is further away, seen by a camera.
-            over.to_comp = [[2.0, 1.0, 0.01], [0.0, 2.0, 0.0], [0.0, 0.0, 1.0]];
-            let refcon: *mut c_void = (&raw mut over).cast();
+            picture.over.to_comp = [[2.0, 1.0, 0.01], [0.0, 2.0, 0.0], [0.0, 0.0, 1.0]];
+            let refcon: *mut c_void = (&raw mut picture).cast();
             (at.x, at.y) = (fixed(100.0), fixed(50.0));
             assert_eq!(layer_to_comp(refcon, context, 0, 30, &mut at), 0);
             assert_eq!(place(&at), [100.0, 100.0]);
@@ -992,6 +1225,7 @@ pub(super) mod tests {
         let mut handles = event(UiEventKind::Draw, 0, 0);
         let same = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
         handles.over = Some(Over {
+            window: Window::Comp,
             to_comp: affine(same),
             middle: [0.0; 2],
             to_frame: same,
@@ -1000,7 +1234,7 @@ pub(super) mod tests {
         let mut editors = Editors::default();
         let done = module.event(&mut editors, question, handles, Asks::none());
         assert!(done.unwrap().ui.unwrap().never);
-        assert!(editors.0.is_empty());
+        assert!(editors.all.is_empty());
     }
 
     #[test]

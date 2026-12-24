@@ -14,7 +14,31 @@
 //! keyboard-shortcut editor and the menus can show a localized title; model
 //! commands are described by their `CommandInfo` and need no extra registration.
 
+use std::fmt;
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
+
+/// Runs invocations from any thread as if they came from the menu, one after the other: a
+/// resource of the app while it has a window. Work done in the background ends with one.
+#[derive(Clone)]
+pub struct Actions(Arc<dyn Fn(Invocation) + Send + Sync>);
+
+impl Actions {
+    pub fn new(send: impl Fn(Invocation) + Send + Sync + 'static) -> Self {
+        Actions(Arc::new(send))
+    }
+
+    pub fn send(&self, invocation: Invocation) {
+        (self.0)(invocation);
+    }
+}
+
+impl fmt::Debug for Actions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Actions")
+    }
+}
 
 /// Metadata of a UI-level action (registered in `bae_app::Registry<ActionInfo>`
 /// under its command id).

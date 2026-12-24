@@ -9,8 +9,8 @@ use super::paint::{Mark, Paint};
 use super::{Generator, Path, color, percent, slider};
 use crate::{
     Builtin, EffectTarget,
-    blur::{self, Edge},
     catalog::DefBuilder,
+    common,
     effects::{image_grid, layer_input},
     gpu::{self, Kernel, Resource, UniformWriter},
     params::Params,
@@ -302,11 +302,7 @@ pub(super) fn render_contours(
     if w < 2 || h < 2 || v.f(24) <= 0. {
         return Paint::new(style(v), 3, 1.).render(target, v.p, input, roi);
     }
-    let sigma = v.f(14).clamp(0., 50.) * 0.4 / source.pixel_scale;
-    if blur::radius(sigma) != 0 {
-        source = blur::plan_gaussian(source.rect, [sigma; 2], Edge::Repeat, source.rect)
-            .encode(target, &source)?;
-    }
+    source = common::blurred(target, &source, v.f(14).clamp(0., 50.) * 0.8)?;
     let rt = gpu::runtime(target.gpu());
     let pipe = contour_kernel(&rt)?;
     let texture = rt.device.create_texture(&wgpu::TextureDescriptor {

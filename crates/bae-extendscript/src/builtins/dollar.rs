@@ -51,10 +51,8 @@ pub fn install(vm: &mut Vm) {
         let until = Instant::now() + Duration::from_secs_f64(ms.max(0.0) / 1000.0);
         // In short naps, so stopping the script ends the sleep.
         while Instant::now() < until {
-            if vm.interrupt.load(std::sync::atomic::Ordering::Relaxed)
-                || vm.deadline.is_some_and(|d| Instant::now() >= d)
-            {
-                return vm.throw(ErrorKind::Internal, "Execution halted");
+            if vm.stops() {
+                return vm.halt();
             }
             std::thread::sleep((until - Instant::now()).min(Duration::from_millis(20)));
         }

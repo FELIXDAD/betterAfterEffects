@@ -17,7 +17,7 @@ use bae_motion::query::{self, CompInfo};
 use bae_motion::shape::{Geometry, ShapeKind, takes_masks};
 use bae_ui::PanelContext;
 use bae_ui::theme;
-use egui::{Color32, Event, Key, Painter, PointerButton, Response, Shape, Stroke, Ui};
+use egui::{Color32, Event, Key, Painter, PointerButton, Response, Stroke, Ui};
 use serde_json::json;
 
 use super::overlay;
@@ -329,8 +329,7 @@ impl ShapeDrag {
             return;
         };
         let stroke = Stroke::new(1.0, self.color);
-        let shapes: Vec<Shape> = overlay::path_shapes(&path, &self.to_comp, view, stroke);
-        painter.extend(shapes);
+        painter.extend(overlay::path_shapes(&path, &self.to_comp, view, stroke));
     }
 
     /// Run the command for the finished drag.

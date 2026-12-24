@@ -248,10 +248,10 @@ fn runtime_load_unload_does_not_leak_gpu_resources() {
         let mut encoder = gpu
             .device()
             .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
-        let mut alloc = |r: IRect,
-                         s: f64,
-                         f: wgpu::TextureFormat|
-         -> Result<GpuImage, RenderError> { create_image(&gpu, r, s, f) };
+        let mut alloc =
+            |r: IRect, s: f64, f: wgpu::TextureFormat, _| -> Result<GpuImage, RenderError> {
+                create_image(&gpu, r, s, f)
+            };
         let out = DeclarativeEffect::render_with(
             &effect,
             &gpu,
@@ -263,6 +263,7 @@ fn runtime_load_unload_does_not_leak_gpu_resources() {
             input.rect,
         )
         .unwrap();
+        gpu.flush_writes();
         gpu.queue().submit([encoder.finish()]);
         drop(out);
         drop(effect);

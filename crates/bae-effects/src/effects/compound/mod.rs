@@ -12,6 +12,7 @@ use bae_render::{
 use crate::{
     EffectTarget, TargetEffect,
     blur::{self, Edge},
+    drawn,
     gpu::{self, Resource, UniformWriter},
     params::Params,
 };
@@ -187,7 +188,8 @@ impl TargetEffect for Compound {
         let pass = Pass { roi, layer, grid };
         let mut flags = [self.mode as u32, 0, 0, 0];
         let data;
-        let mut secondary = [0.; 4];
+        let store = p.store() as u32 as f32;
+        let mut secondary = [0., 0., 0., store];
         let mut map = map;
         match self.mode {
             Mode::Gradient => {
@@ -211,13 +213,13 @@ impl TargetEffect for Compound {
                     f32::from(v.b(7)),
                     f32::from(p.float),
                     f32::from(p.sixteen_bpc),
-                    0.,
+                    store,
                 ];
             }
             Mode::Texturize => {
                 let angle = v.f(2).to_radians();
                 flags[1] = v.popup(4) as u32;
-                flags[2] = u32::from(p.float);
+                flags[2] = p.step() as u32;
                 data = [
                     (angle.sin() * p.scale) as f32,
                     (-angle.cos() * p.scale) as f32,
@@ -230,11 +232,12 @@ impl TargetEffect for Compound {
                 // mask, like the wipes' feather.
                 let r = [v.f(3), v.f(4)].map(|f| f * p.scale * grid / map.pixel_scale * 0.37);
                 if has_mask && r != [0., 0.] {
-                    map = blur::plan_box(map.rect, r, 3, Edge::Transparent, map.rect)
-                        .encode(target, &map)?;
+                    map = crate::common::whole(target, &map, |rect| {
+                        blur::plan_box(rect, r, 3, Edge::Transparent, rect)
+                    })?;
                 }
                 flags[1] = u32::from(v.b(6));
-                flags[2] = u32::from(p.float);
+                flags[2] = p.step() as u32;
                 flags[3] = u32::from(has_mask);
                 let rgb = p.color(2).unwrap_or([1., 0., 0., 1.]);
                 data = [rgb[0] as f32, rgb[1] as f32, rgb[2] as f32, v.f(5) as f32];
@@ -269,7 +272,8 @@ impl Pass {
         let rt = gpu::runtime(target.gpu());
         let kernel =
             image_grid::kernel_with_inputs(&rt, target.format(), LABEL, SOURCE, UNIFORM_SIZE, 2)?;
-        let out = target.allocate(image_grid::pixel_rect(self.roi, self.grid), self.grid)?;
+        let rect = image_grid::pixel_rect(self.roi, self.grid);
+        let out = drawn::output(target, &kernel, rect, self.grid)?;
         let mut u = UniformWriter::with_size(UNIFORM_SIZE as usize);
         for (i, image) in images.into_iter().enumerate() {
             image_grid::image_coords(&mut u, i * 32, image, self.grid);
@@ -282,17 +286,13 @@ impl Pass {
             u.u32(96 + 4 * i, flag);
         }
         let offset = gpu::push_uniform(&rt, &u);
-        let group = rt.bind_group(
-            &kernel,
-            &[
-                Resource::Uniform,
-                Resource::View(&images[0].view),
-                Resource::View(&images[1].view),
-                Resource::View(&out.view),
-            ],
-        );
-        let pass = target.compute_pass();
-        gpu::dispatch(pass, &kernel, &group, &[offset], self.roi.size());
+        let resources = [
+            Resource::Uniform,
+            Resource::View(&images[0].view),
+            Resource::View(&images[1].view),
+            Resource::View(&out.view),
+        ];
+        drawn::run(target, &kernel, &resources, offset, &out, self.roi.size());
         Ok(out)
     }
 }

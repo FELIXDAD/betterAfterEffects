@@ -46,6 +46,12 @@ impl<'a> Definitions<'a> {
         Definitions { app, kept, quoted }
     }
 
+    /// What effect `mn` has besides its parameters when it is new: an installed
+    /// plug-in's own, without which some end the AE that opens the project.
+    pub(super) fn new_state(&self, mn: &str) -> Option<Vec<u8>> {
+        effects::new_state(mn).or_else(|| self.app.new_state(mn))
+    }
+
     pub(super) fn of(&self, effect: &PrimTree) -> Definition<'_> {
         let of = |def| Definition { def, part: None };
         if let Some(own) =
@@ -56,10 +62,13 @@ impl<'a> Definitions<'a> {
         let Some(mn) = string(effect, "match_name") else {
             return of(None);
         };
-        if effects::ae_params(mn).is_some() {
+        // AE's own, whatever a file of an earlier BAE says of them.
+        if effects::ae_params(mn).is_some() || effects::is_obsolete(mn) {
             return of(self.app.def(mn).map(Cow::Owned));
         }
-        if let Some(kept) = self.kept.get(mn)
+        // One with a longer name than AE opens is written anew where that can be.
+        let anew = mn != bae_model::effect::ae_name(mn) && self.app.def(mn).is_some();
+        if let Some(kept) = self.kept.get(mn).filter(|_| !anew)
             && effects::misfit(effect, mn, &kept.def).is_none()
         {
             return Definition {
@@ -69,6 +78,11 @@ impl<'a> Definitions<'a> {
         }
         // None: a plug-in that is not installed (`effects::plan` says so).
         of(self.app.def(mn).map(Cow::Owned))
+    }
+
+    /// See [`EffectDefs::as_ae_keeps`].
+    pub(super) fn as_ae_keeps(&self, mn: &str, effect: &bae_model::PrimSpec) -> Vec<(u32, Value)> {
+        self.app.as_ae_keeps(mn, effect)
     }
 
     pub(super) fn default_names(&self, mn: &str) -> Vec<String> {

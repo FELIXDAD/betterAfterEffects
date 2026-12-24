@@ -246,6 +246,56 @@ fn ids_are_given_when_made() {
     assert_eq!(later, json!("Null 1"));
 }
 
+/// A camera and a light a script adds, their options and a layer's material: names, values
+/// and order as AE 26.2.1 has them.
+#[test]
+fn cameras_lights_and_materials_like_ae() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("Stage", 320, 180, 1, 2, 25);
+        var cam = c.layers.addCamera("Cam", [160, 90]), light = c.layers.addLight("Key", [60, 20]);
+        function round(v) { var r = [], i; for (i = 0; i < v.length; i += 1) r.push(Math.round(v[i] * 1e4) / 1e4); return r; }
+        var t = cam.property("ADBE Transform Group"), o = cam.property("ADBE Camera Options Group"), names = [], i;
+        for (i = 1; i <= o.numProperties; i += 1) names.push(o.property(i).matchName);
+        var stand = [round(t.property("ADBE Position").value), round(t.property("ADBE Anchor Point").value),
+            t.property(1).name, round(light.transform.position.value), round(light.transform.pointOfInterest.value)];
+        t.property("ADBE Anchor Point").setValue([10, 20, 30]);
+        o.property("ADBE Camera Zoom").setValueAtTime(0, 200);
+        o.property("ADBE Camera Zoom").setValueAtTime(1, 400);
+        cam.cameraOption.depthOfField.setValue(true);
+        cam.irisShape.setValue(6);
+        var read = [cam.zoom.valueAtTime(0.5, false), Number(o.property("Depth of Field").value), cam.cameraOption.irisShape.value,
+            round(cam.pointOfInterest.value)];
+        var solid = c.layers.addSolid([1, 0, 0], "s", 10, 10, 1), m = solid.property("ADBE Material Options Group");
+        solid.threeDLayer = true;
+        m.property("ADBE Casts Shadows").setValue(1);
+        solid.materialOption.specularShininess.setValue(80);
+        [stand, names.length, names[0], names[12], read, m.numProperties, m.property(1).value,
+            m.property("ADBE Shininess Coefficient").value, m.property("Ambient").value, cam.materialOption === undefined]
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            [
+                [0, 0, -444.4444],
+                [160, 90, 0],
+                "Point of Interest",
+                [0, 0, -222.2222],
+                [60, 20, 0]
+            ],
+            13,
+            "ADBE Camera Zoom",
+            "ADBE Iris Hightlight Saturation",
+            [300, 1, 6, [10, 20, 30]],
+            17,
+            1,
+            80,
+            100,
+            true
+        ]))
+    );
+}
+
 /// AE's comp render settings read and set as in AE (what AEGP's Comp suite
 /// setters go through).
 #[test]
@@ -277,7 +327,7 @@ fn comp_render_settings_like_ae() {
     assert_eq!(
         out,
         norm(json!([
-            [[1, 1], 180, -90, 16, 128, false, false, false, 0, 10],
+            [[1, 1], 180, 0, 16, 128, false, false, false, 0, 10],
             [
                 [2, 2],
                 90,
@@ -1764,7 +1814,7 @@ fn light_options_use_ae_names_and_animate() {
             true,
             "Sky",
             true,
-            [64, 50],
+            [0, 0],
             90,
             [0.25, 0.5, 1, 1],
             27,
@@ -1778,6 +1828,38 @@ fn light_options_use_ae_names_and_animate() {
             1,
             75,
             15
+        ]))
+    );
+}
+
+/// AE 26.2.1's of a comp 320 wide: the point given is where a new camera or light
+/// looks, from the comp's upper left corner; every one says so but a one-node camera.
+#[test]
+fn new_cameras_and_lights_look_at_the_point_given() {
+    let got = Fx::new().ok(r#"
+        var c = app.project.items.addComp("Aim", 320, 180, 1, 4, 24), out = [];
+        function say(l) {
+            var z = l.position.value[2];
+            out.push([l.position.value.slice(0, 2), Math.round(z * 1000) / 1000, l.pointOfInterest.value,
+                l.autoOrient === AutoOrientType.CAMERA_OR_POINT_OF_INTEREST]);
+        }
+        say(c.layers.addCamera("Cam", [160, 90]));
+        say(c.layers.addLight("Key", [64, 50]));
+        c.layer("Key").lightType = LightType.AMBIENT;
+        out.push(c.layer("Key").autoOrient === AutoOrientType.CAMERA_OR_POINT_OF_INTEREST);
+        c.layer("Cam").autoOrient = AutoOrientType.NO_AUTO_ORIENT;
+        out.push(c.layer("Cam").autoOrient === AutoOrientType.NO_AUTO_ORIENT);
+        out.push(c.layers.addSolid([1, 0, 0], "S", 9, 9, 1).autoOrient === AutoOrientType.NO_AUTO_ORIENT);
+        out
+    "#);
+    assert_eq!(
+        got,
+        norm(json!([
+            [[0, 0], -444.444, [160, 90, 0], true],
+            [[0, 0], -222.222, [64, 50, 0], true],
+            true,
+            true,
+            true
         ]))
     );
 }
@@ -1990,6 +2072,181 @@ fn masks_have_their_ae_attributes() {
     assert_eq!(left, json!(0.0));
 }
 
+/// Parts of a text: what each range says and changes, and what it refuses, as
+/// measured in AE 26.2.1 with the same script.
+#[test]
+fn parts_of_a_text_are_read_and_written() {
+    let mut fx = Fx::new();
+    let start = r#"
+        var c = app.project.items.addComp("C", 600, 400, 1, 1, 25), out = [];
+        var s = c.layers.addText("Hello wide world\rSecond line\rThird").sourceText;
+        function show(v) { return v instanceof Array ? "[" + v.join(",") + "]" : String(v).replace(/\r/g, "\\r"); }
+        function say(f) { try { out.push(show(f())); } catch (e) { out.push("!" + e.message.replace("After Effects error: ", "")); } }
+        function runs(d, n) {
+            var all = [], last, v;
+            for (var i = 0; i < d.text.length; i += 1) {
+                v = show(d.characterRange(i, i + 1)[n]);
+                if (v !== last) all.push(i + ":" + v);
+                last = v;
+            }
+            return all.join(" ");
+        }
+        function at(r) { return r.characterStart + ".." + r.characterEnd; }
+        function fresh() {
+            var d = s.value; d.fontSize = 36; d.fillColor = [1, 1, 1];
+            d.characterRange(0, 5).fontSize = 50; d.characterRange(3, 8).fillColor = [1, 0, 0]; d.characterRange(6, 10).kerning = 50;
+            d.characterRange(0, 17).justification = 7415; d.characterRange(17, 20).startIndent = 12;
+            return d;
+        }
+        var d = fresh();
+    "#;
+    let mut run = |script: &str| {
+        let out = fx.ok(&format!(
+            "(function () {{ {start}\n{script}\n return out; }}())"
+        ));
+        let out = out.as_array().unwrap().iter();
+        out.map(|v| v.as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+
+    // What is written on one is in the text at once; what a range or the
+    // paragraphs of the text are not alike in is not said.
+    let styles = run(r#"
+        say(function () { return runs(d, "fontSize"); }); say(function () { return runs(d, "fillColor"); });
+        say(function () { return runs(d, "kerning"); }); say(function () { return runs(d, "justification"); });
+        say(function () { return runs(d, "startIndent"); });
+        say(function () { return [d.fontSize, d.justification, d.startIndent, d.spaceBefore]; });
+        say(function () { var r = d.characterRange(3, 8); return [r.fontSize, r.tracking, r.text, r.leading, r.strokeColor]; });
+        say(function () { s.setValue(d); return runs(s.value, "fontSize"); });
+        d.characterRange(15, 18).spaceBefore = 5; say(function () { return runs(d, "spaceBefore"); });
+        d.characterRange(20, 20).spaceAfter = 5; say(function () { return runs(d, "spaceAfter"); });
+        d.characterRange(34, 34).endIndent = 5; say(function () { return runs(d, "endIndent"); });
+        d.characterRange(6, 10).autoLeading = false; say(function () { return runs(d, "leading"); });
+        var r = d.characterRange(6, 10); r.strokeColor = [0, 1, 0]; say(function () { return [r.strokeColor, r.applyStroke]; });
+        d.characterRange(6, 8).applyStroke = true; say(function () { return r.strokeColor + " " + r.applyStroke; });
+        d.fontSize = 30; say(function () { return runs(d, "fontSize"); });
+        d.characterRange(2, 7).resetCharStyle(); d.characterRange(2, 3).resetParagraphStyle();
+        say(function () { return runs(d, "fillColor") + " " + runs(d, "justification"); });
+    "#);
+    let expected = [
+        "0:50 5:36",
+        "0:[1,1,1] 3:[1,0,0] 8:[1,1,1]",
+        "0:undefined 5:50 10:undefined",
+        "0:7415 17:7413",
+        "0:0 17:12 29:0",
+        "[50,7412,,0]",
+        "[,0,lo wi,,]",
+        "0:50 5:36",
+        "0:5 29:0",
+        "0:0 17:5 29:0",
+        "0:0 29:5",
+        "0:undefined 6:0.01 10:undefined",
+        "[,false]",
+        "0,1,0 undefined",
+        "0:30",
+        "0:[1,1,1] 7:[1,0,0] 8:[1,1,1] 0:7413",
+    ];
+    assert_eq!(styles, expected);
+
+    // Text put in takes the style there; ranges stay where they are.
+    let texts = run(r#"
+        d = s.value; d.fontSize = 36; d.characterRange(6, 10).fontSize = 50;
+        var r = d.characterRange(6, 10), all = d.characterRange(0, -1), second = d.paragraphRange(1, 2);
+        r.text = "big big"; say(function () { return d.text; }); say(function () { return [at(r), at(all), at(second), r.text, r]; });
+        say(function () { return runs(d, "fontSize"); });
+        r.text = ""; say(function () { return d.text; }); d.characterRange(3, 3).text = "XY"; say(function () { return d.text; });
+        d = fresh(); d.characterRange(20, 24).pasteFrom(d.characterRange(1, 7));
+        say(function () { return d.text; }); say(function () { return runs(d, "fontSize"); }); say(function () { return runs(d, "fillColor"); });
+        say(function () { return runs(d, "kerning"); });
+        d = fresh(); d.characterRange(20, 20).pasteFrom(d.characterRange(10, 22));
+        say(function () { return d.text; }); say(function () { return runs(d, "startIndent") + " " + runs(d, "justification"); });
+        d = s.value; r = d.characterRange(20, 30); d.text = "short";
+        say(function () { return r.isRangeValid + " " + r; }); say(function () { return r.fontSize; }); say(function () { r.fontSize = 3; });
+        d.text = "much longer text than it was before, really"; say(function () { return r.isRangeValid + r.text; });
+        d = c.layers.addText("a\uD83D\uDE00b").sourceText.value; d.fontSize = 36; d.characterRange(3, 4).fontSize = 9;
+        say(function () { return [d.characterRange(0, -1).characterEnd, d.characterRange(3, 4).text, runs(d, "fontSize")]; });
+        d.characterRange(1, 2).fontSize = 8; say(function () { return runs(d, "fontSize"); });
+    "#);
+    let expected = [
+        "Hello big big world\\rSecond line\\rThird",
+        "[6..10,0..37,20..32,big ,CharacterRange(6,10)]",
+        "0:36 6:50 13:36",
+        "Hello big world\\rSecond line\\rThird",
+        "HelXYlo big world\\rSecond line\\rThird",
+        "Hello wide world\\rSecello wline\\rThird",
+        "0:50 5:36 20:50 24:36",
+        "0:[1,1,1] 3:[1,0,0] 8:[1,1,1] 22:[1,0,0] 26:[1,1,1]",
+        "0:undefined 5:50 10:undefined 24:50 26:undefined",
+        "Hello wide world\\rSec world\\rSeconond line\\rThird",
+        "0:0 17:12 41:0 0:7415 17:7413",
+        "false CharacterRange(20,30)",
+        "!The character index range is out of bounds of the TextDocument.",
+        "!The character index range is out of bounds of the TextDocument.",
+        "truen it was b",
+        "[4,b,0:36 3:9]",
+        "0:36 1:8 3:9",
+    ];
+    assert_eq!(texts, expected);
+
+    // Paragraphs, the lines the text is set in, and calls it refuses.
+    let places = run(r#"
+        d = s.value;
+        function every(kind, n) {
+            var all = [];
+            for (var i = 0; i < n; i += 1) for (var j = i; j < 5; j += 1)
+                try { all.push(i + "," + j + "=" + at(d[kind](i, j))); } catch (e) {}
+            return all.join(" ");
+        }
+        say(function () { return every("paragraphRange", 4); }); say(function () { return every("composedLineRange", 4); });
+        say(function () { return [d.paragraphCount, d.composedLineCount, at(d.paragraphRange(1, -1)), at(d.composedLineRange(0, -1).characterRange())]; });
+        var i, places = [0, 16, 17, 34], calls = [[], [-1, 2], [3, 0], [0, 35], [1.5, 3], ["1", 3], [0, null], [0, 1, 2]];
+        for (i = 0; i < places.length; i += 1) {
+            var p = d.paragraphCharacterIndexesAt(places[i]), l = d.composedLineCharacterIndexesAt(places[i]);
+            out.push(p.start + ".." + p.end + " " + l.start + ".." + l.end);
+        }
+        for (i = 0; i < calls.length; i += 1) say(function () { return at(d.characterRange.apply(d, calls[i])); });
+        say(function () { d.paragraphRange(2, 2); }); say(function () { d.paragraphCharacterIndexesAt(35); });
+        var r = d.characterRange(0, 1); say(function () { r.characterStart = 4; }); say(function () { r.pasteFrom(d.paragraphRange(0, 1)); });
+        say(function () { r.fontSize = 0; }); say(function () { r.allCaps = true; }); say(function () { return r instanceof CharacterRange; });
+        say(function () { return new TextDocument("new").characterRange(0, 1); });
+        d.text = "a\rb"; say(function () { return [d.composedLineCount, at(d.composedLineRange(0, 1))]; });
+        var b = c.layers.addBoxText([120, 300], "Hello wide world of text").sourceText.value; b.fontSize = 36;
+        say(function () { return b.composedLineCount > 1 && at(b.composedLineRange(0, 1)) !== at(b.paragraphRange(0, 1)); });
+    "#);
+    let range = "!The character index range is out of bounds of the TextDocument.";
+    let call = |parameter, why: &str| {
+        format!("!Unable to call “characterRange” because of parameter {parameter}. {why}")
+    };
+    let expected = [
+        "0,1=0..17 0,2=0..29 0,3=0..34 1,2=17..29 1,3=17..34 2,3=29..34",
+        "0,1=0..17 0,2=0..29 0,3=0..34 0,4=0..17 1,2=17..29 1,3=17..34 1,4=17..29 2,3=29..34 2,4=29..34",
+        "[3,3,17..34,0..34]",
+        "0..17 0..17",
+        "0..17 0..17",
+        "17..29 17..29",
+        "29..34 29..34",
+        "!Unable to call “characterRange” because the call requires between 1 and 2 parameters.",
+        &call(1, "-1 is not an unsigned integer."),
+        range,
+        range,
+        &call(1, "1.5 is not an unsigned integer."),
+        &call(1, "1 is not an unsigned integer."),
+        &call(2, "null is not an integer."),
+        "!Unable to call “characterRange” because the call requires between 1 and 2 parameters.",
+        "!The paragraph index range is out of bounds of the TextDocument.",
+        "!The character index is out of bounds of the TextDocument.",
+        "!Unable to set “characterStart”. It is a readOnly attribute.",
+        "!Unable to call “pasteFrom” because of parameter 1. ParagraphRange(0,1) is not of the correct type.",
+        "!Unable to set “fontSize”. Value 0 out of range 0.1 to 1296.",
+        "!Unable to set “allCaps”. It is a readOnly attribute.",
+        "true",
+        "!Unable to set value as it is not associated with a layer.",
+        "[3,0..3]",
+        "true",
+    ];
+    assert_eq!(places, expected);
+}
+
 /// A text's settings: what each write changes, what else follows it, what is
 /// kept of a text in several styles, and what is refused (all measured in AE
 /// 26.2.1).
@@ -2120,7 +2377,8 @@ fn settings_take_effect_or_say_so() {
             write(c, "comment", "tag"), write(c, "renderer", "ADBE Calder"), write(c, "preserveNestedFrameRate", true),
             write(c, "displayStartFrame", 48), c.displayStartTime === 2, write(c, "frameDuration", 0.1), c.frameRate === 10,
             write(p, "timeDisplayType", TimeDisplayType.FRAMES), write(p, "expressionEngine", "extendscript"),
-            write(c, "selected", true), p.selection.length === 1 && p.selection[0] === c];
+            p.gpuAccelType === app.availableGPUAccelTypes[0], write(p, "gpuAccelType", GpuAccelType.SOFTWARE),
+            write(p, "gpuAccelType", app.availableGPUAccelTypes[0]), write(c, "selected", true), p.selection.length === 1 && p.selection[0] === c];
         var no = [refused(c, "label", 17), refused(solid, "quality", 1), refused(solid, "timeRemapEnabled", true),
             refused(solid, "index", 2), refused(c, "id", 2), refused(solid.opacity, "value", 5), refused(solid.transform, "matchName", "x"),
             refused(solid.transform, "name", "x"), refused(solid.transform, "name", "Transform"), refused(solid.transform, "enabled", false),
@@ -2132,7 +2390,7 @@ fn settings_take_effect_or_say_so() {
     );
     let yet = |m: &str| format!("Setting {m} is not supported by BAE scripting yet");
     let fixed = |m: &str| format!("Unable to set “{m}”. It is a readOnly attribute.");
-    assert_eq!(out[0], json!(vec![true; 24]));
+    assert_eq!(out[0], json!(vec![true; 27]));
     assert_eq!(
         out[1],
         json!([
@@ -2176,7 +2434,7 @@ fn settings_without_a_result_do_not_stop_a_script() {
         var set = [
             ["app", function () { return app; }, { disableRendering: true, disableScriptingProgressDialog: true,
                 exitAfterLaunchAndEval: false, exitCode: 2, reportErrorOnMissingFrame: true, saveProjectOnCrash: false }],
-            ["project", function () { return app.project; }, { toolType: 9013, transparencyGridThumbnails: true, gpuAccelType: 1814,
+            ["project", function () { return app.project; }, { toolType: 9013, transparencyGridThumbnails: true,
                 xmpPacket: "<x/>", feetFramesFilmType: 2412, framesUseFeetFrames: true, footageTimecodeDisplayStartType: 2213, displayStartFrame: 1 }],
             ["viewer", function () { return app.activeViewer; }, { activeViewIndex: 1, maximized: true }],
             ["queue", function () { return app.project.renderQueue; }, { queueNotify: true }],
@@ -2198,7 +2456,7 @@ fn settings_without_a_result_do_not_stop_a_script() {
         .iter()
         .map(|l| l.split(": ").next().unwrap())
         .collect();
-    assert_eq!(said.len(), 18, "once each: {said:?}");
+    assert_eq!(said.len(), 17, "once each: {said:?}");
     assert!(r.log[0].ends_with(
         "BAE has no such setting; the value is only kept for the script to read, the result is the same."
     ));
@@ -2219,6 +2477,199 @@ fn settings_without_a_result_do_not_stop_a_script() {
 
 /// Interpret Footage from a script: an assumed frame rate (0 gives the file's
 /// back), alpha and pixel aspect ratio.
+/// `inPoint` and `outPoint` past a layer's source, as AE 26.2.1 reads them back.
+#[test]
+fn out_points_stop_at_the_source() {
+    let mut fx = Fx::new();
+    let out = fx.ok(
+        r#"
+        var c = app.project.items.addComp("C", 64, 64, 1, 10, 24), l = c.layers.add(app.project.items.addComp("in", 64, 64, 1, 2, 24));
+        var s = c.layers.addSolid([1, 0, 0], "s", 10, 10, 1, 2), r = [];
+        l.outPoint = 5; r.push(l.outPoint); l.outPoint = 1.5; r.push(l.outPoint); l.startTime = 1; l.outPoint = 9; r.push(l.outPoint);
+        l.inPoint = 0; r.push(l.inPoint); s.outPoint = 9; r.push(s.outPoint); l.timeRemapEnabled = true; l.outPoint = 6; r.push(l.outPoint);
+        r
+    "#,
+    );
+    assert_eq!(out, json!([2.0, 1.5, 3.0, 1.0, 9.0, 6.0]));
+}
+
+/// Setting `inPoint` moves the out point along, by AE 26.2.1's own reckoning.
+#[test]
+fn an_in_point_takes_the_out_point_along() {
+    // Start, stretch, in and out; the new in point; what AE reads then.
+    let rows = [
+        ([0.0, 100.0, 1.0, 4.0], 2.0, [2.0, 5.0]),
+        ([1.0, 100.0, 1.0, 4.0], 2.0, [2.0, 6.0]),
+        ([2.0, 100.0, 3.0, 5.0], 1.0, [1.0, 5.0]),
+        ([-1.0, 100.0, 0.0, 3.0], 1.0, [1.0, 3.0]),
+        ([-1.0, 100.0, 0.0, 3.0], -2.0, [-2.0, 0.0]),
+        ([0.0, 200.0, 1.0, 4.0], 2.0, [2.0, 7.0]),
+        ([1.0, 200.0, 1.0, 5.0], 2.0, [2.0, 9.0]),
+        ([3.0, 200.0, 4.0, 8.0], 5.0, [5.0, 17.0]),
+        ([0.0, 50.0, 1.0, 4.0], 2.0, [2.0, 4.0]),
+        ([2.0, 50.0, 3.0, 5.0], 4.0, [4.0, 6.0]),
+        ([0.5, 100.0, 1.0, 4.0], 1.3, [1.3, 4.8]),
+    ];
+    let mut fx = Fx::new();
+    for (was, to, want) in rows {
+        let out = fx.ok(&format!(
+            r#"
+            var c = app.project.items.addComp("C", 64, 64, 1, 20, 24), l = c.layers.addSolid([1, 0, 0], "s", 10, 10, 1, 3), w = {was:?};
+            l.stretch = w[1]; l.startTime = w[0]; l.inPoint = w[2]; l.outPoint = w[3];
+            l.inPoint = {to}; [l.startTime, l.inPoint, l.outPoint]
+        "#
+        ));
+        for (got, want) in [out[1].clone(), out[2].clone()].iter().zip(want) {
+            let got = got.as_f64().unwrap();
+            assert!(
+                (got - want).abs() < 1e-6,
+                "{was:?} to {to}: {out}, not {want}"
+            );
+        }
+    }
+    // A pre-comp: no further than it lasts.
+    let out = fx.ok(
+        r#"
+        var c = app.project.items.addComp("C", 64, 64, 1, 10, 24), l = c.layers.add(app.project.items.addComp("in", 64, 64, 1, 2, 24)), r = [];
+        l.inPoint = 0.5; r.push([l.inPoint, l.outPoint]); l.outPoint = 1.5; l.inPoint = 1; r.push([l.inPoint, l.outPoint]);
+        r
+    "#,
+    );
+    assert_eq!(out, json!([[0.5, 2.0], [1.0, 2.0]]));
+}
+
+/// Values past a property's limits, as AE 26.2.1 takes them: one number is
+/// refused with AE's words and nothing changes, those of a list are brought back
+/// to the limit, and a refused `setValueAtTime` leaves the key AE has set by then.
+#[test]
+fn values_past_a_propertys_limits_are_refused() {
+    let mut fx = Fx::new();
+    let out = fx.ok(
+        r#"
+        var c = app.project.items.addComp("C", 100, 100, 1, 4, 25), s = c.layers.addSolid([1, 0, 0], "s", 100, 100, 1);
+        var op = s.opacity, mask = s.property("ADBE Mask Parade").addProperty("ADBE Mask Atom");
+        var blur = s.property("ADBE Effect Parade").addProperty("ADBE Gaussian Blur 2").property(1);
+        var feather = mask.property("ADBE Mask Feather");
+        var items = c.layers.addShape().property("ADBE Root Vectors Group").addProperty("ADBE Vector Group").property("ADBE Vectors Group");
+        var box = items.addProperty("ADBE Vector Shape - Rect"), points = items.addProperty("ADBE Vector Shape - Star").property("ADBE Vector Star Points");
+        function keys(p) { var r = []; for (var i = 1; i <= p.numKeys; i++) r.push(p.keyTime(i) + "=" + p.keyValue(i)); return r.join(" "); }
+        function said(p, f) {
+            try { f(); return p.numKeys ? keys(p) : p.value; }
+            catch (e) { return [e.message.replace("After Effects error: Unable to call ", ""), e.number, p.numKeys ? keys(p) : p.value]; }
+        }
+        function at(p) {
+            var r = [];
+            for (var i = 1; i < arguments.length; i++) { var v = arguments[i]; r.push(said(p, function () { p.setValue(v); })); }
+            return r;
+        }
+        var r = { opacity: at(op, 0, 100, 40, 101, -5, 123.456, -0.001, 1e30, "60", "x", [70], [50, 60], true, NaN, undefined),
+            // 32 bits: this is 100.
+            nearly: at(op, 100.0000001),
+            blur: at(blur, 1000, 1000.01, -1), feather: at(feather, [-5, 40000], [3, 4]),
+            points: at(points, 3, 2.5), round: at(box.property("ADBE Vector Rect Roundness"), 5, -1), size: at(box.property("ADBE Vector Rect Size"), [-3, 9]),
+            free: at(s.rotation, 1e6, -1e6) };
+        op.setValue(50);
+        r.time = [said(op, function () { op.setValueAtTime(1, 150); }), said(op, function () { op.setValueAtTime(1, 20); }),
+            said(op, function () { op.setValuesAtTimes([2, 2.5, 3], [60, 150, 70]); }), said(op, function () { op.setValuesAtTimes([2, 3], [60]); }),
+            said(op, function () { op.setValueAtKey(1, 101); }), said(op, function () { op.setValueAtKey(9, 10); }),
+            said(op, function () { op.setValueAtKey(2, 80); }), said(op, function () { op.setValue(1000); }), said(op, function () { op.setValue(10); })];
+        r
+    "#,
+    );
+    let no = |call: &str, n: i32, why: &str, now: Json| {
+        json!([
+            format!("“{call}” because of parameter {n}. {why}"),
+            1.0,
+            now
+        ])
+    };
+    let set = |why: &str, now: f64| no("setValue", 1, why, json!(now));
+    assert_eq!(
+        out["opacity"],
+        json!([
+            0.0,
+            100.0,
+            40.0,
+            set("Value 101 out of range 0 to 100.", 40.0),
+            set("Value -5 out of range 0 to 100.", 40.0),
+            set("Value 123.46 out of range 0 to 100.", 40.0),
+            set("Value -0 out of range 0 to 100.", 40.0),
+            set("Value 1.000000e+30 out of range 0 to 100.", 40.0),
+            60.0,
+            set("x is not a number.", 60.0),
+            70.0,
+            set("Array is not a number.", 70.0),
+            1.0,
+            set("NaN is not a number.", 1.0),
+            set("Value is undefined.", 1.0),
+        ])
+    );
+    assert_eq!(out["nearly"], json!([100.0]));
+    assert_eq!(
+        out["blur"],
+        json!([
+            1000.0,
+            set("Value 1000.01 out of range 0 to 1000.", 1000.0),
+            set("Value -1 out of range 0 to 1000.", 1000.0),
+        ])
+    );
+    assert_eq!(out["feather"], json!([[0.0, 32000.0], [3.0, 4.0]]));
+    assert_eq!(
+        out["points"],
+        json!([3.0, set("The range has no values.", 3.0)])
+    );
+    assert_eq!(
+        out["round"],
+        json!([5.0, set("Value -1 is less-than-0.", 5.0)])
+    );
+    assert_eq!(out["size"], json!([[0.0, 9.0]]));
+    assert_eq!(out["free"], json!([1e6, -1e6]));
+    let keyed = "After Effects error: Can not call setValue() on a property with keyframes. \
+                 Use setValueAtTime() or setValueAtKey() instead.";
+    let time = out["time"].as_array().unwrap();
+    assert_eq!(
+        time[..7],
+        [
+            no(
+                "setValueAtTime",
+                2,
+                "Value 150 out of range 0 to 100.",
+                json!("1=50")
+            ),
+            json!("1=20"),
+            no(
+                "setValuesAtTimes",
+                2,
+                "Value 150 out of range 0 to 100.",
+                json!("1=20 2=60")
+            ),
+            no(
+                "setValuesAtTimes",
+                2,
+                "Value array does not have 2 elements.",
+                json!("1=20 2=60")
+            ),
+            no(
+                "setValueAtKey",
+                2,
+                "Value 101 out of range 0 to 100.",
+                json!("1=20 2=60")
+            ),
+            no(
+                "setValueAtKey",
+                1,
+                "Value 9 out of range 1 to 2.",
+                json!("1=20 2=60")
+            ),
+            json!("1=20 2=80"),
+        ]
+    );
+    for refused in &time[7..] {
+        assert_eq!(refused[0].as_str(), Some(keyed));
+        assert_eq!(refused[2], json!("1=20 2=80"));
+    }
+}
+
 #[test]
 fn footage_is_interpreted_from_scripts() {
     let mut fx = Fx::new();
@@ -2433,6 +2884,45 @@ fn properties_know_their_range_and_state() {
             ],
             [true, false, true, true, false, true],
             [false, true, true, false, null, true]
+        ])
+    );
+}
+
+/// A layer with sound has an Audio group, as in AE; one without has none.
+#[test]
+fn layers_with_sound_have_audio_levels() {
+    let mut fx = Fx::new();
+    let made = "var c = app.project.items.addComp('C', 100, 80, 1, 4, 24), \
+                s = c.layers.addSolid([1, 0, 0], 'S', 100, 80, 1);";
+    fx.ok(made);
+    let look = "var s = app.project.item(1).layer(1) || app.project.item(2).layer(1);";
+    assert_eq!(
+        fx.ok(&format!("{look} [s.property('ADBE Audio Group'), s.audio]")),
+        json!([null, null])
+    );
+    let layer = query::comps(&fx.stage)[0].child("layers").unwrap();
+    let layer = fx.stage.children(&layer)[0].clone();
+    let source = fx.stage.prim(&layer).unwrap().value("source").cloned();
+    let sound = bae_model::Op::SetValue {
+        path: source.unwrap().as_prim_ref().unwrap().clone(),
+        attr: "has_audio".into(),
+        value: Some(Value::Bool(true)),
+    };
+    let author = fx.author.clone();
+    fx.stage
+        .transact(&author, "sound", |tx| tx.apply(sound))
+        .unwrap();
+    let set = "var g = s.property('ADBE Audio Group'), p = g.property('ADBE Audio Levels'); \
+               p.setValue([-6, -3]); \
+               [g.name, p.name, p.value, s.audio.audioLevels.value, s.property('Audio Levels').value]";
+    assert_eq!(
+        fx.ok(&format!("{look} {set}")),
+        json!([
+            "Audio",
+            "Audio Levels",
+            [-6.0, -3.0],
+            [-6.0, -3.0],
+            [-6.0, -3.0]
         ])
     );
 }
@@ -2807,4 +3297,38 @@ fn scripts_find_and_fix_broken_expressions() {
             20.0
         ])
     );
+}
+
+/// Where three points put a layer's corners: what After Effects 26.2.1 gives
+/// for a solid 200 × 100 (rotations, then the scale).
+#[test]
+fn a_transform_comes_from_three_points() {
+    let report = Fx::new().script(
+        r#"var s = app.project.items.addComp("C", 400, 300, 1, 2, 25)
+            .layers.addSolid([1, 0, 0], "S", 200, 100, 1), wrong = [], i, k;
+        var cases = [
+            [[[0,0,0],[60,80,0],[-80,60,0]], [0, 0, 53.1301, 50, 100, 100]],
+            [[[0,0,0],[60,0,80],[0,100,0]], [0, -53.1301, 0, 50, 100, 100]],
+            [[[0,0,0],[100,0,0],[50,100,0]], [0, 0, 0, 50, 100, 89.4427]],
+            [[[0,0,0],[100,0,0],[0,100,50]], [26.5651, 0, 0, 50, 111.8034, 100]],
+            [[[5,5,5],[105,55,5],[-45,105,5]], [0, 0, -153.4349, -55.9017, -111.8034, -400]],
+            [[[0,0,0],[-100,0,0],[0,100,0]], [-180, 0, -180, 50, 100, 100]],
+            [[[0,0,0],[100,0,0],[200,0,0]], [0, 0, 0, 50, 0, 0]],
+            [[[1,2,3],[31,42,53],[71,-18,13]], [-136.7357, 16.6912, -63.7093, 35.3553, 68.9348, 143.0449]]
+        ];
+        for (i = 0; i < cases.length; i++) {
+            var p = cases[i][0], t = s.calculateTransformFromPoints(p[0], p[1], p[2]);
+            var got = [t.xRotation, t.yRotation, t.zRotation].concat(t.scale);
+            for (k = 0; k < 6; k++) if (Math.abs(got[k] - cases[i][1][k]) > 1e-3) wrong.push(i + ": " + got.join(", "));
+            if (t.position.join() !== p[0].join() || t.anchorPoint.join() !== "0,0,0") wrong.push(i + " position");
+        }
+        function refused(f) { try { f(); return ""; } catch (e) { return e.message; } }
+        if (refused(function () { s.calculateTransformFromPoints(); }).indexOf("requires 3 parameters") < 0) wrong.push("none");
+        if (refused(function () { s.calculateTransformFromPoints([0, 0], [1, 0], [0, 1]); }).indexOf("3 elements") < 0) wrong.push("2-D");
+        if (refused(function () { s.calculateTransformFromPoints([0, 0, 0], [0, 0, 0], [0, 0, 0]); }).indexOf("zero vector") < 0) wrong.push("zero");
+        wrong.join("; ")"#,
+        json!({}),
+    );
+    assert_eq!(report.error, None);
+    assert_eq!(report.result, json!(""));
 }

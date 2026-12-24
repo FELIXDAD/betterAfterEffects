@@ -766,6 +766,16 @@ pub fn field_by_id(id: u32) -> Option<&'static Field> {
         .find(|f| f.id == id)
 }
 
+/// The range AE keeps the numbers of field `id` in (`None`: any number, or no
+/// number at all).
+pub fn range(id: u32) -> Option<[f64; 2]> {
+    match field_by_id(id)?.kind {
+        Number(_, min, max) => Some([min, max]),
+        Menu(_, options) => Some([1., options.len() as f64]),
+        Switch(_) | Angle(_) | Color(_) | Point | Gradient => None,
+    }
+}
+
 /// False on an instance after removing inherited styles. An untouched instance
 /// reads the source asset until its styles are made editable.
 pub const USE_SOURCE: &str = "layer_styles:use_source";

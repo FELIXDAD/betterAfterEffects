@@ -94,6 +94,13 @@ pub trait EffectTarget {
         pixel_scale: f64,
         format: wgpu::TextureFormat,
     ) -> Result<GpuImage, RenderError>;
+    /// [`Self::allocate_format`] for an image that render passes alone write.
+    fn allocate_drawn(
+        &mut self,
+        rect: IRect,
+        pixel_scale: f64,
+        format: wgpu::TextureFormat,
+    ) -> Result<GpuImage, RenderError>;
 }
 
 /// A target whose working images are of another format, for a part of an effect.
@@ -131,6 +138,14 @@ impl EffectTarget for InFormat<'_> {
         format: wgpu::TextureFormat,
     ) -> Result<GpuImage, RenderError> {
         self.0.allocate_format(rect, pixel_scale, format)
+    }
+    fn allocate_drawn(
+        &mut self,
+        rect: IRect,
+        pixel_scale: f64,
+        format: wgpu::TextureFormat,
+    ) -> Result<GpuImage, RenderError> {
+        self.0.allocate_drawn(rect, pixel_scale, format)
     }
 }
 
@@ -198,6 +213,15 @@ impl EffectTarget for EncodeContext<'_> {
     ) -> Result<GpuImage, RenderError> {
         EncodeContext::allocate_format(self, rect, pixel_scale, format)
     }
+
+    fn allocate_drawn(
+        &mut self,
+        rect: IRect,
+        pixel_scale: f64,
+        format: wgpu::TextureFormat,
+    ) -> Result<GpuImage, RenderError> {
+        EncodeContext::allocate_drawn(self, rect, pixel_scale, format)
+    }
 }
 
 /// Whether `input` lies on the texel grid its effect works in: then
@@ -261,6 +285,10 @@ pub const IMAGE_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::TEXTURE_BINDIN
     .union(wgpu::TextureUsages::RENDER_ATTACHMENT)
     .union(wgpu::TextureUsages::COPY_SRC)
     .union(wgpu::TextureUsages::COPY_DST);
+
+/// The same without storage: images that are only drawn into.
+const DRAWN_USAGE: wgpu::TextureUsages =
+    IMAGE_USAGE.difference(wgpu::TextureUsages::STORAGE_BINDING);
 
 /// A self-contained target: its own command encoder and a simple texture pool
 /// (textures are reused after [`Standalone::submit`] once no image refers to
@@ -447,7 +475,19 @@ impl EffectTarget for Standalone {
         format: wgpu::TextureFormat,
     ) -> Result<GpuImage, RenderError> {
         self.allocations += 1;
-        alloc(&self.gpu, &mut self.pool, rect, pixel_scale, format)
+        let size = (rect, pixel_scale);
+        alloc(&self.gpu, &mut self.pool, size, format, IMAGE_USAGE)
+    }
+
+    fn allocate_drawn(
+        &mut self,
+        rect: IRect,
+        pixel_scale: f64,
+        format: wgpu::TextureFormat,
+    ) -> Result<GpuImage, RenderError> {
+        self.allocations += 1;
+        let size = (rect, pixel_scale);
+        alloc(&self.gpu, &mut self.pool, size, format, DRAWN_USAGE)
     }
 }
 
@@ -472,9 +512,10 @@ impl Standalone {
         } = self;
         let gpu = gpu.clone();
         let working = *format;
-        let mut allocate = |rect: IRect, scale: f64, f: wgpu::TextureFormat| {
+        let mut allocate = |rect: IRect, scale: f64, f: wgpu::TextureFormat, drawn: bool| {
             *allocations += 1;
-            alloc(&gpu, pool, rect, scale, f)
+            let usage = if drawn { DRAWN_USAGE } else { IMAGE_USAGE };
+            alloc(&gpu, pool, (rect, scale), f, usage)
         };
         effect.render_with(
             &gpu,
@@ -491,9 +532,9 @@ impl Standalone {
 fn alloc(
     gpu: &GpuContext,
     pool: &mut Vec<(wgpu::Texture, bool)>,
-    rect: IRect,
-    pixel_scale: f64,
+    (rect, pixel_scale): (IRect, f64),
     format: wgpu::TextureFormat,
+    usage: wgpu::TextureUsages,
 ) -> Result<GpuImage, RenderError> {
     let [w, h] = [rect.width().max(1), rect.height().max(1)];
     let limit = gpu.limits().max_texture_dimension_2d;
@@ -506,10 +547,10 @@ fn alloc(
     }
     // Reuse a texture of the exact size that is free in this batch (textures are
     // marked free again by `Standalone::submit`).
-    let texture = match pool
-        .iter_mut()
-        .find(|(t, used)| !*used && t.width() == w && t.height() == h && t.format() == format)
-    {
+    let fits = |t: &wgpu::Texture| {
+        [t.width(), t.height()] == [w, h] && t.format() == format && t.usage() == usage
+    };
+    let texture = match pool.iter_mut().find(|(t, used)| !*used && fits(t)) {
         Some(slot) => {
             slot.1 = true;
             slot.0.clone()
@@ -526,7 +567,7 @@ fn alloc(
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format,
-                usage: IMAGE_USAGE,
+                usage,
                 view_formats: &[],
             });
             pool.push((t.clone(), true));

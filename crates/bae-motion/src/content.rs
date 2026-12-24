@@ -331,7 +331,7 @@ fn outline_points(stage: &Stage, item: &PrimPath, t: Time, out: &mut Vec<[f64; 2
     };
     if ty == PrimType::PATH {
         if let Some(Value::Bezier(b)) = query::sample_attr(stage, item, "path", t) {
-            out.extend(b.vertices);
+            out.extend(&b.vertices);
         }
     } else if ty == PrimType::SHAPE_GROUP {
         let Ok(inner) = child(item, query::CONTENTS) else {

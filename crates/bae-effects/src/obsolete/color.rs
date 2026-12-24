@@ -4,7 +4,6 @@ use crate::catalog::DefBuilder;
 
 pub(super) fn register(target: &Builtin, out: &mut Vec<Builtin>) {
     let alias = match target.info.match_name.as_str() {
-        "ADBE Color Balance 2" => balance(target),
         "ADBE Apply Color LUT2" => Definition::inherit(
             target,
             "ADBE Apply Color LUT",
@@ -13,7 +12,6 @@ pub(super) fn register(target: &Builtin, out: &mut Vec<Builtin>) {
             "应用颜色 LUT",
         )
         .finish(target, None),
-        "ADBE Brightness & Contrast 2" => brightness(target),
         "ADBE Exposure2" => exposure(target),
         "ADBE PhotoFilterPS" => photo_filter(target),
         "ADBE Pro Levels2" => levels(target, true),
@@ -45,33 +43,6 @@ fn range(p: &mut EffectParamDef, lo: f64, hi: f64) {
         *slider_min = slider_min.max(lo);
         *slider_max = slider_max.min(hi);
     }
-}
-
-fn brightness(target: &Builtin) -> Builtin {
-    let mut a = Definition::inherit(
-        target,
-        "ADBE Brightness & Contrast",
-        "brightness-contrast-legacy",
-        "Brightness & Contrast",
-        "亮度和对比度",
-    );
-    a.def.params.retain(|p| p.id <= 2);
-    range(a.param(1), -100., 100.);
-    for p in &mut a.def.params {
-        if let ParamKind::Slider { display, .. } = &mut p.kind {
-            *display = "pixels".into();
-        }
-    }
-    a.finish(
-        target,
-        Some(|p| {
-            Translation::replace([
-                (1, Value::Float(p.f(1))),
-                (2, Value::Float(p.f(2))),
-                (3, Value::Bool(true)),
-            ])
-        }),
-    )
 }
 
 fn legacy_channel(a: &mut Definition) {
@@ -118,7 +89,14 @@ fn exposure(target: &Builtin) -> Builtin {
             *name = name.replace("校正", "");
         }
     }
-    a.finish(target, None)
+    // The gammas are the power itself, the new ones one over it (AE 26.2.1).
+    a.finish(
+        target,
+        Some(|p| {
+            let power = |id| (id, Some(Value::Float(1. / p.f(id).max(0.1))));
+            Translation::patch(p, [5, 10, 15, 20].map(power))
+        }),
+    )
 }
 
 fn photo_filter(target: &Builtin) -> Builtin {
@@ -180,13 +158,20 @@ fn levels(target: &Builtin, individual: bool) -> Builtin {
 }
 
 fn map_levels(p: Params<'_>) -> Translation<'_> {
-    let id = if p.def.match_name == "ADBE Pro Levels" {
-        38
-    } else {
-        8
-    };
     let clip = |i| Some(Value::Int(if p.b(i) { 1 } else { 2 }));
-    Translation::patch(p, [(2, None), (id, clip(id)), (id + 1, clip(id + 1))])
+    if p.def.match_name == "ADBE Pro Levels" {
+        // Its data is only the histogram.
+        Translation::patch(p, [(2, None), (38, clip(38)), (39, clip(39))])
+    } else {
+        // Every channel's settings, as the new one's; not what does not start
+        // as they do in AE.
+        let ours = match p.value(2) {
+            Some(Value::Bytes(b)) => b.starts_with(&[0, 0x0f, 0x10, 0xa7]),
+            _ => true,
+        };
+        let data = p.value(2).filter(|_| ours).cloned();
+        Translation::patch(p, [(2, data), (8, clip(8)), (9, clip(9))])
+    }
 }
 
 fn alpha_levels(target: &Builtin, old: &str, id: &str, white: f64) -> Builtin {
@@ -222,34 +207,6 @@ fn alpha_levels(target: &Builtin, old: &str, id: &str, white: f64) -> Builtin {
                 (8, Value::Int(1)),
                 (9, Value::Int(1)),
             ])
-        }),
-    )
-}
-
-fn balance(target: &Builtin) -> Builtin {
-    let mut alias = Definition::inherit(
-        target,
-        "ADBE Color Balance",
-        "color-balance-legacy",
-        "Color Balance",
-        "颜色平衡",
-    );
-    let mut b = DefBuilder::new(&alias.def.match_name, &alias.def.name, "Obsolete");
-    for (id, en, zh) in [
-        (1, "Red Balance", "红色平衡"),
-        (2, "Green Balance", "绿色平衡"),
-        (3, "Blue Balance", "蓝色平衡"),
-    ] {
-        b = b.slider(id, en, zh, 0., [-100., 100.], [-100., 100.], 1, "none");
-    }
-    (alias.def, alias.info.param_names_zh) = b.build();
-    alias.finish(
-        target,
-        Some(|p| {
-            // The legacy control applies across all three tonal ranges.
-            Translation::replace(std::array::from_fn::<_, 9, _>(|i| {
-                (1 + i as u32, Value::Float(p.f(1 + i as u32 % 3)))
-            }))
         }),
     )
 }

@@ -74,6 +74,8 @@ cost = "2 * params.samples"           # 只有很重的效果要写：每个 pas
 | 值 | 含义 |
 |---|---|
 | `pixel-independent` | 输出像素只取决于同位置的输入像素（像素式效果自动具有） |
+| `keeps-alpha` | 不管参数怎么设，Alpha 都原样输出。这样的图层铺满画面、本来不透明时，下面的图层就不用画了 |
+| `keeps-opaque` | 不管参数怎么设，Alpha 是 1 的像素都还是 1，别的 Alpha 可以变。好处和 `keeps-alpha` 一样 |
 | `expands-buffer` | 结果可能超出输入范围（`grows = true` 时自动具有） |
 | `shrinks-buffer` | 结果可能小于输入范围 |
 | `non-param-vary` | 参数不变时结果也随时间变化（例如按时间变化的噪波） |
@@ -114,11 +116,12 @@ writes = "tmp"                      # output 或中间纹理名
 entry = "blur_vertical"
 reads = ["tmp"]
 writes = "output"                   # 最后一个 pass 必须写 output
-when = "params.radius > 5"          # 可选：成立时才执行这个 pass，只能用在写 output 的 pass 上
+when = "params.radius > 5"          # 可选：成立时才执行这个 pass
 zero_workgroup_memory = false       # 可选，默认 true：着色器自己先写后读 var<workgroup> 时，不再替它清零
+drawable = false                    # 可选，默认 true：每格只写自己那个像素的 pass，苹果显卡上宿主会改成“画”来加快；结果必须和计算逐位相同时写 false
 ```
 
-规则：pass 按顺序执行；同一个输出有几种画法时，每种一个 pass，用 `when` 选一个（至少要有一个写 output 的成立）；中间纹理要先被写过才能被读；pass 不能读自己的目标；入口实际读到的源必须列在 `reads` 里（宿主在加载时检查）。`var<workgroup>` 有几千个数时最好自己清零并写上 `zero_workgroup_memory = false`：自动清零会让 Windows 的着色器编译多花一分钟以上。
+规则：pass 按顺序执行；同一个输出有几种画法时，每种一个 pass，用 `when` 选一个（至少要有一个写 output 的成立）；写中间纹理的 pass 也可以有 `when`，读它的 pass 要写一样的，不成立时那张纹理不占内存；中间纹理要先被写过才能被读；pass 不能读自己的目标；入口实际读到的源必须列在 `reads` 里（宿主在加载时检查）。`var<workgroup>` 有几千个数时最好自己清零并写上 `zero_workgroup_memory = false`：自动清零会让 Windows 的着色器编译多花一分钟以上。
 
 ## `[[effect.param]]`
 

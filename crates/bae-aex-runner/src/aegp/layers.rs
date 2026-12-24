@@ -18,7 +18,7 @@ use bae_aex_host::ipc::{LayerDetail, LayerFacts, SourceItem};
 use super::idle::{self, IdleLayer, give, layer_handle, quoted};
 use super::script::{item_id, source_handle, utf16_handle};
 use super::{STUB_SLOTS, Stub, bad, by_name, ok};
-use crate::host::{When, running, unsupported};
+use crate::host::{CompSlot, FrameCall, When, running, unsupported};
 
 /// What a frame's layer handle cannot answer (BAE sends a frame's layers'
 /// timing and kind only), reported; a bad handle otherwise.
@@ -48,6 +48,14 @@ pub(super) fn sent(layer: ae::AEGP_LayerH) -> Option<(u32, LayerFacts)> {
     Some((id, facts?))
 }
 
+/// Whether `layer`, whose facts BAE sent, is a camera: it has no picture, so AE
+/// (26.2.1) has its own answers about it.
+fn is_camera(layer: ae::AEGP_LayerH) -> bool {
+    // SAFETY: layer handles are `When`s first.
+    let when = unsafe { layer.cast::<When>().as_ref() };
+    when.is_some_and(|w| w.layer.kind == bae_aex_host::ipc::LayerKind::Camera)
+}
+
 /// AE's layer flags of a frame's layer from what BAE sent (`when`: its
 /// kind, adjustment and 3D switches).
 pub(super) fn flags_of(f: &LayerFacts, when: &When) -> ae::AEGP_LayerFlags {
@@ -55,9 +63,10 @@ pub(super) fn flags_of(f: &LayerFacts, when: &When) -> ae::AEGP_LayerFlags {
     let points = matches!(when.layer.kind, LayerKind::Camera | LayerKind::Light);
     let all = [
         (f.enabled, ae::AEGP_LayerFlag_VIDEO_ACTIVE),
-        // (Also for a layer without audio: AE 26.2.1 has it on for a solid.)
-        (f.audio, ae::AEGP_LayerFlag_AUDIO_ACTIVE),
-        (f.effects, ae::AEGP_LayerFlag_EFFECTS_ACTIVE),
+        // (Also for a layer without audio: AE 26.2.1 has it on for a solid, but
+        // for no camera.)
+        (f.audio && !points, ae::AEGP_LayerFlag_AUDIO_ACTIVE),
+        (f.effects && !points, ae::AEGP_LayerFlag_EFFECTS_ACTIVE),
         (f.motion_blur, ae::AEGP_LayerFlag_MOTION_BLUR),
         (f.frame_blending != "off", ae::AEGP_LayerFlag_FRAME_BLENDING),
         (
@@ -85,7 +94,7 @@ pub(super) fn flags_of(f: &LayerFacts, when: &When) -> ae::AEGP_LayerFlags {
         ),
         (when.layer.adjustment, ae::AEGP_LayerFlag_ADJUSTMENT_LAYER),
         (f.time_remap, ae::AEGP_LayerFlag_TIME_REMAPPING),
-        (when.layer.three_d, ae::AEGP_LayerFlag_LAYER_IS_3D),
+        (when.layer.three_d || points, ae::AEGP_LayerFlag_LAYER_IS_3D),
         (f.solo, ae::AEGP_LayerFlag_SOLO),
         (f.markers_locked, ae::AEGP_LayerFlag_MARKERS_LOCKED),
         (f.null, ae::AEGP_LayerFlag_NULL_LAYER),
@@ -176,9 +185,14 @@ fn related(layer: ae::AEGP_LayerH, what: &str, of: &str) -> Result<ae::AEGP_Laye
 /// as in aerender).
 unsafe extern "C" fn active_layer(out: *mut ae::AEGP_LayerH) -> ae::A_Err {
     // SAFETY: called in a command or idle hook.
-    if unsafe { running() }.is_some() {
+    if let Some(call) = unsafe { running() } {
+        // While the user works at an effect's controls they are at its layer (AE
+        // 26.2.1 gives it then); while frames render nobody is at one.
+        let at_controls = call.dialog.is_some();
+        let own = call.frame.as_mut().filter(|_| at_controls);
+        let own = own.map_or(std::ptr::null_mut(), |f| (&raw mut f.when).cast());
         // SAFETY: the plug-in's out value.
-        return unsafe { give(Ok(std::ptr::null_mut()), out) };
+        return unsafe { give(Ok(own), out) };
     }
     let expr = "(function (c) { if (!(c instanceof CompItem)) return null; \
                 var s = c.selectedLayers; return s.length === 1 ? s[0] : null; })\
@@ -345,7 +359,7 @@ fn comp_seconds(when: &When, mode: ae::AEGP_LTimeMode, t: &ae::A_Time) -> Option
     let s = (t.scale != 0).then(|| f64::from(t.value) / f64::from(t.scale))?;
     Some(
         if mode == ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode {
-            when.layer.start + s * when.layer.stretch
+            when.layer.to_comp(s)
         } else {
             s
         },
@@ -433,7 +447,7 @@ unsafe extern "C" fn comp_to_layer_time(
     } {
         (Some(when), Some(t), Some(out)) if t.scale > 0 => {
             let seconds = f64::from(t.value) / f64::from(t.scale);
-            let local = (seconds - when.layer.start) / when.layer.stretch;
+            let local = when.layer.to_layer(seconds);
             *out = ae::A_Time {
                 value: (local * f64::from(t.scale)).round() as ae::A_long,
                 scale: t.scale,
@@ -585,11 +599,59 @@ unsafe extern "C" fn add_layer(
     }
 }
 
+/// Whether `slot`, a layer of the effect's comp or of a nested one, is within its in and
+/// out points at comp second `t` (`None`: the frame's) and not hidden by others' solo.
+pub(super) fn shows(frame: &FrameCall, slot: &CompSlot, t: Option<f64>) -> bool {
+    let facts = |s: &CompSlot, is: fn(&LayerFacts) -> bool| s.facts.as_ref().is_some_and(is);
+    let t = match t {
+        // (Of an earlier frame, what BAE said is of that one's time.)
+        None if !frame.ahead => return facts(slot, |f| f.active),
+        t => t.unwrap_or_else(|| frame.when.comp_seconds()),
+    };
+    let layer = &slot.when.layer;
+    let layers = frame
+        .nested_around(layer.id)
+        .map_or(&frame.comp, |n| &n.layers);
+    let solo = |f: &LayerFacts| f.solo;
+    let hidden = !facts(slot, solo) && layers.iter().any(|s| facts(s, solo));
+    (layer.in_point..layer.out_point).contains(&t) && !hidden
+}
+
+/// [`shows`] of layer `id`, whose facts are `f`, at the frame's time.
+fn active(id: u32, f: &LayerFacts) -> bool {
+    // SAFETY: called while the plug-in runs a command.
+    let frame = unsafe { running() }.and_then(|c| c.frame.as_ref());
+    let slot = frame.and_then(|frame| Some((frame, frame.slot(id)?)));
+    slot.map_or(f.active, |(frame, slot)| shows(frame, slot, None))
+}
+
+/// AEGP_IsLayerAudioReallyOn: its switch is on, and there is something to hear.
+unsafe extern "C" fn audio_really_on(layer: ae::AEGP_LayerH, on: *mut ae::A_Boolean) -> ae::A_Err {
+    let Some((id, f)) = sent(layer) else {
+        return not_while_rendering("whether a layer is heard in idle time");
+    };
+    let heard = f.audio && active(id, &f) && f.source.is_some_and(|s| s.has_audio);
+    // SAFETY: the plug-in's out value.
+    unsafe { put(on, ae::A_Boolean::from(heard)) }
+}
+
+/// AEGP_GetLayerToWorldXformFromView: as AEGP_GetLayerToWorldXform (AE 26.2.1
+/// gives the same for every layer, cameras too).
+unsafe extern "C" fn to_world_from_view(
+    layer: ae::AEGP_LayerH,
+    _view_time: *const ae::A_Time,
+    comp_time: *const ae::A_Time,
+    transform: *mut ae::A_Matrix4,
+) -> ae::A_Err {
+    // SAFETY: as the plug-in's call of the other.
+    unsafe { super::layer_to_world(layer, comp_time, transform) }
+}
+
 /// AEGP_IsLayerVideoReallyOn: on, and not hidden by another layer's solo.
 unsafe extern "C" fn video_really_on(layer: ae::AEGP_LayerH, on: *mut ae::A_Boolean) -> ae::A_Err {
-    if let Some((_, f)) = sent(layer) {
+    if let Some((id, f)) = sent(layer) {
         // SAFETY: the plug-in's out value.
-        return unsafe { put(on, ae::A_Boolean::from(f.enabled && f.active)) };
+        return unsafe { put(on, ae::A_Boolean::from(f.enabled && active(id, &f))) };
     }
     let body = "var solo = false; for (var i = 1; i <= c.numLayers; i++) \
                 if (c.layer(i).solo) solo = true; \
@@ -614,9 +676,11 @@ unsafe extern "C" fn used_as_matte(
         let frame = unsafe { running() }.and_then(|c| c.frame.as_ref());
         let is = frame.is_some_and(|frame| {
             let layers = frame.nested_around(id).map_or(&frame.comp, |n| &n.layers);
-            layers.iter().filter_map(|s| s.facts.as_ref()).any(|f| {
-                f.matte.as_ref().is_some_and(|(m, _)| *m == id)
-                    && (fill_active == 0 || (f.enabled && f.active))
+            layers.iter().any(|s| {
+                s.facts.as_ref().is_some_and(|f| {
+                    f.matte.as_ref().is_some_and(|(m, _)| *m == id)
+                        && (fill_active == 0 || f.enabled && shows(frame, s, None))
+                })
             })
         });
         // SAFETY: the plug-in's out value.
@@ -657,6 +721,9 @@ unsafe extern "C" fn has_matte(layer: ae::AEGP_LayerH, has: *mut ae::A_Boolean) 
 /// AEGP_GetTrackMatteLayer: null without one.
 unsafe extern "C" fn matte_layer(layer: ae::AEGP_LayerH, out: *mut ae::AEGP_LayerH) -> ae::A_Err {
     if let Some((_, f)) = sent(layer) {
+        if is_camera(layer) {
+            return crate::gaps::refused(ae::A_Err_PARAMETER as ae::A_Err);
+        }
         let to = f
             .matte
             .and_then(|(id, _)| frame_layer(id))
@@ -785,6 +852,8 @@ unsafe extern "C" fn transfer_mode(
     out: *mut ae::AEGP_LayerTransferMode,
 ) -> ae::A_Err {
     let mode = match sent(layer) {
+        // SAFETY: all-zero is a mode: AE's of a camera.
+        Some(_) if is_camera(layer) => Some(unsafe { std::mem::zeroed() }),
         Some((_, f)) => transfer(
             &f.blend,
             f.preserve_transparency,
@@ -829,6 +898,7 @@ unsafe extern "C" fn quality(layer: ae::AEGP_LayerH, out: *mut ae::AEGP_LayerQua
         return not_while_rendering("a layer's quality in idle time");
     };
     let q = match f.quality.as_str() {
+        _ if is_camera(layer) => ae::AEGP_LayerQual_WIREFRAME,
         "wireframe" => ae::AEGP_LayerQual_WIREFRAME,
         "draft" => ae::AEGP_LayerQual_DRAFT,
         _ => ae::AEGP_LayerQual_BEST,
@@ -845,6 +915,9 @@ unsafe extern "C" fn sampling_quality(
     let Some((_, f)) = sent(layer) else {
         return not_while_rendering("a layer's sampling quality in idle time");
     };
+    if is_camera(layer) {
+        return crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err);
+    }
     let q = if f.bicubic {
         ae::AEGP_LayerSamplingQual_BICUBIC
     } else {
@@ -1062,6 +1135,16 @@ fn implemented(version: i32) -> Vec<(&'static str, Stub)> {
             unsafe extern "C" fn(L, *const T, *mut ae::A_Matrix4) -> E
         ),
         f!(
+            "AEGP_GetLayerToWorldXformFromView",
+            to_world_from_view,
+            unsafe extern "C" fn(L, *const T, *const T, *mut ae::A_Matrix4) -> E
+        ),
+        f!(
+            "AEGP_IsLayerAudioReallyOn",
+            audio_really_on,
+            unsafe extern "C" fn(L, *mut B) -> E
+        ),
+        f!(
             "AEGP_GetLayerParent",
             parent,
             unsafe extern "C" fn(L, *mut L) -> E
@@ -1173,6 +1256,8 @@ mod tests {
             tree: None,
             text_outlines: Vec::new(),
             nested: None,
+            definitions: Vec::new(),
+            keys: None,
         };
         let base = LayerFacts {
             enabled: true,
@@ -1205,6 +1290,7 @@ mod tests {
                         pixel_aspect: 1.0,
                         has_video: true,
                         has_audio: false,
+                        ..SourceItem::default()
                     }),
                     ..base.clone()
                 },
@@ -1322,8 +1408,12 @@ mod tests {
                 in_point: 0.0,
                 out_point: 10.0,
                 stretch: 1.0,
+                draft: false,
+                pixel_aspect: 1.0,
+                duration: 10.0,
                 adjustment: false,
                 three_d: false,
+                solid: false,
                 bounds: [0.0, 0.0, 4.0, 4.0],
                 comp_background: [0.0; 3],
                 to_world: Some(IDENTITY),
@@ -1331,6 +1421,7 @@ mod tests {
                 id: 1,
             },
             linear: false,
+            asked: None,
         };
         let mut pixels = [0u8; 64];
         let mut input = World {
@@ -1433,7 +1524,10 @@ mod tests {
             draft_3d: false,
             hide_shy_layers: false,
             preserve_resolution: false,
+            preserve_frame_rate: false,
             downsample: 1,
+            label: 15,
+            comment: String::new(),
         }
     }
 

@@ -46,7 +46,14 @@ impl Builder<'_, '_> {
             layer_in: layer.in_point,
             layer_out: layer.out_point,
             layer_adjustment: layer.adjustment,
+            asked: None,
+            asked_then: None,
+            layer_draft: layer.draft(),
+            layer_pixel_aspect: layer.pixel_aspect,
+            layer_duration: layer.duration,
             layer_3d: layer.matrix_3d.is_some(),
+            first_of_solid: None,
+            input_opaque: false,
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
             scale: 1. / scale,
@@ -56,23 +63,26 @@ impl Builder<'_, '_> {
             linear: self.linear,
             purpose: self.purpose,
             float: !self.clamp,
-            open_input: false,
+            input: crate::Store::Cut,
+            whole: false,
             sixteen_bpc: self.sixteen_bpc,
             shutter: comp.shutter,
             motion_blur: !layer.motion_samples.is_empty(),
         };
         let params = frame.params(styles);
         let needed = effect.input_roi(&params, canvas);
-        let Some(mut source) = self.plan_layer(
-            comp,
-            index,
-            needed,
-            scale,
-            depth,
-            visiting,
-            LayerPass::BeforeStyles,
-        )?
-        else {
+        let source = self.gently(false, |b| {
+            b.plan_layer(
+                comp,
+                index,
+                needed,
+                scale,
+                depth,
+                visiting,
+                LayerPass::BeforeStyles,
+            )
+        });
+        let Some(mut source) = source? else {
             return Ok(());
         };
         let bounds = effect
@@ -92,6 +102,10 @@ impl Builder<'_, '_> {
             },
             None => None,
         };
+        let through = matte.and_then(|m| self.shows_through(m));
+        if through.is_some_and(|r| r.intersect(&bounds).is_empty()) {
+            return Ok(());
+        }
         let rect = source.bounds;
         let layer_bounds = source
             .content
@@ -124,7 +138,8 @@ impl Builder<'_, '_> {
         // The native stack needs the actual backdrop for exterior blend modes.
         // Scene images and all intermediate shading stay on the GPU.
         let mut layers = Vec::new();
-        let output_rect = if below.is_empty() {
+        let alone = below.is_empty();
+        let output_rect = if alone {
             bounds
         } else {
             let mut key = FxHasher::default();
@@ -179,7 +194,6 @@ impl Builder<'_, '_> {
             kind: NodeKind::Effect(Box::new(EffectNode {
                 settings,
                 aligned_layer_roi: false,
-                feedback: None,
                 layer: layer.path.clone(),
                 effect,
                 instance,
@@ -192,13 +206,17 @@ impl Builder<'_, '_> {
                 masks: Vec::new(),
                 samples: None,
                 pictures: usize::MAX,
+                part: None,
             })),
             rect: output_rect,
             pixel_scale: scale,
             key: key.finish(),
             cacheable: false,
         });
-        let bounds = output_rect;
+        let bounds = match through.filter(|_| alone) {
+            Some(through) => output_rect.intersect(&through),
+            None => output_rect,
+        };
         below.push(LayerOp {
             layer: layer.path.clone(),
             input: OpInput::Image(out),

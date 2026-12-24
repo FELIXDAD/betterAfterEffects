@@ -10,7 +10,7 @@ struct Params {
     source: FxImage,
     roi: vec4i,
     columns: u32,
-    float_depth: u32,
+    store: u32,
     pad: vec2u,
 }
 
@@ -141,7 +141,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
                 before_last = under;
             }
         }
-        if u.float_depth == 0u { image = clamp(image, vec4f(0.0), vec4f(1.0)); }
+        if u.store != 1u { image = clamp(image, vec4f(0.0), vec4f(1.0)); }
     }
-    textureStore(dst, vec2i(id.xy), image);
+    textureStore(dst, vec2i(id.xy), fx_stored(image, u.store));
 }

@@ -77,6 +77,9 @@ pub fn restore(app: &mut App, doc: &Document) {
                 .resource::<std::sync::Arc<bae_prefs::PrefsStore>>()
                 .is_some_and(|prefs| prefs.current().bool("type.do_not_warn_missing_fonts"));
         dialogs.check_project_fonts(stage, warn);
+        // (What an After Effects project misses is in its own report.)
+        let own = |place: &std::path::Path| !crate::files::is_ae_project(place);
+        dialogs.check_project_footage(doc.location().is_some_and(own));
     }
     let saved = doc
         .manifest_field(MANIFEST_KEY)
@@ -144,7 +147,8 @@ fn effects_used(stage: &Stage) -> Vec<String> {
         else {
             continue;
         };
-        if let Some(name) = effect.value("match_name").and_then(|v| v.as_str())
+        let name = effect.value("match_name").and_then(|v| v.as_str());
+        if let Some(name) = name.map(bae_model::effect::registered_name)
             && !names.iter().any(|n| n == name)
         {
             names.push(name.to_owned());
@@ -180,8 +184,34 @@ fn first_comp(stage: &Stage) -> Option<PrimPath> {
 }
 
 /// Run a file command with the view saved into the project and, when another
-/// project is open afterwards, restored from it.
+/// project is open afterwards, restored from it. A script that asked for the
+/// other project goes on.
 pub fn run_file_command(
+    app: &mut App,
+    doc: &mut Document,
+    workspace: &mut crate::ui::Workspace,
+    dialogs: &mut dyn FileDialogs,
+    inv: &Invocation,
+) -> Option<FileOutcome> {
+    let outcome = file_command(app, doc, workspace, dialogs, inv);
+    let script = inv.params.get("script_window").and_then(|v| v.as_u64());
+    if let Some(id) = script.filter(|_| inv.id != bae_ui::action::ids::SAVE)
+        && let Some(requests) = app.resource::<bae_ui_motion::script_services::Requests>()
+    {
+        match &outcome {
+            Some(FileOutcome::Read(_)) => requests.reading(id),
+            // Run again once the save is done, or the question answered.
+            Some(FileOutcome::Saving) => {}
+            _ if dialogs.waits() => {}
+            Some(FileOutcome::Replaced) => requests.finish(id, Ok(true.into())),
+            Some(FileOutcome::Cancelled) => requests.finish(id, Ok(false.into())),
+            _ => requests.finish(id, Err("could not replace the project".into())),
+        }
+    }
+    outcome
+}
+
+fn file_command(
     app: &mut App,
     doc: &mut Document,
     workspace: &mut crate::ui::Workspace,
@@ -209,55 +239,29 @@ pub fn run_file_command(
     let prefs = app
         .resource::<std::sync::Arc<bae_prefs::PrefsStore>>()
         .map(|store| store.current());
-    let script = inv
-        .params
-        .get("script_window")
-        .and_then(|v| v.as_u64())
-        .filter(|_| inv.id == bae_ui::action::ids::SAVE)
-        .and_then(|id| {
-            let requests = app.resource::<bae_ui_motion::script_services::Requests>()?;
-            Some((id, requests.clone(), requests.take_save(id)?))
-        });
-    let mut outcome = if let Some((_, _, Some(target))) = &script {
-        if files::save_target(target) != *target {
-            Some(FileOutcome::Failed)
-        } else {
-            // A script's save replaces an existing file without asking (AE's
-            // `Project.save(file)`): nobody is there to answer an alert.
-            Some(files::save_picked(doc, dialogs, target.clone(), true))
+    let outcome = match script_save(app, inv) {
+        Some(save) => {
+            let (outcome, text) =
+                files::save_for_script(doc, dialogs, save.path.as_deref(), save.user_waits());
+            let result = match outcome {
+                FileOutcome::Saved => Ok(text),
+                _ => Err(text),
+            };
+            // Nobody waits for it: the user hears why it was not saved.
+            if let Some(Err(error)) = save.tell(result)
+                && outcome == FileOutcome::Failed
+            {
+                dialogs.error(&error);
+            }
+            Some(outcome)
         }
-    } else {
-        files::run(
+        None => files::run(
             doc,
             dialogs,
             inv,
             prefs.as_deref().and_then(files::template_path),
-        )
+        ),
     };
-    if script.is_some() && outcome == Some(FileOutcome::Saving) {
-        // The script goes on once the file is there.
-        let saved = std::iter::from_fn(|| doc.wait_save()).last();
-        outcome = Some(match saved {
-            Some(done) => match done.result {
-                Ok(()) => FileOutcome::Saved,
-                Err(error) => {
-                    dialogs.error(&files::save_error(&done.target, &error));
-                    FileOutcome::Failed
-                }
-            },
-            None => FileOutcome::Failed,
-        });
-    }
-    if let Some((id, requests, _)) = script {
-        requests.finish(
-            id,
-            match &outcome {
-                Some(FileOutcome::Saved) => Ok(serde_json::Value::Null),
-                Some(FileOutcome::Cancelled) => Err("save cancelled".into()),
-                _ => Err("could not save the project".into()),
-            },
-        );
-    }
     if let Some(location) = app.resource::<bae_ui::files::ProjectFile>() {
         location.set(doc.location().map(std::path::Path::to_owned));
     }
@@ -265,6 +269,19 @@ pub fn run_file_command(
         project_opened(app, doc, workspace);
     }
     outcome
+}
+
+/// The save a script asked for with `inv`.
+fn script_save(app: &App, inv: &Invocation) -> Option<bae_ui_motion::script_services::ScriptSave> {
+    use bae_ui_motion::script_services::{Desktop, Requests};
+    if inv.id != bae_ui::action::ids::SAVE {
+        return None;
+    }
+    if let Some(id) = inv.params.get("script_window").and_then(|v| v.as_u64()) {
+        return app.resource::<Requests>()?.take_save(id);
+    }
+    inv.params.get("after_script")?;
+    app.resource::<Desktop>()?.take_save()
 }
 
 /// Another project is open now: Home goes away, the project's view and
@@ -280,6 +297,13 @@ pub fn project_opened(app: &mut App, doc: &Document, workspace: &mut crate::ui::
     bae_ui_motion::end_tracking(app.resources());
 }
 
+/// The project to open could not be read, as `error` says. Whether a script
+/// opened it, which goes on with the error.
+pub fn script_opens_nothing(app: &App, error: &str) -> bool {
+    app.resource::<bae_ui_motion::script_services::Requests>()
+        .is_some_and(|requests| requests.read(Err(error.to_owned())))
+}
+
 /// Open Project, once the project was read ([`files::read_project`]; the
 /// unsaved-changes question came before the read): it becomes the open
 /// project. An After Effects one (`from_ae`) opens untitled.
@@ -288,7 +312,7 @@ pub fn open_read_project(
     doc: &mut Document,
     workspace: &mut crate::ui::Workspace,
     path: &std::path::Path,
-    opened: bae_package::OpenedProject,
+    opened: impl Into<crate::document::ReadProject>,
     from_ae: Option<crate::document::AepSource>,
 ) {
     remember(app, doc);
@@ -302,6 +326,9 @@ pub fn open_read_project(
         location.set(doc.location().map(std::path::Path::to_owned));
     }
     project_opened(app, doc, workspace);
+    if let Some(requests) = app.resource::<bae_ui_motion::script_services::Requests>() {
+        requests.read(Ok(()));
+    }
     tracing::info!("opened {}", path.display());
 }
 

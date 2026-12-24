@@ -102,6 +102,10 @@ pub struct CreateCompParams {
     /// Folder to create the comp in (default /comps, created if missing).
     #[serde(default)]
     pub parent: Option<PrimPath>,
+    /// Folder inside `parent` (then by default the one of imported files) to put it in,
+    /// `/`-separated; created when missing.
+    #[serde(default)]
+    pub folder: Option<String>,
     /// Width in pixels (default 1920).
     #[serde(default = "default_width")]
     pub width: u32,
@@ -166,10 +170,18 @@ impl Command for CreateComp {
                 parent
             }
             None => {
-                let folder = PrimPath::new(COMPS_FOLDER).expect("valid");
+                let folder = match p.folder {
+                    Some(_) => query::ASSETS_FOLDER,
+                    None => COMPS_FOLDER,
+                };
+                let folder = PrimPath::new(folder).expect("valid");
                 ensure_folder(tx, &folder)?;
                 folder
             }
+        };
+        let parent = match &p.folder {
+            Some(rel) => crate::import::folder_path(tx, &parent, rel, None)?,
+            None => parent,
         };
         let name = p
             .name

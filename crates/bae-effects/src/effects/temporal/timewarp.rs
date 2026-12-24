@@ -127,7 +127,10 @@ pub(super) fn render(
         _ => &[Part::All],
     };
     let mut out = None;
-    for (frame, phases) in pairs {
+    // Those there are: the layer may have no picture at some of the times.
+    pairs.retain(|(frame, _)| frame_at(target, p, input, source_frame_time(p, *frame)).is_some());
+    let frames = pairs.len();
+    for (i, (frame, phases)) in pairs.into_iter().enumerate() {
         let plate = |frame| {
             let time = source_frame_time(p, frame);
             let sample = |id| {
@@ -150,7 +153,10 @@ pub(super) fn render(
             .any(|p| *p > 1e-4)
             .then(|| plate(frame + 1.))
             .flatten();
-        for &part in parts {
+        for (k, &part) in parts.iter().enumerate() {
+            // How the last sum is written: that is the result.
+            let last = i + 1 == frames && k + 1 == parts.len();
+            let how = if last { p.store() } else { p.step() };
             let prep = |target: &mut dyn EffectTarget, src: &GpuImage, plate: &Plate| {
                 prepare(target, &full, src, plate.matte.as_ref(), part, v)
             };
@@ -159,11 +165,11 @@ pub(super) fn render(
                 out = Some(accumulate(
                     target,
                     pass,
-                    p,
                     input,
                     out,
                     &first,
                     phases.len() as f32 * weight,
+                    how,
                 )?);
                 continue;
             };
@@ -173,20 +179,20 @@ pub(super) fn render(
                 out = Some(accumulate(
                     target,
                     pass,
-                    p,
                     input,
                     out,
                     &first,
                     (phases.len() as f32 - mix) * weight,
+                    p.step(),
                 )?);
                 out = Some(accumulate(
                     target,
                     pass,
-                    p,
                     input,
                     out,
                     &second,
                     mix * weight,
+                    how,
                 )?);
                 continue;
             }
@@ -223,7 +229,7 @@ pub(super) fn render(
                 analysis: flow::Analysis::timewarp(v),
             };
             let [ab, ba] = pair.both(target)?;
-            for phase in &phases {
+            for (j, phase) in phases.iter().enumerate() {
                 let image = pair.interpolate(
                     target,
                     [&first, &second],
@@ -232,7 +238,8 @@ pub(super) fn render(
                     v.b(12),
                     v.popup(14) == 2,
                 )?;
-                out = Some(accumulate(target, pass, p, input, out, &image, weight)?);
+                let how = if j + 1 == phases.len() { how } else { p.step() };
+                out = Some(accumulate(target, pass, input, out, &image, weight, how)?);
             }
         }
     }

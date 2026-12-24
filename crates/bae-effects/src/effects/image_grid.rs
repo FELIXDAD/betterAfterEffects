@@ -5,6 +5,7 @@ use std::sync::Arc;
 use bae_gpu::wgpu;
 use bae_render::{EffectParams, GpuImage, IRect, ImageAlpha, RenderError};
 
+use crate::drawn;
 use crate::gpu::{self, Binding, Kernel, KernelKey, KernelSource, Runtime, UniformWriter};
 
 pub(crate) const CHANNEL_MATH: &str = bae_gpu::wgsl!("../shaders/channel_math.wgsl");
@@ -130,12 +131,16 @@ pub(crate) fn kernel_of(
         let format_name = crate::blur::format_name(format)?;
         Ok(KernelSource {
             label,
-            wgsl: [CHANNEL_MATH, bae_gpu::wgsl!("../shaders/image_grid.wgsl")]
-                .iter()
-                .chain(source)
-                .copied()
-                .collect::<String>()
-                .replace("WORKING_FORMAT", format_name),
+            wgsl: [
+                CHANNEL_MATH,
+                crate::common::STORED,
+                bae_gpu::wgsl!("../shaders/image_grid.wgsl"),
+            ]
+            .iter()
+            .chain(source)
+            .copied()
+            .collect::<String>()
+            .replace("WORKING_FORMAT", format_name),
             entry,
             bindings: std::iter::once((0, Binding::Uniform(uniform_size)))
                 .chain((1..=input_count).map(|slot| (slot, Binding::Texture)))
@@ -144,6 +149,74 @@ pub(crate) fn kernel_of(
             workgroup,
         })
     })
+}
+
+/// `fx_filtered`: [`FxImage`]'s premultiplied pixels between texel centres, clear
+/// beyond its edges, read with one sample of the GPU's. The texture can be larger
+/// than the image in it, and hold what others left there: see
+/// `GpuContext::loads_edge_texels`.
+const FILTERED: &str = "
+override LOAD_EDGE_TEXELS: bool = false;
+@group(0) @binding(4) var fx_linear: sampler;
+fn fx_filtered(t: texture_2d<f32>, img: FxImage, p: vec2f) -> vec4f {
+    let texel = (p - img.origin) * img.scale;
+    let size = vec2f(img.size);
+    if LOAD_EDGE_TEXELS && any(texel > size - (0.5 + 1.0 / 64.0)) { return fx_bilinear(t, img, p, false); }
+    let inside = saturate(min(texel, size - texel) + 0.5);
+    let at = clamp(texel, vec2f(0.5), size - 0.5) / vec2f(textureDimensions(t));
+    return textureSampleLevel(t, fx_linear, at, 0.0) * inside.x * inside.y;
+}
+";
+/// The same on a device that does not filter floats.
+const UNFILTERED: &str = "
+fn fx_filtered(t: texture_2d<f32>, img: FxImage, p: vec2f) -> vec4f {
+    return fx_bilinear(t, img, p, false);
+}
+";
+
+/// [`kernel`] for a shader that reads its first input with `fx_filtered`; the
+/// sampler comes after the output (binding 4) where the second value is true.
+pub(crate) fn kernel_filtered(
+    rt: &Runtime,
+    format: wgpu::TextureFormat,
+    label: &'static str,
+    source: &str,
+    uniform_size: u32,
+) -> Result<(Arc<Kernel>, bool), RenderError> {
+    let filtered = crate::effects::spatial::filterable(rt, format);
+    let key = KernelKey {
+        owner: Arc::from(label),
+        entry: Arc::from(if filtered { "main filtered" } else { "main" }),
+        variant: gpu::format_key(format),
+    };
+    let kernel = rt.kernel(&key, || {
+        let mut bindings = vec![
+            (0, Binding::Uniform(uniform_size)),
+            (1, Binding::Texture),
+            (2, Binding::Texture),
+            (3, Binding::Storage(format)),
+        ];
+        if filtered {
+            bindings[1].1 = Binding::FilterableTexture;
+            bindings.push((4, Binding::LinearSampler));
+        }
+        Ok(KernelSource {
+            label,
+            wgsl: [
+                CHANNEL_MATH,
+                crate::common::STORED,
+                bae_gpu::wgsl!("../shaders/image_grid.wgsl"),
+                if filtered { FILTERED } else { UNFILTERED },
+                source,
+            ]
+            .concat()
+            .replace("WORKING_FORMAT", crate::blur::format_name(format)?),
+            entry: "main",
+            bindings,
+            workgroup: [8, 8, 1],
+        })
+    })?;
+    Ok((kernel, filtered))
 }
 
 /// Re-samples a source at the layer-aligned render texel centres. The returned
@@ -163,21 +236,17 @@ pub(crate) fn sample_grid(
         48,
         1,
     )?;
-    let out = target.allocate(rect, 1.)?;
+    let out = drawn::output(target, &k, rect, 1.)?;
     let mut params = UniformWriter::with_size(48);
     image_coords(&mut params, 0, input, grid);
     params.i32s(32, &rect4(rect));
     let offset = gpu::push_uniform(&rt, &params);
-    let group = rt.bind_group(
-        &k,
-        &[
-            gpu::Resource::Uniform,
-            gpu::Resource::View(&input.view),
-            gpu::Resource::View(&out.view),
-        ],
-    );
-    let pass = target.compute_pass();
-    gpu::dispatch(pass, &k, &group, &[offset], rect.size());
+    let resources = [
+        gpu::Resource::Uniform,
+        gpu::Resource::View(&input.view),
+        gpu::Resource::View(&out.view),
+    ];
+    drawn::run(target, &k, &resources, offset, &out, rect.size());
     Ok(out)
 }
 

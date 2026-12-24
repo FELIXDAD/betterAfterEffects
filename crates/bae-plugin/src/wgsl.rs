@@ -20,6 +20,7 @@
 
 use std::fmt::Write as _;
 
+use bae_gpu::draws;
 use naga::valid::{Capabilities, GlobalUse, ModuleInfo, ValidationFlags, Validator};
 
 use crate::diag::Diagnostic;
@@ -63,6 +64,9 @@ pub const FRAME_INPUT_OPAQUE: u32 = 32;
 
 /// 16 bits per channel, with integer quantization.
 pub const FRAME_16_BPC: u32 = 64;
+/// The pass writes the effect's result and After Effects has whole numbers
+/// there (`EffectParams::whole`): `bae_depth_clamp` rounds as well.
+pub const FRAME_WHOLE: u32 = 128;
 
 /// Summary of what the prelude provides, for documentation and error messages.
 pub const PRELUDE_DOC: &str = "\
@@ -219,6 +223,7 @@ const BAE_FRAME_INPUT_STRAIGHT: u32 = 16u;
 const BAE_FRAME_INPUT_OPAQUE: u32 = 32u;
 
 const BAE_FRAME_16_BPC: u32 = 64u;
+const BAE_FRAME_WHOLE: u32 = 128u;
 const BAE_FRAME_HIGH_QUALITY: u32 = 4u;
 
 @group(0) @binding(0) var<uniform> frame: BaeFrame;
@@ -293,14 +298,23 @@ fn bae_store(p: vec2<i32>, c: vec4<f32>) {
     let _ = writeln!(
         s,
         "
-// 8 / 16 bpc: premultiplied colour clamped like an integer buffer (straight
-// values in [0, 1]); 32 bpc keeps what the target can hold.
+// 8 / 16 bpc: premultiplied colour as an integer buffer holds it (straight
+// values in [0, 1], the result rounded where After Effects has one, as in
+// `fx_stored`); 32 bpc keeps what the target can hold.
 fn bae_depth_clamp(c: vec4<f32>) -> vec4<f32> {{
     if ((frame.flags & BAE_FRAME_FLOAT) != 0u) {{
         return {kept};
     }}
     let a = clamp(c.a, 0.0, 1.0);
-    return vec4<f32>(clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(a)), a);
+    let rgb = clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(a));
+    if ((frame.flags & BAE_FRAME_WHOLE) == 0u || a == 0.0) {{
+        return vec4<f32>(rgb, a);
+    }}
+    let steps = select(255.0, 32768.0, (frame.flags & BAE_FRAME_16_BPC) != 0u);
+    let level = vec4<f32>(rgb / a, a) * steps;
+    let n = floor(level + min(level / 1024.0, vec4<f32>(0.09375)) + 0.5);
+    let whole = select(n / steps, vec4<f32>(1.0), n >= vec4<f32>(steps));
+    return vec4<f32>(whole.rgb * whole.a, whole.a);
 }}"
     );
     s.push_str(
@@ -488,6 +502,20 @@ fn {PIXEL_KERNEL_ENTRY}(@builtin(global_invocation_id) id: vec3<u32>) {{
         wx = PIXEL_WORKGROUP[0],
         wy = PIXEL_WORKGROUP[1],
     )
+}
+
+/// The pass `entry` of an effect's `source` (made of its author's `files`) as
+/// the fragment shader of a draw ([`bae_gpu::draws`]), if it writes each
+/// pixel's own colour and nothing else.
+pub fn fragment_shader(source: &str, files: &[SourceFile], entry: &str) -> Option<String> {
+    let shared = ["bae_out", "var<workgroup>"];
+    if (files.iter()).any(|f| shared.iter().any(|shared| f.text.contains(shared))) {
+        return None;
+    }
+    draws::fragment_shader(source, BINDING_OUT, entry, |_, id, body| {
+        let own = [format!("bae_target_pixel({id})")];
+        draws::stores_only(source, "bae_store(", &own, body)
+    })
 }
 
 /// An author WGSL file (package-relative path and contents).

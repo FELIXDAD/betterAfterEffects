@@ -29,6 +29,35 @@ pub fn with_sequence_playback<T>(schedule: SequencePlayback, render: impl FnOnce
     render()
 }
 
+/// How the footage of a frame is read ([`with_reading`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Reading {
+    /// Only frames that are decoded already. Without one of them the rendered
+    /// frame is incomplete ([`crate::RenderedFrame::incomplete`]): this thread
+    /// never waits for a decoder.
+    pub decoded_only: bool,
+    /// The frame plays: the next ones are decoded in the background.
+    pub plays: bool,
+}
+
+thread_local! {
+    static READING: std::cell::Cell<Reading> = const {
+        std::cell::Cell::new(Reading { decoded_only: false, plays: false })
+    };
+}
+
+/// Renders with the footage read as `reading` says.
+pub fn with_reading<T>(reading: Reading, render: impl FnOnce() -> T) -> T {
+    struct Restore(Reading);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            READING.set(self.0);
+        }
+    }
+    let _restore = Restore(READING.replace(reading));
+    render()
+}
+
 pub(crate) use imp::FootageCache;
 
 /// Footage drawn as colour bars (or another placeholder) instead of its
@@ -202,6 +231,8 @@ mod imp {
         color_hash: u64,
         /// Its pixels are floats, which may be linear light and pass 1.
         float: bool,
+        /// The file has no alpha.
+        opaque: bool,
         /// An image or a sequence of them, and the id of its format.
         image: bool,
         format: String,
@@ -262,6 +293,7 @@ mod imp {
             Ok(Self {
                 size: [video.width, video.height],
                 float: video.sample_type != bae_media::SampleType::UInt,
+                opaque: video.alpha == AlphaMode::Opaque,
                 image: info.kind != bae_media::MediaKind::Movie,
                 format: info.format.clone(),
                 clips,
@@ -386,6 +418,14 @@ mod imp {
             self.rate
         }
 
+        fn opaque(&self) -> bool {
+            !self.request.invert_alpha
+                && match self.request.alpha_override {
+                    None => self.opaque,
+                    Some(alpha) => alpha == AlphaMode::Ignore,
+                }
+        }
+
         /// Its frames' colours are converted (known after the first).
         fn takes_texture(&self) -> bool {
             matches!(&*self.prepared.lock().unwrap(), Some((_, Some(_))))
@@ -412,18 +452,33 @@ mod imp {
             ));
         }
 
+        fn keep_ready(&self, batches: &mut crate::source::FrameBatches, request: &SourceRequest) {
+            self.batch(batches, request);
+        }
+
         fn render(
             &self,
             ctx: &mut EncodeContext<'_>,
             request: &SourceRequest,
         ) -> Result<GpuImage, RenderError> {
-            let frame = match self.library.frame_at_ahead(
-                &self.path,
-                &self.open,
-                &self.frame_request(request),
-                request.time,
-                &self.gpu,
-            ) {
+            let wanted = self.frame_request(request);
+            let super::Reading {
+                decoded_only,
+                plays,
+            } = super::READING.get();
+            if decoded_only
+                && !self
+                    .library
+                    .is_decoded(&self.path, &self.open, &wanted, request.time)
+            {
+                return Err(crate::warming_up("a footage frame"));
+            }
+            let (path, open, time) = (&self.path, &self.open, request.time);
+            let frame = match plays {
+                true => (self.library).frame_playing(path, open, &wanted, time, &self.gpu),
+                false => (self.library).frame_at_ahead(path, open, &wanted, time, &self.gpu),
+            };
+            let frame = match frame {
                 Ok(frame) => frame,
                 // Not a failed frame: colour bars (the library remembers why,
                 // and the Project panel shows the item as unreadable).

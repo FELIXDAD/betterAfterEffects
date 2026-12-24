@@ -173,7 +173,7 @@ impl Command for AddStroke {
         let values = [
             ("name", Value::String(format!("{base} {n}"))),
             ("tool", Value::Enum(p.tool.clone())),
-            ("path", Value::Bezier(path)),
+            ("path", Value::Bezier(path.into())),
             ("color", Value::Color(p.color)),
             ("diameter", Value::Float(diameter)),
             ("angle", Value::Float(p.angle)),
@@ -320,15 +320,16 @@ impl Command for ExtendStroke {
         if let Some(layer) = query::owning_layer(tx.stage(), &p.stroke) {
             ensure_unlocked(tx.stage(), std::slice::from_ref(&layer))?;
         }
-        let Some(Value::Bezier(mut path)) = query::static_value(&view, "path") else {
+        let Some(Value::Bezier(path)) = query::static_value(&view, "path") else {
             return Err(fail("the stroke has no path"));
         };
+        let mut path = std::sync::Arc::unwrap_or_clone(path);
         for q in p.points {
             path.vertices.push(q);
             path.in_tangents.push([0.0, 0.0]);
             path.out_tangents.push([0.0, 0.0]);
         }
-        set(tx, &p.stroke, "path", Value::Bezier(path))
+        set(tx, &p.stroke, "path", Value::Bezier(path.into()))
     }
 }
 

@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
-use bae_model::{AssetFile, PrimPath};
+use bae_model::{AssetFile, PrimPath, UNDO_GROUP, UndoGroup};
 use bae_package::{AssetLocator, RelinkPlan};
 use bae_ui::{PanelContext, files::ProjectFile, tr};
 
@@ -37,8 +37,9 @@ pub(super) fn start(cx: &PanelContext<'_>, item: &PrimPath, chosen: &Path) -> bo
     };
     let name = file.original.rsplit(['/', '\\']).next().unwrap_or_default();
     let sequence = view.value("kind").and_then(|v| v.as_str()) == Some("sequence");
-    // Only the same file (a frame of the same series) relinks; another one
-    // replaces the footage at once.
+    // Only the same file (a frame of the same series) relinks. Another one
+    // replaces the footage, and where that is missing, the rest that moved
+    // along with it is still looked for.
     let same = if sequence {
         let pattern = view.value("sequence:pattern").and_then(|v| v.as_str());
         bae_package::resolve::same_series(name, chosen, pattern)
@@ -47,7 +48,7 @@ pub(super) fn start(cx: &PanelContext<'_>, item: &PrimPath, chosen: &Path) -> bo
             .file_name()
             .is_some_and(|s| s.eq_ignore_ascii_case(name))
     };
-    if !same {
+    if !same && !crate::footage_status::found(cx.resources).is_missing(item) {
         return false;
     }
     let session = crate::common::session(cx.resources);
@@ -88,18 +89,27 @@ pub(super) fn start(cx: &PanelContext<'_>, item: &PrimPath, chosen: &Path) -> bo
             return Err("cancelled".into());
         }
         let stage = stage().map_err(|e| e.to_string())?;
-        let plan = bae_package::resolve::plan_relink_nearby(
-            &stage,
-            &locator,
-            &item,
-            &chosen,
-            true,
-            project_dir.as_deref(),
-            || cancel.load(Ordering::Relaxed),
-        )
-        .map_err(|e| e.to_string())?;
-        if !sequence && plan.mapping.is_none() {
-            return Ok(None);
+        let project_dir = project_dir.as_deref();
+        let cancelled = || cancel.load(Ordering::Relaxed);
+        use bae_package::resolve::{plan_others, plan_relink_nearby};
+        let plan = if same {
+            plan_relink_nearby(
+                &stage,
+                &locator,
+                &item,
+                &chosen,
+                true,
+                project_dir,
+                cancelled,
+            )
+        } else {
+            plan_others(&stage, &locator, &item, &chosen, project_dir, cancelled)
+        };
+        let mut plan = plan.map_err(|e| e.to_string())?;
+        // Another file is read as one: its size, its length, its rate.
+        plan.replaced &= !(same && sequence);
+        if plan.replaced {
+            plan.relinks.retain(|relink| relink.path != item);
         }
         Ok(Some(plan))
     };
@@ -144,17 +154,27 @@ pub(crate) fn poll(ctx: &egui::Context, cx: &mut PanelContext<'_>) -> bool {
     let job = state.locating.take().unwrap();
     drop(state);
     match result {
-        Ok(None) => super::replace_individual(cx, job.item.clone(), job.chosen.clone()),
+        Ok(None) => super::replace_individual(cx, job.item.clone(), job.chosen.clone(), None),
         Ok(Some(plan)) => {
             for relink in &plan.relinks {
                 super::auto_reload::invalidate(cx.resources, &relink.file.original);
             }
-            cx.invoke_with(
-                "asset.set_files",
-                serde_json::json!({"assets": plan.relinks, "revision": job.revision}),
-            );
-            let others = plan.relinks.len() - 1;
-            if others != 0 || !plan.still_missing.is_empty() {
+            let others = plan.relinks.len() - usize::from(!plan.replaced);
+            let group = plan.replaced.then(UndoGroup::new);
+            if !plan.relinks.is_empty() {
+                let mut params =
+                    serde_json::json!({"assets": plan.relinks, "revision": job.revision});
+                if let Some(group) = group {
+                    params[UNDO_GROUP] = serde_json::json!(group);
+                }
+                cx.invoke_with("asset.set_files", params);
+            }
+            if plan.replaced {
+                super::replace_individual(cx, job.item.clone(), job.chosen.clone(), group);
+            }
+            // (Another file chosen for the only one there was, or for one of
+            // several that have nothing to do with each other.)
+            if others != 0 || !plan.replaced && !plan.still_missing.is_empty() {
                 crate::dialogs::alert(
                     cx,
                     tr("Replace Footage File"),

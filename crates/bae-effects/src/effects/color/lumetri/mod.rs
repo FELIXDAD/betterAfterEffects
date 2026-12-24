@@ -8,6 +8,7 @@ pub use secondary_curve::LumetriCurve;
 pub use key::lumetri_key_edits;
 
 use crate::blur::{self, Edge, Shape};
+use crate::drawn;
 use crate::effects::{
     image_grid,
     lut::{LutCache, LutSource},
@@ -16,7 +17,7 @@ use crate::gpu::{self, Resource, UniformWriter};
 use crate::{Builtin, EffectTarget, TargetEffect, params::Params, rust_builtin};
 use bae_gpu::wgpu;
 use bae_model::{EffectDef, Value};
-use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
+use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError};
 use std::sync::{Arc, LazyLock};
 
 static LUTS: LazyLock<LutCache> = LazyLock::new(LutCache::default);
@@ -131,6 +132,9 @@ pub(crate) fn builtin() -> Builtin {
 impl Effect for Lumetri {
     fn def(&self) -> &EffectDef {
         &self.def
+    }
+    fn keeps_opaque(&self, _: &RenderEffect) -> bool {
+        true
     }
 
     fn input_roi(&self, p: &EffectParams<'_>, roi: IRect) -> IRect {
@@ -269,7 +273,7 @@ fn secondary_response(u: &mut UniformWriter, value: f64) {
     let position = ((value + 150.) / 15.).clamp(0., 20.);
     let row = (position as usize).min(19);
     let mix = position - row as f64;
-    let data = include_bytes!("secondary.bin");
+    let data = crate::packed::file("secondary.bin");
     let a = &data[row * CHROMA_GRID..][..CHROMA_GRID];
     let b = &data[(row + 1) * CHROMA_GRID..][..CHROMA_GRID];
     let out = &mut u.bytes[CHROMA_OFFSET..];
@@ -362,7 +366,12 @@ fn curves(v: Params<'_>, u: &mut UniformWriter) -> u32 {
             }
             let table = first + ch;
             mask |= 1 << table;
-            let samples = curve_samples(&mut points, (4..=6).contains(&table));
+            let through = match table {
+                0..=3 => Through::Spline,
+                4..=6 => Through::Around,
+                _ => Through::Along,
+            };
+            let samples = curve_samples(&mut points, through);
             for (k, value) in samples.into_iter().enumerate() {
                 write_curve(u, table, k, value);
             }
@@ -371,8 +380,6 @@ fn curves(v: Params<'_>, u: &mut UniformWriter) -> u32 {
     mask
 }
 
-// The hue axis wraps at red. A local extremum has a horizontal tangent;
-// adjacent monotone intervals share their harmonic-mean secant slope.
 /// Points of `channel` (0 master, 1 red, 2 green, 3 blue) in an RGB Curve
 /// value (parameter 39), sorted by x.
 pub fn lumetri_rgb_points(value: Option<&Value>, channel: usize) -> Vec<[f64; 2]> {
@@ -413,18 +420,37 @@ pub fn lumetri_rgb_samples(points: &[[f64; 2]]) -> [f64; 256] {
     if points.is_empty() {
         return std::array::from_fn(|k| k as f64 / 255.);
     }
-    curve_samples(&mut points.to_vec(), false)
+    curve_samples(&mut points.to_vec(), Through::Spline)
 }
 
-fn curve_samples(points: &mut Vec<[f64; 2]>, periodic: bool) -> [f64; 256] {
+/// How a curve goes through its points. A hue curve wraps at red; it and the
+/// others are level at a local extremum, and adjacent monotone intervals share
+/// their harmonic-mean secant slope (as AE 26.2.1 draws them).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Through {
+    /// RGB Curves: a natural spline.
+    Spline,
+    /// The hue curves: level at a turning point, around the circle.
+    Around,
+    /// The luma and saturation curves: the same, level outside the points.
+    Along,
+}
+
+fn curve_samples(points: &mut Vec<[f64; 2]>, through: Through) -> [f64; 256] {
     if points.is_empty() {
         return [0.; 256];
     }
-    if !periodic {
-        let samples = super::curves::samples(points);
-        return std::array::from_fn(|k| samples[(k * 1023 + 127) / 255]);
-    }
-    points.iter_mut().for_each(|p| p[0] = p[0].rem_euclid(1.));
+    let around = match through {
+        Through::Spline => {
+            let samples = super::curves::samples(points);
+            return std::array::from_fn(|k| samples[(k * 1023 + 127) / 255]);
+        }
+        Through::Around => {
+            points.iter_mut().for_each(|p| p[0] = p[0].rem_euclid(1.));
+            true
+        }
+        Through::Along => false,
+    };
     points.sort_by(|a, b| a[0].total_cmp(&b[0]));
     points.dedup_by(|a, b| a[0] == b[0]);
     let n = points.len();
@@ -434,13 +460,20 @@ fn curve_samples(points: &mut Vec<[f64; 2]>, periodic: bool) -> [f64; 256] {
         (yy - y) / (xx - x + f64::from(i + 1 == n))
     };
     let slope = |i: usize| {
+        if !around && (i == 0 || i + 1 == n) {
+            return 0.;
+        }
         let a = secant((i + n - 1) % n);
         let b = secant(i);
         if a * b > 0. { 2. * a * b / (a + b) } else { 0. }
     };
     std::array::from_fn(|k| {
         let x = k as f64 / 255.;
-        let i = (points.partition_point(|p| p[0] <= x) + n - 1) % n;
+        let next = points.partition_point(|p| p[0] <= x);
+        if !around && (next == 0 || next == n) {
+            return points[next.min(n - 1)][1];
+        }
+        let i = (next + n - 1) % n;
         let j = (i + 1) % n;
         let dx = points[j][0] - points[i][0] + f64::from(j == 0);
         let t = (x - points[i][0] + f64::from(x < points[i][0])) / dx;
@@ -495,17 +528,14 @@ fn render_pass(
     u.i32s(32, &[roi.x0, roi.y0]);
     let rt = gpu::runtime(target.gpu());
     let kernel = kernel(&rt, target.format(), basic)?;
-    let out = target.allocate(image_grid::pixel_rect(roi, grid), grid)?;
+    let out = drawn::output(target, &kernel, image_grid::pixel_rect(roi, grid), grid)?;
     let mut resources = vec![Resource::Uniform, Resource::View(&source.view)];
     if !basic {
         resources.push(Resource::View(&mask.unwrap_or(source).view));
     }
     resources.push(Resource::View(&out.view));
-    let bg = rt.bind_group(&kernel, &resources);
     let offset = gpu::push_uniform(&rt, &u);
-    let mut pass = target.encoder().begin_compute_pass(&Default::default());
-    gpu::dispatch(&mut pass, &kernel, &bg, &[offset], roi.size());
-    drop(pass);
+    drawn::run(target, &kernel, &resources, offset, &out, roi.size());
     Ok(out)
 }
 
@@ -535,18 +565,44 @@ impl TargetEffect for Lumetri {
         let mut image = input.clone();
         let hdr = v.b(62);
         let white = |id| if hdr { (v.f(id) * 0.01) as f32 } else { 1. };
-        if v.b(3) {
-            if let Some(data) = LumetriLut::Input.bytes(p) {
-                image = LUTS.apply(target, p, &image, read, LutSource::File(data), 1.)?;
-            }
-            if [7, 8, 11, 12, 13, 14, 15, 16]
+        let creative = v.b(23)
+            && ([28, 29, 30].iter().any(|&id| v.f(id) != 0.)
+                || v.f(31) != 100.
+                || [1001, 1002].iter().any(|&id| color(v, id) != [0.5; 3]));
+        let wheels = v.b(46)
+            && [1003, 1004, 1005]
+                .iter()
+                .any(|&id| color(v, id) != [0.5; 3] || v.f(id + 10) != 0.);
+        let key = v.b(68)
+            && (v.b(74)
+                || v.f(86) != 0.
+                || v.f(87) != 0.
+                || v.f(88) != 0.
+                || v.f(90) != 100.
+                || v.f(89) != 0.
+                || color(v, 1016) != [0.5; 3]);
+        let vignette = v.b(50) && v.f(51) != 0.;
+        let has_curves = v.b(37)
+            && CURVES.iter().any(|&(id, enabled, _, _)| {
+                v.b(enabled) && matches!(v.value(id),Some(Value::FloatList(p)) if !p.is_empty())
+            });
+        let graded = creative || wheels || key || vignette || has_curves;
+        let look = LumetriLut::Look.bytes(p).filter(|_| v.b(23));
+        let basic = v.b(3)
+            && ([7, 8, 11, 12, 13, 14, 15, 16]
                 .iter()
                 .any(|&id| v.f(id) != 0.)
                 || v.f(20) != 100.
-                || (hdr && v.f(64) != 0.)
-            {
+                || (hdr && v.f(64) != 0.));
+        let how = |last| if last { p.store() } else { p.step() };
+        if v.b(3) {
+            if let Some(data) = LumetriLut::Input.bytes(p) {
+                let how = how(!basic && look.is_none() && !graded);
+                image = LUTS.apply(target, p, &image, read, LutSource::File(data), 1., how)?;
+            }
+            if basic {
                 let mut u = UniformWriter::with_size(BASIC_BYTES);
-                u.u32(40, u32::from(p.float))
+                u.u32(40, how(look.is_none() && !graded) as u32)
                     .f32s(64, &white_balance(v.f(7), v.f(8)))
                     .f32(92, white(63))
                     .f32(
@@ -572,9 +628,7 @@ impl TargetEffect for Lumetri {
                 image = render_pass(target, &image, read, grid, true, u, None)?;
             }
         }
-        if v.b(23)
-            && let Some(data) = LumetriLut::Look.bytes(p)
-        {
+        if let Some(data) = look {
             image = LUTS.apply(
                 target,
                 p,
@@ -582,30 +636,10 @@ impl TargetEffect for Lumetri {
                 read,
                 LutSource::File(data),
                 (v.f(26) * 0.01) as f32,
+                how(!graded),
             )?;
         }
-        let creative = v.b(23)
-            && ([28, 29, 30].iter().any(|&id| v.f(id) != 0.)
-                || v.f(31) != 100.
-                || [1001, 1002].iter().any(|&id| color(v, id) != [0.5; 3]));
-        let wheels = v.b(46)
-            && [1003, 1004, 1005]
-                .iter()
-                .any(|&id| color(v, id) != [0.5; 3] || v.f(id + 10) != 0.);
-        let key = v.b(68)
-            && (v.b(74)
-                || v.f(86) != 0.
-                || v.f(87) != 0.
-                || v.f(88) != 0.
-                || v.f(90) != 100.
-                || v.f(89) != 0.
-                || color(v, 1016) != [0.5; 3]);
-        let vignette = v.b(50) && v.f(51) != 0.;
-        let has_curves = v.b(37)
-            && CURVES.iter().any(|&(id, enabled, _, _)| {
-                v.b(enabled) && matches!(v.value(id),Some(Value::FloatList(p)) if !p.is_empty())
-            });
-        if !creative && !wheels && !key && !vignette && !has_curves {
+        if !graded {
             return Ok(image);
         }
         let mut u = UniformWriter::with_size(GRADING_BYTES);
@@ -619,8 +653,9 @@ impl TargetEffect for Lumetri {
             u.bytes[at..at + 512]
                 .copy_from_slice(&include_bytes!("film.bin")[row * 256..row * 256 + 512]);
             let row = ((v.f(30) + 100.) / 25.).clamp(0., 7.) as usize;
-            u.bytes[at + 512..at + 512 + 4224]
-                .copy_from_slice(&include_bytes!("vibrance.bin")[row * 2112..row * 2112 + 4224]);
+            u.bytes[at + 512..at + 512 + 4224].copy_from_slice(
+                &crate::packed::file("vibrance.bin")[row * 2112..row * 2112 + 4224],
+            );
         }
         let tint = creative && [1001, 1002].iter().any(|&id| color(v, id) != [0.5; 3]);
         if tint {
@@ -634,7 +669,7 @@ impl TargetEffect for Lumetri {
             | u32::from(wheels) << 1
             | u32::from(key) << 2
             | u32::from(vignette) << 3;
-        u.u32(40, u32::from(p.float))
+        u.u32(40, p.store() as u32)
             .u32(44, flags)
             .i32s(48, &image_grid::rect4(bounds));
         u.f32s(64, &[28, 29, 30, 31].map(|id| (v.f(id) * 0.01) as f32));

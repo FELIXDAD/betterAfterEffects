@@ -5,7 +5,9 @@ mod reach;
 pub(crate) mod warps;
 mod wave_noise;
 
-use crate::{Builtin, EffectTarget, TargetEffect, common, gpu, params::Params, rust_builtin};
+use crate::{
+    Builtin, EffectTarget, TargetEffect, common, drawn, gpu, params::Params, rust_builtin,
+};
 use bae_gpu::wgpu;
 use bae_model::{EffectDef, Time, Value};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
@@ -78,6 +80,25 @@ fn square_to_quad([a, b, c, d]: [DVec2; 4]) -> DMat3 {
 fn project(m: DMat3, p: DVec2) -> DVec2 {
     let q = m * p.extend(1.);
     q.truncate() / q.z
+}
+
+/// Where CC Power Pin puts the corners of the picture: the pins, which Expansion
+/// moves out in the pins' own perspective (AE 26.2.1).
+fn power_pins(p: Params<'_>, origin: DVec2, size: DVec2) -> [DVec2; 4] {
+    let pins = [2, 3, 4, 5].map(|id| point(p, id, origin, size));
+    let low = DVec2::new(p.f(10), p.f(9)) * -0.01;
+    let high = DVec2::new(p.f(11), p.f(12)) * 0.01 + 1.;
+    let quad = square_to_quad(pins);
+    if quad.determinant() == 0. {
+        return pins;
+    }
+    [
+        low,
+        DVec2::new(high.x, low.y),
+        DVec2::new(low.x, high.y),
+        high,
+    ]
+    .map(|corner| project(quad, corner))
 }
 
 /// CC Power Pin's Perspective t (AE 26.2.1, 0 to 1): the perspective map of the
@@ -167,16 +188,11 @@ impl Distortion {
         let pt = |id| point(p, id, origin, size);
         if matches!(self.kind, Kind::CornerPin | Kind::PowerPin) {
             let power = self.kind == Kind::PowerPin;
-            let first = if power { 2 } else { 1 };
-            let pins = [first, first + 1, first + 2, first + 3].map(pt);
-            let mut quad = square_to_quad(pins);
-            if power {
-                let low = DVec2::new(p.f(10), p.f(9)) * 0.01;
-                let high = DVec2::new(p.f(11), p.f(12)) * 0.01;
-                quad = quad
-                    * DMat3::from_translation(-low)
-                    * DMat3::from_scale(DVec2::ONE + low + high);
-            }
+            let quad = square_to_quad(if power {
+                power_pins(p, origin, size)
+            } else {
+                [1, 2, 3, 4].map(pt)
+            });
             let map = quad * DMat3::from_scale(size.recip()) * DMat3::from_translation(-origin);
             return if power && p.b(7) && map.determinant() != 0. {
                 map.inverse()
@@ -240,6 +256,8 @@ impl Effect for Distortion {
         let p = Params::new(&self.def, params);
         let (origin, size) = layer(p, input);
         match self.kind {
+            // Unstretch fills the layer.
+            Kind::PowerPin if p.b(7) => input,
             Kind::CornerPin | Kind::PowerPin | Kind::Transform => {
                 let mut lo = DVec2::splat(f64::INFINITY);
                 let mut hi = -lo;
@@ -265,12 +283,14 @@ impl Effect for Distortion {
                 if !lo.is_finite() {
                     return IRect::EMPTY;
                 }
-                IRect::new(
+                let drawn = IRect::new(
                     lo.x.floor() as i32,
                     lo.y.floor() as i32,
                     hi.x.ceil() as i32,
                     hi.y.ceil() as i32,
-                )
+                );
+                // It fades out over a pixel and a half outside its edges.
+                drawn.inflate(if self.kind == Kind::PowerPin { 2 } else { 0 })
             }
             Kind::TurbulentDisplace if p.b(13) => {
                 let d = (p.f(2).abs() * p.p.scale).ceil() as i32;
@@ -392,7 +412,8 @@ fn pipeline(
     rt.kernel(&key, || {
         Ok(KernelSource {
             label: color,
-            wgsl: bae_gpu::wgsl!("warp.wgsl")
+            wgsl: [crate::common::STORED, bae_gpu::wgsl!("warp.wgsl")]
+                .concat()
                 .replace("WORKING_FORMAT", crate::blur::format_name(format)?)
                 .replace("SAMPLE_COLOR", color),
             entry: "warp",
@@ -439,10 +460,10 @@ impl Distortion {
         let p = Params::new(&self.def, params);
         let (origin, size) = layer(p, input.rect);
         // A collapsed transform has zero coverage, including in standalone renders.
-        let out = target.allocate(roi, input.pixel_scale)?;
-        let input = common::premultiplied(target, input)?;
         let rt = gpu::runtime(target.gpu());
         let kernel = pipeline(&rt, target.format(), COLORS[self.kind as usize])?;
+        let out = drawn::output(target, &kernel, roi, input.pixel_scale)?;
+        let input = common::premultiplied(target, input)?;
         let mut w = UniformWriter::with_size(UNIFORM_SIZE);
         w.i32s(
             0,
@@ -454,7 +475,7 @@ impl Distortion {
         }
         w.f32(52, params.scale as f32)
             .f32(56, params.time.as_seconds() as f32)
-            .u32(60, u32::from(params.float));
+            .u32(60, params.store() as u32);
         if self.kind == Kind::Bulge {
             let rx = p.f(1) * params.scale;
             let ry = p.f(2) * params.scale;
@@ -481,7 +502,7 @@ impl Distortion {
         if self.kind == Kind::WaveWarp {
             // 2048 steps to a cycle of twice the width, rounded for each axis;
             // a degree of Phase is one.
-            let samples = p.popup(8) + 1;
+            let samples = p.popup(8).clamp(1, 3) + 1;
             let width = p.f(3).max(1.) * params.scale * samples as f64;
             let (sin, cos) = p.f(4).to_radians().sin_cos();
             let start = p.f(7) - (p.f(5) * params.time.as_seconds()).fract() * 2048.;
@@ -494,7 +515,11 @@ impl Distortion {
             }
         }
         if self.kind == Kind::PowerPin {
-            let pins = [2, 3, 4, 5].map(|id| point(p, id, origin, size));
+            let pins = power_pins(p, origin, size);
+            for (id, pin) in (2..).zip(pins) {
+                w.f32(64 + 16 * id, pin.x as f32)
+                    .f32(64 + 16 * id + 4, pin.y as f32);
+            }
             let k = power_pin_remap(pins, p.f(6));
             w.f32(64 + 16 * 6 + 4, k.x as f32)
                 .f32(64 + 16 * 6 + 8, k.y as f32);
@@ -544,17 +569,13 @@ impl Distortion {
             }
         }
         let offset = gpu::push_uniform(&rt, &w);
-        let group = rt.bind_group(
-            &kernel,
-            &[
-                Resource::Uniform,
-                Resource::View(&input.view),
-                Resource::View(&out.view),
-                Resource::View(&coarse.view),
-            ],
-        );
-        let pass = target.compute_pass();
-        gpu::dispatch(pass, &kernel, &group, &[offset], roi.size());
+        let resources = [
+            Resource::Uniform,
+            Resource::View(&input.view),
+            Resource::View(&out.view),
+            Resource::View(&coarse.view),
+        ];
+        drawn::run(target, &kernel, &resources, offset, &out, roi.size());
         Ok(out)
     }
 }

@@ -7,31 +7,57 @@ use bae_ui::{
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 const APPLY: &str = "motion.file.jsx_application";
+
+/// What Cancel does at a question that came of the project script `window`
+/// asked for: the script goes on with the open one.
+pub fn keep_project(window: u64) -> Invocation {
+    Invocation::with_params(APPLY, json!({"id": window, "kept": true}))
+}
 enum Phase {
     Issued,
     Save(Option<PathBuf>),
     Rendering(Vec<u64>),
+    /// The project the script opens is being read.
+    Reading,
     Ready(Result<Value>),
 }
 #[derive(Default, Clone)]
 pub struct Requests(Arc<Mutex<BTreeMap<u64, Phase>>>);
 
 impl Requests {
-    pub fn take_save(&self, id: u64) -> Option<Option<PathBuf>> {
+    /// The save the script of window `id` waits for.
+    pub fn take_save(&self, id: u64) -> Option<super::ScriptSave> {
         let mut map = self.0.lock().unwrap();
         if matches!(map.get(&id), Some(Phase::Save(_)))
             && let Some(Phase::Save(path)) = map.insert(id, Phase::Issued)
         {
-            return Some(path);
+            let to = super::SaveFor::Window(id, self.clone());
+            return Some(super::ScriptSave { path, to });
         }
         None
     }
     pub fn finish(&self, id: u64, result: Result<Value>) {
         self.0.lock().unwrap().insert(id, Phase::Ready(result));
+    }
+    /// The script `id` waits for the project it opens to be read.
+    pub fn reading(&self, id: u64) {
+        self.0.lock().unwrap().insert(id, Phase::Reading);
+    }
+    /// The project was read, and is the open one or did not open. Whether a
+    /// script waited for it.
+    pub fn read(&self, result: Result<()>) -> bool {
+        let mut waited = false;
+        for phase in self.0.lock().unwrap().values_mut() {
+            if matches!(phase, Phase::Reading) {
+                *phase = Phase::Ready(result.clone().map(|()| json!(true)));
+                waited = true;
+            }
+        }
+        waited
     }
     /// [`Self::finish`] for `w`'s request with what `work` gives, on a thread
     /// of its own. The windows go on meanwhile.
@@ -198,18 +224,31 @@ impl Actions {
                 Ok(Some(Value::Null))
             }
             Some("save") => {
-                let path = args["path"]
-                    .as_str()
-                    .map(|s| self.desktop.output(Path::new(s)));
-                if let Some(p) = &path
-                    && !p.extension().and_then(|x| x.to_str()).is_some_and(|s| {
-                        s.eq_ignore_ascii_case("bae") || s.eq_ignore_ascii_case("baez")
-                    })
-                {
-                    return Err("save a BAE project with a .bae or .baez extension".into());
-                }
+                let path = self.desktop.save_target(args)?;
                 self.reqs.0.lock().unwrap().insert(w.id, Phase::Save(path));
                 cx.invoke_with(bae_ui::action::ids::SAVE, json!({"script_window":w.id}));
+                Ok(None)
+            }
+            // Another project in the open one's place: the script goes on in
+            // it (`view_state::run_file_command` tells).
+            Some("replaceProject") => {
+                let (action, mut params) = match args["how"].as_str() {
+                    Some("new") => (bae_ui::action::ids::NEW_PROJECT, json!({})),
+                    Some("close") => (
+                        bae_ui::action::ids::CLOSE_PROJECT,
+                        json!({"changes": args["changes"]}),
+                    ),
+                    Some("open") => (
+                        bae_ui::action::ids::OPEN_PROJECT,
+                        match args["path"].as_str() {
+                            Some(path) => json!({"path": path}),
+                            None => json!({}),
+                        },
+                    ),
+                    _ => return Err("unknown project request".into()),
+                };
+                params["script_window"] = json!(w.id);
+                cx.invoke_with(action, params);
                 Ok(None)
             }
             Some("render") => {
@@ -260,6 +299,10 @@ impl ActionHandler for Actions {
         let Some(id) = inv.params["id"].as_u64() else {
             return true;
         };
+        if inv.params["kept"] == true {
+            self.reqs.finish(id, Ok(json!(false)));
+            return true;
+        }
         let Some(w) = cx.resources.get::<ScriptWindows>().and_then(|s| {
             s.windows()
                 .into_iter()

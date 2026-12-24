@@ -79,6 +79,8 @@ impl Document {
             );
         }
         let mut anew = false;
+        // The file as it is opened again, where it is another one.
+        let mut back = None;
         let mut bytes = match source {
             Some(prev)
                 if prev.model.prims == model.prims
@@ -87,6 +89,7 @@ impl Document {
                 prev.bytes.clone()
             }
             _ => {
+                ask_plug_ins(self.stage(), &effects);
                 // The changes, put into the file as AE wrote it. Where that
                 // cannot be done, or something of the project is not there
                 // when it is read again, the whole project anew: without what
@@ -94,10 +97,13 @@ impl Document {
                 let edited = source.and_then(|prev| {
                     let edited = aep::encode_edits(&prev.bytes, &prev.model, &model, &effects);
                     let whole = edited.map_err(|e| e.to_string()).and_then(|bytes| {
-                        match aep::missing(&model, &bytes, true) {
-                            Some(missing) => Err(format!("{missing:?}")),
-                            None => Ok(bytes),
-                        }
+                        let read = aep::ReadBack::of(&bytes);
+                        let read = read.and_then(|back| match back.missing(&model, true) {
+                            Some(missing) => Err(missing),
+                            None => Ok(back),
+                        });
+                        let read = read.map_err(|missing| format!("{missing:?}"))?;
+                        Ok((bytes, read))
                     });
                     whole
                         .inspect_err(|e| {
@@ -116,7 +122,10 @@ impl Document {
                     }
                 }
                 match edited {
-                    Some(bytes) => bytes,
+                    Some((bytes, read)) => {
+                        back = Some(read);
+                        bytes
+                    }
                     None => {
                         anew = source.is_some();
                         let left;
@@ -129,17 +138,23 @@ impl Document {
                         let bytes = aep::encode(model, &effects)?;
                         // Nothing is replaced by a file that lacks a comp, a
                         // layer, an effect, a mask or a shape.
-                        if let Some(missing) = aep::missing(model, &bytes, false) {
+                        let read = aep::ReadBack::of(&bytes);
+                        let whole = read.and_then(|back| match back.missing(model, false) {
+                            Some(missing) => Err(missing),
+                            None => Ok(back),
+                        });
+                        if let Err(missing) = &whole {
                             tracing::error!("not all of it is in the AE file: {missing:?}");
                             let text = tr("Not all of the project would be in the AE file, so it was not saved ({what}). Save it as a .bae project.")
-                                .replace("{what}", &missing_text(&missing));
+                                .replace("{what}", &missing_text(missing));
                             return Err(AeRefused {
                                 text,
-                                without: false,
+                                without: None,
                             }
                             .into());
                         }
-                        if let Some(missing) = aep::missing(model, &bytes, true) {
+                        back = whole.ok();
+                        if let Some(missing) = back.as_ref().and_then(|b| b.missing(model, true)) {
                             tracing::error!("not all keyframes are in the AE file: {missing:?}");
                             notes.push(
                                 tr("Saved, but some keyframes are not in the AE file ({what}). Save a .bae project too, to keep them.")
@@ -164,6 +179,9 @@ impl Document {
         };
         if let Some(found) = found {
             bytes = found;
+        }
+        if let Some(back) = back {
+            bytes = back.with_path_names(&model, bytes);
         }
         let expected = source
             .filter(|s| same_path(&s.path, path))
@@ -277,16 +295,61 @@ impl<F: Fn(&str) -> Option<bae_model::EffectDef>> aep::EffectDefs for AppEffects
             .flat_map(|e| [e.name.to_owned(), e.name_zh.to_owned()])
             .collect()
     }
+    fn new_state(&self, match_name: &str) -> Option<Vec<u8>> {
+        // (Read by now, wherever the scan is.)
+        self.def(match_name)?;
+        bae_aex::effect::dialog::new_state(match_name)
+    }
+    fn as_ae_keeps(
+        &self,
+        match_name: &str,
+        effect: &bae_model::PrimSpec,
+    ) -> Vec<(u32, bae_model::Value)> {
+        bae_effects::as_ae_keeps(match_name, &|id| {
+            let a = effect.attrs.get(&bae_model::effect::param_attr(id))?;
+            a.value.clone().filter(|_| a.keyframes.is_empty())
+        })
+    }
+}
+
+/// Asks the plug-ins of the effects that have nothing of their plug-in's own
+/// yet what a new one has, a few at once: one after another, the first save with
+/// ten of Sapphire's took seconds.
+fn ask_plug_ins(stage: &bae_model::Stage, effects: &(impl aep::EffectDefs + Sync)) {
+    const AT_ONCE: usize = 4;
+    let mut names = std::collections::BTreeSet::new();
+    for path in stage.traverse() {
+        if let Some(effect) = stage.prim(&path)
+            && effect.is_a(&bae_model::PrimType::EFFECT)
+            && effect.value(bae_model::effect::STATE_ATTR).is_none()
+            && let Some(name) = effect.value("match_name").and_then(|v| v.as_str())
+        {
+            names.insert(name.to_owned());
+        }
+    }
+    let workers = names.len().min(AT_ONCE);
+    let names = std::sync::Mutex::new(names.into_iter());
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                loop {
+                    let name = names.lock().unwrap().next();
+                    let Some(name) = name else { break };
+                    effects.new_state(&name);
+                }
+            });
+        }
+    });
 }
 
 /// "Save as AE project" refused, with what and where in the UI's language
 /// (the save dialog shows it as it is).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct AeRefused {
     pub text: String,
-    /// Whether it can be saved without what the text lists
-    /// ([`Document::leaving_out`]).
-    pub without: bool,
+    /// It can be saved without these ([`Document::leaving_out`]): where and
+    /// what.
+    pub without: Option<Vec<(String, String)>>,
 }
 
 /// What a file lacks, in the UI's language: `Comp › Layer: effects 2 / 3`.
@@ -307,6 +370,23 @@ fn missing_text(missing: &aep::Missing) -> String {
         place => format!("{place}: "),
     };
     format!("{place}{what} {is} / {should}")
+}
+
+impl AeRefused {
+    /// After it was saved without: what is not in the file, for the status
+    /// bar (`all`: every place, for a script or an agent).
+    pub fn left_out(&self, all: bool) -> String {
+        let (kinds, places) = if all {
+            (usize::MAX, usize::MAX)
+        } else {
+            (REFUSED_LINES, REFUSED_PLACES)
+        };
+        let lines = self.without.iter().flatten().cloned();
+        let lines = grouped_lines(lines, kinds, places);
+        let head =
+            tr("Saved. An AE project has no place for these, they are only in the open project:");
+        format!("{head}\n{}", lines.join("\n"))
+    }
 }
 
 impl std::fmt::Display for AeRefused {
@@ -350,11 +430,11 @@ fn refused(lines: Vec<(String, String)>) -> AeRefused {
     let text = format!(
         "{}\n{}",
         tr("This project cannot be saved as an AE project yet. Not supported:"),
-        grouped_lines(lines).join("\n")
+        grouped_lines(lines.iter().cloned(), REFUSED_LINES, REFUSED_PLACES).join("\n")
     );
     AeRefused {
         text,
-        without: true,
+        without: Some(lines),
     }
 }
 
@@ -401,8 +481,12 @@ const REFUSED_LINES: usize = 10;
 const REFUSED_PLACES: usize = 3;
 
 /// One line per kind of content (in the order first found) with the places
-/// it is in; past [`REFUSED_LINES`], how many places are left.
-fn grouped_lines(items: impl IntoIterator<Item = (String, String)>) -> Vec<String> {
+/// it is in (`named` of them); past `kinds` lines, how many places are left.
+fn grouped_lines(
+    items: impl IntoIterator<Item = (String, String)>,
+    kinds: usize,
+    named: usize,
+) -> Vec<String> {
     let mut groups: Vec<(String, Vec<String>)> = Vec::new();
     for (place, what) in items {
         match groups.iter_mut().find(|g| g.0 == what) {
@@ -413,18 +497,17 @@ fn grouped_lines(items: impl IntoIterator<Item = (String, String)>) -> Vec<Strin
     let mut lines = Vec::new();
     let mut left = 0;
     for (n, (what, places)) in groups.iter().enumerate() {
-        if n >= REFUSED_LINES {
+        if n >= kinds {
             left += places.len();
             continue;
         }
-        let named = places[..places.len().min(REFUSED_PLACES)].join(", ");
-        let places = if places.len() > REFUSED_PLACES {
-            tr("{places} and {n} more")
-                .replace("{places}", &named)
-                .replace("{n}", &(places.len() - REFUSED_PLACES).to_string())
-        } else {
-            named
-        };
+        let more = places.len().saturating_sub(named);
+        let mut places = places[..places.len() - more].join(", ");
+        if more > 0 {
+            places = tr("{places} and {n} more")
+                .replace("{places}", &places)
+                .replace("{n}", &more.to_string());
+        }
         lines.push(format!("{what}: {places}"));
     }
     if left > 0 {
@@ -437,15 +520,24 @@ fn unwritable_text(what: &aep::Unwritable) -> String {
     use aep::Unwritable;
     match what {
         Unwritable::LayerKind(k) => tr("a layer of kind {kind}").replace("{kind}", k),
-        Unwritable::EffectData(e) => {
-            tr("the data of the effect “{effect}” (Mesh Warp, Cryptomatte or EXtractoR)")
-                .replace("{effect}", e)
-        }
-        Unwritable::EffectParameter(e) => {
-            tr("a parameter of the effect “{effect}”").replace("{effect}", e)
+        Unwritable::EffectParameter {
+            effect,
+            match_name,
+            id,
+            name,
+        } => {
+            let shown = bae_ui_motion::effects::param_label_of(match_name, *id);
+            let shown = shown.filter(|n| !n.trim().is_empty());
+            tr("“{parameter}” of the effect “{effect}”")
+                .replace("{effect}", effect)
+                .replace("{parameter}", shown.as_deref().unwrap_or(name))
         }
         Unwritable::UnknownEffect(e) => {
             tr("the effect “{effect}”, which BAE does not know yet").replace("{effect}", e)
+        }
+        Unwritable::UnknownLayout(e) => {
+            tr("the effect “{effect}” (After Effects keeps it in a form BAE cannot write yet)")
+                .replace("{effect}", e)
         }
         Unwritable::NoPlugIn(e) => {
             tr("the effect “{effect}” (its plug-in is not on this computer, so its parameters cannot be saved)")
@@ -493,8 +585,7 @@ mod tests {
 
     /// Each of AE's own effects BAE has can be written as AE's: BAE's
     /// definition has each parameter AE has, of a kind that carries AE's
-    /// (`aep::missing_ae_params`). OCIO CDL Transform's Direction is a popup
-    /// in AE and a number in BAE.
+    /// (`aep::missing_ae_params`).
     #[test]
     fn bae_defines_every_parameter_of_aes_own_effects() {
         let mut missing: Vec<(String, Vec<u32>)> = bae_effects::builtins()
@@ -509,11 +600,433 @@ mod tests {
             .filter(|(_, m)| !m.is_empty())
             .collect();
         missing.sort();
+        assert_eq!(missing, [], "{missing:?}");
+    }
+
+    /// Each effect BAE has can be saved in an AE project as it is when it is
+    /// added: every parameter at its default, as the exporter hands them over.
+    /// Not the six whose data nobody has seen AE write (AE 26.2.1 ends at BAE's
+    /// parameters in its place): they are named, and left out whole.
+    #[test]
+    fn every_effect_can_be_saved_as_ae_at_its_defaults() {
+        use bae_model::{AttrSpec, PrimSpec, PrimTree, PrimType, Value};
+        let node = |ty: Option<PrimType>, attrs: Vec<(String, Value)>, name: &str, children| {
+            let mut spec = ty.map_or_else(PrimSpec::default, PrimSpec::def);
+            for (k, v) in attrs {
+                spec.attrs.insert(k.into(), AttrSpec::with_value(v));
+            }
+            PrimTree {
+                name: name.into(),
+                spec,
+                children,
+            }
+        };
+        let text = |s: &str| Value::String(s.into());
+        let defs = |m: &str| bae_effects::get(m).map(|b| b.registered_def());
+        let mut left_out = Vec::new();
+        for def in bae_effects::builtins().iter().map(|b| b.registered_def()) {
+            let mut attrs = vec![
+                ("match_name".to_owned(), text(&def.match_name)),
+                ("name".to_owned(), text(&def.name)),
+            ];
+            for p in &def.params {
+                // A checkbox and a menu travel as AE's numbers.
+                let v = match p.default.clone() {
+                    Some(Value::Bool(on)) => Value::Float(f64::from(u8::from(on))),
+                    Some(Value::Int(i)) => Value::Float(i as f64),
+                    Some(v) => v,
+                    None => continue,
+                };
+                attrs.push((bae_model::effect::param_attr(p.id), v));
+            }
+            let effect = node(Some(PrimType::EFFECT), attrs, "effect", vec![]);
+            let effects = node(None, vec![], "effects", vec![effect]);
+            let kind = vec![("kind".to_owned(), Value::Enum("shape".into()))];
+            let layer = node(Some(PrimType::LAYER), kind, "layer", vec![effects]);
+            let layers = node(None, vec![], "layers", vec![layer]);
+            let comp = node(Some(PrimType::COMP), vec![], "comp", vec![layers]);
+            let mut doc = Interchange::new(bae_interop_ae::format::Generator {
+                name: "test".into(),
+                version: "1".into(),
+            });
+            doc.prims = vec![node(None, vec![], "comps", vec![comp])];
+            let items = aep::unwritable(&doc, &defs);
+            if items.is_empty() {
+                // (AE 26.2.1 ends at an empty one: Colorama's Output Cycle.)
+                let bytes = aep::encode(&doc, &defs).unwrap();
+                let empty = bytes.windows(8).any(|w| w == b"aRbp\0\0\0\0");
+                assert!(!empty, "{}: data without any", def.match_name);
+            }
+            left_out.extend(items.iter().map(|i| i.to_string()));
+        }
+        left_out.sort();
         assert_eq!(
-            missing,
-            [("ADBE OCIO CDL Transform".to_owned(), vec![2])],
-            "{missing:?}"
+            left_out,
+            [
+                "Apply Color LUT",
+                "Apply Color LUT",
+                "Basic Text",
+                "Numbers",
+                "Object Matte",
+                "Path Text",
+            ]
+            .map(|e| format!("comp › layer: the effect {e}, which AE keeps its own way"))
         );
+    }
+
+    /// Each number, menu, checkbox, angle, colour and point of each effect,
+    /// set to another value than the default, is in the AE project: read again
+    /// it is what was set. (Levels' and Hue/Saturation's sliders were not, up
+    /// to 0.2.2: AE keeps them in the effect's data.)
+    #[test]
+    fn every_value_of_every_effect_comes_back_from_an_ae_project() {
+        use bae_model::effect::param_attr;
+        use bae_model::{AttrSpec, ParamKind, PrimSpec, PrimTree, PrimType, Value};
+        type Attrs = Vec<(String, Value)>;
+        let node = |ty: Option<PrimType>, attrs: Attrs, name: &str, children| {
+            let mut spec = ty.map_or_else(PrimSpec::default, PrimSpec::def);
+            for (k, v) in attrs {
+                spec.attrs.insert(k.into(), AttrSpec::with_value(v));
+            }
+            PrimTree {
+                name: name.into(),
+                spec,
+                children,
+            }
+        };
+        fn effect(t: &[PrimTree]) -> Option<&PrimTree> {
+            let is = |t: &PrimTree| t.spec.prim_type.as_ref() == Some(&PrimType::EFFECT);
+            (t.iter()).find_map(|t| if is(t) { Some(t) } else { effect(&t.children) })
+        }
+        // A checkbox and a menu travel as AE's numbers.
+        let number = |v: &Value| v.as_f64().or(v.as_bool().map(|b| f64::from(u8::from(b))));
+        let defs = |m: &str| bae_effects::get(m).map(|b| b.registered_def());
+        let (mut lost, mut refused, mut values, mut on_layers) = (Vec::new(), Vec::new(), 0, 0);
+        for def in bae_effects::builtins().iter().map(|b| b.registered_def()) {
+            let mut set: Attrs = Vec::new();
+            for p in &def.params {
+                // BAE's own menus of a layer parameter (Source, Masks …) and
+                // switches have no place in AE; Puppet's Expansion and Density
+                // are each mesh's.
+                if p.id >= 1000 || def.match_name == "ADBE FreePin3" && matches!(p.id, 4 | 5) {
+                    continue;
+                }
+                let default = p.default.as_ref().and_then(number).unwrap_or(0.0);
+                let other = match &p.kind {
+                    ParamKind::Slider {
+                        slider_min: lo,
+                        slider_max: hi,
+                        integer,
+                        ..
+                    } => {
+                        let end = if hi - default > 1e-9 { hi } else { lo };
+                        let v = default + 0.375 * (end - default);
+                        // Whole ones keep no fractions, nor does this one's data.
+                        let whole = *integer || def.match_name == "ADBE HUE SATURATION";
+                        Value::Float(if whole { v.round() } else { v })
+                    }
+                    ParamKind::Angle => Value::Float(40.0),
+                    ParamKind::Checkbox => Value::Float(1.0 - default),
+                    ParamKind::Popup { options } if options.len() > 1 && default != 2.0 => {
+                        Value::Float(2.0)
+                    }
+                    ParamKind::Popup { .. } => Value::Float(1.0),
+                    ParamKind::Color => Value::Color([0.2, 0.4, 0.8, 1.0]),
+                    ParamKind::Point => Value::Vec2([32.0, 24.0]),
+                    _ => continue,
+                };
+                set.push((param_attr(p.id), other));
+            }
+            let text = |s: &str| Value::String(s.into());
+            let mut attrs = vec![
+                ("match_name".to_owned(), text(&def.match_name)),
+                ("name".to_owned(), text(&def.name)),
+            ];
+            attrs.extend(set.iter().cloned());
+            let fx = node(Some(PrimType::EFFECT), attrs, "effect", vec![]);
+            let kind = vec![("kind".to_owned(), Value::Enum("shape".into()))];
+            let effects = vec![node(None, vec![], "effects", vec![fx])];
+            let layer = node(Some(PrimType::LAYER), kind, "layer", effects);
+            let layers = vec![node(None, vec![], "layers", vec![layer])];
+            let size = [("width", 320), ("height", 180)];
+            let size = size.map(|(k, v)| (k.to_owned(), Value::Int(v))).to_vec();
+            let comp = node(Some(PrimType::COMP), size, "comp", layers);
+            let mut doc = Interchange::new(bae_interop_ae::format::Generator {
+                name: "test".into(),
+                version: "1".into(),
+            });
+            doc.prims = vec![node(None, vec![], "comps", vec![comp])];
+            // What the user is told of, and AE does not get.
+            for item in aep::unwritable(&doc, &defs) {
+                match item.what {
+                    aep::Unwritable::EffectParameter { match_name, id, .. } => {
+                        set.retain(|(k, _)| *k != param_attr(id));
+                        refused.push(format!("{match_name} {id}"));
+                    }
+                    _ => refused.push(def.match_name.clone()),
+                }
+            }
+            let rest = aep::without_unwritable(&doc, &defs);
+            let bytes = aep::encode(&rest, &defs).unwrap();
+            let back = aep::read_aep(&bytes, "test.aep").unwrap();
+            let Some(read) = effect(&back.prims) else {
+                assert_eq!(refused.last(), Some(&def.match_name));
+                continue;
+            };
+            // A layer parameter nobody touched is said too: without it AE has none, and
+            // Displacement Map moves nothing.
+            let said = |name: &str| {
+                let find = |from: &[u8], id: &[u8]| from.windows(id.len()).position(|w| w == id);
+                let name = [name.as_bytes(), b"\0"].concat();
+                let mut rest = &bytes[..];
+                while let Some(at) = find(rest, &name) {
+                    // (Its name in 40 bytes, then its stream; in a definition a `pard`.)
+                    let stream = &rest[at + 40..];
+                    if stream.starts_with(b"LIST") {
+                        let id = find(stream, b"tdpi").map(|i| &stream[i + 8..i + 12]);
+                        return id.map(<[u8]>::to_vec);
+                    }
+                    rest = stream;
+                }
+                None
+            };
+            let ae = bae_model::effect::ae_name(&def.match_name);
+            let own = said(&format!("{ae}-0000"));
+            for p in def.params.iter().filter(|p| p.id < 1000) {
+                if p.kind == ParamKind::Layer {
+                    let starts_on = match p.flags.default_ref {
+                        bae_model::effect::OWN_LAYER => own.clone(),
+                        _ => Some(vec![0; 4]),
+                    };
+                    let name = (p.match_name.clone()).unwrap_or(format!("{ae}-{:04}", p.id));
+                    on_layers += 1;
+                    if said(&name) != starts_on || starts_on.is_none() {
+                        lost.push(format!("{name}: {:?}, not {starts_on:?}", said(&name)));
+                    }
+                }
+            }
+            values += set.len();
+            for (k, v) in &set {
+                let got = read.spec.attrs.get(k).and_then(|a| a.value.as_ref());
+                let near = |a: f64, b: f64, by: f64| (a - b).abs() <= by;
+                let same = match (v, got) {
+                    (Value::Color(a), Some(Value::Color(b))) => {
+                        (0..3).all(|i| near(a[i], b[i], 1.0 / 255.0))
+                    }
+                    (Value::Vec2(a), Some(Value::Vec2(b))) => {
+                        (0..2).all(|i| near(a[i], b[i], 0.01))
+                    }
+                    (Value::Float(a), Some(b)) => {
+                        number(b).is_some_and(|b| near(*a, b, 1e-4 * a.abs().max(1.0)))
+                    }
+                    _ => false,
+                };
+                if !same {
+                    lost.push(format!("{} {k}: {v:?}, read {got:?}", def.match_name));
+                }
+            }
+        }
+        assert!(lost.is_empty(), "{lost:#?}");
+        assert!(values > 2000 && on_layers > 60, "{values} {on_layers}");
+        refused.sort();
+        assert_eq!(
+            refused,
+            [
+                // Six AE does not open as BAE has them.
+                "ADBE Apply Color LUT",
+                "ADBE Apply Color LUT2",
+                "ADBE Basic Text2",
+                // The rest: menus of what is on this computer (Lumetri's second item is a LUT of
+                // one's own).
+                "ADBE Lumetri 25",
+                "ADBE Lumetri 5",
+                "ADBE Numbers2",
+                "ADBE OCIO Color Space Transform 1",
+                "ADBE OCIO Color Space Transform 2",
+                "ADBE OCIO Display Transform 1",
+                "ADBE OCIO Display Transform 2",
+                "ADBE OCIO Look Transform 1",
+                "ADBE OCIO Look Transform 3",
+                "ADBE Path Text",
+                "ADBE ProfileToProfile 1",
+                "ADBE ProfileToProfile 3",
+                "ADBE Samurai",
+            ]
+        );
+    }
+
+    /// The data of Lumetri's custom parameters in `file` (an `.aep`), effect by
+    /// effect: what follows each parameter's name on a layer.
+    fn lumetri_data(file: &[u8]) -> Vec<std::collections::BTreeMap<u32, Vec<u8>>> {
+        let find = |from: usize, what: &[u8]| {
+            let at = file[from..].windows(what.len()).position(|w| w == what);
+            at.map(|i| from + i)
+        };
+        let mut out: Vec<std::collections::BTreeMap<u32, Vec<u8>>> = Vec::new();
+        let mut at = 0;
+        while let Some(name) = find(at, b"tdmn\0\0\0\x28ADBE Lumetri-") {
+            at = name + 48;
+            let id = std::str::from_utf8(&file[name + 21..name + 25]).unwrap();
+            let id = id.parse().unwrap();
+            // In an effect's definition a `pard` follows.
+            if !file[at..].starts_with(b"LIST") {
+                continue;
+            }
+            if id == 0 {
+                out.push(Default::default());
+            }
+            let next = find(at, b"tdmn").unwrap_or(file.len());
+            if let Some(data) = find(at, b"aRbsaRbp").filter(|d| *d < next) {
+                let size = u32::from_be_bytes(file[data + 8..data + 12].try_into().unwrap());
+                let data = &file[data + 12..][..size as usize];
+                out.last_mut().unwrap().insert(id, data.to_vec());
+            }
+        }
+        out
+    }
+
+    /// Lumetri's curves, wheels, HSL key, LUT menus and colour space
+    /// (`lumetri.aep`, made by After Effects 26.2.1 and `build_lumetri.py`) are
+    /// BAE's values when read, and the same data again in a new AE project.
+    #[test]
+    fn lumetris_own_data_is_read_and_written_as_ae_has_it() {
+        use bae_model::Value;
+        use bae_motion::query;
+        let packed = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../crates/bae-interop-ae/tests/aep/lumetri.aep.gz"
+        );
+        let mut theirs = Vec::new();
+        let mut packed = flate2::read::GzDecoder::new(std::fs::File::open(packed).unwrap());
+        std::io::Read::read_to_end(&mut packed, &mut theirs).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("lumetri.aep");
+        std::fs::write(&file, &theirs).unwrap();
+        let defs = |m: &str| bae_effects::get(m).map(|b| b.registered_def());
+        let (opened, _) = Document::load_ae(&file, &defs).unwrap();
+        let stage = &opened.project.stage;
+        let comp = &query::comps(stage)[0];
+        let param = |layer: &str, id: u32| {
+            let named = |l: &bae_model::PrimPath| {
+                stage
+                    .prim(l)
+                    .unwrap()
+                    .value("name")
+                    .and_then(|n| n.as_str())
+                    == Some(layer)
+            };
+            let layer = query::comp_layers(stage, comp).into_iter().find(named);
+            let effects = bae_model::PrimPath::new(&format!("{}/effects", layer.unwrap())).unwrap();
+            let effect = stage.children(&effects)[0].clone();
+            let value = stage.prim(&effect).unwrap();
+            value.value(&bae_model::effect::param_attr(id)).cloned()
+        };
+        let list = |v: &[f64]| Some(Value::FloatList(v.to_vec()));
+        let red_and_master = [
+            [0., 0., 0.05],
+            [0., 0.4, 0.6],
+            [0., 1., 0.95],
+            [1., 0., 0.],
+            [1., 0.5, 0.72],
+            [1., 1., 1.],
+        ];
+        assert_eq!(
+            param("red and master curve", 39),
+            list(red_and_master.as_flattened())
+        );
+        let hue_sat = [0., 0.1, 0.5, 0., 0.333, 0.75, 0., 0.667, 0.5];
+        assert_eq!(param("hue curves", 42), list(&hue_sat));
+        assert_eq!(param("hue curves", 39), None);
+        assert_eq!(param("hue curves", 108), list(&[0., 0.1, 0.4]));
+        let near = |layer: &str, id: u32, wanted: &[f64]| {
+            let got = match param(layer, id) {
+                Some(Value::Color(c)) => c[..3].to_vec(),
+                Some(v) => vec![v.as_f64().unwrap()],
+                None => panic!("{layer}: no {id}"),
+            };
+            let same = got.len() == wanted.len()
+                && got.iter().zip(wanted).all(|(a, b)| (a - b).abs() < 1e-4);
+            assert!(same, "{layer} {id}: {got:?}, not {wanted:?}");
+        };
+        near("wheels", 1003, &[0.75, 1., 0.75]);
+        near("wheels", 1013, &[40.]);
+        near("wheels", 1004, &[1., 0.5, 0.5]);
+        assert_eq!(param("wheels", 1014), None);
+        near("wheels", 1015, &[-20.]);
+        near("split toning", 1002, &[1., 0.5 + 0.5 * 40. / 60., 0.5]);
+        near("correction", 1016, &[0.6, 0.6, 1.]);
+        near("key", 70, &[0.8, 0.45, 0.2]);
+        near("key", 1006, &[18.]);
+        near("key", 1009, &[5.]);
+        let choice = |layer: &str, id: u32| param(layer, id)?.as_f64();
+        assert_eq!(choice("input LUT", 5), Some(5.));
+        assert_eq!(choice("look", 25), Some(9.));
+        assert_eq!(choice("own LUT", 5), Some(2.));
+        assert_eq!(choice("space", 130), Some(4.));
+        assert_eq!(choice("neutral", 130), Some(27.));
+        for id in [32, 39, 47, 73, 85, 129, 1003, 1006, 1016] {
+            assert_eq!(param("neutral", id), None, "{id}");
+        }
+        // AE always has a colour there; nobody picked it.
+        assert_eq!(param("neutral", 1017), Some(Value::Bool(false)));
+        // A new project of it.
+        let effects = AppEffects(defs);
+        let model = export::export(stage, &Default::default());
+        let left_out = aep::unwritable(&model, &effects);
+        let left_out: Vec<String> = left_out.iter().map(|i| i.to_string()).collect();
+        assert_eq!(left_out, [""; 0]);
+        let ours = aep::encode(&model, &effects).unwrap();
+        // For After Effects to draw, and compare with its own.
+        if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+            std::fs::write(Path::new(&out).join("lumetri_bae.aep"), &ours).unwrap();
+        }
+        let ours = lumetri_data(&ours);
+        // (AE has a new one in the project besides.)
+        let theirs = lumetri_data(&theirs).split_off(1);
+        assert_eq!((ours.len(), theirs.len()), (15, 15));
+        let theirs_new = &theirs[0];
+        // But for the rounding of a colour (the key's, of one of 8 bits).
+        let alike = |id: u32, a: &[u8], b: &[u8]| {
+            let doubles = |d: &[u8]| {
+                let d = d.as_chunks().0.iter().map(|b| f64::from_le_bytes(*b));
+                d.collect::<Vec<_>>()
+            };
+            let floats = |d: &[u8]| {
+                let records = d[1..]
+                    .chunks(13)
+                    .flat_map(|r| r[..12].as_chunks().0.to_vec());
+                records
+                    .map(|b| f64::from(f32::from_le_bytes(b)))
+                    .collect::<Vec<_>>()
+            };
+            let (x, y, by) = match id {
+                73 => (floats(a), floats(b), 0.5 / 255.),
+                32 | 47 | 85 => (doubles(a), doubles(b), 1e-9),
+                // A curve as far as it has points; what is after them is left over.
+                39 | 42 | 106 | 108 | 110 | 112 => {
+                    let used = |d: &[u8]| {
+                        let curves = d
+                            .chunks(520)
+                            .map(|c| c[..8 + 16 * usize::from(c[4])].to_vec());
+                        curves.collect::<Vec<_>>()
+                    };
+                    return used(a) == used(b);
+                }
+                _ => return a == b,
+            };
+            a.len() == b.len() && x.iter().zip(&y).all(|(x, y)| (x - y).abs() < by)
+        };
+        // (Blob: the grade as AE last rendered it; it makes its own.)
+        for (i, (ours, theirs)) in ours.iter().zip(&theirs).enumerate() {
+            for (id, data) in theirs.iter().filter(|(id, _)| **id != 1) {
+                // Without any, AE has a new effect's.
+                let own = ours.get(id).unwrap_or(&theirs_new[id]);
+                assert!(
+                    alike(*id, own, data),
+                    "layer {i}, {id}: {own:02x?}\nnot {data:02x?}"
+                );
+            }
+        }
     }
 
     /// The same content in many places is one line naming three of them; at
@@ -536,6 +1049,8 @@ mod tests {
             items
                 .iter()
                 .map(|i| (i.place.clone(), unwritable_text(&i.what))),
+            REFUSED_LINES,
+            REFUSED_PLACES,
         );
         assert_eq!(lines.len(), REFUSED_LINES + 1, "{lines:#?}");
         assert!(
@@ -606,6 +1121,113 @@ mod tests {
         doc.save_as(&bae).unwrap();
         assert_eq!(doc.location(), Some(bae.as_path()));
         assert!(doc.origin().is_none());
+    }
+
+    /// What is random starts from a layer's path: after an `.aep` was saved and
+    /// opened the paths are what they were, though the names shown would make other
+    /// ones (BAE's Chinese default names, a layer that was renamed, a name with
+    /// brackets), and what refers to them does.
+    #[test]
+    fn a_saved_aep_opens_with_the_same_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let aep = dir.path().join("Names.aep");
+        let mut doc = Document::new(None);
+        bae_motion::register_commands(&mut doc.commands);
+        let run = |doc: &mut Document, command: &str, args: serde_json::Value| {
+            let done = doc.run(&Invocation::with_params(command, args));
+            assert!(matches!(done, Outcome::Changed), "{command}");
+        };
+        let name = |path: &str, name: &str| json!({"path":path,"attr":"name","value":{"type":"string","value":name}});
+        run(
+            &mut doc,
+            "comp.create",
+            json!({"name":"合成 1","width":320,"height":180,"fps":25}),
+        );
+        for layer in ["形状图层 1", "Tile", "A & <B>", "Plain", "Plain"] {
+            run(
+                &mut doc,
+                "layer.create",
+                json!({"comp":"/comps/Comp_1","kind":"solid","name":layer,"size":[80,60],"color":[1.,0.25,0.,1.]}),
+            );
+        }
+        let layers = "/comps/Comp_1/layers";
+        // (A mask that moves at random: as an effect, it is told by its place.)
+        run(
+            &mut doc,
+            "mask.create",
+            json!({"layer":format!("{layers}/Shape_Layer_1"),"kind":"rect","size":[40,30],"position":[40,30]}),
+        );
+        let mask = format!("{layers}/Shape_Layer_1/masks/Mask_1");
+        run(
+            &mut doc,
+            "attr.set_expression",
+            json!({"path":mask,"attr":"opacity","source":"wiggle(2, 30)"}),
+        );
+        run(&mut doc, "attr.set", name(&mask, "Edge (soft)"));
+        run(
+            &mut doc,
+            "attr.set",
+            name(&format!("{layers}/Tile"), "Title"),
+        );
+        run(
+            &mut doc,
+            "layer.set_parent",
+            json!({"layers":[format!("{layers}/Tile")],"parent":format!("{layers}/Shape_Layer_1")}),
+        );
+        let paths = |doc: &Document| -> Vec<String> {
+            let all = doc.stage().traverse().into_iter();
+            all.map(|p| p.to_string())
+                .filter(|p| p.starts_with("/comps/"))
+                .collect()
+        };
+        let parent = |doc: &Document, layer: &str| {
+            let layer = bae_model::PrimPath::new(layer).unwrap();
+            let parent = bae_motion::query::attr_spec(doc.stage(), &layer, "parent");
+            parent.unwrap().value.clone()
+        };
+        let list = |file: &Path| {
+            let file = std::fs::read(file).unwrap();
+            String::from_utf8_lossy(&file)
+                .matches("<bae:paths>")
+                .count()
+        };
+        let (was, whose) = (paths(&doc), parent(&doc, &format!("{layers}/Tile")));
+        doc.save_as(&aep).unwrap();
+        assert_eq!(list(&aep), 1);
+        doc.open(&aep).unwrap();
+        assert_eq!(paths(&doc), was);
+        assert_eq!(parent(&doc, &format!("{layers}/Tile")), whose);
+
+        // Changed, and saved into that file.
+        let plain = format!("{layers}/Plain");
+        run(&mut doc, "attr.set", name(&plain, "Title"));
+        doc.save().unwrap();
+        assert_eq!(list(&aep), 1);
+        doc.open(&aep).unwrap();
+        assert_eq!(paths(&doc), was);
+        assert_eq!(parent(&doc, &format!("{layers}/Tile")), whose);
+        // With names that make the same paths there is no list. (Of two layers with
+        // one name the upper is read first: they would change places.)
+        for (layer, now) in [
+            ("Shape_Layer_1", "Shape Layer 1"),
+            ("Tile", "Tile"),
+            ("Plain", "Plain"),
+        ] {
+            run(
+                &mut doc,
+                "attr.set",
+                name(&format!("{layers}/{layer}"), now),
+            );
+        }
+        run(&mut doc, "attr.set", name("/comps/Comp_1", "Comp 1"));
+        run(&mut doc, "attr.set", name(&mask, "Mask 1"));
+        run(
+            &mut doc,
+            "layer.delete",
+            json!({"layers":[format!("{layers}/A____B_"), format!("{layers}/Plain_2")]}),
+        );
+        doc.save().unwrap();
+        assert_eq!(list(&aep), 0);
     }
 
     /// After Effects finds a font by its PostScript name. A project of BAE

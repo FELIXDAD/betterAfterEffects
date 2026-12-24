@@ -106,7 +106,23 @@ pub fn registered(def: &EffectDef) -> Option<Arc<AexEffect>> {
     find(&def.match_name)
 }
 
-pub(super) fn find(name: &str) -> Option<Arc<AexEffect>> {
+/// The plug-ins' effects as they are registered now.
+pub(crate) fn all() -> Vec<Arc<AexEffect>> {
+    let plugins = PLUGINS.lock();
+    let mut all: Vec<Arc<AexEffect>> = Vec::new();
+    for effect in plugins.iter().rev().filter_map(std::sync::Weak::upgrade) {
+        if all
+            .iter()
+            .all(|e| e.def.match_name != effect.def.match_name)
+        {
+            all.push(effect);
+        }
+    }
+    all
+}
+
+pub(crate) fn find(name: &str) -> Option<Arc<AexEffect>> {
+    let name = bae_model::effect::registered_name(name);
     PLUGINS
         .lock()
         .iter()
@@ -288,7 +304,8 @@ fn ask_quietly(
         foreground(runner.pid());
     }
     let (path, pick) = (plugin.path.clone(), &mut super::drawn::pick);
-    runner.dialog(path, plugin.effect, dialog, |_, _| None, pick)
+    let script = &mut |source: &str| super::scripts::run(&plugin.name, source);
+    runner.dialog(path, plugin.effect, dialog, |_, _| None, pick, script)
 }
 
 pub fn controls(stage: &Stage, effect: &PrimPath) -> ParamControls {
@@ -375,6 +392,54 @@ impl AexEffect {
             quiet,
             ui: None,
         })
+    }
+}
+
+/// What the AE plug-in of effect `name` keeps of a new one besides its
+/// parameters, packed up: an AE project has it from the start, and some plug-ins
+/// count on it when it is opened. `None` when it keeps nothing. Waits for the
+/// plug-in, the first time.
+pub fn new_state(name: &str) -> Option<Vec<u8>> {
+    let fx = find(name)?;
+    if let Some(state) = fx.new_state.get() {
+        return state.clone();
+    }
+    let instance = bae_render::RenderEffect {
+        path: PrimPath::root(),
+        effect: name.to_owned(),
+        enabled: true,
+        params: Vec::new(),
+    };
+    let mut params = EffectParams::new(&instance);
+    params.layer_bounds = IRect::from_size(1920, 1080);
+    let dialog = Dialog {
+        action: DialogAction::New,
+        instance: 0,
+        owner: 0,
+        at: AexEffect::at(&params),
+        layer: AexEffect::layer(&params),
+        values: fx.values(&params, 1.0),
+        controls: ParamControls::new(),
+        comp: Vec::new(),
+        context: fx.context(&params),
+    };
+    // Asked once: no runner stays for it.
+    let (path, pick) = (fx.plugin.path.clone(), &mut super::drawn::pick);
+    let script = &mut |source: &str| super::scripts::run(&fx.plugin.name, source);
+    let effect = fx.plugin.effect;
+    let asked = fx
+        .plugin
+        .start_runner()
+        .and_then(|mut runner| runner.dialog(path, effect, dialog, |_, _| None, pick, script));
+    match asked {
+        Ok(result) => {
+            let state = result.kept.map(|KeptData(data)| data);
+            fx.new_state.get_or_init(|| state).clone()
+        }
+        Err(e) => {
+            tracing::warn!("what plug-in {name} keeps of a new effect is not known: {e}");
+            None
+        }
     }
 }
 
@@ -471,6 +536,9 @@ pub fn run(
     params.layer_time_scale = l.time_scale;
     params.layer_kind = layers[index].kind;
     params.layer_adjustment = l.adjustment;
+    params.layer_draft = l.draft();
+    params.layer_pixel_aspect = l.pixel_aspect;
+    params.layer_duration = l.duration;
     params.layer_3d = layers[index].three_d;
     params.layer_bounds = IRect::from_size(w, h);
     params.frame_rate = scene.frame_rate;
@@ -499,7 +567,7 @@ pub fn run(
         owner,
         layer,
         at: AexEffect::at(&params),
-        comp: AexEffect::comp(&params, true),
+        comp: fx.comp(&params, true),
         context,
         values: fx.values(&params, 1.0),
         controls: fx
@@ -583,6 +651,7 @@ pub fn run(
                 Some(([width, height], pixels))
             },
             &mut super::drawn::pick,
+            &mut |source| super::scripts::run(&fx.plugin.name, source),
         )
         .map_err(|e| e.to_string())?;
     let result = check_preview(result, preview_error)?;

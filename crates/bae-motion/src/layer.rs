@@ -1002,6 +1002,7 @@ impl Command for PasteLayers {
     const DESCRIPTION: &'static str = "Paste copied layers into a comp (above a layer, or on top), named like Duplicate; links between the pasted layers follow them, links to layers of another comp are dropped.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<LayersOutput, CommandError> {
+        tx.keep_ae_ids();
         tx.stage().require_prim(&p.comp)?;
         let folder = query::layers_folder(&p.comp);
         let start = p.above.as_ref().and_then(|above| {
@@ -1206,10 +1207,12 @@ pub struct TrimLayers;
 pub struct TrimLayersParams {
     /// Layers of one comp.
     pub layers: Vec<PrimPath>,
-    /// New in point (comp time, flicks); omitted keeps it.
+    /// New in point (comp time, flicks); omitted keeps it. Not before the source
+    /// of a movie, a sound or a pre-comp starts.
     #[serde(default)]
     pub in_point: Option<Time>,
-    /// New out point (comp time, flicks, exclusive); omitted keeps it.
+    /// New out point (comp time, flicks, exclusive); omitted keeps it. Not after
+    /// the source ends.
     #[serde(default)]
     pub out_point: Option<Time>,
 }
@@ -1219,25 +1222,30 @@ impl Command for TrimLayers {
     type Output = ();
     const ID: &'static str = "layer.trim";
     const TITLE: &'static str = "Trim Layer";
-    const DESCRIPTION: &'static str = "Set the in and/or out point of layers (AE: Alt+[ and Alt+]). The in point must stay before the out point.";
+    const DESCRIPTION: &'static str = "Set the in and/or out point of layers (AE: Alt+[ and Alt+]). The in point must stay before the out point. A layer of a movie, a sound or a pre-comp goes no further than its source, unless Time Remap is on.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
         ensure_unlocked(tx.stage(), &p.layers)?;
         same_comp(tx.stage(), &p.layers)?;
         for l in &p.layers {
             let t = query::layer_timing(tx.stage(), l);
-            let in_point = p.in_point.unwrap_or(t.in_point);
-            let out_point = p.out_point.unwrap_or(t.out_point);
+            // As in AE. (What a layer has past its source already stays: older
+            // projects show its last frame there.)
+            let source =
+                query::source_span(tx.stage(), l).filter(|_| !query::is_remapped(tx.stage(), l));
+            let within = |time: Time| source.map_or(time, |(start, end)| time.clamp(start, end));
+            let in_point = p.in_point.map_or(t.in_point, within);
+            let out_point = p.out_point.map_or(t.out_point, within);
             if in_point >= out_point {
                 return Err(fail(format!(
                     "{l}: the in point must be before the out point"
                 )));
             }
-            if let Some(v) = p.in_point {
-                set(tx, l, "in_point", Value::Time(v))?;
+            if p.in_point.is_some() {
+                set(tx, l, "in_point", Value::Time(in_point))?;
             }
-            if let Some(v) = p.out_point {
-                set(tx, l, "out_point", Value::Time(v))?;
+            if p.out_point.is_some() {
+                set(tx, l, "out_point", Value::Time(out_point))?;
             }
         }
         Ok(())

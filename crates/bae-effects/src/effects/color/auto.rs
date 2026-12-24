@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use bae_model::EffectDef;
 use bae_render::{
-    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::LayerDependency,
+    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError,
+    effect::LayerDependency,
 };
 
 use super::temporal_stats::{Levels, Smoothing};
@@ -148,6 +149,9 @@ impl Effect for Auto {
     fn def(&self) -> &EffectDef {
         &self.def
     }
+    fn keeps_opaque(&self, _: &RenderEffect) -> bool {
+        true
+    }
     fn input_roi(&self, _: &EffectParams<'_>, roi: IRect) -> IRect {
         if roi.is_empty() {
             roi
@@ -195,7 +199,12 @@ impl TargetEffect for Auto {
         let snap = self.mode == Mode::Color && v.b(5);
         let temporal = self.mode != Mode::Equalize && v.f(1) > 0.;
         let endpoints = temporal && !snap;
-        let out = target.allocate(image_grid::pixel_rect(roi, grid), grid)?;
+        let out = super::output(
+            target,
+            "auto_apply",
+            image_grid::pixel_rect(roi, grid),
+            grid,
+        )?;
         let mut u = UniformWriter::with_size(80);
         image_grid::image_coords(&mut u, 0, input, grid);
         u.i32s(32, &[roi.x0, roi.y0])
@@ -207,7 +216,8 @@ impl TargetEffect for Auto {
             .f32(60, amount as f32)
             .f32(64, (v.f(3) / 100.) as f32)
             .f32(68, (v.f(4) / 100.) as f32)
-            .u32(72, u32::from(endpoints));
+            .u32(72, u32::from(endpoints))
+            .u32(76, p.store() as u32);
         let color = self.mode == Mode::Color;
         let own = mapping(target, &u, input, snap, temporal, color)?;
         let map = if temporal {

@@ -204,6 +204,12 @@ impl Rack {
         }
         rack
     }
+    /// What it is, for [`crate::mix::AudioMix::content`]: as it was read.
+    pub fn content(&self) -> String {
+        let one = |i: &Instance| format!("{} {:?} {:?}", i.def.name, i.values, i.animated);
+        self.effects.iter().map(one).collect::<Vec<_>>().join("; ")
+    }
+
     pub fn prepare(&mut self, rate: u32) {
         for instance in &mut self.effects {
             instance.prepare(rate);

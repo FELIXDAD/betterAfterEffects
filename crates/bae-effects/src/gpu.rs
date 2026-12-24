@@ -1,6 +1,7 @@
 //! Per-device GPU state shared by every built-in effect (and by declarative
 //! plugin effects run through [`crate::DeclarativeEffect`]): compute pipelines,
-//! a uniform ring with dynamic offsets and a placeholder texture.
+//! the uniform rings ([`bae_gpu::Uniforms`]) with dynamic offsets and a
+//! placeholder texture.
 //!
 //! Hot-path rules (plugin spec §22.2): no buffer is created per frame (uniforms
 //! go through the rings), pipelines are created once per (kernel, format) and
@@ -8,7 +9,6 @@
 //! compute pass.
 
 use std::num::NonZeroU64;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 
 use bae_gpu::{GpuContext, wgpu};
@@ -16,12 +16,7 @@ use bae_render::RenderError;
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 
-/// Size of a uniform ring. 4 MiB = 16384 slots of 256 bytes: far more than one
-/// frame uses. A thread submits all of a frame before it draws the next.
-const RING_SIZE: u64 = 4 << 20;
-
-/// Threads with a ring of their own; any more share the last one.
-const RINGS: usize = 32;
+use crate::drawn::Twin;
 
 /// What a binding of a kernel is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -52,6 +47,8 @@ pub(crate) struct Kernel {
     pub layout: wgpu::BindGroupLayout,
     pub bindings: Vec<(u32, Binding)>,
     pub workgroup: [u32; 3],
+    /// The same as a draw, where that is faster ([`crate::drawn`]).
+    pub twin: Option<Twin>,
 }
 
 impl Kernel {
@@ -66,6 +63,7 @@ impl Kernel {
 }
 
 /// Everything needed to build a kernel.
+#[derive(Debug)]
 pub(crate) struct KernelSource {
     pub label: &'static str,
     pub wgsl: String,
@@ -106,89 +104,25 @@ pub(crate) enum Resource<'a> {
     Buffer(&'a wgpu::Buffer),
 }
 
-/// Uniform ring: one buffer, slots handed out round-robin and written together
-/// before the next submission ([`bae_gpu::LaterWrites`]).
-///
-/// Every thread has its own. A heavy frame's commands wait seconds for the GPU
-/// before they are submitted; what other threads draw meanwhile can be more
-/// than a ring holds, and writes reach the GPU before whatever is submitted
-/// next: in one ring they would replace the waiting frame's parameters.
-struct UniformRing {
-    buffer: wgpu::Buffer,
-    cursor: AtomicU64,
-}
-
-impl UniformRing {
-    fn new(device: &wgpu::Device) -> Self {
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("bae.effects.uniform_ring"),
-            size: RING_SIZE,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            // Created mapped (zeroed) so wgpu considers the whole ring
-            // initialized: otherwise its lazy zero fill of "uninitialized"
-            // bound ranges can race with slots written by other threads.
-            mapped_at_creation: true,
-        });
-        buffer.unmap();
-        Self {
-            buffer,
-            cursor: AtomicU64::new(0),
-        }
-    }
-
-    fn push(&self, bytes: &[u8], align: u64, later: &bae_gpu::LaterWrites) -> u32 {
-        let len = (bytes.len().max(16) as u64).div_ceil(align) * align;
-        loop {
-            let at = self.cursor.fetch_add(len, Ordering::Relaxed) % RING_SIZE;
-            if at + len <= RING_SIZE {
-                // The whole slot, so that the next one follows it.
-                let mut slot = bytes.to_vec();
-                slot.resize(len as usize, 0);
-                later.push(&self.buffer, at, &slot);
-                return at as u32;
-            }
-        }
-    }
-}
-
-/// The calling thread's number: the lowest no other running thread has.
-fn thread_number() -> usize {
-    static TAKEN: Mutex<Vec<bool>> = Mutex::new(Vec::new());
-    struct Number(usize);
-    impl Drop for Number {
-        fn drop(&mut self) {
-            TAKEN.lock()[self.0] = false;
-        }
-    }
-    thread_local! {
-        static NUMBER: Number = {
-            let mut taken = TAKEN.lock();
-            let free = taken.iter().position(|t| !t).unwrap_or(taken.len());
-            if free == taken.len() {
-                taken.push(true);
-            } else {
-                taken[free] = true;
-            }
-            Number(free)
-        };
-    }
-    NUMBER.with(|n| n.0)
-}
-
 /// GPU state for one device.
 pub(crate) struct Runtime {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub particles: OnceLock<Result<crate::categories::simulation::Engine, String>>,
     pub mesh_upload: OnceLock<Mutex<wgpu::util::StagingBelt>>,
-    /// By [`thread_number`], made when the thread first draws.
-    rings: [OnceLock<UniformRing>; RINGS],
-    align: u64,
+    /// Of Smear and Reshape, by the format they draw into.
+    pub elastic: Mutex<Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>>,
+    uniforms: Arc<bae_gpu::Uniforms>,
     later: Arc<bae_gpu::LaterWrites>,
     /// [`GpuContext::loads_edge_texels`].
     load_edge_texels: bool,
     /// [`bae_gpu::GpuCapabilities::r16f_storage`].
     pub writes_r16f: bool,
+    /// [`bae_gpu::draws::pays`].
+    draws: bool,
+    /// Whether this is Metal, where loops that surely end go without a counter
+    /// ([`crate::finite_loops`]).
+    pub metal: bool,
     placeholder: wgpu::TextureView,
     linear: OnceLock<wgpu::Sampler>,
     kernels: Mutex<FxHashMap<KernelKey, Arc<Kernel>>>,
@@ -230,7 +164,6 @@ pub(crate) fn runtime(gpu: &Arc<GpuContext>) -> Arc<Runtime> {
 impl Runtime {
     fn new(gpu: &GpuContext, this: Weak<Runtime>) -> Self {
         let (device, queue) = (gpu.device().clone(), gpu.queue().clone());
-        let align = u64::from(device.limits().min_uniform_buffer_offset_alignment).max(16);
         let placeholder = device
             .create_texture(&wgpu::TextureDescriptor {
                 label: Some("bae.effects.placeholder"),
@@ -249,14 +182,16 @@ impl Runtime {
             .create_view(&wgpu::TextureViewDescriptor::default());
         Self {
             mesh_upload: OnceLock::new(),
+            elastic: Mutex::default(),
             device,
             queue,
             particles: OnceLock::new(),
-            rings: [const { OnceLock::new() }; RINGS],
-            align,
+            uniforms: gpu.uniforms().clone(),
             later: gpu.later_writes().clone(),
             load_edge_texels: gpu.loads_edge_texels(),
             writes_r16f: gpu.capabilities().r16f_storage,
+            draws: bae_gpu::draws::pays(gpu),
+            metal: gpu.adapter_info().backend == wgpu::Backend::Metal,
             placeholder,
             linear: OnceLock::new(),
             kernels: Mutex::new(FxHashMap::default()),
@@ -287,15 +222,10 @@ impl Runtime {
         buffer
     }
 
-    /// The calling thread's ring.
-    fn ring(&self) -> &UniformRing {
-        self.rings[thread_number().min(RINGS - 1)].get_or_init(|| UniformRing::new(&self.device))
-    }
-
     /// Writes `bytes` into a ring slot; returns its dynamic offset, for bind
     /// groups made on the same thread ([`Self::bind_group`]).
     pub fn uniform(&self, bytes: &[u8]) -> u32 {
-        self.ring().push(bytes, self.align, &self.later)
+        self.uniforms.push(bytes) as u32
     }
 
     /// Submits commands recorded outside a frame's encoder, and not in the
@@ -308,11 +238,7 @@ impl Runtime {
     /// Uniform ring binding for a pipeline with a dynamic viewport offset
     /// ([`Self::uniform`] on the same thread).
     pub fn uniform_binding(&self, size: u64) -> wgpu::BindingResource<'_> {
-        wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-            buffer: &self.ring().buffer,
-            offset: 0,
-            size: NonZeroU64::new(size),
-        })
+        self.uniforms.binding(0, size)
     }
 
     /// The kernels compiled so far.
@@ -341,9 +267,12 @@ impl Runtime {
             return self.compile_in_background(key, source);
         }
         let src = source()?;
-        let kernel = Arc::new(self.build(&src)?);
-        self.kernels.lock().insert(key.clone(), kernel.clone());
-        Ok(kernel)
+        let kernel = Arc::new(self.build(src)?);
+        // One for all, where threads made it at once: what is only drawn into
+        // takes the kernel it was made for.
+        Ok((self.kernels.lock().entry(key.clone()))
+            .or_insert(kernel)
+            .clone())
     }
 
     fn compile_in_background(
@@ -366,9 +295,11 @@ impl Runtime {
         let spawned = std::thread::Builder::new()
             .name("bae-effects-compile".into())
             .spawn(move || {
-                match rt.build(&src) {
+                match rt.build(src) {
                     Ok(kernel) => {
-                        rt.kernels.lock().insert(key.clone(), Arc::new(kernel));
+                        let mut kernels = rt.kernels.lock();
+                        kernels.entry(key.clone()).or_insert(Arc::new(kernel));
+                        drop(kernels);
                         rt.pending.lock().remove(&key);
                     }
                     Err(e) => {
@@ -383,21 +314,88 @@ impl Runtime {
         Err(bae_render::warming_up("an effect pipeline"))
     }
 
-    fn build(&self, src: &KernelSource) -> Result<Kernel, RenderError> {
+    fn build(&self, src: KernelSource) -> Result<Kernel, RenderError> {
         let dev = &self.device;
         let invalid = dev.push_error_scope(wgpu::ErrorFilter::Validation);
         // What Windows' shader compiler does not take is an internal error.
         let failed = dev.push_error_scope(wgpu::ErrorFilter::Internal);
-        let module = dev.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = self.module(&src);
+        let layout = self.layout(src.label, &src.bindings, wgpu::ShaderStages::COMPUTE);
+        let pipeline_layout = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some(src.label),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let constants = self.constants(&src.wgsl);
+        let pipeline = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some(src.label),
+            layout: Some(&pipeline_layout),
+            module: &module,
+            entry_point: Some(src.entry),
+            // Every kernel writes its workgroup memory before reading it; the
+            // default zero fill costs a serial store loop per workgroup.
+            compilation_options: wgpu::PipelineCompilationOptions {
+                zero_initialize_workgroup_memory: false,
+                constants: &constants,
+            },
+            cache: None,
+        });
+        let failed = pollster::block_on(failed.pop());
+        if let Some(err) = pollster::block_on(invalid.pop()).or(failed) {
+            return Err(RenderError::Pipeline(format!(
+                "{} ({}): pipeline creation failed: {err}",
+                src.label, src.entry
+            )));
+        }
+        Ok(Kernel {
+            pipeline,
+            layout,
+            bindings: src.bindings.clone(),
+            workgroup: src.workgroup,
+            twin: (self.draws).then(|| Twin::new(src)).flatten(),
+        })
+    }
+
+    /// The shader of `src`, which is a kernel or its twin ([`crate::drawn`]).
+    pub fn module(&self, src: &KernelSource) -> wgpu::ShaderModule {
+        let shader = wgpu::ShaderModuleDescriptor {
             label: Some(src.label),
             source: wgpu::ShaderSource::Wgsl(src.wgsl.as_str().into()),
-        });
-        let entries: Vec<wgpu::BindGroupLayoutEntry> = src
-            .bindings
+        };
+        if self.metal && crate::finite_loops::has_only(src.label, src.entry) {
+            let checks = wgpu::ShaderRuntimeChecks {
+                force_loop_bounding: false,
+                ..wgpu::ShaderRuntimeChecks::checked()
+            };
+            // SAFETY: every loop this kernel can reach was read and ends for any
+            // parameters and pictures: `finite_loops` says why for each. All
+            // other checks stay.
+            unsafe { self.device.create_shader_module_trusted(shader, checks) }
+        } else {
+            self.device.create_shader_module(shader)
+        }
+    }
+
+    /// The constants `wgsl` leaves to the device.
+    pub fn constants(&self, wgsl: &str) -> Vec<(&'static str, f64)> {
+        let edges = ("LOAD_EDGE_TEXELS", f64::from(self.load_edge_texels));
+        (wgsl.contains("override LOAD_EDGE_TEXELS").then_some(edges))
+            .into_iter()
+            .collect()
+    }
+
+    /// The layout of `bindings`.
+    pub fn layout(
+        &self,
+        label: &str,
+        bindings: &[(u32, Binding)],
+        visibility: wgpu::ShaderStages,
+    ) -> wgpu::BindGroupLayout {
+        let entries: Vec<wgpu::BindGroupLayoutEntry> = bindings
             .iter()
             .map(|&(binding, kind)| wgpu::BindGroupLayoutEntry {
                 binding,
-                visibility: wgpu::ShaderStages::COMPUTE,
+                visibility,
                 ty: match kind {
                     Binding::Uniform(size) => wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
@@ -441,52 +439,30 @@ impl Runtime {
                 count: None,
             })
             .collect();
-        let layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some(src.label),
+        (self.device).create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some(label),
             entries: &entries,
-        });
-        let pipeline_layout = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some(src.label),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
-        let constants = [("LOAD_EDGE_TEXELS", f64::from(self.load_edge_texels))];
-        let reads_edges = src.wgsl.contains("override LOAD_EDGE_TEXELS");
-        let pipeline = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some(src.label),
-            layout: Some(&pipeline_layout),
-            module: &module,
-            entry_point: Some(src.entry),
-            // Every kernel writes its workgroup memory before reading it; the
-            // default zero fill costs a serial store loop per workgroup.
-            compilation_options: wgpu::PipelineCompilationOptions {
-                zero_initialize_workgroup_memory: false,
-                constants: if reads_edges { &constants } else { &[] },
-            },
-            cache: None,
-        });
-        let failed = pollster::block_on(failed.pop());
-        if let Some(err) = pollster::block_on(invalid.pop()).or(failed) {
-            return Err(RenderError::Pipeline(format!(
-                "{} ({}): pipeline creation failed: {err}",
-                src.label, src.entry
-            )));
-        }
-        Ok(Kernel {
-            pipeline,
-            layout,
-            bindings: src.bindings.clone(),
-            workgroup: src.workgroup,
         })
     }
 
     /// A bind group for `kernel` with `resources` in binding order.
     pub fn bind_group(&self, kernel: &Kernel, resources: &[Resource<'_>]) -> wgpu::BindGroup {
-        debug_assert_eq!(kernel.bindings.len(), resources.len());
-        let entries: Vec<wgpu::BindGroupEntry<'_>> = kernel
-            .bindings
+        self.bind(&kernel.layout, &kernel.bindings, resources, |_| true)
+    }
+
+    /// A bind group of `layout` with those of `bindings` it has.
+    pub fn bind(
+        &self,
+        layout: &wgpu::BindGroupLayout,
+        bindings: &[(u32, Binding)],
+        resources: &[Resource<'_>],
+        has: impl Fn(Binding) -> bool,
+    ) -> wgpu::BindGroup {
+        debug_assert_eq!(bindings.len(), resources.len());
+        let entries: Vec<wgpu::BindGroupEntry<'_>> = bindings
             .iter()
             .zip(resources)
+            .filter(|((_, kind), _)| has(*kind))
             .map(|(&(binding, kind), res)| wgpu::BindGroupEntry {
                 binding,
                 resource: match (kind, res) {
@@ -509,7 +485,7 @@ impl Runtime {
             .collect();
         self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
-            layout: &kernel.layout,
+            layout,
             entries: &entries,
         })
     }
@@ -641,7 +617,7 @@ mod tests {
         encoder.copy_buffer_to_buffer(&out, 0, &read, 0, 4);
         std::thread::scope(|scope| {
             scope.spawn(|| {
-                for _ in 0..=RING_SIZE / 16 {
+                for _ in 0..=bae_gpu::RING_SIZE / 16 {
                     parameter(9);
                 }
                 gpu.flush_writes();

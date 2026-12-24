@@ -43,10 +43,14 @@ mod ffx;
 mod font_records;
 mod footage_colors;
 mod legacy;
+pub(crate) mod lumetri;
 mod paint;
 mod pard;
+mod path_names;
+pub(crate) mod profiles;
 mod puppet;
 mod settings;
+mod shown;
 mod trackers;
 mod update;
 mod verify;
@@ -59,7 +63,7 @@ pub use ffx::{
 pub use font_records::{FontRecord, FontRecords, plainly_named_texts, with_font_records};
 pub use pard::is_pseudo;
 pub use update::{mended, patch, save_aep};
-pub use verify::{Missing, missing};
+pub use verify::{Missing, ReadBack, missing};
 
 /// AE's internal blend modes (the SDK's `PF_TransferMode`), as interchange tokens.
 const BLEND_MODES: &[(u8, &str)] = &[
@@ -332,7 +336,7 @@ fn unlinked(tdbs: &Chunk<'_>) -> bool {
 
 fn set(spec: &mut PrimSpec, attr: &str, value: Value) {
     spec.attrs
-        .insert(attr.to_owned(), AttrSpec::with_value(value));
+        .insert(attr.to_owned().into(), AttrSpec::with_value(value));
 }
 
 fn container(name: &str, children: Vec<PrimTree>) -> PrimTree {
@@ -408,13 +412,15 @@ struct Footage {
 
 /// `sspc` 73 (0 straight, 1 premultiplied, 2 ignored, 3 a file without
 /// alpha) and 70 (the color it was multiplied with), when they are not as AE
-/// has them for a file named `file` at first.
+/// has them for a file named `file` without looking at it.
 fn alpha_mode(sspc: &Fields<'_>, file: &str) -> Option<(&'static str, [f64; 3])> {
     let mode = sspc.u8(73)?;
     let color = [70, 71, 72].map(|at| f64::from(sspc.u8(at).unwrap_or(0)) / 255.0);
     let usual = write::premultiplied(file);
     match mode {
-        0 if usual => Some(("straight", color)),
+        // (Said, for a file that may have none: it has alpha, and keeps it when it is
+        // written again.)
+        0 if usual || write::may_be_opaque(file) => Some(("straight", color)),
         1 if !usual || color != [0.0; 3] => Some(("premultiplied", color)),
         2 => Some(("ignore", color)),
         _ => None,
@@ -433,6 +439,8 @@ struct FootageFile {
     /// there ([`beside_project`]).
     relative: Option<String>,
     sequence: Option<(u32, String)>,
+    /// The sequence's last frame number.
+    last: u32,
     /// Only a part of the sequence was imported (AE's `ImportOptions`).
     part: bool,
     /// A sequence in alphabetical order; `path` is its first frame.
@@ -462,7 +470,7 @@ fn beside_project(alias: &serde_json::Value, path: &str) -> Option<String> {
 fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
     let alias_index = pin.children.iter().position(|c| c.is_list(b"Als2"))?;
     let alias = pin.children[alias_index].child(b"alas")?;
-    let alias: serde_json::Value = serde_json::from_slice(alias.data).ok()?;
+    let alias: serde_json::Value = bae_model::read_json(alias.data).ok()?;
     let path = alias.get("fullpath")?.as_str()?;
     let relative = beside_project(&alias, path);
     if alias.get("target_is_folder").and_then(|v| v.as_bool()) != Some(true) {
@@ -474,6 +482,7 @@ fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
             path: path.to_owned(),
             relative,
             sequence: None,
+            last: 0,
             part: false,
             alphabetical: false,
             modified: number(sspc.u16(116).map(u32::from), 118).map(|t| t - MAC_EPOCH),
@@ -496,6 +505,7 @@ fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
             path: format!("{folder}{separator}{name}"),
             relative: relative.map(|folder| format!("{folder}/{name}")),
             sequence: None,
+            last: 0,
             part: false,
             alphabetical: true,
             modified: None,
@@ -520,6 +530,7 @@ fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
         path: format!("{folder}{separator}{name}"),
         relative: relative.map(|folder| format!("{folder}/{name}")),
         sequence: Some((first, format!("{prefix}{}{suffix}", "#".repeat(digits)))),
+        last: sspc.u32(176).unwrap_or(first).max(first),
         part: sspc.u8(185) == Some(1),
         alphabetical: false,
         modified: None,
@@ -651,6 +662,16 @@ fn footage_name(item: &Chunk<'_>, f: &Footage) -> String {
         if f.placeholder {
             return o.cstr(10, 256);
         }
+    }
+    if let Some(FootageFile {
+        sequence: Some((first, pattern)),
+        last,
+        part,
+        ..
+    }) = &f.file
+    {
+        let range = (i64::from(*first), i64::from(*last));
+        return bae_model::asset::sequence_name(pattern, range, *part);
     }
     // A project saved on Windows has `\` paths (`\\server\share\…` too).
     let file = f
@@ -834,6 +855,13 @@ pub fn effect_definitions(bytes: &[u8]) -> Result<HashMap<String, bae_model::Eff
 }
 
 pub fn read_aep(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
+    let mut doc = read_as_named(bytes, file_name)?;
+    path_names::restore(&mut doc, bytes);
+    Ok(doc)
+}
+
+/// The project in `bytes` with its paths made from the names in it only.
+fn read_as_named(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
     if !is_aep(bytes) {
         return Err(format_error(
             "not an After Effects project (no RIFX/Egg! header)",
@@ -1522,7 +1550,7 @@ impl<'a> Reader<'a> {
                 }
                 "ADBE Time Remapping" if c.is_list(b"tdbs") => {
                     if remap_on && let Some(a) = cx.plain(&mn, c, report) {
-                        s.attrs.insert(names::encode_names(&[&mn]), a);
+                        s.attrs.insert(names::encode_names(&[&mn]).into(), a);
                     }
                 }
                 LAYER_STYLES if c.is_list(b"tdgp") => cx.layer_styles(c, s, report),
@@ -1570,7 +1598,7 @@ impl<'a> Reader<'a> {
             stored.unwrap_or_else(|| {
                 let zoom = comp.default_zoom();
                 s.attrs
-                    .insert(key, AttrSpec::with_value(Value::Float(zoom)));
+                    .insert(key.into(), AttrSpec::with_value(Value::Float(zoom)));
                 zoom
             })
         });
@@ -1583,7 +1611,7 @@ impl<'a> Reader<'a> {
             ] {
                 let key = names::encode_names(&["ADBE Camera Options Group", mn]);
                 s.attrs
-                    .entry(key)
+                    .entry(key.into())
                     .or_insert_with(|| AttrSpec::with_value(Value::Float(v)));
             }
         }
@@ -1622,7 +1650,7 @@ impl<'a> Reader<'a> {
                 }
             };
             if let Some(a) = attr {
-                s.attrs.insert(key, a);
+                s.attrs.insert(key.into(), a);
             }
         }
         if separated {
@@ -1642,7 +1670,7 @@ impl<'a> Reader<'a> {
             };
             let combined = Value::Vec3([part(0), part(1), part(2)]);
             s.attrs.insert(
-                names::encode_names(&["ADBE Transform Group", "ADBE Position"]),
+                names::encode_names(&["ADBE Transform Group", "ADBE Position"]).into(),
                 AttrSpec::with_value(combined),
             );
         }
@@ -1917,7 +1945,7 @@ impl PropContext<'_> {
                 );
             }
             if let Some(a) = self.plain(mn, c, report) {
-                spec.attrs.insert(names::encode_names(&at), a);
+                spec.attrs.insert(names::encode_names(&at).into(), a);
             }
         } else if c.is_list(b"tdgp") {
             self.group(c, &at, spec, report);
@@ -1945,7 +1973,7 @@ fn read_text(
             "ADBE Text Document" if c.is_list(b"btds") => {
                 if let Some(a) = source_text(c, clock, layer, path, report) {
                     let key = names::encode_names(&["ADBE Text Properties", &mn]);
-                    spec.attrs.insert(key, a);
+                    spec.attrs.insert(key.into(), a);
                 }
             }
             "ADBE Text Path Options" if c.is_list(b"tdgp") => {
@@ -1957,7 +1985,7 @@ fn read_text(
                             .then(|| cx.plain(&m, p, report))
                             .flatten()
                         {
-                            spec.attrs.insert(key, a);
+                            spec.attrs.insert(key.into(), a);
                         }
                         continue;
                     }
@@ -1975,7 +2003,7 @@ fn read_text(
                     match mask {
                         Some(m) => {
                             spec.attrs
-                                .insert(key, AttrSpec::with_value(Value::PrimRef(m)));
+                                .insert(key.into(), AttrSpec::with_value(Value::PrimRef(m)));
                         }
                         None => unsupported(report, path, Some(&m), NOT_READ_YET),
                     }
@@ -2586,7 +2614,7 @@ impl Reader<'_> {
             };
             match value {
                 Some(a) => {
-                    spec.attrs.insert(attr, a);
+                    spec.attrs.insert(attr.into(), a);
                 }
                 None => unsupported(report, cx.path, Some(&ctrl.name), NOT_READ_YET),
             }
@@ -2769,16 +2797,19 @@ fn shape_item(
             }
             // Paths in shape layers are in the layer's pixels.
             "ADBE Vector Shape" if p.is_list(b"om-s") => {
+                if roto_bezier(p) {
+                    set(&mut spec, "ae:rotoBezier", Value::Bool(true));
+                }
                 let a = shape_property(p, (1.0, 1.0), cx.clock, cx.layer, &path, &m, report);
                 if let Some(a) = a {
-                    spec.attrs.insert(names::encode_names(&[&m]), a);
+                    spec.attrs.insert(names::encode_names(&[&m]).into(), a);
                 }
             }
             "ADBE Vector Grad Colors" if p.is_list(b"GCst") => {
                 if let Some((a, stops, opacity)) =
                     gradient_colors(p, cx.clock, cx.layer, &path, report)
                 {
-                    spec.attrs.insert(names::encode_names(&[&m]), a);
+                    spec.attrs.insert(names::encode_names(&[&m]).into(), a);
                     set(
                         &mut spec,
                         crate::export::GRAD_STOPS,
@@ -2802,7 +2833,7 @@ fn shape_item(
                     );
                 }
                 if let Some(a) = at.plain(&m, p, report) {
-                    spec.attrs.insert(names::encode_names(&[&m]), a);
+                    spec.attrs.insert(names::encode_names(&[&m]).into(), a);
                 }
             }
             // Dashes and gaps not added are hidden, whatever they hold.
@@ -2956,12 +2987,7 @@ fn mask_properties(
         let key = names::encode_names(&[&mn]);
         let attr = match mn.as_str() {
             "ADBE Mask Shape" if c.is_list(b"om-s") => {
-                let roto = c
-                    .list_child(b"tdbs")
-                    .and_then(|t| t.child(b"tdsb"))
-                    .and_then(|sb| Fields(sb.data).u32(0))
-                    .is_some_and(|f| f & 0x0100_0000 != 0);
-                set(spec, "ae:rotoBezier", Value::Bool(roto));
+                set(spec, "ae:rotoBezier", Value::Bool(roto_bezier(c)));
                 shape_property(c, units, clock, layer, path, &mn, report)
             }
             "ADBE Mask Feather" | "ADBE Mask Opacity" | "ADBE Mask Offset"
@@ -2982,9 +3008,18 @@ fn mask_properties(
             }
         };
         if let Some(a) = attr {
-            spec.attrs.insert(key, a);
+            spec.attrs.insert(key.into(), a);
         }
     }
+}
+
+/// Whether a path property (`om-s`, a mask's or a shape path's) is
+/// RotoBezier: its stream's `tdsb` bit 24.
+fn roto_bezier(oms: &Chunk<'_>) -> bool {
+    oms.list_child(b"tdbs")
+        .and_then(|t| t.child(b"tdsb"))
+        .and_then(|sb| Fields(sb.data).u32(0))
+        .is_some_and(|f| f & 0x0100_0000 != 0)
 }
 
 /// A path property (`om-s`): its keys' times and eases are in the `tdbs`,
@@ -3004,7 +3039,7 @@ fn shape_property(
             o.children
                 .iter()
                 .filter(|c| c.is_list(b"shap"))
-                .map(|c| bezier(c, units).map(Value::Bezier))
+                .map(|c| bezier(c, units).map(|path| Value::Bezier(path.into())))
                 .collect()
         })
         .unwrap_or_default();
@@ -3317,54 +3352,6 @@ struct Effects<'r> {
     layer: &'r LayerInfo,
 }
 
-/// Levels keeps every channel's settings in its Histogram data (BAE: 25
-/// numbers, five per channel); the Input, Gamma and Output streams hold
-/// whatever was shown last. BAE's parameters 3–7 show the channel Channel
-/// selects (keyed, as at the first key).
-fn levels_shown(spec: &mut PrimSpec) {
-    let value = |key: &str| spec.attrs.get(key).and_then(|a| a.value.as_ref());
-    let Some(Value::FloatList(numbers)) = data_shown(spec, "param:0002") else {
-        return;
-    };
-    let channel = value("param:0001")
-        .and_then(Value::as_f64)
-        .map_or(0, |v| (v as usize).clamp(1, 5) - 1);
-    let shown: Vec<f64> = numbers.iter().skip(5 * channel).take(5).copied().collect();
-    for (i, v) in shown.into_iter().enumerate() {
-        set(spec, &format!("param:{:04}", i + 3), Value::Float(v));
-    }
-}
-
-/// Hue/Saturation keeps Master's and every hue range's values in its Channel
-/// Range data (big-endian integers: Master's hue, saturation, lightness, then
-/// per range four range points and its three values); the Hue, Saturation and
-/// Lightness streams keep their defaults. BAE's parameters 4–6 show the slot
-/// Channel Control selects, as AE's controls do (keyed, as at the first key;
-/// the keys are what renders).
-fn hue_saturation_shown(spec: &mut PrimSpec) {
-    let value = |key: &str| spec.attrs.get(key).and_then(|a| a.value.as_ref());
-    let Some(Value::FloatList(numbers)) = data_shown(spec, "param:0003") else {
-        return;
-    };
-    let slot = value("param:0002")
-        .and_then(Value::as_f64)
-        .map_or(0, |v| (v as usize).clamp(1, 7) - 1);
-    let first = if slot == 0 { 0 } else { 3 + 7 * (slot - 1) + 4 };
-    let words: Vec<f64> = numbers.iter().skip(first).take(3).copied().collect();
-    for (i, v) in words.into_iter().enumerate() {
-        set(spec, &format!("param:{:04}", 4 + i), Value::Float(v));
-    }
-}
-
-/// The effect data the controls of Levels and Hue/Saturation show: its
-/// value, or keyed, its first key's.
-fn data_shown<'a>(spec: &'a PrimSpec, key: &str) -> Option<&'a Value> {
-    let a = spec.attrs.get(key)?;
-    a.value
-        .as_ref()
-        .or_else(|| a.keyframes.values().next().map(|k| &k.value))
-}
-
 /// An effect parameter's type (the SDK's `PF_ParamType`, from `pard`).
 const PARAM_LAYER: u8 = 0;
 const PARAM_COLOR: u8 = 5;
@@ -3474,10 +3461,11 @@ impl Effects<'_> {
             self.params(g, &mut spec, &path, &mut written, report);
         }
         self.fill_unset(match_name, &written, &mut spec);
-        match match_name {
-            "ADBE HUE SATURATION" => hue_saturation_shown(&mut spec),
-            "ADBE Easy Levels2" => levels_shown(&mut spec),
-            _ => {}
+        shown::show(match_name, &mut spec);
+        if match_name == lumetri::EFFECT {
+            lumetri::read(&mut spec, &mut |param| {
+                unsupported(report, &path, Some(param), NOT_READ_YET);
+            });
         }
         let mut children = Vec::new();
         let own = |effect: &str, mn: &str| {
@@ -3536,7 +3524,7 @@ impl Effects<'_> {
                         .collect();
                     match self.keyed_custom(mn, tdbs, &blocks, path, report) {
                         Some((key, attr)) => {
-                            spec.attrs.insert(key, attr);
+                            spec.attrs.insert(key.into(), attr);
                         }
                         None => {
                             if let Some(data) = blocks.first() {
@@ -3585,7 +3573,10 @@ impl Effects<'_> {
         let key = param_key(mn)?.1;
         let decode = |d: &[u8]| -> Option<Value> {
             match mn {
-                "ADBE Easy Levels2-0002" => {
+                "ADBE Easy Levels-0002" if !d.starts_with(&LEVELS_DATA) => {
+                    Some(Value::Bytes(d.to_vec()))
+                }
+                "ADBE Easy Levels2-0002" | "ADBE Easy Levels-0002" => {
                     levels(d).map(|b| Value::FloatList(b.into_iter().flatten().collect()))
                 }
                 "ADBE CurvesCustom-0001" => curve_points(d).map(Value::FloatList),
@@ -3635,7 +3626,10 @@ impl Effects<'_> {
                 }
             }
             "ADBE MESH WARP-0004" => match mesh_warp::grid(data) {
-                Some(grid) => set(spec, "param:0004", Value::Bytes(grid)),
+                Some(grid) => {
+                    set(spec, "param:0004", Value::Bytes(grid));
+                    set(spec, mesh_warp::AS_READ, Value::Bytes(data.to_vec()));
+                }
                 None => unsupported(report, path, Some(mn), NOT_READ_YET),
             },
             "ADBE CurvesCustom-0001" => match curve_points(data) {
@@ -3645,8 +3639,12 @@ impl Effects<'_> {
             },
             // Every channel's settings, as the 25 numbers BAE's Levels keeps
             // (they animate like AE's); the controls are set from them in
-            // `levels_shown`.
-            "ADBE Easy Levels2-0002" => match levels(data) {
+            // `shown::show`.
+            // (Of the obsolete Levels only what starts as the new one's.)
+            "ADBE Easy Levels-0002" if !data.starts_with(&LEVELS_DATA) => {
+                set(spec, "param:0002", Value::Bytes(data.to_vec()));
+            }
+            "ADBE Easy Levels2-0002" | "ADBE Easy Levels-0002" => match levels(data) {
                 Some(blocks) => set(
                     spec,
                     "param:0002",
@@ -3753,7 +3751,7 @@ impl Effects<'_> {
             }
         };
         if let Some(a) = attr {
-            spec.attrs.insert(key, a);
+            spec.attrs.insert(key.into(), a);
         }
     }
 
@@ -3797,7 +3795,7 @@ impl Effects<'_> {
                     .and_then(|(_, m)| reference(format!("{}/masks/{m}", self.layer_path))),
             };
             if let Some(value) = value {
-                spec.attrs.insert(key, AttrSpec::with_value(value));
+                spec.attrs.insert(key.into(), AttrSpec::with_value(value));
             }
         }
     }
@@ -3844,7 +3842,7 @@ impl Effects<'_> {
             match mask {
                 Some(mask) if !spec.attrs.contains_key(bae_model::effect::MASK_ATTR) => {
                     spec.attrs.insert(
-                        bae_model::effect::MASK_ATTR.to_owned(),
+                        bae_model::effect::MASK_ATTR.to_owned().into(),
                         AttrSpec::with_value(Value::PrimRef(mask)),
                     );
                 }
@@ -3881,7 +3879,7 @@ impl Effects<'_> {
             {
                 let a = raw_prop(c).into_attr(&mn, [1.0; 3], self.clock, self.layer, report, path);
                 if let Some(a) = a {
-                    spec.attrs.insert(compositing_attr(&mn), a);
+                    spec.attrs.insert(compositing_attr(&mn).into(), a);
                 }
             } else if c.is_list(b"tdgp") && mn == "ADBE Effect Mask Parade" {
                 self.effect_masks(c, spec, path, report);
@@ -3942,6 +3940,9 @@ fn curve_points(data: &[u8]) -> Option<Vec<f64>> {
     }
     Some(out)
 }
+
+/// What Levels' data starts with.
+const LEVELS_DATA: [u8; 4] = [0, 0x0f, 0x10, 0xa7];
 
 /// Levels' data: a header, then per channel (RGB, red, green, blue, alpha)
 /// input black, input white, gamma, output black, output white (f32).
@@ -4155,7 +4156,7 @@ impl LayerInfo {
         let f = Fields(list.child(b"ldta").map_or(&[][..], |c| c.data));
         let flags = LayerFlags {
             along_path: f.bit(38, 0),
-            towards: f.bit(38, 5) || f.bit(38, 6),
+            towards: f.bit(38, 5) || f.bit(38, 6) || write::light_not_aimed(f.0),
             guide: f.bit(37, 1),
             null: f.bit(38, 7),
             solo: f.bit(38, 3),

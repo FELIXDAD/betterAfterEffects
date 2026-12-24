@@ -141,6 +141,24 @@ fn parse_errors_have_locations() {
     assert!(e.message.contains("slider"), "{e}");
 }
 
+/// In one of several tables: the line of a key only it has, else the name of the key.
+#[test]
+fn parse_errors_in_lists_name_the_key() {
+    let param = |id: &str, more: &str| {
+        format!("[[effect.param]]\nid = {id}\nkey = \"a\"\ntype = \"float\"\nname = \"A\"\n{more}")
+    };
+    let bad = effect_with(&[param("1", ""), param("2", "colour = 1\n")].concat());
+    let line = bad.lines().position(|l| l.starts_with("colour")).unwrap() + 1;
+    let e = PluginManifest::parse(&bad).unwrap_err().0;
+    assert_eq!(e.line, Some(line as u32), "{e}");
+    assert!(e.message.contains("colour"), "{e}");
+
+    let bad = effect_with(&[param("1", ""), param("\"two\"", "")].concat());
+    let e = PluginManifest::parse(&bad).unwrap_err().0;
+    assert_eq!(e.line, None, "{e}");
+    assert!(e.message.starts_with("effect.param.id: "), "{e}");
+}
+
 #[test]
 fn validation_errors() {
     assert_error(&HEADER.replace("com.example.t", "Example"), "plugin id");
@@ -216,9 +234,9 @@ fn validation_errors() {
     );
     assert_error(
         &effect_with(
-            "[[effect.texture]]\nname = \"tmp\"\n[[effect.pass]]\nentry = \"a\"\nwrites = \"tmp\"\nwhen = \"true\"\n",
+            "[[effect.texture]]\nname = \"tmp\"\n[[effect.pass]]\nentry = \"a\"\nwrites = \"tmp\"\nwhen = \"true\"\n[[effect.pass]]\nentry = \"b\"\nreads = [\"tmp\"]\nwrites = \"output\"\n",
         ),
-        "only a pass that writes `output` may have `when`",
+        "the passes that read `tmp` need the same `when`",
     );
     assert_error(
         &format!(

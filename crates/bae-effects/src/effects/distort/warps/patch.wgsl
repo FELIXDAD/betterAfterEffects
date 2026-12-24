@@ -105,7 +105,5 @@ fn main(@builtin(global_invocation_id) gid:vec3u,@builtin(local_invocation_index
     let q=vec2i(gid.xy)+first-u.rect.xy;
     if any(q<vec2i(0)) || any(q>=u.rect.zw-u.rect.xy) {return;}
     if outside {textureStore(dst,q,vec4f(0));return;}
-    var color=warp(vec2f(q+u.rect.xy)+0.5,center,m);
-    if u.hdr==0u {let a=clamp(color.a,0.,1.);color=vec4f(clamp(color.rgb,vec3f(0),vec3f(a)),a);}
-    textureStore(dst,q,color);
+    textureStore(dst,q,fx_stored(warp(vec2f(q+u.rect.xy)+0.5,center,m),u.store));
 }

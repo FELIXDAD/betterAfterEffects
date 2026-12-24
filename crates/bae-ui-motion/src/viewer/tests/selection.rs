@@ -548,7 +548,7 @@ fn edited_paths_show_in_the_evaluated_comp() {
         .iter()
         .find_map(|l| find(&l.contents, &item))
         .expect("path item");
-    assert_eq!(e.get("path"), Some(&Value::Bezier(moved)));
+    assert_eq!(e.get("path"), Some(&Value::Bezier(moved.into())));
 }
 
 /// AE: a path just drawn with the Pen stays selected, so after V its vertices
@@ -577,7 +577,7 @@ fn pen_paths_edit_point_by_point_with_the_selection_tool() {
     let r = h.drag((300.0, 100.0), (320.0, 90.0), Modifiers::NONE);
     h.apply(&r);
     let vertices = |h: &H| match h.value(&path, "path") {
-        Some(Value::Bezier(b)) => b.vertices,
+        Some(Value::Bezier(b)) => b.vertices.clone(),
         other => panic!("{other:?}"),
     };
     assert!(

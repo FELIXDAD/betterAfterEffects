@@ -40,13 +40,16 @@ pub mod catalog;
 mod categories;
 pub use bae_model::effect::exr as exr_controls;
 mod common;
+mod drawn;
 pub mod effects;
 pub use categories::matte::fill::content_aware_fill;
+mod finite_loops;
 mod gpu;
 mod ink;
 mod kept_colors;
 mod module;
 mod obsolete;
+mod packed;
 mod params;
 #[cfg(windows)]
 mod project_warmup;
@@ -69,7 +72,7 @@ pub use blur::Shape as BlurShape;
 pub use catalog::{EffectInfo, Form, box_label, category_zh, layer_stage_id};
 pub use categories::color::ocio::embed_color_file;
 pub use categories::controls::is_preset_control;
-pub use categories::simulation::{particle_scene_projection, particle_world_projection};
+pub use categories::simulation::{particle_world_projection, particle_world_scene_projection};
 pub use effects::blur::BLURRINESS_TO_SIGMA;
 pub use effects::color::colorama::{
     output_cycle as colorama_output_cycle, output_cycle_value as colorama_output_cycle_value,
@@ -82,7 +85,7 @@ pub use effects::color::hue_saturation::ChannelRange as HueSaturationRange;
 pub fn stored_channels(match_name: &str) -> Option<(u32, u32, std::ops::RangeInclusive<u32>)> {
     match match_name {
         "ADBE HUE SATURATION" => Some((2, 3, 4..=6)),
-        "ADBE Easy Levels2" => Some((1, 2, 3..=7)),
+        "ADBE Easy Levels2" | "ADBE Easy Levels" => Some((1, 2, 3..=7)),
         _ => None,
     }
 }
@@ -98,7 +101,7 @@ pub fn stored_shown(match_name: &str, data: Option<&Value>, slot: usize) -> Opti
         "ADBE HUE SATURATION" => {
             HueSaturationRange::from_value(data).map(|c| c.values[slot.min(6)].to_vec())
         }
-        "ADBE Easy Levels2" => {
+        "ADBE Easy Levels2" | "ADBE Easy Levels" => {
             Some(effects::color::levels::channels_in(data)[slot.min(4)].to_vec())
         }
         _ => None,
@@ -121,7 +124,9 @@ pub fn with_stored(
             }
             Some(c.to_value())
         }
-        "ADBE Easy Levels2" => Some(effects::color::levels::with_channel(data, slot, shown)),
+        "ADBE Easy Levels2" | "ADBE Easy Levels" => {
+            Some(effects::color::levels::with_channel(data, slot, shown))
+        }
         _ => None,
     }
 }
@@ -146,6 +151,86 @@ pub fn switch_stored_channel(
     let values = stored_shown(match_name, Some(&data), to)?;
     Some((Some(data), values))
 }
+
+/// Selective Color's four sliders on top: they show the colour group its menu
+/// selects, and Details has every group's. A slider that is set stands for its
+/// group (as earlier versions kept it); with all four at 0 Details counts.
+#[derive(Clone, Copy, Debug)]
+pub struct GroupSliders;
+
+impl GroupSliders {
+    /// The menu of colour groups.
+    pub const MENU: u32 = 2;
+    /// The sliders on top.
+    pub const SLIDERS: [u32; 4] = [3, 4, 5, 6];
+
+    /// Those of effect `match_name`, if it has any.
+    pub fn of(match_name: &str) -> Option<Self> {
+        (match_name == "ADBE SelectiveColor").then_some(Self)
+    }
+
+    /// The parameters in Details the sliders show with item `group` (from 1)
+    /// of the menu.
+    pub fn details(self, group: f64) -> [u32; 4] {
+        let first = 9 + 6 * ((group as u32).clamp(1, 9) - 1);
+        [0, 1, 2, 3].map(|k| first + k)
+    }
+}
+
+/// Parameters of an effect as AE keeps what BAE keeps another way, for an AE
+/// project; `value`: what the effect has of a parameter, unkeyed.
+///
+/// - Colorama's preset palettes: choosing one in AE puts its colours into the
+///   Output Cycle and leaves the menu at its first item; BAE keeps the choice.
+/// - Selective Color's four sliders on top show the colour group Colors
+///   selects; AE has every group's in Details, BAE takes the selected one's
+///   from the sliders where they are set.
+pub fn as_ae_keeps(match_name: &str, value: &dyn Fn(u32) -> Option<Value>) -> Vec<(u32, Value)> {
+    let number = |id| value(id).and_then(|v| v.as_f64());
+    match match_name {
+        "APC Colorama" => match number(10).map(|v| v as i64) {
+            Some(preset) if preset > 1 => {
+                let stops = colorama_output_cycle(preset, None);
+                vec![
+                    (10, Value::Float(1.0)),
+                    (12, colorama_output_cycle_value(&stops)),
+                ]
+            }
+            _ => Vec::new(),
+        },
+        "ADBE SelectiveColor" => {
+            let shown = GroupSliders::SLIDERS.map(|id| number(id).unwrap_or(0.0));
+            if shown == [0.0; 4] {
+                return Vec::new();
+            }
+            let group = number(GroupSliders::MENU).unwrap_or(1.0);
+            let details = GroupSliders.details(group).into_iter();
+            details.zip(shown.map(Value::Float)).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The sliders AE sets when the user picks a color for parameter `id` of effect
+/// `match_name`: CC Color Neutralizer's red, green and blue of a region, which
+/// alone change the picture.
+pub fn picked_sliders(
+    match_name: &str,
+    id: u32,
+    [r, g, b, _]: [f64; 4],
+) -> Option<[(u32, f64); 3]> {
+    if match_name != "CS Color Neutralizer" || !matches!(id, 1 | 7 | 13) {
+        return None;
+    }
+    let mean = (r + g + b) / 3.0;
+    let slider = |channel: f64| ((mean - channel) * 150.0).clamp(-100.0, 100.0);
+    Some([
+        (id + 2, slider(r)),
+        (id + 3, slider(g)),
+        (id + 4, slider(b)),
+    ])
+}
+
 pub use effects::color::lumetri::{
     LumetriCurve, LumetriLut, lumetri_key_edits, lumetri_rgb_points, lumetri_rgb_samples,
     lumetri_rgb_with, prepare_lumetri_lut,
@@ -192,14 +277,18 @@ pub struct Builtin {
 impl Builtin {
     /// The effect as the render graph sees it.
     pub fn effect(&self) -> Arc<dyn Effect> {
-        if let Some(alias) = &self.alias {
-            return alias.clone();
+        match &self.alias {
+            Some(alias) => alias.clone(),
+            None => ink::told(self.plain(), None),
         }
-        let effect: Arc<dyn Effect> = match &self.implementation {
+    }
+
+    /// What draws it, without what [`ink`] says of it.
+    fn plain(&self) -> Arc<dyn Effect> {
+        match &self.implementation {
             Implementation::Declarative(fx) => fx.clone(),
             Implementation::Rust(fx) => fx.clone(),
-        };
-        ink::told(effect)
+        }
     }
 
     /// The definition the app registers: [`Self::def`] with the parameters
@@ -534,6 +623,36 @@ fn choices_zh(
 #[cfg(test)]
 mod stored_tests {
     use super::*;
+
+    /// A palette becomes its colours, which draw the same; the sliders on top
+    /// of Selective Color go to the group they show, and stay out when unset.
+    #[test]
+    fn what_ae_keeps_another_way() {
+        let of = |mn: &str, set: &[(u32, f64)]| {
+            as_ae_keeps(mn, &|id| {
+                let v = set.iter().find(|(i, _)| *i == id)?.1;
+                Some(Value::Float(v))
+            })
+        };
+        assert!(of("APC Colorama", &[(10, 1.0)]).is_empty());
+        for preset in [2, 5, 34] {
+            let kept = of("APC Colorama", &[(10, f64::from(preset))]);
+            let [(10, Value::Float(1.0)), (12, cycle)] = &kept[..] else {
+                panic!("{kept:?}");
+            };
+            let drawn = colorama_output_cycle(1, Some(cycle));
+            let palette = colorama_output_cycle(preset.into(), None);
+            assert_eq!(drawn.len(), palette.len());
+            for (a, b) in drawn.iter().flatten().zip(palette.iter().flatten()) {
+                assert!((a - b).abs() < 1e-4, "{preset}: {a} {b}");
+            }
+        }
+        let sliders = [(2, 3.0), (4, -70.0), (6, 5.0)];
+        let group = [(21, 0.0), (22, -70.0), (23, 0.0), (24, 5.0)];
+        let group = group.map(|(id, v)| (id, Value::Float(v)));
+        assert_eq!(of("ADBE SelectiveColor", &sliders), group);
+        assert!(of("ADBE SelectiveColor", &[(2, 3.0)]).is_empty());
+    }
 
     /// Switching channel keeps the shown one in BAE's numbers; keyframed
     /// numbers already keep every slot, so switching writes nothing then.

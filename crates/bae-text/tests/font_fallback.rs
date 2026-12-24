@@ -35,3 +35,29 @@ fn missing_fonts_draw_with_the_faces_that_have_the_glyphs() {
     );
     assert_eq!(doc, before);
 }
+
+/// A damaged font file, its table of sizes gone, is not registered: text set
+/// in it is drawn with a substitute, every advance a number.
+#[test]
+fn a_damaged_font_is_not_used() {
+    let mut damaged = include_bytes!("fonts/mixed.ttc").to_vec();
+    // Rename every face's `head` table in the table directories.
+    let at: Vec<_> = damaged
+        .windows(4)
+        .enumerate()
+        .filter(|(_, w)| *w == b"head")
+        .map(|(i, _)| i)
+        .collect();
+    assert!(!at.is_empty());
+    for i in at {
+        damaged[i..i + 4].copy_from_slice(b"hexx");
+    }
+    let mut fonts = FontSystem::without_system_fonts();
+    assert!(fonts.register_font_data(damaged).is_empty());
+    assert!(fonts.register_font_data(b"not a font".to_vec()).is_empty());
+    let faces = fonts.register_font_data(include_bytes!("fonts/mixed.ttc").to_vec());
+    assert!(!faces.is_empty(), "the file itself is fine");
+    let doc = TextDocument::new("A中", faces[0].postscript_name.clone(), 48.);
+    let layout = layout_text(&mut fonts, &doc);
+    assert!(layout.chars.iter().all(|c| c.advance.is_finite()));
+}

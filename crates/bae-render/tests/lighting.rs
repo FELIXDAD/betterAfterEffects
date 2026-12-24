@@ -983,3 +983,210 @@ fn many_layers_with_pixels_cast_shadows_on_each_other() {
         assert_eq!(img.px(20, 20)[3], 255, "frame {frame}: a layer is there");
     }
 }
+
+/// Flat layers in a comp of the Advanced 3D renderer are lit as its models are:
+/// After Effects 26.2.1's levels at three places of a solid. The hidden light of
+/// a comp without lights is fitted (`exec/studio.rs`), the rest is exact.
+#[test]
+fn flat_layers_in_advanced_3d_are_lit_as_in_after_effects() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    let middle = DVec3::new(160.0, 90.0, 0.0);
+    let lamp = |kind, intensity| Light {
+        intensity,
+        ..light(kind, DVec3::new(200.0, 50.0, -150.0), middle)
+    };
+    let point = |intensity| lamp(LightKind::Point, intensity);
+    let falling = |falloff, falloff_distance| Light {
+        falloff,
+        radius: 100.0,
+        falloff_distance,
+        ..point(100.0)
+    };
+    let tinted = Light {
+        color: [1.0, 0.5, 0.2],
+        ..point(100.0)
+    };
+    let sun = light(LightKind::Parallel, DVec3::new(300.0, 0.0, -200.0), middle);
+    let (gray, brown) = ([0.8; 3], [0.8, 0.5, 0.3]);
+    let of = |metal, shininess, specular, diffuse| Material {
+        metal,
+        specular_shininess: shininess,
+        specular_intensity: specular,
+        diffuse,
+        advanced: true,
+        ..Material::default()
+    };
+    let plain = of(100.0, 5.0, 50.0, 50.0);
+    let matt = of(0.0, 5.0, 50.0, 50.0);
+    let dim = Material {
+        ambient: 50.0,
+        ..matt
+    };
+    let hidden = |intensity| lamp(LightKind::Environment, intensity);
+    #[rustfmt::skip]
+    let cases = [
+        ("no light", gray, [0.0, 0.0], plain, vec![], [[221, 216, 212], [221, 216, 212], [221, 216, 212]]),
+        ("no light, turned right", gray, [0.0, 40.0], plain, vec![], [[143, 140, 138], [143, 140, 138], [143, 140, 138]]),
+        ("no light, turned left", gray, [0.0, -40.0], plain, vec![], [[231, 227, 222], [233, 228, 224], [230, 225, 221]]),
+        ("no light, down", gray, [60.0, 0.0], plain, vec![], [[57, 56, 57], [56, 56, 57], [57, 57, 57]]),
+        ("no light, from behind", gray, [0.0, 180.0], plain, vec![], [[221, 216, 212], [221, 216, 212], [221, 216, 212]]),
+        ("no light, glossy", brown, [0.0, 25.0], of(100.0, 50.0, 50.0, 50.0), vec![], [[110, 65, 36], [110, 65, 36], [110, 65, 36]]),
+        ("no light, no metal", brown, [0.0, 25.0], matt, vec![], [[94, 59, 38], [94, 59, 38], [94, 59, 38]]),
+        ("no light, part metal", brown, [-20.0, -25.0], of(75.0, 5.0, 50.0, 50.0), vec![], [[207, 130, 81], [208, 131, 81], [207, 130, 81]]),
+        ("environment", gray, [0.0, 0.0], plain, vec![hidden(50.0)], [[109, 107, 105], [109, 107, 105], [109, 107, 105]]),
+        ("environment, no metal", gray, [0.0, 0.0], matt, vec![hidden(100.0)], [[114, 111, 109], [114, 111, 109], [114, 111, 109]]),
+        ("environment and lamp", gray, [0.0, 0.0], plain, vec![hidden(100.0), point(50.0)], [[235, 231, 227], [233, 229, 225], [234, 230, 226]]),
+        ("lamp", gray, [0.0, 0.0], plain, vec![point(100.0)], [[186; 3], [170; 3], [180; 3]]),
+        ("lamp, half", gray, [0.0, 0.0], plain, vec![point(50.0)], [[94; 3], [86; 3], [91; 3]]),
+        ("lamp below 0", gray, [0.0, 0.0], plain, vec![point(-100.0)], [[0; 3]; 3]),
+        ("lamp of a color", gray, [0.0, 0.0], plain, vec![tinted], [[186, 94, 38], [170, 86, 35], [180, 91, 37]]),
+        ("lamp, smooth", gray, [0.0, 0.0], plain, vec![falling(Falloff::Smooth, 150.0)], [[121; 3], [86; 3], [107; 3]]),
+        ("lamp, inverse square", gray, [0.0, 0.0], plain, vec![falling(Falloff::InverseSquareClamped, 0.0)], [[74; 3], [57; 3], [67; 3]]),
+        ("parallel", gray, [0.0, 0.0], plain, vec![sun], [[153; 3]; 3]),
+        ("ambient", gray, [0.0, 0.0], plain, vec![lamp(LightKind::Ambient, 50.0)], [[101; 3]; 3]),
+        ("ambient, half the material's", brown, [0.0, 0.0], dim, vec![lamp(LightKind::Ambient, 80.0)], [[80, 47, 25]; 3]),
+        ("lamp and ambient", gray, [0.0, 0.0], plain, vec![point(100.0), lamp(LightKind::Ambient, 30.0)], [[193; 3], [178; 3], [187; 3]]),
+        ("lamp, glossy", brown, [0.0, 0.0], of(100.0, 50.0, 50.0, 50.0), vec![point(100.0)], [[255, 169, 103], [173, 108, 64], [211, 133, 80]]),
+        ("lamp, no metal", brown, [0.0, 0.0], matt, vec![point(100.0)], [[97, 63, 42], [88, 56, 38], [94, 60, 40]]),
+        ("lamp, only specular", brown, [0.0, 0.0], of(0.0, 5.0, 50.0, 0.0), vec![point(100.0)], [[25; 3], [22; 3], [24; 3]]),
+        ("lamp, twice the specular", brown, [0.0, 0.0], of(0.0, 5.0, 100.0, 50.0), vec![point(100.0)], [[100, 68, 51], [91, 62, 45], [97, 66, 49]]),
+        ("lamp, half metal alone", brown, [0.0, 0.0], of(50.0, 5.0, 0.0, 0.0), vec![point(100.0)], [[77, 48, 30], [70, 43, 27], [75, 46, 29]]),
+        ("lamp, mostly metal", brown, [0.0, 0.0], of(90.0, 50.0, 0.0, 0.0), vec![point(100.0)], [[234, 149, 92], [151, 94, 56], [185, 116, 71]]),
+    ];
+    let mut far = Vec::new();
+    for (what, color, [rx, ry], material, lights, want) in cases {
+        let [red, green, blue]: [f32; 3] = color;
+        let mut layer = RenderLayer::new(
+            p("/comps/main/layers/solid"),
+            LayerContent::Solid {
+                color: [red, green, blue, 1.0],
+                width: 260,
+                height: 150,
+            },
+        );
+        layer.matrix_3d = Some(
+            DMat4::from_translation(middle)
+                * DMat4::from_rotation_x(f64::to_radians(rx))
+                * DMat4::from_rotation_y(f64::to_radians(ry))
+                * DMat4::from_translation(DVec3::new(-130.0, -75.0, 0.0)),
+        );
+        layer.material = material;
+        let mut comp = RenderComp::new(p("/comps/main"), 320, 180);
+        // The fitted light is some levels off.
+        let near = if lights.iter().any(|l| l.kind == LightKind::Environment) || lights.is_empty() {
+            3
+        } else {
+            2
+        };
+        comp.lights = lights;
+        comp.layers.push(layer);
+        let img = render(&mut r, &comp);
+        let got = [(160, 90), (110, 60), (200, 120)].map(|(x, y)| {
+            let [r, g, b, _] = img.px(x, y);
+            [r, g, b]
+        });
+        let off = got.iter().flatten().zip(want.iter().flatten());
+        let off = off.map(|(a, b): (&u8, &u8)| a.abs_diff(*b)).max().unwrap();
+        println!("{what}: {off} off, {got:?}");
+        if off > near {
+            far.push(format!("{what}: {got:?}, AE {want:?}"));
+        }
+    }
+    assert!(far.is_empty(), "{far:#?}");
+}
+
+/// A layer that stands still looks the same with motion blur: each of its samples
+/// has the hidden light of Advanced 3D, and the lamps, of its own.
+#[test]
+fn blurred_layers_in_advanced_3d_are_lit_at_every_sample() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    let lamp = light(
+        LightKind::Point,
+        DVec3::new(160.0, 40.0, -120.0),
+        DVec3::new(100.0, 100.0, 0.0),
+    );
+    for lights in [vec![], vec![lamp]] {
+        let mut comp = RenderComp::new(p("/comps/main"), 200, 200);
+        let mut layer = plane(25.0);
+        layer.material.advanced = true;
+        comp.lights = lights.clone();
+        comp.layers.push(layer.clone());
+        let still = render(&mut r, &comp);
+        let n = 8;
+        let sample = LayerSample {
+            transform: layer.transform,
+            matrix_3d: layer.matrix_3d,
+        };
+        comp.layers[0].motion_samples = vec![sample; n].into();
+        comp.motion_blur = Some(Arc::new(CompMotionBlur {
+            times: vec![Time::ZERO; n],
+            cameras: vec![None; n],
+            lights: vec![lights.into(); n],
+            adaptive_limit: 128,
+        }));
+        let blurred = render(&mut r, &comp);
+        for (x, y) in [(100, 100), (60, 60), (150, 140)] {
+            let (a, b) = (still.px(x, y), blurred.px(x, y));
+            let off = a.iter().zip(b).map(|(a, b)| a.abs_diff(b)).max();
+            assert!(off <= Some(1), "{a:?}, blurred {b:?}");
+        }
+    }
+}
+
+/// Without lamps the light on a layer of AE's default material is one factor that
+/// changes little across it, drawn as a polynomial (`Lighting::smooth_gain`). The
+/// picture is that of the light worked out for every pixel.
+#[test]
+fn the_light_of_a_layer_as_one_factor_is_the_same_picture() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    let place = |x: f64, y: f64| {
+        DMat4::from_translation(DVec3::new(320.0, 180.0, 0.0))
+            * DMat4::from_rotation_x(x.to_radians())
+            * DMat4::from_rotation_y(y.to_radians())
+            * DMat4::from_translation(DVec3::new(-400.0, -250.0, 0.0))
+    };
+    let mut worst = (0, String::new());
+    for shininess in [0.0, 5.0, 20.0, 40.0, 70.0] {
+        for (x, y) in [
+            (0.0, 0.0),
+            (-25.0, 30.0),
+            (40.0, -50.0),
+            (70.0, 0.0),
+            (0.0, 200.0),
+        ] {
+            for color in [[1.0, 0.6, 0.2], [0.05, 0.02, 0.0], [0.5, 0.04, 0.9]] {
+                let mut comp = RenderComp::new(p("/comps/main"), 640, 360);
+                let [red, green, blue] = color;
+                let mut layer = RenderLayer::new(
+                    p("/comps/main/layers/solid"),
+                    LayerContent::Solid {
+                        color: [red, green, blue, 1.0],
+                        width: 800,
+                        height: 500,
+                    },
+                );
+                layer.matrix_3d = Some(place(x, y));
+                layer.material = Material {
+                    specular_shininess: shininess,
+                    advanced: true,
+                    ..Material::default()
+                };
+                comp.layers.push(layer);
+                let factor = render(&mut r, &comp);
+                // As good as all metal, and no factor.
+                comp.layers[0].material.metal = 99.999;
+                let pixels = render(&mut r, &comp);
+                let off = factor.data.iter().zip(&pixels.data);
+                let off = off.map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+                if off > worst.0 {
+                    worst = (off, format!("shininess {shininess}, {x} {y}, {color:?}"));
+                }
+            }
+        }
+    }
+    println!("{worst:?}");
+    assert!(worst.0 <= 1, "{worst:?}");
+}

@@ -38,9 +38,14 @@ fn renderer() -> Option<Renderer> {
     Some(renderer)
 }
 
-/// The frame's texels, bit for bit.
+/// The frame's texels, bit for bit, of a final render: a preview draws blend
+/// modes with other pipelines, whose last bit differs, until theirs are compiled.
 fn frame(renderer: &mut Renderer, comp: &RenderComp) -> Vec<[u32; 4]> {
-    let frame = renderer.render_frame(comp, &RenderRequest::full()).unwrap();
+    let request = RenderRequest {
+        purpose: bae_render::RenderPurpose::Final,
+        ..RenderRequest::full()
+    };
+    let frame = renderer.render_frame(comp, &request).unwrap();
     let gpu = common::context().unwrap();
     let pixels = bae_render::testing::read_pixels(&gpu, &frame.image).unwrap();
     // 0 and -0 are the same, and so is all that is no number.
@@ -497,6 +502,51 @@ fn blurred(count: usize) -> RenderComp {
     comp
 }
 
+/// `count` layers as large as the comp, each with a mask of its own or, every
+/// third, with several.
+fn masked(count: usize) -> RenderComp {
+    let mut comp = blurred(count);
+    let modes = [MaskMode::Add, MaskMode::Subtract, MaskMode::Difference];
+    for (i, layer) in comp.layers.iter_mut().enumerate() {
+        layer.effects.clear();
+        let at = layer.path.clone();
+        let count = if i % 3 == 2 { 3 } else { 1 };
+        for (k, mode) in modes.into_iter().take(count).enumerate() {
+            let shape = rectangle(190.0 - k as f64 * 40.0, 120.0 - (i % 11) as f64);
+            let mut mask = mask(&at, shape, i % 5 == 1, 2.0 + (i % 7) as f32);
+            mask.mode = mode;
+            layer.masks.push(mask);
+        }
+    }
+    comp
+}
+
+/// So are many masked layers, whose masks take more than all else: with
+/// effects and without, one mask or several, some reading another's mask.
+#[test]
+fn masks_have_the_same_bits_in_parts() {
+    if common::context().is_none() {
+        return;
+    }
+    let mut comp = masked(18);
+    for (i, layer) in comp.layers.iter_mut().enumerate() {
+        let at = layer.path.clone();
+        layer.transform = DAffine2::from_translation(DVec2::new(i as f64 * 3.0 - 20.0, 4.0));
+        layer.blend_mode = BlendMode::ALL[i * 5 % BlendMode::ALL.len()];
+        if i % 4 == 0 {
+            let blur = vec![(1, Value::Float(5.0))];
+            (layer.effects).push(effect(&at, "b", "ADBE Gaussian Blur 2", blur));
+        }
+        if i % 7 == 3 {
+            layer.track_matte = Some(TrackMatte {
+                layer: i - 2,
+                mode: TrackMatteMode::Luma,
+            });
+        }
+    }
+    assert!(check(&comp, "masks") > 5);
+}
+
 /// `count` layers of different sizes with different effects, pre-comps among
 /// them, some with a track matte.
 fn mixed(count: usize) -> RenderComp {
@@ -537,6 +587,7 @@ fn more_layers_do_not_take_more_memory() {
     for (what, comp) in [
         ("alike", blurred as fn(usize) -> RenderComp),
         ("mixed", mixed),
+        ("masked", masked),
     ] {
         let mut took = Vec::new();
         for count in [4, 12, 40, 120] {
@@ -556,8 +607,10 @@ fn more_layers_do_not_take_more_memory() {
                 stats.created,
             );
             let ratio = stats.most as f64 / plan.expected as f64;
+            // (Masks: pages this small are a third empty, and few of them are
+            // drawn at once, uncounted.)
             assert!(
-                (1.0 / 1.2..1.2).contains(&ratio),
+                what == "masked" || (1.0 / 1.2..1.2).contains(&ratio),
                 "{count} {what}: {ratio:.2} of what was expected"
             );
             took.push(stats.most);
@@ -566,7 +619,8 @@ fn more_layers_do_not_take_more_memory() {
         // may take half as much again as the budget then.
         let most = match what {
             "alike" => budget * 11 / 10,
-            _ => budget * 3 / 2,
+            "mixed" => budget * 3 / 2,
+            _ => budget * 2,
         };
         assert!(took[3] <= most, "{what}: {took:?} of {budget}");
         assert!(took[3] <= took[2] * 12 / 10, "{what}: {took:?}");

@@ -1,5 +1,5 @@
 //! AE property streams with data outside cdat (markers, paths and effect metadata).
-use super::super::{MASK_FALLOFF, MASK_MODES, MASK_MOTION_BLUR};
+use super::super::{MASK_FALLOFF, MASK_MODES, MASK_MOTION_BLUR, lumetri, mesh_warp};
 use super::*;
 use crate::export::{GRAD_COLORS, GRAD_OPACITY_STOPS, GRAD_STOPS};
 use bae_model::gradient::GradientColors;
@@ -51,8 +51,9 @@ fn mask_ids(t: &PrimTree) -> Vec<u32> {
 /// An effect's custom data (`aRbp`) as AE keeps it, from BAE's value:
 /// Hue/Saturation's Channel Range is AE's 45 integers; Levels' and Curves'
 /// settings are laid out again as AE's (`levels_data`, `curves_data`); a
-/// plug-in's data is kept as it was. Mesh Warp, Cryptomatte and EXtractoR
-/// become BAE's own parameters when read; writing them back is not done.
+/// plug-in's data is kept as it was. Mesh Warp's is AE's by now
+/// (`mesh_warp::as_ae_keeps`). Cryptomatte and EXtractoR become BAE's own
+/// parameters when read; writing them back is not done.
 pub(super) fn custom_data(param: &str, v: &Value) -> Result<Vec<u8>> {
     let data = match (param, v) {
         ("ADBE HUE SATURATION-0003", Value::FloatList(n)) if n.len() == 45 => Some(
@@ -60,11 +61,15 @@ pub(super) fn custom_data(param: &str, v: &Value) -> Result<Vec<u8>> {
                 .flat_map(|x| (x.round() as i32).to_be_bytes())
                 .collect(),
         ),
-        ("ADBE Easy Levels2-0002", Value::FloatList(n)) => levels_data(n),
+        ("ADBE Easy Levels2-0002" | "ADBE Easy Levels-0002", Value::FloatList(n)) => levels_data(n),
         ("ADBE CurvesCustom-0001", Value::FloatList(n)) => curves_data(n),
+        (_, Value::FloatList(n)) if param.starts_with(lumetri::EFFECT) => {
+            lumetri::curve_data(param, n)
+        }
         // As BAE 0.2.0 kept a palette.
         ("APC Colorama-0012", Value::Bytes(b)) if b.first() == Some(&b'[') => colorama_data(b),
-        ("ADBE MESH WARP-0004" | "Cryptomatte-0001" | "EXtractoR-0013", _) => None,
+        ("ADBE MESH WARP-0004", Value::Bytes(b)) => mesh_warp::is_aes(b).then(|| b.clone()),
+        ("Cryptomatte-0001" | "EXtractoR-0013", _) => None,
         (_, Value::Bytes(b)) => Some(b.clone()),
         _ => None,
     };
@@ -75,7 +80,9 @@ pub(super) fn custom_data(param: &str, v: &Value) -> Result<Vec<u8>> {
 /// parameter list (`parT`): Levels' and Curves' defaults.
 pub(super) fn custom_default(param: &str) -> Option<Vec<u8>> {
     match param {
-        "ADBE Easy Levels2-0002" => levels_data(&[0., 1., 1., 0., 1.].repeat(5)),
+        "ADBE Easy Levels2-0002" | "ADBE Easy Levels-0002" => {
+            levels_data(&[0., 1., 1., 0., 1.].repeat(5))
+        }
         "ADBE CurvesCustom-0001" => curves_data(&[]),
         _ => None,
     }
@@ -87,7 +94,7 @@ pub(super) fn custom_default(param: &str) -> Option<Vec<u8>> {
 /// which one is selected.
 fn colorama_data(json: &[u8]) -> Option<Vec<u8>> {
     const STOPS: usize = 64;
-    let mut stops: Vec<[f64; 5]> = serde_json::from_slice(json).ok()?;
+    let mut stops: Vec<[f64; 5]> = bae_model::read_json(json).ok()?;
     stops.truncate(STOPS);
     let mut out = Vec::with_capacity(8 * STOPS + 8);
     for [phase, r, g, b, a] in &stops {
@@ -521,14 +528,14 @@ impl Chunks {
         Ok(())
     }
 
-    /// A path stream; `roto` for a RotoBezier mask path.
+    /// A path stream, RotoBezier or not (`roto`).
     fn path(
         &mut self,
         mn: &str,
         a: &AttrSpec,
         timing: Timing,
         units: [f64; 2],
-        roto: bool,
+        roto: Roto,
     ) -> Result<()> {
         self.path_of(mn, a, timing, units, roto, None)
     }
@@ -541,7 +548,7 @@ impl Chunks {
         units: [f64; 2],
         t: &PrimTree,
     ) -> Result<()> {
-        self.path_of(mn, a, timing, units, false, Some(t))
+        self.path_of(mn, a, timing, units, Roto::Off, Some(t))
     }
     fn path_of(
         &mut self,
@@ -549,7 +556,7 @@ impl Chunks {
         a: &AttrSpec,
         timing: Timing,
         units: [f64; 2],
-        roto: bool,
+        roto: Roto,
         stroke: Option<&PrimTree>,
     ) -> Result<()> {
         let mut shapes = Self::default();
@@ -565,7 +572,7 @@ impl Chunks {
             Self::path_keys(timing, &keys, aspect)?
         };
         // RotoBezier: the stream's `tdsb` bit 24.
-        if roto {
+        if roto != Roto::Off {
             debug_assert_eq!(&tdbs.0[..4], b"tdsb");
             tdbs.0[8] |= 1;
         }
@@ -612,7 +619,9 @@ impl Chunks {
             ] {
                 if let Some(a) = m.spec.attrs.get(&names::encode_names(&[mn])) {
                     if mn == "ADBE Mask Shape" {
-                        props.path(mn, a, timing, units, flag(m, "ae:rotoBezier", false))?;
+                        let roto = flag(m, "ae:rotoBezier", false);
+                        let roto = if roto { Roto::Mask } else { Roto::Off };
+                        props.path(mn, a, timing, units, roto)?;
                     } else {
                         props.property(
                             mn,
@@ -747,7 +756,9 @@ impl Chunks {
             if path.len() > prefix.len() + 1 {
                 groups.insert(segment.match_name.clone());
             } else if mn == "ADBE Vector Shape" {
-                self.path(mn, a, timing, [1., 1.], false)?;
+                let roto = flag(t, "ae:rotoBezier", false);
+                let roto = if roto { Roto::ShapePath } else { Roto::Off };
+                self.path(mn, a, timing, [1., 1.], roto)?;
             } else if mn == GRAD_COLORS {
                 let count = |k| number(t, k, 0.) as usize;
                 self.gradient_colors(a, timing, (count(GRAD_STOPS), count(GRAD_OPACITY_STOPS)))?;
@@ -776,7 +787,18 @@ impl Chunks {
     }
 }
 
-/// One path value; a RotoBezier path also gets its vertices' tensions
+/// Whether a path is RotoBezier, and how AE (26.2.1) writes one: a mask's
+/// with a tension of 1 for each vertex, a shape path's (switched on with
+/// Layer › Mask and Shape Path › RotoBezier) with none. Either way the
+/// tangents in the file are AE's to work out from the vertices.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Roto {
+    Off,
+    Mask,
+    ShapePath,
+}
+
+/// One path value; a RotoBezier mask path also gets its vertices' tensions
 /// (AE writes 1 for each, then works the tangents out from them), a paint
 /// `stroke`'s how it was drawn, a mask its variable-width feather. A path
 /// without vertices (a shape group's or a mask's nobody has drawn yet) is an
@@ -784,12 +806,12 @@ impl Chunks {
 fn shape(
     v: Option<&Value>,
     units: [f64; 2],
-    roto: bool,
+    roto: Roto,
     stroke: Option<&PrimTree>,
 ) -> Result<Chunks> {
     let empty = bae_model::BezierPath::default();
     let p = match v {
-        Some(Value::Bezier(p)) => p,
+        Some(Value::Bezier(p)) => &**p,
         None => &empty,
         _ => return Err(format_error("expected Bezier path")),
     };
@@ -849,7 +871,7 @@ fn shape(
     if let Some(t) = stroke {
         shape.list(b"pnts", super::paint::drawing(t, p));
     }
-    let tensions: Vec<u8> = if roto {
+    let tensions: Vec<u8> = if roto == Roto::Mask {
         (0..n).flat_map(|_| 1f32.to_be_bytes()).collect()
     } else {
         vec![]

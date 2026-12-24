@@ -643,6 +643,9 @@ pub struct Session {
     pub(crate) controls_views: std::collections::BTreeMap<String, Option<PrimPath>>,
     /// Latest request to re-evaluate a generated source without editing project data.
     pub(crate) solid_reload: Option<(u64, PrimPath)>,
+    /// Which of the projects open in this window one after another this is:
+    /// two can have the same paths.
+    pub(crate) project: u64,
     /// Edit ▸ Purge generation: viewers drop their rendered frames when it
     /// changes.
     pub(crate) purge: u64,
@@ -750,6 +753,8 @@ pub struct Session {
     /// drag (#593).
     pub key_preview: Option<KeyPreview>,
     pub clipboard: Option<KeyClipboard>,
+    /// Vector artwork other programs copied; whoever copied last wins.
+    pub artwork: crate::artwork::Clipboard,
     /// Layers on the clipboard (Edit > Copy with layers selected); the last
     /// copy wins over [`Session::clipboard`].
     pub layer_clipboard: Vec<bae_motion::CopiedLayer>,
@@ -863,6 +868,7 @@ impl SharedSession {
             retry_audio_after: s.retry_audio_after.take(),
             opening_audio: s.opening_audio,
             preview: s.preview.clone(),
+            project: s.project + 1,
             ..Session::default()
         };
         *s = fresh;
@@ -1040,6 +1046,7 @@ impl Session {
     /// Puts expressions on the clipboard; the other clipboards empty, so Paste
     /// pastes them (the last copy wins).
     pub(crate) fn set_expression_clipboard(&mut self, clip: Vec<crate::expr::CopiedExpression>) {
+        self.artwork.copied_here();
         self.expression_clipboard = clip;
         self.clipboard = None;
         self.layer_clipboard.clear();
@@ -2331,6 +2338,7 @@ impl Session {
 
     /// Count only frames submitted to the native presentation surface.
     pub fn frame_presented(&mut self, now: Instant) {
+        self.artwork.seen();
         let skip = self.preview_options().skip;
         let Some(pb) = self.playback.as_mut() else {
             return;

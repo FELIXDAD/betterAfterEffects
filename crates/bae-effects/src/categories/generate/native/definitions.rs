@@ -563,7 +563,7 @@ pub(crate) fn cc_light_rays() -> Builtin {
     );
     let (def, names) = b.reference_points().build();
     let mut fx = rust_builtin(
-        (Arc::new(LightRays { def, burst: false }), names),
+        (Arc::new(LightRays { def }), names),
         "cc-light-rays",
         "CC Light Rays",
         &["CC Light Rays", "光线"],
@@ -624,7 +624,7 @@ pub(crate) fn cc_light_burst_2_5() -> Builtin {
     );
     let (def, names) = b.reference_points().build();
     let mut fx = rust_builtin(
-        (Arc::new(LightRays { def, burst: true }), names),
+        (Arc::new(LightBurst { def }), names),
         "cc-light-burst-2-5",
         "CC Light Burst 2.5",
         &["CC Light Burst 2.5", "放射"],

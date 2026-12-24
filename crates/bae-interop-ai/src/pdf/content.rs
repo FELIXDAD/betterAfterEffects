@@ -4,7 +4,7 @@
 //! clipping paths and its optional-content (layer) path. `mod.rs` groups them
 //! into Illustrator layers and clip groups.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use bae_model::BezierPath;
@@ -15,15 +15,16 @@ use bae_vector::{
     Paint, PaintKind, StrokeStyle,
 };
 
-use super::color::{ColorSpace, Function};
+use super::color::{ColorSpace, Function, bend};
 use super::file::PdfFile;
 use super::font::Font;
 use super::lexer::{Dict, Lexer, Obj, Token};
 use crate::doc::{AiPath, AiText};
+use crate::unlike::Difference;
 
-/// Warnings without repeats.
+/// Warnings without repeats, and what of them the user is told.
 #[derive(Default)]
-pub(crate) struct Warnings(pub Vec<String>);
+pub(crate) struct Warnings(pub Vec<String>, pub BTreeSet<Difference>);
 
 impl Warnings {
     pub fn push(&mut self, msg: impl Into<String>) {
@@ -31,6 +32,11 @@ impl Warnings {
         if !self.0.contains(&msg) && self.0.len() < 200 {
             self.0.push(msg);
         }
+    }
+
+    pub fn unlike(&mut self, what: Difference, msg: impl Into<String>) {
+        self.1.insert(what);
+        self.push(msg);
     }
 }
 
@@ -57,7 +63,7 @@ pub(crate) struct Drawn {
 #[derive(Debug)]
 pub(crate) enum DrawnKind {
     Path(AiPath),
-    Text(AiText),
+    Text(Box<AiText>),
     /// A transparency group (Illustrator group with opacity or blend mode).
     Group {
         opacity: f64,
@@ -86,6 +92,8 @@ struct GState {
     fill_alpha: f64,
     stroke_alpha: f64,
     blend: BlendMode,
+    /// A soft mask, what its luminosity is painted with: a gradient's opacity.
+    mask: Option<Rc<Brush>>,
     clips: Vec<Rc<Clip>>,
     font: Option<Rc<Font>>,
     font_size: f64,
@@ -111,6 +119,7 @@ impl GState {
             fill_alpha: 1.0,
             stroke_alpha: 1.0,
             blend: BlendMode::Normal,
+            mask: None,
             clips: Vec::new(),
             font: None,
             font_size: 0.0,
@@ -137,6 +146,8 @@ struct TextItem {
     layer: Vec<u32>,
     /// Origin of the current line (artboard space).
     line_start: Point,
+    /// How far down the last line is from the one before, 0 on the first.
+    step: f64,
     /// Estimated end of the last show.
     pen: Point,
     /// Size of the last show.
@@ -274,7 +285,7 @@ impl<'a, 'f> Interp<'a, 'f> {
                     if let Some(name) = ops.first().and_then(Obj::as_name) {
                         let egs = self.resource(resources, b"ExtGState", name);
                         if let Some(d) = egs.as_dict() {
-                            self.ext_gstate(d, gs);
+                            self.ext_gstate(d, gs, depth);
                         }
                     }
                 }
@@ -568,7 +579,7 @@ impl<'a, 'f> Interp<'a, 'f> {
         font
     }
 
-    fn ext_gstate(&mut self, d: &Dict, gs: &mut GState) {
+    fn ext_gstate(&mut self, d: &Dict, gs: &mut GState, depth: usize) {
         let pdf = self.pdf;
         if let Some(v) = pdf.dict_get(d, b"LW").as_f64() {
             gs.line_width = v.max(0.0);
@@ -607,10 +618,86 @@ impl<'a, 'f> Interp<'a, 'f> {
             _ => {}
         }
         match pdf.dict_get(d, b"SMask") {
-            Obj::Null | Obj::Name(_) => {}
-            _ => self
-                .warnings
-                .push("opacity masks and gradient opacity are not imported (shown fully opaque)"),
+            Obj::Null => {}
+            Obj::Dict(mask) => {
+                gs.mask = self.soft_mask(&mask, gs, depth).map(Rc::new);
+                if gs.mask.is_none() {
+                    self.warnings.unlike(
+                        Difference::OpacityMask,
+                        "opacity masks are not imported (shown fully opaque)",
+                    );
+                }
+            }
+            _ => gs.mask = None,
+        }
+    }
+
+    /// What a soft mask paints: Illustrator writes a gradient's opacity as a grey gradient
+    /// of the same extent. `None`: it is more than one paint.
+    fn soft_mask(&mut self, mask: &Dict, gs: &GState, depth: usize) -> Option<Brush> {
+        let pdf = self.pdf;
+        if depth >= MAX_FORM_DEPTH || pdf.dict_get(mask, b"S").as_name() != Some(b"Luminosity") {
+            return None;
+        }
+        let form = mask.get(b"G").map(|o| pdf.resolve(o))?;
+        let d = form.as_dict()?;
+        let content = pdf.stream_data(&form).ok()?;
+        let resources = match pdf.dict_get(d, b"Resources") {
+            Obj::Dict(r) => r,
+            _ => Dict::default(),
+        };
+        let ctm = gs.ctm * matrix(&pdf.dict_get(d, b"Matrix")).unwrap_or(Affine::IDENTITY);
+        let mut items = Vec::new();
+        let mut inner = GState::new(ctm);
+        self.run(
+            &content,
+            &resources,
+            &mut inner,
+            ctm,
+            &[],
+            &mut items,
+            depth + 1,
+        );
+        match items.as_mut_slice() {
+            [
+                Drawn {
+                    kind: DrawnKind::Path(p),
+                    ..
+                },
+            ] if p.paints.len() == 1 && p.paints[0].opacity == 1.0 => {
+                p.paints.pop().map(|p| p.brush)
+            }
+            _ => None,
+        }
+    }
+
+    /// `paint` seen through `mask`.
+    fn masked(&mut self, paint: &mut Paint, mask: &Brush) {
+        let light = |c: [f32; 4]| 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+        match (&mut paint.brush, mask) {
+            (_, Brush::Solid(c)) => paint.opacity *= f64::from(light(*c)),
+            (Brush::Solid(color), Brush::Gradient(m)) => {
+                let mut g = m.clone();
+                for s in &mut g.stops {
+                    s.color = [color[0], color[1], color[2], light(s.color)];
+                }
+                paint.brush = Brush::Gradient(g);
+            }
+            (Brush::Gradient(g), Brush::Gradient(m)) if same_extent(g, m) => {
+                let mut at: Vec<f32> = g.stops.iter().chain(&m.stops).map(|s| s.offset).collect();
+                at.sort_by(f32::total_cmp);
+                at.dedup_by(|a, b| (*a - *b).abs() < 1e-4);
+                let stops = at.into_iter().map(|offset| {
+                    let mut color = color_at(&g.stops, offset);
+                    color[3] = light(color_at(&m.stops, offset));
+                    GradientStop { offset, color }
+                });
+                g.stops = stops.collect();
+            }
+            _ => self.warnings.unlike(
+                Difference::OpacityMask,
+                "an opacity mask of another shape than the gradient is left out",
+            ),
         }
     }
 
@@ -659,8 +746,10 @@ impl<'a, 'f> Interp<'a, 'f> {
                         return b;
                     }
                 } else {
-                    self.warnings
-                        .push("pattern fills are not imported yet (shown grey)");
+                    self.warnings.unlike(
+                        Difference::Pattern,
+                        "pattern fills are not imported yet (shown grey)",
+                    );
                 }
                 Brush::Solid([0.5, 0.5, 0.5, 1.0])
             }
@@ -697,7 +786,8 @@ impl<'a, 'f> Interp<'a, 'f> {
             let det = (lin[0] * lin[3] - lin[1] * lin[2]).abs();
             let scale = det.sqrt();
             if sx > 0.0 && sy > 0.0 && (sx / sy - 1.0).abs() > 0.01 {
-                self.warnings.push(
+                self.warnings.unlike(
+                    Difference::StretchedStroke,
                     "strokes under non-uniform scaling are approximated with a uniform width",
                 );
             }
@@ -727,6 +817,9 @@ impl<'a, 'f> Interp<'a, 'f> {
                 blend: BlendMode::Normal,
                 composite: Composite::Below,
             });
+        }
+        if let Some(mask) = gs.mask.clone() {
+            paints.iter_mut().for_each(|p| self.masked(p, &mask));
         }
         let bounds = shape.bounding_box().inflate(outset, outset);
         let mut item = AiPath::new(subpaths);
@@ -784,13 +877,17 @@ impl<'a, 'f> Interp<'a, 'f> {
                 r.union_pt(Point::new(v[0], v[1]))
             });
         let mut item = AiPath::new(shape);
-        item.paints.push(Paint {
+        let mut paint = Paint {
             kind: PaintKind::Fill(rule),
             brush,
             opacity: gs.fill_alpha,
             blend: BlendMode::Normal,
             composite: Composite::Below,
-        });
+        };
+        if let Some(mask) = gs.mask.clone() {
+            self.masked(&mut paint, &mask);
+        }
+        item.paints.push(paint);
         item.blend = gs.blend;
         out.push(Drawn {
             clips: self.effective_clips(&outer, bounds),
@@ -808,9 +905,10 @@ impl<'a, 'f> Interp<'a, 'f> {
         let pdf = self.pdf;
         let kind = pdf.dict_get(&d, b"ShadingType").as_i64().unwrap_or(0);
         if !matches!(kind, 2 | 3) {
-            self.warnings.push(format!(
-                "shading type {kind} (mesh or freeform gradient) is not imported; using its first colour"
-            ));
+            self.warnings.unlike(
+                Difference::Mesh,
+                format!("shading type {kind} (mesh or freeform gradient) is not imported; using its first colour"),
+            );
         }
         let cs = ColorSpace::parse(pdf, &pdf.dict_get(&d, b"ColorSpace"), &mut self.warnings.0);
         let func = Function::parse(pdf, &pdf.dict_get(&d, b"Function"), &mut self.warnings.0);
@@ -850,6 +948,15 @@ impl<'a, 'f> Interp<'a, 'f> {
         } else {
             t1 - t0
         };
+        // Between two inks the colours do not run straight through RGB: stops where the
+        // straight line is off.
+        if !matches!(cs, ColorSpace::Gray | ColorSpace::Rgb) && ts.len() < 16 {
+            let ends: Vec<f64> = ts.clone();
+            for pair in ends.windows(2) {
+                bend(&color_at, [pair[0], pair[1]], 3, &mut ts);
+            }
+            ts.sort_by(f64::total_cmp);
+        }
         let mut stops: Vec<GradientStop> = ts
             .iter()
             .map(|&t| GradientStop {
@@ -859,8 +966,6 @@ impl<'a, 'f> Interp<'a, 'f> {
             .collect();
         stops.sort_by(|a, b| a.offset.total_cmp(&b.offset));
 
-        let lin = m.as_coeffs();
-        let (sx, sy) = (lin[0].hypot(lin[1]), lin[2].hypot(lin[3]));
         if kind == 2 {
             let [x0, y0, x1, y1] = first4(&coords)?;
             return Some(Brush::Gradient(Gradient {
@@ -875,10 +980,6 @@ impl<'a, 'f> Interp<'a, 'f> {
             [a, b, c, d, e, f, ..] => (*a, *b, *c, *d, *e, *f),
             _ => return None,
         };
-        if sx > 0.0 && sy > 0.0 && (sx / sy - 1.0).abs() > 0.01 {
-            self.warnings
-                .push("elliptical radial gradients are imported as circular ones");
-        }
         // AE: start = centre, end = a point on the outer circle, highlight =
         // focal point offset.
         let (fx, fy, fr, cx, cy, cr, reversed) = if r1 >= r0 {
@@ -913,29 +1014,7 @@ impl<'a, 'f> Interp<'a, 'f> {
                 );
             }
         }
-        let start = m * Point::new(cx, cy);
-        let end = m * Point::new(cx + cr, cy);
-        let focal = m * Point::new(fx, fy);
-        let radius = (end - start).hypot();
-        let off = focal - start;
-        let (highlight_length, highlight_angle) = if radius > 0.0 && off.hypot() > 1e-6 {
-            let len = (off.hypot() / radius * 100.0).min(99.0);
-            let dir = (end - start).atan2().to_degrees();
-            let ang = off.atan2().to_degrees() - dir;
-            (round3(len), round3(normalize_deg(ang)))
-        } else {
-            (0.0, 0.0)
-        };
-        Some(Brush::Gradient(Gradient {
-            kind: GradientKind::Radial {
-                highlight_length,
-                highlight_angle,
-            },
-            start,
-            end,
-            stops,
-            transform: Affine::IDENTITY,
-        }))
+        radial(m, [cx, cy, cr], Point::new(fx, fy), stops).map(Brush::Gradient)
     }
 
     fn do_xobject(
@@ -974,6 +1053,7 @@ impl<'a, 'f> Interp<'a, 'f> {
                 if isolated {
                     let mut inner = GState::new(ctm);
                     inner.font = gs.font.clone();
+                    inner.mask = gs.mask.clone();
                     let mut items = Vec::new();
                     self.run(
                         &content,
@@ -1041,6 +1121,18 @@ impl<'a, 'f> Interp<'a, 'f> {
             t.tm *= Affine::translate((advance / det.sqrt(), 0.0));
         }
 
+        let color = |src: &Source| match src {
+            Source::Color(cs, v) => {
+                let [r, g, b] = cs.to_rgb(v);
+                Some([round3(r), round3(g), round3(b), 1.0])
+            }
+            Source::Pattern(_) => Some([0.5, 0.5, 0.5, 1.0]),
+        };
+        let fill = match gs.render {
+            1 | 5 => None,
+            _ => color(&gs.fill),
+        };
+
         if let Some(cur) = t.items.last_mut()
             && cur.layer == layer
         {
@@ -1057,32 +1149,36 @@ impl<'a, 'f> Interp<'a, 'f> {
                 cur.last_size = size;
                 return;
             }
-            if rot_same && down > 0.5 * scale && down < 3.0 * scale && along.abs() < 40.0 * scale {
+            // The next line of the frame, not another frame below it (Illustrator writes
+            // neighbours into one text object): under the line before it, at the leading
+            // of the lines so far or a usual one, and not in another colour across a
+            // wide gap.
+            let length = (cur.pen - cur.line_start).dot(dir).max(scale);
+            let under = along > -length.max(advance) && along < length;
+            let near = if cur.step > 0.0 {
+                (down - cur.step).abs() < 0.35 * scale
+            } else {
+                down < 1.45 * scale || (down < 3.0 * scale && cur.text.fill == fill)
+            };
+            if rot_same && down > 0.5 * scale && near && under {
                 cur.text.text.push('\r');
                 cur.text.text.push_str(&s);
+                cur.step = down;
                 cur.line_start = origin;
                 cur.pen = origin + dir * advance;
                 cur.last_size = size;
                 return;
             }
         }
-        let color = |src: &Source| match src {
-            Source::Color(cs, v) => {
-                let [r, g, b] = cs.to_rgb(v);
-                Some([round3(r), round3(g), round3(b), 1.0])
-            }
-            Source::Pattern(_) => Some([0.5, 0.5, 0.5, 1.0]),
-        };
         let mut at = AiText::new(s, font.name.clone(), round3(size));
         at.position = [round3(origin.x), round3(origin.y)];
         at.rotation = rotation;
         if (hscale - 1.0).abs() > 0.005 {
             at.scale = [round3(hscale * 100.0), 100.0];
         }
-        at.fill = match gs.render {
-            1 | 5 => None,
-            _ => color(&gs.fill),
-        };
+        at.fill = fill;
+        at.opacity = gs.fill_alpha;
+        at.blend = gs.blend;
         if matches!(gs.render, 1 | 2 | 5 | 6) {
             at.stroke = color(&gs.stroke).map(|c| (c, round3(gs.line_width * det.sqrt())));
         }
@@ -1091,6 +1187,7 @@ impl<'a, 'f> Interp<'a, 'f> {
             clips: gs.clips.clone(),
             layer,
             line_start: origin,
+            step: 0.0,
             pen: origin + dir * advance,
             last_size: size,
         });
@@ -1100,7 +1197,8 @@ impl<'a, 'f> Interp<'a, 'f> {
         for item in run.items {
             let at = item.text;
             if at.text.contains('\u{FFFD}') {
-                self.warnings.push(
+                self.warnings.unlike(
+                    Difference::Letters,
                     "some text could not be decoded from the PDF (fonts without Unicode data); use the Illustrator bridge export for exact text",
                 );
             }
@@ -1108,10 +1206,89 @@ impl<'a, 'f> Interp<'a, 'f> {
             let bounds = Rect::from_points(p, item.pen).inflate(at.size, at.size);
             out.push(Drawn {
                 clips: self.effective_clips(&item.clips, bounds),
-                kind: DrawnKind::Text(at),
+                kind: DrawnKind::Text(Box::new(at)),
                 layer: item.layer,
                 bounds,
             });
+        }
+    }
+}
+
+/// The radial gradient that `m` makes of a circle (`x y radius`) with its first colour at
+/// `focal`. An ellipse is a circle with the gradient's Scale and Rotation.
+pub(crate) fn radial(
+    m: Affine,
+    [cx, cy, cr]: [f64; 3],
+    focal: Point,
+    stops: Vec<GradientStop>,
+) -> Option<Gradient> {
+    let (turned, long, short) = ellipse(m);
+    let transform = if (short / long - 1.0).abs() > 0.01 && short > 1e-6 {
+        Affine::rotate(turned) * Affine::scale_non_uniform(1.0, short / long)
+    } else {
+        Affine::IDENTITY
+    };
+    let back = transform.inverse();
+    let start = back * (m * Point::new(cx, cy));
+    let focal = back * (m * focal);
+    let end = if transform == Affine::IDENTITY {
+        m * Point::new(cx + cr, cy)
+    } else {
+        start + bae_vector::kurbo::Vec2::new(cr * long, 0.0)
+    };
+    let radius = (end - start).hypot();
+    let off = focal - start;
+    let (highlight_length, highlight_angle) = if radius > 0.0 && off.hypot() > 1e-6 {
+        let len = (off.hypot() / radius * 100.0).min(99.0);
+        let dir = (end - start).atan2().to_degrees();
+        let ang = off.atan2().to_degrees() - dir;
+        (round3(len), round3(normalize_deg(ang)))
+    } else {
+        (0.0, 0.0)
+    };
+    radius.is_finite().then_some(Gradient {
+        kind: GradientKind::Radial {
+            highlight_length,
+            highlight_angle,
+        },
+        start,
+        end,
+        stops,
+        transform,
+    })
+}
+
+/// The ellipse `m` makes of a circle of radius 1: how far it is turned (radians), its longer
+/// and its shorter half axis.
+fn ellipse(m: Affine) -> (f64, f64, f64) {
+    let [a, b, c, d, ..] = m.as_coeffs();
+    let (e, f, g, h) = ((a + d) / 2.0, (a - d) / 2.0, (b + c) / 2.0, (b - c) / 2.0);
+    let (q, r) = (e.hypot(h), f.hypot(g));
+    let turned = (h.atan2(e) + g.atan2(f)) / 2.0;
+    (turned, (q + r).max(1e-12), (q - r).abs())
+}
+
+/// Whether two gradients run over the same place.
+fn same_extent(a: &Gradient, b: &Gradient) -> bool {
+    let near = |p: Point, q: Point| {
+        let size = (a.end - a.start).hypot().max(1.0);
+        (a.transform * p - b.transform * q).hypot() < 0.01 * size
+    };
+    std::mem::discriminant(&a.kind) == std::mem::discriminant(&b.kind)
+        && near(a.start, b.start)
+        && near(a.end, b.end)
+}
+
+fn color_at(stops: &[GradientStop], offset: f32) -> [f32; 4] {
+    let after = stops.iter().position(|s| s.offset >= offset);
+    match (after, stops) {
+        (_, []) => [0.0, 0.0, 0.0, 1.0],
+        (Some(0), [first, ..]) => first.color,
+        (None, [.., last]) => last.color,
+        (Some(i), _) => {
+            let (a, b) = (&stops[i - 1], &stops[i]);
+            let t = (offset - a.offset) / (b.offset - a.offset).max(1e-6);
+            std::array::from_fn(|k| a.color[k] + (b.color[k] - a.color[k]) * t)
         }
     }
 }

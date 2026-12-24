@@ -23,7 +23,9 @@ use crate::path::PrimPath;
 use crate::time::{FrameRate, Time};
 use crate::value::Value;
 
+mod look;
 mod places;
+pub use look::FolderLook;
 pub use places::{Place, keep_in, known, named, project_is_at, shown};
 
 /// Attribute names on `Asset` prims.
@@ -376,6 +378,17 @@ pub fn can_loop(item: &PrimView<'_>) -> bool {
     Passes::times(item, 2).is_some()
 }
 
+/// Whether the footage item `item` is the same picture for as long as it is
+/// shown. (A length it has is only that of new layers of it, a preference.)
+pub fn is_still(item: &PrimView<'_>) -> bool {
+    let is = |attr, what| item.value(attr).and_then(Value::as_bool) == Some(what);
+    match item.value("kind").and_then(Value::as_str) {
+        Some("vector" | "model" | "solid") => true,
+        Some("footage") => item.value("frame_rate").is_none() && is("has_audio", false),
+        _ => false,
+    }
+}
+
 /// The time in the file of the footage item `item` that is seen at item time
 /// `time`. Everything that shows footage asks here; for what is heard see
 /// [`sound_time`].
@@ -464,6 +477,9 @@ impl Resolution {
         matches!(self, Resolution::Missing)
     }
 }
+
+/// Folder entries a search looks at before it gives up.
+const SEARCHED: usize = 20_000;
 
 /// Finds asset files (ARCHITECTURE §16 lookup order).
 #[derive(Clone, Debug, Default)]
@@ -568,12 +584,45 @@ impl AssetResolver {
         found
     }
 
+    /// The files under `dir` with the name and the fingerprint of each of
+    /// `files`, as far as [`AssetResolver::search_many`] looks.
+    pub fn search_under<'a>(
+        &self,
+        dir: &Path,
+        files: impl Iterator<Item = (&'a PrimPath, &'a AssetFile)>,
+        cancelled: impl Fn() -> bool,
+    ) -> HashMap<PrimPath, Vec<PathBuf>> {
+        let mut names = HashMap::<String, Vec<_>>::new();
+        for (item, file) in files {
+            names
+                .entry(file.file_name().to_ascii_lowercase())
+                .or_default()
+                .push((item, file));
+        }
+        let mut found = HashMap::<PrimPath, Vec<PathBuf>>::new();
+        if names.is_empty() {
+            return found;
+        }
+        let (mut budget, depth) = (SEARCHED, self.search_depth);
+        search(dir, depth, &mut budget, &cancelled, &mut |entry| {
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            for (item, file) in names.get(&name).into_iter().flatten() {
+                if matches(&entry.path(), file, &cancelled) {
+                    let paths = found.entry((*item).clone()).or_default();
+                    paths.push(entry.path());
+                }
+            }
+            false
+        });
+        found
+    }
+
     fn search(
         &self,
         cancelled: &impl Fn() -> bool,
         mut visit: impl FnMut(&fs::DirEntry) -> bool,
     ) -> Option<PathBuf> {
-        let mut budget = 20_000;
+        let mut budget = SEARCHED;
         self.base_dir
             .iter()
             .chain(&self.search_dirs)

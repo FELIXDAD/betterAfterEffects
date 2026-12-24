@@ -7,12 +7,13 @@ use std::sync::Arc;
 
 use bae_gpu::{GpuContext, wgpu};
 use bae_model::{EffectDef, PrimPath, Time, Value};
-use bae_render::effect::{LayerDependency, LayerStage, MaskSelect};
+use bae_render::effect::{AtTime, LayerDependency, LayerDetail, LayerStage, MaskSelect};
 use bae_render::fixture::rect_path;
 use bae_render::graph::CompFrames;
 use bae_render::{
     Effect, EffectParams, EncodeContext, GpuImage, IRect, LayerContent, MaskMode, OutputAlpha,
     RenderComp, RenderEffect, RenderError, RenderLayer, RenderMask, RenderRequest, Renderer,
+    TrackMatte, TrackMatteMode,
 };
 
 fn gpu() -> Option<Arc<GpuContext>> {
@@ -271,33 +272,6 @@ fn tiles_retry_a_full_surface_effect_after_warm_up() {
     assert_eq!(&image.data[..4], &[255; 4]);
 }
 
-/// A feedback effect: its input, or its own output at the previous frame.
-struct Echo(EffectDef);
-
-impl Effect for Echo {
-    fn def(&self) -> &EffectDef {
-        &self.0
-    }
-
-    fn full_surface(&self) -> bool {
-        true
-    }
-
-    fn feedback_source(&self, params: &EffectParams<'_>, _: &[RenderEffect]) -> Option<PrimPath> {
-        Some(params.effect.path.clone())
-    }
-
-    fn render(
-        &self,
-        _ctx: &mut EncodeContext<'_>,
-        params: &EffectParams<'_>,
-        input: &GpuImage,
-        _roi: IRect,
-    ) -> Result<GpuImage, RenderError> {
-        Ok(params.previous_frame.unwrap_or(input).clone())
-    }
-}
-
 /// [`White`] counting its renders.
 struct Counted(White, Arc<std::sync::atomic::AtomicUsize>);
 
@@ -322,10 +296,9 @@ impl Effect for Counted {
     }
 }
 
-/// Only what reads a feedback effect skips shared surfaces: another layer's
-/// full-surface effect is still rendered once for all tiles.
+/// An effect that draws all of its surface is rendered once for all tiles.
 #[test]
-fn a_feedback_layer_leaves_other_layers_surfaces_shared() {
+fn a_whole_surface_is_shared_by_the_tiles() {
     let Some(gpu) = gpu() else { return };
     let mut r = renderer(gpu);
     let renders = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -333,7 +306,6 @@ fn a_feedback_layer_leaves_other_layers_surfaces_shared() {
         White(def("test.counted")),
         renders.clone(),
     )));
-    r.effects_mut().register(Arc::new(Echo(def("test.echo"))));
     let effect = |layer: &str, id: &str| RenderEffect {
         path: p(&format!("/comps/main/layers/{layer}/effects/fx")),
         effect: id.into(),
@@ -343,9 +315,7 @@ fn a_feedback_layer_leaves_other_layers_surfaces_shared() {
     let mut comp = RenderComp::new(p("/comps/main"), 64, 32);
     let mut a = solid("a", RED);
     a.effects = vec![effect("a", "test.counted")];
-    let mut b = solid("b", RED);
-    b.effects = vec![effect("b", "test.echo")];
-    comp.layers = vec![b, a];
+    comp.layers = vec![a];
     for tile in [IRect::new(0, 0, 32, 32), IRect::new(32, 0, 64, 32)] {
         let request = RenderRequest {
             roi: Some(tile),
@@ -497,7 +467,11 @@ fn an_effect_is_told_what_it_reads_is_still_to_change() {
 
 /// Hands its input on, asked for a tenth of the comp more than is seen, as AE
 /// asks plug-ins; notes what it is asked for.
-struct Asked(EffectDef, Arc<std::sync::Mutex<Vec<IRect>>>);
+struct Asked(
+    EffectDef,
+    Arc<std::sync::Mutex<Vec<IRect>>>,
+    Arc<std::sync::Mutex<Option<IRect>>>,
+);
 
 impl Effect for Asked {
     fn def(&self) -> &EffectDef {
@@ -508,8 +482,9 @@ impl Effect for Asked {
         0.1
     }
 
-    fn required_input(&self, _: &EffectParams<'_>, output: IRect, _: IRect) -> IRect {
+    fn required_input(&self, params: &EffectParams<'_>, output: IRect, _: IRect) -> IRect {
         self.1.lock().unwrap().push(output);
+        *self.2.lock().unwrap() = params.asked;
         output
     }
 
@@ -531,9 +506,12 @@ fn a_plug_in_is_asked_for_a_tenth_of_the_comp_more_than_is_seen() {
     let Some(gpu) = gpu() else { return };
     let mut renderer = renderer(gpu);
     let asked = Arc::default();
-    renderer
-        .effects_mut()
-        .register(Arc::new(Asked(def("test.asked"), Arc::clone(&asked))));
+    let told: Arc<std::sync::Mutex<Option<IRect>>> = Arc::default();
+    renderer.effects_mut().register(Arc::new(Asked(
+        def("test.asked"),
+        Arc::clone(&asked),
+        Arc::clone(&told),
+    )));
     let mut ask = |size: [u32; 2], scale: [f64; 2], turned: f64, at: [f64; 2]| {
         let mut layer = RenderLayer::new(
             p("/comps/main/layers/a"),
@@ -581,13 +559,114 @@ fn a_plug_in_is_asked_for_a_tenth_of_the_comp_more_than_is_seen() {
     assert_eq!(ask([320, 180], [1.0; 2], 0.0, middle), [0, 0, 320, 180]);
 }
 
+/// What AE 26.2.1 asks a plug-in for (`output_request` of SMART_PRE_RENDER and
+/// SMART_RENDER): the comp and a tenth of it around, in the layer's pixels, wherever the
+/// layer ends. A 320×180 comp; the layer's size, its scale, turn and place, then the
+/// resolution.
+#[test]
+fn a_plug_in_is_told_where_the_comp_is_on_its_layer() {
+    let Some(gpu) = gpu() else { return };
+    let mut renderer = renderer(gpu);
+    let told: Arc<std::sync::Mutex<Option<IRect>>> = Arc::default();
+    renderer.effects_mut().register(Arc::new(Asked(
+        def("test.asked"),
+        Arc::default(),
+        Arc::clone(&told),
+    )));
+    let mut ask_in = |size: [u32; 2],
+                      [w, h]: [u32; 2],
+                      scale: [f64; 2],
+                      turned: f64,
+                      at: [f64; 2],
+                      every: u32| {
+        let mut layer = solid("a", RED);
+        layer.content = LayerContent::Solid {
+            color: RED,
+            width: w,
+            height: h,
+        };
+        layer.transform = glam::DAffine2::from_scale_angle_translation(
+            glam::DVec2::ONE,
+            turned.to_radians(),
+            at.into(),
+        ) * glam::DAffine2::from_scale(scale.into())
+            * glam::DAffine2::from_translation(glam::DVec2::new(
+                -f64::from(w) / 2.0,
+                -f64::from(h) / 2.0,
+            ));
+        layer.effects = vec![RenderEffect {
+            path: p("/comps/main/layers/a/effects/asked"),
+            effect: "test.asked".into(),
+            enabled: true,
+            params: Vec::new(),
+        }];
+        let mut comp = RenderComp::new(p("/comps/main"), size[0], size[1]);
+        comp.layers = vec![layer];
+        let request = RenderRequest {
+            resolution: bae_render::Resolution::Custom(every),
+            ..RenderRequest::default()
+        };
+        renderer.render_frame(&comp, &request).unwrap();
+        let r = told.lock().unwrap().take().unwrap();
+        [r.x0, r.y0, r.x1, r.y1]
+    };
+    let (one, middle) = ([1.0; 2], [160.0, 90.0]);
+    let small = ask_in([64, 40], [64, 40], one, 0.0, [32.0, 20.0], 1);
+    assert_eq!(small, [-6, -5, 70, 45], "5 pixels at least");
+    let mut ask =
+        |size, scale, turned, at, every| ask_in([320, 180], size, scale, turned, at, every);
+    assert_eq!(ask([320, 180], one, 0.0, middle, 1), [-32, -18, 352, 198]);
+    assert_eq!(ask([320, 180], one, 0.0, middle, 2), [-16, -9, 176, 99]);
+    assert_eq!(ask([320, 180], one, 0.0, middle, 3), [-10, -6, 117, 66]);
+    // Smaller than the comp, half beside it, larger and turned.
+    assert_eq!(ask([200, 100], one, 0.0, middle, 1), [-93, -59, 293, 159]);
+    assert_eq!(
+        ask([200, 120], one, 0.0, [10.0, 170.0], 1),
+        [57, -129, 443, 89]
+    );
+    // (AE rounds a turned one its own way, a row further.)
+    let turned = ask([500, 300], [0.5, 0.8], 20.0, middle, 1);
+    for (is, ae) in turned.iter().zip([-186, -61, 686, 361]) {
+        assert!((is - ae).abs() <= 1, "{turned:?}");
+    }
+}
+
 /// Starts on the frames that come next, as an AE plug-in in several processes;
-/// counts the frames it renders and the ones it started.
-struct Starts(EffectDef, Arc<std::sync::Mutex<(u32, Vec<Time>)>>);
+/// counts the frames it renders and the ones it started, and notes what those will be
+/// asked for, see of the comp and get.
+struct Starts(
+    EffectDef,
+    Arc<std::sync::Mutex<(u32, Vec<Time>)>>,
+    std::sync::Mutex<Vec<ToCome>>,
+);
+
+/// A frame to come: its time, what of the comp it will see then, and which part of its
+/// layer in which scale it will get.
+type ToCome = (Time, AtTime, IRect, f64);
 
 impl Effect for Starts {
     fn def(&self) -> &EffectDef {
         &self.0
+    }
+
+    fn beyond_seen(&self) -> f64 {
+        0.1
+    }
+
+    fn uses_scene(&self, _params: &EffectParams<'_>) -> bool {
+        true
+    }
+
+    fn uses_comp_layers(&self) -> bool {
+        true
+    }
+
+    fn layer_detail(&self) -> LayerDetail {
+        LayerDetail::Facts
+    }
+
+    fn path_dependencies(&self, _params: &EffectParams<'_>) -> Option<MaskSelect> {
+        Some(MaskSelect::All)
     }
 
     fn starts_ahead(&self, params: &EffectParams<'_>) -> Vec<(Time, LayerDependency)> {
@@ -609,19 +688,69 @@ impl Effect for Starts {
     ) -> Result<GpuImage, RenderError> {
         let mut seen = self.1.lock().unwrap();
         seen.0 += 1;
+        // At half seconds only an effect after it reads it.
+        assert_eq!(params.aside, params.comp_time.as_seconds().fract() != 0.0);
+        let mut coming = self.2.lock().unwrap();
+        for (_, then, rect, scale) in coming.iter().filter(|c| c.0 == params.comp_time) {
+            assert!(then.asked.is_some(), "nobody knows");
+            assert_eq!(then.asked, params.asked);
+            assert_eq!((*rect, *scale), (input.rect, input.pixel_scale));
+            // Where the others are, a camera too, is what a plug-in may ask.
+            assert_eq!(then.layers.as_deref(), Some(params.comp_layers));
+            assert_eq!(then.world, params.scene.unwrap().world);
+            let masks = |all: &[RenderMask]| format!("{all:?}");
+            assert_eq!(masks(&then.masks), masks(params.mask_paths));
+        }
         for (time, before) in self.starts_ahead(params) {
-            assert!(params.history.iter().any(|(t, _)| *t == time));
-            if ctx.effect_layer(&before).is_some() {
+            let i = params.history.iter().position(|(t, _)| *t == time);
+            let then = params.history_at[i.unwrap()].clone();
+            if let Some(image) = ctx.effect_layer(&before) {
                 seen.1.push(time);
+                coming.push((time, then, image.rect, image.pixel_scale));
             }
         }
         Ok(input.clone())
     }
 }
 
-/// A layer that stands still, or changes its colour in every frame.
+/// Reads the layer before it half a second earlier, as an Echo does.
+struct Reads(EffectDef);
+
+impl Effect for Reads {
+    fn def(&self) -> &EffectDef {
+        &self.0
+    }
+
+    fn layer_dependencies(&self, params: &EffectParams<'_>) -> Vec<LayerDependency> {
+        let earlier = params.comp_time - Time::from_seconds(0.5);
+        let (layer, effect) = (p("/comps/main/layers/b"), &params.effect.path);
+        vec![LayerDependency::before_effect(
+            layer,
+            earlier,
+            effect.clone(),
+        )]
+    }
+
+    fn render(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        params: &EffectParams<'_>,
+        input: &GpuImage,
+        _output_roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        let earlier = &self.layer_dependencies(params)[0];
+        assert!(ctx.effect_layer(earlier).is_some());
+        Ok(input.clone())
+    }
+}
+
+/// A layer that stands still, or changes its colour and moves in every frame.
 struct Coming {
     changes: bool,
+    /// It is the matte of another one that moves.
+    matte: bool,
+    /// [`Reads`] follows.
+    read: bool,
     next: Vec<Time>,
 }
 
@@ -638,7 +767,41 @@ impl Coming {
             params: Vec::new(),
         };
         let mut comp = scene(RED, effect);
-        comp.layers[0].content = solid("b", [0.0, 0.0, blue, 1.0]).content;
+        // (Another colour: a picture that took long is kept for every renderer.)
+        let green = if self.read { 0.5 } else { 0.0 };
+        comp.layers[0].content = solid("b", [0.0, green, blue, 1.0]).content;
+        if self.changes {
+            let moves = glam::DVec2::new(3.0 * time.as_seconds(), 1.0);
+            comp.layers[0].transform = glam::DAffine2::from_translation(moves);
+            comp.layers[0].masks = vec![RenderMask {
+                shape: rect_path(0.0, 0.0, 40.0 + time.as_seconds(), 32.0),
+                ..left_half("b")
+            }];
+        }
+        if self.read {
+            comp.layers[0].effects.push(RenderEffect {
+                path: p("/comps/main/layers/b/effects/reads"),
+                effect: "test.reads".into(),
+                enabled: true,
+                params: Vec::new(),
+            });
+        }
+        if self.matte {
+            comp.layers[0].visible = false;
+            let user = &mut comp.layers[1];
+            (user.visible, user.masks) = (true, Vec::new());
+            user.content = LayerContent::Solid {
+                color: RED,
+                width: 24,
+                height: 16,
+            };
+            let moves = glam::DVec2::new(3.0 * time.as_seconds(), 1.0);
+            user.transform = glam::DAffine2::from_translation(moves);
+            user.track_matte = Some(TrackMatte {
+                layer: 0,
+                mode: TrackMatteMode::Alpha,
+            });
+        }
         comp.time = time;
         comp
     }
@@ -656,19 +819,28 @@ impl CompFrames for Coming {
 
 /// What an effect starts for the frames that come next is not part of this
 /// frame's picture: on a layer that stands still the effect renders once, and
-/// starts nothing for the frames that show the same.
+/// starts nothing for the frames that show the same. Of a layer that moves they ask what
+/// they are asked for at their own time. A frame an effect after it reads is none of them.
 #[test]
 fn frames_started_ahead_are_not_part_of_the_picture() {
     let Some(gpu) = gpu() else { return };
     let second = |n: u32| Time::from_seconds(f64::from(n));
-    for (changes, rendered) in [(false, 1), (true, 3)] {
+    for (changes, matte, read, rendered) in [
+        (false, false, false, 1),
+        (true, false, false, 3),
+        (true, true, false, 3),
+        (true, false, true, 6),
+    ] {
         let mut r = renderer(Arc::clone(&gpu));
         let seen = Arc::default();
-        let starts = Starts(def("test.starts"), Arc::clone(&seen));
+        let starts = Starts(def("test.starts"), Arc::clone(&seen), Default::default());
         r.effects_mut().register(Arc::new(starts));
+        r.effects_mut().register(Arc::new(Reads(def("test.reads"))));
         for n in 1..=3 {
             let mut coming = Coming {
                 changes,
+                matte,
+                read,
                 next: vec![second(n + 1), second(n + 2)],
             };
             let comp = coming.at(second(n));

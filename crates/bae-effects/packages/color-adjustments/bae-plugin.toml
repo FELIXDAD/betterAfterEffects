@@ -15,7 +15,7 @@ name = "Channel Mixer"
 category = "Color Correction"
 implementation = "wgsl"
 ae_match_names = ["ADBE CHANNEL MIXER"]
-flags = ["pixel-independent"]
+flags = ["pixel-independent", "keeps-alpha"]
 shader = "shaders/channel_mixer.wgsl"
 
 [[effect.param]]
@@ -207,7 +207,7 @@ name = "Change To Color"
 category = "Color Correction"
 implementation = "wgsl"
 ae_match_names = ["ADBE Change To Color"]
-flags = ["pixel-independent"]
+flags = ["pixel-independent", "keeps-opaque"]
 shader = "shaders/change_to_color.wgsl"
 includes = ["shaders/hls.wgsl"]
 
@@ -296,7 +296,7 @@ name = "Color Balance (HLS)"
 category = "Color Correction"
 implementation = "wgsl"
 ae_match_names = ["ADBE Color Balance (HLS)"]
-flags = ["pixel-independent"]
+flags = ["pixel-independent", "keeps-alpha"]
 shader = "shaders/color_balance_hls.wgsl"
 includes = ["shaders/hls.wgsl"]
 identity_when = "params.hue == 0 && params.lightness == 0 && params.saturation == 0"

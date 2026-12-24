@@ -58,13 +58,16 @@ fn source(kind: Kind, dx: f64) -> PathSource {
             for v in &mut vertices {
                 v[0] += dx;
             }
-            PathSource::Bezier(BezierPath {
-                in_tangents: vec![[0.0, 0.0]; 4],
-                out_tangents: vec![[0.0, 0.0]; 4],
-                vertices,
-                closed: true,
-                feather: Vec::new(),
-            })
+            PathSource::Bezier(
+                BezierPath {
+                    in_tangents: vec![[0.0, 0.0]; 4],
+                    out_tangents: vec![[0.0, 0.0]; 4],
+                    vertices,
+                    closed: true,
+                    feather: Vec::new(),
+                }
+                .into(),
+            )
         }
     }
 }

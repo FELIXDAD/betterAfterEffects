@@ -32,7 +32,7 @@ struct Fractal {
     moves: f32,
     opacity: f32,
     octaves: u32,
-    float: u32,
+    store: u32,
     step: vec4<f32>,
     // Contrast and brightness: `x * value + y`.
     level: vec2<f32>,
@@ -159,9 +159,5 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let over = generated_blend(vec4<f32>(c.rgb * c.a, c.a), noise, u.opacity * c.a, u.mode);
         out = vec4<f32>(over.rgb * c.a / max(over.a, 1e-6), c.a);
     }
-    if u.float == 0u {
-        let a = saturate(out.a);
-        out = vec4<f32>(clamp(out.rgb, vec3<f32>(0.0), vec3<f32>(a)), a);
-    }
-    textureStore(output_tex, id.xy, out);
+    textureStore(output_tex, id.xy, fx_stored(out, u.store));
 }

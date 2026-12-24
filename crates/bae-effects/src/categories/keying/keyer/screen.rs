@@ -224,7 +224,7 @@ pub(super) fn encode(
 ) -> Result<GpuImage, RenderError> {
     let shader = shader!("keylight");
     if v.popup(2) <= 2 {
-        return shader.dispatch(target, v, roi, input, [None; 3], [0, 0]);
+        return shader.dispatch_last(target, v, roi, input, [None; 3], [0, 0]);
     }
     let layer = image_grid::layer_rect(v.p);
     let domain = if layer.is_empty() {
@@ -234,7 +234,7 @@ pub(super) fn encode(
     };
     let matte = Matte::new(v, roi, domain);
     if matte.raw.is_empty() {
-        return shader.dispatch(target, v, roi, input, [None; 3], [0, 0]);
+        return shader.dispatch_last(target, v, roi, input, [None; 3], [0, 0]);
     }
     let mut masks = [None, None];
     for (i, id) in [23, 31].into_iter().enumerate() {
@@ -284,7 +284,7 @@ pub(super) fn encode(
     } else {
         None
     };
-    shader.dispatch(
+    shader.dispatch_last(
         target,
         v,
         roi,

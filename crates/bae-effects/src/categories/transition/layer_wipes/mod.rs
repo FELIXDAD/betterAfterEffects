@@ -1,6 +1,6 @@
 //! Wipes that read a second layer or a composition camera.
 mod definitions;
-use crate::effects::{cc_map, image_grid, layer_input};
+use crate::effects::{apc_space, cc_map, comp_view, image_grid, layer_input};
 use crate::{
     EffectTarget, TargetEffect,
     gpu::{self, Resource, UniformWriter},
@@ -11,7 +11,7 @@ use bae_model::{EffectDef, Value};
 use bae_render::{
     Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::LayerDependency,
 };
-use glam::{DMat3, DVec2, DVec3, EulerRot};
+use glam::{DMat3, DVec2, DVec3};
 
 pub(crate) use definitions::{card_wipe, cc_image_wipe};
 #[derive(Clone, Copy, PartialEq)]
@@ -103,81 +103,6 @@ fn point(v: Params<'_>, id: u32, rect: IRect) -> DVec2 {
     ) + DVec2::new(rect.x0.into(), rect.y0.into())
 }
 
-// Map the unit square to four screen-space corners. The third coordinate is
-// retained through inversion so texture coordinates stay projectively correct.
-fn corners(q: [DVec2; 4]) -> DMat3 {
-    let [a, b, c, d] = q;
-    let residual = a - b - c + d;
-    let m = glam::DMat2::from_cols(b - d, c - d);
-    let g = if m.determinant().abs() < 1e-12 {
-        DVec2::ZERO
-    } else {
-        m.inverse() * residual
-    };
-    DMat3::from_cols(
-        (b - a + g.x * b).extend(g.x),
-        (c - a + g.y * c).extend(g.y),
-        a.extend(1.),
-    )
-}
-
-/// From the screen to the unit square of the cards' plane, and where the camera is, in
-/// pixels of that plane: in front of it is negative.
-fn camera(v: Params<'_>, rect: IRect) -> (DMat3, DVec3) {
-    let size = DVec2::new(rect.width().into(), rect.height().into()).max(DVec2::ONE);
-    let middle = (size * 0.5).extend(0.);
-    let widths = |widths: f64| middle - DVec3::Z * size.x * widths;
-    let (matrix, camera) = match v.popup(28) {
-        2 => {
-            let auto = v.f(52) > 0.5;
-            let away = widths(if auto { 1. } else { v.f(54) / 35. });
-            (corners([44, 46, 48, 50].map(|id| point(v, id, rect))), away)
-        }
-        3 if v.p.scene.is_some() => {
-            let scale = v.p.scale;
-            let matrix = DMat3::from_diagonal(DVec3::new(scale, scale, 1.))
-                * v.p.scene.unwrap().projection
-                * DMat3::from_diagonal((size / scale).extend(1.));
-            (matrix, widths(v.f(40) / 35.))
-        }
-        _ => {
-            // As AE 26.2.1: the rotation named first in the menu comes first, and Z
-            // turns the other way. The camera moves, Z Position widths of the layer
-            // away; in the second half of the menu it is also what turns.
-            let order = v.popup(42) - 1;
-            let (axes, angles) = match order % 6 {
-                1 => (EulerRot::YZX, [32, 34, 30]),
-                2 => (EulerRot::ZXY, [34, 30, 32]),
-                3 => (EulerRot::XZY, [30, 34, 32]),
-                4 => (EulerRot::YXZ, [32, 30, 34]),
-                5 => (EulerRot::XYZ, [30, 32, 34]),
-                _ => (EulerRot::ZYX, [34, 32, 30]),
-            };
-            let turn = |id| if id == 34 { -v.f(id) } else { v.f(id) };
-            let [a, b, c] = angles.map(|id| turn(id).to_radians());
-            let rot = DMat3::from_euler(axes, a, b, c);
-            let focal = size.x * v.f(40) / 35.;
-            let pan = point(v, 36, rect) - middle.truncate();
-            let away = (-pan).extend(size.x * v.f(38));
-            let (origin, camera) = if order < 6 {
-                (rot * -middle + away, middle - rot.transpose() * away)
-            } else {
-                (rot * (away - middle), middle - away)
-            };
-            let seen = |p: DVec3| (p.truncate() * focal + middle.truncate() * p.z).extend(p.z);
-            let columns = [rot.x_axis * size.x, rot.y_axis * size.y, origin];
-            (
-                DMat3::from_cols_array_2d(&columns.map(|p| seen(p).to_array())),
-                camera,
-            )
-        }
-    };
-    if matrix.determinant().abs() < 1e-10 {
-        (DMat3::ZERO, camera)
-    } else {
-        (matrix.inverse(), camera)
-    }
-}
 impl TargetEffect for LayerWipe {
     fn encode(
         &self,
@@ -198,6 +123,7 @@ impl TargetEffect for LayerWipe {
             let property = cc_map::Property {
                 index: v.popup(6) as u32,
                 surface: false,
+                whole: false,
             };
             let gradient = map.as_ref().or(own);
             map = gradient
@@ -223,12 +149,20 @@ impl TargetEffect for LayerWipe {
                 &[
                     p.scale as f32,
                     p.time.as_seconds() as f32,
-                    f32::from(p.float),
+                    p.store() as u32 as f32,
                     f32::from(self.mode == Mode::CardWipe),
                 ],
             );
         if self.mode == Mode::CardWipe {
-            let (projection, camera) = camera(v, rect);
+            let size = DVec2::new(rect.width().into(), rect.height().into()).max(DVec2::ONE);
+            let lens = apc_space::lens(v, 28, size, p.scale, |id| point(v, id, rect));
+            // (Nothing is seen through zeros.)
+            let projection = lens.map_or(DMat3::ZERO, |lens| lens.plane);
+            let projection = match projection.determinant().abs() < 1e-10 {
+                true => DMat3::ZERO,
+                false => projection.inverse(),
+            };
+            let camera = lens.map_or(DVec3::ZERO, |lens| lens.eye);
             u.f32s(240, &camera.as_vec3().to_array());
             for (i, col) in [projection.x_axis, projection.y_axis, projection.z_axis]
                 .into_iter()
@@ -236,8 +170,9 @@ impl TargetEffect for LayerWipe {
             {
                 u.f32s(144 + i * 16, &col.as_vec3().to_array());
             }
-            if let Some((pos, rgb)) = p.scene.and_then(|scene| scene.light) {
-                u.f32s(192, &pos.map(|x| (x * p.scale) as f32))
+            if let Some((at, rgb)) = comp_view::first_light(p) {
+                let at = at * p.scale + (size * 0.5).extend(0.);
+                u.f32s(192, &at.as_vec3().to_array())
                     .f32(204, 1.)
                     .f32s(208, &rgb);
             }

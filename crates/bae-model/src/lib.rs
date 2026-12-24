@@ -12,6 +12,7 @@
 
 pub mod asset;
 mod attr;
+mod attr_map;
 mod child_order;
 mod command;
 pub mod commands;
@@ -24,6 +25,7 @@ pub mod essential;
 mod event;
 pub mod gradient;
 mod ids;
+mod json;
 mod kept;
 pub mod layer_styles;
 mod op;
@@ -43,6 +45,7 @@ mod value;
 
 pub use asset::{AssetFile, AssetResolver, PathMapping, Resolution};
 pub use attr::{AttrSpec, Ease, Expression, Interpolation, Keyframe, KeyframeFlags};
+pub use attr_map::{AttrMap, AttrName};
 pub use child_order::Place;
 pub use command::{
     BY_ITSELF, Command, CommandError, CommandInfo, CommandOutput, CommandRegistry, DynCommand,
@@ -55,6 +58,7 @@ pub use effect::{
 pub use error::{ModelError, Result, validate_attr_name};
 pub use event::{Change, EditNote, EventOrigin, StageEvent};
 pub use ids::{AuthorId, InvalidId, SublayerId, file_key, is_windows_device_name};
+pub use json::read_json;
 pub use op::{Edit, Op};
 pub use parts::{UpdateParts, small_blocks, snapshot_as_update};
 pub use path::{PathError, PrimPath, validate_name};

@@ -9,8 +9,6 @@
 //! unknown attributes, so nothing is lost going back to AE). Popup menus use
 //! AE's 1-based menu values ([`Conv::Menu`]).
 
-use std::collections::BTreeMap;
-
 pub mod mesh;
 
 use bae_model::{AttrSpec, BezierPath, FeatherPoint, Time, Value};
@@ -42,7 +40,7 @@ impl Conv {
     pub fn import(self, v: &Value) -> Option<Value> {
         match self {
             Conv::Same => Some(v.clone()),
-            Conv::Bool => number(v).map(|f| Value::Bool(f != 0.0)),
+            Conv::Bool => number(v).map(|f| Value::Bool(f >= 0.5)),
             Conv::Int => number(v).map(|f| Value::Int(f.round() as i64)),
             Conv::Menu(menu) => {
                 let n = number(v)?.round() as i64;
@@ -109,14 +107,14 @@ impl Conv {
 /// clockwise on the screen).
 fn mask_path(v: &Value, turn: impl Fn(&mut FeatherPoint, bool)) -> Option<Value> {
     let Value::Bezier(path) = v else { return None };
-    let mut path = path.clone();
+    let mut path = BezierPath::clone(path);
     if !path.feather.is_empty() {
         let clockwise = area(&path) > 0.0;
         for f in &mut path.feather {
             turn(f, clockwise);
         }
     }
-    Some(Value::Bezier(path))
+    Some(Value::Bezier(path.into()))
 }
 
 /// The area inside a path, closed if it is not: below 0 when it runs
@@ -2068,7 +2066,7 @@ pub(crate) fn is_index_range(prim_type: &str, path: &[crate::names::Segment]) ->
 /// (AE: Roughen) and Wiggle Transform (Wiggler) share the names of their
 /// Correlation, phases and seed; interchange files of older export scripts
 /// name both otherwise.
-pub(crate) fn shape_operator(attrs: &mut BTreeMap<String, AttrSpec>) {
+pub(crate) fn shape_operator(attrs: &mut bae_model::AttrMap) {
     let name = attrs.get("match_name").and_then(|a| a.value.as_ref());
     let token = match name.and_then(Value::as_str) {
         Some("ADBE Vector Filter - Roughen") => "wiggle_paths",
@@ -2082,7 +2080,7 @@ pub(crate) fn shape_operator(attrs: &mut BTreeMap<String, AttrSpec>) {
     if token == "wiggle_transform" {
         for shared in ["correlation", "temporal_phase", "spatial_phase", "seed"] {
             if let Some(a) = attrs.remove(&format!("wiggle_paths:{shared}")) {
-                attrs.insert(format!("wiggle_transform:{shared}"), a);
+                attrs.insert(format!("wiggle_transform:{shared}").into(), a);
             }
         }
     }
@@ -2115,21 +2113,21 @@ impl Layout {
 
 /// An imported Range Selector in Units: Index takes its range from AE's
 /// Index Start / End / Offset.
-pub fn index_range(attrs: &mut BTreeMap<String, AttrSpec>) {
+pub fn index_range(attrs: &mut bae_model::AttrMap) {
     let units = attrs.get("units").and_then(|a| a.value.as_ref());
     if units.and_then(Value::as_str) != Some("index") {
         return;
     }
     for m in &INDEX_RANGE {
         if let Some(a) = attrs.remove(&crate::names::encode_names(m.ae)) {
-            attrs.insert(m.attr.to_owned(), a);
+            attrs.insert(m.attr.to_owned().into(), a);
         }
     }
 }
 
 /// A text selector's `selector_type` by its AE matchName, as an attribute
 /// (a Range Selector's is the default).
-pub fn selector_type(attrs: &BTreeMap<String, AttrSpec>) -> Option<AttrSpec> {
+pub fn selector_type(attrs: &bae_model::AttrMap) -> Option<AttrSpec> {
     let kind = match attrs.get("match_name")?.value.as_ref()?.as_str()? {
         "ADBE Text Wiggly Selector" => "wiggly",
         "ADBE Text Expressible Selector" => "expression",
@@ -2263,6 +2261,7 @@ pub static SETTINGS: &[SettingMap] = &[
         ],
     },
     s("Mask", "ae:rotoBezier", "roto_bezier"),
+    s("Path", "ae:rotoBezier", "roto_bezier"),
     // Layer › Mask › Motion Blur and Feather Falloff (the same tokens).
     s("Mask", "ae:maskMotionBlur", "motion_blur"),
     s("Mask", "ae:maskFeatherFalloff", "feather_falloff"),
@@ -2308,6 +2307,8 @@ impl SettingMap {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
     use crate::names::{Segment, decode};
 
@@ -2333,6 +2334,54 @@ mod tests {
             ..Default::default()
         };
         assert!(area(&lens) < -1000.0, "{}", area(&lens));
+    }
+
+    /// The schema has AE's least and greatest value of every number
+    /// (`tests/ranges.txt`: "matchName|min|max" as AE 26.2.1 says them to
+    /// scripts; what it gives was measured to stay within them).
+    #[test]
+    fn ranges_are_those_of_after_effects() {
+        let ae: BTreeMap<&str, [Option<f64>; 2]> = include_str!("../tests/ranges.txt")
+            .lines()
+            .map(|line| {
+                let mut parts = line.split('|');
+                let name = parts.next().unwrap();
+                let mut end = || match parts.next().unwrap() {
+                    "" => None,
+                    n => Some(n.parse().unwrap()),
+                };
+                (name, [end(), end()])
+            })
+            .collect();
+        let mut wrong = Vec::new();
+        for m in PROPERTIES.iter().chain(mesh::all()) {
+            use bae_model::ValueType::{Float, Int, Time, Vec2, Vec3};
+            let ty = bae_model::PrimType::new(m.prim);
+            let def = bae_model::schema::attr_def(&ty, m.attr).unwrap();
+            let name = *m.ae.last().unwrap();
+            // Index Start … share an attribute with Percent Start …
+            // (`bae_anim::value_range`).
+            if !matches!(def.value_type, Float | Int | Time | Vec2 | Vec3)
+                || name.starts_with("ADBE Text Index ")
+                || matches!(m.conv, Conv::Flat(_))
+            {
+                continue;
+            }
+            let Some(want) = ae.get(name) else {
+                wrong.push(format!("{name}: not measured"));
+                continue;
+            };
+            let got = def
+                .range
+                .map_or([None; 2], |r| r.map(|n| n.is_finite().then_some(n)));
+            if got != *want {
+                wrong.push(format!(
+                    "{} {} ({name}): {got:?}, AE {want:?}",
+                    m.prim, m.attr
+                ));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     /// Every BAE attribute in the tables is in the bae-model schema of its

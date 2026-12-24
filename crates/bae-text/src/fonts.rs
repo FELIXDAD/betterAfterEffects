@@ -113,6 +113,12 @@ pub fn add_project_fonts(fonts: impl IntoIterator<Item = Vec<u8>>) {
     }
 }
 
+/// How many font files opened projects brought so far
+/// ([`add_project_fonts`]): who lists the fonts sees that there are more.
+pub fn project_font_count() -> usize {
+    PROJECT_FONT_COUNT.load(Ordering::Acquire)
+}
+
 /// The installed fonts as last scanned again ([`reload_system_fonts`]), and
 /// how many times: font systems with system fonts take the newest scan the
 /// next time they resolve a font.
@@ -189,6 +195,9 @@ pub struct FontSystem {
     /// their text and font; dropped with the font resolutions.
     shaped: FxHashMap<u64, Vec<(bae_model::TextDocument, bool, crate::TextLayout)>>,
     shaped_len: usize,
+    /// How a font kerns a character with a space, by a hash of both
+    /// (`before_space` of the layout).
+    pub(crate) ends: FxHashMap<u64, f64>,
 }
 
 /// Documents [`FontSystem::shaped`] keeps before it starts over.
@@ -217,6 +226,26 @@ fn face_of(family: &str, info: &fontique::FontInfo, postscript_name: String) -> 
         width: info.width().ratio(),
         instance: None,
     }
+}
+
+/// Whether every face of the font file `data` has the sizes it is laid out
+/// with: the units of its em, its horizontal metrics.
+fn usable(data: &[u8]) -> bool {
+    use skrifa::raw::{FileRef, TableProvider};
+    let fonts: Vec<_> = match FileRef::new(data) {
+        Ok(FileRef::Font(font)) => vec![Ok(font)],
+        Ok(FileRef::Collection(fonts)) => fonts.iter().collect(),
+        Err(_) => return false,
+    };
+    !fonts.is_empty()
+        && fonts.into_iter().all(|font| {
+            font.is_ok_and(|font| {
+                let em = font.head().map(|head| head.units_per_em());
+                em.is_ok_and(|em| (16..=16384).contains(&em))
+                    && font.hhea().is_ok()
+                    && font.hmtx().is_ok()
+            })
+        })
 }
 
 /// The faces of `info`, whose file is `data`: the named instances of a
@@ -391,6 +420,7 @@ impl FontSystem {
             system_scan: None,
             shaped: FxHashMap::default(),
             shaped_len: 0,
+            ends: FxHashMap::default(),
         }
     }
 
@@ -533,6 +563,11 @@ impl FontSystem {
 
     /// Adds font files (TTF/OTF/TTC data); returns the faces they contain.
     pub fn register_font_data(&mut self, data: Vec<u8>) -> Vec<FontFace> {
+        // A damaged file is not a font: without its sizes every advance would
+        // be infinite.
+        if !usable(&data) {
+            return Vec::new();
+        }
         let blob = Blob::new(Arc::new(data));
         let registered = self.fcx.collection.register_fonts(blob, None);
         self.resolved.clear();

@@ -1,6 +1,7 @@
 struct Settings {
     image: FxImage, origin: vec2i, size: vec2u, mode: u32, equalize: u32,
     neutral: u32, amount: f32, black: f32, white: f32, endpoints: u32,
+    store: u32,
 }
 @group(0) @binding(0) var<uniform> u: Settings;
 @group(0) @binding(1) var dst: texture_storage_2d<WORKING_FORMAT, write>;
@@ -386,5 +387,5 @@ fn auto_apply(@builtin(global_invocation_id) id: vec3u) {
         let hsl = fx_hsl(c.rgb);
         rgb = fx_rgb(vec3f(hsl.xy, new_l));
     }
-    textureStore(dst, id.xy, vec4f(mix(c.rgb, rgb, u.amount)*c.a, c.a));
+    textureStore(dst, id.xy, fx_stored(vec4f(mix(c.rgb, rgb, u.amount)*c.a, c.a), u.store));
 }
