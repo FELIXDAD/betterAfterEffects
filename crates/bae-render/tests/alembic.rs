@@ -116,6 +116,9 @@ fn points_move_and_hide_and_have_normals() {
 fn parameters_of_corners_faces_and_points() {
     let model = read("parameters.abc");
     assert!(model.film.is_none(), "nothing moves in it");
+    // Colours are light, but Blender's are as they look.
+    let looks = |name: &str| read(name).materials[0].srgb_colors;
+    assert!(!looks("parameters.abc") && looks("blender.abc"));
     let part = &model.parts[0];
     assert_eq!(
         part.positions.len(),

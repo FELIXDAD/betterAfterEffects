@@ -185,7 +185,13 @@ pub(super) fn load(path: &Path) -> Result<Model> {
         (film.begins, film.ends) = span;
     }
     let (parts, cuts, rounds) = film.cut(film.begins, !film.changes)?;
-    let materials = vec![Material::default(); film.names().len()];
+    // Colours are light (Houdini's `Cd`); Blender writes them as they look
+    // (4.5, measured).
+    let material = Material {
+        srgb_colors: film.archive.blenders,
+        ..Material::default()
+    };
+    let materials = vec![material; film.names().len()];
     film.materials = materials.clone();
     (film.cuts, film.rounds) = (cuts, rounds);
     Ok(Model {

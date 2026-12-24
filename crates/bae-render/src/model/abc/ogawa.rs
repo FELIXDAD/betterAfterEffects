@@ -293,6 +293,8 @@ pub(super) struct Archive {
     top: u64,
     descriptions: Vec<String>,
     pub samplings: Vec<Sampling>,
+    /// Blender wrote it.
+    pub blenders: bool,
 }
 
 impl Archive {
@@ -315,6 +317,12 @@ impl Archive {
         let root = bytes.group(u64::from_le_bytes(std::array::from_fn(|k| head[8 + k])))?;
         let part = |k: usize| (root.get(k).copied()).ok_or_else(|| broken("no contents"));
         let samplings = Self::read_samplings(&bytes.header(part(4)?)?)?;
+        // `_ai_Application=Blender;_ai_DateWritten=…`
+        let about = part(3).and_then(|p| bytes.header(p)).unwrap_or_default();
+        let about = String::from_utf8_lossy(&about);
+        let program = about
+            .split(';')
+            .find_map(|s| s.strip_prefix("_ai_Application="));
         let mut descriptions = vec![String::new()];
         let listed = bytes.header(part(5)?)?;
         let mut listed = Reader(&listed);
@@ -327,6 +335,7 @@ impl Archive {
             bytes,
             descriptions,
             samplings,
+            blenders: program.is_some_and(|p| p.starts_with("Blender")),
         })
     }
 
