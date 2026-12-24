@@ -9,23 +9,13 @@ fn spawn(id: u32, birth: f32) -> State {
     var s = State(vec3f(q.xy * cfg.size, 0.), birth, vec3f(0.), random(key + 6u), false);
     let width = cfg.size.x;
     switch cfg.kind {
-        case WORLD, SYSTEMS: {
-            var center = vec3f(pt(4), 0.);
-            var spread = vec3f(f(5), f(6), 0.) * .01 * width;
-            var speed = f(10);
-            var anim = u32(f(9));
-            var angle = f(14);
-            var extra = f(15);
-            var axis = vec3f(dir(angle), 0.);
-            if cfg.kind == WORLD {
-                center = vec3f(cfg.size * .5, 0.) + vec3f(f(7), f(8), f(9)) * width;
-                spread = vec3f(f(10), f(11), f(12)) * width;
-                speed = f(16);
-                anim = u32(f(15));
-                angle = f(20);
-                extra = f(19);
-                axis = normalize(vec3f(f(95), f(96), f(97)) + vec3f(0., .00001, 0.));
-            }
+        case WORLD: {
+            var center = vec3f(cfg.size * .5, 0.) + vec3f(f(7), f(8), f(9)) * width;
+            let spread = vec3f(f(10), f(11), f(12)) * width;
+            let speed = f(16);
+            let anim = u32(f(15));
+            let extra = f(19);
+            let axis = normalize(vec3f(f(95), f(96), f(97)) + vec3f(0., .00001, 0.));
             var inherited = vec3f(0.);
             if cfg.history.x > 1u {
                 var lo = 0u;
@@ -38,21 +28,18 @@ fn spawn(id: u32, birth: f32) -> State {
                 let b = cfg.trajectory[hi];
                 let dt = max(.000001, b.w - a.w);
                 center = mix(a.xyz, b.xyz, clamp((birth - a.w) / dt, 0., 1.));
-                inherited = (b.xyz - a.xyz) / dt * select(f(11), f(17), cfg.kind == WORLD) * .01;
+                inherited = (b.xyz - a.xyz) / dt * f(17) * .01;
             }
             s.pos = center + spread * q;
             var v = r;
-            if cfg.kind != WORLD {
-                v.z = 0.;
-            }
-            if (cfg.kind == WORLD && (anim == 2u || anim == 3u || anim == 14u)) || (cfg.kind != WORLD && anim >= 8u) {
+            if anim == 2u || anim == 3u || anim == 14u {
                 v = axis * (.65 + .35 * r.y) + r * max(.015, abs(extra)) * .4;
-            } else if (cfg.kind == WORLD && anim == 9u) || (cfg.kind != WORLD && anim == 6u) {
+            } else if anim == 9u {
                 v = vec3f(r.x * .22, -abs(r.y)-.4, r.z * .15);
             } else if anim == 11u {
                 v = vec3f(abs(r.x), r.y * .1, r.z * .15);
             }
-            if cfg.kind == WORLD && anim == 5u {
+            if anim == 5u {
                 v *= .3;
             }
             s.vel = v * speed * width * .23 + inherited;
@@ -60,18 +47,9 @@ fn spawn(id: u32, birth: f32) -> State {
         case DRIZZLE: {
             s.pos = vec3f((q.xy * .5 + .5) * cfg.size, 0.);
         }
-        case RAIN, SNOW, BUBBLES: {
+        case BUBBLES: {
             s.pos = vec3f((q.xy * .5 + .5) * cfg.size, r.z);
-            if cfg.kind == RAIN {
-                s.vel = vec3f(f(5) * (1.+r.x * f(6) * .01) + q.x * f(7), f(4), 0.);
-            }
-            if cfg.kind == SNOW {
-                s.vel = vec3f(f(7) * (1.+r.x * f(8) * .01) + q.x * f(9), f(5) * (1.+r.y * f(6) * .01), 0.);
-            }
-            if cfg.kind == BUBBLES {
-                s.vel = vec3f(0., -f(2) * cfg.size.y * .18, 0.);
-            }
-            s.vel *= .35 + .65 * s.variation;
+            s.vel = vec3f(0., -f(2) * cfg.size.y * .18, 0.) * (.35 + .65 * s.variation);
         }
         default: {
         }
@@ -86,10 +64,6 @@ fn integrate(s: State, dt: f32) -> State {
         case WORLD: {
             g = vec3f(f(100), f(101), f(102)) * f(18) * cfg.size.x * .45;
             drag = f(41);
-        }
-        case SYSTEMS: {
-            g.y = f(12) * cfg.size.x * .45;
-            drag = f(13);
         }
         default: {
         }
@@ -131,7 +105,7 @@ fn at_age(id: u32, birth: f32, age: f32, life: f32) -> State {
     var s = spawn(id,birth);
     let action = u32(f(66));
     let collide = cfg.kind == WORLD && action > 1u;
-    let turbulent = (cfg.kind == WORLD && f(15)>=13.) || (cfg.kind == SYSTEMS && f(9)==2.);
+    let turbulent = cfg.kind == WORLD && f(15)>=13.;
     if !collide && !turbulent { return integrate(s,age); }
     let phase = noise3(hash(id))*TAU;
     let floor_y = cfg.size.y * .5 + f(3)*cfg.size.x;
@@ -144,7 +118,7 @@ fn at_age(id: u32, birth: f32, age: f32, life: f32) -> State {
         let elapsed = f32(step)*step_size;
         let dt = clamp(age-elapsed, 0., step_size);
         if turbulent {
-            let strength = select(f(15),f(19),cfg.kind==WORLD)*cfg.size.x*0.07;
+            let strength = f(19)*cfg.size.x*0.07;
             let field = sin(s.pos.yzx * (8./cfg.size.x) + phase + vec3f(2.*elapsed));
             s.vel += field*strength*dt;
         }

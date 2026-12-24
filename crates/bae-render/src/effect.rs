@@ -723,6 +723,11 @@ pub struct EffectParams<'a> {
     /// [`Self::history`] time, for an effect with a scene
     /// ([`Effect::uses_scene`]); empty otherwise.
     pub history_worlds: &'a [glam::DMat4],
+    /// [`Self::asked`] at those times.
+    pub history_asked: &'a [Option<IRect>],
+    /// The frame is not the rendered comp's own at its time: another one reads it, as an
+    /// Echo after the effect does at earlier times.
+    pub aside: bool,
     /// Comp times rendered next, in order (export, RAM preview), when the
     /// effect is in the rendered comp at its time: an effect may start on
     /// them now ([`crate::graph::CompFrames::next_times`]).
@@ -832,6 +837,8 @@ impl<'a> EffectParams<'a> {
             comp_layers: &[],
             history: &[],
             history_worlds: &[],
+            history_asked: &[],
+            aside: false,
             ahead: &[],
             layer_time_scale: 1.0,
             scale: 1.0,

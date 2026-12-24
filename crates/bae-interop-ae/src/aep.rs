@@ -48,6 +48,7 @@ mod pard;
 mod path_names;
 mod puppet;
 mod settings;
+mod shown;
 mod trackers;
 mod update;
 mod verify;
@@ -3347,54 +3348,6 @@ struct Effects<'r> {
     layer: &'r LayerInfo,
 }
 
-/// Levels keeps every channel's settings in its Histogram data (BAE: 25
-/// numbers, five per channel); the Input, Gamma and Output streams hold
-/// whatever was shown last. BAE's parameters 3–7 show the channel Channel
-/// selects (keyed, as at the first key).
-fn levels_shown(spec: &mut PrimSpec) {
-    let value = |key: &str| spec.attrs.get(key).and_then(|a| a.value.as_ref());
-    let Some(Value::FloatList(numbers)) = data_shown(spec, "param:0002") else {
-        return;
-    };
-    let channel = value("param:0001")
-        .and_then(Value::as_f64)
-        .map_or(0, |v| (v as usize).clamp(1, 5) - 1);
-    let shown: Vec<f64> = numbers.iter().skip(5 * channel).take(5).copied().collect();
-    for (i, v) in shown.into_iter().enumerate() {
-        set(spec, &format!("param:{:04}", i + 3), Value::Float(v));
-    }
-}
-
-/// Hue/Saturation keeps Master's and every hue range's values in its Channel
-/// Range data (big-endian integers: Master's hue, saturation, lightness, then
-/// per range four range points and its three values); the Hue, Saturation and
-/// Lightness streams keep their defaults. BAE's parameters 4–6 show the slot
-/// Channel Control selects, as AE's controls do (keyed, as at the first key;
-/// the keys are what renders).
-fn hue_saturation_shown(spec: &mut PrimSpec) {
-    let value = |key: &str| spec.attrs.get(key).and_then(|a| a.value.as_ref());
-    let Some(Value::FloatList(numbers)) = data_shown(spec, "param:0003") else {
-        return;
-    };
-    let slot = value("param:0002")
-        .and_then(Value::as_f64)
-        .map_or(0, |v| (v as usize).clamp(1, 7) - 1);
-    let first = if slot == 0 { 0 } else { 3 + 7 * (slot - 1) + 4 };
-    let words: Vec<f64> = numbers.iter().skip(first).take(3).copied().collect();
-    for (i, v) in words.into_iter().enumerate() {
-        set(spec, &format!("param:{:04}", 4 + i), Value::Float(v));
-    }
-}
-
-/// The effect data the controls of Levels and Hue/Saturation show: its
-/// value, or keyed, its first key's.
-fn data_shown<'a>(spec: &'a PrimSpec, key: &str) -> Option<&'a Value> {
-    let a = spec.attrs.get(key)?;
-    a.value
-        .as_ref()
-        .or_else(|| a.keyframes.values().next().map(|k| &k.value))
-}
-
 /// An effect parameter's type (the SDK's `PF_ParamType`, from `pard`).
 const PARAM_LAYER: u8 = 0;
 const PARAM_COLOR: u8 = 5;
@@ -3504,11 +3457,7 @@ impl Effects<'_> {
             self.params(g, &mut spec, &path, &mut written, report);
         }
         self.fill_unset(match_name, &written, &mut spec);
-        match match_name {
-            "ADBE HUE SATURATION" => hue_saturation_shown(&mut spec),
-            "ADBE Easy Levels2" => levels_shown(&mut spec),
-            _ => {}
-        }
+        shown::show(match_name, &mut spec);
         let mut children = Vec::new();
         let own = |effect: &str, mn: &str| {
             group
@@ -3615,7 +3564,10 @@ impl Effects<'_> {
         let key = param_key(mn)?.1;
         let decode = |d: &[u8]| -> Option<Value> {
             match mn {
-                "ADBE Easy Levels2-0002" => {
+                "ADBE Easy Levels-0002" if !d.starts_with(&LEVELS_DATA) => {
+                    Some(Value::Bytes(d.to_vec()))
+                }
+                "ADBE Easy Levels2-0002" | "ADBE Easy Levels-0002" => {
                     levels(d).map(|b| Value::FloatList(b.into_iter().flatten().collect()))
                 }
                 "ADBE CurvesCustom-0001" => curve_points(d).map(Value::FloatList),
@@ -3675,8 +3627,12 @@ impl Effects<'_> {
             },
             // Every channel's settings, as the 25 numbers BAE's Levels keeps
             // (they animate like AE's); the controls are set from them in
-            // `levels_shown`.
-            "ADBE Easy Levels2-0002" => match levels(data) {
+            // `shown::show`.
+            // (Of the obsolete Levels only what starts as the new one's.)
+            "ADBE Easy Levels-0002" if !data.starts_with(&LEVELS_DATA) => {
+                set(spec, "param:0002", Value::Bytes(data.to_vec()));
+            }
+            "ADBE Easy Levels2-0002" | "ADBE Easy Levels-0002" => match levels(data) {
                 Some(blocks) => set(
                     spec,
                     "param:0002",
@@ -3972,6 +3928,9 @@ fn curve_points(data: &[u8]) -> Option<Vec<f64>> {
     }
     Some(out)
 }
+
+/// What Levels' data starts with.
+const LEVELS_DATA: [u8; 4] = [0, 0x0f, 0x10, 0xa7];
 
 /// Levels' data: a header, then per channel (RGB, red, green, blue, alpha)
 /// input black, input white, gamma, output black, output white (f32).

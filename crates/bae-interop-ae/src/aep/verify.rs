@@ -142,7 +142,7 @@ fn layer(t: &PrimTree) -> Layer {
         let own = mn != super::paint::EFFECT && mn != super::puppet::EFFECT;
         e.spec.attrs.iter().filter(move |(name, _)| {
             let id = bae_model::effect::param_id(name);
-            own && id.is_some_and(|id| !super::write::shown(mn, id))
+            own && id.is_some_and(|id| !super::shown::is_shown(mn, id))
         })
     });
     Layer {

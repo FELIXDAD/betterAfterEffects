@@ -13,6 +13,7 @@ use bae_render::graph::CompFrames;
 use bae_render::{
     Effect, EffectParams, EncodeContext, GpuImage, IRect, LayerContent, MaskMode, OutputAlpha,
     RenderComp, RenderEffect, RenderError, RenderLayer, RenderMask, RenderRequest, Renderer,
+    TrackMatte, TrackMatteMode,
 };
 
 fn gpu() -> Option<Arc<GpuContext>> {
@@ -662,12 +663,25 @@ fn a_plug_in_is_told_where_the_comp_is_on_its_layer() {
 }
 
 /// Starts on the frames that come next, as an AE plug-in in several processes;
-/// counts the frames it renders and the ones it started.
-struct Starts(EffectDef, Arc<std::sync::Mutex<(u32, Vec<Time>)>>);
+/// counts the frames it renders and the ones it started, and notes what those will be
+/// asked for.
+struct Starts(
+    EffectDef,
+    Arc<std::sync::Mutex<(u32, Vec<Time>)>>,
+    std::sync::Mutex<Vec<(Time, Option<IRect>)>>,
+);
 
 impl Effect for Starts {
     fn def(&self) -> &EffectDef {
         &self.0
+    }
+
+    fn beyond_seen(&self) -> f64 {
+        0.1
+    }
+
+    fn uses_scene(&self, _params: &EffectParams<'_>) -> bool {
+        true
     }
 
     fn starts_ahead(&self, params: &EffectParams<'_>) -> Vec<(Time, LayerDependency)> {
@@ -689,8 +703,16 @@ impl Effect for Starts {
     ) -> Result<GpuImage, RenderError> {
         let mut seen = self.1.lock().unwrap();
         seen.0 += 1;
+        // At half seconds only an effect after it reads it.
+        assert_eq!(params.aside, params.comp_time.as_seconds().fract() != 0.0);
+        let mut asked = self.2.lock().unwrap();
+        for (_, then) in asked.iter().filter(|(t, _)| *t == params.comp_time) {
+            assert!(then.is_some(), "nobody knows");
+            assert_eq!(*then, params.asked);
+        }
         for (time, before) in self.starts_ahead(params) {
-            assert!(params.history.iter().any(|(t, _)| *t == time));
+            let i = params.history.iter().position(|(t, _)| *t == time);
+            asked.push((time, params.history_asked[i.unwrap()]));
             if ctx.effect_layer(&before).is_some() {
                 seen.1.push(time);
             }
@@ -699,9 +721,44 @@ impl Effect for Starts {
     }
 }
 
-/// A layer that stands still, or changes its colour in every frame.
+/// Reads the layer before it half a second earlier, as an Echo does.
+struct Reads(EffectDef);
+
+impl Effect for Reads {
+    fn def(&self) -> &EffectDef {
+        &self.0
+    }
+
+    fn layer_dependencies(&self, params: &EffectParams<'_>) -> Vec<LayerDependency> {
+        let earlier = params.comp_time - Time::from_seconds(0.5);
+        let (layer, effect) = (p("/comps/main/layers/b"), &params.effect.path);
+        vec![LayerDependency::before_effect(
+            layer,
+            earlier,
+            effect.clone(),
+        )]
+    }
+
+    fn render(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        params: &EffectParams<'_>,
+        input: &GpuImage,
+        _output_roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        let earlier = &self.layer_dependencies(params)[0];
+        assert!(ctx.effect_layer(earlier).is_some());
+        Ok(input.clone())
+    }
+}
+
+/// A layer that stands still, or changes its colour and moves in every frame.
 struct Coming {
     changes: bool,
+    /// It is the matte of another one that moves.
+    matte: bool,
+    /// [`Reads`] follows.
+    read: bool,
     next: Vec<Time>,
 }
 
@@ -718,7 +775,37 @@ impl Coming {
             params: Vec::new(),
         };
         let mut comp = scene(RED, effect);
-        comp.layers[0].content = solid("b", [0.0, 0.0, blue, 1.0]).content;
+        // (Another colour: a picture that took long is kept for every renderer.)
+        let green = if self.read { 0.5 } else { 0.0 };
+        comp.layers[0].content = solid("b", [0.0, green, blue, 1.0]).content;
+        if self.changes {
+            let moves = glam::DVec2::new(3.0 * time.as_seconds(), 1.0);
+            comp.layers[0].transform = glam::DAffine2::from_translation(moves);
+        }
+        if self.read {
+            comp.layers[0].effects.push(RenderEffect {
+                path: p("/comps/main/layers/b/effects/reads"),
+                effect: "test.reads".into(),
+                enabled: true,
+                params: Vec::new(),
+            });
+        }
+        if self.matte {
+            comp.layers[0].visible = false;
+            let user = &mut comp.layers[1];
+            (user.visible, user.masks) = (true, Vec::new());
+            user.content = LayerContent::Solid {
+                color: RED,
+                width: 24,
+                height: 16,
+            };
+            let moves = glam::DVec2::new(3.0 * time.as_seconds(), 1.0);
+            user.transform = glam::DAffine2::from_translation(moves);
+            user.track_matte = Some(TrackMatte {
+                layer: 0,
+                mode: TrackMatteMode::Alpha,
+            });
+        }
         comp.time = time;
         comp
     }
@@ -736,19 +823,28 @@ impl CompFrames for Coming {
 
 /// What an effect starts for the frames that come next is not part of this
 /// frame's picture: on a layer that stands still the effect renders once, and
-/// starts nothing for the frames that show the same.
+/// starts nothing for the frames that show the same. Of a layer that moves they ask what
+/// they are asked for at their own time. A frame an effect after it reads is none of them.
 #[test]
 fn frames_started_ahead_are_not_part_of_the_picture() {
     let Some(gpu) = gpu() else { return };
     let second = |n: u32| Time::from_seconds(f64::from(n));
-    for (changes, rendered) in [(false, 1), (true, 3)] {
+    for (changes, matte, read, rendered) in [
+        (false, false, false, 1),
+        (true, false, false, 3),
+        (true, true, false, 3),
+        (true, false, true, 6),
+    ] {
         let mut r = renderer(Arc::clone(&gpu));
         let seen = Arc::default();
-        let starts = Starts(def("test.starts"), Arc::clone(&seen));
+        let starts = Starts(def("test.starts"), Arc::clone(&seen), Default::default());
         r.effects_mut().register(Arc::new(starts));
+        r.effects_mut().register(Arc::new(Reads(def("test.reads"))));
         for n in 1..=3 {
             let mut coming = Coming {
                 changes,
+                matte,
+                read,
                 next: vec![second(n + 1), second(n + 2)],
             };
             let comp = coming.at(second(n));

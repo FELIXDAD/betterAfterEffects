@@ -388,6 +388,7 @@ pub struct Renderer {
     frames: FrameCache<GpuImage>,
     /// The layered cache this renderer shares with the others on its GPU.
     layers: Option<LayerCache>,
+    stills: crate::layer_cache::Stills,
     /// Content key of each frame in `frames` as drawn ([`crate::layer_cache`]):
     /// an edit that changed nothing drawn finds the frame again.
     roots: rustc_hash::FxHashMap<FrameKey, u64>,
@@ -495,6 +496,8 @@ struct Resolver<'a> {
     placeholders: &'a mut Placeholders,
     providers: &'a SourceProviders,
     warnings: Vec<String>,
+    /// Where the pictures of layers are kept.
+    stills: Option<&'a mut crate::layer_cache::Stills>,
 }
 
 impl Resolver<'_> {
@@ -590,6 +593,10 @@ impl SourceResolver for Resolver<'_> {
     fn planes(&mut self, content: &CustomContent) -> Option<Arc<[crate::source::ContentPlane]>> {
         self.providers.get(&content.provider)?.planes(content)
     }
+
+    fn is_still(&mut self, layer: &PrimPath, content: u64, shown: crate::IRect) -> bool {
+        (self.stills.as_mut()).is_some_and(|stills| stills.is_still(layer, content, shown))
+    }
 }
 
 impl Renderer {
@@ -616,6 +623,7 @@ impl Renderer {
             mask_buffers: MaskBuffers::default(),
             frames: FrameCache::shared(config.frame_cache_bytes),
             layers: config.layer_cache.then(|| LayerCache::shared(&gpu)),
+            stills: Default::default(),
             roots: Default::default(),
             unfinished: false,
             last_frame: None,
@@ -939,6 +947,7 @@ impl Renderer {
             placeholders: &mut self.placeholders,
             providers: &self.providers,
             warnings: Vec::new(),
+            stills: None,
         };
         let graph = graph::build_with(comp, request, &mut resolver, &self.effects, frames)?;
         if graph.incomplete {
@@ -1018,6 +1027,7 @@ impl Renderer {
         frames: Option<&mut dyn graph::CompFrames>,
     ) -> Result<Built, RenderError> {
         let started = Instant::now();
+        self.stills.next_frame();
         // Failures of this frame's footage only.
         let _ = crate::footage::take_footage_failures();
         let mut resolver = Resolver {
@@ -1026,6 +1036,7 @@ impl Renderer {
             placeholders: &mut self.placeholders,
             providers: &self.providers,
             warnings: Vec::new(),
+            stills: self.layers.is_some().then_some(&mut self.stills),
         };
         let graph = graph::build_with(comp, request, &mut resolver, &self.effects, frames)?;
         let mut warnings = resolver.warnings;
@@ -1060,6 +1071,7 @@ impl Renderer {
             placeholders: &mut self.placeholders,
             providers: &self.providers,
             warnings: Vec::new(),
+            stills: None,
         };
         let Some(graph) = graph::build_layer_image(
             comp,
@@ -1262,6 +1274,7 @@ impl Renderer {
         let keys =
             (self.layers.is_some() || lookup.is_some()).then(|| self.content_keys(&graph, request));
         let root = keys.as_ref().and_then(|k| k[graph.output.index()]);
+        let images = (keys.as_ref()).map(|keys| crate::layer_cache::image_keys(&graph, keys));
         // The probed effect's node, when its histogram is not of this input.
         let probe = self.probe.as_ref().and_then(|(effect, taken)| {
             let node = graph.nodes.iter().position(|n| {
@@ -1372,7 +1385,7 @@ impl Renderer {
             self.layers
                 .as_ref()
                 .filter(|_| probe.is_none())
-                .zip(keys.as_deref())
+                .zip(images.as_deref())
                 .map(|(cache, keys)| crate::layer_cache::LayerLookup {
                     cache,
                     keys,
@@ -1406,7 +1419,7 @@ impl Renderer {
                 self.gpu_times = times;
             }
         }
-        if let (Some(before), Some(keys)) = (&mut self.drawn_before, &keys) {
+        if let (Some(before), Some(keys)) = (&mut self.drawn_before, &images) {
             before.clear();
             before.extend(keys.iter().flatten());
         }
@@ -1602,6 +1615,7 @@ impl Renderer {
                         placeholders: &mut self.placeholders,
                         providers: &self.providers,
                         warnings: Vec::new(),
+                        stills: None,
                     };
                     graph::build_sampled_image(
                         at,

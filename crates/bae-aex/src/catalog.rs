@@ -625,27 +625,16 @@ impl Scan {
 /// Light Burst 2.5, CC Plastic, CC Blobbylize, CC Glass and Keylight, whose
 /// plug-ins take 60 to 300 ms for a frame of 1080p.
 const PLUGIN_FIRST: &[&str] = &[
-    "CC Ball Action",
     "CC Bubbles",
     "CC Burn Film",
-    "CC Drizzle",
     "CC Environment",
     "CC Glue Gun",
-    "CC Hair",
     "CC PS Classic",
     "CC PS LE Classic",
-    "CC Particle Systems II",
     "CC Particle World",
-    "CC Pixel Polly",
-    "CC Rain",
     "CC Scatterize",
-    "CC Snow",
-    "CC Star Burst",
     "CS BlockLoad",
     "CS Color Neutralizer",
-    "CS Threads",
-    "CSRainfall",
-    "CSSnowfall",
 ];
 
 /// Whether `effect` is one of the glows BAE draws itself, much faster: Plugin

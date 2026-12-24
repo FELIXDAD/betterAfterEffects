@@ -1,10 +1,14 @@
 //! GPU particle simulation and layer-driven surface effects.
+mod balls;
 mod catalog;
 mod emission;
 mod engine;
+mod hair;
+mod pieces;
 pub(crate) mod projection;
 pub(crate) use engine::{Engine, prewarm};
 mod scatter;
+mod solid;
 mod surface;
 mod water;
 
@@ -12,7 +16,8 @@ use crate::effects::layer_input;
 use crate::{Builtin, EffectTarget, TargetEffect, common, gpu::UniformWriter, params::Params};
 use bae_model::{EffectDef, Value};
 use bae_render::{
-    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::LayerDependency,
+    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, Store,
+    effect::LayerDependency,
 };
 
 #[repr(u32)]
@@ -138,9 +143,14 @@ impl Simulation {
 }
 
 impl Effect for Simulation {
-    /// It reads the time itself.
-    fn varies_with_time(&self, _params: &bae_render::EffectParams<'_>) -> bool {
-        true
+    /// Most read the time themselves. The others are kept while nothing else changes.
+    fn varies_with_time(&self, params: &bae_render::EffectParams<'_>) -> bool {
+        match self.kind {
+            Kind::Ball | Kind::Hair | Kind::Cards | Kind::Scatter | Kind::Caustics => false,
+            // Its balls only come nearer with Speed.
+            Kind::Stars => Params::new(&self.def, params).f(2) != 0.,
+            _ => true,
+        }
     }
 
     fn def(&self) -> &EffectDef {
@@ -255,11 +265,17 @@ impl Scene<'_> {
         u.u32(0, kind as u32)
             .u32(4, u32::from(!self.p.p.float))
             .u32(8, seed)
-            .f32s(16, &self.size);
+            .f32s(16, &self.size)
+            .f32(
+                24,
+                self.p.p.frame_rate.as_f64().recip().clamp(0.001, 1.) as f32,
+            );
         if matches!(kind, Kind::Rain | Kind::Snow) {
             // The old weather effects can place the source in the particle field.
             let depth = self.p.p.value(144).and_then(Value::as_f64).unwrap_or(1.);
             u.f32(32 + 144 * 16, depth as f32);
+            let old = self.p.p.value(143).is_some();
+            u.f32(32 + 143 * 16, f32::from(u8::from(old)));
         }
         for (index, c) in self
             .p
@@ -368,20 +384,15 @@ impl Scene<'_> {
         let layer = f64::from(self.size[0]);
         // About the average sprite, as the shaders size it.
         let [w, h] = match kind {
-            Kind::Hair => [0.25 * f(1) * (1. + f(3).abs()), 2. * f(2)],
             Kind::Bubbles => [0.018 * f(5) * layer; 2],
-            Kind::Ball => [(f(6) + 1.).max(1.) * f(7) * 0.01; 2],
             Kind::Systems => {
-                let size = 0.018 * (f(19) + f(20)) * layer;
+                let size = 0.04 * (f(19) + f(20)) * layer;
                 // Lines are thin.
-                [
-                    size,
-                    if self.p.popup(18) == 1 {
-                        0.016 * size
-                    } else {
-                        size
-                    },
-                ]
+                if self.p.popup(18) == 1 {
+                    [0.02 * f(10).abs() * layer, 3.]
+                } else {
+                    [size; 2]
+                }
             }
             Kind::Mercury => [0.09 * (f(14) + f(15)) * layer; 2],
             Kind::Foam => [0.044 * f(16) * layer * f(46) / f(48).max(0.1); 2],
@@ -390,13 +401,7 @@ impl Scene<'_> {
         };
         let [across, down] = roi.size().map(f64::from);
         let pixels = w.max(0.).min(across) * h.max(0.).min(down);
-        // The two read the layer's pixels for every sprite.
-        let sprites = if matches!(kind, Kind::Hair | Kind::Ball) {
-            262_144.
-        } else {
-            1_048_576.
-        };
-        (1. / (1. / sprites + pixels / PIXELS)).ceil() as u32
+        (1. / (1. / 1_048_576. + pixels / PIXELS)).ceil() as u32
     }
 
     fn count(&self, k: Kind) -> u32 {
@@ -414,8 +419,7 @@ impl Scene<'_> {
             | Kind::Scatter => 0.,
 
             Kind::Mercury | Kind::Wave | Kind::Foam | Kind::Caustics => 0.,
-            Kind::Ball => tiles(f(6) + 1.),
-            Kind::Hair => 4. * (f(5) * self.size[0] as f64 * self.size[1] as f64 / 10000.).ceil(),
+            Kind::Ball | Kind::Stars | Kind::Polly | Kind::Hair => 0.,
             // The grid and the exploded layer; the cannon's births are intervals.
             Kind::Playground => {
                 let grid = f(134).round() * f(135).round();
@@ -428,8 +432,6 @@ impl Scene<'_> {
             }
             Kind::Rain | Kind::Snow => f(1),
             Kind::Bubbles => f(1),
-            Kind::Stars => tiles(f(4)),
-            Kind::Polly => tiles(f(7)) * if f(8) <= 2. { 2. } else { 1. },
             Kind::Shatter => {
                 let spacing = self.size[0] as f64 / f(10).max(1.);
                 let columns = f(10).ceil() + if f(6) == 3. { 1. } else { 0. };
@@ -527,6 +529,26 @@ impl Simulation {
                     .and_then(|s| target.effect_mask(s))
                     .cloned(),
             );
+        }
+        if let Kind::Ball | Kind::Stars | Kind::Polly | Kind::Hair = self.kind {
+            let rt = crate::gpu::runtime(target.gpu());
+            let solids = &engine::Engine::get(&rt)?.solids;
+            let stars = self.kind == Kind::Stars;
+            let drawn = match self.kind {
+                Kind::Polly => pieces::render(target, &scene, &input, out, solids)?,
+                Kind::Hair => {
+                    let map = maps.first().and_then(Option::as_ref);
+                    hair::render(target, &scene, &input, map, out, solids)?
+                }
+                _ => balls::render(target, &scene, &input, out, solids, stars)?,
+            };
+            return match params.store() {
+                _ if stars && p.f(6) > 0. => {
+                    surface::composite(self.kind, target, &scene, &input, &drawn)
+                }
+                Store::All => Ok(drawn),
+                how => common::stored(target, &drawn, how),
+            };
         }
         engine::render(self.kind, target, &scene, &input, out, &maps)
     }

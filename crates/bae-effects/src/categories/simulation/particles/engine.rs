@@ -7,10 +7,11 @@ const SPRITE_BYTES: u64 = 64;
 const LABEL: &str = "bae.effects.particles";
 
 pub(crate) struct Engine {
-    advance: [wgpu::ComputePipeline; 8],
-    draw: [wgpu::RenderPipeline; 5],
+    advance: [wgpu::ComputePipeline; 6],
+    draw: [wgpu::RenderPipeline; 4],
     scratch: wgpu::Buffer,
     unused_intervals: wgpu::Buffer,
+    pub(super) solids: super::solid::Solids,
 }
 
 fn buffer_entry(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
@@ -79,7 +80,7 @@ fn layout(
 }
 
 impl Engine {
-    fn get(rt: &gpu::Runtime) -> Result<&Self, RenderError> {
+    pub(super) fn get(rt: &gpu::Runtime) -> Result<&Self, RenderError> {
         // Interactive frames may arrive before the registered warm-up has run.
         let result = if bae_render::is_interactive_thread() {
             rt.particles
@@ -106,7 +107,10 @@ impl Engine {
             bae_gpu::wgsl!("playground.wgsl"),
             bae_gpu::wgsl!("surfaces.wgsl"),
             bae_gpu::wgsl!("classic.wgsl"),
+            bae_gpu::wgsl!("systems.wgsl"),
+            bae_gpu::wgsl!("weather.wgsl"),
             bae_gpu::wgsl!("draw.wgsl"),
+            bae_gpu::wgsl!("shapes.wgsl"),
         ]
         .concat();
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -151,8 +155,6 @@ impl Engine {
             "advance_weather",
             "advance_drizzle",
             "advance_tiles",
-            "advance_ball",
-            "advance_hair",
             "advance_mercury",
             "advance_playground",
         ]
@@ -182,10 +184,6 @@ impl Engine {
             dst_factor: wgpu::BlendFactor::OneMinusSrc,
             ..add
         };
-        let lighten = wgpu::BlendComponent {
-            operation: wgpu::BlendOperation::Max,
-            ..add
-        };
         let draw = [
             over,
             wgpu::BlendState {
@@ -199,10 +197,6 @@ impl Engine {
             wgpu::BlendState {
                 color: add,
                 alpha: add,
-            },
-            wgpu::BlendState {
-                color: lighten,
-                alpha: over.alpha,
             },
         ]
         .map(|blend| {
@@ -253,6 +247,7 @@ impl Engine {
                 usage: wgpu::BufferUsages::STORAGE,
                 mapped_at_creation: false,
             }),
+            solids: Default::default(),
             scratch: storage(
                 device,
                 (device.limits().max_storage_buffer_binding_size / SPRITE_BYTES)
@@ -284,7 +279,8 @@ fn dispatch(
 }
 
 pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
-    Engine::get(rt)?;
+    Engine::get(rt)?.solids.prewarm(&rt.device)?;
+    super::balls::cells(rt)?;
     surface::composite_kernel(rt, format)?;
     super::scatter::prewarm(rt, format)?;
     super::water::prewarm(rt, format)?;
@@ -314,14 +310,12 @@ pub(super) fn render(
         Kind::World | Kind::Systems | Kind::Classic | Kind::ClassicLe => 0,
         Kind::Rain | Kind::Snow | Kind::Bubbles => 1,
         Kind::Drizzle | Kind::Foam => 2,
-        Kind::Ball => 4,
-        Kind::Hair => 5,
-        Kind::Mercury => 6,
-        Kind::Playground => 7,
+        Kind::Mercury => 4,
+        Kind::Playground => 5,
         _ => 3,
     };
     let mut batches = super::emission::batches(kind, scene);
-    if kind == Kind::Foam && p.popup(50) == 2 {
+    if kind == Kind::Systems || (kind == Kind::Foam && p.popup(50) == 2) {
         batches.reverse();
     }
     let blend = match kind {
@@ -339,12 +333,10 @@ pub(super) fn render(
                 p.popup(28)
             }
         }
-        Kind::Mercury => 4,
-        Kind::Rain if p.popup(15) == 2 => 5,
-        Kind::Snow if p.popup(25) == 2 => 5,
+        Kind::Mercury | Kind::Drizzle => 4,
         _ => 1,
     }
-    .clamp(1, 5) as usize
+    .clamp(1, 4) as usize
         - 1;
     let engine = Engine::get(&rt)?;
     let advance = engine.advance[advance].clone();
@@ -372,13 +364,6 @@ pub(super) fn render(
     let scratch = &engine.scratch;
     let room = (scratch.size() / SPRITE_BYTES) as u32;
     let at_once = scene.sprites_at_once(kind, roi);
-    // Sprites that only depend on their number: a page of them can start
-    // anywhere. Births at a rate are the same to the bit in whole pages only.
-    let max = if matches!(kind, Kind::Hair | Kind::Ball) {
-        room.min(at_once)
-    } else {
-        room
-    };
     let mut compute_entries = vec![
         config.clone(),
         buffer_entry(1, &engine.unused_intervals),
@@ -402,14 +387,17 @@ pub(super) fn render(
         &entries,
     );
     // These emitters consume one inline birth interval per draw, including animated rates.
-    let group_size = if matches!(kind, Kind::Mercury | Kind::Playground | Kind::Foam) {
+    let group_size = if matches!(
+        kind,
+        Kind::Mercury | Kind::Playground | Kind::Foam | Kind::Systems
+    ) {
         1
     } else {
         usize::MAX
     };
     let pages = batches
         .chunks(group_size)
-        .flat_map(|group| emission::pages(group, max));
+        .flat_map(|group| emission::pages(group, room));
     let pace = bae_gpu::Pace::default();
     let mut recorded = 0;
     for (page_index, page) in pages.enumerate() {

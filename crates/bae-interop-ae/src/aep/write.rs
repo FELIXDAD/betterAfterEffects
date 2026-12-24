@@ -26,16 +26,11 @@ mod text;
 use definitions::Definitions;
 
 pub use check::{NotWritable, Unwritable, unwritable};
-pub(super) use effects::new_state;
 pub use effects::{EffectDefs, missing_ae_params};
+pub(super) use effects::{new_state, with_aes_kind};
 pub use leave_out::without_unwritable;
 pub(super) use text::fingerprint;
 type Result<T> = std::result::Result<T, Error>;
-
-/// Whether parameter `id` of effect `mn` shows what the effect's data has.
-pub(super) fn shown(mn: &str, id: u32) -> bool {
-    effects::shown(mn, id)
-}
 
 /// Whether effect `mn` comes with After Effects.
 pub(super) fn is_aes_own(mn: &str) -> bool {

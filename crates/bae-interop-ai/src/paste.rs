@@ -17,6 +17,7 @@ use crate::doc::{AiDocument, AiGroup, AiImage, AiItem, AiLayer, AiTile, Artboard
 use crate::error::Error;
 use crate::import::{ImportOptions, Place, Planner, grown, sanitize_name};
 use crate::native::Board;
+use crate::unlike::{Difference, Unlike, blended};
 
 /// Where the layers of an [`Artwork`] are, for what is in them that points to another part of
 /// them (a text to its path).
@@ -38,6 +39,8 @@ pub struct Artwork {
     pub comps: Vec<(String, NestedComp)>,
     /// What could not be read as it is.
     pub warnings: Vec<String>,
+    /// What of that the user is told.
+    pub unlike: Vec<Unlike>,
 }
 
 /// A group that is a comp: it has more than shapes in it.
@@ -99,11 +102,30 @@ pub fn read_clipboard(
     if let Some(text) = text {
         restore_text(&mut doc, text);
     }
+    let native = native.and_then(crate::native::read);
+    if let Some(native) = &native {
+        doc.unlike = told(&doc.unlike, &native.unlike());
+    }
     let boards = native
-        .and_then(crate::native::read)
         .and_then(|n| crate::native::arrange(&n, &mut doc))
         .unwrap_or_default();
     Ok(Copied { doc, boards })
+}
+
+/// What of the objects is not here as it is in Illustrator, after reading the PDF: `lost` says
+/// what the PDF's reader could not do, `seen` which objects have what.
+fn told(lost: &[Unlike], seen: &[Unlike]) -> Vec<Unlike> {
+    use Difference::{Knockout, TextAxes, TextFeatures};
+    let never = |u: &&Unlike| matches!(u.what, Knockout | TextAxes | TextFeatures);
+    let mut out: Vec<Unlike> = seen.iter().filter(never).cloned().collect();
+    for lost in lost {
+        let before = out.len();
+        out.extend(seen.iter().filter(|u| u.what == lost.what).cloned());
+        if out.len() == before {
+            out.push(lost.clone());
+        }
+    }
+    out
 }
 
 /// How artwork goes into a comp.
@@ -438,6 +460,7 @@ fn layers_within(
             .filter(|b| fits(b))
             .collect(),
     };
+    let mut layers = Vec::new();
     for layer in board.layers.iter().filter(|l| l.visible) {
         let mut layer = layer.clone();
         let items = layer.items.into_iter();
@@ -448,8 +471,11 @@ fn layers_within(
         };
         layer.items = items.flat_map(taken).collect();
         plan.ai_layer(&folder, &layer, [0.0; 2])?;
+        layers.push(layer);
     }
     let warnings = [&doc.warnings[..], &plan.report.warnings].concat();
+    let blended = blended(&layers, plan.own_layers);
+    let unlike = [&doc.unlike[..], &plan.unlike, &blended].concat();
     let images = plan.images.into_iter();
     let nested = plan.nested.into_iter().map(|(layer, group)| {
         let by = -group.area.origin().to_vec2();
@@ -482,6 +508,7 @@ fn layers_within(
         images: images.map(|(l, i)| (l.name().to_owned(), i)).collect(),
         layers: grown(plan.writes).0.into_iter().map(|(_, t)| t).collect(),
         warnings,
+        unlike,
     })
 }
 
