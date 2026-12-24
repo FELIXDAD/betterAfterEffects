@@ -624,6 +624,17 @@ fn type_layer_digit(
     };
 }
 
+/// Sets a switch of `comp`: in the comps nested in it as well, where the preference Switches
+/// Affect Nested Comps says so.
+pub(crate) fn set_comp_switch(cx: &mut PanelContext<'_>, comp: &PrimPath, switch: &str, on: bool) {
+    let nested =
+        crate::prefs::current(cx.resources).bool("composition.switches_affect_nested_comps");
+    cx.invoke_with(
+        "comp.set_switch",
+        json!({"comp": comp, "switch": switch, "on": on, "nested": nested}),
+    );
+}
+
 pub(crate) fn set_layer_switch(
     cx: &mut PanelContext<'_>,
     layers: impl serde::Serialize,

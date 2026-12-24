@@ -931,7 +931,7 @@
   - Nested comp background colour is never rendered (always transparent).
   - The precomp layer's own blend mode: in the full-collapse case the nested layers keep their own modes and P's mode is ignored (AE 26.2.1).
   - Without the switch: the nested comp is rendered to an image of the nested comp's size (cropped at its frame), using the nested comp's own camera (or default camera) for its 3D layers, and treated as a 2D or 3D footage layer.
-  - Quality switch and motion blur of P propagate to the nested layers as per "Switches Affect Nested Comps" (AE-CMP-057).
+  - The quality switch of P propagates to the nested layers as per "Switches Affect Nested Comps" (AE-CMP-057); the nested comp's own Enable Motion Blur, Enable Frame Blending and shutter count.
   - Collapse Transformations is also the Continuously Rasterize switch position for vector layers (AE-CMP-052) — same switch column, different icon/meaning.
 - **Priority:** P0
 - **Owner:** bae-render (+ bae-anim)
@@ -958,9 +958,9 @@
   - Bounds: collapsed/continuously rasterized content is not cropped to the nested comp frame or vector artboard; layer bounds become the transformed content bounds, clipped only by the outer comp's render region (AE-CMP-063 Layer bounds).
   - 3D (AE 26.2.1): the nested 3D layers join the outer 3D scene (outer camera, lights, shadows, intersections) whether the precomp layer's 3D switch is on or not. With it off they are placed by its 2D transform on the z = 0 plane (z scale 1). A 3D precomp layer with an effect, mask or track matte is seen through the outer camera too, on its own.
   - The nested 2D layers stay 2D, also when the precomp layer is 3D: no camera, no lights, and only the precomp layer's position x and y, Z Rotation, scale and anchor point place them, exactly like 2D children of a 3D parent (AE-ANI-016).
-  - Motion blur (AE 26.2.1): each nested layer's own switch decides, and the precomp layer's motion counts; the precomp layer's own switch does not.
+  - Motion blur and frame blending (AE 26.2.1): Enable Motion Blur, Enable Frame Blending and the shutter are the outer comp's, not the nested one's; each nested layer's own switch decides, and the precomp layer's motion counts; the precomp layer's own switches do not.
   - The 3D switch of a continuously rasterized vector layer works as for any layer.
-  - Quality and frame blending switches on a collapsed layer: propagate into the nested layers (AE-CMP-057 Switches Affect Nested Comps).
+  - The quality switch on a collapsed layer: propagates into the nested layers (AE-CMP-057 Switches Affect Nested Comps).
   - Track matte with a collapsed precomp (either side): it is rendered on its own (AE 26.2.1), as with an effect or a mask.
 - **Priority:** P1
 - **Owner:** bae-render
@@ -1022,10 +1022,9 @@
   - When on, for every layer N rendered inside a nested comp reached through precomp layer P (recursively):
     - Quality: `N.quality = min(N.quality, P.quality)` in order Wireframe < Draft < Best (UNVERIFIED: P = Draft forces nested layers to Draft; P = Best leaves them as set).
     - Effects switch: P's fx switch off disables effects on nested layers (the preference text lists "effects" among the propagated switches; exact rule UNVERIFIED: assumed `N.effects_on = N.effects_on && P.effects_on`).
-    - Motion Blur: nested comps obey the containing comp's Enable Motion Blur comp switch (Adobe help, Motion blur: "nested compositions obey the setting for the compositions in which they're contained"); nested layers blur only if their own MB switch is on and P's MB switch is on (UNVERIFIED for the layer-switch AND); shutter settings come from the outer (rendering) comp (UNVERIFIED).
-    - Frame Blending: frame blending cannot be applied to a precomp layer itself (Adobe help, Frame blending), so propagation concerns the comp-level Enable Frame Blending switch: nested footage layers frame-blend only if the containing (rendering) comp's switch is on (UNVERIFIED by analogy with motion blur).
+    - Enable Motion Blur, Enable Frame Blending (AE 26.2.1): the picture of a nested comp goes by its own switches and shutter, whatever the comps around it, the precomp layer and this preference say. When somebody sets one of the two in a comp while the preference is on, AE writes the value to every comp nested in it, at any depth, those of hidden, locked, guide and collapsed layers too, as part of the same undo step; a comp that has the value already is passed through. Setting a switch to the value it has writes nothing. The nested comps can be set otherwise afterwards. Hide Shy Layers is not written; no switch of the precomp layer is.
   - When off, nested layers use only their own switches and the nested comp's own comp switches.
-  - Draft 3D and comp-level switches: UNVERIFIED propagation.
+  - Draft 3D: UNVERIFIED propagation.
 - **Priority:** P1
 - **Owner:** bae-render (+ bae-model)
 - **Notes:** Preferences dialog: ui-preview-render-io.md, Preferences. Golden test: nested comp with a fast-moving MB-enabled layer, toggle the precomp layer's MB switch with the preference on/off.
@@ -1122,6 +1121,7 @@
 ### AE-CMP-064 · Motion blur rendering (运动模糊)
 
 - **What it does:** For layers with the Motion Blur switch on (and the comp's Enable Motion Blur switch on for previews, or Render Settings motion blur on for output), the layer is rendered at several sub-frame times within the shutter interval and the results are averaged.
+- **Render Settings (AE 26.2.1):** Motion Blur and Frame Blending are each On for Checked Layers (Best, DV and Multi-Machine Settings: as if the comp switch were on in every comp), Off for All Layers (Draft Settings) or Current Settings (the comps' switches). A render with Best Settings blurs although Enable Motion Blur is off.
 - **Exact semantics:**
   ```
   if comp.mb_enabled and layer.mb_switch (with nested-switch rules AE-CMP-057):
