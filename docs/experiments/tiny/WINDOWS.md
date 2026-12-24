@@ -270,6 +270,10 @@ A05 用基线和候选交替启动三对。每次使用新设置目录。采样�
 
 libdeflate 11 与同机的 Zopfli 五次相差 8,772 B，编码节省约 69 秒。现有打包库直接提供 Zopfli 选项，换用 libdeflate 需引入原生构建依赖及独立的 ZIP 写入接口。此处不做这个改动。
 
+### 发布候选的其余文件
+
+A08 加 A06 的两个程序已经使用 Zopfli。把其余十个普通文件也分别用五次迭代的 Zopfli 试压，每条解开后和输入比较。着色器归档的压缩载荷从 1,166,555 B 到 1,161,096 B，所有说明与许可证合计只多省 571 B。固定 ZIP 其他字节时，估算从 26,068,665 B 到 26,062,635 B，省 6,030 B（0.023%）。不改打包流程。
+
 ### 其他 ZIP 压缩方式
 
 用 Python 3.14 重新写一份完整 ZIP。两个程序用表中的方法，其他文件按原压缩方法重写。还原时间为读取全部条目到内存的三次中位数，包含读取 ZIP、解码与 CRC 校验，未计写盘。全部 698 项的文件名、顺序、权限、日期和内容与原包一致。
@@ -303,6 +307,7 @@ python tools/tiny/shader_groups.py base.zip
 python tools/tiny/shader_delta.py base.zip
 python tools/tiny/shader_dictionary.py base.zip
 python tools/tiny/zip_bench.py base.zip --encoder libdeflate-9 libdeflate-11 libdeflate-12 zopfli-1 zopfli-5
+python tools/tiny/zip_tail.py candidate.zip
 python tools/tiny/zip_methods.py base.zip zip-methods
 ./tools/tiny/read_zip.ps1 -Baseline base.zip -Candidates zip-methods
 python tools/tiny/check_fxc.py base.zip candidate.zip
