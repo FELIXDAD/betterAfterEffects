@@ -264,7 +264,10 @@ mod platform {
                 return None;
             }
             let read = added.into_iter().map(|c| read(c).unwrap_or_default());
-            Some(read.map(|v| (v.iter().sum(), v.into_iter().max())).collect())
+            Some(
+                read.map(|v| (v.iter().sum(), v.into_iter().max()))
+                    .collect(),
+            )
         };
         let found = found();
         // SAFETY: the query is open, and nothing of it is used after.
