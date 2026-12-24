@@ -9,8 +9,9 @@ struct Overlay {
 @group(0) @binding(0) var<uniform> settings: Overlay;
 @group(0) @binding(1) var source: texture_2d<f32>;
 @group(0) @binding(2) var dest: texture_storage_2d<WORKING_FORMAT, write>;
-var<workgroup> nearby: array<u32, 1024>;
-var<workgroup> used: atomic<u32>;
+// A bit for each point whose mark may touch the tile: they are drawn in the
+// points' order, whichever lane finds them first.
+var<workgroup> nearby: array<atomic<u32>, 32>;
 
 // The mark of `bae_model::effect::camera_tracks` (BAR, EDGE).
 const BAR = vec3f(6.4, 12.2, 2.0);
@@ -31,30 +32,32 @@ fn main(
     @builtin(workgroup_id) tile: vec3u,
     @builtin(local_invocation_index) lane: u32,
 ) {
-    if lane == 0u { atomicStore(&used, 0u); }
+    if lane < 32u { atomicStore(&nearby[lane], 0u); }
     workgroupBarrier();
     let tile_center = vec2f(settings.origin) + vec2f(tile.xy * 8u) + 4.0;
     for (var k = lane; k < settings.count; k += 64u) {
         let p = settings.points[k];
         let reach = 5.0 + 0.7072 * (EDGE.y + EDGE.z) * p.w;
         if all(abs(p.xy - tile_center) <= vec2f(reach)) {
-            nearby[atomicAdd(&used, 1u)] = k;
+            atomicOr(&nearby[k / 32u], 1u << (k % 32u));
         }
     }
     workgroupBarrier();
     if any(gid.xy >= textureDimensions(dest)) { return; }
     let xy = vec2f(settings.origin) + vec2f(gid.xy) + 0.5;
     var color = fx_sample(source, settings.image, xy, false);
-    for (var k = 0u; k < atomicLoad(&used); k++) {
-        let p = settings.points[nearby[k]];
-        let d = abs(xy - p.xy);
-        let along = 0.70710678 * (d.x + d.y);
-        let across = 0.70710678 * abs(d.x - d.y);
-        let edge = EDGE_OPACITY * covered(EDGE, p.w, along, across);
-        if edge > 0.0 {
-            let tint = unpack4x8unorm(bitcast<u32>(p.z)).zyx;
-            color = mix(color, vec4f(tint * EDGE_SHADE, 1.0), edge);
-            color = mix(color, vec4f(tint, 1.0), covered(BAR, p.w, along, across));
+    for (var word = 0u; word < (settings.count + 31u) / 32u; word++) {
+        for (var left = atomicLoad(&nearby[word]); left != 0u; left &= left - 1u) {
+            let p = settings.points[32u * word + firstTrailingBit(left)];
+            let d = abs(xy - p.xy);
+            let along = 0.70710678 * (d.x + d.y);
+            let across = 0.70710678 * abs(d.x - d.y);
+            let edge = EDGE_OPACITY * covered(EDGE, p.w, along, across);
+            if edge > 0.0 {
+                let tint = unpack4x8unorm(bitcast<u32>(p.z)).zyx;
+                color = mix(color, vec4f(tint * EDGE_SHADE, 1.0), edge);
+                color = mix(color, vec4f(tint, 1.0), covered(BAR, p.w, along, across));
+            }
         }
     }
     textureStore(dest, vec2i(gid.xy), fx_stored(color, settings.store));
