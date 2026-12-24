@@ -1800,7 +1800,7 @@ fn light_options_use_ae_names_and_animate() {
         var src = l.lightSource.name;
         l.lightSource = null;
         [start,point,l.lightType === LightType.ENVIRONMENT,src,l.lightSource === null,
-         l.pointOfInterest.value.slice(0,2), l.property("Light Options").property("Intensity").valueAtTime(1,true),
+         l.position.value.slice(0,2), l.property("Light Options").property("Intensity").valueAtTime(1,true),
          l.color.value,opts("Cone Angle").value,opts("ADBE Light Cone Feather 2").value,
          l.falloff.value,l.radius.value,l.falloffDistance.value,l.castsShadows.value,
          l.shadowDarkness.value,l.shadowDiffusion.value,l.backgroundVisible.value,
