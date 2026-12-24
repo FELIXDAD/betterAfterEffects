@@ -61,6 +61,7 @@ mod media_browser;
 mod media_library;
 pub mod menus;
 pub mod origin;
+mod pace_log;
 mod paint_panels;
 mod panel_columns;
 mod panels;
