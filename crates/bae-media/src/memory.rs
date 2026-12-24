@@ -383,6 +383,8 @@ pub fn watch() {
                 if let Some(memory) = gpu_memory() {
                     watcher.look(memory, Instant::now());
                 }
+                #[cfg(target_vendor = "apple")]
+                crate::apple::spare::tidy();
             }
         });
     if spawned.is_err() {
