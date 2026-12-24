@@ -25,6 +25,7 @@
 - CC Time Blend、CC Time Blend FX 不再叠前面的帧，和 AE 26.2 一样：默认设置只让图层变淡，“Clear To”选“Current Frame”时等于没加效果，预览和导出都一样。以前 BAE 会叠出拖影，用它们做拖影的工程画面会变。装了 AE 的电脑也由 BAE 自己画了（#1979）。
 - CC Mr. Mercury 由 BAE 自己画，样子和 AE 一样，快很多：4K 每帧约 12 毫秒，AE 的插件要一秒多。用过它的工程，每一滴的位置会和以前不同（#1994）。
 - CC Vector Blur 由 BAE 自己画，不装 AE 也和 AE 一样了（平均差 2 级以内）：4K 每帧约 6 毫秒，AE 的插件要 0.8 秒（#1994）。
+- CC Ball Action 由 BAE 自己画，不装 AE 也和 AE 一样了（平均差一般 1 级以内），用过它的工程画面会变：4K 每帧约 7 毫秒，AE 的插件要 0.1 秒多（#2014）。
 - 用过下面这些效果的工程画面会变，变得和 AE 一样（#1937）：
   - CC Light Burst 2.5：光线的长度、亮度、“Halo Alpha”“Set Color”都按 AE 的来，画面会长到图层外面（最多一成）。以前亮得多、长一倍（和 AE 平均差 78 级，现在 0.2）。
   - CC Plastic：“Cut Min”“Cut Max”之外的部分变透明；以前这两个参数不裁掉任何东西。
