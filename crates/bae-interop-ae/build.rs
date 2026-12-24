@@ -28,8 +28,9 @@ fn main() {
             }
             text.extend(std::fs::read(source).expect("read script"));
         }
+        // Stored, not compressed: the whole program is packed afterwards, and packs this better.
         let mut deflate =
-            flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());
+            flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::none());
         deflate.write_all(&text).expect("deflate");
         std::fs::write(out.join(name), deflate.finish().expect("deflate")).expect("write");
     }

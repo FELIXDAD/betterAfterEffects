@@ -119,7 +119,8 @@ fn main() {
         keys::MAC_KEYS,
         &encode::source_effects(),
     );
-    let mut deflate = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());
+    // Stored, not compressed: the whole program is packed afterwards, and packs this better.
+    let mut deflate = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::none());
     deflate.write_all(text.as_bytes()).expect("deflate");
     let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR")).join("catalog.bin");
     std::fs::write(out, deflate.finish().expect("deflate")).expect("write catalog.bin");

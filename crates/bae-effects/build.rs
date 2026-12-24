@@ -157,7 +157,8 @@ fn pack() -> Vec<u8> {
         println!("cargo:rerun-if-changed={path}");
         add(table, &fs::read(path).unwrap());
     }
-    let mut deflate = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());
+    // Stored, not compressed: the whole program is packed afterwards, and packs this better.
+    let mut deflate = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::none());
     deflate.write_all(&all).unwrap();
     deflate.finish().unwrap()
 }
