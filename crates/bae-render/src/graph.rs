@@ -783,9 +783,8 @@ pub struct EffectFrame {
     pub comp_background: [f32; 4],
     /// [`EffectParams::asked`].
     pub asked: Option<IRect>,
-    /// What of the comp is drawn and how much around it, where that follows the layer's
-    /// transform ([`asked_for`]).
-    pub asked_around: Option<(IRect, f64)>,
+    /// What that is at another time, where it is not the same.
+    pub asked_then: Option<AskedThen>,
     /// Comp-time seconds per layer-time second.
     pub layer_time_scale: f64,
     /// Resolution scale.
@@ -1893,6 +1892,25 @@ const MOST_INK: f64 = 4.0;
 fn larger_than(rect: &IRect, comp: &IRect, times: f64) -> bool {
     let area = |r: &IRect| f64::from(r.width()) * f64::from(r.height());
     area(rect) > times * area(comp)
+}
+
+/// What a plug-in will be asked for at another time ([`EffectParams::history_asked`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AskedThen {
+    /// What of the comp is drawn then.
+    canvas: IRect,
+    /// How much of the comp around it is asked for, in the layer's pixels
+    /// ([`asked_for`]); `None`: the layer's pixels are the comp's.
+    beyond: Option<f64>,
+}
+
+impl AskedThen {
+    fn of(&self, comp: &RenderComp, layer: &RenderLayer, scale: f64) -> Option<IRect> {
+        match self.beyond {
+            Some(beyond) => asked_for(comp, &layer.transform, self.canvas, scale, beyond),
+            None => Some(self.canvas),
+        }
+    }
 }
 
 /// What AE asks for around a comp is at least this wide (64 × 40: 6 and 5 pixels).
@@ -3761,14 +3779,26 @@ impl Builder<'_, '_> {
         let beyond = (effects.iter().map(|(e, _)| e.beyond_seen())).fold(0.0, f64::max);
         let on_the_comp = surface || vector || compact;
         let asks = beyond > 0.0 && pass == LayerPass::Composite;
-        let asked_around =
-            (asks && !on_the_comp && layer.matrix_3d.is_none()).then_some((canvas, beyond));
-        let asked = match asked_around {
-            Some((canvas, beyond)) => asked_for(comp, &layer.transform, canvas, scale, beyond),
-            None if !asks => None,
-            None if on_the_comp => Some(canvas),
-            None => Some(asked_for_in_3d(&content_rect, scale)),
+        let asked_then = (asks && (on_the_comp || layer.matrix_3d.is_none())).then(|| {
+            let beyond = (!on_the_comp).then_some(beyond);
+            AskedThen { canvas, beyond }
+        });
+        let asked = match asked_then {
+            Some(asked) => asked.of(comp, layer, scale),
+            None => asks.then(|| asked_for_in_3d(&content_rect, scale)),
         };
+        // A matte is drawn where the layer it cuts is, which may move until then.
+        let asked_then = asked_then.map(|asked| {
+            let Rect { x0, y0, x1, y1 } = comp.rect();
+            let around = 0.1 * (x1 - x0).max(y1 - y0) / scale;
+            match visiting.is_empty() {
+                true => asked,
+                false => AskedThen {
+                    canvas: canvas.inflate(around as i32),
+                    ..asked
+                },
+            }
+        });
         // Effects: bounds forward in the filter input grid.
         let frame = EffectFrame {
             time: layer.time,
@@ -3779,7 +3809,7 @@ impl Builder<'_, '_> {
             layer_out: layer.out_point,
             layer_adjustment: layer.adjustment,
             asked,
-            asked_around,
+            asked_then,
             layer_draft: layer.draft(),
             layer_pixel_aspect: layer.pixel_aspect,
             layer_duration: layer.duration,
@@ -4785,7 +4815,7 @@ impl Builder<'_, '_> {
             layer_out: layer.out_point,
             layer_adjustment: layer.adjustment,
             asked: Some(canvas.intersect(&domain)),
-            asked_around: None,
+            asked_then: None,
             layer_draft: layer.draft(),
             layer_pixel_aspect: layer.pixel_aspect,
             layer_duration: layer.duration,
@@ -5385,10 +5415,8 @@ impl Builder<'_, '_> {
                                     .cloned()
                             }),
                             then.map(|l| {
-                                let asked = match frame.asked_around {
-                                    Some((canvas, beyond)) => {
-                                        asked_for(comp, &l.transform, canvas, scale, beyond)
-                                    }
+                                let asked = match frame.asked_then {
+                                    Some(then) => then.of(comp, l, scale),
                                     None => frame.asked,
                                 };
                                 (layer_world(l), asked)
@@ -5741,7 +5769,7 @@ impl Builder<'_, '_> {
                 layer_out: layer.out_point,
                 layer_adjustment: layer.adjustment,
                 asked: None,
-                asked_around: None,
+                asked_then: None,
                 layer_draft: layer.draft(),
                 layer_pixel_aspect: layer.pixel_aspect,
                 layer_duration: layer.duration,
