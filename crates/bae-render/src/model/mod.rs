@@ -409,8 +409,8 @@ pub struct Probe {
 
 /// Looks into the model file at `path`, which is about to be used: a changed
 /// one will be read again. `pictures`: see [`ModelFile::pictures`]. The error
-/// is the name of a codec BAE does not have.
-pub fn probe(path: &Path, pictures: Option<&Path>) -> Result<Probe, &'static str> {
+/// says why it cannot be read.
+pub fn probe(path: &Path, pictures: Option<&Path>) -> Result<Probe, String> {
     refresh(path);
     let ext = path
         .extension()
@@ -437,16 +437,17 @@ pub fn probe(path: &Path, pictures: Option<&Path>) -> Result<Probe, &'static str
         pictures: pictures.map(Path::to_owned),
         ..path.into()
     };
-    Ok(match get_file(&file, true) {
-        State::Ready(m) => Probe {
+    match get_file(&file, true) {
+        State::Ready(m) => Ok(Probe {
             anchor: at(m.centre.map(f64::from)),
             clips: (m.motion.iter().flat_map(|m| &m.clips))
                 .map(|c| (c.name.clone(), f64::from(c.seconds)))
                 .collect(),
             left_out: m.left_out.clone(),
-        },
-        _ => Probe::default(),
-    })
+        }),
+        State::Failed(e) => Err(e),
+        State::Loading => Ok(Probe::default()),
+    }
 }
 
 /// Whether `path` names a model file this module reads.

@@ -96,6 +96,22 @@ fn cameras_and_missing_pictures_of_a_model_are_told() {
     assert!(crate::model_layers::notice("c.fbx", &left("box_cm.fbx")).is_none());
 }
 
+/// A file that cannot be read does not become an item: the import says why.
+#[test]
+fn a_broken_model_is_not_imported() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("broken.fbx");
+    let whole = std::fs::read(file("skin.fbx")).unwrap();
+    std::fs::write(&path, &whole[..whole.len() / 3]).unwrap();
+    let probed = crate::import::probe(&[path], &Default::default());
+    assert!(probed.files.is_empty());
+    assert!(
+        probed.failed[0].starts_with("broken.fbx — FBX: "),
+        "{:?}",
+        probed.failed
+    );
+}
+
 struct Folder(std::path::PathBuf);
 
 impl bae_ui::files::FilePicker for Folder {
