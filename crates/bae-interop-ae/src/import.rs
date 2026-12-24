@@ -689,7 +689,14 @@ impl Importer<'_> {
             .flatten();
         let def = effect.as_ref().and_then(|m| self.effect_def_of(m, &attrs));
         if let Some((m, def)) = effect.as_ref().zip(def.as_ref()) {
-            crate::aep::profiles::show(m, &mut attrs, def);
+            for profile in crate::aep::profiles::show(m, &mut attrs, def) {
+                self.report.add(
+                    EntryKind::Property,
+                    crumbs,
+                    &format!("{} ▸ {profile}", def.name),
+                    "color profile BAE does not have: the project's working space is used",
+                );
+            }
         }
         if let Some(m) = &effect {
             self.report.counts.effects += 1;

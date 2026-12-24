@@ -22,6 +22,15 @@ const WORKING_SPACE: i32 = -1;
 /// What BAE's menus add to a profile it does not have.
 const NOTE: &str = " (not available)";
 
+/// Profiles of a computer that are one of BAE's under another name.
+const SAME: [(&str, &str); 2] = [
+    (
+        "ACES CG Linear (Academy Color Encoding System AP1)",
+        "ACEScg ACES Working Space AMPAS S-2014-004",
+    ),
+    ("Display P3", "image P3"),
+];
+
 /// A menu and where its choice is.
 struct Side {
     param: u32,
@@ -50,19 +59,30 @@ impl Side {
 
     /// The place of the choice in `options` (from 1).
     fn choice(&self, state: &[u8], options: &[String]) -> Option<i64> {
-        if state.len() < PROFILES || state[..8] != [0, 0, 0, 0, 0, 0, 0, 1] {
-            return None;
-        }
         if self.code(state)? == WORKING_SPACE {
-            return Some(1);
+            return is_known(state).then_some(1);
+        }
+        let name = self.profile(state)?;
+        let name = SAME.iter().find(|s| s.0 == name).map_or(name, |s| s.1);
+        let same = |o: &String| o.strip_suffix(NOTE).unwrap_or(o) == name;
+        Some(options.iter().position(same)? as i64 + 1)
+    }
+
+    /// The name of the profile, if it is one.
+    fn profile<'s>(&self, state: &'s [u8]) -> Option<&'s str> {
+        if !is_known(state) || self.code(state)? == WORKING_SPACE {
+            return None;
         }
         let name = state[self.name..self.name + NAME]
             .split(|b| *b == 0)
             .next()?;
-        let name = std::str::from_utf8(name).ok()?;
-        let same = |o: &String| o.strip_suffix(NOTE).unwrap_or(o) == name;
-        Some(options.iter().position(same)? as i64 + 1)
+        std::str::from_utf8(name).ok().filter(|n| !n.is_empty())
     }
+}
+
+/// Whether `state` is laid out as above.
+fn is_known(state: &[u8]) -> bool {
+    state.len() >= PROFILES && state[..8] == [0, 0, 0, 0, 0, 0, 0, 1]
 }
 
 fn options(p: &EffectParamDef) -> &[String] {
@@ -81,20 +101,26 @@ fn state(attrs: &Attrs) -> Option<&[u8]> {
     }
 }
 
-/// Sets the menus of an effect read from AE to the profiles in its data. (One BAE's menus do
-/// not have leaves its menu alone.)
-pub(crate) fn show(match_name: &str, attrs: &mut Attrs, def: &EffectDef) {
+/// Sets the menus of an effect read from AE to the profiles in its data, and says which ones
+/// BAE's menus do not have (a monitor's, say): those stay at the working space.
+pub(crate) fn show(match_name: &str, attrs: &mut Attrs, def: &EffectDef) -> Vec<String> {
     let Some(state) = state(attrs).filter(|_| match_name == EFFECT) else {
-        return;
+        return Vec::new();
     };
+    let mut missing = Vec::new();
     let chosen = SIDES.map(|side| {
         let p = def.param(side.param)?;
-        Some((side.param, side.choice(state, options(p))?))
+        let choice = side.choice(state, options(p));
+        if choice.is_none() {
+            missing.extend(side.profile(state).map(str::to_owned));
+        }
+        Some((side.param, choice?))
     });
     for (id, choice) in chosen.into_iter().flatten() {
         let value = AttrSpec::with_value(Value::Int(choice));
         attrs.insert(param_attr(id), value);
     }
+    missing
 }
 
 /// What `a`, the choice of menu `p` of this effect, is to AE.
@@ -222,6 +248,14 @@ mod tests {
 
     #[test]
     fn menus_show_the_profiles_of_the_data() {
+        let missing = |i, o| {
+            let state = AttrSpec::with_value(Value::Bytes(kept(i, o)));
+            let mut attrs = Attrs::from([(STATE_ATTR.to_owned(), state)]);
+            show(EFFECT, &mut attrs, &definition())
+        };
+        let none: [String; 0] = [];
+        assert_eq!(missing(Some("My Display"), None), ["My Display"]);
+        assert_eq!(missing(Some("Film"), Some("Two RGB")), none);
         let read = |i, o| chosen(&read(kept(i, o)));
         assert_eq!(read(Some("One RGB"), Some("Two RGB")), [Some(3.), Some(5.)]);
         assert_eq!(read(None, Some("One RGB")), [Some(1.), Some(3.)]);
