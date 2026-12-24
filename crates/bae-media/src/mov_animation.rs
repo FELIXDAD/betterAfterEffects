@@ -709,6 +709,69 @@ pub struct AnimationSource {
     /// The bytes read last, and the frame they are.
     sample: Vec<u8>,
     held: Option<usize>,
+    coming: Coming,
+}
+
+/// The frames after the one that is decoded, being read meanwhile, while the movie plays
+/// forward: from a network drive that takes as long as decoding does.
+#[derive(Default)]
+struct Coming {
+    reads: VecDeque<(usize, std::thread::JoinHandle<Read>)>,
+    /// The frame asked for last.
+    last: Option<usize>,
+    /// What reads that are done leave for others.
+    spare: Vec<(File, Vec<u8>)>,
+}
+
+type Read = (File, Result<Vec<u8>, MediaError>);
+
+impl Coming {
+    /// Frames read ahead at most.
+    const FRAMES: usize = 2;
+
+    /// The bytes of frame `index`, if they are here or on their way.
+    fn take(&mut self, index: usize) -> Option<Vec<u8>> {
+        while let Some((frame, read)) = self.reads.pop_front() {
+            if frame == index {
+                let (file, bytes) = read.join().ok()?;
+                self.spare.push((file, Vec::new()));
+                return bytes.ok();
+            }
+        }
+        None
+    }
+
+    /// Frame `index` of `samples` is decoded now; `buffer` is of no more use.
+    fn go_on(&mut self, path: &Path, samples: &[(u64, u32)], index: usize, buffer: Vec<u8>) {
+        let plays = self
+            .last
+            .replace(index)
+            .is_some_and(|last| last + 1 == index);
+        if let Some((_, spare)) = self.spare.iter_mut().find(|(_, spare)| spare.is_empty()) {
+            *spare = buffer;
+        }
+        if !plays {
+            return;
+        }
+        let from = self.reads.back().map_or(index, |(frame, _)| *frame) + 1;
+        let to = samples.len().min(index + 1 + Self::FRAMES);
+        for (frame, &(at, size)) in samples.iter().enumerate().take(to).skip(from) {
+            let (file, buffer) = match self.spare.pop() {
+                Some((file, buffer)) => (Ok(file), buffer),
+                None => (File::open(path), Vec::new()),
+            };
+            let (Ok(mut file), path) = (file, path.to_owned()) else {
+                return;
+            };
+            let read = std::thread::Builder::new().name("bae-media-read".into());
+            let read = read.spawn(move || {
+                let bytes = read_sample(&mut file, &path, at, size, buffer);
+                (file, bytes)
+            });
+            let Ok(read) = read else { return };
+            self.reads.push_back((frame, read));
+        }
+    }
 }
 
 impl AnimationSource {
@@ -932,6 +995,7 @@ impl AnimationSource {
             decoded: None,
             sample: Vec::new(),
             held: None,
+            coming: Coming::default(),
         })
     }
 }
@@ -988,10 +1052,17 @@ impl AnimationSource {
     fn read(&mut self, index: usize) -> Result<(), MediaError> {
         if self.held.take() != Some(index) {
             let (at, size) = self.samples[index];
-            let buf = std::mem::take(&mut self.sample);
+            let mut buf = std::mem::take(&mut self.sample);
             let started = Instant::now();
-            self.sample = read_sample(&mut self.file, &self.info.path, at, size, buf)?;
+            self.sample = match self.coming.take(index) {
+                Some(bytes) => bytes,
+                None => {
+                    let buf = std::mem::take(&mut buf);
+                    read_sample(&mut self.file, &self.info.path, at, size, buf)?
+                }
+            };
             Steps::note(|steps| steps.read += started.elapsed());
+            (self.coming).go_on(&self.info.path, &self.samples, index, buf);
         }
         self.held = Some(index);
         Ok(())
@@ -1558,6 +1629,7 @@ mod tests {
             decoded: None,
             sample: Vec::new(),
             held: None,
+            coming: Coming::default(),
         };
         let mut pixels = |f: i64| {
             let data = source.decode_cpu(&FrameRequest::new(f)).unwrap().data;
@@ -1724,6 +1796,33 @@ mod tests {
             source.decode_gpu(&FrameRequest::new(index), &gpu).unwrap();
             assert_eq!(READS.get(), reads);
         }
+    }
+
+    /// While a movie plays the next frames are read ahead; it is the same picture, and
+    /// jumping about gets the right one, too.
+    #[test]
+    fn frames_read_ahead_are_the_right_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prores.mov");
+        // As long as its number, which is at its end, too.
+        let frames: Vec<Vec<u8>> = (0..9)
+            .map(|i| {
+                let mut frame = crate::prores::red_frame().to_vec();
+                frame.extend(vec![i as u8; i * 10]);
+                let size = (frame.len() as u32).to_be_bytes();
+                frame[..4].copy_from_slice(&size);
+                frame
+            })
+            .collect();
+        quicktime(&path, b"ap4h", [16, 16], &frames, None);
+        let mut source = AnimationSource::open(&path).unwrap();
+        READS.set(0);
+        for index in [0, 1, 2, 3, 4, 2, 3, 7, 8, 0, 1, 1, 2] {
+            source.read(index).unwrap();
+            assert_eq!(source.sample, frames[index], "{index}");
+        }
+        // Only where it jumped, and the frame after that.
+        assert_eq!(READS.get(), 8);
     }
 
     /// ProRes 4444 with alpha at Half and Quarter is decoded at half its size: the same
