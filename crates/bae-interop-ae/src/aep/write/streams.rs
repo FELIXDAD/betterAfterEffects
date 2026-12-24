@@ -239,6 +239,18 @@ impl Chunks {
     /// A layer or mask parameter: `tag` (`tdpi` a layer's id, `tdli` a
     /// mask's) after a static stream, as AE writes them.
     pub(super) fn reference(&mut self, mn: &str, timing: Timing, tag: &[u8; 4], id: u32) {
+        self.reference_at(mn, timing, tag, id, 0);
+    }
+
+    /// [`Self::reference`]; `stage`: how much of the layer is read (`tdps`).
+    pub(super) fn reference_at(
+        &mut self,
+        mn: &str,
+        timing: Timing,
+        tag: &[u8; 4],
+        id: u32,
+        stage: i32,
+    ) {
         let mut prop = Self::group("-_0_/-");
         let mut info = [0; 124];
         put(&mut info, 0, [0xdb, 0x99, 0, 1]);
@@ -256,7 +268,7 @@ impl Chunks {
         prop.leaf(b"cdat", &[0; 40]);
         prop.number(tag, id);
         if tag == b"tdpi" {
-            prop.number(b"tdps", 0);
+            prop.number(b"tdps", stage as u32);
         }
         self.match_name(mn);
         self.list(b"tdbs", prop);

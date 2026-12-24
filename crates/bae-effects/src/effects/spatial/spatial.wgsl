@@ -330,14 +330,33 @@ fn wipe_coverage(p: vec2<f32>) -> f32 {
     }
     let dir = vec2<f32>(cos(angle), sin(angle));
     let width = max(0.0001, f.arg[0].w);
-    // AE's integer-aligned edges cover about 143/255 and 112/255 of a
-    // pixel. Apply the measured 1/16 px phase in layer space before rotation.
-    let coord = dot(p - center - (0.5 + 1.0 / 16.0), dir);
-    // Use the normalized coordinate only to pick the nearest slat. Measure
-    // both edge distances in pixels so a rounded phase cannot move an edge.
-    let slat = floor(coord / width - t * 0.5 + 0.5);
-    let local = coord - slat * width;
-    return saturate(0.5 + max(-local, local - width * t));
+    // AE 26.2 counts slats in steps of 1/65536 per pixel from the center: at a
+    // width of 160 each slat is 0.16 px narrower than asked. Its edges are
+    // 1/16 px on (to the right, and down).
+    let step = floor(dir / width * 65536.0 + 0.5) / 65536.0;
+    let on = select(1.0, -1.0, dir.x < -1e-6 || (dir.x <= 1e-6 && dir.y < 0.0));
+    let slats = dot(p - center - 0.5, step) - on / (16.0 * width);
+    let local = (slats - floor(slats - t * 0.5 + 0.5)) * width;
+    // What this slat and the ones beside it leave of the pixel.
+    let gap = width * (1.0 - t);
+    return saturate(half_plane(local - width * t, dir) - half_plane(local, dir)
+        + half_plane(local + gap, dir) - half_plane(local - width, dir));
+}
+
+// How much of a pixel is beyond a straight edge with normal `dir`, `d` pixels
+// from the pixel's middle.
+fn half_plane(d: f32, dir: vec2<f32>) -> f32 {
+    let a = max(abs(dir.x), abs(dir.y));
+    let b = min(abs(dir.x), abs(dir.y));
+    let far = 0.5 * (a + b);
+    let e = abs(d);
+    var share = 0.0;
+    if e <= 0.5 * (a - b) {
+        share = 0.5 - e / a;
+    } else if e < far {
+        share = (far - e) * (far - e) / (2.0 * a * b);
+    }
+    return select(share, 1.0 - share, d >= 0.0);
 }
 
 @compute @workgroup_size(8,8)

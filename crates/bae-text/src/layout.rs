@@ -321,6 +321,9 @@ pub struct TextChar {
     pub advance: f64,
     /// The tracking in `advance`.
     pub tracking: f64,
+    /// How far the font's kerning with the next character moves that one, in
+    /// `advance`: worked out for animated text and text on a path.
+    pub kern: f64,
     /// Half the font size and half the height of the font's capitals, at the
     /// vertical scale: AE's unit of Grouping Alignment up and down.
     pub rise: f64,
@@ -594,7 +597,8 @@ impl TextLayout {
                 );
                 let style = self.styles.get(g.char_index);
                 let stroke = stroke(style.map_or(&run.paint, |s| &s.paint));
-                let r = run.basis.transform_rect_bbox(r.inflate(stroke, stroke)) + Vec2::new(x, y);
+                // (The character's own scale does not widen its stroke.)
+                let r = run.basis.transform_rect_bbox(r).inflate(stroke, stroke) + Vec2::new(x, y);
                 let place = style.map_or(matrix, |s| matrix * s.transform);
                 let r = place.transform_rect_bbox(r);
                 out = Some(out.map_or(r, |o| o.union(r)));
@@ -705,6 +709,8 @@ impl TextLayout {
             let mut style = self.styles[index];
             style.transform = Affine::IDENTITY;
             style.matrix_3d = None;
+            let size = [matrix.x_axis, matrix.y_axis].map(|a| a.truncate().length());
+            style.blur = [0, 1].map(|i| crate::animator::blur_before(style.blur[i], size[i]));
             out.push((
                 matrix,
                 TextLayout {
@@ -2041,6 +2047,7 @@ fn shape_paragraph(
                         origin,
                         advance: f64::from(cluster.advance()),
                         tracking,
+                        kern: 0.,
                         rise,
                         kind,
                     });
@@ -2255,7 +2262,8 @@ mod tests {
                     f64::from(b.x_max) + lean * top.max(0.0) + grow,
                     -bottom + grow,
                 );
-                let r = run.basis.transform_rect_bbox(r.inflate(stroke, stroke)) + Vec2::new(x, y);
+                // (The character's own scale does not widen its stroke.)
+                let r = run.basis.transform_rect_bbox(r).inflate(stroke, stroke) + Vec2::new(x, y);
                 let r = layout
                     .styles
                     .get(g.char_index)
@@ -2264,6 +2272,30 @@ mod tests {
             }
         }
         out
+    }
+
+    /// Per-character 3D: AE 26.2.1 blurs a character in its plane at its size
+    /// there. One 20 times as high with a Blur of 194 px stays bright (0.85 of
+    /// 1; 0.31 blurred before it is made larger).
+    #[test]
+    fn a_stretched_character_in_3d_is_blurred_at_its_size() {
+        use bae_anim::glam::{DMat4, DVec3};
+        let mut fonts = crate::FontSystem::new();
+        let doc = bae_model::TextDocument::new("I", "ArialMT", 100.0);
+        let mut layout = super::layout_text(&mut fonts, &doc);
+        if layout.is_empty() {
+            return; // no font here
+        }
+        let mut style = crate::animator::CharacterStyle::plain(layout.paint);
+        style.blur = [8.0, 194.0];
+        let turned = DMat4::from_rotation_x(std::f64::consts::FRAC_PI_2);
+        style.matrix_3d = Some(turned * DMat4::from_scale(DVec3::new(1.0, 20.0, 1.0)));
+        layout.styles = vec![style; layout.chars.len()];
+        let planes = layout.planes_3d().unwrap();
+        let sigma = |v: f32| crate::animator::blur_sigma(f64::from(v));
+        let [x, y] = planes[0].1.styles[0].blur.map(sigma);
+        assert!((x - sigma(8.0)).abs() < 1e-4, "{x}");
+        assert!((20.0 * y - sigma(194.0)).abs() < 1e-3, "{y}");
     }
 
     /// Bounds from kept glyph bounds are the ones worked out from the

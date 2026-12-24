@@ -67,6 +67,9 @@ pub const FRAME_16_BPC: u32 = 64;
 /// The pass writes the effect's result and After Effects has whole numbers
 /// there (`EffectParams::whole`): `bae_depth_clamp` rounds as well.
 pub const FRAME_WHOLE: u32 = 128;
+/// The project's working gamma is 2.2, not 2.4 (`EffectParams::gamma_22`):
+/// `bae_light_gamma()`.
+pub const FRAME_GAMMA_22: u32 = 256;
 
 /// Summary of what the prelude provides, for documentation and error messages.
 pub const PRELUDE_DOC: &str = "\
@@ -224,6 +227,7 @@ const BAE_FRAME_INPUT_OPAQUE: u32 = 32u;
 
 const BAE_FRAME_16_BPC: u32 = 64u;
 const BAE_FRAME_WHOLE: u32 = 128u;
+const BAE_FRAME_GAMMA_22: u32 = 256u;
 const BAE_FRAME_HIGH_QUALITY: u32 = 4u;
 
 @group(0) @binding(0) var<uniform> frame: BaeFrame;
@@ -391,6 +395,14 @@ fn bae_linear_to_srgb(x: f32) -> f32 {
         y = 1.055 * pow(a, 1.0 / 2.4) - 0.055;
     }
     return sign(x) * y;
+}
+
+// The power that takes the working values to light where AE takes a plain one.
+fn bae_light_gamma() -> f32 {
+    if ((frame.flags & BAE_FRAME_LINEAR) != 0u) {
+        return 1.0;
+    }
+    return select(2.4, 2.2, (frame.flags & BAE_FRAME_GAMMA_22) != 0u);
 }
 
 // Working values ↔ linear light (identity when the working space is linear).

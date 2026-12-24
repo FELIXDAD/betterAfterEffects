@@ -1064,6 +1064,8 @@ fn frame_flags(params: &EffectParams<'_>) -> u32 {
     let mut flags = wgsl::FRAME_HIGH_QUALITY;
     if params.linear {
         flags |= wgsl::FRAME_LINEAR;
+    } else if params.gamma_22 {
+        flags |= wgsl::FRAME_GAMMA_22;
     }
     if params.purpose == bae_render::RenderPurpose::Final {
         flags |= wgsl::FRAME_FINAL;

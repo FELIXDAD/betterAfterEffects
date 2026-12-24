@@ -398,6 +398,8 @@ pub(crate) enum BlendKind {
     Add,
     /// Colour `src + dst − src·dst`, alpha source-over.
     Screen,
+    /// Colour and alpha `src + dst`: Alpha Add of draws that make up 1 at most.
+    Sum,
     /// The shader computes the result from a backdrop copy.
     Replace,
     /// The shader computes the result from the target's own pixel: `Replace`
@@ -439,6 +441,17 @@ impl BlendKind {
                 dst_factor: F::One,
                 operation: O::Add,
             },
+            BlendKind::Sum => {
+                let sum = C {
+                    src_factor: F::One,
+                    dst_factor: F::One,
+                    operation: O::Add,
+                };
+                return Some(wgpu::BlendState {
+                    color: sum,
+                    alpha: sum,
+                });
+            }
             BlendKind::Replace | BlendKind::InPlace => return None,
         };
         Some(wgpu::BlendState { color, alpha: over })
