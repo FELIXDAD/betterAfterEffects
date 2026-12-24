@@ -10,6 +10,17 @@ pub fn total_bytes() -> Option<u64> {
 
 pub use platform::{available_bytes, resident_bytes, under_pressure};
 
+/// Memory the system can give to a program that needs it for a moment: on macOS programs'
+/// memory that has not been used for a while too, which it compresses then
+/// ([`available_bytes`] leaves that out: what is to be kept, as the preview's frames, goes by
+/// that).
+pub fn reclaimable_bytes() -> Option<u64> {
+    #[cfg(target_os = "macos")]
+    return platform::reclaimable_bytes();
+    #[cfg(not(target_os = "macos"))]
+    available_bytes()
+}
+
 /// Memory of its own that all programs together hold of the graphics card, of the one
 /// that has most in use: Windows' counter, as the Task Manager shows it. (DXGI's
 /// budget does not say it: 15.2 GB of a card of 16 of which others held 12.5.)
@@ -19,6 +30,12 @@ pub fn graphics_card_used() -> Option<u64> {
     return platform::graphics_card_used();
     #[cfg(not(windows))]
     None
+}
+
+/// [`crate::process::graphics_memory`].
+#[cfg(windows)]
+pub(crate) fn graphics_memory_of(pid: u32) -> Option<[u64; 2]> {
+    platform::graphics_memory_of(pid)
 }
 
 /// Minimum headroom shared by previews and movie decoders: 2 GiB, 4 GiB on a
@@ -58,6 +75,27 @@ fn classify(available: Option<u64>, reserve: u64, level: i32, windows: bool) -> 
     }
 }
 
+/// How the memory BAE's helper processes hold goes up and down while they work: an AE
+/// plug-in's runner takes up to 2 GB for a frame of 4K and gives most of it back after.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Swing {
+    /// Once all of them work they hold this much more than now.
+    pub up: u64,
+    /// While none does they hold this much less than now.
+    pub down: u64,
+}
+
+impl Swing {
+    /// What the system has `available`, said the same whatever they do at the moment: with
+    /// a `reserve` to be left free that is left while none works, and nothing is short when
+    /// all of them take the most they ever did. (They hardly do at the same time: two of
+    /// S_Glow's at 4K held 1.9 GB together that had held 1.1 each.)
+    pub fn steady(self, available: u64, reserve: u64) -> u64 {
+        let working = (available.saturating_add(reserve)).saturating_sub(self.up);
+        available.saturating_add(self.down).min(working)
+    }
+}
+
 /// Memory set aside for BAE's helper processes, the AE plug-ins' runners
 /// rendering frames ahead (bae-aex): their share of the machine, and what
 /// they hold of it now. The RAM preview counts the part of the share they
@@ -68,6 +106,7 @@ fn classify(available: Option<u64>, reserve: u64, level: i32, windows: bool) -> 
 pub struct HelperMemory {
     share: AtomicU64,
     held: AtomicU64,
+    swing: std::sync::OnceLock<fn() -> Swing>,
 }
 
 impl HelperMemory {
@@ -79,6 +118,18 @@ impl HelperMemory {
     /// What the helpers hold now (what their charges count).
     pub fn set_held(&self, bytes: u64) {
         self.held.store(bytes, Ordering::Relaxed);
+    }
+
+    /// `swing` looks at them for [`Self::swing`].
+    pub fn swing_with(&self, swing: fn() -> Swing) {
+        let _ = self.swing.set(swing);
+    }
+
+    /// How what they hold will change from now.
+    pub fn swing(&self) -> Swing {
+        self.swing
+            .get()
+            .map_or_else(Swing::default, |swing| swing())
     }
 
     /// The part of the share the helpers do not hold now.
@@ -94,6 +145,7 @@ pub fn helpers() -> &'static HelperMemory {
     static HELPERS: HelperMemory = HelperMemory {
         share: AtomicU64::new(0),
         held: AtomicU64::new(0),
+        swing: std::sync::OnceLock::new(),
     };
     &HELPERS
 }
@@ -136,33 +188,40 @@ mod platform {
     }
 
     pub(super) fn graphics_card_used() -> Option<u64> {
+        counters(&["\\GPU Adapter Memory(*)\\Dedicated Usage"])?[0].1
+    }
+
+    pub(super) fn graphics_memory_of(pid: u32) -> Option<[u64; 2]> {
+        let path = |what| format!("\\GPU Process Memory(pid_{pid}_*)\\{what} Usage");
+        let paths = [path("Dedicated"), path("Shared")];
+        let found = counters(&paths.each_ref().map(String::as_str))?;
+        Some([found[0].0, found[1].0])
+    }
+
+    /// The sum and the largest of the instances of each of Windows' counters `paths`; none
+    /// where there is no such counter.
+    fn counters(paths: &[&str]) -> Option<Vec<(u64, Option<u64>)>> {
         use windows_sys::Win32::System::Performance::{
             PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_LARGE, PDH_MORE_DATA, PdhAddEnglishCounterW,
             PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
         };
-        let path: Vec<u16> = "\\GPU Adapter Memory(*)\\Dedicated Usage\0"
-            .encode_utf16()
-            .collect();
         let mut query = std::ptr::null_mut();
         // SAFETY: `query` is writable; no data source means the live system.
         if unsafe { PdhOpenQueryW(std::ptr::null(), 0, &mut query) } != 0 {
             return None;
         }
-        let read = || {
-            let mut counter = std::ptr::null_mut();
+        let read = |counter| {
             let (mut bytes, mut count) = (0, 0);
-            // SAFETY: the query is open, the path ends in 0; asked with no room the
-            // last call only says how much it takes.
+            // SAFETY: the counter is of an open query; asked with no room the call only
+            // says how much it takes.
             unsafe {
-                if PdhAddEnglishCounterW(query, path.as_ptr(), 0, &mut counter) != 0
-                    || PdhCollectQueryData(query) != 0
-                    || PdhGetFormattedCounterArrayW(
-                        counter,
-                        PDH_FMT_LARGE,
-                        &mut bytes,
-                        &mut count,
-                        std::ptr::null_mut(),
-                    ) != PDH_MORE_DATA
+                if PdhGetFormattedCounterArrayW(
+                    counter,
+                    PDH_FMT_LARGE,
+                    &mut bytes,
+                    &mut count,
+                    std::ptr::null_mut(),
+                ) != PDH_MORE_DATA
                 {
                     return None;
                 }
@@ -183,16 +242,37 @@ mod platform {
                 {
                     return None;
                 }
-                (0..count as usize)
+                let values = (0..count as usize)
                     .map(|i| (*items.add(i)).FmtValue.Anonymous.largeValue)
-                    .max()
-                    .and_then(|v| u64::try_from(v).ok())
+                    .filter_map(|v| u64::try_from(v).ok());
+                Some(values.collect::<Vec<u64>>())
             }
         };
-        let used = read();
+        let found = || {
+            let mut added = Vec::new();
+            for path in paths {
+                let path: Vec<u16> = path.encode_utf16().chain([0]).collect();
+                let mut counter = std::ptr::null_mut();
+                // SAFETY: the query is open, the path ends in 0, `counter` is writable.
+                if unsafe { PdhAddEnglishCounterW(query, path.as_ptr(), 0, &mut counter) } != 0 {
+                    return None;
+                }
+                added.push(counter);
+            }
+            // SAFETY: the query is open.
+            if unsafe { PdhCollectQueryData(query) } != 0 {
+                return None;
+            }
+            let read = added.into_iter().map(|c| read(c).unwrap_or_default());
+            Some(
+                read.map(|v| (v.iter().sum(), v.into_iter().max()))
+                    .collect(),
+            )
+        };
+        let found = found();
         // SAFETY: the query is open, and nothing of it is used after.
         unsafe { PdhCloseQuery(query) };
-        used
+        found
     }
 
     /// Current resident working set of the BAE process.
@@ -227,9 +307,20 @@ mod platform {
         (result == 0 && size == size_of::<u64>()).then_some(bytes)
     }
 
-    /// Memory the system can give out without swapping: free pages plus the
-    /// ones it reclaims first (inactive, purgeable, speculative).
+    /// Memory the system can give out without compressing or swapping anything
+    /// ([`available_pages`]).
     pub fn available_bytes() -> Option<u64> {
+        let (stats, page) = statistics()?;
+        Some(available_pages(&stats) * page)
+    }
+
+    pub fn reclaimable_bytes() -> Option<u64> {
+        let (stats, page) = statistics()?;
+        Some(reclaimable_pages(&stats) * page)
+    }
+
+    /// The system's memory statistics, and the size of a page.
+    fn statistics() -> Option<(libc::vm_statistics64, u64)> {
         let mut stats = MaybeUninit::<libc::vm_statistics64>::uninit();
         let mut count = libc::HOST_VM_INFO64_COUNT;
         // SAFETY: the flavor, buffer type and count agree; the host port of
@@ -251,11 +342,27 @@ mod platform {
         let stats = unsafe { stats.assume_init() };
         // SAFETY: vm_page_size is set by the system before main.
         let page = unsafe { libc::vm_page_size } as u64;
-        let pages = u64::from(stats.free_count)
+        Some((stats, page))
+    }
+
+    /// Free pages, those that hold files and those their programs let go
+    /// (purgeable). Not the inactive ones: they are programs' own memory too,
+    /// BAE's cached frames after a while. Speculative pages (files read ahead)
+    /// are in `free_count`, as Apple's header says, and in the file-backed ones:
+    /// file-backed and anonymous pages are together just the active, inactive
+    /// and speculative ones.
+    pub(super) fn available_pages(stats: &libc::vm_statistics64) -> u64 {
+        let files = stats
+            .external_page_count
+            .saturating_sub(stats.speculative_count);
+        u64::from(stats.free_count) + u64::from(files) + u64::from(stats.purgeable_count)
+    }
+
+    /// Free pages, inactive ones and purgeable ones.
+    pub(super) fn reclaimable_pages(stats: &libc::vm_statistics64) -> u64 {
+        u64::from(stats.free_count)
             + u64::from(stats.inactive_count)
             + u64::from(stats.purgeable_count)
-            + u64::from(stats.speculative_count);
-        Some(pages * page)
     }
 
     /// Whether the system says memory is short: its memory pressure level
@@ -368,6 +475,57 @@ mod tests {
         );
         // Asking does not fail (a normal machine is not short).
         let _ = super::under_pressure();
+    }
+
+    /// What a Mac with 16 GB said, and the same with GiBs of a program's memory
+    /// that went inactive.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn files_read_ahead_count_once_and_programs_memory_not_at_all() {
+        // SAFETY: a structure of numbers.
+        let mut stats: libc::vm_statistics64 = unsafe { std::mem::zeroed() };
+        stats.speculative_count = 55_218;
+        stats.free_count = 102_203 + stats.speculative_count;
+        stats.active_count = 313_812;
+        stats.inactive_count = 257_931;
+        stats.external_page_count = 332_127;
+        stats.internal_page_count = 294_834;
+        stats.purgeable_count = 6_110;
+        assert_eq!(
+            stats.external_page_count + stats.internal_page_count,
+            stats.active_count + stats.inactive_count + stats.speculative_count
+        );
+        let available = super::platform::available_pages(&stats);
+        assert_eq!(available, 102_203 + 332_127 + 6_110);
+        let reclaimable = super::platform::reclaimable_pages(&stats);
+        assert_eq!(reclaimable, 102_203 + 55_218 + 257_931 + 6_110);
+
+        stats.internal_page_count += 500_000;
+        stats.inactive_count += 500_000;
+        assert_eq!(super::platform::available_pages(&stats), available);
+        // Which is there for who needs it for a moment.
+        let more = super::platform::reclaimable_pages(&stats);
+        assert_eq!(more, reclaimable + 500_000);
+    }
+
+    /// Two plug-ins' runners of 1.8 GB each on a machine with 16 GB: 4.6 GB are there for
+    /// others, whether they work at the moment (2.6 are free) or not (5.9).
+    #[test]
+    fn what_is_available_does_not_swing_with_the_helpers() {
+        let mb = |mb: u64| mb << 20;
+        let swing = |up, down| super::Swing {
+            up: mb(up),
+            down: mb(down),
+        };
+        let reserve = super::reserve(Some(16 << 30), 0);
+        assert_eq!(swing(3400, 0).steady(mb(6000), reserve), mb(4648));
+        assert_eq!(swing(0, 3400).steady(mb(2600), reserve), mb(4648));
+        assert_eq!(swing(1700, 1700).steady(mb(4300), reserve), mb(4648));
+        // Small ones, and none: the whole reserve is left.
+        assert_eq!(swing(300, 0).steady(mb(4000), reserve), mb(4000));
+        assert_eq!(swing(0, 300).steady(mb(3700), reserve), mb(4000));
+        assert_eq!(super::Swing::default().steady(mb(4000), reserve), mb(4000));
+        assert_eq!(swing(9000, 0).steady(mb(4000), reserve), 0);
     }
 
     #[test]
