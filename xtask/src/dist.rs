@@ -617,13 +617,17 @@ fn zip_dir(src: &Path, zip_path: &Path, stamp: DateTime) -> Result<()> {
             zip.add_directory(name, base.unix_permissions(0o755))?;
             continue;
         }
-        let mode = if name.ends_with(".exe") { 0o755 } else { 0o644 };
-        zip.start_file(
-            name,
-            base.compression_method(CompressionMethod::Deflated)
-                .compression_level(Some(9))
-                .unix_permissions(mode),
-        )?;
+        let options = base.compression_method(CompressionMethod::Deflated);
+        let options = if name.ends_with(".exe") {
+            // Levels above 9 select Zopfli iterations. Output is standard DEFLATE.
+            options
+                .compression_level(Some(14))
+                .with_zopfli_buffer(Some(1 << 20))
+                .unix_permissions(0o755)
+        } else {
+            options.compression_level(Some(9)).unix_permissions(0o644)
+        };
+        zip.start_file(name, options)?;
         let mut input =
             File::open(&path).with_context(|| format!("failed to open {}", path.display()))?;
         io::copy(&mut input, &mut zip)
