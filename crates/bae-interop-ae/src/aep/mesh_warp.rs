@@ -10,7 +10,19 @@
 //! bytes, then little-endian f32 pairs). Each AE cell is a Coons patch of its
 //! four Bezier edges; the patches are sampled on BAE's densest grid.
 
+use bae_model::effect::param_attr;
+use bae_model::{PrimTree, Value};
+use std::borrow::Cow;
+
 type P = [f64; 2];
+
+pub(super) const EFFECT: &str = "ADBE MESH WARP";
+const ROWS: u32 = 1;
+const COLUMNS: u32 = 2;
+const MESH: u32 = 4;
+/// The effect's mesh as AE had it, written back as long as the grid is the one
+/// read from it.
+pub(super) const AS_READ: &str = "ae:mesh";
 
 /// BAE's grid, sampled from the AE mesh `data`; `None` when it is not one.
 pub(super) fn grid(data: &[u8]) -> Option<Vec<u8>> {
@@ -70,6 +82,113 @@ pub(super) fn grid(data: &[u8]) -> Option<Vec<u8>> {
         }
     }
     Some(out)
+}
+
+/// How far BAE's `grid` moves the point `at` (0 to 1): bilinear between its
+/// nodes, as it is drawn. `None` when it is no grid of BAE's.
+fn field(grid: &[u8]) -> Option<impl Fn(P) -> P + '_> {
+    let [cols, rows] = [0, 1].map(|i| usize::from(*grid.get(i).unwrap_or(&0)));
+    let size = 2..=32;
+    if !size.contains(&cols) || !size.contains(&rows) || grid.len() != 2 + cols * rows * 8 {
+        return None;
+    }
+    let nodes = grid[2..].as_chunks::<4>().0;
+    let node = move |c: usize, r: usize, k: usize| -> f64 {
+        f64::from(f32::from_le_bytes(nodes[(r * cols + c) * 2 + k]))
+    };
+    Some(move |[u, v]: P| {
+        let (x, y) = (u * (cols - 1) as f64, v * (rows - 1) as f64);
+        let (c, r) = ((x as usize).min(cols - 2), (y as usize).min(rows - 2));
+        let (s, t) = (x - c as f64, y - r as f64);
+        std::array::from_fn(|k| {
+            let row = |r| (1.0 - s) * node(c, r, k) + s * node(c + 1, r, k);
+            (1.0 - t) * row(r) + t * row(r + 1)
+        })
+    })
+}
+
+/// AE's mesh of `cells` columns and rows from BAE's `grid`: its vertices are
+/// where the grid moves them, and each edge goes through the points the grid
+/// has a third and two thirds along it (straight ones stay straight).
+fn aes_mesh(grid: &[u8], [columns, rows]: [usize; 2]) -> Option<Vec<u8>> {
+    let field = field(grid)?;
+    let cells = [columns, rows].map(|n| n.clamp(1, 31));
+    let moved = |[c, r]: P| -> P {
+        let at = [c / cells[0] as f64, r / cells[1] as f64];
+        let by = field(at);
+        [at[0] + by[0], at[1] + by[1]]
+    };
+    // The control point next to `from` of the edge to its neighbour `step` away.
+    let handle = |from: P, step: P| -> P {
+        let [c, r] = [from[0] + step[0], from[1] + step[1]];
+        if c < 0.0 || r < 0.0 || c > cells[0] as f64 || r > cells[1] as f64 {
+            return moved(from);
+        }
+        let along = |t: f64| moved([from[0] + step[0] * t, from[1] + step[1] * t]);
+        let [a, b, c, d] = [0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0].map(along);
+        std::array::from_fn(|k| (18.0 * b[k] - 5.0 * a[k] - 9.0 * c[k] + 2.0 * d[k]) / 6.0)
+    };
+    let mut out = Vec::new();
+    for n in cells {
+        out.extend((n as u32 + 1).to_be_bytes());
+    }
+    out.extend([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x0d, 0x0d]);
+    for r in 0..=cells[1] {
+        for c in 0..=cells[0] {
+            let at = [c as f64, r as f64];
+            let up_right_down_left = [[0., -1.], [1., 0.], [0., 1.], [-1., 0.]];
+            let points = [moved(at)].into_iter();
+            for p in points.chain(up_right_down_left.map(|step| handle(at, step))) {
+                out.extend(p.iter().flat_map(|v| (*v as f32).to_be_bytes()));
+            }
+        }
+    }
+    Some(out)
+}
+
+/// Mesh Warp's `effect` with its mesh as AE's, of as many rows and columns as
+/// the effect says.
+pub(super) fn as_ae_keeps(effect: &PrimTree) -> Cow<'_, PrimTree> {
+    let key = param_attr(MESH);
+    if !effect.spec.attrs.contains_key(&key) {
+        return Cow::Borrowed(effect);
+    }
+    let count = |id: u32| {
+        let a = effect.spec.attrs.get(&param_attr(id));
+        let v = a.and_then(|a| a.value.as_ref()?.as_f64());
+        v.unwrap_or(7.0).round() as usize
+    };
+    let cells = [count(COLUMNS), count(ROWS)];
+    let as_read = match effect
+        .spec
+        .attrs
+        .get(AS_READ)
+        .and_then(|a| a.value.as_ref())
+    {
+        Some(Value::Bytes(b)) => Some(b),
+        _ => None,
+    };
+    let as_read = as_read.and_then(|b| Some((grid(b)?, b)));
+    let mut out = effect.clone();
+    if let Some(a) = out.spec.attrs.get_mut(&key) {
+        let keys = a.keyframes.values_mut().map(|k| &mut k.value);
+        for value in a.value.iter_mut().chain(keys) {
+            let Value::Bytes(b) = value else { continue };
+            let aes = as_read.as_ref().filter(|(grid, _)| grid == b);
+            if let Some(mesh) = aes
+                .map(|(_, b)| (*b).clone())
+                .or_else(|| aes_mesh(b, cells))
+            {
+                *value = Value::Bytes(mesh);
+            }
+        }
+    }
+    Cow::Owned(out)
+}
+
+/// Whether `data` is a mesh as AE keeps it.
+pub(super) fn is_aes(data: &[u8]) -> bool {
+    grid(data).is_some()
 }
 
 #[cfg(test)]
@@ -140,6 +259,69 @@ mod tests {
         let [x, y] = node(&grid, 16, 16);
         assert!((x - 0.1).abs() < 0.01 && (y - 0.05).abs() < 0.01, "{x} {y}");
         assert_eq!(node(&grid, 0, 0), [0.0, 0.0]);
+    }
+
+    /// BAE's own grid as AE's mesh: AE draws it, and it reads back, as BAE drew
+    /// it.
+    #[test]
+    fn a_grid_of_ours_comes_back_from_aes_mesh() {
+        for (cols, rows) in [(8_u8, 8_u8), (4, 6), (32, 32)] {
+            let mut ours = vec![cols, rows];
+            for i in 0..usize::from(cols) * usize::from(rows) {
+                let wave = |k: usize| ((i * (3 + k)) as f32 * 0.7).sin() * 0.03;
+                // Smooth where it is finer than AE's mesh.
+                let x = (i % usize::from(cols)) as f32 / f32::from(cols - 1);
+                let d = if cols == 32 {
+                    [0.05 * x * (1.0 - x), 0.02 * x]
+                } else {
+                    [wave(0), wave(1)]
+                };
+                ours.extend(d.iter().flat_map(|v| v.to_le_bytes()));
+            }
+            let cells = if cols == 32 {
+                [7, 7]
+            } else {
+                [cols, rows].map(|n| usize::from(n) - 1)
+            };
+            let aes = aes_mesh(&ours, cells).unwrap();
+            assert_eq!(aes.len(), 20 + (cells[0] + 1) * (cells[1] + 1) * 40);
+            assert!(is_aes(&aes));
+            let back = grid(&aes).unwrap();
+            let field = field(&ours).unwrap();
+            for j in 0..32 {
+                for i in 0..32 {
+                    let wanted = field([i as f64 / 31.0, j as f64 / 31.0]);
+                    for (got, wanted) in node(&back, i, j).into_iter().zip(wanted) {
+                        assert!(
+                            (f64::from(got) - wanted).abs() < 2e-4,
+                            "{i} {j}: {got} {wanted}"
+                        );
+                    }
+                }
+            }
+        }
+        // A new effect's, to the byte.
+        let still = [&[2_u8, 2][..], &[0; 32]].concat();
+        let aes = aes_mesh(&still, [7, 7]).unwrap();
+        assert_eq!(
+            aes[..20],
+            [
+                0, 0, 0, 8, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x0d, 0x0d
+            ]
+        );
+        let first = [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0 / 21.0,
+            0.0,
+            0.0,
+            1.0 / 21.0,
+            0.0,
+            0.0_f32,
+        ];
+        assert_eq!(aes[20..60], first.map(f32::to_be_bytes).concat());
     }
 
     #[test]
