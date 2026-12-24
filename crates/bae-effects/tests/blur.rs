@@ -110,6 +110,11 @@ fn sharp_image(rect: IRect) -> Pixels {
 }
 
 fn gauss_case(blurriness: f64, dims: i64, repeat: bool, scale: f64, tol: f32) {
+    gauss_cases(blurriness, dims, repeat, scale, [tol, tol.max(4e-3)]);
+}
+
+/// `tol`: in 32 bpc and in 16.
+fn gauss_cases(blurriness: f64, dims: i64, repeat: bool, scale: f64, tol: [f32; 2]) {
     let Some(gpu) = context() else { return };
     let fx = builtin("ADBE Gaussian Blur 2");
     let in_rect = IRect::new(-20, 10, 300, 230);
@@ -150,7 +155,7 @@ fn gauss_case(blurriness: f64, dims: i64, repeat: bool, scale: f64, tol: f32) {
     };
     assert_eq!(bounds, expected_bounds);
     let soft = tolerance_scale(&gpu);
-    for (format, tol) in [(F32, tol * soft), (F16, tol.max(4e-3) * soft)] {
+    for (format, tol) in [(F32, tol[0] * soft), (F16, tol[1] * soft)] {
         let float = format == F32;
         // Nothing above white comes in below 32 bpc.
         let input = if float {
@@ -177,12 +182,108 @@ fn gauss_case(blurriness: f64, dims: i64, repeat: bool, scale: f64, tol: f32) {
 
 #[test]
 fn gaussian_direct() {
-    // σ < 6: exact separable kernel.
+    // σ < 4: exact separable kernel.
     gauss_case(5.0, 1, false, 1.0, 2e-5);
-    gauss_case(19.0, 1, true, 1.0, 2e-5);
+    gauss_case(13.8, 1, true, 1.0, 2e-5);
     gauss_case(12.0, 2, false, 1.0, 2e-5);
     gauss_case(12.0, 3, true, 1.0, 2e-5);
     gauss_case(0.7, 1, false, 1.0, 2e-5);
+}
+
+/// Letters of five by seven pixels, one after another.
+fn text(x: i32, y: i32) -> bool {
+    const LETTERS: [[u8; 7]; 6] = [
+        [14, 17, 17, 31, 17, 17, 17],
+        [31, 16, 16, 30, 16, 16, 31],
+        [30, 17, 17, 30, 20, 18, 17],
+        [15, 16, 16, 14, 1, 1, 30],
+        [17, 18, 20, 24, 20, 18, 17],
+        [14, 17, 19, 21, 25, 17, 14],
+    ];
+    let letter = LETTERS[(x / 6 + 2 * (y / 9)) as usize % LETTERS.len()];
+    let row = letter.get(y as usize % 9).copied().unwrap_or(0);
+    (row << (x % 6)) & 16 != 0
+}
+
+/// How much a blurred picture flickers as it moves by a pixel, in levels of 255: next to
+/// nothing in all pixels but one in a thousand, and nowhere more than two.
+#[test]
+fn a_gaussian_moves_with_the_picture() {
+    let Some(gpu) = context() else { return };
+    let fx = builtin("ADBE Gaussian Blur 2");
+    let rect = IRect::new(0, 0, 260, 220);
+    let content = IRect::new(80, 80, 180, 140);
+    let mut noise = vec![0.0f32; 100 * 60];
+    let mut seed = 7u32;
+    for v in &mut noise {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        *v = (seed >> 16) as f32 / 65536.0;
+    }
+    let random = |x: i32, y: i32| noise[((y - 80) * 100 + x - 80) as usize];
+    type Picture<'a> = &'a dyn Fn(i32, i32) -> f32;
+    let pictures: [(&str, Picture<'_>); 4] = [
+        ("lines", &|x, y| {
+            let line = x % 23 == 5 || y % 17 == 3 || (x - 2 * y).rem_euclid(61) < 2;
+            f32::from(u8::from(line))
+        }),
+        ("text", &|x, y| f32::from(u8::from(text(x, y)))),
+        ("noise", &|x, y| random(x, y)),
+        ("highlights", &|x, y| match random(x, y) > 0.998 {
+            true => 8.0,
+            false => 0.0,
+        }),
+    ];
+    let soft = tolerance_scale(&gpu);
+    let mut wrong = Vec::new();
+    for (name, picture) in pictures {
+        for (format, blurriness) in [F32, F16].iter().flat_map(|f| MOVED.map(|b| (*f, b))) {
+            let float = format == F32;
+            let moved = [[0, 0], [1, 0], [0, 1], [1, 1]].map(|[dx, dy]| {
+                let input = Pixels::new(rect, |x, y| {
+                    let (x, y) = (x - dx, y - dy);
+                    let inside = content.contains(&IRect::new(x, y, x + 1, y + 1));
+                    let v = if inside { picture(x, y) } else { 0.0 };
+                    let v = if float { v } else { v.min(1.0) };
+                    [v, v, v, 1.0]
+                });
+                let params = vec![(1, Value::Float(blurriness))];
+                let out = run_depth(&gpu, format, fx, params, &input, rect, 1.0, float);
+                move |x: i32, y: i32| out.get(x + dx, y + dy)[1].clamp(0.0, 1.0) * 255.0
+            });
+            let mut swings: Vec<f32> = (0..rect.y1 - 1)
+                .flat_map(|y| (0..rect.x1 - 1).map(move |x| (x, y)))
+                .map(|(x, y)| {
+                    let all = moved.each_ref().map(|out| out(x, y));
+                    let most = all.iter().copied().fold(f32::MIN, f32::max);
+                    most - all.iter().copied().fold(f32::MAX, f32::min)
+                })
+                .collect();
+            swings.sort_by(f32::total_cmp);
+            let most = swings[swings.len() - 1];
+            let nearly = swings[swings.len() - 1 - swings.len() / 1000];
+            let line = format!("{name} {blurriness} {format:?}: {nearly:.2}, at most {most:.2}");
+            eprintln!("{line}");
+            if nearly > 0.5 * soft || most > 2.0 * soft {
+                wrong.push(line);
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The Blurrinesses it is moved at: those that run at half the size.
+const MOVED: [f64; 5] = [14.0, 14.4, 15.7, 17.0, 20.8];
+
+#[test]
+fn gaussian_half() {
+    // σ from 4 to 6: at half size. In 32 bpc there are colours below black, and little
+    // light is a large part of the way from there to there.
+    let tol = [0.06, 0.016];
+    gauss_cases(14.0, 1, false, 1.0, tol);
+    gauss_cases(16.0, 2, true, 1.0, tol);
+    gauss_cases(16.0, 3, false, 1.0, tol);
+    gauss_cases(20.0, 1, true, 1.0, tol);
+    gauss_cases(20.0, 1, false, 1.0, tol);
 }
 
 #[test]
@@ -190,7 +291,7 @@ fn gaussian_pyramid() {
     // σ ≥ 6: downsample / blur / upsample. Values up to 3.0 (HDR spots); the
     // bound is relative to that range. Linear light (2.4) magnifies the
     // pyramid's small linear error in dark tones when converting back.
-    gauss_case(20.0, 1, false, 1.0, 0.016);
+    gauss_case(21.0, 1, false, 1.0, 0.016);
     gauss_case(25.0, 1, true, 1.0, 0.016);
     gauss_case(30.0, 1, false, 1.0, 0.016);
     gauss_case(60.0, 1, true, 1.0, 0.016);
@@ -201,7 +302,7 @@ fn gaussian_pyramid() {
 #[test]
 fn gaussian_half_resolution() {
     // Blurriness is scaled by the downsample factor.
-    gauss_case(38.0, 1, false, 0.5, 2e-5);
+    gauss_case(26.0, 1, false, 0.5, 2e-5);
     gauss_case(100.0, 1, true, 0.5, 0.016);
 }
 
@@ -212,7 +313,7 @@ fn a_tile_is_the_same_as_in_the_whole() {
     let Some(gpu) = context() else { return };
     let in_rect = IRect::new(0, 0, 320, 240);
     let input = sharp_image(in_rect);
-    let gaussian = [10.0, 45.0, 120.0].map(|b| {
+    let gaussian = [10.0, 15.0, 45.0, 120.0].map(|b| {
         let params = vec![(1, Value::Float(b)), (3, Value::Bool(false))];
         ("ADBE Gaussian Blur 2", params)
     });
@@ -250,7 +351,15 @@ fn wide_blurs_are_the_same_as_with_the_surroundings_drawn() {
     let fx = builtin("ADBE Gaussian Blur 2");
     let rect = IRect::new(-13, 21, 88, 76);
     let input = sharp_image(rect);
-    for (blurriness, dims) in [(40.0, 1), (170.0, 1), (170.0, 2), (170.0, 3), (400.0, 1)] {
+    for (blurriness, dims) in [
+        (15.0, 1),
+        (15.0, 2),
+        (40.0, 1),
+        (170.0, 1),
+        (170.0, 2),
+        (170.0, 3),
+        (400.0, 1),
+    ] {
         // As far as the kernel goes, and the blocks of the level at its end.
         let reach = (9.0 * BLURRINESS_TO_SIGMA * blurriness) as i32;
         for repeat in [true, false] {

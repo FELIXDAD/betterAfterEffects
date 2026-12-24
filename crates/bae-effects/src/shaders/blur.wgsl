@@ -409,6 +409,56 @@ fn halved(t: vec2<i32>) -> vec4<f32> {
     return acc;
 }
 
+// `halve` with eight texels a side (`Filter::Eight` in fit.rs), of an image that costs
+// something to read: a group reads each texel once, adds them up along its rows, and
+// those along its columns.
+
+const EIGHT: vec4<f32> = vec4<f32>(1.0, 7.0, 21.0, 35.0) / 128.0;
+const WIDE: i32 = 22; // texels a side that eight halved ones are made of
+var<workgroup> wide_texels: array<Cached, 484>; // WIDE * WIDE
+var<workgroup> wide_rows: array<vec4<f32>, 176>; // 8 * WIDE
+
+@compute @workgroup_size(8, 8, 1)
+fn halve_wide(
+    @builtin(workgroup_id) wg: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+    @builtin(local_invocation_index) index: u32,
+) {
+    let two = u.factor > vec2<i32>(1);
+    let size = select(vec2<i32>(8), vec2<i32>(WIDE), two);
+    let t0 = u.dst_rect.xy + vec2<i32>(wg.xy) * 8;
+    let corner = u.base + t0 * u.factor - select(vec2<i32>(0), vec2<i32>(3), two);
+    for (var k = i32(index); k < size.x * size.y; k = k + 64) {
+        wide_texels[k] = cached(load_src(corner + vec2<i32>(k % size.x, k / size.x)));
+    }
+    workgroupBarrier();
+    for (var k = i32(index); k < 8 * size.y; k = k + 64) {
+        let at = k / 8 * size.x + k % 8 * u.factor.x;
+        var sum = uncached(wide_texels[at]);
+        if (two.x) {
+            sum = (sum + uncached(wide_texels[at + 7])) * EIGHT.x
+                + (uncached(wide_texels[at + 1]) + uncached(wide_texels[at + 6])) * EIGHT.y
+                + (uncached(wide_texels[at + 2]) + uncached(wide_texels[at + 5])) * EIGHT.z
+                + (uncached(wide_texels[at + 3]) + uncached(wide_texels[at + 4])) * EIGHT.w;
+        }
+        wide_rows[k] = sum;
+    }
+    workgroupBarrier();
+    let t = t0 + vec2<i32>(lid.xy);
+    if (any(t >= u.dst_rect.zw)) {
+        return;
+    }
+    let at = i32(lid.y) * u.factor.y * 8 + i32(lid.x);
+    var sum = wide_rows[at];
+    if (two.y) {
+        sum = (sum + wide_rows[at + 56]) * EIGHT.x
+            + (wide_rows[at + 8] + wide_rows[at + 48]) * EIGHT.y
+            + (wide_rows[at + 16] + wide_rows[at + 40]) * EIGHT.z
+            + (wide_rows[at + 24] + wide_rows[at + 32]) * EIGHT.w;
+    }
+    store_dst(t, sum);
+}
+
 // ---- Enlarging a level with the cubic B-spline ----------------------------------
 //
 // Output pixel p lies at the same texel coordinate as in `upsample`, and gets the
@@ -428,6 +478,11 @@ fn enlarge(@builtin(global_invocation_id) id: vec3<u32>) {
 
 // The B-spline's weights along an axis of the texels before and at i (in x: the
 // second's share of the two, in y: what both have), and of the two after it.
+//
+// The shares are of 256, as finely as GPUs filter between two texels. What the two
+// pairs have makes up for the rest: a slope stays a straight one. Shares a GPU rounds
+// by itself make a pixel's place among its texels show, and a thin line flicker by a
+// level of 255 as it moves.
 struct Spline {
     near: vec2<f32>,
     far: vec2<f32>,
@@ -442,9 +497,10 @@ fn spline(t: f32, halved: bool) -> Spline {
     let before = s * s * s / 6.0;
     let at = (4.0 - 3.0 * t * t * (2.0 - t)) / 6.0;
     let last = t * t * t / 6.0;
-    let near = before + at;
-    let far = 1.0 - near;
-    return Spline(vec2<f32>(at / near, near), vec2<f32>(last / far, far));
+    let two = before + at;
+    let share = round(vec2<f32>(at / two, last / (1.0 - two)) * 256.0) / 256.0;
+    let near = (1.0 + share.y - t) / (2.0 + share.y - share.x);
+    return Spline(vec2<f32>(share.x, near), vec2<f32>(share.y, 1.0 - near));
 }
 
 // ---- Nothing to blur, only `first` and `last` ----------------------------------

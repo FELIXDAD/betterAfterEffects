@@ -154,7 +154,7 @@ impl GaussianBlur {
         if !params.float || ink.is_empty() {
             return near;
         }
-        let cell = sigma.map(blur::level_factor);
+        let cell = sigma.map(|sigma| blur::halved(self.shape(), sigma));
         let edge = Edge::Transparent;
         let seen = blur::plan_shape(self.shape(), IRect::EMPTY, sigma, edge, ink).read;
         near.union(&seen.inflate(cell[0].max(cell[1])))

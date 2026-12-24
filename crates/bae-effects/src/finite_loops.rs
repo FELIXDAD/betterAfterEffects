@@ -28,6 +28,7 @@ const KERNELS: &[(&str, &[&str], &str)] = &[
             "downsample",
             "halve",
             "halve_filtered",
+            "halve_wide",
             "box_rounds",
             "box_level",
             "box_line",
