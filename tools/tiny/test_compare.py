@@ -49,13 +49,14 @@ class Compare(unittest.TestCase):
                 return (reply(1, {}) + reply(2, {"tools": [{"name": "script_run"}]})
                         + reply(3, {"content": [{"text": text}]}))
             self.assertEqual(args[1].read_bytes(), b"fixture")
-            args[-1].write_bytes(png(int(args[5]) + int(change and binary == right)))
+            value = 0 if freeze else int(args[5]) + int(change and binary == right)
+            args[-1].write_bytes(png(value))
 
         with tempfile.TemporaryDirectory() as directory, patch("compare.run", fake):
             left, right = [Path(directory) / name for name in ("a", "b")]
             for program in (left, right):
                 program.write_bytes(b"test")
-            change = False
+            change = freeze = False
             with patch("sys.argv", ["compare.py", str(left), str(right)]), \
                     contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(compare.main(), 2)
@@ -66,7 +67,18 @@ class Compare(unittest.TestCase):
                 self.assertEqual(compare.main(), 0)
                 change = True
                 self.assertEqual(compare.main(), 1)
+                freeze = True
+                self.assertEqual(compare.main(), 2)
+                change = freeze = False
                 right.write_bytes(b"other")
+                self.assertEqual(compare.main(), 2)
+                compare.sys.argv.append("--launcher")
+                body = right.parent / "program" / "bae.exe"
+                body.parent.mkdir()
+                body.write_bytes(left.read_bytes())
+                compare.sidecar(body).write_text(json.dumps(data))
+                self.assertEqual(compare.main(), 0)
+                body.write_bytes(b"unexpected")
                 self.assertEqual(compare.main(), 2)
 
 

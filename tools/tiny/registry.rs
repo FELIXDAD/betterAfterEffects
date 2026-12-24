@@ -14,6 +14,17 @@ fn tiny_registry() {
     for info in all.infos() {
         add("commands", info.id.clone(), json!(info));
     }
+    // Includes the selection and branch tools hidden by standalone stdio.
+    for tool in bae_agent::tools::catalog(&all, bae_agent::Permission::AnyLayer) {
+        add(
+            "mcp.catalog",
+            tool.name,
+            json!({
+                "id": tool.id, "title": tool.title, "description": tool.description,
+                "input": tool.input_schema.as_ref(), "read_only": tool.read_only,
+            }),
+        );
+    }
     for (name, title) in names(&assembled) {
         add("labels", name, json!(title));
     }
@@ -46,7 +57,22 @@ fn tiny_registry() {
     }
     for e in app.get_registry::<Keymap>().unwrap().snapshot().iter() {
         for (i, binding) in e.item().bindings.iter().enumerate() {
-            add("shortcuts", format!("{}[{i}]", e.id()), json!(binding));
+            add("shortcuts", format!("map/{}[{i}]", e.id()), json!(binding));
+        }
+    }
+    for e in app
+        .get_registry::<bae_ui::KeymapBindings>()
+        .unwrap()
+        .snapshot()
+        .iter()
+    {
+        let map = e.item();
+        for (i, binding) in map.bindings.iter().enumerate() {
+            add(
+                "shortcuts",
+                format!("extension/{}[{i}]", e.id()),
+                json!([map.keymap, map.workspace, binding]),
+            );
         }
     }
     for e in app
