@@ -4210,12 +4210,14 @@ fn feed_event(
     let alone = may_paste(event).then(clipboard::alone);
     let response = state.on_window_event(window, event);
     drop(alone);
+    // (In a text field there is nothing to paste where the clipboard has no text.)
     #[cfg(windows)]
-    if let WindowEvent::KeyboardInput {
-        event: key,
-        is_synthetic: false,
-        ..
-    } = event
+    if !typing
+        && let WindowEvent::KeyboardInput {
+            event: key,
+            is_synthetic: false,
+            ..
+        } = event
         && key.state.is_pressed()
     {
         let input = state.egui_input_mut();
