@@ -1908,6 +1908,56 @@ fn after_effects_presets_are_listed_in_their_folders() {
     assert!(find(&fx, &mut panel, "Deep").is_some());
 }
 
+/// An effect found by typing and dragged away: the search field has the keys no more, so
+/// Ctrl+Z takes back the effect and not the text.
+#[test]
+fn dragging_an_effect_ends_typing_in_the_search_field() {
+    let mut fx = Fx::new();
+    fx.comp_with_layer();
+    let mut panel = browser::EffectsPanel::default();
+    let place = |fx: &Fx, panel: &mut browser::EffectsPanel, label: &str| -> Pos2 {
+        let (_, out) = fx.frame_with_input("effects", panel, Vec::new());
+        let mut texts = out.shapes.iter().filter_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == label => {
+                Some(t.visual_bounding_rect().center())
+            }
+            _ => None,
+        });
+        // The row is below the field, which may say the same.
+        texts
+            .next_back()
+            .unwrap_or_else(|| panic!("{label} is not shown"))
+    };
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    let field = place(&fx, &mut panel, "Search");
+    fx.frame_with_input(
+        "effects",
+        &mut panel,
+        vec![egui::Event::PointerMoved(field)],
+    );
+    fx.frame_with_input("effects", &mut panel, vec![button(field, true)]);
+    fx.frame_with_input("effects", &mut panel, vec![button(field, false)]);
+    let typed = vec![egui::Event::Text("Tint".into())];
+    fx.frame_with_input("effects", &mut panel, typed);
+    assert!(fx.ctx.text_edit_focused());
+
+    let row = place(&fx, &mut panel, "Tint");
+    assert!(row.y > field.y + 20.0);
+    fx.frame_with_input("effects", &mut panel, vec![egui::Event::PointerMoved(row)]);
+    fx.frame_with_input("effects", &mut panel, vec![button(row, true)]);
+    for step in 1..4 {
+        let to = row - vec2(20.0 * step as f32, 0.0);
+        fx.frame_with_input("effects", &mut panel, vec![egui::Event::PointerMoved(to)]);
+    }
+    assert!(egui::DragAndDrop::has_any_payload(&fx.ctx), "it is dragged");
+    assert!(!fx.ctx.text_edit_focused());
+}
+
 impl Fx {
     /// An edit action (Copy, Paste …) with Effect Controls in front, its
     /// commands run, the session caught up (the new effects selected).
