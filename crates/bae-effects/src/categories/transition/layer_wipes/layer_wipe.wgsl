@@ -59,7 +59,7 @@ fn oscillation(cell:vec2i,seed:u32,speed:f32)->f32{
 fn card_wipe(pos:vec2f,size:vec2f)->vec4f{
     let homogeneous=u.inverse*vec3f(pos,1);
     // (Below 0 it is behind the camera.)
-    if abs(homogeneous.z)<1e-9 || (val(28)==1.0 && homogeneous.z<0.0){return vec4f(0);}
+    if abs(homogeneous.z)<1e-9 || (val(28)!=2.0 && homogeneous.z<0.0){return vec4f(0);}
     let uv=homogeneous.xy/homogeneous.z;
     let rows=max(1.0,round(val(10)));
     let cols=select(max(1.0,round(val(12))),rows,val(8)==2.0);

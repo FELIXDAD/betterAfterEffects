@@ -53,7 +53,11 @@ fn rotate_order(v: vec3f, a: vec3f, order: u32) -> vec3f {
 }
 
 fn camera(v: vec3f, base: u32) -> vec2f {
-    if f(base) == 3. && frame.timing.z > 0. {
+    if f(base) == 3. {
+        // (Nothing shows of a 2D layer in a comp without a camera, as in AE 26.2.1.)
+        if frame.timing.z <= 0. {
+            return vec2f(-1e6);
+        }
         let q = frame.projection * vec4f(v, 1.);
         return q.xy / max(.001, q.w);
     }

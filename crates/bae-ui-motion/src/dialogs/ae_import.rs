@@ -391,6 +391,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "BAE 不支持这个值；作为 AE 数据保留",
     ),
     (
+        "color profile BAE does not have: the project's working space is used",
+        "BAE 没有这个颜色配置文件：改用项目工作空间",
+    ),
+    (
         "text animator property BAE does not apply yet: kept as AE data",
         "BAE 暂时不应用的文字动画器属性：作为 AE 数据保留",
     ),

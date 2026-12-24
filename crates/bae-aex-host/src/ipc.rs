@@ -25,6 +25,7 @@ use bae_ipc::shm::{Shm, ShmSpec};
 use bae_ipc::{read_message, write_message};
 use serde::{Deserialize, Serialize};
 
+use crate::answers::{Answers, Question};
 use crate::caps::EffectCaps;
 use crate::definitions::{Definition, Told};
 use crate::keys::{KeySet, KeysHeld};
@@ -1640,6 +1641,8 @@ pub struct Runner {
     serves: String,
     /// The [`Kept::id`] sent with the request it works on.
     restores: Option<u64>,
+    /// What it said to [`Runner::bounds`].
+    answers: Answers,
     /// The plug-in file, and what [`log_runner_output`] found once its error output
     /// ended; none for a runner without CUDA.
     cuda_crashed: Option<(PathBuf, Receiver<bool>)>,
@@ -1738,6 +1741,7 @@ impl Runner {
             told: Told::default(),
             serves: String::new(),
             restores: None,
+            answers: Answers::default(),
             cuda_crashed: cuda.map(|plugin| (plugin.to_owned(), cuda_crashed)),
         })
     }
@@ -1962,6 +1966,11 @@ impl Runner {
                 "the plug-in runner has stopped".into(),
             ));
         }
+        match request {
+            Request::Bounds { .. } => {}
+            Request::Render { instance, at, .. } => self.answers.drawn(*instance, *at),
+            _ => self.answers.clear(),
+        }
         let stdin = self.stdin.as_mut().expect("open until dropped");
         if let Err(e) = write_message(stdin, request) {
             return Err(self.stop(format!("the plug-in runner is gone: {e}")));
@@ -2112,6 +2121,17 @@ impl Runner {
         comp: &[CompLayer],
         context: &FrameContext,
     ) -> Result<PreRendered, RunnerError> {
+        let question = Question {
+            instance,
+            at,
+            values,
+            frame,
+            comp,
+            context,
+        };
+        if let Some(said) = self.answers.to(&question) {
+            return Ok(said);
+        }
         let request = Request::Bounds {
             instance,
             at,
@@ -2121,7 +2141,10 @@ impl Runner {
             context: self.told(instance, context),
         };
         match self.exchange_frame(&request)? {
-            Reply::Bounds(p) => Ok(p),
+            Reply::Bounds(said) => {
+                self.answers.keep(&question, &said);
+                Ok(said)
+            }
             Reply::NeedsLayers(what) => Err(RunnerError::NeedsLayers(what)),
             other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
         }
