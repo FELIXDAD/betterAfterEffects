@@ -421,9 +421,10 @@ fn make(gpu: &Arc<GpuContext>, asked: &Asked<'_>, layer: IRect, scale: f64) -> O
         (at, view)
     };
     let sums = strokes.map(|s| {
-        let mut bytes = Vec::with_capacity(s.sums.len() * 8);
-        for sum in s.sums.iter().flatten() {
-            bytes.extend_from_slice(&sum.to_le_bytes());
+        let mut bytes = vec![0; s.sums.len() * 8];
+        for (bytes, sums) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(&s.sums) {
+            let [fore, back] = sums.map(|v| u64::from(v.to_bits()));
+            *bytes = (fore | back << 32).to_le_bytes();
         }
         (s.area, bytes)
     });
