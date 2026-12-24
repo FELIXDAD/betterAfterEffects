@@ -460,11 +460,14 @@ pub struct PreparedFrame {
     plan: Built,
 }
 
-/// How much of the GPU's memory one image may take: a third of BAE's limit.
+/// How much of the GPU's memory an image an effect asks for may take: a third of what BAE
+/// may use of the card's own, a gigabyte at least. (Not of what the system lets it use
+/// now, which gets less as other programs take theirs.)
 fn largest_image() -> Option<u64> {
     #[cfg(feature = "media")]
     {
-        bae_media::memory::gpu_memory().map(|memory| memory.limit() / 3)
+        use bae_media::memory::{gpu_memory, max_percent};
+        gpu_memory().map(|m| (m.total / 300 * u64::from(max_percent())).max(1 << 30))
     }
     #[cfg(not(feature = "media"))]
     None
@@ -1002,6 +1005,13 @@ impl Renderer {
     /// The latest histogram taken ([`Renderer::set_histogram_probe`]).
     pub fn histogram(&self) -> Option<Arc<crate::probe::Histogram>> {
         self.histogram.lock().clone()
+    }
+
+    /// The most bytes an image an effect asks for may take (else it follows the GPU's
+    /// memory): for tests.
+    #[doc(hidden)]
+    pub fn set_effect_room(&mut self, bytes: u64) {
+        self.pool.set_largest(bytes);
     }
 
     fn budget_pool(&mut self) {

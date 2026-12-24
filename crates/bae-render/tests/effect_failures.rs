@@ -37,8 +37,12 @@ impl Effect for Flaky {
         ctx: &mut EncodeContext<'_>,
         params: &EffectParams<'_>,
         input: &GpuImage,
-        _roi: IRect,
+        roi: IRect,
     ) -> Result<GpuImage, RenderError> {
+        if self.def.match_name == "test.asks" {
+            ctx.allocate(roi, 1.0)?;
+            return Ok(input.clone());
+        }
         // A picture of a few pixels: there is room for many.
         assert!((1000..usize::MAX).contains(&params.pictures));
         let fail = self.fail.load(Ordering::Relaxed);
@@ -190,6 +194,51 @@ fn an_effect_that_cannot_be_drawn_does_not_end_the_export() {
 #[test]
 fn an_effect_without_room_does_not_end_the_export() {
     left_out("no-room", "image of 1048576×8 exceeds");
+}
+
+/// What there is room for limits only what effects ask for: comps, their layers and the
+/// comps in them are drawn as large as they are.
+#[test]
+fn only_an_effect_is_left_out_for_want_of_room() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut r = Renderer::new(gpu.clone());
+    let mut effect = flaky(Arc::new(AtomicBool::new(false)));
+    Arc::get_mut(&mut effect).unwrap().def.match_name = "test.asks".into();
+    r.effects_mut().register(effect);
+    let path = |p: &str| PrimPath::new(p).unwrap();
+    let solid = |p: &str| {
+        let content = LayerContent::Solid {
+            color: [1.0, 0.0, 0.0, 1.0],
+            width: 640,
+            height: 640,
+        };
+        RenderLayer::new(path(p), content)
+    };
+    let mut inner = RenderComp::new(path("/comps/inner"), 640, 640);
+    inner.layers = vec![solid("/comps/inner/layers/l")];
+    let content = LayerContent::Comp(Arc::new(inner));
+    let mut layer = RenderLayer::new(path("/comps/outer/layers/l"), content);
+    layer.effects = vec![RenderEffect {
+        path: path("/comps/outer/layers/l/effects/x"),
+        effect: "test.asks".into(),
+        enabled: true,
+        params: Vec::new(),
+    }];
+    let mut comp = RenderComp::new(path("/comps/outer"), 640, 640);
+    comp.layers = vec![layer];
+    for (room, left_out) in [(8 * 640 * 640, 0), (8 * 640 * 640 - 1, 1), (1, 1)] {
+        r.set_effect_room(room);
+        comp.time = bae_model::Time::from_flicks(room as i64);
+        let frame = r.render_frame(&comp, &RenderRequest::default()).unwrap();
+        assert_eq!(frame.effect_failures.len(), left_out, "room for {room}");
+        let raw = bae_gpu::transfer::read_texture(&gpu, &frame.image.texture).unwrap();
+        for at in [8, 632] {
+            let red = half::f16::from_le_bytes(raw.pixel(at, at)[..2].try_into().unwrap());
+            assert_eq!(red.to_f32(), 1.0, "room for {room}");
+        }
+    }
 }
 
 /// The effect `test.<name>` fails with `message` and leaves the layer as it was.

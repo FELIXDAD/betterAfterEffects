@@ -28,8 +28,8 @@ pub const POOL_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::RENDER_ATTACHME
     .union(wgpu::TextureUsages::COPY_DST);
 
 const BUCKET: u32 = 64;
-/// The most bytes one image may take where the GPU's memory is not known: the largest
-/// all GPUs can make, 16384 × 16384 at 32 bits.
+/// The most bytes an image an effect asks for may take where the GPU's memory is not known:
+/// the largest all GPUs can make, 16384 × 16384 at 32 bits.
 const LARGEST: u64 = 4 << 30;
 
 /// With [`TexturePool::set_reuse_larger`], a free texture of another size is
@@ -276,14 +276,6 @@ impl TexturePool {
             });
         }
         let mut size = [bucket(w).min(limit), bucket(h).min(limit)];
-        let bytes = u64::from(size[0]) * u64::from(size[1]) * bytes_per_texel(format);
-        if bytes > self.largest {
-            return Err(RenderError::TooMuch {
-                width: w,
-                height: h,
-                bytes,
-            });
-        }
         // Tests: a new texture, with something in it.
         let leftovers = crate::testing::leftovers();
         if leftovers.is_some() && self.reuse_larger {
@@ -403,10 +395,30 @@ impl TexturePool {
         self.working_budget = bytes;
     }
 
-    /// The most bytes one image may take. An effect that enlarges its layer a hundredfold
-    /// and one after it that has to see all of that ask for more than there is.
+    /// The most bytes an image an effect asks for may take. One that enlarges its layer a
+    /// hundredfold and one after it that has to see all of that ask for more than there is.
     pub fn set_largest(&mut self, bytes: u64) {
         self.largest = bytes;
+    }
+
+    /// Whether an effect may have such an image ([`Self::set_largest`]). Comps and layers
+    /// may be as large as the GPU makes them.
+    pub fn room(
+        &self,
+        format: wgpu::TextureFormat,
+        rect: IRect,
+        pixel_scale: f64,
+    ) -> Result<(), RenderError> {
+        let [width, height] = crate::source::texels_for(rect, pixel_scale);
+        let bytes = u64::from(width) * u64::from(height) * bytes_per_texel(format);
+        match bytes <= self.largest {
+            true => Ok(()),
+            false => Err(RenderError::TooMuch {
+                width,
+                height,
+                bytes,
+            }),
+        }
     }
 
     /// Drops textures idle for too long and idle textures beyond the idle
@@ -556,21 +568,6 @@ mod tests {
             pool.end_frame();
             assert_eq!(pool.stats().textures, 0, "an unused frame later");
         }
-    }
-
-    /// One image takes no more than its share of the memory.
-    #[test]
-    fn an_image_without_room_is_refused() {
-        let Some(gpu) = bae_gpu::testing::shared_context() else {
-            return;
-        };
-        let format = wgpu::TextureFormat::Rgba16Float;
-        let mut pool = TexturePool::new(0);
-        pool.set_largest(8 * 640 * 640);
-        let mut fits = |n| pool.acquire(gpu.device(), format, IRect::from_size(n, n), 1.0);
-        assert!(fits(640).is_ok());
-        assert!(matches!(fits(641), Err(RenderError::TooMuch { .. })));
-        assert_eq!(pool.stats().created, 1);
     }
 
     /// Images that change size every frame, a few sizes in turn: while frames

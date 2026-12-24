@@ -284,6 +284,22 @@ pub(crate) struct Executed {
 struct PoolAllocator<'a> {
     pool: &'a mut TexturePool,
     device: &'a wgpu::Device,
+    /// For an effect: only what there is room for ([`TexturePool::room`]).
+    effect: bool,
+}
+
+impl PoolAllocator<'_> {
+    fn room(
+        &self,
+        rect: IRect,
+        pixel_scale: f64,
+        format: wgpu::TextureFormat,
+    ) -> Result<(), RenderError> {
+        match self.effect {
+            true => self.pool.room(format, rect, pixel_scale),
+            false => Ok(()),
+        }
+    }
 }
 
 impl ImageAllocator for PoolAllocator<'_> {
@@ -293,6 +309,7 @@ impl ImageAllocator for PoolAllocator<'_> {
         pixel_scale: f64,
         format: wgpu::TextureFormat,
     ) -> Result<GpuImage, RenderError> {
+        self.room(rect, pixel_scale, format)?;
         self.pool
             .acquire_written(self.device, format, rect, pixel_scale)
     }
@@ -303,6 +320,7 @@ impl ImageAllocator for PoolAllocator<'_> {
         pixel_scale: f64,
         format: wgpu::TextureFormat,
     ) -> Result<GpuImage, RenderError> {
+        self.room(rect, pixel_scale, format)?;
         self.pool
             .acquire_target(self.device, format, rect, pixel_scale)
     }
@@ -701,7 +719,11 @@ pub(crate) fn execute(
                 target
             }
             (NodeKind::Source(src), None) => {
-                let mut alloc = PoolAllocator { pool, device };
+                let mut alloc = PoolAllocator {
+                    pool,
+                    device,
+                    effect: false,
+                };
                 let mut ectx = EncodeContext {
                     gpu,
                     encoder: &mut encoder,
@@ -790,7 +812,11 @@ pub(crate) fn execute(
                     last: part.last,
                     before: before.as_ref(),
                 });
-                let mut alloc = PoolAllocator { pool, device };
+                let mut alloc = PoolAllocator {
+                    pool,
+                    device,
+                    effect: true,
+                };
                 let image_cache = tiles
                     .as_mut()
                     .filter(|c| {
