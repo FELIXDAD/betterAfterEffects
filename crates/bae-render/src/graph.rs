@@ -4044,8 +4044,11 @@ impl Builder<'_, '_> {
         // The masks go on what that one and those before it make of the whole layer, where
         // all of them change the colours alone, the hidden ones as those that show.
         let masked_after = around.filter(|&last| {
+            // (A median of the alpha too draws around the mask, and rounds its corners.)
             let same_alpha = |(e, i): &(Arc<dyn Effect>, RenderEffect)| {
-                e.transparency(&frame.params(i)).colors == Colors::PerPixel
+                let p = frame.params(i);
+                e.transparency(&p).colors == Colors::PerPixel
+                    && e.draws_within(&p, part).is_none_or(|to| to == part)
             };
             support.is_some()
                 && vector_transform.is_none()

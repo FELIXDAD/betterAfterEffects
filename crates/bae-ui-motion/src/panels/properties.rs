@@ -465,13 +465,7 @@ impl PropertiesPanel {
                         match edit {
                             ColorEdit::Live(c) => common::Edit::Live(Value::Color(c)),
                             ColorEdit::Commit(c) => common::Edit::Commit(Value::Color(c)),
-                            ColorEdit::Cancel => {
-                                let mut s = session.lock();
-                                if s.scrub.as_ref().is_some_and(|s| s.path == *first && s.attr == attr) {
-                                    s.scrub = None;
-                                }
-                                common::Edit::None
-                            }
+                            ColorEdit::Cancel => common::Edit::Cancel,
                             ColorEdit::None => common::Edit::None,
                         }
                     }
