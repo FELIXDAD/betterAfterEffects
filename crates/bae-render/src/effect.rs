@@ -1269,9 +1269,9 @@ pub trait Effect: Send + Sync {
         false
     }
 
-    /// What differs by a hair in its input differs by about as little in its picture: a
-    /// blur, a tint; not a threshold. A layer it is made of may be read between its texels
-    /// from a part of its picture then, which rounds a little otherwise.
+    /// What differs by a hair in its input differs by no more in its picture: a blur, a
+    /// tint; not a threshold, nor more contrast. A layer it is made of may be read between
+    /// its texels from a part of its picture then, which rounds a little otherwise.
     fn is_gentle(&self) -> bool {
         false
     }

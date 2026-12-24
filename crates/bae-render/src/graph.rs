@@ -4252,7 +4252,10 @@ impl Builder<'_, '_> {
             Content::Comp(nested) => OpInput::Image(match collapsed {
                 Some(node) => node,
                 None => {
-                    let gentle = effects.iter().all(|(e, _)| e.is_gentle());
+                    // (Between texels one of comps in comps is cut, not each: what they
+                    // differ by would add up.)
+                    let whole = matches!(&placement, Placement::Affine(t) if whole_texels(t, scale).is_some());
+                    let gentle = whole && effects.iter().all(|(e, _)| e.is_gentle());
                     self.gently(gentle, |b| {
                         b.composite(&nested, roi, scale, depth + 1, true)
                     })?
@@ -4802,7 +4805,10 @@ impl Builder<'_, '_> {
         }
         visiting.push(index);
         let before = std::mem::replace(&mut self.reach, IRect::EMPTY);
-        let op = self.layer_op(comp, index, needed, scale, depth, visiting);
+        // (What the matte differs by adds to what the layer does.)
+        let op = self.gently(false, |b| {
+            b.layer_op(comp, index, needed, scale, depth, visiting)
+        });
         let reach = std::mem::replace(&mut self.reach, before);
         visiting.pop();
         let mut op = op?;

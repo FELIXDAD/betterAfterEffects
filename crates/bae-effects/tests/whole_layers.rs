@@ -1051,6 +1051,57 @@ fn smaller_copies_of_a_part_have_the_cells_of_the_whole() {
     }
 }
 
+/// Comps in comps, each scaled and blurred, one behind a matte that is one too: only one
+/// of them is cut between its texels, so that what they differ by does not add up.
+#[test]
+fn comps_in_comps_differ_by_no_more_than_one() {
+    let Some(gpu) = context() else { return };
+    let mut renderer = renderer(&gpu);
+    let float = Value::Float;
+    let place = |mut layer: RenderLayer, scale: f64, by: [f64; 2], blur: f64| {
+        layer.transform =
+            DAffine2::from_scale_angle_translation(DVec2::splat(scale), 0.0, DVec2::from(by));
+        let blurred = vec![(1, float(blur)), (3, Value::Bool(false))];
+        with_effects(layer, &[("ADBE Gaussian Blur 2", blurred)])
+    };
+    let outer = |path: PrimPath, layers: &dyn Fn(&PrimPath) -> Vec<RenderLayer>| {
+        let mut comp = RenderComp::new(path.child("comp").unwrap(), SIZE[0], SIZE[1]);
+        comp.layers = layers(&comp.path);
+        RenderLayer::new(path, LayerContent::Comp(Arc::new(comp)))
+    };
+    let main = PrimPath::new("/comps/main").unwrap();
+    let middle = |path: &PrimPath| {
+        let small = |name: &str, at| nested(&path.child(name).unwrap(), Some(at));
+        let mut matte = place(small("m", [60.0, 40.0]), 1.31, [-20.3, 1.7], 1.5);
+        matte.visible = false;
+        let mut behind = place(small("b", [70.0, 45.0]), 0.93, [4.4, 6.1], 3.0);
+        let mode = TrackMatteMode::Alpha;
+        behind.track_matte = Some(TrackMatte { layer: 2, mode });
+        let other = place(small("c", [20.0, 60.0]), 0.617, [31.3, 12.8], 2.0);
+        vec![behind, other, matte]
+    };
+    let whole = outer(main.child("a").unwrap(), &|path| {
+        let inner = outer(path.child("in").unwrap(), &middle);
+        vec![place(inner, 0.883, [9.7, 5.2], 1.0)]
+    });
+    for depth in [BitDepth::Bpc8, BitDepth::Bpc16] {
+        for resolution in [Resolution::Full, Resolution::Half] {
+            for purpose in [RenderPurpose::Preview, RenderPurpose::Final] {
+                let mut comp = RenderComp::new(main.clone(), SIZE[0], SIZE[1]);
+                comp.layers = vec![place(whole.clone(), 1.07, [-3.3, 2.9], 2.0)];
+                let request = RenderRequest {
+                    depth,
+                    resolution,
+                    purpose,
+                    ..RenderRequest::full()
+                };
+                let how = differs(&gpu, &mut renderer, &comp, request, false);
+                assert!(how.is_none(), "{request:?}: {}", how.unwrap());
+            }
+        }
+    }
+}
+
 /// What it saves: 4K pictures under a blur and a tint, each behind a matte.
 ///
 /// `cargo test --release -p bae-effects --test whole_layers -- --ignored --nocapture`

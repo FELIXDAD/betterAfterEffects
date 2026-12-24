@@ -474,29 +474,19 @@ const NOT_IN_PARTS: &[&str] = &[
     "VISINF Grain Removal",
 ];
 
-/// Effects that blur, shade, move and mix: what differs by a hair before them does after
-/// ([`Effect::is_gentle`]). Not what draws a line somewhere (thresholds, keys, contours),
-/// measures the picture or moves pixels by another's values.
+/// Effects that blur, move and mix: what differs by a hair before them differs by no more
+/// after ([`Effect::is_gentle`]). Not what draws a line somewhere (thresholds, keys,
+/// contours), makes differences greater (levels, exposure, glows, sharpening), measures the
+/// picture or moves pixels by another's values.
 const GENTLE: &[&str] = &[
-    "ADBE Black&White",
     "ADBE Box Blur2",
-    "ADBE Brightness & Contrast 2",
-    "ADBE CHANNEL MIXER",
     "ADBE Channel Blur",
-    "ADBE Color Balance (HLS)",
-    "ADBE Color Balance 2",
     "ADBE Corner Pin",
-    "ADBE CurvesCustom",
     "ADBE Drop Shadow",
-    "ADBE Easy Levels2",
-    "ADBE Exposure2",
     "ADBE Fill",
     "ADBE Gaussian Blur 2",
     "ADBE Geometry2",
-    "ADBE Glo2",
-    "ADBE HUE SATURATION",
     "ADBE Invert",
-    "ADBE Lumetri",
     "ADBE Mirror",
     "ADBE Motion Blur",
     "ADBE Noise2",
@@ -504,13 +494,8 @@ const GENTLE: &[&str] = &[
     "ADBE PhotoFilterPS",
     "ADBE Radial Blur",
     "ADBE Ramp",
-    "ADBE Sharpen",
     "ADBE Tint",
-    "ADBE Tritone",
-    "ADBE Unsharp Mask2",
-    "ADBE Vibrance",
     "CC Composite",
-    "CC Toner",
 ];
 
 /// `effect` with what the lists above say of it, where they do. `obsolete`: it
