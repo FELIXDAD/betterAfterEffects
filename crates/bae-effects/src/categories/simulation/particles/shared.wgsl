@@ -48,7 +48,6 @@ const POLLY = 8u;
 const SHATTER = 9u;
 const CARDS = 10u;
 const PLAYGROUND=11u;
-const BALL=12u;
 const MERCURY=13u;
 const HAIR=14u;
 const MERCURY_FIELD=12.;

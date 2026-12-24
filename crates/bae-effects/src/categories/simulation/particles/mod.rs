@@ -1,4 +1,5 @@
 //! GPU particle simulation and layer-driven surface effects.
+mod balls;
 mod catalog;
 mod emission;
 mod engine;
@@ -370,7 +371,6 @@ impl Scene<'_> {
         let [w, h] = match kind {
             Kind::Hair => [0.25 * f(1) * (1. + f(3).abs()), 2. * f(2)],
             Kind::Bubbles => [0.018 * f(5) * layer; 2],
-            Kind::Ball => [(f(6) + 1.).max(1.) * f(7) * 0.01; 2],
             Kind::Systems => {
                 let size = 0.018 * (f(19) + f(20)) * layer;
                 // Lines are thin.
@@ -390,8 +390,8 @@ impl Scene<'_> {
         };
         let [across, down] = roi.size().map(f64::from);
         let pixels = w.max(0.).min(across) * h.max(0.).min(down);
-        // The two read the layer's pixels for every sprite.
-        let sprites = if matches!(kind, Kind::Hair | Kind::Ball) {
+        // Hair reads the layer's pixels for every sprite.
+        let sprites = if kind == Kind::Hair {
             262_144.
         } else {
             1_048_576.
@@ -413,8 +413,7 @@ impl Scene<'_> {
             | Kind::Drizzle
             | Kind::Scatter => 0.,
 
-            Kind::Mercury | Kind::Wave | Kind::Foam | Kind::Caustics => 0.,
-            Kind::Ball => tiles(f(6) + 1.),
+            Kind::Mercury | Kind::Wave | Kind::Foam | Kind::Caustics | Kind::Ball => 0.,
             Kind::Hair => 4. * (f(5) * self.size[0] as f64 * self.size[1] as f64 / 10000.).ceil(),
             // The grid and the exploded layer; the cannon's births are intervals.
             Kind::Playground => {
@@ -527,6 +526,11 @@ impl Simulation {
                     .and_then(|s| target.effect_mask(s))
                     .cloned(),
             );
+        }
+        if self.kind == Kind::Ball {
+            let rt = crate::gpu::runtime(target.gpu());
+            let balls = &engine::Engine::get(&rt)?.balls;
+            return balls::render(target, &scene, &input, out, balls);
         }
         engine::render(self.kind, target, &scene, &input, out, &maps)
     }
