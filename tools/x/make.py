@@ -31,5 +31,5 @@ for x in scenes:
     if name!='blend-100': continue
     x=x.replace('use strict','')
     body=re.sub(r"\n    return .*$","",(head+x.rstrip()),flags=re.S) if 'return app' in x else head+x.rstrip()
-    body+="\n app.project.bitsPerChannel=32; app.project.workingSpace='Rec.709 Gamma 2.4'; app.project.linearizeWorkingSpace=true; return [app.project.bitsPerChannel,app.project.workingSpace,app.project.linearizeWorkingSpace].join(' ');}());"
+    body+="\n app.project.bitsPerChannel=32; app.project.workingSpace='HDTV (Rec. 709)'; app.project.linearizeWorkingSpace=true; return [app.project.bitsPerChannel,app.project.workingSpace,app.project.linearizeWorkingSpace].join(' ');}());"
     script(out+'/'+name+'.bae','var FOLDER='+json.dumps(out)+';\n'+body)
