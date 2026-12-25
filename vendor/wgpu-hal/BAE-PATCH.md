@@ -95,3 +95,14 @@ wgpu 升级时，看上游的 `wgpu-hal/src/dx12/device.rs` 的 `load_shader` �
 - `Surface::do_not_wait_once`：显卡已经没有活、系统还是一秒没说哪张图空着（没见过，防万一），下一次照上游的做法不等就画，不让窗口停住。
 
 验证：`crates/bae-gpu/tests/surface_callbacks.rs` 的 `a_window_leaves_out_what_a_busy_gpu_cannot_show` 和 `a_frame_given_back_is_there_for_the_next_picture`（只在 Windows 上跑）。
+
+## DX12：显存最多用到系统给的 95%
+
+BAE 建设备时开了 `memory_budget_thresholds.for_resource_creation = 95`（`crates/bae-gpu/src/context.rs`）：再要就超过系统给这个程序的 95% 时，建贴图和缓冲直接报“显存不够”，不再真的去要。以前没有这道线：一个 32 位、开了色彩管理的工程，一帧里要了 26 GB，24 GB 的显卡驱动卡死，Windows 蓝屏。
+
+上游每建一个资源都问一次系统还剩多少，一帧几百个资源，问的时间和画几笔差不多。改了什么：
+
+- `src/dx12/suballocation.rs` 的 `Gate`：记住上一次问到的数，加上之后要的。10 毫秒内、而且用了不到一半时，不再问。快满的时候每次都问。
+- 系统给的数是 0（软件显卡不报）时不拦，否则在那上面什么都建不出来。
+
+报“显存不够”以后怎么办，在 `crates/bae-render/src/renderer.rs` 的 `render`：把留着备用的全还掉，每次少画一半，最多试四次；还不行就停下来，说清是谁占着显存。
