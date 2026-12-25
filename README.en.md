@@ -6,7 +6,7 @@
   <!-- Add the star and download badges back once the numbers are worth showing. -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-3B6BFF?style=flat&labelColor=24292f" alt="License: Apache-2.0"></a>
   <img src="https://img.shields.io/badge/macOS%20%7C%20Windows-3B6BFF?style=flat" alt="Runs on macOS and Windows">
-  <a href="https://space.bilibili.com/18607843"><img src="https://img.shields.io/badge/Bilibili-%E7%88%B1%E5%AD%A6%E4%B9%A0%E7%9A%84LLLL-3B6BFF?style=flat&labelColor=24292f&logo=bilibili&logoColor=white" alt="The author's Bilibili channel"></a>
+  <a href="https://www.bilibili.com/video/BV1cbSGz1EgS"><img src="https://img.shields.io/badge/Bilibili-watch%20the%20video-3B6BFF?style=flat&labelColor=24292f&logo=bilibili&logoColor=white" alt="The introduction video on Bilibili (in Chinese)"></a>
   <a href="https://rimlight.studio/"><img src="https://img.shields.io/badge/Website-rimlight.studio-3B6BFF?style=flat&labelColor=24292f&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSIyIj48Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSIxMCIvPjxwYXRoIGQ9Ik0yIDEyaDIwTTEyIDJjMyAzIDQgNi41IDQgMTBzLTEgNy00IDEwYy0zLTMtNC02LjUtNC0xMHMxLTcgNC0xMHoiLz48L3N2Zz4%3D&logoColor=white" alt="The author's website, rimlight.studio"></a>
 </p>
 
