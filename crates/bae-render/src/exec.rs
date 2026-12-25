@@ -2280,7 +2280,12 @@ impl ExecCtx<'_> {
                 // Batching uses one hardware scissor. Keep each instance's
                 // original region in the unused matte slot.
                 data.matte = [bounds.x0, bounds.y0, bounds.x1, bounds.y1].map(|v| v as f32);
-                if data.src[2] >= 1.0 && data.src[3] >= 1.0 && data.stays_within(&bounds, &canvas) {
+                let mixed = data.mode[1] & flags::STRAIGHT != 0 && !kept && !data.is_on_pixels();
+                if data.src[2] >= 1.0
+                    && data.src[3] >= 1.0
+                    && !mixed
+                    && data.stays_within(&bounds, &canvas)
+                {
                     Variant::WholeImage
                 } else {
                     Variant::AffineImage

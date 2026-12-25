@@ -644,24 +644,28 @@ fn large_area(a: vec2<f32>, b: vec2<f32>, rect: vec4<f32>) -> vec4<f32> {
 // `GpuContext::loads_edge_texels`.
 override LOAD_EDGE_TEXELS: bool = false;
 
+// The texels of `straight` images are the target's pixels: none are mixed.
+override ON_PIXELS: bool = false;
+
 // Bilinear interpolation of the layer's image at `q`, in texels, at most half
 // a texel within `end`, where its content ends. With `LOAD_EDGE_TEXELS` a
 // lookup that reached the texel beyond, if with weight 0, loads its texels,
-// weighted in the 1/256 steps of the filter. So does every lookup in a `straight`
-// image (Vello's shapes and text): mixed before they are multiplied, the transparent
-// texels around a letter would darken its edge.
+// weighted in the 1/256 steps of the filter. So does a lookup at an edge in a
+// `straight` image (Vello's shapes and text): mixed before they are multiplied, the
+// transparent texels around a letter would darken it. Between texels that are all
+// opaque, or all empty, it makes no difference: most of them.
 fn src_linear(q: vec2<f32>, end: vec2<f32>, inv_size: vec2<f32>, kept: Kept) -> vec4<f32> {
     let last = ceil(end) - 1.0;
     // (The coordinates of 16384 texels are good to 1/200.)
-    if !KEPT && !kept.straight && (!LOAD_EDGE_TEXELS || all(q < last + (0.5 - 1.0 / 64.0))) {
-        return textureSampleLevel(t_src, s_linear, q * inv_size, 0.0);
+    if !KEPT && (!LOAD_EDGE_TEXELS || all(q < last + (0.5 - 1.0 / 64.0))) {
+        let c = textureSampleLevel(t_src, s_linear, q * inv_size, 0.0);
+        if !kept.straight { return c; }
+        if ON_PIXELS || c.a == 0.0 || c.a > 0.9997 { return vec4<f32>(c.rgb * c.a, c.a); }
     }
     if KEPT { return kept_linear(q, inv_size, kept); }
     let first = floor(q - 0.5);
     let f = round((q - 0.5 - first) * 256.0) / 256.0;
     let a = vec2<i32>(first);
-    // (On whole pixels: most of what is flat.)
-    if kept.straight && all(f == vec2<f32>(0.0)) { return texel(a, kept); }
     let b = vec2<i32>(min(first + 1.0, last));
     return mix(
         mix(texel(a, kept), texel(vec2<i32>(b.x, a.y), kept), f.x),
