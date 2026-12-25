@@ -4,7 +4,7 @@
 //! with a renderer that caches nothing.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use bae_gpu::{GpuContext, wgpu};
 use bae_model::{EffectDef, PrimPath, Time, Value};
@@ -483,6 +483,55 @@ fn a_probe_reads_the_histogram_of_an_effects_input() {
     // Taken: the frame comes from the cache again.
     assert!(!r.histogram_pending());
     assert!(pixels(&mut r, &comp).1);
+}
+
+/// The histogram waited for is the one of the frame drawn last, whichever thread
+/// takes the finished work from the GPU (the window does so every frame).
+#[test]
+fn a_histogram_is_of_the_frame_drawn_last() {
+    let Some(s) = Setup::new("/comps/probed") else {
+        return;
+    };
+    let mut r = s.renderer(256 << 20, true);
+    r.set_histogram_probe(Some(p("/comps/probed/layers/l0/effects/tint")));
+    let stop = AtomicBool::new(false);
+    let mut others = Vec::new();
+    std::thread::scope(|threads| {
+        for _ in 0..3 {
+            threads.spawn(|| {
+                while !stop.load(Ordering::Relaxed) {
+                    s.gpu.poll();
+                }
+            });
+        }
+        let start = std::time::Instant::now();
+        let mut drawn = 0;
+        while drawn < 1000 && start.elapsed().as_secs() < 60 {
+            let mut layer = s.layer(0, 0.5, "test.tint");
+            if let LayerContent::Solid { color, .. } = &mut layer.content {
+                color[0] = (drawn + 1) as f32 / 1000.0;
+            }
+            let mut comp = s.comp(vec![layer]);
+            comp.time = Time(drawn);
+            if r.render_frame(&comp, &RenderRequest::default()).is_err() {
+                break;
+            }
+            // (The binning pass is made in the background the first time.)
+            if !r.histogram_taken() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                continue;
+            }
+            let found = r.wait_histogram().ok().flatten().map(|h| h.time);
+            if found != Some(comp.time) {
+                others.push((comp.time, found));
+            }
+            drawn += 1;
+        }
+        stop.store(true, Ordering::Relaxed);
+        eprintln!("{drawn} histograms in {:?}", start.elapsed());
+        assert!(drawn > 0);
+    });
+    assert!(others.is_empty(), "(drawn, found): {others:?}");
 }
 
 /// Shape layers: an opaque card.
