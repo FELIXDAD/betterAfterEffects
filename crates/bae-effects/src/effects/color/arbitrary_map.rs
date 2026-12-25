@@ -14,7 +14,7 @@ use crate::params::Params;
 use crate::{Builtin, EffectTarget, TargetEffect, catalog::DefBuilder, drawn, rust_builtin};
 
 const LABEL: &str = "bae.effects.arbitrary-map";
-const SOURCE: &str = bae_gpu::wgsl!("arbitrary_map.wgsl");
+const SOURCE: bae_gpu::Wgsl = crate::wgsl!("arbitrary_map.wgsl");
 const LEVELS: usize = 256;
 /// Of red, green, blue and alpha.
 const MAPS: usize = 4 * LEVELS;

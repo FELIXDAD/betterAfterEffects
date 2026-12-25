@@ -1,6 +1,7 @@
 //! How the paths of Illustrator's own data are painted: fill and stroke, gradients,
 //! transparency. The data only say what changes from one object to the next.
 
+use bae_model::ColdSort as _;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -466,7 +467,7 @@ impl Setup {
         } else if line == "AI5_EndGradient" {
             if let Some((name, mut ramp)) = self.reading.take() {
                 if let Some(r) = &mut ramp {
-                    r.stops.sort_by(|a, b| a.at.total_cmp(&b.at));
+                    r.stops.cold_sort_by(|a, b| a.at.total_cmp(&b.at));
                 }
                 self.ramps.insert(name, ramp);
             }
@@ -600,7 +601,7 @@ impl Setup {
             let mut more = Vec::new();
             if a.middle != 0.5 || matches!(a.ink, Ink::Cmyk(_)) {
                 bend(&between, [0.0, 1.0], 4, &mut more);
-                more.sort_by(f64::total_cmp);
+                more.cold_sort_by(f64::total_cmp);
             }
             for t in more {
                 add(a.at + (b.at - a.at) * t, between(t));

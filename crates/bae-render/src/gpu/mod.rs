@@ -19,9 +19,7 @@ pub(crate) const MASK_ACCUM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R
 /// Mask coverage and combined mask images.
 pub(crate) const MASK_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 
-/// WGSL files are embedded without comments, indentation and blank lines
-/// (`bae_gpu::wgsl!`).
-use bae_gpu::wgsl;
+use crate::packed::wgsl;
 
 /// Shader flags (must match `composite.wgsl`).
 pub(crate) mod flags {
@@ -276,6 +274,17 @@ impl DrawData {
         )
     }
 
+    /// Whether the draw mixes texels of its image: they are not the target's pixels.
+    pub fn mixes_texels(&self) -> bool {
+        let off = |[x, y, at, _]: [f32; 4], axis| {
+            // (A thousandth of a pixel off is a quarter of a level.)
+            [x, y] != axis || (at - at.round()).abs() >= 1e-3
+        };
+        self.mode[1] & (flags::PROJECTIVE | flags::MOTION) != 0
+            || off(self.fwd_x, [1.0, 0.0])
+            || off(self.fwd_y, [0.0, 1.0])
+    }
+
     /// Whether an affine draw no smaller than its image shows nothing outside
     /// `bounds` (target texels) on the sides where they are not `canvas`'s
     /// own: its edge ramp reaches half an input texel out of the content.
@@ -398,6 +407,8 @@ pub(crate) enum BlendKind {
     Add,
     /// Colour `src + dst − src·dst`, alpha source-over.
     Screen,
+    /// Colour and alpha `src + dst`: Alpha Add of draws that make up 1 at most.
+    Sum,
     /// The shader computes the result from a backdrop copy.
     Replace,
     /// The shader computes the result from the target's own pixel: `Replace`
@@ -439,6 +450,17 @@ impl BlendKind {
                 dst_factor: F::One,
                 operation: O::Add,
             },
+            BlendKind::Sum => {
+                let sum = C {
+                    src_factor: F::One,
+                    dst_factor: F::One,
+                    operation: O::Add,
+                };
+                return Some(wgpu::BlendState {
+                    color: sum,
+                    alpha: sum,
+                });
+            }
             BlendKind::Replace | BlendKind::InPlace => return None,
         };
         Some(wgpu::BlendState { color, alpha: over })
@@ -491,6 +513,9 @@ pub(crate) struct Pipelines {
     /// frame. Dropped two frames after their last use ([`Self::end_frame`]).
     bind_groups: FxHashMap<TextureKey, (wgpu::BindGroup, u64)>,
     frame: u64,
+    /// Which renderer it is: what one leaves in the shared pipelines for its
+    /// next frame is not in time for another's.
+    pub(crate) owner: u64,
     /// Wait for the pipelines of one blend mode, as a final render does: with
     /// the others for the first frames, two renders would not be the same.
     waits: bool,
@@ -580,6 +605,7 @@ enum Part {
     Models(wgpu::TextureFormat),
     ModelsSeeThrough(wgpu::TextureFormat),
     ModelShadows,
+    ModelPoses,
     /// Lit layers' shadow maps.
     ShadowMap,
     /// Images drawn at less than half their size.
@@ -614,6 +640,9 @@ impl Part {
                     if crate::exec::mesh::may_have_shadows(m) {
                         f(Part::ModelShadows);
                     }
+                    if m.models.iter().any(|m| m.model.pose.is_some()) {
+                        f(Part::ModelPoses);
+                    }
                 }
                 NodeKind::ShadowMap(m) => {
                     f(Part::ShadowMap);
@@ -625,6 +654,11 @@ impl Part {
             }
         }
     }
+}
+
+fn next_owner() -> u64 {
+    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Compositor state compiled once per device and shared by every renderer on
@@ -713,6 +747,7 @@ impl Shared {
             outputs: FxHashMap::default(),
             bind_groups: FxHashMap::default(),
             frame: 0,
+            owner: next_owner(),
             waits: false,
             without: Default::default(),
             shared: Some(self.clone()),
@@ -959,6 +994,9 @@ impl Shared {
             Part::ModelShadows => {
                 mesh::MeshPipelines::compile(&self.mesh, device, mesh::Need::Shadows);
             }
+            Part::ModelPoses => {
+                mesh::MeshPipelines::compile(&self.mesh, device, mesh::Need::Poses);
+            }
         }
         tracing::debug!(
             "compositor: {part:?} compiled in {:.1} ms",
@@ -1192,7 +1230,7 @@ impl Pipelines {
         ];
         let composite = parts.concat();
         #[cfg(target_os = "macos")]
-        let composite = [composite.as_str(), wgsl!("metal_image.wgsl")].concat();
+        let composite = [composite.as_str(), wgsl!("metal_image.wgsl").text()].concat();
         let in_place = blends_in_tiles(gpu).then(|| {
             device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("bae-render.composite in place"),
@@ -1326,7 +1364,7 @@ impl Pipelines {
         let output_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae-render.output"),
             source: wgpu::ShaderSource::Wgsl(
-                [wgsl!("output.wgsl"), crate::display_color::IDENTITY]
+                [wgsl!("output.wgsl").text(), crate::display_color::IDENTITY]
                     .concat()
                     .into(),
             ),
@@ -1391,6 +1429,7 @@ impl Pipelines {
             outputs: Default::default(),
             bind_groups: FxHashMap::default(),
             frame: 0,
+            owner: next_owner(),
             waits: false,
             without: Default::default(),
             shared: None,
@@ -2117,7 +2156,7 @@ mod tests {
 
     #[test]
     fn shaders_ship_without_comments() {
-        let composite: &str = wgsl!("composite.wgsl");
+        let composite = wgsl!("composite.wgsl").text();
         assert!(!composite.contains("//") && composite.contains("fn fs_main"));
         assert!(composite.len() < include_str!("composite.wgsl").len() * 3 / 4);
     }

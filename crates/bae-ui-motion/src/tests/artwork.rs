@@ -60,7 +60,7 @@ fn two_squares() -> Vec<u8> {
 fn place(h: &mut Harness, mut placement: crate::artwork::Placement) {
     let session = h.session();
     let mut run = |i: &Invocation| Ok(h.run(&i.id, i.params.clone()));
-    while placement.work(Duration::ZERO, &session, &mut run) {}
+    while placement.work(Duration::ZERO, Duration::ZERO, &session, &mut run) {}
 }
 
 /// A drawing of many objects comes in many commands. It is what it would be in one, shown only
@@ -88,7 +88,7 @@ fn a_large_drawing_arrives_whole() {
     let mut turns = 0;
     loop {
         let mut run = |i: &Invocation| Ok(h.run(&i.id, i.params.clone()));
-        let more = placement.work(Duration::ZERO, &session, &mut run);
+        let more = placement.work(Duration::ZERO, Duration::ZERO, &session, &mut run);
         turns += 1;
         // Never seen in pieces.
         let layers = query::comp_layers(&h.stage, &comp);

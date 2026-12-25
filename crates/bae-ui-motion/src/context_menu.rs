@@ -3,6 +3,7 @@
 //! menu-bar path, so it has the menu bar's action id, Chinese title and greying.
 //! Entries AE only has in context menus are listed here.
 
+use bae_model::ColdSort as _;
 use bae_ui::{PanelContext, tr};
 use egui::Ui;
 
@@ -328,7 +329,7 @@ fn native_nodes(
                 run.push(it);
                 i += 1;
             }
-            run.sort_by(|a, b| tr(a.title).cmp(tr(b.title)));
+            run.cold_sort_by(|a, b| tr(a.title).cmp(tr(b.title)));
             for it in run {
                 native_catalog_item(cx, it, menu, enabled, out);
             }
@@ -676,6 +677,10 @@ pub(crate) const PROJECT_ITEM: &[Entry] = project_item!();
 
 /// On footage whose file is missing: finding it comes first.
 pub(crate) const PROJECT_MISSING: &[Entry] = project_item!(Own(LINK_MISSING), Sep,);
+
+/// On a 3D model.
+pub(crate) const PROJECT_MODEL: &[Entry] =
+    project_item!(Own(crate::model_layers::FIND_PICTURES), Sep,);
 
 pub(crate) const LINK_MISSING: &str = "Link Missing Footage...";
 

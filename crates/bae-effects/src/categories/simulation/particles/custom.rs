@@ -62,7 +62,7 @@ fn kernel(rt: &gpu::Runtime) -> Result<Arc<Kernel>, RenderError> {
     rt.kernel(&key, || {
         Ok(KernelSource {
             label: "bae.effects.shatter_map",
-            wgsl: bae_gpu::wgsl!("shatter_map.wgsl").into(),
+            wgsl: crate::wgsl!("shatter_map.wgsl").into(),
             entry: "tell",
             bindings: vec![
                 (0, Binding::Uniform(16)),

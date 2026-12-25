@@ -4,9 +4,9 @@
 //! material.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use super::{Material, Model, Part};
+use super::{Material, Model, Part, srgb_to_linear};
 
 /// The box of the file's vertices (`v` lines), for files up to 64 MB.
 pub(super) fn quick_bounds(path: &Path) -> Option<[[f32; 3]; 2]> {
@@ -35,7 +35,9 @@ pub(super) fn quick_bounds(path: &Path) -> Option<[[f32; 3]; 2]> {
     (lo[0] <= hi[0]).then_some([lo, hi])
 }
 
-pub(super) fn load(path: &Path) -> Result<Model, String> {
+pub(super) fn load(path: &Path, pictures: Option<&Path>) -> Result<Model, String> {
+    let own = path.file_stem().unwrap_or_default().to_string_lossy();
+    let mut left_out = super::LeftOut::default();
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let dir = path.parent().unwrap_or(Path::new("."));
     let mut v: Vec<[f32; 3]> = Vec::new();
@@ -91,7 +93,14 @@ pub(super) fn load(path: &Path) -> Result<Model, String> {
             "mtllib" => {
                 for name in rest.split_whitespace() {
                     if let Ok(mtl) = std::fs::read_to_string(dir.join(name)) {
-                        read_mtl(&mtl, dir, &mut materials, &mut names, &mut textures);
+                        read_mtl(
+                            &mtl,
+                            &|name| super::find_picture(dir, pictures, &own, name),
+                            &mut materials,
+                            &mut names,
+                            &mut textures,
+                            &mut left_out.pictures,
+                        );
                     }
                 }
             }
@@ -167,15 +176,20 @@ pub(super) fn load(path: &Path) -> Result<Model, String> {
         size: 1.0,
         cameras: Vec::new(),
         lights: Vec::new(),
+        motion: None,
+        left_out,
+        top: None,
+        placement: None,
     })
 }
 
 fn read_mtl(
     text: &str,
-    dir: &Path,
+    find: &dyn Fn(&str) -> Option<PathBuf>,
     materials: &mut Vec<Material>,
     names: &mut HashMap<String, usize>,
     textures: &mut Vec<super::Texture>,
+    missing: &mut Vec<String>,
 ) {
     let mut current: Option<usize> = None;
     for line in text.lines() {
@@ -216,10 +230,13 @@ fn read_mtl(
             "Ke" if f.len() >= 3 => m.emissive = [f[0], f[1], f[2]],
             "map_Kd" => {
                 let name = rest.split_whitespace().last().unwrap_or(rest);
-                if let Ok(texture) = std::fs::read(dir.join(name))
-                    .map_err(|e| e.to_string())
-                    .and_then(|b| super::decode_texture(&b))
-                {
+                let texture = find(name)
+                    .and_then(|f| std::fs::read(f).ok())
+                    .and_then(|b| super::decode_texture(&b).ok());
+                if texture.is_none() && !missing.iter().any(|m| m == name) {
+                    missing.push(name.to_owned());
+                }
+                if let Some(texture) = texture {
                     textures.push(texture);
                     m.base_texture = Some(super::TextureMap::new(textures.len() - 1));
                     // The texture carries the colour.
@@ -228,14 +245,6 @@ fn read_mtl(
             }
             _ => {}
         }
-    }
-}
-
-fn srgb_to_linear(c: f32) -> f32 {
-    if c <= 0.04045 {
-        c / 12.92
-    } else {
-        ((c + 0.055) / 1.055).powf(2.4)
     }
 }
 
@@ -253,7 +262,7 @@ mod tests {
             "mtllib m.mtl\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nusemtl red\nf 1 2 3 4\n",
         )
         .unwrap();
-        let model = load(&dir.join("q.obj")).unwrap();
+        let model = load(&dir.join("q.obj"), None).unwrap();
         assert_eq!(model.parts.len(), 1);
         let part = &model.parts[0];
         assert_eq!(

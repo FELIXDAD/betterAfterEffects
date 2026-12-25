@@ -198,9 +198,9 @@ fn shown_value(
         })
 }
 
-/// The warning for an effect the graphics driver takes no shader of, or that drew
-/// with fewer pictures than its settings ask for: only while they still ask for more
-/// (frames in the cache do not render again when the settings go back).
+/// The warning for an effect the graphics driver takes no shader of, or that drew with
+/// fewer pictures or fewer particles than its settings ask for: only while they still ask for
+/// more (frames in the cache do not render again when the settings go back).
 pub(super) fn short_of_memory(
     session: &SharedSession,
     eval: &mut EvalCache,
@@ -215,17 +215,41 @@ pub(super) fn short_of_memory(
                 .into(),
         );
     }
-    let used = bae_render::effect::pictures_used(effect)?;
+    let used = bae_render::effect::pictures_used(effect);
+    let drawn = bae_render::effect::most_drawn(effect);
+    if used.is_none() && drawn.is_none() {
+        return None;
+    }
     let eval = std::cell::RefCell::new(eval);
     let value = |id| {
         let eval = &mut eval.borrow_mut();
         let v = shown_value(session, eval, stage, effect, def, id, now);
         v.and_then(|v| v.as_f64())
     };
+    if let Some(drawn) = drawn
+        && bae_effects::things_asked(&def.match_name, value)? > drawn as f64
+    {
+        let text = tr("More than the {used} it draws at once: the others are left out");
+        return Some(text.replace("{used}", &thousands(drawn)));
+    }
+    let used = used?;
     (bae_effects::frames_asked(&def.match_name, value)? > used).then(|| {
         tr("GPU memory has no room for the pictures these settings ask for: only {used} are used")
             .replace("{used}", &used.to_string())
     })
+}
+
+/// `2,000,000`.
+fn thousands(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
 }
 
 /// The value `attr` of `effect` is being dragged to. The session is free again

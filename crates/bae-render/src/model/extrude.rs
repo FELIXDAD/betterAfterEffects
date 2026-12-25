@@ -7,6 +7,8 @@
 
 use std::sync::Arc;
 
+use bae_model::cache_memory::{self, Kept};
+
 use super::{Material, Model, Part};
 use crate::source::Outlines;
 
@@ -46,13 +48,18 @@ pub fn extrude(outlines: &Outlines, depth: f64, bevel: Option<Bevel>) -> Option<
         size: 1.0,
         cameras: Vec::new(),
         lights: Vec::new(),
+        motion: None,
+        left_out: Default::default(),
+        top: None,
+        placement: None,
     })
 }
 
-type Kept = std::sync::Mutex<Vec<(u64, Arc<Model>)>>;
+/// Solids by their content, with their place in the count of all caches.
+type Solids = std::sync::Mutex<Vec<(u64, Arc<Model>, Kept)>>;
 
-fn solids() -> &'static Kept {
-    static CACHE: std::sync::OnceLock<Kept> = std::sync::OnceLock::new();
+fn solids() -> &'static Solids {
+    static CACHE: std::sync::OnceLock<Solids> = std::sync::OnceLock::new();
     CACHE.get_or_init(Default::default)
 }
 
@@ -68,21 +75,24 @@ pub(super) fn bytes() -> u64 {
         .lock()
         .unwrap()
         .iter()
-        .map(|(_, m)| m.byte_size())
+        .map(|(_, m, _)| m.byte_size())
         .sum()
 }
 
 /// Shared extruded solids, by the content they come from (text animates;
-/// the newest few are kept).
+/// the newest few are kept, fewer of large ones).
 pub fn cached(key: u64, make: impl FnOnce() -> Option<Model>) -> Option<Arc<Model>> {
     const KEPT: usize = 32;
     let cache = solids();
     if let Some(hit) = cache
         .lock()
         .unwrap()
-        .iter()
-        .find(|(k, _)| *k == key)
-        .map(|(_, m)| m.clone())
+        .iter_mut()
+        .find(|(k, ..)| *k == key)
+        .map(|(_, m, kept)| {
+            kept.touch();
+            m.clone()
+        })
     {
         return Some(hit);
     }
@@ -91,7 +101,13 @@ pub fn cached(key: u64, make: impl FnOnce() -> Option<Model>) -> Option<Arc<Mode
     if cache.len() >= KEPT {
         cache.remove(0);
     }
-    cache.push((key, model.clone()));
+    let bytes = model.byte_size();
+    while !cache_memory::fits(bytes)
+        && let Some(old) = cache.iter().position(|(.., kept)| kept.is_old())
+    {
+        cache.remove(old);
+    }
+    cache.push((key, model.clone(), Kept::new(bytes)));
     Some(model)
 }
 

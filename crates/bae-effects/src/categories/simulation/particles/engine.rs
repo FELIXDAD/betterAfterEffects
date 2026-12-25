@@ -1,7 +1,7 @@
-use super::{Kind, Scene, emission, surface};
+use super::{Kind, MOST_AT_ONCE, Scene, emission, surface};
 use crate::{EffectTarget, gpu};
 use bae_gpu::wgpu::{self, util::DeviceExt as _};
-use bae_render::{GpuImage, IRect, RenderError};
+use bae_render::{GpuImage, IRect, RenderError, effect::draws_at_most};
 
 const SPRITE_BYTES: u64 = 64;
 const LABEL: &str = "bae.effects.particles";
@@ -28,7 +28,7 @@ struct Arrange {
 }
 
 pub(crate) struct Engine {
-    advance: [wgpu::ComputePipeline; 5],
+    advance: [wgpu::ComputePipeline; 4],
     draw: [wgpu::RenderPipeline; 4],
     scratch: wgpu::Buffer,
     arrange: Arrange,
@@ -37,6 +37,8 @@ pub(crate) struct Engine {
     pub(super) cards: super::cards::Cards,
     pub(super) shatters: super::shatter::Shatters,
     pub(super) waves: super::wave_world::Waves,
+    pub(super) foam: super::foam::Foam,
+    pub(super) play: super::playground::Play,
 }
 
 fn buffer_entry(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
@@ -123,19 +125,16 @@ impl Engine {
         let invalid = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let failed = device.push_error_scope(wgpu::ErrorFilter::Internal);
         let source = [
-            bae_gpu::wgsl!("shared.wgsl"),
-            bae_gpu::wgsl!("motion.wgsl"),
-            bae_gpu::wgsl!("sprites.wgsl"),
-            bae_gpu::wgsl!("foam.wgsl"),
-            bae_gpu::wgsl!(concat!(env!("OUT_DIR"), "/playground_slots.wgsl")),
-            bae_gpu::wgsl!("playground.wgsl"),
-            bae_gpu::wgsl!("surfaces.wgsl"),
-            bae_gpu::wgsl!("classic.wgsl"),
-            bae_gpu::wgsl!("systems.wgsl"),
-            bae_gpu::wgsl!("weather.wgsl"),
-            bae_gpu::wgsl!("world.wgsl"),
-            bae_gpu::wgsl!("draw.wgsl"),
-            bae_gpu::wgsl!("shapes.wgsl"),
+            crate::wgsl!("shared.wgsl"),
+            crate::wgsl!("motion.wgsl"),
+            crate::wgsl!("sprites.wgsl"),
+            crate::wgsl!("surfaces.wgsl"),
+            crate::wgsl!("classic.wgsl"),
+            crate::wgsl!("systems.wgsl"),
+            crate::wgsl!("weather.wgsl"),
+            crate::wgsl!("world.wgsl"),
+            crate::wgsl!("draw.wgsl"),
+            crate::wgsl!("shapes.wgsl"),
         ]
         .concat();
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -173,14 +172,13 @@ impl Engine {
             (3, Stage::COMPUTE, write),
             (4, Stage::COMPUTE, viewport),
         ];
-        entries.extend((5..=15).map(|n| (n, Stage::COMPUTE, tex)));
+        entries.extend((5..=9).map(|n| (n, Stage::COMPUTE, tex)));
         let advance_layout = layout(device, &entries);
         let advance = [
             "advance_emitter",
             "advance_weather",
             "advance_drizzle",
             "advance_mercury",
-            "advance_playground",
         ]
         .map(|entry| compute(device, &module, entry, Some(&advance_layout)));
         let arrange_layout = layout(
@@ -204,7 +202,6 @@ impl Engine {
                 (7, Stage::FRAGMENT, tex),
                 (8, Stage::FRAGMENT, tex),
                 (9, Stage::FRAGMENT, tex),
-                (10, Stage::FRAGMENT, tex),
             ],
         );
         let attributes =
@@ -295,6 +292,8 @@ impl Engine {
             cards: Default::default(),
             shatters: Default::default(),
             waves: Default::default(),
+            foam: Default::default(),
+            play: Default::default(),
             scratch: storage(device, scratch),
         })
     }
@@ -326,6 +325,9 @@ pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<
     engine.shatters.prewarm(rt)?;
     super::wave_world::prewarm(rt, format)?;
     super::caustics::prewarm(rt, format)?;
+    super::pictures::prewarm(rt)?;
+    engine.foam.flat.prewarm(&super::foam::LOOK, rt)?;
+    engine.play.flat.prewarm(&super::playground::LOOK, rt)?;
     super::balls::cells(rt)?;
     surface::composite_kernel(rt, format)?;
     super::scatter::prewarm(rt, format)?;
@@ -345,7 +347,6 @@ pub(super) fn render(
     let p = scene.p;
     let seed = kind.seed()
         ^ match kind {
-            Kind::Foam => p.f(72) as u32,
             Kind::World => p.f(104) as u32,
             Kind::Systems => p.f(30) as u32,
             Kind::Rain => p.f(22) as u32,
@@ -355,12 +356,12 @@ pub(super) fn render(
     let advance = match kind {
         Kind::World | Kind::Systems | Kind::Classic | Kind::ClassicLe => 0,
         Kind::Rain | Kind::Snow | Kind::Bubbles => 1,
-        Kind::Drizzle | Kind::Foam => 2,
-        Kind::Mercury => 3,
-        // Particle Playground: the others are drawn elsewhere.
-        _ => 4,
+        Kind::Drizzle => 2,
+        // CC Mr. Mercury: the others are drawn elsewhere.
+        _ => 3,
     };
-    let batches = super::emission::batches(kind, scene);
+    let (batches, all) = super::emission::batches(kind, scene);
+    draws_at_most(p.p, u64::from(MOST_AT_ONCE), all);
     let old_last = matches!(kind, Kind::Systems | Kind::Classic | Kind::ClassicLe);
     let blend = match kind {
         Kind::World => {
@@ -395,7 +396,7 @@ pub(super) fn render(
         resource: rt.uniform_binding(frame.bytes.len() as u64),
     };
     let mut textures = vec![view_entry(5, &input.view)];
-    for i in 0..5 {
+    for i in 0..4 {
         textures.push(view_entry(
             6 + i as u32,
             &maps.get(i).and_then(Option::as_ref).unwrap_or(input).view,
@@ -415,12 +416,6 @@ pub(super) fn render(
         viewport.clone(),
     ];
     compute_entries.extend_from_slice(&textures);
-    for i in 5..10 {
-        compute_entries.push(view_entry(
-            6 + i as u32,
-            &maps.get(i).and_then(Option::as_ref).unwrap_or(input).view,
-        ));
-    }
     let compute_layout = advance.get_bind_group_layout(0);
     let inline_bind = group(&rt.device, &compute_layout, &compute_entries);
     let mut entries = vec![config, viewport];
@@ -442,7 +437,7 @@ pub(super) fn render(
         group(&rt.device, &layout, &entries)
     });
     // These emitters consume one inline birth interval per draw, including animated rates.
-    let group_size = if matches!(kind, Kind::Mercury | Kind::Playground | Kind::Foam) || old_last {
+    let group_size = if kind == Kind::Mercury || old_last {
         1
     } else {
         usize::MAX
@@ -451,7 +446,6 @@ pub(super) fn render(
         .chunks(group_size)
         .flat_map(|group| emission::pages(group, room))
         .collect();
-    let old_last = old_last || (kind == Kind::Foam && p.popup(50) == 2);
     if old_last {
         pages.reverse();
     }
@@ -562,13 +556,6 @@ pub(super) fn render(
             }
         }
     }
-    if kind == Kind::Foam
-        && p.popup(2) == 2
-        && let Some(map) = maps.get(2).and_then(Option::as_ref)
-    {
-        let background = super::water::flow_background(target, p, input, map, roi)?;
-        return surface::composite(kind, target, scene, &background, &overlay);
-    }
     surface::composite(kind, target, scene, input, &overlay)
 }
 fn storage(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
@@ -602,7 +589,7 @@ impl Engine {
                 resource: rt.uniform_binding(u.bytes.len() as u64),
             })
             .collect();
-        entries.extend((5..=10).map(|n| view_entry(n, &input.view)));
+        entries.extend((5..=9).map(|n| view_entry(n, &input.view)));
         let bind = group(&rt.device, &pipeline.get_bind_group_layout(0), &entries);
         let pace = bae_gpu::Pace::default();
         let mut first = 0u32;

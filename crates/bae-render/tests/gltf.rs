@@ -192,7 +192,8 @@ fn scene(file: &Path, w: u32, h: u32) -> RenderComp {
         path("/comps/main/layers/chart"),
         LayerContent::Model(ModelRef {
             asset: path("/assets/chart"),
-            file: Some(file.to_owned()),
+            file: Some(bae_render::model::ModelFile::from(file)),
+            playing: None,
         }),
     );
     layer.matrix_3d = Some(

@@ -19,6 +19,7 @@
 //!
 //! What did not map is listed in the [`ImportReport`].
 
+use bae_model::ColdSort as _;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
@@ -50,6 +51,17 @@ pub struct ImportOptions {
     /// compared. Not an `ae.import` parameter.
     #[serde(skip)]
     pub at_root: bool,
+    /// The project has something in it already, though the stage given has not
+    /// ([`preview_import`]). Not an `ae.import` parameter.
+    #[serde(skip)]
+    pub in_use: bool,
+}
+
+/// Whether there is nothing in the project yet, its settings aside: an AE
+/// project imported into it brings its settings too.
+pub fn is_empty_project(stage: &Stage) -> bool {
+    let items = stage.children(&PrimPath::root());
+    items.iter().all(|p| p.name() == PROJECT_PRIM)
 }
 
 /// Effect definitions by matchName (the app's effect registry).
@@ -64,7 +76,8 @@ pub struct ImportPlan {
     pub tree: PrimTree,
     pub report: ImportReport,
     /// AE's project settings (`/project` attributes) to take, with
-    /// [`ImportOptions::at_root`].
+    /// [`ImportOptions::at_root`] or into an empty project
+    /// ([`is_empty_project`]).
     pub settings: Vec<(String, Value)>,
     /// How the AE project defines the plug-ins' effects it has, `/project`
     /// attributes ([`set_project`]).
@@ -115,7 +128,7 @@ pub fn plan_import(
         moved: Vec::new(),
         def_cache: HashMap::new(),
         fraction_text_scale: ae_script_before(&doc.generator, "0.2.1"),
-        open: options.at_root,
+        takes_settings: options.at_root || !options.in_use && is_empty_project(stage),
         settings: Vec::new(),
     };
     let mut top = PrimTree {
@@ -186,7 +199,7 @@ pub fn plan_import(
     ctx.moved = placed.iter().map(|(a, b)| (a.clone(), b.clone())).collect();
     // Longest old prefixes first, so a reference resolves to the deepest item.
     ctx.moved
-        .sort_by_key(|(from, _)| std::cmp::Reverse(from.depth()));
+        .cold_sort_by_key(|(from, _)| std::cmp::Reverse(from.depth()));
 
     // Build each item's new tree and hang it under its new parent.
     let mut built: BTreeMap<PrimPath, PrimTree> = BTreeMap::new();
@@ -244,7 +257,7 @@ pub fn plan_import(
     }
     // Deepest first: children are complete before their folder is attached.
     let mut paths: Vec<PrimPath> = built.keys().cloned().collect();
-    paths.sort_by_key(|p| std::cmp::Reverse(p.depth()));
+    paths.cold_sort_by_key(|p| std::cmp::Reverse(p.depth()));
     for p in paths {
         let t = built.remove(&p).expect("listed");
         let parent = p.parent().expect("items are below the top folder");
@@ -395,7 +408,7 @@ fn sort_items(t: &mut PrimTree) {
             .unwrap_or(&c.name)
             .to_lowercase()
     };
-    t.children.sort_by_key(|c| (!is_folder(c), label(c)));
+    t.children.cold_sort_by_key(|c| (!is_folder(c), label(c)));
     for c in &mut t.children {
         if is_folder(c) {
             sort_items(c);
@@ -499,8 +512,8 @@ struct Importer<'a> {
     /// The file is from an AE export script before 0.2.1, which wrote text
     /// scales as AE's fractions.
     fraction_text_scale: bool,
-    /// Opening, not importing: AE's project settings are taken.
-    open: bool,
+    /// AE's project settings are taken: opening, or into an empty project.
+    takes_settings: bool,
     settings: Vec<(String, Value)>,
 }
 
@@ -1155,51 +1168,65 @@ impl Importer<'_> {
         }
     }
 
-    /// AE project settings are not applied to the open project (as when AE
-    /// imports a project); differences are reported.
+    /// AE project settings are not applied to a project with something in it (as
+    /// when AE imports a project); differences are reported.
     fn project_settings(&mut self, project: &PrimTree, stage: &Stage) {
-        if self.open {
-            for attr in COMPARED_SETTINGS.iter().chain(&["time_display"]) {
-                if let Some(theirs) = project.spec.attrs.get(attr).and_then(|s| s.value.as_ref()) {
-                    self.settings.push(((*attr).to_owned(), theirs.clone()));
+        let value = |attr: &str| project.spec.attrs.get(attr).and_then(|s| s.value.clone());
+        // What an `.aep` read here does not say is as AE sets it at first; the
+        // export script may not know of it.
+        let whole = self.doc.generator.name == crate::aep::GENERATOR;
+        let here = stage.prim(&PrimPath::new("/project").expect("valid"));
+        let ours = |attr: &str| here.as_ref().and_then(|v| v.value(attr).cloned());
+        if self.takes_settings {
+            for attr in COMPARED_SETTINGS {
+                let first = || ours(attr).filter(|_| whole).and_then(|_| usual(attr));
+                if let Some(theirs) = value(attr).or_else(first) {
+                    self.settings.push(((*attr).to_owned(), theirs));
                 }
             }
             for (attr, a) in &project.spec.attrs {
-                if let Some(theirs) = a
-                    .value
-                    .clone()
-                    .filter(|_| crate::aep::is_kept_setting(attr))
-                {
+                if let Some(theirs) = a.value.clone().filter(|_| {
+                    crate::aep::is_kept_setting(attr) && !COMPARED_SETTINGS.contains(&&**attr)
+                }) {
                     self.settings.push((attr.to_string(), theirs));
                 }
             }
             return;
         }
-        let here = stage.prim(&PrimPath::new("/project").expect("valid"));
         for attr in COMPARED_SETTINGS {
-            let attr = *attr;
-            let Some(theirs) = project.spec.attrs.get(attr).and_then(|s| s.value.as_ref()) else {
+            let first = || usual(attr).filter(|_| whole);
+            let Some(theirs) = value(attr).or_else(first) else {
                 continue;
             };
-            let ours = here
-                .as_ref()
-                .and_then(|v| v.value(attr).cloned())
-                .or_else(|| {
-                    schema::attr_def(&PrimType::PROJECT, attr).and_then(|d| d.default.to_value())
-                });
-            if ours.as_ref() != Some(theirs) && !(attr == "working_space" && is_empty_str(theirs)) {
-                self.report.push(
-                    EntryKind::Setting,
-                    String::new(),
-                    attr.to_owned(),
-                    format!(
-                        "the AE project uses {}; this project keeps {}",
-                        show(theirs),
-                        ours.as_ref().map_or("the default".into(), show)
-                    ),
-                );
+            let ours = ours(attr).or_else(|| usual(attr));
+            let none = |v: &Value| *attr == "working_space" && is_empty_str(v);
+            if ours.as_ref() == Some(&theirs) || none(&theirs) && ours.as_ref().is_none_or(none) {
+                continue;
             }
+            let shown = |v: &Value| if none(v) { "none".to_owned() } else { show(v) };
+            self.report.push(
+                EntryKind::Setting,
+                String::new(),
+                match *attr {
+                    GAMMA => "working_gamma",
+                    attr => attr,
+                }
+                .to_owned(),
+                format!(
+                    "the AE project uses {}; this project keeps {}",
+                    shown(&theirs),
+                    ours.as_ref().map_or("the default".into(), shown)
+                ),
+            );
         }
+    }
+}
+
+/// A project setting as AE has it in a new project.
+fn usual(attr: &str) -> Option<Value> {
+    match attr {
+        GAMMA => Some(Value::Float(2.4)),
+        _ => schema::attr_def(&PrimType::PROJECT, attr).and_then(|d| d.default.to_value()),
     }
 }
 
@@ -1245,6 +1272,7 @@ fn show(v: &Value) -> String {
     match v {
         Value::String(s) | Value::Enum(s) => s.clone(),
         Value::Bool(b) => b.to_string(),
+        Value::Float(n) => n.to_string(),
         other => format!("{other:?}"),
     }
 }
@@ -1490,15 +1518,20 @@ fn dedupe_names(children: &mut [PrimTree]) {
 
 /// The report an import of `file` gives, without a project to import into
 /// (for UIs that show it next to the `ae.import` command running): `project`
-/// holds the open project's settings to compare with the AE project's.
+/// holds the open project's settings to compare with the AE project's (`None`:
+/// there is nothing in it yet, so it takes them).
 pub fn preview_import(
     file: &Path,
     effects: EffectLookup<'_>,
-    project: &[(String, Value)],
+    project: Option<&[(String, Value)]>,
 ) -> Result<ImportReport, crate::Error> {
     let doc = crate::read_project(file)?;
     let mut stage = Stage::new();
-    if !project.is_empty() {
+    let options = ImportOptions {
+        in_use: project.is_some(),
+        ..ImportOptions::default()
+    };
+    if let Some(project) = project.filter(|p| !p.is_empty()) {
         let mut spec = PrimSpec::def(PrimType::PROJECT);
         for (attr, value) in project {
             set(&mut spec, attr, value.clone());
@@ -1516,7 +1549,7 @@ pub fn preview_import(
             })
         })?;
     }
-    Ok(plan_import(&doc, file, &stage, effects, &ImportOptions::default())?.report)
+    Ok(plan_import(&doc, file, &stage, effects, &options)?.report)
 }
 
 /// The project settings an import compares (pass the open project's values to
@@ -1527,4 +1560,10 @@ pub const COMPARED_SETTINGS: &[&str] = &[
     "linearize",
     "blend_colors_using_gamma_1",
     "expression_engine",
+    "time_display",
+    GAMMA,
 ];
+
+/// Which gamma linear light has where there is no working space
+/// (`bae_motion::project_settings::GAMMA`).
+const GAMMA: &str = "ae:workingGamma";

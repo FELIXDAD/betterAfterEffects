@@ -21,6 +21,7 @@
 //! clip's fingerprint and `trim_start`, the footage time of its first frame, so
 //! layers show the same frames without any change to their timing.
 
+use bae_model::ColdSort as _;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -1813,7 +1814,7 @@ impl OpenedProject {
             .map(|e| e.path())
             .filter(|p| p.is_file())
             .collect();
-        files.sort();
+        files.cold_sort();
         files.iter().filter_map(|p| fs::read(p).ok()).collect()
     }
 

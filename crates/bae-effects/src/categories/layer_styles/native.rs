@@ -1,5 +1,5 @@
 use super::edge::Kind;
-use super::outline::{Bevel, Outline, Tents, offsets, soft_coords};
+use super::outline::{Bevel, Distances, Outline, Tents, soft_coords};
 use crate::blur;
 use crate::{
     Builtin, EffectTarget, TargetEffect,
@@ -34,11 +34,11 @@ mod tests;
 pub(super) static SHADER: Shader = Shader {
     label: "bae.effects/layer-style-inputs",
     source: &[
-        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("../../shaders/layer_sampling.wgsl"),
-        bae_gpu::wgsl!("ink.wgsl"),
-        bae_gpu::wgsl!("outline.wgsl"),
-        bae_gpu::wgsl!("native.wgsl"),
+        crate::wgsl!("../../effects/sampled.wgsl"),
+        crate::wgsl!("../../shaders/layer_sampling.wgsl"),
+        crate::wgsl!("ink.wgsl"),
+        crate::wgsl!("outline.wgsl"),
+        crate::wgsl!("native.wgsl"),
     ],
 };
 
@@ -91,11 +91,11 @@ pub(super) fn stack_kernel(
         format,
         "bae.effects/layer-styles",
         &[
-            bae_gpu::wgsl!("../../shaders/generated_blend.wgsl"),
-            bae_gpu::wgsl!("blend.wgsl"),
-            bae_gpu::wgsl!("ink.wgsl"),
-            bae_gpu::wgsl!("outline.wgsl"),
-            bae_gpu::wgsl!("stack.wgsl"),
+            crate::wgsl!("../../shaders/generated_blend.wgsl"),
+            crate::wgsl!("blend.wgsl"),
+            crate::wgsl!("ink.wgsl"),
+            crate::wgsl!("outline.wgsl"),
+            crate::wgsl!("stack.wgsl"),
         ],
         match entry {
             Entry::Main => "main",
@@ -157,7 +157,14 @@ impl Stack {
             None => Arc::new(Tile::new(&gpu, bytes.clone(), &pattern, halvings)),
         };
         seen.push_front(tile.clone());
-        seen.truncate(8);
+        // As many as are not much larger together than one may be.
+        let mut bytes = 0;
+        let few = |t: &Arc<Tile>| {
+            bytes += t.pattern.len() + 11 * t.size[0] as usize * t.size[1] as usize;
+            bytes <= 96 << 20
+        };
+        let fits = seen.iter().map(few).take_while(|fits| *fits).count();
+        seen.truncate(fits.clamp(1, 8));
         drop(seen);
         let [phase_x, phase_y] = match s.val("phase") {
             Some(Value::Vec2(v)) => v.map(|v| v * s.p.p.scale),
@@ -827,18 +834,16 @@ impl TargetEffect for Stack {
         let outlines = EDGES
             .map(|(index, kind)| (Style::new(params, index), kind))
             .map(|(s, kind)| s.on().then(|| (s, s.outline(kind))));
-        let mut measured = [None, None];
-        for half in [false, true] {
-            let near = |f: fn(&Outline) -> i32| {
-                let all = outlines.iter().flatten().map(|(_, o)| o);
-                all.filter(|o| o.measures() == Some(half)).map(f).max()
-            };
-            if let (Some(margin), Some(reach)) = (near(Outline::margin), near(Outline::reach)) {
-                let around = work.inflate(margin);
-                let image = offsets(target, params, source, around, reach, half)?;
-                measured[usize::from(half)] = Some(image);
+        // (Those drawn where they measure come first: the stack reads the first images.)
+        let mut measured = Distances::default();
+        for moved in [false, true] {
+            for (_, o) in outlines.iter().flatten() {
+                if (o.offset != [0.; 2]) == moved {
+                    measured.need(o, work);
+                }
             }
         }
+        measured.draw(target, params, source)?;
 
         let mode = layer_mode(params.f(graph::MODE) as usize);
         let mut steps = Steps::default();
@@ -880,7 +885,7 @@ impl TargetEffect for Stack {
         for (index, kind) in [(8, GRADIENT_OVERLAY), (7, COLOR_OVERLAY), (6, SATIN)] {
             let s = Style::new(params, index);
             if s.on() {
-                coating(target, &mut steps, s, kind, source)?;
+                coating(target, &mut steps, s, kind, source, work)?;
             }
         }
         let on_stroke = |o: &Outline| o.kind == Kind::Bevel && o.bevel.style == 5;
@@ -893,7 +898,7 @@ impl TargetEffect for Stack {
             steps.ops.push(layer(GROUP_END));
         }
         if stroke.on() {
-            coating(target, &mut steps, stroke, STROKE, source)?;
+            coating(target, &mut steps, stroke, STROKE, source, work)?;
             // Stroke Emboss is on the stroke.
             for (s, o) in outlines[2..].iter().flatten() {
                 if on_stroke(o) {
@@ -983,8 +988,8 @@ impl TargetEffect for Stack {
         if let Some(corners) = &steps.corners {
             views[STACK_IMAGES - 1] = &corners.view;
         }
-        for (i, image) in measured.iter().enumerate() {
-            if let Some(image) = image {
+        for (i, half) in [false, true].into_iter().enumerate() {
+            if let Some(image) = measured.first(half) {
                 image_grid::image_coords(&mut u, OFFSETS_AT + i * 32, image, grid);
                 views[5 + STACK_SOFT + STACK_RAMPS + i] = &image.view;
             }
@@ -1087,7 +1092,7 @@ fn edge(
     s: Style<'_>,
     outline: &Outline,
     source: &GpuImage,
-    measured: &[Option<GpuImage>; 2],
+    measured: &Distances,
     roi: IRect,
 ) -> Result<(), RenderError> {
     let ramp = if s.n("AEColorChoice") == 2. {
@@ -1096,10 +1101,7 @@ fn edge(
     } else {
         NO_RAMP
     };
-    let offsets = outline.measures().and_then(|half| {
-        let image = &measured[usize::from(half)];
-        image.as_ref()
-    });
+    let offsets = measured.of(outline, roi);
     let soft = outline.soft(target, s.p, source, offsets, &mut steps.tents, roi)?;
     let soft = steps.soft(soft);
     steps.ops.push(Op {
@@ -1168,6 +1170,7 @@ fn coating(
     s: Style<'_>,
     kind: u32,
     source: &GpuImage,
+    roi: IRect,
 ) -> Result<(), RenderError> {
     let mut op = Op {
         kind,
@@ -1189,7 +1192,10 @@ fn coating(
             )?;
         }
         SATIN => {
-            let alpha = steps.tents.get(target, s.p, source, satin_blur(s))?;
+            let region = satin_sample(s, roi);
+            let alpha = steps
+                .tents
+                .get(target, s.p, source, satin_blur(s), region)?;
             op.soft = steps.soft(alpha);
             let [x, y] = s.offset().map(|v| v as f32);
             op.values[2] = [x, y, s.n("invert") as f32, 0.];

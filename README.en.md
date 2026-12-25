@@ -20,7 +20,7 @@
 </p>
 
 <!-- Point "See how it works" at the film once it is out. -->
-<h3 align="center"><a href="https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.3"><ins>Download BAE</ins></a> &nbsp;·&nbsp; <a href="#what-it-does"><ins>See how it works →</ins></a></h3>
+<h3 align="center"><a href="https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.4"><ins>Download BAE</ins></a> &nbsp;·&nbsp; <a href="#what-it-does"><ins>See how it works →</ins></a></h3>
 
 <p align="center">
   <img src="docs/images/bae-hero.jpg" alt="BAE with the blue motion project: composition, timeline and Properties panel; bottom right, the real record of Claude's MCP calls that built this project" width="960">
@@ -43,6 +43,10 @@
 </picture>
 
 The same project on the same Mac mini M6, from starting the program to the last frame written, the median of three rounds; the pictures differ from AE's by 0.44 of 255 levels on average at most. BAE 0.2.3, measured on 2026-12-24. Other computers give other numbers.
+
+<img src="docs/images/export-en.webp" alt="Screen recordings of both programs exporting the same project, 60 times as fast: BAE 0.2.4 takes 1:13, After Effects 26.2.1 takes 20:30" width="960">
+
+Adobe's multi-frame rendering benchmark project, enlarged to 4K at 60 fps, 1,033 frames, exported from both programs' own windows. BAE is version 0.2.4. [How it was recorded](docs/performance.md#导出-adobe-的基准工程) (in Chinese)
 
 Preview playback, the numbers on Windows, what became slower since the last version and what was not compared: [performance](docs/performance.md) (in Chinese). The script and the scenes are public: [measure it yourself](tools/ae-compare/README.md).
 
@@ -96,7 +100,7 @@ Drag a keyframe's Bezier handle and the curve and the picture follow live.
 
 ### 3D models
 
-Use glTF, GLB and OBJ files as layers. They share one composition with text and lights, in front of or behind each other.
+Use glTF, GLB, OBJ and FBX files as layers. They share one composition with text and lights, in front of or behind each other.
 
 [Docs →](docs/releases/0.2.0.md#3d跟踪与视觉工具)
 
@@ -196,7 +200,7 @@ Besides the AE look there are BAE, VS Code, Codex, Claude Code, Dracula and Nord
 - Video　`.mov` `.mp4` `.m4v` (ProRes, H.264, HEVC, QuickTime Animation); with the optional decoder component also AV1, VP9, CineForm, DNxHD, MXF, WMV and GIF
 - Images　`.png` `.jpg` `.tif` `.exr` `.dpx` `.psd` `.psb` `.webp`
 - Vector　`.ai` `.pdf`
-- 3D models　`.gltf` `.glb` `.obj`
+- 3D models　`.gltf` `.glb` `.obj` `.fbx`
 - Audio　`.wav` `.aif` `.mp3` `.m4a` `.aac` `.flac`
 - Data　`.json` `.csv`
 
@@ -204,7 +208,7 @@ Export: MP4 and MOV (H.264, HEVC, plus ProRes on the Mac), PNG / JPEG / TIFF / E
 
 ## Install
 
-Download the file for your system from the [0.2.3 release page](https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.3).
+Download the file for your system from the [0.2.4 release page](https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.4).
 
 - **Mac**: `aarch64-macos.dmg`, Apple silicon, macOS 12 or later. Drag BAE into Applications.
 - **Windows**: `x86_64-windows.zip`, Windows 10 / 11, 64-bit. Unzip everything and run `bae.exe`.

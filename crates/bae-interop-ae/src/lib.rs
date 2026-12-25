@@ -46,7 +46,8 @@ pub use error::Error;
 pub use format::{AssetEntry, ExportReport, Interchange, ReportItem};
 pub use import::{
     COMPARED_SETTINGS, EffectLookup, ImportOptions, ImportPlan, carried_definition,
-    open_document_into, open_project_into, param_value, plan_import, preview_import,
+    is_empty_project, open_document_into, open_project_into, param_value, plan_import,
+    preview_import,
 };
 pub use report::{Counts, EntryKind, ImportReport, ReportEntry};
 

@@ -429,6 +429,19 @@ pub fn source_duration(stage: &Stage, layer: &PrimPath) -> Option<Time> {
     (d > Time::ZERO).then_some(d)
 }
 
+/// What Time Remapping maps: [`source_duration`], or for a 3D model layer the
+/// length of the animation it plays.
+pub fn remap_duration(stage: &Stage, layer: &PrimPath) -> Option<Time> {
+    source_duration(stage, layer).or_else(|| {
+        let view = stage.prim(layer)?;
+        let playing = view.value("model:clip")?.as_str()?;
+        let source = view.value("source")?.as_prim_ref()?;
+        let clips = bae_model::asset::model_clips(&stage.prim(source)?);
+        let (_, seconds) = clips[bae_model::asset::model_clip(&clips, playing)?];
+        (seconds > 0.0).then(|| Time::from_seconds(seconds))
+    })
+}
+
 /// Comp-time span a layer's whole source covers (start, end), when it has one.
 pub fn source_span(stage: &Stage, layer: &PrimPath) -> Option<(Time, Time)> {
     let d = source_duration(stage, layer)?;

@@ -52,6 +52,7 @@ mod ui;
 mod ui_text;
 mod unlike_illustrator;
 mod view_state;
+mod windowless;
 
 use std::process::ExitCode;
 
@@ -124,6 +125,33 @@ fn bake_fxc(directory: &std::path::Path) -> ExitCode {
             eprintln!("Windows shader packaging: {err}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// The names in the installed fonts' files, which a text with a font that is not installed waits
+/// for: seconds where Windows reads the files for the first time. On a thread of its own, the
+/// others do not wait for it.
+struct FontNames;
+
+impl bae_gpu::WarmUp for FontNames {
+    fn name(&self) -> &str {
+        "font names"
+    }
+    fn priority(&self) -> u8 {
+        0
+    }
+    fn run(&self, _: &std::sync::Arc<bae_gpu::GpuContext>) -> Result<(), String> {
+        let read = || {
+            let began = std::time::Instant::now();
+            let count = bae_text::read_font_names();
+            tracing::info!("the names of {count} fonts read in {:.0?}", began.elapsed());
+            // Texts that were drawn with other fonts so far are drawn again.
+            bae_gpu::warm_up::request_redraw();
+        };
+        let thread = std::thread::Builder::new().name("font names".into());
+        thread.spawn(read).map_err(|e| e.to_string())?;
+        bae_text::fonts_may_come_later();
+        Ok(())
     }
 }
 
@@ -212,6 +240,7 @@ fn assemble_modules(mut builder: AppBuilder) -> AppBuilder {
             std::sync::Arc::new(bae_text::render::VerticalGlyphWarmUp(text.clone())),
         ),
         ("bae.text.fonts", text),
+        ("bae.text.font-names", std::sync::Arc::new(FontNames)),
         (
             "bae.anim.expressions",
             std::sync::Arc::new(ExpressionWarmUp),

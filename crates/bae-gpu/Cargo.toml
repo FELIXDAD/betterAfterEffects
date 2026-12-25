@@ -16,6 +16,8 @@ vulkan = ["wgpu/vulkan", "wgpu-hal/vulkan"]
 [dependencies]
 bae-app.workspace = true
 bae-platform.workspace = true
+# Shaders kept deflated (`wgsl_pack`); already in the program.
+flate2.workspace = true
 parking_lot.workspace = true
 pollster.workspace = true
 serde.workspace = true

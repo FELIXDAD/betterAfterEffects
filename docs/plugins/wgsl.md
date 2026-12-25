@@ -92,6 +92,7 @@ var<uniform> params: BaeParams;   // 没有数值参数时不存在
 | `bae_premultiply(c)` / `bae_unpremultiply(c)` | 预乘 / 去预乘（alpha 为 0 时去预乘得 0） |
 | `bae_input_straight(c)` | 输入图像的颜色去预乘。没有打开“连续栅格化”的 .ai、.pdf 素材在显存里没有预乘（文字、形状、图片和视频到效果这里已经预乘）：用到这个函数的效果，`bae_load_input` / `bae_sample_input` 返回原样存着的颜色，半透明处不多一次取整；没用到的效果拿到的总是预乘颜色 |
 | `bae_to_linear(c)` / `bae_from_linear(c)` | 工作值 ↔ 线性光（工作空间已线性化时不变，否则用 sRGB 曲线；对负值保号） |
+| `bae_light_gamma()` | 工作值到线性光的幂：工作空间已线性化时 1；没有工作空间时是工程的工作灰度系数，2.4 或 2.2 |
 | `bae_luma(c) -> f32` | Rec.709 亮度 |
 | `bae_hash(seed: u32, p: vec2<i32>) -> f32` | 确定性的 0–1 噪波 |
 

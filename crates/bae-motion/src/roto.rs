@@ -4,6 +4,7 @@ use crate::{
     util::{ensure_unlocked, fail, set},
 };
 use bae_app::Registry;
+use bae_model::ColdSort as _;
 use bae_model::{
     Command, CommandError, EffectDef, Op, PrimPath, Time, Transaction, Value, effect::param_attr,
 };
@@ -128,7 +129,7 @@ impl Command for Stroke {
                 }
             }
             ranges.push(next);
-            ranges.sort_by_key(|s| s.start);
+            ranges.cold_sort_by_key(|s| s.start);
             set(tx, &path, &param_attr(SPAN), span_value(&ranges))?;
         }
         if !p.refine && (p.manual || p.quick || !modes.is_empty()) {

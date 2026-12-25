@@ -14,6 +14,46 @@ pub struct AepSource {
 
 pub type AeRead = (AepSource, ImportReport);
 
+impl AepSource {
+    /// The project's file.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+/// Writes `project` as the AE project `path`, for who has no [`Document`]: `source`
+/// is the file it was read from or saved to last, and then this one. Nobody is asked
+/// about what an AE project cannot have; that is what it returns.
+pub fn save_ae(
+    project: &mut Project,
+    source: &mut Option<AepSource>,
+    path: &Path,
+) -> anyhow::Result<Vec<String>> {
+    let mut doc = Document::new(None);
+    std::mem::swap(&mut doc.project, project);
+    doc.aep = source.take();
+    let mut lacks = Vec::new();
+    let mut written = doc.write_aep(path);
+    let refused = written.as_ref().err();
+    let refused = refused.and_then(|e| e.downcast_ref::<AeRefused>());
+    if let Some(refused) = refused.filter(|r| r.without.is_some()) {
+        lacks.push(refused.left_out(true));
+        written = doc.leaving_out(|doc| doc.write_aep(path));
+    }
+    std::mem::swap(&mut doc.project, project);
+    match written {
+        Ok((saved, notes)) => {
+            *source = Some(saved);
+            lacks.extend(notes);
+            Ok(lacks)
+        }
+        Err(error) => {
+            *source = doc.aep.take();
+            Err(error)
+        }
+    }
+}
+
 impl Document {
     pub fn load_ae(
         path: &Path,
@@ -75,13 +115,20 @@ impl Document {
             export::export(self.stage(), &options),
             source.map(|s| (&s.model, &s.bytes[..])),
         );
-        let unknown_fonts = {
+        let name_fonts = |model: &mut Interchange| {
             let fonts = bae_text::system_fonts();
             let mut fonts = fonts.lock();
             let fonts = fonts.get_or_insert_with(bae_text::FontSystem::new);
             name_effects_fonts(&mut model.prims, fonts);
-            name_fonts_for_ae(&mut model, source, fonts)
+            name_fonts_for_ae(model, source, fonts)
         };
+        let mut unknown_fonts = name_fonts(&mut model);
+        if !unknown_fonts.is_empty() && !bae_text::fonts_are_known() {
+            // BAE was opened just now. After Effects finds a font by its name in the file, so it
+            // has to be right: this one waits, in the window, too.
+            bae_text::read_font_names();
+            unknown_fonts = name_fonts(&mut model);
+        }
         let luts = aep::place_luts(&mut model, path);
         let mut notes = Vec::new();
         if !unknown_fonts.is_empty() {

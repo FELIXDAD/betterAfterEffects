@@ -1,11 +1,11 @@
 //! CC Hair: hairs that lean where a map falls, and hang by their weight.
 use super::solid::{BYTES, Shape, Solids};
-use super::{Kind, Scene};
+use super::{Kind, MOST_AT_ONCE, Scene};
 use crate::EffectTarget;
 use crate::effects::cc_map::{self, Property};
 use crate::gpu::UniformWriter;
 use bae_model::Value;
-use bae_render::{GpuImage, IRect, RenderError};
+use bae_render::{GpuImage, IRect, RenderError, effect::draws_at_most};
 
 pub(super) fn render(
     target: &mut dyn EffectTarget,
@@ -70,7 +70,8 @@ pub(super) fn render(
     // Density is how many go along the layer's longer side, whatever its size.
     let along = p.f(5).max(0.).round();
     let count = along * (along * width.min(height) / width.max(height)).floor();
-    let count = count.min(2_000_000.);
+    draws_at_most(p.p, u64::from(MOST_AT_ONCE), count as u64);
+    let count = count.min(f64::from(MOST_AT_ONCE));
     let color = match p.value(14) {
         Some(Value::Color(c)) => *c,
         _ => [0., 0., 0., 1.],

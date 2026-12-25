@@ -2,9 +2,9 @@
 // x * 2^exposure + offset, then gamma with negative values mirrored around 0.
 // Alpha unchanged.
 //
-// Without a linearized working space AE linearizes with a pure 2.4 power curve,
-// not the piecewise sRGB curve (fitted to AE 26 renders: max error 0.5 of 255
-// for 2.4, 8.6 for 2.2, 5 for sRGB).
+// Without a linearized working space AE linearizes with a pure power of the
+// project's working gamma, 2.4 or 2.2, not the piecewise sRGB curve (fitted to
+// AE 26 renders at both: max error 0.5 of 255; 8.6 with the other, 5 for sRGB).
 fn exposure_pow(c: vec4<f32>, p: f32) -> vec4<f32> {
     if ((frame.flags & BAE_FRAME_LINEAR) != 0u) {
         return c;
@@ -24,7 +24,7 @@ fn exposure(c: vec4<f32>, px: BaePixel) -> vec4<f32> {
     let s = bae_unpremultiply(c);
     var v = s;
     if (params.bypass_linear == 0u) {
-        v = exposure_pow(s, 2.4);
+        v = exposure_pow(s, bae_light_gamma());
     }
     if (params.channels == 1u) {
         let e = params.master_exposure;
@@ -40,7 +40,7 @@ fn exposure(c: vec4<f32>, px: BaePixel) -> vec4<f32> {
             v.a);
     }
     if (params.bypass_linear == 0u) {
-        v = exposure_pow(v, 1.0 / 2.4);
+        v = exposure_pow(v, 1.0 / bae_light_gamma());
     }
     return vec4<f32>(v.rgb * c.a, c.a);
 }

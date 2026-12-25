@@ -697,3 +697,63 @@ fn the_expression_engine_is_kept_and_old_projects_are_extendscript() {
     assert!(bytes.windows(12).any(|w| w == b"extendscript"));
     assert_eq!(engine(&bytes), Some(Value::Enum("extendscript".into())));
 }
+
+/// How much of its layer a layer parameter reads (the menu beside it: Source,
+/// Masks, Effects & Masks) goes with the layer, as AE 26.2.1 keeps it.
+#[test]
+fn what_a_layer_parameter_reads_is_kept() {
+    fn matte(m: &str) -> Option<bae_model::EffectDef> {
+        use bae_model::effect::{EffectParamDef, ParamKind};
+        (m == "Test Matte").then(|| bae_model::EffectDef {
+            match_name: m.into(),
+            name: "Matte".into(),
+            category: String::new(),
+            plugin: None,
+            params: vec![EffectParamDef {
+                id: 1,
+                name: "From".into(),
+                match_name: Some("Test Matte-0001".into()),
+                kind: ParamKind::Layer,
+                default: None,
+                flags: Default::default(),
+            }],
+            thread_safe: true,
+            gpu: false,
+        })
+    }
+    const MATTE: fn(&str) -> Option<bae_model::EffectDef> = matte;
+    let stage = bae_model::effect::param_attr(bae_model::effect::layer_stage_id(1));
+    for (menu, ae) in [(1, 0_i32), (2, -2), (3, -1)] {
+        let mut doc = example();
+        let effect = node(
+            "Matte",
+            PrimType::EFFECT,
+            vec![
+                ("match_name", Value::String("Test Matte".into())),
+                (
+                    "param:0001",
+                    Value::PrimRef(PrimPath::new("/comps/Main/layers/Moving").unwrap()),
+                ),
+                (&stage, Value::Int(menu)),
+            ],
+        );
+        doc.prims[1].children[0].children[0].children[0]
+            .children
+            .push(group("effects", effect));
+        let bytes = aep::encode(&doc, &MATTE).unwrap();
+        // (0: the effect's own layer, and its definition.)
+        let kept: Vec<i32> = (bytes.windows(12))
+            .filter(|w| w.starts_with(b"tdps\0\0\0\x04"))
+            .map(|w| i32::from_be_bytes(w[8..].try_into().unwrap()))
+            .filter(|n| *n != 0)
+            .collect();
+        assert_eq!(kept, if ae == 0 { vec![] } else { vec![ae] });
+        let back = aep::read_aep(&bytes, "matte.aep").unwrap();
+        let layer = &back.root("comps").unwrap().children[0].children[0].children[0];
+        let effects = layer.children.iter().find(|c| c.name == "effects").unwrap();
+        let attrs = &effects.children[0].spec.attrs;
+        assert!(matches!(attrs["param:0001"].value, Some(Value::PrimRef(_))));
+        let read = attrs.get(stage.as_str()).and_then(|a| a.value.clone());
+        assert_eq!(read, (menu != 1).then_some(Value::Int(menu)));
+    }
+}

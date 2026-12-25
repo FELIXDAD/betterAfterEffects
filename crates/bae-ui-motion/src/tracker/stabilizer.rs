@@ -1,4 +1,5 @@
 use super::worker;
+use bae_model::ColdSort as _;
 use bae_model::{
     Change, PrimPath, Stage, Value,
     effect::{
@@ -129,7 +130,7 @@ pub(super) fn tick(ctx: &egui::Context, cx: &mut PanelContext<'_>) {
                 // Several are analyzed in the order of their layers.
                 if !changed.is_empty() && list.len() > 1 {
                     let layers = query::comp_layers(cx.stage, &comp.path);
-                    list.sort_by_cached_key(|(l, ..)| layers.iter().position(|p| p == l));
+                    list.cold_sort_by_cached_key(|(l, ..)| layers.iter().position(|p| p == l));
                 }
                 list
             }

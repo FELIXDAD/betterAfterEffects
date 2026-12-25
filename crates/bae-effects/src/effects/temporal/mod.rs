@@ -23,7 +23,7 @@ pub(crate) mod flow;
 mod timewarp;
 
 const LABEL: &str = "bae.effects.temporal";
-const SHADER: &str = bae_gpu::wgsl!("time.wgsl");
+const SHADER: bae_gpu::Wgsl = crate::wgsl!("time.wgsl");
 const BYTES: u32 = 160;
 
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -1,5 +1,6 @@
 //! The pointer-anchored composition mini-flowchart.
 use super::*;
+use bae_model::ColdSort as _;
 use egui::emath::RectAlign;
 use egui::{Context, Event, Key, Modifiers, StrokeKind};
 
@@ -59,7 +60,7 @@ impl MiniFlow {
                 (count > 0).then(|| Node::new(stage, path, count))
             })
             .collect();
-        parents.sort_by_cached_key(|node| node.name.to_lowercase());
+        parents.cold_sort_by_cached_key(|node| node.name.to_lowercase());
         let children = order
             .into_iter()
             .map(|path| {
@@ -312,7 +313,7 @@ pub(crate) fn show(ctx: &Context, session: &SharedSession) {
     let parents: Vec<_> = flow.parents.iter().collect();
     let mut children: Vec<_> = flow.children.iter().collect();
     if options.alphabetical {
-        children.sort_by_cached_key(|n| n.name.to_lowercase());
+        children.cold_sort_by_cached_key(|n| n.name.to_lowercase());
     }
     let (left, right) = if options.left_to_right {
         (children, parents)

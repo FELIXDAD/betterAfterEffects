@@ -2645,6 +2645,41 @@ fn an_effect_short_of_memory_is_marked() {
     assert_eq!(set(40), None);
 }
 
+/// CC Particle World with more particles than are drawn at once says so by its name, until
+/// its settings ask for fewer.
+#[test]
+fn an_effect_that_leaves_particles_out_is_marked() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let effect = fx.apply(&layer, "CC Particle World");
+    let mut warning = |births: f64| {
+        let attr = bae_model::effect::param_attr(4);
+        let value = json!({"type": "float", "value": births});
+        fx.run(
+            "attr.set",
+            json!({"path": effect, "attr": attr, "value": value}),
+        );
+        let def = global().unwrap().def("CC Particle World").unwrap();
+        let session = fx.resources.get::<SharedSession>().unwrap().clone();
+        let mut eval = Default::default();
+        let now = bae_model::Time::ZERO;
+        controls::short_of_memory(&session, &mut eval, &fx.stage, &effect, &def, now)
+    };
+    assert_eq!(warning(30_000.0), None);
+    let instance = bae_render::RenderEffect {
+        path: effect.clone(),
+        effect: "CC Particle World".into(),
+        enabled: true,
+        params: Vec::new(),
+    };
+    let p = bae_render::EffectParams::new(&instance);
+    bae_render::effect::draws_at_most(&p, 2_000_000, 5_000_000);
+    assert!(warning(30_000.0).unwrap().contains("2,000,000"));
+    assert_eq!(warning(0.1), None);
+    bae_render::effect::draws_at_most(&p, 2_000_000, 1_000);
+    assert_eq!(warning(30_000.0), None);
+}
+
 /// AE 26.2: an effect whose plug-in is not loaded shows as "Missing: <name>"
 /// in Effect Controls and the Timeline; FF reveals the missing effects.
 #[test]

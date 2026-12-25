@@ -318,7 +318,7 @@ impl TimelinePanel {
                     if let Some(result) = done {
                         if let Some(new) = result.filter(|n| !n.trim().is_empty() && *n != name) {
                             self.columns.layer_names = true;
-                            cx.invoke_with("attr.set", json!({"path": layer, "attr": "name", "value": {"type": "string", "value": new}}));
+                            cx.invoke_with("layer.set_name", json!({"layer": layer, "name": new}));
                         }
                         self.rename = None;
                     }
@@ -1521,6 +1521,27 @@ impl TimelinePanel {
                     }
                     _ => common::Edit::None,
                 }
+            } else if attr == crate::model_layers::CLIP
+                && let Some(clips) = crate::model_layers::clips(stage, path)
+            {
+                let playing = crate::model_layers::playing(stage, path);
+                let mut names = vec![tr("None")];
+                names.extend(clips.iter().map(String::as_str));
+                let mut sel =
+                    (clips.iter().position(|c| playing.as_ref() == Some(c))).map_or(0, |i| i + 1);
+                let before = sel;
+                widgets::dropdown(&mut child, id.with("clip"), &mut sel, &names, 160.0)
+                    .labeled_value(egui::WidgetType::ComboBox, &prop_name, names[sel]);
+                if sel != before {
+                    // The layer becomes as long as the animation (AE).
+                    let clip = sel.checked_sub(1).map(|i| clips[i].clone());
+                    let clip = clip.unwrap_or_default();
+                    cx.invoke_with(
+                        "layer.set_model_clip",
+                        json!({"layers": [path], "clip": clip}),
+                    );
+                }
+                common::Edit::None
             } else if let Some(choices) = common::int_choices(attr) {
                 // AE's dropdowns stored as numbers (Off / On / Only, Iris
                 // Shape); older projects stored the shadow switches as booleans.
@@ -1954,7 +1975,7 @@ fn option_label(attr: &str, token: &str) -> &'static str {
         ("pin_type", "bend", "Bend", "弯曲"),
         ("pin_type", "advanced", "Advanced", "高级"),
     ];
-    const NAMES: [(&str, &str, &str); 41] = [
+    const NAMES: [(&str, &str, &str); 43] = [
         // A paint stroke's Channels.
         ("rgba", "RGBA", "RGBA"),
         ("rgb", "RGB", "RGB"),
@@ -1984,6 +2005,9 @@ fn option_label(attr: &str, token: &str) -> &'static str {
         ("round", "Round", "圆形"),
         ("smooth", "Smooth", "平滑"),
         ("none", "None", "无"),
+        // A model's animation at its end.
+        ("hold", "Hold Last Frame", "停在最后一帧"),
+        ("loop", "Start Over", "从头循环"),
         // Character Alignment ($$$/AE/BEE/LStr/0750).
         ("left_or_top", "Left or Top", "左侧或顶部"),
         ("center", "Center", "中心"),

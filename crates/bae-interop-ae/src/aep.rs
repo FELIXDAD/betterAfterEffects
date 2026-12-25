@@ -22,6 +22,7 @@
 //! parameter values and keyframes, layer parameters, expressions) and paint
 //! strokes. What is not read yet (gradient midpoints, other effects' custom data …) is listed in the report, never guessed.
 
+use bae_model::ColdSort as _;
 use std::collections::{HashMap, HashSet};
 
 use bae_model::gradient::{GradientColors, MIDPOINT_RANGE};
@@ -34,6 +35,10 @@ use crate::Error;
 use crate::format::{Generator, Interchange, ReportItem, Source};
 
 mod write;
+/// The number of the animation a layer of a 3D model plays (1 is the first),
+/// in the interchange.
+pub(crate) const MODEL_ANIMATION: &str = "ae:modelAnimation";
+
 pub(crate) use write::is_model;
 pub use write::{
     EffectDefs, NotWritable, Unwritable, encode, encode_edits, missing_ae_params, unwritable,
@@ -828,8 +833,9 @@ fn project_settings(root: &[Chunk<'_>]) -> PrimSpec {
     spec
 }
 
-/// Reads an `.aep` file's bytes as an interchange document; `file_name`
-/// names the project (the folder it is imported into).
+/// The generator of a document read from an `.aep` here.
+pub(crate) const GENERATOR: &str = "bae-aep-reader";
+
 /// Whether `attr` of `/project` keeps something of AE's for its next `.aep`:
 /// an effect's definition, the working space's profile.
 pub(crate) fn is_kept(attr: &str) -> bool {
@@ -904,7 +910,7 @@ fn read_as_named(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
     reader.assign_paths();
 
     let mut doc = Interchange::new(Generator {
-        name: "bae-aep-reader".into(),
+        name: GENERATOR.into(),
         version: crate::format::FORMAT_VERSION.into(),
     });
     doc.source = Some(Source {
@@ -1517,6 +1523,11 @@ impl<'a> Reader<'a> {
         let size = source.and_then(|s| s.size).or(size).unwrap_or(comp_size);
         if let Some(guides) = settings::guides(list, size) {
             set(s, "ae:guides", guides);
+        }
+        // Which animation of its file a 3D model plays, by its number.
+        let animation = list.child(b"mdla").and_then(|c| c.data.first_chunk::<4>());
+        if let Some(number) = animation.map(|b| u32::from_le_bytes(*b)).filter(|n| *n > 0) {
+            set(s, "model:clip", Value::String(format!("#{number}")));
         }
         let shape = (info.kind == "mesh").then(|| usize::from(info.light));
         if let Some(shape) = shape.and_then(|s| mesh::SHAPES.get(s)) {
@@ -2266,7 +2277,7 @@ fn controllers(comp: &Chunk<'_>) -> Vec<Controller> {
                     .collect()
             })
             .unwrap_or_default();
-        steps.sort_by_key(|(k, _, _)| *k);
+        steps.cold_sort_by_key(|(k, _, _)| *k);
         out.push(Controller {
             uuid,
             name,
@@ -3236,8 +3247,8 @@ fn gradient(xml: &str) -> Option<GradientColors> {
         .into_iter()
         .filter(|a| a.len() >= 3)
         .collect();
-    colors.sort_by(|a, b| a[0].total_cmp(&b[0]));
-    alphas.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    colors.cold_sort_by(|a, b| a[0].total_cmp(&b[0]));
+    alphas.cold_sort_by(|a, b| a[0].total_cmp(&b[0]));
     let mid = |m: f64| m.clamp(MIDPOINT_RANGE.0, MIDPOINT_RANGE.1);
     let gaps = |n: usize| n.saturating_sub(1);
     Some(GradientColors {
@@ -3371,6 +3382,18 @@ struct Effects<'r> {
 
 /// An effect parameter's type (the SDK's `PF_ParamType`, from `pard`).
 const PARAM_LAYER: u8 = 0;
+/// How much of its layer a layer parameter reads: the entry of BAE's menu
+/// (Source, Masks, Effects & Masks) and what AE 26.2 keeps (`tdps`).
+const STAGES: [(i64, i32); 3] = [(1, 0), (2, -2), (3, -1)];
+
+/// The entry of that menu parameter `id` of effect `mn` starts at: Source, but
+/// for the Water Surface of Caustics.
+fn first_stage(mn: &str, id: u32) -> i64 {
+    match (mn, id) {
+        ("APC Caustics", 10) => 3,
+        _ => 1,
+    }
+}
 const PARAM_COLOR: u8 = 5;
 const PARAM_POINT: u8 = 6;
 const PARAM_POINT_3D: u8 = 18;
@@ -3718,6 +3741,17 @@ impl Effects<'_> {
         };
         if id == 0 {
             return;
+        }
+        if ty == Some(PARAM_LAYER)
+            && let Some(ae) = tdbs.child(b"tdps").and_then(|c| Fields(c.data).i32(0))
+            && let Some((menu, _)) = STAGES.iter().find(|(_, n)| *n == ae)
+            && let Some((effect, _)) = mn.rsplit_once('-')
+            && *menu != first_stage(effect, id as u32)
+        {
+            let stage = bae_model::effect::layer_stage_id(id as u32);
+            let attr = AttrSpec::with_value(Value::Int(*menu));
+            spec.attrs
+                .insert(bae_model::effect::param_attr(stage).into(), attr);
         }
         let attr = match ty {
             // None is said where the parameter starts on the effect's own

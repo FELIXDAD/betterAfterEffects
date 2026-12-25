@@ -5,8 +5,8 @@ use bae_render::{GpuImage, IRect, RenderError};
 static FLOW: Shader = Shader {
     label: "bae.effects.foam_flow_map",
     source: &[
-        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("foam_flow.wgsl"),
+        crate::wgsl!("../../../effects/sampled.wgsl"),
+        crate::wgsl!("foam_flow.wgsl"),
     ],
 };
 pub(super) fn flow_background(

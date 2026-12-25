@@ -747,6 +747,10 @@ pub struct EffectParams<'a> {
     /// The working space is linearized for blending (effects that mix colours
     /// should do so in linear light too).
     pub linear: bool,
+    /// The project has no working space and AE's working gamma of 2.2 (that of
+    /// older projects) in place of 2.4 (a new one's): the power effects take
+    /// their colours to light with ([`Self::light_gamma`]).
+    pub gamma_22: bool,
     /// Preview or final render.
     pub purpose: RenderPurpose,
     /// 32-bpc float project: values outside `[0, 1]` survive between effects.
@@ -858,6 +862,7 @@ impl<'a> EffectParams<'a> {
             frame_rate: FrameRate::FPS_30,
             time_step: FrameRate::FPS_30.frame_duration(),
             linear: false,
+            gamma_22: false,
             purpose: RenderPurpose::Preview,
             float: false,
             input: Store::Cut,
@@ -926,6 +931,16 @@ impl Store {
 }
 
 impl EffectParams<'_> {
+    /// The power that takes the project's colours to light in AE's effects
+    /// (Exposure's, measured in AE 26.2 at both working gammas).
+    pub fn light_gamma(&self) -> f64 {
+        match (self.linear, self.gamma_22) {
+            (true, _) => 1.0,
+            (_, true) => 2.2,
+            _ => 2.4,
+        }
+    }
+
     /// How the result is written.
     pub fn store(&self) -> Store {
         Store::of(self.float, self.whole, self.sixteen_bpc)
@@ -1609,6 +1624,28 @@ pub fn take_effect_shortages() -> Vec<EffectShortage> {
 /// had all it asked for.
 pub fn pictures_used(effect: &PrimPath) -> Option<usize> {
     let last = USED.lock().unwrap_or_else(|e| e.into_inner());
+    last.get(effect).copied()
+}
+
+/// [`most_drawn`].
+static CROWDED: std::sync::Mutex<std::collections::BTreeMap<PrimPath, u64>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// The effect of `p` draws `most` things (particles, hairs) at once and no more; its settings
+/// ask for `asked` in this frame. An effect that may leave some out says it at every frame:
+/// that there was room for all ends the warning in Effect Controls.
+pub fn draws_at_most(p: &EffectParams<'_>, most: u64, asked: u64) {
+    let mut last = CROWDED.lock().unwrap_or_else(|e| e.into_inner());
+    if asked > most {
+        last.insert(p.effect.path.clone(), most);
+    } else {
+        last.remove(&p.effect.path);
+    }
+}
+
+/// How many things `effect` drew when it last rendered, if it had to leave some out.
+pub fn most_drawn(effect: &PrimPath) -> Option<u64> {
+    let last = CROWDED.lock().unwrap_or_else(|e| e.into_inner());
     last.get(effect).copied()
 }
 

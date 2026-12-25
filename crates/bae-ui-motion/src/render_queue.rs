@@ -1470,6 +1470,13 @@ impl RenderQueue {
             .clone()
             .filter(|p| p.comp == *comp && self.running)
     }
+
+    /// As while it renders `preview`; `None`: as when it is done.
+    #[cfg(test)]
+    pub(crate) fn render_for_test(&mut self, preview: Option<RenderPreview>) {
+        self.running = preview.is_some();
+        self.preview = preview;
+    }
 }
 
 /// Desktop feedback for a single render batch (including when the window is minimized).
@@ -1489,6 +1496,13 @@ pub(crate) fn preview_of(resources: &Resources, comp: &PrimPath) -> Option<Rende
         .get::<SharedRenderQueue>()?
         .lock()
         .preview_of(comp)
+}
+
+/// Whether the render queue renders now.
+pub(crate) fn rendering(resources: &Resources) -> bool {
+    resources
+        .get::<SharedRenderQueue>()
+        .is_some_and(|queue| queue.lock().is_running())
 }
 
 /// The active frame counter for the Info and Flowchart panels.
@@ -2341,6 +2355,8 @@ pub fn start(
     let worker = std::thread::Builder::new()
         .name("bae-render-queue".into())
         .spawn(move || {
+            // No text goes to a file in another font because the fonts are still looked for.
+            bae_text::read_font_names();
             let evaluator = AnimEvaluator::new(None)
                 .with_assets(bae_render::AssetFiles::open(project.as_deref()));
             run_worker(
@@ -3048,13 +3064,13 @@ impl RenderQueuePanel {
             ui.add_space(rest - chrome::FOOTER_H - 1.0);
         }
         chrome::rule(ui);
-        let started = current
-            .as_ref()
-            .and_then(|c| c.1)
-            .map(bae_platform::utc_label);
+        let started = current.as_ref().and_then(|c| c.1).map(crate::dates::moment);
+        // (Nothing while nothing renders.)
+        let ram = q.running.then(chrome::ram).flatten();
         chrome::footer(
             ui,
             if q.running { tr("Rendering") } else { "" },
+            ram.as_deref(),
             started.as_deref(),
             current.as_ref().map(|c| c.2.2),
         );
@@ -3314,7 +3330,7 @@ fn item_ui(
             },
             "Started" => item
                 .started
-                .map(bae_platform::utc_label)
+                .map(crate::dates::moment)
                 .unwrap_or_else(|| "-".to_owned()),
             "Render Time" => {
                 let secs = match item.status {
@@ -3761,6 +3777,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Message:", "消息:"),
     ("Elapsed:", "已用时间:"),
     ("Remaining:", "剩余时间:"),
+    ("{used}% used of {total} GB", "已使用 {total} GB 的 {used}%"),
     ("Renders Started:", "渲染已开始:"),
     ("Total Time Elapsed:", "已用总时间:"),
     ("Output To:", "输出到:"),

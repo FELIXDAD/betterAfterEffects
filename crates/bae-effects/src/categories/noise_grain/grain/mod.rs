@@ -16,34 +16,34 @@ use std::sync::Arc;
 const ADD: Shader = Shader {
     label: "bae.effects.add-grain",
     source: &[
-        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("hash.wgsl"),
-        bae_gpu::wgsl!("field.wgsl"),
-        bae_gpu::wgsl!("colour.wgsl"),
-        bae_gpu::wgsl!("matte_read.wgsl"),
-        bae_gpu::wgsl!("add.wgsl"),
+        crate::wgsl!("../../../effects/sampled.wgsl"),
+        crate::wgsl!("hash.wgsl"),
+        crate::wgsl!("field.wgsl"),
+        crate::wgsl!("colour.wgsl"),
+        crate::wgsl!("matte_read.wgsl"),
+        crate::wgsl!("add.wgsl"),
     ],
 };
 const MATCH: Shader = Shader {
     label: "bae.effects.match-grain",
     source: &[
-        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("hash.wgsl"),
-        bae_gpu::wgsl!("field.wgsl"),
-        bae_gpu::wgsl!("colour.wgsl"),
-        bae_gpu::wgsl!("matte_read.wgsl"),
-        bae_gpu::wgsl!("grain.wgsl"),
-        bae_gpu::wgsl!("match.wgsl"),
+        crate::wgsl!("../../../effects/sampled.wgsl"),
+        crate::wgsl!("hash.wgsl"),
+        crate::wgsl!("field.wgsl"),
+        crate::wgsl!("colour.wgsl"),
+        crate::wgsl!("matte_read.wgsl"),
+        crate::wgsl!("grain.wgsl"),
+        crate::wgsl!("match.wgsl"),
     ],
 };
 const REMOVE: Shader = Shader {
     label: "bae.effects.remove-grain",
     source: &[
-        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("colour.wgsl"),
-        bae_gpu::wgsl!("matte_read.wgsl"),
-        bae_gpu::wgsl!("grain.wgsl"),
-        bae_gpu::wgsl!("remove.wgsl"),
+        crate::wgsl!("../../../effects/sampled.wgsl"),
+        crate::wgsl!("colour.wgsl"),
+        crate::wgsl!("matte_read.wgsl"),
+        crate::wgsl!("grain.wgsl"),
+        crate::wgsl!("remove.wgsl"),
     ],
 };
 /// Remove Grain fills a workgroup tile before the non-local means loop.
@@ -51,9 +51,9 @@ const REMOVE_ENTRY: &str = "remove_main";
 const MATTE: Shader = Shader {
     label: "bae.effects.grain-matte",
     source: &[
-        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("colour.wgsl"),
-        bae_gpu::wgsl!("matte.wgsl"),
+        crate::wgsl!("../../../effects/sampled.wgsl"),
+        crate::wgsl!("colour.wgsl"),
+        crate::wgsl!("matte.wgsl"),
     ],
 };
 /// Blurs the matte along one axis.
@@ -61,15 +61,15 @@ const BLUR_ENTRY: &str = "blur";
 const PROFILE: Shader = Shader {
     label: "bae.effects.grain-patches",
     source: &[
-        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("profile.wgsl"),
+        crate::wgsl!("../../../effects/sampled.wgsl"),
+        crate::wgsl!("profile.wgsl"),
     ],
 };
 const REDUCE: Shader = Shader {
     label: "bae.effects.grain-profile",
     source: &[
-        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("reduce.wgsl"),
+        crate::wgsl!("../../../effects/sampled.wgsl"),
+        crate::wgsl!("reduce.wgsl"),
     ],
 };
 pub(crate) fn prewarm(

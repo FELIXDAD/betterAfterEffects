@@ -15,16 +15,16 @@ use std::sync::Arc;
 static GROW_BOUNDS: Shader = Shader {
     label: "bae.effects/grow_bounds",
     source: &[
-        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("grow_bounds.wgsl"),
+        crate::wgsl!("../../effects/sampled.wgsl"),
+        crate::wgsl!("grow_bounds.wgsl"),
     ],
 };
 
 static CINEON: Shader = Shader {
     label: "bae.effects/cineon",
     source: &[
-        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("cineon.wgsl"),
+        crate::wgsl!("../../effects/sampled.wgsl"),
+        crate::wgsl!("cineon.wgsl"),
     ],
 };
 

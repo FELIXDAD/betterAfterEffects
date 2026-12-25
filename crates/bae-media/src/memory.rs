@@ -9,6 +9,11 @@
 //! well under the limit for 10 s, so caches are not emptied and refilled over
 //! and over. While the scale is below 1 ([`under_pressure`]), media libraries
 //! close idle movie decoders and open no extra ones.
+//!
+//! Where the GPU's memory is the system's (a Mac), the system may have nothing left
+//! before BAE is over its limit. Then BAE gives way in steps, and takes them back as soon
+//! as there is some again: what is only kept for later goes ([`tight`]), exports have
+//! fewer frames under way ([`still_tight`]), and only then the caches shrink.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -26,12 +31,43 @@ pub struct GpuMemory {
     /// The graphics card's own memory (Windows: dedicated video memory;
     /// macOS, memory shared with the CPU: the budget).
     pub total: u64,
+    /// Where the GPU shares the system's memory (macOS): what else this
+    /// process has of it. `None`: a graphics card's own memory.
+    pub beside: Option<u64>,
 }
 
 impl GpuMemory {
-    /// [`max_percent`] of the budget.
+    /// [`max_percent`] of the budget, and where that is the system's memory no
+    /// more than Preferences leave BAE of it ([`set_ram_for_bae`]) with
+    /// everything else BAE has there.
     pub fn limit(&self) -> u64 {
-        self.budget / 100 * u64::from(max_percent())
+        let limit = self.budget / 100 * u64::from(max_percent());
+        match self.beside {
+            None => limit,
+            Some(other) => ram_for_bae()
+                .saturating_sub(other)
+                .clamp(LEAST_SHARED.min(limit), limit),
+        }
+    }
+}
+
+/// What a GPU that shares the system's memory may take in any case: a frame has
+/// to be drawn.
+const LEAST_SHARED: u64 = 1 << 30;
+
+/// [`set_ram_for_bae`]; 0: not said.
+static RAM_FOR_BAE: AtomicU64 = AtomicU64::new(0);
+
+/// Preferences ▸ Memory & CPU ▸ RAM Available for BAE, in bytes.
+pub fn set_ram_for_bae(bytes: u64) {
+    RAM_FOR_BAE.store(bytes, Ordering::Relaxed);
+}
+
+fn ram_for_bae() -> u64 {
+    match RAM_FOR_BAE.load(Ordering::Relaxed) {
+        // As Preferences have it as long as nobody changes it.
+        0 => system::total_bytes().map_or(u64::MAX, |all| all / 16 * 13),
+        bytes => bytes,
     }
 }
 
@@ -178,6 +214,8 @@ static OUT_OF_MEMORY: AtomicU64 = AtomicU64::new(0);
 static NOTICE: AtomicBool = AtomicBool::new(false);
 static NOTICED: AtomicBool = AtomicBool::new(false);
 static WATCHING: AtomicBool = AtomicBool::new(false);
+/// How many looks in a row memory was tight.
+static TIGHT: AtomicU32 = AtomicU32::new(0);
 
 const FULL: u32 = 1000;
 const MIN_SCALE: u32 = FULL / 16;
@@ -190,6 +228,11 @@ const CUT_EVERY: Duration = Duration::from_secs(2);
 /// the scale grows again.
 const RECOVER_AFTER: Duration = Duration::from_secs(10);
 const RECOVER_PERCENT: u64 = 85;
+/// [`TIGHT`] from which on it is [`still_tight`]: a second after the first look.
+const STILL_TIGHT: u32 = 3;
+/// And from which on the caches shrink because the system has nothing left, two seconds
+/// after it: a frame of an export takes seconds with none of its textures there.
+const TIGHT_FOR_LONG: u32 = 5;
 
 /// Sets the limit: `percent` of the system's GPU memory budget for BAE
 /// (clamped to [`MAX_PERCENT_RANGE`]). Takes effect at the watcher's next
@@ -225,6 +268,26 @@ pub fn epoch() -> u64 {
 /// and media libraries open no extra decoders.
 pub fn under_pressure() -> bool {
     SCALE.load(Ordering::Relaxed) < FULL
+}
+
+/// BAE is over its limit, or the system has nothing left to give: what is only kept in
+/// case somebody wants it later goes.
+pub fn tight() -> bool {
+    TIGHT.load(Ordering::Relaxed) > 0
+}
+
+/// It is [`tight`] although that is gone: less is done at a time.
+pub fn still_tight() -> bool {
+    TIGHT.load(Ordering::Relaxed) >= STILL_TIGHT
+}
+
+/// Whether the system has next to nothing left to give. (A Mac's yellow memory pressure
+/// does not mean that: with a few programs open it is yellow all day, while it compresses
+/// what they do not use.)
+fn system_is_out() -> bool {
+    let least = system::reserve(system::total_bytes(), 0) / 2;
+    system::pressure(None, 0) == Pressure::Critical
+        || system::reclaimable_bytes().is_some_and(|left| left < least)
 }
 
 /// The system's memory, shared with the GPU on Apple's machines, is short.
@@ -410,7 +473,8 @@ pub fn watch() {
                     );
                 }
                 if let Some(memory) = gpu_memory() {
-                    watcher.look(memory, Instant::now());
+                    let shared = memory.beside.is_some();
+                    watcher.look(memory, shared && system_is_out(), Instant::now());
                 }
             }
         });
@@ -425,20 +489,44 @@ struct Watcher {
     changed: Option<Instant>,
     /// Since when the use has been well under the limit.
     calm: Option<Instant>,
+    /// [`TIGHT`].
+    tight: u32,
 }
 
 impl Watcher {
-    fn look(&mut self, memory: GpuMemory, now: Instant) {
+    /// `short`: the system has nothing left to give. BAE makes room where the GPU's memory
+    /// is the system's, if it has half of what it may have or more: otherwise others took
+    /// it, whatever BAE does.
+    fn look(&mut self, memory: GpuMemory, short: bool, now: Instant) {
         let limit = memory.limit();
+        let all = memory.beside.map(|beside| memory.used + beside);
+        let short = short && all.is_some_and(|all| all >= ram_for_bae() / 2);
         let since = |t: Option<Instant>| t.map_or(Duration::MAX, |t| now - t);
-        if memory.used > limit {
+        let over = memory.used > limit;
+        self.tight = match over || short {
+            true => self.tight.saturating_add(1),
+            false => 0,
+        };
+        TIGHT.store(self.tight, Ordering::Relaxed);
+        if self.tight == STILL_TIGHT {
+            tracing::info!(
+                used_mib = memory.used >> 20,
+                beside_mib = memory.beside.unwrap_or_default() >> 20,
+                short,
+                "memory is tight: exports have fewer frames under way"
+            );
+        }
+        if over || short {
             self.calm = None;
-            if since(self.changed) >= CUT_EVERY && cut() {
+            let give = over || self.tight >= TIGHT_FOR_LONG;
+            if give && since(self.changed) >= CUT_EVERY && cut() {
                 self.changed = Some(now);
                 tracing::warn!(
                     used_mib = memory.used >> 20,
                     limit_mib = limit >> 20,
                     budget_mib = memory.budget >> 20,
+                    beside_mib = memory.beside.unwrap_or_default() >> 20,
+                    short,
                     scale = cache_scale(),
                     "GPU memory over BAE's limit: frame caches made smaller, idle decoders closed"
                 );
@@ -492,6 +580,7 @@ mod tests {
             used,
             budget,
             total: 24 * gib,
+            beside: None,
         };
         let limit = card(0, 24 * gib).limit();
         let share = |used, held, free| {
@@ -521,6 +610,7 @@ mod tests {
             used,
             budget,
             total: 24 * gib,
+            beside: None,
         };
         let limit = |budget| card(0, budget).limit();
         // Most of the card is free: half of the limit.
@@ -551,31 +641,33 @@ mod tests {
             used: 26 * gib,
             budget: 30 * gib,
             total: 32 * gib,
+            beside: None,
         };
         let calm = GpuMemory {
             used: 10 * gib,
             budget: 30 * gib,
             total: 32 * gib,
+            beside: None,
         };
         assert!(over.used > over.limit() && calm.used <= calm.limit());
         let epoch0 = epoch();
-        w.look(over, at(0.0));
+        w.look(over, false, at(0.0));
         assert_eq!(cache_scale(), 0.5);
         assert!(under_pressure());
         // Not again within 2 s.
-        w.look(over, at(1.0));
+        w.look(over, false, at(1.0));
         assert_eq!(cache_scale(), 0.5);
-        w.look(over, at(2.5));
+        w.look(over, false, at(2.5));
         assert_eq!(cache_scale(), 0.25);
         assert_eq!(epoch(), epoch0 + 2);
         assert_eq!(scaled(1000), 250);
         // Calm for less than 10 s: stays.
-        w.look(calm, at(3.0));
-        w.look(calm, at(12.0));
+        w.look(calm, false, at(3.0));
+        w.look(calm, false, at(12.0));
         assert_eq!(cache_scale(), 0.25);
-        w.look(calm, at(13.5));
+        w.look(calm, false, at(13.5));
         assert_eq!(cache_scale(), 0.5);
-        w.look(calm, at(24.0));
+        w.look(calm, false, at(24.0));
         assert_eq!(cache_scale(), 1.0);
         assert!(!under_pressure());
         // A failed allocation cuts at once and leaves a notice, shown once.
@@ -593,14 +685,64 @@ mod tests {
             used: 16 * gib,
             budget: 30 * gib,
             total: 32 * gib,
+            beside: None,
         };
         assert!(used.used <= used.limit());
         set_max_percent(50);
         assert!(used.used > used.limit());
         let mut w = Watcher::default();
-        w.look(used, at(30.0));
+        w.look(used, false, at(30.0));
         assert_eq!(cache_scale(), 0.5);
         set_max_percent(80);
         grow();
+        // A GPU that shares the system's memory (a Mac of 16 GB, 3 of them left to
+        // others): with what BAE has beside, it stays within Preferences.
+        set_ram_for_bae(13 * gib);
+        let shared = |beside| GpuMemory {
+            used: 6 * gib,
+            budget: 12 * gib,
+            total: 12 * gib,
+            beside: Some(beside),
+        };
+        let own = shared(0).limit();
+        assert!(own > 9 * gib && own < 10 * gib);
+        assert_eq!(shared(2 * gib).limit(), own);
+        assert_eq!(shared(6 * gib).limit(), 7 * gib);
+        assert_eq!(shared(20 * gib).limit(), gib);
+        // The system has none left: BAE gives way if it has much itself, step by step.
+        let mut w = Watcher::default();
+        w.look(shared(gib), false, at(40.0));
+        let little = GpuMemory {
+            used: gib,
+            ..shared(gib)
+        };
+        w.look(little, true, at(40.2));
+        assert!(!tight() && !under_pressure(), "others took it");
+        let mut now = 40.0;
+        let mut look = |short| {
+            now += 0.5;
+            w.look(shared(gib), short, at(now));
+            [tight(), still_tight(), under_pressure()]
+        };
+        assert_eq!(look(true), [true, false, false]);
+        assert_eq!(look(true), [true, false, false]);
+        assert_eq!(look(true), [true, true, false]);
+        assert_eq!(look(false), [false; 3], "at once");
+        for _ in 0..4 {
+            look(true);
+        }
+        assert_eq!(look(true), [true, true, true]);
+        assert_eq!(look(false), [false, false, true]);
+        for _ in 0..22 {
+            look(false);
+        }
+        assert_eq!(look(false), [false; 3]);
+        // Over its own limit, BAE's caches shrink at once.
+        w.look(shared(20 * gib), false, at(60.0));
+        assert!(tight() && !still_tight() && under_pressure());
+        w.look(shared(0), false, at(60.5));
+        grow();
+        assert!(!tight() && !under_pressure());
+        set_ram_for_bae(0);
     }
 }

@@ -8,6 +8,7 @@
 //! each peer's ops per sublayer); [`Activity::entries`] lists it, a run of
 //! edits of one property by one person (a drag) as one entry.
 
+use bae_model::ColdSort as _;
 use std::collections::BTreeMap;
 
 use bae_model::loro::{
@@ -190,16 +191,16 @@ impl Activity {
         let key = |c: &Commit| (c.at, c.lamport, c.id);
         if changed {
             self.regroup = 0;
-            self.commits.sort_by_key(key);
+            self.commits.cold_sort_by_key(key);
         } else if self.commits.len() > before {
             // Every existing commit is in order. Sort just the arrivals and
             // merge from the first late edit (usually the previous end).
-            self.commits[before..].sort_by_key(key);
+            self.commits[before..].cold_sort_by_key(key);
             let first = key(&self.commits[before]);
             let first_changed = self.commits[..before].partition_point(|c| key(c) <= first);
             self.regroup = self.regroup.min(first_changed);
             if first_changed < before {
-                self.commits[first_changed..].sort_by_key(key);
+                self.commits[first_changed..].cold_sort_by_key(key);
             }
             changed = true;
         }

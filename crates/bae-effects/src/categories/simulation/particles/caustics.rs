@@ -45,8 +45,8 @@ fn water(rt: &gpu::Runtime, entry: &'static str) -> Result<Arc<Kernel>, RenderEr
         let source = [
             CHANNEL_MATH,
             common::STORED,
-            bae_gpu::wgsl!("../../../shaders/image_grid.wgsl"),
-            bae_gpu::wgsl!("caustics_water.wgsl"),
+            crate::wgsl!("../../../shaders/image_grid.wgsl"),
+            crate::wgsl!("caustics_water.wgsl"),
         ];
         Ok(KernelSource {
             label: "bae.effects.caustics_water",
@@ -63,7 +63,7 @@ fn water(rt: &gpu::Runtime, entry: &'static str) -> Result<Arc<Kernel>, RenderEr
 }
 
 fn kernel(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<Arc<Kernel>, RenderError> {
-    let source = bae_gpu::wgsl!("caustics.wgsl");
+    let source = crate::wgsl!("caustics.wgsl");
     image_grid::kernel_with_inputs(rt, format, LABEL, source, BYTES, 7)
 }
 

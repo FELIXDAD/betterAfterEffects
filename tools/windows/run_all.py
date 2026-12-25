@@ -17,10 +17,15 @@ SAMPLES = os.path.join(HERE, "..", "..", "crates", "bae-interop-ae", "tests", "a
 # Its name, the sample project it opens, how many minutes it may take, further arguments.
 TESTS = [
     ("paste_keys", "eyes", 15, []),
+    ("press_keys", "eyes", 15, ["--often"]),
+    ("use_mouse", "eyes", 15, ["--often"]),
+    ("fetch_ahead", "eyes", 5, []),
 ]
 
 
 def main():
+    # (A console of Windows has no word for a menu's arrow.)
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     exe, out = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
     wanted = sys.argv[3:]
     unknown = set(wanted) - {name for name, *_ in TESTS}

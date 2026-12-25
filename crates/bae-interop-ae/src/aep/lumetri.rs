@@ -15,6 +15,7 @@
 //!   menus' own numbers are not kept. The Look's colour space (129) by an id.
 
 use crate::format::Interchange;
+use bae_model::ColdSort as _;
 use bae_model::effect::{ParamKind, param_attr};
 use bae_model::{AttrSpec, EffectDef, PrimSpec, PrimTree, Value};
 use std::borrow::Cow;
@@ -199,7 +200,7 @@ pub(super) fn curve_data(param: &str, points: &[f64]) -> Option<Vec<u8>> {
     for (channel, record) in out.as_chunks_mut::<CURVE>().0.iter_mut().enumerate() {
         let own = triples.iter().filter(|t| t[0] == channel as f64);
         let mut own: Vec<[f64; 2]> = own.map(|&[_, x, y]| [x, y]).collect();
-        own.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        own.cold_sort_by(|a, b| a[0].total_cmp(&b[0]));
         if own.len() > POINTS {
             return None;
         }

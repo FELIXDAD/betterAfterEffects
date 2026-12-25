@@ -194,7 +194,8 @@ pub use text::{
 pub use text_animators::{AddTextSelector, AnimateText, RemoveTextAnimators};
 pub use text_path::SetTextPath;
 pub use time::{
-    FreezeFrame, FreezeOnLastFrame, SetTimeRemap, StretchHold, TimeReverse, TimeStretch,
+    FreezeFrame, FreezeOnLastFrame, SetModelClip, SetTimeRemap, StretchHold, TimeReverse,
+    TimeStretch,
 };
 
 /// Register every motion command.
@@ -300,6 +301,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(UpdateMarkersFromSource),
         r.register(scene_edit::ApplySceneEdits),
         r.register(replace_source::ReplaceSource),
+        r.register(replace_source::SetLayerName),
         r.register(replace_source::ImportReplaceUsage),
         r.register(AddShape),
         r.register(AddShapeItem),
@@ -344,6 +346,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(auto_trace::AutoTrace),
         r.register(data::CreateKeyframesFromData),
         r.register(SetTimeRemap),
+        r.register(SetModelClip),
         r.register(TimeStretch),
         r.register(TimeReverse),
         r.register(FreezeFrame),

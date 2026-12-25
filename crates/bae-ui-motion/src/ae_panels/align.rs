@@ -5,6 +5,7 @@
 
 use bae_anim::EvaluatedComp;
 use bae_anim::glam::{DMat4, DVec2};
+use bae_model::ColdSort as _;
 use bae_model::PrimPath;
 use bae_ui::dialog;
 use bae_ui::icons::{self, Icon};
@@ -134,7 +135,7 @@ pub fn distribute_offsets(layers: &[Bounds], edge: Edge) -> Vec<DVec2> {
         return out;
     }
     let mut order: Vec<usize> = (0..layers.len()).collect();
-    order.sort_by(|&a, &b| edge.of(&layers[a]).total_cmp(&edge.of(&layers[b])));
+    order.cold_sort_by(|&a, &b| edge.of(&layers[a]).total_cmp(&edge.of(&layers[b])));
     let first = edge.of(&layers[order[0]]);
     let last = edge.of(&layers[order[order.len() - 1]]);
     let step = (last - first) / (order.len() - 1) as f64;

@@ -79,3 +79,19 @@ wgpu 升级时，看上游的 `wgpu-hal/src/dx12/device.rs` 的 `load_shader` �
 - 上游修复 blob 的线程安全后可以去除字节拷贝补丁。另行核对上游 #10805 的管线缓存 API 能否覆盖 FXC 冷编译，迁移后比较空缓存、重启、损坏缓存和逐像素结果。两项都由上游覆盖后再删除 vendor 替换。
 - 如果还没改，把上面的补丁带到新版本的拷贝上（同样分成原样拷贝和补丁两个提交），并重跑 `concurrent_pipelines` 的压力对比。
 - 如果 BAE 改用 DXC（`dxcompiler.dll`），这个补丁就不需要了。
+
+## DX12：显卡落后时不再往后排画面
+
+都在 `src/dx12/mod.rs`。
+
+**上游是什么样。**窗口每画一次，`acquire_texture` 先等交换链空出一张图（`WaitForSingleObject`，最多等调用方给的时间，wgpu-core 给 1 秒）。30.0.2 只看等的时候有没有出错，不看等到没有：等不到也照样拿下一张去画、去提交。Vulkan 和 Metal 在这种情况下返回 `SurfaceError::Timeout`，trait 的说明也是这么写的。
+
+**为什么改。**显卡一直忙的时候，这样每秒多排一张，没有上限：窗口显示的东西越来越旧，内存一直涨，预览渲染也被它挤着等。在没有显卡的 GitHub Windows 机器上看到的：开机预热时一直操作，6 分钟以后窗口显示的是 4 分钟以前的画面，内存每 80 秒多 512 MB。有显卡时，连续忙超过 1 秒的重合成也一样。
+
+**改了什么。**
+
+- 等不到就返回 `SurfaceError::Timeout`。这一张不画，窗口先处理输入，马上再来一次，显卡空了画的就是最新的样子（`bae_gpu::WindowSurface::behind`，等的时间见 `vendor/wgpu-core/BAE-PATCH.md`）。
+- `SwapChain::free`：等到了、但没有呈现的图（`discard_texture`），下一次不用再等。系统只在呈现完以后才说“空了一张”，不记下来的话，这个名额就永远少一个，少两个以后窗口再也画不了。上游不看等的结果，所以碰不到。
+- `Surface::do_not_wait_once`：显卡已经没有活、系统还是一秒没说哪张图空着（没见过，防万一），下一次照上游的做法不等就画，不让窗口停住。
+
+验证：`crates/bae-gpu/tests/surface_callbacks.rs` 的 `a_window_leaves_out_what_a_busy_gpu_cannot_show` 和 `a_frame_given_back_is_there_for_the_next_picture`（只在 Windows 上跑）。

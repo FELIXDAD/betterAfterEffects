@@ -34,7 +34,7 @@ pub struct GpuFrames {
     sources: Arc<Registry<dyn SourceProvider>>,
     effects: Arc<Registry<dyn Effect>>,
     media: Option<Arc<bae_media::MediaLibrary>>,
-    assets: Option<bae_render::AssetFiles>,
+    assets: Mutex<Option<bae_render::AssetFiles>>,
     prefs: Option<Arc<bae_prefs::PrefsStore>>,
     /// Kept between calls (texture pools, frame-independent caches); one render
     /// at a time.
@@ -56,7 +56,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl GpuFrames {
     /// For the desktop app: the GPU arrives with the window ([`bae_gpu::WarmUp`]).
     pub fn for_app(app: &bae_app::App, prefs: Arc<bae_prefs::PrefsStore>) -> Self {
-        Self::new(app, Gpu::App(None), None, Some(prefs))
+        Self::new(app, Gpu::App(None), Some(prefs))
     }
 
     /// For `bae mcp`: a headless GPU made when the first frame is asked for;
@@ -66,18 +66,22 @@ impl GpuFrames {
             .resource::<GpuContextDescriptor>()
             .cloned()
             .unwrap_or_default();
+        let frames = Self::new(app, Gpu::Headless(desc), None);
+        frames.set_project(project);
+        frames
+    }
+
+    /// `project` is the open one, or in another place.
+    pub fn set_project(&self, project: &bae_model::Project) {
         let assets = bae_render::AssetFiles::for_project(project)
             .inspect_err(|e| tracing::warn!("footage of the project not found: {e}"))
             .ok();
-        Self::new(app, Gpu::Headless(desc), assets, None)
+        *lock(&self.assets) = assets;
+        // (Its revisions are counted anew.)
+        *lock(&self.cached) = None;
     }
 
-    fn new(
-        app: &bae_app::App,
-        gpu: Gpu,
-        assets: Option<bae_render::AssetFiles>,
-        prefs: Option<Arc<bae_prefs::PrefsStore>>,
-    ) -> Self {
+    fn new(app: &bae_app::App, gpu: Gpu, prefs: Option<Arc<bae_prefs::PrefsStore>>) -> Self {
         GpuFrames {
             gpu: Mutex::new(gpu),
             sources: app
@@ -87,7 +91,7 @@ impl GpuFrames {
                 .get_registry::<dyn Effect>()
                 .unwrap_or_else(|| Arc::new(Registry::default())),
             media: app.resource::<Arc<bae_media::MediaLibrary>>().cloned(),
-            assets,
+            assets: Mutex::default(),
             prefs,
             cached: Mutex::new(None),
         }
@@ -120,7 +124,7 @@ impl GpuFrames {
 
     fn evaluator(&self) -> AnimEvaluator {
         let evaluator = AnimEvaluator::new(None);
-        match &self.assets {
+        match &*lock(&self.assets) {
             Some(assets) => evaluator.with_assets(assets.clone()),
             None => evaluator,
         }
@@ -252,6 +256,8 @@ impl GpuFrames {
 
 impl FrameRenderer for GpuFrames {
     fn render(&self, stage: &Stage, req: &FrameRequest) -> Result<RgbaImage, RenderError> {
+        // An agent gets no text in another font because the fonts are still looked for.
+        bae_text::read_font_names();
         self.draw(stage, req)
             .map_err(|e| RenderError::Failed(e.to_string()))
     }
@@ -328,7 +334,7 @@ mod tests {
             return;
         };
         let app = bae_app::AppBuilder::new().build();
-        let frames = GpuFrames::new(&app, Gpu::App(Some(gpu)), None, None);
+        let frames = GpuFrames::new(&app, Gpu::App(Some(gpu)), None);
         let (stage, comp) = warm_scene().unwrap();
         let req = FrameRequest {
             comp,

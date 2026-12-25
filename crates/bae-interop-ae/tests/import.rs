@@ -1479,6 +1479,83 @@ fn aep_files_open_at_the_root() {
     assert_eq!(title.text, "Hello BAE");
 }
 
+/// A project with nothing in it takes the settings of the AE project imported into it,
+/// those AE has not written too; one with something keeps its own and is told what
+/// differs.
+#[test]
+fn an_empty_project_takes_the_settings() {
+    const ATTRS: [&str; 5] = [
+        "bit_depth",
+        "expression_engine",
+        "blend_colors_using_gamma_1",
+        "ae:workingGamma",
+        "ae:gpuAccelType",
+    ];
+    let has = |r: &Run| {
+        ATTRS.map(|attr| match r.value("/project", attr) {
+            Some(Value::Float(n)) => n.to_string(),
+            Some(Value::Bool(b)) => b.to_string(),
+            Some(v) => v.as_str().unwrap_or("?").to_owned(),
+            None => "-".to_owned(),
+        })
+    };
+    let of_settings = ["16", "extendscript", "true", "2.2", "software"];
+    // A project with one setting and nothing else.
+    let project = PrimPath::new("/project").unwrap();
+    let with = |attr: &str, value: Value| {
+        let mut r = Run::new();
+        let made = bae_model::Op::CreatePrim {
+            path: project.clone(),
+            specifier: bae_model::Specifier::Def,
+            prim_type: Some(bae_model::PrimType::PROJECT),
+            index: None,
+        };
+        let set = bae_model::Op::SetValue {
+            path: project.clone(),
+            attr: attr.to_owned(),
+            value: Some(value),
+        };
+        let both = |tx: &mut bae_model::Transaction<'_>| tx.apply(made).and_then(|_| tx.apply(set));
+        r.stage.transact(&r.author, "set", both).unwrap();
+        r
+    };
+    let mut r = with("bit_depth", Value::Enum("32".into()));
+    let report = import_aep(&mut r, "settings");
+    assert_eq!(has(&r), of_settings);
+    assert_eq!(report.of(EntryKind::Setting).count(), 0, "{report:#?}");
+
+    let report = import_aep(&mut r, "t1");
+    assert_eq!(has(&r), of_settings);
+    let differ: Vec<_> = report
+        .of(EntryKind::Setting)
+        .map(|e| (e.what.as_str(), e.detail.as_str()))
+        .collect();
+    for told in [
+        (
+            "expression_engine",
+            "the AE project uses javascript; this project keeps extendscript",
+        ),
+        (
+            "blend_colors_using_gamma_1",
+            "the AE project uses false; this project keeps true",
+        ),
+        (
+            "working_gamma",
+            "the AE project uses 2.4; this project keeps 2.2",
+        ),
+    ] {
+        assert!(differ.contains(&told), "{told:?}: {differ:?}");
+    }
+
+    // What AE does not write is as in a new project of AE's.
+    let mut r = with("ae:workingGamma", Value::Float(2.2));
+    import_aep(&mut r, "t1");
+    assert_eq!(
+        r.value("/project", "ae:workingGamma"),
+        Some(Value::Float(2.4))
+    );
+}
+
 /// 3D layers of an imported project land where AE's camera puts them: the
 /// corners and anchor points of each 3D layer in `t17.aep` (two-node and
 /// one-node cameras, zooms, square, portrait and non-square-pixel comps with
@@ -2574,6 +2651,11 @@ fn layers_of_3d_models_round_trip() {
         .find(|a| r.value(a.as_str(), "kind") == Some(Value::Enum("model".into())))
         .expect("a model")
         .clone();
+    // Its layer has the transform of the file's top node, AE's way.
+    assert_eq!(
+        r.value(model.as_str(), "model:top_in_layer"),
+        Some(Value::Bool(true))
+    );
     let author = r.author.clone();
     let anchor = bae_model::Op::SetValue {
         path: model,
@@ -2598,6 +2680,45 @@ fn layers_of_3d_models_round_trip() {
         file[at + 8 + 131]
     };
     assert_eq!((kind(&fixture_bytes("model_layer")), kind(&ours)), (5, 5));
+    // The animation a layer plays goes there and back by its number.
+    let layers = PrimPath::new(&format!("{}/layers", report.comps[0])).unwrap();
+    let layer = r.stage.children(&layers)[0].clone();
+    let source = r.value(layer.as_str(), "source");
+    let Some(Value::PrimRef(source)) = source else {
+        panic!("{source:?}");
+    };
+    let mut set = |path: &PrimPath, attr: &str, value: &str| {
+        let op = bae_model::Op::SetValue {
+            path: path.clone(),
+            attr: attr.into(),
+            value: Some(Value::String(value.into())),
+        };
+        r.stage
+            .transact(&author, "test", |tx| tx.apply(op))
+            .unwrap();
+    };
+    let clips = r#"[["Walk",1.5],["Run",0.8]]"#;
+    set(&source, bae_model::asset::MODEL_CLIPS, clips);
+    set(&layer, "model:clip", "Run");
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let said = |a: &bae_interop_ae::format::ReportItem| a.attr.as_deref() == Some("model:clip");
+    assert!(!doc.report.unsupported.iter().any(said));
+    let ours = bae_interop_ae::aep::encode(&doc, &defs).unwrap();
+    let at = ours.windows(4).position(|w| w == b"mdla").unwrap();
+    assert_eq!(ours[at + 4..at + 12], [0, 0, 1, 0, 2, 0, 0, 0]);
+    assert_eq!(&ours[at + 8 + 256..at + 8 + 260], b"mdlv");
+    let dir = tempdir();
+    let file = dir.join("ours.aep");
+    std::fs::write(&file, &ours).unwrap();
+    let mut back = Run::new();
+    let report = back.import(&file);
+    std::fs::remove_dir_all(&dir).ok();
+    let layers = PrimPath::new(&format!("{}/layers", report.comps[0])).unwrap();
+    let layer = back.stage.children(&layers)[0].clone();
+    assert_eq!(
+        back.value(layer.as_str(), "model:clip"),
+        Some(Value::String("#2".into()))
+    );
     assert_fresh_aep_round_trip("model_layer");
 }
 
@@ -3368,6 +3489,10 @@ fn every_comp_and_layer_setting_exports_without_a_report() {
                 "track_matte_layer",
                 "name",
                 "locked",
+                // AE's scripts cannot choose a model's animation (its files can, `aep/write.rs`):
+                // this way to AE says so.
+                "model:clip",
+                "model:after_end",
             ];
             if (!d.kinds.is_empty() && !d.kinds.contains(kind))
                 || d.animatable

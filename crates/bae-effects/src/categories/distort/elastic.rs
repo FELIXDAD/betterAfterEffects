@@ -409,8 +409,8 @@ fn pipeline(
     let wgsl = [
         image_grid::CHANNEL_MATH,
         crate::common::STORED,
-        bae_gpu::wgsl!("../../shaders/image_grid.wgsl"),
-        bae_gpu::wgsl!("elastic/draw.wgsl"),
+        crate::wgsl!("../../shaders/image_grid.wgsl"),
+        crate::wgsl!("elastic/draw.wgsl"),
     ]
     .concat();
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {

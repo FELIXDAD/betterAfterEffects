@@ -19,7 +19,9 @@ fn kernel(
         rt,
         format,
         LABEL,
-        &[bae_gpu::wgsl_str!(bae_vision::FILL_SHADER)],
+        &[bae_gpu::Wgsl::plain(bae_gpu::wgsl_str!(
+            bae_vision::FILL_SHADER
+        ))],
         entry,
         32,
         5,

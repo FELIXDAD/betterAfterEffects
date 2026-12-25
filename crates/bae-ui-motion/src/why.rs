@@ -234,6 +234,7 @@ fn need(inv: &Invocation) -> Option<Need> {
         | ids::REMEMBER_INTERPRETATION
         | ids::APPLY_INTERPRETATION
         | ids::RELOAD_FOOTAGE
+        | ids::FIND_MODEL_PICTURES
         | ids::SET_PROXY_FILE
         | ids::SET_PROXY_NONE => Footage,
         id if crate::masks::is_mask_action(id) => Layers,

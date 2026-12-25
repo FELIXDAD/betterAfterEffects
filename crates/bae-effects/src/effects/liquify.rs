@@ -473,8 +473,8 @@ fn kernel(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<Arc<Kernel>,
                 wgsl: [
                     image_grid::CHANNEL_MATH,
                     crate::common::STORED,
-                    bae_gpu::wgsl!("../shaders/image_grid.wgsl"),
-                    bae_gpu::wgsl!("liquify.wgsl"),
+                    crate::wgsl!("../shaders/image_grid.wgsl"),
+                    crate::wgsl!("liquify.wgsl"),
                 ]
                 .concat()
                 .replace("WORKING_FORMAT", crate::blur::format_name(format)?),

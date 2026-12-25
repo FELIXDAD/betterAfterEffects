@@ -9,26 +9,26 @@ use std::sync::Arc;
 static SET_CHANNELS: Shader = Shader {
     label: "bae.effects/set_channels",
     source: &[
-        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("../../../shaders/layer_sampling.wgsl"),
-        bae_gpu::wgsl!("set_channels.wgsl"),
+        crate::wgsl!("../../../effects/sampled.wgsl"),
+        crate::wgsl!("../../../shaders/layer_sampling.wgsl"),
+        crate::wgsl!("set_channels.wgsl"),
     ],
 };
 static CHANNEL_COMBINER: Shader = Shader {
     label: "bae.effects/channel_combiner",
     source: &[
-        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("../../../shaders/layer_sampling.wgsl"),
-        bae_gpu::wgsl!("channel_combiner.wgsl"),
+        crate::wgsl!("../../../effects/sampled.wgsl"),
+        crate::wgsl!("../../../shaders/layer_sampling.wgsl"),
+        crate::wgsl!("channel_combiner.wgsl"),
     ],
 };
 static BLEND: Shader = Shader {
     label: "bae.effects/channel_blend",
     source: &[
-        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("../../../shaders/layer_sampling.wgsl"),
-        bae_gpu::wgsl!("../../../shaders/generated_blend.wgsl"),
-        bae_gpu::wgsl!("blend.wgsl"),
+        crate::wgsl!("../../../effects/sampled.wgsl"),
+        crate::wgsl!("../../../shaders/layer_sampling.wgsl"),
+        crate::wgsl!("../../../shaders/generated_blend.wgsl"),
+        crate::wgsl!("blend.wgsl"),
     ],
 };
 

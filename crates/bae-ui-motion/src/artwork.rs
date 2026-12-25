@@ -4,6 +4,7 @@
 //! It is read and turned into layers on a thread of its own: Illustrator makes what it copied
 //! only when asked for it, and takes half a second for that when it is busy.
 
+mod ahead;
 mod pictures;
 mod placement;
 
@@ -26,6 +27,8 @@ pub use pictures::{Draw, Drawn};
 pub use placement::{COMPS, Paster, Placement, Run, Target};
 
 use crate::session::{Pending, Session, SharedSession};
+use ahead::Ahead;
+use pictures::Packed;
 
 /// The system clipboard, as far as artwork goes. The program that copied makes each kind when
 /// it is asked for.
@@ -42,6 +45,20 @@ pub trait Source: Send + Sync {
     /// Illustrator emptied it to copy, and another program kept it from more.
     fn interrupted(&self) -> bool {
         false
+    }
+    /// Whether what is there is Illustrator's, which makes its data when they are asked for, and
+    /// may be read before the user pastes it: then BAE fetches it early.
+    fn makes_what_is_asked_for(&self) -> bool {
+        false
+    }
+    /// Whether a window of BAE is in front, as the system has it.
+    fn is_in_front(&self) -> bool {
+        true
+    }
+    /// [`Self::native`] and the number of the copy they are of, for a paste that may come. Does not
+    /// wait where another program has the clipboard open.
+    fn native_ahead(&self) -> Option<(u64, Vec<u8>)> {
+        None
     }
 }
 
@@ -69,6 +86,15 @@ impl Source for System {
     fn interrupted(&self) -> bool {
         bae_platform::clipboard::interrupted()
     }
+    fn makes_what_is_asked_for(&self) -> bool {
+        bae_platform::clipboard::copied_in_illustrator()
+    }
+    fn is_in_front(&self) -> bool {
+        bae_platform::clipboard::is_in_front()
+    }
+    fn native_ahead(&self) -> Option<(u64, Vec<u8>)> {
+        bae_platform::clipboard::illustrator_ahead()
+    }
 }
 
 /// Which copy is the last one: BAE's own are not on the system clipboard.
@@ -76,10 +102,15 @@ impl Source for System {
 pub struct Clipboard {
     /// Only in the app's window: `None` without one (exports, scripts, tests).
     pub source: Option<Arc<dyn Source>>,
-    /// The system clipboard's number at the last Copy in BAE.
-    own: Option<u64>,
+    /// What is fetched of it before it is pasted, and the last Copy in BAE.
+    ahead: Arc<Ahead>,
     /// The paste whose layers are not on the screen yet.
     unseen: Option<Arc<Job>>,
+    /// The one whose layers are, but maybe not yet in the picture of the comp: the images of a
+    /// frame can take longer than the frame.
+    incomplete: Option<Arc<Job>>,
+    /// The frame that is being made has the whole picture of the comp.
+    whole: bool,
     /// A frame was shown since a paste was last worked on.
     drawn: bool,
     /// While one is under way: when the last frame was shown (or it began), and the longest
@@ -89,7 +120,7 @@ pub struct Clipboard {
 
 impl fmt::Debug for Clipboard {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Clipboard({:?})", self.own)
+        write!(f, "Clipboard({:?})", self.ahead.own())
     }
 }
 
@@ -105,16 +136,39 @@ impl Clipboard {
     /// Another project is open: Paste goes on reading what other programs copy. The last
     /// copy is one of BAE's only if there is still one (`copied_here`).
     pub(crate) fn for_another_project(self, copied_here: bool) -> Self {
+        if !copied_here {
+            self.ahead.forget_own();
+        }
         Self {
             source: self.source,
-            own: self.own.filter(|_| copied_here),
+            ahead: self.ahead,
             ..Self::default()
         }
     }
 
     /// Something was copied in BAE: Paste pastes that until another program copies.
-    pub(crate) fn copied_here(&mut self) {
-        self.own = self.source.as_ref().and_then(|s| s.sequence());
+    pub(crate) fn copied_here(&self) {
+        if let Some(source) = &self.source {
+            self.ahead.copied_here(&**source);
+        }
+    }
+
+    /// A window of the app came to the front, or left it.
+    pub fn window(&self, front: bool) {
+        if let Some(source) = &self.source {
+            self.ahead.window(front, source);
+        }
+    }
+
+    /// Whether what Illustrator copied was read before it is pasted.
+    #[cfg(test)]
+    pub(crate) fn is_read(&self) -> bool {
+        self.ahead.is_read()
+    }
+
+    /// The composition's viewer has the picture as the comp is now, nothing is still to come.
+    pub(crate) fn picture_is_whole(&mut self) {
+        self.whole = true;
     }
 
     /// A frame of the window was shown.
@@ -134,6 +188,13 @@ impl Clipboard {
                 "the pasted artwork is on the screen, {ms} ms after it was asked for; \
                  the longest frame took {longest} ms"
             );
+            self.incomplete = Some(job);
+        }
+        if std::mem::take(&mut self.whole)
+            && let Some(job) = self.incomplete.take()
+        {
+            let ms = job.started.elapsed().as_millis();
+            tracing::info!("all of it is in the picture, {ms} ms after it was asked for");
         }
     }
 
@@ -144,17 +205,16 @@ impl Clipboard {
 
     /// Whether Paste pastes another program's artwork.
     pub(crate) fn is_last(&self) -> bool {
-        self.source.as_ref().is_some_and(|s| {
-            let (now, artwork) = s.glance();
-            now.is_some() && now != self.own && artwork
-        })
+        self.source
+            .as_ref()
+            .is_some_and(|s| self.ahead.is_last(&**s))
     }
 
     /// Whether the last copy was one of Illustrator's that did not get through.
     fn is_lost(&self) -> bool {
         self.source
             .as_ref()
-            .is_some_and(|s| s.glance().0 != self.own && s.interrupted())
+            .is_some_and(|s| s.glance().0 != self.ahead.own() && s.interrupted())
     }
 }
 
@@ -166,6 +226,8 @@ pub struct Job {
     progress: Mutex<Progress>,
     changed: Condvar,
     started: Instant,
+    /// The PNGs of its images that were made before it was asked for.
+    packed: Mutex<Packed>,
     /// The pictures it wrote; deleted if it comes to nothing.
     written: Mutex<Vec<PathBuf>>,
     /// Files only its own pictures were made of; deleted in any case.
@@ -202,10 +264,7 @@ pub const CANCELLED: &str = "cancelled";
 /// `copied` with the variable fonts of its texts named by their places on their axes.
 fn on_axes(mut copied: Copied) -> Copied {
     copied.place_on_axes(&mut |font, values| {
-        let system = bae_text::system_fonts();
-        let mut system = system.lock();
-        let system = system.get_or_insert_with(FontSystem::new);
-        system.name_on_axes(font, values)
+        bae_text::ask_fonts(|fonts| fonts.name_on_axes(font, values))
     });
     copied
 }
@@ -218,6 +277,7 @@ impl Job {
             progress: Mutex::default(),
             changed: Condvar::new(),
             started: Instant::now(),
+            packed: Mutex::default(),
             written: Mutex::default(),
             scraps: Mutex::default(),
         })
@@ -261,6 +321,7 @@ impl Job {
         for file in self.scraps.lock().drain(..) {
             let _ = std::fs::remove_file(file);
         }
+        *self.packed.lock() = Packed::default();
         let mut progress = self.progress.lock();
         match result {
             Ok(count) => progress.layers = Some(count),
@@ -284,11 +345,26 @@ impl Job {
 
     /// Reads what was copied, on any thread.
     pub fn read(&self, source: &dyn Source) -> Result<Copied, String> {
-        let native = source.native();
+        self.read_after(source, None)
+    }
+
+    /// `ahead`: what was fetched for this paste before it was asked for, and is told what was read.
+    fn read_after(&self, source: &dyn Source, ahead: Option<&Ahead>) -> Result<Copied, String> {
+        let (native, read) = match ahead.and_then(|a| a.take(source)) {
+            Some((data, read)) => (Some(data), read),
+            None => (source.native(), None),
+        };
+        let read = read.map(|read| {
+            *self.packed.lock() = read.packed;
+            read.copied
+        });
         // (Not before: while a program puts one kind after the other there, it still rises.)
         let of = source.sequence();
+        if let Some(ahead) = ahead {
+            ahead.was_read(of);
+        }
         self.step("fetch");
-        let alone = native.as_deref().map(read_native);
+        let alone = read.or_else(|| native.as_deref().map(read_native));
         self.step("read");
         match alone {
             Some(Ok(copied)) => return Ok(on_axes(copied)),
@@ -318,10 +394,20 @@ impl Job {
             Ok(placement) => {
                 let mut missing: Vec<String> = fonts.into_iter().collect();
                 if !missing.is_empty() {
-                    let system = bae_text::system_fonts();
-                    let mut system = system.lock();
-                    let system = system.get_or_insert_with(FontSystem::new);
-                    missing.retain(|f| system.resolve(f) == FontMatch::Missing);
+                    let still = |missing: &mut Vec<String>, step| {
+                        let system = bae_text::system_fonts();
+                        let mut system = system.lock();
+                        self.step(step);
+                        let system = system.get_or_insert_with(FontSystem::new);
+                        missing.retain(|f| system.resolve(f) == FontMatch::Missing);
+                        self.step("fonts");
+                    };
+                    still(&mut missing, "wait for fonts");
+                    // (Right after BAE was opened. This is not the window's thread.)
+                    if !missing.is_empty() && !bae_text::fonts_are_known() {
+                        bae_text::wait_for_fonts();
+                        still(&mut missing, "wait for all fonts");
+                    }
                 }
                 self.progress.lock().missing_fonts = missing;
                 paste(placement);
@@ -372,10 +458,11 @@ pub(crate) fn paste(cx: &PanelContext<'_>, session: &SharedSession) -> bool {
         say(cx, text);
         return true;
     }
-    let source = {
+    let (source, ahead) = {
         let s = session.lock();
         let source = s.artwork.source.clone();
-        source.filter(|_| s.artwork.is_last())
+        let source = source.filter(|_| s.artwork.is_last());
+        (source, s.artwork.ahead.clone())
     };
     let Some(source) = source else {
         let s = session.lock();
@@ -384,7 +471,7 @@ pub(crate) fn paste(cx: &PanelContext<'_>, session: &SharedSession) -> bool {
             .source
             .as_ref()
             .map_or((None, false), |s| s.glance());
-        let own = s.artwork.own;
+        let own = s.artwork.ahead.own();
         tracing::info!(
             "Paste: artwork on the clipboard: {artwork}, its number {now:?}, at BAE's copy {own:?}"
         );
@@ -409,7 +496,7 @@ pub(crate) fn paste(cx: &PanelContext<'_>, session: &SharedSession) -> bool {
             let desktop = desktop.as_ref().ok_or("nothing to draw with")?;
             desktop.draw(stage, comp)
         };
-        let copied = job.read(&*source);
+        let copied = job.read_after(&*source, Some(&ahead));
         let read = copied.is_ok();
         let copied = copied.map(|c| job.with_patterns(c, &target, &draw));
         job.place(copied, target, |p| paster.paste(p));

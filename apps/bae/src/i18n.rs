@@ -19,6 +19,10 @@ const ZH: &[(&str, &str)] = &[
         "Someone else also changed “{parameter}”. The plug-in value was applied.",
         "“{parameter}”同时被别人改过，已用插件窗口里的值。",
     ),
+    (
+        crate::mcp_cli::LOST,
+        "工程里还有没存的改动，随这次运行一起丢掉了。脚本可以存盘：app.project.save(new File(路径))。",
+    ),
     ("Plug-in dialog failed.", "插件对话框调用失败。"),
     ("Opening plug-in dialog…", "正在打开插件窗口…"),
     (

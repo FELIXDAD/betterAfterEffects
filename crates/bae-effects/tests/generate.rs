@@ -834,3 +834,59 @@ fn a_picture_drawn_in_bands_is_the_same() {
         "bands",
     );
 }
+
+/// Circle in AE 26.2.1 (black, 8 bpc): the inner edge is feathered too where
+/// a thick or empty edge leaves no hole (Edge other than None).
+#[test]
+fn a_circle_without_a_hole_is_still_feathered_inside() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(700, 300);
+    let black = Pixels::new(rect, |_, _| [0., 0., 0., 1.]);
+    // Edge, radius, its slider, outer and inner feather; x and what AE has.
+    type Scene = (i64, [f64; 4], &'static [(i32, i32)]);
+    let scenes: [Scene; 5] = [
+        (
+            3,
+            [85., 480., 5., 220.],
+            &[(350, 240), (400, 254), (500, 255)],
+        ),
+        (
+            2,
+            [100., 0., 0., 100.],
+            &[(350, 130), (380, 184), (420, 240)],
+        ),
+        (3, [50., 100., 0., 100.], &[(350, 130), (400, 216)]),
+        (4, [50., 400., 0., 100.], &[(350, 216), (400, 255)]),
+        // None: a disc.
+        (
+            1,
+            [100., 20., 0., 100.],
+            &[(350, 255), (380, 255), (420, 255)],
+        ),
+    ];
+    for (edge, [radius, slider, outer, inner], ae) in scenes {
+        let out = run(
+            &gpu,
+            F32,
+            builtin("ADBE Circle"),
+            vec![
+                (1, Value::Vec2([350., 150.])),
+                (2, Value::Float(radius)),
+                (3, Value::Int(edge)),
+                (4, Value::Float(slider)),
+                (6, Value::Float(outer)),
+                (7, Value::Float(inner)),
+            ],
+            &black,
+            rect,
+            1.,
+        );
+        for &(x, want) in ae {
+            let has = (out.get(x, 150)[0] * 255.).round() as i32;
+            assert!(
+                (has - want).abs() <= 1,
+                "edge {edge} at {x}: {has}, AE {want}"
+            );
+        }
+    }
+}

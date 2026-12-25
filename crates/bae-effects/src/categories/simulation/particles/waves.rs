@@ -4,10 +4,7 @@
 //! waves are as fast as it is deep, moved along the rows and then down the columns, each
 //! solved at once with where the water is going (so no speed is too high). A producer presses
 //! on the water; nothing is added to it.
-use rustc_hash::FxHasher;
-use std::hash::Hasher;
-use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use super::history::{Course, History, hash};
 
 /// Steps a second, whatever the comp's frames are.
 pub(super) const RATE: f64 = 90.;
@@ -18,13 +15,9 @@ const PACE: f64 = 0.00435;
 const PRESS: f64 = 0.625;
 /// A state is kept this often for going back to.
 const MILESTONE: u32 = 450;
-/// What is kept at most.
-const MOST_BYTES: usize = 48 << 20;
 /// How many steps it takes until what comes up a slope is as usual, and no more does: about
 /// what keeps the water as calm as AE's for minutes.
 const SETTLES: f32 = 2000.;
-/// How long the waves are worked on where nothing may wait for them.
-const PATIENCE: f64 = 0.012;
 
 /// One of the two producers, in nodes of the grid.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -74,9 +67,6 @@ impl Grid {
 /// How the water is after a whole number of steps.
 #[derive(Clone)]
 struct Water {
-    step: u32,
-    /// Of everything that led to it.
-    history: u64,
     height: Vec<f32>,
     /// How fast it rises, by what runs along the rows and the columns; and how much faster
     /// it got last.
@@ -88,16 +78,7 @@ struct Water {
 
 /// The water of the last pictures.
 #[derive(Default)]
-pub(super) struct Waters {
-    kept: Mutex<Vec<Arc<Water>>>,
-}
-
-fn hash(seed: u64, words: impl IntoIterator<Item = u64>) -> u64 {
-    let mut h = FxHasher::default();
-    h.write_u64(seed);
-    words.into_iter().for_each(|w| h.write_u64(w));
-    h.finish()
-}
+pub(super) struct Waters(History<Water>);
 
 impl Weather {
     fn hash(&self) -> u64 {
@@ -272,7 +253,6 @@ impl<'a> Basin<'a> {
         }
         self.leave(water, pace);
         self.level(water);
-        water.step += 1;
     }
 
     /// There is as much water as there was: what is too much is taken from wherever it moves.
@@ -429,7 +409,6 @@ impl Waters {
         changes: bool,
         patient: bool,
     ) -> Option<Level> {
-        let started = Instant::now();
         let [nx, ny] = grid.size();
         let n = nx * ny;
         // Every whole step, then one that may be in part.
@@ -443,85 +422,38 @@ impl Waters {
             .into_iter()
             .chain(open);
         let greys = grey.into_iter().flatten().map(|v| u64::from(v.to_bits()));
-        let begin = hash(u64::from(grey.is_some()), shape.chain(greys));
-        let mut histories = Vec::with_capacity(whole as usize + 1);
-        let mut history = begin;
-        let mut one = always.hash();
-        for k in 0..=whole {
-            histories.push(history);
-            if changes {
-                one = of(k).hash();
-            }
-            history = hash(history, [one]);
-        }
-        let known = |w: &&Arc<Water>| histories.get(w.step as usize) == Some(&w.history);
-        let nearest = {
-            let kept = self.kept.lock().unwrap();
-            kept.iter().filter(known).max_by_key(|w| w.step).cloned()
+        let course = Course {
+            begin: hash(u64::from(grey.is_some()), shape.chain(greys)),
+            weather: &|k| of(k).hash(),
+            changes,
+            patient,
+            milestone: MILESTONE,
         };
         let mut basin = Basin::new(grid, grey);
-        let mut water = match nearest {
-            Some(water) => (*water).clone(),
-            None => {
-                basin.settle(&always);
-                let still = || [vec![0.; n], vec![0.; n]];
-                Water {
-                    step: 0,
-                    history: begin,
-                    height: basin.ground.iter().map(|z| z.max(0.)).collect(),
-                    rises: still(),
-                    faster: still(),
-                    climbs: still(),
-                }
-            }
+        basin.settle(&always);
+        let still = || [vec![0.; n], vec![0.; n]];
+        let start = Water {
+            height: basin.ground.iter().map(|z| z.max(0.)).collect(),
+            rises: still(),
+            faster: still(),
+            climbs: still(),
         };
-        while water.step < whole {
-            let k = water.step;
-            basin.step(&mut water, &of(k), f64::from(k) / RATE, 1.);
-            water.history = histories[water.step as usize];
-            if water.step.is_multiple_of(MILESTONE) {
-                self.keep(&water);
-            }
-            if !patient && started.elapsed().as_secs_f64() > PATIENCE {
-                self.keep(&water);
-                return None;
-            }
-        }
-        self.keep(&water);
+        let mut water = self.0.at(
+            &course,
+            whole,
+            || start,
+            |water, k| basin.step(water, &of(k), f64::from(k) / RATE, 1.),
+            |water| water.height.len() * 7 * size_of::<f32>(),
+        )?;
         if steps > 0 {
             let part = t * RATE - f64::from(whole);
-            let k = water.step;
-            basin.step(&mut water, &of(k), f64::from(k) / RATE, part);
+            basin.step(&mut water, &of(whole), f64::from(whole) / RATE, part);
         }
         basin.settle(&of(whole));
         Some(Level {
             height: water.height,
             ground: basin.ground,
         })
-    }
-
-    fn keep(&self, water: &Water) {
-        let mut kept = self.kept.lock().unwrap();
-        if let Some(i) = kept
-            .iter()
-            .position(|w| w.history == water.history && w.step == water.step)
-        {
-            let this = kept.remove(i);
-            kept.push(this);
-            return;
-        }
-        kept.push(Arc::new(water.clone()));
-        // Of those between the milestones only the last few.
-        let between = |w: &Arc<Water>| !w.step.is_multiple_of(MILESTONE);
-        if kept.iter().filter(|w| between(w)).count() > 8
-            && let Some(i) = kept.iter().position(between)
-        {
-            kept.remove(i);
-        }
-        let bytes = |w: &Arc<Water>| w.height.len() * 7 * size_of::<f32>();
-        while kept.len() > 1 && kept.iter().map(bytes).sum::<usize>() > MOST_BYTES {
-            kept.remove(0);
-        }
     }
 }
 

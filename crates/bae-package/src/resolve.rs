@@ -272,7 +272,10 @@ impl AssetLocator {
                     .collect()
             }
             AssetLocation::File { path, .. } => std::iter::once(path.clone())
-                .chain(crate::companions::companions(path))
+                .chain(crate::companions::companions(
+                    path,
+                    asset.pictures.as_deref(),
+                ))
                 .map(FileSource::Disk)
                 .collect(),
             AssetLocation::Packaged { entry } if is_sequence => {

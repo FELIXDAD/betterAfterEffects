@@ -110,6 +110,25 @@ pub fn restore_altgr(
     }
 }
 
+/// Whether egui-winit looks for text on the clipboard when this key goes down.
+pub fn pastes(
+    mods: egui::Modifiers,
+    key: (&winit::keyboard::Key, winit::keyboard::PhysicalKey),
+) -> bool {
+    use winit::keyboard::{Key, KeyCode, NamedKey};
+    // (Which key it is, as egui-winit has it: a letter egui does not know goes by its place.)
+    let known = match key.0 {
+        Key::Character(c) => egui::Key::from_name(c),
+        _ => None,
+    };
+    match key.0 {
+        Key::Named(NamedKey::Paste) => true,
+        Key::Named(NamedKey::Insert) => mods.shift,
+        _ if known.is_some() => mods.command && known == Some(egui::Key::V),
+        _ => mods.command && key.1 == KeyCode::KeyV,
+    }
+}
+
 /// Ctrl+V reaches BAE also where the clipboard has no text, as after a copy in Illustrator:
 /// egui-winit looks for text there and, if there is none, drops the press. A held key does not
 /// paste again and again. (macOS: the menu has the shortcut.)
@@ -120,19 +139,7 @@ pub fn restore_paste(
     key: (&winit::keyboard::Key, winit::keyboard::PhysicalKey),
     repeat: bool,
 ) {
-    use winit::keyboard::{Key, KeyCode, NamedKey};
-    // (Which key it is, as egui-winit has it: a letter egui does not know goes by its place.)
-    let known = match key.0 {
-        Key::Character(c) => egui::Key::from_name(c),
-        _ => None,
-    };
-    let pastes = match key.0 {
-        Key::Named(NamedKey::Paste) => true,
-        Key::Named(NamedKey::Insert) => mods.shift,
-        _ if known.is_some() => mods.command && known == Some(egui::Key::V),
-        _ => mods.command && key.1 == KeyCode::KeyV,
-    };
-    if pastes && !repeat && events.len() == before {
+    if pastes(mods, key) && !repeat && events.len() == before {
         events.push(egui::Event::Paste(String::new()));
     }
 }

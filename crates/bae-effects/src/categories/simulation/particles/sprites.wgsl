@@ -9,7 +9,6 @@ const LINE = 1.;
 const STAR = 2.;
 const SPHERE = 3.;
 const SOFT = 4.;
-const BUBBLE = 5.;
 const TILE = 6.;
 const FLAKE = 8.;
 const DISC = 9.;

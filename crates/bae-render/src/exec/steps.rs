@@ -730,12 +730,33 @@ pub(super) fn gpu_limit() -> u64 {
     gpu_memory()[0]
 }
 
-/// Bytes of GPU memory BAE may use (less while other programs need theirs), and those it
-/// uses. Asking the system takes as long as drawing a few layers, so it is asked once a
-/// second.
-fn gpu_memory() -> [u64; 2] {
+/// The memory of a machine whose GPU has none of its own; `None`: it has.
+pub(super) fn shared_memory(gpu: &bae_gpu::GpuContext) -> Option<u64> {
+    let own = gpu.adapter_info().device_type == wgpu::DeviceType::DiscreteGpu;
+    bae_platform::memory::total_bytes().filter(|_| !own)
+}
+
+/// What of `spare` an export keeps on a machine with `all` memory for everything: a frame
+/// takes `need` of the pool, which has `pool` bytes now.
+pub(super) fn spare_now(spare: u64, all: u64, pool: u64, need: u64) -> u64 {
+    let [_, used, beside] = gpu_memory();
+    spare_beside(spare, all, (used + beside).saturating_sub(pool) + need)
+}
+
+/// `spare`, as far as it stays within seven sixteenths of `all` memory with the `rest` BAE
+/// needs, but some always: on a Mac of 16 GB 50 frames of a 4K60 project of 80 layers took
+/// 5.5 s with 4.7 and with 2 GB, 5.8 s with 1 GB, 6.7 s with a half.
+fn spare_beside(spare: u64, all: u64, rest: u64) -> u64 {
+    let room = (all / 16 * 7).saturating_sub(rest);
+    spare.min(room.max(all / 32))
+}
+
+/// Bytes of GPU memory BAE may use (less while other programs need theirs), those it
+/// uses, and what else it has of the same memory where the GPU has none of its own. Asking
+/// the system takes as long as drawing a few layers, so it is asked once a second.
+fn gpu_memory() -> [u64; 3] {
     use std::time::{Duration, Instant};
-    static LAST: parking_lot::Mutex<Option<(Instant, [u64; 2])>> = parking_lot::Mutex::new(None);
+    static LAST: parking_lot::Mutex<Option<(Instant, [u64; 3])>> = parking_lot::Mutex::new(None);
     let mut last = LAST.lock();
     if let Some((at, memory)) = *last
         && at.elapsed() < Duration::from_secs(1)
@@ -743,10 +764,16 @@ fn gpu_memory() -> [u64; 2] {
         return memory;
     }
     #[cfg(feature = "media")]
-    let memory = bae_media::memory::gpu_memory().map(|memory| [memory.limit(), memory.used]);
+    let memory = bae_media::memory::gpu_memory().map(|memory| {
+        [
+            memory.limit(),
+            memory.used,
+            memory.beside.unwrap_or_default(),
+        ]
+    });
     #[cfg(not(feature = "media"))]
     let memory = None;
-    let memory = memory.unwrap_or([4 << 30, 0]);
+    let memory = memory.unwrap_or([4 << 30, 0, 0]);
     *last = Some((Instant::now(), memory));
     memory
 }
@@ -762,7 +789,7 @@ pub(super) fn mask_page(gpu: &bae_gpu::GpuContext, idle: u64) -> u64 {
     if gpu.adapter_info().device_type != wgpu::DeviceType::DiscreteGpu {
         return PAGE_TEXELS;
     }
-    let [limit, used] = gpu_memory();
+    let [limit, used, _] = gpu_memory();
     page_texels((limit + idle).saturating_sub(used).min(limit / 8))
 }
 
@@ -771,6 +798,17 @@ mod tests {
     use super::*;
 
     const MIB: u64 = 1 << 20;
+
+    /// A Mac's textures for the next frame give way to what else BAE needs.
+    #[test]
+    fn an_export_keeps_less_the_more_it_uses_of_a_shared_memory() {
+        let gib = 1024 * MIB;
+        for (rest, spare) in [(0, 2048), (5 * gib, 2048), (6 * gib, 1024), (9 * gib, 512)] {
+            assert_eq!(spare_beside(2 * gib, 16 * gib, rest), spare * MIB, "{rest}");
+        }
+        assert_eq!(spare_beside(8 * gib, 64 * gib, 20 * gib), 8 * gib);
+        assert_eq!(spare_beside(0, 16 * gib, 0), 0);
+    }
 
     #[test]
     fn a_card_with_its_own_memory_draws_more_in_one_go() {
