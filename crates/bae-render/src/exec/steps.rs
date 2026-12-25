@@ -306,6 +306,9 @@ impl Planner<'_> {
                 return Some((Use::Mask, in_rows(texels_of(m))));
             }
             NodeKind::Mask(_) | NodeKind::ShadowMap(_) => return None,
+            NodeKind::Source(s) if let Some(size) = s.source.whole_texture(&s.request) => {
+                return Some((Use::Written, size.map(bucket)));
+            }
             _ => Use::Written,
         };
         Some((of, [bucket(n.rect.width()), bucket(n.rect.height())]))
@@ -702,7 +705,8 @@ impl Budget {
 /// What a frame on `gpu` may take before it is drawn in parts.
 /// `BAE_FRAME_MEMORY`: MiB instead, or `off` to draw every frame in one go.
 /// `spare`: what the pool keeps of them besides between frames.
-pub(super) fn budget(gpu: &bae_gpu::GpuContext, spare: u64) -> Budget {
+/// `idle`: bytes it has ready for textures.
+pub(super) fn budget(gpu: &bae_gpu::GpuContext, spare: u64, idle: u64) -> Budget {
     static SET: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
     let set = SET.get_or_init(|| set_budget(&std::env::var("BAE_FRAME_MEMORY").ok()?));
     match crate::testing::frame_budget().or(*set) {
@@ -712,11 +716,16 @@ pub(super) fn budget(gpu: &bae_gpu::GpuContext, spare: u64) -> Budget {
         },
         None => {
             let squeezed = SQUEEZED.load(std::sync::atomic::Ordering::Relaxed);
-            Budget::of(
-                gpu_limit() >> squeezed,
-                gpu.adapter_info().device_type == wgpu::DeviceType::DiscreteGpu,
-                spare >> squeezed,
-            )
+            let [limit, used, _] = gpu_memory();
+            let own_memory = gpu.adapter_info().device_type == wgpu::DeviceType::DiscreteGpu;
+            let budget = Budget::of(limit >> squeezed, own_memory, spare >> squeezed);
+            // Others have the rest: caches, decoders, and the other renderers, of which
+            // the preview has two that draw at a time.
+            let free = (limit + idle).saturating_sub(used);
+            Budget {
+                too_much: budget.too_much.min(free / 2),
+                ..budget
+            }
         }
     }
 }
