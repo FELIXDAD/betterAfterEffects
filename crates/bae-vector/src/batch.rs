@@ -459,7 +459,7 @@ pub(crate) mod tests {
             for i in [0, 7, 19] {
                 let (one, _) = draw(&mut renderer, &comp(i..i + 1, frame));
                 let mut texels = 0;
-                for (a, b) in all.chunks_exact(4).zip(one.chunks_exact(4)) {
+                for (a, b) in all.as_chunks::<4>().0.iter().zip(one.as_chunks::<4>().0) {
                     if b[3] > 0 {
                         texels += 1;
                         let apart = a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).max();
