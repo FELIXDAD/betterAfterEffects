@@ -61,8 +61,28 @@ impl Allocation {
     }
 }
 
+/// BAE: what the process had of the card's memory at the last look, with what was asked
+/// for since, and what Windows lets it have. Looking takes as long as a few draws.
+#[derive(Debug, Default)]
+struct Gate {
+    at: Option<std::time::Instant>,
+    used: u64,
+    budget: u64,
+}
+
+impl Gate {
+    /// Whether `bytes` more are surely fine without another look: the last was a moment
+    /// ago, and half of what the process may have is free.
+    fn open(&mut self, bytes: u64) -> bool {
+        const MOMENT: std::time::Duration = std::time::Duration::from_millis(10);
+        self.used += bytes;
+        self.used < self.budget / 2 && self.at.is_some_and(|at| at.elapsed() < MOMENT)
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Allocator {
+    gate: Arc<Mutex<Gate>>,
     inner: Arc<Mutex<gpu_allocator::d3d12::Allocator>>,
     device_memblock_size: u64,
     host_memblock_size: u64,
@@ -90,6 +110,7 @@ impl Allocator {
         })?;
 
         Ok(Self {
+            gate: Arc::default(),
             inner: Arc::new(Mutex::new(allocator)),
             device_memblock_size,
             host_memblock_size,
@@ -577,10 +598,32 @@ impl<'a> DeviceAllocationContext<'a> {
             }
         };
 
+        let own = memory_segment_group == Dxgi::DXGI_MEMORY_SEGMENT_GROUP_LOCAL;
+        if own
+            && self
+                .mem_allocator
+                .gate
+                .lock()
+                .open(allocation_info.SizeInBytes)
+        {
+            return Ok(allocation_info);
+        }
+
         let info = self
             .shared
             .adapter
             .query_video_memory_info(memory_segment_group)?;
+        if own {
+            *self.mem_allocator.gate.lock() = Gate {
+                at: Some(std::time::Instant::now()),
+                used: info.CurrentUsage + allocation_info.SizeInBytes,
+                budget: info.Budget,
+            };
+        }
+        // BAE: a software adapter does not tell.
+        if info.Budget == 0 {
+            return Ok(allocation_info);
+        }
 
         let memblock_size = match location {
             MemoryLocation::Unknown => unreachable!(),

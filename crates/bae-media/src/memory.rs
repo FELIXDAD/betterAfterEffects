@@ -123,18 +123,25 @@ pub struct Crowded {
     pub most: Option<(String, u64)>,
 }
 
+impl Crowded {
+    /// Who has how much, in words.
+    pub fn who(&self) -> String {
+        let gb = |bytes: u64| format!("{:.1} GB", bytes as f64 / (1u64 << 30) as f64);
+        let most = self.most.as_ref();
+        let most = most.map_or_else(String::new, |(name, bytes)| {
+            format!(", {name} the most ({})", gb(*bytes))
+        });
+        format!(
+            "other programs have {} of the graphics card's {} of memory{most}",
+            gb(self.others),
+            gb(self.total)
+        )
+    }
+}
+
 impl std::fmt::Display for Crowded {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let gb = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
-        let (others, total) = (gb(self.others), gb(self.total));
-        write!(
-            f,
-            "other programs have {others:.1} GB of the graphics card's {total:.1} GB of memory"
-        )?;
-        if let Some((name, bytes)) = &self.most {
-            write!(f, ", {name} the most ({:.1} GB)", gb(*bytes))?;
-        }
-        write!(f, "; BAE takes less for now and is slower")
+        write!(f, "{}; BAE takes less for now and is slower", self.who())
     }
 }
 
@@ -156,19 +163,7 @@ fn note_if_crowded(memory: GpuMemory) {
     if SAID.swap(true, Ordering::Relaxed) {
         return;
     }
-    let name = |pid| bae_platform::process::program_name(pid);
-    let ours = std::process::id();
-    // (A counter of a program can be nonsense: more than there is.)
-    let users: Vec<(u32, u64)> = (system::graphics_card_users().into_iter())
-        .filter(|&(pid, bytes)| pid != ours && bytes <= memory.total)
-        .collect();
-    let crowded = Crowded {
-        total: memory.total,
-        others: (system::graphics_card_used().unwrap_or_default())
-            .saturating_sub(memory.used)
-            .max(users.first().map_or(0, |user| user.1)),
-        most: (users.iter()).find_map(|&(pid, bytes)| Some((name(pid)?, bytes))),
-    };
+    let crowded = crowded(memory);
     tracing::warn!(
         used_mib = memory.used >> 20,
         limit_mib = memory.limit() >> 20,
@@ -176,6 +171,29 @@ fn note_if_crowded(memory: GpuMemory) {
         "other programs have the graphics card's memory: BAE takes less"
     );
     *CROWDED.lock() = Some(crowded);
+}
+
+/// Which other programs have the graphics card's memory now; `None` where that is less
+/// than an eighth of it, or the system does not tell.
+pub fn crowded_now() -> Option<Crowded> {
+    let memory = gpu_memory().filter(|memory| memory.beside.is_none())?;
+    Some(crowded(memory)).filter(|now| now.others > now.total / 8)
+}
+
+fn crowded(memory: GpuMemory) -> Crowded {
+    let name = |pid| bae_platform::process::program_name(pid);
+    let ours = std::process::id();
+    // (A counter of a program can be nonsense: more than there is.)
+    let users: Vec<(u32, u64)> = (system::graphics_card_users().into_iter())
+        .filter(|&(pid, bytes)| pid != ours && bytes <= memory.total)
+        .collect();
+    Crowded {
+        total: memory.total,
+        others: (system::graphics_card_used().unwrap_or_default())
+            .saturating_sub(memory.used)
+            .max(users.first().map_or(0, |user| user.1)),
+        most: (users.iter()).find_map(|&(pid, bytes)| Some((name(pid)?, bytes))),
+    }
 }
 
 /// What a GPU that shares the system's memory may take in any case: a frame has
