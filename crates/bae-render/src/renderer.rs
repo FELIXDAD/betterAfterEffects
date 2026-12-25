@@ -1245,21 +1245,28 @@ impl Renderer {
     ) -> Result<(RenderedFrame, Option<OutputTarget>), RenderError> {
         /// Each time with half of the memory.
         const TRIES: u32 = 4;
-        let (mut plan, mut output) = (plan, output);
+        let mut output = output;
+        // What is built already is drawn once.
+        let (mut frames, mut built) = match plan {
+            Plan::Build(frames) => (frames, None),
+            built => (None, Some(built)),
+        };
         for squeezed in 1..=TRIES {
             self.hold_back()?;
             let failed = bae_gpu::out_of_memory_errors();
-            let again = match &mut plan {
-                Plan::Build(Some(frames)) => Some(Plan::Build(Some(&mut **frames))),
-                Plan::Build(None) => Some(Plan::Build(None)),
-                _ => None,
-            };
             let look = output
                 .as_ref()
                 .map(|o| (o.grid, o.format, o.uniform.clone(), o.color.clone()));
-            let once = again.is_none();
-            let now = again.unwrap_or_else(|| std::mem::replace(&mut plan, Plan::Build(None)));
-            let done = self.render_until_done(comp, request, now, output.take(), shown);
+            let once = built.is_some();
+            let done = if let Some(built) = built.take() {
+                self.render_until_done(comp, request, built, output.take(), shown)
+            } else {
+                let again = match &mut frames {
+                    Some(frames) => Plan::Build(Some(&mut **frames)),
+                    None => Plan::Build(None),
+                };
+                self.render_until_done(comp, request, again, output.take(), shown)
+            };
             if bae_gpu::out_of_memory_errors() == failed {
                 if squeezed > 1 {
                     crate::exec::squeeze(0);
