@@ -403,7 +403,7 @@ pub struct Renderer {
     /// the last histogram was taken of.
     probe: Option<(PrimPath, Option<u64>)>,
     probe_pass: crate::probe::HistogramPass,
-    histogram: Arc<parking_lot::Mutex<Option<Arc<crate::probe::Histogram>>>>,
+    histogram: Arc<crate::probe::Readback>,
     /// Batch renderers ([`RendererConfig::batch`]) and previews rendering
     /// frames one after another ([`Renderer::set_continuous_preview`]): the
     /// content keys of what the last frame drew.
@@ -1029,7 +1029,15 @@ impl Renderer {
 
     /// The latest histogram taken ([`Renderer::set_histogram_probe`]).
     pub fn histogram(&self) -> Option<Arc<crate::probe::Histogram>> {
-        self.histogram.lock().clone()
+        self.histogram.latest()
+    }
+
+    /// The histogram of the frame drawn last, once it is read back (blocking).
+    /// [`Self::wait_idle`] is not enough: another thread that polls the device may
+    /// have taken the finished read and not have stored it yet.
+    pub fn wait_histogram(&self) -> Result<Option<Arc<crate::probe::Histogram>>, RenderError> {
+        self.gpu.wait_until(|| !self.histogram.is_reading())?;
+        Ok(self.histogram())
     }
 
     /// The most bytes an image an effect asks for may take (else it follows the GPU's
@@ -1465,7 +1473,7 @@ impl Renderer {
             && let (Some(read), Some((_, input)), Some((effect, taken))) =
                 (executed.histogram.clone(), probe, &mut self.probe)
         {
-            crate::probe::finish(read, effect.clone(), comp.time, self.histogram.clone());
+            crate::probe::finish(read, effect.clone(), comp.time, &self.histogram);
             *taken = Some(input.unwrap_or(0));
         }
         if let Some(timer) = &mut self.gpu_timer {

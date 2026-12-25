@@ -383,15 +383,18 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
         if let Some(tries) = job.unseen {
             // The first drag renders into the same target.
             targets.push(out);
-            let done = source.is_some()
-                && (job.histogram.is_none()
-                    || engine.renderer.histogram_taken() && engine.renderer.wait_idle().is_ok());
+            let probed = job.histogram.is_some();
+            let done = source.is_some() && (!probed || engine.renderer.histogram_taken());
+            let found = match done && probed {
+                true => engine.renderer.wait_histogram(),
+                false => Ok(None),
+            };
             let mut state = shared.state.lock().unwrap();
-            if done {
+            if let (true, Ok(histogram)) = (done, found) {
                 if let Some(of) = job.histogram.take()
                     && state.left == left
                 {
-                    state.histogram = Some((of, engine.renderer.histogram()));
+                    state.histogram = Some((of, histogram));
                     drop(state);
                     bae_gpu::warm_up::request_redraw();
                 }
