@@ -609,10 +609,19 @@ impl<'a> DeviceAllocationContext<'a> {
             return Ok(allocation_info);
         }
 
-        let info = self
+        let mut info = self
             .shared
             .adapter
             .query_video_memory_info(memory_segment_group)?;
+        // Diagnosis: no more than this, whatever the card has.
+        static MOST: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+        let most = *MOST.get_or_init(|| {
+            let set = std::env::var("BAE_X_GATE").ok().and_then(|v| v.parse::<u64>().ok());
+            set.map_or(u64::MAX, |mib| mib << 20)
+        });
+        if own {
+            info.Budget = info.Budget.min(most);
+        }
         if own {
             *self.mem_allocator.gate.lock() = Gate {
                 at: Some(std::time::Instant::now()),
