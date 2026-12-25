@@ -1162,6 +1162,25 @@ pub fn save_target(picked: &Path) -> PathBuf {
         .to_owned()
 }
 
+/// Where a script's `project.save(new File(picked))` writes when there is no window:
+/// nobody is asked, so no project folder is replaced, and none others have open.
+/// `here`: where the project is.
+pub fn place_for_script(picked: PathBuf, here: Option<&Path>) -> Result<PathBuf, String> {
+    let picked = with_project_extension(picked);
+    let path = save_target(&picked);
+    let is_open = here.is_some_and(|h| crate::document::same_path(h, &path));
+    let refused = if !is_open && !is_ae_project(&path) && crate::collab::others_edit(&path) {
+        SHARED_TARGET
+    } else if path != picked || is_bae_project_dir(&path) && !is_open {
+        "“{file}” already exists. Choose another name."
+    } else if is_foreign_folder(&path) {
+        "“{file}” is a folder but not a BAE project. Choose another name."
+    } else {
+        return Ok(path);
+    };
+    Err(tr(refused).replace("{file}", &path.display().to_string()))
+}
+
 /// A `.bae` folder holding a project.
 pub fn is_bae_project_dir(path: &Path) -> bool {
     path.extension()

@@ -833,8 +833,9 @@ fn project_settings(root: &[Chunk<'_>]) -> PrimSpec {
     spec
 }
 
-/// Reads an `.aep` file's bytes as an interchange document; `file_name`
-/// names the project (the folder it is imported into).
+/// The generator of a document read from an `.aep` here.
+pub(crate) const GENERATOR: &str = "bae-aep-reader";
+
 /// Whether `attr` of `/project` keeps something of AE's for its next `.aep`:
 /// an effect's definition, the working space's profile.
 pub(crate) fn is_kept(attr: &str) -> bool {
@@ -909,7 +910,7 @@ fn read_as_named(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
     reader.assign_paths();
 
     let mut doc = Interchange::new(Generator {
-        name: "bae-aep-reader".into(),
+        name: GENERATOR.into(),
         version: crate::format::FORMAT_VERSION.into(),
     });
     doc.source = Some(Source {

@@ -40,10 +40,7 @@ pub fn new_document(text: impl Into<String>, size: f64) -> TextDocument {
 /// `name` as projects store fonts: its PostScript name, for a family's name
 /// that of its regular face; `name` where no such font is installed.
 fn stored_font(name: String) -> String {
-    let fonts = bae_text::system_fonts();
-    let mut fonts = fonts.lock();
-    let fonts = fonts.get_or_insert_with(bae_text::FontSystem::new);
-    fonts.postscript_name(&name).unwrap_or(name)
+    bae_text::ask_fonts(|fonts| fonts.postscript_name(&name)).unwrap_or(name)
 }
 
 pub struct CreateText;

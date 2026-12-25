@@ -110,20 +110,12 @@ jobs:
         # GPU tests skip themselves when no adapter is available (Windows runners have WARP).
         # Windows runners have the D3D12 debug layer installed; debug builds would turn it
         # on (GpuContextDescriptor::validation), so this pass runs without it, like user
-        # machines, and the next step runs with it.
+        # machines, and the job `debug-layer` runs with it.
         env:
           BAE_GPU_VALIDATION: ${{ runner.os == 'Windows' && '0' || '' }}
           # The AE shortcut sweep (apps/bae acceptance::shortcut_sweep) writes its
           # coverage report here; uploaded with the package.
           BAE_SHORTCUT_REPORT: ${{ github.workspace }}/shortcut-sweep.md
-        run: cargo test --workspace --locked --no-fail-fast
-
-      - name: Test with the D3D12 debug layer
-        # Same test binaries (no rebuild) with D3D12 validation on, so debug-layer errors
-        # still fail CI. GPU tests share one context per test process (bae_gpu::testing).
-        if: (env.PACKAGES_ONLY != 'true' && runner.os == 'Windows')
-        env:
-          BAE_GPU_VALIDATION: "1"
         run: cargo test --workspace --locked --no-fail-fast
 
       - name: Test the UI crates one by one
@@ -357,6 +349,31 @@ jobs:
           # Earlier failures already fail the job; still upload whatever exists.
           if-no-files-found: warn
           retention-days: 14
+
+  debug-layer:
+    # All tests once more with D3D12 validation on, so debug-layer errors still fail CI. On a machine of
+    # its own: after the tests of `full` it did not fit into the time of one (200 minutes, 12-25). GPU tests
+    # share one context per test process (bae_gpu::testing).
+    name: full / Windows x64, D3D12 debug layer
+    if: ${{ !(inputs.packages_only || github.ref_type == 'tag') }}
+    runs-on: windows-latest
+    timeout-minutes: 200
+    env:
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER: python ${{ github.workspace }}/tools/ci/rerun_warp_crash.py
+      BAE_GPU_VALIDATION: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: x86_64-pc-windows-msvc-build
+          save-if: false
+      - name: Test with the D3D12 debug layer
+        run: cargo test --workspace --locked --no-fail-fast
 
   window:
     # The packages are what people get: the keys are pressed in the very program

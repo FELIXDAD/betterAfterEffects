@@ -252,12 +252,25 @@ class Mouse(Desk):
 
         left, top, right, bottom = self.rect("^Composition$", VIEWER)
         seen = ImageGrab.grab((left, top, right, bottom)).convert("RGB")
-        mask = [i for i, (r, g, b) in enumerate(seen.getdata()) if b > 200 and r < 60 and g < 60]
-        assert mask, "the blue layer is not to be seen"
-        w = seen.size[0]
-        xs, ys = [i % w for i in mask], [i // w for i in mask]
-        x0, x1, y0, y1 = min(xs), max(xs) + 1, min(ys), max(ys) + 1
-        self.view = left + (x0 + x1) / 2, top + (y0 + y1) / 2, (x1 - x0) / 60
+        w, pixels = seen.size[0], list(seen.getdata())
+
+        def around(color):
+            places = [i for i, p in enumerate(pixels) if color(*p)]
+            xs, ys = [i % w for i in places], [i // w for i in places]
+            return (min(xs), min(ys), max(xs) + 1, max(ys) + 1) if places else None
+
+        # Where its black ground is: that does not move with a layer, whose picture can be an old one on a
+        # slow machine (a drag that was taken back).
+        x0, y0, x1, y1 = around(lambda r, g, b: r == g == b == 0) or (0, 0, 1, 1)
+        scale = (x1 - x0) / COMP[0]
+        if abs((y1 - y0) / COMP[1] - scale) < 0.02:
+            self.view = left + x0 + 100 * scale, top + y0 + 80 * scale, scale
+        else:
+            # (Zoomed in: not all of it is there.)
+            blue = around(lambda r, g, b: b > 200 and r < 60 and g < 60)
+            assert blue, "the blue layer is not to be seen"
+            x0, y0, x1, y1 = blue
+            self.view = left + (x0 + x1) / 2, top + (y0 + y1) / 2, (x1 - x0) / 60
         print("the comp:", [round(v, 2) for v in self.view], flush=True)
 
     view = None
@@ -331,6 +344,8 @@ class Mouse(Desk):
 
 PROJECT = (0, 262, 320, 690)
 VIEWER = (321, 100, 1600, 730)
+# The size of the comp it looks at.
+COMP = (400, 300)
 TIMELINE = (0, 735, 1600, 1035)
 CASES = []
 
@@ -537,7 +552,10 @@ def _(d):
     d.hand.click(d.number("Blue", "T", "Opacity"))
     d.settle()
     press("Ctrl+A")
-    write("37")
+    # (As a hand types: the window draws between two keys.)
+    for digit in "37":
+        write(digit)
+        d.settle(2)
     press("Enter")
 
 
@@ -871,9 +889,10 @@ def main():
             if now != was:
                 for i in range(1, 7):
                     press("Ctrl+Z")
-                    time.sleep(1)
-                    if d.project() == was:
+                    # (A slow machine is given time: a second press would count as a step.)
+                    if until(lambda: d.project() == was, 5, None):
                         break
+                    print(f"not as before after {i} times Ctrl+Z:", lines(was, d.project())[:6], flush=True)
                 same = d.project() == was
                 back = f"{i} undo" if same else "undo does not bring it back"
                 good = good and same and i <= undos

@@ -36,6 +36,17 @@
 - 缺失的素材在“项目”面板和时间轴里是彩条图标，画面里也是彩条。**文件 ▸ 整理工程(文件) ▸ 查找缺失的素材** 只列出它们。
 - 在“项目”面板里双击一个缺失的素材，选中它现在的文件。和它一起搬走的其他素材会自动找回，然后告诉你找回几个、还缺几个。选的文件改过名、重新导出过也可以。
 - 缺字体的文字先用别的字体代替，原来的字体名不会丢。装好字体后，画面自己更新。
+- Windows 上，字体文件只复制进了字体文件夹、没有安装过，BAE 也能用，和 AE 一样。找的是 `%LOCALAPPDATA%\Microsoft\Windows\Fonts` 和 `C:\Windows\Fonts`。BAE 开着时才复制进去的，重开 BAE 就有。
+
+### 不安装也能用的字体：`BAE_FONTS`
+
+把字体放进一个文件夹（里面还可以有子文件夹），用环境变量 `BAE_FONTS` 告诉 BAE。窗口、`bae render`、`bae mcp` 都认。几个文件夹在 Windows 上用分号隔开，在 Mac 上用冒号。
+
+- Windows：在命令行运行 `setx BAE_FONTS "D:\字体;E:\项目\字体"`，再重开 BAE。
+- Mac，命令行里：`BAE_FONTS=~/Fonts/项目:/Volumes/共享/字体 bae render 片头.bae`。
+- Mac，双击打开的窗口：先运行 `launchctl setenv BAE_FONTS "$HOME/Fonts/项目"`，再重开 BAE。重启电脑后要再运行一次。
+
+电脑上已经装了同名的字体时，用装好的那个。
 
 ## 找回以前的样子
 

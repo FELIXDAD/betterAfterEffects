@@ -75,13 +75,16 @@ pub(crate) fn import_path(cx: &mut PanelContext<'_>, file: &Path) {
 
     // The report, off the UI thread.
     let project = PrimPath::new("/project").expect("valid");
-    let settings: Vec<(String, Value)> = bae_interop_ae::COMPARED_SETTINGS
-        .iter()
-        .filter_map(|a| {
-            let v = cx.stage.prim(&project)?.value(a)?.clone();
-            Some(((*a).to_owned(), v))
-        })
-        .collect();
+    let of_project = |a: &&str| {
+        let v = cx.stage.prim(&project)?.value(a)?.clone();
+        Some(((*a).to_owned(), v))
+    };
+    // (An empty one takes the AE project's.)
+    let settings: Option<Vec<(String, Value)>> = (!bae_interop_ae::is_empty_project(cx.stage))
+        .then(|| {
+            let compared = bae_interop_ae::COMPARED_SETTINGS.iter();
+            compared.filter_map(of_project).collect()
+        });
     let defs = crate::effects::registries(cx.resources).map(|r| r.defs);
     let (tx, rx) = mpsc::channel();
     let dialogs = super::shared(cx.resources);
@@ -96,7 +99,7 @@ pub(crate) fn import_path(cx: &mut PanelContext<'_>, file: &Path) {
                     .find(|e| e.item().match_name == m)
                     .map(|e| (**e.item()).clone())
             };
-            let report = bae_interop_ae::preview_import(&file, &lookup, &settings)
+            let report = bae_interop_ae::preview_import(&file, &lookup, settings.as_deref())
                 .map_err(|e| e.to_string());
             let _ = tx.send(report);
             bae_gpu::warm_up::request_redraw();
@@ -232,7 +235,7 @@ fn section(kind: EntryKind) -> &'static str {
 }
 
 /// The plain-text report (also what Copy puts on the clipboard).
-pub(crate) fn text(report: &ImportReport) -> String {
+pub fn text(report: &ImportReport) -> String {
     let c = &report.counts;
     // Opened (File ▸ Open Project): the items are at the root, no folder.
     let summary = if report.folder.is_root() {

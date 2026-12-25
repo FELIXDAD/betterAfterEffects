@@ -2474,19 +2474,21 @@ fn settings_take_effect_or_say_so() {
             write(c, "displayStartFrame", 48), c.displayStartTime === 2, write(c, "frameDuration", 0.1), c.frameRate === 10,
             write(p, "timeDisplayType", TimeDisplayType.FRAMES), write(p, "expressionEngine", "extendscript"),
             p.gpuAccelType === app.availableGPUAccelTypes[0], write(p, "gpuAccelType", GpuAccelType.SOFTWARE),
-            write(p, "gpuAccelType", app.availableGPUAccelTypes[0]), write(c, "selected", true), p.selection.length === 1 && p.selection[0] === c];
+            write(p, "gpuAccelType", app.availableGPUAccelTypes[0]), write(c, "selected", true), p.selection.length === 1 && p.selection[0] === c,
+            p.workingGamma === 2.4, write(p, "workingGamma", 2.2), write(p, "workingGamma", 2.4)];
         var no = [refused(c, "label", 17), refused(solid, "quality", 1), refused(solid, "timeRemapEnabled", true),
             refused(solid, "index", 2), refused(c, "id", 2), refused(solid.opacity, "value", 5), refused(solid.transform, "matchName", "x"),
             refused(solid.transform, "name", "x"), refused(solid.transform, "name", "Transform"), refused(solid.transform, "enabled", false),
             refused(solid.source, "duration", 7), refused(c, "duration", c.duration), refused(solid.source.mainSource, "loop", 2),
             refused(solid.source.mainSource, "removePulldown", 5), refused(c, "useProxy", true), refused(p, "displayStartFrame", 2),
-            refused(app, "version", "1"), refused(p, "workingGamma", 2.2)];
+            refused(app, "version", "1"), refused(p, "workingGamma", 2.3),
+            refused(p, "workingGamma", "a")];
         [worked, no]
     "#,
     );
     let yet = |m: &str| format!("Setting {m} is not supported by BAE scripting yet");
     let fixed = |m: &str| format!("Unable to set “{m}”. It is a readOnly attribute.");
-    assert_eq!(out[0], json!(vec![true; 27]));
+    assert_eq!(out[0], json!(vec![true; 30]));
     assert_eq!(
         out[1],
         json!([
@@ -2507,7 +2509,41 @@ fn settings_take_effect_or_say_so() {
             "Unable to set the item to use a proxy, because it has no proxy.",
             "Unable to set “displayStartFrame”. Value 2 out of range 0 to 1.",
             fixed("version"),
-            yet("Project.workingGamma"),
+            "Unable to set “workingGamma”. Value is 2.30. It can only be 2.2 or 2.4.",
+            "Unable to set “workingGamma”. a is not a number.",
+        ])
+    );
+}
+
+/// AE 26.2.1 (docs/reference/ae/interaction/layer-names-1224.md): a layer goes by its
+/// source's name until it is given one, be it that very name.
+#[test]
+fn a_layer_keeps_the_name_it_was_given() {
+    let mut fx = Fx::new();
+    let out = fx.ok(
+        r#"
+        var p = app.project, a = p.items.addComp("Alpha", 9, 9, 1, 1, 24), b = p.items.addComp("Beta", 9, 9, 1, 1, 24);
+        var c = p.items.addComp("C", 9, 9, 1, 1, 24), l = c.layers.add(a), said = [];
+        function say() { said.push(l.name + (l.isNameSet ? " set" : "") + (l.isNameFromSource ? " source's" : "")); }
+        say(); l.replaceSource(b, false); say();
+        l.replaceSource(a, false); l.name = "Alpha"; say(); l.replaceSource(b, false); say();
+        l.name = "Own"; l.replaceSource(a, false); say(); l.name = ""; say(); l.replaceSource(b, false); say();
+        l.name = "Alpha"; l.replaceSource(a, false); say(); l.replaceSource(b, false); say();
+        said
+    "#,
+    );
+    assert_eq!(
+        out,
+        json!([
+            "Alpha source's",
+            "Beta source's",
+            "Alpha set",
+            "Alpha set",
+            "Own set",
+            "Alpha source's",
+            "Beta source's",
+            "Alpha set",
+            "Alpha set"
         ])
     );
 }
@@ -3452,4 +3488,78 @@ fn a_transform_comes_from_three_points() {
     );
     assert_eq!(report.error, None);
     assert_eq!(report.result, json!(""));
+}
+
+/// A script that sets a keyframe on each of 400 frames, at once or one by one: the project has
+/// each about once, not all of them again for every one. And it is one step to undo.
+#[test]
+fn a_keyframe_on_every_frame_is_written_once() {
+    const START: &str = "var c = app.project.items.addComp('C', 1920, 1080, 1, 20, 30);
+        var l = c.layers.addShape();
+        var v = l.property('Contents').addProperty('ADBE Vector Group').property('Contents');
+        var s = v.addProperty('ADBE Vector Shape - Group');
+        c.layers.addText('0');";
+    const EACH: &str = "var c = app.project.item(1), l = c.layer(2), t = c.layer(1);
+        var P = l.property('Contents').property(1).property('Contents').property(1);
+        var T = l.property('Transform');
+        function shape(f) {
+          var V = [];
+          for (var k = 0; k < 60; k++) {
+            var a = k / 30 * Math.PI;
+            V.push([(200 + f) * Math.cos(a), 200 * Math.sin(a)]);
+          }
+          var s = new Shape();
+          s.vertices = V;
+          s.closed = true;
+          return s;
+        }
+        var of = {
+          path: [P.property('Path'), shape],
+          position: [T.property('Position'), function (f) { return [f * 3, 100 + f]; }],
+          opacity: [T.property('Opacity'), function (f) { return f % 100; }],
+          text: [t.property('Source Text'), function (f) { return new TextDocument('frame ' + f); }],
+        }[WHAT];
+        var times = [], values = [];
+        for (var f = 0; f < 400; f++) { times.push(f / 30); values.push(of[1](f)); }
+        if (ONCE) of[0].setValuesAtTimes(times, values);
+        else for (var f = 0; f < 400; f++) of[0].setValueAtTime(times[f], values[f]);
+        of[0].numKeys;";
+    let mut sizes = Vec::new();
+    for what in ["path", "position", "opacity", "text"] {
+        for once in [true, false] {
+            let mut fx = Fx::new();
+            fx.ok(START);
+            let trees = |fx: &Fx| {
+                let ids = fx.stage.layer_stack().to_vec();
+                let layers = ids.iter().filter_map(|id| fx.stage.sublayer(id));
+                layers.map(|l| l.to_trees()).collect::<Vec<_>>()
+            };
+            let size = |fx: &Fx| {
+                let ids = fx.stage.layer_stack().to_vec();
+                let layers = ids.iter().filter_map(|id| fx.stage.sublayer(id));
+                layers
+                    .map(|l| l.export_snapshot().unwrap().len())
+                    .sum::<usize>()
+            };
+            let (before, was) = (trees(&fx), size(&fx));
+            let start = std::time::Instant::now();
+            let source = EACH
+                .replace("WHAT", &format!("'{what}'"))
+                .replace("ONCE", if once { "true" } else { "false" });
+            assert_eq!(fx.ok(&source), json!(400.0), "{what}, {once}");
+            let took = start.elapsed();
+            let more = size(&fx) - was;
+            eprintln!("{what}, {once}: {more} bytes more, {took:.1?}");
+            sizes.push((what, once, more));
+            let after = trees(&fx);
+            fx.stage.undo(&fx.author).unwrap();
+            assert!(trees(&fx) == before, "{what}, {once}: undone");
+            fx.stage.redo(&fx.author).unwrap();
+            assert!(trees(&fx) == after, "{what}, {once}: done again");
+        }
+    }
+    assert!(
+        sizes.iter().all(|(.., more)| *more < 2_000_000),
+        "{sizes:?}"
+    );
 }

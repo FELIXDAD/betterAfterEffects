@@ -10,7 +10,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use bae_model::cache_memory::{self, Kept, Searched};
 use fontique::{Blob, Collection, CollectionOptions, FontStyle, SourceCache, SourceKind};
@@ -20,7 +20,9 @@ use skrifa::{MetadataProvider, string::StringId};
 
 mod details;
 mod instances;
+mod unlisted;
 pub use details::{FontDetails, Outlines};
+pub use unlisted::FOLDERS;
 
 /// One installed font face.
 #[derive(Clone, Debug, PartialEq)]
@@ -126,26 +128,63 @@ pub fn project_font_count() -> usize {
 static SYSTEM_SCAN: parking_lot::Mutex<Option<Collection>> = parking_lot::Mutex::new(None);
 static SYSTEM_SCANS: AtomicUsize = AtomicUsize::new(0);
 
+/// Whether the font files that the system does not list ([`unlisted`]) are in the scan. Locked while
+/// they are looked for: whoever has to know waits.
+static WHOLE: parking_lot::Mutex<bool> = parking_lot::Mutex::new(false);
+/// Their families by the names in other languages.
+static OTHER_NAMES: parking_lot::Mutex<Option<Arc<FxHashMap<String, String>>>> =
+    parking_lot::Mutex::new(None);
+
+fn listed_fonts() -> Collection {
+    Collection::new(CollectionOptions {
+        shared: false,
+        system_fonts: true,
+    })
+}
+
+/// The next scan is this one.
+fn use_scan(collection: Collection) {
+    *SYSTEM_SCAN.lock() = Some(collection);
+    SYSTEM_SCANS.fetch_add(1, Ordering::AcqRel);
+    #[cfg(feature = "render")]
+    bae_render::anim::fonts_changed();
+}
+
+/// Looks for the font files that the system does not list, once, on any thread; where there are
+/// some, font systems take them with the next font they resolve. A font that is not found is only
+/// missing after this.
+pub fn find_unlisted_fonts() {
+    let mut whole = WHOLE.lock();
+    if std::mem::replace(&mut *whole, true) {
+        return;
+    }
+    let listed = SYSTEM_SCAN.lock().clone().unwrap_or_else(listed_fonts);
+    if let Some(all) = unlisted::whole(&listed) {
+        *OTHER_NAMES.lock() = Some(Arc::new(all.other_names));
+        use_scan(all.collection);
+    }
+}
+
 /// The installed fonts changed (the OS said so): scans them again on a
 /// thread of its own, then calls `done` there. Text is then laid out with
 /// them and drawn again; overlapping calls scan one after another.
 pub fn reload_system_fonts(done: impl FnOnce() + Send + 'static) {
-    static RESCAN: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
     let spawned = std::thread::Builder::new()
         .name("bae-font-rescan".into())
         .spawn(move || {
-            let guard = RESCAN.lock();
-            let scan = Collection::new(CollectionOptions {
-                shared: false,
-                system_fonts: true,
-            });
-            *SYSTEM_SCAN.lock() = Some(scan);
-            SYSTEM_SCANS.fetch_add(1, Ordering::AcqRel);
-            #[cfg(feature = "render")]
-            bae_render::anim::fonts_changed();
-            drop(guard);
+            let mut whole = WHOLE.lock();
+            let listed = listed_fonts();
+            let (scan, other) = match unlisted::whole(&listed) {
+                Some(all) => (all.collection, Some(Arc::new(all.other_names))),
+                None => (listed, None),
+            };
+            // (With their names: nobody has to guess what the new scan has.)
+            let names = names_in(scan.clone());
+            *OTHER_NAMES.lock() = other;
+            publish(scan, names);
+            *whole = true;
+            drop(whole);
             done();
-            read_font_names();
         });
     if let Err(error) = spawned {
         eprintln!("bae-text: could not rescan the fonts: {error}");
@@ -161,6 +200,21 @@ type Names = FxHashMap<String, FontFace>;
 /// not read them, too.
 static INSTALLED: parking_lot::Mutex<Option<(usize, Arc<Names>)>> = parking_lot::Mutex::new(None);
 
+/// The names of all fonts were read: a font that is not found is missing.
+static ALL_READ: AtomicBool = AtomicBool::new(false);
+/// Nobody waits for the fonts ([`fonts_may_come_later`]).
+static LATER: AtomicBool = AtomicBool::new(false);
+/// Somebody did not find a font before that was known, and drew the text with another.
+static GUESSED: AtomicBool = AtomicBool::new(false);
+
+fn names_in(fonts: Collection) -> Arc<Names> {
+    let mut fonts = FontSystem::with_collection(fonts);
+    let families: Vec<String> = (fonts.fcx.collection.family_names())
+        .map(str::to_owned)
+        .collect();
+    Arc::new(fonts.names_of(families))
+}
+
 fn installed_names(scan: usize) -> Arc<Names> {
     let mut installed = INSTALLED.lock();
     if let Some((of, names)) = &*installed
@@ -168,20 +222,103 @@ fn installed_names(scan: usize) -> Arc<Names> {
     {
         return names.clone();
     }
-    let mut fonts = FontSystem::new();
-    let families: Vec<String> = (fonts.fcx.collection.family_names())
-        .map(str::to_owned)
-        .collect();
-    let names = Arc::new(fonts.names_of(families));
-    *installed = Some((fonts.system_scan.unwrap_or(scan), names.clone()));
+    let scan = SYSTEM_SCANS.load(Ordering::Acquire);
+    let names = names_in(SYSTEM_SCAN.lock().clone().unwrap_or_else(listed_fonts));
+    *installed = Some((scan, names.clone()));
     names
 }
 
-/// Reads the names of all installed fonts now, on any thread and without holding up who uses the
-/// fonts, instead of when a text has a font that is not installed (or goes by another name than its
-/// family). How many there are.
+/// The next scan is `fonts`, and these are the names in it.
+fn publish(fonts: Collection, names: Arc<Names>) {
+    let mut installed = INSTALLED.lock();
+    use_scan(fonts);
+    *installed = Some((SYSTEM_SCANS.load(Ordering::Acquire), names));
+}
+
+/// In the window nobody waits for the fonts, whose files take a computer seconds that has not read
+/// them yet: a text with a font that is not found is drawn with another until [`read_font_names`],
+/// which has to run on a thread of its own, knows them all. Then it is laid out again. What is
+/// written to a file waits first, by calling that, too.
+pub fn fonts_may_come_later() {
+    LATER.store(true, Ordering::Release);
+}
+
+/// Whether a font that is not found is missing. `false`: in the window, that is not known yet
+/// ([`fonts_may_come_later`]); who says of a font that it is missing asks this before.
+pub fn fonts_are_known() -> bool {
+    KNOWN.load(Ordering::Acquire) || !LATER.load(Ordering::Acquire)
+}
+
+/// All fonts are read, and no font system says any more what it guessed before.
+static KNOWN: AtomicBool = AtomicBool::new(false);
+
+/// Waits until [`fonts_are_known`]; not on the window's thread, which goes on without.
+pub fn wait_for_fonts() {
+    #[cfg(feature = "render")]
+    if bae_render::is_interactive_thread() {
+        return;
+    }
+    if !fonts_are_known() {
+        read_font_names();
+    }
+}
+
+/// What `ask` finds in the installed fonts. Where that is nothing, and not all of them are known
+/// yet, it is asked again when they are ([`wait_for_fonts`]).
+pub fn ask_fonts<T>(ask: impl Fn(&mut FontSystem) -> Option<T>) -> Option<T> {
+    let now = || {
+        let fonts = system_fonts();
+        let mut fonts = fonts.lock();
+        ask(fonts.get_or_insert_with(FontSystem::new))
+    };
+    let found = now();
+    if found.is_some() || fonts_are_known() {
+        return found;
+    }
+    wait_for_fonts();
+    now()
+}
+
+/// Has whoever reads the names of the fonts wait as long as it is there (tests).
+#[doc(hidden)]
+pub fn hold_font_names() -> impl Sized {
+    INSTALLED.lock()
+}
+
+/// Whether a font system can say that a font is missing. Where it cannot, it is told when it can,
+/// by another scan.
+fn is_known() -> bool {
+    if ALL_READ.load(Ordering::Acquire) || !LATER.load(Ordering::Acquire) {
+        return true;
+    }
+    GUESSED.store(true, Ordering::SeqCst);
+    // (Read just now: nobody would look at the guess.)
+    ALL_READ.load(Ordering::SeqCst)
+}
+
+/// Finds the fonts whose files the system does not list, and reads the names of all installed
+/// ones; on any thread, without holding up who uses the fonts. How many there are.
 pub fn read_font_names() -> usize {
-    installed_names(SYSTEM_SCANS.load(Ordering::Acquire)).len()
+    // (Who comes second returns when all is done, too.)
+    static ONE: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    let _one = ONE.lock();
+    find_unlisted_fonts();
+    let names = installed_names(SYSTEM_SCANS.load(Ordering::Acquire));
+    ALL_READ.store(true, Ordering::SeqCst);
+    if GUESSED.swap(false, Ordering::SeqCst) {
+        // Every font system forgets what it did not find.
+        let _no_other_scan = WHOLE.lock();
+        let names = installed_names(SYSTEM_SCANS.load(Ordering::Acquire));
+        let fonts = SYSTEM_SCAN.lock().clone().unwrap_or_else(listed_fonts);
+        publish(fonts, names);
+    }
+    KNOWN.store(true, Ordering::Release);
+    names.len()
+}
+
+/// How often the fonts changed: what was laid out before is to be laid out again.
+pub fn fonts_version() -> usize {
+    SYSTEM_SCANS.load(Ordering::Acquire) + project_font_count()
 }
 
 /// The process-wide system fonts, scanned once: the renderer's text provider
@@ -426,12 +563,7 @@ impl FontSystem {
     /// System fonts, CJK fallback for [`DEFAULT_LOCALE`].
     pub fn new() -> Self {
         let scans = SYSTEM_SCANS.load(Ordering::Acquire);
-        let collection = SYSTEM_SCAN.lock().clone().unwrap_or_else(|| {
-            Collection::new(CollectionOptions {
-                shared: false,
-                system_fonts: true,
-            })
-        });
+        let collection = SYSTEM_SCAN.lock().clone().unwrap_or_else(listed_fonts);
         Self {
             system_scan: Some(scans),
             ..Self::with_collection(collection)
@@ -656,6 +788,9 @@ impl FontSystem {
     /// list): one per family, the English name, without its localized
     /// aliases.
     pub fn families(&mut self) -> Vec<String> {
+        if self.system_scan.is_some() && !LATER.load(Ordering::Acquire) {
+            find_unlisted_fonts();
+        }
         self.sync_fonts();
         let collection = &mut self.fcx.collection;
         let ids: Vec<_> = collection.family_ids().collect();
@@ -767,7 +902,24 @@ impl FontSystem {
                 return FontMatch::Found(face);
             }
         }
-        // 3. Every face: of the fonts added here, then of those installed.
+        // 3. A font whose file the system does not list: only now it matters whether there is
+        //    one, and a text is not drawn with another font before that is known.
+        if let Some(scan) = self.system_scan {
+            if !is_known() {
+                return FontMatch::Missing;
+            }
+            find_unlisted_fonts();
+            if SYSTEM_SCANS.load(Ordering::Acquire) != scan {
+                self.sync_fonts();
+                return self.resolve_uncached(name);
+            }
+            let other = OTHER_NAMES.lock().clone();
+            let family = other.as_ref().and_then(|n| n.get(&wanted));
+            if let Some(family) = family.filter(|f| f.to_lowercase() != wanted) {
+                return self.resolve_uncached(family);
+            }
+        }
+        // 4. Every face: of the fonts added here, then of those installed.
         if self.added_names.is_none() {
             let added = self.added.clone();
             self.added_names = Some(self.names_of(added));
@@ -780,7 +932,7 @@ impl FontSystem {
         {
             return FontMatch::Found(face.clone());
         }
-        // 4. A variable font whose axes somebody set.
+        // 5. A variable font whose axes somebody set.
         self.set_by_hand(name)
             .map_or(FontMatch::Missing, FontMatch::Found)
     }

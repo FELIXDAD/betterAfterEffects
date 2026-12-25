@@ -306,6 +306,23 @@ impl Copied {
 }
 
 impl Copied {
+    /// Its images.
+    pub fn images(&self) -> Vec<&AiImage> {
+        fn add<'i>(items: &'i [AiItem], out: &mut Vec<&'i AiImage>) {
+            for item in items {
+                match item {
+                    AiItem::Group(g) => add(&g.items, out),
+                    AiItem::Image(i) => out.push(i),
+                    _ => {}
+                }
+            }
+        }
+        let mut out = Vec::new();
+        let layers = self.doc.artboards.iter().flat_map(|a| &a.layers);
+        layers.for_each(|l| add(&l.items, &mut out));
+        out
+    }
+
     /// The fonts of its texts.
     pub fn fonts(&self) -> BTreeSet<String> {
         fn add(items: &[AiItem], out: &mut BTreeSet<String>) {

@@ -2139,8 +2139,19 @@ impl ExecCtx<'_> {
                 OpInput::Solid { .. } => None,
             };
             let src_view = src.map(|i| &i.view);
-            // Its texels are not in the working format.
-            let kept = src.is_some_and(|i| i.kept.is_some());
+            // Its texels are not in the working format. So are Vello's (shapes and text)
+            // where they are mixed: their colour has to be multiplied with alpha before, or
+            // the transparent texels around a letter darken its edge.
+            let mut kept = src.is_some_and(|i| i.kept.is_some());
+            if let Some(i) = src
+                && !kept
+                && i.alpha == ImageAlpha::Straight
+                && data.mixes_texels()
+            {
+                kept = true;
+                let [w, h] = i.texture_size();
+                data.color = [0.0, 0.0, w as f32, h as f32];
+            }
             #[cfg(target_os = "macos")]
             let straight = if kept { flags::STRAIGHT } else { 0 };
             let area = src.and_then(|src| {

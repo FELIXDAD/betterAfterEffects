@@ -258,6 +258,17 @@ fn characters_in_3d_stay_there_with_effects_and_mattes() {
     let behind = draw(&|c| c.layers[0].track_matte = matte(1));
     let far = differs(&behind);
     assert_eq!(far.1, 0, "with a matte: {far:?}");
+    // White to the edge: what is transparent around a letter does not darken it.
+    let mut alone = scene.clone();
+    alone.background = [0.; 4];
+    alone.layers.truncate(1);
+    let frame = r.render_frame(&alone, &RenderRequest::full()).unwrap();
+    let edge = r
+        .read_rgba8(&frame, OutputAlpha::Premultiplied)
+        .unwrap()
+        .data;
+    let dark = edge.chunks(4).map(|p| p[3].abs_diff(p[0])).max();
+    assert!(dark <= Some(1), "{dark:?} darker than its alpha");
 }
 
 /// Per-character 3D text below the comp: a blur brings it in from there, as in AE.

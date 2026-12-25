@@ -42,7 +42,7 @@ mod single_file_tests;
 pub(crate) mod stored;
 #[cfg(all(test, feature = "profile-sync"))]
 mod sync_perf;
-pub use aep::{AeRead, AepSource};
+pub use aep::{AeRead, AepSource, save_ae};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -5275,10 +5275,11 @@ mod tests {
         let mut bob = Document::new(None);
         bob.open(&path).unwrap();
         bob.share(ClientId::new("bob").unwrap(), wake).unwrap();
-        assert!(crate::collab::was_shared(&path));
 
         create(&mut alice, "/Comp2");
         sync_until(&mut alice, &mut bob, |_, b| has(b, "/Comp2"));
+        // (The links make the folder, in their own time.)
+        assert!(crate::collab::was_shared(&path));
         create(&mut bob, "/Comp3");
         sync_until(&mut alice, &mut bob, |a, _| has(a, "/Comp3"));
         sync_until(&mut alice, &mut bob, |a, b| !a.is_dirty() && !b.is_dirty());

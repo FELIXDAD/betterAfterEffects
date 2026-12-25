@@ -1,16 +1,18 @@
 //! The pictures of pasted artwork: images without a file of their own get one, and artwork
 //! that is wanted as pictures is drawn here, not by the program it is from.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
-use std::io::{self, BufWriter};
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bae_interop_ai::{AiImage, Board, Copied, Fit, Pictures, Placing};
 use bae_model::{AuthorId, Command, CommandError, FrameRate, PrimPath, Stage, Time, Value};
 use bae_motion::ImportFile;
 use bae_ui::Invocation;
+use parking_lot::Mutex;
 use serde_json::Value as Json;
 
 use super::placement::{Placement, Target};
@@ -42,14 +44,13 @@ pub(super) fn files(
         return Ok(Vec::new());
     }
     let write = |image: &AiImage| -> Result<ImportFile, String> {
-        let file = match (&image.file, &image.pixels) {
-            (Some(file), _) => file.clone(),
-            (None, Some(pixels)) => {
-                let file = save(image, pixels, folder).map_err(|e| e.to_string())?;
+        let file = match &image.file {
+            Some(file) => file.clone(),
+            None => {
+                let file = save(job, image, folder).map_err(|e| e.to_string())?;
                 job.written.lock().push(file.clone());
                 file
             }
-            (None, None) => return Err("an image without pixels".into()),
         };
         let [width, height] = image.size.map(|v| Value::Int(v.into()));
         Ok(ImportFile {
@@ -68,30 +69,90 @@ pub(super) fn files(
     if images.iter().any(|(_, i)| i.file.is_none()) {
         std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     }
-    // Each on a core of its own: packing one takes a while.
-    let files = std::thread::scope(|scope| {
-        let threads: Vec<_> = (images.iter())
-            .map(|(_, image)| scope.spawn(|| write(image)))
-            .collect();
-        let done = threads.into_iter().map(|t| t.join());
-        done.map(|r| r.unwrap_or_else(|_| Err("a picture was not written".into())))
-            .collect()
-    });
+    // (Packing one takes a while.)
+    let files = on_cores(images, |(_, image)| write(image)).into_iter();
+    let files = files.map(|f| f.unwrap_or_else(|| Err("a picture was not written".into())));
+    let files = files.collect();
     job.step("pictures");
     files
 }
 
-/// Writes `pixels` to a new PNG named after the image.
-fn save(image: &AiImage, pixels: &[u8], folder: &Path) -> io::Result<PathBuf> {
-    let (path, file) = new_file(image.name.as_deref(), folder)?;
-    let [width, height] = image.size;
-    let mut png = png::Encoder::new(BufWriter::new(file), width, height);
+/// Images and the PNGs made of them, by where the pixels are in memory. The images are kept with
+/// them: as long as they are there, no other image has its pixels in the same place.
+#[derive(Debug, Default)]
+pub(super) struct Packed(HashMap<usize, (AiImage, Arc<[u8]>)>);
+
+impl Packed {
+    /// Makes the PNGs of the images in `copied`, which is still to be pasted.
+    pub fn of(copied: &Copied) -> Self {
+        let mut images = copied.images();
+        images.retain(|i| i.file.is_none());
+        let pngs = on_cores(&images, |image| {
+            let png = png(image.size, image.pixels.as_ref()?).ok()?;
+            Some((place(image)?, ((*image).clone(), png.into())))
+        });
+        Self(pngs.into_iter().flatten().flatten().collect())
+    }
+
+    fn get(&self, image: &AiImage) -> Option<Arc<[u8]>> {
+        let (of, png) = self.0.get(&place(image)?)?;
+        (of.size == image.size).then(|| png.clone())
+    }
+}
+
+fn place(image: &AiImage) -> Option<usize> {
+    image.pixels.as_ref().map(|p| Arc::as_ptr(p).addr())
+}
+
+/// What `run` makes of each of `items`, on every core (there can be hundreds of them); `None`
+/// where it panicked.
+fn on_cores<T: Sync, R: Send>(items: &[T], run: impl Fn(&T) -> R + Sync) -> Vec<Option<R>> {
+    let cores = std::thread::available_parallelism().map_or(4, usize::from);
+    let next = AtomicUsize::new(0);
+    let made: Vec<_> = items.iter().map(|_| Mutex::new(None)).collect();
+    let some = || {
+        loop {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            let Some(item) = items.get(i) else { break };
+            *made[i].lock() = Some(run(item));
+        }
+    };
+    std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..cores.min(items.len()))
+            .map(|_| scope.spawn(some))
+            .collect();
+        threads.into_iter().for_each(|t| drop(t.join()));
+    });
+    made.into_iter().map(Mutex::into_inner).collect()
+}
+
+/// (Packed the fastest way: a third less time than the next one, for files 3% larger.)
+fn png([width, height]: [u32; 2], pixels: &[u8]) -> io::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut png = png::Encoder::new(&mut out, width, height);
     png.set_color(png::ColorType::Rgba);
     png.set_depth(png::BitDepth::Eight);
-    png.set_compression(png::Compression::Fast);
+    png.set_compression(png::Compression::Fastest);
     let mut png = png.write_header()?;
     png.write_image_data(pixels)?;
     png.finish()?;
+    Ok(out)
+}
+
+/// Writes the pixels of `image` to a new PNG named after it.
+fn save(job: &Job, image: &AiImage, folder: &Path) -> io::Result<PathBuf> {
+    let Some(pixels) = &image.pixels else {
+        return Err(io::Error::other("an image without pixels"));
+    };
+    let ready = job.packed.lock().get(image);
+    let png = match ready {
+        Some(png) => png,
+        None => png(image.size, pixels)?.into(),
+    };
+    let (path, mut file) = new_file(image.name.as_deref(), folder)?;
+    file.write_all(&png)?;
+    drop(file);
+    bae_media::still::just_written(&path, image.size, pixels.clone());
     Ok(path)
 }
 
@@ -299,6 +360,7 @@ fn trimmed(drawn: Drawn, whole: bool) -> Option<([u32; 2], Drawn)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bae_interop_ai::{AiDocument, AiItem, AiLayer, Artboard};
 
     #[test]
     fn empty_edges_are_cut_off() {
@@ -339,5 +401,63 @@ mod tests {
         assert_eq!(name(Some(" .. ")), "Image.png");
         assert_eq!(name(None), "Image 2.png");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn image(grey: u8) -> AiImage {
+        AiImage {
+            name: None,
+            size: [64, 64],
+            pixels: Some(Arc::new(vec![grey; 64 * 64 * 4])),
+            file: None,
+            to_board: kurbo::Affine::IDENTITY,
+            opacity: 1.0,
+            blend: bae_vector::BlendMode::Normal,
+            hidden: false,
+            clips: Vec::new(),
+            tile: None,
+            blends: false,
+        }
+    }
+
+    /// An image made later (of a pattern, say) gets the memory of one that is gone, but not its PNG.
+    #[test]
+    fn a_png_is_only_of_the_image_it_was_made_of() {
+        let mut layer = AiLayer::new("Layer");
+        layer.items = (0..40).map(|g| AiItem::Image(image(g))).collect();
+        let mut board = Artboard::new("", [64.0, 64.0]);
+        board.layers.push(layer);
+        let copied = Copied {
+            doc: AiDocument {
+                artboards: vec![board],
+                ..AiDocument::default()
+            },
+            ..Copied::default()
+        };
+        let packed = Packed::of(&copied);
+        assert_eq!(packed.0.len(), 40);
+        for image in copied.images() {
+            let made = png(image.size, image.pixels.as_ref().unwrap()).unwrap();
+            assert_eq!(packed.get(image).as_deref(), Some(&made[..]));
+        }
+        drop(copied);
+        let later: Vec<_> = (100..200).map(image).collect();
+        assert!(later.iter().all(|i| packed.get(i).is_none()));
+    }
+
+    #[test]
+    fn work_is_shared_by_the_cores_and_stays_in_order() {
+        let items: Vec<usize> = (0..500).collect();
+        let threads = Mutex::new(std::collections::HashSet::new());
+        let made = on_cores(&items, |i| {
+            threads.lock().insert(std::thread::current().id());
+            assert_ne!(*i, 7, "this one fails");
+            i * 2
+        });
+        let cores = std::thread::available_parallelism().map_or(4, usize::from);
+        assert!(threads.lock().len() <= cores);
+        for (i, made) in made.into_iter().enumerate() {
+            assert_eq!(made, (i != 7).then_some(i * 2));
+        }
+        assert!(on_cores(&[] as &[usize], |i| *i).is_empty());
     }
 }

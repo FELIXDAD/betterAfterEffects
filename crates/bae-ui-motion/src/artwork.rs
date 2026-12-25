@@ -28,6 +28,7 @@ pub use placement::{COMPS, Paster, Placement, Run, Target};
 
 use crate::session::{Pending, Session, SharedSession};
 use ahead::Ahead;
+use pictures::Packed;
 
 /// The system clipboard, as far as artwork goes. The program that copied makes each kind when
 /// it is asked for.
@@ -105,6 +106,11 @@ pub struct Clipboard {
     ahead: Arc<Ahead>,
     /// The paste whose layers are not on the screen yet.
     unseen: Option<Arc<Job>>,
+    /// The one whose layers are, but maybe not yet in the picture of the comp: the images of a
+    /// frame can take longer than the frame.
+    incomplete: Option<Arc<Job>>,
+    /// The frame that is being made has the whole picture of the comp.
+    whole: bool,
     /// A frame was shown since a paste was last worked on.
     drawn: bool,
     /// While one is under way: when the last frame was shown (or it began), and the longest
@@ -154,6 +160,17 @@ impl Clipboard {
         }
     }
 
+    /// Whether what Illustrator copied was read before it is pasted.
+    #[cfg(test)]
+    pub(crate) fn is_read(&self) -> bool {
+        self.ahead.is_read()
+    }
+
+    /// The composition's viewer has the picture as the comp is now, nothing is still to come.
+    pub(crate) fn picture_is_whole(&mut self) {
+        self.whole = true;
+    }
+
     /// A frame of the window was shown.
     pub(crate) fn seen(&mut self) {
         self.drawn = true;
@@ -171,6 +188,13 @@ impl Clipboard {
                 "the pasted artwork is on the screen, {ms} ms after it was asked for; \
                  the longest frame took {longest} ms"
             );
+            self.incomplete = Some(job);
+        }
+        if std::mem::take(&mut self.whole)
+            && let Some(job) = self.incomplete.take()
+        {
+            let ms = job.started.elapsed().as_millis();
+            tracing::info!("all of it is in the picture, {ms} ms after it was asked for");
         }
     }
 
@@ -202,6 +226,8 @@ pub struct Job {
     progress: Mutex<Progress>,
     changed: Condvar,
     started: Instant,
+    /// The PNGs of its images that were made before it was asked for.
+    packed: Mutex<Packed>,
     /// The pictures it wrote; deleted if it comes to nothing.
     written: Mutex<Vec<PathBuf>>,
     /// Files only its own pictures were made of; deleted in any case.
@@ -238,10 +264,7 @@ pub const CANCELLED: &str = "cancelled";
 /// `copied` with the variable fonts of its texts named by their places on their axes.
 fn on_axes(mut copied: Copied) -> Copied {
     copied.place_on_axes(&mut |font, values| {
-        let system = bae_text::system_fonts();
-        let mut system = system.lock();
-        let system = system.get_or_insert_with(FontSystem::new);
-        system.name_on_axes(font, values)
+        bae_text::ask_fonts(|fonts| fonts.name_on_axes(font, values))
     });
     copied
 }
@@ -254,6 +277,7 @@ impl Job {
             progress: Mutex::default(),
             changed: Condvar::new(),
             started: Instant::now(),
+            packed: Mutex::default(),
             written: Mutex::default(),
             scraps: Mutex::default(),
         })
@@ -297,6 +321,7 @@ impl Job {
         for file in self.scraps.lock().drain(..) {
             let _ = std::fs::remove_file(file);
         }
+        *self.packed.lock() = Packed::default();
         let mut progress = self.progress.lock();
         match result {
             Ok(count) => progress.layers = Some(count),
@@ -325,15 +350,21 @@ impl Job {
 
     /// `ahead`: what was fetched for this paste before it was asked for, and is told what was read.
     fn read_after(&self, source: &dyn Source, ahead: Option<&Ahead>) -> Result<Copied, String> {
-        let fetched = ahead.and_then(|a| a.take(source));
-        let native = fetched.or_else(|| source.native());
+        let (native, read) = match ahead.and_then(|a| a.take(source)) {
+            Some((data, read)) => (Some(data), read),
+            None => (source.native(), None),
+        };
+        let read = read.map(|read| {
+            *self.packed.lock() = read.packed;
+            read.copied
+        });
         // (Not before: while a program puts one kind after the other there, it still rises.)
         let of = source.sequence();
         if let Some(ahead) = ahead {
             ahead.was_read(of);
         }
         self.step("fetch");
-        let alone = native.as_deref().map(read_native);
+        let alone = read.or_else(|| native.as_deref().map(read_native));
         self.step("read");
         match alone {
             Some(Ok(copied)) => return Ok(on_axes(copied)),
@@ -363,10 +394,20 @@ impl Job {
             Ok(placement) => {
                 let mut missing: Vec<String> = fonts.into_iter().collect();
                 if !missing.is_empty() {
-                    let system = bae_text::system_fonts();
-                    let mut system = system.lock();
-                    let system = system.get_or_insert_with(FontSystem::new);
-                    missing.retain(|f| system.resolve(f) == FontMatch::Missing);
+                    let still = |missing: &mut Vec<String>, step| {
+                        let system = bae_text::system_fonts();
+                        let mut system = system.lock();
+                        self.step(step);
+                        let system = system.get_or_insert_with(FontSystem::new);
+                        missing.retain(|f| system.resolve(f) == FontMatch::Missing);
+                        self.step("fonts");
+                    };
+                    still(&mut missing, "wait for fonts");
+                    // (Right after BAE was opened. This is not the window's thread.)
+                    if !missing.is_empty() && !bae_text::fonts_are_known() {
+                        bae_text::wait_for_fonts();
+                        still(&mut missing, "wait for all fonts");
+                    }
                 }
                 self.progress.lock().missing_fonts = missing;
                 paste(placement);

@@ -2355,6 +2355,8 @@ pub fn start(
     let worker = std::thread::Builder::new()
         .name("bae-render-queue".into())
         .spawn(move || {
+            // No text goes to a file in another font because the fonts are still looked for.
+            bae_text::read_font_names();
             let evaluator = AnimEvaluator::new(None)
                 .with_assets(bae_render::AssetFiles::open(project.as_deref()));
             run_worker(

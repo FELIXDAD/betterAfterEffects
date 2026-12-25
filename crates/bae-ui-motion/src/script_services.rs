@@ -299,6 +299,9 @@ struct State {
     /// The saves scripts without a window asked for: the app does them after
     /// the run ([`Desktop::take_save`]).
     saves: Mutex<std::collections::VecDeque<ScriptSave>>,
+    /// There is no window, but somebody who opens and saves projects for scripts
+    /// ([`Desktop::serve_projects`]).
+    serves_projects: std::sync::atomic::AtomicBool,
 }
 
 /// A save a script asked for (`project.save()`): nobody is asked about it.
@@ -387,6 +390,7 @@ impl Desktop {
             effects: Mutex::default(),
             actions: Mutex::default(),
             saves: Mutex::default(),
+            serves_projects: Default::default(),
         }))
     }
 
@@ -476,6 +480,7 @@ impl Desktop {
     /// `comp.saveFrameToPng(time, file)`: the frame's working values as an
     /// 8-bit PNG, without the output module's colour conversion (AE).
     fn save_frame(&self, stage: &Stage, args: &Value) -> Result<Value> {
+        bae_text::read_font_names();
         let comp = PrimPath::new(args["comp"].as_str().ok_or("expected a composition")?)
             .map_err(|e| e.to_string())?;
         let time = bae_model::Time::from_seconds(args["time"].as_f64().ok_or("expected a time")?);
@@ -536,8 +541,20 @@ impl Desktop {
         *self.0.actions.lock().unwrap() = Some(Arc::new(run));
     }
 
+    /// Scripts can open and save projects without the app's window: who calls this
+    /// does it for them ([`bae_script::ScriptWindows::windows`]).
+    pub fn serve_projects(&self) {
+        let serves = &self.0.serves_projects;
+        serves.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Where the open project is, for scripts (`app.project.file`).
+    pub fn project_file(&self) -> &bae_ui::files::ProjectFile {
+        &self.0.project
+    }
+
     /// The file `project.save(file)` names, if it does.
-    fn save_target(&self, args: &Value) -> Result<Option<PathBuf>> {
+    pub fn save_target(&self, args: &Value) -> Result<Option<PathBuf>> {
         let Some(path) = args["path"].as_str().map(|p| self.output(Path::new(p))) else {
             return Ok(None);
         };
@@ -1031,6 +1048,11 @@ impl bae_script::ScriptApplication for Desktop {
     fn switches_affect_nested_comps(&self) -> bool {
         let prefs = self.0.prefs.lock().unwrap().upgrade();
         prefs.is_none_or(|p| p.current().bool("composition.switches_affect_nested_comps"))
+    }
+
+    fn serves_projects(&self) -> bool {
+        let serves = &self.0.serves_projects;
+        serves.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     fn render_samples(

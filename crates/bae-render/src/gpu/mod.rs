@@ -274,6 +274,17 @@ impl DrawData {
         )
     }
 
+    /// Whether the draw mixes texels of its image: they are not the target's pixels.
+    pub fn mixes_texels(&self) -> bool {
+        let off = |[x, y, at, _]: [f32; 4], axis| {
+            // (A thousandth of a pixel off is a quarter of a level.)
+            [x, y] != axis || (at - at.round()).abs() >= 1e-3
+        };
+        self.mode[1] & (flags::PROJECTIVE | flags::MOTION) != 0
+            || off(self.fwd_x, [1.0, 0.0])
+            || off(self.fwd_y, [0.0, 1.0])
+    }
+
     /// Whether an affine draw no smaller than its image shows nothing outside
     /// `bounds` (target texels) on the sides where they are not `canvas`'s
     /// own: its edge ramp reaches half an input texel out of the content.

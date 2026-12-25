@@ -40,6 +40,9 @@ pub(crate) fn prewarm() {
             .name("bae-font-menu".into())
             .spawn(move || {
                 bae_gpu::warm_up::lower_priority();
+                // The menu says which fonts are missing: it has them all. (Before the fonts are
+                // locked for the index: texts are measured with them.)
+                bae_text::read_font_names();
                 font_menu::index(fonts);
             });
         if let Err(error) = spawned {
@@ -75,6 +78,9 @@ pub(crate) fn whole_catalog() -> Option<std::sync::Arc<font_menu::Catalog>> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     /// The project fonts an index was made for last.
     static ASKED: AtomicUsize = AtomicUsize::new(0);
+    if !bae_text::fonts_are_known() {
+        return None;
+    }
     let catalog = font_menu::catalog().filter(|c| c.indexed())?;
     if catalog.has_project_fonts() {
         return Some(catalog);
@@ -102,10 +108,14 @@ pub(crate) fn hit_layout(doc: &TextDocument) -> Option<bae_text::TextLayout> {
     // The viewer asks every frame (bounds, hit tests, the vertical preview):
     // layouts are kept, found by their text (a comp with hundreds of text
     // layers would lay each out again every frame with a short list).
-    static RECENT: std::sync::Mutex<Option<crate::render::TextCache<bae_text::TextLayout>>> =
-        std::sync::Mutex::new(None);
+    type Recent = (usize, crate::render::TextCache<bae_text::TextLayout>);
+    static RECENT: std::sync::Mutex<Option<Recent>> = std::sync::Mutex::new(None);
     let mut recent = RECENT.lock().unwrap();
-    let recent = recent.get_or_insert_with(|| crate::render::TextCache::new(1024));
+    let version = bae_text::fonts_version();
+    if recent.as_ref().is_some_and(|(of, _)| *of != version) {
+        *recent = None;
+    }
+    let (_, recent) = recent.get_or_insert_with(|| (version, crate::render::TextCache::new(1024)));
     if let Some(layout) = recent.get(doc) {
         return Some(layout.clone());
     }
@@ -131,9 +141,14 @@ pub(crate) fn hit_layout(doc: &TextDocument) -> Option<bae_text::TextLayout> {
 /// remembered per font; empty for a static font or while the fonts are
 /// still being scanned.
 pub(crate) fn font_axes(name: &str) -> Vec<bae_text::FontAxis> {
-    static KNOWN: std::sync::Mutex<Vec<(String, Vec<bae_text::FontAxis>)>> =
-        std::sync::Mutex::new(Vec::new());
+    type Known = (usize, Vec<(String, Vec<bae_text::FontAxis>)>);
+    static KNOWN: std::sync::Mutex<Known> = std::sync::Mutex::new((0, Vec::new()));
     let mut known = KNOWN.lock().unwrap();
+    let (of, known) = &mut *known;
+    // (Also after the fonts were read: before, one that was not found yet had no axes.)
+    if std::mem::replace(of, bae_text::fonts_version()) != *of {
+        known.clear();
+    }
     if let Some((_, axes)) = known.iter().find(|(n, _)| n == name) {
         return axes.clone();
     }
