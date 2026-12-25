@@ -209,6 +209,11 @@ impl DefBuilder {
         self
     }
 
+    /// The last parameter.
+    pub(crate) fn last(&mut self) -> &mut EffectParamDef {
+        self.def.params.last_mut().expect("one was added")
+    }
+
     /// Hides the last parameter from Effect Controls (data the effect keeps).
     pub(crate) fn hide_last(&mut self) {
         self.def.params.last_mut().unwrap().flags.hidden = true;
@@ -266,11 +271,7 @@ impl DefBuilder {
     }
 }
 
-/// The id of the source menu (Source, Masks, Effects & Masks) of layer
-/// parameter `layer_id`.
-pub const fn layer_stage_id(layer_id: u32) -> u32 {
-    0x10000 + layer_id
-}
+pub use bae_model::effect::layer_stage_id;
 
 /// The text beside a checkbox (English, Chinese) where AE's differs from the
 /// parameter's name, which the Timeline and expressions use: Channel Blur's

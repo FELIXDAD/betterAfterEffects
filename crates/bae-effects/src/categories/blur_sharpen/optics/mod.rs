@@ -1,13 +1,19 @@
 pub(crate) mod definitions;
 use crate::effects::{
-    blur::BLURRINESS_TO_SIGMA, image_grid, layer_input, sampled::Shader, spatial::dispatch,
+    blur::{BLURRINESS_TO_SIGMA, checked},
+    image_grid, layer_input,
+    sampled::Shader,
+    spatial::dispatch,
 };
+use crate::ink::Area;
 use crate::{Builtin, EffectTarget, TargetEffect, params::Params, rust_builtin};
 use crate::{blur, common};
 use bae_model::EffectDef;
 use bae_render::{
-    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::LayerDependency,
+    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError,
+    effect::LayerDependency,
 };
+use glam::DVec2;
 use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -29,10 +35,12 @@ macro_rules! shader {
     ($name:literal) => {
         Shader {
             label: concat!("bae.effects.optics.", $name),
-            source: &[
-                bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
-                include_str!(concat!($name, ".wgsl")),
-            ],
+            source: const {
+                &[
+                    crate::wgsl!("../../../effects/sampled.wgsl"),
+                    crate::wgsl!(concat!($name, ".wgsl")),
+                ]
+            },
         }
     };
 }
@@ -154,10 +162,44 @@ impl Optics {
             _ => v.f(1),
         }) * v.p.scale
     }
+    /// How far around a pixel its colour comes from.
+    fn margin(&self, v: Params<'_>) -> i32 {
+        // A half-resolution neighborhood also reads the downsample and reconstruction footprints.
+        let padding = if matches!(self.mode, Mode::Lens | Mode::Bilateral | Mode::Smart)
+            && v.f(1) * v.p.scale >= aperture::HALF_RADIUS
+        {
+            6
+        } else {
+            2
+        };
+        self.radius(v).ceil() as i32 + padding
+    }
+    /// Whether what is beyond the edges is as they are.
+    fn repeats(&self, v: Params<'_>) -> bool {
+        match self.mode {
+            Mode::Channel => v.b(5),
+            Mode::Cross => v.b(4),
+            Mode::Lens => v.b(21),
+            _ => true,
+        }
+    }
+    /// The point a radial blur goes around, or away from. `None`: the middle of its input,
+    /// all of which it has to see for that.
+    fn center(&self, p: &EffectParams<'_>) -> Option<[f64; 2]> {
+        let point = p.point(if self.mode == Mode::Fast { 1 } else { 4 });
+        let layer = image_grid::layer_rect(p);
+        (point.map(|pt| pt.map(|x| x * p.scale))).or_else(|| {
+            let middle = [layer.x0 + layer.x1, layer.y0 + layer.y1];
+            (!p.layer_bounds.is_empty()).then(|| middle.map(|v| 0.5 * f64::from(v)))
+        })
+    }
 }
 impl Effect for Optics {
     fn def(&self) -> &EffectDef {
         &self.def
+    }
+    fn keeps_opaque(&self, _: &RenderEffect) -> bool {
+        matches!(self.mode, Mode::Bilateral | Mode::Smart)
     }
     fn layer_dependencies(&self, p: &EffectParams<'_>) -> Vec<LayerDependency> {
         self.dependency(p).into_iter().collect()
@@ -172,21 +214,8 @@ impl Effect for Optics {
             if amount == 0. {
                 return roi;
             }
-            let fast = self.mode == Mode::Fast;
-            let center = p
-                .point(if fast { 1 } else { 4 })
-                .map(|pt| pt.map(|x| x * p.scale));
-            let [cx, cy] = match center {
-                Some(pt) => pt,
-                None if !p.layer_bounds.is_empty() => {
-                    let layer = image_grid::layer_rect(p);
-                    [
-                        0.5 * f64::from(layer.x0 + layer.x1),
-                        0.5 * f64::from(layer.y0 + layer.y1),
-                    ]
-                }
-                // The default center comes from the complete source in standalone renders.
-                None => return IRect::new(-1 << 26, -1 << 26, 1 << 26, 1 << 26),
+            let Some([cx, cy]) = self.center(p) else {
+                return IRect::new(-1 << 26, -1 << 26, 1 << 26, 1 << 26);
             };
             let dx = (f64::from(roi.x0) - cx)
                 .abs()
@@ -194,7 +223,7 @@ impl Effect for Optics {
             let dy = (f64::from(roi.y0) - cy)
                 .abs()
                 .max((f64::from(roi.y1) - cy).abs());
-            if fast {
+            if self.mode == Mode::Fast {
                 // The recursion reads every pixel between the ROI and the centre.
                 let c = IRect::new(
                     cx.floor() as i32,
@@ -219,25 +248,45 @@ impl Effect for Optics {
             // It is its own map, by default: all of the layer.
             return roi.union(&image_grid::layer_rect(p));
         }
-        // A half-resolution neighborhood also reads the downsample and reconstruction footprints.
-        let padding = if matches!(self.mode, Mode::Lens | Mode::Bilateral | Mode::Smart)
-            && v.f(1) * p.scale >= aperture::HALF_RADIUS
-        {
-            6
-        } else {
-            2
+        roi.inflate(self.margin(v))
+    }
+    fn ink_output(&self, p: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
+        let v = Params::new(&self.def, p);
+        match self.mode {
+            _ if self.dependency(p).is_some() => None,
+            Mode::Lens | Mode::Channel if !self.repeats(v) => Some(ink.inflate(self.margin(v))),
+            // Away from the centre, which it keeps in the layer, as far as there is anything.
+            Mode::Fast if !p.layer_bounds.is_empty() => {
+                let center = DVec2::from(self.center(p)?);
+                let layer = image_grid::layer_rect(p);
+                let first = DVec2::new(layer.x0.into(), layer.y0.into());
+                let last = DVec2::new((layer.x1 - 1).into(), (layer.y1 - 1).into());
+                let center = center.min(last).max(first);
+                let rays = Area::of(ink.inflate(2)).scaled(center, [1.0, f64::from(1 << 20)]);
+                Some(rays.pixels())
+            }
+            _ => None,
+        }
+    }
+    fn repeats_edges(&self, instance: &bae_render::RenderEffect) -> bool {
+        match self.mode {
+            Mode::Channel => checked(instance, 5, true),
+            Mode::Lens => checked(instance, 21, true),
+            _ => false,
+        }
+    }
+    fn ink_in_room(&self, p: &EffectParams<'_>, ink: IRect, all: IRect) -> Option<IRect> {
+        let v = Params::new(&self.def, p);
+        // (The lens repeats the layer's edges, whatever it gets.)
+        let repeats = match self.mode {
+            Mode::Lens => all == image_grid::layer_rect(p) && self.dependency(p).is_none(),
+            mode => mode == Mode::Channel,
         };
-        roi.inflate(self.radius(v).ceil() as i32 + padding)
+        repeats.then(|| ink.inflate(self.margin(v)).intersect(&all))
     }
     fn output_bounds(&self, p: &EffectParams<'_>, input: IRect) -> IRect {
         let v = Params::new(&self.def, p);
-        let grow = match self.mode {
-            Mode::Channel => !v.b(5),
-            Mode::Cross => !v.b(4),
-            Mode::Lens => !v.b(21),
-            _ => false,
-        };
-        if grow && !input.is_empty() {
+        if !self.repeats(v) && !input.is_empty() {
             // Beyond 4σ the AE kernel is negative: nothing shows outside.
             let reach = match self.mode {
                 Mode::Channel => {

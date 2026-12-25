@@ -36,6 +36,7 @@
 //! code: the panic hook's recovery copy ([`crate::emergency`]) is not made,
 //! and the last auto-save copy is what is left.
 
+use bae_model::ColdSort as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, mpsc};
 use std::time::{Duration, Instant, SystemTime};
@@ -534,7 +535,7 @@ impl Slots {
                 Some((written.and_then(|m| m.modified()).ok()?, p))
             })
             .collect();
-        found.sort();
+        found.cold_sort();
         found.into_iter().map(|(_, p)| p).collect()
     }
 

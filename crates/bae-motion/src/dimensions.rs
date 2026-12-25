@@ -6,6 +6,7 @@
 //! and `transform:separate_dimensions` says which one is evaluated, as in AE where the
 //! "leader" Position stays in the property tree.
 
+use bae_model::ColdSort as _;
 use bae_model::{
     AttrSpec, Command, CommandError, Ease, Interpolation, Keyframe, PrimPath, Time, Transaction,
     Value,
@@ -187,7 +188,7 @@ fn recombine(tx: &mut Transaction<'_>, layer: &PrimPath) -> Result<(), CommandEr
         .iter()
         .flat_map(|s| s.keyframes.keys().copied())
         .collect();
-    times.sort();
+    times.cold_sort();
     times.dedup();
     let sample = |t: Time| -> [f64; 3] {
         std::array::from_fn(|d| {

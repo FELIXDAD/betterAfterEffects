@@ -17,6 +17,7 @@
 //! people changing different keyframes, or one the value and the other the
 //! expression, never overwrite each other and are not reported.
 
+use bae_model::ColdSort as _;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -723,8 +724,8 @@ impl ConflictTracker {
             self.mark_checked(id, frontiers, version, ours);
             return;
         }
-        picked.sort_by_key(|&(n, i, _)| (n, i));
-        gone.sort();
+        picked.cold_sort_by_key(|&(n, i, _)| (n, i));
+        gone.cold_sort();
 
         let mut notices = Vec::new();
         let mut drop: FxHashSet<(TreeID, usize)> = FxHashSet::default();
@@ -807,7 +808,7 @@ impl ConflictTracker {
         self.recount();
         self.mark_checked(id, frontiers, version, ours);
 
-        notices.sort_by(|a, b| {
+        notices.cold_sort_by(|a, b| {
             (&a.path, &a.attr, a.element, a.node).cmp(&(&b.path, &b.attr, b.element, b.node))
         });
         let quiet = self.config.repeat_quiet;
@@ -1311,7 +1312,7 @@ fn judge(
         && !others.contains(w)
     {
         others.push(w.clone());
-        others.sort();
+        others.cold_sort();
     }
     let concurrent = win.is_some_and(|w| ops::concurrent_with(doc, w.id, r.op));
     Some((
@@ -1718,7 +1719,7 @@ fn summarize_layer(
                 && !edit.others.contains(w)
             {
                 edit.others.push(w.clone());
-                edit.others.sort();
+                edit.others.cold_sort();
             }
             edit.path = past.ours(e.node)?;
             edit.prim_removed = true;
@@ -1828,9 +1829,9 @@ fn summarize_layer(
     let by_place = |a: &OfflineEdit, b: &OfflineEdit| {
         (&a.path, &a.attr, a.element, a.node).cmp(&(&b.path, &b.attr, b.element, b.node))
     };
-    kept.sort_by(by_place);
-    overridden.sort_by(by_place);
-    prims.sort_by(|a, b| (&a.path, a.node).cmp(&(&b.path, b.node)));
+    kept.cold_sort_by(by_place);
+    overridden.cold_sort_by(by_place);
+    prims.cold_sort_by(|a, b| (&a.path, a.node).cmp(&(&b.path, b.node)));
     out.kept.extend(kept);
     out.overridden.extend(overridden);
     out.prims.extend(prims);

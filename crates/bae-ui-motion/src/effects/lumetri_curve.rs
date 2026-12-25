@@ -1,4 +1,5 @@
 //! Lumetri secondary curve controls in the Effect Controls panel.
+use bae_model::ColdSort as _;
 use std::sync::Arc;
 
 use crate::common::Edit;
@@ -50,10 +51,7 @@ pub(super) fn graph(
     }
     let plot = rect.shrink(4.);
     let mut points = curve.points(value);
-    let range = points
-        .iter()
-        .map(|p| p[1].abs())
-        .fold(if curve.id() == 106 { 0.5 } else { 1.0 }, f64::max);
+    let range = points.iter().map(|p| p[1].abs()).fold(1.0, f64::max);
     // Imported points can extend the scale. Keep the axis fixed for the whole drag.
     let scale_id = id.with("drag-scale");
     let range = if response.drag_started() {
@@ -155,7 +153,7 @@ pub(super) fn graph(
             let t = at - k as f64;
             let on_curve = samples[k] * (1. - t) + samples[(k + 1).min(255)] * t;
             points.push([axis_x, on_curve]);
-            points.sort_by(|a, b| a[0].total_cmp(&b[0]));
+            points.cold_sort_by(|a, b| a[0].total_cmp(&b[0]));
         }
         return Edit::Commit(LumetriCurve::value(&points));
     }

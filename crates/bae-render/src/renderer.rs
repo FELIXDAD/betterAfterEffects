@@ -63,6 +63,8 @@ pub struct FrameStats {
     pub nodes: usize,
     /// Layer draws (ops) over all composites.
     pub draws: usize,
+    /// Texels of all the pictures its effects make, drawn anew or found again.
+    pub effect_texels: u64,
     /// GPU draw calls after batching.
     pub draw_calls: usize,
     /// Render passes.
@@ -120,7 +122,7 @@ pub struct RenderedFrame {
     pub layer_gpu_times: Vec<(PrimPath, Duration)>,
     /// The frame's content key as drawn ([`crate::layer_cache`]): the same
     /// key, the same picture. `None` when it cannot tell (lit 3D layers,
-    /// feedback effects) or nothing was keyed.
+    /// 3D models) or nothing was keyed.
     pub content_key: Option<u64>,
 }
 
@@ -792,6 +794,29 @@ impl Renderer {
         self.clear_layers();
     }
 
+    /// `comp` is what playback shows `within` a second or less (`None`: it goes backwards),
+    /// drawn at `resolution`: its files are opened, and its still pictures and the first
+    /// frames of the movies that begin by then decoded, in the background.
+    #[cfg(feature = "media")]
+    pub fn footage_ahead(
+        &self,
+        comp: &RenderComp,
+        resolution: crate::Resolution,
+        within: Option<Time>,
+    ) {
+        self.footage.ahead(comp, resolution.scale(), within);
+    }
+
+    /// Has the footage of an export's frames, the first at `start`, ready before they are
+    /// drawn.
+    pub(crate) fn coming_footage(
+        &self,
+        resolution: crate::Resolution,
+        start: Time,
+    ) -> crate::footage::Coming {
+        self.footage.coming(resolution.scale(), start)
+    }
+
     /// Shares a media library so footage frames are decoded and cached once for every consumer.
     #[cfg(feature = "media")]
     pub fn set_media_library(&mut self, library: Arc<bae_media::MediaLibrary>) {
@@ -1315,6 +1340,7 @@ impl Renderer {
         });
         if self.probe.is_some()
             && probe.is_none()
+            && !graph.incomplete
             && let Some((_, taken)) = &mut self.probe
             && taken.is_none()
         {
@@ -1380,14 +1406,13 @@ impl Renderer {
             warnings.push("RGBA32F is not filterable/blendable on this GPU; using RGBA16F".into());
         }
         let encode_start = Instant::now();
-        let feedback = graph.nodes.iter().any(|node|matches!(&node.kind, crate::graph::NodeKind::Effect(fx) if fx.feedback.is_some()));
         // The mask pages the frame before reused did not fit the GPU memory
         // budget: this renderer's oldest cached frames make room for them.
         let short = std::mem::take(&mut self.mask_buffers.short);
         if short > 0 {
             self.frames.make_room(short);
         }
-        let tiles = (self.frames.stats().budget > 0 || feedback).then(|| crate::exec::TileCache {
+        let tiles = (self.frames.stats().budget > 0).then(|| crate::exec::TileCache {
             whole_surfaces: request.roi.is_some(),
             frames: &mut self.frames,
             request: RenderRequest {
@@ -1434,8 +1459,11 @@ impl Renderer {
         let effect_failures = crate::effect::take_effect_failures();
         let effect_shortages = crate::effect::take_effect_shortages();
         footage_failures.extend(crate::footage::take_footage_failures());
-        if let (Some(read), Some((_, input)), Some((effect, taken))) =
-            (executed.histogram.clone(), probe, &mut self.probe)
+        // (What is missing from the frame may be missing from the effect's input.)
+        if !graph.incomplete
+            && !executed.incomplete
+            && let (Some(read), Some((_, input)), Some((effect, taken))) =
+                (executed.histogram.clone(), probe, &mut self.probe)
         {
             crate::probe::finish(read, effect.clone(), comp.time, self.histogram.clone());
             *taken = Some(input.unwrap_or(0));
@@ -1456,11 +1484,17 @@ impl Renderer {
         let encode = encode_start.elapsed();
         self.pool.end_frame();
         self.shadow_maps.end_frame();
+        bae_model::cache_memory::next_frame();
 
         let output = executed.output;
         let image = executed.image;
         let incomplete = graph.incomplete || executed.incomplete;
         self.unfinished = executed.unfinished;
+        // The frame is to be found by the key it has from now on.
+        let root = match graph.later && !incomplete && root.is_some() {
+            true => self.content_key(comp, request, None)?.or(root),
+            false => root,
+        };
         if !graph.time_dependent
             && !incomplete
             && image.byte_size() <= self.frames.stats().budget
@@ -1482,6 +1516,7 @@ impl Renderer {
                 stats: FrameStats {
                     nodes: graph.nodes.len(),
                     draws: graph.draw_count(),
+                    effect_texels: graph.effect_texels(),
                     draw_calls: executed.draw_calls,
                     passes: executed.passes,
                     masks_drawn: self.mask_buffers.drawn,

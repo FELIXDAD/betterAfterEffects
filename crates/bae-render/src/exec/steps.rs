@@ -45,6 +45,8 @@ pub(super) struct Plan {
     pub budget: u64,
     /// A composite is drawn in parts.
     pub parts: bool,
+    /// [`loose`].
+    pub loose: Vec<u64>,
 }
 
 /// The nodes `step` reads.
@@ -62,6 +64,16 @@ pub(super) fn for_each_read(graph: &RenderGraph, step: &Step, mut f: impl FnMut(
 /// The size of a texture of `texels`, whatever its shape.
 fn in_rows(texels: u64) -> [u32; 2] {
     [1024, texels.div_ceil(1024) as u32]
+}
+
+/// By node, the bytes of a source's image that nothing keeps after it was drawn with.
+fn loose(graph: &RenderGraph, drawn: &[bool]) -> Vec<u64> {
+    (graph.nodes.iter().zip(drawn))
+        .map(|(node, drawn)| match &node.kind {
+            NodeKind::Source(s) if *drawn => s.source.loose_bytes(&s.request),
+            _ => 0,
+        })
+        .collect()
 }
 
 /// How often each node is read by the nodes that are drawn.
@@ -139,6 +151,9 @@ enum Use {
     Mask,
     /// What a mask is drawn through: its coverage and that resolved.
     Through,
+    /// A source's own image that nothing keeps ([`crate::LayerSource::loose_bytes`]), not
+    /// one of the pool. Its size is its bytes.
+    Loose,
 }
 
 /// A texture of the pool: its use and size.
@@ -223,7 +238,10 @@ pub(super) fn plan(
             images: vec![0; nodes],
             ..Memory::default()
         },
-        plan: Plan::default(),
+        plan: Plan {
+            loose: loose(graph, drawn),
+            ..Plan::default()
+        },
     };
     let all: Vec<usize> = order.into_iter().filter(|&n| needed[n]).collect();
     let largest = all.iter().map(|&n| planner.bytes(planner.kind(n))).max();
@@ -234,6 +252,7 @@ pub(super) fn plan(
         return Plan {
             steps,
             most: in_one_go,
+            loose: planner.plan.loose,
             ..Plan::default()
         };
     }
@@ -263,6 +282,7 @@ pub(super) fn plan(
         return Plan {
             steps,
             most: in_one_go,
+            loose: planner.plan.loose,
             ..Plan::default()
         };
     }
@@ -278,7 +298,10 @@ impl Planner<'_> {
         let n = &self.graph.nodes[node];
         let of = match &n.kind {
             NodeKind::Composite(_) | NodeKind::Fill(_) => Use::Target,
-            NodeKind::Source(s) if !s.source.takes_texture() => return None,
+            NodeKind::Source(s) if !s.source.takes_texture() => {
+                let bytes = self.plan.loose[node];
+                return (bytes > 0).then(|| (Use::Loose, in_rows(bytes)));
+            }
             NodeKind::Mask(m) if self.masks.is_some() && !m.rasters.is_empty() => {
                 return Some((Use::Mask, in_rows(texels_of(m))));
             }
@@ -294,6 +317,7 @@ impl Planner<'_> {
                 Use::Target | Use::Written => self.texel,
                 Use::Mask => 2,
                 Use::Through => 6,
+                Use::Loose => 1,
             };
             u64::from(w) * u64::from(h) * texel
         })
@@ -360,6 +384,11 @@ impl Planner<'_> {
                 .any(|op| (self.backdrop)(c, op))
                 .then_some((Use::Written, size)),
             (NodeKind::Effect(_), Some(kind)) => Some(kind),
+            // Converted: the image as it was decoded.
+            (NodeKind::Source(_), Some((Use::Target | Use::Written, _))) => {
+                let bytes = self.plan.loose[node];
+                (bytes > 0).then(|| (Use::Loose, in_rows(bytes)))
+            }
             // Its page is drawn with others in it.
             (NodeKind::Mask(m), Some(_)) => {
                 let page = self.masks.unwrap_or(PAGE_TEXELS);
@@ -367,10 +396,20 @@ impl Planner<'_> {
             }
             _ => None,
         };
-        if let Some(kind) = besides {
-            self.take(memory, kind);
-            self.give(memory, kind);
-        }
+        // A picture as it is kept, all of which its effect gets.
+        let input = match &self.graph.nodes[node].kind {
+            NodeKind::Effect(fx) => match &self.graph.nodes[fx.input.index()].kind {
+                NodeKind::Source(s) if s.source.hands_out_kept() => {
+                    let [w, h] = s.source.bounds().size();
+                    Some((Use::Target, [bucket(w), bucket(h)]))
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        let besides: Vec<Kind> = besides.into_iter().chain(input).collect();
+        besides.iter().for_each(|kind| self.take(memory, *kind));
+        besides.iter().for_each(|kind| self.give(memory, *kind));
         for_each_read(self.graph, step, |id| {
             let uses = &mut memory.uses[id.index()];
             *uses = uses.saturating_sub(1);
@@ -691,12 +730,33 @@ pub(super) fn gpu_limit() -> u64 {
     gpu_memory()[0]
 }
 
-/// Bytes of GPU memory BAE may use (less while other programs need theirs), and those it
-/// uses. Asking the system takes as long as drawing a few layers, so it is asked once a
-/// second.
-fn gpu_memory() -> [u64; 2] {
+/// The memory of a machine whose GPU has none of its own; `None`: it has.
+pub(super) fn shared_memory(gpu: &bae_gpu::GpuContext) -> Option<u64> {
+    let own = gpu.adapter_info().device_type == wgpu::DeviceType::DiscreteGpu;
+    bae_platform::memory::total_bytes().filter(|_| !own)
+}
+
+/// What of `spare` an export keeps on a machine with `all` memory for everything: a frame
+/// takes `need` of the pool, which has `pool` bytes now.
+pub(super) fn spare_now(spare: u64, all: u64, pool: u64, need: u64) -> u64 {
+    let [_, used, beside] = gpu_memory();
+    spare_beside(spare, all, (used + beside).saturating_sub(pool) + need)
+}
+
+/// `spare`, as far as it stays within seven sixteenths of `all` memory with the `rest` BAE
+/// needs, but some always: on a Mac of 16 GB 50 frames of a 4K60 project of 80 layers took
+/// 5.5 s with 4.7 and with 2 GB, 5.8 s with 1 GB, 6.7 s with a half.
+fn spare_beside(spare: u64, all: u64, rest: u64) -> u64 {
+    let room = (all / 16 * 7).saturating_sub(rest);
+    spare.min(room.max(all / 32))
+}
+
+/// Bytes of GPU memory BAE may use (less while other programs need theirs), those it
+/// uses, and what else it has of the same memory where the GPU has none of its own. Asking
+/// the system takes as long as drawing a few layers, so it is asked once a second.
+fn gpu_memory() -> [u64; 3] {
     use std::time::{Duration, Instant};
-    static LAST: parking_lot::Mutex<Option<(Instant, [u64; 2])>> = parking_lot::Mutex::new(None);
+    static LAST: parking_lot::Mutex<Option<(Instant, [u64; 3])>> = parking_lot::Mutex::new(None);
     let mut last = LAST.lock();
     if let Some((at, memory)) = *last
         && at.elapsed() < Duration::from_secs(1)
@@ -704,10 +764,16 @@ fn gpu_memory() -> [u64; 2] {
         return memory;
     }
     #[cfg(feature = "media")]
-    let memory = bae_media::memory::gpu_memory().map(|memory| [memory.limit(), memory.used]);
+    let memory = bae_media::memory::gpu_memory().map(|memory| {
+        [
+            memory.limit(),
+            memory.used,
+            memory.beside.unwrap_or_default(),
+        ]
+    });
     #[cfg(not(feature = "media"))]
     let memory = None;
-    let memory = memory.unwrap_or([4 << 30, 0]);
+    let memory = memory.unwrap_or([4 << 30, 0, 0]);
     *last = Some((Instant::now(), memory));
     memory
 }
@@ -723,7 +789,7 @@ pub(super) fn mask_page(gpu: &bae_gpu::GpuContext, idle: u64) -> u64 {
     if gpu.adapter_info().device_type != wgpu::DeviceType::DiscreteGpu {
         return PAGE_TEXELS;
     }
-    let [limit, used] = gpu_memory();
+    let [limit, used, _] = gpu_memory();
     page_texels((limit + idle).saturating_sub(used).min(limit / 8))
 }
 
@@ -732,6 +798,17 @@ mod tests {
     use super::*;
 
     const MIB: u64 = 1 << 20;
+
+    /// A Mac's textures for the next frame give way to what else BAE needs.
+    #[test]
+    fn an_export_keeps_less_the_more_it_uses_of_a_shared_memory() {
+        let gib = 1024 * MIB;
+        for (rest, spare) in [(0, 2048), (5 * gib, 2048), (6 * gib, 1024), (9 * gib, 512)] {
+            assert_eq!(spare_beside(2 * gib, 16 * gib, rest), spare * MIB, "{rest}");
+        }
+        assert_eq!(spare_beside(8 * gib, 64 * gib, 20 * gib), 8 * gib);
+        assert_eq!(spare_beside(0, 16 * gib, 0), 0);
+    }
 
     #[test]
     fn a_card_with_its_own_memory_draws_more_in_one_go() {

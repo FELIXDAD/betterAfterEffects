@@ -125,7 +125,7 @@ fn endpoint_header(ui: &mut Ui, cx: &PanelContext<'_>, status: &EndpointStatus) 
                 let mut prefs = (*store.current()).clone();
                 prefs.set(key, on);
                 if let Err(error) = store.set(prefs) {
-                    tracing::warn!(%error, "could not save the MCP switch");
+                    cx.settings_not_saved(&error);
                 }
             }
         }

@@ -4,6 +4,7 @@ use bae_model::EffectDef;
 use bae_render::effect::LayerKind;
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
 
+use super::image_grid;
 use crate::blur::{self, Edge};
 use crate::catalog::DefBuilder;
 use crate::params::Params;
@@ -145,6 +146,20 @@ impl GaussianBlur {
         ([s * dx, s * dy], edge)
     }
 
+    /// How far what is in `ink` is blurred to. At 32 bits nothing stops at black: what the
+    /// kernel takes away beyond 3.1σ, up to 7σ, shows wherever there is a surface for it.
+    fn spread(&self, params: &EffectParams<'_>, ink: IRect) -> IRect {
+        let (sigma, _) = self.setup(params);
+        let near = grown(ink, sigma.map(blur::radius), Edge::Transparent);
+        if !params.float || ink.is_empty() {
+            return near;
+        }
+        let cell = sigma.map(blur::level_factor);
+        let edge = Edge::Transparent;
+        let seen = blur::plan_shape(self.shape(), IRect::EMPTY, sigma, edge, ink).read;
+        near.union(&seen.inflate(cell[0].max(cell[1])))
+    }
+
     /// The legacy effect is a plain Gaussian; the current one has AE 26's
     /// own kernel shape.
     fn shape(&self) -> blur::Shape {
@@ -176,7 +191,7 @@ fn grown(input: IRect, reach: [i32; 2], edge: Edge) -> IRect {
 }
 
 /// Whether checkbox `id` of an instance is on (`default` when it has no value).
-fn checked(instance: &bae_render::RenderEffect, id: u32, default: bool) -> bool {
+pub(crate) fn checked(instance: &bae_render::RenderEffect, id: u32, default: bool) -> bool {
     match instance.param(id) {
         Some(bae_model::Value::Bool(on)) => *on,
         Some(bae_model::Value::Int(v)) => *v != 0,
@@ -211,20 +226,13 @@ impl Effect for GaussianBlur {
         grown(input, sigma.map(blur::radius), edge)
     }
 
-    /// At 32 bits nothing stops at black: what the kernel takes away beyond 3.1σ, up to
-    /// 7σ, shows wherever there is a surface for it.
     fn ink_output(&self, params: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
-        if self.repeats_edges(params.effect) {
-            return None;
-        }
-        let bounds = self.output_bounds(params, ink);
-        if !params.float || ink.is_empty() {
-            return Some(bounds);
-        }
-        let (sigma, edge) = self.setup(params);
-        let cell = sigma.map(blur::level_factor);
-        let seen = blur::plan_shape(self.shape(), IRect::EMPTY, sigma, edge, ink).read;
-        Some(bounds.union(&seen.inflate(cell[0].max(cell[1]))))
+        (!self.repeats_edges(params.effect)).then(|| self.spread(params, ink))
+    }
+
+    /// Repeated, a transparent edge is nothing, and where the input ends it still does.
+    fn ink_in_room(&self, params: &EffectParams<'_>, ink: IRect, all: IRect) -> Option<IRect> {
+        Some(self.spread(params, ink).intersect(&all))
     }
 
     fn input_roi(&self, params: &EffectParams<'_>, output_roi: IRect) -> IRect {
@@ -255,7 +263,7 @@ impl TargetEffect for GaussianBlur {
         output_roi: IRect,
     ) -> Result<GpuImage, RenderError> {
         let (sigma, edge) = self.setup(params);
-        let grid = super::image_grid::grid_scale(params, input);
+        let grid = image_grid::grid_scale(params, input);
         let texel = input.pixel_scale;
         let sigma = sigma.map(|s| s * grid / texel);
         let taps = sigma.map(blur::radius);
@@ -278,7 +286,18 @@ impl TargetEffect for GaussianBlur {
             tx(output_roi.x1).ceil() as i32,
             ty(output_roi.y1).ceil() as i32,
         );
-        let out = roi.intersect(&grown(source.rect, taps, edge));
+        // (Repeating its edges it covers what its input does, also where that is cropped.)
+        let all = params.input_all.filter(|_| edge == Edge::Repeat);
+        let there = match all {
+            Some(all) => source.rect.union(&IRect::new(
+                tx(all.x0).round() as i32,
+                ty(all.y0).round() as i32,
+                tx(all.x1).round() as i32,
+                ty(all.y1).round() as i32,
+            )),
+            None => grown(source.rect, taps, edge),
+        };
+        let out = roi.intersect(&there);
         if out.is_empty() {
             return Ok(input.clone());
         }
@@ -291,7 +310,10 @@ impl TargetEffect for GaussianBlur {
         let py = |v: i32| origin[1] + (f64::from(v - y) * texel).round() as i32;
         image.rect = IRect::new(px(out.x0), py(out.y0), px(out.x1), py(out.y1));
         if edge == Edge::Repeat {
-            image.rect = image.rect.intersect(&input.rect);
+            let all = all.map_or(input.rect, |all| {
+                input.rect.union(&image_grid::pixel_rect(all, grid))
+            });
+            image.rect = image.rect.intersect(&all);
         }
         image.pixel_scale = texel;
         Ok(image)
@@ -358,7 +380,7 @@ impl BoxBlur {
     /// What of `input` it blurs: with Repeat Edge Pixels only what is on the layer, also
     /// after an effect that goes past its edges (AE 26.2.1; Gaussian Blur takes it all).
     fn source(params: &EffectParams<'_>, input: IRect, edge: Edge) -> IRect {
-        let layer = crate::effects::image_grid::layer_rect(params);
+        let layer = image_grid::layer_rect(params);
         if edge == Edge::Transparent || layer.is_empty() || layer.contains(&input) {
             return input;
         }
@@ -384,6 +406,22 @@ impl Effect for BoxBlur {
 
     fn repeats_edges(&self, instance: &bae_render::RenderEffect) -> bool {
         checked(instance, 4, true)
+    }
+
+    /// (On text and shapes it repeats none.)
+    fn ink_output(&self, params: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
+        let (_, _, edge) = self.setup(params);
+        (edge == Edge::Transparent).then(|| self.output_bounds(params, ink))
+    }
+
+    /// Every iteration repeats the edges of the one before: only where nothing gets to
+    /// them, which is as if there were none.
+    fn ink_in_room(&self, params: &EffectParams<'_>, ink: IRect, all: IRect) -> Option<IRect> {
+        let (r, n, edge) = self.setup(params);
+        let [x, y] = blur::box_reach(r, n);
+        let to = IRect::new(ink.x0 - x, ink.y0 - y, ink.x1 + x, ink.y1 + y);
+        let there = Self::source(params, all, edge);
+        (edge == Edge::Repeat && there.contains(&to)).then_some(to)
     }
 
     /// Only its blur looks at the input's pixels ([`blur::Plan::encode`])
@@ -442,6 +480,14 @@ impl TargetEffect for BoxBlur {
             return Ok(input.clone());
         }
         crate::target::in_texel_space(target, params, input, output_roi, |target, input, roi| {
+            // Without some of what it reads its input is cropped to where it has anything,
+            // and nothing gets to the edges ([`Effect::ink_in_room`]).
+            let all = Self::source(params, params.input_all.unwrap_or(input.rect), edge);
+            let reads = self.input_roi(params, roi).intersect(&all);
+            let edge = match input.rect.contains(&reads) {
+                true => edge,
+                false => Edge::Transparent,
+            };
             let source = Self::source(params, input.rect, edge);
             let on_layer;
             let input = if source == input.rect || source.is_empty() {

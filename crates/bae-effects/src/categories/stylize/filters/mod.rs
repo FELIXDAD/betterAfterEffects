@@ -9,27 +9,27 @@ use std::sync::Arc;
 static CC_KALEIDA: Shader = Shader {
     label: "bae.effects/cc_kaleida",
     source: &[
-        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("../../../shaders/layer_sampling.wgsl"),
-        bae_gpu::wgsl!("cc_kaleida.wgsl"),
+        crate::wgsl!("../../../effects/sampled.wgsl"),
+        crate::wgsl!("../../../shaders/layer_sampling.wgsl"),
+        crate::wgsl!("cc_kaleida.wgsl"),
     ],
 };
 static CC_REPETILE: Shader = Shader {
     label: "bae.effects/cc_repetile",
     source: &[
-        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("../../../shaders/layer_sampling.wgsl"),
-        bae_gpu::wgsl!("cc_repetile.wgsl"),
+        crate::wgsl!("../../../effects/sampled.wgsl"),
+        crate::wgsl!("../../../shaders/layer_sampling.wgsl"),
+        crate::wgsl!("cc_repetile.wgsl"),
     ],
 };
 static CC_GLASS: Shader = Shader {
     label: "bae.effects/cc_glass",
     source: &[
-        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("../../../shaders/layer_sampling.wgsl"),
-        bae_gpu::wgsl!("../../../effects/surface_lights.wgsl"),
-        bae_gpu::wgsl!("../../../effects/smeared.wgsl"),
-        bae_gpu::wgsl!("cc_glass.wgsl"),
+        crate::wgsl!("../../../effects/sampled.wgsl"),
+        crate::wgsl!("../../../shaders/layer_sampling.wgsl"),
+        crate::wgsl!("../../../effects/surface_lights.wgsl"),
+        crate::wgsl!("../../../effects/smeared.wgsl"),
+        crate::wgsl!("cc_glass.wgsl"),
     ],
 };
 

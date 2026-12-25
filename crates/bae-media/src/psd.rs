@@ -123,6 +123,10 @@ impl MediaSource for Source {
     fn info(&self) -> &MediaInfo {
         &self.info
     }
+    fn decode_picture(&mut self) -> Option<Result<CpuFrame, MediaError>> {
+        Some(self.decode_cpu(&FrameRequest::new(0)))
+    }
+
     fn decode_cpu(&mut self, _: &FrameRequest) -> Result<CpuFrame, MediaError> {
         let pixels =
             decode(&self.doc, self.layer).map_err(|e| MediaError::decode(&self.info.path, e))?;

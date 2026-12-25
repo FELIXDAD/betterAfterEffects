@@ -16,9 +16,10 @@ category = "Stylize"
 implementation = "wgsl"
 ae_match_names = ["ADBE Scatter"]
 shader = "shaders/scatter.wgsl"
+identity_when = "params.scatter_amount == 0"
 
 [effect.roi]
-read = "params.scatter_amount"
+read = "1.6 * sqrt(params.scatter_amount) * sqrt(sqrt(params.scatter_amount)) + 3 / frame.downsample_x"
 
 [[effect.pass]]
 entry = "scatter"
@@ -44,10 +45,10 @@ choices = ["Both", "Horizontal", "Vertical"]
 [[effect.param]]
 id = 3
 key = "scatter_randomness"
-type = "float"
+type = "checkbox"
 name = "Scatter Randomness"
-default = 0
-range = [0, 1]
+default = false
+label = "Randomize Every Frame"
 
 [[effect]]
 id = "brush-strokes"

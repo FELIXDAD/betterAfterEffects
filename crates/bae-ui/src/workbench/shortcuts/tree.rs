@@ -10,6 +10,7 @@
 //! A row is one command in one scope: the same command id with other parameters
 //! or in another panel is another row with its own shortcuts.
 
+use bae_model::ColdSort as _;
 use std::collections::{HashMap, HashSet};
 
 use crate::i18n::tr;
@@ -289,7 +290,7 @@ impl Workbench {
                 }),
             }
         }
-        scopes.sort_by_cached_key(|s| tr(&s.title).to_lowercase());
+        scopes.cold_sort_by_cached_key(|s| tr(&s.title).to_lowercase());
         scopes
     }
 }

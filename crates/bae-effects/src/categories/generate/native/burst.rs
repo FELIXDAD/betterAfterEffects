@@ -7,7 +7,7 @@ pub(super) struct LightBurst {
 }
 pub(super) const PASS: Pass = Pass {
     label: "bae.effects.light-burst",
-    shader: bae_gpu::wgsl!("burst.wgsl"),
+    shader: crate::wgsl!("burst.wgsl"),
     bytes: 160,
     filtered: true,
 };

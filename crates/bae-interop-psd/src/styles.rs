@@ -1,15 +1,40 @@
 //! Translate ActionDescriptor keys to the shared native layer-style controls.
 use crate::format::{
     Descriptor, LayerRecord, PsdFile, ResourceData, Result, VersionedDescriptor,
-    descriptor::Value as D, resources::ids,
+    descriptor::Value as D,
+    patterns::{PsdPattern, parse_pattern_block},
+    resources::ids,
 };
+use bae_model::ColdSort as _;
 use bae_model::{
     Value,
-    layer_styles::{Control, Field, GROUPS},
+    gradient::GradientColors,
+    layer_styles::{Control, Field, GROUPS, PATTERN_TILE, Pattern, STROKE_GRADIENT},
 };
 use std::collections::BTreeMap;
 
-pub(crate) fn read(layer: &LayerRecord, file: &PsdFile) -> Result<BTreeMap<u32, Value>> {
+/// The patterns `file` has besides its layers, read once.
+#[derive(Default)]
+pub(crate) struct Patterns(std::cell::OnceCell<Vec<PsdPattern>>);
+
+impl Patterns {
+    fn of(&self, file: &PsdFile) -> &[PsdPattern] {
+        self.0.get_or_init(|| {
+            let blocks = file.global_blocks.iter();
+            blocks
+                .filter(|b| [*b"Patt", *b"Pat2", *b"Pat3"].contains(&b.key))
+                .filter_map(|b| parse_pattern_block(&b.data).ok())
+                .flatten()
+                .collect()
+        })
+    }
+}
+
+pub(crate) fn read(
+    layer: &LayerRecord,
+    file: &PsdFile,
+    patterns: &Patterns,
+) -> Result<BTreeMap<u32, Value>> {
     let mut attrs = BTreeMap::new();
     let block = layer.block(b"lmfx").or_else(|| layer.block(b"lfx2"));
     let (all_ranges, _) = layer.blending_ranges.data.as_chunks::<8>();
@@ -78,6 +103,7 @@ pub(crate) fn read(layer: &LayerRecord, file: &PsdFile) -> Result<BTreeMap<u32, 
             "solidFill" => ("SoFi", "solidFillMulti"),
             "gradientFill" => ("GrFl", "gradientFillMulti"),
             "frameFX" => ("FrFX", "frameFXMulti"),
+            "patternFill" => ("patternFill", "patternFillMulti"),
             _ => continue,
         };
         let effect = match root.get(multi) {
@@ -97,6 +123,16 @@ pub(crate) fn read(layer: &LayerRecord, file: &PsdFile) -> Result<BTreeMap<u32, 
                 field.id,
                 field_value(field, effect).unwrap_or_else(|| field.initial()),
             );
+        }
+        if group.token == "frameFX"
+            && let Some(gradient) = stroke_gradient(effect)
+        {
+            attrs.insert(STROKE_GRADIENT, Value::FloatList(gradient));
+        }
+        if group.from_photoshop()
+            && let Some(tile) = pattern(effect, patterns.of(file))
+        {
+            attrs.insert(PATTERN_TILE, tile);
         }
     }
     Ok(attrs)
@@ -217,6 +253,7 @@ fn field_value(f: &Field, d: &Descriptor) -> Option<Value> {
         "align" => "Algn",
         "scale" => "Scl ",
         "offset" => "Ofst",
+        "phase" => "phase",
         "size" => "Sz  ",
         "style" => "Styl",
         "gradient" => "Grad",
@@ -233,8 +270,7 @@ fn field_value(f: &Field, d: &Descriptor) -> Option<Value> {
         Control::Number(..) | Control::Angle(_) => Value::Float(num(v)?),
         Control::Switch(_) => {
             let D::Boolean(b) = v else { return None };
-            // AE runs a gradient the other way than Photoshop.
-            Value::Bool(*b != (name == "reverse"))
+            Value::Bool(*b)
         }
         Control::Color(_) => Value::Color(rgb(obj(v)?)?),
         Control::Menu(_, items) => {
@@ -256,60 +292,118 @@ fn field_value(f: &Field, d: &Descriptor) -> Option<Value> {
         Control::Gradient => Value::FloatList(gradient(obj(v)?)?),
     })
 }
+/// [`PATTERN_TILE`] of the pattern `d` names, which the file has besides its
+/// layers.
+fn pattern(d: &Descriptor, patterns: &[PsdPattern]) -> Option<Value> {
+    let Some(D::Text(id)) = obj(d.get("Ptrn")?)?.get("Idnt") else {
+        return None;
+    };
+    let id = String::from_utf16_lossy(&id.0);
+    let id = id.trim_end_matches('\0');
+    let mut patterns = patterns.iter();
+    let tile = patterns.find(|p| p.id.trim_end_matches('\0') == id)?;
+    let size = [tile.width, tile.height];
+    let all = size[0] as usize * size[1] as usize;
+    if all == 0 || all > Pattern::MOST_PIXELS {
+        return None;
+    }
+    // A sample as 8 bits.
+    let bytes = usize::from(tile.depth / 8).max(1);
+    let at = |plane: &[u8], i: usize| -> u8 {
+        let Some(v) = plane.get(i * bytes..(i + 1) * bytes) else {
+            return 0;
+        };
+        match *v {
+            [v] => v,
+            [a, b] => ((u32::from(a) * 256 + u32::from(b)) * 255 / 65535) as u8,
+            [a, b, c, d] => (f32::from_be_bytes([a, b, c, d]).clamp(0., 1.) * 255. + 0.5) as u8,
+            _ => 0,
+        }
+    };
+    // Gray, a palette's or red, green and blue; no others are seen in files.
+    let gray = tile.channels.first()?;
+    let color = |i: usize| -> [u8; 3] {
+        if let Some(palette) = &tile.palette {
+            let v = 3 * usize::from(at(gray, i));
+            return [0, 1, 2].map(|k| palette.get(v + k).copied().unwrap_or(0));
+        }
+        match &tile.channels[..] {
+            [r, g, b, ..] => [r, g, b].map(|p| at(p, i)),
+            _ => [at(gray, i); 3],
+        }
+    };
+    let mut pixels = Vec::with_capacity(4 * all);
+    for i in 0..all {
+        pixels.extend(color(i));
+        pixels.push(tile.alpha.as_ref().map_or(255, |a| at(a, i)));
+    }
+    let angle = number(d, "Angl").unwrap_or(0.) as f32;
+    let tile = Pattern {
+        size,
+        angle,
+        pixels: &pixels,
+    };
+    Some(tile.to_value())
+}
+/// [`STROKE_GRADIENT`] of a stroke that is filled with one.
+fn stroke_gradient(d: &Descriptor) -> Option<Vec<f64>> {
+    match d.get("PntT")? {
+        D::Enumerated { value, .. } if value.as_bytes() == b"GrFl" => {}
+        _ => return None,
+    }
+    // As Gradient Overlay's own, by the same keys.
+    let group = bae_model::layer_styles::group("gradientFill")?;
+    let value = |name: &str| {
+        let is = |f: &&Field| f.match_name.split_once('/').is_some_and(|(_, n)| n == name);
+        let field = group.fields.iter().find(is)?;
+        Some(field_value(field, d).unwrap_or_else(|| field.initial()))
+    };
+    let number = |name: &str| {
+        let v = value(name)?;
+        v.as_f64().or_else(|| v.as_bool().map(f64::from))
+    };
+    let Value::Vec2([x, y]) = value("offset")? else {
+        return None;
+    };
+    let mut out = Vec::new();
+    for name in ["angle", "type", "reverse", "align", "scale"] {
+        out.push(number(name)?);
+    }
+    out.extend([x, y, number("gradientSmoothness")?]);
+    out.extend(gradient(obj(d.get("Grad")?)?)?);
+    Some(out)
+}
 fn gradient(d: &Descriptor) -> Option<Vec<f64>> {
     let stops = |key| match d.get(key) {
         Some(D::List(v)) => Some(v.iter().filter_map(obj)),
         _ => None,
     };
+    // Each stop with the midpoint of the gap before it.
+    let place = |s: &Descriptor| {
+        let mid = number(s, "Mdpn").map_or(0.5, |m| m / 100.);
+        Some((number(s, "Lctn")? / 4096., mid))
+    };
     let mut colors = stops("Clrs")?
-        .filter_map(|s| Some((number(s, "Lctn")? / 4096., rgb(obj(s.get("Clr ")?)?)?)))
+        .filter_map(|s| {
+            let [r, g, b, _] = rgb(obj(s.get("Clr ")?)?)?;
+            Some((place(s)?, [r, g, b]))
+        })
         .collect::<Vec<_>>();
-    let mut alpha = stops("Trns")
+    let mut alphas = stops("Trns")
         .into_iter()
         .flatten()
-        .filter_map(|s| Some((number(s, "Lctn")? / 4096., number(s, "Opct")? / 100.)))
+        .filter_map(|s| Some((place(s)?, number(s, "Opct")? / 100.)))
         .collect::<Vec<_>>();
-    colors.sort_by(|a, b| a.0.total_cmp(&b.0));
-    alpha.sort_by(|a, b| a.0.total_cmp(&b.0));
     if colors.is_empty() {
         return None;
     }
-    let mut positions: Vec<_> = colors
-        .iter()
-        .map(|s| s.0)
-        .chain(alpha.iter().map(|s| s.0))
-        .collect();
-    positions.sort_by(f64::total_cmp);
-    positions.dedup();
-    fn interpolate(stops: &[(f64, f64)], x: f64) -> f64 {
-        if stops.is_empty() {
-            return 1.;
-        }
-        let i = stops.partition_point(|s| s.0 < x);
-        if i == 0 {
-            return stops[0].1;
-        }
-        if i == stops.len() {
-            return stops[i - 1].1;
-        }
-        let (a, l) = stops[i - 1];
-        let (b, r) = stops[i];
-        l + (r - l) * (x - a) / (b - a)
-    }
-    let rgb: [Vec<_>; 3] =
-        std::array::from_fn(|i| colors.iter().map(|(x, c)| (*x, c[i])).collect());
-    Some(
-        positions
-            .into_iter()
-            .flat_map(|x| {
-                [
-                    x,
-                    interpolate(&rgb[0], x),
-                    interpolate(&rgb[1], x),
-                    interpolate(&rgb[2], x),
-                    interpolate(&alpha, x),
-                ]
-            })
-            .collect(),
-    )
+    colors.cold_sort_by(|a, b| a.0.0.total_cmp(&b.0.0));
+    alphas.cold_sort_by(|a, b| a.0.0.total_cmp(&b.0.0));
+    let colors = GradientColors {
+        color_mids: colors.iter().skip(1).map(|s| s.0.1).collect(),
+        alpha_mids: alphas.iter().skip(1).map(|s| s.0.1).collect(),
+        colors: colors.into_iter().map(|(at, c)| (at.0, c)).collect(),
+        alphas: alphas.into_iter().map(|(at, a)| (at.0, a)).collect(),
+    };
+    Some(colors.to_style())
 }

@@ -794,8 +794,7 @@ impl Device {
         &self,
         poll_type: wgt::PollType<crate::SubmissionIndex>,
     ) -> (UserClosures, Result<wgt::PollStatus, WaitIdleError>) {
-        let snatch_guard = self.snatchable_lock.read();
-        let maintain_result = self.maintain(poll_type, snatch_guard);
+        let maintain_result = self.maintain(poll_type, None);
 
         self.lose_if_oom();
 
@@ -823,10 +822,14 @@ impl Device {
     ///
     /// - `results` is a boolean indicating the result of the wait operation, including
     ///   if there was a timeout or a validation error.
+    ///
+    /// BAE: without `snatch_guard` it is taken here, after the wait. Held while
+    /// waiting for the GPU, it kept out who presents or destroys a texture, and
+    /// they everyone else.
     pub(crate) fn maintain<'this>(
         &'this self,
         poll_type: wgt::PollType<crate::SubmissionIndex>,
-        snatch_guard: SnatchGuard,
+        snatch_guard: Option<SnatchGuard<'this>>,
     ) -> (UserClosures, Result<wgt::PollStatus, WaitIdleError>) {
         profiling::scope!("Device::maintain");
 
@@ -886,6 +889,8 @@ impl Device {
                 return (user_closures, Err(hal_error));
             }
         }
+
+        let snatch_guard = snatch_guard.unwrap_or_else(|| self.snatchable_lock.read());
 
         // Get the currently finished submission index. This may be higher than the requested
         // wait, or it may be less than the requested wait if the wait failed.
@@ -5338,32 +5343,31 @@ impl Device {
                     break 'error error;
                 }
 
-                // Wait for all work to finish before configuring the surface.
-                let snatch_guard = self.snatchable_lock.read();
+                // BAE: a CAMetalLayer needs no wait: its size, format and the rest hold for the
+                // next picture, and Metal keeps the ones being drawn or shown. Other surfaces wait
+                // for what was submitted so far, which is all that can use their pictures. Upstream
+                // waits for the whole device and refuses when other threads submitted meanwhile:
+                // while they always do (playback), the window got no picture at all.
+                if self.backend() != wgt::Backend::Metal {
+                    let maintain_result;
+                    (user_callbacks, maintain_result) =
+                        self.maintain(wgt::PollType::wait_indefinitely(), None);
 
-                let maintain_result;
-                (user_callbacks, maintain_result) =
-                    self.maintain(wgt::PollType::wait_indefinitely(), snatch_guard);
-
-                match maintain_result {
-                    // We're happy
-                    Ok(wgt::PollStatus::QueueEmpty) => {}
-                    Ok(wgt::PollStatus::WaitSucceeded) => {
-                        // After the wait, the queue should be empty. It can only be non-empty
-                        // if another thread is submitting at the same time.
-                        break 'error E::GpuWaitTimeout;
-                    }
-                    Ok(wgt::PollStatus::Poll) => {
-                        unreachable!("Cannot get a Poll result from a Wait action.")
-                    }
-                    Err(WaitIdleError::Timeout) if cfg!(target_arch = "wasm32") => {
-                        // On wasm, you cannot actually successfully wait for the surface.
-                        // However WebGL does not actually require you do this, so ignoring
-                        // the failure is totally fine. See
-                        // https://github.com/gfx-rs/wgpu/issues/7363
-                    }
-                    Err(e) => {
-                        break 'error e.into();
+                    match maintain_result {
+                        // We're happy
+                        Ok(wgt::PollStatus::QueueEmpty | wgt::PollStatus::WaitSucceeded) => {}
+                        Ok(wgt::PollStatus::Poll) => {
+                            unreachable!("Cannot get a Poll result from a Wait action.")
+                        }
+                        Err(WaitIdleError::Timeout) if cfg!(target_arch = "wasm32") => {
+                            // On wasm, you cannot actually successfully wait for the surface.
+                            // However WebGL does not actually require you do this, so ignoring
+                            // the failure is totally fine. See
+                            // https://github.com/gfx-rs/wgpu/issues/7363
+                        }
+                        Err(e) => {
+                            break 'error e.into();
+                        }
                     }
                 }
 

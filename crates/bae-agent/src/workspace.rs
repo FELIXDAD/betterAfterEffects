@@ -102,12 +102,19 @@ pub struct UserSide<'a> {
     /// Queues branch work (`branch.*`): the app runs it once the call's
     /// workspace is released, since a switch replaces the stage being edited.
     pub branches: Option<&'a dyn Fn(BranchJob)>,
+    /// The saves the call's scripts asked for (`project.save()`): the app does
+    /// them once the call's workspace is released, and the reply waits.
+    pub saves: Option<Box<dyn Fn() -> Option<SaveResults>>>,
     /// They may only read the project (a shared project they have
     /// read-only access to): nothing done in their app could reach the
     /// others, so agents there cannot change it either (edits, undo, redo,
     /// named versions; the app refuses branch work itself).
     pub read_only: bool,
 }
+
+/// How each save went ([`UserSide::saves`]): what the file lacks (empty:
+/// nothing), or why it was not saved. Closed after the last one.
+pub type SaveResults = std::sync::mpsc::Receiver<Result<String, String>>;
 
 /// The project's branches as the desktop app keeps them, for agents
 /// (`branch.*` tools). Errors are the text the agent gets.

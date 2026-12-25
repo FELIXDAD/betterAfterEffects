@@ -8,6 +8,7 @@
 //! AE (`shot_[0001-0024].png`); a dropped folder keeps its structure. Files no
 //! format can read are reported in an alert, like AE's import error.
 
+use bae_model::ColdSort as _;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -19,6 +20,7 @@ mod verify;
 pub use decoder::DecoderDialog;
 pub(crate) use verify::FrameChecks;
 
+use crate::actions::ids;
 use bae_media::sequence::{ScannedItem, scan_directory};
 use bae_media::{MediaFormats, OpenOptions, SequenceInfo, SequenceMode};
 use bae_model::PrimPath;
@@ -28,6 +30,7 @@ use bae_ui::{PanelContext, tr};
 use serde_json::json;
 
 use crate::session::SharedSession;
+use crate::why;
 
 pub(crate) fn formats() -> &'static MediaFormats {
     static FORMATS: OnceLock<MediaFormats> = OnceLock::new();
@@ -90,6 +93,8 @@ pub struct ImportDefaults {
     pub unlabeled_alpha: UnlabeledAlpha,
     /// The first and the last frame of an image sequence to take; `None`: all.
     pub sequence_range: Option<(i64, i64)>,
+    /// Where else a 3D model's pictures are looked for.
+    pub model_pictures: Option<PathBuf>,
 }
 
 /// Preferences ▸ Import ▸ Interpret Unlabeled Alpha As: what File ▸ Import
@@ -133,6 +138,7 @@ impl Default for ImportDefaults {
             verify_frames: false,
             unlabeled_alpha: UnlabeledAlpha::AskUser,
             sequence_range: None,
+            model_pictures: None,
         }
     }
 }
@@ -154,6 +160,7 @@ impl ImportDefaults {
                 prefs.int("labels.label_default_3d_model"),
             ]),
             sequence_range: None,
+            model_pictures: None,
         }
     }
 }
@@ -167,28 +174,49 @@ fn probe_file(
     seen: &mut HashSet<PathBuf>,
     out: &mut Probed,
 ) {
-    // 3D models (glTF / GLB / OBJ): read in the background from now on.
+    // 3D models (glTF / GLB / OBJ / FBX): read in the background from now on.
     if bae_render::model::is_model_file(path) {
         if !seen.insert(path.to_path_buf()) {
             return;
         }
-        let anchor = match bae_render::model::probe_anchor(path) {
-            Ok(anchor) => anchor,
-            Err(codec) => {
-                out.failed.push(format!("{} — {codec}", file_name(path)));
+        let found = match bae_render::model::probe(path, defaults.model_pictures.as_deref()) {
+            Ok(found) => found,
+            Err(why) => {
+                out.failed.push(format!("{} — {why}", file_name(path)));
                 return;
             }
         };
-        let _ = bae_render::model::get(path, false);
+        let file = bae_render::model::ModelFile {
+            pictures: defaults.model_pictures.clone(),
+            top: bae_render::model::TopNode::InLayer,
+            ..path.into()
+        };
+        let _ = bae_render::model::get_file(&file, false);
         let mut attrs = std::collections::BTreeMap::new();
         attrs.insert("kind".to_owned(), bae_model::Value::Enum("model".into()));
         attrs.insert("width".to_owned(), bae_model::Value::Int(1000));
         attrs.insert("height".to_owned(), bae_model::Value::Int(1000));
-        // AE gives a new layer of the model its box centre as Anchor Point
-        // (read from the file's bounds, not its meshes).
-        if let Some(a) = anchor {
-            attrs.insert("model:anchor".to_owned(), bae_model::Value::Vec3(a));
+        // Where AE puts a new layer of the model: the middle of its box, or
+        // its only top node (read from the file's bounds, not its meshes).
+        let mut put = |name: &str, value| attrs.insert(format!("model:{name}"), value);
+        put("top_in_layer", bae_model::Value::Bool(true));
+        if let Some(a) = found.anchor {
+            put("anchor", bae_model::Value::Vec3(a));
         }
+        if let Some(p) = found.placement {
+            put("position", bae_model::Value::Vec3(p.position));
+            put("scale", bae_model::Value::Vec3(p.scale));
+            put("orientation", bae_model::Value::Vec3(p.orientation));
+        }
+        // Replaced or reloaded: what the file has now.
+        if let Ok(clips) = serde_json::to_string(&found.clips) {
+            let clips = bae_model::Value::String(clips);
+            attrs.insert(bae_model::asset::MODEL_CLIPS.to_owned(), clips);
+        }
+        out.notices.extend(crate::model_layers::notice(
+            &file_name(path),
+            &found.left_out,
+        ));
         if let Some(d) = defaults.still_duration {
             attrs.insert("duration".into(), bae_model::Value::Time(d));
         }
@@ -461,7 +489,7 @@ fn probe_dir(
         .map(|e| e.path())
         .filter(|p| !file_name(p).starts_with('.'))
         .collect();
-    subdirs.sort();
+    subdirs.cold_sort();
     for sub in subdirs {
         probe_dir(
             &sub,
@@ -973,7 +1001,11 @@ fn apply_reloads(cx: &mut PanelContext<'_>, items: Vec<bae_motion::ReloadItem>, 
 pub(crate) fn reload_footage(cx: &mut PanelContext<'_>, session: &SharedSession) {
     let defaults = ImportDefaults::of(&crate::prefs::current(cx.resources));
     let mut reloads = Vec::new();
-    for item in selected_footage(cx, session) {
+    let footage = selected_footage(cx, session);
+    if footage.is_empty() {
+        why::say(cx, ids::RELOAD_FOOTAGE, why::NO_FOOTAGE);
+    }
+    for item in footage {
         let Some(path) = footage_file(cx.stage, &item) else {
             continue;
         };
@@ -986,6 +1018,7 @@ pub(crate) fn reload_footage(cx: &mut PanelContext<'_>, session: &SharedSession)
         let sequence = sequence_mode(&view);
         let defaults = ImportDefaults {
             sequence_range: bae_model::asset::sequence_part(&view),
+            model_pictures: crate::model_layers::pictures(&view),
             ..defaults.clone()
         };
         let mut probed = probe_selected(&[path], &defaults, sequence);
@@ -997,18 +1030,63 @@ pub(crate) fn reload_footage(cx: &mut PanelContext<'_>, session: &SharedSession)
     apply_reloads(cx, reloads, false);
 }
 
+/// Project panel ▸ a 3D model ▸ Find Missing Pictures…: the folder chosen is
+/// looked through for the model's pictures by their names, and the model is
+/// read again.
+pub(crate) fn find_model_pictures(cx: &mut PanelContext<'_>, session: &SharedSession) {
+    let models = selected_footage(cx, session).into_iter().find(|i| {
+        let view = cx.stage.prim(i);
+        view.is_some_and(|v| crate::model_layers::is_model(&v))
+    });
+    let file = models.and_then(|i| Some((footage_file(cx.stage, &i)?, i)));
+    let Some((path, item)) = file else {
+        why::say(cx, ids::FIND_MODEL_PICTURES, why::NO_FOOTAGE);
+        return;
+    };
+    let picker = cx.resources.get::<bae_ui::files::SharedFilePicker>();
+    let Some(picker) = picker.cloned() else {
+        return;
+    };
+    let title = tr(crate::model_layers::FIND_PICTURES);
+    let Some(folder) = picker.0.pick_folder(title) else {
+        return;
+    };
+    let defaults = ImportDefaults {
+        model_pictures: Some(folder.clone()),
+        ..ImportDefaults::of(&crate::prefs::current(cx.resources))
+    };
+    let mut probed = probe_selected(&[path], &defaults, SequenceMode::Single);
+    if let Some(mut file) = probed.files.pop() {
+        let folder = bae_model::Value::String(folder.to_string_lossy().into_owned());
+        file.attrs.insert("model:pictures".to_owned(), folder);
+        apply_reloads(cx, vec![bae_motion::ReloadItem { item, file }], false);
+    }
+    verify::report(cx, title, probed);
+}
+
 /// File / Layer ▸ Reveal in Explorer (Finder on macOS): the file of the
 /// selected footage item, else of the selected layer's source.
 pub(crate) fn reveal_footage(cx: &PanelContext<'_>, session: &SharedSession) {
-    if let Some(path) = replace_target(cx, session).and_then(|i| footage_file(cx.stage, &i)) {
+    if let Some(path) = its_file(cx, session, ids::REVEAL_IN_EXPLORER) {
         bae_platform::reveal(&path);
     }
+}
+
+/// The file of the footage `command` is for; without one, why there is none is said.
+fn its_file(cx: &PanelContext<'_>, session: &SharedSession, command: &str) -> Option<PathBuf> {
+    let item = replace_target(cx, session);
+    let path = item.as_ref().and_then(|i| footage_file(cx.stage, i));
+    if path.is_none() {
+        let why = item.map_or(why::NO_FOOTAGE, |_| why::NO_ITEM_FILE);
+        why::say(cx, command, why);
+    }
+    path
 }
 
 /// Edit > Edit Original (Cmd/Ctrl+E): the footage file in the application the
 /// system opens it with.
 pub(crate) fn edit_original(cx: &PanelContext<'_>, session: &SharedSession) {
-    if let Some(path) = replace_target(cx, session).and_then(|i| footage_file(cx.stage, &i)) {
+    if let Some(path) = its_file(cx, session, ids::EDIT_ORIGINAL) {
         bae_platform::open(&path);
     }
 }
@@ -1036,6 +1114,7 @@ pub(crate) fn proxy_targets(cx: &PanelContext<'_>, session: &SharedSession) -> V
 pub(crate) fn set_proxy_file(cx: &mut PanelContext<'_>, session: &SharedSession) {
     let items = proxy_targets(cx, session);
     if items.is_empty() {
+        why::say(cx, ids::SET_PROXY_FILE, why::NO_FOOTAGE);
         return;
     }
     let request = OpenRequest {
@@ -1051,10 +1130,11 @@ pub(crate) fn set_proxy_file(cx: &mut PanelContext<'_>, session: &SharedSession)
         return;
     };
     let defaults = ImportDefaults::of(&crate::prefs::current(cx.resources));
-    let probed = probe(&[path], &defaults);
-    if let Some(file) = probed.files.into_iter().next() {
+    let mut probed = probe(&[path], &defaults);
+    if let Some(file) = probed.files.pop() {
         cx.invoke_with("item.set_proxy", json!({"items": items, "file": file}));
     }
+    verify::report(cx, tr("Set Proxy File"), probed);
 }
 
 /// `file` (probed as for import) becomes `item`'s proxy and is used (the
@@ -1116,6 +1196,7 @@ pub(crate) fn import_rendered(
 /// File > Replace Footage > File… (Cmd/Ctrl+H): the item takes another file.
 pub(crate) fn replace_footage(cx: &mut PanelContext<'_>, session: &SharedSession) {
     let Some(item) = replace_target(cx, session) else {
+        why::say(cx, ids::REPLACE_FOOTAGE, why::NO_FOOTAGE);
         return;
     };
     choose_replacement(cx, item);

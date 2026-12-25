@@ -13,6 +13,7 @@
 //!   decimal frames ([`crate::time`]).
 //! - What AE has no place for is left out and listed in the report.
 
+use bae_model::ColdSort as _;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
@@ -85,6 +86,11 @@ pub fn export_mapped(
             {
                 ex.source_styles.insert(path.clone(), styles.clone());
             }
+            let clips = static_value(t, bae_model::asset::MODEL_CLIPS);
+            if let Some(clips) = clips.and_then(Value::as_str) {
+                let clips = bae_model::asset::parse_model_clips(clips);
+                ex.model_clips.insert(path.clone(), clips);
+            }
             index(&t.children, &path, ex);
         }
     }
@@ -109,7 +115,7 @@ pub fn export_mapped(
         }
     }
     ex.assign(&trees, "", None);
-    ex.links.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
+    ex.links.cold_sort_by_key(|a| std::cmp::Reverse(a.0.len()));
 
     let mut doc = Interchange::new(Generator {
         name: "bae".into(),
@@ -215,6 +221,8 @@ struct Exporter {
     /// show unless they have their own (a PSD layer's,
     /// `bae_model::layer_styles::source_styles`).
     source_styles: HashMap<String, PrimTree>,
+    /// 3D models (BAE path) → the animations in their files.
+    model_clips: HashMap<String, Vec<(String, f64)>>,
 }
 
 /// What a prim's times are relative to.
@@ -225,6 +233,9 @@ struct Ctx {
     /// The layer the prim belongs to: start time and stretch (key times are
     /// layer time in BAE).
     layer: Option<(Time, f64)>,
+    /// The number of the animation the layer plays, of a 3D model (1 is the
+    /// first).
+    model_animation: Option<i64>,
 }
 
 impl Ctx {
@@ -273,7 +284,7 @@ fn static_value<'a>(tree: &'a PrimTree, attr: &str) -> Option<&'a Value> {
 /// The settings both BAE and the file call the same (interchange §6).
 /// A layer's unset attributes that AE has a property or setting for, at
 /// their schema default (for the layer's kind).
-fn unset_layer_defaults(tree: &PrimTree, layout: Layout) -> Vec<(String, AttrSpec)> {
+fn unset_layer_defaults(tree: &PrimTree, layout: Layout) -> Vec<(bae_model::AttrName, AttrSpec)> {
     let kind = static_value(tree, "kind")
         .and_then(Value::as_str)
         .unwrap_or("solid");
@@ -289,24 +300,37 @@ fn unset_layer_defaults(tree: &PrimTree, layout: Layout) -> Vec<(String, AttrSpe
                 // default is the comp's center.
                 || d.name == "transform:point_of_interest"
         })
-        .filter_map(|d| {
-            Some((
-                d.name.to_owned(),
-                AttrSpec::with_value(d.default.to_value()?),
-            ))
-        })
+        .filter_map(|d| Some((d.name.into(), AttrSpec::with_value(d.default.to_value()?))))
         .collect()
 }
 
 /// What BAE keeps for its own viewers and panels that has no place in an
 /// AE file: the comp's and a layer's marker lock, the comp's poster frame, a
-/// layer's Hide Locked Masks. Left out without a report, which would stop
+/// layer's Hide Locked Masks, notes on a PSD's layer. Left out without a report, which would stop
 /// "Save as AE project".
 fn kept_out_of_ae(prim_type: &str, attr: &str) -> bool {
     matches!(
         (prim_type, attr),
         ("Comp", "markers_locked" | "poster_time")
-            | ("Layer", "markers_locked" | "hide_locked_masks")
+            // (A layer showing its footage's styles gets a copy, `prim_in`.)
+            | ("Layer", "markers_locked" | "hide_locked_masks" | bae_model::layer_styles::USE_SOURCE)
+            // What BAE read of a PSD's layer, which AE reads from the file:
+            // whether to show its styles, and a type layer's text.
+            | ("Asset", "psd:ignore_styles" | "psd:text" | "psd:text_origin")
+            // Where the middle of a 3D model is: a layer of it has it as its
+            // Anchor Point. Where its only top node is: the layers have it. Its
+            // animations, which AE finds in the file, and where BAE looks for
+            // its pictures.
+            | (
+                "Asset",
+                "model:anchor"
+                    | "model:position"
+                    | "model:scale"
+                    | "model:orientation"
+                    | "model:top_in_layer"
+                    | "model:clips"
+                    | "model:pictures"
+            )
             // The plug-in providing an effect: AE finds it by the effect's
             // matchName. And which controls it shows, which AE asks it.
             | (
@@ -734,11 +758,18 @@ impl Exporter {
                 .and_then(Value::as_f64)
                 .unwrap_or(100.0);
             ctx.layer = Some((start, stretch));
+            let source = static_value(tree, "source").and_then(Value::as_prim_ref);
+            let clips = source.and_then(|s| self.model_clips.get(s.as_str()));
+            let chosen = static_value(tree, "model:clip").and_then(Value::as_str);
+            ctx.model_animation = clips
+                .zip(chosen)
+                .and_then(|(clips, chosen)| bae_model::asset::model_clip(clips, chosen))
+                .map(|i| i as i64 + 1);
             self.stats[1] += 1;
         } else if prim_type == "Comp" {
             self.stats[0] += 1;
         }
-        let mut attrs = BTreeMap::new();
+        let mut attrs = bae_model::AttrMap::new();
         let aims = prim_type == "Layer"
             && matches!(
                 static_value(tree, "kind").and_then(Value::as_str),
@@ -813,7 +844,7 @@ impl Exporter {
                 _ => name,
             };
             if let Some((name, spec)) = self.attr(prim_type, name, spec, path, layout, &ctx) {
-                attrs.insert(name, spec);
+                attrs.insert(name.into(), spec);
             }
         }
         // How it is drawn, whether it says so or not.
@@ -837,7 +868,7 @@ impl Exporter {
             && let Some(offset) = clone_offset(tree)
         {
             let key = names::encode_names(&["ADBE Paint Properties", "ADBE Paint Clone Position"]);
-            attrs.insert(key, AttrSpec::with_value(Value::Vec2(offset)));
+            attrs.insert(key.into(), AttrSpec::with_value(Value::Vec2(offset)));
         }
         if !attrs.contains_key("match_name")
             && let Some(mn) = match_name_of(prim_type, tree)
@@ -1010,6 +1041,23 @@ impl Exporter {
         }
         if kept_out_of_ae(prim_type, name) {
             return None;
+        }
+        // The animation a 3D model plays: AE has its number.
+        if prim_type == "Layer" && name == "model:clip" {
+            let chosen = spec.value.as_ref().and_then(Value::as_str).unwrap_or("");
+            if chosen.is_empty() {
+                return None;
+            }
+            if let Some(number) = ctx.model_animation {
+                let number = AttrSpec::with_value(Value::Int(number));
+                return Some((crate::aep::MODEL_ANIMATION.to_owned(), number));
+            }
+        }
+        if prim_type == "Layer" && name == "model:after_end" {
+            // Nothing to say of the last frame that stays: AE's layer ends.
+            if spec.value.as_ref().and_then(Value::as_str) != Some("loop") {
+                return None;
+            }
         }
         // The mask an effect keeps to (its Compositing Options).
         if prim_type == "Effect" && name == bae_model::effect::MASK_ATTR {
@@ -1380,7 +1428,7 @@ mod tests {
                 &doc.prims,
                 &format!("/comps/Main/layers/T/animators/a1/selectors/{p}"),
             );
-            t.spec.attrs.keys().cloned().collect()
+            t.spec.attrs.keys().map(|n| n.to_string()).collect()
         };
         let ae = |path: &[&str]| names::encode_names(path);
         let advanced = "ADBE Text Range Advanced";

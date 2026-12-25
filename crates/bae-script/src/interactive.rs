@@ -1,6 +1,6 @@
 //! A suspended JSX file owns its QuickJS thread, never a stage transaction.
 //! Each user event resumes it against the transaction of that event.
-use crate::host::{self, RunState, UndoRun};
+use crate::host::{self, RunState, UndoRun, Versions};
 use bae_model::UndoGroup;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 type Reply = Result<Value, String>;
 
 pub(crate) enum Request {
-    Host(String, Value, mpsc::SyncSender<(Reply, u32)>),
+    Host(String, Value, mpsc::SyncSender<(Reply, Versions)>),
     Display(Value),
     Done(Reply),
 }
@@ -28,6 +28,9 @@ pub(crate) struct Endpoint {
     pub events: mpsc::Receiver<Event>,
     /// Set to stop the script.
     pub stop: Arc<AtomicBool>,
+    /// Somebody sees its windows and answers. Without, it only waits for another
+    /// project in the open one's place and for saves ([`ScriptWindows::start`]).
+    pub attended: bool,
 }
 
 /// The error of a script the user stopped: nothing to tell.
@@ -114,7 +117,7 @@ struct Waiting {
 struct Unfinished {
     report: crate::ScriptReport,
     output_bytes: usize,
-    generation: u32,
+    versions: Versions,
     at: Instant,
 }
 
@@ -246,11 +249,13 @@ impl ScriptWindows {
         self.0.lock().unwrap().pending.remove(&id);
     }
 
+    /// `attended`: there is an application window for its windows and questions.
     pub(crate) fn start(
         &self,
         state: &mut RunState<'_, '_, '_>,
         source: String,
         panel: Option<String>,
+        attended: bool,
     ) -> Reply {
         let (id, source) = {
             let mut s = self.0.lock().unwrap();
@@ -280,6 +285,7 @@ impl ScriptWindows {
                         requests: requests.clone(),
                         events,
                         stop: stopped,
+                        attended,
                     },
                     limit,
                 );
@@ -391,7 +397,7 @@ impl ScriptWindows {
                 state.report = before.report;
                 state.output_bytes = before.output_bytes;
                 // The host code's caches start over.
-                state.generation = before.generation.wrapping_add(1);
+                state.resume(before.versions);
             }
             None => script.window.since = start,
         }
@@ -416,7 +422,7 @@ impl ScriptWindows {
                 script.unfinished = Some(Unfinished {
                     report: std::mem::take(&mut state.report),
                     output_bytes: state.output_bytes,
-                    generation: state.generation,
+                    versions: state.versions(),
                     at: Instant::now(),
                 });
                 state.report.name = name;
@@ -431,7 +437,7 @@ impl ScriptWindows {
                 Request::Host(method, args, reply) => {
                     let result = host::call(state, &method, &args);
                     reply
-                        .send((result, state.generation))
+                        .send((result, state.versions()))
                         .map_err(|_| "script has ended")?;
                 }
                 Request::Display(mut tree) => {

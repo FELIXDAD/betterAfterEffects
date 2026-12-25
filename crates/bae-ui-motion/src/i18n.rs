@@ -5,6 +5,13 @@
 
 pub(crate) const ZH: &[(&str, &str)] = &[
     (
+        crate::artwork::NO_COMP,
+        "先打开一个合成，再粘贴复制的图形。",
+    ),
+    (crate::artwork::NOTHING, "剪贴板里没有能粘贴到这里的内容。"),
+    ("Rename Layer", "重命名图层"),
+    (crate::artwork::NOT_PASTED, "图形没有粘贴进来：{why}"),
+    (
         "What was copied could not be read as artwork",
         "复制的内容不能作为矢量图读取",
     ),
@@ -93,6 +100,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Change Value", "更改值"),
     ("Change Values", "更改多个值"),
     ("Set Work Area", "设置工作区域"),
+    ("Composition Switch", "合成开关"),
     ("Crop Comp", "裁剪合成"),
     ("Delete Keyframes", "删除关键帧"),
     ("Move Keyframes", "移动关键帧"),
@@ -202,6 +210,7 @@ pub(crate) fn all() -> Vec<(&'static str, &'static str)> {
         crate::dialogs::auto_trace::ZH,
         crate::dialogs::photoshop_layers::ZH,
         crate::data_layers::ZH,
+        crate::model_layers::ZH,
         crate::dialogs::scene_edit::ZH,
         crate::dialogs::collect_files::ZH,
         crate::dialogs::package_project::ZH,

@@ -641,7 +641,8 @@ fn aictl(args: &[&str]) -> (i32, serde_json::Value) {
 /// (results, script errors), the fixture documents rebuilt by `regen.sh` into
 /// a scratch folder and put through the same checks as the checked-in data,
 /// and last a dialog opened by a script, which aictl recovers from by ending
-/// Illustrator. Takes a minute or two.
+/// Illustrator: it is told to (`--kill`), and does not where a document is
+/// unsaved. Takes a minute or two.
 ///
 /// `BAE_TEST_ILLUSTRATOR=1 cargo test -p bae-interop-ai --test illustrator live_illustrator -- --nocapture`
 #[test]
@@ -712,6 +713,7 @@ fn live_illustrator() {
 
     // Last, because it ends Illustrator: a dialog the script opened is detected
     // and recovered from (the next aictl call starts Illustrator again).
-    let (code, r) = aictl(&["eval", "alert('bae-live-test')", "--timeout", "120"]);
+    let alert = "alert('bae-live-test')";
+    let (code, r) = aictl(&["eval", alert, "--timeout", "120", "--kill"]);
     assert_eq!((code, &r["error"]["recovered"]), (3, &true.into()), "{r}");
 }

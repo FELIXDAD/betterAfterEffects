@@ -16,7 +16,7 @@ use bae_render::{
 use bae_ui::PanelContext;
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     mpsc::{self, Receiver},
 };
 
@@ -28,6 +28,8 @@ pub(super) enum Update {
 }
 pub(super) struct Job {
     pub updates: Receiver<Update>,
+    /// How it ended, once [`super::receive`] got there.
+    pub end: Option<Result<(), String>>,
     pub watch: Watch,
     pub tracker: PrimPath,
     /// The Analyze button it started from: direction, one frame.
@@ -92,6 +94,7 @@ pub(super) fn launch(
     let (tx, updates) = mpsc::channel();
     let job = Job {
         updates,
+        end: None,
         watch: Watch::new(cx.stage, &comp, &source),
         tracker: tracker.clone(),
         button: match mode {
@@ -192,6 +195,7 @@ pub(super) fn launch(
                     }
                 }
             })();
+            gpu.matcher.release();
             let _ = tx.send(Update::End(result));
             ui.request_repaint();
         })
@@ -293,6 +297,7 @@ pub(super) fn pictures<'a>(
                 f64::from(frame.image.rect.y0),
             ) * f64::from(resolution.factor());
         Ok(Image {
+            id: PICTURES.fetch_add(1, Ordering::Relaxed),
             target,
             placement: {
                 let m = comp.layer(source).expect("isolated layer").world_matrix;
@@ -310,9 +315,13 @@ pub(super) fn pictures<'a>(
 }
 
 const MAX_TARGETS: usize = 4;
+/// Pictures so far ([`Image::id`]).
+static PICTURES: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone)]
 pub(super) struct Image {
+    /// No other picture has it: `target` is drawn into again after this one.
+    id: u64,
     pub(super) placement: bae_anim::glam::DAffine2,
     target: Arc<OutputTarget>,
     pub(super) origin: DVec2,
@@ -437,6 +446,7 @@ impl Analysis<'_> {
                     };
                     regions.push(Region {
                         reference: reference.texture(),
+                        picture: Some(reference.id),
                         field: reference.field,
                         center: grid(center - reference.origin),
                         search_center: grid(
@@ -447,27 +457,25 @@ impl Analysis<'_> {
                     });
                 }
             }
-            let matching = self.gpu.matcher.begin(
-                &self.gpu.gpu,
-                image.texture(),
-                &regions,
-                super::gpu::Options {
-                    channel,
-                    subpixel: sub,
-                    field: image.field,
-                    radius: get("enhance_radius")
-                        .and_then(|v| v.as_f64())
-                        .unwrap_or(2.0)
-                        .round()
-                        .clamp(1., 32.) as u32,
-                    enhance,
-                },
-            )?;
+            let options = super::gpu::Options {
+                channel,
+                subpixel: sub,
+                field: image.field,
+                radius: get("enhance_radius")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(2.0)
+                    .round()
+                    .clamp(1., 32.) as u32,
+                enhance,
+            };
+            let device = &*self.gpu.gpu;
+            let matcher = &self.gpu.matcher;
+            let matching = matcher.begin(device, image.texture(), &regions, options)?;
             // The next frame decodes while this one is matched.
             if !self.single && shown(next + self.stride) {
                 ahead = Some(picture(next + self.stride));
             }
-            let matches = self.gpu.matcher.finish(&self.gpu.gpu, matching)?;
+            let matches = matcher.finish(device, matching)?;
             let mut samples = Vec::new();
             let n = pts.len();
             for (i, p) in pts.iter_mut().enumerate() {

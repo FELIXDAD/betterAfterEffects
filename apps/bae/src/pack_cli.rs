@@ -54,7 +54,7 @@ impl AppModule for PackCliModule {
                         .value_name("PROJECT")
                         .required(true)
                         .value_parser(clap::value_parser!(PathBuf))
-                        .help("The project (.bae or .baez)"),
+                        .help("The project (.bae, .baez or .aep)"),
                 )
                 .arg(
                     Arg::new("out")
@@ -115,6 +115,7 @@ impl AppModule for PackCliModule {
                         .help("Print the package report as JSON"),
                 )
             })
+            .uses_plugins_for(crate::windowless::is_of_ae)
             .with_run(|ctx| {
                 let m = ctx.matches;
                 let project = m.get_one::<PathBuf>("project").expect("required");
@@ -185,10 +186,15 @@ pub fn pack(
     options: &PackOptions,
     write: WriteOptions,
 ) -> anyhow::Result<bae_package::PackageReport> {
-    // A shared folder with everyone's edits since its last save (sync spec 4.9).
-    let opened = Document::load_with_logs(project)
-        .map_err(|error| anyhow::anyhow!(crate::file_error::describe_open(project, &error)))?;
-    bae_package::pack(&PackSource::project(&opened.project), out, options, write)
+    let opened = if crate::files::opens_as_ae(project) {
+        crate::windowless::open_named(project)?.project
+    } else {
+        // A shared folder with everyone's edits since its last save (sync spec 4.9).
+        Document::load_with_logs(project)
+            .map_err(|error| anyhow::anyhow!(crate::file_error::describe_open(project, &error)))?
+            .project
+    };
+    bae_package::pack(&PackSource::project(&opened), out, options, write)
         .map_err(|error| anyhow::anyhow!(describe_pack_error(out, error)))
 }
 
@@ -254,11 +260,7 @@ pub struct SystemFontFinder;
 
 impl bae_package::FontFinder for SystemFontFinder {
     fn find(&self, name: &str) -> Option<bae_package::FontFile> {
-        let fonts = bae_text::system_fonts();
-        let mut fonts = fonts.lock();
-        let (path, index) = fonts
-            .get_or_insert_with(bae_text::FontSystem::new)
-            .font_file(name)?;
+        let (path, index) = bae_text::ask_fonts(|fonts| fonts.font_file(name))?;
         Some(bae_package::FontFile { path, index })
     }
 

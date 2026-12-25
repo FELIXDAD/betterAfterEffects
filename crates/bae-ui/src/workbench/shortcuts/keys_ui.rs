@@ -2,6 +2,7 @@
 //! dialog (AE: clicking a modifier cap holds it, clicking a key lists all its
 //! combinations, dropping a command on a key binds it with the active modifiers).
 
+use bae_model::ColdSort as _;
 use std::collections::HashMap;
 
 use egui::text::{LayoutJob, TextWrapping};
@@ -68,7 +69,7 @@ impl Session {
             .iter()
             .filter(|b| b.chord == *chord && self.in_scope(b))
             .collect();
-        v.sort_by_key(|b| b.when.is_some());
+        v.cold_sort_by_key(|b| b.when.is_some());
         v.dedup_by(|a, b| a.action == b.action && a.params == b.params && a.when == b.when);
         v
     }

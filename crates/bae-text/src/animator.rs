@@ -30,7 +30,7 @@ pub struct CharacterStyle {
 
 impl CharacterStyle {
     /// A character no animator changes.
-    pub(crate) fn plain(paint: TextPaint) -> Self {
+    pub fn plain(paint: TextPaint) -> Self {
         Self {
             transform: Affine::IDENTITY,
             paint,
@@ -46,6 +46,17 @@ impl CharacterStyle {
 /// scale), measured in AE 26.2.1 from 1 to 100: within 0.15.
 pub fn blur_sigma(v: f64) -> f64 {
     0.3712 * v + 0.45 * v.clamp(0.0, 1.0)
+}
+
+/// The Blur whose deviation is `v`'s over `scale`: what a character that its
+/// 3D matrix makes `scale` times larger is blurred with before (AE blurs it
+/// in its plane at its size there).
+pub(crate) fn blur_before(v: f32, scale: f64) -> f32 {
+    let sigma = blur_sigma(f64::from(v)) / scale.max(1e-9);
+    (match sigma > blur_sigma(1.0) {
+        true => (sigma - 0.45) / 0.3712,
+        false => sigma / blur_sigma(1.0),
+    }) as f32
 }
 
 struct Adjustment {
@@ -270,6 +281,27 @@ pub fn layout_animated(
     layout_anchored(fonts, doc, groups, TextAnchor::default())
 }
 
+fn without_kerning(doc: &bae_model::TextDocument) -> bae_model::TextDocument {
+    let mut doc = doc.clone();
+    doc.edit_styles(0..usize::MAX, |s| s.auto_kern = bae_model::AutoKern::None);
+    doc
+}
+
+/// Works out the kerning ([`crate::TextChar::kern`]) of `doc` laid out without
+/// animators.
+pub(crate) fn note_kerning(
+    fonts: &mut crate::FontSystem,
+    doc: &bae_model::TextDocument,
+    layout: &mut TextLayout,
+) {
+    let plain = fonts.shaped(&without_kerning(doc), false);
+    if plain.chars.len() == layout.chars.len() {
+        for (c, plain) in layout.chars.iter_mut().zip(&plain.chars) {
+            c.kern = c.advance - plain.advance;
+        }
+    }
+}
+
 /// [`layout_animated`] with the layer's More Options > Anchor Point Grouping
 /// and Grouping Alignment.
 pub fn layout_anchored(
@@ -291,11 +323,6 @@ pub fn layout_anchored(
     // The document as it is (not with characters an animator replaces, which
     // change from frame to frame): shaped once ([`crate::FontSystem::shaped`]).
     let mut layout = fonts.shaped(doc, individual_chars);
-    let without_kerning = |doc: &bae_model::TextDocument| {
-        let mut doc = doc.clone();
-        doc.edit_styles(0..usize::MAX, |s| s.auto_kern = bae_model::AutoKern::None);
-        doc
-    };
     let unkerned = (!groups.is_empty()).then(|| {
         let plain = without_kerning(doc);
         fonts.shaped(&plain, individual_chars)
@@ -310,6 +337,9 @@ pub fn layout_anchored(
             .collect(),
         _ => vec![0.0; layout.chars.len()],
     };
+    for (c, kern) in layout.chars.iter_mut().zip(&kerns) {
+        c.kern = *kern;
+    }
     let replaced = replace_characters(doc, groups);
     if let (Some(r), Some(unkerned)) = (&replaced, &unkerned) {
         // What is replaced is not kerned (AE).

@@ -20,9 +20,24 @@ use serde::Serialize;
 use crate::time::{LayerTiming, MotionBlur};
 use crate::transform::Transform;
 
+/// How what a layer or a comp draws goes along with time, as far as that is sure. For
+/// deciding what of it is worth keeping from frame to frame, not what it looks like.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Pace {
+    /// The same picture at every time.
+    Still,
+    /// Another picture in every frame: a film, and what has one in it.
+    Playing,
+    #[default]
+    Unknown,
+}
+
 /// One comp evaluated at one time.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct EvaluatedComp {
+    /// Of all it shows.
+    #[serde(skip)]
+    pub pace: Pace,
     pub path: PrimPath,
     /// The comp time that was evaluated.
     pub time: Time,
@@ -41,8 +56,8 @@ pub struct EvaluatedComp {
     /// renderer composites from the last to the first. Every layer is listed, including
     /// invisible ones (track mattes, parents, cameras), so indices are stable.
     pub layers: Vec<EvaluatedLayer>,
-    /// Index of the active camera: the topmost camera layer that is enabled and active
-    /// at this time. `None` = AE's default comp camera.
+    /// Index of the active camera: the topmost camera layer that is visible (switched
+    /// on, active at this time, not hidden by another camera's solo). `None` = AE's default comp camera.
     pub camera: Option<usize>,
     /// Attribute evaluation problems (expression errors, type mismatches), shown on the
     /// offending property in the UI like AE's expression error bar.
@@ -66,15 +81,27 @@ impl EvaluatedComp {
         })
     }
 
-    /// Whether any layer has its solo switch on (then only soloed layers are visible).
-    pub fn has_solo(&self) -> bool {
-        self.layers.iter().any(|l| l.switches.solo)
+    /// [`EvaluatedLayer::paced_as`] of all its layers.
+    fn paced_as(&mut self, other: &Self) {
+        self.pace = other.pace;
+        for (layer, other) in self.layers.iter_mut().zip(&other.layers) {
+            layer.paced_as(other);
+        }
     }
 }
 
 /// One layer at one time.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct EvaluatedLayer {
+    /// Of its source, masks, effects, styles, contents and text; not of where it is and how
+    /// strongly it shows.
+    #[serde(skip)]
+    pub pace: Pace,
+    /// Whether what it draws itself, and whether where it is and how strongly it shows, is
+    /// the same at every time. Goes with the layer where a later evaluation takes it as it is:
+    /// its expressions are not evaluated again then, and could not tell.
+    #[serde(skip)]
+    pub(crate) stays: Option<(bool, bool)>,
     pub path: PrimPath,
     /// Display name (`name` attribute, falling back to the prim name).
     pub name: Arc<str>,
@@ -86,8 +113,9 @@ pub struct EvaluatedLayer {
     pub layer_time: Time,
     /// Between its in and out points at this time.
     pub active: bool,
-    /// Would be drawn as normal content: video switch on, active, and not hidden by
-    /// another layer's solo. Track mattes are still used when invisible; guide layers
+    /// Would be drawn as normal content (a light: lights, a camera: may be looked
+    /// through): video switch on, active, and not hidden by the solo of another layer
+    /// of its [`bae_model::SoloGroup`]. Track mattes are still used when invisible; guide layers
     /// are visible here and skipped by the renderer when rendering for output.
     pub visible: bool,
     pub switches: LayerSwitches,
@@ -159,6 +187,26 @@ pub struct EvaluatedLayer {
 }
 
 impl EvaluatedLayer {
+    /// With what is said of `other` for those who keep pictures ([`Pace`]), also in the comps
+    /// it shows and reads: for telling whether the two look the same, of which that says
+    /// nothing.
+    pub fn paced_as(&mut self, other: &Self) {
+        self.pace = other.pace;
+        self.stays = other.stays;
+        if let LayerSource::Comp {
+            nested: Some(a), ..
+        } = &mut self.source
+            && let LayerSource::Comp {
+                nested: Some(b), ..
+            } = &other.source
+        {
+            a.paced_as(b);
+        }
+        for (a, b) in self.read_precomps.iter_mut().zip(&other.read_precomps) {
+            a.nested.paced_as(&b.nested);
+        }
+    }
+
     /// Whether the layer's effects work in composition pixels.
     pub fn effects_in_comp_space(&self) -> bool {
         let collapsed = self.switches.collapse_transformation
@@ -241,6 +289,14 @@ impl LayerQuality {
             Some("wireframe") => Self::Wireframe,
             Some("draft") => Self::Draft,
             _ => Self::Best,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Wireframe => "wireframe",
+            Self::Draft => "draft",
+            Self::Best => "best",
         }
     }
 }

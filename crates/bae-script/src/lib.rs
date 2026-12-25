@@ -34,6 +34,7 @@ mod fonts;
 mod host;
 mod interactive;
 pub mod jsxbin;
+mod lists;
 mod native;
 mod panel_program;
 mod sessions;
@@ -184,6 +185,18 @@ pub trait ScriptApplication: Send + Sync {
     /// The current UI language, including changes between script runs.
     fn locale(&self) -> &'static str;
 
+    /// The preference Switches Affect Nested Comps (AE's default: on).
+    fn switches_affect_nested_comps(&self) -> bool {
+        true
+    }
+
+    /// No window, but somebody who puts another project in the open one's place
+    /// and saves it for a script that waits for that ([`ScriptWindows::windows`]:
+    /// an `application` tree), as the window would.
+    fn serves_projects(&self) -> bool {
+        false
+    }
+
     /// `scope`: the run, to let go of what the script opens when it ends.
     fn call(
         &self,
@@ -322,6 +335,7 @@ fn new_state<'a, 'e, 't>(
         effect_defs: None,
         opened: None,
         generation: 0,
+        lists: Default::default(),
         playheads: Default::default(),
         evaluator: bae_anim::Evaluator::new(),
         seen: Default::default(),
@@ -351,6 +365,55 @@ pub fn run(
     stage.transact(author, &label, |tx| {
         Ok::<_, CommandError>(run_in(tx, env, name, source))
     })
+}
+
+/// Whether a script may open or save a project, itself or in a file it runs. The
+/// others run where they are, in the engine that keeps what scripts define.
+/// `folder`: where the files' names start.
+fn minds_the_project(source: &str, folder: Option<&std::path::Path>) -> bool {
+    const SIGNS: [&str; 6] = [
+        "app.open(",
+        "openFast(",
+        "newProject(",
+        ".save(",
+        "CloseOptions",
+        "@JSXBIN@",
+    ];
+    // How far files that run files are read, and how much of them.
+    const FILES: usize = 64;
+    let mut sources = vec![source.to_owned()];
+    let (mut read, mut seen) = (std::collections::HashSet::new(), 0);
+    while let Some(source) = sources.pop() {
+        let dense: String = source.split_whitespace().collect();
+        if SIGNS.iter().any(|sign| dense.contains(sign)) {
+            return true;
+        }
+        let runs = ["evalFile", "#include", "@include"];
+        if !runs.iter().any(|r| dense.contains(r)) {
+            continue;
+        }
+        // The files it names. One whose name is put together may do anything.
+        let before = seen;
+        for name in source.split(['"', '\'']) {
+            let path = folder.unwrap_or(std::path::Path::new("")).join(name);
+            if name.is_empty() || !path.is_file() {
+                continue;
+            }
+            seen += 1;
+            if read.insert(path.clone()) {
+                match std::fs::read(&path) {
+                    Ok(bytes) if read.len() <= FILES => {
+                        sources.push(String::from_utf8_lossy(&bytes).into_owned());
+                    }
+                    _ => return true,
+                }
+            }
+        }
+        if seen == before {
+            return true;
+        }
+    }
+    false
 }
 
 /// The literal name of the first `app.beginUndoGroup("…")` call, so the undo
@@ -565,8 +628,15 @@ impl bae_model::Command for RunScript {
             if let Some(id) = p.window {
                 windows.resume(&mut state, id, p.event.unwrap_or_default())
             } else {
-                windows.start(&mut state, p.source, p.panel)
+                windows.start(&mut state, p.source, p.panel, true)
             }
+        } else if let Some(windows) = (self.windows.as_ref()).filter(|_| {
+            let served = |a: &Arc<dyn ScriptApplication>| a.serves_projects();
+            let file = state.file.as_deref().map(std::path::Path::new);
+            let folder = file.and_then(|f| f.parent());
+            self.application.as_ref().is_some_and(served) && minds_the_project(&p.source, folder)
+        }) {
+            windows.start(&mut state, p.source, None, false)
         } else {
             engine::execute(&mut state, engine::Program::File(&p.source))
         };
@@ -669,6 +739,122 @@ mod tests {
         );
         assert_eq!(undo_group_hint("app.beginUndoGroup(name)"), None);
         assert_eq!(undo_group_hint("var a = 1;"), None);
+    }
+
+    /// Those that open or save a project, themselves or in a file they run.
+    #[test]
+    fn scripts_that_mind_the_project() {
+        let dir = std::env::temp_dir().join(format!("bae-minds-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("lib.jsx"), "function f() {}").unwrap();
+        std::fs::write(
+            dir.join("save.jsx"),
+            "#include 'lib.jsx'\napp.project . save();",
+        )
+        .unwrap();
+        let minds = |source: &str| minds_the_project(source, Some(&dir));
+        for source in [
+            "app.open(new File('a.aep'))",
+            "app.project.save()",
+            "app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES)",
+            "$.evalFile('save.jsx')",
+            "#include \"save.jsx\"",
+            "var name = 'x' + '.jsx'; $.evalFile(name)",
+        ] {
+            assert!(minds(source), "{source}");
+        }
+        for source in [
+            "var f = new File('a.txt'); f.open('r'); f.read(); f.close();",
+            "$.evalFile('lib.jsx'); f();",
+        ] {
+            assert!(!minds(source), "{source}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Somebody who opens and saves projects, but no window.
+    struct Serves;
+
+    impl ScriptApplication for Serves {
+        fn locale(&self) -> &'static str {
+            "en_US"
+        }
+        fn serves_projects(&self) -> bool {
+            true
+        }
+        fn render_samples(
+            &self,
+            _: &Stage,
+            _: RunChanges<'_>,
+            _: &PrimPath,
+            _: Time,
+            _: &Arc<bae_anim::ImageSamples>,
+        ) -> Result<(), String> {
+            Err("no pictures here".into())
+        }
+        fn call(
+            &self,
+            _: &RunScope,
+            _: &Stage,
+            op: &str,
+            _: &serde_json::Value,
+        ) -> Result<serde_json::Value, String> {
+            Err(format!("no {op} here"))
+        }
+    }
+
+    /// Without a window a script waits for another project, and for a save, and goes on
+    /// in the project it is given. It has no windows of its own.
+    #[test]
+    fn a_script_goes_on_in_another_project() {
+        let defs = Arc::new(Registry::<EffectDef>::new());
+        let windows = ScriptWindows::default();
+        let mut reg = standard_commands(defs.clone());
+        reg.register(RunScript {
+            windows: Some(windows.clone()),
+            application: Some(Arc::new(Serves)),
+            ..RunScript::standalone(defs)
+        })
+        .unwrap();
+        let author = AuthorId::new("user:test").unwrap();
+        let run = |stage: &mut Stage, params: serde_json::Value| -> ScriptReport {
+            let out = reg.execute(stage, &author, RUN_SCRIPT, params).unwrap();
+            serde_json::from_value(out.output).unwrap()
+        };
+        let waits_for = || {
+            let mut waiting = windows.windows();
+            assert_eq!(waiting.len(), 1);
+            let script = waiting.remove(0);
+            assert_eq!(script.tree["type"], "application");
+            (script.id, script.tree["op"].clone())
+        };
+        let (mut first, mut second) = (Stage::new(), Stage::new());
+        let source = r#"app.project.items.addComp("A", 9, 9, 1, 1, 24); $.writeln("one");
+            app.newProject(); var before = app.project.numItems;
+            app.project.items.addComp("B", 9, 9, 1, 1, 24); app.project.save(); $.writeln("two");
+            var no = ""; try { new Window("dialog", "W").show(); } catch (e) { no = e.message; }
+            var full = ""; try { app.project.save(); } catch (e) { full = e.message; }
+            [before, app.project.numItems, no, full]"#;
+        let report = run(&mut first, serde_json::json!({"source": source}));
+        assert_eq!((report.log, report.error), (vec!["one".into()], None));
+        let (id, op) = waits_for();
+        assert_eq!(op, "replaceProject");
+        let go_on = |value: serde_json::Value| serde_json::json!({"window": id, "event": value});
+        run(&mut second, go_on(serde_json::json!({"value": true})));
+        assert_eq!(waits_for(), (id, "save".into()));
+        let report = run(&mut second, go_on(serde_json::json!({"value": ""})));
+        assert_eq!(report.log, ["two"]);
+        assert_eq!(waits_for(), (id, "save".into()));
+        let report = run(
+            &mut second,
+            go_on(serde_json::json!({"error": "disk full"})),
+        );
+        assert_eq!(report.error, None);
+        assert!(windows.windows().is_empty());
+        let no = "ScriptUI needs an interactive script host";
+        assert_eq!(report.result, serde_json::json!([0, 1, no, "disk full"]));
+        let comps = |stage: &Stage| bae_motion::query::comps(stage).len();
+        assert_eq!((comps(&first), comps(&second)), (1, 1));
     }
 
     #[test]

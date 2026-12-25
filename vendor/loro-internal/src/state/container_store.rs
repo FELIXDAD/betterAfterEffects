@@ -317,6 +317,11 @@ impl ContainerStore {
         })
     }
 
+    /// BAE patch: see [`InnerStore::all_stored`].
+    pub(crate) fn all_stored(&self) -> bool {
+        self.shallow_root_store.is_none() && self.store.all_stored()
+    }
+
     pub fn get_kv_clone(&self) -> KvWrapper {
         self.store.get_kv_clone()
     }

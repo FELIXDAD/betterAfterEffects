@@ -4,6 +4,7 @@
 //! keymap id and the changes against it). The dialog stages Save As and Delete;
 //! OK writes them ([`PresetStore::apply`]). Also AE's Copy To Clipboard text.
 
+use bae_model::ColdSort as _;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -132,7 +133,7 @@ impl PresetStore {
     pub fn names(&self) -> Vec<String> {
         let mut v = vec![DEFAULT.to_owned()];
         let mut user: Vec<&String> = self.presets.keys().collect();
-        user.sort_by_key(|n| n.to_lowercase());
+        user.cold_sort_by_key(|n| n.to_lowercase());
         v.extend(user.into_iter().cloned());
         v
     }

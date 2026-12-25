@@ -29,6 +29,7 @@ use crate::answers::{Answers, Question};
 use crate::caps::EffectCaps;
 use crate::definitions::{Definition, Told};
 use crate::keys::{KeySet, KeysHeld};
+use crate::memory::{self, Watch};
 use crate::params::{ParamDescriptor, ParamValue};
 use crate::turns::{Turn, Turns};
 use crate::ui::{Rgba, UiAnswer, UiEvent, UiEventKind};
@@ -1379,6 +1380,21 @@ pub enum RunnerError {
     /// ([`Runner::set_wanted`]): the runner was stopped. Not the plug-in's
     /// fault.
     Abandoned,
+    /// The runner held this many bytes, more than there is room for ([`crate::memory`]):
+    /// it was stopped. The plug-in would do the same again.
+    TooMuchMemory(u64),
+}
+
+/// How the text of [`RunnerError::TooMuchMemory`] starts.
+const TOO_MUCH_MEMORY: &str = "the plug-in took more memory than there is: ";
+
+impl RunnerError {
+    /// How much memory the plug-in held of which `text` says that it was
+    /// [`RunnerError::TooMuchMemory`].
+    pub fn memory_taken(text: &str) -> Option<&str> {
+        let rest = text.strip_prefix(TOO_MUCH_MEMORY)?;
+        Some(rest.split_once(';')?.0)
+    }
 }
 
 impl std::fmt::Display for RunnerError {
@@ -1409,6 +1425,11 @@ impl std::fmt::Display for RunnerError {
             RunnerError::Abandoned => write!(
                 f,
                 "the frame was no longer wanted; the plug-in working on it was stopped"
+            ),
+            RunnerError::TooMuchMemory(bytes) => write!(
+                f,
+                "{TOO_MUCH_MEMORY}{}; it was stopped, try smaller settings",
+                memory::gigabytes(*bytes)
             ),
         }
     }
@@ -1825,8 +1846,13 @@ impl Runner {
             let reply = match within {
                 Some(within) => self.receive(within)?,
                 None => {
-                    let message = self.replies.recv().map_err(|_| self.crashed())?;
-                    self.reply(message)?
+                    let mut watch = Watch::default();
+                    loop {
+                        let look = std::time::Instant::now() + memory::EVERY;
+                        if let Some(message) = self.message(look, &mut watch)? {
+                            break self.reply(message)?;
+                        }
+                    }
                 }
             };
             match reply {
@@ -1963,13 +1989,38 @@ impl Runner {
 
     /// The runner's next message.
     fn receive(&mut self, timeout: Duration) -> Result<Reply, RunnerError> {
-        match self.replies.recv_timeout(timeout) {
-            Ok(message) => self.reply(message),
-            Err(RecvTimeoutError::Disconnected) => Err(self.crashed()),
-            Err(RecvTimeoutError::Timeout) => Err(self.stop(format!(
+        let until = std::time::Instant::now() + timeout;
+        match self.message(until, &mut Watch::default())? {
+            Some(message) => self.reply(message),
+            None => Err(self.stop(format!(
                 "the plug-in did not answer within {} s and was stopped",
                 timeout.as_secs()
             ))),
+        }
+    }
+
+    /// The runner's next message if one comes before `until`; its memory is looked at
+    /// meanwhile ([`crate::memory`]).
+    fn message(
+        &mut self,
+        until: std::time::Instant,
+        watch: &mut Watch,
+    ) -> Result<Option<io::Result<Vec<u8>>>, RunnerError> {
+        loop {
+            let left = until.saturating_duration_since(std::time::Instant::now());
+            match self.replies.recv_timeout(left.min(memory::EVERY)) {
+                Ok(message) => return Ok(Some(message)),
+                Err(RecvTimeoutError::Disconnected) => return Err(self.crashed()),
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            if let Some(bytes) = watch.look(&self.child) {
+                self.restores = None;
+                self.stop("it took too much memory".into());
+                return Err(RunnerError::TooMuchMemory(bytes));
+            }
+            if left <= memory::EVERY {
+                return Ok(None);
+            }
         }
     }
 
@@ -1980,13 +2031,10 @@ impl Runner {
         let asked = std::time::Instant::now();
         let mut last = (asked, self.cpu.and_then(|f| f(&self.child)));
         let mut working = asked;
+        let mut watch = Watch::default();
         loop {
-            match self.replies.recv_timeout(p.every) {
-                Ok(message) => return self.reply(message),
-                Err(RecvTimeoutError::Disconnected) => {
-                    return Err(self.crashed());
-                }
-                Err(RecvTimeoutError::Timeout) => {}
+            if let Some(message) = self.message(last.0 + p.every, &mut watch)? {
+                return self.reply(message);
             }
             let now = std::time::Instant::now();
             let cpu = self.cpu.and_then(|f| f(&self.child));
@@ -2015,7 +2063,7 @@ impl Runner {
     /// A message read from the runner as its reply.
     fn reply(&mut self, message: io::Result<Vec<u8>>) -> Result<Reply, RunnerError> {
         let reply = match message {
-            Ok(bytes) => serde_json::from_slice::<Reply>(&bytes)
+            Ok(bytes) => bae_model::read_json::<Reply>(&bytes)
                 .map_err(|e| self.stop(format!("bad reply from the plug-in runner: {e}")))?,
             Err(_) => return Err(self.crashed()),
         };

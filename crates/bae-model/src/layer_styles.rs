@@ -6,6 +6,13 @@ pub const PRIM: &str = "layer_styles";
 /// Imported Blend If thresholds, eight normalized source/destination black
 /// and white endpoints per channel (gray, red, green, blue).
 pub const SOURCE_BLEND_RANGES: u32 = 9;
+/// A Photoshop file's gradient of a stroke, which AE draws from that file and has
+/// no controls for: angle, type, reverse, align with layer, scale, offset (x, y),
+/// smoothness, as Gradient Overlay's; then its stops. In place of the colour.
+pub const STROKE_GRADIENT: u32 = 990;
+/// The picture of a Pattern Overlay, which AE takes from the Photoshop file too
+/// ([`Pattern`]).
+pub const PATTERN_TILE: u32 = 1090;
 pub const RENDER_ID: &str = "bae.effects/layer-styles";
 
 pub struct Group {
@@ -752,7 +759,86 @@ pub const GROUPS: &[Group] = &[
             field(905, "frameFX/style", "Position", "位置", Menu(1, POSITION)),
         ],
     },
+    // Of a Photoshop file only: AE's menus cannot add one either
+    // ([`Group::from_photoshop`]).
+    Group {
+        token: "patternFill",
+        name: "Pattern Overlay",
+        zh: "图案叠加",
+        enabled: 1000,
+        fields: &[
+            field(
+                1001,
+                "patternFill/mode2",
+                "Blend Mode",
+                "混合模式",
+                Menu(1, MODES),
+            ),
+            field(
+                1002,
+                "patternFill/opacity",
+                "Opacity",
+                "不透明度",
+                Number(100., 0., 100.),
+            ),
+            field(
+                1003,
+                "patternFill/align",
+                "Link with Layer",
+                "与图层链接",
+                Switch(true),
+            ),
+            field(
+                1004,
+                "patternFill/scale",
+                "Scale",
+                "缩放",
+                Number(100., 1., 1000.),
+            ),
+            field(1005, "patternFill/phase", "Offset", "偏移", Point),
+        ],
+    },
 ];
+
+impl Group {
+    /// Comes with a Photoshop file; there is none to add in BAE or AE.
+    pub fn from_photoshop(&self) -> bool {
+        self.token == "patternFill"
+    }
+}
+
+/// [`PATTERN_TILE`]: one tile, repeated over the layer.
+pub struct Pattern<'a> {
+    pub size: [u32; 2],
+    /// In degrees, counter-clockwise.
+    pub angle: f32,
+    /// Straight RGBA, 8 bits each, row by row.
+    pub pixels: &'a [u8],
+}
+
+impl<'a> Pattern<'a> {
+    /// More than this takes too much of a project.
+    pub const MOST_PIXELS: usize = 4096 * 4096;
+
+    pub fn to_value(&self) -> Value {
+        let [w, h] = self.size.map(u32::to_le_bytes);
+        let head = [w, h, self.angle.to_le_bytes()].concat();
+        Value::Bytes([&head, self.pixels].concat())
+    }
+
+    pub fn from_value(value: &'a Value) -> Option<Self> {
+        let Value::Bytes(b) = value else { return None };
+        let (head, pixels) = b.split_at_checked(12)?;
+        let word = |i: usize| -> [u8; 4] { std::array::from_fn(|k| head[4 * i + k]) };
+        let size = [word(0), word(1)].map(u32::from_le_bytes);
+        let all = (size[0] as usize).checked_mul(size[1] as usize)?;
+        (all > 0 && all.checked_mul(4)? == pixels.len()).then_some(Self {
+            size,
+            angle: f32::from_le_bytes(word(2)),
+            pixels,
+        })
+    }
+}
 
 pub fn group(token: &str) -> Option<&'static Group> {
     GROUPS.iter().find(|g| g.token == token)

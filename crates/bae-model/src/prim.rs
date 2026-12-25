@@ -3,12 +3,10 @@
 use std::borrow::Cow;
 use std::fmt;
 
-use std::collections::BTreeMap;
-
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::attr::AttrSpec;
+use crate::attr_map::AttrMap;
 use crate::path::PrimPath;
 
 /// The type of a prim. Built-in types are the associated constants; plugins register
@@ -185,6 +183,28 @@ impl LayerKind {
             LayerKind::Mesh => "mesh",
         }
     }
+
+    /// Whose other layers go when a layer of this kind is soloed.
+    pub fn solo_group(self) -> SoloGroup {
+        match self {
+            LayerKind::Camera => SoloGroup::Camera,
+            LayerKind::Light => SoloGroup::Light,
+            LayerKind::Audio => SoloGroup::Sound,
+            _ => SoloGroup::Picture,
+        }
+    }
+}
+
+/// The layers a solo switch counts among: a soloed layer hides the others of its
+/// group and none else (AE 26.2.1: with a picture soloed every light and camera
+/// still works, a soloed light puts out the other lights only). Sound counts for
+/// itself, that of layers with a picture too: among the layers heard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SoloGroup {
+    Picture,
+    Light,
+    Camera,
+    Sound,
 }
 
 /// Whether a spec defines a prim or only overrides one defined in a weaker sublayer
@@ -236,8 +256,8 @@ pub struct PrimSpec {
     /// Type opinion; usually only on `def` specs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prim_type: Option<PrimType>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub attrs: BTreeMap<String, AttrSpec>,
+    #[serde(default, skip_serializing_if = "AttrMap::is_empty")]
+    pub attrs: AttrMap,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub references: Vec<Reference>,
 }

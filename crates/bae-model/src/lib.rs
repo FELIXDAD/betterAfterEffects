@@ -12,7 +12,10 @@
 
 pub mod asset;
 mod attr;
+mod attr_map;
+pub mod cache_memory;
 mod child_order;
+mod cold_sort;
 mod command;
 pub mod commands;
 pub mod compose;
@@ -24,6 +27,7 @@ pub mod essential;
 mod event;
 pub mod gradient;
 mod ids;
+mod json;
 mod kept;
 pub mod layer_styles;
 mod op;
@@ -43,10 +47,12 @@ mod value;
 
 pub use asset::{AssetFile, AssetResolver, PathMapping, Resolution};
 pub use attr::{AttrSpec, Ease, Expression, Interpolation, Keyframe, KeyframeFlags};
+pub use attr_map::{AttrMap, AttrName};
 pub use child_order::Place;
+pub use cold_sort::ColdSort;
 pub use command::{
     BY_ITSELF, Command, CommandError, CommandInfo, CommandOutput, CommandRegistry, DynCommand,
-    PREVIEW, UNDO_GROUP, take_by_itself, take_preview, take_undo_group,
+    PREVIEW, ParamsSchema, UNDO_GROUP, take_by_itself, take_preview, take_undo_group,
 };
 pub use compose::{Opinion, PrimView};
 pub use effect::{
@@ -55,14 +61,14 @@ pub use effect::{
 pub use error::{ModelError, Result, validate_attr_name};
 pub use event::{Change, EditNote, EventOrigin, StageEvent};
 pub use ids::{AuthorId, InvalidId, SublayerId, file_key, is_windows_device_name};
+pub use json::read_json;
 pub use op::{Edit, Op};
 pub use parts::{UpdateParts, small_blocks, snapshot_as_update};
 pub use path::{PathError, PrimPath, validate_name};
-pub use prim::{LayerKind, PrimSpec, PrimTree, PrimType, Reference, Specifier};
+pub use prim::{LayerKind, PrimSpec, PrimTree, PrimType, Reference, SoloGroup, Specifier};
 pub use project::{
     BaezAsset, OpenOptions, Project, ProjectContents, ProjectError, ProjectManifest, SideDocs,
     WriteJob, export_flattened_json, export_prim_json, export_sublayer_json, extract_baez,
-    set_mirror_cache,
 };
 pub use stage::{
     AE_ID, DEFAULT_UNDO_LIMIT, Stage, SubscriptionId, Transaction, UndoGroup,

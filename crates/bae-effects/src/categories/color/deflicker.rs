@@ -16,8 +16,8 @@ use std::sync::Arc;
 static SHADER: Shader = Shader {
     label: "bae.effects/color-stabilizer",
     source: &[
-        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("deflicker.wgsl"),
+        crate::wgsl!("../../effects/sampled.wgsl"),
+        crate::wgsl!("deflicker.wgsl"),
     ],
 };
 pub(super) fn prewarm(rt: &gpu::Runtime, fmt: wgpu::TextureFormat) -> Result<(), RenderError> {

@@ -211,9 +211,18 @@ fn stop(state: &mut State) {
     state.error = None;
 }
 
+/// Has the calls run on `ws` wait for the saves their scripts ask for, which
+/// the app does after them.
+pub fn await_saves(ws: &mut bae_agent::WorkspaceMut<'_>, app: &bae_app::App) {
+    let desktop = app.resource::<bae_ui_motion::script_services::Desktop>();
+    if let (Some(user), Some(desktop)) = (&mut ws.user, desktop.cloned()) {
+        user.saves = Some(Box::new(move || desktop.await_saves()));
+    }
+}
+
 /// Agents in the app act as the user: anything in the project, on the user's
 /// undo stack; the user saves.
-fn app_options() -> McpOptions {
+pub(crate) fn app_options() -> McpOptions {
     McpOptions {
         permission: Permission::AnyLayer,
         autosave: false,
@@ -250,7 +259,7 @@ pub(crate) fn create_private(path: &Path) -> io::Result<std::fs::File> {
 /// Read the endpoint file of a running BAE.
 pub fn read_endpoint_file(state_dir: &Path) -> io::Result<EndpointFile> {
     let bytes = std::fs::read(state_dir.join(ENDPOINT_FILE))?;
-    serde_json::from_slice(&bytes).map_err(io::Error::other)
+    bae_model::read_json(&bytes).map_err(io::Error::other)
 }
 
 #[cfg(windows)]

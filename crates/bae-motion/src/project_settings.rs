@@ -41,6 +41,20 @@ pub fn bit_depth(stage: &Stage) -> u8 {
     }
 }
 
+/// The gamma of linear light where there is no working space (AE's
+/// `Project.workingGamma`): 2.4 at first, or 2.2.
+pub const GAMMA: &str = "ae:workingGamma";
+
+/// The project's working gamma.
+pub fn working_gamma(stage: &Stage) -> f64 {
+    let project = PrimPath::new(PROJECT).ok().and_then(|p| stage.prim(&p));
+    let value = project.and_then(|v| crate::query::static_value(&v, GAMMA));
+    match value.and_then(|v| v.as_f64()) {
+        Some(2.2) => 2.2,
+        _ => 2.4,
+    }
+}
+
 /// Which GPU After Effects is to use, in its own words.
 const GPU: &str = "ae:gpuAccelType";
 
@@ -96,6 +110,7 @@ impl Command for SetMetadata {
 }
 
 #[derive(Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ProjectSettingsParams {
     /// Bits per channel: `8`, `16` or `32`.
     #[serde(default)]
@@ -103,6 +118,10 @@ pub struct ProjectSettingsParams {
     /// Working color space name; empty = none.
     #[serde(default)]
     pub working_space: Option<String>,
+    /// Without a working color space, the gamma linear light is reckoned with:
+    /// `2.2` or `2.4`.
+    #[serde(default)]
+    pub working_gamma: Option<f64>,
     #[serde(default)]
     pub linearize: Option<bool>,
     #[serde(default)]
@@ -124,7 +143,7 @@ impl Command for SetProjectSettings {
     type Output = ();
     const ID: &'static str = "project.set_settings";
     const TITLE: &'static str = "Project Settings";
-    const DESCRIPTION: &'static str = "Change the project settings (AE File > Project Settings): color depth (8/16/32), working space, linearize, blend colors using 1.0 gamma, time display style (timecode/frames), expression engine, GPU acceleration or Mercury Software Only.";
+    const DESCRIPTION: &'static str = "Change the project settings (AE File > Project Settings): color depth (8/16/32), working space, working gamma (2.2/2.4), linearize, blend colors using 1.0 gamma, time display style (timecode/frames), expression engine, GPU acceleration or Mercury Software Only.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
         let path = PrimPath::new(PROJECT).map_err(|e| fail(e.to_string()))?;
@@ -142,12 +161,16 @@ impl Command for SetProjectSettings {
             &["javascript", "extendscript"],
             "expression_engine",
         )?;
+        if let Some(g) = p.working_gamma.filter(|g| ![2.2, 2.4].contains(g)) {
+            return Err(fail(format!("working_gamma must be 2.2 or 2.4, not {g}")));
+        }
         if !tx.stage().has_prim(&path) {
             create(tx, &path, PrimType::PROJECT, None)?;
         }
-        let edits: [(&str, Option<Value>); 6] = [
+        let edits: [(&str, Option<Value>); 7] = [
             ("bit_depth", p.bit_depth.map(Value::Enum)),
             ("working_space", p.working_space.map(Value::String)),
+            (GAMMA, p.working_gamma.map(Value::Float)),
             ("linearize", p.linearize.map(Value::Bool)),
             (
                 "blend_colors_using_gamma_1",
@@ -205,6 +228,18 @@ mod tests {
             )
             .is_err()
         );
+        // What is not a setting is said, not passed over.
+        for wrong in [json!({"working_gama": 2.2}), json!({"working_gamma": 2.3})] {
+            let out = reg.execute(&mut stage, &author, "project.set_settings", wrong);
+            assert!(out.is_err());
+        }
+        assert_eq!(working_gamma(&stage), 2.4);
+        for gamma in [2.2, 2.4] {
+            let set = json!({ "working_gamma": gamma });
+            reg.execute(&mut stage, &author, "project.set_settings", set)
+                .unwrap();
+            assert_eq!(working_gamma(&stage), gamma);
+        }
         assert!(stage.can_undo(&author));
         assert!(!software_only(&stage));
         for gpu in [false, true, true, false] {

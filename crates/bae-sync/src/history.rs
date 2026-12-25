@@ -9,6 +9,7 @@
 //! ([`AutoSnapshots`]) are checkpoints of kind [`CheckpointKind::Auto`] in the
 //! same document, thinned out by a [`Retention`] policy.
 
+use bae_model::ColdSort as _;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -21,8 +22,8 @@ use bae_model::loro::{
     LoroValue, TreeID, ValueOrContainer, VersionVector,
 };
 use bae_model::{
-    AE_ID, AttrSpec, AuthorId, Edit, ModelError, Op, PrimPath, PrimSpec, PrimTree, PrimType,
-    Reference, Specifier, Stage, StageEvent, Sublayer, SublayerId, Transaction,
+    AE_ID, AttrName, AttrSpec, AuthorId, Edit, ModelError, Op, PrimPath, PrimSpec, PrimTree,
+    PrimType, Reference, Specifier, Stage, StageEvent, Sublayer, SublayerId, Transaction,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -637,7 +638,7 @@ impl History {
             .iter()
             .filter_map(|(id, v)| parse_entry(line, id, v))
             .collect();
-        out.sort_by(|(a, _), (b, _)| (a.created_ms, &a.id).cmp(&(b.created_ms, &b.id)));
+        out.cold_sort_by(|(a, _), (b, _)| (a.created_ms, &a.id).cmp(&(b.created_ms, &b.id)));
         out
     }
 
@@ -822,7 +823,7 @@ impl History {
             .iter()
             .filter_map(|(id, v)| parse_branch(id, v))
             .collect();
-        out.sort_by(|a, b| (a.created_ms, &a.id).cmp(&(b.created_ms, &b.id)));
+        out.cold_sort_by(|a, b| (a.created_ms, &a.id).cmp(&(b.created_ms, &b.id)));
         out
     }
 
@@ -915,7 +916,7 @@ impl History {
             return Vec::new();
         };
         let mut out: Vec<MergeRecord> = all.values().filter_map(parse_merge).collect();
-        out.sort_by_key(|m| m.at_ms);
+        out.cold_sort_by_key(|m| m.at_ms);
         out
     }
 
@@ -1691,22 +1692,25 @@ fn diff_layers(
     }
     // By path; where a removed prim's path is now another prim's, that one first.
     let removed = |d: &PrimDiff| d.change == PrimChange::Removed;
-    out.sort_by(|x, y| x.path.cmp(&y.path).then(removed(x).cmp(&removed(y))));
+    out.cold_sort_by(|x, y| x.path.cmp(&y.path).then(removed(x).cmp(&removed(y))));
     out
 }
 
 /// Attribute names a diff reports: the layer's AE id is bookkeeping the model
 /// writes on its own, not an edit anyone made.
-fn listed<'a>(names: impl Iterator<Item = &'a String>) -> Vec<String> {
-    names.filter(|n| *n != AE_ID).cloned().collect()
+fn listed<'a>(names: impl Iterator<Item = &'a AttrName>) -> Vec<String> {
+    names
+        .filter(|n| **n != AE_ID)
+        .map(|n| n.to_string())
+        .collect()
 }
 
 fn spec_diff(a: &PrimSpec, b: &PrimSpec) -> (Vec<String>, Vec<&'static str>) {
-    let names: BTreeSet<&String> = a.attrs.keys().chain(b.attrs.keys()).collect();
+    let names: BTreeSet<&AttrName> = a.attrs.keys().chain(b.attrs.keys()).collect();
     let attrs = listed(
         names
             .into_iter()
-            .filter(|n| a.attrs.get(*n) != b.attrs.get(*n)),
+            .filter(|n| a.attrs.get(n) != b.attrs.get(n)),
     );
     let mut fields = Vec::new();
     if a.prim_type != b.prim_type {
@@ -2077,11 +2081,11 @@ fn revert_steps(live: &Sublayer, past: &Sublayer, scope: &RevertScope) -> Vec<St
             if now.references != then.references {
                 steps.push(Step::Set(node, Field::References(then.references.clone())));
             }
-            let names: BTreeSet<&String> = now.attrs.keys().chain(then.attrs.keys()).collect();
+            let names: BTreeSet<&AttrName> = now.attrs.keys().chain(then.attrs.keys()).collect();
             for name in names {
                 let old = then.attrs.get(name);
                 if now.attrs.get(name) != old {
-                    steps.push(Step::Set(node, Field::Attr(name.clone(), old.cloned())));
+                    steps.push(Step::Set(node, Field::Attr(name.to_string(), old.cloned())));
                 }
             }
         }

@@ -3,6 +3,7 @@
 //! encoded and written on any thread. A project of hundreds of megabytes
 //! takes seconds to write, more on a NAS; the editor goes on meanwhile.
 
+use crate::ColdSort as _;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -1020,7 +1021,7 @@ pub fn write_side_docs(location: &Path, side: &SideDocs) -> Result<(), ProjectEr
 /// ([`super::PROJECT_VERSION_WITH_SIDE_DOCS`]), all else as it is.
 fn with_side_docs(manifest: Vec<u8>) -> Result<Vec<u8>, ProjectError> {
     let mut json: serde_json::Value =
-        serde_json::from_slice(&manifest).map_err(|e| ProjectError::Manifest(e.to_string()))?;
+        crate::read_json(&manifest).map_err(|e| ProjectError::Manifest(e.to_string()))?;
     json["version"] = super::PROJECT_VERSION_WITH_SIDE_DOCS.into();
     Ok(serde_json::to_vec_pretty(&json).expect("it was JSON"))
 }
@@ -1106,7 +1107,7 @@ fn embedded_in_folder(dir: &Path, assets: &[BaezAsset]) -> Result<Vec<BaezAsset>
             }
         }
     }
-    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out.cold_sort_by(|a, b| a.name.cmp(&b.name));
     Ok(out)
 }
 

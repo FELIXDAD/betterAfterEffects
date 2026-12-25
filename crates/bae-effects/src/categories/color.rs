@@ -4,6 +4,7 @@ mod three_way;
 
 use super::packages;
 use crate::Registry;
+use crate::effects::color::arbitrary_map;
 use crate::{effects, rust_builtin};
 use std::sync::Arc;
 
@@ -13,6 +14,7 @@ pub(crate) fn register(registry: &mut Registry) {
     cc::register(registry);
     three_way::register(registry);
     registry.native(deflicker::prewarm, [deflicker::builtin()]);
+    registry.native(arbitrary_map::prewarm, [arbitrary_map::builtin()]);
     super::packages(
         registry,
         &[embedded!("color", ["shaders/cc_color_neutralizer.wgsl"])],
@@ -26,7 +28,13 @@ pub(crate) fn register(registry: &mut Registry) {
                 ["shaders/cc_color_offset.wgsl", "shaders/cc_kernel.wgsl"]
             ),
             embedded!("black-white", ["shaders/black_white.wgsl"]),
-            embedded!("brightness-contrast", ["shaders/brightness_contrast.wgsl"]),
+            embedded!(
+                "brightness-contrast",
+                [
+                    "shaders/brightness_contrast.wgsl",
+                    "shaders/brightness_contrast_legacy.wgsl"
+                ]
+            ),
             embedded!(
                 "color-adjustments",
                 [
@@ -37,7 +45,13 @@ pub(crate) fn register(registry: &mut Registry) {
                     "shaders/hls.wgsl"
                 ]
             ),
-            embedded!("color-balance", ["shaders/color_balance.wgsl"]),
+            embedded!(
+                "color-balance",
+                [
+                    "shaders/color_balance.wgsl",
+                    "shaders/color_balance_legacy.wgsl"
+                ]
+            ),
             embedded!(
                 "color-selection",
                 [

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 pub use bae_aex_host::ui::{
     Align, DrawCmd, HANDLES, Interface, Modifiers, Over, PathEl, Rgba, UiAnswer, UiEvent,
-    UiEventKind,
+    UiEventKind, Window,
 };
 use bae_model::PrimPath;
 use parking_lot::Mutex;

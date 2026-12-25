@@ -361,3 +361,55 @@ fn a_drag_nothing_follows_only_moves_the_layer() {
     assert!(x > 390.0, "{x}");
     assert!(!h.viewer.followers.follow());
 }
+
+/// The evaluation with a drag's values knows that the dragged layer is another at every
+/// step, in a comp shown by another as well. The comp with that layer only moved does not
+/// say so; nothing follows for that. (Evaluated here, without the pointer: a drag looks for
+/// what follows as often as there is time for it.)
+#[test]
+fn a_layer_that_is_dragged_does_not_follow_itself() {
+    use crate::viewer::follow::Followers;
+    let mut h = H::new();
+    let lead = h.solid([100.0, 100.0], [320.0, 180.0]);
+    let follower = h.solid([20.0, 20.0], [50.0, 50.0]);
+    let position = format!("thisComp.layer({:?}).position", h.name(&lead));
+    expression(&mut h, &follower, "transform:position", &position);
+    let outer = h.run(
+        "comp.create",
+        json!({"width": 640, "height": 360, "name": "Outer"}),
+    );
+    let outer = path(&outer["path"]);
+    h.run(
+        "layer.create",
+        json!({"comp": outer, "kind": "pre_comp", "source": h.comp}),
+    );
+    let follow = |evaluated: &bae_anim::EvaluatedComp, moved: &bae_anim::EvaluatedComp| {
+        let mut followers = Followers::default();
+        followers.looked(evaluated, moved, std::time::Instant::now());
+        followers.follow()
+    };
+    let mut eval = bae_anim::Evaluator::new();
+    for comp in [h.comp.clone(), outer] {
+        let mut at = |x: Option<f64>| {
+            let of = |x| bae_anim::AttrOverride {
+                prim: lead.clone(),
+                attr: "transform:position".into(),
+                spec: bae_model::AttrSpec::with_value(Value::Vec2([x, 180.0])),
+            };
+            eval.set_overrides(x.map(of).into_iter().collect());
+            let comp = eval.evaluate_comp(&h.stage, &comp, bae_model::Time::ZERO);
+            comp.unwrap()
+        };
+        let (still, dragged, farther) = (at(None), at(Some(320.0)), at(Some(400.0)));
+        assert_ne!(dragged, still, "it says that it is dragged");
+        assert!(!follow(&dragged, &still), "{comp}");
+        assert!(follow(&farther, &still), "{comp}");
+        // Only the follower is where it was.
+        if let (Some(_), Some(was)) = (farther.layer(&follower), still.layer(&follower)) {
+            let mut moved = farther.clone();
+            let i = moved.layers.iter().position(|l| l.path == follower);
+            moved.layers[i.unwrap()] = was.clone();
+            assert!(follow(&farther, &moved));
+        }
+    }
+}

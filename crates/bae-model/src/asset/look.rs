@@ -3,6 +3,7 @@
 //! once for all files, and the folders are only read again when one of them
 //! changed.
 
+use crate::ColdSort as _;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -122,7 +123,7 @@ impl FolderLook {
             }
         }
         if depth > 0 {
-            inside.sort();
+            inside.cold_sort();
             for folder in inside {
                 self.read_folder(folder, depth - 1, names, budget);
             }

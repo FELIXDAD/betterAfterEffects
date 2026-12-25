@@ -2,6 +2,7 @@
 //! workspaces (AE: Save as New Workspace / Edit Workspaces), and the first-launch
 //! role picker that chooses the starting workspace.
 
+use bae_model::ColdSort as _;
 use std::sync::Arc;
 
 use egui::Ui;
@@ -42,7 +43,7 @@ impl Workbench {
             .iter()
             .map(|e| (e.id().to_string(), e.item().clone()))
             .collect();
-        list.sort_by(|a, b| a.1.order.cmp(&b.1.order).then_with(|| a.0.cmp(&b.0)));
+        list.cold_sort_by(|a, b| a.1.order.cmp(&b.1.order).then_with(|| a.0.cmp(&b.0)));
         for (id, custom) in &self.state.custom {
             let mut preset = WorkspacePreset::new(
                 custom.title.clone(),
@@ -61,7 +62,7 @@ impl Workbench {
                 .unwrap_or(usize::MAX)
         };
         // Stable: ids in `order` first, the rest keep preset order.
-        list.sort_by_key(|(id, _)| rank(id));
+        list.cold_sort_by_key(|(id, _)| rank(id));
         self.workspaces = list;
     }
 
@@ -207,7 +208,7 @@ impl Workbench {
             })
             .collect();
         // Stable: each group keeps its order.
-        rows.sort_by_key(|row| self.state.hidden.contains(&row.id));
+        rows.cold_sort_by_key(|row| self.state.hidden.contains(&row.id));
         let shown = |row: &&EditRow| !self.state.hidden.contains(&row.id);
         EditList {
             bar: rows.iter().filter(shown).count(),

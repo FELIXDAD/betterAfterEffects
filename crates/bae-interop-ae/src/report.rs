@@ -1,6 +1,7 @@
 //! The import report: what came in, and everything that did not map (for
 //! the report dialog, scripts and agents).
 
+use bae_model::ColdSort as _;
 use bae_model::PrimPath;
 use serde::{Deserialize, Serialize};
 
@@ -93,8 +94,9 @@ impl ImportReport {
 
     /// By kind, then place; the same line once.
     pub(crate) fn sort(&mut self) {
-        self.entries
-            .sort_by(|a, b| (a.kind, &a.location, &a.what).cmp(&(b.kind, &b.location, &b.what)));
+        self.entries.cold_sort_by(|a, b| {
+            (a.kind, &a.location, &a.what).cmp(&(b.kind, &b.location, &b.what))
+        });
         self.entries.dedup();
     }
 

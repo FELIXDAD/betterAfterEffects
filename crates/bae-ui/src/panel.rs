@@ -128,8 +128,12 @@ pub trait Panel: 'static {
 /// (a focused widget — a button pressed with Enter, a text field — consumes
 /// the keys it gets) and no modal dialog is open.
 pub fn panel_key_pressed(ui: &Ui, key: egui::Key) -> bool {
+    ui.ctx().add_plugin(FocusBefore);
     !modal_open(ui.ctx())
         && ui.memory(|m| m.focused().is_none())
+        && !ui
+            .data(|d| d.get_temp::<bool>(focus_before_id()))
+            .unwrap_or(false)
         && ui.input(|i| {
             i.events.iter().any(|e| {
                 // Enter is the main Enter key (AE's Return), not the numpad's.
@@ -137,6 +141,25 @@ pub fn panel_key_pressed(ui: &Ui, key: egui::Key) -> bool {
                     && !(key == egui::Key::Enter && crate::keymap::is_pad_enter(e))
             })
         })
+}
+
+/// Whether a widget had the keys when the pass began. The Enter that confirms a number
+/// takes them from its field in that very pass: it is not one for the panel, too.
+struct FocusBefore;
+
+impl egui::Plugin for FocusBefore {
+    fn debug_name(&self) -> &'static str {
+        "BAE focus before the pass"
+    }
+
+    fn on_begin_pass(&mut self, ui: &mut Ui) {
+        let had = ui.memory(|m| m.focused().is_some());
+        ui.data_mut(|d| d.insert_temp(focus_before_id(), had));
+    }
+}
+
+fn focus_before_id() -> egui::Id {
+    egui::Id::new("bae-ui.focus-before")
 }
 
 fn modal_id() -> egui::Id {
@@ -286,6 +309,17 @@ pub struct PanelContext<'a> {
     requests: &'a mut PanelRequests,
 }
 
+/// Why a setting is as it was after the next start.
+pub(crate) const SETTINGS_NOT_SAVED: &str = "The settings were not saved: {error}";
+
+/// The notice that settings hold for now only: `error` kept them from being saved.
+pub fn settings_not_saved(error: &dyn std::fmt::Display) -> Invocation {
+    tracing::warn!("settings not saved: {error}");
+    let text = crate::i18n::tr(SETTINGS_NOT_SAVED).replace("{error}", &error.to_string());
+    let params = serde_json::json!({ "text": text });
+    Invocation::with_params(crate::action::ids::NOTICE, params)
+}
+
 impl<'a> PanelContext<'a> {
     pub fn new(
         panel: &'a PanelId,
@@ -326,6 +360,14 @@ impl<'a> PanelContext<'a> {
             crate::action::ids::NOTICE,
             serde_json::json!({ "text": text.into() }),
         );
+    }
+
+    /// Say that a setting changed for now only: `error` kept it from being saved.
+    pub fn settings_not_saved(&self, error: &dyn std::fmt::Display) {
+        let notice = settings_not_saved(error);
+        if let Some(actions) = self.resources.get::<crate::Actions>() {
+            actions.send(notice);
+        }
     }
 
     /// Open (or focus) a panel after this frame.
@@ -383,6 +425,45 @@ mod tests {
         fn save_state(&self) -> Option<serde_json::Value> {
             Some(self.0.into())
         }
+    }
+
+    /// A number typed in a panel and confirmed with Enter does not rename the layer that is
+    /// selected there; the next Enter does.
+    #[test]
+    fn the_enter_that_confirms_a_field_is_not_one_for_the_panel() {
+        let ctx = crate::testing::ctx_with_fonts();
+        let mut text = String::from("37");
+        let mut pass = |events: Vec<egui::Event>, focus: bool| {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut state = (false, false);
+            let mut out = ctx.run_ui(input, |ui| {
+                let field = ui.text_edit_singleline(&mut text);
+                if focus {
+                    field.request_focus();
+                }
+                let focused = ui.memory(|m| m.has_focus(field.id));
+                state = (focused, panel_key_pressed(ui, egui::Key::Enter));
+            });
+            out.textures_delta.clear();
+            state
+        };
+        let enter = || {
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]
+        };
+        pass(Vec::new(), true);
+        assert_eq!(pass(Vec::new(), false), (true, false));
+        assert_eq!(pass(enter(), false), (false, false), "confirms the field");
+        assert_eq!(pass(Vec::new(), false), (false, false));
+        assert_eq!(pass(enter(), false), (false, true), "the panel's");
     }
 
     #[test]

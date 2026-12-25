@@ -33,6 +33,7 @@ mod comp_effects;
 mod content_aware_fill;
 mod context_menu;
 mod data_layers;
+pub mod dates;
 pub mod demo;
 pub mod dialogs;
 pub mod disk_frames;
@@ -52,6 +53,7 @@ mod graph;
 mod i18n;
 pub mod import;
 mod interop;
+mod item_keys;
 mod layer_panel;
 mod layer_styles;
 mod live_preview;
@@ -59,7 +61,10 @@ mod masks;
 mod media_browser;
 mod media_library;
 pub mod menus;
+mod model_layers;
 pub mod origin;
+mod pace_log;
+mod packed;
 mod paint_panels;
 mod panel_columns;
 mod panels;
@@ -95,13 +100,14 @@ pub use tracker::prepare_distribution;
 pub use tracker::project_opened as end_tracking;
 mod viewer;
 mod vr_editor;
+pub mod why;
 mod workspaces;
 
 use bae_app::{AppBuilder, AppModule};
 use bae_ui::{ActionHandler, ActionInfo, KeymapBindings, MenuItemSpec, PanelKind};
 
 pub use ae_panels::character::installed_fonts_changed;
-pub use dialogs::ae_import::ae_effect_lookup;
+pub use dialogs::ae_import::{ae_effect_lookup, text as ae_import_text};
 pub use dialogs::{MotionDialogs, SharedDialogs};
 pub use display_color::{ExtendedDisplay, set_extended_display};
 pub use gpu_preview::{PreviewEffects, PreviewSources};
@@ -211,6 +217,8 @@ impl AppModule for MotionUiModule {
         bae_ui::i18n::register(dialogs::auto_trace::ZH);
         bae_ui::i18n::register(dialogs::photoshop_layers::ZH);
         bae_ui::i18n::register(data_layers::ZH);
+        bae_ui::i18n::register(model_layers::ZH);
+        bae_ui::i18n::register(why::ZH);
         // A shared project's other people: marks in the panels, Window ▸
         // Collaborators.
         bae_ui::i18n::register(presence::ZH);

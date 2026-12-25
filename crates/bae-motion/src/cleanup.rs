@@ -2,6 +2,7 @@
 //! Reduce Project. Each is one undo step and reports how many project items it
 //! removed (AE says so in an alert).
 
+use bae_model::ColdSort as _;
 use std::collections::{HashMap, HashSet};
 
 use bae_model::{Command, CommandError, PrimPath, PrimType, Stage, Transaction, Value};
@@ -73,7 +74,7 @@ pub(crate) fn delete(
     tx: &mut Transaction<'_>,
     mut paths: Vec<PrimPath>,
 ) -> Result<usize, CommandError> {
-    paths.sort_by_key(|p| p.as_str().len());
+    paths.cold_sort_by_key(|p| p.as_str().len());
     let mut top: Vec<PrimPath> = Vec::new();
     for p in paths {
         if !top.iter().any(|t| t.is_prefix_of(&p)) {

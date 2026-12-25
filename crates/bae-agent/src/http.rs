@@ -17,6 +17,7 @@
 //! [`relay`] is the other end for clients that only start stdio servers
 //! (`bae mcp --attach`).
 
+use bae_model::ColdSort as _;
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
@@ -185,7 +186,7 @@ impl Endpoint {
                 last_seen: s.last_seen,
             })
             .collect();
-        list.sort_by_key(|c| std::cmp::Reverse(c.last_seen));
+        list.cold_sort_by_key(|c| std::cmp::Reverse(c.last_seen));
         list
     }
 
@@ -506,7 +507,7 @@ fn is_initialize(msg: &Json) -> bool {
 }
 
 fn post(shared: &Shared, req: &Request, session_id: Option<String>) -> Response {
-    let msg: Json = match serde_json::from_slice(&req.body) {
+    let msg: Json = match bae_model::read_json(&req.body) {
         Ok(m) => m,
         Err(e) => {
             return Response::json(&serde_json::json!({

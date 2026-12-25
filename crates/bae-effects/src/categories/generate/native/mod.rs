@@ -23,11 +23,19 @@ pub(crate) use definitions::{
 use rays::LightRays;
 use waves::RadioWaves;
 
+/// In render pixels. One that is not set is where its default is on the layer.
 fn point(v: Params<'_>, id: u32) -> [f32; 2] {
-    let Some(Value::Vec2(xy)) = v.value(id) else {
-        return [0.; 2];
+    let layer = image_grid::layer_rect(v.p);
+    let (origin, size) = match layer.is_empty() {
+        // (Drawn without a layer: one of the size the defaults are for.)
+        true => ([0.; 2], [640., 360.].map(|n| n * v.p.scale)),
+        false => (
+            [layer.x0, layer.y0].map(f64::from),
+            layer.size().map(f64::from),
+        ),
     };
-    xy.map(|x| (x * v.p.scale) as f32)
+    let at = (v.def.param(id)).and_then(|param| v.render_point(param, origin, size));
+    at.unwrap_or_default().map(|x| x as f32)
 }
 fn color(v: Params<'_>, id: u32) -> [f32; 4] {
     match v.value(id) {
@@ -38,7 +46,7 @@ fn color(v: Params<'_>, id: u32) -> [f32; 4] {
 
 struct Pass {
     label: &'static str,
-    shader: &'static str,
+    shader: bae_gpu::Wgsl,
     bytes: u32,
     /// It reads its first image with `fx_filtered`.
     filtered: bool,

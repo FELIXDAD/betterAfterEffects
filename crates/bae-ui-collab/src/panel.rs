@@ -6,6 +6,7 @@
 //! (an automatic snapshot is kept that way), Delete removes it. Built like
 //! AE's list panels: a header row, 17 pt rows, the panel menu, a footer.
 
+use bae_model::ColdSort as _;
 use std::time::{Duration, Instant};
 
 use bae_model::{PrimPath, Stage};
@@ -110,7 +111,7 @@ impl Panel for VersionHistory {
                 v.preparing.clone(),
             )
         };
-        list.sort_by(|a, b| b.created_ms.cmp(&a.created_ms).then(b.id.0.cmp(&a.id.0)));
+        list.cold_sort_by(|a, b| b.created_ms.cmp(&a.created_ms).then(b.id.0.cmp(&a.id.0)));
         list.retain(|c| self.show_auto || !c.is_auto() || viewing.as_ref() == Some(&c.id));
         if self
             .selected

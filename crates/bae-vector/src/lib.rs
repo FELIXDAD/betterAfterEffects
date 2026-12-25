@@ -50,7 +50,7 @@ pub use content::{
     TrimPaths,
 };
 pub use kurbo;
-pub use operators::Clock;
+pub use operators::{Clock, Offset, Repeater};
 pub use paint::{
     BlendMode, Brush, Composite, FillRule, Gradient, GradientKind, GradientStop, LineCap, LineJoin,
     Paint, PaintKind, Rgba, StrokeStyle,

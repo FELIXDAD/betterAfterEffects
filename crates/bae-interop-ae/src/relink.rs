@@ -193,7 +193,7 @@ pub(crate) fn relink(
                 if let bae_model::Op::SetValue { attr, value, .. } = op {
                     match value {
                         Some(v) => {
-                            t.spec.attrs.insert(attr, AttrSpec::with_value(v));
+                            t.spec.attrs.insert(attr.into(), AttrSpec::with_value(v));
                         }
                         None => {
                             t.spec.attrs.remove(&attr);
@@ -255,16 +255,24 @@ pub(crate) fn relink(
 
 /// Illustrator and PDF footage becomes vector footage (kind `vector`, as
 /// BAE's own import makes it): drawn as vectors, not decoded as media, which
-/// drew colour bars. AE's project and its export call it footage.
+/// drew colour bars; a 3D model's file a model (`model`). AE's project and its
+/// export call both footage.
 pub(crate) fn mark_vector_footage(t: &mut PrimTree) {
-    let vector = string(t, "kind").as_deref() == Some("footage")
-        && string(t, ORIGINAL).is_some_and(|f| is_vector_file(&f));
-    if vector {
-        t.spec.attrs.insert(
-            "kind".to_owned(),
-            AttrSpec::with_value(Value::Enum("vector".into())),
-        );
+    if string(t, "kind").as_deref() != Some("footage") {
+        return;
     }
+    let kind = match string(t, ORIGINAL) {
+        Some(file) if is_vector_file(&file) => "vector",
+        Some(file) if crate::aep::is_model(file_name(&file)) => "model",
+        _ => return,
+    };
+    if kind == "model" {
+        // AE's layers have the transform of the file's only top node.
+        let top = AttrSpec::with_value(Value::Bool(true));
+        t.spec.attrs.insert("model:top_in_layer".into(), top);
+    }
+    let kind = AttrSpec::with_value(Value::Enum(kind.into()));
+    t.spec.attrs.insert("kind".into(), kind);
 }
 
 /// An Illustrator or PDF file (by its extension; the path may be Windows').

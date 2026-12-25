@@ -15,6 +15,7 @@ use crate::{
     common::{self, Edit},
     menus::WORKSPACE,
     props::Node,
+    why,
 };
 
 const ACTION: &str = "motion.layer.styles";
@@ -67,11 +68,13 @@ fn items() -> impl Iterator<Item = Item> {
         style: "",
     })
     .into_iter()
-    .chain(styles::GROUPS.iter().map(|g| Item {
-        title: g.name,
-        operation: "add",
-        style: g.token,
-    }))
+    .chain(
+        (styles::GROUPS.iter().filter(|g| !g.from_photoshop())).map(|g| Item {
+            title: g.name,
+            operation: "add",
+            style: g.token,
+        }),
+    )
 }
 
 pub(super) fn menu(levels: &[MenuPos]) -> Vec<(String, MenuItemSpec)> {
@@ -156,6 +159,13 @@ impl ActionHandler for Actions {
             return true;
         };
         if !item.available(cx.stage, &layers) {
+            let none = layers.is_empty();
+            let why = if none {
+                why::NO_LAYER
+            } else {
+                why::NO_LAYER_STYLE
+            };
+            why::say(cx, ACTION, why);
             return true;
         }
         let mut params = item.params();

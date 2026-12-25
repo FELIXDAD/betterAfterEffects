@@ -4,11 +4,11 @@ use super::*;
 use bae_model::Value;
 
 /// Graph-only inputs, outside the editable style parameter blocks.
-pub const OPACITY: u32 = 1000;
-pub const MODE: u32 = 1001;
-pub const PRESERVE_ALPHA: u32 = 1002;
-pub const MATTE: u32 = 1003;
-pub const COMP_SIZE: u32 = 1004;
+pub const OPACITY: u32 = 100_000;
+pub const MODE: u32 = 100_001;
+pub const PRESERVE_ALPHA: u32 = 100_002;
+pub const MATTE: u32 = 100_003;
+pub const COMP_SIZE: u32 = 100_004;
 
 pub fn backdrop_input(styles: &RenderEffect, time: Time) -> LayerDependency {
     LayerDependency::source(styles.path.clone(), time)
@@ -54,6 +54,7 @@ impl Builder<'_, '_> {
             layer_3d: layer.matrix_3d.is_some(),
             first_of_solid: None,
             input_opaque: false,
+            input_all: None,
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
             scale: 1. / scale,
@@ -61,6 +62,7 @@ impl Builder<'_, '_> {
             frame_rate: comp.frame_rate,
             time_step: comp.frame_rate.frame_duration(),
             linear: self.linear,
+            gamma_22: self.gamma_22,
             purpose: self.purpose,
             float: !self.clamp,
             input: crate::Store::Cut,
@@ -194,7 +196,6 @@ impl Builder<'_, '_> {
             kind: NodeKind::Effect(Box::new(EffectNode {
                 settings,
                 aligned_layer_roi: false,
-                feedback: None,
                 layer: layer.path.clone(),
                 effect,
                 instance,
@@ -230,6 +231,7 @@ impl Builder<'_, '_> {
             preserve_transparency: false,
             matte: None,
             mask: None,
+            hard_mask: false,
             bounds,
             content: Rect::new(
                 f64::from(bounds.x0) * scale,

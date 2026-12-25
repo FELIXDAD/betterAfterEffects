@@ -177,18 +177,28 @@ pub(crate) fn metal_memory() -> Option<crate::GpuMemory> {
     let device = &metal.as_ref()?.0;
     let budget = device.recommendedMaxWorkingSetSize();
     let counted = device.currentAllocatedSize() as u64;
-    let used = graphics_memory().map_or(counted, |own| {
-        counted.min(own + FRAMES.load(Ordering::Relaxed))
+    let process = process_memory();
+    let used = process.map_or(counted, |p| {
+        counted.min(p.graphics + FRAMES.load(Ordering::Relaxed))
     });
     (budget > 0).then_some(crate::GpuMemory {
         used,
         budget,
         total: budget,
+        beside: Some(process.map_or(0, |p| p.other)),
     })
 }
 
-/// Bytes of graphics and media memory the kernel counts for this process.
-fn graphics_memory() -> Option<u64> {
+/// What the kernel counts for this process, in bytes.
+#[derive(Clone, Copy)]
+struct ProcessMemory {
+    /// Graphics and media memory.
+    graphics: u64,
+    /// All the rest of what Activity Monitor calls its memory.
+    other: u64,
+}
+
+fn process_memory() -> Option<ProcessMemory> {
     /// `TASK_VM_INFO` (mach/task_info.h), revision 3: `task_vm_info` as far as
     /// `ledger_tag_neural_nofootprint_compressed`, in 64-bit fields.
     const TASK_VM_INFO: u32 = 22;
@@ -197,6 +207,10 @@ fn graphics_memory() -> Option<u64> {
     /// `…_graphics_footprint`, `…_graphics_nofootprint`; each is followed by
     /// its compressed part.
     const OURS: [usize; 4] = [30, 32, 34, 36];
+    /// `phys_footprint`, with the two of those that are in it and their
+    /// compressed parts.
+    const ALL: usize = 18;
+    const IN_IT: [usize; 4] = [30, 31, 34, 35];
     unsafe extern "C" {
         static mach_task_self_: u32;
         fn task_info(task: u32, flavor: u32, info: *mut i32, count: *mut u32) -> i32;
@@ -213,8 +227,13 @@ fn graphics_memory() -> Option<u64> {
         )
     };
     // An older kernel fills fewer fields.
-    (result == 0 && count as usize >= 2 * FIELDS)
-        .then(|| OURS.iter().map(|&i| info[i].max(0) as u64).sum())
+    (result == 0 && count as usize >= 2 * FIELDS).then(|| {
+        let sum = |of: [usize; 4]| of.iter().map(|&i| info[i].max(0) as u64).sum::<u64>();
+        ProcessMemory {
+            graphics: sum(OURS),
+            other: (info[ALL].max(0) as u64).saturating_sub(sum(IN_IT)),
+        }
+    })
 }
 
 /// QuickTime / MPEG-4 movies through AVFoundation (H.264, HEVC, ProRes …).
@@ -1871,7 +1890,7 @@ pub(crate) mod tests {
             (all..all * 11 / 10).contains(&counted),
             "{counted} of {all}"
         );
-        let own = super::graphics_memory().unwrap();
+        let own = super::process_memory().unwrap().graphics;
         assert!(super::metal_memory().unwrap().used < metal());
         // A buffer of its own is in the kernel's count.
         let size = 256 << 20;
@@ -1890,7 +1909,7 @@ pub(crate) mod tests {
             .get_mapped_range_mut()
             .unwrap()
             .copy_from_slice(&bytes);
-        let grown = super::graphics_memory().unwrap() - own;
+        let grown = super::process_memory().unwrap().graphics - own;
         assert!((size / 2..size * 2).contains(&grown), "{grown} of {size}");
         drop((buffer, kept));
         ctx.wait_idle().unwrap();

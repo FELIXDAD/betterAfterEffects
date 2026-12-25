@@ -52,7 +52,52 @@ static WAIT_NANOS: AtomicU64 = AtomicU64::new(0);
 static WAIT_COUNT: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
+    static FOR_LATER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// What this thread decodes from now on is for frames that are drawn later: the log
+/// says so (`bae_media::frames`).
+pub(crate) fn for_later() {
+    FOR_LATER.set(true);
+}
+
+pub(crate) fn is_for_later() -> bool {
+    FOR_LATER.get()
+}
+
+thread_local! {
     static LOCAL: Cell<ThreadEvents> = Cell::default();
+    static STEPS: Cell<Steps> = const { Cell::new(Steps::NONE) };
+}
+
+/// What one frame took on the thread that made it (`bae_media::frames=trace`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Steps {
+    /// In [`Stage::ALL`] order.
+    pub stages: [Duration; 4],
+    /// Getting its bytes from the file, where BAE reads them itself.
+    pub read: Duration,
+    /// Threads that decoded it.
+    pub threads: usize,
+}
+
+impl Steps {
+    const NONE: Steps = Steps {
+        stages: [Duration::ZERO; 4],
+        read: Duration::ZERO,
+        threads: 1,
+    };
+
+    /// Those since the last call, on this thread.
+    pub(crate) fn take() -> Steps {
+        STEPS.replace(Steps::NONE)
+    }
+
+    pub(crate) fn note(change: impl FnOnce(&mut Steps)) {
+        let mut steps = STEPS.get();
+        change(&mut steps);
+        STEPS.set(steps);
+    }
 }
 
 /// Seeks and frames passed by the calling thread's decodes (read-ahead
@@ -75,6 +120,7 @@ pub(crate) fn record(stage: Stage, elapsed: Duration) {
     COUNTS[i].fetch_add(1, Ordering::Relaxed);
     TOTAL_NANOS[i].fetch_add(nanos, Ordering::Relaxed);
     TOTAL_COUNTS[i].fetch_add(1, Ordering::Relaxed);
+    Steps::note(|steps| steps.stages[i] += elapsed);
 }
 
 /// Something a movie decoder did besides decoding the frame asked for.

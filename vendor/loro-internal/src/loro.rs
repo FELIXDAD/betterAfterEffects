@@ -3981,6 +3981,20 @@ impl LoroDoc {
         }
     }
 
+    /// BAE patch: the containers as they are stored, for [`crate::stored::read_map`], when that is
+    /// all there is: `None` once one was changed that is not encoded yet
+    /// ([`Self::flush_for_export_step`]), as after an import of updates. A document made of a
+    /// snapshot has them all stored.
+    pub fn stored_containers(&self) -> Option<crate::stored::StoredContainers> {
+        let txn = self.txn.lock();
+        if txn.as_ref().is_some_and(|txn| !txn.is_empty()) {
+            return None;
+        }
+        let state = self.state.lock();
+        let stored = state.store.all_stored();
+        stored.then(|| crate::stored::StoredContainers(state.store.get_kv_clone()))
+    }
+
     /// BAE patch: [`Self::export`] of a snapshot for a thread other than the one that
     /// edits the document: its locks are held only while what changed since the last
     /// export is encoded (little after [`Self::flush_for_export_step`]); the tables, most

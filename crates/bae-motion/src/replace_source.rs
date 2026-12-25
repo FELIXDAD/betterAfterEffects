@@ -108,8 +108,7 @@ fn replace_sources(
                 return Err(fail("a composition cannot contain itself"));
             }
         }
-        let named_after_source =
-            query::display_name_of(tx.stage(), layer) == query::display_name_of(tx.stage(), &old);
+        let named_after_source = is_named_after_source(tx.stage(), layer);
         let old_size = crate::source_size::size_of(tx.stage(), &old);
         set(tx, layer, "source", Value::PrimRef(source.clone()))?;
         crate::source_size::replaced(tx, layer, old_size)?;
@@ -120,12 +119,72 @@ fn replace_sources(
         if named_after_source {
             let name = query::display_name_of(tx.stage(), source);
             set(tx, layer, "name", Value::String(name))?;
+        } else if query::display_name_of(tx.stage(), layer)
+            == query::display_name_of(tx.stage(), source)
+        {
+            // Its own name still, though it is this source's now.
+            set(tx, layer, NAMED, Value::Bool(true))?;
         }
         crate::data::add_streams(tx, layer, source)?;
         end_at_source(tx, layer)?;
         changed.push(layer.clone());
     }
     Ok(changed)
+}
+
+/// Set on a layer that has a name of its own though it is its source's (AE's
+/// `isNameSet`, which an AE project keeps).
+pub const NAMED: &str = "ae:isNameSet";
+
+/// Whether the layer goes by its source's name: it takes the next source's too.
+/// One that was given that very name keeps it (AE 26.2.1).
+pub fn is_named_after_source(stage: &Stage, layer: &PrimPath) -> bool {
+    let set = stage
+        .prim(layer)
+        .and_then(|v| query::static_value(&v, NAMED))
+        .and_then(|v| v.as_bool());
+    set != Some(true)
+        && source_of(stage, layer).is_some_and(|source| {
+            query::display_name_of(stage, layer) == query::display_name_of(stage, &source)
+        })
+}
+
+/// `layer.set_name`: what a script's `layer.name = …` and Enter in the Timeline do.
+pub struct SetLayerName;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct SetLayerNameParams {
+    pub layer: PrimPath,
+    /// Empty: the source's name again.
+    pub name: String,
+}
+
+impl Command for SetLayerName {
+    type Params = SetLayerNameParams;
+    type Output = ();
+    const ID: &'static str = "layer.set_name";
+    const TITLE: &'static str = "Rename Layer";
+    const DESCRIPTION: &'static str = "Give a layer a name of its own: it keeps it when its source is replaced, even if it is the source's name (AE's isNameSet). An empty name is the source's name again, which follows the source.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        tx.stage().require_prim(&p.layer)?;
+        let source = source_of(tx.stage(), &p.layer);
+        let source = source.map(|s| query::display_name_of(tx.stage(), &s));
+        let (name, own) = match source {
+            Some(source) if p.name.is_empty() => (source, false),
+            source => {
+                let own = source.is_some_and(|s| s == p.name);
+                (p.name, own)
+            }
+        };
+        // Said only where the name does not say it.
+        let said =
+            (tx.stage().prim(&p.layer)).is_some_and(|v| query::static_value(&v, NAMED).is_some());
+        if own || said {
+            set(tx, &p.layer, NAMED, Value::Bool(own))?;
+        }
+        set(tx, &p.layer, "name", Value::String(name))
+    }
 }
 
 /// The layers whose usage of `item` Import & Replace Usage replaces: every

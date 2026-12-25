@@ -62,6 +62,7 @@ pub mod mask;
 pub mod model;
 mod module;
 pub mod motion;
+mod packed;
 pub mod paint;
 mod parameter_track;
 pub mod png_out;
@@ -76,7 +77,7 @@ mod source_sound;
 pub mod testing;
 pub mod three_d;
 
-pub use anim::{AnimEvaluator, ProxyUse};
+pub use anim::{AnimEvaluator, LayerSwitchUse, ProxyUse, SwitchUse};
 pub use assets::AssetFiles;
 pub use bars::{
     ColorBars, Label, LabelMetrics, PLACEHOLDER_PROVIDER, PLACEHOLDER_SIZE, PlaceholderRef,
@@ -99,7 +100,7 @@ pub use graph::EffectFrame;
 pub use graph::{RenderGraph, SourceResolver};
 pub use input::{
     CustomContent, Dependency, FootageColor, FootageRef, FrameBlend, InPass, LayerContent,
-    ModelRef, RenderComp, RenderEffect, RenderLayer, RenderMask, TrackMatte,
+    ModelRef, Playing, RenderComp, RenderEffect, RenderLayer, RenderMask, TrackMatte,
     VECTOR_FOOTAGE_PROVIDER, VectorFootageRef, project_working_space,
 };
 pub use layer_cache::{LayerCache, LayerCacheStats};

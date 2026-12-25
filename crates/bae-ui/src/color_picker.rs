@@ -5,6 +5,7 @@
 //!
 //! - [`color_button`]: the swatch that opens the picker (Solid Settings, color
 //!   properties in the timeline and Effect Controls, Character panel …).
+//! - [`swatch_picker`]: the same for a swatch the caller draws itself.
 //! - [`picker`]: the dialog itself, for callers that open it some other way.
 //! - [`eyedropper_button`]: the stand-alone eyedropper next to a swatch.
 //! - [`set_system_picker`]: Preferences ▸ Appearance ▸ Use System Color
@@ -838,12 +839,25 @@ pub fn color_button(
             egui::StrokeKind::Outside,
         );
     }
+    swatch_picker(ui.ctx(), id, resp.clicked(), title, rgba)
+}
+
+/// The Color Picker of a swatch the caller draws, whose state lives under
+/// `id`: opens when the swatch was `clicked`, and returns what
+/// [`color_button`] does. Call it every frame.
+pub fn swatch_picker(
+    ctx: &egui::Context,
+    id: Id,
+    clicked: bool,
+    title: &str,
+    rgba: &mut [f64; 4],
+) -> ColorEdit {
     let open_id = id.with("open");
-    let mut open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
-    if resp.clicked() && !open {
+    let mut open = ctx.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
+    if clicked && !open {
         open = true;
         // The field that had focus stays behind the modal picker.
-        ui.memory_mut(|m| {
+        ctx.memory_mut(|m| {
             if let Some(f) = m.focused() {
                 m.surrender_focus(f);
             }
@@ -851,7 +865,7 @@ pub fn color_button(
     }
     let mut out = ColorEdit::None;
     if open {
-        out = picker(ui.ctx(), id.with("picker"), title, *rgba);
+        out = picker(ctx, id.with("picker"), title, *rgba);
         match out {
             ColorEdit::Commit(c) => {
                 *rgba = c;
@@ -861,7 +875,7 @@ pub fn color_button(
             _ => {}
         }
     }
-    ui.data_mut(|d| d.insert_temp(open_id, open));
+    ctx.data_mut(|d| d.insert_temp(open_id, open));
     out
 }
 

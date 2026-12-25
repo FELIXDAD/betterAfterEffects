@@ -481,6 +481,7 @@ pub struct TimelinePanel {
     pan_rows: Option<f32>,
     drag: Option<Drag>,
     switch_drag: Option<switches::SwitchDrag>,
+    around: switches::Around,
     rename: Option<(PrimPath, String)>,
     /// The outline group being renamed (an effect, mask, shape item or text
     /// animator: its row id and the text).
@@ -808,6 +809,8 @@ impl TimelinePanel {
                     self.scroll = Time::ZERO;
                 }
             },
+            actions::ids::ZOOM_IN_TIME => self.zoom_step(0.1, &info, now),
+            actions::ids::ZOOM_OUT_TIME => self.zoom_step(-0.1, &info, now),
             actions::ids::SCROLL_TO_NOW => self.zoom_step(0.0, &info, now),
             actions::ids::ZOOM_WORK_AREA => {
                 self.fit_span(&info, info.work_area.start, info.work_area.end, 1.0);
@@ -1427,12 +1430,14 @@ pub(crate) fn twirl_key(params: &serde_json::Value) -> &'static str {
         .map_or(actions::ids::TWIRL, |(k, ..)| k)
 }
 
-pub(crate) const QUEUED: [&str; 9] = [
+pub(crate) const QUEUED: [&str; 11] = [
     actions::ids::TOGGLE_SWITCHES_MODES,
     actions::ids::TOGGLE_PARENT_COLUMN,
     actions::ids::SELECT_VISIBLE_KEYS,
     actions::ids::ZOOM_FRAMES,
     actions::ids::ZOOM_TOGGLE,
+    actions::ids::ZOOM_IN_TIME,
+    actions::ids::ZOOM_OUT_TIME,
     actions::ids::ZOOM_WORK_AREA,
     actions::ids::SCROLL_TO_NOW,
     actions::ids::SCROLL_LAYER_TOP,
@@ -1536,18 +1541,6 @@ impl Panel for TimelinePanel {
     fn on_action(&mut self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
         let session = common::session(cx.resources);
         match action.id.as_str() {
-            "timeline.zoom_in" | "timeline.zoom_out" => {
-                if let Some(info) = common::active_comp(cx.stage, &session) {
-                    let now = session.lock().time(&info.path);
-                    let by = if action.id == "timeline.zoom_in" {
-                        0.1
-                    } else {
-                        -0.1
-                    };
-                    self.zoom_step(by, &info, now);
-                }
-                true
-            }
             id @ (actions::ids::TOGGLE_SWITCHES_MODES | actions::ids::TOGGLE_PARENT_COLUMN) => {
                 self.toggle_columns(id);
                 true
@@ -1568,6 +1561,8 @@ impl Panel for TimelinePanel {
             | actions::ids::ZOOM_FRAMES
             | actions::ids::ZOOM_WORK_AREA
             | actions::ids::ZOOM_TOGGLE
+            | actions::ids::ZOOM_IN_TIME
+            | actions::ids::ZOOM_OUT_TIME
             | actions::ids::SCROLL_TO_NOW
             | actions::ids::SCROLL_LAYER_TOP) => {
                 self.run_queued(id, cx.stage, &session);
@@ -1591,6 +1586,11 @@ impl Panel for TimelinePanel {
             .resources
             .get::<std::sync::Arc<bae_media::conform::ConformedAudio>>()
             .cloned();
+        let front = std::mem::take(&mut common::session(cx.resources).lock().timeline_front);
+        let before = cx.focused_panel.map(|p| p.kind());
+        if front && before.is_some_and(|p| crate::item_keys::WITHOUT_LAYERS.contains(&p)) {
+            cx.open_panel("timeline");
+        }
         // F4 / Shift+F4 pressed with another panel in front.
         let toggles = std::mem::take(&mut common::session(cx.resources).lock().timeline_toggles);
         for id in toggles {
@@ -1875,6 +1875,7 @@ impl TimelinePanel {
         // The other rows (properties, groups …) and their layers.
         let mut content_rows: Vec<(Rect, PrimPath)> = Vec::new();
         let mut prop_rows: Vec<(Rect, PrimPath, String)> = Vec::new();
+        self.around.update(cx.stage, &info.path);
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
         // show_rows measures the stride on its parent before allocating the visible rows.
         child.spacing_mut().item_spacing.y = 0.0;

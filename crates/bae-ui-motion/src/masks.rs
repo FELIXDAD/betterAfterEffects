@@ -10,6 +10,7 @@ use bae_ui::PanelContext;
 use serde_json::json;
 
 use crate::session::SharedSession;
+use crate::why;
 
 /// Chooses from the editable label palette, starting at the next mask in the cycle.
 pub(crate) fn new_mask_color(
@@ -150,6 +151,19 @@ fn selected_masks(stage: &Stage, session: &SharedSession) -> Vec<PrimPath> {
         }
     }
     out
+}
+
+/// Whether the command `id` has a selected mask to act on: a mask is selected without its layer,
+/// too. (Some are for all masks of the selected layers.)
+pub(crate) fn has_selected(stage: &Stage, session: &SharedSession, id: &str) -> bool {
+    let of_layers = [
+        ids::NEW_MASK,
+        ids::REMOVE_ALL_MASKS,
+        ids::HIDE_LOCKED_MASKS,
+        ids::UNLOCK_ALL_MASKS,
+        ids::LOCK_OTHER_MASKS,
+    ];
+    is_mask_action(id) && !of_layers.contains(&id) && !targets(stage, session, &[]).is_empty()
 }
 
 /// The masks a Layer ▸ Mask command acts on: the selected masks, else every
@@ -311,6 +325,12 @@ pub(crate) fn handle(
 ) -> bool {
     let stage = cx.stage;
     let masks = || targets(stage, session, layers);
+    // What works on masks, without any.
+    let on_masks = ![ids::NEW_MASK, ids::HIDE_LOCKED_MASKS].contains(&id);
+    if on_masks && is_mask_action(id) && masks().is_empty() {
+        why::say(cx, id, why::NO_MASK);
+        return true;
+    }
     let set_many = |cx: &mut PanelContext<'_>, edits: Vec<serde_json::Value>| {
         if !edits.is_empty() {
             cx.invoke_with("attr.set_many", json!({ "edits": edits }));
@@ -322,6 +342,9 @@ pub(crate) fn handle(
             let takes = |l: &PrimPath| {
                 query::layer_kind(stage, l).is_some_and(|k| bae_motion::shape::takes_masks(&k))
             };
+            if !layers.iter().any(takes) {
+                why::say(cx, id, why::TAKES_NO_MASK);
+            }
             for layer in layers
                 .iter()
                 .filter(|l| !query::is_locked(stage, l) && takes(l))

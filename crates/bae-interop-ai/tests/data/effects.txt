@@ -1,0 +1,1619 @@
+%!PS-Adobe-3.0
+%%BeginSetup
+/KnownStyle :
+(Look 1) /Name ,
+/ActiveStyle :
+/CompoundFilter :
+(Chain Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/CompoundFilter :
+(Stack Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/BasicFilter :
+(Stroke Style Filter) 0 0 /Filter ,
+1 /Visible ,
+2 /FillOrStroke ,
+/Dictionary : /NotRecorded ,
+/StrokeStyle : 0 R
+1 0.971282541751862 0.387090861797333 0.004669260699302 0.07843137254902 0.156862745098039 0.470588235294118 XA
+0 1 0 0 0 Xy
+0 J 0 j 4 w 10 M []0 d
+0 XR
+1 0 Xd
+/Def ; 
+ (StrokeStyle) ,
+; /Dict ;
+ /Part ,
+/BasicFilter :
+(Conduit Filter) 0 0 /Filter ,
+1 /Visible ,
+;
+ /Part ,
+/BasicFilter :
+(Fill Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/Dictionary : /NotRecorded ,
+/FillStyle : 0 O
+0.1676966547966 0.774013876914978 0.766964197158814 0 0.862745098039216 0.352941176470588 0.235294117647059 Xa
+0 1 0 0 0 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+0 1 Xd
+/Def ; 
+ (FillStyle) ,
+0 /Bool (UseEvenOdd) ,
+; /Dict ;
+ /Part ,
+;
+ /Part ,
+/BasicFilter :
+(Adobe Drop Shadow) 1 0 /Filter ,
+1 /Visible ,
+(DropShadow.aip) /PluginFileName ,
+/Dictionary : /NotRecorded ,
+5 /Real (blur) ,
+1 /Int (blnd) ,
+1 /Bool (usePSLBlur) ,
+100 /Real (dark) ,
+7 /Real (horz) ,
+1 /Bool (pair) ,
+7 /Real (vert) ,
+0.75 /Real (opac) ,
+0 /Int (csrc) ,
+; /Dict ;
+ /Part ,
+/BasicFilter :
+(Blend Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/Dictionary : /NotRecorded ,
+/BlendStyle : 0 1 0 0 0 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+/Def ; 
+ (BlendStyle) ,
+; /Dict ;
+ /Part ,
+;
+
+/Execution ;
+ /Def ;
+/KnownStyle :
+(Look 2) /Name ,
+/ActiveStyle :
+/CompoundFilter :
+(Chain Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/CompoundFilter :
+(Stack Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/BasicFilter :
+(Stroke Style Filter) 0 0 /Filter ,
+1 /Visible ,
+2 /FillOrStroke ,
+/Dictionary : /NotRecorded ,
+/StrokeStyle : 0 R
+1 0.971282541751862 0.387090861797333 0.004669260699302 0.07843137254902 0.156862745098039 0.470588235294118 XA
+0 1 0 0 0 Xy
+0 J 0 j 4 w 10 M []0 d
+0 XR
+1 0 Xd
+/Def ; 
+ (StrokeStyle) ,
+; /Dict ;
+ /Part ,
+/BasicFilter :
+(Conduit Filter) 0 0 /Filter ,
+1 /Visible ,
+;
+ /Part ,
+/BasicFilter :
+(Fill Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/Dictionary : /NotRecorded ,
+/FillStyle : 0 O
+0.1676966547966 0.774013876914978 0.766964197158814 0 0.862745098039216 0.352941176470588 0.235294117647059 Xa
+0 1 0 0 0 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+0 1 Xd
+/Def ; 
+ (FillStyle) ,
+0 /Bool (UseEvenOdd) ,
+; /Dict ;
+ /Part ,
+;
+ /Part ,
+/BasicFilter :
+(Adobe Outer Glow) 1 0 /Filter ,
+1 /Visible ,
+(DropShadow.aip) /PluginFileName ,
+/Dictionary : /NotRecorded ,
+8 /Real (blur) ,
+2 /Int (blnd) ,
+0.75 /Real (opac) ,
+; /Dict ;
+ /Part ,
+/BasicFilter :
+(Blend Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/Dictionary : /NotRecorded ,
+/BlendStyle : 0 1 0 0 0 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+/Def ; 
+ (BlendStyle) ,
+; /Dict ;
+ /Part ,
+;
+
+/Execution ;
+ /Def ;
+/KnownStyle :
+(Look 3) /Name ,
+/ActiveStyle :
+/CompoundFilter :
+(Chain Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/CompoundFilter :
+(Stack Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/BasicFilter :
+(Stroke Style Filter) 0 0 /Filter ,
+1 /Visible ,
+2 /FillOrStroke ,
+/Dictionary : /NotRecorded ,
+/StrokeStyle : 0 R
+1 0.971282541751862 0.387090861797333 0.004669260699302 0.07843137254902 0.156862745098039 0.470588235294118 XA
+0 1 0 0 0 Xy
+0 J 0 j 4 w 10 M []0 d
+0 XR
+1 0 Xd
+/Def ; 
+ (StrokeStyle) ,
+; /Dict ;
+ /Part ,
+/BasicFilter :
+(Conduit Filter) 0 0 /Filter ,
+1 /Visible ,
+;
+ /Part ,
+/BasicFilter :
+(Fill Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/Dictionary : /NotRecorded ,
+/FillStyle : 0 O
+0.1676966547966 0.774013876914978 0.766964197158814 0 0.862745098039216 0.352941176470588 0.235294117647059 Xa
+0 1 0 0 0 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+0 1 Xd
+/Def ; 
+ (FillStyle) ,
+0 /Bool (UseEvenOdd) ,
+; /Dict ;
+ /Part ,
+;
+ /Part ,
+/BasicFilter :
+(Adobe Inner Glow) 1 0 /Filter ,
+1 /Visible ,
+(DropShadow.aip) /PluginFileName ,
+/Dictionary : /NotRecorded ,
+8 /Real (blur) ,
+2 /Int (blnd) ,
+0.75 /Real (opac) ,
+1 /Int (blurType) ,
+; /Dict ;
+ /Part ,
+/BasicFilter :
+(Blend Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/Dictionary : /NotRecorded ,
+/BlendStyle : 0 1 0 0 0 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+/Def ; 
+ (BlendStyle) ,
+; /Dict ;
+ /Part ,
+;
+
+/Execution ;
+ /Def ;
+/KnownStyle :
+(Look 4) /Name ,
+/ActiveStyle :
+/CompoundFilter :
+(Chain Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/CompoundFilter :
+(Stack Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/BasicFilter :
+(Stroke Style Filter) 0 0 /Filter ,
+1 /Visible ,
+2 /FillOrStroke ,
+/Dictionary : /NotRecorded ,
+/StrokeStyle : 0 R
+1 0.971282541751862 0.387090861797333 0.004669260699302 0.07843137254902 0.156862745098039 0.470588235294118 XA
+0 1 0 0 0 Xy
+0 J 0 j 4 w 10 M []0 d
+0 XR
+1 0 Xd
+/Def ; 
+ (StrokeStyle) ,
+; /Dict ;
+ /Part ,
+/BasicFilter :
+(Conduit Filter) 0 0 /Filter ,
+1 /Visible ,
+;
+ /Part ,
+/BasicFilter :
+(Fill Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/Dictionary : /NotRecorded ,
+/FillStyle : 0 O
+0.1676966547966 0.774013876914978 0.766964197158814 0 0.862745098039216 0.352941176470588 0.235294117647059 Xa
+0 1 0 0 0 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+0 1 Xd
+/Def ; 
+ (FillStyle) ,
+0 /Bool (UseEvenOdd) ,
+; /Dict ;
+ /Part ,
+;
+ /Part ,
+/BasicFilter :
+(Adobe Fuzzy Mask) 1 0 /Filter ,
+1 /Visible ,
+(Adobe Illustrator.app) /PluginFileName ,
+/Dictionary : /NotRecorded ,
+10 /Real (Radius) ,
+; /Dict ;
+ /Part ,
+/BasicFilter :
+(Blend Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/Dictionary : /NotRecorded ,
+/BlendStyle : 0 1 0 0 0 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+/Def ; 
+ (BlendStyle) ,
+; /Dict ;
+ /Part ,
+;
+
+/Execution ;
+ /Def ;
+/KnownStyle :
+(Look 5) /Name ,
+/ActiveStyle :
+/CompoundFilter :
+(Chain Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/CompoundFilter :
+(Stack Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/BasicFilter :
+(Stroke Style Filter) 0 0 /Filter ,
+1 /Visible ,
+2 /FillOrStroke ,
+/Dictionary : /NotRecorded ,
+/StrokeStyle : 0 R
+1 0.971282541751862 0.387090861797333 0.004669260699302 0.07843137254902 0.156862745098039 0.470588235294118 XA
+0 1 0 0 0 Xy
+0 J 0 j 4 w 10 M []0 d
+0 XR
+1 0 Xd
+/Def ; 
+ (StrokeStyle) ,
+; /Dict ;
+ /Part ,
+/BasicFilter :
+(Conduit Filter) 0 0 /Filter ,
+1 /Visible ,
+;
+ /Part ,
+/BasicFilter :
+(Fill Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/Dictionary : /NotRecorded ,
+/FillStyle : 0 O
+0.1676966547966 0.774013876914978 0.766964197158814 0 0.862745098039216 0.352941176470588 0.235294117647059 Xa
+0 1 0 0 0 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+0 1 Xd
+/Def ; 
+ (FillStyle) ,
+0 /Bool (UseEvenOdd) ,
+; /Dict ;
+ /Part ,
+;
+ /Part ,
+/BasicFilter :
+(Adobe PSL Gaussian Blur) 1 0 /Filter ,
+1 /Visible ,
+(PSLFilterAdapter.aip) /PluginFileName ,
+/Dictionary : /NotRecorded ,
+5 /Real (blur) ,
+; /Dict ;
+ /Part ,
+/BasicFilter :
+(Blend Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/Dictionary : /NotRecorded ,
+/BlendStyle : 0 1 0 0 0 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+/Def ; 
+ (BlendStyle) ,
+; /Dict ;
+ /Part ,
+;
+
+/Execution ;
+ /Def ;
+/KnownStyle :
+(Look 6) /Name ,
+/ActiveStyle :
+/CompoundFilter :
+(Chain Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/CompoundFilter :
+(Stack Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/BasicFilter :
+(Stroke Style Filter) 0 0 /Filter ,
+1 /Visible ,
+2 /FillOrStroke ,
+/Dictionary : /NotRecorded ,
+/StrokeStyle : 0 R
+1 0.971282541751862 0.387090861797333 0.004669260699302 0.07843137254902 0.156862745098039 0.470588235294118 XA
+0 1 0 0 0 Xy
+0 J 0 j 4 w 10 M []0 d
+0 XR
+1 0 Xd
+/Def ; 
+ (StrokeStyle) ,
+; /Dict ;
+ /Part ,
+/BasicFilter :
+(Conduit Filter) 0 0 /Filter ,
+1 /Visible ,
+;
+ /Part ,
+/BasicFilter :
+(Fill Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/Dictionary : /NotRecorded ,
+/FillStyle : 0 O
+0.1676966547966 0.774013876914978 0.766964197158814 0 0.862745098039216 0.352941176470588 0.235294117647059 Xa
+0 1 0 0 0 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+0 1 Xd
+/Def ; 
+ (FillStyle) ,
+0 /Bool (UseEvenOdd) ,
+; /Dict ;
+ /Part ,
+;
+ /Part ,
+/BasicFilter :
+(Adobe Round Corners) 1 0 /Filter ,
+1 /Visible ,
+(Round.aip) /PluginFileName ,
+/Dictionary : /NotRecorded ,
+10 /Real (radius) ,
+; /Dict ;
+ /Part ,
+/BasicFilter :
+(Blend Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/Dictionary : /NotRecorded ,
+/BlendStyle : 0 1 0 0 0 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+/Def ; 
+ (BlendStyle) ,
+; /Dict ;
+ /Part ,
+;
+
+/Execution ;
+ /Def ;
+/KnownStyle :
+(Look 7) /Name ,
+/ActiveStyle :
+/CompoundFilter :
+(Chain Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/CompoundFilter :
+(Stack Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/BasicFilter :
+(Stroke Style Filter) 0 0 /Filter ,
+1 /Visible ,
+2 /FillOrStroke ,
+/Dictionary : /NotRecorded ,
+/StrokeStyle : 0 R
+1 0.971282541751862 0.387090861797333 0.004669260699302 0.07843137254902 0.156862745098039 0.470588235294118 XA
+0 1 0 0 0 Xy
+0 J 0 j 4 w 10 M []0 d
+0 XR
+1 0 Xd
+/Def ; 
+ (StrokeStyle) ,
+; /Dict ;
+ /Part ,
+/BasicFilter :
+(Conduit Filter) 0 0 /Filter ,
+1 /Visible ,
+;
+ /Part ,
+/BasicFilter :
+(Fill Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/Dictionary : /NotRecorded ,
+/FillStyle : 0 O
+0.1676966547966 0.774013876914978 0.766964197158814 0 0.862745098039216 0.352941176470588 0.235294117647059 Xa
+0 1 0 0 0 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+0 1 Xd
+/Def ; 
+ (FillStyle) ,
+0 /Bool (UseEvenOdd) ,
+; /Dict ;
+ /Part ,
+;
+ /Part ,
+/BasicFilter :
+(Adobe Zigzag) 1 0 /Filter ,
+1 /Visible ,
+(Adobe Illustrator.app) /PluginFileName ,
+/Dictionary : /NotRecorded ,
+4 /Real (ridges) ,
+6 /Real (amount) ,
+0 /Bool (relAmount) ,
+0 /Real (roundness) ,
+1 /Bool (absoluteness) ,
+; /Dict ;
+ /Part ,
+/BasicFilter :
+(Blend Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/Dictionary : /NotRecorded ,
+/BlendStyle : 0 1 0 0 0 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+/Def ; 
+ (BlendStyle) ,
+; /Dict ;
+ /Part ,
+;
+
+/Execution ;
+ /Def ;
+/KnownStyle :
+(Look 8) /Name ,
+/ActiveStyle :
+/CompoundFilter :
+(Chain Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/CompoundFilter :
+(Stack Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/BasicFilter :
+(Stroke Style Filter) 0 0 /Filter ,
+1 /Visible ,
+2 /FillOrStroke ,
+/Dictionary : /NotRecorded ,
+/StrokeStyle : 0 R
+1 0.971282541751862 0.387090861797333 0.004669260699302 0.07843137254902 0.156862745098039 0.470588235294118 XA
+0 1 0 0 0 Xy
+0 J 0 j 4 w 10 M []0 d
+0 XR
+1 0 Xd
+/Def ; 
+ (StrokeStyle) ,
+; /Dict ;
+ /Part ,
+/BasicFilter :
+(Conduit Filter) 0 0 /Filter ,
+1 /Visible ,
+;
+ /Part ,
+/BasicFilter :
+(Fill Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/Dictionary : /NotRecorded ,
+/FillStyle : 0 O
+0.1676966547966 0.774013876914978 0.766964197158814 0 0.862745098039216 0.352941176470588 0.235294117647059 Xa
+0 1 0 0 0 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+0 1 Xd
+/Def ; 
+ (FillStyle) ,
+0 /Bool (UseEvenOdd) ,
+; /Dict ;
+ /Part ,
+;
+ /Part ,
+/BasicFilter :
+(Adobe Punk and Bloat) 1 0 /Filter ,
+1 /Visible ,
+(Adobe Illustrator.app) /PluginFileName ,
+/Dictionary : /NotRecorded ,
+40 /Real (d_factor) ,
+; /Dict ;
+ /Part ,
+/BasicFilter :
+(Blend Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/Dictionary : /NotRecorded ,
+/BlendStyle : 0 1 0 0 0 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+/Def ; 
+ (BlendStyle) ,
+; /Dict ;
+ /Part ,
+;
+
+/Execution ;
+ /Def ;
+/KnownStyle :
+(Look 9) /Name ,
+/ActiveStyle :
+/CompoundFilter :
+(Chain Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/CompoundFilter :
+(Stack Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/BasicFilter :
+(Stroke Style Filter) 0 0 /Filter ,
+1 /Visible ,
+2 /FillOrStroke ,
+/Dictionary : /NotRecorded ,
+/StrokeStyle : 0 R
+1 0.971282541751862 0.387090861797333 0.004669260699302 0.07843137254902 0.156862745098039 0.470588235294118 XA
+0 1 0 0 0 Xy
+0 J 0 j 4 w 10 M []0 d
+0 XR
+1 0 Xd
+/Def ; 
+ (StrokeStyle) ,
+; /Dict ;
+ /Part ,
+/BasicFilter :
+(Conduit Filter) 0 0 /Filter ,
+1 /Visible ,
+;
+ /Part ,
+/BasicFilter :
+(Fill Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/Dictionary : /NotRecorded ,
+/FillStyle : 0 O
+0.1676966547966 0.774013876914978 0.766964197158814 0 0.862745098039216 0.352941176470588 0.235294117647059 Xa
+0 1 0 0 0 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+0 1 Xd
+/Def ; 
+ (FillStyle) ,
+0 /Bool (UseEvenOdd) ,
+; /Dict ;
+ /Part ,
+;
+ /Part ,
+/BasicFilter :
+(Adobe Roughen) 1 0 /Filter ,
+1 /Visible ,
+(Adobe Illustrator.app) /PluginFileName ,
+/Dictionary : /NotRecorded ,
+5 /Real (asiz) ,
+10 /Real (detail) ,
+5 /Real (size) ,
+10 /Real (dtal) ,
+0 /Bool (absoluteness) ,
+; /Dict ;
+ /Part ,
+/BasicFilter :
+(Blend Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/Dictionary : /NotRecorded ,
+/BlendStyle : 0 1 0 0 0 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+/Def ; 
+ (BlendStyle) ,
+; /Dict ;
+ /Part ,
+;
+
+/Execution ;
+ /Def ;
+/KnownStyle :
+(Look 10) /Name ,
+/ActiveStyle :
+/CompoundFilter :
+(Chain Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/CompoundFilter :
+(Stack Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/BasicFilter :
+(Stroke Style Filter) 0 0 /Filter ,
+1 /Visible ,
+2 /FillOrStroke ,
+/Dictionary : /NotRecorded ,
+/StrokeStyle : 0 R
+1 0.971282541751862 0.387090861797333 0.004669260699302 0.07843137254902 0.156862745098039 0.470588235294118 XA
+0 1 0 0 0 Xy
+0 J 0 j 4 w 10 M []0 d
+0 XR
+1 0 Xd
+/Def ; 
+ (StrokeStyle) ,
+; /Dict ;
+ /Part ,
+/BasicFilter :
+(Conduit Filter) 0 0 /Filter ,
+1 /Visible ,
+;
+ /Part ,
+/BasicFilter :
+(Fill Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/Dictionary : /NotRecorded ,
+/FillStyle : 0 O
+0.1676966547966 0.774013876914978 0.766964197158814 0 0.862745098039216 0.352941176470588 0.235294117647059 Xa
+0 1 0 0 0 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+0 1 Xd
+/Def ; 
+ (FillStyle) ,
+0 /Bool (UseEvenOdd) ,
+; /Dict ;
+ /Part ,
+;
+ /Part ,
+/BasicFilter :
+(Adobe Offset Path) 1 0 /Filter ,
+1 /Visible ,
+(OffsetPath.aip) /PluginFileName ,
+/Dictionary : /NotRecorded ,
+0 /Int (jntp) ,
+8 /Real (ofst) ,
+4 /Real (mlim) ,
+; /Dict ;
+ /Part ,
+/BasicFilter :
+(Blend Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/Dictionary : /NotRecorded ,
+/BlendStyle : 0 1 0 0 0 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+/Def ; 
+ (BlendStyle) ,
+; /Dict ;
+ /Part ,
+;
+
+/Execution ;
+ /Def ;
+/KnownStyle :
+(Look 11) /Name ,
+/ActiveStyle :
+/CompoundFilter :
+(Chain Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/CompoundFilter :
+(Stack Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/BasicFilter :
+(Stroke Style Filter) 0 0 /Filter ,
+1 /Visible ,
+2 /FillOrStroke ,
+/Dictionary : /NotRecorded ,
+/StrokeStyle : 0 R
+1 0.971282541751862 0.387090861797333 0.004669260699302 0.07843137254902 0.156862745098039 0.470588235294118 XA
+0 1 0 0 0 Xy
+0 J 0 j 4 w 10 M []0 d
+0 XR
+1 0 Xd
+/Def ; 
+ (StrokeStyle) ,
+; /Dict ;
+ /Part ,
+/BasicFilter :
+(Conduit Filter) 0 0 /Filter ,
+1 /Visible ,
+;
+ /Part ,
+/BasicFilter :
+(Fill Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/Dictionary : /NotRecorded ,
+/FillStyle : 0 O
+0.1676966547966 0.774013876914978 0.766964197158814 0 0.862745098039216 0.352941176470588 0.235294117647059 Xa
+0 1 0 0 0 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+0 1 Xd
+/Def ; 
+ (FillStyle) ,
+0 /Bool (UseEvenOdd) ,
+; /Dict ;
+ /Part ,
+;
+ /Part ,
+/BasicFilter :
+(Adobe Transform) 1 0 /Filter ,
+1 /Visible ,
+(Transform.aip) /PluginFileName ,
+/Dictionary : /NotRecorded ,
+80 /Real (scaleH_Percent) ,
+80 /Real (scaleV_Percent) ,
+10 /Real (moveV_Pts) ,
+20 /Real (moveH_Pts) ,
+20 /Real (rotate_Degrees) ,
+3 /Int (numCopies) ,
+4 /Int (pinPoint) ,
+0 /Bool (reflectX) ,
+0 /Bool (reflectY) ,
+0 /Bool (randomize) ,
+1 /Bool (scaleLines) ,
+1 /Bool (transformObjects) ,
+0 /Bool (transformPatterns) ,
+; /Dict ;
+ /Part ,
+/BasicFilter :
+(Blend Style Filter) 0 0 /Filter ,
+1 /Visible ,
+/Dictionary : /NotRecorded ,
+/BlendStyle : 0 1 0 0 0 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+/Def ; 
+ (BlendStyle) ,
+; /Dict ;
+ /Part ,
+;
+
+/Execution ;
+ /Def ;
+%%EndSetup
+%AI5_BeginLayer
+1 1 1 1 0 0 1 0 79 128 255 0 50 0 Lb
+(Art) Ln
+0 A
+0 Xw
+0 Ae
+u
+0 Ap
+1 0.75 0 0 1 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+%AI5_File:
+%AI5_BeginRaster
+() 1 XG
+/DeviceRGB XN
+[ 0.24 0 0 0.24 29.8800000000001 -29.8799999999992 ] 0 0 1 1 1 1 8 3 1 17 1 0 4 4 0 0
+%%BeginData: 6
+XI
+0001
+%%EndData
+XH
+%AI5_EndRaster
+N
+%_/ArtDictionary :
+%_0.24 /Real (Raster Art Original Scale) ,
+%_;
+%_
+0 Ae
+u
+4 As
+0 O
+0.1676966547966 0.774013876914978 0.766964197158814 0 0.862745098039216 0.352941176470588 0.235294117647059 Xa
+0 1 0 0 0 Xy
+40 -100 m
+40 -40 L
+120 -40 L
+120 -100 L
+40 -100 L
+f
+4 As
+0 R
+1 0.971282541751862 0.387090861797333 0.004669260699302 0.07843137254902 0.156862745098039 0.470588235294118 XA
+4 w
+40 -100 m
+40 -40 L
+120 -40 L
+120 -100 L
+40 -100 L
+s
+U
+9 () XW
+U
+%_/ArtDictionary :
+%_/XMLUID : (Adobe_Drop_Shadow) ; (AI10_ArtUID) ,
+%_;
+%_
+1 w
+0 0 Xd
+6 () XW
+%_4 As
+%_40 -100 m
+%_40 -40 L
+%_120 -40 L
+%_120 -100 L
+%_40 -100 L
+%_n
+%_/ArtDictionary :
+%_/XMLUID : (Adobe_Drop_Shadow) ; (AI10_ArtUID) ,
+%_;
+%_
+1 (Look 1) XW
+0 Ae
+u
+2 0.75 0 0 1 Xy
+%AI5_File:
+%AI5_BeginRaster
+() 1 XG
+/DeviceRGB XN
+[ 0.24 0 0 0.24 153.84 -13.9200000000001 ] 0 0 1 1 1 1 8 3 1 17 1 0 4 4 0 0
+%%BeginData: 6
+XI
+0001
+%%EndData
+XH
+%AI5_EndRaster
+N
+%_/ArtDictionary :
+%_0.24 /Real (Raster Art Original Scale) ,
+%_;
+%_
+0 Ae
+u
+4 As
+0 O
+0.1676966547966 0.774013876914978 0.766964197158814 0 0.862745098039216 0.352941176470588 0.235294117647059 Xa
+0 1 0 0 0 Xy
+180 -100 m
+180 -40 L
+260 -40 L
+260 -100 L
+180 -100 L
+f
+4 As
+0 R
+1 0.971282541751862 0.387090861797333 0.004669260699302 0.07843137254902 0.156862745098039 0.470588235294118 XA
+4 w
+180 -100 m
+180 -40 L
+260 -40 L
+260 -100 L
+180 -100 L
+s
+U
+9 () XW
+U
+%_/ArtDictionary :
+%_/XMLUID : (Adobe_Outer_Glow) ; (AI10_ArtUID) ,
+%_;
+%_
+1 w
+0 0 Xd
+6 () XW
+%_4 As
+%_180 -100 m
+%_180 -40 L
+%_260 -40 L
+%_260 -100 L
+%_180 -100 L
+%_n
+%_/ArtDictionary :
+%_/XMLUID : (Adobe_Outer_Glow) ; (AI10_ArtUID) ,
+%_;
+%_
+1 (Look 2) XW
+0 Ae
+u
+0 Ae
+u
+4 As
+0 O
+0.1676966547966 0.774013876914978 0.766964197158814 0 0.862745098039216 0.352941176470588 0.235294117647059 Xa
+320 -100 m
+320 -40 L
+400 -40 L
+400 -100 L
+320 -100 L
+f
+4 As
+0 R
+1 0.971282541751862 0.387090861797333 0.004669260699302 0.07843137254902 0.156862745098039 0.470588235294118 XA
+4 w
+320 -100 m
+320 -40 L
+400 -40 L
+400 -100 L
+320 -100 L
+s
+U
+9 () XW
+0 Ae
+u
+4 As
+0 O
+0 0 0 0 1 1 1 Xa
+1 w
+320 -100 m
+320 -40 L
+400 -40 L
+400 -100 L
+320 -100 L
+f
+4 As
+0 R
+0 0 0 0 1 1 1 XA
+4 w
+320 -100 m
+320 -40 L
+400 -40 L
+400 -100 L
+320 -100 L
+s
+U
+%_/ArtDictionary :
+%_/Mask :
+%_0 /Bool (Clipping) ,
+%_1 /Bool (Inverted) ,
+%_0 /Bool (Disabled) ,
+%_X=
+%_0 Ae
+%_u
+%_1 w
+%_%AI5_File:
+%_%AI5_BeginRaster
+%_() 1 XG
+%_/DeviceGray XN
+%_[ 0.24 0 0 0.24 315.84 -36 ] 0 0 1 1 1 1 8 1 0 0 1 0 4 4 0 0
+%%BeginData: 4
+XI
+01
+%%EndData
+XH
+%AI5_EndRaster
+%_N
+%_/ArtDictionary :
+%_0.24 /Real (Raster Art Original Scale) ,
+%_;
+%_
+%_U
+%_9 () XW
+%_X+
+%_ (Art) ,
+%_1 /Bool (Linked) ,
+%_; (AI9_Mask) ,
+%_;
+%_
+2 0.75 0 2 1 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+0 0 Xd
+6 () XW
+U
+%_/ArtDictionary :
+%_/XMLUID : (Adobe_Inner_Glow) ; (AI10_ArtUID) ,
+%_;
+%_
+0 1 0 0 0 Xy
+0 0 Xd
+6 () XW
+%_4 As
+%_320 -100 m
+%_320 -40 L
+%_400 -40 L
+%_400 -100 L
+%_320 -100 L
+%_n
+%_/ArtDictionary :
+%_/XMLUID : (Adobe_Inner_Glow) ; (AI10_ArtUID) ,
+%_;
+%_
+1 (Look 3) XW
+0 Ae
+u
+0 Ae
+u
+4 As
+0 O
+0.1676966547966 0.774013876914978 0.766964197158814 0 0.862745098039216 0.352941176470588 0.235294117647059 Xa
+460 -100 m
+460 -40 L
+540 -40 L
+540 -100 L
+460 -100 L
+f
+4 As
+0 R
+1 0.971282541751862 0.387090861797333 0.004669260699302 0.07843137254902 0.156862745098039 0.470588235294118 XA
+4 w
+460 -100 m
+460 -40 L
+540 -40 L
+540 -100 L
+460 -100 L
+s
+U
+%_/ArtDictionary :
+%_/Mask :
+%_0 /Bool (Clipping) ,
+%_0 /Bool (Inverted) ,
+%_0 /Bool (Disabled) ,
+%_X=
+%_0 Ae
+%_u
+%_1 w
+%_%AI5_File:
+%_%AI5_BeginRaster
+%_() 1 XG
+%_/DeviceGray XN
+%_[ 0.24 0 0 0.24 456 -36 ] 0 0 1 1 1 1 8 1 0 0 1 0 4 4 0 0
+%%BeginData: 4
+XI
+01
+%%EndData
+XH
+%AI5_EndRaster
+%_N
+%_/ArtDictionary :
+%_0.24 /Real (Raster Art Original Scale) ,
+%_1 /Bool (AI9 Fuzzy Mask) ,
+%_;
+%_
+%_U
+%_9 () XW
+%_X+
+%_ (Art) ,
+%_1 /Bool (Linked) ,
+%_; (AI9_Mask) ,
+%_;
+%_
+0 1 0 2 1 Xy
+0 J 0 j 1 w 10 M []0 d
+0 XR
+0 0 Xd
+6 () XW
+U
+%_/ArtDictionary :
+%_/XMLUID : (Adobe_Fuzzy_Mask) ; (AI10_ArtUID) ,
+%_;
+%_
+0 1 0 0 0 Xy
+0 0 Xd
+6 () XW
+%_4 As
+%_460 -100 m
+%_460 -40 L
+%_540 -40 L
+%_540 -100 L
+%_460 -100 L
+%_n
+%_/ArtDictionary :
+%_/XMLUID : (Adobe_Fuzzy_Mask) ; (AI10_ArtUID) ,
+%_/Array :
+%_(AI Auto Rasterize) /String ,
+%_; (Adobe_AI9_Observed_Key_Strings) ,
+%_;
+%_
+1 (Look 4) XW
+0 Ae
+u
+0 1 0 0 1 Xy
+%AI5_File:
+%AI5_BeginRaster
+() 1 XG
+/DeviceRGB XN
+[ 0.24 0 0 0.24 561.84 -1.92000000000007 ] 0 0 1 1 1 1 8 3 1 17 1 0 4 4 0 0
+%%BeginData: 6
+XI
+0001
+%%EndData
+XH
+%AI5_EndRaster
+N
+%_/ArtDictionary :
+%_0.24 /Real (Raster Art Original Scale) ,
+%_;
+%_
+U
+%_/ArtDictionary :
+%_/XMLUID : (Adobe_PSL_Gaussian_Blur) ; (AI10_ArtUID) ,
+%_;
+%_
+0 1 0 0 0 Xy
+0 0 Xd
+6 () XW
+%_4 As
+%_600 -100 m
+%_600 -40 L
+%_680 -40 L
+%_680 -100 L
+%_600 -100 L
+%_n
+%_/ArtDictionary :
+%_/XMLUID : (Adobe_PSL_Gaussian_Blur) ; (AI10_ArtUID) ,
+%_;
+%_
+1 (Look 5) XW
+0 Ae
+u
+8 As
+0 O
+0.1676966547966 0.774013876914978 0.766964197158814 0 0.862745098039216 0.352941176470588 0.235294117647059 Xa
+890 -100 m
+884.5 -100 880 -95.5 880 -90 c
+880 -50 l
+880 -44.5 884.5 -40 890 -40 c
+950 -40 l
+955.5 -40 960 -44.5 960 -50 c
+960 -90 l
+960 -95.5 955.5 -100 950 -100 c
+890 -100 l
+f
+8 As
+0 R
+1 0.971282541751862 0.387090861797333 0.004669260699302 0.07843137254902 0.156862745098039 0.470588235294118 XA
+4 w
+890 -100 m
+884.5 -100 880 -95.5 880 -90 c
+880 -50 l
+880 -44.5 884.5 -40 890 -40 c
+950 -40 l
+955.5 -40 960 -44.5 960 -50 c
+960 -90 l
+960 -95.5 955.5 -100 950 -100 c
+890 -100 l
+s
+U
+%_/ArtDictionary :
+%_/XMLUID : (Adobe_Round_Corners) ; (AI10_ArtUID) ,
+%_;
+%_
+1 w
+0 0 Xd
+6 () XW
+%_4 As
+%_880 -100 m
+%_880 -40 L
+%_960 -40 L
+%_960 -100 L
+%_880 -100 L
+%_n
+%_/ArtDictionary :
+%_/XMLUID : (Adobe_Round_Corners) ; (AI10_ArtUID) ,
+%_;
+%_
+1 (Look 6) XW
+0 Ae
+u
+20 As
+0 O
+0.1676966547966 0.774013876914978 0.766964197158814 0 0.862745098039216 0.352941176470588 0.235294117647059 Xa
+1016.4012311697 -104.800923109055 m
+1026 -88.0043502191475 L
+1014 -76.0045324855673 L
+1026 -64.0085165138426 L
+1014 -52.0042586503259 L
+1023.60165274143 -44.7987598180771 L
+1035.99419935811 -34 L
+1051.9939570356 -46 L
+1067.99450411045 -34 L
+1083.99725205522 -46 L
+1103.5987688303 -35.1990768909454 L
+1094 -51.9956492563142 L
+1106 -63.995468038971 L
+1094 -75.9914829616191 L
+1106 -87.9957418742142 L
+1096.39834725857 -95.2012398242951 L
+1084.00580116642 -106 L
+1068.00604243986 -94 L
+1052.00549641409 -106 L
+1035.20095636625 -94.0538136959076 L
+1016.4012311697 -104.800923109055 L
+f
+20 As
+0 R
+1 0.971282541751862 0.387090861797333 0.004669260699302 0.07843137254902 0.156862745098039 0.470588235294118 XA
+4 w
+1016.4012311697 -104.800923109055 m
+1026 -88.0043502191475 L
+1014 -76.0045324855673 L
+1026 -64.0085165138426 L
+1014 -52.0042586503259 L
+1023.60165274143 -44.7987598180771 L
+1035.99419935811 -34 L
+1051.9939570356 -46 L
+1067.99450411045 -34 L
+1083.99725205522 -46 L
+1103.5987688303 -35.1990768909454 L
+1094 -51.9956492563142 L
+1106 -63.995468038971 L
+1094 -75.9914829616191 L
+1106 -87.9957418742142 L
+1096.39834725857 -95.2012398242951 L
+1084.00580116642 -106 L
+1068.00604243986 -94 L
+1052.00549641409 -106 L
+1035.20095636625 -94.0538136959076 L
+1016.4012311697 -104.800923109055 L
+s
+U
+%_/ArtDictionary :
+%_/XMLUID : (Adobe_Zigzag) ; (AI10_ArtUID) ,
+%_;
+%_
+1 w
+0 0 Xd
+6 () XW
+%_4 As
+%_1020 -100 m
+%_1020 -40 L
+%_1100 -40 L
+%_1100 -100 L
+%_1020 -100 L
+%_n
+%_/ArtDictionary :
+%_/XMLUID : (Adobe_Zigzag) ; (AI10_ArtUID) ,
+%_;
+%_
+1 (Look 7) XW
+0 Ae
+u
+4 As
+0 O
+0.1676966547966 0.774013876914978 0.766964197158814 0 0.862745098039216 0.352941176470588 0.235294117647059 Xa
+56 -228 m
+24 -252 24 -168 56 -192 C
+24 -168 136 -168 104 -192 C
+136 -168 136 -252 104 -228 C
+136 -252 24 -252 56 -228 C
+f
+4 As
+0 R
+1 0.971282541751862 0.387090861797333 0.004669260699302 0.07843137254902 0.156862745098039 0.470588235294118 XA
+4 w
+56 -228 m
+24 -252 24 -168 56 -192 C
+24 -168 136 -168 104 -192 C
+136 -168 136 -252 104 -228 C
+136 -252 24 -252 56 -228 C
+s
+U
+%_/ArtDictionary :
+%_/XMLUID : (Adobe_Punk_and_Bloat) ; (AI10_ArtUID) ,
+%_;
+%_
+1 w
+0 0 Xd
+6 () XW
+%_4 As
+%_40 -240 m
+%_40 -180 L
+%_120 -180 L
+%_120 -240 L
+%_40 -240 L
+%_n
+%_/ArtDictionary :
+%_/XMLUID : (Adobe_Punk_and_Bloat) ; (AI10_ArtUID) ,
+%_;
+%_
+1 (Look 8) XW
+0 Ae
+u
+38 As
+0 O
+0.1676966547966 0.774013876914978 0.766964197158814 0 0.862745098039216 0.352941176470588 0.235294117647059 Xa
+457.749205300943 -242.18501579841 m
+462.998748779297 -232.502997984906 L
+460.432264328003 -225.006008566173 L
+457.693655252457 -217.508888063743 L
+460.105594158173 -210.009830061063 L
+458.993499517441 -202.508166132686 L
+456.562028884888 -195.008879582132 L
+458.715903282166 -187.504439772058 L
+461.380023402716 -181.337145065565 L
+467.271270951409 -180.215704917908 L
+474.543679382295 -179.000335693359 L
+481.811216888636 -182.307809829712 L
+489.081907165542 -182.495803833008 L
+496.352585462255 -177.411664128304 L
+503.623390892943 -183.928220272064 L
+510.896075118323 -180.824121952057 L
+518.171286753845 -183.917233943939 L
+525.444192833253 -181.064363479614 L
+532.722096416626 -181.46232509613 L
+540.593070468083 -179.424261864986 L
+540.604632616043 -187.497001910444 L
+541.369548559189 -194.993991474796 L
+542.977996110916 -202.491112167243 L
+539.767204761505 -209.990169924147 L
+541.787041902542 -217.491833989425 L
+541.175450801849 -224.991120619527 L
+539.195654392242 -232.495560248914 L
+538.428679297587 -238.47750151226 L
+532.728729209216 -241.837336301804 L
+525.456320643862 -240.299203395844 L
+518.188783188405 -240.881252527237 L
+510.918092612084 -237.456343173981 L
+503.647414781015 -242.782677650452 L
+496.376608995202 -238.720541954041 L
+489.103925114915 -242.667928099632 L
+481.82871328497 -240.443983316422 L
+474.555807500175 -243.813959166408 L
+466.830069493441 -236.555372828356 L
+457.749205300943 -242.18501579841 L
+f
+38 As
+0 R
+1 0.971282541751862 0.387090861797333 0.004669260699302 0.07843137254902 0.156862745098039 0.470588235294118 XA
+4 w
+461.986799017971 -238.071264676271 m
+457.723441243172 -232.502998215497 L
+462.821985721588 -225.006008461716 L
+461.793878078461 -217.508887884516 L
+460.476699352264 -210.009830044841 L
+456.376720488071 -202.508166247069 L
+459.11264371872 -195.008879470643 L
+457.194372415543 -187.504439838565 L
+462.368772736031 -182.295173233437 L
+467.271270951409 -183.330790042877 L
+474.543679382295 -179.288674592972 L
+481.811216888636 -176.045655690134 L
+489.081907165542 -182.383984088898 L
+496.352585462255 -182.787804603577 L
+503.623390892943 -177.283730626106 L
+510.896075118323 -179.659779548645 L
+518.171286753845 -182.173772335053 L
+525.444192833253 -180.036988258362 L
+532.722096416626 -183.272438526154 L
+540.496020868841 -179.51847521446 L
+543.080782473087 -187.497002018679 L
+541.098300218582 -194.993991462939 L
+539.973509788513 -202.491112035912 L
+540.209845304489 -209.990169943496 L
+542.183782458305 -217.491834006767 L
+540.391735553741 -224.99112058527 L
+542.7392193079 -232.495560403808 L
+537.636838013094 -237.710263381736 L
+532.728729354996 -243.504867702723 L
+525.456320282891 -236.170171260834 L
+518.188782787242 -236.292489528656 L
+510.91809263409 -237.70805978775 L
+503.647414308499 -237.377727508545 L
+496.376608962952 -238.351634502411 L
+489.103925172053 -243.321512520313 L
+481.82871304677 -237.719290733337 L
+474.555807047936 -238.640949726105 L
+467.155421941137 -240.798176834795 L
+461.986799017971 -238.071264676271 L
+s
+U
+%_/ArtDictionary :
+%_/XMLUID : (Adobe_Roughen) ; (AI10_ArtUID) ,
+%_;
+%_
+1 w
+0 0 Xd
+6 () XW
+%_4 As
+%_460 -240 m
+%_460 -180 L
+%_540 -180 L
+%_540 -240 L
+%_460 -240 L
+%_n
+%_/ArtDictionary :
+%_/XMLUID : (Adobe_Roughen) ; (AI10_ArtUID) ,
+%_/Dictionary :
+%_/Dictionary :
+%_(Adobe Roughen) /String (5) ,
+%_; (Adobe_Instance_Data_ID_Map) ,
+%_/Dictionary :
+%_/-409943022 /Int (Roughen:random seed) ,
+%_; (5) ,
+%_; (Adobe_AI9_Execution_Instance_Data) ,
+%_;
+%_
+1 (Look 9) XW
+0 Ae
+u
+8 As
+0 O
+0.1676966547966 0.774013876914978 0.766964197158814 0 0.862745098039216 0.352941176470588 0.235294117647059 Xa
+740 -248 m
+735.58203125 -248 732 -244.41796875 732 -240 C
+732 -180 L
+732 -175.58203125 735.58203125 -172 740 -172 C
+820 -172 L
+824.41796875 -172 828 -175.58203125 828 -180 C
+828 -240 L
+828 -244.41796875 824.41796875 -248 820 -248 C
+740 -248 L
+f
+8 As
+0 R
+1 0.971282541751862 0.387090861797333 0.004669260699302 0.07843137254902 0.156862745098039 0.470588235294118 XA
+4 w
+740 -248 m
+735.58203125 -248 732 -244.41796875 732 -240 C
+732 -180 L
+732 -175.58203125 735.58203125 -172 740 -172 C
+820 -172 L
+824.41796875 -172 828 -175.58203125 828 -180 C
+828 -240 L
+828 -244.41796875 824.41796875 -248 820 -248 C
+740 -248 L
+s
+U
+%_/ArtDictionary :
+%_/XMLUID : (Adobe_Offset_Path) ; (AI10_ArtUID) ,
+%_;
+%_
+1 w
+0 0 Xd
+6 () XW
+%_4 As
+%_740 -240 m
+%_740 -180 L
+%_820 -180 L
+%_820 -240 L
+%_740 -240 L
+%_n
+%_/ArtDictionary :
+%_/XMLUID : (Adobe_Offset_Path) ; (AI10_ArtUID) ,
+%_;
+%_
+1 (Look 10) XW
+0 Ae
+u
+0 Ae
+u
+4 As
+0 O
+0.1676966547966 0.774013876914978 0.766964197158814 0 0.862745098039216 0.352941176470588 0.235294117647059 Xa
+1080 -210 m
+1080 -150 L
+1160 -150 L
+1160 -210 L
+1080 -210 L
+f
+4 As
+0 R
+1 0.971282541751862 0.387090861797333 0.004669260699302 0.07843137254902 0.156862745098039 0.470588235294118 XA
+4 w
+1080 -210 m
+1080 -150 L
+1160 -150 L
+1160 -210 L
+1080 -210 L
+s
+U
+9 () XW
+0 Ae
+u
+4 As
+0 O
+0.1676966547966 0.774013876914978 0.766964197158814 0 0.862745098039216 0.352941176470588 0.235294117647059 Xa
+1 w
+1060 -220 m
+1060 -160 L
+1140 -160 L
+1140 -220 L
+1060 -220 L
+f
+4 As
+0 R
+1 0.971282541751862 0.387090861797333 0.004669260699302 0.07843137254902 0.156862745098039 0.470588235294118 XA
+4 w
+1060 -220 m
+1060 -160 L
+1140 -160 L
+1140 -220 L
+1060 -220 L
+s
+U
+9 () XW
+0 Ae
+u
+4 As
+0 O
+0.1676966547966 0.774013876914978 0.766964197158814 0 0.862745098039216 0.352941176470588 0.235294117647059 Xa
+1 w
+1040 -230 m
+1040 -170 L
+1120 -170 L
+1120 -230 L
+1040 -230 L
+f
+4 As
+0 R
+1 0.971282541751862 0.387090861797333 0.004669260699302 0.07843137254902 0.156862745098039 0.470588235294118 XA
+4 w
+1040 -230 m
+1040 -170 L
+1120 -170 L
+1120 -230 L
+1040 -230 L
+s
+U
+9 () XW
+0 Ae
+u
+4 As
+0 O
+0.1676966547966 0.774013876914978 0.766964197158814 0 0.862745098039216 0.352941176470588 0.235294117647059 Xa
+1 w
+1020 -240 m
+1020 -180 L
+1100 -180 L
+1100 -240 L
+1020 -240 L
+f
+4 As
+0 R
+1 0.971282541751862 0.387090861797333 0.004669260699302 0.07843137254902 0.156862745098039 0.470588235294118 XA
+4 w
+1020 -240 m
+1020 -180 L
+1100 -180 L
+1100 -240 L
+1020 -240 L
+s
+U
+9 () XW
+U
+%_/ArtDictionary :
+%_/XMLUID : (Adobe_Transform) ; (AI10_ArtUID) ,
+%_;
+%_
+1 w
+0 0 Xd
+6 () XW
+%_4 As
+%_1020 -240 m
+%_1020 -180 L
+%_1100 -180 L
+%_1100 -240 L
+%_1020 -240 L
+%_n
+%_/ArtDictionary :
+%_/XMLUID : (Adobe_Transform) ; (AI10_ArtUID) ,
+%_/Dictionary :
+%_/Dictionary :
+%_(Adobe Transform) /String (5) ,
+%_; (Adobe_Instance_Data_ID_Map) ,
+%_/Dictionary :
+%_/-409943023 /Int (Transform:random seed) ,
+%_; (5) ,
+%_; (Adobe_AI9_Execution_Instance_Data) ,
+%_;
+%_
+1 (Look 11) XW
+LB
+%AI5_EndLayer--
+%%Trailer

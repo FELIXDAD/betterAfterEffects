@@ -93,7 +93,7 @@ fn delete_opinions(
         tx.apply_to(proposal, Op::DeletePrim { path })?;
         return Ok(());
     }
-    let attrs: Vec<String> = spec.attrs.keys().cloned().collect();
+    let attrs: Vec<String> = spec.attrs.keys().map(|n| n.to_string()).collect();
     let (typed, refers) = (spec.prim_type.is_some(), !spec.references.is_empty());
     let children = layer.map(|l| l.children(&path)).unwrap_or_default();
     for attr in attrs {
@@ -297,7 +297,7 @@ impl Command for AcceptProposal {
             .flat_map(|(path, spec)| {
                 spec.attrs.keys().map(move |attr| KeptAttr {
                     path: path.clone(),
-                    attr: attr.clone(),
+                    attr: attr.to_string(),
                 })
             })
             .filter(|k| changed_since_proposed(tx.stage(), &p.sublayer, &k.path, &k.attr))
@@ -582,7 +582,7 @@ pub fn summarize(stage: &Stage, id: &SublayerId) -> Option<ProposalSummary> {
             let spec = layer.spec(&path)?;
             let created = spec.specifier == Specifier::Def;
             let structure = spec.prim_type.is_some() || !spec.references.is_empty();
-            let attrs: Vec<String> = spec.attrs.keys().cloned().collect();
+            let attrs: Vec<String> = spec.attrs.keys().map(|n| n.to_string()).collect();
             (created || structure || !attrs.is_empty()).then_some(ProposedPrim {
                 path,
                 created,

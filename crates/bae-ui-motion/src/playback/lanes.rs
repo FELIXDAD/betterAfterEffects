@@ -73,6 +73,44 @@ impl Throttle {
     }
 }
 
+/// The later times of a version of the project whose pictures were made ready.
+#[derive(Default)]
+pub(super) struct Looked {
+    /// The project's revision and the comp.
+    version: (u64, u64),
+    times: VecDeque<Time>,
+    /// When the first of them was looked at.
+    since: Option<Instant>,
+}
+
+impl Looked {
+    /// Whether nobody looked at `time` yet: whoever asks does now. While edits follow
+    /// one another each is a version of its own, and one in half a second is enough.
+    fn first(&mut self, version: (u64, u64), time: Time) -> bool {
+        if self.version != version || self.since.is_none() {
+            let edits = self
+                .since
+                .is_some_and(|at| at.elapsed() < Duration::from_millis(500));
+            if edits {
+                return false;
+            }
+            *self = Self {
+                version,
+                times: VecDeque::new(),
+                since: Some(Instant::now()),
+            };
+        }
+        let first = !self.times.contains(&time);
+        if first {
+            self.times.push_back(time);
+            if self.times.len() > 8 {
+                self.times.pop_front();
+            }
+        }
+        first
+    }
+}
+
 /// One version of the project, for the frames drawn from it.
 #[derive(Clone)]
 struct Version {
@@ -171,7 +209,6 @@ impl Evaluate {
         eval.set_image_samples(Some(samples.clone()));
         let mut anim = AnimEvaluator::new(None).with_purpose(RenderPurpose::Preview);
         anim.set_preview_files(scene.files.files.clone());
-        anim.set_nested_switches(scene.key.nested_switches);
         let mut engine = RenderEngine::new(gpu.clone(), 0);
         sync_engine(&mut engine, &scene);
         Self {
@@ -208,17 +245,12 @@ impl Evaluate {
             return;
         }
         let (old, new) = (&self.scene.key, &scene.key);
-        if old.files != new.files
-            || old.sources != new.sources
-            || old.effects != new.effects
-            || old.nested_switches != new.nested_switches
-        {
+        if old.files != new.files || old.sources != new.sources || old.effects != new.effects {
             self.engine = RenderEngine::new(self.gpu.clone(), 0);
             sync_engine(&mut self.engine, scene);
             self.forget_samples();
         }
         self.anim.set_preview_files(scene.files.files.clone());
-        self.anim.set_nested_switches(new.nested_switches);
         self.scene = scene.clone();
     }
 
@@ -288,6 +320,23 @@ impl Evaluate {
         })
     }
 
+    /// Has the pictures of the next second made ready ([`Demand::soon`]): a shot that
+    /// begins with many held playback up until they were all decoded. Each of those
+    /// times is looked at once, by whichever lane comes to it first.
+    fn look_ahead(&mut self, stage: &Stage, now: Time, soon: &[Time], shared: &Shared) {
+        for &time in soon {
+            let version = (self.scene.key.revision, comp_id(&self.scene.key.path));
+            let first = shared.looked.lock().unwrap().first(version, time);
+            if first && let Ok((_, comp, _)) = self.evaluate(stage, time) {
+                let [x, y] = self.scene.key.resolution;
+                let resolution = bae_render::Resolution::Custom(x.min(y));
+                // (Backwards, or once around.)
+                let within = (time > now).then(|| time - now);
+                (self.engine.renderer).footage_ahead(&comp, resolution, within);
+            }
+        }
+    }
+
     /// `soon`: [`Demand::soon`] of the frame.
     fn plan(
         &mut self,
@@ -320,7 +369,6 @@ impl Evaluate {
 /// Registers `scene`'s layer sources and effects with `engine`.
 pub(super) fn sync_engine(engine: &mut RenderEngine, scene: &Scene) {
     engine.sync_files(&scene.files);
-    engine.anim.set_nested_switches(scene.key.nested_switches);
     if let Some(sources) = &scene.sources {
         for entry in sources.0.snapshot().iter() {
             engine
@@ -614,9 +662,13 @@ fn run_lane(
             let knew = knows.load(Ordering::Relaxed) == comp;
             let local = local.get_or_insert_with(|| Evaluate::new(scene.clone(), gpu.clone()));
             local.retarget(&scene);
+            let (stage, soon) = (
+                version.stage.clone(),
+                shared.state.lock().unwrap().soon(time),
+            );
             let prepared = local.frame(version, epoch, time, stride).and_then(|job| {
                 // Superseded meanwhile: no graph for it.
-                let soon = shared.state.lock().unwrap().soon(time);
+                let soon = soon.clone();
                 wanted().then(|| local.plan(job, disk, soon)).transpose()
             });
             knows.store(comp, Ordering::Relaxed);
@@ -635,6 +687,7 @@ fn run_lane(
                         started.elapsed().as_secs_f64() * 1e3
                     );
                     let _ = result.send(planned);
+                    local.look_ahead(&stage, time, &soon, shared);
                 }
                 Ok(None) => {}
                 Err(error) => failed(shared, epoch, &scene, time, &error),

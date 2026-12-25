@@ -35,6 +35,7 @@ fn face(d: &FontDetails, stands_in: bool) -> Json {
 
 /// The face called `name`, one family's faces, or every family's.
 pub(crate) fn installed(args: &Json) -> Result<Json, String> {
+    bae_text::wait_for_fonts();
     let fonts = bae_text::system_fonts();
     let mut fonts = fonts.lock();
     let fonts = fonts.get_or_insert_with(FontSystem::new);

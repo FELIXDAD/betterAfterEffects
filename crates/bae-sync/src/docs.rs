@@ -1,5 +1,6 @@
 //! [`DocSet`]: the documents a [`crate::SyncSession`] synchronizes.
 
+use bae_model::ColdSort as _;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bae_model::loro::{ExportMode, LoroDoc, VersionVector};
@@ -281,7 +282,8 @@ pub fn add_arriving_sublayers(
     }
     // A sublayer placed knowing of another (by its creator's numbering)
     // goes after it; those with no place last.
-    coming.sort_by_cached_key(|id| (placements.get(id).map_or(u64::MAX, |p| p.seq), id.clone()));
+    coming
+        .cold_sort_by_cached_key(|id| (placements.get(id).map_or(u64::MAX, |p| p.seq), id.clone()));
     let before = stage.layer_stack().to_vec();
     let mut order: Vec<SublayerId> = before
         .iter()
@@ -337,7 +339,7 @@ pub fn follow_layout(
         .iter()
         .filter(|id| !order.contains(id) && id.is_agent_proposal())
         .collect();
-    top.sort();
+    top.cold_sort();
     let bottom = current
         .iter()
         .filter(|id| !order.contains(id) && !id.is_agent_proposal());

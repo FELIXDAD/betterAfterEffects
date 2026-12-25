@@ -606,6 +606,34 @@ fn graph_area_menu_matches_ae() {
     assert_eq!(ours, ae.map(|t| t.map(str::to_owned)));
 }
 
+/// = and - zoom the time with the Composition panel in front too, as ; does
+/// (AE has them among the comp's keys, not the Timeline's alone).
+#[test]
+fn time_zooms_from_the_composition_panel() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let mut tl = TimelinePanel::default();
+    let mut viewer = crate::viewer::CompositionViewer::new(None);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    tl.zoom = 0.5;
+    for (id, zoom) in [(ids::ZOOM_IN_TIME, 0.6), (ids::ZOOM_OUT_TIME, 0.5)] {
+        let mut requests = PanelRequests::default();
+        let panel = PanelId::new("viewer");
+        let mut cx = PanelContext::new(
+            &panel,
+            "viewer",
+            &h.stage,
+            &h.author,
+            &h.resources,
+            &mut requests,
+        );
+        cx.focused = true;
+        assert!(viewer.on_action(&Invocation::new(id), &mut cx), "{id}");
+        h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+        assert!((tl.zoom - zoom).abs() < 1e-6, "{id}: {}", tl.zoom);
+    }
+}
+
 /// ; zooms to frames and back, Shift+; to the whole comp and back, Ctrl+`
 /// opens and closes every property of the selected layer, Ctrl+Alt+V pastes
 /// layers at the CTI (AE).

@@ -43,13 +43,13 @@ pub use identity::{AgentIdentity, InvalidAgentName, Permission};
 pub use render::{FrameRenderer, FrameRequest, PlaceholderRenderer, RenderError, RgbaImage};
 pub use server::{
     BaeMcpServer, Content, GUIDE_INSTRUCTIONS_EN, GUIDE_INSTRUCTIONS_ZH, InstructionsLang,
-    McpOptions, SaveErrorText, ServeError, ToolResult, instructions, run_stdio,
+    McpOptions, SaveErrorText, ScriptHost, ServeError, Served, ToolResult, instructions, run_stdio,
 };
 pub use session::{AgentError, AgentSession, ExecOutcome, Step};
 pub use workspace::{
-    BranchJob, Branches, HistoryError, Host, HostError, Job, Selection, SharedWorkspace, UserSide,
-    Workspace, WorkspaceMut, agent_registry, load_named_versions, named_versions,
-    reload_named_versions,
+    BranchJob, Branches, HistoryError, Host, HostError, Job, SaveResults, Selection,
+    SharedWorkspace, UserSide, Workspace, WorkspaceMut, agent_registry, load_named_versions,
+    named_versions, reload_named_versions,
 };
 
 /// Register this crate's commands (`proposal.accept`, `proposal.reject`).

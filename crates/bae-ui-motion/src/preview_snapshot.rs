@@ -10,6 +10,9 @@ use bae_model::loro::{Frontiers, PeerID};
 use bae_model::{Stage, Sublayer, SublayerId, SublayerMirror};
 
 pub(crate) struct PreviewSnapshot {
+    /// The stage's: one built from this is a copy of it as it was, and what the interface worked
+    /// out for the stage is right for the copy, too ([`bae_anim::Evaluator`]).
+    revision: u64,
     layers: Vec<Layer>,
     external: Vec<(String, Self)>,
 }
@@ -28,6 +31,7 @@ struct Layer {
 impl PreviewSnapshot {
     pub(crate) fn take(stage: &Stage) -> Self {
         Self {
+            revision: stage.revision(),
             layers: stage
                 .sublayers()
                 .map(|layer| {
@@ -125,6 +129,7 @@ impl PreviewSnapshot {
                 );
             }
         }
+        stage.is_copy_of(self.revision);
         Ok(Some(events))
     }
 
@@ -140,6 +145,7 @@ impl PreviewSnapshot {
         for (name, project) in &self.external {
             stage.attach_project(name.clone(), project.restore()?);
         }
+        stage.is_copy_of(self.revision);
         Ok(stage)
     }
 }

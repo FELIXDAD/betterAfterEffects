@@ -17,8 +17,12 @@ struct Source {
     mode: bae_media::SequenceMode,
     /// The part of the sequence its item is ([`bae_model::asset::sequence_part`]).
     part: Option<(i64, i64)>,
+    /// Where the pictures of a 3D model are looked for.
+    pictures: Option<PathBuf>,
     /// The size its item has.
     size: Option<[u32; 2]>,
+    /// A 3D model of an AE project: where its layers go is not known yet.
+    unplaced: bool,
 }
 
 struct Scan {
@@ -161,7 +165,7 @@ fn run(scans: mpsc::Receiver<Scan>, complete: mpsc::Sender<Vec<Updated>>) {
             if !changed
                 && current.size == source.file.size
                 && current.mtime_ms == source.file.mtime_ms
-                && !(scan.opened && another_size(path, source.size))
+                && !(scan.opened && (source.unplaced || another_size(path, source.size)))
             {
                 continue;
             }
@@ -172,6 +176,7 @@ fn run(scans: mpsc::Receiver<Scan>, complete: mpsc::Sender<Vec<Updated>>) {
                 source.mode,
                 &ImportDefaults {
                     sequence_range: source.part,
+                    model_pictures: source.pictures.clone(),
                     ..scan.defaults.clone()
                 },
                 &mut HashSet::new(),
@@ -279,7 +284,10 @@ pub(crate) fn on_focus(ctx: &egui::Context, cx: &mut PanelContext<'_>) {
             mode: super::sequence_mode(&prim),
             sequence: prim.value("kind").and_then(bae_model::Value::as_str) == Some("sequence"),
             part: bae_model::asset::sequence_part(&prim),
+            pictures: crate::model_layers::pictures(&prim),
             size: pixels("width").zip(pixels("height")).map(|(w, h)| [w, h]),
+            unplaced: prim.value("model:anchor").is_none()
+                && bae_render::model::TopNode::of(&prim) == bae_render::model::TopNode::InLayer,
             item,
         })
     };

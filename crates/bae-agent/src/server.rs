@@ -17,7 +17,7 @@ use crate::identity::{AgentIdentity, Permission};
 use crate::render::{
     self, FrameRenderer, FrameRequest, PlaceholderRenderer, RenderError, RgbaImage,
 };
-use crate::session::{AgentError, AgentSession, Step};
+use crate::session::{AgentError, AgentSession, ExecOutcome, Step};
 use crate::tools::{self, ToolEntry, ToolKind};
 use crate::workspace::{HistoryError, Host, SharedWorkspace, WorkspaceMut};
 
@@ -30,8 +30,8 @@ pub const GUIDE_INSTRUCTIONS_ZH: &str =
 
 /// Server-specific notes appended to the guide text: the actual tool naming and the
 /// guide tools this server does not offer yet.
-const SERVER_NOTE_EN: &str = "\n\nServer notes (bae mcp)\n- Tool names use _ instead of . (stage.describe -> stage_describe, attr.set -> attr_set).\n- Instead of transaction.begin / transaction.commit, send the steps of one change in a single command_batch call: one undo step, all or nothing.\n- attribute_evaluate gives the final value at frames (expressions, layer time); prim_get shows what is authored.\n- Not available yet: proposal.describe and comment.add (summarize your proposal in your reply instead).\n- schema_get lists attribute names, value types and defaults; sublayer_diff shows your whole proposal.\n- Times: wherever a command takes a time, you may pass a frame number {\"frame\": 12} or \"12f\", or timecode \"0:00:00:12\"; integers are flicks. Frames count at the comp's frame rate, in the parameter's own time base (layer time for keyframes on layers, the same frames prim_get reports).\n- Commands with a project parameter (package_*, asset_relink) get the open project filled in.\n- Named versions: history_checkpoint saves one, history_list / history_diff compare (history_list with kind auto or all also lists the automatic snapshots), stage_describe and prim_get take a checkpoint to look at an old version, history_revert goes back (with own-layer permission, give sublayer agent/<you>).\n";
-const SERVER_NOTE_ZH: &str = "\n\n本服务器说明（bae mcp）\n- 工具名用 _ 代替 .（stage.describe -> stage_describe，attr.set -> attr_set）。\n- 不用 transaction.begin / transaction.commit：一个修改的所有步骤放进一次 command_batch 调用，是一个撤销单元，要么全部生效，要么全部不生效。\n- attribute_evaluate 给出某几帧的最终值（含表达式、图层时间）；prim_get 显示写入的内容。\n- 暂未提供：proposal.describe 和 comment.add（在回复里写提案说明）。\n- schema_get 列出属性名、值类型和默认值；sublayer_diff 显示你的完整提案。\n- 时间参数可以直接写帧号 {\"frame\": 12} 或 \"12f\"，或者时码 \"0:00:00:12\"；整数仍是 flicks。帧号按合成帧速率计算，时间基准跟参数本身一致（图层上的关键帧用图层时间，和 prim_get 返回的帧号一致）。\n- 带 project 参数的命令（package_*、asset_relink）由服务器自动填入当前工程。\n- 命名版本：history_checkpoint 保存一个版本，history_list / history_diff 列出和比较（history_list 的 kind 为 auto 或 all 时也列出自动快照），stage_describe 和 prim_get 传 checkpoint 可以查看旧版本，history_revert 回到某个版本（只写自己层的权限下请指定 sublayer agent/<你>）。\n";
+const SERVER_NOTE_EN: &str = "\n\nServer notes (bae mcp)\n- Tool names use _ instead of . (stage.describe -> stage_describe, attr.set -> attr_set).\n- Instead of transaction.begin / transaction.commit, send the steps of one change in a single command_batch call: one undo step, all or nothing.\n- attribute_evaluate gives the final value at frames (expressions, layer time); prim_get shows what is authored.\n- Not available yet: proposal.describe and comment.add (summarize your proposal in your reply instead).\n- schema_get lists attribute names, value types and defaults; sublayer_diff shows your whole proposal.\n- Times: wherever a command takes a time, you may pass a frame number {\"frame\": 12} or \"12f\", or timecode \"0:00:00:12\"; integers are flicks. Frames count at the comp's frame rate, in the parameter's own time base (layer time for keyframes on layers, the same frames prim_get reports).\n- Commands with a project parameter (package_*, asset_relink) get the open project filled in.\n- Scripts (script_run) open and save projects: app.open(new File(path)), app.project.save(), app.project.save(new File(path)); .bae, .baez and .aep. Not in a command_batch. An .aep and a session without autosave are only saved this way.\n- Named versions: history_checkpoint saves one, history_list / history_diff compare (history_list with kind auto or all also lists the automatic snapshots), stage_describe and prim_get take a checkpoint to look at an old version, history_revert goes back (with own-layer permission, give sublayer agent/<you>).\n";
+const SERVER_NOTE_ZH: &str = "\n\n本服务器说明（bae mcp）\n- 工具名用 _ 代替 .（stage.describe -> stage_describe，attr.set -> attr_set）。\n- 不用 transaction.begin / transaction.commit：一个修改的所有步骤放进一次 command_batch 调用，是一个撤销单元，要么全部生效，要么全部不生效。\n- attribute_evaluate 给出某几帧的最终值（含表达式、图层时间）；prim_get 显示写入的内容。\n- 暂未提供：proposal.describe 和 comment.add（在回复里写提案说明）。\n- schema_get 列出属性名、值类型和默认值；sublayer_diff 显示你的完整提案。\n- 时间参数可以直接写帧号 {\"frame\": 12} 或 \"12f\"，或者时码 \"0:00:00:12\"；整数仍是 flicks。帧号按合成帧速率计算，时间基准跟参数本身一致（图层上的关键帧用图层时间，和 prim_get 返回的帧号一致）。\n- 带 project 参数的命令（package_*、asset_relink）由服务器自动填入当前工程。\n- 脚本（script_run）能打开和保存工程：app.open(new File(路径))、app.project.save()、app.project.save(new File(路径))，.bae、.baez、.aep 都行；不能放进 command_batch。打开的是 .aep、或者关了自动保存时，只有这样才会存盘。\n- 命名版本：history_checkpoint 保存一个版本，history_list / history_diff 列出和比较（history_list 的 kind 为 auto 或 all 时也列出自动快照），stage_describe 和 prim_get 传 checkpoint 可以查看旧版本，history_revert 回到某个版本（只写自己层的权限下请指定 sublayer agent/<你>）。\n";
 
 /// Language of the built-in instructions.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -55,8 +55,8 @@ impl std::str::FromStr for InstructionsLang {
 
 /// The built-in `instructions` text: the guide's rules plus server notes.
 /// Appended in the desktop app, where agents act as the user (no proposal layer).
-const APP_NOTE_EN: &str = "\n\nIn the BAE app\n- You edit the project open in BAE as the user: your changes go to the user's current edit target and onto the user's undo stack, labelled \"<you>: <command>\" in History and Edit > Undo. There is no proposal sublayer here, so rule 2 does not apply and sublayer_diff does not show your work (check with render_frame and prim_get).\n- The user sees each change at once and may keep working meanwhile. history_undo undoes only your own last step; when the user's step is on top, ask them.\n- selection_get tells what the user has selected (comp, current frame, layers, properties, keyframes): start there when they say \"this layer\" or \"here\".\n- Nothing is saved for you: the user saves the project.\n- Branches: branch_list, branch_create, branch_switch and branch_merge work on the project's lines (a branch is a separate line of work, merged back later); the user's view switches with you, and history_list / history_checkpoint are about the line being edited.\n";
-const APP_NOTE_ZH: &str = "\n\n在 BAE 应用里\n- 你以用户身份修改 BAE 里打开的工程：修改写入用户当前的编辑目标和用户的撤销栈，历史面板和 编辑 > 撤消 里显示为 \"<你>: 命令名\"。这里没有提案子层，所以第 2 条不适用，sublayer_diff 也看不到你的修改（用 render_frame 和 prim_get 检查）。\n- 用户实时看到每个修改，也可能同时在操作。history_undo 只撤销你自己的最后一步；最上面是用户的步骤时，请让用户处理。\n- selection_get 告诉你用户选中了什么（合成、当前帧、图层、属性、关键帧）：用户说“这个图层”“这里”时先调用它。\n- 不会替你保存：工程由用户保存。\n- 分支：branch_list、branch_create、branch_switch、branch_merge 操作工程的各条线（分支是单独的一条工作线，之后合并回来）；用户的画面跟着你切换，history_list / history_checkpoint 针对正在编辑的那条线。\n";
+const APP_NOTE_EN: &str = "\n\nIn the BAE app\n- You edit the project open in BAE as the user: your changes go to the user's current edit target and onto the user's undo stack, labelled \"<you>: <command>\" in History and Edit > Undo. There is no proposal sublayer here, so rule 2 does not apply and sublayer_diff does not show your work (check with render_frame and prim_get).\n- The user sees each change at once and may keep working meanwhile. history_undo undoes only your own last step; when the user's step is on top, ask them.\n- selection_get tells what the user has selected (comp, current frame, layers, properties, keyframes): start there when they say \"this layer\" or \"here\".\n- Nothing is saved for you: the user saves the project. When they ask you to save, run app.project.save() or app.project.save(new File(path)) with script_run (.bae, .baez or .aep); \"saved\" in the reply is true, or tells what an .aep file has no place for, or why it was not saved: tell the user.\n- Branches: branch_list, branch_create, branch_switch and branch_merge work on the project's lines (a branch is a separate line of work, merged back later); the user's view switches with you, and history_list / history_checkpoint are about the line being edited.\n";
+const APP_NOTE_ZH: &str = "\n\n在 BAE 应用里\n- 你以用户身份修改 BAE 里打开的工程：修改写入用户当前的编辑目标和用户的撤销栈，历史面板和 编辑 > 撤消 里显示为 \"<你>: 命令名\"。这里没有提案子层，所以第 2 条不适用，sublayer_diff 也看不到你的修改（用 render_frame 和 prim_get 检查）。\n- 用户实时看到每个修改，也可能同时在操作。history_undo 只撤销你自己的最后一步；最上面是用户的步骤时，请让用户处理。\n- selection_get 告诉你用户选中了什么（合成、当前帧、图层、属性、关键帧）：用户说“这个图层”“这里”时先调用它。\n- 不会替你保存：工程由用户保存。用户要你保存时，用 script_run 运行 app.project.save() 或 app.project.save(new File(路径))（.bae、.baez 或 .aep）；返回里的 \"saved\" 是 true，或者写着 .aep 里放不下的内容，或者没存成的原因，请转告用户。\n- 分支：branch_list、branch_create、branch_switch、branch_merge 操作工程的各条线（分支是单独的一条工作线，之后合并回来）；用户的画面跟着你切换，history_list / history_checkpoint 针对正在编辑的那条线。\n";
 
 pub fn instructions(lang: InstructionsLang) -> String {
     match lang {
@@ -111,6 +111,31 @@ pub struct BaeMcpServer {
     audit: Arc<AuditLog>,
     renderer: Arc<dyn FrameRenderer>,
     save_error_text: Option<SaveErrorText>,
+    scripts: Option<Arc<dyn ScriptHost>>,
+}
+
+/// Does what scripts wait for that the workspace alone cannot give them: another
+/// project in the open one's place, a save. For `bae mcp`, which has no window that
+/// would.
+pub trait ScriptHost: Send + Sync {
+    /// Does what the next script waits for. `None`: none waits.
+    fn serve(&self, ws: &mut WorkspaceMut<'_>) -> Option<Served>;
+    /// Ends the scripts that wait; whether any did.
+    fn dismiss(&self) -> bool;
+    /// The project was saved as it is now.
+    fn saved(&self, ws: &WorkspaceMut<'_>);
+    /// A call changed the project, and it was not saved after it.
+    fn changed(&self, ws: &WorkspaceMut<'_>);
+}
+
+/// What [`ScriptHost::serve`] did.
+pub struct Served {
+    /// The parameters of the `script.run` the script goes on with.
+    pub go_on: Json,
+    /// Another project is open.
+    pub replaced: bool,
+    /// What to tell of it, for the script's log.
+    pub told: Option<String>,
 }
 
 /// How the host application words a failed save (which file, what is wrong, in
@@ -210,6 +235,54 @@ struct Done {
     event: Option<StageEvent>,
 }
 
+/// Two parts of a script's report as one: what it said, and how it ended.
+fn join_reports(report: &mut Json, mut next: Json) {
+    for list in ["log", "alerts"] {
+        let mut all = Vec::new();
+        for part in [&mut *report, &mut next] {
+            let said = part.as_object_mut().and_then(|r| r.remove(list));
+            if let Some(Json::Array(said)) = said {
+                all.extend(said);
+            }
+        }
+        if !all.is_empty() {
+            next[list] = all.into();
+        }
+    }
+    if let Some(first) = report.get("undo_group").filter(|g| !g.is_null()) {
+        next["undo_group"] = first.clone();
+    }
+    *report = next;
+}
+
+/// Waits for the saves of a script and says how they went: `true`, or what is
+/// not in the file, or why there is none.
+fn saved(saves: &crate::SaveResults) -> Json {
+    use std::sync::mpsc::RecvTimeoutError;
+    let mut said = Vec::new();
+    let mut any = false;
+    loop {
+        match saves.recv_timeout(HOST_TIMEOUT) {
+            Ok(Ok(lacks)) => said.extend((!lacks.is_empty()).then_some(lacks)),
+            Ok(Err(why)) => said.push(format!("save failed: {why}")),
+            Err(RecvTimeoutError::Disconnected) if any => break,
+            Err(RecvTimeoutError::Disconnected) => {
+                said.push("not saved: BAE is closing".to_owned());
+                break;
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                said.push("not saved yet: BAE is busy".to_owned());
+                break;
+            }
+        }
+        any = true;
+    }
+    match said.is_empty() {
+        true => json!(true),
+        false => json!(said.join("\n")),
+    }
+}
+
 impl From<Reply> for Done {
     fn from(reply: Reply) -> Self {
         Done { reply, event: None }
@@ -277,7 +350,14 @@ impl BaeMcpServer {
             audit: Arc::new(AuditLog::new()),
             renderer: Arc::new(PlaceholderRenderer),
             save_error_text: None,
+            scripts: None,
         }
+    }
+
+    /// Scripts can open and save projects: `scripts` does it.
+    pub fn with_script_host(mut self, scripts: Arc<dyn ScriptHost>) -> Self {
+        self.scripts = Some(scripts);
+        self
     }
 
     /// Word autosave failures like the host application (`bae mcp` passes the
@@ -888,7 +968,8 @@ impl BaeMcpServer {
         self.keep_names_apart(ws);
         let mut session = self.session.lock();
         let session = session.as_mut().expect("bound");
-        let outcome = session.execute(ws, label, &steps)?;
+        let mut outcome = session.execute(ws, label, &steps)?;
+        self.finish_scripts(ws, session, label, &mut outcome)?;
         let changed: Vec<&PrimPath> = changed_paths(&outcome.event);
         let truncated = changed.len() > MAX_CHANGED_PATHS;
         let mut reply = json!({
@@ -910,10 +991,80 @@ impl BaeMcpServer {
         if let Some(saved) = self.autosave(ws) {
             reply["saved"] = saved;
         }
+        let saves = ws.user.as_ref().and_then(|u| u.saves.as_ref()?());
         Ok(Done {
-            reply: Reply::Json(reply),
+            reply: match saves {
+                None => Reply::Json(reply),
+                Some(saves) => Reply::Later(Box::new(move || {
+                    reply["saved"] = saved(&saves);
+                    Ok(Reply::Json(reply))
+                })),
+            },
             event: Some(outcome.event),
         })
+    }
+
+    /// A script that waits for another project or for a save goes on when it has
+    /// it, until it ends. A batch is one step in one project: it is taken back.
+    fn finish_scripts(
+        &self,
+        ws: &mut WorkspaceMut<'_>,
+        session: &mut AgentSession,
+        label: Option<&str>,
+        outcome: &mut ExecOutcome,
+    ) -> Result<(), AgentError> {
+        let Some(scripts) = &self.scripts else {
+            return Ok(());
+        };
+        let [report] = &mut outcome.outputs[..] else {
+            if !scripts.dismiss() {
+                return Ok(());
+            }
+            if !outcome.event.is_empty() {
+                session.undo(ws)?;
+            }
+            return Err(AgentError::Invalid(
+                "a script in a batch cannot open or save a project (nothing was changed): run it \
+                 by itself"
+                    .into(),
+            ));
+        };
+        while let Some(served) = scripts.serve(ws) {
+            let Served {
+                go_on,
+                replaced,
+                told,
+            } = served;
+            if let Some(told) = told {
+                match &mut report["log"] {
+                    Json::Array(log) => log.push(told.into()),
+                    log => *log = json!([told]),
+                }
+            }
+            let step = Step {
+                command: "script.run".into(),
+                params: go_on,
+            };
+            let next = session.execute(ws, label, &[step]).inspect_err(|_| {
+                scripts.dismiss();
+            })?;
+            let so_far = &mut outcome.event;
+            if replaced {
+                // Of the project that was open before.
+                so_far.sublayers.clear();
+                so_far.changes.clear();
+            }
+            for id in next.event.sublayers {
+                if !so_far.sublayers.contains(&id) {
+                    so_far.sublayers.push(id);
+                }
+            }
+            so_far.changes.extend(next.event.changes);
+            if let Some(next) = next.outputs.into_iter().next() {
+                join_reports(report, next);
+            }
+        }
+        Ok(())
     }
 
     /// Once somebody has the project open that this server saves into, new prims
@@ -932,10 +1083,15 @@ impl BaeMcpServer {
 
     /// Save after an edit if configured; returns a status for the reply.
     fn autosave(&self, ws: &mut WorkspaceMut<'_>) -> Option<Json> {
-        if !self.options.autosave || ws.project.location().is_none() {
-            return None;
+        let result = (self.options.autosave && ws.project.location().is_some())
+            .then(|| bae_package::embed::save(ws.project));
+        if let Some(scripts) = &self.scripts {
+            match &result {
+                Some(Ok(_)) => scripts.saved(ws),
+                _ => scripts.changed(ws),
+            }
         }
-        Some(match bae_package::embed::save(ws.project) {
+        Some(match result? {
             Ok(left_out) if left_out.missing.is_empty() => json!(true),
             Ok(left_out) => {
                 let names: Vec<&str> = left_out.missing.iter().map(|(n, _)| &**n).collect();
