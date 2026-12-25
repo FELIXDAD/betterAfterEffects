@@ -20,7 +20,7 @@
 </p>
 
 <!-- Point "See how it works" at the film once it is out. -->
-<h3 align="center"><a href="https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.4"><ins>Download BAE</ins></a> &nbsp;·&nbsp; <a href="#what-it-does"><ins>See how it works →</ins></a></h3>
+<h3 align="center"><a href="https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.4"><ins>Download BAE</ins></a> &nbsp;·&nbsp; <a href="#what-it-does"><ins>See how it works →</ins></a> &nbsp;·&nbsp; <a href="https://github.com/FELIXDAD/bae-promo-film"><ins>Promo film project</ins></a></h3>
 
 <p align="center">
   <img src="docs/images/bae-hero.jpg" alt="BAE with the blue motion project: composition, timeline and Properties panel; bottom right, the real record of Claude's MCP calls that built this project" width="960">
@@ -190,6 +190,7 @@ Besides the AE look there are BAE, VS Code, Codex, Claude Code, Dracula and Nord
 - **Text**: vertical text, per-character 3D, text animators and selectors; newly installed fonts work right away.
 - **Render Queue**: AE 26's layout, H.264, HEVC and image sequences; `bae render` on the command line for batches.
 - **MCP tools**: assistants can read the project, create comps and layers, add effects, set keyframes, save versions and undo.
+- **A complete example**: the project of the promo film is public at [bae-promo-film](https://github.com/FELIXDAD/bae-promo-film): 2:41, 4K 60 fps, animated by Claude inside BAE. Open it and look at every keyframe.
 - **Chinese and English UI**: AE's official Chinese terms; switch languages without restarting.
 
 ## What it opens
