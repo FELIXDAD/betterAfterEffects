@@ -552,7 +552,10 @@ def _(d):
     d.hand.click(d.number("Blue", "T", "Opacity"))
     d.settle()
     press("Ctrl+A")
-    write("37")
+    # (As a hand types: the window draws between two keys.)
+    for digit in "37":
+        write(digit)
+        d.settle(2)
     press("Enter")
 
 

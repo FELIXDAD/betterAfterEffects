@@ -904,3 +904,60 @@ fn small_windows_show_and_scroll_the_timeline_rows() {
         );
     }
 }
+
+/// A number typed over in the Timeline is one step to undo, however the keys fall into
+/// frames (a slow machine takes all of them in one).
+#[test]
+fn a_typed_number_is_one_undo_step() {
+    let mut h = comp_with_solid();
+    let layer = h.state().layers()[0].clone();
+    key(&mut h, Modifiers::NONE, Key::T);
+    let opacity = |h: &Ui| {
+        let spec = bae_motion::query::attr_spec(h.state().stage(), &layer, "transform:opacity");
+        spec.and_then(|a| a.value.clone())
+    };
+    let before = opacity(&h);
+    let open = |h: &mut Ui| {
+        let number = h.get_by(|n| {
+            n.role() == egui::accesskit::Role::SpinButton
+                && n.label().is_some_and(|l| l.ends_with("· Opacity"))
+        });
+        let at = number.rect().center();
+        click_at(h, at);
+    };
+    for together in [0, 1, 2, 3] {
+        open(&mut h);
+        let mut events: Vec<Event> = key_events(Modifiers::COMMAND, Key::A).into();
+        for c in ["3", "7"] {
+            events.push(Event::Text(c.into()));
+        }
+        events.extend(key_events(Modifiers::NONE, Key::Enter));
+        match together {
+            0 => events.into_iter().for_each(|e| send(&mut h, e)),
+            1 => send_batch(&mut h, events),
+            2 => {
+                let rest = events.split_off(4);
+                send_batch(&mut h, events);
+                send_batch(&mut h, rest);
+            }
+            _ => {
+                let rest = events.split_off(events.len() - 3);
+                send_batch(&mut h, events);
+                send_batch(&mut h, rest);
+            }
+        }
+        settle(&mut h);
+        assert_eq!(
+            opacity(&h),
+            Some(bae_model::Value::Float(37.0)),
+            "{together}"
+        );
+        key(&mut h, Modifiers::COMMAND, Key::Z);
+        assert_eq!(opacity(&h), before, "{together}");
+    }
+    // Given up, nothing is written.
+    open(&mut h);
+    type_text(&mut h, "5");
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    assert_eq!(opacity(&h), before, "given up");
+}
