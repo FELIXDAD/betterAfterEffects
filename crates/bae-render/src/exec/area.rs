@@ -75,10 +75,10 @@ pub(super) fn reduce(
         view_formats: &[],
     });
     let layout = pipe.get_bind_group_layout(0);
-    let kept = src.kept.map_or([0; 4], |part| {
-        let straight = src.alpha == crate::ImageAlpha::Straight;
+    let straight = u32::from(src.alpha == crate::ImageAlpha::Straight);
+    let kept = src.kept.map_or([0, 0, 0, straight], |part| {
         let at = [part.x0 - src.rect.x0, part.y0 - src.rect.y0];
-        [at[0] as u32, at[1] as u32, 1 + u32::from(straight), 0]
+        [at[0] as u32, at[1] as u32, 1, straight]
     });
     let mut input = src.view.clone();
     for level in 0..levels {

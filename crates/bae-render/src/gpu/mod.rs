@@ -60,7 +60,8 @@ pub(crate) enum Variant {
     /// Ordinary textured 2D draws on Metal.
     #[cfg(target_os = "macos")]
     AffineImage,
-    /// Those drawn whole, no smaller than their image: most of them.
+    /// Those drawn whole, no smaller than their image, and pixel on pixel where that
+    /// has straight colour: most of them.
     #[cfg(target_os = "macos")]
     WholeImage,
     /// The two for one layer in a draw, its [`OneImage`] set before.
@@ -297,6 +298,16 @@ impl DrawData {
         bounds.intersect(canvas) == *bounds
             && side(x.0, x.1, [bounds.x0, bounds.x1], [canvas.x0, canvas.x1])
             && side(y.0, y.1, [bounds.y0, bounds.y1], [canvas.y0, canvas.y1])
+    }
+
+    /// Whether an affine draw's texels are the target's pixels.
+    #[cfg(target_os = "macos")]
+    pub fn is_on_pixels(&self) -> bool {
+        let on = |[x, y, at, _]: [f32; 4], axis| {
+            // (A thousandth of a pixel off is a quarter of a level.)
+            [x, y] == axis && (at - at.round()).abs() < 1e-3
+        };
+        on(self.fwd_x, [1.0, 0.0]) && on(self.fwd_y, [0.0, 1.0])
     }
 
     /// Geometry of a projective draw: `h` maps input texels to homogeneous
@@ -2075,6 +2086,8 @@ fn composite_pipeline(
     };
     #[cfg(not(target_os = "macos"))]
     let layout = &layouts.draws;
+    #[cfg(target_os = "macos")]
+    let whole = matches!(variant, Variant::WholeImage | Variant::OneWholeImage);
     let constants = [
         ("LOAD_EDGE_TEXELS", f64::from(filtering.load_edge_texels)),
         ("MIXES_TO_HALF", f64::from(filtering.mixes_to_half)),
@@ -2083,13 +2096,9 @@ fn composite_pipeline(
         #[cfg(target_os = "macos")]
         ("CLIPPED", f64::from(variant == Variant::AffineImage)),
         #[cfg(target_os = "macos")]
-        (
-            "SHRUNK",
-            f64::from(!matches!(
-                variant,
-                Variant::WholeImage | Variant::OneWholeImage
-            )),
-        ),
+        ("SHRUNK", f64::from(!whole)),
+        #[cfg(target_os = "macos")]
+        ("ON_PIXELS", f64::from(whole)),
     ];
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("bae-render.composite"),
