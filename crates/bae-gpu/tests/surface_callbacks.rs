@@ -14,6 +14,15 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use bae_gpu::{GpuContext, SurfaceOptions, WindowSurface, wgpu};
 
+/// Until `all` callbacks ran, or a minute passed without the last of them.
+/// `GpuContext::wait_idle` is not enough: the tests share a device, and the thread of
+/// another may have taken a callback that is due and not have run it yet.
+fn wait_for_callbacks(gpu: &GpuContext, ran: &AtomicUsize, all: usize) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    gpu.wait_until(|| ran.load(Ordering::Relaxed) >= all || std::time::Instant::now() > deadline)
+        .unwrap();
+}
+
 /// A layer without a window: it is only configured, never presented.
 #[cfg(target_os = "macos")]
 fn surface(gpu: &GpuContext) -> (wgpu::Surface<'static>, impl Sized) {
@@ -97,8 +106,9 @@ fn callbacks_run_while_a_surface_is_configured() {
         }
         stop.store(true, Ordering::Relaxed);
     });
-    gpu.wait_idle().unwrap();
-    let (asked, called) = (asked.into_inner(), called.load(Ordering::Relaxed));
+    let asked = asked.into_inner();
+    wait_for_callbacks(&gpu, &called, asked);
+    let called = called.load(Ordering::Relaxed);
     assert_eq!(called, asked, "callbacks that ran");
 }
 
@@ -304,7 +314,7 @@ fn a_window_leaves_out_what_a_busy_gpu_cannot_show() {
             assert!(began.elapsed() < Duration::from_secs(5), "{again} drawn");
         }
     }
-    gpu.wait_idle().unwrap();
+    wait_for_callbacks(&gpu, &done, sent);
     assert_eq!(done.load(Ordering::Relaxed), sent);
 }
 
