@@ -41,7 +41,7 @@
 //! **3D layers and motion blur.** The stack is split into 3D groups
 //! ([`crate::three_d::segments`], AE-CMP-406); the layers of a group are drawn
 //! in the camera's depth order, cut at intersections
-//! ([`crate::three_d::depth_order`]). A 3D layer's op carries its homography
+//! ([`crate::three_d::draw_order`]). A 3D layer's op carries its homography
 //! through the camera ([`LayerOp::projection`]); bounds and ROI come from the
 //! part of the layer in front of the near plane that lands in the canvas. A
 //! motion-blurred layer's op carries its placement at every sample
@@ -83,7 +83,7 @@ pub use crate::mask::{Expansion, MaskEdge, MaskNode, MaskRaster};
 use crate::request::RenderRequest;
 use crate::source::{Ink, LayerSource, SourceRequest};
 pub use crate::three_d::Homography;
-use crate::three_d::{Plate, Segment, depth_order, points_bounds};
+use crate::three_d::{Plate, Segment, draw_order, points_bounds};
 
 /// Maximum nesting of comps (and of mattes of mattes).
 pub const MAX_DEPTH: usize = 64;
@@ -3138,33 +3138,7 @@ impl Builder<'_, '_> {
         if planned.len() <= 1 {
             return planned;
         }
-        let mut drawn = Vec::with_capacity(planned.len());
-        // Layers whose drawn areas do not overlap cannot hide each other: sort
-        // and cut only within clusters of overlapping layers (fewer cuts, and
-        // no cut where nothing is in front).
-        let n = planned.len();
-        let mut cluster: Vec<usize> = (0..n).collect();
-        fn root(c: &mut [usize], mut i: usize) -> usize {
-            while c[i] != i {
-                c[i] = c[c[i]];
-                i = c[i];
-            }
-            i
-        }
-        for i in 0..n {
-            for j in i + 1..n {
-                if !planned[i]
-                    .1
-                    .bounds
-                    .intersect(&planned[j].1.bounds)
-                    .is_empty()
-                {
-                    let (a, b) = (root(&mut cluster, i), root(&mut cluster, j));
-                    cluster[a.max(b)] = a.min(b);
-                }
-            }
-        }
-        let eye = comp.view_camera().eye();
+        let camera = comp.view_camera();
         // A vector with effects has already been projected. Sort its original
         // plane in 3D, but cut the filtered image in composition pixels.
         let to_plane = |i: usize| {
@@ -3174,44 +3148,44 @@ impl Builder<'_, '_> {
                 .then(|| vector_placement(comp, layer))
                 .and_then(|map| map.inverse())
         };
-        for first in 0..n {
-            if root(&mut cluster, first) != first {
-                continue;
-            }
-            let members: Vec<usize> = (first..n)
-                .filter(|&i| root(&mut cluster, i) == first)
-                .collect();
-            if members.len() == 1 {
-                drawn.push(planned[first].clone());
-                continue;
-            }
-            let plates: Vec<Plate> = members
-                .iter()
-                .map(|&i| Plate {
-                    matrix: comp.layers[planned[i].0].matrix_3d.unwrap_or_default(),
-                    rect: {
-                        let rect = planned[i].1.content;
-                        to_plane(i).map_or(rect, |map| map.image_bounds(&rect.corners()))
-                    },
-                })
-                .collect();
-            for fragment in depth_order(&plates, eye) {
-                let (index, op) = &planned[members[fragment.item]];
-                let mut op = op.clone();
-                op.clips = fragment.clips;
-                if !op.clips.is_empty()
-                    && let Some(map) = to_plane(members[fragment.item])
-                {
-                    for [a, b, c, _] in &mut op.clips {
-                        let line = map.0.transpose() * glam::DVec3::new(*a, *b, *c);
-                        let length = line.truncate().length();
-                        if length > 0. {
-                            [*a, *b, *c] = (line / length).to_array();
-                        }
+        let (plates, bounds): (Vec<Plate>, Vec<IRect>) = (planned.iter().enumerate())
+            .map(|(i, (index, op))| {
+                let rect = op.content;
+                let plate = Plate {
+                    matrix: comp.layers[*index].matrix_3d.unwrap_or_default(),
+                    rect: to_plane(i).map_or(rect, |map| map.image_bounds(&rect.corners())),
+                };
+                (plate, op.bounds)
+            })
+            .unzip();
+        let order = draw_order(&plates, &bounds, camera.eye(), camera.direction());
+        let clips = |fragment: &crate::three_d::Fragment| {
+            let mut clips = fragment.clips.clone();
+            if !clips.is_empty()
+                && let Some(map) = to_plane(fragment.item)
+            {
+                for [a, b, c, _] in &mut clips {
+                    let line = map.0.transpose() * glam::DVec3::new(*a, *b, *c);
+                    let length = line.truncate().length();
+                    if length > 0. {
+                        [*a, *b, *c] = (line / length).to_array();
                     }
                 }
-                drawn.push((*index, op));
             }
+            clips
+        };
+        let clips: Vec<_> = order.iter().map(clips).collect();
+        let mut pieces = vec![0; planned.len()];
+        order.iter().for_each(|f| pieces[f.item] += 1);
+        let mut planned: Vec<_> = planned.into_iter().map(Some).collect();
+        let mut drawn = Vec::with_capacity(order.len());
+        for (fragment, clips) in order.iter().zip(clips) {
+            let left = &mut pieces[fragment.item];
+            *left -= 1;
+            let of = &mut planned[fragment.item];
+            let whole = if *left == 0 { of.take() } else { of.clone() };
+            let (index, op) = whole.expect("as many as there are pieces");
+            drawn.push((index, LayerOp { clips, ..op }));
         }
         drawn
     }
