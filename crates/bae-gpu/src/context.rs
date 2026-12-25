@@ -384,9 +384,9 @@ fn warm_up_shader_conversion(device: &wgpu::Device) {
 const DEVICE_ATTEMPTS: u32 = 3;
 
 /// Asks for a device, and asks again when that fails. wgpu compiles shaders of its own
-/// inside `request_device`. macOS compiles them in another process, where now and then
-/// the first one of a process fails with nothing but "Compilation failed"; wgpu reports
-/// that as a lost device, and BAE did not start.
+/// inside `request_device`, and on macOS that fails ("Compilation failed", which wgpu
+/// reports as a lost device) when another BAE quits while it compiles: 26 of 2862 starts
+/// beside such a process. The second attempt worked every time.
 fn request_device(
     adapter: &wgpu::Adapter,
     desc: &wgpu::DeviceDescriptor<'_>,
