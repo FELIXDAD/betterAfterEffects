@@ -4,7 +4,7 @@
 //! with a renderer that caches nothing.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bae_gpu::{GpuContext, wgpu};
 use bae_model::{EffectDef, PrimPath, Time, Value};
@@ -485,53 +485,68 @@ fn a_probe_reads_the_histogram_of_an_effects_input() {
     assert!(pixels(&mut r, &comp).1);
 }
 
-/// The histogram waited for is the one of the frame drawn last, whichever thread
-/// takes the finished work from the GPU (the window does so every frame).
+/// The histogram waited for is the one of the frame drawn last, though another thread
+/// (the window's, which polls every frame) took the finished read and is slow to store it.
 #[test]
 fn a_histogram_is_of_the_frame_drawn_last() {
+    use std::time::Duration;
     let Some(s) = Setup::new("/comps/probed") else {
         return;
     };
     let mut r = s.renderer(256 << 20, true);
     r.set_histogram_probe(Some(p("/comps/probed/layers/l0/effects/tint")));
-    let stop = AtomicBool::new(false);
-    let mut others = Vec::new();
-    std::thread::scope(|threads| {
-        for _ in 0..3 {
-            threads.spawn(|| {
-                while !stop.load(Ordering::Relaxed) {
-                    s.gpu.poll();
-                }
-            });
+    let comp = |n: i64| {
+        let mut layer = s.layer(0, 0.5, "test.tint");
+        if let LayerContent::Solid { color, .. } = &mut layer.content {
+            color[0] = n as f32 / 16.0;
         }
-        let start = std::time::Instant::now();
-        let mut drawn = 0;
-        while drawn < 1000 && start.elapsed().as_secs() < 60 {
-            let mut layer = s.layer(0, 0.5, "test.tint");
-            if let LayerContent::Solid { color, .. } = &mut layer.content {
-                color[0] = (drawn + 1) as f32 / 1000.0;
+        let mut comp = s.comp(vec![layer]);
+        comp.time = Time(n);
+        comp
+    };
+    let start = std::time::Instant::now();
+    // (The binning pass is made in the background the first time.)
+    while !r.histogram_taken() {
+        r.render_frame(&comp(1), &RenderRequest::default()).unwrap();
+        assert!(start.elapsed().as_secs() < 20, "no histogram");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let first = r.wait_histogram().unwrap().unwrap();
+    assert_eq!(first.time, Time(1));
+    let here = std::thread::current().id();
+    let buffer = |usage| {
+        s.gpu.device().create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 4,
+            usage,
+            mapped_at_creation: false,
+        })
+    };
+    for n in 2..6 {
+        // A read finished just before the histogram's, which keeps whoever takes both
+        // of them busy before it comes to the histogram.
+        let from = buffer(wgpu::BufferUsages::COPY_SRC);
+        let slow = buffer(wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ);
+        let mut encoder = s.gpu.device().create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(&from, 0, &slow, 0, 4);
+        s.gpu.queue().submit([encoder.finish()]);
+        let (busy, is_busy) = std::sync::mpsc::channel();
+        slow.slice(..).map_async(wgpu::MapMode::Read, move |_| {
+            if std::thread::current().id() != here {
+                let _ = busy.send(());
+                std::thread::sleep(Duration::from_millis(50));
             }
-            let mut comp = s.comp(vec![layer]);
-            comp.time = Time(drawn);
-            if r.render_frame(&comp, &RenderRequest::default()).is_err() {
-                break;
-            }
-            // (The binning pass is made in the background the first time.)
-            if !r.histogram_taken() {
-                std::thread::sleep(std::time::Duration::from_millis(5));
-                continue;
-            }
-            let found = r.wait_histogram().ok().flatten().map(|h| h.time);
-            if found != Some(comp.time) {
-                others.push((comp.time, found));
-            }
-            drawn += 1;
-        }
-        stop.store(true, Ordering::Relaxed);
-        eprintln!("{drawn} histograms in {:?}", start.elapsed());
-        assert!(drawn > 0);
-    });
-    assert!(others.is_empty(), "(drawn, found): {others:?}");
+        });
+        r.render_frame(&comp(n), &RenderRequest::default()).unwrap();
+        // The GPU is done with both.
+        std::thread::sleep(Duration::from_millis(30));
+        let found = std::thread::scope(|threads| {
+            threads.spawn(|| s.gpu.poll());
+            let _ = is_busy.recv_timeout(Duration::from_millis(500));
+            r.wait_histogram()
+        });
+        assert_eq!(found.unwrap().unwrap().time, Time(n));
+    }
 }
 
 /// Shape layers: an opaque card.
