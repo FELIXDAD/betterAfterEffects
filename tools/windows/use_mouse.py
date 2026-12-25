@@ -552,7 +552,10 @@ def _(d):
     d.hand.click(d.number("Blue", "T", "Opacity"))
     d.settle()
     press("Ctrl+A")
-    write("37")
+    # (As a hand types: the window draws between two keys.)
+    for digit in "37":
+        write(digit)
+        d.settle(2)
     press("Enter")
 
 
@@ -889,6 +892,7 @@ def main():
                     # (A slow machine is given time: a second press would count as a step.)
                     if until(lambda: d.project() == was, 5, None):
                         break
+                    print(f"not as before after {i} times Ctrl+Z:", lines(was, d.project())[:6], flush=True)
                 same = d.project() == was
                 back = f"{i} undo" if same else "undo does not bring it back"
                 good = good and same and i <= undos

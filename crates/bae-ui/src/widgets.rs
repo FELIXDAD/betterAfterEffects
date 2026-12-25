@@ -330,6 +330,8 @@ impl Widget for HotNumber<'_> {
                     .text_color(color::TEXT_STRONG);
                 // The open field keeps the number's name (screen readers, tests).
                 let mut resp = ui.add(edit).labeled(egui::WidgetType::TextEdit, self.label);
+                // (Its text changes with every key, the number once: when it is entered.)
+                resp.flags.remove(egui::response::Flags::CHANGED);
                 if entering {
                     resp.request_focus();
                     // Opened by a click or Tab: the whole value shows selected (AE).
