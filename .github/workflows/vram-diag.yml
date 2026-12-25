@@ -12,16 +12,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2.9.3
         with: { shared-key: x86_64-pc-windows-msvc-build, save-if: false }
       - run: cargo build -p bae --bin bae --locked
-      - run: python tools/x/make.py target/debug/bae.exe C:/x1 1; python tools/x/make.py target/debug/bae.exe C:/x4 4; ls -la C:/x1 C:/x4
-      - name: open the whole project in the window
+      - run: python tools/x/make.py target/debug/bae.exe C:/x2 2; python tools/x/make.py target/debug/bae.exe C:/x4 4
+      - name: open it in the window
         run: |
-          for z in x4 x1; do for d in 1; do
-            echo "=================== $z all"
-            export BAE_HOME="C:/$z/home-all" BAE_X_ALLOC=6000 BAE_X_STEP=64 BAE_X_BUDGET=23267 BAE_GPU_VALIDATION=0 BAE_X_DISCRETE=1 BAE_X_POOL=1
-            (target/debug/bae.exe C:/$z/all.bae --log info > C:/$z/all.txt 2>&1 & P=$!; sleep 60; kill $P 2>/dev/null; taskkill //F //IM bae.exe > /dev/null 2>&1) || true
-            grep -vE "symphonia|cep:|suite not|ICU4X" C:/$z/all.txt | cut -c1-240 | head -230
-          done; done
-      - run: cargo build -p bae --bin bae --locked --release --config profile.release.lto=false --config profile.release.codegen-units=16 --config profile.release.debug=0
-      - run: mkdir up && cp target/release/bae.exe up/bae-who.exe
-      - uses: actions/upload-artifact@v4
-        with: { name: bae-who, path: up, compression-level: 6 }
+          for z in x4 x2; do
+            echo "=================== $z"
+            export BAE_HOME="C:/$z/home" BAE_X_ALLOC=6000 BAE_X_STEP=100 BAE_X_BUDGET=23267 BAE_GPU_VALIDATION=0 BAE_X_DISCRETE=1 BAE_X_POOL=1
+            (target/debug/bae.exe C:/$z/blend-100.bae --log info > C:/$z/o.txt 2>&1 & P=$!; sleep 75; kill $P 2>/dev/null; taskkill //F //IM bae.exe > /dev/null 2>&1) || true
+            grep -vE "symphonia|cep:|suite not|ICU4X" C:/$z/o.txt | cut -c1-240 | head -150
+          done
