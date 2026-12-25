@@ -507,7 +507,10 @@ impl GpuContext {
                 .map_err(|_| no_adapter(&desc, &adapters))?,
             None => return Err(no_adapter(&desc, &adapters)),
         };
-        let info = adapter.get_info();
+        let mut info = adapter.get_info();
+        if std::env::var_os("BAE_X_DISCRETE").is_some() {
+            info.device_type = wgpu::DeviceType::DiscreteGpu;
+        }
         let adapter_features = adapter.features();
         if !adapter_features.contains(desc.required_features) {
             return Err(GpuError::MissingFeatures {
@@ -544,6 +547,40 @@ impl GpuContext {
             (device, queue)
         };
 
+        if let Ok(most) = std::env::var("BAE_X_ALLOC") {
+            let (device, most) = (device.clone(), most.parse::<u64>().unwrap_or(6000) << 20);
+            std::thread::spawn(move || {
+                let (start, mut last) = (std::time::Instant::now(), 0u64);
+                loop {
+                    std::thread::sleep(std::time::Duration::from_millis(40));
+                    let Some(report) = device.generate_allocator_report() else {
+                        eprintln!("ALLOC no report");
+                        return;
+                    };
+                    let all = report.total_allocated_bytes;
+                    if all.abs_diff(last) < 256 << 20 && all < most {
+                        continue;
+                    }
+                    last = all;
+                    let mut by: std::collections::HashMap<(String, u64), (u64, u64)> = Default::default();
+                    for a in &report.allocations {
+                        let e = by.entry((a.name.clone(), a.size >> 20)).or_default();
+                        e.0 += 1;
+                        e.1 += a.size;
+                    }
+                    let mut by: Vec<_> = by.into_iter().collect();
+                    by.sort_by_key(|(_, v)| std::cmp::Reverse(v.1));
+                    let top: Vec<String> = (by.iter().take(14))
+                        .map(|((n, mib), (count, bytes))| format!("\n    {} MiB = {count} x {mib} MiB {n}", bytes >> 20))
+                        .collect();
+                    eprintln!("ALLOC at {:.2} s: {} MiB used, {} MiB reserved{}", start.elapsed().as_secs_f32(), all >> 20, report.total_reserved_bytes >> 20, top.concat());
+                    if all >= most {
+                        eprintln!("ALLOC too much: ends");
+                        std::process::exit(77);
+                    }
+                }
+            });
+        }
         crate::stopped::watch();
         let lost = Arc::new(LostState::default());
         {

@@ -308,6 +308,9 @@ static DEVICE: std::sync::Mutex<CachedDevice> = std::sync::Mutex::new(None);
 /// Windows gives it (DXGI; covers wgpu's D3D12 and the decoders' D3D11
 /// allocations). `None` before the GPU is known.
 pub(crate) fn video_memory() -> Option<crate::GpuMemory> {
+    if let Some(mib) = std::env::var("BAE_X_BUDGET").ok().and_then(|v| v.parse::<u64>().ok()) {
+        return Some(crate::GpuMemory { beside: None, used: 0, budget: mib << 20, total: mib << 20 });
+    }
     let adapter = rendering_adapter()?;
     // SAFETY: plain DXGI queries on live, reference-counted objects.
     unsafe {

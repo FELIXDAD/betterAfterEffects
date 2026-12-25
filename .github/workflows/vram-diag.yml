@@ -1,0 +1,24 @@
+name: vram diag
+on: push
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    env: { CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: line-tables-only }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: x86_64-pc-windows-msvc-build, save-if: false }
+      - run: cargo build -p bae --bin bae --locked
+      - run: python tools/x/make.py target/debug/bae.exe C:/x && ls -la C:/x
+      - name: open each project in the window
+        run: |
+          for s in blend-100 nested scene-3d; do for d in 1 ''; do
+            echo "=================== $s discrete='$d'"
+            export BAE_HOME="C:/x/home-$s-$d" BAE_X_ALLOC=7000 BAE_X_BUDGET=23267 BAE_GPU_VALIDATION=0
+            if [ -n "$d" ]; then export BAE_X_DISCRETE=1; else unset BAE_X_DISCRETE; fi
+            (target/debug/bae.exe C:/x/$s.bae --log info > C:/x/$s-$d.txt 2>&1 & P=$!; sleep 45; kill $P 2>/dev/null; taskkill //F //IM bae.exe > /dev/null 2>&1) || true
+            grep -vE "symphonia|cep:|suite not" C:/x/$s-$d.txt | cut -c1-260 | tail -90
+          done; done
