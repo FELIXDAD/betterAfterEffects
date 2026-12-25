@@ -401,7 +401,9 @@ fn the_pictures_of_a_shot_are_ready_before_it_plays() {
     assert!(ready(&play));
     play.shows(3, 1);
     assert!(!ready(&play));
-    for frame in 3..=20 {
+    // (On to frames that were not drawn yet: pictures are looked for with a frame that is
+    // drawn, and up to 20, and some after it, they may all be in RAM still.)
+    for frame in 3..=32 {
         while !play.shows(frame, 1) {
             assert!(Instant::now() < deadline, "frame {frame}");
             std::thread::sleep(Duration::from_millis(1));
@@ -409,7 +411,7 @@ fn the_pictures_of_a_shot_are_ready_before_it_plays() {
     }
     while !ready(&play) {
         assert!(Instant::now() < deadline, "not looked for again");
-        play.shows(20, 1);
+        play.shows(32, 1);
         std::thread::sleep(Duration::from_millis(1));
     }
     play.worker.stop();
