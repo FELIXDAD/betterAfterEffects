@@ -76,6 +76,52 @@ fn loose(graph: &RenderGraph, drawn: &[bool]) -> Vec<u64> {
         .collect()
 }
 
+/// The reduced picture a composite's layer may be drawn from ([`super::area`]).
+struct Reduced {
+    /// Which of its layers.
+    op: usize,
+    /// Those with the same share it.
+    of: u64,
+    bytes: u64,
+}
+
+/// By node, what its layers may be drawn from besides their images, in their order.
+fn reduced(graph: &RenderGraph, drawn: &[bool], loose: &[u64]) -> Vec<Vec<Reduced>> {
+    let of = |node: &crate::graph::Node, op: &crate::graph::LayerOp| {
+        let OpInput::Image(id) = op.input else {
+            return None;
+        };
+        let input = &graph.nodes[id.index()];
+        let scale = input.pixel_scale;
+        let texels = |from: f64, to: f64| ((to - from) / scale).ceil().max(0.0) as u32;
+        let c = &op.content;
+        let size = [
+            texels(c.x0, c.x1).min(input.rect.width() + 1),
+            texels(c.y0, c.y1).min(input.rect.height() + 1),
+        ];
+        let bytes = super::area::expected(op, size, scale, node.pixel_scale)?;
+        // Layers that show the same picture as it is kept have one texture.
+        let of = match &input.kind {
+            NodeKind::Source(s) if !s.source.takes_texture() && loose[id.index()] == 0 => {
+                s.source.content_hash(s.request.time)
+            }
+            _ => id.index() as u64,
+        };
+        Some((of, bytes))
+    };
+    (graph.nodes.iter().zip(drawn))
+        .map(|(node, drawn)| match &node.kind {
+            NodeKind::Composite(c) if *drawn => (c.ops.iter().enumerate())
+                .filter_map(|(at, op)| {
+                    let (of, bytes) = of(node, op)?;
+                    Some(Reduced { op: at, of, bytes })
+                })
+                .collect(),
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
 /// How often each node is read by the nodes that are drawn.
 pub(super) fn uses(graph: &RenderGraph, drawn: &[bool]) -> Vec<u32> {
     let mut uses = vec![0; graph.nodes.len()];
@@ -194,6 +240,8 @@ struct Planner<'a> {
     /// Masks are drawn with what reads them, not before the first step: the texels of a
     /// page of them ([`mask_page`]).
     masks: Option<u64>,
+    /// [`reduced`].
+    reduced: Vec<Vec<Reduced>>,
     budget: u64,
     /// Position in [`schedule`], by node.
     place: Vec<usize>,
@@ -222,7 +270,9 @@ pub(super) fn plan(
     for (at, &node) in order.iter().enumerate() {
         place[node] = at;
     }
+    let loose = loose(graph, drawn);
     let mut planner = Planner {
+        reduced: reduced(graph, drawn, &loose),
         graph,
         drawn,
         needed,
@@ -239,7 +289,7 @@ pub(super) fn plan(
             ..Memory::default()
         },
         plan: Plan {
-            loose: loose(graph, drawn),
+            loose,
             ..Plan::default()
         },
     };
@@ -410,7 +460,10 @@ impl Planner<'_> {
             },
             _ => None,
         };
-        let besides: Vec<Kind> = besides.into_iter().chain(input).collect();
+        // All at the same time, whatever part of the composite they are for.
+        let reduced = self.reduced(step);
+        let reduced = (reduced > 0).then(|| (Use::Loose, in_rows(reduced)));
+        let besides: Vec<Kind> = (besides.into_iter().chain(input).chain(reduced)).collect();
         besides.iter().for_each(|kind| self.take(memory, *kind));
         besides.iter().for_each(|kind| self.give(memory, *kind));
         for_each_read(self.graph, step, |id| {
@@ -430,6 +483,18 @@ impl Planner<'_> {
                 }
             }
         });
+    }
+
+    /// Bytes of the reduced pictures `step` makes.
+    fn reduced(&self, step: &Step) -> u64 {
+        let all = &self.reduced[step.node];
+        let at = |op: usize| all.partition_point(|r| r.op < op);
+        let mut seen = rustc_hash::FxHashSet::default();
+        all[at(step.ops.start)..at(step.ops.end)]
+            .iter()
+            .filter(|r| seen.insert(r.of))
+            .map(|r| r.bytes)
+            .sum()
     }
 
     fn whole(&self, node: usize) -> Step {

@@ -495,6 +495,7 @@ pub(crate) fn execute(
         blendable,
         draw_calls: 0,
         passes: 0,
+        pyramids: 0,
         mask_outs: vec![None; graph.nodes.len()],
         incomplete: false,
         mesh_depths: Default::default(),
@@ -1306,6 +1307,7 @@ pub(crate) fn execute(
             ctx.pipelines.forget_textures();
             dropped += gone;
         }
+        dropped += std::mem::take(&mut ctx.pyramids);
         // A part of an effect is drawn before the next is recorded: what thousands of
         // them read would be there at the same time all the same.
         let part = matches!(&node.kind, NodeKind::Effect(fx) if fx.part.is_some_and(|p| !p.last));
@@ -1794,6 +1796,8 @@ struct ExecCtx<'a> {
     blendable: bool,
     draw_calls: usize,
     passes: usize,
+    /// Bytes of the reduced pictures made since the last step ([`area::Pyramids`]).
+    pyramids: u64,
     /// Where each mask node's output lives (by node index).
     mask_outs: Vec<Option<masks::MaskOut>>,
     /// A pipeline was still compiling for the UI thread (incomplete frame).
@@ -2086,6 +2090,7 @@ impl ExecCtx<'_> {
         let mut planned: Vec<Planned> = Vec::with_capacity(ops.len());
         let mut samples: Vec<SampleData> = Vec::new();
         let mut lighting: Vec<[f32; 4]> = Vec::new();
+        let mut pyramids = area::Pyramids::default();
         let mut drawn_any = below == Below::Layers;
         for op in ops {
             let mut kind = self.blend_kind(c, op);
@@ -2177,15 +2182,8 @@ impl ExecCtx<'_> {
                     return None;
                 }
                 data.mode[1] |= flags::AREA;
-                let (view, passes) = area::reduce(
-                    device,
-                    encoder,
-                    self.pipelines.area_pipeline(device),
-                    src,
-                    data.rect,
-                );
-                self.passes += passes;
-                Some(view)
+                let pipe = self.pipelines.area_pipeline(device);
+                Some(pyramids.of(device, pipe, src, data.rect))
             });
             // A plane over 3D models reads their depth in the matte slot.
             let occlusion = op
@@ -2340,6 +2338,10 @@ impl ExecCtx<'_> {
                 variant,
             });
             drawn_any = true;
+        }
+        if pyramids.bytes > 0 {
+            self.passes += pyramids.draw(encoder, self.pipelines.area_pipeline(device));
+            self.pyramids += pyramids.bytes;
         }
         if planned.is_empty() && below != Below::Unset {
             return Ok(drawn_any);
