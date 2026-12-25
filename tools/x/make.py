@@ -21,6 +21,7 @@ def script(project,src):
     ask(1,'initialize',{'protocolVersion':'2024-11-05','capabilities':{},'clientInfo':{'name':'x','version':'1'}}); p.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
     r=ask(2,'tools/call',{'name':'script_run','arguments':{'source':src}}); p.stdin.close(); p.wait(60); print(project,str(r)[:400],flush=True)
 s=open('tools/ae-compare/scenes.js',encoding='utf-8').read()
+full=s
 s=re.sub(r"movie = app\.project\.importFile\(new ImportOptions\(new File\(FOLDER \+ '/footage\.mov'\)\)\)","movie = null",s)
 s=s.replace('HD = [1920, 1080], UHD = [3840, 2160]','HD = [%d, %d], UHD = [%d, %d]'%(1920//SMALL,1080//SMALL,3840//SMALL,2160//SMALL)); s=re.sub(r"(c = app\.project\.items\.addComp\(name, size\[0\], size\[1\], 1, )[^;]*;",r"\g<1>10, 60);",s)
 parts=re.split(r"(?m)^(?=    // \d+\. )",s); head=parts[0]; scenes=parts[1:]
@@ -33,3 +34,9 @@ for x in scenes:
     body=head+x.rstrip()
     if not body.rstrip().endswith('return 1;}());'): body=re.sub(r"\n    return .*$","",body,flags=re.S)+"\n return 1;}());"
     script(out+'/'+name+'.bae','var FOLDER='+json.dumps(out)+';\n'+body)
+
+# all eight scenes in one project, as run.py makes it, with a short movie made here
+mv=script(out+'/movie.bae',"var c=app.project.items.addComp('m',%d,%d,1,1,60);c.layers.addSolid([0.2,0.5,0.8],'s',%d,%d,1);var p=c.layer(1).property('ADBE Transform Group').property('ADBE Rotate Z');p.setValueAtTime(0,0);p.setValueAtTime(1,90);1;"%((3840//SMALL,2160//SMALL)*2))
+r=subprocess.run([B,'render',out+'/movie.bae','--comp','m','--frames','0-59','-f','mov-animation','-o',out+'/footage.mov'],capture_output=True,text=True,errors='ignore'); print('movie',r.returncode,r.stderr[-300:],os.path.exists(out+'/footage.mov'))
+full=full.replace('HD = [1920, 1080], UHD = [3840, 2160]','HD = [%d, %d], UHD = [%d, %d]'%(1920//SMALL,1080//SMALL,3840//SMALL,2160//SMALL))
+script(out+'/all.bae','var FOLDER='+json.dumps(out)+';\n'+full)
