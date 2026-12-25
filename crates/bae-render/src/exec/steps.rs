@@ -710,12 +710,24 @@ pub(super) fn budget(gpu: &bae_gpu::GpuContext, spare: u64) -> Budget {
             must_save: crate::testing::parts_must_save(),
             ..Budget::exactly(bytes)
         },
-        None => Budget::of(
-            gpu_limit(),
-            gpu.adapter_info().device_type == wgpu::DeviceType::DiscreteGpu,
-            spare,
-        ),
+        None => {
+            let squeezed = SQUEEZED.load(std::sync::atomic::Ordering::Relaxed);
+            Budget::of(
+                gpu_limit() >> squeezed,
+                gpu.adapter_info().device_type == wgpu::DeviceType::DiscreteGpu,
+                spare >> squeezed,
+            )
+        }
     }
+}
+
+/// How often a frame's share was halved because the card had no memory for it
+/// ([`squeeze`]).
+static SQUEEZED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Frames take a half, a quarter … of what they may otherwise: `times` halvings.
+pub(crate) fn squeeze(times: u32) {
+    SQUEEZED.store(times, std::sync::atomic::Ordering::Relaxed);
 }
 
 fn set_budget(value: &str) -> Option<u64> {

@@ -50,6 +50,7 @@ mod pose;
 mod shadow;
 pub(crate) mod shadowmap;
 mod steps;
+pub(crate) use steps::squeeze;
 pub(crate) mod studio;
 pub(crate) mod submitter;
 use submitter::Submitter;

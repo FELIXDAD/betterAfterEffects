@@ -14,6 +14,9 @@
 //! before BAE is over its limit. Then BAE gives way in steps, and takes them back as soon
 //! as there is some again: what is only kept for later goes ([`tight`]), exports have
 //! fewer frames under way ([`still_tight`]), and only then the caches shrink.
+//!
+//! A graphics card's own memory is every program's. Windows' budget for BAE does not say
+//! what the others leave of it, so the limit goes by that, too ([`room_on_card`]).
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -41,13 +44,155 @@ impl GpuMemory {
     /// more than Preferences leave BAE of it ([`set_ram_for_bae`]) with
     /// everything else BAE has there.
     pub fn limit(&self) -> u64 {
+        self.limit_with(ROOM_ON_CARD.load(Ordering::Relaxed))
+    }
+
+    /// [`Self::limit`] with `room` on a graphics card ([`room_on_card`]); 0: not known.
+    fn limit_with(&self, room: u64) -> u64 {
         let limit = self.budget / 100 * u64::from(max_percent());
         match self.beside {
-            None => limit,
+            None if room == 0 => limit,
+            None => limit.min(room),
             Some(other) => ram_for_bae()
                 .saturating_sub(other)
                 .clamp(LEAST_SHARED.min(limit), limit),
         }
+    }
+}
+
+/// A graphics card's own memory, as Windows' counters have it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) struct OnTheCard {
+    pub total: u64,
+    /// What all programs together leave of it.
+    pub free: u64,
+    /// What BAE asked for there and Windows has moved into the computer's memory.
+    pub away: u64,
+}
+
+/// [`room_on_card`] at the watcher's last look; 0: not known.
+static ROOM_ON_CARD: AtomicU64 = AtomicU64::new(0);
+
+/// What BAE may take of a graphics card of which it asked for `used` bytes, for all of
+/// that to stay on the card: a fifth of the card stays free. Windows starts to move memory
+/// out long before a card is full: on one of 24 GB of which other programs had 12, it left
+/// BAE 8.4 and moved up to 3 more away, with 3.5 still free. What is away the GPU reads
+/// over the bus, a hundred times slower, and the whole computer waits for it: an export of
+/// 14 s stood still for minutes. With 4.5 GB free it all came back by itself.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn room_on_card(used: u64, card: OnTheCard) -> u64 {
+    let here = used.saturating_sub(card.away);
+    (here + card.free)
+        .saturating_sub(card.total / 5)
+        .max(LEAST_ON_CARD)
+}
+
+/// What BAE takes of a graphics card however little others leave: a frame has to be drawn.
+#[cfg_attr(not(windows), allow(dead_code))]
+const LEAST_ON_CARD: u64 = 1 << 30;
+
+/// Looks what other programs leave of the graphics card.
+fn look_at_the_card() {
+    #[cfg(windows)]
+    {
+        let used = gpu_memory().map(|memory| memory.used);
+        let card = crate::media_foundation::on_the_card();
+        let room = used.zip(card).map_or(0, |(used, card)| {
+            if card.away >= 256 << 20 {
+                tracing::debug!(
+                    used_mib = used >> 20,
+                    away_mib = card.away >> 20,
+                    free_mib = card.free >> 20,
+                    "Windows moved GPU memory of BAE into the computer's"
+                );
+            }
+            room_on_card(used, card)
+        });
+        ROOM_ON_CARD.store(room, Ordering::Relaxed);
+    }
+}
+
+/// Other programs have so much of the graphics card that BAE takes less than it would.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Crowded {
+    /// The card's own memory, and what other programs have of it, in bytes.
+    pub total: u64,
+    pub others: u64,
+    /// The program that has most of that, by name.
+    pub most: Option<(String, u64)>,
+}
+
+impl Crowded {
+    /// Who has how much, in words.
+    pub fn who(&self) -> String {
+        let gb = |bytes: u64| format!("{:.1} GB", bytes as f64 / (1u64 << 30) as f64);
+        let most = self.most.as_ref();
+        let most = most.map_or_else(String::new, |(name, bytes)| {
+            format!(", {name} the most ({})", gb(*bytes))
+        });
+        format!(
+            "other programs have {} of the graphics card's {} of memory{most}",
+            gb(self.others),
+            gb(self.total)
+        )
+    }
+}
+
+impl std::fmt::Display for Crowded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}; BAE takes less for now and is slower", self.who())
+    }
+}
+
+static CROWDED: parking_lot::Mutex<Option<Crowded>> = parking_lot::Mutex::new(None);
+
+/// Whether the user should hear that other programs have the graphics card: once per run,
+/// when BAE first had to give memory back for them.
+pub fn take_crowded() -> Option<Crowded> {
+    CROWDED.lock().take()
+}
+
+/// BAE is over its limit: is that because of others?
+fn note_if_crowded(memory: GpuMemory) {
+    static SAID: AtomicBool = AtomicBool::new(false);
+    let own_limit = memory.budget / 100 * u64::from(max_percent());
+    if memory.used <= memory.limit() || memory.limit() >= own_limit {
+        return;
+    }
+    if SAID.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let crowded = crowded(memory);
+    tracing::warn!(
+        used_mib = memory.used >> 20,
+        limit_mib = memory.limit() >> 20,
+        others_mib = crowded.others >> 20,
+        "other programs have the graphics card's memory: BAE takes less"
+    );
+    *CROWDED.lock() = Some(crowded);
+}
+
+/// Which other programs have the graphics card's memory now; `None` where that is less
+/// than an eighth of it, or the system does not tell.
+pub fn crowded_now() -> Option<Crowded> {
+    let memory = gpu_memory().filter(|memory| memory.beside.is_none())?;
+    Some(crowded(memory)).filter(|now| now.others > now.total / 8)
+}
+
+fn crowded(memory: GpuMemory) -> Crowded {
+    let name = |pid| bae_platform::process::program_name(pid);
+    let ours = std::process::id();
+    // (A counter of a program can be nonsense: more than there is.)
+    let users: Vec<(u32, u64)> = (system::graphics_card_users().into_iter())
+        .filter(|&(pid, bytes)| pid != ours && bytes <= memory.total)
+        .collect();
+    Crowded {
+        total: memory.total,
+        others: (system::graphics_card_used().unwrap_or_default())
+            .saturating_sub(memory.used)
+            .max(users.first().map_or(0, |user| user.1)),
+        most: (users.iter()).find_map(|&(pid, bytes)| Some((name(pid)?, bytes))),
     }
 }
 
@@ -461,6 +606,7 @@ pub fn watch() {
             let mut watcher = Watcher::default();
             let mut failed = bae_gpu::out_of_memory_errors();
             loop {
+                look_at_the_card();
                 std::thread::sleep(TICK);
                 let now_failed = bae_gpu::out_of_memory_errors();
                 if now_failed != failed {
@@ -475,6 +621,7 @@ pub fn watch() {
                 if let Some(memory) = gpu_memory() {
                     let shared = memory.beside.is_some();
                     watcher.look(memory, shared && system_is_out(), Instant::now());
+                    note_if_crowded(memory);
                 }
             }
         });
@@ -625,6 +772,31 @@ mod tests {
         assert_eq!(share_for_pictures(card(20 * gib, 12 * gib), 3 * gib), 0);
     }
 
+    /// The numbers of 2026-12-26, a card of 24 GB: with 12 GB of others' BAE has to stay
+    /// under what Windows left it, and give back what is away already; with 3 it takes
+    /// what it took before.
+    #[test]
+    fn a_fifth_of_the_card_stays_free() {
+        let gib = 1u64 << 30;
+        let card = |free, away| OnTheCard {
+            total: 24 * gib,
+            free,
+            away,
+        };
+        let fifth = 24 * gib / 5;
+        assert_eq!(room_on_card(0, card(12 * gib, 0)), 12 * gib - fifth);
+        assert!(room_on_card(0, card(12 * gib, 0)) < 8 * gib);
+        // The same card, now that BAE has 9 GB there, 1.5 of them away.
+        let away = 3 * gib / 2;
+        let full = room_on_card(9 * gib, card(9 * gib / 2, away));
+        assert_eq!(full, 12 * gib - fifth);
+        assert!(full < 9 * gib);
+        assert!(room_on_card(0, card(21 * gib, 0)) > 16 * gib);
+        // However full it is, a frame is drawn.
+        assert_eq!(room_on_card(gib / 2, card(gib, 0)), LEAST_ON_CARD);
+        assert_eq!(room_on_card(0, card(0, gib)), LEAST_ON_CARD);
+    }
+
     /// One test touches the process-wide state.
     #[test]
     fn the_scale_halves_over_the_limit_and_grows_back_slowly() {
@@ -695,6 +867,9 @@ mod tests {
         assert_eq!(cache_scale(), 0.5);
         set_max_percent(80);
         grow();
+        // Other programs take most of the card.
+        assert_eq!(used.limit_with(6 * gib), 6 * gib);
+        assert_eq!(used.limit_with(29 * gib), used.limit_with(0));
         // A GPU that shares the system's memory (a Mac of 16 GB, 3 of them left to
         // others): with what BAE has beside, it stays within Preferences.
         set_ram_for_bae(13 * gib);

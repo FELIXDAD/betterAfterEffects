@@ -491,6 +491,15 @@ fn working_budget() -> u64 {
     UNKNOWN
 }
 
+/// Which other programs have the card's memory, for an error; empty if none stands out.
+fn who_has_it() -> String {
+    #[cfg(feature = "media")]
+    if let Some(crowded) = bae_media::memory::crowded_now() {
+        return format!(": {}", crowded.who());
+    }
+    String::new()
+}
+
 struct Built {
     graph: RenderGraph,
     warnings: Vec<String>,
@@ -1223,10 +1232,96 @@ impl Renderer {
         }
     }
 
+    /// Draws the frame, again with less at a time where the card had no memory for it: a
+    /// texture that could not be made leaves a hole in the picture, or no picture. The
+    /// user interface keeps what it shows and asks again.
+    fn render(
+        &mut self,
+        comp: &RenderComp,
+        request: &RenderRequest,
+        plan: Plan<'_>,
+        output: Option<DisplayOutput>,
+        shown: Option<u64>,
+    ) -> Result<(RenderedFrame, Option<OutputTarget>), RenderError> {
+        /// Each time with half of the memory.
+        const TRIES: u32 = 4;
+        let (mut plan, mut output) = (plan, output);
+        for squeezed in 1..=TRIES {
+            self.hold_back()?;
+            let failed = bae_gpu::out_of_memory_errors();
+            let again = match &mut plan {
+                Plan::Build(Some(frames)) => Some(Plan::Build(Some(&mut **frames))),
+                Plan::Build(None) => Some(Plan::Build(None)),
+                _ => None,
+            };
+            let look = output
+                .as_ref()
+                .map(|o| (o.grid, o.format, o.uniform.clone(), o.color.clone()));
+            let once = again.is_none();
+            let now = again.unwrap_or_else(|| std::mem::replace(&mut plan, Plan::Build(None)));
+            let done = self.render_until_done(comp, request, now, output.take(), shown);
+            if bae_gpu::out_of_memory_errors() == failed {
+                if squeezed > 1 {
+                    crate::exec::squeeze(0);
+                }
+                return done;
+            }
+            tracing::warn!(
+                "the graphics card had no memory for {} at {:.3} s (try {squeezed})",
+                comp.path,
+                comp.time.as_seconds()
+            );
+            self.give_all_back();
+            if crate::is_interactive_thread() {
+                return Err(RenderError::Unfinished("graphics memory".into()));
+            }
+            if once {
+                break;
+            }
+            self.gpu.wait_idle()?;
+            crate::exec::squeeze(squeezed);
+            output = look.map(|(grid, format, uniform, color)| DisplayOutput {
+                grid,
+                available: None,
+                format,
+                uniform,
+                color,
+            });
+        }
+        crate::exec::squeeze(0);
+        Err(RenderError::NoMemory(who_has_it()))
+    }
+
+    /// Before a frame is drawn: what BAE gave back of the card's memory is free only when
+    /// the GPU is done with it. Frames that come faster than it draws them would pile up:
+    /// over BAE's limit the next one waits for those before it.
+    #[cfg_attr(not(all(windows, feature = "media")), allow(clippy::unnecessary_wraps))]
+    fn hold_back(&self) -> Result<(), RenderError> {
+        #[cfg(all(windows, feature = "media"))]
+        {
+            /// A frame that takes this long is not waited for: another one is as well off.
+            const LONGEST: Duration = Duration::from_secs(5);
+            let over = || bae_media::memory::gpu_memory().is_some_and(|m| m.used > m.limit());
+            if !crate::is_interactive_thread() && over() {
+                let began = Instant::now();
+                (self.gpu).wait_until_or_idle(|idle| idle || began.elapsed() > LONGEST)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Everything that is only kept for later goes.
+    fn give_all_back(&mut self) {
+        self.frames.clear();
+        self.clear_layers();
+        self.mask_buffers.release();
+        self.pool.trim();
+    }
+
     /// [`Self::render_once`] until the frame's effects are done
     /// ([`RenderError::Unfinished`]), unless the thread is the user
     /// interface's or nobody waits for the frame any more.
-    fn render(
+    fn render_until_done(
         &mut self,
         comp: &RenderComp,
         request: &RenderRequest,
