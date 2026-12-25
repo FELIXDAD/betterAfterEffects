@@ -12,13 +12,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2.9.3
         with: { shared-key: x86_64-pc-windows-msvc-build, save-if: false }
       - run: cargo build -p bae --bin bae --locked
-      - run: python tools/x/make.py target/debug/bae.exe C:/x && ls -la C:/x
+      - run: python tools/x/make.py target/debug/bae.exe C:/x8 8 && python tools/x/make.py target/debug/bae.exe C:/x4 4
       - name: open each project in the window
         run: |
-          for s in blend-100 nested scene-3d; do for d in 1 ''; do
-            echo "=================== $s discrete='$d'"
-            export BAE_HOME="C:/x/home-$s-$d" BAE_X_ALLOC=7000 BAE_X_BUDGET=23267 BAE_GPU_VALIDATION=0
-            if [ -n "$d" ]; then export BAE_X_DISCRETE=1; else unset BAE_X_DISCRETE; fi
-            (target/debug/bae.exe C:/x/$s.bae --log info > C:/x/$s-$d.txt 2>&1 & P=$!; sleep 45; kill $P 2>/dev/null; taskkill //F //IM bae.exe > /dev/null 2>&1) || true
-            grep -vE "symphonia|cep:|suite not" C:/x/$s-$d.txt | cut -c1-260 | tail -90
+          for z in x8 x4; do for s in blend-100 nested; do
+            echo "=================== $z $s"
+            export BAE_HOME="C:/$z/home-$s" BAE_X_ALLOC=9000 BAE_X_STEP=24 BAE_X_BUDGET=23267 BAE_GPU_VALIDATION=0 BAE_X_DISCRETE=1 BAE_X_POOL=1
+            (target/debug/bae.exe C:/$z/$s.bae --log info > C:/$z/$s.txt 2>&1 & P=$!; sleep 50; kill $P 2>/dev/null; taskkill //F //IM bae.exe > /dev/null 2>&1) || true
+            grep -vE "symphonia|cep:|suite not|ICU4X" C:/$z/$s.txt | cut -c1-240 | head -170
           done; done

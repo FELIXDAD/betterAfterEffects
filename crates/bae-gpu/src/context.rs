@@ -551,27 +551,28 @@ impl GpuContext {
             let (device, most) = (device.clone(), most.parse::<u64>().unwrap_or(6000) << 20);
             std::thread::spawn(move || {
                 let (start, mut last) = (std::time::Instant::now(), 0u64);
+                let step = std::env::var("BAE_X_STEP").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(256) << 20;
                 loop {
-                    std::thread::sleep(std::time::Duration::from_millis(40));
+                    std::thread::sleep(std::time::Duration::from_millis(5));
                     let Some(report) = device.generate_allocator_report() else {
                         eprintln!("ALLOC no report");
                         return;
                     };
                     let all = report.total_allocated_bytes;
-                    if all.abs_diff(last) < 256 << 20 && all < most {
+                    if (all < last + step && all + 4 * step > last) && all < most {
                         continue;
                     }
                     last = all;
                     let mut by: std::collections::HashMap<(String, u64), (u64, u64)> = Default::default();
                     for a in &report.allocations {
-                        let e = by.entry((a.name.clone(), a.size >> 20)).or_default();
+                        let e = by.entry((a.name.clone(), a.size >> 10)).or_default();
                         e.0 += 1;
                         e.1 += a.size;
                     }
                     let mut by: Vec<_> = by.into_iter().collect();
                     by.sort_by_key(|(_, v)| std::cmp::Reverse(v.1));
                     let top: Vec<String> = (by.iter().take(14))
-                        .map(|((n, mib), (count, bytes))| format!("\n    {} MiB = {count} x {mib} MiB {n}", bytes >> 20))
+                        .map(|((n, mib), (count, bytes))| format!("\n    {} MiB = {count} x {mib} KiB {n}", bytes >> 20))
                         .collect();
                     eprintln!("ALLOC at {:.2} s: {} MiB used, {} MiB reserved{}", start.elapsed().as_secs_f32(), all >> 20, report.total_reserved_bytes >> 20, top.concat());
                     if all >= most {

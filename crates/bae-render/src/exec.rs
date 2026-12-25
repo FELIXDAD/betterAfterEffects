@@ -1352,6 +1352,15 @@ pub(crate) fn execute(
         ctx.flush_dof(&mut encoder, format);
     }
     let draw_calls = ctx.draw_calls;
+    if std::env::var_os("BAE_X_POOL").is_some() {
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if n < 30 || n % 50 == 0 {
+            let p = pool.stats();
+            eprintln!("POOL frame {n}: {} KiB in use {} KiB textures {} made {} most {} KiB | parts {} steps {} budget {} MiB expected {} KiB paced {paced} output {}",
+                p.bytes >> 10, p.bytes_in_use >> 10, p.textures, p.created, p.most >> 10, plan.parts, steps.len(), plan.budget >> 20, plan.most >> 10, pool.is_output());
+        }
+    }
     let passes = ctx.passes;
     let incomplete = incomplete || ctx.incomplete;
     if gpu_timed && let Some(t) = gpu_timer.as_deref_mut() {
