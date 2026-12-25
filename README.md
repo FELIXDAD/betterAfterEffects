@@ -26,23 +26,23 @@
   <img src="docs/images/bae-hero.jpg" alt="BAE 的主界面：蓝色动效工程的合成、时间轴和属性面板；右下是 Claude 通过 MCP 搭这个工程时的真实调用记录" width="960">
 </p>
 
-## 跑分是 AE 的 9 倍
+## 跑分是 AE 的 11 倍
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/score-zh-dark.svg">
-  <img src="docs/images/score-zh-light.svg" alt="总分：BAE 0.2.3 是 251918，After Effects 26.2.1 是 28090。2D：2936 对 409；3D：2784 对 404；跟踪：1956 对 134" width="960">
+  <img src="docs/images/score-zh-light.svg" alt="总分：BAE 0.2.4 是 302976，After Effects 26.2.1 是 28090。2D：3408 对 409；3D：4172 对 404；跟踪：1956 对 134" width="960">
 </picture>
 
 <sub>按 PugetBench 公开的公式计算，场景是我们自己的，同一台 Mac mini M6，越高越好。[每一项和怎么算的](docs/performance.md#跑分)</sub>
 
-## 同一个工程，AE 渲染用时是 BAE 的 4 到 13 倍
+## 同一个工程，AE 渲染用时是 BAE 的 4 到 14 倍
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/speed-zh-dark.svg">
-  <img src="docs/images/speed-zh-light.svg" alt="BAE 和 After Effects 渲染同一个工程用的秒数，八个场景：形状和文字 0.54 对 6.9，模糊加投影 0.66 对 6.4，预合成套四层 0.89 对 8.2，三维图层加灯光 1.4 对 10.2，影片调色 0.87 对 6.1，模糊过的轨道遮罩 1.2 对 7.1，混合模式 3.4 对 16.2，蓝宝石 S_Glow 2.1 对 8.8" width="960">
+  <img src="docs/images/speed-zh-light.svg" alt="BAE 和 After Effects 渲染同一个工程用的秒数，八个场景：形状和文字 0.48 对 6.9，模糊加投影 0.51 对 6.4，预合成套四层 0.73 对 8.2，三维图层加灯光 0.99 对 10.2，影片调色 0.77 对 6.1，混合模式 2.4 对 16.2，模糊过的轨道遮罩 1.1 对 7.1，蓝宝石 S_Glow 2.0 对 8.8" width="960">
 </picture>
 
-同一台 Mac mini M6、同一个工程，从启动程序算到最后一帧写完，各渲三遍取中间那一遍；画面和 AE 平均差最多 0.44 级（满分 255）。BAE 0.2.3，2026-12-24 量的，换一台电脑数字会不同。
+同一台 Mac mini M6、同一个工程，从启动程序算到最后一帧写完，各渲三遍取中间那一遍；画面和 AE 平均差最多 0.44 级（满分 255）。BAE 0.2.4，2026-12-25 量的，换一台电脑数字会不同。
 
 <img src="docs/images/export-zh.webp" alt="两边同时导出同一个工程的录屏，60 倍速：BAE 0.2.4 用 1 分 13 秒，After Effects 26.2.1 用 20 分 30 秒" width="960">
 
