@@ -514,22 +514,16 @@ fn a_histogram_is_of_the_frame_drawn_last() {
     let first = r.wait_histogram().unwrap().unwrap();
     assert_eq!(first.time, Time(1));
     let here = std::thread::current().id();
-    let buffer = |usage| {
-        s.gpu.device().create_buffer(&wgpu::BufferDescriptor {
+    for n in 2..6 {
+        r.render_frame(&comp(n), &RenderRequest::default()).unwrap();
+        // A read that nothing has to finish for comes before the histogram's: whoever
+        // takes both is busy with it before the histogram is stored.
+        let slow = s.gpu.device().create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: 4,
-            usage,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
-        })
-    };
-    for n in 2..6 {
-        // A read finished just before the histogram's, which keeps whoever takes both
-        // of them busy before it comes to the histogram.
-        let from = buffer(wgpu::BufferUsages::COPY_SRC);
-        let slow = buffer(wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ);
-        let mut encoder = s.gpu.device().create_command_encoder(&Default::default());
-        encoder.copy_buffer_to_buffer(&from, 0, &slow, 0, 4);
-        s.gpu.queue().submit([encoder.finish()]);
+        });
         let (busy, is_busy) = std::sync::mpsc::channel();
         slow.slice(..).map_async(wgpu::MapMode::Read, move |_| {
             if std::thread::current().id() != here {
@@ -537,8 +531,7 @@ fn a_histogram_is_of_the_frame_drawn_last() {
                 std::thread::sleep(Duration::from_millis(50));
             }
         });
-        r.render_frame(&comp(n), &RenderRequest::default()).unwrap();
-        // The GPU is done with both.
+        // The GPU is done with the frame.
         std::thread::sleep(Duration::from_millis(30));
         let found = std::thread::scope(|threads| {
             threads.spawn(|| s.gpu.poll());
