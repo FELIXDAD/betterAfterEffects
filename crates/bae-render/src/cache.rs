@@ -23,8 +23,12 @@ use rustc_hash::FxHashMap;
 
 use crate::GpuImage;
 use crate::input::Dependency;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::hash::BuildHasher;
+use std::ops::{Bound, RangeInclusive};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// Frame-local writes and submitted intermediates share the renderer's LRU budget.
 pub(crate) struct IntermediateImages<'a> {
@@ -60,7 +64,7 @@ impl FrameCache<GpuImage> {
         for (key, entry) in std::mem::take(&mut self.entries) {
             submitted.insert(key, entry.value, entry.bytes, comp.dependencies(), 0);
         }
-        self.stats.bytes = 0;
+        self.forget_all();
     }
 }
 
@@ -89,6 +93,9 @@ struct Entry<T> {
     /// An edit may have changed it: not served until its content key is
     /// found unchanged ([`FrameCache::suspect_with`]).
     suspect: bool,
+    /// How many edits had been made when it was drawn, or compared with them
+    /// ([`FrameCache::edited`]).
+    seen: u64,
 }
 
 /// Statistics of a [`FrameCache`].
@@ -154,13 +161,36 @@ impl Drop for RetainedGpuBytes {
     }
 }
 
+/// A frame's place among those of its comp and request, in time order.
+type Place = (PrimPath, u64, Time);
+
+fn place(key: &FrameKey) -> Place {
+    (key.comp.clone(), key.request, key.time)
+}
+
 /// An LRU frame cache bounded by bytes.
 #[derive(Debug)]
 pub struct FrameCache<T> {
     entries: FxHashMap<FrameKey, Entry<T>>,
+    /// The entries by [`Entry::last_used`], so that the one to go is found
+    /// without looking at all: a still comp of an hour is 100 000 frames.
+    by_use: BTreeMap<u64, FrameKey>,
+    /// Where they are in time.
+    by_time: BTreeSet<Place>,
+    /// The edits not every entry was compared with yet, and the last one
+    /// ([`FrameCache::edited`]), each with its number: `made` is the last's.
+    edits: Vec<(u64, Arc<Edit<'static>>)>,
+    made: u64,
+    /// Every entry was compared with the edits up to this one.
+    compared: u64,
+    /// The round of all entries under way: `made` when it began, and the entry
+    /// looked at last.
+    round: Option<(u64, Place)>,
+    /// `made` when a frame was drawn last.
+    drawn: u64,
     /// The lists of prims frames were stored with last, newest first
     /// ([`FrameCache::share_paths`]).
-    paths: std::collections::VecDeque<Arc<[PrimPath]>>,
+    paths: VecDeque<Arc<[PrimPath]>>,
     clock: u64,
     stats: CacheStats,
     /// The budget it also counts against ([`FrameCache::shared`]).
@@ -176,7 +206,14 @@ impl<T> FrameCache<T> {
     pub fn new(budget: u64) -> Self {
         Self {
             entries: FxHashMap::default(),
-            paths: std::collections::VecDeque::new(),
+            by_use: BTreeMap::new(),
+            by_time: BTreeSet::new(),
+            edits: Vec::new(),
+            made: 0,
+            compared: 0,
+            round: None,
+            drawn: 0,
+            paths: VecDeque::new(),
             clock: 0,
             stats: CacheStats {
                 budget,
@@ -294,6 +331,22 @@ impl<T> FrameCache<T> {
         limit
     }
 
+    fn put(&mut self, key: FrameKey, entry: Entry<T>) {
+        self.drawn = entry.seen;
+        self.stats.bytes += entry.bytes;
+        self.by_use.insert(entry.last_used, key.clone());
+        self.by_time.insert(place(&key));
+        self.entries.insert(key, entry);
+    }
+
+    fn take(&mut self, key: &FrameKey) -> Option<Entry<T>> {
+        let entry = self.entries.remove(key)?;
+        self.stats.bytes -= entry.bytes;
+        self.by_use.remove(&entry.last_used);
+        self.by_time.remove(&place(key));
+        Some(entry)
+    }
+
     /// Current statistics.
     pub fn stats(&self) -> CacheStats {
         CacheStats {
@@ -309,11 +362,33 @@ impl<T> FrameCache<T> {
         self.account();
     }
 
+    /// [`FrameCache::set_budget`] that leaves the frames beyond it to
+    /// [`FrameCache::drop_oldest`]: with thousands of them, not all at once.
+    pub fn resize(&mut self, budget: u64) {
+        self.stats.budget = budget;
+    }
+
+    /// Whether `bytes` more are more than it can hold now.
+    pub fn is_over(&self, bytes: u64) -> bool {
+        self.stats.bytes.saturating_add(bytes) > self.capacity()
+    }
+
+    /// Drops the least recently used frame; `false` when there is none.
+    pub fn drop_oldest(&mut self) -> bool {
+        let dropped = self.evict_oldest();
+        self.account();
+        dropped
+    }
+
     /// The cached frame for `key`, marking it recently used.
     pub fn get(&mut self, key: &FrameKey) -> Option<&T> {
         self.clock += 1;
-        match self.entries.get_mut(key).filter(|e| !e.suspect) {
+        let entry = self.entries.get_mut(key);
+        match entry.filter(|e| e.is_served(self.made)) {
             Some(entry) => {
+                if let Some(key) = self.by_use.remove(&entry.last_used) {
+                    self.by_use.insert(self.clock, key);
+                }
                 entry.last_used = self.clock;
                 self.stats.hits += 1;
                 Some(&entry.value)
@@ -327,7 +402,8 @@ impl<T> FrameCache<T> {
 
     /// True when a valid frame is cached (does not count as a lookup).
     pub fn contains(&self, key: &FrameKey) -> bool {
-        self.entries.get(key).is_some_and(|e| !e.suspect)
+        let entry = self.entries.get(key);
+        entry.is_some_and(|e| e.is_served(self.made))
     }
 
     /// The content hash the frame was stored with.
@@ -358,9 +434,7 @@ impl<T> FrameCache<T> {
             return;
         }
         self.clock += 1;
-        if let Some(old) = self.entries.remove(&key) {
-            self.stats.bytes -= old.bytes;
-        }
+        self.take(&key);
         self.evict_to(limit - bytes);
         self.account();
         // Room in the budget every viewer shares: older frames of this cache
@@ -371,21 +445,18 @@ impl<T> FrameCache<T> {
             }
             self.account();
         }
-        self.stats.bytes += bytes;
-        let paths = self.share_paths(&deps);
-        self.entries.insert(
-            key,
-            Entry {
-                reads: None,
-                value,
-                bytes,
-                paths,
-                times: deps.iter().map(|d| d.time).collect(),
-                content_hash,
-                last_used: self.clock,
-                suspect: false,
-            },
-        );
+        let entry = Entry {
+            reads: None,
+            value,
+            bytes,
+            paths: self.share_paths(&deps),
+            times: deps.iter().map(|d| d.time).collect(),
+            content_hash,
+            last_used: self.clock,
+            suspect: false,
+            seen: self.made,
+        };
+        self.put(key, entry);
         self.account();
     }
 
@@ -415,18 +486,11 @@ impl<T> FrameCache<T> {
 
     /// Evicts the least recently used frame; `false` when empty.
     fn evict_oldest(&mut self) -> bool {
-        let Some(oldest) = self
-            .entries
-            .iter()
-            .min_by_key(|(_, e)| e.last_used)
-            .map(|(k, _)| k.clone())
-        else {
+        let Some(oldest) = self.by_use.first_key_value().map(|(_, k)| k.clone()) else {
             return false;
         };
-        if let Some(e) = self.entries.remove(&oldest) {
-            self.stats.bytes -= e.bytes;
-            self.stats.evicted += 1;
-        }
+        self.take(&oldest);
+        self.stats.evicted += 1;
         true
     }
 
@@ -445,14 +509,10 @@ impl<T> FrameCache<T> {
         event: &StageEvent,
         span: impl Fn(&PrimPath) -> Option<TimeRange>,
     ) -> usize {
-        let hit = self.affected(event, span);
-        let mut freed = 0;
+        let hit = self.affected(&Edit::of(event, span));
         for key in &hit {
-            if let Some(entry) = self.entries.remove(key) {
-                freed += entry.bytes;
-            }
+            self.take(key);
         }
-        self.stats.bytes -= freed;
         self.account();
         self.stats.invalidated += hit.len() as u64;
         hit.len()
@@ -469,9 +529,98 @@ impl<T> FrameCache<T> {
         event: &StageEvent,
         span: impl Fn(&PrimPath) -> Option<TimeRange>,
     ) -> usize {
-        let hit = self.affected(event, span);
+        let hit = self.affected(&Edit::of(event, span));
         self.suspect_keys(&hit);
         hit.len()
+    }
+
+    /// [`FrameCache::suspect_with`] for more frames than can be compared with
+    /// the edit at once: none is served before it was
+    /// ([`FrameCache::check`], [`FrameCache::check_frame`]).
+    pub fn edited(&mut self, edit: &Arc<Edit<'static>>) {
+        if self.entries.is_empty() || edit.changes.is_empty() {
+            return;
+        }
+        // Dragging a value makes the same change over and over: one edit, made
+        // last again. To frames drawn before it was made last it does nothing
+        // more.
+        let same = |(_, other): &(u64, Arc<Edit<'static>>)| other.same(edit);
+        if let Some(i) = self.edits.iter().position(same) {
+            if self.drawn < self.edits[i].0 {
+                return;
+            }
+            self.edits.remove(i);
+        }
+        self.made += 1;
+        self.edits.push((self.made, edit.clone()));
+    }
+
+    /// Compares frames with the edits made for about `time`; whether none is
+    /// left to compare.
+    pub fn check(&mut self, time: Duration) -> bool {
+        const AT_ONCE: usize = 64;
+        let started = Instant::now();
+        while self.has_edits() {
+            // (An edit made meanwhile gets a round of its own: with one after
+            // another, none would come to its end.)
+            let (began, from) = match self.round.take() {
+                Some((began, place)) => (began, Bound::Excluded(place)),
+                None => (self.made, Bound::Unbounded),
+            };
+            let next = self.by_time.range((from, Bound::Unbounded)).take(AT_ONCE);
+            let next: Vec<Place> = next.cloned().collect();
+            let last = next.last().filter(|_| next.len() == AT_ONCE).cloned();
+            let keys = next.into_iter().map(|(comp, request, time)| FrameKey {
+                comp,
+                time,
+                request,
+            });
+            self.compare(&keys.collect::<Vec<_>>());
+            self.round = last.map(|place| (began, place));
+            if self.round.is_none() {
+                self.compared = began;
+                let made = self.made;
+                self.edits.retain(|(n, _)| *n > began || *n == made);
+            }
+            if started.elapsed() >= time {
+                break;
+            }
+        }
+        !self.has_edits()
+    }
+
+    /// Whether frames are still to be compared with an edit.
+    pub fn has_edits(&self) -> bool {
+        self.compared < self.made
+    }
+
+    /// Compares this frame with the edits made, ahead of the others.
+    pub fn check_frame(&mut self, key: &FrameKey) {
+        if self.has_edits() && self.entries.contains_key(key) {
+            self.compare(std::slice::from_ref(key));
+        }
+    }
+
+    fn compare(&mut self, keys: &[FrameKey]) {
+        let mut lists: FxHashMap<(u64, *const PrimPath), Vec<Touch>> = FxHashMap::default();
+        let mut hit = Vec::new();
+        for key in keys {
+            let Some(entry) = self.entries.get_mut(key) else {
+                continue;
+            };
+            let mut edits = self.edits.iter().filter(|(n, _)| *n > entry.seen);
+            let changed = |(n, edit): &(u64, Arc<Edit<'static>>)| {
+                let touches = lists
+                    .entry((*n, entry.paths.as_ptr()))
+                    .or_insert_with(|| edit.touches(&entry.paths));
+                edit.hits(entry, touches)
+            };
+            if !entry.suspect && edits.any(changed) {
+                hit.push(key.clone());
+            }
+            entry.seen = self.made;
+        }
+        self.suspect_keys(&hit);
     }
 
     /// Every frame to check again (what it depends on is not all known).
@@ -481,18 +630,16 @@ impl<T> FrameCache<T> {
     }
 
     fn suspect_keys(&mut self, keys: &[FrameKey]) {
-        let mut freed = 0;
         for key in keys {
             if let Some(entry) = self.entries.get_mut(key) {
                 if entry.content_hash != 0 {
                     entry.suspect = true;
-                } else if let Some(entry) = self.entries.remove(key) {
-                    freed += entry.bytes;
+                } else {
+                    self.take(key);
                     self.stats.invalidated += 1;
                 }
             }
         }
-        self.stats.bytes -= freed;
         self.account();
     }
 
@@ -500,14 +647,13 @@ impl<T> FrameCache<T> {
     pub fn suspect(&self, key: &FrameKey) -> Option<u64> {
         self.entries
             .get(key)
-            .filter(|e| e.suspect)
+            .filter(|e| !e.is_served(self.made) && e.content_hash != 0)
             .map(|e| e.content_hash)
     }
 
     /// Drops the frame stored under `key`.
     pub fn remove(&mut self, key: &FrameKey) {
-        if let Some(entry) = self.entries.remove(key) {
-            self.stats.bytes -= entry.bytes;
+        if self.take(key).is_some() {
             self.stats.invalidated += 1;
             self.account();
         }
@@ -532,6 +678,7 @@ impl<T> FrameCache<T> {
             let paths = self.share_paths(deps);
             let entry = self.entries.get_mut(key).expect("just looked");
             entry.suspect = false;
+            (entry.seen, self.drawn) = (self.made, self.made);
             entry.paths = paths;
             entry.times = deps.iter().map(|d| d.time).collect();
             entry.reads = Some(reads);
@@ -542,74 +689,23 @@ impl<T> FrameCache<T> {
     pub fn confirm(&mut self, key: &FrameKey) {
         if let Some(entry) = self.entries.get_mut(key) {
             entry.suspect = false;
+            (entry.seen, self.drawn) = (self.made, self.made);
         }
     }
 
-    /// The frames `event` affects.
-    fn affected(
-        &self,
-        event: &StageEvent,
-        span: impl Fn(&PrimPath) -> Option<TimeRange>,
-    ) -> Vec<FrameKey> {
-        if event.changes.is_empty() {
+    /// The frames `edit` affects.
+    fn affected(&self, edit: &Edit<'_>) -> Vec<FrameKey> {
+        if edit.changes.is_empty() {
             return Vec::new();
         }
-        // The project's settings (color depth, working space, Mercury Software
-        // Only) say how every frame is drawn.
-        if event
-            .changes
-            .iter()
-            .any(|c| c.path().as_str() == "/project")
-        {
-            return self.entries.keys().cloned().collect();
-        }
-        let created: Vec<(&PrimPath, PrimPath, TimeRange)> = event
-            .changes
-            .iter()
-            .filter_map(|c| match c {
-                Change::PrimCreated { path } => {
-                    let range = span(path)?;
-                    Some((path, path.parent()?.parent()?, range))
-                }
-                _ => None,
-            })
-            .collect();
-        // By path: a paste is thousands of changes, to hundreds of layers.
-        let mut new: FxHashMap<&str, usize> = FxHashMap::default();
-        for (i, (path, ..)) in created.iter().enumerate() {
-            new.entry(path.as_str()).or_insert(i);
-        }
-        // What each change means to a list of prims, by the list.
+        // What the edit means to a list of prims, by the list.
         let mut lists: FxHashMap<*const PrimPath, Vec<Touch>> = FxHashMap::default();
-        let touches = |paths: &[PrimPath]| -> Vec<Touch> {
-            let index = (event.changes.len() > 8).then(|| Places::of(paths));
-            let on = |c| {
-                let at = Change::path(c).self_and_ancestors();
-                match at.filter_map(|p| new.get(p)).min().map(|&i| &created[i]) {
-                    Some((_, comp, range)) => Touch::At {
-                        deps: match &index {
-                            Some(index) => index.at(comp).to_vec(),
-                            None => places(paths, |p| p == comp),
-                        },
-                        range: *range,
-                        switch: false,
-                    },
-                    None => match &index {
-                        Some(index) => Touch::looked_up(c, index),
-                        None => Touch::of(c, paths),
-                    },
-                }
-            };
-            event.changes.iter().map(on).collect()
-        };
         let mut hit = Vec::new();
         for (key, entry) in &self.entries {
-            let reads = |c| entry.reads.as_ref().is_some_and(|r| r.touched_by(c));
             let touches = lists
                 .entry(entry.paths.as_ptr())
-                .or_insert_with(|| touches(&entry.paths));
-            let touched = |touch: &Touch| touch.hits(&entry.times);
-            if touches.iter().any(touched) || event.changes.iter().any(reads) {
+                .or_insert_with(|| edit.touches(&entry.paths));
+            if edit.hits(entry, touches) {
                 hit.push(key.clone());
             }
         }
@@ -618,23 +714,171 @@ impl<T> FrameCache<T> {
 
     /// Drops everything.
     pub fn clear(&mut self) {
-        self.entries.clear();
-        self.stats.bytes = 0;
+        self.forget_all();
         self.account();
+    }
+
+    fn forget_all(&mut self) {
+        self.entries.clear();
+        self.by_use.clear();
+        self.by_time.clear();
+        self.edits.clear();
+        self.compared = self.made;
+        self.round = None;
+        self.stats.bytes = 0;
+    }
+
+    /// Takes everything out, to be dropped on another thread: that takes
+    /// 100 000 frames tens of milliseconds. Their bytes count no more.
+    pub fn take_all(&mut self) -> Taken<T> {
+        let taken = Taken {
+            bytes: self.stats.bytes,
+            entries: std::mem::take(&mut self.entries),
+            _by_use: std::mem::take(&mut self.by_use),
+            _by_time: std::mem::take(&mut self.by_time),
+        };
+        self.clear();
+        taken
+    }
+
+    /// The times of the frames for `like`'s comp and request in `range`, in
+    /// order.
+    pub fn times(
+        &self,
+        like: &FrameKey,
+        range: RangeInclusive<Time>,
+    ) -> impl DoubleEndedIterator<Item = Time> {
+        let place = |time| (like.comp.clone(), like.request, time);
+        let (start, end) = range.into_inner();
+        self.by_time
+            .range(place(start.min(end))..=place(end))
+            .map(|(.., time)| *time)
+            .filter(move |time| *time >= start)
     }
 
     /// Times with a cached frame for `comp` (any request), sorted: the data for
     /// the timeline's cached-frames bar (AE's green line).
     pub fn cached_times(&self, comp: &PrimPath) -> Vec<Time> {
+        let place = |request, time| (comp.clone(), request, time);
         let mut times: Vec<Time> = self
-            .entries
-            .keys()
-            .filter(|k| &k.comp == comp)
-            .map(|k| k.time)
+            .by_time
+            .range(place(0, Time::MIN)..=place(u64::MAX, Time::MAX))
+            .map(|(.., time)| *time)
             .collect();
-        times.sort_unstable();
+        times.sort();
         times.dedup();
         times
+    }
+}
+
+/// What [`FrameCache::take_all`] took out.
+#[derive(Debug)]
+pub struct Taken<T> {
+    /// The bytes of its frames.
+    pub bytes: u64,
+    entries: FxHashMap<FrameKey, Entry<T>>,
+    _by_use: BTreeMap<u64, FrameKey>,
+    _by_time: BTreeSet<Place>,
+}
+
+impl<T> Taken<T> {
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+impl<T> Entry<T> {
+    /// No edit may have changed it, of the `edits` there were.
+    fn is_served(&self, edits: u64) -> bool {
+        !self.suspect && self.seen == edits
+    }
+}
+
+/// An edit of the project, as caches of frames look at it.
+#[derive(Debug)]
+pub struct Edit<'a> {
+    changes: Cow<'a, [Change]>,
+    /// The new layers, their comps and where in them they show.
+    created: Vec<(PrimPath, PrimPath, TimeRange)>,
+    /// The project's settings (color depth, working space, Mercury Software
+    /// Only) say how every frame is drawn.
+    settings: bool,
+}
+
+impl<'a> Edit<'a> {
+    /// `span`: see [`FrameCache::invalidate_with`].
+    fn of(event: &'a StageEvent, span: impl Fn(&PrimPath) -> Option<TimeRange>) -> Self {
+        let created = event.changes.iter().filter_map(|c| match c {
+            Change::PrimCreated { path } => {
+                let range = span(path)?;
+                Some((path.clone(), path.parent()?.parent()?, range))
+            }
+            _ => None,
+        });
+        let mut paths = event.changes.iter().map(Change::path);
+        Edit {
+            created: created.collect(),
+            settings: paths.any(|p| p.as_str() == "/project"),
+            changes: Cow::Borrowed(&event.changes),
+        }
+    }
+
+    /// To be compared with frames later ([`FrameCache::edited`]). `span`: see
+    /// [`FrameCache::invalidate_with`].
+    pub fn kept(
+        event: &StageEvent,
+        span: impl Fn(&PrimPath) -> Option<TimeRange>,
+    ) -> Arc<Edit<'static>> {
+        let edit = Edit::of(event, span);
+        Arc::new(Edit {
+            changes: Cow::Owned(edit.changes.into_owned()),
+            created: edit.created,
+            settings: edit.settings,
+        })
+    }
+
+    /// It changes the same frames as `other`.
+    fn same(&self, other: &Edit<'_>) -> bool {
+        self.changes == other.changes && self.created == other.created
+    }
+
+    /// What each change means to a list of prims.
+    fn touches(&self, paths: &[PrimPath]) -> Vec<Touch> {
+        // By path: a paste is thousands of changes, to hundreds of layers.
+        let mut new: FxHashMap<&str, usize> = FxHashMap::default();
+        for (i, (path, ..)) in self.created.iter().enumerate() {
+            new.entry(path.as_str()).or_insert(i);
+        }
+        let index = (self.changes.len() > 8).then(|| Places::of(paths));
+        let on = |c| {
+            let at = Change::path(c).self_and_ancestors();
+            match at
+                .filter_map(|p| new.get(p))
+                .min()
+                .map(|&i| &self.created[i])
+            {
+                Some((_, comp, range)) => Touch::At {
+                    deps: match &index {
+                        Some(index) => index.at(comp).to_vec(),
+                        None => places(paths, |p| p == comp),
+                    },
+                    range: *range,
+                    switch: false,
+                },
+                None => match &index {
+                    Some(index) => Touch::looked_up(c, index),
+                    None => Touch::of(c, paths),
+                },
+            }
+        };
+        self.changes.iter().map(on).collect()
+    }
+
+    /// Whether `entry` can look different now; `touches`: its prims'.
+    fn hits<T>(&self, entry: &Entry<T>, touches: &[Touch]) -> bool {
+        let reads = |c| entry.reads.as_ref().is_some_and(|r| r.touched_by(c));
+        let touched = |touch: &Touch| touch.hits(&entry.times);
+        self.settings || touches.iter().any(touched) || self.changes.iter().any(reads)
     }
 }
 
@@ -1158,6 +1402,110 @@ mod tests {
             }])),
             5
         );
+    }
+
+    fn opacity(from: i64, to: i64) -> StageEvent {
+        event(vec![Change::AttrChanged {
+            path: p("/comps/main/layers/a"),
+            attr: "transform:opacity".into(),
+            range: TimeRange::new(Time::from_flicks(from), Time::from_flicks(to)),
+        }])
+    }
+
+    /// Edits told and compared with later change the same frames as at once,
+    /// however they come in between.
+    #[test]
+    fn frames_compared_with_edits_later_are_the_same_ones() {
+        let none = |_: &PrimPath| None;
+        for (first, second) in [((0, 150), (250, 350)), ((0, 10), (0, 10))] {
+            let edits = [first, second].map(|(from, to)| opacity(from, to));
+            let mut at_once = filled();
+            let mut later = filled();
+            for edit in &edits {
+                at_once.suspect_with(edit, none);
+                later.edited(&Edit::kept(edit, none));
+            }
+            // None is served before it was compared.
+            assert!((0..5).all(|i| !later.contains(&key(i * 100))));
+            later.check_frame(&key(300));
+            assert_eq!(later.contains(&key(300)), at_once.contains(&key(300)));
+            assert!(later.has_edits());
+            assert!(later.check(Duration::from_secs(9)) && !later.has_edits());
+            for t in (0..5).map(|i| i * 100) {
+                assert_eq!(later.contains(&key(t)), at_once.contains(&key(t)), "{t}");
+            }
+            assert_eq!(later.stats().bytes, at_once.stats().bytes);
+        }
+    }
+
+    /// The same edit again counts for the frames drawn after it was made
+    /// first.
+    #[test]
+    fn an_edit_made_twice_changes_the_frames_drawn_in_between() {
+        let mut cache = filled();
+        let edit = Edit::kept(&opacity(0, 150), |_| None);
+        cache.edited(&edit);
+        cache.insert(key(100), 1, 10, deps(100), 7);
+        assert!(cache.contains(&key(100)));
+        cache.edited(&edit);
+        assert!(!cache.contains(&key(100)));
+        cache.check(Duration::from_secs(9));
+        assert!(!cache.contains(&key(100)) && cache.contains(&key(0)));
+        // Found as it was: served, until the next edit.
+        assert_eq!(cache.suspect(&key(100)), Some(7));
+        cache.confirm(&key(100));
+        assert!(cache.contains(&key(100)));
+        cache.edited(&edit);
+        assert!(!cache.contains(&key(100)));
+        // No frame was drawn since: once more changes nothing more.
+        assert!(cache.check(Duration::from_secs(9)));
+        cache.edited(&edit);
+        assert!(!cache.has_edits() && cache.contains(&key(0)));
+    }
+
+    /// With an edit after every part, each frame is still compared with all
+    /// of them in the end, and they do not pile up.
+    #[test]
+    fn edits_that_keep_coming_are_compared_all_the_same() {
+        const FRAMES: i64 = 1000;
+        let mut cache = FrameCache::new(1 << 20);
+        (0..FRAMES).for_each(|t| cache.insert(key(t), 0, 1, deps(t), 7));
+        for i in 0..200 {
+            cache.edited(&Edit::kept(&opacity(i, i + 1), |_| None));
+            cache.check(Duration::ZERO);
+            assert!(cache.edits.len() < 40, "{} after {i}", cache.edits.len());
+        }
+        assert!(cache.has_edits());
+        while !cache.check(Duration::ZERO) {}
+        // (The layer is 100 later than the comp.)
+        let there = |t: &i64| cache.contains(&key(*t));
+        assert!((0..FRAMES).filter(there).eq((0..100).chain(300..FRAMES)));
+        assert_eq!(cache.edits.len(), 1);
+    }
+
+    #[test]
+    fn frames_are_found_by_time_and_by_use() {
+        let mut cache = filled();
+        let other = FrameKey {
+            request: 1,
+            ..key(150)
+        };
+        cache.insert(other.clone(), 0, 10, deps(150), 0);
+        let times = |cache: &FrameCache<u32>, from: i64, to: i64| -> Vec<i64> {
+            let range = Time::from_flicks(from)..=Time::from_flicks(to);
+            cache.times(&key(0), range).map(|t| t.flicks()).collect()
+        };
+        assert_eq!(times(&cache, 50, 300), [100, 200, 300]);
+        assert!(times(&cache, 300, 50).is_empty());
+        assert_eq!(cache.cached_times(&p("/comps/main")).len(), 6);
+        cache.get(&key(0));
+        cache.remove(&key(200));
+        assert!(cache.drop_oldest() && !cache.contains(&key(100)));
+        assert_eq!(times(&cache, 0, 400), [0, 300, 400]);
+        let taken = cache.take_all();
+        assert_eq!((taken.bytes, taken.is_empty()), (40, false));
+        assert_eq!((cache.stats().bytes, cache.stats().entries), (0, 0));
+        assert!(!cache.drop_oldest() && !cache.contains(&other));
     }
 
     #[test]
