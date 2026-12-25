@@ -380,6 +380,30 @@ fn warm_up_shader_conversion(device: &wgpu::Device) {
     }
 }
 
+/// How many times a device is asked for before its error is returned.
+const DEVICE_ATTEMPTS: u32 = 3;
+
+/// Asks for a device, and asks again when that fails. wgpu compiles shaders of its own
+/// inside `request_device`. macOS compiles them in another process, where now and then
+/// the first one of a process fails with nothing but "Compilation failed"; wgpu reports
+/// that as a lost device, and BAE did not start.
+fn request_device(
+    adapter: &wgpu::Adapter,
+    desc: &wgpu::DeviceDescriptor<'_>,
+) -> Result<(wgpu::Device, wgpu::Queue), wgpu::RequestDeviceError> {
+    let mut attempt = 1;
+    loop {
+        match pollster::block_on(adapter.request_device(desc)) {
+            Err(error) if attempt < DEVICE_ATTEMPTS => {
+                tracing::warn!("no GPU device at attempt {attempt}, asking again: {error}");
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                attempt += 1;
+            }
+            result => return result,
+        }
+    }
+}
+
 impl GpuContext {
     /// Creates a context without a window (render, export, tests, `--headless`).
     /// Blocks on wgpu's async adapter/device requests.
@@ -513,7 +537,7 @@ impl GpuContext {
             // Native `request_device` is ready at once; blocking here keeps the guard
             // out of this future, so `new_headless_async` stays `Send`.
             let _creating = DEVICE_CREATION.lock();
-            let (device, queue) = pollster::block_on(adapter.request_device(&device_desc))?;
+            let (device, queue) = request_device(&adapter, &device_desc)?;
             if info.backend == wgpu::Backend::Dx12 {
                 warm_up_shader_conversion(&device);
             }
