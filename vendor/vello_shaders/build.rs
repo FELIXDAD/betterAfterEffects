@@ -10,6 +10,10 @@ mod compile;
 #[allow(warnings, reason = "Checked elsewhere")]
 #[path = "src/types.rs"]
 mod types;
+// BAE patch: how BAE's own shaders are shipped.
+#[allow(warnings, reason = "Checked elsewhere")]
+#[path = "../../crates/bae-gpu/src/wgsl_text.rs"]
+mod wgsl_text;
 
 use std::env;
 use std::fmt::{self, Write as _};
@@ -24,6 +28,7 @@ fn main() {
     let dest_path = Path::new(&out_dir).join("shaders.rs");
 
     println!("cargo:rerun-if-changed={}", compile::shader_dir().display());
+    println!("cargo:rerun-if-changed=../../crates/bae-gpu/src/wgsl_text.rs");
 
     let mut shaders = match ShaderInfo::from_default() {
         Ok(s) => s,
@@ -86,12 +91,13 @@ fn write_shaders(buf: &mut String, shaders: &[(String, ShaderInfo)]) -> Result<(
                 .map(|binding| binding.location.1)
                 .collect::<Vec<_>>();
             writeln!(buf, "            wgsl: WgslSource {{")?;
-            // BAE patch: shipped without comments, indentation and blank lines.
-            writeln!(
-                buf,
-                "                code: Cow::Borrowed({:?}),",
-                minify_wgsl(&info.source)
-            )?;
+            // BAE patch: shipped without comments and the blanks no token needs, and without
+            // those of the antialiasing BAE does not use (`AaSupport::area_only`).
+            let code = match name.as_str() {
+                "fine_msaa8" | "fine_msaa16" => String::new(),
+                _ => wgsl_text::minify_text(&info.source),
+            };
+            writeln!(buf, "                code: Cow::Borrowed({code:?}),")?;
             writeln!(
                 buf,
                 "                binding_indices : Cow::Borrowed(&{indices:?}),"
@@ -106,23 +112,6 @@ fn write_shaders(buf: &mut String, shaders: &[(String, ShaderInfo)]) -> Result<(
     writeln!(buf, "    }};")?;
     writeln!(buf, "}}")?;
     Ok(())
-}
-
-/// BAE patch: `src` without `//` comments, indentation and blank lines (WGSL has no
-/// string literals, so `//` always starts a comment). Tokens and their order are
-/// unchanged; the same rule as `bae_gpu::wgsl_text`.
-#[cfg_attr(not(feature = "wgsl"), allow(dead_code))]
-fn minify_wgsl(src: &str) -> String {
-    let mut out = String::with_capacity(src.len());
-    for line in src.lines() {
-        let code = line.split_once("//").map_or(line, |(code, _)| code);
-        let code = code.trim_matches([' ', '\t', '\r']);
-        if !code.is_empty() {
-            out.push_str(code);
-            out.push('\n');
-        }
-    }
-    out
 }
 
 #[cfg(not(feature = "msl"))]

@@ -244,7 +244,7 @@ fn stroke(
                 .map(|a| reshape(a, ty))
         });
         s.attrs.insert(
-            key,
+            key.into(),
             attr.unwrap_or_else(|| AttrSpec::with_value(p.default.clone())),
         );
     }
@@ -281,7 +281,7 @@ fn stroke(
             SHAPE,
             report,
         ) {
-            s.attrs.insert(names::encode_names(&[SHAPE]), a);
+            s.attrs.insert(names::encode_names(&[SHAPE]).into(), a);
         }
         // How it was drawn: with the first path (a keyed one keeps its own,
         // BAE one for all).

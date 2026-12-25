@@ -6,3 +6,11 @@ keywords = ["亮度", "对比度", "提亮", "压暗"]
 brightness = "亮度"
 contrast = "对比度"
 use_legacy = "使用旧版（支持 HDR）"
+
+[effect.brightness-contrast-legacy]
+name = "亮度和对比度"
+keywords = ["亮度", "对比度", "旧版"]
+
+[effect.brightness-contrast-legacy.params]
+brightness = "亮度"
+contrast = "对比度"

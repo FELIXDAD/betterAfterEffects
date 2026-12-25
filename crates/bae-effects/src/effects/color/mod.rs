@@ -1,4 +1,5 @@
 //! Per-channel curves and spatial tone correction.
+pub(crate) mod arbitrary_map;
 pub(crate) mod auto;
 pub(crate) mod colorama;
 pub(crate) mod colorama_definition;
@@ -67,8 +68,8 @@ fn kernel(
                 vec![
                     super::image_grid::CHANNEL_MATH,
                     crate::common::STORED,
-                    bae_gpu::wgsl!("../../shaders/image_grid.wgsl"),
-                    bae_gpu::wgsl!("auto.wgsl"),
+                    crate::wgsl!("../../shaders/image_grid.wgsl"),
+                    crate::wgsl!("auto.wgsl"),
                 ],
                 80,
                 if matches!(entry, "auto_histogram" | "auto_mapping") {
@@ -81,44 +82,44 @@ fn kernel(
                 vec![
                     super::image_grid::CHANNEL_MATH,
                     crate::common::STORED,
-                    bae_gpu::wgsl!("../../shaders/image_grid.wgsl"),
-                    bae_gpu::wgsl!("colorama.wgsl"),
+                    crate::wgsl!("../../shaders/image_grid.wgsl"),
+                    crate::wgsl!("colorama.wgsl"),
                 ],
                 colorama::BYTES,
                 3,
             ),
             "apply_curves" => (
-                vec![STORED, bae_gpu::wgsl!("curves.wgsl")],
+                vec![STORED, crate::wgsl!("curves.wgsl")],
                 curves::UNIFORM_BYTES,
                 1,
             ),
             "levels" => (
-                vec![STORED, bae_gpu::wgsl!("levels.wgsl")],
+                vec![STORED, crate::wgsl!("levels.wgsl")],
                 levels::UNIFORM_BYTES,
                 1,
             ),
             "hue_saturation" => (
-                vec![STORED, bae_gpu::wgsl!("hue_saturation.wgsl")],
+                vec![STORED, crate::wgsl!("hue_saturation.wgsl")],
                 hue_saturation::UNIFORM_BYTES,
                 1,
             ),
             "histogram" | "percentiles" | "around_terms" => (
-                vec![STORED, bae_gpu::wgsl!("shadow.wgsl")],
+                vec![STORED, crate::wgsl!("shadow.wgsl")],
                 shadow::UNIFORM_BYTES,
                 1,
             ),
             "around_sum" | "smoothed" => (
-                vec![STORED, bae_gpu::wgsl!("shadow.wgsl")],
+                vec![STORED, crate::wgsl!("shadow.wgsl")],
                 shadow::UNIFORM_BYTES,
                 2,
             ),
             "shadow_highlight" => (
-                vec![STORED, bae_gpu::wgsl!("shadow.wgsl")],
+                vec![STORED, crate::wgsl!("shadow.wgsl")],
                 shadow::UNIFORM_BYTES,
                 4,
             ),
             "follow_levels" | "join_levels" => {
-                (vec![bae_gpu::wgsl!("smooth_levels.wgsl")], LEVELS_BYTES, 4)
+                (vec![crate::wgsl!("smooth_levels.wgsl")], LEVELS_BYTES, 4)
             }
             _ => unreachable!(),
         };

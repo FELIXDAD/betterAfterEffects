@@ -3,7 +3,7 @@ use std::time::Instant;
 
 use bae_model::{
     AuthorId, Change, CommandError, CommandRegistry, EventOrigin, Keyframe, ModelError, Op,
-    PrimPath, PrimType, Specifier, Stage, StageEvent, SublayerId, Time, TimeRange, Value,
+    PrimPath, PrimType, Specifier, Stage, StageEvent, Sublayer, SublayerId, Time, TimeRange, Value,
 };
 use serde_json::json;
 
@@ -618,6 +618,100 @@ fn events_report_paths_and_keyframe_ranges() {
     assert_eq!(seen.lock().unwrap().len(), 4);
 }
 
+/// A thousand objects come on each side at once, and some of what was there changes on both: the
+/// two are the same afterwards, with all of it, also when saved and read again.
+#[test]
+fn two_large_pastes_at_once_converge() {
+    use bae_model::{AttrMap, AttrSpec, PrimSpec, PrimTree};
+    fn object(who: &str, i: usize) -> PrimTree {
+        let child = |name: &str, kind: &'static str, attrs: Vec<(&str, Value)>| PrimTree {
+            name: name.into(),
+            spec: PrimSpec {
+                attrs: attrs
+                    .into_iter()
+                    .map(|(n, v)| (n, AttrSpec::with_value(v)))
+                    .collect::<AttrMap>(),
+                ..PrimSpec::def(PrimType::new(kind))
+            },
+            children: Vec::new(),
+        };
+        let mut group = child(
+            &format!("{who}_{i}"),
+            "ShapeGroup",
+            vec![("name", Value::String(format!("{who} {i}")))],
+        );
+        group.children = vec![
+            child(
+                "Path_1",
+                "Path",
+                vec![
+                    ("size", Value::Vec2([i as f64, 2.0])),
+                    ("name", Value::String("Path 1".into())),
+                ],
+            ),
+            child(
+                "Fill_1",
+                "Fill",
+                vec![("color", Value::Color([0.1, 0.2, i as f64 / 1000.0, 1.0]))],
+            ),
+        ];
+        group
+    }
+    fn paste(stage: &mut Stage, who: &str) {
+        let author = author(&format!("user:{who}"));
+        for part in 0..10 {
+            let done: Result<_, ModelError> = stage.transact(&author, "Paste", |tx| {
+                for i in part * 100..(part + 1) * 100 {
+                    let tree = object(who, i);
+                    let path = p("/comps/main/layers/title").child(&tree.name).unwrap();
+                    let index = None;
+                    tx.apply(Op::RestorePrim { path, tree, index })?;
+                }
+                Ok(())
+            });
+            done.unwrap();
+        }
+    }
+    let reg = CommandRegistry::with_builtins();
+    let mut a = base_stage(&reg);
+    paste(&mut a, "first");
+    let root = SublayerId::root();
+    let read = |snapshot: &[u8]| {
+        let layer = bae_model::Sublayer::from_snapshot(root.clone(), snapshot).unwrap();
+        Stage::from_sublayers(vec![layer]).unwrap()
+    };
+    let mut b = read(&a.sublayer(&root).unwrap().export_snapshot().unwrap());
+    let versions = [&a, &b].map(|s| s.sublayer(&root).unwrap().version());
+    for (stage, who, x) in [(&mut a, "ann", 1.0), (&mut b, "bob", 2.0)] {
+        paste(stage, who);
+        for i in 0..50 {
+            // The same path on both sides, and one of its own.
+            let own = 100 + i + 100 * x as usize;
+            for (i, attr) in [(i, "size"), (own, "position")] {
+                let path = format!("/comps/main/layers/title/first_{i}/Path_1");
+                let value = json!({"type": "vec2", "value": [x, i]});
+                let params = json!({"path": path, "attr": attr, "value": value});
+                run(&reg, stage, &format!("user:{who}"), "attr.set", params);
+            }
+        }
+    }
+    let news = |s: &Stage, since| s.sublayer(&root).unwrap().export_updates(since).unwrap();
+    let (from_a, from_b) = (news(&a, &versions[0]), news(&b, &versions[1]));
+    a.import_updates(&root, &from_b).unwrap();
+    b.import_updates(&root, &from_a).unwrap();
+    let all = trees_json(&a, &root);
+    assert_eq!(all, trees_json(&b, &root));
+    let title = p("/comps/main/layers/title");
+    assert_eq!(a.children(&title).len(), 3000);
+    for (who, i) in [("ann", 7), ("bob", 999), ("first", 400)] {
+        let path = title.child(&format!("{who}_{i}")).unwrap();
+        let there = a.sublayer(&root).unwrap().subtree(&path);
+        assert_eq!(there, Some(object(who, i)), "{path}");
+    }
+    let again = read(&a.sublayer(&root).unwrap().export_snapshot().unwrap());
+    assert_eq!(all, trees_json(&again, &root));
+}
+
 #[test]
 fn two_stages_editing_one_sublayer_converge() {
     let reg = CommandRegistry::with_builtins();
@@ -716,7 +810,7 @@ fn registry_metadata_and_param_validation() {
     for field in ["path", "attr", "time", "keyframe"] {
         assert!(
             schema["properties"].get(field).is_some(),
-            "{field} missing in {schema}"
+            "{field} missing in {schema:?}"
         );
     }
     assert!(serde_json::to_string(schema).unwrap().contains("flicks"));
@@ -972,10 +1066,9 @@ fn a_preview_is_shown_but_not_in_the_project() {
     let root = SublayerId::root();
     let saved = |stage: &Stage| {
         let layer = stage.sublayer(&root).unwrap();
-        let mirror: serde_json::Value = serde_json::from_slice(&layer.export_mirror()).unwrap();
-        let mut nodes = mirror["nodes"].as_array().unwrap().clone();
-        nodes.sort_by_key(|n| n["path"].to_string());
-        (layer.version(), nodes)
+        let file = layer.export_snapshot().unwrap();
+        let file = Sublayer::from_snapshot(root.clone(), &file).unwrap();
+        (layer.version(), file.to_trees())
     };
     let (before, undo) = (saved(&stage), stage.undo_label(&a).map(str::to_owned));
     let events = Arc::new(Mutex::new(Vec::new()));
@@ -1274,6 +1367,39 @@ fn layers_and_items_get_ae_ids() {
     assert_eq!(stage.persistent_id(&p("/comps")), hash);
 }
 
+/// A copy brings the id of its original along and gets another; the original keeps its own. That
+/// the project was opened again meanwhile, so that Loro counts what is made from 0 and takes the
+/// copy for the older of the two, makes no difference.
+#[test]
+fn a_copy_leaves_the_ae_id_to_its_original() {
+    let reg = CommandRegistry::with_builtins();
+    let mut stage = base_stage(&reg);
+    let (title, copy) = (p("/comps/main/layers/title"), p("/comps/main/layers/copy"));
+    let bg = json!({"path": "/comps/main/layers/bg", "prim_type": "Layer"});
+    run(&reg, &mut stage, "user:a", "prim.create", bg);
+    let root = SublayerId::root();
+    for opened_again in [false, true] {
+        if opened_again {
+            let file = stage.sublayer(&root).unwrap().export_snapshot().unwrap();
+            let layer = Sublayer::from_snapshot(root.clone(), &file).unwrap();
+            stage = Stage::from_sublayers(vec![layer]).unwrap();
+        }
+        let mut tree = stage.sublayer(&root).unwrap().subtree(&title).unwrap();
+        tree.name = "copy".into();
+        let paste = |tx: &mut bae_model::Transaction<'_>| {
+            tx.apply(Op::RestorePrim {
+                path: copy.clone(),
+                tree,
+                index: None,
+            })
+        };
+        stage.transact(&author("user:a"), "copy", paste).unwrap();
+        let ids = [&title, &copy].map(|path| stage.ae_id(path));
+        assert_eq!(ids, [Some(2), Some(4)], "opened again: {opened_again}");
+        stage.undo(&author("user:a")).unwrap();
+    }
+}
+
 /// The ids are worked out again when a prim comes, goes or is numbered, not
 /// when something else is set, as on every step of a drag.
 #[test]
@@ -1303,4 +1429,133 @@ fn ae_ids_stay_worked_out_while_other_attributes_change() {
     run(&reg, &mut stage, "user:a", "prim.rename", renamed);
     assert_eq!(stage.ae_id(&p("/comps/main/layers/heading")), Some(70));
     assert_eq!(stage.ae_id(&p(title)), None);
+}
+
+fn curve(keys: &[(f64, f64)]) -> bae_model::AttrSpec {
+    let mut spec = bae_model::AttrSpec::default();
+    for (time, value) in keys {
+        let key = Keyframe::linear(Value::Float(*value));
+        spec.keyframes.insert(Time::from_seconds(*time), key);
+    }
+    spec
+}
+
+fn whole(path: &PrimPath, keys: &[(f64, f64)]) -> Op {
+    Op::SetAttr {
+        path: path.clone(),
+        attr: "opacity".into(),
+        spec: Some(curve(keys)),
+    }
+}
+
+/// Two people each change another keyframe of a property at the same time, by commands that
+/// write the property whole: both have both changes, whoever has edited more until then.
+#[test]
+fn keyframes_changed_by_two_people_at_once_all_stay() {
+    let reg = CommandRegistry::with_builtins();
+    let root = SublayerId::root();
+    let title = p("/comps/main/layers/title");
+    let start = [(0.0, 1.0), (1.0, 2.0), (2.0, 3.0)];
+    for busy in [0, 1] {
+        let mut a = base_stage(&reg);
+        let who = [author("user:a"), author("user:b")];
+        let write = |stage: &mut Stage, who: &AuthorId, op: Op| {
+            stage.transact(who, "edit", |tx| tx.apply(op)).unwrap();
+        };
+        write(&mut a, &who[0], whole(&title, &start));
+        let snapshot = a.sublayer(&root).unwrap().export_snapshot().unwrap();
+        let b = bae_model::Sublayer::from_snapshot(root.clone(), &snapshot).unwrap();
+        let mut both = [a, Stage::from_sublayers(vec![b]).unwrap()];
+        let since = both
+            .each_ref()
+            .map(|s| s.sublayer(&root).unwrap().version());
+        // (Of two edits of one thing the one that knows of more goes.)
+        for n in 0..20 {
+            let value = Some(Value::Float(f64::from(n)));
+            let (path, attr) = (title.clone(), "scale".to_owned());
+            write(
+                &mut both[busy],
+                &who[busy],
+                Op::SetValue { path, attr, value },
+            );
+        }
+        let ann = [(0.0, 10.0), (1.0, 2.0), (2.0, 3.0)];
+        let bob = [(0.0, 1.0), (1.0, 2.0), (2.0, 30.0), (3.0, 4.0)];
+        write(&mut both[0], &who[0], whole(&title, &ann));
+        write(&mut both[1], &who[1], whole(&title, &bob));
+        let updates = [0, 1].map(|i| {
+            let layer = both[i].sublayer(&root).unwrap();
+            layer.export_updates(&since[i]).unwrap()
+        });
+        both[0].import_updates(&root, &updates[1]).unwrap();
+        both[1].import_updates(&root, &updates[0]).unwrap();
+        let all = curve(&[(0.0, 10.0), (1.0, 2.0), (2.0, 30.0), (3.0, 4.0)]);
+        for stage in &both {
+            assert_eq!(stage.prim(&title).unwrap().attr("opacity"), Some(&all));
+        }
+    }
+}
+
+/// A step that writes a property again and again, among other edits and moves of its prim,
+/// goes back at once to how all was, comes again as it was, and leaves nothing when it fails.
+#[test]
+fn a_step_that_writes_a_property_many_times_undoes_at_once() {
+    let reg = CommandRegistry::with_builtins();
+    let mut stage = base_stage(&reg);
+    let root = SublayerId::root();
+    let ann = author("user:a");
+    let title = p("/comps/main/layers/title");
+    let other = p("/comps/main/layers/other");
+    let start = [(0.0, 1.0), (1.0, 2.0)];
+    let first = whole(&title, &start);
+    stage.transact(&ann, "start", |tx| tx.apply(first)).unwrap();
+    let before = trees_json(&stage, &root);
+    let edits = |tx: &mut bae_model::Transaction<'_>| -> Result<(), ModelError> {
+        let mut keys = start.to_vec();
+        for n in 0..60 {
+            keys.push((2.0 + f64::from(n), f64::from(n)));
+            tx.apply(whole(&title, &keys))?;
+            tx.apply(Op::SetKeyframe {
+                path: title.clone(),
+                attr: "opacity".into(),
+                time: Time::ZERO,
+                keyframe: Keyframe::linear(Value::Float(f64::from(-n))),
+            })?;
+            tx.apply(Op::SetValue {
+                path: title.clone(),
+                attr: "scale".into(),
+                value: Some(Value::Float(f64::from(n))),
+            })?;
+        }
+        let there_and_back = [(&title, &other), (&other, &title), (&title, &other)];
+        for (n, (from, to)) in there_and_back.into_iter().enumerate() {
+            tx.apply(Op::MovePrim {
+                from: from.clone(),
+                to: to.clone(),
+                index: None,
+            })?;
+            tx.apply(whole(to, &[(n as f64, 5.0)]))?;
+            tx.apply(whole(to, &keys[n..]))?;
+        }
+        Ok(())
+    };
+    stage.transact(&ann, "many", edits).unwrap();
+    let after = trees_json(&stage, &root);
+    assert_ne!(before, after);
+    for _ in 0..2 {
+        stage.undo(&ann).unwrap();
+        assert_eq!(trees_json(&stage, &root), before);
+        stage.redo(&ann).unwrap();
+        assert_eq!(trees_json(&stage, &root), after);
+    }
+    stage.undo(&ann).unwrap();
+    let failed = stage.transact(&ann, "fails", |tx| {
+        edits(tx)?;
+        Err::<(), _>(ModelError::PrimNotFound {
+            sublayer: root.clone(),
+            path: p("/nowhere"),
+        })
+    });
+    assert!(failed.is_err());
+    assert_eq!(trees_json(&stage, &root), before);
 }

@@ -45,7 +45,7 @@ pub fn read_preset(
         #[serde(default)]
         contents: Vec<PresetLayerContent>,
     }
-    let file: File = serde_json::from_slice(bytes)
+    let file: File = bae_model::read_json(bytes)
         .map_err(|_| "the file is not an animation preset".to_owned())?;
     if file.format != "bae-animation-preset" {
         return Err("the file is not an animation preset".into());
@@ -88,6 +88,7 @@ fn from_ffx(
             ..Default::default()
         };
         for (attr, spec) in e.params {
+            let attr = String::from(attr);
             // Compositing Options (Effect Opacity, the mask) stay as AE has
             // them, and what the plug-in keeps besides its parameters.
             if bae_interop_ae::aep::is_compositing_attr(&attr)

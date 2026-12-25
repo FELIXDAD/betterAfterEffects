@@ -9,15 +9,18 @@
 //! defaults. Like AE, only the parameters that are set get a stream (and
 //! the group and button rows, always); AE takes the others' defaults.
 
-use super::super::{Fields, paint, puppet, shown};
+use super::super::{
+    Fields, arbitrary_map, lumetri, mesh_warp, old_text, paint, profiles, puppet, shown,
+};
 use super::ae_params::{AE_PARAMS, KINDS};
 use super::definitions::{Definition, Definitions};
 use super::streams::mask_id;
 use super::*;
 use bae_model::EffectDef;
 use bae_model::effect::{
-    EffectParamDef, OWN_LAYER, ParamKind, PointDefaultSpace, ae_name, param_id,
+    EffectParamDef, OWN_LAYER, ParamKind, PointDefaultSpace, ae_name, layer_stage_id, param_id,
 };
+use std::borrow::Cow;
 
 // `PF_Param_*`.
 pub(super) const LAYER: u8 = 0;
@@ -161,6 +164,14 @@ pub(super) enum Problem {
     Parameter(u32),
 }
 
+/// Whether `id` is no parameter but how much of a layer parameter of `def` is
+/// read ([`layer_stage_id`]): that is written with the layer.
+fn is_stage(id: u32, def: &EffectDef) -> bool {
+    let layer = id.checked_sub(layer_stage_id(0));
+    let kind = layer.and_then(|id| def.param(id)).and_then(kind_of);
+    kind == Some(LAYER)
+}
+
 /// A parameter `effect` has a value of that `def` lacks, or has of a kind the
 /// value cannot be of: `def` is another version's of the plug-in.
 pub(super) fn misfit(effect: &PrimTree, mn: &str, def: &EffectDef) -> Option<u32> {
@@ -173,6 +184,9 @@ pub(super) fn misfit(effect: &PrimTree, mn: &str, def: &EffectDef) -> Option<u32
     let mut values = effect.spec.attrs.iter();
     values.find_map(|(name, a)| {
         let id = param_id(name)?;
+        if is_stage(id, def) {
+            return None;
+        }
         let Some(kind) = def.param(id).and_then(kind_of) else {
             return Some(id);
         };
@@ -192,9 +206,7 @@ pub(super) fn misfit(effect: &PrimTree, mn: &str, def: &EffectDef) -> Option<u32
 const UNKNOWN_LAYOUT: &[&str] = &[
     "ADBE Apply Color LUT",
     "ADBE Apply Color LUT2",
-    "ADBE Basic Text2",
     "ADBE Numbers2",
-    "ADBE Path Text",
     "ADBE Samurai",
 ];
 
@@ -213,6 +225,7 @@ pub(super) fn unknown_layout(mn: &str, definition: &Definition<'_>) -> bool {
 const FIXED_POINT: &[(&str, &[u32])] = &[
     ("ADBE Alpha Levels2", &[1, 2, 4, 5]),
     ("ADBE Alpha Levels3", &[]),
+    ("ADBE Basic Text2", &[]),
     ("ADBE Box Blur", &[2]),
     ("ADBE Brightness & Contrast", &[]),
     ("ADBE Cineon Converter", &[2, 4, 7]),
@@ -227,6 +240,7 @@ const FIXED_POINT: &[(&str, &[u32])] = &[
     ("ADBE PSL Inner Glow", &[]),
     ("ADBE PSL Inner Shadow", &[]),
     ("ADBE PSL Outer Glow", &[]),
+    ("ADBE Path Text", &[]),
     ("ADBE RefineMatte", &[9]),
     ("ADBE Unsharp Mask", &[]),
     ("CC PS Classic", &[]),
@@ -271,6 +285,17 @@ fn kind_in(mn: &str, p: &EffectParamDef) -> Option<u8> {
     }
 }
 
+/// `effect` with what BAE keeps in a form of its own as AE's data.
+pub(super) fn as_ae_keeps<'a>(effect: &'a PrimTree, def: Option<&EffectDef>) -> Cow<'a, PrimTree> {
+    match string(effect, "match_name") {
+        Some(lumetri::EFFECT) => lumetri::as_ae_keeps(effect, def),
+        Some(mesh_warp::EFFECT) => mesh_warp::as_ae_keeps(effect),
+        Some(profiles::EFFECT) => profiles::as_ae_keeps(effect, def),
+        Some(kind @ (old_text::BASIC | old_text::PATH)) => old_text::as_ae_keeps(effect, kind),
+        _ => Cow::Borrowed(effect),
+    }
+}
+
 /// The parameters of `effect` (matchName `mn`, definition `def`) to write,
 /// in AE's order. AE's built-in effects take their parameters and kinds
 /// from AE's table; BAE's own parameters (the layer menus' "Input Stage",
@@ -285,6 +310,7 @@ pub(super) fn plan<'a>(
         .attrs
         .iter()
         .filter_map(|(k, a)| Some((param_id(k)?, a)))
+        .filter(|(id, _)| !arbitrary_map::is_own(mn, *id))
         .collect();
     let mut out = Vec::new();
     if mn == puppet::EFFECT {
@@ -333,7 +359,8 @@ pub(super) fn plan<'a>(
         if let Some(id) = misfit(effect, mn, def) {
             return Err(Problem::Parameter(id));
         }
-        for p in &def.params {
+        let own = |id: u32| old_text::is_own(mn, id) || is_stage(id, def);
+        for p in def.params.iter().filter(|p| !own(p.id)) {
             if let Some(kind) = kind_in(mn, p) {
                 out.push(Param {
                     id: p.id,
@@ -343,6 +370,11 @@ pub(super) fn plan<'a>(
                 });
             }
         }
+    }
+    // Written with their layer (`tdps`).
+    let stages = out.iter().filter(|p| p.kind == LAYER);
+    for id in stages.map(|p| layer_stage_id(p.id)).collect::<Vec<_>>() {
+        held.remove(&id);
     }
     for (id, a) in held {
         if !at_default(a, def.and_then(|d| d.param(id)), [0.; 2]) {
@@ -398,7 +430,9 @@ pub(super) fn no_data_yet(param: &str, a: &AttrSpec, p: Option<&EffectParamDef>)
     match &a.value {
         Some(Value::Bytes(b)) => b.is_empty() && a.keyframes.is_empty(),
         Some(v @ Value::FloatList(_)) => {
-            at_default(a, p, [0.; 2]) && super::streams::custom_data(param, v).is_err()
+            at_default(a, p, [0.; 2])
+                && (param.starts_with(lumetri::EFFECT)
+                    || super::streams::custom_data(param, v).is_err())
         }
         _ => false,
     }
@@ -766,14 +800,28 @@ impl Chunks {
         for (id, value) in kept {
             let attr = bae_model::effect::param_attr(id);
             let value = AttrSpec::with_value(value);
-            own.to_mut().spec.attrs.insert(attr, value);
+            own.to_mut().spec.attrs.insert(attr.into(), value);
         }
+        let definition = defs.of(&own);
+        let own = as_ae_keeps(&own, definition.def.as_deref());
         let effect = &*own;
-        let definition = defs.of(effect);
         if unknown_layout(mn, &definition) {
             return Err(format_error(format!("effect {mn}: {:?}", Problem::Layout)));
         }
         let Definition { def, part } = definition;
+        // Its data has the chosen profiles; its menus say nothing.
+        let chosen = def.as_deref().map_or(&[][..], |d| &d.params);
+        let chosen = (chosen.iter())
+            .filter(|p| profiles::choice(&effect.spec.attrs, mn, p).is_some())
+            .map(|p| p.id);
+        let mut plain = std::borrow::Cow::Borrowed(effect);
+        for id in chosen.collect::<Vec<_>>() {
+            let nothing = AttrSpec::with_value(Value::Int(0));
+            let attrs = &mut plain.to_mut().spec.attrs;
+            attrs.insert(bae_model::effect::param_attr(id).into(), nothing);
+        }
+        let state = (def.as_deref()).and_then(|d| profiles::data(mn, &effect.spec.attrs, d));
+        let effect = &*plain;
         let mut params = plan(effect, mn, def.as_deref())
             .map_err(|e| format_error(format!("effect {mn}: {e:?}")))?;
         let data = (def.as_deref()).and_then(|def| shown::data(mn, &effect.spec, def));
@@ -830,6 +878,17 @@ impl Chunks {
         src.number(b"tdps", 0);
         props.match_name(&source);
         props.list(b"tdbs", src);
+        // How much of layer parameter `id` is read (`super::super::STAGES`).
+        let stage = |id: u32| {
+            let attr = bae_model::effect::param_attr(layer_stage_id(id));
+            let said = effect.spec.attrs.get(attr.as_str());
+            let menu = match said.and_then(|a| a.value.as_ref()) {
+                Some(Value::Int(n)) => *n,
+                _ => super::super::first_stage(mn, id),
+            };
+            let mut known = super::super::STAGES.iter();
+            known.find(|(n, _)| *n == menu).map_or(0, |(_, ae)| *ae)
+        };
         for p in &params {
             let param = param_name(mn, p.id);
             table.match_name(&param);
@@ -877,7 +936,8 @@ impl Chunks {
                         (LAYER, _) => (b"tdpi", None),
                         _ => (b"tdli", None),
                     };
-                    props.reference(&param, timing, tag, id.unwrap_or(0));
+                    let id = id.unwrap_or(0);
+                    props.reference_at(&param, timing, tag, id, stage(p.id));
                 }
                 ARBITRARY => {
                     // A plug-in's always has a stream, at its default too:
@@ -945,10 +1005,11 @@ impl Chunks {
         props.subgroup(builtin, compositing);
         stream.list(b"parT", part.map_or(table, |p| Chunks(p.to_vec())));
         stream.list(b"tdgp", props.end());
+        let state = arbitrary_map::data(mn, &effect.spec.attrs).or(state);
         match value(effect, bae_model::effect::STATE_ATTR) {
-            Some(Value::Bytes(state)) => stream.leaf(b"sdat", state),
+            Some(Value::Bytes(kept)) => stream.leaf(b"sdat", state.as_ref().unwrap_or(kept)),
             _ => {
-                if let Some(state) = defs.new_state(mn) {
+                if let Some(state) = state.or_else(|| defs.new_state(mn)) {
                     stream.leaf(b"sdat", &state);
                 }
             }
@@ -1360,10 +1421,7 @@ mod tests {
         let tree = |name: &str, attrs: &[(&str, AttrSpec)], children| PrimTree {
             name: name.into(),
             spec: PrimSpec {
-                attrs: attrs
-                    .iter()
-                    .map(|(n, a)| ((*n).into(), a.clone()))
-                    .collect(),
+                attrs: attrs.iter().map(|(n, a)| (*n, a.clone())).collect(),
                 ..PrimSpec::default()
             },
             children,

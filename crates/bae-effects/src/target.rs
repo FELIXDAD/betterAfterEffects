@@ -305,6 +305,12 @@ pub struct Standalone {
     masks: Vec<(MaskSelect, GpuImage)>,
     /// Textures handed out (allocated or reused) since creation.
     pub allocations: usize,
+    /// Texels of the largest of them.
+    pub largest: u64,
+    /// Texels of all of them together.
+    pub texels: u64,
+    /// One with more is refused (for tests: what a huge control asks for).
+    pub most: u64,
 }
 
 impl std::fmt::Debug for Standalone {
@@ -333,6 +339,9 @@ impl Standalone {
             layers: Vec::new(),
             masks: Vec::new(),
             allocations: 0,
+            largest: 0,
+            texels: 0,
+            most: u64::MAX,
         }
     }
 
@@ -474,7 +483,7 @@ impl EffectTarget for Standalone {
         pixel_scale: f64,
         format: wgpu::TextureFormat,
     ) -> Result<GpuImage, RenderError> {
-        self.allocations += 1;
+        self.count(rect)?;
         let size = (rect, pixel_scale);
         alloc(&self.gpu, &mut self.pool, size, format, IMAGE_USAGE)
     }
@@ -485,13 +494,38 @@ impl EffectTarget for Standalone {
         pixel_scale: f64,
         format: wgpu::TextureFormat,
     ) -> Result<GpuImage, RenderError> {
-        self.allocations += 1;
+        self.count(rect)?;
         let size = (rect, pixel_scale);
         alloc(&self.gpu, &mut self.pool, size, format, DRAWN_USAGE)
     }
 }
 
+/// Another texture of the size of `rect` is handed out, unless that is more than `most`.
+fn count(
+    [allocations, largest, texels]: [&mut u64; 3],
+    most: u64,
+    rect: IRect,
+) -> Result<(), RenderError> {
+    let area = rect.area().max(1);
+    *allocations += 1;
+    *largest = area.max(*largest);
+    *texels += area;
+    if area > most {
+        let [w, h] = rect.size();
+        return Err(RenderError::Other(format!("an image of {w} × {h}")));
+    }
+    Ok(())
+}
+
 impl Standalone {
+    fn count(&mut self, rect: IRect) -> Result<(), RenderError> {
+        let mut allocations = self.allocations as u64;
+        let counts = [&mut allocations, &mut self.largest, &mut self.texels];
+        let counted = count(counts, self.most, rect);
+        self.allocations = allocations as usize;
+        counted
+    }
+
     /// Runs a declarative effect (it encodes and allocates at the same time,
     /// so it needs the encoder and the pool separately).
     pub fn render_declarative(
@@ -508,12 +542,19 @@ impl Standalone {
             encoder,
             pool,
             allocations,
+            largest,
+            texels,
+            most,
             ..
         } = self;
+        let most = *most;
         let gpu = gpu.clone();
         let working = *format;
         let mut allocate = |rect: IRect, scale: f64, f: wgpu::TextureFormat, drawn: bool| {
-            *allocations += 1;
+            let mut n = *allocations as u64;
+            let counted = count([&mut n, largest, texels], most, rect);
+            *allocations = n as usize;
+            counted?;
             let usage = if drawn { DRAWN_USAGE } else { IMAGE_USAGE };
             alloc(&gpu, pool, (rect, scale), f, usage)
         };

@@ -167,7 +167,7 @@ fn args(cmd: clap::Command) -> clap::Command {
             .value_name("PROJECT")
             .required(true)
             .value_parser(clap::value_parser!(PathBuf))
-            .help("The project (.bae or .baez)"),
+            .help("The project (.bae, .baez or .aep)"),
     )
     .arg(
         Arg::new("comp")
@@ -268,9 +268,11 @@ fn args(cmd: clap::Command) -> clap::Command {
         Arg::new("depth")
             .long("depth")
             .value_name("BPC")
-            .default_value("8")
             .value_parser(["8", "16", "32"])
-            .help("Project colour depth semantics (8/16 clamp like AE, 32 float)"),
+            .help(
+                "Project colour depth semantics (8/16 clamp like AE, 32 float); default: \
+                 the project's, 8 when it sets none",
+            ),
     )
     .arg(
         Arg::new("alpha")
@@ -300,6 +302,15 @@ fn args(cmd: clap::Command) -> clap::Command {
                  (colour bars were drawn; `failed_footage` lists it)",
             ),
     )
+}
+
+/// The bits per channel the project sets in its settings.
+fn project_depth(stage: &Stage) -> Option<String> {
+    let project = PrimPath::new("/project")
+        .ok()
+        .and_then(|p| stage.prim(&p))?;
+    let bits = project.value("bit_depth").and_then(Value::as_str);
+    bits.map(str::to_owned)
 }
 
 /// How the app words `bae render`'s errors: its sentence for a project that
@@ -593,10 +604,13 @@ fn run(
             .get_one::<String>("roi")
             .map(|s| parse_roi(s))
             .transpose()?,
-        depth: match m.get_one::<String>("depth").map(String::as_str) {
-            Some("16") => BitDepth::Bpc16,
-            Some("32") => BitDepth::Float32,
-            _ => BitDepth::Bpc8,
+        depth: match m
+            .get_one::<String>("depth")
+            .cloned()
+            .or(project_depth(stage))
+        {
+            Some(bits) => BitDepth::of_bits(bits.parse().unwrap_or(16)),
+            None => BitDepth::Bpc8,
         },
         purpose: RenderPurpose::Final,
         ..RenderRequest::default()
@@ -1716,7 +1730,7 @@ mod tests {
             dir.path().join(format!("q/f_0007.{ext}"))
         );
 
-        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let settings = ExportSettings::new(ExportFormat::Png, dir.path().join("c/f_####.png"));
         let job = ExportJob {
             settings: &settings,

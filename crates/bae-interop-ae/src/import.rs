@@ -19,10 +19,11 @@
 //!
 //! What did not map is listed in the [`ImportReport`].
 
+use bae_model::ColdSort as _;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
-use bae_model::effect::{EffectDef, ParamKind, param_id};
+use bae_model::effect::{EffectDef, ParamKind, param_attr, param_id};
 use bae_model::schema;
 use bae_model::{
     AttrSpec, FrameRate, Keyframe, Op, PrimPath, PrimSpec, PrimTree, PrimType, Specifier, Stage,
@@ -50,6 +51,17 @@ pub struct ImportOptions {
     /// compared. Not an `ae.import` parameter.
     #[serde(skip)]
     pub at_root: bool,
+    /// The project has something in it already, though the stage given has not
+    /// ([`preview_import`]). Not an `ae.import` parameter.
+    #[serde(skip)]
+    pub in_use: bool,
+}
+
+/// Whether there is nothing in the project yet, its settings aside: an AE
+/// project imported into it brings its settings too.
+pub fn is_empty_project(stage: &Stage) -> bool {
+    let items = stage.children(&PrimPath::root());
+    items.iter().all(|p| p.name() == PROJECT_PRIM)
 }
 
 /// Effect definitions by matchName (the app's effect registry).
@@ -64,7 +76,8 @@ pub struct ImportPlan {
     pub tree: PrimTree,
     pub report: ImportReport,
     /// AE's project settings (`/project` attributes) to take, with
-    /// [`ImportOptions::at_root`].
+    /// [`ImportOptions::at_root`] or into an empty project
+    /// ([`is_empty_project`]).
     pub settings: Vec<(String, Value)>,
     /// How the AE project defines the plug-ins' effects it has, `/project`
     /// attributes ([`set_project`]).
@@ -107,12 +120,15 @@ pub fn plan_import(
     };
     let mut ctx = Importer {
         doc,
+        file,
+        psd_layers: HashMap::new(),
+        psd: None,
         effects,
         report: ImportReport::new(folder.clone()),
         moved: Vec::new(),
         def_cache: HashMap::new(),
         fraction_text_scale: ae_script_before(&doc.generator, "0.2.1"),
-        open: options.at_root,
+        takes_settings: options.at_root || !options.in_use && is_empty_project(stage),
         settings: Vec::new(),
     };
     let mut top = PrimTree {
@@ -183,7 +199,7 @@ pub fn plan_import(
     ctx.moved = placed.iter().map(|(a, b)| (a.clone(), b.clone())).collect();
     // Longest old prefixes first, so a reference resolves to the deepest item.
     ctx.moved
-        .sort_by_key(|(from, _)| std::cmp::Reverse(from.depth()));
+        .cold_sort_by_key(|(from, _)| std::cmp::Reverse(from.depth()));
 
     // Build each item's new tree and hang it under its new parent.
     let mut built: BTreeMap<PrimPath, PrimTree> = BTreeMap::new();
@@ -196,7 +212,22 @@ pub fn plan_import(
         .filter(|(_, _, kind)| *kind == "asset")
         .map(|(old, tree, _)| (old, *tree))
         .collect();
-    let mut files = search.find_all(&assets).into_iter();
+    let files = search.find_all(&assets);
+    for ((old, tree), file) in assets.iter().zip(&files) {
+        let key = tree.spec.attrs.get(bae_model::psd::LayerImage::KEY);
+        if let Some(Value::Int(key)) = key.and_then(|a| a.value.as_ref())
+            && let Some(file) = file
+        {
+            use bae_model::psd::LayerKey;
+            let id = u32::try_from(*key).map(LayerKey::Id);
+            let layer = id.or_else(|_| u32::try_from(!*key).map(LayerKey::Index));
+            if let Ok(layer) = layer {
+                let at = std::path::PathBuf::from(&file.original);
+                ctx.psd_layers.insert((*old).clone(), (at, layer));
+            }
+        }
+    }
+    let mut files = files.into_iter();
     for (old, tree, kind) in &items {
         let new = &placed[old];
         let mut t = (*tree).clone();
@@ -226,7 +257,7 @@ pub fn plan_import(
     }
     // Deepest first: children are complete before their folder is attached.
     let mut paths: Vec<PrimPath> = built.keys().cloned().collect();
-    paths.sort_by_key(|p| std::cmp::Reverse(p.depth()));
+    paths.cold_sort_by_key(|p| std::cmp::Reverse(p.depth()));
     for p in paths {
         let t = built.remove(&p).expect("listed");
         let parent = p.parent().expect("items are below the top folder");
@@ -248,7 +279,7 @@ pub fn plan_import(
             .attrs
             .iter()
             .filter(|(k, _)| crate::aep::is_kept(k));
-        definitions.extend(kept.filter_map(|(k, a)| Some((k.clone(), a.value.clone()?))));
+        definitions.extend(kept.filter_map(|(k, a)| Some((k.to_string(), a.value.clone()?))));
     }
     ctx.report.sort();
     Ok(ImportPlan {
@@ -377,7 +408,7 @@ fn sort_items(t: &mut PrimTree) {
             .unwrap_or(&c.name)
             .to_lowercase()
     };
-    t.children.sort_by_key(|c| (!is_folder(c), label(c)));
+    t.children.cold_sort_by_key(|c| (!is_folder(c), label(c)));
     for c in &mut t.children {
         if is_folder(c) {
             sort_items(c);
@@ -390,7 +421,7 @@ fn folder_ref(t: &PrimTree) -> Option<PrimPath> {
     ["folder", "ae:parentFolder"].iter().find_map(|a| {
         t.spec
             .attrs
-            .get(*a)
+            .get(a)
             .and_then(|s| s.value.as_ref())
             .and_then(Value::as_prim_ref)
             .cloned()
@@ -399,7 +430,7 @@ fn folder_ref(t: &PrimTree) -> Option<PrimPath> {
 
 fn set(spec: &mut PrimSpec, attr: &str, value: Value) {
     spec.attrs
-        .insert(attr.to_owned(), AttrSpec::with_value(value));
+        .insert(attr.to_owned().into(), AttrSpec::with_value(value));
 }
 
 /// A valid prim name from `name` (the exporter's rules: letters, digits,
@@ -467,6 +498,12 @@ impl LayerClock {
 
 struct Importer<'a> {
     doc: &'a Interchange,
+    /// The file it is from.
+    file: &'a Path,
+    /// The footage items that are a layer of a PSD: its file here, and which.
+    psd_layers: HashMap<PrimPath, (std::path::PathBuf, bae_model::psd::LayerKey)>,
+    /// The last PSD looked into (`None`: it cannot be read).
+    psd: Option<(std::path::PathBuf, Option<bae_interop_psd::format::PsdFile>)>,
     effects: EffectLookup<'a>,
     report: ImportReport,
     /// Old item path → new path.
@@ -475,8 +512,8 @@ struct Importer<'a> {
     /// The file is from an AE export script before 0.2.1, which wrote text
     /// scales as AE's fractions.
     fraction_text_scale: bool,
-    /// Opening, not importing: AE's project settings are taken.
-    open: bool,
+    /// AE's project settings are taken: opening, or into an empty project.
+    takes_settings: bool,
     settings: Vec<(String, Value)>,
 }
 
@@ -565,23 +602,47 @@ impl Importer<'_> {
         self.report.counts.comps += 1;
     }
 
+    /// What AE takes from a PSD for the styles of a layer that shows a layer of it:
+    /// the pattern, a stroke's gradient and Blend If are not in its project.
+    fn styles_of_psd(&mut self, layer: &PrimTree, styles: &mut PrimTree) {
+        use bae_model::layer_styles as ids;
+        let on = |id: u32| styles.spec.attrs.contains_key(&param_attr(id));
+        let group = |token: &str| ids::group(token).is_some_and(|g| on(g.enabled));
+        let source = layer.spec.attrs.get("source");
+        let Some(Value::PrimRef(source)) = source.and_then(|a| a.value.as_ref()) else {
+            return;
+        };
+        let Some((path, key)) = self.psd_layers.get(source).cloned() else {
+            return;
+        };
+        if self.psd.as_ref().is_none_or(|(p, _)| *p != path) {
+            let file = std::fs::read(&path).ok();
+            let file = file.and_then(|b| bae_interop_psd::format::PsdFile::from_bytes(&b).ok());
+            self.psd = Some((path, file));
+        }
+        let Some((_, Some(file))) = &self.psd else {
+            return;
+        };
+        let of_file = bae_interop_psd::import::styles(file, key);
+        let pattern = group("patternFill").then_some(ids::PATTERN_TILE);
+        let stroke = group("frameFX").then_some(ids::STROKE_GRADIENT);
+        let wanted = pattern.into_iter().chain(stroke);
+        for id in wanted.chain([ids::SOURCE_BLEND_RANGES]) {
+            if let Some(v) = of_file.get(&id) {
+                let v = AttrSpec::with_value(v.clone());
+                styles.spec.attrs.insert(param_attr(id).into(), v);
+            }
+        }
+    }
+
     fn layer(&mut self, t: &mut PrimTree, ae: FrameRate, bae: FrameRate, crumbs: &[String]) {
         // AE's layer styles become BAE's own (timed with the layer below, as
         // its effects are).
-        if let Some(taken) = crate::ae_styles::take_over(&mut t.spec.attrs) {
-            if taken.pattern {
-                let mut at = crumbs.to_vec();
-                at.push(display_name(t));
-                self.report.add(
-                    EntryKind::Property,
-                    &at,
-                    "ADBE Layer Styles ▸ patternFill/enabled",
-                    "Pattern Overlay: BAE has no such layer style; kept as AE data",
-                );
-            }
+        if let Some(mut styles) = crate::ae_styles::take_over(&mut t.spec.attrs) {
+            self.styles_of_psd(t, &mut styles);
             t.children
                 .retain(|c| c.name != bae_model::layer_styles::PRIM);
-            t.children.push(taken.styles);
+            t.children.push(styles);
         }
         for attr in LAYER_TIMES {
             convert_time(&mut t.spec, attr, |v| import_time(v, ae, bae));
@@ -676,7 +737,7 @@ impl Importer<'_> {
         crumbs: &[String],
         clock: Option<&LayerClock>,
     ) {
-        let attrs = std::mem::take(&mut spec.attrs);
+        let mut attrs = std::mem::take(&mut spec.attrs);
         let prim_type = PrimType::new(ty.to_owned());
         let effect = (ty == "Effect")
             .then(|| {
@@ -688,7 +749,18 @@ impl Importer<'_> {
             })
             .flatten();
         let def = effect.as_ref().and_then(|m| self.effect_def_of(m, &attrs));
+        if let Some((m, def)) = effect.as_ref().zip(def.as_ref()) {
+            for profile in crate::aep::profiles::show(m, &mut attrs, def) {
+                self.report.add(
+                    EntryKind::Property,
+                    crumbs,
+                    &format!("{} ▸ {profile}", def.name),
+                    "color profile BAE does not have: the project's working space is used",
+                );
+            }
+        }
         if let Some(m) = &effect {
+            crate::aep::arbitrary_map::show(m, &mut attrs);
             self.report.counts.effects += 1;
             if def.is_none() && bae_model::effect::left_out(m).is_none() {
                 self.report.add(
@@ -728,13 +800,13 @@ impl Importer<'_> {
                     .map(str::to_owned)
             })
             .flatten();
-        let mut out: BTreeMap<String, AttrSpec> = BTreeMap::new();
+        let mut out = bae_model::AttrMap::new();
         for (name, mut a) in attrs {
             if let Some(f) = style
                 && name == "target_attr"
             {
                 let attr = Value::String(bae_model::effect::param_attr(f.id));
-                out.insert(name, AttrSpec::with_value(attr));
+                out.insert(name.clone(), AttrSpec::with_value(attr));
                 continue;
             }
             // A published property's attribute: BAE's name for it.
@@ -751,7 +823,7 @@ impl Importer<'_> {
                     target_def.as_ref(),
                     crumbs,
                 );
-                out.insert(name, AttrSpec::with_value(Value::String(bae)));
+                out.insert(name.clone(), AttrSpec::with_value(Value::String(bae)));
                 continue;
             }
             // References follow the items.
@@ -782,17 +854,18 @@ impl Importer<'_> {
             {
                 if let Some(f) = crate::ae_styles::field_of(&ae) {
                     crate::ae_styles::retype(f, &mut a);
-                    out.insert(name, a);
+                    out.insert(name.clone(), a);
                     continue;
                 }
                 let target_type = PrimType::new(target_ty.clone());
                 let (_, a) =
                     self.map_attr(ae, a, &target_ty, &target_type, target_def.as_ref(), crumbs);
-                out.insert(name, a);
+                out.insert(name.clone(), a);
                 continue;
             }
-            let (name, a) = self.map_attr(name, a, ty, &prim_type, def.as_ref(), crumbs);
-            out.insert(name, a);
+            let (name, a) =
+                self.map_attr(name.to_string(), a, ty, &prim_type, def.as_ref(), crumbs);
+            out.insert(name.into(), a);
         }
         // AE keeps a camera's or light's Point of Interest where other layers
         // keep the anchor point.
@@ -814,6 +887,18 @@ impl Importer<'_> {
         }
         if ty == "ShapeOperator" {
             mapping::shape_operator(&mut out);
+        }
+        if effect.as_deref() == Some(crate::aep::lumetri::EFFECT)
+            && let Some(def) = &def
+        {
+            for lut in crate::aep::lumetri::choose_luts(&mut out, def, self.file) {
+                self.report.add(
+                    EntryKind::Property,
+                    crumbs,
+                    &format!("{} ▸ {lut}", def.name),
+                    "BAE does not come with this LUT: load its file in the effect to see it (kept for AE)",
+                );
+            }
         }
         if ty == "TextSelector" {
             if let Some(kind) = mapping::selector_type(&out) {
@@ -843,7 +928,7 @@ impl Importer<'_> {
     /// definition, from the file.
     fn essential_target(
         &mut self,
-        attrs: &BTreeMap<String, AttrSpec>,
+        attrs: &bae_model::AttrMap,
     ) -> Option<(String, Option<EffectDef>)> {
         let Some(Value::PrimRef(target)) = attrs.get("target").and_then(|a| a.value.as_ref())
         else {
@@ -966,11 +1051,7 @@ impl Importer<'_> {
 
     /// An effect instance's definition: BAE's, else the one it carries (a
     /// pseudo effect's, from the file).
-    fn effect_def_of(
-        &mut self,
-        match_name: &str,
-        attrs: &BTreeMap<String, AttrSpec>,
-    ) -> Option<EffectDef> {
+    fn effect_def_of(&mut self, match_name: &str, attrs: &bae_model::AttrMap) -> Option<EffectDef> {
         self.effect_def(match_name).or_else(|| {
             let def = carried_definition(attrs).filter(|d| d.match_name == match_name)?;
             self.def_cache
@@ -1087,51 +1168,65 @@ impl Importer<'_> {
         }
     }
 
-    /// AE project settings are not applied to the open project (as when AE
-    /// imports a project); differences are reported.
+    /// AE project settings are not applied to a project with something in it (as
+    /// when AE imports a project); differences are reported.
     fn project_settings(&mut self, project: &PrimTree, stage: &Stage) {
-        if self.open {
-            for attr in COMPARED_SETTINGS.iter().chain(&["time_display"]) {
-                if let Some(theirs) = project.spec.attrs.get(*attr).and_then(|s| s.value.as_ref()) {
-                    self.settings.push(((*attr).to_owned(), theirs.clone()));
+        let value = |attr: &str| project.spec.attrs.get(attr).and_then(|s| s.value.clone());
+        // What an `.aep` read here does not say is as AE sets it at first; the
+        // export script may not know of it.
+        let whole = self.doc.generator.name == crate::aep::GENERATOR;
+        let here = stage.prim(&PrimPath::new("/project").expect("valid"));
+        let ours = |attr: &str| here.as_ref().and_then(|v| v.value(attr).cloned());
+        if self.takes_settings {
+            for attr in COMPARED_SETTINGS {
+                let first = || ours(attr).filter(|_| whole).and_then(|_| usual(attr));
+                if let Some(theirs) = value(attr).or_else(first) {
+                    self.settings.push(((*attr).to_owned(), theirs));
                 }
             }
             for (attr, a) in &project.spec.attrs {
-                if let Some(theirs) = a
-                    .value
-                    .clone()
-                    .filter(|_| crate::aep::is_kept_setting(attr))
-                {
-                    self.settings.push((attr.clone(), theirs));
+                if let Some(theirs) = a.value.clone().filter(|_| {
+                    crate::aep::is_kept_setting(attr) && !COMPARED_SETTINGS.contains(&&**attr)
+                }) {
+                    self.settings.push((attr.to_string(), theirs));
                 }
             }
             return;
         }
-        let here = stage.prim(&PrimPath::new("/project").expect("valid"));
         for attr in COMPARED_SETTINGS {
-            let attr = *attr;
-            let Some(theirs) = project.spec.attrs.get(attr).and_then(|s| s.value.as_ref()) else {
+            let first = || usual(attr).filter(|_| whole);
+            let Some(theirs) = value(attr).or_else(first) else {
                 continue;
             };
-            let ours = here
-                .as_ref()
-                .and_then(|v| v.value(attr).cloned())
-                .or_else(|| {
-                    schema::attr_def(&PrimType::PROJECT, attr).and_then(|d| d.default.to_value())
-                });
-            if ours.as_ref() != Some(theirs) && !(attr == "working_space" && is_empty_str(theirs)) {
-                self.report.push(
-                    EntryKind::Setting,
-                    String::new(),
-                    attr.to_owned(),
-                    format!(
-                        "the AE project uses {}; this project keeps {}",
-                        show(theirs),
-                        ours.as_ref().map_or("the default".into(), show)
-                    ),
-                );
+            let ours = ours(attr).or_else(|| usual(attr));
+            let none = |v: &Value| *attr == "working_space" && is_empty_str(v);
+            if ours.as_ref() == Some(&theirs) || none(&theirs) && ours.as_ref().is_none_or(none) {
+                continue;
             }
+            let shown = |v: &Value| if none(v) { "none".to_owned() } else { show(v) };
+            self.report.push(
+                EntryKind::Setting,
+                String::new(),
+                match *attr {
+                    GAMMA => "working_gamma",
+                    attr => attr,
+                }
+                .to_owned(),
+                format!(
+                    "the AE project uses {}; this project keeps {}",
+                    shown(&theirs),
+                    ours.as_ref().map_or("the default".into(), shown)
+                ),
+            );
         }
+    }
+}
+
+/// A project setting as AE has it in a new project.
+fn usual(attr: &str) -> Option<Value> {
+    match attr {
+        GAMMA => Some(Value::Float(2.4)),
+        _ => schema::attr_def(&PrimType::PROJECT, attr).and_then(|d| d.default.to_value()),
     }
 }
 
@@ -1177,6 +1272,7 @@ fn show(v: &Value) -> String {
     match v {
         Value::String(s) | Value::Enum(s) => s.clone(),
         Value::Bool(b) => b.to_string(),
+        Value::Float(n) => n.to_string(),
         other => format!("{other:?}"),
     }
 }
@@ -1326,7 +1422,7 @@ pub fn param_value(kind: &ParamKind, v: &Value) -> Option<Value> {
 
 /// The definition an effect instance carries (`definition`: a pseudo
 /// effect's, as JSON).
-pub fn carried_definition(attrs: &BTreeMap<String, AttrSpec>) -> Option<EffectDef> {
+pub fn carried_definition(attrs: &bae_model::AttrMap) -> Option<EffectDef> {
     let json = attrs
         .get(bae_model::effect::DEFINITION_ATTR)?
         .value
@@ -1422,15 +1518,20 @@ fn dedupe_names(children: &mut [PrimTree]) {
 
 /// The report an import of `file` gives, without a project to import into
 /// (for UIs that show it next to the `ae.import` command running): `project`
-/// holds the open project's settings to compare with the AE project's.
+/// holds the open project's settings to compare with the AE project's (`None`:
+/// there is nothing in it yet, so it takes them).
 pub fn preview_import(
     file: &Path,
     effects: EffectLookup<'_>,
-    project: &[(String, Value)],
+    project: Option<&[(String, Value)]>,
 ) -> Result<ImportReport, crate::Error> {
     let doc = crate::read_project(file)?;
     let mut stage = Stage::new();
-    if !project.is_empty() {
+    let options = ImportOptions {
+        in_use: project.is_some(),
+        ..ImportOptions::default()
+    };
+    if let Some(project) = project.filter(|p| !p.is_empty()) {
         let mut spec = PrimSpec::def(PrimType::PROJECT);
         for (attr, value) in project {
             set(&mut spec, attr, value.clone());
@@ -1448,7 +1549,7 @@ pub fn preview_import(
             })
         })?;
     }
-    Ok(plan_import(&doc, file, &stage, effects, &ImportOptions::default())?.report)
+    Ok(plan_import(&doc, file, &stage, effects, &options)?.report)
 }
 
 /// The project settings an import compares (pass the open project's values to
@@ -1459,4 +1560,10 @@ pub const COMPARED_SETTINGS: &[&str] = &[
     "linearize",
     "blend_colors_using_gamma_1",
     "expression_engine",
+    "time_display",
+    GAMMA,
 ];
+
+/// Which gamma linear light has where there is no working space
+/// (`bae_motion::project_settings::GAMMA`).
+const GAMMA: &str = "ae:workingGamma";

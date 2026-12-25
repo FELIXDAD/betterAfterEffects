@@ -996,6 +996,25 @@ Common rule (applies to AE-FX-617…621): every Transition effect except Iris Wi
   | Color Key (颜色键) | `ADBE Color Key` | 16 | — | Obsolete category: Key Color, Color Tolerance, Edge Thin, Edge Feather. |
   | Luma Key (亮度键) | `ADBE Luma Key` | 16 | — | Obsolete category: Key Type {Key Out Brighter, Key Out Darker, Key Out Similar, Key Out Dissimilar}, Threshold, Tolerance, Edge Thin, Edge Feather (matchNames `ADBE Luma Key-0001…0005` obs.). |
 
+  Inner/Outer Key (AE 26.2.1, measured; `crates/bae-effects/src/categories/keying/inner_outer/`):
+
+  ```
+  inside   = the pixels Foreground (Inside) holds, xor those of Foreground 2-10 ; outside = not (Background (Outside) xor Background 2-10)
+  paths on one side only: uncertain is what a round brush (d < round(Single Mask Highlight Radius)) covers that is set down on the
+             path every third of its radius, anew from each vertex ; the rest is certain by the path
+  no uncertain pixel, or one side empty: the layer as it is
+  F, B     = for every pixel the colour of the certain pixel on that side which two sweeps bring there (3x3, 1 to the side, 1.4 across a corner;
+             the 2 outermost pixels of the layer keep their own), then the feather of Color Key with 3
+  a        = inside 1, outside 0, else (c - B).(F - B) / |F - B|², 0 to 1 ; 0 where F = B
+  rgb      = certain c, else F + max(2a - 1, 0) (c - F)
+  Invert Extraction swaps the two sides, clean-ups too
+  alpha    = a * the layer's own, then Edge Thin and Edge Feather as in Color Key's square and feather (a part of a pixel: a part of the way
+             to one more, along each axis), with Edge Threshold t > 0 between them: a / (1 + exp(25.5 (t - a))) for 0 < a < 1
+  Cleanup  : set down every third of Brush Radius r: Foreground adds Brush Pressure * 10^-(d²/r²), Background takes it away, foreground first,
+             in a square of 1.5 r each way ; where a foreground brush was, rgb = c
+  Blend With Original is by premultiplied colour
+  ```
+
   Color Key and Luma Key (AE 26.2.1; colours from 0 to 255). Colours, the key colour too, are rounded to whole steps, 255 at 8 bpc and 32768 at 16 and 32 bpc; the limits are not, so that at 16 bpc a colour can be just beside a limit that it is on at 8:
 
   ```
@@ -1529,7 +1548,7 @@ Effect > Utility（实用工具）. Colour-pipeline helpers; the colour maths th
 
   | # | Parameter (中文) | param matchName | Type | Default | Range | Units | Notes |
   |---|---|---|---|---|---|---|---|
-  | 1 | Input Profile (输入配置文件) | `ADBE ProfileToProfile-0001` | Popup | Project Working Space | 1 Project Working Space, 2 separator, then installed profiles alphabetically (Adobe RGB (1998), Apple RGB, ColorMatch RGB, image P3, ProPhoto RGB, sRGB IEC61966-2.1, … machine-dependent) | — | Stored index depends on the machine's profile list; AE also stores the profile itself (UNVERIFIED mechanism). |
+  | 1 | Input Profile (输入配置文件) | `ADBE ProfileToProfile-0001` | Popup | Project Working Space | 1 Project Working Space, 2 separator, then installed profiles alphabetically (Adobe RGB (1998), Apple RGB, ColorMatch RGB, image P3, ProPhoto RGB, sRGB IEC61966-2.1, … machine-dependent) | — | The stream holds 0; AE keeps the two choices by name, with the profiles themselves, in the effect's `sdat` (measured, AE 26.2.1; layout in `crates/bae-interop-ae/src/aep/profiles.rs`). |
   | 2 | Linearize Input Profile (线性化输入配置文件) | `-0002` (UNVERIFIED) | Checkbox | off | — | — | Uses the linear-gamma version of the profile. |
   | 3 | Output Profile (输出配置文件) | `-0003` | Popup | Project Working Space | as Input Profile | — | |
   | 4 | Linearize Output Profile (线性化输出配置文件) | `-0004` (UNVERIFIED) | Checkbox | off | — | — | |
@@ -1602,11 +1621,11 @@ Effect > Utility（实用工具）. Colour-pipeline helpers; the colour maths th
   | # | Parameter (中文) | param matchName | Type | Default | Range | Units | Notes |
   |---|---|---|---|---|---|---|---|
   | 1 | Mode (模式) | `ADBE Compander-0001` | Popup | Compress Range | 1 Compress Range (压缩范围), 2 Expand Range (扩展范围) | — | |
-  | 2 | Gain (增益) | `-0002` (UNVERIFIED) | Float slider | 1.0 (UNVERIFIED) | slider 1-100 (UNVERIFIED) | — | Highest white value to represent. |
-  | 3 | Gamma (灰度系数) | `-0003` (UNVERIFIED) | Float slider | 1.0 (UNVERIFIED) | 0.1-10 (UNVERIFIED) | — | Same values on both instances. |
+  | 2 | Gain (增益) | `-0002` | Float slider | 1.0 | 0.01-100 | — | Highest white value to represent. |
+  | 3 | Gamma (灰度系数) | `-0003` | Float slider | 1.0 | 0.1-10 | — | Same values on both instances. |
 
   ```
-  Compress: v' = (v / Gain)^(1/Gamma)      per colour channel, straight colour (UNVERIFIED exact form)
+  Compress: v' = (v / Gain)^(1/Gamma)      per colour channel, straight colour, mirrored below 0 (measured, AE 26.2.1)
   Expand:   v  = Gain * v'^Gamma
   ```
 - **Priority:** P2
@@ -1618,17 +1637,19 @@ Effect > Utility（实用工具）. Colour-pipeline helpers; the colour maths th
 - **What it does:** Compresses HDR values so they fit (at Amount 100%) into 0-1, bringing highlight detail into the visible range.
 - **Exact semantics:**
   - matchName `ADBE HDR ToneMap`; category Utility; 32 bpc; GPU —.
-  - Single parameter Amount (数量) `ADBE HDR ToneMap-0001` (UNVERIFIED matchName), Float slider, default 100% (UNVERIFIED), 0-100 %.
+  - Single parameter Amount (数量) `ADBE HDR ToneMap-0001`, Float slider, default 100%, 0-100 %.
 
   ```
-  // UNVERIFIED reconstruction: global tone curve chosen so that max channel of the frame maps to 1.0 at Amount 100
-  m = max over pixels of max(r,g,b)
-  c = (m > 1) ? curve(c; m) : c          // e.g. c' = c / (1 + c*(1 - 1/m)) keeps 0..1 nearly unchanged and maps m -> 1
-  out = lerp(c, c', Amount/100)
+  // Measured, AE 26.2.1 (186 rows of 38 colours). Straight colour; per pixel, nothing of the frame counts.
+  lin = sign(c) * |c|^2.4                       // no linearized working space
+  L   = 0.30 lin.r + 0.59 lin.g + 0.11 lin.b
+  t   = L > 0 ? clamp(lin / (1 + L), 0, 1) : 0  // Reinhard; ends at white
+  t   = round(t * 32768) / 32768                // held in 16 bits: 0-2 of 255 become black
+  out = lerp(c, t^(1/2.4), Amount/100)
   ```
 - **Priority:** P2
 - **Owner:** bae-color (+ bae-effects)
-- **Notes:** Frame-global analysis (needs the whole frame before output) — UNVERIFIED that AE analyses per frame rather than using a fixed curve.
+- **Notes:** A linearized working space has not been measured (BAE leaves out the 2.4 there, as for Exposure).
 
 ### AE-FX-656 · CC Overbrights (CC 过亮显示（译名待核）)
 

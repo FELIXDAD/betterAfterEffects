@@ -5,6 +5,7 @@ use crate::{
         descriptor::Value as DValue, path::VectorMaskBlock,
     },
     layer_key,
+    styles::Patterns,
 };
 use bae_model::{BezierPath, TextDocument, Value, psd::LayerKey};
 use schemars::JsonSchema;
@@ -42,11 +43,20 @@ pub struct Mask {
     pub inverted: bool,
 }
 
+/// The layer styles of layer `key` (`bae_model::layer_styles`); none where it has
+/// none or is not there.
+pub fn styles(file: &PsdFile, key: LayerKey) -> BTreeMap<u32, Value> {
+    crate::resolve(file, key)
+        .and_then(|layer| crate::styles::read(layer, file, &Patterns::default()))
+        .unwrap_or_default()
+}
+
 pub fn describe(file: &PsdFile) -> format::Result<Document> {
     let size = [file.header.width, file.header.height];
     let mut layers = Vec::new();
+    let patterns = Patterns::default();
     for node in file.layer_tree_max_depth(128) {
-        layers.push(describe_node(file, &node, size)?);
+        layers.push(describe_node(file, &node, size, &patterns)?);
     }
     Ok(Document {
         size,
@@ -92,7 +102,12 @@ impl Document {
     }
 }
 
-fn describe_node(file: &PsdFile, node: &LayerNode, size: [u32; 2]) -> format::Result<Layer> {
+fn describe_node(
+    file: &PsdFile,
+    node: &LayerNode,
+    size: [u32; 2],
+    patterns: &Patterns,
+) -> format::Result<Layer> {
     let index = node.index();
     let rec = &file.layers()[index];
     let (w, h) = rec.rect.size()?;
@@ -101,7 +116,7 @@ fn describe_node(file: &PsdFile, node: &LayerNode, size: [u32; 2]) -> format::Re
         children = Some(
             node.children()
                 .iter()
-                .map(|n| describe_node(file, n, size))
+                .map(|n| describe_node(file, n, size, patterns))
                 .collect::<format::Result<_>>()?,
         );
     }
@@ -110,7 +125,7 @@ fn describe_node(file: &PsdFile, node: &LayerNode, size: [u32; 2]) -> format::Re
         .and_then(|d| d.blend_mode)
         .unwrap_or(rec.blend_mode);
     let masks = vector_masks(rec, size)?;
-    let styles = crate::styles::read(rec, file)?;
+    let styles = crate::styles::read(rec, file, patterns)?;
     let text = read_text(rec).filter(|_| masks.is_empty() && rec.layer_mask().is_none());
     let mut origin = [rec.rect.left, rec.rect.top];
     let mut extent = [w.max(1) as u32, h.max(1) as u32];

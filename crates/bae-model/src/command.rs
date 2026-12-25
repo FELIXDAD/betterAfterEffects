@@ -4,10 +4,11 @@
 //! inside a [`Transaction`] so it is one undo step. `bae-agent` exposes the registry
 //! as MCP tools; menus and shortcuts bind to command IDs.
 
-use std::sync::Arc;
+use std::borrow::Cow;
+use std::sync::{Arc, OnceLock};
 
 use indexmap::IndexMap;
-use schemars::JsonSchema;
+use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -61,10 +62,66 @@ pub struct CommandInfo {
     pub title: String,
     pub description: String,
     /// JSON Schema of the parameters object.
-    pub params_schema: serde_json::Value,
+    pub params_schema: ParamsSchema,
     /// Plugin ID for plugin commands; `None` for built-in and app-module commands.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
+}
+
+/// The JSON Schema of a command's parameters (reads as a [`serde_json::Value`]), made when
+/// somebody first asks: only agents and scripts do, and there are two hundred commands to
+/// register at every start.
+#[derive(Clone)]
+pub struct ParamsSchema {
+    value: OnceLock<serde_json::Value>,
+    of: Option<Maker>,
+}
+
+/// What makes the schema of a type: its name, and the schema itself.
+type Maker = (
+    fn() -> Cow<'static, str>,
+    fn(&mut SchemaGenerator) -> Schema,
+);
+
+impl ParamsSchema {
+    fn of<T: JsonSchema>() -> Self {
+        Self {
+            value: OnceLock::new(),
+            of: Some((T::schema_name, T::json_schema)),
+        }
+    }
+}
+
+impl From<serde_json::Value> for ParamsSchema {
+    fn from(value: serde_json::Value) -> Self {
+        Self {
+            value: OnceLock::from(value),
+            of: None,
+        }
+    }
+}
+
+impl std::ops::Deref for ParamsSchema {
+    type Target = serde_json::Value;
+
+    fn deref(&self) -> &serde_json::Value {
+        self.value.get_or_init(|| {
+            let (name, of) = self.of.expect("either the schema or what makes it");
+            serde_json::to_value(root_schema(name, of)).expect("schema serializes")
+        })
+    }
+}
+
+impl std::fmt::Debug for ParamsSchema {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        (**self).fmt(f)
+    }
+}
+
+impl Serialize for ParamsSchema {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        (**self).serialize(serializer)
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -117,6 +174,43 @@ impl<C: Command> DynCommand for Typed<C> {
     }
 }
 
+/// What [`CommandRegistry::register_owned`] does for every command alike, compiled once and
+/// not for each of them.
+#[inline(never)]
+fn command_info(
+    [id, title, description]: [&str; 3],
+    params_schema: ParamsSchema,
+    owner: Option<&str>,
+) -> CommandInfo {
+    CommandInfo {
+        id: id.to_owned(),
+        title: title.to_owned(),
+        description: description.to_owned(),
+        params_schema,
+        owner: owner.map(str::to_owned),
+    }
+}
+
+/// `schemars::schema_for!` a type that has these as its [`JsonSchema`].
+#[inline(never)]
+fn root_schema(name: fn() -> Cow<'static, str>, of: fn(&mut SchemaGenerator) -> Schema) -> Schema {
+    let mut generator = SchemaGenerator::default();
+    let mut schema = of(&mut generator);
+    let object = schema.ensure_object();
+    object.entry("title").or_insert_with(|| name().into());
+    if let Some(meta) = generator.settings().meta_schema.as_deref() {
+        object.insert("$schema".to_owned(), meta.into());
+    }
+    let definitions = generator.take_definitions(false);
+    if !definitions.is_empty() {
+        object.insert("$defs".to_owned(), definitions.into());
+    }
+    for transform in generator.transforms_mut() {
+        transform.transform(&mut schema);
+    }
+    schema
+}
+
 /// All registered commands, in registration order.
 #[derive(Default)]
 pub struct CommandRegistry {
@@ -151,14 +245,8 @@ impl CommandRegistry {
         cmd: C,
         owner: Option<&str>,
     ) -> Result<(), CommandError> {
-        let schema = schemars::schema_for!(C::Params);
-        let info = CommandInfo {
-            id: C::ID.to_owned(),
-            title: C::TITLE.to_owned(),
-            description: C::DESCRIPTION.to_owned(),
-            params_schema: serde_json::to_value(schema).expect("schema serializes"),
-            owner: owner.map(str::to_owned),
-        };
+        let text = [C::ID, C::TITLE, C::DESCRIPTION];
+        let info = command_info(text, ParamsSchema::of::<C::Params>(), owner);
         self.register_dyn(Arc::new(Typed { cmd, info }))
     }
 

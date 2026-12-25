@@ -421,7 +421,7 @@ mod tests {
     }
 
     fn schema(reg: &CommandRegistry, id: &str) -> Json {
-        reg.get(id).unwrap().info().params_schema.clone()
+        (*reg.get(id).unwrap().info().params_schema).clone()
     }
 
     #[test]

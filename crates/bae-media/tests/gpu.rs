@@ -156,7 +156,7 @@ fn frame_cache_serves_repeats() {
         let key = bae_media::FrameKey::new(id, &request);
         cache.get(&key).unwrap_or_else(|| {
             let frame = source.decode_gpu(&request, &media).unwrap();
-            cache.insert(key, frame.clone());
+            cache.insert(key, frame.clone(), false);
             frame
         })
     };

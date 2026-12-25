@@ -124,7 +124,7 @@ impl Fx {
 }
 
 #[test]
-fn collection_loops_read_each_snapshot_once_and_refresh_after_edits() {
+fn collection_loops_ask_the_host_a_few_times_and_refresh_after_edits() {
     let mut fx = Fx::new();
     fx.ok(r#"
         var f = app.project.items.addFolder("Examples");
@@ -154,7 +154,7 @@ fn collection_loops_read_each_snapshot_once_and_refresh_after_edits() {
         var p = layers[1].position, total = 0;
         for (var k = 1; k <= p.numKeys; k++) total += p.keyTime(k) + p.keyValue(k)[0];
         p.keyValue(1)[0] = 99;
-        var initial = [calls.items, calls.item, calls.layer || 0, calls.prop,
+        var initial = [calls.items, calls.layers, calls.item || 0, calls.layer || 0, calls.prop,
                        children.length, children[1].id === comp.id, indices, total, p.keyValue(1)[0]];
         var held = layers[1], added = layers.addText("New");
         var afterAdd = [layers.length, layers[1] instanceof TextLayer, held.index];
@@ -166,7 +166,7 @@ fn collection_loops_read_each_snapshot_once_and_refresh_after_edits() {
     assert_eq!(
         out,
         norm(json!([
-            [1, 1, 0, 1, 1, true, 36, 35, 0],
+            [2, 1, 0, 0, 1, 1, true, 36, 35, 0],
             [9, true, 2],
             8,
             1,
@@ -987,6 +987,55 @@ fn effect_loops_read_each_snapshot_once() {
     assert_eq!(out, norm(json!([true, 2, true])));
 }
 
+/// What a script reads of the layers it has once they moved or are gone, and
+/// what the lists answer to places and names that are not there.
+#[test]
+fn held_layers_and_missing_members_read_as_before() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var P = app.project, c = P.items.addComp("Film", 64, 64, 1, 4, 24), out = [];
+        for (var i = 5; i > 0; i--) c.layers.addNull().name = "n" + i;
+        c.layer(4).name = "n2";
+        function told(f) { try { var v = f(); return v === undefined ? "undefined" : v; } catch (e) { return e.message; } }
+        function all() { var names = []; for (var i = 1; i <= c.numLayers; i++) names.push(c.layer(i).name); return names.join(" "); }
+        function of(l) { return [told(function () { return l.name; }), told(function () { return l.index; }), told(function () { return l.containingComp.name; })]; }
+        var a = c.layer(1), b = c.layer("n2"), e = c.layer(5);
+        out.push(all(), b.index, c.layer("n4"));
+        out.push(told(function () { return c.layer(0); }), told(function () { return c.layer(6); }), told(function () { return c.layer(-1); }), told(function () { return c.layer(1.5); }), told(function () { return c.layer("1"); }), told(function () { return c.layer(); }), told(function () { return c.layers[6]; }), told(function () { return c.layers[0]; }));
+        a.moveToEnd(); out.push(all(), of(a), of(b), of(e));
+        e.moveBefore(b); out.push(all(), of(e), a.index);
+        b.name = "n3"; out.push(all(), c.layer("n3") === b, c.layer("n2").index, of(b));
+        a.remove(); out.push(all(), of(a), told(function () { a.moveToEnd(); }), told(function () { a.name = "x"; }), told(function () { a.duplicate(); }));
+        var d = b.duplicate(); out.push(all(), d.index, b.index, c.layer(1) === d);
+        var into = c.layers.precompose([b.index, e.index], "In", true); out.push(all(), of(b), of(e), into.numLayers, into.layer(1).name);
+        c.name = "Other"; out.push(c.name, P.item(1).name, P.numItems);
+        var f = P.items.addFolder("Folder"), g = P.items.addFolder("G"); c.parentFolder = f; f.parentFolder = g;
+        out.push(c.primPath, c.numLayers, c.layer(1).primPath, of(d), f.numItems, g.numItems, P.rootFolder.numItems, told(function () { return P.item(99); }), told(function () { return P.item(0); }));
+        f.remove(); out.push(of(d), told(function () { return c.numLayers; }), told(function () { return c.layer(1); }), told(function () { return c.layer("n1"); }), told(function () { return c.layers.length; }), told(function () { return c.name; }), told(function () { return f.numItems; }), told(function () { return f.name; }), g.numItems);
+        out
+    "#);
+    // (Written down from the code that made every list anew.)
+    let gone = "does not exist (it may have been deleted)";
+    let expected = r#"
+        "n1 n2 n3 n2 n5",2.0,null,null,null,null,null,null,null,"undefined","undefined",
+        "n2 n3 n2 n5 n1",["n1",5.0,"Film"],["n2",1.0,"Film"],["n5",4.0,"Film"],"n5 n2 n3 n2 n1",
+        ["n5",1.0,"Film"],5.0,"n5 n3 n3 n2 n1",true,4.0,["n3",2.0,"Film"],"n5 n3 n3 n2",
+        ["/comps/Film/layers/Null_1_5 GONE","/comps/Film/layers/Null_1_5 GONE","/comps/Film/layers/Null_1_5 GONE"],
+        "/comps/Film/layers/Null_1_5 GONE","/comps/Film/layers/Null_1_5 GONE",
+        "/comps/Film/layers/Null_1_5 is not a layer","n5 n3 2 n3 n3 n2",2.0,3.0,false,
+        "In n3 2 n3 n2",
+        ["/comps/Film/layers/Null_1_4 GONE","/comps/Film/layers/Null_1_4 GONE","/comps/Film/layers/Null_1_4 GONE"],
+        ["/comps/Film/layers/Null_1 GONE","/comps/Film/layers/Null_1 GONE","/comps/Film/layers/Null_1 GONE"],
+        2.0,"n5","Other","Other",8.0,"/G/Folder/Film",4.0,"/G/Folder/Film/layers/In",
+        ["n3 2",2.0,"Other"],1.0,1.0,3.0,"undefined","undefined",
+        ["/G/Folder/Film/layers/n3_2 GONE","/G/Folder/Film/layers/n3_2 GONE","/G/Folder/Film/layers/n3_2 GONE"],
+        "/G/Folder/Film GONE","/G/Folder/Film GONE","/G/Folder/Film GONE","/G/Folder/Film GONE",
+        "/G/Folder/Film GONE",0.0,"/G/Folder GONE",0.0
+    "#;
+    let expected = expected.replace("\n        ", "").replace("GONE", gone);
+    assert_eq!(out.to_string(), format!("[{}]", expected.trim()));
+}
+
 /// Generic attribute commands cannot write an Asset's file reference: a
 /// script could otherwise point footage at any file outside the folder the
 /// user granted it.
@@ -1365,7 +1414,7 @@ fn layer_styles_come_from_presets_and_switch_on_and_off() {
     assert_eq!(
         out,
         norm(json!([
-            [false, 10, "ADBE Blend Options Group", "Drop Shadow", false],
+            [false, 11, "ADBE Blend Options Group", "Drop Shadow", false],
             true,
             [true, true, 25, 0],
             [40, 1, false, 60],
@@ -1565,6 +1614,53 @@ fn selected_groups_are_selected_properties() {
         before.concat([c.selectedProperties.length, b.selected])
     "#);
     assert_eq!(out, norm(json!([1, "Group 2", 1, false, true, 0, false])));
+}
+
+/// AE 26.2.1: an effect, a mask, a property or a keyframe selected by a script selects its layer
+/// as well, and a value of an effect the effect; a layer that is deselected takes them along. (So
+/// `effect.selected = true` and then Copy copies the effect.)
+#[test]
+fn what_is_selected_in_a_layer_selects_the_layer() {
+    let out = Fx::new().ok(
+        r#"
+        var c = app.project.items.addComp("C", 200, 200, 1, 2, 25);
+        var l = c.layers.addSolid([1, 0, 0], "S", 50, 50, 1), other = c.layers.addSolid([1, 0, 0], "T", 50, 50, 1);
+        var fx = l.property("ADBE Effect Parade").addProperty("ADBE Gaussian Blur 2"), mask = l.property("ADBE Mask Parade").addProperty("ADBE Mask Atom");
+        var p = l.property("ADBE Transform Group").property("ADBE Position"); p.setValueAtTime(0, [1, 1]); p.setValueAtTime(1, [9, 9]);
+        function none() { for (var i = 1; i <= c.numLayers; i++) c.layer(i).selected = false; }
+        var r = [];
+        function look() {
+            var o = [], s = c.selectedLayers, i;
+            for (i = 0; i < s.length; i++) o.push(s[i].name);
+            s = c.selectedProperties;
+            for (i = 0; i < s.length; i++) o.push(s[i].matchName);
+            r.push(o.join(" "));
+        }
+        none(); fx.selected = true; look();
+        none(); look();
+        mask.selected = true; look();
+        none(); p.selected = true; look();
+        none(); fx.property(1).selected = true; look();
+        none(); other.selected = true; fx.selected = true; look();
+        l.selected = false; look();
+        none(); p.setSelectedAtKey(1, true); r.push(l.selected + " " + p.keySelected(1)); none(); r.push(l.selected + " " + p.keySelected(1));
+        r
+    "#,
+    );
+    assert_eq!(
+        out,
+        json!([
+            "S ADBE Gaussian Blur 2",
+            "",
+            "S ADBE Mask Atom",
+            "S ADBE Position",
+            "S ADBE Gaussian Blur 2 ADBE Gaussian Blur 2-0001",
+            "T S ADBE Gaussian Blur 2",
+            "T",
+            "true true",
+            "false false"
+        ])
+    );
 }
 
 /// Scripts select the layer they add, and only it (AE 26.2.1, each with A and
@@ -2378,19 +2474,21 @@ fn settings_take_effect_or_say_so() {
             write(c, "displayStartFrame", 48), c.displayStartTime === 2, write(c, "frameDuration", 0.1), c.frameRate === 10,
             write(p, "timeDisplayType", TimeDisplayType.FRAMES), write(p, "expressionEngine", "extendscript"),
             p.gpuAccelType === app.availableGPUAccelTypes[0], write(p, "gpuAccelType", GpuAccelType.SOFTWARE),
-            write(p, "gpuAccelType", app.availableGPUAccelTypes[0]), write(c, "selected", true), p.selection.length === 1 && p.selection[0] === c];
+            write(p, "gpuAccelType", app.availableGPUAccelTypes[0]), write(c, "selected", true), p.selection.length === 1 && p.selection[0] === c,
+            p.workingGamma === 2.4, write(p, "workingGamma", 2.2), write(p, "workingGamma", 2.4)];
         var no = [refused(c, "label", 17), refused(solid, "quality", 1), refused(solid, "timeRemapEnabled", true),
             refused(solid, "index", 2), refused(c, "id", 2), refused(solid.opacity, "value", 5), refused(solid.transform, "matchName", "x"),
             refused(solid.transform, "name", "x"), refused(solid.transform, "name", "Transform"), refused(solid.transform, "enabled", false),
             refused(solid.source, "duration", 7), refused(c, "duration", c.duration), refused(solid.source.mainSource, "loop", 2),
             refused(solid.source.mainSource, "removePulldown", 5), refused(c, "useProxy", true), refused(p, "displayStartFrame", 2),
-            refused(app, "version", "1"), refused(p, "workingGamma", 2.2)];
+            refused(app, "version", "1"), refused(p, "workingGamma", 2.3),
+            refused(p, "workingGamma", "a")];
         [worked, no]
     "#,
     );
     let yet = |m: &str| format!("Setting {m} is not supported by BAE scripting yet");
     let fixed = |m: &str| format!("Unable to set “{m}”. It is a readOnly attribute.");
-    assert_eq!(out[0], json!(vec![true; 27]));
+    assert_eq!(out[0], json!(vec![true; 30]));
     assert_eq!(
         out[1],
         json!([
@@ -2411,7 +2509,41 @@ fn settings_take_effect_or_say_so() {
             "Unable to set the item to use a proxy, because it has no proxy.",
             "Unable to set “displayStartFrame”. Value 2 out of range 0 to 1.",
             fixed("version"),
-            yet("Project.workingGamma"),
+            "Unable to set “workingGamma”. Value is 2.30. It can only be 2.2 or 2.4.",
+            "Unable to set “workingGamma”. a is not a number.",
+        ])
+    );
+}
+
+/// AE 26.2.1 (docs/reference/ae/interaction/layer-names-1224.md): a layer goes by its
+/// source's name until it is given one, be it that very name.
+#[test]
+fn a_layer_keeps_the_name_it_was_given() {
+    let mut fx = Fx::new();
+    let out = fx.ok(
+        r#"
+        var p = app.project, a = p.items.addComp("Alpha", 9, 9, 1, 1, 24), b = p.items.addComp("Beta", 9, 9, 1, 1, 24);
+        var c = p.items.addComp("C", 9, 9, 1, 1, 24), l = c.layers.add(a), said = [];
+        function say() { said.push(l.name + (l.isNameSet ? " set" : "") + (l.isNameFromSource ? " source's" : "")); }
+        say(); l.replaceSource(b, false); say();
+        l.replaceSource(a, false); l.name = "Alpha"; say(); l.replaceSource(b, false); say();
+        l.name = "Own"; l.replaceSource(a, false); say(); l.name = ""; say(); l.replaceSource(b, false); say();
+        l.name = "Alpha"; l.replaceSource(a, false); say(); l.replaceSource(b, false); say();
+        said
+    "#,
+    );
+    assert_eq!(
+        out,
+        json!([
+            "Alpha source's",
+            "Beta source's",
+            "Alpha set",
+            "Alpha set",
+            "Own set",
+            "Alpha source's",
+            "Beta source's",
+            "Alpha set",
+            "Alpha set"
         ])
     );
 }
@@ -2991,6 +3123,31 @@ fn layers_and_comps_know_what_is_active() {
     );
 }
 
+/// A layer on solo leaves out the others of its kind only, with several kinds on solo as well
+/// (AE 26.2.1): pictures, lights and cameras each count for themselves.
+#[test]
+fn a_solo_leaves_out_its_own_kind_only() {
+    let out = Fx::new().ok(
+        r#"
+        var c = app.project.items.addComp("C", 100, 80, 1, 4, 24);
+        var a = c.layers.addSolid([1, 0, 0], "A", 10, 10, 1), b = c.layers.addSolid([1, 0, 0], "B", 10, 10, 1);
+        var l = c.layers.addLight("L", [1, 1]), m = c.layers.addLight("M", [1, 1]), k = c.layers.addCamera("K", [1, 1]);
+        function on() { var all = [a, b, l, m, k], s = ""; for (var i = 0; i < 5; i++) s += all[i].active ? all[i].name : "-"; return s; }
+        var out = [on()];
+        a.solo = true; out.push(on());
+        l.solo = true; out.push(on());
+        k.solo = true; out.push(on());
+        a.solo = false; out.push(on());
+        l.solo = false; out.push(on());
+        out
+    "#,
+    );
+    assert_eq!(
+        out,
+        json!(["ABLMK", "A-LMK", "A-L-K", "A-L-K", "ABL-K", "ABLMK"])
+    );
+}
+
 /// A script edits a locked layer as in AE 26.2.1: its properties, effects,
 /// masks, text, shapes, markers and some switches; its name, time, parent,
 /// place and the others are refused. An assistant's script finds it locked.
@@ -3331,4 +3488,78 @@ fn a_transform_comes_from_three_points() {
     );
     assert_eq!(report.error, None);
     assert_eq!(report.result, json!(""));
+}
+
+/// A script that sets a keyframe on each of 400 frames, at once or one by one: the project has
+/// each about once, not all of them again for every one. And it is one step to undo.
+#[test]
+fn a_keyframe_on_every_frame_is_written_once() {
+    const START: &str = "var c = app.project.items.addComp('C', 1920, 1080, 1, 20, 30);
+        var l = c.layers.addShape();
+        var v = l.property('Contents').addProperty('ADBE Vector Group').property('Contents');
+        var s = v.addProperty('ADBE Vector Shape - Group');
+        c.layers.addText('0');";
+    const EACH: &str = "var c = app.project.item(1), l = c.layer(2), t = c.layer(1);
+        var P = l.property('Contents').property(1).property('Contents').property(1);
+        var T = l.property('Transform');
+        function shape(f) {
+          var V = [];
+          for (var k = 0; k < 60; k++) {
+            var a = k / 30 * Math.PI;
+            V.push([(200 + f) * Math.cos(a), 200 * Math.sin(a)]);
+          }
+          var s = new Shape();
+          s.vertices = V;
+          s.closed = true;
+          return s;
+        }
+        var of = {
+          path: [P.property('Path'), shape],
+          position: [T.property('Position'), function (f) { return [f * 3, 100 + f]; }],
+          opacity: [T.property('Opacity'), function (f) { return f % 100; }],
+          text: [t.property('Source Text'), function (f) { return new TextDocument('frame ' + f); }],
+        }[WHAT];
+        var times = [], values = [];
+        for (var f = 0; f < 400; f++) { times.push(f / 30); values.push(of[1](f)); }
+        if (ONCE) of[0].setValuesAtTimes(times, values);
+        else for (var f = 0; f < 400; f++) of[0].setValueAtTime(times[f], values[f]);
+        of[0].numKeys;";
+    let mut sizes = Vec::new();
+    for what in ["path", "position", "opacity", "text"] {
+        for once in [true, false] {
+            let mut fx = Fx::new();
+            fx.ok(START);
+            let trees = |fx: &Fx| {
+                let ids = fx.stage.layer_stack().to_vec();
+                let layers = ids.iter().filter_map(|id| fx.stage.sublayer(id));
+                layers.map(|l| l.to_trees()).collect::<Vec<_>>()
+            };
+            let size = |fx: &Fx| {
+                let ids = fx.stage.layer_stack().to_vec();
+                let layers = ids.iter().filter_map(|id| fx.stage.sublayer(id));
+                layers
+                    .map(|l| l.export_snapshot().unwrap().len())
+                    .sum::<usize>()
+            };
+            let (before, was) = (trees(&fx), size(&fx));
+            let start = std::time::Instant::now();
+            let source = EACH
+                .replace("WHAT", &format!("'{what}'"))
+                .replace("ONCE", if once { "true" } else { "false" });
+            assert_eq!(fx.ok(&source), json!(400.0), "{what}, {once}");
+            let took = start.elapsed();
+            let more = size(&fx) - was;
+            eprintln!("{what}, {once}: {more} bytes more, {took:.1?}");
+            sizes.push((what, once, more));
+            let after = trees(&fx);
+            fx.stage.undo(&fx.author).unwrap();
+            assert!(trees(&fx) == before, "{what}, {once}: undone");
+            fx.stage.redo(&fx.author).unwrap();
+            assert!(trees(&fx) == after, "{what}, {once}: done again");
+        }
+    }
+    assert!(
+        sizes.iter().all(|(.., more)| *more < 2_000_000),
+        "{sizes:?}"
+    );
 }

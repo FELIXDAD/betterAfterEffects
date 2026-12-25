@@ -32,7 +32,7 @@ const POINTS_AT: usize = 176;
 const WAVES_AT: usize = POINTS_AT + MAX_POINTS * 8;
 pub(super) const PASS: Pass = Pass {
     label: "bae.effects.radio-waves",
-    shader: bae_gpu::wgsl!("waves.wgsl"),
+    shader: crate::wgsl!("waves.wgsl"),
     bytes: (WAVES_AT + 48 * MAX_WAVES) as u32,
     filtered: false,
 };

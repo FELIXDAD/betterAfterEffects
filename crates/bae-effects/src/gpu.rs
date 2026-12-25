@@ -110,10 +110,12 @@ pub(crate) struct Runtime {
     pub queue: wgpu::Queue,
     pub particles: OnceLock<Result<crate::categories::simulation::Engine, String>>,
     pub mesh_upload: OnceLock<Mutex<wgpu::util::StagingBelt>>,
+    /// Of Smear and Reshape, by the format they draw into.
+    pub elastic: Mutex<Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>>,
     uniforms: Arc<bae_gpu::Uniforms>,
     later: Arc<bae_gpu::LaterWrites>,
     /// [`GpuContext::loads_edge_texels`].
-    load_edge_texels: bool,
+    pub load_edge_texels: bool,
     /// [`bae_gpu::GpuCapabilities::r16f_storage`].
     pub writes_r16f: bool,
     /// [`bae_gpu::draws::pays`].
@@ -180,6 +182,7 @@ impl Runtime {
             .create_view(&wgpu::TextureViewDescriptor::default());
         Self {
             mesh_upload: OnceLock::new(),
+            elastic: Mutex::default(),
             device,
             queue,
             particles: OnceLock::new(),
@@ -379,6 +382,15 @@ impl Runtime {
         (wgsl.contains("override LOAD_EDGE_TEXELS").then_some(edges))
             .into_iter()
             .collect()
+    }
+
+    /// Whether images of `format` can be read between their texels. (Every texture of
+    /// the app's can: it works in 32-bit floats only on devices that filter them.)
+    pub fn filterable(&self, format: wgpu::TextureFormat) -> bool {
+        matches!(
+            format.sample_type(None, Some(self.device.features())),
+            Some(wgpu::TextureSampleType::Float { filterable: true })
+        )
     }
 
     /// The layout of `bindings`.

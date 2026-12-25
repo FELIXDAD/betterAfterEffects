@@ -22,6 +22,7 @@
 //! parameter values and keyframes, layer parameters, expressions) and paint
 //! strokes. What is not read yet (gradient midpoints, other effects' custom data …) is listed in the report, never guessed.
 
+use bae_model::ColdSort as _;
 use std::collections::{HashMap, HashSet};
 
 use bae_model::gradient::{GradientColors, MIDPOINT_RANGE};
@@ -34,18 +35,27 @@ use crate::Error;
 use crate::format::{Generator, Interchange, ReportItem, Source};
 
 mod write;
+/// The number of the animation a layer of a 3D model plays (1 is the first),
+/// in the interchange.
+pub(crate) const MODEL_ANIMATION: &str = "ae:modelAnimation";
+
+pub(crate) use write::is_model;
 pub use write::{
     EffectDefs, NotWritable, Unwritable, encode, encode_edits, missing_ae_params, unwritable,
     with_ids, without_unwritable,
 };
+pub(crate) mod arbitrary_map;
 mod color;
 mod ffx;
 mod font_records;
 mod footage_colors;
 mod legacy;
+mod liquify;
+pub(crate) mod lumetri;
 mod paint;
 mod pard;
 mod path_names;
+pub(crate) mod profiles;
 mod puppet;
 mod settings;
 mod shown;
@@ -59,6 +69,7 @@ pub use ffx::{
     Ffx, FfxContent, FfxEffect, FfxProperty, FfxStyle, PER_CHAR_3D, PRESET_LAYER, is_ffx, read_ffx,
 };
 pub use font_records::{FontRecord, FontRecords, plainly_named_texts, with_font_records};
+pub use lumetri::place_luts;
 pub use pard::is_pseudo;
 pub use update::{mended, patch, save_aep};
 pub use verify::{Missing, ReadBack, missing};
@@ -334,7 +345,7 @@ fn unlinked(tdbs: &Chunk<'_>) -> bool {
 
 fn set(spec: &mut PrimSpec, attr: &str, value: Value) {
     spec.attrs
-        .insert(attr.to_owned(), AttrSpec::with_value(value));
+        .insert(attr.to_owned().into(), AttrSpec::with_value(value));
 }
 
 fn container(name: &str, children: Vec<PrimTree>) -> PrimTree {
@@ -468,7 +479,7 @@ fn beside_project(alias: &serde_json::Value, path: &str) -> Option<String> {
 fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
     let alias_index = pin.children.iter().position(|c| c.is_list(b"Als2"))?;
     let alias = pin.children[alias_index].child(b"alas")?;
-    let alias: serde_json::Value = serde_json::from_slice(alias.data).ok()?;
+    let alias: serde_json::Value = bae_model::read_json(alias.data).ok()?;
     let path = alias.get("fullpath")?.as_str()?;
     let relative = beside_project(&alias, path);
     if alias.get("target_is_folder").and_then(|v| v.as_bool()) != Some(true) {
@@ -822,8 +833,9 @@ fn project_settings(root: &[Chunk<'_>]) -> PrimSpec {
     spec
 }
 
-/// Reads an `.aep` file's bytes as an interchange document; `file_name`
-/// names the project (the folder it is imported into).
+/// The generator of a document read from an `.aep` here.
+pub(crate) const GENERATOR: &str = "bae-aep-reader";
+
 /// Whether `attr` of `/project` keeps something of AE's for its next `.aep`:
 /// an effect's definition, the working space's profile.
 pub(crate) fn is_kept(attr: &str) -> bool {
@@ -898,7 +910,7 @@ fn read_as_named(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
     reader.assign_paths();
 
     let mut doc = Interchange::new(Generator {
-        name: "bae-aep-reader".into(),
+        name: GENERATOR.into(),
         version: crate::format::FORMAT_VERSION.into(),
     });
     doc.source = Some(Source {
@@ -1428,8 +1440,12 @@ impl<'a> Reader<'a> {
             ("ae:effectsActive", info.flags.effects),
             ("ae:preserveTransparency", info.flags.preserve),
         ] {
-            // Cameras and lights have only the video, solo, shy and lock switches.
-            if av || matches!(attr, "enabled" | "solo" | "shy" | "locked") {
+            // Cameras and lights have only the video, solo, shy and lock switches,
+            // and a light may be one of the layers below it alone.
+            if av
+                || matches!(attr, "enabled" | "solo" | "shy" | "locked")
+                || (attr == "adjustment_layer" && on && info.kind == "light")
+            {
                 set(s, attr, Value::Bool(on));
             }
         }
@@ -1508,6 +1524,11 @@ impl<'a> Reader<'a> {
         if let Some(guides) = settings::guides(list, size) {
             set(s, "ae:guides", guides);
         }
+        // Which animation of its file a 3D model plays, by its number.
+        let animation = list.child(b"mdla").and_then(|c| c.data.first_chunk::<4>());
+        if let Some(number) = animation.map(|b| u32::from_le_bytes(*b)).filter(|n| *n > 0) {
+            set(s, "model:clip", Value::String(format!("#{number}")));
+        }
         let shape = (info.kind == "mesh").then(|| usize::from(info.light));
         if let Some(shape) = shape.and_then(|s| mesh::SHAPES.get(s)) {
             set(s, "mesh:shape", Value::Enum((*shape).into()));
@@ -1548,7 +1569,7 @@ impl<'a> Reader<'a> {
                 }
                 "ADBE Time Remapping" if c.is_list(b"tdbs") => {
                     if remap_on && let Some(a) = cx.plain(&mn, c, report) {
-                        s.attrs.insert(names::encode_names(&[&mn]), a);
+                        s.attrs.insert(names::encode_names(&[&mn]).into(), a);
                     }
                 }
                 LAYER_STYLES if c.is_list(b"tdgp") => cx.layer_styles(c, s, report),
@@ -1596,7 +1617,7 @@ impl<'a> Reader<'a> {
             stored.unwrap_or_else(|| {
                 let zoom = comp.default_zoom();
                 s.attrs
-                    .insert(key, AttrSpec::with_value(Value::Float(zoom)));
+                    .insert(key.into(), AttrSpec::with_value(Value::Float(zoom)));
                 zoom
             })
         });
@@ -1609,7 +1630,7 @@ impl<'a> Reader<'a> {
             ] {
                 let key = names::encode_names(&["ADBE Camera Options Group", mn]);
                 s.attrs
-                    .entry(key)
+                    .entry(key.into())
                     .or_insert_with(|| AttrSpec::with_value(Value::Float(v)));
             }
         }
@@ -1648,7 +1669,7 @@ impl<'a> Reader<'a> {
                 }
             };
             if let Some(a) = attr {
-                s.attrs.insert(key, a);
+                s.attrs.insert(key.into(), a);
             }
         }
         if separated {
@@ -1668,7 +1689,7 @@ impl<'a> Reader<'a> {
             };
             let combined = Value::Vec3([part(0), part(1), part(2)]);
             s.attrs.insert(
-                names::encode_names(&["ADBE Transform Group", "ADBE Position"]),
+                names::encode_names(&["ADBE Transform Group", "ADBE Position"]).into(),
                 AttrSpec::with_value(combined),
             );
         }
@@ -1943,10 +1964,20 @@ impl PropContext<'_> {
                 );
             }
             if let Some(a) = self.plain(mn, c, report) {
-                spec.attrs.insert(names::encode_names(&at), a);
+                spec.attrs.insert(names::encode_names(&at).into(), a);
             }
         } else if c.is_list(b"tdgp") {
             self.group(c, &at, spec, report);
+        } else if c.is_list(b"GCst") && prefix[0] == LAYER_STYLES {
+            // A style's gradient: as a shape's, in one list.
+            let list = |g: GradientColors| Value::FloatList(g.to_style());
+            let values: Vec<_> = gradients(c).into_iter().map(|g| g.map(list)).collect();
+            let attr = c.list_child(b"tdbs").and_then(|tdbs| {
+                split_property(tdbs, &values, self.clock, self.layer, self.path, mn, report)
+            });
+            if let Some(a) = attr {
+                spec.attrs.insert(names::encode_names(&at).into(), a);
+            }
         } else {
             unsupported(report, self.path, Some(mn), NOT_READ_YET);
         }
@@ -1971,7 +2002,7 @@ fn read_text(
             "ADBE Text Document" if c.is_list(b"btds") => {
                 if let Some(a) = source_text(c, clock, layer, path, report) {
                     let key = names::encode_names(&["ADBE Text Properties", &mn]);
-                    spec.attrs.insert(key, a);
+                    spec.attrs.insert(key.into(), a);
                 }
             }
             "ADBE Text Path Options" if c.is_list(b"tdgp") => {
@@ -1983,7 +2014,7 @@ fn read_text(
                             .then(|| cx.plain(&m, p, report))
                             .flatten()
                         {
-                            spec.attrs.insert(key, a);
+                            spec.attrs.insert(key.into(), a);
                         }
                         continue;
                     }
@@ -2001,7 +2032,7 @@ fn read_text(
                     match mask {
                         Some(m) => {
                             spec.attrs
-                                .insert(key, AttrSpec::with_value(Value::PrimRef(m)));
+                                .insert(key.into(), AttrSpec::with_value(Value::PrimRef(m)));
                         }
                         None => unsupported(report, path, Some(&m), NOT_READ_YET),
                     }
@@ -2246,7 +2277,7 @@ fn controllers(comp: &Chunk<'_>) -> Vec<Controller> {
                     .collect()
             })
             .unwrap_or_default();
-        steps.sort_by_key(|(k, _, _)| *k);
+        steps.cold_sort_by_key(|(k, _, _)| *k);
         out.push(Controller {
             uuid,
             name,
@@ -2612,7 +2643,7 @@ impl Reader<'_> {
             };
             match value {
                 Some(a) => {
-                    spec.attrs.insert(attr, a);
+                    spec.attrs.insert(attr.into(), a);
                 }
                 None => unsupported(report, cx.path, Some(&ctrl.name), NOT_READ_YET),
             }
@@ -2800,14 +2831,14 @@ fn shape_item(
                 }
                 let a = shape_property(p, (1.0, 1.0), cx.clock, cx.layer, &path, &m, report);
                 if let Some(a) = a {
-                    spec.attrs.insert(names::encode_names(&[&m]), a);
+                    spec.attrs.insert(names::encode_names(&[&m]).into(), a);
                 }
             }
             "ADBE Vector Grad Colors" if p.is_list(b"GCst") => {
                 if let Some((a, stops, opacity)) =
                     gradient_colors(p, cx.clock, cx.layer, &path, report)
                 {
-                    spec.attrs.insert(names::encode_names(&[&m]), a);
+                    spec.attrs.insert(names::encode_names(&[&m]).into(), a);
                     set(
                         &mut spec,
                         crate::export::GRAD_STOPS,
@@ -2831,7 +2862,7 @@ fn shape_item(
                     );
                 }
                 if let Some(a) = at.plain(&m, p, report) {
-                    spec.attrs.insert(names::encode_names(&[&m]), a);
+                    spec.attrs.insert(names::encode_names(&[&m]).into(), a);
                 }
             }
             // Dashes and gaps not added are hidden, whatever they hold.
@@ -3006,7 +3037,7 @@ fn mask_properties(
             }
         };
         if let Some(a) = attr {
-            spec.attrs.insert(key, a);
+            spec.attrs.insert(key.into(), a);
         }
     }
 }
@@ -3139,16 +3170,7 @@ fn gradient_colors(
     report: &mut Vec<ReportItem>,
 ) -> Option<(AttrSpec, usize, usize)> {
     const MN: &str = "ADBE Vector Grad Colors";
-    let parsed: Vec<Option<GradientColors>> = gcst
-        .list_child(b"GCky")
-        .map(|k| {
-            k.children
-                .iter()
-                .filter(|c| c.is(b"Utf8"))
-                .map(|c| gradient(&String::from_utf8_lossy(c.data)))
-                .collect()
-        })
-        .unwrap_or_default();
+    let parsed = gradients(gcst);
     let mut all = parsed.iter().flatten();
     let first = all.next();
     let stops = first.map_or(0, |g| g.colors.len());
@@ -3186,6 +3208,14 @@ fn gradient_colors(
     Some((attr, stops, opacity))
 }
 
+/// The gradients of a `GCst`: each key's, or the static one.
+fn gradients(gcst: &Chunk<'_>) -> Vec<Option<GradientColors>> {
+    let keys = gcst.list_child(b"GCky").map(|k| k.children.iter());
+    let keys = keys.into_iter().flatten().filter(|c| c.is(b"Utf8"));
+    keys.map(|c| gradient(&String::from_utf8_lossy(c.data)))
+        .collect()
+}
+
 /// One gradient's XML. A stop's midpoint is the one of the gap after it.
 fn gradient(xml: &str) -> Option<GradientColors> {
     // The float arrays after each `<key>name</key>`.
@@ -3217,8 +3247,8 @@ fn gradient(xml: &str) -> Option<GradientColors> {
         .into_iter()
         .filter(|a| a.len() >= 3)
         .collect();
-    colors.sort_by(|a, b| a[0].total_cmp(&b[0]));
-    alphas.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    colors.cold_sort_by(|a, b| a[0].total_cmp(&b[0]));
+    alphas.cold_sort_by(|a, b| a[0].total_cmp(&b[0]));
     let mid = |m: f64| m.clamp(MIDPOINT_RANGE.0, MIDPOINT_RANGE.1);
     let gaps = |n: usize| n.saturating_sub(1);
     Some(GradientColors {
@@ -3352,6 +3382,18 @@ struct Effects<'r> {
 
 /// An effect parameter's type (the SDK's `PF_ParamType`, from `pard`).
 const PARAM_LAYER: u8 = 0;
+/// How much of its layer a layer parameter reads: the entry of BAE's menu
+/// (Source, Masks, Effects & Masks) and what AE 26.2 keeps (`tdps`).
+const STAGES: [(i64, i32); 3] = [(1, 0), (2, -2), (3, -1)];
+
+/// The entry of that menu parameter `id` of effect `mn` starts at: Source, but
+/// for the Water Surface of Caustics.
+fn first_stage(mn: &str, id: u32) -> i64 {
+    match (mn, id) {
+        ("APC Caustics", 10) => 3,
+        _ => 1,
+    }
+}
 const PARAM_COLOR: u8 = 5;
 const PARAM_POINT: u8 = 6;
 const PARAM_POINT_3D: u8 = 18;
@@ -3460,6 +3502,12 @@ impl Effects<'_> {
         }
         self.fill_unset(match_name, &written, &mut spec);
         shown::show(match_name, &mut spec);
+        old_text::read(match_name, &mut spec);
+        if match_name == lumetri::EFFECT {
+            lumetri::read(&mut spec, &mut |param| {
+                unsupported(report, &path, Some(param), NOT_READ_YET);
+            });
+        }
         let mut children = Vec::new();
         let own = |effect: &str, mn: &str| {
             group
@@ -3517,7 +3565,7 @@ impl Effects<'_> {
                         .collect();
                     match self.keyed_custom(mn, tdbs, &blocks, path, report) {
                         Some((key, attr)) => {
-                            spec.attrs.insert(key, attr);
+                            spec.attrs.insert(key.into(), attr);
                         }
                         None => {
                             if let Some(data) = blocks.first() {
@@ -3573,6 +3621,7 @@ impl Effects<'_> {
                     levels(d).map(|b| Value::FloatList(b.into_iter().flatten().collect()))
                 }
                 "ADBE CurvesCustom-0001" => curve_points(d).map(Value::FloatList),
+                liquify::PARAM => liquify::grid(d, [self.size[0], self.size[1]]),
                 "ADBE HUE SATURATION-0003" => (d.len() >= 180).then(|| {
                     Value::FloatList(
                         d[..180]
@@ -3619,7 +3668,15 @@ impl Effects<'_> {
                 }
             }
             "ADBE MESH WARP-0004" => match mesh_warp::grid(data) {
-                Some(grid) => set(spec, "param:0004", Value::Bytes(grid)),
+                Some(grid) => {
+                    set(spec, "param:0004", Value::Bytes(grid));
+                    set(spec, mesh_warp::AS_READ, Value::Bytes(data.to_vec()));
+                }
+                None => unsupported(report, path, Some(mn), NOT_READ_YET),
+            },
+            liquify::PARAM => match liquify::grid(data, [self.size[0], self.size[1]]) {
+                Some(_) if liquify::is_still(data) => {}
+                Some(mesh) => set(spec, "param:0014", mesh),
                 None => unsupported(report, path, Some(mn), NOT_READ_YET),
             },
             "ADBE CurvesCustom-0001" => match curve_points(data) {
@@ -3685,6 +3742,17 @@ impl Effects<'_> {
         if id == 0 {
             return;
         }
+        if ty == Some(PARAM_LAYER)
+            && let Some(ae) = tdbs.child(b"tdps").and_then(|c| Fields(c.data).i32(0))
+            && let Some((menu, _)) = STAGES.iter().find(|(_, n)| *n == ae)
+            && let Some((effect, _)) = mn.rsplit_once('-')
+            && *menu != first_stage(effect, id as u32)
+        {
+            let stage = bae_model::effect::layer_stage_id(id as u32);
+            let attr = AttrSpec::with_value(Value::Int(*menu));
+            spec.attrs
+                .insert(bae_model::effect::param_attr(stage).into(), attr);
+        }
         let attr = match ty {
             // None is said where the parameter starts on the effect's own
             // layer: unset, it is that layer.
@@ -3741,7 +3809,7 @@ impl Effects<'_> {
             }
         };
         if let Some(a) = attr {
-            spec.attrs.insert(key, a);
+            spec.attrs.insert(key.into(), a);
         }
     }
 
@@ -3785,7 +3853,7 @@ impl Effects<'_> {
                     .and_then(|(_, m)| reference(format!("{}/masks/{m}", self.layer_path))),
             };
             if let Some(value) = value {
-                spec.attrs.insert(key, AttrSpec::with_value(value));
+                spec.attrs.insert(key.into(), AttrSpec::with_value(value));
             }
         }
     }
@@ -3832,7 +3900,7 @@ impl Effects<'_> {
             match mask {
                 Some(mask) if !spec.attrs.contains_key(bae_model::effect::MASK_ATTR) => {
                     spec.attrs.insert(
-                        bae_model::effect::MASK_ATTR.to_owned(),
+                        bae_model::effect::MASK_ATTR.to_owned().into(),
                         AttrSpec::with_value(Value::PrimRef(mask)),
                     );
                 }
@@ -3869,7 +3937,7 @@ impl Effects<'_> {
             {
                 let a = raw_prop(c).into_attr(&mn, [1.0; 3], self.clock, self.layer, report, path);
                 if let Some(a) = a {
-                    spec.attrs.insert(compositing_attr(&mn), a);
+                    spec.attrs.insert(compositing_attr(&mn).into(), a);
                 }
             } else if c.is_list(b"tdgp") && mn == "ADBE Effect Mask Parade" {
                 self.effect_masks(c, spec, path, report);
@@ -3883,6 +3951,7 @@ impl Effects<'_> {
 
 mod exr_effects;
 mod mesh_warp;
+mod old_text;
 
 /// Curves' data: a header, five 256-entry tables (AE's computed curve for
 /// RGB, red, green, blue, alpha), then per channel up to 16 points as u16

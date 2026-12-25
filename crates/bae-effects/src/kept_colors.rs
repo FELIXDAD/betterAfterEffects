@@ -12,7 +12,7 @@ use crate::effects::image_grid;
 use crate::gpu::{self, Binding, KernelKey, KernelSource, Resource, UniformWriter};
 use crate::target::{EffectTarget, in_texel_space, texel_aligned};
 
-const SOURCE: &str = bae_gpu::wgsl!("shaders/kept_colors.wgsl");
+const SOURCE: bae_gpu::Wgsl = crate::wgsl!("shaders/kept_colors.wgsl");
 
 /// The effect that does it; the colours are the image of the layer it names as
 /// its own path.
@@ -59,16 +59,17 @@ impl Effect for KeptColors {
                 image_grid::sample_grid(target, &colors, rect, grid)?
             };
             (colors.rect, colors.pixel_scale) = (rect, 1.0);
-            encode(target, input, &colors)
+            encode(target, input, &colors, params.effect.param(1).is_some())
         })
     }
 }
 
-/// Both in render pixels.
+/// Both in render pixels. `opaque`: all colours there are, and no alpha.
 fn encode(
     target: &mut dyn EffectTarget,
     input: &GpuImage,
     colors: &GpuImage,
+    opaque: bool,
 ) -> Result<GpuImage, RenderError> {
     let colors = premultiplied(target, colors)?;
     let input = premultiplied(target, input)?;
@@ -105,7 +106,8 @@ fn encode(
                 input.rect.y0 - colors.rect.y0,
             ],
         )
-        .i32s(16, &size(&colors));
+        .i32s(16, &size(&colors))
+        .i32s(24, &[i32::from(opaque)]);
     let offset = gpu::push_uniform(&rt, &w);
     let resources = [
         Resource::Uniform,

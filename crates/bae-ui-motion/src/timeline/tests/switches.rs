@@ -355,10 +355,12 @@ fn locked_switches_preserve_selection_and_video_solo_follows_the_eye() {
     check(&h, [false, true], true);
     click(&mut h, &mut tl, point(1, y1)); // mute its audio
     check(&h, [false, true], false);
-    click(&mut h, &mut tl, point(0, y1));
-    check(&h, [true, false], false);
-    click(&mut h, &mut tl, point(1, y1));
+    // With nothing of it on the solo went too (AE 26.2.1), and has no switch.
     click(&mut h, &mut tl, point(2, y1));
+    check(&h, [false, true], false);
+    click(&mut h, &mut tl, point(0, y1));
+    check(&h, [true, true], false);
+    click(&mut h, &mut tl, point(1, y1));
     click(&mut h, &mut tl, point(2, y2)); // now solo the unlocked layer
     check(&h, [false, true], true);
     for (col, attr) in [(0, "shy"), (5, "motion_blur")] {
@@ -482,8 +484,9 @@ fn footage_frame_mix_retains_the_layer_setting_when_the_comp_switch_is_off() {
     }
 }
 
-/// AE: a camera or light row has Video, Solo, Lock and Shy only, a fixed axis
-/// icon in the 3D column and no Mode or Track Matte; double-clicking it opens
+/// AE: a camera or light row has Video, Solo, Lock and Shy only (a light Adjustment
+/// Layer besides), a fixed axis icon in the 3D column and no Mode or Track Matte;
+/// double-clicking it opens
 /// Camera Settings or Light Settings instead of the Layer panel.
 #[test]
 fn camera_and_light_rows_show_only_their_switches_and_open_their_settings() {
@@ -524,6 +527,11 @@ fn camera_and_light_rows_show_only_their_switches_and_open_their_settings() {
     let r = h.click(&mut tl, at, Modifiers::NONE);
     h.apply(&r);
     assert!(attr(&h, "shy"));
+    let at = cell(6, y(&tl, &light));
+    let r = h.click(&mut tl, at, Modifiers::NONE);
+    h.apply(&r);
+    let on = query::static_value(&h.stage.prim(&light).unwrap(), "adjustment_layer");
+    assert_eq!(on, Some(Value::Bool(true)));
     // Modes: only the solid has Mode and Track Matte.
     show_modes(&mut h, &mut tl);
     let drawn: Vec<_> = tl.last_modes.iter().map(|(p, ..)| p.clone()).collect();
@@ -758,4 +766,241 @@ fn scale_chain_toggles_and_alt_click_matches_dimensions() {
     let r = h.click(&mut tl, at, Modifiers::ALT);
     h.apply(&r);
     assert_eq!(scale(&h), Some(Value::Vec3([50.0, 50.0, 50.0])));
+}
+
+/// The Motion Blur and Frame Blending buttons (and their entries in the panel's menu) set the comps
+/// in the comp as well, as AE does with the preference Switches Affect Nested Comps on; the frame
+/// is another at once, and one undo takes all of it back.
+#[test]
+fn the_comp_switches_reach_nested_comps() {
+    let mut h = H::new();
+    let prefs = std::sync::Arc::new(bae_prefs::PrefsStore::new(bae_prefs::Preferences::default()));
+    h.resources.insert(prefs.clone());
+    let comp = h.comp.clone();
+    let made = h.run(
+        "comp.create",
+        json!({"width": 64, "height": 64, "fps": 30, "name": "In"}),
+    );
+    let inner = path(&made["path"]);
+    h.run(
+        "layer.create",
+        json!({"comp": comp, "kind": "pre_comp", "source": inner}),
+    );
+    let on = |h: &H, attr: &str| {
+        [&comp, &inner].map(|c| {
+            let v = query::static_value(&h.stage.prim(c).unwrap(), attr);
+            v.and_then(|v| v.as_bool()).unwrap_or(false)
+        })
+    };
+    let mut tl = h.bars();
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    for (slot, attr, nests) in [
+        (1.0, "motion_blur", true),
+        (2.0, "frame_blending", true),
+        (3.0, "hide_shy_layers", false),
+    ] {
+        let button = pos2(tl.last_axis.unwrap().left - 23.5 - 24.0 * slot, 13.0);
+        for preference in [true, false] {
+            let mut p = (*prefs.current()).clone();
+            p.set("composition.switches_affect_nested_comps", preference);
+            prefs.set(p).unwrap();
+            assert_eq!(on(&h, attr), [false; 2], "{attr}");
+            let r = h.click(&mut tl, button, Modifiers::NONE);
+            h.apply(&r);
+            assert_eq!(
+                on(&h, attr),
+                [true, nests && preference],
+                "{attr}, {preference}"
+            );
+            h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+            let r = h.click(&mut tl, button, Modifiers::NONE);
+            h.apply(&r);
+            assert_eq!(on(&h, attr), [false; 2], "{attr}, {preference}");
+            h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+        }
+    }
+}
+
+/// AE 26.2.1, clicked in its Timeline: the quality switch goes from the line to the curve,
+/// the dots and back to the line; one of several selected layers takes the others along; a
+/// pre-comp layer's quality is that of every layer in it, too, with the preference on.
+#[test]
+fn the_quality_switch_goes_round_as_in_ae() {
+    let mut h = H::new();
+    let prefs = std::sync::Arc::new(bae_prefs::PrefsStore::new(bae_prefs::Preferences::default()));
+    h.resources.insert(prefs.clone());
+    let comp = h.comp.clone();
+    let made = h.run(
+        "comp.create",
+        json!({"width": 64, "height": 64, "fps": 30, "name": "In"}),
+    );
+    let inner = path(&made["path"]);
+    let deep = path(&h.run("layer.create", json!({"comp": inner, "kind": "solid"}))["path"]);
+    let mut add = |kind: &str, source: Option<&PrimPath>| {
+        let params = json!({"comp": comp, "kind": kind, "source": source});
+        path(&h.run("layer.create", params)["path"])
+    };
+    let (pre, other) = (add("pre_comp", Some(&inner)), add("solid", None));
+    let read = |h: &H, l: &PrimPath| {
+        let v = h.stage.prim(l).unwrap();
+        let of = |attr: &str| {
+            query::static_value(&v, attr)
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        format!("{} {}", of("quality"), of("sampling"))
+    };
+    let mut tl = h.bars();
+    let x = tl.last_axis.unwrap().left - 2.0 - 15.0 - 117.0 - 137.0 + 2.5 * 15.0;
+    let at = |tl: &TimelinePanel, l: &PrimPath| pos2(x, bar_rect(tl, l).center().y);
+    let mut click = |h: &mut H, l: &PrimPath| {
+        let place = at(&tl, l);
+        let r = h.click(&mut tl, place, Modifiers::NONE);
+        assert_eq!(r.invocations.len(), 1);
+        h.apply(&r);
+        h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    };
+    let bent = "best bicubic";
+    for (nested, inside) in [
+        (true, ["best bilinear", "draft bilinear", "best bilinear"]),
+        (false, ["best bilinear"; 3]),
+    ] {
+        let mut p = (*prefs.current()).clone();
+        p.set("composition.switches_affect_nested_comps", nested);
+        prefs.set(p).unwrap();
+        for (shown, inside) in [bent, "draft bicubic", "best bilinear"].iter().zip(inside) {
+            click(&mut h, &pre);
+            assert_eq!(
+                [read(&h, &pre), read(&h, &deep)],
+                [*shown, inside],
+                "{nested}"
+            );
+        }
+    }
+    let wireframe =
+        json!({"layers": [other], "attr": "quality", "value": Value::Enum("wireframe".into())});
+    h.run("layer.set_attr", wireframe);
+    h.session().lock().selected_layers = vec![other.clone(), pre.clone()];
+    click(&mut h, &other);
+    assert_eq!([read(&h, &other), read(&h, &pre)], ["best bilinear"; 2]);
+    click(&mut h, &other);
+    assert_eq!([read(&h, &other), read(&h, &pre)], [bent; 2]);
+    // The keys do the same as Layer ▸ Quality.
+    let draft = Invocation::with_params(crate::actions::ids::QUALITY, json!({"quality": "draft"}));
+    let mut p = (*prefs.current()).clone();
+    p.set("composition.switches_affect_nested_comps", true);
+    prefs.set(p).unwrap();
+    h.session().lock().selected_layers = vec![pre.clone()];
+    let mut tl = h.bars();
+    h.session().lock().selected_layers = vec![pre.clone()];
+    let r = h.action(&mut tl, draft);
+    h.apply(&r);
+    assert_eq!(read(&h, &deep), "draft bilinear");
+}
+
+/// Each kind of layer has the switches AE 26.2.1 shows in its row, and what is off cannot be
+/// soloed.
+#[test]
+fn a_row_has_the_switches_of_its_kind() {
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let mut item = |kind: &str, video: bool, audio: bool| {
+        let attrs = json!({
+            "kind": Value::Enum(kind.into()), "has_video": Value::Bool(video),
+            "has_audio": Value::Bool(audio), "duration": Value::Time(Time::from_seconds(1.0)),
+        });
+        let here = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+        let file = json!({"path": here, "attrs": attrs});
+        path(&h.run("item.import", json!({"files": [file]}))["items"][0])
+    };
+    let (tone, silent, drawing) = (
+        item("footage", false, true),
+        item("footage", true, false),
+        item("vector", true, false),
+    );
+    let made = h.run("comp.create", json!({"width": 64, "height": 64, "fps": 30}));
+    let loud = path(&made["path"]);
+    let made = h.run("comp.create", json!({"width": 64, "height": 64, "fps": 30}));
+    let quiet = path(&made["path"]);
+    let mut add = |comp: &PrimPath, kind: &str, source: Option<&PrimPath>| {
+        let params = json!({"comp": comp, "kind": kind, "source": source});
+        path(&h.run("layer.create", params)["path"])
+    };
+    let inside = add(&loud, "audio", Some(&tone));
+    let rows = [
+        (
+            add(&comp, "solid", None),
+            "enabled solo collapse_transformation motion_blur adjustment_layer three_d",
+        ),
+        (
+            add(&comp, "footage", Some(&silent)),
+            "enabled solo motion_blur adjustment_layer three_d",
+        ),
+        (
+            add(&comp, "footage", Some(&drawing)),
+            "enabled solo collapse_transformation motion_blur adjustment_layer three_d",
+        ),
+        (
+            add(&comp, "audio", Some(&tone)),
+            "audio_enabled solo adjustment_layer",
+        ),
+        (
+            add(&comp, "pre_comp", Some(&loud)),
+            "enabled audio_enabled solo collapse_transformation motion_blur adjustment_layer three_d",
+        ),
+        (
+            add(&comp, "pre_comp", Some(&quiet)),
+            "enabled solo collapse_transformation motion_blur adjustment_layer three_d",
+        ),
+        (add(&comp, "camera", None), "enabled solo"),
+        (add(&comp, "light", None), "enabled solo adjustment_layer"),
+    ];
+    let has = |h: &H, l: &PrimPath| {
+        let all = [
+            "enabled",
+            "audio_enabled",
+            "solo",
+            "collapse_transformation",
+            "motion_blur",
+            "adjustment_layer",
+            "three_d",
+        ];
+        let has = all
+            .into_iter()
+            .filter(|a| super::super::has_switch(&h.stage, l, a));
+        has.collect::<Vec<_>>().join(" ")
+    };
+    for (layer, switches) in &rows {
+        assert_eq!(has(&h, layer), *switches, "{layer}");
+    }
+    let off = |h: &mut H, l: &PrimPath, attr: &str| {
+        let off = json!({"layers": [l], "attr": attr, "value": Value::Bool(false)});
+        h.run("layer.set_attr", off);
+    };
+    let solo = |h: &H, i: usize| has(h, &rows[i].0).contains("solo");
+    off(&mut h, &rows[0].0, "enabled");
+    off(&mut h, &rows[4].0, "enabled");
+    assert!(!solo(&h, 0) && solo(&h, 4), "its sound is on");
+    // Nothing in it is heard any more.
+    off(&mut h, &inside, "audio_enabled");
+    assert!(!solo(&h, 4));
+    // The rows are drawn so: the eye of a layer a solo hides is dim, a camera's is not.
+    let mut around = super::super::switches::Around::default();
+    around.update(&h.stage, &comp);
+    assert!(rows.iter().all(|(l, _)| !around.hides(&h.stage, l)));
+    let on = json!({"layers": [rows[1].0], "attr": "solo", "value": Value::Bool(true)});
+    h.run("layer.set_attr", on);
+    around.update(&h.stage, &comp);
+    let hidden = rows.iter().map(|(l, _)| around.hides(&h.stage, l));
+    assert_eq!(
+        hidden.collect::<Vec<_>>(),
+        [true, false, true, false, true, true, false, false]
+    );
+    assert!(!around.has_switch(&h.stage, &rows[4].0, "audio_enabled"));
+    let on = json!({"layers": [inside], "attr": "audio_enabled", "value": Value::Bool(true)});
+    h.run("layer.set_attr", on);
+    around.update(&h.stage, &comp);
+    assert!(around.has_switch(&h.stage, &rows[4].0, "audio_enabled"));
 }

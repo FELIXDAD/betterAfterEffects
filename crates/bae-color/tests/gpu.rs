@@ -491,6 +491,16 @@ fn snippets_match_cpu_reference() {
         );
     }
 
+    // The system gamma of HLG, and back.
+    let hlg = bae_color::LuminanceGammaOp {
+        weights: [0.2627, 0.678, 0.0593],
+        gamma: 1.2,
+    };
+    for (name, op) in [("system gamma", hlg), ("system gamma inv", hlg.inverse())] {
+        let t = ColorTransform::from_ops([ColorOp::LuminanceGamma(op)]);
+        check(&ctx, name, &t, -0.2, 4.0, 2e-5);
+    }
+
     // 1D LUT long enough to wrap rows, with a non-unit domain.
     let mut l1 = Lut1d::identity(5000);
     for e in &mut l1.entries {

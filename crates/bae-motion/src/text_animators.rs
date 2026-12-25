@@ -3,6 +3,7 @@
 //! `text.remove_animators`. Each is one undo step; they build on bae-model's
 //! `text.create_animator` (#260).
 
+use bae_model::ColdSort as _;
 use bae_model::commands::{
     CreatePrim, CreatePrimParams, CreateTextAnimator, CreateTextAnimatorParams, PathOutput,
 };
@@ -206,7 +207,7 @@ impl Command for AnimateText {
                 })
                 .collect();
             tags.extend(p.axes.iter().cloned());
-            tags.sort();
+            tags.cold_sort();
             tags.dedup();
             if tags.len() > 8 {
                 return Err(fail(

@@ -17,8 +17,8 @@ use crate::{Builtin, EffectTarget, TargetEffect, catalog::DefBuilder, gpu, rust_
 static SHADER: Shader = Shader {
     label: "bae.effects.spill",
     source: &[
-        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("spill.wgsl"),
+        crate::wgsl!("../../effects/sampled.wgsl"),
+        crate::wgsl!("spill.wgsl"),
     ],
 };
 

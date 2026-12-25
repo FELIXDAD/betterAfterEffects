@@ -1,16 +1,15 @@
 use super::{Tool, View};
 use crate::session::SharedSession;
 use bae_anim::EvaluatedComp;
+use bae_anim::camera_points::Marks;
 use bae_anim::glam::{DQuat, DVec2, DVec3};
-use bae_model::effect::camera_tracks::{
-    self, BAR, DISPLAY_POINTS, EDGE, EDGE_OPACITY, EDGE_SHADE, TrackPoint,
-};
+use bae_model::effect::camera_tracks::{self, BAR, DISPLAY_POINTS, EDGE, EDGE_OPACITY, EDGE_SHADE};
 use bae_model::{PrimPath, Time, Value};
 use bae_motion::camera_track::{MATCH_NAME, attach::Plane};
 use bae_motion::query;
 use bae_ui::{PanelContext, tr};
 use egui::{Color32, Mesh, Painter, Pos2, Rect, Response, Shape, Stroke, Ui, vec2};
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, time::Duration};
 
 #[derive(Default)]
 pub(super) struct Selection {
@@ -237,19 +236,25 @@ impl Selection {
                 ..Default::default()
             };
         }
-        let Some(Value::Bytes(rows)) = effect.param(DISPLAY_POINTS) else {
+        let found = bae_anim::camera_points::marks(effect.param(DISPLAY_POINTS), false);
+        let Ok(found) = found else {
+            // Being read on a thread of its own.
+            ui.ctx().request_repaint_after(Duration::from_millis(30));
+            return false;
+        };
+        let Some(Marks { shot, points }) = found else {
             return false;
         };
         let value = |id, default| effect.param(id).and_then(Value::as_f64).unwrap_or(default);
         let source = value(405, 2.) == 1.;
         let scale = (value(407, 100.) as f32 / 100.).max(0.);
         let half = DVec2::new(f64::from(comp.width), f64::from(comp.height)) * 0.5;
-        let (shot, points) = TrackPoint::read(rows);
         let in_comp = |[x, y]: [f32; 2]| {
             let p = DVec3::new(f64::from(x), f64::from(y), 0.);
             layer.world_matrix.transform_point3(p).truncate()
         };
         let marks: Vec<_> = points
+            .into_iter()
             .filter_map(|point| {
                 let pos = view.to_screen(in_comp(point.position(source)?));
                 let [r, g, b] = camera_tracks::color(point.id);

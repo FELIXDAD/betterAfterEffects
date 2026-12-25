@@ -20,7 +20,7 @@
 </p>
 
 <!-- Point "See how it works" at the film once it is out. -->
-<h3 align="center"><a href="https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.3"><ins>Download BAE</ins></a> &nbsp;·&nbsp; <a href="#what-it-does"><ins>See how it works →</ins></a></h3>
+<h3 align="center"><a href="https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.4"><ins>Download BAE</ins></a> &nbsp;·&nbsp; <a href="#what-it-does"><ins>See how it works →</ins></a></h3>
 
 <p align="center">
   <img src="docs/images/bae-hero.jpg" alt="BAE with the blue motion project: composition, timeline and Properties panel; bottom right, the real record of Claude's MCP calls that built this project" width="960">
@@ -46,7 +46,7 @@ The same project on the same Mac mini M6, from starting the program to the last 
 
 <img src="docs/images/export-en.webp" alt="Screen recordings of both programs exporting the same project, 60 times as fast: BAE 0.2.4 takes 1:13, After Effects 26.2.1 takes 20:30" width="960">
 
-Adobe's multi-frame rendering benchmark project, enlarged to 4K at 60 fps, 1,033 frames, exported from both programs' own windows. BAE is version 0.2.4, which comes out soon. [How it was recorded](docs/performance.md#导出-adobe-的基准工程) (in Chinese)
+Adobe's multi-frame rendering benchmark project, enlarged to 4K at 60 fps, 1,033 frames, exported from both programs' own windows. BAE is version 0.2.4. [How it was recorded](docs/performance.md#导出-adobe-的基准工程) (in Chinese)
 
 Preview playback, the numbers on Windows, what became slower since the last version and what was not compared: [performance](docs/performance.md) (in Chinese). The script and the scenes are public: [measure it yourself](tools/ae-compare/README.md).
 
@@ -100,7 +100,7 @@ Drag a keyframe's Bezier handle and the curve and the picture follow live.
 
 ### 3D models
 
-Use glTF, GLB and OBJ files as layers. They share one composition with text and lights, in front of or behind each other.
+Use glTF, GLB, OBJ and FBX files as layers. They share one composition with text and lights, in front of or behind each other.
 
 [Docs →](docs/releases/0.2.0.md#3d跟踪与视觉工具)
 
@@ -200,7 +200,7 @@ Besides the AE look there are BAE, VS Code, Codex, Claude Code, Dracula and Nord
 - Video　`.mov` `.mp4` `.m4v` (ProRes, H.264, HEVC, QuickTime Animation); with the optional decoder component also AV1, VP9, CineForm, DNxHD, MXF, WMV and GIF
 - Images　`.png` `.jpg` `.tif` `.exr` `.dpx` `.psd` `.psb` `.webp`
 - Vector　`.ai` `.pdf`
-- 3D models　`.gltf` `.glb` `.obj`
+- 3D models　`.gltf` `.glb` `.obj` `.fbx`
 - Audio　`.wav` `.aif` `.mp3` `.m4a` `.aac` `.flac`
 - Data　`.json` `.csv`
 
@@ -208,7 +208,7 @@ Export: MP4 and MOV (H.264, HEVC, plus ProRes on the Mac), PNG / JPEG / TIFF / E
 
 ## Install
 
-Download the file for your system from the [0.2.3 release page](https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.3).
+Download the file for your system from the [0.2.4 release page](https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.4).
 
 - **Mac**: `aarch64-macos.dmg`, Apple silicon, macOS 12 or later. Drag BAE into Applications.
 - **Windows**: `x86_64-windows.zip`, Windows 10 / 11, 64-bit. Unzip everything and run `bae.exe`.
@@ -228,7 +228,7 @@ On Windows, if you see "Windows protected your PC", click More info, then Run an
 
 ## Not there yet
 
-- Saving `.aep` has only been checked with AE 2026: 159 real projects written again by BAE all open in it. Mesh warp data, imported 3D models, gradients in layer styles and a few more cannot be written yet, and BAE lists them before it saves.
+- Saving `.aep` has only been checked with AE 2026: 159 real projects written again by BAE all open in it. Only a few things cannot be written yet: the effects Numbers, Apply Color LUT and Object Matte when they were added in BAE, OCIO colour spaces, film and log colour profiles, and `.spi1d` and `.spi3d` LUTs. BAE lists them before it saves.
 - Cineware and mocha shape are not supported; other third-party plug-ins are being checked one by one.
 - Some CC effects match AE only when AE is installed, because BAE then renders them with AE's own plug-ins. Without AE, BAE's own versions look noticeably different.
 - `wiggle()` and `random()` move by the same amount and at the same pace as in AE, but the exact value on a given frame differs.

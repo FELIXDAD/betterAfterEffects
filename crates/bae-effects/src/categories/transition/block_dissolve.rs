@@ -318,7 +318,7 @@ fn kernel(
     rt.kernel(&key, || {
         Ok(KernelSource {
             label: LABEL,
-            wgsl: [STORED, bae_gpu::wgsl!("block_dissolve.wgsl")]
+            wgsl: [STORED, crate::wgsl!("block_dissolve.wgsl")]
                 .concat()
                 .replace("WORKING_FORMAT", blur::format_name(format)?),
             entry,

@@ -235,21 +235,34 @@ fn draw(
     glyphs: &[PositionedGlyph],
     paint: Paint<'_>,
 ) {
-    // Strokes wider than a contour of their glyph are filled as outlines.
-    if let Paint::Stroke(style, brush) = &paint
-        && glyphs
-            .iter()
-            .any(|g| wider_than_a_contour(run, g.id, style.width))
-    {
+    // Strokes wider than a contour of their glyph are filled as outlines. The
+    // characters' own scale (horizontal, vertical, small capitals) does not
+    // widen a stroke, so it is drawn round the scaled outline (AE 26.2).
+    if let Paint::Stroke(style, brush) = &paint {
+        let scaled = {
+            let [a, b, c, d, ..] = run.basis.as_coeffs();
+            (a.hypot(b) - 1.0).abs() > 1e-6 || (c.hypot(d) - 1.0).abs() > 1e-6
+        };
+        let wide = |g: &PositionedGlyph| wider_than_a_contour(run, g.id, style.width);
+        if !scaled && !glyphs.iter().any(wide) {
+            draw_run(scene, run, transform, glyphs, &paint);
+            return;
+        }
         let scale = transform.as_coeffs()[..4]
             .iter()
             .fold(0.0, |m: f64, c| m.max(c.abs()));
         for g in glyphs {
             let path = glyph_outlines(&run_of(run, *g)).pop().flatten();
-            let outline = path.and_then(|path| merged(&path, style, TOLERANCE / scale.max(1e-3)));
-            match outline {
-                Some(o) => scene.fill(peniko::Fill::NonZero, transform, *brush, None, &o),
-                None => draw_run(scene, run, transform, std::slice::from_ref(g), &paint),
+            let tolerance = TOLERANCE / scale.max(1e-3);
+            let outline = path
+                .as_ref()
+                .and_then(|path| merged(path, style, tolerance));
+            match (outline, &path) {
+                (Some(o), _) => scene.fill(peniko::Fill::NonZero, transform, *brush, None, &o),
+                (None, Some(path)) if scaled => {
+                    scene.stroke(&style.to_kurbo(), transform, *brush, None, path);
+                }
+                _ => draw_run(scene, run, transform, std::slice::from_ref(g), &paint),
             }
         }
         return;
@@ -1079,7 +1092,10 @@ impl TextProvider {
             return Ok(hit);
         }
         let source = Arc::new(TextSource::new(self.layout_of(content)?));
-        self.cache.lock().insert(content.hash, source.clone());
+        let bytes = source.layout.bytes();
+        self.cache
+            .lock()
+            .insert(content.hash, source.clone(), bytes);
         Ok(source)
     }
 }

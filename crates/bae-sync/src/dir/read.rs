@@ -422,7 +422,7 @@ impl Reader {
         let mut pass = Pass::default();
         // In path order: the same from one read to the next (and in tests).
         let mut logs = walk(&self.root.join(UPDATES), LOG_EXT);
-        logs.sort_by(|a, b| a.2.cmp(&b.2));
+        logs.cold_sort_by(|a, b| a.2.cmp(&b.2));
         for (dir_rel, owner, path) in logs {
             if self.except.as_ref() == Some(&owner) {
                 continue;

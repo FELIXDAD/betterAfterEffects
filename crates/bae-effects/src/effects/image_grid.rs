@@ -8,7 +8,7 @@ use bae_render::{EffectParams, GpuImage, IRect, ImageAlpha, RenderError};
 use crate::drawn;
 use crate::gpu::{self, Binding, Kernel, KernelKey, KernelSource, Runtime, UniformWriter};
 
-pub(crate) const CHANNEL_MATH: &str = bae_gpu::wgsl!("../shaders/channel_math.wgsl");
+pub(crate) const CHANNEL_MATH: bae_gpu::Wgsl = crate::wgsl!("../shaders/channel_math.wgsl");
 
 pub(crate) fn rect4(r: IRect) -> [i32; 4] {
     [r.x0, r.y0, r.x1, r.y1]
@@ -60,7 +60,7 @@ pub(crate) fn kernel(
     rt: &Runtime,
     format: wgpu::TextureFormat,
     label: &'static str,
-    source: &str,
+    source: bae_gpu::Wgsl,
     uniform_size: u32,
 ) -> Result<Arc<Kernel>, RenderError> {
     kernel_with_inputs(rt, format, label, source, uniform_size, 2)
@@ -70,7 +70,7 @@ pub(crate) fn kernel_with_inputs(
     rt: &Runtime,
     format: wgpu::TextureFormat,
     label: &'static str,
-    source: &str,
+    source: bae_gpu::Wgsl,
     uniform_size: u32,
     input_count: u32,
 ) -> Result<Arc<Kernel>, RenderError> {
@@ -92,7 +92,7 @@ pub(crate) fn kernel_at(
     rt: &Runtime,
     format: wgpu::TextureFormat,
     label: &'static str,
-    source: &[&str],
+    source: &[bae_gpu::Wgsl],
     entry: &'static str,
     uniform_size: u32,
     input_count: u32,
@@ -116,7 +116,7 @@ pub(crate) fn kernel_of(
     rt: &Runtime,
     format: wgpu::TextureFormat,
     label: &'static str,
-    source: &[&str],
+    source: &[bae_gpu::Wgsl],
     entry: &'static str,
     uniform_size: u32,
     input_count: u32,
@@ -134,11 +134,11 @@ pub(crate) fn kernel_of(
             wgsl: [
                 CHANNEL_MATH,
                 crate::common::STORED,
-                bae_gpu::wgsl!("../shaders/image_grid.wgsl"),
+                crate::wgsl!("../shaders/image_grid.wgsl"),
             ]
             .iter()
             .chain(source)
-            .copied()
+            .map(|part| part.text())
             .collect::<String>()
             .replace("WORKING_FORMAT", format_name),
             entry,
@@ -180,10 +180,10 @@ pub(crate) fn kernel_filtered(
     rt: &Runtime,
     format: wgpu::TextureFormat,
     label: &'static str,
-    source: &str,
+    source: bae_gpu::Wgsl,
     uniform_size: u32,
 ) -> Result<(Arc<Kernel>, bool), RenderError> {
-    let filtered = crate::effects::spatial::filterable(rt, format);
+    let filtered = rt.filterable(format);
     let key = KernelKey {
         owner: Arc::from(label),
         entry: Arc::from(if filtered { "main filtered" } else { "main" }),
@@ -205,8 +205,8 @@ pub(crate) fn kernel_filtered(
             wgsl: [
                 CHANNEL_MATH,
                 crate::common::STORED,
-                bae_gpu::wgsl!("../shaders/image_grid.wgsl"),
-                if filtered { FILTERED } else { UNFILTERED },
+                crate::wgsl!("../shaders/image_grid.wgsl"),
+                bae_gpu::Wgsl::plain(if filtered { FILTERED } else { UNFILTERED }),
                 source,
             ]
             .concat()
@@ -232,7 +232,7 @@ pub(crate) fn sample_grid(
         &rt,
         target.format(),
         "bae.effects.sample_grid",
-        bae_gpu::wgsl!("../shaders/sample_grid.wgsl"),
+        crate::wgsl!("../shaders/sample_grid.wgsl"),
         48,
         1,
     )?;

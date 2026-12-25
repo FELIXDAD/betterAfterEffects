@@ -13,17 +13,24 @@ use crate::session::SharedSession;
 use crate::{CompositionViewer, ProjectPanel, TimelinePanel};
 
 mod artwork;
+mod artwork_ahead;
 mod effects_in_use;
+mod followed_frames;
 mod footage_loops;
 mod frame_rates;
 mod layer_cache;
 mod layer_panel;
+mod model_layers;
+mod model_placement;
 mod playback_4k;
 mod playback_expressions;
+mod playback_movies;
 mod playback_sequence;
 mod playback_survey;
 mod playback_worker;
+mod says_why;
 mod track_survey;
+mod viewer_frames;
 
 /// When a test gives up waiting for a picture: it only ends a hang. On a
 /// software GPU the tests' work is done in turn, and what one test tracks
@@ -1546,8 +1553,12 @@ fn key(k: egui::Key) -> Event {
 fn renamed_to(r: &PanelRequests) -> Option<String> {
     r.invocations
         .iter()
-        .find(|i| i.id == "attr.set" && i.params["attr"] == "name")
-        .and_then(|i| i.params["value"]["value"].as_str().map(str::to_owned))
+        .find_map(|i| match i.id.as_str() {
+            "layer.set_name" => i.params["name"].as_str(),
+            "attr.set" if i.params["attr"] == "name" => i.params["value"]["value"].as_str(),
+            _ => None,
+        })
+        .map(str::to_owned)
 }
 
 /// AE: Enter commits a rename, clicking elsewhere commits, Esc cancels.
@@ -6828,8 +6839,9 @@ fn cameras_and_lights_from_a_gltf_model() {
         .and_then(|v| v.value("source").and_then(|v| v.as_prim_ref()).cloned())
         .unwrap();
     let path = crate::import::footage_file(&h.stage, &source).unwrap();
+    let path = bae_render::model::ModelFile::of(&h.stage.prim(&source).unwrap(), path);
     assert!(matches!(
-        bae_render::model::get(&path, true),
+        bae_render::model::get_file(&path, true),
         bae_render::model::State::Ready(_)
     ));
     for id in [ids::MODEL_CAMERAS, ids::MODEL_LIGHTS] {
@@ -8443,4 +8455,35 @@ fn a_render_with_failed_footage_is_done_with_warnings() {
         "{texts:?}"
     );
     assert!(texts.contains(&warning), "{texts:?}");
+}
+
+/// An error that comes while a dialog is open is shown once that is closed, each once.
+#[test]
+fn alerts_wait_for_the_open_dialog() {
+    use crate::dialogs::Dialog;
+    let h = Harness::new();
+    let alert = |message: &str| {
+        let (id, mut requests) = (PanelId::new("dialog"), PanelRequests::default());
+        let cx = PanelContext::new(&id, "", &h.stage, &h.author, &h.resources, &mut requests);
+        crate::dialogs::alert(&cx, "Reload Footage", message.to_owned());
+    };
+    let shown = || {
+        h.dialog_frame(Vec::new());
+        match &h.dialogs().lock().open {
+            Some(Dialog::Alert { message, .. }) => message.clone(),
+            Some(_) => "a dialog".to_owned(),
+            None => "nothing".to_owned(),
+        }
+    };
+    h.dialogs().lock().open = Some(Dialog::BackgroundColor([0; 3]));
+    for message in ["first", "second", "first"] {
+        alert(message);
+    }
+    assert_eq!(shown(), "a dialog");
+    for next in ["first", "second", "nothing"] {
+        h.dialog_frame(vec![key(egui::Key::Escape)]);
+        // (Shut or not, a dialog has a frame to come up in.)
+        assert_eq!(shown(), next);
+        assert_eq!(h.dialogs().is_open(), next != "nothing");
+    }
 }

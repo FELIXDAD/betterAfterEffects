@@ -765,7 +765,7 @@ fn geometry_support(m: &RenderMask, unit: f64) -> Option<Rect> {
 }
 
 /// Bounds of a path's vertices and control points (contains the curve).
-fn path_bounds(path: &BezierPath) -> Option<Rect> {
+pub(crate) fn path_bounds(path: &BezierPath) -> Option<Rect> {
     let mut r = Rect::new(
         f64::INFINITY,
         f64::INFINITY,
@@ -791,7 +791,7 @@ fn path_bounds(path: &BezierPath) -> Option<Rect> {
     (r.x0 <= r.x1 && r.y0 <= r.y1).then_some(r)
 }
 
-fn union(a: &Rect, b: &Rect) -> Rect {
+pub(crate) fn union(a: &Rect, b: &Rect) -> Rect {
     if a.is_empty() {
         return *b;
     }
@@ -839,7 +839,7 @@ pub fn flatten(
 /// pixel of its raster: a curve is halved until its control points lie within
 /// 0.07 pixels of the thirds of its chord (measured; the longer way plus half
 /// the shorter). Closed, no point twice.
-fn polygons(path: &BezPath, unit: f64) -> Vec<Vec<Point>> {
+pub fn polygons(path: &BezPath, unit: f64) -> Vec<Vec<Point>> {
     /// Curves so long are out of all bounds ([`bae_model::drawable`]).
     const HALVINGS: u32 = 12;
     let flat = 0.07 * unit;

@@ -51,7 +51,7 @@ Illustrator 的文件和剪贴板内容能变成 BAE 里可编辑的矢量，也
 
 分支 `interop/ai-bridge`，在装了 Illustrator 30.4.0 的本机上做；`crates/bae-interop-ai` 的其余部分归 16 的主分支。0.0.1 范围已完成（2026-11-20）。
 
-- [x] `tools/ai/aictl`：无人值守驱动 Illustrator（macOS）。脚本走隐藏的 CEP 扩展，不用 AppleEvent（那要人点自动化授权）；能识别并恢复脚本弹出的对话框、卡死、文件授权阻塞和崩溃；不是脚本弹出的框原样留给人处理，不点、不关、不重启。用法和踩过的坑见 `tools/ai/README.md`。
+- [x] `tools/ai/aictl`：无人值守驱动 Illustrator（macOS）。脚本走隐藏的 CEP 扩展，不用 AppleEvent（那要人点自动化授权）；能识别脚本弹出的对话框、卡死、文件授权阻塞和崩溃，默认只报告，带 `--kill` 才结束 Illustrator；不是脚本弹出的框原样留给人处理，不点、不关、不重启。用法和踩过的坑见 `tools/ai/README.md`。
 - [x] 导出脚本 `bridges/ai/bae-ai-export.jsx` 和桥接格式 `bae-ai-bridge` 0.1（`bridges/ai/FORMAT.md`）：画板名、图层树（子图层、编组、剪切组、符号）、锁定 / 隐藏 / 模板图层、路径与复合路径、填充描边、渐变（含中点和高光）、文字（含样式段和可选的轮廓）。Rust 读取在 `src/bridge.rs`（`read_bridge`；`read_bytes` 识别出桥接 JSON 时调用）。
 - [x] 真机测试数据：`bridges/ai/tests/make-fixtures.jsx` 在 Illustrator 里造 5 个文档，`regen.sh` 存成 .ai（PDF 兼容）并导出 JSON，放在 `crates/bae-interop-ai/tests/data/illustrator/`。#69 的 PDF 读取器也用这些 .ai。
 - [x] 测试：固定数据（`tests/illustrator.rs`，CI 两个平台都跑）、模拟 DOM（`tests/export_script.rs`，需要 node 或 jsc，没有就跳过）、真机（`BAE_TEST_ILLUSTRATOR=1`，2026-11-20 在 Illustrator 30.4.0 上通过：重新生成的 5 个文档全部通过检查，导出的 JSON 与仓库里的一致）。

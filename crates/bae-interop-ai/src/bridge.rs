@@ -18,6 +18,7 @@
 //!   at the frame's corner, or outlines with [`BridgeOptions::text_outlines`].
 
 use bae_model::BezierPath;
+use bae_model::ColdSort as _;
 use bae_vector::{
     BlendMode, Brush, Composite, FillRule, Gradient, GradientKind, GradientStop, LineCap, LineJoin,
     Paint, PaintKind, StrokeStyle, paint::paint_color,
@@ -730,7 +731,7 @@ impl<'o> Reader<'o> {
     /// linearly, so the midpoint colour is pinned where Illustrator puts it).
     fn stops(&mut self, stops: &[StopDto]) -> Vec<GradientStop> {
         let mut sorted: Vec<&StopDto> = stops.iter().collect();
-        sorted.sort_by(|a, b| a.offset.total_cmp(&b.offset));
+        sorted.cold_sort_by(|a, b| a.offset.total_cmp(&b.offset));
         let mut out = Vec::with_capacity(sorted.len());
         for (i, s) in sorted.iter().enumerate() {
             out.push(GradientStop {

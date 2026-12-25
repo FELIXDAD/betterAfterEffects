@@ -17,6 +17,7 @@
 mod shortcuts;
 mod workspaces;
 
+use bae_model::ColdSort as _;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -311,7 +312,7 @@ impl Workbench {
             .enumerate()
             .map(|(i, e)| (i, e.item().clone()))
             .collect();
-        v.sort_by_key(|(i, h)| (h.workspace() != Some(self.active.as_str()), *i));
+        v.cold_sort_by_key(|(i, h)| (h.workspace() != Some(self.active.as_str()), *i));
         v.into_iter().map(|(_, h)| h).collect()
     }
 
@@ -682,7 +683,9 @@ impl Workbench {
             .filter(|(_, e)| e.item().keymap == id)
             .map(|(i, e)| (i, e.id().to_string(), e.item().clone()))
             .collect();
-        ext.sort_by_key(|(i, _, k)| (k.workspace.as_deref() != Some(self.active.as_str()), *i));
+        ext.cold_sort_by_key(|(i, _, k)| {
+            (k.workspace.as_deref() != Some(self.active.as_str()), *i)
+        });
         ext
     }
 
@@ -743,7 +746,8 @@ impl Workbench {
         let modal = self.modal_open(cx.resources) || crate::color_picker::open_last_pass(ui.ctx());
         crate::panel::set_modal_open(ui.ctx(), modal);
         if !modal {
-            self.collect_shortcuts(ui.ctx(), cx.resources);
+            let hits = self.collect_shortcuts(ui.ctx(), cx.resources, None);
+            self.requests.invocations.extend(hits);
         }
 
         let full = ui.max_rect();
@@ -859,7 +863,8 @@ impl Workbench {
         panel: PanelId,
     ) -> Vec<Invocation> {
         if !self.modal_open(cx.resources) {
-            self.collect_shortcuts(ui.ctx(), cx.resources);
+            let hits = self.collect_shortcuts(ui.ctx(), cx.resources, None);
+            self.requests.invocations.extend(hits);
         }
         let kinds = self.kinds.snapshot();
         let mut host = Host {
@@ -980,10 +985,27 @@ impl Workbench {
         self.requests.invocations.push(inv);
     }
 
+    /// The shortcuts pressed whose command `takes`, over a page that covers the
+    /// panels: the others stay events and do nothing.
+    pub fn shortcuts_over_a_page(
+        &mut self,
+        ctx: &Context,
+        resources: &Resources,
+        takes: &dyn Fn(&str) -> bool,
+    ) -> Vec<Invocation> {
+        self.collect_shortcuts(ctx, resources, Some(takes))
+    }
+
     /// Turn key presses (and copy/cut/paste) into invocations through the keymap,
     /// consuming the events they trigger. Keys the focused widget uses stay with
     /// it ([`KeyFocus`]); with nothing focused every bound key is a shortcut.
-    fn collect_shortcuts(&mut self, ctx: &Context, resources: &Resources) {
+    /// `only`: the commands to look for.
+    fn collect_shortcuts(
+        &mut self,
+        ctx: &Context,
+        resources: &Resources,
+        only: Option<&dyn Fn(&str) -> bool>,
+    ) -> Vec<Invocation> {
         let focus = KeyFocus::of(ctx);
         let typing = focus == KeyFocus::Text;
         // An open menu or popup closes on Esc before Esc is a shortcut; so
@@ -1021,6 +1043,7 @@ impl Workbench {
                         .filter(|b| b.when.as_deref() == Some(*scope))
                 })
                 .or_else(|| keymap.match_event(key, physical, mods, focused.as_deref()))
+                .filter(|b| only.is_none_or(|takes| takes(&b.invocation().id)))
         };
         let mut hits = Vec::new();
         let mut captured_tab = false;
@@ -1087,7 +1110,7 @@ impl Workbench {
                     hits.push(binding.invocation());
                     false
                 }
-                Event::Copy | Event::Cut if !typing => {
+                Event::Copy | Event::Cut if !typing && only.is_none() => {
                     let id = if matches!(event, Event::Copy) {
                         "edit.copy"
                     } else {
@@ -1096,7 +1119,7 @@ impl Workbench {
                     hits.push(Invocation::new(id));
                     false
                 }
-                Event::Paste(text) if !typing => {
+                Event::Paste(text) if !typing && only.is_none() => {
                     hits.push(Invocation::with_params(
                         "edit.paste",
                         serde_json::json!({ "text": text }),
@@ -1112,7 +1135,7 @@ impl Workbench {
             ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
         }
         self.held = held;
-        self.requests.invocations.extend(hits);
+        hits
     }
 
     fn apply_panel_requests(&mut self, cx: &WorkbenchContext<'_>) {

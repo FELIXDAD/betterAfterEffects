@@ -5,6 +5,7 @@
 //! back, and it is listed in the activity itself (its label starts with
 //! [`GO_BACK_LABEL`] or [`UNDO_ONE_LABEL`]).
 
+use bae_model::ColdSort as _;
 use std::collections::BTreeMap;
 
 use bae_model::loro::{Counter, ID, IdSpan, Lamport, LoroDoc, TreeID, VersionVector};
@@ -257,7 +258,7 @@ fn undo_ops(stage: &Stage, entry: &Entry) -> Result<Vec<Op>, SyncError> {
                 .into_iter()
                 .filter_map(|n| live.node_path(n).cloned())
                 .collect();
-            paths.sort();
+            paths.cold_sort();
             let mut gone: Vec<PrimPath> = Vec::new();
             for path in paths {
                 if !gone.iter().any(|g| g.is_prefix_of(&path)) {
@@ -311,7 +312,7 @@ fn restore(
         .iter()
         .filter_map(|&n| Some((past.node_path(n)?.clone(), n)))
         .collect();
-    tops.sort();
+    tops.cold_sort();
     let mut kept: Vec<(PrimPath, TreeID)> = Vec::new();
     for (path, node) in tops {
         if !kept.iter().any(|(k, _)| k.is_prefix_of(&path)) && live.node_path(node).is_none() {

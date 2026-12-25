@@ -7,7 +7,7 @@
 //! (each object by its own artboard); else, and where another program copied, the whole keeps
 //! its arrangement around the middle of the comp, 1 pt = 1 px.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use bae_model::{AttrSpec, PrimPath, PrimSpec, PrimTree, PrimType, Stage, Value};
@@ -306,6 +306,23 @@ impl Copied {
 }
 
 impl Copied {
+    /// Its images.
+    pub fn images(&self) -> Vec<&AiImage> {
+        fn add<'i>(items: &'i [AiItem], out: &mut Vec<&'i AiImage>) {
+            for item in items {
+                match item {
+                    AiItem::Group(g) => add(&g.items, out),
+                    AiItem::Image(i) => out.push(i),
+                    _ => {}
+                }
+            }
+        }
+        let mut out = Vec::new();
+        let layers = self.doc.artboards.iter().flat_map(|a| &a.layers);
+        layers.for_each(|l| add(&l.items, &mut out));
+        out
+    }
+
     /// The fonts of its texts.
     pub fn fonts(&self) -> BTreeSet<String> {
         fn add(items: &[AiItem], out: &mut BTreeSet<String>) {
@@ -326,6 +343,48 @@ impl Copied {
         let layers = self.doc.artboards.iter().flat_map(|a| &a.layers);
         layers.for_each(|l| add(&l.items, &mut out));
         out
+    }
+
+    /// Asks `name` for the font of each text that is variable and has a place on its axes, given
+    /// in the font's order: the name that font has there. With `None` it is the font as it is.
+    pub fn place_on_axes(&mut self, name: &mut dyn FnMut(&str, &[f32]) -> Option<String>) {
+        let mut as_it_is = false;
+        let mut names = BTreeMap::new();
+        let mut of = |font: &mut String| {
+            let Some((plain, axes)) = bae_interop_ae::font_on_axes(font) else {
+                return;
+            };
+            let found = names
+                .entry(font.clone())
+                .or_insert_with(|| name(plain, &axes));
+            as_it_is |= found.is_none();
+            *font = found.clone().unwrap_or_else(|| plain.to_owned());
+        };
+        let layers = self.doc.artboards.iter_mut().flat_map(|a| &mut a.layers);
+        layers.for_each(|l| each_font(&mut l.items, &mut of));
+        if !as_it_is {
+            let known = |u: &Unlike| u.what != Difference::TextAxes;
+            self.doc.unlike.retain(known);
+        }
+    }
+}
+
+fn each_font(items: &mut [AiItem], run: &mut dyn FnMut(&mut String)) {
+    for item in items {
+        match item {
+            AiItem::Group(g) => {
+                each_font(&mut g.items, run);
+                g.mask.iter_mut().for_each(|m| each_font(&mut m.items, run));
+            }
+            AiItem::Text(t) => {
+                run(&mut t.font);
+                if let Some(d) = &mut t.document {
+                    run(&mut d.style.font);
+                    d.runs.iter_mut().for_each(|r| run(&mut r.style.font));
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -438,6 +497,7 @@ fn layers_within(
     let objects: usize = board.layers.iter().map(|l| l.items.len()).sum();
     // In a group's comp shapes next to each other are one layer.
     plan.own_layers = placing.flat || depth == 0 && objects <= OWN_LAYERS;
+    plan.in_comp = depth > 0;
     plan.recentre = placing.centered;
     let nest = !placing.flat && depth < MAX_COMPS;
     plan.nest = nest;
@@ -527,6 +587,9 @@ pub(crate) fn needs_comp(item: &AiItem) -> bool {
         let mut shapes = false;
         for item in visible {
             match item {
+                // A mask is a layer, too.
+                AiItem::Group(g) if g.mask.is_some() => count += 2,
+                AiItem::Group(g) if g.is_picture() => count += 1,
                 AiItem::Group(g) if contains(&g.items, &special) || g.clip.is_some() => {
                     count += layers(&g.items);
                 }
@@ -539,21 +602,28 @@ pub(crate) fn needs_comp(item: &AiItem) -> bool {
     matches!(item, AiItem::Group(g) if contains(&g.items, &special) && layers(&g.items) > 1)
 }
 
+/// Whether something in `items` is a layer of its own.
+pub(crate) fn has_layers(items: &[AiItem]) -> bool {
+    contains(items, &special)
+}
+
 /// What a shape layer cannot have in it.
 fn special(item: &AiItem) -> bool {
     match item {
-        AiItem::Group(g) => g.clip.is_some(),
+        AiItem::Group(g) => g.clip.is_some() || g.is_picture(),
         AiItem::Text(_) | AiItem::Image(_) => true,
         AiItem::Path(_) => false,
     }
 }
 
 /// The objects of a group that cannot be one shape layer, for a clip in it or a text: each is
-/// a layer then, in the same order, and has the group's opacity, blending mode and clip.
+/// a layer then, in the same order, and has the group's opacity, blending mode and clip. What
+/// has effects or a mask as a whole stays one.
 ///
 /// `all`: and those of every other group.
-fn apart(item: AiItem, all: bool) -> Vec<AiItem> {
+pub(crate) fn apart(item: AiItem, all: bool) -> Vec<AiItem> {
     let group = match item {
+        AiItem::Group(g) if g.is_picture() => return vec![AiItem::Group(g)],
         AiItem::Group(g) if (all && !is_clipped_path(&g)) || contains(&g.items, &special) => g,
         item => return vec![item],
     };

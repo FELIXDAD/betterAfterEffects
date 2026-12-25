@@ -3,6 +3,7 @@
 //! panel only claims its area; the shell (`shell::cep_views`) shows the
 //! extension's page there in the system WebView and answers the page.
 
+use bae_model::ColdSort as _;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -307,7 +308,7 @@ pub fn install(app: &mut AppBuilder) {
     let mut modals = HashMap::new();
     // Window ▸ Extensions lists those with a menu name by name, as AE does;
     // the others open from a page (`requestOpenExtension`).
-    panels_found.sort_by_key(|(_, _, e)| e.menu.as_deref().unwrap_or_default().to_lowercase());
+    panels_found.cold_sort_by_key(|(_, _, e)| e.menu.as_deref().unwrap_or_default().to_lowercase());
     for (order, (bundle, trust, extension)) in panels_found.into_iter().enumerate() {
         let key = key_of(&extension.id);
         let title = extension
@@ -901,12 +902,12 @@ impl PageCalls {
     pub fn call(&self, path: &str, body: &[u8]) -> Option<serde_json::Value> {
         if let Some(op) = path.strip_prefix("net/") {
             let net = self.network.as_ref()?;
-            let args = serde_json::from_slice(body).ok()?;
+            let args = bae_model::read_json(body).ok()?;
             return Some(net.call(op, &args));
         }
         if let Some(op) = path.strip_prefix("fd/") {
             let files = self.files.as_ref()?;
-            let args = serde_json::from_slice(body).ok()?;
+            let args = bae_model::read_json(body).ok()?;
             return Some(files.call(op, &args));
         }
         self.host.call(&self.panel, path, body)
@@ -947,7 +948,7 @@ impl HostCalls {
     /// The answer to `path` (`fs/readFile`, `process/create`,
     /// `util/openURL`) from `panel`'s page; `None` for an unknown path.
     pub fn call(&self, panel: &PanelId, path: &str, body: &[u8]) -> Option<serde_json::Value> {
-        let args: serde_json::Value = serde_json::from_slice(body).unwrap_or(json!({}));
+        let args: serde_json::Value = bae_model::read_json(body).unwrap_or(json!({}));
         if let Some(op) = path.strip_prefix("fs/") {
             return Some(bae_cep::fs::call(op, &args));
         }

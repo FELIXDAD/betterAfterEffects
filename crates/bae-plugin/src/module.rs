@@ -15,6 +15,7 @@
 //! agent tools read those registries; unloading a plugin removes exactly its
 //! entries.
 
+use bae_model::ColdSort as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -389,7 +390,7 @@ fn list(
         effects: Vec::new(),
         problems: diags.iter().map(ToString::to_string).collect(),
     }));
-    rows.sort_by(|a, b| (&a.id, &a.version).cmp(&(&b.id, &b.version)));
+    rows.cold_sort_by(|a, b| (&a.id, &a.version).cmp(&(&b.id, &b.version)));
 
     if m.get_flag("json") {
         let json = serde_json::json!({

@@ -32,7 +32,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.2.3"
+version = "0.2.4"
 edition = "2024"
 rust-version = "1.100"
 license = "Apache-2.0"
@@ -175,6 +175,8 @@ uuid = { version = "1.29.3", features = ["v4", "v7", "serde"] }
 
 # ---- media and audio ----
 image = { version = "0.25.10", default-features = false }
+# Reads FBX (a C library in one file, MIT or public domain; no other dependency).
+ufbx = "0.11.8"
 exr = { version = "1.74.3", default-features = false }
 png = "0.18.1"
 # 08 reads TIFF directly (image's TIFF path drops AE's alpha, which is tagged
@@ -267,7 +269,8 @@ wgpu-hal = { path = "vendor/wgpu-hal" }
 # wgpu-core 30.0.2 calling the callbacks it collected when configuring a surface fails
 # because another thread submits meanwhile: it dropped them, and whoever waited for one
 # (the preview, a readback) waited forever. A submission also cleared what another thread
-# wrote to a new buffer meanwhile. Upgrade criteria: vendor/wgpu-core/BAE-PATCH.md.
+# wrote to a new buffer meanwhile, and a window being resized during playback got no
+# picture for as long as others submitted. Upgrade criteria: vendor/wgpu-core/BAE-PATCH.md.
 wgpu-core = { path = "vendor/wgpu-core" }
 # vello_shaders 0.12.0 with fine.wgsl's area coverage summed in fixed point: the
 # segments of a tile come in an atomics-set order, and the float sum made the same
@@ -466,6 +469,9 @@ opt-level = "s"
 [profile.release.package.codespan-reporting]
 opt-level = "s"
 [profile.release.package.image]
+opt-level = "s"
+# FBX files, read once each.
+[profile.release.package.ufbx]
 opt-level = "s"
 # `png` stays at opt-level 3: it is the per-frame PNG encoder of `bae render` / the render
 # queue (adaptive filtering is ~3.5× slower at "s": 13.8 vs 4.3 ms per 1080p frame) and

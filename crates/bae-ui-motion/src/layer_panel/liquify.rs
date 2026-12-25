@@ -1,4 +1,5 @@
 use super::*;
+use crate::why;
 use bae_anim::{EvaluatedEffect, EvaluatedLayer};
 use bae_effects::effects::liquify::{self as lq, Brush, BrushStroke, Mesh};
 
@@ -42,8 +43,13 @@ impl Editor {
                     }
                     g.gpu = Some(gpu);
                 }
-                _ => {
-                    tracing::warn!("Liquify brush preparation failed");
+                failed => {
+                    let error = match failed {
+                        Ok(Err(error)) => error.to_string(),
+                        _ => "the brush could not be prepared".to_owned(),
+                    };
+                    let actions = cx.resources.get();
+                    why::tell(actions, "Liquify", why::STROKE_LOST, &error);
                     self.stroke = None;
                     return;
                 }
@@ -125,29 +131,10 @@ impl Editor {
             }
             Err(err) => {
                 clear();
-                tracing::error!(%err, "Liquify commit failed");
+                let error = err.to_string();
+                why::tell(cx.resources.get(), "Liquify", why::STROKE_LOST, &error);
                 self.stroke = None;
             }
-        }
-    }
-
-    /// Grid lines are local to the layer viewer.
-    pub(super) fn preview_overlay(effect: &mut EvaluatedEffect) {
-        if effect.match_name != lq::MATCH_NAME {
-            return;
-        }
-        let number = |id, default| effect.param(id).and_then(Value::as_f64).unwrap_or(default);
-        let stride = if effect.param(10).and_then(Value::as_bool).unwrap_or(false) {
-            1 << (number(11, 2.) as u32).clamp(1, 3)
-        } else {
-            0
-        };
-        let color = (number(12, 7.) as u32).clamp(1, 7) - 1;
-        if stride != 0 {
-            std::sync::Arc::make_mut(&mut effect.params).insert(
-                lq::VIEW_GRID.to_string(),
-                Value::Int(i64::from(stride * 8 + color)),
-            );
         }
     }
 

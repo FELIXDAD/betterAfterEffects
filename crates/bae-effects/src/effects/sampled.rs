@@ -10,7 +10,8 @@ use crate::{
 use bae_gpu::wgpu;
 use bae_model::{EffectDef, Value};
 use bae_render::{
-    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::LayerDependency,
+    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError,
+    effect::LayerDependency,
 };
 
 const SLOTS: usize = 233;
@@ -24,7 +25,7 @@ pub(crate) struct Shader {
     /// The WGSL in parts, joined when the kernel is first built: shared files
     /// (`sampled.wgsl`, `generated_blend.wgsl`, …) are then embedded once
     /// instead of once per shader that `concat!`s them.
-    pub source: &'static [&'static str],
+    pub source: &'static [bae_gpu::Wgsl],
 }
 
 impl Shader {
@@ -208,6 +209,9 @@ impl Effect for Sampled {
     }
     fn accepts_aligned_layer_roi(&self) -> bool {
         self.def.match_name == "ADBE Set Matte3"
+    }
+    fn keeps_opaque(&self, _: &RenderEffect) -> bool {
+        self.def.match_name == "CS Vignette"
     }
     fn render(
         &self,

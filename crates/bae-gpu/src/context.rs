@@ -815,6 +815,30 @@ impl GpuContext {
         }
     }
 
+    /// Waits until the GPU has done `submission` and `ready` (e.g. a map
+    /// callback ran): at once when it has, while [`Self::wait_until`] sleeps a
+    /// little longer each time.
+    pub fn wait_for(
+        &self,
+        submission: wgpu::SubmissionIndex,
+        mut ready: impl FnMut() -> bool,
+    ) -> Result<(), GpuError> {
+        // A device that is lost never gets there: `wait_until` looks for that.
+        let waited = self.device.poll(wgpu::PollType::Wait {
+            submission_index: Some(submission),
+            timeout: Some(std::time::Duration::from_secs(5)),
+        });
+        if !matches!(waited, Ok(_) | Err(wgpu::PollError::Timeout)) {
+            waited?;
+        }
+        // Another thread's poll may have the callbacks still to run.
+        if ready() {
+            Ok(())
+        } else {
+            self.wait_until(ready)
+        }
+    }
+
     /// Processes finished work (map callbacks, resource cleanup) without blocking.
     /// The event loop calls this once per frame.
     pub fn poll(&self) {

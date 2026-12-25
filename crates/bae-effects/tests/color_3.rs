@@ -195,14 +195,15 @@ fn sampled_lumetri_ranges_preserve_knots_and_grade_the_picked_hue() {
         (114, 106, 0.),
         (115, 108, 0.),
         (116, 110, 0.2126),
-        (117, 112, 1.),
+        // 1.0116 u² + 0.0603 uv + 1.0899 v² of its (blue, red) less luma.
+        (117, 112, 0.843425),
     ] {
         let curve = LumetriCurve::from_param(picker).unwrap();
         assert_eq!(curve.id(), id);
         let added = curve.pick([1., 0., 0.], None);
         let knots = curve.points(Some(&added));
         assert_eq!(knots.len(), 3);
-        assert!(knots.iter().any(|p| (p[0] - center).abs() < 1e-8));
+        assert!(knots.iter().any(|p| (p[0] - center).abs() < 1e-5));
         assert!(knots.iter().all(|p| p[1] == 0.));
         assert_eq!(curve.pick([1., 0., 0.], Some(&added)), added);
     }
@@ -247,7 +248,7 @@ fn sampled_lumetri_ranges_preserve_knots_and_grade_the_picked_hue() {
     knots
         .iter_mut()
         .find(|p| (p[0] - orange_x).abs() < 1e-7)
-        .unwrap()[1] = 1. / 3.;
+        .unwrap()[1] = -2. / 3.;
     let input = Pixels::new(rect, |_, _| [0.5, 0.25, 0., 0.5]);
     let got = run(
         &gpu,
@@ -258,9 +259,13 @@ fn sampled_lumetri_ranges_preserve_knots_and_grade_the_picked_hue() {
         rect,
         1.,
     );
+    // A third of a turn around the grey axis takes red to green and green to blue; the luma goes
+    // back to the orange's.
+    let shift = 0.5702 - (0.7152 + 0.5 * 0.0722);
+    let want = [0., (1. + shift) * 0.5, (0.5 + shift) * 0.5, 0.5];
     assert_close(
         &got,
-        &input.map(|_| [0., 0.5, 0.25, 0.5]),
+        &input.map(|_| want),
         rect,
         0.003,
         "the picked orange hue rotates by one third of a turn",
@@ -274,8 +279,19 @@ fn lumetri_secondary_curves_change_only_enabled_channels() {
     let input = test_image(rect).map(|_| [0.25, 0., 0., 0.5]);
     let gray = 0.25 * 0.2126_f32.powf(1. / 2.4);
     for (id, enable, amount, expected) in [
-        (106, 105, 1. / 3., [0., 0.25, 0., 0.5]),
-        (108, 107, 1., [0.25 * 2_f32.powf(1. / 2.4), 0., 0., 0.5]),
+        // A third of a turn, with the red's luma; the red's luma more of each channel.
+        (
+            106,
+            105,
+            -2. / 3.,
+            [0., 0.25 * (1. + 0.2126 - 0.7152), 0., 0.5],
+        ),
+        (
+            108,
+            107,
+            1.,
+            [0.25 * 1.2126, 0.25 * 0.2126, 0.25 * 0.2126, 0.5],
+        ),
         (110, 109, -1., [gray, gray, gray, 0.5]),
         (112, 111, -1., [gray, gray, gray, 0.5]),
     ] {
@@ -312,15 +328,71 @@ fn lumetri_secondary_curves_sample_before_hue_and_luma_adjustments() {
     let input = Pixels::new(rect, |_, _| [0.5, 0., 0., 0.5]);
     let fx = builtin("ADBE Lumetri");
     let render = |values| run(&gpu, Rgba32Float, fx, values, &input, rect, 1.);
-    let rotation = (106, Value::FloatList(vec![0., 0., 1. / 3.]));
+    let rotation = (106, Value::FloatList(vec![0., 0., -2. / 3.]));
     let brighter = (108, Value::FloatList(vec![0., 0., 1.]));
     let adjusted = render(vec![rotation.clone(), brighter.clone()]);
-    // Red is below 0.25 in linear Rec.709 luma. Rotated, brighter green is above 0.75.
+    // Red is below 0.25 in Rec.709 luma. Rotated, brighter green is near 0.71.
     // A ramp between those thresholds must leave the source red's saturation alone.
     let luma_sat = (110, Value::FloatList(vec![0., 0.25, 0., 0., 0.75, -1.]));
     let combined = render(vec![rotation, brighter, luma_sat]);
-    assert!(adjusted.get(0, 0)[1] > 0.6);
+    assert!(adjusted.get(0, 0)[1] > 0.4);
     assert_close(&combined, &adjusted, rect, 0.0001, "secondary input luma");
+}
+
+/// The five curves alone and together, as After Effects 26.2.1 draws them
+/// (8 bits; the points were put into a project's data).
+#[test]
+fn lumetri_secondary_curves_are_aes() {
+    const COLOURS: [[u8; 3]; 6] = [
+        [166, 166, 44],
+        [67, 122, 222],
+        [144, 166, 11],
+        [111, 44, 166],
+        [111, 188, 144],
+        [111, 111, 100],
+    ];
+    #[rustfmt::skip]
+    const AES: [(&[u32], [[u8; 3]; 6]); 9] = [
+        (&[42], [[165, 165, 100], [41, 121, 235], [145, 165, 61], [113, 40, 170], [35, 195, 126], [111, 111, 103]]),
+        (&[106], [[225, 144, 85], [173, 88, 245], [219, 140, 51], [155, 36, 119], [110, 188, 150], [116, 109, 104]]),
+        (&[108], [[164, 164, 42], [59, 114, 214], [133, 155, 0], [122, 55, 177], [68, 145, 101], [111, 111, 100]]),
+        (&[110], [[165, 165, 102], [83, 123, 209], [148, 163, 95], [115, 33, 174], [134, 184, 153], [111, 111, 102]]),
+        (&[112], [[164, 164, 111], [96, 123, 193], [149, 163, 103], [102, 62, 143], [116, 187, 146], [111, 111, 98]]),
+        (&[42, 106, 108], [[194, 151, 119], [165, 71, 255], [184, 137, 74], [169, 42, 130], [0, 154, 100], [114, 109, 105]]),
+        (&[42, 110, 112], [[163, 163, 139], [96, 123, 192], [152, 160, 127], [105, 56, 153], [113, 188, 145], [111, 111, 103]]),
+        (&[106, 108, 110], [[193, 151, 120], [161, 88, 216], [169, 141, 98], [173, 34, 127], [90, 141, 115], [115, 109, 104]]),
+        (&[42, 106, 108, 110, 112], [[173, 157, 146], [154, 95, 192], [161, 149, 127], [154, 61, 130], [69, 144, 108], [114, 109, 105]]),
+    ];
+    let Some(gpu) = context() else { return };
+    let points = |id: u32| match id {
+        42 => vec![0., 0.1, -0.4, 0., 0.4, 0.5, 0., 0.7, 0.1],
+        106 => vec![0., 0.2, 0.2, 0., 0.6, -0.3],
+        108 => vec![0., 0.05, 0.1, 0., 0.5, -0.3, 0., 0.8, 0.25],
+        110 => vec![0., 0.1, 0.3, 0., 0.6, -0.3],
+        _ => vec![0., 0.05, 0.2, 0., 0.5, -0.4, 0., 0.9, 0.3],
+    };
+    let rect = IRect::from_size(COLOURS.len() as u32, 1);
+    let picture = |colours: &[[u8; 3]; 6]| {
+        Pixels::new(rect, |x, _| {
+            let [r, g, b] = colours[x as usize].map(|v| f32::from(v) / 255.);
+            [r, g, b, 1.]
+        })
+    };
+    let input = picture(&COLOURS);
+    for (curves, aes) in AES {
+        let params = curves.iter().map(|&id| (id, Value::FloatList(points(id))));
+        let fx = builtin("ADBE Lumetri");
+        let got = run(&gpu, Rgba32Float, fx, params.collect(), &input, rect, 1.);
+        // (AE's are cut to 0 to 255.)
+        let got = got.map(|p| p.map(|v| v.clamp(0., 1.)));
+        assert_close(
+            &got,
+            &picture(&aes),
+            rect,
+            1.6 / 255.,
+            &format!("{curves:?}"),
+        );
+    }
 }
 
 #[test]
@@ -774,4 +846,79 @@ fn cineon_converts_as_ae() {
         &[plain[0], plain[1], (6, 0.6)],
         &[17, 41, 72, 89, 109, 152, 201, 255],
     );
+}
+
+/// Color Profile Converter: a picture goes through every profile of the menu and comes back.
+#[test]
+fn every_colour_profile_is_drawn_and_goes_back() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::new(0, 0, 24, 8);
+    let ramp = |x: i32, step: i32| ((x * step) % 24) as f32 / 24.0 * 0.9 + 0.05;
+    let input = Pixels::new(rect, |x, _| [ramp(x, 1), ramp(x, 5), ramp(x, 7), 1.0]);
+    let fx = builtin("ADBE ProfileToProfile");
+    let def = fx.def();
+    let menu = |id: u32| match &def.param(id).unwrap().kind {
+        ParamKind::Popup { options } => options.clone(),
+        other => panic!("{other:?}"),
+    };
+    let (inputs, outputs) = (menu(1), menu(3));
+    let place = |menu: &[String], name: &str| menu.iter().position(|o| o == name).unwrap() as i64;
+    let srgb = "sRGB IEC61966-2.1";
+    let convert = |from: i64, to: i64, image: &Pixels| {
+        let choice = |id, i| (id, Value::Int(i + 1));
+        let params = vec![choice(1, from), choice(3, to)];
+        run(&gpu, Rgba32Float, fx, params, image, rect, 1.0)
+    };
+    let mut drawn = 0;
+    for (to, name) in outputs.iter().enumerate() {
+        let from = inputs.iter().position(|o| o == name);
+        let same = ["(-", "Project Working Space", "Embedded"].contains(&name.as_str())
+            || name.starts_with("sRGB")
+            || name == "* wsRGB";
+        if same || name.ends_with("(not available)") {
+            continue;
+        }
+        let Some(from) = from else { continue };
+        let there = convert(place(&inputs, srgb), to as i64, &input);
+        assert!(max_diff(&there, &input, rect).0 > 0.004, "{name}: nothing");
+        let back = convert(from as i64, place(&outputs, srgb), &there);
+        assert_close(&back, &input, rect, 0.002 * tolerance_scale(&gpu), name);
+        drawn += 1;
+    }
+    assert!(drawn > 70, "{drawn}");
+}
+
+/// PS Arbitrary Map as After Effects 26.2.1 draws it: every channel's own map, then the one of
+/// all three colours, at the level the phase brings.
+#[test]
+fn ps_arbitrary_map_turns_and_changes_levels_as_ae_does() {
+    let Some(gpu) = context() else {
+        return;
+    };
+    let mut amp: Vec<u8> = (0..5).flat_map(|_| 0..=255).collect();
+    for level in 0..256_usize {
+        amp[level] = 255 - level as u8;
+        amp[256 + level] = (level * level / 255) as u8;
+        amp[4 * 256 + level] = (level + 60).min(255) as u8;
+    }
+    let maps = bae_effects::CurveSettings::from_amp(&amp).unwrap();
+    let rect = IRect::new(0, 0, 4, 1);
+    let levels = [0., 100., 224., 255.].map(|v| v / 255.);
+    let input = Pixels::new(rect, |x, _| {
+        let v = levels[x as usize];
+        [v, v, v, 1.]
+    });
+    let draw = |params: Vec<(u32, Value)>| {
+        let fx = builtin("ADBE PS Arbitrary Map");
+        let out = run_depth(&gpu, F16, fx, params, &input, rect, 1., false);
+        [0, 1, 2, 3].map(|x| out.get(x, 0).map(|v| (v * 255.).round() as i32))
+    };
+    // Only the phase, below zero too.
+    let [a, b, c, d] = draw(vec![(1, Value::Float(45.))]);
+    assert_eq!([a[0], b[0], c[0], d[0]], [32, 132, 0, 31]);
+    let [a, b, ..] = draw(vec![(1, Value::Float(-30.))]);
+    assert_eq!([a[0], b[0]], [235, 78]);
+    // Red has a map of its own, all three have one, and so has alpha.
+    let all = draw(vec![(1, Value::Float(45.)), (3, maps.to_value())]);
+    assert_eq!(all[1], [187, 123, 123, 255]);
 }

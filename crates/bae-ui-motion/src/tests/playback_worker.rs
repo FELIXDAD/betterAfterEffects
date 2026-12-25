@@ -535,7 +535,6 @@ fn live_preview_prepares_ahead_of_the_first_drag() {
             scene: Arc::new(LiveScene {
                 files: Arc::default(),
                 key: (h.stage.revision(), None, None),
-                nested_switches: false,
                 snapshot: crate::preview_snapshot::PreviewSnapshot::take(&h.stage),
                 sources: None,
                 effects: None,
@@ -546,10 +545,13 @@ fn live_preview_prepares_ahead_of_the_first_drag() {
             resolution: [1; 2],
             display: bae_render::Display::default(),
             roi: None,
+            keep_shown: false,
+            plays: false,
             measure: false,
             samples: None,
             render: true,
-            warm: Some(0),
+            histogram: None,
+            unseen: Some(0),
         }
     };
     let wait = |live: &LivePreview, counts: (u64, u64)| {
@@ -1479,6 +1481,7 @@ struct Playing {
     /// The display colors seen. All viewers share them: another test that
     /// changes them makes every frame of this one go.
     colors: std::collections::HashSet<u64>,
+    resolution: [u32; 2],
 }
 
 impl Playing {
@@ -1501,6 +1504,7 @@ impl Playing {
             rate,
             frames,
             colors: Default::default(),
+            resolution: [1; 2],
         }
     }
 
@@ -1535,11 +1539,25 @@ impl Playing {
             range,
             true,
             0,
-            [1; 2],
+            self.resolution,
             false,
             &self.h.ctx,
         );
         shown.is_some_and(|(_, actual, _)| actual == time)
+    }
+
+    /// The playhead at `frame` until it shows and nothing more is drawn
+    /// before it goes on.
+    fn settles(&mut self, frame: i64, range: TimeRange) {
+        let deadline = crate::tests::hang_deadline();
+        while !(self.looks(frame, range) && self.worker.rests()) {
+            assert!(
+                Instant::now() < deadline,
+                "frame {frame}: {}",
+                self.worker.debug_state()
+            );
+            std::thread::sleep(Duration::from_micros(300));
+        }
     }
 
     /// Plays the loop once, `step` frames each 1/60 s at best.
@@ -1589,6 +1607,70 @@ fn slow_frames_are_all_drawn_and_play_from_ram_the_next_time() {
         assert_eq!(p.worker.frames_rendered() as i64, FRAMES);
         let prepared = p.worker.frames_prepared() as i64;
         assert!(prepared <= FRAMES + 2, "{prepared} prepared");
+    }
+}
+
+/// A loop of which RAM holds three quarters: each time over about as many
+/// frames are drawn as are missing. Every one was, although 186 of the 240
+/// were there: as soon as there was time a frame shown later was drawn, and
+/// the one just shown went for it. With every frame drawn as soon as it may
+/// be, however fast the machine is.
+#[test]
+fn a_loop_longer_than_ram_is_not_all_drawn_again() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    const FRAMES: i64 = 240;
+    const HELD: u64 = 186;
+    for reverse in [false, true] {
+        let mut p = Playing::new(&gpu, FrameRate::FPS_60, FRAMES);
+        p.resolution = [8; 2];
+        // Drawn in no time, on a slow machine too.
+        p.worker.set_pace(Duration::from_millis(1));
+        let range = TimeRange::new(Time::ZERO, p.rate.frame_to_time(FRAMES));
+        let pass = |p: &mut Playing| {
+            let before = p.worker.frames_rendered();
+            for f in 0..FRAMES {
+                p.settles(if reverse { FRAMES - 1 - f } else { f }, range);
+            }
+            (p.worker.frames_rendered() - before) as i64
+        };
+        assert!(pass(&mut p) >= FRAMES);
+        // All of it fits.
+        let again = pass(&mut p);
+        let frame = p.worker.ram_bytes() / FRAMES as u64;
+        p.worker.set_ram_budget(frame * HELD + frame / 2);
+        let drawn = [pass(&mut p), pass(&mut p), pass(&mut p)];
+        println!("reverse {reverse}: {again}, then {drawn:?} of {FRAMES} drawn again");
+        if p.colors.len() == 1 {
+            assert_eq!(again, 0, "reverse {reverse}");
+            let missing = FRAMES - HELD as i64;
+            // The gap begins a quarter of a second earlier each time over: what
+            // one time over draws is more than is missing by that at most.
+            assert!(
+                drawn[1..].iter().all(|n| (missing..=90).contains(n)),
+                "reverse {reverse}: {drawn:?} of {FRAMES} drawn again"
+            );
+        }
+        // An edit: as many as RAM holds are drawn again at once, with the
+        // playhead where it is.
+        let before = p.worker.frames_rendered();
+        p.h.run(
+            "attr.set",
+            serde_json::json!({"path": p.solid, "attr": "transform:opacity",
+                "value": {"type": "float", "value": 50.0}}),
+        );
+        p.settles(100, range);
+        let edited = p.worker.frames_rendered() - before;
+        assert!(edited >= HELD - 4, "{edited} after an edit");
+        // A shorter work area that does not fit either: the frames outside it
+        // go for those that are missing, without waiting for the playhead.
+        let (from, to) = (30, 230);
+        let shorter = TimeRange::new(p.rate.frame_to_time(from), p.rate.frame_to_time(to));
+        p.settles(from, shorter);
+        let saved = |f: &i64| p.worker.saved_in_ram(p.rate.frame_to_time(*f));
+        let held = (from..to).filter(saved).count() as u64;
+        assert!(held >= HELD - 4, "{held} of the work area");
     }
 }
 
@@ -1822,19 +1904,25 @@ fn pictures_show_while_the_playhead_is_dragged_faster_than_they_are_drawn() {
         std::thread::sleep(Duration::from_millis(1));
     }
     p.worker.slow_down(Duration::from_millis(60));
-    let start = Instant::now();
-    let (mut shown, mut frame) = (Vec::new(), 0);
-    while start.elapsed() < Duration::from_secs(3) {
+    let (start, before) = (Instant::now(), p.worker.frames_rendered());
+    let (mut shown, mut frame, mut drawn) = (Vec::new(), 0, 0);
+    while drawn < 20 && frame < 590 {
         frame = 3 * (start.elapsed().as_secs_f64() * 30.0) as i64;
         p.shows_parked(frame);
         let time = p.worker.shown_time();
         if time.is_some() && shown.last() != Some(&time) {
             shown.push(time);
         }
+        drawn = p.worker.frames_rendered() - before;
         std::thread::sleep(Duration::from_millis(4));
     }
-    // 60 ms each: 50 at best.
-    assert!(shown.len() >= 12, "{} shown", shown.len());
+    // All but the last, unless this thread looked too late. How many there are is up
+    // to the machine.
+    let count = shown.len() as u64;
+    // (Where a processor draws, with a thousand tests beside it, it may be a few.)
+    let slow = gpu.adapter_info().device_type == bae_gpu::wgpu::DeviceType::Cpu;
+    let enough = if slow { count > 0 } else { 2 * count >= drawn };
+    assert!(drawn > 1 && enough, "{count} of {drawn} shown");
     assert!(shown.is_sorted(), "{shown:?}");
     while !p.shows_parked(frame) {
         assert!(start.elapsed() < Duration::from_secs(30));

@@ -20,6 +20,7 @@
 mod native_drag;
 mod zones;
 
+use bae_model::ColdSort as _;
 pub use native_drag::{ScreenPointer, dragging, set_pointer, translucent_window};
 
 use egui::{
@@ -1579,7 +1580,13 @@ impl Dock {
         let pressed_inside = ui.input(|i| {
             i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| rect.contains(p))
         }) || crate::a11y::pressed_in(ui.ctx(), rect);
-        if pressed_inside && self.focused != Some(frame.id) {
+        // Where something is dropped is where one goes on.
+        let dropped = egui::DragAndDrop::has_any_payload(ui.ctx())
+            && ui.input(|i| {
+                i.pointer.any_released()
+                    && i.pointer.interact_pos().is_some_and(|p| rect.contains(p))
+            });
+        if (pressed_inside || dropped) && self.focused != Some(frame.id) {
             self.actions.push(Action::Focus(frame.id));
         }
 
@@ -3169,7 +3176,7 @@ pub fn panel_areas(ctx: &egui::Context) -> Vec<PanelArea> {
         .unwrap_or_default();
     // The main window's first, then the floating windows' (each in its
     // window's points).
-    windows.sort_by_key(|(viewport, _)| *viewport != ViewportId::ROOT);
+    windows.cold_sort_by_key(|(viewport, _)| *viewport != ViewportId::ROOT);
     windows.into_iter().flat_map(|(_, areas)| areas).collect()
 }
 

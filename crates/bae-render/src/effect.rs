@@ -668,8 +668,6 @@ pub struct EffectParams<'a> {
     /// The auxiliary source uses the output grid and covers just the requested
     /// region. Its image rect is a crop, not the size of the source layer.
     pub aligned_layer_roi: bool,
-    /// Previous complete surface selected by a temporal feedback effect.
-    pub previous_frame: Option<&'a GpuImage>,
     /// The instance (prim, effect ID, values).
     pub effect: &'a RenderEffect,
     /// Values the implementation reads, after any effect alias translation.
@@ -708,6 +706,10 @@ pub struct EffectParams<'a> {
     /// Every pixel it gets has an alpha of 1, as the layer's source and the
     /// effects before it promise ([`Effect::keeps_opaque`]). `false`: not known.
     pub input_opaque: bool,
+    /// What all of its input covers, in the layer's pixels at the render scale: the image it
+    /// gets may be a part of that ([`Effect::input_roi`], [`Effect::ink_in_room`]). `None`:
+    /// not known.
+    pub input_all: Option<IRect>,
     /// What the effect's layer holds.
     pub layer_kind: LayerKind,
     /// The background colour of the comp the layer is in (straight RGBA).
@@ -745,6 +747,10 @@ pub struct EffectParams<'a> {
     /// The working space is linearized for blending (effects that mix colours
     /// should do so in linear light too).
     pub linear: bool,
+    /// The project has no working space and AE's working gamma of 2.2 (that of
+    /// older projects) in place of 2.4 (a new one's): the power effects take
+    /// their colours to light with ([`Self::light_gamma`]).
+    pub gamma_22: bool,
     /// Preview or final render.
     pub purpose: RenderPurpose,
     /// 32-bpc float project: values outside `[0, 1]` survive between effects.
@@ -824,7 +830,6 @@ impl<'a> EffectParams<'a> {
         Self {
             effect,
             aligned_layer_roi: false,
-            previous_frame: None,
             part: None,
             translated_values: None,
             parameter_samples: &[],
@@ -842,6 +847,7 @@ impl<'a> EffectParams<'a> {
             layer_3d: false,
             layer_solid: false,
             input_opaque: false,
+            input_all: None,
             layer_kind: LayerKind::Av,
             comp_background: [0.0, 0.0, 0.0, 1.0],
             mask_paths: &[],
@@ -856,6 +862,7 @@ impl<'a> EffectParams<'a> {
             frame_rate: FrameRate::FPS_30,
             time_step: FrameRate::FPS_30.frame_duration(),
             linear: false,
+            gamma_22: false,
             purpose: RenderPurpose::Preview,
             float: false,
             input: Store::Cut,
@@ -924,6 +931,16 @@ impl Store {
 }
 
 impl EffectParams<'_> {
+    /// The power that takes the project's colours to light in AE's effects
+    /// (Exposure's, measured in AE 26.2 at both working gammas).
+    pub fn light_gamma(&self) -> f64 {
+        match (self.linear, self.gamma_22) {
+            (true, _) => 1.0,
+            (_, true) => 2.2,
+            _ => 2.4,
+        }
+    }
+
     /// How the result is written.
     pub fn store(&self) -> Store {
         Store::of(self.float, self.whole, self.sixteen_bpc)
@@ -1110,15 +1127,6 @@ pub enum MaskSelect {
 
 /// GPU implementation of an effect.
 pub trait Effect: Send + Sync {
-    /// Output surface to read at the immediately preceding comp frame.
-    fn feedback_source(
-        &self,
-        _params: &EffectParams<'_>,
-        _stack: &[RenderEffect],
-    ) -> Option<PrimPath> {
-        None
-    }
-
     /// The parameter definition (same object as in `bae_model::EffectRegistry`).
     fn def(&self) -> &EffectDef;
 
@@ -1249,7 +1257,7 @@ pub trait Effect: Send + Sync {
 
     /// Whether the effect repeats the pixels at its input's edges and draws
     /// nothing beyond: its input is then the layer's whole box, whatever its
-    /// masks leave of it.
+    /// masks leave of it, or cropped as [`Self::ink_in_room`] says.
     fn repeats_edges(&self, _instance: &RenderEffect) -> bool {
         false
     }
@@ -1266,10 +1274,30 @@ pub trait Effect: Send + Sync {
             .then(|| self.output_bounds(params, ink))
     }
 
+    /// The effect goes by the colours of the layers it reads also where those are
+    /// transparent: what puts those of a comp there ([`Transparency::reveals`]).
+    fn sees_colors_under(&self) -> Option<Arc<dyn Effect>> {
+        None
+    }
+
     /// On a masked layer the effect draws where it does on a comp with that layer in it: all
     /// over the layer. `false`: only in the box of what the masks can leave.
     fn draws_beyond_masks(&self) -> bool {
         false
+    }
+
+    /// [`Self::ink_output`] of an effect that goes by where its input ends, for one that
+    /// covers `all` ([`EffectParams::input_all`]): it may be cropped to `ink` and a
+    /// transparent texel around that, except where `all` ends.
+    fn ink_in_room(&self, _params: &EffectParams<'_>, _ink: IRect, _all: IRect) -> Option<IRect> {
+        None
+    }
+
+    /// Where the effect draws when its input has something only in `ink`, for one that has to
+    /// see what is around that all the same (colours under transparent pixels, how far it is
+    /// to the edges): its input is not cropped to `ink`. `None`: maybe everywhere.
+    fn draws_within(&self, _params: &EffectParams<'_>, _ink: IRect) -> Option<IRect> {
+        None
     }
 
     /// On a shape or text the effect gets where that has pixels and nothing around it,
@@ -1283,6 +1311,18 @@ pub trait Effect: Send + Sync {
     /// the whole: only what shows of it is drawn then (behind a track matte).
     fn same_in_parts(&self) -> bool {
         false
+    }
+
+    /// Not [`Self::same_in_parts`], but as good as: a part of its picture and that part of
+    /// the whole are rounded otherwise, by an eighth of a level of 8 bits at most.
+    fn near_in_parts(&self) -> bool {
+        false
+    }
+
+    /// What differs by a hair in its input may differ by more in its picture, but does not
+    /// jump: more contrast, a glow; not a threshold.
+    fn is_smooth(&self) -> bool {
+        self.is_gentle()
     }
 
     /// What differs by a hair in its input differs by no more in its picture: a blur, a
@@ -1371,8 +1411,9 @@ pub trait Effect: Send + Sync {
         false
     }
 
-    /// Leaves the alpha of an opaque picture at 1, with the settings of
-    /// `instance`: nothing under such a layer shows. Default: not promised.
+    /// Leaves the alpha of an opaque picture at 1 where the picture is, with the
+    /// settings of `instance`: nothing under such a layer shows there. (It can
+    /// draw a shadow around it, and one before it can have.) Default: not promised.
     fn keeps_opaque(&self, _instance: &RenderEffect) -> bool {
         false
     }
@@ -1583,6 +1624,28 @@ pub fn take_effect_shortages() -> Vec<EffectShortage> {
 /// had all it asked for.
 pub fn pictures_used(effect: &PrimPath) -> Option<usize> {
     let last = USED.lock().unwrap_or_else(|e| e.into_inner());
+    last.get(effect).copied()
+}
+
+/// [`most_drawn`].
+static CROWDED: std::sync::Mutex<std::collections::BTreeMap<PrimPath, u64>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// The effect of `p` draws `most` things (particles, hairs) at once and no more; its settings
+/// ask for `asked` in this frame. An effect that may leave some out says it at every frame:
+/// that there was room for all ends the warning in Effect Controls.
+pub fn draws_at_most(p: &EffectParams<'_>, most: u64, asked: u64) {
+    let mut last = CROWDED.lock().unwrap_or_else(|e| e.into_inner());
+    if asked > most {
+        last.insert(p.effect.path.clone(), most);
+    } else {
+        last.remove(&p.effect.path);
+    }
+}
+
+/// How many things `effect` drew when it last rendered, if it had to leave some out.
+pub fn most_drawn(effect: &PrimPath) -> Option<u64> {
+    let last = CROWDED.lock().unwrap_or_else(|e| e.into_inner());
     last.get(effect).copied()
 }
 

@@ -17,6 +17,7 @@ use std::time::Duration;
 use bae_model::{PrimPath, Value};
 use bae_motion::query;
 use bae_ui::Accessible as _;
+use bae_ui::color_picker::{self, ColorEdit};
 use bae_ui::icons::{self, Icon};
 use bae_ui::theme::{self, color};
 use bae_ui::{Keymap, PanelContext, Toolbar, tr, widgets};
@@ -1080,24 +1081,17 @@ fn paint_control(ui: &mut Ui, paint: &mut Paint, stroke: bool, mixed: bool) {
         };
         return;
     }
-    let picker = egui::Popup::from_response(&resp)
-        .id(Id::new(("paint_color", id)))
-        .open_memory((resp.clicked() && !alt).then_some(egui::SetOpenCommand::Toggle))
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-    picker.show(|ui| {
-        let mut c = color32(paint.color);
-        if egui::color_picker::color_picker_color32(ui, &mut c, egui::color_picker::Alpha::Opaque) {
-            paint.color = [
-                f64::from(c.r()) / 255.0,
-                f64::from(c.g()) / 255.0,
-                f64::from(c.b()) / 255.0,
-                1.0,
-            ];
-            if paint.kind == PaintKind::None {
-                paint.kind = PaintKind::Solid;
-            }
+    let mut rgba = paint.color;
+    let picker = Id::new(("paint_color", id));
+    let edit =
+        color_picker::swatch_picker(ui.ctx(), picker, resp.clicked(), tr(color_name), &mut rgba);
+    // Changed with OK only: one step to undo.
+    if let ColorEdit::Commit([r, g, b, _]) = edit {
+        paint.color = [r, g, b, 1.0];
+        if paint.kind == PaintKind::None {
+            paint.kind = PaintKind::Solid;
         }
-    });
+    }
 }
 
 fn paint_swatch(ui: &Ui, rect: Rect, paint: &Paint, stroke: bool, mixed: bool, hovered: bool) {

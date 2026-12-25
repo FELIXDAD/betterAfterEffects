@@ -2,6 +2,7 @@
 //! lost/outdated handling, and HDR / wide-gamut format discovery.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -214,6 +215,9 @@ pub fn pick_sdr_format(formats: &[wgpu::TextureFormat]) -> Option<wgpu::TextureF
         .or_else(|| formats.first().copied())
 }
 
+/// How long an idle GPU may leave a window without a free image.
+const UNSAID: Duration = Duration::from_secs(1);
+
 /// A presentable window surface on the shared device.
 pub struct WindowSurface {
     ctx: Arc<GpuContext>,
@@ -230,6 +234,8 @@ pub struct WindowSurface {
     unconfigured: bool,
     /// The window edge is being dragged (see [`WindowSurface::set_live_resize`]).
     live_resize: bool,
+    /// Since when there is no frame to draw in ([`WindowSurface::behind`]).
+    behind: Option<Instant>,
 }
 
 impl std::fmt::Debug for WindowSurface {
@@ -290,6 +296,7 @@ impl WindowSurface {
             sdr_format,
             configured: false,
             unconfigured: false,
+            behind: None,
             live_resize: false,
         };
         this.resize(width, height);
@@ -385,22 +392,13 @@ impl WindowSurface {
         }
     }
 
-    /// wgpu waits for the GPU to go idle before configuring and refuses when
-    /// another thread submitted meanwhile (the warm-ups at startup, playback
-    /// workers), leaving the surface unconfigured: that is tried again here,
-    /// and at the next acquire.
+    /// Errors are captured, to be tried again at the next acquire. Other
+    /// threads submitting meanwhile is not one (vendor/wgpu-core/BAE-PATCH.md).
     fn reconfigure(&mut self) {
-        const TRIES: u32 = 3;
         let device = self.ctx.device();
-        let mut error = None;
-        for _ in 0..TRIES {
-            let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-            self.surface.configure(device, &self.config);
-            error = pollster::block_on(scope.pop());
-            if error.is_none() {
-                break;
-            }
-        }
+        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        self.surface.configure(device, &self.config);
+        let error = pollster::block_on(scope.pop());
         if let Some(error) = &error {
             tracing::warn!("surface not configured, again at the next frame: {error}");
         }
@@ -429,16 +427,20 @@ impl WindowSurface {
         for attempt in 0..2 {
             match self.surface.get_current_texture() {
                 wgpu::CurrentSurfaceTexture::Success(texture) => {
+                    self.behind = None;
                     return Ok(Some(SurfaceFrame::new(texture, &self.config, &self.ctx)));
                 }
                 wgpu::CurrentSurfaceTexture::Suboptimal(texture) => {
+                    self.behind = None;
                     // Present this one; reconfigure before the next acquire.
                     let frame = SurfaceFrame::new(texture, &self.config, &self.ctx);
                     return Ok(Some(frame.suboptimal()));
                 }
-                wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
+                wgpu::CurrentSurfaceTexture::Timeout => {
+                    self.wait_no_longer_than(UNSAID);
                     return Ok(None);
                 }
+                wgpu::CurrentSurfaceTexture::Occluded => return Ok(None),
                 wgpu::CurrentSurfaceTexture::Outdated if attempt == 0 => self.reconfigure(),
                 wgpu::CurrentSurfaceTexture::Outdated => return Ok(None),
                 wgpu::CurrentSurfaceTexture::Lost => {
@@ -454,6 +456,32 @@ impl WindowSurface {
             }
         }
         Ok(None)
+    }
+
+    /// The last [`Self::acquire`] gave no frame because the GPU has not done the
+    /// ones before. What was to be seen is left out rather than put behind them:
+    /// the window asks again soon and draws what is new by then.
+    pub fn behind(&self) -> bool {
+        self.behind.is_some()
+    }
+
+    /// The GPU is behind. When it has nothing left to do and the system still
+    /// says of no image that it is free, the next acquire goes on all the same:
+    /// a window that stays as it is would be worse.
+    fn wait_no_longer_than(&mut self, longest: Duration) {
+        let since = *self.behind.get_or_insert_with(Instant::now);
+        #[cfg(windows)]
+        if since.elapsed() > longest
+            && let Ok(status) = self.ctx.device().poll(wgpu::PollType::Poll)
+            && status.is_queue_empty()
+            // SAFETY: only a flag of the swapchain is set.
+            && let Some(hal) = unsafe { self.surface.as_hal::<wgpu::hal::api::Dx12>() }
+        {
+            tracing::debug!("no image is free though the GPU has nothing to do");
+            hal.do_not_wait_once();
+        }
+        #[cfg(not(windows))]
+        let _ = (since, longest);
     }
 
     /// Tells the surface whether the user is live-resizing the window. On macOS

@@ -21,6 +21,7 @@
 
 mod bezier;
 mod bounds;
+pub mod camera_points;
 mod curve;
 pub mod edit;
 mod effect_params;
@@ -48,7 +49,7 @@ pub use evaluated::{
     AssetInfo, AttrError, Attrs, CameraState, DataRef, EvaluatedComp, EvaluatedEffect,
     EvaluatedLayer, EvaluatedMask, EvaluatedPrim, FrameBlending, GeometryState, Iris, LayerQuality,
     LayerSource, LayerSwitches, LightFalloff, LightState, LightType, MaskMotionBlur, MaterialState,
-    MeshState, ReadPrecomp, TextAnchor, TextPathOptions, TrackMatte,
+    MeshState, Pace, ReadPrecomp, TextAnchor, TextPathOptions, TrackMatte,
 };
 pub use expr::prewarm as prewarm_expressions;
 pub use expr::rewrite::{ExpressionToken, expression_tokens};

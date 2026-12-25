@@ -8,28 +8,28 @@ use bae_gpu::wgpu;
 use std::sync::Arc;
 
 const UNIFORM_SIZE: u32 = 160;
-const SOURCE: &str = bae_gpu::wgsl!("spatial.wgsl");
-const PIXEL: &str = bae_gpu::wgsl!("pixel.wgsl");
+const SOURCE: bae_gpu::Wgsl = crate::wgsl!("spatial.wgsl");
+const PIXEL: bae_gpu::Wgsl = crate::wgsl!("pixel.wgsl");
 /// Glow's two ends, run inside its blur.
 pub(super) const GLOW: blur::Pixels = blur::Pixels {
     name: "bae.effects/glow",
     first: true,
     alone: false,
-    wgsl: &[PIXEL, bae_gpu::wgsl!("glow.wgsl")],
+    wgsl: &[PIXEL, crate::wgsl!("glow.wgsl")],
 };
 /// Drop Shadow's: what goes over the original.
 pub(super) const SHADOW: blur::Pixels = blur::Pixels {
     name: "bae.effects/drop_shadow",
     first: false,
     alone: true,
-    wgsl: &[bae_gpu::wgsl!("shadow.wgsl")],
+    wgsl: &[crate::wgsl!("shadow.wgsl")],
 };
 /// Unsharp Mask's: straight colours in, the original sharpened out.
 pub(super) const UNSHARP: blur::Pixels = blur::Pixels {
     name: "bae.effects/unsharp",
     first: true,
     alone: false,
-    wgsl: &[PIXEL, bae_gpu::wgsl!("unsharp.wgsl")],
+    wgsl: &[PIXEL, crate::wgsl!("unsharp.wgsl")],
 };
 const ENTRIES: &[&str] = &[
     "matte_choke",
@@ -72,16 +72,6 @@ const UNFILTERED: &str = "
 fn src_inside(pos: vec2<f32>) -> vec4<f32> { return bilinear(src, f.src, pos); }
 ";
 
-/// Every texture of the app's: it works in 32-bit floats only on devices that
-/// filter them.
-pub(crate) fn filterable(rt: &Runtime, format: wgpu::TextureFormat) -> bool {
-    let kind = format.sample_type(None, Some(rt.device.features()));
-    matches!(
-        kind,
-        Some(wgpu::TextureSampleType::Float { filterable: true })
-    )
-}
-
 fn pipeline(
     rt: &Runtime,
     format: wgpu::TextureFormat,
@@ -117,8 +107,8 @@ fn pipeline(
                 PIXEL,
                 common::STORED,
                 crate::categories::noise_grain::LATTICE,
-                bae_gpu::wgsl!("stylize/stylize.wgsl"),
-                if filtered { FILTERED } else { UNFILTERED },
+                crate::wgsl!("stylize/stylize.wgsl"),
+                bae_gpu::Wgsl::plain(if filtered { FILTERED } else { UNFILTERED }),
             ]
             .concat()
             .replace("WORKING_FORMAT", blur::format_name(format)?),
@@ -131,7 +121,7 @@ fn pipeline(
 
 pub(crate) fn prewarm(rt: &Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
     for &entry in ENTRIES {
-        pipeline(rt, format, entry, filterable(rt, format))?;
+        pipeline(rt, format, entry, rt.filterable(format))?;
     }
     let (first, last, both) = ((true, false), (false, true), (true, true));
     for (pixels, steps) in [
@@ -152,8 +142,8 @@ pub(crate) fn prewarm(rt: &Runtime, format: wgpu::TextureFormat) -> Result<(), R
                 ("still", both, false),
                 ("box_rounds", first, false),
                 ("box_rounds", last, false),
-                ("downsample", first, false),
-                ("upsample", last, false),
+                ("halve", first, false),
+                ("enlarge", last, false),
             ],
         ),
         (
@@ -186,7 +176,7 @@ pub(crate) fn dispatch(
     how: Store,
 ) -> Result<GpuImage, RenderError> {
     let rt = gpu::runtime(target.gpu());
-    let filtered = filterable(&rt, input.texture.format());
+    let filtered = rt.filterable(input.texture.format());
     let kernel = pipeline(&rt, target.format(), entry, filtered)?;
     let image = drawn::output(target, &kernel, out, input.pixel_scale)?;
     dispatch_to(target, entry, input, aux, &image, coefficients, how)?;
@@ -208,7 +198,7 @@ pub(super) fn dispatch_to(
         &rt,
         target.format(),
         entry,
-        filterable(&rt, input.texture.format()),
+        rt.filterable(input.texture.format()),
     )?;
     let mut w = UniformWriter::with_size(UNIFORM_SIZE as usize);
     for (index, r) in [input.rect, aux.rect, out].iter().enumerate() {

@@ -1,17 +1,32 @@
 //! GPU particle simulation and layer-driven surface effects.
 mod balls;
+mod bubbles;
+mod cards;
 mod catalog;
+mod caustics;
+mod custom;
 mod emission;
 mod engine;
+mod flat;
+mod foam;
 pub(crate) mod glue;
 mod hair;
+mod history;
+mod near;
+mod pictures;
 mod pieces;
+mod play;
+mod playground;
 pub(crate) mod projection;
 pub(crate) use engine::{Engine, prewarm};
+mod patterns;
 mod scatter;
+mod shatter;
 mod solid;
 mod surface;
 mod water;
+mod wave_world;
+mod waves;
 
 use crate::effects::layer_input;
 use crate::{Builtin, EffectTarget, TargetEffect, common, gpu::UniformWriter, params::Params};
@@ -21,6 +36,31 @@ use bae_render::{
     effect::{LayerDependency, ParameterKeys},
 };
 use std::sync::Arc;
+
+/// The most particles or hairs of an effect in one frame. Of more the last to appear are
+/// drawn, and Effect Controls says so ([`things_asked`]). (Particle Playground has its own:
+/// `play::MOST`.)
+const MOST_AT_ONCE: u32 = 2_000_000;
+
+/// How many things (particles, hairs) these settings of effect `match_name` ask for at once in
+/// the long run (`value`: a parameter's value now); `None` for an effect that leaves none out
+/// ([`bae_render::effect::draws_at_most`]).
+pub fn things_asked(match_name: &str, value: impl Fn(u32) -> Option<f64>) -> Option<f64> {
+    let kind = match match_name {
+        "CC PS Classic" => Kind::Classic,
+        "CC PS LE Classic" => Kind::ClassicLe,
+        "CC Particle World" => Kind::World,
+        "CC Particle Systems II" => Kind::Systems,
+        "CC Mr. Mercury" => Kind::Mercury,
+        // (Its particles stay for ever, and how many a layer makes goes by its size.)
+        "ADBE Playgnd" => return Some(f64::INFINITY),
+        "CC Hair" => return Some(value(5)?.max(0.).powi(2)),
+        _ => return None,
+    };
+    let (rate, life, density) =
+        emission::births(kind, |id| value(id).map_or(1, |v| v.round() as i64))?;
+    Some(value(rate)?.max(0.) * value(life)?.max(0.) * density)
+}
 
 #[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,6 +88,15 @@ pub(crate) enum Kind {
     ClassicLe = 19,
     // CC Glue Gun (`glue.rs`).
     Glue = 20,
+}
+
+impl Kind {
+    /// What chance begins with, besides the effect's own Random Seed. The same for every
+    /// copy: in AE 26.2.1 all of these make the same picture on another layer, in another
+    /// comp and after other effects.
+    fn seed(self) -> u32 {
+        (self as u32 + 1).wrapping_mul(0x85eb_ca69)
+    }
 }
 
 pub(crate) fn builtin(kind: Kind) -> Builtin {
@@ -87,11 +136,11 @@ fn opacity_map(state: Option<&Value>) -> Option<[f32; 257]> {
 }
 
 /// CC Particle World in the place of AE's plug-in, whose controls draw the Opacity Map.
-struct World(Arc<Simulation>);
+struct World(Arc<dyn Effect>);
 
 impl Effect for World {
     fn def(&self) -> &EffectDef {
-        &self.0.def
+        self.0.def()
     }
 
     fn resolve_alias_by_keys(
@@ -138,7 +187,7 @@ impl Simulation {
     fn sources(&self) -> &[u32] {
         match self.kind {
             Kind::Hair => &[8],
-            Kind::Playground => &[201, 281, 501, 551, 253, 303, 353, 403, 423],
+            Kind::Playground => &playground::LAYERS,
             Kind::Foam => &[54, 58, 64],
             Kind::Wave => &[36],
             Kind::Caustics => &[2, 10, 70],
@@ -152,7 +201,7 @@ impl Simulation {
             return self
                 .sources()
                 .iter()
-                .map(|&id| water::dependency(p, id, id == 2))
+                .map(|&id| caustics::dependency(p, id, id == 2))
                 .collect();
         }
         if self.kind == Kind::World {
@@ -197,8 +246,23 @@ impl Simulation {
         }
         self.sources()
             .iter()
-            .map(|id| layer_input::dependency(p, *id, matches!((self.kind, *id), (Kind::Hair, 8))))
+            .map(|id| {
+                layer_input::dependency(
+                    p,
+                    *id,
+                    matches!((self.kind, *id), (Kind::Hair | Kind::Cards, 8)),
+                )
+            })
             .collect()
+    }
+}
+
+/// How `kind` keeps what it draws. AE has CC Particle World in 16 bpc at most, in a project of
+/// 32 too: nothing of it is above white.
+fn store(kind: Kind, p: &EffectParams<'_>) -> Store {
+    match p.store() {
+        Store::All if kind == Kind::World => Store::Whole16,
+        store => store,
     }
 }
 
@@ -219,10 +283,11 @@ impl Effect for Simulation {
 
     fn stand_in(&self, _: &EffectDef) -> Option<Arc<dyn Effect>> {
         (self.kind == Kind::World).then(|| {
-            Arc::new(World(Arc::new(Simulation {
+            let drawn = Arc::new(Simulation {
                 def: self.def.clone(),
                 kind: self.kind,
-            }))) as _
+            });
+            Arc::new(World(crate::ink::told(drawn, None))) as _
         })
     }
 
@@ -249,15 +314,18 @@ impl Effect for Simulation {
         self.kind != Kind::Scatter
     }
 
+    /// Shatter's custom map is read back once.
+    fn traces_inputs(&self) -> bool {
+        self.kind == Kind::Shatter
+    }
+
     fn integrated_parameters(&self) -> &'static [u32] {
         match self.kind {
             Kind::Classic => &[2, 3],
             Kind::ClassicLe => &[5, 6],
             Kind::World => &[4, 5],
             Kind::Mercury => &[6, 7],
-            Kind::Foam => &[14, 20],
             Kind::Systems | Kind::Drizzle => &[1, 2],
-            Kind::Playground => &[103],
             _ => &[],
         }
     }
@@ -268,7 +336,10 @@ impl Effect for Simulation {
             Kind::ClassicLe => &[3],
             Kind::Systems => &[4],
             Kind::Mercury => &[3],
-            Kind::Playground => &[101],
+            Kind::Playground => playground::OVER_TIME,
+            Kind::Shatter => shatter::OVER_TIME,
+            Kind::Wave => wave_world::OVER_TIME,
+            Kind::Foam => foam::OVER_TIME,
             _ => &[],
         }
     }
@@ -281,8 +352,11 @@ impl Effect for Simulation {
             Kind::ClassicLe => max_lifetime(v, 6),
             Kind::Systems => max_lifetime(v, 2),
             Kind::Mercury => max_lifetime(v, 7),
-            // The cannon keeps every particle: the whole emission so far.
-            Kind::Playground => t.max(0.),
+            // Every step of what it goes through.
+            Kind::Shatter => return shatter::times(t),
+            Kind::Wave => return wave_world::times(t),
+            Kind::Foam => return foam::times(t),
+            Kind::Playground => return playground::times(p),
             _ => return Vec::new(),
         };
         let fps = p.frame_rate.as_f64();
@@ -294,13 +368,13 @@ impl Effect for Simulation {
             .collect()
     }
 
-    fn mask_dependencies(&self, p: &EffectParams<'_>) -> Vec<bae_render::effect::MaskSelect> {
-        if self.kind == Kind::Playground
-            && let Some(Value::PrimRef(path)) = p.value(453)
-        {
-            vec![bae_render::effect::MaskSelect::One(path.clone())]
-        } else {
-            vec![]
+    /// The wall of Particle Playground.
+    fn path_dependencies(&self, p: &EffectParams<'_>) -> Option<bae_render::effect::MaskSelect> {
+        match p.value(453) {
+            Some(Value::PrimRef(path)) if self.kind == Kind::Playground => {
+                Some(bae_render::effect::MaskSelect::One(path.clone()))
+            }
+            _ => None,
         }
     }
     fn layer_dependencies(&self, p: &EffectParams<'_>) -> Vec<LayerDependency> {
@@ -343,11 +417,39 @@ impl<'a> Scene<'a> {
         }
     }
 
+    /// The value of the point `id`, from the corner of the layer in its pixels.
+    fn point(&self, id: u32) -> glam::DVec2 {
+        self.point_of(self.p, id)
+    }
+
+    /// [`Self::point`] as `p` has it, at another time.
+    fn point_of(&self, p: Params<'_>, id: u32) -> glam::DVec2 {
+        let size = glam::DVec2::from_array(self.size.map(f64::from));
+        match (p.raw(id), p.value(id)) {
+            (Some(Value::Vec2([x, y]) | Value::Vec3([x, y, _])), _) => {
+                glam::DVec2::new(*x, *y) - glam::DVec2::from_array(self.origin.map(f64::from))
+            }
+            // (A default is for a layer of 640 by 360.)
+            (None, Some(Value::Vec2([x, y]))) => {
+                glam::DVec2::new(*x, *y) / glam::DVec2::new(640., 360.) * size
+            }
+            _ => size * 0.5,
+        }
+    }
+
+    /// Card Dance's columns and rows.
+    fn cards(&self) -> [u32; 2] {
+        let whole = |id| self.p.f(id).round().clamp(1., 1000.) as u32;
+        let rows = whole(4);
+        let columns = if self.p.popup(2) == 2 { rows } else { whole(6) };
+        [columns, rows]
+    }
+
     fn controls(&self, kind: Kind, seed: u32) -> UniformWriter {
         let history_offset = 32 + CONTROL_COUNT * 16;
         let mut u = UniformWriter::with_size(CONFIG_BYTES);
         u.u32(0, kind as u32)
-            .u32(4, u32::from(!self.p.p.float))
+            .u32(4, u32::from(store(kind, self.p.p) != Store::All))
             .u32(8, seed)
             .f32s(16, &self.size)
             .f32(
@@ -361,19 +463,8 @@ impl<'a> Scene<'a> {
             let old = self.p.p.value(143).is_some();
             u.f32(32 + 143 * 16, f32::from(u8::from(old)));
         }
-        for (index, c) in self
-            .p
-            .def
-            .params
-            .iter()
-            .filter(|c| c.match_name.is_some())
-            .enumerate()
-        {
-            let slot = if kind == Kind::Playground {
-                index
-            } else {
-                c.id as usize
-            };
+        for c in self.p.def.params.iter().filter(|c| c.match_name.is_some()) {
+            let slot = c.id as usize;
             let offset = 32 + 16 * slot;
             match self.p.value(c.id) {
                 Some(Value::Vec2(pos)) => {
@@ -405,15 +496,6 @@ impl<'a> Scene<'a> {
         }
         let samples = self.p.p.parameter_samples;
         u.u32(history_offset, samples.len().min(64) as u32);
-        if kind == Kind::Playground {
-            for (offset, ids) in [(4, [502, 506, 510]), (8, [552, 556, 560])] {
-                let count = ids
-                    .iter()
-                    .rposition(|&id| self.p.popup(id) > 1)
-                    .map_or(0, |n| n + 1);
-                u.u32(history_offset + offset, count as u32);
-            }
-        }
         for (index, sample) in samples.iter().take(64).enumerate() {
             let value = |id| {
                 sample
@@ -433,7 +515,6 @@ impl<'a> Scene<'a> {
                 ]
             } else if let Some(Value::Vec2(xy)) = value(match kind {
                 Kind::Mercury | Kind::ClassicLe => 3,
-                Kind::Playground => 101,
                 _ => 4,
             }) {
                 [
@@ -457,11 +538,6 @@ impl<'a> Scene<'a> {
         u
     }
 
-    /// Slots per Particle Playground particle: Explode Particles splits each into five.
-    fn playground_children(&self) -> f64 {
-        if self.p.f(231) != 0. { 5. } else { 1. }
-    }
-
     /// How many sprites one submission draws: some 80 ms of an Apple M4's
     /// time, which slower GPUs take several times as long for. A few pixels of
     /// thin and small sprites come out one half-float step apart in parts;
@@ -483,8 +559,6 @@ impl<'a> Scene<'a> {
                 }
             }
             Kind::Mercury => [0.09 * (f(14) + f(15)) * layer; 2],
-            Kind::Foam => [0.044 * f(16) * layer * f(46) / f(48).max(0.1); 2],
-            Kind::Playground => [2. * f(136).max(f(202)).max(f(231)); 2],
             _ => return u32::MAX,
         };
         let [across, down] = roi.size().map(f64::from);
@@ -492,12 +566,8 @@ impl<'a> Scene<'a> {
         (1. / (1. / 1_048_576. + pixels / PIXELS)).ceil() as u32
     }
 
-    fn count(&self, k: Kind) -> u32 {
+    fn count(&self, k: Kind) -> u64 {
         let f = |id| self.p.f(id);
-        let tiles = |spacing: f64| {
-            (self.size[0] as f64 / spacing.max(1.)).ceil()
-                * (self.size[1] as f64 / spacing.max(1.)).ceil()
-        };
         let n = match k {
             Kind::Glue
             | Kind::World
@@ -507,37 +577,12 @@ impl<'a> Scene<'a> {
             | Kind::Drizzle
             | Kind::Scatter => 0.,
 
-            Kind::Mercury | Kind::Wave | Kind::Foam | Kind::Caustics => 0.,
-            Kind::Ball | Kind::Stars | Kind::Polly | Kind::Hair => 0.,
-            // The grid and the exploded layer; the cannon's births are intervals.
-            Kind::Playground => {
-                let grid = f(134).round() * f(135).round();
-                let explosion = if self.p.p.value(201).is_some() {
-                    tiles((2. * f(202)).max(2.))
-                } else {
-                    0.
-                };
-                ((grid + explosion) * self.playground_children()).min(2_000_000.)
-            }
+            Kind::Mercury | Kind::Wave | Kind::Foam | Kind::Caustics | Kind::Playground => 0.,
+            Kind::Ball | Kind::Stars | Kind::Polly | Kind::Hair | Kind::Cards | Kind::Shatter => 0.,
             Kind::Rain | Kind::Snow => f(1),
             Kind::Bubbles => f(1),
-            Kind::Shatter => {
-                let spacing = self.size[0] as f64 / f(10).max(1.);
-                let columns = f(10).ceil() + if f(6) == 3. { 1. } else { 0. };
-                columns * (self.size[1] as f64 / spacing).ceil() * if f(6) >= 19. { 2. } else { 1. }
-            }
-            Kind::Cards => {
-                f(4).round()
-                    * if self.p.popup(2) == 1 {
-                        f(6).round()
-                    } else {
-                        (f(4) * self.size[0] as f64 / self.size[1] as f64)
-                            .round()
-                            .max(1.)
-                    }
-            }
         };
-        n.ceil() as u32
+        n.ceil() as u64
     }
 }
 
@@ -549,9 +594,9 @@ impl TargetEffect for Simulation {
         input: &GpuImage,
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
-        // Wave World, Caustics and Scatter work on the render grid already;
+        // Caustics and Scatter work on the render grid already;
         // the others were written for full resolution: run on the texels.
-        if matches!(self.kind, Kind::Wave | Kind::Caustics | Kind::Scatter) {
+        if matches!(self.kind, Kind::Caustics | Kind::Scatter) {
             return self.encode_texels(target, params, input, roi);
         }
         crate::target::in_texel_space(target, params, input, roi, |target, input, roi| {
@@ -572,8 +617,8 @@ impl Simulation {
             return Ok(input.clone());
         }
         let p = Params::new(&self.def, params);
-        if matches!(self.kind, Kind::Wave | Kind::Caustics) {
-            return water::render(self.kind, target, p, input, roi);
+        if self.kind == Kind::Caustics {
+            return caustics::render(target, p, input, roi);
         }
         if self.kind == Kind::Scatter {
             return scatter::render(target, &p, input, roi);
@@ -596,19 +641,49 @@ impl Simulation {
         }
         let scene = Scene::of(p, input);
         let input = common::premultiplied(target, input)?;
-        let mut maps: Vec<_> = self
+        let maps: Vec<_> = self
             .inputs(params)
             .into_iter()
             .map(|dep| dep.and_then(|d| target.effect_layer(&d).cloned()))
             .collect();
+        if self.kind == Kind::Wave {
+            let rt = crate::gpu::runtime(target.gpu());
+            let waves = &engine::Engine::get(&rt)?.waves;
+            let ground = maps.first().and_then(Option::as_ref);
+            return wave_world::render(target, &scene, &input, ground, out, waves);
+        }
         if self.kind == Kind::Playground {
-            maps.insert(
-                4,
-                self.mask_dependencies(params)
-                    .first()
-                    .and_then(|s| target.effect_mask(s))
-                    .cloned(),
-            );
+            let rt = crate::gpu::runtime(target.gpu());
+            let play = &engine::Engine::get(&rt)?.play;
+            return playground::render(target, &scene, &input, &maps, out, play);
+        }
+        if self.kind == Kind::Foam {
+            let rt = crate::gpu::runtime(target.gpu());
+            let foam = &engine::Engine::get(&rt)?.foam;
+            let maps = [0, 1, 2].map(|i| maps.get(i).and_then(Option::as_ref));
+            return foam::render(target, &scene, &input, maps, out, foam);
+        }
+        if self.kind == Kind::Shatter {
+            let rt = crate::gpu::runtime(target.gpu());
+            let shatters = &engine::Engine::get(&rt)?.shatters;
+            let drawn = shatter::render(target, &scene, &input, &maps, out, shatters)?;
+            return match params.store() {
+                Store::All => Ok(drawn),
+                how => common::stored(target, &drawn, how),
+            };
+        }
+        if self.kind == Kind::Cards {
+            let rt = crate::gpu::runtime(target.gpu());
+            let cards = &engine::Engine::get(&rt)?.cards;
+            let maps: Vec<_> = maps
+                .into_iter()
+                .map(|map| map.map(|m| common::premultiplied(target, &m)).transpose())
+                .collect::<Result<_, _>>()?;
+            let drawn = cards::render(target, &scene, &input, &maps, out, cards)?;
+            return match params.store() {
+                Store::All => Ok(drawn),
+                how => common::stored(target, &drawn, how),
+            };
         }
         if let Kind::Ball | Kind::Stars | Kind::Polly | Kind::Hair = self.kind {
             let rt = crate::gpu::runtime(target.gpu());

@@ -15,16 +15,16 @@ use std::sync::Arc;
 static GROW_BOUNDS: Shader = Shader {
     label: "bae.effects/grow_bounds",
     source: &[
-        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("grow_bounds.wgsl"),
+        crate::wgsl!("../../effects/sampled.wgsl"),
+        crate::wgsl!("grow_bounds.wgsl"),
     ],
 };
 
 static CINEON: Shader = Shader {
     label: "bae.effects/cineon",
     source: &[
-        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("cineon.wgsl"),
+        crate::wgsl!("../../effects/sampled.wgsl"),
+        crate::wgsl!("cineon.wgsl"),
     ],
 };
 
@@ -136,15 +136,29 @@ pub(crate) fn cineon_converter() -> Builtin {
     effect
 }
 
+/// The menu `profiles`: those BAE cannot have say so.
+fn noted(profiles: &[&str]) -> Vec<String> {
+    let note = |p: &&str| match super::profiles::is_measured(p) {
+        true => format!("{p} (not available)"),
+        false => (*p).to_owned(),
+    };
+    profiles.iter().map(note).collect()
+}
+
+fn texts(all: &[String]) -> Vec<&str> {
+    all.iter().map(String::as_str).collect()
+}
+
 fn color_profile_converter() -> Builtin {
     let mut b = DefBuilder::new(
         "ADBE ProfileToProfile",
         "Color Profile Converter",
         "Utility",
     );
-    b = b.popup(1, "Input Profile", "输入配置文件", 1, INPUT_PROFILES);
+    let (inputs, outputs) = (noted(INPUT_PROFILES), noted(OUTPUT_PROFILES));
+    b = b.popup(1, "Input Profile", "输入配置文件", 1, &texts(&inputs));
     b = b.checkbox(2, "Linearize Input Profile", "线性化输入配置文件", false);
-    b = b.popup(3, "Output Profile", "输出配置文件", 1, OUTPUT_PROFILES);
+    b = b.popup(3, "Output Profile", "输出配置文件", 1, &texts(&outputs));
     b = b.checkbox(4, "Linearize Output Profile", "线性化输出配置文件", false);
     b = b.popup(
         5,
@@ -181,6 +195,9 @@ fn color_profile_converter() -> Builtin {
                 match *v {
                     "Project Working Space" => "项目工作空间",
                     "Embedded" => "嵌入",
+                    other if super::profiles::is_measured(other) => {
+                        return format!("{other}（不可用）");
+                    }
                     other => other,
                 }
                 .to_owned()
@@ -195,6 +212,9 @@ fn color_profile_converter() -> Builtin {
                 match *v {
                     "Project Working Space" => "项目工作空间",
                     "Embedded" => "嵌入",
+                    other if super::profiles::is_measured(other) => {
+                        return format!("{other}（不可用）");
+                    }
                     other => other,
                 }
                 .to_owned()
@@ -554,63 +574,107 @@ const OUTPUT_PROFILES: &[&str] = &[
     "Embedded",
 ];
 
+/// Every profile of both menus.
+#[cfg(test)]
+pub(super) fn every_profile() -> impl Iterator<Item = &'static str> {
+    let all = INPUT_PROFILES.iter().chain(OUTPUT_PROFILES).copied();
+    all.filter(|p| *p != "(-")
+}
+
+/// Where `label` stands in the menus (from 1).
+#[cfg(test)]
+pub(super) fn places(label: &str) -> (Option<i64>, Option<i64>) {
+    let at = |t: &[&str]| t.iter().position(|l| *l == label).map(|i| i as i64 + 1);
+    (at(INPUT_PROFILES), at(OUTPUT_PROFILES))
+}
+
+/// Whether the menus' `label` can be converted.
+#[cfg(test)]
+pub(super) fn is_known(label: &str) -> bool {
+    let (input, output) = places(label);
+    let one = |s| profile_processor(s).is_ok();
+    input.is_none_or(|i| one([i, 0, 1, 0, 3, 1, 1, 0, 0]))
+        && output.is_none_or(|o| one([1, 0, o, 0, 3, 1, 1, 0, 0]))
+}
+
 // Cineon controls describe an OCIO LogAffineTransform. Code values are in
 // 10-bit film density units; the black and white points anchor the linear side.
 pub(crate) fn profile_processor(
     s: [i64; 9],
 ) -> Result<bae_color::ColorTransform, bae_color::ColorError> {
     use bae_color::{ColorError, ColorSpace, builtin as b};
-    let choose = |id: i64, table: &[&str], linear: bool| -> Result<ColorSpace, ColorError> {
-        let label = table
-            .get(id.saturating_sub(1) as usize)
-            .copied()
-            .unwrap_or("");
-        let space = if label == "Project Working Space" || label == "Embedded" {
-            if s[8] == 1 { b::SRGB_LINEAR } else { b::SRGB }
-        } else if label == "Adobe RGB (1998)" {
-            b::ADOBE_RGB
-        } else if label == "image P3" {
-            b::DISPLAY_P3
-        } else if label.starts_with("sRGB") || label == "* wsRGB" {
-            b::SRGB
-        } else if label == "* wscRGB" {
-            b::SRGB_LINEAR
-        } else if label == "ACEScct" {
-            b::ACESCCT
-        } else if label.starts_with("ACEScg") {
-            b::ACESCG
-        } else if label.starts_with("ACES Academy") {
-            b::ACES2065_1
-        } else if label == "ARRI LogC3 Wide Color Gamut - EI 800" {
-            b::LOGC3_AWG3
-        } else if label == "Canon Cinema CLog3" {
-            b::CLOG3_CINEMA_GAMUT
-        } else if label == "Sony S-Gamut3.Cine/S-Log3" {
-            b::SLOG3_SGAMUT3_CINE
-        } else if label == "Sony S-Gamut3/S-Log3" {
-            b::SLOG3_SGAMUT3
-        } else if label == "Panasonic V-Gamut V-Log" {
-            b::VLOG_VGAMUT
-        } else if label == "Rec.709 Gamma 2.4" {
-            b::REC709_GAMMA24
-        } else if label == "Rec.2020 Gamma 2.4" {
-            b::REC2020_GAMMA24
-        } else if label == "Rec.2100 PQ" {
-            b::REC2100_PQ
-        } else if label == "Rec.2100 HLG W1000" {
-            b::REC2100_HLG
-        } else {
-            return Err(ColorError::Unsupported(format!("ICC profile: {label}")));
-        };
-        Ok(if linear {
-            space.linearized().unwrap_or(space)
-        } else {
-            space
-        })
+    let name = |id: i64, table: &[&'static str]| -> &'static str {
+        let at = id.saturating_sub(1) as usize;
+        table.get(at).copied().unwrap_or("")
     };
+    let choose =
+        |id: i64, table: &[&'static str], linear: bool| -> Result<ColorSpace, ColorError> {
+            let label = name(id, table);
+            // (Without a working space AE takes the project's colours as Rec.709 of a display, and
+            // without an embedded profile a layer's as Adobe RGB.)
+            let space = if label == "Project Working Space" {
+                match s[8] {
+                    1 => b::SRGB_LINEAR,
+                    _ => b::REC709_GAMMA24,
+                }
+            } else if label == "Embedded" || label == "Adobe RGB (1998)" {
+                b::ADOBE_RGB
+            } else if label == "image P3" {
+                b::DISPLAY_P3
+            } else if label.starts_with("sRGB") || label == "* wsRGB" {
+                b::SRGB
+            } else if label == "* wscRGB" {
+                b::SRGB_LINEAR
+            } else if label == "ACEScct" {
+                b::ACESCCT
+            } else if label.starts_with("ACEScg") {
+                b::ACESCG
+            } else if label.starts_with("ACES Academy") {
+                b::ACES2065_1
+            } else if label == "ARRI LogC3 Wide Color Gamut - EI 800" {
+                b::LOGC3_AWG3
+            } else if label == "Sony S-Gamut3.Cine/S-Log3" {
+                b::SLOG3_SGAMUT3_CINE
+            } else if label == "Sony S-Gamut3/S-Log3" {
+                b::SLOG3_SGAMUT3
+            } else if label == "Panasonic V-Gamut V-Log" {
+                b::VLOG_VGAMUT
+            } else if label == "Rec.709 Gamma 2.4" {
+                b::REC709_GAMMA24
+            } else if label == "Rec.2020 Gamma 2.4" {
+                b::REC2020_GAMMA24
+            } else if label == "Rec.2100 PQ" {
+                b::REC2100_PQ
+            } else if let Some(space) = super::profiles::space(label, linear) {
+                return Ok(space);
+            } else {
+                return Err(ColorError::Unsupported(format!("ICC profile: {label}")));
+            };
+            Ok(if linear {
+                space.linearized().unwrap_or(space)
+            } else {
+                space
+            })
+        };
     let input = choose(s[0], INPUT_PROFILES, s[1] != 0)?;
     let output = choose(s[2], OUTPUT_PROFILES, s[3] != 0)?;
-    input.transform_to(&output)
+    let scene = |id, table| super::profiles::is_scene(name(id, table));
+    let (from, to) = (scene(s[0], INPUT_PROFILES), scene(s[2], OUTPUT_PROFILES));
+    // 1: as the project says (AE's projects start with it on), 2: on, 3: off.
+    if from == to || s[6] == 3 {
+        return input.transform_to(&output);
+    }
+    let there = super::profiles::scene_to_display();
+    // In the primaries of the one that is of a display.
+    let (id, table) = if from {
+        (s[2], OUTPUT_PROFILES)
+    } else {
+        (s[0], INPUT_PROFILES)
+    };
+    let light = choose(id, table, true)?;
+    let middle = if from { there } else { there.inverse()? };
+    let (first, last) = (input.transform_to(&light)?, light.transform_to(&output)?);
+    Ok(first.then(&middle).then(&last))
 }
 
 #[cfg(test)]

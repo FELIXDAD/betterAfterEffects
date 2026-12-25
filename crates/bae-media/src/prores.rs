@@ -6,8 +6,9 @@
 //! each straight to full-range RGBA, 16 bit.
 
 use crate::MatrixCoefficients;
+use crate::share::Turn;
+use bae_gpu::wgpu::WriteOnly;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// What a frame header says (RDD 36 §5.1.1).
 #[derive(Clone, Debug, PartialEq)]
@@ -80,24 +81,60 @@ pub(crate) fn header(frame: &[u8]) -> Result<Header, Bad> {
     })
 }
 
+/// How to decode a frame into RGBA pixels.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Wish {
+    /// The alpha goes into the colours afterwards: nobody sees those of transparent
+    /// pixels (they come out black, where that is less work).
+    pub covers: bool,
+    /// Half as wide and high ([`has_half`]): each pixel is the mean of four, by their
+    /// alpha with `covers`.
+    pub half: bool,
+}
+
+/// Whether [`Wish::half`] is possible.
+pub(crate) fn has_half(header: &Header) -> bool {
+    let even = |size: usize| size > 0 && size.is_multiple_of(2);
+    header.chroma444 && header.interlace == 0 && even(header.width) && even(header.height)
+}
+
 /// Decodes `frame` into `out`: `width * height` RGBA pixels, 16-bit samples
 /// in native byte order, colour converted with the frame's matrix from video
-/// range to full range, alpha 65535 without an alpha channel.
-pub(crate) fn decode(frame: &[u8], out: &mut [u8], threads: usize) -> Result<Header, Bad> {
+/// range to full range, alpha 65535 without an alpha channel. Rows begin
+/// `stride` bytes apart.
+pub(crate) fn decode<'a>(
+    frame: &[u8],
+    out: impl Into<WriteOnly<'a, [u8]>>,
+    stride: usize,
+    threads: usize,
+    wish: Wish,
+) -> Result<Header, Bad> {
     let header = header(frame)?;
-    let (w, h) = (header.width, header.height);
-    if out.len() != w * h * 8 {
+    let (mut w, mut h) = (header.width, header.height);
+    if wish.half {
+        if !has_half(&header) {
+            return Err("this ProRes frame has no half size");
+        }
+        (w, h) = (w / 2, h / 2);
+    }
+    let mut out = out.into();
+    if out.len() != stride * h || stride < w * 8 {
         return Err("ProRes output buffer of the wrong size");
     }
     let (kr, kb) = header.matrix.luma_weights(w as u32, h as u32);
     let colors = Colors::new(kr, kb);
+    let covers = wish.covers && header.alpha != 0;
     if header.interlace == 0 {
+        let bands = match wish.half {
+            true => split(out, stride, 8, |band| Band::Half(band, covers)),
+            false => split(out, stride, 16, |band| Band::Rgba(band, covers)),
+        };
         decode_picture(
             frame,
             header.pictures,
             &header,
-            h,
-            split(out, w * 8),
+            header.height,
+            bands,
             &colors,
             threads,
         )?;
@@ -116,43 +153,55 @@ pub(crate) fn decode(frame: &[u8], out: &mut [u8], threads: usize) -> Result<Hea
             at,
             &header,
             rows,
-            split(&mut field, w * 8),
+            split((&mut *field).into(), w * 8, 16, |band| {
+                Band::Rgba(band, covers)
+            }),
             &colors,
             threads,
         )?;
         let first = usize::from(!is_top);
         for (r, row) in field.chunks_exact(w * 8).enumerate() {
             let y = 2 * r + first;
-            out[y * w * 8..(y + 1) * w * 8].copy_from_slice(row);
+            out.slice(y * stride..y * stride + w * 8)
+                .copy_from_slice(row);
         }
     }
     Ok(header)
 }
 
-/// The length and the row length of the Y, Cb and Cr planes of a frame, in
-/// bytes: 16-bit code values, video range.
-pub(crate) fn planes(header: &Header) -> [(usize, usize); 3] {
+/// The row lengths of the Y, Cb and Cr planes of a frame, in bytes: 16-bit code values,
+/// video range.
+pub(crate) fn planes(header: &Header) -> [usize; 3] {
     let chroma = match header.chroma444 {
         true => header.width,
         false => header.width.div_ceil(2),
     };
-    [header.width, chroma, chroma].map(|width| (width * 2 * header.height, width * 2))
+    [header.width, chroma, chroma].map(|width| width * 2)
 }
 
 /// [`decode`] of a progressive frame without alpha, for a GPU that converts
-/// the colours: `out` takes the three [`planes`] one after another, half as
-/// much to upload.
-pub(crate) fn decode_planes(frame: &[u8], out: &mut [u8], threads: usize) -> Result<Header, Bad> {
+/// the colours: `out` takes the three [`planes`] one after another, their rows
+/// `strides` apart, half as much to upload.
+pub(crate) fn decode_planes(
+    frame: &[u8],
+    out: WriteOnly<'_, [u8]>,
+    strides: [usize; 3],
+    threads: usize,
+) -> Result<Header, Bad> {
     let header = header(frame)?;
-    let [luma, cb, cr] = planes(&header);
-    if header.interlace != 0 || header.alpha != 0 || out.len() != luma.0 + cb.0 + cr.0 {
+    let fits = strides
+        .iter()
+        .zip(planes(&header))
+        .all(|(&s, row)| s >= row);
+    let size = strides.iter().sum::<usize>() * header.height;
+    if header.interlace != 0 || header.alpha != 0 || !fits || out.len() != size {
         return Err("not a progressive ProRes frame without alpha");
     }
-    let (y, chroma) = out.split_at_mut(luma.0);
-    let (u, v) = chroma.split_at_mut(cb.0);
-    let rows = |plane: usize| 16 * plane;
-    let bands = y.chunks_mut(rows(luma.1));
-    let bands = bands.zip(u.chunks_mut(rows(cb.1)).zip(v.chunks_mut(rows(cr.1))));
+    let (y, chroma) = out.split_at(strides[0] * header.height);
+    let (u, v) = chroma.split_at(strides[1] * header.height);
+    let [y, u, v] = [(y, strides[0]), (u, strides[1]), (v, strides[2])]
+        .map(|(plane, stride)| split(plane, stride, 16, |band| band).into_iter());
+    let bands = y.zip(u.zip(v));
     let bands = bands.map(|(y, (u, v))| Band::Planes([y, u, v])).collect();
     let colors = Colors::new(0.0, 0.0);
     decode_picture(
@@ -167,14 +216,49 @@ pub(crate) fn decode_planes(frame: &[u8], out: &mut [u8], threads: usize) -> Res
     Ok(header)
 }
 
-/// 16 rows of the picture to fill.
+/// 16 rows of the picture to fill, or the memory of the graphics card for them: nothing
+/// is ever read from there.
 enum Band<'a> {
-    Rgba(&'a mut [u8]),
-    Planes([&'a mut [u8]; 3]),
+    /// And whether [`Wish::covers`].
+    Rgba(Rows<'a>, bool),
+    /// 8 rows of it at [`Wish::half`].
+    Half(Rows<'a>, bool),
+    Planes([Rows<'a>; 3]),
 }
 
-fn split(out: &mut [u8], stride: usize) -> Vec<Band<'_>> {
-    out.chunks_mut(stride * 16).map(Band::Rgba).collect()
+/// Rows and how many bytes apart they begin.
+struct Rows<'a>(WriteOnly<'a, [u8]>, usize);
+
+// SAFETY: it is the only way to its bytes, like a `&mut [u8]`. (`WriteOnly` says so
+// itself, but only of types with a size.)
+unsafe impl Send for Rows<'_> {}
+
+impl Rows<'_> {
+    /// Pixels of row `y`, from byte `x` on.
+    #[inline(always)]
+    fn write(&mut self, x: usize, y: usize, pixels: &[u8]) {
+        let from = y * self.1 + x;
+        self.0
+            .slice(from..from + pixels.len())
+            .copy_from_slice(pixels);
+    }
+}
+
+/// `rows` rows each.
+fn split<'a, T>(
+    mut out: WriteOnly<'a, [u8]>,
+    stride: usize,
+    rows: usize,
+    band: impl Fn(Rows<'a>) -> T,
+) -> Vec<T> {
+    let mut bands = Vec::new();
+    while !out.is_empty() {
+        let size = (stride * rows).min(out.len());
+        let (now, rest) = out.split_at(size);
+        bands.push(band(Rows(now, stride)));
+        out = rest;
+    }
+    bands
 }
 
 /// Decodes the picture at `at` (`rows` luma rows tall) into `bands`; returns
@@ -229,13 +313,23 @@ fn decode_picture(
     let work = Mutex::new(bands.into_iter().zip(rows_of_slices).enumerate());
     let failed = Mutex::new(None);
     let picture_rows = rows;
-    let decode_rows = || {
+    let turn = Turn::new(threads.min(height_mb).saturating_sub(1), threads);
+    // Where `helps`, until another picture needs this thread more; else `more` can get
+    // it help.
+    let decode_rows = |helps: bool, more: &dyn Fn(usize)| {
         let mut scratch = Scratch::default();
         loop {
-            let next = work.lock().unwrap().next();
-            let Some((i, (mut band, spans))) = next else {
+            if helps && turn.leaves() {
                 return;
+            }
+            let (next, left) = {
+                let mut work = work.lock().unwrap();
+                (work.next(), work.len())
             };
+            let Some((i, (mut band, spans))) = next else {
+                break;
+            };
+            more(left);
             let valid = (picture_rows - 16 * i).min(16);
             let mut mb_x = 0;
             for (slice, &mbs) in spans.into_iter().zip(&slices) {
@@ -247,48 +341,33 @@ fn decode_picture(
                 let decoded = decode_slice(slice, header, place, colors, &mut band, &mut scratch);
                 if let Err(e) = decoded {
                     *failed.lock().unwrap() = Some(e);
-                    return;
+                    break;
                 }
                 mb_x += mbs;
             }
         }
-    };
-    let helpers = Helpers::take(threads.min(height_mb).saturating_sub(1), threads);
-    std::thread::scope(|scope| {
-        for _ in 0..helpers.0 {
-            let thread = std::thread::Builder::new().name("bae-prores".into());
-            // Without a thread the others decode its rows.
-            let _ = thread.spawn_scoped(scope, decode_rows);
+        if helps {
+            turn.ended();
         }
-        decode_rows();
+    };
+    let help = || decode_rows(true, &|_| ());
+    std::thread::scope(|scope| {
+        decode_rows(false, &|left| {
+            while turn.joins(left) {
+                let thread = std::thread::Builder::new().name("bae-prores".into());
+                // Without a thread the others decode its rows.
+                if thread.spawn_scoped(scope, help).is_err() {
+                    turn.ended();
+                    break;
+                }
+            }
+        });
     });
-    drop(helpers);
+    crate::timing::Steps::note(|steps| steps.threads = turn.threads());
+    drop(turn);
     match failed.into_inner().unwrap() {
         Some(e) => Err(e),
         None => Ok(size),
-    }
-}
-
-/// Threads that help the ones asking for a frame. Several movies at once
-/// share as many as there are cores.
-struct Helpers(usize);
-
-static HELPING: AtomicUsize = AtomicUsize::new(0);
-
-impl Helpers {
-    fn take(wanted: usize, most: usize) -> Self {
-        let mut got = 0;
-        let _ = HELPING.try_update(Ordering::Relaxed, Ordering::Relaxed, |busy| {
-            got = wanted.min(most.saturating_sub(busy));
-            Some(busy + got)
-        });
-        Helpers(got)
-    }
-}
-
-impl Drop for Helpers {
-    fn drop(&mut self) {
-        HELPING.fetch_sub(self.0, Ordering::Relaxed);
     }
 }
 
@@ -298,12 +377,14 @@ type Block = [f32; 64];
 /// Buffers one slice decodes into (kept per thread).
 #[derive(Default)]
 struct Scratch {
+    /// All 0 between two slices: most blocks have few coefficients or none.
     blocks: Vec<Block>,
     /// Blocks with more than their DC coefficient.
     ac: Vec<bool>,
     /// Reconstructed samples (−256..256) of the luma, Cb and Cr planes,
     /// `16 * mbs` (chroma 4:2:2: `8 * mbs`) wide and 16 tall.
     planes: [Vec<f32>; 3],
+    /// 16 bits deep.
     alpha: Vec<u16>,
 }
 
@@ -316,7 +397,90 @@ struct Place {
     rows: usize,
 }
 
+/// What a slice is made of.
+struct Parts<'a> {
+    q_scale: i32,
+    /// Y, Cb and Cr.
+    coefficients: [&'a [u8]; 3],
+    alpha: &'a [u8],
+}
+
+impl<'a> Parts<'a> {
+    fn of(slice: &'a [u8], header: &Header) -> Result<Self, Bad> {
+        let byte = |at: usize| slice.get(at).copied().ok_or("short ProRes slice header");
+        let word =
+            |at: usize| Ok::<_, Bad>(usize::from(u16::from_be_bytes([byte(at)?, byte(at + 1)?])));
+        let header_size = usize::from(byte(0)? >> 3);
+        let index = byte(1)?;
+        let q_scale = match index {
+            1..=128 => i32::from(index),
+            129..=224 => 128 + 4 * (i32::from(index) - 128),
+            _ => return Err("reserved ProRes quantization index"),
+        };
+        let y_size = word(2)?;
+        let cb_size = word(4)?;
+        let cr_size = if header.alpha != 0 {
+            word(6)?
+        } else {
+            slice
+                .len()
+                .checked_sub(header_size + y_size + cb_size)
+                .ok_or("short ProRes slice")?
+        };
+        let part =
+            |from: usize, size: usize| slice.get(from..from + size).ok_or("short ProRes slice");
+        Ok(Parts {
+            q_scale,
+            coefficients: [
+                part(header_size, y_size)?,
+                part(header_size + y_size, cb_size)?,
+                part(header_size + y_size + cb_size, cr_size)?,
+            ],
+            alpha: slice
+                .get(header_size + y_size + cb_size + cr_size..)
+                .unwrap_or_default(),
+        })
+    }
+}
+
+/// Decodes a slice into `band`.
 fn decode_slice(
+    slice: &[u8],
+    header: &Header,
+    place: Place,
+    colors: &Colors,
+    band: &mut Band<'_>,
+    s: &mut Scratch,
+) -> Result<(), Bad> {
+    #[cfg(target_arch = "x86_64")]
+    {
+        /// [`any_slice`], compiled for processors since 2013: the same result, with
+        /// longer vectors and shifts that take one step.
+        #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt")]
+        fn wide(
+            slice: &[u8],
+            header: &Header,
+            place: Place,
+            colors: &Colors,
+            band: &mut Band<'_>,
+            s: &mut Scratch,
+        ) -> Result<(), Bad> {
+            any_slice(slice, header, place, colors, band, s)
+        }
+        if is_x86_feature_detected!("avx2")
+            && is_x86_feature_detected!("bmi1")
+            && is_x86_feature_detected!("bmi2")
+            && is_x86_feature_detected!("lzcnt")
+        {
+            // SAFETY: the processor has all of it.
+            return unsafe { wide(slice, header, place, colors, band, s) };
+        }
+    }
+    any_slice(slice, header, place, colors, band, s)
+}
+
+#[inline(always)]
+fn any_slice(
     slice: &[u8],
     header: &Header,
     Place { mb_x, mbs, rows }: Place,
@@ -324,93 +488,44 @@ fn decode_slice(
     band: &mut Band<'_>,
     s: &mut Scratch,
 ) -> Result<(), Bad> {
-    let byte = |at: usize| slice.get(at).copied().ok_or("short ProRes slice header");
-    let word =
-        |at: usize| Ok::<_, Bad>(usize::from(u16::from_be_bytes([byte(at)?, byte(at + 1)?])));
-    let header_size = usize::from(byte(0)? >> 3);
-    let index = byte(1)?;
-    let q_scale = match index {
-        1..=128 => i32::from(index),
-        129..=224 => 128 + 4 * (i32::from(index) - 128),
-        _ => return Err("reserved ProRes quantization index"),
-    };
-    let y_size = word(2)?;
-    let cb_size = word(4)?;
-    let cr_size = if header.alpha != 0 {
-        word(6)?
+    let parts = Parts::of(slice, header)?;
+    if header.alpha != 0 {
+        s.alpha.clear();
+        s.alpha.resize(16 * mbs * rows, 0);
+        alpha(parts.alpha, header.alpha, &mut s.alpha);
+    }
+    let whole = Place { mb_x, mbs, rows };
+    if let Band::Half(band, covers) = band {
+        return halve(&parts, header, whole, colors, *covers, band, s);
+    }
+    let covers = matches!(band, Band::Rgba(_, true));
+    let clear = if covers {
+        clear_macroblocks(&s.alpha, mbs)
     } else {
-        slice
-            .len()
-            .checked_sub(header_size + y_size + cb_size)
-            .ok_or("short ProRes slice")?
+        0
     };
-    let part = |from: usize, size: usize| slice.get(from..from + size).ok_or("short ProRes slice");
-    let y_data = part(header_size, y_size)?;
-    let cb_data = part(header_size + y_size, cb_size)?;
-    let cr_data = part(header_size + y_size + cb_size, cr_size)?;
-    let chroma_blocks = if header.chroma444 { 4 } else { 2 };
+    if clear.count_ones() as usize == mbs {
+        let columns = header.width.saturating_sub(16 * mb_x).min(16 * mbs);
+        if let Band::Rgba(band, _) = band {
+            for y in 0..rows {
+                band.write(128 * mb_x, y, &[0; WIDEST * 8][..columns * 8]);
+            }
+        }
+        return Ok(());
+    }
+    let Scratch {
+        blocks, ac, planes, ..
+    } = s;
+    reconstruct(&parts, header, (mbs, clear), 8, blocks, ac, planes)?;
     let luma_width = 16 * mbs;
     let chroma_width = if header.chroma444 {
         luma_width
     } else {
         8 * mbs
     };
-    for (plane, (data, blocks, weights)) in [
-        (y_data, 4, &header.luma_weights),
-        (cb_data, chroma_blocks, &header.chroma_weights),
-        (cr_data, chroma_blocks, &header.chroma_weights),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let n = blocks * mbs;
-        s.blocks.clear();
-        s.blocks.resize(n, [0.0; 64]);
-        s.ac.clear();
-        s.ac.resize(n, false);
-        let scale = scales(weights, q_scale);
-        coefficients(
-            data,
-            header.interlace != 0,
-            &scale,
-            &mut s.blocks,
-            &mut s.ac,
-        )?;
-        let width = if plane == 0 { luma_width } else { chroma_width };
-        let samples = &mut s.planes[plane];
-        samples.resize(width * 16, 0.0);
-        for (k, (block, &ac)) in s.blocks.iter_mut().zip(&s.ac).enumerate() {
-            // Block k: macroblock k / blocks, block k % blocks (Figures 6–8).
-            let (m, b) = (k / blocks, k % blocks);
-            let (bx, by) = match (plane, blocks) {
-                (0, _) => (16 * m + 8 * (b & 1), 8 * (b >> 1)),
-                (_, 2) => (8 * m, 8 * b),
-                _ => (16 * m + 8 * (b >> 1), 8 * (b & 1)),
-            };
-            let out = &mut samples[by * width + bx..];
-            if ac {
-                idct(block, out, width);
-            } else {
-                for row in out.chunks_mut(width).take(8) {
-                    row[..8].fill(block[0]);
-                }
-            }
-        }
-    }
-    if header.alpha != 0 {
-        let from = header_size + y_size + cb_size + cr_size;
-        let values = luma_width * rows;
-        s.alpha.clear();
-        s.alpha.resize(values, 0);
-        alpha(
-            slice.get(from..).unwrap_or_default(),
-            header.alpha,
-            &mut s.alpha,
-        );
-    }
     // Into the band, the excess columns dropped.
     let band = match band {
-        Band::Rgba(band) => band,
+        Band::Rgba(band, _) | Band::Half(band, _) => band,
         Band::Planes(bands) => {
             for (plane, band) in bands.iter_mut().enumerate() {
                 let (width, per_mb) = match (plane, header.chroma444) {
@@ -421,19 +536,20 @@ fn decode_slice(
                 let columns = width.saturating_sub(x0).min(wide);
                 for y in 0..rows {
                     let from = &s.planes[plane][y * wide..][..columns];
-                    let to = &mut band[(y * width + x0) * 2..][..columns * 2];
-                    code_values(from, to);
+                    let mut to = [0; WIDEST * 2];
+                    code_values(from, &mut to);
+                    band.write(x0 * 2, y, &to[..columns * 2]);
                 }
             }
             return Ok(());
         }
     };
-    let stride = header.width * 8;
     let x0 = 16 * mb_x;
     let columns = header.width.saturating_sub(x0).min(luma_width);
     let [luma, cb, cr] = &s.planes;
     let (mut u, mut v) = ([0.0; WIDEST], [0.0; WIDEST]);
     let mut alpha = [u16::MAX; WIDEST];
+    let mut row = [0; WIDEST * 8];
     for y in 0..rows {
         for (plane, out) in [(cb, &mut u), (cr, &mut v)] {
             let row = &plane[y * chroma_width..(y + 1) * chroma_width];
@@ -453,22 +569,213 @@ fn decode_slice(
             }
         }
         let values = y * luma_width..(y + 1) * luma_width;
-        match header.alpha {
-            0 => {}
-            1 => {
-                for (a, &value) in alpha.iter_mut().zip(&s.alpha[values.clone()]) {
-                    *a = value * 257;
-                }
-            }
-            _ => alpha[..luma_width].copy_from_slice(&s.alpha[values.clone()]),
+        if header.alpha != 0 {
+            alpha[..luma_width].copy_from_slice(&s.alpha[values.clone()]);
         }
-        let row = &mut band[y * stride + x0 * 8..y * stride + (x0 + columns) * 8];
-        colors.convert(&luma[values], &u, &v, &alpha, row);
+        colors.convert(&luma[values], &u, &v, &alpha, &mut row);
+        band.write(8 * x0, y, &row[..columns * 8]);
     }
     Ok(())
 }
 
+/// The macroblocks (a bit each) whose `alpha` is 0 everywhere.
+#[inline(always)]
+fn clear_macroblocks(alpha: &[u16], mbs: usize) -> u8 {
+    let mut seen = [0_u16; 8];
+    for row in alpha.chunks_exact(16 * mbs) {
+        for (seen, values) in seen.iter_mut().zip(row.as_chunks::<16>().0) {
+            *seen |= values.iter().fold(0, |all, &a| all | a);
+        }
+    }
+    (0..mbs).fold(0, |clear, m| clear | u8::from(seen[m] == 0) << m)
+}
+
+/// The samples of a slice into `planes`: `side` (8 or, at half size, 4) by each block.
+/// Those of `clear` macroblocks (a bit each) are not looked at: 0.
+#[inline(always)]
+fn reconstruct(
+    parts: &Parts<'_>,
+    header: &Header,
+    (mbs, clear): (usize, u8),
+    side: usize,
+    out: &mut Vec<Block>,
+    ac: &mut Vec<bool>,
+    planes: &mut [Vec<f32>; 3],
+) -> Result<(), Bad> {
+    let chroma_blocks = if header.chroma444 { 4 } else { 2 };
+    let all = (4 + 2 * chroma_blocks) * mbs;
+    if out.len() < all {
+        out.resize(all, [0.0; 64]);
+    }
+    let out = &mut out[..all];
+    ac.clear();
+    ac.resize(all, false);
+    let read = {
+        let (y, chroma) = out.split_at_mut(4 * mbs);
+        let (cb, cr) = chroma.split_at_mut(chroma_blocks * mbs);
+        let (y_ac, chroma) = ac.split_at_mut(4 * mbs);
+        let (cb_ac, cr_ac) = chroma.split_at_mut(chroma_blocks * mbs);
+        let [y_data, cb_data, cr_data] = parts.coefficients;
+        let lane = |data, weights, out, ac| {
+            let scale = scales(weights, parts.q_scale);
+            Lane::new(data, header.interlace != 0, scale, out, ac)
+        };
+        let lanes = [
+            lane(y_data, &header.luma_weights, y, y_ac),
+            lane(cb_data, &header.chroma_weights, cb, cb_ac),
+            lane(cr_data, &header.chroma_weights, cr, cr_ac),
+        ];
+        match lanes {
+            [Ok(y), Ok(cb), Ok(cr)] => coefficients([y, cb, cr]),
+            [y, cb, cr] => y.and(cb).and(cr).map(|_| ()),
+        }
+    };
+    if read.is_err() {
+        out.fill([0.0; 64]);
+        return read;
+    }
+    let (mut out, mut ac) = (out, ac.as_slice());
+    for (plane, samples) in planes.iter_mut().enumerate() {
+        let blocks = if plane == 0 { 4 } else { chroma_blocks };
+        let width = blocks / 2 * side * mbs;
+        samples.resize(width * 2 * side, 0.0);
+        let (now, rest) = out.split_at_mut(blocks * mbs);
+        let (now_ac, rest_ac) = ac.split_at(blocks * mbs);
+        (out, ac) = (rest, rest_ac);
+        for (k, (block, &ac)) in now.iter_mut().zip(now_ac).enumerate() {
+            // Block k: macroblock k / blocks, block k % blocks (Figures 6–8).
+            let (m, b) = (k / blocks, k % blocks);
+            let (bx, by) = match (plane, blocks) {
+                (0, _) => (2 * m + (b & 1), b >> 1),
+                (_, 2) => (m, b),
+                _ => (2 * m + (b >> 1), b & 1),
+            };
+            let to = &mut samples[(by * width + bx) * side..];
+            let hidden = clear >> m & 1 == 1;
+            if ac && !hidden {
+                match side {
+                    8 => idct(block, to, width),
+                    _ => idct_half(block, to, width),
+                }
+            } else {
+                let value = if hidden { 0.0 } else { block[0] };
+                for row in to.chunks_mut(width).take(side) {
+                    row[..side].fill(value);
+                }
+            }
+            match ac {
+                true => block.fill(0.0),
+                false => block[0] = 0.0,
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A slice of a frame with full chroma at half its size ([`Wish::half`]) into `band`.
+/// The transform goes to half the size directly: that is exactly the mean of each four
+/// samples. The mean of four colours by their alpha is only the same as long as the
+/// alpha is, so a slice that has it otherwise is decoded whole.
+#[inline(always)]
+fn halve(
+    parts: &Parts<'_>,
+    header: &Header,
+    Place { mb_x, mbs, rows }: Place,
+    colors: &Colors,
+    covers: bool,
+    band: &mut Rows<'_>,
+    s: &mut Scratch,
+) -> Result<(), Bad> {
+    /// Four alpha values are the same up to here: a 64th of the whole. The colour is
+    /// wrong by less than a 256th then even if black and white pixels were next to
+    /// each other.
+    const SAME: u16 = 1 << 10;
+    let (width, wide) = (header.width / 2, 8 * mbs);
+    let columns = width.saturating_sub(8 * mb_x).min(wide);
+    let mut means = [[u16::MAX; WIDEST]; 8];
+    let mut clear = 0;
+    let mut same = true;
+    if header.alpha != 0 {
+        clear = clear_macroblocks(&s.alpha, mbs);
+        if !covers {
+            clear = 0;
+        } else if clear.count_ones() as usize == mbs {
+            for y in 0..rows / 2 {
+                band.write(64 * mb_x, y, &[0; WIDEST * 8][..columns * 8]);
+            }
+            return Ok(());
+        }
+        let mut most = 0;
+        for (means, two) in means.iter_mut().zip(s.alpha.chunks_exact(32 * mbs)) {
+            let (upper, lower) = two.split_at(16 * mbs);
+            let pairs = upper
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .zip(lower.as_chunks::<2>().0);
+            for (mean, (&[a, b], &[c, d])) in means.iter_mut().zip(pairs) {
+                most = most.max(a.max(b).max(c.max(d)) - a.min(b).min(c.min(d)));
+                *mean =
+                    ((u32::from(a) + u32::from(b) + u32::from(c) + u32::from(d) + 2) / 4) as u16;
+            }
+        }
+        same = !covers || most <= SAME;
+    }
+    let Scratch {
+        blocks,
+        ac,
+        planes,
+        alpha,
+    } = s;
+    let row_of = |plane: &[f32], y: usize, wide: usize| {
+        let mut row = [0.0; WIDEST];
+        row[..wide].copy_from_slice(&plane[y * wide..][..wide]);
+        row
+    };
+    let side = if same { 4 } else { 8 };
+    reconstruct(parts, header, (mbs, clear), side, blocks, ac, planes)?;
+    let [luma, cb, cr] = &*planes;
+    let mut row = [0; WIDEST * 8];
+    for y in 0..rows / 2 {
+        if same {
+            let (u, v) = (row_of(cb, y, wide), row_of(cr, y, wide));
+            colors.convert(&luma[y * wide..][..wide], &u, &v, &means[y], &mut row);
+            band.write(64 * mb_x, y, &row[..columns * 8]);
+            continue;
+        }
+        let mut sums = [[0.0; WIDEST]; 4];
+        for y in [2 * y, 2 * y + 1] {
+            let of = |plane: &'_ [f32]| -> [f32; WIDEST] { row_of(plane, y, 2 * wide) };
+            let alpha = &alpha[2 * wide * y..][..2 * wide];
+            colors.weigh(&of(luma), &of(cb), &of(cr), alpha, &mut sums);
+        }
+        mix(&sums, &means[y], &mut row);
+        band.write(64 * mb_x, y, &row[..columns * 8]);
+    }
+    Ok(())
+}
+
+/// Colours by their alpha and that, summed over two rows ([`Colors::weigh`]), as one
+/// pixel for each two columns; `means` is their alpha.
+#[inline(always)]
+fn mix(sums: &[[f32; WIDEST]; 4], means: &[u16; WIDEST], out: &mut [u8; WIDEST * 8]) {
+    let [r, g, b, a] = sums.each_ref().map(|sums| sums.as_chunks::<2>().0);
+    let colours = r.iter().zip(g).zip(b).zip(a).zip(means);
+    for (out, ((((r, g), b), a), &mean)) in out.as_chunks_mut::<8>().0.iter_mut().zip(colours) {
+        let all = 1.0 / (a[0] + a[1]).max(1.0);
+        let whole = |c: &[f32; 2]| {
+            let value = (c[0] + c[1]) * all + 0.5;
+            // SAFETY: a mean of values up to 65535: positive, finite and far below what
+            // an `i32` holds.
+            unsafe { value.to_int_unchecked::<i32>() as u32 as u64 }
+        };
+        let pixel = whole(r) | whole(g) << 16 | whole(b) << 32 | u64::from(mean) << 48;
+        *out = pixel.to_le_bytes();
+    }
+}
+
 /// Reconstructed samples as 16-bit code values, (v + 256) / 512 of 65536.
+#[inline(always)]
 fn code_values(from: &[f32], to: &mut [u8]) {
     for (&v, to) in from.iter().zip(to.as_chunks_mut::<2>().0) {
         let value = ((v + 256.0) * 128.0).clamp(0.0, 65535.0) + 0.5;
@@ -509,7 +816,30 @@ impl Colors {
         }
     }
 
+    /// Adds the colours of a row, each times its alpha, and the alpha to `sums`.
+    #[inline(always)]
+    fn weigh(
+        &self,
+        y: &[f32; WIDEST],
+        u: &[f32; WIDEST],
+        v: &[f32; WIDEST],
+        alpha: &[u16],
+        sums: &mut [[f32; WIDEST]; 4],
+    ) {
+        let [red, green, blue, all] = sums;
+        for (x, &a) in alpha.iter().enumerate().take(WIDEST) {
+            let a = f32::from(a);
+            let y = y[x] * LUMA_GAIN + self.offset;
+            let seen = |value: f32| value.clamp(0.0, 65535.0) * a;
+            red[x] += seen(y + v[x] * self.red);
+            green[x] += seen(y - u[x] * self.green[0] - v[x] * self.green[1]);
+            blue[x] += seen(y + u[x] * self.blue);
+            all[x] += a;
+        }
+    }
+
     /// One row into `out`, 8 bytes each.
+    #[inline(always)]
     fn convert(
         &self,
         y: &[f32],
@@ -588,11 +918,13 @@ struct Bits<'a> {
 }
 
 impl Bits<'_> {
+    #[inline(always)]
     fn left(&self) -> usize {
         (self.data.len() * 8).saturating_sub(self.pos)
     }
 
     /// The next 57 bits at least, in the top of the word.
+    #[inline(always)]
     fn peek(&self) -> u64 {
         let at = self.pos / 8;
         let word = match self.data.get(at..at + 8) {
@@ -611,6 +943,7 @@ impl Bits<'_> {
     }
 
     /// `n` (≤ 56) bits.
+    #[inline(always)]
     fn read(&mut self, n: u32) -> u64 {
         if n == 0 {
             return 0;
@@ -621,11 +954,13 @@ impl Bits<'_> {
     }
 
     /// endOfData(): 31 bits or fewer left, all zero.
+    #[inline(always)]
     fn at_end(&self) -> bool {
         let left = self.left();
         left <= 31 && self.peek() >> (64 - left.max(1)) == 0
     }
 
+    #[inline(always)]
     fn code(&mut self, (last_rice_q, k_rice, k_exp): Code) -> Result<u32, Bad> {
         // The longest code is 3 + 24 + 1 + 24 + 3 bits: one look has it all.
         let word = self.peek();
@@ -647,37 +982,68 @@ impl Bits<'_> {
     }
 }
 
-/// By the next 8 bits, the length of the code they begin with and its value;
-/// 0 for a longer one.
-type Short = [(u8, u8); 256];
-
-struct ShortCodes {
-    runs: [Short; 16],
-    levels: [Short; 9],
+/// A code by the zeros it begins with: `bits` more follow the first 1, and the value is
+/// those and `first`. It is `length` long; 255 for one that is broken.
+#[derive(Clone, Copy)]
+struct Prefix {
+    first: u32,
+    bits: u8,
+    length: u8,
 }
 
-fn short_codes() -> &'static ShortCodes {
-    static CODES: std::sync::OnceLock<ShortCodes> = std::sync::OnceLock::new();
-    let table = |code: Code| -> Short {
-        std::array::from_fn(|byte| {
-            let data = [byte as u8, 0, 0, 0, 0, 0, 0, 0];
-            let mut bits = Bits {
-                data: &data,
-                pos: 0,
+/// By the zeros a code begins with.
+type Prefixes = [Prefix; 32];
+
+const fn prefixes((last_rice_q, k_rice, k_exp): Code) -> Prefixes {
+    let mut all = [Prefix {
+        first: 0,
+        bits: 0,
+        length: 255,
+    }; 32];
+    let mut q = 0_u32;
+    while q < 32 {
+        // (More than 24 zeros are no code.)
+        let more = q.saturating_sub(last_rice_q + 1);
+        if more <= 24 {
+            let (first, bits) = if q <= last_rice_q {
+                (q << k_rice, k_rice)
+            } else {
+                let bits = more + k_exp;
+                let rice = (last_rice_q + 1) << k_rice;
+                (rice + (1 << bits) - (1 << k_exp), bits)
             };
-            match bits.code(code) {
-                Ok(value) if bits.pos <= 8 => (bits.pos as u8, value as u8),
-                _ => (0, 0),
-            }
-        })
-    };
-    CODES.get_or_init(|| ShortCodes {
-        runs: RUN_CODES.map(table),
-        levels: LEVEL_CODES.map(table),
-    })
+            all[q as usize] = Prefix {
+                first,
+                bits: bits as u8,
+                length: (q + 1 + bits) as u8,
+            };
+        }
+        q += 1;
+    }
+    all
 }
+
+static RUNS: [Prefixes; 16] = {
+    let mut all = [prefixes(RUN_CODES[0]); 16];
+    let mut i = 0;
+    while i < 16 {
+        all[i] = prefixes(RUN_CODES[i]);
+        i += 1;
+    }
+    all
+};
+static LEVELS: [Prefixes; 16] = {
+    let mut all = [prefixes(LEVEL_CODES[8]); 16];
+    let mut i = 0;
+    while i < 9 {
+        all[i] = prefixes(LEVEL_CODES[i]);
+        i += 1;
+    }
+    all
+};
 
 /// The inverse of S(n) (Table 8).
+#[inline(always)]
 fn signed(symbol: u32) -> i32 {
     if symbol.is_multiple_of(2) {
         (symbol / 2) as i32
@@ -723,77 +1089,150 @@ const fn raster_of(scan: [u8; 64]) -> [u8; 64] {
 const PROGRESSIVE_RASTER: [u8; 64] = raster_of(PROGRESSIVE_SCAN);
 const INTERLACED_RASTER: [u8; 64] = raster_of(INTERLACED_SCAN);
 
-/// scanned_coefficients(): the blocks' quantized coefficients times `scale`
-/// into `out` (zeroed), and which have more than the first.
-fn coefficients(
-    data: &[u8],
-    interlaced: bool,
-    scale: &Block,
-    out: &mut [Block],
-    ac: &mut [bool],
-) -> Result<(), Bad> {
-    let raster = if interlaced {
-        &INTERLACED_RASTER
-    } else {
-        &PROGRESSIVE_RASTER
-    };
-    let mut bits = Bits { data, pos: 0 };
-    let mut dc = signed(bits.code(exp_golomb(5))?);
-    out[0][0] = dc as f32 * scale[0];
-    let mut previous = 3_i32;
-    for block in &mut out[1..] {
-        let n = signed(bits.code(DC_CODES[previous.unsigned_abs().min(3) as usize])?);
-        let difference = if previous >= 0 { n } else { -n };
-        dc += difference;
-        block[0] = dc as f32 * scale[0];
-        previous = difference;
-    }
-    // AC: index = frequency * blocks + block (slice scanning, §7.2.1); a
-    // slice has 1, 2, 4 or 8 macroblocks, so both are bits of it.
-    let blocks = out.len();
-    if !blocks.is_power_of_two() {
-        return Err("ProRes slice of an odd size");
-    }
-    let shift = blocks.trailing_zeros();
-    let short = short_codes();
-    let (mut index, mut run, mut level) = (blocks, 4_u32, 1_u32);
-    while !bits.at_end() {
-        let (run_before, level_before) = (run.min(15) as usize, level.min(8) as usize);
-        // Nearly every pair is two short codes.
-        let word = bits.peek();
-        let (n, first) = short.runs[run_before][(word >> 56) as usize];
-        let (m, second) = short.levels[level_before][(word << n >> 56) as usize];
-        let sign = if n > 0 && m > 0 {
-            (run, level) = (u32::from(first), u32::from(second));
-            bits.pos += usize::from(n + m) + 1;
-            word << (n + m) >> 63
+/// scanned_coefficients() of one plane, being read: its blocks' quantized coefficients
+/// times `scale` into `out` (zeroed), and into `ac` which have more than the first.
+struct Lane<'a> {
+    bits: Bits<'a>,
+    raster: &'static [u8; 64],
+    scale: Block,
+    out: &'a mut [Block],
+    ac: &'a mut [bool],
+    /// frequency * blocks + block (slice scanning, §7.2.1); a slice has 1, 2, 4 or 8
+    /// macroblocks, so both are bits of it.
+    index: usize,
+    run: u32,
+    level: u32,
+}
+
+impl<'a> Lane<'a> {
+    /// With the first coefficients.
+    #[inline(always)]
+    fn new(
+        data: &'a [u8],
+        interlaced: bool,
+        scale: Block,
+        out: &'a mut [Block],
+        ac: &'a mut [bool],
+    ) -> Result<Self, Bad> {
+        let raster = if interlaced {
+            &INTERLACED_RASTER
         } else {
-            run = bits.code(RUN_CODES[run_before])?;
-            level = bits.code(LEVEL_CODES[level_before])?;
-            bits.read(1)
+            &PROGRESSIVE_RASTER
         };
-        index += run as usize;
-        let Some(&at) = raster.get(index >> shift) else {
+        if !out.len().is_power_of_two() || ac.len() != out.len() {
+            return Err("ProRes slice of an odd size");
+        }
+        let mut bits = Bits { data, pos: 0 };
+        let mut dc = signed(bits.code(exp_golomb(5))?);
+        out[0][0] = dc as f32 * scale[0];
+        let mut previous = 3_i32;
+        for block in &mut out[1..] {
+            let n = signed(bits.code(DC_CODES[previous.unsigned_abs().min(3) as usize])?);
+            let difference = if previous >= 0 { n } else { -n };
+            dc += difference;
+            block[0] = dc as f32 * scale[0];
+            previous = difference;
+        }
+        let index = out.len();
+        Ok(Lane {
+            bits,
+            raster,
+            scale,
+            out,
+            ac,
+            index,
+            run: 4,
+            level: 1,
+        })
+    }
+
+    /// The next coefficient that is not 0, unless there is none.
+    #[inline(always)]
+    fn step(&mut self) -> Result<bool, Bad> {
+        if self.bits.at_end() {
+            return Ok(false);
+        }
+        let word = self.bits.peek();
+        let code = |table: &Prefixes, word: u64| {
+            let zeros = word.leading_zeros();
+            let code = table[(zeros & 31) as usize];
+            let low = (word << (zeros & 31) << 1) >> 1 >> (63 - (code.bits & 63));
+            (code.first.wrapping_add(low as u32), code.length, zeros)
+        };
+        let (run, n, zeros) = code(&RUNS[self.run.min(15) as usize], word);
+        let rest = word << (n & 63);
+        let (level, m, more) = code(&LEVELS[self.level.min(15) as usize], rest);
+        let length = u32::from(n) + u32::from(m) + 1;
+        let sign = if length <= 57 && zeros.max(more) < 32 {
+            (self.run, self.level) = (run, level);
+            self.bits.pos += length as usize;
+            rest << (m & 63) >> 63
+        } else {
+            self.long()?
+        };
+        self.index += self.run as usize;
+        let shift = self.out.len().trailing_zeros();
+        let Some(&at) = self.raster.get(self.index >> shift) else {
             return Err("ProRes coefficients past the slice");
         };
         // Negative with the sign bit, without a branch.
         let sign = sign as i32;
-        let value = ((level as i32 + 1) ^ -sign) + sign;
-        let (block, at) = (index & (blocks - 1), usize::from(at & 63));
-        out[block][at] = value as f32 * scale[at];
-        ac[block] = true;
-        index += 1;
+        let value = ((self.level as i32 + 1) ^ -sign) + sign;
+        let (block, at) = (self.index & (self.out.len() - 1), usize::from(at & 63));
+        self.out[block][at] = value as f32 * self.scale[at];
+        self.ac[block] = true;
+        self.index += 1;
+        Ok(true)
     }
+
+    /// Codes that are too long for one look; returns the sign.
+    #[cold]
+    fn long(&mut self) -> Result<u64, Bad> {
+        self.run = self.bits.code(RUN_CODES[self.run.min(15) as usize])?;
+        self.level = self.bits.code(LEVEL_CODES[self.level.min(8) as usize])?;
+        Ok(self.bits.read(1))
+    }
+}
+
+/// Reads the lanes together: the processor does something for one while it waits for the
+/// bits of another. Two at a time; all three where there are registers enough for them.
+#[inline(always)]
+fn coefficients(mut lanes: [Lane<'_>; 3]) -> Result<(), Bad> {
+    let mut going = [true; 3];
+    if cfg!(target_arch = "aarch64") {
+        while going == [true; 3] {
+            for (going, lane) in going.iter_mut().zip(&mut lanes) {
+                *going = lane.step()?;
+            }
+        }
+    }
+    let mut left = (lanes.into_iter().zip(going)).filter_map(|(lane, going)| going.then_some(lane));
+    let Some(mut one) = left.next() else {
+        return Ok(());
+    };
+    for mut other in left {
+        loop {
+            if !one.step()? {
+                one = other;
+                break;
+            }
+            if !other.step()? {
+                break;
+            }
+        }
+    }
+    while one.step()? {}
     Ok(())
 }
 
-/// scanned_alpha(): the slice's raster-scanned alpha values.
+/// scanned_alpha(): the slice's raster-scanned alpha values, 16 bits deep.
+#[inline(always)]
 fn alpha(data: &[u8], kind: u8, out: &mut [u16]) {
     let mut bits = Bits { data, pos: 0 };
-    let (mask, small, escape) = if kind == 1 {
-        (0xff, 3, 8)
+    let (mask, small, escape, deep) = if kind == 1 {
+        (0xff, 3, 8, 257)
     } else {
-        (0xffff, 6, 16)
+        (0xffff, 6, 16, 1)
     };
     let mut previous = -1_i32;
     let mut n = 0;
@@ -820,7 +1259,7 @@ fn alpha(data: &[u8], kind: u8, out: &mut [u16]) {
         };
         // Some encoders go on below the picture, to the macroblock's end.
         let end = (n + run).min(out.len());
-        out[n..end].fill(value as u16);
+        out[n..end].fill(value as u16 * deep);
         n = end;
     }
 }
@@ -829,6 +1268,7 @@ fn alpha(data: &[u8], kind: u8, out: &mut [u16]) {
 
 /// What each coefficient is multiplied by, transposed: its weight and the
 /// slice's scale (§7.3), and the factors [`idct`] leaves to its input.
+#[inline(always)]
 fn scales(weights: &[u8; 64], q_scale: i32) -> Block {
     // cos(k π / 16) · √2, the first 1.
     const FACTORS: [f32; 8] = [
@@ -876,6 +1316,7 @@ fn idct_1d(r: &mut [[f32; 8]; 8]) {
 
 /// The inverse transform of `block` ([`scales`]) into the first 8 columns of
 /// the first 8 rows of `out`, each `width` long.
+#[inline(always)]
 fn idct(block: &Block, out: &mut [f32], width: usize) {
     let mut r: [[f32; 8]; 8] = std::array::from_fn(|u| std::array::from_fn(|v| block[u * 8 + v]));
     idct_1d(&mut r);
@@ -886,19 +1327,57 @@ fn idct(block: &Block, out: &mut [f32], width: usize) {
     }
 }
 
+/// [`idct`] at half the size, into the first 4 columns of the first 4 rows of `out`: the
+/// means of each 2 × 2 of its samples. Those have half as many frequencies: 8 − k looks
+/// like k in them, but for the sign, and nothing is left of 4. ([`scales`]'s factors,
+/// cos(k π / 16) · √2, are just what taking the mean leaves of each.)
+#[inline(always)]
+fn idct_half(block: &Block, out: &mut [f32], width: usize) {
+    // cos(π / 8), cos(π / 4), cos(3 π / 8).
+    const C: [f32; 3] = [0.923_879_5, std::f32::consts::FRAC_1_SQRT_2, 0.382_683_43];
+    let pass = |r: [[f32; 4]; 4]| -> [[f32; 4]; 4] {
+        let mut out = [[0.0; 4]; 4];
+        for x in 0..4 {
+            let even = r[2][x] * C[1];
+            let (e0, e1) = (r[0][x] + even, r[0][x] - even);
+            let o0 = r[1][x] * C[0] + r[3][x] * C[2];
+            let o1 = r[1][x] * C[2] - r[3][x] * C[0];
+            (out[0][x], out[1][x], out[2][x], out[3][x]) = (e0 + o0, e1 + o1, e1 - o1, e0 - o0);
+        }
+        out
+    };
+    let from = block.as_chunks::<8>().0;
+    let folded: [[f32; 8]; 4] = std::array::from_fn(|u| match u {
+        0 => from[0],
+        _ => std::array::from_fn(|v| from[u][v] - from[8 - u][v]),
+    });
+    let columns = pass(folded.map(|r| [r[0], r[1] - r[7], r[2] - r[6], r[3] - r[5]]));
+    let rows = pass(std::array::from_fn(|y| {
+        std::array::from_fn(|x| columns[x][y])
+    }));
+    for (row, r) in out.chunks_mut(width).zip(&rows) {
+        row[..4].copy_from_slice(r);
+    }
+}
+
+/// One red frame from ffmpeg: color=red:s=16x16, prores_ks profile 4,
+/// -quant_mat default -pix_fmt yuva444p10le -f rawvideo.
+#[cfg(test)]
+pub(crate) fn red_frame() -> [u8; 60] {
+    [
+        0, 0, 0, 60, 105, 99, 112, 102, 0, 20, 0, 1, 76, 97, 118, 99, 0, 16, 0, 16, 192, 0, 2, 2,
+        2, 2, 0, 0, 64, 0, 0, 0, 32, 0, 1, 48, 0, 22, 64, 4, 0, 3, 0, 3, 0, 3, 12, 62, 48, 9, 254,
+        48, 7, 32, 140, 128, 0, 0, 127, 128,
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn untagged_sd_red_uses_bt601_but_an_explicit_matrix_wins() {
-        // One red frame from ffmpeg: color=red:s=16x16, prores_ks profile 4,
-        // -quant_mat default -pix_fmt yuva444p10le -f rawvideo.
-        let mut frame = [
-            0, 0, 0, 60, 105, 99, 112, 102, 0, 20, 0, 1, 76, 97, 118, 99, 0, 16, 0, 16, 192, 0, 2,
-            2, 2, 2, 0, 0, 64, 0, 0, 0, 32, 0, 1, 48, 0, 22, 64, 4, 0, 3, 0, 3, 0, 3, 12, 62, 48,
-            9, 254, 48, 7, 32, 140, 128, 0, 0, 127, 128,
-        ];
+        let mut frame = red_frame();
         for (matrix, expected) in [
             (2, [254, 0, 0, 255]),
             (0, [254, 0, 0, 255]),
@@ -907,7 +1386,7 @@ mod tests {
         ] {
             frame[24] = matrix;
             let mut rgba = [0; 16 * 16 * 8];
-            decode(&frame, &mut rgba, 1).unwrap();
+            decode(&frame, &mut rgba[..], 16 * 8, 1, Wish::default()).unwrap();
             let pixel = [0, 2, 4, 6].map(|i| {
                 let value = u16::from_ne_bytes([rgba[i], rgba[i + 1]]);
                 ((u32::from(value) + 128) / 257) as u8
@@ -966,6 +1445,68 @@ mod tests {
         assert!(worst < 0.15, "peak IDCT error {worst}");
     }
 
+    /// Every code read by its [`Prefix`] is what the reader of long ones makes of it.
+    #[test]
+    fn prefixes_are_the_codes() {
+        for (code, table) in (RUN_CODES.iter().zip(&RUNS)).chain(LEVEL_CODES.iter().zip(&LEVELS)) {
+            for (q, prefix) in table.iter().enumerate() {
+                for low in [0, 0x5a5a_5a5a_5a5a_5a5a, u64::MAX] {
+                    let word = (1 << 63 | low >> 1) >> q;
+                    let mut bits = Bits {
+                        data: &word.to_be_bytes(),
+                        pos: 0,
+                    };
+                    let value = bits.code(*code);
+                    if prefix.length == 255 {
+                        assert!(value.is_err());
+                        continue;
+                    }
+                    let more = (word << q << 1) >> 1 >> (63 - prefix.bits);
+                    assert_eq!(value, Ok(prefix.first + more as u32));
+                    assert_eq!(bits.pos, usize::from(prefix.length));
+                }
+            }
+        }
+    }
+
+    /// Whatever is wrong with a frame, it only gives an error or a wrong picture.
+    #[test]
+    fn damaged_frames_do_no_harm() {
+        let movie = include_bytes!("../tests/fixtures/prores4444-alpha.mov");
+        let at = movie.windows(4).position(|w| w == b"icpf").unwrap() - 4;
+        let size = u32::from_be_bytes(movie[at..at + 4].try_into().unwrap()) as usize;
+        let whole = &movie[at..at + size];
+        let mut seed = 1_u64;
+        for i in 0..200 {
+            let mut frame = whole.to_vec();
+            for _ in 0..=i % 6 {
+                seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                let at = 160 + (seed >> 33) as usize % (size - 160);
+                frame[at] ^= 1 << (seed >> 29 & 7);
+            }
+            for half in [false, true] {
+                let mut out = vec![0; 160 * 96 * if half { 2 } else { 8 }];
+                let row = if half { 80 * 8 } else { 160 * 8 };
+                let _ = decode(&frame, &mut out[..], row, 1, Wish { covers: half, half });
+            }
+        }
+    }
+
+    #[test]
+    fn half_the_size_is_the_mean_of_each_four_samples() {
+        let block: Block = std::array::from_fn(|at| ((at * 37 + 11) % 64) as f32 - 31.0);
+        let scale = scales(&[8; 64], 1);
+        let whole: Block = std::array::from_fn(|at| block[at] * scale[at]);
+        let (mut all, mut half) = ([0.0; 64], [0.0; 16]);
+        idct(&whole, &mut all, 8);
+        idct_half(&whole, &mut half, 4);
+        for (i, half) in half.into_iter().enumerate() {
+            let at = i / 4 * 16 + i % 4 * 2;
+            let mean = (all[at] + all[at + 1] + all[at + 8] + all[at + 9]) / 4.0;
+            assert!((mean - half).abs() < 1e-3, "{i}: {mean} {half}");
+        }
+    }
+
     #[test]
     fn golomb_codes() {
         // EXP_GOLOMB_CODE(0): 1 → 0, 010 → 1, 011 → 2, 00100 → 3.
@@ -1007,10 +1548,10 @@ mod tests {
             .collect();
         let mut out = [0_u16; 3];
         alpha(&bytes, 1, &mut out);
-        assert_eq!(out, [254, 254, 255]);
+        assert_eq!(out, [254 * 257, 254 * 257, 65535]);
         // The picture ends within a run.
         let mut out = [0_u16; 1];
         alpha(&bytes, 1, &mut out);
-        assert_eq!(out, [254]);
+        assert_eq!(out, [254 * 257]);
     }
 }

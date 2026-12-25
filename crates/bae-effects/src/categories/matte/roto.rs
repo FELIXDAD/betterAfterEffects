@@ -48,7 +48,9 @@ fn kernel(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<Arc<gpu::Ker
         rt,
         format,
         LABEL,
-        &[bae_gpu::wgsl_str!(bae_vision::SEGMENT_SHADER)],
+        &[bae_gpu::Wgsl::plain(bae_gpu::wgsl_str!(
+            bae_vision::SEGMENT_SHADER
+        ))],
         "resolve",
         BYTES,
         2,

@@ -13,10 +13,13 @@
 //! Links that would cross the comps afterwards (parents, track mattes, layer
 //! references) are removed. One undo step.
 
+use bae_model::ColdSort as _;
 use std::collections::BTreeMap;
 
 use bae_model::commands::move_everywhere;
-use bae_model::{Command, CommandError, LayerKind, PrimPath, Stage, Time, Transaction, Value};
+use bae_model::{
+    Command, CommandError, LayerKind, PrimPath, SoloGroup, Stage, Time, Transaction, Value,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -228,6 +231,40 @@ impl Command for ReplaceWithPrecomp {
     }
 }
 
+/// What a pre-comp has of the comp it was made in, besides its frame rate and
+/// pixel aspect ratio (AE 26.2.1; its start timecode is 0). Move All Attributes
+/// keeps the renderer, too, and the work area where the length is the same.
+const KEPT: &[&str] = &[
+    "motion_blur",
+    "frame_blending",
+    "shutter_angle",
+    "shutter_phase",
+    "motion_blur_samples",
+    "motion_blur_adaptive_limit",
+    "hide_shy_layers",
+    "preserve_frame_rate",
+    "preserve_resolution",
+    "resolution",
+    "bg_color",
+    "drop_frame",
+    "label",
+];
+
+fn keep_settings(
+    tx: &mut Transaction<'_>,
+    from: &PrimPath,
+    to: &PrimPath,
+    attrs: &[&str],
+) -> Result<(), CommandError> {
+    for attr in attrs {
+        let value = tx.stage().prim(from).and_then(|v| v.value(attr).cloned());
+        if let Some(value) = value {
+            set(tx, to, attr, value)?;
+        }
+    }
+    Ok(())
+}
+
 impl Command for Precompose {
     type Params = PrecomposeParams;
     type Output = PrecomposeOutput;
@@ -266,7 +303,7 @@ impl Command for Precompose {
             .iter()
             .filter_map(|l| all.iter().position(|a| a == l).map(|i| (i, l.clone())))
             .collect();
-        layers.sort();
+        layers.cold_sort();
         layers.dedup();
         let name = match p.name.as_deref().map(str::trim) {
             Some("") => return Err(fail("the comp name cannot be empty")),
@@ -333,6 +370,7 @@ impl Command for Precompose {
                 }
             };
             let created = new_comp(tx, size[0], size[1], info.duration)?;
+            keep_settings(tx, &comp, &created.path, KEPT)?;
             // AE: the inner layer starts at 0 and spans the new comp; the
             // layer's own timing stays on the layer outside.
             let inside = CreateLayer.run(
@@ -417,7 +455,14 @@ impl Command for Precompose {
                 set(tx, l, "out_point", Value::Time(out))?;
             }
         }
+        let solo = query::soloed_groups(tx.stage(), &comp).contains(&SoloGroup::Picture);
         let created = new_comp(tx, info.width, info.height, duration)?;
+        keep_settings(tx, &comp, &created.path, KEPT)?;
+        keep_settings(tx, &comp, &created.path, &["renderer"])?;
+        if !p.adjust_duration {
+            let work_area = &["work_area_start", "work_area_duration"];
+            keep_settings(tx, &comp, &created.path, work_area)?;
+        }
         let top = layers[0].0;
         let mut moved = BTreeMap::new();
         for (i, (_, layer)) in layers.iter().enumerate() {
@@ -459,6 +504,10 @@ impl Command for Precompose {
         params.index = Some(top);
         params.name = Some(name);
         let out = CreateLayer.run(tx, params)?;
+        // (The soloed one may be among those inside, where it stays soloed.)
+        if solo {
+            set(tx, &out.path, "solo", Value::Bool(true))?;
+        }
         // It lies like the comp: they stay where they are.
         for l in &children {
             tx.allow_locked(|tx| set(tx, l, "parent", Value::PrimRef(out.path.clone())))?;

@@ -11,6 +11,7 @@ use bae_ui::menu::MenuContext;
 use serde_json::json;
 
 use crate::session::SharedSession;
+use crate::why;
 
 pub(crate) const ROTOBEZIER: &str = "motion.layer.rotobezier";
 pub(crate) const CLOSED: &str = "motion.layer.path_closed";
@@ -262,6 +263,15 @@ pub(crate) fn handle(id: &str, cx: &mut PanelContext<'_>) -> bool {
             session.lock().selected_groups.clear();
         }
         cx.invoke_with(command, params);
+    } else if id != CLOSED || targets(stage, &session).is_empty() {
+        // (Paths that are closed already are what Closed is for.)
+        let why = match id {
+            CONVERT | GROUP => why::SELECT_SHAPE,
+            UNGROUP => why::SELECT_GROUP,
+            SET_FIRST_VERTEX => why::SELECT_VERTEX,
+            _ => why::SELECT_PATH,
+        };
+        why::say(cx, id, why);
     }
     true
 }

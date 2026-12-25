@@ -28,6 +28,7 @@
 mod aep;
 pub(crate) use aep::AeRefused;
 mod links;
+use bae_model::ColdSort as _;
 use links::HowToLeave;
 pub use links::{NotPutAway, PuttingAway};
 #[cfg(test)]
@@ -41,7 +42,7 @@ mod single_file_tests;
 pub(crate) mod stored;
 #[cfg(all(test, feature = "profile-sync"))]
 mod sync_perf;
-pub use aep::{AeRead, AepSource};
+pub use aep::{AeRead, AepSource, save_ae};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -279,7 +280,7 @@ impl Named {
                 .iter()
                 .map(|b| [b.id.to_string(), b.name.clone(), b.note.clone()]),
         );
-        named.sort();
+        named.cold_sort();
         Named(named)
     }
 }
@@ -1832,6 +1833,7 @@ impl Document {
                 selection,
                 line,
                 branches: Some(&queue),
+                saves: None,
                 read_only,
             }),
         });
@@ -2722,6 +2724,16 @@ impl Document {
     /// written anew, keyframes that are not in it.
     pub fn take_save_notes(&mut self) -> Vec<String> {
         std::mem::take(&mut self.save_notes)
+    }
+
+    /// Has `note` told with them.
+    pub fn add_save_note(&mut self, note: String) {
+        self.save_notes.push(note);
+    }
+
+    /// What [`Self::take_save_notes`] will give.
+    pub fn save_notes(&self) -> &[String] {
+        &self.save_notes
     }
 
     /// What to tell the user about sharing since the last call.
@@ -5263,10 +5275,11 @@ mod tests {
         let mut bob = Document::new(None);
         bob.open(&path).unwrap();
         bob.share(ClientId::new("bob").unwrap(), wake).unwrap();
-        assert!(crate::collab::was_shared(&path));
 
         create(&mut alice, "/Comp2");
         sync_until(&mut alice, &mut bob, |_, b| has(b, "/Comp2"));
+        // (The links make the folder, in their own time.)
+        assert!(crate::collab::was_shared(&path));
         create(&mut bob, "/Comp3");
         sync_until(&mut alice, &mut bob, |a, _| has(a, "/Comp3"));
         sync_until(&mut alice, &mut bob, |a, b| !a.is_dirty() && !b.is_dirty());

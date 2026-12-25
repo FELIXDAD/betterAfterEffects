@@ -10,6 +10,7 @@
 //! |---|---|
 //! | `comp.create` | Composition > New Composition (Cmd/Ctrl+N) |
 //! | `comp.set_settings` | Composition > Composition Settings (Cmd/Ctrl+K) |
+//! | `comp.set_switch` | the Timeline panel's Motion Blur, Frame Blending, Shy and Draft 3D buttons |
 //! | `comp.set_work_area` | B / N (work area start / end) |
 //! | `comp.trim_to_work_area` | Composition > Trim Comp to Work Area |
 //! | `item.import` | File > Import > File (Cmd/Ctrl+I); files dropped on the Project panel |
@@ -95,6 +96,7 @@ pub mod expressions;
 pub mod fill;
 pub mod import;
 pub mod interpret;
+pub mod items;
 pub mod keys;
 pub mod layer;
 pub mod layer_instance;
@@ -145,8 +147,8 @@ use bae_model::{CommandRegistry, DynCommand};
 pub use artwork::{AddArtwork, ArtworkPart, Part, PasteArtwork, split_tree};
 pub use camera::{CameraSettings, LightSettings, SetCameraSettings, SetLightSettings};
 pub use comp::{
-    CompOutput, CreateComp, CreateFolder, CropComp, MoveItems, ResizeAnchor, SetCompSettings,
-    SetPosterTime, SetWorkArea, TrimCompToWorkArea,
+    CompOutput, CompSwitch, CreateComp, CreateFolder, CropComp, MoveItems, ResizeAnchor,
+    SetCompSettings, SetCompSwitch, SetPosterTime, SetWorkArea, TrimCompToWorkArea,
 };
 pub use content::{
     CopiedContent, DeleteContent, DuplicateContent, GroupShapes, PasteContent, ReorderContent,
@@ -192,7 +194,8 @@ pub use text::{
 pub use text_animators::{AddTextSelector, AnimateText, RemoveTextAnimators};
 pub use text_path::SetTextPath;
 pub use time::{
-    FreezeFrame, FreezeOnLastFrame, SetTimeRemap, StretchHold, TimeReverse, TimeStretch,
+    FreezeFrame, FreezeOnLastFrame, SetModelClip, SetTimeRemap, StretchHold, TimeReverse,
+    TimeStretch,
 };
 
 /// Register every motion command.
@@ -202,7 +205,8 @@ pub fn register_commands(r: &mut CommandRegistry) {
     bae_anim::follow_renames();
     let results = [
         r.register(CreateComp),
-        r.register(comp::DuplicateItems),
+        r.register(items::DuplicateItems),
+        r.register(items::PasteItems),
         r.register(essential::AddProperty),
         r.register(essential::AddGroup),
         r.register(essential::AddComment),
@@ -231,6 +235,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(tracker::RecordStabilization),
         r.register(tracker::ResetTracker),
         r.register(SetCompSettings),
+        r.register(SetCompSwitch),
         r.register(CropComp),
         r.register(cleanup::RemoveUnusedFootage),
         r.register(cleanup::ConsolidateFootage),
@@ -296,6 +301,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(UpdateMarkersFromSource),
         r.register(scene_edit::ApplySceneEdits),
         r.register(replace_source::ReplaceSource),
+        r.register(replace_source::SetLayerName),
         r.register(replace_source::ImportReplaceUsage),
         r.register(AddShape),
         r.register(AddShapeItem),
@@ -340,6 +346,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(auto_trace::AutoTrace),
         r.register(data::CreateKeyframesFromData),
         r.register(SetTimeRemap),
+        r.register(SetModelClip),
         r.register(TimeStretch),
         r.register(TimeReverse),
         r.register(FreezeFrame),

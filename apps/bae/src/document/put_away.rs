@@ -99,6 +99,6 @@ impl Pending {
 fn read(file: &Path) -> Vec<Entry> {
     std::fs::read(file)
         .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .and_then(|bytes| bae_model::read_json(&bytes).ok())
         .unwrap_or_default()
 }

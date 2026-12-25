@@ -3,6 +3,7 @@
 //! Markers are `Marker` prims in the `markers` folder of a comp (comp markers, comp
 //! time) or of a layer (layer markers, layer time), as in AE.
 
+use bae_model::ColdSort as _;
 use std::collections::BTreeMap;
 
 use bae_model::{Command, CommandError, PrimPath, PrimType, Time, Transaction, Value};
@@ -370,7 +371,7 @@ pub fn markers_of(stage: &bae_model::Stage, owner: &PrimPath) -> Vec<(PrimPath, 
             (p, t)
         })
         .collect();
-    out.sort_by_key(|(_, t)| *t);
+    out.cold_sort_by_key(|(_, t)| *t);
     out
 }
 

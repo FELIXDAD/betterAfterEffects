@@ -8,6 +8,7 @@
 //! selected layers and sets its properties and styles in one undo step
 //! (`effect.apply_preset`).
 
+use bae_model::ColdSort as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -22,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::session::SharedSession;
+use crate::why;
 pub(crate) mod builtins;
 
 /// Extension of BAE's preset files.
@@ -147,7 +149,7 @@ pub(crate) fn list(folder: &Path) -> Vec<(String, String, PathBuf)> {
     let mut out = Vec::new();
     walk(folder, "", 0, &mut out);
     // By folder, name by name, so what is inside a folder stays together.
-    out.sort_by_cached_key(|(folder, name, _)| {
+    out.cold_sort_by_cached_key(|(folder, name, _)| {
         let folder: Vec<String> = folder.split('/').map(str::to_lowercase).collect();
         (folder, name.to_lowercase())
     });
@@ -442,6 +444,7 @@ pub(crate) fn preset_of(stage: &Stage, effects: &[PrimPath], t: Time) -> Preset 
 pub(crate) fn save(cx: &PanelContext<'_>, session: &SharedSession) {
     let effects = effects_to_save(session);
     if effects.is_empty() {
+        why::say(cx, crate::actions::ids::SAVE_PRESET, why::NO_EFFECTS);
         return;
     }
     let t = session.lock().active_time();
@@ -599,7 +602,7 @@ impl RecentPresets {
     pub(crate) fn load(file: PathBuf) -> Self {
         let list: Vec<PresetSource> = std::fs::read(&file)
             .ok()
-            .and_then(|data| serde_json::from_slice(&data).ok())
+            .and_then(|data| bae_model::read_json(&data).ok())
             .unwrap_or_default();
         let list = list
             .into_iter()

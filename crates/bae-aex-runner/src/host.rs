@@ -8008,6 +8008,9 @@ pub(crate) mod tests {
             .bounds(&mut instance, &when, &[], all, None, eight, &[], &context)
             .unwrap();
         module.forget(instance);
+        // (To render only, what it keeps is packed up and unpacked again.)
+        let instance = module.render_instance(2, &when, [4, 2], &kept).unwrap();
+        module.forget(instance);
         let told = std::mem::take(&mut *OF_LAYER.lock().unwrap());
         let of = |cmd: u32| told.iter().find(|(c, _)| *c == cmd).unwrap().1;
         let nothing = [0; 9];
@@ -8016,9 +8019,62 @@ pub(crate) mod tests {
         // (It is set up at full resolution, whatever it is drawn at.)
         let layer = [0, 25600, -1024, -1024, 102_400, 1, 1, 2, 1];
         assert_eq!(of(ae::PF_Cmd_SEQUENCE_SETUP as u32), layer);
+        assert_eq!(of(ae::PF_Cmd_SEQUENCE_FLATTEN as u32), layer);
         let frame = [0, 25600, -1024, -1024, 102_400, 1, 2, 2, 1];
         assert_eq!(of(ae::PF_Cmd_SMART_PRE_RENDER as u32), frame);
         assert_eq!(of(ae::PF_Cmd_SEQUENCE_SETDOWN as u32), nothing);
+    }
+
+    /// What `GuidMixInPtr` answered to an effect that said it would call it, and to one that
+    /// did not.
+    static MIXED: std::sync::Mutex<Vec<(bool, ae::PF_Err)>> = std::sync::Mutex::new(Vec::new());
+
+    unsafe extern "C" fn mixes<const SAID: bool>(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        out_data: *mut ae::PF_OutData,
+        _: ae::PF_ParamList,
+        _: *mut ae::PF_LayerDef,
+        extra: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: the host's structs of each command.
+        unsafe {
+            if cmd as u32 == ae::PF_Cmd_GLOBAL_SETUP as u32 {
+                let mixes = match SAID {
+                    true => ae::PF_OutFlag2_I_MIX_GUID_DEPENDENCIES,
+                    false => 0,
+                };
+                (*out_data).out_flags2 = (ae::PF_OutFlag2_SUPPORTS_SMART_RENDER | mixes) as _;
+            }
+            if cmd as u32 == ae::PF_Cmd_SMART_PRE_RENDER as u32 {
+                let extra = &*extra.cast::<ae::PF_PreRenderExtra>();
+                let mix = (*extra.cb).GuidMixInPtr.unwrap();
+                let key = 7u32;
+                let answer = mix((*in_data).effect_ref, 4, (&raw const key).cast());
+                MIXED.lock().unwrap().push((SAID, answer));
+            }
+        }
+        0
+    }
+
+    /// AE 26.2.1 refuses it to those that did not say so (`I_MIX_GUID_DEPENDENCIES`).
+    #[test]
+    fn only_who_said_so_mixes_into_the_frames_key() {
+        for entry in [mixes::<true> as super::EntryPoint, mixes::<false>] {
+            let module = super::dialog::tests::set_up("Mixes", entry);
+            let when = still_frame();
+            let kept = bae_aex_host::ipc::Kept::default();
+            let mut instance = module.instance(1, &when, [4, 2], &kept).unwrap();
+            let (all, eight) = (Rect::sized(4, 2), Depth::Eight);
+            let context = FrameContext::default();
+            module
+                .bounds(&mut instance, &when, &[], all, None, eight, &[], &context)
+                .unwrap();
+            module.forget(instance);
+        }
+        let refused = ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        let answers = std::mem::take(&mut *MIXED.lock().unwrap());
+        assert_eq!(answers, [(true, 0), (false, refused)]);
     }
 
     /// How large the layer of [`its_own`]'s parameter is.
@@ -9019,6 +9075,94 @@ pub(crate) mod tests {
         // The last column too.
         assert_eq!(out.chunks(4).map(|p| p[1]).collect::<Vec<_>>(), [7; 6]);
         module.forget(instance);
+    }
+
+    /// What each command of a render without SmartFX was given: the size and place of its
+    /// input and where in it something is, whether it had pixels, where the layer's corner
+    /// is in it, and `num_params`, `serial_num` and `what_cpu`.
+    type Given = ([i32; 4], [i32; 4], bool, [i32; 2], [i32; 3]);
+    static GIVEN: std::sync::Mutex<Vec<(u32, Given)>> = std::sync::Mutex::new(Vec::new());
+
+    /// Copies its input.
+    unsafe extern "C" fn copies(
+        cmd: ae::PF_Cmd,
+        i: *mut ae::PF_InData,
+        _: *mut ae::PF_OutData,
+        params: ae::PF_ParamList,
+        output: *mut ae::PF_LayerDef,
+        _: *mut c_void,
+    ) -> ae::PF_Err {
+        let frame = [ae::PF_Cmd_FRAME_SETUP, ae::PF_Cmd_RENDER].contains(&(cmd as _));
+        if !frame {
+            return 0;
+        }
+        // SAFETY: the structs of the runner's calls, 8 bits a channel.
+        unsafe {
+            let (i, from) = (&*i, (**params).u.ld);
+            let there = from.extent_hint;
+            let given = (
+                [from.width, from.height, from.origin_x, from.origin_y],
+                [there.left, there.top, there.right, there.bottom],
+                !from.data.is_null(),
+                [i.pre_effect_source_origin_x, i.pre_effect_source_origin_y],
+                [i.num_params, i.serial_num, i.what_cpu as i32],
+            );
+            GIVEN.lock().unwrap().push((cmd as u32, given));
+            if cmd as u32 == ae::PF_Cmd_RENDER as u32 {
+                let to = &*output;
+                for y in 0..to.height.min(from.height) {
+                    let row =
+                        |w: &ae::PF_LayerDef| w.data.cast::<u8>().add((y * w.rowbytes) as usize);
+                    let bytes = 4 * to.width.min(from.width) as usize;
+                    std::ptr::copy_nonoverlapping(row(&from), row(to), bytes);
+                }
+            }
+        }
+        0
+    }
+
+    /// AE 26.2.1 gives a plug-in without SmartFX all of a masked layer, with nothing where
+    /// the masks took it away, and says where there is something. (One that has SmartFX:
+    /// [`a_masked_layer_is_as_large_as_its_layer`].)
+    #[test]
+    fn a_plug_in_without_smartfx_gets_all_of_a_masked_layer() {
+        let module = super::dialog::tests::set_up("Copies", copies);
+        let when = still_frame();
+        let mut instance = module
+            .instance(1, &when, [2, 1], &Default::default())
+            .unwrap();
+        // The masks leave the two pixels in the middle of the second row of 4 x 2.
+        let (mut input, mut out) = ([7u8; 2 * 4], [9u8; 4 * 2 * 4]);
+        let world = |pixels, origin: [i32; 2], [width, height]: [u32; 2]| World {
+            width,
+            height,
+            depth: Depth::Eight,
+            origin,
+            pixels,
+        };
+        let drawn = module.render(
+            &mut instance,
+            &when,
+            &[],
+            &mut world(&mut input[..], [1, 1], [2, 1]),
+            &mut [],
+            &mut [],
+            &[],
+            &FrameContext::default(),
+            &mut world(&mut out[..], [0, 0], [4, 2]),
+        );
+        drawn.unwrap();
+        module.forget(instance);
+        let red: Vec<_> = out.chunks(4).map(|p| p[1]).collect();
+        assert_eq!(red, [0, 0, 0, 0, 0, 7, 7, 0]);
+        let given = std::mem::take(&mut *GIVEN.lock().unwrap());
+        let of = |cmd: u32| given.iter().find(|(c, _)| *c == cmd).unwrap().1;
+        let layer = |pixels| {
+            let numbers = [0, i32::MIN, 3];
+            ([4, 2, 0, 0], [1, 1, 3, 2], pixels, [0; 2], numbers)
+        };
+        assert_eq!(of(ae::PF_Cmd_FRAME_SETUP as u32), layer(false));
+        assert_eq!(of(ae::PF_Cmd_RENDER as u32), layer(true));
     }
 
     /// A simulation reads the layer of a layer parameter at every step up to

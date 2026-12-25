@@ -7,7 +7,9 @@
 //! pre-comps recursively — count. A reference is an `asset_ref` / `prim_ref` value,
 //! static or keyframed, in the winning opinion of an attribute.
 
+use bae_model::ColdSort as _;
 use std::collections::{BTreeMap, HashSet};
+use std::path::PathBuf;
 
 use bae_model::{AssetFile, AttrSpec, PrimPath, PrimType, PrimView, Stage, Value};
 use schemars::JsonSchema;
@@ -74,6 +76,9 @@ pub struct AssetEntry {
     /// For image sequences.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sequence: Option<SequencePattern>,
+    /// For 3D models: where their pictures are looked for as well.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pictures: Option<PathBuf>,
     /// Prims (in scope) that reference this asset: layers, clips, panels …
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub users: Vec<PrimPath>,
@@ -98,6 +103,9 @@ impl AssetEntry {
             kind,
             file,
             sequence,
+            pictures: s("model:pictures")
+                .filter(|p| !p.is_empty())
+                .map(PathBuf::from),
             users: Vec::new(),
         }
     }
@@ -264,7 +272,7 @@ pub fn collect(stage: &Stage, options: &CollectOptions) -> Inventory {
         }
     }
 
-    external.sort();
+    external.cold_sort();
     Inventory {
         assets,
         fonts: fonts

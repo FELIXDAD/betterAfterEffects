@@ -730,3 +730,124 @@ fn color_stabilizer_restores_the_pivot_frame_levels() {
         "pivot levels",
     );
 }
+
+/// In a project with no working space, light is a power of its working gamma:
+/// 2.4 in a new one, 2.2 in older ones. What AE 26.2.1 makes of five colours
+/// (8 bpc) at both; of 138 effects these three depend on it.
+#[test]
+fn effects_in_light_follow_the_working_gamma() {
+    use bae_effects::Standalone;
+    use bae_render::EffectParams;
+    let Some(gpu) = context() else { return };
+    let colors = [
+        [63, 44, 25],
+        [116, 88, 60],
+        [168, 132, 95],
+        [221, 175, 130],
+        [247, 197, 148],
+    ];
+    type Row = [[i32; 3]; 5];
+    // The effect, its parameters, whether the gamma is 2.2, what AE has.
+    type Scene = (&'static str, Vec<(u32, Value)>, bool, Row);
+    let scenes: [Scene; 6] = [
+        (
+            "ADBE Exposure2",
+            vec![(3, Value::Float(-1.))],
+            true,
+            [
+                [46, 32, 18],
+                [85, 64, 44],
+                [123, 96, 69],
+                [161, 128, 95],
+                [180, 144, 108],
+            ],
+        ),
+        (
+            "ADBE Exposure2",
+            vec![(3, Value::Float(-1.))],
+            false,
+            [
+                [47, 33, 19],
+                [87, 66, 45],
+                [126, 99, 71],
+                [166, 131, 97],
+                [185, 148, 111],
+            ],
+        ),
+        (
+            "ADBE HDR ToneMap",
+            vec![],
+            true,
+            [
+                [62, 43, 25],
+                [110, 83, 57],
+                [151, 118, 85],
+                [185, 146, 108],
+                [198, 158, 118],
+            ],
+        ),
+        (
+            "ADBE HDR ToneMap",
+            vec![],
+            false,
+            [
+                [63, 44, 25],
+                [112, 85, 58],
+                [153, 121, 87],
+                [188, 149, 111],
+                [202, 161, 121],
+            ],
+        ),
+        (
+            "ADBE PhotoFilterPS",
+            vec![],
+            true,
+            [
+                [65, 44, 25],
+                [118, 86, 58],
+                [172, 131, 92],
+                [226, 173, 126],
+                [254, 195, 144],
+            ],
+        ),
+        (
+            "ADBE PhotoFilterPS",
+            vec![],
+            false,
+            [
+                [64, 44, 26],
+                [118, 87, 59],
+                [172, 131, 93],
+                [226, 173, 127],
+                [253, 195, 144],
+            ],
+        ),
+    ];
+    let rect = IRect::from_size(5, 1);
+    let input = Pixels::new(rect, |x, _| {
+        let [r, g, b] = colors[x as usize].map(|v| v as f32 / 255.);
+        [r, g, b, 1.]
+    });
+    for (name, params, gamma_22, ae) in scenes {
+        let inst = instance(name, params);
+        let p = EffectParams {
+            gamma_22,
+            ..EffectParams::new(&inst)
+        };
+        let mut target = Standalone::new(gpu.clone(), F32);
+        let image = input.upload(&gpu, F32);
+        let out = builtin(name).render(&mut target, &p, &image, rect).unwrap();
+        target.finish().unwrap();
+        let out = Pixels::download(&gpu, &out);
+        for (x, want) in ae.iter().enumerate() {
+            let got = out.get(x as i32, 0);
+            let has = [0, 1, 2].map(|k| (got[k] * 255.).round() as i32);
+            let near = (0..3).all(|k| (has[k] - want[k]).abs() <= 1);
+            assert!(
+                near,
+                "{name}, 2.2 {gamma_22}, {:?}: {has:?}, AE {want:?}",
+                colors[x]
+            );
+        }
+    }
+}

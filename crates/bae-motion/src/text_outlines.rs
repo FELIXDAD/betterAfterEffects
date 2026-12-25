@@ -150,7 +150,8 @@ fn prim(name: &str, ty: PrimType, attrs: Vec<(&str, Value)>, children: Vec<PrimT
             attrs: attrs
                 .into_iter()
                 .map(|(k, v)| (k.to_owned(), AttrSpec::with_value(v)))
-                .collect::<BTreeMap<_, _>>(),
+                .collect::<BTreeMap<_, _>>()
+                .into(),
             references: Vec::new(),
         },
         children,
@@ -379,11 +380,6 @@ pub(crate) fn outlines_shape_layer(
     Ok(layer)
 }
 
-/// Turns the text layer's Video switch off (AE does, the outlines replace it).
-pub(crate) fn hide(tx: &mut Transaction<'_>, layer: &PrimPath) -> Result<(), CommandError> {
-    set(tx, layer, "enabled", Value::Bool(false))
-}
-
 // ---------------------------------------------------------------------------
 
 pub struct CreateShapesFromText;
@@ -420,7 +416,7 @@ impl Command for CreateShapesFromText {
                 &contents,
                 prim(query::CONTENTS, PrimType::FOLDER, Vec::new(), groups),
             )?;
-            hide(tx, &d.layer)?;
+            crate::layer::hide(tx, &d.layer)?;
             layers.push(layer);
         }
         Ok(OutlinesOutput { layers })
@@ -471,7 +467,7 @@ impl Command for CreateMasksFromText {
                 &child(&layer, "masks")?,
                 prim("masks", PrimType::FOLDER, Vec::new(), masks),
             )?;
-            hide(tx, &d.layer)?;
+            crate::layer::hide(tx, &d.layer)?;
             layers.push(layer);
         }
         Ok(OutlinesOutput { layers })

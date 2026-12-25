@@ -24,6 +24,7 @@ mod a11y_focus;
 mod ae_import;
 mod ae_moves;
 mod ae_pictures;
+mod another_project;
 mod appearance_colors;
 mod appearance_preferences;
 mod audio_preferences;
@@ -69,6 +70,7 @@ mod preference_controls;
 mod preview_preferences;
 mod preview_properties;
 mod preview_switches;
+mod project_keys;
 mod project_playback;
 mod project_preferences;
 mod random_projects;
@@ -80,6 +82,7 @@ mod render_queue;
 mod render_templates;
 #[cfg(any(target_os = "macos", windows))]
 mod responsiveness;
+mod says_why;
 mod script_services;
 mod settings;
 mod shape_anchor;
@@ -88,6 +91,7 @@ mod shared_playback;
 mod shortcut_sweep;
 #[cfg(any(target_os = "macos", windows))]
 mod shortcuts_dialog;
+mod silent_commands;
 #[cfg(target_os = "macos")]
 mod soak;
 #[cfg(target_os = "macos")]
@@ -234,6 +238,8 @@ pub(crate) struct Gui {
     pub doc: Document,
     pub dialogs: Script,
     pending: Vec<Invocation>,
+    /// What modules sent through [`bae_ui::Actions`], as the shell's event loop gets it.
+    sent: Arc<std::sync::Mutex<Vec<Invocation>>>,
     gate: CommitGate,
     passes: u64,
     status: StatusInfo,
@@ -282,6 +288,11 @@ impl Gui {
                 desktop.use_file_picker(picker);
             }
         }
+        let sent = Arc::<std::sync::Mutex<Vec<Invocation>>>::default();
+        let queue = sent.clone();
+        app.insert_resource(bae_ui::Actions::new(move |inv| {
+            queue.lock().unwrap().push(inv);
+        }));
         let mut workspace = Workspace::new(&mut app, WorkbenchState::default());
         workspace.set_extra_commands(doc.command_titles());
         Gui {
@@ -293,6 +304,7 @@ impl Gui {
             doc,
             dialogs: Script::default(),
             pending: Vec::new(),
+            sent,
             gate: CommitGate::default(),
             passes: 0,
             status: StatusInfo::default(),
@@ -345,6 +357,18 @@ impl Gui {
             .workspace
             .ui(ui, &self.status, &self.doc, self.app.resources());
         self.pending.extend(invocations);
+        for inv in std::mem::take(&mut *self.sent.lock().unwrap()) {
+            // (Said at once: `dispatched` holds what the user's input ran.)
+            match inv.params["text"]
+                .as_str()
+                .filter(|_| inv.id == ids::NOTICE)
+            {
+                Some(text) => {
+                    self.status.say(text.to_owned());
+                }
+                None => self.pending.push(inv),
+            }
+        }
         let queue = self.app.resource::<bae_ui_motion::SharedRenderQueue>();
         if let Some(result) = self.autosave.tick(
             std::time::Instant::now(),
@@ -460,8 +484,8 @@ impl Gui {
             }
             ids::HELP => {}
             ids::NOTICE => {
-                self.status.notice = inv.params["text"].as_str().unwrap_or_default().to_owned();
-                self.status.notice_action = None;
+                let text = inv.params["text"].as_str().unwrap_or_default();
+                self.status.say(text.to_owned());
             }
             // Sharing needs the shell's event loop to wake it; the document's
             // tests share projects through a folder.
@@ -517,7 +541,12 @@ impl Gui {
                         "changed".to_owned()
                     }
                     Outcome::Unchanged => "unchanged".to_owned(),
-                    Outcome::Unknown => "unknown".to_owned(),
+                    Outcome::Unknown => {
+                        if let Some((text, _)) = self.workspace.not_taken(&self.app, &inv) {
+                            self.status.say(text);
+                        }
+                        "unknown".to_owned()
+                    }
                     Outcome::ReadOnly => "read-only".to_owned(),
                     Outcome::Failed(error) => {
                         self.status.notice = crate::ui::failure_notice(&error);
@@ -559,6 +588,7 @@ impl Gui {
     pub fn menu_items(&self) -> Vec<MenuItemView> {
         let tree = self.workspace.contributed_menus(&self.app);
         let open = self.workspace.open_panels();
+        let focused = self.workspace.focused_kind();
         let actions = self.workspace.handled_actions(&self.app);
         let cx = bae_ui::menu::MenuContext::new(
             self.doc.stage(),
@@ -566,6 +596,7 @@ impl Gui {
             self.workspace.active_workspace(),
         )
         .with_open_panels(&open)
+        .with_focused(focused.as_deref())
         .with_actions(&actions);
         tree.items()
             .into_iter()

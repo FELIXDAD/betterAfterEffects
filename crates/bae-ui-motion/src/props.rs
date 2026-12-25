@@ -610,6 +610,16 @@ pub(crate) fn layer_tree(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
                 .collect(),
         });
     }
+    // A 3D model with animations: which one plays (AE: the last group).
+    if crate::model_layers::clips(stage, layer).is_some() {
+        out.push(Node::Group {
+            id: format!("{layer}#animation_options"),
+            label: tr("Animation Options").to_owned(),
+            children: ["model:clip", "model:after_end"]
+                .map(|a| prop(stage, layer, a, three_d))
+                .into(),
+        });
+    }
     out
 }
 

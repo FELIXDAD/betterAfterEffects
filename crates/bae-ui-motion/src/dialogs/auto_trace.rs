@@ -21,6 +21,7 @@ use egui::{Id, Ui};
 use serde_json::json;
 
 use super::fields;
+use crate::why;
 use bae_ui::widgets::menu_dropdown;
 
 pub(crate) const ACTION: &str = "motion.layer.auto_trace";
@@ -192,6 +193,7 @@ impl AutoTraceDialog {
                 }
                 Err(message) => {
                     tracing::warn!("auto-trace: {message}");
+                    super::alert(cx, tr("Auto-trace"), message);
                     false
                 }
             },
@@ -356,6 +358,7 @@ impl AutoTraceDialog {
                 Ok(Update::End(result)) => {
                     if let Err(message) = result {
                         tracing::warn!("auto-trace: {message}");
+                        super::alert(cx, tr("Auto-trace"), message);
                     }
                     return false;
                 }
@@ -399,6 +402,7 @@ impl AutoTraceDialog {
 pub(crate) fn open(cx: &PanelContext<'_>) {
     let session = crate::common::session(cx.resources);
     let Some(info) = crate::common::active_comp(cx.stage, &session) else {
+        why::say(cx, ACTION, why::NO_COMP);
         return;
     };
     let (now, layers) = {
@@ -406,6 +410,9 @@ pub(crate) fn open(cx: &PanelContext<'_>) {
         (s.time(&info.path), traceable(cx.stage, &s.selected_layers))
     };
     if layers.is_empty() {
+        let none = session.lock().selected_layers.is_empty();
+        let why = if none { why::NO_LAYER } else { why::NO_PICTURE };
+        why::say(cx, ACTION, why);
         return;
     }
     let label = crate::prefs::layer_label(

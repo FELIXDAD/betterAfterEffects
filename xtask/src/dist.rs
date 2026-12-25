@@ -53,6 +53,8 @@ const THIRD_PARTY_NOTICES: &[(&str, &str)] = &[
     ),
     // The color themes the UI skins follow (MIT notices; docs/ui/skins.md).
     ("assets/skins/NOTICE", "UI-Skins/NOTICE"),
+    // The FBX reader (its choice of the MIT license or the public domain).
+    ("assets/licenses/ufbx.txt", "ufbx.txt"),
 ];
 
 fn copy_third_party_notices(ws: &Workspace, dest: &Path) -> Result<()> {
@@ -999,6 +1001,7 @@ mod tests {
                 "ThirdPartyNotices/Spectrum-Icons/README.md",
                 "ThirdPartyNotices/UI-Skins/",
                 "ThirdPartyNotices/UI-Skins/NOTICE",
+                "ThirdPartyNotices/ufbx.txt",
                 "bae-aex-runner.exe",
                 "bae.exe",
                 "shaders/",

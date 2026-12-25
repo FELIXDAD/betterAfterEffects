@@ -635,7 +635,7 @@ fn column_value(stage: &Stage, row: &Row, title: &str) -> String {
                     std::time::UNIX_EPOCH.checked_add(duration)
                 }
             })
-            .map(bae_platform::utc_label)
+            .map(crate::dates::moment)
             .unwrap_or_default(),
         "Video Info" => {
             let size = describe(stage, &row.path, row.kind).1;
@@ -1063,14 +1063,23 @@ impl Panel for ProjectPanel {
                         }
                         use crate::context_menu as m;
                         let kind = row.kind.context_kind();
+                        let model = || {
+                            let item = cx.stage.prim(&row.path);
+                            item.is_some_and(|v| crate::model_layers::is_model(&v))
+                        };
                         let entries = match missing {
                             true => m::PROJECT_MISSING,
+                            false if model() => m::PROJECT_MODEL,
                             false => m::PROJECT_ITEM,
                         };
                         let chosen = m::show_item(ui, cx, entries, &[], kind);
                         if chosen == Some(m::LINK_MISSING) {
                             session.lock().selected_items = vec![row.path.clone()];
                             cx.invoke(crate::actions::ids::REPLACE_FOOTAGE);
+                        }
+                        if chosen == Some(crate::model_layers::FIND_PICTURES) {
+                            session.lock().selected_items = vec![row.path.clone()];
+                            cx.invoke(crate::actions::ids::FIND_MODEL_PICTURES);
                         }
                         if chosen == Some("Rename") {
                             self.rename = Some((row.path.clone(), name.clone()));
@@ -1400,7 +1409,18 @@ impl Panel for ProjectPanel {
             crate::dialogs::delete_items::delete(cx, items, !clear);
             return true;
         }
-        crate::actions::handle(action, cx, &session)
+        let stage = cx.stage;
+        let effects = crate::effects::registries(cx.resources);
+        // Select All: in closed folders, too, but only what a search shows (AE).
+        let all = || match self.search.trim() {
+            "" => bae_motion::items::items(stage),
+            _ => {
+                let rows = self.rows(stage, effects.as_ref()).into_iter();
+                rows.map(|r| r.path).collect()
+            }
+        };
+        crate::item_keys::run(action, cx, &session, all)
+            || crate::actions::handle(action, cx, &session)
     }
 }
 

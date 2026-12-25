@@ -12,6 +12,7 @@
 //! What AE's dialog does not have (trimming footage, one `.baez`, fonts) is in
 //! File ▸ Dependencies ▸ Package Project… (`package_project`).
 
+use bae_model::ColdSort as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -675,7 +676,7 @@ fn report_text(
             }
         }
     }
-    effects.sort();
+    effects.cold_sort();
     lines.push(String::new());
     lines.push(n("Effects used:  {n}", &effects.len()));
     for e in &effects {

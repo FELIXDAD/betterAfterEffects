@@ -1,5 +1,5 @@
 //! Create all tracked layers and their animation in a single document transaction.
-use super::{Landmark, Method, Pose, SOLUTION, Solution};
+use super::{Kept, SOLUTION, Solution};
 use crate::{
     CreateLayer, LayersOutput,
     names::{localized, next_numbered},
@@ -8,6 +8,7 @@ use crate::{
 };
 use bae_anim::{
     LayerTiming,
+    camera_points::{LINK, Link, Recorded, Removed, check, key_frame, recorded, unit},
     glam::{DMat3, DQuat, DVec3, EulerRot},
 };
 use bae_model::{
@@ -17,25 +18,46 @@ use bae_model::{
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 
 /// The Character panel's size in a new project.
 const TEXT_SIZE: f64 = 36.;
 pub(super) const GROUND: &str = "tracker:ground";
 /// The camera made from the solution.
 pub const CAMERA: &str = "tracker:camera";
-/// The reconstruction, its frames at the times the layer shows them now: the
-/// last one first when the layer was turned around.
+/// The reconstruction with what was measured, its frames at the times the layer
+/// shows them now: the last one first when the layer was turned around. Without
+/// samples when those are damaged.
 pub fn solution(stage: &Stage, fx: &PrimPath) -> Result<Solution, CommandError> {
-    let Some(Value::Bytes(data)) =
-        query::attr_spec(stage, fx, SOLUTION).and_then(|s| s.value.as_ref())
-    else {
+    let (mut solve, recorded) = cameras(stage, fx)?;
+    let Some(recorded) = recorded else {
+        return Ok(solve);
+    };
+    if let Some(points) = recorded.points() {
+        for (i, f) in solve.frames.iter_mut().enumerate() {
+            f.samples = points.samples(i).collect();
+        }
+        let link = recorded.link();
+        solve.kept = link.measured.clone().map(|measured| Kept {
+            measured,
+            removed: link.removed.clone(),
+        });
+    }
+    Ok(solve)
+}
+/// [`solution`] without what was measured, which is in the recording if there
+/// is one. Without the points someone deleted.
+fn cameras(
+    stage: &Stage,
+    fx: &PrimPath,
+) -> Result<(Solution, Option<Arc<Recorded>>), CommandError> {
+    let prim = stage.prim(fx);
+    let data = prim.as_ref().and_then(|p| p.value(SOLUTION));
+    let Some(Value::Bytes(data)) = data else {
         return Err(fail("Camera has not been solved"));
     };
-    let mut solve: Solution = serde_json::from_slice(data).map_err(|e| fail(e.to_string()))?;
-    if let Some(Value::FloatList(timing)) = super::attr(stage, fx, super::TIMING)
-        && let [start, stretch] = timing[..]
-    {
+    let mut solve: Solution = bae_model::read_json(data).map_err(|e| fail(e.to_string()))?;
+    if let Some([start, stretch]) = timing(stage, fx) {
         let now = query::key_timing(stage, fx);
         let start_time = Time(start as i64);
         let then = LayerTiming {
@@ -47,7 +69,55 @@ pub fn solution(stage: &Stage, fx: &PrimPath) -> Result<Solution, CommandError> 
             f.time = query::moved_time(f.time, &then, &now);
         }
     }
-    Ok(solve)
+    let recorded = prim.as_ref().and_then(recorded);
+    for r in recorded.iter().flat_map(|r| &r.link().removed) {
+        if r.frame.is_none() {
+            solve.points.retain(|id, _| !r.ids.contains(id));
+        }
+    }
+    Ok((solve, recorded))
+}
+/// The layer's start time and stretch when it was recorded.
+fn timing(stage: &Stage, fx: &PrimPath) -> Option<[f64; 2]> {
+    match super::attr(stage, fx, super::TIMING)? {
+        Value::FloatList(timing) => timing.try_into().ok(),
+        _ => None,
+    }
+}
+/// Points deleted from a recording: only noted, so that it takes no time; the
+/// solution and the measurements stay what they are until it is solved again.
+fn without(
+    stage: &Stage,
+    fx: &PrimPath,
+    recorded: Option<Arc<Recorded>>,
+    removed: Removed,
+) -> Result<Link, CommandError> {
+    let mut link = match recorded {
+        Some(recorded) => recorded.link().clone(),
+        // An older project: the measurements are in the solution.
+        None => {
+            let prim = stage.prim(fx);
+            let data = prim.as_ref().and_then(|p| p.value(SOLUTION));
+            let Some(Value::Bytes(data)) = data else {
+                return Err(fail("Camera has not been solved"));
+            };
+            let solve: Solution = serde_json::from_slice(data).map_err(|e| fail(e.to_string()))?;
+            let (first, steps) = Link::grid(solve.frames.iter().map(|f| f.time));
+            let now = query::key_timing(stage, fx);
+            let then = timing(stage, fx).unwrap_or([now.start_time.0 as f64, now.stretch]);
+            Link {
+                solution: check(data),
+                measured: None,
+                first,
+                steps,
+                start: then[0] as i64,
+                stretch: then[1],
+                removed: Vec::new(),
+            }
+        }
+    };
+    link.removed.push(removed);
+    Ok(link)
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -86,34 +156,9 @@ pub(super) struct World {
 }
 impl World {
     pub fn new(solve: &Solution) -> Self {
-        let last = solve.frames.len().saturating_sub(1);
-        // The key frames are 30 frames apart; a flat scene is solved from its
-        // first and last frames.
-        let key = if solve.method == Method::Flat {
-            0
-        } else {
-            last.saturating_sub(1) / 30 * 30
-        };
-        let (camera, end) = (solve.frames[key].camera, solve.frames[last].camera);
-        let mut depths: Vec<_> = solve
-            .points
-            .values()
-            .map(|p| depth(camera, p))
-            .filter(|z| *z > 1e-6)
-            .collect();
-        let middle = depths.len() / 2;
-        let depth = if depths.is_empty() {
-            camera.zoom
-        } else {
-            *depths.select_nth_unstable_by(middle, f64::total_cmp).1
-        };
+        let camera = solve.frames[key_frame(solve.method, solve.frames.len())].camera;
         let [width, height] = solve.size.map(f64::from);
-        let moved = camera.position().distance(end.position());
-        let unit = if moved > 0.01 * depth {
-            height / moved
-        } else {
-            camera.zoom / depth
-        };
+        let unit = unit(height, solve.method, &solve.frames, &solve.points);
         let rotation = camera.quat().conjugate();
         let eye = DVec3::new(width * 0.5, height * 0.5, -camera.zoom);
         Self {
@@ -126,12 +171,6 @@ impl World {
         (self.rotation * v * self.unit + self.offset).to_array()
     }
 }
-/// How far in front of the camera a point is, in the solver's units.
-pub(super) fn depth(camera: Pose, point: &Landmark) -> f64 {
-    let p = DVec3::from_array(point.world) - camera.position();
-    (camera.quat().conjugate() * p).z
-}
-
 /// Where a target lies: its center, and its axes (x right, y down, z into the
 /// surface).
 #[derive(Clone, Copy)]
@@ -195,34 +234,38 @@ impl Command for Attach {
             query::owning_comp(tx.stage(), &source).ok_or_else(|| fail("Missing composition"))?;
         let info =
             query::comp_info(tx.stage(), &comp).ok_or_else(|| fail("Missing composition"))?;
-        let mut solve = solution(tx.stage(), &p.effect)?;
+        let (solve, recorded) = cameras(tx.stage(), &p.effect)?;
         // The frame shown at the current time, or the nearest after it.
-        let frame = solve
+        let (index, frame) = solve
             .frames
             .iter()
-            .min_by_key(|f| (f.time > p.time, f.time.0.abs_diff(p.time.0)))
+            .enumerate()
+            .min_by_key(|(_, f)| (f.time > p.time, f.time.0.abs_diff(p.time.0)))
             .ok_or_else(|| fail("Missing solved frame"))?;
-        if p.action != Action::Camera && p.points.is_empty()
-            || p.points
-                .iter()
-                .any(|id| !frame.samples.iter().any(|s| s.id == *id))
-        {
+        let shown: BTreeSet<u32> = match (&recorded, p.points.is_empty()) {
+            (_, true) => BTreeSet::new(),
+            (Some(recorded), _) => {
+                let points = recorded.points().into_iter();
+                points
+                    .flat_map(|r| r.samples(index))
+                    .map(|s| s.id)
+                    .collect()
+            }
+            (None, _) => frame.samples.iter().map(|s| s.id).collect(),
+        };
+        if p.action != Action::Camera && p.points.is_empty() || !p.points.is_subset(&shown) {
             return Err(fail("Select visible track points"));
         }
         if p.action == Action::Delete {
             let across = super::attr(tx.stage(), &p.effect, &bae_model::effect::param_attr(306))
                 != Some(Value::Bool(false));
-            let time = frame.time;
-            for f in &mut solve.frames {
-                if across || f.time == time {
-                    f.samples.retain(|s| !p.points.contains(&s.id));
-                }
-            }
-            if across {
-                solve.points.retain(|id, _| !p.points.contains(id));
-            }
-            let record = super::Recording::prepare(tx.stage(), &p.effect, &solve)?;
-            super::Record.run(tx, record)?;
+            let removed = Removed {
+                ids: p.points.into_iter().collect(),
+                frame: (!across).then_some(index as u32),
+            };
+            let link = without(tx.stage(), &p.effect, recorded, removed)?;
+            super::let_go(tx, &p.effect)?;
+            set(tx, &p.effect, LINK, link.value())?;
             set(tx, &p.effect, "tracker:needs_solve", Value::Bool(true))?;
             return Ok(LayersOutput { paths: vec![] });
         }

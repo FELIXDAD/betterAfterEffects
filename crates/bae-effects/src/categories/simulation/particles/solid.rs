@@ -11,7 +11,7 @@ const LABEL: &str = "bae.effects.solid";
 /// Of the uniform struct each shader has.
 pub(super) const BYTES: u64 = 176;
 pub(super) const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+pub(super) const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// In how many parts a hair bends (`PARTS` there).
 const HAIR_PARTS: u32 = 12;
 
@@ -44,12 +44,12 @@ impl Solids {
     fn pipelines(&self, device: &wgpu::Device, shape: Shape) -> Result<&Pipelines, RenderError> {
         let made = self.made[shape as usize].get_or_init(|| {
             let (wgsl, vertex) = match shape {
-                Shape::Ball => (bae_gpu::wgsl!("balls.wgsl"), "vertex"),
-                Shape::Star => (bae_gpu::wgsl!("balls.wgsl"), "star"),
-                Shape::Piece => (bae_gpu::wgsl!("pieces.wgsl"), "vertex"),
-                Shape::Hair => (bae_gpu::wgsl!("hair.wgsl"), "vertex"),
+                Shape::Ball => (crate::wgsl!("balls.wgsl"), "vertex"),
+                Shape::Star => (crate::wgsl!("balls.wgsl"), "star"),
+                Shape::Piece => (crate::wgsl!("pieces.wgsl"), "vertex"),
+                Shape::Hair => (crate::wgsl!("hair.wgsl"), "vertex"),
             };
-            pipelines(device, wgsl, vertex, matches!(shape, Shape::Hair))
+            pipelines(device, wgsl.text(), vertex, matches!(shape, Shape::Hair))
         });
         (made.as_ref()).map_err(|e| RenderError::Other(e.clone()))
     }
@@ -167,7 +167,7 @@ impl Solids {
     }
 }
 
-fn new_depth(device: &wgpu::Device, like: &wgpu::Texture) -> wgpu::Texture {
+pub(super) fn new_depth(device: &wgpu::Device, like: &wgpu::Texture) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some(LABEL),
         size: like.size(),

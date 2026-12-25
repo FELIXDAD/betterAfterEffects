@@ -20,7 +20,7 @@
 </p>
 
 <!-- 宣传片上线后，“看看它怎么工作”换成视频链接。 -->
-<h3 align="center"><a href="https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.3"><ins>下载 BAE</ins></a> &nbsp;·&nbsp; <a href="#能做什么"><ins>看看它怎么工作 →</ins></a></h3>
+<h3 align="center"><a href="https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.4"><ins>下载 BAE</ins></a> &nbsp;·&nbsp; <a href="#能做什么"><ins>看看它怎么工作 →</ins></a></h3>
 
 <p align="center">
   <img src="docs/images/bae-hero.jpg" alt="BAE 的主界面：蓝色动效工程的合成、时间轴和属性面板；右下是 Claude 通过 MCP 搭这个工程时的真实调用记录" width="960">
@@ -46,7 +46,7 @@
 
 <img src="docs/images/export-zh.webp" alt="两边同时导出同一个工程的录屏，60 倍速：BAE 0.2.4 用 1 分 13 秒，After Effects 26.2.1 用 20 分 30 秒" width="960">
 
-Adobe 的多帧渲染基准工程，放大到 4K 60 帧，1033 帧，在两边的窗口里点“渲染”，录屏加速 60 倍。右边是 0.2.4，马上发布。[怎么录的](docs/performance.md#导出-adobe-的基准工程)
+Adobe 的多帧渲染基准工程，放大到 4K 60 帧，1033 帧，在两边的窗口里点“渲染”，录屏加速 60 倍。右边是 0.2.4。[怎么录的](docs/performance.md#导出-adobe-的基准工程)
 
 预览播放、Windows 上的数字、比上一版变慢的地方、哪些没比，都在[性能对比](docs/performance.md)；脚本和场景也公开，[可以自己量](tools/ae-compare/README.md)。
 
@@ -100,7 +100,7 @@ AE 插件文件夹里的第三方效果插件直接能用；.jsx 脚本、Script
 
 ### 三维模型
 
-glTF、GLB、OBJ 直接当图层用，和文字、灯光在同一个合成里，前后互相遮挡。
+glTF、GLB、OBJ、FBX 直接当图层用，和文字、灯光在同一个合成里，前后互相遮挡。
 
 [文档 →](docs/releases/0.2.0.md#3d跟踪与视觉工具)
 
@@ -200,7 +200,7 @@ BAE 自带 MCP 接口。动图是 Claude 写的 MCP 调用从空工程一步步�
 - 视频　`.mov` `.mp4` `.m4v`（ProRes、H.264、HEVC、QuickTime Animation）；装上解码组件还能读 AV1、VP9、CineForm、DNxHD、MXF、WMV、GIF
 - 图片　`.png` `.jpg` `.tif` `.exr` `.dpx` `.psd` `.psb` `.webp`
 - 矢量　`.ai` `.pdf`
-- 三维模型　`.gltf` `.glb` `.obj`
+- 三维模型　`.gltf` `.glb` `.obj` `.fbx`
 - 声音　`.wav` `.aif` `.mp3` `.m4a` `.aac` `.flac`
 - 数据　`.json` `.csv`
 
@@ -208,7 +208,7 @@ BAE 自带 MCP 接口。动图是 Claude 写的 MCP 调用从空工程一步步�
 
 ## 安装
 
-到 [0.2.3 发布页](https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.3) 下载和你的系统对应的文件。
+到 [0.2.4 发布页](https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.4) 下载和你的系统对应的文件。
 
 - **Mac**：`aarch64-macos.dmg`，Apple 芯片，macOS 12 及以上。打开后把 BAE 拖进“应用程序”。
 - **Windows**：`x86_64-windows.zip`，Windows 10 / 11，64 位。完整解压后双击 `bae.exe`。
@@ -226,13 +226,12 @@ Windows 上如果出现“Windows 已保护你的电脑”，点“更多信息�
 
 </details>
 
-详细步骤见 [安装和第一次打开](docs/user/install.md)；改了什么见 [0.2.3](docs/releases/0.2.3.md)、[0.2.2](docs/releases/0.2.2.md)、[0.2.1](docs/releases/0.2.1.md)、[0.2.0](docs/releases/0.2.0.md) 的发布说明和[更新记录](CHANGELOG.md)。
+详细步骤见 [安装和第一次打开](docs/user/install.md)；改了什么见 [0.2.4](docs/releases/0.2.4.md)、[0.2.3](docs/releases/0.2.3.md)、[0.2.2](docs/releases/0.2.2.md)、[0.2.1](docs/releases/0.2.1.md)、[0.2.0](docs/releases/0.2.0.md) 的发布说明和[更新记录](CHANGELOG.md)。
 
 ## 还不行的
 
-- 存回 `.aep` 只在 AE 2026 上验证过：159 个真实工程由 BAE 重新写出，全部能打开。网格变形的数据、导入的 3D 模型和图层样式里的渐变还写不进去，保存之前会列出来。
+- 存回 `.aep` 只在 AE 2026 上验证过：159 个真实工程由 BAE 重新写出，全部能打开。还写不进去的不多：在 BAE 里新加的编号、应用颜色 LUT、旧版对象遮罩这三个效果，OCIO 的颜色空间，胶片和对数的颜色配置文件，`.spi1d`、`.spi3d` 格式的 LUT。保存之前会列出来。
 - 不支持 Cineware 和 mocha shape，其他第三方插件还在一款一款地试。
-- CC Particle World 要装了 AE 才和 AE 一样：BAE 直接用 AE 的插件来画。没装 AE 时用自带的，每个粒子的位置和前后顺序不同。其他 CC 效果都由 BAE 自己画。
 - `wiggle()` 和 `random()` 晃动的幅度、快慢和 AE 一样，但同一帧的具体数值不同。
 - 浮动面板在 Windows 上还画在主窗口里，独立窗口目前只有 Mac 版。
 - 还没有 Intel Mac 和 Linux 的安装包。

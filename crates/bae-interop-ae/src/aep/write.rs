@@ -487,10 +487,10 @@ pub fn with_ids(mut doc: Interchange, before: Option<(&Interchange, &[u8])>) -> 
         if let Some((id, own)) = ids.get(path) {
             let value = |id: u32| AttrSpec::with_value(Value::Int(i64::from(id)));
             t.spec.attrs.remove(bae_model::AE_ID);
-            t.spec.attrs.insert("ae:id".to_owned(), value(*id));
+            t.spec.attrs.insert("ae:id".to_owned().into(), value(*id));
             if *own != Some(*id) {
                 let own = own.unwrap_or(0);
-                t.spec.attrs.insert(OWN_ID.to_owned(), value(own));
+                t.spec.attrs.insert(OWN_ID.to_owned().into(), value(own));
             }
         }
     };
@@ -834,8 +834,14 @@ impl<'a> Index<'a> {
         // Drop-frame timecode.
         out.leaf(b"cdrp", &[u8::from(flag(t, "ae:dropFrame", false))]);
         out.leaf(b"comr", &[0]);
-        out.list(b"PRin", renderer(string(t, "renderer")));
-        for l in children(&t.children, "layers") {
+        let layers = children(&t.children, "layers");
+        // AE draws 3D models with this one only.
+        let drawn_by = match layers.iter().any(|l| self.shows_model(l)) {
+            true => Some("advanced_3d"),
+            false => string(t, "renderer"),
+        };
+        out.list(b"PRin", renderer(drawn_by));
+        for l in layers {
             let id = self.ids[&format!("{path}/layers/{}", l.name)];
             let zoom = super::default_zoom(w.into(), number(t, "pixel_aspect", 1.));
             let comp = (path, (w, h));
@@ -928,6 +934,13 @@ impl<'a> Index<'a> {
             .copied()
             .filter(|_| !inside.contains('/'))
     }
+    /// Whether layer `t` shows a 3D model's file.
+    fn shows_model(&self, t: &PrimTree) -> bool {
+        let source = reference(t, "source").and_then(|p| self.trees.get(p));
+        let file = source.and_then(|t| string(t, "file:original"));
+        file.is_some_and(|f| is_model(split_path(f).1))
+    }
+
     /// One layer; `zoom`: the comp's default camera zoom; `comp`, `comp_size`:
     /// the comp's path and size.
     fn layer(
@@ -1063,7 +1076,11 @@ impl<'a> Index<'a> {
                 .position(|k| Some(*k) == string(t, "track_matte"))
                 .unwrap_or(0) as u8;
         } else {
-            // Always 3D; AE has only the video, solo, lock and shy switches.
+            // Always 3D; AE has only the video, solo, lock and shy switches, and a
+            // light the one that keeps it to the layers below.
+            if kind == "light" && flag(t, "adjustment_layer", false) {
+                ld[38] |= 2;
+            }
             ld[38] |= 4;
             switches(
                 &mut ld,
@@ -1110,6 +1127,8 @@ impl<'a> Index<'a> {
             "text" => 3,
             "shape" => 4,
             "mesh" => 7,
+            // (Without it AE shows a model as a flat picture.)
+            "footage" if self.shows_model(t) => 5,
             _ => 0,
         };
         if always_continuous(&ld) {
@@ -1176,7 +1195,7 @@ impl<'a> Index<'a> {
             _ => comp_size,
         };
         let attrs = |prefix: &str| -> Vec<_> {
-            let of = |(k, _): &(&String, _)| k.starts_with(prefix);
+            let of = |(k, _): &(&bae_model::AttrName, _)| k.starts_with(prefix);
             t.spec.attrs.iter().filter(of).collect()
         };
         // Layers by their id.
@@ -1263,9 +1282,10 @@ impl<'a> Index<'a> {
         // (hidden when the layer has no styles).
         if layer_styles::has_group(kind) {
             let aspect = f64::from(fx_size.0) / f64::from(fx_size.1);
-            let styles = layer_styles::of(t);
+            let of_psd = self.defs.is_of_psd(t);
+            let styles = (layer_styles::of(t), attrs("ae:ADBE_Layer_Styles"), of_psd);
             self.or_mark(&mut root, "ADBE Layer Styles", &styles, |root| {
-                root.layer_styles(styles, timing, aspect)
+                root.layer_styles(t, timing, aspect, of_psd)
             })?;
         }
         let mut groups = OPTION_GROUPS.to_vec();
@@ -1275,8 +1295,9 @@ impl<'a> Index<'a> {
             root.materials(t, timing)?;
         }
         for mn in groups {
-            let prefix =
-                |k: &String| names::decode(k).is_some_and(|p| p.len() > 1 && p[0].match_name == mn);
+            let prefix = |k: &bae_model::AttrName| {
+                names::decode(k).is_some_and(|p| p.len() > 1 && p[0].match_name == mn)
+            };
             if t.spec.attrs.keys().any(prefix) {
                 let mut group = Chunks::group("-_0_/-");
                 if mn == "ADBE Camera Options Group" {
@@ -1296,6 +1317,20 @@ impl<'a> Index<'a> {
         root.0.extend(unknown.0);
         out.list(b"tdgp", root.end());
         out.list(b"Gide", guides(value(t, "ae:guides")));
+        if self.shows_model(t) {
+            // Which of the file's animations plays (0: none), and whether the
+            // file is an FBX.
+            let mut animation = [0; 256];
+            let number = number(t, super::MODEL_ANIMATION, 0.) as u32;
+            animation[..4].copy_from_slice(&number.to_le_bytes());
+            out.leaf(b"mdla", &animation);
+            let source = reference(t, "source").and_then(|p| self.trees.get(p));
+            let file = source
+                .and_then(|t| string(t, "file:original"))
+                .unwrap_or("");
+            let fbx = extension(split_path(file).1).is_some_and(|e| e.eq_ignore_ascii_case("fbx"));
+            out.leaf(b"mdlv", &[u8::from(fbx), 0, 0, 0, 0, 0, 0, 0]);
+        }
         out.comment(t);
         Ok(out)
     }
@@ -1338,7 +1373,10 @@ fn needs_source(kind: &str) -> bool {
 /// The item for layers whose source is not there: AE's placeholder.
 fn missing_footage() -> PrimTree {
     let mut spec = bae_model::PrimSpec::def(PrimType::ASSET);
-    let mut set = |k: &str, v| spec.attrs.insert(k.to_owned(), AttrSpec::with_value(v));
+    let mut set = |k: &str, v| {
+        spec.attrs
+            .insert(k.to_owned().into(), AttrSpec::with_value(v))
+    };
     set("name", Value::String("Missing".into()));
     set("kind", Value::Enum("placeholder".into()));
     PrimTree {
@@ -1517,6 +1555,12 @@ pub(super) fn may_be_opaque(file: &str) -> bool {
     Importer::of(&ext).is_some_and(|i| i.alpha == 3)
 }
 
+/// Whether a file named `file` is a 3D model to AE.
+pub(crate) fn is_model(file: &str) -> bool {
+    let ext = extension(file).unwrap_or("").to_ascii_lowercase();
+    Importer::of(&ext).is_some_and(|i| i.code == *b"LDOM")
+}
+
 /// Whether AE takes a file named `file` for premultiplied at first.
 pub(super) fn premultiplied(file: &str) -> bool {
     let ext = extension(file).unwrap_or("").to_ascii_lowercase();
@@ -1617,7 +1661,7 @@ impl Importer {
             "wav" | "bwf" => media(*b"WAVE", *b"EVAW"),
             "aif" | "aiff" => media(*b"AIFC", *b"FFIA"),
             // 3D models: AE keeps no options of theirs.
-            "obj" | "glb" | "gltf" => Importer {
+            "obj" | "glb" | "gltf" | "fbx" => Importer {
                 movie: true,
                 ..own(*b"LDOM", 0, 0, 32, 0)
             },
@@ -2354,6 +2398,15 @@ fn encode_index(doc: &Interchange, mut index: Index<'_>) -> Result<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    /// After Effects 26.2.1 has the same record for an FBX as for a GLB.
+    #[test]
+    fn files_of_3d_models_are_models() {
+        for file in ["a.glb", "a.gltf", "a.obj", "b/Walk.FBX"] {
+            assert!(super::is_model(file), "{file}");
+        }
+        assert!(!super::is_model("a.png"));
+    }
+
     #[test]
     fn pixel_aspect_is_a_fraction_as_in_ae() {
         for (x, f) in [

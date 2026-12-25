@@ -28,8 +28,8 @@ impl ShadowMapPipeline {
             label: Some("bae-render.shadowmap"),
             source: wgpu::ShaderSource::Wgsl(
                 [
-                    bae_gpu::wgsl!("../gpu/shadowmap.wgsl"),
-                    bae_gpu::wgsl!("../gpu/shadow.wgsl"),
+                    crate::packed::wgsl!("../gpu/shadowmap.wgsl"),
+                    crate::packed::wgsl!("../gpu/shadow.wgsl"),
                 ]
                 .concat()
                 .into(),

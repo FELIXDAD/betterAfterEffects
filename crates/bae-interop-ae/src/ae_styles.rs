@@ -15,17 +15,6 @@ use std::collections::BTreeMap;
 
 use crate::aep::LAYER_STYLES;
 
-/// BAE has no Pattern Overlay: its properties stay on the layer as AE's.
-const PATTERN: &str = "patternFill/enabled";
-
-/// What [`take_over`] did.
-pub(crate) struct TakenOver {
-    /// The layer's styles, as BAE's prim.
-    pub styles: PrimTree,
-    /// A Pattern Overlay, kept as AE's properties.
-    pub pattern: bool,
-}
-
 /// The style property AE's words `attr` name on a layer.
 pub(crate) fn field_of(attr: &str) -> Option<&'static Field> {
     let path = names::decode(attr)?;
@@ -54,11 +43,11 @@ pub(crate) fn retype(f: &Field, a: &mut AttrSpec) {
 }
 
 /// Takes a layer's AE layer styles (in `attrs`) over as BAE's own styles
-/// prim; what BAE has no place for (Pattern Overlay's properties) stays in
-/// `attrs`. `None` when `attrs` do not say whether the group is on: an
-/// interchange from before that was carried, whose AE properties stay as
-/// they were (a script export lists every style's, added or not).
-pub(crate) fn take_over(attrs: &mut BTreeMap<String, AttrSpec>) -> Option<TakenOver> {
+/// prim; what BAE has no place for stays in `attrs`. `None` when `attrs` do not
+/// say whether the group is on: an interchange from before that was carried, whose
+/// AE properties stay as they were (a script export lists every style's, added or
+/// not).
+pub(crate) fn take_over(attrs: &mut bae_model::AttrMap) -> Option<PrimTree> {
     let root = names::encode_names(&[LAYER_STYLES]);
     let on = attrs.get(&root)?.value.as_ref().and_then(switch)?;
     attrs.remove(&root);
@@ -87,18 +76,13 @@ pub(crate) fn take_over(attrs: &mut BTreeMap<String, AttrSpec>) -> Option<TakenO
             set(f.id, initial(f));
         }
     }
-    let mut pattern = false;
     let ours: Vec<(String, Vec<Segment>)> = attrs
         .keys()
-        .filter_map(|k| Some((k.clone(), names::decode(k)?)))
+        .filter_map(|k| Some((k.to_string(), names::decode(k)?)))
         .filter(|(_, p)| p.first().is_some_and(|s| s.match_name == LAYER_STYLES))
         .collect();
     for (key, path) in ours {
         let group = path.get(1).map(|s| s.match_name.as_str());
-        if group == Some(PATTERN) {
-            pattern = true;
-            continue;
-        }
         let mn = path.last().map_or("", |s| s.match_name.as_str());
         let field = match group {
             Some("ADBE Blend Options Group") => {
@@ -144,13 +128,10 @@ pub(crate) fn take_over(attrs: &mut BTreeMap<String, AttrSpec>) -> Option<TakenO
     spec.attrs
         .insert("enabled".into(), AttrSpec::with_value(Value::Bool(on)));
     spec.attrs.extend(params);
-    Some(TakenOver {
-        styles: PrimTree {
-            name: styles::PRIM.into(),
-            spec,
-            children: Vec::new(),
-        },
-        pattern,
+    Some(PrimTree {
+        name: styles::PRIM.into(),
+        spec,
+        children: Vec::new(),
     })
 }
 

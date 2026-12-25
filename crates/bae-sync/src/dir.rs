@@ -10,6 +10,7 @@
 //! Logs of clients that left are deleted once another log holds everything in
 //! them (§4.7, [`DirTransport`]'s cleanup section below).
 
+use bae_model::ColdSort as _;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 #[cfg(not(feature = "test-nas"))]
 use std::fs::{self, File, OpenOptions};
@@ -1055,7 +1056,7 @@ impl DirTransport {
             .chain(behind)
             .chain(same_files)
             .collect();
-        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out.cold_sort_by(|a, b| a.0.cmp(&b.0));
         out
     }
 
@@ -1739,7 +1740,7 @@ impl DirTransport {
                         .is_some_and(|n| n.eq_ignore_ascii_case(&name))
             })
             .collect();
-        logs.sort_by_key(|(_, s)| std::cmp::Reverse(s.seen.and_then(|(_, written)| written)));
+        logs.cold_sort_by_key(|(_, s)| std::cmp::Reverse(s.seen.and_then(|(_, written)| written)));
         for (path, s) in logs.into_iter().take(4) {
             if let Ok(file) = open_log_to_read(path) {
                 live.log(path, file, s.offset);
@@ -4113,13 +4114,13 @@ fn newer_version(payload: &[u8]) -> Option<u64> {
         format: String,
         version: u64,
     }
-    let probe = serde_json::from_slice::<Probe>(payload).ok()?;
+    let probe = bae_model::read_json::<Probe>(payload).ok()?;
     (probe.format == LOG_FORMAT && probe.version > u64::from(LOG_VERSION)).then_some(probe.version)
 }
 
 /// A header record's payload, if it is one this build can read.
 fn parse_header(payload: &[u8]) -> Option<LogHeader> {
-    let header = serde_json::from_slice::<LogHeader>(payload).ok()?;
+    let header = bae_model::read_json::<LogHeader>(payload).ok()?;
     (header.format == LOG_FORMAT && header.version <= LOG_VERSION).then_some(header)
 }
 

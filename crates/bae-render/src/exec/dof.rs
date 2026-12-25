@@ -169,7 +169,7 @@ impl DofPipelines {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae-render.dof"),
-            source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("../gpu/dof.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(crate::packed::wgsl!("../gpu/dof.wgsl").into()),
         });
         let tex = |binding| wgpu::BindGroupLayoutEntry {
             binding,
@@ -239,8 +239,8 @@ impl DofPipelines {
                 let name = storage_format(device, format).expect("a storage format");
                 let source = format!(
                     "{}\n{}",
-                    include_str!("../gpu/dof.wgsl"),
-                    include_str!("../gpu/dof_compute.wgsl").replace("STORAGE_FORMAT", name)
+                    crate::packed::wgsl!("../gpu/dof.wgsl").text(),
+                    crate::packed::wgsl!("../gpu/dof_compute.wgsl").replace("STORAGE_FORMAT", name)
                 );
                 let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                     label: Some("bae-render.dof-compute"),

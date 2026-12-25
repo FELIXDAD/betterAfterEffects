@@ -1,6 +1,7 @@
 //! Whether everything that was to be saved is in a file BAE wrote: read again
 //! before it replaces anything.
 
+use bae_model::ColdSort as _;
 use std::collections::HashSet;
 
 use bae_model::PrimTree;
@@ -129,7 +130,7 @@ fn count(t: &PrimTree, ty: impl Fn(&PrimTree) -> usize + Copy) -> usize {
 fn layer(t: &PrimTree) -> Layer {
     let effects = list(t, "effects");
     // Those a layer has in 2D and in 3D, its position together or not.
-    let transform = |(name, _): &(&String, _)| {
+    let transform = |(name, _): &(&bae_model::AttrName, _)| {
         let name = name.strip_prefix("ae:ADBE_Transform_Group:ADBE_");
         name.is_some_and(|n| matches!(n, "Scale" | "Rotate_Z" | "Opacity"))
     };
@@ -177,7 +178,7 @@ fn comps(doc: &Interchange) -> Vec<Comp<'_>> {
         .collect();
     // Those of one name in any order.
     let made_of = |c: &Comp<'_>| c.layers.iter().map(|(_, l)| l.clone()).collect::<Vec<_>>();
-    comps.sort_by(|a, b| a.name.cmp(b.name).then_with(|| made_of(a).cmp(&made_of(b))));
+    comps.cold_sort_by(|a, b| a.name.cmp(b.name).then_with(|| made_of(a).cmp(&made_of(b))));
     comps
 }
 

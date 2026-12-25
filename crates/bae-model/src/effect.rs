@@ -32,6 +32,12 @@ pub fn param_id(attr: &str) -> Option<u32> {
     attr.strip_prefix("param:")?.parse().ok()
 }
 
+/// The id of the source menu (Source, Masks, Effects & Masks: 1, 2, 3) of
+/// layer parameter `layer_id`. AE keeps it with the layer, not as a parameter.
+pub const fn layer_stage_id(layer_id: u32) -> u32 {
+    0x10000 + layer_id
+}
+
 /// Attribute of an effect instance naming the mask of its layer it is
 /// limited to (Compositing Options > Masks): a reference to a `Mask` prim.
 pub const MASK_ATTR: &str = "compositing:mask";

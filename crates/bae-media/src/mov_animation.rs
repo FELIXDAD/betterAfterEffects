@@ -25,12 +25,15 @@ use crate::export::{
     check_frame_size, convert_frame_cow, sequence_threads,
 };
 use crate::pcm::Pcm;
+use crate::prores::Wish;
 use crate::quicktime::{
     SoundTrack, TimecodeTrack, atom, chunk_offsets, data_header, file_type, mac_time, matrix,
     media_header, media_info, put16, put32, sat32, sound_track, track_header,
 };
 use crate::source::{check_index, sniff_iso_bmff};
+use crate::staging::{Pixels, stride};
 use crate::time::timecode_base;
+use crate::timing::{self, Stage, Steps};
 use crate::{
     AlphaMode, AudioBuffer, ColorInfo, CpuFrame, FrameRate, FrameRequest, MediaError, MediaFormat,
     MediaInfo, MediaKind, MediaSource, PixelAspect, PixelFormat, SampleType, VideoInfo, mp4,
@@ -703,10 +706,72 @@ pub struct AnimationSource {
     /// The picture of frame `decoded`.
     image: Vec<[u8; 4]>,
     decoded: Option<usize>,
+    /// The bytes read last, and the frame they are.
     sample: Vec<u8>,
-    /// The pixels of the ProRes frame uploaded last, for the next: a new
-    /// 66 MB for each 4K frame takes the system longer than decoding it.
-    pixels: Vec<u8>,
+    held: Option<usize>,
+    coming: Coming,
+}
+
+/// The frames after the one that is decoded, being read meanwhile, while the movie plays
+/// forward: from a network drive that takes as long as decoding does.
+#[derive(Default)]
+struct Coming {
+    reads: VecDeque<(usize, std::thread::JoinHandle<Read>)>,
+    /// The frame asked for last.
+    last: Option<usize>,
+    /// What reads that are done leave for others.
+    spare: Vec<(File, Vec<u8>)>,
+}
+
+type Read = (File, Result<Vec<u8>, MediaError>);
+
+impl Coming {
+    /// Frames read ahead at most.
+    const FRAMES: usize = 2;
+
+    /// The bytes of frame `index`, if they are here or on their way.
+    fn take(&mut self, index: usize) -> Option<Vec<u8>> {
+        while let Some((frame, read)) = self.reads.pop_front() {
+            if frame == index {
+                let (file, bytes) = read.join().ok()?;
+                self.spare.push((file, Vec::new()));
+                return bytes.ok();
+            }
+        }
+        None
+    }
+
+    /// Frame `index` of `samples` is decoded now; `buffer` is of no more use.
+    fn go_on(&mut self, path: &Path, samples: &[(u64, u32)], index: usize, buffer: Vec<u8>) {
+        let plays = self
+            .last
+            .replace(index)
+            .is_some_and(|last| last + 1 == index);
+        if let Some((_, spare)) = self.spare.iter_mut().find(|(_, spare)| spare.is_empty()) {
+            *spare = buffer;
+        }
+        if !plays {
+            return;
+        }
+        let from = self.reads.back().map_or(index, |(frame, _)| *frame) + 1;
+        let to = samples.len().min(index + 1 + Self::FRAMES);
+        for (frame, &(at, size)) in samples.iter().enumerate().take(to).skip(from) {
+            let (file, buffer) = match self.spare.pop() {
+                Some((file, buffer)) => (Ok(file), buffer),
+                None => (File::open(path), Vec::new()),
+            };
+            let (Ok(mut file), path) = (file, path.to_owned()) else {
+                return;
+            };
+            let read = std::thread::Builder::new().name("bae-media-read".into());
+            let read = read.spawn(move || {
+                let bytes = read_sample(&mut file, &path, at, size, buffer);
+                (file, bytes)
+            });
+            let Ok(read) = read else { return };
+            self.reads.push_back((frame, read));
+        }
+    }
 }
 
 impl AnimationSource {
@@ -844,6 +909,11 @@ impl AnimationSource {
             Codec::Rle => (depth == 32, 8),
             Codec::Png | Codec::ProRes => {
                 let &(at, size) = samples.first().ok_or_else(|| bad("no frames"))?;
+                // (A frame can have 20 MB, and a project a hundred movies on a server.)
+                let size = match codec {
+                    Codec::ProRes => size.min(1 << 10),
+                    _ => size,
+                };
                 let sample = read_sample(&mut file, path, at, size, Vec::new())?;
                 if codec == Codec::Png {
                     let info = png::Decoder::new(std::io::Cursor::new(&sample))
@@ -929,9 +999,16 @@ impl AnimationSource {
             image: Vec::new(),
             decoded: None,
             sample: Vec::new(),
-            pixels: Vec::new(),
+            held: None,
+            coming: Coming::default(),
         })
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Frames this thread read from a file.
+    static READS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 /// Reads the `size` bytes at `at` into `buf`.
@@ -943,6 +1020,8 @@ fn read_sample(
     mut buf: Vec<u8>,
 ) -> Result<Vec<u8>, MediaError> {
     use std::io::Read;
+    #[cfg(test)]
+    READS.set(READS.get() + 1);
     // Before the memory is taken: a damaged table can claim 4 GB.
     let length = file.metadata().map_err(|e| MediaError::io(path, e))?.len();
     if at.saturating_add(size.into()) > length {
@@ -972,49 +1051,86 @@ fn gcd(mut a: u64, mut b: u64) -> u64 {
 }
 
 impl AnimationSource {
-    /// A ProRes frame converted on the GPU: `None` for interlaced ones and
-    /// those with alpha.
-    fn prores_planes(
+    /// Has the bytes of frame `index` in `sample`. Read once, however many ways
+    /// of decoding it are tried: from a network drive that takes longer than
+    /// all the rest.
+    fn read(&mut self, index: usize) -> Result<(), MediaError> {
+        if self.held.take() != Some(index) {
+            let (at, size) = self.samples[index];
+            let mut buf = std::mem::take(&mut self.sample);
+            let started = Instant::now();
+            self.sample = match self.coming.take(index) {
+                Some(bytes) => bytes,
+                None => {
+                    let buf = std::mem::take(&mut buf);
+                    read_sample(&mut self.file, &self.info.path, at, size, buf)?
+                }
+            };
+            Steps::note(|steps| steps.read += started.elapsed());
+            (self.coming).go_on(&self.info.path, &self.samples, index, buf);
+        }
+        self.held = Some(index);
+        Ok(())
+    }
+
+    /// A ProRes frame, decoded right into the memory it is uploaded from.
+    fn prores_frame(
         &mut self,
         request: &FrameRequest,
         gpu: &crate::MediaGpu,
-    ) -> Result<Option<crate::GpuFrame>, MediaError> {
-        if self.codec != Codec::ProRes {
-            return Ok(None);
-        }
+    ) -> Result<crate::GpuFrame, MediaError> {
         check_index(&self.info, request.index)?;
+        self.read(request.index as usize)?;
         let bad = |e| MediaError::decode(&self.info.path, e);
-        let (at, size) = self.samples[request.index as usize];
-        let buf = std::mem::take(&mut self.sample);
-        let sample = read_sample(&mut self.file, &self.info.path, at, size, buf)?;
-        let header = crate::prores::header(&sample).map_err(bad)?;
+        let header = crate::prores::header(&self.sample).map_err(bad)?;
         let mut video = self.info.video.clone().expect("a movie has a picture");
+        let orientation = self.display.orientation;
+        let (covers, means) = crate::gpu::alpha_in(request, video.alpha);
+        // At Half, Quarter and so on: decoded at half the size, a quarter of the pixels to
+        // convert and to upload. (Never for a frame in full size.)
+        let half = means
+            && request.downscale > 1
+            && request.downscale.is_multiple_of(2)
+            && orientation == Default::default()
+            && crate::prores::has_half(&header);
         let same_size =
             (header.width, header.height) == (video.width as usize, video.height as usize);
-        if header.interlace != 0 || header.alpha != 0 || !same_size {
-            self.sample = sample;
-            return Ok(None);
-        }
-        let planes = crate::prores::planes(&header);
-        let mut data = std::mem::take(&mut self.pixels);
-        data.resize(planes.iter().map(|p| p.0).sum(), 0);
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-        let decoded = crate::prores::decode_planes(&sample, &mut data, threads);
-        self.sample = sample;
-        decoded.map_err(bad)?;
-        video.color.matrix = header.matrix;
-        video.color.range = crate::ColorRange::Limited;
-        let mut rest = data.as_slice();
-        let planes = planes.map(|(len, row)| {
-            let plane;
-            (plane, rest) = rest.split_at(len);
-            (plane, row as u32)
-        });
-        let sub = [if header.chroma444 { 1 } else { 2 }, 1];
-        let orientation = self.display.orientation;
-        let frame = gpu.upload_planes(&planes, &video, 16, 0, sub, orientation, request);
-        self.pixels = data;
-        frame.map(Some)
+        if header.interlace == 0 && header.alpha == 0 && same_size && !half {
+            // The graphics card converts the colours.
+            let strides = crate::prores::planes(&header).map(|row| stride(row as u32) as usize);
+            let bytes = strides.iter().sum::<usize>() * header.height;
+            let pixels = Pixels::new(gpu, bytes as u64)?;
+            {
+                let mut out = pixels.bytes(bytes)?;
+                timing::time(Stage::Decode, || {
+                    crate::prores::decode_planes(&self.sample, out.slice(..), strides, threads)
+                })
+                .map_err(bad)?;
+            }
+            video.color.matrix = header.matrix;
+            video.color.range = crate::ColorRange::Limited;
+            let sub = [if header.chroma444 { 1 } else { 2 }, 1];
+            return gpu.upload_pixel_planes(pixels, &video, sub, orientation, request);
+        }
+        let d = if half { 2 } else { 1 };
+        let (width, height) = (video.width / d, video.height / d);
+        let row = stride(width * 8) as usize;
+        let bytes = row * height as usize;
+        let pixels = Pixels::new(gpu, bytes as u64)?;
+        {
+            let mut out = pixels.bytes(bytes)?;
+            let wish = Wish { covers, half };
+            timing::time(Stage::Decode, || {
+                crate::prores::decode(&self.sample, out.slice(..), row, threads, wish)
+            })
+            .map_err(bad)?;
+        }
+        let request = FrameRequest {
+            downscale: request.downscale / d as u8,
+            ..*request
+        };
+        gpu.upload_pixels(pixels, [width, height], &video, orientation, &request)
     }
 }
 
@@ -1028,36 +1144,30 @@ impl MediaSource for AnimationSource {
         request: &FrameRequest,
         gpu: &crate::MediaGpu,
     ) -> Result<crate::GpuFrame, MediaError> {
-        if let Some(frame) = self.prores_planes(request, gpu)? {
-            return Ok(frame);
+        if self.codec != Codec::ProRes {
+            return gpu.upload(&self.decode_cpu(request)?, request);
         }
-        let frame = self.decode_cpu(request)?;
-        let uploaded = gpu.upload(&frame, request);
-        if self.codec == Codec::ProRes {
-            self.pixels = frame.data;
+        if crate::share::whole_frames() {
+            return gpu.upload(&self.decode_cpu(request)?, request);
         }
-        uploaded
+        self.prores_frame(request, gpu)
     }
 
     fn decode_cpu(&mut self, request: &FrameRequest) -> Result<CpuFrame, MediaError> {
         check_index(&self.info, request.index)?;
-        let video = self
-            .info
-            .video
-            .as_ref()
-            .expect("Animation movies have a picture");
+        let video = self.info.video.clone();
+        let video = video.expect("Animation movies have a picture");
         let (width, height) = (video.width as usize, video.height as usize);
         let index = request.index as usize;
         if self.codec == Codec::ProRes {
-            let (at, size) = self.samples[index];
-            let buf = std::mem::take(&mut self.sample);
-            let sample = read_sample(&mut self.file, &self.info.path, at, size, buf)?;
-            let mut data = std::mem::take(&mut self.pixels);
-            data.resize(width * height * 8, 0);
+            self.read(index)?;
+            let mut data = vec![0; width * height * 8];
             let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-            let decoded = crate::prores::decode(&sample, &mut data, threads);
-            self.sample = sample;
-            decoded.map_err(|e| MediaError::decode(&self.info.path, e))?;
+            timing::time(Stage::Decode, || {
+                let (sample, row, wish) = (&self.sample, width * 8, Wish::default());
+                crate::prores::decode(sample, &mut *data, row, threads, wish)
+            })
+            .map_err(|e| MediaError::decode(&self.info.path, e))?;
             return Ok(self.display.orientation.frame(CpuFrame {
                 width: width as u32,
                 height: height as u32,
@@ -1065,17 +1175,14 @@ impl MediaSource for AnimationSource {
                 data,
                 pixel_aspect: video.pixel_aspect,
                 alpha: video.alpha,
-                color: video.color.clone(),
+                color: video.color,
             }));
         }
         if self.codec == Codec::Png {
-            let (at, size) = self.samples[index];
-            let buf = std::mem::take(&mut self.sample);
-            let sample = read_sample(&mut self.file, &self.info.path, at, size, buf)?;
-            let decoded =
-                crate::still::decode_png_from(std::io::Cursor::new(&sample), &self.info.path);
-            self.sample = sample;
-            let (width, height, format, data) = decoded?;
+            self.read(index)?;
+            let sample = std::io::Cursor::new(&self.sample);
+            let (width, height, format, data) =
+                crate::still::decode_png_from(sample, &self.info.path)?;
             return Ok(self.display.orientation.frame(CpuFrame {
                 width,
                 height,
@@ -1083,7 +1190,7 @@ impl MediaSource for AnimationSource {
                 data,
                 pixel_aspect: video.pixel_aspect,
                 alpha: video.alpha,
-                color: video.color.clone(),
+                color: video.color,
             }));
         }
         if self.decoded != Some(index) {
@@ -1097,12 +1204,10 @@ impl MediaSource for AnimationSource {
                 }
             };
             self.decoded = None;
-            let path = &self.info.path;
-            for &(at, size) in &self.samples[from..=index] {
-                let buf = std::mem::take(&mut self.sample);
-                self.sample = read_sample(&mut self.file, path, at, size, buf)?;
+            for frame in from..=index {
+                self.read(frame)?;
                 decode_rle(&self.sample, width, height, self.depth, &mut self.image)
-                    .ok_or_else(|| MediaError::decode(path, "broken Animation frame"))?;
+                    .ok_or_else(|| MediaError::decode(&self.info.path, "broken Animation frame"))?;
             }
             self.decoded = Some(index);
         }
@@ -1113,7 +1218,7 @@ impl MediaSource for AnimationSource {
             data: self.image.as_flattened().to_vec(),
             pixel_aspect: video.pixel_aspect,
             alpha: video.alpha,
-            color: video.color.clone(),
+            color: video.color,
         }))
     }
 
@@ -1211,7 +1316,9 @@ mod tests {
                 let (at, size) = source.samples[index];
                 let sample = read_sample(&mut source.file, &path, at, size, Vec::new()).unwrap();
                 let start = std::time::Instant::now();
-                crate::prores::decode(&sample, &mut data, threads).unwrap();
+                let row = video.width as usize * 8;
+                crate::prores::decode(&sample, &mut data[..], row, threads, Wish::default())
+                    .unwrap();
                 took += start.elapsed();
             }
             println!(
@@ -1225,15 +1332,20 @@ mod tests {
         // As the viewer gets them: read, decoded, uploaded and converted.
         if let Some(ctx) = bae_gpu::testing::shared_context() {
             let gpu = crate::MediaGpu::new(ctx.clone());
-            let start = std::time::Instant::now();
-            for index in 0..frames {
-                let frame = source.decode_gpu(&FrameRequest::new(index as i64), &gpu);
-                drop(frame.unwrap());
+            for downscale in [1, 2, 2, 1] {
+                let start = std::time::Instant::now();
+                for index in 0..frames {
+                    let request = FrameRequest {
+                        downscale,
+                        ..FrameRequest::new(index as i64)
+                    };
+                    drop(source.decode_gpu(&request, &gpu).unwrap());
+                }
+                let wait = bae_gpu::wgpu::PollType::wait_indefinitely();
+                ctx.device().poll(wait).unwrap();
+                let ms = start.elapsed().as_secs_f64() * 1e3 / frames as f64;
+                println!("{ms:.1} ms a frame on the GPU, at 1/{downscale}");
             }
-            let wait = bae_gpu::wgpu::PollType::wait_indefinitely();
-            ctx.device().poll(wait).unwrap();
-            let ms = start.elapsed().as_secs_f64() * 1e3 / frames as f64;
-            println!("{ms:.1} ms a frame on the GPU");
         }
         let Some(kept) = std::env::var_os("BAE_BENCH_OUT") else {
             return;
@@ -1521,7 +1633,8 @@ mod tests {
             image: Vec::new(),
             decoded: None,
             sample: Vec::new(),
-            pixels: Vec::new(),
+            held: None,
+            coming: Coming::default(),
         };
         let mut pixels = |f: i64| {
             let data = source.decode_cpu(&FrameRequest::new(f)).unwrap().data;
@@ -1551,14 +1664,6 @@ mod tests {
     /// A QuickTime PNG movie of `frames` (2×1 RGBA, 24 fps), optionally with
     /// AE's `ALFA` label.
     fn png_movie(path: &Path, frames: &[[[u8; 4]; 2]], alfa: Option<[u8; 10]>) {
-        fn boxed(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
-            [
-                &(body.len() as u32 + 8).to_be_bytes(),
-                kind.as_slice(),
-                body,
-            ]
-            .concat()
-        }
         let pngs: Vec<Vec<u8>> = frames
             .iter()
             .map(|pixels| {
@@ -1571,17 +1676,36 @@ mod tests {
                 out
             })
             .collect();
+        quicktime(path, b"png ", [2, 1], &pngs, alfa);
+    }
+
+    /// A QuickTime movie of `samples` (24 fps), encoded with `codec`.
+    fn quicktime(
+        path: &Path,
+        codec: &[u8; 4],
+        size: [u16; 2],
+        samples: &[Vec<u8>],
+        alfa: Option<[u8; 10]>,
+    ) {
+        fn boxed(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+            [
+                &(body.len() as u32 + 8).to_be_bytes(),
+                kind.as_slice(),
+                body,
+            ]
+            .concat()
+        }
         let ftyp = boxed(b"ftyp", b"qt  \0\0\0\0qt  ");
-        let mdat = boxed(b"mdat", &pngs.concat());
+        let mdat = boxed(b"mdat", &samples.concat());
         let mut entry = vec![0_u8; 86];
         entry[..4].copy_from_slice(&86_u32.to_be_bytes());
-        entry[4..8].copy_from_slice(b"png ");
-        entry[32..34].copy_from_slice(&2_u16.to_be_bytes());
-        entry[34..36].copy_from_slice(&1_u16.to_be_bytes());
+        entry[4..8].copy_from_slice(codec);
+        entry[32..34].copy_from_slice(&size[0].to_be_bytes());
+        entry[34..36].copy_from_slice(&size[1].to_be_bytes());
         entry[82..84].copy_from_slice(&32_u16.to_be_bytes());
         let full = |rest: &[u8]| [&[0_u8; 4][..], rest].concat();
         let words = |w: &[u32]| w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>();
-        let n = pngs.len() as u32;
+        let n = samples.len() as u32;
         let stbl = [
             boxed(b"stsd", &full(&[&1_u32.to_be_bytes()[..], &entry].concat())),
             boxed(b"stts", &full(&words(&[1, n, 1]))),
@@ -1591,7 +1715,7 @@ mod tests {
                 &full(
                     &[
                         words(&[0, n]),
-                        words(&pngs.iter().map(|p| p.len() as u32).collect::<Vec<_>>()),
+                        words(&samples.iter().map(|p| p.len() as u32).collect::<Vec<_>>()),
                     ]
                     .concat(),
                 ),
@@ -1652,6 +1776,158 @@ mod tests {
             (video.alpha, video.matte),
             (AlphaMode::Premultiplied, [255; 3])
         );
+    }
+
+    /// ProRes 4444 with alpha is not converted on the GPU: known once the frame
+    /// is read, which happens once all the same.
+    #[test]
+    fn a_frame_is_read_from_the_file_once() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let gpu = crate::MediaGpu::new(gpu);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prores.mov");
+        let frame = crate::prores::red_frame().to_vec();
+        quicktime(&path, b"ap4h", [16, 16], &[frame.clone(), frame], None);
+        let mut source = AnimationSource::open(&path).unwrap();
+        let video = source.info().video.clone().unwrap();
+        assert_eq!(
+            (video.codec.as_str(), video.alpha),
+            ("prores4444", AlphaMode::Straight)
+        );
+        READS.set(0);
+        for (reads, index) in [(1, 0), (2, 1), (3, 0)] {
+            source.decode_gpu(&FrameRequest::new(index), &gpu).unwrap();
+            assert_eq!(READS.get(), reads);
+        }
+    }
+
+    /// While a movie plays the next frames are read ahead; it is the same picture, and
+    /// jumping about gets the right one, too.
+    #[test]
+    fn frames_read_ahead_are_the_right_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prores.mov");
+        // As long as its number, which is at its end, too.
+        let frames: Vec<Vec<u8>> = (0..9)
+            .map(|i| {
+                let mut frame = crate::prores::red_frame().to_vec();
+                frame.extend(vec![i as u8; i * 10]);
+                let size = (frame.len() as u32).to_be_bytes();
+                frame[..4].copy_from_slice(&size);
+                frame
+            })
+            .collect();
+        quicktime(&path, b"ap4h", [16, 16], &frames, None);
+        let mut source = AnimationSource::open(&path).unwrap();
+        READS.set(0);
+        for index in [0, 1, 2, 3, 4, 2, 3, 7, 8, 0, 1, 1, 2] {
+            source.read(index).unwrap();
+            assert_eq!(source.sample, frames[index], "{index}");
+        }
+        // Only where it jumped, and the frame after that.
+        assert_eq!(READS.get(), 8);
+    }
+
+    /// ProRes 4444 with alpha at Half and Quarter is decoded at half its size: the same
+    /// picture as all of it made smaller, at the edges of the alpha, too.
+    #[test]
+    fn half_a_prores_frame_looks_like_the_whole_one_made_smaller() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let gpu = crate::MediaGpu::new(gpu);
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/prores4444-alpha.mov"
+        );
+        let mut source = AnimationSource::open(Path::new(path)).unwrap();
+        let whole = source.decode_cpu(&FrameRequest::new(0)).unwrap();
+        let alphas = [
+            None,
+            Some(AlphaMode::Ignore),
+            Some(AlphaMode::Premultiplied),
+        ];
+        let requests = [1, 2, 3, 4, 6].into_iter().flat_map(|downscale| {
+            alphas.map(|alpha_override| FrameRequest {
+                downscale,
+                alpha_override,
+                ..FrameRequest::new(0)
+            })
+        });
+        let kinds = [
+            |r: FrameRequest| r,
+            |r: FrameRequest| r.straight(),
+            |r: FrameRequest| FrameRequest {
+                invert_alpha: true,
+                ..r
+            },
+        ];
+        for (request, kind) in requests.flat_map(|r| kinds.iter().map(move |k| (r, k))) {
+            let request = kind(request);
+            let made = source.decode_gpu(&request, &gpu).unwrap();
+            let expected = gpu.upload(&whole, &request).unwrap();
+            let [made, expected] = [made, expected].map(|frame| {
+                assert_eq!(frame.width(), 160_u32.div_ceil(request.downscale.into()));
+                let frame = gpu.read_back(&frame).unwrap();
+                let half = |b: &[u8; 2]| half::f16::from_ne_bytes(*b).to_f32();
+                frame
+                    .data
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(half)
+                    .collect::<Vec<_>>()
+            });
+            assert_eq!(made.len(), expected.len());
+            let apart = made.iter().zip(&expected).map(|(a, b)| (a - b).abs());
+            let most = apart.fold(0.0, f32::max) * 255.0;
+            let halved = request.downscale.is_multiple_of(2);
+            assert!(
+                most < if halved { 1.0 } else { 1e-3 },
+                "{most} at {request:?}"
+            );
+        }
+    }
+
+    /// One without alpha is converted on the graphics card, from planes whose rows are
+    /// longer than the picture there.
+    #[test]
+    fn prores_without_alpha_is_the_same_from_its_planes() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let gpu = crate::MediaGpu::new(gpu);
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/prores422.mov");
+        let mut source = AnimationSource::open(Path::new(path)).unwrap();
+        let whole = source.decode_cpu(&FrameRequest::new(0)).unwrap();
+        for downscale in [1, 2, 3] {
+            let request = FrameRequest {
+                downscale,
+                ..FrameRequest::new(0)
+            };
+            let made = source.decode_gpu(&request, &gpu).unwrap();
+            assert_eq!(made.alpha, AlphaMode::Opaque);
+            let expected = gpu.upload(&whole, &request).unwrap();
+            let [made, expected] = [made, expected].map(|frame| {
+                assert_eq!(frame.width(), 150_u32.div_ceil(downscale.into()));
+                let frame = gpu.read_back(&frame).unwrap();
+                let half = |b: &[u8; 2]| half::f16::from_ne_bytes(*b).to_f32();
+                frame
+                    .data
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(half)
+                    .collect::<Vec<_>>()
+            });
+            let apart = made.iter().zip(&expected).map(|(a, b)| (a - b).abs());
+            let mean = apart.sum::<f32>() / made.len() as f32 * 255.0;
+            // (Made smaller, it takes the chroma in the middle of the pixels.)
+            let most = if downscale == 1 { 0.2 } else { 1.0 };
+            assert!(mean < most, "{mean} at 1/{downscale}");
+        }
     }
 
     /// QuickTime movies start with the composition's timecode, whoever writes

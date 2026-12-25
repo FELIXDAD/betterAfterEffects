@@ -919,9 +919,7 @@ struct WindowView {
     lost_subscription: DeviceLostSubscription,
     /// Screenshot replies for the next frame's input (the eyedropper).
     screenshots: Vec<egui::Event>,
-    /// Shift held as of the last modifier change, and when it last went up
-    /// ([`numpad::restore_shift`]).
-    shift: (bool, Option<std::time::Instant>),
+    held: numpad::Held,
     /// Floating panels are OS windows (`floating::enabled`); everything
     /// below that only they need runs only then.
     native: bool,
@@ -1176,7 +1174,7 @@ impl Shell {
             status,
             lost_subscription,
             screenshots: Vec::new(),
-            shift: (false, None),
+            held: numpad::Held::default(),
             native: native_floating,
             hidden: false,
         })
@@ -1304,10 +1302,10 @@ impl Shell {
                     }
                 }
             }
-            ids::HELP => tracing::info!("`{}` is not implemented yet", inv.id),
+            ids::HELP => self.not_taken(&inv),
             ids::NOTICE => {
                 if let Some(text) = inv.params["text"].as_str() {
-                    self.set_notice(text.to_owned());
+                    self.say(text.to_owned(), inv.params["log"].as_str());
                 }
             }
             // Edit ▸ Purge: the motion module empties the memory caches; the
@@ -1338,7 +1336,7 @@ impl Shell {
                     }
                 }
                 Outcome::Unchanged => {}
-                Outcome::Unknown => tracing::debug!("no handler for command `{}`", inv.id),
+                Outcome::Unknown => self.not_taken(&inv),
                 Outcome::ReadOnly if self.document.read_only() => {
                     self.set_notice(tr(crate::document::READ_ONLY_SHARED).to_owned())
                 }
@@ -2337,7 +2335,9 @@ impl Shell {
                 .map(|s| agent_selection(&s.lock()))
                 .unwrap_or_default()
         };
+        let app = &self.app;
         let ((), labels) = self.document.with_agent_workspace(&selection, |ws| {
+            crate::agent_host::await_saves(ws, app);
             for job in jobs {
                 job(ws);
             }
@@ -2728,11 +2728,23 @@ impl Shell {
 
     /// Show `text` as a notice for a few seconds (empty clears it).
     fn set_notice(&mut self, text: String) {
+        self.say(text, None);
+    }
+
+    /// Shows `text`, and writes `log` unless it shows already.
+    fn say(&mut self, text: String, log: Option<&str>) {
         self.editing_notice_at = None;
-        if let Some(view) = &mut self.view {
-            view.status.notice_at = (!text.is_empty()).then(std::time::Instant::now);
-            view.status.notice = text;
-            view.status.notice_action = None;
+        let new = self.view.as_mut().is_none_or(|v| v.status.say(text));
+        if let Some(log) = log.filter(|_| new) {
+            tracing::info!("{log}");
+        }
+    }
+
+    /// Nothing took `inv`: it did nothing.
+    fn not_taken(&mut self, inv: &Invocation) {
+        match self.workspace.not_taken(&self.app, inv) {
+            Some((text, log)) => self.say(text, Some(&log)),
+            None => tracing::debug!("no handler for command `{}`", inv.id),
         }
     }
 
@@ -2789,20 +2801,9 @@ impl Shell {
         let Some(f) = floats.get_mut(viewport) else {
             return;
         };
-        // macOS sends no pointer moves while files are dragged in: where
-        // they were dropped (and a trackpad's smart zoom) is the pointer's
-        // place now, as for the main window.
-        #[cfg(target_os = "macos")]
-        if matches!(
-            event,
-            WindowEvent::DroppedFile(_) | WindowEvent::DoubleTapGesture { .. }
-        ) && let Some(pos) = open_documents::pointer_in_view(&f.window)
-        {
-            let pos = pos / view.egui_ctx.zoom_factor();
-            f.state
-                .egui_input_mut()
-                .events
-                .push(egui::Event::PointerMoved(pos));
+        // As for the main window.
+        if let Some(at) = pointer_unsaid(&event, &f.window, &view.egui_ctx) {
+            f.state.egui_input_mut().events.push(at);
         }
         #[cfg(target_os = "macos")]
         if matches!(event, WindowEvent::DoubleTapGesture { .. }) {
@@ -2811,9 +2812,8 @@ impl Shell {
         let (response, before) = feed_event(
             &mut f.state,
             &f.window,
-            &view.egui_ctx,
             &event,
-            &mut f.shift,
+            &mut f.held,
             #[cfg(windows)]
             f.typing,
         );
@@ -3545,6 +3545,7 @@ impl Shell {
                         f.surface.handle_suboptimal();
                     }
                 }
+                Ok(None) if cfg!(windows) && f.surface.behind() => f.window.request_redraw(),
                 Ok(None) => {}
                 Err(GpuError::SurfaceLost) => {
                     match view.gpu.create_surface(f.window.clone()) {
@@ -3596,6 +3597,13 @@ impl Shell {
             &view.window,
             false,
         );
+        // The panel under files that are dragged over the window shows that it takes them.
+        let hovering = !view.egui_state.egui_input().hovered_files.is_empty();
+        if hovering && let Some(pos) = pointer_over(&view.window) {
+            let moved = egui::Event::PointerMoved(pos / view.egui_ctx.zoom_factor());
+            view.egui_state.egui_input_mut().events.push(moved);
+            view.egui_ctx.request_repaint();
+        }
         let mut input = view.egui_state.take_egui_input(&view.window);
         input
             .viewports
@@ -3682,11 +3690,13 @@ impl Shell {
             #[cfg(windows)]
             menu.sync_theme(&view.window);
             let open = workspace.open_panels();
+            let focused = workspace.focused_kind();
             let cx = bae_ui::menu::MenuContext::new(
                 document.stage(),
                 resources,
                 workspace.active_workspace(),
             )
+            .with_focused(focused.as_deref())
             .with_open_panels(&open);
             // A text field in a floating window counts too.
             let float_typing = self.floats.borrow_mut().focused().is_some_and(|f| f.typing);
@@ -3864,6 +3874,11 @@ impl Shell {
                     }
                     Err(GpuError::DeviceLost(_)) => device_lost = true,
                     Err(error) => tracing::warn!("frame skipped: {error}"),
+                    // (macOS says the same of a window it does not show.)
+                    Ok(_) if cfg!(windows) && view.surface.behind() => {
+                        tracing::debug!("the GPU is behind: this frame is left out");
+                        view.window.request_redraw();
+                    }
                     Ok(_) => {}
                 }
                 // Keep egui's texture state in sync even without a frame; smoke
@@ -3918,7 +3933,7 @@ impl Shell {
         };
         view.gpu.poll();
         if let Some(shapes) = screenshot_shapes
-            && presented
+            && (presented || view.surface.behind())
             && !device_lost
         {
             let ppp = output.pixels_per_point;
@@ -4185,29 +4200,102 @@ fn copies(output: &egui::PlatformOutput) -> bool {
     commands.any(|c| matches!(c, CopyText(_) | CopyImage(_)))
 }
 
+/// Where the pointer is at an event that comes without its moves: while the Finder or the
+/// Explorer drags files over a window, the window hears of the files and not of the pointer,
+/// and the panel under it is the one that takes them. (Nor does macOS say where a trackpad's
+/// smart zoom is.)
+fn pointer_unsaid(
+    event: &WindowEvent,
+    window: &Window,
+    ctx: &egui::Context,
+) -> Option<egui::Event> {
+    let unsaid = match event {
+        WindowEvent::DroppedFile(_) => true,
+        WindowEvent::HoveredFile(_) => cfg!(windows),
+        WindowEvent::DoubleTapGesture { .. } => cfg!(target_os = "macos"),
+        _ => false,
+    };
+    let pos = unsaid.then(|| pointer_over(window)).flatten()?;
+    Some(egui::Event::PointerMoved(pos / ctx.zoom_factor()))
+}
+
+/// The pointer's place in `window` as the system has it, in points.
+fn pointer_over(window: &Window) -> Option<egui::Pos2> {
+    #[cfg(target_os = "macos")]
+    {
+        open_documents::pointer_in_view(window)
+    }
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::POINT;
+        use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+        let mut at = POINT::default();
+        // SAFETY: a plain Win32 query with a valid out pointer.
+        unsafe { GetCursorPos(&mut at) }.ok()?;
+        let corner = window.inner_position().ok()?;
+        let scale = window.scale_factor() as f32;
+        let at = egui::vec2((at.x - corner.x) as f32, (at.y - corner.y) as f32) / scale;
+        Some(at.to_pos2())
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = window;
+        None
+    }
+}
+
 /// Gives `event` to a window's egui state, with the shell's key fixes
 /// (Shift+numpad keys, numpad keys of their own); returns egui-winit's
 /// response and where the event's egui events start in the state's input.
 fn feed_event(
     state: &mut egui_winit::State,
     window: &Window,
-    ctx: &egui::Context,
     event: &WindowEvent,
-    shift: &mut (bool, Option<std::time::Instant>),
+    held: &mut numpad::Held,
     #[cfg(windows)] typing: bool,
 ) -> (egui_winit::EventResponse, usize) {
     if let WindowEvent::ModifiersChanged(m) = event {
-        let held = m.state().shift_key();
-        if shift.0 && !held {
-            shift.1 = Some(std::time::Instant::now());
-        }
-        shift.0 = held;
+        held.change(m.state());
     }
     let before = state.egui_input().events.len();
     // egui reads the clipboard itself when a paste shortcut is pressed.
-    let alone = may_paste(event).then(clipboard::alone);
-    let response = state.on_window_event(window, event);
-    drop(alone);
+    #[cfg(not(windows))]
+    let reads = may_paste(event);
+    #[cfg(windows)]
+    let reads = may_paste(event)
+        && matches!(event, WindowEvent::KeyboardInput { event: key, .. }
+            if win_keys::pastes(held.now, (&key.logical_key, key.physical_key)));
+    // What Illustrator copied may be on its way (`artwork::Clipboard::window`): the window does not
+    // stand still for its text, which only a text field wants. `restore_paste` has the key.
+    #[cfg(windows)]
+    let skips = reads && !typing && clipboard::busy();
+    #[cfg(not(windows))]
+    let skips = false;
+    let response = if skips {
+        egui_winit::EventResponse {
+            consumed: true,
+            repaint: true,
+        }
+    } else {
+        let alone = reads.then(clipboard::alone);
+        let response = state.on_window_event(window, event);
+        drop(alone);
+        response
+    };
+    // (In a text field there is nothing to paste where the clipboard has no text.)
+    #[cfg(windows)]
+    if !typing
+        && let WindowEvent::KeyboardInput {
+            event: key,
+            is_synthetic: false,
+            ..
+        } = event
+        && key.state.is_pressed()
+    {
+        let input = state.egui_input_mut();
+        let which = (&key.logical_key, key.physical_key);
+        win_keys::restore_paste(&mut input.events, before, held.now, which, key.repeat);
+    }
     #[cfg(windows)]
     if typing
         && let WindowEvent::KeyboardInput {
@@ -4219,11 +4307,10 @@ fn feed_event(
     {
         use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
         let input = state.egui_input_mut();
-        let mods = numpad::current_modifiers(&input.events, ctx.input(|i| i.modifiers));
         win_keys::restore_altgr(
             &mut input.events,
             before,
-            mods,
+            held.now,
             key.text_with_all_modifiers(),
         );
     }
@@ -4238,7 +4325,7 @@ fn feed_event(
             before,
             code,
             &key.logical_key,
-            shift.1,
+            held.shift_up,
         );
     }
     // Numpad keys are their own keys in AE's shortcuts (#261).
@@ -4247,15 +4334,13 @@ fn feed_event(
         && let Some(pad) = numpad::key(code, &key.logical_key)
     {
         // egui-winit sends no event for numpad `*`: the modifiers held now.
-        let modifiers =
-            numpad::current_modifiers(&state.egui_input().events, ctx.input(|i| i.modifiers));
         numpad::rewrite(
             &mut state.egui_input_mut().events,
             before,
             pad,
             key.state.is_pressed(),
             key.repeat,
-            modifiers,
+            held.now,
         );
     }
     (response, before)
@@ -4521,6 +4606,11 @@ impl ApplicationHandler<UserEvent> for Shell {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if let WindowEvent::Focused(front) = event
+            && let Some(session) = self.app.resource::<bae_ui_motion::SharedSession>()
+        {
+            session.lock().artwork.window(front);
+        }
         // During a Windows sizing loop several WM_SIZE/WM_PAINT pairs can
         // arrive before about_to_wait. A frame for the previous size cannot
         // satisfy the next paint, even though all viewports draw together.
@@ -4584,17 +4674,8 @@ impl ApplicationHandler<UserEvent> for Shell {
             self.redraw(event_loop);
             return;
         }
-        #[cfg(target_os = "macos")]
-        if matches!(
-            event,
-            WindowEvent::DroppedFile(_) | WindowEvent::DoubleTapGesture { .. }
-        ) && let Some(pos) = open_documents::pointer_in_view(&view.window)
-        {
-            let pos = pos / view.egui_ctx.zoom_factor();
-            view.egui_state
-                .egui_input_mut()
-                .events
-                .push(egui::Event::PointerMoved(pos));
+        if let Some(at) = pointer_unsaid(&event, &view.window, &view.egui_ctx) {
+            view.egui_state.egui_input_mut().events.push(at);
         }
         #[cfg(windows)]
         let typing =
@@ -4602,9 +4683,8 @@ impl ApplicationHandler<UserEvent> for Shell {
         let (response, _) = feed_event(
             &mut view.egui_state,
             &view.window,
-            &view.egui_ctx,
             &event,
-            &mut view.shift,
+            &mut view.held,
             #[cfg(windows)]
             typing,
         );

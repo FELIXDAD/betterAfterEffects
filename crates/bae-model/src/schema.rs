@@ -421,6 +421,12 @@ const LAYER: &[AttrDef] = &[
     AttrDef::new("time_remap", ValueType::Time, DefaultValue::None, true)
         .at_least(0.0)
         .doc("Source time; animatable."),
+    string("model:clip")
+        .kinds(&["footage"])
+        .doc("3D model layers: the animation of the file that plays, by name (AE Animation Options > Name), or `#2` for the second; empty: none, as AE begins."),
+    choice("model:after_end", "hold", &["hold", "loop"])
+        .kinds(&["footage"])
+        .doc("What a model's animation does at its end: its last picture stays, or it starts over."),
     vec2("audio:levels", [0.0, 0.0]).within(-192.0, 24.0)
         .kinds(&["audio", "footage", "pre_comp"])
         .doc("dB, left/right."),
@@ -1305,9 +1311,25 @@ pub static SCHEMAS: &[PrimSchema] = &[
             AttrDef::new("guides", ValueType::FloatList, DefaultValue::None, false).doc(
                 "Footage and Layer viewer guides: pairs of (0 horizontal / 1 vertical, item pixels).",
             ),
-            AttrDef::new("model:anchor", ValueType::Vec3, DefaultValue::None, false).doc(
-                "3D model items: the Anchor Point AE gives a new layer of the model, the centre of its box (512 comp pixels per model unit).",
+            string("model:clips").doc(
+                "3D model items: the animations in the file, a JSON list of [name, seconds]; a layer plays one by its model:clip.",
             ),
+            string("model:pictures").doc(
+                "3D model items: a folder its pictures are looked for in, by name, when they are not where the file says.",
+            ),
+            AttrDef::new("model:anchor", ValueType::Vec3, DefaultValue::None, false).doc(
+                "3D model items: the Anchor Point AE gives a new layer of the model, the centre of its box (512 comp pixels per model unit), or the origin of the file's only top node.",
+            ),
+            boolean("model:top_in_layer", false).doc(
+                "3D model items: a file with one top node goes without that node's transform, which its layers have as their own (AE). Off in projects from before 0.2.4.",
+            ),
+            AttrDef::new("model:position", ValueType::Vec3, DefaultValue::None, false).doc(
+                "3D model items: where the file's only top node puts a new layer, in pixels from the middle of the comp.",
+            ),
+            AttrDef::new("model:scale", ValueType::Vec3, DefaultValue::None, false)
+                .doc("3D model items: the scale of the file's only top node, in percent."),
+            AttrDef::new("model:orientation", ValueType::Vec3, DefaultValue::None, false)
+                .doc("3D model items: how the file's only top node is turned, in degrees."),
         ],
     },
     PrimSchema {

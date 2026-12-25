@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use bae_ui::Invocation;
 use bae_ui::action::ids;
 
-use crate::document::Document;
+use crate::document::{AeRefused, Document};
 use crate::i18n::tr;
 
 /// The answer to "Save changes before closing?".
@@ -136,16 +136,16 @@ pub trait FileDialogs {
         tracing::warn!("{comp} is still being rendered and no dialog can ask");
         false
     }
-    /// An AE project cannot have `what` (a list) of the project: save it
-    /// without?
-    fn confirm_without(&mut self, _what: &str) -> bool {
+    /// An AE project cannot have all of the project: save it without what
+    /// `refused` lists?
+    fn confirm_without(&mut self, _refused: &AeRefused) -> bool {
         false
     }
     /// Whether a question waits for its answer: the command runs again with it.
     fn waits(&self) -> bool {
         false
     }
-    /// Whether [`confirm_without`](Self::confirm_without) asks somebody.
+    /// Whether [`confirm_without`](Self::confirm_without) answers.
     fn asks_without(&self) -> bool {
         false
     }
@@ -450,8 +450,8 @@ impl FileDialogs for Asking<'_> {
         true
     }
 
-    fn confirm_without(&mut self, what: &str) -> bool {
-        let question = Question::Without(what.to_owned());
+    fn confirm_without(&mut self, refused: &AeRefused) -> bool {
+        let question = Question::Without(refused.text.clone());
         self.answer(question, |a| *a == Answer::SaveAnyway)
             .is_some()
     }
@@ -613,11 +613,15 @@ pub fn run(
             // `project.close(CloseOptions…)` discards or saves without asking.
             match inv.params.get("changes").and_then(|c| c.as_str()) {
                 Some("discard") => {}
-                Some("save") if doc.is_dirty() => match save(doc, dialogs) {
-                    FileOutcome::Saved => {}
-                    FileOutcome::Saving => return Some(FileOutcome::Saving),
-                    _ => return Some(FileOutcome::Cancelled),
-                },
+                Some("save") if doc.is_dirty() => {
+                    let (saved, _, errors) = unasked(doc, dialogs, save);
+                    errors.iter().for_each(|e| dialogs.error(e));
+                    match saved {
+                        FileOutcome::Saved => {}
+                        FileOutcome::Saving => return Some(FileOutcome::Saving),
+                        _ => return Some(FileOutcome::Cancelled),
+                    }
+                }
                 Some("save") => {}
                 _ => match discard(doc, dialogs) {
                     Discard::Go => {}
@@ -832,6 +836,121 @@ pub fn template_path(prefs: &bae_prefs::Preferences) -> Option<&Path> {
     (prefs.bool("project.new_project_loads_template") && !path.is_empty()).then(|| Path::new(path))
 }
 
+/// The dialogs of a save nobody is asked about (a script's, an agent's): what
+/// an AE project cannot have is left out and said afterwards; errors go to who
+/// wanted the save.
+struct Unasked<'a> {
+    dialogs: &'a mut dyn FileDialogs,
+    refused: Option<AeRefused>,
+    errors: Vec<String>,
+}
+
+impl FileDialogs for Unasked<'_> {
+    fn waits(&self) -> bool {
+        self.dialogs.waits()
+    }
+    fn pick_project(&mut self) -> Option<PathBuf> {
+        self.dialogs.pick_project()
+    }
+    fn pick_save_path(&mut self, name: &str, dir: Option<&Path>) -> Option<PathBuf> {
+        self.dialogs.pick_save_path(name, dir)
+    }
+    fn ask_unsaved(&mut self, name: &str) -> UnsavedChoice {
+        self.dialogs.ask_unsaved(name)
+    }
+    fn confirm_replace(&mut self, name: &str) -> bool {
+        self.dialogs.confirm_replace(name)
+    }
+    fn save_dialog_confirms_replace(&self) -> bool {
+        self.dialogs.save_dialog_confirms_replace()
+    }
+    fn asks_without(&self) -> bool {
+        true
+    }
+    fn confirm_without(&mut self, refused: &AeRefused) -> bool {
+        self.refused = Some(refused.clone());
+        true
+    }
+    fn error(&mut self, message: &str) {
+        self.errors.push(message.to_owned());
+    }
+}
+
+/// Runs `save` without asking what an AE project may lack. Returns what the
+/// file lacks (also told in the status bar) and the errors.
+fn unasked(
+    doc: &mut Document,
+    dialogs: &mut dyn FileDialogs,
+    save: impl FnOnce(&mut Document, &mut dyn FileDialogs) -> FileOutcome,
+) -> (FileOutcome, Vec<String>, Vec<String>) {
+    let before = doc.save_notes().len();
+    let mut dialogs = Unasked {
+        dialogs,
+        refused: None,
+        errors: Vec::new(),
+    };
+    let outcome = save(doc, &mut dialogs);
+    let mut lacks = doc.save_notes().get(before..).unwrap_or_default().to_vec();
+    if outcome == FileOutcome::Saved
+        && let Some(refused) = &dialogs.refused
+    {
+        lacks.insert(0, refused.left_out(true));
+        doc.add_save_note(refused.left_out(false).replace('\n', "  "));
+    }
+    (outcome, lacks, dialogs.errors)
+}
+
+/// The save of a script or an agent, to `target` or where the project is.
+/// `picks`: the user is there to say where an untitled project goes. The text
+/// is for who wanted it: what the file lacks, empty if nothing, or why it was
+/// not saved.
+pub fn save_for_script(
+    doc: &mut Document,
+    dialogs: &mut dyn FileDialogs,
+    target: Option<&Path>,
+    picks: bool,
+) -> (FileOutcome, String) {
+    if target.is_none() && doc.location().is_none() && !picks {
+        let text = "the project has no file yet: name one, as in project.save(new File(path))";
+        return (FileOutcome::Failed, text.to_owned());
+    }
+    let (mut outcome, mut lacks, mut errors) = unasked(doc, dialogs, |doc, dialogs| match target {
+        None => save(doc, dialogs),
+        // Into another project's folder.
+        Some(target) if save_target(target) != target => FileOutcome::Failed,
+        // An existing file is replaced without asking (AE's
+        // `Project.save(file)`).
+        Some(target) => save_picked(doc, dialogs, target.to_owned(), true),
+    });
+    if outcome == FileOutcome::Saving {
+        // The script goes on once the file is there.
+        let saved = std::iter::from_fn(|| doc.wait_save()).last();
+        outcome = match saved.map(|done| (done.result, done.target)) {
+            Some((Ok(()), _)) => FileOutcome::Saved,
+            Some((Err(error), target)) => {
+                errors.push(save_error(&target, &error));
+                FileOutcome::Failed
+            }
+            None => FileOutcome::Failed,
+        };
+    }
+    // Footage that is not there now is not in a file that carries it.
+    if outcome == FileOutcome::Saved
+        && let Some(left_out) = doc.take_left_out()
+    {
+        let text = left_out_text(doc.location().unwrap_or(Path::new("")), &left_out);
+        doc.add_save_note(text.replace('\n', "  "));
+        lacks.push(text);
+    }
+    let text = match outcome {
+        FileOutcome::Saved => lacks.join("\n"),
+        FileOutcome::Cancelled => "save cancelled".to_owned(),
+        _ if errors.is_empty() => "could not save the project".to_owned(),
+        _ => errors.join("\n"),
+    };
+    (outcome, text)
+}
+
 /// Save to the current location; an untitled project asks where (Save As).
 pub fn save(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> FileOutcome {
     if doc.location().is_none() {
@@ -1043,6 +1162,25 @@ pub fn save_target(picked: &Path) -> PathBuf {
         .to_owned()
 }
 
+/// Where a script's `project.save(new File(picked))` writes when there is no window:
+/// nobody is asked, so no project folder is replaced, and none others have open.
+/// `here`: where the project is.
+pub fn place_for_script(picked: PathBuf, here: Option<&Path>) -> Result<PathBuf, String> {
+    let picked = with_project_extension(picked);
+    let path = save_target(&picked);
+    let is_open = here.is_some_and(|h| crate::document::same_path(h, &path));
+    let refused = if !is_open && !is_ae_project(&path) && crate::collab::others_edit(&path) {
+        SHARED_TARGET
+    } else if path != picked || is_bae_project_dir(&path) && !is_open {
+        "“{file}” already exists. Choose another name."
+    } else if is_foreign_folder(&path) {
+        "“{file}” is a folder but not a BAE project. Choose another name."
+    } else {
+        return Ok(path);
+    };
+    Err(tr(refused).replace("{file}", &path.display().to_string()))
+}
+
 /// A `.bae` folder holding a project.
 pub fn is_bae_project_dir(path: &Path) -> bool {
     path.extension()
@@ -1089,14 +1227,14 @@ fn saved_to(
 ) -> FileOutcome {
     let mut result = save(doc);
     let refused = result.as_ref().err().and_then(|e| {
-        let refused = e.downcast_ref::<crate::document::AeRefused>()?;
-        refused.without.then(|| refused.text.clone())
+        let refused = e.downcast_ref::<AeRefused>()?;
+        refused.without.is_some().then(|| refused.clone())
     });
-    if let Some(what) = refused.filter(|_| dialogs.asks_without()) {
-        if !dialogs.confirm_without(&what) {
+    if let Some(refused) = refused.filter(|_| dialogs.asks_without()) {
+        if !dialogs.confirm_without(&refused) {
             return FileOutcome::Cancelled;
         }
-        tracing::warn!("{} is saved without: {what}", path.display());
+        tracing::warn!("{} is saved without: {}", path.display(), refused.text);
         result = doc.leaving_out(&save);
     }
     match result {
@@ -1125,7 +1263,7 @@ pub fn save_error(path: &Path, error: &anyhow::Error) -> String {
     tracing::warn!("{} was not saved: {error:#}", path.display());
     let mut reason = crate::file_error::describe_save(path, error);
     // "Save as AE project" refused: what and where, as it says.
-    let refused = error.downcast_ref::<crate::document::AeRefused>();
+    let refused = error.downcast_ref::<AeRefused>();
     let replaced = error.chain().any(|e| {
         matches!(
             e.downcast_ref::<bae_model::ProjectError>(),
@@ -1922,8 +2060,8 @@ mod tests {
         aep_fixture("t2", &source);
         doc.open(&source).unwrap();
         let comps = bae_motion::query::comps(doc.stage());
-        // What BAE knows of a 3D model besides its file: AE's own files have
-        // no place for it.
+        // Where a clip that was packed trimmed starts: AE's own files have no
+        // place for it.
         let layer = bae_motion::query::comp_layers(doc.stage(), &comps[0])
             .into_iter()
             .find_map(|l| {
@@ -1934,10 +2072,10 @@ mod tests {
                     .cloned()
             });
         let item = layer.expect("a layer with a source");
-        let anchor = bae_model::Value::Vec3([1.0, 2.0, 3.0]);
+        let start = bae_model::Value::Time(bae_model::Time::from_seconds(1.0));
         let set = Invocation::with_params(
             "attr.set",
-            serde_json::json!({"path": item, "attr": "model:anchor", "value": anchor}),
+            serde_json::json!({"path": item, "attr": "file:trim_start", "value": start}),
         );
         let done = doc.run(&set);
         assert!(
@@ -1957,7 +2095,7 @@ mod tests {
             panic!("one alert: {alerts:?}")
         };
         let message = &question.alert.message;
-        assert!(message.contains("model:anchor"), "{message}");
+        assert!(message.contains("file:trim_start"), "{message}");
         let buttons = &question.alert.buttons;
         assert!(buttons[1].default && buttons[1].cancel && !buttons[0].default);
         assert!(question.then[1].is_none());
@@ -1969,7 +2107,7 @@ mod tests {
         // The open project keeps it; the file does not have it.
         let is_set = |doc: &Document| {
             let item = doc.stage().prim(&item).unwrap();
-            item.value("model:anchor") == Some(&anchor)
+            item.value("file:trim_start") == Some(&start)
         };
         assert!(is_set(&doc));
         let mut back = Document::new(None);

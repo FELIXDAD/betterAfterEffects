@@ -1,7 +1,10 @@
 //! AE property streams with data outside cdat (markers, paths and effect metadata).
-use super::super::{MASK_FALLOFF, MASK_MODES, MASK_MOTION_BLUR};
+use super::super::{
+    MASK_FALLOFF, MASK_MODES, MASK_MOTION_BLUR, exr_effects, liquify, lumetri, mesh_warp,
+};
 use super::*;
 use crate::export::{GRAD_COLORS, GRAD_OPACITY_STOPS, GRAD_STOPS};
+use bae_model::ColdSort as _;
 use bae_model::gradient::GradientColors;
 use bae_model::{Keyframe, Time};
 
@@ -51,8 +54,8 @@ fn mask_ids(t: &PrimTree) -> Vec<u32> {
 /// An effect's custom data (`aRbp`) as AE keeps it, from BAE's value:
 /// Hue/Saturation's Channel Range is AE's 45 integers; Levels' and Curves'
 /// settings are laid out again as AE's (`levels_data`, `curves_data`); a
-/// plug-in's data is kept as it was. Mesh Warp, Cryptomatte and EXtractoR
-/// become BAE's own parameters when read; writing them back is not done.
+/// plug-in's data is kept as it was. Mesh Warp's is AE's by now
+/// (`mesh_warp::as_ae_keeps`).
 pub(super) fn custom_data(param: &str, v: &Value) -> Result<Vec<u8>> {
     let data = match (param, v) {
         ("ADBE HUE SATURATION-0003", Value::FloatList(n)) if n.len() == 45 => Some(
@@ -62,9 +65,14 @@ pub(super) fn custom_data(param: &str, v: &Value) -> Result<Vec<u8>> {
         ),
         ("ADBE Easy Levels2-0002" | "ADBE Easy Levels-0002", Value::FloatList(n)) => levels_data(n),
         ("ADBE CurvesCustom-0001", Value::FloatList(n)) => curves_data(n),
+        (_, Value::FloatList(n)) if param.starts_with(lumetri::EFFECT) => {
+            lumetri::curve_data(param, n)
+        }
         // As BAE 0.2.0 kept a palette.
         ("APC Colorama-0012", Value::Bytes(b)) if b.first() == Some(&b'[') => colorama_data(b),
-        ("ADBE MESH WARP-0004" | "Cryptomatte-0001" | "EXtractoR-0013", _) => None,
+        (liquify::PARAM, Value::FloatList(n)) => liquify::data(n),
+        ("ADBE MESH WARP-0004", Value::Bytes(b)) => mesh_warp::is_aes(b).then(|| b.clone()),
+        ("Cryptomatte-0001" | "EXtractoR-0013", v) => exr_effects::encode(param, v),
         (_, Value::Bytes(b)) => Some(b.clone()),
         _ => None,
     };
@@ -89,7 +97,7 @@ pub(super) fn custom_default(param: &str) -> Option<Vec<u8>> {
 /// which one is selected.
 fn colorama_data(json: &[u8]) -> Option<Vec<u8>> {
     const STOPS: usize = 64;
-    let mut stops: Vec<[f64; 5]> = serde_json::from_slice(json).ok()?;
+    let mut stops: Vec<[f64; 5]> = bae_model::read_json(json).ok()?;
     stops.truncate(STOPS);
     let mut out = Vec::with_capacity(8 * STOPS + 8);
     for [phase, r, g, b, a] in &stops {
@@ -145,7 +153,7 @@ fn curves_data(n: &[f64]) -> Option<Vec<u8>> {
             if p.is_empty() {
                 *p = straight();
             }
-            p.sort_by(|a, b| a[0].total_cmp(&b[0]));
+            p.cold_sort_by(|a, b| a[0].total_cmp(&b[0]));
             p.dedup_by(|a, b| a[0] == b[0]);
             if !(2..=16).contains(&p.len()) {
                 return None;
@@ -232,6 +240,18 @@ impl Chunks {
     /// A layer or mask parameter: `tag` (`tdpi` a layer's id, `tdli` a
     /// mask's) after a static stream, as AE writes them.
     pub(super) fn reference(&mut self, mn: &str, timing: Timing, tag: &[u8; 4], id: u32) {
+        self.reference_at(mn, timing, tag, id, 0);
+    }
+
+    /// [`Self::reference`]; `stage`: how much of the layer is read (`tdps`).
+    pub(super) fn reference_at(
+        &mut self,
+        mn: &str,
+        timing: Timing,
+        tag: &[u8; 4],
+        id: u32,
+        stage: i32,
+    ) {
         let mut prop = Self::group("-_0_/-");
         let mut info = [0; 124];
         put(&mut info, 0, [0xdb, 0x99, 0, 1]);
@@ -249,7 +269,7 @@ impl Chunks {
         prop.leaf(b"cdat", &[0; 40]);
         prop.number(tag, id);
         if tag == b"tdpi" {
-            prop.number(b"tdps", 0);
+            prop.number(b"tdps", stage as u32);
         }
         self.match_name(mn);
         self.list(b"tdbs", prop);
@@ -416,8 +436,22 @@ impl Chunks {
         timing: Timing,
         stops: (usize, usize),
     ) -> Result<()> {
+        let parse = |list: &[f64]| GradientColors::parse(list, stops.0, stops.1);
+        self.gradient(GRAD_COLORS, a, timing, parse)
+    }
+    /// The gradient of a layer style (its property `mn`), as a shape's.
+    pub(super) fn style_gradient(&mut self, mn: &str, a: &AttrSpec, timing: Timing) -> Result<()> {
+        self.gradient(mn, a, timing, GradientColors::from_style)
+    }
+    fn gradient(
+        &mut self,
+        mn: &str,
+        a: &AttrSpec,
+        timing: Timing,
+        parse: impl Fn(&[f64]) -> GradientColors,
+    ) -> Result<()> {
         let parse = |v: &Value| match v {
-            Value::FloatList(list) => Ok(GradientColors::parse(list, stops.0, stops.1)),
+            Value::FloatList(list) => Ok(parse(list)),
             _ => Err(format_error("expected gradient colors")),
         };
         let mut table = Self::default();
@@ -439,7 +473,7 @@ impl Chunks {
         let mut stream = Self::default();
         stream.list(b"tdbs", tdbs);
         stream.list(b"GCky", table);
-        self.match_name(GRAD_COLORS);
+        self.match_name(mn);
         self.list(b"GCst", stream);
         Ok(())
     }
@@ -473,7 +507,7 @@ impl Chunks {
             .iter()
             .map(|m| Ok((timing.local(time(m, "time", 0.))?, m)))
             .collect::<Result<Vec<_>>>()?;
-        markers.sort_by_key(|&(ticks, _)| ticks as i32);
+        markers.cold_sort_by_key(|&(ticks, _)| ticks as i32);
         let mut keys = Self::default();
         let mut times = vec![];
         for (ticks, m) in markers {
@@ -727,7 +761,7 @@ impl Chunks {
         let mut attrs: Vec<_> = t.spec.attrs.iter().collect();
         // A stroke's dashes in the order AE adds them (Dash, Gap, Dash 2 …).
         if prefix == [DASHES] {
-            attrs.sort_by_key(|(k, _)| {
+            attrs.cold_sort_by_key(|(k, _)| {
                 let path = names::decode(k).unwrap_or_default();
                 let mn = path.last().map_or("", |s| s.match_name.as_str());
                 DASH_ORDER.iter().position(|d| mn.ends_with(d))

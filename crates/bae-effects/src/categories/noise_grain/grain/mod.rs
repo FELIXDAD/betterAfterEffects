@@ -8,41 +8,42 @@ use crate::effects::{
 use crate::{Builtin, EffectTarget, TargetEffect, params::Params, rust_builtin};
 use bae_model::{EffectDef, Time, Value};
 use bae_render::{
-    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::LayerDependency,
+    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError,
+    effect::LayerDependency,
 };
 use std::sync::Arc;
 
 const ADD: Shader = Shader {
     label: "bae.effects.add-grain",
     source: &[
-        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("hash.wgsl"),
-        bae_gpu::wgsl!("field.wgsl"),
-        bae_gpu::wgsl!("colour.wgsl"),
-        bae_gpu::wgsl!("matte_read.wgsl"),
-        bae_gpu::wgsl!("add.wgsl"),
+        crate::wgsl!("../../../effects/sampled.wgsl"),
+        crate::wgsl!("hash.wgsl"),
+        crate::wgsl!("field.wgsl"),
+        crate::wgsl!("colour.wgsl"),
+        crate::wgsl!("matte_read.wgsl"),
+        crate::wgsl!("add.wgsl"),
     ],
 };
 const MATCH: Shader = Shader {
     label: "bae.effects.match-grain",
     source: &[
-        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("hash.wgsl"),
-        bae_gpu::wgsl!("field.wgsl"),
-        bae_gpu::wgsl!("colour.wgsl"),
-        bae_gpu::wgsl!("matte_read.wgsl"),
-        bae_gpu::wgsl!("grain.wgsl"),
-        bae_gpu::wgsl!("match.wgsl"),
+        crate::wgsl!("../../../effects/sampled.wgsl"),
+        crate::wgsl!("hash.wgsl"),
+        crate::wgsl!("field.wgsl"),
+        crate::wgsl!("colour.wgsl"),
+        crate::wgsl!("matte_read.wgsl"),
+        crate::wgsl!("grain.wgsl"),
+        crate::wgsl!("match.wgsl"),
     ],
 };
 const REMOVE: Shader = Shader {
     label: "bae.effects.remove-grain",
     source: &[
-        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("colour.wgsl"),
-        bae_gpu::wgsl!("matte_read.wgsl"),
-        bae_gpu::wgsl!("grain.wgsl"),
-        bae_gpu::wgsl!("remove.wgsl"),
+        crate::wgsl!("../../../effects/sampled.wgsl"),
+        crate::wgsl!("colour.wgsl"),
+        crate::wgsl!("matte_read.wgsl"),
+        crate::wgsl!("grain.wgsl"),
+        crate::wgsl!("remove.wgsl"),
     ],
 };
 /// Remove Grain fills a workgroup tile before the non-local means loop.
@@ -50,9 +51,9 @@ const REMOVE_ENTRY: &str = "remove_main";
 const MATTE: Shader = Shader {
     label: "bae.effects.grain-matte",
     source: &[
-        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("colour.wgsl"),
-        bae_gpu::wgsl!("matte.wgsl"),
+        crate::wgsl!("../../../effects/sampled.wgsl"),
+        crate::wgsl!("colour.wgsl"),
+        crate::wgsl!("matte.wgsl"),
     ],
 };
 /// Blurs the matte along one axis.
@@ -60,15 +61,15 @@ const BLUR_ENTRY: &str = "blur";
 const PROFILE: Shader = Shader {
     label: "bae.effects.grain-patches",
     source: &[
-        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("profile.wgsl"),
+        crate::wgsl!("../../../effects/sampled.wgsl"),
+        crate::wgsl!("profile.wgsl"),
     ],
 };
 const REDUCE: Shader = Shader {
     label: "bae.effects.grain-profile",
     source: &[
-        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("reduce.wgsl"),
+        crate::wgsl!("../../../effects/sampled.wgsl"),
+        crate::wgsl!("reduce.wgsl"),
     ],
 };
 pub(crate) fn prewarm(
@@ -326,6 +327,10 @@ impl Effect for Grain {
 
     fn def(&self) -> &EffectDef {
         &self.def
+    }
+    /// All but the frame of its preview, which can have any colour.
+    fn keeps_opaque(&self, instance: &RenderEffect) -> bool {
+        self.kind == Kind::Add && !matches!(instance.param(29), Some(Value::Color(c)) if c[3] < 1.)
     }
     fn layer_dependencies(&self, p: &EffectParams<'_>) -> Vec<LayerDependency> {
         self.inputs(p).into_iter().flatten().collect()

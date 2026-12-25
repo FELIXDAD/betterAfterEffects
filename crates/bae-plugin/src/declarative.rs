@@ -202,7 +202,7 @@ impl DeclarativeEffect {
     /// `match_name` is the effect's first `ae_match_names` entry when it has one
     /// (AE projects map 1:1), else `<plugin-id>/<effect-id>`.
     pub fn load_builtin(source: &dyn PackageSource) -> Result<Vec<Arc<Self>>, Vec<Diagnostic>> {
-        let package = Package::load(source)?;
+        let package = Package::load_builtin(source)?;
         if !crate::id::is_first_party(package.id()) {
             return Err(vec![Diagnostic::error(
                 crate::manifest::MANIFEST_FILE,
@@ -777,7 +777,8 @@ impl Effect for DeclarativeEffect {
     }
 
     fn keeps_opaque(&self, _instance: &RenderEffect) -> bool {
-        self.shader.decl.has_flag(EffectFlag::KeepsAlpha)
+        let decl = &self.shader.decl;
+        decl.has_flag(EffectFlag::KeepsAlpha) || decl.has_flag(EffectFlag::KeepsOpaque)
     }
 
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
@@ -1063,6 +1064,8 @@ fn frame_flags(params: &EffectParams<'_>) -> u32 {
     let mut flags = wgsl::FRAME_HIGH_QUALITY;
     if params.linear {
         flags |= wgsl::FRAME_LINEAR;
+    } else if params.gamma_22 {
+        flags |= wgsl::FRAME_GAMMA_22;
     }
     if params.purpose == bae_render::RenderPurpose::Final {
         flags |= wgsl::FRAME_FINAL;

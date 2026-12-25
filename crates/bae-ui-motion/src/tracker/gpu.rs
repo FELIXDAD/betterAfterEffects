@@ -43,7 +43,7 @@ impl WarmUp for TrackingGpu {
     /// Windows' shader compiler took more than a minute for the features'
     /// where they were not shipped compiled ([`prepare_distribution`]).
     fn run(&self, gpu: &Arc<GpuContext>) -> Result<(), String> {
-        let matcher = Matcher::new(gpu.device());
+        let matcher = Matcher::new(gpu);
         bae_gpu::warm_up::give_way();
         let ready = Ready {
             gpu: gpu.clone(),
@@ -68,13 +68,19 @@ impl WarmUp for TrackingGpu {
 /// Compiles the tracker's shaders, which `cargo xtask dist` ships for Windows.
 #[cfg(windows)]
 pub fn prepare_distribution(gpu: &GpuContext) {
-    Matcher::new(gpu.device());
+    Matcher::new(gpu);
     super::features::Features::new(gpu.device());
 }
 
 pub(super) struct Matcher {
-    /// [`STAGES`].
-    stages: [wgpu::ComputePipeline; 6],
+    take_reference: wgpu::ComputePipeline,
+    take_frame: wgpu::ComputePipeline,
+    /// Of pixels with one value, and with three.
+    correlate: [wgpu::ComputePipeline; 2],
+    peak_far: wgpu::ComputePipeline,
+    take_near: wgpu::ComputePipeline,
+    correlate_near: [wgpu::ComputePipeline; 2],
+    peak: wgpu::ComputePipeline,
     layout: wgpu::BindGroupLayout,
     /// Buffers and bindings reused from frame to frame (one analysis runs
     /// at a time).
@@ -83,42 +89,42 @@ pub(super) struct Matcher {
 
 #[derive(Default)]
 struct State {
-    /// One per region of a frame.
-    slots: Vec<Slot>,
+    /// [`BUFFERS`], grown to the largest search so far.
+    buffers: Vec<wgpu::Buffer>,
+    /// The buffers' bindings by texture: the analysed frames come from a few
+    /// reused ones.
+    groups: Vec<(wgpu::Texture, wgpu::BindGroup)>,
+    /// What the references' values were taken of, by region.
+    taken: [Option<Taken>; MAX_REGIONS],
     /// The peaks read back (16 bytes per region).
     staging: Option<wgpu::Buffer>,
 }
 
-/// A region's buffers, grown to the largest search grid so far.
-struct Slot {
-    params: wgpu::Buffer,
-    scores: wgpu::Buffer,
-    peak: wgpu::Buffer,
-    /// A large region and its feature by blocks.
-    small: wgpu::Buffer,
-    /// Bindings by (reference, current) texture: the analysed
-    /// frames come from a few reused textures.
-    groups: Vec<(wgpu::Texture, wgpu::Texture, wgpu::BindGroup)>,
-}
+/// A picture ([`Region::picture`]), what was read of it and where it is kept.
+type Taken = (u64, [u32; 14]);
 
-/// Passes in their order: for a large region the search by blocks, and then
-/// around its best place; for all others every place; the peak between them.
-const STAGES: [&str; 6] = [
-    "shrink",
-    "correlate_far",
-    "peak_far",
-    "correlate_near",
-    "correlate",
-    "peak",
+/// The shader's buffers from binding 1 on.
+const BUFFERS: [&str; 6] = [
+    "tracking regions",
+    "tracking passes",
+    "tracking scores",
+    "tracking peaks",
+    "tracking references",
+    "tracking frame",
 ];
+/// Bytes of a pass' uniforms with what the offsets to them are aligned to.
+const CHUNK: u64 = 256;
 
 /// Regions analysed in one submission at most.
 const MAX_REGIONS: usize = 8;
-/// Correlation bindings kept per region.
-const MAX_GROUPS: usize = 4;
+/// Bindings kept: the frames in use and the references.
+const MAX_GROUPS: usize = 12;
 
 pub(super) struct Region<'a> {
     pub reference: &'a wgpu::Texture,
+    /// A number only this content of `reference` has: what was read of it for
+    /// the frame before is used again. `None` reads it every time.
+    pub picture: Option<u64>,
     pub field: u32,
     pub center: [i32; 2],
     pub search_center: [i32; 2],
@@ -154,30 +160,54 @@ fn step(feature: [u32; 2], grid: [u32; 2]) -> u32 {
     step
 }
 fn pairs(feature: [u32; 2], grid: [u32; 2]) -> u64 {
-    feature.into_iter().chain(grid).map(u64::from).product()
+    area(feature) * area(grid)
+}
+fn area([x, y]: [u32; 2]) -> u64 {
+    u64::from(x) * u64::from(y)
+}
+/// How many pixels apart about `most` of a feature's are, or all of them.
+fn apart(feature: [u32; 2], most: f64) -> u32 {
+    (area(feature) as f64 / most).sqrt().ceil().max(1.) as u32
 }
 
-/// One pass over a region: rows of places from `first`, and its work.
+/// Workgroups of a pass from `first` on, and their work.
+#[derive(Clone, Copy, Debug, Default)]
 struct Part {
-    region: usize,
     first: u32,
-    tiles: [u32; 2],
+    groups: u32,
     work: u64,
 }
-/// A search of `grid` places in parts of at most [`MOST_WORK`].
-fn parts(region: usize, grid: [u32; 2], work: u64) -> impl Iterator<Item = Part> {
-    let rows = grid[1].div_ceil(8);
-    let count = work.div_ceil(MOST_WORK).clamp(1, rows.into()) as u32;
-    let each = rows.div_ceil(count);
-    (0..rows).step_by(each as usize).map(move |first| {
-        let rows_here = each.min(rows - first);
-        Part {
-            region,
-            first: 8 * first,
-            tiles: [grid[0].div_ceil(8), rows_here],
-            work: work * u64::from(rows_here) / u64::from(rows),
+/// A pass over regions of `(workgroups, work)` each, in parts of at most
+/// [`MOST_WORK`], and the first workgroup of every region.
+fn parts(regions: impl IntoIterator<Item = (u64, u64)>) -> (Vec<u32>, Vec<Part>) {
+    /// What `dispatch_workgroups` takes.
+    const MOST_GROUPS: u32 = 65535;
+    let (mut firsts, mut parts) = (Vec::new(), Vec::new());
+    let mut part = Part::default();
+    for (groups, work) in regions {
+        firsts.push(part.first + part.groups);
+        let (mut left, each) = (groups, (work / groups.max(1)).max(1));
+        while left > 0 {
+            let room = MOST_WORK.saturating_sub(part.work) / each;
+            let room = room.max(u64::from(part.groups == 0)).min(left);
+            let room = room.min(u64::from(MOST_GROUPS - part.groups)) as u32;
+            if room == 0 {
+                parts.push(part);
+                part = Part {
+                    first: part.first + part.groups,
+                    ..Part::default()
+                };
+                continue;
+            }
+            part.groups += room;
+            part.work += u64::from(room) * each;
+            left -= u64::from(room);
         }
-    })
+    }
+    if part.groups > 0 {
+        parts.push(part);
+    }
+    (firsts, parts)
 }
 
 /// Waits until the GPU has done all that is submitted.
@@ -193,16 +223,30 @@ fn settle(gpu: &GpuContext) -> Result<(), String> {
 /// Regions being matched.
 pub(super) struct Pending {
     staging: wgpu::Buffer,
+    submission: wgpu::SubmissionIndex,
     ready: std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
     regions: usize,
 }
 
 impl Matcher {
-    pub fn new(device: &wgpu::Device) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    pub fn new(gpu: &GpuContext) -> Self {
+        let device = gpu.device();
+        let shader = wgpu::ShaderModuleDescriptor {
             label: Some("motion tracker"),
-            source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("match.wgsl").into()),
-        });
+            source: wgpu::ShaderSource::Wgsl(crate::packed::wgsl!("match.wgsl").into()),
+        };
+        // wgpu counts the rounds of every loop to leave it after 2^64 of them.
+        let module = if gpu.adapter_info().backend == wgpu::Backend::Metal {
+            let checks = wgpu::ShaderRuntimeChecks {
+                force_loop_bounding: false,
+                ..wgpu::ShaderRuntimeChecks::checked()
+            };
+            // SAFETY: every loop counts pixels, places, regions or lanes up to a
+            // whole number in fixed steps of at least one. All other checks stay.
+            unsafe { device.create_shader_module_trusted(shader, checks) }
+        } else {
+            device.create_shader_module(shader)
+        };
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::COMPUTE,
@@ -214,21 +258,22 @@ impl Matcher {
             view_dimension: wgpu::TextureViewDimension::D2,
             multisampled: false,
         };
-        let buffer = |ty| wgpu::BindingType::Buffer {
+        let buffer = |ty, has_dynamic_offset| wgpu::BindingType::Buffer {
             ty,
-            has_dynamic_offset: false,
+            has_dynamic_offset,
             min_binding_size: None,
         };
-        let storage = buffer(wgpu::BufferBindingType::Storage { read_only: false });
+        let storage = buffer(wgpu::BufferBindingType::Storage { read_only: false }, false);
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("tracking"),
             entries: &[
                 entry(0, picture),
-                entry(1, picture),
-                entry(2, buffer(wgpu::BufferBindingType::Uniform)),
+                entry(1, buffer(wgpu::BufferBindingType::Uniform, false)),
+                entry(2, buffer(wgpu::BufferBindingType::Uniform, true)),
                 entry(3, storage),
                 entry(4, storage),
                 entry(5, storage),
+                entry(6, storage),
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -236,74 +281,101 @@ impl Matcher {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let build = |name| {
+        let build = |name, constants: &[(&str, f64)]| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(name),
                 layout: Some(&pipeline_layout),
                 module: &module,
                 entry_point: Some(name),
                 compilation_options: wgpu::PipelineCompilationOptions {
+                    constants,
                     // Written before they are read; FXC takes long to clear them.
                     zero_initialize_workgroup_memory: false,
-                    ..Default::default()
                 },
                 cache: None,
             })
         };
+        let by_values = |name| [1., 3.].map(|n| build(name, &[("VALUES", n)]));
         Self {
-            stages: STAGES.map(build),
+            take_reference: build("take_reference", &[]),
+            take_frame: build("take_frame", &[]),
+            correlate: by_values("correlate"),
+            peak_far: build("peak_far", &[]),
+            take_near: build("take_near", &[]),
+            correlate_near: by_values("correlate_near"),
+            peak: build("peak", &[]),
             layout,
             state: Mutex::default(),
         }
     }
 
-    /// Slot `n` with buffers for the scores and the blocks of at least `bytes`.
-    fn slot<'s>(
-        &self,
-        d: &wgpu::Device,
-        slots: &'s mut Vec<Slot>,
-        n: usize,
-        bytes: [u64; 2],
-    ) -> &'s mut Slot {
-        let held = slots
-            .get(n)
-            .map_or([0; 2], |s| [s.scores.size(), s.small.size()]);
-        if held[0] < bytes[0] || held[1] < bytes[1] {
-            let bytes = [held[0].max(bytes[0]), held[1].max(bytes[1])];
-            let buf = |label, size, usage| {
-                d.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(label),
-                    size,
-                    usage,
-                    mapped_at_creation: false,
-                })
-            };
-            let params = buf(
-                "tracking window",
-                64,
-                wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            );
-            let scores = buf("tracking scores", bytes[0], wgpu::BufferUsages::STORAGE);
-            let small = buf("tracking blocks", bytes[1], wgpu::BufferUsages::STORAGE);
-            let peak = buf(
-                "tracking peak",
-                16,
-                wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-            );
-            let slot = Slot {
-                params,
-                scores,
-                peak,
-                small,
-                groups: Vec::new(),
-            };
-            if n < slots.len() {
-                slots[n] = slot;
-            } else {
-                slots.push(slot);
-            }
+    /// The buffers, each of at least `bytes`.
+    fn fit(state: &mut State, d: &wgpu::Device, bytes: [u64; BUFFERS.len()]) {
+        let held = |i: usize| state.buffers.get(i).map_or(0, wgpu::Buffer::size);
+        if (0..BUFFERS.len()).all(|i| held(i) >= bytes[i]) {
+            return;
         }
-        &mut slots[n]
+        let buffers = BUFFERS.iter().zip(bytes).enumerate().map(|(i, (name, n))| {
+            let usage = match i {
+                0 | 1 => wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                _ => wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            };
+            d.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(name),
+                size: n.max(held(i)),
+                usage,
+                mapped_at_creation: false,
+            })
+        });
+        state.buffers = buffers.collect();
+        state.groups.clear();
+        state.taken = Default::default();
+    }
+    /// The bindings with `picture`.
+    fn group(
+        &self,
+        state: &mut State,
+        d: &wgpu::Device,
+        picture: &wgpu::Texture,
+    ) -> wgpu::BindGroup {
+        if let Some(i) = state.groups.iter().position(|(t, _)| t == picture) {
+            // The one used longest ago leaves first.
+            let held = state.groups.remove(i);
+            state.groups.push(held);
+            return state.groups[state.groups.len() - 1].1.clone();
+        }
+        let view = picture.create_view(&Default::default());
+        let mut entries = vec![wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::TextureView(&view),
+        }];
+        entries.extend((1..).zip(&state.buffers).map(|(binding, buffer)| {
+            let part = (binding == 2)
+                .then_some(wgpu::BufferSize::new(16))
+                .flatten();
+            wgpu::BindGroupEntry {
+                binding,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer,
+                    offset: 0,
+                    size: part,
+                }),
+            }
+        }));
+        let group = d.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("tracking"),
+            layout: &self.layout,
+            entries: &entries,
+        });
+        if state.groups.len() >= MAX_GROUPS {
+            state.groups.remove(0);
+        }
+        state.groups.push((picture.clone(), group.clone()));
+        group
+    }
+    /// Lets go of the last analysis' pictures and buffers.
+    pub fn release(&self) {
+        *self.state.lock().unwrap_or_else(PoisonError::into_inner) = State::default();
     }
     /// Runs on the analysis thread: where each region is, and how well it
     /// matches there.
@@ -331,10 +403,10 @@ impl Matcher {
         }
         let d = gpu.device();
         let mut state = self.state.lock().map_err(|e| e.to_string())?;
-        let State { slots, staging } = &mut *state;
+        let state = &mut *state;
         // Taken while mapped: an analysis failing midway leaves no mapped
         // buffer behind.
-        let staging = staging.take().unwrap_or_else(|| {
+        let staging = state.staging.take().unwrap_or_else(|| {
             d.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("tracking samples"),
                 size: 16 * MAX_REGIONS as u64,
@@ -342,20 +414,20 @@ impl Matcher {
                 mapped_at_creation: false,
             })
         });
-        let mut groups = Vec::new();
-        let mut stages: [Vec<Part>; STAGES.len()] = Default::default();
-        for (n, r) in regions.iter().enumerate() {
+        let values = if opts.channel == 0 { 3 } else { 1 };
+        // To enhance a pixel or to fill in its field takes more of them.
+        let cost =
+            |field: u32| (if opts.enhance == 0 { 1 } else { 5 }) * (1 + u64::from(field.min(1)));
+        // Values kept so far: scores, of the references, of the frame.
+        let mut used = [0; 3];
+        let mut words: Vec<[u32; 28]> = Vec::new();
+        // Workgroups and work of the passes: a reference's, then the frame's.
+        let mut references = Vec::new();
+        let mut frame: [Vec<(u64, u64)>; 4] = Default::default();
+        for r in regions {
             let f = r.feature.map(|n| n.max(2));
             let search = [r.search[0].max(f[0]), r.search[1].max(f[1])];
             let grid = [search[0] - f[0] + 1, search[1] - f[1] + 1];
-            let bytes = u64::from(grid[0]) * u64::from(grid[1]) * 4;
-            if bytes > d.limits().max_storage_buffer_binding_size
-                || grid
-                    .iter()
-                    .any(|v| v.div_ceil(8) > d.limits().max_compute_workgroups_per_dimension)
-            {
-                return Err("tracking search region exceeds device limits".into());
-            }
             let origin = [
                 r.search_center[0] - (grid[0] / 2) as i32,
                 r.search_center[1] - (grid[1] / 2) as i32,
@@ -363,9 +435,31 @@ impl Matcher {
             let step = step(f, grid);
             let cells = f.map(|n| n / step);
             let far = grid.map(|n| n.div_ceil(step));
-            let mut blocks = u64::from(cells[0]) * u64::from(cells[1]);
-            blocks += u64::from(cells[0] + far[0] - 1) * u64::from(cells[1] + far[1] - 1);
-            let words = [
+            let wide = [cells[0] + far[0] - 1, cells[1] + far[1] - 1];
+            let near = grid.map(|n| n.min(2 * step + 1));
+            let strides = [4096., 16384.].map(|most| apart(f, most));
+            let [some, more] = strides.map(|n| area(f.map(|v| v.div_ceil(n))));
+            let some = if step > 1 { some } else { 0 };
+            let more = if opts.subpixel { 3 * more } else { 0 };
+            let whole = (0..2).all(|i| {
+                let from = i64::from(r.center[i]) - i64::from(f[i] / 2);
+                let size = [r.reference.width(), r.reference.height()][i];
+                from >= 0 && from + i64::from(f[i]) <= i64::from(size)
+            });
+            let tiles = |grid: [u32; 2]| area(grid.map(|n| n.div_ceil(8)));
+            let taken = area(cells) + some + more;
+            references.push((
+                taken.div_ceil(64),
+                cost(r.field) * (area(cells) * u64::from(step * step) + some + 2 * more),
+            ));
+            let each = u64::from(step * step) * cost(opts.field);
+            frame[0].push((tiles(wide), each * area(wide)));
+            frame[1].push((tiles(far), area(cells) * area(far)));
+            let tried = some * area(near);
+            frame[2].push((tried.div_ceil(64), cost(opts.field) * tried));
+            frame[3].push((if some > 0 { tiles(near) } else { 0 }, tried));
+            let at = used.map(|n: u64| u32::try_from(n).unwrap_or(u32::MAX));
+            words.push([
                 r.center[0] as u32,
                 r.center[1] as u32,
                 origin[0] as u32,
@@ -381,112 +475,135 @@ impl Matcher {
                 r.field,
                 opts.field,
                 step,
+                u32::from(whole),
+                at[1],
+                at[2],
+                at[0],
+                strides[0],
                 0,
-            ];
-            let data: Vec<u8> = words.into_iter().flat_map(u32::to_le_bytes).collect();
-            let blocks = if step > 1 { 16 * blocks } else { 16 };
-            let slot = self.slot(d, slots, n, [bytes, blocks]);
-            gpu.queue().write_buffer(&slot.params, 0, &data);
-            let cached = slot
-                .groups
-                .iter()
-                .position(|(a, b, _)| a == r.reference && b == current);
-            let at = match cached {
-                Some(at) => at,
-                None => {
-                    let reference = r.reference.create_view(&Default::default());
-                    let cur = current.create_view(&Default::default());
-                    let resources = [
-                        wgpu::BindingResource::TextureView(&reference),
-                        wgpu::BindingResource::TextureView(&cur),
-                        slot.params.as_entire_binding(),
-                        slot.scores.as_entire_binding(),
-                        slot.peak.as_entire_binding(),
-                        slot.small.as_entire_binding(),
-                    ];
-                    let entries: Vec<_> = (0..)
-                        .zip(resources)
-                        .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource })
-                        .collect();
-                    let group = d.create_bind_group(&wgpu::BindGroupDescriptor {
-                        label: Some("tracking"),
-                        layout: &self.layout,
-                        entries: &entries,
-                    });
-                    if slot.groups.len() >= MAX_GROUPS {
-                        slot.groups.remove(0);
-                    }
-                    slot.groups
-                        .push((r.reference.clone(), current.clone(), group));
-                    slot.groups.len() - 1
-                }
-            };
-            let group = &slot.groups[at].2;
-            // To enhance a pixel or to fill in its field takes more of them.
-            let enhanced = if opts.enhance == 0 { 1 } else { 5 };
-            let cost = enhanced * (1 + u64::from(opts.field.max(r.field).min(1)));
-            let one = |region| parts(region, [1; 2], 0);
-            if step > 1 {
-                let region = [cells[0] + far[0] - 1, cells[1] + far[1] - 1];
-                let near = grid.map(|n| n.min(2 * step + 1));
-                let shrunk = cost * pairs(region, [step; 2]);
-                stages[0].extend(parts(n, region, 0).map(|p| Part { work: shrunk, ..p }));
-                stages[1].extend(parts(n, far, pairs(cells, far)));
-                stages[2].extend(one(n));
-                stages[3].extend(parts(n, near, 0).map(|p| Part {
-                    work: cost * pairs(near, [64; 2]),
-                    ..p
-                }));
-            } else {
-                stages[4].extend(parts(n, grid, cost * pairs(f, grid)));
-            }
-            stages[5].extend(one(n));
-            groups.push((group.clone(), data));
+                0,
+                0,
+                0,
+                strides[1],
+                0,
+                0,
+                0,
+            ]);
+            used[0] += area(far).max(if step > 1 { area(near) } else { 0 });
+            used[1] += values * taken;
+            used[2] += values * (area(wide) + tried);
         }
-        // All regions at once, stage by stage.
+        let limit = d.limits().max_storage_buffer_binding_size;
+        if used.iter().any(|n| 4 * n > limit) {
+            return Err("tracking search region exceeds device limits".into());
+        }
+        let large = words.iter().any(|w| w[14] > 1);
+        let references: Vec<_> = references.into_iter().map(|r| parts([r]).1).collect();
+        let [take, far, take_near, near] = frame.map(parts);
+        for (i, firsts) in [&take.0, &far.0, &take_near.0, &near.0]
+            .into_iter()
+            .enumerate()
+        {
+            for (w, first) in words.iter_mut().zip(firsts) {
+                w[20 + i] = *first;
+            }
+        }
+        let frame = [&take.1, &far.1, &take_near.1, &near.1];
+        let most = 2 + references.iter().chain(frame).map(Vec::len).sum::<usize>();
+        let bytes = [
+            size_of::<[[u32; 28]; MAX_REGIONS]>() as u64,
+            CHUNK * most as u64,
+            4 * used[0],
+            16 * MAX_REGIONS as u64,
+            4 * used[1],
+            4 * used[2],
+        ];
+        Self::fit(state, d, bytes);
+        // Others' values may lie over those of a region that is gone.
+        state.taken[regions.len()..].fill(None);
+        // Pass by pass: the parts' uniforms, and where each begins.
+        let count = regions.len() as u32;
+        let mut chunks: Vec<[u32; 3]> = Vec::new();
+        let mut passes = Vec::new();
+        let mut pass = |pipeline, picture: Option<usize>, parts: &[Part]| {
+            for part in parts {
+                let region = picture.unwrap_or(0) as u32;
+                passes.push((pipeline, picture, chunks.len(), *part));
+                chunks.push([part.first, count, region]);
+            }
+        };
+        for (n, r) in regions.iter().enumerate() {
+            let w = &words[n];
+            let now = r.picture.map(|id| {
+                let all = [w[0], w[1], w[4], w[5], w[8], w[9], w[10], w[11], w[12]];
+                let more = [w[14], w[16], w[19], w[24], 0];
+                let mut read = [0; 14];
+                read[..9].copy_from_slice(&all);
+                read[9..].copy_from_slice(&more);
+                (id, read)
+            });
+            if now.is_none() || state.taken[n] != now {
+                pass(&self.take_reference, Some(n), &references[n]);
+            }
+            state.taken[n] = now;
+        }
+        let kind = usize::from(opts.channel == 0);
+        let each = [Part {
+            groups: count,
+            ..Part::default()
+        }];
+        pass(&self.take_frame, None, &take.1);
+        pass(&self.correlate[kind], None, &far.1);
+        if large {
+            pass(&self.peak_far, None, &each);
+            pass(&self.take_near, None, &take_near.1);
+            pass(&self.correlate_near[kind], None, &near.1);
+        }
+        pass(&self.peak, None, &each);
+        let bytes = |words: &[u32]| {
+            words
+                .iter()
+                .flat_map(|w| w.to_le_bytes())
+                .collect::<Vec<_>>()
+        };
+        let queue = gpu.queue();
+        queue.write_buffer(&state.buffers[0], 0, &bytes(words.as_flattened()));
+        let mut uniforms = vec![0; CHUNK as usize * chunks.len()];
+        for (at, chunk) in uniforms.chunks_mut(CHUNK as usize).zip(&chunks) {
+            at[..12].copy_from_slice(&bytes(chunk));
+        }
+        queue.write_buffer(&state.buffers[1], 0, &uniforms);
         let mut enc = d.create_command_encoder(&Default::default());
         let (mut work, mut ahead) = (0, 0);
-        let mut set = vec![0; groups.len()];
-        for (pipeline, parts) in self.stages.iter().zip(&stages) {
-            for part in parts {
-                let (group, params) = &groups[part.region];
-                let moved = set[part.region] != part.first;
-                if work > 0 && (moved || work + part.work > MOST_WORK) {
-                    let full =
-                        std::mem::replace(&mut enc, d.create_command_encoder(&Default::default()));
-                    gpu.queue().submit([full.finish()]);
-                    ahead += work;
-                    work = 0;
-                    if ahead > MOST_AHEAD {
-                        settle(gpu)?;
-                        ahead = 0;
-                    }
+        for (pipeline, picture, at, part) in passes {
+            if work > 0 && work + part.work > MOST_WORK {
+                let full =
+                    std::mem::replace(&mut enc, d.create_command_encoder(&Default::default()));
+                queue.submit([full.finish()]);
+                ahead += work;
+                work = 0;
+                if ahead > MOST_AHEAD {
+                    settle(gpu)?;
+                    ahead = 0;
                 }
-                if moved {
-                    set[part.region] = part.first;
-                    let mut params = params.clone();
-                    params[60..64].copy_from_slice(&part.first.to_le_bytes());
-                    let slot = &slots[part.region];
-                    gpu.queue().write_buffer(&slot.params, 0, &params);
-                }
-                let mut pass = enc.begin_compute_pass(&Default::default());
-                pass.set_pipeline(pipeline);
-                pass.set_bind_group(0, group, &[]);
-                pass.dispatch_workgroups(part.tiles[0], part.tiles[1], 1);
-                drop(pass);
-                work += part.work.max(1);
             }
+            let group = self.group(state, d, picture.map_or(current, |n| regions[n].reference));
+            let mut pass = enc.begin_compute_pass(&Default::default());
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &group, &[at as u32 * CHUNK as u32]);
+            pass.dispatch_workgroups(part.groups, 1, 1);
+            work += part.work.max(1);
         }
-        for (n, slot) in slots.iter().take(regions.len()).enumerate() {
-            enc.copy_buffer_to_buffer(&slot.peak, 0, &staging, 16 * n as u64, 16);
-        }
-        gpu.queue().submit([enc.finish()]);
+        let peaks = 16 * regions.len() as u64;
+        enc.copy_buffer_to_buffer(&state.buffers[3], 0, &staging, 0, peaks);
+        let submission = queue.submit([enc.finish()]);
         let (tx, ready) = std::sync::mpsc::channel();
         staging.map_async(wgpu::MapMode::Read, .., move |r| {
             let _ = tx.send(r);
         });
         Ok(Pending {
             staging,
+            submission,
             ready,
             regions: regions.len(),
         })
@@ -494,12 +611,12 @@ impl Matcher {
     pub fn finish(&self, gpu: &GpuContext, pending: Pending) -> Result<Vec<[f32; 3]>, String> {
         let Pending {
             staging,
+            submission,
             ready,
             regions,
         } = pending;
-        // Without holding the device lock the UI's presents need.
         let mut got = None;
-        gpu.wait_until(|| {
+        gpu.wait_for(submission, || {
             got = ready.try_recv().ok();
             got.is_some()
         })
@@ -542,15 +659,21 @@ mod tests {
             let step = step(feature, grid);
             let far = grid.map(|n: u32| n.div_ceil(step));
             let work = pairs(feature.map(|n| n / step), far);
-            let mut rows = 0;
-            for part in parts(0, far, work) {
-                assert_eq!(part.first, 8 * rows);
-                rows += part.tiles[1];
-                // At least one row of tiles.
-                let row = work / u64::from(far[1].div_ceil(8));
-                assert!(part.work <= MOST_WORK + row, "{feature:?} {search:?}");
+            let groups = area(far.map(|n| n.div_ceil(8)));
+            // Between two small ones.
+            let (firsts, parts) = parts([(1, 10), (groups, work), (3, 10)]);
+            assert_eq!(firsts, [0, 1, 1 + groups as u32]);
+            let mut first = 0;
+            for part in &parts {
+                assert_eq!(part.first, first);
+                first += part.groups;
+                // At least one workgroup.
+                assert!(
+                    part.work <= MOST_WORK.max(work / groups) && part.groups <= 65535,
+                    "{feature:?} {search:?}"
+                );
             }
-            assert_eq!(rows, far[1].div_ceil(8));
+            assert_eq!(first, groups as u32 + 4);
         }
         assert_eq!(step([20, 20], [41, 41]), 1);
     }

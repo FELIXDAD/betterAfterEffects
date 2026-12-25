@@ -7,6 +7,7 @@
 use super::file::PdfFile;
 use super::lexer::{Dict, Lexer, Obj, Token};
 use crate::inks::{printed, with_black};
+use bae_model::ColdSort as _;
 
 const MAX_DEPTH: usize = 16;
 
@@ -373,7 +374,7 @@ impl Function {
     pub fn breakpoints(&self) -> Vec<f64> {
         let mut out = Vec::new();
         self.collect_breaks(0.0, 1.0, &mut out, 0);
-        out.sort_by(f64::total_cmp);
+        out.cold_sort_by(f64::total_cmp);
         out.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
         out
     }

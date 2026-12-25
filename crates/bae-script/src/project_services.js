@@ -5,8 +5,11 @@
     if (typeof __hostValue === "function") return __hostValue("application", {op:op,args:args || {}});
     return JSON.parse(__host("application", JSON.stringify({op:op,args:args || {}})));
   }
+  // Without a window (`bae mcp`) a script that needs it can still have another project
+  // opened in the open one's place, and save (`__unattended`).
   function desktop(op, args) {
-    if (typeof __uiWait !== "function") throw new Error(op + " requires the application window");
+    var able = typeof __uiWait === "function" && (!g.__unattended || op === "replaceProject" || op === "save");
+    if (!able) throw new Error(op + " requires the application window");
     var result = JSON.parse(__uiWait(JSON.stringify({type:"application", op:op, args:args || {}})));
     if (result.error) throw new Error(result.error);
     return result.value;
@@ -474,6 +477,7 @@
   function openProject(member, file) {
     var refused = "After Effects error: Unable to call \u201c" + member + "\u201d because ";
     if (!file && member === "openFast") throw new Error(refused + "the call requires 1 parameter.");
+    if (!file && g.__unattended) throw new Error(refused + "there is no window to ask for the project in: name a file.");
     if (!file) return replaceProject({how:"open"});
     if (!(file instanceof File)) throw new Error(refused + "of parameter 1. " + file + " is not a File or Folder object.");
     if (!file.exists) throw new Error(refused + "of parameter 1. The path is not valid. Path: \u201c" + file.fsName + "\u201d");
@@ -489,7 +493,14 @@
     if (!changes || typeof __uiWait !== "function") return closeAfter.call(project, options);
     return desktop("replaceProject", {how:"close", changes:changes}) !== false;
   };
-  project.save = function (file) { desktop("save",{path:file ? file.fsName : null}); };
+  project.save = function (file) {
+    var args = {path:file ? file.fsName : null};
+    // Without a window to wait in, the project is saved after the script.
+    if (typeof __uiWait !== "function") { host("post", {op:"save", args:args}); return; }
+    // What an After Effects project has no place for.
+    var lacks = desktop("save", args);
+    if (lacks) $.writeln(lacks);
+  };
   g.app.settings = {
     haveSetting:function(s,k) {return host("setting",{section:String(s),key:String(k)}) !== null;},
     getSetting:function(s,k) {var v=host("setting",{section:String(s),key:String(k)});if(v === null) throw Error("unknown setting");return v;},

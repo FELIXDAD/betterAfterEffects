@@ -17,7 +17,7 @@ use crate::gpu::{self, Resource, UniformWriter};
 use crate::{Builtin, EffectTarget, TargetEffect, params::Params, rust_builtin};
 use bae_gpu::wgpu;
 use bae_model::{EffectDef, Value};
-use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
+use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError};
 use std::sync::{Arc, LazyLock};
 
 static LUTS: LazyLock<LutCache> = LazyLock::new(LutCache::default);
@@ -132,6 +132,9 @@ pub(crate) fn builtin() -> Builtin {
 impl Effect for Lumetri {
     fn def(&self) -> &EffectDef {
         &self.def
+    }
+    fn keeps_opaque(&self, _: &RenderEffect) -> bool {
+        true
     }
 
     fn input_roi(&self, p: &EffectParams<'_>, roi: IRect) -> IRect {
@@ -270,7 +273,7 @@ fn secondary_response(u: &mut UniformWriter, value: f64) {
     let position = ((value + 150.) / 15.).clamp(0., 20.);
     let row = (position as usize).min(19);
     let mix = position - row as f64;
-    let data = include_bytes!("secondary.bin");
+    let data = crate::packed::file("secondary.bin");
     let a = &data[row * CHROMA_GRID..][..CHROMA_GRID];
     let b = &data[(row + 1) * CHROMA_GRID..][..CHROMA_GRID];
     let out = &mut u.bytes[CHROMA_OFFSET..];
@@ -363,7 +366,12 @@ fn curves(v: Params<'_>, u: &mut UniformWriter) -> u32 {
             }
             let table = first + ch;
             mask |= 1 << table;
-            let samples = curve_samples(&mut points, (4..=6).contains(&table));
+            let through = match table {
+                0..=3 => Through::Spline,
+                4..=6 => Through::Around,
+                _ => Through::Along,
+            };
+            let samples = curve_samples(&mut points, through);
             for (k, value) in samples.into_iter().enumerate() {
                 write_curve(u, table, k, value);
             }
@@ -372,8 +380,6 @@ fn curves(v: Params<'_>, u: &mut UniformWriter) -> u32 {
     mask
 }
 
-// The hue axis wraps at red. A local extremum has a horizontal tangent;
-// adjacent monotone intervals share their harmonic-mean secant slope.
 /// Points of `channel` (0 master, 1 red, 2 green, 3 blue) in an RGB Curve
 /// value (parameter 39), sorted by x.
 pub fn lumetri_rgb_points(value: Option<&Value>, channel: usize) -> Vec<[f64; 2]> {
@@ -414,18 +420,37 @@ pub fn lumetri_rgb_samples(points: &[[f64; 2]]) -> [f64; 256] {
     if points.is_empty() {
         return std::array::from_fn(|k| k as f64 / 255.);
     }
-    curve_samples(&mut points.to_vec(), false)
+    curve_samples(&mut points.to_vec(), Through::Spline)
 }
 
-fn curve_samples(points: &mut Vec<[f64; 2]>, periodic: bool) -> [f64; 256] {
+/// How a curve goes through its points. A hue curve wraps at red; it and the
+/// others are level at a local extremum, and adjacent monotone intervals share
+/// their harmonic-mean secant slope (as AE 26.2.1 draws them).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Through {
+    /// RGB Curves: a natural spline.
+    Spline,
+    /// The hue curves: level at a turning point, around the circle.
+    Around,
+    /// The luma and saturation curves: the same, level outside the points.
+    Along,
+}
+
+fn curve_samples(points: &mut Vec<[f64; 2]>, through: Through) -> [f64; 256] {
     if points.is_empty() {
         return [0.; 256];
     }
-    if !periodic {
-        let samples = super::curves::samples(points);
-        return std::array::from_fn(|k| samples[(k * 1023 + 127) / 255]);
-    }
-    points.iter_mut().for_each(|p| p[0] = p[0].rem_euclid(1.));
+    let around = match through {
+        Through::Spline => {
+            let samples = super::curves::samples(points);
+            return std::array::from_fn(|k| samples[(k * 1023 + 127) / 255]);
+        }
+        Through::Around => {
+            points.iter_mut().for_each(|p| p[0] = p[0].rem_euclid(1.));
+            true
+        }
+        Through::Along => false,
+    };
     points.sort_by(|a, b| a[0].total_cmp(&b[0]));
     points.dedup_by(|a, b| a[0] == b[0]);
     let n = points.len();
@@ -435,13 +460,20 @@ fn curve_samples(points: &mut Vec<[f64; 2]>, periodic: bool) -> [f64; 256] {
         (yy - y) / (xx - x + f64::from(i + 1 == n))
     };
     let slope = |i: usize| {
+        if !around && (i == 0 || i + 1 == n) {
+            return 0.;
+        }
         let a = secant((i + n - 1) % n);
         let b = secant(i);
         if a * b > 0. { 2. * a * b / (a + b) } else { 0. }
     };
     std::array::from_fn(|k| {
         let x = k as f64 / 255.;
-        let i = (points.partition_point(|p| p[0] <= x) + n - 1) % n;
+        let next = points.partition_point(|p| p[0] <= x);
+        if !around && (next == 0 || next == n) {
+            return points[next.min(n - 1)][1];
+        }
+        let i = (next + n - 1) % n;
         let j = (i + 1) % n;
         let dx = points[j][0] - points[i][0] + f64::from(j == 0);
         let t = (x - points[i][0] + f64::from(x < points[i][0])) / dx;
@@ -466,11 +498,11 @@ fn kernel(
     format: wgpu::TextureFormat,
     basic: bool,
 ) -> Result<Arc<gpu::Kernel>, RenderError> {
-    const SHARED: &str = bae_gpu::wgsl!("shared.wgsl");
+    const SHARED: bae_gpu::Wgsl = crate::wgsl!("shared.wgsl");
     let (label, shader) = if basic {
-        ("Lumetri Basic", [SHARED, bae_gpu::wgsl!("basic.wgsl")])
+        ("Lumetri Basic", [SHARED, crate::wgsl!("basic.wgsl")])
     } else {
-        ("Lumetri Grading", [SHARED, bae_gpu::wgsl!("grading.wgsl")])
+        ("Lumetri Grading", [SHARED, crate::wgsl!("grading.wgsl")])
     };
     image_grid::kernel_at(
         rt,
@@ -621,8 +653,9 @@ impl TargetEffect for Lumetri {
             u.bytes[at..at + 512]
                 .copy_from_slice(&include_bytes!("film.bin")[row * 256..row * 256 + 512]);
             let row = ((v.f(30) + 100.) / 25.).clamp(0., 7.) as usize;
-            u.bytes[at + 512..at + 512 + 4224]
-                .copy_from_slice(&include_bytes!("vibrance.bin")[row * 2112..row * 2112 + 4224]);
+            u.bytes[at + 512..at + 512 + 4224].copy_from_slice(
+                &crate::packed::file("vibrance.bin")[row * 2112..row * 2112 + 4224],
+            );
         }
         let tint = creative && [1001, 1002].iter().any(|&id| color(v, id) != [0.5; 3]);
         if tint {
