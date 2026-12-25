@@ -20,6 +20,8 @@ const SIZE: [u32; 2] = [320, 180];
 /// Of a picture on the card: as the file has it. A frame is twice as large.
 const BYTES: u64 = 320 * 180 * 4;
 const PICTURES: usize = 12;
+/// What is kept in memory is counted for the whole program: one test at a time.
+static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn p(s: &str) -> PrimPath {
     PrimPath::new(s).unwrap()
@@ -115,6 +117,9 @@ fn draw(renderer: &mut Renderer, files: &[PathBuf], frame: i64) -> Vec<u8> {
 
 #[test]
 fn pictures_beyond_the_cards_memory_are_drawn_a_few_at_a_time() {
+    let _one = ONE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(gpu) = bae_gpu::testing::shared_context() else {
         return;
     };
@@ -160,6 +165,9 @@ fn pictures_beyond_the_cards_memory_are_drawn_a_few_at_a_time() {
 /// a card of 24 (the viewer draws with two renderers).
 #[test]
 fn layers_of_one_picture_share_what_it_is_converted_into() {
+    let _one = ONE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(gpu) = bae_gpu::testing::shared_context() else {
         return;
     };
