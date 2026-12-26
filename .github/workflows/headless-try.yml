@@ -37,6 +37,8 @@ jobs:
     timeout-minutes: 150
     strategy:
       fail-fast: false
+      # GitHub has few Macs: the others need them too.
+      max-parallel: 1
       matrix:
         try: ${{ fromJSON(needs.list.outputs.tries) }}
     defaults:
