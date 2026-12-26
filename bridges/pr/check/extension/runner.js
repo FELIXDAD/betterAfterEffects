@@ -5,6 +5,8 @@
 //   <root>/results/steps/<name>.json   what a step gave; a step that has one is not run again
 //   <root>/results/now.json            the step that runs, when it began, how long it may take
 //   <root>/results/finished.json       all steps are done
+//   <root>/results/press.json          keys a step wants pressed (its answer has `press`): run.ps1
+//   <root>/results/pressed.json        does that and says so here; then the step's second half runs
 (function () {
     'use strict';
     var fs = require('fs'), path = require('path');
@@ -69,6 +71,34 @@
         });
     }
 
+    /* Real keys, one list after the other until something is another way than before. Premiere
+       takes them only while no script runs. */
+    function pressed(name, answer, then) {
+        var lists = answer.result && answer.result.press, asked = path.join(results, 'press.json'), said = path.join(results, 'pressed.json');
+        if (!lists) { then(); return; }
+        answer.tries = [];
+        (function one(i) {
+            var waited = 0;
+            if (i === lists.length) { then(); return; }
+            try { fs.unlinkSync(said); } catch (e) { /* none */ }
+            write(asked, { step: name, commands: lists[i] });
+            (function look() {
+                var told = null;
+                try { told = JSON.parse(fs.readFileSync(said, 'utf8').replace(/^\uFEFF/, '')); } catch (e) { /* not yet */ }
+                if (!told && (waited += 250) < 120000) { setTimeout(look, 250); return; }
+                setTimeout(function () {
+                    eval_('BAECheck.after(' + JSON.stringify(name) + ')', function (raw) {
+                        var after;
+                        try { after = JSON.parse(raw); } catch (e) { after = { error: String(raw).slice(0, 500) }; }
+                        answer.tries.push({ commands: lists[i], keys: told, after: after });
+                        if (after.changed || (told && !told.ok)) { then(); return; }
+                        one(i + 1);
+                    });
+                }, 1200);
+            }());
+        }(0));
+    }
+
     function next(steps) {
         var step = steps.filter(function (s) { return (!only || only.indexOf(s.name) >= 0) && !fs.existsSync(done(s.name)); })[0];
         if (!step) {
@@ -90,8 +120,10 @@
                 var answer;
                 try { answer = JSON.parse(raw); } catch (e) { answer = { step: step.name, error: 'answer: ' + String(raw).slice(0, 500) }; }
                 here[step.name] = true;
-                if (!fs.existsSync(done(step.name))) { write(done(step.name), answer); }
-                setTimeout(function () { next(steps); }, 50);
+                pressed(step.name, answer, function () {
+                    if (!fs.existsSync(done(step.name))) { write(done(step.name), answer); }
+                    setTimeout(function () { next(steps); }, 50);
+                });
             });
         });
     }

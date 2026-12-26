@@ -302,6 +302,11 @@ try {
     $starts = 0
     $withProject = $false
     $over = $false
+    # Another check can bring something to look at in the open Premiere, a step's keys, and
+    # something to do with the results at the end (../sample).
+    $look = Join-Path $root 'menus.ps1'
+    $keys = Join-Path $root 'keys.ps1'
+    if (Test-Path $keys) { . $keys } else { $keys = $null }
     while (-not $over) {
         if ($starts -gt $Restarts) { Finish 2 "停了：Premiere 重开了 $Restarts 次还是不行，原因见下面没成的那几步。" }
         $starts++
@@ -360,6 +365,11 @@ try {
                 }
                 continue
             }
+            if ($look -and (Test-Path $look) -and (Test-Path (Join-Path $steps 'about.json'))) {
+                try { & $look -ProcessId $ours.Id -To (Join-Path $results 'menus.txt') } catch { Say "没能读菜单：$($_.Exception.Message)" }
+                $look = $null
+            }
+            if ($keys) { Press-Asked $ours.Id $Premiere $results }
             $minutes = ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $step.began) / 60000
             if ($minutes -gt $step.minutes * $Patience -and -not (Test-Path (Join-Path $steps ($step.step + '.json')))) {
                 Picture $step.step
@@ -400,6 +410,8 @@ try {
             End-Ours
         }
     }
+    $after = Join-Path $root 'after.ps1'
+    if (Test-Path $after) { try { & $after -Results $results } catch { Say "没能整理结果：$($_.Exception.Message)" } }
     Finish 0 '跑完了。'
 } catch {
     Finish 2 "停了：脚本自己出错。$($_.Exception.Message)（第 $($_.InvocationInfo.ScriptLineNumber) 行）"
