@@ -1755,6 +1755,7 @@ impl Transaction<'_> {
         self.stage.note_change(&changes);
         let whole = match &op {
             Op::SetValue { path, attr, .. }
+            | Op::EditPieces { path, attr, .. }
             | Op::SetExpression { path, attr, .. }
             | Op::SetKeyframe { path, attr, .. }
             | Op::RemoveKeyframe { path, attr, .. }
@@ -1889,6 +1890,7 @@ impl Transaction<'_> {
 fn edited_attr(op: &Op) -> Option<(&PrimPath, &str)> {
     match op {
         Op::SetValue { path, attr, .. }
+        | Op::EditPieces { path, attr, .. }
         | Op::SetKeyframe { path, attr, .. }
         | Op::RemoveKeyframe { path, attr, .. }
         | Op::SetExpression { path, attr, .. }

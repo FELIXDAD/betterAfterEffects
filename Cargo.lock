@@ -722,6 +722,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bae-edit"
+version = "0.2.4"
+dependencies = [
+ "bae-app",
+ "bae-model",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "bae-effects"
 version = "0.2.4"
 dependencies = [
@@ -1276,6 +1287,7 @@ name = "bae-ui-edit"
 version = "0.2.4"
 dependencies = [
  "bae-app",
+ "bae-edit",
  "bae-ui",
  "egui",
  "serde_json",

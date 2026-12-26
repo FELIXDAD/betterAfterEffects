@@ -1,0 +1,726 @@
+//! The commands: what the edit workspace, scripts and agents run. Each is one
+//! undo step. What they do is worked out in [`crate::Draft`] first.
+
+use std::collections::BTreeSet;
+
+use bae_app::{AppBuilder, AppModule};
+use bae_model::{
+    Command, CommandError, CommandRegistry, DynCommand, FrameRate, ModelError, PrimPath, PrimType,
+    Time, Transaction, Value,
+};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::draft::{Draft, Edge, Refused};
+use crate::edits::{Put, Trim, Way, part_of};
+use crate::query::{self, TrackKind};
+use crate::timeline::Timeline;
+use crate::write::{create, delete, set};
+
+pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
+    // Covers in part: `pr:PR-PRJ-022`: no presets, no dialog
+    r.register(CreateSequence)?;
+    // Covers in part: `pr:PR-TL-002`: no dialog, empty tracks are not found and removed together
+    r.register(AddTracks)?;
+    r.register(RemoveTracks)?;
+    // Covers in part: `pr:PR-TL-003`: the command only, no track headers yet
+    // Covers in part: `pr:PR-TL-013`: the command only
+    r.register(SetTrack)?;
+    // Covers in part: `pr:PR-TL-008`, `pr:PR-TL-009`: the command only; what Premiere does with transitions on the way is not measured
+    // Covers in part: `pr:PR-TL-015`: one picture and one sound track, no more channels
+    r.register(PlaceClip)?;
+    // Covers in part: `pr:PR-TL-028`: the command only, no dragging and no keys
+    // Covers in part: `pr:PR-TL-029`: moves and makes room, does not swap
+    r.register(MoveClips)?;
+    // Covers in part: `pr:PR-TL-018`, `pr:PR-TL-019`, `pr:PR-TL-020`: the command only, no tool yet
+    r.register(TrimClips)?;
+    // Covers in part: `pr:PR-TL-023`: the command only, no tool yet
+    r.register(SlipClips)?;
+    // Covers in part: `pr:PR-TL-026`: the command only, no tool yet
+    r.register(Razor)?;
+    // Covers in part: `pr:PR-TL-011`, `pr:PR-TL-016`: the command only; how far Premiere closes a gap when a track in step has no room is not measured
+    r.register(DeleteClips)?;
+    // Covers in part: `pr:PR-TL-034`: the command only, no Linked Selection switch
+    r.register(LinkClips)?;
+    r.register(ResolveOverlaps)?;
+    Ok(())
+}
+
+/// The commands for a program: in its `Registry<dyn DynCommand>`.
+#[derive(Debug, Default)]
+pub struct EditModule;
+
+impl AppModule for EditModule {
+    fn name(&self) -> &str {
+        "bae-edit"
+    }
+
+    fn build(&self, app: &mut AppBuilder) {
+        let mut own = CommandRegistry::new();
+        register_commands(&mut own).expect("each has its own ID");
+        let owner = app.current_owner();
+        app.registry::<dyn DynCommand>().batch(|tx| {
+            for info in own.infos() {
+                let command = own.get(&info.id).expect("it is in the list").clone();
+                let known = tx.register_arc(owner.clone(), info.id.clone(), command);
+                debug_assert!(known.is_ok(), "{}", info.id);
+            }
+        });
+    }
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// What a source without a length gets: Premiere's still image default.
+const STILL: Time = Time(5 * Time::FLICKS_PER_SECOND);
+
+#[derive(Debug, Serialize)]
+pub struct Edited {
+    /// The clips it made or moved, where they are now.
+    pub clips: Vec<PrimPath>,
+    /// How far it went, in flicks: maybe less than asked for, on whole frames.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<Time>,
+}
+
+/// Works an edit of the sequence that `of` is in out, and writes it.
+fn edit<T>(
+    tx: &mut Transaction<'_>,
+    of: &PrimPath,
+    f: impl FnOnce(&mut Draft<'_>) -> Result<T, Refused>,
+) -> Result<T, CommandError> {
+    let stage = tx.stage();
+    let sequence = query::sequence_of(stage, of);
+    let timeline = sequence.and_then(|s| Timeline::read(stage, &s));
+    let Some(timeline) = timeline else {
+        return Err(CommandError::Failed(format!("{of} is not in a sequence")));
+    };
+    let mut draft = Draft::new(stage, &timeline);
+    let out = f(&mut draft)?;
+    let plan = draft.plan();
+    plan.write(tx)?;
+    Ok(out)
+}
+
+fn first(clips: &[PrimPath]) -> Result<&PrimPath, CommandError> {
+    clips
+        .first()
+        .ok_or_else(|| CommandError::Failed("no clip".into()))
+}
+
+fn child(parent: &PrimPath, name: &str) -> Result<PrimPath, CommandError> {
+    Ok(parent.child(name).map_err(ModelError::from)?)
+}
+
+/// `base`, `base_2` …, the first no sublayer has under `parent`.
+fn free_name(tx: &Transaction<'_>, parent: &PrimPath, base: &str) -> String {
+    let stage = tx.stage();
+    let mut base: String = base
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if let Some(tag) = stage.name_tag() {
+        base = format!("{base}_{tag}");
+    }
+    let free = |name: &str| {
+        parent
+            .child(name)
+            .is_ok_and(|p| !stage.has_prim(&p) && !stage.sublayers().any(|s| s.has_spec(&p)))
+    };
+    let more = (2..).map(|n| format!("{base}_{n}"));
+    std::iter::once(base.clone())
+        .chain(more)
+        .find(|n| free(n))
+        .expect("there is no end of them")
+}
+
+// ---- sequences and tracks ----
+
+pub struct CreateSequence;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct SequenceParams {
+    pub name: String,
+    /// The folder it goes into; `/sequences` when left out.
+    pub parent: Option<PrimPath>,
+    #[serde(default = "width")]
+    pub width: u32,
+    #[serde(default = "height")]
+    pub height: u32,
+    /// Such as {"num": 25, "den": 1} or {"num": 30000, "den": 1001}.
+    #[serde(default = "rate")]
+    pub frame_rate: FrameRate,
+    #[serde(default = "three")]
+    pub video_tracks: u32,
+    #[serde(default = "three")]
+    pub audio_tracks: u32,
+}
+
+fn width() -> u32 {
+    1920
+}
+
+fn height() -> u32 {
+    1080
+}
+
+fn rate() -> FrameRate {
+    FrameRate::FPS_25
+}
+
+fn three() -> u32 {
+    3
+}
+
+#[derive(Debug, Serialize)]
+pub struct NewSequence {
+    pub sequence: PrimPath,
+    pub video_tracks: Vec<PrimPath>,
+    pub audio_tracks: Vec<PrimPath>,
+}
+
+impl Command for CreateSequence {
+    type Params = SequenceParams;
+    type Output = NewSequence;
+    const ID: &'static str = "sequence.create";
+    const TITLE: &'static str = "New Sequence";
+    const DESCRIPTION: &'static str =
+        "Create an edit sequence with empty video tracks (V1 lowest) and audio tracks.";
+
+    fn run(
+        &self,
+        tx: &mut Transaction<'_>,
+        p: SequenceParams,
+    ) -> Result<NewSequence, CommandError> {
+        if p.frame_rate.num == 0 || p.frame_rate.den == 0 {
+            return Err(CommandError::Failed("the frame rate is 0".into()));
+        }
+        if !(1..=30_000).contains(&p.width) || !(1..=30_000).contains(&p.height) {
+            return Err(CommandError::Failed(
+                "the frame is empty or too large".into(),
+            ));
+        }
+        let parent = match p.parent {
+            Some(parent) => parent,
+            None => {
+                let folder = child(&PrimPath::root(), "sequences")?;
+                if !tx.stage().has_prim(&folder) {
+                    create(tx, &folder, PrimType::FOLDER, None)?;
+                }
+                folder
+            }
+        };
+        let sequence = child(&parent, &free_name(tx, &parent, &p.name))?;
+        create(tx, &sequence, PrimType::SEQUENCE, None)?;
+        set(tx, &sequence, "name", Value::String(p.name))?;
+        set(tx, &sequence, "width", Value::Int(p.width.into()))?;
+        set(tx, &sequence, "height", Value::Int(p.height.into()))?;
+        set(tx, &sequence, "frame_rate", Value::FrameRate(p.frame_rate))?;
+        let video_tracks = add_tracks(tx, &sequence, TrackKind::Video, p.video_tracks, None)?;
+        let audio_tracks = add_tracks(tx, &sequence, TrackKind::Audio, p.audio_tracks, None)?;
+        Ok(NewSequence {
+            sequence,
+            video_tracks,
+            audio_tracks,
+        })
+    }
+}
+
+/// `at`: how many of the kind are below them; `None`: all.
+fn add_tracks(
+    tx: &mut Transaction<'_>,
+    sequence: &PrimPath,
+    kind: TrackKind,
+    count: u32,
+    at: Option<usize>,
+) -> Result<Vec<PrimPath>, CommandError> {
+    let tracks = query::tracks(tx.stage(), sequence);
+    // Among the sequence's children: video comes before the others.
+    let same = tracks.iter().filter(|t| t.kind == kind);
+    let below = at.unwrap_or(usize::MAX);
+    let next = { same.clone() }.nth(below).or_else(|| {
+        let last = kind == TrackKind::Video && at.is_none_or(|n| n >= same.count());
+        last.then(|| tracks.iter().find(|t| t.kind != kind))
+            .flatten()
+    });
+    let mut index = next.and_then(|t| tx.stage().child_place(&t.path));
+    let mut out = Vec::new();
+    for _ in 0..count.min(200) {
+        let track = child(sequence, &free_name(tx, sequence, kind.as_str()))?;
+        create(tx, &track, PrimType::TRACK, index)?;
+        set(
+            tx,
+            &track,
+            "track_kind",
+            Value::Enum(kind.as_str().to_owned()),
+        )?;
+        index = index.map(|i| i + 1);
+        out.push(track);
+    }
+    Ok(out)
+}
+
+pub struct AddTracks;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct AddTracksParams {
+    pub sequence: PrimPath,
+    /// video, audio, caption or submix.
+    pub kind: String,
+    #[serde(default = "one")]
+    pub count: u32,
+    /// How many of that kind stay below them; above all when left out.
+    pub after: Option<usize>,
+}
+
+fn one() -> u32 {
+    1
+}
+
+#[derive(Debug, Serialize)]
+pub struct NewTracks {
+    pub tracks: Vec<PrimPath>,
+}
+
+impl Command for AddTracks {
+    type Params = AddTracksParams;
+    type Output = NewTracks;
+    const ID: &'static str = "track.add";
+    const TITLE: &'static str = "Add Tracks";
+    const DESCRIPTION: &'static str = "Add empty tracks to a sequence.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: AddTracksParams) -> Result<NewTracks, CommandError> {
+        if !query::is_sequence(tx.stage(), &p.sequence) {
+            return Err(CommandError::Failed(format!(
+                "{} is not a sequence",
+                p.sequence
+            )));
+        }
+        let kind = TrackKind::parse(&p.kind).filter(|k| *k != TrackKind::Master);
+        let kind = kind.ok_or_else(|| CommandError::Failed(format!("no tracks of {}", p.kind)))?;
+        let tracks = add_tracks(tx, &p.sequence, kind, p.count, p.after)?;
+        Ok(NewTracks { tracks })
+    }
+}
+
+pub struct RemoveTracks;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct TracksParams {
+    pub tracks: Vec<PrimPath>,
+}
+
+impl Command for RemoveTracks {
+    type Params = TracksParams;
+    type Output = ();
+    const ID: &'static str = "track.remove";
+    const TITLE: &'static str = "Delete Tracks";
+    const DESCRIPTION: &'static str = "Delete tracks of a sequence with all their clips.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: TracksParams) -> Result<(), CommandError> {
+        for track in &p.tracks {
+            let is = tx
+                .stage()
+                .prim(track)
+                .is_some_and(|v| v.is_a(&PrimType::TRACK));
+            if !is {
+                return Err(CommandError::Failed(format!("{track} is not a track")));
+            }
+            delete(tx, track)?;
+        }
+        Ok(())
+    }
+}
+
+pub struct SetTrack;
+
+/// What is left out stays as it is.
+#[derive(Deserialize, JsonSchema)]
+pub struct TrackParams {
+    pub track: PrimPath,
+    pub name: Option<String>,
+    /// Video: whether it is seen (Toggle Track Output).
+    pub enabled: Option<bool>,
+    pub muted: Option<bool>,
+    pub solo: Option<bool>,
+    pub locked: Option<bool>,
+    pub sync_lock: Option<bool>,
+}
+
+impl Command for SetTrack {
+    type Params = TrackParams;
+    type Output = ();
+    const ID: &'static str = "track.set";
+    const TITLE: &'static str = "Track Settings";
+    const DESCRIPTION: &'static str =
+        "Set a track's switches (output, mute, solo, lock, sync lock) or its name.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: TrackParams) -> Result<(), CommandError> {
+        let track = &p.track;
+        if !tx
+            .stage()
+            .prim(track)
+            .is_some_and(|v| v.is_a(&PrimType::TRACK))
+        {
+            return Err(CommandError::Failed(format!("{track} is not a track")));
+        }
+        if let Some(name) = p.name {
+            set(tx, track, "name", Value::String(name))?;
+        }
+        let switches = [
+            ("enabled", p.enabled),
+            ("muted", p.muted),
+            ("solo", p.solo),
+            ("locked", p.locked),
+            ("sync_lock", p.sync_lock),
+        ];
+        for (attr, on) in switches {
+            if let Some(on) = on {
+                set(tx, track, attr, Value::Bool(on))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+// ---- clips ----
+
+pub struct PlaceClip;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct PlaceParams {
+    /// An asset, a comp or a sequence.
+    pub source: PrimPath,
+    /// When it begins in the sequence.
+    pub at: Time,
+    /// The part of the source; all of it when left out.
+    pub source_in: Option<Time>,
+    pub source_out: Option<Time>,
+    /// The track for its picture. Leave out for the sound alone.
+    pub video: Option<PrimPath>,
+    /// The track for its sound. Leave out for the picture alone.
+    pub audio: Option<PrimPath>,
+    /// overwrite covers what is there, insert moves it later.
+    #[serde(default)]
+    pub mode: Way,
+    /// insert: tracks with their sync lock on move along.
+    #[serde(default = "yes")]
+    pub sync_lock: bool,
+}
+
+/// Whether `source` shows `sequence`, through comps and other sequences too.
+fn shows(tx: &Transaction<'_>, source: &PrimPath, sequence: &PrimPath) -> bool {
+    let stage = tx.stage();
+    let mut seen = BTreeSet::new();
+    let mut open = vec![source.clone()];
+    while let Some(at) = open.pop() {
+        if at == *sequence {
+            return true;
+        }
+        if !seen.insert(at.clone()) {
+            continue;
+        }
+        let Some(view) = stage.prim(&at) else {
+            continue;
+        };
+        let holds = if view.is_a(&PrimType::SEQUENCE) {
+            let tracks = query::tracks(stage, &at).into_iter();
+            tracks.flat_map(|t| stage.children(&t.path)).collect()
+        } else if view.is_a(&PrimType::COMP) {
+            at.child("layers")
+                .map(|l| stage.children(&l))
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let sources = holds.iter().filter_map(|p| {
+            let value = stage.prim(p)?.value("source")?;
+            value.as_prim_ref().cloned()
+        });
+        open.extend(sources);
+    }
+    false
+}
+
+impl Command for PlaceClip {
+    type Params = PlaceParams;
+    type Output = Edited;
+    const ID: &'static str = "clip.place";
+    const TITLE: &'static str = "Insert / Overwrite";
+    const DESCRIPTION: &'static str = "Put a source, or a part of it, on a sequence's tracks: its picture on a video track and its sound on an audio track, linked. A comp is shown live, without rendering it first.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: PlaceParams) -> Result<Edited, CommandError> {
+        let failed = |e: String| Err(CommandError::Failed(e));
+        let Some(source) = query::source(tx.stage(), &p.source) else {
+            return failed(format!("{} cannot be a clip", p.source));
+        };
+        let Some(track) = p.video.as_ref().or(p.audio.as_ref()) else {
+            return failed("no track to put it on".into());
+        };
+        let track = track.clone();
+        let Some(sequence) = query::sequence_of(tx.stage(), &track) else {
+            return failed(format!("{track} is not in a sequence"));
+        };
+        if shows(tx, &p.source, &sequence) {
+            return failed("the sequence would show itself".into());
+        }
+        let (source_in, duration) = part_of(&source, p.source_in, p.source_out, STILL)?;
+        let clips = edit(tx, &track, |draft| {
+            let put = Put {
+                source: &p.source,
+                at: p.at,
+                source_in,
+                duration,
+                video: p.video.as_ref().filter(|_| source.picture),
+                audio: p.audio.as_ref().filter(|_| source.sound),
+            };
+            draft.put_source(&put, p.mode, p.sync_lock)
+        })?;
+        Ok(Edited { clips, by: None })
+    }
+}
+
+pub struct MoveClips;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct MoveParams {
+    pub clips: Vec<PrimPath>,
+    /// How much later (or earlier, negative), in flicks.
+    #[serde(default)]
+    pub by: Time,
+    /// How many tracks up, picture and sound each among their own.
+    #[serde(default)]
+    pub up: i32,
+    #[serde(default)]
+    pub mode: Way,
+    /// Leave them and move copies.
+    #[serde(default)]
+    pub copy: bool,
+    /// What they are linked with goes along.
+    #[serde(default = "yes")]
+    pub linked: bool,
+}
+
+impl Command for MoveClips {
+    type Params = MoveParams;
+    type Output = Edited;
+    const ID: &'static str = "clip.move";
+    const TITLE: &'static str = "Move Clips";
+    const DESCRIPTION: &'static str = "Move clips in time and to other tracks, or copies of them; what is in the way is covered or moves later.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: MoveParams) -> Result<Edited, CommandError> {
+        let (clips, by) = edit(tx, &first(&p.clips)?.clone(), |draft| {
+            draft.move_clips(&p.clips, p.linked, p.by, p.up, p.mode, p.copy)
+        })?;
+        Ok(Edited {
+            clips,
+            by: Some(by),
+        })
+    }
+}
+
+pub struct TrimClips;
+
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum End {
+    /// Where the clip begins.
+    In,
+    /// Where it ends.
+    Out,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct TrimEnd {
+    pub clip: PrimPath,
+    pub edge: End,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct TrimParams {
+    pub ends: Vec<TrimEnd>,
+    /// How much later the ends go (or earlier, negative), in flicks. As far as
+    /// the media and the clips next to them let all of them.
+    pub by: Time,
+    /// regular leaves a gap, ripple moves what follows, roll moves the cut
+    /// between two clips.
+    #[serde(default)]
+    pub mode: Trim,
+    #[serde(default = "yes")]
+    pub linked: bool,
+    #[serde(default = "yes")]
+    pub sync_lock: bool,
+}
+
+impl Command for TrimClips {
+    type Params = TrimParams;
+    type Output = Edited;
+    const ID: &'static str = "clip.trim";
+    const TITLE: &'static str = "Trim";
+    const DESCRIPTION: &'static str =
+        "Move where clips begin or end: a regular trim, a ripple edit or a rolling edit.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: TrimParams) -> Result<Edited, CommandError> {
+        let edge = |e: &TrimEnd| match e.edge {
+            End::In => Edge::In,
+            End::Out => Edge::Out,
+        };
+        let ends: Vec<_> = p.ends.iter().map(|e| (e.clip.clone(), edge(e))).collect();
+        let clips: Vec<PrimPath> = ends.iter().map(|(c, _)| c.clone()).collect();
+        let by = edit(tx, &first(&clips)?.clone(), |draft| {
+            draft.trim(&ends, p.linked, p.by, p.mode, p.sync_lock)
+        })?;
+        Ok(Edited {
+            clips,
+            by: Some(by),
+        })
+    }
+}
+
+pub struct SlipClips;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct SlipParams {
+    pub clips: Vec<PrimPath>,
+    /// How much later in their sources they show, in flicks of the source.
+    pub by: Time,
+    #[serde(default = "yes")]
+    pub linked: bool,
+}
+
+impl Command for SlipClips {
+    type Params = SlipParams;
+    type Output = Edited;
+    const ID: &'static str = "clip.slip";
+    const TITLE: &'static str = "Slip";
+    const DESCRIPTION: &'static str =
+        "Show another part of the source in the same place and length of the sequence.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: SlipParams) -> Result<Edited, CommandError> {
+        let by = edit(tx, &first(&p.clips)?.clone(), |draft| {
+            draft.slip(&p.clips, p.linked, p.by)
+        })?;
+        Ok(Edited {
+            clips: p.clips,
+            by: Some(by),
+        })
+    }
+}
+
+pub struct Razor;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct RazorParams {
+    pub sequence: PrimPath,
+    pub at: Time,
+    /// The tracks to cut on; all that are not locked when left out.
+    pub tracks: Option<Vec<PrimPath>>,
+    #[serde(default = "yes")]
+    pub linked: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Cuts {
+    pub cuts: usize,
+}
+
+impl Command for Razor {
+    type Params = RazorParams;
+    type Output = Cuts;
+    const ID: &'static str = "clip.razor";
+    const TITLE: &'static str = "Razor";
+    const DESCRIPTION: &'static str = "Cut the clips at a time in two (Razor tool, Add Edit). Effects and keyframes stay as they are in both.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: RazorParams) -> Result<Cuts, CommandError> {
+        let cuts = edit(tx, &p.sequence, |draft| {
+            draft.razor(p.tracks.as_deref(), p.at, p.linked)
+        })?;
+        Ok(Cuts { cuts })
+    }
+}
+
+pub struct DeleteClips;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct DeleteParams {
+    pub clips: Vec<PrimPath>,
+    /// What follows moves up (Ripple Delete); otherwise a gap stays (Clear).
+    #[serde(default)]
+    pub ripple: bool,
+    #[serde(default = "yes")]
+    pub linked: bool,
+    #[serde(default = "yes")]
+    pub sync_lock: bool,
+}
+
+impl Command for DeleteClips {
+    type Params = DeleteParams;
+    type Output = ();
+    const ID: &'static str = "clip.delete";
+    const TITLE: &'static str = "Clear / Ripple Delete";
+    const DESCRIPTION: &'static str = "Delete clips and leave a gap, or close it.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: DeleteParams) -> Result<(), CommandError> {
+        edit(tx, &first(&p.clips)?.clone(), |draft| {
+            draft.delete(&p.clips, p.linked, p.ripple, p.sync_lock)
+        })
+    }
+}
+
+pub struct LinkClips;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct LinkParams {
+    pub clips: Vec<PrimPath>,
+    /// false: unlink them and what they are linked with.
+    #[serde(default = "yes")]
+    pub on: bool,
+}
+
+impl Command for LinkClips {
+    type Params = LinkParams;
+    type Output = ();
+    const ID: &'static str = "clip.link";
+    const TITLE: &'static str = "Link / Unlink";
+    const DESCRIPTION: &'static str =
+        "Link clips, so that they are chosen, moved and trimmed together, or unlink them.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: LinkParams) -> Result<(), CommandError> {
+        edit(tx, &first(&p.clips)?.clone(), |draft| {
+            draft.set_linked(&p.clips, p.on)
+        })
+    }
+}
+
+pub struct ResolveOverlaps;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct SequenceOnly {
+    pub sequence: PrimPath,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Resolved {
+    pub tracks: usize,
+}
+
+impl Command for ResolveOverlaps {
+    type Params = SequenceOnly;
+    type Output = Resolved;
+    const ID: &'static str = "clip.resolve_overlaps";
+    const TITLE: &'static str = "Resolve Overlapping Clips";
+    const DESCRIPTION: &'static str = "Where two people put clips on one place at the same time, cut the lower ones to what is seen of them. What is shown stays the same.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: SequenceOnly) -> Result<Resolved, CommandError> {
+        let tracks = edit(tx, &p.sequence, |draft| Ok(draft.resolve_overlaps()))?;
+        Ok(Resolved { tracks })
+    }
+}

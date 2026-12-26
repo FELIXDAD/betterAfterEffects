@@ -46,12 +46,13 @@ use crate::child_order::Orders;
 use crate::error::{ModelError, Result, validate_attr_name};
 use crate::event::Change;
 use crate::ids::SublayerId;
-use crate::op::Op;
+use crate::op::{Op, PiecesChange};
 use crate::path::{PrimPath, validate_name};
 use crate::prim::{PrimSpec, PrimTree, PrimType, Reference, Specifier};
 use crate::time::{Time, TimeRange};
 use crate::value::Value;
 
+mod editions;
 mod stored;
 
 const TREE: &str = "prims";
@@ -1246,6 +1247,7 @@ impl Sublayer {
             | Op::SetPrimType { path, .. }
             | Op::SetSpecifier { path, .. }
             | Op::SetValue { path, .. }
+            | Op::EditPieces { path, .. }
             | Op::SetKeyframe { path, .. }
             | Op::RemoveKeyframe { path, .. }
             | Op::SetExpression { path, .. }
@@ -1423,18 +1425,17 @@ impl Sublayer {
                     changes: vec![Change::Resynced { path: path.clone() }],
                 })
             }
-            Op::SetValue { path, attr, value } => {
-                let id = self.edit_attr(path, attr, |am| set_json(am, K_VALUE, value.as_ref()))?;
-                let old =
-                    self.mirror_attr(id, attr, |a| std::mem::replace(&mut a.value, value.clone()));
-                Ok(Applied {
-                    inverse: Op::SetValue {
+            Op::SetValue { path, attr, value } => self.set_value(path, attr, value.clone()),
+            Op::EditPieces { path, attr, change } => {
+                let now = self.attr(path, attr).and_then(|a| a.value.as_ref());
+                match editions::changed(now, change) {
+                    Some(value) => self.set_value(path, attr, Some(value)),
+                    // (Somebody took it away, or made something else of it.)
+                    None => Err(ModelError::PrimNotFound {
+                        sublayer: self.id.clone(),
                         path: path.clone(),
-                        attr: attr.clone(),
-                        value: old,
-                    },
-                    changes: vec![attr_changed(path, attr, TimeRange::ALL)],
-                })
+                    }),
+                }
             }
             Op::SetExpression {
                 path,
@@ -1517,9 +1518,10 @@ impl Sublayer {
             }
             Op::SetAttr { path, attr, spec } => {
                 let empty = AttrSpec::default();
-                let new = spec.as_ref().unwrap_or(&empty);
+                let mut new = spec.clone().unwrap_or_default();
                 let had = self.attr(path, attr).unwrap_or(&empty);
-                let id = self.edit_attr(path, attr, |am| write_attr(am, had, new))?;
+                let site = self.doc.peer_id();
+                let id = self.edit_attr(path, attr, |am| write_attr(am, had, &mut new, site))?;
                 let old = self.mirror_attr(id, attr, |a| std::mem::replace(a, new.clone()));
                 Ok(Applied {
                     inverse: Op::SetAttr {
@@ -1555,6 +1557,40 @@ impl Sublayer {
                 })
             }
         }
+    }
+
+    fn set_value(
+        &mut self,
+        path: &PrimPath,
+        attr: &str,
+        mut value: Option<Value>,
+    ) -> Result<Applied> {
+        let of_pieces = editions::is_of_pieces(value.as_ref());
+        let was = self.attr(path, attr).and_then(|a| a.value.as_ref());
+        let was = editions::is_of_pieces(was);
+        let site = self.doc.peer_id();
+        let id = self.edit_attr(path, attr, |am| match &mut value {
+            Some(value) if of_pieces => editions::write(am, value, site),
+            value => {
+                if was {
+                    editions::clear(am)?;
+                }
+                set_json(am, K_VALUE, value.as_ref())
+            }
+        })?;
+        let new = value.clone();
+        let old = self.mirror_attr(id, attr, |a| std::mem::replace(&mut a.value, value));
+        let (path, attr) = (path.clone(), attr.to_owned());
+        let changes = vec![attr_changed(&path, &attr, TimeRange::ALL)];
+        let inverse = match editions::change(new.as_ref(), old.as_ref()) {
+            Some(change) => Op::EditPieces { path, attr, change },
+            None => Op::SetValue {
+                path,
+                attr,
+                value: old,
+            },
+        };
+        Ok(Applied { inverse, changes })
     }
 
     fn move_prim(
@@ -1681,9 +1717,12 @@ impl Sublayer {
         };
         // A new node goes exactly there (`create` appends).
         self.kids.entry(parent).or_default().insert(at, id);
+        let mut spec = prune(spec.clone());
+        let site = self.doc.peer_id();
+        editions::settle(&mut spec, site);
         if self.preview.is_none() {
             let meta = self.tree.get_meta(id)?;
-            write_spec(&meta, path.name(), spec)?;
+            write_spec(&meta, path.name(), &spec, site)?;
         }
         self.by_path.insert(path.clone(), id);
         self.may_refer |= !spec.references.is_empty();
@@ -1691,7 +1730,7 @@ impl Sublayer {
             id,
             Arc::new(Node {
                 path: path.clone(),
-                spec: prune(spec.clone()),
+                spec,
             }),
         );
         for child in children {
@@ -2168,7 +2207,7 @@ fn set_json<T: Serialize>(map: &LoroMap, key: &str, v: Option<&T>) -> Result<()>
     Ok(())
 }
 
-fn write_spec(meta: &LoroMap, name: &str, spec: &PrimSpec) -> Result<()> {
+fn write_spec(meta: &LoroMap, name: &str, spec: &PrimSpec, site: u64) -> Result<()> {
     meta.insert(K_NAME, name)?;
     meta.insert(K_SPEC, spec.specifier.as_str())?;
     if let Some(t) = &spec.prim_type {
@@ -2180,7 +2219,7 @@ fn write_spec(meta: &LoroMap, name: &str, spec: &PrimSpec) -> Result<()> {
     if spec.attrs.values().any(|a| !a.is_empty()) {
         let attrs = meta.ensure_mergeable_map(K_ATTRS)?;
         for (name, a) in spec.attrs.iter().filter(|(_, a)| !a.is_empty()) {
-            write_new_attr(&attrs.ensure_mergeable_map(name)?, a)?;
+            write_new_attr(&attrs.ensure_mergeable_map(name)?, a, site)?;
         }
     }
     Ok(())
@@ -2188,8 +2227,12 @@ fn write_spec(meta: &LoroMap, name: &str, spec: &PrimSpec) -> Result<()> {
 
 /// [`write_attr`] into a map just made: nothing to delete or clear, and no
 /// keyframe map without keyframes (a third of the operations of an import).
-fn write_new_attr(am: &LoroMap, a: &AttrSpec) -> Result<()> {
-    if let Some(value) = &a.value {
+fn write_new_attr(am: &LoroMap, a: &AttrSpec, site: u64) -> Result<()> {
+    if editions::is_of_pieces(a.value.as_ref()) {
+        a.value
+            .clone()
+            .map_or(Ok(()), |mut v| editions::write(am, &mut v, site))?;
+    } else if let Some(value) = &a.value {
         am.insert(K_VALUE, to_json(value))?;
     }
     if let Some(expression) = &a.expression {
@@ -2208,10 +2251,21 @@ fn write_new_attr(am: &LoroMap, a: &AttrSpec) -> Result<()> {
 /// all that was ever written stays in the project's history, and with every keyframe written
 /// again for each edit of one, a script that sets 400 of them made 37 MB of one property. It
 /// also leaves alone what somebody else is changing at the same time.
-fn write_attr(am: &LoroMap, had: &AttrSpec, new: &AttrSpec) -> Result<()> {
+fn write_attr(am: &LoroMap, had: &AttrSpec, new: &mut AttrSpec, site: u64) -> Result<()> {
     let there = |key: &str| am.get(key).is_some();
-    if new.value.is_some() || there(K_VALUE) {
-        set_json(am, K_VALUE, new.value.as_ref())?;
+    if let Some(value) = new
+        .value
+        .as_mut()
+        .filter(|v| editions::is_of_pieces(Some(v)))
+    {
+        editions::write(am, value, site)?;
+    } else {
+        if editions::is_of_pieces(had.value.as_ref()) {
+            editions::clear(am)?;
+        }
+        if new.value.is_some() || there(K_VALUE) {
+            set_json(am, K_VALUE, new.value.as_ref())?;
+        }
     }
     if new.expression.is_some() || there(K_EXPR) {
         set_json(am, K_EXPR, new.expression.as_ref())?;
@@ -2292,6 +2346,11 @@ fn str_in<'a>(map: &'a loro::LoroMapValue, key: &str) -> Option<&'a str> {
 
 fn read_attr(am: &loro::LoroMapValue) -> AttrSpec {
     let mut a = attr_without_keys(&|key| str_in(am, key));
+    let texts = am.iter().filter_map(|(key, value)| match value {
+        LoroValue::String(text) => Some((key.as_str(), text.as_str())),
+        _ => None,
+    });
+    a.value = editions::read(texts).or(a.value);
     if let Some(LoroValue::Map(keys)) = am.get(K_KEYS) {
         let keys = keys.iter().filter_map(|(time, key)| match key {
             LoroValue::String(key) => read_key(time, key),
