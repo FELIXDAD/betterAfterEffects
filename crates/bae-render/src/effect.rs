@@ -1117,6 +1117,9 @@ pub struct TransitionAt {
     /// transition starts and ends and which way it runs. Premiere's first frame is at 0, its
     /// last a frame before 1. An effect with a curve of its own puts it on top.
     pub progress: f64,
+    /// How much of it a frame is, less than nothing where it runs backwards: some of Premiere's
+    /// count their frames.
+    pub step: f64,
     /// Which of the two there are.
     pub sides: TransitionSides,
 }

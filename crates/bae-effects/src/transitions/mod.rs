@@ -25,14 +25,22 @@ const UNIFORM: u32 = 96;
 /// A transition as lists and commands know it: what it is called, its category, its parameters.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TransitionInfo {
+    /// What it is called, and its category, as Premiere shows it.
     pub info: EffectInfo,
+    /// Its parameters, with Premiere's ids.
     pub def: EffectDef,
 }
 
 /// Every transition.
 pub fn all() -> &'static [Builtin] {
     static ALL: OnceLock<Vec<Builtin>> = OnceLock::new();
-    ALL.get_or_init(|| vec![cross_dissolve()])
+    ALL.get_or_init(|| {
+        // (Both are called the same in Premiere 26.)
+        vec![
+            cross_dissolve("ADBE Cross Dissolve New", "cross-dissolve-legacy"),
+            cross_dissolve("ADBE Cross Dissolve", "cross-dissolve-native"),
+        ]
+    })
 }
 
 /// The transition `match_name`.
@@ -49,17 +57,13 @@ pub fn prewarm(gpu: &Arc<GpuContext>, format: wgpu::TextureFormat) -> Result<(),
 
 /// Premiere's Cross Dissolve (Legacy), the default one of its older versions. Its first frame,
 /// middle and last are this to 0.6 of 255 (Premiere 26.2).
-fn cross_dissolve() -> Builtin {
-    let def = DefBuilder::new(
-        "ADBE Cross Dissolve New",
-        "Cross Dissolve (Legacy)",
-        "Dissolve",
-    );
+fn cross_dissolve(match_name: &str, id: &str) -> Builtin {
+    let def = DefBuilder::new(match_name, "Cross Dissolve (Legacy)", "Dissolve");
     let (def, names) = def.build();
     let way = Way::Dissolve;
     rust_builtin(
         (Arc::new(Transition { def, way }), names),
-        "transition/cross-dissolve-legacy",
+        &format!("transition/{id}"),
         "交叉溶解（旧版）",
         &["溶解", "淡入淡出", "crossfade"],
     )
@@ -173,6 +177,7 @@ impl TargetEffect for Transition {
         // (By itself, on a layer: it has not begun.)
         let at = params.transition.unwrap_or(TransitionAt {
             progress: 0.0,
+            step: 0.0,
             sides: TransitionSides::Goes,
         });
         if roi.is_empty() || at.progress <= 0.0 {

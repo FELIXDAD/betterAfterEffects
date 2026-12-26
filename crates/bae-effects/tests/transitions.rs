@@ -49,6 +49,7 @@ fn between(
         layer_bounds: SIZE,
         transition: Some(TransitionAt {
             progress,
+            step: 0.04,
             sides: match (goes, comes) {
                 (Some(_), None) => TransitionSides::Goes,
                 (None, Some(_)) => TransitionSides::Comes,
