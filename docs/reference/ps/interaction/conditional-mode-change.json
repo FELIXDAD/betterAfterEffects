@@ -1,0 +1,275 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-CONDITIONALMODECHANGE-001",
+      "covers": [
+        "ps:menu/file-d733"
+      ],
+      "start": "两层测试文档，RGB 8 位，1280 × 900 px，选中背景的像素副本，无选区",
+      "action": "文件 → 自动 → 条件模式更改",
+      "result": "窗口 639 × 437 物理像素，折算 426.0 × 291.33 px。源模式八项分两列，只有 RGB 颜色勾选。下方有全部和无两个按钮。目标模式为 CMYK 颜色。",
+      "screenshot": "conditional-mode-change.png"
+    },
+    {
+      "id": "PS-CONDITIONALMODECHANGE-002",
+      "covers": [
+        "ps:menu/file-d733"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        639,
+        437
+      ],
+      "size": [
+        426.0,
+        291.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "位图",
+          "rect": [
+            39.33,
+            63.33,
+            67.33,
+            17.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "灰度",
+          "rect": [
+            39.33,
+            90.67,
+            68.0,
+            16.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "双色调",
+          "rect": [
+            39.33,
+            117.33,
+            80.0,
+            17.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "索引颜色",
+          "rect": [
+            39.33,
+            144.67,
+            89.33,
+            16.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "RGB 颜色",
+          "rect": [
+            210.67,
+            63.33,
+            94.0,
+            17.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "CMYK 颜色",
+          "rect": [
+            210.67,
+            90.67,
+            102.0,
+            16.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "Lab 颜色",
+          "rect": [
+            210.67,
+            117.33,
+            88.67,
+            17.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "多通道",
+          "rect": [
+            210.67,
+            144.67,
+            80.0,
+            16.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#282828",
+        "#262626",
+        "#E1E1E1",
+        "#474747"
+      ],
+      "ink": [
+        {
+          "label": "全部",
+          "rect": [
+            39.33,
+            172.0,
+            80.67,
+            24.0
+          ]
+        },
+        {
+          "label": "无",
+          "rect": [
+            130.67,
+            172.0,
+            70.0,
+            24.0
+          ]
+        },
+        {
+          "label": "模式标签",
+          "rect": [
+            90.67,
+            242.0,
+            46.0,
+            12.67
+          ]
+        },
+        {
+          "label": "目标模式",
+          "rect": [
+            151.33,
+            237.33,
+            110.0,
+            21.33
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            344.67,
+            46.0,
+            55.33,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            344.67,
+            80.67,
+            55.33,
+            24.0
+          ]
+        }
+      ],
+      "screenshot": "conditional-mode-change.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 203335
+        },
+        {
+          "color": "#292929",
+          "pixels": 7951
+        },
+        {
+          "color": "#282828",
+          "pixels": 2852
+        },
+        {
+          "color": "#262626",
+          "pixels": 1942
+        },
+        {
+          "color": "#474747",
+          "pixels": 778
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 760
+        },
+        {
+          "color": "#727272",
+          "pixels": 484
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 397
+        }
+      ]
+    }
+  ]
+}
