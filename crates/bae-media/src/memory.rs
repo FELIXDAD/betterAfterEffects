@@ -143,6 +143,15 @@ fn look_at_the_card() {
         static SMALL: AtomicBool = AtomicBool::new(false);
         let was = SMALL.load(Ordering::Relaxed);
         let small = card.is_some_and(|card| small_blocks(was, room, card.total));
+        // Trial only: BAE_X_BLOCK=large keeps the large ones, small has the small ones at once.
+        let small = match std::env::var("BAE_X_BLOCK").as_deref() {
+            Ok("large") => false,
+            Ok("small") => true,
+            _ => small,
+        };
+        if small != was {
+            eprintln!("XBLOCK small={small} room={} MiB", room >> 20);
+        }
         if small != was {
             SMALL.store(small, Ordering::Relaxed);
             bae_gpu::small_memory_blocks(small);
