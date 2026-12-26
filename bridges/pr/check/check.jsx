@@ -168,13 +168,16 @@
 
     function openProject(file) {
         settle();
-        var before = app.project ? app.project.path : "";
-        var said = app.openDocument(onDisk(file), true, true, true, true), k;
-        for (k = 0; k < 100 && (!app.project || app.project.path === before); k += 1) { wait(200); }
-        if (!app.project || !same(app.project.path, onDisk(file))) {
-            throw new Error("not opened (" + said + "); open now: " + (app.project ? app.project.path : "nothing"));
+        var before = app.project ? app.project.path : "", name = file.replace(/^.*\//, "").replace(/\.prproj$/, "");
+        /* One of an older version is converted: into another file, named after it. */
+        function there() {
+            var now = app.project ? String(app.project.path) : "";
+            return same(now, onDisk(file)) || (now !== before && now.replace(/^.*[\\\/]/, "").indexOf(name) === 0);
         }
-        return {said: String(said), sequences: app.project.sequences.numSequences};
+        var said = app.openDocument(onDisk(file), true, true, true, true), k;
+        for (k = 0; k < 100 && !there(); k += 1) { wait(200); }
+        if (!there()) { throw new Error("not opened (" + said + "); open now: " + (app.project ? app.project.path : "nothing")); }
+        return {said: String(said), project: app.project.path, sequences: app.project.sequences.numSequences};
     }
 
     function same(a, b) {
@@ -191,18 +194,26 @@
         if (!same(app.project.path, file)) { throw new Error("no new project; open now: " + app.project.path); }
     }
 
-    function importFile(file) {
-        var before = app.project.sequences.numSequences;
-        var said = app.project.importFiles([onDisk(file)], true, app.project.rootItem, false), k;
-        for (k = 0; k < 50 && app.project.sequences.numSequences === before; k += 1) { wait(200); }
-        if (app.project.sequences.numSequences === before) { throw new Error("no sequence came (" + said + ")"); }
-        return {said: String(said), sequences: app.project.sequences.numSequences - before};
+    /* What Premiere says about an XML it took: a text file it puts into the project. */
+    function reports() {
+        var out = [];
+        each(app.project.rootItem.children, function (one) {
+            if (!/^FCP|\.txt$/i.test(one.name)) { return; }
+            var file = new File(String(one.getMediaPath())), text = null;
+            if (!file.exists) { file = new File(Folder.myDocuments.fsName + "/" + one.name); }
+            file.encoding = "UTF-8";
+            if (file.open("r")) { text = file.read().slice(0, 4000); file.close(); }
+            out.push({name: one.name, text: text});
+        });
+        return out;
     }
 
-    function variant(name) {
-        fresh("x-" + name);
-        var out = importFile(ROOT + "/files/" + name + ".xml"), all = app.project.sequences, i;
-        out.names = [];
+    function importFile(file) {
+        var before = app.project.sequences.numSequences, all = app.project.sequences, i;
+        var said = app.project.importFiles([onDisk(file)], true, app.project.rootItem, false), k, out;
+        for (k = 0; k < 50 && app.project.sequences.numSequences === before; k += 1) { wait(200); }
+        out = {said: String(said), sequences: app.project.sequences.numSequences - before, names: [], reports: attempt(reports)};
+        if (!out.sequences) { throw new Error("no sequence came: " + json(out)); }
         for (i = 0; i < all.numSequences; i += 1) { out.names.push([all[i].name, all[i].videoTracks.numTracks, all[i].audioTracks.numTracks]); }
         return out;
     }
@@ -275,7 +286,7 @@
     }
 
     var CHECK = [0.5, 1.48, 1.52, 1.76, 2, 2.24, 2.48, 2.52, 5.6, 6, 6.4, 8.88, 9, 9.12, 10.52, 10.76, 11, 11.24, 11.6, 11.96,
-        12, 12.96, 13, 13.96, 14, 14.52, 15.96, 18.5, 20.5, 21.5, 22.5, 23.5, 24.5];
+        12, 12.96, 13, 13.96, 14, 14.52, 15.96, 18.48, 20.48, 21.48, 22.48, 23.48, 24.48, 25, 25.52, 26, 26.52, 26.96, 27, 27.48, 27.96];
     var MAIN = [0, 1.2, 2.4, 3.2, 5.2, 6.8, 8.8, 10.4, 16];
 
     var steps = {
@@ -370,7 +381,8 @@
                 wait(250);
             }
             out.used = bae.used({files: [a, b]});
-            out.old_file_can_go = new File(a).remove();
+            // (26.0.2 does not let go of the old one within 20 s.)
+            out.gone = new File(a).remove();
             return out;
         },
         // Clips with a trim, an effect and a scale keep them through a change.
@@ -390,26 +402,27 @@
             return importFile(ROOT + "/files/Main.xml");
         },
         describe_xml: function () { return sequence(show("Main")); },
+        frames_xml: function () { return frames(show("Main"), "xml", MAIN); },
         movie_xml: function () { return render(show("Main"), "xml", "movie"); },
         import_otio: function () {
             fresh("otio");
             return importFile(ROOT + "/files/Main.otio");
         },
         describe_otio: function () { return sequence(show("Main")); },
+        frames_otio: function () { return frames(show("Main"), "otio", MAIN); },
         movie_otio: function () { return render(show("Main"), "otio", "movie"); },
 
-        // Why an XML does not come in: one thing less in each, and one of Premiere's own.
-        xml_premiere: function () { return variant("premiere"); },
-        xml_base: function () { return variant("base"); },
-        xml_flat: function () { return variant("Main-flat"); },
-        xml_unmarked: function () { return variant("Main-unmarked"); },
-        xml_unlinked: function () { return variant("Main-unlinked"); },
-        xml_bare: function () { return variant("Main-bare"); },
-        xml_named: function () { return variant("Main-named"); },
-        xml_document: function () {
-            var said = attempt(function () { return app.openFCPXML(onDisk(ROOT + "/files/Main.xml"), onDisk(OUT + "/from_document.prproj")); });
-            wait(3000);
-            return {said: said, project: app.project.path, sequences: app.project.sequences.numSequences};
+        // BAE's XML of what "open_base" opens: speeds, clips that run backwards, keys.
+        import_base_xml: function () {
+            fresh("base_from_xml");
+            return importFile(ROOT + "/files/base.xml");
+        },
+        describe_base_xml: function () { return sequence(show("Check")); },
+        frames_base_xml: function () { return frames(show("Check"), "basexml", CHECK); },
+        // Its own, back again.
+        xml_premiere: function () {
+            fresh("premiere_from_xml");
+            return importFile(ROOT + "/files/premiere.xml");
         },
 
         // The same with the versions of Premiere 25: does a newer one take it, or ask to convert it?
@@ -429,7 +442,9 @@
                 movie_check: "open_check", sound_check: "open_check", frames_check: "open_check",
                 describe_comp: "open_comp", frames_comp: "open_comp", movie_comp: "open_comp", save_comp: "open_comp", panel_place: "open_comp",
                 panel_swap: "panel_place", panel_describe: "panel_place", panel_take: "open_comp",
-                describe_xml: "import_xml", movie_xml: "import_xml", describe_otio: "import_otio", movie_otio: "import_otio", describe_ae: "open_ae"
+                describe_xml: "import_xml", frames_xml: "import_xml", movie_xml: "import_xml",
+                describe_otio: "import_otio", frames_otio: "import_otio", movie_otio: "import_otio",
+                describe_base_xml: "import_base_xml", frames_base_xml: "import_base_xml", describe_ae: "open_ae"
             };
             var out = [], k;
             for (k in steps) {

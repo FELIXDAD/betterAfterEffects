@@ -18,11 +18,17 @@
 powershell -NoProfile -ExecutionPolicy Bypass -File run.ps1
 ```
 
+只跑其中几步，写它们的名字，用逗号隔开，中间不要空格。一步要靠前面哪一步，会自己先做；不要 After Effects 那一半就加 `-NoAfterEffects`：
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File run.ps1 -NoAfterEffects -Only import_xml,frames_xml,open_older
+```
+
 它会临时在当前用户下装一个看不见的 Premiere 扩展，打开 Adobe 的“允许没有签名的扩展”开关，跑完两样都还原。
 
 ## 它自己会停
 
-每一步都有时限。Premiere 弹出窗口等人、卡住或者自己退出时，它截图，记下窗口的标题，结束自己打开的那个 Premiere，重开后从下一步接着跑；重开 3 次还不行就停。原因写在 `results\RESULT.txt` 最上面，每一步的结果在下面。
+每一步都有时限。Premiere 弹出窗口问“确定”时，它截图，把窗口里的字记进 `results\windows.txt`，按那个按钮；没有按钮的，等 20 秒再关。“导入文件”“打开项目”这类进度窗不碰，关掉它等于取消那一步。卡住或者自己退出时，它结束自己打开的那个 Premiere，重开后从下一步接着跑；重开 3 次还不行就停。原因写在 `results\RESULT.txt` 最上面，每一步的结果在下面。
 
 它只结束自己打开的程序，里面的工程都是 `results` 里的副本。登录和授权的窗口它不点。
 
@@ -36,7 +42,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File run.ps1
 | `transitions`、`effects`、`movie_check`、`sound_check`、`frames_check` | Premiere 自己的交叉溶解（新旧两种）、渐隐为黑、渐隐为白、恒定功率、恒定增益、指数淡化每一帧是多少；裁剪羽化、色阶、高斯模糊（新旧两种）、变换、Lumetri 的画面。用来和 BAE 导入以后的画面比 |
 | `save_check` | 同一条序列由 Premiere 存成 `.prproj` 和 XML。给导入用的真样本 |
 | `open_comp`、`movie_comp`、`save_comp` | BAE 导出的合成打开以后，和 BAE 自己渲的画面比；带透明的片段边缘有没有黑边；Premiere 再存一次，看它改了什么 |
-| `import_xml`、`movie_xml`；`import_otio`、`movie_otio` | 同一个合成的另外两种格式 |
+| `import_xml`、`frames_xml`、`movie_xml`；`import_otio`、`frames_otio`、`movie_otio` | 同一个合成的另外两种格式。Premiere 导入 XML 以后写的“FCP 转换结果”也读进这一步的结果 |
+| `import_base_xml`、`frames_base_xml` | `open_base` 那条序列的 XML：变速、倒放、关键帧 |
+| `open_older` | 按 Premiere 25.6 的版本号写的工程，26 会不会要求转换 |
 | `panel_place`、`panel_swap` | “改了就更新”靠不靠得住：视频放上时间轴，换成新文件以后多久画面变，片段的长度和位置变不变，旧文件多久能删 |
 | `panel_take` | 选中的片段交给 BAE 要多久，存出来的工程里有没有选中的内容 |
 | After Effects | AE 导入同一个 `.prproj` 以后，图层和画面是什么样 |

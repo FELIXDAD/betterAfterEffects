@@ -8,7 +8,7 @@ param(
     [int]$Restarts = 3,
     # Only these steps, by name.
     [string[]]$Only,
-    # After how long a window that waits for somebody is closed.
+    # After how long a window without a button to go on is closed.
     [double]$WindowSeconds = 20,
     [double]$StartMinutes = 6,
     [double]$AfterEffectsMinutes = 15,
@@ -51,6 +51,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 public static class BaeWindows {
     delegate bool Each(IntPtr window, IntPtr more);
     [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr more);
@@ -61,14 +62,17 @@ public static class BaeWindows {
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr a, IntPtr b);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-    // Whether keys go to this process now. (Windows may refuse to bring a window forward.)
+    [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr window);
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr window);
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr window, Each each, IntPtr more);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr a, StringBuilder text, uint flags, uint wait, out IntPtr result);
+    // (#32770: a dialog. It may be called what the program is called.)
+    static bool Own(string title, string kind, string main) { return title.StartsWith(main) && kind != "#32770"; }
     // What is written in the windows that are not the program's own.
     public static string Texts(int process, string main) {
         var all = new StringBuilder();
         Look(process, (window, title, kind) => {
-            if (title.StartsWith(main)) return;
+            if (Own(title, kind, main)) return;
             all.Append("[" + title + "]\r\n");
             EnumChildWindows(window, delegate(IntPtr child, IntPtr more) {
                 var text = new StringBuilder(8000); IntPtr result;
@@ -79,6 +83,34 @@ public static class BaeWindows {
         });
         return all.ToString();
     }
+    static IntPtr asking = IntPtr.Zero, answer = IntPtr.Zero;
+    // The first window with a button that says yes: its title and the button. It waits for
+    // somebody; one that shows how far something is has none.
+    public static string Asks(int process, string main, string yes) {
+        asking = answer = IntPtr.Zero;
+        string found = "";
+        Look(process, (window, title, kind) => {
+            if (Own(title, kind, main) || found != "") return;
+            EnumChildWindows(window, delegate(IntPtr child, IntPtr more) {
+                var text = new StringBuilder(200); IntPtr result;
+                SendMessageTimeout(child, 0x0D, new IntPtr(200), text, 2, 500, out result);
+                if (!Regex.IsMatch(text.ToString().Replace("&", ""), yes, RegexOptions.IgnoreCase)) return true;
+                asking = window; answer = child; found = title + ": " + text;
+                return false;
+            }, IntPtr.Zero);
+        });
+        return found;
+    }
+    // Presses that button: as a click, as what the click tells the window, or (false) by a key
+    // that the caller sends.
+    public static bool Press(int time) {
+        if (!IsWindow(answer)) return true;
+        if (time == 1) PostMessage(answer, 0xF5, IntPtr.Zero, IntPtr.Zero);
+        else if (time == 2) PostMessage(asking, 0x111, new IntPtr(GetDlgCtrlID(answer) & 0xFFFF), answer);
+        else { SetForegroundWindow(asking); return false; }
+        return true;
+    }
+    // Whether keys go to this process now. (Windows may refuse to bring a window forward.)
     public static bool HasKeys(int process) {
         uint owner; GetWindowThreadProcessId(GetForegroundWindow(), out owner);
         return owner == (uint)process;
@@ -100,11 +132,11 @@ public static class BaeWindows {
         return all.ToArray();
     }
     // Asks the windows that are not the program's own to close; or brings the first of them
-    // forward, for a key.
-    public static void Close(int process, string main, bool forward) {
+    // forward, for a key. Not the ones to leave alone.
+    public static void Close(int process, string main, string leave, bool forward) {
         bool done = false;
         Look(process, (window, title, kind) => {
-            if (title.StartsWith(main) || done) return;
+            if (Own(title, kind, main) || done || Regex.IsMatch(title, leave, RegexOptions.IgnoreCase)) return;
             if (forward) { SetForegroundWindow(window); done = true; }
             else PostMessage(window, 0x10, IntPtr.Zero, IntPtr.Zero);
         });
@@ -117,36 +149,49 @@ function Windows($process) {
     try { return [BaeWindows]::Of($process.Id) } catch { return @() }
 }
 
+# How far something is, and what lies over the program: to close one of these would call off what
+# the step is about. (Closing the first of them did: no sequence came of any XML.)
+$progress = '^(OS_|DroverLord|导入文件|打开项目|保存项目|正在|编码|import(ing)? files?|open(ing)? project|sav(e|ing) project|encoding|exporting|导出)'
+
 # What waits for somebody: not the program itself. (Its own title begins with its name.)
-function Dialogs($windows) { return @($windows | Where-Object { $_ -notmatch '^Adobe Premiere' }) }
+function Dialogs($windows) { return @($windows | Where-Object { $_ -notmatch '^Adobe Premiere.*[[](?!#32770)' -and $_ -notmatch $progress }) }
 
 # One that only its owner may answer.
 $private = 'sign in|log in|licen|creative cloud|登录|许可|授权|试用|订阅'
+# What a button says that goes on.
+$yes = '^(确定|是|继续|ok|yes|continue)( *[(][a-z][)])?$'
 
 $dialogs = ''
 $dialogSince = Get-Date
 $asked = 0
-# A window that stands there for a while is written down and closed: first politely, then with
-# Esc, then with Enter.
+# A window that stands there is written down and answered: where it has a button to go on, that is
+# pressed after a moment. Another one after a while is closed, politely first, then with Esc, then
+# with Enter.
 function Tend($process, $windows, [string]$at, [double]$patience) {
-    $now = (Dialogs $windows) -join '|'
+    if ($Rehearsal) { return }
+    $asks = try { [BaeWindows]::Asks($process.Id, 'Adobe Premiere', $yes) } catch { '' }
+    $now = if ($asks) { $asks } else { (Dialogs $windows) -join '|' }
     if ($now -ne $script:dialogs) { $script:dialogs = $now; $script:dialogSince = Get-Date; $script:asked = 0; return }
-    if (-not $now -or $Rehearsal -or ((Get-Date) - $script:dialogSince).TotalSeconds -lt $patience * (1 + $script:asked)) { return }
-    if ($now -match $private) { Picture 'private'; Finish 2 "停了：Premiere 在等人登录或者确认授权，这个脚本不碰。窗口：$now" }
-    $script:asked++
-    if ($script:asked -gt 3) { return }
-    Picture "$at-window"
-    Say "「$at」时有窗口挡着，关掉它（第 $($script:asked) 次）：$now"
+    if ($asks) { $patience = [Math]::Min(3, $patience) }
+    if (-not $now -or ((Get-Date) - $script:dialogSince).TotalSeconds -lt $patience * (1 + $script:asked)) { return }
+    if ($script:asked -ge 3) { return }
     $text = try { [BaeWindows]::Texts($process.Id, 'Adobe Premiere') } catch { $_.Exception.Message }
+    if ($now -match $private -or $text -match $private) { Picture 'private'; Finish 2 "停了：Premiere 在等人登录或者确认授权，这个脚本不碰。窗口：$now" }
+    $script:asked++
+    Picture "$at-window"
+    Say $(if ($asks) { "「$at」时有窗口在问，按它的按钮（第 $($script:asked) 次）：$now" } else { "「$at」时有窗口挡着，关掉它（第 $($script:asked) 次）：$now" })
     [IO.File]::AppendAllText((Join-Path $results 'windows.txt'), "$at`t$now`r`n$text`r`n", $plain)
     try {
-        if ($script:asked -eq 1) { [BaeWindows]::Close($process.Id, 'Adobe Premiere', $false); return }
-        [BaeWindows]::Close($process.Id, 'Adobe Premiere', $true)
+        if ($asks) { if ([BaeWindows]::Press($script:asked)) { return } }
+        else {
+            [BaeWindows]::Close($process.Id, 'Adobe Premiere', $progress, $script:asked -ne 1)
+            if ($script:asked -eq 1) { return }
+        }
         Start-Sleep -Milliseconds 300
         Add-Type -AssemblyName System.Windows.Forms
         # The key goes to whatever is in front: only where that is the Premiere opened here.
         if (-not [BaeWindows]::HasKeys($process.Id)) { Say '最前面不是这里打开的 Premiere，不按键。'; return }
-        [System.Windows.Forms.SendKeys]::SendWait($(if ($script:asked -eq 2) { '{ESC}' } else { '{ENTER}' }))
+        [System.Windows.Forms.SendKeys]::SendWait($(if (-not $asks -and $script:asked -eq 2) { '{ESC}' } else { '{ENTER}' }))
     } catch { Say "关不掉：$($_.Exception.Message)" }
 }
 
@@ -210,7 +255,9 @@ function Newest([string]$pattern, [string]$exe) {
 
 if (Test-Path $results) { Rename-Item $results ('results-{0:MMdd-HHmmss}' -f (Get-Date)) }
 [void](New-Item -ItemType Directory -Force $steps)
-if ($Only) { [IO.File]::WriteAllText((Join-Path $results 'only.json'), (ConvertTo-Json @($Only)), $plain) }
+# (`powershell -File` hands "a,b,c" over as one name.)
+$Only = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ } | ForEach-Object { $_.Trim() })
+if ($Only.Count) { [IO.File]::WriteAllText((Join-Path $results 'only.json'), (ConvertTo-Json @($Only)), $plain) }
 if (-not $Premiere) { $Premiere = Newest 'Adobe Premiere Pro*' 'Adobe Premiere Pro.exe' }
 if (-not $Premiere) { Finish 3 '没有找到 Premiere。用 -Premiere 指出它的 .exe。' }
 if (-not $Rehearsal) {

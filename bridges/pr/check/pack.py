@@ -11,7 +11,7 @@
 
 The files in it say @ROOT@ where a path of this computer was; run.ps1 puts its own there.
 """
-import argparse, gzip, os, re, shutil, subprocess, sys, uuid, zipfile
+import argparse, gzip, os, re, shutil, subprocess, sys, zipfile
 from pathlib import Path
 from urllib.parse import quote
 
@@ -43,46 +43,6 @@ def older(text):
     for name, was, now in (("Track", 4, 3), ("AudioTrack", 12, 11), ("TrackItem", 4, 3), ("Component", 7, 6)):
         text = text.replace(f'<{name} Version="{was}">', f'<{name} Version="{now}">')
     return text
-
-
-def variants(text):
-    """An XML with one thing less each, to find what Premiere does not take."""
-    def without(t, *names):
-        for n in names:
-            t = re.sub(rf"[ \t]*<{n}(?: [^>]*)?(?:/>|>.*?</{n}>)\n?", "", t, flags=re.S)
-        return t
-
-    def flat(t):
-        # (The clips that show a sequence, with all that is in it.)
-        out, at = [], 0
-        while True:
-            start = t.find("<clipitem", at)
-            if start < 0:
-                return "".join(out) + t[at:]
-            depth, i = 0, start
-            while True:
-                m = re.compile(r"<(/?)clipitem[ >]").search(t, i)
-                depth += -1 if m[1] else 1
-                i = m.end()
-                if depth == 0:
-                    break
-            clip = t[start:i]
-            out.append(t[at:start] + ("" if "<sequence id" in clip else clip))
-            at = i
-
-    def named(t):
-        n = 0
-
-        def master(m):
-            nonlocal n
-            n += 1
-            return f"{m[0]}<masterclipid>masterclip-{n}</masterclipid>"
-
-        t = re.sub(r"<clipitem [^>]*>", master, t)
-        return re.sub(r'(<sequence id="[^"]*">)', lambda m: f"{m[1]}<uuid>{uuid.uuid4()}</uuid>", t)
-
-    return {"flat": flat(text), "unmarked": without(text, "marker"), "unlinked": without(text, "link"),
-            "bare": without(text, "compositemode", "stillframe", "pproTicksIn", "pproTicksOut", "alphatype"), "named": named(text)}
 
 
 def main():
@@ -126,9 +86,6 @@ def main():
         if left:
             sys.exit(f"{f}: still names {sorted(set(left))[:3]}")
         (files / (name + ".template")).write_bytes(text.encode("utf-8"))
-        if f.name == "Main.xml":
-            for name, other in variants(text).items():
-                (files / f"Main-{name}.xml.template").write_bytes(other.encode("utf-8"))
         if f.name == "base.prproj":
             (files / "base25.prproj.template").write_bytes(older(text).encode("utf-8"))
     if a.premiere_xml:
