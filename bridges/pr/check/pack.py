@@ -97,7 +97,7 @@ def main():
         subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color={color}:s=640x360:r=25:d=4,format=yuva444p10le,colorchannelmixer=aa=0.8",
                         "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", str(files / "live" / f"{name}.mov")], check=True)
     shutil.copy(files / "live" / "a.mov", files / "live" / "a.mov.keep")
-    shutil.copy(HERE.parent / "host.jsx", out)
+    shutil.copy(HERE.parent / "panel" / "host.jsx", out)
     for f in ("check.jsx", "ae.jsx", "run.ps1", "run.cmd", "README.md"):
         shutil.copy(HERE / f, out)
     shutil.copytree(HERE / "extension", out / "extension")

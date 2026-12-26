@@ -1,0 +1,31 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; connect-src 'self' http://127.0.0.1:*">
+<title>BAE</title><link rel="stylesheet" href="panel.css"></head>
+<body><main>
+  <div class="toolbar">
+    <button id="take" class="tool" disabled data-text="take">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path class="white-fill" d="M3 6h16v6H3zM3 14h10v6H3z"/><path d="M17 23h11m-4-4 4 4-4 4"/></svg><span></span>
+    </button>
+    <button id="place" class="tool" disabled data-text="place">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path class="purple-fill" d="M10 4h12v8H10z"/><path d="M16 13v7m-3-3 3 3 3-3"/><path class="white-fill" d="M3 22h26v5H3z"/></svg><span></span>
+    </button>
+    <span class="divider" aria-hidden="true"></span>
+    <button id="settings-toggle" class="tool small" data-text="settings" aria-expanded="false" aria-controls="settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6M10 15v6"/></svg>
+    </button>
+    <button id="refresh" class="tool small" disabled data-text="refresh">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 9a7 7 0 1 0 0 6M19 4v5h-5"/></svg>
+    </button>
+  </div>
+  <section class="status" id="status" aria-live="polite" aria-atomic="true">
+    <div class="status-line"><span id="status-icon" aria-hidden="true">○</span><strong id="status-title"></strong><span class="host">PR ⇄ BAE</span></div>
+    <progress id="bar" max="1" value="0" hidden></progress>
+    <p id="status-detail"></p>
+  </section>
+  <section id="settings" hidden>
+    <label class="check-row"><input id="auto" type="checkbox" checked><span data-label="auto"></span></label>
+    <p class="version">BAE · 0.3.0</p>
+  </section>
+</main><div id="tooltip" role="tooltip" hidden><span id="tooltip-title"></span><span id="tooltip-hint"></span></div>
+<script src="bae.js"></script><script src="sync.js"></script><script src="app.js"></script></body></html>

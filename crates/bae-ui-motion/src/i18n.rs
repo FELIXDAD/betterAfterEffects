@@ -204,6 +204,7 @@ pub(crate) fn all() -> Vec<(&'static str, &'static str)> {
         crate::dialogs::ae_import::ZH,
         crate::dialogs::timeline_import::ZH,
         crate::dialogs::timeline_export::ZH,
+        crate::live::ZH,
         crate::dialogs::missing_footage::ZH,
         crate::import::ZH,
         crate::assist::ZH,

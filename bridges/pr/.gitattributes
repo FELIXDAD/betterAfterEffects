@@ -1,3 +1,4 @@
-# Read byte for byte: no other line ends on Windows.
+# Signed or read byte for byte: no other line ends on Windows.
+panel/** -text
 check/run.ps1 -text
 check/run.cmd -text

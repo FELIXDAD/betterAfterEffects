@@ -57,6 +57,7 @@ mod item_keys;
 mod layer_panel;
 mod layer_render;
 mod layer_styles;
+pub mod live;
 mod live_preview;
 mod masks;
 mod media_browser;
