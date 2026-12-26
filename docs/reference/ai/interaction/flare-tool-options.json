@@ -1,0 +1,524 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "title": "光晕工具选项（Flare Tool Options）",
+  "coverage": {
+    "total": 25,
+    "observed": 25,
+    "remaining": "本次是无选区打开，没有提交图形。未测关闭射线或环形后字段如何变化。"
+  },
+  "setup": [
+    "- 实机在单画板 RGB 文档中双击。高级工具栏双列停靠在左边。先切到目标工具，确认高亮，再在同一按钮连续单击两次，间隔约 70 ms。模态选项用 Esc 退出。",
+    "- 以下位置和大小都是系统显示缩放 100% 的 px，用 150% 实测值除以 1.5。双击点相对应用窗口左上角。对话框内部坐标相对系统窗口外接框，含透明边缘。画布显示 47.06%，只影响画布。",
+    "- 记录的是这次打开时的初值，保留本机原有设置。工具关闭后没有提交参数。清单提供工具 ID 和槽位，开窗结果来自实机。"
+  ],
+  "cases": [
+    {
+      "id": "AI-DBL-029",
+      "covers": [
+        "ai:tool/Adobe Flare Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "光晕",
+      "slot": "8.5",
+      "before": "未选对象",
+      "action": "展开第 8 槽，点第 6 项。在高级工具栏双击光晕工具 (25.33, 174.67)",
+      "result": "光晕工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        174.67
+      ],
+      "statusBar": "tool-flare-before.png",
+      "dialogTitle": "光晕工具选项",
+      "evidence": [
+        "tool-flare.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-FLARE-001",
+      "tool": "光晕",
+      "dialog": "光晕工具选项",
+      "field": "居中直径",
+      "covers": [
+        "ai:tool/Adobe Flare Tool"
+      ],
+      "before": "居中直径 为 100 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "100 pt"
+    },
+    {
+      "id": "AI-FLARE-002",
+      "tool": "光晕",
+      "dialog": "光晕工具选项",
+      "field": "居中直径",
+      "covers": [
+        "ai:tool/Adobe Flare Tool"
+      ],
+      "before": "居中直径 为 1000 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "100 pt"
+    },
+    {
+      "id": "AI-FLARE-003",
+      "tool": "光晕",
+      "dialog": "光晕工具选项",
+      "field": "光晕增大",
+      "covers": [
+        "ai:tool/Adobe Flare Tool"
+      ],
+      "before": "光晕增大 为 20%",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "300%",
+      "status": "实测",
+      "input": "99999",
+      "initial": "20%"
+    },
+    {
+      "id": "AI-FLARE-004",
+      "tool": "光晕",
+      "dialog": "光晕工具选项",
+      "field": "光晕增大",
+      "covers": [
+        "ai:tool/Adobe Flare Tool"
+      ],
+      "before": "光晕增大 为 300%",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0%",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "20%"
+    },
+    {
+      "id": "AI-FLARE-005",
+      "tool": "光晕",
+      "dialog": "光晕工具选项",
+      "field": "居中不透明度",
+      "covers": [
+        "ai:tool/Adobe Flare Tool"
+      ],
+      "before": "居中不透明度 为 50%",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "100%",
+      "status": "实测",
+      "input": "99999",
+      "initial": "50%"
+    },
+    {
+      "id": "AI-FLARE-006",
+      "tool": "光晕",
+      "dialog": "光晕工具选项",
+      "field": "居中不透明度",
+      "covers": [
+        "ai:tool/Adobe Flare Tool"
+      ],
+      "before": "居中不透明度 为 100%",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0%",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "50%"
+    },
+    {
+      "id": "AI-FLARE-007",
+      "tool": "光晕",
+      "dialog": "光晕工具选项",
+      "field": "光晕模糊度",
+      "covers": [
+        "ai:tool/Adobe Flare Tool"
+      ],
+      "before": "光晕模糊度 为 50%",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "100%",
+      "status": "实测",
+      "input": "99999",
+      "initial": "50%"
+    },
+    {
+      "id": "AI-FLARE-008",
+      "tool": "光晕",
+      "dialog": "光晕工具选项",
+      "field": "光晕模糊度",
+      "covers": [
+        "ai:tool/Adobe Flare Tool"
+      ],
+      "before": "光晕模糊度 为 100%",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0%",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "50%"
+    },
+    {
+      "id": "AI-FLARE-009",
+      "tool": "光晕",
+      "dialog": "光晕工具选项",
+      "field": "居中亮度",
+      "covers": [
+        "ai:tool/Adobe Flare Tool"
+      ],
+      "before": "居中亮度 为 30%",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "100%",
+      "status": "实测",
+      "input": "99999",
+      "initial": "30%"
+    },
+    {
+      "id": "AI-FLARE-010",
+      "tool": "光晕",
+      "dialog": "光晕工具选项",
+      "field": "居中亮度",
+      "covers": [
+        "ai:tool/Adobe Flare Tool"
+      ],
+      "before": "居中亮度 为 100%",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0%",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "30%"
+    },
+    {
+      "id": "AI-FLARE-011",
+      "tool": "光晕",
+      "dialog": "光晕工具选项",
+      "field": "射线数量",
+      "covers": [
+        "ai:tool/Adobe Flare Tool"
+      ],
+      "before": "射线数量 为 15",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "50",
+      "status": "实测",
+      "input": "99999",
+      "initial": "15"
+    },
+    {
+      "id": "AI-FLARE-012",
+      "tool": "光晕",
+      "dialog": "光晕工具选项",
+      "field": "射线数量",
+      "covers": [
+        "ai:tool/Adobe Flare Tool"
+      ],
+      "before": "射线数量 为 50",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "15"
+    },
+    {
+      "id": "AI-FLARE-013",
+      "tool": "光晕",
+      "dialog": "光晕工具选项",
+      "field": "环形路径",
+      "covers": [
+        "ai:tool/Adobe Flare Tool"
+      ],
+      "before": "环形路径 为 300 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "300 pt"
+    },
+    {
+      "id": "AI-FLARE-014",
+      "tool": "光晕",
+      "dialog": "光晕工具选项",
+      "field": "环形路径",
+      "covers": [
+        "ai:tool/Adobe Flare Tool"
+      ],
+      "before": "环形路径 为 1000 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "300 pt"
+    },
+    {
+      "id": "AI-FLARE-015",
+      "tool": "光晕",
+      "dialog": "光晕工具选项",
+      "field": "射线最长",
+      "covers": [
+        "ai:tool/Adobe Flare Tool"
+      ],
+      "before": "射线最长 为 300%",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "1000%",
+      "status": "实测",
+      "input": "99999",
+      "initial": "300%"
+    },
+    {
+      "id": "AI-FLARE-016",
+      "tool": "光晕",
+      "dialog": "光晕工具选项",
+      "field": "射线最长",
+      "covers": [
+        "ai:tool/Adobe Flare Tool"
+      ],
+      "before": "射线最长 为 1000%",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0%",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "300%"
+    },
+    {
+      "id": "AI-FLARE-017",
+      "tool": "光晕",
+      "dialog": "光晕工具选项",
+      "field": "环形数量",
+      "covers": [
+        "ai:tool/Adobe Flare Tool"
+      ],
+      "before": "环形数量 为 10",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "50",
+      "status": "实测",
+      "input": "99999",
+      "initial": "10"
+    },
+    {
+      "id": "AI-FLARE-018",
+      "tool": "光晕",
+      "dialog": "光晕工具选项",
+      "field": "环形数量",
+      "covers": [
+        "ai:tool/Adobe Flare Tool"
+      ],
+      "before": "环形数量 为 50",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "10"
+    },
+    {
+      "id": "AI-FLARE-019",
+      "tool": "光晕",
+      "dialog": "光晕工具选项",
+      "field": "射线模糊度",
+      "covers": [
+        "ai:tool/Adobe Flare Tool"
+      ],
+      "before": "射线模糊度 为 100%",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "100%",
+      "status": "实测",
+      "input": "99999",
+      "initial": "100%"
+    },
+    {
+      "id": "AI-FLARE-020",
+      "tool": "光晕",
+      "dialog": "光晕工具选项",
+      "field": "射线模糊度",
+      "covers": [
+        "ai:tool/Adobe Flare Tool"
+      ],
+      "before": "射线模糊度 为 100%",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0%",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "100%"
+    },
+    {
+      "id": "AI-FLARE-021",
+      "tool": "光晕",
+      "dialog": "光晕工具选项",
+      "field": "环形最大",
+      "covers": [
+        "ai:tool/Adobe Flare Tool"
+      ],
+      "before": "环形最大 为 50%",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "250%",
+      "status": "实测",
+      "input": "99999",
+      "initial": "50%"
+    },
+    {
+      "id": "AI-FLARE-022",
+      "tool": "光晕",
+      "dialog": "光晕工具选项",
+      "field": "环形最大",
+      "covers": [
+        "ai:tool/Adobe Flare Tool"
+      ],
+      "before": "环形最大 为 250%",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0%",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "50%"
+    },
+    {
+      "id": "AI-FLARE-023",
+      "tool": "光晕",
+      "dialog": "光晕工具选项",
+      "field": "环形方向",
+      "covers": [
+        "ai:tool/Adobe Flare Tool"
+      ],
+      "before": "环形方向 为 45°",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "359°",
+      "status": "实测",
+      "input": "99999",
+      "initial": "45°"
+    },
+    {
+      "id": "AI-FLARE-024",
+      "tool": "光晕",
+      "dialog": "光晕工具选项",
+      "field": "环形方向",
+      "covers": [
+        "ai:tool/Adobe Flare Tool"
+      ],
+      "before": "环形方向 为 359°",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0°",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "45°"
+    }
+  ],
+  "layouts": [
+    {
+      "tool": "光晕",
+      "dialog": "光晕工具选项",
+      "size": [
+        438.67,
+        444.67
+      ],
+      "screenshot": "tool-flare.png",
+      "nativeEditBoxes": [
+        [
+          137.33,
+          79.33,
+          60.0,
+          15.33
+        ],
+        [
+          309.33,
+          79.33,
+          60.0,
+          15.33
+        ],
+        [
+          119.33,
+          110.0,
+          60.0,
+          16.0
+        ],
+        [
+          309.33,
+          110.0,
+          60.0,
+          16.0
+        ],
+        [
+          119.33,
+          141.33,
+          60.0,
+          15.33
+        ],
+        [
+          137.33,
+          217.33,
+          60.0,
+          15.33
+        ],
+        [
+          327.33,
+          217.33,
+          60.0,
+          15.33
+        ],
+        [
+          119.33,
+          248.0,
+          60.0,
+          16.0
+        ],
+        [
+          327.33,
+          248.0,
+          60.0,
+          16.0
+        ],
+        [
+          119.33,
+          279.33,
+          60.0,
+          15.33
+        ],
+        [
+          309.33,
+          279.33,
+          60.0,
+          15.33
+        ],
+        [
+          351.33,
+          318.0,
+          52.0,
+          16.0
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#262626",
+        "#2A2A2A",
+        "#2E2E2E",
+        "#3E3E3E"
+      ],
+      "hasResizeStyle": false,
+      "hasMinimizeStyle": false,
+      "hasMaximizeStyle": false
+    }
+  ],
+  "sections": [
+    {
+      "heading": "四组参数",
+      "body": [
+        "对话框底色 #323232，标题条高约 30、底色 #F3F3F3。分组框暗边约 1，两列左边分别在 x≈22.67、225.33。上下排顶 y≈59.33、197.33。字段行距约 31。光晕、射线、环形分别独立排版。",
+        "左上居中组为直径 100 pt（失焦后 1–1000 pt）、不透明度 50%（0–100%）、亮度 30%（0–100%）。直径有上下步进箭头，初始全选。",
+        "右上光晕组为增大 20%（0–300%）、模糊度 50%（0–100%）。下方空一行。百分比框的右端有单独的右箭头。",
+        "左下射线勾选框 (33.33,191.33,12,12) 已勾。数量 15（0–50）、最长 300%（0–1000%）、模糊度 100%（0–100%）。",
+        "右下环形勾选框 (236.67,191.33,12,12) 已勾。路径 300 pt（0–1000 pt）、数量 10（0–50）、最大 50%（0–250%）、方向 45°（0–359°）。方向圆盘 (308,308.67,34,34)。这里 99999 回落为 359°，直线段同样输入回落为 360°。",
+        "预览框约 (23.33,387.33,12,12)，灰且未勾。确定、取消左上角约 (227.33,381.33)、(324.67,381.33)，各约 92 × 26，确定外框较粗。"
+      ]
+    }
+  ]
+}
