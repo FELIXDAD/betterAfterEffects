@@ -273,6 +273,17 @@ impl Followers {
     ) {
         let told = std::mem::take(&mut changes.told);
         let nothing = changes.is_empty();
+        let steps = job.progress().steps;
+        let steps: Vec<String> = (steps.iter())
+            .map(|(name, ms)| format!("{name} {ms:.0}"))
+            .collect();
+        tracing::info!(
+            "{} of its layers changed, {} new, {} gone; ms: {}",
+            told.changed.len(),
+            told.added.len(),
+            told.gone.len(),
+            steps.join(", ")
+        );
         state.lost = lost(cx.stage, &of.link, &told);
         let set = |attr: &str, value: Value| (of.link.clone(), attr.to_owned(), Some(value));
         if let Some(link) = changes.link.take()
@@ -506,6 +517,9 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         LOST,
         "“{file}”里有三分之一以上的图层对不上了：{names}。一个都没有删。要删掉它们，右键点一个图层，选“Illustrator > 删除文件里已经没有的图层”。",
     ),
+    ("Update from Illustrator", "按 Illustrator 更新"),
+    ("Connect to Illustrator File", "连接到 Illustrator 文件"),
+    ("Disconnect from Illustrator", "断开和 Illustrator 的连接"),
     (EDIT, "在 Illustrator 里编辑"),
     (UPDATE, "按文件更新"),
     (CONNECT, "连接到文件..."),
@@ -742,6 +756,9 @@ pub(crate) fn originals(cx: &PanelContext<'_>, session: &SharedSession) -> Vec<P
 
 /// Runs what was chosen; `false`: that was none of these.
 pub(crate) fn chosen(cx: &mut PanelContext<'_>, session: &SharedSession, title: &str) -> bool {
+    if ![EDIT, UPDATE, CONNECT, DISCONNECT, DELETE_GONE].contains(&title) {
+        return false;
+    }
     let layers = selected(cx, session);
     let of = links_of(cx.stage, &layers);
     let files = files(cx, &of);

@@ -548,6 +548,8 @@ fn a_file_saved_since_is_the_users_to_take() {
     let whole = |p: &PathBuf| p.canonicalize().unwrap();
     let originals: Vec<PathBuf> = originals.iter().map(whole).collect();
     assert_eq!(originals, [whole(&file)]);
+    let off = f.panel(|_, cx| (follow::is_selected(cx, &session), follow::off(cx, &session)));
+    assert_eq!(off, (true, vec![follow::DELETE_GONE]));
     f.panel(|_, cx| assert!(follow::chosen(cx, &session, follow::UPDATE)));
     f.frames(Duration::from_secs(5), |f| f.color("Card") != [255, 0, 0]);
     assert_eq!(f.color("Card"), [0, 255, 0]);
@@ -610,6 +612,9 @@ fn groups_and_copies_follow() {
         "transform:position",
         Value::Vec3([300.0, 300.0, 0.0]),
     );
+    let session = f.h.session();
+    session.lock().selected_layers = vec![alone.clone()];
+    assert!(!f.panel(|_, cx| follow::is_selected(cx, &session)));
     f.follow(all(BLUE, "No 8"));
     let color = |f: &Follow, layer: &PrimPath| {
         let all = f.h.stage.traverse();
