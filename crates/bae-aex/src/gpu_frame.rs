@@ -1,5 +1,5 @@
 //! BAE's working pixels to and from the frames AE plug-ins render, on the GPU
-//! (spec §3.6, §6.4): compute passes write a texture as AE's ARGB pixels (8
+//! (spec 搂3.6, 搂6.4): compute passes write a texture as AE's ARGB pixels (8
 //! bits, 16 bits with white at 32768, or 32-bit float, straight colour as
 //! AE's worlds hold it) into a buffer, and read them back into a texture
 //! (premultiplied, as BAE's images are). The buffer is the runner's
@@ -24,18 +24,50 @@ const COMMON: &str = r#"
 struct Params {
     size: vec2<u32>,
     origin: vec2<u32>,
-    depth: u32,
+    padding: u32,
     alpha: u32,
     first_row: u32,
-    // Words from one row of the plug-in's to the next.
+    // Pixels from one row of the plug-in's to the next.
     row: u32,
 };
 @group(0) @binding(2) var<uniform> p: Params;
 "#;
 
+// Keep a whole ARGB pixel in one storage element in both directions.
+// In particular, avoid strided scalar accesses to a file-mapped D3D12 heap.
+const PIXEL8: &str = r#"
+alias Pixel = u32;
+fn pack_pixel(argb: vec4<f32>) -> Pixel {
+    let q = vec4<u32>(round(clamp(argb, vec4<f32>(0.0), vec4<f32>(1.0)) * 255.0));
+    return q.x | (q.y << 8u) | (q.z << 16u) | (q.w << 24u);
+}
+fn unpack_pixel(v: Pixel) -> vec4<f32> {
+    return vec4<f32>(f32(v & 255u), f32((v >> 8u) & 255u),
+                     f32((v >> 16u) & 255u), f32(v >> 24u)) / 255.0;
+}
+"#;
+
+const PIXEL16: &str = r#"
+alias Pixel = vec2<u32>;
+fn pack_pixel(argb: vec4<f32>) -> Pixel {
+    let q = vec4<u32>(round(clamp(argb, vec4<f32>(0.0), vec4<f32>(1.0)) * 32768.0));
+    return vec2<u32>(q.x | (q.y << 16u), q.z | (q.w << 16u));
+}
+fn unpack_pixel(v: Pixel) -> vec4<f32> {
+    let q = vec4<u32>(v.x & 65535u, v.x >> 16u, v.y & 65535u, v.y >> 16u);
+    return vec4<f32>(min(q, vec4<u32>(32768u))) / 32768.0;
+}
+"#;
+
+const PIXEL32: &str = r#"
+alias Pixel = vec4<f32>;
+fn pack_pixel(argb: vec4<f32>) -> Pixel { return argb; }
+fn unpack_pixel(v: Pixel) -> vec4<f32> { return v; }
+"#;
+
 const TO_AE: &str = r#"
 @group(0) @binding(0) var src: texture_2d<f32>;
-@group(0) @binding(1) var<storage, read_write> dst: array<u32>;
+@group(0) @binding(1) var<storage, read_write> dst: array<Pixel>;
 
 @compute @workgroup_size(16, 16)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -54,27 +86,12 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         rgb = select(vec3<f32>(0.0), rgb / c.a, c.a > 0.0);
     }
     let argb = vec4<f32>(a, rgb);
-    let row = id.y * p.row;
-    if (p.depth == 8u) {
-        let q = vec4<u32>(round(clamp(argb, vec4<f32>(0.0), vec4<f32>(1.0)) * 255.0));
-        dst[row + id.x] = q.x | (q.y << 8u) | (q.z << 16u) | (q.w << 24u);
-    } else if (p.depth == 16u) {
-        let q = vec4<u32>(round(clamp(argb, vec4<f32>(0.0), vec4<f32>(1.0)) * 32768.0));
-        let i = row + 2u * id.x;
-        dst[i] = q.x | (q.y << 16u);
-        dst[i + 1u] = q.z | (q.w << 16u);
-    } else {
-        let i = row + 4u * id.x;
-        dst[i] = bitcast<u32>(argb.x);
-        dst[i + 1u] = bitcast<u32>(argb.y);
-        dst[i + 2u] = bitcast<u32>(argb.z);
-        dst[i + 3u] = bitcast<u32>(argb.w);
-    }
+    dst[id.y * p.row + id.x] = pack_pixel(argb);
 }
 "#;
 
 const FROM_AE: &str = r#"
-@group(0) @binding(0) var<storage, read> src: array<u32>;
+@group(0) @binding(0) var<storage, read> src: array<Pixel>;
 @group(0) @binding(1) var dst: texture_storage_2d<FORMAT, write>;
 
 @compute @workgroup_size(16, 16)
@@ -82,25 +99,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     if (id.x >= p.size.x || id.y >= p.size.y) {
         return;
     }
-    let row = id.y * p.row;
-    var argb: vec4<f32>;
-    if (p.depth == 8u) {
-        let v = src[row + id.x];
-        argb = vec4<f32>(
-            f32(v & 0xffu), f32((v >> 8u) & 0xffu), f32((v >> 16u) & 0xffu), f32(v >> 24u)
-        ) / 255.0;
-    } else if (p.depth == 16u) {
-        let v0 = src[row + 2u * id.x];
-        let v1 = src[row + 2u * id.x + 1u];
-        let q = vec4<u32>(v0 & 0xffffu, v0 >> 16u, v1 & 0xffffu, v1 >> 16u);
-        argb = vec4<f32>(min(q, vec4<u32>(32768u))) / 32768.0;
-    } else {
-        let i = row + 4u * id.x;
-        argb = vec4<f32>(
-            bitcast<f32>(src[i]), bitcast<f32>(src[i + 1u]),
-            bitcast<f32>(src[i + 2u]), bitcast<f32>(src[i + 3u])
-        );
-    }
+    let argb = unpack_pixel(src[id.y * p.row + id.x]);
     // The plug-in's straight colour, premultiplied.
     let rgba = vec4<f32>(argb.yzw * argb.x, argb.x);
     textureStore(dst, vec2<i32>(p.origin + vec2<u32>(id.x, id.y + p.first_row)), rgba);
@@ -112,24 +111,28 @@ type Built = Vec<(Weak<GpuContext>, Arc<FramePasses>)>;
 
 /// The passes' pipelines on one device.
 pub struct FramePasses {
-    to_ae: wgpu::ComputePipeline,
-    /// By output format: Rgba16Float, Rgba32Float.
-    from_ae: [wgpu::ComputePipeline; 2],
+    by_depth: [PixelPasses; 3],
     /// Largest range a pass binds of its buffer.
     max_binding: u64,
     /// Alignment of a bound range's start.
     binding_alignment: u64,
 }
 
-fn depth_code(depth: Depth) -> u32 {
-    match depth {
-        Depth::Eight => 8,
-        Depth::Sixteen => 16,
-        Depth::Float => 32,
-    }
+struct PixelPasses {
+    to_ae: wgpu::ComputePipeline,
+    /// By output format: Rgba16Float, Rgba32Float.
+    from_ae: [wgpu::ComputePipeline; 2],
 }
 
 impl FramePasses {
+    fn pixel_passes(&self, depth: Depth) -> &PixelPasses {
+        &self.by_depth[match depth {
+            Depth::Eight => 0,
+            Depth::Sixteen => 1,
+            Depth::Float => 2,
+        }]
+    }
+
     fn new(gpu: &GpuContext) -> FramePasses {
         let device = gpu.device();
         let uniform = wgpu::BindGroupLayoutEntry {
@@ -187,35 +190,40 @@ impl FramePasses {
             },
             count: None,
         };
-        let to_ae = compile(
-            "bae.aex-to-ae",
-            format!("{COMMON}{TO_AE}"),
-            &[texture, storage(1, false), uniform],
-        );
-        let from = |name: &str, format: wgpu::TextureFormat| {
-            let target = wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::COMPUTE,
-                ty: wgpu::BindingType::StorageTexture {
-                    access: wgpu::StorageTextureAccess::WriteOnly,
-                    format,
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                },
-                count: None,
+        let by_depth = [PIXEL8, PIXEL16, PIXEL32].map(|pixel| {
+            let to_ae = compile(
+                "bae.aex-to-ae",
+                format!("{COMMON}{pixel}{TO_AE}"),
+                &[texture, storage(1, false), uniform],
+            );
+            let from = |name: &str, format: wgpu::TextureFormat| {
+                let target = wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::StorageTexture {
+                        access: wgpu::StorageTextureAccess::WriteOnly,
+                        format,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                    },
+                    count: None,
+                };
+                compile(
+                    "bae.aex-from-ae",
+                    format!("{COMMON}{pixel}{}", FROM_AE.replace("FORMAT", name)),
+                    &[storage(0, true), target, uniform],
+                )
             };
-            compile(
-                "bae.aex-from-ae",
-                format!("{COMMON}{}", FROM_AE.replace("FORMAT", name)),
-                &[storage(0, true), target, uniform],
-            )
-        };
+            PixelPasses {
+                to_ae,
+                from_ae: [
+                    from("rgba16float", wgpu::TextureFormat::Rgba16Float),
+                    from("rgba32float", wgpu::TextureFormat::Rgba32Float),
+                ],
+            }
+        });
         let limits = device.limits();
         FramePasses {
-            to_ae,
-            from_ae: [
-                from("rgba16float", wgpu::TextureFormat::Rgba16Float),
-                from("rgba32float", wgpu::TextureFormat::Rgba32Float),
-            ],
+            by_depth,
             max_binding: limits.max_storage_buffer_binding_size,
             binding_alignment: u64::from(limits.min_storage_buffer_offset_alignment),
         }
@@ -337,14 +345,21 @@ impl FramePasses {
                 n,
                 origin[0],
                 origin[1],
-                depth_code(depth),
+                0,
                 alpha,
                 y0,
-                (row_bytes / 4) as u32,
+                (row_bytes / depth.pixel_bytes() as u64) as u32,
             ];
             let range = buffer_range(dst, at, len);
             let bindings = [wgpu::BindingResource::TextureView(&view), range];
-            self.dispatch(gpu, encoder, &self.to_ae, bindings, params, n);
+            self.dispatch(
+                gpu,
+                encoder,
+                &self.pixel_passes(depth).to_ae,
+                bindings,
+                params,
+                n,
+            );
         }
     }
 
@@ -363,7 +378,8 @@ impl FramePasses {
         dst: &wgpu::Texture,
         origin: [u32; 2],
     ) {
-        let pipeline = &self.from_ae[usize::from(dst.format() == wgpu::TextureFormat::Rgba32Float)];
+        let pipeline = &self.pixel_passes(depth).from_ae
+            [usize::from(dst.format() == wgpu::TextureFormat::Rgba32Float)];
         let view = dst.create_view(&wgpu::TextureViewDescriptor::default());
         let row_bytes = depth.row_bytes(size[0]) as u64;
         for (y0, n, at, len) in self.bands(offset, row_bytes, size[1]) {
@@ -372,10 +388,10 @@ impl FramePasses {
                 n,
                 origin[0],
                 origin[1],
-                depth_code(depth),
+                0,
                 0,
                 y0,
-                (row_bytes / 4) as u32,
+                (row_bytes / depth.pixel_bytes() as u64) as u32,
             ];
             let range = buffer_range(src, at, len);
             let bindings = [range, wgpu::BindingResource::TextureView(&view)];
@@ -705,7 +721,8 @@ mod tests {
         let rect = bae_render::IRect::from_size(size[0], size[1]);
         let pixel = |x: u32, y: u32| {
             let v = |n: u32| f32::from((n * 32) as u16) / 256.0;
-            [v(x), v(y + 1), v(x + y), 1.0]
+            let alpha = [0.0, 0.5, 1.0][y as usize];
+            [v(x) * alpha, v(y + 1) * alpha, v(x + y) * alpha, alpha]
         };
         let pixels: Vec<[f32; 4]> = (0..size[1])
             .flat_map(|y| (0..size[0]).map(move |x| pixel(x, y)))
@@ -769,7 +786,11 @@ mod tests {
                             f32::from_ne_bytes(at(x)[4 * k..4 * k + 4].try_into().unwrap())
                         }
                     };
-                    for (k, v) in [a, r, g, b].into_iter().enumerate() {
+                    let straight = |v: f32| if a == 0.0 { 0.0 } else { v / a };
+                    for (k, v) in [a, straight(r), straight(g), straight(b)]
+                        .into_iter()
+                        .enumerate()
+                    {
                         assert!(
                             (is(k) - v).abs() < 0.003,
                             "{depth:?} {x},{y} {k}: {}",
