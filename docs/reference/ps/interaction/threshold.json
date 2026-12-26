@@ -1,0 +1,198 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-THRESHOLD-001",
+      "covers": [
+        "ps:menu/image-1703",
+        "ps:filter/image-1703"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "图像 → 调整 → 阈值",
+      "result": "窗口 592 × 305 物理像素，折算 394.67 × 203.33 px。阈值色阶显示 128。直方图下方一个白色手柄。右侧仅确定和取消，无预览勾选框。",
+      "screenshot": "threshold.png"
+    },
+    {
+      "id": "PS-THRESHOLD-002",
+      "covers": [
+        "ps:menu/image-1703",
+        "ps:filter/image-1703"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        592,
+        305
+      ],
+      "size": [
+        394.67,
+        203.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "阈值色阶",
+          "rect": [
+            78.67,
+            44.0,
+            88.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "阈值色阶 128",
+          "rect": [
+            174.67,
+            44.0,
+            42.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            297.33,
+            40.0,
+            80.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            297.33,
+            74.0,
+            80.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            297.33,
+            115.33,
+            80.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#474747",
+        "#F3F3F3",
+        "#292929",
+        "#3C3C3C",
+        "#262626",
+        "#B9B9B9"
+      ],
+      "ink": [
+        {
+          "label": "直方图",
+          "rect": [
+            21.33,
+            70.67,
+            256.67,
+            102.0
+          ]
+        },
+        {
+          "label": "手柄",
+          "rect": [
+            144.0,
+            176.0,
+            10.67,
+            10.0
+          ]
+        }
+      ],
+      "screenshot": "threshold.png",
+      "fields": [
+        {
+          "label": "阈值色阶",
+          "display": "128"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 72914
+        },
+        {
+          "color": "#474747",
+          "pixels": 56021
+        },
+        {
+          "color": "#292929",
+          "pixels": 1459
+        },
+        {
+          "color": "#262626",
+          "pixels": 1071
+        },
+        {
+          "color": "#939393",
+          "pixels": 598
+        },
+        {
+          "color": "#B9B9B9",
+          "pixels": 518
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 440
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 233
+        }
+      ]
+    }
+  ]
+}
