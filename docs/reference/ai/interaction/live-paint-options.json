@@ -1,0 +1,222 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "title": "实时上色与实时上色选择选项（Live Paint）",
+  "coverage": {
+    "total": 6,
+    "observed": 6,
+    "remaining": "两窗的宽度已分别验证。未测关闭突出显示和改变颜色。"
+  },
+  "setup": [
+    "- 实机在单画板 RGB 文档中双击。高级工具栏双列停靠在左边。先切到目标工具，确认高亮，再在同一按钮连续单击两次，间隔约 70 ms。模态选项用 Esc 退出。",
+    "- 以下位置和大小都是系统显示缩放 100% 的 px，用 150% 实测值除以 1.5。双击点相对应用窗口左上角。对话框内部坐标相对系统窗口外接框，含透明边缘。画布显示 47.06%，只影响画布。",
+    "- 记录的是这次打开时的初值，保留本机原有设置。工具关闭后没有提交参数。清单提供工具 ID 和槽位，开窗结果来自实机。"
+  ],
+  "cases": [
+    {
+      "id": "AI-DBL-056",
+      "covers": [
+        "ai:tool/Adobe Planar Paintbucket Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "实时上色",
+      "slot": "16.1",
+      "before": "未选对象",
+      "action": "展开第 16 槽，点第 2 项。在高级工具栏双击实时上色工具 (25.33, 270.67)",
+      "result": "实时上色工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": "K",
+      "button": [
+        25.33,
+        270.67
+      ],
+      "statusBar": "tool-planar-paintbucket-before.png",
+      "dialogTitle": "实时上色工具选项",
+      "evidence": [
+        "tool-planar-paintbucket.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-057",
+      "covers": [
+        "ai:tool/Adobe Planar Face Select Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "实时上色选择",
+      "slot": "16.2",
+      "before": "未选对象",
+      "action": "展开第 16 槽，点第 3 项。在高级工具栏双击实时上色选择工具 (25.33, 270.67)",
+      "result": "实时上色选择选项。",
+      "status": "实测",
+      "shortcutFromCatalog": "Shift+L",
+      "button": [
+        25.33,
+        270.67
+      ],
+      "statusBar": "tool-planar-face-select-before.png",
+      "dialogTitle": "实时上色选择选项",
+      "evidence": [
+        "tool-planar-face-select.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-LIVEPAINT-001",
+      "tool": "实时上色",
+      "dialog": "实时上色工具选项",
+      "field": "突出显示宽度",
+      "covers": [
+        "ai:tool/Adobe Planar Paintbucket Tool"
+      ],
+      "before": "突出显示宽度 为 4 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "72 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "4 pt"
+    },
+    {
+      "id": "AI-LIVEPAINT-002",
+      "tool": "实时上色",
+      "dialog": "实时上色工具选项",
+      "field": "突出显示宽度",
+      "covers": [
+        "ai:tool/Adobe Planar Paintbucket Tool"
+      ],
+      "before": "突出显示宽度 为 72 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "4 pt"
+    },
+    {
+      "id": "AI-LIVEPAINT-003",
+      "tool": "实时上色选择",
+      "dialog": "实时上色选择选项",
+      "field": "突出显示宽度",
+      "covers": [
+        "ai:tool/Adobe Planar Face Select Tool"
+      ],
+      "before": "突出显示宽度 为 4 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "72 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "4 pt"
+    },
+    {
+      "id": "AI-LIVEPAINT-004",
+      "tool": "实时上色选择",
+      "dialog": "实时上色选择选项",
+      "field": "突出显示宽度",
+      "covers": [
+        "ai:tool/Adobe Planar Face Select Tool"
+      ],
+      "before": "突出显示宽度 为 72 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "4 pt"
+    }
+  ],
+  "layouts": [
+    {
+      "tool": "实时上色",
+      "dialog": "实时上色工具选项",
+      "size": [
+        346.0,
+        324.67
+      ],
+      "screenshot": "tool-planar-paintbucket.png",
+      "nativeEditBoxes": [
+        [
+          111.33,
+          205.33,
+          46.67,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#2A2A2A",
+        "#2E2E2E",
+        "#262626",
+        "#CDCDCD"
+      ],
+      "hasResizeStyle": false,
+      "hasMinimizeStyle": false,
+      "hasMaximizeStyle": false
+    },
+    {
+      "tool": "实时上色选择",
+      "dialog": "实时上色选择选项",
+      "size": [
+        284.67,
+        299.33
+      ],
+      "screenshot": "tool-planar-face-select.png",
+      "nativeEditBoxes": [
+        [
+          111.33,
+          180.0,
+          46.67,
+          16.0
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#2A2A2A",
+        "#262626",
+        "#2E2E2E",
+        "#CDCDCD"
+      ],
+      "hasResizeStyle": false,
+      "hasMinimizeStyle": false,
+      "hasMaximizeStyle": false
+    }
+  ],
+  "sections": [
+    {
+      "heading": "上色与选择的差异",
+      "body": [
+        "两个窗口标题区均为 #F3F3F3，高约 30。主体 #323232，勾选框约 12 × 12。第一只方框获得焦点，蓝底。两组的标签可见字高约 12。",
+        "实时上色工具选项从 (22.67,59.33) 开始分组。填充上色 (33.33,78) 已勾，描边上色 (136.67,78) 未勾。下一行光标色板预览 (33.33,103.33) 已勾。",
+        "实时上色选择选项的第一行同一位置放选择填色、选择描边，两项都勾选。这里没有光标色板预览，第二组向上移约 25.33。"
+      ]
+    },
+    {
+      "heading": "突出显示",
+      "body": [
+        "两窗都勾选突出显示。勾选框左 33.33，顶在上色窗约 148，选择窗约 122.67。",
+        "颜色下拉框左 91.33、宽约 129.33、高约 20.67，两窗顶约 172、147.33。当前淡红色。独立色样左 231.33，约 21.33 × 21.33，中心实测 #FF4F4F。",
+        "宽度框左 91.33，宽约 69.33、高 20.67，顶 203.33 或 178。默认 4 pt。两窗超界输入后都落在 1–72 pt。",
+        "上色窗底部从 (22.67,261.33) 起有提示、确定、取消。选择窗从 (73.33,236) 起只有确定、取消。按钮约 92 × 26，确定描边较粗。"
+      ]
+    }
+  ]
+}
