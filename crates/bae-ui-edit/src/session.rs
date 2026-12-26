@@ -136,11 +136,14 @@ pub struct Patch {
     pub off: bool,
 }
 
+fn at_first(track: &TrackInfo) -> bool {
+    track.kind != TrackKind::Video || track.number == 1
+}
+
 impl View {
     /// Track Targeting: what goes by tracks is done on these. At first V1 and every sound.
     pub fn targeted(&self, track: &TrackInfo) -> bool {
-        let first = track.kind != TrackKind::Video || track.number == 1;
-        first != self.turned.contains(&track.path)
+        at_first(track) != self.turned.contains(&track.path)
     }
 
     pub fn turn(&mut self, track: &PrimPath) {
@@ -518,14 +521,16 @@ impl EditSession {
     pub fn aimed(&self, every: bool) -> Option<impl Iterator<Item = (usize, &query::Clip)>> {
         let t = self.timeline()?;
         let view = self.views.get(self.active.as_ref()?);
-        let on = move |track: &TrackInfo| every || view.is_none_or(|v| v.targeted(track));
+        let on = move |track: &TrackInfo| {
+            every || view.map_or_else(|| at_first(track), |v| v.targeted(track))
+        };
         Some(t.clips().filter(move |(i, _)| on(&t.tracks[*i].info)))
     }
 
     /// The tracks that are targeted.
     pub fn targets(&self) -> Vec<PrimPath> {
         let view = self.active.as_ref().and_then(|p| self.views.get(p));
-        let on = |t: &&TrackInfo| view.is_none_or(|v| v.targeted(t));
+        let on = |t: &&TrackInfo| view.map_or_else(|| at_first(t), |v| v.targeted(t));
         let all = self.timeline().into_iter().flat_map(|t| t.tracks.iter());
         all.map(|t| &t.info)
             .filter(on)
