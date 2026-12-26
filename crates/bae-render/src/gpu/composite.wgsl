@@ -287,9 +287,13 @@ fn luma(c: vec3<f32>) -> f32 {
     return dot(c, vec3<f32>(0.299, 0.587, 0.114));
 }
 
+// 1 - (1 - b) / s, but 0 where that is 0 or less for colours from 0 to 1. AE
+// goes on past them in float projects (AE-CMP-016).
 fn burn(b: vec3<f32>, s: vec3<f32>) -> vec3<f32> {
-    return select(select(1.0 - min(vec3<f32>(1), (1.0 - b) / s), vec3<f32>(0), s <= vec3<f32>(0)),
-                  vec3<f32>(1), b >= vec3<f32>(1));
+    let rest = 1.0 - b;
+    let none = s == vec3<f32>(0);
+    let burnt = select(1.0 - rest / select(s, vec3<f32>(1), none), vec3<f32>(0), rest >= s);
+    return select(burnt, step(abs(rest), vec3<f32>(1e-5)), none);
 }
 
 fn dodge(b: vec3<f32>, s: vec3<f32>) -> vec3<f32> {
@@ -298,10 +302,6 @@ fn dodge(b: vec3<f32>, s: vec3<f32>) -> vec3<f32> {
 
 fn hard_light(b: vec3<f32>, s: vec3<f32>) -> vec3<f32> {
     return select(1.0 - 2.0 * (1.0 - b) * (1.0 - s), 2.0 * b * s, s <= vec3<f32>(0.5));
-}
-
-fn lum(c: vec3<f32>) -> f32 {
-    return dot(c, vec3<f32>(0.30, 0.59, 0.11));
 }
 
 fn sat(c: vec3<f32>) -> f32 {
@@ -314,13 +314,16 @@ fn set_sat(c: vec3<f32>, s: f32) -> vec3<f32> {
     return (c - min(c.r, min(c.g, c.b))) * (s / range);
 }
 
-fn set_lum(c: vec3<f32>, light: f32) -> vec3<f32> {
-    var v = c + (light - lum(c));
+// `c` as light as `light`, and within 0 to 1 at that light. One lighter than 1
+// comes in float projects: AE then has the colour's largest channel at 1 and the
+// others above it (AE-CMP-026). (Greys have nothing to bring within.)
+fn set_lum(c: vec3<f32>, light: f32, levels: f32) -> vec3<f32> {
+    var v = c + (light - luma(c));
     let lo = min(v.r, min(v.g, v.b));
+    if lo < 0.0 && light - lo > 1e-5 { v = light + (v - light) * (light / (light - lo)); }
     let hi = max(v.r, max(v.g, v.b));
-    if lo < 0.0 && light > lo { v = light + (v - light) * (light / (light - lo)); }
-    if hi > 1.0 && hi > light { v = light + (v - light) * ((1.0 - light) / (hi - light)); }
-    return saturate(v);
+    if hi > 1.0 && hi - light > 1e-5 { v = light + (v - light) * ((1.0 - light) / (hi - light)); }
+    return select(v, saturate(v), levels > 0.0);
 }
 
 // How light Darker and Lighter Color find a colour: AE rounds it to the
@@ -336,35 +339,52 @@ fn blend(mode: u32, b: vec3<f32>, s: vec3<f32>, levels: f32) -> vec3<f32> {
         case MODE_DARKEN: { return min(b, s); }
         case MODE_MULTIPLY: { return b * s; }
         case MODE_COLOR_BURN: { return burn(b, s); }
-        case MODE_LINEAR_BURN: { return b + s - 1.0; }
+        case MODE_LINEAR_BURN: { return max(b + s - 1.0, vec3<f32>(0)); }
         case MODE_DARKER_COLOR: { return select(b, s, tone(s, levels) < tone(b, levels)); }
         case MODE_ADD: { return b + s; }
         case MODE_LIGHTEN: { return max(b, s); }
         case MODE_SCREEN: { return b + s - b * s; }
-        case MODE_COLOR_DODGE: { return dodge(b, s); }
-        case MODE_LINEAR_DODGE: { return min(b + s, vec3<f32>(1)); }
+        case MODE_COLOR_DODGE: { return select(dodge(b, s), vec3<f32>(0), b == vec3<f32>(0)); }
+        case MODE_LINEAR_DODGE: { return b + s; }
         case MODE_LIGHTER_COLOR: { return select(b, s, tone(s, levels) > tone(b, levels)); }
         case MODE_OVERLAY: { return hard_light(s, b); }
         case MODE_SOFT_LIGHT: {
             let d = select(sqrt(max(b, vec3<f32>(0))), ((16.0 * b - 12.0) * b + 4.0) * b, b <= vec3<f32>(0.25));
-            return select(b + (2.0 * s - 1.0) * (d - b), b - (1.0 - 2.0 * s) * b * (1.0 - b), s <= vec3<f32>(0.5));
+            let v = select(b + (2.0 * s - 1.0) * (d - b), b - (1.0 - 2.0 * s) * b * (1.0 - b), s <= vec3<f32>(0.5));
+            // What is below 0 or above 1 stays.
+            return select(v, b, abs(b - 0.5) > vec3<f32>(0.5));
         }
         case MODE_HARD_LIGHT: { return hard_light(b, s); }
         case MODE_LINEAR_LIGHT: { return b + 2.0 * s - 1.0; }
-        case MODE_VIVID_LIGHT: { return select(dodge(b, 2.0 * s - 1.0), burn(b, 2.0 * s), s <= vec3<f32>(0.5)); }
+        case MODE_VIVID_LIGHT: {
+            // Black burns white, too, and white dodges black.
+            let light = select(dodge(b, 2.0 * s - 1.0), vec3<f32>(1), (s >= vec3<f32>(1)) & (b == vec3<f32>(0)));
+            let dark = select(burn(b, 2.0 * s), vec3<f32>(0), s == vec3<f32>(0));
+            return select(light, dark, s <= vec3<f32>(0.5));
+        }
         case MODE_PIN_LIGHT: { return select(max(b, 2.0 * s - 1.0), min(b, 2.0 * s), s <= vec3<f32>(0.5)); }
-        case MODE_HARD_MIX: { return step(vec3<f32>(1), b + s); }
+        case MODE_HARD_MIX: {
+            // Exactly 1 together: as what is below is itself.
+            let over = b + s - 1.0;
+            if levels > 0.0 {
+                let steps = floor(over * levels + 0.5);
+                return select(step(vec3<f32>(1), steps), step(vec3<f32>(0.5), b), steps == vec3<f32>(0));
+            }
+            return saturate(b + over * 1e5);
+        }
         case MODE_DIFFERENCE: { return abs(b - s); }
         case MODE_EXCLUSION: { return b + s - 2.0 * b * s; }
         case MODE_SUBTRACT: { return b - s; }
         case MODE_DIVIDE: {
             if levels > 0.0 { return select(select(vec3<f32>(0), vec3<f32>(1), b > vec3<f32>(0)), b / s, s > vec3<f32>(0)); }
-            return clamp(b / max(s, vec3<f32>(1e-6)), vec3<f32>(-65504), vec3<f32>(65504));
+            // (The least AE divides by.)
+            let least = vec3<f32>(1.8189895e-6);
+            return b / select(s, least, abs(s) < least);
         }
-        case MODE_HUE: { return set_lum(set_sat(s, sat(b)), lum(b)); }
-        case MODE_SATURATION: { return set_lum(set_sat(b, sat(s)), lum(b)); }
-        case MODE_COLOR: { return set_lum(s, lum(b)); }
-        case MODE_LUMINOSITY: { return set_lum(b, lum(s)); }
+        case MODE_HUE: { return set_lum(set_sat(s, sat(b)), luma(b), levels); }
+        case MODE_SATURATION: { return set_lum(set_sat(b, sat(s)), luma(b), levels); }
+        case MODE_COLOR: { return set_lum(s, luma(b), levels); }
+        case MODE_LUMINOSITY: { return set_lum(b, luma(s), levels); }
         default: { return s; }
     }
 }
@@ -1062,9 +1082,10 @@ fn blend_px(d: Draw, p: vec2<f32>, src_in: vec4<f32>, b: vec4<f32>, light: vec3<
     // Generic blend (AE-CMP-012) / preserve underlying transparency (AE-CMP-032).
     let mode = select(MODE, d.mode.x, MODE == ANY_MODE);
     if mode >= MODE_STENCIL_ALPHA && mode <= MODE_SILHOUETTE_LUMA {
-        var m = saturate(select(src.a, luma(src.rgb), mode == MODE_STENCIL_LUMA || mode == MODE_SILHOUETTE_LUMA));
-        if mode >= MODE_SILHOUETTE_ALPHA { m = 1.0 - m; }
-        return b * m;
+        let m = select(src.a, luma(src.rgb), mode == MODE_STENCIL_LUMA || mode == MODE_SILHOUETTE_LUMA);
+        if mode >= MODE_SILHOUETTE_ALPHA { return b * (1.0 - saturate(m)); }
+        // (Light above 1 makes what is there no more than opaque.)
+        return b * clamp(m, 0.0, 1.0 / max(b.a, 1e-6));
     }
     if mode == MODE_DISSOLVE || mode == MODE_DANCING_DISSOLVE {
         let pixel = vec2<u32>(p + vec2<f32>(d.fwd_x.w, d.fwd_y.w));
@@ -1098,13 +1119,15 @@ fn blend_px(d: Draw, p: vec2<f32>, src_in: vec4<f32>, b: vec4<f32>, light: vec3<
         // is the complement of Dodge in the union-alpha output.
         case MODE_CLASSIC_COLOR_BURN: {
             let denominator = 1.0 - a_s + src.rgb;
-            let value = ao - (a_b - b.rgb) / max(denominator, vec3<f32>(1e-6));
-            co = select(max(vec3<f32>(0), value), vec3<f32>(0), denominator <= vec3<f32>(0));
+            let none = denominator == vec3<f32>(0);
+            let value = ao - (a_b - b.rgb) / select(denominator, vec3<f32>(1), none);
+            co = select(value, vec3<f32>(0), none);
         }
         case MODE_ADD: { co = src.rgb + b.rgb; }
         case MODE_CLASSIC_COLOR_DODGE: {
-            let value = b.rgb / max(1.0 - src.rgb, vec3<f32>(1e-6));
-            co = select(min(vec3<f32>(ao), value), vec3<f32>(ao), src.rgb >= vec3<f32>(1));
+            let denominator = 1.0 - src.rgb;
+            let whole = (denominator == vec3<f32>(0)) | (b.rgb >= denominator);
+            co = select(b.rgb / select(denominator, vec3<f32>(1), whole), vec3<f32>(1), whole);
         }
         case MODE_CLASSIC_DIFFERENCE: { co = abs(b.rgb - src.rgb); }
         case MODE_ALPHA_ADD: {
