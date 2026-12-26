@@ -387,7 +387,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [paste_keys, press_keys, use_mouse]
+        test: [paste_keys, press_keys, use_mouse, change_scale]
     steps:
       - uses: actions/checkout@v4
 
