@@ -3,6 +3,7 @@
 //! panel over two sessions.
 
 mod below;
+mod buttons;
 mod screen;
 
 use std::sync::Arc;
@@ -15,6 +16,7 @@ use bae_ui::drag::{self, ItemDrag};
 use bae_ui::theme::color as colors;
 use bae_ui::{Invocation, Panel, PanelContext, tr};
 use egui::{Color32, Rect, Sense, Ui, pos2, vec2};
+use serde_json::Value;
 
 use crate::actions;
 use crate::session::{Deck, EditSession, SharedEdit};
@@ -37,13 +39,15 @@ pub(crate) struct MonitorPanel {
 
 impl MonitorPanel {
     /// `session`: the one it shows, that of the program or of the source.
-    pub fn new(session: SharedEdit, program: SharedEdit, kit: Kit) -> Self {
+    /// `saved`: what it was like when it was closed.
+    pub fn new(session: SharedEdit, program: SharedEdit, kit: Kit, saved: Option<&Value>) -> Self {
+        let below = Below::new(&session.lock(), saved);
         MonitorPanel {
             session,
             program,
             kit,
             screen: None,
-            below: Below::default(),
+            below,
         }
     }
 
@@ -86,6 +90,10 @@ impl Panel for MonitorPanel {
 
     fn on_action(&mut self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
         self.run(action, cx)
+    }
+
+    fn save_state(&self) -> Option<Value> {
+        Some(self.below.save())
     }
 }
 
