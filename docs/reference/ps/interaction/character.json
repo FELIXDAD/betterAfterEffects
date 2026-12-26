@@ -1,0 +1,407 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "基本功能副本，右侧图标栏弹出面板。从窗口菜单调出后向左展开。顶部是标签、收回箭头、分隔线和菜单。拖动区没出现水平缩放指针，最窄和拉宽没看清。自绘控件的精确字高、独立浮窗尺寸和焦点操作尚未测。",
+  "cases": [
+    {
+      "id": "PS-CHARACTER-001",
+      "covers": [
+        "ps:panel/static.textcharacter",
+        "ps:menu/window-3300"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "打开字符",
+      "result": "333 × 395 物理像素。折算 222.0 × 263.33 px。本机会话字号 50 点，行距自动。水平和垂直缩放都是 100%，基线偏移 0 点，颜色为黑。下方有两排文字样式按钮，最下方是语言和消除锯齿。",
+      "screenshot": "character.png"
+    },
+    {
+      "id": "PS-CHARACTER-002",
+      "covers": [
+        "ps:panel/static.textcharacter",
+        "ps:menu/window-3300"
+      ],
+      "start": "前述文档，字符在前",
+      "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
+      "result": "显示 20 项。弹层折算 171.33 × 476.0 px。按 Esc 收起。",
+      "screenshot": "character-menu.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        333,
+        395
+      ],
+      "size": [
+        222.0,
+        263.33
+      ],
+      "controls": [
+        {
+          "kind": "ComboBox",
+          "label": null,
+          "rect": [
+            148.67,
+            238.0,
+            68.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": null,
+          "rect": [
+            4.67,
+            238.0,
+            120.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "颜色:",
+          "rect": [
+            124.0,
+            162.0,
+            33.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "0 点",
+          "rect": [
+            28.67,
+            162.0,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "100%",
+          "rect": [
+            163.33,
+            138.0,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "100%",
+          "rect": [
+            27.33,
+            138.0,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "0%",
+          "rect": [
+            27.33,
+            114.67,
+            62.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "0",
+          "rect": [
+            139.33,
+            92.67,
+            56.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": null,
+          "rect": [
+            27.33,
+            92.67,
+            62.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "(自动)",
+          "rect": [
+            139.33,
+            70.67,
+            56.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "50 点",
+          "rect": [
+            27.33,
+            70.67,
+            62.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "-",
+          "rect": [
+            144.67,
+            44.67,
+            52.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": null,
+          "rect": [
+            7.33,
+            44.67,
+            98.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#262626",
+        "#000000",
+        "#474747",
+        "#212121",
+        "#3F3F3F"
+      ],
+      "rules": [],
+      "screenshot": "character.png",
+      "originPx": [
+        2962,
+        425
+      ],
+      "body": [
+        0.67,
+        30.0,
+        220.0,
+        232.0
+      ]
+    }
+  ],
+  "menuGroups": [
+    [
+      {
+        "label": "更改文本方向",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "标准垂直罗马对齐方式",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "直排内横排",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "字符对齐",
+        "enabled": true,
+        "checked": false,
+        "submenu": true
+      }
+    ],
+    [
+      {
+        "label": "OpenType",
+        "enabled": true,
+        "checked": false,
+        "submenu": true
+      },
+      {
+        "label": "仿粗体",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "仿斜体",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "全部大写字母",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "小型大写字母",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "上标",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "下标",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "下划线",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "删除线",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "分数宽度",
+        "enabled": true,
+        "checked": true,
+        "submenu": false
+      },
+      {
+        "label": "系统版面",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "无间断",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "中东语言功能",
+        "enabled": true,
+        "checked": false,
+        "submenu": true
+      }
+    ],
+    [
+      {
+        "label": "复位字符",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "关闭",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "关闭选项卡组",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ]
+  ]
+}
