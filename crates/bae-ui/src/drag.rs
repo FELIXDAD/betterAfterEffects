@@ -9,16 +9,23 @@
 
 use std::any::Any;
 
+use bae_model::PrimPath;
 use egui::{
     Color32, Context, CursorIcon, Id, LayerId, Order, Painter, Pos2, Rect, Response, Shape, Stroke,
     Ui, pos2, vec2,
 };
 
+/// What is dragged out of the Project panel: its items (the selected ones, in the list's
+/// order). Whoever has room for them takes them: a comp, a folder, a sequence.
+#[derive(Clone, Debug)]
+pub struct ItemDrag(pub Vec<PrimPath>);
+
 /// The outline that follows the pointer.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Ghost {
-    /// The dragged row's icon square and name bar where they were drawn.
+pub struct Ghost {
+    /// The dragged row's icon square where it was drawn.
     pub icon: Rect,
+    /// Its name bar.
     pub name: Rect,
     /// Where the press was.
     pub grab: Pos2,
@@ -29,7 +36,7 @@ pub(crate) struct Ghost {
 impl Ghost {
     /// For a widget without its own icon: the name bar is the widget, the
     /// icon square sits to its left.
-    pub(crate) fn of(resp: &Response, count: usize) -> Ghost {
+    pub fn of(resp: &Response, count: usize) -> Ghost {
         let r = resp.rect;
         let s = r.height();
         Ghost::row(
@@ -41,7 +48,7 @@ impl Ghost {
     }
 
     /// A row with its icon and name boxes.
-    pub(crate) fn row(icon: Rect, name: Rect, resp: &Response, count: usize) -> Ghost {
+    pub fn row(icon: Rect, name: Rect, resp: &Response, count: usize) -> Ghost {
         let grab = resp
             .ctx
             .input(|i| i.pointer.press_origin())
@@ -65,7 +72,7 @@ fn accepted_id() -> Id {
 
 /// Starts dragging from `resp`: `payload` for the targets, `ghost` for the
 /// pointer (both built only when the drag starts).
-pub(crate) fn source<P: Any + Send + Sync>(
+pub fn source<P: Any + Send + Sync>(
     resp: &Response,
     ghost: impl FnOnce() -> Ghost,
     payload: impl FnOnce() -> P,
@@ -86,19 +93,17 @@ pub(crate) fn source<P: Any + Send + Sync>(
 }
 
 /// A target under the pointer takes what is dragged (this frame).
-pub(crate) fn accept(ctx: &Context) {
+pub fn accept(ctx: &Context) {
     ctx.data_mut(|d| d.insert_temp(accepted_id(), true));
 }
 
 /// Installs the feedback (sources do it when a drag starts; for tests).
-#[cfg(test)]
-pub(crate) fn install(ctx: &Context) {
+pub fn install(ctx: &Context) {
     ctx.add_plugin(Feedback);
 }
 
 /// Whether a target took the drag this frame (for tests).
-#[cfg(test)]
-pub(crate) fn accepted(ctx: &Context) -> bool {
+pub fn accepted(ctx: &Context) -> bool {
     ctx.data(|d| d.get_temp::<bool>(accepted_id())) == Some(true)
 }
 
