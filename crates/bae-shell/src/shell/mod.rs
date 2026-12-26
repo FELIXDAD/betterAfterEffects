@@ -4601,7 +4601,7 @@ pub(crate) fn open_files_invocation(paths: &[std::path::PathBuf]) -> Option<Invo
 }
 
 /// Window and taskbar icon from the icon group linked into `bae.exe`
-/// (`apps/bae/build.rs`, `assets/icons/app/bae.res`).
+/// (`apps/windows_resources.rs`, `assets/icons/app/bae.res`).
 #[cfg(windows)]
 fn with_exe_icon(attributes: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
     use winit::platform::windows::{IconExtWindows as _, WindowAttributesExtWindows as _};
