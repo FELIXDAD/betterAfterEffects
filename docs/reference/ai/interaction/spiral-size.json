@@ -1,0 +1,225 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "panel": "螺旋线",
+  "english": "Spiral",
+  "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。",
+  "status": "实测画板单击、初始控件和 Esc 退出。另测数值超限。未测确定后的构造结果和撤销。",
+  "states": {
+    "normal": {
+      "label": "画板单击",
+      "screenshot": "spiral-size.png",
+      "contentAreas": [],
+      "editorFaces": [
+        "宋体"
+      ],
+      "size": [234.0, 304.67],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#262626",
+        "#1F1F1F",
+        "#FCFCFC",
+        "#CDCDCD"
+      ],
+      "edges": [],
+      "textHeights": [
+        13.33
+      ],
+      "editBoxes": [
+        [84.67, 54.0, 84.67, 16.0],
+        [84.67, 97.33, 64.67, 15.33],
+        [101.33, 140.0, 52.67, 16.0]
+      ],
+      "visibleGroups": [
+        [23.33, 57.33, 26.0, 12.0],
+        [54.67, 57.33, 15.33, 12.0],
+        [74.0, 61.33, 2.0, 6.67],
+        [86.0, 56.0, 13.33, 9.33],
+        [106.0, 57.33, 12.67, 10.0],
+        [23.33, 100.0, 26.0, 12.0],
+        [54.67, 100.0, 15.33, 12.0],
+        [74.0, 104.0, 2.0, 6.67],
+        [86.0, 99.33, 20.0, 9.33],
+        [23.33, 143.33, 26.0, 12.0],
+        [54.67, 143.33, 15.33, 12.0],
+        [74.0, 147.33, 2.0, 6.67],
+        [81.33, 138.0, 76.67, 21.33],
+        [23.33, 186.67, 26.0, 12.0],
+        [54.67, 186.67, 15.33, 12.0],
+        [74.0, 190.67, 2.0, 6.67],
+        [89.33, 188.67, 22.67, 22.67],
+        [128.0, 188.67, 22.67, 22.67],
+        [23.33, 240.67, 92.0, 26.67],
+        [120.0, 240.67, 92.67, 26.67]
+      ]
+    }
+  },
+  "controls": [
+    {
+      "label": "半径",
+      "rect": [81.33, 52.0, 91.33, 21.33],
+      "value": "50 pt"
+    },
+    {
+      "label": "衰减",
+      "rect": [81.33, 94.67, 71.33, 21.33],
+      "value": "80%"
+    },
+    {
+      "label": "段数",
+      "rect": [81.33, 138.0, 76.0, 21.33],
+      "value": "10，全选，带上下箭头"
+    },
+    {
+      "label": "样式",
+      "rect": [81.33, 180.67, 77.33, 38.67],
+      "value": "两种方向，左项选中"
+    },
+    {
+      "label": "确定",
+      "rect": [23.33, 240.67, 92.67, 26.0],
+      "value": "粗框"
+    },
+    {
+      "label": "取消",
+      "rect": [120.0, 240.67, 92.67, 26.0],
+      "value": "可用"
+    }
+  ],
+  "canvasClick": [1212.67, 686.0],
+  "values": [
+    {
+      "field": "半径",
+      "before": "50 pt",
+      "input": "99999",
+      "after": "8191.5 pt",
+      "warning": false
+    },
+    {
+      "field": "半径",
+      "before": "8191.5 pt",
+      "input": "-1",
+      "after": "5 pt",
+      "warning": false
+    },
+    {
+      "field": "衰减",
+      "before": "80%",
+      "input": "99999",
+      "after": "150%",
+      "warning": false
+    },
+    {
+      "field": "衰减",
+      "before": "150%",
+      "input": "-1",
+      "after": "5%",
+      "warning": false
+    },
+    {
+      "field": "段数",
+      "before": "10",
+      "input": "99999",
+      "after": "1000",
+      "warning": false
+    },
+    {
+      "field": "段数",
+      "before": "1000",
+      "input": "-1",
+      "after": "2",
+      "warning": false
+    }
+  ],
+  "cases": [
+    {
+      "id": "AI-SPIRALDRAW-001",
+      "covers": [
+        "ai:tool/Adobe Shape Construction Spiral Tool"
+      ],
+      "before": "单画板 RGB，1200 × 720 pt，画布 47.06%，没有选择。用螺旋线工具",
+      "action": "在画板空白处单击。相对应用左上 (1212.67,686)",
+      "result": "打开「螺旋线」。半径 50 pt，衰减 80%，焦点在段数 10。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-SPIRALDRAW-002",
+      "covers": [
+        "ai:tool/Adobe Shape Construction Spiral Tool"
+      ],
+      "before": "初次打开，未改值",
+      "action": "按 Esc",
+      "result": "窗口关闭，未选中对象，路径数仍为 9。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-SPIRALDRAW-003",
+      "covers": [
+        "ai:tool/Adobe Shape Construction Spiral Tool"
+      ],
+      "before": "在原点位再单击打开，「半径」显示 50 pt",
+      "action": "点该框，Ctrl+A，输入 99999，按 Tab",
+      "result": "框中显示 8191.5 pt。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-SPIRALDRAW-004",
+      "covers": [
+        "ai:tool/Adobe Shape Construction Spiral Tool"
+      ],
+      "before": "「半径」显示 8191.5 pt",
+      "action": "点该框，Ctrl+A，输入 -1，按 Tab",
+      "result": "框中显示 5 pt。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-SPIRALDRAW-005",
+      "covers": [
+        "ai:tool/Adobe Shape Construction Spiral Tool"
+      ],
+      "before": "「衰减」显示 80%",
+      "action": "点该框，Ctrl+A，输入 99999，按 Tab",
+      "result": "框中显示 150%。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-SPIRALDRAW-006",
+      "covers": [
+        "ai:tool/Adobe Shape Construction Spiral Tool"
+      ],
+      "before": "「衰减」显示 150%",
+      "action": "点该框，Ctrl+A，输入 -1，按 Tab",
+      "result": "框中显示 5%。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-SPIRALDRAW-007",
+      "covers": [
+        "ai:tool/Adobe Shape Construction Spiral Tool"
+      ],
+      "before": "「段数」显示 10",
+      "action": "点该框，Ctrl+A，输入 99999，按 Tab",
+      "result": "框中显示 1000。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-SPIRALDRAW-008",
+      "covers": [
+        "ai:tool/Adobe Shape Construction Spiral Tool"
+      ],
+      "before": "「段数」显示 1000",
+      "action": "点该框，Ctrl+A，输入 -1，按 Tab",
+      "result": "框中显示 2。",
+      "status": "实测"
+    }
+  ]
+}
