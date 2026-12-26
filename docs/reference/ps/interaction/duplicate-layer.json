@@ -1,0 +1,283 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-DUPLICATELAYER-001",
+      "covers": [
+        "ps:menu/layer-1135"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "图层 → 复制图层",
+      "result": "窗口 653 × 334 物理像素，折算 435.33 × 222.67 px。源为背景，副本名预填为背景拷贝且全选。目标文档是当前文档。画板显示画布并变灰，下方名称为空且变灰。",
+      "screenshot": "duplicate-layer.png"
+    },
+    {
+      "id": "PS-DUPLICATELAYER-002",
+      "covers": [
+        "ps:menu/layer-1135"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        653,
+        334
+      ],
+      "size": [
+        435.33,
+        222.67
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "复制",
+          "rect": [
+            53.33,
+            40.0,
+            36.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "背景",
+          "rect": [
+            97.33,
+            40.0,
+            252.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "为",
+          "rect": [
+            41.33,
+            66.0,
+            48.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "副本名",
+          "rect": [
+            96.67,
+            66.0,
+            250.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "文档",
+          "rect": [
+            28.0,
+            118.0,
+            61.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "目标文档",
+          "rect": [
+            93.33,
+            115.33,
+            246.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画板",
+          "rect": [
+            54.0,
+            146.67,
+            35.33,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "画板",
+          "rect": [
+            93.33,
+            143.33,
+            246.0,
+            21.33
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Static",
+          "label": "名称",
+          "rect": [
+            27.33,
+            176.0,
+            62.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "新文档名称",
+          "rect": [
+            96.67,
+            176.0,
+            240.0,
+            14.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            364.67,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            364.67,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#3C3C3C",
+        "#262626",
+        "#0078D4",
+        "#3E3E3E"
+      ],
+      "ink": [],
+      "screenshot": "duplicate-layer.png",
+      "fields": [
+        {
+          "label": "副本名",
+          "display": null
+        },
+        {
+          "label": "新文档名称",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 115926
+        },
+        {
+          "color": "#292929",
+          "pixels": 40824
+        },
+        {
+          "color": "#262626",
+          "pixels": 1241
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 1194
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 1191
+        },
+        {
+          "color": "#2F2F2F",
+          "pixels": 1162
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 831
+        },
+        {
+          "color": "#313131",
+          "pixels": 407
+        }
+      ]
+    }
+  ]
+}
