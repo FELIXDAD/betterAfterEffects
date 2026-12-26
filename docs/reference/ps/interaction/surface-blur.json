@@ -1,0 +1,315 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-SURFACEBLUR-001",
+      "covers": [
+        "ps:menu/filter-d513",
+        "ps:filter/filter-d513"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "滤镜 → 模糊 → 表面模糊",
+      "result": "窗口 506 × 618 物理像素，折算 337.33 × 412.0 px。半径 5 像素，阈值 15 色阶，焦点在阈值。预览已勾选，框下为缩小、100%、放大。",
+      "screenshot": "surface-blur.png"
+    },
+    {
+      "id": "PS-SURFACEBLUR-002",
+      "covers": [
+        "ps:menu/filter-d513",
+        "ps:filter/filter-d513"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        506,
+        618
+      ],
+      "size": [
+        337.33,
+        412.0
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "100%",
+          "rect": [
+            86.0,
+            255.33,
+            70.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            240.0,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            240.0,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            240.0,
+            115.33,
+            80.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "半径",
+          "rect": [
+            17.33,
+            292.67,
+            62.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "半径 5",
+          "rect": [
+            86.0,
+            292.67,
+            50.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "像素",
+          "rect": [
+            147.33,
+            292.67,
+            32.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "阈值",
+          "rect": [
+            17.33,
+            350.0,
+            61.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "阈值 15",
+          "rect": [
+            86.0,
+            350.0,
+            50.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "色阶",
+          "rect": [
+            147.33,
+            350.0,
+            32.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#FFFFFF",
+        "#F3F3F3",
+        "#292929",
+        "#575757",
+        "#171717",
+        "#161616"
+      ],
+      "ink": [
+        {
+          "label": "预览区",
+          "rect": [
+            17.33,
+            40.0,
+            208.0,
+            208.0
+          ]
+        },
+        {
+          "label": "缩小",
+          "rect": [
+            60.0,
+            256.0,
+            14.67,
+            14.0
+          ]
+        },
+        {
+          "label": "放大",
+          "rect": [
+            168.0,
+            256.0,
+            14.67,
+            14.67
+          ]
+        }
+      ],
+      "screenshot": "surface-blur.png",
+      "fields": [
+        {
+          "label": "半径",
+          "display": "5"
+        },
+        {
+          "label": "阈值",
+          "display": "15"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 153678
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 95530
+        },
+        {
+          "color": "#292929",
+          "pixels": 4481
+        },
+        {
+          "color": "#575757",
+          "pixels": 2885
+        },
+        {
+          "color": "#262626",
+          "pixels": 1243
+        },
+        {
+          "color": "#ADADAD",
+          "pixels": 395
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 327
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 240
+        }
+      ],
+      "tracks": [
+        {
+          "rect": [
+            25.33,
+            322.67,
+            192.0,
+            3.33
+          ],
+          "colors": [
+            "#575757"
+          ]
+        },
+        {
+          "rect": [
+            25.33,
+            379.33,
+            192.0,
+            3.33
+          ],
+          "colors": [
+            "#575757"
+          ]
+        }
+      ]
+    }
+  ]
+}
