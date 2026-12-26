@@ -896,6 +896,18 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     return finish(d, in.pos.xy, px.src, px.light, px.k);
 }
 
+// A mask that hides colours without taking them away: under an alpha of 0 they stay as
+// they are, not multiplied with it.
+@fragment
+fn fs_hiding(in: VsOut) -> @location(0) vec4<f32> {
+    let d = draws[in.draw];
+    let px = layer_px(d, in.draw, in.pos.xy, d.inv_x, d.inv_y, d.inv_w, (d.mode.y & FLAG_PROJECTIVE) != 0u, d.src.zw, false, 0u);
+    let c = finish(d, in.pos.xy, px.src, px.light, px.k);
+    if c.a > 0.0 { return c; }
+    let straight = (d.mode.y & FLAG_TEXTURE) == 0u || (d.mode.y & FLAG_STRAIGHT) != 0u && !KEPT;
+    return vec4<f32>(select(px.light / max(px.src.a, 1e-6), px.light, straight), 0.0);
+}
+
 // Lit 3D layers (their own pipeline).
 @fragment
 fn fs_lit(in: VsOut) -> @location(0) vec4<f32> {

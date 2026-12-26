@@ -2266,6 +2266,8 @@ impl ExecCtx<'_> {
                     true => Variant::Tinted,
                     false => Variant::Lit,
                 }
+            } else if op.mask.is_some_and(|m| m.hides) {
+                Variant::Hiding
             } else {
                 Variant::Plain
             };

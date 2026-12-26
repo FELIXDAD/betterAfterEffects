@@ -11,9 +11,9 @@ use bae_render::effect::{AtTime, LayerDependency, LayerDetail, LayerStage, MaskS
 use bae_render::fixture::rect_path;
 use bae_render::graph::CompFrames;
 use bae_render::{
-    Effect, EffectParams, EncodeContext, GpuImage, IRect, LayerContent, MaskMode, OutputAlpha,
-    RenderComp, RenderEffect, RenderError, RenderLayer, RenderMask, RenderRequest, Renderer,
-    TrackMatte, TrackMatteMode,
+    Effect, EffectParams, EncodeContext, GpuImage, IRect, ImageAlpha, LayerContent, MaskMode,
+    OutputAlpha, RenderComp, RenderEffect, RenderError, RenderLayer, RenderMask, RenderRequest,
+    Renderer, TrackMatte, TrackMatteMode,
 };
 
 fn gpu() -> Option<Arc<GpuContext>> {
@@ -499,9 +499,13 @@ impl Effect for Asked {
     }
 }
 
-/// Like an AE plug-in; `1`: it asks for the colours under transparent pixels. `2`: what it
-/// got, and what it was told the layer covers.
-struct Plugin(EffectDef, bool, Arc<std::sync::Mutex<Vec<[IRect; 2]>>>);
+/// What a [`Plugin`] got, what it was told the layer covers, and whether hidden colours are
+/// in it.
+type Got = ([IRect; 2], bool);
+
+/// Like an AE plug-in; `1`: it asks for the colours under transparent pixels. Its picture is
+/// its input, and with those colours all of them, opaque.
+struct Plugin(EffectDef, bool, Arc<std::sync::Mutex<Vec<Got>>>);
 
 impl Effect for Plugin {
     fn def(&self) -> &EffectDef {
@@ -516,6 +520,10 @@ impl Effect for Plugin {
         self.1
     }
 
+    fn takes_hidden_colors(&self) -> bool {
+        self.1
+    }
+
     fn render(
         &self,
         _ctx: &mut EncodeContext<'_>,
@@ -524,25 +532,30 @@ impl Effect for Plugin {
         _output_roi: IRect,
     ) -> Result<GpuImage, RenderError> {
         let all = params.input_all.unwrap();
-        self.2.lock().unwrap().push([input.rect, all]);
-        Ok(input.clone())
+        let got = ([input.rect, all], params.hidden_colors);
+        self.2.lock().unwrap().push(got);
+        let mut out = input.clone();
+        if params.hidden_colors {
+            out.alpha = ImageAlpha::Opaque;
+        }
+        Ok(out)
     }
 }
 
 /// A plug-in gets what the masks leave of a layer, with a pixel around it; one that asks
-/// for the colours under transparent pixels all of the layer (AE 26.2.1). Without masks
-/// it is the same to both.
+/// for the colours under transparent pixels all of the layer, with those the masks hide
+/// (AE 26.2.1). Without masks it is the same to both.
 #[test]
 fn a_plug_in_that_asks_for_hidden_colors_gets_all_of_a_masked_layer() {
     let Some(gpu) = gpu() else { return };
-    let got: Arc<std::sync::Mutex<Vec<[IRect; 2]>>> = Arc::default();
+    let got: Arc<std::sync::Mutex<Vec<Got>>> = Arc::default();
     let mut renderer = renderer(gpu);
     for (name, whole) in [("test.plain", false), ("test.whole", true)] {
         let plugin = Plugin(def(name), whole, Arc::clone(&got));
         renderer.effects_mut().register(Arc::new(plugin));
     }
     let mut draw = |effect: &str, masked: bool| {
-        let mut layer = solid("a", RED);
+        let mut layer = solid("a", [1.0, 0.5, 0.0, 1.0]);
         if masked {
             layer.masks = vec![RenderMask {
                 shape: rect_path(10.0, 8.0, 30.0, 20.0),
@@ -560,19 +573,21 @@ fn a_plug_in_that_asks_for_hidden_colors_gets_all_of_a_masked_layer() {
         let request = RenderRequest::default();
         let frame = renderer.render_frame(&comp, &request).unwrap();
         let image = renderer.read_rgba8(&frame, OutputAlpha::Straight).unwrap();
-        let at = |x: u32, y: u32| image.data[((y * image.width + x) * 4 + 3) as usize];
-        // What shows is the same: the plug-in hands on what it gets.
-        assert_eq!(
-            (at(20, 14), at(50, 14)),
-            (255, if masked { 0 } else { 255 })
-        );
-        got.lock().unwrap().pop().unwrap()
+        let at = |x: u32, y: u32| {
+            let i = ((y * image.width + x) * 4) as usize;
+            <[u8; 4]>::try_from(&image.data[i..i + 4]).unwrap()
+        };
+        let (rects, hidden) = got.lock().unwrap().pop().unwrap();
+        (rects, hidden, [at(20, 14), at(50, 14)])
     };
     let layer = IRect::from_size(64, 32);
-    assert_eq!(draw("test.plain", false), [layer; 2]);
-    assert_eq!(draw("test.whole", false), [layer; 2]);
-    assert_eq!(draw("test.plain", true), [IRect::new(9, 7, 31, 21), layer]);
-    assert_eq!(draw("test.whole", true), [layer; 2]);
+    let (orange, nothing) = ([255, 128, 0, 255], [0; 4]);
+    let shown = ([layer; 2], false, [orange; 2]);
+    assert_eq!(draw("test.plain", false), shown);
+    assert_eq!(draw("test.whole", false), shown);
+    let part = [IRect::new(9, 7, 31, 21), layer];
+    assert_eq!(draw("test.plain", true), (part, false, [orange, nothing]));
+    assert_eq!(draw("test.whole", true), ([layer; 2], true, [orange; 2]));
 }
 
 /// What AE 26.2.1 asks a plug-in for of a 960×540 layer in a 320×180 comp

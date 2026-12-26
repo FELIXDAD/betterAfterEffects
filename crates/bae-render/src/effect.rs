@@ -732,6 +732,12 @@ pub struct EffectParams<'a> {
     /// gets may be a part of that ([`Effect::input_roi`], [`Effect::ink_in_room`]). `None`:
     /// not known.
     pub input_all: Option<IRect>,
+    /// Where its input is transparent it has the colours the layer's masks hide, not
+    /// multiplied with an alpha of 0 ([`Effect::takes_hidden_colors`]).
+    pub hidden_colors: bool,
+    /// Where its input was planned, in the same pixels: the image it gets may be less, and
+    /// there is nothing around that. `None`: not known.
+    pub input_rect: Option<IRect>,
     /// What the effect's layer holds.
     pub layer_kind: LayerKind,
     /// The background colour of the comp the layer is in (straight RGBA).
@@ -870,6 +876,8 @@ impl<'a> EffectParams<'a> {
             layer_solid: false,
             input_opaque: false,
             input_all: None,
+            hidden_colors: false,
+            input_rect: None,
             layer_kind: LayerKind::Av,
             comp_background: [0.0, 0.0, 0.0, 1.0],
             mask_paths: &[],
@@ -1307,6 +1315,13 @@ pub trait Effect: Send + Sync {
     /// that asks for the colours under transparent pixels: AE 26.2.1 tells it of the layer
     /// as if there were no masks.)
     fn draws_beyond_masks(&self) -> bool {
+        false
+    }
+
+    /// It takes the colours under transparent pixels, as an AE plug-in that asks for them:
+    /// those a layer's masks hide are in its input where [`EffectParams::hidden_colors`]
+    /// says so.
+    fn takes_hidden_colors(&self) -> bool {
         false
     }
 

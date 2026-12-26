@@ -609,6 +609,7 @@ impl LayerOp {
         if let Some(mask) = &self.mask {
             key(mask.node)?.hash(h);
             mask.value.map(f32::to_bits).hash(h);
+            mask.hides.hash(h);
             self.hard_mask.hash(h);
         }
         self.bounds.hash(h);
@@ -658,6 +659,9 @@ pub struct MaskRef {
     pub node: NodeId,
     /// The draw multiplies alpha by `value[0] + value[1] · sample`.
     pub value: [f32; 2],
+    /// Where nothing is left of the picture its colours stay, under an alpha of 0
+    /// ([`crate::EffectParams::hidden_colors`]).
+    pub hides: bool,
 }
 
 /// A solid rendered into an image.
@@ -797,6 +801,10 @@ pub struct EffectFrame {
     pub input_opaque: bool,
     /// See [`crate::EffectParams::input_all`]. (Its bounds are in the key with it.)
     pub input_all: Option<IRect>,
+    /// See [`crate::EffectParams::hidden_colors`]. (They are in the key of its input.)
+    pub hidden_colors: bool,
+    /// See [`crate::EffectParams::input_rect`]. (In the key of its input.)
+    pub input_rect: Option<IRect>,
     /// What the layer holds.
     pub layer_kind: crate::effect::LayerKind,
     /// The comp's background colour.
@@ -1207,6 +1215,8 @@ impl EffectFrame {
             layer_solid: self.first_of_solid == Some(hash_of(&instance.path)),
             input_opaque: self.input_opaque,
             input_all: self.input_all,
+            hidden_colors: self.hidden_colors,
+            input_rect: self.input_rect,
             layer_kind: self.layer_kind,
             comp_background: self.comp_background,
             layer_time_scale: self.layer_time_scale,
@@ -4117,6 +4127,8 @@ impl Builder<'_, '_> {
                 .map(|(_, first)| hash_of(&first.path)),
             input_opaque: false,
             input_all: None,
+            hidden_colors: false,
+            input_rect: None,
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
             scale: 1.0 / scale,
@@ -4193,19 +4205,30 @@ impl Builder<'_, '_> {
         });
         // The masks go on what that one and those before it make of the whole layer, where
         // all of them change the colours alone, the hidden ones as those that show.
-        let masked_after = around.filter(|&last| {
-            // (A median of the alpha too draws around the mask, and rounds its corners.)
-            let same_alpha = |(e, i): &(Arc<dyn Effect>, RenderEffect)| {
-                let p = frame.params(i);
-                e.transparency(&p).colors == Colors::PerPixel
-                    && e.draws_within(&p, part).is_none_or(|to| to == part)
-            };
-            support.is_some()
-                && vector_transform.is_none()
-                && placed_masks.is_none()
-                && layer.effect_masks.is_empty()
-                && effects[..=last].iter().all(same_alpha)
-        });
+        // (A median of the alpha too draws around the mask, and rounds its corners.)
+        let same_alpha = |(e, i): &(Arc<dyn Effect>, RenderEffect)| {
+            let p = frame.params(i);
+            e.transparency(&p).colors == Colors::PerPixel
+                && e.draws_within(&p, part).is_none_or(|to| to == part)
+        };
+        let masked_later = support.is_some()
+            && vector_transform.is_none()
+            && placed_masks.is_none()
+            && layer.effect_masks.is_empty();
+        let masked_after =
+            around.filter(|&last| masked_later && effects[..=last].iter().all(same_alpha));
+        // They go on right before a plug-in that takes the colours they hide, in the picture
+        // it gets (AE 26.2.1 has them too after effects that change the colours alone).
+        let hidden_for = (effects.iter())
+            .position(|(e, _)| e.takes_hidden_colors())
+            .filter(|&at| {
+                let before = &effects[..at];
+                masked_later && kept.last.is_none() && before.iter().all(same_alpha)
+            });
+        let masked_after = match hidden_for {
+            Some(at) => at.checked_sub(1),
+            None => masked_after,
+        };
         let whole = whole && around.is_none()
             || support.is_some() && {
                 let last = effects.iter().rposition(outside).unwrap_or(0);
@@ -4300,7 +4323,7 @@ impl Builder<'_, '_> {
             bounds_chain.push(drawn);
         }
         // (Those before it hand on the colours around that.)
-        if let Some(last) = around {
+        if let Some(last) = around.or(hidden_for) {
             bounds_chain[..=last].copy_from_slice(&input_all[..=last]);
         }
         let layer_bounds = *bounds_chain.last().unwrap_or(&IRect::EMPTY);
@@ -4685,9 +4708,10 @@ impl Builder<'_, '_> {
         };
         kept.masked(masked_first || under.is_some());
         kept.colors = under;
-        if let Some(m) = mask.filter(|_| masked_first)
+        if let Some(mut m) = mask.filter(|_| masked_first)
             && has_effects
         {
+            m.hides = hidden_for == Some(0);
             if kept.left > 0 && kept.colors.is_none() {
                 kept.colors = Some(match input {
                     OpInput::Image(id) => id,
@@ -4723,6 +4747,7 @@ impl Builder<'_, '_> {
             let frame = EffectFrame {
                 input_opaque: opaque,
                 input_all: Some(input_all[i]),
+                hidden_colors: mask.is_some() && hidden_for == Some(i),
                 ..frames[i]
             };
             opaque = opaque && self.still_opaque(&*effect, &instance, &frame, input_id);
@@ -4747,8 +4772,9 @@ impl Builder<'_, '_> {
                 }
             });
             if masked_after == Some(i)
-                && let Some(m) = mask
+                && let Some(mut m) = mask
             {
+                m.hides = hidden_for == Some(i + 1);
                 input = self.masked(layer, input, m, rois[i + 1], scale, content_rect);
                 (op_mask, opaque) = (None, false);
             }
@@ -4917,7 +4943,11 @@ impl Builder<'_, '_> {
         let key = h.finish();
         let value = stack.output_value();
         if let Some(&node) = self.dedup.get(&key) {
-            return MaskRef { node, value };
+            return MaskRef {
+                node,
+                value,
+                hides: false,
+            };
         }
         let node = stack.plan(&layer.path, full, region, ps, unit);
         let pixel_scale = node.pixel_scale;
@@ -4929,7 +4959,11 @@ impl Builder<'_, '_> {
             key,
             cacheable: true,
         });
-        MaskRef { node, value }
+        MaskRef {
+            node,
+            value,
+            hides: false,
+        }
     }
 
     /// `input` with `mask` applied, as a layer-space image covering `roi` (the
@@ -5135,6 +5169,7 @@ impl Builder<'_, '_> {
         if let Some(mask) = mask {
             self.nodes[mask.node.index()].key.hash(&mut h);
             mask.value.map(f32::to_bits).hash(&mut h);
+            mask.hides.hash(&mut h);
         }
         roi.hash(&mut h);
         scale.to_bits().hash(&mut h);
@@ -5502,6 +5537,8 @@ impl Builder<'_, '_> {
             first_of_solid: None,
             input_opaque: false,
             input_all: None,
+            hidden_colors: false,
+            input_rect: None,
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
             scale: 1.0 / scale,
@@ -5786,6 +5823,8 @@ impl Builder<'_, '_> {
             first_of_solid: None,
             input_opaque: false,
             input_all: None,
+            hidden_colors: false,
+            input_rect: None,
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
             scale: 1.0 / scale,
@@ -5942,6 +5981,11 @@ impl Builder<'_, '_> {
     ) -> Result<NodeId, RenderError> {
         let mut h = FxHasher::default();
         "effect".hash(&mut h);
+        let planned = &self.nodes[input.index()];
+        let frame = EffectFrame {
+            input_rect: (planned.pixel_scale == scale).then_some(planned.rect),
+            ..frame
+        };
         let (parameter_keys, document) = self.effect_keys(&*effect, &instance);
         // Effects may vary with time on their own (noise evolution, wiggle);
         // the others render the same picture at every time their parameters
