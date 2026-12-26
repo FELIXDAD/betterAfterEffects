@@ -270,7 +270,7 @@ fn part(line: &Line, inside: &[Line], drawn: &Drawings) -> At<Part> {
         "row" => Kind::Row,
         "column" => Kind::Column,
         "group" => Kind::Group,
-        "fold" => Kind::Fold,
+        "fold" => Kind::Fold(!line.flag("closed")),
         "tabs" => Kind::Tabs,
         "tab" => Kind::Tab,
         "menu" => Kind::Menu,
@@ -336,7 +336,7 @@ fn part(line: &Line, inside: &[Line], drawn: &Drawings) -> At<Part> {
         Kind::Row
             | Kind::Column
             | Kind::Group
-            | Kind::Fold
+            | Kind::Fold(_)
             | Kind::Tab
             | Kind::Slot
             | Kind::Line
