@@ -404,15 +404,22 @@ fn library(path: &Path) -> Option<PathBuf> {
 
 /// The functions a plug-in file can have to say itself which effects it has (AE
 /// calls one, and goes by what it says: also of a file whose PiPL is broken).
-pub const REGISTRATIONS: [&str; 2] = ["PluginDataEntryFunction2", "PluginDataEntryFunction"];
+///
+/// The third, of the SDK for AE 27, says words to search for and what the effect does
+/// after what the second says.
+pub const REGISTRATIONS: [&str; 3] = [
+    "PluginDataEntryFunction3",
+    "PluginDataEntryFunction2",
+    "PluginDataEntryFunction",
+];
 
 /// The library of plug-in `path` if it has one of [`REGISTRATIONS`]. Only the
 /// plug-in process may call it.
 pub fn registers_itself(path: &Path) -> Option<PathBuf> {
     let library = library(path)?;
     let bytes = std::fs::read(&library).ok()?;
-    // (Names of exports are kept as they are.)
-    let name = REGISTRATIONS[1].as_bytes();
+    // (Names of exports are kept as they are; the others begin with the first one's.)
+    let name = REGISTRATIONS[2].as_bytes();
     let has = bytes.windows(name.len()).any(|w| w == name);
     has.then_some(library)
 }
