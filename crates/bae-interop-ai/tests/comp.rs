@@ -360,9 +360,12 @@ fn area(clip: &[BezierPath]) -> f64 {
     clip.iter().map(area).sum::<f64>().abs()
 }
 
+/// A mask of [`mask`]: its name, where it is, what else it has.
+type Mask<'a> = (&'a str, [f64; 2], &'a [(&'a str, Value)]);
+
 #[test]
 fn masks_are_clipping_paths_and_soft_ones_pictures() {
-    let clip = |masks: &[(&str, [f64; 2], &[(&str, Value)])]| {
+    let clip = |masks: &[Mask<'_>]| {
         let (mut stage, comp) = solids(&["a"]);
         for (name, at, attrs) in masks {
             mask(&mut stage, name, *at, attrs);
@@ -460,6 +463,15 @@ fn mattes_are_opacity_masks() {
     };
     assert_eq!(path.subpaths[0].vertices[0], [50.0, 0.0]);
     assert_eq!(path.paints[0].brush, Brush::Solid([1.0; 4]));
+    // Copied with everything else, the matte that is turned off is no object; alone it is one.
+    let comp = at_start(&stage, &comp);
+    let all: Vec<PrimPath> = comp.layers.iter().map(|l| l.path.clone()).collect();
+    for (copied, name) in [(&all[..], "a"), (&all[..1], "m")] {
+        let made = copied_artwork(&comp, "Copied", copied, &mut no_picture);
+        let items = &made.doc.artboards[0].layers[0].items;
+        let names: Vec<_> = items.iter().map(AiItem::name).collect();
+        assert_eq!(names, [Some(name)]);
+    }
 }
 
 #[test]

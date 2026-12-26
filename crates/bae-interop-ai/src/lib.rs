@@ -69,7 +69,7 @@ pub use paste::{
     Artwork, Copied, Fit, LAYERS_OF_ARTWORK, NestedComp, Pictures, Piece, Placing, artwork_layers,
     read_clipboard, read_native,
 };
-pub use svg::write_svg;
+pub use svg::{outlined_in_svg, write_svg};
 pub use unlike::{Difference, Unlike};
 
 /// What a file looks like, from its first bytes.

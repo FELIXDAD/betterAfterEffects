@@ -67,6 +67,8 @@ became! {
     PictureOfMasks: "a picture, for its feathered masks",
     PictureOfMatte: "a picture, for its track matte",
     Outlines: "outlines, for the text animators",
+    OutlinesInSvg: "outlines: in an SVG text does not run down the page or along a path",
+    PlainLetters: "without faux bold and italic: Illustrator has none",
     NormalMode: "in normal mode: Illustrator does not have its blending mode",
     LeftOut: "left out: an adjustment layer",
     NotDrawn: "missing: it could not be drawn",
@@ -136,6 +138,7 @@ pub fn frame_artwork(comp: &EvaluatedComp, name: &str, outlines: bool, draw: Dra
 }
 
 /// The `layers` of `comp` as objects, each named after its layer; on its artboard where they are.
+/// Those that are turned off (mattes, say) only where all of them are.
 pub fn copied_artwork(
     comp: &EvaluatedComp,
     name: &str,
@@ -144,12 +147,18 @@ pub fn copied_artwork(
 ) -> Exported {
     let mut maker = Maker::new(false, draw);
     let by = square_pixels(comp);
-    let copied = (0..comp.layers.len()).filter(|i| {
-        let layer = &comp.layers[*i];
-        layer.active && layers.contains(&layer.path)
-    });
+    let all = comp.layers.iter().enumerate();
+    let mut copied: Vec<(usize, &EvaluatedLayer)> = all
+        .filter(|(_, l)| l.active && layers.contains(&l.path))
+        .collect();
+    if copied.iter().any(|(_, l)| l.visible) {
+        copied.retain(|(_, l)| l.visible);
+    }
     let mut layer = AiLayer::new(name);
-    layer.items = copied.filter_map(|i| maker.layer(comp, i, by, 0)).collect();
+    let objects = copied.iter();
+    layer.items = objects
+        .filter_map(|(i, _)| maker.layer(comp, *i, by, 0))
+        .collect();
     maker.finish(comp, name, vec![layer])
 }
 
@@ -612,6 +621,11 @@ impl<'d> Maker<'d> {
         let letters = !self.outlines && !animated && !matches!(on_path, Some(None));
         if letters {
             let style = &document.style;
+            let runs = document.runs.iter().map(|r| &r.style);
+            let faux = |s: &bae_model::TextStyle| s.faux_bold || s.faux_italic;
+            if runs.chain([style]).any(faux) {
+                self.note(layer, Became::PlainLetters);
+            }
             let mut text = AiText::new(&*document.text, &*style.font, style.font_size);
             text.document = Some(document.clone());
             text.path = on_path.flatten().map(Box::new);

@@ -17,7 +17,7 @@ const SETTLED: Duration = Duration::from_millis(150);
 
 /// The copy that is fetched, or was, and which copy is the last one.
 #[derive(Default)]
-pub(crate) struct Ahead {
+pub(super) struct Ahead {
     state: Mutex<State>,
     changed: Condvar,
 }

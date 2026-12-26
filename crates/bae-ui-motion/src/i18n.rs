@@ -51,6 +51,14 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "文字变成了轮廓，因为有文字动画",
     ),
     (
+        "outlines: in an SVG text does not run down the page or along a path",
+        "文字变成了轮廓，SVG 里没有竖排和沿路径的文字",
+    ),
+    (
+        "without faux bold and italic: Illustrator has none",
+        "文字的仿粗体、仿斜体没有带过去，Illustrator 没有这种字",
+    ),
+    (
         "in normal mode: Illustrator does not have its blending mode",
         "混合模式改成了正常，Illustrator 没有原来那种",
     ),

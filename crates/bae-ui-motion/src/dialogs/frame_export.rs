@@ -27,7 +27,7 @@ impl FrameExport {
     pub(crate) fn ui(
         &mut self,
         ctx: &egui::Context,
-        cx: &mut PanelContext<'_>,
+        cx: &PanelContext<'_>,
         session: &SharedSession,
     ) -> bool {
         let id = Id::new("bae-ui-motion.frame-export");

@@ -11,6 +11,7 @@ use bae_vector::{
     BlendMode, Brush, FillRule, Gradient, GradientKind, LineCap, LineJoin, StrokeStyle,
 };
 
+use crate::comp::{Became, Note};
 use crate::doc::{AiDocument, AiGroup, AiImage, AiItem, AiMask, AiPath, AiText};
 use crate::flat::{self, Look};
 use crate::native::{Ids, number};
@@ -51,6 +52,35 @@ pub fn write_svg(doc: &AiDocument) -> String {
     out.push_str(&svg.out);
     out.push_str("</svg>\n");
     out
+}
+
+/// The texts of `doc` that are outlines in its SVG.
+pub fn outlined_in_svg(doc: &AiDocument) -> Vec<Note> {
+    fn add(items: &[AiItem], layer: &str, out: &mut Vec<Note>) {
+        for item in items {
+            match item {
+                AiItem::Group(g) => add(&g.items, layer, out),
+                AiItem::Text(t) if !stays_text(t, &crate::letters::document_of(t)) => {
+                    let name = t.name.as_deref().unwrap_or(layer);
+                    out.push(Note {
+                        layer: name.to_owned(),
+                        what: Became::OutlinesInSvg,
+                    });
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    let layers = doc.artboards.first().map_or(&[][..], |b| &b.layers);
+    layers.iter().for_each(|l| add(&l.items, &l.name, &mut out));
+    out
+}
+
+/// Whether an SVG has a plain way to say `text`, one that others read: not down the page, nor
+/// along something.
+fn stays_text(text: &AiText, document: &TextDocument) -> bool {
+    document.line_orientation != LineOrientation::Vertical && text.path.is_none()
 }
 
 /// `text` between tags or quotes.
@@ -366,8 +396,7 @@ impl Svg {
 
     fn text(&mut self, text: &AiText) {
         let document = crate::letters::document_of(text);
-        // Columns and lines along something have no plain way to be said that others read.
-        if document.line_orientation == LineOrientation::Vertical || text.path.is_some() {
+        if !stays_text(text, &document) {
             self.group(&crate::letters::outlined(text));
             return;
         }
@@ -379,11 +408,35 @@ impl Svg {
         let about = self.named(text.name.as_deref().or(Some(&text.text)));
         let seen = Self::seen(text.opacity, text.blend, false);
         let place = Affine::translate((text.position[0], text.position[1])) * text.axes();
-        self.line(&format!(
-            "<text{about}{seen} transform=\"matrix({})\" xml:space=\"preserve\">{}</text>",
-            matrix(place),
-            spans(&document, &layout)
-        ));
+        let elements = |about: &str, part| {
+            let one = |(wide, spans): &([f64; 2], String)| {
+                let place = matrix(place * Affine::scale_non_uniform(wide[0], wide[1]));
+                let plain = "xml:space=\"preserve\"";
+                format!("<text{about} transform=\"matrix({place})\" {plain}>{spans}</text>")
+            };
+            let all = spans(&document, &layout, part);
+            all.iter().map(one).collect::<Vec<_>>().join("\n")
+        };
+        // A stroke under the letters is a text of its own below them: Illustrator has it on them
+        // whatever `paint-order` says.
+        let both = |s: &TextStyle| {
+            let stroked = s.stroke_color.is_some() && s.stroke_width > 0.0;
+            stroked && s.fill_color[3] > 0.0 && !s.stroke_over_fill
+        };
+        let runs = document.runs.iter().map(|r| &r.style);
+        let mut styles = runs.chain([&document.style]);
+        let scale = |s: &TextStyle| (s.horizontal_scale, s.vertical_scale);
+        let parts = match styles.clone().any(both) {
+            true => &[Part::Stroke, Part::Fill][..],
+            false => &[Part::Both],
+        };
+        if parts.len() > 1 || styles.any(|s| scale(s) != scale(&document.style)) {
+            self.line(&format!("<g{about}{seen}>"));
+            parts.iter().for_each(|p| self.line(&elements("", *p)));
+            self.line("</g>");
+        } else {
+            self.line(&elements(&format!("{about}{seen}"), Part::Both));
+        }
         text.clips.iter().for_each(|_| self.line("</g>"));
     }
 }
@@ -415,10 +468,19 @@ fn stroke_style(style: &StrokeStyle) -> String {
     out
 }
 
-/// The characters of `document`, a span for each piece of a line in one style, at its place.
-fn spans(document: &TextDocument, layout: &TextLayout) -> String {
+/// What of its letters a text shows.
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Both,
+    Stroke,
+    Fill,
+}
+
+/// The characters of `document`: a span for each piece of a line in one style, at its place. Those
+/// stretched the same way are together, their places in numbers stretched like them.
+fn spans(document: &TextDocument, layout: &TextLayout, part: Part) -> Vec<([f64; 2], String)> {
     let characters: Vec<char> = document.text.chars().collect();
-    let mut out = String::new();
+    let mut out: Vec<([f64; 2], String)> = Vec::new();
     for line in &layout.lines {
         // Where each piece in one style begins.
         let mut from = line.chars.start;
@@ -427,77 +489,102 @@ fn spans(document: &TextDocument, layout: &TextLayout) -> String {
             let first = style(from);
             let same = |i: &usize| style(*i) == first;
             let end = (from..line.chars.end).take_while(same).count() + from;
+            let at = &layout.chars[from];
             let pieces = layout.chars[from..end].iter();
             let written: String = pieces
                 .flat_map(|c| characters[c.source.clone()].iter())
                 .filter(|c| !matches!(c, '\r' | '\n' | '\u{3}'))
                 .collect();
-            if !written.trim().is_empty() {
-                let at = &layout.chars[from];
-                let _ = write!(
-                    out,
-                    "<tspan x=\"{}\" y=\"{}\"{}>{}</tspan>",
-                    number(at.origin.x),
-                    number(at.origin.y),
-                    span_style(first),
-                    escaped(&written)
-                );
-            }
             from = end;
+            if written.trim().is_empty() {
+                continue;
+            }
+            let part = SpanOf {
+                style: first,
+                part,
+                written: &written,
+            };
+            let wide = [first.horizontal_scale, first.vertical_scale];
+            let wide = wide.map(|v| if v > 0.0 { v / 100.0 } else { 1.0 });
+            let span = format!(
+                "<tspan x=\"{}\" y=\"{}\"{}>{}</tspan>",
+                number(at.origin.x / wide[0]),
+                number(at.origin.y / wide[1]),
+                part.attributes(),
+                escaped(&written)
+            );
+            match out.iter_mut().find(|(w, _)| *w == wide) {
+                Some((_, spans)) => spans.push_str(&span),
+                None => out.push((wide, span)),
+            }
         }
     }
     out
 }
 
-fn span_style(style: &TextStyle) -> String {
-    let mut out = format!(" font-size=\"{}\"", number(style.font_size));
-    let (family, weight, italic) = family_of(&style.font);
-    // Illustrator goes by the name of the font itself, a browser by the family.
-    let _ = write!(
-        out,
-        " font-family=\"'{}', '{}'\"",
-        escaped(&style.font),
-        escaped(&family)
-    );
-    if weight != 400 {
-        let _ = write!(out, " font-weight=\"{weight}\"");
-    }
-    if italic || style.faux_italic {
-        out.push_str(" font-style=\"italic\"");
-    }
-    match style.fill_color[3] > 0.0 {
-        true => {
-            let c = style.fill_color.map(|v| v as f32);
-            let _ = write!(out, " fill=\"{}\"", color(&c));
-        }
-        false => out.push_str(" fill=\"none\""),
-    }
-    if let Some(c) = style.stroke_color.filter(|_| style.stroke_width > 0.0) {
-        let c = c.map(|v| v as f32);
+/// What a span shows.
+struct SpanOf<'a> {
+    style: &'a TextStyle,
+    part: Part,
+    written: &'a str,
+}
+
+impl SpanOf<'_> {
+    fn attributes(&self) -> String {
+        let SpanOf {
+            style,
+            part,
+            written,
+        } = *self;
+        // (Raised and lowered letters are smaller, and at their place already.)
+        let size = match style.baseline_option {
+            BaselineOption::Normal => style.font_size,
+            _ => style.font_size * 0.583,
+        };
+        let mut out = format!(" font-size=\"{}\"", number(size));
+        let (family, weight, italic) = family_of(&style.font);
+        // Illustrator goes by the name of the font itself, a browser by the family.
         let _ = write!(
             out,
-            " stroke=\"{}\" stroke-width=\"{}\"",
-            color(&c),
-            number(style.stroke_width)
+            " font-family=\"'{}', '{}'\"",
+            escaped(&style.font),
+            escaped(&family)
         );
-        if !style.stroke_over_fill {
-            out.push_str(" paint-order=\"stroke\"");
+        // (With a weight Illustrator looks for the family, and takes the Chinese of another place. The
+        // first name says it already; the weight is for who does not have that font.)
+        let chinese = |c: char| ('\u{2E80}'..='\u{9FFF}').contains(&c);
+        if weight != 400 && !written.contains(chinese) {
+            let _ = write!(out, " font-weight=\"{weight}\"");
         }
+        if italic || style.faux_italic {
+            out.push_str(" font-style=\"italic\"");
+        }
+        match style.fill_color[3] > 0.0 && part != Part::Stroke {
+            true => {
+                let c = style.fill_color.map(|v| v as f32);
+                let _ = write!(out, " fill=\"{}\"", color(&c));
+            }
+            false => out.push_str(" fill=\"none\""),
+        }
+        let stroke = style.stroke_color.filter(|_| part != Part::Fill);
+        if let Some(c) = stroke.filter(|_| style.stroke_width > 0.0) {
+            let c = c.map(|v| v as f32);
+            let _ = write!(
+                out,
+                " stroke=\"{}\" stroke-width=\"{}\"",
+                color(&c),
+                number(style.stroke_width)
+            );
+        }
+        if style.tracking != 0.0 {
+            let by = number(style.tracking / 1000.0 * style.font_size);
+            let _ = write!(out, " letter-spacing=\"{by}\"");
+        }
+        if style.small_caps {
+            out.push_str(" font-variant=\"small-caps\"");
+        }
+        out
     }
-    if style.tracking != 0.0 {
-        let by = number(style.tracking / 1000.0 * style.font_size);
-        let _ = write!(out, " letter-spacing=\"{by}\"");
-    }
-    if style.baseline_option != BaselineOption::Normal {
-        out.push_str(match style.baseline_option {
-            BaselineOption::Superscript => " baseline-shift=\"super\"",
-            _ => " baseline-shift=\"sub\"",
-        });
-    }
-    if style.small_caps {
-        out.push_str(" font-variant=\"small-caps\"");
-    }
-    out
 }
 
 /// The family of the font with this PostScript name, its weight, and whether it leans.

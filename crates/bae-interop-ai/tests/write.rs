@@ -7,7 +7,7 @@ use bae_interop_ai::{
     AiDocument, AiGroup, AiImage, AiItem, AiLayer, AiMask, AiPath, AiText, AiTextPath, Artboard,
     read_bytes, read_native, write_native, write_pdf, write_svg,
 };
-use bae_model::{BezierPath, StyleRun, TextDocument};
+use bae_model::{BaselineOption, BezierPath, StyleRun, TextDocument};
 use bae_vector::kurbo::{Affine, Point};
 use bae_vector::{
     BlendMode, Brush, Composite, FillRule, Gradient, GradientKind, GradientStop, LineCap, LineJoin,
@@ -586,6 +586,41 @@ fn an_svg_has_a_group_for_each_layer() {
     let wanted = ["Away_too", "Gradients", "Shapes (1)", "组合", "Texts"];
     assert_eq!(layers, wanted);
     assert!(svg.contains(">Hello (you) </tspan>") && svg.contains("stop-opacity=\"0.25\""));
+}
+
+#[test]
+fn stretched_and_raised_letters_are_the_same_in_an_svg() {
+    let mut document = TextDocument::new("wide2", "HelveticaNeue-Bold", 40.0);
+    document.style.horizontal_scale = 150.0;
+    let mut raised = document.style.clone();
+    raised.horizontal_scale = 100.0;
+    raised.baseline_option = BaselineOption::Superscript;
+    document.runs = vec![StyleRun {
+        start: 4,
+        style: raised,
+    }];
+    let mut text = AiText::new("wide2", "HelveticaNeue-Bold", 40.0);
+    text.document = Some(Box::new(document));
+    let place = Affine::translate((20.0, 100.0));
+    let mut layer = AiLayer::new("Letters");
+    layer.items = vec![AiItem::Text(text.placed(place).expect("a place"))];
+    let mut board = Artboard::new("Frame", [300.0, 150.0]);
+    board.layers = vec![layer];
+    let svg = write_svg(&AiDocument {
+        artboards: vec![board],
+        ..AiDocument::default()
+    });
+    put("stretched.svg", svg.as_bytes());
+    // One text for each way to stretch, both in one group.
+    assert!(svg.contains("matrix(1.5 0 0 1 20 100)"), "{svg}");
+    assert!(svg.contains("matrix(1 0 0 1 20 100)"), "{svg}");
+    let raised = svg.lines().find(|l| l.contains(">2</tspan>")).unwrap();
+    let number = |name: &str| -> f64 {
+        let (_, rest) = raised.split_once(&format!(" {name}=\"")).unwrap();
+        rest.split_once('"').unwrap().0.parse().unwrap()
+    };
+    assert!(number("x") > 80.0 && number("y") < -5.0, "{raised}");
+    assert!(near(number("font-size"), 40.0 * 0.583), "{raised}");
 }
 
 #[test]

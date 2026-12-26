@@ -6,10 +6,11 @@
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use bae_interop_ai::{
     AiDocument, Became, Exported, Note, Picture, Shot, copied_artwork, copied_contents,
-    frame_artwork, write_native, write_pdf, write_plain_pdf, write_svg,
+    frame_artwork, outlined_in_svg, write_native, write_pdf, write_plain_pdf, write_svg,
 };
 use bae_model::{PrimPath, PrimType, Stage, Time};
 use bae_motion::query;
@@ -106,6 +107,7 @@ impl Frame {
 /// Edit ▸ Copy, after BAE has its own copy: the same for Illustrator, on the system clipboard as
 /// soon as it is made. (What has no outlines at all, footage, stays BAE's alone.)
 pub(crate) fn copied(cx: &PanelContext<'_>, session: &SharedSession) {
+    let asked = Instant::now();
     let (source, ahead, what) = {
         let s = session.lock();
         let Some(source) = s.artwork.source.clone() else {
@@ -129,8 +131,10 @@ pub(crate) fn copied(cx: &PanelContext<'_>, session: &SharedSession) {
         return;
     };
     let turn = ahead.turn_to_offer();
+    // (All that the window's thread does for it.)
+    let window = asked.elapsed();
     let work = move || {
-        let began = std::time::Instant::now();
+        let began = Instant::now();
         let over = || ahead.turn_to_offer() != turn;
         let made = frame.make(COPIED_PIXELS, &over, |comp, draw| match &what {
             What::Layers(layers) => copied_artwork(comp, &frame.name, layers, draw),
@@ -152,8 +156,8 @@ pub(crate) fn copied(cx: &PanelContext<'_>, session: &SharedSession) {
         let put = ahead.offer(turn, &*source, data);
         let all = began.elapsed().as_millis();
         tracing::info!(
-            "copied for Illustrator: {objects} objects, made in {ms} ms, on the clipboard after \
-             {all} ms: {put}; {:?}",
+            "copied for Illustrator: {objects} objects, {window:.1?} of the window's time, made in \
+             {ms} ms, on the clipboard after {all} ms: {put}; {:?}",
             made.notes
         );
     };
@@ -246,10 +250,13 @@ pub(crate) fn export(
         let made = frame.make(EXPORTED_PIXELS, &|| false, |comp, draw| {
             frame_artwork(comp, &frame.name, outlines, draw)
         });
-        let written = made.and_then(|made| {
+        let written = made.and_then(|mut made| {
             let data = match format {
                 Format::Pdf => write_pdf(&made.doc),
-                Format::Svg => write_svg(&made.doc).into_bytes(),
+                Format::Svg => {
+                    made.notes.extend(outlined_in_svg(&made.doc));
+                    write_svg(&made.doc).into_bytes()
+                }
             };
             std::fs::write(&path, data).map_err(|e| e.to_string())?;
             Ok(made.notes)
@@ -333,7 +340,7 @@ fn report(notes: &[Note], file: &str) -> String {
         }
         let more = if of.len() > LISTED { ", …" } else { "" };
         of.truncate(LISTED);
-        out += &format!("\n\n{}\n{}{more}", tr(what.text()), of.join(", "));
+        out += &format!("\n\n{}{more}: {}", of.join(", "), tr(what.text()));
     }
     out
 }
@@ -355,7 +362,7 @@ mod tests {
             note("Glow", Became::PictureOfEffects),
         ];
         let said = report(&notes, "a.pdf");
-        assert!(said.contains("\nGlow, Shine\n"), "{said}");
-        assert!(said.ends_with("\nPhoto"), "{said}");
+        assert!(said.contains("\nGlow, Shine: "), "{said}");
+        assert!(said.contains("\nPhoto: "), "{said}");
     }
 }

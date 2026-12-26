@@ -171,9 +171,17 @@ impl Clipboard {
         }
     }
 
+    /// The number of the last copy in BAE.
     #[cfg(test)]
-    pub(crate) fn ahead_of_tests(&self) -> Arc<Ahead> {
-        self.ahead.clone()
+    pub(crate) fn turn_to_offer(&self) -> u64 {
+        self.ahead.turn_to_offer()
+    }
+
+    /// Puts something on the system clipboard as made of the copy `turn`.
+    #[cfg(test)]
+    pub(crate) fn offer(&self, turn: u64) -> bool {
+        let source = self.source.clone().expect("a clipboard");
+        self.ahead.offer(turn, &*source, [vec![1], vec![2]])
     }
 
     /// Whether what Illustrator copied was read before it is pasted.

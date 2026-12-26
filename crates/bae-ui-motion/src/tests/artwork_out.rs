@@ -121,31 +121,24 @@ fn copied_layers_are_there_for_illustrator() {
     assert!(!h.session().lock().artwork.is_last());
 }
 
-/// Somebody copies elsewhere while BAE's copy is made: theirs stays.
+/// Somebody copies elsewhere while BAE's copy is made: theirs stays. And of two copies in BAE only
+/// the last one goes there.
 #[test]
-fn a_later_copy_elsewhere_is_not_replaced() {
-    let mut h = Harness::new();
-    let (_, layer) = with_a_rectangle(&mut h);
+fn a_later_copy_is_not_replaced() {
     let board = Arc::new(Board::default());
-    h.session().lock().artwork.source = Some(board.clone());
-    let ahead = {
-        let s = h.session();
-        let s = s.lock();
-        s.artwork.copied_here();
-        s.artwork.ahead_of_tests()
-    };
-    let turn = ahead.turn_to_offer();
+    let mut clipboard = crate::artwork::Clipboard::default();
+    clipboard.source = Some(board.clone());
+    clipboard.copied_here();
     board.copy(None);
-    assert!(!ahead.offer(turn, &*board, [vec![1], vec![2]]));
+    assert!(!clipboard.offer(clipboard.turn_to_offer()));
     assert_eq!(board.now(), 1);
-    // And of two copies in BAE only the last one goes there.
-    h.session().lock().selected_layers = vec![layer];
-    h.session().lock().artwork.copied_here();
-    let old = ahead.turn_to_offer();
-    h.session().lock().artwork.copied_here();
-    assert!(!ahead.offer(old, &*board, [vec![1], vec![2]]));
-    assert!(ahead.offer(ahead.turn_to_offer(), &*board, [vec![1], vec![2]]));
-    assert!(!h.session().lock().artwork.is_last());
+    clipboard.copied_here();
+    let old = clipboard.turn_to_offer();
+    clipboard.copied_here();
+    assert!(!clipboard.offer(old));
+    assert!(clipboard.offer(clipboard.turn_to_offer()));
+    assert_eq!(board.now(), 2);
+    assert!(!clipboard.is_last());
 }
 
 #[test]
