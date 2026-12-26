@@ -90,7 +90,7 @@ impl AppModule for EditUiModule {
                     let (source, program) = (source.clone(), session.clone());
                     Box::new(monitor::MonitorPanel::new(source, program, kit.clone()))
                 }),
-                // Covers in part: `pr:PR-AUD-010`: only stereo, no solo, no choices
+                // Covers in part: `pr:PR-AUD-010`: only stereo, no solo, no valleys
                 "edit_meters" => PanelKind::new(*title, move |_| {
                     Box::new(meters::MetersPanel::new(session.clone()))
                 }),
