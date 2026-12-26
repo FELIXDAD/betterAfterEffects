@@ -194,7 +194,8 @@ fn read_maps(maps: &Encoded) -> Option<Vec<(TreeID, Part)>> {
             }
             1 => Part::Attrs(live.into_iter().map(AttrName::from).collect()),
             2 => {
-                let attr = attr_without_keys(&text);
+                let mut attr = attr_without_keys(&text);
+                attr.value = editions::read(texts.iter().copied()).or(attr.value);
                 Part::Attr((&*path[1]).into(), attr, live.contains(&K_KEYS))
             }
             _ if path[2] == K_KEYS => {
