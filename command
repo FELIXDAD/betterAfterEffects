@@ -1,0 +1,1 @@
+cargo build --locked -p bae && pip install pillow --quiet; pwsh -c "Set-DisplayResolution -Width 1920 -Height 1080 -Force" >/dev/null; python tools/windows/run_all.py target/debug/bae.exe "$OUT/r" change_scale; s=$?; cargo test --locked -p bae --lib -- win_dpi || cargo test --locked -p bae -- win_dpi; exit $s

@@ -1,0 +1,12 @@
+2026-12-26T22:27:49.585525Z  INFO main bae::startup: BAE 0.2.5 (x86_64-windows, debug)
+2026-12-26T22:27:49.597813Z  INFO main bae_aex: bae-aex-runner not found: AE plug-ins are not loaded
+2026-12-26T22:27:49.598524Z  WARN bae-audio-device bae_ui_motion::session: Audio output unavailable error=Audio output device unavailable
+2026-12-26T22:27:49.607081Z  INFO             main bae::cep: CEP extension folders ["D:\\a\\_temp\\o\\r\\change_scale\\home\\data\\CEP/extensions"], PlayerDebugMode off
+2026-12-26T22:27:49.608688Z  INFO             main bae_agent::http: MCP endpoint on http://127.0.0.1:52735/mcp
+2026-12-26T22:27:49.608803Z  INFO             main bae::agent_host: MCP endpoint on http://127.0.0.1:52735/mcp
+2026-12-26T22:27:50.348040Z  INFO     bae-ui-fonts bae_ui::theme: UI fonts: Segoe UI, Microsoft YaHei UI, Yu Gothic UI, Malgun Gothic, Segoe UI Symbol, Segoe UI, Microsoft YaHei UI (748.3 ms)
+2026-12-26T22:27:50.420366Z  INFO             main bae_gpu::context: GPU device created adapter=Microsoft Basic Render Driver backend=Dx12 device_type=Cpu driver=10.0.26100.33648
+2026-12-26T22:27:50.433576Z  INFO             main bae::shell: window surface: Rgba16Float, Mailbox
+2026-12-26T22:27:55.284029Z  WARN      bae-warm-up bae_vector::render: vector shapes and text are rasterized on the CPU (adapter "Microsoft Basic Render Driver" is Cpu)
+2026-12-26T22:27:56.778783Z  INFO       font names bae: the names of 262 fonts read in 20µs
+2026-12-26T22:28:24.594648Z  INFO      bae-warm-up bae_gpu::warm_up: warm-up done in 34s (audio output 116µs, fonts 6s, font names 150µs, vector renderer 2µs, built-in script panels 34ms, compositor (text and shapes) 2s, vertical text 6ms, compositor 14s, expressions 13ms, Photoshop decoder 217µs, Windows movie decoders 1s, render queue templates 142µs, Lumetri Scopes 2s, media browser thumbnails 227µs, footage focus watcher 93µs, import format registry 89µs, script prelude 38µs, animation preset directory 86µs, AE plug-in frames 2s, conformed audio and media index 380µs, disk preview cache 927µs, compositor (blend modes) 6µs, motion tracker 7s, vision sequence renderer 34µs, content-aware fill target 182µs, agent frames 1s)

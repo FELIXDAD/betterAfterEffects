@@ -1,0 +1,23 @@
+scale before: 100
+window -11 -11 1931 1019 in front: True
+window -11 -11 1931 1019 in front: True
+window -11 -11 1931 1019 screen above the taskbar 0 0 1920 1008
+RESULT ok  150 %: the maximized window's contents end (0, 0, 0) pixels from the left, right and bottom
+150 %: bar 34..63, content from 64, colours [(1904, (29, 29, 29))]
+RESULT ok  150 %: 1 rows below the menu bar, 0 pixels of another colour
+window -8 -8 1928 1040 in front: True
+window -8 -8 1928 1040 screen above the taskbar 0 0 1920 1032
+RESULT ok  100 %: the maximized window's contents end (0, 0, 0) pixels from the left, right and bottom
+100 %: bar 23..42, content from 43, colours [(1904, (29, 29, 29))]
+RESULT ok  100 %: 1 rows below the menu bar, 0 pixels of another colour
+window -9 -9 1929 1029 in front: True
+window -9 -9 1929 1029 screen above the taskbar 0 0 1920 1020
+RESULT ok  125 %: the maximized window's contents end (0, 0, 0) pixels from the left, right and bottom
+125 %: bar 29..53, content from 54, colours [(1902, (29, 29, 29))]
+RESULT ok  125 %: 1 rows below the menu bar, 0 pixels of another colour
+window -11 -11 1931 1019 in front: True
+window -11 -11 1931 1019 screen above the taskbar 0 0 1920 1008
+RESULT ok  150 %: the maximized window's contents end (0, 0, 0) pixels from the left, right and bottom
+150 %: bar 34..63, content from 64, colours [(1904, (29, 29, 29))]
+RESULT ok  150 %: 1 rows below the menu bar, 0 pixels of another colour
+RESULT failed: 0
