@@ -1,0 +1,641 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "已量打开、拉宽和最小状态。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-PRESETMANAGER-001",
+      "covers": [
+        "ps:menu/edit-1214"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "编辑 → 预设 → 预设管理器",
+      "result": "窗口 1000 × 702 物理像素，折算 666.67 × 468.0 px。类型为等高线，当前显示 12 项。无选择时，完成和载入可用。存储设置、重命名、删除灰显。",
+      "screenshot": "preset-manager.png"
+    },
+    {
+      "id": "PS-PRESETMANAGER-002",
+      "covers": [
+        "ps:menu/edit-1214"
+      ],
+      "start": "窗口已打开",
+      "action": "拖右下角，向右 380、向下 220 物理像素",
+      "result": "窗口 1380 × 922 物理像素，折算 920.0 × 614.67 px。本机 preset-manager-wide.png。",
+      "screenshot": "preset-manager-wide.png"
+    },
+    {
+      "id": "PS-PRESETMANAGER-003",
+      "covers": [
+        "ps:menu/edit-1214"
+      ],
+      "start": "窗口已打开",
+      "action": "拖右下角向左上至不能缩小",
+      "result": "窗口 1000 × 702 物理像素，折算 666.67 × 468.0 px。本机 preset-manager-min.png。",
+      "screenshot": "preset-manager-min.png"
+    },
+    {
+      "id": "PS-PRESETMANAGER-004",
+      "covers": [
+        "ps:menu/edit-1214"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        1000,
+        702
+      ],
+      "size": [
+        666.67,
+        468.0
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "预设类型",
+          "rect": [
+            38.0,
+            42.67,
+            87.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "等高线",
+          "rect": [
+            129.33,
+            40.0,
+            120.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            491.33,
+            72.0,
+            16.0,
+            356.67
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "完成",
+          "rect": [
+            533.33,
+            50.0,
+            116.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "载入...",
+          "rect": [
+            533.33,
+            96.67,
+            116.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "存储设置...",
+          "rect": [
+            533.33,
+            132.67,
+            116.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "重命名...",
+          "rect": [
+            533.33,
+            179.33,
+            116.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "删除",
+          "rect": [
+            533.33,
+            216.0,
+            116.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#262626",
+        "#FFFFFF",
+        "#3C3C3C"
+      ],
+      "ink": [
+        {
+          "label": "缩览图列表",
+          "rect": [
+            28.0,
+            70.67,
+            480.0,
+            359.33
+          ]
+        },
+        {
+          "label": "设置",
+          "rect": [
+            468.0,
+            42.67,
+            32.0,
+            10.67
+          ]
+        }
+      ],
+      "screenshot": "preset-manager.png",
+      "fields": [],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#2B2B2B",
+          "pixels": 346456
+        },
+        {
+          "color": "#323232",
+          "pixels": 221855
+        },
+        {
+          "color": "#292929",
+          "pixels": 17803
+        },
+        {
+          "color": "#262626",
+          "pixels": 14818
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 9689
+        },
+        {
+          "color": "#383838",
+          "pixels": 849
+        },
+        {
+          "color": "#3B3B3B",
+          "pixels": 556
+        },
+        {
+          "color": "#737373",
+          "pixels": 473
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        1380,
+        922
+      ],
+      "size": [
+        920.0,
+        614.67
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "预设类型",
+          "rect": [
+            38.0,
+            42.67,
+            87.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "等高线",
+          "rect": [
+            129.33,
+            40.0,
+            120.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            744.0,
+            72.0,
+            16.0,
+            502.67
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "完成",
+          "rect": [
+            786.0,
+            50.0,
+            116.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "载入...",
+          "rect": [
+            786.0,
+            96.67,
+            116.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "存储设置...",
+          "rect": [
+            786.0,
+            132.67,
+            116.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "重命名...",
+          "rect": [
+            786.0,
+            179.33,
+            116.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "删除",
+          "rect": [
+            786.0,
+            216.0,
+            116.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#262626",
+        "#FFFFFF",
+        "#151515"
+      ],
+      "ink": [
+        {
+          "label": "缩览图列表",
+          "rect": [
+            28.0,
+            70.67,
+            732.67,
+            505.33
+          ]
+        },
+        {
+          "label": "设置",
+          "rect": [
+            721.33,
+            42.67,
+            32.0,
+            10.67
+          ]
+        }
+      ],
+      "screenshot": "preset-manager-wide.png",
+      "fields": [],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#2B2B2B",
+          "pixels": 783989
+        },
+        {
+          "color": "#323232",
+          "pixels": 316814
+        },
+        {
+          "color": "#292929",
+          "pixels": 23278
+        },
+        {
+          "color": "#262626",
+          "pixels": 16991
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 9689
+        },
+        {
+          "color": "#383838",
+          "pixels": 849
+        },
+        {
+          "color": "#3B3B3B",
+          "pixels": 556
+        },
+        {
+          "color": "#737373",
+          "pixels": 473
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        1000,
+        702
+      ],
+      "size": [
+        666.67,
+        468.0
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "预设类型",
+          "rect": [
+            38.0,
+            42.67,
+            87.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "等高线",
+          "rect": [
+            129.33,
+            40.0,
+            120.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            490.67,
+            72.0,
+            16.0,
+            356.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "完成",
+          "rect": [
+            532.67,
+            50.0,
+            116.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "载入...",
+          "rect": [
+            532.67,
+            96.67,
+            116.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "存储设置...",
+          "rect": [
+            532.67,
+            132.67,
+            116.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "重命名...",
+          "rect": [
+            532.67,
+            179.33,
+            116.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "删除",
+          "rect": [
+            532.67,
+            216.0,
+            116.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#262626",
+        "#FFFFFF",
+        "#3C3C3C"
+      ],
+      "ink": [
+        {
+          "label": "缩览图列表",
+          "rect": [
+            28.0,
+            70.67,
+            479.33,
+            358.67
+          ]
+        },
+        {
+          "label": "设置",
+          "rect": [
+            468.0,
+            42.67,
+            32.0,
+            10.67
+          ]
+        }
+      ],
+      "screenshot": "preset-manager-min.png",
+      "fields": [],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#2B2B2B",
+          "pixels": 345229
+        },
+        {
+          "color": "#323232",
+          "pixels": 223114
+        },
+        {
+          "color": "#292929",
+          "pixels": 17778
+        },
+        {
+          "color": "#262626",
+          "pixels": 14811
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 9689
+        },
+        {
+          "color": "#383838",
+          "pixels": 849
+        },
+        {
+          "color": "#3B3B3B",
+          "pixels": 556
+        },
+        {
+          "color": "#737373",
+          "pixels": 473
+        }
+      ]
+    }
+  ]
+}
