@@ -1,0 +1,19 @@
+warning: function `worth` is never used
+   --> crates/bae-platform/src/clipboard.rs:188:4
+    |
+188 | fn worth(kind: &str, all: &[String]) -> bool {
+    |    ^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `bae-platform` (lib) generated 1 warning
+   Compiling bae-effects v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-effects)
+    Finished `test` profile [unoptimized] target(s) in 8.09s
+     Running unittests src/lib.rs (target/debug/build/bae-effects/09019c4cbb60e6f4/out/bae_effects-09019c4cbb60e6f4)
+
+running 2 tests
+test transitions::mix::tests::the_parts_are_premieres ... ok
+test transitions::mix::tests::the_curve_is_premieres ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 100 filtered out; finished in 0.00s
+
