@@ -127,7 +127,7 @@ jobs:
         # These are the crates whose tests run egui.
         run: |
           failed=0
-          for crate in bae-ui bae-ui-motion bae-shell bae; do
+          for crate in bae-ui bae-ui-motion bae-ui-draw bae-ui-edit bae-shell bae; do
             cargo test --locked --no-fail-fast -p "$crate" || failed=1
           done
           exit $failed

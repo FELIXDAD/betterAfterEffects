@@ -1032,7 +1032,7 @@ impl Document {
         });
         format!(
             "{} - {}{mark}{branch}{viewing}",
-            bae_platform::APP_NAME,
+            bae_platform::product().name,
             self.display_name()
         )
     }

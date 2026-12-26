@@ -247,7 +247,7 @@ impl AppModule for McpCliModule {
             let served = bae_agent::run_stdio(server);
             let stage = &workspace.lock().project.stage;
             if projects.is_some_and(|p| p.unsaved(stage)) {
-                eprintln!("{} mcp: {}", bae_platform::BINARY_NAME, tr(LOST));
+                eprintln!("{} mcp: {}", bae_platform::product().binary, tr(LOST));
             }
             served?;
             Ok(ExitCode::SUCCESS)

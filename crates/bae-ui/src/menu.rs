@@ -41,7 +41,8 @@ use bae_model::Stage;
 use crate::action::{ActionHandler, ActionInfo, Invocation};
 use crate::dock::PanelId;
 
-/// Top-level menus in After Effects order. Contributed menus not listed here come
+/// Top-level menus in After Effects', Illustrator's and Premiere's order (no two of them
+/// have the same menus the other way round). Contributed menus not listed here come
 /// after them (before Window and Help), in first-registration order. `App` is the
 /// macOS application menu (AE's "After Effects" menu: About, Settings, Quit …).
 pub const MENU_ORDER: &[&str] = &[
@@ -50,6 +51,13 @@ pub const MENU_ORDER: &[&str] = &[
     "Edit",
     "Composition",
     "Layer",
+    "Object",
+    "Type",
+    "Select",
+    "Clip",
+    "Sequence",
+    "Markers",
+    "Graphics and Titles",
     "Effect",
     "Animation",
     "View",

@@ -12,11 +12,17 @@
 //! | system plugins | `/Library/Application Support/BAE/Plug-ins` | `%CommonProgramFiles%\BAE\Plug-ins` | `/usr/lib/bae/plugins` |
 //! | bundled plugins | `BAE.app/Contents/PlugIns` | `<exe dir>\Plug-ins` | `<exe dir>/plugins` |
 //!
+//! That is BAE's. BAI and BPR, opened on their own, have folders of their own named
+//! after them, next to BAE's. They use BAE's plug-ins, and read and write there what a
+//! user should not have to set in each program ([`AppDirs::common_config`]).
+//!
 //! Setting `BAE_HOME=<dir>` puts everything under `<dir>` (portable installs, tests,
-//! CI). Project-local plugins (`<project>/plugins`) are resolved by the plugin host.
+//! CI); BAI and BPR use `<dir>/bai` and `<dir>/bpr`. Project-local plugins (`<project>/plugins`) are resolved by the plugin host.
 
 use std::io;
 use std::path::{Path, PathBuf};
+
+use crate::Product;
 
 /// The user's videos folder: the Videos known folder on Windows
 /// (`FOLDERID_Videos`, wherever the user moved it), `~/Movies` on macOS,
@@ -106,6 +112,12 @@ pub struct AppDirs {
     pub system_plugins: Option<PathBuf>,
     /// Plugins shipped with the application, if the executable location is known.
     pub bundled_plugins: Option<PathBuf>,
+    /// Settings the programs have in common: BAE's [`Self::config`], also when BAE is not
+    /// installed.
+    pub common_config: PathBuf,
+    /// Machine-local state the programs have in common (where footage is on this
+    /// computer): BAE's [`Self::state`].
+    pub common_state: PathBuf,
     /// `true` when relocated through [`HOME_ENV`] or [`AppDirs::under_root`].
     pub portable: bool,
 }
@@ -117,17 +129,39 @@ impl AppDirs {
             return Ok(Self::under_root(PathBuf::from(root)));
         }
         let base = directories::BaseDirs::new().ok_or(DirsError::NoHome)?;
-        Ok(Self::from_base(&base))
+        Ok(Self::from_base(&base, &crate::BAE)
+            .for_product(crate::product(), |p| Self::from_base(&base, p)))
+    }
+
+    /// BAE's folders (`self`) as `product` uses them: its own, but BAE's plug-ins and
+    /// what the programs have in common.
+    fn for_product(self, product: &Product, named: impl FnOnce(&Product) -> Self) -> Self {
+        if *product == crate::BAE {
+            return self;
+        }
+        Self {
+            user_plugins: self.user_plugins,
+            system_plugins: self.system_plugins,
+            common_config: self.common_config,
+            common_state: self.common_state,
+            ..named(product)
+        }
     }
 
     /// Puts every directory under `root` (portable mode / tests).
     pub fn under_root(root: impl Into<PathBuf>) -> Self {
         let root = root.into();
+        Self::rooted(&root).for_product(crate::product(), |p| Self::rooted(&root.join(p.binary)))
+    }
+
+    fn rooted(root: &Path) -> Self {
         let logs = root.join("logs");
         Self {
             config: root.join("config"),
             data: root.join("data"),
             state: root.join("state"),
+            common_config: root.join("config"),
+            common_state: root.join("state"),
             cache: root.join("cache"),
             crash_reports: logs.join("crashes"),
             logs,
@@ -139,14 +173,16 @@ impl AppDirs {
     }
 
     #[cfg(target_os = "macos")]
-    fn from_base(base: &directories::BaseDirs) -> Self {
-        let support = base.data_dir().join(crate::APP_NAME); // ~/Library/Application Support/BAE
-        let logs = base.home_dir().join("Library/Logs").join(crate::APP_NAME);
+    fn from_base(base: &directories::BaseDirs, product: &Product) -> Self {
+        let support = base.data_dir().join(product.name); // ~/Library/Application Support/BAE
+        let logs = base.home_dir().join("Library/Logs").join(product.name);
         Self {
             config: support.clone(),
             data: support.clone(),
             state: support.join("State"),
-            cache: base.cache_dir().join(crate::APP_NAME),
+            common_config: support.clone(),
+            common_state: support.join("State"),
+            cache: base.cache_dir().join(product.name),
             crash_reports: logs.join("Crashes"),
             logs,
             user_plugins: support.join("Plug-ins"),
@@ -157,14 +193,16 @@ impl AppDirs {
     }
 
     #[cfg(windows)]
-    fn from_base(base: &directories::BaseDirs) -> Self {
-        let roaming = base.config_dir().join(crate::APP_NAME); // %APPDATA%\BAE
-        let local = base.data_local_dir().join(crate::APP_NAME); // %LOCALAPPDATA%\BAE
+    fn from_base(base: &directories::BaseDirs, product: &Product) -> Self {
+        let roaming = base.config_dir().join(product.name); // %APPDATA%\BAE
+        let local = base.data_local_dir().join(product.name); // %LOCALAPPDATA%\BAE
         let logs = local.join("Logs");
         let system_plugins = std::env::var_os("CommonProgramFiles")
             .filter(|v| !v.is_empty())
-            .map(|dir| PathBuf::from(dir).join(crate::APP_NAME).join("Plug-ins"));
+            .map(|dir| PathBuf::from(dir).join(product.name).join("Plug-ins"));
         Self {
+            common_config: roaming.clone(),
+            common_state: local.join("State"),
             config: roaming,
             data: local.clone(),
             state: local.join("State"),
@@ -179,8 +217,8 @@ impl AppDirs {
     }
 
     #[cfg(not(any(target_os = "macos", windows)))]
-    fn from_base(base: &directories::BaseDirs) -> Self {
-        let name = crate::BINARY_NAME;
+    fn from_base(base: &directories::BaseDirs, product: &Product) -> Self {
+        let name = product.binary;
         let data = base.data_dir().join(name);
         let state = base
             .state_dir()
@@ -189,6 +227,8 @@ impl AppDirs {
         let logs = state.join("logs");
         Self {
             config: base.config_dir().join(name),
+            common_config: base.config_dir().join(name),
+            common_state: state.clone(),
             data: data.clone(),
             cache: base.cache_dir().join(name),
             crash_reports: logs.join("crashes"),
@@ -208,6 +248,8 @@ impl AppDirs {
             &self.config,
             &self.data,
             &self.state,
+            &self.common_config,
+            &self.common_state,
             &self.cache,
             &self.logs,
             &self.crash_reports,
@@ -405,6 +447,25 @@ mod tests {
             dirs.config_file("settings.json"),
             dirs.config.join("settings.json")
         );
+    }
+
+    /// BAI's own folders, BAE's plug-ins and common settings.
+    #[test]
+    fn a_pack_on_its_own_keeps_to_its_folders() {
+        let root = Path::new("home");
+        let bae = AppDirs::rooted(root);
+        let of = |p: &Product| {
+            AppDirs::rooted(root).for_product(p, |p| AppDirs::rooted(&root.join(p.binary)))
+        };
+        assert_eq!(of(&crate::BAE), bae);
+        let bai = of(&crate::BAI);
+        assert_eq!(bai.config, root.join("bai/config"));
+        assert_eq!(bai.state, root.join("bai/state"));
+        assert_ne!(bai.logs, bae.logs);
+        assert_ne!(bai.cache, bae.cache);
+        assert_eq!(bai.user_plugins, bae.user_plugins);
+        assert_eq!(bai.common_config, bae.config);
+        assert_eq!(bai.common_state, bae.state);
     }
 
     #[test]
