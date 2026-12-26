@@ -233,6 +233,7 @@ pub(super) const ART_PATH: PrimSchema = PrimSchema {
     prim_type: PrimType::ART_PATH,
     doc: "A path or compound path. Its outline is `path`, about its own middle, or a live shape.",
     attrs: &[
+        AttrDef::new("path", ValueType::Outline, DefaultValue::None, true),
         choice(
             "shape:kind",
             "none",
