@@ -140,7 +140,7 @@ pub(super) fn shader_source() -> String {
         for (id, space) in [
             (Space::Rec601, ntsc.clone()),
             (Space::Rec2020, builtin::REC2020),
-            (Space::Hlg, builtin::REC2100_HLG),
+            (Space::Hlg, builtin::REC2100_HLG_SCENE),
             (Space::Pq, builtin::REC2100_PQ),
         ] {
             let canonical = &builtin::REC709;

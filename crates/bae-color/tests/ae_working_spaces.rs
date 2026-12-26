@@ -142,9 +142,9 @@ fn colors_blend_with_a_gamma_of_one_as_in_after_effects() {
         let working = of(&case["space"]).blend_gamma_1(true);
         let gamma = working.blend_gamma().unwrap() as f32;
         // As AE has them alone: PNG with a cICP chunk of sRGB.
-        let alone = measured["files"].as_array().unwrap().iter();
-        let alone = alone.filter(|f| f["space"] == case["space"] && f["file"] == "sRGB");
-        let alone = colors(&alone.last().unwrap()["ae"]);
+        let mut files = measured["files"].as_array().unwrap().iter();
+        let alone = files.find(|f| f["space"] == case["space"] && f["file"] == "sRGB");
+        let alone = colors(&alone.unwrap()["ae"]);
         for (code, ae) in alone.into_iter().zip(colors(&case["ae"])) {
             let under = [0.2_f32, 0.6, 0.9];
             let light = |i: usize| 0.5 * (code[i].powf(gamma) + under[i].powf(gamma));
